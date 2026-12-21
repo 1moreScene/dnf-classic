@@ -33,7 +33,7 @@ fn scene(target: [i32; 3]) -> Arc<[Candidate]> {
         network: Some([0, 2]),
         kind: Kind::Monster(62110),
         position: target,
-        team: Some(1),
+        team: Some(100),
         ..actor
     };
     vec![
@@ -53,7 +53,7 @@ fn scene(target: [i32; 3]) -> Arc<[Candidate]> {
 /// 8085 的原始速度、角度和动画，分别检查控制端、受控端、离场及不限制角速度分支。
 fn trace(a: &Archive, remote: bool, turn: f32, tolerance: f32, time: i32, x: i32) -> Result<Value> {
     let mut d = ObjectDefinition::load(a, 8085)?;
-    d.document.team = None;
+    assert_eq!(d.document.team, Some(100));
     let h = d.document.homing.as_mut().unwrap();
     h.max_rotation = Some(turn);
     h.diff_rotation = Some(tolerance);

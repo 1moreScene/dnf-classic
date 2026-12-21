@@ -17,7 +17,7 @@
 | `[basic motion]`、`[basic action]` | 38、10 | 分开装载 ANI 和 ACT，检查首个动画帧。仅有 ANI 的对象仍可能由原工厂专用类驱动 |
 | `[attack info]`、`[piercing power]` | 44、47 | 命中使用实际 ATK 与独立命中历史。48076 的 ThrowWebAttack.atk 声明 50% 概率、等级 60、3,000 毫秒的束缚。ThrowWeb.act 的 [TARGET] 在普通 OBJ 上为空，不追加等级 20 的束缚。其余编号未逐个验证伤害与贯穿 |
 | `[int data]`、`[string data]` | 22、15 | 48045 的首项决定下落速度，雷击、火焰爆炸、流星、气体、冰针和骷髅炸弹读取各自的参数和子资源。见[按构造器区分数据](passive-playback.md) |
-| `[homing]`、`[team]`、`[sound category]` | 各 1 | 均为 8085。当前实例保留标志和声音事件，目标搜索、转向和角色队伍过滤尚未完整核对 |
+| `[homing]`、`[team]`、`[sound category]` | 各 1 | 均为 8085。直接父对象的队伍、追踪、PTL 运动及命中复核见[光炎剑 - 烈日裁决](equipment-conditions.md#光炎剑---烈日裁决) |
 | `[add object effect]` | 2 | 附加动画按声明路径装载。未命中的附层单独结束并记录路径。48073 保留原主体和攻击，不查找其他目录的同名文件 |
 
 | 检查 | 结果 | 含义 |

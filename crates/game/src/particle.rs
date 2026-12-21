@@ -486,6 +486,16 @@ impl ParticleMotion {
 
     /// 93D260 按累计年龄重算三轴位置，地面判定在重力位移之后执行。
     pub(crate) fn step(&mut self, d: &ParticleDocument, now: i32) -> Result<ParticleStep> {
+        self.step_from(d, now, self.spawn.position)
+    }
+
+    /// 93D402 从当前运动块原点叠加局部位移，保留最初发射点及同一份寿命时钟。
+    pub(crate) fn step_from(
+        &mut self,
+        d: &ParticleDocument,
+        now: i32,
+        origin: [f32; 3],
+    ) -> Result<ParticleStep> {
         let age = self.elapsed_ms(now);
         let step = now.wrapping_sub(self.last_ms);
         ensure!(step >= 0 && age >= 0, "particle clock moved backwards");
@@ -537,7 +547,7 @@ impl ParticleMotion {
             } else {
                 SCALE[i]
             };
-            self.position[i] = self.spawn.position[i]
+            self.position[i] = origin[i]
                 + truncate_i32(f64::from(point[i]) * f64::from(scale) * f64::from(0.01_f32)) as f32;
             self.velocity[i] *= scale as f32 / 100.;
         }

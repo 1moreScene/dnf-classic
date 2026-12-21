@@ -189,7 +189,7 @@
 | [move wav] | 26534 | 26534 | equipment/character/priest/avatar/shoes/108540488.equ:21 | 词法识别；语义待验证 |
 | [my active status] | 5 | 5 | equipment/character/swordman/weapon/club/n_club_veriesthell.equ:77 | 词法识别；语义待验证 |
 | [my death] | 3 | 3 | equipment/character/common/jacket/cloth/n_sht_himanstella.equ:53 | 词法识别；语义待验证 |
-| [my state] | 42 | 38 | equipment/character/common/jacket/cloth/n_sht_araclotho.equ:136 | 词法识别；语义待验证 |
+| [my state] | 42 | 38 | equipment/character/common/jacket/cloth/n_sht_araclotho.equ:136 | 普通装备条件 · 按穿戴者当前动作状态判定。attack 对应普通攻击状态 8，连续进入同号动作也分别分派装备事件 |
 | [name2] | 21468 | 21468 | equipment/character/fighter/avatar/belt/atrinketry_gbtfly.equ:3 | 词法识别；语义待验证 |
 | [name] | 26838 | 26838 | equipment/character/priest/avatar/shoes/108540488.equ:1 | 词法识别；语义待验证 |
 | [need material] | 1083 | 1083 | equipment/character/mage/weapon/staff/staff_2choro37.equ:35 | 词法识别；语义待验证 |

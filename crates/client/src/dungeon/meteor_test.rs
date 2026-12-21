@@ -299,3 +299,88 @@ fn elemental_hit_contact() -> Result<()> {
     );
     Ok(())
 }
+
+/// 从剑刃范围外按普通攻击，一次只验证一个投射物自己的伤害和回收。
+#[test]
+fn equipment_sunslasher_hit() -> Result<()> {
+    for right in [true, false] {
+        check_sunslasher_hit(right)?;
+    }
+    Ok(())
+}
+
+/// 两个朝向各用独立战斗实例，角色与目标纵向错开，防止仅靠直线运动通过测试。
+fn check_sunslasher_hit(right: bool) -> Result<()> {
+    use dnf_game::character::{movement::MovementDirection, state::CharacterState};
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    let mut font = Font::new(assets.font()?)?;
+    let (mut scene, mut active) =
+        super::benchmark_room::setup_weapon(&mut assets, 0, 1, LORIEN, 28284)?;
+    let m = &scene.combat.battle.monsters[0];
+    let [x, y, _] = m.position();
+    let before = m.hp;
+    let target = m.identity();
+    scene.world.follow_world([x, y]);
+    let r = &mut active.player.runtime;
+    r.physics.axes[0].position = (x + if right { -180 } else { 180 }) as f32;
+    r.physics.axes[1].position = (y - 12) as f32;
+    r.resources.facing = if right {
+        MovementDirection::Right
+    } else {
+        MovementDirection::Left
+    };
+    scene.update_auras(&mut active, &assets.pvf, 0)?;
+    scene.equipment_skills(&mut active, &assets.pvf, 0)?;
+    assert!(active.player.runtime.queue.request(
+        CharacterState::NormalAttack,
+        vec![0],
+        1,
+        true,
+        false
+    ));
+    active.player.apply_before_collisions(None)?;
+    scene.equipment_state_changed(&mut active, &assets.pvf, 0)?;
+    let o = &active.player.objects.instances[0];
+    let id = o.local_identity();
+    let start = o.position();
+    assert_eq!(o.definition.index, 8085);
+    assert_eq!(o.candidate().team, Some(0));
+    assert_eq!(o.motion.right, right);
+    assert_eq!(start[2], 50);
+    let attack = o.attack.as_ref().unwrap();
+    assert!(attack.weapon_damage_apply && attack.elemental_properties.contains(&0));
+    assert_eq!((attack.attack_type, attack.damage_bonus), (1, -30));
+    let mut reports = vec![];
+    for now in (16..=1104).step_by(16) {
+        scene.update_auras(&mut active, &assets.pvf, now)?;
+        let player = &mut active.player;
+        player.update(now, &Default::default(), Some(scene.world.collision_map()))?;
+        player.advance_particles(&assets.pvf)?;
+        if now == 16 {
+            // 初速 400 的追踪原点先截断，速度 200 的 PTL 位移再单独截断。
+            let direction = if right { 1 } else { -1 };
+            let anchor = (start[0] * 1000 + direction * 400 * now) / 1000;
+            let position = player.objects.instances[0].position();
+            assert_eq!(position[0], anchor + direction * (200 * now / 1000));
+        }
+        if now == 96 {
+            let [px, py, _] = player.objects.instances[0].position();
+            assert!(py > start[1]);
+            assert!(if right { px > start[0] } else { px < start[0] });
+        }
+        let battle = &mut scene.combat.battle;
+        battle.update(player, scene.world.collision_map(), now, &[])?;
+        reports.extend(battle.monsters[0].take_damage_reports());
+        if now == 96 {
+            assert!(visible(&scene, &mut active, &mut assets, &mut font, 0)? > 0);
+        }
+    }
+    assert_eq!(reports.len(), 1, "{reports:?}");
+    let report = &reports[0];
+    assert_eq!((report.attacker, report.target), (id, target));
+    assert!(report.applied > 0);
+    assert_eq!(before - scene.combat.battle.monsters[0].hp, report.applied);
+    assert!(active.player.objects.instances.is_empty());
+    Ok(())
+}

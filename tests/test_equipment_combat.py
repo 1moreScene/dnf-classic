@@ -141,6 +141,42 @@ class EquipmentCombat(unittest.TestCase):
                 u.emu_start(0x5783d4, 0x5783fc if not dead and not team else 0x578412, count=90)
                 self.assertEqual(u.reg_read(UC_X86_REG_EIP), 0x5783fc if not dead and not team else 0x578412)
 
+    def test_sunslasher_team(self):
+        """8085 构造时装入怪物队伍，实际 15h 接收入口随后调直接父对象的队伍接口。"""
+        u = self.machine()
+        for page in (0x4ad000, 0x944000, 0xd4c000, 0xdf1000):
+            u.mem_map(page, 4096)
+            off = self.offset(page)
+            u.mem_write(page, self.raw[off:off + 4096])
+        actor, obj, doc = 0x100000, 0x110000, 0x120000
+        u.mem_write(obj, word(0xd4cb04))
+        u.mem_write(doc + 0x64, word(100))
+        u.reg_write(UC_X86_REG_ESI, obj)
+        u.reg_write(UC_X86_REG_EDI, doc)
+        u.emu_start(0x4ad9ce, 0x4ad9e1, count=30)
+        self.assertEqual(u.mem_read(obj + 0x47c, 4), word(100))
+        u.mem_write(actor, word(0xdf1844))
+        for team in (0, 1):
+            u.mem_write(actor + 0x47c, word(team))
+            u.reg_write(UC_X86_REG_ESP, 0x13f000)
+            u.reg_write(UC_X86_REG_EDI, obj)
+            u.reg_write(UC_X86_REG_ECX, actor)
+            u.emu_start(0x944e70, 0x4aa389, count=30)
+            self.assertEqual(u.reg_read(UC_X86_REG_EIP), 0x4aa389)
+            self.assertEqual(u.mem_read(obj + 0x47c, 4), word(team))
+
+    def test_sunslasher_runtime(self):
+        """穿真实光炎剑，对照左右发射、独立伤害、同号连段和双端回放。"""
+        result = subprocess.run([
+            'cargo', '--config', 'profile.dev.package.dnf-game.opt-level=0',
+            '--config', 'profile.dev.package.dnf-pvf.opt-level=0',
+            '--config', 'profile.dev.package.dnf-client.opt-level=0',
+            'test', '--offline', '--locked', '-p', 'dnf-client', '--lib', 'equipment_sunslasher',
+        ], cwd=ROOT, stdout=subprocess.PIPE, encoding='utf8')
+        self.assertEqual(result.returncode, 0, result.stdout)
+        for case in ('equipment_sunslasher_party', 'equipment_sunslasher_hit'):
+            self.assertIn(f'::{case} ... ok', result.stdout)
+
     def test_parent_getters(self):
         """4AA360 先用九个独立值检查写入，再让真实 OBJ 虚表作为父对象复制给下一层。"""
         u = self.machine()

@@ -20,7 +20,18 @@ pub(super) fn setup_monsters(
     assets: &mut Assets,
     draw: u32,
     count: u16,
+    dungeon: (i32, u16),
+) -> Result<(DungeonScene, ActiveCharacter)> {
+    setup_weapon(assets, draw, count, dungeon, 27675)
+}
+
+/// 离屏装备回归从进图前开始穿戴，外观和实际参与结算的武器保持一致。
+pub(super) fn setup_weapon(
+    assets: &mut Assets,
+    draw: u32,
+    count: u16,
     (gate, dungeon_index): (i32, u16),
+    weapon: u32,
 ) -> Result<(DungeonScene, ActiveCharacter)> {
     for manifest in [
         "character",
@@ -110,13 +121,14 @@ pub(super) fn setup_monsters(
         pvp_grade: 0,
         appearance: vec![dnf_protocol::Appearance {
             slot: 9,
-            item: 27675,
+            item: weapon,
             attribute: 0,
             look: 0,
             enchant: 0,
         }],
     };
-    let details = swordman_details(assets, 9, 50)?;
+    let mut details = swordman_details(assets, 9, 50)?;
+    details.equipment[0].id = weapon;
     let mut active =
         ActiveCharacter::enter(assets.equipment()?, &assets.pvf, &character, &details, 0)?;
     active.player.runtime.controlling = true;

@@ -5,6 +5,8 @@ use crate::numeric::truncate_i32;
 use dnf_pvf::passive_object::Homing;
 
 pub(super) struct Tracking {
+    /// 520B50 保留浮点坐标，523205 只在写入 PTL 原点时截断。
+    origin: [f32; 2],
     target: Option<Key>,
     point: [i32; 3],
     next_check: i32,
@@ -136,6 +138,7 @@ impl PassiveObject {
             removed: None,
         };
         let mut tracking = Tracking {
+            origin: [self.motion.position[0], self.motion.position[1]],
             target: subject.homing_target(h),
             point: [0; 3],
             next_check: 0,
@@ -147,6 +150,35 @@ impl PassiveObject {
         let rotation = tracking.set_angle(h, initial, 0, &mut self.motion);
         self.tracking = Some(Box::new(tracking));
         self.rotate_motion(rotation);
+    }
+
+    /// 522DFA 和 523217 使 PTL 局部位移相对于追踪运动的原点；失去目标后仍沿末速度前进。
+    pub(super) fn advance_homing_particle(
+        &mut self,
+        now: i32,
+        age: i32,
+        delta: i32,
+    ) -> Result<crate::particle::ParticleStep> {
+        let mut origin = self.motion.spawn.position;
+        let track = self.tracking.as_mut().context("missing homing controller")?;
+        for (i, value) in track.origin.iter_mut().enumerate() {
+            let mut axis = crate::physics::MotionAxis {
+                position: *value,
+                velocity: self.motion.velocity[i],
+                acceleration: 0,
+                acceleration_remaining_ms: -1,
+            };
+            axis.advance(delta, None)?;
+            *value = axis.position;
+            origin[i] = truncate_i32(f64::from(*value)) as f32;
+        }
+        // 522E19 的转角使用前一次 PTL 输出的显示坐标。平面速度留给下一次 520B50。
+        self.advance_homing(age, delta);
+        let velocity = self.motion.velocity;
+        let doc = self.particle.as_ref().context("missing homing particle")?;
+        let step = self.motion.step_from(doc, now, origin)?;
+        self.motion.velocity[..2].copy_from_slice(&velocity[..2]);
+        Ok(step)
     }
 
     /// AD7AA0 同时写入主体和已挂接的动画，不修改共享的 ANI 帧。

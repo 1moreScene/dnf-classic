@@ -769,17 +769,7 @@ impl DungeonScene {
                 now,
             )?;
         }
-        let state = active.player.runtime.action.state;
-        if self.equipment_state != Some(state) {
-            self.equipment_state = Some(state);
-            self.event(
-                active,
-                pvf,
-                EquipmentEvent::StateChanged,
-                Default::default(),
-                now,
-            )?;
-        }
+        self.equipment_state_changed(active, pvf, now)?;
         if active.player.runtime.hp.dead != self.equipment_dead {
             self.equipment_dead = active.player.runtime.hp.dead;
             if self.equipment_dead {
@@ -787,6 +777,22 @@ impl DungeonScene {
             }
         }
         self.event(active, pvf, EquipmentEvent::Timer, Default::default(), now)
+    }
+
+    /// 4E994D 按动作进入分派。保留职业独立换状态的通知，重复读取同一动作不重抽概率。
+    pub(super) fn equipment_state_changed(
+        &mut self,
+        active: &mut ActiveCharacter,
+        pvf: &dnf_pvf::Archive,
+        now: i32,
+    ) -> Result<()> {
+        let r = &active.player.runtime;
+        let entry = (r.action.state, r.resources.equipment_state_entries);
+        if self.equipment_state != Some(entry) {
+            self.equipment_state = Some(entry);
+            self.event(active, pvf, EquipmentEvent::StateChanged, Default::default(), now)?;
+        }
+        Ok(())
     }
 
     /// 本机事件在选择来源、概率抽取和扣料前检查角色控制权。

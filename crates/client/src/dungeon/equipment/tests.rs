@@ -45,6 +45,16 @@ pub(in crate::dungeon) fn transfer(sender: u8, messages: Vec<PeerMessage>) -> Re
 
 /// 两种控制归属分别结算一模一样的普通攻击，避免在同只怪物上叠加受击历史。
 pub(in crate::dungeon) fn party_room(assets: &mut Assets, id: u16, leader: u8) -> Result<(DungeonScene, ActiveCharacter)> {
+    party_with_loadout(assets, id, leader, loadout)
+}
+
+/// 双方使用同一份真实穿戴和外观声明，避免手工注入接收端的装备效果。
+fn party_with_loadout(
+    assets: &mut Assets,
+    id: u16,
+    leader: u8,
+    loadout: impl Fn(&Assets, u16) -> Result<(Character, CharacterDetails)>,
+) -> Result<(DungeonScene, ActiveCharacter)> {
     use dnf_protocol::{dungeon::Notification, party::Party, player::PlayerData};
     let (mut room, _) = super::super::meteor_test::setup(assets, 0)?;
     let (role, details) = loadout(assets, id)?;
@@ -516,5 +526,70 @@ fn consumable_summons_party() -> Result<()> {
     assert!(peer.receive(9, motion, &mut other, &assets.pvf)?);
     assert_eq!(source.combat.battle.apcs[0].player.runtime.position(),
                peer.combat.battle.apcs[0].player.runtime.position());
+    Ok(())
+}
+
+/// 光炎剑 - 烈日裁决的同号连段各发一枚，重复读状态和重复投递都不得复制对象。
+#[test]
+fn equipment_sunslasher_party() -> Result<()> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    let weapon = |assets: &Assets, actor| -> Result<_> {
+        let (mut role, mut details) = loadout(assets, actor)?;
+        details.equipment.truncate(1);
+        role.appearance[0].item = 28284;
+        details.equipment[0].id = 28284;
+        Ok((role, details))
+    };
+    let (mut source, mut owner) = party_with_loadout(&mut assets, 9, 1, weapon)?;
+    let (mut peer, mut other) = party_with_loadout(&mut assets, 10, 1, weapon)?;
+    let pvf = &assets.pvf;
+    source.update_auras(&mut owner, pvf, 100)?;
+    peer.update_auras(&mut other, pvf, 100)?;
+    for index in 0..2 {
+        assert!(owner.player.runtime.queue.request(
+            CharacterState::NormalAttack,
+            vec![index],
+            1,
+            true,
+            false,
+        ));
+        owner
+            .player
+            .apply_before_collisions(Some(&mut source.outgoing))?;
+        source.equipment_state_changed(&mut owner, pvf, 100)?;
+        source.equipment_state_changed(&mut owner, pvf, 100)?;
+        let messages = transfer(0, std::mem::take(&mut source.outgoing))?;
+        assert_eq!(
+            messages.iter().map(|m| m.opcode).collect::<Vec<_>>(),
+            [0x05, 0x2D, 0x15]
+        );
+        for message in messages {
+            assert!(peer.receive(9, message, &mut other, pvf)?);
+        }
+        let count = index as usize + 1;
+        assert_eq!(owner.player.objects.instances.len(), count);
+        assert_eq!(peer.others[0].active.player.objects.instances.len(), count);
+    }
+    let remote = &mut peer.others[0].active.player;
+    for now in [116, 148, 212, 308] {
+        for p in [&mut owner.player, &mut *remote] {
+            p.objects.advance(now, p.runtime.position(), true)?;
+            assert_eq!(p.objects.instances.len(), 2);
+        }
+        for (a, b) in owner
+            .player
+            .objects
+            .instances
+            .iter()
+            .zip(&remote.objects.instances)
+        {
+            assert_eq!(a.definition.index, 8085);
+            assert_eq!(a.local_identity(), b.local_identity());
+            assert_eq!(a.position(), b.position());
+            assert_eq!(a.candidate().team, Some(0));
+            assert_eq!(b.candidate().team, Some(0));
+        }
+    }
     Ok(())
 }

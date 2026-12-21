@@ -6540,9 +6540,11 @@
           ],
           "sample_comments": [],
           "semantics": {
-            "meaning": "待证：当前只有脚本实例及静态定位，未确认字段含义",
-            "evidence": "待证",
-            "sources": []
+            "meaning": "按穿戴者当前动作状态判定。attack 对应普通攻击状态 8，连续进入同号动作也分别分派装备事件",
+            "evidence": "8D380E、8CFF2A、4E9927、4E994D、462DB5、462DD8、462E16",
+            "sources": [
+              "docs/pvf-script/equipment-conditions.md"
+            ]
           }
         },
         "[add absolute damage]": {

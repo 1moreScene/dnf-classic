@@ -199,6 +199,7 @@
     "[parameter detail explain]": ["参数属性段详细说明，独立于 detail explain，实际可以为空", "info"],
     "[item aura]": ["光环属性名、运算符、数值、半径；有说明消费证据，队伍距离结算未完整验证", "info"],
     "[module]": {"meaning": "原模块名称列表，决斗场 4、地下城 3、死亡之塔 10。war room 与 warroom 拼写不同", "evidence": "原 8D4089、89BB00", "sources": ["docs/pvf-script/equipment-conditions.md", "docs/pvf-script/evidence/equipment-effects-exe.json"]},
+    "[my state]": {"meaning": "按穿戴者当前动作状态判定。attack 对应普通攻击状态 8，连续进入同号动作也分别分派装备事件", "evidence": "8D380E、8CFF2A、4E9927、4E994D、462DB5、462DD8、462E16", "sources": ["docs/pvf-script/equipment-conditions.md"]},
     "[passive object]": {"meaning": "每行依次为 OBJ 编号、三轴偏移、等级、模式和 PTL 路径。独立攻击对象创建时从直接父对象复制攻击资料", "evidence": "46DB19..46DEED、4AA360、4FD7BA", "sources": ["docs/pvf-script/equipment-conditions.md", "docs/pvf-script/equipment-combat.md"]},
     "[/passive object]": {"meaning": "结束本次被动对象列表", "evidence": "8D3360、46DB19", "sources": ["docs/pvf-script/equipment-conditions.md", "docs/pvf-script/equipment-combat.md"]},
     "[summon monster]": {"meaning": "MOB 编号、等级和同队同编号上限。等级为 -1 时取来源等级，召唤阵触发后登记独立战斗对象", "evidence": "8D5255、46DEED、6BE180、945597", "sources": ["docs/pvf-script/equipment-conditions.md", "docs/pvf-script/equipment-combat.md"]},

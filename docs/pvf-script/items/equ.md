@@ -183,7 +183,7 @@
 | [move wav] | 物品移动声音标签；既有装扮移动会查询声音资源，不是直接音频路径 来源：docs/pvf-script/equipment.md；docs/pvf-script/evidence/equipment-exe.json | 已有装扮读取及有限消费者证据 | 24877 / 24877 | 反引号×1 | character/gunner/at_avatar/belt/105530728.equ:19 | equipment:0x8dd932 |
 | [my active status] | 待证：当前只有脚本实例及静态定位，未确认字段含义 | 待证 | 5 / 5 | 反引号×1 | equipment/character/common/jacket/harmor/amr_maddragon.equ:73 | equipment_ability:0x8d37bd |
 | [my death] | 待证：当前只有脚本实例及静态定位，未确认字段含义 | 待证 | 3 / 3 | 整数×1 | equipment/character/common/jacket/cloth/n_sht_himanstella.equ:53 | equipment_ability:0x8d3c97 |
-| [my state] | 待证：当前只有脚本实例及静态定位，未确认字段含义 | 待证 | 42 / 38 | 反引号×1 | equipment/character/common/amulet/n_neck_skyshape.equ:47 | equipment_ability:0x8d380e |
+| [my state] | 按穿戴者当前动作状态判定。attack 对应普通攻击状态 8，连续进入同号动作也分别分派装备事件 来源：docs/pvf-script/equipment-conditions.md | 8D380E、8CFF2A、4E9927、4E994D、462DB5、462DD8、462E16 | 42 / 38 | 反引号×1 | equipment/character/common/amulet/n_neck_skyshape.equ:47 | equipment_ability:0x8d380e |
 | [name2] | 副名称；与主名称分开保存 来源：docs/pvf-script/item-info.md；docs/resources/item-hover.md | 已有字段和说明消费者证据 | 19811 / 19811 | 文本引用×1 | equipment/character/common/amulet/brch_crcystal.equ:3 | equipment:0x8db435、equipment:0x8db446 |
 | [name] | 主名称；反引号文本或 &lt;表号::键&gt; 引用，内部键不能直接当最终界面文字 来源：docs/pvf-script/item-info.md；docs/resources/item-hover.md | 已有字段和说明消费者证据 | 25181 / 25181 | 文本引用×1 | character/gunner/at_avatar/belt/105530728.equ:1 | equipment:0x8db3f2、equipment:0x8db403 |
 | [need material] | 待证：当前只有脚本实例及静态定位，未确认字段含义 | 待证 | 1083 / 1083 | 整数×2 | equipment/character/common/amulet/neck_2choro104.equ:31 | equipment:0x8dc21b |

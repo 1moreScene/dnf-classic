@@ -89,7 +89,7 @@ pub(crate) struct DungeonScene {
     pub(crate) status_hud: crate::game_ui::ActiveStatusHud,
     pub(super) materials: equipment::Materials,
     pub(crate) equipment_cool_times: dnf_game::character::equipment::EquipmentCoolTimes,
-    equipment_state: Option<dnf_game::character::state::CharacterState>,
+    equipment_state: Option<(dnf_game::character::state::CharacterState, u64)>,
     equipment_dead: bool,
     npcs: Vec<npc::FieldNpc>,
     summons: dnf_game::character::equipment_effects::summon::Summons,
@@ -822,6 +822,8 @@ impl DungeonScene {
         {
             self.skill_mp = Some(value);
         }
+        // 05 的本地回放在技能通知之后进入动作，当前帧判交前提交该次装备事件。
+        self.equipment_state_changed(active, &assets.pvf, now)?;
         // 公共指令先入队，只有成功安装拾取主体后才发 46。
         if let Some(uid) = pickup
             && active.player.runtime.action.state == dnf_game::character::state::CharacterState::PickUp

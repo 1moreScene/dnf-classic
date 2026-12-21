@@ -82,6 +82,8 @@ pub struct CharacterResources {
     pub input_directions: [MovementDirection; 2],
     pub now_ms: i32,
     pub state_started_ms: i32,
+    /// 4E9927 确认进入请求状态后的次数。连续普攻即使同号、同一毫秒也分别计入。
+    pub equipment_state_entries: u64,
     /// 4EE24A 的持续按键查询保留两排物理键状态，独立于一次按下沿。
     pub(crate) shortcut_down: [bool;12],
     pub animation_percent: f32,
@@ -168,6 +170,7 @@ impl CharacterResources {
             input_directions: [MovementDirection::Stopped; 2],
             now_ms,
             state_started_ms: now_ms,
+            equipment_state_entries: 0,
             shortcut_down: [false;12],
             animation_percent: 100.0,
             surface: MovementSurface::default(),
@@ -526,8 +529,12 @@ impl CharacterEntryEnvironment for CharacterResources {
         self.availability_changed = true;
         Ok(())
     }
-    /// 未注册装备/附加效果观察者的槽位为空。
-    fn character_state_event(&mut self, _slot: usize, _actor: &mut CommonActionState) {}
+    /// 4E992C 的十九槽循环只登记一次，穿戴表由 EquipmentEffects 按顺序分派。
+    fn character_state_event(&mut self, slot: usize, _actor: &mut CommonActionState) {
+        if slot == 0 {
+            self.equipment_state_entries = self.equipment_state_entries.wrapping_add(1);
+        }
+    }
     /// 动作环境借用结束后由角色立即恢复穿戴等级。
     fn recalculate_skill_levels(&mut self) -> Result<()> {
         self.temporary_levels_cleared = true;

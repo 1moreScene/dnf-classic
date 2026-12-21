@@ -19,7 +19,6 @@
 | EQU | [ignore defense] | 1 | sample/equipmentsample-gunnerweapon.equ:102 | 0x8d7741 |
 | EQU | [my active status] | `bleeding` | equipment/character/common/jacket/harmor/amr_maddragon.equ:73 | 0x8d37bd |
 | EQU | [my death] | 1 | equipment/character/common/jacket/cloth/n_sht_himanstella.equ:53 | 0x8d3c97 |
-| EQU | [my state] | `jump attack` | equipment/character/common/amulet/n_neck_skyshape.equ:47 | 0x8d380e |
 | EQU | [need material] | 3247 95 | equipment/character/common/amulet/neck_2choro104.equ:31 | 0x8dc21b |
 | EQU | [output index] | 63033 | equipment/creature/belz.equ:27 | 0x8dc10e |
 | EQU | [stat change] | `hp` `&lt;` `%` 10 | equipment/character/common/amulet/n_neck_crazyivan.equ:53 | 0x8d3b5a |
