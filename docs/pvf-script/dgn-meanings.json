@@ -4,5 +4,16 @@
   "[tower limit of stackable item]": "塔内道具使用限制。死亡之塔为 1，限制消耗品为塔内临时物品及编号 24。迷妄之塔为 0。",
   "[tower item drop]": "塔内物品掉落开关。Citris60-Server 在缺省或 1 时读取 [death tower item]。迷妄之塔显式为 0。",
   "[tower recovery]": "塔内恢复区间。8AD351 起读取两个楼层整数及浮点数，独立于 STK 恢复，具体结算时机待核。",
-  "[/tower recovery]": "结束本段塔内恢复区间。"
+  "[/tower recovery]": "结束本段塔内恢复区间。",
+  "[battle spawn time]": "8ACB3E 写入战场生成时间参数，具体调度待核。",
+  "[escape hell]": "随机深渊筛选时非零排除此任务迷宫。",
+  "[hell dungeon]": "值 1 时允许核对封印房与世界地图的深渊条件。",
+  "[join cost gold]": "8AC816 写入战场入场金币数。",
+  "[seal door map index]": "深渊模式替换封印格的地图编号，重复声明须一致。",
+  "[seal door pos]": "封印格横纵坐标，对应通知 28。",
+  "[spawn boss index]": "战场生成类型 3 的模板顺序表，通知 91 的序号从零开始。",
+  "[spawn common champion index]": "战场生成类型 1 的模板顺序表，通知 91 的序号从零开始。",
+  "[spawn common monster index]": "战场生成类型 0 的模板顺序表，通知 91 的序号从零开始。",
+  "[spawn super champion index]": "战场生成类型 2 的模板顺序表，通知 91 的序号从零开始。",
+  "[warroom map index]": "8AC40F 写入战场地图编号，和通知 87 的地图字段对应。"
 }
