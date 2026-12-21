@@ -75,6 +75,10 @@ class VscodeLaunchTests(unittest.TestCase):
             self.assertEqual(profile['request'], 'launch')
             self.assertEqual(profile['cwd'], '${workspaceFolder}')
             self.assertTrue(profile['command'])
+            # macOS 使用系统 Python 3，保留业务参数，不调用仅适用于 Windows 的重启逻辑。
+            self.assertEqual(profile['osx']['command'],
+                             profile['command'].replace('python ', 'python3 ', 1)
+                             .replace(' --restart-server', ''))
         code = shutil.which('code')
         if os.name != 'nt' or not code:
             return

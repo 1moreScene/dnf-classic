@@ -25,6 +25,13 @@ CLIENT = Path(os.environ.get('DNF_TEST_CLIENT', ROOT / "target/debug" / ("dnf-cl
 NPK = ROOT / "target/debug" / ("npk-tool.exe" if os.name == "nt" else "npk-tool")
 
 
+def ui_tables(archive):
+    """从本地客户端保留 Assets 初始化时读取的经验表、决斗场和频道配置。"""
+    paths = ('character/exptable.tbl', 'etc/pvpmapbasicdata.etc', 'etc/pvp_ref.etc',
+             'etc/pvppracticeailist.etc', 'etc/pvpchannellist.etc', 'etc/serverparameter.etc')
+    return [(path, archive.read(path)) for path in paths]
+
+
 def call(binary, *args, ok=True):
     """执行项目 CLI，所有验证都由 Python 调度，不操作桌面。"""
     result = subprocess.run([str(binary), *map(str, args)], cwd=ROOT, capture_output=True, timeout=120)
@@ -101,10 +108,8 @@ class UiRuntimeTests(unittest.TestCase):
             destination = root / name
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(BUNDLE / name, destination)
-        # 公共 Assets 读取角色经验表；夹具保留同一来源正文，不为 UI 预览添加生产回退。
-        experience = PvfArchive.open(BUNDLE / 'Script.pvf').read('character/exptable.tbl')
-        (root / "Script.pvf").write_bytes(fixture([("test.ui", text.encode("cp949")),
-            ('character/exptable.tbl', experience)], True))
+        tables = ui_tables(PvfArchive.open(BUNDLE / 'Script.pvf'))
+        (root / "Script.pvf").write_bytes(fixture([("test.ui", text.encode("cp949")), *tables], True))
         return root
 
     def render(self, root, events=()):
@@ -220,10 +225,10 @@ class UiRuntimeTests(unittest.TestCase):
                     [5420, 100, 1, -3, 0, 1, 255, 255, 255],
                     [5420, 100, 1, 0, -7, 1, 255, 255, 255]]
         pictures = []
-        experience = PvfArchive.open(root / 'Script.pvf').read('character/exptable.tbl')
+        tables = ui_tables(PvfArchive.open(root / 'Script.pvf'))
         for params in variants:
             (root / "Script.pvf").write_bytes(fixture([("test.ui", placed("text", [], params, 100, 100).encode("cp949")),
-                ('character/exptable.tbl', experience)], True))
+                *tables], True))
             _, (_, _, rows) = self.render(root)
             pictures.append(rows)
         self.assertEqual(normal, pictures[0])

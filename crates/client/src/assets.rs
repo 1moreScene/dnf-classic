@@ -1134,7 +1134,7 @@ impl Assets {
         for face in faces {
             let raw = checked_file(&self.root, face, "path")?;
             sources.push(crate::font::FontFaceSource {
-                raw,
+                raw: Arc::new(raw),
                 index: usize::try_from(
                     face["face_index"]
                         .as_u64()
@@ -1159,21 +1159,26 @@ impl Assets {
         })
     }
 
-    /// 对话框首次打开时只读取一份指定 OTF，普通界面仍用原字体配置。
+    /// 首次打开对话框时按平台选取字体，普通界面继续使用原配置。
     pub(crate) fn dialog_fonts(&mut self) -> Result<&mut crate::font::DialogFonts> {
         if self.dialog_fonts.is_none() {
-            let record: Value = serde_json::from_slice(
-                &fs::read(self.root.join("npc-dialog-font.json"))
-                    .context("configure NPC font with tools/configure_ui_font.py --npc-dialog")?,
-            )?;
-            let raw = checked_file(&self.root, &record, "path")?;
-            let index = usize::try_from(
-                record["face_index"]
-                    .as_u64()
-                    .context("dialog font face missing")?,
-            )?;
-            let metrics = serde_json::from_value(record)?;
-            self.dialog_fonts = Some(crate::font::DialogFonts::new(raw, index, metrics)?);
+            #[cfg(windows)]
+            let fonts = {
+                let record: Value = serde_json::from_slice(
+                    &fs::read(self.root.join("npc-dialog-font.json"))
+                        .context("configure NPC font with tools/configure_ui_font.py --npc-dialog")?,
+                )?;
+                let raw = checked_file(&self.root, &record, "path")?;
+                let index = usize::try_from(
+                    record["face_index"]
+                        .as_u64()
+                        .context("dialog font face missing")?,
+                )?;
+                crate::font::DialogFonts::new(raw, index, serde_json::from_value(record)?)?
+            };
+            #[cfg(not(windows))]
+            let fonts = crate::font::DialogFonts::system(|| self.font())?;
+            self.dialog_fonts = Some(fonts);
         }
         self.dialog_fonts.as_mut().context("missing dialog fonts")
     }

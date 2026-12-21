@@ -1,6 +1,8 @@
 //! 公共字体缓存与文字样式；原 GDI 字形与跨平台光栅化的差异见字体调研文档。
 mod border;
 mod outline_cache;
+#[cfg(not(windows))]
+mod system_dialog;
 use crate::canvas::Canvas;
 use anyhow::{Context, Result, ensure};
 use dnf_pvf::ui::TextStyle;
@@ -91,8 +93,9 @@ fn cached_outline(image: &Image) -> Vec<u16> {
     }
     words
 }
+#[derive(Clone)]
 pub struct FontFaceSource {
-    pub raw: dnf_pvf::FileBytes,
+    pub raw: Arc<dnf_pvf::FileBytes>,
     pub index: usize,
     pub pixel_size: f32,
     pub preferred_ranges: Vec<[u32; 2]>,
@@ -103,6 +106,7 @@ pub struct FontSource {
 }
 
 /// 由指定字体的 GetTextMetricsW 和 GetCharABCWidthsW 结果随字体正文一起登记。
+#[cfg(windows)]
 #[derive(serde::Deserialize)]
 pub(crate) struct DialogFontMetrics {
     height: i32,
@@ -110,7 +114,7 @@ pub(crate) struct DialogFontMetrics {
     internal_leading: i32,
     max_abc_b: i32,
 }
-/// 同一 OTF 分别缓存标题与正文的缩放结果，避免切换字号污染字距和换行。
+/// 标题与正文共享字体文件，分别缓存各自字号的字距和换行。
 pub(crate) struct DialogFonts {
     pub title: Font,
     pub body: Font,
@@ -305,6 +309,7 @@ fn empty_bitmap(font: FontRef<'_>, size: u16, glyph: u16) -> Option<bool> {
     None
 }
 
+#[cfg(windows)]
 impl DialogFonts {
     /// BA7A77 使用正高度。标题沿用 40D585 的缩放，正文按用户要求在显示字号上增加三像素。
     pub fn new(raw: dnf_pvf::FileBytes, index: usize, metrics: DialogFontMetrics) -> Result<Self> {
@@ -318,7 +323,7 @@ impl DialogFonts {
             "invalid dialog font metrics"
         );
         let faces: Arc<[FontFaceSource]> = Arc::new([FontFaceSource {
-            raw,
+            raw: Arc::new(raw),
             index,
             pixel_size: (metrics.height - metrics.internal_leading) as f32,
             preferred_ranges: vec![],

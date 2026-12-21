@@ -22,6 +22,9 @@
       "type": "node-terminal",
       "request": "launch",
       "command": "python -X utf8 \"${workspaceFolder}/tools/start_dnf.py\" --client-only -- --hit-test --job ${input:job}",
+      "osx": {
+        "command": "python3 -X utf8 \"${workspaceFolder}/tools/start_dnf.py\" --client-only -- --hit-test --job ${input:job}"
+      },
       "preLaunchTask": "DNF：构建客户端",
       "cwd": "${workspaceFolder}",
       "presentation": {
@@ -34,6 +37,9 @@
       "type": "node-terminal",
       "request": "launch",
       "command": "python -X utf8 \"${workspaceFolder}/tools/start_dnf.py\" --client-only -- --action-test --job ${input:job}",
+      "osx": {
+        "command": "python3 -X utf8 \"${workspaceFolder}/tools/start_dnf.py\" --client-only -- --action-test --job ${input:job}"
+      },
       "preLaunchTask": "DNF：构建客户端",
       "cwd": "${workspaceFolder}",
       "presentation": {
@@ -46,6 +52,9 @@
       "type": "node-terminal",
       "request": "launch",
       "command": "python -X utf8 \"${workspaceFolder}/tools/start_dnf.py\" --restart-server --console",
+      "osx": {
+        "command": "python3 -X utf8 \"${workspaceFolder}/tools/start_dnf.py\" --console"
+      },
       "cwd": "${workspaceFolder}",
       "presentation": {
         "group": "DNF",
@@ -58,6 +67,9 @@
       "type": "node-terminal",
       "request": "launch",
       "command": "python -X utf8 \"${workspaceFolder}/tools/start_dnf.py\" --client-only",
+      "osx": {
+        "command": "python3 -X utf8 \"${workspaceFolder}/tools/start_dnf.py\" --client-only"
+      },
       "preLaunchTask": "DNF：构建客户端",
       "cwd": "${workspaceFolder}",
       "presentation": {
@@ -70,6 +82,9 @@
       "type": "node-terminal",
       "request": "launch",
       "command": "python -X utf8 \"${workspaceFolder}/tools/start_dnf.py\" --restart-server --server-only --console --dev-seed-items",
+      "osx": {
+        "command": "python3 -X utf8 \"${workspaceFolder}/tools/start_dnf.py\" --server-only --console --dev-seed-items"
+      },
       "preLaunchTask": "DNF：构建服务端",
       "cwd": "${workspaceFolder}",
       "presentation": {
