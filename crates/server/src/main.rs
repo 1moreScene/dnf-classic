@@ -1404,9 +1404,14 @@ fn run() -> Result<()> {
     let mut verify = false;
     let mut dev_seed_items = false;
     let mut database = if cfg!(feature = "packaged") {
+        #[cfg(all(target_os = "macos", feature = "packaged"))]
+        let path = wire::macos_data_dir().context("missing HOME")?.join("runtime/characters.sqlite");
+        #[cfg(not(all(target_os = "macos", feature = "packaged")))]
+        let path =
         env::current_exe()?
             .with_file_name("runtime")
-            .join("characters.sqlite")
+            .join("characters.sqlite");
+        path
     } else {
         PathBuf::from("runtime/characters.sqlite")
     };
@@ -1438,7 +1443,9 @@ fn run() -> Result<()> {
                 println!(
                     "dnf-server [--listen {}] [--database runtime/characters.sqlite] [--pvf <Script.pvf>] [--verify-pvf] [--print-default-listen] [--console] [--dev-seed-items]\n{}\n--dev-seed-items 仅供开发阶段，创建角色时发放装扮和徽章，默认关闭。\n{}",
                     wire::DEFAULT_SERVER,
-                    if cfg!(feature = "packaged") {
+                    if cfg!(all(target_os = "macos", feature = "packaged")) {
+                        "默认读取内嵌资源，数据库保存在 ~/Library/Application Support/dnf-classic/runtime 下。"
+                    } else if cfg!(feature = "packaged") {
                         "默认读取内嵌资源，在程序所在目录的 runtime 下保存数据库。"
                     } else {
                         "默认读取 dnf-client/Script.pvf。"

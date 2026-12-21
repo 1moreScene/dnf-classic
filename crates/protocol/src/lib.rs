@@ -56,6 +56,13 @@ pub const MAX_CHARACTERS: usize = 16;
 pub const DEFAULT_SERVER: &str = "127.0.0.1:18002";
 #[cfg(feature = "packaged")]
 pub const DEFAULT_SERVER: &str = "localhost:18002";
+/// 安装到应用程序目录后，两端使用同一用户的可写数据目录，避免写入签名包。
+#[cfg(all(target_os = "macos", feature = "packaged"))]
+pub fn macos_data_dir() -> Option<std::path::PathBuf> {
+    std::env::var_os("HOME")
+        .filter(|home| !home.is_empty())
+        .map(|home| std::path::PathBuf::from(home).join("Library/Application Support/dnf-classic"))
+}
 
 /// 频道目录和中继使用 IPv4，localhost 在双栈系统也固定走本机 IPv4 回环，TLS 仍校验原主机名。
 pub fn channel_endpoint(address: &str) -> std::borrow::Cow<'_, str> {

@@ -38,6 +38,8 @@ impl CNRDConfigFile {
     /// 本机、账号与角色配置共用同一目录和文件锁。
     fn in_section(root: &Path, section: String) -> Self {
         let dir = std::env::var_os("DNF_CONFIG_DIR").map(PathBuf::from);
+        #[cfg(all(target_os = "macos", feature = "packaged"))]
+        let dir = dir.or_else(dnf_protocol::macos_data_dir);
         Self {
             path: dir.as_deref().unwrap_or(root).join("DNF.cfg"),
             section,

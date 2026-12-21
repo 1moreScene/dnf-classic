@@ -26,7 +26,11 @@ pub fn development_dir() -> PathBuf {
     if let Some(path) = env::var_os("DNF_DEV_TLS_DIR") {
         return path.into();
     }
-    // 发布版两端可安装到不同位置，回环证书只在当前 Windows 用户下共享。
+    // 发布版两端的工作目录可能不同，回环证书只在当前用户下共享。
+    #[cfg(all(target_os = "macos", feature = "packaged"))]
+    if let Some(base) = crate::macos_data_dir() {
+        return base.join("runtime/tls");
+    }
     #[cfg(all(windows, feature = "packaged"))]
     if let Some(base) = env::var_os("LOCALAPPDATA") {
         return PathBuf::from(base).join("dnf-classic/runtime/tls");

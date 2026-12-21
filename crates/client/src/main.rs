@@ -1,5 +1,7 @@
 //! 角色页面与 UI 预览入口；离屏模式和窗口模式共用资源、输入和像素代码。
 #![cfg_attr(all(windows, feature = "packaged"), windows_subsystem = "windows")]
+#[cfg(all(feature = "packaged", any(windows, target_os = "macos")))]
+mod release_log;
 use dnf_client::{assets, canvas, font, scene};
 
 use anyhow::{Context, Result, bail, ensure};
@@ -15,11 +17,18 @@ use std::{
 
 /// 分派角色窗口、UI 预览、离屏截图、全 UI 检查及字体样式样本命令。
 fn run() -> Result<()> {
+    #[cfg(all(feature = "packaged", target_os = "macos"))]
+    fs::create_dir_all(dnf_protocol::macos_data_dir().context("missing HOME")?)?;
     let args: Vec<_> = env::args().skip(1).collect();
     // 直接从资源管理器或其他目录启动安装版时，资源与可执行文件相邻。
     #[cfg(feature = "packaged")]
     if !args.iter().any(|arg| arg == "--assets") {
         let root = env::current_exe()?.with_file_name("dnf-client");
+        #[cfg(target_os = "macos")]
+        let root = match root.parent().and_then(|dir| dir.parent()) {
+            Some(contents) if contents.ends_with("Contents") => contents.join("Resources/dnf-client"),
+            _ => root,
+        };
         let mut options = args;
         if options.is_empty() {
             options.push("--characters".into());
@@ -176,6 +185,10 @@ fn dispatch(args: Vec<String>) -> Result<()> {
 
 /// 统一报告资源、解析或窗口错误，不发生隐式字体和图片回退。
 fn main() {
+    #[cfg(all(feature = "packaged", any(windows, target_os = "macos")))]
+    if let Err(error) = release_log::init() {
+        eprintln!("无法打开客户端日志 {error}");
+    }
     if let Err(error) = run() {
         eprintln!("{error:#}");
         std::process::exit(1);

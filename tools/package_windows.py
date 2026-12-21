@@ -58,7 +58,7 @@ def serve(exe, cwd, env):
         except OSError:
             command.extend(["--listen", "localhost:0"])
     with subprocess.Popen(command, cwd=cwd, env=env, stdout=subprocess.PIPE,
-                          creationflags=subprocess.CREATE_NO_WINDOW) as process:
+                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)) as process:
         try:
             lines = queue.Queue()
             threading.Thread(target=lambda: lines.put(process.stdout.readline()), daemon=True).start()
@@ -98,36 +98,59 @@ def verify(folder):
         print(f"已逐个核对 {len(expected)} 个客户端资源。", flush=True)
         env = {k: v for k, v in os.environ.items() if not k.startswith("DNF_")}
         env["LOCALAPPDATA"] = str(root / "profile")
-        if subprocess.check_output([server, "--print-default-listen"], cwd=root, env=env,
-                                   timeout=15).strip() != b"localhost:18002":
-            raise RuntimeError("默认地址不符")
-        help_text = subprocess.check_output([app / "dnf-client.exe", "--characters", "--help"],
-                                            cwd=root, env=env, timeout=15)
-        if b"--server localhost:18002" not in help_text:
-            raise RuntimeError("客户端默认地址不符")
-        result = subprocess.check_output([server, "--verify-pvf"], cwd=root, env=env, timeout=180)
-        print("内嵌 PVF", json.loads(result), flush=True)
-        enter, wait = dict(type="key", key="Enter"), dict(type="wait_server")
-        account, password = dict(type="commit", text="验证"), dict(type="commit", text="test2048")
-        register = [dict(type="click", control="open-register"), account, enter,
-                    password, enter, password, enter, wait]
-        login = [password, enter, wait, enter, wait]
-        create = [dict(type="click", control="create-character"), dict(type="click", control="confirm-job"),
-                  dict(type="commit", text="发布测试"), enter, wait]
-        events = root / "events.json"
-        for first in (True, False):
-            steps = register + login + create if first else [account, enter] + login
-            events.write_text(json.dumps(steps + [enter, wait]), "utf8")
-            with serve(server, root, env) as options:
-                result = subprocess.check_output([app / "dnf-client.exe", "--characters", *options,
-                                                  "--events", events, "--inspect"],
-                                                 cwd=root, env=env, timeout=90)
-                state = json.loads(result)["flow"]
-                if state["page"] != "town":
-                    raise RuntimeError(f"未进入城镇，当前页面 {state['page']}，弹窗 {state.get('modal')}")
-            if not (server.parent / "runtime/characters.sqlite").is_file():
-                raise RuntimeError("未在服务端目录生成数据库")
-            print("注册、建角、入城通过。" if first else "重启后登录与入城通过。", flush=True)
+        verify_session(root, app / "dnf-client.exe", server, env, server.parent / "runtime/characters.sqlite")
+
+
+def verify_session(root, client, server, env, database):
+    """两端共用发布版的日志、内嵌 PVF、注册、进城与重启读档检查。"""
+    if client.suffix == ".exe":
+        logs = Path(env["LOCALAPPDATA"]) / "dnf-classic/logs"
+    else:
+        logs = Path(env["HOME"]) / "Library/Logs/dnf-classic"
+    # 用不存在的 UI 触发真实的 PVF 查询错误，不向命令行传入密码。
+    previous = set(logs.glob("client-*.log"))
+    result = subprocess.run([client, "--ui", "ui/release-log-test-missing.ui", "--inspect"],
+                            cwd=root, env=env, timeout=60)
+    created = set(logs.glob("client-*.log")) - previous
+    if result.returncode != 1 or len(created) != 1:
+        raise RuntimeError(f"发布版错误日志异常 {result.returncode}, {created}")
+    diagnostic = created.pop().read_text("utf8")
+    if "PVF path not found" not in diagnostic or "release-log-test-missing.ui" not in diagnostic:
+        raise RuntimeError(f"未保存完整资源错误 {diagnostic}")
+    print("客户端错误已写入日志。", flush=True)
+    if subprocess.check_output([server, "--print-default-listen"], cwd=root, env=env,
+                               timeout=15).strip() != b"localhost:18002":
+        raise RuntimeError("默认地址不符")
+    help_text = subprocess.check_output([client, "--characters", "--help"],
+                                        cwd=root, env=env, timeout=15)
+    if b"--server localhost:18002" not in help_text:
+        raise RuntimeError("客户端默认地址不符")
+    result = subprocess.check_output([server, "--verify-pvf"], cwd=root, env=env, timeout=180)
+    print("内嵌 PVF", json.loads(result), flush=True)
+    enter, wait = dict(type="key", key="Enter"), dict(type="wait_server")
+    account, password = dict(type="commit", text="验证"), dict(type="commit", text="test2048")
+    register = [dict(type="click", control="open-register"), account, enter,
+                password, enter, password, enter, wait]
+    login = [password, enter, wait, enter, wait]
+    create = [dict(type="click", control="create-character"), dict(type="click", control="confirm-job"),
+              dict(type="commit", text="发布测试"), enter, wait]
+    events = root / "events.json"
+    for first in (True, False):
+        steps = register + login + create if first else [account, enter] + login
+        events.write_text(json.dumps(steps + [enter, wait]), "utf8")
+        with serve(server, root, env) as options:
+            result = subprocess.check_output([client, "--characters", *options,
+                                              "--events", events, "--inspect"],
+                                             cwd=root, env=env, timeout=90)
+            state = json.loads(result)["flow"]
+            if state["page"] != "town":
+                raise RuntimeError(f"未进入城镇，当前页面 {state['page']}，弹窗 {state.get('modal')}")
+        if not database.is_file():
+            raise RuntimeError(f"服务端未生成数据库 {database}")
+        print("注册、建角、入城通过。" if first else "重启后登录与入城通过。", flush=True)
+
+    if any(b"test2048" in path.read_bytes() for path in logs.glob("client-*.log")):
+        raise RuntimeError("登录口令出现在客户端日志中")
 
 
 def main():

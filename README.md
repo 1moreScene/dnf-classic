@@ -43,7 +43,24 @@ ANI 校验另对全部二进制 ANI 比较独立解析结构、参数计数与�
 
 实际平台验证结果见 [verification.md](docs/verification.md)。跨平台是实现目标，未执行的平台不视为已经通过验证。
 
-## Windows x64 发布包
+## 客户端和服务端合并安装包
+
+Windows x64 安装程序在当前用户开始菜单的 DNF Classic 下创建两个快捷方式。macOS 安装包只支持 Apple Silicon，安装到 `/Applications/DNF Classic`。先打开 `DNF Classic Server`（macOS 为 `DNF Classic Server.command`），保持服务端窗口运行，再打开 `DNF Classic`。两端默认连接本机 `localhost:18002`。macOS 的账号配置、数据库和回环证书保存在 `~/Library/Application Support/dnf-classic`，Windows 的数据库在安装目录的 `runtime` 下。升级前关闭两端并备份数据。
+
+发布版客户端启动时将标准错误写到独立的 UTF-8 文件 `client-<时间戳>-<进程号>.log`，包括错误链、渲染诊断和 Rust 默认 panic 输出。保留最近 10 次启动的日志。Windows 在 `%LOCALAPPDATA%\dnf-classic\logs`，macOS 在 `~/Library/Logs/dnf-classic`。离屏检查的 JSON 仍写到标准输出。
+
+在 Apple Silicon 构建机准备好客户端资源、Windows 对话字体、Rust 目标、Xcode、cargo-xwin、llvm-lib、NSIS 和 7zz 后运行以下命令。打包工具只封装已构建的程序，构建和打包之间请保持脚本资源不变。
+
+```sh
+cargo build --locked --release --features packaged -p dnf-client -p dnf-server --bins
+.venv/bin/python tools/package_desktop.py macos-arm64
+RUSTFLAGS="-C target-feature=+crt-static" cargo xwin build --locked --release --target x86_64-pc-windows-msvc --features packaged -p dnf-client -p dnf-server --bins
+.venv/bin/python tools/package_desktop.py windows-x64
+```
+
+安装包和 SHA256SUMS.txt 写入 `artifacts/release/<版本号>/<平台>/`。两种包均解包并逐文件核对。macOS 还核对本地临时签名，并用临时用户目录运行日志、注册、入城和重启读档测试。交叉构建不执行 Windows 安装程序。脚本不执行 Developer ID 签名、公证或 Windows 代码签名。
+
+## Windows x64 独立客户端安装包与服务端文件
 
 在配好项目资源、Rust MSVC 工具链、Python 3.11+ 和 Inno Setup 7 的 Windows 电脑上执行
 
