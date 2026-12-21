@@ -2,11 +2,13 @@
 from collections import defaultdict
 import hashlib
 import json
+import posixpath
 import re
 import subprocess
 import unittest
 
-from reference_npk import filename_key, read_index, sha256
+from reference_ani import parse
+from reference_npk import decode_pixels, filename_key, parse_img, read_index, sha256
 from test_dungeon import Archive, EXT, PROBE, PVF, ROOT, TOOL, block, numbers
 from version_manifest import load_sources
 
@@ -242,6 +244,56 @@ class OrdinaryMaps(unittest.TestCase):
         audio = json.loads((PVF.parent / 'dungeon-maps-audio.json').read_bytes())
         self.assertIn('M_DARK_SUNDERLAND', audio['tags'])
 
+    def test_monster_actions(self):
+        """独立展开 ACT 附层和帧声音，再按 ANI 实际引用的帧号从已挂载包解码。"""
+        root = PVF.parent
+        report = json.loads((root / 'dungeon-monster-actions-resources.json').read_bytes())
+        audio = json.loads((root / 'monster-action-audio.json').read_bytes())
+        animations, sounds = set(), set()
+        for owner in report['scripts']:
+            if not owner.endswith('.act'):
+                continue
+            raw = self.pvf.read(owner)
+            for tag, body in re.findall(rb'(?ms)^\[([^]]+)\](.*?)(?=^\[|\Z)', raw):
+                names = re.findall(rb'`([^`]+)`', body)
+                if tag in (b'SOUND', b'SOUND PROBABILITY'):
+                    sounds.update(name.decode('ascii') for name in names)
+                if tag in (b'SUB ANI', b'SUB ANI WITH XY'):
+                    for name in names:
+                        path = posixpath.join(posixpath.dirname(owner), name.decode('cp949'))
+                        path = posixpath.normpath(path.replace('\\', '/')).lower()
+                        if path in self.pvf.by_path:
+                            animations.add(path)
+        self.assertEqual(animations, {p for p in report['scripts'] if p.endswith('.ani')})
+        self.assertEqual(sounds, set(audio['roots']) | set(audio.get('missing_roots', [])))
+        needed = defaultdict(set)
+        for path in animations:
+            ani = parse(self.pvf.read(path))
+            for frame in ani['frames']:
+                index, number = frame['image_path_index'], frame['image_frame']
+                if index >= 0 and number >= 0:
+                    name = ani['image_paths'][index]['text'].lower().replace('\\', '/')
+                    if name:
+                        needed[name if name.startswith('sprite/') else 'sprite/' + name].add(number)
+        key = filename_key(ROOT / 'raw-exe/DNF.exe')
+        for group in ('dungeon-monster-actions', 'dungeon-monsters', 'dungeon-summons', 'dungeon',
+                      'dungeon-maps', 'town', 'town-area', 'town-object', 'town-player', 'game-ui', 'ui', 'job'):
+            manifest = json.loads((root / f'{group}-resources.json').read_bytes())
+            if needed.keys().isdisjoint(manifest['image_candidates']):
+                continue
+            for pack in manifest['packages']:
+                file = root / pack['output']
+                with file.open('rb') as stream:
+                    for row in read_index(stream, file.stat().st_size, key):
+                        path = row['path'].lower().replace('\\', '/')
+                        if path in needed:
+                            stream.seek(row['offset'])
+                            data = stream.read(row['bytes'])
+                            img = parse_img(data)
+                            for number in needed.pop(path):
+                                decode_pixels(data, img, number)
+        self.assertFalse(needed)
+
     def test_packages(self):
         """所有增量脚本摘要、合包 IMG 和音效同时经过独立读取与 Rust 目录检查。"""
         root, source = PVF.parent, load_sources()['client']
@@ -255,6 +307,14 @@ class OrdinaryMaps(unittest.TestCase):
         self.assertIn('monster/soldier/sandorexpeller.mob', summons['scripts'])
         self.assertIn('sprite/monster/soldier/sandorexpellerchest.img', summons['image_candidates'])
         self.assertTrue(summons['image_candidates'].keys().isdisjoint(monsters['image_candidates']))
+        actions = json.loads((root / 'dungeon-monster-actions-resources.json').read_bytes())
+        self.assertEqual({p for p in actions['scripts'] if p.endswith('.act')},
+                         {p for p in monsters['scripts'] | summons['scripts'] if p.endswith('.act')})
+        self.assertIn('monster/newmonsters/aganzo/gang/animation/weapon/stay_wp.ani', actions['scripts'])
+        self.assertIn('sprite/monster/arad/gang_wp.img', actions['image_candidates'])
+        self.assertIn('sprite/monster/arad/grimman_weapon.img', actions['image_candidates'])
+        for shared in (monsters, summons):
+            self.assertTrue(actions['image_candidates'].keys().isdisjoint(shared['image_candidates']))
         hud = json.loads((root / 'dungeon-monster-hud.json').read_bytes())
         self.assertEqual(set(hud['image_candidates']), {'sprite/common/etc/category.img',
                          'sprite/common/etc/combo.img', 'sprite/monster/monsterface.img'})
@@ -271,6 +331,11 @@ class OrdinaryMaps(unittest.TestCase):
         self.assertEqual(hits['database'], audio['database'])
         self.assertIn('STAFF_HIT', hits['roots'])
         self.assertIn('sounds/effect/staff_hit.wav', [p for pack in hits['packages'] for p in pack['entries']])
+        frame_audio = json.loads((root / 'monster-action-audio.json').read_bytes())
+        self.assertEqual(frame_audio['database'], audio['database'])
+        self.assertIn('RESERCHER_SKILL', frame_audio['roots'])
+        self.assertIn('sounds/mon/actx/researcher_skill.wav',
+                      [p for pack in frame_audio['packages'] for p in pack['entries']])
         finale = json.loads((root / 'dungeon-finale-resources.json').read_bytes())
         sounds = json.loads((root / 'dungeon-finale-audio.json').read_bytes())
         self.assertIn('common/commoneffect/animation/laststrikeforkillboss.ani', finale['scripts'])
@@ -278,12 +343,13 @@ class OrdinaryMaps(unittest.TestCase):
                                                            'sprite/monster/draconian/ef_attackheart1.img'})
         self.assertIn('R_STAGE_FINALE', sounds['roots'])
         for path, digest in (manifest['scripts'] | monsters['scripts'] | summons['scripts'] |
-                             deaths['scripts'] | finale['scripts']).items():
+                             deaths['scripts'] | finale['scripts'] | actions['scripts']).items():
             self.assertEqual(hashlib.sha256(self.pvf.read(path)).hexdigest(), digest, path)
         for file in [audio['database'], *audio['music']]:
             self.assertEqual(sha256(root / file['path']), file['sha256'])
             self.assertEqual(sha256(source / file['path']), file['sha256'])
-        for package in hud['packages'] + manifest['packages'] + monsters['packages'] + summons['packages'] + deaths['packages'] + audio['packages'] + hits['packages'] + finale['packages'] + sounds['packages']:
+        reports = (hud, manifest, monsters, summons, actions, deaths, audio, hits, frame_audio, finale, sounds)
+        for package in (pack for report in reports for pack in report['packages']):
             groups = defaultdict(dict)
             if 'output' in package:
                 path = root / package['output']
@@ -292,7 +358,7 @@ class OrdinaryMaps(unittest.TestCase):
                     groups[original][row['path']] = row['sha256']
             else:
                 path = root / package['path']
-                original = source / 'SoundPacks' / path.name.removeprefix('dungeon_maps_').removeprefix('monster_hit_').removeprefix('finale_')
+                original = source / 'SoundPacks' / re.sub(r'^(dungeon_maps|monster_hit|monster-action|finale)_', '', path.name)
                 self.assertEqual(sha256(original), package['source_sha256'])
                 groups[original] = dict.fromkeys(package['entries'])
             self.assertEqual(sha256(path), package['sha256'])

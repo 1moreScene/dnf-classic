@@ -101,6 +101,8 @@ impl Monster {
                 CharacterState::Dead,
                 self.death.iter().map(|d| d.action).collect(),
             ),
+            // 7ACFC7 写入本地状态 18，仅供状态查询，不走咬击的 05。
+            State::ComeIn => (CharacterState::JobSpecific(18), vec![]),
             State::Waiting | State::Moving => (CharacterState::Standing, vec![]),
         };
         let [network_id, object_id] = self.identity();
@@ -161,7 +163,8 @@ impl Monster {
             direction: self.right as u8,
         };
         // 先安装受击状态，再以 04 校正控制端实际抽出的速度和当前位置，交接时同样适用。
-        let send_state = self.state_changed || last.is_none();
+        // 7AD951 在各端独立推进，初始同步、换主和重连均不能把入场覆盖成站立。
+        let send_state = self.state != State::ComeIn && (self.state_changed || last.is_none());
         let state_first = self.reaction.axes.is_some()
             || self.state == State::Held
             || self.bite_packet().is_some()
@@ -729,6 +732,7 @@ mod tests {
     use super::*;
     use dnf_protocol::dungeon::{MapCreateInfo, StartMap};
     mod pvp_field;
+    mod come_in;
     mod epidemic_rasa;
     mod dark_moon;
     mod ghost_step;

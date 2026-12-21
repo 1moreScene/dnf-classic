@@ -20,7 +20,7 @@
 
 | 标签 | 读取顺序 |
 | --- | --- |
-| `[monster]`、`[monster condition]` | 两份独立列表，记录共用 `0x8EF853`。先读八个整数，依次为编号、自动等级、等级、X、Y、Z、随机掉落、指定掉落。再读复制类型字符串 `[fixed]`、`[half]` 或 `[ratio]`，最后读怪物类型 |
+| `[monster]`、`[monster condition]` | 两份独立列表，记录共用 `0x8EF853`。先读八个整数，依次为编号、自动等级、等级、X、Y、Z、随机掉落、指定掉落。再读复制类型字符串 `[fixed]`、`[half]` 或 `[ratio]`，最后读怪物类型。保留原始 Z，建房时按 [CNAIMonster 入场规则](mob.md#地图怪物入场)解释标记。 |
 | `[monster team]` | 每个普通摆放行的阵营，参考服将阵营 100 纳入清房检查。附加条件行按原摆放序号加载，见[副本战斗](../resources/dungeon-battle.md) |
 | `[monster specific AI]` | 字符串开头的列表，`[normal]` 不带值，`[zone defence]` 跟一对坐标，`[roaming]` 跟计数和相应数量的坐标对，见 `0x8EED27` |
 | `[champion]` | 一个整数，与 DGN 同名标签的四个整数分别处理 |

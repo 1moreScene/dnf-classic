@@ -54,14 +54,12 @@ impl PassiveObject {
         width: i32,
         depth: i32,
     ) -> impl Iterator<Item = &Candidate> {
-        let [x, y, _] = self.position();
+        let origin = self.position();
         self.scene.iter().filter(move |c| {
             c.alive
                 && matches!(c.kind, Kind::Character(_) | Kind::Monster(_) | Kind::Apc)
                 && c.team != self.team
-                && !matches!(c.team, Some(200..=204))
-                && (c.position[0] - x).abs() <= width
-                && (c.position[1] - y).abs() <= depth
+                && crate::combat::relation::in_enemy_rectangle(origin, c.position, c.team, [width, depth])
         })
     }
 

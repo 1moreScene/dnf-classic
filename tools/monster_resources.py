@@ -3,6 +3,7 @@ import argparse
 import json
 import posixpath
 import re
+import subprocess
 
 from character_resources import build
 from dungeon_resources import collect_maps, resource_catalog
@@ -89,6 +90,43 @@ def build_height_resources(refresh_manifest=False):
     existing = json.loads((root / "equipment-effect-resources.json").read_bytes())
     images.difference_update(entry["path"] for pack in existing["packages"] for entry in pack["entries"])
     collect_maps(load_sources()["client"], root, images, scripts, "monster-height", refresh_manifest)
+
+
+def build_action_resources(archive, refresh_manifest=False):
+    """从两组已收集的 ACT 复用战斗回放读取器，另打包附加动画与帧声音。"""
+    from audio_resources import MONSTER_GROUPS, build as build_audio
+    root = ROOT / "dnf-client"
+    client = load_sources()["client"]
+    scripts, images, mounted = {}, set(), set()
+    for group in ("town", "town-area", "town-object", "town-player", "game-ui", "ui", "dungeon",
+                  "dungeon-maps", "job", *MONSTER_GROUPS):
+        report = json.loads((root / f"{group}-resources.json").read_bytes())
+        mounted.update(report["image_candidates"])
+        if group in MONSTER_GROUPS:
+            for path, digest in report["scripts"].items():
+                if path.endswith(".act"):
+                    if sha(archive.read(path)) != digest:
+                        raise ValueError(f"ACT digest mismatch: {path}")
+                    scripts[path] = digest
+    dependencies = json.loads(subprocess.check_output(
+        ["cargo", "run", "--locked", "--offline", "-q", "-p", "dnf-game", "--example",
+         "monster_action_resources", "--", root / "Script.pvf"],
+        input=json.dumps(sorted(scripts)).encode(), cwd=ROOT))
+    for path in dependencies["missing"]:
+        print("missing optional ACT sub animation", path)
+    for path in dependencies["animations"]:
+        raw = archive.read(path)
+        scripts[path] = sha(raw)
+        for entry in parse(raw)["image_paths"]:
+            key = entry["text"].lower().replace("\\", "/")
+            if key:
+                images.add(key if key.startswith("sprite/") else "sprite/" + key)
+    images.difference_update(mounted)
+    collect_maps(client, root, images, scripts, "monster-actions", refresh_manifest,
+                 package_name="dungeon_monster_actions")
+    audio = build_audio(client, root, False, breakables=set(dependencies["sounds"]),
+                        breakable_group="monster-action", refresh_manifest=refresh_manifest)
+    print(dict(sub_animations=len(dependencies["animations"]), images=len(images), tags=len(audio["tags"])))
 
 
 def build_monsters(catalog, refresh_manifest=False):
@@ -185,6 +223,7 @@ def build_monsters(catalog, refresh_manifest=False):
     print(dict(summon_scripts=len(scripts), summon_images=len(images)))
     from audio_resources import build as build_audio
     build_audio(load_sources()["client"], root, False, monster_hits=True, refresh_manifest=refresh_manifest)
+    build_action_resources(archive, refresh_manifest)
 
     # 511B0B、8817B7 用 MOB 第二个整数构造图集路径，MonsterDiePiece.ani 自身没有 IMG。
     images.clear()
@@ -221,3 +260,6 @@ if __name__ == "__main__":
     if not args.height_only:
         build_monsters(resource_catalog(ROOT / "dnf-client/Script.pvf"), args.refresh_manifests)
     build_height_resources(args.refresh_manifests)
+    if not args.height_only:
+        from monster_equipment import build as build_equipment
+        build_equipment(args.refresh_manifests)

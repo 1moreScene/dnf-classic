@@ -208,7 +208,7 @@ impl Monster {
         if matches!(event, Event::Attack(false)) {
             self.action_trigger(crate::action::Event::AttackSuccess, now);
         }
-        if self.hp <= 0 || self.data.action.as_ref().is_none_or(|a| a.event.is_none()) {
+        if self.state == State::ComeIn || self.hp <= 0 || self.data.action.as_ref().is_none_or(|a| a.event.is_none()) {
             return Ok(false);
         }
         self.refresh_cooltimes(now);

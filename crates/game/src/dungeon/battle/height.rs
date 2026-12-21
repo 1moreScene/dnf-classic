@@ -10,6 +10,7 @@ use dnf_pvf::{action::ActionDocument, passive_object::relative};
 const MANIFESTS: &[&str] = &[
     "dungeon-maps-resources.json",
     "dungeon-monsters-resources.json",
+    "dungeon-monster-equipment-resources.json",
     "dungeon-summons-resources.json",
     "item-summon-resources.json",
     "equipment-effect-resources.json",

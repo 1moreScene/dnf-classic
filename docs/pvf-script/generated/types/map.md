@@ -24,10 +24,10 @@
 | [/guild agit entrance info] | 8 | 8 | map/alfhlyra/gate_alfh.map:142 | 词法识别；语义待验证 |
 | [/item] | 2 | 2 | map/floatingcastle/sample.map:69 | 词法识别；语义待验证 |
 | [/monster AI specific] | 1 | 1 | sample/mapsample.map:101 | 词法识别；语义待验证 |
-| [/monster condition] | 32 | 32 | map/darkelfcemetary/e5401.map:251 | 词法识别；语义待验证 |
+| [/monster condition] | 32 | 32 | map/darkelfcemetary/e5401.map:251 | 结束条件怪物摆放表。 |
 | [/monster specific AI] | 1412 | 1412 | map/sunderlandpoison/b801.map:462 | 词法识别；语义待验证 |
 | [/monster team] | 5 | 5 | map/coldboy/b5802.map:233 | 词法识别；语义待验证 |
-| [/monster] | 1767 | 1767 | map/sunderlandpoison/b801.map:451 | 词法识别；语义待验证 |
+| [/monster] | 1767 | 1767 | map/sunderlandpoison/b801.map:451 | 结束普通怪物摆放表。 |
 | [/passive object] | 1738 | 1738 | map/sunderlandpoison/b801.map:359 | 词法识别；语义待验证 |
 | [/sound] | 1754 | 1754 | map/hendonmyre/hendon_auction.map:46 | 词法识别；语义待验证 |
 | [/special passive object] | 1081 | 1081 | map/sunderlandpoison/b801.map:486 | 结束 special passive object 表 |
@@ -76,11 +76,11 @@
 | [map loading image path] | 24 | 24 | map/deadtower/028f.map:131 | 词法识别；语义待验证 |
 | [map name] | 1907 | 1907 | map/hendonmyre/hendon_auction.map:250 | 词法识别；语义待验证 |
 | [middle sight scroll] | 1506 | 1506 | map/hendonmyre/hendon_auction.map:32 | [middleback] 中景横向滚动百分比，缺省 100。 |
-| [monster condition] | 32 | 32 | map/darkelfcemetary/e5401.map:210 | 词法识别；语义待验证 |
+| [monster condition] | 32 | 32 | map/darkelfcemetary/e5401.map:210 | 条件怪物摆放表。记录布局与普通怪物相同，行号在普通表之后。 |
 | [monster spawn pos] | 20 | 20 | map/deadtower/035f.map:142 | 战场通知 91 的位置序号索引此表，按 XYZ 三列取生成点。 |
 | [monster specific AI] | 1413 | 1413 | map/sunderlandpoison/b801.map:452 | 词法识别；语义待验证 |
 | [monster team] | 5 | 5 | map/coldboy/b5802.map:226 | 词法识别；语义待验证 |
-| [monster] | 1768 | 1767 | map/sunderlandpoison/b801.map:360 | 词法识别；语义待验证 |
+| [monster] | 1768 | 1767 | map/sunderlandpoison/b801.map:360 | 普通怪物摆放表。每行依次为编号、自动等级、等级、X、Y、Z、随机掉落、指定掉落、复制类型与怪物类型。CNAIMonster 的入场标记见[地图怪物入场](../../mob.md#地图怪物入场)。 |
 | [near sight scroll] | 1622 | 1622 | map/hendonmyre/hendon_auction.map:34 | [close] 近景横向滚动百分比，缺省 100。 |
 | [onAttack-bleeding] | 1 | 1 | sample/mapsample.map:259 | 词法识别；语义待验证 |
 | [onAttack-blind] | 1 | 1 | sample/mapsample.map:264 | 词法识别；语义待验证 |

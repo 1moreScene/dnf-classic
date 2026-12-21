@@ -9,10 +9,14 @@ pub use zealot::Ritual;
 mod apc;
 pub use apc::Apc;
 mod commands;
+mod come_in;
 mod control;
 mod condition;
 pub mod death;
 mod equipment;
+mod monster_equipment;
+#[cfg(test)]
+mod monster_equipment_test;
 mod field;
 mod health;
 mod height;
@@ -73,6 +77,7 @@ impl MonsterResources {
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum State {
+    ComeIn,
     Waiting,
     Moving,
     Attack(usize),
@@ -107,11 +112,42 @@ struct Motion {
     triggers: crate::action::FrameTriggers,
     body: String,
     layers: Vec<String>,
+    variations: Vec<Option<[u32; 2]>>,
     clip: Arc<AnimationClip>,
     frame_attacks: BTreeMap<usize, AttackInfo>,
     attack_enabled: BTreeMap<usize, bool>,
     resets: std::collections::BTreeSet<usize>,
 }
+type AttachedLayers = Vec<(crate::passive_object::AttachedAnimation, [i32; 2])>;
+
+impl Motion {
+    /// AE4932…AE497B 到达或跨过指定帧只安装一次，主体循环不重复创建。
+    fn attach_frames(&self, layers: &mut AttachedLayers, next: &mut usize, frames: &[usize], now: i32, rotation: f32) -> Result<()> {
+        let before = layers.len();
+        for &frame in frames {
+            while let Some((clip, offset)) = self.attached.get(*next)
+                && clip.frame <= frame as i32
+            {
+                layers.push((clip.start(now, rotation)?, *offset));
+                *next += 1;
+            }
+        }
+        if layers.len() != before {
+            layers.sort_by_key(|(sub, _)| sub.layer);
+        }
+        Ok(())
+    }
+
+    /// 怪物和独立入场 ACT 都按各自的动画结束标记回收附层。
+    fn advance_layers(layers: &mut AttachedLayers, now: i32) -> Result<()> {
+        for (sub, _) in layers.iter_mut() {
+            sub.clock.advance(now)?;
+        }
+        layers.retain(|(sub, _)| !sub.clock.finished);
+        Ok(())
+    }
+}
+
 struct Throw {
     object: Projectile,
     /// 509BC0…509BC4 只在当前主体帧号严格超过脚本值后允许发射。
@@ -192,6 +228,7 @@ pub struct MonsterDisplay {
 }
 
 struct Template {
+    come_in: Option<Box<come_in::Entry>>,
     action_files: BTreeMap<(crate::action::TriggerAction, String), Arc<Motion>>,
     floating_height: i32,
     drop_offset: i32,
@@ -235,6 +272,7 @@ struct Template {
     die_effect: Option<[i32; 3]>,
 }
 pub struct Monster {
+    entrance_object: Option<Box<come_in::Object>>,
     action_files: BTreeMap<crate::action::TriggerAction, Arc<Motion>>,
     changed_motion: Option<Arc<Motion>>,
     passage: crate::world::ObjectPassList,
@@ -256,7 +294,7 @@ pub struct Monster {
     selected_regeneration: Option<i32>,
     pub state: State,
     pub animation: CNRDAnimation,
-    pub attached: Vec<(crate::passive_object::AttachedAnimation, [i32; 2])>,
+    pub attached: AttachedLayers,
     next_attachment: usize,
     sound_frames: Vec<(State, usize)>,
     pub right: bool,
@@ -399,6 +437,7 @@ impl Throw {
 }
 
 enum Origin {
+    MapEntrance(MonsterDifficulty, u32),
     Map(MonsterDifficulty, u32),
     Summon(summon::Growth, u8),
 }
@@ -406,7 +445,7 @@ enum Origin {
 impl Template {
     /// 7C8932 的 CNAIMonster 走 DF48A4 +674。5118E3、5118EF 对两轴都取 MOB +390。
     fn drop_offset(mob: &Doc, index: u16) -> Result<i32> {
-        if matches!(index, 56000..=60000 | 61000..=65500)
+        if come_in::ai_monster(index)
             && let Some(row) = mob.last("[drop item offset]")
         {
             return row.integer(0);
@@ -429,12 +468,13 @@ impl Template {
         // 926BE0 读取原始能力表和恢复端点，后续召唤成长只改变最终上限。
         let hp_regeneration = mp::Parameters::hp_regeneration(&mob, params[5], level.into())?;
         let regeneration = mp::Parameters::regeneration(&mob, params[6], level.into())?;
+        let entrance = matches!(origin, Origin::MapEntrance(..));
         let (difficulty, element, ai_difficulty) = match origin {
             Origin::Summon(growth, ai_difficulty) => {
                 growth.apply(&mob, &mut params)?;
                 (None, None, ai_difficulty)
             }
-            Origin::Map(difficulty, seed) => (
+            Origin::Map(difficulty, seed) | Origin::MapEntrance(difficulty, seed) => (
                 Some(difficulty),
                 matches!(info.monster_type, 1 | 2).then(|| health::champion_element(&mob, seed)),
                 difficulty.difficulty,
@@ -453,13 +493,15 @@ impl Template {
             categories,
             element,
         };
-        let mut equipment = vec![];
-        for item in mob.equipment()? {
+        // 905F12 先收集 MOB 声明，派生构造通过 +43C → 4C83C0 替换相同部位。
+        let mut equipment = BTreeMap::new();
+        let declared = mob.equipment()?.into_iter().map(|path| (path, None));
+        let constructed = monster_equipment::paths(info.monster_index).iter().copied();
+        for (item, override_variation) in declared.chain(constructed) {
             let owner = relative("equipment/equipment.lst", item)?;
-            let layer = Doc::parse(&pvf.read(&owner)?)?;
-            if let Some(z) = layer.get("[LAYER]") {
-                equipment.push((z.integer(0)?, owner, layer));
-            }
+            let (slot, variation, layers) = dnf_pvf::equipment::monster_layers(&pvf.read(&owner)?)
+                .with_context(|| owner.clone())?;
+            equipment.insert(slot, (owner, override_variation.or(variation), layers));
         }
         // 9057FD/905813 共用 +788，后声明者整体替换前一组。
         let attack_action = mob
@@ -546,15 +588,22 @@ impl Template {
                 return Ok(None);
             }
             let ani = Animation::parse(&pvf.read(&source)?).with_context(|| source.clone())?;
-            let mut layers = vec![(0, source.clone())];
-            for (z, owner, d) in &equipment {
-                if let Some(p) = d.resource(owner, tag, index)?
-                    && p.ends_with(".ani")
-                {
-                    layers.push((*z, p));
+            let mut layers = vec![(0, source.clone(), None)];
+            for (owner, variation, parts) in equipment.values() {
+                for part in parts {
+                    if let Some(name) = part.motions.get(tag).and_then(|v| v.get(index))
+                        && !name.is_empty()
+                    {
+                        let path = relative(owner, name)?;
+                        // 同版 MetaCowAxe 声明了不存在的 FireBreath.ani，空层不能替换主体。
+                        if path.ends_with(".ani") && pvf.find(&path).is_ok() {
+                            layers.push((part.layer, path, *variation));
+                        }
+                    }
                 }
             }
             layers.sort_by_key(|v| v.0);
+            let (layers, variations) = layers.into_iter().map(|(_, path, v)| (path, v)).unzip();
             Ok(Some(Motion {
                 creations,
                 movement,
@@ -568,11 +617,19 @@ impl Template {
                 attack_enabled: changes.enabled,
                 resets: changes.resets,
                 body: source,
-                layers: layers.into_iter().map(|v| v.1).collect(),
+                layers,
+                variations,
                 clip: Arc::new(AnimationClip::from_animation(&ani)?),
             }))
         };
         let motion=|tag:&str,index:usize|load_motion(tag,index,None);
+        let come_in = if entrance {
+            Some(Box::new(come_in::Entry::load(&mob, &path, |file| {
+                load_motion("[come in motion]", 0, Some(file))
+            })?))
+        } else {
+            None
+        };
         let mut skills = vec![];
         let mut continuations = vec![];
         let throws = mob.throws()?;
@@ -736,6 +793,7 @@ impl Template {
             action_files.insert((slot,file),Arc::new(value));
         }
         Ok(Self {
+            come_in,
             action_files,
             drop_offset: Self::drop_offset(&mob, id)?,
             action,
@@ -791,6 +849,7 @@ impl Template {
     /// 可选动作缺省时维持主体可见，攻击动作只接受已装入的索引。
     fn motion(&self, state: State) -> &Motion {
         match state {
+            State::ComeIn => self.come_in.as_ref().map(|entry| &entry.motion),
             State::Moving => self.walk.as_ref(),
             State::Knockback(i) => self.damage[i].as_ref(),
             State::Held => self.damage[0].as_ref(),
@@ -893,7 +952,8 @@ impl Battle {
                 } else {
                     seal.context("monster without seal")?.position
                 };
-                let key = (m.monster_index, m.monster_level, m.monster_type);
+                let (position, entrance) = come_in::placement(m, position);
+                let key = (m.monster_index, m.monster_level, m.monster_type, entrance);
                 if let std::collections::btree_map::Entry::Vacant(slot) = cache.entry(key) {
                     slot.insert(Arc::new(
                         Template::load(
@@ -902,7 +962,11 @@ impl Battle {
                             m,
                             &catalog.monster_tables,
                             &catalog.monster_resources,
-                            Origin::Map(room.monster_difficulty, room.start.map_random_seed),
+                            if entrance {
+                                Origin::MapEntrance(room.monster_difficulty, room.start.map_random_seed)
+                            } else {
+                                Origin::Map(room.monster_difficulty, room.start.map_random_seed)
+                            },
                         )
                         .with_context(|| format!("MOB {key:?}"))?,
                     ));
@@ -1181,8 +1245,10 @@ impl Monster {
         hostile: bool,
         now: i32,
     ) -> Result<Self> {
-        let animation = CNRDAnimation::new(data.idle.clip.clone(), now)?;
+        let state = if data.come_in.is_some() { State::ComeIn } else { State::Waiting };
+        let animation = CNRDAnimation::new(data.motion(state).clip.clone(), now)?;
         let mut monster = Self {
+            entrance_object: None,
             attached: Vec::new(),
             next_attachment: 0,
             sound_frames: Vec::new(),
@@ -1214,7 +1280,7 @@ impl Monster {
             summon: None,
             data: data.clone(),
             animation,
-            state: State::Waiting,
+            state,
             right: false,
             hostile,
             acknowledged: false,
@@ -1255,6 +1321,9 @@ impl Monster {
             sync: Default::default(),
             control: Default::default(),
         };
+        if state == State::ComeIn {
+            monster.prepare_entrance(now)?;
+        }
         monster.start_commands(now);
         monster.action_trigger(crate::action::Event::Enter,now);
         Ok(monster)
@@ -1345,6 +1414,10 @@ impl Monster {
         let motion = self.attack_body();
         motion.layers.iter().position(|p| p == &motion.body).expect("monster body")
     }
+    /// 8151D0 的构造参数和 EQU 的 variation 都属于当前装备，不能按 ANI 路径共用。
+    pub fn layer_variation(&self, layer: usize) -> Option<[u32; 2]> {
+        self.attack_body().variations[layer]
+    }
     /// 按图层序返回主体和装备动画。
     pub fn layers(&self) -> &[String] {
         &self.attack_body().layers
@@ -1428,6 +1501,7 @@ impl Monster {
             } else if self.position[2] > 0. && self.attack_motion.axes.is_some() {
                 self.act_vertical = self.attack_motion.axes.map(|axes| axes[2].velocity);
             }
+            self.entrance_object = None;
             self.start_attack_motion(now);
             self.changed_motion = self.action_files.get(&self.action_slot(state)).cloned();
             let mut clip = self.initial_attack_body(state).clip.clone();
@@ -1485,6 +1559,7 @@ impl Monster {
         match state {
             State::Ritual(r) => T::Custom(r.motion()),
             State::Attack(i) => T::Attack(self.data.skills[i].index),
+            State::ComeIn => T::Current,
             State::Waiting => T::Stay,
             State::Moving => T::Move,
             State::Knockback(i) => T::Damage(i),
@@ -1538,7 +1613,6 @@ impl Monster {
             .changed_motion
             .as_deref()
             .unwrap_or_else(|| self.attack_motion.body(&self.data, self.state));
-        let before = self.attached.len();
         for &frame in frames {
             if let Some(change) = motion.colors.get(&frame) {
                 crate::action::ColorEffect::apply(&mut self.act_color, change.clone(), now);
@@ -1547,18 +1621,14 @@ impl Monster {
             if motion.sounds.as_ref().is_some_and(|sounds| sounds.contains(frame)) {
                 self.sound_frames.push((self.state, frame));
             }
-            // AE4932…AE497B 到达或跨过指定帧只安装一次，主体循环不重复创建。
-            while let Some((clip, offset)) = motion.attached.get(self.next_attachment)
-                && clip.frame <= frame as i32
-            {
-                self.attached.push((clip.start(now, self.animation.rotation)?, *offset));
-                self.next_attachment += 1;
-            }
         }
-        if self.attached.len() != before {
-            self.attached.sort_by_key(|(sub, _)| sub.layer);
-        }
-        Ok(())
+        motion.attach_frames(&mut self.attached, &mut self.next_attachment, frames, now, self.animation.rotation)
+    }
+
+    /// 先推进已有附层，再安装本次刚经过的帧，避免新建的时钟重复走过同一段时间。
+    fn advance_layers(&mut self, frames: &[usize], now: i32) -> Result<()> {
+        Motion::advance_layers(&mut self.attached, now)?;
+        self.enter_triggers(frames, now, false)
     }
     /// 原 4CA1AF、4C8C80 使用状态 0 的直行和斜行参数，移动属性为千分比。04 发送同一速度。
     fn follow(&mut self, map: &CNRDMap, target: [i32; 3], dt: i32) -> Result<bool> {
@@ -2229,6 +2299,12 @@ impl Monster {
         if !paused && self.guard_height.is_some() {
             self.advance_guard_height(dt, party.controller);
         }
+        if self.state == State::ComeIn {
+            if !paused {
+                self.advance_entrance(player, party, apcs, now)?;
+            }
+            return Ok(());
+        }
         self.ai_events.window.tick(now);
         let pull=std::iter::once(&*player).chain(party.others.iter().copied()).chain(apcs.iter().map(|a|&a.player))
             .find_map(|actor|actor.suction(self.identity()));
@@ -2246,11 +2322,7 @@ impl Monster {
             if !paused { self.advance_act_height(dt, party.controller)?; }
             self.advance_body(now)?
         };
-        for (sub, _) in &mut self.attached {
-            sub.clock.advance(now)?;
-        }
-        self.attached.retain(|(sub, _)| !sub.clock.finished);
-        self.enter_triggers(&entered, now, false)?;
+        self.advance_layers(&entered, now)?;
         if !paused {
             self.action_trigger(crate::action::Event::Tick,now);
         }

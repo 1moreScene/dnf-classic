@@ -31,6 +31,17 @@
 5. 当前 Rust 行为由怪物控制端按最近存活敌对目标的距离激活，逐轴检查场景通行，向目标移动，在可及动作中轮换，攻击中固定朝向。可及范围由整段 ANI 的攻击框或 PTL 射程确定，实际命中按攻击帧检查。受击可以中断，死亡使用独立时钟淡出并移交显示效果。怪物 2 的投掷帧通过原 OBJ、PTL 生成独立实例。投掷、碰撞、命中历史和贯穿销毁共用被动对象执行器。[普通召唤物](party-combat.md#召唤来源与控制者)复用这套动作和碰撞，单独追溯攻击来源。绕障寻路、专用决策、部分 ACT 触发及具体召唤技能仍未接入。
 6. 三维框求交后以对象编号去重，复用 `0x4F8B90` 方向、`0x4FBCE0 → 0x4A15D0` 接触点特效、`0x4C1660 → 0x4FD290 → 0x9373F0` 直接伤害及角色 HP 请求。见[公共命中接收](character-hit-receive.md)和[命中反馈](hit-feedback.md)。普通玩家和怪物的攻防输入共用基础字段。尚未完整接入延迟伤害、特殊浮空和倒地保护、异常状态、技能专用命中回调和原版全部打击反馈。
 
+## 怪物的主体与装备层
+
+本节地址对应上面的 Citris-60 映像。通知 29 已带模板号，地图怪物和召唤物共用战斗模板。装备只参与绘制，主体仍提供高度、攻击框和受击框，命中与控制权沿用原路径。
+
+- `905F12` 读取 MOB 的 `[equipment]`。此外，`7C22C0` 选择派生构造器，构造器直接或经虚表 `+6EC` 准备 EQU。例如 `83DA60` 给 11 安装武器和角，`83DCC8` 检查首个整数后给 16 增加头发。31 的 `807B00` 装头、左右臂和腿。32 的 `807C80` 检查模板号，不能给使用完整主体的派生类重复添加手脚。
+- `4F7670` 读取 EQU。`8151D0 → 815399…8153AB → 469CB0` 可覆盖 `[variation]`，守卫的八个装备地址来自 `FEA578`。`+43C → 4C83C0` 通过 `+444` 卸下同部位旧装备，`4C84AF` 写入 `+1DB0 + 4 × 部位`。每份 `[LAYER]` 分开保留动作序号和空项。MetaCowAxe 声明的 FireBreath.ani 在该版 PVF 中缺失，只跳过该动作的这个部件。
+- `ADE670` 加入附层，`4DBD90` 复制双方共有的帧延迟，`ADABE0 → ADA970` 推进动画。`AD9230` 先绘制负层，再绘制主体和前层。牛头怪 11 第二个攻击的主体有六帧，角只有五帧，短层按自身 ANI 在相同时间取帧。附层与主体共用朝向、坐标、透明度和霸体效果。
+- `tools/monster_equipment.py` 复用原工厂模拟器，对已定位的初始化入口静态读取 EQU 路径与参数。生成表覆盖 125 个模板号，每组注明入口。此范围是普通动作的装备组合，不能据此确认全部战中换装、部件脱落及出场时序。例如守卫的 `80D002…80D058` 有阶段和标志判断，当前按已装配的普通动作显示。未在原客户端做逐帧或实机组队比对。
+
+已有基础资源时运行 `.venv/bin/python tools/monster_equipment.py`。完整的 `tools/monster_resources.py` 也会生成 `dungeon-monster-equipment-resources.json` 和 `ImagePacks2/dungeon_monster_equipment.npk`。仅更新派生代码时加 `--generate`。用 `.venv/bin/python tests/test_monster_equipment.py -v` 复核工厂、脚本、重封正文、动作及离屏像素。
+
 ## 怪物攻击动作
 
 以下地址和脚本使用本页开头的映像与 PVF。地图的攻击状态 8 保存 MOB 原始下标，动作附层、攻击框和主体按当前阶段的 ANI 取值。长帧可由物理事件、定时器或 ACT 结束，不能统一裁剪。
@@ -156,6 +167,15 @@
 洛兰重量 45000 的哥布林，原始数量为 12。`MonsterDiePiece.ptl` 的低、中、高档为 30、60、100，寿命 3000 毫秒。屏幕内且启动计时已结束时，自动档尚未选档、评分为零会得到零块。用同一批参数在原映像中执行和在 Rust 中加载实际 PTL 验证了[四组样本](evidence/monster-death.json)。没有给低帧率额外设置最少数量。
 
 `42B2FD` 和 `B26735` 启动 `114F8D8` 的 1000 毫秒计时。项目按当前地图时钟计算，首房交接后从零开始，后续房间从收到 30 的本地图时刻开始。离屏角色回放按每次显式推进的毫秒数采样同一套帧率评分，跨房间保留累计时间。等待频道和重复截图不增加帧数。原版客户端两端实际收包时差和每粒随机轨迹未做实机对照。
+
+### 怪物 ACT 附加动画和帧声音
+
+`tools/monster_resources.py` 在生成地图怪物和召唤物两份清单后，把其中的 521 份 ACT 交给 [monster_action_resources](../../crates/game/examples/monster_action_resources.rs)。它与战斗共用 `ActionDocument::parse_for_playback` 和 `Motion::playback`，从 `[SUB ANI]`、`[SUB ANI WITH XY]` 取得相对 ACT 的附件，从 `[SOUND]`、`[SOUND PROBABILITY]` 取得各帧的候选标签。打包不抽样，播放时仍由 `FrameSounds` 选择。
+
+* 61508 的 `Gang/Action/Stay.act` 在第 0 帧安装 `../animation/weapon/stay_wp.ani`，引用 `sprite/monster/arad/gang_wp.img`。倒地的 `down_wp.ani` 引用另一张 `grimman_weapon.img`。两者均来自 `sprite_monster_arad.NPK`。本次从 324 份存在的附加 ANI 收集图集，复用地图和主体等已有资源后，`dungeon-monster-actions-resources.json` 收录 84 个 IMG。原 PVF 缺少 `_rabbitmedusa/animation/snake0.ani` 至 `snake7.ani`，沿用播放时的空附件处理。
+* `Gbl/LadyZealot/Action/BloodLink.act` 第 2 帧的 `RESERCHER_SKILL` 按原 `audio.xml` 指向 `sounds/mon/actx/researcher_skill.wav`。`monster-action-audio.json` 从 199 个有效根标签展开 259 个标签，本机复用已有音频包后重封 194 个 WAV。带尾空格的 `RIKU_ORDER ` 在 XML 中没有同名声明，列入 `missing_roots`。
+
+用 `test_dungeon_maps.OrdinaryMaps.test_monster_actions` 和 `test_packages` 核对引用帧和原包正文。客户端测试 `monster_action_pixels` 对比左右朝向隐藏武器前后的画布，`monster_action_audio` 检查动作的混音输出。
 
 ## 复查
 

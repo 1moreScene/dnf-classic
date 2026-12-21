@@ -186,6 +186,7 @@ pub(super) fn load(root: &Path) -> Result<(Database, HashSet<String>)> {
         "dungeon-audio.json",
         "dungeon-maps-audio.json",
         "monster-hit-audio.json",
+        "monster-action-audio.json",
         "dungeon-finale-audio.json",
         "dungeon-loot-audio.json",
         "loot-feedback-audio.json",

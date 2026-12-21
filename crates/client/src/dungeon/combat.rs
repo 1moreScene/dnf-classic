@@ -245,6 +245,8 @@ impl RoomCombat {
         assets.mount("dungeon-loot.json")?;
         assets.mount("loot-feedback.json")?;
         assets.mount("dungeon-monsters-resources.json")?;
+        assets.mount("dungeon-monster-actions-resources.json")?;
+        assets.mount("dungeon-monster-equipment-resources.json")?;
         assets.mount("dungeon-monster-height-resources.json")?;
         assets.mount("dungeon-monster-attacks-resources.json")?;
         assets.mount("dungeon-monster-hud.json")?;
@@ -312,13 +314,22 @@ impl RoomCombat {
         font: &mut crate::font::Font,
         index: usize,
     ) -> Result<()> {
-        let mut draw = |name: String,
+        let mut draw = |equipment: Option<(&str, [u32; 2])>,
+                        name: String,
                         path: &str,
                         pos,
                         right: bool,
                         clock: &dnf_game::animation::CNRDAnimation,
                         alpha: u8|
          -> Result<usize> {
+            let varied;
+            let path = if let Some((body, variation)) = equipment {
+                // 4DBD90 在装配时只复制双方共有的帧延迟。
+                varied = assets.varied_animation(path, variation, body)?;
+                &varied
+            } else {
+                path
+            };
             let screen = world.screen_position(pos, Layer::Normal);
             let id = scene.add_control(
                 Control::new(
@@ -335,16 +346,44 @@ impl RoomCombat {
                 .filter(|m| std::ptr::eq(clock, &m.animation));
             let color = monster.and_then(|m| m.action_color());
             scene.states[id.index()].animation_color = color.map(|v| v.0);
+            // 帧数不同的部件按动作时间定位，避免把主体的帧号直接用在较短的 ANI 上。
+            let mut layer;
+            let clock = if equipment.is_some()
+                && assets.animation(path)?.frames.len() != clock.clip.frames.len()
+            {
+                layer = dnf_game::animation::CNRDAnimation::new(assets.game_animation(path)?, 0)?;
+                layer.set_speed(clock.speed_percent)?;
+                layer.advance(clock.frame_start_ms.wrapping_add(clock.frame_elapsed_ms()).max(0))?;
+                &layer
+            } else {
+                clock
+            };
             scene.sync_game_animation(id, clock, !right, color.map_or(1., |v| v.1))?;
             Ok(id.index())
         };
         if let Some(m) = self.battle.monsters.get(index) {
             if m.visible() {
+                // 7AD5E3 登记的临时 ACT 独立于入场主体，共用地图投影和动画绘制。
+                if let Some((right, layers)) = m.entrance_layers() {
+                    let [owner, id] = m.identity();
+                    for (n, (layer, [dx, dy])) in layers.enumerate() {
+                        let mut pos = m.position();
+                        pos[0] += if right { dx } else { -dx };
+                        pos[1] += dy;
+                        draw(None, format!("mob-entry-{owner}-{id}-{n}"), &layer.path,
+                             pos, right, &layer.clock, m.alpha())?;
+                    }
+                }
                 let mut first = None;
                 for back in [true, false] {
                     if !back {
+                        let body = m.body_layer();
                         for (n, path) in m.layers().iter().enumerate() {
+                            let equipment = (n != body).then(|| {
+                                (m.layers()[body].as_str(), m.layer_variation(n).unwrap_or_default())
+                            });
                             let id = draw(
+                                equipment,
                                 format!("mob-{}-{}-{n}", m.identity()[0], m.identity()[1]),
                                 path,
                                 m.position(),
@@ -364,6 +403,7 @@ impl RoomCombat {
                         pos[0] += if m.right { *dx } else { -*dx };
                         pos[1] += *dy;
                         draw(
+                            None,
                             format!("mob-sub-{}-{}-{n}", m.identity()[0], m.identity()[1]),
                             &sub.path,
                             pos,
@@ -381,6 +421,7 @@ impl RoomCombat {
                             let mut pos = m.position();
                             pos[2] += layer.z;
                             draw(
+                                None,
                                 format!("mob-status-{}-{}-{n}", m.identity()[0], m.identity()[1]),
                                 &layer.path,
                                 pos,
@@ -425,6 +466,7 @@ impl RoomCombat {
                     && let Some(clock) = &o.animation
                 {
                     draw(
+                        None,
                         format!(
                             "mob-{}-{}-object-{}",
                             m.identity()[0],
@@ -439,6 +481,7 @@ impl RoomCombat {
                     )?;
                     for (j, sub) in o.object_layers().iter().enumerate() {
                         draw(
+                            None,
                             format!(
                                 "mob-{}-{}-object-{}-layer-{j}",
                                 m.identity()[0],
@@ -455,6 +498,7 @@ impl RoomCombat {
                     for (dx, tile) in o.laser_segments() {
                         let [x, y, z] = o.position();
                         draw(
+                            None,
                             format!(
                                 "mob-{}-{}-object-{}-tile-{dx}",
                                 m.identity()[0],
@@ -1216,3 +1260,96 @@ fn monster_armor_pixels() -> Result<()> {
     }
     Ok(())
 }
+
+/// 61508 的武器由 ACT 附加。实际推进待机并分别核对左右朝向的武器像素。
+#[cfg(test)]
+#[test]
+fn monster_action_pixels() -> Result<()> {
+    use crate::{canvas::Canvas, font::Font};
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    let (mut dungeon, mut active) = super::meteor_test::setup(&mut assets, 0)?;
+    let mut font = Font::new(assets.font()?)?;
+    let mut maps = MapCatalog::load(&assets.pvf)?;
+    let room = dungeon.entry.loading_room()?;
+    let MapInfo::Create(data) = &mut room.start.info else { unreachable!() };
+    maps.maps.get_mut(&room.map_index).unwrap().map.dungeon.monsters[0].index = 61508;
+    data.monsters[0].monster_index = 61508;
+    let mut battle = Battle::load(&assets.pvf, &maps, room, false, 0)?;
+    battle.install_control(active.actor_id, None, 0);
+    battle.update(&mut active.player, dungeon.world.collision_map(), 0, &[])?;
+    dungeon.combat.battle = battle;
+    for right in [true, false] {
+        let m = &mut dungeon.combat.battle.monsters[0];
+        assert_eq!(m.attached.len(), 1);
+        assert!(m.attached[0].0.path.ends_with("/weapon/stay_wp.ani"));
+        m.right = right;
+        let [x, y, _] = m.position();
+        dungeon.world.follow_world([x, y]);
+        let [owner, id] = m.identity();
+        let mut scene = dungeon.scene(&mut assets, &mut font, &mut active)?;
+        let mut with = Canvas::new(640, 480)?;
+        scene.render(&mut assets, &mut font, &mut with)?;
+        let control = scene.find(&format!("mob-sub-{owner}-{id}-0"))?;
+        scene.set_alpha(control, 0)?;
+        let mut without = Canvas::new(640, 480)?;
+        scene.render(&mut assets, &mut font, &mut without)?;
+        assert!(with.pixels != without.pixels, "right={right}");
+    }
+    Ok(())
+}
+
+/// 复用洛兰的可见出生点，分别移除所有装备层，检查正反方向上主体以外的可见像素。
+#[cfg(test)]
+#[test]
+fn monster_equipment_pixels() -> Result<()> {
+    use crate::{canvas::Canvas, font::Font};
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    let (mut dungeon, mut active) = super::meteor_test::setup(&mut assets, 0)?;
+    let mut font = Font::new(assets.font()?)?;
+    let mut maps = MapCatalog::load(&assets.pvf)?;
+    for (index, count) in [(11, 3), (15, 6), (21, 5), (31, 5), (700, 7), (760, 6)] {
+        let room = dungeon.entry.loading_room()?;
+        let MapInfo::Create(data) = &mut room.start.info else { unreachable!() };
+        maps.maps.get_mut(&room.map_index).unwrap().map.dungeon.monsters[0].index = i32::from(index);
+        data.monsters[0].monster_index = index;
+        dungeon.combat.battle = Battle::load(&assets.pvf, &maps, room, false, 0)?;
+        // 11 的第二个攻击只有五帧牛角，身体有六帧。模拟进入主体末帧。
+        if index == 11 {
+            let m = &mut dungeon.combat.battle.monsters[0];
+            m.state = dnf_game::dungeon::battle::State::Attack(1);
+            let clip = assets.game_animation(&m.layers()[m.body_layer()])?;
+            assert_eq!(clip.frames.len(), 6);
+            m.animation = dnf_game::animation::CNRDAnimation::new(clip, 0)?;
+            m.animation.seek_to_frame(5, 0)?;
+        }
+        for right in [true, false] {
+            let m = &mut dungeon.combat.battle.monsters[0];
+            m.animation.advance(0)?;
+            m.right = right;
+            let [x, y, _] = m.position();
+            dungeon.world.follow_world([x, y]);
+            let id = m.identity();
+            let body = m.body_layer();
+            assert_eq!(m.layers().len(), count, "MOB {index} {:?}", m.layers());
+            let mut scene = dungeon.scene(&mut assets, &mut font, &mut active)?;
+            let mut with = Canvas::new(640, 480)?;
+            scene.render(&mut assets, &mut font, &mut with)?;
+            for n in 0..count {
+                if n != body {
+                    let control = scene.find(&format!("mob-{}-{}-{n}", id[0], id[1]))?;
+                    scene.set_alpha(control, 0)?;
+                }
+            }
+            let mut without = Canvas::new(640, 480)?;
+            scene.render(&mut assets, &mut font, &mut without)?;
+            assert!(with.pixels != without.pixels, "MOB {index} right={right}");
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[path = "gbl_test.rs"]
+mod gbl_test;

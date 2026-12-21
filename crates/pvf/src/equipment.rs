@@ -223,6 +223,26 @@ fn number(r: &mut Reader) -> Result<u32> {
 fn variation(r: &mut Reader) -> Result<[u32; 2]> {
     Ok([number(r)?, number(r)?])
 }
+
+/// 怪物未注册 EQU 的普通装备与装扮都可内嵌多份 LAYER。动作列表和空槽复用装扮读取器。
+pub fn monster_layers(raw: &[u8]) -> Result<(u8, Option<[u32; 2]>, Vec<LayerDocument>)> {
+    let mut r = Reader::new(raw)?;
+    let mut part = None;
+    let mut avatar = Avatar::default();
+    while r.more() {
+        let tag = r.tag()?;
+        match tag.as_str() {
+            "[name]" => { r.text()?; }
+            "[equipment type]" => {
+                part = Some(slot(&r.string()?)?);
+                r.integer()?;
+            }
+            "[layer]" | "[variation]" => avatar.field(&mut r, &tag)?,
+            _ => bail!("unknown monster equipment tag {tag}"),
+        }
+    }
+    Ok((part.context("missing equipment type")?, avatar.variation, avatar.inline_layers))
+}
 /// 解析层目录和可选 LAY，皮肤的独立层声明没有 include。
 fn layer(r: &mut Reader, a: &mut Avatar) -> Result<()> {
     let priority = r.integer()?;

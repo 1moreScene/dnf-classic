@@ -855,8 +855,13 @@ impl FrameSounds {
 
 impl Motion {
     /// 按回放读取器装入公共演出段，与行为是否可执行相互独立。
-    pub(crate) fn playback(doc: &ActionDocument) -> Result<Self> {
+    pub fn playback(doc: &ActionDocument) -> Result<Self> {
         Self::read(doc, Reader::Playback)
+    }
+
+    /// 离线收集所有帧的候选声音，保留脚本原名且不执行概率抽样。
+    pub fn sound_tags(&self) -> impl Iterator<Item = &str> {
+        self.sounds.values().flatten().map(|(tag, _)| tag.as_str())
     }
 
     /// 从演出段移出按帧音效，空表不为动作分配存储。

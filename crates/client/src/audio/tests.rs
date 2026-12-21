@@ -1278,6 +1278,30 @@ fn monster_hit_audio() -> Result<()> {
     Ok(())
 }
 
+/// 读取 BloodLink 动作中的原始标签，逐个核对混音，并验证整组动作声音均能挂载。
+#[test]
+fn monster_action_audio() -> Result<()> {
+    let assets = Assets::open(root())?;
+    let raw = assets.pvf.read("monster/newmonsters/gbl/ladyzealot/action/bloodlink.act")?;
+    let doc = dnf_pvf::action::ActionDocument::parse_for_playback(&raw)?;
+    let motion = dnf_game::action::Motion::playback(&doc)?;
+    let mut audio = AudioProcessor::open(root())?;
+    let owner = Group::Object(1, -1);
+    assert!(motion.sound_tags().any(|s| s == "RESERCHER_SKILL"));
+    for tag in motion.sound_tags() {
+        audio.play(tag, owner, None)?;
+        assert!(samples(&mut audio, RATE as usize)?.iter().flatten().any(|s| s.abs() > 0.001), "{tag}");
+        audio.stop(owner);
+    }
+    let manifest: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(root().join("monster-action-audio.json"))?)?;
+    for tag in serde_json::from_value::<Vec<String>>(manifest["roots"].clone())? {
+        audio.play(&tag, owner, None)?;
+        audio.stop(owner);
+    }
+    Ok(())
+}
+
 /// 对两名施法者的同号血柱分别停止，离线混音中不再重启已停止声组。
 #[test]
 fn berserker_column_sound() -> Result<()> {

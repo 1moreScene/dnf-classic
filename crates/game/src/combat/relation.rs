@@ -86,3 +86,15 @@ impl EnemyRelationContext {
         enemy
     }
 }
+
+/// 4FCA19…4FCA8B 在敌我判定之后排除非战斗队伍，矩形包含边界，不比较高度。
+pub(crate) fn in_enemy_rectangle(
+    [x, y, _]: [i32; 3],
+    [tx, ty, _]: [i32; 3],
+    team: Option<i32>,
+    [width, depth]: [i32; 2],
+) -> bool {
+    !matches!(team, Some(200..=204))
+        && i64::from(x.abs_diff(tx)) <= i64::from(width)
+        && i64::from(y.abs_diff(ty)) <= i64::from(depth)
+}

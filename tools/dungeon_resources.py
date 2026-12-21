@@ -19,7 +19,7 @@ def collect_maps(client, root, images, scripts, group='maps', refresh_manifest=F
     key = npk.filename_key(ROOT / 'raw-exe/DNF.exe')
     candidates = defaultdict(list)
     groups = defaultdict(list)
-    for pack in sorted((client / 'ImagePacks2').glob('*.npk')):
+    for pack in sorted(p for p in (client / 'ImagePacks2').iterdir() if p.suffix.lower() == '.npk'):
         with pack.open('rb') as fp:
             for entry in read_index(fp, pack.stat().st_size, key):
                 path = npk.normalize(entry['path'])
