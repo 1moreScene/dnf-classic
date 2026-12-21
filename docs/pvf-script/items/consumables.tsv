@@ -6,14 +6,14 @@
 37	频道喇叭	其他消耗品	Megaphone	[waste] 0	1			[cash] 300 [npc gift disallowance] 1	stackable/cash/megaphone_echo.stk	1c74744fbb022370c81d306391e3d049d069adeed18ef8fd47f54d3d84ebe1ce
 42	复活币	其他消耗品	Life Token	[waste] 0	1			[npc gift disallowance] 1	stackable/cash/coin_general.stk	5d1f441e640b8115f3336aae3f463d13651b10a2f484ef846c2579f8913bf5eb
 51	无限猫头鹰	其他消耗品	Carrier Owl	[unlimited waste] 0	1	300000		[npc gift disallowance] 1	stackable/cash/owl_unlimited.stk	5c6070969a8d13895fcfc24fdbcae961d838636629e15aea1821b30a007da8ae
-133	5000点购物券	其他消耗品	5K NX Gift Certificate	[waste] 0	1			[npc gift disallowance] 1	stackable/cash/ticket_5000cera.stk	2d5d6177a935bb5c4039a0885c41f815c1f9f0cb61f863835653bd95bce92aa9
-134	10000点购物券	其他消耗品	10K NX Gift Certificate	[waste] 0	1			[npc gift disallowance] 1	stackable/cash/ticket_10000cera.stk	382bed3b3c9dc23431b3789f892b70f84440113efb414c8567ceecf38dad6592
-135	30000点购物券	其他消耗品	30K NX Gift Certificate	[waste] 0	1			[npc gift disallowance] 1	stackable/cash/ticket_30000cera.stk	25ded1558b4dbbc654e48e01c42173ef85ea423e28c8964535b389b85bed3ef9
-136	50000点购物券	其他消耗品	50K NX Gift Certificate	[waste] 0	1			[npc gift disallowance] 1	stackable/cash/ticket_50000cera.stk	47afea15d785139ba5b417f4df7d7b010876170e0cf05928dd7cd7239a710239
-190	10月的梦想优惠券	其他消耗品	October Dream Coupon	[waste] 0	1			[npc gift disallowance] 1	stackable/cash/dreamcoupon_10.stk	f88488b84983d60aebcddbe370958a56aeb6b05d134d6664029ed08fe4282d9e
-191	11月的梦想优惠券	其他消耗品	November Dream Coupon	[waste] 0	1			[npc gift disallowance] 1	stackable/cash/dreamcoupon_11.stk	31993c2b68e68b864f62c44d237c91513ff3deb2f9bb1ae28dec291c8b87f262
-192	12月梦想优惠券	其他消耗品	December Dream Coupon	[waste] 0	1			[npc gift disallowance] 1	stackable/cash/dreamcoupon_12.stk	0199672cf538450cad91cd9c10de82d806097908a87c0ca29d059939508cb1c8
-740	2000塞拉（Cera）优惠券	其他消耗品	2000Cera Coupon	[waste] 0	1			[npc gift disallowance] 1	stackable/cash/coupon_2000cera.stk	d1a5378c9272f2293c587cf484658e23554395a1f10efdf8b542b4cdec7d4ff2
+133	5000点购物券	账号点券	5K NX Gift Certificate	[waste] 0	1			[npc gift disallowance] 1	stackable/cash/ticket_5000cera.stk	2d5d6177a935bb5c4039a0885c41f815c1f9f0cb61f863835653bd95bce92aa9
+134	10000点购物券	账号点券	10K NX Gift Certificate	[waste] 0	1			[npc gift disallowance] 1	stackable/cash/ticket_10000cera.stk	382bed3b3c9dc23431b3789f892b70f84440113efb414c8567ceecf38dad6592
+135	30000点购物券	账号点券	30K NX Gift Certificate	[waste] 0	1			[npc gift disallowance] 1	stackable/cash/ticket_30000cera.stk	25ded1558b4dbbc654e48e01c42173ef85ea423e28c8964535b389b85bed3ef9
+136	50000点购物券	账号点券	50K NX Gift Certificate	[waste] 0	1			[npc gift disallowance] 1	stackable/cash/ticket_50000cera.stk	47afea15d785139ba5b417f4df7d7b010876170e0cf05928dd7cd7239a710239
+190	10月的梦想优惠券	账号点券	October Dream Coupon	[waste] 0	1			[npc gift disallowance] 1	stackable/cash/dreamcoupon_10.stk	f88488b84983d60aebcddbe370958a56aeb6b05d134d6664029ed08fe4282d9e
+191	11月的梦想优惠券	账号点券	November Dream Coupon	[waste] 0	1			[npc gift disallowance] 1	stackable/cash/dreamcoupon_11.stk	31993c2b68e68b864f62c44d237c91513ff3deb2f9bb1ae28dec291c8b87f262
+192	12月梦想优惠券	账号点券	December Dream Coupon	[waste] 0	1			[npc gift disallowance] 1	stackable/cash/dreamcoupon_12.stk	0199672cf538450cad91cd9c10de82d806097908a87c0ca29d059939508cb1c8
+740	2000塞拉（Cera）优惠券	账号点券	2000Cera Coupon	[waste] 0	1			[npc gift disallowance] 1	stackable/cash/coupon_2000cera.stk	d1a5378c9272f2293c587cf484658e23554395a1f10efdf8b542b4cdec7d4ff2
 745	公会名称变更许可证	其他消耗品	Guild Name Change Authorization	[waste] 0	1			[cash] 8900 [npc gift disallowance] 1	stackable/cash/acknowlegment_guildnamechange.stk	20fec07483976c9a3efbe2581d7a653fed0bb92fc87fb66976be02000807e28e
 1000	野草莓	恢复	Wild Berry	[waste] 5	1	10000	0	[hp recovery] + 50 1000 myself	stackable/food_strawberry.stk	cfc36556de568d7f952ddeac4b5fef1acdc1a13bd75dfcb685fcb23d626fe936
 1001	烤硬的黑面包	恢复	Baked Wheat Bread	[waste] 4	1	10000	0	[hp recovery] + 155 1000 myself	stackable/food_rhybread.stk	a93ee03815e1118f32532d55ac46cee710fa3e1773e39868be4e254789b229d1
@@ -27,7 +27,7 @@
 1009	解冻药水	恢复	Thawing Flask	[waste] 4	10	10000	10	[active status recovery] freeze 55 party	stackable/flask_freeze.stk	7d6ff1e1481d8e25b77f3a475870110b308a4a29f652b40dfec190429e1293ec
 1010	解毒药水	恢复	Antidote Flask	[waste] 4	10	10000	10	[active status recovery] poison 55 party	stackable/flask_poison.stk	bd35e202da7c44ca1a12e8378252e3e989ee7fae909b0d90aaae2e17ee135321
 1011	牛头怪的尾巴	其他消耗品	Tau Tail	[waste] 3	5	10000	10	[stat change] + 100 curse resistance [stat change duration] 2000 myself	stackable/animal_tautail.stk	56b70abf0297019a71b31763afb52e6ad2d28482eb22cf57d8bd0a6f41d7ad5d
-1013	肉干	待支持 [my status]	Meat Jerky	[waste] 3	1	10000	0	[hp recovery] + 180 1000 myself [my status] poison 10 7000 10 90	stackable/food_driedmeat.stk	1f88bcbe462b25dd5359feb4cad3bbaeacf84f4c51d1e02d77e6b15346d4af41
+1013	肉干	恢复	Meat Jerky	[waste] 3	1	10000	0	[hp recovery] + 180 1000 myself [my status] poison 10 7000 10 90	stackable/food_driedmeat.stk	1f88bcbe462b25dd5359feb4cad3bbaeacf84f4c51d1e02d77e6b15346d4af41
 1014	萨乌塔的角	其他消耗品	Shauta Horn	[waste] 3	8	10000	10	[stat change] + 100 curse resistance [stat change duration] 2000 myself	stackable/animal_tangashorn.stk	9850f55004b4d1cb7acc3f8c9e96148637a38afa51d53b13e5b4bc1df9ade3ff
 1015	哥布林尘埃	召唤怪物	Goblin Dust	[waste] 5	1	10000	11	[monster summons] 1 1 10 30000 2	stackable/goblin_dust.stk	c29d80e68091f3452bcf624c2ae438230ec5403d733379b3086aca73d8f1841c
 1016	锐眼药剂	其他消耗品	Sharp-Eye Potion	[waste] 4	3	10000	10	[need material] 3035 3 [stat change] + 50 physical critical hit [stat change duration] 20000 myself	stackable/potion_sharpeye.stk	4d83eb45088fb6b38ed04ce5318792e6f547887481ad77d53ef10df3b64f70cd
@@ -61,7 +61,7 @@
 1058	酿熟的朗姆酒	恢复	Aged Rum	[waste] 1	1	20000	3	[mp recovery] + 120 1000 myself	stackable/drink_rprum.stk	867a8cd57d8f2418681ccb6ab1a71711d51af6e5e389d2a36a66c7137ca59b24
 1059	珊瑚果冻	恢复	Coral Jelly	[waste] 4	22	10000	0	[hp recovery] + 300 1000 myself	stackable/food_coraljelly.stk	b31b66bd5c35e1326236fd059550ba1aed8f0f370949d908dcbaa71e05236937
 1060	天帷巨兽的鳞片	恢复	Behemoth Scale	[waste] 4	22	10000	1	[mp recovery] + 195 1000 myself	stackable/food_bhscale.stk	6f277dc4e4b29975d4c0209c0bee42844434d3640379e5372eadae64fd78df9e
-1061	睡眠贝肉	待支持 [my status]	Sleepy Clam Flesh	[waste] 4	22	10000	1	[hp recovery] + 200 1000 myself [mp recovery] + 150 1000 myself [my status] sleep 100 5000 25	stackable/food_shellfish.stk	03990aaea13c09f4827aa965fb8dba5a8e4e3df5fecd0bfc07e3e7a46e89b554
+1061	睡眠贝肉	恢复	Sleepy Clam Flesh	[waste] 4	22	10000	1	[hp recovery] + 200 1000 myself [mp recovery] + 150 1000 myself [my status] sleep 100 5000 25	stackable/food_shellfish.stk	03990aaea13c09f4827aa965fb8dba5a8e4e3df5fecd0bfc07e3e7a46e89b554
 1062	越桔	恢复	Blueberry	[waste] 4	1	10000	0	[hp recovery] + 100 1000 myself	stackable/food_blueberry.stk	dbbe642d267e8a8c11a058092500fb5544e58b3ca7319ff353cff633a4ae0f1d
 1063	甜瓜	恢复	Musk Melon	[waste] 4	1	10000	0	[hp recovery] + 220 1000 myself	stackable/food_mkmelon.stk	ea0d3baf89b8823a0bdc8eec8ebad5186176a9b9924991cb4e8ca9c1fca23170
 1064	熟透的葡萄	恢复	Ripe Grape	[waste] 4	1	10000	0	[hp recovery] + 290 1000 myself	stackable/food_mtgrape.stk	d76d7a202322c85d179fc75647f8e600ceb14501b74be2e22a2508c728c21646
@@ -78,9 +78,9 @@
 1076	精炼的魔力之水	恢复	Distilled Magic Water	[waste] 4	1	10000	3	[mp recovery] + 150 1000 myself	stackable/water_purimagical.stk	37ea6a103c0ea129cc7dce6dc4c814907030f05b07a0d9a5f8d603c1451edbc9
 1077	德雷克香槟	恢复	Elven Drake Champagne	[waste] 1	1	10000	2	[hp recovery] + 280 1000 myself	stackable/drink_elvenchampagne.stk	eaf0421c9369db787992d8f70b9818fc44ad18e5f5603a3184a193681fce7d82
 1078	索西雅特制的烤章鱼丸	恢复	Siusha's Special Grilled Octopus Bread	[waste] 1	1	10000	2	[hp recovery] + 380 1000 myself	stackable/bake_grilledoctopus.stk	c0c45b0ba68b6de7ba640eeba700951eeccf7e9013d17810f55a49209c2b7852
-1079	大块肉干	待支持 [my status]	Jumbo Meat Jerky	[waste] 4	1	10000	2	[hp recovery] + 550 1000 myself [my status] poison 10 7000 40 275	stackable/meat_lgdried.stk	335a6c023b6c3c818392782ffe0ce90a1e6508c90fb9fa0d91a22b55ecadb6cf
-1080	暗黑城特产干酪	待支持 [my status]	Slums Specialty Cheese	[waste] 4	1	10000	2	[hp recovery] + 550 1000 myself [my status] confuse 10 7000 40 1	stackable/cheese_spunder.stk	cf2c2285020ca6521265808cce69dcd73559dd28b4dd6e370c92051dfd79a202
-1081	黑色龙舌兰酒	待支持 [my status]	Dark Tequila	[waste] 4	1	10000	3	[mp recovery] + 250 1000 myself [my status] sleep 10 5000 40	stackable/tequila_dark.stk	4dc1306564644b7e06b95b01f020a2f081ddd474c72ce3f46fd70d47cdcbffc3
+1079	大块肉干	恢复	Jumbo Meat Jerky	[waste] 4	1	10000	2	[hp recovery] + 550 1000 myself [my status] poison 10 7000 40 275	stackable/meat_lgdried.stk	335a6c023b6c3c818392782ffe0ce90a1e6508c90fb9fa0d91a22b55ecadb6cf
+1080	暗黑城特产干酪	恢复	Slums Specialty Cheese	[waste] 4	1	10000	2	[hp recovery] + 550 1000 myself [my status] confuse 10 7000 40 1	stackable/cheese_spunder.stk	cf2c2285020ca6521265808cce69dcd73559dd28b4dd6e370c92051dfd79a202
+1081	黑色龙舌兰酒	恢复	Dark Tequila	[waste] 4	1	10000	3	[mp recovery] + 250 1000 myself [my status] sleep 10 5000 40	stackable/tequila_dark.stk	4dc1306564644b7e06b95b01f020a2f081ddd474c72ce3f46fd70d47cdcbffc3
 1082	暗黑倾向药剂	其他消耗品	Shadow Whisper Potion	[waste] 4	1	10000	10		stackable/ptn_dkwhisper.stk	c840d52c136330c98d9643cf730f7b4bac999ede1cd16f9e51b976cb0ef1126a
 1083	刚出炉的小甜饼	恢复	Freshly Baked Cookie	[waste] 1	1	10000	2	[hp recovery] % 15 1000 myself	stackable/cookie_fresh.stk	a77a51314a596d060763c5944ce07a208a1dd76541e43d9b63518d0308553470
 1084	妖精的气息	恢复	Fairy Breath	[waste] 1	1	10000	2	[mp recovery] % 15 1000 myself	stackable/breath_fairy.stk	b1f3db009133778d2285e12e8df79fc201287761b8bf16bf4a8ec4c0df9c5f48
@@ -88,7 +88,7 @@
 1087	新鲜草莓	恢复	Fresh Strawberry	[waste] 1	1	10000	2	[hp recovery] % 30 1000 myself	stackable/strawberry_fresh.stk	b0531f1d047c1def496b7e02aca6ddefa43b72cce85d67cabe9bedb77b4cc69c
 1088	金苹果	恢复	Golden Apple	[waste] 1	1	10000	2	[hp recovery] % 50 1000 myself [mp recovery] % 50 1000 myself	stackable/apple_gold.stk	6f66332cb5a7a711fe7f8b98d699bb07b772e5a66648fc0bb657d313967f45e2
 1089	突变草莓	恢复	Mutant Strawberry	[waste] 1	45	10000	2	[hp recovery] + 680 1000 myself [active status recovery] bleeding -1 myself	stackable/strawberry_mutant.stk	9d1282756fa826714595fb9c916cf7e90284fb0e0abe852ed899c41dbcdc7e40
-1090	突变苎麻花叶	待支持 [my status]	Mutant Lami Leaf	[waste] 1	45	10000	3	[mp recovery] + 500 1000 myself [my status] stun 10 5000 50	stackable/lamihwa_mutant.stk	47fcf129dd4a82a6555a87b626caf1ca84ff27dd4e30406de921f3e4c0302199
+1090	突变苎麻花叶	恢复	Mutant Lami Leaf	[waste] 1	45	10000	3	[mp recovery] + 500 1000 myself [my status] stun 10 5000 50	stackable/lamihwa_mutant.stk	47fcf129dd4a82a6555a87b626caf1ca84ff27dd4e30406de921f3e4c0302199
 1091	浓缩的元素药剂	其他消耗品	Thick Elemental Potion	[waste] 1	45	40000	10		stackable/ptn_conelement.stk	5acc0e89c456f41c7fec79d8a25253799531eb5b6ab0d6eaed5d1a4304fe83e3
 1092	跃翔药剂	其他消耗品	Flying Potion	[waste] 1	45	1000	10	[stat change] + 20 jump power [stat change duration] 30000 myself	stackable/ptn_flying.stk	74a4e4fffe36336297c95e2c8a6eaeff76e3c1ad164f0636dd9ac54163e61d8b
 1093	召唤足球	其他消耗品	Soccer Ball Summon	[waste] 1	1	1500			stackable/event/worldcup/summon_soccerball.stk	7cd5e4c96c96014847849dc1d28939c5281b503ccf49f0b0ce0047b65e8558f0
@@ -120,7 +120,7 @@
 1134	风速药水	其他消耗品	Wind Potion	[waste] 0	1	30000	20	[stat change] + 60 move speed + 60 attack speed + 60 cast speed [stat change duration] 200000 myself	stackable/ptn_wind.stk	a383c4a90baa44a7bef1970d65e41d3cd885a5f1f06dba89394d1e29470f7e89
 1135	英雄药水	其他消耗品	Hero's Potion	[waste] 0	1	30000	20	[stat change] + 12 physical critical hit + 12 magical critical hit [stat change duration] 200000 myself	stackable/ptn_hero.stk	29862aa6f5dad42a9462e8252be849b4515972f2df2397da6209e3fefd7779f2
 1136	英雄秘方	其他消耗品	Hero's Arcanum	[waste] 0	1	30000	20	[stat change] + 40 physical attack + 40 magical attack [stat change duration] 200000 myself	stackable/nostrum_hero.stk	65ff36826b681196d54d990c4ca5c400eb7eb4c874c4c3f1e8fc80a9058c85a6
-1137	敏泰特制的马奶酒	待支持 [my status]	Mintai's Special Kumis	[waste] 0	1	10000	2	[hp recovery] + 615 5000 myself [active status recovery] freeze -1 myself [my status] confuse 10 5000 45	stackable/koumiss_specialmintais.stk	a15b6aa7c537cf4829e2c82edc6f0d1f7f814f73406014473d6c0e41ca6299b5
+1137	敏泰特制的马奶酒	恢复	Mintai's Special Kumis	[waste] 0	1	10000	2	[hp recovery] + 615 5000 myself [active status recovery] freeze -1 myself [my status] confuse 10 5000 45	stackable/koumiss_specialmintais.stk	a15b6aa7c537cf4829e2c82edc6f0d1f7f814f73406014473d6c0e41ca6299b5
 1138	团结角笛	召唤怪物	Horn of Solidarity	[waste] 0	1	120000	11	[monster summons] 600 41 45 120000 2	stackable/horn_solidarity.stk	89f449db32bf8b0869e72b031540dae7117832b872e45c338763fdd451a272b4
 1139	咆哮角笛	召唤怪物	Roaring Horn	[waste] 0	1	120000	11	[monster summons] 1016 46 50 120000 2	stackable/horn_roar.stk	543ec44237478d494cde8d87c9714075bf7844abb2236a17b65746b2afb062cd
 1140	班图角笛	召唤怪物	Bantu Horn	[waste] 0	1	120000	11	[monster summons] 1012 53 57 120000 2	stackable/horn_bantus.stk	ca1aa85c593bbe2d982148d0e38a9e76d5cbd6e5af6ad9dab55028f0abccfabb
@@ -199,7 +199,7 @@
 6525	(塔) 下级魔力药剂	待支持 死亡之塔	Inferior Mana Potion of the Dead	[waste] 1	1	10000	2	[mp recovery] % 10 1000 myself	stackable/fp/towercompptn_mana_low.stk	01b8ad3872b9b0b256b2e8431b9fb6512af7e5f6ff735510259e5b3bc33e0a7c
 7099	力量之巧克力	其他消耗品	Strength Chocolate	[waste] 0	1	10000	10		stackable/event/valentine/choco_strength.stk	9fad78ebd5ffffd16081d7b50f31b10dc464bbd1338003fe1af8128e73c6fc7f
 7100	智慧之巧克力	其他消耗品	Chocolate of Intelligence	[waste] 0	1	10000	10		stackable/event/valentine/choco_intelligence.stk	b45bced40242d0d2a6058a9c86ad93d79ffe739cf601eb7922d07e71c63e9d12
-7102	恢复饮料 - 可乐	其他消耗品	Healing Drink: Coca Cola	[waste] 1		10000			stackable/event/coke/drink_hiringcoke.stk	f2a33afc576047d9f07a492860cd8b31828078bf374be00c279ff8ce3f38e239
+7102	恢复饮料 - 可乐	派生恢复	Healing Drink: Coca Cola	[waste] 1		10000			stackable/event/coke/drink_hiringcoke.stk	f2a33afc576047d9f07a492860cd8b31828078bf374be00c279ff8ce3f38e239
 7103	恢复饮料 - 光	其他消耗品	Healing Drink: Coca Cola Light	[waste] 1		10000		[buff] superarmor 20000 myself [stat change] % 20 physical attack % 20 physical defense % 20 magical attack % 20 magical defense + 150 move speed + 150 attack speed [stat change duration] 20000 myself	stackable/event/coke/drink_hiringlight.stk	673c72989e77af6117d28fa19b7b35c31e6fafe7b304116167ef9c6f6c2ea6bc
 7104	恢复饮料 - 零	其他消耗品	Healing Drink: Coca Cola Zero	[waste] 1		10000			stackable/event/coke/drink_hiringzero.stk	e819c3fa6d2ab33a8ff9db43b053867204c18568f7fe8caf46d439ceae640f1b
 7109	凯丽的饼干	其他消耗品	Kiri's Lovely Pepero	[waste] 1		10000			stackable/event/pepero/pepero_kirilove.stk	24a36d89172eca7b457be2345080fe4d43b6d133d53b7467c2e4bf801ec6d819
@@ -211,9 +211,9 @@
 7176	魔力豆	其他消耗品	Bean of Intelligence	[waste] 1					stackable/event/happybean/bean_intellect.stk	da14ca60e6a7bc0a7c41e341416ebfedb8ffb9e7a120317c37219af5d851e08d
 7180	贺年币	其他消耗品	Lunar New Year Token	[waste] 1					stackable/event/newyear/coin_newyear.stk	c8287fe3013b9f97de519d293b44ba8350ce0ac0affd65e1d8c90c029094060b
 7181	硬币册	其他消耗品	Token Book	[waste] 1					stackable/event/newyear/coin_book.stk	8cb93dcf9d715a5667fb34e1231ac85eea65201a95c0a70398c984898a77cecc
-7185	幸运糖果	其他消耗品	Lucky Candy	[waste] 1		10000			stackable/event/whiteday/candy_lucky.stk	a269a65fd6e8f8eeb9b78b0b3ab8a2d4000b001d4ede2db57a6f95912ab35418
+7185	幸运糖果	派生恢复	Lucky Candy	[waste] 1		10000			stackable/event/whiteday/candy_lucky.stk	a269a65fd6e8f8eeb9b78b0b3ab8a2d4000b001d4ede2db57a6f95912ab35418
 7186	祝福糖果	其他消耗品	Enchanted Candy	[waste] 1		10000			stackable/event/whiteday/candy_blessing.stk	125a71b8c72771a9b20553c2a30038635377834f30c5a6cdb722afebf3c281f8
-7194	汝智之踢脚	待支持 [my status]	Yeoji's Kick	[waste] 1		10000		[hp recovery] % 30 1000 myself [mp recovery] % 30 1000 myself [my status] stun 5 2000 25	stackable/event/dnfradio/kick_yeoji.stk	1ba75e2de5567358876110f98fc4ce50b9afaa21ae24a507c0c4cc0e9eaaaca2
+7194	汝智之踢脚	恢复	Yeoji's Kick	[waste] 1		10000		[hp recovery] % 30 1000 myself [mp recovery] % 30 1000 myself [my status] stun 5 2000 25	stackable/event/dnfradio/kick_yeoji.stk	1ba75e2de5567358876110f98fc4ce50b9afaa21ae24a507c0c4cc0e9eaaaca2
 7251	热乎的烤章鱼	待支持 [stat change]	Spicy Broiled Octopus	[waste] 1	1			[mp recovery] % 20 1000 myself [stat change] + 30 magical attack + 50 cast speed [stat change duration] 30000 myself	stackable/event/seahero/octopus_hotgrilled.stk	a6315d1d49a8bfe84e2affe8dc8fd3500fdb9181cd21d6e24e01bbb49ce4bfae
 7252	卡妮娜特制的鲨鱼料理	待支持 [stat change]	Canna's Special Shark Dish	[waste] 1	1			[hp recovery] % 20 1000 myself [stat change] + 30 physical attack + 50 attack speed [stat change duration] 30000 myself	stackable/event/seahero/sharkdish_kannaspecial.stk	f2a6fa9acbeffc1f0ca1cf80bb740ceaf32592e0fd1e473c30439a7433c5c982
 7256	红色松糕	待支持 [stat change]	Red Rice Cake	[waste] 1	1	10000		[hp recovery] % 25 1000 myself [stat change] + 30 physical attack [stat change duration] 60000 myself	stackable/event/chuseok/songpyon_red.stk	7a7b32266ab86773f71bea1a9d9e3a26dd61ff6acfea7965769fc031b3195af8
@@ -277,7 +277,7 @@
 7405	三周年红酒	恢复	3rd Year Anniversary Wine	[waste] 0	1	10000		[mp recovery] % 15 1000 myself	stackable/event/birth/wine_3rdanniversarymemorial.stk	de1123c9846a556427a9aebe5f9d9fec0963ae009f37318f3e2cc1bf16a942f8
 7406	加油,看	其他消耗品	Cheer Ball	[waste] 1	1	1500		[expiration date] 1219330800	stackable/event/birth/summon_soccerball.stk	18ef12f71db5e3310a78758d5327ce6d8ed4befc1898d32c8c640d9993dbc3c2
 7418	新烤的曲奇饼	恢复	Freshly Baked Cookie	[waste] 1	1	10000	2	[hp recovery] % 15 1000 myself	stackable/event/birth/cookie_fresh2.stk	5eeeac6e3ada9f9df87c40fb50de3f141e1b26bd19f4ae19c6e1d35a0003e373
-7422	少女的足袭	待支持 [my status]	Her Footstep	[waste] 1				[hp recovery] % 30 1000 myself [mp recovery] % 30 1000 myself [my status] stun 5 2000 25	stackable/event/dnfradio/footstep_her.stk	ea2130bccc05fac676fafa2fec444e0535531f5cd849d08e1ad192beae83f0e3
+7422	少女的足袭	恢复	Her Footstep	[waste] 1				[hp recovery] % 30 1000 myself [mp recovery] % 30 1000 myself [my status] stun 5 2000 25	stackable/event/dnfradio/footstep_her.stk	ea2130bccc05fac676fafa2fec444e0535531f5cd849d08e1ad192beae83f0e3
 7423	紫色蒸糕	其他消耗品	Purple Rice Cake	[waste] 1	1	10000		[stat change] + 50 physical critical hit + 50 magical critical hit [stat change duration] 20000 myself	stackable/event/chuseok/songpyon_purple2.stk	6140dd900ccc43233aefefbaea0c396540321155192267ca8444a04cfcfd31c6
 7424	淡蓝色松糕	其他消耗品	Azure Rice Cake	[waste] 1	1	10000		[stat change] + 150 move speed + 150 attack speed + 150 cast speed [stat change duration] 20000 myself	stackable/event/chuseok/songpyon_azurine2.stk	2808aa6d27ccbde3c8b1cbc037d1bc9934175eda7d7eb3afeea19339b0e9a43f
 7425	彩虹松糕	待支持 [stat change]	Rainbow Rice Cake	[waste] 1	1	10000		[active status recovery] all 55 myself [stat change] + 20 all elemental resistance [stat change duration] 20000 myself	stackable/event/chuseok/songpyon_rainbow2.stk	b218d1146dedc50f462b7a23a694098b92c72357acb6337d2b38e02742f242b1

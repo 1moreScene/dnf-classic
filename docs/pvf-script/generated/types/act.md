@@ -81,7 +81,7 @@
 | [ATTACKRECT] | 373 | 306 | passiveobject/actionobject/common/action/junktree.act:38 | 控制攻击判定开关或重置已命中记录。 |
 | [ATTACK] | 619 | 497 | monster/newmonsters/aradman/grim_kungfu_staff/action/jump.act:45 | 词法识别；语义待验证 |
 | [ATTACK_COMMAND] | 28 | 24 | passiveobject/actionobject/monster/action/darkattack2.act:23 | 词法识别；语义待验证 |
-| [AXIS INDEX] | 1 | 1 | monster/newmonsters/grim_priest/grimpriest_nubelus/action/dash.act:68 | 词法识别；语义待验证 |
+| [AXIS INDEX] | 1 | 1 | monster/newmonsters/grim_priest/grimpriest_nubelus/action/dash.act:68 | 读取一个碰撞轴编号。0 为 X，1 为 Y，2 为 Z。只在该轴发生移动碰撞时执行行为。 |
 | [BACKSIDE] | 1 | 1 | passiveobject/actionobject/monster/shonan/action/wave_mosis.act:32 | 词法识别；语义待验证 |
 | [BASE ANI] | 7511 | 7510 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:2 | 相对 ACT 所在目录定位主体 ANI。无主体时保留空路径。 |
 | [BEHAVIOR] | 14215 | 4510 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:346 | 按出现顺序登记一组行为，编号从零开始。 |
@@ -252,11 +252,11 @@
 | [ON DESTROY OBJECT] | 14 | 13 | passiveobject/actionobject/monster/dimensiongate/bakal/bakal/action/aura.act:45 | 词法识别；语义待验证 |
 | [ON END ACTION] | 1 | 1 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/swaycle/action/warningblock.act:71 | 在退出动作时触发，区别于主体动画结束。 |
 | [ON END BEHAVIOR] | 5 | 5 | monster/act8/burnbotti/action/turn1.act:25 | 词法识别；语义待验证 |
-| [ON MOVE COLLISION] | 8 | 8 | passiveobject/actionobject/monster/riding/action/bullet_red.act:6 | 词法识别；语义待验证 |
+| [ON MOVE COLLISION] | 8 | 8 | passiveobject/actionobject/monster/riding/action/bullet_red.act:6 | 移动受阻时触发。未指定轴时响应 X 或 Y。怪物 ACT 已接入平面轴，普通 OBJ 沿用不区分轴的碰撞通知。 |
 | [ON SET ACTION] | 473 | 462 | monster/newmonsters/realsky/mirkius/action/summon.act:6 | 在安装动作时触发。 |
 | [ON] | 2605 | 671 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:12 | 词法识别；语义待验证 |
 | [OVERTURN] | 18 | 18 | monster/newmonsters/lizardman/dragon_man/action/change_action.act:73 | 词法识别；语义待验证 |
-| [PARTICLE FILENAME] | 7412 | 1863 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:350 | 词法识别；语义待验证 |
+| [PARTICLE FILENAME] | 7412 | 1863 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:350 | 在 [CREATE PASSIVEOBJECT] 中相对 ACT 目录查找运动 PTL。空名或归档未命中时按无运动文件的分支放置子对象。 |
 | [PARTICLE] | 690 | 335 | monster/newmonsters/lizardman/dragon_man/action/change_breath.act:50 | 词法识别；语义待验证 |
 | [PARTY TARGET] | 253 | 162 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/_namgyu/action/red_success_07_tile.act:7 | 词法识别；语义待验证 |
 | [PASSIVE OBJECT] | 26 | 17 | passiveobject/actionobject/monster/guardiangoblin/action/throwspear2.act:20 | 词法识别；语义待验证 |

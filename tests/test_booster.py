@@ -113,6 +113,11 @@ class BoosterSession(unittest.TestCase):
         archive = Archive((ROOT/'dnf-client/Script.pvf').read_bytes())
         with (ROOT/'docs/pvf-script/items/boosters.tsv').open(encoding='utf8') as stream:
             rows = list(csv.DictReader(stream, delimiter='\t'))
+        available = {int(r['编号']) for r in rows if r['状态'] == '开放'}
+        self.assertEqual((len(rows), len(available)), (137, 124))
+        self.assertTrue(set(range(7280, 7285)) | set(range(7385, 7390)) <= available)
+        self.assertEqual(available.intersection(range(100000017, 100000046)),
+                         set(range(100000017, 100000046)) - {100000033})
         peer = self.seed([])
         batches, batch, draws = [], [], 0
         for entry in rows:
@@ -155,6 +160,12 @@ class BoosterSession(unittest.TestCase):
                     self.assertEqual((kind, code, body[:3]), (0, 14, struct.pack('<BH', 1, 4)), source)
                 while True:
                     kind, code, body = peer.receive()
+                    if (kind, code) == (0, 66):
+                        subtype, service, seconds = struct.unpack('<HBI', body)
+                        self.assertEqual(subtype, 2)
+                        self.assertIn(service, (22, 27, 33))
+                        self.assertGreater(seconds, 0)
+                        continue
                     self.assertEqual((kind, code), (0, 14), source)
                     if body[0] == 0:
                         break
@@ -163,7 +174,7 @@ class BoosterSession(unittest.TestCase):
 
     def test_open(self):
         """兑换资料不二次扣料，第二次合入已有奖励堆。错误类型、未支持的任一奖励均整包拒绝。"""
-        p = self.enter([(41, 100000000, 2), (42, 7385, 1), (43, 160, 1), (44, 7390, 1),
+        p = self.enter([(41, 100000000, 2), (42, 100000033, 1), (43, 160, 1), (44, 760, 1),
                         (45, 74, 1), (46, 63, 1), (47, 8050, 1), (48, 7528, 1)])
         for body in [b'', b'\1', b')\0'+bytes(15), b')\0'+bytes(13)+b'\1',
                      *(struct.pack('<H', i) for i in range(42, 50))]:
@@ -178,6 +189,40 @@ class BoosterSession(unittest.TestCase):
         with closing(sqlite3.connect(self.path)) as db:
             self.assertEqual(db.execute('SELECT slot FROM character_items WHERE item_id=100000000').fetchall(), [])
             self.assertEqual(db.execute('SELECT count(*) FROM character_items WHERE slot between 42 and 48').fetchone(), (7,))
+
+    def test_avatar_periods(self):
+        """限时装扮、未写使用期限的 51546 和唯一属性的 [etc] 组都进入装扮栏。"""
+        peer = self.enter([(41, 7280, 1), (42, 7388, 1), (43, 100000023, 1)])
+        for slot, days, count in [(41, 15, 2), (42, 30, 2), (43, 30, 8)]:
+            peer.send(170, struct.pack('<H', slot))
+            kind, op, body = peer.receive()
+            self.assertEqual((kind, op, body[0]), (1, 170, 1))
+            # 7280 另发十枚复活币和五十件雷米，均不占装扮栏。
+            awards = [i for i, _ in struct.iter_unpack('<II', body[9:]) if i not in (1, 8)]
+            self.assertEqual(len(awards), count)
+            if slot == 42:
+                self.assertIn(51546, awards)
+            kind, op, body = peer.receive()
+            self.assertEqual((kind, op, struct.unpack_from('<BH', body)), (0, 14, (1, count)))
+            self.assertEqual(peer.receive()[:2], (0, 14))
+            with closing(sqlite3.connect(self.path)) as db:
+                items = db.execute('SELECT item_id,expires_at-acquired_at,durability,avatar_sockets '
+                                   'FROM character_items WHERE space=1 ORDER BY slot DESC LIMIT ?', (count,)).fetchall()
+            self.assertCountEqual([row[0] for row in items], awards)
+            for _, duration, option, sockets in items:
+                self.assertIn(duration, range(days*86400-2, days*86400+1))
+                self.assertEqual((option, sockets), (0, bytes(30)))
+
+    def test_avatar_full(self):
+        """只剩一格时第二件装扮入库失败，回滚前一件和来源礼包。"""
+        peer = self.seed([(0, 41, 7388, 1, 0, b'', 0)] +
+                         [(1, slot, 39000, 1, 1, bytes(30), 0) for slot in range(104)])
+        test_town_presence.TownPresence.select(self, peer, 0)
+        peer.send(170, struct.pack('<H', 41))
+        self.assertEqual(peer.receive(), (1, 170, b'\0\4'))
+        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+            self.assertEqual(db.execute('SELECT item_id,count(*) FROM character_items '
+                                        'GROUP BY item_id ORDER BY item_id').fetchall(), [(7388, 1), (39000, 104)])
 
     def test_multi(self):
         """完整七组按脚本顺序显示，尾件释放的槽与快捷栏现有堆叠同时使用。"""

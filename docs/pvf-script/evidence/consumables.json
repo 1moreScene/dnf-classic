@@ -1,5 +1,6 @@
 {
   "server": {
+    "Data/Inventory/CharacterStore.Trade.cs": "75a6c9dbe5ffa0425687d3226114b123a6e2dd9a96c40aae81ef7c08e897d62d",
     "Data/Inventory/CharacterStore.ItemLocksAndTimed.cs": "4a54e21b1a13b160c154380b06b8d07e7a3ab004af6735790c0f679e2a91646d",
     "Session/Town/ServerSession.CofTimedAndPremium.cs": "cb2909fbcf4c216ce7884fd2d733f51c55038859f573720ca326a0635c4feaa1",
     "Rules/World/ExperienceAndFatigueRules.cs": "ab5d4a161fdd32d5a37b6d9273ada33ae26570164c7494a37ab9043a83de967a",
@@ -17,8 +18,16 @@
     "Handlers/Items/CargoHandlers.cs": "e969a339a42a096b008d661a4e7f24c95432f016d633686a24016316c2d8a014",
     "Pvf/PvfScriptHelpers.cs": "4cd6a43dc16a71fb68499f3c067567d86833836c4b2a6ce57f8c16cd74acae45",
     "Services/GameServices.cs": "f22056cc097a4f234f909f0ebeeea737d83c3d5c13ddb40e900c9dfd90733220",
-    "Rules/World/QuestRules.cs": "e2a8ef5b7de89a46d382f61a03829318b8b1b4b4e95ee0bea3a1d66039833649"
+    "Rules/World/QuestRules.cs": "e2a8ef5b7de89a46d382f61a03829318b8b1b4b4e95ee0bea3a1d66039833649",
+    "Rules/Items/CreaturePremiumAndMiscRules.cs": "a9673f93fec9e64f5cf97b39cc66ffb91c5e69a0796ed07dabc51af83af0bb21",
+    "Data/Inventory/CharacterStore.Premium.cs": "99a786abf1f2c81878f6d34cbdbf170efaba339a07e09181607758f0a7535368",
+    "Data/Social/CharacterStore.Auction.cs": "d4de72e68aa372a58eec2d427cecf850385cd73562820fb0d082056b70c9bf96",
+    "Handlers/Items/SkillHandlers.cs": "1c95e8935230cdfc3835c1961709dbf9d63eabe50060ced6c78fbd921d506d39",
+    "Handlers/Items/CashShopHandlers.cs": "1ee81352400ec5950555d5406d9cd9e560066bd792530696b81bd28ced0afba1",
+    "Handlers/Items/BoosterHandlers.cs": "600adbbdfd740945e4adcd12486a2a70700ad9a9b3267d88578f6dfc6db96151",
+    "Handlers/Items/VendingHandlers.cs": "d387e0b502601cf4eff298a0c0eeeaa95664d69e1722584346ce44bea8a4c789"
   },
+  "premiumlist": "04997b9ad61b059409a1b9b20a88c9cad1e596a68ab80f060461b76a0a07c161",
   "described_costs": [
     [
       1125,
@@ -365,10 +374,10 @@
     }
   },
   "scope": {
-    "其他消耗品": 132,
-    "派生恢复": 2,
-    "恢复": 109,
-    "待支持 [my status]": 9,
+    "其他消耗品": 122,
+    "派生恢复": 4,
+    "账号点券": 8,
+    "恢复": 118,
     "召唤怪物": 16,
     "待支持 [stat change]": 30,
     "召唤 APC": 30,
@@ -386,6 +395,61 @@
     "召唤 NPC": 1
   },
   "ranges": {
+    "premium_groups": [
+      "0x8b6401",
+      "0x8b6430",
+      "8b002aa80199ba150c4395a12da9141f4a810277c4f50874ad6f34dddd4fd0fd"
+    ],
+    "premium_skills": [
+      "0x8b6c61",
+      "0x8b6c7d",
+      "a738644e634ed6a3bb4b2d05c494c9d16081bfd5f0bf8eb8738336f0919bb896"
+    ],
+    "premium_parts": [
+      "0x8b6d14",
+      "0x8b6d86",
+      "f3d499d997793732757730482be7ac50adc9a14befee9963167101e995b6ee04"
+    ],
+    "monarch": [
+      "0x4841f0",
+      "0x484286",
+      "c988df2574ce5586c96f165deea5ada27dd9ad58b1ec135c9e9f70d6dea3bcaf"
+    ],
+    "expert": [
+      "0x56208c",
+      "0x562108",
+      "c3e29b5f7d8e9b4995c8bbd17f423bdd93390d18c1bc640941079b1ed2b8762d"
+    ],
+    "lethe_buttons": [
+      "0x98c5be",
+      "0x98c721",
+      "f091869ac334012e679b5c22c73d5948a2cd0c0d2c97958f13bc5de1ec365dc7"
+    ],
+    "lethe_reset": [
+      "0x9a2920",
+      "0x9a2953",
+      "c277090b28389cb2177f6569d27044a350c316103f5b671225c9650ca08b32fb"
+    ],
+    "lethe_result": [
+      "0x41f27e",
+      "0x41f370",
+      "d7a7dc2659176b3cd4a8e0e7d1bc7616199a288418a2635c182238ba949ee275"
+    ],
+    "premium_notify": [
+      "0x430a1a",
+      "0x430ccd",
+      "3729fa3616cd1ea27d13bb5b5ceb118d12012607708345e6f8e599823aba231a"
+    ],
+    "premium_time": [
+      "0x441890",
+      "0x4419b0",
+      "5f1cb13a005f9dcf7bc012ba194466e74a31874bb343c6748bccacf09cd1e9e9"
+    ],
+    "premium_format": [
+      "0x47d6f0",
+      "0x47d79d",
+      "24684ff0f39d158b5c5ff419354db959d4953f29dd09cec8a62d313b32ad7929"
+    ],
     "factory": [
       "0x5956a0",
       "0x595a39",
@@ -445,6 +509,36 @@
       "0x480ac0",
       "0x481618",
       "24235710930c031e54cb89a19cede873d979293bcc4a2a19c744a44fdef73a6d"
+    ],
+    "my_status_number": [
+      "0x899610",
+      "0x8996a9",
+      "ef673956318d197bfd57bba468722df4828f8979f11cbef363317ed14999be6d"
+    ],
+    "status_request": [
+      "0x4bf9e0",
+      "0x4bfd45",
+      "937d0e885fb447bb515515e2c6eb35d121a06b6c7bcf513dab90442889a91090"
+    ],
+    "random": [
+      "0x92b830",
+      "0x92b89c",
+      "0d50a2d0114e2f0968d14f8bb6672aa429048ba871ee2f7721a6178c67816b24"
+    ],
+    "event_factory": [
+      "0x592350",
+      "0x5923d5",
+      "17da1428913c198d617d539cd78e25e66fd64e37e630ac69ef46cd0bc03247ec"
+    ],
+    "event_pairs": [
+      "0x589f30",
+      "0x589fd6",
+      "dad1e225944ed31420be211e07ec6a84fc69de2577804474178237800d68ef24"
+    ],
+    "cera": [
+      "0x430611",
+      "0x430666",
+      "96c920a85ae8909b6f342193007c2021f868b047f6c14aa41e8ea230dcba2c37"
     ],
     "my_status": [
       "0x47f51b",

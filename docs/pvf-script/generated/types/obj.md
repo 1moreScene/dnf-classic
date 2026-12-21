@@ -65,7 +65,7 @@
 | [int data] | 837 | 837 | passiveobject/common/freezegasvertical.obj:9 | 派生对象按序号或等级读取的整数表。CNCutableGrass 的 0 为碎片高度，1 等于 1 时要求本次 ATK 有 blood 标志。CNMapObject 的 0 至 6 依次为释放段、段数、最终移除开关、XYZ 偏移和每段 HP。喷泉 7、8 为释放和停止受击次数，钟 7 为破损次数。碉堡 7、8 为耐久插值端点，9、10 为冰、火投射物等级。龙头 7、8 为耐久和破损阈值。祝福与加速精灵 9 至 11 为三档异常等级。4600、4613 的 0 是间隔毫秒，4650 至 4652 的 0、1 后跟候选表与首次立即生成开关。2950 至 2959 的 7、8 为浮动周期和振幅，9 至 11 为消失颜色，12 起为能力参数。沼泽 7、8 为异常编号和等级，风扇 0 至 3 为宝石耐久、平面两轴推力与朝向。落雪管理器 0 至 3 为检查间隔、万分率、累计上限和每轮数量。详见[决斗场地图物件](../../pvp-objects.md)。30036、48029 的 0 为重置命中历史的毫秒间隔。30046 的 1、2 是伤害端点，3、4 是持续时间端点。独立机关按构造器另读。蜘蛛卵 6 是 HP，观察者 0 至 4 是 HP、横纵范围、间隔和异常等级。滚石 0 至 7 是攻击两端、质量两端、初始方向、耐久两端和缩放百分比。生成器 7 起是数量上限、怪物编号、XY 偏移与生成表。见[各类证据](../../dungeon-object-audit.md)。 |
 | [is blocking obj] | 4 | 4 | passiveobject/actionobject/monster/at_5t_walker/barr.obj:18 | 阻挡标记。该版 OBJ 分派未安装，保留原文 |
 | [is hp by difficulty] | 29 | 29 | passiveobject/actionobject/map/gentdefence/alaram.obj:18 | 难度与生命值关联声明。该版 OBJ 分派未安装，保留原文 |
-| [last action] | 70 | 66 | passiveobject/actionobject/monster/bubble.obj:24 | 从场景移除后独立播放的末动作 ACT |
+| [last action] | 70 | 66 | passiveobject/actionobject/monster/bubble.obj:24 | 本体移出场景时按移除位置和朝向创建独立 ACT。主体动画结束后回收，帧触发的召唤沿用原来源身份。详见 [末动作](../../last-action.md)。 |
 | [layer level] | 188 | 188 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/namgyu_blue/start_tile_red02.obj:14 | 同层排序声明。该版 OBJ 分派未安装，保留原文 |
 | [layer] | 3956 | 3956 | passiveobject/common/freezegasvertical.obj:3 | 地图绘制层 |
 | [max rotation] | 105 | 105 | passiveobject/actionobject/spc/airsword/airsword00.obj:35 | 每秒最大转角，零时在检查点直接对准 |

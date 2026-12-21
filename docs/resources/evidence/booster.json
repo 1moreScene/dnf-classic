@@ -1,40 +1,13 @@
 {
   "exe": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
-  "source_pvf": "565b9d14bc4fb1f108e82704b7bbd9d984738c113caa9eb1ecb7b175b8494d23",
+  "source_pvf": "5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230",
   "pvf": "5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230",
   "strings": "9bc4d7fc6e156e5970fd717d5f61251ed016635887a83a02a92935d20bfbe37b",
   "counts": {
-    "禁用": 59,
-    "开放": 78
+    "禁用": 13,
+    "开放": 124
   },
-  "differences": {
-    "stackable/cash/booster_titlebox.stk": {
-      "source": "96624763e404f2d735c1b358ea1fb80215b7e6df5cb2588892304419fa56b4cf",
-      "project": "cf8fa7e4ff6a8eccf752c2144aabd408a9f64ef7ced46f5910533f448bc12c27",
-      "changes": [
-        [
-          26080,
-          26070
-        ],
-        [
-          26081,
-          26071
-        ],
-        [
-          26082,
-          26072
-        ],
-        [
-          26083,
-          26073
-        ],
-        [
-          26084,
-          26074
-        ]
-      ]
-    }
-  },
+  "differences": {},
   "ranges": {
     "008D5FA4..008D5FDA": "3651394427b2484a02c615cdbc8b1824c076f47f4dd6f7ac559144b03ca4aeb6",
     "00991360..009913E8": "9130f7f8345f3ee1b3a15136de3ed2f7568fee6ab4665495c2dc18a8eade3ae2",

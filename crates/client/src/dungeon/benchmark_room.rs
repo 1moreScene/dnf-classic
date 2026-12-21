@@ -165,3 +165,7 @@ pub(super) fn swordman_details(
         extensions: [0; 3],
     })
 }
+
+#[cfg(all(test, feature = "probe"))]
+#[path = "entry_probe.rs"]
+mod entry_probe;

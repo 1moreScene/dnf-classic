@@ -143,10 +143,22 @@ E24B9C 的 +6E0、+6E4 指向 834E00、834E50，半血条件改变时在 +2610 �
 
 43F500、4A1D80 使用 65 至 84 度俯仰、速度 400、重力 1500。4A1F60 按经过的毫秒数乘 0.01 旋转，方位在 90 至 270 度内取正，区间外取负。运动复用 93D260，93D2D2 的 [stop] 使物品首次落地即停止。这里为一次抛起、落下和停转，落地后才参与拾取。
 
+## ACT 创建的子对象与运动文件
+
+按 [CREATE PASSIVEOBJECT] 的 [INDEX] 查 passiveobject.lst，递归跟踪子对象的动作、动画和图集。斯卡萨之巢 MAP 9302 的龙蛋 8143 和 8144 在 ScasaEgg_DestroyFluid.act 或 ScasaEgg_DestroyBaby.act 的帧 11 创建 8146。子对象先用破坏动画，10000 毫秒后切换到 ScasaEgg_FluidDisappear.ani，使用 scasaegg_fluid.img 的图像 0 至 4。测试 breakable_scasa_egg_fluid 从地图中的 8143 开始破坏，离屏检查子对象出现和消失两段。
+
+布万加的修炼场 MAP 16010 的 8440 和 8442 引用 Bwanga_Totem_buf.act 和 Bwanga_Totem_atk.act。[PARTICLE FILENAME] 中是单个 ASCII 空格，拼接后路径以 “/action/ ” 结尾。子对象分别为 8441 和 8443。8443 再创建 8444 时使用有效的 ../Particle/totem_time.ptl。
+
+以下为本地 raw-exe/DNF.exe 的静态指令，SHA-256 为 93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a。未在原客户端动态验证。
+
+1. AF4FD9 比较 D30118 的 [PARTICLE FILENAME]，AF4FF3 经 89A4B0 读字符串，AF5024 保存。AEB7A1 至 AEB811 经 544BB0 与 D0A648 的空串比较。非空时 AEB82D → AE3840 → BD8030 经 108C680 使用 D0A448 的 %s%s 拼接目录与原名。
+2. 44E381 至 44E396 为类型 9 初始化资源管理器，B3FA80 安装 ECEEC8。BD7C64 调虚表 +8 的 B3FF20，类型 9 在 B40270 分派，B402A4 → 912C40 → 899540 打开文件。打开失败在 912C6C 至 912C7D 返回假，经 B402AC 至 B402C3、B4065E 至 B4066B、BD7C69 至 BD7D23 返回空指针。
+3. AEB832 保存查询结果。AEB9B3 判空，空指针走 AEBA74、AEBAED → 4FA3A0 的无运动文件分支，有指针走 AEBB18。项目对未命中的文件记录诊断，严格审计仍会报错。已找到的 PTL 继续读取和解析。breakable_totem_particle_lookup 同时核对两处未命中和后一处有效引用。
+
 ## 验证与边界
 
 - `ActionTree2SunderLand.obj` 的 `[string data]` 首项为空，第二项引用 `Particle/ActionTreeSunderLandDamage.ptl`。收集依赖时完整匹配空字符串的两个反引号，再沿 PTL 的 `[object]` 读取两份 ANI。`breakable_tree_particles` 检查四个区域的树木粒子帧。
-- 普通地下城的 `[passive object]` 和 `[special passive object]` 都能放置可破坏的 ACT 对象。前者复用 `dungeon-maps-resources.json` 记录的 OBJ 路径，按构造函数 5EDFF0 和 `[hp destroy]` 筛选后追踪后续动作与粒子。冰宫入口的 8152 经 `IceColumn.obj` 的 `[destroy particle]` 引用 `IceColumnDestroy.ptl`，六份 ANI 使用 `sprite/map/act5/icecolumn_ptl.img`。`breakable_ice_column` 让冰柱耐久归零并离屏绘制碎片。更新后的 `dungeon-breakable-resources.json` 指向 `ImagePacks2/dungeon_breakable_v3.npk`，旧包保留在本地，运行时只挂载清单指定的包。
+- 普通地下城的 `[passive object]` 和 `[special passive object]` 都能放置可破坏的 ACT 对象。前者复用 `dungeon-maps-resources.json` 记录的 OBJ 路径，按构造函数 5EDFF0 和 `[hp destroy]` 筛选后追踪后续动作与粒子。冰宫入口的 8152 经 `IceColumn.obj` 的 `[destroy particle]` 引用 `IceColumnDestroy.ptl`，六份 ANI 使用 `sprite/map/act5/icecolumn_ptl.img`。`breakable_ice_column` 让冰柱耐久归零并离屏绘制碎片。更新后的 `dungeon-breakable-resources.json` 指向 `ImagePacks2/dungeon_breakable_v4.npk`，旧包保留在本地，运行时只挂载清单指定的包。
 - `python tools/breakable_resources.py`、`python tools/breakable_resources.py --mechanisms`、`python tools/breakable_resources.py --vehicles` 和 `python tools/breakable_resources.py --tombstone` 从本地 Citris-60 按引用重打包。HEXA_BREAK 在 audio.xml 中声明的 sounds/effect/amb/hexa_break.wav 缺失，清单记录缺项。
 - `python -m unittest discover -s tests -p test_breakable_objects.py -v` 运行原指令片段、指纹、真实 PVF 以及 Rust 客户端、游戏逻辑、协议和服务端回归。22h 直接执行 51CF90 与 50ED70，以奇数 HP 上限验证半血边界、少于或等于或多于队伍人数时的字段顺序，以及重复采样不提交。草在固定普攻装备层更换五种武器资料。校验本轮资源清单、整包和 IMG 切片的 SHA-256。精灵气泡覆盖 999、1000、3999、4000、10999、11000 毫秒的显示边界，含字面量和国服表引用的离屏绘制。机关覆盖破坏阶段、投射物收发、重复创建拒绝、喷火命中和钟声控制端移动。精灵读取 42 份模板，七类实际效果用大号个人精灵验证。
 - `python -m unittest discover -s tests -p test_breakable_party.py -v` 使用独立频道、临时数据库和两个 Rust 客户端进程，通过 NUDP 回环组队入场。测试专用入口在两端固定木桶、物品和 2510 精灵绑定，只有房主输入一次破坏。检查木桶移除、吸收动画、双端四个角色视角的单份 15 级祝福、参数、来源及掉落轨迹。随机分配与拾取事务另由服务端测试覆盖。同一脚本还覆盖以下双进程场景。
@@ -156,4 +168,4 @@ E24B9C 的 +6E0、+6E4 指向 834E00、834E50，半血条件改变时在 +2610 �
   - 263 和 270 使用频道已经登记的两个存活怪物 UID，在两个测试客户端替换模板，只有房主预置载具损伤。服务端仍按房间存活表审核 06h。载具放在队员处，五秒恢复期间越过两秒控制权检查，断言房主已移交、队员已接管并且两端最终生命值均为初值加上限的 30%（向零截断）。05h 到达即登记目标时钟。首帧前使用怪物实例创建时间，此时动画帧起点还未赋值。另有双战斗实例测试先推进 2500 毫秒并回放 0Ch，再通过 06h 交接控制者，检查最终 HP 没有漏发或重复。首秒还比较两端 270 的 22h 半血及同队数量条件。协议与战斗回归覆盖报文截断、队伍权限、控制权确认顺序、重复包和半血边界。
   - 50012 在房主端预置半血，推进完整场景直至它自行选择攻击槽 3。核对 22h 两项条件和双方雨区 20014、首块 20015 的对象身份、位置与等级。独立战斗测试推进 3000 毫秒，校验每份墓碑的伤害与诅咒、结束回收、越界和重复包拒绝。未验证长延迟和同一施法者多个雨区重叠。
   - 测试在真实频道中固定摆放、输入和计时。四类载具出手帧、飞刀弹种、CNPope 预警、牺牲及异常包由同进程战斗实例验证，未做逐图自然遭遇或公网延迟测试。
-- 草由各端局部判交，房主转发移除。未覆盖全部 +944 消费者、任务分支、非破坏型触发器、对战专用模板和深渊派对。当前版本未读到 [dungeon object drop]，缺少有效组的行跳过分配。
+- 草由各端局部判交，房主转发移除。未覆盖全部 +944 消费者、任务分支、非破坏型触发器和对战专用模板。深渊派对另见[封印与战斗](hellparty-battle.md)。当前版本未读到 [dungeon object drop]，缺少有效组的行跳过分配。

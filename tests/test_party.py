@@ -203,7 +203,10 @@ class PartyTests(unittest.TestCase):
                     own = self.read(p, 23)
                 self.assertEqual(struct.unpack('<HBBHHBB', own), (p.actor, 1, 255, 650, 241, 6, 3))
                 self.assertEqual(self.read(p, 26), b'\0')
-                self.assertEqual(self.read(p, 27), bytes(6))
+                self.assertEqual(self.read(p, 27), struct.pack('<IBB', 1, 0, 0))
+                if summon_title:
+                    self.assertEqual(self.read(p, 12)[7:].decode('gbk'),
+                                     '队伍最高55级、最低1级，等级差54级，超过8级，无法开启深渊派对。')
             if cancel:
                 a.send(142)
                 for p in users:
@@ -737,7 +740,7 @@ class PartyTests(unittest.TestCase):
         self.command(a, 15)
         for p in (a, b):
             self.assertEqual(self.read(p, 26), b'\0')
-            self.assertEqual(self.read(p, 27), bytes(6))
+            self.assertEqual(self.read(p, 27), struct.pack('<IBB', 1, 0, 0))
         self.assertEqual(self.read(c, 3), struct.pack('<BHBHB', 2, a.actor, 1, b.actor, 1))
         a.close()
         self.update((b, c), 2, seats(1, None, b))

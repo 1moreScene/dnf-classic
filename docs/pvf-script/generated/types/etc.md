@@ -135,7 +135,7 @@
 | [/one byte] | 1 | 1 | etc/invalidname.etc:13 | 词法识别；语义待验证 |
 | [/option data] | 1 | 1 | etc/amplifyitem.etc:29 | 结束 [option data] 段。 |
 | [/option mapping table] | 1 | 1 | etc/amplifyitem.etc:12 | 结束 [option mapping table] 段。 |
-| [/overequip list] | 1 | 1 | etc/premiumlist.etc:25 | 词法识别；语义待验证 |
+| [/overequip list] | 1 | 1 | etc/premiumlist.etc:25 | 结束越级穿戴的部位分组。 |
 | [/ozma] | 1 | 1 | etc/gmlist.etc:29 | 结束[ozma] 名字段 |
 | [/package] | 1 | 1 | etc/newcashshop.etc:163269 | newcashshop.etc 中结束对应段。 |
 | [/pants avatar] | 13 | 13 | etc/compoundavatar_swordman.etc:1136 | 词法识别；语义待验证 |
@@ -179,7 +179,7 @@
 | [/server_id] | 1 | 1 | etc/unlimitchallenge.etc:5 | 词法识别；语义待验证 |
 | [/shoes avatar] | 13 | 13 | etc/compoundavatar_swordman.etc:1506 | 词法识别；语义待验证 |
 | [/siroco] | 1 | 1 | etc/gmlist.etc:10 | 结束[siroco] 名字段 |
-| [/skill info] | 2 | 2 | sample/disjointsample.etc:80 | 词法识别；语义待验证 |
+| [/skill info] | 2 | 2 | sample/disjointsample.etc:80 | 结束普通分解技能及职业参数段。 |
 | [/skill] | 367 | 2 | character/expertjob.etc:95 | 词法识别；语义待验证 |
 | [/special items] | 1 | 1 | etc/chaosfpshop.etc:143 | 词法识别；语义待验证 |
 | [/speciality class] | 1 | 1 | character/expertjob.etc:88 | 词法识别；语义待验证 |
@@ -349,7 +349,7 @@
 | [drop prob] | 4 | 4 | etc/itemdropinfo_clearreward.etc:3 | 普通怪物及物件表每行是起止等级、金币、堆叠、装备、配方、宠物装备五项概率。通关表另读。 见[副本掉落](../../../resources/dungeon-loot.md)。 |
 | [dungeon difficulty drop bonusrate] | 4 | 4 | etc/itemdropinfo_clearreward.etc:91 | 普通怪物表按五个掉落类别分别读取四档难度倍率。 见[副本掉落](../../../resources/dungeon-loot.md)。 |
 | [dungeon difficulty drop prob] | 1 | 1 | etc/itemdropinfo_monster_hell.etc:3 | 等级上下限和四档难度的装备掉落千分率。 |
-| [dungeon difficulty exp bonusrate] | 1 | 1 | etc/serverparameter.etc:17 | 词法识别；语义待验证 |
+| [dungeon difficulty exp bonusrate] | 1 | 1 | etc/serverparameter.etc:17 | 普通、冒险、勇士、王者四档击杀与通关经验倍率，深渊派对另乘本波击杀经验倍率。见[深渊派对](../../hellparty-server.md)。 |
 | [dungeon difficulty gold drop bonusrate] | 1 | 1 | etc/itemdropinfo_clearreward.etc:108 | 词法识别；语义待验证 |
 | [dungeon difficulty reward bonusrate] | 1 | 1 | etc/serverparameter.etc:70 | 词法识别；语义待验证 |
 | [dungeon] | 7 | 1 | etc/channel_info.etc:1 | 词法识别；语义待验证 |
@@ -433,7 +433,7 @@
 | [integer] | 5 | 1 | etc/gunnerdefaultguninfo.etc:3 | 词法识别；语义待验证 |
 | [inventory limit] | 3 | 1 | etc/premiumlist.etc:163 | 词法识别；语义待验证 |
 | [invest option] | 1 | 1 | etc/amplifyitem.etc:51 | 赋予选项、材料编号与数量。 |
-| [item drop ref table] | 4 | 4 | etc/itemdropinfo_clearreward.etc:367 | 普通怪物表按实际等级查下减、上加值，生成等级区间左闭右开。 见[副本掉落](../../../resources/dungeon-loot.md)。深渊装备表按等级查物品等级下限、上限。 |
+| [item drop ref table] | 4 | 4 | etc/itemdropinfo_clearreward.etc:367 | 普通怪物表按实际等级查下减、上加值，生成等级区间左闭右开。见[副本掉落](../../../resources/dungeon-loot.md)。深渊装备表按地下城基准等级查下减、上加值，等级区间同样左闭右开。 |
 | [item initial cooltime] | 1 | 1 | etc/power.etc:41 | power.etc 中道具初始冷却时间。已解析，战斗或结算用途待核。 |
 | [item] | 19 | 4 | etc/ori_newcashshop.etc:16220 | newcashshop.etc 中普通商品的货号、物品编号、数量、金币、奖章、点券、名称、标记和限制组。 |
 | [items] | 7 | 1 | etc/premiumlist.etc:36 | 词法识别；语义待验证 |
@@ -497,9 +497,9 @@
 | [onoff] | 1 | 1 | etc/unlimitchallenge.etc:1 | 词法识别；语义待验证 |
 | [option data] | 1 | 1 | etc/amplifyitem.etc:13 | 选项、权重和初始值三列，含 NONE。 |
 | [option mapping table] | 1 | 1 | etc/amplifyitem.etc:1 | 增幅属性名称与实例类型编号的对应表。 |
-| [over equipinfo] | 4 | 1 | etc/premiumlist.etc:155 | 词法识别；语义待验证 |
-| [over skill] | 1 | 1 | etc/premiumlist.etc:408 | 词法识别；语义待验证 |
-| [overequip list] | 1 | 1 | etc/premiumlist.etc:1 | 词法识别；语义待验证 |
+| [over equipinfo] | 4 | 1 | etc/premiumlist.etc:155 | 首项为组数，之后每对为部位组号和允许越过的等级数。霸王之契约读取类型 22。 |
+| [over skill] | 1 | 1 | etc/premiumlist.etc:408 | 允许提前学习的等级数。达人之契约读取类型 27，仅用于编号低于 200 的技能。 |
+| [overequip list] | 1 | 1 | etc/premiumlist.etc:1 | premiumlist.etc 的部位分组。每组先写部位数，再写对应数量的装备类型，组号从 1 开始。 |
 | [ozma] | 1 | 1 | etc/gmlist.etc:28 | 本大区带 GM 标识的邮件发件人角色名列表，可为空 |
 | [package] | 1 | 1 | etc/newcashshop.etc:162813 | newcashshop.etc 中礼包货号、物品编号、三种价格、名称、标记、限制组和两个有符号附加值。 |
 | [pants avatar] | 13 | 13 | etc/compoundavatar_swordman.etc:952 | 词法识别；语义待验证 |
@@ -597,7 +597,7 @@
 | [shoes avatar] | 13 | 13 | etc/compoundavatar_swordman.etc:1322 | 词法识别；语义待验证 |
 | [siroco] | 1 | 1 | etc/gmlist.etc:9 | 本大区带 GM 标识的邮件发件人角色名列表，可为空 |
 | [skill durability decrease rate] | 2 | 2 | etc/etcparameter.etc:9 | 技能耐久消耗的浮点系数，乘 SKL 的耐久度减少率。 |
-| [skill info] | 2 | 2 | sample/disjointsample.etc:69 | 词法识别；语义待验证 |
+| [skill info] | 2 | 2 | sample/disjointsample.etc:69 | disjoint.etc 的首项是普通分解技能编号。95239A 按技能生效等级限制装备 [grade]，后续职业参数未接入。 |
 | [skill prob] | 2 | 2 | sample/disjointsample.etc:82 | 词法识别；语义待验证 |
 | [skill] | 367 | 2 | character/expertjob.etc:92 | 词法识别；语义待验证 |
 | [special items] | 1 | 1 | etc/chaosfpshop.etc:115 | 词法识别；语义待验证 |
@@ -615,7 +615,7 @@
 | [summoned monster status up rate] | 2 | 2 | etc/etcparameter.etc:50 | 词法识别；语义待验证 |
 | [swordman] | 3 | 2 | etc/disjoint.etc:235 | 词法识别；语义待验证 |
 | [table] | 2 | 2 | etc/amplifyupgrade.etc:1 | 本版两张强化表每行十列。前五列为数值参数，后五列依次为失败率、失败结果、降级量、材料编号、数量。 |
-| [term] | 38 | 1 | etc/premiumlist.etc:34 | 词法识别；语义待验证 |
+| [term] | 38 | 1 | etc/premiumlist.etc:34 | premiumlist.etc 中当前期限编号对应的天数。 |
 | [test channel server info] | 2 | 2 | etc/etcparameter.etc:11 | 词法识别；语义待验证 |
 | [time assault super power state after powerwar] | 1 | 1 | etc/power.etc:102 | power.etc 中战后突袭强化状态时间。已解析，战斗或结算用途待核。 |
 | [time assault super power state on join powerwar] | 1 | 1 | etc/power.etc:100 | power.etc 中参战时突袭强化状态时间。已解析，战斗或结算用途待核。 |
@@ -630,7 +630,7 @@
 | [two byte range] | 1 | 1 | etc/invalidname.etc:14 | 词法识别；语义待验证 |
 | [two byte skip char] | 1 | 1 | etc/slangname.etc:166 | 词法识别；语义待验证 |
 | [two byte] | 1 | 1 | etc/invalidname.etc:34 | 词法识别；语义待验证 |
-| [type] | 40 | 3 | etc/premiumlist.etc:30 | 强化和增幅表中按部位 9 至 18 取费用倍率。其他文件中的语义另行验证。 |
+| [type] | 40 | 3 | etc/premiumlist.etc:30 | 强化和增幅表中按部位 9 至 18 取费用倍率。premiumlist.etc 中指定期限或权益编号，商品分别引用两者。 |
 | [unify server prefix] | 1 | 1 | etc/serverparameter.etc:686 | 词法识别；语义待验证 |
 | [unit money active fatigue battery] | 1 | 1 | etc/serverparameter.etc:701 | 词法识别；语义待验证 |
 | [unlimit fatigue] | 1 | 1 | etc/premiumlist.etc:273 | 词法识别；语义待验证 |

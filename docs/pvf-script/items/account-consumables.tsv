@@ -1,0 +1,32 @@
+编号	中文名	状态	点券	期限编号	天数	权益编号	待实现	路径	SHA256
+30	霸王之契约 (1天)	账号生效		17	1	22		stackable/cash/contract_monarch1.stk	c3db1103a346f29ce78033b7956ec3cca371382c42abef789b66bf6248b39dbd
+31	霸王之契约 (3天)	账号生效		18	3	22		stackable/cash/contract_monarch3.stk	78afb4d1ec5015798bb374f90582d840bd2e039c373c73c8c49c355bf3a23044
+32	霸王之契约 (5天)	账号生效		19	5	22		stackable/cash/contract_monarch5.stk	8a81bc52c4bedc67398f595fa6ceccc4c99f0ad04abc148737727bcc18383845
+33	霸王之契约 (7天)	账号生效		20	7	22		stackable/cash/contract_monarch7.stk	54c8fd60b5243f058d1f20bb98c32e807cc0309d82d959715ca6da0af21a0038
+34	霸王之契约 (15天)	账号生效		21	15	22		stackable/cash/contract_monarch15.stk	21ec0b351127395568b9c84c2cf704f178e5c1f9721ed0e3395d3dfbd23a0d75
+35	霸王之契约 (试用)	账号生效		22	1	22		stackable/cash/contract_monarch.stk	e0a913eaa6b6baeed12ca64a54f4211aff36e05804178018385b7f8871147320
+43	达人之契约 (1天)	账号生效		23	1	27		stackable/cash/contract_expert3.stk	818be10af1c3f7c4616088bbd8a8b2272a4dd9f6685c63016dc1c7e9404ed510
+44	达人之契约 (3天)	账号生效		24	3	27		stackable/cash/contract_expert7.stk	6b784652c05ae1b91c7a98202d18f63dc11a264c197e9ff44ac6c9f75e730619
+45	达人之契约 (7天)	账号生效		25	7	27		stackable/cash/contract_expert15.stk	02db95c26b131c31fe9497403494cf24fc2603490e611d18bcaf99fee46fa327
+46	达人之契约 (15天)	账号生效		26	15	27		stackable/cash/contract_expert30.stk	ea8dc85c741687a59ab4a2518ee15c6f25d971c69356e0950a0db3f8bc8d4599
+47	达人之契约 (试用)	账号生效		27	1	27		stackable/cash/contract_expert.stk	21dc42eff50c3881acd0bd26aaf7e26a434a1ab1f5800069a93ab23861ce680a
+133	5000点购物券	开放	5000					stackable/cash/ticket_5000cera.stk	2d5d6177a935bb5c4039a0885c41f815c1f9f0cb61f863835653bd95bce92aa9
+134	10000点购物券	开放	10000					stackable/cash/ticket_10000cera.stk	382bed3b3c9dc23431b3789f892b70f84440113efb414c8567ceecf38dad6592
+135	30000点购物券	开放	30000					stackable/cash/ticket_30000cera.stk	25ded1558b4dbbc654e48e01c42173ef85ea423e28c8964535b389b85bed3ef9
+136	50000点购物券	开放	50000					stackable/cash/ticket_50000cera.stk	47afea15d785139ba5b417f4df7d7b010876170e0cf05928dd7cd7239a710239
+137	拍卖行优惠券 (功能)	待支持		30	30	29	拍卖行上架和手续费	stackable/cash/ticket_premiumauction.stk	fd5ec855f56fdd72cd3c0c65923a1416aeaf73be29a48fb1ad8bfe94fecdd211
+190	10月的梦想优惠券	开放	2000					stackable/cash/dreamcoupon_10.stk	f88488b84983d60aebcddbe370958a56aeb6b05d134d6664029ed08fe4282d9e
+191	11月的梦想优惠券	开放	2000					stackable/cash/dreamcoupon_11.stk	31993c2b68e68b864f62c44d237c91513ff3deb2f9bb1ae28dec291c8b87f262
+192	12月梦想优惠券	开放	2000					stackable/cash/dreamcoupon_12.stk	0199672cf538450cad91cd9c10de82d806097908a87c0ca29d059939508cb1c8
+193	拍卖行优惠券	待支持		30	30	29	拍卖行上架和手续费	stackable/cash/ticket_premiumauction2.stk	0bbb3e1359c4e94688be29b56e9a5dc8748aeaa32f8b1e89f4c91045b96bce26
+194	遗忘之契约 (1天)	账号生效		31	1	33		stackable/cash/ticket_onedaylethe.stk	2d40af3be906759815a3d999edb88ce8a0cb425801c2da47d875e46fcda0702c
+196	遗忘之契约 (30天)	账号生效		32	30	33		stackable/cash/ticket_30dayslethe.stk	9a4df7c3ef173cb87ee36b73aa89f5c89b58c9e0b60ef302651e082135b32a75
+197	遗忘之契约 (fake)	账号生效		34	1	33		stackable/cash/ticket_onedaylethefake.stk	7147506faf3d427d60351e78eabf3a87f4624f7c4b20a24fb945ceec6e498e17
+198	遗忘之契约 (1天)	账号生效		34	1	33		stackable/cash/ticket_onedayletheevent.stk	c36c33ded30071a2a4eb90e29862951b718db25abf26cfb2241328251529f5f8
+200	达人之契约 (5天)	账号生效		40	5	27		stackable/cash/contract_expert5.stk	f83754b616459741e69b69bb3e3867ea75af28fc9f56d0d7cc25ad972b8357ba
+720	遗忘之契约 (3天)	账号生效		35	3	33		stackable/cash/ticket_3dayslethe.stk	4646b4e93ba28e103cd56c687b485dad03f5b3e1266a09a9cb152bd271bd5567
+740	2000塞拉（Cera）优惠券	开放	2000					stackable/cash/coupon_2000cera.stk	d1a5378c9272f2293c587cf484658e23554395a1f10efdf8b542b4cdec7d4ff2
+741	霸王之契约 (2天)	账号生效		36	2	22		stackable/cash/contract_monarch2.stk	549ff9378c23bdf2e7754a01e2e35ff51ca376fb8c60c678241530d24321a9a6
+742	达人之契约 (2天)	账号生效		37	2	27		stackable/cash/contract_expert2.stk	1fc96b29a5c1ff7de8a9652c580d194b2e13e5505f01f66e4f5d9fc04b9d2592
+743	遗忘之契约 (15天)	账号生效		38	15	33		stackable/cash/ticket_2dayslethe.stk	be20a7e225bf8e69d6fdea18d949082db37f02dfe42a341085098f6b20125882
+744	遗忘之契约 (10天)	账号生效		39	10	33		stackable/cash/ticket_10dayslethe.stk	49fc769498aecac5e87c2ddd583c6d0ea61fcdf2268b3ba46ff4d6699ca4c2be

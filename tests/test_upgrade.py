@@ -445,6 +445,203 @@ class UpgradeSession(unittest.TestCase):
         for x in (214, 234):
             self.assertNotEqual(*[b''.join(row[x*3:(x+18)*3] for row in rows[283:301]) for rows in frames])
 
+    def norton(self):
+        """从赫顿玛尔入口走到市政厅街道，点击 MAP 上的诺顿及他的分解菜单。"""
+        from test_npc import ENTER, click
+        from test_town_presence import enter_street, walk
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute('UPDATE characters SET level=60')
+            db.execute('INSERT INTO character_area SELECT character_id,2,0,906,245,5 FROM characters')
+            db.execute('INSERT INTO dungeon_permissions SELECT character_id,2,1 FROM characters')
+        wait = [dict(type='tick', milliseconds=6000)]
+        events = ENTER + enter_street() + walk('Down', 550) + walk('Left', 1300) + walk('Down', 640) + wait
+        events += walk('Down', 650) + walk('Right', 3070) + walk('Down', 1800) + wait
+        return events + click(103, 267) + [dict(type='click', control='npc:disjoint')]
+
+    def test_norton_disjoint(self):
+        """实际拖放和光标选材，检查取消、模态阻挡、两秒边界、材料合堆和结果关闭。"""
+        from test_inventory_discard import bag, state
+        from test_item_hover import checkpoint, click as press
+        from test_npc import click
+        from test_skill_quickslot import drag, pointer
+        from test_ui_runtime import png
+        self.db = self.root / 'characters.sqlite'
+        self.seed([(0, 9, 27001, 221, 35, b'', 0), (0, 10, 27106, 220, 35, b'', 0),
+                   (0, 73, 3037, 13, 0, b'', 0)]).close()
+
+        def capture(name):
+            """同时保留窗口状态和离屏绘制结果。"""
+            return dict(type='checkpoint', name=name, screenshot=str(self.root / (name + '.png')))
+
+        escape = dict(type='key', key='Escape')
+        events = self.norton() + [capture('open')]
+        events += drag((348, 220), (192, 296)) + [capture('dragged'), press('disjoint:cancel')]
+        events += [press('disjoint:start'), pointer(378, 220), checkpoint('selecting')]
+        events += test_equipment.right_click(300, 170) + [checkpoint('cancelled'), press('disjoint:start')]
+        events += click(378, 220) + [escape, checkpoint('restored')] + click(378, 220)
+        events += [capture('confirm'), press('disjoint:accept'), dict(type='tick', milliseconds=500)]
+        events += click(348, 220) + [escape, capture('running'), dict(type='tick', milliseconds=1500),
+                                   dict(type='wait_server'), checkpoint('boundary'), dict(type='tick', milliseconds=1),
+                                   dict(type='wait_server'), capture('result')]
+        events += click(135, 350) + [checkpoint('blocked'), press('disjoint-result:accept'), checkpoint('idle'),
+                                    press('game-window:disjoint:cancel'), checkpoint('closed')]
+        report, _ = self.ui(events, 'disjoint')
+        points = report['checkpoints']
+        self.assertNotIn('shop:buy', points['open']['control_names'])
+        self.assertEqual(state(points['open'], 'game-window:disjoint:title')['text'], '装备分解机')
+        for key in ('dragged', 'confirm'):
+            self.assertIn('disjoint:target:icon', points[key]['control_names'])
+            self.assertIn('disjoint:accept', points[key]['control_names'])
+            self.assertNotIn('production:accept', points[key]['control_names'])
+        for key in ('selecting', 'restored'):
+            self.assertIn(points[key]['ui']['cursor']['frame'], range(114, 118))
+        self.assertNotIn(points['cancelled']['ui']['cursor']['frame'], range(114, 118))
+        for key in ('running', 'boundary'):
+            self.assertIn('disjoint:work', points[key]['control_names'])
+            self.assertEqual(bag(points[key])['10']['id'], 27106)
+        self.assertNotEqual(*[b''.join(row[130*3:240*3] for row in png(self.root / (k + '.png'))[2][256:338])
+                              for k in ('open', 'running')])
+        for key in ('result', 'blocked'):
+            self.assertIn('disjoint-result:accept', points[key]['control_names'])
+            self.assertNotIn('disjoint:work', points[key]['control_names'])
+        result = points['result']
+        self.assertNotIn('10', bag(result))
+        self.assertEqual(bag(result)['9']['id'], 27001)
+        cubes = bag(result)['73']['additional']
+        self.assertGreater(cubes, 14)
+        self.assertEqual(state(result, 'disjoint-result:name:0')['text'], f'无色小晶块 x{cubes - 13}')
+        self.assertIn('disjoint-result:icon:1', result['control_names'])
+        self.assertIn('disjoint:start', points['idle']['control_names'])
+        self.assertNotIn('disjoint:start', points['closed']['control_names'])
+        tags = [c['Play']['tag'] for c in report['audio']['commands'] if 'Play' in c]
+        for sound in ('DISSOLVE_WORK', 'DISSOLVE_ITEM'):
+            self.assertEqual(tags.count(sound), 1)
+        gold, stored = self.state()
+        self.assertEqual(gold, 0)
+        self.assertNotIn(10, stored)
+        self.assertIn(9, stored)
+        self.assertEqual(stored[73][0], cubes)
+
+    def test_norton_batch(self):
+        """任务勾选层按槽复选，混合清单中的神器和史诗都须在首笔 28 前独立确认。"""
+        from test_inventory_discard import bag, state
+        from test_item_hover import checkpoint, click as press
+        from test_npc import click
+        from test_skill_quickslot import drag, pointer
+        self.db = self.root / 'characters.sqlite'
+        ids = [27001, 27021, 27098, 27106, 27001]
+        self.seed([(0, 9+i, item, 220+i, 35, b'', 0) for i, item in enumerate(ids)] +
+                  [(0, 73, 3037, 13, 0, b'', 0)]).close()
+
+        def capture(name):
+            """保留勾选、清单及额外确认的离屏像素。"""
+            return dict(type='checkpoint', name=name, screenshot=str(self.root / (name+'.png')))
+
+        accept = press('disjoint:accept')
+        extra = press('disjoint:valuable:accept')
+        start = press('disjoint:start')
+        batch = press('disjoint:batch')
+        tick = dict(type='tick', milliseconds=2001)
+        wait = dict(type='wait_server')
+        events = self.norton() + drag((378, 220), (192, 296))
+        events += [accept, capture('single-warning'), press('disjoint:cancel'), batch, checkpoint('empty')]
+        events += click(348, 220) + click(378, 220) + click(348, 220) + [checkpoint('toggle')]
+        events += test_equipment.right_click(300, 170) + [checkpoint('clear'), batch]
+        for x in (348, 378, 408, 438):
+            events += click(x, 220)
+        events += [pointer(150, 170), capture('picked'), start, capture('list'), pointer(310, 210),
+                   dict(type='wheel', lines=-3), checkpoint('scroll'), accept, capture('unique'),
+                   extra, capture('epic'), tick, wait, dict(type='key', key='Escape'), checkpoint('back')]
+        events += [start, accept, checkpoint('again'), extra, extra, tick, wait, capture('rewards'),
+                   press('disjoint-result:accept'), checkpoint('done')]
+        report, _ = self.ui(events, 'norton-batch')
+        points = report['checkpoints']
+
+        def marks(key):
+            """只收集分解标记，不把同编号的另一槽计算在内。"""
+            return {name for name in points[key]['control_names'] if name.startswith('disjoint:pick:')}
+
+        selected = {f'disjoint:pick:0:{i}:{part}' for i in range(9, 13) for part in ('selected-light', 'selected')}
+        self.assertEqual(marks('toggle'), {name for name in selected if ':10:' in name})
+        for key in ('clear', 'empty', 'done'):
+            self.assertFalse(marks(key))
+        for key in ('picked', 'back'):
+            self.assertEqual(marks(key), selected)
+        self.assertEqual(state(points['list'], 'disjoint:question')['text'], '装备分解 (4)')
+        self.assertEqual(state(points['scroll'], 'disjoint:target:0:name')['text'], '(旧) 紫薇星剑')
+        for key, label, name in [('single-warning', '神器', '(旧) 紫薇星剑'), ('unique', '神器', '(旧) 紫薇星剑'),
+                                 ('epic', '史诗', '无影剑 - 艾雷诺'), ('again', '神器', '(旧) 紫薇星剑')]:
+            self.assertEqual(state(points[key], 'disjoint:valuable:rarity')['text'], label)
+            self.assertEqual(state(points[key], 'disjoint:valuable:name')['text'], name)
+            self.assertIn('无法再复原', state(points[key], 'disjoint:valuable:warning')['text'])
+            self.assertNotIn('disjoint:work', points[key]['control_names'])
+        self.assertEqual(bag(points['back']), bag(points['empty']))
+        result = points['rewards']
+        self.assertIn('disjoint-result:accept', result['control_names'])
+        for slot in range(9, 13):
+            self.assertNotIn(str(slot), bag(result))
+        self.assertEqual(bag(result)['13']['id'], 27001)
+        cubes = bag(result)['73']['additional']
+        self.assertEqual(state(result, 'disjoint-result:name:0')['text'], f'无色小晶块 x{cubes-13}')
+        self.assertEqual(self.state()[1][73][0], cubes)
+        tags = [c['Play']['tag'] for c in report['audio']['commands'] if 'Play' in c]
+        for tag in ('DISSOLVE_WORK', 'DISSOLVE_ITEM'):
+            self.assertEqual(tags.count(tag), 1)
+
+    def test_norton_batch_full(self):
+        """首件白装只合堆，第二件稀有装备缺材料格，后面的白装不能继续销毁。"""
+        from test_inventory_discard import bag
+        from test_item_hover import checkpoint, click as press
+        from test_npc import click
+        self.recipe_fixture(True).close()
+        with closing(sqlite3.connect(self.db)) as db, db:
+            # 用旧有的无色小晶块堆替换 3166，保证稀有装备的额外产物没有可合并的堆。
+            db.execute('UPDATE character_items SET item_id=3037 WHERE item_id=3166 AND space=0')
+            db.execute('UPDATE character_items SET enhance_type=0 WHERE slot=9')
+            db.execute('INSERT INTO character_items(character_id,space,slot,item_id,additional,durability) '
+                       'SELECT character_id,0,11,27001,222,35 FROM characters')
+        before = self.state()
+        events = self.norton() + [press('disjoint:batch')]
+        events += click(378, 220) + click(348, 220) + click(408, 220)
+        events += [press('disjoint:start'), press('disjoint:accept'), dict(type='tick', milliseconds=2001),
+                   dict(type='wait_server'), checkpoint('failure'), dict(type='key', key='Escape'),
+                   checkpoint('received'), press('disjoint-result:accept'), checkpoint('idle')]
+        points = self.ui(events, 'norton-batch-full')[0]['checkpoints']
+        self.assertIn('物品栏空间不足', points['failure']['flow']['modal']['message'])
+        self.assertIn('disjoint-result:accept', points['received']['control_names'])
+        self.assertNotIn('10', bag(points['idle']))
+        after = self.state()
+        self.assertNotIn(10, after[1])
+        for slot in (9, 11):
+            self.assertEqual(after[1][slot], before[1][slot])
+        self.assertGreater(after[1][75][0], before[1][75][0])
+        self.assertEqual(after[0], before[0])
+
+    def test_norton_full(self):
+        """分解等级不足先拦截，合格装备在背包已满时收到 28 的错误回执，原槽不变。"""
+        from test_item_hover import checkpoint, click as press
+        from test_inventory_discard import bag
+        from test_skill_quickslot import drag
+        self.recipe_fixture(True).close()
+        with closing(sqlite3.connect(self.db)) as db, db:
+            # [grade] 分别为 57 和 3。分解技能降到 1 级后只有后一把能进入确认。
+            db.execute('UPDATE character_skills SET level=1 WHERE skill_id=179')
+            db.execute('UPDATE character_items SET enhance_type=0 WHERE slot=9')
+        before = self.state()
+        events = self.norton() + drag((348, 220), (192, 296))
+        events += [checkpoint('low'), dict(type='key', key='Escape')] + drag((378, 220), (192, 296))
+        events += [press('disjoint:accept'), dict(type='tick', milliseconds=2001), dict(type='wait_server'),
+                   checkpoint('error'), dict(type='key', key='Escape'), checkpoint('idle')]
+        points = self.ui(events, 'disjoint-full')[0]['checkpoints']
+        self.assertIn('分解技能Lv过低', points['low']['flow']['modal']['message'])
+        self.assertNotIn('disjoint:accept', points['low']['control_names'])
+        self.assertIn('物品栏空间不足', points['error']['flow']['modal']['message'])
+        self.assertNotIn('disjoint-result:accept', points['error']['control_names'])
+        self.assertEqual(bag(points['idle'])['10']['id'], 27001)
+        self.assertIsNone(points['idle']['flow']['modal'])
+        self.assertIn('disjoint:start', points['idle']['control_names'])
+        self.assertEqual(self.state(), before)
+
     def test_kiri(self):
         """赫顿玛尔凯丽的普通强化。"""
         from test_town_presence import walk

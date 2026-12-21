@@ -122,6 +122,14 @@ class Gifts(unittest.TestCase):
             self.assertEqual(b[:7],struct.pack('<BHI',1,73,left))
             key,n,empty,pad,size=struct.unpack_from('<IIIIH',b,7)
             self.assertEqual((empty,pad,25+22*size),(0xffffffff,0,len(b)))
+            if key in (30, 43):
+                self.assertEqual(size, 0)
+                k, op, body = p.receive()
+                self.assertEqual((k, op), (0, 66))
+                sub, kind, seconds = struct.unpack('<HBI', body)
+                self.assertEqual((sub, kind), (2, 22 if key==30 else 27))
+                self.assertGreater(seconds, 0)
+                continue
             self.assertGreater(size,0)
             awards[key]=awards.get(key,0)+n
         self.assertEqual(send(),bytes([0,17]))

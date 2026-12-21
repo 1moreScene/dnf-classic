@@ -35,7 +35,7 @@ class RecoveryChannel(unittest.TestCase):
 
     def test_server(self):
         """加载期间、等级、复合效果、空间、旧快照与共享冷却拒绝，尾件删除和数据库一致。"""
-        rows = [(3, 1000, 2), (41, 1001, 3), (42, 1002, 1), (43, 1013, 2), (44, 1074, 2), (45, 6516, 2)]
+        rows = [(3, 1000, 2), (41, 1001, 3), (42, 1002, 1), (43, 1171, 2), (44, 1074, 2), (45, 6516, 2)]
         rows.extend([(47, 8, 2), (48, 1032, 1), (49, 1085, 2)])
         peer, loading = self.loading_peer(materials=rows)
         currency, _ = loading_data(self.root, '加载校验')
@@ -86,6 +86,10 @@ class RecoveryChannel(unittest.TestCase):
     def test_input(self):
         """城镇不扣道具，首房快捷键和右键都等成功回包，连续使用同组只扣一次。"""
         self.check_input((1000, 1002, 1001), (1, 1))
+
+    def test_food_input(self):
+        """肉干与同组药剂共用冷却，右键可乐同时启动 HP 与 MP 恢复。"""
+        self.check_input((1013, 7102, 1001), (2, 1))
 
     def test_derived_input(self):
         """快捷键使用雷米，右键尝试同组精灵啤酒，再右键使用魔力果汁。"""
@@ -178,21 +182,77 @@ class RecoveryRules(unittest.TestCase):
 
         for address in (0x472690, 0x472880):
             u.cpu.hook_add(UC_HOOK_CODE, observe, begin=address, end=address)
+        # 幸运糖果的两种结果都经过物品工厂和实际恢复构造。只控制随机入口的返回值。
+        u.cpu.mem_write(0x92b830, b'\xa1' + struct.pack('<I', 0x2064000) + b'\xc3')
         for index, expected in [
             (8, [('hp', 300, 1000), ('mp', 300, 1000)]),
             (1085, [('mp', 299, 100)]),
             (6500, [('hp', 499, 100)]),
             (6501, [('mp', 499, 100)]),
+            (7185, [('hp', 400, 1000)]),
+            (7185, [('mp', 400, 1000)]),
             (7175, [('hp', 200, 1000), ('hp', 600, 300000)]),
             (7176, [('mp', 200, 1000), ('mp', 600, 300000)]),
         ]:
             seen.clear()
+            u.write(0x2064000, 51 if expected[0][0] == 'hp' else 50)
             u.cpu.mem_write(0x401e80, struct.pack('<BIB', 0xb8, item, 0xc3))
             u.cpu.reg_write(UC_X86_REG_EBX, index)
             self.assertEqual(u.call(0x5956a0, 0), item, index)
             u.cpu.mem_write(0x401e80, struct.pack('<BIB', 0xb8, effect, 0xc3))
             u.call(u.read(u.read(item) + 0xc0), item, u.obj, 0, 0)
             self.assertEqual(seen, expected, index)
+
+        # 7102 在构造派生物品前已经构造两个对象。保留工厂实参，在 592350 边界停止。
+        seen.clear()
+        u.cpu.hook_add(UC_HOOK_CODE, lambda cpu, *_: cpu.emu_stop(), begin=0x592350, end=0x592350)
+        u.cpu.reg_write(UC_X86_REG_EBX, 7102)
+        u.call(0x5956a0, 0)
+        self.assertEqual(seen, [('hp', 500, 1000), ('mp', 300, 1000)])
+        self.assertEqual(u.read(u.cpu.reg_read(UC_X86_REG_ESP)+16), 2)
+        self.assertEqual(u.read(0xd36294+0xc0), 0x589b10)
+
+    def test_my_status(self):
+        """执行原判定与参数压栈，替换随机源，核对指定解除的返回分支。"""
+        from test_monster_control import OriginalMaster
+        from unicorn import UC_HOOK_CODE
+        from unicorn.x86_const import UC_X86_REG_EBP, UC_X86_REG_EIP, UC_X86_REG_ESP
+        u = OriginalMaster()
+        m = u.cpu
+        bp, item, data, values = u.stack, 0x2060000, 0x2061000, 0x2062000
+        m.mem_write(0x92b830, b'\xa1'+struct.pack('<I', 0x2063000)+b'\xc3')
+        m.hook_add(UC_HOOK_CODE, lambda cpu, *_: cpu.emu_stop(), begin=0x47f687, end=0x47f687)
+        u.write(bp-0x10, item)
+        u.write(bp+8, u.obj)
+        u.write(item+0x148, data)
+        u.write(data+4, values, values+12)
+        for status, chance, duration, level in [(3, 5, 2000, 25), (8, 10, 5000, 40), (8, 100, 5000, 25)]:
+            m.mem_write(values, struct.pack('<fff', 5, status, level))
+            u.write(data+0x10, duration, chance)
+            for roll in (chance-1, chance):
+                if roll >= 100:
+                    continue
+                u.write(0x2063000, 100+roll)
+                m.reg_write(UC_X86_REG_EBP, bp)
+                m.reg_write(UC_X86_REG_ESP, bp-0x100)
+                m.emu_start(0x47f51b, 0x47f6e3, count=200)
+                self.assertEqual(m.reg_read(UC_X86_REG_EIP), 0x47f687 if roll < chance else 0x47f6e3)
+                if roll < chance:
+                    self.assertEqual(struct.unpack('<7I', m.mem_read(m.reg_read(UC_X86_REG_ESP), 28)),
+                                     (status, level, u.obj, 0, duration, bp-0x30, 0))
+        # 47F453 挂接指定解除后，两种虚表返回值均不通往 47F51B。
+        from unicorn.x86_const import UC_X86_REG_ESI, UC_X86_REG_EDI
+        u.write(u.table+0x50, 0x2064000)
+        u.write(u.table+0x58, 0x2064100)
+        m.mem_write(0x2064000, bytes.fromhex('c21c00'))
+        m.mem_write(0x2064100, b'\xa1'+struct.pack('<I', 0x2063000)+b'\xc3')
+        for result, end in [(0, 0x47f6e3), (data, 0x47f48c)]:
+            u.write(0x2063000, result)
+            m.reg_write(UC_X86_REG_ESI, u.obj)
+            m.reg_write(UC_X86_REG_EDI, item)
+            m.reg_write(UC_X86_REG_ESP, bp-0x100)
+            m.emu_start(0x47f453, end, count=30)
+            self.assertEqual(m.reg_read(UC_X86_REG_EIP), end)
 
     def test_resources(self):
         """只读重建并核对两份资源包，独立解码每个 IMG 的全部帧。"""
@@ -243,8 +303,8 @@ class RecoveryRules(unittest.TestCase):
         with (ROOT/'docs/pvf-script/items/consumables.tsv').open(encoding='utf-8') as f:
             rows = list(csv.DictReader(f, delimiter='\t'))
         self.assertEqual(len(rows), 377)
-        self.assertEqual(sum(row['范围']=='恢复' for row in rows), 109)
-        self.assertEqual({int(r['编号']) for r in rows if r['范围']=='派生恢复'}, {8, 1085})
+        self.assertEqual(sum(row['范围']=='恢复' for row in rows), 118)
+        self.assertEqual({int(r['编号']) for r in rows if r['范围']=='派生恢复'}, {8, 1085, 7102, 7185})
         self.assertEqual({int(r['编号']) for r in rows if r['范围']=='派生恢复 死亡之塔'}, {6500, 6501})
         result = subprocess.run(['cargo', '--config', 'profile.dev.package.dnf-game.opt-level=0',
                                  '--config', 'profile.dev.package.dnf-client.opt-level=0',

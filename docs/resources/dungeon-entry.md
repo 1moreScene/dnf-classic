@@ -86,3 +86,13 @@ python -m unittest discover -s tests -p test_dungeon.py -v
 - `tests/reference_dungeon_exe.py` 在 Unicorn 私有映像里截取原命令写入，替换底层缓冲区追加操作，给两个加载函数注入可区分的返回值。对通知 28 和 29 分段执行 `0xBC8210/0xBC8250/0xBC82A0` 读取路径，检查实际取值、日志栈参数和剩余字节。另对普通地下城的 16 种图形逐方向执行 `0x48FB40`。跳过实际对象分配与渲染。
 - `tests/test_dungeon.py` 使用独立 PVF 读取和 Python 组帧，对照 Rust 探针。覆盖 57 个不同的 WDM 地下城投影、洛兰 15 张地图的怪物与通行记录、27 份场景 ANI 路径、两个首领位置的通道、两个起点的进图、拒绝与异常重试。负例含错误编号、非起始地图、重复应答、错序、截断、尾字节和畸形脚本。测试用的怪物、物品与随机值只用来区分字段。
 - 这些协议用例未运行原版客户端或原版服务端。正式 Rust 客户端和服务端在 `tests/test_dungeon_session.py` 中另行验证。
+
+## 全部登记副本的首房检查
+
+用本地 Citris-60 运行 `python tools/breakable_resources.py` 后，再运行 `python tools/dungeon_entry_resources.py`。后者按已有场景、怪物和物件资源清单去重，补齐首房地图和怪物动作所需的 IMG。角色绘制和怪物身高计算均读取 dungeon-entry-resources.json。兰蒂卢斯的鹰犬 61415 的 fireman/action/shoot.act 在帧 1 关闭目标转向并切换攻击 1。FrameTriggers 按原触发器执行朝向设置，地图怪物的位移程序保留同一行为的换招指令及编号。见 fireman_shoot_facing_and_attack。
+
+运行 `python -m unittest discover -s tests -p test_dungeon_entry_all.py -v`。Python 独立读取 dungeon.lst 校验编号，dungeon_catalog --entries 按普通难度展开非任务连接迷宫的起点，在同一副本内按 MAP 去重。测试使用 60 级鬼剑士，装入真实首房、怪物和静态 APC，完成加载确认并检查 Ready，分别在 0、16 和 32 毫秒更新和离屏绘制。每次运行写入独立的 artifacts/dungeon-entry-all 子目录，保留逐项 JSON 和末帧 PNG。
+
+50325 版登记 64 个编号，共 98 组副本与首图组合，涉及 95 张 MAP。51 个走普通选图，10000 走教程。62、63、64、100 由测试装入特殊副本声明后重放迷宫和首房通知。2000 至 2002 的战场及 11000、11001 的塔首层没有普通迷宫，测试取 MAP 第一组出生矩形，分别更新陷阱、角色与战斗。3000 至 3002 未登记在 WDM，普通布局无法在 [0,0] 找到首领候选，只核对起始格和 MAP 4801。后两类不验证完整迷宫或专用入场流程。
+
+测试不连接频道，不校验账号解锁、材料扣除或组队条件，不修改正式入场规则。未覆盖任务连接迷宫、后续过门、塔的后续楼层和通关结算。

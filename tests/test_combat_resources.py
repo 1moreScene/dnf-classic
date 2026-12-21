@@ -1,6 +1,7 @@
 """从实际挂载清单独立核对武器声音与可破坏对象的粒子。"""
 import hashlib
 import json
+import re
 import sys
 import unittest
 import xml.etree.ElementTree as ET
@@ -9,6 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / 'dnf-client'
 sys.path.insert(0, str(ROOT / 'tools'))
+from reference_pvf import Archive
 from npk_img_probe import filename_key, read_index
 from version_manifest import load_sources
 
@@ -63,6 +65,44 @@ class CombatResources(unittest.TestCase):
             self.assertTrue(entries.items() <= contents(original).items())
             files.update(entries)
         self.assertIn('sounds/effect/magic/sstar_dmg.wav', files)
+
+    def test_created_objects(self):
+        """从实际 ACT 和登记表复查编号引用，包含龙蛋与图腾再次创建的子对象。"""
+        archive = Archive.open(DATA / 'Script.pvf')
+        report = json.loads((DATA / 'dungeon-breakable-resources.json').read_bytes())
+        objects = {int(i): 'passiveobject/' + name.decode('cp949').lower().replace('\\', '/')
+                   for i, name in re.findall(rb'(\d+)\s+`([^`]+)`', archive.read('passiveobject/passiveobject.lst'))}
+        created = set()
+        for path in report['scripts']:
+            if not path.endswith('.act'):
+                continue
+            for block in re.findall(rb'\[CREATE PASSIVEOBJECT\](.*?)\[/CREATE PASSIVEOBJECT\]',
+                                    archive.read(path), re.I | re.S):
+                index = int(re.search(rb'\[INDEX\]\s+(\d+)', block, re.I)[1])
+                self.assertIn(objects[index], report['scripts'], path)
+                created.add(index)
+        self.assertTrue({8146, 8441, 8443, 8444} <= created)
+        for suffix in ('action/scasaegg_fluiddisappear.act', 'animation/scasaegg_fluiddisappear.ani'):
+            self.assertIn('passiveobject/actionobject/breakableobject/' + suffix, report['scripts'])
+        self.assertIn('sprite/map/breakableobject/scasaegg_fluid.img', report['image_candidates'])
+
+    def test_entry_sources(self):
+        """读取重封包实际目录与原版 NPK 正文，确保清单没有丢图或更换内容。"""
+        source = load_sources()['client']
+        originals = {}
+        for group in ('entry', 'breakable'):
+            report = json.loads((DATA / f'dungeon-{group}-resources.json').read_bytes())
+            target, = report['packages']
+            path = DATA / target['output']
+            self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), target['sha256'])
+            actual = contents(path)
+            self.assertEqual(actual.keys(), report['image_candidates'].keys())
+            for name, digest in actual.items():
+                item = report['image_candidates'][name][0]
+                pack = item['source']
+                if pack not in originals:
+                    originals[pack] = contents(source / pack)
+                self.assertEqual(digest, originals[pack][name], name)
 
     def test_particle(self):
         """从 OBJ 后续槽位到 PTL、ANI 和 IMG 都须进入破坏对象清单。"""

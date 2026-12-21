@@ -52,7 +52,7 @@
 | [attack success] | 3 | 3 | stackable/emblem/platinum/emblem_platinumatk1.stk:40 | 白金徽章监听成功命中。 |
 | [avatar jewel target type] | 511 | 511 | stackable/emblem/platinum/emblem_platinumftskill1.stk:25 | 词法识别；语义待验证 |
 | [avatar package preview info] | 88 | 88 | stackable/cash/package_08christmasft1.stk:36 | 词法识别；语义待验证 |
-| [avatar] | 181 | 73 | stackable/event/unlimited/gift_unlimitedsupportsm.stk:29 | [booster info] 内为装扮组（类型 0）。每行数量后另读一个 16 位值和一个 8 位值。两值均为零且 EQU 没有选择能力时按固定装扮发往空间 1，见 7331～7335。 |
+| [avatar] | 181 | 73 | stackable/event/unlimited/gift_unlimitedsupportsm.stk:29 | [booster info] 内为装扮组（类型 0）。每行数量后另读一个 16 位值和一个 8 位值。本版固定装扮的第二列为零，第一列按 EQU 交叉核对为期限天数，见[开包证据](../../../resources/booster.md)。 |
 | [bleeding resistance] | 1 | 1 | sample/stackablesample-monster_card.stk:71 | 词法识别；语义待验证 |
 | [blind resistance] | 1 | 1 | sample/stackablesample-monster_card.stk:65 | 词法识别；语义待验证 |
 | [booster info] | 219 | 219 | stackable/emblem/booster/emblem_boosteryellow3.stk:25 | [礼包奖励组](../../../resources/booster.md)。保持原组顺序，同名组各自抽取。组首为抽取次数，每行依次为物品编号、权重、数量。装扮另读两个字段。 |
@@ -109,7 +109,7 @@
 | [icon] | 4068 | 4068 | stackable/event/goldcard/sharpeye_kiri_real.stk:20 | 背包与快捷栏图标的 IMG 路径及帧号。 |
 | [if] | 6 | 6 | stackable/emblem/platinum/emblem_platinumcast1.stk:37 | 附魔段中的条件开始，与随后 [then] 配对。 |
 | [ignore defense] | 1 | 1 | sample/stackablesample-monster_card.stk:116 | 词法识别；语义待验证 |
-| [int data] | 1433 | 1433 | stackable/recipe/nrcp_tra_rudechantre.stk:31 | [普通设计图与 NPC 生产](../../npc.md)按材料、产物、技能依次读取数量及编号、用量对。材料零号累计金币，普通格式末尾可有零，副职业和附魔另行解析。附魔配方按顺序读取材料、产物、技能的计数与编号数量对，末尾可带整数标志。本版 97 张怪物卡片各保留两个有序整数。投掷与放置物为 OBJ 编号、等级、准备时长、出手时长、本版零值和速度百分数。副职业制作允许末尾标志 1、2，必须在 EXJ 中登记。 |
+| [int data] | 1433 | 1433 | stackable/recipe/nrcp_tra_rudechantre.stk:31 | [普通设计图与 NPC 生产](../../npc.md)按材料、产物、技能依次读取数量及编号、用量对。材料零号累计金币，普通格式末尾可有零，副职业和附魔另行解析。附魔配方按顺序读取材料、产物、技能的计数与编号数量对，末尾可带整数标志。本版 97 张怪物卡片各保留两个有序整数。参考服购物券优先取首列面额，当前八种券均未写此项。投掷与放置物为 OBJ 编号、等级、准备时长、出手时长、本版零值和速度百分数。副职业制作允许末尾标志 1、2，必须在 EXJ 中登记。 |
 | [inventory limit] | 15 | 15 | stackable/emblem/multi/brightemblem2_multiinventory.stk:37 | 负重上限修正（克）。须经对应属性消费者生效，持有物品本身不增加上限。 |
 | [item group name] | 328 | 328 | stackable/plant_lamihwaleaf.stk:29 | 物品组名字符串，保留脚本原值，不参与分栏。 |
 | [jump power] | 17 | 17 | stackable/emblem/blue/brightemblem2_bluejumppower.stk:34 | 在 [enchant] 段中沿共用属性入口处理跳跃力。 |
@@ -131,7 +131,7 @@
 | [move speed] | 40 | 40 | stackable/emblem/multi/splendidemblem_dualcastspeedmovespeed.stk:32 | 在 [enchant] 段中沿共用属性入口处理移动速度。 |
 | [move wav] | 4028 | 4028 | stackable/event/goldcard/sharpeye_kiri_real.stk:28 | 换格成功时查询的音效名。按原音效表查找。 |
 | [mp recovery] | 68 | 68 | stackable/plant_lamihwaleaf.stk:39 | MP 恢复。加法给定总量，百分比在使用时取 MP 上限乘比例并截断。后两项为持续毫秒和目标。与 HP 分开计时。 |
-| [my status] | 9 | 9 | stackable/food_shellfish.stk:51 | 使用者自身的异常名、触发概率、持续毫秒、等级及状态参数。47F55F 取余数与概率比较，47F687 请求设置状态。玩家复合消耗品未开放。 |
+| [my status] | 9 | 9 | stackable/food_shellfish.stk:51 | 使用者自身的异常名、触发概率、持续毫秒、等级及状态参数。47F55F 取余 100，严格小于概率时由 47F687 请求。自身指定解除分支提前返回。 |
 | [name2] | 3504 | 3504 | stackable/event/goldcard/sharpeye_kiri_real.stk:3 | 物品副名，存在有效文本时排在主名下方。 |
 | [name] | 4068 | 4068 | stackable/event/goldcard/sharpeye_kiri_real.stk:1 | 物品名。直接文本或语言表引用，按注册编号分别保存。 |
 | [need material] | 48 | 48 | stackable/event/girls/box_heartfulsh.stk:30 | 兑换所需物品编号及数量。保留原值，不能据此追加 [consume item] 的使用扣料。 |

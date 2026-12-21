@@ -131,7 +131,7 @@
 | [floating height] | 492 | 492 | monster/new_flydragon/summon_serimalion.mob:4 | 浮空高度，整数。 已解析，完整运行时效果待核对。 |
 | [flying mark] | 2 | 2 | monster/newmonsters/cartel/cypher/poltergeistobject/poltergeistobject.mob:9 | 声明时设置存在位并读取标记值。 已解析，完整运行时效果待核对。 |
 | [freeze resistance] | 333 | 329 | monster/magma/goliath.mob:44 | 按等级插值写入怪物异常状态抗性表，具体状态的结算覆盖范围各异。 |
-| [hell monster] | 8 | 8 | monster/cosmofiend/braze_grim.mob:47 | 整数非零置位。弱点追加伤害先按怪物类别处理，其他类别置位时整除 6，见[装备攻击](../../equipment-fields.md) |
+| [hell monster] | 8 | 8 | monster/cosmofiend/braze_grim.mob:47 | 整数非零置位。弱点追加伤害先按怪物类别处理，其他类别置位时整除 6，见[装备攻击](../../equipment-fields.md)。深渊组最后死亡的对象置位时不试抽该组的专属装备，见[深渊派对](../../hellparty-server.md)。 |
 | [hero] | 59 | 49 | monster/act8/wooden_doll_p/wooden_doll_p.mob:251 | 9037C4 未登记第五难度。AI 区段内的路径按当前难度槽保留。 |
 | [hit recovery] | 854 | 854 | monster/new_flydragon/summon_serimalion.mob:48 | 两端硬直恢复，插值和能力修正后影响受击。 |
 | [hold attack] | 14 | 14 | monster/thief/myojin.mob:456 | 函数编号 1 后附两个整数，其后按子键取攻击编号、偏移、动画编号和上下限。 已解析，完整运行时效果待核对。 |
@@ -154,7 +154,7 @@
 | [keep distance] | 9 | 9 | monster/soldier/sandorexpeller.mob:106 | 90515A 读整数至 +800，51189B 写入 +25FC。501F78 允许保持距离以内的目标，504F9C 按朝向修正目标横坐标。-1 表示不修正。 |
 | [keep range distance with target] | 151 | 151 | monster/newmonsters/ancient/infected_ghoulc/infected_ghoulc.mob:155 | 与目标保持距离的四个有符号参数。 已解析，完整运行时效果待核对。 |
 | [king] | 430 | 420 | monster/newmonsters/ancient/infected_ghoulc/infected_ghoulc.mob:191 | AI 区段切换至王者难度，空表回退到普通难度。 |
-| [last action] | 74 | 74 | monster/newmonsters/slime/slime_frantic/slime_frantic.mob:78 | 对应的 ACT 引用，保留相对文件名。 已解析，完整运行时效果待核对。 |
+| [last action] | 74 | 74 | monster/newmonsters/slime/slime_frantic/slime_frantic.mob:78 | 进入死亡状态 5 时，用 MOB 目录和相对 ACT 路径创建独立末动作。类型 3、8 不随主体动画结束自动移除。详见 [末动作](../../last-action.md)。 |
 | [layer] | 1 | 1 | sample/monstersample.mob:59 | 保留源声明及参数。未在本版 MOB 根分派中确认独立读取或运行时效果。 |
 | [level of difficulty] | 10 | 10 | monster/act8/botticelli/botticelli_event.mob:285 | 保留源声明及参数。未在本版 MOB 根分派中确认独立读取或运行时效果。 |
 | [level] | 856 | 856 | monster/new_flydragon/summon_serimalion.mob:36 | 等级下限、上限。92AC90 先判上界，区间内按有符号整数插值。 |

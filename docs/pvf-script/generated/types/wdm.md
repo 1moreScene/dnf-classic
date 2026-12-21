@@ -4,7 +4,7 @@
 
 文件数：16；解密后总字节数：3185；带词法诊断文件：0。
 
-以下仅记录实际出现的标签拼写、出现次数、涉及文件数和位置。参数格式与客户端行为尚待验证，不代表已实现该脚本类型的语义解析器。
+选图入口的实际读取范围见 [WDM 与地下城选择](../../wdm.md)。下表包含归档中未登记的文件。
 
 内容分类 `text_lexed`：16 个文件。示例：
 
@@ -14,12 +14,12 @@
 
 | 原始标签 | 次数 | 文件数 | 首个位置（行号从 1 开始） | 支持范围 |
 | --- | ---: | ---: | --- | --- |
-| [/dungeon] | 16 | 16 | worldmap/underfoot2.wdm:13 | 词法识别；语义待验证 |
-| [/hell quest] | 11 | 11 | worldmap/underfoot2.wdm:20 | 词法识别；语义待验证 |
-| [/item condition] | 11 | 11 | worldmap/underfoot2.wdm:24 | 词法识别；语义待验证 |
-| [dungeon] | 16 | 16 | worldmap/underfoot2.wdm:4 | 词法识别；语义待验证 |
-| [hell dungeon] | 11 | 11 | worldmap/underfoot2.wdm:16 | 词法识别；语义待验证 |
-| [hell quest] | 11 | 11 | worldmap/underfoot2.wdm:18 | 词法识别；语义待验证 |
-| [item condition] | 11 | 11 | worldmap/underfoot2.wdm:21 | 词法识别；语义待验证 |
-| [map image] | 15 | 15 | worldmap/underfoot2.wdm:1 | 词法识别；语义待验证 |
-| [name] | 16 | 16 | worldmap/underfoot2.wdm:14 | 词法识别；语义待验证 |
+| [/dungeon] | 16 | 16 | worldmap/underfoot2.wdm:13 | 结束地下城与可见任务条件列表。 |
+| [/hell quest] | 11 | 11 | worldmap/underfoot2.wdm:20 | 结束深渊资格任务列表。 |
+| [/item condition] | 11 | 11 | worldmap/underfoot2.wdm:24 | 结束深渊门票列表。 |
+| [dungeon] | 16 | 16 | worldmap/underfoot2.wdm:4 | 按地下城编号、任务编号成对读取。-1 不限制任务，同一地下城的条件任一满足即可显示。 |
+| [hell dungeon] | 11 | 11 | worldmap/underfoot2.wdm:16 | 值为 1 时允许本区域核验深渊资格。具体入口还须有可用的封印房。 |
+| [hell quest] | 11 | 11 | worldmap/underfoot2.wdm:18 | 全队各成员均须完成列表内所有任务。通知 27 下发核验结果。 |
+| [item condition] | 11 | 11 | worldmap/underfoot2.wdm:21 | 深渊挑战按成员消耗的物品编号和数量。与地下城自身的入场材料共同校验。 |
+| [map image] | 15 | 15 | worldmap/underfoot2.wdm:1 | 选图底图的 IMG 路径和帧号。 |
+| [name] | 16 | 16 | worldmap/underfoot2.wdm:14 | 世界地图名称，支持原文和字符串表引用。 |

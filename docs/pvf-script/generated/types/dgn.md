@@ -103,8 +103,8 @@
 | [required item] | 11 | 11 | dungeon/chaos/mazeofmillenium20-30.dgn:16 | 物品编号、数量、是否消耗。远古地下城入场按队员核对。 |
 | [revision table] | 1 | 1 | dungeon/southerndale/grimseeker.dgn:119 | 词法识别；语义待验证 |
 | [seal door appear rate] | 47 | 46 | dungeon/act6/astraythief.dgn:116 | 词法识别；语义待验证 |
-| [seal door map index] | 83 | 46 | dungeon/act6/astraythief.dgn:106 | 深渊模式替换封印格的地图编号，重复声明须一致。 |
-| [seal door pos] | 83 | 46 | dungeon/act6/astraythief.dgn:108 | 封印格横纵坐标，对应通知 28。 |
+| [seal door map index] | 83 | 46 | dungeon/act6/astraythief.dgn:106 | 深渊模式替换封印格的地图编号，按通知 28 所选迷宫取值。 |
+| [seal door pos] | 83 | 46 | dungeon/act6/astraythief.dgn:108 | 当前迷宫的封印格横纵坐标，与同一迷宫的地图编号成对使用，零坐标有效。 |
 | [size] | 117 | 75 | dungeon/act1/lorien.dgn:35 | 词法识别；语义待验证 |
 | [spawn boss index] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:86 | 战场生成类型 3 的模板顺序表，通知 91 的序号从零开始。 |
 | [spawn common champion index] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:73 | 战场生成类型 1 的模板顺序表，通知 91 的序号从零开始。 |
