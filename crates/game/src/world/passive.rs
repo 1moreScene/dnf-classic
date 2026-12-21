@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, btree_map::Entry};
 use std::sync::{Arc, Weak};
 
 /// 43E314 初始化的实例通行名单。原指针仅用于判等，房间快照共享名单，不在网络和存档传地址。
-/// 未参加登记的物件不分配标识或名单；旧弱引用不会在重用同一席位和物件号后命中新实例。
+/// 地图动态足迹和通行名单共用实例标识，重用同一席位和物件号不会命中旧引用。
 #[derive(Clone, Debug, Default)]
 pub struct ObjectPassList {
     instance: Option<Arc<()>>,
@@ -16,9 +16,19 @@ pub struct ObjectPassList {
 }
 
 impl ObjectPassList {
+    /// 登记动态足迹前固定身份。地图快照和移动者必须持有同一个标识。
+    pub(crate) fn register_instance(&mut self) -> &Arc<()> {
+        self.instance.get_or_insert_with(|| Arc::new(()))
+    }
+
+    /// 51C6A8 在调用 +250 前跳过移动者本身。两个无标识的静态足迹不能视为同一个对象。
+    fn same_instance(&self, other: &Self) -> bool {
+        matches!((&self.instance, &other.instance), (Some(a), Some(b)) if Arc::ptr_eq(a, b))
+    }
+
     /// 4FC910 登记创建回调交来的实例。4FBC00 对应离场后失效的弱引用，下一次追加时回收空槽。
     pub(crate) fn allow(&mut self, other: &mut Self) {
-        let target = other.instance.get_or_insert_with(|| Arc::new(()));
+        let target = other.register_instance();
         let entries = Arc::make_mut(self.entries.get_or_insert_with(Default::default));
         entries.retain(|entry| entry.strong_count() != 0);
         entries.push(Arc::downgrade(target));
@@ -191,7 +201,10 @@ impl CNRDMap {
             .passive_objects
             .iter()
             .chain(active)
-            .any(|object| object.blocks(actor, floating_height, passage))
+            .any(|object| {
+                !object.passage.same_instance(passage)
+                    && object.blocks(actor, floating_height, passage)
+            })
         {
             return false;
         }
@@ -215,6 +228,10 @@ mod tests {
         ).unwrap();
         let mut b = a.clone();
         let mut other = b.clone();
+        assert!(!a.passage.same_instance(&b.passage));
+        a.passage.register_instance();
+        assert!(a.passage.same_instance(&a.clone().passage));
+        assert!(!a.passage.same_instance(&b.passage));
         a.passage.allow(&mut b.passage);
         assert!(!a.blocks(&b.footprint, 0, &b.passage));
         assert!(b.blocks(&a.footprint, 0, &a.passage));

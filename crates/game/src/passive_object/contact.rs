@@ -152,6 +152,9 @@ impl PassiveObject {
 
     /// 4AB330 先通知 ACT。+538 和 4A8E70 同时约束碰撞直达命中和销毁，接收端等 17h。
     pub(super) fn blocked(&mut self, other: Option<&MovementBody>, now: i32) -> Result<bool> {
+        if self.stop_on_map_collision(now)? {
+            return Ok(false);
+        }
         self.move_collision(now)?;
         if self.dead {
             return Ok(true);

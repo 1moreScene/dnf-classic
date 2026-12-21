@@ -279,6 +279,9 @@ impl PassiveObject {
         contents: Option<&crate::dungeon::buildings::Contents>,
     ) {
         self.stage.initial_height = height;
+        if self.width.is_some() {
+            self.passage.register_instance();
+        }
         self.stage.has_box_monsters = contents.is_some_and(|c| !c.monsters.is_empty());
     }
 

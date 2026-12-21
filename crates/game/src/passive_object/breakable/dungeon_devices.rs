@@ -15,7 +15,6 @@ pub(in crate::passive_object) struct Mechanism {
     pub(super) cycle: usize,
     pub(super) timer: Option<i32>,
     pub(super) switch: Option<bool>,
-    last_roll: i32,
 }
 
 impl ObjectDefinition {
@@ -70,28 +69,60 @@ impl PassiveObject {
         )
     }
 
-    /// 62E060 对正负速度分别限幅，低于最小速度时停止。
-    fn roll(&mut self, velocity: f32, now: i32) -> Result<()> {
+    /// 62E0CF…62E101 给 X 轴设置与运动方向相反的加速度，由公共物理时钟一起积分。
+    pub(in crate::passive_object) fn stone_acceleration(&self) -> i32 {
+        let v = self.motion.velocity[0];
+        if v == 0. || self.kind() != Some(RollingStone) {
+            return 0;
+        }
+        if v > 0. { -20 } else { 20 }
+    }
+
+    /// 62E060 限速。62E650 先推进原动作，再按当前速度切换方向、暂停位与通行类型。
+    pub(in crate::passive_object) fn roll(&mut self, velocity: f32, now: i32) -> Result<()> {
         let v = if velocity.abs() < 5. {
             0.
         } else {
             velocity.clamp(-1000., 1000.)
         };
-        let old = self.motion.velocity[0];
         self.motion.velocity[0] = v;
         self.attack_enabled = v != 0.;
-        if (v > 0.) != (old > 0.) {
-            self.switch_map_motion((v > 0.).then_some(0), now)?;
-            // 62E237、62E245 作用于两个方向。切换后从未经缩放的模板重新安装，不能累计缩放。
-            self.scale_motion(self.definition.document.int_data[7] as f32 * 0.01)?;
-        }
-        if v == 0. && old != 0. {
+        let rolling_right = self.animation_path() != self.definition.basic.path;
+        let mut clock = self.animation.as_mut().context("missing rolling stone animation")?;
+        if v == 0. {
+            // 62E6F7、62E70E 停在当前画面，恢复 OBJ 的禁止通行，停车不换回左滚动作。
+            clock.set_paused(true, now)?;
+            self.pass_type.clone_from(&self.definition.document.pass_type);
             self.stop_object_loop();
+            return Ok(());
         }
-        if v != 0. && old == 0. {
+        clock.set_paused(false, now)?;
+        clock.advance(now)?;
+        if (v > 0.) != rolling_right {
+            let reverse = clock.clip.frames.len() - 1 - clock.frame.context("missing stone frame")?;
+            // 62E7EC…62E808 两份 ANI 的 IMG 帧序相反，按旧帧的逆序下标定位。
+            self.switch_map_motion((v > 0.).then_some(0), now)?;
+            self.scale_motion(self.definition.document.int_data[7] as f32 * 0.01)?;
+            clock = self.animation.as_mut().context("missing reversed stone animation")?;
+            clock.seek_to_frame(reverse.try_into()?, now)?;
+            self.pending_frames = clock.advance(now)?;
+        }
+        // 62E83F → 4A9DE0 改为 PASS ALL，62E864 → ADE170 直接以水平速率作为播放百分比。
+        self.pass_type = None;
+        clock.change_speed(v.abs(), now)?;
+        if !self.stage.looping {
             self.start_object_loop("TRAP_STONE_ROLLING_LOOP");
         }
         Ok(())
+    }
+
+    /// CNRollingStone 的 +288 → 609FE0 清除水平运动并调用 62E060，不进入普通投射物销毁。
+    pub(in crate::passive_object) fn stop_on_map_collision(&mut self, now: i32) -> Result<bool> {
+        if self.kind() != Some(RollingStone) {
+            return Ok(false);
+        }
+        self.roll(0., now)?;
+        Ok(true)
     }
 
     /// 62BDC0 的主体与门按破损状态独立选择，62BE30 只在临时受击切换门。
@@ -133,7 +164,6 @@ impl PassiveObject {
                     },
                     now,
                 )?;
-                self.stage.mechanism.last_roll = now;
             }
             GrenselosBunker => {
                 self.hp = self.max_durability();
@@ -539,20 +569,9 @@ impl PassiveObject {
                     self.device_state(2, vec![wave as i32], now)?;
                 }
             }
-            Some(RollingStone) => {
-                let v = self.motion.velocity[0];
-                let dt = now.wrapping_sub(self.stage.mechanism.last_roll).max(0);
-                self.stage.mechanism.last_roll = now;
-                if v != 0. {
-                    self.roll(
-                        v.signum() * (v.abs() - 20. * dt as f32 / 1000.).max(0.),
-                        now,
-                    )?;
-                    if elapsed > 1500 {
-                        self.history.reset_for_attack();
-                        self.stage.device.last = now;
-                    }
-                }
+            Some(RollingStone) if self.attack_enabled && elapsed >= 1500 => {
+                self.history.reset_for_attack();
+                self.stage.device.last = now;
             }
             Some(ActiveObserver) => {
                 let d = &self.definition.document.int_data;

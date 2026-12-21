@@ -2,10 +2,11 @@
 import hashlib
 import json
 import subprocess
+import struct
 import unittest
 from pathlib import Path
 
-from unicorn.x86_const import UC_X86_REG_EAX, UC_X86_REG_EBX, UC_X86_REG_ECX, UC_X86_REG_ESI, UC_X86_REG_ESP
+from unicorn.x86_const import UC_X86_REG_EAX, UC_X86_REG_EBP, UC_X86_REG_EBX, UC_X86_REG_ECX, UC_X86_REG_ESI, UC_X86_REG_ESP
 from reference_passive_action import PassiveActionMachine
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -13,6 +14,49 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class BreakableTests(unittest.TestCase):
     """复用对象映像，只隔离 getAttackInfo 的返回指针和判交函数。"""
+
+    def test_rolling_stone_animation(self):
+        """运行 62E6AB 的速度分支，核对停帧、换向下标和传给 ADE170 的实参。"""
+        m = PassiveActionMachine()
+        table = 0xD9F374
+        m.write(m.obj, table)
+        motion = m.obj + 0x9000
+        m.write(m.obj + 0xC8, motion)
+        m.write(motion, motion + 16)
+        m.write(motion + 16, motion + 32)
+        m.write(motion + 40, motion + 64)
+        # 只替代物理轴 +8，按原调用约定返回 X 速度。
+        m.cpu.mem_write(motion + 64, bytes.fromhex('D9 41 04 C2 04 00'))
+        m.write(m.obj + 0xEC, m.action)
+        m.write(m.obj + 0xF4, m.slots)
+        m.write(m.slots, m.last)
+        for address, count in [(0xADAF80, 1), (0xAD6F00, 1), (0xADB2A0, 1), (0xADE170, 1)]:
+            m.stub(address, count, count)
+        for slot, count in [(0xFC, 1), (0x118, 4), (0x11C, 1), (0x360, 1)]:
+            m.stub(m.read(table + slot), count, count)
+        for speed in (0., 4., 5., 200., -345.):
+            with self.subTest(speed=speed):
+                moving = abs(speed) >= 5
+                old, new = (m.action, m.last) if speed >= 0 else (m.last, m.action)
+                m.write(old + 0x60, m.slots, m.slots + 8 * 0x8C)
+                m.write(old + 0xF8, 2)
+                m.write(m.obj + 0xD8, old)
+                m.write(m.obj + 0x87C, int(moving))
+                m.cpu.mem_write(motion + 20, struct.pack('<f', speed))
+                m.log.clear()
+                m.cpu.reg_write(UC_X86_REG_EBP, m.stack)
+                m.cpu.reg_write(UC_X86_REG_ESP, m.stack - 0x40)
+                m.cpu.reg_write(UC_X86_REG_ESI, m.obj)
+                m.run(0x62E6AB, 0x62E869 if moving else 0x62E720)
+                self.assertEqual(m.read(m.obj + 0x49C) & 255, int(moving))
+                self.assertIn((m.read(table + 0x360), m.obj, [0 if moving else 2]), m.log)
+                if moving:
+                    self.assertIn((0xAD6F00, new, [5]), m.log)
+                    self.assertIn((m.read(table + 0xFC), m.obj, [new]), m.log)
+                    self.assertEqual(struct.unpack('<f', struct.pack('<I', m.log[-1][2][0]))[0], abs(speed))
+                    self.assertEqual(m.log[-1][0], 0xADE170)
+                else:
+                    self.assertIn((0xADAF80, old, [1]), m.log)
 
     def test_monster_ai_condition(self):
         """保留实际 51CF90 行遍历与 50ED70 比较，只替换时钟、状态、HP、计数和发送接口。"""

@@ -1000,3 +1000,277 @@ fn breakable_fairy_hint() -> Result<()> {
     }
     Ok(())
 }
+
+/// 按目标 MAP 的通道坐标建房，防止起始房的门区覆盖滚石。
+fn load_stone_room(
+    scene: &mut DungeonScene,
+    active: &ActiveCharacter,
+    assets: &mut Assets,
+    maps: &MapCatalog,
+    map: u16,
+) -> Result<()> {
+    use dnf_game::{dungeon::path_gates, world::CNRDMap};
+    let m = &maps.maps[&map];
+    // 用所测 MAP 的形状与通道坐标重建门。沿用起点的门会把关闭的门区叠到 1013 的滚石上。
+    let objects = scene.entry.script().pathgate_object.unwrap();
+    let boss = scene
+        .entry
+        .layout()
+        .unwrap()
+        .info
+        .boss_position
+        .map(i32::from);
+    let room = scene.entry.loading_room()?;
+    let dungeon = &m.map.dungeon;
+    room.gates = path_gates(
+        objects,
+        dungeon.pathgate_pos.unwrap(),
+        dungeon.greed[0][0],
+        room.start.position.map(i32::from),
+        boss,
+    );
+    room.map_index = map;
+    room.collision = CNRDMap::load(&assets.pvf, &m.path, &m.map)?;
+    scene.world = MapScene::load_dungeon(assets, maps, room)?;
+    scene.bind_map_contents(active)
+}
+
+/// 格拉卡的地图时钟必须允许滚石离开自己的足迹，破坏后立即解除阻挡。
+#[test]
+fn breakable_rolling_stone() -> Result<()> {
+    use dnf_game::particle_scene::{ParticleRandom, Visual};
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    let (mut scene, mut active) = super::benchmark_room::setup_monsters(&mut assets, 0, 1, (2, 7))?;
+    let maps = MapCatalog::load(&assets.pvf)?;
+    let mut font = Font::new(assets.font()?)?;
+    // 1011 取下方的滚石，上方的滚石旁还有其他物件。
+    for (map, index, row) in [
+        (1014, 263, 0),
+        (1020, 264, 0),
+        (1007, 1018, 0),
+        (1011, 262, 1),
+        (1013, 1017, 0),
+    ] {
+        load_stone_room(&mut scene, &active, &mut assets, &maps, map)?;
+        let world = &mut scene.world;
+        world.advance_traps(&assets.pvf, 0, [].into(), false, None)?;
+        let traps = world.traps.as_ref().unwrap();
+        let stone = traps
+            .world
+            .instances
+            .iter()
+            .filter(|o| o.definition.index == index)
+            .nth(row)
+            .unwrap();
+        let id = stone.local_identity();
+        let [x, y, _] = stone.position();
+        let v = stone.motion.velocity[0];
+        world.advance_traps(&assets.pvf, 50, [].into(), false, None)?;
+        let traps = world.traps.as_mut().unwrap();
+        let stone = traps
+            .world
+            .instances
+            .iter()
+            .find(|o| o.local_identity() == id)
+            .context("missing stone after movement")?;
+        let pos = stone.position();
+        match index {
+            263 | 1018 => assert!(v < 0. && pos[0] < x),
+            // 1020 的两颗相邻滚石正在移动，均处于 PASS ALL。
+            264 => assert!(v > 0. && pos[0] > x && stone.device_attack()),
+            _ => assert_eq!(pos[0], x),
+        }
+        let mut foot = active.player.runtime.collision_footprint();
+        foot.position = pos;
+        assert_eq!(
+            world.collision_map().can_place_character(&foot, 0, &[]),
+            v != 0.,
+            "MAP {map}"
+        );
+        super::meteor_test::place_attack(&assets, &mut active, [pos[0], y])?;
+        let traps = world.traps.as_mut().unwrap();
+        let mut hits = vec![];
+        scene
+            .combat
+            .battle
+            .attack_map_objects(&mut active.player, &mut traps.world, &mut hits)?;
+        assert_eq!(hits.iter().filter(|p| p.target == id).count(), 1);
+        assert!(
+            traps
+                .world
+                .instances
+                .iter()
+                .any(|o| o.local_identity() == id && o.dead)
+        );
+        // 62E570 在击碎位置播放 OBJ 声明的破碎粒子。大小滚石使用不同的碎片 ANI。
+        let random = ParticleRandom { clock: || 0, ..Default::default() };
+        traps.particles.configure(Default::default(), &random);
+        traps.particles.set_effect_rate(2);
+        traps.particles.advance(&assets.pvf, &mut traps.world, 50)?;
+        let piece = if matches!(index, 1017 | 1018) { "rollingstonepieces0" } else { "rollingstonepiece0" };
+        assert!(traps.particles.particles.iter().any(|p| {
+            matches!(&p.visual, Visual::Animation(path, _) if path.contains(piece))
+        }), "MAP {map}, OBJ {index}");
+        world.follow_world([pos[0], y]);
+        world.scene_with_objects(&mut assets, &[], |_, _, _| Ok(()))?
+            .render(&mut assets, &mut font, &mut Canvas::new(640, 480)?)?;
+        world.refresh_map_collision();
+        assert!(
+            world.collision_map().can_place_character(&foot, 0, &[]),
+            "MAP {map}, {pos:?}"
+        );
+    }
+    Ok(())
+}
+
+/// 固定镜头对照移除滚石前后的离屏像素，同时核对 ANI 和实际控件锚点。
+fn stone_frame(
+    scene: &DungeonScene,
+    active: &ActiveCharacter,
+    assets: &mut Assets,
+    font: &mut Font,
+    id: [u16; 2],
+) -> Result<(i32, usize)> {
+    let stone = scene
+        .world
+        .traps
+        .as_ref()
+        .unwrap()
+        .world
+        .instances
+        .iter()
+        .find(|o| o.local_identity() == id && !o.dead)
+        .context("missing live stone")?;
+    let expected = scene.world.screen_position(stone.position(), Layer::Normal);
+    let mut view = scene.scene(assets, font, active)?;
+    let control = view.map_animations.iter().flatten().copied().find(|&c| {
+        matches!(view.parameters(c),Ok(dnf_pvf::ui::Parameters::Animation{path}) if path==stone.animation_path())
+            && view.state(c).unwrap().position == expected
+    }).context("stone not drawn at its world position")?;
+    let frame = view.state(control)?.animation.as_ref().unwrap().frame;
+    assert_eq!(stone.animation.as_ref().unwrap().frame, Some(frame));
+    let mut with = Canvas::new(640, 480)?;
+    view.render(assets, font, &mut with)?;
+    view.set_alpha(control, 0)?;
+    let mut without = Canvas::new(640, 480)?;
+    view.render(assets, font, &mut without)?;
+    assert!(with.pixels != without.pixels);
+    Ok((expected[0], frame))
+}
+
+/// 真实地图控制端受击后持续推进，非致命一击必须让出原位置，遇到地图边缘后定格。
+#[test]
+fn breakable_rolling_stone_animation() -> Result<()> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    let (mut scene, mut active) = super::benchmark_room::setup_monsters(&mut assets, 0, 1, (2, 7))?;
+    let maps = MapCatalog::load(&assets.pvf)?;
+    load_stone_room(&mut scene, &active, &mut assets, &maps, 1011)?;
+    let mut font = Font::new(assets.font()?)?;
+    scene.update_auras(&mut active, &assets.pvf, 0)?;
+    let stone = scene
+        .world
+        .traps
+        .as_ref()
+        .unwrap()
+        .world
+        .instances
+        .iter()
+        .filter(|o| o.definition.index == 262)
+        .nth(1)
+        .unwrap();
+    let id = stone.local_identity();
+    let hp = stone.hp.unwrap();
+    let start = stone.position();
+    let width = stone.width.unwrap()[0];
+    let [x, y, _] = start;
+    scene.world.follow_world([x, y]);
+    let idle = stone_frame(&scene, &active, &mut assets, &mut font, id)?;
+    let mut foot = active.player.runtime.collision_footprint();
+    foot.position = start;
+    assert!(
+        !scene
+            .world
+            .collision_map()
+            .can_place_character(&foot, 0, &[])
+    );
+    active.player.runtime.resources.now_ms = 500;
+    scene.update_auras(&mut active, &assets.pvf, 500)?;
+    assert_eq!(
+        stone_frame(&scene, &active, &mut assets, &mut font, id)?,
+        idle
+    );
+    // 同一把武器仅降低攻击力，保留真实接触、伤害公式和控制端机关更新。
+    super::meteor_test::place_attack(&assets, &mut active, [x, y])?;
+    let atk = &mut active.player.runtime.resources.motions.attack;
+    atk.weapon_damage_apply = false;
+    atk.damage = 0.;
+    atk.absolute_damage = 100;
+    let traps = scene.world.traps.as_mut().unwrap();
+    scene
+        .combat
+        .battle
+        .attack_map_objects(&mut active.player, &mut traps.world, &mut vec![])?;
+    let stone = traps
+        .world
+        .instances
+        .iter()
+        .find(|o| o.local_identity() == id)
+        .unwrap();
+    let speed = stone.motion.velocity[0];
+    assert!(stone.hp.unwrap() < hp && stone.hp.unwrap() > 0 && speed > 0.);
+    let moving = stone_frame(&scene, &active, &mut assets, &mut font, id)?;
+    assert_eq!(moving, (idle.0, 7 - idle.1));
+    let mut stopped = None;
+    for tick in 1..=150 {
+        let now = 500 + tick * 16;
+        active.player.runtime.resources.now_ms = now;
+        scene.update_auras(&mut active, &assets.pvf, now)?;
+        let stone = scene
+            .world
+            .traps
+            .as_ref()
+            .unwrap()
+            .world
+            .instances
+            .iter()
+            .find(|o| o.local_identity() == id)
+            .context("lost rolling stone")?;
+        let clock = stone.animation.as_ref().unwrap();
+        let v = stone.motion.velocity[0];
+        if v == 0. {
+            assert!(clock.is_paused() && !stone.device_attack());
+            let stop = (stone.position(), clock.frame);
+            assert!(stop.0[0] - x > width);
+            assert_eq!(*stopped.get_or_insert(stop), stop);
+            continue;
+        }
+        assert!(!clock.is_paused() && stone.device_attack());
+        assert_eq!(clock.speed_percent, v.abs());
+        if tick == 40 {
+            let distance = stone.position()[0] - x;
+            eprintln!("MAP 1011: 640ms dx={distance} speed={speed}->{v}");
+            assert!(distance > width && v < speed);
+            assert!(
+                scene
+                    .world
+                    .collision_map()
+                    .can_place_character(&foot, 0, &[])
+            );
+            let visible = stone_frame(&scene, &active, &mut assets, &mut font, id)?;
+            assert_eq!(visible.0 - moving.0, distance);
+            assert_ne!(visible.1, moving.1);
+        }
+    }
+    let (end, _) = stopped.context("stone never stopped")?;
+    foot.position = end;
+    assert!(
+        !scene
+            .world
+            .collision_map()
+            .can_place_character(&foot, 0, &[])
+    );
+    eprintln!("MAP 1011: {start:?} -> {end:?}");
+    Ok(())
+}

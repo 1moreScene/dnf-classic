@@ -1877,12 +1877,15 @@ impl PassiveObject {
                 return self.destroy();
             }
         } else {
+            let rolling = self.stone_acceleration();
             for i in 0..3 {
                 let gravity = doc.under_gravity && i == 2;
                 let mut axis = crate::physics::MotionAxis {
                     position: self.motion.position[i],
                     velocity: self.motion.velocity[i],
-                    acceleration: if i == 2 {
+                    acceleration: if i == 0 {
+                        rolling
+                    } else if i == 2 {
                         self.z_acceleration.unwrap_or(if gravity {
                             crate::physics::BASE_GRAVITY
                         } else {
@@ -1909,6 +1912,10 @@ impl PassiveObject {
                     if self.blocked(other, now)? {
                         return Ok(());
                     }
+                } else if i == 0 && rolling != 0 {
+                    // 长帧跨过零速时停住，不能由减速转成反向加速。
+                    let stopped = axis.velocity.signum() != self.motion.velocity[0].signum();
+                    self.roll(if stopped { 0. } else { axis.velocity }, now)?;
                 } else {
                     self.motion.velocity[i] = axis.velocity;
                 }
