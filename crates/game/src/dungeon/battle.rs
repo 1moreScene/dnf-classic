@@ -2,6 +2,7 @@
 mod ai;
 mod events;
 mod act;
+mod wind;
 mod attack_motion;
 mod zealot;
 mod city_hall;
@@ -235,6 +236,7 @@ pub struct MonsterDisplay {
 }
 
 struct Template {
+    scripted_objects: bool,
     last_action: Option<Arc<crate::passive_object::ObjectDefinition>>,
     come_in: Option<Box<come_in::Entry>>,
     action_files: BTreeMap<(crate::action::TriggerAction, String), Arc<Motion>>,
@@ -381,6 +383,7 @@ pub struct Battle {
     pub hits: Vec<HitPacket>,
     pub received_hits: usize,
     pub received_object_hits: usize,
+    winds: wind::Winds,
     condition_clock: i32,
     pub score: super::score::Score,
 }
@@ -392,6 +395,7 @@ struct PartyFrame<'a> {
     others: &'a [&'a PlayerCharacter],
     before: &'a [Monster],
     seat: u8,
+    winds: &'a mut wind::Winds,
     summons: &'a mut summon::Registry,
     after: &'a [Monster],
     monster_hit: Option<HitPacket>,
@@ -519,6 +523,9 @@ impl Template {
             .find(|d| matches!(d.tag.as_str(), "[attack action]" | "[action list]"));
         let action = ai::Action::load(pvf, &mob, &path, ai_difficulty, &tables.operating)?;
         let scripted_summon = difficulty.is_none() && action.is_some();
+        // 只装载已随战斗资源收集的 MOB。通行、风力和行为分派不依赖这份物件清单。
+        let scripted_objects = difficulty.is_some() && include_str!("battle/monster_act_objects.txt")
+            .lines().any(|mob| mob == path);
         let pending=std::cell::RefCell::new(std::collections::BTreeSet::new());
         let load_motion = |tag: &str, index: usize, replacement:Option<&str>| -> Result<Option<Motion>> {
             let mut attached = Vec::new();
@@ -563,11 +570,18 @@ impl Template {
                 messages = crate::action::Program::monster_messages(&doc);
                 triggers =
                     crate::action::FrameTriggers::read(&doc).with_context(|| owner.clone())?;
-                if tag=="[attack motion]" || doc.behaviors.iter().flatten().any(|d|d.tag=="[CHANGE ACTION FILE]"){
+                if scripted_objects || tag=="[attack motion]" || doc.behaviors.iter().flatten().any(|d|d.tag=="[CHANGE ACTION FILE]"){
                     queries_passive = revival_actors::queries_passive(&doc);
-                    movement = act::movement(&doc, scripted_summon, difficulty.is_some())
+                    movement = act::movement(&doc, scripted_summon, difficulty.is_some(), scripted_objects)
                         .with_context(|| owner.clone())?;
                     if let Some(program)=&mut movement{
+                        if scripted_objects {
+                            program.bind_monster_objects(&owner, |data| {
+                                let index = creations.len();
+                                creations.push(act::Creation::load(pvf, &owner, None, data, &creations)?);
+                                Ok(index)
+                            })?;
+                        }
                         program.resolve_action_files(&owner,|slot,file|{pending.borrow_mut().insert((slot,file.to_owned()));})?;
                     }
                 }
@@ -578,7 +592,7 @@ impl Template {
                         crate::action::Program::frame_attacks(&doc)
                     }.with_context(|| owner.clone())?;
                     for (frame, data) in changes.creations {
-                        creations.push(act::Creation::load(pvf, &owner, frame, data)?);
+                        creations.push(act::Creation::load(pvf, &owner, Some(frame), data, &creations)?);
                     }
                     for (frame, name) in changes.files {
                         let atk = relative(&owner, &name)?;
@@ -818,6 +832,7 @@ impl Template {
             .flatten();
         Ok(Self {
             last_action,
+            scripted_objects,
             come_in,
             action_files,
             drop_offset: Self::drop_offset(&mob, id)?,
@@ -1040,6 +1055,7 @@ impl Battle {
             hits: Vec::new(),
             received_hits: 0,
             received_object_hits: 0,
+            winds: Default::default(),
             condition_clock: now,
         })
     }
@@ -1115,6 +1131,7 @@ impl Battle {
                 m.resolve_blocked_position(map);
             }
         }
+        self.advance_wind(player, map, now);
         self.prepare_ai_events(player, others, now)?;
         self.resolve_controlled_areas(player, now, !others.is_empty())?;
         self.advance_dual_hit(player, now, !others.is_empty())?;
@@ -1138,6 +1155,7 @@ impl Battle {
                 controller,
                 others,
                 seat,
+                winds: &mut self.winds,
                 summons: &mut self.summons,
                 before,
                 after,
@@ -1330,7 +1348,8 @@ impl Monster {
             consumed: false,
             grass_history: Default::default(),
             thrown: Vec::new(),
-            act_movement: None,
+            act_movement: data.motion(state).movement.as_deref()
+                .map(|p| Box::new(act::Movement::new(p, now))),
             act_vertical: None,
             act_color: None,
             column_hit:None,
@@ -1365,6 +1384,11 @@ impl Monster {
         monster.start_commands(now);
         monster.action_trigger(crate::action::Event::Enter,now);
         Ok(monster)
+    }
+
+    /// 固定类的零移速单位仍可声明移动动作，不能以受击框宽度将 MAP 锚点推回可行走区域。
+    fn fixed_position(&self) -> bool {
+        self.data.movement_rate == 0 && self.data.display.categories.contains(&24)
     }
 
     /// HUD、对等包和死亡时钟都使用同一个最终最大生命值。
@@ -1612,6 +1636,9 @@ impl Monster {
     fn action_trigger(&mut self, event: crate::action::Event, now: i32) {
         use crate::action::Event;
         let action = self.action_slot(self.state);
+        if event == Event::Damage && let Some(exec) = &mut self.act_movement {
+            exec.damage += 1;
+        }
         if event == Event::AttackSuccess
             && let Some(exec) = &mut self.act_movement
         {
@@ -1662,7 +1689,15 @@ impl Monster {
                 self.sound_frames.push((self.state, frame));
             }
         }
-        motion.attach_frames(&mut self.attached, &mut self.next_attachment, frames, now, self.animation.rotation)
+        let next = self.next_attachment;
+        motion.attach_frames(&mut self.attached, &mut self.next_attachment, frames, now, self.animation.rotation)?;
+        // 4C9213 → AE3CA0 同时调整主体和已挂接的 ACT 子动画。
+        if self.next_attachment != next {
+            for (sub, _) in &mut self.attached {
+                sub.clock.change_speed(self.animation.speed_percent, now)?;
+            }
+        }
+        Ok(())
     }
 
     /// 先推进已有附层，再安装本次刚经过的帧，避免新建的时钟重复走过同一段时间。
@@ -1674,6 +1709,10 @@ impl Monster {
     fn follow(&mut self, map: &CNRDMap, target: [i32; 3], dt: i32) -> Result<bool> {
         use crate::character::movement::walking_parameters;
         use crate::physics::{AxisMotionState, MotionAxis, round_coordinate};
+        if self.fixed_position() {
+            self.walking_velocity = [0.; 2];
+            return Ok(false);
+        }
         let rate = self.movement_rate();
         let parameters = walking_parameters([1.; 2])?;
         let mut footprint = self.footprint();
@@ -1746,7 +1785,7 @@ impl Monster {
 
     /// 506F77…507016 校验控制端怪物足迹，保留 Z。原方向 5 会失败，改走 4A61A0 的全方向搜索。
     fn resolve_blocked_position(&mut self, map: &CNRDMap) {
-        if self.hp <= 0 || !matches!(self.state, State::Waiting | State::Moving)
+        if self.fixed_position() || self.hp <= 0 || !matches!(self.state, State::Waiting | State::Moving)
             || self.data.walk.is_none() || self.summon.as_ref().is_some_and(|s| s.launch.is_some())
         {
             return;
@@ -2541,7 +2580,7 @@ impl Monster {
                 self.actor_event(&apcs[index].player, ai::Event::Attack(stuck), now)?;
             }
         }
-        if self.summon.is_some() && self.hp > 0 {
+        if self.hp > 0 && (self.summon.is_some() || self.data.scripted_objects) {
             party.projectile_count = self.objects.instances.len();
         }
         if self.active() && self.hp > 0 && !player.runtime.hp.dead && participating && self.enemy_of_character(player, hero_team) {
@@ -2581,6 +2620,23 @@ impl Monster {
             map, now, dt, &mut entered, party.controller, &party.passive_scene(player.objects.action_scene(), self), &mut player.runtime.damage.random.borrow_mut(),
         )? {
             return Ok(());
+        }
+        if let Some(exec) = &mut self.act_movement {
+            for (packet, params, time) in exec.winds.drain(..) {
+                party.winds.install(&packet, params, time);
+                if !party.others.is_empty() {
+                    party.summons.created.push(packet.message()?);
+                }
+            }
+        }
+        for (_, origin, _, command) in self.objects.outputs.extract_if(.., |v| matches!(v.3, crate::action::Command::Flash(_))) {
+            if let crate::action::Command::Flash([rise, hold, fall, alpha, r, g, b]) = command {
+                player.effects.flashes.push(crate::character::action_effects::FlashScreen {
+                    origin, start: now, spans: [rise, hold, fall],
+                    rgba: [r as u8, g as u8, b as u8, alpha as u8],
+                    effect: 0, layer: dnf_pvf::town::Layer::Cover,
+                });
+            }
         }
         if let State::Attack(i) = self.state
             && party.controller

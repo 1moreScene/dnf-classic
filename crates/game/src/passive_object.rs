@@ -1806,6 +1806,8 @@ impl PassiveObject {
                 | Command::StopSound
                 | Command::MotionSound(..)
                 | Command::Speech(_)
+                | Command::Wind(_)
+                | Command::MonsterCreation(_)
                 | Command::Flash(_)
                 | Command::Sound(_)
                 | Command::Shake(_) => self.outputs.push(output(cmd)),

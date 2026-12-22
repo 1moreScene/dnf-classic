@@ -34,5 +34,8 @@
   "[SUB ANI]": "每组依次为 ANI 路径、主体触发帧和层次。负层位于主体后方。",
   "[TRIGGER]": "外层按出现顺序登记触发器。在行为中按原动作与触发器下标控制开关。",
   "[SET DAMAGE CHECK]": "启用时按第二个参数设置累计伤害时长，禁用时停止统计。两者均重置累计值和计时。",
-  "[CHANGE ACTION FILE]": "AF991A、AF1DB3 行为 31h。后接目标动作和相对 ACT 路径，DAMAGE、ATTACK、CUSTOM 在路径前读槽号。更换实例的后续动作文件，见[地下城 OBJ 排查](../../dungeon-object-audit.md)。"
+  "[CHANGE ACTION FILE]": "AF991A、AF1DB3 行为 31h。后接目标动作和相对 ACT 路径，DAMAGE、ATTACK、CUSTOM 在路径前读槽号。更换实例的后续动作文件，见[地下城 OBJ 排查](../../dungeon-object-audit.md)。",
+  "[WIND APPENDAGE]": "为选中的活动对象附加风力。依次读 X、Y 分量、X、Y 方向和持续毫秒数。X 方向 2、Y 方向 1 分别使对应分量取反。见[斯卡萨与风力](../../scasa.md)。",
+  "[PARTICLE]": "怪物 ACT 以相对路径和三个坐标偏移创建临时粒子发生器，提交一批后释放发生器。见[斯卡萨与风力](../../scasa.md)。",
+  "[FLASH SCREEN]": "按渐入、保持、渐出毫秒数、透明度和三色分量提交屏幕闪光。见[斯卡萨与风力](../../scasa.md)。"
 }

@@ -1019,6 +1019,9 @@ impl DungeonScene {
                     (p.trigger == u16::MAX) == (message.kind == 2),
                     "invalid ACT delivery type"
                 );
+                if p.source[0] == 0x211 {
+                    return Ok(self.combat.battle.receive_wind(sender, &p, &local.player, local.player.runtime.resources.now_ms));
+                }
                 ensure!(
                     p.source[0] == passive_network(member.seat),
                     "ACT ownership mismatch"
@@ -1249,7 +1252,7 @@ impl DungeonScene {
                     if let Some(result)=self.combat.battle.receive_last_child(pvf,sender,&p,now)?{return Ok(result);}
                     if let Some(result)=self.combat.battle.receive_impact(sender,&p,now)?{return Ok(result);}
                     if let Some(owner) = p.owner
-                        && self.combat.battle.monsters.iter().any(|m| m.identity() == owner && !m.is_map_monster())
+                        && self.combat.battle.monsters.iter().any(|m| m.identity() == owner)
                     {
                         return self.combat.battle.receive_summon_creation(sender, owner, p.identity, &message, now);
                     }

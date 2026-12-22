@@ -159,7 +159,7 @@
 | [FIX DIRECTION] | 463 | 91 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:358 | 词法识别；语义待验证 |
 | [FIXTURE] | 18 | 18 | monster/act8/woodendoll_ny/action/woodendoll_yellow.act:27 | 词法识别；语义待验证 |
 | [FLASH SCREEN EX] | 3 | 3 | passiveobject/actionobject/spc/despair_tower/action/gravity_stay1.act:41 | 词法识别；语义待验证 |
-| [FLASH SCREEN] | 71 | 57 | monster/act8/ghost_flu/action/sout.act:198 | 词法识别；语义待验证 |
+| [FLASH SCREEN] | 71 | 57 | monster/act8/ghost_flu/action/sout.act:198 | 按渐入、保持、渐出毫秒数、透明度和三色分量提交屏幕闪光。见[斯卡萨与风力](../../scasa.md)。 |
 | [FOLLOW SUMMONER] | 2 | 2 | passiveobject/actionobject/monster/bloodbutterfly/action/cocoon_apc2.act:59 | 词法识别；语义待验证 |
 | [FOLLOWING TARGET AND DIRECTION] | 1 | 1 | passiveobject/actionobject/monster/dimensiongate/blackearth/michaela/action/angel.act:27 | 词法识别；语义待验证 |
 | [FOLLOWING TARGET] | 27 | 21 | passiveobject/actionobject/monster/dimensiongate/blackearth/michaela/action/coinchange.act:97 | 词法识别；语义待验证 |
@@ -257,7 +257,7 @@
 | [ON] | 2605 | 671 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:12 | 词法识别；语义待验证 |
 | [OVERTURN] | 18 | 18 | monster/newmonsters/lizardman/dragon_man/action/change_action.act:73 | 词法识别；语义待验证 |
 | [PARTICLE FILENAME] | 7412 | 1863 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:350 | 在 [CREATE PASSIVEOBJECT] 中相对 ACT 目录查找运动 PTL。空名或归档未命中时按无运动文件的分支放置子对象。 |
-| [PARTICLE] | 690 | 335 | monster/newmonsters/lizardman/dragon_man/action/change_breath.act:50 | 词法识别；语义待验证 |
+| [PARTICLE] | 690 | 335 | monster/newmonsters/lizardman/dragon_man/action/change_breath.act:50 | 怪物 ACT 以相对路径和三个坐标偏移创建临时粒子发生器，提交一批后释放发生器。见[斯卡萨与风力](../../scasa.md)。 |
 | [PARTY TARGET] | 253 | 162 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/_namgyu/action/red_success_07_tile.act:7 | 词法识别；语义待验证 |
 | [PASSIVE OBJECT] | 26 | 17 | passiveobject/actionobject/monster/guardiangoblin/action/throwspear2.act:20 | 词法识别；语义待验证 |
 | [PASSIVE] | 2855 | 500 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:16 | 词法识别；语义待验证 |
@@ -348,7 +348,7 @@
 | [VALIDTIME] | 2 | 2 | passiveobject/actionobject/spc/despair_tower/action/booldrave.act:57 | 词法识别；语义待验证 |
 | [WARNING MARK] | 584 | 109 | passiveobject/actionobject/monster/action/rocketman_rocket1.act:48 | 词法识别；语义待验证 |
 | [WHICH] | 5729 | 1698 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:15 | 词法识别；语义待验证 |
-| [WIND APPENDAGE] | 3 | 2 | monster/newmonsters/dragon/scasa/action/storm_1_ready.act:82 | 词法识别；语义待验证 |
+| [WIND APPENDAGE] | 3 | 2 | monster/newmonsters/dragon/scasa/action/storm_1_ready.act:82 | 为选中的活动对象附加风力。依次读 X、Y 分量、X、Y 方向和持续毫秒数。X 方向 2、Y 方向 1 分别使对应分量取反。见[斯卡萨与风力](../../scasa.md)。 |
 | [WITHIN SIGHT] | 3 | 3 | passiveobject/actionobject/spc/despair_tower/action/cypher_airexp.act:12 | 词法识别；语义待验证 |
 | [X AXIS] | 1126 | 581 | passiveobject/actionobject/monster/riding/action/drak_sword.act:37 | 词法识别；语义待验证 |
 | [X END] | 11 | 11 | monster/newmonsters/ranjerus/g3/action/stay1.act:988 | 词法识别；语义待验证 |

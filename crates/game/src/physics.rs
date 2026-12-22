@@ -4,6 +4,16 @@ use crate::numeric::truncate_i32;
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 
+/// 5BBF00、5BBFD0 共用的风力步长。受阻也消费当前间隔，余下的小数不累加。
+pub(crate) fn wind_step(speed: [f32; 2], last: &mut i32, now: i32) -> Option<[i32; 2]> {
+    let dt = now.wrapping_sub(*last);
+    if dt < 30 {
+        return None;
+    }
+    *last = now;
+    Some(speed.map(|v| truncate_i32(f64::from(v) * f64::from(dt) * f64::from(1.0_f32 / 30.))))
+}
+
 /// 原 4BDB60 在无地图覆盖时安装的初始重力。
 pub const BASE_GRAVITY: i32 = -1500;
 

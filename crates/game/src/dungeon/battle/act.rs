@@ -20,11 +20,13 @@ pub(super) fn movement(
     doc: &dnf_pvf::action::ActionDocument,
     summon: bool,
     map: bool,
+    scripted_objects: bool,
 ) -> Result<Option<Box<Program>>> {
     if !revival_actors::sends_directly(doc) && !doc.behaviors.iter().flatten().any(|d| {
-        matches!(
+        scripted_objects && matches!(d.tag.as_str(), "[CREATE PASSIVEOBJECT]" | "[PARTICLE]" | "[FLASH SCREEN]" | "[SHAKING]")
+        || matches!(
             d.tag.as_str(),
-            "[SET SPEED]" | "[SET ACTION]" | "[SET FRAME]" | "[CHANGE ACTION FILE]"
+            "[WIND APPENDAGE]" | "[SET SPEED]" | "[SET ACTION]" | "[SET FRAME]" | "[CHANGE ACTION FILE]"
         )
     }) {
         return Ok(None);
@@ -48,13 +50,12 @@ pub(super) fn movement(
     {
         return Ok(None);
     }
-    // 风力作用于选中的其他对象，不能影响施放者的计时和下一攻击下标。留空行为，不改变编号。
     let mut controls = doc.clone();
     for group in &mut controls.behaviors {
         // AF8831、AF8894 的朝向开关由 FrameTriggers 按原触发条件写入实例。
         // 同一行为内的 SET ACTION 仍由 Movement 执行，朝向不能重复派发。
         group.retain(|d| !matches!(d.tag.as_str(),
-            "[WIND APPENDAGE]" | "[CHANGE DIRECTION BY TARGET]" | "[IS DIRECTION TO MOVE]"
+            "[CHANGE DIRECTION BY TARGET]" | "[IS DIRECTION TO MOVE]"
         ));
     }
     controls.motion.clear();
@@ -79,17 +80,21 @@ fn fireman_shoot_facing_and_attack() -> Result<()> {
     assert!(facing.by_target);
     triggers.enter(&mut state, &mut facing, TriggerAction::Attack(0), 1);
     assert!(!facing.by_target);
-    assert!(movement(&doc, false, true)?.unwrap().attack_successor(1));
+    assert!(movement(&doc, false, true, false)?.unwrap().attack_successor(1));
     Ok(())
 }
 
 pub(super) struct Movement {
-    state: crate::action::State,
+    pub(super) state: crate::action::State,
+    pub(super) winds: Vec<(dnf_protocol::peer::BehaviorPacket, [i32;5], i32)>,
+    pub(super) winds_received: std::collections::BTreeSet<(u16, u16)>,
     vars: BTreeMap<String, i32>,
     start: i32,
     pub(super) initial: Vec<usize>,
     pub(super) velocity: [f32; 3],
     entering: bool,
+    pub(super) damage: usize,
+    creations: Vec<usize>,
     pub(super) successes: Vec<Option<crate::action::Key>>,
     pub(super) hit: Option<crate::action::Key>,
     next: Option<State>,
@@ -102,11 +107,15 @@ impl Movement {
     pub(super) fn new(program: &Program, start: i32) -> Self {
         Self {
             state: crate::action::State::new(program, start),
+            winds: Vec::new(),
+            winds_received: Default::default(),
             vars: BTreeMap::new(),
             start,
             initial: Vec::new(),
             velocity: [0.; 3],
             entering: true,
+            damage: 0,
+            creations: Vec::new(),
             successes: Vec::new(),
             hit: None,
             next: None,
@@ -215,6 +224,7 @@ impl Monster {
                     .drain(..)
                     .map(|hit| (Event::AttackSuccess, now, hit)),
             )
+            .chain(std::iter::repeat_n((Event::Damage, now, None), std::mem::take(&mut exec.damage)))
             .chain(blocked.into_iter().enumerate().filter_map(|(axis, hit)| {
                 hit.then_some((Event::MoveCollision(Some(axis)), now, None))
             }))
@@ -246,6 +256,22 @@ impl Monster {
                         if matches!(*command, Command::SendBehavior(_)) && target.network.is_some() =>
                     {
                         self.objects.directed.push((me, target, *command));
+                    }
+                    Command::Notify(trigger, behavior, targets) if controller => {
+                        if let Some(params) = program.wind(behavior)
+                            && let State::Attack(i) = self.state
+                            && let Some(source) = me.network
+                        {
+                            let packet = dnf_protocol::peer::BehaviorPacket {
+                                source, action: [9, self.data.skills[i].index.try_into()?],
+                                trigger: trigger.try_into()?, behavior: behavior.try_into()?, targets,
+                            };
+                            exec.winds.push((packet, params, time));
+                        }
+                    }
+                    Command::MonsterCreation(index) if controller => exec.creations.push(index),
+                    Command::Particle(..) | Command::Shake(_) | Command::Flash(_) if self.data.scripted_objects => {
+                        self.objects.outputs.push((0, me.position, me.right, command));
                     }
                     Command::ChangeActionFile(slot, path) => {
                         if path.is_empty() {
@@ -332,10 +358,35 @@ impl Monster {
                 .iter()
                 .zip(&mut self.thrown[skill.throws.len()..])
             {
-                if from < item.frame && (item.frame as i32) < frame {
+                if item.frame.is_none() && frame < from as i32 {
+                    *used = false;
+                } else if item.frame.is_some_and(|n| from < n && (n as i32) < frame) {
                     *used = true;
                 }
             }
+        }
+        // AEF14A → AE45E0 按主体时间减去挂接帧时间重定位各子动画。已播放完的附件也可再次出现。
+        let motion = self.attack_body();
+        if !motion.attached.is_empty() {
+            let elapsed = self.animation.frame_time_ms(frame);
+            let mut layers = Vec::new();
+            let mut next = 0;
+            for (clip, offset) in motion.attached.iter().take_while(|(c, _)| c.frame <= frame) {
+                next += 1;
+                let mut sub = clip.start(now, self.animation.rotation)?;
+                sub.clock.change_speed(self.animation.speed_percent, now)?;
+                let age = elapsed - self.animation.frame_time_ms(clip.frame);
+                if age >= 0 {
+                    sub.clock.seek_elapsed(age, now)?;
+                    sub.clock.advance(now)?;
+                    if !sub.clock.finished {
+                        layers.push((sub, *offset));
+                    }
+                }
+            }
+            layers.sort_by_key(|(sub, _)| sub.layer);
+            self.attached = layers;
+            self.next_attachment = next;
         }
         self.animation.seek_to_frame(frame, now)?;
         let mut frames = self.animation.advance(now)?;
@@ -347,7 +398,7 @@ impl Monster {
 }
 
 pub(super) struct Creation {
-    frame: usize,
+    frame: Option<usize>,
     data: Create,
     definition: Arc<ObjectDefinition>,
     particle: Option<Arc<ParticleDocument>>,
@@ -355,14 +406,19 @@ pub(super) struct Creation {
 
 impl Creation {
     /// 只从原 ACT 的目录解析 PTL。运动脚本与 OBJ 定义随怪物模板缓存。
-    pub(super) fn load(pvf: &Archive, owner: &str, frame: usize, mut data: Create) -> Result<Self> {
+    pub(super) fn load(pvf: &Archive, owner: &str, frame: Option<usize>, mut data: Create, previous: &[Self]) -> Result<Self> {
         if let Err(error) = data.check_particle(pvf, owner) {
             eprintln!("{owner}: {error:#}");
         }
         let particle = (!data.particle.is_empty())
             .then(|| moving::load_motion(pvf, &relative(owner, &data.particle)?))
             .transpose()?;
-        let definition = Arc::new(ObjectDefinition::load(pvf, data.index)?);
+        // 同一动作的多批物件共享定义。位置、命中历史和计时仍属于各自的实例。
+        let definition = if let Some(other) = previous.iter().find(|c| c.data.index == data.index) {
+            other.definition.clone()
+        } else {
+            Arc::new(ObjectDefinition::load(pvf, data.index)?)
+        };
         Ok(Self {
             frame,
             data,
@@ -467,12 +523,12 @@ impl Monster {
     ) -> Result<()> {
         let skill = &self.data.skills[i];
         let motion = self.changed_motion.as_deref().unwrap_or(&skill.motion);
-        if !motion
-            .creations
-            .iter()
-            .zip(&self.thrown[skill.throws.len()..])
-            .any(|(c, done)| !done && c.frame <= frame)
-        {
+        let mut pending = self.act_movement.as_mut().map(|e| std::mem::take(&mut e.creations)).unwrap_or_default();
+        let used = &self.thrown[skill.throws.len()..];
+        pending.extend(motion.creations.iter().enumerate().filter_map(|(i,c)| {
+            (c.frame.is_some_and(|n| n <= frame) && !used[i]).then_some(i)
+        }));
+        if pending.is_empty() {
             return Ok(());
         }
         let Some(me) = self.object_candidate() else {
@@ -480,10 +536,9 @@ impl Monster {
         };
         let attack = self.attack_values();
         let used = &mut self.thrown[skill.throws.len()..];
-        for (c, done) in motion.creations.iter().zip(used) {
-            if *done || frame < c.frame {
-                continue;
-            }
+        for index in pending {
+            let c = &motion.creations[index];
+            let done = &mut used[index];
             let uid = summon::allocate(player, &Default::default())?;
             let id = [passive_network(party.seat), uid];
             if let Some(message) = c.install(&mut self.objects, me, &attack, id, now, None)? {
@@ -539,7 +594,7 @@ impl Battle {
         Ok(true)
     }
 
-    /// 只有当前召唤怪物控制者可发送动作声明中的 15，拒绝重放、冒用席位和篡改运动参数。
+    /// 只有当前怪物控制者可发送动作声明中的 15，拒绝重放、冒用席位和篡改运动参数。
     pub fn receive_summon_creation(
         &mut self,
         sender: u16,
@@ -562,7 +617,7 @@ impl Battle {
         let Some(m) = self
             .monsters
             .iter_mut()
-            .find(|m| m.identity() == owner && m.summon.is_some() && m.master() == Some(sender))
+            .find(|m| m.identity() == owner && m.master() == Some(sender))
         else {
             return Ok(false);
         };

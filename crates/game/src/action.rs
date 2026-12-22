@@ -131,6 +131,8 @@ pub enum Command {
     Destroy,
     /// AFD5A0 在本地执行前向对端广播所选对象。
     Notify(usize, usize, Vec<Identity>),
+    Wind([i32; 5]),
+    MonsterCreation(usize),
     SendBehavior(Number),
     AttackAction(Number, bool),
     Message(Message),
@@ -674,6 +676,7 @@ fn behavior(fields: &[Declaration], reader: Reader) -> Result<Vec<Command>> {
                 );
                 Command::ChangeActionFile(slot, a.values[usize::from(indexed)].clone())
             }
+            "[WIND APPENDAGE]" => Command::Wind(d.numbers()?),
             "[FLASH SCREEN]" => Command::Flash(d.numbers()?),
             "[SET HP]" => {
                 let [value] = vector(d, fields, &mut i)?;
@@ -1138,6 +1141,32 @@ impl Program {
         })
     }
 
+    /// 33 传递的是触发器、行为与目标，风速和时长必须取本地原行为表。
+    pub(crate) fn wind(&self, index: usize) -> Option<[i32; 5]> {
+        self.behaviors.get(index)?.iter().find_map(|c| match c {
+            Command::Wind(params) => Some(*params),
+            _ => None,
+        })
+    }
+
+    /// 地图怪物按行为表顺序绑定创建指令，计时、条件和跳帧仍由原触发器决定。
+    pub(crate) fn bind_monster_objects(&mut self, owner: &str, mut load: impl FnMut(Create) -> Result<usize>) -> Result<()> {
+        for command in self.behaviors.iter_mut().flatten() {
+            match command {
+                Command::Particle(path, _) => *path = dnf_pvf::passive_object::relative(owner, path)?,
+                Command::Create(data) if data.choices.is_empty() && data.warning_parameters.is_none() => {
+                    if let Some([Number::Fixed(x), Number::Fixed(y), Number::Fixed(z)]) = &data.coordinates {
+                        data.position = [*x, *y, *z];
+                        data.coordinates = None;
+                        *command = Command::MonsterCreation(load(data.clone())?);
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
     /// 末动作装载阶段只索引可能创建的对象。真正的执行仍由触发器和实例行为决定。
     pub(crate) fn declarations(&self) -> impl Iterator<Item=&Command> {
         self.behaviors.iter().flatten()
@@ -1427,14 +1456,8 @@ impl State {
         targets: &[Key],
         context: BehaviorContext<'_, '_>,
     ) -> Result<Vec<Command>> {
-        let t = p.triggers.get(trigger).context("invalid ACT trigger")?;
         ensure!(
-            p.has_behavior(index)
-                && !targets.is_empty()
-                && t.steps.iter().enumerate().any(|(i, step)| {
-                    matches!(step, Step::Behavior(dst,choices) if choices.contains(&index)
-                     && Step::accepts(&t.steps[..i],*dst,context.subject,targets,self))
-                }),
+            self.accepts_targets(p, trigger, index, context.subject, targets),
             "invalid ACT behavior destination"
         );
         let mut out = vec![];
@@ -1443,6 +1466,16 @@ impl State {
         self.run(p, index, targets, context, false, &mut out);
         Ok(out)
     }
+    /// 只校验来源 ACT 和选择域，不重复执行副本已推进过的计时和变量写入。
+    pub(crate) fn accepts_targets(&self, p: &Program, trigger: usize, index: usize,
+        subject: &Subject, targets: &[Key]) -> bool {
+        p.has_behavior(index) && !targets.is_empty() && p.triggers.get(trigger).is_some_and(|t|
+            t.steps.iter().enumerate().any(|(i, step)| {
+                matches!(step, Step::Behavior(dst,choices) if choices.contains(&index)
+                 && Step::accepts(&t.steps[..i],*dst,subject,targets,self))
+            }))
+    }
+
     /// 同一条行为共用源 ACT，目标对象只接收实际派发给自己的指令。
     fn run(
         &mut self,

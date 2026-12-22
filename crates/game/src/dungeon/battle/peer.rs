@@ -434,7 +434,7 @@ impl Battle {
         }
         out.append(&mut self.summons.last_creations);
         // 15 先于首帧的 33。17 由 publish_removals 在本帧命中之后统一发送。
-        for m in self.monsters.iter_mut().filter(|m| (m.summon.is_some() && m.data.action.is_some()) || m.data.last_action.is_some()) {
+        for m in self.monsters.iter_mut().filter(|m| (m.data.action.is_some() && m.summon.is_some()) || m.data.scripted_objects || m.data.last_action.is_some()) {
             for p in m.objects.take_messages().into_iter().filter(|p| p.opcode == DO_BEHAVIOR) {
                 // 末动作在各端依 05 独立建立。已分配席位号的子物件才需要回放 33。
                 if BehaviorPacket::decode_body(&p.body)?.source[0] != MAP_OBJECT_NETWORK {
@@ -760,6 +760,7 @@ mod tests {
     mod hell_party;
     mod city_hall;
     mod last_actions;
+    mod scasa;
     mod revival_actors;
     mod asura_runtime;
     mod reflect_guard;

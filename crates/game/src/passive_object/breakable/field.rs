@@ -605,20 +605,14 @@ impl FieldContact {
         if actor.controlling {
             for fan in fans() {
                 let last = self.winds.entry(fan.local_identity()).or_insert(now);
-                let dt = now.wrapping_sub(*last);
-                if dt < 30 {
-                    continue;
-                }
-                *last = now;
                 let d = &fan.definition.document.int_data;
-                let mut foot = actor.collision_footprint();
-                let step = |n: i32| ((n / 100) as f32 * dt as f32 * (1. / 30.)) as i32;
-                foot.position[0] += if fan.motion.right {
-                    step(d[1])
-                } else {
-                    -step(d[1])
+                let speed = [(d[1] / 100) as f32, (d[2] / 100) as f32];
+                let Some([dx, dy]) = crate::physics::wind_step(speed, last, now) else {
+                    continue;
                 };
-                foot.position[1] += step(d[2]);
+                let mut foot = actor.collision_footprint();
+                foot.position[0] += if fan.motion.right { dx } else { -dx };
+                foot.position[1] += dy;
                 if map.can_place_character(&foot, actor.floating_height, &[]) {
                     actor.physics.axes[0].position = foot.position[0] as f32;
                     actor.physics.axes[1].position = foot.position[1] as f32;

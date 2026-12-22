@@ -252,6 +252,7 @@ impl RoomCombat {
         assets.mount("illusion-resources.json")?;
         assets.mount("hundredsword-resources.json")?;
         assets.mount("dungeon-monster-actions-resources.json")?;
+        assets.mount("dungeon-monster-objects-resources.json")?;
         assets.mount("dungeon-monster-equipment-resources.json")?;
         assets.mount("dungeon-monster-height-resources.json")?;
         assets.mount("dungeon-monster-attacks-resources.json")?;

@@ -34,7 +34,7 @@ def collect():
     images.update(mob_images)
     scripts.update(mob_scripts)
     for name in ('town', 'town-area', 'town-object', 'town-player', 'game-ui', 'ui', 'job',
-                 'dungeon', 'dungeon-maps', 'dungeon-monsters', 'dungeon-monster-actions',
+                 'dungeon', 'dungeon-maps', 'dungeon-monsters', 'dungeon-monster-actions', 'dungeon-monster-objects',
                  'dungeon-monster-equipment', 'dungeon-sealed', 'dungeon-special-rooms',
                  'dungeon-death-actions', 'dungeon-vehicle', 'dungeon-summons', 'dungeon-breakable'):
         images.difference_update(json.loads((root / f'{name}-resources.json').read_bytes())['image_candidates'])

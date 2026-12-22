@@ -407,3 +407,61 @@ fn last_actions_priest_ai() -> Result<()> {
     }
     anyhow::bail!("7104 祭司未复活任何伪装者")
 }
+
+/// 按 05 切入原攻击槽，检查 MAP 锚点、攻速、三次跳帧与冰柱的可见像素。
+#[test]
+fn scasa_pixels() -> Result<()> {
+    use dnf_protocol::peer::{ObjectMessage, SetStatePacket};
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    let mut font = Font::new(assets.font()?)?;
+    for (slot, sample, x) in [(0, 4400, 360), (8, 3200, 790), (20, 3100, 320)] {
+        let (mut dungeon, mut active) = room_fixture(&mut assets, 9310, 60)?;
+        active.player.runtime.physics.axes[0].position = 550.;
+        active.player.runtime.physics.axes[1].position = 270.;
+        let map = dungeon.world.collision_map();
+        let battle = &mut dungeon.combat.battle;
+        let other = active.actor_id + 1;
+        battle.install_control(active.actor_id, Some(dnf_protocol::party::Party {
+            id: 1, title: 0, capacity: 4, members: [Some(other), Some(active.actor_id), None, None], leader: 0,
+        }), 0);
+        let [network_id, object_id] = battle.monsters[0].identity();
+        assert!(battle.receive_object(other, ObjectMessage::State(SetStatePacket {
+            network_id, object_id, state: 8, arguments: vec![slot],
+        }), map)?);
+        battle.install_control(active.actor_id, None, 0);
+        for now in (0..=sample).step_by(20) {
+            active.player.runtime.resources.now_ms = now;
+            battle.update(&mut active.player, map, now, &[])?;
+            active.player.advance_particles(&assets.pvf)?;
+            let m = &mut battle.monsters[0];
+            assert_eq!(m.position(), [11, 285, 0]);
+            active.player.particles.advance_monster_particles(&assets.pvf, &mut m.objects, &mut m.object_particles, now)?;
+        }
+        let m = &battle.monsters[0];
+        assert!(m.attached.len() >= 11);
+        assert!(m.attached.iter().all(|(sub, _)| sub.clock.speed_percent == m.animation.speed_percent));
+        // 8147 的 Stomping.ani 只有低空判定框，8700 才是地面冲击波。
+        if slot == 20 {
+            assert!(m.objects.instances.iter().any(|o| o.definition.index == 8147
+                && !o.attack_boxes().is_empty()));
+        }
+        let obj = m.objects.instances.iter().find(|o| o.definition.index == match slot {
+            0 => 8148, 8 => 8142, _ => 8700,
+        }).context("missing attack object")?;
+        let name = format!("mob-{network_id}-{object_id}-object-{}", obj.id);
+        dungeon.world.follow_world([x, 285]);
+        let mut scene = dungeon.scene(&mut assets, &mut font, &mut active)?;
+        let mut with = Canvas::new(640, 480)?;
+        scene.render(&mut assets, &mut font, &mut with)?;
+        if let Some(root) = std::env::var_os("DNF_SCASA_FRAMES") {
+            with.save(&std::path::PathBuf::from(root).join(format!("{slot}.png")))?;
+        }
+        let node = scene.find(&name)?;
+        scene.set_alpha(node, 0)?;
+        let mut without = Canvas::new(640, 480)?;
+        scene.render(&mut assets, &mut font, &mut without)?;
+        assert!(with.pixels != without.pixels, "{slot} {name}");
+    }
+    Ok(())
+}

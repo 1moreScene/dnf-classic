@@ -261,6 +261,8 @@ def build_monsters(catalog, refresh_manifest=False):
     # 末动作的复活路径还要读取地图控制对象，放在共享战斗图集之后去重。
     from death_action_resources import collect as collect_death_actions
     collect_death_actions(refresh_manifest)
+    from monster_act_objects import collect as collect_act_objects
+    collect_act_objects(refresh_manifest)
 
 
 if __name__ == "__main__":

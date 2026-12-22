@@ -395,6 +395,7 @@ impl MotionEmitter {
 }
 
 pub struct ParticleScene {
+    monster_graphics: std::collections::BTreeMap<String, Arc<GraphicSource>>,
     generators: Vec<Generator>,
     pub particles: Vec<Particle>,
     pub quality: usize,
@@ -405,6 +406,7 @@ impl Default for ParticleScene {
     /// 单独构造时使用独立时钟，接入角色或地图时绑定本次客户端的公共随机状态。
     fn default() -> Self {
         Self {
+            monster_graphics: Default::default(),
             generators: Vec::new(),
             particles: Vec::new(),
             quality: 0,
@@ -446,21 +448,67 @@ impl ParticleScene {
         Ok(self.particles.last_mut().unwrap())
     }
 
+    /// AF0843…AF09B7 的临时粒子发生器只调用一次 +5C，提交本批后立即销毁。
+    /// 450D40 写绝对中心，持续喷射依靠后续 ACT 再次触发，不能留下无限发射器。
+    fn emit_monster_particle(&mut self, a: &Archive, world: &mut ObjectWorld, path: &str,
+        owner: u32, pos: [i32; 3], offset: [i32; 3], right: bool, now: i32) -> Result<()> {
+        let point = std::array::from_fn(|k| pos[k] + offset[k]);
+        // 风暴等循环中，同一份 PTL 和所引用的 ANI 只解包一次。每次派发仍有独立随机数和时钟。
+        let mut generator = if let Some(source) = self.monster_graphics.get(path) {
+            Generator {
+                source: Source::Graphics(source.clone()),
+                attached: None, ends_owner: false, owner: Some(owner),
+                position: point.map(|n| n as f32), right,
+                clock: Emitter::scene(now, self.random.next_value()),
+            }
+        } else {
+            let generator = Generator::new(a, path, owner, &mut self.random, point.map(|n| n as f32), right, now)?;
+            if let Source::Graphics(source) = &generator.source {
+                self.monster_graphics.insert(path.to_owned(), source.clone());
+            }
+            generator
+        };
+        let doc = match &generator.source {
+            Source::Passive(e) => &e.particle,
+            Source::Graphics(g) => &g.document,
+        };
+        generator.position = Emitter::origin(doc, point, right);
+        if let Some(s) = &doc.sound {
+            world.outputs.push((owner, pos, right, Command::Sound(s.clone())));
+        }
+        let frame = self.frame();
+        let mut batch = Vec::new();
+        generator.advance(world, &mut batch, now, frame, &mut self.random)?;
+        for mut particle in batch {
+            if particle.advance(now)? {
+                self.particles.push(particle);
+            }
+        }
+        Ok(())
+    }
+
     /// 6BC08B..6BC0E1 让发射器跟随怪物物件。各怪物的本地编号独立，已发射的粒子进入公共场景。
     pub fn advance_monster_particles(&mut self, pvf: &Archive, world: &mut ObjectWorld,
         local: &mut Option<Box<Self>>, now: i32) -> Result<()> {
-        if local.is_none() && !world.outputs.iter().any(|v| matches!(v.3, Command::AttachedParticle(_))) {
-            return Ok(());
+        let emitter = |c: &Command| matches!(c, Command::AttachedParticle(_) | Command::Particle(..));
+        if !world.outputs.is_empty() {
+            let commands: Vec<_> = world.outputs.extract_if(.., |v| emitter(&v.3)).collect();
+            for (owner, pos, right, cmd) in commands {
+                match cmd {
+                    Command::AttachedParticle(path) => {
+                        let scene = local.get_or_insert_with(Box::default);
+                        scene.random = self.random.clone();
+                        scene.attach(pvf, &path, owner, pos, right, now)?;
+                    }
+                    Command::Particle(path, offset) => self.emit_monster_particle(pvf, world, &path, owner, pos, offset, right, now)?,
+                    _ => unreachable!(),
+                }
+            }
         }
-        let scene = local.get_or_insert_with(Box::default);
+        let Some(scene) = local.as_mut() else { return Ok(()) };
         scene.random = self.random.clone();
         scene.quality = self.quality;
         scene.settings = self.settings;
-        for (owner, pos, right, cmd) in world.outputs.extract_if(.., |v| matches!(v.3, Command::AttachedParticle(_))) {
-            if let Command::AttachedParticle(path) = cmd {
-                scene.attach(pvf, &path, owner, pos, right, now)?;
-            }
-        }
         scene.advance_instances(world, now)?;
         self.particles.append(&mut scene.particles);
         if scene.generators.is_empty() {
