@@ -42,17 +42,26 @@ impl Source {
         me: Candidate,
         def: &ObjectDefinition,
     ) -> Result<Option<Self>> {
-        let Some(id) = me.network else {
+        Self::from_program(controller, me, def.basic_program())
+    }
+
+    /// 末动作和地图机关的当前 ACT 都从原始声明核对无召唤阵的固定怪物。
+    fn from_program(
+        controller: u16,
+        me: Candidate,
+        program: Option<&crate::action::Program>,
+    ) -> Result<Option<Self>> {
+        let (Some(id), Some(program)) = (me.network, program) else {
             return Ok(None);
         };
-        for cmd in def.commands() {
+        for cmd in program.declarations() {
             if let Command::Summon(s) = cmd
                 && let Some(spec) = s.fixed_monster(me)?
             {
                 return Ok(Some(Self {
                     controller,
                     packet: packet(id, &spec)?,
-                    waiting_for_behavior: def.external_only(),
+                    waiting_for_behavior: program.external_only(),
                 }));
             }
         }
@@ -320,11 +329,12 @@ impl Battle {
         p: &dnf_protocol::peer::BehaviorPacket,
         now: i32,
     ) -> Result<bool> {
+        let Some(o) = world.instances.iter().find(|o| !o.dead && o.peer_id == Some(p.source)) else {
+            return Ok(false);
+        };
+        // 末动作复用的编号可能已过期。仍在场的自定义动作还要处理后续帧的子物件。
         if self.summons.delivered_map_actions.contains(&p.source)
-            || !world
-                .instances
-                .iter()
-                .any(|o| !o.dead && o.peer_id == Some(p.source))
+            && (o.custom_program().is_none() || o.action_pair()? != p.action)
         {
             return Ok(false);
         }
@@ -342,11 +352,41 @@ impl Battle {
         now: i32,
     ) -> Result<()> {
         self.register_map_actions(world)?;
+        // 可靠 16 可能先于普通 33 送达，不能把同一次孵化再交给角色召唤队列。
+        world.directed.retain(|(origin, target, cmd)| {
+            !matches!(cmd, Command::SpawnSummon(_))
+                || origin.network != target.network
+                || !origin.network.is_some_and(|id| self.summons.delivered_map_actions.contains(&id))
+        });
+        for (origin, target, cmd) in &world.directed {
+            if matches!(cmd, Command::SpawnSummon(_))
+                && let Some(id @ [MAP_OBJECT_NETWORK, _]) = origin.network
+                && target.network == Some(id)
+            {
+                self.register_map_custom(world, id)?;
+            }
+        }
         let mut requests = vec![];
         self.summons
             .take_last_requests(world, self.local_actor(), &mut requests)?;
         for p in requests {
             self.summon(pvf, map, player, p, now)?;
+        }
+        Ok(())
+    }
+
+    /// 只在当前动作实际发出召唤或收到对应 16 时查找来源，保留原地图行号。
+    pub(super) fn register_map_custom(&mut self, world: &ObjectWorld, id: Identity) -> Result<()> {
+        if !self.summons.delivered_map_actions.contains(&id)
+            && !self.summons.last_sources.contains_key(&id)
+            && let Some(o) = world.instances.iter().find(|o| o.peer_id == Some(id) && !o.dead)
+            && let Some(program) = o.custom_program()
+            && program.declarations().any(|cmd| matches!(cmd, Command::Destroy))
+            && let Some(source) = Source::from_program(
+                self.host_actor(), o.candidate(), Some(program),
+            )?
+        {
+            self.summons.last_sources.insert(id, source);
         }
         Ok(())
     }

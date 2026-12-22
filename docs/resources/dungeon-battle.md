@@ -56,7 +56,7 @@
 | `84831C…84833E`、`7B5925`、`847AFB`、`83832C → 837B20` | 6 和普拉格 50004 的投石在帧号大于 2 时投出 30075、30076。饥饿僵尸 211 仅在第 6 帧投出 30004，左向偏移 −30，右向 +40，高度 +50。`838C27` 读取后两列整数。图集由 `tools/monster_resources.py` 从本地原包单独重打包，清单为 `dungeon-monster-attacks-resources.json`。 |
 | `7AC3F0`、`7AC4A0`、`AEC8C8`、`AED61C`、`AE7962…AE799D`、`AEB490` | ACT 在进入、帧、命中成功和计时事件中选取行为。沿本体的切招引用装入无独立 ATK 的收招。按当前 Z 和速度重新检查有帧范围的条件，切帧不补发越过的攻击。垂直速度在动作结束后仍随物理对象推进，受击和死亡各自接管。 |
 
-`monster_attack_catalog` 以任务 116、203 展开 42 个普通入口和隐藏副本，共 875 个 MAP。按首次出现的摆放行去重，236 个非 APC 模板包含非敌对对象。左右朝向分别推进 658 个已装载攻击槽，其中 605 个初始开启。20 秒为测试观察窗。仅初始关闭的 40 下标 2 和 50098 下标 5 在强制进入后仍循环。冰龙 61456 下标 23 按 ACT 保留 16000 毫秒。下标 16 的脚本引用越界行为及触发器，未替它改写 PVF。
+`monster_attack_catalog` 以任务 116、203 展开 42 个普通入口和隐藏副本，共 875 个 MAP。按首次出现的摆放行去重，236 个非 APC 模板包含非敌对对象。左右朝向分别推进 659 个已装载攻击槽，其中 606 个初始开启。包含[被诅咒的市政厅](../pvf-script/city-hall.md) 1093 的第 0 槽，`874922…874A86` 进入攻击状态，`874535 → 8743C0` 释放盗匪。此槽没有近战 ATK，单独核对其编号和初始开关。20 秒为测试观察窗。仅初始关闭的 40 下标 2 和 50098 下标 5 在强制进入后仍循环。冰龙 61456 下标 23 按 ACT 保留 16000 毫秒。下标 16 的脚本引用越界行为及触发器，未替它改写 PVF。
 
 暗黑雷鸣废墟的 DGN 为 1000，选图按钮序号为 6。9 个模板共 26 个已装载攻击槽。`tests/test_monster_attack.py` 隔离执行落地、眼球和计时分支，另核对原包、子包与 Rust 读取目录。`monster_attack_sync` 使用两份房间实例收发 04、05，`monster_attack_throws` 检查双向投掷位置和帧号。`tests/test_dark_sunderland.py` 在正式离屏客户端分别观察僵尸主动攻击和被击恢复。
 
@@ -137,12 +137,16 @@
 | --- | --- | --- |
 | 击杀 | `0x50B9ED…0x50BD65`、`0x4D25FB…0x4D291D`、`0x42C9DE` | 命令 42 携带怪物 UID、击杀者、四个四字节值、贡献行数、每行十字节及尾部。控制该怪物的客户端发包，频道核对本房报告者、击杀者身份和仍存活的 UID，确认一次，通知 38 携带掉落与标志。当前不填贡献表，未核实的计数保持零。 |
 | 领主 | `0x4BB2F0…0x4BB359`、`0x4350A6` | 另收命令 127，核对角色、领主和 `0x936560` 槽表值。允许先确认或先死亡。仅领主坐标、领主检查、全部死亡同时成立才发一次通知 31。 |
-| 开门 | `0x622650`、`0x491601 → 0x92ACD0`、`0x54F0A0 → 0x48FB40`、`0x54F2B2 → 0x92AD50` | 收齐 38 后按方向切换通道附件，模式 0 常驻、1 关闭、2 开启。左门矩形为 (x,y−53,120,106)，右门为 (x−120,y−53,120,106)，上下为 (x−70,y−20,140,40)。按向门的方向键才提交，避免回到旧房立即折返。 |
+| 开门 | `0x622650`、`0x491601 → 0x92ACD0`、`0x54F0A0 → 0x48FB40`、`0x54F2B2 → 0x92AD50` | 地图怪等待通知 38，重新出现的敌人也会关门。通道附件按状态切换，模式 0 常驻、1 关闭、2 开启。左门矩形为 (x,y−53,120,106)，右门为 (x−120,y−53,120,106)，上下为 (x−70,y−20,140,40)。按向门的方向键才提交，避免回到旧房立即折返。 |
 | 切图 | `0x54F701 → 0x48FE10`、`0x550E7F → 0x48F720 → 0x48F550`、`0x550EB0 → 0x549870` | 命令 48 由服务端核对相邻格、报送位置、存活和领主条件，成功后 29、40、30。用角色编号乘地图编号在对面门区搜索落点。角色生命、背包和地面物品保留，复用房间不再次发放经验。 |
 | 拾取 | `0x4883AF…0x488512`、`0x42D4A5` | 按[地面物品与组队分配](dungeon-loot.md)抛落，状态 13 与选择窗口提交 46。频道按房间和 UID 领取一次，事务提交后更新 39 和 14。 |
 | 评分 | `0x42AF89`、`0x42AFDC…0x42B15B`、`0x52C470`、`0x52CEBF…0x52D11A` | 按 28 字节提交 49，按参考服限定分数范围。客户端按席位累计连击、过量击杀、破招、背击与受击。全队共用队长提交的分数，见[评分](party-combat.md#评分和入账)。 |
 | 发奖 | `0x42BB35`、`0x42BC8A`、`0xAA36E7…0xAA371F` | 34 发结果，37 同步经验，首次普通通关另有通知 5，35 发各自的经验分项和四席奖励。收到 35 后启动评分和翻牌，选牌用 74 领取金币与可选装备。黄金牌的实际扣费和奖励写入同一事务。 |
 | 经验显示 | `0x440607`、`0xAA2A20`、`0xAA1662…0xAA1757`、`0xBB69F0`、`0xBB6F39` | 从 `data/ui/newresult.sd` 读取三组坐标，Result.img 的 139、173 帧显示背景及标题，151 至 160 显示数字，间隔 −4。画面合计通关基本经验、评级经验、装扮经验和适用频道经验，组队经验已计入基本经验，击杀经验另在聊天区显示。分阶段显示见下文。 |
+
+**再次关门**　`5EEBDF` 安装通道虚表 `D4FC14`。`+194 → 622390` 每次更新读取世界 `+12C`，与通道 `+87D` 比较。战斗恢复时 `6223BB` 调用 `622260(0)`，清场时 `6223E4` 调用 `622260(1)`。该函数通过 `+108` 卸下旧附件，通过 `AD9BC0(1)` 和 `+104` 重置并挂上新附件。方向检查同样读取[世界战斗标志](../pvf-script/avengers.md#清房判定)。
+
+客户端在战斗更新后、过门请求前用 `Battle::open` 同步门的显示。普通敌方召唤物不等频道通知 38，尚有敌人时门保持关闭。`tests/test_last_action.py` 的 `test_pathgate_attachments` 在隔离映像中核对切换顺序，替换动画和界面回调。`last_actions_pathgates` 用 9309 的龙蛋和 16205 的复仇骑士回放清场后再次出现敌人的过程，检查通道动画路径和换房请求。测试构造地图怪死亡通知，并直接设置召唤物生命值，未运行原版整房或真人组队。
 
 经验使用参考服 `monster_reward_ref`、`A66BaseExperiencePenalty`、`CalculateCitrisBaseClearExp` 和 PVF 的 `etc/serverparameter.etc`。参考服 `CombatHandler.cs` 第 316 行、`GameServices.cs` 第 839、899 行和 `DropAndLootRules.cs` 的 `Chance` 使用地下城基准等级选择掉落概率区间，金币金额使用实际怪物等级。金币概率及区间取 `itemdropinfo_monseter.etc`、`itemdropinfo_common.etc`、`itemdropinfo_clearreward.etc`。普通表、独立表、指定表和世界掉落见[副本掉落](dungeon-loot.md)，通关奖励另按清场比例与品级抽取装备。PVF 缺少 `etc/ranksysteminfo.etc` 时按参考服读取随构建嵌入的 `config/rank_system.etc`。经验和通关记录在同一事务提交。重新选角按账号合并每张图的最高难度，城镇门查询该记录。普通通关解锁值为 1，其他难度仍未开放。
 
@@ -172,7 +176,7 @@
 
 `tools/monster_resources.py` 在生成地图怪物和召唤物两份清单后，把其中的 521 份 ACT 交给 [monster_action_resources](../../crates/game/examples/monster_action_resources.rs)。它与战斗共用 `ActionDocument::parse_for_playback` 和 `Motion::playback`，从 `[SUB ANI]`、`[SUB ANI WITH XY]` 取得相对 ACT 的附件，从 `[SOUND]`、`[SOUND PROBABILITY]` 取得各帧的候选标签。打包不抽样，播放时仍由 `FrameSounds` 选择。
 
-* 61508 的 `Gang/Action/Stay.act` 在第 0 帧安装 `../animation/weapon/stay_wp.ani`，引用 `sprite/monster/arad/gang_wp.img`。倒地的 `down_wp.ani` 引用另一张 `grimman_weapon.img`。两者均来自 `sprite_monster_arad.NPK`。本次从 324 份存在的附加 ANI 收集图集，复用地图和主体等已有资源后，`dungeon-monster-actions-resources.json` 收录 84 个 IMG。原 PVF 缺少 `_rabbitmedusa/animation/snake0.ani` 至 `snake7.ani`，沿用播放时的空附件处理。
+* 61508 的 `Gang/Action/Stay.act` 在第 0 帧安装 `../animation/weapon/stay_wp.ani`，引用 `sprite/monster/arad/gang_wp.img`。倒地的 `down_wp.ani` 引用另一张 `grimman_weapon.img`。两者均来自 `sprite_monster_arad.NPK`。本次从 324 份存在的附加 ANI 收集图集，复用地图和主体等已有资源后，`dungeon-monster-actions-resources.json` 收录 81 个 IMG。房间加载还挂载 `mastery`、`illusion`、`hundredsword`，分别复用 `chargecrash/charge.img`、`illusionslash/slash.img` 和 `bellatrix/supergirl_change_glows.img`。怪物动作包不再重复打入这三份同源图集。原 PVF 缺少 `_rabbitmedusa/animation/snake0.ani` 至 `snake7.ani`，沿用播放时的空附件处理。
 * `Gbl/LadyZealot/Action/BloodLink.act` 第 2 帧的 `RESERCHER_SKILL` 按原 `audio.xml` 指向 `sounds/mon/actx/researcher_skill.wav`。`monster-action-audio.json` 从 199 个有效根标签展开 259 个标签，本机复用已有音频包后重封 194 个 WAV。带尾空格的 `RIKU_ORDER ` 在 XML 中没有同名声明，列入 `missing_roots`。
 
 用 `test_dungeon_maps.OrdinaryMaps.test_monster_actions` 和 `test_packages` 核对引用帧和原包正文。客户端测试 `monster_action_pixels` 对比左右朝向隐藏武器前后的画布，`monster_action_audio` 检查动作的混音输出。
@@ -191,7 +195,7 @@ $env:PYTHONPATH='tests;tools'
 python -X utf8 -m unittest -v test_monster_death test_party_combat test_dungeon_battle test_dungeon test_dungeon_maps test_dungeon_session test_entry_review
 ```
 
-`test_monster_death` 在隔离的原映像中执行三组死亡计时与透明度、五组尸块参数，以及待机与休息的双向切换和无关动作保护。Rust 的 `native_death_samples` 使用相同数据核对延迟、粒子参数及回收。`death_effect_once` 和 `summon_death_and_destroy` 分别检查击杀确认前后的单次发射、召唤物击杀和主动注销的区别。`room_rest_all_jobs` 取六职业 CHR 检查休息切换。洛兰和洛兰深处的单人回放另检查淡出、哥布林和牛头兵的尸块图号、清房后 Rest 的连续帧、粒子到期与下个房间恢复待机。组队回放检查两端的尸块和队友待机。
+`test_monster_death` 在隔离的原映像中执行三组死亡计时与透明度、五组尸块参数，以及待机与休息的双向切换和无关动作保护。Rust 的 `native_death_samples` 使用相同数据核对延迟、粒子参数及回收。`death_effect_once` 和 `summon_death_and_destroy` 分别检查击杀确认前后的单次发射、召唤物击杀和主动注销的区别。`room_rest_all_jobs` 取六职业 CHR 检查休息切换。洛兰和洛兰深处的单人回放另检查淡出、哥布林和牛头兵的尸块图号、清房后 Rest 的连续帧、粒子到期与下个房间恢复待机。组队回放检查两端的尸块和队友待机。单人回放中，最后一击的慢动作只改变战斗时钟。频道 38 可能在主体淡出前到达。`test_dungeon_battle` 逐帧核对已确认对象的 HP、倒地状态和不透明度，检查主体不得重新出现，结算窗口开始显示时不得残留。
 
 `test_dungeon_maps` 检查 823 张候选 MAP 的普通与条件行装入，包含仅由 AI 角色组成、常规列表为空的房间。此项不验证 AI 有效性和通关。独立协议回放覆盖未清房、冒用击杀者、重复死亡、错误门区、折返、拾取、领主校验、重复结算和重复领奖。两次单人回放只以键盘和帧时间驱动战斗，用客户端输出的通行样本选择走位。临时 SQLite 库检查经验、金币和记录，返回选角后走向同一扇城镇门，检查只完成洛兰时仍显示教程 19，完成洛兰深处时实际进入城镇 2。再用独立连接重新选角验证通知 5。服务端测试覆盖 69 种布局的刷怪、讨伐目标、经验和金币表，还用内存数据库检查堆叠、满栏和重复拾取。回放和截图位于 `artifacts/dungeon`。
 
@@ -204,9 +208,11 @@ python -X utf8 -m unittest -v test_monster_death test_party_combat test_dungeon_
 | 触发 | `50729D / 4EF6DD → 4C3A30 → 4C3E3C…4C3F90` | 生命归零后由领主控制者经虚表 `+570` 提交 127。普通地图以类型 3 的敌方领主计数，最后一名死亡时只触发一次。普通 MAP 没有扩展到原程序的类型 8 和特殊模板分支。 |
 | 最后一击 | `4C176D`、`4C3940 → ADE260 → 4A1690 → 51F090` | 保存最近接触框的前三轴，原程序从 `+226C` 取位置。使用 `common/commoneffect/animation/laststrikeforkillboss.ani` 和 `R_STAGE_FINALE`。主体、独立对象和召唤物攻击复用同一渲染入口。对端先收到 38 而无接触数据时，项目采用怪物位置。 |
 | 慢动作 | `54AAC0(6000,30,…)`、`550471 → 549430…5495A6`、`43F720` | `timeGetTime` 差值小于 2100 毫秒用 5%，之后至 3850 毫秒用 30%，再用完整差值向 100% 插值，到 3920 毫秒恢复。Rust 按各段累计毫秒，角色、怪物、战斗物件、命中特效和粒子使用战斗时间。网络轮询和通关窗口继续使用实际时间。 |
-| 清场 | `4350A6…43516A → 51D230(100) → 51D46B`、`CombatHandler.cs` 的领主检查和 `tickBossClear` | 127 的第二字节确认同房所有领主通过检查。各端只对自己控制的存活敌方地图对象发起死亡，保留装饰、已死对象与角色召唤物。普通死亡照常发 05、0C 和 42。参考服超时补结算的击杀者为 `ushort.MaxValue`，项目在清场期间也允许这些小怪的控制者用这个值报告无主死亡。即使 42 缺失，频道仍会在一秒后处理该房间的剩余敌人。重复 42 和多席唤醒都受同一房间存活表约束。 |
+| 清场 | `4350A6…43516A → 51D230(100) → 51D46B`、`CombatHandler.cs` 的领主检查和 `tickBossClear` | 127 的第二字节确认同房所有领主通过检查。`51D28C…51D2E8` 筛选类型位 211h、队伍 100、未死的怪物。敌方 APC 召唤的 61342 同样命中，队伍 0、101 和已死对象跳过。`51D46B…51D47D` 只由控制端发起死亡。地图登记对象照常发 05、0C 和 42，席位域召唤物沿用 17 销毁，不发 42。参考服超时补结算的击杀者为 `ushort.MaxValue`，项目在清场期间也允许这些小怪的控制者用这个值报告无主死亡。即使 42 缺失，频道仍会在一秒后处理该房间的剩余敌人。重复 42 和多席唤醒都受同一房间存活表约束。 |
 | 评分 | `42BB35`、`42BC8A…42C27F`、`AA10C0`、`AA18C0`、`52D23C…52D27A` | 34 和 35 分别提供结果和奖励。总分上限 140，操作及技巧各以 70 为进度条上限。评级章由 `52C470 → AA07D0` 的分档选择，采用提交 49 时的本地评分。经验金额使用通知 35，避免把组队奖励重复计入。 |
 | 翻牌 | `AA2F70`、`AA3070`、`42C033`、`AA7A50`、`AA5F71 → AA36D0/AA3730`、`AA8398…AA844B` | 免费牌与黄金牌独立确定席位，头像、牌面、计时和结算后操作见[普通地下城结算](dungeon-result.md)。 |
+
+[原指令测试](../../tests/test_monster_control.py)在隔离映像执行 `51D28C…51D483`，替换队伍、已死和控制权查询，在 +40C 记录调用。字段 +2608 在控制权检查前写入。项目在 127 先于重新分配时，按对象保留本次清场请求，在接管后执行。该交接顺序由 `ai_map_peer` 验证，原版完整交接时序尚未实机核对。
 
 运行 `python tools/monster_resources.py` 会按 ANI 的 IMG 引用、Reward.img 及 audio.xml 构建 `dungeon-finale-resources.json` 和 `dungeon-finale-audio.json` 对应的增量包。资源只在本地生成。可用 `python tools/dungeon_evidence.py --check`、`test_monster_control.MasterControl.test_installed_ranges` 和 `test_dungeon_maps.OrdinaryMaps.test_packages` 复查。
 

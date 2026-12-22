@@ -10,6 +10,7 @@ mod revival_actors;
 mod vehicle;
 pub use zealot::Ritual;
 mod apc;
+mod path;
 pub use apc::Apc;
 mod commands;
 mod come_in;
@@ -1150,6 +1151,9 @@ impl Battle {
             };
             if controller {
                 m.take_control(now)?;
+                if m.control.pending_sweep {
+                    m.finish_boss_sweep()?;
+                }
                 m.check_lifetime(now)?;
             }
             m.advance_equipment(now, controller)?;
@@ -1311,7 +1315,8 @@ impl Monster {
             data: data.clone(),
             animation,
             state,
-            right: false,
+            // 4A927F → 522430 的初始方向为 1；地图摆放只写坐标，静止时保留。
+            right: true,
             hostile,
             acknowledged: false,
             death: None,
@@ -1355,7 +1360,6 @@ impl Monster {
             monster.prepare_entrance(now)?;
         }
         if monster.hall().is_some() {
-            monster.right = true;
             monster.native.hall = Some(Box::new(city_hall::Instance::new(now)));
         }
         monster.start_commands(now);
@@ -2842,7 +2846,6 @@ impl Monster {
                 player.runtime.damage.random_value()
             });
         }
-        let mut destination = target;
         if self.data.action.is_some() {
             let width = match other {
                 Some(m) => m.data.width[0],
@@ -2857,7 +2860,7 @@ impl Monster {
                 Some(m) => i32::from(m.state_packet().state),
                 None => hero.unwrap().runtime.action.state.native_code(),
             };
-            destination = self.destination(target, width, right, map, now, || {
+            let destination = self.destination(target, width, right, map, now, || {
                 player.runtime.damage.random_value()
             });
             if let Some(slot) = self.decide_attack(
@@ -2869,7 +2872,9 @@ impl Monster {
             ) {
                 return self.switch(State::Attack(slot), now);
             }
-        } else if check || !periodic {
+            return self.move_to(map, destination, dt, now);
+        }
+        if check || !periodic {
             let mut candidates = Vec::new();
             let mut targets = Vec::new();
             if !self.data.attack_kinds.is_empty() {
@@ -2942,7 +2947,45 @@ impl Monster {
                 return self.switch(State::Attack(candidates[choice]), now);
             }
         }
-        self.move_to(map, destination, dt, now)
+        let point = self.approach_point(map, target);
+        self.move_to(map, point, dt, now)
+    }
+
+    /// 505E20 直追。5062F0 按 B2C390 返回的下一格覆盖初始攻击范围给出的两轴方向。
+    fn approach_point(&mut self, map: &CNRDMap, target: [i32; 3]) -> [i32; 3] {
+        if self.data.attack_kinds.is_empty() || self.data.walk.is_none() {
+            return target;
+        }
+        let here = self.position();
+        let mut goal = [target[0], target[1]];
+        // 50605A…506166 先按保持距离调整横向目标格，使用 +8 的纵深修正距离。
+        if let Some(keep) = self.data.keep_distance {
+            let side = if here[0] > target[0] { 1 } else { -1 };
+            let distance = f64::from(object_distance(here, target));
+            let mut column = (target[0] + side * keep) / 16;
+            if distance > 0.3 * f64::from(keep) {
+                if distance <= 1.4 * f64::from(keep) {
+                    column = here[0] / 16;
+                }
+                column += side;
+            }
+            goal[0] = column * 16;
+        }
+        let step = self.control.path.direction(
+            map, [here[0], here[1]], goal, self.data.floating_height > 0,
+        );
+        // 行走器接受世界坐标。保留同向的远端目标，绕障时按下一格的方向走，同格轴停下。
+        let mut point = here;
+        for (axis, size) in [16, 12].into_iter().enumerate() {
+            if step[axis] != 0 {
+                point[axis] = if (goal[axis] - here[axis]).signum() == step[axis] {
+                    goal[axis]
+                } else {
+                    here[axis] + step[axis] * size
+                };
+            }
+        }
+        point
     }
 
     /// 509027 与普通追踪共用行走、束缚、地图碰撞和状态同步。

@@ -4,6 +4,7 @@ use super::*;
 mod views_test;
 use crate::actor_hit::{HitTiming, attempt_player_hit};
 use dnf_game::{
+    collision::CollisionBox,
     combat::{character_hit::receive_attack_hit, damage::DamageRules},
     dungeon::battle::{Apc, Battle},
     jobs::player::PlayerCharacter,
@@ -51,6 +52,7 @@ fn contacts(
     rules: &DamageRules,
     last: &mut Option<i32>,
     stuck: &mut i32,
+    direct: Option<CollisionBox>,
     received: Option<&HitPacket>,
     now: i32,
     effects: &mut Vec<dnf_game::combat::hit_effect::HitEffect>,
@@ -77,13 +79,20 @@ fn contacts(
                 if Some(packet.attacker) != id {
                     continue;
                 }
+                // 抓取确认后主体只接收当前目标各段的一次直击，物件仍保留自己的命中历史。
+                if object.is_none() && source.grab_target().is_some()
+                    && (packet.stuck || !source.receive_direct(packet.target))
+                {
+                    break;
+                }
                 packet.clone()
             } else {
+                let contact = if object.is_none() { direct } else { None };
                 let Some(p) = attempt_player_hit(
                     source,
                     target,
                     object.as_deref_mut(),
-                    None,
+                    contact,
                     [0, 1],
                     HitTiming {
                         last_hit: *last,
@@ -115,6 +124,12 @@ fn contacts(
     result
 }
 
+/// 本帧按组合身份推进抓取，收到 13 时只回放该包，不再次消费直击。
+enum Exchange<'a> {
+    Frame(&'a dnf_game::world::CNRDMap, bool),
+    Received(&'a HitPacket),
+}
+
 /// 只有角色控制端提交伤害。命中事件必须保留扣血前的数值。
 fn exchange(
     score: Option<&mut dnf_game::dungeon::score::Score>,
@@ -123,14 +138,22 @@ fn exchange(
     rules: &DamageRules,
     last: &mut Option<i32>,
     stuck: &mut i32,
-    received: Option<&HitPacket>,
+    exchange: Exchange<'_>,
     now: i32,
     effects: &mut Vec<dnf_game::combat::hit_effect::HitEffect>,
 ) -> Result<Vec<HitPacket>> {
     let enemy = if actor.runtime.regeneration_scene.pvp_elapsed_ms.is_some() {
         actor.runtime.pvp_group.is_some_and(|group| a.team != group)
     } else { a.hostile() };
-    if !enemy || a.acknowledged || a.unsummoning() || a.player.runtime.hp.dead {
+    if !enemy || a.acknowledged || a.unsummoning() {
+        return Ok(vec![]);
+    }
+    // 5C5110 的跟随和解除也要在非施放端执行。致死或施放者中断时先解除状态九。
+    let (direct, received) = match exchange {
+        Exchange::Frame(map, network) => (a.sync_grab(actor, map, network)?, None),
+        Exchange::Received(packet) => (None, Some(packet)),
+    };
+    if a.player.runtime.hp.dead {
         return Ok(vec![]);
     }
     let mut hits = vec![];
@@ -143,6 +166,7 @@ fn exchange(
             rules,
             &mut a.last_hit,
             &mut a.last_stuck,
+            direct,
             received,
             now,
             effects,
@@ -165,6 +189,7 @@ fn exchange(
             rules,
             last,
             stuck,
+            None,
             received,
             now,
             effects,
@@ -196,7 +221,7 @@ fn apc_contacts(
     let previous = target.player.runtime.hp.value;
     let own_hp = source.player.runtime.hp.value;
     let hits = contacts(None, &mut source.player, &mut target.player, rules,
-        &mut target.last_hit, &mut target.last_stuck, received, now, effects)?;
+        &mut target.last_hit, &mut target.last_stuck, None, received, now, effects)?;
     if hits.iter().any(|p| !p.stuck) {
         target.killer = Some(source.identity()[1]);
         target.event(&source.player, previous, true, false, now)?;
@@ -216,6 +241,8 @@ impl DungeonScene {
             effects,
             ..
         } = &mut self.combat.battle;
+        let map = self.world.collision_map();
+        let network = !self.others.is_empty();
         for i in 0..apcs.len() {
             let (before, tail) = apcs.split_at_mut(i);
             let a = &mut tail[0];
@@ -236,7 +263,7 @@ impl DungeonScene {
                 &local.rules,
                 &mut self.last_object_hit,
                 &mut self.last_object_stuck,
-                None,
+                Exchange::Frame(map, network),
                 now,
                 effects,
             )?;
@@ -255,7 +282,7 @@ impl DungeonScene {
                     &local.rules,
                     &mut m.last_hit,
                     &mut m.last_stuck,
-                    None,
+                    Exchange::Frame(map, network),
                     now,
                     effects,
                 )?);
@@ -337,7 +364,7 @@ impl DungeonScene {
                 return Ok(Some(false));
             };
         Ok(Some(
-            !exchange(None, a, actor, &local.rules, last, stuck, Some(p), now, effects)?.is_empty(),
+            !exchange(None, a, actor, &local.rules, last, stuck, Exchange::Received(p), now, effects)?.is_empty(),
         ))
     }
 }

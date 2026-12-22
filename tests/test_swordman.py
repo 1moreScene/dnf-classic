@@ -245,8 +245,16 @@ class Swordman(unittest.TestCase):
             cwd=ROOT, check=True, stdout=subprocess.PIPE, text=True, encoding='utf8').stdout
         self.assertIn('swordman_render ... ok', output)
         self.assertIn('swordman_render_ashen_fork ... ok', output)
+        self.assertIn('swordman_render_jump_chain ... ok', output)
         self.assertIn('swordman_render_ghost_fields ... ok', output)
         self.assertIn('swordman_render_asura_waves ... ok', output)
+
+    def test_vane_apc(self):
+        """用实际地图 APC 和裂波斩动画验证最远接触、落空、抓取、直击与解抓。"""
+        output = subprocess.run(
+            ['cargo', 'test', '--offline', '--locked', '-p', 'dnf-client', '--lib', 'swordman_vane_apc'],
+            cwd=ROOT, check=True, stdout=subprocess.PIPE, text=True, encoding='utf8').stdout
+        self.assertIn('swordman_vane_apc ... ok', output)
 
     def test_battle(self):
         """逐级读普通表。不同攻击列和暴击列经真实属性重算后对比，磨损直接对比原指令。"""

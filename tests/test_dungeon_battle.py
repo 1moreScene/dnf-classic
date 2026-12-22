@@ -605,6 +605,7 @@ class DungeonBattle(unittest.TestCase):
         impact = False
         commands = set()
         pieces, fading, rest, wait_again = set(), False, False, False
+        confirmed_alpha = {}
         idle_frames = piece_frames = 0
         # 洛兰第一只存活且受击的哥布林。只按一次普通攻击后松键，防止连段掩盖硬直卡死。
         check_recovery = recovery_only
@@ -703,7 +704,20 @@ class DungeonBattle(unittest.TestCase):
                 self.assertIn(frame, range(4))
                 pieces.add(name.lower())
             if isinstance(index, int) and pair is None:
-                self.assertFalse(any(m['confirmed'] and m['visible'] for m in b['monsters']))
+                # 终幕慢放只影响战斗时钟，频道 38 可能先于 50E979 到达。
+                # 已确认的主体只能继续淡出，不能重新出现，更不能留到结算。
+                for m in b['monsters']:
+                    if not m['confirmed']:
+                        continue
+                    self.assertEqual(m['hp'], 0, m)
+                    alpha = m['alpha'] if m['visible'] else 0
+                    self.assertLessEqual(alpha, confirmed_alpha.get(m['uid'], 255), m)
+                    confirmed_alpha[m['uid']] = alpha
+                    if m['visible']:
+                        self.assertEqual(m['state'], 'Down', m)
+                        self.assertGreater(alpha, 0, m)
+                        self.assertTrue(0 < b['finale_ms'] < 3850, m)
+                        self.assertIn(b['result_stage'], (None, 'waiting'), m)
                 if not alive and len(rooms) == 1 and b['open'] and idle_frames < 110:
                     idle_frames += 1
                     held = []

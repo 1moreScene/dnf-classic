@@ -204,6 +204,7 @@ pub(crate) struct Techniques {
     limit: i32,
     airborne: Option<i32>,
     katana: bool,
+    normal_jump_effect: bool,
     jump_layers: std::ops::Range<usize>,
     charge_input: ChargeInput,
     charge_time: ChargeTime,
@@ -1037,6 +1038,10 @@ impl Techniques {
         if r.action.state.job::<State>()==Some(State::ReflectGuard) {
             self.leave_bead(r)?;
         }
+        // 792F36 离开首击后，后续空中连斩均可使用普通刀光。
+        if r.action.state == Action::JumpAttack {
+            self.normal_jump_effect = true;
+        }
         fx.repeated.clear();
         fx.motion_color = None;
         if matches!(r.action.state.job::<State>(), Some(State::VaneSlash | State::BloodLust)) {
@@ -1222,7 +1227,12 @@ impl Techniques {
                 info.push_aside = push;
             }
         }
+        // 79C7DB 在新一轮起跳清零，79CAFD 让太刀首击也能使用普通刀光。
+        if r.action.state == Action::Jump && r.action.jump_attack_count <= 0 {
+            self.normal_jump_effect = false;
+        }
         if r.action.state == Action::JumpAttack && self.loaded.contains(&17) {
+            self.normal_jump_effect |= kind == Katana;
             // 79CADE、79CED8 在进入时重设附加动画比例。
             let scale = match kind {
                 ShortSword => 0.8,
@@ -1848,7 +1858,7 @@ impl Techniques {
                             [0; 2],
                         )?;
                     }
-                } else if kind == Katana && !self.katana {
+                } else if self.normal_jump_effect {
                     self.attach(
                         res,
                         fx,

@@ -159,6 +159,7 @@ impl RoomCombat {
             .find(|g| g.destination.is_some() && g.contains([x, y]));
         if gate.is_none() {
             self.locked = false;
+            return None;
         }
         // 角色落在入口矩形时不会因房间已清空立刻折返。
         if self.battle.open()
@@ -246,6 +247,10 @@ impl RoomCombat {
         assets.mount("dungeon-loot.json")?;
         assets.mount("loot-feedback.json")?;
         assets.mount("dungeon-monsters-resources.json")?;
+        // 怪物 ACT 的附层引用武器精通、幻影剑舞和暴风式的图集，其他职业进图也需要挂载。
+        assets.mount("mastery-resources.json")?;
+        assets.mount("illusion-resources.json")?;
+        assets.mount("hundredsword-resources.json")?;
         assets.mount("dungeon-monster-actions-resources.json")?;
         assets.mount("dungeon-monster-equipment-resources.json")?;
         assets.mount("dungeon-monster-height-resources.json")?;
@@ -695,7 +700,7 @@ impl DungeonScene {
         self.world.refresh_map_collision();
         Ok(())
     }
-    /// 只在通行条件变化时替换通道附件。深渊开战可重新关门，最后一只守护者退出时也可能重新开门。
+    /// 622390 → 622260 在战斗状态改变时切换通道附件，敌人重新入场时关闭已打开的门。
     fn sync_gates(&mut self, assets: &mut Assets) -> Result<()> {
         let open = self.combat.battle.open();
         if self.combat.gates_open == open {
@@ -813,9 +818,7 @@ impl DungeonScene {
         self.world = world;
         self.confirmed_at = None;
         self.loaded_at = 0;
-        if self.combat.battle.open() {
-            self.sync_gates(assets)?;
-        }
+        self.sync_gates(assets)?;
         if !reuse {
             self.consume_room_fatigue(data);
         }
@@ -875,9 +878,6 @@ impl DungeonScene {
         held: &BTreeSet<i32>,
         assets: &mut Assets,
     ) -> Result<()> {
-        if self.combat.battle.hell_waves.engaged() {
-            self.sync_gates(assets)?;
-        }
         self.attack_apcs(active,now)?;
         let c = &mut self.combat;
         let id = active.actor_id;
@@ -1045,6 +1045,9 @@ impl DungeonScene {
             }
         }
         c.impacts.advance(c.battle.effects.drain(..), assets, now)?;
+        // 本帧的新增敌人和死亡都已结算。席位召唤没有频道 38，不能只在收包时更新门。
+        self.sync_gates(assets)?;
+        let c = &mut self.combat;
         let [x, y, _] = player.runtime.position();
         if player.runtime.hp.dead {
             if !self.death_sent && !c.cleared {
@@ -1147,9 +1150,7 @@ impl DungeonScene {
                         c.place_drop(assets, item, motion, c.ground_time)?;
                     }
                 }
-                if c.battle.open() {
-                    self.sync_gates(assets)?;
-                }
+                self.sync_gates(assets)?;
             }
             DROP_ITEM => {
                 let (_, position, item) = GroundItem::read_drop(&frame.body)?;
@@ -1292,6 +1293,14 @@ fn monster_action_pixels() -> Result<()> {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
     let mut assets = Assets::open(&root)?;
     let (mut dungeon, mut active) = super::meteor_test::setup(&mut assets, 0)?;
+    // 夹具不预挂职业包，验证只经过房间加载就能解码怪物动作所用的三份共享图集。
+    for path in [
+        "sprite/character/swordman/effect/chargecrash/charge.img",
+        "sprite/character/swordman/effect/illusionslash/slash.img",
+        "sprite/character/mage/effect/bellatrix/supergirl_change_glows.img",
+    ] {
+        assert!(assets.sprite_count(path)? > 0, "{path}");
+    }
     let mut font = Font::new(assets.font()?)?;
     let mut maps = MapCatalog::load(&assets.pvf)?;
     let room = dungeon.entry.loading_room()?;

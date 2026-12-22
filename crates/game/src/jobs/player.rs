@@ -389,7 +389,10 @@ impl crate::combat::character_hit::HitCharacter for PlayerCharacter {
         if let Profession::Swordman(s) = &mut self.profession
             && s.techniques.grab.trying(&self.runtime)
             && let Some(id) = target.runtime().network_identity
-            && crate::character::grab::Grab::can_confirm(&self.runtime, target, 1)?
+            // APC 的 13 由施放端发送，副本只记录试探命中的身份，仍须等同一目标的 05。
+            && (crate::character::grab::Grab::can_confirm(&self.runtime, target, 1)?
+                || (!self.runtime.controlling && target.skill_source().modifier.ai.is_some()
+                    && crate::character::grab::Grab::can_grab(target, 1)?))
         {
             s.techniques.grab.contact(&mut self.runtime, id, bounds);
         }
@@ -808,6 +811,20 @@ impl PlayerCharacter {
         self.sync_target_with(target, id, map, None)
     }
 
+    /// APC 与玩家共用抓取身份、跟随和释放。这里不推进其他职业的附加对象。
+    pub(crate) fn sync_swordman_grab(
+        &mut self,
+        target: &mut Self,
+        id: u32,
+        map: &crate::world::CNRDMap,
+        out: Option<&mut Vec<dnf_protocol::nudp::PeerMessage>>,
+    ) -> Result<Option<crate::collision::CollisionBox>> {
+        let Profession::Swordman(s) = &mut self.profession else {
+            return Ok(None);
+        };
+        s.techniques.grab.sync(&self.runtime, target, id, map, out)
+    }
+
     /// 决斗与离线对打使用同一附加对象。命中由职业指定控制端，目标只发自己的状态。
     pub fn sync_target_with(
         &mut self,
@@ -816,8 +833,8 @@ impl PlayerCharacter {
         map: &crate::world::CNRDMap,
         out: Option<&mut Vec<dnf_protocol::nudp::PeerMessage>>,
     ) -> Result<Option<crate::collision::CollisionBox>> {
-        let hit = if let Profession::Swordman(s) = &mut self.profession {
-            s.techniques.grab.sync(&self.runtime,target,id,map,out)?
+        let hit = if matches!(self.profession, Profession::Swordman(_)) {
+            self.sync_swordman_grab(target, id, map, out)?
         } else if let Some(s) = &mut self.smasher {
             s.sync(&mut self.runtime, &mut self.objects, target, id, map,out)?
         } else {

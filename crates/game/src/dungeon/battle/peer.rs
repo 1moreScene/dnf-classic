@@ -2455,6 +2455,45 @@ mod tests {
         Ok(())
     }
 
+    /// 钝器跳攻从真实命中包进入怪物倒地流程，检查首次落地才创建 20059。
+    #[test]
+    fn mastery_actions_blunt_battle() -> Result<()> {
+        let (pvf, room, mut battle, _) = fixture()?;
+        battle.install_control(11, None, 0);
+        let mut player = PlayerCharacter::load_job(&pvf, 0, [180., 60., 60.], 2, 0, 60, 1)?;
+        player.install_skills(&pvf, &[[27, 1], [15, 10], [17, 1]])?;
+        let owner = [0x111, 11];
+        player.runtime.network_identity = Some(owner);
+        player.runtime.controlling = true;
+        player.runtime.damage.clock = || 0;
+        player.receive_state(&crate::character::StateRequest {
+            state: crate::character::state::CharacterState::JumpAttack,
+            arguments: vec![], priority: 1, sent: true,
+        })?;
+        assert_eq!(player.runtime.resources.motions.attack.bounce, 1);
+        let m = &mut battle.monsters[0];
+        m.hp = 100000;
+        let target = m.identity();
+        let [x, y, z] = m.position();
+        let bounds = crate::collision::CollisionBox::from_bounds([x, y, z, 10, 10, 10]);
+        let hit = hit::contact_packet(&mut player, owner, target, bounds, false);
+        assert!(m.receive_attack(&mut player, &hit, true, &battle.rules, &mut battle.effects, None)?);
+        assert!(player.objects.instances.is_empty());
+        for now in (0..2000).step_by(10) {
+            player.runtime.resources.now_ms = now;
+            battle.update(&mut player, &room.collision, now, &[])?;
+            let m = &battle.monsters[0];
+            if let Some(o) = player.objects.instances.first() {
+                assert!(m.landed_after_bounce());
+                assert_eq!(o.definition.index, 20059);
+                assert_eq!(o.position()[..2], m.position()[..2]);
+                assert!(o.excludes_target(target));
+                return Ok(());
+            }
+        }
+        anyhow::bail!("missing blunt mastery shockwave")
+    }
+
     /// 用洛兰注册怪物验证角色首击与延迟追击各消费一次，追击不再递归产生延迟攻击。
     #[test]
     fn mastery_actions_dual_battle() -> Result<()> {
@@ -3942,29 +3981,34 @@ mod tests {
         assert_eq!(remote.0.len(), 1);
         assert_eq!(remote.0[0].network, Some(peer.monsters[1].identity()));
         // 10442 整套效果召唤哥布林。移开角色本体，用普通 MOB 攻击框打中地图怪物。
-        let (_, _, mut solo, _) = fixture()?;
-        solo.install_control(11, None, 0);
-        let mut solo_owner = actor(&pvf, 11, [400, 180, 0])?;
-        let mut list = Summons::default();
-        list.create(&pvf, SummonRequest {
-            owner, target: [400, 180, 0], right: true, kind: Kind::Monster,
-            index: 1, level: 10, duration: 60000, limit: 1,
-        }, 0)?;
-        list.0[0].bind_equipment(0xf000, false, SummonOptions::equipment(60000), [130, 120])?;
-        list.advance(5000, &[owner])?;
-        list.publish(&mut solo_owner.objects, &[owner], 5000)?;
-        solo.install_equipment_summons(&pvf, &room.collision, &room, &catalog, &rules, &mut list, &[], &mut solo_owner, 5000)?;
-        solo.monsters[0].position = [540., 180., 0.];
-        solo.monsters[0].hp = 1;
-        let mut kills = Vec::new();
-        for now in (5000..15000).step_by(16) {
-            solo_owner.runtime.resources.now_ms = now;
-            kills.extend(solo.update(&mut solo_owner, &room.collision, now, &[])?);
-            if !kills.is_empty() { break; }
+        for right in [false, true] {
+            let (_, _, mut solo, _) = fixture()?;
+            solo.install_control(11, None, 0);
+            let mut solo_owner = actor(&pvf, 11, [400, 180, 0])?;
+            let mut list = Summons::default();
+            list.create(&pvf, SummonRequest {
+                owner, target: [400, 180, 0], right: true, kind: Kind::Monster,
+                index: 1, level: 10, duration: 60000, limit: 1,
+            }, 0)?;
+            list.0[0].bind_equipment(0xf000, false, SummonOptions::equipment(60000), [130, 120])?;
+            list.advance(5000, &[owner])?;
+            list.publish(&mut solo_owner.objects, &[owner], 5000)?;
+            solo.install_equipment_summons(&pvf, &room.collision, &room, &catalog, &rules, &mut list, &[], &mut solo_owner, 5000)?;
+            solo.monsters[0].position = [540., 180., 0.];
+            solo.monsters[0].right = right;
+            solo.monsters[0].hp = 1;
+            let mut kills = Vec::new();
+            for now in (5000..15000).step_by(16) {
+                solo_owner.runtime.resources.now_ms = now;
+                kills.extend(solo.update(&mut solo_owner, &room.collision, now, &[])?);
+                assert!(solo.monsters[0].position()[0] > solo.monsters[1].position()[0],
+                        "目标朝右={right}，时间={now}");
+                if !kills.is_empty() { break; }
+            }
+            assert_eq!(kills.len(), 1);
+            assert_eq!((kills[0].0.monster_unique_id, kills[0].1), (10000, 11));
+            assert!(!solo.monsters[1].is_map_monster());
         }
-        assert_eq!(kills.len(), 1);
-        assert_eq!((kills[0].0.monster_unique_id, kills[0].1), (10000, 11));
-        assert!(!solo.monsters[1].is_map_monster());
         Ok(())
     }
 
@@ -4179,6 +4223,13 @@ mod tests {
     /// 26116 的 20405 与洛兰实际怪物相互选敌。只有 APC 控制端受击，装备事件不转给玩家。
     #[test]
     fn equipment_summon_apc_encounter() -> Result<()> {
+        // 先保持双方自由走位，再单独覆盖正面接触，不能把是否躲过前摇当成受击判定。
+        summon_apc_encounter(false)?;
+        summon_apc_encounter(true)
+    }
+
+    /// 自主交战时核对绕到身后的挥空，正面样本用原攻击帧驱动伤害、反击和退场。
+    fn summon_apc_encounter(frontal: bool) -> Result<()> {
         use dnf_pvf::summon::{Kind, SummonDocument};
         let (pvf, room, mut battle, _) = fixture()?;
         let catalog = dnf_pvf::equipment::Catalog::load_runtime(&pvf)?;
@@ -4204,15 +4255,40 @@ mod tests {
         m.awake = true;
         // 提高测试目标的生命，保证意念驱动的首次冲击之后仍可验证近战受击。
         m.hp = 100000;
+        let mut missed = false;
         let mut hits = false;
         let mut targeted = false;
         let mut counter = false;
         let mut deaths = Vec::new();
         for now in (0..30000).step_by(16) {
             owner.runtime.resources.now_ms = now;
+            if frontal && now == 16 {
+                // 首拍先让怪物选中 APC。第二拍按 ANI 的首个有效攻击框中心布置正面接触。
+                let m = &mut battle.monsters[0];
+                let [x, y, _] = battle.apcs[0].player.runtime.position();
+                let (frame, bounds) = m.data.skills[0].motion.clip.frames.iter().enumerate()
+                    .find_map(|(i, f)| f.attack_boxes.first().map(|b| (i, *b)))
+                    .context("哥布林缺少攻击框")?;
+                m.position = [(x + bounds[0] + bounds[3] / 2) as f32, y as f32, 0.];
+                m.switch_at(State::Attack(0), now, Some(frame as i32))?;
+            }
             deaths.extend(battle.update(&mut owner, &room.collision, now, &[])?);
             targeted |= battle.monsters[0].control.target == Some(crate::action::Key::Character(packet.identity));
             hits |= battle.apcs[0].player.runtime.hp.value < hp;
+            let m = &battle.monsters[0];
+            let apc = &battle.apcs[0].player;
+            if !frontal && !hits && targeted && let State::Attack(_) = m.state
+                && (apc.runtime.position()[0] > m.position()[0]) != m.right
+                && let Some(frame) = m.animation.current_frame()
+                && !frame.attack_boxes.is_empty()
+                && let Some(target) = apc.runtime.resources.motions.current_frame()
+                && intersect_animation_boxes(
+                    &frame.attack_boxes, m.position(), m.right, &target.damage_boxes,
+                    apc.runtime.position(), apc.runtime.resources.facing == MovementDirection::Right,
+                ).is_none()
+            {
+                missed = true;
+            }
             // 单独验证受击恢复后的 KEY、职业攻击框和击杀。显式选择 AIC 第 3 条 choping.key。
             if hits && !counter && battle.apcs[0].player.runtime.action.state.native_code() == 0 {
                 battle.monsters[0].hp=1;
@@ -4224,7 +4300,11 @@ mod tests {
         let a = &battle.apcs[0];
         assert_eq!(owner.runtime.hp.value, player_hp);
         assert!(targeted, "monster did not target APC");
-        assert!(hits, "APC hp={hp} remaining={} position={:?}, mob={:?}", a.player.runtime.hp.value, a.player.runtime.position(), battle.monsters[0].position());
+        if !frontal {
+            assert!(missed && !hits && deaths.is_empty());
+            return Ok(());
+        }
+        assert!(hits && counter, "正面受击后未启动反击");
         assert_eq!(deaths.len(), 1, "state={:?}, position={:?}, mob={:?}", a.player.runtime.action.state, a.player.runtime.position(), battle.monsters[0].position());
         assert_eq!(deaths[0].1, packet.identity[1]);
         // 击杀后让 APC 死亡。保留受击动作和死亡时钟，只在 5 到期后由控制端发送 17。
@@ -5118,7 +5198,7 @@ mod tests {
         Ok(())
     }
 
-    /// 双领主只有最后一击启动终幕。收到 127 后只清除本人控制的地图敌人，保留装饰和真实召唤物。
+    /// 双领主只有最后一击启动终幕。收到 127 后只清除本人控制的敌人，保留装饰和友方召唤物。
     #[test]
     fn last_boss_sweep() -> Result<()> {
         let (pvf, room, mut battle, group) = fixture()?;
@@ -5422,6 +5502,27 @@ mod tests {
             assert_eq!(m.position(), [x + 100, y + 13, 0]);
             assert_eq!(m.state, State::Waiting);
             assert_eq!(&samples, reference.get_or_insert_with(|| samples.clone()), "fps={fps}");
+        }
+        Ok(())
+    }
+
+    /// 505E20 完整函数的最终方向。同格停止，跨越相邻格即能移动，保持距离先调整目标列。
+    #[test]
+    fn monster_approach_path() -> Result<()> {
+        let (_, room, mut battle, _) = fixture()?;
+        let m = &mut battle.monsters[0];
+        for (x, tx, ty, keep, expected) in [
+            (500, 511, 180, None, [0, 0]), (500, 512, 180, None, [1, 0]),
+            (527, 512, 180, None, [0, 0]), (528, 512, 180, None, [-1, 0]),
+            (500, 500, 179, None, [0, -1]), (500, 500, 191, None, [0, 0]),
+            (500, 500, 192, None, [0, 1]), (500, 512, 180, Some(40), [-1, 0]),
+            (500, 556, 180, Some(40), [-1, 0]), (500, 557, 180, Some(40), [0, 0]),
+            (500, 444, 180, Some(40), [1, 0]), (500, 443, 180, Some(40), [0, 0]),
+        ] {
+            m.position = [x as f32, 180., 0.];
+            Arc::get_mut(&mut m.data).unwrap().keep_distance = keep;
+            let [a, b, _] = m.approach_point(&room.collision, [tx, ty, 0]);
+            assert_eq!([(a - x).signum(), (b - 180).signum()], expected, "{x} {tx} {ty} {keep:?}");
         }
         Ok(())
     }

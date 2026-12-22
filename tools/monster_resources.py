@@ -99,7 +99,7 @@ def build_action_resources(archive, refresh_manifest=False):
     client = load_sources()["client"]
     scripts, images, mounted = {}, set(), set()
     for group in ("town", "town-area", "town-object", "town-player", "game-ui", "ui", "dungeon",
-                  "dungeon-maps", "job", *MONSTER_GROUPS):
+                  "dungeon-maps", "job", "mastery", "illusion", "hundredsword", *MONSTER_GROUPS):
         report = json.loads((root / f"{group}-resources.json").read_bytes())
         mounted.update(report["image_candidates"])
         if group in MONSTER_GROUPS:

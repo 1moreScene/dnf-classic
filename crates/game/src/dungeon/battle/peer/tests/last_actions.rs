@@ -318,3 +318,122 @@ fn last_actions_auto_removal() -> Result<()> {
     }
     Ok(())
 }
+
+/// 斯卡萨出生于左侧，静止期间保留构造的朝向，身体、攻击与附层共用此值。
+#[test]
+fn last_actions_scasa_facing() -> Result<()> {
+    let (pvf, room, mut battle, _) = placement_fixture(9310, 0, 60)?;
+    battle.install_control(11, None, 0);
+    let mut local = actor(&pvf, 11, [410, 284, 0])?;
+    assert_eq!(battle.monsters[0].info.monster_index, 61456);
+    assert!(battle.monsters[0].right);
+    for now in [0, 50, 100, 300] {
+        battle.update(&mut local, &room.collision, now, &[])?;
+        assert!(battle.monsters[0].right);
+    }
+    Ok(())
+}
+
+/// 门前房间中固定摆放和蛋孵出的幼龙都要走死亡动画，提前打碎蛋不会孵化。
+#[test]
+fn last_actions_scasa_egg() -> Result<()> {
+    let (pvf, room, mut battle, _) = placement_fixture(9309, 0, 55)?;
+    battle.install_control(11, None, 0);
+    let mut local = actor(&pvf, 11, [410, 284, 0])?;
+    let map = &room.collision;
+    let mut world = ObjectWorld::default();
+    let egg = Arc::new(ObjectDefinition::load(&pvf, 8144)?);
+    for (uid, pos) in [(23, [322, 401, 0]), (24, [371, 452, 0])] {
+        world.create_stationary(egg.clone(), pos, true, 0, 0, (MAP_OBJECT_NETWORK, Some(uid)))?;
+    }
+    let hp = world.instances[1].candidate().hp.unwrap();
+    world.instances[1].damage(hp, true, 0)?;
+    for now in [0, 100, 4999, 5000, 5010, 5020, 5100, 5600] {
+        world.advance(now, [0; 3], true)?;
+        battle.resolve_map_last_actions(&pvf, map, &mut world, &mut local, now)?;
+        if now < 5000 {
+            assert_eq!(battle.monsters.len(), 1);
+        }
+    }
+    assert_eq!(battle.monsters.len(), 2);
+    assert!(world.directed.is_empty());
+    let baby = &battle.monsters[1];
+    assert_eq!(baby.source(), Some([MAP_OBJECT_NETWORK, 23]));
+    assert_eq!(baby.position()[..2], [322, 401]);
+    assert_eq!((baby.info.monster_level, baby.team()), (55, 100));
+    for m in &mut battle.monsters {
+        assert_eq!(m.info.monster_index, 61455);
+        m.die()?;
+    }
+    for now in [5600, 5700, 5900, 6100] {
+        battle.update(&mut local, map, now, &[])?;
+    }
+    assert!(battle.monsters.iter().all(|m| !m.visible()));
+    Ok(())
+}
+
+/// 远端按 05 当前动作复核 16。普通行为即使晚到也不能生成第二只幼龙。
+#[test]
+fn last_actions_scasa_peer() -> Result<()> {
+    use dnf_protocol::peer::{SET_STATE, SetStatePacket};
+    let (pvf, room, mut host, group) = placement_fixture(9309, 0, 55)?;
+    let (_, _, mut peer, _) = placement_fixture(9309, 0, 55)?;
+    host.install_control(11, Some(group), 0);
+    peer.install_control(22, Some(group), 0);
+    let mut local = actor(&pvf, 11, [410, 284, 0])?;
+    let mut remote = actor(&pvf, 22, [430, 290, 0])?;
+    let map = &room.collision;
+    let mut world = ObjectWorld::default();
+    let mut replica = ObjectWorld::default();
+    let egg = Arc::new(ObjectDefinition::load(&pvf, 8144)?);
+    for (objects, other) in [(&mut world, false), (&mut replica, true)] {
+        objects.install_map_control(Arc::from([]), other);
+        objects.create_stationary(egg.clone(), [322, 401, 0], true, 0, 0, (MAP_OBJECT_NETWORK, Some(23)))?;
+    }
+    let mut received = 0;
+    for now in [0, 4999, 5000, 5010, 5020, 5100] {
+        world.advance(now, [0; 3], true)?;
+        host.resolve_map_last_actions(&pvf, map, &mut world, &mut local, now)?;
+        let mut out = world.take_messages();
+        host.collect_peer([0x111, 11], [0; 2], now, &mut out)?;
+        let mut late = vec![];
+        for msg in out {
+            match msg.opcode {
+                SET_STATE => {
+                    let p = SetStatePacket::decode_body(&msg.body)?;
+                    if p.network_id == MAP_OBJECT_NETWORK {
+                        replica.receive_object_state(&p, now)?;
+                    }
+                }
+                DO_BEHAVIOR => {
+                    let p = BehaviorPacket::decode_body(&msg.body)?;
+                    if p.action[0] == 0 {
+                        peer.receive_map_behavior(&mut replica, &p, now)?;
+                    } else {
+                        late.push(p);
+                    }
+                }
+                SUMMON_MONSTER => {
+                    let p = SummonPacket::decode_body(&msg.body)?;
+                    let mut wrong = p.clone();
+                    wrong.monsters[0].level += 1;
+                    assert!(!peer.receive_map_summon(&pvf, map, &local, &mut replica, wrong, now)?);
+                    assert!(peer.receive_map_summon(&pvf, map, &local, &mut replica, p.clone(), now)?);
+                    assert!(!peer.receive_map_summon(&pvf, map, &local, &mut replica, p, now)?);
+                    received += 1;
+                }
+                _ => {}
+            }
+        }
+        for p in late {
+            peer.receive_map_behavior(&mut replica, &p, now)?;
+        }
+        replica.advance(now, [0; 3], true)?;
+        peer.resolve_map_last_actions(&pvf, map, &mut replica, &mut remote, now)?;
+        assert!(replica.directed.is_empty());
+    }
+    assert_eq!(received, 1);
+    assert_eq!(peer.monsters.len(), 2);
+    assert_eq!(host.monsters[1].identity(), peer.monsters[1].identity());
+    Ok(())
+}

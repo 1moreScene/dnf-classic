@@ -107,15 +107,16 @@ impl Battle {
                 }
             }
             for m in &mut self.monsters {
-                if m.is_map_monster()
-                    && m.hostile
+                // 51D2C7 按队伍筛选，510BE8 创建的敌方召唤物也有 211h 类型位。
+                if m.team() == 100
                     && !m.map_boss()
                     && m.hp > 0
                     && !m.acknowledged
-                    && m.master() == Some(self.roster.local)
                 {
-                    m.die()?;
-                    m.killer = Some(u16::MAX);
+                    m.control.pending_sweep = true;
+                    if m.master() == Some(self.roster.local) {
+                        m.finish_boss_sweep()?;
+                    }
                 }
             }
         }
@@ -124,6 +125,19 @@ impl Battle {
 }
 
 impl Monster {
+    /// 51D2E8 先标记，51D46B 再查控制权。交接期间收到的清场在首次接管时执行。
+    pub(super) fn finish_boss_sweep(&mut self) -> Result<()> {
+        if self.control.pending_sweep && self.hp > 0 && !self.acknowledged {
+            self.die()?;
+            // 只有地图登记对象上报频道 42，召唤物仍由 finish_summons 发 17。
+            if self.is_map_monster() {
+                self.killer = Some(u16::MAX);
+            }
+        }
+        self.control.pending_sweep = false;
+        Ok(())
+    }
+
     /// 当前普通 MAP 的领主判断与房间生成、频道登记共用类型三。
     pub fn map_boss(&self) -> bool {
         self.is_map_monster() && self.hostile && self.info.monster_type == 3

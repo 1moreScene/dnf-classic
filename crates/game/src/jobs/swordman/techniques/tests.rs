@@ -2337,3 +2337,42 @@ fn swordman_charge_crash_input() -> Result<()> {
     }
     Ok(())
 }
+
+/// 79CAFD 仅太刀首击就启用刀光，其余武器从连斩开始挂接。换动作时收掉上一段。
+#[test]
+fn mastery_actions_jump_light() -> Result<()> {
+    use crate::character::movement::MovementDirection;
+    let a = Archive::open(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
+        &KeyMaterial::default(),
+    )?;
+    for kind in [ShortSword, Katana, Blunt, GreatSword, LightSword] {
+        for local in [true, false] {
+            let mut p = player(&a, kind, if kind == Katana { 7 } else { 2 })?;
+            p.runtime.controlling = local;
+            p.runtime.resources.facing = if local { MovementDirection::Right } else { MovementDirection::Left };
+            p.runtime.physics.axes[2].position = 180.;
+            let lights = |p: &PlayerCharacter| {
+                p.effects.animations.iter()
+                    .filter(|e| e.attached && e.path.contains("jumpchainattack") && e.path.contains("_effect"))
+                    .map(|e| e.layer)
+                    .collect::<BTreeSet<_>>()
+            };
+            for args in [&[][..], &[17, 0], &[17, 1]] {
+                enter(&mut p, Action::JumpAttack, args)?;
+                assert!(lights(&p).is_empty());
+                p.runtime.resources.motions.seek_frame(2, 0)?;
+                p.update(0, &BTreeSet::new(), None)?;
+                let expected = match (kind, args.is_empty()) {
+                    (Katana, false) => BTreeSet::from([2, 3]),
+                    (Katana, true) | (_, false) => BTreeSet::from([2]),
+                    _ => BTreeSet::new(),
+                };
+                assert_eq!(lights(&p), expected, "{kind:?} {local} {args:?}");
+            }
+            enter(&mut p, Action::Standing, &[])?;
+            assert!(lights(&p).is_empty());
+        }
+    }
+    Ok(())
+}

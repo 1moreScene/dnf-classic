@@ -433,6 +433,7 @@ impl Battle {
         if self.summons.delivered_map_actions.contains(&packet.source) {
             return Ok(false);
         }
+        self.register_map_custom(world, packet.source)?;
         if let Some((me, def)) = world.removed_action(packet.source)
             && let Some(source) = last_action::Source::load(self.host_actor(), me, def)?
         {

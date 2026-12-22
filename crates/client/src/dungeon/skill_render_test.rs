@@ -830,3 +830,59 @@ fn berserker_column_frames() -> Result<()> {
     assert!(active.player.particles.particles.is_empty());
     Ok(())
 }
+
+/// 左右两向用实际场景逐帧比较局部重绘和全帧，再卸下刀光检查它确实改变可见像素。
+#[test]
+fn swordman_render_jump_chain() -> Result<()> {
+    use dnf_game::jobs::player::PlayerCharacter;
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    assets.mount_swordman()?;
+    let mut font = Font::new(assets.font()?)?;
+    let (mut room, mut active) = meteor_test::setup(&mut assets, 0)?;
+    let [x, y] = room.world.ground_position([320, 340]);
+    for kind in [0, 1, 2, 3, 5] {
+        for facing in [MovementDirection::Right, MovementDirection::Left] {
+            let mut p = PlayerCharacter::load_job(&assets.pvf, 0, [x as f32, y as f32, 120.], kind, 0, 60, 1)?;
+            p.install_skills(&assets.pvf, &[[17, 1], [27, 1], [13, 7]])?;
+            p.runtime.resources.facing = facing;
+            let mut ch = room.view.character.clone();
+            ch.level = 60;
+            ch.growth = 0x11;
+            room.view = ActorView::prepare(&mut assets, &mut p, ch)?;
+            active.player = p;
+            let mut retained = Canvas::new(640, 480)?;
+            for (state, arguments) in [
+                (CharacterState::JumpAttack, vec![]),
+                (CharacterState::JumpAttack, vec![17, 0]),
+                (CharacterState::Standing, vec![]),
+            ] {
+                let actor = &mut active.player;
+                let chain = !arguments.is_empty();
+                actor.receive_state(&StateRequest { state, arguments, priority: 1, sent: true })?;
+                if chain {
+                    actor.runtime.resources.motions.seek_frame(2, 0)?;
+                }
+                actor.update(0, &Default::default(), None)?;
+                let mut scene = room.scene(&mut assets, &mut font, &active)?;
+                retained.begin_frame();
+                scene.render_frame(&mut assets, &mut font, &mut retained)?;
+                retained.finish_frame();
+                let mut full = Canvas::new(640, 480)?;
+                scene.render(&mut assets, &mut font, &mut full)?;
+                assert!(full.pixels == retained.pixels, "redraw {kind} {facing:?}");
+                if chain {
+                    for e in &mut active.player.effects.animations {
+                        if e.path.contains("jumpchainattack") && e.path.contains("_effect") {
+                            e.attached = false;
+                        }
+                    }
+                    let mut base = Canvas::new(640, 480)?;
+                    room.scene(&mut assets, &mut font, &active)?.render(&mut assets, &mut font, &mut base)?;
+                    assert!(base.pixels != full.pixels, "missing blade light {kind} {facing:?}");
+                }
+            }
+        }
+    }
+    Ok(())
+}

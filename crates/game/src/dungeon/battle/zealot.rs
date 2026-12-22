@@ -365,12 +365,11 @@ impl Monster {
         point
     }
 
-    /// 选取本次方向对应的落点，保持原先靠近边界和攻击范围时的停轴规则。
+    /// 选取本次方向对应的落点，保留边界判断，随后共用 505E20 的寻路方向。
     fn native_point(
-        &self, map: &CNRDMap, target: [i32; 3], mode: u8, mut roll: impl FnMut() -> u32,
+        &mut self, map: &CNRDMap, target: [i32; 3], mode: u8, mut roll: impl FnMut() -> u32,
     ) -> [i32; 3] {
         let [x, y, _] = self.position();
-        let mut point = target;
         if mode == 4 {
             if roll() % 100 >= 80 {
                 return self.position();
@@ -381,17 +380,7 @@ impl Monster {
                 return [x.clamp(80, edge.max(80)), y, 0];
             }
         }
-        // 505E20 先用原表首行的 +28、+48、+58 乘 D2B018，再分别计算两轴。
-        if let Some(k) = self.data.attack_kinds.first() {
-            if (x - target[0]).abs() as f32 <= k.ranges[0][0] as f32 * 0.75 {
-                point[0] = x;
-            }
-            let side = if y > target[1] { 2 } else { 3 };
-            if (y - target[1]).abs() as f32 <= k.ranges[side][0] as f32 * 0.75 {
-                point[1] = y;
-            }
-        }
-        point
+        self.approach_point(map, target)
     }
 }
 impl Battle {

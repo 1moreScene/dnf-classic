@@ -1,13 +1,68 @@
 """用本地客户端的三条难度路径和两个速度读取函数核对怪物属性。"""
 from unicorn.x86_const import UC_X86_REG_EBP, UC_X86_REG_EBX, UC_X86_REG_ESI, UC_X86_REG_EDI
 import struct
+import subprocess
 from test_monster_health import OriginalHealth
-from test_dungeon import Archive, PVF
+from test_dungeon import Archive, PVF, ROOT
 import unittest
 
 
 class MonsterSpeeds(unittest.TestCase):
     """保留原来的运算顺序和属性写回，独立检查 DGN 覆盖与无等级表分支。"""
+
+    def test_approach_axes(self):
+        """先捕获 505FE4 的初始方向，再执行完整 505E20 核对寻路后的两轴输出。"""
+        from unicorn.x86_const import UC_X86_REG_ECX
+        u = OriginalHealth()
+        base = u.stack + 0x800
+        u.write(u.table + 0x98, u.tmp + 0x200, u.tmp + 0x210)
+        u.cpu.mem_write(u.tmp + 0x200, bytes.fromhex('8b4104 c3'))
+        u.cpu.mem_write(u.tmp + 0x210, bytes.fromhex('8b4108 c3'))
+        u.write(u.obj + 0x2430, u.arr)
+        u.write(u.obj + 0x2610, u.rows, u.rows + 96)
+        for offset, width in ((0x28, 40), (0x48, 12), (0x58, 16)):
+            u.field(u.rows + offset, width)
+        u.write(base + 8, u.tmp + 0x80, u.tmp + 0x84)
+        for dx, dy, expected in ((-31, -10, (0, 2)), (-30, -9, (4, 4)), (30, 12, (4, 4)),
+                                 (31, 13, (1, 3)), (31, 0, (1, 4)), (0, -10, (4, 2))):
+            u.write(u.arr, u.table, 500 + dx, 100 + dy)
+            u.cpu.reg_write(UC_X86_REG_EBP, base)
+            u.cpu.reg_write(UC_X86_REG_ESI, u.obj)
+            u.cpu.reg_write(UC_X86_REG_ECX, u.arr)
+            u.execute(0x505e67, 0x505fe4)
+            self.assertEqual((u.read(u.tmp + 0x80), u.read(u.tmp + 0x84)), expected)
+
+        # 再跑完整 505E20。提供空白地图、地面队伍 100，跳过混乱反向，保留原距离和寻路。
+        u.write(0xfb5c18 + 0x10088, 64, 32, u.tmp + 0x1000)
+        u.write(u.table + 8, 0x408580)
+        u.write(u.table + 0x1d0, u.tmp + 0x300)
+        u.write(u.table + 0x214, u.tmp + 0x310)
+        u.cpu.mem_write(u.tmp + 0x300, bytes.fromhex('b864000000 c3'))
+        u.cpu.mem_write(u.tmp + 0x310, bytes.fromhex('31c0 c3'))
+        u.cpu.mem_write(0x4fb700, bytes.fromhex('31c0 c20400'))
+        for x, tx, ty, keep, expected in (
+                (500, 511, 180, -1, (4, 4)), (500, 512, 180, -1, (1, 4)),
+                (527, 512, 180, -1, (4, 4)), (528, 512, 180, -1, (0, 4)),
+                (500, 500, 179, -1, (4, 2)), (500, 500, 191, -1, (4, 4)),
+                (500, 500, 192, -1, (4, 3)), (500, 512, 180, 40, (0, 4)),
+                (500, 556, 180, 40, (0, 4)), (500, 557, 180, 40, (4, 4)),
+                (500, 444, 180, 40, (1, 4)), (500, 443, 180, 40, (4, 4))):
+            u.write(u.obj + 4, x, 180)
+            u.write(u.obj + 0x25fc, keep)
+            u.write(u.obj + 0x28fc, *[-1] * 6)
+            u.write(u.arr, u.table, tx, ty)
+            u.call(0x505e20, u.obj, u.tmp + 0x80, u.tmp + 0x84)
+            self.assertEqual((u.read(u.tmp + 0x80), u.read(u.tmp + 0x84)), expected)
+
+    def test_battle_actions(self):
+        """联查移动、攻击槽、召唤物的阵营、控制权和通关门。"""
+        cases = ('equipment_summon_party', 'monster_attack_catalog', 'ai_map_peer',
+                 'last_boss_sweep', 'goblin_same_millisecond_walk', 'monster_approach_path')
+        result = subprocess.run(
+            ['cargo', 'test', '--offline', '--locked', '-p', 'dnf-game', '--lib', '--', *cases],
+            cwd=ROOT, check=True, text=True, stdout=subprocess.PIPE)
+        for name in cases:
+            self.assertIn(f'::{name} ... ok', result.stdout)
 
     def test_goblin_ground_motion(self):
         """使用实际 MOB 和 ANI，执行原速度方向、站立动作切换及动画倍率提交。"""

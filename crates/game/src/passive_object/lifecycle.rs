@@ -127,6 +127,14 @@ impl PassiveObject {
         ));
         Ok(())
     }
+    /// 仅返回实例已经切入的自定义动作，不能用尚未进入的槽位确认地图召唤。
+    pub(crate) fn custom_program(&self) -> Option<&Program> {
+        let ActionTarget::Custom(_) = self.action else {
+            return None;
+        };
+        self.definition.action(self.action)?.program.as_ref()
+    }
+
     /// 4AC9B8 安装的基本动作和自定义动作使用不同的动作类别。
     pub fn action_pair(&self) -> Result<[u16; 2]> {
         Ok(match self.action {

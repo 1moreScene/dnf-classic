@@ -5,7 +5,7 @@ use crate::character::state::CharacterState;
 
 #[derive(Default)]
 pub(in crate::dungeon::battle) struct Route {
-    path: super::path::Path,
+    path: super::super::path::Path,
     next: i32,
     roam_until: i32,
     point: Option<[i32; 2]>,

@@ -29,3 +29,9 @@
 - 运行 `PYTHONPATH=tools:tests .venv/bin/python -m unittest test_last_action test_revival_actors test_avengers test_city_hall test_monster_death`。原指令测试替换分配、文件读取和世界接口，核对原分派、参数和标志读写。Rust 测试覆盖全部 44 个有非空末动作的 MOB 的装载、上述五张 MAP 的普通摆放、死亡和移除、双端重复投递、乱序以及离屏像素。7104 的整房用例击杀六只 61000 后，让 56801 自行选招和施法。测试房间使用真实 MAP 和构造的频道记录。
 - 用 `tools/death_action_resources.py` 从原客户端增量打包。新增 76 份 IMG、1370 帧和 74 份 WAV，测试逐项比对原包内容并解码图像帧。原 PVF 中 56106 的末动作主体 `monster/newmonsters/heaven/vulcherspecialforce/animation/motorcycle/die.ani` 缺失，不补造动画。原音频表未找到 CALWB_HIT_01、MEGAIRA_ATK_02、MEGAIRA_DIE、R_MUMMY_SKILL、TREBUCHET，另有 MEGAIRA_ATK_01 对应多条记录，未猜选。以上声音属于关联动作的扫描范围。
 - 本次对召唤路径逐条核验。其余末动作的专用效果未逐一实机验收。没有证据表明三名骑士同时死亡会撤销倒计时，因此留在同一房间时各物件继续计时。未更改异界副本入场、跨房保存或服务端通关规则。未运行原版客户端或真人组队对照。
+
+## 斯卡萨之巢的龙蛋
+
+门前房间 `map/scasalair/h2(1,0).map`（9309）同时摆放 61455 和 8144，领主房间 9310 也有 8144。后者在 `ScasaEgg_Active.act` 计时 5000 毫秒后进入自定义动作 0。`ScasaEgg_DestroyBaby.act` 第 0 帧按当前位置、等级 55、队伍 100、无召唤阵创建 61455。第 11 帧创建 8146 并销毁蛋。提前破坏的末动作只产生液体。
+
+自定义动作和独立末动作都经 `AEBD44…AEC1B1 → 4FAB70` 创建，`945597 → 7C22C0` 接收后进入怪物登记。项目按当前自定义动作的固定召唤声明和销毁行为核对来源，沿用地图实例号及 16，避免同一条指令再创建角色召唤物。幼龙使用 MOB 的死亡表现与 `50F483 → 50E979` 的死亡时钟，孵化的实例按召唤怪物回收。房间测试覆盖提前破坏、正常孵化、两种来源死亡、错误等级、重复 16 与晚到的 33。未实机录制原版房间。

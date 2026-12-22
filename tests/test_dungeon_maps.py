@@ -276,7 +276,12 @@ class OrdinaryMaps(unittest.TestCase):
                     if name:
                         needed[name if name.startswith('sprite/') else 'sprite/' + name].add(number)
         key = filename_key(ROOT / 'raw-exe/DNF.exe')
-        for group in ('dungeon-monster-actions', 'dungeon-monsters', 'dungeon-summons', 'dungeon',
+        common = ('mastery', 'illusion', 'hundredsword')
+        for group in common:
+            shared = json.loads((root / f'{group}-resources.json').read_bytes())['image_candidates']
+            self.assertTrue(needed.keys() & shared.keys())
+            self.assertTrue(report['image_candidates'].keys().isdisjoint(shared))
+        for group in (*common, 'dungeon-monster-actions', 'dungeon-monsters', 'dungeon-summons', 'dungeon',
                       'dungeon-maps', 'town', 'town-area', 'town-object', 'town-player', 'game-ui', 'ui', 'job'):
             manifest = json.loads((root / f'{group}-resources.json').read_bytes())
             if needed.keys().isdisjoint(manifest['image_candidates']):

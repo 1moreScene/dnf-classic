@@ -365,9 +365,9 @@ impl ObjectDefinition {
         self.basic.program.iter().flat_map(|p| p.declarations())
     }
 
-    /// 只有行为、没有触发器的 ACT 需要收到外部行为请求。
-    pub(crate) fn external_only(&self) -> bool {
-        self.basic.program.as_ref().is_some_and(Program::external_only)
+    /// 独立末动作的召唤声明取基础 ACT。
+    pub(crate) fn basic_program(&self) -> Option<&Program> {
+        self.basic.program.as_ref()
     }
 
     /// 只识别由 4B0C20 创建的独立动作，避免把普通 MAP 机关当作死亡来源。

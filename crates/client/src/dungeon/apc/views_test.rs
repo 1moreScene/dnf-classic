@@ -173,6 +173,15 @@ fn ai_map_views() -> Result<()> {
     Ok(())
 }
 
+/// 从地图与 AIC 登记表共同选取可加载的敌方 APC。
+fn hostile_apc_index(assets: &Assets, maps: &MapCatalog) -> Result<i32> {
+    let paths = dnf_pvf::appearance::numbered_paths(&assets.pvf.read("aicharacter/aicharacter.lst")?)?;
+    maps.maps.values().flat_map(|e| &e.map.dungeon.ai_characters)
+        .find(|a| a.team == "[monster]" && paths.contains_key(&(a.index as u32)))
+        .map(|a| a.index)
+        .context("no hostile APC")
+}
+
 /// 实际本机普攻选中敌方 APC，校验角色域身份、血量、头像与死亡闪烁。
 #[test]
 #[ignore]
@@ -182,10 +191,7 @@ fn consumable_summons_enemy_gauge() -> Result<()> {
     let (mut scene, mut active) = meteor_test::setup(&mut assets, 0)?;
     let maps = MapCatalog::load(&assets.pvf)?;
     scene.entry.release_loading()?;
-    let paths = dnf_pvf::appearance::numbered_paths(&assets.pvf.read("aicharacter/aicharacter.lst")?)?;
-    let index = maps.maps.values().flat_map(|e| &e.map.dungeon.ai_characters)
-        .find(|a| a.team == "[monster]" && paths.contains_key(&(a.index as u32)))
-        .context("no hostile APC")?.index;
+    let index = hostile_apc_index(&assets, &maps)?;
     scene.fixture_apc(&mut assets, &maps, index, 0)?;
     let [x, y, _] = active.player.runtime.position();
     let a = &mut scene.combat.battle.apcs[0];
@@ -229,5 +235,88 @@ fn consumable_summons_enemy_gauge() -> Result<()> {
     scene.combat.battle.apcs[0].player.runtime.assign_hp(0, true);
     scene.combat.update_gauge(&assets, 100)?;
     assert_eq!(scene.combat.gauge.as_ref().unwrap().inspect()["dead"], true);
+    Ok(())
+}
+
+/// 由试探帧和 APC 受击框确定最远接触位置，验证空挥、不可抓取、命中和释放。
+#[test]
+fn swordman_vane_apc() -> Result<()> {
+    use dnf_game::character::{
+        StateRequest, movement::MovementDirection, runtime_resources::ActionOutput,
+        state::CharacterState,
+    };
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    let (mut scene, mut active) = equipment::tests::party_room(&mut assets, 9, 0)?;
+    let maps = MapCatalog::load(&assets.pvf)?;
+    scene.combat.battle.monsters.clear();
+    let index = hostile_apc_index(&assets, &maps)?;
+    active.player.install_skills(&assets.pvf, &[[58, 1]])?;
+    let state = CharacterState::JobSpecific(32);
+    let mut now = 100;
+    for (outside, immune, stuck) in [
+        (true, false, false), (false, true, false), (false, false, true), (false, false, false),
+    ] {
+        scene.combat.battle.apcs.clear();
+        scene.combat.apc_views.clear();
+        scene.fixture_apc(&mut assets, &maps, index, now)?;
+        let a = &mut scene.combat.battle.apcs[0];
+        let id = a.identity();
+        let target = &mut a.player.runtime;
+        target.resources.facing = MovementDirection::Right;
+        target.resources.motions.advance(now)?;
+        target.queue.enabled = !immune;
+        let left = target.resources.motions.current_frame().unwrap().damage_boxes.iter()
+            .map(|b| b[0]).min().unwrap();
+        let p = &mut active.player;
+        p.runtime.resources.facing = MovementDirection::Right;
+        p.receive_state(&StateRequest { state, arguments: vec![0], priority: 0, sent: true })?;
+        let motions = &mut p.runtime.resources.motions;
+        motions.attack.stuck = if stuck { 200. } else { -100. };
+        let mut reach = None;
+        for frame in 0..motions.current().unwrap().1.clip.frames.len() {
+            motions.seek_frame(frame.try_into()?, now)?;
+            motions.advance(now)?;
+            for [x, _, _, w, _, _] in motions.current_attack_boxes() {
+                reach = Some(reach.unwrap_or(i32::MIN).max(x + w));
+            }
+        }
+        motions.seek_frame(0, now)?;
+        let [x, y, _] = p.runtime.position();
+        target.physics.axes[0].position = (x + reach.unwrap() - left + i32::from(outside)) as f32;
+        target.physics.axes[1].position = y as f32;
+        target.physics.axes[2].position = 0.;
+        let success = !(outside || immune || stuck);
+        let mut lifted = false;
+        let mut smash = false;
+        let mut wind = false;
+        let mut directs = 0;
+        for _ in 0..250 {
+            now += 10;
+            active.player.update(now, &Default::default(), None)?;
+            active.player.apply_before_collisions(None)?;
+            scene.attack_apcs(&mut active, now)?;
+            let packets = scene.combat.battle.hits.drain(..)
+                .filter(|hit| Some(hit.attacker) == active.player.runtime.network_identity && hit.target == id)
+                .count();
+            let a = &mut scene.combat.battle.apcs[0];
+            let p = &mut active.player;
+            if let Some(key) = p.grab_target() {
+                assert!(success);
+                assert_eq!(key, u32::from(id[0]) << 16 | u32::from(id[1]));
+                directs += packets;
+            }
+            let t = &a.player.runtime;
+            lifted |= t.action.state == CharacterState::Down && t.position()[2] > 0;
+            smash |= p.runtime.resources.drain_outputs().iter().any(|o|
+                matches!(o, ActionOutput::SoundResource(tag) if tag == "SM_YEOLPA_DOWN"));
+            wind |= p.objects.instances.iter().any(|o| o.definition.index == 20022);
+            if p.runtime.action.state != state { break; }
+        }
+        assert_eq!(active.player.runtime.action.state, CharacterState::Standing);
+        assert_eq!(scene.combat.battle.apcs[0].last_hit.is_some(), !outside);
+        assert_eq!((lifted, smash, wind, directs), (success, success, success, if success { 2 } else { 0 }));
+        assert_ne!(scene.combat.battle.apcs[0].player.runtime.action.state, CharacterState::Down);
+    }
     Ok(())
 }

@@ -3,7 +3,6 @@ use super::*;
 mod creation;
 mod items;
 pub(super) mod movement;
-mod path;
 mod reaction;
 mod room;
 mod speech;
@@ -332,6 +331,7 @@ mod tests {
         assert!(!peer.receive_object(11, packet(), &room.collision)?);
         let mut target = PlayerCharacter::load_initial(&pvf, row.position.map(|v| v as f32), 0, 0)?;
         target.runtime.network_identity = Some([0x111, 22]);
+        assert_eq!((peer.monsters[0].team(), peer.monsters[0].master()), (100, None));
         let rules = DamageRules::load(&pvf)?;
         target.runtime.resources.motions.attack.absolute_damage = 100;
         let mut hit = HitPacket {
@@ -380,8 +380,19 @@ mod tests {
         assert_eq!(deaths.len(), 1);
         assert_eq!(deaths[0].1, 22);
         assert!(!peer.open());
+        let uid = peer.apcs[0].info.monster_unique_id;
+        peer.boss_checked(uid, false)?;
         peer.apcs[0].acknowledged = true;
+        assert!(peer.monsters[0].hp > 0 && !peer.open());
+        peer.boss_checked(uid, true)?;
+        assert!(peer.monsters[0].hp > 0 && !peer.open());
+        // 先收到 127，下一拍再分配 61342。控制端清掉召唤物，不追加频道死亡记录。
+        assert!(peer.update(&mut target, &room.collision, 5000, &[])?.is_empty());
+        assert_eq!(peer.monsters[0].master(), Some(22));
+        assert_eq!((peer.monsters[0].hp, peer.monsters[0].killer), (0, None));
         assert!(peer.open());
+        assert!(peer.update(&mut target, &room.collision, 10000, &[])?.is_empty());
+        assert!(peer.monsters.is_empty() && peer.open());
         Ok(())
     }
 
@@ -1048,6 +1059,18 @@ impl Apc {
     pub fn identity(&self) -> [u16; 2] {
         [0x111, self.info.monster_unique_id]
     }
+    /// 79772B、5C5110 按 +48 组合身份绑定角色，状态九和释放通知由 APC 控制端发出。
+    pub fn sync_grab(
+        &mut self,
+        source: &mut PlayerCharacter,
+        map: &CNRDMap,
+        network: bool,
+    ) -> Result<Option<crate::collision::CollisionBox>> {
+        let [domain, uid] = self.identity();
+        let key = u32::from(domain) << 16 | u32::from(uid);
+        source.sync_swordman_grab(&mut self.player, key, map, network.then_some(&mut self.outgoing))
+    }
+
     /// 参考服仅把队伍 100 计入存活表。
     pub fn hostile(&self) -> bool {
         self.team == 100

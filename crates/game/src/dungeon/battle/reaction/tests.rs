@@ -185,6 +185,7 @@ fn monster_attack_catalog() -> Result<()> {
     let mut seen = BTreeSet::new();
     let (mut checked, mut enabled, mut dark_slots) = (0, 0, 0);
     let mut dark = BTreeSet::new();
+    let mut hall_slots = Vec::new();
     for (map, (difficulty, monsters)) in rooms {
         let entry = &maps.maps[&map];
         for info in monsters {
@@ -210,6 +211,10 @@ fn monster_attack_catalog() -> Result<()> {
             target.position[2] = 0;
             m.control.target = Some(target.key);
             for (i, s) in data.skills.iter().enumerate() {
+                // 市政厅用攻击动作释放盗匪，不需要近战 ATK。
+                if m.hall().is_some() {
+                    hall_slots.push((index, s.index, s.enabled, s.attack.is_some()));
+                }
                 checked += 1;
                 enabled += usize::from(s.enabled);
                 if matches!(index, 12 | 210..=212 | 5002 | 5004 | 50000 | 50001 | 50004) {
@@ -314,7 +319,8 @@ fn monster_attack_catalog() -> Result<()> {
             }
         }
     }
-    assert_eq!((seen.len(), checked, enabled), (236, 658, 605));
+    assert_eq!(hall_slots, [(1093, 0, true, false)]);
+    assert_eq!((seen.len(), checked, enabled), (236, 659, 606));
     assert_eq!((dark.len(), dark_slots), (9, 26));
     Ok(())
 }

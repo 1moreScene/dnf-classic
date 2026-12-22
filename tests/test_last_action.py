@@ -28,6 +28,48 @@ class LastAction(unittest.TestCase):
         for table in (0xd23c2c, 0xd4cb04):
             self.assertEqual(m.read(table + 0x2dc), 0x4fab70)
 
+    def test_pathgate_attachments(self):
+        """执行原版通道更新和附件分派，清房、孵化、再清房时只切换一次开关动画。"""
+        m = PassiveActionMachine()
+        gate, world, entries = m.obj, m.custom, m.slots
+        table = m.read(0x5EEBE1)
+        self.assertEqual(table, 0xD4FC14)
+        self.assertEqual(m.read(table + 0x194), 0x622390)
+        m.write(gate, table)
+        m.write(gate + 0xD4, world)
+        m.call(0x622230, gate)
+        m.write(gate + 0x884, entries, entries + 24)
+        m.write(entries, 100, 0, 101, 1, 102, 2)
+        # 直接读取世界标志，隔离通用对象更新、动画重置、绘制附件和开门后的界面回调。
+        m.cpu.mem_write(0x402180, bytes.fromhex("8b01 c3"))
+        m.stub(0x4AAE90, 0)
+        m.stub(0xAD9BC0, 1)
+        attach, detach = m.read(table + 0x104), m.read(table + 0x108)
+        m.stub(attach, 10, 2)
+        m.stub(detach, 1, 1)
+        m.skip(0x622335, 0x622371)
+        for busy, changes in [(1, []), (0, [[101], [2, 102]]), (0, []),
+                              (1, [[1, 101], [102]]), (1, []), (0, [[101], [2, 102]])]:
+            m.write(world + 0x12C, busy)
+            m.log.clear()
+            m.call(0x622390, gate)
+            self.assertEqual(m.read(gate + 0x87D) & 255, 1 - busy)
+            self.assertEqual([args for pc, _, args in m.log if pc in (attach, detach)], changes)
+
+    def test_initial_facing(self):
+        """执行 522430 里的初值写入和 4A5DB0 的实例朝向读取，隔离外部运动指针。"""
+        from unicorn.x86_const import UC_X86_REG_EAX
+        m = PassiveActionMachine()
+        m.write(m.obj + 0xc8, m.custom)
+        m.write(m.custom, 0)
+        m.cpu.reg_write(UC_X86_REG_ECX, m.custom)
+        m.run(0x522449, 0x52244e)
+        m.run(0x522512, 0x522515)
+        m.cpu.reg_write(UC_X86_REG_ECX, m.obj)
+        self.assertEqual(m.read(0xdf48a4 + 0xcc), 0x4a5db0)
+        m.run(0x4a5db0, 0x4a5dc5)
+        self.assertEqual(m.cpu.reg_read(UC_X86_REG_EAX), 1)
+
     def test_registration(self):
         """从状态比较或物件离场副本确认开始，核对 ACT 构造、21h 来源、位置和朝向。"""
         for mob, category in ((True, 0), (True, 3), (True, 8), (False, 0)):

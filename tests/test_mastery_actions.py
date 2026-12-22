@@ -68,6 +68,49 @@ def entries(path, key):
 class MasteryActions(unittest.TestCase):
     """对比实际安装的动作、攻击列，另测完整输入、对象生命周期与收包。"""
 
+    def test_blunt_jump(self):
+        """原版 782170 执行首击后的技能允许判定，精通等级为角色修正后数值。"""
+        import random
+        from test_character_skill_availability import OriginalSkillAvailability, context
+        pvf = Archive.open(ROOT / 'dnf-client/Script.pvf')
+        text = decode(pvf.read('skill/swordman/bluntmastery.skl'))[1]
+        data = list(map(int, text.split('[static data]')[1].split('[/static data]')[0].split()))
+        self.assertEqual(data[2], 5)
+        machine = OriginalSkillAvailability()
+        for kind, mastery, passive, enabled in (
+            (2, 4, 1, True), (2, 5, 1, False), (2, 11, 1, False),
+            (2, 11, 0, True), (1, 11, 1, True),
+        ):
+            c = context(random.Random(0x782170), 6)
+            c['state'].update(jump_phase=1, jump_mode=0, jump_attack_count=1,
+                              jump_attack_limit=1, cancel_requested=False)
+            c['entries'] = list(range(222))
+            c['job'].update(weapon_kind=kind, air_attack_override_active=False)
+            for skill in c['skills']:
+                skill.update(enabled=False, blocked=False, command_enabled=False, level=1)
+            c['skills'][15].update(static_data=data, level=mastery)
+            c['skills'][27]['level'] = passive
+            self.assertEqual(machine.run_availability(c)['skills'][17][1], enabled,
+                             (kind, mastery, passive))
+
+    def test_blunt_impact_object(self):
+        """执行 781D03 的实参压栈，隔离目标坐标接口及 4FA3A0 工厂。"""
+        from unicorn.x86_const import UC_X86_REG_EBX
+        from reference_passive_action import PassiveActionMachine
+        m = PassiveActionMachine()
+        m.write(m.custom, 0xdf48a4)
+        m.stub(m.read(0xdf48a4 + 0x98), 0, result=321)
+        m.stub(m.read(0xdf48a4 + 0x9c), 0, result=234)
+        m.stub(0x4fa3a0, 0, 12)
+        m.write(m.obj + 0x33f8, 651)
+        m.cpu.reg_write(UC_X86_REG_ESP, m.stack)
+        m.cpu.reg_write(UC_X86_REG_EBX, m.obj)
+        m.cpu.reg_write(UC_X86_REG_ESI, m.custom)
+        m.run(0x781d03, 0x781d41)
+        self.assertEqual(m.log[-1][0], 0x4fa3a0)
+        self.assertEqual(m.log[-1][2][:7], [m.obj, 20059, 651, 321, 234, 0, 4])
+        self.assertEqual(m.read(m.obj + 0x33f4) & 255, 1)
+
     def test_ashen_fork_sound(self):
         """从 639DF3 取原字符串参数，隔离执行 4AAE9F 的首次更新和再次更新。"""
         m = OriginalPhysics()
@@ -156,7 +199,8 @@ class MasteryActions(unittest.TestCase):
         alternating = [json.loads(x) for x in re.findall(r'alternate (\[.*?\])', result.stdout)]
         for name in ('mastery_actions_alternate', 'mastery_actions_upper_input',
                      'mastery_actions_upper_gate', 'mastery_actions_great_sword_draw',
-                     'mastery_actions_ashen'):
+                     'mastery_actions_ashen', 'mastery_actions_jump_light', 'mastery_actions_landing',
+                     'mastery_actions_blunt_battle'):
             self.assertIn(name + ' ...', result.stdout)
         for weapon in (0, 1, 2, 3, 5):
             for first in (0, 1):

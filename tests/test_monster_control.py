@@ -125,6 +125,36 @@ class OriginalMaster(OriginalGameWindows):
 class MasterControl(unittest.TestCase):
     """同时复核选人、未变更不发包、角色号及两秒复查。"""
 
+    def test_boss_sweep(self):
+        """执行 51D28C 至 51D483，核对清场队伍、死亡标记及控制端调用。"""
+        from test_monster_health import OriginalHealth
+        from unicorn.x86_const import UC_X86_REG_ECX, UC_X86_REG_EDX
+        u = OriginalHealth()
+        base = u.stack + 0x800
+        u.write(base + 8, 100)
+        u.write(u.world + 0x10, u.arr, u.arr + 4)
+        u.write(u.arr, u.obj)
+        u.write(u.table + 0x1d0, u.tmp + 0x200)
+        u.write(u.table + 0x400, u.tmp + 0x210)
+        u.write(u.table + 0x40c, u.tmp + 0x220)
+        # 对象接口仅提供队伍、已死、控制权，并记录 +40C 调用次数。
+        u.cpu.mem_write(u.tmp + 0x200, bytes.fromhex('8b4104 c3'))
+        u.cpu.mem_write(u.tmp + 0x210, bytes.fromhex('8b4108 c3'))
+        u.cpu.mem_write(u.tmp + 0x220, bytes.fromhex('ff4114 c20c00'))
+        u.cpu.mem_write(0x4a8e70, bytes.fromhex('8b4110 c3'))
+        for team, dead, local, marked, killed in ((0, 0, 1, 0, 0), (101, 0, 1, 0, 0),
+                                                  (100, 1, 1, 0, 0), (100, 0, 0, 1, 0),
+                                                  (100, 0, 1, 1, 1)):
+            u.write(u.obj + 4, team, dead, 0x211, local, 0)
+            u.field(u.obj + 0x2604, 0)
+            for reg, value in ((UC_X86_REG_ECX, u.obj), (UC_X86_REG_EDX, u.table),
+                               (UC_X86_REG_EBX, 0), (UC_X86_REG_ESI, u.world),
+                               (UC_X86_REG_EBP, base)):
+                u.cpu.reg_write(reg, value)
+            u.execute(0x51d28c, 0x51d483)
+            self.assertEqual(u.call(0x402180, u.obj + 0x2604), marked)
+            self.assertEqual(u.read(u.obj + 0x14), killed)
+
     def test_installed_ranges(self):
         """按虚拟地址逐段核对已登记客户端，整文件不同不能单凭版本名推定代码一致。"""
         from exe_disasm import load_pe
