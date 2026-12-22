@@ -2336,7 +2336,7 @@ impl ObjectWorld {
     }
 
     /// 瞬时攻击与持久对象共用编号空间。瞬时攻击仅保留本次通知的标识。
-    pub(crate) fn allocate_id(&mut self) -> Result<u16> {
+    pub fn allocate_id(&mut self) -> Result<u16> {
         // 显式绑定的网络号可能与本机自增号不同。控制端后续绑定预警也使用这个号，需同时避开两者。
         let first = self.next.wrapping_add(1);
         self.next = if first as u16 != u16::MAX

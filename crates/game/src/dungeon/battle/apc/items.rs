@@ -32,7 +32,8 @@ struct Stack {
     recovery: Option<RecoveryItem>,
     restore: Vec<(bool, RecoveryAmount)>,
     changes: Vec<(EquipmentEffect, i32)>,
-    enchantment: Option<(i32, i32)>,
+    enchantment: Option<dnf_pvf::equipment::WeaponPotion>,
+    stats: Option<dnf_pvf::equipment::ItemStats>,
     clear: bool,
     sound: Option<String>,
 }
@@ -101,15 +102,8 @@ impl QuickItems {
                 }
             }
             let mut changes = Vec::new();
-            if let Some(row) = doc.get("[stat change]") {
-                let ms = doc.field("[stat change duration]")?.integer(0)?;
-                let (triples, rest) = row.values.as_chunks::<3>();
-                ensure!(rest.is_empty(), "incomplete item change {id}");
-                for [unit, value, key] in triples {
-                    let change = ChangeStatus::from_parts(key, false, unit == "%", value.parse()?);
-                    changes.push((EquipmentEffect::Stat(change), ms));
-                }
-            }
+            let consumable = stk.consumable.as_deref();
+            let stats = consumable.and_then(|c| c.stats.clone());
             // 595D30、595D79 → 4770B0 → 592350。两项独立的百分比附加属性。
             if id == 6502 {
                 for kind in [11, 10] {
@@ -118,39 +112,15 @@ impl QuickItems {
                     }), 1_800_000));
                 }
             }
-            // 595AE4…595B9D → 5966DB。按同一持续时间挂接 CNEnchantWeapon 和固定元素抗性。
-            let mut sound = doc.get("[use wav]").and_then(|r| r.values.first()).cloned();
-            let mut enchantment = None;
-            if id == 1082 {
-                let duration = 60_000;
-                let element = 2;
-                enchantment = Some((element, duration));
-                changes.push((
-                    EquipmentEffect::Stat(ChangeStatus::from_parts("dark resistance", false, false, 10.)),
-                    duration,
-                ));
-                sound = Some("CHARM_FIRE_USE".into());
-            }
-            if let Some(row) = doc.get("[buff]") {
-                changes.push((
-                    EquipmentEffect::Buff(row.values[0].clone()),
-                    row.integer(1)?,
-                ));
+            let sound = stk.use_wav.clone();
+            let enchantment = consumable.and_then(|c| c.enchant);
+            if stats.is_none() && let Some(row) = doc.get("[buff]") {
+                changes.push((EquipmentEffect::Buff(row.values[0].clone()), row.integer(1)?));
             }
             let clear = doc
                 .get("[active status recovery]")
                 .is_some_and(|r| r.values.first().is_some_and(|v| v == "all"));
-            let mut projectile = if id == 1025 {
-                // 595EEB → 592260，D361C4+C0 → 5AAEA0。使用成功时在本体原位创建，不走投掷动作。
-                Some(Projectile {
-                    registered: false,
-                    style: 0,
-                    values: [48001, 2, 0, 0, 0, 0],
-                    particle: String::new(),
-                })
-            } else {
-                stk.projectile.as_ref().map(|v|Projectile{registered:false,style:v.style,values:v.values,particle:v.particle.clone()})
-            };
+            let mut projectile = stk.projectile.as_ref().map(|v|Projectile{registered:false,style:v.style,values:v.values,particle:v.particle.clone()});
             if let Some(object) = &mut projectile {
                 // 610BCD 的通用工厂查询。每组快捷格只读一次 LST，缺号不生成创建许可。
                 if objects.is_none() {
@@ -180,6 +150,7 @@ impl QuickItems {
                 changes,
                 clear,
                 enchantment,
+                stats,
                 sound,
             }));
         }
@@ -361,8 +332,17 @@ impl QuickItems {
         if item.clear {
             p.runtime.clear_active_statuses(false)?;
         }
-        if let Some((element, duration)) = item.enchantment {
-            p.runtime.enchant_weapon(element, duration, now);
+        if let Some(dnf_pvf::equipment::WeaponPotion::Direct { element: Some(element), duration_ms, category }) = item.enchantment {
+            p.runtime.enchant_weapon_category(element, duration_ms, now, category);
+        }
+        if let Some(stats) = &item.stats {
+            let stats = crate::character::recovery::select_stats(&mut p.runtime, stats.clone())?;
+            if let Some((key, duration)) = &stats.buff {
+                self.effects.buffs.apply(key, now.wrapping_add(*duration));
+            }
+            if self.projection.use_stats(&mut p.runtime.attributes, item.id, &stats, now)? {
+                p.on_attributes_changed(true, false)?;
+            }
         }
         for (effect, duration) in &item.changes {
             self.effects.apply_change(effect, *duration, now);
@@ -394,6 +374,9 @@ impl QuickItems {
         pvf: &Archive,
         now: i32,
     ) -> Result<()> {
+        if self.projection.expire_stats(&mut p.runtime.attributes, now)? {
+            p.on_attributes_changed(true, false)?;
+        }
         if self.slots.is_empty() && p.runtime.pvp_group.is_none() {
             return Ok(());
         }
@@ -428,6 +411,15 @@ impl QuickItems {
 }
 
 impl Apc {
+    /// 47F815 只把队伍属性分派给存活且仍在场的同队 APC。
+    pub fn receive_party_stats(&mut self, group: u16, id: u32, stats: &dnf_pvf::equipment::ItemStats, now: i32) -> Result<()> {
+        if self.team == group && !self.acknowledged && !self.unsummoning() && !self.player.runtime.hp.dead
+            && self.party.items.projection.use_stats(&mut self.player.runtime.attributes, id, stats, now)? {
+            self.player.on_attributes_changed(true, false)?;
+        }
+        Ok(())
+    }
+
     /// 636370 组队精灵与快捷栏道具共用角色恢复、状态和能力时钟。
     pub fn receive_group_fairy(
         &mut self, effect: &crate::passive_object::fairy::Effect,

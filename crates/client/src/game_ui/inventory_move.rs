@@ -222,7 +222,7 @@ impl GameUi {
             ),
         )
         .is_err()
-            || !inventory::meets_required_skill(equipment, |index| {
+            || !inventory::meets_equip_requirements(equipment, item.durability, |index| {
                 Ok(skills.skills.get(&index).map(|skill| skill.levels().level))
             })?
         {

@@ -19,21 +19,32 @@ pub fn fatigue_recovery(id: u32, item: &Stackable) -> Option<u16> {
 
 /// 596BC7 构造的已支持物品都要以背包第一堆发送 INCREASE_STATUS。
 pub fn permanent_item(id: u32, item: &Stackable) -> bool {
-    experience_book(id, item).is_some() || fatigue_recovery(id, item).is_some()
+    permanent_growth(id, item).is_some() || fatigue_recovery(id, item).is_some()
 }
 
-/// Citris60-Server PermanentItemRules 的 effect 1。STK 的第二个类型参数不是面值。
-pub fn experience_book(id: u32, item: &Stackable) -> Option<u32> {
+/// PermanentItemRules.Entries 的原始增量。SP、经验取整点，属性石保留紧凑记录的十分位。
+pub fn permanent_growth(id: u32, item: &Stackable) -> Option<(dnf_protocol::inventory::IncreaseEffect, u32)> {
+    use dnf_protocol::inventory::IncreaseEffect::*;
     if item.kind != "[etc]" {
         return None;
     }
-    match id {
-        1034 => Some(100),
-        1035 => Some(1_000),
-        1036 => Some(10_000),
-        1037 => Some(100_000),
-        _ => None,
-    }
+    Some(match id {
+        1031 => (SkillPoints, 5),
+        1034 => (Experience, 100),
+        1035 => (Experience, 1_000),
+        1036 => (Experience, 10_000),
+        1037 => (Experience, 100_000),
+        1038 => (SkillPoints, 20),
+        1039 => (Strength, 50),
+        1040 => (Intelligence, 50),
+        1041 => (Vitality, 50),
+        1042 => (Spirit, 50),
+        1043 => (MaxHp, 250),
+        1044 => (MaxMp, 250),
+        1045 => (MoveSpeed, 10),
+        1046 => (AllResistance, 10),
+        _ => return None,
+    })
 }
 
 /// 4C73F0 的公共限制和 486370 的主背包首堆查找。锁定首堆时不能跳到后一堆。
@@ -248,10 +259,23 @@ pub fn meets_required_skill(
     )
 }
 
-/// 角色 +45C → 4C73F0，普通城镇和地下城的本机资格。独立于冷却、使用场所和交易限制。
+/// 项目规则：普通装备损坏时禁止新穿入，图标与两端共用。装扮的选择项不作耐久解释。
+/// 已穿戴记录仍由 check_worn 校验，损坏后保留原槽供卸下和修理。
+pub fn meets_equip_requirements(
+    equipment: &Equipment,
+    durability: u16,
+    level: impl FnOnce(i32) -> Result<Option<i32>>,
+) -> Result<bool> {
+    if dnf_protocol::inventory::equipment_wear_slot(equipment.slot) && !equipment.usable(durability) {
+        return Ok(false);
+    }
+    meets_required_skill(equipment, level)
+}
+
+/// 角色 +45C → 4C73F0 的本机资格和项目的损坏限制。独立于冷却、使用场所和交易限制。
 pub fn meets_item_requirements(
     catalog: &Catalog,
-    id: u32,
+    instance: &Item,
     job: u8,
     level: u8,
     pause: crate::character::state::PauseKind,
@@ -261,10 +285,11 @@ pub fn meets_item_requirements(
     if pause == crate::character::state::PauseKind::Full {
         return Ok(false);
     }
+    let id = instance.id;
     if let Some(equipment) = catalog.0.get(&id) {
         return Ok(equipment.allows_job(job)
             && meets_equipment_level(equipment, level)
-            && meets_required_skill(equipment, |index| Ok(skill_level(index)))?);
+            && meets_equip_requirements(equipment, instance.durability, |index| Ok(skill_level(index)))?);
     }
     let item = catalog.1.stackables.get(&id).context("unregistered STK")?;
     // 4C7583..4C75EA 未穿戴宠物时排除 CNCreatureFeed 和编号 25 的 CNUsableStackable。

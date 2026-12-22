@@ -34,8 +34,139 @@ pub struct ExperiencePotion {
     pub maintenance: [bool; 4],
 }
 
-#[derive(Debug, Serialize)]
+/// 47E6A0 的普通能力与 482870 的异常抗性分别挂接。
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+pub struct ItemStats {
+    pub changes: Vec<ChangeStatus>,
+    /// 已由派生工厂传给 +50 的分类，未指定时使用 47D120。
+    pub category: Option<i32>,
+    pub alternative: Option<(u32, Vec<ChangeStatus>)>,
+    pub remove_harmful: bool,
+    pub resistances: Vec<(usize, i32)>,
+    pub duration_ms: i32,
+    pub party: bool,
+    pub maintenance: [bool; 4],
+    pub buff: Option<(String, i32)>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize)]
+pub enum WeaponPotion {
+    Circle {
+        index: u16,
+        data: [i32; 3],
+    },
+    Direct {
+        element: Option<i32>,
+        category: i32,
+        duration_ms: i32,
+    },
+}
+
+impl ItemStats {
+    /// 47D120 返回 578F40 的分类。这里列出注册物品中 FD63D8 上限为一的能力。
+    fn change_category(category: Option<i32>, kind: i32) -> i32 {
+        category.unwrap_or(match kind {
+            0 => 82,
+            1 => 84,
+            2 => 85,
+            3 => 83,
+            4 => 87,
+            5 => 86,
+            8 => 112,
+            10 => 91,
+            11 => 90,
+            12 => 133,
+            13 => 134,
+            14 => 135,
+            15 => 137,
+            16 => 136,
+            20..=23 => kind + 120,
+            26 => 81,
+            27 => 144,
+            29 => 145,
+            30 => 146,
+            48 => 175,
+            _ => 0,
+        })
+    }
+
+    /// 578FFE 只移除命中同一分类的行。复合药剂中的其他能力仍使用原到期时间。
+    pub fn replace_categories(&mut self, incoming: &Self) {
+        let category = self.category;
+        self.changes.retain(|old| {
+            let slot = Self::change_category(category, old.kind);
+            slot == 0
+                || !incoming
+                    .changes
+                    .iter()
+                    .any(|new| Self::change_category(incoming.category, new.kind) == slot)
+        });
+        self.resistances
+            .retain(|(index, _)| !incoming.resistances.iter().any(|(other, _)| other == index));
+    }
+
+    /// 8D97E5 逐组三列读到段尾，8D989D 在能力表未命中时改查异常抗性表。
+    fn read(fields: &ItemFields, r: &mut Reader) -> Result<Self> {
+        let mut stats = Self::default();
+        while r.more() {
+            let percent = r.string()? != "+";
+            let value = r.integer()?;
+            let name = r.string()?;
+            let change = ChangeStatus::from_parts(&name, false, percent, value as f32);
+            if change.kind == 50 {
+                // 8D0883 未命中的返回值为零。
+                let index = match name.as_str() {
+                    "freeze resistance" => 1,
+                    "curse resistance" => 4,
+                    "hold resistance" => 15,
+                    _ => 0,
+                };
+                stats.resistances.push((index, value));
+            } else {
+                stats.changes.push(change);
+            }
+        }
+        let mut duration = fields
+            .field("[stat change duration]")
+            .context("missing stat duration")?
+            .reader();
+        stats.duration_ms = duration.integer()?;
+        stats.party = match duration.string()?.as_str() {
+            "myself" => false,
+            "party" => true,
+            _ => bail!("invalid stat target"),
+        };
+        ensure!(
+            stats.duration_ms > 0 && !duration.more(),
+            "invalid stat duration"
+        );
+        if let Some(f) = fields.field("[effect maintenance]") {
+            let mut r = f.reader();
+            let flags = r.integers::<4>()?;
+            ensure!(
+                !r.more() && flags.iter().all(|v| matches!(*v, 0 | 1)),
+                "invalid effect flags"
+            );
+            stats.maintenance = flags.map(|v| v == 1);
+        }
+        if let Some(f) = fields.field("[buff]") {
+            let mut r = f.reader();
+            let key = r.string()?;
+            let ms = r.integer()?;
+            ensure!(
+                key == "superarmor" && ms > 0 && r.string()? == "myself" && !r.more(),
+                "invalid stat buff"
+            );
+            stats.buff = Some((key, ms));
+        }
+        Ok(stats)
+    }
+}
+
+#[derive(Debug, Default, Serialize)]
 pub struct Consumable {
+    pub stats: Option<ItemStats>,
+    pub enchant: Option<WeaponPotion>,
     pub summon: Option<ItemSummon>,
     pub npc: Option<u32>,
     pub experience: Option<ExperiencePotion>,
@@ -44,6 +175,19 @@ pub struct Consumable {
 }
 
 impl Consumable {
+    /// 第三列控制频道保存和 188 恢复，普通房间内的短效药不写库。
+    pub fn persistent_duration(&self) -> Option<i32> {
+        self.experience
+            .filter(|e| e.maintenance[2])
+            .map(|e| e.duration_ms)
+            .or_else(|| {
+                self.stats
+                    .as_ref()
+                    .filter(|s| s.maintenance[2])
+                    .map(|s| s.duration_ms)
+            })
+    }
+
     /// 8D995E、8D99BE、8D8A92 使用顶层参数，不能把其他脚本内同名子句当成主动道具。
     pub(super) fn read(fields: &ItemFields) -> Result<Option<Box<Self>>> {
         if !matches!(
@@ -55,19 +199,14 @@ impl Consumable {
                 "[summon apc]",
                 "[summon npc]",
                 "[exp bonus rate]",
+                "[stat change]",
             ]
             .iter()
             .any(|t| fields.field(t).is_some())
         {
             return Ok(None);
         }
-        let mut item = Self {
-            costs: Vec::new(),
-            need_material: None,
-            summon: None,
-            npc: None,
-            experience: None,
-        };
+        let mut item = Self::default();
         for f in &fields.0 {
             let mut r = f.reader();
             match f.tag.as_str() {
@@ -100,6 +239,13 @@ impl Consumable {
                             );
                         }
                     }
+                }
+                "[stat change]" => {
+                    ensure!(
+                        f.closed && f.children.0.is_empty() && r.more(),
+                        "invalid stat change"
+                    );
+                    item.stats = Some(ItemStats::read(fields, &mut r)?);
                 }
                 "[exp bonus rate]" => {
                     let rate = r.float()?;
@@ -139,6 +285,7 @@ impl Consumable {
             usize::from(item.summon.is_some())
                 + usize::from(item.npc.is_some())
                 + usize::from(item.experience.is_some())
+                + usize::from(item.stats.is_some())
                 == 1,
             "ambiguous use declaration"
         );
@@ -170,6 +317,111 @@ pub(super) fn cera_voucher(id: u32, fields: &ItemFields) -> Option<u32> {
 }
 
 impl Stackable {
+    /// 5956A0 物品工厂。脚本没有声明这些派生类的参数，玩家和 APC 共同读取此处。
+    pub(super) fn install_use_factory(&mut self, id: u32) {
+        if self.kind != "[waste]" {
+            return;
+        }
+        match id {
+            // 595904、595978 → 594FA0，原封传递 12 字节创建资料。
+            1017 | 1018 => {
+                self.consumable.get_or_insert_with(Default::default).enchant =
+                    Some(WeaponPotion::Circle {
+                        index: 48018,
+                        data: [60_000, (id - 1017) as i32, 93],
+                    })
+            }
+            // 595EEB → 592260 → 5AAEA0，使用瞬间生成原地冲击波。
+            1025 => {
+                self.projectile = Some(Box::new(ThrowItem {
+                    style: 0,
+                    values: [48001, 2, 0, 0, 0, 0],
+                    particle: String::new(),
+                }))
+            }
+            // 595AE4..595B9D 暗属性攻击与暗抗是两个独立效果。
+            1082 => {
+                let duration_ms = 60_000;
+                let c = self.consumable.get_or_insert_with(Default::default);
+                c.enchant = Some(WeaponPotion::Direct {
+                    element: Some(2),
+                    category: 93,
+                    duration_ms,
+                });
+                c.stats = Some(ItemStats {
+                    category: Some(79),
+                    changes: vec![ChangeStatus::from_parts(
+                        "dark resistance",
+                        false,
+                        false,
+                        10.,
+                    )],
+                    duration_ms,
+                    ..Default::default()
+                });
+                self.use_wav = Some("CHARM_FIRE_USE".into());
+            }
+            // 59651C、5965D4、5967D7、596864 先构造能力，后两项还由 594380 恢复 HP。
+            7099 | 7100 | 7158 | 7159 => {
+                let kind = i32::from(matches!(id, 7100 | 7158));
+                self.consumable.get_or_insert_with(Default::default).stats = Some(ItemStats {
+                    changes: vec![ChangeStatus {
+                        kind,
+                        percent: false,
+                        value: 50.,
+                    }],
+                    duration_ms: if id < 7158 { 1_800_000 } else { 300_000 },
+                    ..Default::default()
+                });
+            }
+            // 5AAAB0 → 5AA900 仅跳过加速和祝福，随后给攻击者的未命中值加 -1000。
+            7104 => {
+                self.use_wav = Some("USE_DEBUFF".into());
+                self.consumable.get_or_insert_with(Default::default).stats = Some(ItemStats {
+                    changes: vec![ChangeStatus {
+                        kind: 33,
+                        percent: false,
+                        value: -1000.,
+                    }],
+                    remove_harmful: true,
+                    duration_ms: 30_000,
+                    ..Default::default()
+                });
+            }
+            // 594277 和 5942C7 依次创建物理和魔法暴击；594975 以余数选择两组之一。
+            7109 | 7186 => {
+                let cookie = id == 7109;
+                let changes = |kinds: &[i32]| {
+                    kinds
+                        .iter()
+                        .map(|&kind| ChangeStatus {
+                            kind,
+                            percent: true,
+                            value: if cookie { 20. } else { 30. },
+                        })
+                        .collect()
+                };
+                self.consumable.get_or_insert_with(Default::default).stats = Some(ItemStats {
+                    changes: changes(&[15, 16]),
+                    category: Some(0),
+                    alternative: (!cookie).then(|| (50, changes(&[0, 1, 3, 2]))),
+                    duration_ms: if cookie { 20_000 } else { 30_000 },
+                    ..Default::default()
+                });
+            }
+            // 593FD0 每次使用才抽取属性。
+            1091 => {
+                self.consumable.get_or_insert_with(Default::default).enchant =
+                    Some(WeaponPotion::Direct {
+                        element: None,
+                        category: 0,
+                        duration_ms: 30_000,
+                    })
+            }
+            _ => {}
+        }
+    }
+
     /// 客户端和频道使用同一套等级、禁用和塔内资格。实例的到期时间由库存查询负责。
     pub fn usable_in_dungeon(&self, id: u32, level: i32, unix_seconds: i64) -> bool {
         if self

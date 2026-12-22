@@ -26,6 +26,9 @@ fn consumable_summons() -> Result<()> {
         let Some(c) = stk.consumable.as_ref() else {
             continue;
         };
+        if c.stats.is_some() || c.enchant.is_some() {
+            continue;
+        }
         let kind = if c.npc.is_some() {
             2
         } else if c.experience.is_some() {
@@ -127,17 +130,31 @@ fn consumable_summons_blocked() -> Result<()> {
     let maps = MapCatalog::load(&assets.pvf)?;
     let mut owner = actor.player.runtime.collision_footprint();
     let mut checked = 0;
-    for entry in maps.maps.values().filter(|e| e.map.dungeon.dungeons.contains(&43)) {
+    for entry in maps
+        .maps
+        .values()
+        .filter(|e| e.map.dungeon.dungeons.contains(&43))
+    {
         let map = CNRDMap::load(&assets.pvf, &entry.path, &entry.map)?;
-        for (facing, dx) in [(MovementDirection::Right, 75), (MovementDirection::Left, -75)] {
-            let mut positions = (0..map.rows() as i32 * 12).step_by(6).flat_map(|y|
-                (75..map.columns() as i32 * 16 - 75).step_by(6).map(move |x| [x, y]));
+        for (facing, dx) in [
+            (MovementDirection::Right, 75),
+            (MovementDirection::Left, -75),
+        ] {
+            let mut positions = (0..map.rows() as i32 * 12).step_by(6).flat_map(|y| {
+                (75..map.columns() as i32 * 16 - 75)
+                    .step_by(6)
+                    .map(move |x| [x, y])
+            });
             let Some([x, y]) = positions.find(|&[x, y]| {
                 owner.position = [x, y, 0];
-                if !map.can_place_character(&owner, 0, &[]) { return false; }
+                if !map.can_place_character(&owner, 0, &[]) {
+                    return false;
+                }
                 owner.position[0] += dx;
                 !map.can_place_character(&owner, 0, &[])
-            }) else { continue };
+            }) else {
+                continue;
+            };
             scene.world.collision_map = map.clone();
             actor.player.runtime.physics.axes[0].position = x as f32;
             actor.player.runtime.physics.axes[1].position = y as f32;
@@ -147,10 +164,15 @@ fn consumable_summons_blocked() -> Result<()> {
             let a = scene.combat.battle.apcs.last().context("missing APC")?;
             let r = &a.player.runtime;
             let mut foot = r.collision_footprint();
-            let msg = scene.outgoing.iter().rev().find(|p| p.opcode == dnf_protocol::peer::CREATE_APC)
+            let msg = scene
+                .outgoing
+                .iter()
+                .rev()
+                .find(|p| p.opcode == dnf_protocol::peer::CREATE_APC)
                 .context("missing 2Eh")?;
             let raw = dnf_protocol::peer::SummonActorPacket::decode(msg.opcode, &msg.body)?
-                .position.map(i32::from);
+                .position
+                .map(i32::from);
             assert_eq!(raw, [x + dx, y, 0]);
             foot.position = raw;
             if map.can_place_character(&foot, r.floating_height, &[]) {
@@ -159,16 +181,26 @@ fn consumable_summons_blocked() -> Result<()> {
             }
             foot.position = r.position();
             assert_eq!(scene.summons.0.last().unwrap().position, foot.position);
-            assert!(map.can_place_character(&foot, r.floating_height, &[]), "{} {raw:?} {foot:?}", entry.path);
+            assert!(
+                map.can_place_character(&foot, r.floating_height, &[]),
+                "{} {raw:?} {foot:?}",
+                entry.path
+            );
             let [u, v, z] = foot.position;
-            assert!([[u-1,v,z], [u+1,v,z], [u,v-1,z], [u,v+1,z]].into_iter().any(|p| {
-                foot.position = p;
-                map.can_place_character(&foot, r.floating_height, &[])
-            }));
+            assert!(
+                [[u - 1, v, z], [u + 1, v, z], [u, v - 1, z], [u, v + 1, z]]
+                    .into_iter()
+                    .any(|p| {
+                        foot.position = p;
+                        map.can_place_character(&foot, r.floating_height, &[])
+                    })
+            );
             eprintln!("{} {raw:?} -> {:?}", entry.path, r.position());
             checked += 1;
         }
-        if checked >= 2 { break; }
+        if checked >= 2 {
+            break;
+        }
     }
     assert!(checked >= 2);
     Ok(())
@@ -323,5 +355,167 @@ fn consumable_summons_ids() -> Result<()> {
         &BTreeMap::from([(65534, 9), (0, 10), (8, 9), (12, 7)]),
     )?;
     assert_eq!(ids, BTreeMap::from([(65534, 0), (0, 1), (8, 11)]));
+    Ok(())
+}
+
+/// 从物品使用结果走到武器层，逐像素比较两个朝向的持续帧和到期帧。
+#[test]
+#[ignore]
+fn consumable_weapon_pixels() -> Result<()> {
+    use dnf_game::{attack::AttackInfo, character::movement::MovementDirection};
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    let mut font = crate::font::Font::new(assets.font()?)?;
+    let mut times = StackableCoolTimes::default();
+    let (mut scene, mut actor) = meteor_test::setup(&mut assets, 0)?;
+    scene.await_finish()?;
+    scene.confirm(
+        &assets,
+        &MapCatalog::load(&assets.pvf)?,
+        &Notification::FinishLoading.frame()?,
+        0,
+    )?;
+    let resistance = actor
+        .player
+        .runtime
+        .attributes
+        .integer("[dark resistance]")?;
+    let mut render =
+        |scene: &DungeonScene, actor: &ActiveCharacter, assets: &mut Assets| -> Result<_> {
+            let mut canvas = crate::canvas::Canvas::new(640, 480)?;
+            scene
+                .scene(assets, &mut font, actor)?
+                .render(assets, &mut font, &mut canvas)?;
+            Ok(canvas.pixels)
+        };
+    for facing in [MovementDirection::Right, MovementDirection::Left] {
+        actor.player.runtime.resources.facing = facing;
+        let original = render(&scene, &actor, &mut assets)?;
+        for (item, element, ms) in [
+            (1017, Some(0), 60000),
+            (1018, Some(1), 60000),
+            (1082, Some(2), 60000),
+            (1091, None, 30000),
+        ] {
+            actor.player.runtime.resources.now_ms = 0;
+            scene.used_stackable(&mut actor, &assets.pvf, item, 0, &mut times)?;
+            let effect = *actor
+                .player
+                .runtime
+                .resources
+                .enchantments
+                .last()
+                .context("missing enchant")?;
+            assert!(effect.color(0).is_none());
+            assert_eq!(
+                actor
+                    .player
+                    .runtime
+                    .attributes
+                    .integer("[dark resistance]")?,
+                resistance + if item == 1082 { 10 } else { 0 }
+            );
+            let mut atk = AttackInfo::default();
+            effect.install(&mut atk, 250);
+            assert!(atk.elemental_properties.is_empty());
+            atk.weapon_damage_apply = true;
+            effect.install(&mut atk, 250);
+            assert_eq!(atk.elemental_properties.len(), 1);
+            if let Some(element) = element {
+                assert!(atk.elemental_properties.contains(&element));
+            }
+            actor.player.runtime.resources.now_ms = 250;
+            let changed = render(&scene, &actor, &mut assets)?;
+            assert!(original != changed, "weapon pixels {item}");
+            assert!(effect.color(ms - 1).is_some() && effect.color(ms).is_none());
+            actor.player.runtime.resources.advance_enchantments(ms);
+            actor
+                .projection
+                .expire_stats(&mut actor.player.runtime.attributes, ms)?;
+            assert!(actor.player.runtime.resources.enchantments.is_empty());
+            assert!(original == render(&scene, &actor, &mut assets)?);
+        }
+    }
+    scene.used_stackable(&mut actor, &assets.pvf, 1025, 0, &mut times)?;
+    let blast = actor
+        .player
+        .objects
+        .instances
+        .last()
+        .context("missing blast")?;
+    assert_eq!(blast.definition.index, 48001);
+    assert_eq!(blast.position(), actor.player.runtime.position());
+    assert!(times.cooling(1025, actor.catalog.1.stackables[&1025].cool_time, 9999));
+    Ok(())
+}
+
+/// 核对所有脚本声明、同一药剂续期、不同药剂叠加、最大值和脱离场景后的投影。
+#[test]
+#[ignore]
+fn consumable_item_stats() -> Result<()> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    let (mut scene, mut actor) = meteor_test::setup(&mut assets, 0)?;
+    let pvf = &assets.pvf;
+    let mut times = StackableCoolTimes::default();
+    let mut count = 0;
+    let mut available = 0;
+    let tsv = std::fs::read_to_string(root.join("../docs/pvf-script/items/consumables.tsv"))?;
+    for line in tsv.lines().filter(|row| row.contains("[stat change]")) {
+        let id: u32 = line.split_once('\t').unwrap().0.parse()?;
+        let s = &actor.catalog.1.stackables[&id];
+        assert!(
+            s.consumable.as_ref().is_some_and(|c| c.stats.is_some()),
+            "{id}"
+        );
+        count += 1;
+        if s.usable_in_dungeon(id, 60, dnf_game::inventory::unix_seconds()) {
+            available += 1;
+        }
+    }
+    assert_eq!((count, available), (94, 85));
+    let value = |a: &ActiveCharacter, key: &str| a.player.runtime.attributes.integer(key);
+    let base = value(&actor, "[fire resistance]")?;
+    let light = value(&actor, "[light resistance]")?;
+    scene.used_stackable(&mut actor, pvf, 1020, 0, &mut times)?;
+    scene.used_stackable(&mut actor, pvf, 1024, 10000, &mut times)?;
+    assert_eq!(value(&actor, "[fire resistance]")?, base + 45);
+    assert_eq!(value(&actor, "[light resistance]")?, light + 15);
+    actor.player.runtime.resources.now_ms = 20000;
+    scene.used_stackable(&mut actor, pvf, 1020, 20000, &mut times)?;
+    assert_eq!(value(&actor, "[fire resistance]")?, base + 45);
+    scene.update_auras(&mut actor, pvf, 60000)?;
+    assert_eq!(value(&actor, "[fire resistance]")?, base + 30);
+    scene.update_auras(&mut actor, pvf, 80000)?;
+    assert_eq!(value(&actor, "[fire resistance]")?, base);
+    let base = value(&actor, "[physical attack]")?;
+    let hp = value(&actor, "[hp max]")?;
+    // 同类力量药覆盖圣水的力量行，保留圣水的体力行。
+    let defense = value(&actor, "[physical defense]")?;
+    actor.player.runtime.resources.now_ms = 0;
+    scene.used_stackable(&mut actor, pvf, 1007, 90000, &mut times)?;
+    scene.used_stackable(&mut actor, pvf, 7099, 100000, &mut times)?;
+    assert_eq!(value(&actor, "[physical attack]")?, base + 50);
+    assert_eq!(value(&actor, "[physical defense]")?, defense + 10);
+    scene.used_stackable(&mut actor, pvf, 7159, 110000, &mut times)?;
+    scene.update_auras(&mut actor, pvf, 300000)?;
+    assert_eq!(value(&actor, "[physical attack]")?, base);
+    assert_eq!(value(&actor, "[physical defense]")?, defense + 10);
+    let active = [(2600002, 12000), (2600000, 10000)].into();
+    actor.projection.restore_stats(
+        &mut actor.player.runtime.attributes,
+        &actor.catalog,
+        &active,
+        9000,
+        0,
+        false,
+    )?;
+    assert_eq!(value(&actor, "[physical attack]")?, base + 30);
+    assert_eq!(value(&actor, "[hp max]")?, hp + 400);
+    scene.update_auras(&mut actor, pvf, 1000)?;
+    assert_eq!(value(&actor, "[hp max]")?, hp);
+    assert_eq!(value(&actor, "[physical attack]")?, base + 30);
+    scene.update_auras(&mut actor, pvf, 3000)?;
+    assert_eq!(value(&actor, "[physical attack]")?, base);
     Ok(())
 }

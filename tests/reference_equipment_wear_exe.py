@@ -115,7 +115,7 @@ class OriginalWear(OriginalSkills):
         color = self.read_i(self.frame - 0x18) & 0xFFFFFFFF if reached == 0x9CC126 else None
         return permitted, color
 
-    def request(self, option, sealed, rank):
+    def request(self, option, sealed, rank, *, maximum=0, durability=0):
         """执行增幅字段赋值和实例复制，再从原部位比较运行到拒绝、提示、解封或后续请求。"""
         self.evaluate(33, {33: (rank, rank)})
         self.notice = None
@@ -126,6 +126,8 @@ class OriginalWear(OriginalSkills):
         self.write_i(self.frame + 0x18, option)
         self.write_i(self.frame + 0x1C, 128)
         self.run_block(0x45B1C4, 0x45B241, source, 0)
+        self.protect(self.item + 0x130, maximum)
+        self.protect(source + 0x18, durability)
         self.call(0x410270, [source], receiver=self.item + 0x6E8)
         self.cpu.mem_write(self.item + 0x30, bytes([sealed]))
         self.write_i(self.frame + 0xC, 9)

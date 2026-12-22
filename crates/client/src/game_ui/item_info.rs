@@ -649,7 +649,8 @@ mod tests {
         }
         let allowed = |id, job, level, pet, skill| {
             dnf_game::inventory::meets_item_requirements(
-                &catalog, id, job, level, PauseKind::None, pet, |index| {
+                &catalog, &Item { id, durability: 1, ..Default::default() },
+                job, level, PauseKind::None, pet, |index| {
                     assert_eq!(index, 33);
                     skill
                 },

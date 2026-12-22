@@ -152,13 +152,30 @@ impl ItemClaim {
                     (stk.material.is_some() || stk.booster.is_some()).then_some(stk.expiration_date).flatten(),
                 )
             };
+            // 部分礼包 STK 直写英文，原版 stackable.txt 另有同编号中文名，保留两种检索。
+            let localized = if matches!(name, Some(dnf_pvf::character::TextValue::Literal { .. }))
+                && catalog.1.stackables.get(&id).is_some_and(|s| s.booster.is_some())
+            {
+                assets.optional_script_text(&dnf_pvf::character::TextValue::Reference {
+                    table: 13, key: format!("name_{id}"),
+                })?.filter(|s| !s.is_empty())
+            } else {
+                None
+            };
             let name = name
                 .map(|n| assets.optional_script_text(n))
                 .transpose()?
                 .flatten()
                 .filter(|s| !s.is_empty())
                 .unwrap_or_else(|| id.to_string());
-            let search = format!("{id} {}", name.to_lowercase());
+            let mut search = format!("{id} {}", name.to_lowercase());
+            let name = if let Some(localized) = localized {
+                search.push(' ');
+                search.push_str(&localized.to_lowercase());
+                localized
+            } else {
+                name
+            };
             pages[index].push(Entry {
                 id,
                 name,

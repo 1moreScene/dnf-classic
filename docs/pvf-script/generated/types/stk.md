@@ -30,7 +30,7 @@
 | [/skill levelup] | 109 | 109 | stackable/emblem/platinum/emblem_platinumftskill1.stk:46 | 结束附魔属性中的技能等级声明。 |
 | [/special avatar] | 64 | 19 | stackable/cash/wildavatar_cat.stk:188 | 结束 [booster info] 中本次特殊装扮组。 |
 | [/stackable] | 84 | 32 | stackable/emblem/booster/emblem_boosteryellow3.stk:67 | 结束 [booster info] 中本次可堆叠物品组。 |
-| [/stat change] | 97 | 97 | stackable/event/goldcard/sharpeye_kiri_real.stk:37 | 词法识别；语义待验证 |
+| [/stat change] | 97 | 97 | stackable/event/goldcard/sharpeye_kiri_real.stk:37 | 结束本物品的属性变化序列。 |
 | [/string data] | 1200 | 1200 | stackable/recipe/nrcp_tra_rudechantre.stk:50 | 结束当前物品的字符串资料。 |
 | [/suitable job] | 446 | 446 | stackable/10148001/10148559.stk:25 | 词法识别；语义待验证 |
 | [/then] | 6 | 6 | stackable/emblem/platinum/emblem_platinumcast1.stk:54 | 结束附魔条件效果。 |
@@ -56,7 +56,7 @@
 | [bleeding resistance] | 1 | 1 | sample/stackablesample-monster_card.stk:71 | 词法识别；语义待验证 |
 | [blind resistance] | 1 | 1 | sample/stackablesample-monster_card.stk:65 | 词法识别；语义待验证 |
 | [booster info] | 219 | 219 | stackable/emblem/booster/emblem_boosteryellow3.stk:25 | [礼包奖励组](../../../resources/booster.md)。保持原组顺序，同名组各自抽取。组首为抽取次数，每行依次为物品编号、权重、数量。装扮另读两个字段。 |
-| [buff] | 5 | 5 | stackable/professional/potion/ptn_superarmor.stk:37 | 词法识别；语义待验证 |
+| [buff] | 5 | 5 | stackable/professional/potion/ptn_superarmor.stk:37 | 增益名、持续毫秒和目标。7103 的 superarmor 作用于使用者，和各项能力共用起点、分别到期。 |
 | [cash] | 5 | 5 | stackable/cash/river_lethe.stk:29 | 词法识别；语义待验证 |
 | [cast speed] | 32 | 32 | stackable/emblem/multi/splendidemblem_dualcastspeedmovespeed.stk:34 | 在 [enchant] 段中沿共用属性入口处理施放速度。 |
 | [casting] | 3 | 3 | stackable/emblem/platinum/emblem_platinumcast1.stk:40 | 白金徽章监听施放事件。 |
@@ -161,10 +161,10 @@
 | [slow resistance] | 2 | 2 | sample/stackablesample-monster_card.stk:60 | 在 [enchant] 段中沿共用属性入口处理减速抗性。 |
 | [special avatar] | 64 | 19 | stackable/cash/wildavatar_cat.stk:111 | [booster info] 内为特殊装扮组（类型 1）。每行数量后另读一个 16 位值和一个 8 位值。 |
 | [stack limit] | 931 | 931 | stackable/event/goldcard/sharpeye_kiri_real.stk:18 | 单格堆叠上限，缺省 1000000。达到上限时切换数量数字组。 |
-| [stackable type] | 4068 | 4068 | stackable/event/goldcard/sharpeye_kiri_real.stk:23 | 原类型字符串和独立整数参数。材料为 1，副职业材料为 2，任务物品为 8。[booster] 为 15，[booster random] 为 16，均进入背包开包分支。参数不参与分栏。见[材料和任务物品](../../materials.md)。 |
+| [stackable type] | 4068 | 4068 | stackable/event/goldcard/sharpeye_kiri_real.stk:23 | 原类型字符串和独立整数参数。材料为 1，副职业材料为 2，任务物品为 8。[booster] 为 15，[booster random] 为 16，均进入背包开包分支。[etc] 为 11，[cera booster] 为 14。参数不参与分栏，也不表示 SP 或属性增量。见[材料和任务物品](../../materials.md)。 |
 | [stackable] | 84 | 32 | stackable/emblem/booster/emblem_boosteryellow3.stk:26 | [booster info] 内为可堆叠物品组（类型 5）。按组内各行权重累加，发放方式还需核对奖励编号。 |
-| [stat change duration] | 114 | 114 | stackable/event/goldcard/sharpeye_kiri_real.stk:38 | 词法识别；语义待验证 |
-| [stat change] | 97 | 97 | stackable/event/goldcard/sharpeye_kiri_real.stk:30 | 词法识别；语义待验证 |
+| [stat change duration] | 114 | 114 | stackable/event/goldcard/sharpeye_kiri_real.stk:38 | 持续毫秒及目标，myself 为使用者，party 为同队角色。经验加成也取此处时长。 |
+| [stat change] | 97 | 97 | stackable/event/goldcard/sharpeye_kiri_real.stk:30 | 按连续三列读取运算符、整数、属性名。加号为定值，其他符号走比例标志。先查能力表，再查异常抗性表。 |
 | [stat] | 4 | 4 | stackable/emblem/platinum/emblem_platinumcast1.stk:50 | 白金徽章的临时属性、运算符和数值，不加入常驻属性。 |
 | [stone resistance] | 2 | 2 | stackable/monstercard/mcard_stonemaster.stk:44 | 在 [enchant] 段中沿共用属性入口处理石化抗性。 |
 | [string data] | 1200 | 1200 | stackable/recipe/nrcp_tra_rudechantre.stk:48 | 怪物卡片首项为图像资料，后接装备类型及标志。配方首项的 [enchant] 字符串表示附魔类。 |
@@ -180,7 +180,7 @@
 | [usable job] | 4068 | 4068 | stackable/event/goldcard/sharpeye_kiri_real.stk:13 | 可用职业列表。[all] 开启六个职业标记，其余按职业登记名开启。角色职业不符时，物品图标叠加红色遮罩。 |
 | [usable period] | 86 | 86 | stackable/emblem/green/brightemblem_greenmpmax2.stk:35 | 使用期限天数。经验药和[疲劳恢复剂](../../fatigue-potions.md)自获得时刻起算，并受实例和模板的绝对截止时间约束。 |
 | [use item emoticon index] | 2 | 2 | stackable/event/girls/girls_footstep.stk:37 | 使用道具的表情索引。8D9DCF 读入，4815F6 写入物品实例，显示与联机处理待核。 |
-| [use wav] | 19 | 19 | stackable/stone_int.stk:35 | 使用时播放的声音标签。角色经验书在城镇提交命令 32 前由使用者播放。 |
+| [use wav] | 19 | 19 | stackable/stone_int.stk:35 | 使用时播放的声音标签。城镇提交命令 32 前，经验书、SP 书、属性石分别播放 EXPERIENCE_UP_ITEM、SP_UP_ITEM、ABILITY_UP_ITEM。 |
 | [value] | 88 | 88 | stackable/recipe/nrcp_crystallization_distoredmagicalpower.stk:27 | 单件价值，声明为 -1 时回退到 [price]，零值保留。 |
 | [water attack] | 4 | 4 | stackable/monstercard/mcard_queenrosi.stk:46 | 在 [enchant] 段中增加冰属性强化。 |
 | [water resistance] | 2 | 2 | sample/stackablesample-monster_card.stk:55 | 在 [enchant] 段中增加冰属性抗性。 |

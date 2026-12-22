@@ -7,6 +7,7 @@ pub enum RecoveryValue {
     Fixed(i32),
     Percent(i32),
     Ratio(f32),
+    DoubleRatio(f64),
 }
 
 #[derive(Debug, Clone, Copy, Serialize)]
@@ -157,6 +158,19 @@ impl RecoveryItem {
                 };
                 (fixed(500), fixed(300), None)
             }
+            // 5941CB 取 D36ED0 的双精度 0.2；5943B0 取 D2AE78 的单精度 0.15。
+            7109 | 7158 | 7159 => (
+                Some(RecoveryAmount {
+                    value: if id == 7109 {
+                        RecoveryValue::DoubleRatio(0.2)
+                    } else {
+                        RecoveryValue::Ratio(0.15)
+                    },
+                    duration_ms: if id == 7109 { 100 } else { 1000 },
+                }),
+                None,
+                None,
+            ),
             // 59695E → 5947C0，先二选一，再乘 D372E8 的单精度比例。
             7185 => {
                 let amount = RecoveryAmount {
@@ -185,6 +199,19 @@ impl RecoveryItem {
         if fields.value("[stackable type]") != "[waste]"
             || fields.args("[usable job]") != ["[all]"]
             || fields.0.iter().any(|f| {
+                if fields.field("[stat change]").is_some()
+                    && matches!(
+                        f.tag.as_str(),
+                        "[stat change]"
+                            | "[stat change duration]"
+                            | "[effect maintenance]"
+                            | "[consume item]"
+                            | "[expiration date]"
+                            | "[buff]"
+                    )
+                {
+                    return false;
+                }
                 !f.children.0.is_empty()
                     || !matches!(
                         f.tag.as_str(),

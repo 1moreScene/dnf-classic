@@ -28,7 +28,7 @@ fn check_all_items(assets: &mut Assets, tsv: &str) -> Result<()> {
     let mp = actor.player.skill_environment.maximum_mp;
     for row in tsv.lines() {
         let fields: Vec<_> = row.split('\t').collect();
-        if fields[2] != "恢复" {
+        if fields[2] != "恢复" && !fields[2].starts_with("恢复及属性变化") {
             continue;
         }
         let id: u32 = fields[0].parse()?;
@@ -73,6 +73,9 @@ fn check_all_items(assets: &mut Assets, tsv: &str) -> Result<()> {
                 status = Some(kind);
                 continue;
             }
+            if !matches!(tag, "hp recovery" | "mp recovery") {
+                continue;
+            }
             let index = usize::from(tag == "mp recovery");
             let maximum = [hp, mp][index];
             let value: i32 = args[1].parse()?;
@@ -91,7 +94,13 @@ fn check_all_items(assets: &mut Assets, tsv: &str) -> Result<()> {
             .effects
             .use_recovery(&mut actor.player, item, &assets.pvf, 0)?;
         if let Some(kind) = status {
-            assert!(!actor.player.runtime.has_active_status(kind), "{id}");
+            // 47EDBD 是带符号比较。all -1 与指定异常的 -1 判定不同。
+            let retained = item.cure.is_some_and(|r| r.status.is_none() && r.level < 1);
+            assert_eq!(
+                actor.player.runtime.has_active_status(kind),
+                retained,
+                "{id}"
+            );
         }
         actor.effects.advance_restores(&mut actor.player, end)?;
         actor.player.runtime.clear_active_statuses(false)?;
@@ -267,7 +276,10 @@ fn consumable_recovery() -> Result<()> {
         .filter_map(|row| {
             let mut fields = row.split('\t');
             let id = fields.next()?.parse().ok()?;
-            matches!(fields.nth(1)?, "恢复" | "派生恢复").then_some(id)
+            let scope = fields.nth(1)?;
+            (matches!(scope, "恢复" | "派生恢复" | "派生恢复及属性变化")
+                || scope.starts_with("恢复及属性变化"))
+            .then_some(id)
         })
         .collect();
     let actual = a
@@ -475,6 +487,99 @@ fn consumable_recovery() -> Result<()> {
         assert!(room.receive(11, summon.message(), &mut a, pvf)?);
         assert!(!room.receive(11, summon.message(), &mut a, pvf)?);
     }
+    // 18、15、13、17 分别建立许可、绑定范围对象、附魔和销毁。边界外的一名队友不能获得效果。
+    use dnf_protocol::peer::{
+        DestroyObjectPacket, HitPacket, ObjectMessage, StationaryObjectPacket, passive_network,
+    };
+    let local_id = a.player.runtime.network_identity.unwrap();
+    let set = |m: &mut ActiveCharacter, x: f32| {
+        m.player.runtime.physics.axes[0].position = x;
+        m.player.runtime.physics.axes[1].position = 200.;
+    };
+    set(&mut a, 300.);
+    set(&mut room.others[0].active, 451.);
+    room.outgoing.clear();
+    room.used_stackable(&mut a, pvf, 1017, 90000, &mut times)?;
+    assert_eq!(
+        room.outgoing.iter().map(|m| m.opcode).collect::<Vec<_>>(),
+        [0x18, 0x15, 0x13, 0x17]
+    );
+    assert_eq!(a.player.runtime.resources.enchantments.len(), 1);
+    assert!(
+        room.others[0]
+            .active
+            .player
+            .runtime
+            .resources
+            .enchantments
+            .is_empty()
+    );
+    set(&mut room.others[0].active, 450.);
+    room.outgoing.clear();
+    room.used_stackable(&mut a, pvf, 1018, 100000, &mut times)?;
+    assert_eq!(
+        room.outgoing.iter().map(|m| m.opcode).collect::<Vec<_>>(),
+        [0x18, 0x15, 0x13, 0x13, 0x17]
+    );
+    assert_eq!(
+        room.others[0]
+            .active
+            .player
+            .runtime
+            .resources
+            .enchantments
+            .len(),
+        1
+    );
+    let mut packet = StationaryObjectPacket::<12>::decode_body(&room.outgoing[1].body)?;
+    packet.owner = Some(identity);
+    packet.identity = [passive_network(room.others[0].seat), 77];
+    packet.position = [450, 200, 0];
+    let use_item = UseItemPacket {
+        identity,
+        item: 1018,
+        time: 120000,
+    };
+    assert!(room.receive(11, use_item.message(), &mut a, pvf)?);
+    let mut forged = packet.clone();
+    forged.data[0] ^= 1;
+    assert!(!room.receive(11, forged.message(), &mut a, pvf)?);
+    assert!(room.receive(11, packet.message(), &mut a, pvf)?);
+    assert!(!room.receive(11, packet.message(), &mut a, pvf)?);
+    let hit = ObjectMessage::Hit(HitPacket {
+        attacker: packet.identity,
+        target: local_id,
+        contact_x_bits: 0,
+        contact_remaining: [0; 5],
+        stuck: false,
+        random_seed: 0,
+    });
+    assert!(room.receive(11, hit.message()?, &mut a, pvf)?);
+    assert_eq!(a.player.runtime.resources.enchantments.len(), 1);
+    let now = a.player.runtime.resources.now_ms;
+    assert_eq!(
+        a.player.runtime.resources.enchantments[0].color(now.wrapping_add(250)),
+        Some((2, [0, 0, 255, 220]))
+    );
+    assert!(!room.receive(11, hit.message()?, &mut a, pvf)?);
+    assert!(room.receive(
+        11,
+        DestroyObjectPacket(packet.identity).message(),
+        &mut a,
+        pvf
+    )?);
+    assert!(room.others[0].circle.is_none());
+    let attack = a.player.runtime.attributes.integer("[physical attack]")?;
+    let party = UseItemPacket {
+        identity,
+        item: 1028,
+        time: 140000,
+    };
+    assert!(room.receive(11, party.message(), &mut a, pvf)?);
+    assert_eq!(
+        a.player.runtime.attributes.integer("[physical attack]")?,
+        attack + 15
+    );
     assert_eq!(room.summons.0.len(), 2);
     assert!(
         room.summons

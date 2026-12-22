@@ -10,6 +10,7 @@ pub struct CNEnchantWeapon {
     start: i32,
     duration: i32,
     delay: i32,
+    category: i32,
 }
 
 impl CNEnchantWeapon {
@@ -51,10 +52,19 @@ impl CNEnchantWeapon {
 impl super::runtime::CharacterRuntime {
     /// 46E979 → 4773C0 → 5B7BC0。每个有效效果独立调用 92B830(0)，不消耗房间概率序号。
     pub fn enchant_weapon(&mut self, element: i32, duration: i32, now: i32) {
+        self.enchant_weapon_category(element, duration, now, 0);
+    }
+
+    /// 578F78 按 FD63D8 限制同类实例。类别 93 的上限是 1，类别 0 与装备效果独立共存。
+    pub fn enchant_weapon_category(&mut self, element: i32, duration: i32, now: i32, category: i32) {
         if !(0..4).contains(&element) || duration <= 0 {
             return;
         }
+        if category == 93 {
+            self.resources.enchantments.retain(|effect| effect.category != category);
+        }
         self.resources.enchantments.push(CNEnchantWeapon {
+            category,
             element,
             start: now,
             duration,

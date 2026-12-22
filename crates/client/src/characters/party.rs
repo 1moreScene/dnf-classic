@@ -1613,6 +1613,24 @@ impl CharacterFlow {
                         scene.audio.play("GET_ITEM");
                         continue;
                     }
+                    if result.effect != dnf_protocol::inventory::IncreaseEffect::Experience {
+                        // 415F2F 和 416343..416524 使用原始编号词条，属性按十分位显示。
+                        use dnf_protocol::inventory::IncreaseEffect;
+                        result.install_growth(data)?;
+                        let (category, key, amount) = if result.effect == IncreaseEffect::SkillPoints {
+                            scene.audio.play("SP_GET");
+                            (19, 0x303, result.gained)
+                        } else {
+                            let character = self.state.selected.and_then(|i| self.state.characters.get(i))
+                                .context("missing selected character")?;
+                            let active = self.active.as_mut().context("missing active character")?;
+                            active.install_base_stats(&assets.pvf, character, data)?;
+                            (31, 0x307 + result.effect as i32 - 2, result.gained / 10)
+                        };
+                        self.game_ui.chatting.system_notice(category,
+                            assets.strings.getStr(key)?.replacen("%d", &amount.to_string(), 1));
+                        continue;
+                    }
                     // 415F93..416032 先显示实际增量并推进经验，再由通知 37 校正总量、等级和 SP。
                     let progress = data.progress.as_mut().context("missing character progress")?;
                     progress.experience = progress.experience.checked_add(result.gained).context("experience overflow")?;

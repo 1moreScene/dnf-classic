@@ -172,7 +172,7 @@ impl Session {
             "角色资料正在变更"
         );
         let Some(frame) =
-            store.grant_requested_item(&tx, row, id, amount, selection.unwrap_or_default())?
+            store.grant_requested_item(&tx, row, id, amount, selection.unwrap_or_default(), true)?
         else {
             return Ok(None);
         };

@@ -194,7 +194,7 @@ Remove-Item Env:DNF_TEST_GPU, Env:DNF_RENDERER
 
 准备好城镇、地下城和基础音频资源后，执行 `python tools/opening_resources.py` 生成[六职业开场漫画和教学副本资源](docs/resources/opening.md)。
 
-已迁移旧版 `dnf-client/` 的环境在配置 Citris-60 后执行一次 `python tools/audio_resources.py`。该工具从当前 `Script.pvf` 的城镇地图和已接入的声音标签选择素材，按需重打包 SoundPacks。用 `python tools/audio_resources.py --check` 核对正文。使用 Linux 的 ALSA 后端编译时需安装 ALSA 开发库和 pkg-config。
+已迁移旧版 `dnf-client/` 的环境在配置 Citris-60 后执行一次 `python tools/premium_resources.py` 重封[契约横幅](docs/pvf-script/contracts.md)，再执行 `python tools/audio_resources.py`。该工具从当前 `Script.pvf` 的城镇地图和已接入的声音标签选择素材，按需重打包 SoundPacks。用 `python tools/audio_resources.py --check` 核对正文。使用 Linux 的 ALSA 后端编译时需安装 ALSA 开发库和 pkg-config。
 
 普通窗口使用默认音频设备。角色选择与创建共用一首音乐，进入城镇后按 MAP 的 `[sound]` 切换音乐和环境声。控件交互与已有动作声音走音效通道。离屏回放和隐藏窗口测试不播放声音。原版调用、资源范围、音量和测试见[音效与背景音乐](docs/resources/audio.md)。
 

@@ -141,7 +141,8 @@ impl Store {
             }
             tx.execute(
                 "UPDATE character_progress SET skill_points=?1 WHERE character_id=?2",
-                params![self.progression.earned_sp(c.level)?, id],
+                params![u32::from(self.progression.earned_sp(c.level)?)
+                    .saturating_add(crate::experience::permanent_sp(tx, id)?).min(u16::MAX.into()), id],
             )?;
             tx.execute("DELETE FROM character_skills WHERE character_id=?1", [id])?;
         } else {

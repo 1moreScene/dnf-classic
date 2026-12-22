@@ -2,6 +2,7 @@
 import itertools
 import json
 import math
+import os
 import struct
 import subprocess
 import unittest
@@ -12,7 +13,8 @@ from test_character_attack_info import f32_tree, source_tokens
 from test_equipment_stats import item
 
 ROOT = Path(__file__).resolve().parents[1]
-PROBE = ROOT / 'target/game-ui/debug/examples/equipment_attack_probe.exe'
+TARGET = ROOT / ('target/game-ui' if os.name == 'nt' else 'target')
+PROBE = TARGET / 'debug/examples' / ('equipment_attack_probe.exe' if os.name == 'nt' else 'equipment_attack_probe')
 ELEMENTS = ['[fire element]', '[water element]', '[dark element]', '[light element]']
 
 
@@ -28,7 +30,7 @@ class EquipmentAttack(unittest.TestCase):
     def setUpClass(cls):
         """构建无窗口客户端探针，固定同版本 EXE 与注册表审计。"""
         subprocess.run(['cargo', 'build', '--offline', '--locked', '-q', '-p', 'dnf-client',
-                        '--example', 'equipment_attack_probe', '--target-dir', 'target/game-ui'], cwd=ROOT, check=True)
+                        '--example', 'equipment_attack_probe', '--target-dir', TARGET], cwd=ROOT, check=True)
         cls.native = OriginalEquipmentAttack()
         cls.evidence = json.loads((ROOT / 'docs/pvf-script/evidence/equipment-attack-exe.json').read_text('utf8'))
 
@@ -314,7 +316,11 @@ class EquipmentAttack(unittest.TestCase):
                 self.assertTrue(step['received'])
                 self.assertIsNotNone(step['damage'])
                 self.assertEqual(step['hp_after'], max(0, step['hp_before'] - step['damage']))
-            self.assertEqual(result[0], result[3])
+            # 损坏时 46B7F0 回退攻防和元素，4DCBD0 → 4E4140 仍按原件子类型给 4DECC0 补命中资料。
+            hit_fields = ('hit_attack_type', 'blood', 'hit_integer', 'hit_scale')
+            broken = [dict(empty, **{k: held[k] for k in hit_fields})
+                      for empty, held in zip(result[0]['attacks'], result[1]['attacks'], strict=True)]
+            self.assertEqual(dict(result[0], attacks=broken), result[3])
             self.assertEqual(result[0], result[4])
             self.assertEqual(result[1], result[2])
             self.assertEqual(result[1], result[5])

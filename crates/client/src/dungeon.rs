@@ -381,6 +381,8 @@ impl DungeonScene {
         assets.mount("active-status-hud-resources.json")?;
         assets.mount("equipment-effect-resources.json")?;
         assets.mount("recovery-resources.json")?;
+        // 狂龙之吼的 48001 与升级共用 Blast1、Blast2，首房也需要挂载。
+        assets.mount("town-level-up-resources.json")?;
         assets.mount("item-summon-resources.json")?;
         assets.mount("npc-resources.json")?;
         assets.mount("equipment-warning-resources.json")?;
@@ -1249,6 +1251,9 @@ impl DungeonScene {
         #[cfg(test)]
         {
             snapshot["device_events"] = serde_json::json!(self.device_events);
+            // 组队回放按武器层的实际时钟记录每个有效附魔。
+            snapshot["weapon_colors"] = serde_json::json!(r.resources.enchantments.iter()
+                .filter_map(|e| e.color(r.resources.now_ms)).collect::<Vec<_>>());
         }
         snapshot
     }

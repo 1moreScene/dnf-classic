@@ -25,8 +25,7 @@ pub(crate) fn activate(
     let effect = item
         .consumable
         .as_ref()
-        .and_then(|r| r.experience)
-        .filter(|e| e.maintenance[2]);
+        .and_then(|r| r.persistent_duration());
     for (kind, duration) in [
         (
             0,
@@ -36,7 +35,7 @@ pub(crate) fn activate(
                 0
             },
         ),
-        (1, effect.map_or(0, |v| v.duration_ms)),
+        (1, effect.unwrap_or_default()),
     ] {
         if duration <= 0 {
             continue;

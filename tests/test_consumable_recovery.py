@@ -99,6 +99,41 @@ class RecoveryChannel(unittest.TestCase):
         """先用普通 HP 药并验证同组拦截，再右键使用最后一件雷米。"""
         self.check_input((1000, 8, 1001), (2, 1))
 
+    def test_combat_item_input(self):
+        """暗黑倾向与火符咒共用组 10，狂龙之吼使用组 11，原地施放并播放两个原音。"""
+        tags = self.check_input((1082, 1025, 1020), (0, 0))
+        for tag in ('CHARM_FIRE_USE', 'SHOUTING'):
+            self.assertEqual(tags.count(tag), 1, tags)
+
+    def test_stat_restore(self):
+        """计时属性与恢复共用一次库存更新，属性期限保存到临时数据库。"""
+        self.check_input((1020, 1149, 1021), (0, 1))
+        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+            self.assertEqual(db.execute('SELECT item_id FROM character_timed_items WHERE kind=1').fetchall(), [(1149,)])
+
+    def test_stat_login(self):
+        """通知 188 只恢复属性，使用临时角色对照到期前后在城镇和首房的面板。"""
+        self.create()
+        events = dungeon.gate_events()
+        events[3:3] = [dict(type='tick', milliseconds=100), dict(type='checkpoint', name='town')]
+        events += [dict(type='click', control='worldmap-dungeon-0'), dict(type='wait_server'),
+                   dict(type='tick', milliseconds=1000), dict(type='wait_server'),
+                   dict(type='tick', milliseconds=2400), dict(type='tick', milliseconds=16),
+                   dict(type='wait_server'), dict(type='tick', milliseconds=300),
+                   dict(type='checkpoint', name='entered')]
+        samples = []
+        for left in (600, 0):
+            with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+                db.execute('INSERT OR REPLACE INTO character_timed_items(character_id,item_id,kind,group_id,expires_at) '
+                           'SELECT character_id,1149,1,?,unixepoch()+? FROM characters', ((1<<32)|30, left))
+            checkpoints = self.ui(events, 'restore-stats'+str(left))[0]['checkpoints']
+            self.assertIsNone(checkpoints['entered']['dungeon']['experience_percent'])
+            samples.append([checkpoints[page]['game_ui']['status']['attributes']['values']['[magical attack]']['base']
+                            for page in ('town', 'entered')])
+            self.stop()
+            self.start()
+        self.assertEqual(samples[0], [v+100 for v in samples[1]])
+
     def check_input(self, ids, sounds):
         """按相同操作比较 STK 声明及物品工厂派生的恢复效果。"""
         self.create()
@@ -125,10 +160,53 @@ class RecoveryChannel(unittest.TestCase):
         tags = [v['Play']['tag'] for v in states['used']['audio']['commands'] if 'Play' in v]
         for tag, count in zip(('HP_RECOVERED','MP_RECOVERED','ALERT_1'), (*sounds, 1)):
             self.assertEqual(tags.count(tag), count, tags)
+        return tags
 
 
 class RecoveryRules(unittest.TestCase):
     """从独立 PVF 清单对比 Rust 实际开放集合。"""
+
+    def test_weapon_circle(self):
+        """运行原 6B6F60 两帧，覆盖同队及敌队、水平和纵向的判定边界。"""
+        from test_monster_control import OriginalMaster
+        from unicorn import UC_HOOK_CODE
+        from unicorn.x86_const import UC_X86_REG_ESP
+        u=OriginalMaster()
+        t=u.table
+        # 用位置和队伍接口替换场景外部依赖；保留原距离、遍历和只处理一次的标志。
+        for slot,addr,code in [(0x198,0x2060000,'8b4118 c3'),(0x1d0,0x2060030,'8b411c c3'),(0x170,0x2060060,'c20400')]:
+            u.write(t+slot,addr)
+            u.cpu.mem_write(addr,bytes.fromhex(code))
+        for addr,code in [(0x4aae90,'c3'),(0x4a8e70,'b001 c3'),(0x46ff00,'c3'),(0x470250,'c3'),(0x4faf50,'c3')]:
+            u.cpu.mem_write(addr,bytes.fromhex(code))
+        self.assertEqual(u.read(0xdb4e1c+0x394), 0x60f5d0)
+        u.write(t+0x394, u.read(0xdb4e1c+0x394))
+        u.write(t+8, u.read(0xdb4e1c+8))
+        u.write(0x102a120,29)
+        pts=[(300,200,1),(450,200,1),(451,200,1),(300,243,1),(300,244,1),(300,200,2)]
+        actors=[0x2020000+i*0x1000 for i in range(len(pts))]
+        for i,(x,y,team) in enumerate(pts):
+            u.write(actors[i],t,x,y,0x11,0,i,0,team)
+        u.write(u.obj,t,300,200,0,0,0,actors[0],1)
+        u.write(u.arr,*actors)
+        u.write(u.world+0x90,u.arr,u.arr+len(pts)*4)
+        hits=[]
+        def hit(cpu,address,size,user):
+            """取原命中通知实参。"""
+            hits.append(actors.index(u.read(cpu.reg_read(UC_X86_REG_ESP)+8)))
+        u.cpu.hook_add(UC_HOOK_CODE,hit,begin=0x4faf50,end=0x4faf50)
+        u.call(0x6b6f60,u.obj)
+        u.call(0x6b6f60,u.obj)
+        self.assertEqual(hits, [0, 1, 3])
+
+    def test_item_categories(self):
+        """从 47D120 和 FD63D8 核对同类上限、武器附魔和全属性抗性的分类。"""
+        from test_monster_control import OriginalMaster
+        u = OriginalMaster()
+        for kind, category in [(0, 82), (1, 84), (10, 91), (15, 137), (20, 140), (23, 143), (24, 0), (48, 175)]:
+            self.assertEqual(u.call(0x47d120, 0, kind, 0), category)
+            self.assertEqual(u.read(0xfd63d8 + category * 4), int(category != 0))
+        self.assertEqual(u.read(0xfd63d8 + 93 * 4), 1)
 
     def test_tower_gate(self):
         """原 4C746E 读取塔内使用限制，原 483BE0 判区间，核对物品 24 例外和上下界。"""
@@ -309,7 +387,9 @@ class RecoveryRules(unittest.TestCase):
         result = subprocess.run(['cargo', '--config', 'profile.dev.package.dnf-game.opt-level=0',
                                  '--config', 'profile.dev.package.dnf-client.opt-level=0',
                                  'test', '--offline', '-p', 'dnf-client', '--lib',
-                                 'consumable_recovery', '--', '--ignored', '--nocapture'],
+                                 '--', 'consumable_recovery', 'consumable_weapon_pixels', 'consumable_item_stats', '--ignored', '--nocapture'],
                                 cwd=ROOT, stdout=subprocess.PIPE, text=True, encoding='utf-8')
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertIn('dungeon::recovery_test::consumable_recovery ... ok', result.stdout)
+        for name in ('consumable_weapon_pixels', 'consumable_item_stats'):
+            self.assertIn(f'dungeon::item_test::{name} ... ok', result.stdout)

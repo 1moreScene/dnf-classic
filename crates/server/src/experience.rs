@@ -7,7 +7,7 @@ use anyhow::{Context, Result, ensure};
 use dnf_game::character::experience::{ExperienceLevels, SkillPointTable};
 use dnf_protocol::{
     Frame,
-    inventory::{IncreaseStatus, Material, PROGRESS, Progress, main_slot},
+    inventory::{IncreaseEffect, IncreaseStatus, Material, PROGRESS, Progress, main_slot},
     town::CITRIS_NOTIFICATION_4,
 };
 use rusqlite::{Transaction, params};
@@ -24,6 +24,41 @@ pub(super) struct Award {
     points: u16,
     recovered: bool,
     leveled: bool,
+}
+
+/// 洗点和遗忘快照分别记录已用 SP 书的累计面值，与升级发放记录互不覆盖。
+pub(super) fn permanent_sp(db: &rusqlite::Connection, id: i64) -> Result<u32> {
+    Ok(db.prepare_cached("SELECT coalesce(sum(amount*used_count),0) FROM character_permanent_items
+        WHERE character_id=?1 AND effect=0")?.query_row([id], |r| r.get(0))?)
+}
+
+/// 每次构造 USERINFO1 都从原等级记录出发叠加石头，不能重复累加旧快照。
+pub(super) fn install_stones(db: &rusqlite::Connection, id: i64, stats: &mut dnf_protocol::player::CharacterStats) -> Result<()> {
+    let mut stmt = db.prepare_cached("SELECT effect,sum(amount*used_count) FROM character_permanent_items
+        WHERE character_id=?1 AND effect BETWEEN 2 AND 9 GROUP BY effect")?;
+    let mut rows = stmt.query([id])?;
+    while let Some(row) = rows.next()? {
+        IncreaseEffect::try_from(row.get::<_,u8>(0)?)?.add_to_stats(stats, row.get(1)?)?;
+    }
+    Ok(())
+}
+
+/// ConsumePermanentItem 校验角色余额和表中面值，任一字段超界都撤销整笔消耗。
+fn record_permanent(tx: &Transaction<'_>, id: i64, result: IncreaseStatus, data: &dnf_protocol::player::PlayerData) -> Result<()> {
+    if result.effect == IncreaseEffect::SkillPoints {
+        let sp = data.skill_info.as_ref().context("missing skill info")?.sp;
+        ensure!(tx.execute("UPDATE character_progress SET skill_points=skill_points+?2
+            WHERE character_id=?1 AND skill_points=?3 AND skill_points+?2<=65535",
+            params![id, result.gained, sp])? == 1, "SP overflow or stale balance");
+    } else {
+        let mut stats = data.local_details().context("missing stats")?.stats.clone();
+        result.effect.add_to_stats(&mut stats, result.gained)?;
+    }
+    ensure!(tx.execute("INSERT INTO character_permanent_items(character_id,item_id,effect,amount,used_count)
+        VALUES(?1,?2,?3,?4,1) ON CONFLICT(character_id,item_id) DO UPDATE SET used_count=used_count+1
+        WHERE effect=excluded.effect AND amount=excluded.amount AND used_count<2147483647",
+        params![id, result.source.id, result.effect as u8, result.gained])? == 1, "invalid permanent item ledger");
+    Ok(())
 }
 
 impl Progression {
@@ -194,6 +229,8 @@ impl Session {
         };
         let data = self.loading_data.as_mut().context("missing player data")?;
         result.consume(&mut data.inventory)?;
+        result.install_growth(data)?;
+        store.parties.slots_changed(self.actor_id, data);
         self.selected = Some(row);
         self.install_updates(store, &frames)?;
         updates.extend(frames);
@@ -206,13 +243,13 @@ impl Session {
         store: &Store,
         body: &[u8],
     ) -> Result<(Stored, IncreaseStatus, Vec<Frame>)> {
-        use dnf_game::inventory::{experience_book, permanent_item_source};
+        use dnf_game::inventory::{permanent_growth, permanent_item_source};
         let owner = self.item_owner(store).context("not in town")?;
         let slot = main_slot(body)?;
         let data = self.loading_data.as_ref().context("missing player data")?;
         let id = data.inventory.item(0, slot).context("empty slot")?.id;
         let stk = store.equipment.1.stackables.get(&id).context("not a stackable")?;
-        let amount = experience_book(id, stk).context("unsupported permanent item")?;
+        let (effect, amount) = permanent_growth(id, stk).context("unsupported permanent item")?;
         let source = permanent_item_source(data, id, stk)
             .filter(|cell| cell.slot == slot)
             .context("invalid permanent item source")?;
@@ -224,12 +261,16 @@ impl Session {
                 && crate::dungeon::consume_stacks(&tx, owner, data, &[cost])?,
             "locked, expired or stale stack"
         );
-        let (award, mut frames) = store.stage_progress(&tx, &mut row, self.actor_id, amount, 0, true)?;
-        frames.push(crate::quest::available(store, &tx, owner, row.character.level)?);
-        let result = IncreaseStatus {
-            source,
-            effect: dnf_protocol::inventory::IncreaseEffect::Experience,
-            gained: award.gained,
+        let mut result = IncreaseStatus { source, effect, gained: amount };
+        let frames = if effect == IncreaseEffect::Experience {
+            let (award, mut frames) = store.stage_progress(&tx, &mut row, self.actor_id, amount, 0, true)?;
+            frames.push(crate::quest::available(store, &tx, owner, row.character.level)?);
+            result.gained = award.gained;
+            frames
+        } else {
+            ensure!(!Store::read_growth(&tx, &mut row)?, "stale character level");
+            record_permanent(&tx, owner, result, data)?;
+            Vec::new()
         };
         tx.commit()?;
         Ok((row, result, frames))

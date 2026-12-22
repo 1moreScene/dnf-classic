@@ -254,7 +254,7 @@ class Contracts(unittest.TestCase):
                 else:
                     self.assertLessEqual(abs(end-now-days*86400), 2)
                 expected[service] = end
-            for key, days in [(141, 7), (700, 3), (793, 5)]:
+            for key, days in [(141, 7), (700, 3), (793, 5), (7522, 3), (7541, 3), (762, 7)]:
                 p.send(65533, struct.pack('<I', key))
                 self.assertEqual(p.receive()[2][:3], b'\2\0\x16')
                 self.assertEqual(p.receive(), (1, 65533, b'\1'))
@@ -266,6 +266,83 @@ class Contracts(unittest.TestCase):
             p.send(65533, struct.pack('<IHI', 793, 65535, 65535))
             self.assertEqual(p.receive(), (1, 65533, b'\0'))
             self.assertEqual(dict(db.execute('SELECT service_id,expires_at FROM account_premiums')), expected)
+
+    def test_contract_boxes(self):
+        """自助领取纯契约箱直接开出原表中的全部期限，重复领取按数量累加。"""
+        p = self.prepare()
+        self.select(p, 0)
+        with closing(sqlite3.connect(self.db)) as db:
+            for item, rewards in [(100000015, {22: 15}), (100000016, {27: 15}),
+                                  (100000009, {22: 7}), (100000010, {33: 15}),
+                                  (7558, {22: 2, 27: 2, 33: 10})]:
+                before = dict(db.execute('SELECT service_id,expires_at FROM account_premiums'))
+                now, = db.execute('SELECT unixepoch()').fetchone()
+                p.send(65533, struct.pack('<IHI', item, 65535, 2))
+                notices = []
+                while True:
+                    kind, code, data = p.receive()
+                    if kind:
+                        self.assertEqual((code, data), (65533, b'\1'), item)
+                        break
+                    if code == 66:
+                        notices.append(data[2])
+                    else:
+                        self.assertEqual((code, data), (194, b'\2'))
+                self.assertEqual(p.receive()[:2], (0, 66))
+                self.assertEqual(notices, list(rewards)[:-1])
+                after = dict(db.execute('SELECT service_id,expires_at FROM account_premiums'))
+                for service, days in rewards.items():
+                    self.assertLessEqual(abs(after[service]-before.get(service, now)-2*days*86400), 2)
+            self.assertFalse(db.execute('SELECT * FROM character_items').fetchall())
+
+    def test_claim_and_learn(self):
+        """领取新手礼包后可用技能书余额越级学习，活动契约的赠品和续期同时到账。"""
+        p = self.prepare()
+        with closing(sqlite3.connect(self.db)) as db:
+            with db:
+                db.execute('DELETE FROM character_skills WHERE character_id=1')
+                db.executemany('INSERT INTO character_items(character_id,space,slot,item_id,additional) VALUES(1,0,?,?,2)',
+                               [(41, 1031), (42, 1038)])
+            self.select(p, 0)
+            for slot, amount in [(41, 5), (42, 20)] * 2:
+                p.send(32, struct.pack('<H', slot))
+                self.assertEqual(p.receive(), (1, 32, struct.pack('<BHBIH', 1, slot, 0, amount, 0)))
+            p.send(31, b'\5')
+            self.assertEqual(p.receive(), (1, 31, bytes([1, 25, 0, 0, 5, 1])))
+            p.send(31, b'\5')
+            self.assertEqual(p.receive(), (1, 31, b'\0\x12'))
+            p.send(65533, struct.pack('<I', 7541))
+            for pair in [(0, 66), (1, 65533), (0, 66)]:
+                self.assertEqual(p.receive()[:2], pair)
+            p.send(31, b'\5')
+            self.assertEqual(p.receive(), (1, 31, bytes([1, 0, 0, 0, 5, 2])))
+            p.send(65533, struct.pack('<I', 49))
+            self.assertEqual(p.receive()[:2], (0, 14))
+            self.assertEqual(p.receive(), (1, 65533, b'\1'))
+            kind, code, body = p.receive()
+            self.assertEqual((kind, code, body[:3]), (0, 66, b'\2\0\x1b'))
+            self.assertLessEqual(abs(struct.unpack('<I', body[3:])[0]-18*86400), 5)
+            self.assertEqual(db.execute('SELECT item_id,additional FROM character_items').fetchall(), [(3, 1)])
+
+    def test_permanent_sp(self):
+        """遗忘之前和期间各读一本，重复初始化与恢复原树都只计一次。"""
+        p = self.prepare()
+        with closing(sqlite3.connect(self.db)) as db:
+            with db:
+                db.executemany('INSERT INTO character_items(character_id,space,slot,item_id,additional) VALUES(1,0,?,?,1)',
+                               [(41, 1031), (42, 1038)])
+            self.select(p, 0)
+            for slot, amount in [(41, 5), (42, 20)]:
+                p.send(32, struct.pack('<H', slot))
+                self.assertEqual(p.receive(), (1, 32, struct.pack('<BHBIH', 1, slot, 0, amount, 0)))
+                if slot == 41:
+                    self.buy(p, 100166)
+                self.assertEqual(self.reset(p)[:2], struct.pack('<H', 5 if slot == 41 else 25))
+            self.expire(db, p, 33)
+            self.assertEqual(p.receive()[2][:2], struct.pack('<H', 25))
+            for code in (2, 37, 2, 194, 66):
+                self.assertEqual(p.receive()[:2], (0, code))
+            self.assertEqual(db.execute('SELECT skill_points FROM character_progress WHERE character_id=1').fetchone(), (25,))
 
     def test_offline_level(self):
         """离线到期后按实际授予的整级 SP 补差，保留原技能、槽位和已达标的达人等级。"""
@@ -294,6 +371,102 @@ class Contracts(unittest.TestCase):
             self.assertEqual(p.read_player_sync()[-1], (19, struct.pack('<H5B', 111, 1, 0, 5, 2, 0)))
             self.assertEqual(p.receive(), (0, 194, b'\1'))
             self.assertEqual(db.execute('SELECT skill_points,sp_awarded_level FROM character_progress WHERE character_id=1').fetchone(), (111, 3))
+
+    def test_banner(self):
+        """带着三份契约选角，核对原帧顺序、透明度变化、退出时间和聊天期限。"""
+        from test_chatting import lines
+        from test_skill_info import checkpoint
+        self.seed([]).close()
+        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+            db.executemany('INSERT INTO account_premiums SELECT account_id,?,unixepoch()+? FROM accounts',
+                           [(22, 200000), (27, 8000), (33, 1500)])
+        events = ENTER + [checkpoint('start')]
+        for delta, name in [(500, 'half'), (500, 'full'), (2200, 'fade'), (800, 'end')]:
+            events += [dict(type='tick', milliseconds=delta),
+                       dict(type='checkpoint', name=name, screenshot=str(self.root/(name+'.png')))]
+        report = self.ui(events, 'select-contract')[0]
+        expected = ['premium:22:0', 'premium:22:14', 'premium:22:13', 'premium:27:0',
+                    'premium:27:16', 'premium:27:15', 'premium:33:0', 'premium:33:22', 'premium:33:21']
+        for name, alpha in [('start', 0), ('half', 127), ('full', 255), ('fade', 51), ('end', None)]:
+            frame = report['checkpoints'][name]
+            rows = [(key, state['alpha']) for key, state in zip(frame['control_names'], frame['ui']['states'])
+                    if key.startswith('premium:')]
+            self.assertEqual(rows, [] if alpha is None else [(key, alpha) for key in expected], name)
+            if name == 'full':
+                positions = [state['position'] for key, state in zip(frame['control_names'], frame['ui']['states'])
+                             if key.startswith('premium:')]
+                self.assertEqual(positions, [[75, 34], [75, 34], [153, 34], [75, 138], [75, 138],
+                                             [99, 138], [75, 242], [78, 242], [78, 242]])
+        for text in ['[霸王之契约]的有效时间还剩2天', '[达人之契约]的有效时间还剩2小时']:
+            self.assertEqual(lines(report).count(text), 1)
+        self.assertTrue(any('[遗忘之契约]的有效时间还剩' in s and '分钟' in s for s in lines(report)))
+        self.assertNotEqual((self.root/'full.png').read_bytes(), (self.root/'end.png').read_bytes())
+
+    def test_banner_first_exit(self):
+        """契约横幅淡入时出赛丽亚房间，过场不绘制横幅，进街后沿用选角计时。"""
+        from test_skill_info import checkpoint
+        self.seed([]).close()
+        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+            db.executemany('INSERT INTO account_premiums SELECT account_id,?,unixepoch()+3600 FROM accounts',
+                           [(22,), (27,), (33,)])
+        walk_ms = 630
+        events = ENTER + [checkpoint('room')] + test_town_presence.walk('Down', walk_ms)
+        previous = 0
+        # 过场从出门开始，横幅的淡出中点和结束时刻从选角开始。
+        for ms, name in [(16, 'picture'), (2099, 'last'), (2100, 'street'),
+                         (3500 - walk_ms, 'fade'), (4000 - walk_ms, 'end')]:
+            events += [dict(type='tick', milliseconds=ms - previous), checkpoint(name)]
+            previous = ms
+        frames = self.ui(events, 'contract-first-exit')[0]['checkpoints']
+        self.assertIn('town-loading', frames['picture']['control_names'])
+        self.assertIn('town-loading', frames['last']['control_names'])
+        self.assertNotIn('town-loading', frames['street']['control_names'])
+        # A49149 以横幅总时长插值，3500 毫秒时剩余 500 毫秒。
+        for name, alpha in [('room', 0), ('picture', None), ('last', None),
+                            ('street', 255), ('fade', 255 * 500 // 4000), ('end', None)]:
+            frame = frames[name]
+            values = [s['alpha'] for key, s in zip(frame['control_names'], frame['ui']['states'])
+                      if key.startswith('premium:')]
+            self.assertEqual(values, [] if alpha is None else [alpha] * 9, name)
+
+    def test_activate_from_window(self):
+        """在领取窗口领取回归礼包，直接越级穿戴，横幅退场后再领一份触发续期。"""
+        from test_item_hover import click
+        from test_skill_info import checkpoint
+        self.seed([(0, 9, 27044, 123, 25, b'', 0)]).close()
+        take = [click('claim:take:7522'), click('stack-number:ok'), dict(type='wait_server')]
+        events = ENTER + [click('claim:open'), click('claim:tab:1'), click('claim:search'),
+                          dict(type='commit', text='回归人员契约礼包')] + take
+        events += [dict(type='tick', milliseconds=1100), checkpoint('first'),
+                   dict(type='tick', milliseconds=3000), checkpoint('gone')] + take
+        events += [click('game-window:claim:close'), dict(type='key', key='I')] + right_click(348, 220)
+        events += [dict(type='tick', milliseconds=1100), checkpoint('again')]
+        report = self.ui(events, 'renewal')[0]
+        for mark, days in [('first', 3), ('gone', 3), ('again', 6)]:
+            frame = report['checkpoints'][mark]
+            for code in ('22', '27'):
+                self.assertEqual('premium:'+code+':0' in frame['control_names'], mark != 'gone')
+                self.assertLessEqual(abs(frame['game_ui']['data']['premiums'][code]-days*86400), 10)
+        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+            self.assertEqual(db.execute('SELECT space,slot FROM character_items WHERE item_id=27044').fetchone(), (3, 9))
+            self.assertFalse(db.execute('SELECT * FROM character_items WHERE item_id=7522').fetchall())
+
+    def test_named_boxes(self):
+        """物品领取窗口按原中文名命中两只英文礼盒，领取后再叠加三契约礼包。"""
+        from test_item_hover import click
+        from test_skill_info import checkpoint
+        self.seed([]).close()
+        events = ENTER + [click('claim:open'), click('claim:tab:1')]
+        for title, item in [('霸王之契约礼盒', 100000015), ('达人之契约礼盒', 100000016), ('契约礼包（测试用）', 7558)]:
+            events += [click('claim:search'), dict(type='key', key='SelectAll'), dict(type='commit', text=title),
+                       click(f'claim:take:{item}'), click('stack-number:ok'), dict(type='wait_server'), checkpoint(str(item))]
+        events += [click('dialog-ok'), click('game-window:claim:close'), dict(type='tick', milliseconds=1000)]
+        report = self.ui(events, 'three-contracts')[0]
+        for service, days in [(22, 17), (27, 17), (33, 10)]:
+            self.assertLessEqual(abs(report['game_ui']['data']['premiums'][str(service)] - days*86400), 10)
+            self.assertIn(f'premium:{service}:0', report['control_names'])
+        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+            self.assertFalse(db.execute('SELECT * FROM character_items').fetchall())
 
     def test_claim_window(self):
         """通过项目自助领取窗口实领 793，不等待不存在的礼包入包通知。"""
@@ -326,6 +499,16 @@ class Contracts(unittest.TestCase):
 
 class NativeContracts(unittest.TestCase):
     """运行固定版本的发包和穿戴分支，外部字段读取只提供当前权益。"""
+
+    def test_banner_frames(self):
+        """从原始映像的权益分派表和两列帧表核对横幅资源。"""
+        from reference_dungeon_exe import DungeonMachine
+        m = DungeonMachine()
+        for service, glow, text in [(22, 14, 13), (27, 16, 15), (33, 22, 21)]:
+            branch = m.cpu.mem_read(0xa4987f + service, 1)[0]
+            self.assertEqual(m.read_i(0xa49874 + branch*4), 0xa4977e)
+            address = 0xeb9e80 + service*8
+            self.assertEqual((m.read_i(address), m.read_i(address+4)), (glow, text))
 
     def test_request_and_parts(self):
         """9A2920 发送当前树，4841F0 保留原跳表、减法和最低一级钳制。"""

@@ -205,6 +205,8 @@ pub(super) fn load(root: &Path) -> Result<(Database, HashSet<String>)> {
         "pvp-normalize-audio.json",
         "experience-audio.json",
         "experience-book-audio.json",
+        "permanent-audio.json",
+        "combat_items-audio.json",
         "stamina-audio.json",
         "avatar-audio.json",
         "emblem-audio.json",

@@ -153,6 +153,98 @@ class WearSession(unittest.TestCase):
         entries = point['ui']['item_info']['entries']
         self.assertEqual([e['color'] for e in entries if e['text'] == label], [expected])
 
+    def test_broken_equipment(self):
+        """损坏旧件仍能登录和卸下，新穿入按实例检查，快捷键、右键和两向拖放共用。"""
+        from test_skill_quickslot import key
+        self.seed([(3, 9, 27000, 111, 0, b'', 0), (0, 3, 27000, 222, 0, b'', 0),
+                   (0, 9, 27000, 333, 0, b'', 0), (0, 10, 27000, 444, 1, b'', 0)]).close()
+        events = ENTER + [dict(type='key', key='I'), pointer(523, 132), checkpoint('broken')]
+        events += right_click(348, 220) + [checkpoint('right')]
+        events += drag((348, 220), (523, 132)) + [checkpoint('forward')]
+        events += drag((523, 132), (348, 220)) + [checkpoint('reverse')]
+        events += [key('Digit1', True), key('Digit1', False), dict(type='wait_server'), checkpoint('key')]
+        events += right_click(523, 132) + [checkpoint('off')]
+        events += right_click(348, 220) + [checkpoint('empty')]
+        events += right_click(378, 220) + [checkpoint('working')]
+        frames = self.ui(events, 'broken-equipment')[0]['checkpoints']
+        entries = frames['broken']['ui']['item_info']['entries']
+        line = strings('native/ui-numbered-zh.str')[str(0x40b)] % (0, 35)
+        self.assertEqual([e['color'] for e in entries if e['text'] == line], [0xff3232ff])
+        for name in ('broken', 'right', 'forward', 'reverse', 'key', 'off', 'empty', 'working'):
+            data = frames[name]['game_ui']['data']
+            worn = [(i['additional'], i['durability']) for i in data['details'][0]['equipment']]
+            expected = [] if name in ('off', 'empty') else [(444, 1)] if name == 'working' else [(111, 0)]
+            self.assertEqual(worn, expected, name)
+            self.assertEqual(data['inventory']['spaces']['0']['9']['additional'], 333)
+        attributes = [frames[k]['game_ui']['status']['attributes'] for k in ('broken', 'off', 'working')]
+        self.assertEqual(attributes[0], attributes[1])
+        self.assertNotEqual(attributes[1], attributes[2])
+        self.assertIn((0, 11, 27000, 111, 0, 0), self.rows())
+
+    def test_repair_clears_mask(self):
+        """同一场景修理背包、快捷栏和已穿戴实例，逐像素核对原红色遮罩与属性恢复。"""
+        from test_item_hover import click
+        from reference_characters import region
+        from test_town import TownReference
+        from test_npc import click as point
+        from test_ui_runtime import png
+        self.seed([(3, 9, 27000, 111, 0, b'', 0), (0, 3, 27000, 222, 0, b'', 0),
+                   (0, 9, 27000, 333, 0, b'', 0)]).close()
+        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+            db.execute('UPDATE character_progress SET gold=10000')
+        events = ENTER + presence.enter_street() + point(30, 235) + [click('npc:shop')]
+        for name in ('broken', 'fixed'):
+            if name == 'fixed':
+                events += [click('shop:repair')] + point(348, 220) + [
+                    click('repair:accept'), dict(type='wait_server'), click('shop:all'),
+                    click('repair:accept'), dict(type='wait_server')]
+            events += [dict(type='pointer_leave'),
+                       dict(checkpoint(name), screenshot=str(self.root/f'{name}.png'))]
+        events += [dict(type='key', key='Escape'), dict(type='key', key='I')] + right_click(348, 220)
+        frames = self.ui(events, 'repair-mask')[0]['checkpoints']
+        before, after = [b''.join(png(self.root/f'{name}.png')[2]) for name in ('broken', 'fixed')]
+        frame = frames['broken']
+        self.assertNotEqual(frame['game_ui']['status']['attributes'], frames['fixed']['game_ui']['status']['attributes'])
+        reference = TownReference()
+        reference.canvas = bytearray(after)
+        for control in ('inventory:item:9', 'inventory:equipment:0', 'hud:item:0'):
+            x, y = frame['ui']['states'][frame['control_names'].index(control)]['position']
+            reference.sprite('interface/iteminventorywindow.img', 4, (x, y), alpha=0x4D)
+            if control == 'hud:item:0':
+                # A54067 在遮罩上层再绘制默认第一格键帽。
+                reference.sprite('interface/option/shortcut.img', 46, (x, y))
+            rect = (x, y, 28, 28)
+            self.assertNotEqual(region(before, rect), region(after, rect), control)
+            self.assertEqual(region(before, rect), region(reference.canvas, rect), control)
+        self.assertIn((3, 9, 27000, 333, 35, 0), self.rows())
+
+    def test_full_seal_and_no_maximum(self):
+        """满耐久封装光剑提示解封，取消后仍保留封装，无耐久上限的称号正常穿入。"""
+        self.setup_items(learned=True).close()
+        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+            db.execute('INSERT INTO character_items(character_id,space,slot,item_id,durability) '
+                       'VALUES(1,0,12,26001,0)')
+        events = ENTER + [dict(type='key', key='I')] + right_click(348, 220)
+        events += [checkpoint('confirm'), dict(type='click', control='seal:cancel')] + right_click(438, 220)
+        frames = self.ui(events, 'full-seal')[0]['checkpoints']
+        self.assertIn('seal:accept', frames['confirm']['control_names'])
+        self.assertIn((0, 9, 28203, 123, 35, 1), self.rows())
+        self.assertTrue(any(row[:3] == (3, 10, 26001) for row in self.rows()))
+
+    def test_broken_transaction(self):
+        """已解封的光剑耗尽耐久后，直接请求重新穿入也不能换位或破坏已穿戴行。"""
+        peer = self.setup_items(learned=True)
+        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+            db.execute('UPDATE character_items SET sealed=0,durability=0 WHERE space=0 AND slot=9')
+        presence.TownPresence.select(self, peer, 0)
+        before = self.rows()
+        currency, _ = loading_data(self.root, '装扮甲')
+        check = DungeonMachine().inventory(currency, [(9, 27000, 1, 0, 25)],
+            [(9, 28203, 1, 0, 0), (10, 30226, 1, 0, 39), (11, 34214, 1, 0, 35)], 7)
+        peer.send(19, struct.pack('<BHIIBHII', 0, 9, 28203, 1, 3, 9, 27000, check))
+        self.assertEqual(peer.receive(), (1, 19, bytes([0, 21, 0, 3])))
+        self.assertEqual(self.rows(), before)
+
     def test_unlearned_no_seal_or_swap(self):
         """右键、双向拖动均先检查技能，不能打开解封弹窗或改变旧件。"""
         self.setup_items().close()

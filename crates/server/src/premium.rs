@@ -27,6 +27,9 @@ pub(super) fn schema(db: &Connection) -> Result<()> {
         item_id INTEGER,additional INTEGER,attribute INTEGER,durability INTEGER,sealed INTEGER,
         enchant INTEGER,enhance_type INTEGER,enhance_value INTEGER,avatar_sockets BLOB,look INTEGER,
         acquired_at INTEGER,expires_at INTEGER,unlock_at INTEGER);")?;
+    if !db.prepare("SELECT 1 FROM pragma_table_info('character_lethe') WHERE name='permanent_sp'")?.exists([])? {
+        db.execute_batch("ALTER TABLE character_lethe ADD COLUMN permanent_sp INTEGER NOT NULL DEFAULT 0;")?;
+    }
     Ok(())
 }
 
@@ -74,9 +77,10 @@ pub(super) fn lethe_notice(event: u8) -> Frame {
 /// 购买者和首次使用的其他角色各自只保存一次，续期和重复重置不得覆盖。
 fn snapshot(tx: &Transaction, id: i64) -> Result<bool> {
     if tx.execute(
-        "INSERT OR IGNORE INTO character_lethe SELECT character_id,job,grow_type,level,skill_points
+        "INSERT OR IGNORE INTO character_lethe(character_id,job,grow_type,level,sp,permanent_sp)
+        SELECT character_id,job,grow_type,level,skill_points,?2
         FROM characters JOIN character_progress USING(character_id) WHERE character_id=?1",
-        [id],
+        params![id, crate::experience::permanent_sp(tx, id)?],
     )? == 0
     {
         return Ok(false);
@@ -174,12 +178,12 @@ impl Store {
     ) -> Result<(bool, bool)> {
         let mut restored = false;
         if !active(tx, id, LETHE)? {
-            if let Some((base, sp)) = tx
+            if let Some((base, sp, saved)) = tx
                 .query_row(
-                    "SELECT s.level,s.sp FROM character_lethe s
+                    "SELECT s.level,s.sp,s.permanent_sp FROM character_lethe s
                 JOIN characters c USING(character_id,job,grow_type) WHERE character_id=?1",
                     [id],
-                    |r| Ok((r.get::<_, u8>(0)?, r.get::<_, u16>(1)?)),
+                    |r| Ok((r.get::<_, u8>(0)?, r.get::<_, u16>(1)?, r.get::<_, u32>(2)?)),
                 )
                 .optional()?
             {
@@ -187,7 +191,8 @@ impl Store {
                     .progression
                     .earned_sp(level)?
                     .saturating_sub(self.progression.earned_sp(base)?);
-                let balance = sp.saturating_add(earned);
+                let books = crate::experience::permanent_sp(tx, id)?.saturating_sub(saved);
+                let balance = u32::from(sp.saturating_add(earned)).saturating_add(books).min(u16::MAX.into());
                 tx.execute(
                     "UPDATE character_progress SET skill_points=?2 WHERE character_id=?1",
                     params![id, balance],

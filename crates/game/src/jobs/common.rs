@@ -246,7 +246,7 @@ impl PlayerCharacter {
             .context("missing throw owner")?;
         let net = dnf_protocol::peer::passive_network(seat);
         let [index, level, ..] = item.values;
-        let (dx, dz, _) = throw_origin(self.skill_environment.job);
+        let (dx, dz, _) = if item.style == 0 { (0, 0, 0) } else { throw_origin(self.skill_environment.job) };
         let right = self.runtime.resources.facing == MovementDirection::Right;
         let [x, y, z] = self.runtime.position();
         let pos = [
@@ -274,7 +274,7 @@ impl PlayerCharacter {
         };
         let identity = [net, id as u16];
         self.objects.published.insert(identity);
-        if let Some(p) = self.throw_mastery(identity, None)? {
+        if item.style != 0 && let Some(p) = self.throw_mastery(identity, None)? {
             self.objects.queue_throw_mastery(p);
         }
         Ok(())
@@ -346,8 +346,8 @@ impl PlayerCharacter {
             }
             p.identity
         };
+        self.runtime.common_skills.mastery_target = (item.style != 0).then_some(target);
         self.runtime.common_skills.released_item = None;
-        self.runtime.common_skills.mastery_target = Some(target);
         Ok(true)
     }
 

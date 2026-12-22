@@ -52,10 +52,14 @@ class OriginalItemIcon(OriginalWear):
         cpu.reg_write(UC_X86_REG_EIP, address + size)
 
     def draw(self, *, stk=None, enabled=True, pet=False, pause=0, local=True,
-             minimum=5, level=5, jobs=(0,), skill=None, skills=None, cooling=True):
+             minimum=5, level=5, jobs=(0,), skill=None, skills=None, cooling=True,
+             maximum=0, durability=0):
         """安装原格式的实例和模板，在同一绘制调用中读取当前角色与技能。"""
         self.kind = None
         self.evaluate(skill, skills or {}, minimum=minimum, level=level, jobs=jobs)
+        if not stk:
+            self.protect(self.item + 0x130, maximum)
+            self.protect(self.item + 0x700, durability)
         if stk:
             item_id, main_type, vtable = stk
             self.kind = self.read_i(self.read_i(vtable - 4) + 12)
@@ -124,3 +128,15 @@ class ItemIconEligibility(unittest.TestCase):
         subprocess.run(['cargo', 'test', '--locked', '--offline', '-p', 'dnf-client',
                         '--lib', 'item_icon_eligibility', '--', '--ignored'],
                        cwd=ROOT, check=True, timeout=900)
+
+    def test_native_durability(self):
+        """原版 +118 判损坏，+45C 不据此拒绝或加遮罩。项目额外限制由回环测试验证。"""
+        native = OriginalItemIcon()
+        for maximum, current, broken in [(0, 0, 0), (25, 1, 0), (25, 0, 1)]:
+            args = dict(maximum=maximum, durability=current)
+            self.assertIsNone(native.draw(**args))
+            check = native.read_i(native.read_i(native.item) + 0x118)
+            self.assertEqual(check, 0x4F7A10)
+            self.assertEqual(native.call(check, [], native.item), broken)
+            self.assertEqual(native.request(0, False, 1, **args), 'continue')
+            self.assertEqual(native.call(check, [], native.item), broken)

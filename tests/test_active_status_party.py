@@ -86,6 +86,45 @@ class ActiveStatusParty(unittest.TestCase):
             self.assertFalse(errors,errors)
             return [j.result() for j in jobs]
 
+    def party_flask(self, item):
+        """只有队长持有药水。队员就绪后队长用快捷键，两端各取本人的现场。"""
+        from test_skill_quickslot import key
+        accounts = [self.player(name, False) for name in ('城镇队长', '城镇队员')]
+        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+            db.execute('UPDATE characters SET level=50')
+            db.execute('INSERT INTO character_items(character_id,space,slot,item_id,additional) '
+                       "SELECT character_id,0,3,?,1 FROM characters WHERE name='城镇队长'", (item,))
+        _, host, guest, wait, shot, status, sync = self.room()
+        tick = dict(type='tick', milliseconds=250)
+        host += [wait(member_status='[haste]'), shot('before'), key('Digit1', True),
+                 key('Digit1', False), sync, tick, shot('active'), status(13),
+                 wait(party_size=1)]
+        guest += [shot('before'), status(12), wait(member_status='[bless]'), tick,
+                  shot('active'), *return_to_selection()]
+        return self.run_room(self.program, accounts, host, guest)
+
+    def test_weapon_circle(self):
+        """火蜥蜴药水在双方的武器层只生成一次火属性效果。"""
+        self.check_weapon_circle(1017, [255, 0, 0])
+
+    def test_ice_circle(self):
+        """雪杰克药水在双方的武器层只生成一次冰属性效果。"""
+        self.check_weapon_circle(1018, [0, 0, 255])
+
+    def check_weapon_circle(self, item, expected):
+        """检查接收前后颜色和实例数，避免漏掉或重复处理同一命中。"""
+        for state in self.party_flask(item):
+            self.assertEqual(state['before']['dungeon']['weapon_colors'], [])
+            self.assertEqual([color[:3] for _, color in state['active']['dungeon']['weapon_colors']],
+                             [expected], state['active']['dungeon'].get('position'))
+
+    def test_party_stats(self):
+        """食人魔药水在队长和队员的属性面板各增加一次力量。"""
+        for state in self.party_flask(1028):
+            before, after = [state[page]['game_ui']['status']['attributes']['values']['[physical attack]']['base']
+                             for page in ('before', 'active')]
+            self.assertEqual(after, before + 15)
+
     def test_equipment_apc_sync(self):
         """只向穿戴 26116 的队长提供受击事件。队员必须从 2D、2E 恢复同一角色。"""
         accounts = [self.player('城镇队长', False, title=26116), self.player('城镇队员', False)]

@@ -6,7 +6,7 @@ use crate::{
     character::attributes::{AttributeValue, CharacterAttributes},
     numeric::truncate_i32,
 };
-use dnf_pvf::character::ATTRIBUTE_TAGS;
+use dnf_pvf::{character::ATTRIBUTE_TAGS, equipment::ItemStats};
 use std::collections::BTreeSet;
 
 type Id = [u16; 2];
@@ -380,18 +380,106 @@ pub struct StatusProjection {
     baseline: Option<CharacterAttributes>,
     installed: Vec<ChangeStatus>,
     timed: Vec<ChangeStatus>,
+    items: Vec<(u32, ItemStats, i32)>,
 }
 
 impl StatusProjection {
+    /// 47E6A0 同一物品重新计时。始终从原值叠加，换装不会永久写入临时能力。
+    pub fn use_stats(
+        &mut self,
+        attributes: &mut CharacterAttributes,
+        id: u32,
+        stats: &ItemStats,
+        now: i32,
+    ) -> Result<bool> {
+        let end = now.wrapping_add(stats.duration_ms);
+        self.items.retain(|row| row.0 != id);
+        self.install_item(id, stats, end);
+        self.rebuild(attributes)
+    }
+
+    /// 578F40 的替换也发生在重新选角恢复增益时。保留被替换物品的计时记录，避免下帧重新添加。
+    fn install_item(&mut self, id: u32, stats: &ItemStats, end: i32) {
+        for (_, old, _) in &mut self.items {
+            old.replace_categories(stats);
+        }
+        self.items.push((id, stats.clone(), end));
+    }
+
+    /// 47E3D9 按角色所在场景的时钟解绑，跨房间保留未到期项。
+    pub fn expire_stats(&mut self, attributes: &mut CharacterAttributes, now: i32) -> Result<bool> {
+        let count = self.items.len();
+        self.items.retain(|r| r.2.wrapping_sub(now) > 0);
+        if self.items.len() == count {
+            return Ok(false);
+        }
+        self.rebuild(attributes)
+    }
+
+    /// 188 的剩余时间以会话时钟为准。切换场景时换算到当前角色的时钟，不重放恢复或音效。
+    pub fn restore_stats(
+        &mut self,
+        attributes: &mut CharacterAttributes,
+        catalog: &dnf_pvf::equipment::Catalog,
+        active: &std::collections::BTreeMap<u32, i32>,
+        session: i32,
+        now: i32,
+        dungeon: bool,
+    ) -> Result<bool> {
+        let before = self.items.len();
+        self.items.retain(|(id, s, _)| {
+            if s.maintenance[2] {
+                active.contains_key(id)
+            } else {
+                dungeon
+            }
+        });
+        let mut dirty = before != self.items.len();
+        for (&id, &end) in active {
+            let expires = now.wrapping_add(end.wrapping_sub(session));
+            if let Some(row) = self.items.iter_mut().find(|r| r.0 == id) {
+                row.2 = expires;
+            } else if let Some(s) = catalog
+                .1
+                .stackables
+                .get(&id)
+                .and_then(|v| v.consumable.as_ref())
+                .and_then(|c| c.stats.as_ref())
+                .filter(|s| s.maintenance[2])
+            {
+                self.install_item(id, s, expires);
+                dirty = true;
+            }
+        }
+        if !dirty {
+            return Ok(false);
+        }
+        self.rebuild(attributes)
+    }
+
+    /// 能力表和异常抗性表各走原来的下标，光环离开时保持当前道具效果。
+    fn apply(&self, a: &mut CharacterAttributes) -> Result<()> {
+        for change in self.installed.iter().chain(&self.timed) {
+            apply_status(a, change)?;
+        }
+        for (_, stats, _) in &self.items {
+            for change in &stats.changes {
+                apply_status(a, change)?;
+            }
+            for &(index, value) in &stats.resistances {
+                a.add_base(ATTRIBUTE_TAGS[19 + index], value)?;
+            }
+        }
+        Ok(())
+    }
+
     /// 换装或成长替换基础资料时先重放仍生效的变化，避免临时裸值提前钳制当前 HP、MP。
     pub fn rebase(&mut self, attributes: &mut CharacterAttributes) -> Result<()> {
-        if self.installed.is_empty() && self.timed.is_empty() {
+        if self.installed.is_empty() && self.timed.is_empty() && self.items.is_empty() {
             return Ok(());
         }
         let mut next = attributes.clone();
-        for change in self.installed.iter().chain(&self.timed) {
-            apply_status(&mut next, change)?;
-        }
+        self.apply(&mut next)?;
         self.baseline = Some(std::mem::replace(attributes, next));
         Ok(())
     }
@@ -424,14 +512,14 @@ impl StatusProjection {
 
     /// 两类变化都从同一份裸值重新计算，撤销任意一类均不影响另一类。
     fn rebuild(&mut self, attributes: &mut CharacterAttributes) -> Result<bool> {
-        let base = self.baseline.get_or_insert_with(|| attributes.clone());
-        let mut next = base.clone();
+        let mut next = self
+            .baseline
+            .get_or_insert_with(|| attributes.clone())
+            .clone();
         next.status_modifiers = attributes.status_modifiers.clone();
-        for change in self.installed.iter().chain(&self.timed) {
-            apply_status(&mut next, change)?;
-        }
+        self.apply(&mut next)?;
         *attributes = next;
-        if self.installed.is_empty() && self.timed.is_empty() {
+        if self.installed.is_empty() && self.timed.is_empty() && self.items.is_empty() {
             self.baseline = None;
         }
         Ok(true)

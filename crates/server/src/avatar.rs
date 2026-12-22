@@ -206,7 +206,7 @@ impl Store {
                     ).optional()?;
                     Ok(level)
                 };
-                if !dnf_game::inventory::meets_required_skill(equipment, learned)?
+                if !dnf_game::inventory::meets_equip_requirements(equipment, item.durability, learned)?
                     || dnf_game::inventory::is_unpurified(item.enhance_type)
                 {
                     return Ok(false);

@@ -6,6 +6,7 @@ mod config;
 mod key_repeat;
 mod deletion;
 mod party;
+mod premium;
 mod pvp;
 #[cfg(debug_assertions)]
 pub(crate) mod pvp_delay;
@@ -269,6 +270,7 @@ pub struct CharacterFlow {
     comic: Option<opening::Comic>,
     maps: Option<MapCatalog>,
     session_elapsed: u64,
+    premium_banner: premium::Banner,
     game_ui: crate::game_ui::GameUi,
     saved_options: dnf_protocol::options::GameOptions,
     active: Option<crate::active_character::ActiveCharacter>,
@@ -1015,6 +1017,7 @@ impl CharacterFlow {
             comic: None,
             maps: None,
             session_elapsed: 0,
+            premium_banner: premium::Banner::default(),
             game_ui: Default::default(),
             saved_options: Default::default(),
             active: None,
@@ -1472,6 +1475,8 @@ impl CharacterFlow {
     }
     /// 重建页面时统一销毁旧焦点、输入法预编辑、命中和动画实例。
     pub fn rebuild(&mut self, assets: &mut Assets, font: &mut Font) -> Result<Scene> {
+        // 全屏过场会提前返回，进入任何新场景前都要解除旧横幅控件，保留契约计时。
+        self.premium_banner.clear_controls();
         if self.comic.is_some() || self.loading_tutorial() {
             let mut scene = Self::empty(assets)?;
             if let Some(comic) = &self.comic {
@@ -1673,6 +1678,11 @@ impl CharacterFlow {
             self.draw_pvp(&mut scene, assets, font)?;
             self.pvp.focus_new_form(&mut scene)?;
         }
+        if matches!(self.state.page, Page::Town | Page::Dungeon)
+            && !scene.fullscreen_cutscene && !self.game_ui.cash_open() && !self.game_ui.options.hidden
+        {
+            self.premium_banner.draw(&mut scene, assets)?;
+        }
         if !fullscreen_result && !self.pvp.settling() {
             self.modal(&mut scene, assets, font)?;
         }
@@ -1846,6 +1856,9 @@ impl CharacterFlow {
     }
     /// 首次进入和副本返回共用角色、装备与按键安装，返回时为新街道重建本机外观。
     fn install_town_player(&mut self, assets: &mut Assets, returning: bool) -> Result<()> {
+        if !returning {
+            self.premium_banner.select();
+        }
         let character = self
             .state
             .selected
@@ -2657,7 +2670,7 @@ impl CharacterFlow {
                         InventoryCommand::Booster(cell) if town => self.send(Request::Booster(cell))?,
                         InventoryCommand::Use(cell) if !town => {
                             let stk = &active.catalog.1.stackables[&cell.id];
-                            if let Some(item)=&stk.projectile {
+                            if let Some(item)=stk.projectile.as_deref().filter(|p| p.style != 0) {
                                 if active.player.prepare_throw(&assets.pvf,cell,item)? {
                                     let now=self.session_elapsed.wrapping_add(scene.elapsed_ms) as i32;
                                     self.game_ui.stackable_cool_times.start(cell.id,stk.cool_time,now,true,false);
@@ -3182,6 +3195,11 @@ impl CharacterFlow {
         }
         let previous_job=self.game_ui.data.current.as_ref().map_or(0,|c|c.expert_job);
         let local = self.game_ui.data.receive(frame.opcode, &frame.body)?;
+        if frame.kind == 0 && frame.opcode == dnf_protocol::inventory::PREMIUM
+            && let [2, 0, kind, ..] = frame.body[..]
+        {
+            self.dirty |= self.premium_banner.notify(kind, self.game_ui.data.premium_seconds(kind) > 0);
+        }
         if matches!(frame.opcode, dnf_protocol::item_attr::ITEM_LOCK_LIST |
             dnf_protocol::inventory::ITEM_LIST | dnf_protocol::inventory::UPDATE_ITEM_LIST |
             dnf_protocol::USERINFO) {
@@ -4130,8 +4148,8 @@ impl Controller for CharacterFlow {
                     if ok && let (Some(room), Some(active)) = (&mut self.dungeon, &mut self.active) {
                         let now = self.session_elapsed.wrapping_add(scene.elapsed_ms) as i32;
                         room.used_stackable(active, &assets.pvf, cell.id, now, &mut self.game_ui.stackable_cool_times)?;
-                        if let Some(effect) = active.catalog.1.stackables[&cell.id].consumable.as_ref().and_then(|c| c.experience) {
-                            self.game_ui.item_effects.insert(cell.id, now.wrapping_add(effect.duration_ms));
+                        if let Some(duration) = active.catalog.1.stackables[&cell.id].consumable.as_ref().and_then(|c| c.persistent_duration()) {
+                            self.game_ui.item_effects.insert(cell.id, now.wrapping_add(duration));
                         }
                     }
                     self.dirty = true;
@@ -4492,6 +4510,9 @@ impl Controller for CharacterFlow {
                     }
                 }
                 Response::Selected(body, tutorial) => {
+                    // 185 和 188 可能在进城回复前由 Notified 交付，只在确认选角时清空上一角色的记录。
+                    self.game_ui.item_effects.clear();
+                    self.game_ui.stackable_cool_times = Default::default();
                     let selection = dnf_protocol::town::Selection::parse(&body)?;
                     self.game_ui.completed_modules = selection.completed_modules.clone();
                     self.game_ui.quest.active=selection.active_quests.clone();
@@ -5047,6 +5068,7 @@ impl Controller for CharacterFlow {
                     (!self.dirty).then_some(&mut *scene),
                 )?;
             }
+            self.dirty |= self.premium_banner.update(now, &mut self.game_ui, assets, scene)?;
             self.game_ui.hud.update_sp(
                 now,
                 (!self.dirty && !scene.fullscreen_cutscene && !self.game_ui.options.hidden)
@@ -5066,6 +5088,17 @@ impl Controller for CharacterFlow {
                 self.dirty |= !active;
                 active
             });
+            if let Some(active) = &mut self.active {
+                let r = &mut active.player.runtime;
+                let dungeon = self.dungeon.is_some();
+                if active.projection.restore_stats(
+                    &mut r.attributes, &active.catalog, &self.game_ui.item_effects,
+                    now as i32, r.resources.now_ms, dungeon,
+                )? {
+                    active.player.on_attributes_changed(dungeon, false)?;
+                    self.dirty = true;
+                }
+            }
             self.dirty |= self.game_ui.chatting.update(
                 font,
                 now,
@@ -5413,6 +5446,7 @@ pub fn run_cli(args: &[String]) -> Result<()> {
                 "stream_inputs" => {
                     // 离屏回放可逐帧根据上一帧结果决定下一次键盘输入，不接受任何角色或地图写入。
                     use std::io::{BufRead, Write};
+                    let render_frames = command["render_frames"] == true;
                     for line in std::io::stdin().lock().lines() {
                         let event: serde_json::Value = serde_json::from_str(&line?)?;
                         if event.is_null() {
@@ -5441,8 +5475,20 @@ pub fn run_cli(args: &[String]) -> Result<()> {
                         }
                         advance(&mut scene, &mut assets, event["ms"].as_u64().context("expected tick")?);
                         flow.update(&mut scene, &mut assets, &mut font)?;
+                        // 连续重绘沿用软件窗口的帧边界和声音消费，不让回放本身积压历史命令。
+                        if render_frames {
+                            scene.audio.drain();
+                            canvas.begin_frame();
+                            assets.begin_frame();
+                            scene.render_frame(&mut assets, &mut font, &mut canvas)?;
+                            scene.audio.drain();
+                            canvas.finish_frame();
+                            assets.finish_frame();
+                        }
                         if let Some(path) = event["screenshot"].as_str() {
-                            scene.render(&mut assets, &mut font, &mut canvas)?;
+                            if !render_frames {
+                                scene.render(&mut assets, &mut font, &mut canvas)?;
+                            }
                             canvas.save(Path::new(path))?;
                         }
                         let state =
@@ -5452,6 +5498,14 @@ pub fn run_cli(args: &[String]) -> Result<()> {
                                 .map(|(d, a)| {
                                     let mut state = d.inspect(a);
                                     state["screen_fade"] = scene.screen_fade.into();
+                                    if render_frames {
+                                        state["render"] = serde_json::json!({
+                                            "controls": scene.states.len(),
+                                            "hits": scene.hits.len(),
+                                            "hit_draws": scene.hit_draws.len(),
+                                            "chat_last": flow.game_ui.chatting.last_line(),
+                                        });
+                                    }
                                     if event["inspect_steps"] == true {
                                         state["steps"] = serde_json::json!(scene.audio.inspect_steps());
                                     }

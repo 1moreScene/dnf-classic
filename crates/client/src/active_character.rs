@@ -292,14 +292,21 @@ impl ActiveCharacter {
             // 4DE3ED…4DE425 决斗场固定按满体力计算。通知仍由角色资料保存，退房后恢复。
             return Ok(());
         }
+        self.install_base_stats(archive, character, data)?;
+        self.player.apply_stamina(true, true)
+    }
+
+    /// 416640 与体力通知共用基础属性重算，永久增长保留当前装备、技能与临时效果。
+    pub(crate) fn install_base_stats(
+        &mut self, archive: &dnf_pvf::Archive, character: &Character, data: &PlayerData,
+    ) -> Result<()> {
         let (_, doc) = dnf_pvf::character::Document::for_job(archive, character.job)?;
-        let details = data.local_details().context("missing stamina details")?;
+        let details = data.local_details().context("missing character details")?;
         let mut attributes = CharacterAttributes::from_session(&doc, character, details, data.stats_outdated)?;
         self.bonuses.apply(&mut attributes)?;
         self.projection.rebase(&mut attributes)?;
         self.player.runtime.attributes = attributes;
-        self.player.on_attributes_changed(false, false)?;
-        self.player.apply_stamina(true, true)
+        self.player.on_attributes_changed(false, false)
     }
 
     /// 同步本人两个物品空间，其他角色没有金库快照，不能套用本人的仓库重量。

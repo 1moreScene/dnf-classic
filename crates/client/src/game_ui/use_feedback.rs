@@ -29,7 +29,7 @@ impl GameUi {
                     .experience
             })
             .fold(1f32, |v, e| v + e.rate);
-        Ok(Some(((f64::from(rate) - 1.) * 100.) as i32))
+        Ok((rate != 1.).then_some(((f64::from(rate) - 1.) * 100.) as i32))
     }
 
     /// 437093 到 47FCF0，既接收进城前的同步，也接收场景内的后续通知。
@@ -51,7 +51,7 @@ impl GameUi {
                         .stackables
                         .get(&id)
                         .and_then(|s| s.consumable.as_ref())
-                        .and_then(|s| s.experience)
+                        .and_then(|s| s.persistent_duration())
                         .is_some()
                 {
                     self.item_effects

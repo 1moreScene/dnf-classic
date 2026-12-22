@@ -114,7 +114,7 @@ def hit_wav_tags(archive, attacks):
             for tag in re.findall(rb'\[hit wav\]\s+\x60([^\x60]+)\x60', archive.read(path))}
 
 
-def build(client: Path, output: Path, check: bool, dungeon_sounds=None, *, refresh_manifest=False, combat=False, initial_skills=False, throws=False, quickslot=False, party=False, town_move=False, experience=False, experience_book=False, stamina=False, avatar=None, emblem=False, item_drag=False, channel=False, default_weapon=None, dungeon_maps=None, monster_hits=False, passive_hits=False, finale=False, active_status=None, appendage=None, passive_object=False, equipment_weapon=None, use_feedback=False, breakables=None, breakable_group='breakable', quest=False, tutorial=False):
+def build(client: Path, output: Path, check: bool, dungeon_sounds=None, *, refresh_manifest=False, combat=False, initial_skills=False, throws=False, quickslot=False, party=False, town_move=False, experience=False, experience_book=False, permanent=False, stamina=False, avatar=None, emblem=False, item_drag=False, channel=False, default_weapon=None, dungeon_maps=None, monster_hits=False, passive_hits=False, finale=False, active_status=None, appendage=None, passive_object=False, equipment_weapon=None, use_feedback=False, breakables=None, breakable_group='breakable', quest=False, tutorial=False):
     """重新构建选中的 NPK，只创建新文件或核对已有内容，永不写入来源。"""
     def install(path, data, *, previous=None):
         """素材需逐字节一致，只替换已核对的旧版清单或明确刷新时的副本清单。"""
@@ -202,6 +202,10 @@ def build(client: Path, output: Path, check: bool, dungeon_sounds=None, *, refre
         # 425816..42582C 在通知 4 的体力值为 100 时播放。
         roots = {'STAMINA_RECOVER'}
         prefix, manifest = 'stamina_', 'stamina-audio.json'
+    elif permanent:
+        # 5AAC90 经 47F700 播放两类永久增长物品的 [use wav]。SP_GET 已在升级包内。
+        roots = {'SP_UP_ITEM', 'ABILITY_UP_ITEM'}
+        prefix, manifest = 'permanent_', 'permanent-audio.json'
     elif experience_book:
         # 5AACD0 城镇限制和四本经验书的 [use wav]。RECIPE_NOTICE 复用组队包样本。
         roots = {'EXPERIENCE_UP_ITEM', 'RECIPE_NOTICE'}
@@ -268,7 +272,7 @@ def build(client: Path, output: Path, check: bool, dungeon_sounds=None, *, refre
     if dungeon_maps is not None:
         for dependency in (base, common):
             files.difference_update(name for p in dependency['packages'] for name in p['entries'])
-    if experience_book or avatar is not None or default_weapon is not None or monster_hits or passive_hits or finale or active_status is not None or appendage is not None or passive_object or equipment_weapon is not None or item_drag or use_feedback or breakables is not None:
+    if permanent or experience_book or avatar is not None or default_weapon is not None or monster_hits or passive_hits or finale or active_status is not None or appendage is not None or passive_object or equipment_weapon is not None or item_drag or use_feedback or breakables is not None:
         for existing in output.glob('*audio*.json'):
             if existing.name == manifest:
                 continue
@@ -381,7 +385,7 @@ def main():
     parser.add_argument('--check', action='store_true')
     source = load_sources()['client']
     check = parser.parse_args().check
-    options_list = [{}, {'combat': True}, {'initial_skills': True}, {'throws': True}, {'quickslot': True}, {'party': True}, {'town_move': True}, {'quest': True}, {'experience': True}, {'experience_book': True}, {'stamina': True}, {'item_drag': True}, {'passive_object': True}, {'use_feedback': True}]
+    options_list = [{}, {'combat': True}, {'initial_skills': True}, {'throws': True}, {'quickslot': True}, {'party': True}, {'town_move': True}, {'quest': True}, {'experience': True}, {'experience_book': True}, {'permanent': True}, {'breakables': {'SHOUTING', 'CHARM_FIRE_USE', 'USE_DEBUFF'}, 'breakable_group': 'combat_items'}, {'stamina': True}, {'item_drag': True}, {'passive_object': True}, {'use_feedback': True}]
     if all((ROOT / 'dnf-client' / f'{group}-resources.json').is_file() for group in MONSTER_GROUPS):
         options_list.extend([{'monster_hits': True}, {'finale': True}])
     if all((ROOT / 'dnf-client' / f'{group}-resources.json').is_file() for group in PASSIVE_GROUPS):

@@ -374,20 +374,26 @@
     }
   },
   "scope": {
-    "其他消耗品": 122,
+    "其他消耗品": 47,
     "派生恢复": 4,
     "账号点券": 8,
     "恢复": 118,
+    "属性变化": 59,
     "召唤怪物": 16,
-    "待支持 [stat change]": 30,
+    "武器属性": 4,
+    "冲击波": 1,
+    "恢复及属性变化": 26,
     "召唤 APC": 30,
-    "待支持 [stat change] [consume item]": 1,
     "待支持 [except status recovery]": 9,
     "派生恢复 死亡之塔": 2,
     "待支持 死亡之塔": 8,
+    "派生属性变化": 4,
+    "派生恢复及属性变化": 3,
+    "恢复及属性变化 已过期": 5,
     "经验加成 禁用 已过期": 1,
     "召唤怪物 已过期": 9,
     "经验加成 禁用": 2,
+    "属性变化 已过期": 4,
     "经验加成 已过期": 1,
     "经验加成": 12,
     "待支持 [use item emoticon index]": 2,
@@ -554,6 +560,86 @@
       "0x47ddf0",
       "0x47e1a0",
       "2bdbc123790ed888e4215ccf77f92e9490d21031fe625c990d4dfe8f04f26712"
+    ],
+    "event_candy": [
+      "0x594910",
+      "0x594f20",
+      "046404c76606719fff2caaec82d1390b7d618abaad06d01935ad06f59367b4c2"
+    ],
+    "event_cookie": [
+      "0x594160",
+      "0x594310",
+      "9ac6efdb2cb2478b4835d44ff90e51b6bd46ceb5a78c0c3780bd491ab34609e9"
+    ],
+    "item_category": [
+      "0x47d120",
+      "0x47d390",
+      "d88e954503650ee328ba4991b9bbffb7c375fbb8bb005fdeab6f493ae975fae6"
+    ],
+    "attachment_limit": [
+      "0x578f40",
+      "0x5790c1",
+      "6ebef27f4668afb0a92ea7cfba489d4dd02bbb46410792115d09c0520d6b2e40"
+    ],
+    "limits": [
+      "0xfd63d8",
+      "0xfd66c4",
+      "3ba791b312ee1f28f239f85ccf0ada731c14f1bd378c1247ece0a8ed7234af87"
+    ],
+    "circle_distance": [
+      "0x408580",
+      "0x4085c8",
+      "cf78ae84decf6e70c481c4b65e0b0b77da05f39f13379ee13feb5c1df2cafb28"
+    ],
+    "stat_read": [
+      "0x8d97e5",
+      "0x8d995e",
+      "94493f114b4e10a2b5fad8a46b1a81ce5bd8a1bca9736832fb4af7aceddea69c"
+    ],
+    "stat_target": [
+      "0x47f810",
+      "0x47f9ca",
+      "d08d866d4b730b92e32e349f2efcceee2ea8a71e7c3d169aa7eeb71c24e58a8d"
+    ],
+    "circle_factory": [
+      "0x595904",
+      "0x5959bf",
+      "82f2ee5f854b904a8232f6e58246f85e295e4799e6f330edf99351776a75e395"
+    ],
+    "circle_use": [
+      "0x594ff0",
+      "0x595073",
+      "c542517d4f6e8be814ed4f4797a2ad2c608f3295cfc360b545e944fddf609e6e"
+    ],
+    "circle_attach": [
+      "0x60f690",
+      "0x60f75d",
+      "3f1acc82343d479cc7fdfcc2c1e5f10320eeb5e4fca831e4b68d2b1fb6b0ceab"
+    ],
+    "circle_scan": [
+      "0x6b6be0",
+      "0x6b6fc6",
+      "11d2171423b0f2b546301ee29c2bce0606a649682288134c49d7d65c3e9b2ee2"
+    ],
+    "circle_range": [
+      "0x60f5d0",
+      "0x60f5ed",
+      "2e9ad2d44a7bb11dac80edcbb08ff688f07969d98adea87a629d2444e2386abf"
+    ],
+    "element_potion": [
+      "0x593fd0",
+      "0x59411d",
+      "dadab1b79a74d805b55cffbad86a9aa926993d6f81bdad12bb68acb661c34232"
+    ],
+    "shout": [
+      "0x5aaea0",
+      "0x5aaeec",
+      "be82b6f86911bf8d53bd3dcd27760786cdd7a9de02e365baccb94d981de8be0b"
+    ],
+    "blast": [
+      "0x6b54d0",
+      "0x6b59c0",
+      "0a3aad39b55b668f70ac20cdc8ba3fde2a0fdc92d1695b2fa6d84a5e7c7326b3"
     ],
     "change_apply": [
       "0x47e92d",

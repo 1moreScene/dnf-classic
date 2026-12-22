@@ -196,7 +196,7 @@ impl Session {
             }
             Item(key, n) => frames.extend(
                 store
-                    .grant_requested_item(&tx, &row, key, n, 0)?
+                    .grant_requested_item(&tx, &row, key, n, 0, false)?
                     .context("inventory full")?,
             ),
             AdminTitle => {

@@ -688,8 +688,9 @@ impl DungeonScene {
         }
         for (m, changes) in members.into_iter().zip(changes) {
             m.effects.buffs.sync(&mut m.player, pvf, now)?;
+            let expired = m.projection.expire_stats(&mut m.player.runtime.attributes, now)?;
             if m.projection
-                .sync(&mut m.player.runtime.attributes, changes)?
+                .sync(&mut m.player.runtime.attributes, changes)? || expired
             {
                 m.player.on_attributes_changed(true, false)?;
             }

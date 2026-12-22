@@ -1,4 +1,4 @@
-# 角色经验书与 INCREASE_STATUS
+# 角色经验书、SP 技能书、属性石与 INCREASE_STATUS
 
 ## 范围
 
@@ -10,6 +10,28 @@
 | 1035 | book_exp2.stk | 1000 |
 | 1036 | book_exp3.stk | 10000 |
 | 1037 | book_exp4.stk | 100000 |
+
+## SP 技能书与属性石
+
+以下十种也从 59595B 的编号跳表进入 596BC7。1031 的原声明是 `[etc] 8`，其余九种是 `[etc] 1`。参数并非面值。下表按 Citris60-Server 的 Rules/Items/EquipmentAndConsumableRules.cs 第 462 行附近的 PermanentItemRules.Entries 列出。效果号用十进制，属性偏移为十六进制。
+
+| 编号 | 名称 | 效果 | 命令 32 增量 | 存放字段 |
+| ---: | --- | ---: | ---: | --- |
+| 1031、1038 | SP+5技能书、SP+20技能书 | 0 | 5、20 | 技能树 SP、进度余额 |
+| 1039 | 力量之石 | 4 | 50 | 08 |
+| 1040 | 智慧之石 | 6 | 50 | 0C |
+| 1041 | 体力之石 | 5 | 50 | 0A |
+| 1042 | 精神之石 | 7 | 50 | 0E |
+| 1043 | 生命之石 | 2 | 250 | HP 上限 00 |
+| 1044 | 魔力之石 | 3 | 250 | MP 上限 04 |
+| 1045 | 速度之石 | 8 | 10 | 移动速度 42 |
+| 1046 | 抗性之石 | 9 | 10 | 四属性抗性 10、12、14、16 |
+
+- 5AAD1F 的城镇分支、首堆选择、使用音及发包与经验书相同。两类 `[use wav]` 分别为 SP_UP_ITEM、ABILITY_UP_ITEM，从原 sounds_ui.npk 重封至 permanent_sounds_ui.npk。
+- 415F2F 用类别 19 和词条 303h，415F73 播放 SP_GET。40FF20 取余额，加实际增量后交给 404710。此处只收到命令回复，不生成升级通知 37。
+- 4162EB 经 +5E8 取得原紧凑记录。416330..41655E 修改上表字段，416550 循环四次。416628 的类别 31 使用 307h 至 30Eh 和增量除十后的数值。416640 经 +5E4、+5EC 重新安装与刷新。项目沿用 4DE3C0 对应的属性换算，再应用穿戴与现有效果，角色面板和战斗读取同一份属性。
+- 参考服 Data/Inventory/CharacterStore.ItemLocksAndTimed.cs 第 367～456 行保存实际消耗次数，Handlers/Items/PermanentItemHandlers.cs 对这两类只发命令回复。项目同事务扣物品、登记角色、面值、效果和次数，溢出则回滚。每次组装 USERINFO1 都从 CHR 的等级属性叠加石头，避免重复应用。
+- Data/Character/CharacterStore.Skills.cs 第 389 行及 Data/Inventory/CharacterStore.Premium.cs 第 556、807 行给出重置和恢复时的永久 SP 处理。转职和遗忘初始化保留累计书值。恢复时在快照余额及期间整级 SP 上仅追加快照之后的书值。角色升级的 SP 门槛不变。
 
 ## 客户端证据
 

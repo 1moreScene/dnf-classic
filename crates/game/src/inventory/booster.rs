@@ -108,6 +108,47 @@ pub fn booster_info<'a>(
     Ok(info)
 }
 
+/// 自助领取只展开全部奖励确定且全是契约的礼包。混合、随机或要材料的仍由开包入口处理。
+pub fn contract_booster(
+    catalog: &Catalog,
+    id: u32,
+    count: u32,
+    level: i32,
+    now: i64,
+    claim: bool,
+) -> Result<Option<Vec<cash_shop::Grant>>> {
+    let Some(stk) = catalog.1.stackables.get(&id) else {
+        return Ok(None);
+    };
+    if stk.kind != "[cera booster]" && !(claim && stk.kind == "[booster]") {
+        return Ok(None);
+    }
+    let Some(info) = stk.booster.as_deref() else {
+        return Ok(None);
+    };
+    if info.need_material.is_some() || info.groups.is_empty() {
+        return Ok(None);
+    }
+    let mut grants = Vec::new();
+    for group in &info.groups {
+        let [choice] = group.choices.as_slice() else {
+            return Ok(None);
+        };
+        if choice.avatar.is_some() || catalog.1.premium.contract(choice.item).is_none() {
+            return Ok(None);
+        }
+        ensure!(group.total > 0 && group.draws > 0 && choice.count > 0, "无效契约奖励组");
+        grants.push(cash_shop::Grant {
+            id: choice.item,
+            count: count.checked_mul(group.draws)
+                .and_then(|n| n.checked_mul(choice.count)).context("契约数量溢出")?,
+            days: 0,
+        });
+    }
+    ensure!(stk.meets_level_and_enabled(level) && !expired(stk, now), "契约礼包不可用");
+    Ok(Some(grants))
+}
+
 /// 脚本绝对期限为 Unix 秒，实例剩余期限另由库存事务校验。
 fn expired(stk: &Stackable, now: i64) -> bool {
     stk.expiration_date

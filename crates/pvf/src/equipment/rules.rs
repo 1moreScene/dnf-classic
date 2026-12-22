@@ -276,6 +276,7 @@ impl AvatarRules {
             let fields = super::info::catalog_fields(&path, &raw).with_context(|| format!("STK {id}: {path}"))?;
             let mut stackable = Stackable::read(path.clone(), &fields)
                 .with_context(|| format!("stackable {id}: {path}"))?;
+            stackable.install_use_factory(id);
             stackable.cera_voucher = super::consumable::cera_voucher(id, &fields);
             // 客户端、频道与 APC 共用物品工厂的恢复参数，保留原始 STK 标签。
             if let Some(rule) = RecoveryItem::from_factory(id, &fields)? {

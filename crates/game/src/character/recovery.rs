@@ -124,6 +124,22 @@ pub(crate) fn apc_item_status(r: &mut CharacterRuntime, item: RecoveryItem) -> R
     Ok(())
 }
 
+/// 594965 每次成功使用只抽一次。5AA900 的清除不走有等级上限的普通解药。
+pub fn select_stats(actor: &mut CharacterRuntime, mut stats: dnf_pvf::equipment::ItemStats) -> Result<dnf_pvf::equipment::ItemStats> {
+    if let Some((limit, changes)) = stats.alternative.take()
+        && actor.damage.random_value() % 100 > limit {
+        stats.changes = changes;
+    }
+    if stats.remove_harmful {
+        for kind in ActiveStatus::ALL {
+            if !matches!(kind, ActiveStatus::Haste | ActiveStatus::Bless) && actor.has_active_status(kind) {
+                actor.remove_active_status(kind, false)?;
+            }
+        }
+    }
+    Ok(stats)
+}
+
 /// 5BADAE 仅在状态仍存在时发出等级零请求，粒子本身不依赖状态存在。
 pub fn cure(
     player: &mut PlayerCharacter,
@@ -175,6 +191,7 @@ impl EquipmentEffects {
             RecoveryValue::Percent(value) => crate::numeric::truncate_i32(
                 f64::from(value) * f64::from(0.01_f32) * f64::from(maximum()?),
             ),
+            RecoveryValue::DoubleRatio(ratio) => crate::numeric::truncate_i32(f64::from(maximum()?) * ratio),
             RecoveryValue::Ratio(ratio) => {
                 crate::numeric::truncate_i32(f64::from(maximum()?) * f64::from(ratio))
             }
@@ -204,6 +221,7 @@ impl EquipmentEffects {
         let positive = match amount.value {
             RecoveryValue::Fixed(v) | RecoveryValue::Percent(v) => v > 0,
             RecoveryValue::Ratio(v) => v > 0.0,
+            RecoveryValue::DoubleRatio(v) => v > 0.0,
         };
         if positive {
             RecoveryVisual::start(pvf, player, hp, now)?;

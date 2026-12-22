@@ -236,11 +236,11 @@ impl Scene {
                 // 沿用本版 Base.img 的锁标，锁的生效和移除只看 270。
                 canvas.sprite(&assets.sprite("interface/base.img", 0x9c)?, position[0], position[1]);
             }
-            // 483CB5..483CF6 以本机角色的 +45C 判定，覆盖数量、边框和标记，冷却仍在上层。
+            // 项目将损坏实例纳入 483CB5..483CF6 的资格遮罩，覆盖数量、边框和标记，冷却仍在上层。
             if let Some(viewer) = &self.items.viewer
                 && !dnf_game::inventory::meets_item_requirements(
                     assets.equipped_catalog()?,
-                    item.id,
+                    item,
                     viewer.job,
                     viewer.equip_level(assets,item.id)?,
                     self.items.pause,

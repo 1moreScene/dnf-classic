@@ -15,9 +15,85 @@ pub fn main_slot(body: &[u8]) -> Result<u16> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum IncreaseEffect {
+    SkillPoints = 0,
     Experience = 1,
+    MaxHp = 2,
+    MaxMp = 3,
+    Strength = 4,
+    Vitality = 5,
+    Intelligence = 6,
+    Spirit = 7,
+    MoveSpeed = 8,
+    AllResistance = 9,
     Fatigue = 11,
     CeraVoucher = 255,
+}
+
+impl TryFrom<u8> for IncreaseEffect {
+    type Error = anyhow::Error;
+
+    /// 命令 32 和永久道具使用记录共用原效果编号。
+    fn try_from(value: u8) -> Result<Self> {
+        use IncreaseEffect::*;
+        Ok(match value {
+            0 => SkillPoints,
+            1 => Experience,
+            2 => MaxHp,
+            3 => MaxMp,
+            4 => Strength,
+            5 => Vitality,
+            6 => Intelligence,
+            7 => Spirit,
+            8 => MoveSpeed,
+            9 => AllResistance,
+            11 => Fatigue,
+            255 => CeraVoucher,
+            _ => anyhow::bail!("unexpected effect"),
+        })
+    }
+}
+
+impl IncreaseEffect {
+    /// 416330..41655E 的字段顺序与 USERINFO1 一致。先校验整组，再写回四个属性抗性。
+    pub fn add_to_stats(
+        self,
+        stats: &mut crate::player::CharacterStats,
+        amount: u32,
+    ) -> Result<()> {
+        use IncreaseEffect::*;
+        let mut next = stats.clone();
+        match self {
+            MaxHp | MaxMp | MoveSpeed => {
+                let (offset, limit) = match self {
+                    MaxHp => (0, u32::MAX),
+                    MaxMp => (4, u32::MAX),
+                    _ => (0x42, u16::MAX as u32),
+                };
+                let value = next
+                    .u32(offset)?
+                    .checked_add(amount)
+                    .filter(|&n| n <= limit)
+                    .ok_or_else(|| anyhow::anyhow!("permanent attribute overflow"))?;
+                next.raw[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+            }
+            Strength | Vitality | Intelligence | Spirit | AllResistance => {
+                let offsets: &[usize] = match self {
+                    Strength => &[8],
+                    Vitality => &[10],
+                    Intelligence => &[12],
+                    Spirit => &[14],
+                    _ => &[16, 18, 20, 22],
+                };
+                for &offset in offsets {
+                    let value = i16::try_from(i64::from(next.i16(offset)?) + i64::from(amount))?;
+                    next.raw[offset..offset + 2].copy_from_slice(&value.to_le_bytes());
+                }
+            }
+            _ => anyhow::bail!("not a permanent attribute"),
+        }
+        *stats = next;
+        Ok(())
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -43,12 +119,7 @@ impl IncreaseStatus {
         let mut r = Reader::new(body);
         ensure!(r.u8()? == 1, "not an increase status success");
         let slot = r.u16()?;
-        let effect = match r.u8()? {
-            1 => IncreaseEffect::Experience,
-            11 => IncreaseEffect::Fatigue,
-            255 => IncreaseEffect::CeraVoucher,
-            _ => anyhow::bail!("unexpected effect"),
-        };
+        let effect = IncreaseEffect::try_from(r.u8()?)?;
         let gained = r.u32()?;
         ensure!(r.u16()? == 0, "unexpected extra reward");
         r.finish()?;
@@ -60,6 +131,37 @@ impl IncreaseStatus {
             effect,
             gained,
         })
+    }
+
+    /// 415F82 与 416640 直接更新当前角色。经验、疲劳和点券由各自的后续通知同步。
+    pub fn install_growth(self, data: &mut crate::player::PlayerData) -> Result<()> {
+        match self.effect {
+            IncreaseEffect::SkillPoints => {
+                let info = data
+                    .skill_info
+                    .as_mut()
+                    .ok_or_else(|| anyhow::anyhow!("missing skill info"))?;
+                info.sp = info
+                    .sp
+                    .checked_add(self.gained.try_into()?)
+                    .ok_or_else(|| anyhow::anyhow!("SP overflow"))?;
+                if let Some(progress) = &mut data.progress {
+                    progress.skill_points = info.sp;
+                }
+            }
+            IncreaseEffect::Experience | IncreaseEffect::CeraVoucher | IncreaseEffect::Fatigue => {
+                ()
+            }
+            effect => {
+                let details = data
+                    .details
+                    .iter_mut()
+                    .find(|d| Some(d.actor_id) == data.actor_id)
+                    .ok_or_else(|| anyhow::anyhow!("missing character details"))?;
+                effect.add_to_stats(&mut details.stats, self.gained)?;
+            }
+        }
+        Ok(())
     }
 
     /// 415EBF 按回复槽减一，数量为零时释放原槽。连接、窗口和频道使用同一规则。
@@ -109,6 +211,7 @@ impl crate::Client {
         let result = IncreaseStatus::parse(&frame.body, &self.player_data.inventory)?;
         ensure!(result.source == source, "unexpected increase status source");
         result.consume(&mut self.player_data.inventory)?;
+        result.install_growth(&mut self.player_data)?;
         self.notifications.push_back(frame);
         match result.effect {
             IncreaseEffect::Experience => {
@@ -127,6 +230,7 @@ impl crate::Client {
                     self.wait(0, crate::cash_shop::CERA)?;
                 }
             }
+            _ => {}
         }
         Ok(())
     }

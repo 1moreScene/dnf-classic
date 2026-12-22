@@ -15,6 +15,10 @@ pub fn schema(database: &rusqlite::Connection) -> Result<()> {
         experience INTEGER NOT NULL DEFAULT 0,gold INTEGER NOT NULL DEFAULT 0,revival_coins INTEGER NOT NULL DEFAULT 0,
         win_points INTEGER NOT NULL DEFAULT 0,skill_points INTEGER NOT NULL DEFAULT 0,stamina INTEGER NOT NULL DEFAULT 100,
         cargo_capacity INTEGER NOT NULL DEFAULT 8,sp_awarded_level INTEGER NOT NULL DEFAULT 0);
+        CREATE TABLE IF NOT EXISTS character_permanent_items(
+        character_id INTEGER NOT NULL REFERENCES characters(character_id) ON DELETE CASCADE,
+        item_id INTEGER NOT NULL,effect INTEGER NOT NULL,amount INTEGER NOT NULL CHECK(amount>0),
+        used_count INTEGER NOT NULL CHECK(used_count>0),PRIMARY KEY(character_id,item_id));
         CREATE TABLE IF NOT EXISTS dungeon_permissions(
         character_id INTEGER NOT NULL REFERENCES characters(character_id) ON DELETE CASCADE,
         dungeon_id INTEGER NOT NULL,difficulty INTEGER NOT NULL,PRIMARY KEY(character_id,dungeon_id));
@@ -660,10 +664,12 @@ impl Store {
             stored.character.level.try_into()?,
             stored.character.grow_type(),
         )?;
+        let mut stats = CharacterStats::new(record.wire(stamina))?;
+        crate::experience::install_stones(transaction, stored.id, &mut stats)?;
         let details = CharacterDetails {
             actor_id,
             experience,
-            stats: CharacterStats::new(record.wire(stamina))?,
+            stats,
             equipment,
             skills,
             creature_level: self

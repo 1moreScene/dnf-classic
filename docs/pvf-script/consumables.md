@@ -2,7 +2,7 @@
 
 [逐编号清单](items/consumables.tsv)记录 377 个注册编号的中文名、原名、开放范围、参数、最低等级、冷却、路径及正文 SHA-256。[核对结果](evidence/consumables.json)保存两份 PVF、中文名称表、EXE 和各段原指令的 SHA-256，以及代码引用的常量、类型分布和未注册脚本。脚本标签见 [STK](generated/types/stk.md)。
 
-普通地下城可用 189 / 377 个编号。恢复及解除异常 122 个，其中 118 个由脚本声明，4 个由物品工厂构造。其余为召唤 47 个、经验加成 12 个及账号点券 8 个。见[使用特效、召唤和通关经验](item-summons.md)。
+普通地下城现有 286 / 377 个编号可用。按清单的主分类，恢复 122 个、属性变化和复合药剂 92 个、武器附魔 4 个、狂龙之吼 1 个、召唤 47 个、经验加成 12 个及账号点券 8 个。复合药剂只计一次。战斗物品见[武器附魔、冲击波与属性变化](combat-items.md)。见[使用特效、召唤和通关经验](item-summons.md)。
 
 背包开启的礼包另见[开包、负重与发放](../resources/booster.md)和[逐编号清单](items/boosters.tsv)。
 
@@ -12,7 +12,7 @@
 
 从本机 Citris-60 与项目的 `stackable/stackable.lst` 逐行读取 5,690 个注册项，按 `[stackable type]` 分成 [24 类](items/types.md)。两份 PVF 均为版本 50325，注册项一致。本页统计 `[waste]` 365 个和 `[unlimited waste]` 12 个，逐项正文与中文名称表一致。投掷、设置、配方、礼包、城镇专业药剂等各有独立类型。其余类型均未见下面四种恢复标签。另有 10 份未注册的消耗品正文，其中 test1、test2、test3、test7 带恢复标签。生成的标签表按正文计数，未注册脚本只保留在证据文件的 `unregistered` 中。
 
-170 个编号至少有一个恢复标签，全部为 `[waste]`。按标签独立计数，HP 73、MP 65、活动异常解除 44、特殊状态解除 9，存在交集。其中普通地下城开放 118 个。下表按原始声明分组，含自身异常的 9 个单列。
+170 个编号至少有一个恢复标签，全部为 `[waste]`。按标签独立计数，HP 73、MP 65、活动异常解除 44、特殊状态解除 9，存在交集。其中普通地下城开放 144 个，含 26 个同时改变属性的道具。下表按原始声明分组，含自身异常的 9 个单列。
 
 | 效果 | 编号数 |
 | --- | ---: |
@@ -26,7 +26,7 @@
 
 前六组 45 个含 HP 的编号中 27 个为定量，18 个为百分比。39 个含 MP 的编号中 21 个为定量，18 个为百分比。41 个解除活动异常，1009、1010、1074 以队伍为目标。1019、1074、7431 使用 `all`。
 
-其余 52 个中有 7 个已过期，45 个待支持。31 个同时改变属性（其中 1148 还要额外扣料，5 个已过期），9 个走 `[except status recovery]`，2 个召唤怪物（均已过期），2 个显示表情，8 个是塔内临时物品（6516、6517、6520 至 6525）。资格由脚本结构、使用环境及角色等级判断，清单不参与运行时分派。
+另外 31 个同时改变属性（其中 1148 还要额外扣料，5 个已过期）。其余 21 个中，9 个走 `[except status recovery]`，2 个召唤怪物（均已过期），2 个显示表情，8 个是塔内临时物品（6516、6517、6520 至 6525）。资格由脚本结构、使用环境及角色等级判断，清单不参与运行时分派。
 
 另外 207 个未声明恢复。按主要声明归类，63 个有属性变化（含 1 个同时有 buff），31 个召唤 APC，23 个召唤怪物，16 个经验倍率，4 个有整数数据，2 个仅有 buff，1 个召唤 NPC，1 个只见属性变化时长，66 个不含上述声明。其中召唤和经验加成的执行路径已另行验证。没有恢复标签的物品仍可能由派生类生成恢复效果。见[物品工厂、复合效果与塔内道具](recovery-factory.md)。
 
@@ -99,8 +99,10 @@ $env:PYTHONPATH = "tools;tests"
 python tools/consumable_research.py --server $env:CITRIS_SERVER
 python tools/recovery_resources.py
 python tools/recovery_resources.py --check
+python tools/audio_resources.py
 cargo build --offline -p dnf-client -p dnf-server
 python -m unittest test_consumable_recovery test_cera_voucher -v
+python -m unittest test_active_status_party.ActiveStatusParty.test_weapon_circle test_active_status_party.ActiveStatusParty.test_ice_circle test_active_status_party.ActiveStatusParty.test_party_stats -v
 ```
 
-Python 以独立 PVF 词法清单对比 Rust 完整开放集合，用原程序指令验证百分比取整。临时频道和 SQLite 测试拒绝路径、同组冷却及尾件删除，离屏输入验证城镇、快捷键、右键与声音。角色测试逐件核对 118 个脚本编号，另核对 4 个派生恢复品、附带异常的概率边界、分段恢复、取整和远端回放。购物券覆盖八种面额映射、缺失余额时的回滚、余额上限、同账号换角和副本校验。资源测试按来源复核两个包并解码全部 26 帧。组队验证在房间对象层运行，未进行多台客户端实机联调。
+Python 以独立 PVF 词法清单对比 Rust 完整开放集合，用原程序指令验证百分比取整。临时频道和 SQLite 测试拒绝路径、同组冷却及尾件删除，离屏输入验证城镇、快捷键、右键与声音。角色测试逐件核对 118 个脚本编号，另核对 4 个派生恢复品、附带异常的概率边界、分段恢复、取整和远端回放。购物券覆盖八种面额映射、缺失余额时的回滚、余额上限、同账号换角和副本校验。资源测试按来源复核两个包并解码全部 26 帧。药水的组队验证使用两个独立客户端进程和本机回环连接，未做跨设备测试。

@@ -30,6 +30,14 @@ RANGES = {
     "event_pairs": (0x589F30, 0x589FD6), "cera": (0x430611, 0x430666),
     "my_status": (0x47F51B, 0x47F700), "emoticon": (0x8D9DB1, 0x8D9DD7),
     "change_status": (0x47DDF0, 0x47E1A0),
+    "event_candy": (0x594910, 0x594F20), "event_cookie": (0x594160, 0x594310),
+    "item_category": (0x47D120, 0x47D390), "attachment_limit": (0x578F40, 0x5790C1),
+    "limits": (0xFD63D8, 0xFD66C4), "circle_distance": (0x408580, 0x4085C8),
+    "stat_read": (0x8D97E5, 0x8D995E), "stat_target": (0x47F810, 0x47F9CA),
+    "circle_factory": (0x595904, 0x5959BF), "circle_use": (0x594FF0, 0x595073),
+    "circle_attach": (0x60F690, 0x60F75D), "circle_scan": (0x6B6BE0, 0x6B6FC6),
+    "circle_range": (0x60F5D0, 0x60F5ED), "element_potion": (0x593FD0, 0x59411D),
+    "shout": (0x5AAEA0, 0x5AAEEC), "blast": (0x6B54D0, 0x6B59C0),
     "change_apply": (0x47E92D, 0x47EBB0), "tower_rules": (0x8AD2E2, 0x8AD41E),
     "tower_drop": (0x8AD5DB, 0x8AD61B),
     "except_status": (0x8D0F80, 0x8D1038),
@@ -244,6 +252,18 @@ def research(server_root=None):
             if 6500 <= i < 7000:
                 blocked.append('死亡之塔')
             scope = '待支持 ' + ' '.join(blocked) if blocked else '恢复'
+        if '[stat change]' in d:
+            scope = '恢复及属性变化' if set(RECOVERY).intersection(d) else '属性变化'
+            if '[expiration date]' in d:
+                scope += ' 已过期'
+        elif i in (7109, 7158, 7159):
+            scope = '派生恢复及属性变化'
+        elif i in (7099, 7100, 7104, 7186):
+            scope = '派生属性变化'
+        elif i in (1017, 1018, 1082, 1091):
+            scope = '武器属性'
+        elif i == 1025:
+            scope = '冲击波'
         for tag, category in [('[monster summons]', '召唤怪物'), ('[summon apc]', '召唤 APC'),
                               ('[summon npc]', '召唤 NPC'), ('[exp bonus rate]', '经验加成')]:
             if tag not in d:

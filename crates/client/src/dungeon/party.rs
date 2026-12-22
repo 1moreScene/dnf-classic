@@ -7,6 +7,7 @@ pub(super) struct Member {
     pub active: ActiveCharacter,
     pub(super) last_hit: Option<i32>,
     pub(super) last_item: Option<u32>,
+    pub(super) circle: Option<recovery::Circle>,
     pub(super) expected_npc: Option<(u32,i32)>,
     pub(super) item_times: dnf_game::character::item_cool_time::StackableCoolTimes,
     damage_report: Option<HpDamagePacket>,
@@ -28,6 +29,7 @@ impl Member {
         self.motion = None;
         self.damage_report = None;
         self.expected_damage.clear();
+        self.circle = None;
         self.expected_npc = None;
         self.pending_attack = None;
         self.equipment_objects.clear();
@@ -150,6 +152,7 @@ impl DungeonScene {
                 last_status_object: None,
                 last_hit: None,
                 last_item: None,
+                circle: None,
                 expected_npc: None,
                 item_times: Default::default(),
                 last_stuck: -1,
@@ -438,6 +441,11 @@ impl DungeonScene {
                 .and_then(|m| m.active.player.runtime.network_identity)
         {
             let id = DestroyObjectPacket::decode_body(&message.body)?.0;
+            if let Some(m) = self.others.iter_mut().find(|m| m.active.actor_id == sender)
+                && m.circle.as_ref().is_some_and(|c| c.identity() == Some(id)) {
+                m.circle = None;
+                return Ok(true);
+            }
             for owner in std::iter::once(&mut local.player).chain(self.others.iter_mut().map(|m| &mut m.active.player)) {
                 if owner.objects.receive_interception(id, target)? {
                     return Ok(true);
@@ -603,6 +611,10 @@ impl DungeonScene {
         }
         if (message.kind, message.opcode) == (2, HIT) {
             let p = HitPacket::decode_body(&message.body)?;
+            if let Some(i) = self.others.iter().position(|m| m.active.actor_id == sender
+                && m.circle.as_ref().is_some_and(|c| c.identity() == Some(p.attacker))) {
+                return self.receive_circle_hit(local, i, p, now);
+            }
             if p.target[0] == MAP_OBJECT_NETWORK {
                 let Some(traps) = &mut self.world.traps else {
                     return Ok(false);
@@ -802,6 +814,14 @@ impl DungeonScene {
                 || self.combat.battle.has_object(header.identity)
             {
                 return Ok(false);
+            }
+            if let Some(m) = self.others.iter_mut().find(|m| m.active.actor_id == sender)
+                && let Some(circle) = &mut m.circle
+                && header.index == circle.index() {
+                if m.active.player.objects.instances.iter().any(|o| o.local_identity() == header.identity) {
+                    return Ok(false);
+                }
+                return Ok(circle.create(&message.body));
             }
             if let Some(member)=self.others.iter_mut().find(|m|m.active.actor_id==sender)
                 && member.active.player.receive_throw(pvf,&message.body,member.seat,now)? {return Ok(true);}

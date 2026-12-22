@@ -208,6 +208,7 @@ impl Store {
         id: u32,
         count: u32,
         selection: u16,
+        claim: bool,
     ) -> Result<Option<Vec<Frame>>> {
         let rules = &self.equipment.1;
         let mut extras = CashSelection::normal(id);
@@ -226,6 +227,10 @@ impl Store {
                 &mut extras,
                 &mut grants,
             )?;
+        } else if let Some(rewards) = inventory::contract_booster(
+            &self.equipment, id, count, row.character.level.into(), avatar::now()?, claim,
+        )? {
+            grants = rewards;
         } else {
             grants.push(base);
         }
@@ -236,7 +241,7 @@ impl Store {
                 .store_item(tx, row, id, count, 0, selection)?
                 .map(|f| vec![f]));
         }
-        let category = if package {
+        let category = if package || grants.iter().any(|g| g.id != id) {
             Category::Package
         } else {
             Category::Premium
