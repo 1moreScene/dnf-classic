@@ -75,6 +75,36 @@ impl Death {
 }
 
 impl Battle {
+    /// 51F313 → 504B7A…504CDD。在登记新怪时检查生命，不依赖控制权分配和 127 清场时序。
+    pub(super) fn check_spawn_after_boss(&self, monster: &mut Monster) -> Result<()> {
+        if !self.boss_room || monster.team() == 0 || monster.info.role() == 3 {
+            return Ok(());
+        }
+        // +400 查死亡标志。领主仍在淡出或等待频道 38 时已经不再保护新怪。
+        if self.monsters.iter().any(|m| {
+            m.info.role() == 3 && m.hp > 0 && m.death.is_none() && !m.acknowledged
+        }) || self.apcs.iter().any(|a| {
+            a.info.role() == 3 && !a.player.runtime.hp.dead && !a.acknowledged
+        }) {
+            return Ok(());
+        }
+        // 7AE9D0 沿人物来源回溯。地图机关本身没有人物归属，控制席位不能代替来源。
+        if let Some(owner) = monster.source().and_then(|id| self.attack_owner(id)) {
+            let team = self.roster.group(owner).or_else(|| {
+                self.apcs.iter().find(|a| a.identity() == [0x111, owner]).map(|a| a.team)
+            });
+            if team == Some(0) {
+                return Ok(());
+            }
+        }
+        monster.die()?;
+        // +410 的第二项是本机角色。只有地图登记行由实际控制者提交 42。
+        if monster.is_map_monster() && monster.master() == Some(self.roster.local) {
+            monster.killer = Some(self.roster.local);
+        }
+        Ok(())
+    }
+
     /// 4C3F1A 只在最后一个敌对领主死亡时启动。远端先收到 38 时用对象坐标补足未收到的接触点。
     pub fn final_strike(&self, now: i32) -> Option<[i32; 3]> {
         let mut last = None;

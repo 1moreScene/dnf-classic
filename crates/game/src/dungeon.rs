@@ -546,6 +546,9 @@ impl DungeonLayout {
         let collision = CNRDMap::load(pvf, &entry.path, &entry.map)?;
         let mut monster_difficulty = battle::MonsterDifficulty::new(script, self.info.dungeon_difficulty)?;
         monster_difficulty.dungeon_index = Some(self.info.dungeon_index);
+        if !maze.boss_map.contains(&[-1, -1]) {
+            monster_difficulty.boss_position = Some(self.info.boss_position);
+        }
         Ok(Room {
             shadow_type: Default::default(),
             monster_difficulty,

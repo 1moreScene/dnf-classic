@@ -1168,6 +1168,12 @@ impl DungeonScene {
                 let uid = r.u16()?;
                 r.finish()?;
                 c.battle.boss_checked(uid, last == 1)?;
+                if last == 1 && c.battle.is_host()
+                    && let Some(traps) = &mut self.world.traps
+                {
+                    traps.world.destroy_required_objects(100)?;
+                    self.world.refresh_map_collision();
+                }
                 c.boss_checks.insert(uid);
             }
             DUNGEON_CLEAR if !c.cleared => {

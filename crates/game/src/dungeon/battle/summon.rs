@@ -593,6 +593,7 @@ impl Battle {
                 inherited: p.inherited,
                 born: now,
             });
+            self.check_spawn_after_boss(&mut m)?;
             batch.push(m);
         }
         if action_source.is_some() {
@@ -733,9 +734,12 @@ impl Battle {
                 && m.master() == Some(self.roster.local)
             {
                 if self.roster.members.iter().flatten().count() > 1 {
-                    self.summons
-                        .removed
-                        .push(ObjectMessage::State(m.state_packet()).message()?);
+                    // 首帧已经发布的死亡状态不在淡出结束时重复发送。跨帧跳过时仍先发 05。
+                    if m.state_changed {
+                        self.summons
+                            .removed
+                            .push(ObjectMessage::State(m.state_packet()).message()?);
+                    }
                     if let Some(hp) = m.hp_change() {
                         self.summons.removed.push(hp.message());
                     }

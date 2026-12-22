@@ -362,6 +362,7 @@ pub struct Battle {
     /// 同类附加保留原来源和生效时数值，直到离开范围或对象被移除。
     aura_changes: crate::character::equipment_effects::AuraChanges,
     summon_basis: i32,
+    boss_room: bool,
     /// 548380 的脚本组选择与 502F70 的召唤成长分开，召唤物和地图行共用场景难度。
     ai_difficulty: u8,
     pub apcs:Vec<Apc>,
@@ -1033,6 +1034,7 @@ impl Battle {
             monsters,
             ai_difficulty: room.monster_difficulty.difficulty,
             summon_basis: room.monster_difficulty.basis,
+            boss_room: room.monster_difficulty.boss_position == Some(room.start.position),
             aura_changes: Default::default(),
             roster: Default::default(),
             tables: catalog.monster_tables.clone(),
@@ -1107,6 +1109,7 @@ impl Battle {
             .saturating_sub(1) as i32;
         monster.sight = monster.data.sight.map(|s| s.wrapping_add(50 * extra));
         monster.set_master(Some(self.roster.host), now);
+        self.check_spawn_after_boss(&mut monster)?;
         self.monsters.push(monster);
         self.score.spawn(1);
         Ok(())
@@ -1489,10 +1492,8 @@ impl Monster {
     /// 控制端清场和远端频道通知都通过相同的倒地动作创建死亡时钟。
     fn die(&mut self) -> Result<()> {
         if self.hp > 0 {
-            self.switch(
-                State::Down,
-                self.last.unwrap_or(self.animation.frame_start_ms),
-            )?;
+            // 出生即死亡时 ANI 尚未过帧，用实例登记时间启动死亡时钟。
+            self.switch(State::Down, self.last.unwrap_or(self.created))?;
             self.hp = 0;
         }
         Ok(())

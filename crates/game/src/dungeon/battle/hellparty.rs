@@ -166,10 +166,9 @@ impl Battle {
         if !source.valid_seal_position(map, m.position) || self.has_object(m.identity) {
             return Ok(false);
         }
-        let Some(mut entry) = self.hell_waves.waiting.first_entry() else {
+        let Some((&wave, (mobs, _))) = self.hell_waves.waiting.first_key_value() else {
             return Ok(false);
         };
-        let mobs = &mut entry.get_mut().0;
         let Some(i) = mobs
             .iter()
             .position(|(row, _)| row.monster_unique_id == m.identity[1])
@@ -189,7 +188,8 @@ impl Battle {
         )?;
         actor.right = m.direction == 1;
         actor.set_master(Some(self.roster.host), now);
-        mobs.remove(i);
+        self.check_spawn_after_boss(&mut actor)?;
+        self.hell_waves.waiting.get_mut(&wave).context("missing hell wave")?.0.remove(i);
         self.monsters.push(actor);
         self.installed_hell_member();
         Ok(true)

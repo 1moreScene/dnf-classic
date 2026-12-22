@@ -39,6 +39,139 @@ fn room_fixture(
     Ok((dungeon, active))
 }
 
+/// 9310 原图的四枚活蛋在领主死亡后继续孵化，幼龙创建当帧即死且不重复报告频道击杀。
+#[test]
+fn last_actions_boss_room() -> Result<()> {
+    use dnf_pvf::town::dungeon::DungeonScript;
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    let (mut scene, mut active) = room_fixture(&mut assets, 9310, 60)?;
+    let maps = MapCatalog::load(&assets.pvf)?;
+    let script = DungeonScript::load(&assets.pvf, 45)?;
+    let boss_position = script.mazes[0].boss_map[0].map(|v| v as u8);
+    let layout = maps.layout(
+        &script,
+        DungeonInfo {
+            dungeon_index: 45,
+            dungeon_difficulty: 0,
+            maze_index: 0,
+            boss_position,
+            seal_door_position: Default::default(),
+        },
+    )?;
+    let room = scene.entry.loading_room()?;
+    let mut start = room.start.clone();
+    start.position = boss_position;
+    let MapInfo::Create(data) = &mut start.info else {
+        unreachable!()
+    };
+    data.monsters[0].monster_type = 3;
+    let uid = data.monsters[0].monster_unique_id;
+    *room = layout.room(&assets.pvf, &maps, &script, start)?;
+    scene.world = MapScene::load_dungeon(&mut assets, &maps, room)?;
+    scene.combat.battle = Battle::load(&assets.pvf, &maps, room, false, 0)?;
+    scene
+        .combat
+        .battle
+        .install_control(active.actor_id, None, 0);
+    for now in [0, 4999, 5000, 5010, 5100, 5400, 5500] {
+        active.player.runtime.resources.now_ms = now;
+        scene.world.advance_traps(
+            &assets.pvf,
+            now,
+            [].into(),
+            false,
+            Some((0, &mut active.player.objects)),
+        )?;
+        scene.apply_object_actions(&mut active, &assets.pvf, now)?;
+        if now == 0 {
+            scene.combat.battle.monsters[0].confirm_death()?;
+            let [lo, hi] = uid.to_le_bytes();
+            let check = Frame {
+                kind: 0,
+                opcode: BOSS_CHECK,
+                body: vec![1, 1, lo, hi],
+            };
+            scene.battle_frame(&mut assets, &check, 0, &mut active)?;
+        }
+        let battle = &scene.combat.battle;
+        assert!(battle.open());
+        if now == 5100 {
+            assert_eq!(battle.monsters.len(), 5);
+            for m in &battle.monsters[1..] {
+                assert_eq!((m.info.monster_index, m.hp), (61455, 0));
+            }
+        }
+        scene.advance_battle(&mut active, now, &BTreeSet::new(), &mut assets)?;
+    }
+    assert_eq!(scene.combat.battle.monsters.len(), 1);
+    assert!(
+        !scene
+            .commands
+            .iter()
+            .any(|(code, _)| matches!(*code, DIE_MONSTER | BOSS_CHECK))
+    );
+    Ok(())
+}
+
+/// 用 9001 的两台投石车构造多领主校验。仅最后一次确认销毁敌方必毁物件，末动作仍执行。
+#[test]
+fn last_actions_boss_devices() -> Result<()> {
+    use dnf_protocol::peer::DESTROY_OBJECT;
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    let (mut scene, mut active) = room_fixture(&mut assets, 9001, 41)?;
+    scene
+        .world
+        .advance_traps(&assets.pvf, 0, [].into(), false, None)?;
+    let world = &mut scene.world.traps.as_mut().unwrap().world;
+    let mut devices = world
+        .instances
+        .iter_mut()
+        .filter(|o| o.definition.index == 8104);
+    devices.next().unwrap().team = Some(0);
+    assert_eq!(devices.next().unwrap().team, Some(100));
+    world.take_messages();
+    let initial = scene.combat.battle.monsters.len();
+    for last in [0, 1, 1] {
+        let m = &mut scene.combat.battle.monsters[usize::from(last)];
+        m.info.monster_type = 3;
+        m.confirm_death()?;
+        let [lo, hi] = m.info.monster_unique_id.to_le_bytes();
+        let check = Frame {
+            kind: 0,
+            opcode: BOSS_CHECK,
+            body: vec![1, last, lo, hi],
+        };
+        scene.battle_frame(&mut assets, &check, 0, &mut active)?;
+        let world = &scene.world.traps.as_ref().unwrap().world;
+        assert_eq!(
+            world
+                .instances
+                .iter()
+                .filter(|o| o.dead && o.definition.index == 8104)
+                .count(),
+            usize::from(last)
+        );
+    }
+    let messages = scene.world.traps.as_mut().unwrap().world.take_messages();
+    assert_eq!(
+        messages
+            .iter()
+            .filter(|m| m.opcode == DESTROY_OBJECT)
+            .count(),
+        1
+    );
+    for now in [10, 110] {
+        scene
+            .world
+            .advance_traps(&assets.pvf, now, [].into(), false, None)?;
+        scene.apply_object_actions(&mut active, &assets.pvf, now)?;
+    }
+    assert_eq!(scene.combat.battle.monsters.len(), initial + 1);
+    Ok(())
+}
+
 /// 清掉地图怪后，龙蛋孵化或复仇骑士复活。门的附件和过门请求必须同时关闭、同时恢复。
 #[test]
 fn last_actions_pathgates() -> Result<()> {

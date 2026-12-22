@@ -155,6 +155,100 @@ class MasterControl(unittest.TestCase):
             self.assertEqual(u.call(0x402180, u.obj + 0x2604), marked)
             self.assertEqual(u.read(u.obj + 0x14), killed)
 
+    def test_boss_spawn(self):
+        """执行 504B7A 至 504CE4，保留迷宫坐标、世界遍历、队伍和归属判定，记录 +410 实参。"""
+        from test_monster_health import OriginalHealth
+        u = OriginalHealth()
+        room, boss, owner = u.tmp + 0x400, 0x2020000, 0x2030000
+        u.write(0x108bdd8, u.module)
+        u.write(0x10dc134, owner)
+        u.write(u.world + 0x114, room)
+        u.field(0x108e4f0, 2)
+        u.field(0x108e4f8, 3)
+        u.write(u.world + 0x90, u.arr, u.arr + 8)
+        u.write(u.arr, u.obj, boss)
+        u.write(owner, u.table)
+        u.write(u.table + 0x1d0, 0x43e3f0)
+        u.write(u.table + 0x400, u.tmp + 0x200)
+        u.write(u.table + 0x2bc, u.tmp + 0x210)
+        u.cpu.mem_write(u.tmp + 0x200, bytes.fromhex('8b4108 c3'))
+        u.cpu.mem_write(u.tmp + 0x210, bytes.fromhex('8b4110 c3'))
+        self.assertEqual(u.read(u.table + 0x410), 0x507180)
+        u.cpu.mem_write(0x507180, bytes.fromhex('c20c00'))
+        calls = []
+
+        def record(cpu, address, size, data):
+            """记录写入的生命、来源角色与第三项标志。"""
+            sp = cpu.reg_read(UC_X86_REG_ESP)
+            calls.append(tuple(u.read(sp + n) for n in (4, 8, 12)))
+
+        u.cpu.hook_add(UC_HOOK_CODE, record, begin=0x507180, end=0x507180)
+        for mode, pos, role, dead, team, parent, kill in (
+            (3, (2, 3), 3, 1, 100, None, True),
+            (3, (1, 3), 3, 1, 100, None, False),
+            (3, (2, 2), 3, 1, 100, None, False),
+            (3, (2, 3), 3, 0, 100, None, False),
+            (3, (2, 3), 8, 0, 100, None, False),
+            (10, (2, 3), 8, 1, 101, 100, True),
+            (3, (2, 3), 0, 0, 100, None, True),
+            (3, (2, 3), 3, 1, 0, None, False),
+            (3, (2, 3), 3, 1, 100, 0, False),
+            (4, (2, 3), 3, 1, 100, None, False),
+        ):
+            calls.clear()
+            u.field(u.module + 0x18, mode)
+            u.write(room + 0x98, *pos)
+            u.write(boss, u.table, 0, dead, 0x111 if role == 8 else 0x211)
+            u.write(boss + 0x2268, role)
+            u.write(u.obj + 0x47c, team)
+            u.write(u.obj + 0x10, owner if parent is not None else 0)
+            u.write(owner + 0x47c, parent or 0)
+            u.cpu.reg_write(UC_X86_REG_EBP, u.stack + 0x800)
+            u.cpu.reg_write(UC_X86_REG_ESI, u.obj)
+            u.cpu.reg_write(UC_X86_REG_EDI, 0)
+            u.execute(0x504b7a, 0x504ce4)
+            self.assertEqual(calls, [(0, owner, 1)] if kill else [], (mode, pos, role, dead, team, parent))
+
+    def test_boss_objects(self):
+        """执行 51D28C 的物件分支和 4A5DD0 的 17 发送，隔离 +170 的附加表现。"""
+        from test_monster_health import OriginalHealth
+        from unicorn.x86_const import UC_X86_REG_ECX, UC_X86_REG_EDX
+        u = OriginalHealth()
+        base = u.stack + 0x800
+        u.write(base + 8, 100)
+        u.write(u.world + 0x10, u.arr, u.arr + 4)
+        u.write(u.arr, u.obj)
+        u.write(0x10dc134, u.tmp)
+        u.write(u.table + 0x1d0, 0x43e3f0)
+        self.assertEqual(u.read(0xd4cb04 + 0x170), 0x4aba40)
+        u.write(u.table + 0x170, 0x4a5dd0)
+        # 原网络接口依次取操作码和两项短整数。测试对象的 +40、+44 返回网络域和行号。
+        sent = []
+
+        def record(cpu, address, size, data):
+            """读取网络写入边界的第一项实参。"""
+            sent.append(u.read(cpu.reg_read(UC_X86_REG_ESP) + 4))
+
+        for slot in (8, 0x24):
+            address = u.read(u.module + 0x100 + slot)
+            u.cpu.hook_add(UC_HOOK_CODE, record, begin=address, end=address)
+        for flag, team, local, destroy in ((0, 100, True, False), (2, 100, True, False),
+                                           (1, 200, True, False), (1, 100, False, False),
+                                           (1, 100, True, True)):
+            sent.clear()
+            u.write(u.obj + 0xc, 0x21, 0, 23)
+            u.write(u.obj + 0x1bc, 0)
+            u.write(u.obj + 0x47c, team)
+            u.write(u.obj + 0x4c8, u.tmp if local else 0)
+            u.write(u.obj + 0x518, flag)
+            for _ in range(2):
+                for reg, value in ((UC_X86_REG_ECX, u.obj), (UC_X86_REG_EDX, u.table),
+                                   (UC_X86_REG_EBX, 0), (UC_X86_REG_ESI, u.world),
+                                   (UC_X86_REG_EBP, base)):
+                    u.cpu.reg_write(reg, value)
+                u.execute(0x51d28c, 0x51d3a1 if destroy else 0x51d483)
+            self.assertEqual(sent, [0x17, 0x21, 23] if destroy else [])
+
     def test_installed_ranges(self):
         """按虚拟地址逐段核对已登记客户端，整文件不同不能单凭版本名推定代码一致。"""
         from exe_disasm import load_pe

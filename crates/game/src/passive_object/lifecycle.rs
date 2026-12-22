@@ -857,6 +857,18 @@ impl ObjectWorld {
         Ok(true)
     }
 
+    /// 51D332…51D39B 只由控制端销毁指定队伍的必毁物件，保留普通物件的触发器和计时。
+    pub fn destroy_required_objects(&mut self, team: i32) -> Result<()> {
+        for o in &mut self.instances {
+            if !o.dead && !o.remote && o.team == Some(team)
+                && o.definition.document.must_be_destroyed()
+            {
+                o.destroy()?;
+            }
+        }
+        Ok(())
+    }
+
     /// 9459A1 对已经回收的实例不会再次创建销毁效果。
     pub fn receive_destroy(&mut self, id: Identity) -> Result<()> {
         ensure!(self.remote, "local object cannot receive peer command");

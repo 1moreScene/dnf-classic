@@ -372,23 +372,75 @@ fn last_actions_scasa_egg() -> Result<()> {
     Ok(())
 }
 
+/// 同一领主格内，箱子在领主存活和死亡后分别释放一行。角色召唤仍按实际来源保留。
+#[test]
+fn last_actions_boss_box() -> Result<()> {
+    let (pvf, room, mut battle, _) = fixture()?;
+    battle.install_control(11, None, 0);
+    battle.boss_room = true;
+    let mut local = actor(&pvf, 11, [500, 180, 0])?;
+    let mut row = battle.monsters[0].info.clone();
+    let pos = battle.monsters[0].position();
+    battle.monsters[0].info.monster_type = 3;
+    row.is_box_monster = 1;
+    row.monster_unique_id += 1;
+    battle.release_box_monster(&pvf, &room, row.clone(), pos, 1)?;
+    assert!(battle.monsters[1].hp > 0);
+    battle.monsters[0].die()?;
+    row.monster_unique_id += 1;
+    battle.release_box_monster(&pvf, &room, row.clone(), pos, 2)?;
+    assert_eq!(battle.monsters[2].hp, 0);
+    assert_eq!(battle.monsters[2].killer, Some(11));
+    assert!(battle.monsters[1].hp > 0);
+    battle.summon(&pvf, &room.collision, &mut local, native_summon()?, 2)?;
+    let ally = battle.monsters.last().unwrap();
+    assert_eq!(ally.team(), 0);
+    assert!(ally.hp > 0);
+    let deaths = battle.update(&mut local, &room.collision, 300, &[])?;
+    assert_eq!(deaths.len(), 1);
+    assert_eq!(
+        (deaths[0].0.monster_unique_id, deaths[0].1),
+        (row.monster_unique_id, 11)
+    );
+    assert!(
+        battle
+            .update(&mut local, &room.collision, 310, &[])?
+            .is_empty()
+    );
+    Ok(())
+}
+
 /// 远端按 05 当前动作复核 16。普通行为即使晚到也不能生成第二只幼龙。
 #[test]
 fn last_actions_scasa_peer() -> Result<()> {
+    replay_scasa_egg(9309, false)?;
+    replay_scasa_egg(9310, true)
+}
+
+/// 在门前房和领主房共用相同的 16 收发路径。后者在最终 127 前就要死亡。
+fn replay_scasa_egg(index: u16, after_boss: bool) -> Result<()> {
     use dnf_protocol::peer::{SET_STATE, SetStatePacket};
-    let (pvf, room, mut host, group) = placement_fixture(9309, 0, 55)?;
-    let (_, _, mut peer, _) = placement_fixture(9309, 0, 55)?;
+    let (pvf, room, mut host, group) = placement_fixture(index, 0, 55)?;
+    let (_, _, mut peer, _) = placement_fixture(index, 0, 55)?;
     host.install_control(11, Some(group), 0);
     peer.install_control(22, Some(group), 0);
+    if after_boss {
+        for battle in [&mut host, &mut peer] {
+            battle.boss_room = true;
+            battle.monsters[0].info.monster_type = 3;
+            battle.monsters[0].confirm_death()?;
+        }
+    }
     let mut local = actor(&pvf, 11, [410, 284, 0])?;
-    let mut remote = actor(&pvf, 22, [430, 290, 0])?;
+    let mut remote = actor(&pvf, 22, [580, 285, 0])?;
     let map = &room.collision;
     let mut world = ObjectWorld::default();
     let mut replica = ObjectWorld::default();
     let egg = Arc::new(ObjectDefinition::load(&pvf, 8144)?);
+    let pos = if after_boss { [366, 232, 0] } else { [322, 401, 0] };
     for (objects, other) in [(&mut world, false), (&mut replica, true)] {
         objects.install_map_control(Arc::from([]), other);
-        objects.create_stationary(egg.clone(), [322, 401, 0], true, 0, 0, (MAP_OBJECT_NETWORK, Some(23)))?;
+        objects.create_stationary(egg.clone(), pos, true, 0, 0, (MAP_OBJECT_NETWORK, Some(23)))?;
     }
     let mut received = 0;
     for now in [0, 4999, 5000, 5010, 5020, 5100] {
@@ -420,6 +472,13 @@ fn last_actions_scasa_peer() -> Result<()> {
                     assert!(!peer.receive_map_summon(&pvf, map, &local, &mut replica, wrong, now)?);
                     assert!(peer.receive_map_summon(&pvf, map, &local, &mut replica, p.clone(), now)?);
                     assert!(!peer.receive_map_summon(&pvf, map, &local, &mut replica, p, now)?);
+                    for battle in [&host, &peer] {
+                        let baby = &battle.monsters[1];
+                        assert_eq!(baby.hp == 0, after_boss);
+                        assert_eq!(baby.state == State::Down, after_boss);
+                        assert_eq!(baby.death.as_ref().map(|d| d.at), after_boss.then_some(now));
+                        assert_eq!(battle.open(), after_boss);
+                    }
                     received += 1;
                 }
                 _ => {}
@@ -435,5 +494,36 @@ fn last_actions_scasa_peer() -> Result<()> {
     assert_eq!(received, 1);
     assert_eq!(peer.monsters.len(), 2);
     assert_eq!(host.monsters[1].identity(), peer.monsters[1].identity());
+    if after_boss {
+        let id = host.monsters[1].identity();
+        let mut states = vec![];
+        let mut hp = vec![];
+        let mut removed = 0;
+        for now in [5100, 5400, 5500] {
+            assert!(host.update(&mut local, map, now, &[&remote])?.is_empty());
+            let mut out = vec![];
+            host.collect_peer([0x111, 11], [0; 2], now, &mut out)?;
+            for msg in transfer(0, out)? {
+                if let Some(obj) =
+                    ObjectMessage::decode(&msg, [0; 2], [0x111, 11], |id| peer.motion(id))?
+                    && obj.identity() == id
+                {
+                    match &obj {
+                        ObjectMessage::State(p) => states.push((now, p.state)),
+                        ObjectMessage::Hp(p) => hp.push((now, p.requested)),
+                        ObjectMessage::Destroy(_) => removed += 1,
+                        _ => {}
+                    }
+                    assert!(peer.receive_object(11, obj, map)?);
+                }
+            }
+            assert!(peer.update(&mut remote, map, now, &[&local])?.is_empty());
+            assert!(host.open() && peer.open());
+        }
+        assert_eq!(states, [(5100, 5)]);
+        assert_eq!(hp, [(5100, 0)]);
+        assert_eq!(removed, 1);
+        assert!(!host.has_object(id) && !peer.has_object(id));
+    }
     Ok(())
 }

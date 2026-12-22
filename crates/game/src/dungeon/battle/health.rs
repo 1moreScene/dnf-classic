@@ -10,6 +10,8 @@ use dnf_pvf::{
 pub struct MonsterDifficulty {
     /// 8ADB2B 从 dungeon.lst 反查，4BA8C6 用它选择地面粒子。
     pub(crate) dungeon_index: Option<u16>,
+    /// 通知 28 给出的领主格。没有迷宫的场景不参与 504BE7 的坐标检查。
+    pub(crate) boss_position: Option<[u8; 2]>,
     pub basis: i32,
     pub difficulty: u8,
     bonus: Option<[f32; 13]>,
@@ -18,7 +20,7 @@ pub struct MonsterDifficulty {
 impl MonsterDifficulty {
     /// 无地下城和怪物生成表的战斗地图不提供难度加成。
     pub(crate) fn without_dungeon()->Self{
-        Self{dungeon_index:None,basis:0,difficulty:0,bonus:None}
+        Self{dungeon_index:None,boss_position:None,basis:0,difficulty:0,bonus:None}
     }
 
     /// 50CB00 和 9289E0 先查 DGN 的十三行，缺省时才按怪物实际等级取难度附表。
@@ -35,6 +37,7 @@ impl MonsterDifficulty {
         });
         Ok(Self {
             dungeon_index: None,
+            boss_position: None,
             basis,
             difficulty,
             bonus,
