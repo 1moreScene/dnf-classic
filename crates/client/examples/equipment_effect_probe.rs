@@ -373,8 +373,8 @@ fn main() -> Result<()> {
     }
     use dnf_game::character::state::CharacterState::*;
     let mut buffs = buff::EquipmentBuffs::default();
-    buffs.apply("camoflage", 2000);
-    buffs.apply("unbreakable", 1500);
+    buffs.apply("camoflage", 0, 2000);
+    buffs.apply("unbreakable", 0, 1500);
     let mut visibility = vec![];
     for (now, state) in [
         (0, Standing),

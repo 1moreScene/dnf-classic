@@ -90,10 +90,16 @@ impl MagicMissile {
                 .is_none_or(|id| *id == MAGIC_MISSILE),
             "unknown mage spell"
         );
-        let cast = Casting::enter(r, request)?;
+        let cast = Casting::enter_mage(r, request)?;
+        self.entered(r,cast,modifier,effects,world,true)
+    }
+    /// 74E29E 的公共入口已提交动作后，星弹仍由本技能自己的创建器读取参数并发射。
+    pub(in crate::jobs) fn entered(&self,r:&mut CharacterRuntime,cast:Casting,modifier:&mut SkillModifierChain,
+        effects:&mut PlayerEffects,world:&mut ObjectWorld,voice:bool)->Result<()> {
+        ensure!(cast.skill==MAGIC_MISSILE,"invalid missile casting identity");
         effects.phase(r, cast.phase.native_code() as usize)?;
         if cast.phase == CastingPhase::Preparing {
-            r.resources.play("R_WZ_MAGIC_MISSILE_READY");
+            if voice {r.resources.play("R_WZ_MAGIC_MISSILE_READY");}
             return Ok(());
         }
         if r.controlling {
@@ -136,7 +142,7 @@ impl MagicMissile {
             };
             self.spawn(r, world, motion, attack, None)?;
         }
-        r.resources.play("R_WZ_MAGIC_MISSILE");
+        if voice {r.resources.play("R_WZ_MAGIC_MISSILE");}
         Ok(())
     }
     /// 69D0E0 从创建参数取得固定伤害和贯穿力，只有控制方产生待发送正文。

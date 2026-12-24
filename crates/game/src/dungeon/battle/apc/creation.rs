@@ -38,7 +38,7 @@ impl Apc {
             alive: !r.hp.dead && !self.acknowledged && !self.unsummoning(),
             confused: r.has_active_status(ActiveStatus::Confuse),
             master: self.summoned.map(|(p, _)| Key::Character(p.source)),
-            ai_target: None,
+            ai_target: self.ai_target,
             attack: Some((&r.resources.motions.attack).into()),
             velocity: Some(r.physics.axes.map(|x| x.velocity)),
         })
@@ -109,7 +109,7 @@ impl Apc {
             && self.team == p.team
             && p.inherited == 0
             && p.monsters.len() == 1
-            && self.ai.scripts.creations().any(|s| {
+            && (self.ai.scripts.creations().any(|s| {
                 let row = &p.monsters[0];
                 if !matches!(s.kind, Creation::Monster { .. }) {
                     return false;
@@ -121,7 +121,7 @@ impl Apc {
                 };
                 expected.identity = row.identity;
                 expected == *row
-            })
+            }) || self.player.objects.accepts_doll_summon(p))
     }
     /// 4FA3A0 走静止对象，带 PTL 的创建走公共运动编码。
     fn spawn_key(
@@ -269,11 +269,11 @@ impl Battle {
             let profile = &a.ai.scripts.character.profile;
             if !profile.limited_objects.is_empty() {
                 a.player.objects.instances.retain(|o| {
-                    (o.creation.is_none() && o.stationary_creation.is_none())
+                    (o.creation.is_none() && o.stationary_creation.is_none() && o.particle_creation.is_none())
                         || profile.permits_object(o.definition.index)
                 });
             }
-            let skill = a.player.objects.instances.iter().any(|o|o.stationary_creation.is_some() || o.creation.is_some());
+            let skill = a.player.objects.instances.iter().any(|o|o.stationary_creation.is_some() || o.creation.is_some() || o.particle_creation.is_some());
             if !pending.is_empty() || projectile.is_some() || skill {
                 a.player
                     .objects
@@ -343,9 +343,11 @@ impl Battle {
                 a.player.objects.published.clear();
             }
         }
+        summons.extend(self.apcs.iter_mut().flat_map(|a|a.player.objects.take_doll_summons()));
         for p in summons {
             self.summon(pvf, map, player, p, now)?;
         }
+        self.resolve_apc_object_summons(pvf,map,player,now)?;
         Ok(())
     }
 
@@ -364,11 +366,13 @@ impl Battle {
             })
     }
 
-    /// 15h 无粒子运动的职业物件以原始消息交给职业校验，保留各自的附加数据和参数检查。
+    /// 15h 职业物件以原始消息交给职业校验，保留各自的附加数据和参数检查。
     pub fn receive_apc_mastery(&mut self, sender: u16, body: &[u8], now: i32) -> Result<bool> {
         let header = dnf_protocol::peer::PassiveObjectHeader::decode(body)?;
         let Some(owner) = header.owner else { return Ok(false) };
-        if header.moving != matches!(header.index, 20008 | 20019 | 20028 | 20037) || !self.permits_apc_creation(sender, owner, header.identity, header.index) {
+        if header.moving != crate::jobs::swordman::moving_mastery_object(header.index)
+            || !self.permits_apc_creation(sender, owner, header.identity, header.index)
+        {
             return Ok(false);
         }
         let Some(seat) = self.roster.members.iter().position(|s| *s == Some(sender)) else {return Ok(false)};
@@ -391,6 +395,34 @@ impl Battle {
         a.player.receive_skill_object(p,seat as u8,now)
     }
 
+    /// 94500B 的法师原生对象先核验控制席位及 AIC 限制，再由当前职业读取自己的固定宽度。
+    pub fn receive_apc_mage_stationary(&mut self,sender:u16,body:&[u8],now:i32)->Result<bool> {
+        let header=dnf_protocol::peer::PassiveObjectHeader::decode(body)?;
+        let Some(owner)=header.owner else{return Ok(false)};
+        if header.moving || !self.permits_apc_creation(sender,owner,header.identity,header.index) {return Ok(false);}
+        let Some(seat)=self.roster.members.iter().position(|s|*s==Some(sender)) else{return Ok(false)};
+        let Some(a)=self.remote_apc(sender,owner) else{return Ok(false)};
+        a.player.receive_mage_stationary_body(body,seat as u8,now)
+    }
+    /// 4FAA40 的预警与后继分别受当前 APC 控制者约束，不允许借其他角色的声明生成物件。
+    pub fn receive_apc_mage_warning(&mut self,sender:u16,p:StationaryObjectPacket<129>,now:i32)->Result<bool> {
+        let Some(owner)=p.owner else{return Ok(false)};
+        if !self.permits_apc_creation(sender,owner,p.identity,p.index) {return Ok(false);}
+        let Some(seat)=self.roster.members.iter().position(|s|*s==Some(sender)) else{return Ok(false)};
+        let Some(a)=self.remote_apc(sender,owner) else{return Ok(false)};
+        a.player.receive_mage_warning(p,seat as u8,now)
+    }
+    /// 6CBE6D 的子包必须先命中该 APC 已登记的预警，随后才向派生对象安装真实来源。
+    pub fn receive_apc_source_warning_child(&mut self,sender:u16,p:&dnf_protocol::peer::WarningChild,now:i32)->Result<bool> {
+        let (owner,id,index)=match p {
+            dnf_protocol::peer::WarningChild::Moving(p)=>(p.owner,p.identity,p.index),
+            _=>return Ok(false),
+        };
+        if !self.permits_apc_creation(sender,owner,id,index) {return Ok(false);}
+        let Some(a)=self.remote_apc(sender,owner) else{return Ok(false)};
+        a.player.receive_source_warning_child(p,now)
+    }
+
     /// 15 的归属和发送端要同时匹配。只接受 AIC 已登记的 OBJ、等级和 PTL 运动。
     pub fn receive_apc_object(
         &mut self,
@@ -401,7 +433,7 @@ impl Battle {
         stationary: Option<&StationaryObjectPacket<0>>,
     ) -> Result<bool> {
         let (owner, id, index, level) = match (moving, stationary) {
-            (Some(p), None) if p.data.is_empty() && p.secondary == [u16::MAX, 0] => {
+            (Some(p), None) if p.secondary == [u16::MAX, 0] => {
                 (p.owner, p.identity, p.index, p.parameter)
             }
             (None, Some(p)) if p.owner.is_some() && p.direction.horizontal() => {
@@ -412,7 +444,14 @@ impl Battle {
         if !self.permits_apc_creation(sender, owner, id, index) {
             return Ok(false);
         }
+        let Some(seat)=self.roster.members.iter().position(|s|*s==Some(sender)) else{return Ok(false)};
         let Some(a) = self.remote_apc(sender, owner) else { return Ok(false) };
+        if let Some(p)=moving {
+            if matches!(p.index,23008|23010|23013|23017) {
+                return a.player.receive_mage_moving(p.clone(),seat as u8,now);
+            }
+            if !p.data.is_empty(){return Ok(false);}
+        }
         // 18h 通知只放行已使用 STK 的一个对应对象。参数与运动路径均取接收端自己的模板。
         if let Some(throw) = &a.party.items.released
             && i32::from(index) == throw.values[0]

@@ -10,6 +10,8 @@ use crate::{
     },
     passive_object::PassiveObject,
 };
+#[cfg(test)]
+mod tests;
 
 struct Pair<'a> {
     player: &'a mut PlayerCharacter,
@@ -63,6 +65,7 @@ impl Pair<'_> {
         }
         // 远端 13 也必须满足本次 ATK 的敌我许可，不能借用本机判交前的检查结果。
         let attack = self.attack().context("missing attack")?;
+        if self.target.native_defense_response(attack).kind==3 {return Ok(false);}
         let (friend, enemy) = (attack.attack_friend, attack.attack_enemy);
         let opposed = self.is_enemy(1, 2)?;
         if (opposed && !enemy) || (!opposed && !friend && !self.bypass_friend_filter(2)?) {
@@ -191,13 +194,19 @@ impl HitReceiveEnvironment for Pair<'_> {
                     .network_identity
                     .context("missing attack owner")?;
                 let attack = self.attack().context("missing attack")?;
-                let positive =
-                    attack.weapon_damage_apply || attack.damage > 0. || attack.absolute_damage > 0;
+                if !self.target.accepts_object_damage_callback(attack) {return Ok(());}
+                let positive = attack.can_combo();
+                let fire=attack.elemental_properties.contains(&0);
+                let cut=attack.hit_attack_type==1;
+                if self.target.explosive_oil_contact(fire).is_some(){return Ok(());}
+                if self.target.leg_target().is_some() {
+                    self.target.hit_grabbing_leg(positive, self.player.runtime.resources.now_ms)?;
+                    return Ok(());
+                }
                 let source_x = self
                     .source()
                     .map_or_else(|| self.player.runtime.position()[0], |o| o.position()[0]);
-                let element = attack.elemental_properties.contains(&0);
-                let cut = attack.hit_attack_type == 1;
+                let element = fire;
                 if self.target.trigger_contact(
                     positive,
                     element,
@@ -229,6 +238,9 @@ impl HitReceiveEnvironment for Pair<'_> {
                     stuck,
                     self.player.runtime.resources.now_ms,
                 )?;
+                if self.target.is_skeleton_head() {
+                    self.target.strike_head(self.player.runtime.position()[0],self.player.runtime.resources.now_ms)?;
+                }
             }
             _ => {}
         }
@@ -283,7 +295,7 @@ impl HitEnvironment for Pair<'_> {
     }
     /// 43E55C 返回类型零。
     fn defense_response(&mut self, _: u32, _: u32, _: i32) -> Result<i32> {
-        Ok(0)
+        Ok(self.attack().map_or(3,|attack|self.target.native_defense_response(attack).kind))
     }
     /// 命中后统一在 accept 中提交真实历史和通知。
     fn dispatch_hit(&mut self, _: u32, _: u32, _: CollisionBox, _: bool, _: bool) -> Result<()> {
@@ -387,11 +399,11 @@ impl Battle {
             if m.hp > 0
                 && let State::Attack(i) = m.state
                 && let Some(frame) = m.animation.frame
-                && let Some(attack) = m.data.skills[i].attack_at(
+                && let Some(attack) = m.data.skills[i].active_attack(
                     m.changed_motion
                         .as_deref()
                         .unwrap_or(&m.data.skills[i].motion),
-                    frame,
+                    m.act_movement.as_deref(),frame,
                 )
             {
                 let position = m.position();
@@ -427,10 +439,17 @@ impl Battle {
             world.collect_outputs();
             return Ok(());
         }
+        Self::attack_objects(&self.rules, player, &mut world.instances, packets)?;
+        world.collect_outputs();
+        Ok(())
+    }
+    /// MAP 物件与怪物生成的可受击物件共用 13、接触框、穿透和攻击历史。
+    fn attack_objects<'a>(rules: &DamageRules, player:&mut PlayerCharacter,
+        targets:impl IntoIterator<Item=&'a mut PassiveObject>, packets:&mut Vec<HitPacket>) -> Result<()> {
         let owner = player.runtime.network_identity.context("missing actor")?;
-        for target in &mut world.instances {
+        for target in targets {
             if target.local_grass()
-                || !target.map_target()
+                || (!target.map_target() && target.leg_target().is_none() && !target.native_damageable())
                 || target.damage_boxes().is_empty()
             {
                 continue;
@@ -445,7 +464,7 @@ impl Battle {
                     player,
                     projectile,
                     target,
-                    rules: &self.rules,
+                    rules,
                     seed: 0,
                     stop: false,
                 };
@@ -491,9 +510,31 @@ impl Battle {
                 }
             }
         }
-        world.collect_outputs();
         Ok(())
     }
+
+    /// 6CA5E0 只在抓中动作的 DAMAGE BOX 上判交。没有登记中的目标时跳过角色攻击查询。
+    pub(super) fn attack_grabbing_legs(&mut self,player:&mut PlayerCharacter,network:bool) -> Result<()> {
+        if !player.runtime.controlling || player.runtime.hp.dead { return Ok(()); }
+        let start = self.hits.len();
+        for m in &mut self.monsters {
+            if !m.objects.instances.is_empty() {
+                Self::attack_objects(&self.rules,player,m.objects.instances.iter_mut()
+                    .filter(|o|o.leg_target().is_some() ||o.is_explosive_oil() ||o.native_damageable()),&mut self.hits)?;
+            }
+        }
+        if !network { self.hits.truncate(start); }
+        Ok(())
+    }
+
+    /// 13 指向已抓中的触手时按原物件身份处理。重放仍需通过实际攻击物与历史复核。
+    pub(super) fn receive_leg_hit(&mut self,player:&mut PlayerCharacter,p:&HitPacket)->Result<Option<bool>> {
+        let Some(target) = self.monsters.iter_mut()
+            .flat_map(|m|&mut m.objects.instances).find(|o|o.peer_id==Some(p.target)&&(o.leg_target().is_some() ||o.is_explosive_oil() ||o.native_damageable()))
+        else {return Ok(None)};
+        Self::accept_object_hit(&self.rules,player,target,p).map(Some)
+    }
+
     /// 由发送席位的角色对象表核对 13 攻击来源，伤害只由房主写入。
     pub fn receive_map_hit(
         &self,
@@ -508,6 +549,13 @@ impl Battle {
         else {
             return Ok(false);
         };
+        let accepted = Self::accept_object_hit(&self.rules,player,target,packet)?;
+        world.collect_outputs();
+        Ok(accepted)
+    }
+
+    /// 944433 以发送角色的对象表解析本体和飞行物，不从其他席位借用攻击资料。
+    fn accept_object_hit(rules:&DamageRules,player:&mut PlayerCharacter,target:&mut PassiveObject,packet:&HitPacket)->Result<bool>{
         let projectile = if Some(packet.attacker) == player.runtime.network_identity {
             None
         } else if let Some(i) = player
@@ -524,12 +572,10 @@ impl Battle {
             player,
             projectile,
             target,
-            rules: &self.rules,
+            rules,
             seed: 0,
             stop: false,
         };
-        let accepted = pair.accept(packet)?;
-        world.collect_outputs();
-        Ok(accepted)
+        pair.accept(packet)
     }
 }

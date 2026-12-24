@@ -2,7 +2,9 @@
 mod color;
 pub use color::{ColorChange, ColorEffect};
 mod reader;
-pub use reader::Message;
+#[cfg(test)]
+mod playback_tests;
+pub use reader::{Message, playback_document};
 use reader::Reader;
 mod trigger;
 pub(crate) use trigger::{FrameTriggers,TriggerAction,TriggerOverrides};
@@ -11,6 +13,9 @@ mod force;
 mod placement;
 pub use force::{ForcePosition, PositionBinding};
 pub mod appendage;
+mod draw_change;
+pub use draw_change::DrawGate;
+pub(crate) use draw_change::DrawChanges;
 pub use appendage::Appendage;
 pub use placement::{JumpOut, Placement, SpawnSummon, Summon};
 mod selection;
@@ -126,8 +131,26 @@ pub enum ActionTarget {
     Stand,
     Custom(usize),
 }
+/// AF7F14 依次读取持续时间、半径、队伍、数值类型、基准、增减量及间隔。
+#[derive(Clone, Copy, Debug)]
+pub struct HpAura {
+    pub duration:i32, pub radius:i32, pub team:i32, pub percent:bool,
+    pub maximum:bool, pub amount:i32, pub period:i32,
+}
 #[derive(Clone, Debug)]
 pub enum Command {
+    Category(usize, bool),
+    Overturn,
+    HpAura(HpAura),
+    CurseAura([i32; 4]),
+    IceAura([i32; 3]),
+    PartyTarget([i32; 2]),
+    RandomTarget,
+    SelectedTarget(Key),
+    FaceTarget(bool),
+    DamageCheck(i32),
+    Knockback,
+    Casting([i32;2]),
     Destroy,
     /// AFD5A0 在本地执行前向对端广播所选对象。
     Notify(usize, usize, Vec<Identity>),
@@ -139,6 +162,9 @@ pub enum Command {
     HoldDownAnimation,
     Camouflage(bool, i32),
     LimitControl(i32),
+    Grabable(bool),
+    AddLayer([Number; 4]),
+    RemoveLayer(i32),
     SetColor([i32; 3]),
     ZAcceleration(Number),
     AppendHit([Number; 3]),
@@ -196,7 +222,6 @@ pub enum Command {
     RandomCustom([i32; 2]),
     SelectCustom(Vec<usize>),
     Team(i32),
-    Homing(bool),
     ColorChange(ColorChange),
     Outline(Option<[i32; 4]>),
     ActiveStatus(crate::attack::AttackActiveStatus),
@@ -265,14 +290,16 @@ struct Trigger {
     self_destroy: bool,
     frames: Option<[i32; 2]>,
     limit: Option<usize>,
-    interval: Option<i32>,
     disabled: bool,
     tests: Vec<Comparison>,
     steps: Vec<Step>,
 }
 /// 读取紧邻的子指令，保留声明行用于定位错误。
 fn next<'a>(fields: &'a [Declaration], i: &mut usize) -> Result<&'a Declaration> {
-    let d = fields.get(*i).context("incomplete ACT instruction")?;
+    let d = fields.get(*i).with_context(|| match fields.last() {
+        Some(last) => format!("{}: incomplete ACT instruction after {}", last.line, last.tag),
+        None => "incomplete ACT instruction".to_owned(),
+    })?;
     *i += 1;
     Ok(d)
 }
@@ -285,8 +312,13 @@ fn switch(d: &Declaration) -> Result<bool> {
     }
 }
 impl Trigger {
-    /// FRAME、LIMIT、CHECK TIME 与事件分别限制同一段 DO BEHAVIOR。
+    /// FRAME、LIMIT 与事件分别限制同一段 DO BEHAVIOR。
     fn parse(fields: &[Declaration], reader: Reader) -> Result<Self> {
+        Self::parse_with_proc(fields, reader, false)
+    }
+
+    /// AE5175 先检查来源的 +128。只有拥有独立处理动作的调用方才可执行 DO PROC BEHAVIOR。
+    fn parse_with_proc(fields: &[Declaration], reader: Reader, proc_available: bool) -> Result<Self> {
         let mut t = Self::default();
         let mut i = 0;
         while i < fields.len() {
@@ -295,7 +327,11 @@ impl Trigger {
                 "[ENABLE]" => t.disabled = !switch(next(fields, &mut i)?)?,
                 "[LIMIT]" => t.limit = Some(d.integer(0)?.try_into()?),
                 "[FRAME]" => t.frames = Some(d.numbers()?),
-                "[CHECK TIME]" => t.interval = Some(d.integer(0)?),
+                // AFAE89 读取四个参数，AFAF09 跳过 AFC1B9，不提交检查。
+                "[CHECK AREA]" => {
+                    ensure!(reader == Reader::Playback || d.values.len() == 4, "{}: expected four [CHECK AREA] parameters", d.line);
+                    let _: [i32; 4] = d.numbers()?;
+                }
                 "[CHECKUP]" | "[/CHECKUP]" => {}
                 "[IF]" => {
                     let left = Expression::parse(d, fields, &mut i)?;
@@ -334,8 +370,11 @@ impl Trigger {
                     }
                 }
                 "[ON DAMAGE]" => t.event = Some(Event::Damage),
-                "[ON END OF ANIMATION]" => t.event = Some(Event::End),
                 "[DO BEHAVIOR]" | "[DIRECT DO BEHAVIOR]" | "[DO PROC BEHAVIOR]" => {
+                    // AFC153 仍要读选择器，裸行为号之后遇到组尾时本条不提交。
+                    if reader == Reader::Playback && i == fields.len() && !d.values.is_empty() {
+                        break;
+                    }
                     let target = next(fields, &mut i)?;
                     if reader == Reader::Playback
                         && !matches!(
@@ -378,12 +417,12 @@ impl Trigger {
                         ]
                     };
                     // AE5175 只向 +114 返回的独立 proc action 派发。当前 OBJ 只安装基本、额外和末动作。
-                    if d.tag != "[DO PROC BEHAVIOR]" {
+                    if d.tag != "[DO PROC BEHAVIOR]" || proc_available {
                         t.steps.push(Step::Behavior(selector, choices));
                     }
                 }
                 "[WHICH]" if reader.ends_selection(fields.get(i)) => break,
-                tag if !matches!(tag, "[RANDOM CHECK]") && reader.ends_group(tag, false) => break,
+                tag if reader.ends_group(tag, false) => break,
                 _ => t.steps.push(Step::parse(d, fields, &mut i, reader)?),
             }
         }
@@ -479,7 +518,7 @@ fn vector<const N: usize>(
                 current = next(fields, i)?;
                 ensure!(
                     current.tag == "[/RANDOM SELECT]",
-                    "missing end of ACT random list"
+                    "{}: missing end of ACT random list before {}", current.line, current.tag
                 );
                 start = 0;
             }
@@ -505,6 +544,14 @@ fn create(fields: &[Declaration], i: &mut usize, reader: Reader) -> Result<Creat
         match d.tag.as_str() {
             "[INDEX]" if d.values.is_empty() => {
                 let list = next(fields, i)?;
+                // AF506A → AF3E80 按数值操作数读取 INDEX，AF4189…AF41B1 包含区间两端。
+                if list.tag == "[RANDOM]" {
+                    let [a,b] = list.numbers()?;
+                    let (lo, hi) = (u16::try_from(a.min(b))?, u16::try_from(a.max(b))?);
+                    choices.extend((lo..=hi).map(u32::from));
+                    index = Some(choices[0]);
+                    continue;
+                }
                 ensure!(
                     list.tag == "[RANDOM SELECT]"
                         && !list.values.is_empty()
@@ -571,9 +618,21 @@ fn speed(fields: &[Declaration], i: &mut usize, reader: Reader) -> Result<Comman
     while reader == Reader::Strict || *i < fields.len() {
         let d = next(fields, i)?;
         match d.tag.as_str() {
-            "[X AXIS]" => values[0] = Some(vector::<1>(d, fields, i)?.into_iter().next().unwrap()),
-            "[Y AXIS]" => values[1] = Some(vector::<1>(d, fields, i)?.into_iter().next().unwrap()),
-            "[Z AXIS]" => values[2] = Some(vector::<1>(d, fields, i)?.into_iter().next().unwrap()),
+            "[X AXIS]" | "[Y AXIS]" | "[Z AXIS]" => {
+                let axis = match d.tag.as_str() { "[X AXIS]" => 0, "[Y AXIS]" => 1, _ => 2 };
+                // AF3F64 读到首个非整数即交还外层。AF5FFD 继续扫描后面的轴。
+                let number = if reader == Reader::Playback && d.values.is_empty()
+                    && let Some(list) = fields.get(*i).filter(|v| v.tag == "[RANDOM SELECT]")
+                {
+                    ensure!(!list.values.is_empty(), "empty ACT speed choices");
+                    *i += 1;
+                    Number::Choice((0..list.values.len()).map(|n| list.integer(n)).collect::<Result<_>>()?)
+                } else {
+                    let [n] = vector(d, fields, i)?;
+                    n
+                };
+                values[axis] = Some(number);
+            }
             "[USE MY DIRECTION]" => mirror = true,
             "[NOT USE DIRECTION]" => mirror = false,
             "[/SET SPEED]" => break,
@@ -585,11 +644,16 @@ fn speed(fields: &[Declaration], i: &mut usize, reader: Reader) -> Result<Comman
 }
 /// 行为表条目只在完整解析后才交给运行时，防止残缺正文提前生成子对象。
 fn behavior(fields: &[Declaration], reader: Reader) -> Result<Vec<Command>> {
+    Ok(read_behavior(fields, reader)?.0)
+}
+/// AFA50D 提交指令后，外层从已消费标签的下一项继续扫描。
+fn read_behavior(fields: &[Declaration], reader: Reader) -> Result<(Vec<Command>, usize)> {
     let mut result = Vec::new();
     let mut i = 0;
     while i < fields.len() {
         let d = next(fields, &mut i)?;
         result.push(match d.tag.as_str() {
+            "[/BEHAVIOR]" if reader == Reader::Playback => break,
             "[ACTIVE STATUS]" => {
                 let kind = crate::character::active_status::ActiveStatus::ALL
                     .into_iter()
@@ -613,6 +677,10 @@ fn behavior(fields: &[Declaration], reader: Reader) -> Result<Vec<Command>> {
                 let [value] = vector(d, fields, &mut i)?;
                 Command::ZAcceleration(value)
             }
+            // AF8DE2、AF15FB：只有一开启 +52C，+30C 查询同一字段。
+            "[ADD LAYER]" => Command::AddLayer(vector(d, fields, &mut i)?),
+            "[REMOVE LAYER]" => Command::RemoveLayer(d.integer(0)?),
+            "[SET GRABABLE]" => Command::Grabable(d.integer(0)?==1),
             "[SET COLOR]" => Command::SetColor(d.numbers()?),
             "[SET HOLD DOWNANI]" => Command::HoldDownAnimation,
             "[CAMOUFLAGE]" => {
@@ -622,10 +690,23 @@ fn behavior(fields: &[Declaration], reader: Reader) -> Result<Vec<Command>> {
             "[MUCU LIMIT CONTROL]" => Command::LimitControl(d.integer(0)?),
             "[SEND MESSAGE]" => Command::Message(Message::parse(next(fields, &mut i)?)?),
             // AEF05A、AF1169 转换的是动作来源。被动对象不持有活动对象施法条或怪物的 AI 目标。
-            "[CASTING]" | "[SET PARTY TARGET]" => {
-                d.numbers::<2>()?;
+            "[CASTING]" => Command::Casting(d.numbers()?),
+            // AFA1B2 读数后在 AFA206 释放临时指令，没有调用 AFCF20。
+            "[CHARACTER COOLTIME RESET]" => {
+                ensure!(reader == Reader::Playback || d.values.len() == 1, "{}: expected one [CHARACTER COOLTIME RESET] parameter", d.line);
+                d.integer(0)?;
                 continue;
             }
+            "[CURSE APPENDAGE]" => Command::CurseAura(d.numbers()?),
+            "[SET RANDOM TARGET]" => Command::RandomTarget,
+            "[CHANGE DIRECTION BY TARGET]" => Command::FaceTarget(d.integer(0)? != 0),
+            "[SET DAMAGE CHECK]" => Command::DamageCheck(if d.integer(0)? == 1 { d.integer(1)? } else { 0 }),
+            // AF910E 遇到下一标签返回零且保留游标。严格入口仍报告缺少第二项。
+            "[SET PARTY TARGET]" if reader == Reader::Playback && d.values.len() == 1 => {
+                Command::PartyTarget([d.integer(0)?, 0])
+            }
+            "[SET PARTY TARGET]" => Command::PartyTarget(d.numbers()?),
+            "[ICE APPENDAGE]" => Command::IceAura(d.numbers()?),
             "[SET OUTLINE]" => {
                 let [enabled, r, g, b, width] = d.numbers()?;
                 Command::Outline((enabled == 1).then_some([r, g, b, width]))
@@ -664,6 +745,8 @@ fn behavior(fields: &[Declaration], reader: Reader) -> Result<Vec<Command>> {
                     "[JUMPATTACK]" => TriggerAction::JumpAttack,
                     "[ATTACK]" => TriggerAction::Attack(a.integer(0)?.try_into()?),
                     "[CUSTOM]" => TriggerAction::Custom(a.integer(0)?.try_into()?),
+                    // AF9ABA 对未知动作槽结束本组，不改写之前已提交的动作。
+                    "[MOVEBACK]" if reader == Reader::Playback => break,
                     tag => bail!("invalid action slot {tag}"),
                 };
                 let indexed = matches!(
@@ -678,6 +761,22 @@ fn behavior(fields: &[Declaration], reader: Reader) -> Result<Vec<Command>> {
             }
             "[WIND APPENDAGE]" => Command::Wind(d.numbers()?),
             "[FLASH SCREEN]" => Command::Flash(d.numbers()?),
+            // AF7065 调用 899580；遇到子标签时返回零且不吃掉该标签，外层再按未知标签结束本组。
+            "[ADD CATEGORY]" | "[REMOVE CATEGORY]" if reader == Reader::Playback && d.values.is_empty() => Command::Category(0, d.tag == "[ADD CATEGORY]"),
+            "[ADD CATEGORY]" | "[REMOVE CATEGORY]" => Command::Category(d.integer(0)?.try_into()?, d.tag=="[ADD CATEGORY]"),
+            "[SET OVERTURN]" => Command::Overturn,
+            "[HP APPENDAGE]" => {
+                let [duration,radius] = d.numbers()?;
+                let team = match next(fields,&mut i)?.tag.as_str(){
+                    "[MY TEAM]"=>0, "[ENEMY TEAM]"=>1,"[ALL]"=>2, t=>bail!("invalid HP APPENDAGE team {t}"),
+                };
+                let percent=next(fields,&mut i)?.tag=="[%]";
+                let base=next(fields,&mut i)?;
+                let maximum=base.tag=="[HP MAX]";
+                let [amount,period]=base.numbers()?;
+                ensure!(next(fields,&mut i)?.tag=="[/HP APPENDAGE]", "missing HP APPENDAGE end");
+                Command::HpAura(HpAura{duration,radius,team,percent,maximum,amount,period})
+            }
             "[SET HP]" => {
                 let [value] = vector(d, fields, &mut i)?;
                 Command::SetHp(value)
@@ -687,21 +786,21 @@ fn behavior(fields: &[Declaration], reader: Reader) -> Result<Vec<Command>> {
                 "[RIGHT]" => Command::Direction(Some(true)),
                 "[REVERSE]" => Command::Direction(None),
                 "[TO TARGET]" => Command::DirectionToTarget,
+                // AF6871 只识别 TO TARGET，单独 TARGET 没有写入方向指令。
+                "[TARGET]" => continue,
                 "[MY DIRECTION]" => Command::DirectionFromSource(false),
                 "[MY OPPOSITE DIRECTION]" => Command::DirectionFromSource(true),
                 v => bail!("unsupported ACT direction {v}"),
             },
-            "[SET USE HOMING]" => Command::Homing(if d.values.is_empty() {
-                switch(next(fields, &mut i)?)?
-            } else {
-                d.integer(0)? != 0
-            }),
             "[SET TEAM]" => Command::Team(d.integer(0)?),
             "[SHAKING]" => Command::Shake(d.numbers()?),
             "[DESTROY]" => Command::Destroy,
             "[SET FRAME]" => Command::Frame(d.integer(0)?),
             "[SET SPEED]" => speed(fields, &mut i, reader)?,
-            "[TRIGGER]" => TriggerSlot::command(d, fields, &mut i)?,
+            "[TRIGGER]" => {
+                let Some(command) = TriggerSlot::command(d, fields, &mut i, reader)? else { break };
+                command
+            }
             "[SET ACTION]" => {
                 let value = next(fields, &mut i)?;
                 let action = match value.tag.as_str() {
@@ -730,6 +829,12 @@ fn behavior(fields: &[Declaration], reader: Reader) -> Result<Vec<Command>> {
                     }
                     "[CUSTOM]" => {
                         Command::SetAction(ActionTarget::Custom(value.integer(0)?.try_into()?))
+                    }
+                    "[DAMAGE]" => Command::Knockback,
+                    "[PATTERN]" if reader == Reader::Playback => break,
+                    // AF6CF1 仅取一个标量，随后 89ADB0 跳过下一个标签前的剩余整数。
+                    "[ATTACK]" if reader == Reader::Playback && !value.values.is_empty() => {
+                        Command::AttackAction(Number::Fixed(value.integer(0)?), false)
                     }
                     "[ATTACK]" => {
                         let [number] = vector(value, fields, &mut i)?;
@@ -774,9 +879,10 @@ fn behavior(fields: &[Declaration], reader: Reader) -> Result<Vec<Command>> {
             "[APPENDAGE]"
             | "[DELETE APPENDAGE]"
             | "[PULL APPENDAGE]"
+            | "[HELLOFHEAL APPENDAGE]"
             | "[DISEASE APPENDAGE]"
             | "[MIND CONTROL APPENDAGE]" => {
-                Command::Appendage(Appendage::parse(d, fields, &mut i)?)
+                Command::Appendage(Appendage::parse(d, fields, &mut i, reader)?)
             }
             "[SET POS FORCE]" => Command::Force(ForcePosition::parse(fields, &mut i)?),
             "[SET DAMAGE BOX]" => {
@@ -811,7 +917,7 @@ fn behavior(fields: &[Declaration], reader: Reader) -> Result<Vec<Command>> {
             "[TELEPORT]" => Command::Teleport(Placement::teleport(fields, &mut i, reader)?),
             "[CREATE PASSIVEOBJECT]" => Command::Create(create(fields, &mut i, reader)?),
             "[PARTICLE]"
-                if reader == Reader::Playback && d.values.len() == 1 && i == fields.len() =>
+                if reader == Reader::Playback && d.values.len() == 1 && fields.get(i).is_none_or(|v| v.tag == "[/BEHAVIOR]") =>
             {
                 // AF87B6、AF87D1、AF87EC 顺序读三个整数，末尾失败返回零。
                 Command::Particle(d.first()?.to_owned(), [0; 3])
@@ -840,7 +946,7 @@ fn behavior(fields: &[Declaration], reader: Reader) -> Result<Vec<Command>> {
             _ => bail!("{}: unsupported ACT behavior {}", d.line, d.tag),
         });
     }
-    Ok(result)
+    Ok((result, i))
 }
 pub struct SubAnimation {
     pub path: String,
@@ -911,7 +1017,7 @@ impl Motion {
                     let n = if d.tag == "[SUB ANI]" { 3 } else { 5 };
                     ensure!(
                         reader == Reader::Playback || d.values.len().is_multiple_of(n),
-                        "incomplete ACT sub animation"
+                        "{}: incomplete ACT sub animation ({} values, stride {n})", d.line, d.values.len()
                     );
                     // AF44CA、AF44E7 的失败分支不提交当前行，不撤销此前的完整附件。
                     for i in (0..d.values.len() / n).map(|row| row * n) {
@@ -930,7 +1036,7 @@ impl Motion {
                 "[/SPEECH]" => {}
                 "[SPEECH]" => {
                     // AF4C12、AF4C2F 缺少帧号或概率时均绕过 AF4C3E。
-                    ensure!(reader == Reader::Playback || d.values.len().is_multiple_of(3), "incomplete ACT speech");
+                    ensure!(reader == Reader::Playback || d.values.len().is_multiple_of(3), "{}: incomplete ACT speech", d.line);
                     for i in (0..d.values.len() / 3).map(|row| row * 3) {
                         speech.push((d.values[i].clone(), d.integer(i + 1)?, d.integer(i + 2)?));
                     }
@@ -974,7 +1080,6 @@ pub struct Program {
 /// 由同一触发器读取器提取的攻击命令，重复进入同一帧时由实例决定是否重新触发。
 #[derive(Default)]
 pub(crate) struct FrameAttacks {
-    pub creations: Vec<(usize, Create)>,
     pub colors: BTreeMap<usize, ColorChange>,
     pub destroy: Option<usize>,
     pub files: BTreeMap<usize, String>,
@@ -983,13 +1088,29 @@ pub(crate) struct FrameAttacks {
 }
 
 impl Program {
+    /// AECE83 的销毁及 AED173 的零生命声明均可进入死亡链，频道只校验静态目标域。
+    pub fn permits_destruction(&self, me: Candidate, objects: &[Candidate], target: Key) -> bool {
+        let state = State::new(self, 0);
+        let subject = Subject { me, objects, master: me.master, frame: -1, hit: None, attacker: None, removed: None };
+        self.triggers.iter().any(|t| t.steps.iter().enumerate().any(|(at, step)| {
+            let Step::Behavior(dst, choices) = step else { return false };
+            choices.iter().any(|&index| self.destroys(index) || self.behaviors.get(index).is_some_and(|b|
+                b.iter().any(|c| matches!(c, Command::SetHp(Number::Fixed(n)) if *n <= 0))))
+                && Step::accepts(&t.steps[..at], *dst, &subject, &[target], &state)
+        }))
+    }
+
+    /// 33h 使用本地行为中的 DESTROY，包中不接受外部自造的移除类型。
+    pub(crate) fn destroys(&self, index: usize) -> bool {
+        self.behaviors.get(index).is_some_and(|b| b.iter().any(|c| matches!(c, Command::Destroy)))
+    }
     /// 消息单独装配时保留所有触发器及行为原下标。独立的演出行为不会屏蔽同帧消息。
     pub(crate) fn monster_messages(doc: &ActionDocument) -> Option<Box<Self>> {
         if !doc
             .behaviors
             .iter()
             .flatten()
-            .any(|d| d.tag == "[ETC_COMMAND]")
+            .any(|d| matches!(d.tag.as_str(),"[ETC_COMMAND]"|"[ATTACK_COMMAND]"))
         {
             return None;
         }
@@ -1022,58 +1143,49 @@ impl Program {
         Self::attack_frames(doc, false)
     }
 
-    /// 只有接入实例创建与收发的调用方才解析自身帧创建。地图原生投掷仍由各自的控制器处理。
-    pub(crate) fn attack_frames(doc: &ActionDocument, create: bool) -> Result<FrameAttacks> {
+    /// 召唤物额外读取颜色与离场帧。物件只由实际触发器创建。
+    pub(crate) fn attack_frames(doc: &ActionDocument, summoned: bool) -> Result<FrameAttacks> {
         let mut changes = FrameAttacks::default();
         let attack_command =
             |d: &Declaration| matches!(d.tag.as_str(), "[CHANGE ATTACKINFO]" | "[ATTACKRECT]")
-                || (create && matches!(d.tag.as_str(), "[CREATE PASSIVEOBJECT]" | "[COLOR CHANGE EFFECT]" | "[DESTROY]"));
+                || (summoned && matches!(d.tag.as_str(), "[COLOR CHANGE EFFECT]" | "[DESTROY]"));
         if !doc.behaviors.iter().flatten().any(attack_command) {
             return Ok(changes);
         }
         for fields in &doc.triggers {
             // 不丢弃 CHECKUP、LIMIT、随机选择或事件条件后再无条件执行。
-            let [frame, command, target] = fields.as_slice() else {
-                continue;
-            };
-            if frame.tag != "[FRAME]" || command.tag != "[DO BEHAVIOR]" || target.tag != "[ME]" {
+            let Some((frame, steps)) = fields.split_first() else { continue };
+            if frame.tag != "[FRAME]" || steps.is_empty() || !steps.chunks(2).all(|pair| {
+                matches!(pair, [op, me] if op.tag == "[DO BEHAVIOR]" && me.tag == "[ME]" && me.values.len() == 1)
+            }) {
                 continue;
             }
             let trigger = Trigger::parse(fields, Reader::Strict)?;
-            let [Step::Behavior(Selector::Me, choices)] = trigger.steps.as_slice() else {
-                continue;
-            };
-            let [slot] = choices.as_slice() else { continue };
-            let Some(body) = doc.behaviors.get(*slot) else {
-                continue;
-            };
-            if !body.iter().any(attack_command) {
-                continue;
+            let Some([first, last]) = trigger.frames else { continue };
+            if first < 0 || first > last { continue; }
+            // 一个 FRAME 可以依次调用多个行为。换招和销毁会结束旧动作，后续命令不能提前写入。
+            let mut commands = Vec::new();
+            for step in &trigger.steps {
+                let Step::Behavior(Selector::Me, choices) = step else { break };
+                let [slot] = choices.as_slice() else { break };
+                let Some(body) = doc.behaviors.get(*slot) else { continue };
+                if body.iter().any(attack_command) || body.iter().any(|d| matches!(d.tag.as_str(), "[SET ACTION]" | "[DESTROY]")) {
+                    commands.extend(behavior(body, Reader::Playback)?);
+                }
             }
-            let Some([first, last]) = trigger.frames else {
-                continue;
-            };
-            if first < 0 || first > last {
-                continue;
-            }
-            for cmd in behavior(body, Reader::Playback)? {
+            for cmd in commands {
                 let index = first as usize;
                 match cmd {
-                    Command::ColorChange(color) if create && first == last => {
+                    Command::ColorChange(color) if summoned && first == last => {
                         changes.colors.insert(index, color);
                     }
-                    Command::Destroy if create && first == last => {
-                        changes.destroy = Some(changes.destroy.map_or(index, |old| old.min(index)));
+                    Command::Destroy => {
+                        if summoned && first == last {
+                            changes.destroy = Some(changes.destroy.map_or(index, |old| old.min(index)));
+                        }
                         break;
                     }
-                    Command::Create(mut data) if create && first == last
-                        && data.choices.is_empty() && data.warning_parameters.is_none() => {
-                        // 只折叠常量。不能把区间或随机候选的首值当作控制端的结果。
-                        if let Some([Number::Fixed(x), Number::Fixed(y), Number::Fixed(z)]) = data.coordinates.take() {
-                            data.position = [x, y, z];
-                            changes.creations.push((index, data));
-                        }
-                    }
+                    Command::SetAction(_) | Command::AttackAction(_, false) => break,
                     Command::ChangeAttack(name) => {
                         changes.files.insert(index, name);
                     }
@@ -1095,6 +1207,10 @@ impl Program {
         self.triggers
             .iter()
             .any(|t| matches!(t.event, Some(Event::MoveCollision(_))))
+    }
+    /// 4AA6D0 → AE5820 在攻击成功后分发此事件，地图加载时也用已编译的触发器判断是否需要实例。
+    pub(crate) fn observes_attack_success(&self) -> bool {
+        self.triggers.iter().any(|t| t.event == Some(Event::AttackSuccess))
     }
     /// AE5C78 只把不带自身限制的销毁事件分发给旁观者。
     pub(crate) fn observes_removal(&self) -> bool {
@@ -1149,17 +1265,24 @@ impl Program {
         })
     }
 
+    /// 33 只接受命中触发器明确声明的 HOLD 行为。回放使用该帧，不使用收包时的显示帧。
+    pub(crate) fn hold_frame(&self,trigger:usize,index:usize)->Option<Option<usize>>{
+        let t=self.triggers.get(trigger)?;
+        if t.event!=Some(Event::AttackSuccess)||!self.behaviors.get(index)?.iter().any(|c|matches!(c,Command::Hold)){return None}
+        match t.frames {
+            None=>Some(None),
+            Some([first,last]) if first==last=>Some(Some(first as usize)),
+            _=>None,
+        }
+    }
     /// 地图怪物按行为表顺序绑定创建指令，计时、条件和跳帧仍由原触发器决定。
     pub(crate) fn bind_monster_objects(&mut self, owner: &str, mut load: impl FnMut(Create) -> Result<usize>) -> Result<()> {
         for command in self.behaviors.iter_mut().flatten() {
             match command {
                 Command::Particle(path, _) => *path = dnf_pvf::passive_object::relative(owner, path)?,
-                Command::Create(data) if data.choices.is_empty() && data.warning_parameters.is_none() => {
-                    if let Some([Number::Fixed(x), Number::Fixed(y), Number::Fixed(z)]) = &data.coordinates {
-                        data.position = [*x, *y, *z];
-                        data.coordinates = None;
-                        *command = Command::MonsterCreation(load(data.clone())?);
-                    }
+                Command::Create(data) => {
+                    // 坐标表达式保留到实际派发，连续发射不能共用一次抽取结果。
+                    *command = Command::MonsterCreation(load(data.clone())?);
                 }
                 _ => {}
             }
@@ -1183,8 +1306,8 @@ impl Program {
         })
     }
     /// 怪物的 ZPOS、ZSPEED 在同一帧内随物理变化。按更新重新检查，保留原 FRAME 上下界及 LIMIT。
-    pub(crate) fn monster_movement(doc: &ActionDocument) -> Result<Self> {
-        let mut program = Self::compile_for_playback(doc)?;
+    pub(crate) fn monster_movement(doc: &ActionDocument, proc_available: bool) -> Result<Self> {
+        let mut program = Self::read_with_proc(doc, Reader::Playback, proc_available)?;
         for t in &mut program.triggers {
             if t.frames.is_some()
                 && t.event.is_none()
@@ -1219,6 +1342,7 @@ impl Program {
     }
 
     /// AEB490 允许以无 ATK 的动作收招。只保留本体能切到的攻击下标，忽略命令其他对象的切招。
+    #[cfg(test)]
     pub(crate) fn attack_successor(&self, index: usize) -> bool {
         self.triggers.iter().flat_map(|t| &t.steps).any(|step| {
             let Step::Behavior(Selector::Me, choices) = step else {
@@ -1240,12 +1364,21 @@ impl Program {
     pub fn compile_for_playback(doc: &ActionDocument) -> Result<Self> {
         Self::read(doc, Reader::Playback)
     }
+    /// 512C75 保存独立处理动作；其 33h 动作类型为 13，行为仍取当前 ACT 的表。
+    pub(crate) fn compile_for_proc(doc: &ActionDocument) -> Result<Self> {
+        Self::read_with_proc(doc, Reader::Playback, true)
+    }
     /// AEB69C、AEB6CE 在派发时检查下标。联机接收仍须逐项校验。
     fn read(doc: &ActionDocument, reader: Reader) -> Result<Self> {
+        Self::read_with_proc(doc, reader, false)
+    }
+
+    /// 普通 OBJ 没有 +128 时保持原来的跳过语义，不把处理动作的行为转给基本动作。
+    fn read_with_proc(doc: &ActionDocument, reader: Reader, proc_available: bool) -> Result<Self> {
         let triggers = doc
             .triggers
             .iter()
-            .map(|v| Trigger::parse(v, reader))
+            .map(|v| Trigger::parse_with_proc(v, reader, proc_available))
             .collect::<Result<Vec<_>>>()?;
         let behaviors = doc
             .behaviors
@@ -1254,11 +1387,10 @@ impl Program {
             .collect::<Result<Vec<_>>>()?;
         if reader == Reader::Strict {
             for step in triggers.iter().flat_map(|t| &t.steps) {
-                if let Step::Behavior(_, choices) = step {
-                    ensure!(
-                        choices.iter().all(|&i| i < behaviors.len()),
-                        "invalid behavior index"
-                    );
+                if let Step::Behavior(_, choices) = step
+                    && let Some(index) = choices.iter().find(|&&i| i >= behaviors.len())
+                {
+                    bail!("invalid behavior index {index} (count {})", behaviors.len());
                 }
             }
             for c in behaviors.iter().flatten() {
@@ -1304,9 +1436,10 @@ impl Program {
 }
 #[derive(Default)]
 pub struct State {
+    pub(crate) grabbable: std::collections::HashMap<Key,bool>,
     pub(crate) saved: BTreeMap<i32, Key>,
     pub(crate) flags: trigger::TriggerFlags,
-    timers: Vec<(bool, usize, i32)>,
+    timers: Vec<(bool, usize)>,
 }
 /// 一次行为的执行环境，接收端和本地分派共用同一份变量、随机序列和时钟。
 pub(crate) struct BehaviorContext<'a, 'scene> {
@@ -1317,15 +1450,16 @@ pub(crate) struct BehaviorContext<'a, 'scene> {
 }
 
 impl State {
-    /// 切换动作时每一条触发器得到新的执行次数与启用时刻。
-    pub fn new(program: &Program, now: i32) -> Self {
+    /// 切换动作时逐条恢复初始开关并清空次数。
+    pub fn new(program: &Program, _now: i32) -> Self {
         Self {
+            grabbable: Default::default(),
             saved: BTreeMap::new(),
             flags: Default::default(),
             timers: program
                 .triggers
                 .iter()
-                .map(|v| (!v.disabled, 0, now))
+                .map(|v| (!v.disabled, 0))
                 .collect(),
         }
     }
@@ -1339,16 +1473,26 @@ impl State {
         random: &mut SeededRandom,
         subject: &Subject,
     ) -> Vec<Command> {
+        self.dispatch_with_triggers(p, event, BehaviorContext { subject, vars, random, now }, None)
+    }
+
+    /// 怪物动作与选招 AI 共用实例开关，其他 ACT 沿用各自的动作表。
+    pub(crate) fn dispatch_with_triggers(
+        &mut self,
+        p: &Program,
+        event: Event,
+        BehaviorContext { subject, vars, random, now }: BehaviorContext<'_, '_>,
+        mut monster: Option<(TriggerAction, &mut TriggerOverrides)>,
+    ) -> Vec<Command> {
         let frame = subject.frame;
         let mut out = p.frame_commands(event, frame, random);
         for (i, t) in p.triggers.iter().enumerate() {
-            let (enabled, count, last) = self.timers[i];
+            let (enabled, count) = self.timers[i];
             if !enabled
                 || !t.tests.iter().all(|v| v.matches(vars, now))
                 || !t.matches(event, frame)
                 || t.self_destroy && subject.removed.is_some()
                 || t.limit.is_some_and(|n| n > 0 && n <= count)
-                || t.interval.is_some_and(|ms| now.wrapping_sub(last) < ms)
             {
                 continue;
             }
@@ -1368,7 +1512,6 @@ impl State {
                     continue;
                 }
                 self.timers[i].1 += 1;
-                self.timers[i].2 = now;
                 let targets = dst.destinations(subject, &selection.group, self);
                 if targets.is_empty() {
                     continue;
@@ -1401,6 +1544,7 @@ impl State {
                     },
                     event == Event::AttackSuccess,
                     &mut out,
+                    &mut monster,
                 ) {
                     // AE59E9 跳至 AE5B00，继续同一命中触发器的后续接收者。
                     // 在派发完它们的行为和 33 之后再回收源对象。
@@ -1444,6 +1588,7 @@ impl State {
             },
             false,
             &mut out,
+            &mut None,
         );
         Ok(out)
     }
@@ -1462,8 +1607,7 @@ impl State {
         );
         let mut out = vec![];
         self.timers[trigger].1 += 1;
-        self.timers[trigger].2 = context.now;
-        self.run(p, index, targets, context, false, &mut out);
+        self.run(p, index, targets, context, false, &mut out, &mut None);
         Ok(out)
     }
     /// 只校验来源 ACT 和选择域，不重复执行副本已推进过的计时和变量写入。
@@ -1490,6 +1634,7 @@ impl State {
         }: BehaviorContext<'_, '_>,
         hit_callback: bool,
         out: &mut Vec<Command>,
+        monster: &mut Option<(TriggerAction, &mut TriggerOverrides)>,
     ) -> bool {
         // AEF97B 在遍历受体之前仅清空一次，保留同一行为中的所有目标。
         if p.behaviors[index]
@@ -1515,12 +1660,21 @@ impl State {
         let commands = if raw.iter().any(|c| {
             matches!(
                 c,
-                Command::SetHp(_) | Command::ZAcceleration(_) | Command::AttackAction(..)
+                Command::RandomTarget | Command::SetHp(_) | Command::ZAcceleration(_) | Command::AttackAction(..)
             )
         }) {
             sampled = raw
                 .iter()
-                .map(|c| match c {
+                .filter_map(|c| Some(match c {
+                    // AF13BA 按本次受体表抽一次。AF1437 要求 IRDCollisionObject。
+                    Command::RandomTarget => {
+                        if targets.is_empty() || !matches!(subject.me.kind, Kind::Monster(_)) {
+                            return None;
+                        }
+                        let key = targets[random.next_value() as usize % targets.len()];
+                        subject.find(key)?;
+                        Command::SelectedTarget(key)
+                    }
                     Command::ZAcceleration(n) => {
                         Command::ZAcceleration(Number::Fixed(n.draw(random)))
                     }
@@ -1529,7 +1683,7 @@ impl State {
                     }
                     Command::SetHp(n) => Command::SetHp(Number::Fixed(n.draw(random))),
                     _ => c.clone(),
-                })
+                }))
                 .collect::<Vec<_>>();
             &sampled
         } else {
@@ -1539,8 +1693,8 @@ impl State {
         if !writes_to_source {
             for command in commands {
                 if let Command::Trigger(slot, enabled) = *command {
-                    self.change_trigger(slot, enabled);
-                } else if matches!(command, Command::SetColor(_)) {
+                    self.apply_trigger(slot, enabled, monster);
+                } else if matches!(command, Command::SetColor(_) | Command::HpAura(_) | Command::PartyTarget(_) | Command::SelectedTarget(_) | Command::Casting(_) | Command::AddLayer(_) | Command::RemoveLayer(_)) {
                     // AEFC81 写当前 ACT 的颜色，选择多个外部目标也只提交一次。
                     out.push(command.clone());
                 }
@@ -1552,11 +1706,12 @@ impl State {
                     for command in commands {
                         if matches!(
                             command,
-                            Command::Assign(..) | Command::Trigger(..) | Command::SetColor(_)
+                            Command::Assign(..) | Command::Trigger(..) | Command::SetColor(_) | Command::HpAura(_) | Command::PartyTarget(_) | Command::SelectedTarget(_) | Command::Casting(_) | Command::AddLayer(_) | Command::RemoveLayer(_)
                         ) {
                             continue;
                         }
                         if hit_callback
+                            && !matches!(subject.me.kind, Kind::Monster(_))
                             && Some(key) == subject.hit
                             && matches!(command, Command::ActiveStatus(_))
                         {
@@ -1585,7 +1740,7 @@ impl State {
                     )));
                     return true;
                 } else if let Command::Trigger(slot, enabled) = *command {
-                    self.change_trigger(slot, enabled);
+                    self.apply_trigger(slot, enabled, monster);
                 } else {
                     out.push(command.clone());
                     // 立即换动作或销毁后，不再改写旧触发器、共享变量和随机序列。

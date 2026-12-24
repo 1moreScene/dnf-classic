@@ -2,6 +2,26 @@
 use super::*;
 use dnf_protocol::{nudp::PeerMessage, peer::MonsterAICondition};
 
+mod callbacks;
+
+/// 500DD0 的两个虚调用都可以只改变部分选敌参数，攻击表按未压缩的 MOB 槽寻址。
+#[derive(Clone, Copy)]
+enum Change {
+    Clear,
+    Speed(bool),
+    Warlike(i32),
+    HalveLotus,
+    DoubleLotus,
+    Appendage(bool),
+    Extreme(usize, i32),
+    Primary(usize, i32),
+    Status(usize, bool),
+    Element(usize, bool),
+    Enable(usize, bool),
+    Multiply(usize, f32),
+    Divide(usize, f32),
+}
+
 impl Monster {
     /// +261C、+2620 构造时均为 -1。首个条件通知以前不提前进入任一分支。
     pub fn ai_condition(&self) -> Option<[u8; 2]> {
@@ -54,22 +74,77 @@ impl Monster {
         [hp, allies]
     }
 
-    /// 500DD0 的旧值撤销和新值应用以同一对字段为基准。派生概率从模板原值计算，避免重复乘算。
-    fn apply_condition(&mut self, value: [u8; 2]) -> bool {
+    /// 505800 和普通怪物共用首列。空目标和陷阱的另两列不受 +8 的乘除影响。
+    pub(super) fn condition_chance(&self, slot: usize, initial: f32) -> f32 {
+        self.condition_rates.get(slot).copied().unwrap_or(initial)
+    }
+
+    /// 507B68、50BEBB 在进出模式 9、10 时共用条件回调修改的首列，不能重载原表或叠乘其他列。
+    pub(super) fn alert_rates(&mut self, entering: bool) {
+        self.condition_warlike = if entering { 50 } else { 0 };
+        for i in 0..self.data.attack_kinds.len() {
+            let op = if entering {Change::Multiply(i, 1.3)} else {Change::Divide(i, 1.3)};
+            self.change_condition(&[op]);
+        }
+    }
+
+    /// 4AE1F0、5151A0 依次乘除单精度值。每只怪物首次修改概率时才复制模板的首列。
+    fn change_condition(&mut self, changes: &[Change]) {
+        use Change::*;
+        for &change in changes {
+            match change {
+                Clear => self.targeting = Default::default(),
+                Warlike(v) => self.condition_warlike = v,
+                HalveLotus | DoubleLotus => {
+                    if let Some(data) = self.data.attack_motion.lotus {
+                        let chance = self.lotus_chance.get_or_insert(data[2]);
+                        *chance = if matches!(change, HalveLotus) { *chance / 2 } else { chance.wrapping_mul(2) };
+                    }
+                }
+                Speed(v) => self.targeting.speed = v,
+                Appendage(v) => self.targeting.appendage = v,
+                Extreme(i, v) => self.targeting.extrema[i] = v,
+                Primary(i, v) => self.targeting.primary[i] = v,
+                Status(i, v) => self.targeting.statuses[i] = v,
+                Element(i, v) => self.targeting.elements[i] = v,
+                Enable(slot, value) => {
+                    if let Some(i) = self.data.attack_slot(slot) {
+                        self.attack_timers[i].set_enabled(value);
+                    }
+                }
+                Multiply(slot, factor) | Divide(slot, factor) => {
+                    if self.condition_rates.is_empty() {
+                        self.condition_rates = self.data.attack_kinds.iter()
+                            .map(|kind| kind.parameters[0]).collect();
+                    }
+                    if let Some(p) = self.condition_rates.get_mut(slot) {
+                        if matches!(change, Multiply(..)) {
+                            *p *= factor;
+                        } else {
+                            *p /= factor;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// 51D1B1…51D1F6 对未变化的列同时传入两个 -2，500DD0 先撤销旧条件，再应用新条件。
+    pub(super) fn apply_condition(&mut self, value: [u8; 2]) -> bool {
         if self.condition == Some(value) {
             return false;
         }
-        // 834E00、834E50 按半血条件关开原槽 3。数量单独变化不打断正在计时的槽。
-        if matches!(self.info.monster_index, 50012 | 56417)
-            && self.condition.map(|v| v[0]) != Some(value[0])
-            && let Some(slot) = self.data.attack_slot(3)
-        {
-            self.attack_timers[slot] = if value[0] == 0 {
-                AttackTimer::Ready
-            } else {
-                AttackTimer::Disabled
-            };
+        let mut old = self.condition.map(|row| row.map(i32::from)).unwrap_or([-1; 2]);
+        let mut new = value.map(i32::from);
+        for i in 0..2 {
+            if new[i] == old[i] {
+                old[i] = -2;
+                new[i] = -2;
+            }
         }
+        let mob = self.info.monster_index;
+        self.change_condition(callbacks::leave(mob, old[0], old[1]));
+        self.change_condition(callbacks::enter(mob, new[0], new[1]));
         self.condition = Some(value);
         true
     }

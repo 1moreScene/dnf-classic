@@ -56,9 +56,14 @@ fn main() -> Result<()> {
         return entries(&pvf, &maps);
     }
     let check = std::env::args().any(|v| v == "--battle");
-    // 增量素材还要覆盖 WDM 任务开图及已实现的任务房间，不能只按新建角色的视野收集。
-    let quests = std::env::args().skip(2).filter(|arg| arg != "--battle")
-        .map(|arg| arg.parse::<i32>()).collect::<Result<BTreeSet<_>, _>>()?;
+    // 仅供离线收集和验证，直接展开 WDM 全部任务行，不改变玩家的任务记录。
+    let all_quests = std::env::args().any(|v| v == "--all-quests");
+    let quests = std::env::args()
+        .skip(2)
+        .filter(|arg| !matches!(arg.as_str(), "--battle" | "--all-quests"))
+        .map(|arg| arg.parse::<i32>())
+        .collect::<Result<BTreeSet<_>, _>>()?;
+    let include_quest_rooms = all_quests || !quests.is_empty();
     let mut checked = BTreeSet::new();
     let mut failures = BTreeMap::new();
     let mut spawns = BTreeMap::new();
@@ -69,7 +74,7 @@ fn main() -> Result<()> {
     let mut gates = BTreeSet::new();
     for id in numbered_paths(&pvf.read("worldmap/worldmap.lst")?)?.into_keys() {
         let world = WorldMap::load(&pvf, id.try_into()?)?;
-        for dungeon in world.visible_dungeons(&pvf, |id| quests.contains(&id))? {
+        for dungeon in world.visible_dungeons(&pvf, |id| all_quests || quests.contains(&id))? {
             if !dungeon.normal_entry {
                 continue;
             }
@@ -112,14 +117,14 @@ fn main() -> Result<()> {
                             .flat_map(|(_, ids)| ids.iter().copied()),
                     );
                     rooms.extend(layout.rooms.iter().flat_map(|row| row.maps.iter().copied()));
-                    if !quests.is_empty() {
+                    if include_quest_rooms {
                         rooms.extend(layout.quest_rooms.iter().map(|rule| rule.map));
                     }
                     if check {
                         use dnf_protocol::dungeon::{MapCreateInfo, MapInfo, StartMap};
                         for choice in &layout.rooms {
                             let extra = layout.quest_rooms.iter()
-                                .filter(|q| !quests.is_empty() && q.position == choice.position)
+                                .filter(|q| include_quest_rooms && q.position == choice.position)
                                 .map(|rule| &rule.map);
                             for &map_index in choice.maps.iter().chain(extra) {
                                 if !checked.insert((dungeon_index, map_index)) {

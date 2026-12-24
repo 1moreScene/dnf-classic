@@ -11,6 +11,7 @@ pub enum BinaryReadError {
     Truncated(usize, usize),
     ImagePathIndex(usize),
     FrameTag(i16, usize),
+    GraphicEffect(i16, usize),
 }
 impl std::fmt::Display for BinaryReadError {
     /// 保留严格审计中的原偏移和长度。
@@ -18,6 +19,7 @@ impl std::fmt::Display for BinaryReadError {
         match self {
             Self::Truncated(at, n) => write!(f, "ANI truncated at {at:#x}, need {n} bytes"),
             Self::FrameTag(code, at) => write!(f, "ANI unsupported Frame tag {code:#x} at {at:#x}"),
+            Self::GraphicEffect(mode, at) => write!(f, "ANI GRAPHIC EFFECT {mode} rejected by baseline EXE at {at:#x}"),
             Self::ImagePathIndex(at) => write!(f, "ANI image path index out of range at {at:#x}"),
         }
     }
@@ -249,7 +251,7 @@ impl<'a> Reader<'a> {
                 // 0x00ADBF73：仅编号 5 消费额外三个字节；编号 6 在原函数中失败。
                 ensure!(
                     mode != 6,
-                    "ANI GRAPHIC EFFECT 6 rejected by baseline EXE at {offset:#x}"
+                    BinaryReadError::GraphicEffect(mode, offset)
                 );
                 let rgb = if mode == 5 { Some(self.take()?) } else { None };
                 Value::GraphicEffect { mode, rgb }

@@ -547,10 +547,10 @@ pub(super) fn populate(
         stackable(a, &mut page, &f)?;
     }
     requirements(a, font, &mut page, &f, item, viewer, (equ, quality))?;
-    let ignore_attack = if slot == Some(9) && item.attribute & 31 != 0 {
-        a.equipment_rules()?.weapon_upgrade_attack(&a.pvf, &catalog, item.id, &f, item.attribute)?
+    let upgrade = if let Some(slot) = slot {
+        a.equipment_rules()?.upgrade_bonuses(&a.pvf, &catalog, item.id, slot, &f, item.attribute)?
     } else {
-        [0; 2]
+        Default::default()
     };
     attributes::lines(
         a,
@@ -559,7 +559,7 @@ pub(super) fn populate(
         &f,
         viewer,
         BLUE,
-        attributes::Section::Base(slot, ignore_attack),
+        attributes::Section::Base(slot, upgrade),
     )?;
     if let Some(slot @ 9..=18) = slot {
         amplification(a, font, &mut page, &f, item, slot)?;

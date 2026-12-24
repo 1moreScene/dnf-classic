@@ -193,6 +193,7 @@ fn actor_and_map_objects() -> Result<()> {
             assets,
             &[260],
             |_| dnf_pvf::town::Layer::Normal,
+            |_|test.actor.runtime.network_identity,
             [(&test.appearance, &test.actor)],
             [],
             [],

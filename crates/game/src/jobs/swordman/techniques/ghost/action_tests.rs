@@ -458,19 +458,21 @@ fn ghost_revision_tombstone_armor() -> Result<()> {
         }
     }
 
-    // 自然收招时保留装备独立提供的霸体，卸下装备后不残留技能覆盖。
+    // 自然收招时保留独立的 CNSuperArmor，装备附加到期后不残留技能覆盖。
     let mut pair = Pair::new(&pvf, &[[44, 1]])?;
+    let mut equipment = crate::character::equipment_effects::buff::EquipmentBuffs::default();
     for now in (10..=4400).step_by(10) {
         pair.step(now, now == 10, &[])?;
         if now == 1500 {
             assert!(pair.local.runtime.shows_super_armor());
-            pair.local.runtime.resources.motions.set_equipment_super_armor(true, now)?;
+            equipment.apply("superarmor", now, 4410 - now);
+            equipment.sync(&mut pair.local, &pvf, now)?;
         }
     }
     assert_eq!(pair.local.runtime.action.state, Action::Standing);
     assert!(pair.local.runtime.shows_super_armor());
     assert!(!pair.remote.runtime.shows_super_armor());
-    pair.local.runtime.resources.motions.set_equipment_super_armor(false, 4400)?;
+    pair.step(4410, false, &[])?;
     assert!(!pair.local.runtime.shows_super_armor());
     Ok(())
 }

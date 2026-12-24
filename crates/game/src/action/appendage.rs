@@ -1,5 +1,6 @@
 //! ACT 的 CNChangeStatus、CNPullSimulationAddTimeLimit 和 CNDiseaseHost。
 //! 附加对象由受体持有，来源只保存实例身份。动作切换不改变它们的时钟。
+mod revenge;
 use super::*;
 use crate::{
     character::equipment_effects::object_distance, numeric::truncate_i32, random::interpolate_range,
@@ -9,6 +10,7 @@ use dnf_pvf::equipment::ChangeStatus;
 #[derive(Clone, Debug)]
 pub enum Appendage {
     MindControl([i32; 3]),
+    HellOfHeal { percent: i32, duration: i32 },
     Change {
         duration: i32,
         changes: Vec<ChangeStatus>,
@@ -56,6 +58,7 @@ impl Appendage {
             "[ALL ACTIVE STATUS RESISTANCE]" => 26,
             "[STUCK]" => 27,
             "[MP REGEN RATE]" => 29,
+            // 92B1A0 的原文字确为 [hit recovery]；返回三十，实际消费 +358 而非 +258。
             "[HIT RECOVERY]" => 30,
             "[EQUIPMENT MAGICAL ATTACK]" => 31,
             "[EQUIPMENT MAGICAL DEFENSE]" => 32,
@@ -64,8 +67,13 @@ impl Appendage {
         })
     }
     /// AF7B9B 只对百分号置位，符号来自数值本身。AF8468 经 899580 将小数向零截断。
-    pub(super) fn parse(d: &Declaration, fields: &[Declaration], i: &mut usize) -> Result<Self> {
+    pub(super) fn parse(d: &Declaration, fields: &[Declaration], i: &mut usize, reader: Reader) -> Result<Self> {
         Ok(match d.tag.as_str() {
+            "[HELLOFHEAL APPENDAGE]" => {
+                ensure!(d.values.len() == 2, "invalid HELLOFHEAL APPENDAGE");
+                let [percent, duration] = d.numbers()?;
+                Self::HellOfHeal { percent, duration }
+            }
             "[MIND CONTROL APPENDAGE]" => {
                 ensure!(d.values.len() == 3, "invalid MIND CONTROL APPENDAGE");
                 Self::MindControl(d.numbers()?)
@@ -90,7 +98,8 @@ impl Appendage {
                 }
             }
             _ => {
-                ensure!(d.values.len() == 1, "invalid APPENDAGE time");
+                // AF7BE1 只读持续时间，下一次取标签时跳过多余数值。
+                ensure!(d.values.len() == 1 || (reader == Reader::Playback && d.tag == "[APPENDAGE]"), "invalid APPENDAGE time");
                 let duration = d.integer(0)?;
                 let delete = d.tag == "[DELETE APPENDAGE]";
                 let end = if delete {
@@ -130,6 +139,13 @@ impl Appendage {
     }
 }
 
+/// 5B8FC0 清空 +88 的前次生命值，每个附加对象独立取样。
+struct HellOfHeal {
+    percent: i32,
+    duration: i32,
+    start: i32,
+    previous: i32,
+}
 struct Modifier {
     source: Option<Key>,
     change: ChangeStatus,
@@ -174,10 +190,15 @@ struct MindControl {
 }
 #[derive(Default)]
 pub struct Appendages {
+    pub(crate) revenge: revenge::CNCosmoFiendRevengeAppendage,
     mind: Vec<MindControl>,
     modifiers: Vec<Modifier>,
+    native_changes: Vec<(Key, Vec<ChangeStatus>)>,
+    element_tolerances: Vec<ChangeStatus>,
+    draw_changes: Vec<(u32, Key, crate::action::DrawGate, Vec<ChangeStatus>)>,
     pulls: Vec<Pull>,
     diseases: Vec<Disease>,
+    heal_checks: Vec<HellOfHeal>,
 }
 #[derive(Default)]
 pub struct Update {
@@ -188,9 +209,46 @@ pub struct Update {
     pub spread: Vec<Spread>,
 }
 impl Appendages {
+    /// 4776F0→5AD820 的 CNChangeElementTolerance 独立于 CNChangeStatus，按实际附加顺序保留实例。
+    pub(crate) fn append_element_tolerance(&mut self,change:ChangeStatus) {
+        self.element_tolerances.push(change);
+    }
+    /// 5E6900 只结束受体自身第一份有效 CNChangeElementTolerance，不按数值或施加者特判。
+    pub(crate) fn remove_element_tolerance(&mut self)->bool {
+        if self.element_tolerances.is_empty(){false}else{self.element_tolerances.remove(0);true}
+    }
+    /// 元素抗性使用独立的 5AD820 消费者，不能再被 Client 的 CNChangeStatus 投影重复相加。
+    pub(crate) fn element_tolerances(&self)->impl Iterator<Item=&ChangeStatus> {self.element_tolerances.iter()}
+    /// 6C1DE0 的属性子对象与绘制共享激活位；替换投影本身不得提前挂属性。
+    pub(crate) fn set_draw_changes(&mut self, class:u32, rows:Vec<(Key,crate::action::DrawGate,Vec<ChangeStatus>)>) {
+        self.draw_changes.retain(|r|r.0!=class);
+        self.draw_changes.extend(rows.into_iter().map(|(source,gate,changes)|(class,source,gate,changes)));
+    }
+    /// 477160 的 CNChangeStatus 由附加实例持有，多份相同能力不按 ACT 的数值去重。
+    pub(crate) fn set_native_change(&mut self, source: Key, changes: Vec<ChangeStatus>) {
+        if changes.is_empty() {
+            self.native_changes.retain(|entry| entry.0 != source);
+        } else if let Some(entry) = self.native_changes.iter_mut().find(|entry| entry.0 == source) {
+            entry.1 = changes;
+        } else {
+            self.native_changes.push((source, changes));
+        }
+    }
+
+    /// 5B6054 零期限能力保留到撤销，正期限在对应时刻失效。
+    pub(crate) fn pulling(&self)->bool{!self.pulls.is_empty()}
+    /// 到期属性与仍有效的牵引分别清理。
+    pub(crate) fn expire_modifiers(&mut self, now: i32) {
+        self.modifiers
+            .retain(|m| m.duration == 0 || now.wrapping_sub(m.start) < m.duration);
+    }
+
     /// AEF504..AEF5E4 同一能力、操作和数值替换旧记录。牵引只替换同一来源。
     pub fn attach(&mut self, source: Candidate, effect: Appendage, now: i32) {
         match effect {
+            Appendage::HellOfHeal { percent, duration } => {
+                self.heal_checks.push(HellOfHeal { percent, duration, start: now, previous: 0 });
+            }
             Appendage::MindControl(arguments) => {
                 self.mind.push(MindControl {
                     arguments,
@@ -245,6 +303,25 @@ impl Appendages {
             }
         }
     }
+    /// 5B8FF0 在 578EA0 判定到期之前按本帧增加量请求 HP，基准保存扣减前的值。
+    pub(crate) fn advance_hell_of_heal(&mut self, now: i32, health: i32) -> i32 {
+        let mut hp = health;
+        self.heal_checks.retain_mut(|effect| {
+            if hp <= 0 { return false; }
+            let last = std::mem::replace(&mut effect.previous, hp);
+            if last != 0 && hp > last {
+                hp = hp.wrapping_sub((hp - last).wrapping_mul(effect.percent) / 100);
+            }
+            effect.duration == 0 || now.wrapping_sub(effect.start) < effect.duration
+        });
+        hp
+    }
+
+    /// 怪物没有牵引和能力变化时也须保留受体的恢复检查。
+    pub(crate) fn checks_healing(&self) -> bool {
+        !self.heal_checks.is_empty()
+    }
+
     /// 5BF1A0 安装时从 PVF 读取原动画。独立时钟随本条附加对象回收。
     pub fn advance_visuals(&mut self, pvf: &dnf_pvf::Archive, now: i32) -> Result<()> {
         use crate::{
@@ -295,6 +372,8 @@ impl Appendages {
     /// 与装备光环一起投影，每次都从稳定的基础属性重算。
     pub fn changes(&self) -> impl Iterator<Item = &ChangeStatus> {
         self.modifiers.iter().map(|m| &m.change)
+            .chain(self.native_changes.iter().flat_map(|entry| &entry.1))
+            .chain(self.draw_changes.iter().filter(|entry|entry.2.active()).flat_map(|entry|&entry.3))
     }
     /// 5B6054 检查期限。普通 ACT 附加属性没有额外的 +5C 分类。
     pub fn timed_changes(&self) -> impl Iterator<Item = &ChangeStatus> {
@@ -302,6 +381,9 @@ impl Appendages {
     }
     /// 过门只保留自身计时的能力变化，旧地图的牵引、传染和控制关系解除。
     pub(crate) fn change_room(&mut self, now: i32) {
+        self.revenge = Default::default();
+        self.native_changes.clear();
+        self.draw_changes.clear();
         self.modifiers.retain(|m| m.duration > 0 && now.wrapping_sub(m.start) < m.duration);
         // 579780 → 578DA0 清除已离场来源，避免新房复用编号后误删旧效果。
         for modifier in &mut self.modifiers {
@@ -312,6 +394,7 @@ impl Appendages {
         self.pulls.clear();
         self.mind.clear();
         self.diseases.clear();
+        self.heal_checks.clear();
     }
     /// 578EA0 的非零期限取大于等于。5BBED0 只在牵引源消失时立即撤销。
     pub fn advance(
@@ -331,8 +414,8 @@ impl Appendages {
             *self = Self::default();
             return out;
         }
-        self.modifiers
-            .retain(|m| m.duration == 0 || now.wrapping_sub(m.start) < m.duration);
+        self.revenge.expire(now);
+        self.expire_modifiers(now);
         self.pulls.retain_mut(|p| {
             if !actors.iter().any(|a| a.key == p.source && a.alive) {
                 return false;

@@ -51,6 +51,15 @@ impl MessageBalloon {
         )
     }
 
+    /// 怪物和召唤物允许在不同对象域内复用同一 UID，绘制键保留两个 WORD。
+    pub(crate) fn draw_object(&self,scene:&mut Scene,assets:&mut Assets,font:&mut Font,
+        [network,uid]:[u16;2],head:[i32;2])->Result<()> {
+        Self::draw_text(scene,assets,font,&format!("balloon:{network}:{uid}"),&self.text,head)
+    }
+
+    /// 生命周期结束后移除临时气泡，不能遗留给下一次同号召唤。
+    pub(crate) fn empty(&self)->bool {self.text.is_empty()}
+
     /// 539A70 对象和角色共用文字排版与底图。标识带上创建者，防止同号跨席位冲突。
     pub(crate) fn draw_text(
         scene: &mut Scene,
@@ -132,4 +141,38 @@ impl MessageBalloon {
         }
         Ok(())
     }
+}
+
+/// 用 50074 的原版中文词条和 Popup 图集验证真实怪物绘制路径、双标识与到期清除。
+#[test]
+fn monster_guard_balloon_canvas() -> Result<()> {
+    use crate::canvas::Canvas;
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    let mut font = Font::new(assets.font()?)?;
+    let text = dnf_pvf::character::TextValue::reference("<7::speech_on_situation_1752>")?;
+    let line = assets.optional_script_text(&text)?.expect("missing guard speech");
+    assert_eq!(line, "嘿嘿，我不会傻愣着让你打！");
+    for (id, expected) in [(610, "有人砸场子啦！！"), (615, "兄弟们抄家伙啊！")] {
+        let text = dnf_pvf::character::TextValue::reference(&format!("<7::speech_on_situation_{id}>"))?;
+        assert_eq!(assets.optional_script_text(&text)?.as_deref(), Some(expected));
+    }
+    let mut balloon = MessageBalloon::default();
+    balloon.show(&line);
+    assert!(balloon.update(100));
+    let mut scene = Scene::from_document("monster", dnf_pvf::ui::Document {
+        encoding: "utf-8-bom", controls: vec![],
+    }, &mut assets)?;
+    let mut blank = Canvas::new(640, 480)?;
+    scene.render(&mut assets, &mut font, &mut blank)?;
+    balloon.draw_object(&mut scene, &mut assets, &mut font, [0x211, 7], [310, 230])?;
+    assert!(!scene.find_all("balloon:529:7:text:0").is_empty());
+    let mut shown = Canvas::new(640, 480)?;
+    scene.render(&mut assets, &mut font, &mut shown)?;
+    assert!(blank.pixels != shown.pixels);
+    balloon.update(3099);
+    assert!(!balloon.empty());
+    assert!(balloon.update(3100));
+    assert!(balloon.empty());
+    Ok(())
 }

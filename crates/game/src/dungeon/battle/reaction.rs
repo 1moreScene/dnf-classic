@@ -108,6 +108,11 @@ impl Reaction {
 }
 
 impl Monster {
+    /// 虚表+130读取原+184对象暂停位；已冻结的主体帧本身不等于部分/完全对象暂停。
+    pub(super) fn object_paused(&self,now:i32)->bool {
+        self.reaction.paused_until.is_some_and(|end|end.wrapping_sub(now)>0)
+    }
+
     /// +1FD4 仅在状态 4 有效。先前落地留下的阶段不能用于站立中的唤醒。
     pub(super) fn damage_phase(&self) -> Option<DamagePhase> {
         (self.state == State::Damage).then_some(self.reaction.phase)
@@ -177,12 +182,13 @@ impl Monster {
         direction: MovementDirection,
         rigidity: i32,
         counter: bool,
+        character: bool,
         now: i32,
     ) -> Result<()> {
         if self.held.is_some() || !attack.reacts_to_hit(self.human_armor()) || self.statuses.as_ref().is_some_and(|s| s.frozen()) {
             return Ok(());
         }
-        let armor = self.super_armor();
+        let armor = self.other_armor() || self.script_protects(character);
         if armor && attack.ignore_super_armor == 0 {
             return Ok(());
         }
@@ -266,7 +272,7 @@ impl Monster {
     /// 4CA481、4CA65E 复用角色的计时、重量和浮空计算。切换主体后按 4C9620 定位阶段帧。
     pub(super) fn enter_reaction(&mut self, next: State, args: Vec<i32>, now: i32) -> Result<()> {
         // 每次受击从模板和仍有效的光环取硬直恢复，不能沿用上一次受击的值。
-        self.reaction.runtime.recovery = self.equipment_value(30, self.data.reaction.recovery);
+        self.reaction.runtime.recovery = self.equipment_value(34, self.data.reaction.recovery);
         let mut direction = match args.first() {
             Some(0) => MovementDirection::Left,
             Some(1) => MovementDirection::Right,
@@ -294,7 +300,7 @@ impl Monster {
                     "invalid monster knockback"
                 );
                 let motion = self.reaction.runtime.knockback(&args)?;
-                self.right = direction == MovementDirection::Right;
+                self.right = self.data.direction(direction == MovementDirection::Right);
                 (motion.speed, motion.acceleration)
             }
             State::Damage => {
@@ -314,11 +320,11 @@ impl Monster {
                 self.reaction.phase = fall.phase;
                 direction = fall.direction;
                 if !fall.landed {
-                    self.right = direction == MovementDirection::Right;
+                    self.right = self.data.direction(direction == MovementDirection::Right);
                 }
                 seek = fall.frame;
                 physics.set_acceleration(2, BASE_GRAVITY)?;
-                physics.set_vertical_distance_velocity(fall.distance)?;
+                physics.set_vertical_distance_velocity(self.fall_distance(fall.distance))?;
                 (self.reaction.runtime.horizontal_speed, 0)
             }
             _ => anyhow::bail!("invalid monster reaction state"),
@@ -416,6 +422,13 @@ impl Monster {
 
     /// 4CC670、4CCA05 由垂直速度决定何时离开上升帧。远端用 04 同步的速度，不请求新状态。
     pub(super) fn advance_body(&mut self, now: i32) -> Result<Vec<usize>> {
+        let mut entered=std::mem::take(&mut self.pending_body_frames);
+        entered.extend(self.advance_body_inner(now)?);
+        Ok(entered)
+    }
+
+    /// 受击时保留原落地阶段，速度覆盖提前进入的帧交给上一层统一派发。
+    fn advance_body_inner(&mut self, now:i32)->Result<Vec<usize>> {
         let Some(axes) = self.reaction.axes else {
             return self.animation.advance(now);
         };

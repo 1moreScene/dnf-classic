@@ -23,7 +23,7 @@ fn monster_equipment_layers() -> Result<()> {
     let tables = MonsterTables::load(&pvf)?;
     let paths = Doc::paths(&pvf)?;
     for id in [
-        2, 11, 16, 21, 31, 32, 34, 35, 700, 702, 711, 760, 761, 762, 50064, 50065, 50071,
+        2, 11, 16, 21, 31, 32, 34, 35, 402, 700, 702, 711, 760, 761, 762, 50064, 50065, 50071,
     ] {
         let (_, mob) = Doc::load(&pvf, &paths, id)?;
         let info = MapMonster {

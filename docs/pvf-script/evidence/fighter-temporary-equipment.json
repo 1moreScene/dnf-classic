@@ -1,0 +1,727 @@
+{
+  "exe_sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "scope": "原主体/攻击双列表生命周期与帧配对；资源缓存和列表存储为边界，实际EQU绘制另验。",
+  "lifecycle": [
+    {
+      "hidden": [],
+      "calls": [
+        [
+          "0x3e4",
+          0
+        ],
+        [
+          "0x3e4",
+          1
+        ],
+        [
+          "0x624",
+          0
+        ],
+        [
+          "0x624",
+          1
+        ],
+        [
+          "0x3e0",
+          100
+        ],
+        [
+          "0x3e0",
+          200
+        ],
+        [
+          "0x620",
+          100
+        ],
+        [
+          "0x620",
+          200
+        ],
+        [
+          "0x3e4",
+          0
+        ],
+        [
+          "0x3e4",
+          1
+        ],
+        [
+          "0x624",
+          0
+        ],
+        [
+          "0x624",
+          1
+        ],
+        [
+          "0x3e0",
+          100
+        ],
+        [
+          "0x3e0",
+          200
+        ],
+        [
+          "0x620",
+          100
+        ],
+        [
+          "0x620",
+          200
+        ],
+        [
+          "0x3e4",
+          0
+        ],
+        [
+          "0x3e4",
+          1
+        ],
+        [
+          "0x624",
+          0
+        ],
+        [
+          "0x624",
+          1
+        ]
+      ],
+      "snapshots": [
+        {
+          "entry": "0x4c7230",
+          "main": [],
+          "attack": []
+        },
+        {
+          "entry": "0x4dc060",
+          "main": [],
+          "attack": []
+        },
+        {
+          "entry": "0x4c6f50",
+          "main": [
+            100,
+            200
+          ],
+          "attack": []
+        },
+        {
+          "entry": "0x4dbe80",
+          "main": [
+            100,
+            200
+          ],
+          "attack": [
+            100,
+            200
+          ]
+        },
+        {
+          "entry": "0x4c7230",
+          "main": [],
+          "attack": [
+            100,
+            200
+          ]
+        },
+        {
+          "entry": "0x4dc060",
+          "main": [],
+          "attack": []
+        },
+        {
+          "entry": "0x4c6f50",
+          "main": [
+            100,
+            200
+          ],
+          "attack": []
+        },
+        {
+          "entry": "0x4dbe80",
+          "main": [
+            100,
+            200
+          ],
+          "attack": [
+            100,
+            200
+          ]
+        },
+        {
+          "entry": "0x4c7230",
+          "main": [],
+          "attack": [
+            100,
+            200
+          ]
+        },
+        {
+          "entry": "0x4dc060",
+          "main": [],
+          "attack": []
+        }
+      ]
+    },
+    {
+      "hidden": [
+        100
+      ],
+      "calls": [
+        [
+          "0x3e4",
+          0
+        ],
+        [
+          "0x3e4",
+          1
+        ],
+        [
+          "0x624",
+          0
+        ],
+        [
+          "0x624",
+          1
+        ],
+        [
+          "0x3e0",
+          200
+        ],
+        [
+          "0x620",
+          200
+        ],
+        [
+          "0x3e4",
+          0
+        ],
+        [
+          "0x3e4",
+          1
+        ],
+        [
+          "0x624",
+          0
+        ],
+        [
+          "0x624",
+          1
+        ],
+        [
+          "0x3e0",
+          200
+        ],
+        [
+          "0x620",
+          200
+        ],
+        [
+          "0x3e4",
+          0
+        ],
+        [
+          "0x3e4",
+          1
+        ],
+        [
+          "0x624",
+          0
+        ],
+        [
+          "0x624",
+          1
+        ]
+      ],
+      "snapshots": [
+        {
+          "entry": "0x4c7230",
+          "main": [],
+          "attack": []
+        },
+        {
+          "entry": "0x4dc060",
+          "main": [],
+          "attack": []
+        },
+        {
+          "entry": "0x4c6f50",
+          "main": [
+            200
+          ],
+          "attack": []
+        },
+        {
+          "entry": "0x4dbe80",
+          "main": [
+            200
+          ],
+          "attack": [
+            200
+          ]
+        },
+        {
+          "entry": "0x4c7230",
+          "main": [],
+          "attack": [
+            200
+          ]
+        },
+        {
+          "entry": "0x4dc060",
+          "main": [],
+          "attack": []
+        },
+        {
+          "entry": "0x4c6f50",
+          "main": [
+            200
+          ],
+          "attack": []
+        },
+        {
+          "entry": "0x4dbe80",
+          "main": [
+            200
+          ],
+          "attack": [
+            200
+          ]
+        },
+        {
+          "entry": "0x4c7230",
+          "main": [],
+          "attack": [
+            200
+          ]
+        },
+        {
+          "entry": "0x4dc060",
+          "main": [],
+          "attack": []
+        }
+      ]
+    },
+    {
+      "hidden": [
+        200
+      ],
+      "calls": [
+        [
+          "0x3e4",
+          0
+        ],
+        [
+          "0x3e4",
+          1
+        ],
+        [
+          "0x624",
+          0
+        ],
+        [
+          "0x624",
+          1
+        ],
+        [
+          "0x3e0",
+          100
+        ],
+        [
+          "0x620",
+          100
+        ],
+        [
+          "0x3e4",
+          0
+        ],
+        [
+          "0x3e4",
+          1
+        ],
+        [
+          "0x624",
+          0
+        ],
+        [
+          "0x624",
+          1
+        ],
+        [
+          "0x3e0",
+          100
+        ],
+        [
+          "0x620",
+          100
+        ],
+        [
+          "0x3e4",
+          0
+        ],
+        [
+          "0x3e4",
+          1
+        ],
+        [
+          "0x624",
+          0
+        ],
+        [
+          "0x624",
+          1
+        ]
+      ],
+      "snapshots": [
+        {
+          "entry": "0x4c7230",
+          "main": [],
+          "attack": []
+        },
+        {
+          "entry": "0x4dc060",
+          "main": [],
+          "attack": []
+        },
+        {
+          "entry": "0x4c6f50",
+          "main": [
+            100
+          ],
+          "attack": []
+        },
+        {
+          "entry": "0x4dbe80",
+          "main": [
+            100
+          ],
+          "attack": [
+            100
+          ]
+        },
+        {
+          "entry": "0x4c7230",
+          "main": [],
+          "attack": [
+            100
+          ]
+        },
+        {
+          "entry": "0x4dc060",
+          "main": [],
+          "attack": []
+        },
+        {
+          "entry": "0x4c6f50",
+          "main": [
+            100
+          ],
+          "attack": []
+        },
+        {
+          "entry": "0x4dbe80",
+          "main": [
+            100
+          ],
+          "attack": [
+            100
+          ]
+        },
+        {
+          "entry": "0x4c7230",
+          "main": [],
+          "attack": [
+            100
+          ]
+        },
+        {
+          "entry": "0x4dc060",
+          "main": [],
+          "attack": []
+        }
+      ]
+    },
+    {
+      "hidden": [
+        100,
+        200
+      ],
+      "calls": [
+        [
+          "0x3e4",
+          0
+        ],
+        [
+          "0x3e4",
+          1
+        ],
+        [
+          "0x624",
+          0
+        ],
+        [
+          "0x624",
+          1
+        ],
+        [
+          "0x3e4",
+          0
+        ],
+        [
+          "0x3e4",
+          1
+        ],
+        [
+          "0x624",
+          0
+        ],
+        [
+          "0x624",
+          1
+        ],
+        [
+          "0x3e4",
+          0
+        ],
+        [
+          "0x3e4",
+          1
+        ],
+        [
+          "0x624",
+          0
+        ],
+        [
+          "0x624",
+          1
+        ]
+      ],
+      "snapshots": [
+        {
+          "entry": "0x4c7230",
+          "main": [],
+          "attack": []
+        },
+        {
+          "entry": "0x4dc060",
+          "main": [],
+          "attack": []
+        },
+        {
+          "entry": "0x4c6f50",
+          "main": [],
+          "attack": []
+        },
+        {
+          "entry": "0x4dbe80",
+          "main": [],
+          "attack": []
+        },
+        {
+          "entry": "0x4c7230",
+          "main": [],
+          "attack": []
+        },
+        {
+          "entry": "0x4dc060",
+          "main": [],
+          "attack": []
+        },
+        {
+          "entry": "0x4c6f50",
+          "main": [],
+          "attack": []
+        },
+        {
+          "entry": "0x4dbe80",
+          "main": [],
+          "attack": []
+        },
+        {
+          "entry": "0x4c7230",
+          "main": [],
+          "attack": []
+        },
+        {
+          "entry": "0x4dc060",
+          "main": [],
+          "attack": []
+        }
+      ]
+    }
+  ],
+  "paired_delays": [
+    {
+      "main_count": 0,
+      "layer_count": 0,
+      "delays": []
+    },
+    {
+      "main_count": 0,
+      "layer_count": 1,
+      "delays": [
+        20
+      ]
+    },
+    {
+      "main_count": 0,
+      "layer_count": 2,
+      "delays": [
+        20,
+        21
+      ]
+    },
+    {
+      "main_count": 0,
+      "layer_count": 4,
+      "delays": [
+        20,
+        21,
+        22,
+        23
+      ]
+    },
+    {
+      "main_count": 1,
+      "layer_count": 0,
+      "delays": []
+    },
+    {
+      "main_count": 1,
+      "layer_count": 1,
+      "delays": [
+        80
+      ]
+    },
+    {
+      "main_count": 1,
+      "layer_count": 2,
+      "delays": [
+        80,
+        21
+      ]
+    },
+    {
+      "main_count": 1,
+      "layer_count": 4,
+      "delays": [
+        80,
+        21,
+        22,
+        23
+      ]
+    },
+    {
+      "main_count": 3,
+      "layer_count": 0,
+      "delays": []
+    },
+    {
+      "main_count": 3,
+      "layer_count": 1,
+      "delays": [
+        80
+      ]
+    },
+    {
+      "main_count": 3,
+      "layer_count": 2,
+      "delays": [
+        80,
+        90
+      ]
+    },
+    {
+      "main_count": 3,
+      "layer_count": 4,
+      "delays": [
+        80,
+        90,
+        100,
+        23
+      ]
+    }
+  ],
+  "hidden_layers": [
+    {
+      "slot": 0,
+      "layer": 0,
+      "result": false
+    },
+    {
+      "slot": 0,
+      "layer": 100,
+      "result": true
+    },
+    {
+      "slot": 0,
+      "layer": 200,
+      "result": true
+    },
+    {
+      "slot": 0,
+      "layer": 300,
+      "result": false
+    },
+    {
+      "slot": 10,
+      "layer": 0,
+      "result": false
+    },
+    {
+      "slot": 10,
+      "layer": 100,
+      "result": true
+    },
+    {
+      "slot": 10,
+      "layer": 200,
+      "result": true
+    },
+    {
+      "slot": 10,
+      "layer": 300,
+      "result": false
+    },
+    {
+      "slot": 11,
+      "layer": 0,
+      "result": false
+    },
+    {
+      "slot": 11,
+      "layer": 100,
+      "result": false
+    },
+    {
+      "slot": 11,
+      "layer": 200,
+      "result": false
+    },
+    {
+      "slot": 11,
+      "layer": 300,
+      "result": false
+    },
+    {
+      "slot": 18,
+      "layer": 0,
+      "result": false
+    },
+    {
+      "slot": 18,
+      "layer": 100,
+      "result": false
+    },
+    {
+      "slot": 18,
+      "layer": 200,
+      "result": false
+    },
+    {
+      "slot": 18,
+      "layer": 300,
+      "result": false
+    }
+  ]
+}

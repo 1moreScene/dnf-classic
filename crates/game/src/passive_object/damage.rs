@@ -29,7 +29,9 @@ impl ObjectWorld {
 impl PassiveObject {
     /// 4083B0 读类型标志，和 4083C0 的网络域分开。
     pub(crate) fn object_flags(&self) -> u32 {
-        if self.definition.document.trap {
+        if self.stick_attack_object() {
+            0x421
+        } else if self.definition.document.trap || self.active_trap() {
             0x221
         } else {
             0x21
@@ -37,7 +39,7 @@ impl PassiveObject {
     }
     /// 4AC540、4AC55D 的耐久计算前置条件。
     pub(crate) fn controls_damage(&self) -> bool {
-        !self.remote && self.definition.durability().is_some_and(|max| max > 0)
+        !self.remote && self.max_durability().is_some_and(|max| max > 0)
     }
 
     /// 只有控制端封送状态一，STUCK 和无正耐久的对象仍走 4AC6B0 的公共回调。
@@ -99,7 +101,7 @@ impl PassiveObject {
         if self.local_grass() {
             return Ok(());
         }
-        if !stuck && self.definition.durability().is_some_and(|max| max > 0) {
+        if !stuck && self.max_durability().is_some_and(|max| max > 0) {
             if !self.remote
                 && let Some(hp) = self.hp
             {
@@ -177,6 +179,7 @@ impl PassiveObject {
             });
         }
         self.hp = Some(hp);
+        self.native_hp_changed(amount)?;
         self.stage.mechanism.amount = amount;
         if self.definition.breakable.is_some() {
             return self.map_damage_state(hp, max, now);

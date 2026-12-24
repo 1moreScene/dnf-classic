@@ -30,7 +30,7 @@ impl CharacterInputBindings {
         let mut enabled = enabled && devices.primary.window_active;
         // 4EDBB4 只查询九个公共指令。同一帧多个按下沿最多记一次。
         let keys = self.pressed_keys(devices);
-        if enabled && actor.resources.statuses.immobilized() {
+        if enabled && actor.resources.statuses.accepts_shake() {
             if !keys.is_subset(&self.previous) {
                 actor.input_shake();
             }

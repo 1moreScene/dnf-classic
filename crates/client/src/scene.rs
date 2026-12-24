@@ -1,4 +1,7 @@
 //! UI 控件工厂、生命周期和公开操作接口；控件绘制及输入均复用公共机制。
+#[cfg(test)]
+#[path="scene_darksteel_tests.rs"]
+mod darksteel_tests;
 use crate::{
     animation::{Playback, Player},
     assets::{Assets, normalize},
@@ -51,6 +54,9 @@ pub(crate) struct ComboSkin {
 
 #[derive(Clone, Debug, Serialize)]
 pub struct State {
+    /// 原生附加的前层绘制提交门，不序列化或继承到无关控件。
+    #[serde(skip)]
+    pub(crate) draw_gate:Option<dnf_game::action::DrawGate>,
     pub alive: bool,
     pub checked: bool,
     pub tab_selected: Option<bool>,
@@ -79,6 +85,9 @@ pub struct State {
     /// AD95AE 绘制原帧之后，AD95E5 再按 +12C 的效果和单色值绘制一遍。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) animation_overlay: Option<(i16, [u8; 4])>,
+    /// AD5DA0 的单色开关；关闭时第二次绘制沿用原纹理的 RGB。
+    #[serde(skip)]
+    pub(crate) animation_overlay_monochrome:bool,
     /// 424A53 的紧凑外观字节，仅在有等级的武器层登记。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) weapon_attribute: Option<u8>,
@@ -242,6 +251,8 @@ pub struct Scene {
         std::collections::BTreeMap<(String, String), (usize, std::ops::Range<usize>)>,
     // 由外部游戏对象持有时钟的画面，重建时不能覆盖为上次渲染帧。
     synced_animations: std::collections::BTreeSet<usize>,
+    /// 定帧附层暂时没有对应帧时保存原可见位，下次有效帧恢复该位。
+    empty_game_layers: std::collections::BTreeMap<usize,bool>,
     pub(crate) mirrored_animations: std::collections::BTreeSet<usize>,
     pub(crate) focus: Option<ControlId>,
     pub(crate) open_combo: Option<usize>,
@@ -538,6 +549,7 @@ impl Scene {
             game_players: Default::default(),
             appearance_groups: Default::default(),
             synced_animations: Default::default(),
+            empty_game_layers: Default::default(),
             mirrored_animations: Default::default(),
             tab_groups: Vec::new(),
             tiled_images: Default::default(),
@@ -567,6 +579,7 @@ impl Scene {
         &mut self, control: Control, spec: Parameters, assets: &mut Assets,
     ) -> Result<ControlId> {
         let mut state = State {
+            draw_gate:None,
             alive: true,
             checked: false,
             tab_selected: None,
@@ -584,6 +597,7 @@ impl Scene {
             animation_color: None,
             animation_dodge: None,
             animation_overlay: None,
+            animation_overlay_monochrome:true,
             weapon_attribute: None,
             value: 0,
             range_max: 0,
@@ -1055,6 +1069,26 @@ impl Scene {
         self.apply_game_animation(id.0, entered, false)
     }
 
+    /// AD8030/AD8BD0 的定帧附层越界时不画本层，其余层仍消费同一个主体帧号。
+    pub(crate) fn sync_game_layer(
+        &mut self,
+        id: ControlId,
+        clock: &dnf_game::animation::CNRDAnimation,
+        mirrored: bool,
+        scale: f32,
+    ) -> Result<()> {
+        self.id(id.0)?;
+        let player=self.players[id.0].as_ref().context("control is not animation")?;
+        if player.clip.frames.get(clock.frame.unwrap_or(0)).is_none() {
+            self.empty_game_layers.entry(id.0).or_insert(self.states[id.0].visible);
+            self.states[id.0].visible=false;
+            self.game_players.remove(&id.0);
+            self.synced_animations.insert(id.0);
+            return Ok(());
+        }
+        self.sync_game_animation(id,clock,mirrored,scale)
+    }
+
     /// 绘制实际角色持有的时钟；不会另建一个会自行推进的 UI 动作实例。
     pub fn sync_game_animation(
         &mut self,
@@ -1069,6 +1103,9 @@ impl Scene {
             .context("control is not animation")?;
         ensure!(scale.is_finite(), "nonfinite animation scale");
         player.apply_game_frame(clock)?;
+        if let Some(visible)=self.empty_game_layers.remove(&id.0) {
+            self.states[id.0].visible=visible;
+        }
         self.states[id.0].animation = Some(player.state.clone());
         self.game_players.remove(&id.0);
         self.synced_animations.insert(id.0);
@@ -1375,5 +1412,34 @@ fn inherit_reordered_animation_instances() -> Result<()> {
         .map(|p| p.state.frame)
         .collect();
     assert_eq!(frames, [3, 0, 4, 6, 0]);
+    Ok(())
+}
+
+/// AD8BD0的显式附层帧越界只隐藏该层；真实主体时钟的越界仍报错，防止掩盖错误来源。
+#[cfg(test)]
+#[test]
+fn noirpera_fighter_equipment_missing_layer_frame()->Result<()> {
+    let root=std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets=Assets::open(&root)?;
+    let path=crate::dungeon::pvp::COUNT_PATH;
+    let mut scene=Scene::from_document("native-equipment-frame",Document {encoding:"utf-8-bom",
+        controls:vec![Control::new("layer",[0,0],Parameters::Animation {path:path.into()})?]},&mut assets)?;
+    let player=scene.players[0].as_mut().unwrap();
+    std::sync::Arc::make_mut(&mut player.clip).frames.truncate(1);
+    let mut clock=dnf_game::animation::CNRDAnimation::new(assets.game_animation(path)?,0)?;
+    clock.frame=Some(1);
+    assert!(scene.sync_game_animation(ControlId(0),&clock,false,1.).is_err());
+    scene.sync_game_layer(ControlId(0),&clock,false,1.)?;
+    assert!(!scene.states[0].visible);
+    let mut font=Font::new(assets.font()?)?;
+    let mut canvas=Canvas::new(32,32)?;
+    scene.render(&mut assets,&mut font,&mut canvas)?;
+    let mut blank=Scene::from_document("native-equipment-empty",Document {encoding:"utf-8-bom",controls:vec![]},&mut assets)?;
+    let mut baseline=Canvas::new(32,32)?;
+    blank.render(&mut assets,&mut font,&mut baseline)?;
+    assert_eq!(canvas.pixels,baseline.pixels);
+    clock.frame=Some(0);
+    scene.sync_game_layer(ControlId(0),&clock,false,1.)?;
+    assert!(scene.states[0].visible);
     Ok(())
 }

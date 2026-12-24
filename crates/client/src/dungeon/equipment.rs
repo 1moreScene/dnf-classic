@@ -337,8 +337,7 @@ impl DungeonScene {
                     .iter()
                     .filter(|o| !o.dead)
                     .map(|o| {
-                        let mut c = o.candidate();
-                        c.key = Key::Passive(Some(point.identity), o.id);
+                        let mut c = o.candidate_in(point.identity);
                         c.team = c.team.or(Some(i32::from(point.team)));
                         c
                     }),
@@ -374,7 +373,7 @@ impl DungeonScene {
         }
         for a in self.combat.battle.apcs.iter().filter(|a|!a.acknowledged){
             scene.push(a.candidate()?);
-            scene.extend(a.player.objects.instances.iter().filter(|o|!o.dead).map(|o|o.candidate()));
+            scene.extend(a.player.objects.instances.iter().filter(|o|!o.dead).map(|o|o.candidate_in(a.identity())));
         }
         // 采用战斗表的双标识，不把地图怪物序号当成装备召唤物序号。
         scene.extend(
@@ -519,6 +518,7 @@ impl DungeonScene {
                     .world
                     .apply_observer_status(&mut members[0].player.runtime)?;
                 traps.world.update_gate_keepers(&self.gate_kills, now)?;
+                traps.world.advance_boss_gates(&self.combat.battle.map_boss_states(), now)?;
                 bodies.extend(
                     traps
                         .world
@@ -575,6 +575,8 @@ impl DungeonScene {
             a.player.objects.hold_targets=hold_targets.clone();
             a.effects.advance_restores(&mut a.player, now)?;
         }
+        // 原+308、原生状态目标与AI技能使用同一份活动表，不以技能57/74/88学习门限制原生物件。
+        self.combat.battle.install_player_native_targets(&mut members.iter_mut().map(|m|&mut m.player).collect::<Vec<_>>())?;
         let triggers = dnf_game::passive_object::ObjectWorld::room_triggers(
             members
                 .iter()
@@ -591,10 +593,11 @@ impl DungeonScene {
         if fields {
             self.combat.battle.advance_damage_auras(now, &actors, members.iter_mut().map(|m| &mut m.player))?;
         }
-        if let (Some(pvp), Some(traps)) = (&self.pvp, &self.world.traps) {
+        if let Some(traps) = &self.world.traps {
             self.combat.battle.advance_summon_fields(
                 &traps.world, self.world.collision_map(), &mut members[0].player,
-                &mut field_changes, traps.field_movement, !pvp.finished, now,
+                &mut field_changes, traps.field_movement,
+                self.pvp.as_ref().is_none_or(|pvp| !pvp.finished), now,
             )?;
         }
         // 15 的子物件在房主被动对象表中，地图来源移除后仍须继续处理脚底接触。
@@ -660,6 +663,17 @@ impl DungeonScene {
                 let eligible = p.hittable(actor.actor_id, now);
                 p.field[usize::from(*seat)].advance(&traps.world, &mut actor.player.runtime,
                     self.world.collision_map(), out, eligible, now)?;
+            }
+        }
+        if self.pvp.is_none()
+            && let Some(traps) = &mut self.world.traps
+            && traps.field_movement
+        {
+            for (actor, out) in members.iter_mut().zip(&mut changes) {
+                traps.egg_fields.entry(actor.actor_id).or_default().advance(
+                    &traps.world, &mut actor.player.runtime, &self.world.collision_map,
+                    out, true, now,
+                )?;
             }
         }
         if let (Some(i), Some(traps)) = (egg_host, &mut self.world.traps) {

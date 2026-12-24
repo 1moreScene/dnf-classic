@@ -9,9 +9,13 @@ use anyhow::Result;
 pub enum GunnerState {
     AerialKnee,
     NormalAttackSkill,
+    FastKnee,
+    Windmill,
 }
-super::basic::job_state!(GunnerState, AerialKnee, 20, NormalAttackSkill, 28);
+super::basic::job_state!(GunnerState, Windmill, 19, AerialKnee, 20, FastKnee, 23, NormalAttackSkill, 28);
 pub(super) const LIFT_SHOT: i32 = 47;
+pub(super) const HEAD_SHOT: i32 = 5;
+pub(super) const FAST_KNEE: i32 = 7;
 pub(super) const TABLE: ActionTable = ActionTable {
     jump: JumpFrames {
         start: 1,
@@ -55,6 +59,7 @@ pub(super) fn launch() -> Launch {
 }
 mod shooting;
 mod slide;
+pub(in crate::jobs) mod windmill;
 pub(super) use shooting::Gunner;
 
 use super::basic::{LaunchPhase, directions};
@@ -95,6 +100,21 @@ pub(super) fn enable_shooting(
     state: &crate::character::skill_availability::SkillAvailabilityState,
     access: &mut impl crate::character::skill_availability::SkillAvailabilityAccess,
 ) -> Result<()> {
+    // 7218xx/721942 查询技能七；6FD550 用强制技能十八开放普通攻击取消。
+    let enabled = matches!(state.state, CharacterState::Standing | CharacterState::Running)
+        || (state.state == CharacterState::NormalAttack
+            && state.cancel_requested && access.skill_level(18)? > 0)
+        // 702420 的状态十九只查询三重控制等级，不再附加帧数或普通攻击取消门。
+        || (state.state.job::<GunnerState>() == Some(GunnerState::Windmill)
+            && access.skill_level(32)? > 0);
+    access.set_optional_skill_enabled(FAST_KNEE, enabled)?;
+    // 721E05 与 6FD550：爆头的普通攻击取消由强制爆头二十四开放。
+    let headshot=matches!(state.state,CharacterState::Standing|CharacterState::Running)
+        || state.state==CharacterState::NormalAttack && state.cancel_requested && access.skill_level(24)?>0;
+    access.set_optional_skill_enabled(HEAD_SHOT,headshot)?;
+    let windmill=matches!(state.state,CharacterState::Standing|CharacterState::Running)
+        || state.state==CharacterState::NormalAttack && state.cancel_requested && access.skill_level(86)?>0;
+    access.set_optional_skill_enabled(3,windmill)?;
     if state.state == CharacterState::JumpAttack
         && state.jump_attack_count < state.jump_attack_limit
     {

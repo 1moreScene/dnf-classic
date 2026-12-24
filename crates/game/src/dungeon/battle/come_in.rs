@@ -22,9 +22,39 @@ pub(super) struct Entry {
     pub(super) motion: Motion,
     area: [i32; 2],
     object: Option<Motion>,
+    rise: Option<Box<Rise>>,
+}
+
+struct Rise {
+    layers: Vec<(i32, Motion)>,
+    curse: Option<[i32; 4]>,
 }
 
 impl Entry {
+    /// 7E862E 取附加动作零作主体。7E5550 的公共两层之外，7E58E0 另挂服装。
+    pub(super) fn ghoul(
+        morgan: Option<&Doc>,
+        mut load: impl FnMut(usize) -> Result<Option<Motion>>,
+    ) -> Result<Self> {
+        let mut motion = |i| load(i)?.with_context(|| format!("missing CNGhoul motion {i}"));
+        let body = motion(0)?;
+        let mut layers = vec![(-100, motion(1)?), (100, motion(2)?)];
+        let curse = if let Some(mob) = morgan {
+            layers.push((200, motion(3)?));
+            let params = mob.field("[int data]")?;
+            // 7E7351…7E73CA 按半径、附加参数、伤害、等待时间读取，ACT 则先写伤害。
+            Some([params.integer(2)?, params.integer(0)?, params.integer(1)?, params.integer(3)?])
+        } else {
+            None
+        };
+        Ok(Self {
+            motion: body,
+            object: None,
+            area: [200, 200],
+            rise: Some(Box::new(Rise { layers, curse })),
+        })
+    }
+
     /// 904705…9047BF 与 5117A1…511896。第二项为空时不创建临时对象。
     pub(super) fn load(
         mob: &Doc,
@@ -43,6 +73,7 @@ impl Entry {
             load(&path)?.with_context(|| format!("missing come in animation: {path}"))
         };
         Ok(Self {
+            rise: None,
             motion: read(&files[0])?,
             area,
             object: files
@@ -78,8 +109,32 @@ impl Object {
 }
 
 impl Monster {
+    /// 7E856F 零参数分支以状态 17 等待起身，不与 CNAIMonster 的状态 18 混用。
+    pub(super) fn rising(&self) -> bool {
+        self.state == State::ComeIn && self.data.come_in.as_ref().is_some_and(|e| e.rise.is_some())
+    }
+
+    /// 7E65A9、7E7300。第一次退出起身时才创建光环，收到控制端站立包也走同一入口。
+    pub(super) fn finish_rise(&mut self, previous: State, now: i32) -> Result<()> {
+        if previous == State::ComeIn
+            && self.hp > 0
+            && let Some(curse) = self.data.come_in.as_ref().and_then(|e| e.rise.as_ref()?.curse)
+        {
+            self.act_effects.apply(
+                crate::action::Command::CurseAura(curse),
+                &self.data.act_resources,
+                now,
+            )?;
+        }
+        Ok(())
+    }
+
     /// 7AD648 先固定入场主体第零帧，扩展 ACT 的临时对象在此期间独立播放。
     pub(super) fn prepare_entrance(&mut self, now: i32) -> Result<()> {
+        if self.rising() {
+            self.right = true;
+            self.animation.advance(now)?;
+        }
         self.animation.set_paused(true, now)?;
         if let Some(motion) = self.data.come_in.as_ref().and_then(|e| e.object.as_ref()) {
             let body = AttachedAnimation {
@@ -174,13 +229,19 @@ impl Monster {
             object.advance(motion, now)?;
         }
         if self.animation.is_paused() {
-            if party.controller {
+            if party.controller || self.rising() {
                 self.right = true;
             }
             if !self.in_entrance_range(player, party, apcs) {
                 return Ok(());
             }
             self.animation.restart(now)?;
+            if let Some(rise) = self.data.come_in.as_ref().and_then(|e| e.rise.as_ref()) {
+                for (layer, motion) in &rise.layers {
+                    Self::attach_layer(&mut self.attached, motion, *layer, [0; 2], now)?;
+                }
+                self.native.sounds.push("BORROW_UP");
+            }
         }
         let frames = self.animation.advance(now)?;
         self.advance_layers(&frames, now)?;

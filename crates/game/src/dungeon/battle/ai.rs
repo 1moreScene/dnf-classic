@@ -8,7 +8,7 @@ use dnf_pvf::monster::ai::{
 pub(super) fn within_vision(from: [i32; 3], to: [i32; 3], vision: i32) -> bool {
     // D263B8 的 binary64 还原为分数，避免先舍入为双精度再经 C5C294 截断。
     // x87 的 10 和 500 分别得到 13 和 699，直接用 f64 运算会变成 14 和 700。
-    let limit = (i128::from(vision) * 3_152_519_739_159_347 / 2_251_799_813_685_248) as i32;
+    let limit = crate::combat::targeting::vision_limit(vision);
     object_distance(from, to) <= limit
 }
 
@@ -18,6 +18,11 @@ pub(super) enum Event {
     Hit(bool),
     Attack(bool),
     Cube(i32, bool),
+}
+
+/// 545770 → 539FA0 每次把变量 16 清为 -1。54631D…54632F 只在攻击成功时写 1。
+fn attack_success(event: Option<Event>) -> f32 {
+    if matches!(event, Some(Event::Attack(false))) { 1. } else { -1. }
 }
 
 pub(super) struct Action {
@@ -126,7 +131,7 @@ impl Monster {
             return false;
         }
         // 43E3F0 取队伍号。50B6DC 对 0..11 以外的队伍检查入场时间。
-        if !(0..=11).contains(&self.team()) && now.wrapping_sub(self.created) < 3000 {
+        if !self.in_player_team() && now.wrapping_sub(self.created) < 3000 {
             return false;
         }
         let spread = crate::numeric::truncate_i32(f64::from(delay) * f64::from(0.2_f32));
@@ -160,6 +165,14 @@ impl Monster {
         for (timer, skill) in self.attack_timers.iter_mut().zip(&self.data.skills) {
             timer.ready(skill.cooltime, now);
         }
+        for i in 0..self.data.skills.len() {
+            if let Some(enabled)=self.knight_attack_enabled(self.data.skills[i].index,now){
+                self.attack_timers[i].set_enabled(enabled);
+            }
+            if let Some(enabled)=self.overgrowth_attack_enabled(self.data.skills[i].index){
+                self.attack_timers[i].set_enabled(enabled);
+            }
+        }
     }
 
     /// 52B210 以脚本原下标检查开关，缺失的动作不视为可用。
@@ -177,10 +190,14 @@ impl Monster {
         now: i32,
     ) -> Result<()> {
         let r = &p.runtime;
+        if matches!(event, Event::Attack(false)) && let Some(exec) = &mut self.proc_action {
+            exec.hit = r.network_identity.map(crate::action::Key::Character);
+        }
         if matches!(event, Event::Attack(false))
             && let Some(exec) = &mut self.act_movement
         {
             exec.hit = r.network_identity.map(crate::action::Key::Character);
+            if let Some(key)=exec.hit {exec.state.grabbable.insert(key,crate::character::grab::Grab::eligible(r));}
         }
         let mut clock = r.damage.clock;
         self.hit_event(
@@ -236,7 +253,7 @@ impl Monster {
                         i32::from(matches!(event, Event::Hit(false))) as f32
                     }
                     Operation::Value(Field::AttackSuccess) => {
-                        i32::from(matches!(event, Event::Attack(false))) as f32
+                        attack_success(Some(event))
                     }
                     // 546356 取 +22B4，不读动作序号 +20DC。4C1523 初始化为 -1。
                     Operation::MyAttack(id) => i32::from(
@@ -289,7 +306,14 @@ impl Monster {
         let action = self.data.action.as_ref()?;
         let index = action
             .tree
-            .run(env, &mut random, |id| self.cooling(id), |q| query(self, q));
+            .evaluate(
+                env,
+                &mut random,
+                |id| self.cooling(id),
+                |q| Some(query(self, q)),
+                |op| matches!(op, Operation::Value(Field::AttackSuccess)).then(|| attack_success(None)),
+            )
+            .unwrap_or(-1);
         // 7AC430 以入场计时器 +302C 限制最早攻击。概率比较以有符号整数执行。
         if random() as i32 % 100 < action.probability
             && now.wrapping_sub(self.created) >= 2000
@@ -308,7 +332,12 @@ impl Monster {
                 &mut random,
                 |id| self.cooling(id),
                 |q| Some(query(self, q)),
-                |op| route.parameter(op).then_some(1.),
+                // 7ACA5C → 546140 → 545770 → 539FA0 每次清为 -1。
+                // 只有攻击事件入口 54632F 写成功值，不能沿用上次命中或把未写字段当成缺少条件。
+                |op| match op {
+                    Operation::Value(Field::AttackSuccess) => Some(attack_success(None)),
+                    _ => route.parameter(op).then_some(1.),
+                },
             ) {
                 route.select(mode, random, action.keep_range);
                 self.destination_mode = Some(mode);
@@ -333,6 +362,8 @@ impl Monster {
         };
         if now.wrapping_sub(self.next_destination) >= 0 {
             self.next_destination = now.wrapping_add(action.destination_term);
+            // 7ABC76 → 5010A0 重新登记起点和落点，方向命令独立于槽 1 的下一次思考。
+            self.control.heading = None;
             let Some(mode) = self.destination_mode else {
                 return target;
             };
@@ -558,7 +589,7 @@ mod tests {
         for e in pvf.entries().iter().filter(|e| e.path.ends_with(".act")) {
             let row = &mut counts[usize::from(!e.path.starts_with("monster/"))];
             let raw = pvf.read_entry(e)?;
-            let doc = ActionDocument::parse_for_playback(&raw)?;
+            let doc = crate::action::playback_document(&raw)?;
             row[0] += 1;
             match Motion::playback(&doc) {
                 Ok(_) => row[1] += 1,
@@ -582,10 +613,10 @@ mod tests {
         );
         assert_eq!([counts[0][0], counts[1][0]], [4346, 3222]);
         assert!(failures.is_empty());
-        println!("ACT playback diagnostics {reasons:?}");
+        assert!(reasons.is_empty(), "ACT playback diagnostics {reasons:?}");
         for row in counts {
             assert_eq!(row[0], row[1]);
-            assert!(row[3] >= row[2]);
+            assert_eq!(row[3], row[0]);
         }
         Ok(())
     }
@@ -649,7 +680,7 @@ mod tests {
                 }
             } else if p.starts_with("monster/") && p.ends_with(".act") {
                 let raw = pvf.read_entry(entry)?;
-                let doc = dnf_pvf::action::ActionDocument::parse_for_playback(&raw)
+                let doc = crate::action::playback_document(&raw)
                     .with_context(|| p.clone())?;
                 crate::action::FrameTriggers::read(&doc).with_context(|| p.clone())?;
                 if doc
@@ -694,6 +725,10 @@ mod tests {
     /// 原始动作脚本的冷却、概率和计时均由实例处理，测试不依赖系统时钟。
     #[test]
     fn mob_ai_action() -> Result<()> {
+        assert_eq!(attack_success(Some(Event::Attack(false))), 1.);
+        assert_eq!(attack_success(None), -1.);
+        assert_eq!(attack_success(Some(Event::Attack(true))), -1.);
+        assert_eq!(attack_success(Some(Event::Hit(false))), -1.);
         let pvf = Archive::open(
             concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
             &dnf_pvf::KeyMaterial::default(),
@@ -751,7 +786,7 @@ mod tests {
             ),
         ] {
             let path = format!("monster/newmonsters/{file}");
-            let doc = dnf_pvf::action::ActionDocument::parse_for_playback(&pvf.read(&path)?)?;
+            let doc = crate::action::playback_document(&pvf.read(&path)?)?;
             let triggers = FrameTriggers::read(&doc)?;
             let mut flags = TriggerOverrides::default();
             let mut dispatch = |event, now| {
@@ -783,7 +818,7 @@ mod tests {
             concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
             &dnf_pvf::KeyMaterial::default(),
         )?;
-        let doc = dnf_pvf::action::ActionDocument::parse_for_playback(
+        let doc = crate::action::playback_document(
             &pvf.read("monster/newmonsters/snowman/frenken/action/howl.act")?,
         )?;
         let triggers = FrameTriggers::read(&doc)?;
@@ -798,7 +833,7 @@ mod tests {
         triggers.enter(&mut first, &mut facing, action, 1);
         assert!(!triggers.enabled(&first, action, 0));
         assert!(triggers.enabled(&second, action, 0));
-        let doc = dnf_pvf::action::ActionDocument::parse_for_playback(
+        let doc = crate::action::playback_document(
             &pvf.read("monster/newmonsters/ranjerus/jeff/action/oder_comeon.act")?,
         )?;
         let triggers = FrameTriggers::read(&doc)?;

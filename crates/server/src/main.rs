@@ -197,6 +197,7 @@ impl Store {
         db.busy_timeout(Duration::from_secs(5))?;
         db.execute_batch("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;
             CREATE TABLE IF NOT EXISTS schema_version(version INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS dnf_event_log(event_type INTEGER PRIMARY KEY CHECK(event_type BETWEEN 1 AND 65535 AND event_type<>9),parameter1 INTEGER NOT NULL DEFAULT -1 CHECK(parameter1 BETWEEN -1 AND 65535),parameter2 INTEGER NOT NULL DEFAULT 0 CHECK(parameter2 BETWEEN 0 AND 65535),start_time INTEGER NOT NULL DEFAULT 0 CHECK(start_time>=0),end_time INTEGER NOT NULL DEFAULT 0 CHECK(end_time>=0));
             INSERT INTO schema_version SELECT 2 WHERE NOT EXISTS(SELECT 1 FROM schema_version);
             CREATE TABLE IF NOT EXISTS accounts(account_id INTEGER PRIMARY KEY,account_name TEXT NOT NULL UNIQUE,password TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS game_options(account_id INTEGER PRIMARY KEY REFERENCES accounts(account_id) ON DELETE CASCADE,settings BLOB CHECK(length(settings)=84),keys BLOB CHECK(length(keys)=130));

@@ -681,6 +681,10 @@ impl Equipment {
         }
         Self::read(path, r, false).map(Some)
     }
+    /// 4F7670 的独立装备资源不需要库存注册号或图标；动画读取仍复用同一份 EQU 类型与词法。
+    pub fn unregistered(path:String,raw:&[u8])->Result<Self> {
+        Self::read(path,Reader::new(raw)?,false)
+    }
     /// 注册装备需要物品工厂字段，未注册内嵌外观可没有图标和职业。
     fn read(path: String, mut r: Reader, registered: bool) -> Result<Self> {
         r.at = r

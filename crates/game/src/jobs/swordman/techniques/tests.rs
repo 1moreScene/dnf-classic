@@ -552,7 +552,7 @@ fn swordman_illusion() -> Result<()> {
             assert_eq!(wave.attached.len(), 1);
             wave.contact_effect(
                 crate::collision::CollisionBox::from_bounds([10, 20, 30, 20, 10, 14]),
-                [0,25,0],
+                crate::passive_object::ContactTarget{position:[0,25,0],height:0,identity:None},
                 now,
             )?;
             wave.history.objects.insert(10);

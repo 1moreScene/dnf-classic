@@ -120,6 +120,23 @@ pub(super) fn begin_motion(r: &mut CharacterRuntime, motion: usize, attack: u32)
     begin_extra(r, motion, Some(attack))
 }
 
+/// +FC → AD9BC0 共用同一主体与装备层，阶段切换只换动作，不重新安装 ATK 或清除命中历史。
+pub(super) fn select_extra_motion(r:&mut CharacterRuntime,index:usize)->Result<()> {
+    let res=&mut r.resources;
+    let body=res.motions.body_motion(crate::character::action_entry::ActionMotion::Extra,index).context("missing extra motion")?;
+    res.motions.select_body(Some(body))?;
+    res.motions.restart(res.now_ms)?;
+    res.motions.change_speed(res.animation_percent,res.now_ms)?;
+    res.motions.advance(res.now_ms)?;
+    Ok(())
+}
+
+/// 70E948/6778CB 用追加百分比乘现有倍率，保持此前归一化的固定攻击力容器不变。
+pub(super) fn multiply_skill_damage(attack:&mut crate::attack::AttackInfo,additional:i32) {
+    attack.damage_bonus=additional.wrapping_add(100)
+        .wrapping_mul(attack.damage_bonus.wrapping_add(100))/100-100;
+}
+
 /// 79426A 格挡和其他职业额外动作共用入口。无攻击资料时清除前一动作的攻击框。
 pub(super) fn begin_extra(r: &mut CharacterRuntime, motion: usize, attack: Option<u32>) -> Result<()> {
     let res = &mut r.resources;
@@ -143,7 +160,7 @@ pub(super) fn finish_motion(r: &mut CharacterRuntime, request: ActionEntryReques
 
 /// 各职业虚接口共用的初始连段和技能允许表。
 macro_rules! initial_job {
-    ($name:ident,$state:ident $(, [$skill:expr,$passive:expr])? $(,$extra:path)?) => {
+    ($name:ident,$state:ident $(, [$skill:expr,$passive:expr])* $(,$extra:path)?) => {
         pub struct $name;
         impl super::CharacterJob for $name {
             type State = $state;
@@ -169,8 +186,8 @@ macro_rules! initial_job {
                 access.set_skill_enabled(z.skill, enabled)?;
                 $(
                     let enabled = state.cancel_requested && access.skill_level($passive)? > 0;
-                    access.set_skill_enabled($skill, enabled)?;
-                )?
+                    access.set_optional_skill_enabled($skill, enabled)?;
+                )*
                 Ok(())
             }
             /// 站立和奔跑允许职业初始技能。
@@ -184,7 +201,7 @@ macro_rules! initial_job {
                     CharacterState::Standing | CharacterState::Running
                 ) {
                     access.set_skill_enabled(launch().skill, true)?;
-                    $(access.set_skill_enabled($skill, true)?;)?
+                    $(access.set_optional_skill_enabled($skill, true)?;)*
                 }
                 $($extra(state,access)?;)?
                 Ok(())
@@ -250,7 +267,29 @@ impl BasicJob {
         input: &mut (impl PlayerSkillInput + CastingSkillValues),
         queue: &mut crate::character::StateRequestQueue,
     ) -> Result<()> {
+        // 7218DF 保留回旋状态十九的查询，实际允许位由 702420 的三重控制等级门提供。
+        if self.gunner() && control.controlling && control.pause_kind!=PauseKind::Full
+            && control.state.job::<gunner::GunnerState>()==Some(gunner::GunnerState::Windmill)
+            && request_skill(input,queue,gunner::FAST_KNEE,
+                CharacterState::for_job(gunner::GunnerState::FastKnee),&[])? {
+            return Ok(());
+        }
+        if self.gunner() && control.controlling && control.pause_kind!=PauseKind::Full
+            && control.state.job::<gunner::GunnerState>()==Some(gunner::GunnerState::FastKnee)
+            && request_skill(input,queue,gunner::LIFT_SHOT,
+                CharacterState::for_job(gunner::GunnerState::NormalAttackSkill),&[1,gunner::LIFT_SHOT])? {
+            return Ok(());
+        }
         if ground_skill_allowed(control) {
+            if self.gunner() && request_skill(input,queue,3,
+                CharacterState::for_job(gunner::GunnerState::Windmill),&[3])? {
+                return Ok(());
+            }
+            // 72193F…721999 先于膝撞/浮空弹查询公共 FastKnee，普通形态请求状态二十三且不携带参数。
+            if self.gunner() && request_skill(input, queue, gunner::FAST_KNEE,
+                CharacterState::for_job(gunner::GunnerState::FastKnee), &[])? {
+                return Ok(());
+            }
             let z = self.launch();
             if request_skill(input, queue, z.skill, z.state, z.arguments)? {
                 return Ok(());
@@ -296,6 +335,10 @@ impl BasicJob {
                     )?;
                 }
                 Self::Gunner | Self::AtGunner => {
+                    if request_skill(input,queue,gunner::HEAD_SHOT,
+                        CharacterState::for_job(gunner::GunnerState::NormalAttackSkill),&[1,gunner::HEAD_SHOT])? {
+                        return Ok(());
+                    }
                     request_skill(
                         input,
                         queue,

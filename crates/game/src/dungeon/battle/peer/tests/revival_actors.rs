@@ -120,6 +120,13 @@ fn revival_actors_cast() -> Result<()> {
     }
     assert_eq!(sent.len(), 1);
     assert_eq!(battle.monsters[2].objects.instances.len(), 1);
+    // 第一席已回收实例 1。下帧不能从上次 ACT 快照恢复它，也不能把同本地编号的其它表一起删掉。
+    battle.install_native_targets(&mut player, &[])?;
+    let ids = player.objects.action_scene().iter()
+        .filter(|c| c.kind == crate::action::Kind::Passive(8255))
+        .filter_map(|c| c.network)
+        .collect::<Vec<_>>();
+    assert_eq!(ids, [[passive_network(0), 2], [passive_network(1), 3]]);
     Ok(())
 }
 
@@ -132,7 +139,7 @@ fn revival_actors_rift_condition() -> Result<()> {
     let portal = rift.monsters[0].object_candidate().unwrap();
     let (path, mob) = Doc::load(&pvf, &Doc::paths(&pvf)?, 56408)?;
     let act = mob.resource(&path, "[last action]", 0)?.unwrap();
-    let doc = dnf_pvf::action::ActionDocument::parse_for_playback(&pvf.read(&act)?)?;
+    let doc = crate::action::playback_document(&pvf.read(&act)?)?;
     let program = Program::compile_for_playback(&doc)?;
     for (frame, count, expected) in [(13, 1, 0), (14, 0, 0), (14, 1, 1), (14, 2, 1), (15, 1, 0)] {
         let mut objects = vec![me];

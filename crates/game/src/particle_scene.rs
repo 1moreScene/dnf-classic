@@ -384,13 +384,15 @@ pub(crate) struct MotionEmitter {
     pub point:[i32;3],
     pub scale:f32,
     pub start:i32,
+    /// 原类按当前状态决定是否调用+5C，暂停期间保留原生成时钟。
+    pub enabled:bool,
     clock: Option<Emitter>,
 }
 
 impl MotionEmitter {
     /// 同一份 PTL 在不同原点使用独立发射时钟，共享不可变资源。
     pub(crate) fn new(source:&Arc<GraphicSource>,point:[i32;3],scale:f32,start:i32)->Self {
-        Self {source:source.clone(),point,scale,start,clock:None}
+        Self {source:source.clone(),point,scale,start,enabled:true,clock:None}
     }
 }
 
@@ -604,6 +606,7 @@ impl ParticleScene {
         world.resolve_directed(now)?;
         for obj in world.instances.iter_mut().filter(|obj|!obj.dead && !obj.motion_emitters.is_empty()) {
             for stream in &mut obj.motion_emitters {
+                if !stream.enabled {continue;}
                 let clock=stream.clock.get_or_insert_with(||self.emitter(stream.start));
                 let first=self.particles.len();
                 self.emit_directed(&stream.source,clock,stream.point,obj.motion.right,now,None)?;

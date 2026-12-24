@@ -16,12 +16,13 @@ impl DungeonScene {
         rules: &DamageRules,
     ) -> Result<()> {
         let remote = !self.others.is_empty();
+        let host=self.combat.battle.is_host();
         let traps = self
             .world
             .traps
             .iter_mut()
             .flat_map(|t| t.world.instances.iter_mut());
-        for o in traps.chain(objects).filter(|o| o.device_attack()) {
+        for o in traps.chain(objects).filter(|o| o.device_attack() &&(host ||o.controls_independent_attack())) {
             let targets = std::iter::once((
                 &mut *player,
                 &mut self.last_object_hit,
@@ -45,6 +46,7 @@ impl DungeonScene {
                 let Some(contact) = o.character_contact(&target.runtime) else {
                     continue;
                 };
+                o.prepare_native_contact(target.runtime.hp.value, target.runtime.queue.object_flags);
                 let Some(p) = crate::actor_hit::checked_object_hit(
                     None, target, o, contact, *last_hit, last_stuck,
                 )?

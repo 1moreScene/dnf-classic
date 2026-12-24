@@ -1,0 +1,9795 @@
+{
+  "exe_sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "pvf_sha256": "5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230",
+  "scope": "原派生阶段与完整调用参数；场景查询、时钟、ANI 和外部受体接口为显式输入，不等于原客户端联机实测。",
+  "cloud_frames": [
+    {
+      "stage": 0,
+      "controls": false,
+      "ended": false,
+      "elapsed": 0,
+      "targets": 0,
+      "result": 0,
+      "position": [
+        321,
+        230,
+        250
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 0,
+      "controls": false,
+      "ended": false,
+      "elapsed": 0,
+      "targets": 1,
+      "result": 0,
+      "position": [
+        321,
+        230,
+        250
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 0,
+      "controls": false,
+      "ended": false,
+      "elapsed": 0,
+      "targets": 3,
+      "result": 0,
+      "position": [
+        321,
+        230,
+        250
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 0,
+      "controls": false,
+      "ended": false,
+      "elapsed": 999,
+      "targets": 0,
+      "result": 0,
+      "position": [
+        321,
+        230,
+        250
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 0,
+      "controls": false,
+      "ended": false,
+      "elapsed": 999,
+      "targets": 1,
+      "result": 0,
+      "position": [
+        321,
+        230,
+        250
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 0,
+      "controls": false,
+      "ended": false,
+      "elapsed": 999,
+      "targets": 3,
+      "result": 0,
+      "position": [
+        321,
+        230,
+        250
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 0,
+      "controls": false,
+      "ended": false,
+      "elapsed": 1000,
+      "targets": 0,
+      "result": 0,
+      "position": [
+        321,
+        230,
+        250
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 0,
+      "controls": false,
+      "ended": false,
+      "elapsed": 1000,
+      "targets": 1,
+      "result": 0,
+      "position": [
+        321,
+        230,
+        250
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 0,
+      "controls": false,
+      "ended": false,
+      "elapsed": 1000,
+      "targets": 3,
+      "result": 0,
+      "position": [
+        321,
+        230,
+        250
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 0,
+      "controls": false,
+      "ended": false,
+      "elapsed": 60000,
+      "targets": 0,
+      "result": 0,
+      "position": [
+        321,
+        230,
+        250
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 0,
+      "controls": false,
+      "ended": false,
+      "elapsed": 60000,
+      "targets": 1,
+      "result": 0,
+      "position": [
+        321,
+        230,
+        250
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 0,
+      "controls": false,
+      "ended": false,
+      "elapsed": 60000,
+      "targets": 3,
+      "result": 0,
+      "position": [
+        321,
+        230,
+        250
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 0,
+      "controls": false,
+      "ended": false,
+      "elapsed": 60001,
+      "targets": 0,
+      "result": 0,
+      "position": [
+        321,
+        230,
+        250
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 0,
+      "controls": false,
+      "ended": false,
+      "elapsed": 60001,
+      "targets": 1,
+      "result": 0,
+      "position": [
+        321,
+        230,
+        250
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 0,
+      "controls": false,
+      "ended": false,
+      "elapsed": 60001,
+      "targets": 3,
+      "result": 0,
+      "position": [
+        321,
+        230,
+        250
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 0,
+      "controls": false,
+      "ended": true,
+      "elapsed": 0,
+      "targets": 0,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        250
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 0,
+      "controls": false,
+      "ended": true,
+      "elapsed": 0,
+      "targets": 1,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        250
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 0,
+      "controls": false,
+      "ended": true,
+      "elapsed": 0,
+      "targets": 3,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        250
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 0,
+      "controls": false,
+      "ended": true,
+      "elapsed": 999,
+      "targets": 0,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        250
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 0,
+      "controls": false,
+      "ended": true,
+      "elapsed": 999,
+      "targets": 1,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        250
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 0,
+      "controls": false,
+      "ended": true,
+      "elapsed": 999,
+      "targets": 3,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        250
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 0,
+      "controls": false,
+      "ended": true,
+      "elapsed": 1000,
+      "targets": 0,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        250
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 0,
+      "controls": false,
+      "ended": true,
+      "elapsed": 1000,
+      "targets": 1,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        250
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 0,
+      "controls": false,
+      "ended": true,
+      "elapsed": 1000,
+      "targets": 3,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        250
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 0,
+      "controls": false,
+      "ended": true,
+      "elapsed": 60000,
+      "targets": 0,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        250
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 0,
+      "controls": false,
+      "ended": true,
+      "elapsed": 60000,
+      "targets": 1,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        250
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 0,
+      "controls": false,
+      "ended": true,
+      "elapsed": 60000,
+      "targets": 3,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        250
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 0,
+      "controls": false,
+      "ended": true,
+      "elapsed": 60001,
+      "targets": 0,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        250
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 0,
+      "controls": false,
+      "ended": true,
+      "elapsed": 60001,
+      "targets": 1,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        250
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 0,
+      "controls": false,
+      "ended": true,
+      "elapsed": 60001,
+      "targets": 3,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        250
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 0,
+      "controls": true,
+      "ended": false,
+      "elapsed": 0,
+      "targets": 0,
+      "result": 0,
+      "position": [
+        321,
+        230,
+        250
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 0,
+      "controls": true,
+      "ended": false,
+      "elapsed": 0,
+      "targets": 1,
+      "result": 0,
+      "position": [
+        321,
+        230,
+        250
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 0,
+      "controls": true,
+      "ended": false,
+      "elapsed": 0,
+      "targets": 3,
+      "result": 0,
+      "position": [
+        321,
+        230,
+        250
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 0,
+      "controls": true,
+      "ended": false,
+      "elapsed": 999,
+      "targets": 0,
+      "result": 0,
+      "position": [
+        321,
+        230,
+        250
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 0,
+      "controls": true,
+      "ended": false,
+      "elapsed": 999,
+      "targets": 1,
+      "result": 0,
+      "position": [
+        321,
+        230,
+        250
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 0,
+      "controls": true,
+      "ended": false,
+      "elapsed": 999,
+      "targets": 3,
+      "result": 0,
+      "position": [
+        321,
+        230,
+        250
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 0,
+      "controls": true,
+      "ended": false,
+      "elapsed": 1000,
+      "targets": 0,
+      "result": 0,
+      "position": [
+        321,
+        230,
+        250
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 0,
+      "controls": true,
+      "ended": false,
+      "elapsed": 1000,
+      "targets": 1,
+      "result": 0,
+      "position": [
+        321,
+        230,
+        250
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 0,
+      "controls": true,
+      "ended": false,
+      "elapsed": 1000,
+      "targets": 3,
+      "result": 0,
+      "position": [
+        321,
+        230,
+        250
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 0,
+      "controls": true,
+      "ended": false,
+      "elapsed": 60000,
+      "targets": 0,
+      "result": 0,
+      "position": [
+        321,
+        230,
+        250
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 0,
+      "controls": true,
+      "ended": false,
+      "elapsed": 60000,
+      "targets": 1,
+      "result": 0,
+      "position": [
+        321,
+        230,
+        250
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 0,
+      "controls": true,
+      "ended": false,
+      "elapsed": 60000,
+      "targets": 3,
+      "result": 0,
+      "position": [
+        321,
+        230,
+        250
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 0,
+      "controls": true,
+      "ended": false,
+      "elapsed": 60001,
+      "targets": 0,
+      "result": 0,
+      "position": [
+        321,
+        230,
+        250
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 0,
+      "controls": true,
+      "ended": false,
+      "elapsed": 60001,
+      "targets": 1,
+      "result": 0,
+      "position": [
+        321,
+        230,
+        250
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 0,
+      "controls": true,
+      "ended": false,
+      "elapsed": 60001,
+      "targets": 3,
+      "result": 0,
+      "position": [
+        321,
+        230,
+        250
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 0,
+      "controls": true,
+      "ended": true,
+      "elapsed": 0,
+      "targets": 0,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        250
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 0,
+      "controls": true,
+      "ended": true,
+      "elapsed": 0,
+      "targets": 1,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        250
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 0,
+      "controls": true,
+      "ended": true,
+      "elapsed": 0,
+      "targets": 3,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        250
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 0,
+      "controls": true,
+      "ended": true,
+      "elapsed": 999,
+      "targets": 0,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        250
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 0,
+      "controls": true,
+      "ended": true,
+      "elapsed": 999,
+      "targets": 1,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        250
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 0,
+      "controls": true,
+      "ended": true,
+      "elapsed": 999,
+      "targets": 3,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        250
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 0,
+      "controls": true,
+      "ended": true,
+      "elapsed": 1000,
+      "targets": 0,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        250
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 0,
+      "controls": true,
+      "ended": true,
+      "elapsed": 1000,
+      "targets": 1,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        250
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 0,
+      "controls": true,
+      "ended": true,
+      "elapsed": 1000,
+      "targets": 3,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        250
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 0,
+      "controls": true,
+      "ended": true,
+      "elapsed": 60000,
+      "targets": 0,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        250
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 0,
+      "controls": true,
+      "ended": true,
+      "elapsed": 60000,
+      "targets": 1,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        250
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 0,
+      "controls": true,
+      "ended": true,
+      "elapsed": 60000,
+      "targets": 3,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        250
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 0,
+      "controls": true,
+      "ended": true,
+      "elapsed": 60001,
+      "targets": 0,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        250
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 0,
+      "controls": true,
+      "ended": true,
+      "elapsed": 60001,
+      "targets": 1,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        250
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 0,
+      "controls": true,
+      "ended": true,
+      "elapsed": 60001,
+      "targets": 3,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        250
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 1,
+      "controls": false,
+      "ended": false,
+      "elapsed": 0,
+      "targets": 0,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 1,
+      "controls": false,
+      "ended": false,
+      "elapsed": 0,
+      "targets": 1,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 1,
+      "controls": false,
+      "ended": false,
+      "elapsed": 0,
+      "targets": 3,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 1,
+      "controls": false,
+      "ended": false,
+      "elapsed": 999,
+      "targets": 0,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 1,
+      "controls": false,
+      "ended": false,
+      "elapsed": 999,
+      "targets": 1,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 1,
+      "controls": false,
+      "ended": false,
+      "elapsed": 999,
+      "targets": 3,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 1,
+      "controls": false,
+      "ended": false,
+      "elapsed": 1000,
+      "targets": 0,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": true
+    },
+    {
+      "stage": 1,
+      "controls": false,
+      "ended": false,
+      "elapsed": 1000,
+      "targets": 1,
+      "result": 2,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": true
+    },
+    {
+      "stage": 1,
+      "controls": false,
+      "ended": false,
+      "elapsed": 1000,
+      "targets": 3,
+      "result": 2,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": true
+    },
+    {
+      "stage": 1,
+      "controls": false,
+      "ended": false,
+      "elapsed": 60000,
+      "targets": 0,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": true
+    },
+    {
+      "stage": 1,
+      "controls": false,
+      "ended": false,
+      "elapsed": 60000,
+      "targets": 1,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": true
+    },
+    {
+      "stage": 1,
+      "controls": false,
+      "ended": false,
+      "elapsed": 60000,
+      "targets": 3,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": true
+    },
+    {
+      "stage": 1,
+      "controls": false,
+      "ended": false,
+      "elapsed": 60001,
+      "targets": 0,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": true
+    },
+    {
+      "stage": 1,
+      "controls": false,
+      "ended": false,
+      "elapsed": 60001,
+      "targets": 1,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": true
+    },
+    {
+      "stage": 1,
+      "controls": false,
+      "ended": false,
+      "elapsed": 60001,
+      "targets": 3,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": true
+    },
+    {
+      "stage": 1,
+      "controls": false,
+      "ended": true,
+      "elapsed": 0,
+      "targets": 0,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 1,
+      "controls": false,
+      "ended": true,
+      "elapsed": 0,
+      "targets": 1,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 1,
+      "controls": false,
+      "ended": true,
+      "elapsed": 0,
+      "targets": 3,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 1,
+      "controls": false,
+      "ended": true,
+      "elapsed": 999,
+      "targets": 0,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 1,
+      "controls": false,
+      "ended": true,
+      "elapsed": 999,
+      "targets": 1,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 1,
+      "controls": false,
+      "ended": true,
+      "elapsed": 999,
+      "targets": 3,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 1,
+      "controls": false,
+      "ended": true,
+      "elapsed": 1000,
+      "targets": 0,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": true
+    },
+    {
+      "stage": 1,
+      "controls": false,
+      "ended": true,
+      "elapsed": 1000,
+      "targets": 1,
+      "result": 2,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": true
+    },
+    {
+      "stage": 1,
+      "controls": false,
+      "ended": true,
+      "elapsed": 1000,
+      "targets": 3,
+      "result": 2,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": true
+    },
+    {
+      "stage": 1,
+      "controls": false,
+      "ended": true,
+      "elapsed": 60000,
+      "targets": 0,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": true
+    },
+    {
+      "stage": 1,
+      "controls": false,
+      "ended": true,
+      "elapsed": 60000,
+      "targets": 1,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": true
+    },
+    {
+      "stage": 1,
+      "controls": false,
+      "ended": true,
+      "elapsed": 60000,
+      "targets": 3,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": true
+    },
+    {
+      "stage": 1,
+      "controls": false,
+      "ended": true,
+      "elapsed": 60001,
+      "targets": 0,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": true
+    },
+    {
+      "stage": 1,
+      "controls": false,
+      "ended": true,
+      "elapsed": 60001,
+      "targets": 1,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": true
+    },
+    {
+      "stage": 1,
+      "controls": false,
+      "ended": true,
+      "elapsed": 60001,
+      "targets": 3,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": true
+    },
+    {
+      "stage": 1,
+      "controls": true,
+      "ended": false,
+      "elapsed": 0,
+      "targets": 0,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 1,
+      "controls": true,
+      "ended": false,
+      "elapsed": 0,
+      "targets": 1,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 1,
+      "controls": true,
+      "ended": false,
+      "elapsed": 0,
+      "targets": 3,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 1,
+      "controls": true,
+      "ended": false,
+      "elapsed": 999,
+      "targets": 0,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 1,
+      "controls": true,
+      "ended": false,
+      "elapsed": 999,
+      "targets": 1,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 1,
+      "controls": true,
+      "ended": false,
+      "elapsed": 999,
+      "targets": 3,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 1,
+      "controls": true,
+      "ended": false,
+      "elapsed": 1000,
+      "targets": 0,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": true
+    },
+    {
+      "stage": 1,
+      "controls": true,
+      "ended": false,
+      "elapsed": 1000,
+      "targets": 1,
+      "result": 2,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [
+        [
+          425,
+          275,
+          0,
+          425,
+          275,
+          30070,
+          10,
+          0,
+          4,
+          100,
+          1,
+          0,
+          0,
+          0
+        ]
+      ],
+      "destroyed": [],
+      "queried": true
+    },
+    {
+      "stage": 1,
+      "controls": true,
+      "ended": false,
+      "elapsed": 1000,
+      "targets": 3,
+      "result": 2,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [
+        [
+          425,
+          275,
+          0,
+          425,
+          275,
+          30070,
+          10,
+          0,
+          4,
+          100,
+          1,
+          0,
+          0,
+          0
+        ]
+      ],
+      "destroyed": [],
+      "queried": true
+    },
+    {
+      "stage": 1,
+      "controls": true,
+      "ended": false,
+      "elapsed": 60000,
+      "targets": 0,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": true
+    },
+    {
+      "stage": 1,
+      "controls": true,
+      "ended": false,
+      "elapsed": 60000,
+      "targets": 1,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [
+        [
+          425,
+          275,
+          0,
+          425,
+          275,
+          30070,
+          10,
+          0,
+          4,
+          100,
+          1,
+          0,
+          0,
+          0
+        ]
+      ],
+      "destroyed": [],
+      "queried": true
+    },
+    {
+      "stage": 1,
+      "controls": true,
+      "ended": false,
+      "elapsed": 60000,
+      "targets": 3,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [
+        [
+          425,
+          275,
+          0,
+          425,
+          275,
+          30070,
+          10,
+          0,
+          4,
+          100,
+          1,
+          0,
+          0,
+          0
+        ]
+      ],
+      "destroyed": [],
+      "queried": true
+    },
+    {
+      "stage": 1,
+      "controls": true,
+      "ended": false,
+      "elapsed": 60001,
+      "targets": 0,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": true
+    },
+    {
+      "stage": 1,
+      "controls": true,
+      "ended": false,
+      "elapsed": 60001,
+      "targets": 1,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [
+        [
+          425,
+          275,
+          0,
+          425,
+          275,
+          30070,
+          10,
+          0,
+          4,
+          100,
+          1,
+          0,
+          0,
+          0
+        ]
+      ],
+      "destroyed": [],
+      "queried": true
+    },
+    {
+      "stage": 1,
+      "controls": true,
+      "ended": false,
+      "elapsed": 60001,
+      "targets": 3,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [
+        [
+          425,
+          275,
+          0,
+          425,
+          275,
+          30070,
+          10,
+          0,
+          4,
+          100,
+          1,
+          0,
+          0,
+          0
+        ]
+      ],
+      "destroyed": [],
+      "queried": true
+    },
+    {
+      "stage": 1,
+      "controls": true,
+      "ended": true,
+      "elapsed": 0,
+      "targets": 0,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 1,
+      "controls": true,
+      "ended": true,
+      "elapsed": 0,
+      "targets": 1,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 1,
+      "controls": true,
+      "ended": true,
+      "elapsed": 0,
+      "targets": 3,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 1,
+      "controls": true,
+      "ended": true,
+      "elapsed": 999,
+      "targets": 0,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 1,
+      "controls": true,
+      "ended": true,
+      "elapsed": 999,
+      "targets": 1,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 1,
+      "controls": true,
+      "ended": true,
+      "elapsed": 999,
+      "targets": 3,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 1,
+      "controls": true,
+      "ended": true,
+      "elapsed": 1000,
+      "targets": 0,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": true
+    },
+    {
+      "stage": 1,
+      "controls": true,
+      "ended": true,
+      "elapsed": 1000,
+      "targets": 1,
+      "result": 2,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [
+        [
+          425,
+          275,
+          0,
+          425,
+          275,
+          30070,
+          10,
+          0,
+          4,
+          100,
+          1,
+          0,
+          0,
+          0
+        ]
+      ],
+      "destroyed": [],
+      "queried": true
+    },
+    {
+      "stage": 1,
+      "controls": true,
+      "ended": true,
+      "elapsed": 1000,
+      "targets": 3,
+      "result": 2,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [
+        [
+          425,
+          275,
+          0,
+          425,
+          275,
+          30070,
+          10,
+          0,
+          4,
+          100,
+          1,
+          0,
+          0,
+          0
+        ]
+      ],
+      "destroyed": [],
+      "queried": true
+    },
+    {
+      "stage": 1,
+      "controls": true,
+      "ended": true,
+      "elapsed": 60000,
+      "targets": 0,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": true
+    },
+    {
+      "stage": 1,
+      "controls": true,
+      "ended": true,
+      "elapsed": 60000,
+      "targets": 1,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [
+        [
+          425,
+          275,
+          0,
+          425,
+          275,
+          30070,
+          10,
+          0,
+          4,
+          100,
+          1,
+          0,
+          0,
+          0
+        ]
+      ],
+      "destroyed": [],
+      "queried": true
+    },
+    {
+      "stage": 1,
+      "controls": true,
+      "ended": true,
+      "elapsed": 60000,
+      "targets": 3,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [
+        [
+          425,
+          275,
+          0,
+          425,
+          275,
+          30070,
+          10,
+          0,
+          4,
+          100,
+          1,
+          0,
+          0,
+          0
+        ]
+      ],
+      "destroyed": [],
+      "queried": true
+    },
+    {
+      "stage": 1,
+      "controls": true,
+      "ended": true,
+      "elapsed": 60001,
+      "targets": 0,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": true
+    },
+    {
+      "stage": 1,
+      "controls": true,
+      "ended": true,
+      "elapsed": 60001,
+      "targets": 1,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [
+        [
+          425,
+          275,
+          0,
+          425,
+          275,
+          30070,
+          10,
+          0,
+          4,
+          100,
+          1,
+          0,
+          0,
+          0
+        ]
+      ],
+      "destroyed": [],
+      "queried": true
+    },
+    {
+      "stage": 1,
+      "controls": true,
+      "ended": true,
+      "elapsed": 60001,
+      "targets": 3,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [
+        [
+          425,
+          275,
+          0,
+          425,
+          275,
+          30070,
+          10,
+          0,
+          4,
+          100,
+          1,
+          0,
+          0,
+          0
+        ]
+      ],
+      "destroyed": [],
+      "queried": true
+    },
+    {
+      "stage": 2,
+      "controls": false,
+      "ended": false,
+      "elapsed": 0,
+      "targets": 0,
+      "result": 2,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 2,
+      "controls": false,
+      "ended": false,
+      "elapsed": 0,
+      "targets": 1,
+      "result": 2,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 2,
+      "controls": false,
+      "ended": false,
+      "elapsed": 0,
+      "targets": 3,
+      "result": 2,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 2,
+      "controls": false,
+      "ended": false,
+      "elapsed": 999,
+      "targets": 0,
+      "result": 2,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 2,
+      "controls": false,
+      "ended": false,
+      "elapsed": 999,
+      "targets": 1,
+      "result": 2,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 2,
+      "controls": false,
+      "ended": false,
+      "elapsed": 999,
+      "targets": 3,
+      "result": 2,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 2,
+      "controls": false,
+      "ended": false,
+      "elapsed": 1000,
+      "targets": 0,
+      "result": 2,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 2,
+      "controls": false,
+      "ended": false,
+      "elapsed": 1000,
+      "targets": 1,
+      "result": 2,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 2,
+      "controls": false,
+      "ended": false,
+      "elapsed": 1000,
+      "targets": 3,
+      "result": 2,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 2,
+      "controls": false,
+      "ended": false,
+      "elapsed": 60000,
+      "targets": 0,
+      "result": 2,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 2,
+      "controls": false,
+      "ended": false,
+      "elapsed": 60000,
+      "targets": 1,
+      "result": 2,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 2,
+      "controls": false,
+      "ended": false,
+      "elapsed": 60000,
+      "targets": 3,
+      "result": 2,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 2,
+      "controls": false,
+      "ended": false,
+      "elapsed": 60001,
+      "targets": 0,
+      "result": 2,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 2,
+      "controls": false,
+      "ended": false,
+      "elapsed": 60001,
+      "targets": 1,
+      "result": 2,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 2,
+      "controls": false,
+      "ended": false,
+      "elapsed": 60001,
+      "targets": 3,
+      "result": 2,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 2,
+      "controls": false,
+      "ended": true,
+      "elapsed": 0,
+      "targets": 0,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 2,
+      "controls": false,
+      "ended": true,
+      "elapsed": 0,
+      "targets": 1,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 2,
+      "controls": false,
+      "ended": true,
+      "elapsed": 0,
+      "targets": 3,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 2,
+      "controls": false,
+      "ended": true,
+      "elapsed": 999,
+      "targets": 0,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 2,
+      "controls": false,
+      "ended": true,
+      "elapsed": 999,
+      "targets": 1,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 2,
+      "controls": false,
+      "ended": true,
+      "elapsed": 999,
+      "targets": 3,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 2,
+      "controls": false,
+      "ended": true,
+      "elapsed": 1000,
+      "targets": 0,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 2,
+      "controls": false,
+      "ended": true,
+      "elapsed": 1000,
+      "targets": 1,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 2,
+      "controls": false,
+      "ended": true,
+      "elapsed": 1000,
+      "targets": 3,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 2,
+      "controls": false,
+      "ended": true,
+      "elapsed": 60000,
+      "targets": 0,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 2,
+      "controls": false,
+      "ended": true,
+      "elapsed": 60000,
+      "targets": 1,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 2,
+      "controls": false,
+      "ended": true,
+      "elapsed": 60000,
+      "targets": 3,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 2,
+      "controls": false,
+      "ended": true,
+      "elapsed": 60001,
+      "targets": 0,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 2,
+      "controls": false,
+      "ended": true,
+      "elapsed": 60001,
+      "targets": 1,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 2,
+      "controls": false,
+      "ended": true,
+      "elapsed": 60001,
+      "targets": 3,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 2,
+      "controls": true,
+      "ended": false,
+      "elapsed": 0,
+      "targets": 0,
+      "result": 2,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 2,
+      "controls": true,
+      "ended": false,
+      "elapsed": 0,
+      "targets": 1,
+      "result": 2,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 2,
+      "controls": true,
+      "ended": false,
+      "elapsed": 0,
+      "targets": 3,
+      "result": 2,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 2,
+      "controls": true,
+      "ended": false,
+      "elapsed": 999,
+      "targets": 0,
+      "result": 2,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 2,
+      "controls": true,
+      "ended": false,
+      "elapsed": 999,
+      "targets": 1,
+      "result": 2,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 2,
+      "controls": true,
+      "ended": false,
+      "elapsed": 999,
+      "targets": 3,
+      "result": 2,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 2,
+      "controls": true,
+      "ended": false,
+      "elapsed": 1000,
+      "targets": 0,
+      "result": 2,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 2,
+      "controls": true,
+      "ended": false,
+      "elapsed": 1000,
+      "targets": 1,
+      "result": 2,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 2,
+      "controls": true,
+      "ended": false,
+      "elapsed": 1000,
+      "targets": 3,
+      "result": 2,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 2,
+      "controls": true,
+      "ended": false,
+      "elapsed": 60000,
+      "targets": 0,
+      "result": 2,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 2,
+      "controls": true,
+      "ended": false,
+      "elapsed": 60000,
+      "targets": 1,
+      "result": 2,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 2,
+      "controls": true,
+      "ended": false,
+      "elapsed": 60000,
+      "targets": 3,
+      "result": 2,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 2,
+      "controls": true,
+      "ended": false,
+      "elapsed": 60001,
+      "targets": 0,
+      "result": 2,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 2,
+      "controls": true,
+      "ended": false,
+      "elapsed": 60001,
+      "targets": 1,
+      "result": 2,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 2,
+      "controls": true,
+      "ended": false,
+      "elapsed": 60001,
+      "targets": 3,
+      "result": 2,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 2,
+      "controls": true,
+      "ended": true,
+      "elapsed": 0,
+      "targets": 0,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 2,
+      "controls": true,
+      "ended": true,
+      "elapsed": 0,
+      "targets": 1,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 2,
+      "controls": true,
+      "ended": true,
+      "elapsed": 0,
+      "targets": 3,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 2,
+      "controls": true,
+      "ended": true,
+      "elapsed": 999,
+      "targets": 0,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 2,
+      "controls": true,
+      "ended": true,
+      "elapsed": 999,
+      "targets": 1,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 2,
+      "controls": true,
+      "ended": true,
+      "elapsed": 999,
+      "targets": 3,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 2,
+      "controls": true,
+      "ended": true,
+      "elapsed": 1000,
+      "targets": 0,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 2,
+      "controls": true,
+      "ended": true,
+      "elapsed": 1000,
+      "targets": 1,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 2,
+      "controls": true,
+      "ended": true,
+      "elapsed": 1000,
+      "targets": 3,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 2,
+      "controls": true,
+      "ended": true,
+      "elapsed": 60000,
+      "targets": 0,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 2,
+      "controls": true,
+      "ended": true,
+      "elapsed": 60000,
+      "targets": 1,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 2,
+      "controls": true,
+      "ended": true,
+      "elapsed": 60000,
+      "targets": 3,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 2,
+      "controls": true,
+      "ended": true,
+      "elapsed": 60001,
+      "targets": 0,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 2,
+      "controls": true,
+      "ended": true,
+      "elapsed": 60001,
+      "targets": 1,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 2,
+      "controls": true,
+      "ended": true,
+      "elapsed": 60001,
+      "targets": 3,
+      "result": 1,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 3,
+      "controls": false,
+      "ended": false,
+      "elapsed": 0,
+      "targets": 0,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 3,
+      "controls": false,
+      "ended": false,
+      "elapsed": 0,
+      "targets": 1,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 3,
+      "controls": false,
+      "ended": false,
+      "elapsed": 0,
+      "targets": 3,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 3,
+      "controls": false,
+      "ended": false,
+      "elapsed": 999,
+      "targets": 0,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 3,
+      "controls": false,
+      "ended": false,
+      "elapsed": 999,
+      "targets": 1,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 3,
+      "controls": false,
+      "ended": false,
+      "elapsed": 999,
+      "targets": 3,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 3,
+      "controls": false,
+      "ended": false,
+      "elapsed": 1000,
+      "targets": 0,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 3,
+      "controls": false,
+      "ended": false,
+      "elapsed": 1000,
+      "targets": 1,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 3,
+      "controls": false,
+      "ended": false,
+      "elapsed": 1000,
+      "targets": 3,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 3,
+      "controls": false,
+      "ended": false,
+      "elapsed": 60000,
+      "targets": 0,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 3,
+      "controls": false,
+      "ended": false,
+      "elapsed": 60000,
+      "targets": 1,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 3,
+      "controls": false,
+      "ended": false,
+      "elapsed": 60000,
+      "targets": 3,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 3,
+      "controls": false,
+      "ended": false,
+      "elapsed": 60001,
+      "targets": 0,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 3,
+      "controls": false,
+      "ended": false,
+      "elapsed": 60001,
+      "targets": 1,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 3,
+      "controls": false,
+      "ended": false,
+      "elapsed": 60001,
+      "targets": 3,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 3,
+      "controls": false,
+      "ended": true,
+      "elapsed": 0,
+      "targets": 0,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 3,
+      "controls": false,
+      "ended": true,
+      "elapsed": 0,
+      "targets": 1,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 3,
+      "controls": false,
+      "ended": true,
+      "elapsed": 0,
+      "targets": 3,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 3,
+      "controls": false,
+      "ended": true,
+      "elapsed": 999,
+      "targets": 0,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 3,
+      "controls": false,
+      "ended": true,
+      "elapsed": 999,
+      "targets": 1,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 3,
+      "controls": false,
+      "ended": true,
+      "elapsed": 999,
+      "targets": 3,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 3,
+      "controls": false,
+      "ended": true,
+      "elapsed": 1000,
+      "targets": 0,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 3,
+      "controls": false,
+      "ended": true,
+      "elapsed": 1000,
+      "targets": 1,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 3,
+      "controls": false,
+      "ended": true,
+      "elapsed": 1000,
+      "targets": 3,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 3,
+      "controls": false,
+      "ended": true,
+      "elapsed": 60000,
+      "targets": 0,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 3,
+      "controls": false,
+      "ended": true,
+      "elapsed": 60000,
+      "targets": 1,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 3,
+      "controls": false,
+      "ended": true,
+      "elapsed": 60000,
+      "targets": 3,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 3,
+      "controls": false,
+      "ended": true,
+      "elapsed": 60001,
+      "targets": 0,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 3,
+      "controls": false,
+      "ended": true,
+      "elapsed": 60001,
+      "targets": 1,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 3,
+      "controls": false,
+      "ended": true,
+      "elapsed": 60001,
+      "targets": 3,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 3,
+      "controls": true,
+      "ended": false,
+      "elapsed": 0,
+      "targets": 0,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 3,
+      "controls": true,
+      "ended": false,
+      "elapsed": 0,
+      "targets": 1,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 3,
+      "controls": true,
+      "ended": false,
+      "elapsed": 0,
+      "targets": 3,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 3,
+      "controls": true,
+      "ended": false,
+      "elapsed": 999,
+      "targets": 0,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 3,
+      "controls": true,
+      "ended": false,
+      "elapsed": 999,
+      "targets": 1,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 3,
+      "controls": true,
+      "ended": false,
+      "elapsed": 999,
+      "targets": 3,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 3,
+      "controls": true,
+      "ended": false,
+      "elapsed": 1000,
+      "targets": 0,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 3,
+      "controls": true,
+      "ended": false,
+      "elapsed": 1000,
+      "targets": 1,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 3,
+      "controls": true,
+      "ended": false,
+      "elapsed": 1000,
+      "targets": 3,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 3,
+      "controls": true,
+      "ended": false,
+      "elapsed": 60000,
+      "targets": 0,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 3,
+      "controls": true,
+      "ended": false,
+      "elapsed": 60000,
+      "targets": 1,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 3,
+      "controls": true,
+      "ended": false,
+      "elapsed": 60000,
+      "targets": 3,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 3,
+      "controls": true,
+      "ended": false,
+      "elapsed": 60001,
+      "targets": 0,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 3,
+      "controls": true,
+      "ended": false,
+      "elapsed": 60001,
+      "targets": 1,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 3,
+      "controls": true,
+      "ended": false,
+      "elapsed": 60001,
+      "targets": 3,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [],
+      "queried": false
+    },
+    {
+      "stage": 3,
+      "controls": true,
+      "ended": true,
+      "elapsed": 0,
+      "targets": 0,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [
+        0
+      ],
+      "queried": false
+    },
+    {
+      "stage": 3,
+      "controls": true,
+      "ended": true,
+      "elapsed": 0,
+      "targets": 1,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [
+        0
+      ],
+      "queried": false
+    },
+    {
+      "stage": 3,
+      "controls": true,
+      "ended": true,
+      "elapsed": 0,
+      "targets": 3,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [
+        0
+      ],
+      "queried": false
+    },
+    {
+      "stage": 3,
+      "controls": true,
+      "ended": true,
+      "elapsed": 999,
+      "targets": 0,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [
+        0
+      ],
+      "queried": false
+    },
+    {
+      "stage": 3,
+      "controls": true,
+      "ended": true,
+      "elapsed": 999,
+      "targets": 1,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [
+        0
+      ],
+      "queried": false
+    },
+    {
+      "stage": 3,
+      "controls": true,
+      "ended": true,
+      "elapsed": 999,
+      "targets": 3,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [
+        0
+      ],
+      "queried": false
+    },
+    {
+      "stage": 3,
+      "controls": true,
+      "ended": true,
+      "elapsed": 1000,
+      "targets": 0,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [
+        0
+      ],
+      "queried": false
+    },
+    {
+      "stage": 3,
+      "controls": true,
+      "ended": true,
+      "elapsed": 1000,
+      "targets": 1,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [
+        0
+      ],
+      "queried": false
+    },
+    {
+      "stage": 3,
+      "controls": true,
+      "ended": true,
+      "elapsed": 1000,
+      "targets": 3,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [
+        0
+      ],
+      "queried": false
+    },
+    {
+      "stage": 3,
+      "controls": true,
+      "ended": true,
+      "elapsed": 60000,
+      "targets": 0,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [
+        0
+      ],
+      "queried": false
+    },
+    {
+      "stage": 3,
+      "controls": true,
+      "ended": true,
+      "elapsed": 60000,
+      "targets": 1,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [
+        0
+      ],
+      "queried": false
+    },
+    {
+      "stage": 3,
+      "controls": true,
+      "ended": true,
+      "elapsed": 60000,
+      "targets": 3,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [
+        0
+      ],
+      "queried": false
+    },
+    {
+      "stage": 3,
+      "controls": true,
+      "ended": true,
+      "elapsed": 60001,
+      "targets": 0,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [
+        0
+      ],
+      "queried": false
+    },
+    {
+      "stage": 3,
+      "controls": true,
+      "ended": true,
+      "elapsed": 60001,
+      "targets": 1,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [
+        0
+      ],
+      "queried": false
+    },
+    {
+      "stage": 3,
+      "controls": true,
+      "ended": true,
+      "elapsed": 60001,
+      "targets": 3,
+      "result": 3,
+      "position": [
+        321,
+        230,
+        0
+      ],
+      "created": [],
+      "destroyed": [
+        0
+      ],
+      "queried": false
+    }
+  ],
+  "bubble": {
+    "contacts": [
+      {
+        "controls": false,
+        "stage": 0,
+        "stuck": false,
+        "hp": 0,
+        "result": 0,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 0,
+        "stuck": false,
+        "hp": 100,
+        "result": 0,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 0,
+        "stuck": false,
+        "hp": 900,
+        "result": 0,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 0,
+        "stuck": true,
+        "hp": 0,
+        "result": 0,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 0,
+        "stuck": true,
+        "hp": 100,
+        "result": 0,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 0,
+        "stuck": true,
+        "hp": 900,
+        "result": 0,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 1,
+        "stuck": false,
+        "hp": 0,
+        "result": 1,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 1,
+        "stuck": false,
+        "hp": 100,
+        "result": 1,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 1,
+        "stuck": false,
+        "hp": 900,
+        "result": 1,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 1,
+        "stuck": true,
+        "hp": 0,
+        "result": 1,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 1,
+        "stuck": true,
+        "hp": 100,
+        "result": 1,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 1,
+        "stuck": true,
+        "hp": 900,
+        "result": 1,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 2,
+        "stuck": false,
+        "hp": 0,
+        "result": 2,
+        "calls": [
+          {
+            "kind": "hp",
+            "arguments": [
+              0,
+              0
+            ]
+          }
+        ]
+      },
+      {
+        "controls": false,
+        "stage": 2,
+        "stuck": false,
+        "hp": 100,
+        "result": 2,
+        "calls": [
+          {
+            "kind": "hp",
+            "arguments": [
+              0,
+              0
+            ]
+          }
+        ]
+      },
+      {
+        "controls": false,
+        "stage": 2,
+        "stuck": false,
+        "hp": 900,
+        "result": 2,
+        "calls": [
+          {
+            "kind": "hp",
+            "arguments": [
+              600,
+              0
+            ]
+          }
+        ]
+      },
+      {
+        "controls": false,
+        "stage": 2,
+        "stuck": true,
+        "hp": 0,
+        "result": 2,
+        "calls": [
+          {
+            "kind": "hp",
+            "arguments": [
+              0,
+              0
+            ]
+          }
+        ]
+      },
+      {
+        "controls": false,
+        "stage": 2,
+        "stuck": true,
+        "hp": 100,
+        "result": 2,
+        "calls": [
+          {
+            "kind": "hp",
+            "arguments": [
+              0,
+              0
+            ]
+          }
+        ]
+      },
+      {
+        "controls": false,
+        "stage": 2,
+        "stuck": true,
+        "hp": 900,
+        "result": 2,
+        "calls": [
+          {
+            "kind": "hp",
+            "arguments": [
+              600,
+              0
+            ]
+          }
+        ]
+      },
+      {
+        "controls": false,
+        "stage": 3,
+        "stuck": false,
+        "hp": 0,
+        "result": 0,
+        "calls": [
+          {
+            "kind": "detach",
+            "argument": 0
+          },
+          {
+            "kind": "sound",
+            "tag": "WATER_CREAT"
+          }
+        ]
+      },
+      {
+        "controls": false,
+        "stage": 3,
+        "stuck": false,
+        "hp": 100,
+        "result": 0,
+        "calls": [
+          {
+            "kind": "detach",
+            "argument": 0
+          },
+          {
+            "kind": "sound",
+            "tag": "WATER_CREAT"
+          }
+        ]
+      },
+      {
+        "controls": false,
+        "stage": 3,
+        "stuck": false,
+        "hp": 900,
+        "result": 0,
+        "calls": [
+          {
+            "kind": "detach",
+            "argument": 0
+          },
+          {
+            "kind": "sound",
+            "tag": "WATER_CREAT"
+          }
+        ]
+      },
+      {
+        "controls": false,
+        "stage": 3,
+        "stuck": true,
+        "hp": 0,
+        "result": 0,
+        "calls": [
+          {
+            "kind": "detach",
+            "argument": 0
+          },
+          {
+            "kind": "sound",
+            "tag": "WATER_CREAT"
+          }
+        ]
+      },
+      {
+        "controls": false,
+        "stage": 3,
+        "stuck": true,
+        "hp": 100,
+        "result": 0,
+        "calls": [
+          {
+            "kind": "detach",
+            "argument": 0
+          },
+          {
+            "kind": "sound",
+            "tag": "WATER_CREAT"
+          }
+        ]
+      },
+      {
+        "controls": false,
+        "stage": 3,
+        "stuck": true,
+        "hp": 900,
+        "result": 0,
+        "calls": [
+          {
+            "kind": "detach",
+            "argument": 0
+          },
+          {
+            "kind": "sound",
+            "tag": "WATER_CREAT"
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 0,
+        "stuck": false,
+        "hp": 0,
+        "result": 0,
+        "calls": []
+      },
+      {
+        "controls": true,
+        "stage": 0,
+        "stuck": false,
+        "hp": 100,
+        "result": 0,
+        "calls": []
+      },
+      {
+        "controls": true,
+        "stage": 0,
+        "stuck": false,
+        "hp": 900,
+        "result": 0,
+        "calls": []
+      },
+      {
+        "controls": true,
+        "stage": 0,
+        "stuck": true,
+        "hp": 0,
+        "result": 0,
+        "calls": []
+      },
+      {
+        "controls": true,
+        "stage": 0,
+        "stuck": true,
+        "hp": 100,
+        "result": 0,
+        "calls": []
+      },
+      {
+        "controls": true,
+        "stage": 0,
+        "stuck": true,
+        "hp": 900,
+        "result": 0,
+        "calls": []
+      },
+      {
+        "controls": true,
+        "stage": 1,
+        "stuck": false,
+        "hp": 0,
+        "result": 1,
+        "calls": []
+      },
+      {
+        "controls": true,
+        "stage": 1,
+        "stuck": false,
+        "hp": 100,
+        "result": 1,
+        "calls": []
+      },
+      {
+        "controls": true,
+        "stage": 1,
+        "stuck": false,
+        "hp": 900,
+        "result": 1,
+        "calls": []
+      },
+      {
+        "controls": true,
+        "stage": 1,
+        "stuck": true,
+        "hp": 0,
+        "result": 1,
+        "calls": []
+      },
+      {
+        "controls": true,
+        "stage": 1,
+        "stuck": true,
+        "hp": 100,
+        "result": 1,
+        "calls": []
+      },
+      {
+        "controls": true,
+        "stage": 1,
+        "stuck": true,
+        "hp": 900,
+        "result": 1,
+        "calls": []
+      },
+      {
+        "controls": true,
+        "stage": 2,
+        "stuck": false,
+        "hp": 0,
+        "result": 2,
+        "calls": [
+          {
+            "kind": "hp",
+            "arguments": [
+              0,
+              0
+            ]
+          },
+          {
+            "kind": "report",
+            "arguments": [
+              300,
+              300,
+              1,
+              0,
+              0
+            ]
+          },
+          {
+            "kind": "state",
+            "state": 4,
+            "arguments": [
+              4,
+              2,
+              1,
+              0,
+              0
+            ],
+            "options": [
+              3,
+              1,
+              0
+            ]
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 2,
+        "stuck": false,
+        "hp": 100,
+        "result": 2,
+        "calls": [
+          {
+            "kind": "hp",
+            "arguments": [
+              0,
+              0
+            ]
+          },
+          {
+            "kind": "report",
+            "arguments": [
+              300,
+              300,
+              1,
+              0,
+              0
+            ]
+          },
+          {
+            "kind": "state",
+            "state": 4,
+            "arguments": [
+              4,
+              2,
+              1,
+              0,
+              0
+            ],
+            "options": [
+              3,
+              1,
+              0
+            ]
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 2,
+        "stuck": false,
+        "hp": 900,
+        "result": 2,
+        "calls": [
+          {
+            "kind": "hp",
+            "arguments": [
+              600,
+              0
+            ]
+          },
+          {
+            "kind": "report",
+            "arguments": [
+              300,
+              300,
+              1,
+              0,
+              0
+            ]
+          },
+          {
+            "kind": "state",
+            "state": 4,
+            "arguments": [
+              4,
+              2,
+              1,
+              0,
+              0
+            ],
+            "options": [
+              3,
+              1,
+              0
+            ]
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 2,
+        "stuck": true,
+        "hp": 0,
+        "result": 2,
+        "calls": [
+          {
+            "kind": "hp",
+            "arguments": [
+              0,
+              0
+            ]
+          },
+          {
+            "kind": "report",
+            "arguments": [
+              300,
+              300,
+              1,
+              0,
+              0
+            ]
+          },
+          {
+            "kind": "state",
+            "state": 4,
+            "arguments": [
+              4,
+              2,
+              1,
+              0,
+              0
+            ],
+            "options": [
+              3,
+              1,
+              0
+            ]
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 2,
+        "stuck": true,
+        "hp": 100,
+        "result": 2,
+        "calls": [
+          {
+            "kind": "hp",
+            "arguments": [
+              0,
+              0
+            ]
+          },
+          {
+            "kind": "report",
+            "arguments": [
+              300,
+              300,
+              1,
+              0,
+              0
+            ]
+          },
+          {
+            "kind": "state",
+            "state": 4,
+            "arguments": [
+              4,
+              2,
+              1,
+              0,
+              0
+            ],
+            "options": [
+              3,
+              1,
+              0
+            ]
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 2,
+        "stuck": true,
+        "hp": 900,
+        "result": 2,
+        "calls": [
+          {
+            "kind": "hp",
+            "arguments": [
+              600,
+              0
+            ]
+          },
+          {
+            "kind": "report",
+            "arguments": [
+              300,
+              300,
+              1,
+              0,
+              0
+            ]
+          },
+          {
+            "kind": "state",
+            "state": 4,
+            "arguments": [
+              4,
+              2,
+              1,
+              0,
+              0
+            ],
+            "options": [
+              3,
+              1,
+              0
+            ]
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 3,
+        "stuck": false,
+        "hp": 0,
+        "result": 0,
+        "calls": [
+          {
+            "kind": "state",
+            "state": 9,
+            "arguments": [],
+            "options": [
+              3,
+              1,
+              0
+            ]
+          },
+          {
+            "kind": "position",
+            "arguments": [
+              425,
+              276,
+              10
+            ]
+          },
+          {
+            "kind": "detach",
+            "argument": 0
+          },
+          {
+            "kind": "sound",
+            "tag": "WATER_CREAT"
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 3,
+        "stuck": false,
+        "hp": 100,
+        "result": 0,
+        "calls": [
+          {
+            "kind": "state",
+            "state": 9,
+            "arguments": [],
+            "options": [
+              3,
+              1,
+              0
+            ]
+          },
+          {
+            "kind": "position",
+            "arguments": [
+              425,
+              276,
+              10
+            ]
+          },
+          {
+            "kind": "detach",
+            "argument": 0
+          },
+          {
+            "kind": "sound",
+            "tag": "WATER_CREAT"
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 3,
+        "stuck": false,
+        "hp": 900,
+        "result": 0,
+        "calls": [
+          {
+            "kind": "state",
+            "state": 9,
+            "arguments": [],
+            "options": [
+              3,
+              1,
+              0
+            ]
+          },
+          {
+            "kind": "position",
+            "arguments": [
+              425,
+              276,
+              10
+            ]
+          },
+          {
+            "kind": "detach",
+            "argument": 0
+          },
+          {
+            "kind": "sound",
+            "tag": "WATER_CREAT"
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 3,
+        "stuck": true,
+        "hp": 0,
+        "result": 0,
+        "calls": [
+          {
+            "kind": "state",
+            "state": 9,
+            "arguments": [],
+            "options": [
+              3,
+              1,
+              0
+            ]
+          },
+          {
+            "kind": "position",
+            "arguments": [
+              425,
+              276,
+              10
+            ]
+          },
+          {
+            "kind": "detach",
+            "argument": 0
+          },
+          {
+            "kind": "sound",
+            "tag": "WATER_CREAT"
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 3,
+        "stuck": true,
+        "hp": 100,
+        "result": 0,
+        "calls": [
+          {
+            "kind": "state",
+            "state": 9,
+            "arguments": [],
+            "options": [
+              3,
+              1,
+              0
+            ]
+          },
+          {
+            "kind": "position",
+            "arguments": [
+              425,
+              276,
+              10
+            ]
+          },
+          {
+            "kind": "detach",
+            "argument": 0
+          },
+          {
+            "kind": "sound",
+            "tag": "WATER_CREAT"
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 3,
+        "stuck": true,
+        "hp": 900,
+        "result": 0,
+        "calls": [
+          {
+            "kind": "state",
+            "state": 9,
+            "arguments": [],
+            "options": [
+              3,
+              1,
+              0
+            ]
+          },
+          {
+            "kind": "position",
+            "arguments": [
+              425,
+              276,
+              10
+            ]
+          },
+          {
+            "kind": "detach",
+            "argument": 0
+          },
+          {
+            "kind": "sound",
+            "tag": "WATER_CREAT"
+          }
+        ]
+      }
+    ],
+    "frames": [
+      {
+        "controls": false,
+        "stage": 0,
+        "ended": false,
+        "elapsed": 0,
+        "target": false,
+        "result": 0,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 0,
+        "ended": false,
+        "elapsed": 0,
+        "target": true,
+        "result": 0,
+        "calls": [
+          {
+            "kind": "position",
+            "arguments": [
+              425,
+              276,
+              10
+            ]
+          }
+        ]
+      },
+      {
+        "controls": false,
+        "stage": 0,
+        "ended": false,
+        "elapsed": 1999,
+        "target": false,
+        "result": 0,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 0,
+        "ended": false,
+        "elapsed": 1999,
+        "target": true,
+        "result": 0,
+        "calls": [
+          {
+            "kind": "position",
+            "arguments": [
+              425,
+              276,
+              10
+            ]
+          }
+        ]
+      },
+      {
+        "controls": false,
+        "stage": 0,
+        "ended": false,
+        "elapsed": 2000,
+        "target": false,
+        "result": 0,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 0,
+        "ended": false,
+        "elapsed": 2000,
+        "target": true,
+        "result": 0,
+        "calls": [
+          {
+            "kind": "position",
+            "arguments": [
+              425,
+              276,
+              10
+            ]
+          }
+        ]
+      },
+      {
+        "controls": false,
+        "stage": 0,
+        "ended": false,
+        "elapsed": 2001,
+        "target": false,
+        "result": 0,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 0,
+        "ended": false,
+        "elapsed": 2001,
+        "target": true,
+        "result": 0,
+        "calls": [
+          {
+            "kind": "position",
+            "arguments": [
+              425,
+              276,
+              10
+            ]
+          }
+        ]
+      },
+      {
+        "controls": false,
+        "stage": 0,
+        "ended": false,
+        "elapsed": 6999,
+        "target": false,
+        "result": 0,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 0,
+        "ended": false,
+        "elapsed": 6999,
+        "target": true,
+        "result": 0,
+        "calls": [
+          {
+            "kind": "position",
+            "arguments": [
+              425,
+              276,
+              10
+            ]
+          }
+        ]
+      },
+      {
+        "controls": false,
+        "stage": 0,
+        "ended": false,
+        "elapsed": 7000,
+        "target": false,
+        "result": 0,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 0,
+        "ended": false,
+        "elapsed": 7000,
+        "target": true,
+        "result": 0,
+        "calls": [
+          {
+            "kind": "position",
+            "arguments": [
+              425,
+              276,
+              10
+            ]
+          }
+        ]
+      },
+      {
+        "controls": false,
+        "stage": 0,
+        "ended": false,
+        "elapsed": 7001,
+        "target": false,
+        "result": 0,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 0,
+        "ended": false,
+        "elapsed": 7001,
+        "target": true,
+        "result": 0,
+        "calls": [
+          {
+            "kind": "position",
+            "arguments": [
+              425,
+              276,
+              10
+            ]
+          }
+        ]
+      },
+      {
+        "controls": false,
+        "stage": 0,
+        "ended": true,
+        "elapsed": 0,
+        "target": false,
+        "result": 1,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 0,
+        "ended": true,
+        "elapsed": 0,
+        "target": true,
+        "result": 1,
+        "calls": [
+          {
+            "kind": "position",
+            "arguments": [
+              425,
+              276,
+              10
+            ]
+          }
+        ]
+      },
+      {
+        "controls": false,
+        "stage": 0,
+        "ended": true,
+        "elapsed": 1999,
+        "target": false,
+        "result": 1,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 0,
+        "ended": true,
+        "elapsed": 1999,
+        "target": true,
+        "result": 1,
+        "calls": [
+          {
+            "kind": "position",
+            "arguments": [
+              425,
+              276,
+              10
+            ]
+          }
+        ]
+      },
+      {
+        "controls": false,
+        "stage": 0,
+        "ended": true,
+        "elapsed": 2000,
+        "target": false,
+        "result": 1,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 0,
+        "ended": true,
+        "elapsed": 2000,
+        "target": true,
+        "result": 1,
+        "calls": [
+          {
+            "kind": "position",
+            "arguments": [
+              425,
+              276,
+              10
+            ]
+          }
+        ]
+      },
+      {
+        "controls": false,
+        "stage": 0,
+        "ended": true,
+        "elapsed": 2001,
+        "target": false,
+        "result": 1,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 0,
+        "ended": true,
+        "elapsed": 2001,
+        "target": true,
+        "result": 1,
+        "calls": [
+          {
+            "kind": "position",
+            "arguments": [
+              425,
+              276,
+              10
+            ]
+          }
+        ]
+      },
+      {
+        "controls": false,
+        "stage": 0,
+        "ended": true,
+        "elapsed": 6999,
+        "target": false,
+        "result": 1,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 0,
+        "ended": true,
+        "elapsed": 6999,
+        "target": true,
+        "result": 1,
+        "calls": [
+          {
+            "kind": "position",
+            "arguments": [
+              425,
+              276,
+              10
+            ]
+          }
+        ]
+      },
+      {
+        "controls": false,
+        "stage": 0,
+        "ended": true,
+        "elapsed": 7000,
+        "target": false,
+        "result": 1,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 0,
+        "ended": true,
+        "elapsed": 7000,
+        "target": true,
+        "result": 1,
+        "calls": [
+          {
+            "kind": "position",
+            "arguments": [
+              425,
+              276,
+              10
+            ]
+          }
+        ]
+      },
+      {
+        "controls": false,
+        "stage": 0,
+        "ended": true,
+        "elapsed": 7001,
+        "target": false,
+        "result": 1,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 0,
+        "ended": true,
+        "elapsed": 7001,
+        "target": true,
+        "result": 1,
+        "calls": [
+          {
+            "kind": "position",
+            "arguments": [
+              425,
+              276,
+              10
+            ]
+          }
+        ]
+      },
+      {
+        "controls": false,
+        "stage": 1,
+        "ended": false,
+        "elapsed": 0,
+        "target": false,
+        "result": 1,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 1,
+        "ended": false,
+        "elapsed": 0,
+        "target": true,
+        "result": 1,
+        "calls": [
+          {
+            "kind": "position",
+            "arguments": [
+              425,
+              276,
+              10
+            ]
+          }
+        ]
+      },
+      {
+        "controls": false,
+        "stage": 1,
+        "ended": false,
+        "elapsed": 1999,
+        "target": false,
+        "result": 1,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 1,
+        "ended": false,
+        "elapsed": 1999,
+        "target": true,
+        "result": 1,
+        "calls": [
+          {
+            "kind": "position",
+            "arguments": [
+              425,
+              276,
+              10
+            ]
+          }
+        ]
+      },
+      {
+        "controls": false,
+        "stage": 1,
+        "ended": false,
+        "elapsed": 2000,
+        "target": false,
+        "result": 1,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 1,
+        "ended": false,
+        "elapsed": 2000,
+        "target": true,
+        "result": 1,
+        "calls": [
+          {
+            "kind": "position",
+            "arguments": [
+              425,
+              276,
+              10
+            ]
+          }
+        ]
+      },
+      {
+        "controls": false,
+        "stage": 1,
+        "ended": false,
+        "elapsed": 2001,
+        "target": false,
+        "result": 1,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 1,
+        "ended": false,
+        "elapsed": 2001,
+        "target": true,
+        "result": 1,
+        "calls": [
+          {
+            "kind": "position",
+            "arguments": [
+              425,
+              276,
+              10
+            ]
+          }
+        ]
+      },
+      {
+        "controls": false,
+        "stage": 1,
+        "ended": false,
+        "elapsed": 6999,
+        "target": false,
+        "result": 1,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 1,
+        "ended": false,
+        "elapsed": 6999,
+        "target": true,
+        "result": 1,
+        "calls": [
+          {
+            "kind": "position",
+            "arguments": [
+              425,
+              276,
+              10
+            ]
+          }
+        ]
+      },
+      {
+        "controls": false,
+        "stage": 1,
+        "ended": false,
+        "elapsed": 7000,
+        "target": false,
+        "result": 2,
+        "calls": [
+          {
+            "kind": "sound",
+            "tag": "WATER_DESTROY"
+          }
+        ]
+      },
+      {
+        "controls": false,
+        "stage": 1,
+        "ended": false,
+        "elapsed": 7000,
+        "target": true,
+        "result": 2,
+        "calls": [
+          {
+            "kind": "sound",
+            "tag": "WATER_DESTROY"
+          },
+          {
+            "kind": "position",
+            "arguments": [
+              425,
+              276,
+              10
+            ]
+          }
+        ]
+      },
+      {
+        "controls": false,
+        "stage": 1,
+        "ended": false,
+        "elapsed": 7001,
+        "target": false,
+        "result": 2,
+        "calls": [
+          {
+            "kind": "sound",
+            "tag": "WATER_DESTROY"
+          }
+        ]
+      },
+      {
+        "controls": false,
+        "stage": 1,
+        "ended": false,
+        "elapsed": 7001,
+        "target": true,
+        "result": 2,
+        "calls": [
+          {
+            "kind": "sound",
+            "tag": "WATER_DESTROY"
+          },
+          {
+            "kind": "position",
+            "arguments": [
+              425,
+              276,
+              10
+            ]
+          }
+        ]
+      },
+      {
+        "controls": false,
+        "stage": 1,
+        "ended": true,
+        "elapsed": 0,
+        "target": false,
+        "result": 1,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 1,
+        "ended": true,
+        "elapsed": 0,
+        "target": true,
+        "result": 1,
+        "calls": [
+          {
+            "kind": "position",
+            "arguments": [
+              425,
+              276,
+              10
+            ]
+          }
+        ]
+      },
+      {
+        "controls": false,
+        "stage": 1,
+        "ended": true,
+        "elapsed": 1999,
+        "target": false,
+        "result": 1,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 1,
+        "ended": true,
+        "elapsed": 1999,
+        "target": true,
+        "result": 1,
+        "calls": [
+          {
+            "kind": "position",
+            "arguments": [
+              425,
+              276,
+              10
+            ]
+          }
+        ]
+      },
+      {
+        "controls": false,
+        "stage": 1,
+        "ended": true,
+        "elapsed": 2000,
+        "target": false,
+        "result": 1,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 1,
+        "ended": true,
+        "elapsed": 2000,
+        "target": true,
+        "result": 1,
+        "calls": [
+          {
+            "kind": "position",
+            "arguments": [
+              425,
+              276,
+              10
+            ]
+          }
+        ]
+      },
+      {
+        "controls": false,
+        "stage": 1,
+        "ended": true,
+        "elapsed": 2001,
+        "target": false,
+        "result": 1,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 1,
+        "ended": true,
+        "elapsed": 2001,
+        "target": true,
+        "result": 1,
+        "calls": [
+          {
+            "kind": "position",
+            "arguments": [
+              425,
+              276,
+              10
+            ]
+          }
+        ]
+      },
+      {
+        "controls": false,
+        "stage": 1,
+        "ended": true,
+        "elapsed": 6999,
+        "target": false,
+        "result": 1,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 1,
+        "ended": true,
+        "elapsed": 6999,
+        "target": true,
+        "result": 1,
+        "calls": [
+          {
+            "kind": "position",
+            "arguments": [
+              425,
+              276,
+              10
+            ]
+          }
+        ]
+      },
+      {
+        "controls": false,
+        "stage": 1,
+        "ended": true,
+        "elapsed": 7000,
+        "target": false,
+        "result": 2,
+        "calls": [
+          {
+            "kind": "sound",
+            "tag": "WATER_DESTROY"
+          }
+        ]
+      },
+      {
+        "controls": false,
+        "stage": 1,
+        "ended": true,
+        "elapsed": 7000,
+        "target": true,
+        "result": 2,
+        "calls": [
+          {
+            "kind": "sound",
+            "tag": "WATER_DESTROY"
+          },
+          {
+            "kind": "position",
+            "arguments": [
+              425,
+              276,
+              10
+            ]
+          }
+        ]
+      },
+      {
+        "controls": false,
+        "stage": 1,
+        "ended": true,
+        "elapsed": 7001,
+        "target": false,
+        "result": 2,
+        "calls": [
+          {
+            "kind": "sound",
+            "tag": "WATER_DESTROY"
+          }
+        ]
+      },
+      {
+        "controls": false,
+        "stage": 1,
+        "ended": true,
+        "elapsed": 7001,
+        "target": true,
+        "result": 2,
+        "calls": [
+          {
+            "kind": "sound",
+            "tag": "WATER_DESTROY"
+          },
+          {
+            "kind": "position",
+            "arguments": [
+              425,
+              276,
+              10
+            ]
+          }
+        ]
+      },
+      {
+        "controls": false,
+        "stage": 2,
+        "ended": false,
+        "elapsed": 0,
+        "target": false,
+        "result": 2,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 2,
+        "ended": false,
+        "elapsed": 0,
+        "target": true,
+        "result": 2,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 2,
+        "ended": false,
+        "elapsed": 1999,
+        "target": false,
+        "result": 2,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 2,
+        "ended": false,
+        "elapsed": 1999,
+        "target": true,
+        "result": 2,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 2,
+        "ended": false,
+        "elapsed": 2000,
+        "target": false,
+        "result": 2,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 2,
+        "ended": false,
+        "elapsed": 2000,
+        "target": true,
+        "result": 2,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 2,
+        "ended": false,
+        "elapsed": 2001,
+        "target": false,
+        "result": 2,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 2,
+        "ended": false,
+        "elapsed": 2001,
+        "target": true,
+        "result": 2,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 2,
+        "ended": false,
+        "elapsed": 6999,
+        "target": false,
+        "result": 2,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 2,
+        "ended": false,
+        "elapsed": 6999,
+        "target": true,
+        "result": 2,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 2,
+        "ended": false,
+        "elapsed": 7000,
+        "target": false,
+        "result": 2,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 2,
+        "ended": false,
+        "elapsed": 7000,
+        "target": true,
+        "result": 2,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 2,
+        "ended": false,
+        "elapsed": 7001,
+        "target": false,
+        "result": 2,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 2,
+        "ended": false,
+        "elapsed": 7001,
+        "target": true,
+        "result": 2,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 2,
+        "ended": true,
+        "elapsed": 0,
+        "target": false,
+        "result": 2,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 2,
+        "ended": true,
+        "elapsed": 0,
+        "target": true,
+        "result": 2,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 2,
+        "ended": true,
+        "elapsed": 1999,
+        "target": false,
+        "result": 2,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 2,
+        "ended": true,
+        "elapsed": 1999,
+        "target": true,
+        "result": 2,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 2,
+        "ended": true,
+        "elapsed": 2000,
+        "target": false,
+        "result": 2,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 2,
+        "ended": true,
+        "elapsed": 2000,
+        "target": true,
+        "result": 2,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 2,
+        "ended": true,
+        "elapsed": 2001,
+        "target": false,
+        "result": 2,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 2,
+        "ended": true,
+        "elapsed": 2001,
+        "target": true,
+        "result": 2,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 2,
+        "ended": true,
+        "elapsed": 6999,
+        "target": false,
+        "result": 2,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 2,
+        "ended": true,
+        "elapsed": 6999,
+        "target": true,
+        "result": 2,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 2,
+        "ended": true,
+        "elapsed": 7000,
+        "target": false,
+        "result": 2,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 2,
+        "ended": true,
+        "elapsed": 7000,
+        "target": true,
+        "result": 2,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 2,
+        "ended": true,
+        "elapsed": 7001,
+        "target": false,
+        "result": 2,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 2,
+        "ended": true,
+        "elapsed": 7001,
+        "target": true,
+        "result": 2,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 3,
+        "ended": false,
+        "elapsed": 0,
+        "target": false,
+        "result": 3,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 3,
+        "ended": false,
+        "elapsed": 0,
+        "target": true,
+        "result": 3,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 3,
+        "ended": false,
+        "elapsed": 1999,
+        "target": false,
+        "result": 3,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 3,
+        "ended": false,
+        "elapsed": 1999,
+        "target": true,
+        "result": 3,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 3,
+        "ended": false,
+        "elapsed": 2000,
+        "target": false,
+        "result": 3,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 3,
+        "ended": false,
+        "elapsed": 2000,
+        "target": true,
+        "result": 3,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 3,
+        "ended": false,
+        "elapsed": 2001,
+        "target": false,
+        "result": 3,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 3,
+        "ended": false,
+        "elapsed": 2001,
+        "target": true,
+        "result": 3,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 3,
+        "ended": false,
+        "elapsed": 6999,
+        "target": false,
+        "result": 3,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 3,
+        "ended": false,
+        "elapsed": 6999,
+        "target": true,
+        "result": 3,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 3,
+        "ended": false,
+        "elapsed": 7000,
+        "target": false,
+        "result": 3,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 3,
+        "ended": false,
+        "elapsed": 7000,
+        "target": true,
+        "result": 3,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 3,
+        "ended": false,
+        "elapsed": 7001,
+        "target": false,
+        "result": 3,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 3,
+        "ended": false,
+        "elapsed": 7001,
+        "target": true,
+        "result": 3,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 3,
+        "ended": true,
+        "elapsed": 0,
+        "target": false,
+        "result": 3,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 3,
+        "ended": true,
+        "elapsed": 0,
+        "target": true,
+        "result": 3,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 3,
+        "ended": true,
+        "elapsed": 1999,
+        "target": false,
+        "result": 3,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 3,
+        "ended": true,
+        "elapsed": 1999,
+        "target": true,
+        "result": 3,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 3,
+        "ended": true,
+        "elapsed": 2000,
+        "target": false,
+        "result": 3,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 3,
+        "ended": true,
+        "elapsed": 2000,
+        "target": true,
+        "result": 3,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 3,
+        "ended": true,
+        "elapsed": 2001,
+        "target": false,
+        "result": 3,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 3,
+        "ended": true,
+        "elapsed": 2001,
+        "target": true,
+        "result": 3,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 3,
+        "ended": true,
+        "elapsed": 6999,
+        "target": false,
+        "result": 3,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 3,
+        "ended": true,
+        "elapsed": 6999,
+        "target": true,
+        "result": 3,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 3,
+        "ended": true,
+        "elapsed": 7000,
+        "target": false,
+        "result": 3,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 3,
+        "ended": true,
+        "elapsed": 7000,
+        "target": true,
+        "result": 3,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 3,
+        "ended": true,
+        "elapsed": 7001,
+        "target": false,
+        "result": 3,
+        "calls": []
+      },
+      {
+        "controls": false,
+        "stage": 3,
+        "ended": true,
+        "elapsed": 7001,
+        "target": true,
+        "result": 3,
+        "calls": []
+      },
+      {
+        "controls": true,
+        "stage": 0,
+        "ended": false,
+        "elapsed": 0,
+        "target": false,
+        "result": 0,
+        "calls": []
+      },
+      {
+        "controls": true,
+        "stage": 0,
+        "ended": false,
+        "elapsed": 0,
+        "target": true,
+        "result": 0,
+        "calls": [
+          {
+            "kind": "position",
+            "arguments": [
+              425,
+              276,
+              10
+            ]
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 0,
+        "ended": false,
+        "elapsed": 1999,
+        "target": false,
+        "result": 0,
+        "calls": []
+      },
+      {
+        "controls": true,
+        "stage": 0,
+        "ended": false,
+        "elapsed": 1999,
+        "target": true,
+        "result": 0,
+        "calls": [
+          {
+            "kind": "position",
+            "arguments": [
+              425,
+              276,
+              10
+            ]
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 0,
+        "ended": false,
+        "elapsed": 2000,
+        "target": false,
+        "result": 0,
+        "calls": []
+      },
+      {
+        "controls": true,
+        "stage": 0,
+        "ended": false,
+        "elapsed": 2000,
+        "target": true,
+        "result": 0,
+        "calls": [
+          {
+            "kind": "position",
+            "arguments": [
+              425,
+              276,
+              10
+            ]
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 0,
+        "ended": false,
+        "elapsed": 2001,
+        "target": false,
+        "result": 0,
+        "calls": []
+      },
+      {
+        "controls": true,
+        "stage": 0,
+        "ended": false,
+        "elapsed": 2001,
+        "target": true,
+        "result": 0,
+        "calls": [
+          {
+            "kind": "position",
+            "arguments": [
+              425,
+              276,
+              10
+            ]
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 0,
+        "ended": false,
+        "elapsed": 6999,
+        "target": false,
+        "result": 0,
+        "calls": []
+      },
+      {
+        "controls": true,
+        "stage": 0,
+        "ended": false,
+        "elapsed": 6999,
+        "target": true,
+        "result": 0,
+        "calls": [
+          {
+            "kind": "position",
+            "arguments": [
+              425,
+              276,
+              10
+            ]
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 0,
+        "ended": false,
+        "elapsed": 7000,
+        "target": false,
+        "result": 0,
+        "calls": []
+      },
+      {
+        "controls": true,
+        "stage": 0,
+        "ended": false,
+        "elapsed": 7000,
+        "target": true,
+        "result": 0,
+        "calls": [
+          {
+            "kind": "position",
+            "arguments": [
+              425,
+              276,
+              10
+            ]
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 0,
+        "ended": false,
+        "elapsed": 7001,
+        "target": false,
+        "result": 0,
+        "calls": []
+      },
+      {
+        "controls": true,
+        "stage": 0,
+        "ended": false,
+        "elapsed": 7001,
+        "target": true,
+        "result": 0,
+        "calls": [
+          {
+            "kind": "position",
+            "arguments": [
+              425,
+              276,
+              10
+            ]
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 0,
+        "ended": true,
+        "elapsed": 0,
+        "target": false,
+        "result": 1,
+        "calls": []
+      },
+      {
+        "controls": true,
+        "stage": 0,
+        "ended": true,
+        "elapsed": 0,
+        "target": true,
+        "result": 1,
+        "calls": [
+          {
+            "kind": "position",
+            "arguments": [
+              425,
+              276,
+              10
+            ]
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 0,
+        "ended": true,
+        "elapsed": 1999,
+        "target": false,
+        "result": 1,
+        "calls": []
+      },
+      {
+        "controls": true,
+        "stage": 0,
+        "ended": true,
+        "elapsed": 1999,
+        "target": true,
+        "result": 1,
+        "calls": [
+          {
+            "kind": "position",
+            "arguments": [
+              425,
+              276,
+              10
+            ]
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 0,
+        "ended": true,
+        "elapsed": 2000,
+        "target": false,
+        "result": 1,
+        "calls": []
+      },
+      {
+        "controls": true,
+        "stage": 0,
+        "ended": true,
+        "elapsed": 2000,
+        "target": true,
+        "result": 1,
+        "calls": [
+          {
+            "kind": "position",
+            "arguments": [
+              425,
+              276,
+              10
+            ]
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 0,
+        "ended": true,
+        "elapsed": 2001,
+        "target": false,
+        "result": 1,
+        "calls": []
+      },
+      {
+        "controls": true,
+        "stage": 0,
+        "ended": true,
+        "elapsed": 2001,
+        "target": true,
+        "result": 1,
+        "calls": [
+          {
+            "kind": "position",
+            "arguments": [
+              425,
+              276,
+              10
+            ]
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 0,
+        "ended": true,
+        "elapsed": 6999,
+        "target": false,
+        "result": 1,
+        "calls": []
+      },
+      {
+        "controls": true,
+        "stage": 0,
+        "ended": true,
+        "elapsed": 6999,
+        "target": true,
+        "result": 1,
+        "calls": [
+          {
+            "kind": "position",
+            "arguments": [
+              425,
+              276,
+              10
+            ]
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 0,
+        "ended": true,
+        "elapsed": 7000,
+        "target": false,
+        "result": 1,
+        "calls": []
+      },
+      {
+        "controls": true,
+        "stage": 0,
+        "ended": true,
+        "elapsed": 7000,
+        "target": true,
+        "result": 1,
+        "calls": [
+          {
+            "kind": "position",
+            "arguments": [
+              425,
+              276,
+              10
+            ]
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 0,
+        "ended": true,
+        "elapsed": 7001,
+        "target": false,
+        "result": 1,
+        "calls": []
+      },
+      {
+        "controls": true,
+        "stage": 0,
+        "ended": true,
+        "elapsed": 7001,
+        "target": true,
+        "result": 1,
+        "calls": [
+          {
+            "kind": "position",
+            "arguments": [
+              425,
+              276,
+              10
+            ]
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 1,
+        "ended": false,
+        "elapsed": 0,
+        "target": false,
+        "result": 1,
+        "calls": []
+      },
+      {
+        "controls": true,
+        "stage": 1,
+        "ended": false,
+        "elapsed": 0,
+        "target": true,
+        "result": 1,
+        "calls": [
+          {
+            "kind": "state",
+            "state": 9,
+            "arguments": [],
+            "options": [
+              3,
+              1,
+              0
+            ]
+          },
+          {
+            "kind": "position",
+            "arguments": [
+              425,
+              276,
+              10
+            ]
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 1,
+        "ended": false,
+        "elapsed": 1999,
+        "target": false,
+        "result": 1,
+        "calls": []
+      },
+      {
+        "controls": true,
+        "stage": 1,
+        "ended": false,
+        "elapsed": 1999,
+        "target": true,
+        "result": 1,
+        "calls": [
+          {
+            "kind": "state",
+            "state": 9,
+            "arguments": [],
+            "options": [
+              3,
+              1,
+              0
+            ]
+          },
+          {
+            "kind": "position",
+            "arguments": [
+              425,
+              276,
+              10
+            ]
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 1,
+        "ended": false,
+        "elapsed": 2000,
+        "target": false,
+        "result": 1,
+        "calls": []
+      },
+      {
+        "controls": true,
+        "stage": 1,
+        "ended": false,
+        "elapsed": 2000,
+        "target": true,
+        "result": 1,
+        "calls": [
+          {
+            "kind": "state",
+            "state": 9,
+            "arguments": [],
+            "options": [
+              3,
+              1,
+              0
+            ]
+          },
+          {
+            "kind": "position",
+            "arguments": [
+              425,
+              276,
+              10
+            ]
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 1,
+        "ended": false,
+        "elapsed": 2001,
+        "target": false,
+        "result": 1,
+        "calls": []
+      },
+      {
+        "controls": true,
+        "stage": 1,
+        "ended": false,
+        "elapsed": 2001,
+        "target": true,
+        "result": 1,
+        "calls": [
+          {
+            "kind": "state",
+            "state": 9,
+            "arguments": [],
+            "options": [
+              3,
+              1,
+              0
+            ]
+          },
+          {
+            "kind": "position",
+            "arguments": [
+              425,
+              276,
+              10
+            ]
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 1,
+        "ended": false,
+        "elapsed": 6999,
+        "target": false,
+        "result": 1,
+        "calls": []
+      },
+      {
+        "controls": true,
+        "stage": 1,
+        "ended": false,
+        "elapsed": 6999,
+        "target": true,
+        "result": 1,
+        "calls": [
+          {
+            "kind": "state",
+            "state": 9,
+            "arguments": [],
+            "options": [
+              3,
+              1,
+              0
+            ]
+          },
+          {
+            "kind": "position",
+            "arguments": [
+              425,
+              276,
+              10
+            ]
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 1,
+        "ended": false,
+        "elapsed": 7000,
+        "target": false,
+        "result": 2,
+        "calls": [
+          {
+            "kind": "sound",
+            "tag": "WATER_DESTROY"
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 1,
+        "ended": false,
+        "elapsed": 7000,
+        "target": true,
+        "result": 2,
+        "calls": [
+          {
+            "kind": "hit",
+            "flags": [
+              1,
+              1
+            ]
+          },
+          {
+            "kind": "sound",
+            "tag": "WATER_DESTROY"
+          },
+          {
+            "kind": "state",
+            "state": 9,
+            "arguments": [],
+            "options": [
+              3,
+              1,
+              0
+            ]
+          },
+          {
+            "kind": "position",
+            "arguments": [
+              425,
+              276,
+              10
+            ]
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 1,
+        "ended": false,
+        "elapsed": 7001,
+        "target": false,
+        "result": 2,
+        "calls": [
+          {
+            "kind": "sound",
+            "tag": "WATER_DESTROY"
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 1,
+        "ended": false,
+        "elapsed": 7001,
+        "target": true,
+        "result": 2,
+        "calls": [
+          {
+            "kind": "hit",
+            "flags": [
+              1,
+              1
+            ]
+          },
+          {
+            "kind": "sound",
+            "tag": "WATER_DESTROY"
+          },
+          {
+            "kind": "state",
+            "state": 9,
+            "arguments": [],
+            "options": [
+              3,
+              1,
+              0
+            ]
+          },
+          {
+            "kind": "position",
+            "arguments": [
+              425,
+              276,
+              10
+            ]
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 1,
+        "ended": true,
+        "elapsed": 0,
+        "target": false,
+        "result": 1,
+        "calls": []
+      },
+      {
+        "controls": true,
+        "stage": 1,
+        "ended": true,
+        "elapsed": 0,
+        "target": true,
+        "result": 1,
+        "calls": [
+          {
+            "kind": "state",
+            "state": 9,
+            "arguments": [],
+            "options": [
+              3,
+              1,
+              0
+            ]
+          },
+          {
+            "kind": "position",
+            "arguments": [
+              425,
+              276,
+              10
+            ]
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 1,
+        "ended": true,
+        "elapsed": 1999,
+        "target": false,
+        "result": 1,
+        "calls": []
+      },
+      {
+        "controls": true,
+        "stage": 1,
+        "ended": true,
+        "elapsed": 1999,
+        "target": true,
+        "result": 1,
+        "calls": [
+          {
+            "kind": "state",
+            "state": 9,
+            "arguments": [],
+            "options": [
+              3,
+              1,
+              0
+            ]
+          },
+          {
+            "kind": "position",
+            "arguments": [
+              425,
+              276,
+              10
+            ]
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 1,
+        "ended": true,
+        "elapsed": 2000,
+        "target": false,
+        "result": 1,
+        "calls": []
+      },
+      {
+        "controls": true,
+        "stage": 1,
+        "ended": true,
+        "elapsed": 2000,
+        "target": true,
+        "result": 1,
+        "calls": [
+          {
+            "kind": "state",
+            "state": 9,
+            "arguments": [],
+            "options": [
+              3,
+              1,
+              0
+            ]
+          },
+          {
+            "kind": "position",
+            "arguments": [
+              425,
+              276,
+              10
+            ]
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 1,
+        "ended": true,
+        "elapsed": 2001,
+        "target": false,
+        "result": 1,
+        "calls": []
+      },
+      {
+        "controls": true,
+        "stage": 1,
+        "ended": true,
+        "elapsed": 2001,
+        "target": true,
+        "result": 1,
+        "calls": [
+          {
+            "kind": "state",
+            "state": 9,
+            "arguments": [],
+            "options": [
+              3,
+              1,
+              0
+            ]
+          },
+          {
+            "kind": "position",
+            "arguments": [
+              425,
+              276,
+              10
+            ]
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 1,
+        "ended": true,
+        "elapsed": 6999,
+        "target": false,
+        "result": 1,
+        "calls": []
+      },
+      {
+        "controls": true,
+        "stage": 1,
+        "ended": true,
+        "elapsed": 6999,
+        "target": true,
+        "result": 1,
+        "calls": [
+          {
+            "kind": "state",
+            "state": 9,
+            "arguments": [],
+            "options": [
+              3,
+              1,
+              0
+            ]
+          },
+          {
+            "kind": "position",
+            "arguments": [
+              425,
+              276,
+              10
+            ]
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 1,
+        "ended": true,
+        "elapsed": 7000,
+        "target": false,
+        "result": 2,
+        "calls": [
+          {
+            "kind": "sound",
+            "tag": "WATER_DESTROY"
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 1,
+        "ended": true,
+        "elapsed": 7000,
+        "target": true,
+        "result": 2,
+        "calls": [
+          {
+            "kind": "hit",
+            "flags": [
+              1,
+              1
+            ]
+          },
+          {
+            "kind": "sound",
+            "tag": "WATER_DESTROY"
+          },
+          {
+            "kind": "state",
+            "state": 9,
+            "arguments": [],
+            "options": [
+              3,
+              1,
+              0
+            ]
+          },
+          {
+            "kind": "position",
+            "arguments": [
+              425,
+              276,
+              10
+            ]
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 1,
+        "ended": true,
+        "elapsed": 7001,
+        "target": false,
+        "result": 2,
+        "calls": [
+          {
+            "kind": "sound",
+            "tag": "WATER_DESTROY"
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 1,
+        "ended": true,
+        "elapsed": 7001,
+        "target": true,
+        "result": 2,
+        "calls": [
+          {
+            "kind": "hit",
+            "flags": [
+              1,
+              1
+            ]
+          },
+          {
+            "kind": "sound",
+            "tag": "WATER_DESTROY"
+          },
+          {
+            "kind": "state",
+            "state": 9,
+            "arguments": [],
+            "options": [
+              3,
+              1,
+              0
+            ]
+          },
+          {
+            "kind": "position",
+            "arguments": [
+              425,
+              276,
+              10
+            ]
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 2,
+        "ended": false,
+        "elapsed": 0,
+        "target": false,
+        "result": 2,
+        "calls": []
+      },
+      {
+        "controls": true,
+        "stage": 2,
+        "ended": false,
+        "elapsed": 0,
+        "target": true,
+        "result": 2,
+        "calls": []
+      },
+      {
+        "controls": true,
+        "stage": 2,
+        "ended": false,
+        "elapsed": 1999,
+        "target": false,
+        "result": 2,
+        "calls": []
+      },
+      {
+        "controls": true,
+        "stage": 2,
+        "ended": false,
+        "elapsed": 1999,
+        "target": true,
+        "result": 2,
+        "calls": []
+      },
+      {
+        "controls": true,
+        "stage": 2,
+        "ended": false,
+        "elapsed": 2000,
+        "target": false,
+        "result": 2,
+        "calls": []
+      },
+      {
+        "controls": true,
+        "stage": 2,
+        "ended": false,
+        "elapsed": 2000,
+        "target": true,
+        "result": 2,
+        "calls": []
+      },
+      {
+        "controls": true,
+        "stage": 2,
+        "ended": false,
+        "elapsed": 2001,
+        "target": false,
+        "result": 2,
+        "calls": []
+      },
+      {
+        "controls": true,
+        "stage": 2,
+        "ended": false,
+        "elapsed": 2001,
+        "target": true,
+        "result": 2,
+        "calls": []
+      },
+      {
+        "controls": true,
+        "stage": 2,
+        "ended": false,
+        "elapsed": 6999,
+        "target": false,
+        "result": 2,
+        "calls": []
+      },
+      {
+        "controls": true,
+        "stage": 2,
+        "ended": false,
+        "elapsed": 6999,
+        "target": true,
+        "result": 2,
+        "calls": []
+      },
+      {
+        "controls": true,
+        "stage": 2,
+        "ended": false,
+        "elapsed": 7000,
+        "target": false,
+        "result": 2,
+        "calls": []
+      },
+      {
+        "controls": true,
+        "stage": 2,
+        "ended": false,
+        "elapsed": 7000,
+        "target": true,
+        "result": 2,
+        "calls": []
+      },
+      {
+        "controls": true,
+        "stage": 2,
+        "ended": false,
+        "elapsed": 7001,
+        "target": false,
+        "result": 2,
+        "calls": []
+      },
+      {
+        "controls": true,
+        "stage": 2,
+        "ended": false,
+        "elapsed": 7001,
+        "target": true,
+        "result": 2,
+        "calls": []
+      },
+      {
+        "controls": true,
+        "stage": 2,
+        "ended": true,
+        "elapsed": 0,
+        "target": false,
+        "result": 2,
+        "calls": [
+          {
+            "kind": "destroy"
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 2,
+        "ended": true,
+        "elapsed": 0,
+        "target": true,
+        "result": 2,
+        "calls": [
+          {
+            "kind": "destroy"
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 2,
+        "ended": true,
+        "elapsed": 1999,
+        "target": false,
+        "result": 2,
+        "calls": [
+          {
+            "kind": "destroy"
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 2,
+        "ended": true,
+        "elapsed": 1999,
+        "target": true,
+        "result": 2,
+        "calls": [
+          {
+            "kind": "destroy"
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 2,
+        "ended": true,
+        "elapsed": 2000,
+        "target": false,
+        "result": 2,
+        "calls": [
+          {
+            "kind": "destroy"
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 2,
+        "ended": true,
+        "elapsed": 2000,
+        "target": true,
+        "result": 2,
+        "calls": [
+          {
+            "kind": "destroy"
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 2,
+        "ended": true,
+        "elapsed": 2001,
+        "target": false,
+        "result": 2,
+        "calls": [
+          {
+            "kind": "destroy"
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 2,
+        "ended": true,
+        "elapsed": 2001,
+        "target": true,
+        "result": 2,
+        "calls": [
+          {
+            "kind": "destroy"
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 2,
+        "ended": true,
+        "elapsed": 6999,
+        "target": false,
+        "result": 2,
+        "calls": [
+          {
+            "kind": "destroy"
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 2,
+        "ended": true,
+        "elapsed": 6999,
+        "target": true,
+        "result": 2,
+        "calls": [
+          {
+            "kind": "destroy"
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 2,
+        "ended": true,
+        "elapsed": 7000,
+        "target": false,
+        "result": 2,
+        "calls": [
+          {
+            "kind": "destroy"
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 2,
+        "ended": true,
+        "elapsed": 7000,
+        "target": true,
+        "result": 2,
+        "calls": [
+          {
+            "kind": "destroy"
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 2,
+        "ended": true,
+        "elapsed": 7001,
+        "target": false,
+        "result": 2,
+        "calls": [
+          {
+            "kind": "destroy"
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 2,
+        "ended": true,
+        "elapsed": 7001,
+        "target": true,
+        "result": 2,
+        "calls": [
+          {
+            "kind": "destroy"
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 3,
+        "ended": false,
+        "elapsed": 0,
+        "target": false,
+        "result": 3,
+        "calls": []
+      },
+      {
+        "controls": true,
+        "stage": 3,
+        "ended": false,
+        "elapsed": 0,
+        "target": true,
+        "result": 3,
+        "calls": []
+      },
+      {
+        "controls": true,
+        "stage": 3,
+        "ended": false,
+        "elapsed": 1999,
+        "target": false,
+        "result": 3,
+        "calls": []
+      },
+      {
+        "controls": true,
+        "stage": 3,
+        "ended": false,
+        "elapsed": 1999,
+        "target": true,
+        "result": 3,
+        "calls": []
+      },
+      {
+        "controls": true,
+        "stage": 3,
+        "ended": false,
+        "elapsed": 2000,
+        "target": false,
+        "result": 3,
+        "calls": [
+          {
+            "kind": "destroy"
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 3,
+        "ended": false,
+        "elapsed": 2000,
+        "target": true,
+        "result": 3,
+        "calls": [
+          {
+            "kind": "destroy"
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 3,
+        "ended": false,
+        "elapsed": 2001,
+        "target": false,
+        "result": 3,
+        "calls": [
+          {
+            "kind": "destroy"
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 3,
+        "ended": false,
+        "elapsed": 2001,
+        "target": true,
+        "result": 3,
+        "calls": [
+          {
+            "kind": "destroy"
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 3,
+        "ended": false,
+        "elapsed": 6999,
+        "target": false,
+        "result": 3,
+        "calls": [
+          {
+            "kind": "destroy"
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 3,
+        "ended": false,
+        "elapsed": 6999,
+        "target": true,
+        "result": 3,
+        "calls": [
+          {
+            "kind": "destroy"
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 3,
+        "ended": false,
+        "elapsed": 7000,
+        "target": false,
+        "result": 3,
+        "calls": [
+          {
+            "kind": "destroy"
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 3,
+        "ended": false,
+        "elapsed": 7000,
+        "target": true,
+        "result": 3,
+        "calls": [
+          {
+            "kind": "destroy"
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 3,
+        "ended": false,
+        "elapsed": 7001,
+        "target": false,
+        "result": 3,
+        "calls": [
+          {
+            "kind": "destroy"
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 3,
+        "ended": false,
+        "elapsed": 7001,
+        "target": true,
+        "result": 3,
+        "calls": [
+          {
+            "kind": "destroy"
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 3,
+        "ended": true,
+        "elapsed": 0,
+        "target": false,
+        "result": 3,
+        "calls": []
+      },
+      {
+        "controls": true,
+        "stage": 3,
+        "ended": true,
+        "elapsed": 0,
+        "target": true,
+        "result": 3,
+        "calls": []
+      },
+      {
+        "controls": true,
+        "stage": 3,
+        "ended": true,
+        "elapsed": 1999,
+        "target": false,
+        "result": 3,
+        "calls": []
+      },
+      {
+        "controls": true,
+        "stage": 3,
+        "ended": true,
+        "elapsed": 1999,
+        "target": true,
+        "result": 3,
+        "calls": []
+      },
+      {
+        "controls": true,
+        "stage": 3,
+        "ended": true,
+        "elapsed": 2000,
+        "target": false,
+        "result": 3,
+        "calls": [
+          {
+            "kind": "destroy"
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 3,
+        "ended": true,
+        "elapsed": 2000,
+        "target": true,
+        "result": 3,
+        "calls": [
+          {
+            "kind": "destroy"
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 3,
+        "ended": true,
+        "elapsed": 2001,
+        "target": false,
+        "result": 3,
+        "calls": [
+          {
+            "kind": "destroy"
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 3,
+        "ended": true,
+        "elapsed": 2001,
+        "target": true,
+        "result": 3,
+        "calls": [
+          {
+            "kind": "destroy"
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 3,
+        "ended": true,
+        "elapsed": 6999,
+        "target": false,
+        "result": 3,
+        "calls": [
+          {
+            "kind": "destroy"
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 3,
+        "ended": true,
+        "elapsed": 6999,
+        "target": true,
+        "result": 3,
+        "calls": [
+          {
+            "kind": "destroy"
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 3,
+        "ended": true,
+        "elapsed": 7000,
+        "target": false,
+        "result": 3,
+        "calls": [
+          {
+            "kind": "destroy"
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 3,
+        "ended": true,
+        "elapsed": 7000,
+        "target": true,
+        "result": 3,
+        "calls": [
+          {
+            "kind": "destroy"
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 3,
+        "ended": true,
+        "elapsed": 7001,
+        "target": false,
+        "result": 3,
+        "calls": [
+          {
+            "kind": "destroy"
+          }
+        ]
+      },
+      {
+        "controls": true,
+        "stage": 3,
+        "ended": true,
+        "elapsed": 7001,
+        "target": true,
+        "result": 3,
+        "calls": [
+          {
+            "kind": "destroy"
+          }
+        ]
+      }
+    ]
+  },
+  "steam_velocity": [
+    {
+      "controls": false,
+      "percentage": 0,
+      "delta": -400,
+      "velocities": []
+    },
+    {
+      "controls": false,
+      "percentage": 0,
+      "delta": -200,
+      "velocities": []
+    },
+    {
+      "controls": false,
+      "percentage": 0,
+      "delta": -100,
+      "velocities": []
+    },
+    {
+      "controls": false,
+      "percentage": 0,
+      "delta": -50,
+      "velocities": []
+    },
+    {
+      "controls": false,
+      "percentage": 0,
+      "delta": -1,
+      "velocities": []
+    },
+    {
+      "controls": false,
+      "percentage": 0,
+      "delta": 0,
+      "velocities": []
+    },
+    {
+      "controls": false,
+      "percentage": 0,
+      "delta": 1,
+      "velocities": []
+    },
+    {
+      "controls": false,
+      "percentage": 0,
+      "delta": 49,
+      "velocities": []
+    },
+    {
+      "controls": false,
+      "percentage": 0,
+      "delta": 50,
+      "velocities": []
+    },
+    {
+      "controls": false,
+      "percentage": 0,
+      "delta": 99,
+      "velocities": []
+    },
+    {
+      "controls": false,
+      "percentage": 0,
+      "delta": 100,
+      "velocities": []
+    },
+    {
+      "controls": false,
+      "percentage": 0,
+      "delta": 199,
+      "velocities": []
+    },
+    {
+      "controls": false,
+      "percentage": 0,
+      "delta": 200,
+      "velocities": []
+    },
+    {
+      "controls": false,
+      "percentage": 0,
+      "delta": 400,
+      "velocities": []
+    },
+    {
+      "controls": false,
+      "percentage": 25,
+      "delta": -400,
+      "velocities": []
+    },
+    {
+      "controls": false,
+      "percentage": 25,
+      "delta": -200,
+      "velocities": []
+    },
+    {
+      "controls": false,
+      "percentage": 25,
+      "delta": -100,
+      "velocities": []
+    },
+    {
+      "controls": false,
+      "percentage": 25,
+      "delta": -50,
+      "velocities": []
+    },
+    {
+      "controls": false,
+      "percentage": 25,
+      "delta": -1,
+      "velocities": []
+    },
+    {
+      "controls": false,
+      "percentage": 25,
+      "delta": 0,
+      "velocities": []
+    },
+    {
+      "controls": false,
+      "percentage": 25,
+      "delta": 1,
+      "velocities": []
+    },
+    {
+      "controls": false,
+      "percentage": 25,
+      "delta": 49,
+      "velocities": []
+    },
+    {
+      "controls": false,
+      "percentage": 25,
+      "delta": 50,
+      "velocities": []
+    },
+    {
+      "controls": false,
+      "percentage": 25,
+      "delta": 99,
+      "velocities": []
+    },
+    {
+      "controls": false,
+      "percentage": 25,
+      "delta": 100,
+      "velocities": []
+    },
+    {
+      "controls": false,
+      "percentage": 25,
+      "delta": 199,
+      "velocities": []
+    },
+    {
+      "controls": false,
+      "percentage": 25,
+      "delta": 200,
+      "velocities": []
+    },
+    {
+      "controls": false,
+      "percentage": 25,
+      "delta": 400,
+      "velocities": []
+    },
+    {
+      "controls": false,
+      "percentage": 100,
+      "delta": -400,
+      "velocities": []
+    },
+    {
+      "controls": false,
+      "percentage": 100,
+      "delta": -200,
+      "velocities": []
+    },
+    {
+      "controls": false,
+      "percentage": 100,
+      "delta": -100,
+      "velocities": []
+    },
+    {
+      "controls": false,
+      "percentage": 100,
+      "delta": -50,
+      "velocities": []
+    },
+    {
+      "controls": false,
+      "percentage": 100,
+      "delta": -1,
+      "velocities": []
+    },
+    {
+      "controls": false,
+      "percentage": 100,
+      "delta": 0,
+      "velocities": []
+    },
+    {
+      "controls": false,
+      "percentage": 100,
+      "delta": 1,
+      "velocities": []
+    },
+    {
+      "controls": false,
+      "percentage": 100,
+      "delta": 49,
+      "velocities": []
+    },
+    {
+      "controls": false,
+      "percentage": 100,
+      "delta": 50,
+      "velocities": []
+    },
+    {
+      "controls": false,
+      "percentage": 100,
+      "delta": 99,
+      "velocities": []
+    },
+    {
+      "controls": false,
+      "percentage": 100,
+      "delta": 100,
+      "velocities": []
+    },
+    {
+      "controls": false,
+      "percentage": 100,
+      "delta": 199,
+      "velocities": []
+    },
+    {
+      "controls": false,
+      "percentage": 100,
+      "delta": 200,
+      "velocities": []
+    },
+    {
+      "controls": false,
+      "percentage": 100,
+      "delta": 400,
+      "velocities": []
+    },
+    {
+      "controls": false,
+      "percentage": 200,
+      "delta": -400,
+      "velocities": []
+    },
+    {
+      "controls": false,
+      "percentage": 200,
+      "delta": -200,
+      "velocities": []
+    },
+    {
+      "controls": false,
+      "percentage": 200,
+      "delta": -100,
+      "velocities": []
+    },
+    {
+      "controls": false,
+      "percentage": 200,
+      "delta": -50,
+      "velocities": []
+    },
+    {
+      "controls": false,
+      "percentage": 200,
+      "delta": -1,
+      "velocities": []
+    },
+    {
+      "controls": false,
+      "percentage": 200,
+      "delta": 0,
+      "velocities": []
+    },
+    {
+      "controls": false,
+      "percentage": 200,
+      "delta": 1,
+      "velocities": []
+    },
+    {
+      "controls": false,
+      "percentage": 200,
+      "delta": 49,
+      "velocities": []
+    },
+    {
+      "controls": false,
+      "percentage": 200,
+      "delta": 50,
+      "velocities": []
+    },
+    {
+      "controls": false,
+      "percentage": 200,
+      "delta": 99,
+      "velocities": []
+    },
+    {
+      "controls": false,
+      "percentage": 200,
+      "delta": 100,
+      "velocities": []
+    },
+    {
+      "controls": false,
+      "percentage": 200,
+      "delta": 199,
+      "velocities": []
+    },
+    {
+      "controls": false,
+      "percentage": 200,
+      "delta": 200,
+      "velocities": []
+    },
+    {
+      "controls": false,
+      "percentage": 200,
+      "delta": 400,
+      "velocities": []
+    },
+    {
+      "controls": true,
+      "percentage": 0,
+      "delta": -400,
+      "velocities": [
+        [
+          0,
+          3289776128
+        ],
+        [
+          1,
+          3284664320
+        ],
+        [
+          2,
+          3276275712
+        ]
+      ]
+    },
+    {
+      "controls": true,
+      "percentage": 0,
+      "delta": -200,
+      "velocities": [
+        [
+          0,
+          3289776128
+        ],
+        [
+          1,
+          3284664320
+        ],
+        [
+          2,
+          3276275712
+        ]
+      ]
+    },
+    {
+      "controls": true,
+      "percentage": 0,
+      "delta": -100,
+      "velocities": [
+        [
+          0,
+          3289776128
+        ],
+        [
+          1,
+          3284664320
+        ],
+        [
+          2,
+          3276275712
+        ]
+      ]
+    },
+    {
+      "controls": true,
+      "percentage": 0,
+      "delta": -50,
+      "velocities": [
+        [
+          0,
+          3289776128
+        ],
+        [
+          1,
+          3284664320
+        ],
+        [
+          2,
+          3276275712
+        ]
+      ]
+    },
+    {
+      "controls": true,
+      "percentage": 0,
+      "delta": -1,
+      "velocities": [
+        [
+          0,
+          3289776128
+        ],
+        [
+          1,
+          3284664320
+        ],
+        [
+          2,
+          3276275712
+        ]
+      ]
+    },
+    {
+      "controls": true,
+      "percentage": 0,
+      "delta": 0,
+      "velocities": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          2,
+          0
+        ]
+      ]
+    },
+    {
+      "controls": true,
+      "percentage": 0,
+      "delta": 1,
+      "velocities": [
+        [
+          0,
+          1142292480
+        ],
+        [
+          1,
+          1137180672
+        ],
+        [
+          2,
+          1128792064
+        ]
+      ]
+    },
+    {
+      "controls": true,
+      "percentage": 0,
+      "delta": 49,
+      "velocities": [
+        [
+          0,
+          1142292480
+        ],
+        [
+          1,
+          1137180672
+        ],
+        [
+          2,
+          1128792064
+        ]
+      ]
+    },
+    {
+      "controls": true,
+      "percentage": 0,
+      "delta": 50,
+      "velocities": [
+        [
+          0,
+          1142292480
+        ],
+        [
+          1,
+          1137180672
+        ],
+        [
+          2,
+          1128792064
+        ]
+      ]
+    },
+    {
+      "controls": true,
+      "percentage": 0,
+      "delta": 99,
+      "velocities": [
+        [
+          0,
+          1142292480
+        ],
+        [
+          1,
+          1137180672
+        ],
+        [
+          2,
+          1128792064
+        ]
+      ]
+    },
+    {
+      "controls": true,
+      "percentage": 0,
+      "delta": 100,
+      "velocities": [
+        [
+          0,
+          1142292480
+        ],
+        [
+          1,
+          1137180672
+        ],
+        [
+          2,
+          1128792064
+        ]
+      ]
+    },
+    {
+      "controls": true,
+      "percentage": 0,
+      "delta": 199,
+      "velocities": [
+        [
+          0,
+          1142292480
+        ],
+        [
+          1,
+          1137180672
+        ],
+        [
+          2,
+          1128792064
+        ]
+      ]
+    },
+    {
+      "controls": true,
+      "percentage": 0,
+      "delta": 200,
+      "velocities": [
+        [
+          0,
+          1142292480
+        ],
+        [
+          1,
+          1137180672
+        ],
+        [
+          2,
+          1128792064
+        ]
+      ]
+    },
+    {
+      "controls": true,
+      "percentage": 0,
+      "delta": 400,
+      "velocities": [
+        [
+          0,
+          1142292480
+        ],
+        [
+          1,
+          1137180672
+        ],
+        [
+          2,
+          1128792064
+        ]
+      ]
+    },
+    {
+      "controls": true,
+      "percentage": 25,
+      "delta": -400,
+      "velocities": [
+        [
+          0,
+          3289776128
+        ],
+        [
+          1,
+          3284664320
+        ],
+        [
+          2,
+          3276275712
+        ]
+      ]
+    },
+    {
+      "controls": true,
+      "percentage": 25,
+      "delta": -200,
+      "velocities": [
+        [
+          0,
+          3289776128
+        ],
+        [
+          1,
+          3284664320
+        ],
+        [
+          2,
+          3276275712
+        ]
+      ]
+    },
+    {
+      "controls": true,
+      "percentage": 25,
+      "delta": -100,
+      "velocities": [
+        [
+          0,
+          3289776128
+        ],
+        [
+          1,
+          3284664320
+        ],
+        [
+          2,
+          3276275712
+        ]
+      ]
+    },
+    {
+      "controls": true,
+      "percentage": 25,
+      "delta": -50,
+      "velocities": [
+        [
+          0,
+          3289776128
+        ],
+        [
+          1,
+          3284664320
+        ],
+        [
+          2,
+          3276275712
+        ]
+      ]
+    },
+    {
+      "controls": true,
+      "percentage": 25,
+      "delta": -1,
+      "velocities": [
+        [
+          0,
+          3242196992
+        ],
+        [
+          1,
+          3246391296
+        ],
+        [
+          2,
+          3246740821
+        ]
+      ]
+    },
+    {
+      "controls": true,
+      "percentage": 25,
+      "delta": 0,
+      "velocities": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          2,
+          0
+        ]
+      ]
+    },
+    {
+      "controls": true,
+      "percentage": 25,
+      "delta": 1,
+      "velocities": [
+        [
+          0,
+          1094713344
+        ],
+        [
+          1,
+          1098907648
+        ],
+        [
+          2,
+          1099257173
+        ]
+      ]
+    },
+    {
+      "controls": true,
+      "percentage": 25,
+      "delta": 49,
+      "velocities": [
+        [
+          0,
+          1142095872
+        ],
+        [
+          1,
+          1137180672
+        ],
+        [
+          2,
+          1128792064
+        ]
+      ]
+    },
+    {
+      "controls": true,
+      "percentage": 25,
+      "delta": 50,
+      "velocities": [
+        [
+          0,
+          1142292480
+        ],
+        [
+          1,
+          1137180672
+        ],
+        [
+          2,
+          1128792064
+        ]
+      ]
+    },
+    {
+      "controls": true,
+      "percentage": 25,
+      "delta": 99,
+      "velocities": [
+        [
+          0,
+          1142292480
+        ],
+        [
+          1,
+          1137180672
+        ],
+        [
+          2,
+          1128792064
+        ]
+      ]
+    },
+    {
+      "controls": true,
+      "percentage": 25,
+      "delta": 100,
+      "velocities": [
+        [
+          0,
+          1142292480
+        ],
+        [
+          1,
+          1137180672
+        ],
+        [
+          2,
+          1128792064
+        ]
+      ]
+    },
+    {
+      "controls": true,
+      "percentage": 25,
+      "delta": 199,
+      "velocities": [
+        [
+          0,
+          1142292480
+        ],
+        [
+          1,
+          1137180672
+        ],
+        [
+          2,
+          1128792064
+        ]
+      ]
+    },
+    {
+      "controls": true,
+      "percentage": 25,
+      "delta": 200,
+      "velocities": [
+        [
+          0,
+          1142292480
+        ],
+        [
+          1,
+          1137180672
+        ],
+        [
+          2,
+          1128792064
+        ]
+      ]
+    },
+    {
+      "controls": true,
+      "percentage": 25,
+      "delta": 400,
+      "velocities": [
+        [
+          0,
+          1142292480
+        ],
+        [
+          1,
+          1137180672
+        ],
+        [
+          2,
+          1128792064
+        ]
+      ]
+    },
+    {
+      "controls": true,
+      "percentage": 100,
+      "delta": -400,
+      "velocities": [
+        [
+          0,
+          3289776128
+        ],
+        [
+          1,
+          3284664320
+        ],
+        [
+          2,
+          3276275712
+        ]
+      ]
+    },
+    {
+      "controls": true,
+      "percentage": 100,
+      "delta": -200,
+      "velocities": [
+        [
+          0,
+          3289776128
+        ],
+        [
+          1,
+          3284664320
+        ],
+        [
+          2,
+          3276275712
+        ]
+      ]
+    },
+    {
+      "controls": true,
+      "percentage": 100,
+      "delta": -100,
+      "velocities": [
+        [
+          0,
+          3281387520
+        ],
+        [
+          1,
+          3284664320
+        ],
+        [
+          2,
+          3276275712
+        ]
+      ]
+    },
+    {
+      "controls": true,
+      "percentage": 100,
+      "delta": -50,
+      "velocities": [
+        [
+          0,
+          3272998912
+        ],
+        [
+          1,
+          3276275712
+        ],
+        [
+          2,
+          3276275712
+        ]
+      ]
+    },
+    {
+      "controls": true,
+      "percentage": 100,
+      "delta": -1,
+      "velocities": [
+        [
+          0,
+          3225419776
+        ],
+        [
+          1,
+          3229614080
+        ],
+        [
+          2,
+          3229614080
+        ]
+      ]
+    },
+    {
+      "controls": true,
+      "percentage": 100,
+      "delta": 0,
+      "velocities": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          2,
+          0
+        ]
+      ]
+    },
+    {
+      "controls": true,
+      "percentage": 100,
+      "delta": 1,
+      "velocities": [
+        [
+          0,
+          1077936128
+        ],
+        [
+          1,
+          1082130432
+        ],
+        [
+          2,
+          1082130432
+        ]
+      ]
+    },
+    {
+      "controls": true,
+      "percentage": 100,
+      "delta": 49,
+      "velocities": [
+        [
+          0,
+          1125318656
+        ],
+        [
+          1,
+          1128529920
+        ],
+        [
+          2,
+          1128529920
+        ]
+      ]
+    },
+    {
+      "controls": true,
+      "percentage": 100,
+      "delta": 50,
+      "velocities": [
+        [
+          0,
+          1125515264
+        ],
+        [
+          1,
+          1128792064
+        ],
+        [
+          2,
+          1128792064
+        ]
+      ]
+    },
+    {
+      "controls": true,
+      "percentage": 100,
+      "delta": 99,
+      "velocities": [
+        [
+          0,
+          1133805568
+        ],
+        [
+          1,
+          1137049600
+        ],
+        [
+          2,
+          1128792064
+        ]
+      ]
+    },
+    {
+      "controls": true,
+      "percentage": 100,
+      "delta": 100,
+      "velocities": [
+        [
+          0,
+          1133903872
+        ],
+        [
+          1,
+          1137180672
+        ],
+        [
+          2,
+          1128792064
+        ]
+      ]
+    },
+    {
+      "controls": true,
+      "percentage": 100,
+      "delta": 199,
+      "velocities": [
+        [
+          0,
+          1142243328
+        ],
+        [
+          1,
+          1137180672
+        ],
+        [
+          2,
+          1128792064
+        ]
+      ]
+    },
+    {
+      "controls": true,
+      "percentage": 100,
+      "delta": 200,
+      "velocities": [
+        [
+          0,
+          1142292480
+        ],
+        [
+          1,
+          1137180672
+        ],
+        [
+          2,
+          1128792064
+        ]
+      ]
+    },
+    {
+      "controls": true,
+      "percentage": 100,
+      "delta": 400,
+      "velocities": [
+        [
+          0,
+          1142292480
+        ],
+        [
+          1,
+          1137180672
+        ],
+        [
+          2,
+          1128792064
+        ]
+      ]
+    },
+    {
+      "controls": true,
+      "percentage": 200,
+      "delta": -400,
+      "velocities": [
+        [
+          0,
+          3289776128
+        ],
+        [
+          1,
+          3284664320
+        ],
+        [
+          2,
+          3276275712
+        ]
+      ]
+    },
+    {
+      "controls": true,
+      "percentage": 200,
+      "delta": -200,
+      "velocities": [
+        [
+          0,
+          3281387520
+        ],
+        [
+          1,
+          3284664320
+        ],
+        [
+          2,
+          3276275712
+        ]
+      ]
+    },
+    {
+      "controls": true,
+      "percentage": 200,
+      "delta": -100,
+      "velocities": [
+        [
+          0,
+          3272998912
+        ],
+        [
+          1,
+          3276275712
+        ],
+        [
+          2,
+          3276275712
+        ]
+      ]
+    },
+    {
+      "controls": true,
+      "percentage": 200,
+      "delta": -50,
+      "velocities": [
+        [
+          0,
+          3264610304
+        ],
+        [
+          1,
+          3267887104
+        ],
+        [
+          2,
+          3267887104
+        ]
+      ]
+    },
+    {
+      "controls": true,
+      "percentage": 200,
+      "delta": -1,
+      "velocities": [
+        [
+          0,
+          3217031168
+        ],
+        [
+          1,
+          3221225472
+        ],
+        [
+          2,
+          3221225472
+        ]
+      ]
+    },
+    {
+      "controls": true,
+      "percentage": 200,
+      "delta": 0,
+      "velocities": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          2,
+          0
+        ]
+      ]
+    },
+    {
+      "controls": true,
+      "percentage": 200,
+      "delta": 1,
+      "velocities": [
+        [
+          0,
+          1069547520
+        ],
+        [
+          1,
+          1073741824
+        ],
+        [
+          2,
+          1073741824
+        ]
+      ]
+    },
+    {
+      "controls": true,
+      "percentage": 200,
+      "delta": 49,
+      "velocities": [
+        [
+          0,
+          1116930048
+        ],
+        [
+          1,
+          1120141312
+        ],
+        [
+          2,
+          1120141312
+        ]
+      ]
+    },
+    {
+      "controls": true,
+      "percentage": 200,
+      "delta": 50,
+      "velocities": [
+        [
+          0,
+          1117126656
+        ],
+        [
+          1,
+          1120403456
+        ],
+        [
+          2,
+          1120403456
+        ]
+      ]
+    },
+    {
+      "controls": true,
+      "percentage": 200,
+      "delta": 99,
+      "velocities": [
+        [
+          0,
+          1125416960
+        ],
+        [
+          1,
+          1128660992
+        ],
+        [
+          2,
+          1128660992
+        ]
+      ]
+    },
+    {
+      "controls": true,
+      "percentage": 200,
+      "delta": 100,
+      "velocities": [
+        [
+          0,
+          1125515264
+        ],
+        [
+          1,
+          1128792064
+        ],
+        [
+          2,
+          1128792064
+        ]
+      ]
+    },
+    {
+      "controls": true,
+      "percentage": 200,
+      "delta": 199,
+      "velocities": [
+        [
+          0,
+          1133854720
+        ],
+        [
+          1,
+          1137115136
+        ],
+        [
+          2,
+          1128792064
+        ]
+      ]
+    },
+    {
+      "controls": true,
+      "percentage": 200,
+      "delta": 200,
+      "velocities": [
+        [
+          0,
+          1133903872
+        ],
+        [
+          1,
+          1137180672
+        ],
+        [
+          2,
+          1128792064
+        ]
+      ]
+    },
+    {
+      "controls": true,
+      "percentage": 200,
+      "delta": 400,
+      "velocities": [
+        [
+          0,
+          1142292480
+        ],
+        [
+          1,
+          1137180672
+        ],
+        [
+          2,
+          1128792064
+        ]
+      ]
+    }
+  ],
+  "steam_targets": [
+    {
+      "controls": false,
+      "targets": [
+        [
+          0,
+          500,
+          1
+        ],
+        [
+          1,
+          200,
+          1
+        ],
+        [
+          1,
+          300,
+          1
+        ],
+        [
+          1,
+          300,
+          1
+        ]
+      ],
+      "selected": 2,
+      "destroyed": false
+    },
+    {
+      "controls": false,
+      "targets": [
+        [
+          0,
+          500,
+          1
+        ],
+        [
+          1,
+          0,
+          1
+        ],
+        [
+          0,
+          900,
+          1
+        ],
+        [
+          2,
+          1000,
+          1
+        ]
+      ],
+      "selected": 0,
+      "destroyed": false
+    },
+    {
+      "controls": false,
+      "targets": [
+        [
+          0,
+          500,
+          1
+        ],
+        [
+          1,
+          200,
+          0
+        ],
+        [
+          0,
+          600,
+          1
+        ],
+        [
+          1,
+          100,
+          1
+        ]
+      ],
+      "selected": 3,
+      "destroyed": false
+    },
+    {
+      "controls": false,
+      "targets": [
+        [
+          0,
+          0,
+          1
+        ],
+        [
+          0,
+          0,
+          1
+        ],
+        [
+          2,
+          900,
+          1
+        ],
+        [
+          1,
+          0,
+          0
+        ]
+      ],
+      "selected": null,
+      "destroyed": false
+    },
+    {
+      "controls": false,
+      "targets": [
+        [
+          0,
+          10,
+          1
+        ],
+        [
+          0,
+          100,
+          1
+        ],
+        [
+          0,
+          200,
+          1
+        ],
+        [
+          0,
+          200,
+          1
+        ]
+      ],
+      "selected": 2,
+      "destroyed": false
+    },
+    {
+      "controls": false,
+      "targets": [
+        [
+          2,
+          100,
+          1
+        ],
+        [
+          1,
+          200,
+          0
+        ],
+        [
+          0,
+          300,
+          0
+        ],
+        [
+          2,
+          400,
+          1
+        ]
+      ],
+      "selected": null,
+      "destroyed": false
+    },
+    {
+      "controls": true,
+      "targets": [
+        [
+          0,
+          500,
+          1
+        ],
+        [
+          1,
+          200,
+          1
+        ],
+        [
+          1,
+          300,
+          1
+        ],
+        [
+          1,
+          300,
+          1
+        ]
+      ],
+      "selected": 2,
+      "destroyed": false
+    },
+    {
+      "controls": true,
+      "targets": [
+        [
+          0,
+          500,
+          1
+        ],
+        [
+          1,
+          0,
+          1
+        ],
+        [
+          0,
+          900,
+          1
+        ],
+        [
+          2,
+          1000,
+          1
+        ]
+      ],
+      "selected": 0,
+      "destroyed": false
+    },
+    {
+      "controls": true,
+      "targets": [
+        [
+          0,
+          500,
+          1
+        ],
+        [
+          1,
+          200,
+          0
+        ],
+        [
+          0,
+          600,
+          1
+        ],
+        [
+          1,
+          100,
+          1
+        ]
+      ],
+      "selected": 3,
+      "destroyed": false
+    },
+    {
+      "controls": true,
+      "targets": [
+        [
+          0,
+          0,
+          1
+        ],
+        [
+          0,
+          0,
+          1
+        ],
+        [
+          2,
+          900,
+          1
+        ],
+        [
+          1,
+          0,
+          0
+        ]
+      ],
+      "selected": null,
+      "destroyed": true
+    },
+    {
+      "controls": true,
+      "targets": [
+        [
+          0,
+          10,
+          1
+        ],
+        [
+          0,
+          100,
+          1
+        ],
+        [
+          0,
+          200,
+          1
+        ],
+        [
+          0,
+          200,
+          1
+        ]
+      ],
+      "selected": 2,
+      "destroyed": false
+    },
+    {
+      "controls": true,
+      "targets": [
+        [
+          2,
+          100,
+          1
+        ],
+        [
+          1,
+          200,
+          0
+        ],
+        [
+          0,
+          300,
+          0
+        ],
+        [
+          2,
+          400,
+          1
+        ]
+      ],
+      "selected": null,
+      "destroyed": true
+    }
+  ],
+  "defenses": [
+    {
+      "class_name": "CNBubbleBullet",
+      "attack_type": 0,
+      "elements": 0,
+      "kind": 3,
+      "percent": 0
+    },
+    {
+      "class_name": "CNBubbleBullet",
+      "attack_type": 1,
+      "elements": 0,
+      "kind": 0,
+      "percent": 100
+    },
+    {
+      "class_name": "CNBubbleBullet",
+      "attack_type": 2,
+      "elements": 0,
+      "kind": 3,
+      "percent": 0
+    },
+    {
+      "class_name": "CNBubbleBullet",
+      "attack_type": 3,
+      "elements": 0,
+      "kind": 3,
+      "percent": 0
+    },
+    {
+      "class_name": "CNBubbleBullet",
+      "attack_type": 4,
+      "elements": 0,
+      "kind": 3,
+      "percent": 0
+    },
+    {
+      "class_name": "CNSteamChaser",
+      "attack_type": 0,
+      "elements": 0,
+      "kind": 3,
+      "percent": 0
+    },
+    {
+      "class_name": "CNSteamChaser",
+      "attack_type": 0,
+      "elements": 1,
+      "kind": 0,
+      "percent": 100
+    },
+    {
+      "class_name": "CNSteamChaser",
+      "attack_type": 0,
+      "elements": 2,
+      "kind": 0,
+      "percent": 100
+    },
+    {
+      "class_name": "CNSteamChaser",
+      "attack_type": 0,
+      "elements": 3,
+      "kind": 0,
+      "percent": 100
+    },
+    {
+      "class_name": "CNSteamChaser",
+      "attack_type": 0,
+      "elements": 4,
+      "kind": 3,
+      "percent": 0
+    },
+    {
+      "class_name": "CNSteamChaser",
+      "attack_type": 0,
+      "elements": 5,
+      "kind": 0,
+      "percent": 100
+    },
+    {
+      "class_name": "CNSteamChaser",
+      "attack_type": 0,
+      "elements": 6,
+      "kind": 0,
+      "percent": 100
+    },
+    {
+      "class_name": "CNSteamChaser",
+      "attack_type": 0,
+      "elements": 7,
+      "kind": 0,
+      "percent": 100
+    },
+    {
+      "class_name": "CNSteamChaser",
+      "attack_type": 0,
+      "elements": 8,
+      "kind": 3,
+      "percent": 0
+    },
+    {
+      "class_name": "CNSteamChaser",
+      "attack_type": 0,
+      "elements": 9,
+      "kind": 0,
+      "percent": 100
+    },
+    {
+      "class_name": "CNSteamChaser",
+      "attack_type": 0,
+      "elements": 10,
+      "kind": 0,
+      "percent": 100
+    },
+    {
+      "class_name": "CNSteamChaser",
+      "attack_type": 0,
+      "elements": 11,
+      "kind": 0,
+      "percent": 100
+    },
+    {
+      "class_name": "CNSteamChaser",
+      "attack_type": 0,
+      "elements": 12,
+      "kind": 3,
+      "percent": 0
+    },
+    {
+      "class_name": "CNSteamChaser",
+      "attack_type": 0,
+      "elements": 13,
+      "kind": 0,
+      "percent": 100
+    },
+    {
+      "class_name": "CNSteamChaser",
+      "attack_type": 0,
+      "elements": 14,
+      "kind": 0,
+      "percent": 100
+    },
+    {
+      "class_name": "CNSteamChaser",
+      "attack_type": 0,
+      "elements": 15,
+      "kind": 0,
+      "percent": 100
+    }
+  ],
+  "physics_defaults": {
+    "current": {
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "velocity": [
+        0,
+        0,
+        0
+      ],
+      "acceleration": [
+        0,
+        0,
+        0
+      ],
+      "remaining": [
+        -1,
+        -1,
+        -1
+      ],
+      "direction": 1
+    },
+    "previous": {
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "velocity": [
+        0,
+        0,
+        0
+      ],
+      "acceleration": [
+        0,
+        0,
+        0
+      ],
+      "remaining": [
+        -1,
+        -1,
+        -1
+      ],
+      "direction": 1
+    }
+  },
+  "schedule_order": {
+    "calls": [
+      [
+        "B18A93",
+        "44B700"
+      ],
+      [
+        "44B733",
+        "BDF010"
+      ],
+      [
+        "BDF14C",
+        "BE19A0"
+      ],
+      [
+        "B18BD5",
+        "550200"
+      ],
+      [
+        "550400",
+        "51E180"
+      ]
+    ],
+    "receive": [
+      "BDF172",
+      "D1CB34+4",
+      "942550"
+    ],
+    "update": [
+      "51E1A3",
+      "object+20",
+      "4A8980"
+    ],
+    "scope": "静态战斗帧先收包后推进，不保证气泡阶段二早于本次 13；真实跨席时钟及延迟未观测。"
+  }
+}

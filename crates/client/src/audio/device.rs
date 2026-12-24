@@ -22,6 +22,7 @@ type Block = [[f32; 2]; RATE as usize / 100];
 pub(super) static SIGNAL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 enum Update {
     Scene { tags: Vec<String>, listener: i32, in_map: bool },
+    Bgm {tags:Vec<String>,listener:i32},
     Listener(i32),
     Command(Command),
 }
@@ -63,6 +64,7 @@ impl Output {
                 for message in commands.try_iter() {
                     let result = match message {
                         Update::Scene { tags, listener, in_map } => processor.enter_scene(&tags, listener, in_map),
+                        Update::Bgm{tags,listener}=>processor.change_bgm(&tags,listener),
                         Update::Listener(x) => {
                             processor.listener = x;
                             continue;
@@ -103,14 +105,16 @@ impl Output {
             return;
         }
         if self.map != scene.audio.map || self.stage != scene.audio.stage {
+            let same_map=self.map==scene.audio.map && !self.map.path.is_empty();
             self.map.clone_from(&scene.audio.map);
             self.stage.clone_from(&scene.audio.stage);
             self.listener = scene.audio.listener;
-            let _ = self.tx.send(Update::Scene {
+            let update=if same_map {Update::Bgm{tags:self.stage.clone(),listener:self.listener}}else{Update::Scene {
                 tags: self.stage.clone(),
                 listener: self.listener,
                 in_map: !self.map.path.is_empty(),
-            });
+            }};
+            let _ = self.tx.send(update);
         } else if self.listener != scene.audio.listener {
             self.listener = scene.audio.listener;
             let _ = self.tx.send(Update::Listener(self.listener));
@@ -137,9 +141,7 @@ struct Resampler {
     reserve: bool,
     block: Block,
     index: usize,
-    last: [f32; 2],
-    next: [f32; 2],
-    phase: u64,
+    clock: super::StereoClock,
 }
 
 impl Resampler {
@@ -152,9 +154,7 @@ impl Resampler {
             reserve: false,
             block,
             index: block.len(),
-            last: [0.; 2],
-            next: [0.; 2],
-            phase: rate,
+            clock: super::StereoClock::new(rate),
         }
     }
 
@@ -167,7 +167,7 @@ impl Resampler {
 
     /// 在设备时钟上做线性插值，跨回调保留相位；欠载时填静音，禁止等待生产者。
     fn read(&mut self, rate: u64) -> [f32; 2] {
-        while self.phase >= rate {
+        while self.clock.phase >= rate {
             if self.index == self.block.len() {
                 let Ok(block) = self.rx.try_recv() else {
                     self.enable_reserve();
@@ -178,14 +178,10 @@ impl Resampler {
                 self.block = block;
                 self.index = 0;
             }
-            self.last = self.next;
-            self.next = self.block[self.index];
+            self.clock.push(self.block[self.index], rate);
             self.index += 1;
-            self.phase -= rate;
         }
-        let t = self.phase as f32 / rate as f32;
-        self.phase += u64::from(RATE);
-        std::array::from_fn(|c| self.last[c] + (self.next[c] - self.last[c]) * t)
+        self.clock.sample(u64::from(RATE), rate)
     }
 }
 

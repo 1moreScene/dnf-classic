@@ -593,3 +593,79 @@ fn equipment_sunslasher_party() -> Result<()> {
     }
     Ok(())
 }
+
+/// 46DD44 用 48012 登记流星，6CBE6D 的运动子包带单位比例，必须通过房间的完整分派。
+#[test]
+fn equipment_warning_party_delivery() -> Result<()> {
+    use dnf_protocol::peer::{WarningChild, passive_network};
+    use dnf_pvf::equipment::PassiveObjectEffect;
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    let (mut room, mut local) = party_room(&mut assets, 10, 0)?;
+    let member = &mut room.others[0];
+    let owner = member.active.player.runtime.network_identity.unwrap();
+    let mut source = dnf_game::passive_object::ObjectWorld::default();
+    source.install_scene(owner, false, Default::default());
+    member
+        .active
+        .player
+        .objects
+        .install_scene(owner, true, Default::default());
+    let effect = PassiveObjectEffect {
+        index: 48030,
+        offset: [0; 3],
+        level: 50,
+        mode: 1,
+        particle: String::new(),
+    };
+    let id = source.create_equipment(&assets.pvf, &effect, [0; 3], [140, 30, 0], false, 0)?;
+    member.equipment_objects.push(effect);
+    let marker = source.register_warning(id, owner, passive_network(member.seat))?;
+    assert!(room.receive(9, marker, &mut local, &assets.pvf)?);
+    source.advance(5000, [0; 3], true)?;
+    let events = transfer(0, source.take_messages())?;
+    assert_eq!(events.len(), 2);
+    let WarningChild::Moving(child) = WarningChild::decode(&events[0].body)? else {
+        anyhow::bail!("流星缺少运动子包");
+    };
+    local.player.runtime.resources.now_ms = 5000;
+    let mut wrong = child.clone();
+    wrong.secondary = owner;
+    assert!(!room.receive(
+        9,
+        WarningChild::Moving(wrong).message()?,
+        &mut local,
+        &assets.pvf
+    )?);
+    let mut wrong = child.clone();
+    wrong.data.push(1);
+    assert!(!room.receive(
+        9,
+        WarningChild::Moving(wrong).message()?,
+        &mut local,
+        &assets.pvf
+    )?);
+    let mut wrong = child.clone();
+    wrong.motion.position[0] += 1;
+    assert!(!room.receive(
+        9,
+        WarningChild::Moving(wrong).message()?,
+        &mut local,
+        &assets.pvf
+    )?);
+    assert!(room.receive(9, events[0].clone(), &mut local, &assets.pvf)?);
+    assert!(!room.receive(9, events[0].clone(), &mut local, &assets.pvf)?);
+    assert!(room.receive(9, events[1].clone(), &mut local, &assets.pvf)?);
+    let remote = &mut room.others[0].active.player.objects;
+    for now in [5000, 5100] {
+        source.advance(now, [0; 3], true)?;
+        remote.advance(now, [0; 3], true)?;
+        assert_eq!(remote.instances.len(), 1);
+        assert_eq!(remote.instances[0].network_identity(), Some(child.identity));
+        assert_eq!(
+            remote.instances[0].position(),
+            source.instances[0].position()
+        );
+    }
+    Ok(())
+}

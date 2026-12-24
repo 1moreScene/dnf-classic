@@ -921,7 +921,7 @@ impl EquipmentEffects {
                 .auras
                 .push(CNRDAuraModule::new(aura.clone(), None, Some(end))),
             Effect::Stat(change) if change.kind != 50 => self.changes.push((change.clone(), end)),
-            Effect::Buff(name) => self.buffs.apply(name, end),
+            Effect::Buff(name) => self.buffs.apply(name, now, duration),
             _ => {}
         }
     }

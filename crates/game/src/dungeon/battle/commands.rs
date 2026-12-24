@@ -30,17 +30,21 @@ pub(super) struct Execution {
 impl Monster {
     /// 切换动作时重置次数和执行时间，仅为带消息的动作分配执行状态。
     pub(super) fn start_commands(&mut self, now: i32) {
-        self.commands = self.attack_body()
-            .messages
-            .as_ref()
-            .map(|program| {
-                Box::new(Execution {
-                    state: action::State::new(program, now),
-                    events: vec![Event::Enter],
-                    vars: Default::default(),
-                })
-            });
+        self.commands = self.attack_body().messages.as_ref().map(|program| {
+            Box::new(Execution {
+                state: action::State::new(program, now),
+                events: vec![Event::Enter],
+                vars: Default::default(),
+            })
+        });
     }
+    /// 无主体的命令 ACT 也要先派发进入事件，再在下一次逻辑更新还原站立。
+    pub(super) fn command_pending(&self) -> bool {
+        self.commands
+            .as_ref()
+            .is_some_and(|exec| !exec.events.is_empty())
+    }
+
     /// 帧跳过时仍按经过的全部帧派发，禁止反复派发正在显示的帧。
     pub(super) fn command_frames(&mut self, frames: &[usize]) {
         if let Some(exec) = &mut self.commands {
@@ -107,6 +111,12 @@ impl Monster {
                     Command::Directed(target, cmd) => (target, *cmd),
                     cmd => (me, cmd),
                 };
+                if let (Some(identity), Command::Message(Message::Attack(slot))) =
+                    (target.network, &command)
+                {
+                    out.push((identity, SummonCommand::Attack(*slot)));
+                    continue;
+                }
                 let (
                     Some(identity),
                     Command::Message(Message::Etc([command, use_target, duration])),
@@ -190,6 +200,26 @@ impl Battle {
     }
     /// 943177、4F90D0 先按完整实例标识查找，再核对目标控制者。跳过已退场对象。
     fn apply_ai_command(&mut self, p: SummonCommandPacket, now: i32) -> bool {
+        if let SummonCommand::Attack(n) = p.command {
+            let Some(target) = self.monsters.iter_mut().find(|m| {
+                m.identity() == p.target
+                    && m.master() == Some(p.controller)
+                    && m.active()
+                    && m.hp > 0
+                    && !m.acknowledged
+            }) else {
+                return false;
+            };
+            let Some(slot) = usize::try_from(n)
+                .ok()
+                .and_then(|n| target.data.attack_slot(n))
+            else {
+                return false;
+            };
+            // AEDBE8 的请求交给目标控制者，动作再由该席的 05 发布。
+            return p.controller != self.roster.local
+                || target.switch(State::Attack(slot), now).is_ok();
+        }
         let SummonCommand::Etc {
             command,
             duration,
@@ -212,6 +242,24 @@ impl Battle {
     }
     /// 只接受本房间其他控制者从带有同一命令的已登记 ACT 发来的请求。
     pub fn receive_ai_command(&mut self, sender: u16, p: SummonCommandPacket, now: i32) -> bool {
+        if let SummonCommand::Attack(n) = p.command {
+            if sender == self.local_actor()
+                || !self.roster.members.contains(&Some(sender))
+                || !self.monsters.iter().any(|m| {
+                    m.master() == Some(sender)
+                        && m.active()
+                        && !m.acknowledged
+                        && m.attack_body().messages.as_ref().is_some_and(|program| {
+                            program.declarations().any(
+                                |c| matches!(c,Command::Message(Message::Attack(id)) if *id==n),
+                            )
+                        })
+                })
+            {
+                return false;
+            }
+            return self.apply_ai_command(p, now);
+        }
         let SummonCommand::Etc {
             command,
             duration,
@@ -226,12 +274,9 @@ impl Battle {
                 m.master() == Some(sender)
                     && m.active()
                     && !m.acknowledged
-                    && m.attack_body()
-                        .messages
-                        .as_ref()
-                        .is_some_and(|program| {
-                            program.has_order(command, duration, focus.is_some())
-                        })
+                    && m.attack_body().messages.as_ref().is_some_and(|program| {
+                        program.has_order(command, duration, focus.is_some())
+                    })
             })
         {
             return false;

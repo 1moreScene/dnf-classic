@@ -13,6 +13,11 @@ pub struct PhysicsControlState {
     /// 原 +E8 保护整数；写入需要通知的物理数据时设为一。
     pub synchronization_needed: i32,
 }
+/// 522130 按原速度的单精度相对误差判定是否真正需要写入。
+pub(crate) fn velocity_changed(old: f32, value: f32) -> bool {
+    f64::from(old).abs() * f64::from(f32::EPSILON) < (f64::from(old) - f64::from(value)).abs()
+}
+
 impl PhysicsControlState {
     /// 按真实三轴范围检查边界，避免把原越界内存访问当成另一根轴。
     fn axis_mut(&mut self, axis: usize) -> Result<&mut MotionAxis> {
@@ -27,8 +32,7 @@ impl PhysicsControlState {
             return Ok(false);
         }
         let target = self.axis_mut(axis)?;
-        let changed = f64::from(target.velocity).abs() * f64::from(f32::EPSILON)
-            < (f64::from(target.velocity) - f64::from(value)).abs();
+        let changed = velocity_changed(target.velocity, value);
         if changed {
             target.velocity = value;
             self.synchronization_needed = 1;

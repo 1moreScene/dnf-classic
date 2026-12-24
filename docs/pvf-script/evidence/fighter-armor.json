@@ -1,0 +1,1582 @@
+{
+  "exe_sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "pvf_sha256": "5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230",
+  "scope": "6F8F10缓存成功、5BBC40参数、5BBA10属性、5BB7B0脉冲、5BBA50解除完整原分支；资源/技能/数值容器/基础期限/世界创建是外部边界。Base期限与房间保留尚未由本脚本闭合。",
+  "skills": [
+    {
+      "mode": "dungeon",
+      "level": 1,
+      "duration": 15000,
+      "static": 0,
+      "parameters": {
+        "movement": 0.0,
+        "defense": 1400,
+        "vitality": 5
+      },
+      "category": 3,
+      "icon": 0,
+      "vitality": 5,
+      "defense": 1400,
+      "movement": 1.0
+    },
+    {
+      "mode": "dungeon",
+      "level": 2,
+      "duration": 16000,
+      "static": 0,
+      "parameters": {
+        "movement": 0.0,
+        "defense": 2100,
+        "vitality": 10
+      },
+      "category": 3,
+      "icon": 0,
+      "vitality": 10,
+      "defense": 2100,
+      "movement": 1.0
+    },
+    {
+      "mode": "dungeon",
+      "level": 3,
+      "duration": 17000,
+      "static": 0,
+      "parameters": {
+        "movement": 0.0,
+        "defense": 2800,
+        "vitality": 15
+      },
+      "category": 3,
+      "icon": 0,
+      "vitality": 15,
+      "defense": 2800,
+      "movement": 1.0
+    },
+    {
+      "mode": "dungeon",
+      "level": 4,
+      "duration": 18000,
+      "static": 0,
+      "parameters": {
+        "movement": 0.0,
+        "defense": 3500,
+        "vitality": 20
+      },
+      "category": 3,
+      "icon": 0,
+      "vitality": 20,
+      "defense": 3500,
+      "movement": 1.0
+    },
+    {
+      "mode": "dungeon",
+      "level": 5,
+      "duration": 19000,
+      "static": 0,
+      "parameters": {
+        "movement": 0.0,
+        "defense": 4200,
+        "vitality": 25
+      },
+      "category": 3,
+      "icon": 0,
+      "vitality": 25,
+      "defense": 4200,
+      "movement": 1.0
+    },
+    {
+      "mode": "dungeon",
+      "level": 6,
+      "duration": 20000,
+      "static": 0,
+      "parameters": {
+        "movement": 0.0,
+        "defense": 4900,
+        "vitality": 30
+      },
+      "category": 3,
+      "icon": 0,
+      "vitality": 30,
+      "defense": 4900,
+      "movement": 1.0
+    },
+    {
+      "mode": "dungeon",
+      "level": 7,
+      "duration": 21000,
+      "static": 0,
+      "parameters": {
+        "movement": 0.0,
+        "defense": 5600,
+        "vitality": 35
+      },
+      "category": 3,
+      "icon": 0,
+      "vitality": 35,
+      "defense": 5600,
+      "movement": 1.0
+    },
+    {
+      "mode": "dungeon",
+      "level": 8,
+      "duration": 22000,
+      "static": 0,
+      "parameters": {
+        "movement": 0.0,
+        "defense": 6300,
+        "vitality": 40
+      },
+      "category": 3,
+      "icon": 0,
+      "vitality": 40,
+      "defense": 6300,
+      "movement": 1.0
+    },
+    {
+      "mode": "dungeon",
+      "level": 9,
+      "duration": 23000,
+      "static": 0,
+      "parameters": {
+        "movement": 0.0,
+        "defense": 7000,
+        "vitality": 45
+      },
+      "category": 3,
+      "icon": 0,
+      "vitality": 45,
+      "defense": 7000,
+      "movement": 1.0
+    },
+    {
+      "mode": "dungeon",
+      "level": 10,
+      "duration": 24000,
+      "static": 0,
+      "parameters": {
+        "movement": 0.0,
+        "defense": 7700,
+        "vitality": 50
+      },
+      "category": 3,
+      "icon": 0,
+      "vitality": 50,
+      "defense": 7700,
+      "movement": 1.0
+    },
+    {
+      "mode": "dungeon",
+      "level": 11,
+      "duration": 25000,
+      "static": 0,
+      "parameters": {
+        "movement": 0.0,
+        "defense": 8400,
+        "vitality": 55
+      },
+      "category": 3,
+      "icon": 0,
+      "vitality": 55,
+      "defense": 8400,
+      "movement": 1.0
+    },
+    {
+      "mode": "dungeon",
+      "level": 12,
+      "duration": 26000,
+      "static": 0,
+      "parameters": {
+        "movement": 0.0,
+        "defense": 9100,
+        "vitality": 60
+      },
+      "category": 3,
+      "icon": 0,
+      "vitality": 60,
+      "defense": 9100,
+      "movement": 1.0
+    },
+    {
+      "mode": "dungeon",
+      "level": 13,
+      "duration": 27000,
+      "static": 0,
+      "parameters": {
+        "movement": 0.0,
+        "defense": 9800,
+        "vitality": 65
+      },
+      "category": 3,
+      "icon": 0,
+      "vitality": 65,
+      "defense": 9800,
+      "movement": 1.0
+    },
+    {
+      "mode": "dungeon",
+      "level": 14,
+      "duration": 28000,
+      "static": 0,
+      "parameters": {
+        "movement": 0.0,
+        "defense": 10500,
+        "vitality": 70
+      },
+      "category": 3,
+      "icon": 0,
+      "vitality": 70,
+      "defense": 10500,
+      "movement": 1.0
+    },
+    {
+      "mode": "dungeon",
+      "level": 15,
+      "duration": 29000,
+      "static": 0,
+      "parameters": {
+        "movement": 0.0,
+        "defense": 11200,
+        "vitality": 75
+      },
+      "category": 3,
+      "icon": 0,
+      "vitality": 75,
+      "defense": 11200,
+      "movement": 1.0
+    },
+    {
+      "mode": "dungeon",
+      "level": 16,
+      "duration": 30000,
+      "static": 0,
+      "parameters": {
+        "movement": 0.0,
+        "defense": 11900,
+        "vitality": 80
+      },
+      "category": 3,
+      "icon": 0,
+      "vitality": 80,
+      "defense": 11900,
+      "movement": 1.0
+    },
+    {
+      "mode": "dungeon",
+      "level": 17,
+      "duration": 31000,
+      "static": 0,
+      "parameters": {
+        "movement": 0.0,
+        "defense": 12600,
+        "vitality": 85
+      },
+      "category": 3,
+      "icon": 0,
+      "vitality": 85,
+      "defense": 12600,
+      "movement": 1.0
+    },
+    {
+      "mode": "dungeon",
+      "level": 18,
+      "duration": 32000,
+      "static": 0,
+      "parameters": {
+        "movement": 0.0,
+        "defense": 13300,
+        "vitality": 90
+      },
+      "category": 3,
+      "icon": 0,
+      "vitality": 90,
+      "defense": 13300,
+      "movement": 1.0
+    },
+    {
+      "mode": "dungeon",
+      "level": 19,
+      "duration": 33000,
+      "static": 0,
+      "parameters": {
+        "movement": 0.0,
+        "defense": 14000,
+        "vitality": 95
+      },
+      "category": 3,
+      "icon": 0,
+      "vitality": 95,
+      "defense": 14000,
+      "movement": 1.0
+    },
+    {
+      "mode": "dungeon",
+      "level": 20,
+      "duration": 34000,
+      "static": 0,
+      "parameters": {
+        "movement": 0.0,
+        "defense": 14700,
+        "vitality": 100
+      },
+      "category": 3,
+      "icon": 0,
+      "vitality": 100,
+      "defense": 14700,
+      "movement": 1.0
+    },
+    {
+      "mode": "pvp",
+      "level": 1,
+      "duration": 4600,
+      "static": -10,
+      "parameters": {
+        "movement": -0.09999999403953552,
+        "defense": 500,
+        "vitality": 5
+      },
+      "category": 3,
+      "icon": 0,
+      "vitality": 5,
+      "defense": 500,
+      "movement": 0.8999999761581421
+    },
+    {
+      "mode": "pvp",
+      "level": 2,
+      "duration": 5200,
+      "static": -10,
+      "parameters": {
+        "movement": -0.09999999403953552,
+        "defense": 750,
+        "vitality": 10
+      },
+      "category": 3,
+      "icon": 0,
+      "vitality": 10,
+      "defense": 750,
+      "movement": 0.8999999761581421
+    },
+    {
+      "mode": "pvp",
+      "level": 3,
+      "duration": 5800,
+      "static": -10,
+      "parameters": {
+        "movement": -0.09999999403953552,
+        "defense": 1000,
+        "vitality": 15
+      },
+      "category": 3,
+      "icon": 0,
+      "vitality": 15,
+      "defense": 1000,
+      "movement": 0.8999999761581421
+    },
+    {
+      "mode": "pvp",
+      "level": 4,
+      "duration": 6400,
+      "static": -10,
+      "parameters": {
+        "movement": -0.09999999403953552,
+        "defense": 1250,
+        "vitality": 20
+      },
+      "category": 3,
+      "icon": 0,
+      "vitality": 20,
+      "defense": 1250,
+      "movement": 0.8999999761581421
+    },
+    {
+      "mode": "pvp",
+      "level": 5,
+      "duration": 7000,
+      "static": -10,
+      "parameters": {
+        "movement": -0.09999999403953552,
+        "defense": 1500,
+        "vitality": 25
+      },
+      "category": 3,
+      "icon": 0,
+      "vitality": 25,
+      "defense": 1500,
+      "movement": 0.8999999761581421
+    },
+    {
+      "mode": "pvp",
+      "level": 6,
+      "duration": 7600,
+      "static": -10,
+      "parameters": {
+        "movement": -0.09999999403953552,
+        "defense": 1750,
+        "vitality": 30
+      },
+      "category": 3,
+      "icon": 0,
+      "vitality": 30,
+      "defense": 1750,
+      "movement": 0.8999999761581421
+    },
+    {
+      "mode": "pvp",
+      "level": 7,
+      "duration": 8200,
+      "static": -10,
+      "parameters": {
+        "movement": -0.09999999403953552,
+        "defense": 2000,
+        "vitality": 35
+      },
+      "category": 3,
+      "icon": 0,
+      "vitality": 35,
+      "defense": 2000,
+      "movement": 0.8999999761581421
+    },
+    {
+      "mode": "pvp",
+      "level": 8,
+      "duration": 8800,
+      "static": -10,
+      "parameters": {
+        "movement": -0.09999999403953552,
+        "defense": 2250,
+        "vitality": 40
+      },
+      "category": 3,
+      "icon": 0,
+      "vitality": 40,
+      "defense": 2250,
+      "movement": 0.8999999761581421
+    },
+    {
+      "mode": "pvp",
+      "level": 9,
+      "duration": 9400,
+      "static": -10,
+      "parameters": {
+        "movement": -0.09999999403953552,
+        "defense": 2500,
+        "vitality": 45
+      },
+      "category": 3,
+      "icon": 0,
+      "vitality": 45,
+      "defense": 2500,
+      "movement": 0.8999999761581421
+    },
+    {
+      "mode": "pvp",
+      "level": 10,
+      "duration": 10000,
+      "static": -10,
+      "parameters": {
+        "movement": -0.09999999403953552,
+        "defense": 2750,
+        "vitality": 50
+      },
+      "category": 3,
+      "icon": 0,
+      "vitality": 50,
+      "defense": 2750,
+      "movement": 0.8999999761581421
+    },
+    {
+      "mode": "pvp",
+      "level": 11,
+      "duration": 10600,
+      "static": -10,
+      "parameters": {
+        "movement": -0.09999999403953552,
+        "defense": 3000,
+        "vitality": 55
+      },
+      "category": 3,
+      "icon": 0,
+      "vitality": 55,
+      "defense": 3000,
+      "movement": 0.8999999761581421
+    },
+    {
+      "mode": "pvp",
+      "level": 12,
+      "duration": 11200,
+      "static": -10,
+      "parameters": {
+        "movement": -0.09999999403953552,
+        "defense": 3250,
+        "vitality": 60
+      },
+      "category": 3,
+      "icon": 0,
+      "vitality": 60,
+      "defense": 3250,
+      "movement": 0.8999999761581421
+    },
+    {
+      "mode": "pvp",
+      "level": 13,
+      "duration": 11800,
+      "static": -10,
+      "parameters": {
+        "movement": -0.09999999403953552,
+        "defense": 3500,
+        "vitality": 65
+      },
+      "category": 3,
+      "icon": 0,
+      "vitality": 65,
+      "defense": 3500,
+      "movement": 0.8999999761581421
+    },
+    {
+      "mode": "pvp",
+      "level": 14,
+      "duration": 12400,
+      "static": -10,
+      "parameters": {
+        "movement": -0.09999999403953552,
+        "defense": 3750,
+        "vitality": 70
+      },
+      "category": 3,
+      "icon": 0,
+      "vitality": 70,
+      "defense": 3750,
+      "movement": 0.8999999761581421
+    },
+    {
+      "mode": "pvp",
+      "level": 15,
+      "duration": 13000,
+      "static": -10,
+      "parameters": {
+        "movement": -0.09999999403953552,
+        "defense": 4000,
+        "vitality": 75
+      },
+      "category": 3,
+      "icon": 0,
+      "vitality": 75,
+      "defense": 4000,
+      "movement": 0.8999999761581421
+    },
+    {
+      "mode": "pvp",
+      "level": 16,
+      "duration": 13600,
+      "static": -10,
+      "parameters": {
+        "movement": -0.09999999403953552,
+        "defense": 4250,
+        "vitality": 80
+      },
+      "category": 3,
+      "icon": 0,
+      "vitality": 80,
+      "defense": 4250,
+      "movement": 0.8999999761581421
+    },
+    {
+      "mode": "pvp",
+      "level": 17,
+      "duration": 14200,
+      "static": -10,
+      "parameters": {
+        "movement": -0.09999999403953552,
+        "defense": 4500,
+        "vitality": 85
+      },
+      "category": 3,
+      "icon": 0,
+      "vitality": 85,
+      "defense": 4500,
+      "movement": 0.8999999761581421
+    },
+    {
+      "mode": "pvp",
+      "level": 18,
+      "duration": 14800,
+      "static": -10,
+      "parameters": {
+        "movement": -0.09999999403953552,
+        "defense": 4750,
+        "vitality": 90
+      },
+      "category": 3,
+      "icon": 0,
+      "vitality": 90,
+      "defense": 4750,
+      "movement": 0.8999999761581421
+    },
+    {
+      "mode": "pvp",
+      "level": 19,
+      "duration": 15400,
+      "static": -10,
+      "parameters": {
+        "movement": -0.09999999403953552,
+        "defense": 5000,
+        "vitality": 95
+      },
+      "category": 3,
+      "icon": 0,
+      "vitality": 95,
+      "defense": 5000,
+      "movement": 0.8999999761581421
+    },
+    {
+      "mode": "pvp",
+      "level": 20,
+      "duration": 16000,
+      "static": -10,
+      "parameters": {
+        "movement": -0.09999999403953552,
+        "defense": 5250,
+        "vitality": 100
+      },
+      "category": 3,
+      "icon": 0,
+      "vitality": 100,
+      "defense": 5250,
+      "movement": 0.8999999761581421
+    }
+  ],
+  "pulses": [
+    {
+      "already": false,
+      "samples": [
+        {
+          "now": 0,
+          "scale": 1.0,
+          "enables": [
+            [
+              1,
+              1
+            ]
+          ]
+        },
+        {
+          "now": 1,
+          "scale": 1.5,
+          "enables": []
+        },
+        {
+          "now": 2,
+          "scale": 1.496666669845581,
+          "enables": []
+        },
+        {
+          "now": 75,
+          "scale": 1.253333330154419,
+          "enables": []
+        },
+        {
+          "now": 150,
+          "scale": 1.003333330154419,
+          "enables": []
+        },
+        {
+          "now": 151,
+          "scale": 1.0,
+          "enables": []
+        },
+        {
+          "now": 152,
+          "scale": 1.0,
+          "enables": []
+        },
+        {
+          "now": 300,
+          "scale": 1.0,
+          "enables": []
+        }
+      ]
+    },
+    {
+      "already": true,
+      "samples": [
+        {
+          "now": 0,
+          "scale": 1.0,
+          "enables": []
+        },
+        {
+          "now": 1,
+          "scale": 1.5,
+          "enables": []
+        },
+        {
+          "now": 2,
+          "scale": 1.496666669845581,
+          "enables": []
+        },
+        {
+          "now": 75,
+          "scale": 1.253333330154419,
+          "enables": []
+        },
+        {
+          "now": 150,
+          "scale": 1.003333330154419,
+          "enables": []
+        },
+        {
+          "now": 151,
+          "scale": 1.0,
+          "enables": []
+        },
+        {
+          "now": 152,
+          "scale": 1.0,
+          "enables": []
+        },
+        {
+          "now": 300,
+          "scale": 1.0,
+          "enables": []
+        }
+      ]
+    }
+  ],
+  "deactivation": [
+    {
+      "quality": 0,
+      "dead": false,
+      "world": false,
+      "covered": false,
+      "particle": false,
+      "calls": [
+        [
+          "0x2fc",
+          [
+            0,
+            0
+          ]
+        ],
+        [
+          "0x158",
+          [
+            0,
+            0,
+            1,
+            2
+          ]
+        ],
+        [
+          "0x400",
+          []
+        ],
+        [
+          "0x60",
+          []
+        ]
+      ]
+    },
+    {
+      "quality": 0,
+      "dead": false,
+      "world": false,
+      "covered": true,
+      "particle": false,
+      "calls": [
+        [
+          "0x2fc",
+          [
+            0,
+            0
+          ]
+        ],
+        [
+          "0x158",
+          [
+            0,
+            0,
+            1,
+            2
+          ]
+        ],
+        [
+          "0x400",
+          []
+        ],
+        [
+          "0x60",
+          []
+        ]
+      ]
+    },
+    {
+      "quality": 0,
+      "dead": false,
+      "world": true,
+      "covered": false,
+      "particle": true,
+      "calls": [
+        [
+          "0x2fc",
+          [
+            0,
+            0
+          ]
+        ],
+        [
+          "0x158",
+          [
+            0,
+            0,
+            1,
+            2
+          ]
+        ],
+        [
+          "0x400",
+          []
+        ],
+        [
+          "0x60",
+          []
+        ],
+        [
+          "0x2c",
+          [
+            273
+          ]
+        ],
+        [
+          "0x6dc",
+          []
+        ],
+        [
+          "0xc",
+          [
+            0
+          ]
+        ],
+        [
+          "0xf0",
+          []
+        ],
+        [
+          "0xa0",
+          []
+        ],
+        [
+          "0x9c",
+          []
+        ],
+        [
+          "0x98",
+          []
+        ],
+        [
+          "0x28",
+          [
+            300,
+            200,
+            80
+          ]
+        ],
+        [
+          "0x5c",
+          [
+            34471900
+          ]
+        ],
+        [
+          "0x60",
+          []
+        ],
+        [
+          "world",
+          [
+            33624064,
+            2,
+            0,
+            34471900,
+            0
+          ]
+        ]
+      ]
+    },
+    {
+      "quality": 0,
+      "dead": false,
+      "world": true,
+      "covered": true,
+      "particle": false,
+      "calls": [
+        [
+          "0x2fc",
+          [
+            0,
+            0
+          ]
+        ],
+        [
+          "0x158",
+          [
+            0,
+            0,
+            1,
+            2
+          ]
+        ],
+        [
+          "0x400",
+          []
+        ],
+        [
+          "0x60",
+          []
+        ],
+        [
+          "0x2c",
+          [
+            273
+          ]
+        ],
+        [
+          "0x6dc",
+          []
+        ]
+      ]
+    },
+    {
+      "quality": 0,
+      "dead": true,
+      "world": false,
+      "covered": false,
+      "particle": false,
+      "calls": [
+        [
+          "0x2fc",
+          [
+            0,
+            0
+          ]
+        ],
+        [
+          "0x158",
+          [
+            0,
+            0,
+            1,
+            2
+          ]
+        ],
+        [
+          "0x400",
+          []
+        ]
+      ]
+    },
+    {
+      "quality": 0,
+      "dead": true,
+      "world": false,
+      "covered": true,
+      "particle": false,
+      "calls": [
+        [
+          "0x2fc",
+          [
+            0,
+            0
+          ]
+        ],
+        [
+          "0x158",
+          [
+            0,
+            0,
+            1,
+            2
+          ]
+        ],
+        [
+          "0x400",
+          []
+        ]
+      ]
+    },
+    {
+      "quality": 0,
+      "dead": true,
+      "world": true,
+      "covered": false,
+      "particle": false,
+      "calls": [
+        [
+          "0x2fc",
+          [
+            0,
+            0
+          ]
+        ],
+        [
+          "0x158",
+          [
+            0,
+            0,
+            1,
+            2
+          ]
+        ],
+        [
+          "0x400",
+          []
+        ]
+      ]
+    },
+    {
+      "quality": 0,
+      "dead": true,
+      "world": true,
+      "covered": true,
+      "particle": false,
+      "calls": [
+        [
+          "0x2fc",
+          [
+            0,
+            0
+          ]
+        ],
+        [
+          "0x158",
+          [
+            0,
+            0,
+            1,
+            2
+          ]
+        ],
+        [
+          "0x400",
+          []
+        ]
+      ]
+    },
+    {
+      "quality": 1,
+      "dead": false,
+      "world": false,
+      "covered": false,
+      "particle": false,
+      "calls": [
+        [
+          "0x2fc",
+          [
+            0,
+            0
+          ]
+        ],
+        [
+          "0x158",
+          [
+            0,
+            0,
+            1,
+            2
+          ]
+        ],
+        [
+          "0x400",
+          []
+        ],
+        [
+          "0x60",
+          []
+        ]
+      ]
+    },
+    {
+      "quality": 1,
+      "dead": false,
+      "world": false,
+      "covered": true,
+      "particle": false,
+      "calls": [
+        [
+          "0x2fc",
+          [
+            0,
+            0
+          ]
+        ],
+        [
+          "0x158",
+          [
+            0,
+            0,
+            1,
+            2
+          ]
+        ],
+        [
+          "0x400",
+          []
+        ],
+        [
+          "0x60",
+          []
+        ]
+      ]
+    },
+    {
+      "quality": 1,
+      "dead": false,
+      "world": true,
+      "covered": false,
+      "particle": true,
+      "calls": [
+        [
+          "0x2fc",
+          [
+            0,
+            0
+          ]
+        ],
+        [
+          "0x158",
+          [
+            0,
+            0,
+            1,
+            2
+          ]
+        ],
+        [
+          "0x400",
+          []
+        ],
+        [
+          "0x60",
+          []
+        ],
+        [
+          "0x2c",
+          [
+            273
+          ]
+        ],
+        [
+          "0x6dc",
+          []
+        ],
+        [
+          "0xc",
+          [
+            0
+          ]
+        ],
+        [
+          "0xf0",
+          []
+        ],
+        [
+          "0xa0",
+          []
+        ],
+        [
+          "0x9c",
+          []
+        ],
+        [
+          "0x98",
+          []
+        ],
+        [
+          "0x28",
+          [
+            300,
+            200,
+            80
+          ]
+        ],
+        [
+          "0x5c",
+          [
+            34471900
+          ]
+        ],
+        [
+          "0x60",
+          []
+        ],
+        [
+          "world",
+          [
+            33624064,
+            2,
+            0,
+            34471900,
+            0
+          ]
+        ]
+      ]
+    },
+    {
+      "quality": 1,
+      "dead": false,
+      "world": true,
+      "covered": true,
+      "particle": false,
+      "calls": [
+        [
+          "0x2fc",
+          [
+            0,
+            0
+          ]
+        ],
+        [
+          "0x158",
+          [
+            0,
+            0,
+            1,
+            2
+          ]
+        ],
+        [
+          "0x400",
+          []
+        ],
+        [
+          "0x60",
+          []
+        ],
+        [
+          "0x2c",
+          [
+            273
+          ]
+        ],
+        [
+          "0x6dc",
+          []
+        ]
+      ]
+    },
+    {
+      "quality": 1,
+      "dead": true,
+      "world": false,
+      "covered": false,
+      "particle": false,
+      "calls": [
+        [
+          "0x2fc",
+          [
+            0,
+            0
+          ]
+        ],
+        [
+          "0x158",
+          [
+            0,
+            0,
+            1,
+            2
+          ]
+        ],
+        [
+          "0x400",
+          []
+        ]
+      ]
+    },
+    {
+      "quality": 1,
+      "dead": true,
+      "world": false,
+      "covered": true,
+      "particle": false,
+      "calls": [
+        [
+          "0x2fc",
+          [
+            0,
+            0
+          ]
+        ],
+        [
+          "0x158",
+          [
+            0,
+            0,
+            1,
+            2
+          ]
+        ],
+        [
+          "0x400",
+          []
+        ]
+      ]
+    },
+    {
+      "quality": 1,
+      "dead": true,
+      "world": true,
+      "covered": false,
+      "particle": false,
+      "calls": [
+        [
+          "0x2fc",
+          [
+            0,
+            0
+          ]
+        ],
+        [
+          "0x158",
+          [
+            0,
+            0,
+            1,
+            2
+          ]
+        ],
+        [
+          "0x400",
+          []
+        ]
+      ]
+    },
+    {
+      "quality": 1,
+      "dead": true,
+      "world": true,
+      "covered": true,
+      "particle": false,
+      "calls": [
+        [
+          "0x2fc",
+          [
+            0,
+            0
+          ]
+        ],
+        [
+          "0x158",
+          [
+            0,
+            0,
+            1,
+            2
+          ]
+        ],
+        [
+          "0x400",
+          []
+        ]
+      ]
+    },
+    {
+      "quality": 2,
+      "dead": false,
+      "world": false,
+      "covered": false,
+      "particle": false,
+      "calls": [
+        [
+          "0x2fc",
+          [
+            0,
+            0
+          ]
+        ],
+        [
+          "0x158",
+          [
+            0,
+            0,
+            1,
+            2
+          ]
+        ]
+      ]
+    },
+    {
+      "quality": 2,
+      "dead": false,
+      "world": false,
+      "covered": true,
+      "particle": false,
+      "calls": [
+        [
+          "0x2fc",
+          [
+            0,
+            0
+          ]
+        ],
+        [
+          "0x158",
+          [
+            0,
+            0,
+            1,
+            2
+          ]
+        ]
+      ]
+    },
+    {
+      "quality": 2,
+      "dead": false,
+      "world": true,
+      "covered": false,
+      "particle": false,
+      "calls": [
+        [
+          "0x2fc",
+          [
+            0,
+            0
+          ]
+        ],
+        [
+          "0x158",
+          [
+            0,
+            0,
+            1,
+            2
+          ]
+        ]
+      ]
+    },
+    {
+      "quality": 2,
+      "dead": false,
+      "world": true,
+      "covered": true,
+      "particle": false,
+      "calls": [
+        [
+          "0x2fc",
+          [
+            0,
+            0
+          ]
+        ],
+        [
+          "0x158",
+          [
+            0,
+            0,
+            1,
+            2
+          ]
+        ]
+      ]
+    },
+    {
+      "quality": 2,
+      "dead": true,
+      "world": false,
+      "covered": false,
+      "particle": false,
+      "calls": [
+        [
+          "0x2fc",
+          [
+            0,
+            0
+          ]
+        ],
+        [
+          "0x158",
+          [
+            0,
+            0,
+            1,
+            2
+          ]
+        ]
+      ]
+    },
+    {
+      "quality": 2,
+      "dead": true,
+      "world": false,
+      "covered": true,
+      "particle": false,
+      "calls": [
+        [
+          "0x2fc",
+          [
+            0,
+            0
+          ]
+        ],
+        [
+          "0x158",
+          [
+            0,
+            0,
+            1,
+            2
+          ]
+        ]
+      ]
+    },
+    {
+      "quality": 2,
+      "dead": true,
+      "world": true,
+      "covered": false,
+      "particle": false,
+      "calls": [
+        [
+          "0x2fc",
+          [
+            0,
+            0
+          ]
+        ],
+        [
+          "0x158",
+          [
+            0,
+            0,
+            1,
+            2
+          ]
+        ]
+      ]
+    },
+    {
+      "quality": 2,
+      "dead": true,
+      "world": true,
+      "covered": true,
+      "particle": false,
+      "calls": [
+        [
+          "0x2fc",
+          [
+            0,
+            0
+          ]
+        ],
+        [
+          "0x158",
+          [
+            0,
+            0,
+            1,
+            2
+          ]
+        ]
+      ]
+    }
+  ]
+}

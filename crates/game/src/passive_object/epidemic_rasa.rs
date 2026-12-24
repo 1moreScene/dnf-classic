@@ -272,13 +272,13 @@ impl ObjectWorld {
 }
 
 impl PassiveObject {
-    /// 63E83F..63E854 仅在待机且尚未附身时，于地面附层之后显示悬浮标记。
+    /// 6C11D0 的火球始终提交地面标记；63E83F..63E854 的罗刹仅在待机未附身时提交。
     pub fn shows_flying_monster_mark(&self) -> bool {
         !self.dead
-            && self
+            && (matches!(self.definition.class, factory::Class::CNCosmoFiendFireBall(_)) || self
                 .rasa
                 .as_ref()
-                .is_some_and(|r| r.phase == 1 && r.bound.is_none())
+                .is_some_and(|r| r.phase == 1 && r.bound.is_none()))
     }
 
     /// 63FB85、63FB8D 同时读出绑定目标和已占用的位置。

@@ -116,6 +116,32 @@ impl Tracking {
 }
 
 impl PassiveObject {
+    /// 60596B 保存创建参数。6C0BA0 先推进物理和 PTL，6C0AB0 每隔至少 100ms
+    /// 按显示坐标的纵向差更新物理速度。副本用创建包中的 Y 预测，不重新选敌。
+    pub(super) fn advance_guided_particle(
+        &mut self, now: i32, delta: i32,
+    ) -> Result<crate::particle::ParticleStep> {
+        let mut origin = self.motion.spawn.position;
+        let axis = self.guide_y.get_or_insert_with(|| Box::new(crate::physics::MotionAxis {
+            position: origin[1], velocity: 0., acceleration: 0, acceleration_remaining_ms: -1,
+        }));
+        axis.advance(delta, None)?;
+        origin[1] = truncate_i32(f64::from(axis.position)) as f32;
+        let doc = self.particle.as_ref().context("missing missile particle")?;
+        let step = self.motion.step_from(doc, now, origin)?;
+        if now.wrapping_sub(self.last_class_reset) >= 100 {
+            self.last_class_reset = now;
+            let dy = self.level - crate::physics::round_coordinate(self.motion.position[1]);
+            // BC7400 的带符号线性插值。与 522130 共用速度的相对误差判定。
+            let speed = dy.clamp(-100, 100) as f32 * 150. / 100.;
+            if crate::physics::control::velocity_changed(axis.velocity, speed) {
+                axis.velocity = speed;
+            }
+        }
+        self.motion.velocity[1] = axis.velocity;
+        Ok(step)
+    }
+
     /// 944F9E..944FDA 在接收端安装位置、方向后也执行同一套初始化，不自行发送目标消息。
     pub(super) fn start_homing(&mut self) {
         let Some(h) = self

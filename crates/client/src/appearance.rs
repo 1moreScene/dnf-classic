@@ -119,6 +119,24 @@ impl PvpAppearance {
     }
 }
 
+/// 4BBA60 使用同一份 43h 图集的 0、1 帧。裁剪右界从底图左端加一计算。
+pub(crate) fn draw_monster_gauge(
+    scene: &mut Scene,
+    assets: &mut Assets,
+    prefix: &str,
+    [x, head]: [i32; 2],
+    hp: crate::game_ui::GaugeValue,
+) -> Result<()> {
+    let base = assets.sprite(HEAD_GAUGE, 0)?;
+    let position = [x - base.width as i32 / 2, head - 13];
+    let height = base.height as i32;
+    crate::layout::image(scene, assets, &format!("{prefix}-gauge-0"), HEAD_GAUGE, 0, position)?;
+    let fill = crate::layout::image(scene, assets, &format!("{prefix}-gauge-1"), HEAD_GAUGE, 1, position)?;
+    scene.set_image_clip(fill, Some([0, 0, hp.extent(69) + 1, height]))
+}
+
+const HEAD_GAUGE: &str = "interface/apcgage.img";
+
 /// 4DA140 使用 apcgage 的两组底图与填充。返回 4E6D63 给姓名和气泡预留空间后的锚点。
 pub(crate) fn draw_head_gauges(
     scene: &mut Scene,
@@ -127,7 +145,7 @@ pub(crate) fn draw_head_gauges(
     [x, head]: [i32; 2],
     extent: impl Fn(usize, i32) -> i32,
 ) -> Result<[i32; 2]> {
-    const IMAGE: &str = "interface/apcgage.img";
+    const IMAGE: &str = HEAD_GAUGE;
     for (slot, (frame, top)) in [(0, head - 22), (2, head - 18)].into_iter().enumerate() {
         let base = assets.sprite(IMAGE, frame)?;
         let fill = assets.sprite(IMAGE, frame + 1)?;
@@ -247,6 +265,7 @@ pub struct AppearanceMotion {
     pub(crate) career: Option<(u8, u8)>,
     pub caption_height: i32,
     pub layers: Vec<String>,
+    priorities:Vec<i32>,
     pub(crate) body_layer: usize,
     weapon_attribute: u8,
     pub(crate) weapon_layers: Vec<usize>,
@@ -423,6 +442,14 @@ impl AppearanceMotion {
         motion_tag: &str,
         index: Option<usize>,
     ) -> Result<Self> {
+        Self::load_combination(assets,character,motion_tag,index,false)
+    }
+    /// 4C7E30 的活动角色按全局隐藏层 ID 过滤；预览仍使用 4B43B0 的部位交集。
+    pub(crate) fn load_runtime_at(assets:&mut Assets,character:&Character,motion_tag:&str,index:Option<usize>)->Result<Self> {
+        Self::load_combination(assets,character,motion_tag,index,true)
+    }
+    /// 公共 EQU/LAY 展开只区分已证实的两种隐藏消费者，其余选层、变化和时钟保持相同。
+    fn load_combination(assets:&mut Assets,character:&Character,motion_tag:&str,index:Option<usize>,runtime:bool)->Result<Self> {
         let jobs = appearance::numbered_paths(&assets.pvf.read("character/character.lst")?)?;
         let chr = format!(
             "character/{}",
@@ -472,8 +499,10 @@ impl AppearanceMotion {
             .context("missing skin variation")?;
         // 4B43B0 对部位和层号取交集，只删除目标部位登记过的层。
         let mut hidden = std::collections::BTreeSet::new();
+        let mut hidden_runtime=std::collections::BTreeSet::new();
         let mut career = (character.grow_type() != 0).then_some((character.job, character.grow_type()));
         for avatar in equipped.values().filter_map(|v| v.avatar.as_ref()) {
+            hidden_runtime.extend(avatar.hide_layer.iter().copied());
             // 4B35D0、4B9FA1 将显隐判断应用到转职外观，职业名称和已学技能仍保留。
             if avatar.hide_growtype_avatar.contains(&i32::from(character.grow_type())) {
                 career = None;
@@ -610,7 +639,7 @@ impl AppearanceMotion {
                 } else {
                     layer.priority
                 };
-                if hidden.contains(&(slot, priority)) {
+                if if runtime {hidden_runtime.contains(&priority)} else {hidden.contains(&(slot,priority))} {
                     continue;
                 }
                 let motion = declaration.motion_at(motion_tag, &layer.folder, index)?;
@@ -625,6 +654,7 @@ impl AppearanceMotion {
         // 主体最先插入，稳定排序后位于所有负层之后、所有同优先级的装备之前。
         let body_layer = layers.partition_point(|layer| layer.0 < 0);
         let mut paths = Vec::new();
+        let mut priorities=Vec::new();
         let mut weapon_layers = Vec::new();
         let mut weapon_priorities = Vec::new();
         let mut spectra = Vec::new();
@@ -642,6 +672,7 @@ impl AppearanceMotion {
                 spectra.push(SpectrumLayer { slot, priority, index: paths.len(), color, life });
             }
             let path = assets.varied_animation(&normalize(&path), variation, &timing_path)?;
+            priorities.push(priority);
             paths.push(path);
         }
         Ok(Self {
@@ -654,8 +685,30 @@ impl AppearanceMotion {
             title,
             spectra,
             layers: paths,
+            priorities,
             timing_path,
         })
+    }
+    /// 4C6F50/4DBE80 的临时 EQU 复用同一资源选择与 4DBD90 缓存，ADE670 同层号后插。
+    pub(crate) fn with_temporary_equipment(&self,assets:&mut Assets,equipment:&dnf_game::character::temporary_equipment::TemporaryEquipment,
+        motion:dnf_game::character::motion_player::BodyMotion)->Result<Self> {
+        let mut entries=self.layers.iter().enumerate().map(|(i,path)|(self.priorities[i],i,path.clone(),self.weapon_layers.contains(&i))).collect::<Vec<_>>();
+        for (priority,part,variation,path,_) in equipment.layers(motion) {
+            let path=assets.varied_animation(path,variation,&self.timing_path)?;
+            entries.push((priority,entries.len(),path,part==9));
+        }
+        if entries.len()==self.layers.len() {return Ok(self.clone());}
+        entries.sort_by_key(|entry|entry.0);
+        let mut result=self.clone();let mut remap=vec![0;self.layers.len()];
+        result.layers.clear();result.priorities.clear();result.weapon_layers.clear();result.weapon_priorities.clear();
+        for (index,(priority,old,path,weapon)) in entries.into_iter().enumerate() {
+            if old<remap.len() {remap[old]=index;}
+            result.layers.push(path);result.priorities.push(priority);
+            if weapon {result.weapon_layers.push(index);result.weapon_priorities.push(priority);}
+        }
+        result.body_layer=remap[self.body_layer];
+        for spectrum in &mut result.spectra {spectrum.index=remap[spectrum.index];}
+        Ok(result)
     }
     /// 以原负层、主体、非负层顺序建立独立实例；角色播放由游戏公共时间轴驱动。
     pub fn add(
@@ -965,6 +1018,37 @@ fn upgrade_weapon_layers() -> Result<()> {
             scene.states[layer].weapon_attribute = None;
         }
         assert!(draw(&mut scene, 2)? == plain);
+    }
+    Ok(())
+}
+
+/// 4BBA60 的头顶单槽只用 0/1 帧，空血、半血、满血和两侧出界都要逐像素对照。
+#[cfg(test)]
+#[test]
+fn monster_overhead_gauge_canvas() -> Result<()> {
+    use crate::{canvas::Canvas, font::Font, game_ui::GaugeValue};
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    assets.mount("apc-gauge-resources.json")?;
+    let mut font = Font::new(assets.font()?)?;
+    let base = assets.sprite(HEAD_GAUGE, 0)?;
+    let fill = assets.sprite(HEAD_GAUGE, 1)?;
+    for (x, hp, width) in [(100, 0, 1), (100, 50, 35), (100, 100, 70), (0, 80, 56), (639, 20, 14)] {
+        let mut scene = Scene::from_document("monster", dnf_pvf::ui::Document {
+            encoding: "utf-8-bom", controls: vec![],
+        }, &mut assets)?;
+        let mut expected = Canvas::new(640, 480)?;
+        scene.render(&mut assets, &mut font, &mut expected)?;
+        draw_monster_gauge(&mut scene, &mut assets, "mob", [x, 100],
+            GaugeValue { current: hp, maximum: 100 })?;
+        assert!(scene.find_all("mob-gauge-2").is_empty());
+        let left = x - base.width as i32 / 2;
+        expected.sprite(&base, left, 87);
+        expected.clip(Some([left, 0, width, 480]));
+        expected.sprite(&fill, left, 87);
+        let mut actual = Canvas::new(640, 480)?;
+        scene.render(&mut assets, &mut font, &mut actual)?;
+        assert!(actual.pixels == expected.pixels, "x={x} hp={hp}");
     }
     Ok(())
 }

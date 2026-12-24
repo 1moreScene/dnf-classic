@@ -214,3 +214,52 @@ impl Message {
         })
     }
 }
+
+/// AF4320 的外层只分派五种声明。子读取器消耗的标签不能再当成下一组开头。
+pub fn playback_document(raw: &[u8]) -> Result<ActionDocument> {
+    let fields = dnf_pvf::passive_object::declarations(raw)?;
+    let mut doc = ActionDocument::default();
+    let mut i = 0;
+    while i < fields.len() {
+        let d = next(&fields, &mut i)?;
+        match d.tag.as_str() {
+            "[MOTION]" => {
+                // AF4353、AF4CA5 只在 /MOTION 或文件尾退出。外层的裸 BASE ANI 不属于演出。
+                while i < fields.len() {
+                    let item = next(&fields, &mut i)?;
+                    if item.tag == "[/MOTION]" {
+                        break;
+                    }
+                    doc.motion.push(item.clone());
+                }
+            }
+            "[BEHAVIOR]" => {
+                // AF595D 和 AF6002 可以越过 /BEHAVIOR 继续找自己的结束符。
+                let rest = &fields[i..];
+                let (_, consumed) = read_behavior(rest, Reader::Playback)?;
+                let body = &rest[..consumed];
+                let closed = body
+                    .last()
+                    .is_some_and(|v| matches!(v.tag.as_str(), "[/BEHAVIOR]" | "[BEHAVIOR]"));
+                doc.behaviors
+                    .push(body[..consumed - usize::from(closed)].to_vec());
+                i += consumed;
+            }
+            "[TRIGGER]" => {
+                let start = i;
+                while i < fields.len()
+                    && !matches!(
+                        fields[i].tag.as_str(),
+                        "[/TRIGGER]" | "[BEHAVIOR]" | "[TRIGGER]" | "[MOTION]"
+                    )
+                {
+                    i += 1;
+                }
+                doc.triggers.push(fields[start..i].to_vec());
+            }
+            _ => doc.other.push(d.clone()),
+        }
+    }
+    doc.declarations = fields;
+    Ok(doc)
+}

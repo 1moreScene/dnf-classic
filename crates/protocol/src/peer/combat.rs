@@ -594,6 +594,14 @@ impl<const N: usize> StationaryObjectPacket<N> {
     }
     /// 4FA49B 的第二归属由创建者明确指定，突刺激光沿用当前角色。
     pub fn message_with_secondary(&self, secondary: [u16; 2]) -> PeerMessage {
+        self.message_with_secondary_and_data(secondary,&self.data)
+    }
+    /// 4FA3A0 的附加区长度来自调用者，预警等公共创建器原样保留派生类数据。
+    pub fn message_with_additional_data(&self,data:&[u8])->PeerMessage {
+        self.message_with_secondary_and_data([u16::MAX,0],data)
+    }
+    /// 所有定宽与运行时附加数据共用同一个 15h 正文写入次序。
+    fn message_with_secondary_and_data(&self,secondary:[u16;2],data:&[u8])->PeerMessage {
         let mut body = vec![0];
         body.extend(ids(&[
             self.owner.unwrap_or([u16::MAX, 0]),
@@ -604,8 +612,8 @@ impl<const N: usize> StationaryObjectPacket<N> {
         body.extend(ids(&[self.identity]));
         body.extend([0, self.direction as u8]);
         body.extend(self.position.into_iter().flat_map(i16::to_le_bytes));
-        body.extend((N as u32).to_le_bytes());
-        body.extend(self.data);
+        body.extend((data.len() as u32).to_le_bytes());
+        body.extend_from_slice(data);
         body.extend([0; 3]);
         PeerMessage {
             kind: 2,
@@ -635,7 +643,7 @@ impl<const N: usize> StationaryObjectPacket<N> {
         let direction = match r.u8()? {
             0 => ObjectDirection::Left,
             1 => ObjectDirection::Right,
-            4 if N == 0 || matches!((index,N),(20059,4) | (20052,12) | (20038,14)) => ObjectDirection::Neutral,
+            4 if N == 0 || matches!((index,N),(20059,4) | (30250,4) | (20052,12) | (20038,14)) => ObjectDirection::Neutral,
             5 if N == 0 => ObjectDirection::Random,
             _ => anyhow::bail!("invalid stationary direction"),
         };

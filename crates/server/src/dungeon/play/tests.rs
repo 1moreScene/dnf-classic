@@ -16,6 +16,81 @@ fn archive() -> Result<Archive> {
     )
 }
 
+/// 使用诺伊佩拉原 DGN 验证公共事件分配、活动开关、追加身份和客户端普通行加载。
+#[test]
+fn noirpera_event_monsters() -> Result<()> {
+    use dnf_game::dungeon::event_monsters::EventMonsterRules;
+    use dnf_pvf::town::dungeon::EventMonster;
+    let mut disconnected = dnf_pvf::town::dungeon::MazeInfo {
+        size: [3, 2], greed: vec![2, 0, 1, 0, 4, 0], ..Default::default()
+    };
+    assert_eq!(dnf_game::dungeon::event_monsters::rooms(&disconnected)?, [[0, 0], [2, 0], [1, 1]]);
+    disconnected.greed.pop();
+    assert!(dnf_game::dungeon::event_monsters::rooms(&disconnected)?.is_empty());
+    let pvf = archive()?;
+    let maps = MapCatalog::load(&pvf)?;
+    let world = WorldMap::load(&pvf, 5)?;
+    let mut entry = DungeonEntry::select(&pvf, &world, 60, SelectDungeon {
+        dungeon_index: 1502, dungeon_difficulty: 0, mode: 0,
+    })?;
+    let info = DungeonInfo { dungeon_index: 1502, dungeon_difficulty: 0, maze_index: 0,
+        boss_position: [4, 0], seal_door_position: [0, 0] };
+    entry.notify(&pvf, &maps, &Notification::DungeonInfo(info).frame()?)?;
+    let rules = EventMonsterRules::read(entry.script().event_monster.as_ref().unwrap())?;
+    assert_eq!((rules.attempts, rules.chance, rules.total_weight), (1, 6000, 300));
+    assert_eq!((rules.rows[0].monster, rules.rows[0].random_drops, rules.rows[0].specific_drops), (61728, 80, 1));
+    assert!(rules.plan(&[[0, 0]], |_| 6000).is_empty());
+    let duplicate = EventMonsterRules::read(&EventMonster { header: [3, 10000], entries: vec![[61728, 1, 300, 80, 1]] })?;
+    assert_eq!(duplicate.plan(&[[0, 0]], |_| 0).len(), 1);
+    for header in [[0, 10000], [1, 0]] {
+        let disabled = EventMonsterRules::read(&EventMonster {
+            header, entries: vec![[61728, 1, 300, 80, 1]],
+        })?;
+        assert!(disabled.plan(&[[0, 0]], |_| panic!("无效计划不得抽取")).is_empty());
+    }
+    let db = rusqlite::Connection::open_in_memory()?;
+    db.execute_batch("CREATE TABLE dnf_event_log(event_type INTEGER PRIMARY KEY,start_time INTEGER,end_time INTEGER);")?;
+    assert!(!event_monsters::enabled(&db)?);
+    db.execute("INSERT INTO dnf_event_log VALUES(36,unixepoch()+100,0)", [])?;
+    assert!(!event_monsters::enabled(&db)?);
+    db.execute("UPDATE dnf_event_log SET start_time=0,end_time=1", [])?;
+    assert!(!event_monsters::enabled(&db)?);
+    let mut inactive = Combat::default();
+    inactive.plan_event_monsters(&pvf, &entry, &db, |_| panic!("未开活动不得抽取"))?;
+    assert!(inactive.event_monster_plan_known && inactive.event_monster_plan.is_empty());
+    db.execute("UPDATE dnf_event_log SET end_time=0", [])?;
+    assert!(event_monsters::enabled(&db)?);
+    let mut initial = Combat::default();
+    assert_eq!(initial.prepare_room(&pvf, &entry, &maps, 7101, 1, [0, 0])?.monsters.len(), 8);
+    assert!(!initial.event_monster_plan_known);
+    let mut combat = Combat::default();
+    combat.plan_event_monsters(&pvf, &entry, &db, |_| 0)?;
+    // 本次挑战已经锁定，后续过门不再依赖活动表，空计划同样有效。
+    db.execute("DROP TABLE dnf_event_log", [])?;
+    inactive.plan_event_monsters(&pvf, &entry, &db, |_| panic!("空计划不得重抽"))?;
+    assert!(inactive.event_monster_plan.is_empty());
+    combat.plan_event_monsters(&pvf, &entry, &db, |_| panic!("已锁定计划不得重抽"))?;
+    let mut empty = MapCreateInfo { map_index: 7101, monsters: vec![], items: vec![], hell_enabled: 0 };
+    combat.append_event_monsters(&entry, [0, 0], &mut empty, |_| panic!("空房不得抽取"))?;
+    assert!(empty.monsters.is_empty() && combat.next_uid.is_none());
+    assert_eq!(combat.event_monster_plan.keys().copied().collect::<Vec<_>>(), [[0, 0]]);
+    let data = combat.prepare_room(&pvf, &entry, &maps, 7101, 1, [0, 0])?;
+    assert_eq!(data.monsters.len(), 9);
+    let event = data.monsters.last().unwrap();
+    assert_eq!((event.monster_index, event.monster_level, event.monster_type), (61728, 58, 0));
+    assert_eq!(combat.event_monster_drops[&event.monster_unique_id], [80, 1]);
+    assert_ne!(event.monster_unique_id, data.monsters[0].monster_unique_id);
+    entry.notify(&pvf, &maps, &Notification::StartMap(StartMap { position: [0, 0], map_random_seed: 0,
+        dungeon_flags: 0, info: MapInfo::Create(data) }).frame()?)?;
+    let battle = dnf_game::dungeon::battle::Battle::load(&pvf, &maps, entry.room().unwrap(), false, 0)?;
+    assert_eq!(battle.monsters.len(), 9);
+    combat.alive.retain(|uid, _| combat.event_monster_drops.contains_key(uid));
+    assert!(combat.has_required_monsters());
+    combat.alive.clear();
+    assert!(!combat.has_required_monsters());
+    Ok(())
+}
+
 /// 全量检查封印门难度、怪物组权重两端和通知 29 的延迟成员。
 #[test]
 fn breakable_sealed_maps() -> Result<()> {

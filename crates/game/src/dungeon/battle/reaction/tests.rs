@@ -241,6 +241,7 @@ fn monster_attack_catalog() -> Result<()> {
                             &mut entered,
                             true,
                             target.position,
+                            data.width,
                             &mut rng,
                         )? || m.advance_act_movement(
                             &collision,
@@ -251,6 +252,15 @@ fn monster_attack_catalog() -> Result<()> {
                             &[target],
                             &mut rng,
                         )?;
+                        // 此测试只推进主体。战斗循环在同帧物件创建后才提交换招。
+                        let exit = if let Some(next) =
+                            m.act_movement.as_mut().and_then(|e| e.pending.take())
+                        {
+                            m.switch(next, now)?;
+                            true
+                        } else {
+                            exit
+                        };
                         let z = m.position()[2];
                         if high > 0 && z == 0 && landed.is_none() {
                             landed = m.animation.frame;
@@ -270,7 +280,12 @@ fn monster_attack_catalog() -> Result<()> {
                     let key = (index, s.index);
                     if end == 0 {
                         assert!(
-                            !s.enabled && matches!(key, (40, 2) | (50098, 5)),
+                            // 观察窗只推进主体。循环、外部状态控制和超过窗口的原动画不要求自行退出。
+                            s.motion.clip.looping
+                                || s.motion.command_only
+                                || m.data.seal.is_some()
+                                || (s.motion.clip.duration_ms() as f32 * 100.
+                                    / m.animation.speed_percent.max(1.)) > 20000.,
                             "MOB {key:?}"
                         );
                         continue;
@@ -278,7 +293,11 @@ fn monster_attack_catalog() -> Result<()> {
                     // 跳跃和空中投弹可在离地时切招。主体退出不能取消重力。
                     if m.position()[2] != 0 {
                         m.switch(State::Waiting, end)?;
-                        for _ in 0..125 {
+                        // 自定义动作起跳后仍保留 Z 速度，沿用目录的完整观察时长检查落地。
+                        for _ in (0..20000).step_by(16) {
+                            if m.position()[2] == 0 {
+                                break;
+                            }
                             m.advance_act_height(16, true)?;
                         }
                         assert_eq!(m.position()[2], 0, "MOB {key:?}");
@@ -320,7 +339,7 @@ fn monster_attack_catalog() -> Result<()> {
         }
     }
     assert_eq!(hall_slots, [(1093, 0, true, false)]);
-    assert_eq!((seen.len(), checked, enabled), (236, 659, 606));
-    assert_eq!((dark.len(), dark_slots), (9, 26));
+    assert_eq!((seen.len(), checked, enabled), (236, 800, 732));
+    assert_eq!((dark.len(), dark_slots), (9, 28));
     Ok(())
 }

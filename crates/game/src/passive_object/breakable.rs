@@ -32,6 +32,7 @@ pub enum Breakable {
     MobGenerator,
     GarbageCan,
     LightStick,
+    StickAttackObject,
     TwistFootHold,
     TwoStoryBox,
     GrenselosBunker,
@@ -81,6 +82,7 @@ pub fn breakable(index: u32) -> Option<Breakable> {
         837 | 838 => MobGenerator,
         1061 => GarbageCan,
         879 | 880 => LightStick,
+        847 | 30504 => StickAttackObject,
         1016 => TwistFootHold,
         1054 => TwoStoryBox,
         1055 => GrenselosBunker,
@@ -227,6 +229,7 @@ impl Definition {
 
 #[derive(Default)]
 pub(super) struct Stage {
+    pub(super) native: super::map_native::State,
     pub(super) mechanism: dungeon_devices::Mechanism,
     pub(super) hits: i32,
     returning: bool,
@@ -338,7 +341,7 @@ impl PassiveObject {
     }
 
     /// 4FA3A0 与移动创建共用父对象身份。副本只登记期待项，实际运动参数取自创建包。
-    fn map_child(
+    pub(in crate::passive_object) fn map_child(
         &mut self,
         index: u32,
         level: i32,
@@ -523,7 +526,12 @@ impl PassiveObject {
                         0,
                         [x, y + 4, z + 40],
                         "monster/ghoul/particle/ghoulthrowerskull.ptl".into(),
-                        (source_x <= x).into(),
+                        // 62F41B、62F44C 同横坐标时明确发送 4，不能省成布尔朝向。
+                        match source_x.cmp(&x) {
+                            std::cmp::Ordering::Less => dnf_protocol::peer::ObjectDirection::Right,
+                            std::cmp::Ordering::Equal => dnf_protocol::peer::ObjectDirection::Neutral,
+                            std::cmp::Ordering::Greater => dnf_protocol::peer::ObjectDirection::Left,
+                        },
                     );
                     self.stage.hits += 1;
                     if self.stage.hits == 5 {
@@ -558,10 +566,24 @@ impl PassiveObject {
         Ok(false)
     }
 
+    /// 61CDC5 初始化 +B4 为 221h，61CCE5 在第一次接触后只留下 21h 的底座。
+    pub(crate) fn active_trap(&self) -> bool {
+        self.kind() == Some(Breakable::DarkFlower) && self.stage.hits == 0
+    }
+
+    /// 61CC3F 恢复分支跳过 61CC44 的破碎粒子，仍执行移除附层和声音。
+    pub(crate) fn consume_flower(&mut self) {
+        self.stage.hits += 1;
+        self.damage_box_enabled=false;
+        self.attached.clear();
+        let sound=self.definition.document.string_data[1].clone();
+        self.class_sound(&sound);
+    }
+
     /// 独立计次机关没有常规 HP 的下限门。
     pub(crate) fn map_target(&self) -> bool {
         self.damage_box_enabled
-            && (self.hp.is_some_and(|v| v > 0)
+            && (matches!(self.definition.class,factory::Class::CNOlreksExplosiveOil(_)) || self.hp.is_some_and(|v| v > 0)
                 || self.kind() == Some(Breakable::SealedGateOfHellDungeon)
                     && self.stage.mechanism.cycle == 1
                 || self.contact_only())
@@ -571,9 +593,16 @@ impl PassiveObject {
     fn kind(&self) -> Option<Breakable> {
         self.definition.breakable.as_ref().map(|d| d.kind)
     }
+    /// 5EE230登记CNStickAttackObject，耐久、61EB00分段及释放仍复用已有基类消费者。
+    pub(crate) fn stick_attack_object(&self)->bool {self.kind()==Some(Breakable::StickAttackObject)}
+    /// 61F0E0在目标+274直接跳过攻击类型一的基类回调；13仍完成其余五回调。
+    pub(crate) fn accepts_object_damage_callback(&self,attack:&AttackInfo)->bool {
+        !self.stick_attack_object() || attack.attack_type!=1
+    }
 
     /// 629930 以副本等级在两个端点之间插值，耐久写回和收包校验共用上限。
     pub(super) fn max_durability(&self) -> Option<i32> {
+        if let Some(max)=self.generator_durability().or_else(||self.vapor_max_durability()).or_else(||self.overgrowth_max_durability()).or_else(||self.darksteel_max_durability()) {return Some(max);}
         if self.kind() == Some(Breakable::SealedGateOfHellDungeon) {
             return self
                 .stage
@@ -646,10 +675,13 @@ impl PassiveObject {
 
     /// 6257B0 与 61E920 在创建时安装附加动画，主体和附件分别计时。
     pub(super) fn start_map_attachments(&mut self, now: i32) -> Result<()> {
+        self.start_native_map(now)?;
         self.start_field(now)?;
         let Some(_) = &self.definition.breakable else {
             return Ok(());
         };
+        // 61F230将原基础状态置三，30504没有特殊初始警告或主体重写。
+        if self.stick_attack_object() {self.received_state=Some(3);}
         if let Some(fairy) = self.fairy() {
             if fairy.deathmatch() {
                 self.damage_box_enabled = false;

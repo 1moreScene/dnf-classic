@@ -1,0 +1,40 @@
+//! APC末尾更新产生的4FAF50在同一帧交给地图怪物，不重新运行通常ANI碰撞。
+use super::*;
+use crate::action::Key;
+
+impl Battle {
+    /// 68E780的同步调用不能等到下一帧；仅取真实排队的手动来源，保留原13、六回调和APC命中事件。
+    pub(super) fn resolve_apc_native_monster_contacts(&mut self,player:&mut PlayerCharacter,
+        others:&[&PlayerCharacter],now:i32)->Result<()> {
+        let seat=self.roster.members.iter().position(|a|*a==Some(self.roster.local)).context("missing native APC seat")? as u8;
+        for i in 0..self.monsters.len() {
+            let (before,rest)=self.monsters.split_at_mut(i);let (monster,after)=rest.split_first_mut().unwrap();
+            let key=Key::Monster(monster.identity());
+            let mut party=PartyFrame{map_targets:&self.map_targets,controller:monster.master()==Some(self.roster.local),others,seat,
+                winds:&mut self.winds,summons:&mut self.summons,before,after,monster_hit:None,
+                player_object_count:player.objects.instances.len(),projectile_count:0,target_hit:&mut self.target_hit,
+                equipment_hits:&mut self.equipment_hits,hits:&mut self.hits,score:&mut self.score};
+            for actor in &mut self.apcs {
+                if !actor.player.runtime.controlling {continue;}
+                let sources=actor.player.objects.instances.iter().enumerate().filter_map(|(i,o)|o.has_native_contact_for(key).then_some(i)).collect::<Vec<_>>();
+                for source in sources {
+                    if actor.acknowledged || actor.unsummoning() || actor.player.runtime.hp.dead || monster.hp<=0
+                        || monster.acknowledged || !monster.active() || !monster.enemy_of_character(&actor.player,actor.team) {
+                        let object=&mut actor.player.objects.instances[source];object.take_native_contact_for(key);object.finish_native_contact_attempt()?;continue;
+                    }
+                    let previous=actor.player.runtime.hp.value;
+                    if monster.attacked_by(&mut actor.player,&self.rules,now,&mut self.effects,&mut party,Some(source))? {
+                        actor.monster_event(monster,previous,false,now)?;
+                    }
+                }
+            }
+        }
+        // 目标已从活动表移除时，原+168会释放引用；无效调用不阻止终跳来源执行同帧销毁。
+        let present=self.monsters.iter().map(|m|Key::Monster(m.identity())).collect::<Vec<_>>();
+        for actor in &mut self.apcs {for object in &mut actor.player.objects.instances {
+            let lost=object.native_contact_targets().filter(|k|matches!(k,Key::Monster(_)) && !present.contains(k)).collect::<Vec<_>>();
+            for target in lost {object.take_native_contact_for(target);object.finish_native_contact_attempt()?;}
+        }}
+        Ok(())
+    }
+}

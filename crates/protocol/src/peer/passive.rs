@@ -189,6 +189,11 @@ impl PassiveObjectPacket {
 impl<M> PassiveObjectPacket<M> {
     /// 创建源、空的第二归属、数量、工厂参数、运动及 +374 数据按发送顺序编排。
     fn encode_movement(&self, motion: &ParticleMovement) -> Result<Vec<u8>> {
+        self.encode_at(motion,0)
+    }
+    /// 4FA873 在压缩运动块之后写入已经飞行的毫秒数。
+    fn encode_at(&self, motion:&ParticleMovement, elapsed:i32)->Result<Vec<u8>>{
+        ensure!(elapsed>=0, "negative passive elapsed");
         ensure!(self.identity[1] != u16::MAX, "invalid passive identity");
         let mut body = vec![0];
         for v in [
@@ -207,7 +212,7 @@ impl<M> PassiveObjectPacket<M> {
         }
         body.push(1);
         motion.encode(&mut body)?;
-        body.extend(0i32.to_le_bytes());
+        body.extend(elapsed.to_le_bytes());
         body.extend(u32::try_from(self.data.len())?.to_le_bytes());
         body.extend_from_slice(&self.data);
         body.extend([0; 3]);
@@ -221,6 +226,16 @@ impl PassiveObjectPacket<ParticleMovement> {
     }
     /// 455A80 和 93F750 使用四字节长度，完整读取后才允许场景查找所有者。
     pub fn decode_particle(bytes: &[u8]) -> Result<Self> {
+        let (packet,elapsed)=Self::decode_particle_at(bytes)?;
+        ensure!(elapsed==0,"unexpected passive motion parameter");
+        Ok(packet)
+    }
+    /// 7ACECA 反射复制运动块，保留原运动时钟。普通新发射仍要求零值。
+    pub fn encode_particle_at(&self,elapsed:i32)->Result<Vec<u8>>{
+        self.encode_at(&self.motion,elapsed)
+    }
+    /// 944F4A 读取已过时间，交给对应物件校验并恢复三轴位置。
+    pub fn decode_particle_at(bytes:&[u8])->Result<(Self,i32)> {
         let mut r = Reader::new(bytes);
         let super::PassiveObjectHeader {
             owner,
@@ -233,12 +248,13 @@ impl PassiveObjectPacket<ParticleMovement> {
         ensure!(moving, "invalid passive motion");
         let owner = owner.ok_or_else(|| anyhow::anyhow!("missing passive owner"))?;
         let motion = ParticleMovement::decode(&mut r)?;
-        ensure!(r.u32()? == 0, "unexpected passive motion parameter");
+        let elapsed=r.u32()? as i32;
+        ensure!(elapsed>=0,"negative passive elapsed");
         let len = r.u32()? as usize;
         let data = r.take(len)?.to_vec();
         ensure!(r.u16()? == 0 && r.u8()? == 0, "unexpected passive options");
         r.finish()?;
-        Ok(Self {
+        Ok((Self {
             owner,
             secondary,
             index,
@@ -246,6 +262,6 @@ impl PassiveObjectPacket<ParticleMovement> {
             identity,
             motion,
             data,
-        })
+        },elapsed))
     }
 }

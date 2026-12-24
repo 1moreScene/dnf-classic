@@ -102,6 +102,7 @@ pub(super) fn projectiles(
         let object = Projectile::load(pvf, index, path)?;
         let life = object.lifetime().context("missing PTL lifetime")?;
         throws.push(Throw {
+            reverse: None,
             object,
             offset,
             life,
@@ -195,19 +196,6 @@ impl Monster {
     pub fn vehicle_audio(&mut self) -> impl Iterator<Item = Option<&'static str>> {
         self.native.audio.drain(..)
     }
-    /// 831B30…831D3E 在 +2610 的槽 0 或槽 4 调整 +8。272 的 +6E4 走 8312F0，没有乘法。
-    pub(super) fn condition_chance(&self, slot: usize, chance: f32) -> f32 {
-        if matches!(self.condition, Some([0, _] | [2, 0]))
-            && matches!(
-                (self.info.monster_index, slot),
-                (270 | 41005 | 42004, 0) | (273, 4)
-            )
-        {
-            chance * 3.
-        } else {
-            chance
-        }
-    }
     /// 505800 以原槽顺序检查开关、攻击区域和万分比，空路径不会压缩攻击种类。
     pub(super) fn native_candidates(
         &mut self,
@@ -222,6 +210,7 @@ impl Monster {
         let [x, y, _] = self.position();
         let delta = [target[0] - x, target[1] - y];
         for (i, s) in self.data.skills.iter().enumerate() {
+            if self.drake_attack_locked(s.index){continue}
             let Some(k) = self.data.attack_kinds.get(s.index) else {
                 continue;
             };
@@ -316,9 +305,6 @@ impl Monster {
         entered: &[usize],
         party: &mut PartyFrame<'_>,
     ) -> Result<()> {
-        for sound in self.native.sounds.drain(..) {
-            player.runtime.resources.play(sound);
-        }
         if let Some(v) = self.data.native.as_ref().and_then(|n| n.vehicle.as_ref()) {
             let [x, y, z] = self.position();
             // 831E57 帧 1 或 3 首次触发，回到第 0 帧才允许下一次。
@@ -449,8 +435,71 @@ pub(super) struct Impact {
     position: [i32; 3],
     right: bool,
     range: i32,
+    yaw: i16,
+}
+
+impl Impact {
+    /// 按 93C910 的平面旋转和轴比例核对落点。坐标逐轴向零截断，两个坐标必须对应同一段行程。
+    fn accepts(&self, position: [i32; 3]) -> bool {
+        let (sin, cos) = f64::from(self.yaw).to_radians().sin_cos();
+        let mut min = 0.0_f64;
+        let mut max = f64::from(self.range);
+        for (axis, direction) in [if self.right { cos } else { -cos }, sin]
+            .into_iter()
+            .enumerate()
+        {
+            let delta = position[axis] - self.position[axis];
+            let rate = direction * f64::from(crate::particle::SCALE[axis]) / 100.;
+            if rate == 0. {
+                if delta != 0 {
+                    return false;
+                }
+                continue;
+            }
+            let value = if rate < 0. { -delta } else { delta };
+            if value < 0 {
+                return false;
+            }
+            min = min.max(f64::from(value) / rate.abs());
+            max = max.min(f64::from(value + 1) / rate.abs());
+        }
+        min <= max && position[2] == 0
+    }
 }
 impl Monster {
+    /// 4FA8F0 → 4FA610 的完整运动创建共用静止物件的编号池、攻击继承和控制席位。
+    pub(super) fn native_moving(
+        &mut self, player: &mut PlayerCharacter, party: &mut PartyFrame<'_>, now: i32,
+        projectile: &Projectile, position: [i32;3], right: bool, level: i32,
+    ) -> Result<u32> {
+        let uid = summon::allocate(player, &Default::default())?;
+        let identity = [passive_network(party.seat), uid];
+        let owner = self.identity();
+        let attack = self.attack_values();
+        let yaw = projectile.initial_yaw()?;
+        let motion = projectile.movement(position, right, yaw)?;
+        let remote = std::mem::replace(&mut self.objects.remote,false);
+        let result = projectile.fire_at_level(&mut self.objects, now, position, right,
+            projectile.lifetime().unwrap_or(-1), [i32::from(yaw),projectile.pitch()], level).map(|o|o.id);
+        self.objects.remote = remote;
+        let handle = result?;
+        let o = self.objects.instances.iter_mut().find(|o|o.id==handle).context("missing native projectile")?;
+        o.peer_id = Some(identity);
+        o.inherit_monster(&attack);
+        o.set_monster_creator(owner);
+        let handle = o.id;
+        self.objects.published.insert(identity);
+        party.summons.shots.insert(identity);
+        player.objects.summon_ids.insert(uid);
+        if !party.others.is_empty() {
+            let packet = PassiveObjectPacket { owner, identity, secondary:[u16::MAX,0],
+                index:projectile.definition.index.try_into()?, parameter:level, data:vec![], motion };
+            party.summons.created.push(dnf_protocol::nudp::PeerMessage {kind:2, opcode:dnf_protocol::peer::CREATE_PASSIVE_OBJECT,
+                body:packet.encode_particle()?});
+        }
+        Ok(handle)
+    }
+
     /// 4FA3A0 的静止创建。使用控制席位的编号空间，保留直接创建者。
     pub(super) fn native_stationary(
         &mut self,
@@ -464,25 +513,59 @@ impl Monster {
         level: i32,
         warning: bool,
     ) -> Result<u32> {
+        self.publish_stationary(player,party.summons,party.seat,!party.others.is_empty(),now,parent,def,position,direction,level,warning)
+    }
+
+    /// 定点创建由已验证的来源继承攻击数据和身份，观察席不再创建第二份发包记录。
+    pub(super) fn install_stationary(&mut self, p:&StationaryObjectPacket<0>, def:Arc<ObjectDefinition>, now:i32)->Result<()> {
+        let attack=self.attack_values();
+        let creator=self.identity();
+        // 接收的 15h 固定由发送席控制，不能沿用本地创建队列的默认权限。
+        let previous=std::mem::replace(&mut self.objects.remote,true);
+        let result=self.objects.create_at_level(def,p.position.map(f32::from),p.direction.initial_right(),now,p.parameter);
+        self.objects.remote=previous;
+        result?;
+        let o=self.objects.instances.last_mut().context("missing stationary object")?;
+        o.peer_id=Some(p.identity);
+        o.inherit_monster(&attack);
+        o.set_monster_creator(creator);
+        Ok(())
+    }
+
+    /// 4FA3A0 的创建与发包也可来自全局延时通知，不依赖当前是否在推进怪物动作。
+    pub(super) fn publish_stationary(&mut self,player:&mut PlayerCharacter,summons:&mut summon::Registry,
+        seat:u8,networked:bool,now:i32,parent:[u16;2],def:Arc<ObjectDefinition>,position:[i32;3],
+        direction:ObjectDirection,level:i32,warning:bool)->Result<u32> {
+        if def.index == 48043 {
+            self.native.disenchant = Some(position);
+        }
         let index = def.index.try_into()?;
+        let remote = std::mem::replace(&mut self.objects.remote,false);
         let handle = self.objects.create_at_level(
             def,
             position.map(|x| x as f32),
             direction.initial_right(),
             now,
             level,
-        )?;
+        );
+        self.objects.remote = remote;
+        let handle = handle?;
         let uid = summon::allocate(player, &Default::default())?;
-        let id = [passive_network(party.seat), uid];
-        self.objects
+        let id = [passive_network(seat), uid];
+        let attack = self.attack_values();
+        let creator=self.identity();
+        let o = self
+            .objects
             .instances
             .last_mut()
-            .context("missing stationary object")?
-            .peer_id = Some(id);
+            .context("missing stationary object")?;
+        o.peer_id = Some(id);
+        o.inherit_monster(&attack);
+        o.set_monster_creator(creator);
         self.objects.published.insert(id);
-        party.summons.shots.insert(id);
+        summons.shots.insert(id);
         player.objects.summon_ids.insert(uid);
-        if !party.others.is_empty() {
+        if networked {
             let packet = StationaryObjectPacket {
                 owner: Some(parent),
                 identity: id,
@@ -492,7 +575,7 @@ impl Monster {
                 direction,
                 data: [],
             };
-            party.summons.created.push(if warning {
+            summons.created.push(if warning {
                 dnf_protocol::peer::WarningChild::Stationary(packet).message()?
             } else {
                 packet.message()
@@ -524,11 +607,19 @@ impl Monster {
     }
 }
 impl Battle {
+    /// 4FA3A0 的接收对象使用发送席位的被动对象域。拒绝回送、保留值和已有身份。
+    pub(super) fn accepts_stationary(&self, sender:u16, p:&StationaryObjectPacket<0>)->bool {
+        let Some(seat)=self.roster.members.iter().position(|s|*s==Some(sender)) else{return false;};
+        sender!=self.roster.local && p.identity[0]==passive_network(seat as u8) &&
+            p.identity[1]!=u16::MAX && !self.has_object(p.identity) && !self.summons.retired.contains(&p.identity)
+    }
+
     /// 944F0D 按实际控制席位、攻击原槽、运动块和本次发射标志核对完整 PTL。
     pub fn receive_native_throw(
         &mut self,
         sender: u16,
         p: &PassiveObjectPacket<ParticleMovement>,
+        map: &CNRDMap,
         now: i32,
     ) -> Result<bool> {
         let Some(seat) = self.roster.members.iter().position(|v| *v == Some(sender)) else {
@@ -539,7 +630,9 @@ impl Battle {
             || p.identity[1] == u16::MAX
             || self.has_object(p.identity)
             || p.secondary != [u16::MAX, 0]
-            || p.parameter != 0
+            || if p.index == 30200 {
+                !(0..=map.rows() as i32 * 12).contains(&p.parameter)
+            } else if matches!(p.index,30110|30321) {false} else { p.parameter != 0 }
             || !p.data.is_empty()
             || self.summons.impacts.contains_key(&p.identity)
         {
@@ -547,7 +640,7 @@ impl Battle {
         }
         let Some(m) = self.monsters.iter_mut().find(|m| {
             m.identity() == p.owner
-                && m.data.native.is_some()
+                && matches!(m.state,State::Attack(i) if m.uses_particle_packet(i))
                 && m.master() == Some(sender)
                 && m.hp > 0
                 && !m.acknowledged
@@ -557,28 +650,65 @@ impl Battle {
         let State::Attack(i) = m.state else {
             return Ok(false);
         };
+        if p.index==30540 && (m.removed_equipment.contains(&9) || p.motion.right!=m.right) {return Ok(false);}
+        if p.index==30110 && m.data.magma.as_ref().is_none_or(|v|v.ints[1]!=p.parameter){return Ok(false);}
+        if p.index==30321 && m.data.magma.as_ref().is_none_or(|v|v.ints[0]!=p.parameter){return Ok(false);}
         let [x, y, z] = m.position();
         let attack = m.attack_values();
-        for (t, used) in m.data.skills[i].throws.iter().zip(&mut m.thrown) {
-            let [dx, dy, dz] = t.offset;
-            let pos = [x + if p.motion.right { dx } else { -dx }, y + dy, z + dz];
-            if *used
-                || u32::from(p.index) != t.object.definition.index
-                || t.object.movement(pos, p.motion.right, t.yaw)? != p.motion
-            {
+        let skill = &m.data.skills[i];
+        let aimed = (m.info.monster_index, skill.index) == (50062, 2)
+            || (m.info.monster_index, skill.index) == (50004, 3) && p.motion.right;
+        for (n, t) in skill.throws.iter().enumerate() {
+            if m.thrown[n] || u32::from(p.index) != t.object.definition.index || (t.reverse.is_some() && p.motion.right!=t.direction(m.right)) {
                 continue;
             }
-            let o = t.object.fire(
+            let shot;
+            let (object, yaw) = if aimed {
+                // 84FE40 在控制端锁定目标。用本房最大平面距离限制接收速度，其他字段仍须逐项一致。
+                let speed = p.motion.first[0][0];
+                let max = control::distance(
+                    [0; 3],
+                    [map.columns() as i32 * 16, map.rows() as i32 * 12, 0],
+                );
+                if !p.motion.right
+                    || !(0..360).contains(&p.motion.rotation[0])
+                    || !(0..=max * 1000 / t.object.aim_time()?).contains(&speed)
+                {
+                    return Ok(false);
+                }
+                shot = t.object.with_speed(speed);
+                (&shot, p.motion.rotation[0])
+            } else {
+                (&t.object, t.yaw)
+            };
+            let [dx, dy, dz] = t.offset;
+            let dx = if m.info.monster_index == 202 && p.motion.right {
+                80
+            } else {
+                dx
+            };
+            let pos = [x + if p.motion.right { dx } else { -dx }, y + dy, z + dz];
+            if object.movement(pos, p.motion.right, yaw)? != p.motion {
+                continue;
+            }
+            let o = object.fire(
                 &mut m.objects,
                 now,
                 pos,
                 p.motion.right,
                 t.life,
-                [i32::from(t.yaw), 0],
+                [i32::from(yaw), object.pitch()],
             )?;
+            if matches!(p.index,30200|30110|30321) { o.set_factory_parameter(p.parameter); }
             o.inherit_monster(&attack);
-            o.peer_id = Some(p.identity);
-            *used = true;
+            o.set_monster_creator(p.owner);
+            o.receive_projectile(p.identity);
+            m.thrown[n] = true;
+            if m.info.monster_index == 50062 && skill.index == 0 {
+                for (j, flag) in m.thrown.iter_mut().take(12).enumerate() {
+                    *flag |= n / 4 != j / 4;
+                }
+            }
             if let Some((definition, level)) = t.object.impact() {
                 self.summons.impacts.insert(
                     p.identity,
@@ -590,9 +720,11 @@ impl Battle {
                         position: pos,
                         right: p.motion.right,
                         range: t.object.range(t.life),
+                        yaw,
                     },
                 );
             }
+            if p.index==30540 {m.remove_equipment(&[9]);}
             return Ok(true);
         }
         Ok(false)
@@ -619,7 +751,6 @@ impl Battle {
         }
         let Some(m) = self.monsters.iter_mut().find(|m| {
             Some(m.identity()) == p.owner
-                && m.info.monster_index == 273
                 && m.master() == Some(sender)
                 && m.hp > 0
                 && !m.acknowledged
@@ -629,6 +760,96 @@ impl Battle {
         let State::Attack(i) = m.state else {
             return Ok(false);
         };
+        if m.info.monster_index != 273 && !native_rtti::evil_eye(m.info.monster_index) {
+            let pos = p.position.map(i32::from);
+            let [x, y, z] = m.position();
+            let right = p.direction.initial_right();
+            let (limit, level) = match (m.info.monster_index, m.data.skills[i].index, p.index) {
+                (id, 2, 48043) if native_rtti::titan(id) && pos == [x, y, z] => (1, 0),
+                (id, _, 30320) if native_rtti::hela(id) && p.direction==m.right.into() => (1,0),
+                (3002, 15, 1025)
+                    if pos[0] == 0
+                        && pos[2] == 500
+                        && (0..map.rows() as i32 * 12).contains(&pos[1]) =>
+                {
+                    (
+                        self.roster.members.iter().flatten().count(),
+                        i32::from(m.identity()[1]),
+                    )
+                }
+                (3001, slot @ (2 | 3), 30068)
+                    if pos[2] == 0
+                        && (0..map.columns() as i32 * 16).contains(&pos[0])
+                        && (0..map.rows() as i32 * 12).contains(&pos[1]) =>
+                {
+                    (if slot == 2 { 4 } else { 3 }, 10)
+                }
+                (50004, 4, 30043) if pos == [x + if right { 30 } else { -30 }, y, z] => (1, 0),
+                (1006 | 50073..=50076, 3, 48012)
+                    if m.attack_motion.underground.is_some()
+                        && pos[2] == 0
+                        && (0..map.columns() as i32 * 16).contains(&pos[0])
+                        && (0..map.rows() as i32 * 12).contains(&pos[1]) =>
+                {
+                    (1, 1)
+                }
+                (50073, 4, 30401) if pos == [x + if right { 60 } else { -60 }, y, z + 50] => (1, 0),
+                (50096, 1, 340) if pos == [x, y, z] => (1, m.data.attack_motion.mine_level),
+                _ => return Ok(false),
+            };
+            if m.attack_motion.emitted >= limit || level != p.parameter {
+                return Ok(false);
+            }
+            if p.index == 48043 {
+                m.native.disenchant = Some(pos);
+            }
+            let attack = m.attack_values();
+            m.objects.create_at_level(
+                m.data.attack_motion.stationary[&p.index].clone(),
+                pos.map(|v| v as f32),
+                right,
+                now,
+                level,
+            )?;
+            let obj = m
+                .objects
+                .instances
+                .last_mut()
+                .context("missing stationary object")?;
+            obj.peer_id = Some(p.identity);
+            obj.inherit_monster(&attack);
+            m.attack_motion.emitted += 1;
+            return Ok(true);
+        }
+        if native_rtti::evil_eye(m.info.monster_index) {
+            let bit = match (m.data.skills[i].index, p.index) {
+                (0, 30305) => 1,
+                (1, 48029) => 2,
+                (1, 30301) if m.attack_motion.extra == Some(0) => 4,
+                _ => return Ok(false),
+            };
+            let right = p.direction.initial_right();
+            let (pos, level) = salvo::placement(p.index, m.position(), right, map);
+            if m.native.received_laser & bit != 0
+                || pos != p.position.map(i32::from)
+                || level != p.parameter
+            {
+                return Ok(false);
+            }
+            let attack = m.attack_values();
+            let def = m.data.attack_motion.stationary[&p.index].clone();
+            m.objects
+                .create_at_level(def, pos.map(|v| v as f32), right, now, level)?;
+            let o = m
+                .objects
+                .instances
+                .last_mut()
+                .context("missing stationary object")?;
+            o.peer_id = Some(p.identity);
+            o.inherit_monster(&attack);
+            m.native.received_laser |= bit;
+            return Ok(true);
+        }
         if !matches!(m.data.skills[i].index, 3 | 4) {
             return Ok(false);
         }
@@ -687,11 +908,6 @@ impl Battle {
             return Ok(None);
         };
         let pos = p.position.map(i32::from);
-        let dx = if row.right {
-            pos[0] - row.position[0]
-        } else {
-            row.position[0] - pos[0]
-        };
         if row.sender != sender
             || p.identity[0] != parent[0]
             || p.identity[1] == u16::MAX
@@ -700,9 +916,7 @@ impl Battle {
             || p.direction != ObjectDirection::Neutral
             || u32::from(p.index) != row.definition.index
             || p.parameter != row.level
-            || !(0..=row.range).contains(&dx)
-            || pos[1] != row.position[1]
-            || pos[2] != 0
+            || !row.accepts(pos)
         {
             return Ok(Some(false));
         }
@@ -720,11 +934,14 @@ impl Battle {
             now,
             row.level,
         )?;
-        m.objects
+        let attack = m.attack_values();
+        let child = m
+            .objects
             .instances
             .last_mut()
-            .context("missing remote impact")?
-            .peer_id = Some(p.identity);
+            .context("missing remote impact")?;
+        child.peer_id = Some(p.identity);
+        child.inherit_monster(&attack);
         self.summons.impacts.remove(&parent);
         Ok(Some(true))
     }

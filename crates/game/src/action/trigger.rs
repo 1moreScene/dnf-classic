@@ -69,21 +69,26 @@ impl TriggerSlot {
         d: &Declaration,
         fields: &[Declaration],
         i: &mut usize,
-    ) -> Result<Command> {
+        reader: Reader,
+    ) -> Result<Option<Command>> {
         let slot = Self::parse(d, fields, i)?;
         let op = next(fields, i)?;
+        // AF620B 区分大小写，未知开关在 AFA500 结束当前行为组。
+        if reader == Reader::Playback && !matches!(op.tag.as_str(), "[ON]" | "[OFF]" | "[RESET]") {
+            return Ok(None);
+        }
         let enabled = if op.tag == "[RESET]" {
             None
         } else {
             Some(switch(op)?)
         };
-        Ok(Command::Trigger(slot, enabled))
+        Ok(Some(Command::Trigger(slot, enabled)))
     }
     /// 额外动作只有建立实例后才可访问，不能用当前动作的触发器数验证其下标。
     pub(super) fn check(self, count: usize) -> Result<()> {
         ensure!(
             self.action != TriggerAction::Current || self.index < count,
-            "invalid trigger index"
+            "invalid trigger index {} (count {count})", self.index
         );
         Ok(())
     }
@@ -92,7 +97,7 @@ impl TriggerSlot {
         self,
         enabled: bool,
         flags: &TriggerFlags,
-        timers: &[(bool, usize, i32)],
+        timers: &[(bool, usize)],
         me: Key,
         group: &mut Vec<&Candidate>,
     ) -> bool {
@@ -129,6 +134,38 @@ pub(crate) struct TriggerFlags {
     pub room: Arc<TriggerScene>,
 }
 impl State {
+    /// 7A6B90 和 AE3620 按原动作下标读实例开关。重入只继承开关，次数由新动作初始化。
+    pub(crate) fn restore_monster_triggers(&mut self, action: TriggerAction, changes: &TriggerOverrides) {
+        if changes.switches.is_empty() {
+            return;
+        }
+        for (index, timer) in self.timers.iter_mut().enumerate() {
+            if let Some(value) = changes.switches.get(&(action, index)) {
+                timer.0 = *value;
+            }
+        }
+    }
+
+    /// AECB20 的开关属于行为来源。实际选中受体后才写回，不能从帧号推断条件已通过。
+    pub(super) fn apply_trigger(
+        &mut self,
+        slot: TriggerSlot,
+        enabled: Option<bool>,
+        monster: &mut Option<(TriggerAction, &mut TriggerOverrides)>,
+    ) {
+        let Some((current, changes)) = monster else {
+            self.change_trigger(slot, enabled);
+            return;
+        };
+        let action = if slot.action == TriggerAction::Current { *current } else { slot.action };
+        if let Some(value) = enabled {
+            changes.switches.insert((action, slot.index), value);
+        }
+        if action == *current {
+            self.change_trigger(TriggerSlot { action: TriggerAction::Current, ..slot }, enabled);
+        }
+    }
+
     /// 4ACAE9 逐槽装入额外 ACT。开关属于对象实例，不能改动共享的编译结果。
     pub(crate) fn install_actions<'a>(
         &mut self,
@@ -199,13 +236,12 @@ enum FrameWrite {
     Assign(String, Expression),
 }
 
-/// 动作间保留开关与变量。进入新动作只重启执行次数和计时。
+/// 动作间保留开关与变量。进入新动作只清空执行次数。
 #[derive(Default)]
 pub(crate) struct TriggerOverrides {
     switches: BTreeMap<(TriggerAction, usize), bool>,
     vars: BTreeMap<String, i32>,
-    counters: BTreeMap<usize, (usize, i32)>,
-    start: i32,
+    counters: BTreeMap<usize, usize>,
 }
 
 impl FrameTriggers {
@@ -247,36 +283,16 @@ impl FrameTriggers {
 
     /// AF8831、AF8894 读取方向整数，AF106A 和 AF107D 分别启停累计窗口。
     fn commands(body: &[Declaration], out: &mut Vec<FrameWrite>) -> Result<()> {
-        for (i, d) in body.iter().enumerate() {
-            let mut next = i + 1;
-            let command = match d.tag.as_str() {
-                "[SET DAMAGE CHECK]" => {
-                    FrameWrite::DamageCheck(if d.integer(0)? == 1 { d.integer(1)? } else { 0 })
-                }
-                "[CHANGE DIRECTION BY TARGET]" => FrameWrite::ByTarget(d.integer(0)? != 0),
-                "[IS DIRECTION TO MOVE]" => FrameWrite::DirectionToMove(d.integer(0)? != 0),
-                "[TRIGGER]" => {
-                    let Command::Trigger(dst, value) = TriggerSlot::command(d, body, &mut next)?
-                    else {
-                        continue;
-                    };
-                    FrameWrite::Trigger(dst, value)
-                }
-                "[DIM]" => {
-                    let Some(end) = body[i..].iter().position(|d| d.tag == "[/DIM]") else {
-                        continue;
-                    };
-                    let Ok(commands) = behavior(&body[i..=i + end], Reader::Strict) else {
-                        continue;
-                    };
-                    let Some(Command::Assign(name, value)) = commands.into_iter().next() else {
-                        continue;
-                    };
-                    FrameWrite::Assign(name, value)
-                }
+        // 与完整执行器共用同一个行为读取器，不能跨过原版已经终止的组继续写开关。
+        for command in behavior(body, Reader::Playback)? {
+            out.push(match command {
+                Command::DamageCheck(ms) => FrameWrite::DamageCheck(ms),
+                Command::FaceTarget(v) => FrameWrite::ByTarget(v),
+                Command::FaceMovement(v) => FrameWrite::DirectionToMove(v),
+                Command::Trigger(dst, value) => FrameWrite::Trigger(dst, value),
+                Command::Assign(name, value) => FrameWrite::Assign(name, value),
                 _ => continue,
-            };
-            out.push(command);
+            });
         }
         Ok(())
     }
@@ -307,20 +323,14 @@ impl FrameTriggers {
     ) -> Option<i32> {
         use selection::Check;
         if event == Event::Enter {
-            changes.start = now;
             changes.counters.clear();
         }
         let mut damage_check = None;
         for (index, t, commands) in &self.rules {
-            let (count, last) = changes
-                .counters
-                .get(index)
-                .copied()
-                .unwrap_or((0, changes.start));
+            let count = changes.counters.get(index).copied().unwrap_or_default();
             if !t.matches(event, frame)
                 || !self.enabled(changes, current, *index)
                 || t.limit.is_some_and(|n| n > 0 && n <= count)
-                || t.interval.is_some_and(|ms| now.wrapping_sub(last) < ms)
                 || !t.tests.iter().all(|v| v.matches(&changes.vars, now))
                 || !t
                     .steps
@@ -334,7 +344,7 @@ impl FrameTriggers {
             {
                 continue;
             }
-            changes.counters.insert(*index, (count + 1, now));
+            changes.counters.insert(*index, count + 1);
             for command in commands {
                 match command {
                     FrameWrite::Assign(name, expr) => {
@@ -354,7 +364,7 @@ impl FrameTriggers {
                         if let Some(value) = value {
                             changes.switches.insert((action, slot.index), *value);
                         } else if action == current {
-                            changes.counters.entry(slot.index).or_default().0 = 0;
+                            changes.counters.remove(&slot.index);
                         }
                     }
                 }

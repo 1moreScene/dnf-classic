@@ -4,7 +4,7 @@ use dnf_game::action::{ColorEffect, JumpOut, Message, Number};
 
 /// 走与 OBJ 相同的播放编译器。每个用例独立建立动作计时器和随机源。
 fn commands(raw: &str, event: Event, seed: u32) -> Result<Vec<Command>> {
-    let doc = ActionDocument::parse_for_playback(raw.as_bytes())?;
+    let doc = dnf_game::action::playback_document(raw.as_bytes())?;
     let p = Program::compile_for_playback(&doc)?;
     let mut state = State::new(&p, 0);
     let subject = Subject {

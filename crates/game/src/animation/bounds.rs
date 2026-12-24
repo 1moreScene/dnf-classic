@@ -38,7 +38,7 @@ pub(crate) struct BodyFrames(Mutex<Cache>);
 #[derive(Default)]
 struct Cache {
     images: BTreeMap<String, (PathBuf, String)>,
-    frames: BTreeMap<String, Option<FrameBounds>>,
+    frames: BTreeMap<(String, u32), Option<FrameBounds>>,
 }
 
 impl Cache {
@@ -81,7 +81,7 @@ impl Cache {
     }
 
     /// ADBCE9、AD61F0 对无图、空路径和空像素帧返回零。IMG 链接先由原格式解析器解析。
-    fn measure(&self, source: &Animation) -> Result<Option<FrameBounds>> {
+    fn measure(&self, source: &Animation, motion_scale: f32) -> Result<Option<FrameBounds>> {
         let Some(frame) = source.frames.first() else {
             return Ok(None);
         };
@@ -127,7 +127,7 @@ impl Cache {
             frame.image_position,
             [sprite.trim_x.into(), sprite.trim_y.into()],
             [sprite.width.into(), sprite.height.into()],
-            scale,
+            scale.map(|v| v * motion_scale),
             flip,
         )))
     }
@@ -140,12 +140,15 @@ impl BodyFrames {
         pvf: &Archive,
         manifests: &[&str],
         ani: &str,
+        motion_scale: f32,
     ) -> Result<Option<FrameBounds>> {
         let mut cache = self
             .0
             .lock()
             .map_err(|_| anyhow::anyhow!("body frame cache poisoned"))?;
-        if let Some(bounds) = cache.frames.get(ani) {
+        // ADDB95..ADDBDB 先乘实例倍率，AD61F0 再取整。共用一份 ANI 的不同体型不能共用测量结果。
+        let key = (ani.to_owned(), motion_scale.to_bits());
+        if let Some(bounds) = cache.frames.get(&key) {
             return Ok(*bounds);
         }
         if cache.images.is_empty() {
@@ -157,9 +160,9 @@ impl BodyFrames {
         }
         let source = Animation::parse(&pvf.read(ani)?)?;
         let bounds = cache
-            .measure(&source)
+            .measure(&source, motion_scale)
             .with_context(|| format!("body frame {ani}"))?;
-        cache.frames.insert(ani.to_owned(), bounds);
+        cache.frames.insert(key, bounds);
         Ok(bounds)
     }
 }

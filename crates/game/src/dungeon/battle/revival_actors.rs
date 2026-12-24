@@ -12,22 +12,6 @@ pub(super) fn queries_passive(doc: &dnf_pvf::action::ActionDocument) -> bool {
     })
 }
 
-/// 直接执行的选择允许在每端进行。普通 DO BEHAVIOR 要按来源 33 的目标表回放，不能等同处理。
-pub(super) fn sends_directly(doc: &dnf_pvf::action::ActionDocument) -> bool {
-    doc.triggers.iter().any(|trigger| {
-        trigger
-            .windows(2)
-            .any(|pair| pair[0].tag == "[WHICH]" && pair[1].tag == "[PASSIVE]")
-            && trigger.windows(2).any(|pair| {
-                pair[0].tag == "[DIRECT DO BEHAVIOR]" && pair[1].tag == "[CHECKUP OBJECT]"
-            })
-    }) && doc.behaviors.iter().any(|behavior| {
-        behavior
-            .windows(2)
-            .any(|pair| pair[0].tag == "[SEND DO BEHAVIOR]" && pair[1].tag == "[CHECKUP OBJECT]")
-    })
-}
-
 impl PartyFrame<'_> {
     /// 不同怪物的 ObjectWorld 可拥有相同本地编号。选择时以来源身份区分，投递时复核实际网络号。
     pub(super) fn passive_scene<'a>(
@@ -50,9 +34,7 @@ impl PartyFrame<'_> {
                 {
                     continue;
                 }
-                let mut target = o.candidate();
-                target.key = Key::Passive(Some(m.identity()), o.id);
-                scene.to_mut().push(target);
+                scene.to_mut().push(o.candidate_in(m.identity()));
             }
         }
         scene
@@ -70,7 +52,11 @@ impl Battle {
                     && matches!(cmd, Command::SendBehavior(_))
                     && let Some(id) = target.network
                 {
-                    requests.push((id, cmd.clone()));
+                    if id[0] == dnf_protocol::peer::MAP_OBJECT_NETWORK {
+                        self.summons.map_behaviors.push((id, cmd.clone()));
+                    } else {
+                        requests.push((id, cmd.clone()));
+                    }
                     return false;
                 }
                 true

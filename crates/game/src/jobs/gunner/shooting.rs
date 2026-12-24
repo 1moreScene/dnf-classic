@@ -1,11 +1,10 @@
 //! CNGunner 的普通、向下及跳跃射击使用相同的对象发射器。
 use super::super::{basic::BasicJob, player::FollowingEffect};
-use super::LIFT_SHOT;
+use super::{HEAD_SHOT,LIFT_SHOT};
 use crate::animation::{AnimationClip, CNRDAnimation};
 use crate::skill::SkillModifierChain;
 use crate::{
     character::{
-        action_entry::ActionMotion,
         actions::CommonCommandMatches,
         movement::MovementDirection,
         runtime::CharacterRuntime,
@@ -25,7 +24,7 @@ struct Shot {
     next: i32,
     end: i32,
     fired: bool,
-    lift_shot: bool,
+    skill: Option<i32>,
 }
 /// 71611D 和 717352 的两个私有阶段表，准备动作与发射动作使用不同的主体。
 #[derive(Default)]
@@ -33,7 +32,7 @@ enum Stage {
     #[default]
     Idle,
     Drawing {
-        lift_shot: bool,
+        skill: Option<i32>,
     },
     Sliding(super::slide::Slide),
     JumpDrawing,
@@ -49,6 +48,8 @@ pub struct Gunner {
     slide: super::slide::SlideResources,
     lift_flashes: [EffectClip; 2],
     lift_bullet: EffectClip,
+    head_flashes: [EffectClip; 2],
+    head_hits: Arc<[EffectClip; 2]>,
     flashes: Vec<(String, Arc<AnimationClip>)>,
     emitters: Vec<ObjectEmitter>,
     female: bool,
@@ -56,6 +57,7 @@ pub struct Gunner {
     draw_rate: f32,
     current: Stage,
     count: i32,
+    triple_clutch:bool,
 }
 impl Gunner {
     /// 706660 → 7057C5。只覆盖当前实例提供且不等于 -1 的列，同子类换装也从原 ETC 恢复。
@@ -107,12 +109,14 @@ impl Gunner {
                 Ok(emitter)
             })
             .collect::<Result<_>>()?;
-        // 705E50、706090 的初装分支分别拼接 Up、Down、Jump 与 Pistol.ani。
+        // 705E50 按实际枪械子类型拼接三种方向，左轮与自动手枪共用 Pistol。
+        let suffix=match kind {GunnerWeapon::Revolver|GunnerWeapon::AutomaticPistol=>"pistol",
+            GunnerWeapon::Rifle=>"musket",GunnerWeapon::HandCannon=>"handcannon",GunnerWeapon::Bowgun=>"bowgun"};
         let flashes = ["up", "down", "jump"]
             .into_iter()
             .map(|direction| {
                 let path =
-                    format!("character/gunner/effect/animation/shooteffect/{direction}pistol.ani");
+                    format!("character/gunner/effect/animation/shooteffect/{direction}{suffix}.ani");
                 let ani = dnf_pvf::ani::Animation::parse(&a.read(&path)?)?;
                 Ok((path, Arc::new(AnimationClip::from_animation(&ani)?)))
             })
@@ -123,6 +127,14 @@ impl Gunner {
                 EffectClip::load(a, "character/gunner/effect/animation/liftshotup.ani")?,
                 EffectClip::load(a, "character/gunner/effect/animation/liftshotdown.ani")?,
             ],
+            head_flashes: [
+                EffectClip::load(a,"character/gunner/effect/animation/headshotup.ani")?,
+                EffectClip::load(a,"character/gunner/effect/animation/headshotdown.ani")?,
+            ],
+            head_hits: Arc::new([
+                EffectClip::load(a,"character/gunner/effect/animation/headshotmonsterdown.ani")?,
+                EffectClip::load(a,"character/gunner/effect/animation/headshotmonsterup.ani")?,
+            ]),
             lift_bullet: EffectClip::load(
                 a,
                 "character/gunner/effect/animation/bullet/liftshot.ani",
@@ -147,6 +159,7 @@ impl Gunner {
             draw_rate,
             current: Stage::Idle,
             count: 0,
+            triple_clutch:false,
         })
     }
     /// 6FD950、6FD9B0 读取子弹坐标，6FD9E0、6FDA70 读取火光坐标。两者经 6FE330 修正。
@@ -187,17 +200,7 @@ impl Gunner {
     }
     /// 原射击子状态使用 etc motion 下标，重置同一主体的时间轴。
     fn select(r: &mut CharacterRuntime, index: usize) -> Result<()> {
-        let res = &mut r.resources;
-        let body = res
-            .motions
-            .body_motion(ActionMotion::Extra, index)
-            .context("missing gunner motion")?;
-        res.motions.select_body(Some(body))?;
-        res.motions.restart(res.now_ms)?;
-        res.motions
-            .change_speed(res.animation_percent, res.now_ms)?;
-        res.motions.advance(res.now_ms)?;
-        Ok(())
+        super::super::basic::select_extra_motion(r,index)
     }
     /// 703070 与 702FB0 分别处理拔枪和收招，角色攻速先按单精度保存。
     fn rate(&self, r: &CharacterRuntime, draw: bool) -> i32 {
@@ -222,9 +225,9 @@ impl Gunner {
     pub fn shooting_skill(&self) -> bool {
         matches!(
             self.current,
-            Stage::Drawing { lift_shot: true }
+            Stage::Drawing { skill: Some(_) }
                 | Stage::Firing(Shot {
-                    lift_shot: true,
+                    skill: Some(_),
                     ..
                 })
         )
@@ -238,12 +241,18 @@ impl Gunner {
     pub fn enter(
         &mut self,
         r: &mut CharacterRuntime,
+        world: &mut ObjectWorld,
         args: &[i32],
-        start_lift: bool,
+        start_skill: Option<i32>,
+        previous_state:CharacterState,
         modifier: &mut SkillModifierChain,
     ) -> Result<()> {
         let old = std::mem::take(&mut self.current);
         let jump = r.action.state == CharacterState::JumpAttack;
+        if !jump && r.action.state==CharacterState::NormalAttack && previous_state!=CharacterState::NormalAttack {
+            // 7162AB 只在首次进入本次射击时更新，后续拔枪、发射与换弹保留同一标记。
+            self.triple_clutch=start_skill==Some(LIFT_SHOT) && previous_state.job::<super::GunnerState>()==Some(super::GunnerState::FastKnee);
+        }
         if !jump && r.action.state != CharacterState::NormalAttack {
             self.count = 0;
             if r.action.state == CharacterState::DashAttack {
@@ -261,15 +270,19 @@ impl Gunner {
             // 原跳射次数只统计实际射击，准备和收招再次收到同一状态号都不算一发。
             r.action.jump_attack_count = self.count;
         }
-        let draw = start_lift
+        let draw = start_skill.is_some()
             || matches!(old, Stage::Idle)
             || (last && matches!(old, Stage::Firing(Shot { mode: 0 | 1, .. })));
         if draw {
             let rate = self.rate(r, true);
+            // 716F8C…716FEB 保留原 [0,0] 速度来源及等级一列倍率，交公共移动控制处理。
+            let multiplier=if start_skill==Some(HEAD_SHOT) {
+                1.+r.skills.skills[&HEAD_SHOT].level_data(1,r.skills.skills[&HEAD_SHOT].level,Some(modifier)) as f32*0.01
+            }else{1.};
             r.movement.set_rates(
                 [i32::from(jump), 0],
                 [rate; 2],
-                [1.; 2],
+                [multiplier; 2],
                 &mut r.physics,
                 &mut r.resources,
             )?;
@@ -281,22 +294,31 @@ impl Gunner {
                 r.resources
                     .sound_at_frame(if last { 2 } else { 0 }, "GUN_DRAW1");
                 Stage::Drawing {
-                    lift_shot: start_lift,
+                    skill: start_skill,
                 }
             };
-            if start_lift {
+            if let Some(skill)=start_skill {
                 // 7161DD、716FF1、7171DB，末发拔枪从第 2 帧开始；技能语音与握枪声分别触发。
                 self.count = 0;
-                r.resources.motions.seek_frame(2, r.resources.now_ms)?;
-                r.resources.play(if self.female {
-                    "FG_RISINGSHOT"
-                } else {
-                    "R_GN_RISING_SHOT"
+                let first=if skill==LIFT_SHOT && self.triple_clutch {
+                    r.resources.motions.current().context("missing shot body")?.1.clip.frames.len() as i32-3
+                }else{2};
+                r.resources.motions.seek_frame(first,r.resources.now_ms)?;
+                r.resources.play(match (skill,self.female) {
+                    (HEAD_SHOT,false)=>"R_GN_HEAD_SHOT",
+                    (HEAD_SHOT,true)=>"R_FG_HSHOT",
+                    (_,false)=>"R_GN_RISING_SHOT",
+                    (_,true)=>"FG_RISINGSHOT",
                 });
+                // 7161F5 只对地图本机主角调用 5609F0；APC 控制权不等于本机角色。
+                if skill==HEAD_SHOT && r.controlling && modifier.ai.is_none()
+                    && let Some(shake)=r.skills.skills[&HEAD_SHOT].shake_screen(-1) {
+                    world.outputs.push((0,r.position(),r.resources.facing==MovementDirection::Right,crate::action::Command::Shake(shake)));
+                }
             }
             return Ok(());
         }
-        let lift_shot = last && matches!(old, Stage::Drawing { lift_shot: true });
+        let skill = if last {if let Stage::Drawing { skill }=old {skill}else{None}}else{None};
         if jump && self.count >= self.info.integers[1] {
             return self.finish(r, jump);
         }
@@ -336,7 +358,7 @@ impl Gunner {
         let next = draw + delay(self.info.integers[4]);
         let rate = self.rate(r, false);
         let end = next
-            + if lift_shot {
+            + if skill==Some(LIFT_SHOT) {
                 // 7165D5..716632，收招用本职业 SKL 静态列零和 702FB0 的速率。
                 r.skills.skills[&LIFT_SHOT]
                     .static_data(0, Some(modifier))
@@ -353,7 +375,7 @@ impl Gunner {
             next,
             end,
             fired: false,
-            lift_shot,
+            skill,
         });
         Ok(())
     }
@@ -367,7 +389,7 @@ impl Gunner {
             &mut r.physics,
             &mut r.resources,
         )?;
-        if !jump {
+        if !jump && !matches!(self.current,Stage::Firing(Shot{skill:Some(HEAD_SHOT),..})) {
             r.resources.play(if self.female {
                 "R_FG_FINALSHOT"
             } else {
@@ -472,7 +494,7 @@ impl Gunner {
             _ => return Ok(()),
         };
         let mode = s.mode;
-        let lift_shot = s.lift_shot;
+        let skill = s.skill;
         let jump = mode == 2;
         if jump && landed {
             return Ok(());
@@ -491,9 +513,9 @@ impl Gunner {
             }
             let right = r.resources.facing == MovementDirection::Right;
             // 71BB17..71BBD3、71C147..71C22E 先建立火光，随后由控制端发射独立对象。
-            if lift_shot {
-                // 71BA2E..71BB12 额外枪口光和普通枪口光共用 6FD9E0 的坐标。
-                let flash = &self.lift_flashes[mode];
+            if let Some(skill)=skill {
+                // 71B997/71BA2E..71BB12 额外枪口光和普通枪口光共用 6FD9E0 的坐标。
+                let flash = if skill==HEAD_SHOT {&self.head_flashes[mode]}else{&self.lift_flashes[mode]};
                 following.push(FollowingEffect {
                     variation: [0; 2],
                     path: flash.path.into(),
@@ -532,7 +554,7 @@ impl Gunner {
             })?;
             // 67983B..679902、67716A..6771CF 直射与下射、跳射使用两套不同的命中 ANI。
             for object in &mut world.instances[start..] {
-                self.install_shot(object, r, modifier, mode, lift_shot, last)?;
+                self.install_shot(object, r, modifier, mode, skill, last)?;
                 if let Some(owner) = r.network_identity {
                     self.emitters[mode].register_emission(object, owner)?;
                 }
@@ -559,7 +581,7 @@ impl Gunner {
                 false,
             );
         } else if elapsed >= s.end {
-            if last && !lift_shot {
+            if last && skill!=Some(LIFT_SHOT) {
                 self.finish(r, false)?;
             } else {
                 r.queue
@@ -578,7 +600,7 @@ impl Gunner {
         r: &CharacterRuntime,
         modifier: &mut SkillModifierChain,
         mode: usize,
-        lift_shot: bool,
+        skill: Option<i32>,
         last: bool,
     ) -> Result<()> {
         let jump = mode == 2;
@@ -586,7 +608,14 @@ impl Gunner {
         // 677546..677552、677A6A..677AC7。普通弹只在地面普攻索引 1 时追加末发效果。
         if let Some(attack) = &mut object.attack {
             attack.attack_direction = if mode == 0 { 1 } else { 2 };
-            if lift_shot {
+            if skill==Some(HEAD_SHOT) {
+                // 677567…67768C 叠加普通弹倍率、贯穿和暴击，不覆盖已有固定伤害。
+                let skill=&r.skills.skills[&HEAD_SHOT];
+                attack.stuck=-1000.;
+                attack.damage_bonus=attack.damage_bonus.wrapping_add(skill.attack_percent(0,Some(modifier))-100);
+                attack.critical_hit+=skill.level_data(2,skill.level,Some(modifier)) as f32*0.1;
+                if let Some(power)=&mut object.piercing_power {*power=power.wrapping_add(skill.level_data(3,skill.level,Some(modifier)));}
+            } else if skill==Some(LIFT_SHOT) {
                 // 677794..677898、677A8E。技能弹覆盖四项，跳过普通末发加成。
                 let skill = r
                     .skills
@@ -601,12 +630,15 @@ impl Gunner {
                     skill.attack_percent(2, Some(modifier)),
                     skill.fixed_damage(3, Some(modifier)),
                 )?;
+                if self.triple_clutch && let Some(triple)=r.skills.skills.get(&32).filter(|s|s.level>0) {
+                    super::super::basic::multiply_skill_damage(attack,triple.level_data(1,triple.level,Some(modifier)));
+                }
             } else if !jump && last {
                 attack.damage_bonus = attack.damage_bonus.wrapping_add(200);
                 attack.damage_reaction = 2;
             }
         }
-        if lift_shot {
+        if skill==Some(LIFT_SHOT) {
             // 678CF9..678D90，初始武器的附加层跟随子弹，而非角色。
             object
                 .attached
@@ -620,7 +652,8 @@ impl Gunner {
                 });
         }
         // 677CDC..677CF9 从 +33B4 复制到子弹的 +8A4。
-        object.success_sound = Some(self.info.strings[5].clone());
+        object.success_sound = Some(self.info.strings[if skill==Some(HEAD_SHOT) {6}else{5}].clone());
+        object.gunner_headshot=(skill==Some(HEAD_SHOT)).then(||self.head_hits.clone());
         object.gunner_bullet = true;
         object.collision = Some(self.collision.clone());
         object.hit_effect = Some(if mode == 0 {
@@ -660,6 +693,43 @@ impl crate::passive_object::ObjectFactory for Gunner {
             r.action.attack_index == 1
         };
         let object = self.emitters[mode].receive_emission(world, r.resources.now_ms, p)?;
-        self.install_shot(object, r, modifier, mode, shot.lift_shot, last)
+        self.install_shot(object, r, modifier, mode, shot.skill, last)
     }
+}
+
+/// 原独立弹安装的十八组输入覆盖两性、三级原参数与既有倍率/贯穿/暴击，不归零初值。
+#[cfg(test)]
+#[test]
+fn noirpera_apc_headshot_parameters()->Result<()> {
+    use super::super::player::PlayerCharacter;
+    let root=std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let pvf=Archive::open(root.join("dnf-client/Script.pvf"),&dnf_pvf::KeyMaterial::default())?;
+    let report:serde_json::Value=serde_json::from_slice(&std::fs::read(root.join("docs/pvf-script/evidence/gunner-shot.json"))?)?;
+    for row in report["bullet_rotations"].as_array().unwrap() {
+        let actual=crate::particle::screen_rotation([row["yaw"].as_i64().unwrap() as f32,row["pitch"].as_i64().unwrap() as f32]);
+        assert!((actual-row["rotation"].as_f64().unwrap() as f32).abs()<0.000001,"{row:?}: {actual}");
+    }
+    for row in report["headshot_parameters"].as_array().unwrap() {
+        let female=row["female"].as_bool().unwrap();let level=row["level"].as_u64().unwrap() as u8;
+        let mut actor=PlayerCharacter::load_job(&pvf,if female {5}else{2},[300.,300.,0.],0,0,60,1)?;
+        actor.install_skills(&pvf,&[[5,level]])?;
+        let gun=Gunner::load(&pvf,if female {BasicJob::AtGunner}else{BasicJob::Gunner},GunnerWeapon::Revolver)?;
+        actor.objects.create(Arc::new(crate::passive_object::ObjectDefinition::load(&pvf,22001)?),[350.,300.,100.],true,0)?;
+        let object=&mut actor.objects.instances[0];
+        let attack=object.attack.as_mut().context("missing bullet attack")?;
+        attack.damage_bonus=row["initial_bonus"].as_i64().unwrap() as i32;
+        attack.damage=row["initial_fixed"].as_f64().unwrap() as f32;
+        attack.critical_hit=row["initial_critical"].as_f64().unwrap() as f32;
+        object.piercing_power=Some(row["initial_piercing"].as_i64().unwrap() as i32);
+        gun.install_shot(object,&actor.runtime,&mut actor.skill_environment.modifier,0,Some(HEAD_SHOT),true)?;
+        let attack=object.attack.as_ref().unwrap();
+        assert_eq!(attack.damage_bonus,row["damage_bonus"].as_i64().unwrap() as i32);
+        assert_eq!(attack.damage,row["fixed"].as_f64().unwrap() as f32);
+        assert_eq!(attack.critical_hit,row["critical"].as_f64().unwrap() as f32);
+        assert_eq!(attack.stuck,row["stuck"].as_f64().unwrap() as f32);
+        assert_eq!(object.piercing_power,Some(row["piercing"].as_i64().unwrap() as i32));
+        assert_eq!(object.success_sound.as_deref(),Some("R_GUN_HEADHIT"));
+        assert!(!object.attached.iter().any(|a|a.path.ends_with("/liftshot.ani")));
+    }
+    Ok(())
 }

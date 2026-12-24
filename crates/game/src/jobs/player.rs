@@ -113,6 +113,7 @@ pub struct PlayerEffects {
     /// 51F090 的独立对象在场景中按组首的当前 Y 排序，后面各层只参与这一组的绘制。
     pub flying_objects: Vec<std::ops::Range<usize>>,
     pub afterimages: Vec<crate::character::action_effects::Afterimage>,
+    pub frame_afterimages: Option<crate::character::action_effects::FrameAfterimages>,
     pub tails: Vec<crate::character::action_effects::CNDrawTail>,
     pub flashes: Vec<crate::character::action_effects::FlashScreen>,
     pub mono_layer: Option<crate::character::action_effects::MonoLayer>,
@@ -161,6 +162,25 @@ impl PlayerEffects {
             0,
             offset,
         )
+    }
+    /// 原 +104 可只挂接当前动作声明的连续图层，其他缓存动作不会一并出现。
+    pub(super) fn attach_melee_range(&mut self,r:&CharacterRuntime,scale:f32,offset:[i32;2],range:std::ops::Range<usize>)->Result<()> {
+        Self::start(&mut self.animations[self.melee_start+range.start..self.melee_start+range.end],r,scale,0,offset)
+    }
+    /// +104 的独立附层跨动作保留，到自身 ANI 结束时由公共帧更新撤下。
+    pub(super) fn attach_persistent_melee(&mut self,r:&CharacterRuntime,index:usize)->Result<()> {
+        self.persistent_slots.insert(self.melee_start+index);
+        self.attach_melee_range(r,1.,[0;2],index..index+1)
+    }
+    /// 类的运行时帧参数只修改本实例图层，不污染原 ANI 缓存。
+    pub(super) fn melee_layer_mut(&mut self,index:usize)->Option<&mut EffectAnimation> {
+        self.animations.get_mut(self.melee_start+index).filter(|_|self.melee_start+index<self.melee_end)
+    }
+    /// 5BA390 捕获当前已挂接附层，顺序交给既有负层、主体、非负层绘制消费者。
+    pub(super) fn snapshot_layers(&self)->Vec<(i32,String,[u32;2])> {
+        let mut layers:Vec<_>=self.animations.iter().filter(|e|e.attached)
+            .map(|e|(e.layer,e.path.clone(),e.variation.unwrap_or([0;2]))).collect();
+        layers.sort_by_key(|e|e.0);layers
     }
     /// 连续动作逐段切换缓存，仅启动当前阶段的一层。
     pub(crate) fn phase(&mut self, r: &CharacterRuntime, index: usize) -> Result<()> {
@@ -260,6 +280,7 @@ pub struct PlayerCharacter {
     pvp_table: Option<std::sync::Arc<dnf_pvf::parameter::PvpEqualization>>,
     pub avatar_effect: crate::character::avatar_effect::AvatarEffect,
     pub runtime: CharacterRuntime,
+    pub fire_bomb: Option<Box<crate::character::fire_bomb::CNFireBomb>>,
     pub usage: SkillUseState,
     pub(crate) cube_events: std::cell::Cell<Vec<(i32, bool)>>,
     pub skill_environment: PlayerSkillEnvironment,
@@ -269,9 +290,11 @@ pub struct PlayerCharacter {
     launch_phase: LaunchPhase,
     mage_dash_hit: bool,
     missile: Option<super::mage::missile::MagicMissile>,
+    mage:Option<super::mage::native::Mage>,
     smasher: Option<super::priest::smasher::Smasher>,
     pub(crate) will_driver: Option<super::priest::will_driver::WillDriver>,
     gunner: Option<super::gunner::Gunner>,
+    fighter: Option<super::fighter::Fighter>,
     profession: Profession,
     skill_list: String,
     upper_attack: u32,
@@ -299,6 +322,10 @@ impl Profession {
     }
 }
 impl crate::combat::character_hit::HitCharacter for PlayerCharacter {
+    /// CNDecoy的加速与强制17从受体自己的世界输出，远端发射物仍保留原角色来源。
+    fn consume_passive_attack(&mut self,object:&mut crate::passive_object::PassiveObject,source:Option<&CharacterRuntime>)->Result<()> {
+        object.consume_decoy(&mut self.runtime,&mut self.objects,source)
+    }
     /// 公共命中读取本体的同一个执行器。
     fn runtime(&self) -> &CharacterRuntime {
         &self.runtime
@@ -391,7 +418,8 @@ impl crate::combat::character_hit::HitCharacter for PlayerCharacter {
             && let Some(id) = target.runtime().network_identity
             // APC 的 13 由施放端发送，副本只记录试探命中的身份，仍须等同一目标的 05。
             && (crate::character::grab::Grab::can_confirm(&self.runtime, target, 1)?
-                || (!self.runtime.controlling && target.skill_source().modifier.ai.is_some()
+                || (!self.runtime.controlling && (self.skill_environment.modifier.ai.is_some()
+                    || target.skill_source().modifier.ai.is_some())
                     && crate::character::grab::Grab::can_grab(target, 1)?))
         {
             s.techniques.grab.contact(&mut self.runtime, id, bounds);
@@ -410,12 +438,24 @@ impl crate::combat::character_hit::HitCharacter for PlayerCharacter {
         }
         Ok(())
     }
+    /// 5B85A0 按 CNShootingStarExp 的原工厂成员清除 CNFireBomb，不按特效名称判断。
+    fn passive_contact(&mut self,index:u32) {
+        if matches!(index,30067|30363|40005|40008|48031) && let Some(bomb)=&mut self.fire_bomb {bomb.explosion_contact();}
+    }
     /// 4DC770 本体成功且 ATK +1C 有效时尝试武器磨损。77D030 在受击后复位。
     fn hit_notification(
         &mut self,
         callback: crate::combat::hit_receive::HitCallback,
         stuck: bool,
     ) -> Result<()> {
+        if callback==crate::combat::hit_receive::HitCallback::Attacker
+            && let Some(melee)=&mut self.melee {
+            melee.hit(&mut self.runtime,&mut self.skill_environment.modifier)?;
+        }
+        if callback==crate::combat::hit_receive::HitCallback::Attacker
+            && let Some(fighter)=&mut self.fighter {
+            fighter.hit(&mut self.runtime,&mut self.effects,stuck)?;
+        }
         if callback == crate::combat::hit_receive::HitCallback::Attacker
             && !stuck && !self.runtime.hp.dead && self.runtime.resources.motions.attack.weapon_damage_apply
         {
@@ -439,6 +479,11 @@ impl crate::combat::character_hit::HitCharacter for PlayerCharacter {
     }
 }
 impl PlayerCharacter {
+    /// 状态十四公共成功回调在职业实例上安装缓存与独立附层，不在 common 中保存 Fighter 资源。
+    pub(super) fn finish_fighter_buff(&mut self,id:i32)->Result<()> {
+        self.fighter.as_mut().context("missing Fighter buff executor")?
+            .finish_buff(id,&mut self.runtime,&mut self.effects)
+    }
     /// 5C5650 按当前拘束对象的时钟绘制附层。
     pub fn wave_visuals(&self)->impl Iterator<Item=&crate::passive_object::WorldAnimation>{
         let caster=if let Profession::Swordman(s)=&self.profession{Some(&s.techniques.wave_area)}else{None};
@@ -678,6 +723,15 @@ impl PlayerCharacter {
         let Profession::Swordman(s) = &mut self.profession else { return None };
         s.techniques.illusion.notification.take()
     }
+    /// 原 5C37C0 的两字节法师通知在本机消费后交给公共对等发布器。
+    pub(crate) fn take_mage_effects(&mut self)->Vec<dnf_protocol::peer::SkillEffectPacket<2>> {
+        self.mage.as_mut().map_or_else(Vec::new,|m|std::mem::take(&mut m.pierce.notifications))
+    }
+    /// 945D8B 经 CNMage+2B0 读取原 WORD，不将二字节速度误解析成其他职业的一字节模式。
+    pub fn receive_mage_effect(&mut self,p:dnf_protocol::peer::SkillEffectPacket<2>)->Result<bool> {
+        let Some(mage)=&mut self.mage else{return Ok(false)};
+        mage.pierce.receive(&mut self.runtime,p,&mut self.skill_environment.modifier)
+    }
 
     /// 5C6660 只让当前攻击的控制角色累计蓄血，命中伤害由实际结算方提供。
     pub(crate) fn absorb_hit(&mut self,kind:TargetKind,pos:[i32;3]){
@@ -773,6 +827,63 @@ impl PlayerCharacter {
         skill.receive(&self.runtime, &mut self.objects, &mut self.skill_environment.modifier, kind, now, p)
     }
 
+    /// 944F0D 的法师完整 PTL 入口保留变速、重力与角度，不经直线投射物缩减编码。
+    pub fn receive_mage_moving(&mut self,p:dnf_protocol::peer::PassiveObjectPacket<dnf_protocol::peer::ParticleMovement>,seat:u8,_now:i32)->Result<bool> {
+        let Some(mage)=&self.mage else{return Ok(false)};
+        mage.spells.receive_moving(&self.runtime,&mut self.objects,&mut self.skill_environment.modifier,p,seat)
+    }
+    /// 27 号施法先接收预警，带缩放选项的真实后继必须匹配这份声明。
+    pub fn receive_mage_warning(&mut self,p:dnf_protocol::peer::StationaryObjectPacket<129>,seat:u8,_now:i32)->Result<bool> {
+        let Some(mage)=&self.mage else{return Ok(false)};
+        mage.spells.receive_warning(&self.runtime,&mut self.objects,p,seat)
+    }
+    /// 6CBE6D 的实际子物件在受检创建后立即补齐来源参数，早到的命中不会看到空 ATK。
+    pub fn receive_source_warning_child(&mut self,p:&dnf_protocol::peer::WarningChild,now:i32)->Result<bool> {
+        let accepted=self.objects.receive_warning_child(p,now)?;
+        if accepted {self.install_source_parameters()?;}
+        Ok(accepted)
+    }
+    /// 原生后继15先匹配本角色持有的生产者，再沿原控制席位和来源参数安装。
+    pub fn receive_source_child<const N:usize>(&mut self,p:&dnf_protocol::peer::StationaryObjectPacket<N>,seat:u8,now:i32)->Result<Option<bool>> {
+        if !self.objects.owns_source_child(p) {return Ok(None);}
+        let accepted=self.objects.receive_source_child(p,dnf_protocol::peer::passive_network(seat),now)?;
+        if accepted {self.install_source_parameters()?;}
+        Ok(Some(accepted))
+    }
+    /// 94500B 按原类固定宽度读取强化星弹，概率档位不能在接收端再次抽样。
+    pub fn receive_mage_stationary<const N:usize>(&mut self,p:dnf_protocol::peer::StationaryObjectPacket<N>,seat:u8,_now:i32)->Result<bool> {
+        let Some(mage)=&mut self.mage else{return Ok(false)};
+        if p.index==23001 {return mage.warp.receive(&self.runtime,&mut self.skill_environment.modifier,&mut self.objects,&p,seat);}
+        mage.spells.receive_stationary(&self.runtime,&mut self.objects,&mut self.skill_environment.modifier,p,seat)
+    }
+    /// 752A02 的普通和大成功各有固定前缀宽度，错误长度不进入对象工厂。
+    pub fn receive_mage_stationary_body(&mut self,body:&[u8],seat:u8,now:i32)->Result<bool> {
+        if let Ok(p)=dnf_protocol::peer::StationaryObjectPacket::<0>::decode_body(body) {
+            return self.receive_mage_stationary(p,seat,now);
+        }
+        if let Ok(p)=dnf_protocol::peer::StationaryObjectPacket::<6>::decode_body(body) {
+            return self.receive_mage_stationary(p,seat,now);
+        }
+        if let Ok(p)=dnf_protocol::peer::StationaryObjectPacket::<10>::decode_body(body) {
+            return self.receive_mage_stationary(p,seat,now);
+        }
+        if let Ok(p)=dnf_protocol::peer::StationaryObjectPacket::<39>::decode_body(body) {
+            return self.receive_mage_stationary(p,seat,now);
+        }
+        if let Ok(p)=dnf_protocol::peer::StationaryObjectPacket::<52>::decode_body(body) {
+            return self.receive_mage_stationary(p,seat,now);
+        }
+        Ok(false)
+    }
+    /// 预警结束后新建的物件在参加碰撞前读取真实来源，附加字节只消费一次。
+    pub(crate) fn install_source_parameters(&mut self)->Result<()> {
+        for object in &mut self.objects.instances {
+            if let Some(data)=object.pending_source_parameters.take() {
+                object.install_mage_parameters(&self.runtime,&mut self.skill_environment.modifier,&data)?;
+            }
+        }
+        Ok(())
+    }
     /// 被动对象创建通知经职业持有的工厂资源进入当前场景。
     pub fn receive_passive(&mut self, p: dnf_protocol::peer::PassiveObjectPacket) -> Result<()> {
         use crate::passive_object::ObjectFactory;
@@ -811,8 +922,22 @@ impl PlayerCharacter {
         self.sync_target_with(target, id, map, None)
     }
 
+    /// 地图 APC 参与的双向抓取以目标的完整组合身份匹配试探，不使用碰撞历史的局部编号。
+    pub fn sync_apc_grab(
+        &mut self,
+        target: &mut Self,
+        map: &crate::world::CNRDMap,
+        out: Option<&mut Vec<dnf_protocol::nudp::PeerMessage>>,
+    ) -> Result<Option<crate::collision::CollisionBox>> {
+        let Some([domain, uid]) = target.runtime.network_identity else {
+            return Ok(None);
+        };
+        let key = u32::from(domain) << 16 | u32::from(uid);
+        self.sync_swordman_grab(target, key, map, out)
+    }
+
     /// APC 与玩家共用抓取身份、跟随和释放。这里不推进其他职业的附加对象。
-    pub(crate) fn sync_swordman_grab(
+    fn sync_swordman_grab(
         &mut self,
         target: &mut Self,
         id: u32,
@@ -849,22 +974,7 @@ impl PlayerCharacter {
             .iter_mut()
             .filter(|o| o.body_target == Some(id) && !o.dead)
         {
-            if t.action.state != CharacterState::Damage
-                || t.hp.dead
-                || t.action.damage_phase == crate::character::state::DamagePhase::Recovery
-            {
-                o.destroy()?;
-            } else {
-                o.motion.position = t.position().map(|v| v as f32);
-                o.motion.right =
-                    t.resources.facing == crate::character::movement::MovementDirection::Right;
-                o.body_boxes = t
-                    .resources
-                    .motions
-                    .current_frame()
-                    .map(|f| f.damage_boxes.clone())
-                    .unwrap_or_default();
-            }
+            o.follow_thrown_body(t)?;
         }
         Ok(hit)
     }
@@ -954,6 +1064,7 @@ impl PlayerCharacter {
             super::swordman::buff::refresh_wear(&mut self.runtime, &mut self.skill_environment);
             s.techniques.load(archive, &mut self.runtime, &mut self.effects)?;
         }
+        if let Some(mage)=&mut self.mage {mage.load(archive,&mut self.runtime,&mut self.effects)?;}
         if matches!(self.profession, Profession::Basic(BasicJob::Priest))
             && self.will_driver.is_none()
             && self.runtime.skills.skills.contains_key(&super::priest::will_driver::SKILL)
@@ -1322,6 +1433,8 @@ impl PlayerCharacter {
         let melee = match profession {
             Profession::Swordman(_) => Some(Melee::HardAttack),
             Profession::Basic(BasicJob::Fighter) => Some(Melee::SingleKick),
+            Profession::Basic(BasicJob::Gunner) => Some(Melee::FastKnee { female:false }),
+            Profession::Basic(BasicJob::AtGunner) => Some(Melee::FastKnee { female:true }),
             _ => None,
         }
         .map(|kind| kind.load(archive, &mut runtime))
@@ -1351,7 +1464,7 @@ impl PlayerCharacter {
                 variation: None,
                 ground: false,
                 alpha: None,
-                layer: 1,
+                layer: if effects.len()<paths.len(){1}else{melee.as_ref().map_or(1,|m|m.layer(effects.len()-paths.len()))},
                 path: path.to_owned(),
                 animation: CNRDAnimation::new(
                     Arc::new(AnimationClip::from_animation(&source)?),
@@ -1362,18 +1475,23 @@ impl PlayerCharacter {
                 scale: 1.,
             });
         }
+        let fighter=if matches!(profession,Profession::Basic(BasicJob::Fighter)) {
+            Some(super::fighter::Fighter::load(archive,&mut runtime,&mut effects,paths.len())?)
+        } else {None};
         profession.refresh(&mut runtime)?;
         Ok(Self {
             session_maxima: None,
             pvp_table: None,
             avatar_effect: Default::default(),
             missile,
+            mage:matches!(profession,Profession::Basic(BasicJob::Mage)).then(Default::default),
             smasher,
             will_driver: None,
             objects: Default::default(),
             particles: Default::default(),
             launch_phase: LaunchPhase::Complete,
             mage_dash_hit: false,
+            fighter,
             gunner: match (&profession, weapon) {
                 (Profession::Basic(job), WeaponSubType::Gunner(gun)) => {
                     Some(super::gunner::Gunner::load(archive, *job, gun)?)
@@ -1383,6 +1501,7 @@ impl PlayerCharacter {
             profession,
             skill_list,
             runtime,
+            fire_bomb: None,
             cube_events: Default::default(),
             usage: SkillUseState {
                 mp: MpState::initialized(maximum_mp),
@@ -1404,6 +1523,7 @@ impl PlayerCharacter {
                 flying: vec![],
                 flying_objects: vec![],
                 afterimages: vec![],
+                frame_afterimages: None,
                 tails: vec![],
                 flashes: vec![],
                 mono_layer: None,
@@ -1644,6 +1764,7 @@ impl PlayerCharacter {
     ) -> Result<()> {
         // 本机在本帧动作提交后消费，远端在收包后立即消费。无界面时不积压旧帧通知。
         self.effects.skill_cutscenes.clear();
+        self.advance_fire_bomb(now_ms)?;
         self.skill_environment.maximum_mp = self.runtime.attributes.integer("[mp max]")?;
         self.skill_environment.dead = self.runtime.hp.dead;
         self.skill_environment.failure_motion.update(now_ms)?;
@@ -1700,6 +1821,7 @@ impl PlayerCharacter {
                 &mut self.skill_environment.modifier,
             )?;
         }
+        if let Some(melee)=&mut self.melee {melee.frame_commands(&mut self.runtime)?;}
         let control = self.runtime.process_common_commands(
             held,
             combo,
@@ -1727,6 +1849,12 @@ impl PlayerCharacter {
             effect.animation.advance(now_ms)?;
         }
         self.effects.afterimages.retain(|a|a.color(now_ms).is_some());
+        if self.effects.frame_afterimages.is_some() {
+            let layers=self.effects.snapshot_layers();
+            let frames=self.effects.frame_afterimages.as_mut().unwrap();
+            frames.advance(&self.runtime,layers)?;
+            if frames.finished(){self.effects.frame_afterimages=None;}
+        }
         self.effects.flashes.retain(|flash| flash.sample(now_ms).is_some());
         if self.effects.mono_layer.as_ref().is_some_and(|layer| layer.expired(now_ms)) {
             self.effects.mono_layer = None;
@@ -1743,7 +1871,10 @@ impl PlayerCharacter {
         Casting::update_gauge(&mut self.runtime, &mut self.effects.following)?;
         super::common::select_party_target(&mut self.runtime,&mut self.skill_environment)?;
         Casting::update(&mut self.runtime);
+        if let Some(mage)=&mut self.mage {mage.advance(&mut self.runtime,self.weapon,&mut self.effects,&mut self.objects)?;}
         super::common::advance(self, held)?;
+        self.advance_super_armor()?;
+        if let Some(fighter)=&mut self.fighter {fighter.advance_lifecycle(&mut self.runtime)?;}
         if let Some(s) = &mut self.smasher {
             s.update(&mut self.runtime)?;
         }
@@ -1753,6 +1884,7 @@ impl PlayerCharacter {
         }
         self.objects.advance_with_source(now_ms, self.runtime.position(), !self.runtime.hp.dead, map,
             Some(crate::skill::SkillSource { skills: &self.runtime.skills, modifier: &mut self.skill_environment.modifier }))?;
+        self.install_source_parameters()?;
         // 6431E0 在对象换段时只提交一次，闪屏随后在角色已有的可视区和寿命检查中推进。
         self.effects.flashes.extend(self.objects.instances.iter_mut().filter_map(|o|o.pending_flash.take()));
         if let Profession::Swordman(s)=&mut self.profession {
@@ -1770,6 +1902,11 @@ impl PlayerCharacter {
             },
             &mut self.runtime.queue,
         )?;
+        let mage_commands=crate::character::actions::CommonCommandMatches::from_checker(&self.runtime.checker,&self.runtime.bindings);
+        if let Some(fighter)=&mut self.fighter {fighter.advance_periodic(&mut self.runtime,&mut self.effects,mage_commands.jump)?;}
+        let mage_elapsed=self.runtime.elapsed_ms();
+        let basic_attack=mage_commands.attack;
+        if let Some(mage)=&mut self.mage {mage.warp.prepare_input(&mut self.runtime,map,&objects,&mut self.skill_environment.modifier)?;}
         let mut input = PlayerSkillControl {
             input: &mut self.runtime.skill_input,
             skills: &mut self.runtime.skills,
@@ -1821,11 +1958,19 @@ impl PlayerCharacter {
                         self.runtime.skill_effects.priest_13)?,
                     None => false,
                 };
+                let requested=if let Some(mage)=&mut self.mage {
+                    requested || mage.process(&control,&mut input,&mut self.runtime.queue,held,&self.runtime.resources,mage_commands,mage_elapsed)?
+                } else {requested};
+                let requested=requested || j.gunner() && super::gunner::windmill::Windmill::process_window(
+                    &control,&mut input,&mut self.runtime.queue,basic_attack)?;
+                let requested=requested || self.fighter.is_some() && super::fighter::Fighter::process(
+                    &control,&mut input,&mut self.runtime.queue)?;
                 if !requested {
                     j.process(&control, &mut input, &mut self.runtime.queue)?;
                 }
             }
         }
+        if let Some(mage)=&mut self.mage {mage.pierce.flush(&mut self.runtime)?;}
         for effect in &mut self.effects.animations {
             if effect.attached {
                 effect.animation.advance(now_ms)?;
@@ -1839,6 +1984,8 @@ impl PlayerCharacter {
         }
         self.launch_phase
             .update(&mut self.runtime, &mut self.effects, self.weapon)?;
+        if let Some(m)=&mut self.melee {m.advance(&mut self.runtime,&mut self.effects)?;}
+        if let Some(fighter)=&mut self.fighter {fighter.advance(&mut self.runtime,&mut self.skill_environment.modifier)?;}
         let state = self.runtime.action.state;
         if (matches!(self.profession,Profession::Basic(job) if state==job.launch().state)
             || self
@@ -1885,6 +2032,10 @@ impl PlayerCharacter {
         }
         // 原绘制检查会在动作切换后选择时间零处的帧，不能让新 Move/Jump 主体空一帧。
         self.runtime.resources.motions.advance(now_ms)?;
+        // 844096 被抛者以自身双标识创建身体碰撞物，逐帧读取本人动作。
+        for o in self.objects.instances.iter_mut().filter(|o| !o.dead && o.definition.index == 30250 && o.body_target.is_some()) {
+            o.follow_thrown_body(&self.runtime)?;
+        }
         Ok(())
     }
     /// 本地验证接收层和实际对等接收层共用此技能通知入口，冷却在接收时启动。
@@ -1976,6 +2127,8 @@ impl PlayerCharacter {
     }
     /// 房间物件销毁前先退出绑定旧目标或旧坐标的动作，角色与 APC 走同一清理路径。
     pub fn leave_room_objects(&mut self, now: i32) -> Result<()> {
+        self.runtime.common_skills.leave_room();
+        self.effects.frame_afterimages=None;
         self.effects.flashes.clear();
         self.effects.tails.clear();
         self.effects.bursts.clear();
@@ -2019,6 +2172,13 @@ impl PlayerCharacter {
     }
     /// 公共收状态先保存命中停顿，再进入所属职业的状态分派。
     pub fn receive_state(&mut self, request: &StateRequest) -> Result<()> {
+        // 70BE00…70BE30 瞬踢退出只停发，状态二十八沿原连续链保留该附加对象。
+        let stop_frame_afterimages=matches!(self.profession,Profession::Basic(job) if job.gunner())
+            && ((self.runtime.action.state.job::<super::gunner::GunnerState>()==Some(super::gunner::GunnerState::FastKnee)
+                && request.state.job::<super::gunner::GunnerState>()!=Some(super::gunner::GunnerState::NormalAttackSkill))
+                // 70BAE9 浮空弹退出拔枪段（包括同状态换发射段）也停止新增快照。
+                || (self.runtime.action.state==CharacterState::NormalAttack
+                    && self.gunner.as_ref().is_some_and(|g|g.shooting_skill())));
         if let Profession::Swordman(s) = &self.profession
             && matches!(request.state.job::<SwordmanState>(), Some(SwordmanState::VaneSlash | SwordmanState::BloodLust))
         {
@@ -2043,6 +2203,8 @@ impl PlayerCharacter {
             .restore_hit_pause_after_state(pause, request.state)?;
         // 4A8B20 → AD8290 对新挂接附层检查零时刻的当前帧。实例内的播放位保证同帧更新不重复。
         if result.is_ok() {
+            if let Some(melee)=&mut self.melee {melee.state_entered(&self.runtime,&mut self.skill_environment.modifier);}
+            if stop_frame_afterimages && let Some(frames)=&mut self.effects.frame_afterimages {frames.stop();}
             for layer in self.effects.animations.iter_mut().filter(|e| e.attached) {
                 if let Some(tag) = layer.animation.take_frame_sound() {
                     self.runtime.resources.play(tag);
@@ -2243,7 +2405,7 @@ impl PlayerCharacter {
         }
         Ok(())
     }
-    /// 无 PTL 的精通对象由对应职业和技能等级验证，之后沿用公共对象收发。
+    /// 鬼剑士技能物件交由职业状态、技能等级和对应的运动参数共同验证。
     pub fn receive_mastery_object(&mut self, body: &[u8], seat: u8, now: i32) -> Result<bool> {
         let Profession::Swordman(s) = &mut self.profession else {
             return Ok(false);
@@ -2261,6 +2423,8 @@ impl PlayerCharacter {
 
     /// 职业入口在公共收状态暂停处理之内执行，不能直接从发送请求处跳入。
     fn receive_state_entry(&mut self, request: &StateRequest) -> Result<()> {
+        // 6D9160 在每次安装 ATK 时都查有效位；早于本帧更新的 05 也必须看到驱散或新副本清理。
+        if let Some(fighter)=&self.fighter {fighter.refresh_attack_scale(&mut self.runtime);}
         let state = request.state;
         if let Profession::Swordman(s) = &mut self.profession {
             s.techniques.leave_wave_area(&mut self.runtime,&mut self.objects,state)?;
@@ -2275,6 +2439,7 @@ impl PlayerCharacter {
             res.motions.set_damage_type_override(None, res.now_ms)?;
         }
         if self.runtime.casting.is_some() && state != CharacterState::Casting {
+            if let Some(mage)=&mut self.mage {mage.caster.clear(&mut self.runtime,&mut self.effects);}
             // 7931DC 准备刻印时若被打断，离开施法就开始冷却。正常释放则延后至关闭。
             if matches!(self.profession, Profession::Swordman(_))
                 && self.runtime.casting.is_some_and(|c| c.skill == 47 && c.phase == crate::character::state::CastingPhase::Preparing)
@@ -2328,6 +2493,7 @@ impl PlayerCharacter {
                 s.techniques.exit_ghost(&mut self.runtime, &mut self.effects, state)?;
             }
         }
+        if let Some(fighter)=&mut self.fighter {fighter.leave(&mut self.runtime,&mut self.effects);}
         super::common::exit(self, request)?;
         if let Some(s) = &mut self.smasher {
             s.exit(&self.runtime, state, &mut self.effects);
@@ -2344,7 +2510,7 @@ impl PlayerCharacter {
             }, Some(&mut self.skill_environment.owner()))?;
         }
         if let Some(motion) = &self.melee
-            && self.runtime.action.state == motion.state()
+            && motion.handles(self.runtime.action.state)
         {
             self.effects.clear_phase();
         }
@@ -2370,18 +2536,22 @@ impl PlayerCharacter {
             )?;
             return self.finish_state(state);
         }
-        let melee = self.melee.as_ref().filter(|motion| state == motion.state());
+        let melee = self.melee.as_mut().filter(|motion| motion.handles(state));
         match &mut self.profession {
             Profession::Basic(job) => {
+                let previous_state=self.runtime.action.state;
                 // 70CE6D..70CE94 的状态 28 先改写成普攻；后续同状态请求只携带射击方向。
-                let lift_shot = job.gunner()
+                let shooting_skill = job.gunner()
                     && state.job::<super::gunner::GunnerState>()
                         == Some(super::gunner::GunnerState::NormalAttackSkill);
-                let state = if lift_shot {
+                let shot_skill = if shooting_skill {
                     ensure!(
-                        request.arguments == [1, super::gunner::LIFT_SHOT],
+                        matches!(request.arguments.as_slice(),[1,super::gunner::HEAD_SHOT|super::gunner::LIFT_SHOT]),
                         "unsupported shooting skill"
                     );
+                    Some(request.arguments[1])
+                }else{None};
+                let state = if shooting_skill {
                     CharacterState::NormalAttack
                 } else {
                     state
@@ -2402,7 +2572,23 @@ impl PlayerCharacter {
                 if *job == BasicJob::Mage && state == CharacterState::DashAttack {
                     self.mage_dash_hit = super::mage::finish_attack_enabled(&self.runtime);
                 }
-                if state == CharacterState::Casting
+                if super::fighter::Fighter::handles(state)
+                    && let Some(fighter)=&mut self.fighter
+                {
+                    fighter.enter(&mut self.runtime,entry,&mut self.skill_environment.modifier,&mut self.effects)?;
+                } else if *job==BasicJob::Mage && state==CharacterState::Casting && self.mage.is_some() {
+                    let mage=self.mage.as_mut().unwrap();
+                    let (cast,fraction)=mage.caster.enter(&mut self.runtime,entry,
+                        &mut self.skill_environment.modifier,&mut self.effects)?;
+                    if cast.skill==super::mage::MAGIC_MISSILE {
+                        self.missile.as_ref().context("missing magic missile")?.entered(&mut self.runtime,cast,
+                            &mut self.skill_environment.modifier,&mut self.effects,&mut self.objects,false)?;
+                    } else {
+                        mage.spells.entered(&mut self.runtime,cast,fraction,mage.caster.air,&mut self.skill_environment.modifier,&mut self.objects)?;
+                    }
+                } else if *job==BasicJob::Mage && let Some(mage)=&mut self.mage
+                    && mage.enter(&mut self.runtime,entry.clone(),self.weapon,&mut self.skill_environment.modifier,&mut self.effects,&mut self.objects)? {
+                } else if state == CharacterState::Casting
                     && let Some(missile) = &self.missile
                 {
                     missile.enter(
@@ -2432,6 +2618,7 @@ impl PlayerCharacter {
                         entry,
                         &mut self.skill_environment.modifier,
                         &mut self.effects,
+                        self.particles.quality,
                     )?;
                 } else if *job == BasicJob::Mage
                     && state.job::<super::mage::MageState>() == Some(super::mage::MageState::Tumble)
@@ -2478,8 +2665,10 @@ impl PlayerCharacter {
                 if let Some(gunner) = &mut self.gunner {
                     gunner.enter(
                         &mut self.runtime,
+                        &mut self.objects,
                         &request.arguments,
-                        lift_shot,
+                        shot_skill,
+                        previous_state,
                         &mut self.skill_environment.modifier,
                     )?;
                 }
@@ -2576,6 +2765,7 @@ impl PlayerCharacter {
                         },
                         &mut self.skill_environment.modifier,
                         &mut self.effects,
+                        self.particles.quality,
                     )?;
                     self.runtime.refresh_availability(&s.job)?;
                     return self.finish_state(state);
@@ -2660,6 +2850,7 @@ impl PlayerCharacter {
     }
     /// 按收到的原状态号确认请求，即使职业将其改写为普攻也不改变报文身份。
     fn finish_state(&mut self, state: CharacterState) -> Result<()> {
+        if let Some(mage)=&mut self.mage {mage.after_entry(&mut self.runtime,self.weapon,&mut self.skill_environment.modifier,&mut self.effects)?;}
         self.runtime.queue.acknowledge(state);
         self.runtime
             .resources
@@ -2769,3 +2960,31 @@ impl PlayerCharacter {
         !self.runtime.hp.dead && self.runtime.common_skills.active(super::swordman::buff::DOT_AREA)
     }
 }
+
+
+impl crate::passive_object::PassiveObject {
+    /// 6B6337、6B6462 以被投掷者的受击框替换本体攻击框，恢复阶段移除碰撞物。
+    pub(crate) fn follow_thrown_body(&mut self, t: &CharacterRuntime) -> Result<()> {
+        if t.action.state != CharacterState::Damage
+            || t.hp.dead
+            || t.action.damage_phase == crate::character::state::DamagePhase::Recovery
+        {
+            self.destroy()?;
+        } else {
+            self.motion.position = t.position().map(|v| v as f32);
+            self.motion.right =
+                t.resources.facing == crate::character::movement::MovementDirection::Right;
+            self.body_boxes = t
+                .resources
+                .motions
+                .current_frame()
+                .map(|f| f.damage_boxes.clone())
+                .unwrap_or_default();
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+#[path="fighter/cycles_tests.rs"]
+mod fighter_cycles_tests;

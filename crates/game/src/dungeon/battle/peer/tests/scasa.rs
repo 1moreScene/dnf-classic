@@ -6,7 +6,7 @@ use dnf_protocol::peer::{
 };
 
 /// 与房间每帧安装的角色候选保持相同的身份和队伍。
-fn character(id: u16, seat: u8, position: [i32; 3]) -> Candidate {
+pub(super) fn character(id: u16, seat: u8, position: [i32; 3]) -> Candidate {
     let identity = [0x111, id];
     Candidate {
         key: Key::Character(identity),

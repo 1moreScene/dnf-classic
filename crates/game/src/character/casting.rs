@@ -16,6 +16,11 @@ use dnf_pvf::Archive;
 pub const GAUGE_WIDTH: i32 = 50;
 pub const GAUGE_HEIGHT_OFFSET: i32 = 10;
 
+/// 4BAD20 角色和怪物均在累计到施法时长时填满相同宽度。
+pub(crate) fn gauge_width(elapsed:i32,duration:i32)->i32 {
+    truncate_i32(interpolate_range(0.,GAUGE_WIDTH as f32,elapsed,duration))
+}
+
 impl CharacterRuntime {
     /// 4BC220、7A6B30、4BAD20。普通施法的进度和准备动作一起开始、一起暂停。
     pub fn casting_gauge_width(&self) -> Option<i32> {
@@ -30,12 +35,7 @@ impl CharacterRuntime {
             .resources
             .now_ms
             .wrapping_sub(self.resources.state_started_ms);
-        Some(truncate_i32(interpolate_range(
-            0.,
-            GAUGE_WIDTH as f32,
-            elapsed,
-            duration,
-        )))
+        Some(gauge_width(elapsed,duration))
     }
 }
 
@@ -80,6 +80,8 @@ impl Casting {
         let [prepare, release] = match index {
             0 => ["[throw motion 1-1]", "[throw motion 1-2]"],
             1 => ["[throw motion 2-1]", "[throw motion 2-2]"],
+            2 => ["[throw motion 3-1]", "[throw motion 3-2]"],
+            3 => ["[throw motion 4-1]", "[throw motion 4-2]"],
             _ => anyhow::bail!("invalid casting motion"),
         };
         for (action, tag) in [
@@ -102,6 +104,18 @@ impl Casting {
     }
     /// 4E8BC4 各职业允许的出手速度类型由调用方指定，不能让其他职业借用卡赞的参数。
     pub(crate) fn enter_with_rate(r:&mut CharacterRuntime,request:ActionEntryRequest,release_rate:i32, motion:i32)->Result<Self>{
+        Self::enter_qualified(r,request,release_rate,motion,false)
+    }
+    /// 7407DD 的法师入口保留十二至十四项向量；公共 4E8AED 只消费其基础字段，派生入口读取蓄力和空中参数。
+    pub(crate) fn enter_mage(r:&mut CharacterRuntime,request:ActionEntryRequest)->Result<Self>{
+        let motion=if request.arguments.first()==Some(&0) {
+            *request.arguments.get(5).context("missing mage casting motion")?
+        } else {r.casting.context("mage cast without preparation")?.motion as i32};
+        ensure!((0..=3).contains(&motion),"invalid mage casting motion");
+        Self::enter_qualified(r,request,4,motion,true)
+    }
+    /// 公共入口只由所属职业声明扩展向量，其他职业继续使用其已核实的字段数。
+    fn enter_qualified(r:&mut CharacterRuntime,request:ActionEntryRequest,release_rate:i32,motion:i32,native_mage:bool)->Result<Self>{
         let mut cast = match request.arguments.as_slice() {
             // 78CE1E 和 790FF0 两阶段都用攻速，其他入口沿用施放速度。
             &[0, 0, skill, prepare, release, index, first @ (3 | 4), rate]
@@ -140,6 +154,12 @@ impl Casting {
                 if index==motion && rate==release_rate && prepare>=0 && release>=0 && radius>=0 && a>0 && b>0 =>
                 Self{skill,motion:motion as usize,item_style:0,phase:CastingPhase::Preparing,completion:None,
                     times:[prepare,release],rates:[first,rate],fixed:[a,b],target_range:Some(radius),gauge_ms:None},
+            [0,0,skill,prepare,release,index,4,4,a,b,radius,charge,extra @ ..]
+                if native_mage && extra.len()<=2 && *index==motion && *prepare>=0 && *release>=0
+                    && *a>0 && *b>0 && *radius>=-1 && *charge>=0
+                    && extra.first().is_none_or(|v|matches!(v,0|1)) =>
+                Self{skill:*skill,motion:motion as usize,item_style:0,phase:CastingPhase::Preparing,completion:None,
+                    times:[*prepare,*release],rates:[4;2],fixed:[*a,*b],target_range:(*radius>=0).then_some(*radius),gauge_ms:None},
             [2] if r.action.state==CharacterState::Casting => {
                 let mut cast=r.casting.context("target selection without preparation")?;
                 ensure!(cast.phase==CastingPhase::Preparing && cast.target_range.is_some(),"invalid target selection");
@@ -154,7 +174,7 @@ impl Casting {
                 let mut cast = r.casting.context("casting without preparation")?;
                 ensure!(
                     (cast.phase == CastingPhase::Preparing || cast.phase==CastingPhase::Recovery)
-                    && (request.arguments.len()==1 || cast.target_range.is_some()),
+                    && (request.arguments.len()==1 || cast.target_range.is_some() || native_mage),
                     "duplicate cast release"
                 );
                 cast.phase = CastingPhase::Casting;
@@ -211,6 +231,10 @@ impl Casting {
         r.casting = Some(cast);
         Ok(cast)
     }
+    /// 74E354 在普通施法已经按施放速度换算后读取准备时长，作为额外蓄力的起点。
+    pub(crate) fn preparation_ms(self)->i32 {self.times[0]}
+    /// 74E37C 写入 -1 关闭公共自动出手，派生蓄力仍共用同一状态时钟与读条。
+    pub(crate) fn hold_preparation(&mut self) {self.times[0]=-1;}
     /// 4C2948..4C2A33。两端各自消费一次完成效果，等待对端出手通知时也不能重复创建。
     pub(crate) fn update_gauge(
         r: &mut CharacterRuntime,
@@ -255,7 +279,8 @@ impl Casting {
             if elapsed>=10000 {r.queue.request(CharacterState::Casting,vec![1],0,true,false);}
             return;
         }
-        if elapsed >= cast.times[cast.phase.native_code() as usize] {
+        let duration=cast.times[cast.phase.native_code() as usize];
+        if duration>=0 && elapsed >= duration {
             let (state, args) = if cast.phase == CastingPhase::Preparing {
                 let users=&r.common_skills.party_targets;
                 let args=if cast.target_range.is_some() && users.len()>1{vec![2]}else{vec![1]};

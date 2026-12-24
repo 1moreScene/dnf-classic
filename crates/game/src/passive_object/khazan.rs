@@ -391,6 +391,13 @@ impl PassiveObject {
         !self.dead && self.khazan.as_ref().is_some_and(|f| f.phase < 2)
     }
 
+    /// 827D5D 只接受 CNGhost，上层场地使用 641160 安装的同一半径。
+    pub(crate) fn ghost_contains(&self, point: [i32; 3]) -> bool {
+        matches!(self.definition.class, factory::Class::CNGhost(_))
+            && self.active_field()
+            && self.field_scale().is_some_and(|scale| object_in_range(self.position(), point, (scale * 233.).round() as i32))
+    }
+
     /// 6413E2 只有场地四层乘半径倍率。
     pub fn field_scale(&self) -> Option<f32> {
         Some(self.khazan.as_ref()?.scale)

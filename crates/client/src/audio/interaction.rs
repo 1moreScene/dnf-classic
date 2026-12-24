@@ -33,6 +33,12 @@ pub struct SceneAudio {
 }
 
 impl SceneAudio {
+    /// CNRDBgmPlayer七号覆盖MAP十号；重建时按当前活动来源选择，不把上个地图的登记带入。
+    pub(crate) fn select_bgm(&mut self,kind:i32,tag:Option<&str>) {
+        let Some(tag)=tag else{return};
+        let mut player=super::CNRDBgmPlayer::default();player.register(10,self.stage.clone());player.change(kind,Some(vec![tag.to_owned()]));
+        if let Some((_,tags))=player.selected(){self.stage=tags.to_vec();}
+    }
     /// 只取走本帧未交付的命令；不消费业务控件事件或常驻场景。
     pub fn drain(&mut self) -> Vec<Command> {
         std::mem::take(&mut self.commands)
@@ -140,6 +146,15 @@ impl SceneAudio {
         }
     }
 
+    /// 物件的组号限定在来源和实例两级身份内，多枚投射物同帧换动作互不停止。
+    pub(crate) fn passive_sound(&mut self, owner:u32, object:u32, x:i32, id:i32, tag:Option<String>) {
+        let group=Group::Passive(owner,object,id);
+        self.commands.push(match tag {
+            Some(tag)=>Command::Play{tag,group,x:Some(x)},
+            None=>Command::Stop(group),
+        });
+    }
+
     /// 消费已完成物理与粒子更新的角色输出。声音组按对象分开，避免第二个角色停止第一个角色的脚步。
     pub(crate) fn actor(
         &mut self,
@@ -149,11 +164,7 @@ impl SceneAudio {
         self.actor_outputs(owner, actor.runtime.position()[0], actor.runtime.resources.outputs.drain(..));
         for (object, position, _, command) in actor.objects.outputs.drain(..) {
             if let dnf_game::action::Command::MotionSound(id, tag) = command {
-                let group = Group::Passive(owner, object, id);
-                self.commands.push(match tag {
-                    Some(tag) => Command::Play { tag, group, x: Some(position[0]) },
-                    None => Command::Stop(group),
-                });
+                self.passive_sound(owner,object,position[0],id,tag);
             } else if matches!(command, dnf_game::action::Command::StopSound) {
                 self.commands.push(Command::Stop(Group::Object(object, -1)));
             } else if let dnf_game::action::Command::Sound(tag) = command {
@@ -202,7 +213,12 @@ impl SceneAudio {
 
     /// 831F92 和 832A55 用对象自己的 16 组播放，按双字身份区分各台载具。
     pub(crate) fn vehicle(&mut self,identity:[u16;2],x:i32,sound:Option<&str>){
-        let group=Group::Object((u32::from(identity[0])<<16)|u32::from(identity[1]),16);
+        self.object_sound_group(identity,x,16,sound);
+    }
+
+    /// +118/+158 的对象声音组使用完整世界身份；怪物、载具与角色消费相同的设备命令。
+    pub(crate) fn object_sound_group(&mut self,identity:[u16;2],x:i32,number:i32,sound:Option<&str>){
+        let group=Group::Object((u32::from(identity[0])<<16)|u32::from(identity[1]),number);
         self.commands.push(match sound{
             Some(tag)=>Command::Play{tag:tag.into(),group,x:Some(x)},
             None=>Command::Stop(group)

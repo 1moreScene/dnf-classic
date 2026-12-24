@@ -248,7 +248,8 @@ impl ObjectWorld {
                 && !c.particle.is_empty()
                 && c.controller.is_some_and(|s| s[0] == p.identity[0])
                 && c.level == p.parameter
-                && c.direction == Some(p.motion.right.into())
+                // 15h 的 PTL 只传初始化后的左右值，方向 4 也按 52265A 的初始朝向编码。
+                && c.direction.is_some_and(|direction|direction.initial_right()==p.motion.right)
                 && (c.index == u32::from(p.index) || c.choices.contains(&u32::from(p.index)))
             {
                 // spawn_registered 会清除与复用编号有关的旧引用，不能在它返回后按旧下标删除。
@@ -287,6 +288,34 @@ impl ObjectWorld {
 }
 
 impl PassiveObject {
+    /// 943511 的新运动块与显式经过时间共用同一个物理消费者，允许保留原重力和寿命年龄。
+    pub(crate) fn install_particle_motion(&mut self,doc:Arc<ParticleDocument>,motion:&ParticleMovement,elapsed:i32,now:i32)->Result<()> {
+        ensure!(elapsed>=0,"negative particle elapsed");
+        let mut state=initial_motion(motion,now.wrapping_sub(elapsed));
+        state.step(&doc,now)?;
+        self.motion=state;self.particle=Some(doc);Ok(())
+    }
+
+    /// 6CB5DA 清零 +12 至 +41 的两组速度，落点按 +B8、+BC 搜索，沿用 +48 的重力。
+    pub(super) fn stop_bomb(&mut self,map:&crate::world::CNRDMap,bodies:&[MovementBody],now:i32,
+        received:Option<&[u8;103]>)->Result<bool> {
+        let Some(doc)=&self.particle else {return Ok(false)};
+        if doc.axes.iter().all(|axis|axis.first==[0;2] && axis.second==[0;2]) {return Ok(false)}
+        let [x,y,z]=self.position();
+        let Some([x,y])=crate::world::CNRDMap::find_position([x,y],100,|a,b|
+            self.can_move_to([a,b,0],Some(map),bodies,&mut None)) else {return Ok(false)};
+        let mut doc=doc.clone();
+        for axis in &mut Arc::make_mut(&mut doc).axes {axis.first=[0;2];axis.second=[0;2];}
+        let motion=movement(&doc,[x,y,z],self.motion.right)?;
+        let bytes=motion.raw_block();
+        if received.is_some_and(|b|b!=&bytes){return Ok(false);}
+        if received.is_none() && let Some(identity)=self.peer_id {
+            self.messages.push(dnf_protocol::peer::SetParticlePacket{identity,motion:Some((bytes,0))}.message());
+        }
+        self.install_particle_motion(doc,&motion,0,now)?;
+        Ok(true)
+    }
+
     /// 6BB974..6BB9FC 将原点设为当前坐标，首个角度清零，以经过时间零重启同一运动。
     pub(super) fn roll_rock(&mut self, position: [i32; 3], now: i32) -> Result<()> {
         let mut doc = self.particle.clone().context("missing rock particle")?;
@@ -312,15 +341,40 @@ impl PassiveObject {
     }
 }
 impl ObjectWorld {
+    /// 原发射物归属与当前怪物控制席位分离。先验证 09 的物件身份和完整运动块。
+    pub fn receive_monster_particle(&mut self,p:&dnf_protocol::peer::SetParticlePacket,
+        map:&crate::world::CNRDMap,now:i32)->Result<bool>{
+        let Some(o)=self.instances.iter_mut().find(|o|!o.dead && o.remote && o.peer_id==Some(p.identity)) else{return Ok(false)};
+        if o.is_skeleton_head() {return o.receive_head_motion(p,map,&self.bodies,now);}
+        if matches!(o.definition.class,factory::Class::ProvocationDollCreater) {return o.receive_doll_motion(p,map,&self.bodies,now);}
+        let Some((bytes,0))=&p.motion else{return Ok(false)};
+        if matches!(o.definition.class,factory::Class::CNSuccubusTrident(_)) {
+            return o.receive_trident_particle(p,now);
+        }
+        if matches!(o.definition.class,factory::Class::AimingBomb(..)){
+            if o.can_move_to(o.position(),Some(map),&self.bodies,&mut None) {return Ok(false)}
+            return o.stop_bomb(map,&self.bodies,now,Some(bytes));
+        }
+        self.receive_particle_change(p,now)
+    }
+
     /// 943511 的 0x09 只接收已登记红石的一次落地。用对应 PTL 复算允许的水平范围和全部非坐标字段。
     pub fn receive_particle_change(
         &mut self,
         p: &dnf_protocol::peer::SetParticlePacket,
         now: i32,
     ) -> Result<bool> {
+        if let Some(o)=self.instances.iter_mut().find(|o|!o.dead && o.remote && o.peer_id==Some(p.identity)
+            && matches!(o.definition.class,factory::Class::ProvocationDollCreater)) {
+            return o.receive_doll_motion_without_map(p,now);
+        }
         let Some((bytes, 0)) = p.motion else {
             return Ok(false);
         };
+        if let Some(o)=self.instances.iter_mut().find(|o| !o.dead && o.remote && o.peer_id==Some(p.identity)
+            && matches!(o.definition.class,factory::Class::CNGhoulSkull(_))) {
+            return o.receive_ghoul_skull(bytes, now);
+        }
         if self.remote
             && let Some(o) = self
                 .instances
@@ -330,7 +384,7 @@ impl ObjectWorld {
             return o.receive_wave_motion(bytes, now);
         }
         let Some(o) = self.instances.iter_mut().find(|o| {
-            self.remote
+            (self.remote || o.remote)
                 && !o.dead
                 && o.peer_id == Some(p.identity)
                 && !o.class_emitted
@@ -351,7 +405,7 @@ impl ObjectWorld {
         }
         let origin = o.motion.spawn.position.map(round_coordinate);
         // 水平直线的最大位移由出生位置、方向和寿命限定。不能把落地同步当作任意坐标移动。
-        if template.axes == [1, 0, 0] && doc.rotation == [0; 3] {
+        if template.axes == [1, 0, 0] && o.motion.spawn.rotation == [0.; 3] {
             let dx =
                 (i64::from(pos[0]) - i64::from(origin[0])) * if template.right { 1 } else { -1 };
             let speed = template.first[0].into_iter().max().unwrap_or_default();

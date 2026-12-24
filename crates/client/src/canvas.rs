@@ -893,6 +893,19 @@ impl Canvas {
         self.draw_sprite::<true>(sprite, position, offset, style);
     }
 
+    /// 绘制提交回调与取样共用旋转四角和当前裁剪；离屏节点不能提前激活逻辑附加。
+    pub(crate) fn sprite_submission_visible(&self,sprite:&Sprite,position:[i32;2],offset:[i32;2],style:SpriteStyle)->bool {
+        if sprite.pixels.is_empty() || style.rgba[3]<=style.alpha_ref || style.scale.contains(&0.) {return false;}
+        let [sx,sy]=style.scale.map(f64::from);let (sin,cos)=(-f64::from(style.rotation)).sin_cos();
+        let corners=style.local_corners(sprite,offset).map(|(x,y)|(f64::from(position[0])+x*sx*cos-y*sy*sin,f64::from(position[1])+x*sx*sin+y*sy*cos));
+        let left=corners.iter().map(|c|c.0).fold(f64::INFINITY,f64::min).floor().max(0.);
+        let top=corners.iter().map(|c|c.1).fold(f64::INFINITY,f64::min).floor().max(0.);
+        let right=corners.iter().map(|c|c.0).fold(f64::NEG_INFINITY,f64::max).ceil().min(self.width as f64);
+        let bottom=corners.iter().map(|c|c.1).fold(f64::NEG_INFINITY,f64::max).ceil().min(self.height as f64);
+        let [l,t,r,b]=if let Some([x,y,w,h])=self.clip {[left.max(f64::from(x)),top.max(f64::from(y)),right.min(f64::from(x.saturating_add(w))),bottom.min(f64::from(y.saturating_add(h)))]}else{[left,top,right,bottom]};
+        l<r && t<b
+    }
+
     /// 普通 ANI 与单色描边共用几何、翻转和取样规则。
     fn draw_sprite<const OUTLINE: bool>(
         &mut self,

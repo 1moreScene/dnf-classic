@@ -68,7 +68,7 @@ impl Effect {
                 }
             }
             Effect::Buff(key, duration) => {
-                effects.buffs.apply(key, now.wrapping_add(duration));
+                effects.buffs.apply(key, now, duration);
                 effects.buffs.sync(player, pvf, now)?;
             }
             Effect::Status(kind, level) => {

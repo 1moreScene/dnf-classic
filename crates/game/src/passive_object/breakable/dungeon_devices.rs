@@ -12,6 +12,7 @@ pub(in crate::passive_object) struct Mechanism {
     pub(super) impact: i32,
     pub(in crate::passive_object) amount: i32,
     pub(super) started: bool,
+    pub(super) occupied: bool,
     pub(super) cycle: usize,
     pub(super) timer: Option<i32>,
     pub(super) switch: Option<bool>,
@@ -175,6 +176,8 @@ impl PassiveObject {
                     .collect::<Vec<_>>();
                 self.attach_slots(now, &layers)?;
             }
+            // 61CE36…61CEF4 依次将五个原附层挂到同一个层号，首次命中时由 +108 移除。
+            DarkFlower => self.attach_slots(now, &[(0,100),(1,100),(2,100),(3,100),(4,100)])?,
             MobGenerator => self.attach_slots(now, &[(0, d[9])])?,
             Victim => self.attach_slots(now, &[(0, 0)])?,
             Spiner => {
@@ -216,7 +219,8 @@ impl PassiveObject {
                 if self.stage.hits == limit {
                     self.damage_box_enabled = false;
                 }
-                self.script_effect(0, 1, [0, 0, self.definition.document.int_data[0]])?;
+                let height = if kind == DarkFlower {60} else {self.definition.document.int_data[0]};
+                self.script_effect(0, 1, [0, 0, height])?;
                 Ok(true)
             }
             EventBarrier if !stuck => {

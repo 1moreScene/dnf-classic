@@ -42,7 +42,7 @@ impl Winds {
 }
 
 impl Battle {
-    /// 946928 从来源怪物当前 ACT 取行为。接收端不采信外部速度、时长或越过选择域的目标。
+    /// 946928 从来源怪物当前 ACT 取风力及命中拘束行为。接收端不采信外部速度、时长或越过选择域的目标。
     pub fn receive_wind(
         &mut self,
         sender: u16,
@@ -79,9 +79,8 @@ impl Battle {
             return false;
         }
         let behavior = usize::from(p.behavior);
-        let Some(params) = program.wind(behavior) else {
-            return false;
-        };
+        let hold=program.hold_frame(usize::from(p.trigger),behavior);
+        if hold.is_none() && program.wind(behavior).is_none(){return false;}
         let Some(exec) = &mut m.act_movement else {
             return false;
         };
@@ -90,7 +89,7 @@ impl Battle {
             me,
             objects,
             master: me.master,
-            hit: None,
+            hit: hold.and_then(|_|p.targets.first().copied().map(crate::action::Key::Character)),
             attacker: None,
             removed: None,
             frame: m.animation.frame.map_or(-1, |n| n as i32),
@@ -111,11 +110,17 @@ impl Battle {
         if !exec
             .state
             .accepts_targets(program, usize::from(p.trigger), behavior, &subject, &keys)
-            || !exec.winds_received.insert((p.trigger, p.behavior))
+            || !exec.behaviors_received.insert((p.trigger, p.behavior))
         {
             return false;
         }
-        self.winds.install(p, params, now);
+        if let Some(frame)=hold {
+            if keys.len()!=1 || !matches!(keys[0],crate::action::Key::Character(_)){return false;}
+            exec.state.grabbable.insert(keys[0],true);
+            exec.successes.push((Some(keys[0]),frame));
+        } else if let Some(params)=program.wind(behavior) {
+            self.winds.install(p, params, now);
+        }
         true
     }
 
@@ -156,7 +161,7 @@ impl Battle {
                     }
                 }
             } else if let Some(m) = self.monsters.iter_mut().find(|m| m.identity() == *id) {
-                if m.object_candidate().is_none() || m.data.display.categories.contains(&24) {
+                if m.object_candidate().is_none() || m.display().categories.contains(&24) {
                     return false;
                 }
                 if m.master() == Some(self.roster.local)

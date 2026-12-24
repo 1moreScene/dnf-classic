@@ -2,6 +2,46 @@
 use super::{meteor_test::setup, *};
 use crate::{canvas::Canvas, font::Font};
 use dnf_protocol::dungeon::{MapInfo, MapMonster};
+
+/// 熔岩穴的原 MAP 行必须转为动态池，正式每帧属性入口施加低跳与灼伤，离屏绘制仍可见。
+#[test]
+fn underfoot_magma_scene() -> Result<()> {
+    use dnf_game::character::active_status::ActiveStatus;
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    let (mut scene, mut active) = setup(&mut assets, 0)?;
+    let maps = MapCatalog::load(&assets.pvf)?;
+    let (&map, source) = maps.maps.iter().find(|(_, m)| {
+        m.map.dungeon.dungeons.contains(&34)
+            && m.map.passive_objects.iter().any(|r| r[0] == 1056)
+    }).context("missing MagmaSwamp MAP")?;
+    let expected = source.map.passive_objects.iter().filter(|r| r[0] == 1056).count();
+    load_object_room(&mut scene, &active, &mut assets, &maps, map)?;
+    scene.world.advance_traps(&assets.pvf, 0, [].into(), false, None)?;
+    let traps = scene.world.traps.as_ref().context("missing MAP world")?;
+    assert!(traps.field_movement);
+    let pools = traps.world.instances.iter().filter(|o| o.definition.index == 1056).collect::<Vec<_>>();
+    assert_eq!(pools.len(), expected);
+    let point = pools[0].position();
+    assert!(!scene.world.objects.iter().any(|o| o.id == 1056));
+    for (axis, x) in active.player.runtime.physics.axes.iter_mut().zip(point) {
+        axis.position = x as f32;
+    }
+    active.player.runtime.controlling = true;
+    // 原夹具为 50 级。此处使用低等级受体，避免等级差抵抗掩盖静止计时器的边界。
+    active.player.runtime.level = 1;
+    for now in [0, 1000, 1001] {
+        active.player.runtime.resources.now_ms = now;
+        scene.update_auras(&mut active, &assets.pvf, now)?;
+        assert_eq!(active.player.runtime.has_active_status(ActiveStatus::Burn), now > 1000);
+    }
+    scene.world.follow_world([point[0], point[1]]);
+    let mut font = Font::new(assets.font()?)?;
+    let mut canvas = Canvas::new(640, 480)?;
+    scene.scene(&mut assets, &mut font, &active)?.render(&mut assets, &mut font, &mut canvas)?;
+    Ok(())
+}
+
 /// 同一普攻由 CHR 的武器槽安装 hit info，草使用真实 ANI，拒绝时不能占用历史。
 #[test]
 fn breakable_grass() -> Result<()> {
@@ -1040,8 +1080,8 @@ fn breakable_fairy_hint() -> Result<()> {
     Ok(())
 }
 
-/// 按目标 MAP 的通道坐标建房，防止起始房的门区覆盖滚石。
-fn load_stone_room(
+/// 按目标 MAP 的通道坐标建房，防止起始房的门区覆盖场内物件。
+fn load_object_room(
     scene: &mut DungeonScene,
     active: &ActiveCharacter,
     assets: &mut Assets,
@@ -1074,6 +1114,206 @@ fn load_stone_room(
     scene.bind_map_contents(active)
 }
 
+/// 白色废墟的冰面无 [trap] 与耐久，按原 MAP 行和当前帧命中，恢复后同一角色可再次触发。
+#[test]
+fn breakable_ice_field() -> Result<()> {
+    use crate::audio::{AudioProcessor, Group, RATE};
+    use dnf_game::character::{runtime_resources::ActionOutput, state::CharacterState};
+    use dnf_protocol::peer::MAP_OBJECT_NETWORK;
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    let (mut scene, mut active) = meteor_test::setup_monsters(&mut assets, 0, 1, (6, 43))?;
+    let maps = MapCatalog::load(&assets.pvf)?;
+    let mut font = Font::new(assets.font()?)?;
+    let mut canvas = Canvas::new(640, 480)?;
+    let mut count = 0;
+    for map in [9202, 9204, 9207] {
+        load_object_room(&mut scene, &active, &mut assets, &maps, map)?;
+        let now = active.player.runtime.resources.now_ms;
+        scene
+            .world
+            .advance_traps(&assets.pvf, now, [].into(), false, None)?;
+        assert!(!scene.world.objects.iter().any(|o| o.id == 8018));
+        for (row, &[id, x, y, z]) in maps.maps[&map].map.passive_objects.iter().enumerate() {
+            if id != 8018 {
+                continue;
+            }
+            count += 1;
+            let index = scene
+                .world
+                .traps
+                .as_ref()
+                .unwrap()
+                .world
+                .instances
+                .iter()
+                .position(|o| o.local_identity() == [MAP_OBJECT_NETWORK, row as u16])
+                .unwrap();
+            let o = &scene.world.traps.as_ref().unwrap().world.instances[index];
+            assert_eq!(o.definition.index, 8018);
+            assert_eq!(o.position(), [x, y, z]);
+            assert!(o.device_attack() && !o.definition.document.trap);
+            let r = &mut active.player.runtime;
+            r.network_identity = Some([0x111, active.actor_id]);
+            assert!(r.teleport(scene.world.collision_map(), [x, y, z + 100]));
+            assert!(o.character_contact(r).is_none());
+            assert!(r.teleport(scene.world.collision_map(), [x, y, z]));
+            assert!(o.character_contact(r).is_some());
+            if count != 1 {
+                continue;
+            }
+            let hp = r.hp.value;
+            scene.world.follow_world([x, y]);
+            let mut initial = None;
+            for (elapsed, ready) in [(0, true), (1, false), (2199, false), (2200, true)] {
+                let time = now + elapsed;
+                active.player.runtime.resources.now_ms = time;
+                scene
+                    .world
+                    .advance_traps(&assets.pvf, time, [].into(), false, None)?;
+                let o = &scene.world.traps.as_ref().unwrap().world.instances[index];
+                assert_eq!(o.device_attack(), ready, "{elapsed} {}", o.animation_path());
+                assert_eq!(o.character_contact(&active.player.runtime).is_some(), ready);
+                scene
+                    .world
+                    .scene_with_objects(&mut assets, &[], |_, _, _| Ok(()))?
+                    .render(&mut assets, &mut font, &mut canvas)?;
+                if elapsed == 0 {
+                    initial = Some(canvas.pixels.clone());
+                } else if elapsed == 1 {
+                    assert!(initial.as_ref() != Some(&canvas.pixels));
+                }
+                scene.attack_members(&mut active, &assets.pvf)?;
+                let r = &mut active.player.runtime;
+                assert_eq!(r.hp.value, hp);
+                let sounds = r.resources.drain_outputs();
+                let hit = sounds.iter().find_map(|v| match v {
+                    ActionOutput::SoundResource(tag) if tag == "BALL_MISS" => Some(tag),
+                    _ => None,
+                });
+                assert_eq!(hit.is_some(), ready);
+                if elapsed == 0 {
+                    let mut mixer = AudioProcessor::open(&root)?;
+                    mixer.play(hit.unwrap(), Group::Object(1, -1), None)?;
+                    let mut samples = vec![[0.; 2]; RATE as usize];
+                    mixer.mix(&mut samples)?;
+                    assert!(samples.iter().flatten().any(|s| s.abs() > 0.001));
+                }
+                assert_eq!(r.pending_request().is_some(), ready, "{elapsed}");
+                if ready {
+                    let request = r.queue.pending.take().unwrap();
+                    assert_eq!(request.state, CharacterState::Damage);
+                    assert_eq!(&request.arguments[3..], &[200, 500]);
+                }
+            }
+        }
+    }
+    assert_eq!(count, 5);
+    Ok(())
+}
+
+/// 房主判定队员踩中冰面，队员按 13 结算浮空，双方按同一 MAP 身份切换并恢复攻击框。
+#[test]
+fn breakable_ice_field_party() -> Result<()> {
+    use super::equipment::tests::{party_room, transfer};
+    use dnf_game::character::state::CharacterState;
+    use dnf_protocol::peer::{HIT, HP_DAMAGE, HitPacket};
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    let (mut host, mut local) = party_room(&mut assets, 9, 0)?;
+    let (mut peer, mut other) = party_room(&mut assets, 10, 0)?;
+    let (mut source, actor) = meteor_test::setup_monsters(&mut assets, 0, 1, (6, 43))?;
+    let maps = MapCatalog::load(&assets.pvf)?;
+    let now = local.player.runtime.resources.now_ms;
+    for (scene, remote) in [(&mut host, false), (&mut peer, true)] {
+        load_object_room(&mut source, &actor, &mut assets, &maps, 9204)?;
+        std::mem::swap(&mut scene.world, &mut source.world);
+        scene
+            .world
+            .advance_traps(&assets.pvf, now, [].into(), remote, None)?;
+        scene.outgoing.clear();
+    }
+    let ice = |s: &DungeonScene| {
+        s.world
+            .traps
+            .as_ref()
+            .unwrap()
+            .world
+            .instances
+            .iter()
+            .position(|o| o.definition.index == 8018)
+            .unwrap()
+    };
+    let o = &host.world.traps.as_ref().unwrap().world.instances[ice(&host)];
+    let pos = o.position();
+    let id = o.local_identity();
+    // 判交时从房主保存的队员副本取 STUCK 随机数，固定系统时钟以重放成功命中。
+    host.others[0].active.player.runtime.damage.clock = || 0;
+    assert!(
+        host.others[0]
+            .active
+            .player
+            .runtime
+            .teleport(host.world.collision_map(), pos)
+    );
+    assert!(
+        other
+            .player
+            .runtime
+            .teleport(peer.world.collision_map(), pos)
+    );
+    assert!(o.character_contact(&local.player.runtime).is_none());
+    let hp = other.player.runtime.hp.value;
+    peer.attack_members(&mut other, &assets.pvf)?;
+    assert!(peer.outgoing.is_empty() && other.player.runtime.pending_request().is_none());
+    host.attack_members(&mut local, &assets.pvf)?;
+    host.collect_objects(&mut local)?;
+    let mut hits = 0;
+    for msg in transfer(0, std::mem::take(&mut host.outgoing))? {
+        assert_ne!(msg.opcode, HP_DAMAGE);
+        if msg.opcode == HIT {
+            let hit = HitPacket::decode_body(&msg.body)?;
+            assert_eq!(hit.attacker, id);
+            assert_eq!(Some(hit.target), other.player.runtime.network_identity);
+            assert!(!hit.stuck);
+            hits += 1;
+        }
+        assert!(peer.receive(9, msg, &mut other, &assets.pvf)?);
+    }
+    assert_eq!(hits, 1);
+    other.player.apply_state_notification(None)?;
+    assert_eq!(other.player.runtime.action.state, CharacterState::Damage);
+    assert!(other.player.runtime.physics.axes[2].velocity > 0.);
+    assert_eq!(other.player.runtime.hp.value, hp);
+    for scene in [&host, &peer] {
+        assert!(!scene.world.traps.as_ref().unwrap().world.instances[ice(scene)].device_attack());
+    }
+    let time = now + 2200;
+    other.player.runtime.resources.now_ms = time;
+    for (scene, remote) in [(&mut host, false), (&mut peer, true)] {
+        scene
+            .world
+            .advance_traps(&assets.pvf, time, [].into(), remote, None)?;
+    }
+    assert!(
+        peer.world
+            .traps
+            .as_mut()
+            .unwrap()
+            .world
+            .take_messages()
+            .is_empty()
+    );
+    host.collect_objects(&mut local)?;
+    for msg in transfer(0, std::mem::take(&mut host.outgoing))? {
+        assert!(peer.receive(9, msg, &mut other, &assets.pvf)?);
+    }
+    for scene in [&host, &peer] {
+        assert!(scene.world.traps.as_ref().unwrap().world.instances[ice(scene)].device_attack());
+    }
+    Ok(())
+}
+
 /// 格拉卡的地图时钟必须允许滚石离开自己的足迹，破坏后立即解除阻挡。
 #[test]
 fn breakable_rolling_stone() -> Result<()> {
@@ -1091,7 +1331,7 @@ fn breakable_rolling_stone() -> Result<()> {
         (1011, 262, 1),
         (1013, 1017, 0),
     ] {
-        load_stone_room(&mut scene, &active, &mut assets, &maps, map)?;
+        load_object_room(&mut scene, &active, &mut assets, &maps, map)?;
         let world = &mut scene.world;
         world.advance_traps(&assets.pvf, 0, [].into(), false, None)?;
         let traps = world.traps.as_ref().unwrap();
@@ -1205,7 +1445,7 @@ fn breakable_rolling_stone_animation() -> Result<()> {
     let mut assets = Assets::open(&root)?;
     let (mut scene, mut active) = super::benchmark_room::setup_monsters(&mut assets, 0, 1, (2, 7))?;
     let maps = MapCatalog::load(&assets.pvf)?;
-    load_stone_room(&mut scene, &active, &mut assets, &maps, 1011)?;
+    load_object_room(&mut scene, &active, &mut assets, &maps, 1011)?;
     let mut font = Font::new(assets.font()?)?;
     scene.update_auras(&mut active, &assets.pvf, 0)?;
     let stone = scene
@@ -1565,5 +1805,297 @@ fn hellparty_random_origin() -> Result<()> {
         entry.notify(pvf, &maps, &Notification::StartMap(start).frame()?)?;
         assert_eq!(sealed(&entry), enabled);
     }
+    Ok(())
+}
+
+/// 挂载真实房间，比较移除召唤阵前后的像素，并逐层核对牛头兵和牛头械王的实例比例。
+#[test]
+fn vilmark_room_views() -> Result<()> {
+    use dnf_protocol::dungeon::MapCreateInfo;
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    let (mut scene, mut active) = setup(&mut assets, 0)?;
+    let maps = MapCatalog::load(&assets.pvf)?;
+    let mut font = Font::new(assets.font()?)?;
+    let mut canvas = Canvas::new(640, 480)?;
+    let mut without = Canvas::new(640, 480)?;
+    for (id, delay, index, scale) in [
+        (5202, 2000, 5006, 1.),
+        (5203, 6000, 16, 0.4),
+        (5206, 0, 17, 1.55),
+    ] {
+        let placement = maps.maps[&id].map.dungeon.placement(0).unwrap();
+        scene.entry.loading_room()?.start.info = MapInfo::Create(MapCreateInfo {
+            map_index: id,
+            monsters: vec![MapMonster {
+                prefix: 0,
+                list_index: 0,
+                monster_unique_id: 10000,
+                monster_index: placement.index.try_into()?,
+                monster_level: 52,
+                monster_type: if id == 5206 { 3 } else { 0 },
+                is_box_monster: 0,
+                box_index: 0,
+            }],
+            items: vec![],
+            hell_enabled: 0,
+        });
+        load_object_room(&mut scene, &active, &mut assets, &maps, id)?;
+        scene.combat =
+            combat::RoomCombat::load(&mut assets, &maps, scene.entry.loading_room()?, false, 0)?;
+        scene
+            .combat
+            .battle
+            .install_control(active.actor_id, None, 0);
+        scene.bind_map_contents(&active)?;
+        let mut spell = false;
+        let mut body = false;
+        for now in [0].into_iter().chain((delay + 1..delay + 2000).step_by(32)) {
+            scene.world.advance_traps(
+                &assets.pvf,
+                now,
+                [].into(),
+                false,
+                Some((0, &mut active.player.objects)),
+            )?;
+            let traps = &mut scene.world.traps.as_mut().unwrap().world;
+            let battle = &mut scene.combat.battle;
+            battle.update_map_summons(
+                &assets.pvf,
+                &scene.world.collision_map,
+                &mut active.player,
+                traps,
+                now,
+            )?;
+            let mob = battle
+                .monsters
+                .iter()
+                .find(|m| m.info.monster_index == index);
+            let circle = battle.monster_circles().first();
+            if let Some(m) = mob {
+                let [x, y, _] = m.position();
+                let [owner, uid] = m.identity();
+                let n = m.layers().len();
+                scene.world.follow_world([x, y]);
+                let mut view = scene.scene(&mut assets, &mut font, &active)?;
+                view.render(&mut assets, &mut font, &mut canvas)?;
+                for i in 0..n {
+                    let c = view.find(&format!("mob-{owner}-{uid}-{i}"))?;
+                    assert!(
+                        (view.players[c.index()].as_ref().unwrap().visual_scale - scale).abs()
+                            < 1e-6
+                    );
+                    view.set_alpha(c, 0)?;
+                }
+                view.render(&mut assets, &mut font, &mut without)?;
+                assert!(canvas.pixels != without.pixels);
+                body = true;
+            } else if !spell && let Some(c) = circle {
+                assert_eq!(c.layers.len(), 3);
+                let [x, y, _] = c.position;
+                scene.world.follow_world([x, y]);
+                let mut view = scene.scene(&mut assets, &mut font, &active)?;
+                view.render(&mut assets, &mut font, &mut canvas)?;
+                for n in 0..3 {
+                    if let Ok(c) = view.find(&format!("monster-circle-0-{n}")) {
+                        view.set_alpha(c, 0)?;
+                    }
+                }
+                view.render(&mut assets, &mut font, &mut without)?;
+                spell = canvas.pixels != without.pixels;
+            } else {
+                continue;
+            }
+            if let Some(dir) = std::env::var_os("VILMARK_FRAMES") {
+                canvas.save(&std::path::PathBuf::from(dir).join(format!("{id}-{now}.png")))?;
+            }
+            if body {
+                break;
+            }
+        }
+        assert_eq!((spell, body), (delay > 0, true), "MAP {id}");
+    }
+    Ok(())
+}
+
+/// 4405 的特殊摆放必须通过真实武器框，五次抛出各自运动的头骨，最后一次才发散碎片。
+#[test]
+fn underfoot_skeleton_pile_contact() -> Result<()> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    let (mut scene, mut active) = setup(&mut assets, 0)?;
+    let maps = MapCatalog::load(&assets.pvf)?;
+    load_object_room(&mut scene, &active, &mut assets, &maps, 4405)?;
+    scene
+        .world
+        .advance_traps(&assets.pvf, 0, [].into(), false, None)?;
+    let pile = scene
+        .world
+        .traps
+        .as_ref()
+        .unwrap()
+        .world
+        .instances
+        .iter()
+        .find(|o| o.definition.index == 818)
+        .context("4405 skeleton pile")?;
+    let [x, y, z] = pile.position();
+    let id = pile.local_identity();
+    scene.world.follow_world([x, y]);
+    let mut font = Font::new(assets.font()?)?;
+    let mut canvas = Canvas::new(640, 480)?;
+    super::meteor_test::place_attack(&assets, &mut active, [x, y])?;
+    let mut now = active.player.runtime.resources.now_ms;
+    for n in 1..=6 {
+        active
+            .player
+            .runtime
+            .resources
+            .motions
+            .hit_history
+            .reset_for_attack();
+        let traps = scene.world.traps.as_mut().unwrap();
+        let mut hits = vec![];
+        scene
+            .combat
+            .battle
+            .attack_map_objects(&mut active.player, &mut traps.world, &mut hits)?;
+        assert_eq!(hits.iter().filter(|p| p.target == id).count(), 1, "hit {n}");
+        scene.world.advance_traps(
+            &assets.pvf,
+            now,
+            [].into(),
+            false,
+            Some((0, &mut active.player.objects)),
+        )?;
+        active.player.advance_particles(&assets.pvf)?;
+        let skulls = active
+            .player
+            .objects
+            .instances
+            .iter()
+            .filter(|o| o.definition.index == 30095)
+            .collect::<Vec<_>>();
+        assert_eq!(skulls.len(), n.min(5));
+        if n <= 5 {
+            assert_eq!(skulls.last().unwrap().position(), [x, y + 4, z + 40]);
+            assert!(skulls.last().unwrap().device_attack());
+        }
+        let pile = scene
+            .world
+            .traps
+            .as_ref()
+            .unwrap()
+            .world
+            .instances
+            .iter()
+            .find(|o| o.local_identity() == id && !o.dead);
+        assert_eq!(pile.is_some(), n < 6);
+        if let Some(p) = pile {
+            assert_eq!(p.attached.is_empty(), n == 5);
+        }
+        if n == 1 {
+            // 保留 103 × 51 的真实骨堆足迹。首步结束时头骨仍在足迹内，不能先拆掉再测飞行。
+            now += 40;
+            active.player.runtime.resources.now_ms = now;
+            active.player.objects.advance_on_map(
+                now,
+                [x, y, 0],
+                true,
+                Some(scene.world.collision_map()),
+            )?;
+            let skull = active
+                .player
+                .objects
+                .instances
+                .iter()
+                .find(|o| o.definition.index == 30095 && !o.dead)
+                .context("head blocked by its own pile")?;
+            assert!(
+                skull.position()[0] > x
+                    && skull.position()[0] < x + 51
+                    && skull.position()[2] > z + 40
+            );
+            scene.scene(&mut assets, &mut font, &active)?.render(
+                &mut assets,
+                &mut font,
+                &mut canvas,
+            )?;
+            let mut base = Canvas::new(640, 480)?;
+            let moving = std::mem::take(&mut active.player.objects.instances);
+            scene.scene(&mut assets, &mut font, &active)?.render(
+                &mut assets,
+                &mut font,
+                &mut base,
+            )?;
+            assert!(canvas.pixels != base.pixels, "missing thrown head");
+            active.player.objects.instances = moving;
+        }
+    }
+    active.player.objects.advance(now + 80, [x, y, 0], true)?;
+    scene.world.advance_traps(
+        &assets.pvf,
+        now + 80,
+        [].into(),
+        false,
+        Some((0, &mut active.player.objects)),
+    )?;
+    assert!(
+        active
+            .player
+            .objects
+            .instances
+            .iter()
+            .any(|o| o.definition.index == 30095 && o.position()[0] > x)
+    );
+    scene
+        .scene(&mut assets, &mut font, &active)?
+        .render(&mut assets, &mut font, &mut canvas)?;
+    let parts = std::mem::take(&mut scene.world.traps.as_mut().unwrap().particles.particles);
+    assert!(!parts.is_empty(), "missing skeleton pile PTL");
+    let mut base = Canvas::new(640, 480)?;
+    scene
+        .scene(&mut assets, &mut font, &active)?
+        .render(&mut assets, &mut font, &mut base)?;
+    assert!(canvas.pixels != base.pixels, "missing rendered scatter");
+    // 飞行中的骨头命中后移出活动表，独立的 SkullSub 仍须画完。
+    let i = active
+        .player
+        .objects
+        .instances
+        .iter()
+        .position(|o| o.definition.index == 30095)
+        .unwrap();
+    let mut head = active.player.objects.instances.remove(i);
+    let [sx, sy, _] = head.position();
+    let r = &mut active.player.runtime;
+    r.attributes.set_base("[hp max]", 1000000)?;
+    r.assign_hp(1000000, true);
+    r.attributes.set_base("[stuck resistance]", -100000)?;
+    r.physics.axes[0].position = sx as f32;
+    r.physics.axes[1].position = sy as f32;
+    r.resources.now_ms = now + 80;
+    assert!(head.character_contact(r).is_some());
+    scene.attack_devices_objects(
+        &mut active.player,
+        std::slice::from_mut(&mut head),
+        &active.rules,
+    )?;
+    assert!(head.dead && active.player.runtime.hp.value < 1000000);
+    active.player.objects.instances.push(head);
+    active.player.objects.advance(now + 100, [x, y, 0], true)?;
+    let effects = &active.player.objects.effects;
+    let i = effects
+        .iter()
+        .position(|e| e.path.ends_with("/skullsub.ani"))
+        .context("missing SkullSub")?;
+    scene
+        .scene(&mut assets, &mut font, &active)?
+        .render(&mut assets, &mut font, &mut canvas)?;
+    active.player.objects.effects.remove(i);
+    scene
+        .scene(&mut assets, &mut font, &active)?
+        .render(&mut assets, &mut font, &mut base)?;
+    assert!(canvas.pixels != base.pixels, "missing SkullSub pixels");
     Ok(())
 }

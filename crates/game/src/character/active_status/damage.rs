@@ -25,6 +25,10 @@ pub enum StatusAttack {
     },
 }
 impl StatusAttack {
+    /// 8122A0、80E020、812B20 使用同一即时命中正文，模板仍由原工厂决定。
+    pub fn native(index: u16) -> bool { matches!(index,42003..=42006|48011|30312) }
+    /// 6C1FD0 的无反应临时命中。
+    pub const REVENGE: u16 = 0xbbaa;
     pub const ABSOLUTE: u16 = 0xbbd1;
     /// D20514 按属性编号查表，第五项也供没有元素的反伤使用。
     pub const THORN: [u16; 5] = [0xbbc2, 0xbbc1, 0xbbc3, 0xbbc4, 0xbbc5];
@@ -53,7 +57,7 @@ impl StatusAttack {
     pub const BURN: u16 = 0xbba7;
     /// 6BE920 第四参。石化破碎和反伤传 1，追加伤害、感电和灼伤传 0。
     pub fn keep_damage_reaction(index: u16) -> bool {
-        index == Self::STONE || Self::THORN.contains(&index)
+        index == Self::STONE || Self::THORN.contains(&index) || Self::native(index)
     }
     /// 6BE8C0 写入攻击力，6BEA3F 按本次创建参数清除反应。只修改实例的 ATK。
     pub(crate) fn configure_attack(
@@ -135,7 +139,7 @@ impl StatusAttack {
         now: i32,
     ) -> Result<PassiveObject> {
         ensure!(
-            matches!(packet.index, Self::LIGHTNING | Self::STONE | Self::BURN)
+            (matches!(packet.index, Self::LIGHTNING | Self::STONE | Self::BURN) || Self::native(packet.index))
                 && packet.parameter >= 0,
             "invalid status attack"
         );

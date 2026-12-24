@@ -9,6 +9,10 @@ use anyhow::Result;
 pub enum MageState {
     UpperSwing,
     Tumble,
+    Thrust,
+    RandomPierceStrike,
+    BroomSpin,
+    WarpOnDamage,
 }
 impl JobState for MageState {
     /// 原 743170 的两个独立动作。
@@ -16,6 +20,10 @@ impl JobState for MageState {
         match value {
             20 => Some(Self::Tumble),
             23 => Some(Self::UpperSwing),
+            22 => Some(Self::Thrust),
+            27 => Some(Self::RandomPierceStrike),
+            37 => Some(Self::BroomSpin),
+            21 => Some(Self::WarpOnDamage),
             _ => None,
         }
     }
@@ -24,6 +32,10 @@ impl JobState for MageState {
         match self {
             Self::Tumble => 20,
             Self::UpperSwing => 23,
+            Self::Thrust => 22,
+            Self::RandomPierceStrike => 27,
+            Self::BroomSpin => 37,
+            Self::WarpOnDamage => 21,
         }
     }
 }
@@ -52,8 +64,16 @@ pub(super) const TABLE: ActionTable = ActionTable {
     forward: [200, -300],
 };
 pub(super) mod missile;
+pub(super) mod caster;
+pub(super) mod powder;
+pub(super) mod native;
+pub(super) mod spells;
+pub(super) mod pierce;
+pub(super) mod warp;
+#[cfg(test)]
+mod tests;
 pub(super) const MAGIC_MISSILE: i32 = 11;
-initial_job!(CNMage, MageState, [MAGIC_MISSILE, 32]);
+initial_job!(CNMage, MageState, [MAGIC_MISSILE, 32], native::availability);
 /// 原职业入口的技能下标、参数与 CHR 资源索引。
 pub(super) fn launch() -> Launch {
     Launch {
@@ -161,3 +181,6 @@ pub(super) fn attack_sounds(r: &mut CharacterRuntime) {
     res.motions.attack.hit_wav = res.weapon_sound(1);
     res.sound_at_frame(frame, res.weapon_sound(0));
 }
+
+#[cfg(test)]
+mod warp_tests;

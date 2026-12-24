@@ -193,6 +193,8 @@ impl WaveArea {
             ]
         };
         Some(crate::character::grab::Suspension {
+            shakeable: false,
+            attached_at: None,
             origin: h.origin,
             position,
             // 5C580A..5C5843 小于施法者 X 时朝右，等于时朝左。

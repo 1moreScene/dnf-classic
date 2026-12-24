@@ -9,6 +9,36 @@ pub(crate) enum TargetKind {
     HumanArmor,
 }
 
+/// 501350 的 +630 只看模板编号。技能、绿名显示和服务端精英筛选共用。
+pub fn named_monster(index: impl Into<u32>) -> bool {
+    matches!(index.into(), 50000..=51000 | 56000..=60000)
+}
+
+/// 422DC0 读活动对象 +2268，怪物和 APC 的领主都返回真。
+pub const fn is_boss(kind: u8) -> bool {
+    matches!(kind, 3 | 8)
+}
+
+/// 503FF4 区分普通精英，包含 APC 对应类型。
+pub const fn is_common_champion(kind: u8) -> bool {
+    matches!(kind, 1 | 6)
+}
+
+/// 50402D、51052B 区分超级精英，包含 APC 对应类型。
+pub const fn is_super_champion(kind: u8) -> bool {
+    matches!(kind, 2 | 7)
+}
+
+/// 4A9920 读活动对象 +2268，两档精英均命中，独立于模板绿名和领主判断。
+pub const fn is_champion(kind: u8) -> bool {
+    is_common_champion(kind) || is_super_champion(kind)
+}
+
+/// 49565B 和 A4F5F9 只处理怪物本体的精英类型，APC 不装配怪物属性或精英血条。
+pub const fn is_mob_champion(kind: u8) -> bool {
+    matches!(kind, 1 | 2)
+}
+
 impl TargetKind {
     /// 63B805、5C9A4E 共用地狱怪物、+630、3/8、12h 标签的倍率优先级。
     pub(crate) fn slow_rate(self, armor: bool, rates: [f32; 3]) -> f32 {
@@ -24,16 +54,44 @@ impl TargetKind {
     pub(crate) fn monster(index: u32, kind: u8, hell: bool, categories: &[usize]) -> Self {
         if hell {
             Self::Hell
-        } else if matches!(index,50000..=51000|56000..=60000) {
+        } else if named_monster(index) {
             Self::Special
-        } else if matches!(kind, 3 | 8) {
+        } else if is_boss(kind) {
             Self::Boss
-        } else if matches!(kind, 1 | 2 | 6 | 7) {
+        } else if is_champion(kind) {
             Self::Champion
         } else if categories.contains(&18) {
             Self::HumanArmor
         } else {
             Self::Normal
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 对照原 422DC0、4A9920 的全部通知字节，另查精英分档和仅限 MOB 的入口。
+    #[test]
+    fn monster_type_predicates() {
+        let data: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../docs/resources/evidence/monster-overhead.json"
+        ))
+        .unwrap();
+        for kind in 0..=u8::MAX {
+            let in_group = |key: &str| {
+                data["types"][key]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|v| v == &kind)
+            };
+            assert_eq!(is_boss(kind), in_group("boss"));
+            assert_eq!(is_champion(kind), in_group("champion"));
+            assert_eq!(is_common_champion(kind), matches!(kind, 1 | 6));
+            assert_eq!(is_super_champion(kind), matches!(kind, 2 | 7));
+            assert_eq!(is_mob_champion(kind), matches!(kind, 1 | 2));
         }
     }
 }

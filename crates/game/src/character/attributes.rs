@@ -50,6 +50,8 @@ pub struct CharacterAttributes {
     #[serde(skip)]
     pub(super) status_modifiers: super::active_status::StatusModifiers,
     #[serde(skip)]
+    pub(crate) element_tolerances: Vec<dnf_pvf::equipment::ChangeStatus>,
+    #[serde(skip)]
     pub(super) hp_changes: Vec<(dnf_pvf::equipment::HpChange, f32)>,
     #[serde(skip)]
     pub status_control: super::active_status::StatusControl,
@@ -75,6 +77,9 @@ pub struct CharacterAttributes {
     pub(crate) counter_stuck: i32,
     /// 装备 [stuck] 的面板汇总；实际 ATK +108 由装备来源在安装时逐条追加。
     pub equipment_stuck: f32,
+    /// 原属性 +358，7A3330 初值一；4DECC0 用二减此值修正正数 ATK 命中停顿。
+    /// 字段名仅说明已证实的消费者职责，不代表已恢复原符号名称。
+    pub attack_hit_pause_attribute: f32,
     pub elemental_damage: [AttributeValue; 4],
     pub hit_stun: AttributeValue,
     pub exorcism: i32,
@@ -222,6 +227,7 @@ impl CharacterAttributes {
             reference_scales: [1.; 2],
             stamina,
             status_modifiers: Default::default(),
+            element_tolerances: Vec::new(),
             hp_changes: Vec::new(),
             status_control: Default::default(),
             level,
@@ -243,6 +249,7 @@ impl CharacterAttributes {
             back_stuck: 0.,
             counter_stuck: 0,
             equipment_stuck: 0.,
+            attack_hit_pause_attribute: 1.,
             elemental_damage: Default::default(),
             hit_stun: Default::default(),
             exorcism: 0,
@@ -266,7 +273,17 @@ impl CharacterAttributes {
                 value.multiplier += rate;
             }
         }
-        Ok(self.status_modifiers.apply(&key, value))
+        value=self.status_modifiers.apply(&key,value);
+        if let Some(element)=["[fire resistance]","[water resistance]","[dark resistance]","[light resistance]"].iter().position(|s|*s==key) {
+            // 5AD820 按元素或全部元素处理固定量和倍率，独立类别不反写装备基础值。
+            for change in &self.element_tolerances {
+                if change.kind==20+element as i32 || change.kind==24 {
+                    if change.percent {value.multiplier+=change.value*0.01_f32;}
+                    else {value.add_base(crate::numeric::truncate_i32(f64::from(change.value)));}
+                }
+            }
+        }
+        Ok(value)
     }
     /// 动作、HP、MP 等消费者共用同一个整数 getter。
     pub fn integer(&self, tag: &str) -> Result<i32> {
@@ -404,6 +421,7 @@ impl CharacterAttributes {
         self.hp_changes.clear();
         self.status_control = Default::default();
         self.status_modifiers = Default::default();
+        self.element_tolerances.clear();
         self.weapon_attack = Default::default();
         self.attack_bonus_percent = [0; 2];
         self.equipment_defense = Default::default();
@@ -418,6 +436,7 @@ impl CharacterAttributes {
         self.back_stuck = 0.;
         self.counter_stuck = 0;
         self.equipment_stuck = 0.;
+        self.attack_hit_pause_attribute = 1.;
         self.elemental_damage = Default::default();
         self.hit_stun = Default::default();
         self.exorcism = 0;

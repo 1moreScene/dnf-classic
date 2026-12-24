@@ -1,0 +1,746 @@
+{
+  "exe_sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "pvf_sha256": "5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230",
+  "scope": "action/event全导入终端与原6DC730站立/跑动允许位；条件成立、完整KEY、真实发招另行验证。",
+  "apcs": [
+    {
+      "index": 5606,
+      "path": "aicharacter/_weresist/fighter/paul/body.aic",
+      "selected_keys": [
+        "bung",
+        "exp",
+        "kung",
+        "wind"
+      ],
+      "reachable_quick_skills": [
+        58,
+        80,
+        86
+      ],
+      "quick_skills": [
+        [
+          80,
+          20
+        ],
+        [
+          58,
+          5
+        ],
+        [
+          86,
+          20
+        ]
+      ],
+      "keys": [
+        {
+          "name": "bung",
+          "file": "aicharacter/_weresist/fighter/paul/key/a.key",
+          "selected": true,
+          "quick_skills": [
+            [
+              80,
+              20
+            ]
+          ]
+        },
+        {
+          "name": "wind",
+          "file": "aicharacter/_weresist/fighter/paul/key/s.key",
+          "selected": true,
+          "quick_skills": [
+            [
+              58,
+              5
+            ]
+          ]
+        },
+        {
+          "name": "kung",
+          "file": "aicharacter/_weresist/fighter/paul/key/d.key",
+          "selected": true,
+          "quick_skills": [
+            [
+              86,
+              20
+            ]
+          ]
+        },
+        {
+          "name": "exp",
+          "file": "aicharacter/_weresist/fighter/paul/key/exp.key",
+          "selected": true,
+          "quick_skills": []
+        }
+      ],
+      "limited_objects": [],
+      "source_sha256": {
+        "aicharacter/_weresist/fighter/paul/ai/action.ai": "0e5ef8d7d60bc115c5674016b9c9d455bdabfb9420ce74f695c4c777f7cd1c63",
+        "aicharacter/_weresist/fighter/paul/ai/event.ai": "fa2dad2d78f88bd71e55f36ba0a4fcf83bece82cfef10609d14fa417bafd2bff",
+        "aicharacter/_weresist/fighter/paul/ai/fight.ai": "8286e91a4665a6b5b4ea01625c18844175a2b70701da5a30b32ada9ccbec4ecc",
+        "aicharacter/_weresist/fighter/paul/body.aic": "4f676b61954baff7630268342855a0b9c4820f19c9d7dcff9ac55851be7a8d46",
+        "aicharacter/_weresist/fighter/paul/key/a.key": "370f839318b45840165795b75a374a915b581c0158578b91dc788864da43b37c",
+        "aicharacter/_weresist/fighter/paul/key/d.key": "01ba61a97983a358a8597a231a38a3042c8515c6446aee58ad8b2b5622722b8f",
+        "aicharacter/_weresist/fighter/paul/key/exp.key": "db101e5764eadbd97b0a9446b222acf5698ff48d513b43c7b2062cc3f3be0f05",
+        "aicharacter/_weresist/fighter/paul/key/s.key": "10c14972e0badf282088e06f91df393e10892fc2481eb9d99a5465c8bdfc1b5b"
+      }
+    },
+    {
+      "index": 5607,
+      "path": "aicharacter/_weresist/fighter/nenbug/body.aic",
+      "selected_keys": [
+        "catch",
+        "nenbug",
+        "nentan",
+        "spiral"
+      ],
+      "reachable_quick_skills": [
+        9,
+        12,
+        40,
+        90
+      ],
+      "quick_skills": [
+        [
+          9,
+          20
+        ],
+        [
+          90,
+          10
+        ],
+        [
+          40,
+          16
+        ],
+        [
+          12,
+          26
+        ]
+      ],
+      "keys": [
+        {
+          "name": "catch",
+          "file": "aicharacter/_weresist/fighter/nenbug/key/a.key",
+          "selected": true,
+          "quick_skills": [
+            [
+              9,
+              20
+            ]
+          ]
+        },
+        {
+          "name": "nenbug",
+          "file": "aicharacter/_weresist/fighter/nenbug/key/s.key",
+          "selected": true,
+          "quick_skills": [
+            [
+              90,
+              10
+            ]
+          ]
+        },
+        {
+          "name": "spiral",
+          "file": "aicharacter/_weresist/fighter/nenbug/key/d.key",
+          "selected": true,
+          "quick_skills": [
+            [
+              40,
+              16
+            ]
+          ]
+        },
+        {
+          "name": "nentan",
+          "file": "aicharacter/_weresist/fighter/nenbug/key/f.key",
+          "selected": true,
+          "quick_skills": [
+            [
+              12,
+              26
+            ]
+          ]
+        }
+      ],
+      "limited_objects": [],
+      "source_sha256": {
+        "aicharacter/_weresist/fighter/nenbug/ai/action.ai": "4dd3dddec8a219df3a6472915161f55f3a62ac07a6f9eb7ea397a6b7ef473cb0",
+        "aicharacter/_weresist/fighter/nenbug/ai/event.ai": "84cce509caa4506c52b3151c85a110e110e110c6a0b1102ba337803c9dbd7bc0",
+        "aicharacter/_weresist/fighter/nenbug/ai/fight.ai": "56e7739ca771ef5e4d8cd0629034f7e9552752feb1efa6c87b28558670505013",
+        "aicharacter/_weresist/fighter/nenbug/ai/nenbug.ai": "f7e8fe58aae09fa88db8617a4c4312225a97d9a5e83cfe2bd8539e6cbcab9b4a",
+        "aicharacter/_weresist/fighter/nenbug/body.aic": "9450c9af5285b24e0226280d813f3b53a1b33d726dcb2f8b8e41a05cbd83c53c",
+        "aicharacter/_weresist/fighter/nenbug/key/a.key": "c90b5b9152153138034add93bf1e64a708f1214943b825276e0e49346cdbea39",
+        "aicharacter/_weresist/fighter/nenbug/key/d.key": "e06eab29ca7dd9843d39cd0228ea2520953b1b05868410a7fea6a7a1b781f491",
+        "aicharacter/_weresist/fighter/nenbug/key/f.key": "a8f8f8a348a2df3361e1aabe53de87eb61354b13dff41140fce7af0b13dd3d33",
+        "aicharacter/_weresist/fighter/nenbug/key/s.key": "b8667600ad57eefe2e279920e6130020ac12d8c10841e9c29eaa1b051b561242"
+      }
+    },
+    {
+      "index": 5609,
+      "path": "aicharacter/_weresist/fighter/patlabor/body.aic",
+      "selected_keys": [
+        "power",
+        "rising",
+        "super",
+        "x"
+      ],
+      "reachable_quick_skills": [
+        20,
+        37,
+        83
+      ],
+      "quick_skills": [
+        [
+          19,
+          11
+        ],
+        [
+          83,
+          11
+        ],
+        [
+          20,
+          10
+        ],
+        [
+          37,
+          10
+        ]
+      ],
+      "keys": [
+        {
+          "name": "one",
+          "file": "aicharacter/_weresist/fighter/patlabor/key/a.key",
+          "selected": false,
+          "quick_skills": [
+            [
+              19,
+              11
+            ]
+          ]
+        },
+        {
+          "name": "rising",
+          "file": "aicharacter/_weresist/fighter/patlabor/key/s.key",
+          "selected": true,
+          "quick_skills": [
+            [
+              83,
+              11
+            ]
+          ]
+        },
+        {
+          "name": "super",
+          "file": "aicharacter/_weresist/fighter/patlabor/key/d.key",
+          "selected": true,
+          "quick_skills": [
+            [
+              20,
+              10
+            ]
+          ]
+        },
+        {
+          "name": "power",
+          "file": "aicharacter/_weresist/fighter/patlabor/key/f.key",
+          "selected": true,
+          "quick_skills": [
+            [
+              37,
+              10
+            ]
+          ]
+        },
+        {
+          "name": "combo",
+          "file": "aicharacter/_weresist/fighter/patlabor/key/combo.key",
+          "selected": false,
+          "quick_skills": []
+        },
+        {
+          "name": "x",
+          "file": "aicharacter/_weresist/fighter/patlabor/key/x.key",
+          "selected": true,
+          "quick_skills": []
+        }
+      ],
+      "limited_objects": [],
+      "source_sha256": {
+        "aicharacter/_weresist/fighter/patlabor/ai/action.ai": "0005c56caafdb50714715ddb3e7fdf687cf1afd6e8fb0be1f059cc830c3fc2a7",
+        "aicharacter/_weresist/fighter/patlabor/ai/buff.ai": "e4f50e379b3ff8d191314d247b134950260beea99a2dd1de0951b5a4500ce8f2",
+        "aicharacter/_weresist/fighter/patlabor/ai/event.ai": "84cce509caa4506c52b3151c85a110e110e110c6a0b1102ba337803c9dbd7bc0",
+        "aicharacter/_weresist/fighter/patlabor/ai/fight.ai": "ad21ff4d52e580db4aee043e9f013232d8eaa82b1d6110066a7fcdfbdfc96ae1",
+        "aicharacter/_weresist/fighter/patlabor/ai/rising.ai": "707768cc74cd589aa74111722a5d181616a072f58fa091ff2c8c8e945819fced",
+        "aicharacter/_weresist/fighter/patlabor/body.aic": "3f9fbbcb99b9787021693535bb275adbd203e5a46b3da692acc84d1f450388a8",
+        "aicharacter/_weresist/fighter/patlabor/key/a.key": "370bd46d00b658b41a08452b27adb28743b794cf571743b9da1c5351c454baf4",
+        "aicharacter/_weresist/fighter/patlabor/key/combo.key": "88729b3d1567691b4aef08ba4b192e585e09f3670db583301054b12d40cd18cc",
+        "aicharacter/_weresist/fighter/patlabor/key/d.key": "8d4fe3fedfbe6ceac44ef4717d9de8db32104941a756dae6dfc6c635cb1d9edf",
+        "aicharacter/_weresist/fighter/patlabor/key/f.key": "bbc50db0e2f8120fa35051af09ab08b3511317e6d192cb3a4dd16a946b0a0fcc",
+        "aicharacter/_weresist/fighter/patlabor/key/s.key": "bf3842da8c4b990bd10a985ec656acd974668c6112d2e1c6904e6a0d1ff4e2e6",
+        "aicharacter/_weresist/fighter/patlabor/key/x.key": "36d2da9285ed2bff4dbc2cb612eae756e4d5913a630c2626e43c58b6faa678cc"
+      }
+    }
+  ],
+  "ground_availability": [
+    {
+      "state": 0,
+      "controls": false,
+      "skill_input_allowed": false,
+      "enabled": []
+    },
+    {
+      "state": 0,
+      "controls": false,
+      "skill_input_allowed": true,
+      "enabled": []
+    },
+    {
+      "state": 0,
+      "controls": true,
+      "skill_input_allowed": false,
+      "enabled": []
+    },
+    {
+      "state": 0,
+      "controls": true,
+      "skill_input_allowed": true,
+      "enabled": [
+        [
+          1,
+          1
+        ],
+        [
+          2,
+          1
+        ],
+        [
+          4,
+          1
+        ],
+        [
+          5,
+          1
+        ],
+        [
+          6,
+          1
+        ],
+        [
+          8,
+          1
+        ],
+        [
+          69,
+          1
+        ],
+        [
+          9,
+          1
+        ],
+        [
+          12,
+          1
+        ],
+        [
+          13,
+          1
+        ],
+        [
+          14,
+          1
+        ],
+        [
+          75,
+          1
+        ],
+        [
+          76,
+          1
+        ],
+        [
+          77,
+          1
+        ],
+        [
+          15,
+          1
+        ],
+        [
+          16,
+          1
+        ],
+        [
+          18,
+          1
+        ],
+        [
+          19,
+          1
+        ],
+        [
+          20,
+          1
+        ],
+        [
+          30,
+          1
+        ],
+        [
+          31,
+          1
+        ],
+        [
+          36,
+          1
+        ],
+        [
+          37,
+          1
+        ],
+        [
+          38,
+          1
+        ],
+        [
+          39,
+          1
+        ],
+        [
+          43,
+          1
+        ],
+        [
+          40,
+          1
+        ],
+        [
+          42,
+          1
+        ],
+        [
+          44,
+          1
+        ],
+        [
+          46,
+          1
+        ],
+        [
+          3,
+          1
+        ],
+        [
+          49,
+          1
+        ],
+        [
+          50,
+          1
+        ],
+        [
+          52,
+          1
+        ],
+        [
+          54,
+          1
+        ],
+        [
+          58,
+          1
+        ],
+        [
+          60,
+          1
+        ],
+        [
+          63,
+          1
+        ],
+        [
+          67,
+          1
+        ],
+        [
+          68,
+          1
+        ],
+        [
+          71,
+          1
+        ],
+        [
+          79,
+          1
+        ],
+        [
+          80,
+          1
+        ],
+        [
+          81,
+          1
+        ],
+        [
+          82,
+          1
+        ],
+        [
+          83,
+          1
+        ],
+        [
+          86,
+          1
+        ],
+        [
+          91,
+          1
+        ],
+        [
+          87,
+          1
+        ],
+        [
+          89,
+          1
+        ],
+        [
+          90,
+          1
+        ]
+      ]
+    },
+    {
+      "state": 11,
+      "controls": false,
+      "skill_input_allowed": false,
+      "enabled": []
+    },
+    {
+      "state": 11,
+      "controls": false,
+      "skill_input_allowed": true,
+      "enabled": []
+    },
+    {
+      "state": 11,
+      "controls": true,
+      "skill_input_allowed": false,
+      "enabled": []
+    },
+    {
+      "state": 11,
+      "controls": true,
+      "skill_input_allowed": true,
+      "enabled": [
+        [
+          1,
+          1
+        ],
+        [
+          2,
+          1
+        ],
+        [
+          4,
+          1
+        ],
+        [
+          5,
+          1
+        ],
+        [
+          6,
+          1
+        ],
+        [
+          8,
+          1
+        ],
+        [
+          69,
+          1
+        ],
+        [
+          9,
+          1
+        ],
+        [
+          12,
+          1
+        ],
+        [
+          13,
+          1
+        ],
+        [
+          14,
+          1
+        ],
+        [
+          75,
+          1
+        ],
+        [
+          76,
+          1
+        ],
+        [
+          77,
+          1
+        ],
+        [
+          15,
+          1
+        ],
+        [
+          16,
+          1
+        ],
+        [
+          18,
+          1
+        ],
+        [
+          19,
+          1
+        ],
+        [
+          20,
+          1
+        ],
+        [
+          30,
+          1
+        ],
+        [
+          31,
+          1
+        ],
+        [
+          36,
+          1
+        ],
+        [
+          37,
+          1
+        ],
+        [
+          38,
+          1
+        ],
+        [
+          39,
+          1
+        ],
+        [
+          43,
+          1
+        ],
+        [
+          40,
+          1
+        ],
+        [
+          42,
+          1
+        ],
+        [
+          44,
+          1
+        ],
+        [
+          46,
+          1
+        ],
+        [
+          3,
+          1
+        ],
+        [
+          49,
+          1
+        ],
+        [
+          50,
+          1
+        ],
+        [
+          52,
+          1
+        ],
+        [
+          54,
+          1
+        ],
+        [
+          58,
+          1
+        ],
+        [
+          60,
+          1
+        ],
+        [
+          63,
+          1
+        ],
+        [
+          67,
+          1
+        ],
+        [
+          68,
+          1
+        ],
+        [
+          71,
+          1
+        ],
+        [
+          79,
+          1
+        ],
+        [
+          80,
+          1
+        ],
+        [
+          81,
+          1
+        ],
+        [
+          82,
+          1
+        ],
+        [
+          83,
+          1
+        ],
+        [
+          86,
+          1
+        ],
+        [
+          91,
+          1
+        ],
+        [
+          87,
+          1
+        ],
+        [
+          89,
+          1
+        ],
+        [
+          90,
+          1
+        ]
+      ]
+    }
+  ]
+}

@@ -111,7 +111,8 @@ impl MapObject {
                 Self::create(assets, id, path, doc, row)
                     .with_context(|| format!("map object {id}"))?
             };
-            if scene.pvp.is_some() && dnf_game::passive_object::breakable::field_object(id) {
+            if dnf_game::passive_object::breakable::field_object(id)
+                || dnf_game::passive_object::native_map_object(id) {
                 object.trap = true;
             }
             object.map_row = Some(ordinal.try_into()?);
@@ -137,6 +138,7 @@ impl MapObject {
         let mut animations = Vec::new();
         let mut particles = Vec::new();
         let mut primary = None;
+        let mut trap = doc.trap;
         // 610710 case 0x2B2 调用 610580，CNGuildAgitEntrance 具有独立的模式表。
         if id == 690 {
             ensure!(
@@ -171,9 +173,10 @@ impl MapObject {
         } else if doc.basic_action.as_ref().is_some_and(|s| !s.is_empty())
             || doc.basic_motion.as_ref().is_some_and(|s| !s.is_empty())
         {
-            let (main, attachments) = ObjectAction::map_layers(&assets.pvf, &path, &doc)?;
-            primary = main;
-            for path in attachments {
+            let layers = ObjectAction::map_layers(&assets.pvf, &path, &doc)?;
+            trap |= layers.attack_trigger || layers.external_summon;
+            primary = layers.primary;
+            for path in layers.paths {
                 animations.push(MapAnimation {
                     path,
                     layer,
@@ -228,7 +231,7 @@ impl MapObject {
             particles,
             collision,
             observer_alpha: doc.observer_alpha,
-            trap: doc.trap,
+            trap,
             map_row: None,
             initial_height,
             damageable: doc.hp_max.is_some_and(|max| max > 0)
@@ -383,7 +386,7 @@ impl MapScene {
                         e.insert(std::sync::Arc::new(ObjectDefinition::load(pvf, o.id)?))
                     }
                 };
-                traps.field_movement |= matches!(o.id, 269 | 1020 | 1008..=1013);
+                traps.field_movement |= matches!(o.id, 269 | 1020 | 1008..=1013 | 1056);
                 traps.has_eggs |= dnf_game::passive_object::breakable::breakable(o.id)
                     == Some(dnf_game::passive_object::breakable::Breakable::StarfishEgg);
                 let row = o.map_row.context("missing MAP object ordinal")?;

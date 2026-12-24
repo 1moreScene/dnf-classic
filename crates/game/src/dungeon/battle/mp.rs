@@ -87,15 +87,28 @@ impl Monster {
     /// 500E20 → 502C20。目标不变也会刷新。失明只改变本次写回值，不改两项缓存。
     pub(super) fn refresh_target_regeneration(&mut self) {
         use crate::character::active_status::ActiveStatus;
+        // CNCosmoFiend 的 +670=86F1C0 不检查角色种类、不读取 MOB 自定义倍率，也不按失明除四。
+        if super::cosmofiend::Kind::from_index(self.info.monster_index).is_some() {
+            let pair = match self.target_regeneration {
+                Some(pair) => pair,
+                None => {
+                    let pair = super::cosmofiend::target_regeneration(self.data.hp_regeneration, self.max_hp());
+                    self.target_regeneration = Some(pair);
+                    pair
+                }
+            };
+            self.selected_regeneration = Some(pair[usize::from(self.control.target.is_none())]);
+            return;
+        }
         let kind = self.info.monster_type;
-        if !matches!(kind, 1 | 2 | 3 | 6 | 7 | 8) {
+        if !crate::combat::is_boss(kind) && !crate::combat::is_champion(kind) {
             return;
         }
         let pair = match self.target_regeneration {
             Some(pair) => pair,
             None => {
                 let base = self.data.hp_regeneration;
-                let values = if matches!(kind, 3 | 8) {
+                let values = if crate::combat::is_boss(kind) {
                     let max = self.max_hp();
                     let rates = self.data.hp_regen_rate;
                     let custom = rates.iter().all(|&rate| rate >= 0.);
@@ -103,8 +116,9 @@ impl Monster {
                     let hp = if custom { f64::from(max as f32) } else { f64::from(max) };
                     let rates = if custom { rates } else { [0.15, 0.60] };
                     rates.map(|rate| truncate_i32(f64::from(base as f32) + hp * f64::from(rate)))
+                } else if self.champion_regeneration() {
+                    [base, truncate_i32(f64::from(base as f32) + f64::from(self.max_hp()) * f64::from(0.3_f32))]
                 } else {
-                    // 502E71 的普通分支。尚未装配 502DF8 搜索的精英选项表。
                     [base; 2]
                 };
                 self.target_regeneration = Some(values);
@@ -142,6 +156,16 @@ impl Monster {
         }
     }
 
+    /// ACT 的 MP 恢复走控制端请求，同一帧只保留最后的绝对值，接收端不重复结算。
+    pub(super) fn restore_act_mp(&mut self, value: i32, now: i32) -> Result<()> {
+        let mut env = self.mp_environment(now, true);
+        self.mp.request(value, true, &mut env)?;
+        if let Some(packet) = env.packet {
+            self.sync.outgoing_mp = Some(packet);
+        }
+        Ok(())
+    }
+
     /// 943D2A..943DA8 通过 51CC50 解析身份后直接调用 +418(value,1)，不回发。
     pub(super) fn receive_mp(&mut self, value: i32, now: i32) -> bool {
         let mut env = self.mp_environment(now, false);
@@ -154,7 +178,7 @@ impl Monster {
         // 装备光环可使零恢复的模板产生恢复量。
         let mp_regeneration = self.equipment_value(29, self.data.mp.regeneration);
         let hp_regeneration = self.equipment_value(
-            14, self.selected_regeneration.unwrap_or(self.data.hp_regeneration),
+            14, self.guard_regeneration().unwrap_or_else(||self.selected_regeneration.unwrap_or(self.data.hp_regeneration)),
         );
         if hp_regeneration == 0
             && mp_regeneration == 0
@@ -167,7 +191,9 @@ impl Monster {
         }
         let mut env = self.mp_environment(now, controller);
         let maximum = self.max_hp();
-        for (row, owner) in &mut self.sync.delayed {
+        for i in 0..self.sync.delayed.len() {
+            let (row, owner) = &mut self.sync.delayed[i];
+            let owner = *owner;
             if self.hp <= 0 {
                 break;
             }
@@ -176,9 +202,9 @@ impl Monster {
                 continue;
             }
             if row.hp {
-                self.hp = self.hp.saturating_add(change).clamp(0, maximum);
+                self.hp = self.requested_hp(self.hp.saturating_add(change).clamp(0, maximum), now)?;
                 if self.hp == 0 {
-                    self.killer = *owner;
+                    self.killer = owner;
                     self.switch(State::Down, now)?;
                     break;
                 }
@@ -203,7 +229,7 @@ impl Monster {
         {
             // 4BCB4D 经 +40C 请求。满血、死亡、非控制者也消耗本次整数部分。
             if controller && self.hp > 0 {
-                self.hp = self.hp.wrapping_add(amount).clamp(0, self.max_hp());
+                self.hp = self.requested_hp(self.hp.wrapping_add(amount).clamp(0, self.max_hp()), now)?;
             }
             self.regeneration.hp_fraction -= amount as f32;
         }

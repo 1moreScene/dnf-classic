@@ -3,6 +3,24 @@ use super::*;
 use Breakable::*;
 
 impl PassiveObject {
+    /// 7AC830 只接受 CNChandelierWithAction，普通吊灯和开关不参与绑定。
+    pub(crate) fn chandelier_hits(&self) -> Option<i32> {
+        (!self.dead && self.kind() == Some(ChandelierWithAction)).then_some(self.stage.hits)
+    }
+
+    /// 851590 把怪物登记到吊灯的乘员列表。此处只需区分列表是否为空。
+    pub(crate) fn bind_chandelier(&mut self) {
+        self.stage.mechanism.occupied = true;
+    }
+
+    /// 623F70 释放最后的乘员后启动原 700 毫秒计时，重复通知不延长时限。
+    pub(crate) fn cut_chandelier(&mut self, now: i32) {
+        if self.stage.mechanism.timer.is_none() && !self.attack_enabled && !self.dead {
+            self.stage.mechanism.timer = Some(now.wrapping_add(700));
+            self.class_sound("CHANDELIER_CUT");
+        }
+    }
+
     /// 6240B0 安装链条与灯烛。623EF0 的落物初始关闭攻击。
     pub(super) fn start_contact_device(&mut self, now: i32) -> Result<()> {
         match self.kind() {
@@ -130,8 +148,12 @@ impl PassiveObject {
                     self.switch_map_motion(Some(3), now)?;
                     self.attach_slots(now, &[(2, -100), (4, -200)])?;
                 }
-                self.stage.mechanism.timer = Some(now.wrapping_add(700));
-                self.class_sound("CHANDELIER_CUT");
+                // 62404A 对有乘员的吊灯只累计 +894，由乘员的 MOB 决定何时切断。
+                if self.kind() == Some(ChandelierWithAction) {
+                    self.stage.hits = self.stage.hits.saturating_add(1);
+                    if self.stage.mechanism.occupied { return Ok(true); }
+                }
+                self.cut_chandelier(now);
             }
             Some(ChandelierSwitch) => {
                 self.stage.hits += 1;
@@ -235,6 +257,8 @@ impl PassiveObject {
         match self.kind() {
             Some(MinePressure)
                 if !self.remote
+                    // 怪物发射的地雷在原发射者的编号池中发布，不能再入地图创建队列。
+                    && self.inherited_attack.is_none()
                     && self.stage.device.active
                     && !self.stage.mechanism.started
                     && self.attached.iter().all(|a| a.clock.finished) =>

@@ -100,6 +100,7 @@ impl Battle {
                 .resources
                 .statuses
                 .transfer_sources(&self.roster.members, &ids);
+            self.target_registry.register(crate::action::Key::Character(a.identity()));
             self.apcs.push(a);
         }
         // 召唤登记继续参与数量上限和销毁判定，不能再发布 2E 或保留旧房间的阵。
@@ -137,6 +138,7 @@ impl Apc {
         self.devices = Default::default();
         self.reaction = Default::default();
         self.speech.target = None;
+        self.ai_target=None;
         self.ai.release_input();
         self.ai.movement = None;
         self.ai.destination = None;
@@ -150,6 +152,7 @@ impl Apc {
         self.player.skill_environment.network_identity = Some(id);
         self.player.runtime.resources.now_ms = now;
         self.player.leave_room_objects(now)?;
+        self.player.objects.install_creation_limits(crate::action::Key::Character(id),&self.ai.scripts.character.profile.limited_objects);
         let r = &mut self.player.runtime;
         r.resources.statuses.outgoing.clear();
         r.resources.statuses.outgoing_shakes.clear();

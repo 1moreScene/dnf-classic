@@ -121,9 +121,14 @@ fn install_enum(destination: &mut i32, text: &str, values: &[&str]) {
     }
 }
 impl AttackInfo {
-    /// 4F941E 检查 +1C、+00 和 +08，完全无伤害的辅助碰撞不延长连击。
-    pub fn can_combo(&self) -> bool {
+    /// 4700D0 检查 +1C、+00 和 +08。4FD2C0 未通过时返回零伤害，仍可产生受击动作。
+    pub fn has_damage(&self) -> bool {
         self.weapon_damage_apply || self.damage > 0. || self.absolute_damage > 0
+    }
+
+    /// 4F941E 与伤害入口共用三项条件，完全无伤害的辅助碰撞不延长连击。
+    pub fn can_combo(&self) -> bool {
+        self.has_damage()
     }
 
     /// 4F98F0 除三种伤害来源外也接受带受击反应的攻击，再由目标 +480 判断当前动作。

@@ -1,5 +1,6 @@
 //! 公共角色输入、移动与状态请求机制；不把当前创建界面开放的职业视为公共实现边界。
 pub mod action_effects;
+pub(crate) mod super_armor;
 pub mod action_entry;
 pub mod actions;
 pub mod active_status;
@@ -8,10 +9,16 @@ pub mod attributes;
 pub mod avatar;
 pub mod avatar_effect;
 pub mod casting;
+pub mod change_weapon_color;
+pub mod temporary_equipment;
+pub(crate) mod repeat_input;
 pub(crate) mod charge;
 pub mod character_entry;
 pub mod damage;
 pub mod death;
+pub mod fire_bomb;
+pub mod flame_aura;
+pub mod native_aura;
 pub mod equipment;
 pub mod equipment_attack;
 pub mod equipment_effects;

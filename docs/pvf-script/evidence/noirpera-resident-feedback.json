@@ -1,0 +1,272 @@
+{
+  "exe_sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "scope": "4C1660内部4C238B..4C2528已缓存资源分支；显示/时钟/资源接口为边界。77D030/6D8B00完整入口，4F9580为外部记录边界；未执行完整4C1660伤害及联网。",
+  "visual": [
+    {
+      "display": false,
+      "running": false,
+      "stuck": false,
+      "emitted": false,
+      "calls": []
+    },
+    {
+      "display": false,
+      "running": false,
+      "stuck": true,
+      "emitted": false,
+      "calls": []
+    },
+    {
+      "display": false,
+      "running": true,
+      "stuck": false,
+      "emitted": false,
+      "calls": []
+    },
+    {
+      "display": false,
+      "running": true,
+      "stuck": true,
+      "emitted": false,
+      "calls": []
+    },
+    {
+      "display": true,
+      "running": false,
+      "stuck": false,
+      "emitted": true,
+      "calls": [
+        [
+          "0xbc3cb0",
+          [
+            1
+          ]
+        ],
+        [
+          "0xbc3c70",
+          []
+        ],
+        [
+          "0xbc3bf0",
+          [
+            600,
+            0
+          ]
+        ],
+        [
+          "0xad9bc0",
+          [
+            1
+          ]
+        ],
+        [
+          "0xc",
+          [
+            0
+          ]
+        ],
+        [
+          "0xf0",
+          []
+        ],
+        [
+          "0xa0",
+          []
+        ],
+        [
+          "0x9c",
+          []
+        ],
+        [
+          "0x98",
+          []
+        ],
+        [
+          "0x28",
+          [
+            300,
+            200,
+            50
+          ]
+        ],
+        [
+          "0x5c",
+          [
+            34472860
+          ]
+        ],
+        [
+          "0x60",
+          []
+        ],
+        [
+          "0x520160",
+          [
+            33624064,
+            2,
+            0,
+            34472860,
+            0
+          ]
+        ]
+      ]
+    },
+    {
+      "display": true,
+      "running": false,
+      "stuck": true,
+      "emitted": true,
+      "calls": [
+        [
+          "0xbc3cb0",
+          [
+            1
+          ]
+        ],
+        [
+          "0xbc3c70",
+          []
+        ],
+        [
+          "0xbc3bf0",
+          [
+            600,
+            0
+          ]
+        ],
+        [
+          "0xad9bc0",
+          [
+            1
+          ]
+        ],
+        [
+          "0xc",
+          [
+            0
+          ]
+        ],
+        [
+          "0xf0",
+          []
+        ],
+        [
+          "0xa0",
+          []
+        ],
+        [
+          "0x9c",
+          []
+        ],
+        [
+          "0x98",
+          []
+        ],
+        [
+          "0x28",
+          [
+            300,
+            200,
+            50
+          ]
+        ],
+        [
+          "0x5c",
+          [
+            34472860
+          ]
+        ],
+        [
+          "0x60",
+          []
+        ],
+        [
+          "0x520160",
+          [
+            33624064,
+            2,
+            0,
+            34472860,
+            0
+          ]
+        ]
+      ]
+    },
+    {
+      "display": true,
+      "running": true,
+      "stuck": false,
+      "emitted": false,
+      "calls": []
+    },
+    {
+      "display": true,
+      "running": true,
+      "stuck": true,
+      "emitted": false,
+      "calls": []
+    }
+  ],
+  "tail": [
+    {
+      "entry": "0x77d030",
+      "stuck": false,
+      "cleared": true,
+      "calls": [
+        [
+          "0x4f9580",
+          [
+            33665024,
+            33656832,
+            0
+          ]
+        ]
+      ]
+    },
+    {
+      "entry": "0x77d030",
+      "stuck": true,
+      "cleared": true,
+      "calls": [
+        [
+          "0x4f9580",
+          [
+            33665024,
+            33656832,
+            1
+          ]
+        ]
+      ]
+    },
+    {
+      "entry": "0x6d8b00",
+      "stuck": false,
+      "cleared": true,
+      "calls": [
+        [
+          "0x4f9580",
+          [
+            33665024,
+            33656832,
+            0
+          ]
+        ]
+      ]
+    },
+    {
+      "entry": "0x6d8b00",
+      "stuck": true,
+      "cleared": true,
+      "calls": [
+        [
+          "0x4f9580",
+          [
+            33665024,
+            33656832,
+            1
+          ]
+        ]
+      ]
+    }
+  ]
+}

@@ -1,1 +1,0 @@
-monster/newmonsters/dragon/scasa/scasa.mob

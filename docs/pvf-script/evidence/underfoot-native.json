@@ -1,0 +1,1565 @@
+{
+  "exe_sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "pvf_sha256": "5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230",
+  "dungeons": [
+    33,
+    34,
+    36,
+    37
+  ],
+  "monsters": {
+    "400": {
+      "class": "CNGhoul",
+      "constructor": "7e8510",
+      "vtable": "e66784",
+      "update": "7e5600",
+      "state": "7e5690",
+      "ai": "7e5440",
+      "attack_success": "507fa0",
+      "contact": "4ba950"
+    },
+    "401": {
+      "class": "CNGhoulThrower",
+      "constructor": "7e86d0",
+      "vtable": "e66e84",
+      "update": "7e5fb0",
+      "state": "7e71f0",
+      "ai": "7e5440",
+      "attack_success": "507fa0",
+      "contact": "4ba950"
+    },
+    "404": {
+      "class": "CNGhoulThrower",
+      "constructor": "7e86d0",
+      "vtable": "e66e84",
+      "update": "7e5fb0",
+      "state": "7e71f0",
+      "ai": "7e5440",
+      "attack_success": "507fa0",
+      "contact": "4ba950"
+    },
+    "405": {
+      "class": "CNGhoulNoMercy",
+      "constructor": "7e8870",
+      "vtable": "e6758c",
+      "update": "7e8040",
+      "state": "7e7690",
+      "ai": "7e5ba0",
+      "attack_success": "7e82c0",
+      "contact": "4ba950"
+    },
+    "407": {
+      "class": "CNMagmaGhoul",
+      "constructor": "7b3440",
+      "vtable": "df5844",
+      "update": "7e7110",
+      "state": "7e5f50",
+      "ai": "7e5440",
+      "attack_success": "507fa0",
+      "contact": "4ba950"
+    },
+    "409": {
+      "class": "CNGhoul",
+      "constructor": "7e8510",
+      "vtable": "e66784",
+      "update": "7e5600",
+      "state": "7e5690",
+      "ai": "7e5440",
+      "attack_success": "507fa0",
+      "contact": "4ba950"
+    },
+    "413": {
+      "class": "CNIncompleteGoliath",
+      "constructor": "7bca60",
+      "vtable": "e3a264",
+      "update": "7dc090",
+      "state": "7dc400",
+      "ai": "7dd600",
+      "attack_success": "507fa0",
+      "contact": "4ba950"
+    },
+    "600": {
+      "class": "CNNaias",
+      "constructor": "7bba10",
+      "vtable": "e31d34",
+      "update": "827450",
+      "state": "82ba20",
+      "ai": "824f40",
+      "attack_success": "507fa0",
+      "contact": "826ab0"
+    },
+    "601": {
+      "class": "CNAdor2",
+      "constructor": "7bbb40",
+      "vtable": "e32b44",
+      "update": "827b80",
+      "state": "82ba60",
+      "ai": "825060",
+      "attack_success": "824510",
+      "contact": "826ab0"
+    },
+    "602": {
+      "class": "CNStalker",
+      "constructor": "7bbd30",
+      "vtable": "e33954",
+      "update": "828080",
+      "state": "82bc50",
+      "ai": "824f40",
+      "attack_success": "8289e0",
+      "contact": "826ab0"
+    },
+    "603": {
+      "class": "CNWisp",
+      "constructor": "7bbe30",
+      "vtable": "e3405c",
+      "update": "8289d0",
+      "state": "82bca0",
+      "ai": "824f40",
+      "attack_success": "8248f0",
+      "contact": "826ab0"
+    },
+    "604": {
+      "class": "CNWaterSpiritHigher",
+      "constructor": "7bc080",
+      "vtable": "e35574",
+      "update": "825430",
+      "state": "828b20",
+      "ai": "825200",
+      "attack_success": "507fa0",
+      "contact": "4ba950"
+    },
+    "605": {
+      "class": "CNFireSpiritHigher",
+      "constructor": "7bc350",
+      "vtable": "e36a8c",
+      "update": "826510",
+      "state": "828f90",
+      "ai": "825200",
+      "attack_success": "826750",
+      "contact": "4ba950"
+    },
+    "606": {
+      "class": "CNDarkSpiritHigher",
+      "constructor": "7bc160",
+      "vtable": "e35c7c",
+      "update": "825800",
+      "state": "828d10",
+      "ai": "825200",
+      "attack_success": "825a10",
+      "contact": "4ba950"
+    },
+    "607": {
+      "class": "CNLightSpiritHigher",
+      "constructor": "7bc240",
+      "vtable": "e36384",
+      "update": "825dd0",
+      "state": "828e80",
+      "ai": "825200",
+      "attack_success": "507fa0",
+      "contact": "4ba950"
+    },
+    "610": {
+      "class": "CNAdor2",
+      "constructor": "7bbb40",
+      "vtable": "e32b44",
+      "update": "827b80",
+      "state": "82ba60",
+      "ai": "825060",
+      "attack_success": "824510",
+      "contact": "826ab0"
+    },
+    "711": {
+      "class": "CNHammerKing",
+      "constructor": "813630",
+      "vtable": "e6d68c",
+      "update": "812b20",
+      "state": "80dac0",
+      "ai": "80b810",
+      "attack_success": "80a440",
+      "contact": "4ba950"
+    },
+    "760": {
+      "class": "CNAtlas",
+      "constructor": "7bcb00",
+      "vtable": "e3a95c",
+      "update": "7de060",
+      "state": "7dc520",
+      "ai": "7dd600",
+      "attack_success": "507fa0",
+      "contact": "4ba950"
+    },
+    "761": {
+      "class": "CNGoliath",
+      "constructor": "7bc980",
+      "vtable": "e39b6c",
+      "update": "7ddaf0",
+      "state": "7dc410",
+      "ai": "7dd780",
+      "attack_success": "507fa0",
+      "contact": "4ba950"
+    },
+    "762": {
+      "class": "CNTitan",
+      "constructor": "7bcbe0",
+      "vtable": "e3b054",
+      "update": "7de3f0",
+      "state": "7dc640",
+      "ai": "7dd600",
+      "attack_success": "507fa0",
+      "contact": "4ba950"
+    },
+    "1081": {
+      "class": "CNHeadlessKnight",
+      "constructor": "7c0fa0",
+      "vtable": "e5abcc",
+      "update": "7e9110",
+      "state": "7e99e0",
+      "ai": "7e8fd0",
+      "attack_success": "507fa0",
+      "contact": "4ba950"
+    },
+    "1094": {
+      "class": "CNHeadlessSkeleton",
+      "constructor": "7bd640",
+      "vtable": "e40b0c",
+      "update": "7d9a00",
+      "state": "7db380",
+      "ai": "7d9e20",
+      "attack_success": "507fa0",
+      "contact": "4ba950"
+    },
+    "1095": {
+      "class": "CNDarkElfGuard",
+      "constructor": "7c1c80",
+      "vtable": "e5f81c",
+      "update": "7e1260",
+      "state": "7e1290",
+      "ai": "7e1120",
+      "attack_success": "507fa0",
+      "contact": "4ba950"
+    },
+    "1098": {
+      "class": "CNDarkElfSpiritHunter",
+      "constructor": "7c1d60",
+      "vtable": "e5ff0c",
+      "update": "7e1310",
+      "state": "7e1300",
+      "ai": "7e1240",
+      "attack_success": "507fa0",
+      "contact": "4ba950"
+    },
+    "50030": {
+      "class": "CNAtlas",
+      "constructor": "7bcb00",
+      "vtable": "e3a95c",
+      "update": "7de060",
+      "state": "7dc520",
+      "ai": "7dd600",
+      "attack_success": "507fa0",
+      "contact": "4ba950"
+    },
+    "50031": {
+      "class": "CNGoliath",
+      "constructor": "7bc980",
+      "vtable": "e39b6c",
+      "update": "7ddaf0",
+      "state": "7dc410",
+      "ai": "7dd780",
+      "attack_success": "507fa0",
+      "contact": "4ba950"
+    },
+    "50032": {
+      "class": "CNTitan",
+      "constructor": "7bcbe0",
+      "vtable": "e3b054",
+      "update": "7de3f0",
+      "state": "7dc640",
+      "ai": "7dd600",
+      "attack_success": "507fa0",
+      "contact": "4ba950"
+    },
+    "50033": {
+      "class": "CNBurningHela",
+      "constructor": "7b8d30",
+      "vtable": "e1a32c",
+      "update": "838e80",
+      "state": "8394c0",
+      "ai": "837e50",
+      "attack_success": "8393a0",
+      "contact": "4ba950"
+    },
+    "50034": {
+      "class": "CNGhoulOilSellerOlrek",
+      "constructor": "7b3370",
+      "vtable": "df513c",
+      "update": "7e5fb0",
+      "state": "7e7650",
+      "ai": "7e5eb0",
+      "attack_success": "507fa0",
+      "contact": "4ba950"
+    },
+    "50064": {
+      "class": "CNGuardFire",
+      "constructor": "813be0",
+      "vtable": "e6fa54",
+      "update": "80f4d0",
+      "state": "80cd00",
+      "ai": "80b810",
+      "attack_success": "507fa0",
+      "contact": "80ce50"
+    },
+    "50065": {
+      "class": "CNGuardWind",
+      "constructor": "8138c0",
+      "vtable": "e6e4dc",
+      "update": "810cc0",
+      "state": "80bf00",
+      "ai": "80b810",
+      "attack_success": "80c020",
+      "contact": "80bfa0"
+    },
+    "50066": {
+      "class": "CNGuardBlock",
+      "constructor": "813b70",
+      "vtable": "e6f32c",
+      "update": "811f80",
+      "state": "810780",
+      "ai": "80b810",
+      "attack_success": "507fa0",
+      "contact": "4ba950"
+    },
+    "50067": {
+      "class": "CNGuardIce",
+      "constructor": "813a70",
+      "vtable": "e6ec04",
+      "update": "811ce0",
+      "state": "80c180",
+      "ai": "80c190",
+      "attack_success": "507fa0",
+      "contact": "4ba950"
+    },
+    "50068": {
+      "class": "CNGuardLight",
+      "constructor": "8137f0",
+      "vtable": "e6ddb4",
+      "update": "810880",
+      "state": "80bb40",
+      "ai": "80b810",
+      "attack_success": "507fa0",
+      "contact": "4ba950"
+    },
+    "50069": {
+      "class": "CNSoulEter",
+      "constructor": "7bbc40",
+      "vtable": "e3324c",
+      "update": "8287f0",
+      "state": "82bad0",
+      "ai": "825170",
+      "attack_success": "507fa0",
+      "contact": "826ab0"
+    },
+    "50090": {
+      "class": "CNDingo",
+      "constructor": "7c1960",
+      "vtable": "e5e34c",
+      "update": "7e1dd0",
+      "state": "7e26a0",
+      "ai": "7e1a80",
+      "attack_success": "7e1520",
+      "contact": "4ba950"
+    },
+    "50091": {
+      "class": "CNHumpri",
+      "constructor": "7c1a80",
+      "vtable": "e5ea3c",
+      "update": "7e1fc0",
+      "state": "7e29b0",
+      "ai": "7e1580",
+      "attack_success": "7e1640",
+      "contact": "4ba950"
+    },
+    "50096": {
+      "class": "CNMarve",
+      "constructor": "7c20b0",
+      "vtable": "e61ad4",
+      "update": "7ea3b0",
+      "state": "7ea7d0",
+      "ai": "7eaab0",
+      "attack_success": "7ea390",
+      "contact": "4ba950"
+    },
+    "50097": {
+      "class": "CNSealStone",
+      "constructor": "7c21e0",
+      "vtable": "e621c4",
+      "update": "87dbe0",
+      "state": "87dda0",
+      "ai": "50b180",
+      "attack_success": "507fa0",
+      "contact": "4ba950"
+    },
+    "50098": {
+      "class": "CNGlaia",
+      "constructor": "7bc430",
+      "vtable": "e37194",
+      "update": "828500",
+      "state": "82c050",
+      "ai": "824e80",
+      "attack_success": "8289e0",
+      "contact": "826ab0"
+    }
+  },
+  "objects": {
+    "340": {
+      "path": "passiveobject/mapobject/trap/minepressure.obj",
+      "constructor": "0x60d5b0",
+      "class_name": "CNMinePressure",
+      "map_object": false,
+      "vtable": "dad09c",
+      "update": "60d610",
+      "state": "4aa9e0",
+      "attack_success": "60d690"
+    },
+    "342": {
+      "path": "passiveobject/mapobject/trap/minebubi.obj",
+      "constructor": "0x60d820",
+      "class_name": "CNMineBubi",
+      "map_object": false,
+      "vtable": "dad7cc",
+      "update": "60d8b0",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "344": {
+      "path": "passiveobject/monster/skeleton/fallingstone1.obj",
+      "constructor": "0x605fe0",
+      "class_name": "CNFallingStone",
+      "map_object": false,
+      "vtable": "d8eba4",
+      "update": "6ce3f0",
+      "state": "4aa9e0",
+      "attack_success": "6ce4b0"
+    },
+    "799": {
+      "path": "passiveobject/mapobject/breakableobject/darkflower.obj",
+      "constructor": "0x60d4d0",
+      "class_name": "CNDarkFlowerDummy",
+      "map_object": false,
+      "vtable": "dacd04",
+      "update": "4aae90",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "803": {
+      "path": "passiveobject/mapobject/breakableobject/underfoot_treasurebox.obj",
+      "constructor": "0x49c150",
+      "class_name": "CNMapObject",
+      "map_object": true,
+      "vtable": "d21404",
+      "update": "61fbc0",
+      "state": "620520",
+      "attack_success": "4aa6d0"
+    },
+    "804": {
+      "path": "passiveobject/mapobject/breakableobject/underfoot_treecross1.obj",
+      "constructor": "0x60c8b0",
+      "class_name": "CNTreeCross",
+      "map_object": false,
+      "vtable": "daa0ec",
+      "update": "633bf0",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "805": {
+      "path": "passiveobject/mapobject/breakableobject/underfoot_treecross2.obj",
+      "constructor": "0x60c8b0",
+      "class_name": "CNTreeCross",
+      "map_object": false,
+      "vtable": "daa0ec",
+      "update": "633bf0",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "815": {
+      "path": "passiveobject/mapobject/breakableobject/shallowkeepcoffin.obj",
+      "constructor": "0x5ee9a0",
+      "class_name": "CNTreasureBox",
+      "map_object": true,
+      "vtable": "d4f474",
+      "update": "61fbc0",
+      "state": "620520",
+      "attack_success": "4aa6d0"
+    },
+    "816": {
+      "path": "passiveobject/mapobject/breakableobject/shallowkeepsphere.obj",
+      "constructor": "0x5eeb00",
+      "class_name": "CNBlueBallBox",
+      "map_object": true,
+      "vtable": "d4f844",
+      "update": "61fbc0",
+      "state": "620520",
+      "attack_success": "4aa6d0"
+    },
+    "825": {
+      "path": "passiveobject/mapobject/obstacle/act4entrancemilestone.obj",
+      "constructor": "0x5edff0",
+      "class_name": "CNRDPooledPassiveObject",
+      "map_object": false,
+      "vtable": "d4cb04",
+      "update": "4aae90",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "826": {
+      "path": "passiveobject/mapobject/breakableobject/underfoot_treasurebox_magma.obj",
+      "constructor": "0x49c150",
+      "class_name": "CNMapObject",
+      "map_object": true,
+      "vtable": "d21404",
+      "update": "61fbc0",
+      "state": "620520",
+      "attack_success": "4aa6d0"
+    },
+    "830": {
+      "path": "passiveobject/mapobject/breakableobject/magmacoffin.obj",
+      "constructor": "0x5ee9a0",
+      "class_name": "CNTreasureBox",
+      "map_object": true,
+      "vtable": "d4f474",
+      "update": "61fbc0",
+      "state": "620520",
+      "attack_success": "4aa6d0"
+    },
+    "831": {
+      "path": "passiveobject/mapobject/breakableobject/magmasphere.obj",
+      "constructor": "0x5eeb00",
+      "class_name": "CNBlueBallBox",
+      "map_object": true,
+      "vtable": "d4f844",
+      "update": "61fbc0",
+      "state": "620520",
+      "attack_success": "4aa6d0"
+    },
+    "843": {
+      "path": "passiveobject/mapobject/breakableobject/underfoot_graytombstone1.obj",
+      "constructor": "0x60c8b0",
+      "class_name": "CNTreeCross",
+      "map_object": false,
+      "vtable": "daa0ec",
+      "update": "633bf0",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "844": {
+      "path": "passiveobject/mapobject/breakableobject/underfoot_graytombstone2.obj",
+      "constructor": "0x49c150",
+      "class_name": "CNMapObject",
+      "map_object": true,
+      "vtable": "d21404",
+      "update": "61fbc0",
+      "state": "620520",
+      "attack_success": "4aa6d0"
+    },
+    "866": {
+      "path": "passiveobject/mapobject/trap/actxnecklessknight.obj",
+      "constructor": "0x60d060",
+      "class_name": "CNHeadlessKnightGhost",
+      "map_object": false,
+      "vtable": "dabea4",
+      "update": "62d0f0",
+      "state": "62d320",
+      "attack_success": "4aa6d0"
+    },
+    "867": {
+      "path": "passiveobject/mapobject/obstacle/act4ufrock1.obj",
+      "constructor": "0x5edff0",
+      "class_name": "CNRDPooledPassiveObject",
+      "map_object": false,
+      "vtable": "d4cb04",
+      "update": "4aae90",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "868": {
+      "path": "passiveobject/mapobject/obstacle/act4ufrock2.obj",
+      "constructor": "0x5edff0",
+      "class_name": "CNRDPooledPassiveObject",
+      "map_object": false,
+      "vtable": "d4cb04",
+      "update": "4aae90",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "869": {
+      "path": "passiveobject/mapobject/obstacle/act4ufrock3.obj",
+      "constructor": "0x5edff0",
+      "class_name": "CNRDPooledPassiveObject",
+      "map_object": false,
+      "vtable": "d4cb04",
+      "update": "4aae90",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "870": {
+      "path": "passiveobject/mapobject/obstacle/act4ufhole1.obj",
+      "constructor": "0x5edff0",
+      "class_name": "CNRDPooledPassiveObject",
+      "map_object": false,
+      "vtable": "d4cb04",
+      "update": "4aae90",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "871": {
+      "path": "passiveobject/mapobject/obstacle/act4ufhole2.obj",
+      "constructor": "0x5edff0",
+      "class_name": "CNRDPooledPassiveObject",
+      "map_object": false,
+      "vtable": "d4cb04",
+      "update": "4aae90",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "872": {
+      "path": "passiveobject/mapobject/obstacle/act4ufhole3.obj",
+      "constructor": "0x5edff0",
+      "class_name": "CNRDPooledPassiveObject",
+      "map_object": false,
+      "vtable": "d4cb04",
+      "update": "4aae90",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "873": {
+      "path": "passiveobject/mapobject/obstacle/act4ufhole4.obj",
+      "constructor": "0x5edff0",
+      "class_name": "CNRDPooledPassiveObject",
+      "map_object": false,
+      "vtable": "d4cb04",
+      "update": "4aae90",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "874": {
+      "path": "passiveobject/mapobject/obstacle/act4ufhole5.obj",
+      "constructor": "0x5edff0",
+      "class_name": "CNRDPooledPassiveObject",
+      "map_object": false,
+      "vtable": "d4cb04",
+      "update": "4aae90",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "875": {
+      "path": "passiveobject/mapobject/obstacle/act4ufhole6.obj",
+      "constructor": "0x5edff0",
+      "class_name": "CNRDPooledPassiveObject",
+      "map_object": false,
+      "vtable": "d4cb04",
+      "update": "4aae90",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "876": {
+      "path": "passiveobject/mapobject/obstacle/act4ufhole7.obj",
+      "constructor": "0x5edff0",
+      "class_name": "CNRDPooledPassiveObject",
+      "map_object": false,
+      "vtable": "d4cb04",
+      "update": "4aae90",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "877": {
+      "path": "passiveobject/mapobject/obstacle/act4ufhole8.obj",
+      "constructor": "0x5edff0",
+      "class_name": "CNRDPooledPassiveObject",
+      "map_object": false,
+      "vtable": "d4cb04",
+      "update": "4aae90",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "878": {
+      "path": "passiveobject/mapobject/obstacle/act4ufhole9.obj",
+      "constructor": "0x5edff0",
+      "class_name": "CNRDPooledPassiveObject",
+      "map_object": false,
+      "vtable": "d4cb04",
+      "update": "4aae90",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "879": {
+      "path": "passiveobject/mapobject/breakableobject/actionbrazier.obj",
+      "constructor": "0x60f3f0",
+      "class_name": "CNLightStick",
+      "map_object": true,
+      "vtable": "db4314",
+      "update": "6394d0",
+      "state": "620520",
+      "attack_success": "4aa6d0"
+    },
+    "880": {
+      "path": "passiveobject/mapobject/breakableobject/actiontorchilght.obj",
+      "constructor": "0x60f3f0",
+      "class_name": "CNLightStick",
+      "map_object": true,
+      "vtable": "db4314",
+      "update": "6394d0",
+      "state": "620520",
+      "attack_success": "4aa6d0"
+    },
+    "881": {
+      "path": "passiveobject/mapobject/trap/actxnecklessknight1.obj",
+      "constructor": "0x60d060",
+      "class_name": "CNHeadlessKnightGhost",
+      "map_object": false,
+      "vtable": "dabea4",
+      "update": "62d0f0",
+      "state": "62d320",
+      "attack_success": "4aa6d0"
+    },
+    "882": {
+      "path": "passiveobject/mapobject/trap/actxnecklessknight2.obj",
+      "constructor": "0x60d060",
+      "class_name": "CNHeadlessKnightGhost",
+      "map_object": false,
+      "vtable": "dabea4",
+      "update": "62d0f0",
+      "state": "62d320",
+      "attack_success": "4aa6d0"
+    },
+    "883": {
+      "path": "passiveobject/mapobject/trap/actxnecklessknight3.obj",
+      "constructor": "0x60d060",
+      "class_name": "CNHeadlessKnightGhost",
+      "map_object": false,
+      "vtable": "dabea4",
+      "update": "62d0f0",
+      "state": "62d320",
+      "attack_success": "4aa6d0"
+    },
+    "939": {
+      "path": "passiveobject/mapobject/obstacle/act4smrock1.obj",
+      "constructor": "0x5edff0",
+      "class_name": "CNRDPooledPassiveObject",
+      "map_object": false,
+      "vtable": "d4cb04",
+      "update": "4aae90",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "940": {
+      "path": "passiveobject/mapobject/obstacle/act4smrock2.obj",
+      "constructor": "0x5edff0",
+      "class_name": "CNRDPooledPassiveObject",
+      "map_object": false,
+      "vtable": "d4cb04",
+      "update": "4aae90",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "941": {
+      "path": "passiveobject/mapobject/obstacle/act4smrock3.obj",
+      "constructor": "0x5edff0",
+      "class_name": "CNRDPooledPassiveObject",
+      "map_object": false,
+      "vtable": "d4cb04",
+      "update": "4aae90",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "942": {
+      "path": "passiveobject/mapobject/obstacle/act4smrock4.obj",
+      "constructor": "0x5edff0",
+      "class_name": "CNRDPooledPassiveObject",
+      "map_object": false,
+      "vtable": "d4cb04",
+      "update": "4aae90",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "943": {
+      "path": "passiveobject/mapobject/obstacle/act4smrock5.obj",
+      "constructor": "0x5edff0",
+      "class_name": "CNRDPooledPassiveObject",
+      "map_object": false,
+      "vtable": "d4cb04",
+      "update": "4aae90",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "265": {
+      "path": "passiveobject/common/earthfire.obj",
+      "constructor": "0x5ef640",
+      "class_name": "CNEarthFire",
+      "map_object": false,
+      "vtable": "d52734",
+      "update": "6b7910",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "266": {
+      "path": "passiveobject/common/earthfirel.obj",
+      "constructor": "0x5ef640",
+      "class_name": "CNEarthFire",
+      "map_object": false,
+      "vtable": "d52734",
+      "update": "6b7910",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "1051": {
+      "path": "passiveobject/mapobject/trap/eyeofobserver/underfoot_eyeofobserver.obj",
+      "constructor": "0x60c4a0",
+      "class_name": "CNActiveObserver",
+      "map_object": false,
+      "vtable": "da9224",
+      "update": "628bd0",
+      "state": "628800",
+      "attack_success": "4aa6d0"
+    },
+    "1056": {
+      "path": "passiveobject/mapobject/trap/swamp/magamalarge.obj",
+      "constructor": "0x60ad50",
+      "class_name": "CNMagmaSwamp",
+      "map_object": true,
+      "vtable": "da2a1c",
+      "update": "632080",
+      "state": "620520",
+      "attack_success": "4aa6d0"
+    },
+    "1062": {
+      "path": "passiveobject/mapobject/trap/underfootgate.obj",
+      "constructor": "0x5ee7c0",
+      "class_name": "CNUnderFootGate",
+      "map_object": true,
+      "vtable": "d4ecd4",
+      "update": "620270",
+      "state": "620520",
+      "attack_success": "61e400"
+    },
+    "1063": {
+      "path": "passiveobject/mapobject/trap/lightningbugghost.obj",
+      "constructor": "0x60d1a0",
+      "class_name": "CNLightningBugGhost",
+      "map_object": false,
+      "vtable": "dac23c",
+      "update": "4aae90",
+      "state": "4aa9e0",
+      "attack_success": "62d540"
+    },
+    "735": {
+      "path": "passiveobject/mapobject/obstacle/magmarock_big.obj",
+      "constructor": "0x5edff0",
+      "class_name": "CNRDPooledPassiveObject",
+      "map_object": false,
+      "vtable": "d4cb04",
+      "update": "4aae90",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "736": {
+      "path": "passiveobject/mapobject/obstacle/magmarock_medium.obj",
+      "constructor": "0x5edff0",
+      "class_name": "CNRDPooledPassiveObject",
+      "map_object": false,
+      "vtable": "d4cb04",
+      "update": "4aae90",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "737": {
+      "path": "passiveobject/mapobject/obstacle/magmarock_small.obj",
+      "constructor": "0x5edff0",
+      "class_name": "CNRDPooledPassiveObject",
+      "map_object": false,
+      "vtable": "d4cb04",
+      "update": "4aae90",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "471": {
+      "path": "passiveobject/mapobject/pathgate/act4/03leftnormal.obj",
+      "constructor": "0x5eebb0",
+      "class_name": "CNPathGate",
+      "map_object": false,
+      "vtable": "d4fc14",
+      "update": "622390",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "472": {
+      "path": "passiveobject/mapobject/pathgate/act4/03leftboss.obj",
+      "constructor": "0x5eebb0",
+      "class_name": "CNPathGate",
+      "map_object": false,
+      "vtable": "d4fc14",
+      "update": "622390",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "473": {
+      "path": "passiveobject/mapobject/pathgate/act4/03leftwall.obj",
+      "constructor": "0x5eebb0",
+      "class_name": "CNPathGate",
+      "map_object": false,
+      "vtable": "d4fc14",
+      "update": "622390",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "474": {
+      "path": "passiveobject/mapobject/pathgate/act4/03rightnormal.obj",
+      "constructor": "0x5eebb0",
+      "class_name": "CNPathGate",
+      "map_object": false,
+      "vtable": "d4fc14",
+      "update": "622390",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "475": {
+      "path": "passiveobject/mapobject/pathgate/act4/03rightboss.obj",
+      "constructor": "0x5eebb0",
+      "class_name": "CNPathGate",
+      "map_object": false,
+      "vtable": "d4fc14",
+      "update": "622390",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "476": {
+      "path": "passiveobject/mapobject/pathgate/act4/03rightwall.obj",
+      "constructor": "0x5eebb0",
+      "class_name": "CNPathGate",
+      "map_object": false,
+      "vtable": "d4fc14",
+      "update": "622390",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "477": {
+      "path": "passiveobject/mapobject/pathgate/act4/03upnormal.obj",
+      "constructor": "0x5eebb0",
+      "class_name": "CNPathGate",
+      "map_object": false,
+      "vtable": "d4fc14",
+      "update": "622390",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "478": {
+      "path": "passiveobject/mapobject/pathgate/act4/03upboss.obj",
+      "constructor": "0x5eebb0",
+      "class_name": "CNPathGate",
+      "map_object": false,
+      "vtable": "d4fc14",
+      "update": "622390",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "479": {
+      "path": "passiveobject/mapobject/pathgate/act4/03downnormal.obj",
+      "constructor": "0x5eebb0",
+      "class_name": "CNPathGate",
+      "map_object": false,
+      "vtable": "d4fc14",
+      "update": "622390",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "480": {
+      "path": "passiveobject/mapobject/pathgate/act4/03downboss.obj",
+      "constructor": "0x5eebb0",
+      "class_name": "CNPathGate",
+      "map_object": false,
+      "vtable": "d4fc14",
+      "update": "622390",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "481": {
+      "path": "passiveobject/mapobject/pathgate/act4/04leftnormal.obj",
+      "constructor": "0x5eebb0",
+      "class_name": "CNPathGate",
+      "map_object": false,
+      "vtable": "d4fc14",
+      "update": "622390",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "482": {
+      "path": "passiveobject/mapobject/pathgate/act4/04leftboss.obj",
+      "constructor": "0x5eebb0",
+      "class_name": "CNPathGate",
+      "map_object": false,
+      "vtable": "d4fc14",
+      "update": "622390",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "483": {
+      "path": "passiveobject/mapobject/pathgate/act4/04leftwall.obj",
+      "constructor": "0x5eebb0",
+      "class_name": "CNPathGate",
+      "map_object": false,
+      "vtable": "d4fc14",
+      "update": "622390",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "484": {
+      "path": "passiveobject/mapobject/pathgate/act4/04rightnormal.obj",
+      "constructor": "0x5eebb0",
+      "class_name": "CNPathGate",
+      "map_object": false,
+      "vtable": "d4fc14",
+      "update": "622390",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "485": {
+      "path": "passiveobject/mapobject/pathgate/act4/04rightboss.obj",
+      "constructor": "0x5eebb0",
+      "class_name": "CNPathGate",
+      "map_object": false,
+      "vtable": "d4fc14",
+      "update": "622390",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "486": {
+      "path": "passiveobject/mapobject/pathgate/act4/04rightwall.obj",
+      "constructor": "0x5eebb0",
+      "class_name": "CNPathGate",
+      "map_object": false,
+      "vtable": "d4fc14",
+      "update": "622390",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "487": {
+      "path": "passiveobject/mapobject/pathgate/act4/04upnormal.obj",
+      "constructor": "0x5eebb0",
+      "class_name": "CNPathGate",
+      "map_object": false,
+      "vtable": "d4fc14",
+      "update": "622390",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "488": {
+      "path": "passiveobject/mapobject/pathgate/act4/04upboss.obj",
+      "constructor": "0x5eebb0",
+      "class_name": "CNPathGate",
+      "map_object": false,
+      "vtable": "d4fc14",
+      "update": "622390",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "489": {
+      "path": "passiveobject/mapobject/pathgate/act4/04downnormal.obj",
+      "constructor": "0x5eebb0",
+      "class_name": "CNPathGate",
+      "map_object": false,
+      "vtable": "d4fc14",
+      "update": "622390",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "490": {
+      "path": "passiveobject/mapobject/pathgate/act4/04downboss.obj",
+      "constructor": "0x5eebb0",
+      "class_name": "CNPathGate",
+      "map_object": false,
+      "vtable": "d4fc14",
+      "update": "622390",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "491": {
+      "path": "passiveobject/mapobject/pathgate/act4/05leftnormal.obj",
+      "constructor": "0x5eebb0",
+      "class_name": "CNPathGate",
+      "map_object": false,
+      "vtable": "d4fc14",
+      "update": "622390",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "492": {
+      "path": "passiveobject/mapobject/pathgate/act4/05leftboss.obj",
+      "constructor": "0x5eebb0",
+      "class_name": "CNPathGate",
+      "map_object": false,
+      "vtable": "d4fc14",
+      "update": "622390",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "493": {
+      "path": "passiveobject/mapobject/pathgate/act4/05leftwall.obj",
+      "constructor": "0x5eebb0",
+      "class_name": "CNPathGate",
+      "map_object": false,
+      "vtable": "d4fc14",
+      "update": "622390",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "494": {
+      "path": "passiveobject/mapobject/pathgate/act4/05rightnormal.obj",
+      "constructor": "0x5eebb0",
+      "class_name": "CNPathGate",
+      "map_object": false,
+      "vtable": "d4fc14",
+      "update": "622390",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "495": {
+      "path": "passiveobject/mapobject/pathgate/act4/05rightboss.obj",
+      "constructor": "0x5eebb0",
+      "class_name": "CNPathGate",
+      "map_object": false,
+      "vtable": "d4fc14",
+      "update": "622390",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "496": {
+      "path": "passiveobject/mapobject/pathgate/act4/05rightwall.obj",
+      "constructor": "0x5eebb0",
+      "class_name": "CNPathGate",
+      "map_object": false,
+      "vtable": "d4fc14",
+      "update": "622390",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "497": {
+      "path": "passiveobject/mapobject/pathgate/act4/05upnormal.obj",
+      "constructor": "0x5eebb0",
+      "class_name": "CNPathGate",
+      "map_object": false,
+      "vtable": "d4fc14",
+      "update": "622390",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "498": {
+      "path": "passiveobject/mapobject/pathgate/act4/05upboss.obj",
+      "constructor": "0x5eebb0",
+      "class_name": "CNPathGate",
+      "map_object": false,
+      "vtable": "d4fc14",
+      "update": "622390",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "499": {
+      "path": "passiveobject/mapobject/pathgate/act4/05downnormal.obj",
+      "constructor": "0x5eebb0",
+      "class_name": "CNPathGate",
+      "map_object": false,
+      "vtable": "d4fc14",
+      "update": "622390",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "500": {
+      "path": "passiveobject/mapobject/pathgate/act4/05downboss.obj",
+      "constructor": "0x5eebb0",
+      "class_name": "CNPathGate",
+      "map_object": false,
+      "vtable": "d4fc14",
+      "update": "622390",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "671": {
+      "path": "passiveobject/mapobject/pathgate/act4/05leftnormal.obj",
+      "constructor": "0x5eebb0",
+      "class_name": "CNPathGate",
+      "map_object": false,
+      "vtable": "d4fc14",
+      "update": "622390",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "672": {
+      "path": "passiveobject/mapobject/pathgate/act4/05leftboss.obj",
+      "constructor": "0x5eebb0",
+      "class_name": "CNPathGate",
+      "map_object": false,
+      "vtable": "d4fc14",
+      "update": "622390",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "673": {
+      "path": "passiveobject/mapobject/pathgate/act4/05leftwall.obj",
+      "constructor": "0x5eebb0",
+      "class_name": "CNPathGate",
+      "map_object": false,
+      "vtable": "d4fc14",
+      "update": "622390",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "674": {
+      "path": "passiveobject/mapobject/pathgate/act4/05rightnormal.obj",
+      "constructor": "0x5eebb0",
+      "class_name": "CNPathGate",
+      "map_object": false,
+      "vtable": "d4fc14",
+      "update": "622390",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "675": {
+      "path": "passiveobject/mapobject/pathgate/act4/05rightboss.obj",
+      "constructor": "0x5eebb0",
+      "class_name": "CNPathGate",
+      "map_object": false,
+      "vtable": "d4fc14",
+      "update": "622390",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "676": {
+      "path": "passiveobject/mapobject/pathgate/act4/05rightwall.obj",
+      "constructor": "0x5eebb0",
+      "class_name": "CNPathGate",
+      "map_object": false,
+      "vtable": "d4fc14",
+      "update": "622390",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "677": {
+      "path": "passiveobject/mapobject/pathgate/act4/05upnormal.obj",
+      "constructor": "0x5eebb0",
+      "class_name": "CNPathGate",
+      "map_object": false,
+      "vtable": "d4fc14",
+      "update": "622390",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "678": {
+      "path": "passiveobject/mapobject/pathgate/act4/05upboss.obj",
+      "constructor": "0x5eebb0",
+      "class_name": "CNPathGate",
+      "map_object": false,
+      "vtable": "d4fc14",
+      "update": "622390",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "679": {
+      "path": "passiveobject/mapobject/pathgate/act4/05downnormal.obj",
+      "constructor": "0x5eebb0",
+      "class_name": "CNPathGate",
+      "map_object": false,
+      "vtable": "d4fc14",
+      "update": "622390",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "680": {
+      "path": "passiveobject/mapobject/pathgate/act4/05downboss.obj",
+      "constructor": "0x5eebb0",
+      "class_name": "CNPathGate",
+      "map_object": false,
+      "vtable": "d4fc14",
+      "update": "622390",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "21015": {
+      "path": "passiveobject/character/fighter/throwweb.obj",
+      "constructor": "0x5f4e20",
+      "class_name": "CNThrowWeb",
+      "map_object": false,
+      "vtable": "d6482c",
+      "update": "6091f0",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "30110": {
+      "path": "passiveobject/character/fighter/throwweb.obj",
+      "constructor": "0x605d80",
+      "class_name": "CNThrowWeb_ByMonster",
+      "map_object": false,
+      "vtable": "d8e80c",
+      "update": "6091f0",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "30310": {
+      "path": "passiveobject/monster/soldier/trackingicewave.obj",
+      "constructor": "0x5f1630",
+      "class_name": "CNTrackingIceWave",
+      "map_object": false,
+      "vtable": "d59374",
+      "update": "6bf8a0",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "30311": {
+      "path": "passiveobject/monster/soldier/thunderbolt.obj",
+      "constructor": "0x5ef040/3",
+      "class_name": "CNThunderBolt",
+      "map_object": false,
+      "vtable": "d50e0c",
+      "update": "6bf380",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "30312": {
+      "path": "passiveobject/monster/soldier/earthquake.obj",
+      "constructor": "0x5f0a50",
+      "class_name": "CNTemporaryHit",
+      "map_object": false,
+      "vtable": "d56f7c",
+      "update": "4aae90",
+      "state": "4aa9e0",
+      "attack_success": "6be880"
+    },
+    "30320": {
+      "path": "passiveobject/monster/magma/helasfireexplosion.obj",
+      "constructor": "0x5eedc0",
+      "class_name": "CNFireExplosion",
+      "map_object": false,
+      "vtable": "d50344",
+      "update": "6b8940",
+      "state": "4aa9e0",
+      "attack_success": "6b86d0"
+    },
+    "30321": {
+      "path": "passiveobject/monster/magma/olreksfirerock.obj",
+      "constructor": "0x5f07b0",
+      "class_name": "CNRedRock",
+      "map_object": false,
+      "vtable": "d564b4",
+      "update": "6bb920",
+      "state": "4aa9e0",
+      "attack_success": "6bba40"
+    },
+    "30322": {
+      "path": "passiveobject/monster/magma/olreksredoil.obj",
+      "constructor": "0x60aa60",
+      "class_name": "CNOlreksExplosiveOil",
+      "map_object": false,
+      "vtable": "da1b3c",
+      "update": "6b82e0",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "30323": {
+      "path": "passiveobject/monster/magma/olreksredoilflask.obj",
+      "constructor": "0x5f0580",
+      "class_name": "CNCreateOnDestroyObject",
+      "map_object": false,
+      "vtable": "d559ec",
+      "update": "4aae90",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "30389": {
+      "path": "passiveobject/monster/skeleton/fallingstonespark.obj",
+      "constructor": "0x606080",
+      "class_name": "CNFallingStoneSpark",
+      "map_object": false,
+      "vtable": "d8ef3c",
+      "update": "6ce820",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "30398": {
+      "path": "passiveobject/monster/gatekeeper/gatekeeper2.obj",
+      "constructor": "0x606750",
+      "class_name": "CNGateKeeper",
+      "map_object": false,
+      "vtable": "d90864",
+      "update": "61d410",
+      "state": "61d290",
+      "attack_success": "4aa6d0"
+    },
+    "30507": {
+      "path": "passiveobject/monster/cosmofiend/sealedgateofhelldungeon1.obj",
+      "constructor": "0x607020",
+      "class_name": "CNSealedGateOfHellDungeon",
+      "map_object": true,
+      "vtable": "d92c7c",
+      "update": "6c4fa0",
+      "state": "620520",
+      "attack_success": "4aa6d0"
+    },
+    "30519": {
+      "path": "passiveobject/monster/cosmofiend/sealedgateofhelldungeon3.obj",
+      "constructor": "0x607020",
+      "class_name": "CNSealedGateOfHellDungeon",
+      "map_object": true,
+      "vtable": "d92c7c",
+      "update": "6c4fa0",
+      "state": "620520",
+      "attack_success": "4aa6d0"
+    },
+    "30539": {
+      "path": "passiveobject/monster/darkelf/arrow.obj",
+      "constructor": "0x5f1d30",
+      "class_name": "CNDarkElfGuardArrow",
+      "map_object": false,
+      "vtable": "d5ad64",
+      "update": "6c7570",
+      "state": "4aa9e0",
+      "attack_success": "6c7560"
+    },
+    "30540": {
+      "path": "passiveobject/monster/skeleton/headlesshead.obj",
+      "constructor": "0x5f1ef0",
+      "class_name": "CNHeadlessSkeletonHead",
+      "map_object": false,
+      "vtable": "d5b494",
+      "update": "6ca6d0",
+      "state": "4aa9e0",
+      "attack_success": "6ca6c0"
+    },
+    "30543": {
+      "path": "passiveobject/monster/headlessknight/horse.obj",
+      "constructor": "0x5edff0",
+      "class_name": "CNRDPooledPassiveObject",
+      "map_object": false,
+      "vtable": "d4cb04",
+      "update": "4aae90",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "30570": {
+      "path": "passiveobject/monster/darkelf/spirithunterarrow.obj",
+      "constructor": "0x5f1e10",
+      "class_name": "CNDarkElfSpiritHunterArrow",
+      "map_object": false,
+      "vtable": "d5b0fc",
+      "update": "6c7770",
+      "state": "4aa9e0",
+      "attack_success": "6c76f0"
+    },
+    "30571": {
+      "path": "passiveobject/monster/darkelf/spirithunterboomerang.obj",
+      "constructor": "0x5f02d0",
+      "class_name": "CNBoomerang",
+      "map_object": false,
+      "vtable": "d54b8c",
+      "update": "6d2320",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "40002": {
+      "path": "passiveobject/common/fireexplosion.obj",
+      "constructor": "0x5eedc0",
+      "class_name": "CNFireExplosion",
+      "map_object": false,
+      "vtable": "d50344",
+      "update": "6b8940",
+      "state": "4aa9e0",
+      "attack_success": "6b86d0"
+    },
+    "40003": {
+      "path": "passiveobject/common/earthfire.obj",
+      "constructor": "0x5ef640",
+      "class_name": "CNEarthFire",
+      "map_object": false,
+      "vtable": "d52734",
+      "update": "6b7910",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "40006": {
+      "path": "passiveobject/common/earthfirel.obj",
+      "constructor": "0x5ef640",
+      "class_name": "CNEarthFire",
+      "map_object": false,
+      "vtable": "d52734",
+      "update": "6b7910",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "40008": {
+      "path": "passiveobject/common/largeexp.obj",
+      "constructor": "0x5ef810/1",
+      "class_name": "CNShootingStarExp",
+      "map_object": false,
+      "vtable": "d52e64",
+      "update": "6bbf60",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    },
+    "42003": {
+      "path": "passiveobject/common/commonmagicalwaterdamage.obj",
+      "constructor": "0x5f0a50",
+      "class_name": "CNTemporaryHit",
+      "map_object": false,
+      "vtable": "d56f7c",
+      "update": "4aae90",
+      "state": "4aa9e0",
+      "attack_success": "6be880"
+    },
+    "42004": {
+      "path": "passiveobject/common/commonmagicalfiredamage.obj",
+      "constructor": "0x5f0a50",
+      "class_name": "CNTemporaryHit",
+      "map_object": false,
+      "vtable": "d56f7c",
+      "update": "4aae90",
+      "state": "4aa9e0",
+      "attack_success": "6be880"
+    },
+    "42005": {
+      "path": "passiveobject/common/commonmagicaldarkdamage.obj",
+      "constructor": "0x5f0a50",
+      "class_name": "CNTemporaryHit",
+      "map_object": false,
+      "vtable": "d56f7c",
+      "update": "4aae90",
+      "state": "4aa9e0",
+      "attack_success": "6be880"
+    },
+    "42006": {
+      "path": "passiveobject/common/commonmagicallightdamage.obj",
+      "constructor": "0x5f0a50",
+      "class_name": "CNTemporaryHit",
+      "map_object": false,
+      "vtable": "d56f7c",
+      "update": "4aae90",
+      "state": "4aa9e0",
+      "attack_success": "6be880"
+    },
+    "48011": {
+      "path": "passiveobject/common/commonmagicalnonedamage.obj",
+      "constructor": "0x5f0a50",
+      "class_name": "CNTemporaryHit",
+      "map_object": false,
+      "vtable": "d56f7c",
+      "update": "4aae90",
+      "state": "4aa9e0",
+      "attack_success": "6be880"
+    },
+    "50590": {
+      "path": "passiveobject/throwitem/flybombsub.obj",
+      "constructor": "0x5f0670",
+      "class_name": "CNFlyBombSub",
+      "map_object": false,
+      "vtable": "d55d84",
+      "update": "6091f0",
+      "state": "4aa9e0",
+      "attack_success": "4aa6d0"
+    }
+  },
+  "scope": "原版工厂执行、RTTI 和回调指针；不等同于原版战斗回放或当前项目实现覆盖率"
+}

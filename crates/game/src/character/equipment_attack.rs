@@ -76,6 +76,7 @@ impl super::runtime::CharacterRuntime {
 impl super::runtime_resources::CharacterResources {
     /// 过期对象不再参与后续 ATK 安装和装备层绘制，已安装的副本保持原值。
     pub fn advance_enchantments(&mut self, now: i32) {
+        self.weapon_colors.retain(|e|e.active(now));
         self.enchantments
             .retain(|e| now.wrapping_sub(e.start) < e.duration);
     }

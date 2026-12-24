@@ -57,6 +57,19 @@ pub const CIRCLE: [&str; 3] = [
     "common/commoneffect/animation/summoncirclefront.ani",
 ];
 
+/// 6BD9DF 的三层法阵共用创建时刻，来源可以是装备或动作中的活动对象。
+pub(crate) fn circle_layers(pvf: &Archive, now: i32) -> Result<Vec<(&'static str, CNRDAnimation)>> {
+    CIRCLE.into_iter().map(|path| {
+        let ani = Animation::parse_for_playback(&pvf.read(path)?)?;
+        Ok((path, CNRDAnimation::new(AnimationClip::from_animation(&ani)?.into(), now)?))
+    }).collect()
+}
+
+/// 6BE1D5 以中层到达第九帧为准，跳过该帧也须交付。
+pub(crate) fn circle_ready(middle: &CNRDAnimation) -> bool {
+    middle.finished || middle.frame.is_some_and(|f| f >= 9)
+}
+
 pub struct SummonRequest {
     pub owner: [u16; 2],
     pub target: [i32; 3],
@@ -103,12 +116,11 @@ impl Summons {
             AnimationClip::from_animation(&Animation::parse_for_playback(&pvf.read(path)?)?)
         };
         let clip = load(&document.waiting)?.into();
-        let mut circle = Vec::new();
-        if req.kind == Kind::Monster && circle_effect {
-            for path in CIRCLE {
-                circle.push((path, CNRDAnimation::new(load(path)?.into(), now)?));
-            }
-        }
+        let circle = if req.kind == Kind::Monster && circle_effect {
+            circle_layers(pvf, now)?
+        } else {
+            Vec::new()
+        };
         self.1 = self.1.wrapping_add(1);
         let mut summon = Summon {
             equipment: false,
@@ -209,7 +221,7 @@ impl Summon {
             }
             if !self.circle.is_empty() {
                 let middle = &self.circle.get(1).context("missing summon circle")?.1;
-                if !middle.finished && middle.frame.is_none_or(|f| f < 9) {
+                if !circle_ready(middle) {
                     return Ok(());
                 }
             }
@@ -249,7 +261,7 @@ impl Summon {
         motion: &str,
         index: usize,
     ) -> Result<Option<(String, std::sync::Arc<AnimationClip>)>> {
-        use dnf_pvf::{action::ActionDocument, passive_object::relative};
+        use dnf_pvf::{passive_object::relative};
         let slot = |tag: &str| {
             self.document
                 .fields
@@ -261,7 +273,7 @@ impl Summon {
         };
         let path = if let Some(act) = slot(action) {
             let owner = relative(&self.document.path, act)?;
-            let doc = ActionDocument::parse_for_playback(&pvf.read(&owner)?)?;
+            let doc = crate::action::playback_document(&pvf.read(&owner)?)?;
             let Some(name) = doc.base_animation().filter(|s| !s.is_empty()) else {
                 return Ok(None);
             };

@@ -99,7 +99,7 @@ impl CharacterRuntime {
     /// 4C8AD0 本机每第三次输入同时派发本地事件及 UDPPACKET_INPUT_SHAKE。
     pub(crate) fn input_shake(&mut self) {
         let states = &mut self.resources.statuses;
-        if !self.controlling || !states.immobilized() {
+        if !self.controlling || !states.accepts_shake() {
             return;
         }
         states.shake_inputs = (states.shake_inputs + 1) % 3;
@@ -140,20 +140,29 @@ impl CharacterRuntime {
                     motions.set_paused(true, self.resources.now_ms)?;
                 }
             } else {
+                let mut direction = self.resources.statuses.shake_right;
+                self.physics.axes[0].position = self.shake_position(self.position()[0], &mut direction, map, objects) as f32;
+                self.resources.statuses.shake_right = direction;
+            }
+        }
+        Ok(())
+    }
+
+    /// 4BC0A0 由冰冻、石化及 6C9F46 的触手拘束共用。不能穿过房间边界。
+    pub(crate) fn shake_position(&self, x:i32, direction:&mut bool, map:Option<&CNRDMap>,objects:&[PassiveObjectCollision]) -> i32 {
+        if self.action.state != CharacterState::Down { return x; }
                 for _ in 0..2 {
                     let mut footprint = self.collision_footprint();
-                    let right = &mut self.resources.statuses.shake_right;
+                    let right = &mut *direction;
+                    footprint.position[0] = x;
                     footprint.position[0] += if *right { 1 } else { -1 };
                     *right = !*right;
                     if map.is_none_or(|m| {
                         m.can_place_character(&footprint, self.floating_height, objects)
                     }) {
-                        self.physics.axes[0].position = footprint.position[0] as f32;
-                        break;
+                        return footprint.position[0];
                     }
                 }
-            }
-        }
-        Ok(())
+        x
     }
 }

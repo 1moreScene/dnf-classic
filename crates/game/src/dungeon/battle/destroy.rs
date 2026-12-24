@@ -1,0 +1,210 @@
+//! AECE83 → 50B870。地图怪物报告原 42 并等待 38，席位召唤走原 17；不按怪物编号区分。
+use super::*;
+use crate::action::{Candidate, Command, Key, Kind, Program, Subject};
+use dnf_protocol::peer::BehaviorPacket;
+
+/// 频道没有 ACT 帧和变量，只检查本房原脚本能否声明该目标的销毁，不伪造实时触发结果。
+pub fn declared_destruction(
+    pvf: &Archive,
+    sources: &[MapMonster],
+    target: &MapMonster,
+) -> Result<bool> {
+    let paths = Doc::paths(pvf)?;
+    let candidate = |m: &MapMonster| Candidate {
+        key: Key::Monster([MONSTER as u16, m.monster_unique_id]),
+        network: Some([MONSTER as u16, m.monster_unique_id]),
+        kind: Kind::Monster(m.monster_index.into()),
+        team: Some(100),
+        position: [0; 3],
+        right: true,
+        level: m.monster_level.into(),
+        hp: None,
+        max: None,
+        mp: None,
+        alive: true,
+        confused: false,
+        master: None,
+        ai_target: None,
+        attack: None,
+        velocity: None,
+    };
+    let scene = sources
+        .iter()
+        .filter(|m| !m.is_apc())
+        .map(candidate)
+        .collect::<Vec<_>>();
+    let target = candidate(target).key;
+    let mut cache = BTreeMap::new();
+    for source in sources.iter().filter(|m| !m.is_apc()) {
+        if !cache.contains_key(&source.monster_index) {
+            let (owner, doc) = Doc::load(pvf, &paths, source.monster_index)?;
+            let proc_path = doc.resource(&owner, "[proc action]", 0)?;
+            let mut pending = doc
+                .0
+                .iter()
+                .flat_map(|d| &d.values)
+                .filter(|v| v.to_ascii_lowercase().ends_with(".act"))
+                .map(|v| relative(&owner, v))
+                .collect::<Result<Vec<_>>>()?;
+            let mut seen = std::collections::BTreeSet::new();
+            let mut programs = vec![];
+            while let Some(path) = pending.pop() {
+                if !seen.insert(path.clone()) || pvf.find(&path).is_err() {
+                    continue;
+                }
+                let doc = crate::action::playback_document(&pvf.read(&path)?)?;
+                if let Some(base) = doc.base_animation().filter(|s| !s.is_empty())
+                    && crate::passive_object::ResourceCheck::default()
+                        .animation(pvf, &relative(&path, base)?)?
+                        .is_none()
+                {
+                    continue;
+                }
+                for d in doc.behaviors.iter().flatten() {
+                    for name in &d.values {
+                        if name.to_ascii_lowercase().ends_with(".act") {
+                            pending.push(relative(&path, name)?);
+                        }
+                    }
+                }
+                programs.push(if proc_path.is_some() {
+                    Program::compile_for_proc(&doc)?
+                } else {
+                    Program::compile_for_playback(&doc)?
+                });
+            }
+            cache.insert(source.monster_index, programs);
+        }
+        if cache[&source.monster_index]
+            .iter()
+            .any(|p| p.permits_destruction(candidate(source), &scene, target))
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+impl Monster {
+    /// AED173 → 507180 → 4C3A30 直接赋值，不产生 ON DAMAGE；零生命沿普通死亡时钟退场。
+    pub(super) fn assign_act_hp(&mut self, value: i32, now: i32) -> Result<()> {
+        if self.hp <= 0 || self.acknowledged {
+            return Ok(());
+        }
+        let value = self.requested_hp(value.clamp(0, self.max_hp().max(0)), now)?;
+        if value == 0 {
+            self.last = Some(now);
+            self.die()?;
+            if self.is_map_monster() {
+                self.killer = Some(self.control.attacker.unwrap_or(u16::MAX));
+            }
+        } else {
+            self.hp = value;
+        }
+        Ok(())
+    }
+    /// 50B9C2 只由目标控制者提交 42。沿用最近有效击杀归属；无攻击者保持 FFFF。
+    pub(super) fn request_act_destroy(&mut self, now: i32) -> Result<()> {
+        if self.hp <= 0 || self.acknowledged {
+            return Ok(());
+        }
+        self.act_destroyed = true;
+        self.last = Some(now);
+        self.die()?;
+        if self.is_map_monster() {
+            self.killer = Some(self.control.attacker.unwrap_or(u16::MAX));
+        }
+        Ok(())
+    }
+}
+
+impl Battle {
+    /// 33 保存原攻击槽，05 可以先抵达。按原槽行为验证，不能在倒地动作中查找旧攻击行为。
+    pub(super) fn receive_act_destruction(
+        &mut self,
+        sender: u16,
+        p: &BehaviorPacket,
+        _now: i32,
+    ) -> Result<bool> {
+        if sender == self.local_actor()
+            || !self.roster.members.contains(&Some(sender))
+            || p.action[0] != 9
+        {
+            return Ok(false);
+        }
+        let scene = self
+            .monsters
+            .iter()
+            .map(Monster::instance_candidate)
+            .collect::<Vec<_>>();
+        let Some(source) = self
+            .monsters
+            .iter()
+            .find(|m| m.identity() == p.source && m.master() == Some(sender))
+        else {
+            return Ok(false);
+        };
+        let Some(slot) = source.data.attack_slot(p.action[1].into()) else {
+            return Ok(false);
+        };
+        let Some(program) = source.data.skills[slot].motion.movement.as_deref() else {
+            return Ok(false);
+        };
+        let Some(keys) = p
+            .targets
+            .iter()
+            .map(|id| scene.iter().find(|c| c.network == Some(*id)).map(|c| c.key))
+            .collect::<Option<Vec<_>>>()
+        else {
+            return Ok(false);
+        };
+        let me = source.instance_candidate();
+        let subject = Subject {
+            me,
+            objects: &scene,
+            master: me.master,
+            frame: -1,
+            hit: None,
+            attacker: None,
+            removed: None,
+        };
+        if !program.destroys(p.behavior.into())
+            || !crate::action::State::new(program, 0).accepts_targets(
+                program,
+                p.trigger.into(),
+                p.behavior.into(),
+                &subject,
+                &keys,
+            )
+        {
+            return Ok(false);
+        }
+        let targets = scene
+            .iter()
+            .filter(|c| p.targets.contains(&c.network.unwrap()))
+            .copied()
+            .collect::<Vec<_>>();
+        let source_index = self
+            .monsters
+            .iter()
+            .position(|m| m.identity() == p.source)
+            .unwrap();
+        let mut accepted = false;
+        for target in targets {
+            let m = self
+                .monsters
+                .iter_mut()
+                .find(|m| Some(m.identity()) == target.network)
+                .unwrap();
+            if !m.act_destroyed {
+                m.act_destroyed = true;
+                accepted = true;
+                self.monsters[source_index]
+                    .objects
+                    .directed
+                    .push((me, target, Command::Destroy));
+            }
+        }
+        Ok(accepted)
+    }
+}

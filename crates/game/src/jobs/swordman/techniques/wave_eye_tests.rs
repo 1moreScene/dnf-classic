@@ -381,7 +381,7 @@ fn reflect_guard_bead_peer() -> Result<()> {
                     for bead in [&mut *o, &mut *r] {
                         let b =
                             crate::collision::CollisionBox::from_bounds([780, 200, 65, 15, 12, 15]);
-                        bead.contact_effect(b, [780, 200, 0], now)?;
+                        bead.contact_effect(b,crate::passive_object::ContactTarget{position:[780,200,0],height:0,identity:None},now)?;
                     }
                 }
             }

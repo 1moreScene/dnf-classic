@@ -935,6 +935,7 @@ impl CharacterFlow {
         assets.mount("appearance-resources.json")?;
         assets.mount("job-resources.json")?;
         assets.mount("initial-skill-resources.json")?;
+        assets.mount("dungeon-noirpera-apc-resources.json")?;
         assets.mount_swordman()?;
         assets.mount("throw-resources.json")?;
         assets.mount("common-skill-resources.json")?;

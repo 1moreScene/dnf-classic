@@ -55,7 +55,7 @@ fn selectors(pvf: &Archive) -> Result<Value> {
     };
     let dispatch =
         |doc: &ActionDocument, objects: &[Candidate], event: Event| -> Result<Vec<Command>> {
-            let program = Program::compile(doc)?;
+            let program = Program::compile_for_playback(doc)?;
             let s = Subject {
                 me,
                 objects,
@@ -75,8 +75,20 @@ fn selectors(pvf: &Archive) -> Result<Value> {
             ))
         };
     let path = "passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/namgyu_purple/action/09_tile.act";
-    let doc = ActionDocument::parse(&pvf.read(path)?)?;
+    let raw = pvf.read(path)?;
+    let actual = dnf_game::action::playback_document(&raw)?;
     let mut group = vec![member(2, 60)];
+    // 原档两组都在 CHECK TIME 终止。第三组第零帧仍可创建物件。
+    ensure!(Program::compile(&ActionDocument::parse(&raw)?).is_err());
+    ensure!(dispatch(&actual, &group, Event::Tick)?.is_empty());
+    ensure!(dispatch(&actual, &group, Event::Frame(0))?.iter()
+        .any(|cmd| matches!(cmd, Command::Create(v) if v.index == 9716)));
+    // 独立验证两段 WHICH 的距离、人数和回退行为。此处仅构造选择器用例。
+    let mut doc = ActionDocument::parse(&raw)?;
+    for row in &mut doc.triggers {
+        row.retain(|d| d.tag != "[CHECK TIME]");
+    }
+    Program::compile(&doc)?;
     let empty = dispatch(&doc, &group, Event::Tick)?;
     ensure!(
         empty

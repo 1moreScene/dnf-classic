@@ -58,7 +58,8 @@ pub(super) struct RoomCombat {
     pub(super) battle: Battle,
     pub(super) apc_views:Vec<crate::actor_view::ActorView>,
     pub(super) gauge: Option<super::gauge::MonsterGauge>,
-    overhead_names: BTreeMap<[u16; 2], monster_name::OverheadName>,
+    pub(super) monster_balloons:BTreeMap<[u16;2],crate::game_ui::MessageBalloon>,
+    overhead_names: monster_name::OverheadNames,
     pub(super) deaths: DeathScene,
     pub(super) finale: finale::Finale,
     boss_checks: BTreeSet<u16>,
@@ -170,8 +171,8 @@ impl RoomCombat {
                 .battle
                 .monsters
                 .iter()
-                .any(|m| m.is_map_monster() && m.hostile && m.info.monster_type == 3)
-            && !self.battle.apcs.iter().any(|a|a.hostile()&&a.info.monster_type==8)
+                .any(|m| m.is_map_monster() && m.hostile && dnf_game::combat::is_boss(m.info.monster_type))
+            && !self.battle.apcs.iter().any(|a|a.hostile()&&dnf_game::combat::is_boss(a.info.monster_type))
             && let Some(dest) = gate.filter(|g| !self.drop_in_gate(g)).and_then(|g| {
                 let key = match g.direction {
                     Direction::Left => LogicalKey::Left,
@@ -251,6 +252,7 @@ impl RoomCombat {
         assets.mount("mastery-resources.json")?;
         assets.mount("illusion-resources.json")?;
         assets.mount("hundredsword-resources.json")?;
+        assets.mount("reflectguard-resources.json")?;
         assets.mount("dungeon-monster-actions-resources.json")?;
         assets.mount("dungeon-monster-objects-resources.json")?;
         assets.mount("dungeon-monster-equipment-resources.json")?;
@@ -269,14 +271,10 @@ impl RoomCombat {
         }else{None};
         let mut battle=Battle::load_with_equipment(&assets.pvf,catalog,room,reuse,now,equipment.as_deref())?;
         let apc_views = battle.apcs.iter_mut().map(|a| prepare_apc(assets, a)).collect::<Result<_>>()?;
-        // 503FB5 读取实例类型，房间位置和怪物模板均不决定是否显示领主名。
-        let mut overhead_names = BTreeMap::new();
-        for m in battle.monsters.iter().filter(|m| m.info.monster_type == 3) {
-            overhead_names.insert(m.identity(), monster_name::OverheadName::load(assets, m)?);
-        }
         Ok(Self {
             pending_damage: vec![],
-            overhead_names,
+            overhead_names: Default::default(),
+            monster_balloons:BTreeMap::new(),
             gauge: None,
             finale: Default::default(),
             boss_checks: Default::default(),
@@ -299,19 +297,34 @@ impl RoomCombat {
             claimed: false,
         })
     }
-    /// 计算脚底深度，投射物使用自身当前位置。
-    pub(super) fn add_depths(&self, ys: &mut Vec<i32>) -> Vec<&Drop> {
-        ys.extend(self.battle.monsters.iter().map(|m| m.position()[1]));
-        ys.extend(
-            self.battle
-                .monsters
-                .iter()
-                .flat_map(|m| &m.objects.instances)
-                .map(|o| o.position()[1]),
-        );
-        ys.extend(self.battle.apcs.iter().map(|a|a.player.runtime.position()[1]));
-        let ground: Vec<_> = self.ground.values().collect();
-        ys.extend(ground.iter().map(|d| d.position[1]));
+    /// 51F090 的引用身份与脚底深度在同一次遍历中登记，拾取后仍按房间掉落编号识别剩余物品。
+    pub(super) fn add_depths(
+        &self,
+        ys: &mut Vec<i32>,
+        keys: &mut Vec<Option<crate::town::DrawKey>>,
+    ) -> Vec<&Drop> {
+        use crate::town::DrawKey;
+        let mut add = |y, key| {
+            ys.push(y);
+            keys.push(key);
+        };
+        for m in &self.battle.monsters {
+            add(m.position()[1], Some(DrawKey::network(m.identity())));
+        }
+        for o in self.battle.monsters.iter().flat_map(|m| &m.objects.instances) {
+            add(o.drawing_y(), o.network_identity().map(DrawKey::network));
+        }
+        for a in &self.battle.apcs {
+            add(a.player.runtime.position()[1], Some(DrawKey::network(a.identity())));
+        }
+        for circle in self.battle.monster_circles().iter() {
+            add(circle.position[1], None);
+        }
+        let mut ground = Vec::with_capacity(self.ground.len());
+        for (&uid, drop) in &self.ground {
+            add(drop.position[1], Some(DrawKey::Drop(uid)));
+            ground.push(drop);
+        }
         ground
     }
     /// 复用游戏帧时钟，主体、装备和投掷对象都由同一张地图投影。
@@ -322,93 +335,80 @@ impl RoomCombat {
         world: &MapScene,
         font: &mut crate::font::Font,
         index: usize,
+        local_team: u16,
     ) -> Result<()> {
-        let mut draw = |equipment: Option<(&str, [u32; 2])>,
-                        name: String,
-                        path: &str,
-                        pos,
-                        right: bool,
-                        clock: &dnf_game::animation::CNRDAnimation,
-                        alpha: u8|
-         -> Result<usize> {
-            let varied;
-            let path = if let Some((body, variation)) = equipment {
-                // 4DBD90 在装配时只复制双方共有的帧延迟。
-                varied = assets.varied_animation(path, variation, body)?;
-                &varied
-            } else {
-                path
-            };
+        // 独立动画不属于穿戴层，不能重复参与主体叠画。
+        let draw = |scene: &mut Scene, assets: &mut Assets, name: String, path: &str, pos,
+                    right: bool, clock: &dnf_game::animation::CNRDAnimation, alpha: u8| -> Result<()> {
             let screen = world.screen_position(pos, Layer::Normal);
             let id = scene.add_control(
-                Control::new(
-                    name,
-                    screen,
-                    Parameters::Animation {
-                        path: path.to_owned(),
-                    },
-                )?,
+                Control::new(name, screen, Parameters::Animation { path: path.to_owned() })?,
                 assets,
             )?;
             scene.set_alpha(id, alpha)?;
-            let color = self.battle.monsters.get(index).and_then(|m| {
-                if std::ptr::eq(clock, &m.animation) {
-                    m.action_color()
-                } else {
-                    m.attached_color(clock).map(|rgba| (rgba, 1.))
-                }
-            });
-            scene.states[id.index()].animation_color = color.map(|v| v.0);
-            // 帧数不同的部件按动作时间定位，避免把主体的帧号直接用在较短的 ANI 上。
-            let mut layer;
-            let clock = if equipment.is_some()
-                && assets.animation(path)?.frames.len() != clock.clip.frames.len()
-            {
-                layer = dnf_game::animation::CNRDAnimation::new(assets.game_animation(path)?, 0)?;
-                layer.set_speed(clock.speed_percent)?;
-                layer.advance(clock.frame_start_ms.wrapping_add(clock.frame_elapsed_ms()).max(0))?;
-                &layer
-            } else {
-                clock
-            };
-            scene.sync_game_animation(id, clock, !right, color.map_or(1., |v| v.1))?;
-            Ok(id.index())
+            scene.states[id.index()].animation_color = self.battle.monsters.get(index)
+                .and_then(|m| m.attached_color(clock));
+            scene.sync_game_animation(id, clock, !right, 1.)
         };
         if let Some(m) = self.battle.monsters.get(index) {
             if m.visible() {
+                let [owner, uid] = m.identity();
+                let body = m.body_layer();
+                let layers = m.layers();
+                let color = m.action_color();
+                let body_tint = m.frenzy_color();
+                let scale = m.motion_scale() * color.map_or(1., |v| v.1);
+                // AD8760 的末参为零，按负层、主体、非负层重画当前外观。只给常规绘制登记影子和霸体。
+                let appearance = |scene: &mut Scene, assets: &mut Assets, name: &str, pos, alpha,
+                                  tint: Option<[u8; 4]>| -> Result<usize> {
+                    let first = scene.states.len();
+                    let screen = world.screen_position(pos, Layer::Normal);
+                    for (n, path) in layers.iter().enumerate() {
+                        let path = if n == body {
+                            path.clone()
+                        } else {
+                            // 4DBD90 在装配时只复制双方共有的帧延迟。
+                            assets.varied_animation(path, m.layer_variation(n).unwrap_or_default(), &layers[body])?
+                        };
+                        let id = scene.add_control(
+                            Control::new(format!("{name}-{n}"), screen, Parameters::Animation { path })?,
+                            assets,
+                        )?;
+                        scene.set_alpha(id, alpha)?;
+                        let state = &mut scene.states[id.index()];
+                        state.animation_color = tint.or(if n == body { body_tint } else { None })
+                            .or_else(|| color.map(|v| v.0));
+                        if n == body {
+                            scene.sync_game_animation(id, &m.animation, !m.right, scale)?;
+                        } else {
+                            // AD8030 短附层的空帧只跳过本层，卸装的部件也不能在叠画中重新出现。
+                            state.visible = m.layer_enabled(n);
+                            scene.sync_game_layer(id, &m.animation, !m.right, scale)?;
+                        }
+                    }
+                    Ok(first)
+                };
                 // 7AD5E3 登记的临时 ACT 独立于入场主体，共用地图投影和动画绘制。
                 if let Some((right, layers)) = m.entrance_layers() {
-                    let [owner, id] = m.identity();
                     for (n, (layer, [dx, dy])) in layers.enumerate() {
                         let mut pos = m.position();
                         pos[0] += if right { dx } else { -dx };
                         pos[1] += dy;
-                        draw(None, format!("mob-entry-{owner}-{id}-{n}"), &layer.path,
+                        draw(scene, assets, format!("mob-entry-{owner}-{uid}-{n}"), &layer.path,
                              pos, right, &layer.clock, m.alpha())?;
                     }
                 }
                 let mut first = None;
+                for (n, (position, alpha)) in m.knight_traces().into_iter().enumerate() {
+                    appearance(scene, assets, &format!("mob-trace-{uid}-{n}"), position, alpha, None)?;
+                }
                 for back in [true, false] {
                     if !back {
-                        let body = m.body_layer();
-                        for (n, path) in m.layers().iter().enumerate() {
-                            let equipment = (n != body).then(|| {
-                                (m.layers()[body].as_str(), m.layer_variation(n).unwrap_or_default())
-                            });
-                            let id = draw(
-                                equipment,
-                                format!("mob-{}-{}-{n}", m.identity()[0], m.identity()[1]),
-                                path,
-                                m.position(),
-                                m.right,
-                                &m.animation,
-                                m.alpha(),
-                            )?;
-                            first.get_or_insert(id);
-                        }
+                        first = Some(appearance(scene, assets, &format!("mob-{owner}-{uid}"),
+                            m.position(), m.alpha(), None)?);
                     }
                     // AE3AC0…AE3B73 负层在主体后面。翻面只对 X 偏移取反。
-                    for (n, (sub, [dx, dy])) in m.attached.iter().enumerate() {
+                    for (n, (sub, [dx, dy])) in m.attached.iter().chain(m.native_appendage_layers()).chain(m.script_armor_layers()).enumerate() {
                         if (sub.layer < 0) != back {
                             continue;
                         }
@@ -416,14 +416,13 @@ impl RoomCombat {
                         pos[0] += if m.right { *dx } else { -*dx };
                         pos[1] += *dy;
                         draw(
-                            None,
-                            format!("mob-sub-{}-{}-{n}", m.identity()[0], m.identity()[1]),
+                            scene, assets,
+                            format!("mob-sub-{owner}-{uid}-{n}"),
                             &sub.path,
                             pos,
                             m.right,
                             &sub.clock,
-                            m.alpha(),
-                        )?;
+                            m.alpha())?;
                     }
                     if let Some(statuses) = &m.statuses {
                         for (n, layer) in statuses
@@ -434,26 +433,42 @@ impl RoomCombat {
                             let mut pos = m.position();
                             pos[2] += layer.z;
                             draw(
-                                None,
-                                format!("mob-status-{}-{}-{n}", m.identity()[0], m.identity()[1]),
+                                scene, assets,
+                                format!("mob-status-{owner}-{uid}-{n}"),
                                 &layer.path,
                                 pos,
                                 m.right,
                                 &layer.animation,
-                                m.alpha(),
-                            )?;
+                                m.alpha())?;
                         }
                     }
                 }
+                if let Some(([dx, dy], rgba)) = m.knight_overlay() {
+                    let [x, y, z] = m.position();
+                    appearance(scene, assets, &format!("mob-tint-{uid}"),
+                        [x + dx, y + dy, z], 255, Some(rgba))?;
+                }
+                for (n, visual) in m.recovery.iter().enumerate() {
+                    let mut point=m.position();
+                    point[2]+=visual.effect.offset[2];
+                    draw(scene, assets, format!("mob-recovery-{}-{n}",m.identity()[1]),&visual.effect.path,
+                        point,true,&visual.effect.animation,m.alpha())?;
+                }
+                for (n, (path, clock)) in m.act_layers().enumerate() {
+                    draw(scene, assets, format!("mob-act-{}-{n}",m.identity()[1]),path,m.position(),true,clock,255)?;
+                }
+                for(n,(path,clock,point,right))in m.knight_layers().into_iter().enumerate(){
+                    draw(scene, assets, format!("mob-title-{}-{n}",m.identity()[1]),path,point,right,clock,255)?;
+                }
                 if let Some(first) = first {
                     let position = m.position();
-                    scene.shadows.register(first..first + m.layers().len(), m.body_layer(),
+                    scene.shadows.register(first..first + layers.len(), body,
                         world.screen_position(position, Layer::Normal), position);
                 }
                 if let (Some(first), Some(armor)) = (first, m.armor) {
                     scene.actor_effects.insert(
                         first,
-                        crate::actor_view::BodyEffects::monster(armor, m.layers().len(), m.body_layer()),
+                        crate::actor_view::BodyEffects::monster(armor, layers.len(), body),
                     );
                 }
                 for (n, visual) in m.buff_visuals().enumerate() {
@@ -465,10 +480,25 @@ impl RoomCombat {
                         visual,
                     )?;
                 }
-                // 505739 在怪物的前景层绘制之后调用 +574，随主体一起退出场景。
-                if let Some(name) = self.overhead_names.get(&m.identity()) {
-                    name.draw(scene, assets, font, world.screen_position(m.position(), Layer::Normal), m.hit_height())?;
+                if m.shows_overhead_gauge() {
+                    let [x, y] = world.screen_position(m.position(), Layer::Normal);
+                    crate::appearance::draw_monster_gauge(
+                        scene, assets, &format!("mob-{owner}-{uid}"), [x, y - m.hit_height()],
+                        crate::game_ui::GaugeValue { current: m.hp, maximum: m.max_hp() },
+                    )?;
                 }
+                if let Some(width)=m.casting_gauge_width(){
+                    crate::actor_view::ActorView::draw_casting_gauge(
+                        &format!("mob-{}-{}",m.identity()[0],m.identity()[1]),scene,assets,
+                        world.screen_position(m.position(),Layer::Normal),m.hit_height(),width)?;
+                }
+                // 505739 在怪物的前景层绘制之后调用 +574，随主体一起退出场景。
+                if let Some(balloon)=self.monster_balloons.get(&m.identity()) {
+                    let [x,y]=world.screen_position(m.position(),Layer::Normal);
+                    balloon.draw_object(scene,assets,font,m.identity(),[x,y-m.hit_height()])?;
+                }
+                self.overhead_names.draw(scene, assets, font, m,
+                    world.screen_position(m.position(), Layer::Normal), local_team)?;
             }
             return Ok(());
         }
@@ -479,7 +509,7 @@ impl RoomCombat {
                     && let Some(clock) = &o.animation
                 {
                     draw(
-                        None,
+                        scene, assets,
                         format!(
                             "mob-{}-{}-object-{}",
                             m.identity()[0],
@@ -490,11 +520,10 @@ impl RoomCombat {
                         o.position(),
                         o.motion.right,
                         clock,
-                        o.motion.opacity(),
-                    )?;
+                        o.motion.opacity())?;
                     for (j, sub) in o.object_layers().iter().enumerate() {
                         draw(
-                            None,
+                            scene, assets,
                             format!(
                                 "mob-{}-{}-object-{}-layer-{j}",
                                 m.identity()[0],
@@ -505,25 +534,23 @@ impl RoomCombat {
                             o.position(),
                             o.motion.right,
                             &sub.clock,
-                            o.motion.opacity(),
-                        )?;
+                            o.motion.opacity())?;
                     }
-                    for (dx, tile) in o.laser_segments() {
+                    for (j, ([dx, dz], tile)) in o.laser_segments().enumerate() {
                         let [x, y, z] = o.position();
                         draw(
-                            None,
+                            scene, assets,
                             format!(
-                                "mob-{}-{}-object-{}-tile-{dx}",
+                                "mob-{}-{}-object-{}-tile-{j}",
                                 m.identity()[0],
                                 m.identity()[1],
                                 o.id
                             ),
                             &tile.path,
-                            [x + dx, y, z],
+                            [x + dx, y, z + dz],
                             o.motion.right,
                             &tile.clock,
-                            o.motion.opacity(),
-                        )?;
+                            o.motion.opacity())?;
                     }
                 }
                 return Ok(());
@@ -551,6 +578,13 @@ impl RoomCombat {
                 view.balloon.draw(scene, assets, font, a.identity()[1], head)?;
             }
             return Ok(());
+        }
+        if let Some(c) = self.battle.monster_circles().get(i - self.battle.apcs.len()) {
+            for (layer, (path, clock)) in c.layers.iter().enumerate() {
+                if !clock.finished {
+                    draw(scene, assets, format!("monster-circle-{i}-{layer}"), path, c.position, c.right, clock, 255)?;
+                }
+            }
         }
         Ok(())
     }
@@ -764,6 +798,8 @@ impl DungeonScene {
             .filter_map(|a| a.player.runtime.network_identity)
             .collect();
         let old_ids = self.combat.battle.apcs.iter().map(|a| a.identity()[1]).collect::<Vec<_>>();
+        self.combat.battle.release_fire_resistance_auras(std::iter::once(&mut active.player)
+            .chain(self.others.iter_mut().map(|m|&mut m.active.player)))?;
         let apcs = combat.battle.transfer_apcs(
             &mut self.combat.battle, &mut self.summons, room, gate, &living, now,
         )?;
@@ -850,7 +886,7 @@ impl DungeonScene {
         for m in &self.combat.battle.monsters {
             if m.is_map_monster()
                 && m.acknowledged
-                && m.info.monster_type == 3
+                && dnf_game::combat::is_boss(m.info.monster_type)
                 && m.master().is_none()
             {
                 Self::report_boss(
@@ -864,7 +900,7 @@ impl DungeonScene {
         let c = &mut self.combat;
         for a in &c.battle.apcs {
             let uid = a.info.monster_unique_id;
-            if a.hostile() && a.info.role() == 3 && a.acknowledged
+            if a.hostile() && dnf_game::combat::is_boss(a.info.monster_type) && a.acknowledged
                 && a.player.runtime.controlling && c.boss_checks.insert(uid)
             {
                 Self::report_boss(&mut self.commands, c.battle.local_actor(), uid);
@@ -896,10 +932,41 @@ impl DungeonScene {
             .iter()
             .map(|m| &m.active.player)
             .collect::<Vec<_>>();
+        if let Some(traps) = &mut self.world.traps {
+            c.battle.sync_chandeliers(&mut traps.world, now)?;
+        }
         c.battle.install_attack_targets(self.world.traps.as_ref().map(|t| &t.world));
         let deaths = c
             .battle
             .update(player, self.world.collision_map(), now, &targets)?;
+        drop(targets);
+        c.battle.apply_status_mirrors(self.others.iter_mut().map(|m|&mut m.active.player))?;
+        c.battle.apply_consumed_objects(self.others.iter_mut().map(|m|&mut m.active.player))?;
+        for member in &mut self.others {
+            c.battle.apply_native_actor_commands(&mut member.active.player,self.world.collision_map())?;
+        }
+        // 501510 由怪物自己的文字对象显示。05 回放与本地切换复用同一词条和气泡。
+        for m in c.battle.monsters.iter_mut().filter(|m| !m.acknowledged) {
+            let id = m.identity();
+            if let Some(text) = m.take_speech(|| player.runtime.damage.random_value())
+                && let Some(line) = assets.optional_script_text(text)? {
+                c.monster_balloons.entry(id).or_default().show(&line);
+            }
+        }
+        // 6C31C0 的数字与普通发言使用同一个 539A70 文字对象。
+        for (target,seconds) in c.battle.take_counter_balloons() {
+            let text=seconds.to_string();
+            if player.runtime.network_identity==Some(target) {
+                self.view.balloon.show(&text);
+            } else if let Some(member)=self.others.iter_mut().find(|m|m.active.player.runtime.network_identity==Some(target)) {
+                member.view.balloon.show(&text);
+            } else if let Some((_,view))=c.battle.apcs.iter().zip(&mut c.apc_views).find(|(a,_)|a.identity()==target && !a.acknowledged) {
+                view.balloon.show(&text);
+            } else if c.battle.monsters.iter().any(|m|m.identity()==target && !m.acknowledged) {
+                c.monster_balloons.entry(target).or_default().show(&text);
+            }
+        }
+        let targets=self.others.iter().map(|m|&m.active.player).collect::<Vec<_>>();
         c.battle.resolve_monster_summons(
             &assets.pvf, self.world.collision_map(), player, &mut c.deaths.scene, now,
         )?;
@@ -934,6 +1001,9 @@ impl DungeonScene {
             .context("missing damage viewer")?;
         let mut reports = Vec::new();
         let mut damage_messages = Vec::new();
+        for (p,position) in c.battle.take_native_damage_reports() {
+            reports.push((p,position));
+        }
         for a in &mut c.battle.apcs {
             let r = &mut a.player.runtime;
             let position = r.position();
@@ -1041,7 +1111,7 @@ impl DungeonScene {
         for (m, killer) in deaths {
             let uid = m.monster_unique_id;
             Self::report_death(&mut self.commands, uid, killer, c.battle.death_contributions(uid))?;
-            if m.role() == 3 && c.boss_checks.insert(uid) {
+            if dnf_game::combat::is_boss(m.monster_type) && c.boss_checks.insert(uid) {
                 Self::report_boss(&mut self.commands, id, uid);
             }
         }
@@ -1300,11 +1370,13 @@ fn monster_action_pixels() -> Result<()> {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
     let mut assets = Assets::open(&root)?;
     let (mut dungeon, mut active) = super::meteor_test::setup(&mut assets, 0)?;
-    // 夹具不预挂职业包，验证只经过房间加载就能解码怪物动作所用的三份共享图集。
+    // 夹具不预挂职业包，验证进图后即可解码动作附层、光环主体和受体粒子。
     for path in [
         "sprite/character/swordman/effect/chargecrash/charge.img",
         "sprite/character/swordman/effect/illusionslash/slash.img",
         "sprite/character/mage/effect/bellatrix/supergirl_change_glows.img",
+        "sprite/common/etc/auramaster.img",
+        "sprite/common/etc/iceauraminionparticle.img",
     ] {
         assert!(assets.sprite_count(path)? > 0, "{path}");
     }
@@ -1348,12 +1420,19 @@ fn monster_equipment_pixels() -> Result<()> {
     let (mut dungeon, mut active) = super::meteor_test::setup(&mut assets, 0)?;
     let mut font = Font::new(assets.font()?)?;
     let mut maps = MapCatalog::load(&assets.pvf)?;
-    for (index, count) in [(11, 3), (15, 6), (21, 5), (31, 5), (700, 7), (760, 6)] {
+    for (index, count) in [(11, 3), (15, 6), (21, 5), (31, 5), (402, 2), (700, 7), (760, 6)] {
         let room = dungeon.entry.loading_room()?;
         let MapInfo::Create(data) = &mut room.start.info else { unreachable!() };
         maps.maps.get_mut(&room.map_index).unwrap().map.dungeon.monsters[0].index = i32::from(index);
         data.monsters[0].monster_index = index;
         dungeon.combat.battle = Battle::load(&assets.pvf, &maps, room, false, 0)?;
+        // 摩根起身时用独立的附加动作，站立后才应绘制构造器装配的服装。
+        if index == 402 {
+            let m = &mut dungeon.combat.battle.monsters[0];
+            m.state = dnf_game::dungeon::battle::State::Waiting;
+            let clip = assets.game_animation(&m.layers()[m.body_layer()])?;
+            m.animation = dnf_game::animation::CNRDAnimation::new(clip, 0)?;
+        }
         // 11 的第二个攻击只有五帧牛角，身体有六帧。模拟进入主体末帧。
         if index == 11 {
             let m = &mut dungeon.combat.battle.monsters[0];
@@ -1477,3 +1556,6 @@ fn city_hall_pixels() -> Result<()> {
 
 #[cfg(test)]
 mod last_actions;
+
+#[cfg(test)]
+mod noirpera_gates;

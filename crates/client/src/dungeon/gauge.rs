@@ -26,13 +26,13 @@ impl Frame {
     /// 通知 29 的两种精英共用边框，领主使用独立滚动填充。
     fn for_type(kind: u8) -> Self {
         match kind {
-            1 | 2 => Self {
+            _ if dnf_game::combat::is_mob_champion(kind) => Self {
                 x: 38,
                 back: [2, 37, 106],
                 cap: [53, 107],
                 icons: [36, 37],
             },
-            3 | 8 => Self {
+            _ if dnf_game::combat::is_boss(kind) => Self {
                 x: 35,
                 back: [2, 37, 135],
                 cap: [37, 136],
@@ -249,7 +249,7 @@ impl MonsterGauge {
         {
             image(scene, assets, "monster_hp_dead", BASE, 91, [6, 41])?;
         }
-        let boss = matches!(self.kind, 3 | 8);
+        let boss = dnf_game::combat::is_boss(self.kind);
         let mut fill = Fill {
             scene,
             assets,
@@ -497,16 +497,18 @@ mod tests {
             let [x, y] = world.screen_position(m.position(), dnf_pvf::town::Layer::Normal);
             world.camera[0] += x - 320;
             world.camera[1] += y - 320;
-            combat.draw(&mut scene, &mut assets, &world, &mut font, index)?;
+            combat.draw(&mut scene, &mut assets, &world, &mut font, index, 0)?;
             let [kind, uid] = m.identity();
             let names = scene.find_all(&format!("mob-{kind}-{uid}-name"));
-            assert_eq!(names.len(), usize::from(g.kind == 3));
+            assert_eq!(names.len(), usize::from(g.kind != 0));
             if let Some(&id) = names.first() {
                 let state = scene.state(id)?;
                 let height = assets.animation(m.idle_body())?.frames[0].bounds(&mut assets, 1.)?.top;
                 assert_eq!(state.position, [245, 290 - height]);
                 let name = state.text.as_deref().unwrap();
-                assert_eq!(name, assets.strings.getStr(873)?.replace("%s", &assets.script_text(&m.display().name)?));
+                if g.kind == 3 {
+                    assert_eq!(name, assets.strings.getStr(873)?.replace("%s", &assets.script_text(&m.display().name)?));
+                }
                 assert_eq!(g.label, format!("Lv{} {name}", m.info.monster_level));
             }
             g.draw(&mut scene, &mut assets, &mut font, None)?;
@@ -514,8 +516,18 @@ mod tests {
             scene.render(&mut assets, &mut font, &mut canvas)?;
             if let Some(&id) = names.first() {
                 let [x, y] = scene.state(id)?.position.map(|n| n as usize);
+                let color = if g.kind == 1 { 0xb36bff } else { 0xff00f0 };
                 assert!(canvas.pixels.chunks_exact(640).skip(y).take(font.height as usize)
-                    .any(|row| row[x..x + 180].contains(&0xff00f0)));
+                    .any(|row| row[x..x + 180].contains(&color)));
+                let properties = scene.find_all(&format!("mob-{kind}-{uid}-name-property-0"));
+                assert_eq!(properties.len(), usize::from(matches!(g.kind, 1 | 2)));
+                if let Some(&line) = properties.first() {
+                    let state = scene.state(line)?;
+                    assert_eq!(state.text.as_deref(), Some(assets.strings.getStr(1590)?));
+                    assert_eq!(state.position, [x as i32, y as i32 - 15]);
+                    assert!(canvas.pixels.chunks_exact(640).skip(y - 15).take(font.height as usize)
+                        .any(|row| row[x..x + 180].contains(&0xffffff)));
+                }
             }
             assert_ne!(canvas.pixels[57 * 640 + 50], canvas.pixels[0]);
             if let Some(output) = std::env::var_os("DNF_MONSTER_HUD_OUTPUT") {

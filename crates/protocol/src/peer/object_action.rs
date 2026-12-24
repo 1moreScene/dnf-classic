@@ -93,7 +93,6 @@ impl WarningChild {
             Self::Rasa(p) => p.message(),
             Self::Tracking(p) => p.message(),
             Self::Moving(p) => {
-                ensure!(p.data.is_empty(), "unexpected warning child data");
                 PeerMessage {
                     kind: 2,
                     opcode: super::CREATE_PASSIVE_OBJECT,
@@ -128,7 +127,6 @@ impl WarningChild {
             ))
         } else {
             let p = super::PassiveObjectPacket::decode_particle(&original)?;
-            ensure!(p.data.is_empty(), "unexpected warning child data");
             Ok(Self::Moving(p))
         }
     }
@@ -144,6 +142,13 @@ pub struct WarningData {
     pub speed: i16,
 }
 impl WarningData {
+    /// 4FAAE4 保存实际附加区长度，紧跟可选的完整 PTL 原始块复制字节。
+    pub fn with_additional_data(self,motion:Option<&super::ParticleMovement>,additional:&[u8])->Vec<u8> {
+        let mut data=self.encode().to_vec();
+        data[12]=u8::from(motion.is_some());data[16..20].copy_from_slice(&(additional.len() as u32).to_le_bytes());
+        if let Some(motion)=motion {data.extend(motion.raw_block());}
+        data.extend_from_slice(additional);data
+    }
     /// 63F0D3..63F164 在预警头后附加两个时长和两个对象的双标识。
     pub fn with_rasa(self, data: [u8; 12]) -> [u8; 36] {
         let mut buf = [0; 36];

@@ -1,0 +1,272 @@
+{
+  "properties": [
+    [
+      "[Immune-Magic]",
+      130816
+    ],
+    [
+      "[Immune-Physic]",
+      65281
+    ],
+    [
+      "[Enhance-Physicaldefense]",
+      196354
+    ],
+    [
+      "[Enhance-Magicaldefense]",
+      196355
+    ],
+    [
+      "[Immune-Fire]",
+      196612
+    ],
+    [
+      "[Immune-Water]",
+      196613
+    ],
+    [
+      "[Immune-Light]",
+      196614
+    ],
+    [
+      "[Immune-Dark]",
+      196615
+    ],
+    [
+      "[Immune-ActiveStatus]",
+      262152
+    ],
+    [
+      "[Enchant-Fire]",
+      261641
+    ],
+    [
+      "[Enchant-Water]",
+      261642
+    ],
+    [
+      "[Enchant-Light]",
+      261643
+    ],
+    [
+      "[Enchant-Dark]",
+      261644
+    ],
+    [
+      "[Speedup-Move]",
+      131085
+    ],
+    [
+      "[Speedup-Attack]",
+      196622
+    ],
+    [
+      "[Speedup-Hitrecovery]",
+      196623
+    ],
+    [
+      "[Speedup-Wakeup]",
+      131088
+    ],
+    [
+      "[Speedup-Hpregen]",
+      262161
+    ],
+    [
+      "[Etc-Neverfly]",
+      65554
+    ],
+    [
+      "[Etc-Reserrection]",
+      131091
+    ],
+    [
+      "[onAttack-stun]",
+      195860
+    ],
+    [
+      "[onAttack-bleeding]",
+      195861
+    ],
+    [
+      "[onAttack-confuse]",
+      195862
+    ],
+    [
+      "[onAttack-slow]",
+      195863
+    ],
+    [
+      "[onAttack-lightning]",
+      195864
+    ],
+    [
+      "[onAttack-poison]",
+      195865
+    ],
+    [
+      "[onAttack-blind]",
+      195866
+    ],
+    [
+      "[high-activestatus]",
+      196635
+    ]
+  ],
+  "samples": [
+    {
+      "level": 1,
+      "seed": 0,
+      "declared": [],
+      "elements": [],
+      "element": 3,
+      "codes": [
+        262161
+      ]
+    },
+    {
+      "level": 5,
+      "seed": 1,
+      "declared": [],
+      "elements": [],
+      "element": 2,
+      "codes": [
+        262161
+      ]
+    },
+    {
+      "level": 6,
+      "seed": 1,
+      "declared": [],
+      "elements": [],
+      "element": 2,
+      "codes": [
+        196623
+      ]
+    },
+    {
+      "level": 16,
+      "seed": 7,
+      "declared": [],
+      "elements": [],
+      "element": 2,
+      "codes": [
+        195860
+      ]
+    },
+    {
+      "level": 31,
+      "seed": 42,
+      "declared": [],
+      "elements": [],
+      "element": 4,
+      "codes": [
+        196635,
+        262161,
+        196623
+      ]
+    },
+    {
+      "level": 55,
+      "seed": 200,
+      "declared": [],
+      "elements": [],
+      "element": 4,
+      "codes": [
+        131088,
+        196355,
+        262161
+      ]
+    },
+    {
+      "level": 60,
+      "seed": 95,
+      "declared": [],
+      "elements": [],
+      "element": 1,
+      "codes": [
+        65554,
+        196623,
+        262161
+      ]
+    },
+    {
+      "level": 60,
+      "seed": 4294967295,
+      "declared": [],
+      "elements": [],
+      "element": 4,
+      "codes": [
+        196355,
+        196622,
+        195865
+      ]
+    },
+    {
+      "level": 60,
+      "seed": 3,
+      "declared": [
+        196623,
+        196623,
+        131091,
+        196635,
+        262161
+      ],
+      "elements": [
+        1,
+        1,
+        0,
+        4
+      ],
+      "element": 1,
+      "codes": [
+        196623,
+        131091,
+        196635,
+        262161
+      ]
+    },
+    {
+      "level": 60,
+      "seed": 0,
+      "declared": [
+        195860,
+        195861,
+        261641,
+        261642,
+        196354,
+        196355
+      ],
+      "elements": [],
+      "element": 3,
+      "codes": [
+        195860,
+        261641,
+        196354
+      ]
+    },
+    {
+      "level": 1,
+      "seed": 15,
+      "declared": [
+        65554,
+        131085
+      ],
+      "elements": [],
+      "element": 4,
+      "codes": []
+    }
+  ],
+  "types": {
+    "boss": [
+      3,
+      8
+    ],
+    "champion": [
+      1,
+      2,
+      6,
+      7
+    ]
+  }
+}

@@ -150,17 +150,6 @@ pub(super) fn maximum_hp(
     Ok(truncate_i32(f64::from(hp as f32) * f64::from(rate)))
 }
 
-/// 495646 以本房随机数重置 BD3C00，926B40 从本怪物的元素表挑选名称前缀。
-pub(super) fn champion_element(doc: &MonsterDocument, seed: u32) -> usize {
-    let elements = doc.champion_elements();
-    let roll = ((seed.wrapping_mul(0x343fd).wrapping_add(0x269ec3) >> 16) & 0x7fff) as usize;
-    if elements.is_empty() {
-        roll % 4 + 1
-    } else {
-        elements[roll % elements.len()]
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

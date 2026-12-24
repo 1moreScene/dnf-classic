@@ -20,6 +20,8 @@ use dnf_game::{
 use dnf_protocol::peer::HitPacket;
 
 use std::collections::BTreeMap;
+#[cfg(test)]
+mod noirpera;
 /// 按目标保留命中和 STUCK 时刻，时钟由当前会话提供。
 pub(crate) struct HitTiming<'a> {
     pub last_hit: Option<i32>,
@@ -99,7 +101,7 @@ fn swordman_saya_player_hit() -> Result<()> {
 pub(crate) fn attempt_player_hit(
     attacker: &mut PlayerCharacter,
     target: &mut PlayerCharacter,
-    object: Option<&mut PassiveObject>,
+    mut object: Option<&mut PassiveObject>,
     direct: Option<CollisionBox>,
     teams: [i32; 2],
     HitTiming {
@@ -108,6 +110,12 @@ pub(crate) fn attempt_player_hit(
         clock,
     }: HitTiming<'_>,
 ) -> Result<Option<HitPacket>> {
+    // 68E780的手动4FAF50已选定受体；两flags属于+308/STUCK，不得借用队伍参数或ANI判交。
+    let native=if let Some(o)=object.as_deref_mut() && o.native_contact_only() {
+        let Some(id)=target.runtime.network_identity else{return Ok(None)};
+        let Some(hit)=o.take_native_contact_for(dnf_game::action::Key::Character(id)) else{return Ok(None)};
+        Some(hit)
+    }else{None};
     let source = &mut attacker.runtime;
     if let (Some(o),Some(id)) = (object.as_deref(),target.runtime.network_identity)
         && o.excludes_target(id) {
@@ -157,7 +165,12 @@ pub(crate) fn attempt_player_hit(
         let t=&environment.target.runtime;
         t.network_identity.and_then(|id|source.ghost_slash_contact(id,t.position(),t.height))
     } else {None};
-    let hit = if let Some(contact) = slash.or_else(||environment.object.and_then(|o| {
+    let hit = if let Some((contact,flags))=native {
+        if !environment.is_controlled(1)? {false}else {
+            environment.dispatch_hit(1,target_id,contact,flags[0]!=0,flags[1]!=0)?;
+            environment.packet.is_some()
+        }
+    } else if let Some(contact) = slash.or_else(||environment.object.and_then(|o| {
         let t=&environment.target.runtime;
         let id=t.network_identity?;
         o.kalla_contact_point(id).or_else(||{
@@ -223,13 +236,15 @@ pub(crate) fn attempt_player_hit(
     };
     let packet = environment.packet;
     drop(random);
-    *object.map_or(&mut source.resources.motions.hit_history, |o| {
+    *object.as_deref_mut().map_or(&mut source.resources.motions.hit_history, |o| {
         &mut o.history
     }) = histories
         .objects
         .remove(&1)
         .expect("registered attacker")
         .history;
+
+    if native.is_some() && packet.is_none() && let Some(o)=object {o.finish_native_contact_attempt()?;}
 
     Ok(if hit { packet } else { None })
 }
@@ -539,6 +554,7 @@ pub(crate) struct Impacts {
 pub(crate) enum StatusHit {
     Local(dnf_protocol::peer::StatusObjectPacket, u16),
     Received(dnf_protocol::peer::StatusObjectPacket, HitPacket),
+    Native(dnf_protocol::peer::StatusObjectPacket, dnf_game::combat::damage::AttackerDamageProperties, Option<HitPacket>),
 }
 
 impl Impacts {
@@ -558,11 +574,13 @@ impl Impacts {
         };
         use dnf_protocol::{nudp::PeerMessage, peer::HIT};
         let now = target.runtime.resources.now_ms;
-        let (mut packet, network, received) = match event {
-            StatusHit::Local(packet, network) => (packet, Some(network), None),
-            StatusHit::Received(packet, hit) => (packet, None, Some(hit)),
+        let (mut packet, network, received, native) = match event {
+            StatusHit::Local(packet, network) => (packet, Some(network), None, None),
+            StatusHit::Received(packet, hit) => (packet, None, Some(hit), None),
+            StatusHit::Native(packet, stats, hit) => (packet, None, hit, Some(stats)),
         };
         let mut object = StatusAttack::create(pvf, &mut target.objects, &mut packet, network, now)?;
+        if let Some(stats)=native { object.inherit_monster(&stats); }
         let hit = if let Some(p) = received {
             p
         } else {

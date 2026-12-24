@@ -51,6 +51,15 @@ impl SkillSource<'_> {
             .map_or(0, |s| s.level_data(column, s.level, Some(self.modifier)))
     }
 
+    /// 72DA60 由FE81F8取元素精通，只修正[skill class]为零且已学习的来源技能。
+    pub(crate) fn element_mastery(&mut self,group:usize,skill:i32,bonus:i32)->i32 {
+        let Some(&passive)=[61,62,63,64].get(group) else {return bonus};
+        if !self.skills.skills.get(&skill).is_some_and(|s|s.level>0 && s.data.skill_class==Some(0)) {return bonus;}
+        let Some(mastery)=self.skills.skills.get(&passive).filter(|s|s.level>0) else {return bonus};
+        (mastery.level_data(1,mastery.level,Some(self.modifier)).wrapping_add(100)
+            .wrapping_mul(bonus.wrapping_add(100))/100).wrapping_sub(100)
+    }
+
 }
 impl SkillModifierChain {
     /// 原 562220/562330 的相同记录处理；每条百分比记录分别截断，保持声明顺序。
@@ -630,6 +639,10 @@ impl SkillCollection {
     }
 }
 impl CNRDSkill {
+    /// 5609F0 的公共震屏参数：-1 使用原 SKL 时长，其余值只替换本次时长。
+    pub fn shake_screen(&self,duration_override:i32)->Option<[i32;2]> {
+        self.data.shake_screen.map(|[amount,duration]|[amount,if duration_override == -1 {duration}else{duration_override}])
+    }
     /// 学习表是 +314 的唯一来源，重装时同步清除上一份派生值。
     pub fn set_learned_level(&mut self, level: i32) {
         self.learned_level = level;

@@ -14,7 +14,9 @@ use anyhow::Result;
 use dnf_pvf::Archive;
 use std::sync::Arc;
 mod map_layer;
+mod frame_afterimages;
 pub use map_layer::{MapLayerFade, MonoLayer};
+pub use frame_afterimages::{FrameAfterimages, FrameAfterimageParameters};
 
 /// 601090 只改实例的前三个 DELAY 和中间两帧透明度。屏幕层不跟随镜头平移。
 #[derive(Clone, Copy)]
@@ -27,6 +29,11 @@ pub struct FlashScreen {
     pub layer: dnf_pvf::town::Layer,
 }
 impl FlashScreen {
+    /// AEFFB3 的七整数按同一顺序交给屏幕层，来源与受体不另造动画或计时参数。
+    pub(crate) fn from_act(origin: [i32; 3], start: i32, [rise, hold, fall, alpha, r, g, b]: [i32; 7]) -> Self {
+        Self { origin, start, spans: [rise, hold, fall], rgba: [r as u8, g as u8, b as u8, alpha as u8],
+            effect: 0, layer: dnf_pvf::town::Layer::Cover }
+    }
     /// 6011F0 在 ANI 结束时删除实例。中段允许零延迟，按两侧的插值帧过渡。
     pub fn sample(&self, now: i32) -> Option<[u8; 4]> {
         let [rise, hold, fall] = self.spans;
@@ -148,6 +155,10 @@ impl CharacterRuntime {
 }
 
 impl ActionEffects {
+    /// 5BBA50 调用 +158(0,0,1,2) 清受击描边，已创建的独立闪光和粒子继续运行。
+    pub(crate) fn clear_armor_hit(&mut self) {
+        self.damage_started = None;
+    }
     /// 4CBE14..4CBE42 用 Waiting 主体首帧上沿作高度，粒子不依赖装备外框。
     pub fn prepare(&mut self, resources: Arc<ArmorResources>, height: i32) {
         self.resources = Some(resources);
@@ -259,13 +270,7 @@ impl ActionEffects {
     fn armor_frame(&mut self, actor: &mut CharacterRuntime, now: i32) -> Option<ArmorFrame> {
         let declared = actor.resources.motions.frame_damage_type() == 1;
         // 5BB804..5BB84D 写 +21D4，4BC546 使用大于一的部分。主体帧有自己的覆盖。
-        let scale_delta = actor
-            .resources
-            .motions
-            .equipment_super_armor
-            .map(|start| actor.resources.now_ms.wrapping_sub(start))
-            .filter(|age| (0..150).contains(age))
-            .map_or(0., |age| interpolate_range(1.5, 1., age, 150) as f32 - 1.);
+        let scale_delta = actor.resources.motions.appendage_armor_scale();
         let mut frame = self.outline.sample(declared, actor.shows_super_armor(), now, scale_delta)?;
         if self.damage_started.is_some() {
             // 4BC66B 两次取样，水平居中时竖直方向只能取两端。
@@ -342,12 +347,20 @@ pub struct CNDrawTail {
     layers: Vec<(usize, u8)>,
     step: i32,
     forward: bool,
+    layer_spacing:Option<Vec<i32>>,
+    record_spacing:i32,
 }
 
 impl CNDrawTail {
     /// 63C930 每个样本绑定一个动画槽和透明度。
     pub fn new(layers: Vec<(usize, u8)>, step: i32, forward: bool) -> Self {
-        Self { path: Default::default(), layers, step, forward }
+        Self { path: Default::default(), layers, step, forward,layer_spacing:None,record_spacing:step }
+    }
+
+    /// 63C930的动画记录另存逐层间距；87E660每10像素记轨迹，87E210的零顺序字节倒序绘制。
+    pub fn distance_records(records:Vec<(usize,i32)>,forward:bool)->Self {
+        let (layers,spacing):(Vec<_>,Vec<_>)=records.into_iter().map(|(slot,gap)|((slot,255),gap)).unzip();
+        Self {path:Default::default(),layers,step:0,forward,layer_spacing:Some(spacing),record_spacing:10}
     }
 
     /// 87E160 先将 Z 从 Y 减去，按投影后两点的距离取样。
@@ -359,38 +372,45 @@ impl CNDrawTail {
 
     /// 87E660 不将同一位置的多次绘制计入轨迹。
     pub fn advance(&mut self, point: [i32; 3]) {
-        if self.path.front().is_none_or(|&p| Self::distance(p, point) >= self.step) {
+        if self.path.front().is_none_or(|&p| Self::distance(p, point) >= self.record_spacing) {
             self.path.push_front(point);
-            self.path.truncate(self.layers.len() + 1);
+            if self.layer_spacing.is_some() {
+                let (points,used)=self.sample_points();
+                if points.len()>=self.layers.len() {self.path.truncate((used+2).max(2));}
+            }else {self.path.truncate(self.layers.len()+1);}
         }
     }
 
     /// 87E7C0 以投影距离选取旧点，Z 单独截断，再用 449F70 舍入屏幕方向的偏移。
-    fn points(&self) -> Vec<[i32; 3]> {
+    fn sample_points(&self) -> (Vec<[i32; 3]>,usize) {
         use crate::physics::round_coordinate;
         let mut points = Vec::with_capacity(self.layers.len() + 1);
-        let Some(mut head) = self.path.front().copied() else { return points };
+        let Some(mut head) = self.path.front().copied() else { return (points,0) };
         let mut next = 1;
         points.push(head);
-        for _ in &self.layers {
-            while next < self.path.len() && Self::distance(head, self.path[next]) < self.step {
+        for (i,_) in self.layers.iter().enumerate() {
+            let step=self.layer_spacing.as_ref().map_or(self.step,|v|v[i]);
+            while next < self.path.len() && Self::distance(head, self.path[next]) < step {
                 next += 1;
             }
             let Some(&end) = self.path.get(next) else { break };
             let distance = Self::distance(head, end);
-            let z = truncate_i32(interpolate_range(head[2] as f32, end[2] as f32, self.step, distance));
+            let z = truncate_i32(interpolate_range(head[2] as f32, end[2] as f32, step, distance));
             let dy = end[1] - end[2] - head[1] + head[2];
             let theta = f64::from(dy).atan2(f64::from(end[0] - head[0])) as f32;
             let (sin, cos) = theta.sin_cos();
             head = [
-                head[0] + round_coordinate(cos * self.step as f32),
-                head[1] + round_coordinate(sin * self.step as f32) + z - head[2],
+                head[0] + round_coordinate(cos * step as f32),
+                head[1] + round_coordinate(sin * step as f32) + z - head[2],
                 z,
             ];
             points.push(head);
         }
-        points
+        (points,next)
     }
+
+    /// 同一份原取样结果供有旋转和无旋转消费者读取，不再次记录轨迹。
+    fn points(&self)->Vec<[i32;3]> {self.sample_points().0}
 
     /// 87E210 按构造时指定的正反次序绘制无旋转的层。
     pub fn samples(&self) -> impl Iterator<Item = (usize, u8, [i32; 3])> {
@@ -424,3 +444,7 @@ impl CNDrawTail {
         values.into_iter()
     }
 }
+
+#[cfg(test)]
+#[path="action_effects/tail_tests.rs"]
+mod tail_tests;

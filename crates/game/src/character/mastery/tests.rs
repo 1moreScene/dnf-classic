@@ -271,3 +271,18 @@ fn equipment_mastery_worn() -> Result<()> {
     assert_eq!(player.runtime.skills.skills[&13].level, 0);
     Ok(())
 }
+
+/// 5BE366/5BE38E 的两次写入分别影响动作攻速与 ATK 命中停顿，重置返回原默认一。
+#[test]
+fn noirpera_fighter_armor_attack_pause_attribute()->Result<()> {
+    let pvf=Archive::open(concat!(env!("CARGO_MANIFEST_DIR"),"/../../dnf-client/Script.pvf"),&KeyMaterial::default())?;
+    let player=PlayerCharacter::load_job(&pvf,1,[0.;3],0,0,60,0)?;
+    let mut attributes=player.runtime.attributes.clone();
+    attributes.reset_values();
+    ArmorChange {attack:0.125,..Default::default()}.apply(&mut attributes)?;
+    assert_eq!(attributes.get("[attack speed]")?.multiplier,1.125);
+    assert_eq!(attributes.attack_hit_pause_attribute,1.125);
+    attributes.reset_values();
+    assert_eq!(attributes.attack_hit_pause_attribute,1.);
+    Ok(())
+}

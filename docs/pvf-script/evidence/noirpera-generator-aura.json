@@ -1,0 +1,480 @@
+{
+  "exe_sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "scope": "578430/B2FAA0/578320/578030/578260/5782C0完整入口与实际哈希成员；CRT、RTTI、场景虚拟getter/距离值为边界。6C5460完整入口，数值容器API为不透明记录边界；6C12F0完整入口；4BF9E0等级零完整入口，4A8E70控制权getter、524430空参数容器及报文writer/network为边界，连续两次均发送0E；不执行完整渲染或真实网络。",
+  "scans": [
+    {
+      "now": 0,
+      "distance": 100,
+      "team": 0,
+      "dead": false,
+      "events": [
+        [
+          "enter",
+          33640448
+        ]
+      ]
+    },
+    {
+      "now": 249,
+      "distance": 301,
+      "team": 0,
+      "dead": false,
+      "events": []
+    },
+    {
+      "now": 250,
+      "distance": 301,
+      "team": 0,
+      "dead": false,
+      "events": [
+        [
+          "leave",
+          33640448
+        ]
+      ]
+    },
+    {
+      "now": 499,
+      "distance": 100,
+      "team": 0,
+      "dead": false,
+      "events": []
+    },
+    {
+      "now": 500,
+      "distance": 100,
+      "team": 0,
+      "dead": false,
+      "events": [
+        [
+          "enter",
+          33640448
+        ]
+      ]
+    },
+    {
+      "now": 750,
+      "distance": 100,
+      "team": 1,
+      "dead": false,
+      "events": [
+        [
+          "leave",
+          33640448
+        ]
+      ]
+    },
+    {
+      "now": 1000,
+      "distance": 100,
+      "team": 0,
+      "dead": false,
+      "events": [
+        [
+          "enter",
+          33640448
+        ]
+      ]
+    },
+    {
+      "now": 1250,
+      "distance": 100,
+      "team": 0,
+      "dead": true,
+      "events": [
+        [
+          "leave",
+          33640448
+        ]
+      ]
+    },
+    {
+      "now": 1500,
+      "distance": 100,
+      "team": 0,
+      "dead": false,
+      "events": [
+        [
+          "enter",
+          33640448
+        ]
+      ]
+    },
+    {
+      "owner": false,
+      "events": [
+        [
+          "leave",
+          33640448
+        ]
+      ]
+    },
+    {
+      "now": 1750,
+      "distance": 100,
+      "team": 0,
+      "dead": false,
+      "events": [
+        [
+          "enter",
+          33640448
+        ]
+      ]
+    },
+    {
+      "owner": true,
+      "events": [
+        [
+          "leave",
+          33640448
+        ]
+      ]
+    }
+  ],
+  "parameters": [
+    {
+      "level": 1,
+      "power": 0,
+      "kind": 9,
+      "duration": 86400000,
+      "parameters": [
+        0,
+        1,
+        0,
+        3000
+      ]
+    },
+    {
+      "level": 1,
+      "power": 100,
+      "kind": 9,
+      "duration": 86400000,
+      "parameters": [
+        8640000,
+        1,
+        0,
+        3000
+      ]
+    },
+    {
+      "level": 1,
+      "power": 2147483647,
+      "kind": 9,
+      "duration": 86400000,
+      "parameters": [
+        4294880896,
+        1,
+        0,
+        3000
+      ]
+    },
+    {
+      "level": 7,
+      "power": 0,
+      "kind": 9,
+      "duration": 86400000,
+      "parameters": [
+        0,
+        1,
+        0,
+        3000
+      ]
+    },
+    {
+      "level": 7,
+      "power": 100,
+      "kind": 9,
+      "duration": 86400000,
+      "parameters": [
+        8640000,
+        1,
+        0,
+        3000
+      ]
+    },
+    {
+      "level": 7,
+      "power": 2147483647,
+      "kind": 9,
+      "duration": 86400000,
+      "parameters": [
+        4294880896,
+        1,
+        0,
+        3000
+      ]
+    },
+    {
+      "level": 60,
+      "power": 0,
+      "kind": 9,
+      "duration": 86400000,
+      "parameters": [
+        0,
+        1,
+        0,
+        3000
+      ]
+    },
+    {
+      "level": 60,
+      "power": 100,
+      "kind": 9,
+      "duration": 86400000,
+      "parameters": [
+        8640000,
+        1,
+        0,
+        3000
+      ]
+    },
+    {
+      "level": 60,
+      "power": 2147483647,
+      "kind": 9,
+      "duration": 86400000,
+      "parameters": [
+        4294880896,
+        1,
+        0,
+        3000
+      ]
+    }
+  ],
+  "leave": [
+    [
+      "0x428",
+      [
+        9,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      []
+    ]
+  ],
+  "requests": [
+    {
+      "controlled": true,
+      "dead": false,
+      "events": [
+        [
+          "0x42c",
+          [
+            9,
+            0,
+            0,
+            0,
+            0,
+            34471896,
+            0
+          ],
+          []
+        ],
+        [
+          "write",
+          8,
+          [
+            14,
+            1
+          ]
+        ],
+        [
+          "write",
+          36,
+          [
+            273
+          ]
+        ],
+        [
+          "write",
+          36,
+          [
+            22
+          ]
+        ],
+        [
+          "write",
+          32,
+          [
+            9
+          ]
+        ],
+        [
+          "write",
+          36,
+          [
+            0
+          ]
+        ],
+        [
+          "write",
+          36,
+          [
+            65535
+          ]
+        ],
+        [
+          "write",
+          36,
+          [
+            65535
+          ]
+        ],
+        [
+          "write",
+          36,
+          [
+            65535
+          ]
+        ],
+        [
+          "write",
+          36,
+          [
+            65535
+          ]
+        ],
+        [
+          "write",
+          36,
+          [
+            0
+          ]
+        ],
+        [
+          "write",
+          32,
+          [
+            0
+          ]
+        ],
+        [
+          "send",
+          68,
+          [
+            1,
+            4294967295,
+            33640448,
+            3
+          ]
+        ]
+      ]
+    },
+    {
+      "controlled": true,
+      "dead": true,
+      "events": [
+        [
+          "0x42c",
+          [
+            9,
+            0,
+            0,
+            0,
+            0,
+            34471896,
+            0
+          ],
+          []
+        ],
+        [
+          "write",
+          8,
+          [
+            14,
+            1
+          ]
+        ],
+        [
+          "write",
+          36,
+          [
+            273
+          ]
+        ],
+        [
+          "write",
+          36,
+          [
+            22
+          ]
+        ],
+        [
+          "write",
+          32,
+          [
+            9
+          ]
+        ],
+        [
+          "write",
+          36,
+          [
+            0
+          ]
+        ],
+        [
+          "write",
+          36,
+          [
+            65535
+          ]
+        ],
+        [
+          "write",
+          36,
+          [
+            65535
+          ]
+        ],
+        [
+          "write",
+          36,
+          [
+            65535
+          ]
+        ],
+        [
+          "write",
+          36,
+          [
+            65535
+          ]
+        ],
+        [
+          "write",
+          36,
+          [
+            0
+          ]
+        ],
+        [
+          "write",
+          32,
+          [
+            0
+          ]
+        ],
+        [
+          "send",
+          68,
+          [
+            1,
+            4294967295,
+            33640448,
+            3
+          ]
+        ]
+      ]
+    },
+    {
+      "controlled": false,
+      "dead": true,
+      "events": []
+    }
+  ]
+}

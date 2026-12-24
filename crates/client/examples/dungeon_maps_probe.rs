@@ -125,10 +125,64 @@ impl Probe {
     }
 }
 
+/// 实例化投掷 OBJ，按战斗绘制使用的主体和 object_layers 分别同步时钟，逐帧离屏绘制。
+fn draw_projectiles(mut assets: Assets) -> Result<()> {
+    use dnf_client::scene::Scene;
+    use dnf_game::passive_object::{ObjectDefinition, ObjectWorld};
+    use dnf_pvf::ui::{Control, Document, Parameters};
+
+    let (groups, ids): (Vec<String>, BTreeSet<u32>) =
+        serde_json::from_reader(std::io::stdin().lock())?;
+    for name in groups {
+        assets.mount(&format!("{name}-resources.json"))?;
+    }
+    let mut font = Font::new(assets.font()?)?;
+    let mut canvas = Canvas::new(640, 480)?;
+    let mut result = std::collections::BTreeMap::new();
+    for id in ids {
+        let mut world = ObjectWorld::default();
+        world.create(ObjectDefinition::load(&assets.pvf, id)?.into(), [0.; 3], true, 0)?;
+        let obj = world.instances.first().context("missing projectile")?;
+        let body = obj.animation.as_ref().context("missing projectile animation")?;
+        let mut layers = Vec::new();
+        for (path, clock) in std::iter::once((obj.animation_path(), body))
+            .chain(obj.object_layers().iter().map(|a| (a.path.as_str(), &a.clock)))
+        {
+            let document = Document {
+                encoding: "programmatic",
+                controls: vec![Control::new(
+                    "layer",
+                    [320, 240],
+                    Parameters::Animation { path: path.to_owned() },
+                )?],
+            };
+            let mut scene = Scene::from_document(path, document, &mut assets)?;
+            let layer = scene.find("layer")?;
+            let mut clock = clock.clone();
+            let frames = assets.animation(path)?;
+            for (index, frame) in frames.frames.iter().enumerate() {
+                if let Some((image, number)) = &frame.image {
+                    assets.sprite(image, *number).with_context(|| format!("OBJ {id} {path} frame {index}"))?;
+                }
+                clock.seek_to_frame(index.try_into()?, 0)?;
+                scene.sync_game_animation(layer, &clock, false, 1.)?;
+                scene.render(&mut assets, &mut font, &mut canvas)?;
+            }
+            layers.push((path.to_owned(), frames.frames.len()));
+        }
+        result.insert(id, layers);
+    }
+    serde_json::to_writer(std::io::stdout(), &result)?;
+    Ok(())
+}
+
 /// 按每种迷宫、首领、坐标和 MAP 组合检查通道及画面，同一 MAP 的通道可能随坐标变化。
 fn main() -> Result<()> {
     let root = Path::new("dnf-client");
     let mut assets = Assets::open(root)?;
+    if std::env::args().nth(1).as_deref() == Some("--projectiles") {
+        return draw_projectiles(assets);
+    }
     for name in [
         "town",
         "town-object",
@@ -139,10 +193,23 @@ fn main() -> Result<()> {
     ] {
         assets.mount(&format!("{name}-resources.json"))?;
     }
-    let audio = AudioProcessor::open(root)?;
+    let mut audio = AudioProcessor::open(root)?;
     let canvas = Canvas::new(640, 480)?;
     let font = Font::new(assets.font()?)?;
     let maps = MapCatalog::load(&assets.pvf)?;
+    // 覆盖不经普通选图的首房。按实际 MAP 切换音轨并解码，禁止通过静音设备绕过检查。
+    if std::env::args().nth(1).as_deref() == Some("--audio") {
+        let ids: BTreeSet<u16> = serde_json::from_reader(std::io::stdin().lock())?;
+        let mut scenes = std::collections::BTreeMap::new();
+        for id in ids {
+            let map = maps.maps.get(&id).context("unknown MAP")?;
+            audio.set_scene(&map.map.sounds, 0).with_context(|| map.path.clone())?;
+            audio.mix(&mut [[0.; 2]; 1024]).with_context(|| map.path.clone())?;
+            scenes.insert(id, &map.map.sounds);
+        }
+        serde_json::to_writer(std::io::stdout(), &scenes)?;
+        return Ok(());
+    }
     let mut sizes = BTreeSet::new();
     for job in numbered_paths(&assets.pvf.read("character/character.lst")?)?.into_keys() {
         sizes.insert(Document::for_job(&assets.pvf, job.try_into()?)?.1.width);

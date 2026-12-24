@@ -5,6 +5,7 @@ use factory::Class;
 
 #[derive(Default)]
 pub(super) struct Parameters {
+    temporary: Option<super::temporary::Parameters>,
     scale: Option<f32>,
     excluded: Option<Identity>,
     interval: Option<i32>,
@@ -25,6 +26,7 @@ impl Parameters {
         }
         let mut r = dnf_protocol::Reader::new(data);
         match &def.class {
+            Class::TemporaryHit => p.temporary=Some(super::temporary::Parameters::read(&mut r)?),
             Class::Void => {
                 p.interval = Some(i32::from(r.u16()?));
                 if data.len() > 2 {
@@ -226,15 +228,9 @@ impl PassiveObject {
         if let Some(scale) = p.scale
             && let Some(clock) = &mut self.animation
         {
-            let clip = Arc::make_mut(&mut clock.clip);
-            for frame in &mut clip.frames {
-                for bounds in frame.attack_boxes.iter_mut().chain(&mut frame.damage_boxes) {
-                    for value in bounds {
-                        *value = round_coordinate(*value as f32 * scale);
-                    }
-                }
-            }
+            Arc::make_mut(&mut clock.clip).scale_boxes(scale);
         }
+        if let Some(parameters)=p.temporary.take() {self.install_temporary(parameters)?;}
         self.additional = p;
         Ok(())
     }

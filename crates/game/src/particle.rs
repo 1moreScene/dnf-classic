@@ -10,7 +10,6 @@ use std::sync::LazyLock;
 
 /// 102A11C 三轴在地图坐标中的百分比。
 pub(crate) const SCALE: [i32; 3] = [100, 29, 100];
-pub(crate) const DEPTH_SCALE: f32 = SCALE[1] as f32 / 100.;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Variation {
@@ -368,6 +367,11 @@ fn rotate(mut point: [f32; 3], angles: [f32; 3]) -> [f32; 3] {
         point[b] = (x * s + y * c) as f32;
     }
     point
+}
+/// 676060 用本次 PTL 运动块的两轴角度投影到画面，6765E0 只在枪弹首次更新时安装。
+pub(crate) fn screen_rotation([yaw,pitch]:[f32;2])->f32 {
+    let [x,y,z]=rotate([100.,0.,0.],[yaw,pitch,0.]);
+    (f64::from(z)-f64::from(SCALE[1])*f64::from(y)*f64::from(0.01_f32)).atan2(f64::from(x)) as f32
 }
 
 /// 93C910 将变化区间拆成完整段和当前段。直线按平均速度，振荡按平均周期累计相位。

@@ -1,0 +1,2139 @@
+{
+  "exe_sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "pvf_sha256": "5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230",
+  "hit_sounds": [
+    [
+      "R_SKELETON_DMG",
+      4294967295,
+      0,
+      0
+    ],
+    [
+      "base",
+      0
+    ],
+    [
+      "R_SKELETON_DMG",
+      4294967295,
+      0,
+      0
+    ],
+    [
+      "base",
+      1
+    ]
+  ],
+  "constructor_and_damage": [
+    {
+      "stage": null,
+      "initial": 100,
+      "damage": 99,
+      "result": 99,
+      "hp_writes": []
+    },
+    {
+      "stage": null,
+      "initial": 100,
+      "damage": 100,
+      "result": 100,
+      "hp_writes": []
+    },
+    {
+      "stage": null,
+      "initial": 100,
+      "damage": 101,
+      "result": 101,
+      "hp_writes": []
+    },
+    {
+      "stage": 0,
+      "initial": 100,
+      "damage": 99,
+      "result": 99,
+      "hp_writes": []
+    },
+    {
+      "stage": 0,
+      "initial": 100,
+      "damage": 100,
+      "result": 0,
+      "hp_writes": [
+        [
+          100,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "stage": 0,
+      "initial": 100,
+      "damage": 101,
+      "result": 0,
+      "hp_writes": [
+        [
+          100,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "stage": 50,
+      "initial": 100,
+      "damage": 99,
+      "result": 99,
+      "hp_writes": []
+    },
+    {
+      "stage": 50,
+      "initial": 100,
+      "damage": 100,
+      "result": 0,
+      "hp_writes": [
+        [
+          100,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "stage": 50,
+      "initial": 100,
+      "damage": 101,
+      "result": 0,
+      "hp_writes": [
+        [
+          100,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "stage": 100,
+      "initial": 100,
+      "damage": 99,
+      "result": 99,
+      "hp_writes": []
+    },
+    {
+      "stage": 100,
+      "initial": 100,
+      "damage": 100,
+      "result": 100,
+      "hp_writes": []
+    },
+    {
+      "stage": 100,
+      "initial": 100,
+      "damage": 101,
+      "result": 101,
+      "hp_writes": []
+    }
+  ],
+  "sleep_producer": [
+    {
+      "right": 0,
+      "targets": [],
+      "found": false,
+      "queries": [
+        [
+          200,
+          100
+        ]
+      ],
+      "creations": []
+    },
+    {
+      "right": 0,
+      "targets": [
+        [
+          450,
+          230,
+          0
+        ]
+      ],
+      "found": true,
+      "queries": [
+        [
+          200,
+          100
+        ]
+      ],
+      "creations": [
+        [
+          34344960,
+          30505,
+          0,
+          450,
+          230,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "right": 0,
+      "targets": [
+        [
+          450,
+          230,
+          1
+        ]
+      ],
+      "found": true,
+      "queries": [
+        [
+          200,
+          100
+        ]
+      ],
+      "creations": []
+    },
+    {
+      "right": 0,
+      "targets": [
+        [
+          450,
+          230,
+          0
+        ],
+        [
+          500,
+          250,
+          0
+        ],
+        [
+          600,
+          230,
+          1
+        ]
+      ],
+      "found": true,
+      "queries": [
+        [
+          200,
+          100
+        ]
+      ],
+      "creations": [
+        [
+          34344960,
+          30505,
+          0,
+          450,
+          230,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          34344960,
+          30505,
+          0,
+          500,
+          250,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "right": 1,
+      "targets": [],
+      "found": false,
+      "queries": [
+        [
+          200,
+          100
+        ]
+      ],
+      "creations": []
+    },
+    {
+      "right": 1,
+      "targets": [
+        [
+          450,
+          230,
+          0
+        ]
+      ],
+      "found": true,
+      "queries": [
+        [
+          200,
+          100
+        ]
+      ],
+      "creations": [
+        [
+          34344960,
+          30505,
+          0,
+          450,
+          230,
+          0,
+          1,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "right": 1,
+      "targets": [
+        [
+          450,
+          230,
+          1
+        ]
+      ],
+      "found": true,
+      "queries": [
+        [
+          200,
+          100
+        ]
+      ],
+      "creations": []
+    },
+    {
+      "right": 1,
+      "targets": [
+        [
+          450,
+          230,
+          0
+        ],
+        [
+          500,
+          250,
+          0
+        ],
+        [
+          600,
+          230,
+          1
+        ]
+      ],
+      "found": true,
+      "queries": [
+        [
+          200,
+          100
+        ]
+      ],
+      "creations": [
+        [
+          34344960,
+          30505,
+          0,
+          450,
+          230,
+          0,
+          1,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          34344960,
+          30505,
+          0,
+          500,
+          250,
+          0,
+          1,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      ]
+    }
+  ],
+  "burrow_targets": [
+    {
+      "targets": [
+        [
+          301,
+          231,
+          0
+        ],
+        [
+          301,
+          230,
+          0
+        ]
+      ],
+      "selected": 0
+    },
+    {
+      "targets": [
+        [
+          301,
+          231,
+          100
+        ],
+        [
+          302,
+          230,
+          0
+        ]
+      ],
+      "selected": 1
+    },
+    {
+      "targets": [
+        [
+          300,
+          240,
+          0
+        ],
+        [
+          308,
+          230,
+          0
+        ]
+      ],
+      "selected": 1
+    },
+    {
+      "targets": [
+        [
+          320,
+          230,
+          0
+        ],
+        [
+          280,
+          230,
+          0
+        ]
+      ],
+      "selected": 0
+    },
+    {
+      "targets": [
+        [
+          301,
+          230,
+          200
+        ],
+        [
+          320,
+          230,
+          0
+        ]
+      ],
+      "selected": 0
+    }
+  ],
+  "stick_damage_callback": [
+    {
+      "present": false,
+      "kind": 0,
+      "stuck": 0,
+      "base_called": true
+    },
+    {
+      "present": false,
+      "kind": 0,
+      "stuck": 1,
+      "base_called": true
+    },
+    {
+      "present": false,
+      "kind": 1,
+      "stuck": 0,
+      "base_called": true
+    },
+    {
+      "present": false,
+      "kind": 1,
+      "stuck": 1,
+      "base_called": true
+    },
+    {
+      "present": false,
+      "kind": 2,
+      "stuck": 0,
+      "base_called": true
+    },
+    {
+      "present": false,
+      "kind": 2,
+      "stuck": 1,
+      "base_called": true
+    },
+    {
+      "present": true,
+      "kind": 0,
+      "stuck": 0,
+      "base_called": true
+    },
+    {
+      "present": true,
+      "kind": 0,
+      "stuck": 1,
+      "base_called": true
+    },
+    {
+      "present": true,
+      "kind": 1,
+      "stuck": 0,
+      "base_called": false
+    },
+    {
+      "present": true,
+      "kind": 1,
+      "stuck": 1,
+      "base_called": false
+    },
+    {
+      "present": true,
+      "kind": 2,
+      "stuck": 0,
+      "base_called": true
+    },
+    {
+      "present": true,
+      "kind": 2,
+      "stuck": 1,
+      "base_called": true
+    }
+  ],
+  "stick_parameters": [
+    {
+      "ints": [
+        1,
+        1,
+        1,
+        0,
+        0,
+        30,
+        10000
+      ],
+      "release": 1,
+      "limit": 1,
+      "remove": true,
+      "offset": [
+        0,
+        0,
+        30
+      ],
+      "hp_calls": [
+        [
+          16384,
+          10000
+        ],
+        [
+          16448,
+          10000
+        ]
+      ]
+    },
+    {
+      "ints": [
+        2,
+        3,
+        0,
+        -10,
+        20,
+        40,
+        20000
+      ],
+      "release": 2,
+      "limit": 3,
+      "remove": false,
+      "offset": [
+        -10,
+        20,
+        40
+      ],
+      "hp_calls": [
+        [
+          16384,
+          20000
+        ],
+        [
+          16448,
+          20000
+        ]
+      ]
+    },
+    {
+      "ints": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "release": 0,
+      "limit": 0,
+      "remove": false,
+      "offset": [
+        0,
+        0,
+        0
+      ],
+      "hp_calls": [
+        [
+          16384,
+          0
+        ],
+        [
+          16448,
+          0
+        ]
+      ]
+    }
+  ],
+  "zero_level_status_gate": [
+    {
+      "control": false,
+      "force": false,
+      "level": 0,
+      "callbacks": []
+    },
+    {
+      "control": false,
+      "force": false,
+      "level": 1,
+      "callbacks": []
+    },
+    {
+      "control": false,
+      "force": true,
+      "level": 0,
+      "callbacks": []
+    },
+    {
+      "control": false,
+      "force": true,
+      "level": 1,
+      "callbacks": [
+        {
+          "callback": "probability",
+          "arguments": [
+            8,
+            1120403456,
+            0
+          ]
+        },
+        {
+          "callback": "request",
+          "arguments": [
+            8,
+            1,
+            0,
+            1,
+            5000,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "control": true,
+      "force": false,
+      "level": 0,
+      "callbacks": []
+    },
+    {
+      "control": true,
+      "force": false,
+      "level": 1,
+      "callbacks": [
+        {
+          "callback": "probability",
+          "arguments": [
+            8,
+            1120403456,
+            0
+          ]
+        },
+        {
+          "callback": "request",
+          "arguments": [
+            8,
+            1,
+            0,
+            0,
+            5000,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "control": true,
+      "force": true,
+      "level": 0,
+      "callbacks": []
+    },
+    {
+      "control": true,
+      "force": true,
+      "level": 1,
+      "callbacks": [
+        {
+          "callback": "probability",
+          "arguments": [
+            8,
+            1120403456,
+            0
+          ]
+        },
+        {
+          "callback": "request",
+          "arguments": [
+            8,
+            1,
+            0,
+            1,
+            5000,
+            0,
+            0
+          ]
+        }
+      ]
+    }
+  ],
+  "ai_modes": [
+    {
+      "mode": 0,
+      "target": false,
+      "role": 0,
+      "pattern": 0,
+      "result": 13,
+      "changes": [
+        13
+      ]
+    },
+    {
+      "mode": 0,
+      "target": false,
+      "role": 0,
+      "pattern": 1,
+      "result": 13,
+      "changes": [
+        13
+      ]
+    },
+    {
+      "mode": 0,
+      "target": false,
+      "role": 0,
+      "pattern": 2,
+      "result": 13,
+      "changes": [
+        13
+      ]
+    },
+    {
+      "mode": 0,
+      "target": false,
+      "role": 3,
+      "pattern": 0,
+      "result": 15,
+      "changes": [
+        15
+      ]
+    },
+    {
+      "mode": 0,
+      "target": false,
+      "role": 3,
+      "pattern": 1,
+      "result": 15,
+      "changes": [
+        15
+      ]
+    },
+    {
+      "mode": 0,
+      "target": false,
+      "role": 3,
+      "pattern": 2,
+      "result": 15,
+      "changes": [
+        15
+      ]
+    },
+    {
+      "mode": 0,
+      "target": false,
+      "role": 8,
+      "pattern": 0,
+      "result": 15,
+      "changes": [
+        15
+      ]
+    },
+    {
+      "mode": 0,
+      "target": false,
+      "role": 8,
+      "pattern": 1,
+      "result": 15,
+      "changes": [
+        15
+      ]
+    },
+    {
+      "mode": 0,
+      "target": false,
+      "role": 8,
+      "pattern": 2,
+      "result": 15,
+      "changes": [
+        15
+      ]
+    },
+    {
+      "mode": 0,
+      "target": true,
+      "role": 0,
+      "pattern": 0,
+      "result": 13,
+      "changes": [
+        13
+      ]
+    },
+    {
+      "mode": 0,
+      "target": true,
+      "role": 0,
+      "pattern": 1,
+      "result": 13,
+      "changes": [
+        13
+      ]
+    },
+    {
+      "mode": 0,
+      "target": true,
+      "role": 0,
+      "pattern": 2,
+      "result": 13,
+      "changes": [
+        13
+      ]
+    },
+    {
+      "mode": 0,
+      "target": true,
+      "role": 3,
+      "pattern": 0,
+      "result": 15,
+      "changes": [
+        15
+      ]
+    },
+    {
+      "mode": 0,
+      "target": true,
+      "role": 3,
+      "pattern": 1,
+      "result": 15,
+      "changes": [
+        15
+      ]
+    },
+    {
+      "mode": 0,
+      "target": true,
+      "role": 3,
+      "pattern": 2,
+      "result": 15,
+      "changes": [
+        15
+      ]
+    },
+    {
+      "mode": 0,
+      "target": true,
+      "role": 8,
+      "pattern": 0,
+      "result": 15,
+      "changes": [
+        15
+      ]
+    },
+    {
+      "mode": 0,
+      "target": true,
+      "role": 8,
+      "pattern": 1,
+      "result": 15,
+      "changes": [
+        15
+      ]
+    },
+    {
+      "mode": 0,
+      "target": true,
+      "role": 8,
+      "pattern": 2,
+      "result": 15,
+      "changes": [
+        15
+      ]
+    },
+    {
+      "mode": 4,
+      "target": false,
+      "role": 0,
+      "pattern": 0,
+      "result": 13,
+      "changes": [
+        13
+      ]
+    },
+    {
+      "mode": 4,
+      "target": false,
+      "role": 0,
+      "pattern": 1,
+      "result": 13,
+      "changes": [
+        13
+      ]
+    },
+    {
+      "mode": 4,
+      "target": false,
+      "role": 0,
+      "pattern": 2,
+      "result": 13,
+      "changes": [
+        13
+      ]
+    },
+    {
+      "mode": 4,
+      "target": false,
+      "role": 3,
+      "pattern": 0,
+      "result": 13,
+      "changes": [
+        13
+      ]
+    },
+    {
+      "mode": 4,
+      "target": false,
+      "role": 3,
+      "pattern": 1,
+      "result": 13,
+      "changes": [
+        13
+      ]
+    },
+    {
+      "mode": 4,
+      "target": false,
+      "role": 3,
+      "pattern": 2,
+      "result": 13,
+      "changes": [
+        13
+      ]
+    },
+    {
+      "mode": 4,
+      "target": false,
+      "role": 8,
+      "pattern": 0,
+      "result": 13,
+      "changes": [
+        13
+      ]
+    },
+    {
+      "mode": 4,
+      "target": false,
+      "role": 8,
+      "pattern": 1,
+      "result": 13,
+      "changes": [
+        13
+      ]
+    },
+    {
+      "mode": 4,
+      "target": false,
+      "role": 8,
+      "pattern": 2,
+      "result": 13,
+      "changes": [
+        13
+      ]
+    },
+    {
+      "mode": 4,
+      "target": true,
+      "role": 0,
+      "pattern": 0,
+      "result": 4,
+      "changes": []
+    },
+    {
+      "mode": 4,
+      "target": true,
+      "role": 0,
+      "pattern": 1,
+      "result": 4,
+      "changes": []
+    },
+    {
+      "mode": 4,
+      "target": true,
+      "role": 0,
+      "pattern": 2,
+      "result": 4,
+      "changes": []
+    },
+    {
+      "mode": 4,
+      "target": true,
+      "role": 3,
+      "pattern": 0,
+      "result": 4,
+      "changes": []
+    },
+    {
+      "mode": 4,
+      "target": true,
+      "role": 3,
+      "pattern": 1,
+      "result": 4,
+      "changes": []
+    },
+    {
+      "mode": 4,
+      "target": true,
+      "role": 3,
+      "pattern": 2,
+      "result": 4,
+      "changes": []
+    },
+    {
+      "mode": 4,
+      "target": true,
+      "role": 8,
+      "pattern": 0,
+      "result": 4,
+      "changes": []
+    },
+    {
+      "mode": 4,
+      "target": true,
+      "role": 8,
+      "pattern": 1,
+      "result": 4,
+      "changes": []
+    },
+    {
+      "mode": 4,
+      "target": true,
+      "role": 8,
+      "pattern": 2,
+      "result": 4,
+      "changes": []
+    },
+    {
+      "mode": 5,
+      "target": false,
+      "role": 0,
+      "pattern": 0,
+      "result": 13,
+      "changes": [
+        13
+      ]
+    },
+    {
+      "mode": 5,
+      "target": false,
+      "role": 0,
+      "pattern": 1,
+      "result": 13,
+      "changes": [
+        13
+      ]
+    },
+    {
+      "mode": 5,
+      "target": false,
+      "role": 0,
+      "pattern": 2,
+      "result": 13,
+      "changes": [
+        13
+      ]
+    },
+    {
+      "mode": 5,
+      "target": false,
+      "role": 3,
+      "pattern": 0,
+      "result": 13,
+      "changes": [
+        13
+      ]
+    },
+    {
+      "mode": 5,
+      "target": false,
+      "role": 3,
+      "pattern": 1,
+      "result": 13,
+      "changes": [
+        13
+      ]
+    },
+    {
+      "mode": 5,
+      "target": false,
+      "role": 3,
+      "pattern": 2,
+      "result": 13,
+      "changes": [
+        13
+      ]
+    },
+    {
+      "mode": 5,
+      "target": false,
+      "role": 8,
+      "pattern": 0,
+      "result": 13,
+      "changes": [
+        13
+      ]
+    },
+    {
+      "mode": 5,
+      "target": false,
+      "role": 8,
+      "pattern": 1,
+      "result": 13,
+      "changes": [
+        13
+      ]
+    },
+    {
+      "mode": 5,
+      "target": false,
+      "role": 8,
+      "pattern": 2,
+      "result": 13,
+      "changes": [
+        13
+      ]
+    },
+    {
+      "mode": 5,
+      "target": true,
+      "role": 0,
+      "pattern": 0,
+      "result": 5,
+      "changes": []
+    },
+    {
+      "mode": 5,
+      "target": true,
+      "role": 0,
+      "pattern": 1,
+      "result": 5,
+      "changes": []
+    },
+    {
+      "mode": 5,
+      "target": true,
+      "role": 0,
+      "pattern": 2,
+      "result": 5,
+      "changes": []
+    },
+    {
+      "mode": 5,
+      "target": true,
+      "role": 3,
+      "pattern": 0,
+      "result": 5,
+      "changes": []
+    },
+    {
+      "mode": 5,
+      "target": true,
+      "role": 3,
+      "pattern": 1,
+      "result": 5,
+      "changes": []
+    },
+    {
+      "mode": 5,
+      "target": true,
+      "role": 3,
+      "pattern": 2,
+      "result": 5,
+      "changes": []
+    },
+    {
+      "mode": 5,
+      "target": true,
+      "role": 8,
+      "pattern": 0,
+      "result": 5,
+      "changes": []
+    },
+    {
+      "mode": 5,
+      "target": true,
+      "role": 8,
+      "pattern": 1,
+      "result": 5,
+      "changes": []
+    },
+    {
+      "mode": 5,
+      "target": true,
+      "role": 8,
+      "pattern": 2,
+      "result": 5,
+      "changes": []
+    },
+    {
+      "mode": 13,
+      "target": false,
+      "role": 0,
+      "pattern": 0,
+      "result": 13,
+      "changes": []
+    },
+    {
+      "mode": 13,
+      "target": false,
+      "role": 0,
+      "pattern": 1,
+      "result": 27,
+      "changes": [
+        27
+      ]
+    },
+    {
+      "mode": 13,
+      "target": false,
+      "role": 0,
+      "pattern": 2,
+      "result": 28,
+      "changes": [
+        28
+      ]
+    },
+    {
+      "mode": 13,
+      "target": false,
+      "role": 3,
+      "pattern": 0,
+      "result": 13,
+      "changes": []
+    },
+    {
+      "mode": 13,
+      "target": false,
+      "role": 3,
+      "pattern": 1,
+      "result": 27,
+      "changes": [
+        27
+      ]
+    },
+    {
+      "mode": 13,
+      "target": false,
+      "role": 3,
+      "pattern": 2,
+      "result": 28,
+      "changes": [
+        28
+      ]
+    },
+    {
+      "mode": 13,
+      "target": false,
+      "role": 8,
+      "pattern": 0,
+      "result": 13,
+      "changes": []
+    },
+    {
+      "mode": 13,
+      "target": false,
+      "role": 8,
+      "pattern": 1,
+      "result": 27,
+      "changes": [
+        27
+      ]
+    },
+    {
+      "mode": 13,
+      "target": false,
+      "role": 8,
+      "pattern": 2,
+      "result": 28,
+      "changes": [
+        28
+      ]
+    },
+    {
+      "mode": 13,
+      "target": true,
+      "role": 0,
+      "pattern": 0,
+      "result": 4,
+      "changes": [
+        4
+      ]
+    },
+    {
+      "mode": 13,
+      "target": true,
+      "role": 0,
+      "pattern": 1,
+      "result": 27,
+      "changes": [
+        27
+      ]
+    },
+    {
+      "mode": 13,
+      "target": true,
+      "role": 0,
+      "pattern": 2,
+      "result": 28,
+      "changes": [
+        28
+      ]
+    },
+    {
+      "mode": 13,
+      "target": true,
+      "role": 3,
+      "pattern": 0,
+      "result": 4,
+      "changes": [
+        4
+      ]
+    },
+    {
+      "mode": 13,
+      "target": true,
+      "role": 3,
+      "pattern": 1,
+      "result": 27,
+      "changes": [
+        27
+      ]
+    },
+    {
+      "mode": 13,
+      "target": true,
+      "role": 3,
+      "pattern": 2,
+      "result": 28,
+      "changes": [
+        28
+      ]
+    },
+    {
+      "mode": 13,
+      "target": true,
+      "role": 8,
+      "pattern": 0,
+      "result": 4,
+      "changes": [
+        4
+      ]
+    },
+    {
+      "mode": 13,
+      "target": true,
+      "role": 8,
+      "pattern": 1,
+      "result": 27,
+      "changes": [
+        27
+      ]
+    },
+    {
+      "mode": 13,
+      "target": true,
+      "role": 8,
+      "pattern": 2,
+      "result": 28,
+      "changes": [
+        28
+      ]
+    },
+    {
+      "mode": 14,
+      "target": false,
+      "role": 0,
+      "pattern": 0,
+      "result": 14,
+      "changes": []
+    },
+    {
+      "mode": 14,
+      "target": false,
+      "role": 0,
+      "pattern": 1,
+      "result": 14,
+      "changes": []
+    },
+    {
+      "mode": 14,
+      "target": false,
+      "role": 0,
+      "pattern": 2,
+      "result": 14,
+      "changes": []
+    },
+    {
+      "mode": 14,
+      "target": false,
+      "role": 3,
+      "pattern": 0,
+      "result": 14,
+      "changes": []
+    },
+    {
+      "mode": 14,
+      "target": false,
+      "role": 3,
+      "pattern": 1,
+      "result": 14,
+      "changes": []
+    },
+    {
+      "mode": 14,
+      "target": false,
+      "role": 3,
+      "pattern": 2,
+      "result": 14,
+      "changes": []
+    },
+    {
+      "mode": 14,
+      "target": false,
+      "role": 8,
+      "pattern": 0,
+      "result": 14,
+      "changes": []
+    },
+    {
+      "mode": 14,
+      "target": false,
+      "role": 8,
+      "pattern": 1,
+      "result": 14,
+      "changes": []
+    },
+    {
+      "mode": 14,
+      "target": false,
+      "role": 8,
+      "pattern": 2,
+      "result": 14,
+      "changes": []
+    },
+    {
+      "mode": 14,
+      "target": true,
+      "role": 0,
+      "pattern": 0,
+      "result": 4,
+      "changes": [
+        4
+      ]
+    },
+    {
+      "mode": 14,
+      "target": true,
+      "role": 0,
+      "pattern": 1,
+      "result": 4,
+      "changes": [
+        4
+      ]
+    },
+    {
+      "mode": 14,
+      "target": true,
+      "role": 0,
+      "pattern": 2,
+      "result": 4,
+      "changes": [
+        4
+      ]
+    },
+    {
+      "mode": 14,
+      "target": true,
+      "role": 3,
+      "pattern": 0,
+      "result": 4,
+      "changes": [
+        4
+      ]
+    },
+    {
+      "mode": 14,
+      "target": true,
+      "role": 3,
+      "pattern": 1,
+      "result": 4,
+      "changes": [
+        4
+      ]
+    },
+    {
+      "mode": 14,
+      "target": true,
+      "role": 3,
+      "pattern": 2,
+      "result": 4,
+      "changes": [
+        4
+      ]
+    },
+    {
+      "mode": 14,
+      "target": true,
+      "role": 8,
+      "pattern": 0,
+      "result": 4,
+      "changes": [
+        4
+      ]
+    },
+    {
+      "mode": 14,
+      "target": true,
+      "role": 8,
+      "pattern": 1,
+      "result": 4,
+      "changes": [
+        4
+      ]
+    },
+    {
+      "mode": 14,
+      "target": true,
+      "role": 8,
+      "pattern": 2,
+      "result": 4,
+      "changes": [
+        4
+      ]
+    },
+    {
+      "mode": 15,
+      "target": false,
+      "role": 0,
+      "pattern": 0,
+      "result": 15,
+      "changes": []
+    },
+    {
+      "mode": 15,
+      "target": false,
+      "role": 0,
+      "pattern": 1,
+      "result": 27,
+      "changes": [
+        27
+      ]
+    },
+    {
+      "mode": 15,
+      "target": false,
+      "role": 0,
+      "pattern": 2,
+      "result": 28,
+      "changes": [
+        28
+      ]
+    },
+    {
+      "mode": 15,
+      "target": false,
+      "role": 3,
+      "pattern": 0,
+      "result": 15,
+      "changes": []
+    },
+    {
+      "mode": 15,
+      "target": false,
+      "role": 3,
+      "pattern": 1,
+      "result": 27,
+      "changes": [
+        27
+      ]
+    },
+    {
+      "mode": 15,
+      "target": false,
+      "role": 3,
+      "pattern": 2,
+      "result": 28,
+      "changes": [
+        28
+      ]
+    },
+    {
+      "mode": 15,
+      "target": false,
+      "role": 8,
+      "pattern": 0,
+      "result": 15,
+      "changes": []
+    },
+    {
+      "mode": 15,
+      "target": false,
+      "role": 8,
+      "pattern": 1,
+      "result": 27,
+      "changes": [
+        27
+      ]
+    },
+    {
+      "mode": 15,
+      "target": false,
+      "role": 8,
+      "pattern": 2,
+      "result": 28,
+      "changes": [
+        28
+      ]
+    },
+    {
+      "mode": 15,
+      "target": true,
+      "role": 0,
+      "pattern": 0,
+      "result": 4,
+      "changes": [
+        4
+      ]
+    },
+    {
+      "mode": 15,
+      "target": true,
+      "role": 0,
+      "pattern": 1,
+      "result": 27,
+      "changes": [
+        27
+      ]
+    },
+    {
+      "mode": 15,
+      "target": true,
+      "role": 0,
+      "pattern": 2,
+      "result": 28,
+      "changes": [
+        28
+      ]
+    },
+    {
+      "mode": 15,
+      "target": true,
+      "role": 3,
+      "pattern": 0,
+      "result": 4,
+      "changes": [
+        4
+      ]
+    },
+    {
+      "mode": 15,
+      "target": true,
+      "role": 3,
+      "pattern": 1,
+      "result": 27,
+      "changes": [
+        27
+      ]
+    },
+    {
+      "mode": 15,
+      "target": true,
+      "role": 3,
+      "pattern": 2,
+      "result": 28,
+      "changes": [
+        28
+      ]
+    },
+    {
+      "mode": 15,
+      "target": true,
+      "role": 8,
+      "pattern": 0,
+      "result": 4,
+      "changes": [
+        4
+      ]
+    },
+    {
+      "mode": 15,
+      "target": true,
+      "role": 8,
+      "pattern": 1,
+      "result": 27,
+      "changes": [
+        27
+      ]
+    },
+    {
+      "mode": 15,
+      "target": true,
+      "role": 8,
+      "pattern": 2,
+      "result": 28,
+      "changes": [
+        28
+      ]
+    },
+    {
+      "mode": 27,
+      "target": false,
+      "role": 0,
+      "pattern": 0,
+      "result": 27,
+      "changes": []
+    },
+    {
+      "mode": 27,
+      "target": false,
+      "role": 0,
+      "pattern": 1,
+      "result": 27,
+      "changes": []
+    },
+    {
+      "mode": 27,
+      "target": false,
+      "role": 0,
+      "pattern": 2,
+      "result": 27,
+      "changes": []
+    },
+    {
+      "mode": 27,
+      "target": false,
+      "role": 3,
+      "pattern": 0,
+      "result": 27,
+      "changes": []
+    },
+    {
+      "mode": 27,
+      "target": false,
+      "role": 3,
+      "pattern": 1,
+      "result": 27,
+      "changes": []
+    },
+    {
+      "mode": 27,
+      "target": false,
+      "role": 3,
+      "pattern": 2,
+      "result": 27,
+      "changes": []
+    },
+    {
+      "mode": 27,
+      "target": false,
+      "role": 8,
+      "pattern": 0,
+      "result": 27,
+      "changes": []
+    },
+    {
+      "mode": 27,
+      "target": false,
+      "role": 8,
+      "pattern": 1,
+      "result": 27,
+      "changes": []
+    },
+    {
+      "mode": 27,
+      "target": false,
+      "role": 8,
+      "pattern": 2,
+      "result": 27,
+      "changes": []
+    },
+    {
+      "mode": 27,
+      "target": true,
+      "role": 0,
+      "pattern": 0,
+      "result": 4,
+      "changes": [
+        4
+      ]
+    },
+    {
+      "mode": 27,
+      "target": true,
+      "role": 0,
+      "pattern": 1,
+      "result": 4,
+      "changes": [
+        4
+      ]
+    },
+    {
+      "mode": 27,
+      "target": true,
+      "role": 0,
+      "pattern": 2,
+      "result": 4,
+      "changes": [
+        4
+      ]
+    },
+    {
+      "mode": 27,
+      "target": true,
+      "role": 3,
+      "pattern": 0,
+      "result": 4,
+      "changes": [
+        4
+      ]
+    },
+    {
+      "mode": 27,
+      "target": true,
+      "role": 3,
+      "pattern": 1,
+      "result": 4,
+      "changes": [
+        4
+      ]
+    },
+    {
+      "mode": 27,
+      "target": true,
+      "role": 3,
+      "pattern": 2,
+      "result": 4,
+      "changes": [
+        4
+      ]
+    },
+    {
+      "mode": 27,
+      "target": true,
+      "role": 8,
+      "pattern": 0,
+      "result": 4,
+      "changes": [
+        4
+      ]
+    },
+    {
+      "mode": 27,
+      "target": true,
+      "role": 8,
+      "pattern": 1,
+      "result": 4,
+      "changes": [
+        4
+      ]
+    },
+    {
+      "mode": 27,
+      "target": true,
+      "role": 8,
+      "pattern": 2,
+      "result": 4,
+      "changes": [
+        4
+      ]
+    },
+    {
+      "mode": 28,
+      "target": false,
+      "role": 0,
+      "pattern": 0,
+      "result": 28,
+      "changes": []
+    },
+    {
+      "mode": 28,
+      "target": false,
+      "role": 0,
+      "pattern": 1,
+      "result": 28,
+      "changes": []
+    },
+    {
+      "mode": 28,
+      "target": false,
+      "role": 0,
+      "pattern": 2,
+      "result": 28,
+      "changes": []
+    },
+    {
+      "mode": 28,
+      "target": false,
+      "role": 3,
+      "pattern": 0,
+      "result": 28,
+      "changes": []
+    },
+    {
+      "mode": 28,
+      "target": false,
+      "role": 3,
+      "pattern": 1,
+      "result": 28,
+      "changes": []
+    },
+    {
+      "mode": 28,
+      "target": false,
+      "role": 3,
+      "pattern": 2,
+      "result": 28,
+      "changes": []
+    },
+    {
+      "mode": 28,
+      "target": false,
+      "role": 8,
+      "pattern": 0,
+      "result": 28,
+      "changes": []
+    },
+    {
+      "mode": 28,
+      "target": false,
+      "role": 8,
+      "pattern": 1,
+      "result": 28,
+      "changes": []
+    },
+    {
+      "mode": 28,
+      "target": false,
+      "role": 8,
+      "pattern": 2,
+      "result": 28,
+      "changes": []
+    },
+    {
+      "mode": 28,
+      "target": true,
+      "role": 0,
+      "pattern": 0,
+      "result": 4,
+      "changes": [
+        4
+      ]
+    },
+    {
+      "mode": 28,
+      "target": true,
+      "role": 0,
+      "pattern": 1,
+      "result": 4,
+      "changes": [
+        4
+      ]
+    },
+    {
+      "mode": 28,
+      "target": true,
+      "role": 0,
+      "pattern": 2,
+      "result": 4,
+      "changes": [
+        4
+      ]
+    },
+    {
+      "mode": 28,
+      "target": true,
+      "role": 3,
+      "pattern": 0,
+      "result": 4,
+      "changes": [
+        4
+      ]
+    },
+    {
+      "mode": 28,
+      "target": true,
+      "role": 3,
+      "pattern": 1,
+      "result": 4,
+      "changes": [
+        4
+      ]
+    },
+    {
+      "mode": 28,
+      "target": true,
+      "role": 3,
+      "pattern": 2,
+      "result": 4,
+      "changes": [
+        4
+      ]
+    },
+    {
+      "mode": 28,
+      "target": true,
+      "role": 8,
+      "pattern": 0,
+      "result": 4,
+      "changes": [
+        4
+      ]
+    },
+    {
+      "mode": 28,
+      "target": true,
+      "role": 8,
+      "pattern": 1,
+      "result": 4,
+      "changes": [
+        4
+      ]
+    },
+    {
+      "mode": 28,
+      "target": true,
+      "role": 8,
+      "pattern": 2,
+      "result": 4,
+      "changes": [
+        4
+      ]
+    }
+  ],
+  "ranges": {
+    "007d7f80": {
+      "start": "007d7f80",
+      "end": "007d7fa5",
+      "sha256": "78e8d3ad1527dd733630db4fecf7e080b9a7fec57f3190837950a846afcc2395"
+    },
+    "007d7fc0": {
+      "start": "007d7fc0",
+      "end": "007d8030",
+      "sha256": "c16b8d6cae9aab031625cc33940634b99e7a5b5834eeb96b35fb6b18394c5e5b"
+    },
+    "007d9750": {
+      "start": "007d9750",
+      "end": "007d9834",
+      "sha256": "48d1044a9d2a55e6eea6d57fb16752587352030b374c5b51db57f57803975563"
+    },
+    "007d85a0": {
+      "start": "007d85a0",
+      "end": "007d8692",
+      "sha256": "8ff7f371c5fcbf83bf5eccf8e46152441fabb7b8fc152f61d513b73d32aa4348"
+    },
+    "0061f0e0": {
+      "start": "0061f0e0",
+      "end": "0061f11c",
+      "sha256": "8023e9a4e7edb988e3f35eab65f434c627f6c686ac8e5c5556311eec9662df34"
+    },
+    "0061f6a0": {
+      "start": "0061f6a0",
+      "end": "0061f84a",
+      "sha256": "8af3b1c663976f62d5cc9dc8bb156f655f61fdf77c312f66874464bcc689f724"
+    },
+    "007db7f0": {
+      "start": "007db7f0",
+      "end": "007dbbb4",
+      "sha256": "8acc4c00396ba8d105d8c9466cbb1a562b2d105abe3cd8e776da10ec084558ae"
+    },
+    "0061e060": {
+      "start": "0061e060",
+      "end": "0061e069",
+      "sha256": "8cab291c7c34111215c7da0c1fda1855ff688f461e02182969e09ada05d4f648"
+    },
+    "004ba9b0": {
+      "start": "004ba9b0",
+      "end": "004baa5d",
+      "sha256": "39db0e59630c356efacf7d7ebbf0aae4d2a8a21fc72bf0ceb70b23a832e4b2b7"
+    },
+    "004c0150": {
+      "start": "004c0150",
+      "end": "004c0475",
+      "sha256": "29bfd25ee3e4eced3504fc3c8d073f54b18718642f90d2b42b505d8b0543e571"
+    },
+    "00adaf80": {
+      "start": "00adaf80",
+      "end": "00adaff5",
+      "sha256": "82eebf49fe888f29b7c721c2e33d950fd821647a9f0932fd09b2ecc29440922d"
+    },
+    "007d78f0": {
+      "start": "007d78f0",
+      "end": "007d797c",
+      "sha256": "0c41186a919a1efe4af31471a8b93e92e42ab627774d134a03092c5733db57c2"
+    },
+    "007d79b0": {
+      "start": "007d79b0",
+      "end": "007d79e1",
+      "sha256": "50b4cd5753a8ff66de49ed32aff4abbc5f1dd8933d5b82cb72aecb791ef8821b"
+    }
+  },
+  "scope": "只确认Noire普通工厂1006初值、原伤害门、Magic4生产、CNSkeleton角色选敌及30504的原基类参数/目标回调。伤害基类、通用矩形、创建及容器边界在各原CPU函数中逐项明示；实际碰撞/联机/Canvas由正式运行时另验。"
+}

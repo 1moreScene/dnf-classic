@@ -29,7 +29,7 @@ impl Battle {
                 origin: m.position(),
                 entered,
             });
-            m.native.movement = None;
+            m.control.heading = None;
         }
     }
 }
@@ -60,6 +60,7 @@ pub(super) fn believer(id: u16) -> bool {
 /// 83594F 传入的等级取自施法结束前的状态 0Ah。
 pub(super) const TOMBSTONE_LEVEL: i32 = 10;
 pub(super) struct Native {
+    pub drake: Option<Arc<drake::Parameters>>,
     pub hall: Option<city_hall::Parameters>,
     pub rain: Option<crate::passive_object::tombstone::Rain>,
     pub extra: BTreeMap<usize, Motion>,
@@ -70,14 +71,24 @@ pub(super) struct Native {
 }
 #[derive(Default)]
 pub(super) struct Instance {
+    pub spirit_started: bool,
+    pub spirit_loop: bool,
+    pub sound_groups: Vec<(i32,Option<&'static str>)>,
     pub hall: Option<Box<city_hall::Instance>>,
+    pub leaving_seal: bool,
     pub shower: Option<crate::passive_object::tombstone::Shower>,
     received_rain: bool,
     pub barrier: u8,
     pub berserk: bool,
     pub sacrifice: bool,
     pub thunder: Option<[i32; 2]>,
-    received_warning: bool,
+    pub markers: Vec<[i32; 2]>,
+    pub lotus: Vec<WarningData>,
+    pub starfish: Vec<(u16, [i32; 3])>,
+    pub mind: Vec<i32>,
+    pub disenchant: Option<[i32; 3]>,
+    received_warning: u8,
+    pub kinol_events: usize,
     repairs: u8,
     last_repair: i32,
     pub repair: Option<([u16; 2], i32)>,
@@ -86,17 +97,33 @@ pub(super) struct Instance {
     pub sounds: Vec<&'static str>,
     pub fired: bool,
     pub guide: Option<u32>,
+    pub thrown: Option<thrown::Throw>,
+    pub aim: Option<(crate::action::Key, i16, i32)>,
     pub received_laser: u8,
     pub flame: Option<crate::particle::Emitter>,
     pub audio: Vec<Option<&'static str>>,
     pub fragments: bool,
     pub damage: bool,
     pub trail_emitted: bool,
-    pub movement: Option<(u8, [i32; 3])>,
+}
+impl Instance {
+    /// 80012A 与 831140 均按动作重置本次发射和接收记录。
+    pub(super) fn reset_shots(&mut self) {
+        self.fired = false;
+        self.received_laser = 0;
+        self.received_warning = 0;
+        self.kinol_events = 0;
+        self.markers.clear();
+        self.lotus.clear();
+        self.starfish.clear();
+        self.mind.clear();
+    }
 }
 /// 834100、834419。05 的参数保持网络域与对象号分离。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ritual {
+    DrakeWait,
+    DrakeCommand,
     TombStoneRain,
     Sacrifice,
     Repair([u16; 2]),
@@ -116,7 +143,8 @@ impl Ritual {
     /// 835180、835350、8354C0 按原次序写入目标。
     pub(super) fn encode(self) -> (u8, Vec<i32>) {
         match self {
-            Self::Sacrifice => (0x11, vec![]),
+            Self::DrakeWait | Self::Sacrifice => (0x11, vec![]),
+            Self::DrakeCommand => (0x12, vec![]),
             Self::Repair(id) => (0x12, id.map(i32::from).to_vec()),
             Self::TombStoneRain => (10, vec![3]),
             Self::Summon => (10, vec![0]),
@@ -139,6 +167,8 @@ impl Monster {
     pub(super) fn ritual(&self, state: u8, args: &[i32]) -> Option<Ritual> {
         let n = self.data.native.as_ref()?;
         let r = match (self.info.monster_index, state, args) {
+            (1010, 17, []) => Ritual::DrakeWait,
+            (1010, 18, []) => Ritual::DrakeCommand,
             (50012 | 56417, 10, [3]) => Ritual::TombStoneRain,
             (260 | 264 | 60102, 17, []) => Ritual::Sacrifice,
             (263 | 55008, 18, &[a, b]) => Ritual::Repair([a.try_into().ok()?, b.try_into().ok()?]),
@@ -161,10 +191,23 @@ impl Monster {
         offset: [i32; 2],
         now: i32,
     ) -> Result<()> {
-        if let Some(m) = self.data.native.as_ref().and_then(|n| n.extra.get(&slot)) {
+        if let Some(m) = self
+            .data
+            .native
+            .as_ref()
+            .and_then(|n| n.extra.get(&slot))
+            .or_else(|| self.data.attack_motion.extra.get(&slot))
+        {
+            Self::attach_layer(&mut self.attached, m, layer, offset, now)?;
+        }
+        Ok(())
+    }
+
+    /// 7ABAA0 和本地怪物类均经 +104 挂接，按原层号插入并重启动画。
+    pub(super) fn attach_layer(layers: &mut AttachedLayers, m: &Motion, layer: i32, offset: [i32; 2], now: i32) -> Result<()> {
             let mut clock = CNRDAnimation::new(m.clip.clone(), now)?;
             clock.advance(now)?;
-            self.attached.push((
+            layers.push((
                 crate::passive_object::AttachedAnimation {
                     offset: [0; 2],
                     scale: 1.,
@@ -175,18 +218,16 @@ impl Monster {
                 },
                 offset,
             ));
-            self.attached.sort_by_key(|(a, _)| a.layer);
-        }
+            layers.sort_by_key(|(a, _)| a.layer);
         Ok(())
     }
     /// 维修在入态时开始，施法只在回到站立时提交，受击打断不产生召唤。
     pub(super) fn enter_native(&mut self, previous: State, now: i32) -> Result<()> {
-        self.native.fired = false;
-        self.native.received_laser = 0;
+        self.native.reset_shots();
+        if self.drake.is_some() {return self.enter_drake(previous,now)}
         if self.state == State::Ritual(Ritual::TombStoneRain) {
             self.native.received_rain = false;
         }
-        self.native.received_warning = false;
         if self.hall().is_some() {
             return self.city_hall_state(previous, now);
         }
@@ -312,7 +353,7 @@ impl Monster {
         }
 
         if let Some(i) = candidates.and_then(|rows| vehicle::choose_attack(rows, &mut roll)) {
-            self.right = target[0] >= self.position()[0];
+            self.right = self.data.direction(target[0] >= self.position()[0]);
             // 835830 原攻击槽 3 在进入状态 8 前改为施法，05 直接写入 0A 和参数 3。
             if matches!(id, 50012 | 56417) && self.data.skills[i].index == 3 {
                 self.switch(State::Ritual(Ritual::TombStoneRain), now)?;
@@ -332,55 +373,32 @@ impl Monster {
         target: [i32; 3],
         now: i32,
         mut roll: impl FnMut() -> u32,
-    ) -> [i32; 3] {
-        if let Some((_, point)) = self.native.movement
-            && now.wrapping_sub(self.next_destination) <= 0
-        {
-            return point;
+    ) -> Walk {
+        use walking::Mode;
+        if let Some(walk) = self.pending_walk(now) {
+            return walk;
         }
         // 8311B0、832CD0 在发现目标后进入 4，随后以各派生类的概率切换 4 和 5。
         let id = self.info.monster_index;
-        let mode = match self.native.movement {
-            Some((4, _)) if roll() % 100 < 10 => 5,
-            Some((5, _)) if roll() % 100 >= if vehicle::vehicle(id) { 2 } else { 1 } => 5,
-            _ => 4,
-        };
-        let mut point = self.native_point(map, target, mode, &mut roll);
-        let origin = self.position();
-        // 501D15…501DD1 先按原始方向取 D2A768 的间隔，再按 D2A948 的两列阈值舍弃方向。
-        let stopped = point[..2] == origin[..2];
-        let (base, span, thresholds) = match (mode, stopped) {
-            (4, false) => (1000, 1000, [0, 30]),
-            (4, true) => (300, 3000, [0, 30]),
-            (_, false) => (400, 200, [0, 0]),
-            (_, true) => (1000, 1000, [0, 0]),
-        };
-        self.next_destination = now.wrapping_add(base + (roll() % span) as i32);
-        for (axis, threshold) in thresholds.into_iter().enumerate() {
-            if roll() % 100 < threshold {
-                point[axis] = origin[axis];
+        let mode = match self.control.heading.map(|h| h.mode) {
+            Some(Mode::Approach) if roll() % 100 < 10 => Mode::Pursue,
+            Some(Mode::Pursue) if roll() % 100 >= if vehicle::vehicle(id) { 2 } else { 1 } => {
+                Mode::Pursue
             }
-        }
-        self.native.movement = Some((mode, point));
-        point
-    }
-
-    /// 选取本次方向对应的落点，保留边界判断，随后共用 505E20 的寻路方向。
-    fn native_point(
-        &mut self, map: &CNRDMap, target: [i32; 3], mode: u8, mut roll: impl FnMut() -> u32,
-    ) -> [i32; 3] {
-        let [x, y, _] = self.position();
-        if mode == 4 {
-            if roll() % 100 >= 80 {
-                return self.position();
-            }
+            _ => Mode::Approach,
+        };
+        let x = self.position()[0];
+        let edge = map.columns() as i32 * 16 - 80;
+        let step = if mode == Mode::Approach && roll() % 100 >= 80 {
+            [0; 2]
+        } else if mode == Mode::Approach && (x < 80 || x > edge) {
             // 501A10 在地图两侧优先往内移动。
-            let edge = map.columns() as i32 * 16 - 80;
-            if x < 80 || x > edge {
-                return [x.clamp(80, edge.max(80)), y, 0];
-            }
-        }
-        self.approach_point(map, target)
+            [(x.clamp(80, edge.max(80)) - x).signum(), 0]
+        } else {
+            let step = self.approach_direction(map, target);
+            if mode == Mode::Approach { self.approach_step(4, step, &mut roll) } else { step }
+        };
+        self.choose_walk(mode, step, now, roll)
     }
 }
 impl Battle {
@@ -410,37 +428,75 @@ impl Battle {
         player: &mut PlayerCharacter,
         now: i32,
     ) -> Result<()> {
+        self.resolve_drake_command(player,now)?;
         use dnf_protocol::peer::{SummonMonster, SummonPacket};
         let local = self.local_actor();
         for i in 0..self.monsters.len() {
             let m = &mut self.monsters[i];
-            if let Some([x, y]) = m.native.thunder.take()
+            if let Some(point) = m.native.thunder.take() {
+                m.native.markers.push(point);
+            }
+            if (!m.native.markers.is_empty() || !m.native.lotus.is_empty())
                 && m.master() == Some(local)
             {
-                let seat = self
-                    .roster
-                    .members
-                    .iter()
-                    .position(|v| *v == Some(local))
-                    .context("missing monster controller")?;
-                let uid = summon::allocate(player, &Default::default())?;
-                let id = [dnf_protocol::peer::passive_network(seat as u8), uid];
-                let owner = m.identity();
-                let p = thunder_warning(
-                    m.thunder().context("missing thunder template")?,
-                    owner,
-                    id,
-                    [x as i16, y as i16, 0],
-                    m.right,
-                );
-                m.objects.monster_warning(pvf, owner, &p, false, now)?;
-                m.objects.published.insert(id);
-                self.summons.shots.insert(id);
-                player.objects.summon_ids.insert(uid);
-                if self.roster.members.iter().flatten().any(|&v| v != local) {
-                    self.summons.created.push(p.message());
+                let markers = std::mem::take(&mut m.native.markers)
+                    .into_iter()
+                    .map(|[x, y]| (x, y, None));
+                let lotus = std::mem::take(&mut m.native.lotus).into_iter().map(|data| {
+                    (
+                        i32::from(data.position[0]),
+                        i32::from(data.position[1]),
+                        Some(data),
+                    )
+                });
+                for (x, y, data) in markers.chain(lotus) {
+                    if !m.warning_in_bounds(map, x, y) {
+                        continue;
+                    }
+                    let seat = self
+                        .roster
+                        .members
+                        .iter()
+                        .position(|v| *v == Some(local))
+                        .context("missing monster controller")?;
+                    let uid = summon::allocate(player, &Default::default())?;
+                    let id = [dnf_protocol::peer::passive_network(seat as u8), uid];
+                    let owner = m.identity();
+                    let p = if let Some(data) = data {
+                        lotus_warning(owner, id, data)
+                    } else {
+                        thunder_warning(
+                            m.warning_template().context("missing thunder template")?,
+                            owner,
+                            id,
+                            [x as i16, y as i16, 0],
+                            m.right,
+                        )
+                    };
+                    m.objects.monster_warning(pvf, owner, &p, false, now)?;
+                    m.objects.published.insert(id);
+                    self.summons.shots.insert(id);
+                    player.objects.summon_ids.insert(uid);
+                    if self.roster.members.iter().flatten().any(|&v| v != local) {
+                        self.summons.created.push(p.message());
+                    }
                 }
             }
+            if !m.native.starfish.is_empty() {
+                let requests = std::mem::take(&mut m.native.starfish);
+                for (index, point) in requests {
+                    let source = &self.monsters[i];
+                    if source.master() == Some(local)
+                        && source.hp > 0
+                        && (0..map.columns() as i32 * 16).contains(&point[0])
+                        && (0..map.rows() as i32 * 12).contains(&point[1])
+                    {
+                        let packet = source.starfish_packet(index, point, [u16::MAX; 2]);
+                        self.summon(pvf, map, player, packet, now)?;
+                    }
+                }
+            }
+            let m = &mut self.monsters[i];
             if let Some((id, start)) = m.native.repair.take() {
                 let team = m.team();
                 self.start_repair(team, id, start);
@@ -553,18 +609,56 @@ impl Battle {
 
 use dnf_protocol::peer::{StationaryObjectPacket, WarningChild, WarningData};
 impl Monster {
+    /// 8398F0、839A10 的四点围绕合法目标展开，最外侧预警允许越过地图边缘。
+    fn warning_in_bounds(&self, map: &CNRDMap, x: i32, y: i32) -> bool {
+        let [dx, dy] = match self.state {
+            State::Waiting | State::Moving if self.data.attack_motion.kinol.is_some() => [25, 25],
+            State::Attack(i) if self.info.monster_index == 3002 => {
+                match self.data.skills[i].index {
+                    13 => [71, 51],
+                    14 => [40, 30],
+                    _ => [0, 0],
+                }
+            }
+            State::Attack(i) if native_rtti::keraha(self.info.monster_index) => {
+                match self.data.skills[i].index {
+                    1 => [200, 0],
+                    2 => [60, 50],
+                    _ => [0, 0],
+                }
+            }
+            _ => [0, 0],
+        };
+        (-dx..map.columns() as i32 * 16 + dx).contains(&x)
+            && (-dy..map.rows() as i32 * 12 + dy).contains(&y)
+    }
+
+    /// 7FFA84 在攻击三进入第五帧绑定当前目标，不经过命中抽取。
+    fn warning_template(&self) -> Option<(u16, i32, i16)> {
+        if let Some((level, speed)) = self.data.attack_motion.kinol {
+            return Some((30070, level, speed));
+        }
+        if native_rtti::keraha(self.info.monster_index) {
+            return Some((30059, self.info.monster_level.into(), 100));
+        }
+        if native_rtti::evil_eye(self.info.monster_index) {
+            Some((30303, 10, 100))
+        } else {
+            self.thunder().map(|(id, level, _)| (id, level, 100))
+        }
+    }
     /// E22F5C、E23D7C 的 +268 分别经 833990、833B30 选择落雷模板、等级与百分比。
     pub(super) fn thunder(&self) -> Option<(u16, i32, u32)> {
         match self.info.monster_index {
-            262 | 266 | 61434 => Some((30073, 3, 50)),
-            50010 | 56415 => Some((30074, 10, 30)),
+            id if native_rtti::pope_thunder(id) => Some((30073, 3, 50)),
+            id if native_rtti::light_thunder(id) => Some((30074, 10, 30)),
             _ => None,
         }
     }
 }
 /// 8339E7 和 833B87 在命中点地面建立模式 1 的预警，结束后按派生类选择落雷。
 fn thunder_warning(
-    (index, level, _): (u16, i32, u32),
+    (index, level, speed): (u16, i32, i16),
     owner: [u16; 2],
     identity: [u16; 2],
     position: [i16; 3],
@@ -574,7 +668,7 @@ fn thunder_warning(
         owner: Some(owner),
         identity,
         index: 48012,
-        parameter: 1,
+        parameter: if index == 30059 { 3 } else { 1 },
         position,
         direction: right.into(),
         data: WarningData {
@@ -582,7 +676,7 @@ fn thunder_warning(
             level,
             position,
             direction: 4,
-            speed: 100,
+            speed,
         }
         .encode(),
     }
@@ -606,25 +700,99 @@ impl Battle {
             || p.identity[1] == u16::MAX
             || self.has_object(p.identity)
             || z != 0
-            || !(0..map.columns() as i32 * 16).contains(&x)
-            || !(0..map.rows() as i32 * 12).contains(&y)
         {
             return Ok(false);
         }
+        for m in &mut self.monsters {
+            if let Some(accepted)=m.objects.receive_cloud_warning(p,now)? {return Ok(accepted);}
+        }
         let Some(m) = self.monsters.iter_mut().find(|m| {
             Some(m.identity()) == p.owner
-                && m.thunder().is_some()
+                && (m.warning_template().is_some() || m.info.monster_index == 3002 || m.data.flower.is_some())
                 && m.master() == Some(sender)
                 && m.hp > 0
                 && !m.acknowledged
         }) else {
             return Ok(false);
         };
-        if !matches!(m.state,State::Attack(i) if m.data.skills[i].index==0)
-            || m.native.received_warning
+        // 7D3E40 的根刺也走 4FAA40；15 可先于 05 到达，不能要求观察者已经换到攻击一。
+        if m.data.flower.is_some() {
+            let Ok(data) = WarningData::header(&p.data) else { return Ok(false) };
+            if data.index != 30351 || data.level != 0 || data.position[2] != 0
+                || data.direction > 1 || data.speed != 100 || !m.warning_in_bounds(map,x,y)
+                || *p != lotus_warning(m.identity(),p.identity,data)
+            { return Ok(false) }
+            m.objects.install_native_scene(m.identity(),m.objects.snapshot());
+            m.objects.monster_warning(pvf,m.identity(),p,true,now)?;
+            return Ok(true);
+        }
+        // 852D03 在状态 17 只播放提示。每条事件只允许一个普通 48012，不改变当前动作。
+        if m.native.kinol_events > 0
+            && let Some((level, speed)) = m.data.attack_motion.kinol
+        {
+            let center = m.position();
+            if !m.warning_in_bounds(map, x, y)
+                || (x - center[0]).abs() > 325
+                || (y - center[1]).abs() > 325
+                || *p
+                    != thunder_warning(
+                        (30070, level, speed),
+                        m.identity(),
+                        p.identity,
+                        p.position,
+                        p.direction.initial_right(),
+                    )
+            {
+                return Ok(false);
+            }
+            m.objects.monster_warning(pvf, m.identity(), p, true, now)?;
+            m.native.kinol_events -= 1;
+            return Ok(true);
+        }
+        let State::Attack(i) = m.state else {
+            return Ok(false);
+        };
+        if m.info.monster_index == 3002 {
+            let Ok(data) = WarningData::header(&p.data) else {
+                return Ok(false);
+            };
+            let level = i32::from(m.identity()[1]);
+            let limit = match (
+                m.data.skills[i].index,
+                data.index,
+                data.speed,
+                data.position[2],
+            ) {
+                (12, 30028, 200, 450) if data.level == level && data.direction <= 1 => 1,
+                (13, 30029, 200, 399..=598) if data.level == level && data.direction <= 1 => 4,
+                (14, 1029, 130, 300..) if (0..5).contains(&data.level) && data.direction <= 1 => 5,
+                _ => return Ok(false),
+            };
+            if usize::from(m.native.received_warning)
+                >= limit * self.roster.members.iter().flatten().count()
+                || !m.warning_in_bounds(map, x, y)
+                || *p != lotus_warning(m.identity(), p.identity, data)
+            {
+                return Ok(false);
+            }
+            m.objects.monster_warning(pvf, m.identity(), p, true, now)?;
+            m.native.received_warning += 1;
+            m.attack_motion.emitted = 1;
+            return Ok(true);
+        }
+        let count = match (m.info.monster_index, m.data.skills[i].index) {
+            (_, 2) if m.data.attack_motion.kinol.is_some() => 8,
+            (_, 1) if m.data.attack_motion.kinol.is_some() => 4,
+            (id, 1 | 2) if native_rtti::keraha(id) => 4,
+            (id, 3) if native_rtti::evil_eye(id) => 1,
+            (_, 0) if m.thunder().is_some() => 1,
+            _ => return Ok(false),
+        };
+        if !m.warning_in_bounds(map, x, y)
+            || m.native.received_warning >= count
             || *p
                 != thunder_warning(
-                    m.thunder().context("missing thunder template")?,
+                    m.warning_template().context("missing thunder template")?,
                     m.identity(),
                     p.identity,
                     p.position,
@@ -634,7 +802,7 @@ impl Battle {
             return Ok(false);
         }
         m.objects.monster_warning(pvf, m.identity(), p, true, now)?;
-        m.native.received_warning = true;
+        m.native.received_warning += 1;
         Ok(true)
     }
     /// 6CBDD9 的方向由预警决定，校验父对象和标记中保存的目标、等级与位置。
@@ -644,27 +812,41 @@ impl Battle {
         packet: &WarningChild,
         now: i32,
     ) -> Result<bool> {
-        let WarningChild::Stationary(p) = packet else {
-            return Ok(false);
+        let (owner, identity) = match packet {
+            WarningChild::Stationary(p) => (p.owner, p.identity),
+            WarningChild::Moving(p) if p.secondary == [u16::MAX, 0] => (Some(p.owner), p.identity),
+            _ => return Ok(false),
         };
         let Some(seat) = self.roster.members.iter().position(|v| *v == Some(sender)) else {
             return Ok(false);
         };
         if sender == self.local_actor()
-            || p.identity[0] != dnf_protocol::peer::passive_network(seat as u8)
-            || p.identity[1] == u16::MAX
-            || self.has_object(p.identity)
+            || identity[0] != dnf_protocol::peer::passive_network(seat as u8)
+            || identity[1] == u16::MAX
+            || self.has_object(identity)
         {
             return Ok(false);
         }
-        let Some(m) = self
-            .monsters
-            .iter_mut()
-            .find(|m| Some(m.identity()) == p.owner && m.thunder().is_some())
-        else {
+        // 原生黑云保存为实际 OBJ 直接来源，不能用外层怪物重写其 +198。
+        if let Some(m)=self.monsters.iter_mut().find(|m|m.objects.instances.iter().any(|o|Some(o.local_identity())==owner)) {
+            return m.objects.receive_warning_child(packet,now);
+        }
+        // 由 receive_warning_child 核对实际已登记的预警、创建者和子对象参数。
+        let Some(m) = self.monsters.iter_mut().find(|m| Some(m.identity()) == owner) else {
             return Ok(false);
         };
-        m.objects.receive_warning_child(packet, now)
+        let accepted = m.objects.receive_warning_child(packet, now)?;
+        if accepted {
+            // 4AA360：延迟创建仍继承实际怪物的攻击属性，与本地 publish_impacts 使用同一入口。
+            let attack = m.attack_values();
+            let owner = m.identity();
+            let team=m.team();
+            let o = m.objects.instances.iter_mut().find(|o|o.local_identity()==identity).context("missing monster warning child")?;
+            o.team=Some(team.into());
+            o.inherit_monster(&attack);
+            o.set_monster_creator(owner);
+        }
+        Ok(accepted)
     }
 }
 
@@ -821,5 +1003,250 @@ impl Battle {
         }
         self.summons.shots.insert(p.identity);
         Ok(true)
+    }
+}
+
+/// 81F77D、81F8A4、81FA5E 地面预警与实际物件共用 XY，物件的 Z 仅写进 24 字节头。
+fn lotus_warning(
+    owner: [u16; 2],
+    identity: [u16; 2],
+    data: WarningData,
+) -> StationaryObjectPacket<24> {
+    let [x, y, _] = data.position;
+    StationaryObjectPacket {
+        owner: Some(owner),
+        identity,
+        index: 48012,
+        parameter: 1,
+        position: [x, y, 0],
+        direction: (data.direction == 1).into(),
+        data: data.encode(),
+    }
+}
+
+impl Monster {
+    /// 820C54、81F5D0。按房间角色顺序抽取，控制端整轮未抽中才重试。
+    pub(super) fn lotus_attack(
+        &mut self,
+        slot: usize,
+        player: &mut PlayerCharacter,
+        party: &mut PartyFrame<'_>,
+        now: i32,
+    ) -> Result<()> {
+        let owner = self.identity();
+        // 408880 读取来源对象号，供触手注销时找到巢穴。
+        let level = i32::from(owner[1]);
+        let targets: Vec<_> = player
+            .objects
+            .action_scene()
+            .iter()
+            .filter(|t| t.alive && matches!(t.key, crate::action::Key::Character(_)))
+            .map(|t| t.position)
+            .collect();
+        self.attack_motion.emitted = 1;
+        if targets.is_empty() {
+            return Ok(());
+        }
+        let starfish = if slot == 14 {
+            self.starfish_count(party)
+        } else {
+            0
+        };
+        for _ in 0..1000 {
+            let mut fired = false;
+            for &[x, y, z] in &targets {
+                let mut draw = |n: u32| (player.runtime.damage.random_value() % n) as i32;
+                if slot != 14 && draw(100) >= 75 {
+                    continue;
+                }
+                if slot == 15 {
+                    self.native_stationary(
+                        player,
+                        party,
+                        now,
+                        owner,
+                        self.data.attack_motion.stationary[&1025].clone(),
+                        [0, y, 500],
+                        false.into(),
+                        level,
+                        false,
+                    )?;
+                    fired = true;
+                    continue;
+                }
+                let count = match slot {
+                    13 => 2 + draw(3),
+                    14 => 5,
+                    _ => 1,
+                };
+                for _ in 0..count {
+                    let (index, level, position, speed, direction) = match slot {
+                        12 => (30028, level, [x, y, 450], 200, u8::from(draw(2) == 0)),
+                        13 => (
+                            30029,
+                            level,
+                            [x + draw(140) - 71, y + draw(100) - 51, 399 + draw(200)],
+                            200,
+                            u8::from(self.right),
+                        ),
+                        14 if draw(100) < 75 => (
+                            1029,
+                            draw(5),
+                            [x + draw(81) - 40, y + draw(61) - 30, z + 300 + draw(200)],
+                            130,
+                            u8::from(self.right),
+                        ),
+                        _ => continue,
+                    };
+                    self.native.lotus.push(WarningData {
+                        index,
+                        level,
+                        position: position.map(|v| v as i16),
+                        direction,
+                        speed,
+                    });
+                    fired = true;
+                }
+                if slot == 14 {
+                    fired |=
+                        self.draw_starfish([x, y, z], starfish + self.native.starfish.len(), draw);
+                }
+            }
+            if fired {
+                break;
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Monster {
+    /// 820460、8205E7 按网络号、实例号、异常编号写入三元组，尾项只有 FFFF。
+    pub(super) fn send_lotus_mind(
+        &mut self,
+        player: &mut PlayerCharacter,
+        party: &mut PartyFrame<'_>,
+    ) -> Result<()> {
+        use dnf_protocol::peer::{ObjectMessage, SetStatePacket};
+        let mut args = vec![];
+        for t in player.objects.action_scene() {
+            if t.alive
+                && let crate::action::Key::Character([network, id]) = t.key
+            {
+                let status = [15, 8, 3][(player.runtime.damage.random_value() % 3) as usize];
+                args.extend([i32::from(network), i32::from(id), status]);
+            }
+        }
+        if args.is_empty() {
+            return Ok(());
+        }
+        args.push(0xffff);
+        if !party.others.is_empty() {
+            let [network_id, object_id] = self.identity();
+            let packet = SetStatePacket {
+                network_id,
+                object_id,
+                state: 19,
+                arguments: args.clone(),
+            };
+            party
+                .summons
+                .created
+                .push(ObjectMessage::State(packet).message()?);
+        }
+        self.native.mind = args;
+        Ok(())
+    }
+
+    /// 81FD31、81FF40 状态 19 是一次性事件，主体仍为原攻击 16。拒绝截断及重复的席位。
+    pub(super) fn receive_lotus_mind(&mut self, args: Vec<i32>) -> bool {
+        if !matches!(self.state,State::Attack(i) if self.data.skills[i].index==16)
+            || self.hp <= 0
+            || self.attack_motion.emitted != 0
+            || args.last() != Some(&0xffff)
+            || args.len() < 4
+            || args.len() % 3 != 1
+        {
+            return false;
+        }
+        let mut ids = std::collections::BTreeSet::new();
+        if !args
+            .chunks_exact(3)
+            .all(|t| matches!(t, [0x111, 0..=65534, 15 | 8 | 3]) && ids.insert(t[1]))
+        {
+            return false;
+        }
+        self.native.mind = args;
+        self.attack_motion.emitted = 1;
+        true
+    }
+
+    /// 81FD80 既有混乱、睡眠、眩晕互斥。81FDBC 查询部位 17 的 CNEquipmentHyperJammer。
+    /// 81FDFF 取异常等级 8，目标控制端走 4BFADF 的公共请求，副本等目标的异常包。
+    pub(super) fn apply_lotus_mind(&mut self, player: &mut PlayerCharacter) -> Result<()> {
+        use crate::character::active_status::ActiveStatus;
+        let args = std::mem::take(&mut self.native.mind);
+        let r = &mut player.runtime;
+        let Some(id) = r.network_identity else {
+            return Ok(());
+        };
+        if !r.controlling
+            || r.hp.dead
+            || r.resources.worn_ids[17] == 22053
+            || [
+                ActiveStatus::Confuse,
+                ActiveStatus::Sleep,
+                ActiveStatus::Stun,
+            ]
+            .iter()
+            .any(|&s| r.has_active_status(s))
+        {
+            return Ok(());
+        }
+        if let Some(t) = args.chunks_exact(3).find(|t| t[..2] == id.map(i32::from)) {
+            let kind = ActiveStatus::from_id(t[2])?;
+            let slot = kind.parameters(&r.resources.statuses.table, 8, r.queue.object_flags);
+            r.request_active_status(&slot, self.status_source())?;
+        }
+        Ok(())
+    }
+}
+
+impl Monster {
+    /// 852600 经 +2C、+1D0 和 +51C 选敌，每个通过的对象独立抽取两轴落点和一次提示。
+    pub(super) fn kinol_targets(
+        &mut self,
+        targets: &[events::AttackTarget],
+        party: &mut PartyFrame<'_>,
+        mut draw: impl FnMut() -> u32,
+    ) -> Result<()> {
+        use dnf_protocol::peer::{ObjectMessage, SetStatePacket};
+        let [network_id, object_id] = self.identity();
+        for t in targets.iter().chain(party.map_targets) {
+            if self.team() == t.team
+                || object_distance(self.position(), t.position) > 300
+                || draw() % 100 < 50
+            {
+                continue;
+            }
+            let [x, y, _] = t.position;
+            self.native
+                .markers
+                .push([x + (draw() % 50) as i32 - 25, y + (draw() % 50) as i32 - 25]);
+            self.native.sounds.push("BEFORE_THUNDER");
+            if !party.others.is_empty() {
+                let p = SetStatePacket {
+                    network_id,
+                    object_id,
+                    state: 17,
+                    arguments: vec![],
+                };
+                party
+                    .summons
+                    .created
+                    .push(ObjectMessage::State(p).message()?);
+            }
+        }
+        Ok(())
     }
 }

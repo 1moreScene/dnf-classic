@@ -7,6 +7,9 @@ mod reaction;
 mod room;
 mod speech;
 mod targeting;
+mod objects;
+#[cfg(test)]
+mod noirpera;
 use crate::ai_character::{Controller, Environment, Scripts};
 use crate::character::{active_status::ActiveStatus, equipment::EquipmentRules, hp::initial_hp};
 use dnf_protocol::{
@@ -783,6 +786,8 @@ pub struct Apc {
     learned: Vec<[u8; 2]>,
     party: PartyView,
     speech: speech::SpeechState,
+    /// 4AAF80 → 7AB3F0 保留 AI 本帧实际目标的完整对象域，供所属物件查询。
+    ai_target:Option<crate::action::Key>,
     reaction: reaction::Reaction,
     last_attacker: Option<[u16; 2]>,
     pub info: MapMonster,
@@ -824,7 +829,7 @@ impl Apc {
     }
 
     /// 494FAF、94524C 共用 7A2940，坐标和队伍分别来自地图行或 2E。
-    pub(super) fn from_scripts(
+    pub fn from_scripts(
         pvf: &Archive, catalog: &Catalog, rules: &EquipmentRules, scripts: Arc<Scripts>,
         info: MapMonster, position: [i32; 3], team: u16, now: i32,
     ) -> Result<Self> {
@@ -874,6 +879,7 @@ impl Apc {
         player.runtime.skill_input.entries =
             profile.quick_skills.iter().map(|[i, _]| Some(*i)).collect();
         player.install_skills_with_equipment(pvf, &levels, &equipment.common.skills)?;
+        equipment.install_motion_layers(pvf,catalog,&mut player.runtime.resources)?;
         equipment.refresh_mastery(&mut player)?;
         equipment.install_attacks(&mut player.runtime.resources);
         equipment.apply(&mut player.runtime.attributes)?;
@@ -882,6 +888,7 @@ impl Apc {
         player.usage.mp =
             crate::combat::mp::MpState::initialized(player.skill_environment.maximum_mp);
         player.runtime.network_identity = Some([0x111, info.monster_unique_id]);
+        player.objects.install_creation_limits(crate::action::Key::Character(player.runtime.network_identity.unwrap()),&profile.limited_objects);
         player.skill_environment.network_identity = player.runtime.network_identity;
         player.runtime.controlling = false;
         if let Some(rate) = profile.attack_damage_rate {
@@ -912,6 +919,7 @@ impl Apc {
                 ..Default::default()
             },
             speech: Default::default(),
+            ai_target:None,
             reaction: Default::default(),
             last_attacker: None,
             base_cooltimes,
@@ -1066,9 +1074,7 @@ impl Apc {
         map: &CNRDMap,
         network: bool,
     ) -> Result<Option<crate::collision::CollisionBox>> {
-        let [domain, uid] = self.identity();
-        let key = u32::from(domain) << 16 | u32::from(uid);
-        source.sync_swordman_grab(&mut self.player, key, map, network.then_some(&mut self.outgoing))
+        source.sync_apc_grab(&mut self.player, map, network.then_some(&mut self.outgoing))
     }
 
     /// 参考服仅把队伍 100 计入存活表。
@@ -1248,6 +1254,8 @@ impl Apc {
         if !self.player.runtime.controlling {
             self.advance_equipment(now)?;
         }
+        self.ai_target=target.and_then(Target::key);
+        self.player.objects.update_ai_target(crate::action::Key::Character(self.identity()),self.ai_target);
         let p = &mut self.player;
         let mut held = BTreeSet::new();
         self.speech
@@ -1629,14 +1637,30 @@ impl Battle {
                 before.iter().chain(after.iter()),
                 now,
             )?;
+            // APC 在本帧碰撞后就提交确认。先发送对应的试探 13，接收端才能按该目标核验 05。
+            if !others.is_empty() && a.player.runtime.controlling
+                && let Some(request) = a.player.runtime.pending_request()
+                && let Some(id) = a.player.peer_grab_request(request.state.native_code() as u8, &request.arguments)
+                && let Some(i) = self.hits.iter().position(|p|
+                    p.attacker == a.identity() && p.target == id && !p.stuck)
+            {
+                a.outgoing.push(ObjectMessage::Hit(self.hits.remove(i)).message()?);
+            }
             a.advance(target, map, now, !others.is_empty())?;
             // 两端跟随当前坐标。只有控制席维护状态九，释放和地图通行复用普通角色的对象拘束。
             if a.player.runtime.controlling || a.player.runtime.action.state == crate::character::state::CharacterState::Down {
                 let wave=std::iter::once(player).chain(others.iter().copied())
                     .chain(before.iter().chain(after.iter()).map(|a|&a.player))
                     .find_map(|source|source.body_hold(a.identity()));
-                if a.player.runtime.update_body_hold(wave.flatten(),map,wave.is_some(),false,None) {
+                let control=self.monsters.iter_mut().find_map(|m|m.take_act_control(a.identity())).unwrap_or_default();
+                if a.player.runtime.update_body_hold(wave.flatten(),map,wave.is_some()||control.held,false,control.down) {
                     a.player.apply_state_notification((!others.is_empty()).then_some(&mut a.outgoing))?;
+                }
+                if control.overturn && control.held {
+                    crate::character::grab::Grab::overturn(&mut a.player.runtime)?;
+                }
+                if wave.flatten().is_none() {
+                    a.player.runtime.apply_forced_position(control.position,map,&[])?;
                 }
             }
             if a.hostile()
@@ -1653,3 +1677,7 @@ impl Battle {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path="apc/fighter_ai_test.rs"]
+mod fighter_ai_test;

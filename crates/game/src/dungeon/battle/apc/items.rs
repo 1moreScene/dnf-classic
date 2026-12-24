@@ -338,7 +338,7 @@ impl QuickItems {
         if let Some(stats) = &item.stats {
             let stats = crate::character::recovery::select_stats(&mut p.runtime, stats.clone())?;
             if let Some((key, duration)) = &stats.buff {
-                self.effects.buffs.apply(key, now.wrapping_add(*duration));
+                self.effects.buffs.apply(key, now, *duration);
             }
             if self.projection.use_stats(&mut p.runtime.attributes, item.id, &stats, now)? {
                 p.on_attributes_changed(true, false)?;
@@ -378,7 +378,7 @@ impl QuickItems {
             p.on_attributes_changed(true, false)?;
         }
         if self.slots.is_empty() && p.runtime.pvp_group.is_none() {
-            return Ok(());
+            return self.sync_attributes(p);
         }
         let actor = AuraActor {
             identity: p.runtime.network_identity.context("missing item owner")?,
@@ -436,9 +436,9 @@ impl Apc {
         let items = &mut self.party.items;
         if items.aura_changes != changes {
             items.aura_changes = changes;
-            items.sync_attributes(&mut self.player)?;
         }
-        Ok(())
+        // 公共主动增益也会变化，不能仅凭外部光环空→空跳过；StatusProjection 自己去重全量来源。
+        items.sync_attributes(&mut self.player)
     }
 
     /// 按穿戴表生成外观，初装和交换后共用实际实例。
@@ -737,4 +737,24 @@ mod tests {
         }
         Ok(())
     }
+}
+
+/// 快捷道具耗尽的APC仍须投影主动技能能力，空道具槽不能使共用附加对象失去消费者。
+#[cfg(test)]
+#[test]
+fn noirpera_fighter_empty_items_common_projection()->Result<()> {
+    let pvf=Archive::open(concat!(env!("CARGO_MANIFEST_DIR"),"/../../dnf-client/Script.pvf"),&dnf_pvf::KeyMaterial::default())?;
+    let mut p=PlayerCharacter::load_job(&pvf,1,[0.;3],0,0,60,2)?;
+    p.runtime.network_identity=Some([0x111,10000]);
+    let mut items=QuickItems::default();
+    let base=p.runtime.attributes.integer("[jump power]")?;
+    p.runtime.common_skills.timed_change(175,0,1000,ChangeStatus {kind:8,percent:false,value:50.});
+    items.advance(&mut p,100,&pvf,0)?;
+    assert_eq!(p.runtime.attributes.integer("[jump power]")?,base+50);
+    items.advance(&mut p,100,&pvf,1)?;
+    assert_eq!(p.runtime.attributes.integer("[jump power]")?,base+50);
+    p.runtime.common_skills.remove_effect(175);
+    items.advance(&mut p,100,&pvf,2)?;
+    assert_eq!(p.runtime.attributes.integer("[jump power]")?,base);
+    Ok(())
 }

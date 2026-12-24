@@ -51,6 +51,30 @@ impl crate::actor_hit::Impacts {
 }
 
 impl DungeonScene {
+    /// 骑士的指定命中由原控制席创建，所有角色共用即时攻击与 13/14 消费者。
+    pub(super) fn native_contacts(&mut self, local:&mut ActiveCharacter, pvf:&dnf_pvf::Archive)->Result<()> {
+        let pending=local.player.runtime.appendages.take_revenge().into_iter()
+            .chain(self.combat.battle.apcs.iter_mut().filter(|a|a.player.runtime.controlling)
+                .filter_map(|a|a.player.runtime.appendages.take_revenge())).collect::<Vec<_>>();
+        for p in pending {self.immediate_attack(local,pvf,p)?;}
+        let net=dnf_protocol::peer::passive_network(self.local_seat.unwrap_or_default());
+        for (mut p,stats) in self.combat.battle.take_native_contacts() {
+            p.identity=[net,local.player.objects.allocate_id()?];
+            if self.combat.battle.monsters.iter().any(|m|m.identity()==p.target) {
+                if let Some(hit)=self.combat.battle.native_immediate_monster(pvf,&mut local.player,local.actor_id,p.clone(),None)? {
+                    self.outgoing.push(p.message());self.outgoing.push(dnf_protocol::peer::ObjectMessage::Hit(hit).message()?);
+                }
+                continue;
+            }
+            let target=std::iter::once(&mut local.player).chain(self.others.iter_mut().map(|m|&mut m.active.player))
+                .chain(self.combat.battle.apcs.iter_mut().map(|a|&mut a.player))
+                .find(|t|t.runtime.network_identity==Some(p.target));
+            if let Some(target)=target {
+                self.impacts.status_hit(pvf,&local.rules,None,target,crate::actor_hit::StatusHit::Native(p,stats,None),&mut self.outgoing)?;
+            }
+        }
+        Ok(())
+    }
     /// 0x15 与 0x13 保留各自身份，目标由本机控制时在同一帧推送 0x14。
     pub(super) fn immediate_attack(
         &mut self,
@@ -507,12 +531,13 @@ impl DungeonScene {
             self.attack_field(local, pvf)?;
         } else {
             self.attack_fairies(local, pvf)?;
+            self.attack_dungeon_fields(local)?;
         }
         let player = &mut local.player;
         let mut equipment_hits = Vec::new();
         let mut objects = std::mem::take(&mut player.objects.instances);
         let result = (|| -> Result<()> {
-            if self.pvp.is_none() && self.combat.battle.is_host(){
+            if self.pvp.is_none(){
                 self.attack_devices_objects(player,&mut objects,&local.rules)?;
             }
             // 4FAF50 不重做动画框或敌我筛选。仅 ACT 实际选中的角色有这一条指令。
@@ -694,7 +719,7 @@ impl DungeonScene {
             if let Some(result) = self.receive_field_hit(local, index, &packet, pvf)? {
                 return Ok(result);
             }
-        } else if sender==self.combat.battle.host_actor() && let Some(result)=self.receive_device_hit(local,index,&packet)?{
+        } else if (sender==self.combat.battle.host_actor() ||self.others[index].active.player.objects.instances.iter().any(|o|o.local_identity()==packet.attacker &&o.independent_attack())) && let Some(result)=self.receive_device_hit(local,index,&packet)?{
             return Ok(result);
         }
         if self.pvp.is_none() && let Some(i)=self.others[index].active.player.objects.instances.iter().position(|o|
@@ -727,6 +752,20 @@ impl DungeonScene {
                 .take()
                 .context("missing status attack")?;
             ensure!(p.target == packet.target, "mismatched immediate hit");
+            if let Some(stats)=self.combat.battle.native_contact_source(sender,&p) {
+                if self.combat.battle.monsters.iter().any(|m|m.identity()==p.target) {
+                    return Ok(self.combat.battle.native_immediate_monster(pvf,&mut local.player,sender,p,Some(packet))?.is_some());
+                }
+                let target=std::iter::once(&mut local.player).chain(std::iter::once(&mut actor.player))
+                    .chain(before.iter_mut().chain(after.iter_mut()).map(|m|&mut m.active.player))
+                    .chain(self.combat.battle.apcs.iter_mut().map(|a|&mut a.player))
+                    .find(|t|t.runtime.network_identity==Some(p.target));
+                let Some(target)=target else{return Ok(false)};
+                let index=p.index;
+                self.impacts.status_hit(pvf,&local.rules,None,target,crate::actor_hit::StatusHit::Native(p,stats,Some(packet)),&mut self.outgoing)?;
+                source.last_status_object=Some(index);
+                return Ok(true);
+            }
             let rules = &local.rules;
             if let Some(a) = self
                 .combat

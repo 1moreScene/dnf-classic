@@ -16,7 +16,7 @@ pub(super) struct IceWave {
 
 impl ObjectWorld {
     /// 6BF820 复制七个双字。6BF5C0 另清除动画、命中和转向计时。
-    pub(super) fn start_ice_wave(
+    pub(crate) fn start_ice_wave(
         &mut self,
         id: u32,
         [a, b, life, speed, interval, reset, turn]: [i32; 7],

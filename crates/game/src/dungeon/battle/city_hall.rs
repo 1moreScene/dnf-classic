@@ -201,7 +201,7 @@ impl Monster {
     }
 
     /// 4FAD0B…4FAD41 取当前力量和智力的较大值，发送有符号短整数。
-    fn inheritance(&self) -> i16 {
+    pub(super) fn inheritance(&self) -> i16 {
         let stats = self.attack_values();
         stats.strength.max(stats.intelligence).max(-1500.) as i32 as i16
     }

@@ -48,6 +48,13 @@ fn relative_bonus(first: i32, second: i32, weight: i32) -> i32 {
 }
 
 impl Target<'_> {
+    /// 同一网络号仍区分角色与地图怪物；不能从 UID 数值猜测对象所属域。
+    pub(super) fn key(self)->Option<crate::action::Key> {
+        match self {
+            Self::Actor(p)=>p.runtime.network_identity.map(crate::action::Key::Character),
+            Self::Monster(m)=>Some(crate::action::Key::Monster(m.identity())),
+        }
+    }
     /// 目标离场后只保存标识，不能保留上一帧的角色引用。
     pub(super) fn id(self) -> Option<[u16; 2]> {
         match self {

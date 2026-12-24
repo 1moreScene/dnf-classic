@@ -1,0 +1,10963 @@
+{
+  "exe_sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "pvf_sha256": "5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230",
+  "fluorescent_parameters": [
+    {
+      "rank": 1,
+      "fraction": 0,
+      "bonus": -40,
+      "fixed": 20.0,
+      "scales": [
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "rank": 1,
+      "fraction": 1,
+      "bonus": -40,
+      "fixed": 20.0,
+      "scales": [
+        1.0002000331878662,
+        1.0002000331878662
+      ]
+    },
+    {
+      "rank": 1,
+      "fraction": 499,
+      "bonus": 4,
+      "fixed": 19.230770111083984,
+      "scales": [
+        1.0998001098632812,
+        1.0998001098632812
+      ]
+    },
+    {
+      "rank": 1,
+      "fraction": 500,
+      "bonus": 5,
+      "fixed": 20.0,
+      "scales": [
+        1.100000023841858,
+        1.100000023841858
+      ]
+    },
+    {
+      "rank": 1,
+      "fraction": 999,
+      "bonus": 49,
+      "fixed": 19.46308708190918,
+      "scales": [
+        1.1998000144958496,
+        1.1998000144958496
+      ]
+    },
+    {
+      "rank": 1,
+      "fraction": 1000,
+      "bonus": 50,
+      "fixed": 20.0,
+      "scales": [
+        1.2000000476837158,
+        1.2000000476837158
+      ]
+    },
+    {
+      "rank": 10,
+      "fraction": 0,
+      "bonus": -12,
+      "fixed": 28.409090042114258,
+      "scales": [
+        1.2370001077651978,
+        1.2370001077651978
+      ]
+    },
+    {
+      "rank": 10,
+      "fraction": 1,
+      "bonus": -12,
+      "fixed": 28.409090042114258,
+      "scales": [
+        1.237247109413147,
+        1.237247109413147
+      ]
+    },
+    {
+      "rank": 10,
+      "fraction": 499,
+      "bonus": 54,
+      "fixed": 27.922077178955078,
+      "scales": [
+        1.360253095626831,
+        1.360253095626831
+      ]
+    },
+    {
+      "rank": 10,
+      "fraction": 500,
+      "bonus": 54,
+      "fixed": 27.922077178955078,
+      "scales": [
+        1.3605000972747803,
+        1.3605000972747803
+      ]
+    },
+    {
+      "rank": 10,
+      "fraction": 999,
+      "bonus": 120,
+      "fixed": 27.727272033691406,
+      "scales": [
+        1.4837530851364136,
+        1.4837530851364136
+      ]
+    },
+    {
+      "rank": 10,
+      "fraction": 1000,
+      "bonus": 121,
+      "fixed": 28.054298400878906,
+      "scales": [
+        1.4840000867843628,
+        1.4840000867843628
+      ]
+    },
+    {
+      "rank": 20,
+      "fraction": 0,
+      "bonus": 20,
+      "fixed": 32.5,
+      "scales": [
+        1.5000001192092896,
+        1.5000001192092896
+      ]
+    },
+    {
+      "rank": 20,
+      "fraction": 1,
+      "bonus": 20,
+      "fixed": 32.5,
+      "scales": [
+        1.5003000497817993,
+        1.5003000497817993
+      ]
+    },
+    {
+      "rank": 20,
+      "fraction": 499,
+      "bonus": 109,
+      "fixed": 32.535884857177734,
+      "scales": [
+        1.6497000455856323,
+        1.6497000455856323
+      ]
+    },
+    {
+      "rank": 20,
+      "fraction": 500,
+      "bonus": 110,
+      "fixed": 32.380950927734375,
+      "scales": [
+        1.6500000953674316,
+        1.6500000953674316
+      ]
+    },
+    {
+      "rank": 20,
+      "fraction": 999,
+      "bonus": 199,
+      "fixed": 32.441471099853516,
+      "scales": [
+        1.799700140953064,
+        1.799700140953064
+      ]
+    },
+    {
+      "rank": 20,
+      "fraction": 1000,
+      "bonus": 200,
+      "fixed": 32.66666793823242,
+      "scales": [
+        1.8000000715255737,
+        1.8000000715255737
+      ]
+    }
+  ],
+  "element_masteries": [
+    {
+      "group": 0,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 0,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 0,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 0,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 0,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 0,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 0,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 0,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 0,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 1,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 0,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 1,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 0,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 1,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 0,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 1,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 0,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 2,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 0,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 2,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 0,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 2,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 0,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 2,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 0,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 3,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 0,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 3,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 0,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 3,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 0,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 3,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 0,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 4,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 0,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 4,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 0,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 4,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 0,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 4,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 0,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 0,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 0,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 0,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 0,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 0,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 0,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 0,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 0,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 1,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 0,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 1,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 0,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 1,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 0,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 1,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 0,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 2,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 0,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 2,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 0,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 2,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 0,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 2,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 0,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 3,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 0,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 3,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 0,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 3,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 0,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 3,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 0,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 4,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 0,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 4,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 0,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 4,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 0,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 4,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 0,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 0,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 0,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 0,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 0,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 0,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 0,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 0,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 0,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 1,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 0,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 1,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 0,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 1,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 0,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 1,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 0,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 2,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 0,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 2,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 0,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 2,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 0,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 2,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 0,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 3,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 0,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 3,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 0,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 3,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 0,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 3,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 0,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 4,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 0,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 4,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 0,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 4,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 0,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 4,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 0,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 0,
+      "bonus": -40,
+      "result": -39
+    },
+    {
+      "group": 0,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 0,
+      "bonus": 0,
+      "result": 2
+    },
+    {
+      "group": 0,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 0,
+      "bonus": 20,
+      "result": 22
+    },
+    {
+      "group": 0,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 0,
+      "bonus": 100,
+      "result": 104
+    },
+    {
+      "group": 0,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 1,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 0,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 1,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 0,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 1,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 0,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 1,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 0,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 2,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 0,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 2,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 0,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 2,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 0,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 2,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 0,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 3,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 0,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 3,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 0,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 3,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 0,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 3,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 0,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 4,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 0,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 4,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 0,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 4,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 0,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 4,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 0,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 0,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 0,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 0,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 0,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 0,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 0,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 0,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 0,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 1,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 0,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 1,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 0,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 1,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 0,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 1,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 0,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 2,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 0,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 2,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 0,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 2,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 0,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 2,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 0,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 3,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 0,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 3,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 0,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 3,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 0,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 3,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 0,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 4,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 0,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 4,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 0,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 4,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 0,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 4,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 0,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 0,
+      "bonus": -40,
+      "result": -28
+    },
+    {
+      "group": 0,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 0,
+      "bonus": 0,
+      "result": 20
+    },
+    {
+      "group": 0,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 0,
+      "bonus": 20,
+      "result": 44
+    },
+    {
+      "group": 0,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 0,
+      "bonus": 100,
+      "result": 140
+    },
+    {
+      "group": 0,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 1,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 0,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 1,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 0,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 1,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 0,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 1,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 0,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 2,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 0,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 2,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 0,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 2,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 0,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 2,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 0,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 3,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 0,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 3,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 0,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 3,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 0,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 3,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 0,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 4,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 0,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 4,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 0,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 4,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 0,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 4,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 1,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 0,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 1,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 0,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 1,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 0,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 1,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 0,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 1,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 1,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 1,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 1,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 1,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 1,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 1,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 1,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 1,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 2,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 1,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 2,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 1,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 2,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 1,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 2,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 1,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 3,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 1,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 3,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 1,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 3,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 1,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 3,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 1,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 4,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 1,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 4,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 1,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 4,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 1,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 4,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 1,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 0,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 1,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 0,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 1,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 0,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 1,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 0,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 1,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 1,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 1,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 1,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 1,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 1,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 1,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 1,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 1,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 2,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 1,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 2,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 1,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 2,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 1,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 2,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 1,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 3,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 1,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 3,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 1,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 3,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 1,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 3,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 1,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 4,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 1,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 4,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 1,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 4,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 1,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 4,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 1,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 0,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 1,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 0,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 1,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 0,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 1,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 0,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 1,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 1,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 1,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 1,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 1,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 1,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 1,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 1,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 1,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 2,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 1,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 2,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 1,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 2,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 1,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 2,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 1,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 3,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 1,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 3,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 1,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 3,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 1,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 3,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 1,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 4,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 1,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 4,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 1,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 4,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 1,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 4,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 1,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 0,
+      "bonus": -40,
+      "result": -39
+    },
+    {
+      "group": 1,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 0,
+      "bonus": 0,
+      "result": 2
+    },
+    {
+      "group": 1,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 0,
+      "bonus": 20,
+      "result": 22
+    },
+    {
+      "group": 1,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 0,
+      "bonus": 100,
+      "result": 104
+    },
+    {
+      "group": 1,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 1,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 1,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 1,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 1,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 1,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 1,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 1,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 1,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 2,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 1,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 2,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 1,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 2,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 1,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 2,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 1,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 3,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 1,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 3,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 1,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 3,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 1,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 3,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 1,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 4,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 1,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 4,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 1,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 4,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 1,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 4,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 1,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 0,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 1,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 0,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 1,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 0,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 1,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 0,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 1,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 1,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 1,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 1,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 1,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 1,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 1,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 1,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 1,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 2,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 1,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 2,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 1,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 2,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 1,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 2,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 1,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 3,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 1,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 3,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 1,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 3,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 1,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 3,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 1,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 4,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 1,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 4,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 1,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 4,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 1,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 4,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 1,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 0,
+      "bonus": -40,
+      "result": -28
+    },
+    {
+      "group": 1,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 0,
+      "bonus": 0,
+      "result": 20
+    },
+    {
+      "group": 1,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 0,
+      "bonus": 20,
+      "result": 44
+    },
+    {
+      "group": 1,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 0,
+      "bonus": 100,
+      "result": 140
+    },
+    {
+      "group": 1,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 1,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 1,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 1,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 1,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 1,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 1,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 1,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 1,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 2,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 1,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 2,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 1,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 2,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 1,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 2,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 1,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 3,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 1,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 3,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 1,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 3,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 1,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 3,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 1,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 4,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 1,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 4,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 1,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 4,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 1,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 4,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 2,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 0,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 2,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 0,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 2,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 0,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 2,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 0,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 2,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 1,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 2,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 1,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 2,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 1,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 2,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 1,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 2,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 2,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 2,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 2,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 2,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 2,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 2,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 2,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 2,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 3,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 2,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 3,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 2,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 3,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 2,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 3,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 2,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 4,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 2,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 4,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 2,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 4,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 2,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 4,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 2,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 0,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 2,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 0,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 2,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 0,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 2,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 0,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 2,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 1,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 2,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 1,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 2,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 1,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 2,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 1,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 2,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 2,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 2,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 2,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 2,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 2,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 2,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 2,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 2,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 3,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 2,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 3,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 2,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 3,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 2,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 3,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 2,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 4,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 2,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 4,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 2,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 4,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 2,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 4,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 2,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 0,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 2,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 0,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 2,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 0,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 2,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 0,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 2,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 1,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 2,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 1,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 2,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 1,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 2,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 1,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 2,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 2,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 2,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 2,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 2,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 2,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 2,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 2,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 2,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 3,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 2,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 3,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 2,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 3,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 2,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 3,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 2,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 4,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 2,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 4,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 2,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 4,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 2,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 4,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 2,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 0,
+      "bonus": -40,
+      "result": -39
+    },
+    {
+      "group": 2,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 0,
+      "bonus": 0,
+      "result": 2
+    },
+    {
+      "group": 2,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 0,
+      "bonus": 20,
+      "result": 22
+    },
+    {
+      "group": 2,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 0,
+      "bonus": 100,
+      "result": 104
+    },
+    {
+      "group": 2,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 1,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 2,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 1,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 2,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 1,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 2,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 1,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 2,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 2,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 2,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 2,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 2,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 2,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 2,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 2,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 2,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 3,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 2,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 3,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 2,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 3,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 2,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 3,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 2,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 4,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 2,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 4,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 2,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 4,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 2,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 4,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 2,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 0,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 2,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 0,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 2,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 0,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 2,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 0,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 2,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 1,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 2,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 1,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 2,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 1,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 2,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 1,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 2,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 2,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 2,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 2,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 2,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 2,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 2,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 2,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 2,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 3,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 2,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 3,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 2,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 3,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 2,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 3,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 2,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 4,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 2,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 4,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 2,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 4,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 2,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 4,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 2,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 0,
+      "bonus": -40,
+      "result": -28
+    },
+    {
+      "group": 2,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 0,
+      "bonus": 0,
+      "result": 20
+    },
+    {
+      "group": 2,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 0,
+      "bonus": 20,
+      "result": 44
+    },
+    {
+      "group": 2,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 0,
+      "bonus": 100,
+      "result": 140
+    },
+    {
+      "group": 2,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 1,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 2,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 1,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 2,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 1,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 2,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 1,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 2,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 2,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 2,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 2,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 2,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 2,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 2,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 2,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 2,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 3,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 2,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 3,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 2,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 3,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 2,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 3,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 2,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 4,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 2,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 4,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 2,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 4,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 2,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 4,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 3,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 0,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 3,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 0,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 3,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 0,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 3,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 0,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 3,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 1,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 3,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 1,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 3,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 1,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 3,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 1,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 3,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 2,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 3,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 2,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 3,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 2,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 3,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 2,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 3,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 3,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 3,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 3,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 3,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 3,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 3,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 3,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 3,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 4,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 3,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 4,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 3,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 4,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 3,
+      "rank": 0,
+      "learned": 0,
+      "skill_class": 4,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 3,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 0,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 3,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 0,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 3,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 0,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 3,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 0,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 3,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 1,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 3,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 1,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 3,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 1,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 3,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 1,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 3,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 2,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 3,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 2,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 3,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 2,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 3,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 2,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 3,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 3,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 3,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 3,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 3,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 3,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 3,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 3,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 3,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 4,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 3,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 4,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 3,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 4,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 3,
+      "rank": 0,
+      "learned": 10,
+      "skill_class": 4,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 3,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 0,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 3,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 0,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 3,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 0,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 3,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 0,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 3,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 1,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 3,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 1,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 3,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 1,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 3,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 1,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 3,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 2,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 3,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 2,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 3,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 2,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 3,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 2,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 3,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 3,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 3,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 3,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 3,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 3,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 3,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 3,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 3,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 4,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 3,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 4,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 3,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 4,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 3,
+      "rank": 1,
+      "learned": 0,
+      "skill_class": 4,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 3,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 0,
+      "bonus": -40,
+      "result": -39
+    },
+    {
+      "group": 3,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 0,
+      "bonus": 0,
+      "result": 2
+    },
+    {
+      "group": 3,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 0,
+      "bonus": 20,
+      "result": 22
+    },
+    {
+      "group": 3,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 0,
+      "bonus": 100,
+      "result": 104
+    },
+    {
+      "group": 3,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 1,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 3,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 1,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 3,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 1,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 3,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 1,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 3,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 2,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 3,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 2,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 3,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 2,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 3,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 2,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 3,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 3,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 3,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 3,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 3,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 3,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 3,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 3,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 3,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 4,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 3,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 4,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 3,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 4,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 3,
+      "rank": 1,
+      "learned": 10,
+      "skill_class": 4,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 3,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 0,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 3,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 0,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 3,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 0,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 3,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 0,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 3,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 1,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 3,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 1,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 3,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 1,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 3,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 1,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 3,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 2,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 3,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 2,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 3,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 2,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 3,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 2,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 3,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 3,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 3,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 3,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 3,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 3,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 3,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 3,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 3,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 4,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 3,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 4,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 3,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 4,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 3,
+      "rank": 10,
+      "learned": 0,
+      "skill_class": 4,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 3,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 0,
+      "bonus": -40,
+      "result": -28
+    },
+    {
+      "group": 3,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 0,
+      "bonus": 0,
+      "result": 20
+    },
+    {
+      "group": 3,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 0,
+      "bonus": 20,
+      "result": 44
+    },
+    {
+      "group": 3,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 0,
+      "bonus": 100,
+      "result": 140
+    },
+    {
+      "group": 3,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 1,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 3,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 1,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 3,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 1,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 3,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 1,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 3,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 2,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 3,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 2,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 3,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 2,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 3,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 2,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 3,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 3,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 3,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 3,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 3,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 3,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 3,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 3,
+      "bonus": 100,
+      "result": 100
+    },
+    {
+      "group": 3,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 4,
+      "bonus": -40,
+      "result": -40
+    },
+    {
+      "group": 3,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 4,
+      "bonus": 0,
+      "result": 0
+    },
+    {
+      "group": 3,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 4,
+      "bonus": 20,
+      "result": 20
+    },
+    {
+      "group": 3,
+      "rank": 10,
+      "learned": 10,
+      "skill_class": 4,
+      "bonus": 100,
+      "result": 100
+    }
+  ],
+  "flame_parameters": [
+    {
+      "rank": 0,
+      "present": false,
+      "range": 0,
+      "bonus": 0,
+      "lift": 0,
+      "scales": []
+    },
+    {
+      "rank": 0,
+      "present": true,
+      "range": 0,
+      "bonus": 0,
+      "lift": 0,
+      "scales": []
+    },
+    {
+      "rank": 1,
+      "present": false,
+      "range": 0,
+      "bonus": 0,
+      "lift": 0,
+      "scales": []
+    },
+    {
+      "rank": 1,
+      "present": true,
+      "range": 80,
+      "bonus": 250,
+      "lift": 600,
+      "scales": [
+        0.7999999523162842,
+        0.7999999523162842,
+        0.7999999523162842,
+        0.7999999523162842,
+        0.7999999523162842
+      ]
+    },
+    {
+      "rank": 10,
+      "present": false,
+      "range": 0,
+      "bonus": 0,
+      "lift": 0,
+      "scales": []
+    },
+    {
+      "rank": 10,
+      "present": true,
+      "range": 89,
+      "bonus": 416,
+      "lift": 789,
+      "scales": [
+        0.8899999856948853,
+        0.8899999856948853,
+        0.8899999856948853,
+        0.8899999856948853,
+        0.8899999856948853
+      ]
+    },
+    {
+      "rank": 20,
+      "present": false,
+      "range": 0,
+      "bonus": 0,
+      "lift": 0,
+      "scales": []
+    },
+    {
+      "rank": 20,
+      "present": true,
+      "range": 100,
+      "bonus": 600,
+      "lift": 1000,
+      "scales": [
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    }
+  ],
+  "halloween_parameters": [
+    {
+      "rank": 1,
+      "fraction": 0,
+      "sub": false,
+      "initial_bonus": 13,
+      "bonus": -7,
+      "scale": 1.2000000476837158,
+      "scales": [
+        1.2000000476837158,
+        1.2000000476837158,
+        1.2000000476837158
+      ],
+      "areas": []
+    },
+    {
+      "rank": 1,
+      "fraction": 0,
+      "sub": true,
+      "initial_bonus": 13,
+      "bonus": 180,
+      "scale": 1.0,
+      "scales": [],
+      "areas": [
+        [
+          180,
+          60
+        ],
+        [
+          180,
+          60
+        ],
+        [
+          50,
+          70
+        ]
+      ]
+    },
+    {
+      "rank": 1,
+      "fraction": 1,
+      "sub": false,
+      "initial_bonus": 13,
+      "bonus": -7,
+      "scale": 1.2002400159835815,
+      "scales": [
+        1.2002400159835815,
+        1.2002400159835815,
+        1.2002400159835815
+      ],
+      "areas": []
+    },
+    {
+      "rank": 1,
+      "fraction": 1,
+      "sub": true,
+      "initial_bonus": 13,
+      "bonus": 180,
+      "scale": 1.0,
+      "scales": [],
+      "areas": [
+        [
+          180,
+          60
+        ],
+        [
+          180,
+          60
+        ],
+        [
+          50,
+          70
+        ]
+      ]
+    },
+    {
+      "rank": 1,
+      "fraction": 499,
+      "sub": false,
+      "initial_bonus": 13,
+      "bonus": 52,
+      "scale": 1.3197600841522217,
+      "scales": [
+        1.3197600841522217,
+        1.3197600841522217,
+        1.3197600841522217
+      ],
+      "areas": []
+    },
+    {
+      "rank": 1,
+      "fraction": 499,
+      "sub": true,
+      "initial_bonus": 13,
+      "bonus": 389,
+      "scale": 1.0490000247955322,
+      "scales": [],
+      "areas": [
+        [
+          188,
+          62
+        ],
+        [
+          188,
+          62
+        ],
+        [
+          52,
+          73
+        ]
+      ]
+    },
+    {
+      "rank": 1,
+      "fraction": 500,
+      "sub": false,
+      "initial_bonus": 13,
+      "bonus": 53,
+      "scale": 1.3200000524520874,
+      "scales": [
+        1.3200000524520874,
+        1.3200000524520874,
+        1.3200000524520874
+      ],
+      "areas": []
+    },
+    {
+      "rank": 1,
+      "fraction": 500,
+      "sub": true,
+      "initial_bonus": 13,
+      "bonus": 390,
+      "scale": 1.0500000715255737,
+      "scales": [],
+      "areas": [
+        [
+          189,
+          63
+        ],
+        [
+          189,
+          63
+        ],
+        [
+          52,
+          73
+        ]
+      ]
+    },
+    {
+      "rank": 1,
+      "fraction": 999,
+      "sub": false,
+      "initial_bonus": 13,
+      "bonus": 112,
+      "scale": 1.4397600889205933,
+      "scales": [
+        1.4397600889205933,
+        1.4397600889205933,
+        1.4397600889205933
+      ],
+      "areas": []
+    },
+    {
+      "rank": 1,
+      "fraction": 999,
+      "sub": true,
+      "initial_bonus": 13,
+      "bonus": 599,
+      "scale": 1.099000096321106,
+      "scales": [],
+      "areas": [
+        [
+          197,
+          65
+        ],
+        [
+          197,
+          65
+        ],
+        [
+          54,
+          76
+        ]
+      ]
+    },
+    {
+      "rank": 1,
+      "fraction": 1000,
+      "sub": false,
+      "initial_bonus": 13,
+      "bonus": 113,
+      "scale": 1.440000057220459,
+      "scales": [
+        1.440000057220459,
+        1.440000057220459,
+        1.440000057220459
+      ],
+      "areas": []
+    },
+    {
+      "rank": 1,
+      "fraction": 1000,
+      "sub": true,
+      "initial_bonus": 13,
+      "bonus": 600,
+      "scale": 1.100000023841858,
+      "scales": [],
+      "areas": [
+        [
+          198,
+          66
+        ],
+        [
+          198,
+          66
+        ],
+        [
+          55,
+          77
+        ]
+      ]
+    },
+    {
+      "rank": 10,
+      "fraction": 0,
+      "sub": false,
+      "initial_bonus": 13,
+      "bonus": 31,
+      "scale": 1.4840000867843628,
+      "scales": [
+        1.4840000867843628,
+        1.4840000867843628,
+        1.4840000867843628
+      ],
+      "areas": []
+    },
+    {
+      "rank": 10,
+      "fraction": 0,
+      "sub": true,
+      "initial_bonus": 13,
+      "bonus": 313,
+      "scale": 1.1180000305175781,
+      "scales": [],
+      "areas": [
+        [
+          201,
+          67
+        ],
+        [
+          201,
+          67
+        ],
+        [
+          55,
+          78
+        ]
+      ]
+    },
+    {
+      "rank": 10,
+      "fraction": 1,
+      "sub": false,
+      "initial_bonus": 13,
+      "bonus": 31,
+      "scale": 1.4842970371246338,
+      "scales": [
+        1.4842970371246338,
+        1.4842970371246338,
+        1.4842970371246338
+      ],
+      "areas": []
+    },
+    {
+      "rank": 10,
+      "fraction": 1,
+      "sub": true,
+      "initial_bonus": 13,
+      "bonus": 313,
+      "scale": 1.1180000305175781,
+      "scales": [],
+      "areas": [
+        [
+          201,
+          67
+        ],
+        [
+          201,
+          67
+        ],
+        [
+          55,
+          78
+        ]
+      ]
+    },
+    {
+      "rank": 10,
+      "fraction": 499,
+      "sub": false,
+      "initial_bonus": 13,
+      "bonus": 119,
+      "scale": 1.6322031021118164,
+      "scales": [
+        1.6322031021118164,
+        1.6322031021118164,
+        1.6322031021118164
+      ],
+      "areas": []
+    },
+    {
+      "rank": 10,
+      "fraction": 499,
+      "sub": true,
+      "initial_bonus": 13,
+      "bonus": 621,
+      "scale": 1.1730000972747803,
+      "scales": [],
+      "areas": [
+        [
+          211,
+          70
+        ],
+        [
+          211,
+          70
+        ],
+        [
+          58,
+          82
+        ]
+      ]
+    },
+    {
+      "rank": 10,
+      "fraction": 500,
+      "sub": false,
+      "initial_bonus": 13,
+      "bonus": 119,
+      "scale": 1.6325000524520874,
+      "scales": [
+        1.6325000524520874,
+        1.6325000524520874,
+        1.6325000524520874
+      ],
+      "areas": []
+    },
+    {
+      "rank": 10,
+      "fraction": 500,
+      "sub": true,
+      "initial_bonus": 13,
+      "bonus": 622,
+      "scale": 1.1740000247955322,
+      "scales": [],
+      "areas": [
+        [
+          211,
+          70
+        ],
+        [
+          211,
+          70
+        ],
+        [
+          58,
+          82
+        ]
+      ]
+    },
+    {
+      "rank": 10,
+      "fraction": 999,
+      "sub": false,
+      "initial_bonus": 13,
+      "bonus": 207,
+      "scale": 1.780703067779541,
+      "scales": [
+        1.780703067779541,
+        1.780703067779541,
+        1.780703067779541
+      ],
+      "areas": []
+    },
+    {
+      "rank": 10,
+      "fraction": 999,
+      "sub": true,
+      "initial_bonus": 13,
+      "bonus": 931,
+      "scale": 1.2290000915527344,
+      "scales": [],
+      "areas": [
+        [
+          221,
+          73
+        ],
+        [
+          221,
+          73
+        ],
+        [
+          61,
+          86
+        ]
+      ]
+    },
+    {
+      "rank": 10,
+      "fraction": 1000,
+      "sub": false,
+      "initial_bonus": 13,
+      "bonus": 208,
+      "scale": 1.7810001373291016,
+      "scales": [
+        1.7810001373291016,
+        1.7810001373291016,
+        1.7810001373291016
+      ],
+      "areas": []
+    },
+    {
+      "rank": 10,
+      "fraction": 1000,
+      "sub": true,
+      "initial_bonus": 13,
+      "bonus": 932,
+      "scale": 1.2300000190734863,
+      "scales": [],
+      "areas": [
+        [
+          221,
+          73
+        ],
+        [
+          221,
+          73
+        ],
+        [
+          61,
+          86
+        ]
+      ]
+    },
+    {
+      "rank": 20,
+      "fraction": 0,
+      "sub": false,
+      "initial_bonus": 13,
+      "bonus": 73,
+      "scale": 1.8000000715255737,
+      "scales": [
+        1.8000000715255737,
+        1.8000000715255737,
+        1.8000000715255737
+      ],
+      "areas": []
+    },
+    {
+      "rank": 20,
+      "fraction": 0,
+      "sub": true,
+      "initial_bonus": 13,
+      "bonus": 460,
+      "scale": 1.25,
+      "scales": [],
+      "areas": [
+        [
+          225,
+          75
+        ],
+        [
+          225,
+          75
+        ],
+        [
+          62,
+          87
+        ]
+      ]
+    },
+    {
+      "rank": 20,
+      "fraction": 1,
+      "sub": false,
+      "initial_bonus": 13,
+      "bonus": 73,
+      "scale": 1.800360083580017,
+      "scales": [
+        1.800360083580017,
+        1.800360083580017,
+        1.800360083580017
+      ],
+      "areas": []
+    },
+    {
+      "rank": 20,
+      "fraction": 1,
+      "sub": true,
+      "initial_bonus": 13,
+      "bonus": 460,
+      "scale": 1.25,
+      "scales": [],
+      "areas": [
+        [
+          225,
+          75
+        ],
+        [
+          225,
+          75
+        ],
+        [
+          62,
+          87
+        ]
+      ]
+    },
+    {
+      "rank": 20,
+      "fraction": 499,
+      "sub": false,
+      "initial_bonus": 13,
+      "bonus": 192,
+      "scale": 1.9796401262283325,
+      "scales": [
+        1.9796401262283325,
+        1.9796401262283325,
+        1.9796401262283325
+      ],
+      "areas": []
+    },
+    {
+      "rank": 20,
+      "fraction": 499,
+      "sub": true,
+      "initial_bonus": 13,
+      "bonus": 879,
+      "scale": 1.312000036239624,
+      "scales": [],
+      "areas": [
+        [
+          236,
+          78
+        ],
+        [
+          236,
+          78
+        ],
+        [
+          65,
+          91
+        ]
+      ]
+    },
+    {
+      "rank": 20,
+      "fraction": 500,
+      "sub": false,
+      "initial_bonus": 13,
+      "bonus": 193,
+      "scale": 1.9800001382827759,
+      "scales": [
+        1.9800001382827759,
+        1.9800001382827759,
+        1.9800001382827759
+      ],
+      "areas": []
+    },
+    {
+      "rank": 20,
+      "fraction": 500,
+      "sub": true,
+      "initial_bonus": 13,
+      "bonus": 880,
+      "scale": 1.312000036239624,
+      "scales": [],
+      "areas": [
+        [
+          236,
+          78
+        ],
+        [
+          236,
+          78
+        ],
+        [
+          65,
+          91
+        ]
+      ]
+    },
+    {
+      "rank": 20,
+      "fraction": 999,
+      "sub": false,
+      "initial_bonus": 13,
+      "bonus": 312,
+      "scale": 2.159640073776245,
+      "scales": [
+        2.159640073776245,
+        2.159640073776245,
+        2.159640073776245
+      ],
+      "areas": []
+    },
+    {
+      "rank": 20,
+      "fraction": 999,
+      "sub": true,
+      "initial_bonus": 13,
+      "bonus": 1299,
+      "scale": 1.374000072479248,
+      "scales": [],
+      "areas": [
+        [
+          247,
+          82
+        ],
+        [
+          247,
+          82
+        ],
+        [
+          68,
+          96
+        ]
+      ]
+    },
+    {
+      "rank": 20,
+      "fraction": 1000,
+      "sub": false,
+      "initial_bonus": 13,
+      "bonus": 313,
+      "scale": 2.1600000858306885,
+      "scales": [
+        2.1600000858306885,
+        2.1600000858306885,
+        2.1600000858306885
+      ],
+      "areas": []
+    },
+    {
+      "rank": 20,
+      "fraction": 1000,
+      "sub": true,
+      "initial_bonus": 13,
+      "bonus": 1300,
+      "scale": 1.3750001192092896,
+      "scales": [],
+      "areas": [
+        [
+          247,
+          82
+        ],
+        [
+          247,
+          82
+        ],
+        [
+          68,
+          96
+        ]
+      ]
+    }
+  ],
+  "halloween_landing": [
+    {
+      "rank": 1,
+      "fraction": 0,
+      "calls": [
+        {
+          "kind": "shake",
+          "arguments": [
+            4,
+            400
+          ]
+        },
+        {
+          "kind": "create",
+          "arguments": [
+            23014,
+            1,
+            0,
+            0,
+            0,
+            0,
+            0,
+            4,
+            0,
+            2,
+            34365440,
+            0,
+            0
+          ],
+          "data": "0000"
+        },
+        {
+          "kind": "destroy",
+          "argument": 0
+        }
+      ],
+      "repeated_calls": [],
+      "emitted": 1
+    },
+    {
+      "rank": 1,
+      "fraction": 500,
+      "calls": [
+        {
+          "kind": "shake",
+          "arguments": [
+            4,
+            400
+          ]
+        },
+        {
+          "kind": "create",
+          "arguments": [
+            23014,
+            1,
+            0,
+            0,
+            0,
+            0,
+            0,
+            4,
+            0,
+            2,
+            34365440,
+            0,
+            0
+          ],
+          "data": "f401"
+        },
+        {
+          "kind": "destroy",
+          "argument": 0
+        }
+      ],
+      "repeated_calls": [],
+      "emitted": 1
+    },
+    {
+      "rank": 1,
+      "fraction": 1000,
+      "calls": [
+        {
+          "kind": "shake",
+          "arguments": [
+            4,
+            400
+          ]
+        },
+        {
+          "kind": "create",
+          "arguments": [
+            23014,
+            1,
+            0,
+            0,
+            0,
+            0,
+            0,
+            4,
+            0,
+            2,
+            34365440,
+            0,
+            0
+          ],
+          "data": "e803"
+        },
+        {
+          "kind": "destroy",
+          "argument": 0
+        }
+      ],
+      "repeated_calls": [],
+      "emitted": 1
+    },
+    {
+      "rank": 16,
+      "fraction": 0,
+      "calls": [
+        {
+          "kind": "shake",
+          "arguments": [
+            4,
+            400
+          ]
+        },
+        {
+          "kind": "create",
+          "arguments": [
+            23014,
+            16,
+            0,
+            0,
+            0,
+            0,
+            0,
+            4,
+            0,
+            2,
+            34365440,
+            0,
+            0
+          ],
+          "data": "0000"
+        },
+        {
+          "kind": "destroy",
+          "argument": 0
+        }
+      ],
+      "repeated_calls": [],
+      "emitted": 1
+    },
+    {
+      "rank": 16,
+      "fraction": 500,
+      "calls": [
+        {
+          "kind": "shake",
+          "arguments": [
+            4,
+            400
+          ]
+        },
+        {
+          "kind": "create",
+          "arguments": [
+            23014,
+            16,
+            0,
+            0,
+            0,
+            0,
+            0,
+            4,
+            0,
+            2,
+            34365440,
+            0,
+            0
+          ],
+          "data": "f401"
+        },
+        {
+          "kind": "destroy",
+          "argument": 0
+        }
+      ],
+      "repeated_calls": [],
+      "emitted": 1
+    },
+    {
+      "rank": 16,
+      "fraction": 1000,
+      "calls": [
+        {
+          "kind": "shake",
+          "arguments": [
+            4,
+            400
+          ]
+        },
+        {
+          "kind": "create",
+          "arguments": [
+            23014,
+            16,
+            0,
+            0,
+            0,
+            0,
+            0,
+            4,
+            0,
+            2,
+            34365440,
+            0,
+            0
+          ],
+          "data": "e803"
+        },
+        {
+          "kind": "destroy",
+          "argument": 0
+        }
+      ],
+      "repeated_calls": [],
+      "emitted": 1
+    },
+    {
+      "rank": 20,
+      "fraction": 0,
+      "calls": [
+        {
+          "kind": "shake",
+          "arguments": [
+            4,
+            400
+          ]
+        },
+        {
+          "kind": "create",
+          "arguments": [
+            23014,
+            20,
+            0,
+            0,
+            0,
+            0,
+            0,
+            4,
+            0,
+            2,
+            34365440,
+            0,
+            0
+          ],
+          "data": "0000"
+        },
+        {
+          "kind": "destroy",
+          "argument": 0
+        }
+      ],
+      "repeated_calls": [],
+      "emitted": 1
+    },
+    {
+      "rank": 20,
+      "fraction": 500,
+      "calls": [
+        {
+          "kind": "shake",
+          "arguments": [
+            4,
+            400
+          ]
+        },
+        {
+          "kind": "create",
+          "arguments": [
+            23014,
+            20,
+            0,
+            0,
+            0,
+            0,
+            0,
+            4,
+            0,
+            2,
+            34365440,
+            0,
+            0
+          ],
+          "data": "f401"
+        },
+        {
+          "kind": "destroy",
+          "argument": 0
+        }
+      ],
+      "repeated_calls": [],
+      "emitted": 1
+    },
+    {
+      "rank": 20,
+      "fraction": 1000,
+      "calls": [
+        {
+          "kind": "shake",
+          "arguments": [
+            4,
+            400
+          ]
+        },
+        {
+          "kind": "create",
+          "arguments": [
+            23014,
+            20,
+            0,
+            0,
+            0,
+            0,
+            0,
+            4,
+            0,
+            2,
+            34365440,
+            0,
+            0
+          ],
+          "data": "e803"
+        },
+        {
+          "kind": "destroy",
+          "argument": 0
+        }
+      ],
+      "repeated_calls": [],
+      "emitted": 1
+    }
+  ],
+  "creation_limits": [
+    {
+      "entry": "4FA3A0",
+      "apc": false,
+      "index": 23008,
+      "allowed": true,
+      "result": null,
+      "packets": [
+        [
+          21,
+          2
+        ]
+      ]
+    },
+    {
+      "entry": "4FA3A0",
+      "apc": false,
+      "index": 23013,
+      "allowed": true,
+      "result": null,
+      "packets": [
+        [
+          21,
+          2
+        ]
+      ]
+    },
+    {
+      "entry": "4FA3A0",
+      "apc": false,
+      "index": 23014,
+      "allowed": true,
+      "result": null,
+      "packets": [
+        [
+          21,
+          2
+        ]
+      ]
+    },
+    {
+      "entry": "4FA3A0",
+      "apc": false,
+      "index": 23017,
+      "allowed": true,
+      "result": null,
+      "packets": [
+        [
+          21,
+          2
+        ]
+      ]
+    },
+    {
+      "entry": "4FA3A0",
+      "apc": false,
+      "index": 48012,
+      "allowed": true,
+      "result": null,
+      "packets": [
+        [
+          21,
+          2
+        ]
+      ]
+    },
+    {
+      "entry": "4FA3A0",
+      "apc": true,
+      "index": 23008,
+      "allowed": false,
+      "result": 65535,
+      "packets": []
+    },
+    {
+      "entry": "4FA3A0",
+      "apc": true,
+      "index": 23013,
+      "allowed": false,
+      "result": 65535,
+      "packets": []
+    },
+    {
+      "entry": "4FA3A0",
+      "apc": true,
+      "index": 23014,
+      "allowed": true,
+      "result": null,
+      "packets": [
+        [
+          21,
+          2
+        ]
+      ]
+    },
+    {
+      "entry": "4FA3A0",
+      "apc": true,
+      "index": 23017,
+      "allowed": false,
+      "result": 65535,
+      "packets": []
+    },
+    {
+      "entry": "4FA3A0",
+      "apc": true,
+      "index": 48012,
+      "allowed": true,
+      "result": null,
+      "packets": [
+        [
+          21,
+          2
+        ]
+      ]
+    },
+    {
+      "entry": "4FA610",
+      "apc": false,
+      "index": 23008,
+      "allowed": true,
+      "result": null,
+      "packets": [
+        [
+          21,
+          2
+        ]
+      ]
+    },
+    {
+      "entry": "4FA610",
+      "apc": false,
+      "index": 23013,
+      "allowed": true,
+      "result": null,
+      "packets": [
+        [
+          21,
+          2
+        ]
+      ]
+    },
+    {
+      "entry": "4FA610",
+      "apc": false,
+      "index": 23014,
+      "allowed": true,
+      "result": null,
+      "packets": [
+        [
+          21,
+          2
+        ]
+      ]
+    },
+    {
+      "entry": "4FA610",
+      "apc": false,
+      "index": 23017,
+      "allowed": true,
+      "result": null,
+      "packets": [
+        [
+          21,
+          2
+        ]
+      ]
+    },
+    {
+      "entry": "4FA610",
+      "apc": false,
+      "index": 48012,
+      "allowed": true,
+      "result": null,
+      "packets": [
+        [
+          21,
+          2
+        ]
+      ]
+    },
+    {
+      "entry": "4FA610",
+      "apc": true,
+      "index": 23008,
+      "allowed": false,
+      "result": 65535,
+      "packets": []
+    },
+    {
+      "entry": "4FA610",
+      "apc": true,
+      "index": 23013,
+      "allowed": false,
+      "result": 65535,
+      "packets": []
+    },
+    {
+      "entry": "4FA610",
+      "apc": true,
+      "index": 23014,
+      "allowed": true,
+      "result": null,
+      "packets": [
+        [
+          21,
+          2
+        ]
+      ]
+    },
+    {
+      "entry": "4FA610",
+      "apc": true,
+      "index": 23017,
+      "allowed": false,
+      "result": 65535,
+      "packets": []
+    },
+    {
+      "entry": "4FA610",
+      "apc": true,
+      "index": 48012,
+      "allowed": true,
+      "result": null,
+      "packets": [
+        [
+          21,
+          2
+        ]
+      ]
+    }
+  ],
+  "warning_creator": [
+    {
+      "parent": false,
+      "moving": false,
+      "expected_creator": 34344960,
+      "calls": [
+        {
+          "kind": "stationary",
+          "arguments": [
+            34344960,
+            23013,
+            16,
+            321,
+            230,
+            600,
+            1,
+            0,
+            2,
+            34365440,
+            0,
+            34347152
+          ]
+        },
+        {
+          "kind": "destroy",
+          "argument": 0
+        }
+      ]
+    },
+    {
+      "parent": false,
+      "moving": true,
+      "expected_creator": 34344960,
+      "calls": [
+        {
+          "kind": "moving",
+          "arguments": [
+            34344960,
+            23013,
+            16,
+            34347156,
+            0,
+            0,
+            2,
+            34365440,
+            0,
+            34347152
+          ]
+        },
+        {
+          "kind": "destroy",
+          "argument": 0
+        }
+      ]
+    },
+    {
+      "parent": true,
+      "moving": false,
+      "expected_creator": 34340864,
+      "calls": [
+        {
+          "kind": "stationary",
+          "arguments": [
+            34340864,
+            23013,
+            16,
+            321,
+            230,
+            600,
+            1,
+            0,
+            2,
+            34365440,
+            0,
+            34347152
+          ]
+        },
+        {
+          "kind": "destroy",
+          "argument": 0
+        }
+      ]
+    },
+    {
+      "parent": true,
+      "moving": true,
+      "expected_creator": 34340864,
+      "calls": [
+        {
+          "kind": "moving",
+          "arguments": [
+            34340864,
+            23013,
+            16,
+            34347156,
+            0,
+            0,
+            2,
+            34365440,
+            0,
+            34347152
+          ]
+        },
+        {
+          "kind": "destroy",
+          "argument": 0
+        }
+      ]
+    }
+  ],
+  "enhanced_parameters": [
+    {
+      "level": 1,
+      "friendly": 0,
+      "grade": 0,
+      "data": "c8007c020000046400d4ff640140012c016400640032002d00280023001e00190014000f000a00",
+      "primary": [
+        200,
+        636,
+        4
+      ],
+      "limits": [
+        100,
+        -44,
+        356,
+        320,
+        300,
+        100
+      ],
+      "percentages": [
+        100,
+        50,
+        45,
+        40,
+        35,
+        30,
+        25,
+        20,
+        15,
+        10
+      ],
+      "status": [
+        {
+          "kind": 18,
+          "probability": 0.0,
+          "level": 0,
+          "duration": 0
+        },
+        {
+          "kind": 18,
+          "probability": 0.0,
+          "level": 0,
+          "duration": 0
+        },
+        {
+          "kind": 18,
+          "probability": 0.0,
+          "level": 0,
+          "duration": 0
+        }
+      ],
+      "parameters": []
+    },
+    {
+      "level": 1,
+      "friendly": 0,
+      "grade": 1,
+      "data": "c8007c020000076400d4ff640140012c016400640032002d00280023001e00190014000f000a00",
+      "primary": [
+        200,
+        636,
+        7
+      ],
+      "limits": [
+        100,
+        -44,
+        356,
+        320,
+        300,
+        100
+      ],
+      "percentages": [
+        100,
+        50,
+        45,
+        40,
+        35,
+        30,
+        25,
+        20,
+        15,
+        10
+      ],
+      "status": [
+        {
+          "kind": 18,
+          "probability": 0.0,
+          "level": 0,
+          "duration": 0
+        },
+        {
+          "kind": 18,
+          "probability": 0.0,
+          "level": 0,
+          "duration": 0
+        },
+        {
+          "kind": 18,
+          "probability": 0.0,
+          "level": 0,
+          "duration": 0
+        }
+      ],
+      "parameters": []
+    },
+    {
+      "level": 1,
+      "friendly": 0,
+      "grade": 2,
+      "data": "e600db0200000a6400d4ff640140012c016400640032002d00280023001e00190014000f000a000000a04117b80b00002a000000",
+      "primary": [
+        230,
+        731,
+        10
+      ],
+      "limits": [
+        100,
+        -44,
+        356,
+        320,
+        300,
+        100
+      ],
+      "percentages": [
+        100,
+        50,
+        45,
+        40,
+        35,
+        30,
+        25,
+        20,
+        15,
+        10
+      ],
+      "status": [
+        {
+          "kind": 6,
+          "probability": 20.0,
+          "level": 23,
+          "duration": 3000
+        },
+        {
+          "kind": 18,
+          "probability": 0.0,
+          "level": 0,
+          "duration": 0
+        },
+        {
+          "kind": 18,
+          "probability": 0.0,
+          "level": 0,
+          "duration": 0
+        }
+      ],
+      "parameters": [
+        42
+      ]
+    },
+    {
+      "level": 1,
+      "friendly": 8,
+      "grade": 0,
+      "data": "c8007c020000046400d4ff640190012c016400640032002d00280023001e00190014000f000a00",
+      "primary": [
+        200,
+        636,
+        4
+      ],
+      "limits": [
+        100,
+        -44,
+        356,
+        400,
+        300,
+        100
+      ],
+      "percentages": [
+        100,
+        50,
+        45,
+        40,
+        35,
+        30,
+        25,
+        20,
+        15,
+        10
+      ],
+      "status": [
+        {
+          "kind": 18,
+          "probability": 0.0,
+          "level": 0,
+          "duration": 0
+        },
+        {
+          "kind": 18,
+          "probability": 0.0,
+          "level": 0,
+          "duration": 0
+        },
+        {
+          "kind": 18,
+          "probability": 0.0,
+          "level": 0,
+          "duration": 0
+        }
+      ],
+      "parameters": []
+    },
+    {
+      "level": 1,
+      "friendly": 8,
+      "grade": 1,
+      "data": "c8007c020000076400d4ff640190012c016400640032002d00280023001e00190014000f000a00",
+      "primary": [
+        200,
+        636,
+        7
+      ],
+      "limits": [
+        100,
+        -44,
+        356,
+        400,
+        300,
+        100
+      ],
+      "percentages": [
+        100,
+        50,
+        45,
+        40,
+        35,
+        30,
+        25,
+        20,
+        15,
+        10
+      ],
+      "status": [
+        {
+          "kind": 18,
+          "probability": 0.0,
+          "level": 0,
+          "duration": 0
+        },
+        {
+          "kind": 18,
+          "probability": 0.0,
+          "level": 0,
+          "duration": 0
+        },
+        {
+          "kind": 18,
+          "probability": 0.0,
+          "level": 0,
+          "duration": 0
+        }
+      ],
+      "parameters": []
+    },
+    {
+      "level": 1,
+      "friendly": 8,
+      "grade": 2,
+      "data": "e600db0200000a6400d4ff640190012c016400640032002d00280023001e00190014000f000a000000a04117b80b00002a000000",
+      "primary": [
+        230,
+        731,
+        10
+      ],
+      "limits": [
+        100,
+        -44,
+        356,
+        400,
+        300,
+        100
+      ],
+      "percentages": [
+        100,
+        50,
+        45,
+        40,
+        35,
+        30,
+        25,
+        20,
+        15,
+        10
+      ],
+      "status": [
+        {
+          "kind": 6,
+          "probability": 20.0,
+          "level": 23,
+          "duration": 3000
+        },
+        {
+          "kind": 18,
+          "probability": 0.0,
+          "level": 0,
+          "duration": 0
+        },
+        {
+          "kind": 18,
+          "probability": 0.0,
+          "level": 0,
+          "duration": 0
+        }
+      ],
+      "parameters": [
+        42
+      ]
+    },
+    {
+      "level": 11,
+      "friendly": 0,
+      "grade": 0,
+      "data": "3101a7060000046400d4ff640140012c016400640032002d00280023001e00190014000f000a00",
+      "primary": [
+        305,
+        1703,
+        4
+      ],
+      "limits": [
+        100,
+        -44,
+        356,
+        320,
+        300,
+        100
+      ],
+      "percentages": [
+        100,
+        50,
+        45,
+        40,
+        35,
+        30,
+        25,
+        20,
+        15,
+        10
+      ],
+      "status": [
+        {
+          "kind": 18,
+          "probability": 0.0,
+          "level": 0,
+          "duration": 0
+        },
+        {
+          "kind": 18,
+          "probability": 0.0,
+          "level": 0,
+          "duration": 0
+        },
+        {
+          "kind": 18,
+          "probability": 0.0,
+          "level": 0,
+          "duration": 0
+        }
+      ],
+      "parameters": []
+    },
+    {
+      "level": 11,
+      "friendly": 0,
+      "grade": 1,
+      "data": "3101a7060000076400d4ff640140012c016400640032002d00280023001e00190014000f000a00",
+      "primary": [
+        305,
+        1703,
+        7
+      ],
+      "limits": [
+        100,
+        -44,
+        356,
+        320,
+        300,
+        100
+      ],
+      "percentages": [
+        100,
+        50,
+        45,
+        40,
+        35,
+        30,
+        25,
+        20,
+        15,
+        10
+      ],
+      "status": [
+        {
+          "kind": 18,
+          "probability": 0.0,
+          "level": 0,
+          "duration": 0
+        },
+        {
+          "kind": 18,
+          "probability": 0.0,
+          "level": 0,
+          "duration": 0
+        },
+        {
+          "kind": 18,
+          "probability": 0.0,
+          "level": 0,
+          "duration": 0
+        }
+      ],
+      "parameters": []
+    },
+    {
+      "level": 11,
+      "friendly": 0,
+      "grade": 2,
+      "data": "5f01a70700000a6400d4ff640140012c016400640032002d00280023001e00190014000f000a000000f4412bb80b000072000000",
+      "primary": [
+        351,
+        1959,
+        10
+      ],
+      "limits": [
+        100,
+        -44,
+        356,
+        320,
+        300,
+        100
+      ],
+      "percentages": [
+        100,
+        50,
+        45,
+        40,
+        35,
+        30,
+        25,
+        20,
+        15,
+        10
+      ],
+      "status": [
+        {
+          "kind": 6,
+          "probability": 30.5,
+          "level": 43,
+          "duration": 3000
+        },
+        {
+          "kind": 18,
+          "probability": 0.0,
+          "level": 0,
+          "duration": 0
+        },
+        {
+          "kind": 18,
+          "probability": 0.0,
+          "level": 0,
+          "duration": 0
+        }
+      ],
+      "parameters": [
+        114
+      ]
+    },
+    {
+      "level": 11,
+      "friendly": 8,
+      "grade": 0,
+      "data": "3101a7060000046400d4ff640190012c016400640032002d00280023001e00190014000f000a00",
+      "primary": [
+        305,
+        1703,
+        4
+      ],
+      "limits": [
+        100,
+        -44,
+        356,
+        400,
+        300,
+        100
+      ],
+      "percentages": [
+        100,
+        50,
+        45,
+        40,
+        35,
+        30,
+        25,
+        20,
+        15,
+        10
+      ],
+      "status": [
+        {
+          "kind": 18,
+          "probability": 0.0,
+          "level": 0,
+          "duration": 0
+        },
+        {
+          "kind": 18,
+          "probability": 0.0,
+          "level": 0,
+          "duration": 0
+        },
+        {
+          "kind": 18,
+          "probability": 0.0,
+          "level": 0,
+          "duration": 0
+        }
+      ],
+      "parameters": []
+    },
+    {
+      "level": 11,
+      "friendly": 8,
+      "grade": 1,
+      "data": "3101a7060000076400d4ff640190012c016400640032002d00280023001e00190014000f000a00",
+      "primary": [
+        305,
+        1703,
+        7
+      ],
+      "limits": [
+        100,
+        -44,
+        356,
+        400,
+        300,
+        100
+      ],
+      "percentages": [
+        100,
+        50,
+        45,
+        40,
+        35,
+        30,
+        25,
+        20,
+        15,
+        10
+      ],
+      "status": [
+        {
+          "kind": 18,
+          "probability": 0.0,
+          "level": 0,
+          "duration": 0
+        },
+        {
+          "kind": 18,
+          "probability": 0.0,
+          "level": 0,
+          "duration": 0
+        },
+        {
+          "kind": 18,
+          "probability": 0.0,
+          "level": 0,
+          "duration": 0
+        }
+      ],
+      "parameters": []
+    },
+    {
+      "level": 11,
+      "friendly": 8,
+      "grade": 2,
+      "data": "5f01a70700000a6400d4ff640190012c016400640032002d00280023001e00190014000f000a000000f4412bb80b000072000000",
+      "primary": [
+        351,
+        1959,
+        10
+      ],
+      "limits": [
+        100,
+        -44,
+        356,
+        400,
+        300,
+        100
+      ],
+      "percentages": [
+        100,
+        50,
+        45,
+        40,
+        35,
+        30,
+        25,
+        20,
+        15,
+        10
+      ],
+      "status": [
+        {
+          "kind": 6,
+          "probability": 30.5,
+          "level": 43,
+          "duration": 3000
+        },
+        {
+          "kind": 18,
+          "probability": 0.0,
+          "level": 0,
+          "duration": 0
+        },
+        {
+          "kind": 18,
+          "probability": 0.0,
+          "level": 0,
+          "duration": 0
+        }
+      ],
+      "parameters": [
+        114
+      ]
+    }
+  ],
+  "enhanced_flight_state": [
+    {
+      "destination": [
+        656,
+        230,
+        60
+      ],
+      "previous_count": 0,
+      "percent": 200,
+      "fixed": 636,
+      "count": 1,
+      "maximum": 1,
+      "bonus": 100,
+      "damage_bits": 1134493696,
+      "damage": 318.0,
+      "duration": 118,
+      "origin": [
+        300,
+        230,
+        60
+      ],
+      "destination_output": [
+        656,
+        230,
+        60
+      ]
+    },
+    {
+      "destination": [
+        656,
+        230,
+        60
+      ],
+      "previous_count": 0,
+      "percent": 351,
+      "fixed": 1959,
+      "count": 1,
+      "maximum": 1,
+      "bonus": 251,
+      "damage_bits": 1141604352,
+      "damage": 558.0,
+      "duration": 118,
+      "origin": [
+        300,
+        230,
+        60
+      ],
+      "destination_output": [
+        656,
+        230,
+        60
+      ]
+    },
+    {
+      "destination": [
+        656,
+        230,
+        60
+      ],
+      "previous_count": 1,
+      "percent": 200,
+      "fixed": 636,
+      "count": 2,
+      "maximum": 10,
+      "bonus": 0,
+      "damage_bits": 1134493696,
+      "damage": 318.0,
+      "duration": 118,
+      "origin": [
+        300,
+        230,
+        60
+      ],
+      "destination_output": [
+        656,
+        230,
+        60
+      ]
+    },
+    {
+      "destination": [
+        656,
+        230,
+        60
+      ],
+      "previous_count": 1,
+      "percent": 351,
+      "fixed": 1959,
+      "count": 2,
+      "maximum": 10,
+      "bonus": 75,
+      "damage_bits": 1141620736,
+      "damage": 559.0,
+      "duration": 118,
+      "origin": [
+        300,
+        230,
+        60
+      ],
+      "destination_output": [
+        656,
+        230,
+        60
+      ]
+    },
+    {
+      "destination": [
+        656,
+        230,
+        60
+      ],
+      "previous_count": 9,
+      "percent": 200,
+      "fixed": 636,
+      "count": 10,
+      "maximum": 10,
+      "bonus": -80,
+      "damage_bits": 1134493696,
+      "damage": 318.0,
+      "duration": 118,
+      "origin": [
+        300,
+        230,
+        60
+      ],
+      "destination_output": [
+        656,
+        230,
+        60
+      ]
+    },
+    {
+      "destination": [
+        656,
+        230,
+        60
+      ],
+      "previous_count": 9,
+      "percent": 351,
+      "fixed": 1959,
+      "count": 10,
+      "maximum": 10,
+      "bonus": -65,
+      "damage_bits": 1141620736,
+      "damage": 559.0,
+      "duration": 118,
+      "origin": [
+        300,
+        230,
+        60
+      ],
+      "destination_output": [
+        656,
+        230,
+        60
+      ]
+    },
+    {
+      "destination": [
+        300,
+        231,
+        100
+      ],
+      "previous_count": 0,
+      "percent": 200,
+      "fixed": 636,
+      "count": 1,
+      "maximum": 1,
+      "bonus": 100,
+      "damage_bits": 1134493696,
+      "damage": 318.0,
+      "duration": 13,
+      "origin": [
+        300,
+        230,
+        60
+      ],
+      "destination_output": [
+        300,
+        231,
+        100
+      ]
+    },
+    {
+      "destination": [
+        300,
+        231,
+        100
+      ],
+      "previous_count": 0,
+      "percent": 351,
+      "fixed": 1959,
+      "count": 1,
+      "maximum": 1,
+      "bonus": 251,
+      "damage_bits": 1141604352,
+      "damage": 558.0,
+      "duration": 13,
+      "origin": [
+        300,
+        230,
+        60
+      ],
+      "destination_output": [
+        300,
+        231,
+        100
+      ]
+    },
+    {
+      "destination": [
+        300,
+        231,
+        100
+      ],
+      "previous_count": 1,
+      "percent": 200,
+      "fixed": 636,
+      "count": 2,
+      "maximum": 10,
+      "bonus": 0,
+      "damage_bits": 1134493696,
+      "damage": 318.0,
+      "duration": 13,
+      "origin": [
+        300,
+        230,
+        60
+      ],
+      "destination_output": [
+        300,
+        231,
+        100
+      ]
+    },
+    {
+      "destination": [
+        300,
+        231,
+        100
+      ],
+      "previous_count": 1,
+      "percent": 351,
+      "fixed": 1959,
+      "count": 2,
+      "maximum": 10,
+      "bonus": 75,
+      "damage_bits": 1141620736,
+      "damage": 559.0,
+      "duration": 13,
+      "origin": [
+        300,
+        230,
+        60
+      ],
+      "destination_output": [
+        300,
+        231,
+        100
+      ]
+    },
+    {
+      "destination": [
+        300,
+        231,
+        100
+      ],
+      "previous_count": 9,
+      "percent": 200,
+      "fixed": 636,
+      "count": 10,
+      "maximum": 10,
+      "bonus": -80,
+      "damage_bits": 1134493696,
+      "damage": 318.0,
+      "duration": 13,
+      "origin": [
+        300,
+        230,
+        60
+      ],
+      "destination_output": [
+        300,
+        231,
+        100
+      ]
+    },
+    {
+      "destination": [
+        300,
+        231,
+        100
+      ],
+      "previous_count": 9,
+      "percent": 351,
+      "fixed": 1959,
+      "count": 10,
+      "maximum": 10,
+      "bonus": -65,
+      "damage_bits": 1141620736,
+      "damage": 559.0,
+      "duration": 13,
+      "origin": [
+        300,
+        230,
+        60
+      ],
+      "destination_output": [
+        300,
+        231,
+        100
+      ]
+    },
+    {
+      "destination": [
+        100,
+        200,
+        0
+      ],
+      "previous_count": 0,
+      "percent": 200,
+      "fixed": 636,
+      "count": 1,
+      "maximum": 1,
+      "bonus": 100,
+      "damage_bits": 1134493696,
+      "damage": 318.0,
+      "duration": 70,
+      "origin": [
+        300,
+        230,
+        60
+      ],
+      "destination_output": [
+        100,
+        200,
+        0
+      ]
+    },
+    {
+      "destination": [
+        100,
+        200,
+        0
+      ],
+      "previous_count": 0,
+      "percent": 351,
+      "fixed": 1959,
+      "count": 1,
+      "maximum": 1,
+      "bonus": 251,
+      "damage_bits": 1141604352,
+      "damage": 558.0,
+      "duration": 70,
+      "origin": [
+        300,
+        230,
+        60
+      ],
+      "destination_output": [
+        100,
+        200,
+        0
+      ]
+    },
+    {
+      "destination": [
+        100,
+        200,
+        0
+      ],
+      "previous_count": 1,
+      "percent": 200,
+      "fixed": 636,
+      "count": 2,
+      "maximum": 10,
+      "bonus": 0,
+      "damage_bits": 1134493696,
+      "damage": 318.0,
+      "duration": 70,
+      "origin": [
+        300,
+        230,
+        60
+      ],
+      "destination_output": [
+        100,
+        200,
+        0
+      ]
+    },
+    {
+      "destination": [
+        100,
+        200,
+        0
+      ],
+      "previous_count": 1,
+      "percent": 351,
+      "fixed": 1959,
+      "count": 2,
+      "maximum": 10,
+      "bonus": 75,
+      "damage_bits": 1141620736,
+      "damage": 559.0,
+      "duration": 70,
+      "origin": [
+        300,
+        230,
+        60
+      ],
+      "destination_output": [
+        100,
+        200,
+        0
+      ]
+    },
+    {
+      "destination": [
+        100,
+        200,
+        0
+      ],
+      "previous_count": 9,
+      "percent": 200,
+      "fixed": 636,
+      "count": 10,
+      "maximum": 10,
+      "bonus": -80,
+      "damage_bits": 1134493696,
+      "damage": 318.0,
+      "duration": 70,
+      "origin": [
+        300,
+        230,
+        60
+      ],
+      "destination_output": [
+        100,
+        200,
+        0
+      ]
+    },
+    {
+      "destination": [
+        100,
+        200,
+        0
+      ],
+      "previous_count": 9,
+      "percent": 351,
+      "fixed": 1959,
+      "count": 10,
+      "maximum": 10,
+      "bonus": -65,
+      "damage_bits": 1141620736,
+      "damage": 559.0,
+      "duration": 70,
+      "origin": [
+        300,
+        230,
+        60
+      ],
+      "destination_output": [
+        100,
+        200,
+        0
+      ]
+    },
+    {
+      "destination": [
+        300,
+        230,
+        60
+      ],
+      "previous_count": 0,
+      "percent": 200,
+      "fixed": 636,
+      "count": 1,
+      "maximum": 1,
+      "bonus": 100,
+      "damage_bits": 1134493696,
+      "damage": 318.0,
+      "duration": 0,
+      "origin": [
+        300,
+        230,
+        60
+      ],
+      "destination_output": [
+        300,
+        230,
+        60
+      ]
+    },
+    {
+      "destination": [
+        300,
+        230,
+        60
+      ],
+      "previous_count": 0,
+      "percent": 351,
+      "fixed": 1959,
+      "count": 1,
+      "maximum": 1,
+      "bonus": 251,
+      "damage_bits": 1141604352,
+      "damage": 558.0,
+      "duration": 0,
+      "origin": [
+        300,
+        230,
+        60
+      ],
+      "destination_output": [
+        300,
+        230,
+        60
+      ]
+    },
+    {
+      "destination": [
+        300,
+        230,
+        60
+      ],
+      "previous_count": 1,
+      "percent": 200,
+      "fixed": 636,
+      "count": 2,
+      "maximum": 10,
+      "bonus": 0,
+      "damage_bits": 1134493696,
+      "damage": 318.0,
+      "duration": 0,
+      "origin": [
+        300,
+        230,
+        60
+      ],
+      "destination_output": [
+        300,
+        230,
+        60
+      ]
+    },
+    {
+      "destination": [
+        300,
+        230,
+        60
+      ],
+      "previous_count": 1,
+      "percent": 351,
+      "fixed": 1959,
+      "count": 2,
+      "maximum": 10,
+      "bonus": 75,
+      "damage_bits": 1141620736,
+      "damage": 559.0,
+      "duration": 0,
+      "origin": [
+        300,
+        230,
+        60
+      ],
+      "destination_output": [
+        300,
+        230,
+        60
+      ]
+    },
+    {
+      "destination": [
+        300,
+        230,
+        60
+      ],
+      "previous_count": 9,
+      "percent": 200,
+      "fixed": 636,
+      "count": 10,
+      "maximum": 10,
+      "bonus": -80,
+      "damage_bits": 1134493696,
+      "damage": 318.0,
+      "duration": 0,
+      "origin": [
+        300,
+        230,
+        60
+      ],
+      "destination_output": [
+        300,
+        230,
+        60
+      ]
+    },
+    {
+      "destination": [
+        300,
+        230,
+        60
+      ],
+      "previous_count": 9,
+      "percent": 351,
+      "fixed": 1959,
+      "count": 10,
+      "maximum": 10,
+      "bonus": -65,
+      "damage_bits": 1141620736,
+      "damage": 559.0,
+      "duration": 0,
+      "origin": [
+        300,
+        230,
+        60
+      ],
+      "destination_output": [
+        300,
+        230,
+        60
+      ]
+    }
+  ],
+  "enhanced_tail_samples": [
+    {
+      "points": [
+        [
+          100,
+          230,
+          60
+        ],
+        [
+          90,
+          230,
+          60
+        ],
+        [
+          80,
+          230,
+          60
+        ],
+        [
+          70,
+          230,
+          60
+        ],
+        [
+          60,
+          230,
+          60
+        ],
+        [
+          50,
+          230,
+          60
+        ],
+        [
+          40,
+          230,
+          60
+        ],
+        [
+          30,
+          230,
+          60
+        ],
+        [
+          20,
+          230,
+          60
+        ],
+        [
+          10,
+          230,
+          60
+        ],
+        [
+          0,
+          230,
+          60
+        ],
+        [
+          -10,
+          230,
+          60
+        ],
+        [
+          -20,
+          230,
+          60
+        ],
+        [
+          -30,
+          230,
+          60
+        ]
+      ],
+      "size": 10,
+      "records": [
+        {
+          "position": [
+            100,
+            230,
+            60
+          ],
+          "rotation": 6.281592845916748,
+          "active": true
+        },
+        {
+          "position": [
+            91,
+            230,
+            60
+          ],
+          "rotation": 6.281592845916748,
+          "active": true
+        },
+        {
+          "position": [
+            82,
+            230,
+            60
+          ],
+          "rotation": 6.281592845916748,
+          "active": true
+        },
+        {
+          "position": [
+            73,
+            230,
+            60
+          ],
+          "rotation": 6.281592845916748,
+          "active": true
+        },
+        {
+          "position": [
+            64,
+            230,
+            60
+          ],
+          "rotation": 6.281592845916748,
+          "active": true
+        },
+        {
+          "position": [
+            55,
+            230,
+            60
+          ],
+          "rotation": 6.281592845916748,
+          "active": true
+        },
+        {
+          "position": [
+            46,
+            230,
+            60
+          ],
+          "rotation": 6.281592845916748,
+          "active": true
+        },
+        {
+          "position": [
+            37,
+            230,
+            60
+          ],
+          "rotation": 6.281592845916748,
+          "active": true
+        },
+        {
+          "position": [
+            28,
+            230,
+            60
+          ],
+          "rotation": 6.281592845916748,
+          "active": true
+        },
+        {
+          "position": [
+            19,
+            230,
+            60
+          ],
+          "rotation": 6.281592845916748,
+          "active": true
+        }
+      ]
+    },
+    {
+      "points": [
+        [
+          100,
+          230,
+          60
+        ],
+        [
+          90,
+          230,
+          60
+        ],
+        [
+          80,
+          230,
+          60
+        ],
+        [
+          70,
+          230,
+          60
+        ],
+        [
+          60,
+          230,
+          60
+        ],
+        [
+          50,
+          230,
+          60
+        ],
+        [
+          40,
+          230,
+          60
+        ],
+        [
+          30,
+          230,
+          60
+        ],
+        [
+          20,
+          230,
+          60
+        ],
+        [
+          10,
+          230,
+          60
+        ],
+        [
+          0,
+          230,
+          60
+        ],
+        [
+          -10,
+          230,
+          60
+        ],
+        [
+          -20,
+          230,
+          60
+        ],
+        [
+          -30,
+          230,
+          60
+        ]
+      ],
+      "size": 20,
+      "records": [
+        {
+          "position": [
+            100,
+            230,
+            60
+          ],
+          "rotation": 6.281592845916748,
+          "active": true
+        },
+        {
+          "position": [
+            91,
+            230,
+            60
+          ],
+          "rotation": 6.281592845916748,
+          "active": true
+        },
+        {
+          "position": [
+            82,
+            230,
+            60
+          ],
+          "rotation": 6.281592845916748,
+          "active": true
+        },
+        {
+          "position": [
+            73,
+            230,
+            60
+          ],
+          "rotation": 6.281592845916748,
+          "active": true
+        },
+        {
+          "position": [
+            64,
+            230,
+            60
+          ],
+          "rotation": 6.281592845916748,
+          "active": true
+        },
+        {
+          "position": [
+            55,
+            230,
+            60
+          ],
+          "rotation": 6.281592845916748,
+          "active": true
+        },
+        {
+          "position": [
+            46,
+            230,
+            60
+          ],
+          "rotation": 6.281592845916748,
+          "active": true
+        },
+        {
+          "position": [
+            37,
+            230,
+            60
+          ],
+          "rotation": 6.281592845916748,
+          "active": true
+        },
+        {
+          "position": [
+            28,
+            230,
+            60
+          ],
+          "rotation": 6.281592845916748,
+          "active": true
+        },
+        {
+          "position": [
+            19,
+            230,
+            60
+          ],
+          "rotation": 6.281592845916748,
+          "active": true
+        },
+        {
+          "position": [
+            10,
+            230,
+            60
+          ],
+          "rotation": 6.281592845916748,
+          "active": true
+        },
+        {
+          "position": [
+            1,
+            230,
+            60
+          ],
+          "rotation": 6.281592845916748,
+          "active": true
+        },
+        {
+          "position": [
+            -8,
+            230,
+            60
+          ],
+          "rotation": 6.281592845916748,
+          "active": true
+        },
+        {
+          "position": [
+            -17,
+            230,
+            60
+          ],
+          "rotation": 6.281592845916748,
+          "active": true
+        },
+        {
+          "position": [
+            -26,
+            230,
+            60
+          ],
+          "rotation": 6.281592845916748,
+          "active": true
+        },
+        {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": 0.0,
+          "active": false
+        },
+        {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": 0.0,
+          "active": false
+        },
+        {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": 0.0,
+          "active": false
+        },
+        {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": 0.0,
+          "active": false
+        },
+        {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": 0.0,
+          "active": false
+        }
+      ]
+    },
+    {
+      "points": [
+        [
+          100,
+          230,
+          60
+        ],
+        [
+          90,
+          230,
+          60
+        ],
+        [
+          80,
+          230,
+          60
+        ],
+        [
+          70,
+          230,
+          60
+        ],
+        [
+          60,
+          230,
+          60
+        ],
+        [
+          50,
+          230,
+          60
+        ],
+        [
+          40,
+          230,
+          60
+        ],
+        [
+          30,
+          230,
+          60
+        ],
+        [
+          20,
+          230,
+          60
+        ],
+        [
+          10,
+          230,
+          60
+        ],
+        [
+          0,
+          230,
+          60
+        ],
+        [
+          -10,
+          230,
+          60
+        ],
+        [
+          -20,
+          230,
+          60
+        ],
+        [
+          -30,
+          230,
+          60
+        ]
+      ],
+      "size": 30,
+      "records": [
+        {
+          "position": [
+            100,
+            230,
+            60
+          ],
+          "rotation": 6.281592845916748,
+          "active": true
+        },
+        {
+          "position": [
+            91,
+            230,
+            60
+          ],
+          "rotation": 6.281592845916748,
+          "active": true
+        },
+        {
+          "position": [
+            82,
+            230,
+            60
+          ],
+          "rotation": 6.281592845916748,
+          "active": true
+        },
+        {
+          "position": [
+            73,
+            230,
+            60
+          ],
+          "rotation": 6.281592845916748,
+          "active": true
+        },
+        {
+          "position": [
+            64,
+            230,
+            60
+          ],
+          "rotation": 6.281592845916748,
+          "active": true
+        },
+        {
+          "position": [
+            55,
+            230,
+            60
+          ],
+          "rotation": 6.281592845916748,
+          "active": true
+        },
+        {
+          "position": [
+            46,
+            230,
+            60
+          ],
+          "rotation": 6.281592845916748,
+          "active": true
+        },
+        {
+          "position": [
+            37,
+            230,
+            60
+          ],
+          "rotation": 6.281592845916748,
+          "active": true
+        },
+        {
+          "position": [
+            28,
+            230,
+            60
+          ],
+          "rotation": 6.281592845916748,
+          "active": true
+        },
+        {
+          "position": [
+            19,
+            230,
+            60
+          ],
+          "rotation": 6.281592845916748,
+          "active": true
+        },
+        {
+          "position": [
+            10,
+            230,
+            60
+          ],
+          "rotation": 6.281592845916748,
+          "active": true
+        },
+        {
+          "position": [
+            1,
+            230,
+            60
+          ],
+          "rotation": 6.281592845916748,
+          "active": true
+        },
+        {
+          "position": [
+            -8,
+            230,
+            60
+          ],
+          "rotation": 6.281592845916748,
+          "active": true
+        },
+        {
+          "position": [
+            -17,
+            230,
+            60
+          ],
+          "rotation": 6.281592845916748,
+          "active": true
+        },
+        {
+          "position": [
+            -26,
+            230,
+            60
+          ],
+          "rotation": 6.281592845916748,
+          "active": true
+        },
+        {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": 0.0,
+          "active": false
+        },
+        {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": 0.0,
+          "active": false
+        },
+        {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": 0.0,
+          "active": false
+        },
+        {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": 0.0,
+          "active": false
+        },
+        {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": 0.0,
+          "active": false
+        },
+        {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": 0.0,
+          "active": false
+        },
+        {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": 0.0,
+          "active": false
+        },
+        {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": 0.0,
+          "active": false
+        },
+        {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": 0.0,
+          "active": false
+        },
+        {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": 0.0,
+          "active": false
+        },
+        {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": 0.0,
+          "active": false
+        },
+        {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": 0.0,
+          "active": false
+        },
+        {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": 0.0,
+          "active": false
+        },
+        {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": 0.0,
+          "active": false
+        },
+        {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": 0.0,
+          "active": false
+        }
+      ]
+    },
+    {
+      "points": [
+        [
+          100,
+          230,
+          60
+        ],
+        [
+          90,
+          234,
+          62
+        ],
+        [
+          80,
+          238,
+          64
+        ],
+        [
+          70,
+          242,
+          66
+        ],
+        [
+          60,
+          246,
+          68
+        ],
+        [
+          50,
+          250,
+          70
+        ],
+        [
+          40,
+          254,
+          72
+        ],
+        [
+          30,
+          258,
+          74
+        ],
+        [
+          20,
+          262,
+          76
+        ],
+        [
+          10,
+          266,
+          78
+        ],
+        [
+          0,
+          270,
+          80
+        ],
+        [
+          -10,
+          274,
+          82
+        ],
+        [
+          -20,
+          278,
+          84
+        ],
+        [
+          -30,
+          282,
+          86
+        ]
+      ],
+      "size": 10,
+      "records": [
+        {
+          "position": [
+            100,
+            230,
+            60
+          ],
+          "rotation": 0.2170763909816742,
+          "active": true
+        },
+        {
+          "position": [
+            91,
+            233,
+            61
+          ],
+          "rotation": 0.2170763909816742,
+          "active": true
+        },
+        {
+          "position": [
+            82,
+            237,
+            63
+          ],
+          "rotation": 0.10906467586755753,
+          "active": true
+        },
+        {
+          "position": [
+            73,
+            240,
+            65
+          ],
+          "rotation": 0.2170763909816742,
+          "active": true
+        },
+        {
+          "position": [
+            64,
+            244,
+            67
+          ],
+          "rotation": 0.2170763909816742,
+          "active": true
+        },
+        {
+          "position": [
+            55,
+            247,
+            68
+          ],
+          "rotation": 0.2170763909816742,
+          "active": true
+        },
+        {
+          "position": [
+            46,
+            251,
+            70
+          ],
+          "rotation": 0.2170763909816742,
+          "active": true
+        },
+        {
+          "position": [
+            37,
+            255,
+            72
+          ],
+          "rotation": 0.2170763909816742,
+          "active": true
+        },
+        {
+          "position": [
+            28,
+            259,
+            74
+          ],
+          "rotation": 0.10906467586755753,
+          "active": true
+        },
+        {
+          "position": [
+            19,
+            262,
+            76
+          ],
+          "rotation": 0.2170763909816742,
+          "active": true
+        }
+      ]
+    },
+    {
+      "points": [
+        [
+          100,
+          230,
+          60
+        ],
+        [
+          90,
+          234,
+          62
+        ],
+        [
+          80,
+          238,
+          64
+        ],
+        [
+          70,
+          242,
+          66
+        ],
+        [
+          60,
+          246,
+          68
+        ],
+        [
+          50,
+          250,
+          70
+        ],
+        [
+          40,
+          254,
+          72
+        ],
+        [
+          30,
+          258,
+          74
+        ],
+        [
+          20,
+          262,
+          76
+        ],
+        [
+          10,
+          266,
+          78
+        ],
+        [
+          0,
+          270,
+          80
+        ],
+        [
+          -10,
+          274,
+          82
+        ],
+        [
+          -20,
+          278,
+          84
+        ],
+        [
+          -30,
+          282,
+          86
+        ]
+      ],
+      "size": 20,
+      "records": [
+        {
+          "position": [
+            100,
+            230,
+            60
+          ],
+          "rotation": 0.2170763909816742,
+          "active": true
+        },
+        {
+          "position": [
+            91,
+            233,
+            61
+          ],
+          "rotation": 0.2170763909816742,
+          "active": true
+        },
+        {
+          "position": [
+            82,
+            237,
+            63
+          ],
+          "rotation": 0.10906467586755753,
+          "active": true
+        },
+        {
+          "position": [
+            73,
+            240,
+            65
+          ],
+          "rotation": 0.2170763909816742,
+          "active": true
+        },
+        {
+          "position": [
+            64,
+            244,
+            67
+          ],
+          "rotation": 0.2170763909816742,
+          "active": true
+        },
+        {
+          "position": [
+            55,
+            247,
+            68
+          ],
+          "rotation": 0.2170763909816742,
+          "active": true
+        },
+        {
+          "position": [
+            46,
+            251,
+            70
+          ],
+          "rotation": 0.2170763909816742,
+          "active": true
+        },
+        {
+          "position": [
+            37,
+            255,
+            72
+          ],
+          "rotation": 0.2170763909816742,
+          "active": true
+        },
+        {
+          "position": [
+            28,
+            259,
+            74
+          ],
+          "rotation": 0.10906467586755753,
+          "active": true
+        },
+        {
+          "position": [
+            19,
+            262,
+            76
+          ],
+          "rotation": 0.2170763909816742,
+          "active": true
+        },
+        {
+          "position": [
+            10,
+            266,
+            78
+          ],
+          "rotation": 0.2170763909816742,
+          "active": true
+        },
+        {
+          "position": [
+            1,
+            269,
+            79
+          ],
+          "rotation": 0.2170763909816742,
+          "active": true
+        },
+        {
+          "position": [
+            -8,
+            273,
+            81
+          ],
+          "rotation": 0.10906467586755753,
+          "active": true
+        },
+        {
+          "position": [
+            -17,
+            276,
+            83
+          ],
+          "rotation": 0.2170763909816742,
+          "active": true
+        },
+        {
+          "position": [
+            -26,
+            280,
+            85
+          ],
+          "rotation": 0.2170763909816742,
+          "active": true
+        },
+        {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": 0.0,
+          "active": false
+        },
+        {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": 0.0,
+          "active": false
+        },
+        {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": 0.0,
+          "active": false
+        },
+        {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": 0.0,
+          "active": false
+        },
+        {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": 0.0,
+          "active": false
+        }
+      ]
+    },
+    {
+      "points": [
+        [
+          100,
+          230,
+          60
+        ],
+        [
+          90,
+          234,
+          62
+        ],
+        [
+          80,
+          238,
+          64
+        ],
+        [
+          70,
+          242,
+          66
+        ],
+        [
+          60,
+          246,
+          68
+        ],
+        [
+          50,
+          250,
+          70
+        ],
+        [
+          40,
+          254,
+          72
+        ],
+        [
+          30,
+          258,
+          74
+        ],
+        [
+          20,
+          262,
+          76
+        ],
+        [
+          10,
+          266,
+          78
+        ],
+        [
+          0,
+          270,
+          80
+        ],
+        [
+          -10,
+          274,
+          82
+        ],
+        [
+          -20,
+          278,
+          84
+        ],
+        [
+          -30,
+          282,
+          86
+        ]
+      ],
+      "size": 30,
+      "records": [
+        {
+          "position": [
+            100,
+            230,
+            60
+          ],
+          "rotation": 0.2170763909816742,
+          "active": true
+        },
+        {
+          "position": [
+            91,
+            233,
+            61
+          ],
+          "rotation": 0.2170763909816742,
+          "active": true
+        },
+        {
+          "position": [
+            82,
+            237,
+            63
+          ],
+          "rotation": 0.10906467586755753,
+          "active": true
+        },
+        {
+          "position": [
+            73,
+            240,
+            65
+          ],
+          "rotation": 0.2170763909816742,
+          "active": true
+        },
+        {
+          "position": [
+            64,
+            244,
+            67
+          ],
+          "rotation": 0.2170763909816742,
+          "active": true
+        },
+        {
+          "position": [
+            55,
+            247,
+            68
+          ],
+          "rotation": 0.2170763909816742,
+          "active": true
+        },
+        {
+          "position": [
+            46,
+            251,
+            70
+          ],
+          "rotation": 0.2170763909816742,
+          "active": true
+        },
+        {
+          "position": [
+            37,
+            255,
+            72
+          ],
+          "rotation": 0.2170763909816742,
+          "active": true
+        },
+        {
+          "position": [
+            28,
+            259,
+            74
+          ],
+          "rotation": 0.10906467586755753,
+          "active": true
+        },
+        {
+          "position": [
+            19,
+            262,
+            76
+          ],
+          "rotation": 0.2170763909816742,
+          "active": true
+        },
+        {
+          "position": [
+            10,
+            266,
+            78
+          ],
+          "rotation": 0.2170763909816742,
+          "active": true
+        },
+        {
+          "position": [
+            1,
+            269,
+            79
+          ],
+          "rotation": 0.2170763909816742,
+          "active": true
+        },
+        {
+          "position": [
+            -8,
+            273,
+            81
+          ],
+          "rotation": 0.10906467586755753,
+          "active": true
+        },
+        {
+          "position": [
+            -17,
+            276,
+            83
+          ],
+          "rotation": 0.2170763909816742,
+          "active": true
+        },
+        {
+          "position": [
+            -26,
+            280,
+            85
+          ],
+          "rotation": 0.2170763909816742,
+          "active": true
+        },
+        {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": 0.0,
+          "active": false
+        },
+        {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": 0.0,
+          "active": false
+        },
+        {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": 0.0,
+          "active": false
+        },
+        {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": 0.0,
+          "active": false
+        },
+        {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": 0.0,
+          "active": false
+        },
+        {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": 0.0,
+          "active": false
+        },
+        {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": 0.0,
+          "active": false
+        },
+        {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": 0.0,
+          "active": false
+        },
+        {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": 0.0,
+          "active": false
+        },
+        {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": 0.0,
+          "active": false
+        },
+        {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": 0.0,
+          "active": false
+        },
+        {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": 0.0,
+          "active": false
+        },
+        {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": 0.0,
+          "active": false
+        },
+        {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": 0.0,
+          "active": false
+        },
+        {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": 0.0,
+          "active": false
+        }
+      ]
+    },
+    {
+      "points": [
+        [
+          100,
+          230,
+          60
+        ],
+        [
+          95,
+          237,
+          63
+        ],
+        [
+          90,
+          244,
+          66
+        ],
+        [
+          85,
+          230,
+          69
+        ],
+        [
+          80,
+          237,
+          72
+        ],
+        [
+          75,
+          244,
+          75
+        ],
+        [
+          70,
+          230,
+          78
+        ],
+        [
+          65,
+          237,
+          81
+        ],
+        [
+          60,
+          244,
+          84
+        ],
+        [
+          55,
+          230,
+          87
+        ],
+        [
+          50,
+          237,
+          90
+        ],
+        [
+          45,
+          244,
+          93
+        ],
+        [
+          40,
+          230,
+          96
+        ],
+        [
+          35,
+          237,
+          99
+        ]
+      ],
+      "size": 10,
+      "records": [
+        {
+          "position": [
+            100,
+            230,
+            60
+          ],
+          "rotation": 0.7070336937904358,
+          "active": true
+        },
+        {
+          "position": [
+            93,
+            240,
+            64
+          ],
+          "rotation": 5.174444198608398,
+          "active": true
+        },
+        {
+          "position": [
+            89,
+            234,
+            66
+          ],
+          "rotation": 5.959842205047607,
+          "active": true
+        },
+        {
+          "position": [
+            80,
+            237,
+            72
+          ],
+          "rotation": 5.331046104431152,
+          "active": true
+        },
+        {
+          "position": [
+            75,
+            233,
+            75
+          ],
+          "rotation": 6.062923908233643,
+          "active": true
+        },
+        {
+          "position": [
+            66,
+            236,
+            80
+          ],
+          "rotation": 5.419422626495361,
+          "active": true
+        },
+        {
+          "position": [
+            60,
+            232,
+            83
+          ],
+          "rotation": 6.062923908233643,
+          "active": true
+        },
+        {
+          "position": [
+            51,
+            236,
+            89
+          ],
+          "rotation": 5.419422626495361,
+          "active": true
+        },
+        {
+          "position": [
+            45,
+            232,
+            92
+          ],
+          "rotation": 6.062923908233643,
+          "active": true
+        },
+        {
+          "position": [
+            36,
+            236,
+            98
+          ],
+          "rotation": 6.062923908233643,
+          "active": true
+        }
+      ]
+    },
+    {
+      "points": [
+        [
+          100,
+          230,
+          60
+        ],
+        [
+          95,
+          237,
+          63
+        ],
+        [
+          90,
+          244,
+          66
+        ],
+        [
+          85,
+          230,
+          69
+        ],
+        [
+          80,
+          237,
+          72
+        ],
+        [
+          75,
+          244,
+          75
+        ],
+        [
+          70,
+          230,
+          78
+        ],
+        [
+          65,
+          237,
+          81
+        ],
+        [
+          60,
+          244,
+          84
+        ],
+        [
+          55,
+          230,
+          87
+        ],
+        [
+          50,
+          237,
+          90
+        ],
+        [
+          45,
+          244,
+          93
+        ],
+        [
+          40,
+          230,
+          96
+        ],
+        [
+          35,
+          237,
+          99
+        ]
+      ],
+      "size": 20,
+      "records": [
+        {
+          "position": [
+            100,
+            230,
+            60
+          ],
+          "rotation": 0.7070336937904358,
+          "active": true
+        },
+        {
+          "position": [
+            93,
+            240,
+            64
+          ],
+          "rotation": 5.174444198608398,
+          "active": true
+        },
+        {
+          "position": [
+            89,
+            234,
+            66
+          ],
+          "rotation": 5.959842205047607,
+          "active": true
+        },
+        {
+          "position": [
+            80,
+            237,
+            72
+          ],
+          "rotation": 5.331046104431152,
+          "active": true
+        },
+        {
+          "position": [
+            75,
+            233,
+            75
+          ],
+          "rotation": 6.062923908233643,
+          "active": true
+        },
+        {
+          "position": [
+            66,
+            236,
+            80
+          ],
+          "rotation": 5.419422626495361,
+          "active": true
+        },
+        {
+          "position": [
+            60,
+            232,
+            83
+          ],
+          "rotation": 6.062923908233643,
+          "active": true
+        },
+        {
+          "position": [
+            51,
+            236,
+            89
+          ],
+          "rotation": 5.419422626495361,
+          "active": true
+        },
+        {
+          "position": [
+            45,
+            232,
+            92
+          ],
+          "rotation": 6.062923908233643,
+          "active": true
+        },
+        {
+          "position": [
+            36,
+            236,
+            98
+          ],
+          "rotation": 6.062923908233643,
+          "active": true
+        },
+        {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": 0.0,
+          "active": false
+        },
+        {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": 0.0,
+          "active": false
+        },
+        {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": 0.0,
+          "active": false
+        },
+        {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": 0.0,
+          "active": false
+        },
+        {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": 0.0,
+          "active": false
+        },
+        {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": 0.0,
+          "active": false
+        },
+        {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": 0.0,
+          "active": false
+        },
+        {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": 0.0,
+          "active": false
+        },
+        {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": 0.0,
+          "active": false
+        },
+        {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": 0.0,
+          "active": false
+        }
+      ]
+    },
+    {
+      "points": [
+        [
+          100,
+          230,
+          60
+        ],
+        [
+          95,
+          237,
+          63
+        ],
+        [
+          90,
+          244,
+          66
+        ],
+        [
+          85,
+          230,
+          69
+        ],
+        [
+          80,
+          237,
+          72
+        ],
+        [
+          75,
+          244,
+          75
+        ],
+        [
+          70,
+          230,
+          78
+        ],
+        [
+          65,
+          237,
+          81
+        ],
+        [
+          60,
+          244,
+          84
+        ],
+        [
+          55,
+          230,
+          87
+        ],
+        [
+          50,
+          237,
+          90
+        ],
+        [
+          45,
+          244,
+          93
+        ],
+        [
+          40,
+          230,
+          96
+        ],
+        [
+          35,
+          237,
+          99
+        ]
+      ],
+      "size": 30,
+      "records": [
+        {
+          "position": [
+            100,
+            230,
+            60
+          ],
+          "rotation": 0.7070336937904358,
+          "active": true
+        },
+        {
+          "position": [
+            93,
+            240,
+            64
+          ],
+          "rotation": 5.174444198608398,
+          "active": true
+        },
+        {
+          "position": [
+            89,
+            234,
+            66
+          ],
+          "rotation": 5.959842205047607,
+          "active": true
+        },
+        {
+          "position": [
+            80,
+            237,
+            72
+          ],
+          "rotation": 5.331046104431152,
+          "active": true
+        },
+        {
+          "position": [
+            75,
+            233,
+            75
+          ],
+          "rotation": 6.062923908233643,
+          "active": true
+        },
+        {
+          "position": [
+            66,
+            236,
+            80
+          ],
+          "rotation": 5.419422626495361,
+          "active": true
+        },
+        {
+          "position": [
+            60,
+            232,
+            83
+          ],
+          "rotation": 6.062923908233643,
+          "active": true
+        },
+        {
+          "position": [
+            51,
+            236,
+            89
+          ],
+          "rotation": 5.419422626495361,
+          "active": true
+        },
+        {
+          "position": [
+            45,
+            232,
+            92
+          ],
+          "rotation": 6.062923908233643,
+          "active": true
+        },
+        {
+          "position": [
+            36,
+            236,
+            98
+          ],
+          "rotation": 6.062923908233643,
+          "active": true
+        },
+        {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": 0.0,
+          "active": false
+        },
+        {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": 0.0,
+          "active": false
+        },
+        {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": 0.0,
+          "active": false
+        },
+        {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": 0.0,
+          "active": false
+        },
+        {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": 0.0,
+          "active": false
+        },
+        {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": 0.0,
+          "active": false
+        },
+        {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": 0.0,
+          "active": false
+        },
+        {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": 0.0,
+          "active": false
+        },
+        {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": 0.0,
+          "active": false
+        },
+        {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": 0.0,
+          "active": false
+        },
+        {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": 0.0,
+          "active": false
+        },
+        {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": 0.0,
+          "active": false
+        },
+        {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": 0.0,
+          "active": false
+        },
+        {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": 0.0,
+          "active": false
+        },
+        {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": 0.0,
+          "active": false
+        },
+        {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": 0.0,
+          "active": false
+        },
+        {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": 0.0,
+          "active": false
+        },
+        {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": 0.0,
+          "active": false
+        },
+        {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": 0.0,
+          "active": false
+        },
+        {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": 0.0,
+          "active": false
+        }
+      ]
+    }
+  ],
+  "enhanced_head_directions": [
+    {
+      "delta": [
+        -100,
+        -200,
+        -200
+      ],
+      "heading": 2,
+      "right": false,
+      "angles": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "body_slot": 2
+    },
+    {
+      "delta": [
+        -100,
+        -200,
+        -50
+      ],
+      "heading": 3,
+      "right": false,
+      "angles": [
+        0.5427937507629395,
+        0.5427937507629395,
+        0.5427937507629395
+      ],
+      "body_slot": 3
+    },
+    {
+      "delta": [
+        -100,
+        -200,
+        0
+      ],
+      "heading": 4,
+      "right": false,
+      "angles": [
+        -0.462851345539093,
+        -0.462851345539093,
+        -0.462851345539093
+      ],
+      "body_slot": 4
+    },
+    {
+      "delta": [
+        -100,
+        -200,
+        50
+      ],
+      "heading": 4,
+      "right": false,
+      "angles": [
+        -0.3797101080417633,
+        -0.3797101080417633,
+        -0.3797101080417633
+      ],
+      "body_slot": 4
+    },
+    {
+      "delta": [
+        -100,
+        -200,
+        200
+      ],
+      "heading": 4,
+      "right": false,
+      "angles": [
+        -0.24418239295482635,
+        -0.24418239295482635,
+        -0.24418239295482635
+      ],
+      "body_slot": 4
+    },
+    {
+      "delta": [
+        -100,
+        -50,
+        -200
+      ],
+      "heading": 1,
+      "right": false,
+      "angles": [
+        -0.5427937507629395,
+        -0.5427937507629395,
+        -0.5427937507629395
+      ],
+      "body_slot": 1
+    },
+    {
+      "delta": [
+        -100,
+        -50,
+        -50
+      ],
+      "heading": 2,
+      "right": false,
+      "angles": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "body_slot": 2
+    },
+    {
+      "delta": [
+        -100,
+        -50,
+        0
+      ],
+      "heading": 3,
+      "right": false,
+      "angles": [
+        0.0236476119607687,
+        0.0236476119607687,
+        0.0236476119607687
+      ],
+      "body_slot": 3
+    },
+    {
+      "delta": [
+        -100,
+        -50,
+        50
+      ],
+      "heading": 3,
+      "right": false,
+      "angles": [
+        0.3453981578350067,
+        0.3453981578350067,
+        0.3453981578350067
+      ],
+      "body_slot": 3
+    },
+    {
+      "delta": [
+        -100,
+        -50,
+        200
+      ],
+      "heading": 4,
+      "right": false,
+      "angles": [
+        -0.3797101080417633,
+        -0.3797101080417633,
+        -0.3797101080417633
+      ],
+      "body_slot": 4
+    },
+    {
+      "delta": [
+        -100,
+        0,
+        -200
+      ],
+      "heading": 0,
+      "right": false,
+      "angles": [
+        0.462851345539093,
+        0.462851345539093,
+        0.462851345539093
+      ],
+      "body_slot": 0
+    },
+    {
+      "delta": [
+        -100,
+        0,
+        -50
+      ],
+      "heading": 1,
+      "right": false,
+      "angles": [
+        -0.0236476119607687,
+        -0.0236476119607687,
+        -0.0236476119607687
+      ],
+      "body_slot": 1
+    },
+    {
+      "delta": [
+        -100,
+        0,
+        0
+      ],
+      "heading": 2,
+      "right": false,
+      "angles": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "body_slot": 2
+    },
+    {
+      "delta": [
+        -100,
+        0,
+        50
+      ],
+      "heading": 3,
+      "right": false,
+      "angles": [
+        0.0236476119607687,
+        0.0236476119607687,
+        0.0236476119607687
+      ],
+      "body_slot": 3
+    },
+    {
+      "delta": [
+        -100,
+        0,
+        200
+      ],
+      "heading": 4,
+      "right": false,
+      "angles": [
+        -0.462851345539093,
+        -0.462851345539093,
+        -0.462851345539093
+      ],
+      "body_slot": 4
+    },
+    {
+      "delta": [
+        -100,
+        50,
+        -200
+      ],
+      "heading": 0,
+      "right": false,
+      "angles": [
+        0.3797101080417633,
+        0.3797101080417633,
+        0.3797101080417633
+      ],
+      "body_slot": 0
+    },
+    {
+      "delta": [
+        -100,
+        50,
+        -50
+      ],
+      "heading": 1,
+      "right": false,
+      "angles": [
+        -0.3453981578350067,
+        -0.3453981578350067,
+        -0.3453981578350067
+      ],
+      "body_slot": 1
+    },
+    {
+      "delta": [
+        -100,
+        50,
+        0
+      ],
+      "heading": 1,
+      "right": false,
+      "angles": [
+        -0.0236476119607687,
+        -0.0236476119607687,
+        -0.0236476119607687
+      ],
+      "body_slot": 1
+    },
+    {
+      "delta": [
+        -100,
+        50,
+        50
+      ],
+      "heading": 2,
+      "right": false,
+      "angles": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "body_slot": 2
+    },
+    {
+      "delta": [
+        -100,
+        50,
+        200
+      ],
+      "heading": 3,
+      "right": false,
+      "angles": [
+        0.5427937507629395,
+        0.5427937507629395,
+        0.5427937507629395
+      ],
+      "body_slot": 3
+    },
+    {
+      "delta": [
+        -100,
+        200,
+        -200
+      ],
+      "heading": 0,
+      "right": false,
+      "angles": [
+        0.24418239295482635,
+        0.24418239295482635,
+        0.24418239295482635
+      ],
+      "body_slot": 0
+    },
+    {
+      "delta": [
+        -100,
+        200,
+        -50
+      ],
+      "heading": 0,
+      "right": false,
+      "angles": [
+        0.3797101080417633,
+        0.3797101080417633,
+        0.3797101080417633
+      ],
+      "body_slot": 0
+    },
+    {
+      "delta": [
+        -100,
+        200,
+        0
+      ],
+      "heading": 0,
+      "right": false,
+      "angles": [
+        0.462851345539093,
+        0.462851345539093,
+        0.462851345539093
+      ],
+      "body_slot": 0
+    },
+    {
+      "delta": [
+        -100,
+        200,
+        50
+      ],
+      "heading": 1,
+      "right": false,
+      "angles": [
+        -0.5427937507629395,
+        -0.5427937507629395,
+        -0.5427937507629395
+      ],
+      "body_slot": 1
+    },
+    {
+      "delta": [
+        -100,
+        200,
+        200
+      ],
+      "heading": 2,
+      "right": false,
+      "angles": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "body_slot": 2
+    },
+    {
+      "delta": [
+        0,
+        -200,
+        -200
+      ],
+      "heading": 2,
+      "right": true,
+      "angles": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "body_slot": 2
+    },
+    {
+      "delta": [
+        0,
+        -200,
+        -50
+      ],
+      "heading": 4,
+      "right": true,
+      "angles": [
+        0.0007962743402458727,
+        0.0007962743402458727,
+        0.0007962743402458727
+      ],
+      "body_slot": 4
+    },
+    {
+      "delta": [
+        0,
+        -200,
+        0
+      ],
+      "heading": 4,
+      "right": true,
+      "angles": [
+        0.0007962743402458727,
+        0.0007962743402458727,
+        0.0007962743402458727
+      ],
+      "body_slot": 4
+    },
+    {
+      "delta": [
+        0,
+        -200,
+        50
+      ],
+      "heading": 4,
+      "right": true,
+      "angles": [
+        0.0007962743402458727,
+        0.0007962743402458727,
+        0.0007962743402458727
+      ],
+      "body_slot": 4
+    },
+    {
+      "delta": [
+        0,
+        -200,
+        200
+      ],
+      "heading": 4,
+      "right": true,
+      "angles": [
+        0.0007962743402458727,
+        0.0007962743402458727,
+        0.0007962743402458727
+      ],
+      "body_slot": 4
+    },
+    {
+      "delta": [
+        0,
+        -50,
+        -200
+      ],
+      "heading": 0,
+      "right": true,
+      "angles": [
+        -0.0007962743402458727,
+        -0.0007962743402458727,
+        -0.0007962743402458727
+      ],
+      "body_slot": 0
+    },
+    {
+      "delta": [
+        0,
+        -50,
+        -50
+      ],
+      "heading": 2,
+      "right": true,
+      "angles": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "body_slot": 2
+    },
+    {
+      "delta": [
+        0,
+        -50,
+        0
+      ],
+      "heading": 4,
+      "right": true,
+      "angles": [
+        0.0007962743402458727,
+        0.0007962743402458727,
+        0.0007962743402458727
+      ],
+      "body_slot": 4
+    },
+    {
+      "delta": [
+        0,
+        -50,
+        50
+      ],
+      "heading": 4,
+      "right": true,
+      "angles": [
+        0.0007962743402458727,
+        0.0007962743402458727,
+        0.0007962743402458727
+      ],
+      "body_slot": 4
+    },
+    {
+      "delta": [
+        0,
+        -50,
+        200
+      ],
+      "heading": 4,
+      "right": true,
+      "angles": [
+        0.0007962743402458727,
+        0.0007962743402458727,
+        0.0007962743402458727
+      ],
+      "body_slot": 4
+    },
+    {
+      "delta": [
+        0,
+        0,
+        -200
+      ],
+      "heading": 0,
+      "right": true,
+      "angles": [
+        -0.0007962743402458727,
+        -0.0007962743402458727,
+        -0.0007962743402458727
+      ],
+      "body_slot": 0
+    },
+    {
+      "delta": [
+        0,
+        0,
+        -50
+      ],
+      "heading": 0,
+      "right": true,
+      "angles": [
+        -0.0007962743402458727,
+        -0.0007962743402458727,
+        -0.0007962743402458727
+      ],
+      "body_slot": 0
+    },
+    {
+      "delta": [
+        0,
+        0,
+        0
+      ],
+      "heading": 2,
+      "right": true,
+      "angles": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "body_slot": 2
+    },
+    {
+      "delta": [
+        0,
+        0,
+        50
+      ],
+      "heading": 4,
+      "right": true,
+      "angles": [
+        0.0007962743402458727,
+        0.0007962743402458727,
+        0.0007962743402458727
+      ],
+      "body_slot": 4
+    },
+    {
+      "delta": [
+        0,
+        0,
+        200
+      ],
+      "heading": 4,
+      "right": true,
+      "angles": [
+        0.0007962743402458727,
+        0.0007962743402458727,
+        0.0007962743402458727
+      ],
+      "body_slot": 4
+    },
+    {
+      "delta": [
+        0,
+        50,
+        -200
+      ],
+      "heading": 0,
+      "right": true,
+      "angles": [
+        -0.0007962743402458727,
+        -0.0007962743402458727,
+        -0.0007962743402458727
+      ],
+      "body_slot": 0
+    },
+    {
+      "delta": [
+        0,
+        50,
+        -50
+      ],
+      "heading": 0,
+      "right": true,
+      "angles": [
+        -0.0007962743402458727,
+        -0.0007962743402458727,
+        -0.0007962743402458727
+      ],
+      "body_slot": 0
+    },
+    {
+      "delta": [
+        0,
+        50,
+        0
+      ],
+      "heading": 0,
+      "right": true,
+      "angles": [
+        -0.0007962743402458727,
+        -0.0007962743402458727,
+        -0.0007962743402458727
+      ],
+      "body_slot": 0
+    },
+    {
+      "delta": [
+        0,
+        50,
+        50
+      ],
+      "heading": 2,
+      "right": true,
+      "angles": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "body_slot": 2
+    },
+    {
+      "delta": [
+        0,
+        50,
+        200
+      ],
+      "heading": 4,
+      "right": true,
+      "angles": [
+        0.0007962743402458727,
+        0.0007962743402458727,
+        0.0007962743402458727
+      ],
+      "body_slot": 4
+    },
+    {
+      "delta": [
+        0,
+        200,
+        -200
+      ],
+      "heading": 0,
+      "right": true,
+      "angles": [
+        -0.0007962743402458727,
+        -0.0007962743402458727,
+        -0.0007962743402458727
+      ],
+      "body_slot": 0
+    },
+    {
+      "delta": [
+        0,
+        200,
+        -50
+      ],
+      "heading": 0,
+      "right": true,
+      "angles": [
+        -0.0007962743402458727,
+        -0.0007962743402458727,
+        -0.0007962743402458727
+      ],
+      "body_slot": 0
+    },
+    {
+      "delta": [
+        0,
+        200,
+        0
+      ],
+      "heading": 0,
+      "right": true,
+      "angles": [
+        -0.0007962743402458727,
+        -0.0007962743402458727,
+        -0.0007962743402458727
+      ],
+      "body_slot": 0
+    },
+    {
+      "delta": [
+        0,
+        200,
+        50
+      ],
+      "heading": 0,
+      "right": true,
+      "angles": [
+        -0.0007962743402458727,
+        -0.0007962743402458727,
+        -0.0007962743402458727
+      ],
+      "body_slot": 0
+    },
+    {
+      "delta": [
+        0,
+        200,
+        200
+      ],
+      "heading": 2,
+      "right": true,
+      "angles": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "body_slot": 2
+    },
+    {
+      "delta": [
+        100,
+        -200,
+        -200
+      ],
+      "heading": 2,
+      "right": true,
+      "angles": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "body_slot": 2
+    },
+    {
+      "delta": [
+        100,
+        -200,
+        -50
+      ],
+      "heading": 3,
+      "right": true,
+      "angles": [
+        0.5427937507629395,
+        0.5427937507629395,
+        0.5427937507629395
+      ],
+      "body_slot": 3
+    },
+    {
+      "delta": [
+        100,
+        -200,
+        0
+      ],
+      "heading": 4,
+      "right": true,
+      "angles": [
+        -0.462851345539093,
+        -0.462851345539093,
+        -0.462851345539093
+      ],
+      "body_slot": 4
+    },
+    {
+      "delta": [
+        100,
+        -200,
+        50
+      ],
+      "heading": 4,
+      "right": true,
+      "angles": [
+        -0.3797101080417633,
+        -0.3797101080417633,
+        -0.3797101080417633
+      ],
+      "body_slot": 4
+    },
+    {
+      "delta": [
+        100,
+        -200,
+        200
+      ],
+      "heading": 4,
+      "right": true,
+      "angles": [
+        -0.24418239295482635,
+        -0.24418239295482635,
+        -0.24418239295482635
+      ],
+      "body_slot": 4
+    },
+    {
+      "delta": [
+        100,
+        -50,
+        -200
+      ],
+      "heading": 1,
+      "right": true,
+      "angles": [
+        -0.5427937507629395,
+        -0.5427937507629395,
+        -0.5427937507629395
+      ],
+      "body_slot": 1
+    },
+    {
+      "delta": [
+        100,
+        -50,
+        -50
+      ],
+      "heading": 2,
+      "right": true,
+      "angles": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "body_slot": 2
+    },
+    {
+      "delta": [
+        100,
+        -50,
+        0
+      ],
+      "heading": 3,
+      "right": true,
+      "angles": [
+        0.0236476119607687,
+        0.0236476119607687,
+        0.0236476119607687
+      ],
+      "body_slot": 3
+    },
+    {
+      "delta": [
+        100,
+        -50,
+        50
+      ],
+      "heading": 3,
+      "right": true,
+      "angles": [
+        0.3453981578350067,
+        0.3453981578350067,
+        0.3453981578350067
+      ],
+      "body_slot": 3
+    },
+    {
+      "delta": [
+        100,
+        -50,
+        200
+      ],
+      "heading": 4,
+      "right": true,
+      "angles": [
+        -0.3797101080417633,
+        -0.3797101080417633,
+        -0.3797101080417633
+      ],
+      "body_slot": 4
+    },
+    {
+      "delta": [
+        100,
+        0,
+        -200
+      ],
+      "heading": 0,
+      "right": true,
+      "angles": [
+        0.462851345539093,
+        0.462851345539093,
+        0.462851345539093
+      ],
+      "body_slot": 0
+    },
+    {
+      "delta": [
+        100,
+        0,
+        -50
+      ],
+      "heading": 1,
+      "right": true,
+      "angles": [
+        -0.0236476119607687,
+        -0.0236476119607687,
+        -0.0236476119607687
+      ],
+      "body_slot": 1
+    },
+    {
+      "delta": [
+        100,
+        0,
+        0
+      ],
+      "heading": 2,
+      "right": true,
+      "angles": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "body_slot": 2
+    },
+    {
+      "delta": [
+        100,
+        0,
+        50
+      ],
+      "heading": 3,
+      "right": true,
+      "angles": [
+        0.0236476119607687,
+        0.0236476119607687,
+        0.0236476119607687
+      ],
+      "body_slot": 3
+    },
+    {
+      "delta": [
+        100,
+        0,
+        200
+      ],
+      "heading": 4,
+      "right": true,
+      "angles": [
+        -0.462851345539093,
+        -0.462851345539093,
+        -0.462851345539093
+      ],
+      "body_slot": 4
+    },
+    {
+      "delta": [
+        100,
+        50,
+        -200
+      ],
+      "heading": 0,
+      "right": true,
+      "angles": [
+        0.3797101080417633,
+        0.3797101080417633,
+        0.3797101080417633
+      ],
+      "body_slot": 0
+    },
+    {
+      "delta": [
+        100,
+        50,
+        -50
+      ],
+      "heading": 1,
+      "right": true,
+      "angles": [
+        -0.3453981578350067,
+        -0.3453981578350067,
+        -0.3453981578350067
+      ],
+      "body_slot": 1
+    },
+    {
+      "delta": [
+        100,
+        50,
+        0
+      ],
+      "heading": 1,
+      "right": true,
+      "angles": [
+        -0.0236476119607687,
+        -0.0236476119607687,
+        -0.0236476119607687
+      ],
+      "body_slot": 1
+    },
+    {
+      "delta": [
+        100,
+        50,
+        50
+      ],
+      "heading": 2,
+      "right": true,
+      "angles": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "body_slot": 2
+    },
+    {
+      "delta": [
+        100,
+        50,
+        200
+      ],
+      "heading": 3,
+      "right": true,
+      "angles": [
+        0.5427937507629395,
+        0.5427937507629395,
+        0.5427937507629395
+      ],
+      "body_slot": 3
+    },
+    {
+      "delta": [
+        100,
+        200,
+        -200
+      ],
+      "heading": 0,
+      "right": true,
+      "angles": [
+        0.24418239295482635,
+        0.24418239295482635,
+        0.24418239295482635
+      ],
+      "body_slot": 0
+    },
+    {
+      "delta": [
+        100,
+        200,
+        -50
+      ],
+      "heading": 0,
+      "right": true,
+      "angles": [
+        0.3797101080417633,
+        0.3797101080417633,
+        0.3797101080417633
+      ],
+      "body_slot": 0
+    },
+    {
+      "delta": [
+        100,
+        200,
+        0
+      ],
+      "heading": 0,
+      "right": true,
+      "angles": [
+        0.462851345539093,
+        0.462851345539093,
+        0.462851345539093
+      ],
+      "body_slot": 0
+    },
+    {
+      "delta": [
+        100,
+        200,
+        50
+      ],
+      "heading": 1,
+      "right": true,
+      "angles": [
+        -0.5427937507629395,
+        -0.5427937507629395,
+        -0.5427937507629395
+      ],
+      "body_slot": 1
+    },
+    {
+      "delta": [
+        100,
+        200,
+        200
+      ],
+      "heading": 2,
+      "right": true,
+      "angles": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "body_slot": 2
+    }
+  ],
+  "enhanced_first_targets": [
+    {
+      "right": false,
+      "targets": [
+        [
+          350,
+          230,
+          0,
+          1,
+          1,
+          1,
+          0
+        ],
+        [
+          350,
+          230,
+          0,
+          1,
+          1,
+          1,
+          0
+        ]
+      ],
+      "selected": null
+    },
+    {
+      "right": false,
+      "targets": [
+        [
+          350,
+          330,
+          0,
+          1,
+          1,
+          1,
+          0
+        ],
+        [
+          350,
+          329,
+          0,
+          1,
+          1,
+          1,
+          0
+        ]
+      ],
+      "selected": null
+    },
+    {
+      "right": false,
+      "targets": [
+        [
+          350,
+          130,
+          0,
+          1,
+          1,
+          1,
+          0
+        ],
+        [
+          350,
+          129,
+          0,
+          1,
+          1,
+          1,
+          0
+        ]
+      ],
+      "selected": null
+    },
+    {
+      "right": false,
+      "targets": [
+        [
+          656,
+          230,
+          0,
+          1,
+          1,
+          1,
+          0
+        ],
+        [
+          655,
+          230,
+          0,
+          1,
+          1,
+          1,
+          0
+        ]
+      ],
+      "selected": null
+    },
+    {
+      "right": false,
+      "targets": [
+        [
+          256,
+          230,
+          300,
+          1,
+          1,
+          1,
+          0
+        ],
+        [
+          257,
+          230,
+          301,
+          1,
+          1,
+          1,
+          0
+        ]
+      ],
+      "selected": 0
+    },
+    {
+      "right": false,
+      "targets": [
+        [
+          350,
+          230,
+          0,
+          0,
+          1,
+          1,
+          0
+        ],
+        [
+          351,
+          230,
+          0,
+          1,
+          1,
+          1,
+          0
+        ]
+      ],
+      "selected": null
+    },
+    {
+      "right": false,
+      "targets": [
+        [
+          350,
+          230,
+          0,
+          1,
+          0,
+          1,
+          0
+        ],
+        [
+          351,
+          230,
+          0,
+          1,
+          1,
+          1,
+          0
+        ]
+      ],
+      "selected": null
+    },
+    {
+      "right": false,
+      "targets": [
+        [
+          350,
+          230,
+          0,
+          1,
+          1,
+          0,
+          0
+        ],
+        [
+          351,
+          230,
+          0,
+          1,
+          1,
+          1,
+          0
+        ]
+      ],
+      "selected": null
+    },
+    {
+      "right": false,
+      "targets": [
+        [
+          350,
+          230,
+          0,
+          1,
+          1,
+          1,
+          1
+        ],
+        [
+          351,
+          230,
+          0,
+          1,
+          1,
+          1,
+          0
+        ]
+      ],
+      "selected": null
+    },
+    {
+      "right": false,
+      "targets": [
+        [
+          400,
+          250,
+          0,
+          1,
+          1,
+          1,
+          0
+        ],
+        [
+          440,
+          230,
+          0,
+          1,
+          1,
+          1,
+          0
+        ]
+      ],
+      "selected": null
+    },
+    {
+      "right": true,
+      "targets": [
+        [
+          350,
+          230,
+          0,
+          1,
+          1,
+          1,
+          0
+        ],
+        [
+          350,
+          230,
+          0,
+          1,
+          1,
+          1,
+          0
+        ]
+      ],
+      "selected": 0
+    },
+    {
+      "right": true,
+      "targets": [
+        [
+          350,
+          330,
+          0,
+          1,
+          1,
+          1,
+          0
+        ],
+        [
+          350,
+          329,
+          0,
+          1,
+          1,
+          1,
+          0
+        ]
+      ],
+      "selected": 1
+    },
+    {
+      "right": true,
+      "targets": [
+        [
+          350,
+          130,
+          0,
+          1,
+          1,
+          1,
+          0
+        ],
+        [
+          350,
+          129,
+          0,
+          1,
+          1,
+          1,
+          0
+        ]
+      ],
+      "selected": 0
+    },
+    {
+      "right": true,
+      "targets": [
+        [
+          656,
+          230,
+          0,
+          1,
+          1,
+          1,
+          0
+        ],
+        [
+          655,
+          230,
+          0,
+          1,
+          1,
+          1,
+          0
+        ]
+      ],
+      "selected": 1
+    },
+    {
+      "right": true,
+      "targets": [
+        [
+          256,
+          230,
+          300,
+          1,
+          1,
+          1,
+          0
+        ],
+        [
+          257,
+          230,
+          301,
+          1,
+          1,
+          1,
+          0
+        ]
+      ],
+      "selected": 0
+    },
+    {
+      "right": true,
+      "targets": [
+        [
+          350,
+          230,
+          0,
+          0,
+          1,
+          1,
+          0
+        ],
+        [
+          351,
+          230,
+          0,
+          1,
+          1,
+          1,
+          0
+        ]
+      ],
+      "selected": 1
+    },
+    {
+      "right": true,
+      "targets": [
+        [
+          350,
+          230,
+          0,
+          1,
+          0,
+          1,
+          0
+        ],
+        [
+          351,
+          230,
+          0,
+          1,
+          1,
+          1,
+          0
+        ]
+      ],
+      "selected": 1
+    },
+    {
+      "right": true,
+      "targets": [
+        [
+          350,
+          230,
+          0,
+          1,
+          1,
+          0,
+          0
+        ],
+        [
+          351,
+          230,
+          0,
+          1,
+          1,
+          1,
+          0
+        ]
+      ],
+      "selected": 1
+    },
+    {
+      "right": true,
+      "targets": [
+        [
+          350,
+          230,
+          0,
+          1,
+          1,
+          1,
+          1
+        ],
+        [
+          351,
+          230,
+          0,
+          1,
+          1,
+          1,
+          0
+        ]
+      ],
+      "selected": 1
+    },
+    {
+      "right": true,
+      "targets": [
+        [
+          400,
+          250,
+          0,
+          1,
+          1,
+          1,
+          0
+        ],
+        [
+          440,
+          230,
+          0,
+          1,
+          1,
+          1,
+          0
+        ]
+      ],
+      "selected": 0
+    }
+  ],
+  "enhanced_depths": [
+    {
+      "phase": 0,
+      "origin": 130,
+      "goal": 230,
+      "value": 328
+    },
+    {
+      "phase": 0,
+      "origin": 230,
+      "goal": 130,
+      "value": 328
+    },
+    {
+      "phase": 0,
+      "origin": 230,
+      "goal": 230,
+      "value": 328
+    },
+    {
+      "phase": 0,
+      "origin": -50,
+      "goal": -100,
+      "value": 328
+    },
+    {
+      "phase": 2,
+      "origin": 130,
+      "goal": 230,
+      "value": 328
+    },
+    {
+      "phase": 2,
+      "origin": 230,
+      "goal": 130,
+      "value": 328
+    },
+    {
+      "phase": 2,
+      "origin": 230,
+      "goal": 230,
+      "value": 328
+    },
+    {
+      "phase": 2,
+      "origin": -50,
+      "goal": -100,
+      "value": 328
+    },
+    {
+      "phase": 3,
+      "origin": 130,
+      "goal": 230,
+      "value": 230
+    },
+    {
+      "phase": 3,
+      "origin": 230,
+      "goal": 130,
+      "value": 230
+    },
+    {
+      "phase": 3,
+      "origin": 230,
+      "goal": 230,
+      "value": 230
+    },
+    {
+      "phase": 3,
+      "origin": -50,
+      "goal": -100,
+      "value": -50
+    }
+  ],
+  "enhanced_tracking_updates": [
+    {
+      "target": [
+        500,
+        230,
+        0
+      ],
+      "retained": true,
+      "goal": [
+        500,
+        231,
+        40
+      ],
+      "position": [
+        400,
+        230,
+        50
+      ]
+    },
+    {
+      "target": [
+        520,
+        230,
+        0
+      ],
+      "retained": true,
+      "goal": [
+        520,
+        231,
+        40
+      ],
+      "position": [
+        410,
+        230,
+        50
+      ]
+    },
+    {
+      "target": [
+        500,
+        250,
+        0
+      ],
+      "retained": true,
+      "goal": [
+        500,
+        251,
+        40
+      ],
+      "position": [
+        400,
+        240,
+        50
+      ]
+    },
+    {
+      "target": [
+        600,
+        230,
+        0
+      ],
+      "retained": true,
+      "goal": [
+        600,
+        231,
+        40
+      ],
+      "position": [
+        450,
+        230,
+        50
+      ]
+    },
+    {
+      "target": [
+        601,
+        230,
+        0
+      ],
+      "retained": false,
+      "goal": [
+        500,
+        231,
+        40
+      ],
+      "position": [
+        400,
+        230,
+        50
+      ]
+    },
+    {
+      "target": [
+        500,
+        230,
+        300
+      ],
+      "retained": true,
+      "goal": [
+        500,
+        231,
+        340
+      ],
+      "position": [
+        400,
+        230,
+        200
+      ]
+    },
+    {
+      "target": [
+        500,
+        230,
+        301
+      ],
+      "retained": false,
+      "goal": [
+        500,
+        231,
+        40
+      ],
+      "position": [
+        400,
+        230,
+        50
+      ]
+    },
+    {
+      "target": [
+        500,
+        230,
+        -5
+      ],
+      "retained": true,
+      "goal": [
+        500,
+        231,
+        35
+      ],
+      "position": [
+        400,
+        230,
+        47
+      ]
+    }
+  ],
+  "ranges": {
+    "fluorescent": {
+      "start": "5F4AA0",
+      "end": "5F4DE0",
+      "sha256": "41549dfc03e19659357578896e938e823d969ad2ed370292548ee07f435aaf86"
+    },
+    "element_mastery": {
+      "start": "72DA60",
+      "end": "72DB27",
+      "sha256": "81b23f023bd194a80b85246af2c64999a6ab4ae26b741d710d652682c105675c"
+    },
+    "skill_class_declaration": {
+      "start": "91DCEF",
+      "end": "91DD21",
+      "sha256": "2dcd6827d5cf73c821d80aae85de8825e838630bf8d4e1466541562149b1d6ba"
+    },
+    "skill_class_instance": {
+      "start": "56440C",
+      "end": "5644A0",
+      "sha256": "f1d50f6be660503180de49c7937a3ebd5545f14b14b68372cd56bad7ac818c0a"
+    },
+    "halloween": {
+      "start": "694D70",
+      "end": "694F60",
+      "sha256": "69ff0aa735a687b0d9b52ce4f51fc7eab7ef20f3536847beb5c6244b70426ca9"
+    },
+    "halloween_sub": {
+      "start": "694F70",
+      "end": "6951C4",
+      "sha256": "d0dbe3d56487a15c41229335fb58368c05336a729e68aff2ebbc3acfe266f1c1"
+    },
+    "halloween_land": {
+      "start": "6951D0",
+      "end": "695340",
+      "sha256": "8d2b3d06078bbd53f23e748c9b0704dd56e8bafb0ecefec791cff4c6e3b3f9e4"
+    },
+    "stationary_creation": {
+      "start": "4FA3A0",
+      "end": "4FA60D",
+      "sha256": "aec0ba25970cc09ef36b17fedf455a65dac222303e809b2c3b80358ddee362c1"
+    },
+    "moving_creation": {
+      "start": "4FA610",
+      "end": "4FA8E1",
+      "sha256": "16d7074dcdb145012fa5ec25eebb906b64074070c6236c2e9188445cd4ab1613"
+    },
+    "warning_update": {
+      "start": "6CBD60",
+      "end": "6CBEF1",
+      "sha256": "f3abd4bd08dabcf1244e1c6fdb4826422b2e65f617ea6dbe8872e5b9ad799bc2"
+    },
+    "enhanced_depth": {
+      "start": "68CC40",
+      "end": "68CC72",
+      "sha256": "b1181bea41df622680e4cabf7653b250343019eb8efab87576f110e94867ebcc"
+    },
+    "enhanced_reader": {
+      "start": "68DC20",
+      "end": "68E0B6",
+      "sha256": "7d3a2f6f9b0d936d662057eca09a94976d021fa8198ada656e07a46314a22173"
+    },
+    "enhanced_state": {
+      "start": "68D100",
+      "end": "68D839",
+      "sha256": "638b7abdf292a66d961cf2aaec85113b8b9d58f3627d6c1a34830f295e219e7d"
+    },
+    "enhanced_update": {
+      "start": "68E780",
+      "end": "68EE00",
+      "sha256": "8116f8ebc0d6ab87f7a0fc5209aea1d5a2ec0757eb0b621c3d57e93fa54421bb"
+    },
+    "enhanced_first": {
+      "start": "68CEC0",
+      "end": "68D050",
+      "sha256": "e35efe47f4076d905356c7e4e115b30801c90df89eb00ddfac908c0c8869c23b"
+    },
+    "enhanced_next": {
+      "start": "68D8E0",
+      "end": "68DC12",
+      "sha256": "ca0f3193d5f16a35ac91c0cc96895952a02721cd12886148116602e186971627"
+    },
+    "enhanced_heading": {
+      "start": "68C9F0",
+      "end": "68CC38",
+      "sha256": "718a265b0946cfe0fde684013794031c5dfe5ae43e767ed9c593af0854efa140"
+    },
+    "tail_samples": {
+      "start": "87EDC0",
+      "end": "87F4DD",
+      "sha256": "33ff6bc88cda0aff9150088a401ad388549ce87fc0167e2dc24dbc823db23361"
+    }
+  },
+  "scope": "法师原生OBJ参数、完整元素精通、APC直接来源创建限制及预警后继的真实创建者。资源/技能查询、绘制安装及报文输出在各原CPU读取器中明确隔离；实际施放、命中、联机和Canvas另以正式Game/client路径验证。"
+}

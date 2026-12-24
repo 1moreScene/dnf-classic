@@ -158,11 +158,12 @@ impl Battle {
             if m.master() != Some(local)
                 || !enemy(m.team(), MONSTER)
                 || m.acknowledged
-                || m.data.action.is_none()
+                || (m.data.action.is_none() && m.hold_warp.is_none())
             {
                 continue;
             }
             for &cube in &events {
+                m.warp_cube(source.runtime.network_identity, now)?;
                 m.actor_event(source, ai::Event::Cube(cube.0, cube.1), now)?;
             }
         }
@@ -244,17 +245,26 @@ impl Battle {
     /// 5059C3 仅 221h 的 MAP 对象参加第三项判定，不能用普通遮挡物代替。
     pub fn install_attack_targets(&mut self, world: Option<&ObjectWorld>) {
         self.map_targets.clear();
+        // 4A5CA0 依实例当前标志判定 221h，按地图顺序保留同一批目标供 +46C 视野查询。
+        let mut traps = Vec::new();
         for o in world
             .into_iter()
             .flat_map(|w| &w.instances)
             .filter(|o| !o.dead && o.object_flags() == 0x221)
         {
+            traps.push(o.candidate());
             self.map_targets.push(AttackTarget {
                 position: o.position(),
                 size: o.width.unwrap_or_default(),
                 team: o.team.unwrap_or(200) as u16,
                 flags: 0x221,
             });
+        }
+        let traps: Arc<[_]> = traps.into();
+        for m in &mut self.monsters {
+            if m.object_goal_state() == Some(17) {
+                m.native_ai_mode.traps = traps.clone();
+            }
         }
     }
 }
@@ -304,7 +314,7 @@ impl Monster {
             ) && pass(if trap {
                 kind.parameters[2]
             } else {
-                kind.parameters[0]
+                self.condition_chance(skill.index, kind.parameters[0])
             }) {
                 return true;
             }

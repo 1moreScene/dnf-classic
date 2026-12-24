@@ -1,4 +1,6 @@
 //! 组织 578430 的对象扫描、5E5090 的进入和 5E4C90 的离开通知。
+mod source;
+pub(crate) use source::{SourceAuraGroup,SourceAuraGroups};
 use super::*;
 use crate::character::runtime::CharacterRuntime;
 use crate::combat::relation::EnemyRelationContext;
@@ -320,18 +322,24 @@ impl CNRDAuraModule {
         actors: &[AuraActor],
         interval: i32,
         enemy: bool,
-    ) {
-        if !scan_due(&mut self.last_scan, now, interval) {
-            self.members
-                .retain(|id| actors.iter().any(|a| a.identity == *id));
-            return;
-        }
-        self.members = actors
-            .iter()
-            .filter(|a| self.contains_relation(source, **a, enemy))
-            .map(|a| a.identity)
-            .collect();
+    ) -> bool {
+        scan_members(&mut self.last_scan, &mut self.members, now, interval,
+            self.aura.radius, source, actors, enemy)
     }
+}
+
+/// 578320 的公共成员表：扫描时比较队伍、死亡和原距离；对象注销不等待下一次范围计时。
+pub(crate) fn scan_members(
+    last: &mut Option<i32>, members: &mut BTreeSet<[u16;2]>, now:i32, interval:i32,
+    radius:i32, source:AuraActor, actors:&[AuraActor], enemy:bool,
+) -> bool {
+    if !scan_due(last,now,interval) {
+        members.retain(|id|actors.iter().any(|a|a.identity==*id));
+        return false;
+    }
+    *members=actors.iter().filter(|a|!a.excluded && (a.team!=source.team)==enemy
+        && object_in_range(source.position,a.position,radius)).map(|a|a.identity).collect();
+    true
 }
 
 /// 577F55、7971C8 均以两个真值初始化 B2FA40。B2FAA0 首帧立即触发，后续从本次实际触发时刻重新计时。
@@ -517,6 +525,7 @@ impl StatusProjection {
             .get_or_insert_with(|| attributes.clone())
             .clone();
         next.status_modifiers = attributes.status_modifiers.clone();
+        next.element_tolerances = attributes.element_tolerances.clone();
         self.apply(&mut next)?;
         *attributes = next;
         if self.installed.is_empty() && self.timed.is_empty() && self.items.is_empty() {
@@ -581,7 +590,17 @@ fn apply_status(a: &mut CharacterAttributes, c: &ChangeStatus) -> Result<()> {
         27 => tag(a, "[stuck resistance]")?,
         28 if !c.percent => a.back_stuck += c.value,
         29 => tag(a, "[mp regen speed]")?,
-        30 | 34 => tag(a, "[hit recovery]")?,
+        30 => {
+            // 5B10C2 保留 +358 的独立 f32。百分比基于当前原值，不能当成动作攻速。
+            let added = if c.percent {
+                (f64::from(a.attack_hit_pause_attribute) * f64::from(c.value)
+                    * f64::from(0.01_f32)) as f32
+            } else {
+                c.value
+            };
+            a.attack_hit_pause_attribute += added;
+        }
+        34 => tag(a, "[hit recovery]")?,
         31 => field(&mut a.weapon_attack[1]),
         32 => field(&mut a.equipment_defense[1]),
         // 5B0A53..5B0A73 同一份数值加到 +338，从显示的 +340 扣除。

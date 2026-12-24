@@ -6,6 +6,22 @@ mod benchmark_room;
 pub mod live_benchmark;
 #[cfg(test)]
 mod breakable_test;
+#[cfg(test)]
+mod underfoot_test;
+#[cfg(test)]
+mod noirpera_test;
+#[cfg(test)]
+mod noirpera_vapor_test;
+#[cfg(test)]
+mod noirpera_resident_feedback_test;
+#[cfg(test)]
+mod noirpera_fire_aura_test;
+#[cfg(test)]
+mod noirpera_fireball_mark_test;
+#[cfg(test)]
+mod noirpera_ador_decoy_test;
+#[cfg(test)]
+mod noirpera_fallen_test;
 mod combat;
 mod equipment;
 mod finale;
@@ -241,13 +257,18 @@ impl MapScene {
         assets.mount("minimap-resources.json")?;
         assets.mount("dungeon-minimap-resources.json")?;
         assets.mount("dungeon-maps-resources.json")?;
+        // MAP 的静态物件与怪物动作共用图集，建场景早于 RoomCombat 装载。
+        assets.mount("dungeon-monster-objects-resources.json")?;
         assets.mount("dungeon-entry-resources.json")?;
+        assets.mount("dungeon-event-resources.json")?;
+        assets.mount("dungeon-noirpera-apc-resources.json")?;
         assets.mount("dungeon-breakable-resources.json")?;
         assets.mount("dungeon-death-actions-resources.json")?;
         assets.mount("dungeon-mechanism-resources.json")?;
         assets.mount("dungeon-monster-sources-resources.json")?;
         assets.mount("dungeon-starfish-resources.json")?;
         assets.mount("dungeon-devices-resources.json")?;
+        assets.mount("dungeon-underfoot-resources.json")?;
         assets.mount("dungeon-sealed-resources.json")?;
         assets.mount("dungeon-special-rooms-resources.json")?;
         assets.mount("dungeon-vehicle-resources.json")?;
@@ -859,6 +880,7 @@ impl DungeonScene {
             for m in &mut self.others {
                 self.combat.battle.attack_map_objects(&mut m.active.player,&mut traps.world,&mut hits)?;
             }
+            self.combat.battle.attack_room_traps(&mut active.player,&mut traps.world,&mut hits,now)?;
             self.combat.battle.attack_room_grass(&mut traps.world, now)?;
             if self.combat.battle.is_host() {
                 traps.world.route_map_children(self.local_seat.unwrap_or_default(),&mut active.player.objects);
@@ -910,6 +932,7 @@ impl DungeonScene {
         }else if !(self.tutorial() && ui.npc_dialog.is_some()) {
             self.advance_battle(active, now, &held, assets)?;
         }
+        self.native_contacts(active, &assets.pvf)?;
         let r = &mut active.player.runtime;
         if remote {
             self.outgoing
@@ -1005,9 +1028,17 @@ impl DungeonScene {
             actor.particles.advance_monster_particles(&assets.pvf, &mut m.objects, &mut m.object_particles, now)?;
             self.shake.consume(&mut m.objects.outputs, now);
             for change in m.vehicle_audio(){audio.vehicle(id,x,change);}
+            for (uid,pos,_,command) in m.objects.outputs.extract_if(..,|v|matches!(v.3,dnf_game::action::Command::MotionSound(..))) {
+                if let dnf_game::action::Command::MotionSound(group,tag)=command {
+                    audio.passive_sound(crate::audio::SceneAudio::apc_owner(id),uid,pos[0],group,tag);
+                }
+            }
             for (uid,position,_,cmd) in m.objects.outputs.extract_if(..,|v|matches!(&v.3,dnf_game::action::Command::Sound(_)|dnf_game::action::Command::StopSound)){
                 audio.map_object((u32::from(id[1])<<16)|uid,position[0],cmd);
             }
+        }
+        for (identity,x,group,sound) in self.combat.battle.take_object_audio() {
+            audio.object_sound_group(identity,x,group,sound);
         }
         self.shake.advance(now);
         self.world.advance_particles(assets, elapsed)?;
@@ -1038,6 +1069,10 @@ impl DungeonScene {
     /// 4A8B85 随对象更新所有计时器，不能在首个到期对象处提前退出。
     pub fn update_balloons(&mut self, now: u64) -> bool {
         let mut changed = self.view.balloon.update(now);
+        self.combat.monster_balloons.retain(|id,balloon|{
+            changed|=balloon.update(now);
+            !balloon.empty() && self.combat.battle.monsters.iter().any(|m|m.identity()==*id && !m.acknowledged)
+        });
         for view in &mut self.combat.apc_views {
             changed |= view.balloon.update(now);
         }
@@ -1064,7 +1099,12 @@ impl DungeonScene {
         ys.push(y);
         ys.extend(self.summons.0.iter().map(|s| s.position[1]));
         ys.extend(self.npcs.iter().map(|n| n.position[1]));
-        let ground = self.combat.add_depths(&mut ys);
+        let mut identities: Vec<_> = self.others.iter()
+            .map(|m| m.active.player.runtime.network_identity.map(crate::town::DrawKey::network))
+            .collect();
+        identities.push(actor.runtime.network_identity.map(crate::town::DrawKey::network));
+        identities.resize(ys.len(), None);
+        let ground = self.combat.add_depths(&mut ys, &mut identities);
         let ground_start = ys.len() - ground.len();
         let mut sides = [None; 8];
         if let Some(battle) = &self.pvp {
@@ -1078,7 +1118,19 @@ impl DungeonScene {
         }
         let circles = self.others.iter().filter_map(|m| {
             sides[usize::from(m.seat)].and_then(|side| side.circle(&m.active.player))
-        });
+        }).chain(self.combat.battle.monsters.iter().flat_map(|m| {
+            // 5014C7 与 6C11D0 共用地面批次，投影只取 XY，物件与主体分别判定。
+            let body = m.shows_flying_monster_mark().then(|| {
+                let [x,y,_] = m.position();
+                crate::town::GroundImage::flying_monster_mark(
+                    format!("flying-monster-mark-body-{}-{}",m.identity()[0],m.identity()[1]),[x,y])
+            });
+            body.into_iter().chain(m.objects.instances.iter().filter(|o|o.shows_flying_monster_mark()).map(move |o| {
+                let [x,y,_]=o.position();
+                crate::town::GroundImage::flying_monster_mark(
+                    format!("flying-monster-mark-mob-{}-{}-{}",m.identity()[0],m.identity()[1],o.id),[x,y])
+            }))
+        }));
         let actors = self.others.iter().map(|m| (&m.view, &m.active.player))
             .chain(std::iter::once((&self.view, actor)))
             .chain(self.combat.apc_views.iter().zip(&self.combat.battle.apcs)
@@ -1095,6 +1147,9 @@ impl DungeonScene {
                     &owner.player.particles,
                 )
             })
+            // APC与角色使用相同图形PTL消费者，直接物件主体绘制不会代替其ParticleScene。
+            .chain(self.combat.battle.apcs.iter().filter(|a|!a.acknowledged).map(|a|(
+                format!("apc-particle-{}-{}",a.identity()[0],a.identity()[1]),&a.player.particles)))
             .chain(std::iter::once((
                 "monster-death".to_owned(),
                 &self.combat.deaths.scene,
@@ -1102,13 +1157,17 @@ impl DungeonScene {
         let mut overhead = Vec::new();
         let mut scene =
             self.world
-                .scene_with_layers(assets, &ys, |index| {
+                .scene_with_graphics(assets, &ys, |index| {
                     if index >= ground_start {
                         ground[index - ground_start].layer()
                     } else {
                         Layer::Normal
                     }
-                }, actors, circles, groups, |scene, assets, index| {
+                }, |index| identities[index], actors, circles, groups,
+                self.combat.battle.monsters.iter().flat_map(|m|m.objects.effects.iter().filter(|e|e.independent)
+                    .chain(m.objects.instances.iter().filter(|o|!o.dead).flat_map(|o|&o.scene_effects)))
+                    .chain(self.combat.battle.draw_change_graphics()),
+                |scene, assets, index| {
                     if index >= ground_start {
                         return ground[index - ground_start].draw(scene, assets, &self.world, self.combat.loot.selected);
                     }
@@ -1126,6 +1185,7 @@ impl DungeonScene {
                             &self.world,
                             font,
                             index - self.summons.0.len() - self.npcs.len(),
+                            active.player.runtime.pvp_group.unwrap_or(0),
                         );
                     }
                     let (view, owner, local) = if let Some(m) = self.others.get(index) {
@@ -1172,11 +1232,14 @@ impl DungeonScene {
                     view.balloon.draw(scene, assets, font, owner.actor_id, head)?;
                     self.draw_pickups(scene, assets, owner, seat)
                 })?;
+        scene.audio.select_bgm(7,self.combat.battle.darksteel_music_active().then_some("M_HELLMONSTER"));
         for apc in self.combat.battle.apcs.iter().filter(|a| !a.acknowledged) {
             scene.audio.fighter(crate::audio::SceneAudio::apc_owner(apc.identity()));
         }
         self.draw_dice(&mut scene,assets,active)?;
         self.combat.impacts.draw(&mut scene, &self.world);
+        let knight_flash=self.combat.battle.monsters.iter().map(|m|m.knight_flash()).max().unwrap_or(0);
+        if knight_flash!=0 {scene.flashes.push((Layer::Cover.draw_order(),0,[255,255,255,knight_flash]));}
         self.impacts.draw(&mut scene, assets, &self.world)?;
         self.draw_hit_labels(&mut scene, assets, active)?;
         self.draw_drop_names(&mut scene, assets, font)?;

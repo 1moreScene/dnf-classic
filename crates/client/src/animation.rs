@@ -82,6 +82,7 @@ pub struct Player {
     rotation: f32,
     image_rate: Option<[f32; 2]>,
     flip_type: Option<i16>,
+    image_position_offset: [i32; 2],
     /// 8818E7 每个实例共用自己的替换图，不能修改共享的 ANI。
     pub(crate) image_override: Option<(String, i32)>,
 }
@@ -212,6 +213,7 @@ impl Player {
         self.shadow_override = Some(clock.shadow_override.unwrap_or(self.clip.global_shadow));
         self.image_rate = clock.image_rate;
         self.flip_type = clock.flip_type;
+        self.image_position_offset = clock.image_position_offset;
         self.rotation = clock.rotation;
         self.state.frame = frame;
         // AD9452、AD9653 读取当前 ANI 的计时器，暂停、定位和切换动作均跟随外部时钟。
@@ -230,6 +232,7 @@ impl Player {
             image_rate: None,
             flip_type: None,
             image_override: None,
+            image_position_offset: [0; 2],
             clip,
             state: Playback {
                 frame: 0,
@@ -333,6 +336,7 @@ impl Player {
     /// 对启用插值的帧计算当前位置、缩放、旋转和 RGBA，其他状态保持当前帧。
     pub fn visual(&self) -> Frame {
         let mut current = self.clip.frames[self.state.frame].clone();
+        current.position=std::array::from_fn(|i|current.position[i]+self.image_position_offset[i]);
         current.rotation += self.rotation;
         if let Some(flip) = self.flip_type {
             current.flip = flip;
@@ -356,7 +360,7 @@ impl Player {
         let t = (self.within as f64 / current.delay as f64).clamp(0.0, 1.0) as f32;
         for i in 0..2 {
             current.position[i] = (current.position[i] as f64
-                + (next.position[i] as f64 - current.position[i] as f64) * f64::from(t))
+                + ((next.position[i]+self.image_position_offset[i]) as f64 - current.position[i] as f64) * f64::from(t))
                 as i32;
             // AD7B20 也覆盖插值目标帧，不能向原脚本的比例回弹。
             if self.image_rate.is_none() {

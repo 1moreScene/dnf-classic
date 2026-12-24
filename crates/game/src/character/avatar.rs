@@ -35,6 +35,7 @@ impl BonusValue {
 pub struct Bonuses {
     status_control: super::active_status::StatusControl,
     values: Vec<(String, BonusValue)>,
+    hit_pause_attack_speed: Vec<f32>,
     pub skills: Vec<SkillLevelAdjustment>,
     pub room_speed: f32,
     pub pieces: BTreeMap<i32, usize>,
@@ -83,6 +84,7 @@ impl Bonuses {
     /// 单件、镶嵌、成套和计件属性使用同一入口。
     fn ability(&mut self, a: &Ability) -> Result<()> {
         self.ability_values(a)?;
+        self.ability_hit_pause(a);
         for (key, range) in [
             ("[equipment physical attack]", a.equipment_physical_attack),
             ("[equipment magical attack]", a.equipment_magical_attack),
@@ -95,6 +97,19 @@ impl Bonuses {
             }
         }
         Ok(())
+    }
+    /// 45BFE5..45C0D1 另写 +358；部位门由收集者判断，保留各来源的 f32 相加顺序。
+    pub(super) fn ability_hit_pause(&mut self, a: &Ability) {
+        for (key,value) in &a.values {
+            self.record_hit_pause_speed(key,*value as f32);
+        }
+        for (key,value) in &a.floats {
+            self.record_hit_pause_speed(key,*value);
+        }
+    }
+    /// 装扮可选属性沿用同一 +C8 消费者；只登记原攻击速度列。
+    fn record_hit_pause_speed(&mut self, tag:&str,value:f32) {
+        if attribute_key(tag)=="[attack speed]" {self.hit_pause_attack_speed.push(value);}
     }
     /// 普通装备与装扮共用标量、技能等级和城镇速度的属性追加入口。
     pub(super) fn ability_values(&mut self, a: &Ability) -> Result<()> {
@@ -135,7 +150,10 @@ impl Bonuses {
                     }
                     SelectAbility::Status {
                         attribute, value, ..
-                    } => bonus.add(attribute, *value),
+                    } => {
+                        bonus.add(attribute,*value);
+                        bonus.record_hit_pause_speed(attribute,*value);
+                    },
                 }
             }
             if let Some(set) = &a.set_ability
@@ -168,6 +186,10 @@ impl Bonuses {
     /// 从新装载的 CHR 或网络基础记录起算，百分比和装备防御进入各自的公共字段。
     pub fn apply(&self, a: &mut CharacterAttributes) -> Result<()> {
         a.status_control = self.status_control;
+        for value in &self.hit_pause_attack_speed {
+            a.attack_hit_pause_attribute=(f64::from(a.attack_hit_pause_attribute)
+                +f64::from(*value)*f64::from(0.001_f32)) as f32;
+        }
         for (key, value) in &self.values {
             let n = value.floating();
             let integer = value.integer();

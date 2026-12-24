@@ -63,6 +63,107 @@ pub struct ActionTest {
     reset: bool,
     close: bool,
 }
+
+/// 原回旋到瞬踢残影在两档、两方向进入正式装备绘制链，逐帧核对全量与局部重绘。
+#[cfg(test)]
+#[test]
+fn noirpera_apc_melee_render()->Result<()> {
+    use dnf_game::character::{StateRequest,state::CharacterState};
+    let root=std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets=Assets::open(&root)?;
+    assets.mount("dungeon-noirpera-apc-resources.json")?;
+    let mut font=Font::new(assets.font()?)?;
+    for job in [2,5] {
+        for quality in [1,2] {
+            for direction in [MovementDirection::Left,MovementDirection::Right] {
+                let mut game=ActionTest::load(&mut assets,job)?;
+                let position=game.actor.runtime.position().map(|v|v as f32);
+                let mut actor=PlayerCharacter::load_job(&assets.pvf,job,position,0,0,60,1)?;
+                actor.install_skills(&assets.pvf,&[[3,20],[7,20],[32,1]])?;
+                actor.runtime.resources.facing=direction;
+                actor.particles.quality=quality;
+                actor.update(0,&Default::default(),None)?;
+                let mut character=game.appearance.character.clone();character.level=60;
+                game.appearance=TestAppearance::prepare(&mut assets,&mut actor,character)?;
+                game.actor=actor;
+                use dnf_game::jobs::gunner::GunnerState;
+                for (state,arguments) in [(GunnerState::Windmill,vec![3]),(GunnerState::FastKnee,vec![])] {
+                    game.actor.receive_state(&StateRequest {state:CharacterState::for_job(state),
+                        arguments,priority:0,sent:false})?;
+                }
+                let mut retained=Canvas::new(640,480)?;
+                let mut drawn=false;
+                for now in (1..801).step_by(16) {
+                    game.actor.update(now,&Default::default(),None)?;game.actor.apply_local_notifications()?;
+                    let mut scene=game.scene(&mut assets,&mut font)?;
+                    drawn|=scene.document.controls.iter().any(|c|c.name.starts_with("actor-afterimage-"));
+                    retained.begin_frame();scene.render_frame(&mut assets,&mut font,&mut retained)?;retained.finish_frame();
+                    let mut full=Canvas::new(640,480)?;scene.render(&mut assets,&mut font,&mut full)?;
+                    assert!(full.pixels==retained.pixels,"job {job} quality {quality} {direction:?} at {now}");
+                }
+                assert!(drawn,"residual frames never reached renderer");
+            }
+        }
+    }
+    Ok(())
+}
+/// 独立爆头两层经过实际命中、地图引用排序和正式像素绘制，左右朝向与局部重绘共用同一场景。
+#[cfg(test)]
+#[test]
+fn noirpera_apc_headshot_render()->Result<()> {
+    use dnf_game::character::{StateRequest,state::CharacterState};
+    use dnf_pvf::ui::Parameters;
+    let root=std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut assets=Assets::open(&root.join("dnf-client"))?;
+    assets.mount("dungeon-noirpera-apc-resources.json")?;
+    let mut font=Font::new(assets.font()?)?;
+    for job in [2,5] {for right in [false,true] {
+        let mut game=ActionTest::load(&mut assets,job)?;
+        let position=game.actor.runtime.position().map(|v|v as f32);
+        let mut actor=PlayerCharacter::load_job(&assets.pvf,job,position,0,0,60,1)?;
+        actor.install_skills(&assets.pvf,&[[5,16]])?;
+        actor.runtime.resources.facing=if right {MovementDirection::Right}else{MovementDirection::Left};
+        actor.skill_environment.modifier.ai=Some(Default::default());
+        let mut character=game.appearance.character.clone();character.level=60;
+        game.appearance=TestAppearance::prepare(&mut assets,&mut actor,character)?;game.actor=actor;
+        game.enable_hit_target(&mut assets,0,true,0)?;
+        let hit=game.hit.as_mut().unwrap();
+        hit.target.runtime.physics.axes[0].position=position[0]+if right {140.}else{-140.};
+        hit.target.runtime.hp.value=100000;
+        game.actor.update(0,&Default::default(),None)?;
+        game.actor.receive_state(&StateRequest{state:CharacterState::for_job(dnf_game::jobs::gunner::GunnerState::NormalAttackSkill),arguments:vec![1,5],priority:0,sent:false})?;
+        let mut retained=Canvas::new(640,480)?;
+        let mut drawn=false;let mut ended=false;
+        for now in (1..801).step_by(16) {
+            game.actor.update(now,&Default::default(),None)?;game.actor.apply_local_notifications()?;
+            let hit=game.hit.as_mut().unwrap();hit.update(now,game.world.collision_map())?;
+            hit.check_attack(&mut game.actor,game.world.collision_map())?;
+            let target=&hit.target;
+            let mut scene=game.world.scene_with_layers(&mut assets,
+                &[game.actor.runtime.position()[1],target.runtime.position()[1]],
+                |_|dnf_pvf::town::Layer::Normal,
+                |i|if i==0 {game.actor.runtime.network_identity}else{target.runtime.network_identity},
+                [(&game.appearance,&game.actor),(&hit.appearance,target)],[],[],
+                |scene,assets,i|if i==0 {game.appearance.draw_in_map(scene,assets,&game.world,&game.actor,true)}
+                    else {hit.appearance.draw_in_map(scene,assets,&game.world,target,false)})?;
+            let effect=|name:&str|scene.document.controls.iter().position(|c|matches!(c.parameters(),Ok(Parameters::Animation{path}) if path.ends_with(name)));
+            if let (Some(down),Some(up))=(effect("/headshotmonsterdown.ani"),effect("/headshotmonsterup.ani")) {
+                let target_layers=scene.document.controls.iter().enumerate().filter(|(_,c)|c.name.starts_with("appearance-1-")).map(|(i,_)|i).collect::<Vec<_>>();
+                assert!(!target_layers.is_empty());assert!(down<target_layers[0]);assert!(up>*target_layers.last().unwrap());drawn=true;
+            }else if drawn {ended=true;}
+            retained.begin_frame();scene.render_frame(&mut assets,&mut font,&mut retained)?;retained.finish_frame();
+            let mut full=Canvas::new(640,480)?;scene.render(&mut assets,&mut font,&mut full)?;
+            assert!(full.pixels==retained.pixels,"HeadShot job{job} right{right} t{now}");
+            if drawn && !ended && now%64==1 {
+                let path=root.join(format!("artifacts/noirpera/headshot-{job}-{right}-{now}.png"));
+                if path.exists() {std::fs::remove_file(&path)?;}
+                full.save(&path)?;
+            }
+        }
+        assert!(drawn);assert!(ended);
+    }}
+    Ok(())
+}
 /// 回放直接读取当前攻击副本，便于区分技能弹、普通末发与角色本体。
 fn attack_data(info: &dnf_game::attack::AttackInfo) -> Value {
     json!({"bonus":info.damage_bonus,"fixed":info.damage,"push":info.push_aside,"lift":info.lift_up})
@@ -268,6 +369,7 @@ impl ActionTest {
             assets,
             &ys,
             |_| dnf_pvf::town::Layer::Normal,
+            |index|if index==0 {self.actor.runtime.network_identity} else {self.hit.as_ref().and_then(|h|h.target.runtime.network_identity)},
             actors,
             [],
             groups,

@@ -17,9 +17,8 @@ fn field_packet(
     now: i32,
 ) -> Result<Option<HitPacket>> {
     let r = &player.runtime;
-    let Some(group) = r.pvp_group else {
-        return Ok(None);
-    };
+    if r.regeneration_scene.pvp_elapsed_ms.is_some() &&r.pvp_group.is_none(){return Ok(None);}
+    let group=r.pvp_group.unwrap_or(0);
     let key = HitHistory::party_target(r.network_identity.context("missing field target")?);
     let fairy = o.fairy().is_some();
     let needle = o.definition.index == 1014;
@@ -32,6 +31,7 @@ fn field_packet(
     if needle && !contact.needle_contact(now) {
         return Ok(None);
     }
+    o.prepare_native_contact(player.runtime.hp.value,player.runtime.queue.object_flags);
     let p = crate::actor_hit::checked_object_hit(None, player, o, bounds, last, stuck)?;
     if p.is_some() && !needle {
         o.history.objects.insert(key);
@@ -40,6 +40,35 @@ fn field_packet(
 }
 
 impl DungeonScene {
+    /// 51D914 普通副本同样扫描 MAP 怪物与 APC；受体控制席发送 13，原物件控制席负责后续创建。
+    pub(super) fn attack_dungeon_fields(&mut self,local:&mut ActiveCharacter)->Result<()> {
+        let mut sources=self.world.traps.as_mut().map(|t|std::mem::take(&mut t.world.instances)).unwrap_or_default();
+        let result=self.hit_dungeon_fields(local,&mut sources);
+        if let Some(t)=&mut self.world.traps{t.world.instances=sources;}
+        result?;
+        let mut sources=std::mem::take(&mut local.player.objects.instances);
+        let result=self.hit_dungeon_fields(local,&mut sources);local.player.objects.instances=sources;result?;
+        for i in 0..self.others.len(){
+            let mut sources=std::mem::take(&mut self.others[i].active.player.objects.instances);
+            let result=self.hit_dungeon_fields(local,&mut sources);self.others[i].active.player.objects.instances=sources;result?;
+        }
+        Ok(())
+    }
+    /// 怪物与角色类受体共用已验证的物件和控制端，不把地图攻击当作房主的武器攻击。
+    fn hit_dungeon_fields(&mut self,local:&mut ActiveCharacter,sources:&mut [PassiveObject])->Result<()> {
+        let now=local.player.runtime.resources.now_ms;
+        for o in sources.iter_mut().filter(|o|o.device_attack()) {
+            self.combat.battle.attack_summons(o,&mut local.player,now)?;
+            for a in &mut self.combat.battle.apcs {
+                if !a.player.runtime.controlling ||a.acknowledged ||a.unsummoning(){continue;}
+                if let Some(p)=field_packet(o,&mut a.player,&mut a.field,a.last_hit,&mut a.last_stuck,now)?{
+                    let hit=receive_status_hit(&p,None,&mut a.player,&local.rules,o)?;
+                    if hit.received {a.last_hit=Some(now);self.impacts.pending.extend(hit.effect);self.outgoing.push(ObjectMessage::Hit(p).message()?);if let Some(report)=hit.report{self.outgoing.push(report.message());}}
+                }
+            }
+        }
+        Ok(())
+    }
     /// 离屏测试只替换召唤入口，使用实际 16 工厂和场内地刺坐标，控制、碰撞、回放都走正式路径。
     #[cfg(test)]
     pub(crate) fn fixture_pvp_summon(
@@ -268,7 +297,7 @@ impl DungeonScene {
                     .map(Some);
             }
             if target.player.runtime.hp.dead
-                || !scene.pvp.as_ref().unwrap().hittable(target.actor_id, now)
+                || scene.pvp.as_ref().is_some_and(|p|!p.hittable(target.actor_id, now))
             {
                 return Ok(Some(false));
             }

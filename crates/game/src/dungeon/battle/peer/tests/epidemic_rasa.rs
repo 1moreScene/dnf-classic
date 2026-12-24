@@ -1,6 +1,44 @@
 //! 洛兰地图的怪物由本机管理，从实际快捷键发起到 13 命中及异常结算。
 use super::*;
 
+/// 三十四号实际进入怪物受击恢复，三十号独立保存而不改变受击和攻击方命中停顿。
+#[test]
+fn noirpera_fighter_monster_change_status_recovery() -> Result<()> {
+    use crate::character::attributes::AttributeValue;
+    use dnf_pvf::equipment::ChangeStatus;
+    let (_, _, mut battle, _) = fixture()?;
+    let m = &mut battle.monsters[0];
+    m.enter_reaction(State::Knockback(0), vec![4, 100, 0, 0, 0], 0)?;
+    let base = m.reaction.runtime.recovery;
+    m.equipment_stat(&ChangeStatus {kind: 30, percent: false, value: -0.2}, 1000, 0);
+    m.enter_reaction(State::Knockback(0), vec![4, 100, 0, 0, 0], 0)?;
+    assert_eq!(m.reaction.runtime.recovery, base);
+    let source = m.data.skills.iter().find_map(|s| s.attack.clone()).context("missing actual MOB ATK")?;
+    m.equipment_stat(&ChangeStatus {kind: 34, percent: true, value: -20.}, 1000, 0);
+    m.enter_reaction(State::Knockback(0), vec![4, 100, 0, 0, 0], 0)?;
+    let expected = AttributeValue {base, multiplier: 0.8}.integer();
+    assert_eq!(m.reaction.runtime.recovery, expected);
+    assert_eq!(m.data.skills.iter().find_map(|s| s.attack.as_ref()).unwrap().hit_integer, source.hit_integer);
+    m.advance_equipment(1000, true)?;
+    m.enter_reaction(State::Knockback(0), vec![4, 100, 0, 0, 0], 1000)?;
+    assert_eq!(m.reaction.runtime.recovery, base);
+
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let evidence: serde_json::Value = serde_json::from_slice(&std::fs::read(
+        root.join("docs/pvf-script/evidence/monster-attributes.json"),
+    )?)?;
+    for row in evidence["recovery_changes"].as_array().context("missing native recovery rows")? {
+        let change = ChangeStatus {kind: 34, percent: row["percent"].as_bool().unwrap(),
+            value: row["value"].as_f64().unwrap() as f32};
+        m.equipment_stat(&change, 1, 1000);
+        let expected = AttributeValue {base: row["base"].as_i64().unwrap() as i32,
+            multiplier: row["multiplier"].as_f64().unwrap() as f32, ..Default::default()}.integer();
+        assert_eq!(m.equipment_value(34, row["initial"].as_i64().unwrap() as i32), expected, "{row}");
+        m.advance_equipment(1001, true)?;
+    }
+    Ok(())
+}
+
 /// 同一房间登记 128 个独立目标，测量四个阵同时存在时的角色更新、选敌、范围扫描和投影收集。
 #[test]
 fn soulbringer_fields_128_targets() -> Result<()> {
@@ -186,7 +224,7 @@ fn epidemic_rasa_monster_hit() -> Result<()> {
                 );
                 battle.sync_equipment_auras(std::iter::empty(), &effects)?;
                 let m = &battle.monsters[0];
-                assert!(m.equipment_value(30, 1000) < 1000);
+                assert!(m.equipment_value(34, 1000) < 1000);
                 assert!(m.equipment_value(10, 1000) < 1000);
                 return Ok(());
             }

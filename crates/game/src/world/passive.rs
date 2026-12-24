@@ -13,9 +13,34 @@ use std::sync::{Arc, Weak};
 pub struct ObjectPassList {
     instance: Option<Arc<()>>,
     entries: Option<Arc<Vec<Weak<()>>>>,
+    class: CollisionClass,
+}
+
+/// 原虚表 +250 在普通通行判定后仍能否决特定碰撞对象。保留类型到 MAP 和移动体快照。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum CollisionClass {
+    #[default]
+    Ordinary,
+    CNGhoulSkull,
+    CNSkeletonPile,
 }
 
 impl ObjectPassList {
+    /// 6057D0 和 60C990 的登记域，同时用于本地创建、15h 重放及静态 MAP 快照。
+    pub(crate) fn for_object(index: u32) -> Self {
+        let class = match index {
+            30089 | 30095 => CollisionClass::CNGhoulSkull,
+            818 => CollisionClass::CNSkeletonPile,
+            _ => CollisionClass::Ordinary,
+        };
+        Self { class, ..Self::default() }
+    }
+
+    /// 6BA280 对 4FBA80 的结果再做 FE5A30 动态转换，只有移动的头骨可穿过骨堆。
+    pub(crate) fn ignores(&self, obstacle: &Self) -> bool {
+        self.class == CollisionClass::CNGhoulSkull && obstacle.class == CollisionClass::CNSkeletonPile
+    }
+
     /// 登记动态足迹前固定身份。地图快照和移动者必须持有同一个标识。
     pub(crate) fn register_instance(&mut self) -> &Arc<()> {
         self.instance.get_or_insert_with(|| Arc::new(()))
@@ -124,8 +149,9 @@ impl PassiveObjectCollision {
                 }
             };
             if crate::passive_object::visibility::ObjectScene::default().admits(doc)
-                && let Some(object) = Self::from_document([x, y, z], doc)
+                && let Some(mut object) = Self::from_document([x, y, z], doc)
             {
+                object.passage = ObjectPassList::for_object(index);
                 objects.push(object);
             }
         }
@@ -203,6 +229,7 @@ impl CNRDMap {
             .chain(active)
             .any(|object| {
                 !object.passage.same_instance(passage)
+                    && !passage.ignores(&object.passage)
                     && object.blocks(actor, floating_height, passage)
             })
         {

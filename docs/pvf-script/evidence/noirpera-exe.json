@@ -1,0 +1,7806 @@
+{
+  "exe": {
+    "path": "raw-exe/DNF.exe",
+    "sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a"
+  },
+  "ranges": {
+    "proc_load": {
+      "start": "512BF7",
+      "end": "512C9D",
+      "sha256": "3787c91639066227e53f5da8d67811098c7a8ddd26cb0effbc84c245850f1921",
+      "instructions": [
+        [
+          "512BF7",
+          "mov",
+          "ecx, dword ptr [ebp + 8]"
+        ],
+        [
+          "512BFA",
+          "push",
+          "0xd0a648"
+        ],
+        [
+          "512BFF",
+          "add",
+          "ecx, 0x7ac"
+        ],
+        [
+          "512C05",
+          "call",
+          "0xb30c10"
+        ],
+        [
+          "512C0A",
+          "push",
+          "eax"
+        ],
+        [
+          "512C0B",
+          "call",
+          "0xc5bbed"
+        ],
+        [
+          "512C10",
+          "add",
+          "esp, 8"
+        ],
+        [
+          "512C13",
+          "test",
+          "eax, eax"
+        ],
+        [
+          "512C15",
+          "je",
+          "0x512c9d"
+        ],
+        [
+          "512C1B",
+          "push",
+          "0x2f0"
+        ],
+        [
+          "512C20",
+          "call",
+          "0x401e80"
+        ],
+        [
+          "512C25",
+          "mov",
+          "esi, eax"
+        ],
+        [
+          "512C27",
+          "add",
+          "esp, 4"
+        ],
+        [
+          "512C2A",
+          "mov",
+          "dword ptr [ebp - 0x18], esi"
+        ],
+        [
+          "512C2D",
+          "test",
+          "esi, esi"
+        ],
+        [
+          "512C2F",
+          "mov",
+          "dword ptr [ebp - 4], 0x18"
+        ],
+        [
+          "512C36",
+          "je",
+          "0x512c6a"
+        ],
+        [
+          "512C38",
+          "cmp",
+          "dword ptr [ebx + 0x230], 8"
+        ],
+        [
+          "512C3F",
+          "jb",
+          "0x512c49"
+        ],
+        [
+          "512C41",
+          "mov",
+          "edi, dword ptr [ebx + 0x21c]"
+        ],
+        [
+          "512C47",
+          "jmp",
+          "0x512c4f"
+        ],
+        [
+          "512C49",
+          "lea",
+          "edi, [ebx + 0x21c]"
+        ],
+        [
+          "512C4F",
+          "mov",
+          "ecx, dword ptr [ebp + 8]"
+        ],
+        [
+          "512C52",
+          "push",
+          "0"
+        ],
+        [
+          "512C54",
+          "add",
+          "ecx, 0x7ac"
+        ],
+        [
+          "512C5A",
+          "call",
+          "0xb30c10"
+        ],
+        [
+          "512C5F",
+          "push",
+          "eax"
+        ],
+        [
+          "512C60",
+          "push",
+          "edi"
+        ],
+        [
+          "512C61",
+          "mov",
+          "ecx, esi"
+        ],
+        [
+          "512C63",
+          "call",
+          "0x4b0d20"
+        ],
+        [
+          "512C68",
+          "jmp",
+          "0x512c6c"
+        ],
+        [
+          "512C6A",
+          "xor",
+          "eax, eax"
+        ],
+        [
+          "512C6C",
+          "test",
+          "eax, eax"
+        ],
+        [
+          "512C6E",
+          "mov",
+          "dword ptr [ebp - 4], 0xffffffff"
+        ],
+        [
+          "512C75",
+          "mov",
+          "dword ptr [ebx + 0x128], eax"
+        ],
+        [
+          "512C7B",
+          "je",
+          "0x512c9d"
+        ],
+        [
+          "512C7D",
+          "mov",
+          "dword ptr [eax + 0x2dc], 0xd"
+        ],
+        [
+          "512C87",
+          "mov",
+          "dword ptr [eax + 0x2e0], 0"
+        ],
+        [
+          "512C91",
+          "mov",
+          "ecx, dword ptr [ebx + 0x128]"
+        ],
+        [
+          "512C97",
+          "push",
+          "ebx"
+        ],
+        [
+          "512C98",
+          "call",
+          "0xae3270"
+        ]
+      ]
+    },
+    "proc_get": {
+      "start": "408700",
+      "end": "408717",
+      "sha256": "8d59a2fabb9888cdc01474ad814de52ed4e75618b017759f3f12a7ffbcab7b18",
+      "instructions": [
+        [
+          "408700",
+          "mov",
+          "eax, dword ptr [ecx + 0x11c]"
+        ],
+        [
+          "408706",
+          "ret",
+          ""
+        ],
+        [
+          "408707",
+          "int3",
+          ""
+        ],
+        [
+          "408708",
+          "int3",
+          ""
+        ],
+        [
+          "408709",
+          "int3",
+          ""
+        ],
+        [
+          "40870A",
+          "int3",
+          ""
+        ],
+        [
+          "40870B",
+          "int3",
+          ""
+        ],
+        [
+          "40870C",
+          "int3",
+          ""
+        ],
+        [
+          "40870D",
+          "int3",
+          ""
+        ],
+        [
+          "40870E",
+          "int3",
+          ""
+        ],
+        [
+          "40870F",
+          "int3",
+          ""
+        ],
+        [
+          "408710",
+          "mov",
+          "eax, dword ptr [ecx + 0x128]"
+        ],
+        [
+          "408716",
+          "ret",
+          ""
+        ]
+      ]
+    },
+    "proc_bind": {
+      "start": "AE3270",
+      "end": "AE328A",
+      "sha256": "df6476a78f9a34ac4e73c6e91ef396c850aca9f1cd894b77bf3dac9cb860d311",
+      "instructions": [
+        [
+          "AE3270",
+          "push",
+          "ebp"
+        ],
+        [
+          "AE3271",
+          "mov",
+          "ebp, esp"
+        ],
+        [
+          "AE3273",
+          "mov",
+          "eax, dword ptr [ebp + 8]"
+        ],
+        [
+          "AE3276",
+          "mov",
+          "dword ptr [ecx + 0x7c], eax"
+        ],
+        [
+          "AE3279",
+          "mov",
+          "ecx, dword ptr [ecx + 0x20]"
+        ],
+        [
+          "AE327C",
+          "test",
+          "ecx, ecx"
+        ],
+        [
+          "AE327E",
+          "je",
+          "0xae3286"
+        ],
+        [
+          "AE3280",
+          "push",
+          "eax"
+        ],
+        [
+          "AE3281",
+          "call",
+          "0xad8510"
+        ],
+        [
+          "AE3286",
+          "pop",
+          "ebp"
+        ],
+        [
+          "AE3287",
+          "ret",
+          "4"
+        ]
+      ]
+    },
+    "action_update": {
+      "start": "4A8B33",
+      "end": "4A8B71",
+      "sha256": "d7cc0a0f4a2f73bda0a2d38daa73caf9ab4e4af27c358fa663f24ea3d11275d5",
+      "instructions": [
+        [
+          "4A8B33",
+          "mov",
+          "eax, dword ptr [esi]"
+        ],
+        [
+          "4A8B35",
+          "mov",
+          "ecx, esi"
+        ],
+        [
+          "4A8B37",
+          "call",
+          "dword ptr [eax + 0x110]"
+        ],
+        [
+          "4A8B3D",
+          "test",
+          "eax, eax"
+        ],
+        [
+          "4A8B3F",
+          "je",
+          "0x4a8b52"
+        ],
+        [
+          "4A8B41",
+          "mov",
+          "edx, dword ptr [esi]"
+        ],
+        [
+          "4A8B43",
+          "mov",
+          "ecx, esi"
+        ],
+        [
+          "4A8B45",
+          "call",
+          "dword ptr [edx + 0x110]"
+        ],
+        [
+          "4A8B4B",
+          "mov",
+          "ecx, eax"
+        ],
+        [
+          "4A8B4D",
+          "call",
+          "0xae7840"
+        ],
+        [
+          "4A8B52",
+          "mov",
+          "eax, dword ptr [esi]"
+        ],
+        [
+          "4A8B54",
+          "mov",
+          "ecx, esi"
+        ],
+        [
+          "4A8B56",
+          "call",
+          "dword ptr [eax + 0x114]"
+        ],
+        [
+          "4A8B5C",
+          "test",
+          "eax, eax"
+        ],
+        [
+          "4A8B5E",
+          "je",
+          "0x4a8b71"
+        ],
+        [
+          "4A8B60",
+          "mov",
+          "edx, dword ptr [esi]"
+        ],
+        [
+          "4A8B62",
+          "mov",
+          "ecx, esi"
+        ],
+        [
+          "4A8B64",
+          "call",
+          "dword ptr [edx + 0x114]"
+        ],
+        [
+          "4A8B6A",
+          "mov",
+          "ecx, eax"
+        ],
+        [
+          "4A8B6C",
+          "call",
+          "0xae7840"
+        ]
+      ]
+    },
+    "action_empty_update": {
+      "start": "AE7840",
+      "end": "AE78F7",
+      "sha256": "d40d9482e618df03e8c2d10fc2560b0cec14fed638566c9964a2e437fbcb4f71",
+      "instructions": [
+        [
+          "AE7840",
+          "push",
+          "ebp"
+        ],
+        [
+          "AE7841",
+          "mov",
+          "ebp, esp"
+        ],
+        [
+          "AE7843",
+          "push",
+          "-1"
+        ],
+        [
+          "AE7845",
+          "push",
+          "0xce843a"
+        ],
+        [
+          "AE784A",
+          "mov",
+          "eax, dword ptr fs:[0]"
+        ],
+        [
+          "AE7850",
+          "push",
+          "eax"
+        ],
+        [
+          "AE7851",
+          "mov",
+          "dword ptr fs:[0], esp"
+        ],
+        [
+          "AE7858",
+          "sub",
+          "esp, 0x10"
+        ],
+        [
+          "AE785B",
+          "push",
+          "ebx"
+        ],
+        [
+          "AE785C",
+          "push",
+          "esi"
+        ],
+        [
+          "AE785D",
+          "mov",
+          "esi, ecx"
+        ],
+        [
+          "AE785F",
+          "mov",
+          "ecx, dword ptr [esi + 0x20]"
+        ],
+        [
+          "AE7862",
+          "xor",
+          "ebx, ebx"
+        ],
+        [
+          "AE7864",
+          "cmp",
+          "ecx, ebx"
+        ],
+        [
+          "AE7866",
+          "je",
+          "0xae7aef"
+        ],
+        [
+          "AE786C",
+          "mov",
+          "eax, dword ptr [ecx + 0xf8]"
+        ],
+        [
+          "AE7872",
+          "cmp",
+          "eax, -1"
+        ],
+        [
+          "AE7875",
+          "jne",
+          "0xae787c"
+        ],
+        [
+          "AE7877",
+          "call",
+          "0xadabe0"
+        ],
+        [
+          "AE787C",
+          "mov",
+          "eax, dword ptr [esi + 0x20]"
+        ],
+        [
+          "AE787F",
+          "push",
+          "edi"
+        ],
+        [
+          "AE7880",
+          "mov",
+          "edi, dword ptr [eax + 0xf8]"
+        ],
+        [
+          "AE7886",
+          "cmp",
+          "edi, ebx"
+        ],
+        [
+          "AE7888",
+          "jne",
+          "0xae789d"
+        ],
+        [
+          "AE788A",
+          "mov",
+          "al, byte ptr [esi + 0xac]"
+        ],
+        [
+          "AE7890",
+          "test",
+          "al, al"
+        ],
+        [
+          "AE7892",
+          "jne",
+          "0xae78a4"
+        ],
+        [
+          "AE7894",
+          "mov",
+          "ecx, esi"
+        ],
+        [
+          "AE7896",
+          "call",
+          "0xae3400"
+        ],
+        [
+          "AE789B",
+          "jmp",
+          "0xae78a4"
+        ],
+        [
+          "AE789D",
+          "mov",
+          "byte ptr [esi + 0xac], 0"
+        ],
+        [
+          "AE78A4",
+          "mov",
+          "ecx, dword ptr [esi + 0x78]"
+        ],
+        [
+          "AE78A7",
+          "inc",
+          "ecx"
+        ],
+        [
+          "AE78A8",
+          "cmp",
+          "ecx, edi"
+        ],
+        [
+          "AE78AA",
+          "jge",
+          "0xae78de"
+        ],
+        [
+          "AE78AC",
+          "lea",
+          "esp, [esp]"
+        ],
+        [
+          "AE78B0",
+          "mov",
+          "edx, dword ptr [esi + 0x78]"
+        ],
+        [
+          "AE78B3",
+          "push",
+          "edi"
+        ],
+        [
+          "AE78B4",
+          "inc",
+          "edx"
+        ],
+        [
+          "AE78B5",
+          "push",
+          "edx"
+        ],
+        [
+          "AE78B6",
+          "push",
+          "0xec38ec"
+        ],
+        [
+          "AE78BB",
+          "call",
+          "dword ptr [0x107f5ac]"
+        ],
+        [
+          "AE78C1",
+          "mov",
+          "eax, dword ptr [esi + 0x78]"
+        ],
+        [
+          "AE78C4",
+          "add",
+          "esp, 0xc"
+        ],
+        [
+          "AE78C7",
+          "inc",
+          "eax"
+        ],
+        [
+          "AE78C8",
+          "push",
+          "eax"
+        ],
+        [
+          "AE78C9",
+          "mov",
+          "ecx, esi"
+        ],
+        [
+          "AE78CB",
+          "call",
+          "0xae4fa0"
+        ],
+        [
+          "AE78D0",
+          "mov",
+          "eax, dword ptr [esi + 0x78]"
+        ],
+        [
+          "AE78D3",
+          "inc",
+          "eax"
+        ],
+        [
+          "AE78D4",
+          "mov",
+          "ecx, eax"
+        ],
+        [
+          "AE78D6",
+          "inc",
+          "ecx"
+        ],
+        [
+          "AE78D7",
+          "cmp",
+          "ecx, edi"
+        ],
+        [
+          "AE78D9",
+          "mov",
+          "dword ptr [esi + 0x78], eax"
+        ],
+        [
+          "AE78DC",
+          "jl",
+          "0xae78b0"
+        ],
+        [
+          "AE78DE",
+          "push",
+          "edi"
+        ],
+        [
+          "AE78DF",
+          "mov",
+          "ecx, esi"
+        ],
+        [
+          "AE78E1",
+          "call",
+          "0xae4fa0"
+        ],
+        [
+          "AE78E6",
+          "mov",
+          "ecx, esi"
+        ],
+        [
+          "AE78E8",
+          "mov",
+          "dword ptr [esi + 0x78], edi"
+        ],
+        [
+          "AE78EB",
+          "call",
+          "0xae3e70"
+        ],
+        [
+          "AE78F0",
+          "mov",
+          "ecx, esi"
+        ],
+        [
+          "AE78F2",
+          "call",
+          "0xae3fc0"
+        ]
+      ]
+    },
+    "action_definition": {
+      "start": "51BC60",
+      "end": "51BCE5",
+      "sha256": "bf7c829b011d665834677e9728a74a0b4da59d6764b3dc2acc928116bfc07225",
+      "instructions": [
+        [
+          "51BC60",
+          "push",
+          "ebp"
+        ],
+        [
+          "51BC61",
+          "mov",
+          "ebp, esp"
+        ],
+        [
+          "51BC63",
+          "push",
+          "-1"
+        ],
+        [
+          "51BC65",
+          "push",
+          "0xcae501"
+        ],
+        [
+          "51BC6A",
+          "mov",
+          "eax, dword ptr fs:[0]"
+        ],
+        [
+          "51BC70",
+          "push",
+          "eax"
+        ],
+        [
+          "51BC71",
+          "mov",
+          "dword ptr fs:[0], esp"
+        ],
+        [
+          "51BC78",
+          "push",
+          "ecx"
+        ],
+        [
+          "51BC79",
+          "mov",
+          "eax, ecx"
+        ],
+        [
+          "51BC7B",
+          "xor",
+          "ecx, ecx"
+        ],
+        [
+          "51BC7D",
+          "mov",
+          "edx, 7"
+        ],
+        [
+          "51BC82",
+          "mov",
+          "dword ptr [eax + 0x1c], edx"
+        ],
+        [
+          "51BC85",
+          "mov",
+          "dword ptr [eax + 0x18], ecx"
+        ],
+        [
+          "51BC88",
+          "mov",
+          "word ptr [eax + 8], cx"
+        ],
+        [
+          "51BC8C",
+          "mov",
+          "dword ptr [eax + 0x24], ecx"
+        ],
+        [
+          "51BC8F",
+          "mov",
+          "dword ptr [eax + 0x28], ecx"
+        ],
+        [
+          "51BC92",
+          "mov",
+          "dword ptr [eax + 0x2c], ecx"
+        ],
+        [
+          "51BC95",
+          "mov",
+          "dword ptr [eax + 0x34], ecx"
+        ],
+        [
+          "51BC98",
+          "mov",
+          "dword ptr [eax + 0x38], ecx"
+        ],
+        [
+          "51BC9B",
+          "mov",
+          "dword ptr [eax + 0x3c], ecx"
+        ],
+        [
+          "51BC9E",
+          "mov",
+          "dword ptr [eax + 0x44], ecx"
+        ],
+        [
+          "51BCA1",
+          "mov",
+          "dword ptr [eax + 0x48], ecx"
+        ],
+        [
+          "51BCA4",
+          "mov",
+          "dword ptr [eax + 0x4c], ecx"
+        ],
+        [
+          "51BCA7",
+          "mov",
+          "dword ptr [eax + 0x54], ecx"
+        ],
+        [
+          "51BCAA",
+          "mov",
+          "dword ptr [eax + 0x58], ecx"
+        ],
+        [
+          "51BCAD",
+          "mov",
+          "dword ptr [eax + 0x5c], ecx"
+        ],
+        [
+          "51BCB0",
+          "mov",
+          "dword ptr [eax + 0x64], ecx"
+        ],
+        [
+          "51BCB3",
+          "mov",
+          "dword ptr [eax + 0x68], ecx"
+        ],
+        [
+          "51BCB6",
+          "mov",
+          "dword ptr [eax + 0x6c], ecx"
+        ],
+        [
+          "51BCB9",
+          "mov",
+          "dword ptr [eax + 0x84], ecx"
+        ],
+        [
+          "51BCBF",
+          "mov",
+          "dword ptr [eax + 0x88], edx"
+        ],
+        [
+          "51BCC5",
+          "mov",
+          "word ptr [eax + 0x74], cx"
+        ],
+        [
+          "51BCC9",
+          "mov",
+          "dword ptr [eax], ecx"
+        ],
+        [
+          "51BCCB",
+          "mov",
+          "byte ptr [eax + 0x8c], cl"
+        ],
+        [
+          "51BCD1",
+          "mov",
+          "byte ptr [eax + 0x8d], cl"
+        ],
+        [
+          "51BCD7",
+          "mov",
+          "ecx, dword ptr [ebp - 0xc]"
+        ],
+        [
+          "51BCDA",
+          "mov",
+          "dword ptr fs:[0], ecx"
+        ],
+        [
+          "51BCE1",
+          "mov",
+          "esp, ebp"
+        ],
+        [
+          "51BCE3",
+          "pop",
+          "ebp"
+        ],
+        [
+          "51BCE4",
+          "ret",
+          ""
+        ]
+      ]
+    },
+    "action_no_motion": {
+      "start": "AE823F",
+      "end": "AE83BC",
+      "sha256": "ca3b0c144287b307b9fa459542cfb09dbc66f901dd307b87f58cfd4686725ea9",
+      "instructions": [
+        [
+          "AE823F",
+          "push",
+          "0xd0a648"
+        ],
+        [
+          "AE8244",
+          "add",
+          "edi, 4"
+        ],
+        [
+          "AE8247",
+          "call",
+          "0xc5abcd"
+        ],
+        [
+          "AE824C",
+          "add",
+          "esp, 4"
+        ],
+        [
+          "AE824F",
+          "push",
+          "eax"
+        ],
+        [
+          "AE8250",
+          "mov",
+          "eax, dword ptr [edi + 0x14]"
+        ],
+        [
+          "AE8253",
+          "push",
+          "0xd0a648"
+        ],
+        [
+          "AE8258",
+          "push",
+          "eax"
+        ],
+        [
+          "AE8259",
+          "push",
+          "esi"
+        ],
+        [
+          "AE825A",
+          "mov",
+          "ecx, edi"
+        ],
+        [
+          "AE825C",
+          "call",
+          "0x403fd0"
+        ],
+        [
+          "AE8261",
+          "test",
+          "eax, eax"
+        ],
+        [
+          "AE8263",
+          "je",
+          "0xae83bc"
+        ],
+        [
+          "AE8269",
+          "push",
+          "0x170"
+        ],
+        [
+          "AE826E",
+          "call",
+          "0x401e80"
+        ],
+        [
+          "AE8273",
+          "add",
+          "esp, 4"
+        ],
+        [
+          "AE8276",
+          "mov",
+          "dword ptr [ebp - 0x18], eax"
+        ],
+        [
+          "AE8279",
+          "cmp",
+          "eax, esi"
+        ],
+        [
+          "AE827B",
+          "mov",
+          "dword ptr [ebp - 4], esi"
+        ],
+        [
+          "AE827E",
+          "je",
+          "0xae82a6"
+        ],
+        [
+          "AE8280",
+          "cmp",
+          "dword ptr [edi + 0x18], 8"
+        ],
+        [
+          "AE8284",
+          "jb",
+          "0xae8296"
+        ],
+        [
+          "AE8286",
+          "mov",
+          "edx, dword ptr [edi + 4]"
+        ],
+        [
+          "AE8289",
+          "push",
+          "esi"
+        ],
+        [
+          "AE828A",
+          "push",
+          "1"
+        ],
+        [
+          "AE828C",
+          "push",
+          "edx"
+        ],
+        [
+          "AE828D",
+          "mov",
+          "ecx, eax"
+        ],
+        [
+          "AE828F",
+          "call",
+          "0xade260"
+        ],
+        [
+          "AE8294",
+          "jmp",
+          "0xae82a8"
+        ],
+        [
+          "AE8296",
+          "push",
+          "esi"
+        ],
+        [
+          "AE8297",
+          "lea",
+          "edx, [edi + 4]"
+        ],
+        [
+          "AE829A",
+          "push",
+          "1"
+        ],
+        [
+          "AE829C",
+          "push",
+          "edx"
+        ],
+        [
+          "AE829D",
+          "mov",
+          "ecx, eax"
+        ],
+        [
+          "AE829F",
+          "call",
+          "0xade260"
+        ],
+        [
+          "AE82A4",
+          "jmp",
+          "0xae82a8"
+        ],
+        [
+          "AE82A6",
+          "xor",
+          "eax, eax"
+        ],
+        [
+          "AE82A8",
+          "cmp",
+          "eax, esi"
+        ],
+        [
+          "AE82AA",
+          "mov",
+          "dword ptr [ebp - 4], 0xffffffff"
+        ],
+        [
+          "AE82B1",
+          "mov",
+          "dword ptr [ebx + 0x20], eax"
+        ],
+        [
+          "AE82B4",
+          "je",
+          "0xae82be"
+        ],
+        [
+          "AE82B6",
+          "mov",
+          "dword ptr [eax + 0x148], ebx"
+        ],
+        [
+          "AE82BC",
+          "jmp",
+          "0xae82db"
+        ],
+        [
+          "AE82BE",
+          "cmp",
+          "dword ptr [edi + 0x18], 8"
+        ],
+        [
+          "AE82C2",
+          "jb",
+          "0xae82c9"
+        ],
+        [
+          "AE82C4",
+          "mov",
+          "edi, dword ptr [edi + 4]"
+        ],
+        [
+          "AE82C7",
+          "jmp",
+          "0xae82cc"
+        ],
+        [
+          "AE82C9",
+          "add",
+          "edi, 4"
+        ],
+        [
+          "AE82CC",
+          "push",
+          "edi"
+        ],
+        [
+          "AE82CD",
+          "push",
+          "0xec394c"
+        ],
+        [
+          "AE82D2",
+          "call",
+          "dword ptr [0x107f5ac]"
+        ],
+        [
+          "AE82D8",
+          "add",
+          "esp, 8"
+        ],
+        [
+          "AE82DB",
+          "mov",
+          "eax, dword ptr [ebx + 0x28]"
+        ],
+        [
+          "AE82DE",
+          "add",
+          "ebx, 0x24"
+        ],
+        [
+          "AE82E1",
+          "cmp",
+          "eax, esi"
+        ],
+        [
+          "AE82E3",
+          "je",
+          "0xae82f7"
+        ],
+        [
+          "AE82E5",
+          "push",
+          "eax"
+        ],
+        [
+          "AE82E6",
+          "call",
+          "0xc5b6da"
+        ],
+        [
+          "AE82EB",
+          "add",
+          "esp, 4"
+        ],
+        [
+          "AE82EE",
+          "mov",
+          "dword ptr [ebx + 0xc], esi"
+        ],
+        [
+          "AE82F1",
+          "mov",
+          "dword ptr [ebx + 8], esi"
+        ],
+        [
+          "AE82F4",
+          "mov",
+          "dword ptr [ebx + 4], esi"
+        ],
+        [
+          "AE82F7",
+          "mov",
+          "eax, dword ptr [ebp + 8]"
+        ],
+        [
+          "AE82FA",
+          "mov",
+          "edi, dword ptr [eax + 0x28]"
+        ],
+        [
+          "AE82FD",
+          "mov",
+          "esi, dword ptr [eax + 0x24]"
+        ],
+        [
+          "AE8300",
+          "mov",
+          "ecx, edi"
+        ],
+        [
+          "AE8302",
+          "sub",
+          "ecx, esi"
+        ],
+        [
+          "AE8304",
+          "mov",
+          "eax, 0x2e8ba2e9"
+        ],
+        [
+          "AE8309",
+          "imul",
+          "ecx"
+        ],
+        [
+          "AE830B",
+          "sar",
+          "edx, 3"
+        ],
+        [
+          "AE830E",
+          "mov",
+          "ecx, edx"
+        ],
+        [
+          "AE8310",
+          "shr",
+          "ecx, 0x1f"
+        ],
+        [
+          "AE8313",
+          "push",
+          "0xae3210"
+        ],
+        [
+          "AE8318",
+          "add",
+          "ecx, edx"
+        ],
+        [
+          "AE831A",
+          "push",
+          "ecx"
+        ],
+        [
+          "AE831B",
+          "push",
+          "edi"
+        ],
+        [
+          "AE831C",
+          "push",
+          "esi"
+        ],
+        [
+          "AE831D",
+          "call",
+          "0xaeab40"
+        ],
+        [
+          "AE8322",
+          "mov",
+          "eax, dword ptr [ebp + 8]"
+        ],
+        [
+          "AE8325",
+          "mov",
+          "edi, dword ptr [eax + 0x24]"
+        ],
+        [
+          "AE8328",
+          "mov",
+          "ecx, dword ptr [eax + 0x28]"
+        ],
+        [
+          "AE832B",
+          "add",
+          "esp, 0x10"
+        ],
+        [
+          "AE832E",
+          "cmp",
+          "edi, ecx"
+        ],
+        [
+          "AE8330",
+          "je",
+          "0xae83bc"
+        ],
+        [
+          "AE8336",
+          "mov",
+          "byte ptr [ebp - 0x1c], 0"
+        ],
+        [
+          "AE833A",
+          "mov",
+          "esi, eax"
+        ],
+        [
+          "AE833C",
+          "lea",
+          "esp, [esp]"
+        ],
+        [
+          "AE8340",
+          "mov",
+          "edx, dword ptr [edi + 0x20]"
+        ],
+        [
+          "AE8343",
+          "mov",
+          "eax, dword ptr [edi + 0x1c]"
+        ],
+        [
+          "AE8346",
+          "mov",
+          "ecx, dword ptr [edi + 0x24]"
+        ],
+        [
+          "AE8349",
+          "mov",
+          "dword ptr [ebp - 0x28], edx"
+        ],
+        [
+          "AE834C",
+          "mov",
+          "edx, dword ptr [edi + 0x28]"
+        ],
+        [
+          "AE834F",
+          "push",
+          "0x170"
+        ],
+        [
+          "AE8354",
+          "mov",
+          "dword ptr [ebp - 0x2c], eax"
+        ],
+        [
+          "AE8357",
+          "mov",
+          "dword ptr [ebp - 0x24], ecx"
+        ],
+        [
+          "AE835A",
+          "mov",
+          "dword ptr [ebp - 0x20], edx"
+        ],
+        [
+          "AE835D",
+          "call",
+          "0x401e80"
+        ],
+        [
+          "AE8362",
+          "add",
+          "esp, 4"
+        ],
+        [
+          "AE8365",
+          "mov",
+          "dword ptr [ebp - 0x18], eax"
+        ],
+        [
+          "AE8368",
+          "test",
+          "eax, eax"
+        ],
+        [
+          "AE836A",
+          "mov",
+          "dword ptr [ebp - 4], 1"
+        ],
+        [
+          "AE8371",
+          "je",
+          "0xae839b"
+        ],
+        [
+          "AE8373",
+          "cmp",
+          "dword ptr [edi + 0x18], 8"
+        ],
+        [
+          "AE8377",
+          "jb",
+          "0xae838a"
+        ],
+        [
+          "AE8379",
+          "mov",
+          "ecx, dword ptr [edi + 4]"
+        ],
+        [
+          "AE837C",
+          "push",
+          "0"
+        ],
+        [
+          "AE837E",
+          "push",
+          "1"
+        ],
+        [
+          "AE8380",
+          "push",
+          "ecx"
+        ],
+        [
+          "AE8381",
+          "mov",
+          "ecx, eax"
+        ],
+        [
+          "AE8383",
+          "call",
+          "0xade260"
+        ],
+        [
+          "AE8388",
+          "jmp",
+          "0xae839d"
+        ],
+        [
+          "AE838A",
+          "push",
+          "0"
+        ],
+        [
+          "AE838C",
+          "lea",
+          "ecx, [edi + 4]"
+        ],
+        [
+          "AE838F",
+          "push",
+          "1"
+        ],
+        [
+          "AE8391",
+          "push",
+          "ecx"
+        ],
+        [
+          "AE8392",
+          "mov",
+          "ecx, eax"
+        ],
+        [
+          "AE8394",
+          "call",
+          "0xade260"
+        ],
+        [
+          "AE8399",
+          "jmp",
+          "0xae839d"
+        ],
+        [
+          "AE839B",
+          "xor",
+          "eax, eax"
+        ],
+        [
+          "AE839D",
+          "mov",
+          "dword ptr [ebp - 0x30], eax"
+        ],
+        [
+          "AE83A0",
+          "lea",
+          "eax, [ebp - 0x30]"
+        ],
+        [
+          "AE83A3",
+          "push",
+          "eax"
+        ],
+        [
+          "AE83A4",
+          "mov",
+          "ecx, ebx"
+        ],
+        [
+          "AE83A6",
+          "mov",
+          "dword ptr [ebp - 4], 0xffffffff"
+        ],
+        [
+          "AE83AD",
+          "call",
+          "0xae91a0"
+        ],
+        [
+          "AE83B2",
+          "mov",
+          "eax, dword ptr [esi + 0x28]"
+        ],
+        [
+          "AE83B5",
+          "add",
+          "edi, 0x2c"
+        ],
+        [
+          "AE83B8",
+          "cmp",
+          "edi, eax"
+        ],
+        [
+          "AE83BA",
+          "jne",
+          "0xae8340"
+        ]
+      ]
+    },
+    "proc_gate": {
+      "start": "AE5175",
+      "end": "AE51F0",
+      "sha256": "817d04ecc66045b848eb717beef1811ee49eb71987e5eb25d1783a2883e57511",
+      "instructions": [
+        [
+          "AE5175",
+          "cmp",
+          "eax, 0x32"
+        ],
+        [
+          "AE5178",
+          "jne",
+          "0xae51f0"
+        ],
+        [
+          "AE517A",
+          "mov",
+          "ecx, dword ptr [esi + 0x7c]"
+        ],
+        [
+          "AE517D",
+          "mov",
+          "edx, dword ptr [ecx]"
+        ],
+        [
+          "AE517F",
+          "call",
+          "dword ptr [edx + 0x114]"
+        ],
+        [
+          "AE5185",
+          "test",
+          "eax, eax"
+        ],
+        [
+          "AE5187",
+          "je",
+          "0xae51f0"
+        ],
+        [
+          "AE5189",
+          "push",
+          "0"
+        ],
+        [
+          "AE518B",
+          "mov",
+          "ecx, edi"
+        ],
+        [
+          "AE518D",
+          "call",
+          "0x544b50"
+        ],
+        [
+          "AE5192",
+          "mov",
+          "ecx, dword ptr [ebp - 0x2c]"
+        ],
+        [
+          "AE5195",
+          "test",
+          "ecx, ecx"
+        ],
+        [
+          "AE5197",
+          "je",
+          "0xae51a5"
+        ],
+        [
+          "AE5199",
+          "mov",
+          "eax, dword ptr [ebp - 0x28]"
+        ],
+        [
+          "AE519C",
+          "sub",
+          "eax, ecx"
+        ],
+        [
+          "AE519E",
+          "sar",
+          "eax, 2"
+        ],
+        [
+          "AE51A1",
+          "test",
+          "eax, eax"
+        ],
+        [
+          "AE51A3",
+          "ja",
+          "0xae51b0"
+        ],
+        [
+          "AE51A5",
+          "mov",
+          "al, byte ptr [ebp - 0xd]"
+        ],
+        [
+          "AE51A8",
+          "test",
+          "al, al"
+        ],
+        [
+          "AE51AA",
+          "je",
+          "0xae52b2"
+        ],
+        [
+          "AE51B0",
+          "mov",
+          "ecx, dword ptr [ebx + 0x10]"
+        ],
+        [
+          "AE51B3",
+          "mov",
+          "eax, dword ptr [esi + 0x20]"
+        ],
+        [
+          "AE51B6",
+          "mov",
+          "eax, dword ptr [eax + 0xf8]"
+        ],
+        [
+          "AE51BC",
+          "mov",
+          "edx, dword ptr [ebp - 0x14]"
+        ],
+        [
+          "AE51BF",
+          "inc",
+          "ecx"
+        ],
+        [
+          "AE51C0",
+          "mov",
+          "dword ptr [ebx + 0x10], ecx"
+        ],
+        [
+          "AE51C3",
+          "push",
+          "0"
+        ],
+        [
+          "AE51C5",
+          "lea",
+          "ecx, [ebp - 0x30]"
+        ],
+        [
+          "AE51C8",
+          "push",
+          "ecx"
+        ],
+        [
+          "AE51C9",
+          "push",
+          "edi"
+        ],
+        [
+          "AE51CA",
+          "push",
+          "edx"
+        ],
+        [
+          "AE51CB",
+          "mov",
+          "ecx, esi"
+        ],
+        [
+          "AE51CD",
+          "mov",
+          "dword ptr [ebp - 0x20], eax"
+        ],
+        [
+          "AE51D0",
+          "call",
+          "0xafdb50"
+        ],
+        [
+          "AE51D5",
+          "mov",
+          "eax, dword ptr [esi + 0x20]"
+        ],
+        [
+          "AE51D8",
+          "mov",
+          "ecx, dword ptr [ebp - 0x20]"
+        ],
+        [
+          "AE51DB",
+          "cmp",
+          "ecx, dword ptr [eax + 0xf8]"
+        ],
+        [
+          "AE51E1",
+          "jne",
+          "0xae52b2"
+        ],
+        [
+          "AE51E7",
+          "mov",
+          "byte ptr [ebx + 0x19], 1"
+        ],
+        [
+          "AE51EB",
+          "jmp",
+          "0xae52b2"
+        ]
+      ]
+    },
+    "damage_callbacks": {
+      "start": "4FBA39",
+      "end": "4FBA68",
+      "sha256": "af40c34b21e37b5cce68b3664169e8a6352bef9aab774a14d221642c4f3876f7",
+      "instructions": [
+        [
+          "4FBA39",
+          "mov",
+          "ecx, dword ptr [esi + 0x11c]"
+        ],
+        [
+          "4FBA3F",
+          "add",
+          "esp, 8"
+        ],
+        [
+          "4FBA42",
+          "test",
+          "ecx, ecx"
+        ],
+        [
+          "4FBA44",
+          "je",
+          "0x4fba51"
+        ],
+        [
+          "4FBA46",
+          "mov",
+          "eax, dword ptr [ebp + 0xc]"
+        ],
+        [
+          "4FBA49",
+          "push",
+          "ebx"
+        ],
+        [
+          "4FBA4A",
+          "push",
+          "eax"
+        ],
+        [
+          "4FBA4B",
+          "push",
+          "edi"
+        ],
+        [
+          "4FBA4C",
+          "call",
+          "0xae5320"
+        ],
+        [
+          "4FBA51",
+          "mov",
+          "esi, dword ptr [esi + 0x128]"
+        ],
+        [
+          "4FBA57",
+          "test",
+          "esi, esi"
+        ],
+        [
+          "4FBA59",
+          "je",
+          "0x4fba68"
+        ],
+        [
+          "4FBA5B",
+          "mov",
+          "ecx, dword ptr [ebp + 0xc]"
+        ],
+        [
+          "4FBA5E",
+          "push",
+          "ebx"
+        ],
+        [
+          "4FBA5F",
+          "push",
+          "ecx"
+        ],
+        [
+          "4FBA60",
+          "push",
+          "edi"
+        ],
+        [
+          "4FBA61",
+          "mov",
+          "ecx, esi"
+        ],
+        [
+          "4FBA63",
+          "call",
+          "0xae5320"
+        ]
+      ]
+    },
+    "success_callbacks": {
+      "start": "4F953F",
+      "end": "4F956B",
+      "sha256": "a3dbde8e732ece7e7628e95ce8becfee3c50d3f5938f0741166a67f161c1ac60",
+      "instructions": [
+        [
+          "4F953F",
+          "mov",
+          "ecx, dword ptr [esi + 0x11c]"
+        ],
+        [
+          "4F9545",
+          "test",
+          "ecx, ecx"
+        ],
+        [
+          "4F9547",
+          "je",
+          "0x4f9554"
+        ],
+        [
+          "4F9549",
+          "mov",
+          "eax, dword ptr [ebp + 0xc]"
+        ],
+        [
+          "4F954C",
+          "push",
+          "ebx"
+        ],
+        [
+          "4F954D",
+          "push",
+          "eax"
+        ],
+        [
+          "4F954E",
+          "push",
+          "edi"
+        ],
+        [
+          "4F954F",
+          "call",
+          "0xae5820"
+        ],
+        [
+          "4F9554",
+          "mov",
+          "esi, dword ptr [esi + 0x128]"
+        ],
+        [
+          "4F955A",
+          "test",
+          "esi, esi"
+        ],
+        [
+          "4F955C",
+          "je",
+          "0x4f956b"
+        ],
+        [
+          "4F955E",
+          "mov",
+          "ecx, dword ptr [ebp + 0xc]"
+        ],
+        [
+          "4F9561",
+          "push",
+          "ebx"
+        ],
+        [
+          "4F9562",
+          "push",
+          "ecx"
+        ],
+        [
+          "4F9563",
+          "push",
+          "edi"
+        ],
+        [
+          "4F9564",
+          "mov",
+          "ecx, esi"
+        ],
+        [
+          "4F9566",
+          "call",
+          "0xae5820"
+        ]
+      ]
+    },
+    "behavior_send": {
+      "start": "AFD5A0",
+      "end": "AFD72D",
+      "sha256": "7450fef384f24bae964431aebcd26e6fcd86260cddc9600660440b09b091a870",
+      "instructions": [
+        [
+          "AFD5A0",
+          "push",
+          "ebp"
+        ],
+        [
+          "AFD5A1",
+          "mov",
+          "ebp, esp"
+        ],
+        [
+          "AFD5A3",
+          "push",
+          "esi"
+        ],
+        [
+          "AFD5A4",
+          "push",
+          "edi"
+        ],
+        [
+          "AFD5A5",
+          "mov",
+          "edi, dword ptr [ebp + 0x10]"
+        ],
+        [
+          "AFD5A8",
+          "mov",
+          "esi, ecx"
+        ],
+        [
+          "AFD5AA",
+          "mov",
+          "ecx, dword ptr [edi + 4]"
+        ],
+        [
+          "AFD5AD",
+          "test",
+          "ecx, ecx"
+        ],
+        [
+          "AFD5AF",
+          "je",
+          "0xafd727"
+        ],
+        [
+          "AFD5B5",
+          "mov",
+          "eax, dword ptr [edi + 8]"
+        ],
+        [
+          "AFD5B8",
+          "sub",
+          "eax, ecx"
+        ],
+        [
+          "AFD5BA",
+          "sar",
+          "eax, 2"
+        ],
+        [
+          "AFD5BD",
+          "cmp",
+          "eax, 1"
+        ],
+        [
+          "AFD5C0",
+          "jb",
+          "0xafd727"
+        ],
+        [
+          "AFD5C6",
+          "mov",
+          "eax, dword ptr [esi + 0x7c]"
+        ],
+        [
+          "AFD5C9",
+          "test",
+          "eax, eax"
+        ],
+        [
+          "AFD5CB",
+          "je",
+          "0xafd727"
+        ],
+        [
+          "AFD5D1",
+          "mov",
+          "ecx, eax"
+        ],
+        [
+          "AFD5D3",
+          "mov",
+          "eax, dword ptr [ecx]"
+        ],
+        [
+          "AFD5D5",
+          "call",
+          "dword ptr [eax + 0x68]"
+        ],
+        [
+          "AFD5D8",
+          "test",
+          "al, al"
+        ],
+        [
+          "AFD5DA",
+          "je",
+          "0xafd727"
+        ],
+        [
+          "AFD5E0",
+          "mov",
+          "ecx, dword ptr [esi + 0x7c]"
+        ],
+        [
+          "AFD5E3",
+          "call",
+          "0x4a8e70"
+        ],
+        [
+          "AFD5E8",
+          "test",
+          "al, al"
+        ],
+        [
+          "AFD5EA",
+          "je",
+          "0xafd727"
+        ],
+        [
+          "AFD5F0",
+          "mov",
+          "ecx, dword ptr [0x108c6e8]"
+        ],
+        [
+          "AFD5F6",
+          "mov",
+          "edx, dword ptr [ecx]"
+        ],
+        [
+          "AFD5F8",
+          "push",
+          "ebx"
+        ],
+        [
+          "AFD5F9",
+          "push",
+          "1"
+        ],
+        [
+          "AFD5FB",
+          "push",
+          "0x33"
+        ],
+        [
+          "AFD5FD",
+          "call",
+          "dword ptr [edx + 8]"
+        ],
+        [
+          "AFD600",
+          "mov",
+          "ecx, dword ptr [esi + 0x7c]"
+        ],
+        [
+          "AFD603",
+          "mov",
+          "eax, dword ptr [0x108c6e8]"
+        ],
+        [
+          "AFD608",
+          "mov",
+          "edx, dword ptr [ecx]"
+        ],
+        [
+          "AFD60A",
+          "mov",
+          "ebx, dword ptr [eax]"
+        ],
+        [
+          "AFD60C",
+          "call",
+          "dword ptr [edx + 0x40]"
+        ],
+        [
+          "AFD60F",
+          "mov",
+          "ecx, dword ptr [0x108c6e8]"
+        ],
+        [
+          "AFD615",
+          "push",
+          "eax"
+        ],
+        [
+          "AFD616",
+          "call",
+          "dword ptr [ebx + 0x24]"
+        ],
+        [
+          "AFD619",
+          "mov",
+          "ecx, dword ptr [esi + 0x7c]"
+        ],
+        [
+          "AFD61C",
+          "mov",
+          "eax, dword ptr [0x108c6e8]"
+        ],
+        [
+          "AFD621",
+          "mov",
+          "edx, dword ptr [ecx]"
+        ],
+        [
+          "AFD623",
+          "mov",
+          "ebx, dword ptr [eax]"
+        ],
+        [
+          "AFD625",
+          "call",
+          "dword ptr [edx + 0x44]"
+        ],
+        [
+          "AFD628",
+          "mov",
+          "ecx, dword ptr [0x108c6e8]"
+        ],
+        [
+          "AFD62E",
+          "push",
+          "eax"
+        ],
+        [
+          "AFD62F",
+          "call",
+          "dword ptr [ebx + 0x24]"
+        ],
+        [
+          "AFD632",
+          "mov",
+          "ecx, dword ptr [0x108c6e8]"
+        ],
+        [
+          "AFD638",
+          "mov",
+          "eax, dword ptr [ecx]"
+        ],
+        [
+          "AFD63A",
+          "xor",
+          "edx, edx"
+        ],
+        [
+          "AFD63C",
+          "mov",
+          "dx, word ptr [esi + 0x2dc]"
+        ],
+        [
+          "AFD643",
+          "push",
+          "edx"
+        ],
+        [
+          "AFD644",
+          "call",
+          "dword ptr [eax + 0x24]"
+        ],
+        [
+          "AFD647",
+          "mov",
+          "ecx, dword ptr [0x108c6e8]"
+        ],
+        [
+          "AFD64D",
+          "mov",
+          "eax, dword ptr [ecx]"
+        ],
+        [
+          "AFD64F",
+          "xor",
+          "edx, edx"
+        ],
+        [
+          "AFD651",
+          "mov",
+          "dx, word ptr [esi + 0x2e0]"
+        ],
+        [
+          "AFD658",
+          "push",
+          "edx"
+        ],
+        [
+          "AFD659",
+          "call",
+          "dword ptr [eax + 0x24]"
+        ],
+        [
+          "AFD65C",
+          "mov",
+          "ecx, dword ptr [0x108c6e8]"
+        ],
+        [
+          "AFD662",
+          "mov",
+          "edx, dword ptr [ebp + 8]"
+        ],
+        [
+          "AFD665",
+          "mov",
+          "eax, dword ptr [ecx]"
+        ],
+        [
+          "AFD667",
+          "push",
+          "edx"
+        ],
+        [
+          "AFD668",
+          "call",
+          "dword ptr [eax + 0x24]"
+        ],
+        [
+          "AFD66B",
+          "mov",
+          "ecx, dword ptr [0x108c6e8]"
+        ],
+        [
+          "AFD671",
+          "mov",
+          "edx, dword ptr [ebp + 0xc]"
+        ],
+        [
+          "AFD674",
+          "mov",
+          "eax, dword ptr [ecx]"
+        ],
+        [
+          "AFD676",
+          "push",
+          "edx"
+        ],
+        [
+          "AFD677",
+          "call",
+          "dword ptr [eax + 0x24]"
+        ],
+        [
+          "AFD67A",
+          "mov",
+          "eax, dword ptr [edi + 4]"
+        ],
+        [
+          "AFD67D",
+          "test",
+          "eax, eax"
+        ],
+        [
+          "AFD67F",
+          "jne",
+          "0xafd685"
+        ],
+        [
+          "AFD681",
+          "xor",
+          "edx, edx"
+        ],
+        [
+          "AFD683",
+          "jmp",
+          "0xafd68d"
+        ],
+        [
+          "AFD685",
+          "mov",
+          "edx, dword ptr [edi + 8]"
+        ],
+        [
+          "AFD688",
+          "sub",
+          "edx, eax"
+        ],
+        [
+          "AFD68A",
+          "sar",
+          "edx, 2"
+        ],
+        [
+          "AFD68D",
+          "mov",
+          "ecx, dword ptr [0x108c6e8]"
+        ],
+        [
+          "AFD693",
+          "mov",
+          "eax, dword ptr [ecx]"
+        ],
+        [
+          "AFD695",
+          "push",
+          "edx"
+        ],
+        [
+          "AFD696",
+          "call",
+          "dword ptr [eax + 0x24]"
+        ],
+        [
+          "AFD699",
+          "mov",
+          "ebx, dword ptr [edi + 4]"
+        ],
+        [
+          "AFD69C",
+          "cmp",
+          "ebx, dword ptr [edi + 8]"
+        ],
+        [
+          "AFD69F",
+          "mov",
+          "dword ptr [ebp + 0x10], ebx"
+        ],
+        [
+          "AFD6A2",
+          "je",
+          "0xafd6f5"
+        ],
+        [
+          "AFD6A4",
+          "mov",
+          "ecx, dword ptr [esi + 0x7c]"
+        ],
+        [
+          "AFD6A7",
+          "call",
+          "0x4a8e70"
+        ],
+        [
+          "AFD6AC",
+          "test",
+          "al, al"
+        ],
+        [
+          "AFD6AE",
+          "je",
+          "0xafd6e8"
+        ],
+        [
+          "AFD6B0",
+          "mov",
+          "ecx, dword ptr [ebx]"
+        ],
+        [
+          "AFD6B2",
+          "mov",
+          "edx, dword ptr [0x108c6e8]"
+        ],
+        [
+          "AFD6B8",
+          "mov",
+          "eax, dword ptr [ecx]"
+        ],
+        [
+          "AFD6BA",
+          "mov",
+          "ebx, dword ptr [edx]"
+        ],
+        [
+          "AFD6BC",
+          "call",
+          "dword ptr [eax + 0x40]"
+        ],
+        [
+          "AFD6BF",
+          "mov",
+          "ecx, dword ptr [0x108c6e8]"
+        ],
+        [
+          "AFD6C5",
+          "push",
+          "eax"
+        ],
+        [
+          "AFD6C6",
+          "call",
+          "dword ptr [ebx + 0x24]"
+        ],
+        [
+          "AFD6C9",
+          "mov",
+          "ecx, dword ptr [ebp + 0x10]"
+        ],
+        [
+          "AFD6CC",
+          "mov",
+          "ecx, dword ptr [ecx]"
+        ],
+        [
+          "AFD6CE",
+          "mov",
+          "edx, dword ptr [0x108c6e8]"
+        ],
+        [
+          "AFD6D4",
+          "mov",
+          "eax, dword ptr [ecx]"
+        ],
+        [
+          "AFD6D6",
+          "mov",
+          "ebx, dword ptr [edx]"
+        ],
+        [
+          "AFD6D8",
+          "call",
+          "dword ptr [eax + 0x44]"
+        ],
+        [
+          "AFD6DB",
+          "mov",
+          "ecx, dword ptr [0x108c6e8]"
+        ],
+        [
+          "AFD6E1",
+          "push",
+          "eax"
+        ],
+        [
+          "AFD6E2",
+          "call",
+          "dword ptr [ebx + 0x24]"
+        ],
+        [
+          "AFD6E5",
+          "mov",
+          "ebx, dword ptr [ebp + 0x10]"
+        ],
+        [
+          "AFD6E8",
+          "mov",
+          "eax, dword ptr [edi + 8]"
+        ],
+        [
+          "AFD6EB",
+          "add",
+          "ebx, 4"
+        ],
+        [
+          "AFD6EE",
+          "cmp",
+          "ebx, eax"
+        ],
+        [
+          "AFD6F0",
+          "mov",
+          "dword ptr [ebp + 0x10], ebx"
+        ],
+        [
+          "AFD6F3",
+          "jne",
+          "0xafd6a4"
+        ],
+        [
+          "AFD6F5",
+          "mov",
+          "ecx, dword ptr [0x114f928]"
+        ],
+        [
+          "AFD6FB",
+          "mov",
+          "edx, dword ptr [ecx]"
+        ],
+        [
+          "AFD6FD",
+          "push",
+          "3"
+        ],
+        [
+          "AFD6FF",
+          "push",
+          "0"
+        ],
+        [
+          "AFD701",
+          "push",
+          "-1"
+        ],
+        [
+          "AFD703",
+          "push",
+          "1"
+        ],
+        [
+          "AFD705",
+          "call",
+          "dword ptr [edx + 0x44]"
+        ],
+        [
+          "AFD708",
+          "mov",
+          "edx, dword ptr [esi + 0x2e0]"
+        ],
+        [
+          "AFD70E",
+          "mov",
+          "ecx, dword ptr [esi + 0x7c]"
+        ],
+        [
+          "AFD711",
+          "mov",
+          "eax, dword ptr [ecx]"
+        ],
+        [
+          "AFD713",
+          "push",
+          "edx"
+        ],
+        [
+          "AFD714",
+          "mov",
+          "edx, dword ptr [esi + 0x2dc]"
+        ],
+        [
+          "AFD71A",
+          "push",
+          "edx"
+        ],
+        [
+          "AFD71B",
+          "mov",
+          "edx, dword ptr [ebp + 0xc]"
+        ],
+        [
+          "AFD71E",
+          "push",
+          "edi"
+        ],
+        [
+          "AFD71F",
+          "push",
+          "edx"
+        ],
+        [
+          "AFD720",
+          "call",
+          "dword ptr [eax + 0x184]"
+        ],
+        [
+          "AFD726",
+          "pop",
+          "ebx"
+        ],
+        [
+          "AFD727",
+          "pop",
+          "edi"
+        ],
+        [
+          "AFD728",
+          "pop",
+          "esi"
+        ],
+        [
+          "AFD729",
+          "pop",
+          "ebp"
+        ],
+        [
+          "AFD72A",
+          "ret",
+          "0x10"
+        ]
+      ]
+    },
+    "behavior_proc_route": {
+      "start": "4A6D40",
+      "end": "4A6D70",
+      "sha256": "ce553580ec987bd53e2035deb1df81f6e6f892c793fc953415c7b1cb6cf190fd",
+      "instructions": [
+        [
+          "4A6D40",
+          "push",
+          "ebp"
+        ],
+        [
+          "4A6D41",
+          "mov",
+          "ebp, esp"
+        ],
+        [
+          "4A6D43",
+          "mov",
+          "eax, ecx"
+        ],
+        [
+          "4A6D45",
+          "cmp",
+          "dword ptr [ebp + 0x10], 0xd"
+        ],
+        [
+          "4A6D49",
+          "jne",
+          "0x4a6d66"
+        ],
+        [
+          "4A6D4B",
+          "mov",
+          "ecx, dword ptr [eax + 0x128]"
+        ],
+        [
+          "4A6D51",
+          "test",
+          "ecx, ecx"
+        ],
+        [
+          "4A6D53",
+          "je",
+          "0x4a6d66"
+        ],
+        [
+          "4A6D55",
+          "mov",
+          "eax, dword ptr [ebp + 0xc]"
+        ],
+        [
+          "4A6D58",
+          "mov",
+          "edx, dword ptr [ebp + 8]"
+        ],
+        [
+          "4A6D5B",
+          "push",
+          "eax"
+        ],
+        [
+          "4A6D5C",
+          "push",
+          "edx"
+        ],
+        [
+          "4A6D5D",
+          "call",
+          "0xaeb670"
+        ],
+        [
+          "4A6D62",
+          "pop",
+          "ebp"
+        ],
+        [
+          "4A6D63",
+          "ret",
+          "0x10"
+        ],
+        [
+          "4A6D66",
+          "mov",
+          "ecx, dword ptr [eax + 0x11c]"
+        ],
+        [
+          "4A6D6C",
+          "test",
+          "ecx, ecx"
+        ],
+        [
+          "4A6D6E",
+          "jne",
+          "0x4a6d55"
+        ]
+      ]
+    },
+    "behavior_receive": {
+      "start": "946A28",
+      "end": "946A71",
+      "sha256": "ed9c307afac3f5c32ea3e7f1cb174bb40dfddc2bae62a6251f7c56fd51baf54a",
+      "instructions": [
+        [
+          "946A28",
+          "mov",
+          "ecx, dword ptr [ebp - 0x64]"
+        ],
+        [
+          "946A2B",
+          "cmp",
+          "ecx, ebx"
+        ],
+        [
+          "946A2D",
+          "je",
+          "0x946a71"
+        ],
+        [
+          "946A2F",
+          "mov",
+          "eax, dword ptr [ebp - 0x60]"
+        ],
+        [
+          "946A32",
+          "sub",
+          "eax, ecx"
+        ],
+        [
+          "946A34",
+          "sar",
+          "eax, 2"
+        ],
+        [
+          "946A37",
+          "cmp",
+          "eax, ebx"
+        ],
+        [
+          "946A39",
+          "jbe",
+          "0x946a71"
+        ],
+        [
+          "946A3B",
+          "movzx",
+          "ecx, word ptr [ebp + 0xc]"
+        ],
+        [
+          "946A3F",
+          "movzx",
+          "edx, word ptr [ebp + 0x10]"
+        ],
+        [
+          "946A43",
+          "mov",
+          "eax, dword ptr [esi]"
+        ],
+        [
+          "946A45",
+          "push",
+          "ecx"
+        ],
+        [
+          "946A46",
+          "push",
+          "edx"
+        ],
+        [
+          "946A47",
+          "movzx",
+          "edx, word ptr [ebp - 0x48]"
+        ],
+        [
+          "946A4B",
+          "lea",
+          "ecx, [ebp - 0x68]"
+        ],
+        [
+          "946A4E",
+          "push",
+          "ecx"
+        ],
+        [
+          "946A4F",
+          "push",
+          "edx"
+        ],
+        [
+          "946A50",
+          "mov",
+          "ecx, esi"
+        ],
+        [
+          "946A52",
+          "call",
+          "dword ptr [eax + 0x184]"
+        ],
+        [
+          "946A58",
+          "movzx",
+          "ecx, word ptr [ebp - 0x4c]"
+        ],
+        [
+          "946A5C",
+          "movzx",
+          "edx, word ptr [ebp + 0xc]"
+        ],
+        [
+          "946A60",
+          "mov",
+          "eax, dword ptr [esi]"
+        ],
+        [
+          "946A62",
+          "push",
+          "ecx"
+        ],
+        [
+          "946A63",
+          "movzx",
+          "ecx, word ptr [ebp + 0x10]"
+        ],
+        [
+          "946A67",
+          "push",
+          "edx"
+        ],
+        [
+          "946A68",
+          "push",
+          "ecx"
+        ],
+        [
+          "946A69",
+          "mov",
+          "ecx, esi"
+        ],
+        [
+          "946A6B",
+          "call",
+          "dword ptr [eax + 0x188]"
+        ]
+      ]
+    },
+    "destroy_monster": {
+      "start": "AECEB0",
+      "end": "AECF24",
+      "sha256": "5f326c219a548a3338f1b0287694633e2a441e9048889f71c56f25c3af3429eb",
+      "instructions": [
+        [
+          "AECEB0",
+          "mov",
+          "ecx, dword ptr [edi]"
+        ],
+        [
+          "AECEB2",
+          "mov",
+          "edx, dword ptr [ecx]"
+        ],
+        [
+          "AECEB4",
+          "push",
+          "0x211"
+        ],
+        [
+          "AECEB9",
+          "call",
+          "dword ptr [edx + 0x2c]"
+        ],
+        [
+          "AECEBC",
+          "test",
+          "al, al"
+        ],
+        [
+          "AECEBE",
+          "je",
+          "0xaecf24"
+        ],
+        [
+          "AECEC0",
+          "mov",
+          "eax, dword ptr [ebp + 8]"
+        ],
+        [
+          "AECEC3",
+          "mov",
+          "ecx, dword ptr [eax]"
+        ],
+        [
+          "AECEC5",
+          "push",
+          "ebx"
+        ],
+        [
+          "AECEC6",
+          "push",
+          "0xfb4730"
+        ],
+        [
+          "AECECB",
+          "push",
+          "0xfb2210"
+        ],
+        [
+          "AECED0",
+          "push",
+          "ebx"
+        ],
+        [
+          "AECED1",
+          "push",
+          "ecx"
+        ],
+        [
+          "AECED2",
+          "call",
+          "0xc5ba03"
+        ],
+        [
+          "AECED7",
+          "mov",
+          "ecx, dword ptr [0x116aff0]"
+        ],
+        [
+          "AECEDD",
+          "add",
+          "esp, 0x14"
+        ],
+        [
+          "AECEE0",
+          "mov",
+          "edi, eax"
+        ],
+        [
+          "AECEE2",
+          "cmp",
+          "edi, ebx"
+        ],
+        [
+          "AECEE4",
+          "push",
+          "0x314"
+        ],
+        [
+          "AECEE9",
+          "setne",
+          "dl"
+        ],
+        [
+          "AECEEC",
+          "push",
+          "0xec45f0"
+        ],
+        [
+          "AECEF1",
+          "push",
+          "0xec45d0"
+        ],
+        [
+          "AECEF6",
+          "push",
+          "edx"
+        ],
+        [
+          "AECEF7",
+          "call",
+          "0xb8e410"
+        ],
+        [
+          "AECEFC",
+          "lea",
+          "eax, [ebp - 0x18]"
+        ],
+        [
+          "AECEFF",
+          "push",
+          "eax"
+        ],
+        [
+          "AECF00",
+          "lea",
+          "ecx, [edi + 0x2604]"
+        ],
+        [
+          "AECF06",
+          "mov",
+          "dword ptr [ebp - 0x18], 1"
+        ],
+        [
+          "AECF0D",
+          "call",
+          "0x404540"
+        ],
+        [
+          "AECF12",
+          "mov",
+          "edx, dword ptr [edi]"
+        ],
+        [
+          "AECF14",
+          "mov",
+          "ecx, edi"
+        ],
+        [
+          "AECF16",
+          "call",
+          "dword ptr [edx + 0x67c]"
+        ],
+        [
+          "AECF1C",
+          "mov",
+          "edi, dword ptr [ebp + 8]"
+        ],
+        [
+          "AECF1F",
+          "jmp",
+          "0xaecff0"
+        ]
+      ]
+    },
+    "destroy_report_map": {
+      "start": "50B870",
+      "end": "50BA25",
+      "sha256": "afba667ed8f9f20892672fa42f026c687c220c7fd1f82195bcf8891cceb0c044",
+      "instructions": [
+        [
+          "50B870",
+          "push",
+          "ebp"
+        ],
+        [
+          "50B871",
+          "mov",
+          "ebp, esp"
+        ],
+        [
+          "50B873",
+          "push",
+          "-1"
+        ],
+        [
+          "50B875",
+          "push",
+          "0xcadd55"
+        ],
+        [
+          "50B87A",
+          "mov",
+          "eax, dword ptr fs:[0]"
+        ],
+        [
+          "50B880",
+          "push",
+          "eax"
+        ],
+        [
+          "50B881",
+          "mov",
+          "dword ptr fs:[0], esp"
+        ],
+        [
+          "50B888",
+          "sub",
+          "esp, 0x60"
+        ],
+        [
+          "50B88B",
+          "push",
+          "ebx"
+        ],
+        [
+          "50B88C",
+          "push",
+          "esi"
+        ],
+        [
+          "50B88D",
+          "push",
+          "edi"
+        ],
+        [
+          "50B88E",
+          "mov",
+          "esi, ecx"
+        ],
+        [
+          "50B890",
+          "push",
+          "eax"
+        ],
+        [
+          "50B891",
+          "mov",
+          "eax, dword ptr [ebp + 4]"
+        ],
+        [
+          "50B894",
+          "mov",
+          "dword ptr [ebp - 0x2c], eax"
+        ],
+        [
+          "50B897",
+          "pop",
+          "eax"
+        ],
+        [
+          "50B898",
+          "mov",
+          "al, byte ptr [esi + 0x1bc]"
+        ],
+        [
+          "50B89E",
+          "test",
+          "al, al"
+        ],
+        [
+          "50B8A0",
+          "jne",
+          "0x50be26"
+        ],
+        [
+          "50B8A6",
+          "mov",
+          "eax, dword ptr [esi]"
+        ],
+        [
+          "50B8A8",
+          "call",
+          "dword ptr [eax + 0x5c8]"
+        ],
+        [
+          "50B8AE",
+          "test",
+          "al, al"
+        ],
+        [
+          "50B8B0",
+          "je",
+          "0x50b954"
+        ],
+        [
+          "50B8B6",
+          "mov",
+          "edx, dword ptr [esi]"
+        ],
+        [
+          "50B8B8",
+          "mov",
+          "ecx, esi"
+        ],
+        [
+          "50B8BA",
+          "call",
+          "dword ptr [edx + 0x3c4]"
+        ],
+        [
+          "50B8C0",
+          "test",
+          "eax, eax"
+        ],
+        [
+          "50B8C2",
+          "mov",
+          "eax, dword ptr [esi]"
+        ],
+        [
+          "50B8C4",
+          "mov",
+          "ecx, esi"
+        ],
+        [
+          "50B8C6",
+          "je",
+          "0x50b908"
+        ],
+        [
+          "50B8C8",
+          "call",
+          "dword ptr [eax + 0x3c4]"
+        ],
+        [
+          "50B8CE",
+          "cmp",
+          "dword ptr [esi + 0x11c], eax"
+        ],
+        [
+          "50B8D4",
+          "je",
+          "0x50b954"
+        ],
+        [
+          "50B8D6",
+          "lea",
+          "ecx, [esi + 0x1fb8]"
+        ],
+        [
+          "50B8DC",
+          "call",
+          "0x402180"
+        ],
+        [
+          "50B8E1",
+          "mov",
+          "edx, dword ptr [esi]"
+        ],
+        [
+          "50B8E3",
+          "push",
+          "eax"
+        ],
+        [
+          "50B8E4",
+          "mov",
+          "ecx, esi"
+        ],
+        [
+          "50B8E6",
+          "call",
+          "dword ptr [edx + 0x3c4]"
+        ],
+        [
+          "50B8EC",
+          "mov",
+          "ecx, eax"
+        ],
+        [
+          "50B8EE",
+          "call",
+          "0xae45e0"
+        ],
+        [
+          "50B8F3",
+          "mov",
+          "edi, dword ptr [esi]"
+        ],
+        [
+          "50B8F5",
+          "mov",
+          "ecx, esi"
+        ],
+        [
+          "50B8F7",
+          "call",
+          "dword ptr [edi + 0x3c4]"
+        ],
+        [
+          "50B8FD",
+          "push",
+          "eax"
+        ],
+        [
+          "50B8FE",
+          "mov",
+          "ecx, esi"
+        ],
+        [
+          "50B900",
+          "call",
+          "dword ptr [edi + 0x10c]"
+        ],
+        [
+          "50B906",
+          "jmp",
+          "0x50b954"
+        ],
+        [
+          "50B908",
+          "call",
+          "dword ptr [eax + 0x39c]"
+        ],
+        [
+          "50B90E",
+          "test",
+          "eax, eax"
+        ],
+        [
+          "50B910",
+          "je",
+          "0x50b954"
+        ],
+        [
+          "50B912",
+          "mov",
+          "edx, dword ptr [esi]"
+        ],
+        [
+          "50B914",
+          "mov",
+          "ecx, esi"
+        ],
+        [
+          "50B916",
+          "call",
+          "dword ptr [edx + 0x39c]"
+        ],
+        [
+          "50B91C",
+          "cmp",
+          "dword ptr [esi + 0xd8], eax"
+        ],
+        [
+          "50B922",
+          "je",
+          "0x50b954"
+        ],
+        [
+          "50B924",
+          "lea",
+          "ecx, [esi + 0x1fb8]"
+        ],
+        [
+          "50B92A",
+          "call",
+          "0x402180"
+        ],
+        [
+          "50B92F",
+          "push",
+          "eax"
+        ],
+        [
+          "50B930",
+          "mov",
+          "eax, dword ptr [esi]"
+        ],
+        [
+          "50B932",
+          "mov",
+          "ecx, esi"
+        ],
+        [
+          "50B934",
+          "call",
+          "dword ptr [eax + 0x39c]"
+        ],
+        [
+          "50B93A",
+          "mov",
+          "ecx, eax"
+        ],
+        [
+          "50B93C",
+          "call",
+          "0xada280"
+        ],
+        [
+          "50B941",
+          "mov",
+          "edi, dword ptr [esi]"
+        ],
+        [
+          "50B943",
+          "mov",
+          "ecx, esi"
+        ],
+        [
+          "50B945",
+          "call",
+          "dword ptr [edi + 0x39c]"
+        ],
+        [
+          "50B94B",
+          "push",
+          "eax"
+        ],
+        [
+          "50B94C",
+          "mov",
+          "ecx, esi"
+        ],
+        [
+          "50B94E",
+          "call",
+          "dword ptr [edi + 0xfc]"
+        ],
+        [
+          "50B954",
+          "mov",
+          "edx, dword ptr [esi]"
+        ],
+        [
+          "50B956",
+          "mov",
+          "ecx, esi"
+        ],
+        [
+          "50B958",
+          "call",
+          "dword ptr [edx + 0x5f8]"
+        ],
+        [
+          "50B95E",
+          "mov",
+          "ecx, 0x10873b8"
+        ],
+        [
+          "50B963",
+          "call",
+          "0x402180"
+        ],
+        [
+          "50B968",
+          "test",
+          "eax, eax"
+        ],
+        [
+          "50B96A",
+          "jne",
+          "0x50bde6"
+        ],
+        [
+          "50B970",
+          "mov",
+          "al, byte ptr [esi + 0x2cf8]"
+        ],
+        [
+          "50B976",
+          "test",
+          "al, al"
+        ],
+        [
+          "50B978",
+          "je",
+          "0x50bde6"
+        ],
+        [
+          "50B97E",
+          "mov",
+          "eax, dword ptr [esi]"
+        ],
+        [
+          "50B980",
+          "mov",
+          "ecx, esi"
+        ],
+        [
+          "50B982",
+          "call",
+          "dword ptr [eax + 0x5d8]"
+        ],
+        [
+          "50B988",
+          "mov",
+          "ecx, dword ptr [eax + 0x18]"
+        ],
+        [
+          "50B98B",
+          "test",
+          "ecx, ecx"
+        ],
+        [
+          "50B98D",
+          "je",
+          "0x50b9a6"
+        ],
+        [
+          "50B98F",
+          "mov",
+          "edx, dword ptr [esi]"
+        ],
+        [
+          "50B991",
+          "mov",
+          "ecx, esi"
+        ],
+        [
+          "50B993",
+          "call",
+          "dword ptr [edx + 0x5d8]"
+        ],
+        [
+          "50B999",
+          "mov",
+          "eax, dword ptr [eax + 0x18]"
+        ],
+        [
+          "50B99C",
+          "mov",
+          "edx, dword ptr [eax]"
+        ],
+        [
+          "50B99E",
+          "mov",
+          "ecx, eax"
+        ],
+        [
+          "50B9A0",
+          "call",
+          "dword ptr [edx + 0x2bc]"
+        ],
+        [
+          "50B9A6",
+          "mov",
+          "eax, dword ptr [esi]"
+        ],
+        [
+          "50B9A8",
+          "mov",
+          "ecx, esi"
+        ],
+        [
+          "50B9AA",
+          "call",
+          "dword ptr [eax + 0x98]"
+        ],
+        [
+          "50B9B0",
+          "mov",
+          "edx, dword ptr [esi]"
+        ],
+        [
+          "50B9B2",
+          "mov",
+          "ecx, esi"
+        ],
+        [
+          "50B9B4",
+          "mov",
+          "dword ptr [ebp - 0x28], eax"
+        ],
+        [
+          "50B9B7",
+          "call",
+          "dword ptr [edx + 0x9c]"
+        ],
+        [
+          "50B9BD",
+          "mov",
+          "ecx, esi"
+        ],
+        [
+          "50B9BF",
+          "mov",
+          "dword ptr [ebp - 0x2c], eax"
+        ],
+        [
+          "50B9C2",
+          "call",
+          "0x4a8e70"
+        ],
+        [
+          "50B9C7",
+          "test",
+          "al, al"
+        ],
+        [
+          "50B9C9",
+          "je",
+          "0x50be26"
+        ],
+        [
+          "50B9CF",
+          "mov",
+          "edi, dword ptr [esi + 0x22d8]"
+        ],
+        [
+          "50B9D5",
+          "mov",
+          "ecx, esi"
+        ],
+        [
+          "50B9D7",
+          "call",
+          "0x4fc3b0"
+        ],
+        [
+          "50B9DC",
+          "lea",
+          "ecx, [esi + 0x514]"
+        ],
+        [
+          "50B9E2",
+          "call",
+          "0x9387a0"
+        ],
+        [
+          "50B9E7",
+          "mov",
+          "ecx, dword ptr [0x11646b0]"
+        ],
+        [
+          "50B9ED",
+          "push",
+          "0x2a"
+        ],
+        [
+          "50B9EF",
+          "call",
+          "0xb3ca20"
+        ],
+        [
+          "50B9F4",
+          "mov",
+          "eax, dword ptr [esi]"
+        ],
+        [
+          "50B9F6",
+          "mov",
+          "ebx, dword ptr [0x11646b0]"
+        ],
+        [
+          "50B9FC",
+          "mov",
+          "ecx, esi"
+        ],
+        [
+          "50B9FE",
+          "call",
+          "dword ptr [eax + 0x44]"
+        ],
+        [
+          "50BA01",
+          "push",
+          "2"
+        ],
+        [
+          "50BA03",
+          "lea",
+          "ecx, [ebp - 0x18]"
+        ],
+        [
+          "50BA06",
+          "push",
+          "ecx"
+        ],
+        [
+          "50BA07",
+          "mov",
+          "ecx, ebx"
+        ],
+        [
+          "50BA09",
+          "mov",
+          "dword ptr [ebp - 0x18], eax"
+        ],
+        [
+          "50BA0C",
+          "call",
+          "0xb3cb00"
+        ],
+        [
+          "50BA11",
+          "mov",
+          "ecx, dword ptr [0x11646b0]"
+        ],
+        [
+          "50BA17",
+          "push",
+          "2"
+        ],
+        [
+          "50BA19",
+          "lea",
+          "edx, [ebp - 0x18]"
+        ],
+        [
+          "50BA1C",
+          "push",
+          "edx"
+        ],
+        [
+          "50BA1D",
+          "mov",
+          "dword ptr [ebp - 0x18], edi"
+        ],
+        [
+          "50BA20",
+          "call",
+          "0xb3cb00"
+        ]
+      ]
+    },
+    "destroy_report_commit": {
+      "start": "50BD60",
+      "end": "50BD77",
+      "sha256": "8f2d8fb6e83680abb282df74eb028ce082cb5377e62428c0239626ac1c55e352",
+      "instructions": [
+        [
+          "50BD60",
+          "call",
+          "0xb3db10"
+        ],
+        [
+          "50BD65",
+          "lea",
+          "ecx, [esi + 0x1dc]"
+        ],
+        [
+          "50BD6B",
+          "mov",
+          "byte ptr [esi + 0x1bc], 1"
+        ],
+        [
+          "50BD72",
+          "call",
+          "0xb30c10"
+        ]
+      ]
+    },
+    "destroy_report_summon": {
+      "start": "50BDE6",
+      "end": "50BE37",
+      "sha256": "5f7fb495ec6fce2d0a278ca4186bb8e20055834ba0ddd36da742ffcf869691d0",
+      "instructions": [
+        [
+          "50BDE6",
+          "mov",
+          "ecx, esi"
+        ],
+        [
+          "50BDE8",
+          "call",
+          "0x4a8e70"
+        ],
+        [
+          "50BDED",
+          "test",
+          "al, al"
+        ],
+        [
+          "50BDEF",
+          "je",
+          "0x50be26"
+        ],
+        [
+          "50BDF1",
+          "lea",
+          "ecx, [esi + 0x1dc]"
+        ],
+        [
+          "50BDF7",
+          "call",
+          "0xb30c10"
+        ],
+        [
+          "50BDFC",
+          "mov",
+          "edi, eax"
+        ],
+        [
+          "50BDFE",
+          "mov",
+          "eax, dword ptr [esi]"
+        ],
+        [
+          "50BE00",
+          "mov",
+          "ecx, esi"
+        ],
+        [
+          "50BE02",
+          "call",
+          "dword ptr [eax + 0x44]"
+        ],
+        [
+          "50BE05",
+          "push",
+          "eax"
+        ],
+        [
+          "50BE06",
+          "push",
+          "edi"
+        ],
+        [
+          "50BE07",
+          "push",
+          "0xd2b220"
+        ],
+        [
+          "50BE0C",
+          "push",
+          "0xd23aa8"
+        ],
+        [
+          "50BE11",
+          "call",
+          "dword ptr [0x107f5ac]"
+        ],
+        [
+          "50BE17",
+          "mov",
+          "edx, dword ptr [esi]"
+        ],
+        [
+          "50BE19",
+          "add",
+          "esp, 0x10"
+        ],
+        [
+          "50BE1C",
+          "push",
+          "0"
+        ],
+        [
+          "50BE1E",
+          "mov",
+          "ecx, esi"
+        ],
+        [
+          "50BE20",
+          "call",
+          "dword ptr [edx + 0x170]"
+        ],
+        [
+          "50BE26",
+          "mov",
+          "ecx, dword ptr [ebp - 0xc]"
+        ],
+        [
+          "50BE29",
+          "pop",
+          "edi"
+        ],
+        [
+          "50BE2A",
+          "pop",
+          "esi"
+        ],
+        [
+          "50BE2B",
+          "mov",
+          "dword ptr fs:[0], ecx"
+        ],
+        [
+          "50BE32",
+          "pop",
+          "ebx"
+        ],
+        [
+          "50BE33",
+          "mov",
+          "esp, ebp"
+        ],
+        [
+          "50BE35",
+          "pop",
+          "ebp"
+        ],
+        [
+          "50BE36",
+          "ret",
+          ""
+        ]
+      ]
+    },
+    "event_monster2_read": {
+      "start": "8ACF69",
+      "end": "8AD0A5",
+      "sha256": "4f2994c893c6b1e4066074c524b656f1b97bbc5745121e8782e4b2f305dbdc11",
+      "instructions": [
+        [
+          "8ACF69",
+          "push",
+          "0xe8d25c"
+        ],
+        [
+          "8ACF6E",
+          "push",
+          "edx"
+        ],
+        [
+          "8ACF6F",
+          "call",
+          "0x4048d0"
+        ],
+        [
+          "8ACF74",
+          "add",
+          "esp, 8"
+        ],
+        [
+          "8ACF77",
+          "test",
+          "al, al"
+        ],
+        [
+          "8ACF79",
+          "je",
+          "0x8ad0a5"
+        ],
+        [
+          "8ACF7F",
+          "lea",
+          "eax, [ebp - 0xd]"
+        ],
+        [
+          "8ACF82",
+          "push",
+          "eax"
+        ],
+        [
+          "8ACF83",
+          "call",
+          "0x899580"
+        ],
+        [
+          "8ACF88",
+          "mov",
+          "dword ptr [ebx + 0x434], eax"
+        ],
+        [
+          "8ACF8E",
+          "mov",
+          "al, byte ptr [ebp - 0xd]"
+        ],
+        [
+          "8ACF91",
+          "add",
+          "esp, 4"
+        ],
+        [
+          "8ACF94",
+          "test",
+          "al, al"
+        ],
+        [
+          "8ACF96",
+          "je",
+          "0x8addd0"
+        ],
+        [
+          "8ACF9C",
+          "lea",
+          "ecx, [ebp - 0xd]"
+        ],
+        [
+          "8ACF9F",
+          "push",
+          "ecx"
+        ],
+        [
+          "8ACFA0",
+          "call",
+          "0x899580"
+        ],
+        [
+          "8ACFA5",
+          "mov",
+          "dword ptr [ebx + 0x438], eax"
+        ],
+        [
+          "8ACFAB",
+          "mov",
+          "al, byte ptr [ebp - 0xd]"
+        ],
+        [
+          "8ACFAE",
+          "add",
+          "esp, 4"
+        ],
+        [
+          "8ACFB1",
+          "test",
+          "al, al"
+        ],
+        [
+          "8ACFB3",
+          "je",
+          "0x8addd0"
+        ],
+        [
+          "8ACFB9",
+          "lea",
+          "edx, [ebp - 0xd]"
+        ],
+        [
+          "8ACFBC",
+          "push",
+          "edx"
+        ],
+        [
+          "8ACFBD",
+          "call",
+          "0x899580"
+        ],
+        [
+          "8ACFC2",
+          "mov",
+          "dword ptr [ebp - 0x1d8], eax"
+        ],
+        [
+          "8ACFC8",
+          "mov",
+          "al, byte ptr [ebp - 0xd]"
+        ],
+        [
+          "8ACFCB",
+          "add",
+          "esp, 4"
+        ],
+        [
+          "8ACFCE",
+          "test",
+          "al, al"
+        ],
+        [
+          "8ACFD0",
+          "je",
+          "0x8ad081"
+        ],
+        [
+          "8ACFD6",
+          "lea",
+          "eax, [ebp - 0xd]"
+        ],
+        [
+          "8ACFD9",
+          "push",
+          "eax"
+        ],
+        [
+          "8ACFDA",
+          "call",
+          "0x899580"
+        ],
+        [
+          "8ACFDF",
+          "mov",
+          "dword ptr [ebp - 0x1d4], eax"
+        ],
+        [
+          "8ACFE5",
+          "mov",
+          "al, byte ptr [ebp - 0xd]"
+        ],
+        [
+          "8ACFE8",
+          "add",
+          "esp, 4"
+        ],
+        [
+          "8ACFEB",
+          "test",
+          "al, al"
+        ],
+        [
+          "8ACFED",
+          "je",
+          "0x8addd0"
+        ],
+        [
+          "8ACFF3",
+          "lea",
+          "ecx, [ebp - 0xd]"
+        ],
+        [
+          "8ACFF6",
+          "push",
+          "ecx"
+        ],
+        [
+          "8ACFF7",
+          "call",
+          "0x899580"
+        ],
+        [
+          "8ACFFC",
+          "mov",
+          "esi, eax"
+        ],
+        [
+          "8ACFFE",
+          "mov",
+          "al, byte ptr [ebp - 0xd]"
+        ],
+        [
+          "8AD001",
+          "add",
+          "esp, 4"
+        ],
+        [
+          "8AD004",
+          "test",
+          "al, al"
+        ],
+        [
+          "8AD006",
+          "mov",
+          "dword ptr [ebp - 0x1d0], esi"
+        ],
+        [
+          "8AD00C",
+          "je",
+          "0x8addd0"
+        ],
+        [
+          "8AD012",
+          "lea",
+          "edx, [ebp - 0xd]"
+        ],
+        [
+          "8AD015",
+          "push",
+          "edx"
+        ],
+        [
+          "8AD016",
+          "call",
+          "0x899580"
+        ],
+        [
+          "8AD01B",
+          "mov",
+          "dword ptr [ebp - 0x1cc], eax"
+        ],
+        [
+          "8AD021",
+          "mov",
+          "al, byte ptr [ebp - 0xd]"
+        ],
+        [
+          "8AD024",
+          "add",
+          "esp, 4"
+        ],
+        [
+          "8AD027",
+          "test",
+          "al, al"
+        ],
+        [
+          "8AD029",
+          "je",
+          "0x8addd0"
+        ],
+        [
+          "8AD02F",
+          "lea",
+          "eax, [ebp - 0xd]"
+        ],
+        [
+          "8AD032",
+          "push",
+          "eax"
+        ],
+        [
+          "8AD033",
+          "call",
+          "0x899580"
+        ],
+        [
+          "8AD038",
+          "mov",
+          "dword ptr [ebp - 0x1c8], eax"
+        ],
+        [
+          "8AD03E",
+          "mov",
+          "al, byte ptr [ebp - 0xd]"
+        ],
+        [
+          "8AD041",
+          "add",
+          "esp, 4"
+        ],
+        [
+          "8AD044",
+          "test",
+          "al, al"
+        ],
+        [
+          "8AD046",
+          "je",
+          "0x8addd0"
+        ],
+        [
+          "8AD04C",
+          "add",
+          "dword ptr [ebx + 0x43c], esi"
+        ],
+        [
+          "8AD052",
+          "lea",
+          "ecx, [ebp - 0x1d8]"
+        ],
+        [
+          "8AD058",
+          "push",
+          "ecx"
+        ],
+        [
+          "8AD059",
+          "lea",
+          "ecx, [ebx + 0x440]"
+        ],
+        [
+          "8AD05F",
+          "call",
+          "0x8af910"
+        ],
+        [
+          "8AD064",
+          "lea",
+          "edx, [ebp - 0xd]"
+        ],
+        [
+          "8AD067",
+          "push",
+          "edx"
+        ],
+        [
+          "8AD068",
+          "call",
+          "0x899580"
+        ],
+        [
+          "8AD06D",
+          "mov",
+          "dword ptr [ebp - 0x1d8], eax"
+        ],
+        [
+          "8AD073",
+          "mov",
+          "al, byte ptr [ebp - 0xd]"
+        ],
+        [
+          "8AD076",
+          "add",
+          "esp, 4"
+        ],
+        [
+          "8AD079",
+          "test",
+          "al, al"
+        ],
+        [
+          "8AD07B",
+          "jne",
+          "0x8acfd6"
+        ],
+        [
+          "8AD081",
+          "cmp",
+          "dword ptr [ebx + 0x434], edi"
+        ],
+        [
+          "8AD087",
+          "je",
+          "0x8adac9"
+        ],
+        [
+          "8AD08D",
+          "lea",
+          "ecx, [ebx + 0x440]"
+        ],
+        [
+          "8AD093",
+          "call",
+          "0x8aead0"
+        ],
+        [
+          "8AD098",
+          "test",
+          "al, al"
+        ],
+        [
+          "8AD09A",
+          "jne",
+          "0x8addd0"
+        ],
+        [
+          "8AD0A0",
+          "jmp",
+          "0x8adac9"
+        ]
+      ]
+    },
+    "event_monster_read": {
+      "start": "8AD0A8",
+      "end": "8AD1EC",
+      "sha256": "c0d9614478f49da15cb2dd8136716250e6249e0b209886cebfee87576e200c56",
+      "instructions": [
+        [
+          "8AD0A8",
+          "push",
+          "0xe8d23c"
+        ],
+        [
+          "8AD0AD",
+          "push",
+          "eax"
+        ],
+        [
+          "8AD0AE",
+          "call",
+          "0x4048d0"
+        ],
+        [
+          "8AD0B3",
+          "add",
+          "esp, 8"
+        ],
+        [
+          "8AD0B6",
+          "test",
+          "al, al"
+        ],
+        [
+          "8AD0B8",
+          "je",
+          "0x8ad1ec"
+        ],
+        [
+          "8AD0BE",
+          "lea",
+          "ecx, [ebp - 0xd]"
+        ],
+        [
+          "8AD0C1",
+          "push",
+          "ecx"
+        ],
+        [
+          "8AD0C2",
+          "call",
+          "0x899580"
+        ],
+        [
+          "8AD0C7",
+          "mov",
+          "dword ptr [ebx + 0x418], eax"
+        ],
+        [
+          "8AD0CD",
+          "mov",
+          "al, byte ptr [ebp - 0xd]"
+        ],
+        [
+          "8AD0D0",
+          "add",
+          "esp, 4"
+        ],
+        [
+          "8AD0D3",
+          "test",
+          "al, al"
+        ],
+        [
+          "8AD0D5",
+          "je",
+          "0x8addd0"
+        ],
+        [
+          "8AD0DB",
+          "lea",
+          "edx, [ebp - 0xd]"
+        ],
+        [
+          "8AD0DE",
+          "push",
+          "edx"
+        ],
+        [
+          "8AD0DF",
+          "call",
+          "0x899580"
+        ],
+        [
+          "8AD0E4",
+          "mov",
+          "dword ptr [ebx + 0x41c], eax"
+        ],
+        [
+          "8AD0EA",
+          "mov",
+          "al, byte ptr [ebp - 0xd]"
+        ],
+        [
+          "8AD0ED",
+          "add",
+          "esp, 4"
+        ],
+        [
+          "8AD0F0",
+          "test",
+          "al, al"
+        ],
+        [
+          "8AD0F2",
+          "je",
+          "0x8addd0"
+        ],
+        [
+          "8AD0F8",
+          "lea",
+          "eax, [ebp - 0xd]"
+        ],
+        [
+          "8AD0FB",
+          "push",
+          "eax"
+        ],
+        [
+          "8AD0FC",
+          "call",
+          "0x899580"
+        ],
+        [
+          "8AD101",
+          "mov",
+          "dword ptr [ebp - 0x1ec], eax"
+        ],
+        [
+          "8AD107",
+          "mov",
+          "al, byte ptr [ebp - 0xd]"
+        ],
+        [
+          "8AD10A",
+          "add",
+          "esp, 4"
+        ],
+        [
+          "8AD10D",
+          "test",
+          "al, al"
+        ],
+        [
+          "8AD10F",
+          "je",
+          "0x8ad1c8"
+        ],
+        [
+          "8AD115",
+          "lea",
+          "ecx, [ebp - 0xd]"
+        ],
+        [
+          "8AD118",
+          "push",
+          "ecx"
+        ],
+        [
+          "8AD119",
+          "call",
+          "0x899580"
+        ],
+        [
+          "8AD11E",
+          "mov",
+          "dword ptr [ebp - 0x1e8], eax"
+        ],
+        [
+          "8AD124",
+          "mov",
+          "al, byte ptr [ebp - 0xd]"
+        ],
+        [
+          "8AD127",
+          "add",
+          "esp, 4"
+        ],
+        [
+          "8AD12A",
+          "test",
+          "al, al"
+        ],
+        [
+          "8AD12C",
+          "je",
+          "0x8addd0"
+        ],
+        [
+          "8AD132",
+          "lea",
+          "edx, [ebp - 0xd]"
+        ],
+        [
+          "8AD135",
+          "push",
+          "edx"
+        ],
+        [
+          "8AD136",
+          "call",
+          "0x899580"
+        ],
+        [
+          "8AD13B",
+          "mov",
+          "esi, eax"
+        ],
+        [
+          "8AD13D",
+          "mov",
+          "al, byte ptr [ebp - 0xd]"
+        ],
+        [
+          "8AD140",
+          "add",
+          "esp, 4"
+        ],
+        [
+          "8AD143",
+          "test",
+          "al, al"
+        ],
+        [
+          "8AD145",
+          "mov",
+          "dword ptr [ebp - 0x1e4], esi"
+        ],
+        [
+          "8AD14B",
+          "je",
+          "0x8addd0"
+        ],
+        [
+          "8AD151",
+          "lea",
+          "eax, [ebp - 0xd]"
+        ],
+        [
+          "8AD154",
+          "push",
+          "eax"
+        ],
+        [
+          "8AD155",
+          "call",
+          "0x899580"
+        ],
+        [
+          "8AD15A",
+          "mov",
+          "dword ptr [ebp - 0x1e0], eax"
+        ],
+        [
+          "8AD160",
+          "mov",
+          "al, byte ptr [ebp - 0xd]"
+        ],
+        [
+          "8AD163",
+          "add",
+          "esp, 4"
+        ],
+        [
+          "8AD166",
+          "test",
+          "al, al"
+        ],
+        [
+          "8AD168",
+          "je",
+          "0x8addd0"
+        ],
+        [
+          "8AD16E",
+          "lea",
+          "ecx, [ebp - 0xd]"
+        ],
+        [
+          "8AD171",
+          "push",
+          "ecx"
+        ],
+        [
+          "8AD172",
+          "call",
+          "0x899580"
+        ],
+        [
+          "8AD177",
+          "mov",
+          "dword ptr [ebp - 0x1dc], eax"
+        ],
+        [
+          "8AD17D",
+          "mov",
+          "al, byte ptr [ebp - 0xd]"
+        ],
+        [
+          "8AD180",
+          "add",
+          "esp, 4"
+        ],
+        [
+          "8AD183",
+          "test",
+          "al, al"
+        ],
+        [
+          "8AD185",
+          "je",
+          "0x8addd0"
+        ],
+        [
+          "8AD18B",
+          "mov",
+          "eax, dword ptr [ebx + 0x420]"
+        ],
+        [
+          "8AD191",
+          "lea",
+          "edx, [ebp - 0x1ec]"
+        ],
+        [
+          "8AD197",
+          "add",
+          "eax, esi"
+        ],
+        [
+          "8AD199",
+          "push",
+          "edx"
+        ],
+        [
+          "8AD19A",
+          "lea",
+          "ecx, [ebx + 0x424]"
+        ],
+        [
+          "8AD1A0",
+          "mov",
+          "dword ptr [ebx + 0x420], eax"
+        ],
+        [
+          "8AD1A6",
+          "call",
+          "0x8af910"
+        ],
+        [
+          "8AD1AB",
+          "lea",
+          "eax, [ebp - 0xd]"
+        ],
+        [
+          "8AD1AE",
+          "push",
+          "eax"
+        ],
+        [
+          "8AD1AF",
+          "call",
+          "0x899580"
+        ],
+        [
+          "8AD1B4",
+          "mov",
+          "dword ptr [ebp - 0x1ec], eax"
+        ],
+        [
+          "8AD1BA",
+          "mov",
+          "al, byte ptr [ebp - 0xd]"
+        ],
+        [
+          "8AD1BD",
+          "add",
+          "esp, 4"
+        ],
+        [
+          "8AD1C0",
+          "test",
+          "al, al"
+        ],
+        [
+          "8AD1C2",
+          "jne",
+          "0x8ad115"
+        ],
+        [
+          "8AD1C8",
+          "cmp",
+          "dword ptr [ebx + 0x418], edi"
+        ],
+        [
+          "8AD1CE",
+          "je",
+          "0x8adac9"
+        ],
+        [
+          "8AD1D4",
+          "lea",
+          "ecx, [ebx + 0x424]"
+        ],
+        [
+          "8AD1DA",
+          "call",
+          "0x8aead0"
+        ],
+        [
+          "8AD1DF",
+          "test",
+          "al, al"
+        ],
+        [
+          "8AD1E1",
+          "jne",
+          "0x8addd0"
+        ],
+        [
+          "8AD1E7",
+          "jmp",
+          "0x8adac9"
+        ]
+      ]
+    },
+    "event_position_read": {
+      "start": "8EF677",
+      "end": "8EF71B",
+      "sha256": "1174b0e9be3fa058a58588331c84cc99ae0da2d9a82d51cd2f8977b7a72893a3",
+      "instructions": [
+        [
+          "8EF677",
+          "push",
+          "0xe9915c"
+        ],
+        [
+          "8EF67C",
+          "push",
+          "edx"
+        ],
+        [
+          "8EF67D",
+          "call",
+          "0x4048d0"
+        ],
+        [
+          "8EF682",
+          "add",
+          "esp, 8"
+        ],
+        [
+          "8EF685",
+          "test",
+          "al, al"
+        ],
+        [
+          "8EF687",
+          "je",
+          "0x8ef720"
+        ],
+        [
+          "8EF68D",
+          "lea",
+          "eax, [ebp - 0xd]"
+        ],
+        [
+          "8EF690",
+          "push",
+          "eax"
+        ],
+        [
+          "8EF691",
+          "mov",
+          "dword ptr [ebp - 0x8c], edi"
+        ],
+        [
+          "8EF697",
+          "mov",
+          "dword ptr [ebp - 0x88], edi"
+        ],
+        [
+          "8EF69D",
+          "call",
+          "0x899580"
+        ],
+        [
+          "8EF6A2",
+          "mov",
+          "dword ptr [ebp - 0x90], eax"
+        ],
+        [
+          "8EF6A8",
+          "mov",
+          "al, byte ptr [ebp - 0xd]"
+        ],
+        [
+          "8EF6AB",
+          "add",
+          "esp, 4"
+        ],
+        [
+          "8EF6AE",
+          "test",
+          "al, al"
+        ],
+        [
+          "8EF6B0",
+          "je",
+          "0x8efaa7"
+        ],
+        [
+          "8EF6B6",
+          "lea",
+          "ecx, [ebp - 0xd]"
+        ],
+        [
+          "8EF6B9",
+          "push",
+          "ecx"
+        ],
+        [
+          "8EF6BA",
+          "call",
+          "0x899580"
+        ],
+        [
+          "8EF6BF",
+          "mov",
+          "dword ptr [ebp - 0x8c], eax"
+        ],
+        [
+          "8EF6C5",
+          "mov",
+          "al, byte ptr [ebp - 0xd]"
+        ],
+        [
+          "8EF6C8",
+          "add",
+          "esp, 4"
+        ],
+        [
+          "8EF6CB",
+          "test",
+          "al, al"
+        ],
+        [
+          "8EF6CD",
+          "je",
+          "0x8efc7c"
+        ],
+        [
+          "8EF6D3",
+          "lea",
+          "edx, [ebp - 0xd]"
+        ],
+        [
+          "8EF6D6",
+          "push",
+          "edx"
+        ],
+        [
+          "8EF6D7",
+          "call",
+          "0x899580"
+        ],
+        [
+          "8EF6DC",
+          "mov",
+          "dword ptr [ebp - 0x88], eax"
+        ],
+        [
+          "8EF6E2",
+          "mov",
+          "al, byte ptr [ebp - 0xd]"
+        ],
+        [
+          "8EF6E5",
+          "add",
+          "esp, 4"
+        ],
+        [
+          "8EF6E8",
+          "test",
+          "al, al"
+        ],
+        [
+          "8EF6EA",
+          "je",
+          "0x8efc7c"
+        ],
+        [
+          "8EF6F0",
+          "lea",
+          "eax, [ebp - 0x90]"
+        ],
+        [
+          "8EF6F6",
+          "push",
+          "eax"
+        ],
+        [
+          "8EF6F7",
+          "lea",
+          "ecx, [ebx + 0x284]"
+        ],
+        [
+          "8EF6FD",
+          "call",
+          "0x8f2a70"
+        ],
+        [
+          "8EF702",
+          "lea",
+          "ecx, [ebp - 0xd]"
+        ],
+        [
+          "8EF705",
+          "push",
+          "ecx"
+        ],
+        [
+          "8EF706",
+          "call",
+          "0x899580"
+        ],
+        [
+          "8EF70B",
+          "mov",
+          "dword ptr [ebp - 0x90], eax"
+        ],
+        [
+          "8EF711",
+          "mov",
+          "al, byte ptr [ebp - 0xd]"
+        ],
+        [
+          "8EF714",
+          "add",
+          "esp, 4"
+        ],
+        [
+          "8EF717",
+          "test",
+          "al, al"
+        ],
+        [
+          "8EF719",
+          "jne",
+          "0x8ef6b6"
+        ]
+      ]
+    },
+    "map_position_selection": {
+      "start": "494E15",
+      "end": "494F4C",
+      "sha256": "25840c08e8048e04dee8efb387fdc648754146788cc256e94f3753ab8a6e9a2f",
+      "instructions": [
+        [
+          "494E15",
+          "cmp",
+          "esi, 0x64"
+        ],
+        [
+          "494E18",
+          "mov",
+          "dword ptr [ebp - 0x20], esi"
+        ],
+        [
+          "494E1B",
+          "mov",
+          "byte ptr [ebp + 0xb], 0"
+        ],
+        [
+          "494E1F",
+          "jl",
+          "0x494e25"
+        ],
+        [
+          "494E21",
+          "mov",
+          "byte ptr [ebp + 0xb], 1"
+        ],
+        [
+          "494E25",
+          "mov",
+          "ebx, dword ptr [ebp - 0x18]"
+        ],
+        [
+          "494E28",
+          "mov",
+          "eax, dword ptr [ebx + 0x4c]"
+        ],
+        [
+          "494E2B",
+          "test",
+          "eax, eax"
+        ],
+        [
+          "494E2D",
+          "je",
+          "0x494efb"
+        ],
+        [
+          "494E33",
+          "mov",
+          "ecx, dword ptr [ebx + 0x50]"
+        ],
+        [
+          "494E36",
+          "sub",
+          "ecx, eax"
+        ],
+        [
+          "494E38",
+          "mov",
+          "eax, 0x2aaaaaab"
+        ],
+        [
+          "494E3D",
+          "imul",
+          "ecx"
+        ],
+        [
+          "494E3F",
+          "sar",
+          "edx, 4"
+        ],
+        [
+          "494E42",
+          "mov",
+          "eax, edx"
+        ],
+        [
+          "494E44",
+          "shr",
+          "eax, 0x1f"
+        ],
+        [
+          "494E47",
+          "add",
+          "eax, edx"
+        ],
+        [
+          "494E49",
+          "mov",
+          "dword ptr [ebp + 0xc], eax"
+        ],
+        [
+          "494E4C",
+          "je",
+          "0x494efb"
+        ],
+        [
+          "494E52",
+          "mov",
+          "al, byte ptr [ebp + 0xb]"
+        ],
+        [
+          "494E55",
+          "test",
+          "al, al"
+        ],
+        [
+          "494E57",
+          "je",
+          "0x494e74"
+        ],
+        [
+          "494E59",
+          "mov",
+          "eax, esi"
+        ],
+        [
+          "494E5B",
+          "cdq",
+          ""
+        ],
+        [
+          "494E5C",
+          "mov",
+          "ecx, 0x64"
+        ],
+        [
+          "494E61",
+          "idiv",
+          "ecx"
+        ],
+        [
+          "494E63",
+          "mov",
+          "eax, dword ptr [ebx + 0x288]"
+        ],
+        [
+          "494E69",
+          "test",
+          "eax, eax"
+        ],
+        [
+          "494E6B",
+          "mov",
+          "esi, edx"
+        ],
+        [
+          "494E6D",
+          "mov",
+          "dword ptr [ebp - 0x20], esi"
+        ],
+        [
+          "494E70",
+          "jne",
+          "0x494eaf"
+        ],
+        [
+          "494E72",
+          "jmp",
+          "0x494ec7"
+        ],
+        [
+          "494E74",
+          "mov",
+          "eax, dword ptr [ebx + 0x4c]"
+        ],
+        [
+          "494E77",
+          "test",
+          "eax, eax"
+        ],
+        [
+          "494E79",
+          "jne",
+          "0x494e8b"
+        ],
+        [
+          "494E7B",
+          "mov",
+          "eax, dword ptr [ebp - 0x20]"
+        ],
+        [
+          "494E7E",
+          "xor",
+          "esi, esi"
+        ],
+        [
+          "494E80",
+          "xor",
+          "edx, edx"
+        ],
+        [
+          "494E82",
+          "div",
+          "esi"
+        ],
+        [
+          "494E84",
+          "mov",
+          "dword ptr [ebp - 0x20], edx"
+        ],
+        [
+          "494E87",
+          "mov",
+          "esi, edx"
+        ],
+        [
+          "494E89",
+          "jmp",
+          "0x494efb"
+        ],
+        [
+          "494E8B",
+          "mov",
+          "edx, dword ptr [ebx + 0x50]"
+        ],
+        [
+          "494E8E",
+          "sub",
+          "edx, eax"
+        ],
+        [
+          "494E90",
+          "mov",
+          "eax, 0x2aaaaaab"
+        ],
+        [
+          "494E95",
+          "imul",
+          "edx"
+        ],
+        [
+          "494E97",
+          "mov",
+          "eax, dword ptr [ebp - 0x20]"
+        ],
+        [
+          "494E9A",
+          "sar",
+          "edx, 4"
+        ],
+        [
+          "494E9D",
+          "mov",
+          "esi, edx"
+        ],
+        [
+          "494E9F",
+          "shr",
+          "esi, 0x1f"
+        ],
+        [
+          "494EA2",
+          "add",
+          "esi, edx"
+        ],
+        [
+          "494EA4",
+          "xor",
+          "edx, edx"
+        ],
+        [
+          "494EA6",
+          "div",
+          "esi"
+        ],
+        [
+          "494EA8",
+          "mov",
+          "dword ptr [ebp - 0x20], edx"
+        ],
+        [
+          "494EAB",
+          "mov",
+          "esi, edx"
+        ],
+        [
+          "494EAD",
+          "jmp",
+          "0x494efb"
+        ],
+        [
+          "494EAF",
+          "mov",
+          "edx, dword ptr [ebx + 0x28c]"
+        ],
+        [
+          "494EB5",
+          "sub",
+          "edx, eax"
+        ],
+        [
+          "494EB7",
+          "mov",
+          "eax, 0x2aaaaaab"
+        ],
+        [
+          "494EBC",
+          "imul",
+          "edx"
+        ],
+        [
+          "494EBE",
+          "sar",
+          "edx, 1"
+        ],
+        [
+          "494EC0",
+          "mov",
+          "eax, edx"
+        ],
+        [
+          "494EC2",
+          "shr",
+          "eax, 0x1f"
+        ],
+        [
+          "494EC5",
+          "add",
+          "eax, edx"
+        ],
+        [
+          "494EC7",
+          "lea",
+          "edx, [esi + 1]"
+        ],
+        [
+          "494ECA",
+          "cmp",
+          "edx, eax"
+        ],
+        [
+          "494ECC",
+          "jbe",
+          "0x494efb"
+        ],
+        [
+          "494ECE",
+          "mov",
+          "eax, dword ptr [ebx + 0x4c]"
+        ],
+        [
+          "494ED1",
+          "test",
+          "eax, eax"
+        ],
+        [
+          "494ED3",
+          "je",
+          "0x494eeb"
+        ],
+        [
+          "494ED5",
+          "mov",
+          "ecx, dword ptr [ebx + 0x50]"
+        ],
+        [
+          "494ED8",
+          "sub",
+          "ecx, eax"
+        ],
+        [
+          "494EDA",
+          "mov",
+          "eax, 0x2aaaaaab"
+        ],
+        [
+          "494EDF",
+          "imul",
+          "ecx"
+        ],
+        [
+          "494EE1",
+          "sar",
+          "edx, 4"
+        ],
+        [
+          "494EE4",
+          "mov",
+          "eax, edx"
+        ],
+        [
+          "494EE6",
+          "shr",
+          "eax, 0x1f"
+        ],
+        [
+          "494EE9",
+          "add",
+          "eax, edx"
+        ],
+        [
+          "494EEB",
+          "push",
+          "eax"
+        ],
+        [
+          "494EEC",
+          "push",
+          "esi"
+        ],
+        [
+          "494EED",
+          "push",
+          "0xd21a50"
+        ],
+        [
+          "494EF2",
+          "call",
+          "dword ptr [0x107f5ac]"
+        ],
+        [
+          "494EF8",
+          "add",
+          "esp, 0xc"
+        ],
+        [
+          "494EFB",
+          "mov",
+          "eax, dword ptr [ebx + 0x4c]"
+        ],
+        [
+          "494EFE",
+          "lea",
+          "ecx, [esi + esi*2]"
+        ],
+        [
+          "494F01",
+          "shl",
+          "ecx, 5"
+        ],
+        [
+          "494F04",
+          "add",
+          "ecx, eax"
+        ],
+        [
+          "494F06",
+          "mov",
+          "al, byte ptr [ebp + 0xb]"
+        ],
+        [
+          "494F09",
+          "test",
+          "al, al"
+        ],
+        [
+          "494F0B",
+          "mov",
+          "dword ptr [ebp - 0x28], ecx"
+        ],
+        [
+          "494F0E",
+          "mov",
+          "byte ptr [ebp + 0xf], 0"
+        ],
+        [
+          "494F12",
+          "je",
+          "0x494f4c"
+        ],
+        [
+          "494F14",
+          "mov",
+          "eax, dword ptr [ebx + 0x4c]"
+        ],
+        [
+          "494F17",
+          "test",
+          "eax, eax"
+        ],
+        [
+          "494F19",
+          "je",
+          "0x494f36"
+        ],
+        [
+          "494F1B",
+          "mov",
+          "edx, dword ptr [ebx + 0x50]"
+        ],
+        [
+          "494F1E",
+          "sub",
+          "edx, eax"
+        ],
+        [
+          "494F20",
+          "mov",
+          "eax, 0x2aaaaaab"
+        ],
+        [
+          "494F25",
+          "imul",
+          "edx"
+        ],
+        [
+          "494F27",
+          "sar",
+          "edx, 4"
+        ],
+        [
+          "494F2A",
+          "mov",
+          "eax, edx"
+        ],
+        [
+          "494F2C",
+          "shr",
+          "eax, 0x1f"
+        ],
+        [
+          "494F2F",
+          "add",
+          "eax, edx"
+        ],
+        [
+          "494F31",
+          "mov",
+          "dword ptr [ebp - 0x3c], eax"
+        ],
+        [
+          "494F34",
+          "jne",
+          "0x494f4c"
+        ],
+        [
+          "494F36",
+          "mov",
+          "eax, esi"
+        ],
+        [
+          "494F38",
+          "cdq",
+          ""
+        ],
+        [
+          "494F39",
+          "xor",
+          "ecx, ecx"
+        ],
+        [
+          "494F3B",
+          "mov",
+          "esi, 0x64"
+        ],
+        [
+          "494F40",
+          "idiv",
+          "esi"
+        ],
+        [
+          "494F42",
+          "mov",
+          "dword ptr [ebp - 0x28], ecx"
+        ],
+        [
+          "494F45",
+          "mov",
+          "byte ptr [ebp + 0xf], 1"
+        ],
+        [
+          "494F49",
+          "mov",
+          "dword ptr [ebp - 0x20], edx"
+        ]
+      ]
+    },
+    "map_event_position": {
+      "start": "49545B",
+      "end": "4955A6",
+      "sha256": "8e3ca4246c4fb9c5e3f0bc90fe672173ed4a76ecbfe5f23354b1d1734ac3a294",
+      "instructions": [
+        [
+          "49545B",
+          "mov",
+          "al, byte ptr [ebp + 0xf]"
+        ],
+        [
+          "49545E",
+          "test",
+          "al, al"
+        ],
+        [
+          "495460",
+          "mov",
+          "edx, dword ptr [esi]"
+        ],
+        [
+          "495462",
+          "mov",
+          "ecx, esi"
+        ],
+        [
+          "495464",
+          "je",
+          "0x495482"
+        ],
+        [
+          "495466",
+          "call",
+          "dword ptr [edx + 0x210]"
+        ],
+        [
+          "49546C",
+          "test",
+          "eax, eax"
+        ],
+        [
+          "49546E",
+          "jle",
+          "0x49547e"
+        ],
+        [
+          "495470",
+          "mov",
+          "eax, dword ptr [esi]"
+        ],
+        [
+          "495472",
+          "mov",
+          "ecx, esi"
+        ],
+        [
+          "495474",
+          "call",
+          "dword ptr [eax + 0x210]"
+        ],
+        [
+          "49547A",
+          "mov",
+          "edi, eax"
+        ],
+        [
+          "49547C",
+          "jmp",
+          "0x4954a0"
+        ],
+        [
+          "49547E",
+          "xor",
+          "edi, edi"
+        ],
+        [
+          "495480",
+          "jmp",
+          "0x4954a0"
+        ],
+        [
+          "495482",
+          "call",
+          "dword ptr [edx + 0x210]"
+        ],
+        [
+          "495488",
+          "test",
+          "eax, eax"
+        ],
+        [
+          "49548A",
+          "jle",
+          "0x49549a"
+        ],
+        [
+          "49548C",
+          "mov",
+          "eax, dword ptr [esi]"
+        ],
+        [
+          "49548E",
+          "mov",
+          "ecx, esi"
+        ],
+        [
+          "495490",
+          "call",
+          "dword ptr [eax + 0x210]"
+        ],
+        [
+          "495496",
+          "mov",
+          "edi, eax"
+        ],
+        [
+          "495498",
+          "jmp",
+          "0x4954a0"
+        ],
+        [
+          "49549A",
+          "mov",
+          "ecx, dword ptr [ebp - 0x28]"
+        ],
+        [
+          "49549D",
+          "mov",
+          "edi, dword ptr [ecx + 0x14]"
+        ],
+        [
+          "4954A0",
+          "mov",
+          "al, byte ptr [ebp + 0xb]"
+        ],
+        [
+          "4954A3",
+          "test",
+          "al, al"
+        ],
+        [
+          "4954A5",
+          "je",
+          "0x495569"
+        ],
+        [
+          "4954AB",
+          "mov",
+          "edi, dword ptr [ebx + 0x288]"
+        ],
+        [
+          "4954B1",
+          "add",
+          "ebx, 0x284"
+        ],
+        [
+          "4954B7",
+          "test",
+          "edi, edi"
+        ],
+        [
+          "4954B9",
+          "je",
+          "0x495ad8"
+        ],
+        [
+          "4954BF",
+          "mov",
+          "ecx, dword ptr [ebx + 8]"
+        ],
+        [
+          "4954C2",
+          "sub",
+          "ecx, edi"
+        ],
+        [
+          "4954C4",
+          "mov",
+          "eax, 0x2aaaaaab"
+        ],
+        [
+          "4954C9",
+          "imul",
+          "ecx"
+        ],
+        [
+          "4954CB",
+          "mov",
+          "ecx, dword ptr [ebp - 0x20]"
+        ],
+        [
+          "4954CE",
+          "sar",
+          "edx, 1"
+        ],
+        [
+          "4954D0",
+          "mov",
+          "eax, edx"
+        ],
+        [
+          "4954D2",
+          "shr",
+          "eax, 0x1f"
+        ],
+        [
+          "4954D5",
+          "add",
+          "eax, edx"
+        ],
+        [
+          "4954D7",
+          "cmp",
+          "eax, ecx"
+        ],
+        [
+          "4954D9",
+          "jbe",
+          "0x495ad8"
+        ],
+        [
+          "4954DF",
+          "lea",
+          "eax, [ecx + ecx*2]"
+        ],
+        [
+          "4954E2",
+          "shl",
+          "eax, 2"
+        ],
+        [
+          "4954E5",
+          "mov",
+          "edx, dword ptr [eax + edi + 8]"
+        ],
+        [
+          "4954E9",
+          "mov",
+          "dword ptr [ebp + 8], eax"
+        ],
+        [
+          "4954EC",
+          "mov",
+          "eax, dword ptr [esi]"
+        ],
+        [
+          "4954EE",
+          "push",
+          "0x64"
+        ],
+        [
+          "4954F0",
+          "mov",
+          "ecx, esi"
+        ],
+        [
+          "4954F2",
+          "mov",
+          "dword ptr [ebp - 0x3c], edx"
+        ],
+        [
+          "4954F5",
+          "call",
+          "dword ptr [eax + 0x1cc]"
+        ],
+        [
+          "4954FB",
+          "mov",
+          "edi, dword ptr [ebx + 4]"
+        ],
+        [
+          "4954FE",
+          "test",
+          "edi, edi"
+        ],
+        [
+          "495500",
+          "je",
+          "0x495ad8"
+        ],
+        [
+          "495506",
+          "mov",
+          "ecx, dword ptr [ebx + 8]"
+        ],
+        [
+          "495509",
+          "sub",
+          "ecx, edi"
+        ],
+        [
+          "49550B",
+          "mov",
+          "eax, 0x2aaaaaab"
+        ],
+        [
+          "495510",
+          "imul",
+          "ecx"
+        ],
+        [
+          "495512",
+          "mov",
+          "ecx, dword ptr [ebp - 0x20]"
+        ],
+        [
+          "495515",
+          "sar",
+          "edx, 1"
+        ],
+        [
+          "495517",
+          "mov",
+          "eax, edx"
+        ],
+        [
+          "495519",
+          "shr",
+          "eax, 0x1f"
+        ],
+        [
+          "49551C",
+          "add",
+          "eax, edx"
+        ],
+        [
+          "49551E",
+          "cmp",
+          "eax, ecx"
+        ],
+        [
+          "495520",
+          "jbe",
+          "0x495ad8"
+        ],
+        [
+          "495526",
+          "test",
+          "edi, edi"
+        ],
+        [
+          "495528",
+          "mov",
+          "ecx, dword ptr [ebp + 8]"
+        ],
+        [
+          "49552B",
+          "mov",
+          "edx, dword ptr [ecx + edi]"
+        ],
+        [
+          "49552E",
+          "mov",
+          "dword ptr [ebp - 0x38], edx"
+        ],
+        [
+          "495531",
+          "je",
+          "0x495ad8"
+        ],
+        [
+          "495537",
+          "mov",
+          "ecx, dword ptr [ebx + 8]"
+        ],
+        [
+          "49553A",
+          "sub",
+          "ecx, edi"
+        ],
+        [
+          "49553C",
+          "mov",
+          "eax, 0x2aaaaaab"
+        ],
+        [
+          "495541",
+          "imul",
+          "ecx"
+        ],
+        [
+          "495543",
+          "mov",
+          "ecx, dword ptr [ebp - 0x20]"
+        ],
+        [
+          "495546",
+          "sar",
+          "edx, 1"
+        ],
+        [
+          "495548",
+          "mov",
+          "eax, edx"
+        ],
+        [
+          "49554A",
+          "shr",
+          "eax, 0x1f"
+        ],
+        [
+          "49554D",
+          "add",
+          "eax, edx"
+        ],
+        [
+          "49554F",
+          "cmp",
+          "eax, ecx"
+        ],
+        [
+          "495551",
+          "jbe",
+          "0x495ad8"
+        ],
+        [
+          "495557",
+          "mov",
+          "eax, dword ptr [ebp + 8]"
+        ],
+        [
+          "49555A",
+          "mov",
+          "edi, dword ptr [eax + edi + 4]"
+        ],
+        [
+          "49555E",
+          "mov",
+          "eax, dword ptr [ebp - 0x3c]"
+        ],
+        [
+          "495561",
+          "mov",
+          "ecx, dword ptr [ebp - 0x38]"
+        ],
+        [
+          "495564",
+          "push",
+          "eax"
+        ],
+        [
+          "495565",
+          "push",
+          "edi"
+        ],
+        [
+          "495566",
+          "push",
+          "ecx"
+        ],
+        [
+          "495567",
+          "jmp",
+          "0x49558b"
+        ],
+        [
+          "495569",
+          "mov",
+          "eax, dword ptr [ebp - 0x28]"
+        ],
+        [
+          "49556C",
+          "mov",
+          "eax, dword ptr [eax + 0x54]"
+        ],
+        [
+          "49556F",
+          "cmp",
+          "eax, -1"
+        ],
+        [
+          "495572",
+          "jle",
+          "0x49557f"
+        ],
+        [
+          "495574",
+          "mov",
+          "edx, dword ptr [esi]"
+        ],
+        [
+          "495576",
+          "push",
+          "eax"
+        ],
+        [
+          "495577",
+          "mov",
+          "ecx, esi"
+        ],
+        [
+          "495579",
+          "call",
+          "dword ptr [edx + 0x1cc]"
+        ],
+        [
+          "49557F",
+          "mov",
+          "eax, dword ptr [ebp - 0x28]"
+        ],
+        [
+          "495582",
+          "mov",
+          "ecx, dword ptr [eax + 0x10]"
+        ],
+        [
+          "495585",
+          "mov",
+          "eax, dword ptr [eax + 0xc]"
+        ],
+        [
+          "495588",
+          "push",
+          "edi"
+        ],
+        [
+          "495589",
+          "push",
+          "ecx"
+        ],
+        [
+          "49558A",
+          "push",
+          "eax"
+        ],
+        [
+          "49558B",
+          "mov",
+          "edx, dword ptr [esi]"
+        ],
+        [
+          "49558D",
+          "mov",
+          "ecx, esi"
+        ],
+        [
+          "49558F",
+          "call",
+          "dword ptr [edx + 0x8c]"
+        ],
+        [
+          "495595",
+          "mov",
+          "ebx, dword ptr [ebp - 0x14]"
+        ],
+        [
+          "495598",
+          "mov",
+          "byte ptr [esi + 0x2cf8], 1"
+        ],
+        [
+          "49559F",
+          "cmp",
+          "dword ptr [ebx + 0x14], 3"
+        ],
+        [
+          "4955A3",
+          "sete",
+          "al"
+        ]
+      ]
+    },
+    "map_monster_register": {
+      "start": "495613",
+      "end": "495643",
+      "sha256": "4fd14b4d456e06246d6c58ae75a182626797d34dd6a807e1c5971325507166b8",
+      "instructions": [
+        [
+          "495613",
+          "mov",
+          "ecx, dword ptr [ebp - 0x1c]"
+        ],
+        [
+          "495616",
+          "push",
+          "0"
+        ],
+        [
+          "495618",
+          "push",
+          "0"
+        ],
+        [
+          "49561A",
+          "push",
+          "0"
+        ],
+        [
+          "49561C",
+          "push",
+          "esi"
+        ],
+        [
+          "49561D",
+          "push",
+          "edi"
+        ],
+        [
+          "49561E",
+          "push",
+          "0x211"
+        ],
+        [
+          "495623",
+          "push",
+          "0"
+        ],
+        [
+          "495625",
+          "call",
+          "0x51f090"
+        ],
+        [
+          "49562A",
+          "mov",
+          "ecx, dword ptr [0x108c6e8]"
+        ],
+        [
+          "495630",
+          "mov",
+          "eax, dword ptr [ecx]"
+        ],
+        [
+          "495632",
+          "mov",
+          "edi, dword ptr [esi]"
+        ],
+        [
+          "495634",
+          "call",
+          "dword ptr [eax + 0xa0]"
+        ],
+        [
+          "49563A",
+          "push",
+          "eax"
+        ],
+        [
+          "49563B",
+          "mov",
+          "ecx, esi"
+        ],
+        [
+          "49563D",
+          "call",
+          "dword ptr [edi + 0x344]"
+        ]
+      ]
+    },
+    "set_hp_dispatch": {
+      "start": "AED0FB",
+      "end": "AED1E7",
+      "sha256": "e9befc90a4cdad67e13cd4c1933bab3cfb9ec353d41e0c5d57a98fc0382a7159",
+      "instructions": [
+        [
+          "AED0FB",
+          "cmp",
+          "eax, 0xf"
+        ],
+        [
+          "AED0FE",
+          "jne",
+          "0xaed1e7"
+        ],
+        [
+          "AED104",
+          "lea",
+          "eax, [ebp - 0x154]"
+        ],
+        [
+          "AED10A",
+          "push",
+          "eax"
+        ],
+        [
+          "AED10B",
+          "push",
+          "esi"
+        ],
+        [
+          "AED10C",
+          "mov",
+          "ecx, edi"
+        ],
+        [
+          "AED10E",
+          "mov",
+          "dword ptr [ebp - 0x154], ebx"
+        ],
+        [
+          "AED114",
+          "call",
+          "0xae34a0"
+        ],
+        [
+          "AED119",
+          "mov",
+          "dword ptr [ebp - 0x14], eax"
+        ],
+        [
+          "AED11C",
+          "mov",
+          "eax, dword ptr [ebp + 0xc]"
+        ],
+        [
+          "AED11F",
+          "mov",
+          "ecx, dword ptr [eax + 8]"
+        ],
+        [
+          "AED122",
+          "mov",
+          "edi, dword ptr [eax + 4]"
+        ],
+        [
+          "AED125",
+          "lea",
+          "edx, [ebp + 8]"
+        ],
+        [
+          "AED128",
+          "mov",
+          "dword ptr [ebp + 8], ecx"
+        ],
+        [
+          "AED12B",
+          "push",
+          "edx"
+        ],
+        [
+          "AED12C",
+          "lea",
+          "ecx, [ebp - 0x10]"
+        ],
+        [
+          "AED12F",
+          "mov",
+          "dword ptr [ebp - 0x10], edi"
+        ],
+        [
+          "AED132",
+          "call",
+          "0x4ae110"
+        ],
+        [
+          "AED137",
+          "test",
+          "al, al"
+        ],
+        [
+          "AED139",
+          "je",
+          "0xaf2dc9"
+        ],
+        [
+          "AED13F",
+          "nop",
+          ""
+        ],
+        [
+          "AED140",
+          "mov",
+          "ecx, dword ptr [edi]"
+        ],
+        [
+          "AED142",
+          "mov",
+          "eax, dword ptr [ecx]"
+        ],
+        [
+          "AED144",
+          "push",
+          "0x11"
+        ],
+        [
+          "AED146",
+          "call",
+          "dword ptr [eax + 0x2c]"
+        ],
+        [
+          "AED149",
+          "test",
+          "al, al"
+        ],
+        [
+          "AED14B",
+          "mov",
+          "ecx, dword ptr [edi]"
+        ],
+        [
+          "AED14D",
+          "je",
+          "0xaed17b"
+        ],
+        [
+          "AED14F",
+          "push",
+          "ebx"
+        ],
+        [
+          "AED150",
+          "push",
+          "0xfc6874"
+        ],
+        [
+          "AED155",
+          "push",
+          "0xfb2210"
+        ],
+        [
+          "AED15A",
+          "push",
+          "ebx"
+        ],
+        [
+          "AED15B",
+          "push",
+          "ecx"
+        ],
+        [
+          "AED15C",
+          "call",
+          "0xc5ba03"
+        ],
+        [
+          "AED161",
+          "add",
+          "esp, 0x14"
+        ],
+        [
+          "AED164",
+          "cmp",
+          "eax, ebx"
+        ],
+        [
+          "AED166",
+          "je",
+          "0xaed1bf"
+        ],
+        [
+          "AED168",
+          "mov",
+          "ecx, dword ptr [ebp - 0x14]"
+        ],
+        [
+          "AED16B",
+          "mov",
+          "edx, dword ptr [eax]"
+        ],
+        [
+          "AED16D",
+          "push",
+          "1"
+        ],
+        [
+          "AED16F",
+          "push",
+          "ebx"
+        ],
+        [
+          "AED170",
+          "push",
+          "ecx"
+        ],
+        [
+          "AED171",
+          "mov",
+          "ecx, eax"
+        ],
+        [
+          "AED173",
+          "call",
+          "dword ptr [edx + 0x410]"
+        ],
+        [
+          "AED179",
+          "jmp",
+          "0xaed1bf"
+        ],
+        [
+          "AED17B",
+          "mov",
+          "edx, dword ptr [ecx]"
+        ],
+        [
+          "AED17D",
+          "push",
+          "0x21"
+        ],
+        [
+          "AED17F",
+          "call",
+          "dword ptr [edx + 0x2c]"
+        ],
+        [
+          "AED182",
+          "test",
+          "al, al"
+        ],
+        [
+          "AED184",
+          "je",
+          "0xaed1b1"
+        ],
+        [
+          "AED186",
+          "mov",
+          "eax, dword ptr [edi]"
+        ],
+        [
+          "AED188",
+          "push",
+          "ebx"
+        ],
+        [
+          "AED189",
+          "push",
+          "0xfb4640"
+        ],
+        [
+          "AED18E",
+          "push",
+          "0xfb2210"
+        ],
+        [
+          "AED193",
+          "push",
+          "ebx"
+        ],
+        [
+          "AED194",
+          "push",
+          "eax"
+        ],
+        [
+          "AED195",
+          "call",
+          "0xc5ba03"
+        ],
+        [
+          "AED19A",
+          "add",
+          "esp, 0x14"
+        ],
+        [
+          "AED19D",
+          "cmp",
+          "eax, ebx"
+        ],
+        [
+          "AED19F",
+          "je",
+          "0xaed1bf"
+        ],
+        [
+          "AED1A1",
+          "mov",
+          "ecx, dword ptr [ebp - 0x14]"
+        ],
+        [
+          "AED1A4",
+          "mov",
+          "edx, dword ptr [eax]"
+        ],
+        [
+          "AED1A6",
+          "push",
+          "ecx"
+        ],
+        [
+          "AED1A7",
+          "mov",
+          "ecx, eax"
+        ],
+        [
+          "AED1A9",
+          "call",
+          "dword ptr [edx + 0x37c]"
+        ],
+        [
+          "AED1AF",
+          "jmp",
+          "0xaed1bf"
+        ],
+        [
+          "AED1B1",
+          "push",
+          "0xec4550"
+        ],
+        [
+          "AED1B6",
+          "call",
+          "dword ptr [0x107f5ac]"
+        ],
+        [
+          "AED1BC",
+          "add",
+          "esp, 4"
+        ],
+        [
+          "AED1BF",
+          "mov",
+          "edx, dword ptr [ebp + 0xc]"
+        ],
+        [
+          "AED1C2",
+          "mov",
+          "eax, dword ptr [edx + 8]"
+        ],
+        [
+          "AED1C5",
+          "lea",
+          "ecx, [ebp + 8]"
+        ],
+        [
+          "AED1C8",
+          "push",
+          "ecx"
+        ],
+        [
+          "AED1C9",
+          "add",
+          "edi, 4"
+        ],
+        [
+          "AED1CC",
+          "lea",
+          "ecx, [ebp - 0x10]"
+        ],
+        [
+          "AED1CF",
+          "mov",
+          "dword ptr [ebp - 0x10], edi"
+        ],
+        [
+          "AED1D2",
+          "mov",
+          "dword ptr [ebp + 8], eax"
+        ],
+        [
+          "AED1D5",
+          "call",
+          "0x4ae110"
+        ],
+        [
+          "AED1DA",
+          "test",
+          "al, al"
+        ],
+        [
+          "AED1DC",
+          "jne",
+          "0xaed140"
+        ],
+        [
+          "AED1E2",
+          "jmp",
+          "0xaf2dc9"
+        ]
+      ]
+    },
+    "set_hp_monster_base": {
+      "start": "507295",
+      "end": "5072A2",
+      "sha256": "0d3c22b2503ed5a54b284bb7cc830a4665629bc94d68cd28cabc80b822d1a592",
+      "instructions": [
+        [
+          "507295",
+          "mov",
+          "eax, dword ptr [ebp + 0x10]"
+        ],
+        [
+          "507298",
+          "push",
+          "eax"
+        ],
+        [
+          "507299",
+          "push",
+          "esi"
+        ],
+        [
+          "50729A",
+          "push",
+          "edi"
+        ],
+        [
+          "50729B",
+          "mov",
+          "ecx, ebx"
+        ],
+        [
+          "50729D",
+          "call",
+          "0x4c3a30"
+        ]
+      ]
+    },
+    "set_hp_zero_death": {
+      "start": "4C3A83",
+      "end": "4C3B0E",
+      "sha256": "029ca743165b2700831c5f2996a98d320eafa29ae3491481baca13f76f4fc540",
+      "instructions": [
+        [
+          "4C3A83",
+          "mov",
+          "ecx, dword ptr [ebp + 8]"
+        ],
+        [
+          "4C3A86",
+          "mov",
+          "edx, dword ptr [ebx]"
+        ],
+        [
+          "4C3A88",
+          "sub",
+          "eax, ecx"
+        ],
+        [
+          "4C3A8A",
+          "mov",
+          "dword ptr [ebp - 0x14], eax"
+        ],
+        [
+          "4C3A8D",
+          "xor",
+          "eax, eax"
+        ],
+        [
+          "4C3A8F",
+          "test",
+          "ecx, ecx"
+        ],
+        [
+          "4C3A91",
+          "setl",
+          "al"
+        ],
+        [
+          "4C3A94",
+          "dec",
+          "eax"
+        ],
+        [
+          "4C3A95",
+          "and",
+          "eax, ecx"
+        ],
+        [
+          "4C3A97",
+          "mov",
+          "ecx, ebx"
+        ],
+        [
+          "4C3A99",
+          "mov",
+          "dword ptr [ebp + 8], eax"
+        ],
+        [
+          "4C3A9C",
+          "call",
+          "dword ptr [edx + 0x244]"
+        ],
+        [
+          "4C3AA2",
+          "mov",
+          "edx, dword ptr [ebp + 8]"
+        ],
+        [
+          "4C3AA5",
+          "cmp",
+          "eax, edx"
+        ],
+        [
+          "4C3AA7",
+          "jge",
+          "0x4c3ab8"
+        ],
+        [
+          "4C3AA9",
+          "mov",
+          "eax, dword ptr [ebx]"
+        ],
+        [
+          "4C3AAB",
+          "mov",
+          "ecx, ebx"
+        ],
+        [
+          "4C3AAD",
+          "call",
+          "dword ptr [eax + 0x244]"
+        ],
+        [
+          "4C3AB3",
+          "mov",
+          "edx, eax"
+        ],
+        [
+          "4C3AB5",
+          "mov",
+          "dword ptr [ebp + 8], edx"
+        ],
+        [
+          "4C3AB8",
+          "mov",
+          "ecx, dword ptr [0x1298bc8]"
+        ],
+        [
+          "4C3ABE",
+          "mov",
+          "eax, dword ptr [ebx + 0x1ae8]"
+        ],
+        [
+          "4C3AC4",
+          "mov",
+          "ecx, dword ptr [ecx + 0x44]"
+        ],
+        [
+          "4C3AC7",
+          "mov",
+          "edi, dword ptr [0x1298bcc]"
+        ],
+        [
+          "4C3ACD",
+          "shl",
+          "eax, 2"
+        ],
+        [
+          "4C3AD0",
+          "lea",
+          "esi, [eax + ecx]"
+        ],
+        [
+          "4C3AD3",
+          "xor",
+          "esi, edi"
+        ],
+        [
+          "4C3AD5",
+          "xor",
+          "esi, edx"
+        ],
+        [
+          "4C3AD7",
+          "mov",
+          "dword ptr [eax + ecx], esi"
+        ],
+        [
+          "4C3ADA",
+          "mov",
+          "eax, dword ptr [0x1298bc8]"
+        ],
+        [
+          "4C3ADF",
+          "mov",
+          "ecx, dword ptr [eax + 0x48]"
+        ],
+        [
+          "4C3AE2",
+          "mov",
+          "eax, dword ptr [ebx + 0x1ae8]"
+        ],
+        [
+          "4C3AE8",
+          "mov",
+          "edi, dword ptr [0x1298bcc]"
+        ],
+        [
+          "4C3AEE",
+          "shl",
+          "eax, 2"
+        ],
+        [
+          "4C3AF1",
+          "lea",
+          "esi, [eax + ecx]"
+        ],
+        [
+          "4C3AF4",
+          "xor",
+          "esi, edi"
+        ],
+        [
+          "4C3AF6",
+          "xor",
+          "esi, edx"
+        ],
+        [
+          "4C3AF8",
+          "mov",
+          "dword ptr [eax + ecx], esi"
+        ],
+        [
+          "4C3AFB",
+          "mov",
+          "eax, dword ptr [ebp + 8]"
+        ],
+        [
+          "4C3AFE",
+          "test",
+          "eax, eax"
+        ],
+        [
+          "4C3B00",
+          "jg",
+          "0x4c3b0e"
+        ],
+        [
+          "4C3B02",
+          "mov",
+          "edx, dword ptr [ebx]"
+        ],
+        [
+          "4C3B04",
+          "push",
+          "1"
+        ],
+        [
+          "4C3B06",
+          "mov",
+          "ecx, ebx"
+        ],
+        [
+          "4C3B08",
+          "call",
+          "dword ptr [edx + 0x3fc]"
+        ]
+      ]
+    },
+    "summon_world_gate": {
+      "start": "4FAB70",
+      "end": "4FAB9B",
+      "sha256": "2612a0cef9321d126ecb29fc79b9c99fb9aa42a1521e834982448e3894ce2060",
+      "instructions": [
+        [
+          "4FAB70",
+          "push",
+          "ebp"
+        ],
+        [
+          "4FAB71",
+          "mov",
+          "ebp, esp"
+        ],
+        [
+          "4FAB73",
+          "sub",
+          "esp, 0xc"
+        ],
+        [
+          "4FAB76",
+          "push",
+          "ebx"
+        ],
+        [
+          "4FAB77",
+          "mov",
+          "ebx, ecx"
+        ],
+        [
+          "4FAB79",
+          "mov",
+          "eax, dword ptr [ebx + 0xd4]"
+        ],
+        [
+          "4FAB7F",
+          "test",
+          "eax, eax"
+        ],
+        [
+          "4FAB81",
+          "je",
+          "0x4faf42"
+        ],
+        [
+          "4FAB87",
+          "mov",
+          "ecx, dword ptr [eax + 0x114]"
+        ],
+        [
+          "4FAB8D",
+          "test",
+          "ecx, ecx"
+        ],
+        [
+          "4FAB8F",
+          "je",
+          "0x4faf42"
+        ],
+        [
+          "4FAB95",
+          "cmp",
+          "dword ptr [ebp + 0x24], 2"
+        ],
+        [
+          "4FAB99",
+          "push",
+          "esi"
+        ],
+        [
+          "4FAB9A",
+          "push",
+          "edi"
+        ]
+      ]
+    }
+  },
+  "monsters": {
+    "409": [
+      "7C36A0",
+      "7E8510"
+    ],
+    "413": [
+      "7C3850",
+      "7BCA60"
+    ],
+    "610": [
+      "7C3CB6",
+      "7BBB40"
+    ],
+    "905": [
+      "7C731E",
+      "7BC640"
+    ],
+    "1006": [
+      "7C4240",
+      "7BD4E0"
+    ],
+    "1050": [
+      "7C473F",
+      "7BEE70"
+    ],
+    "1051": [
+      "7C47B7",
+      "7BEF90"
+    ],
+    "1052": [
+      "7C477B",
+      "7BF0B0"
+    ],
+    "1053": [
+      "7C47F3",
+      "7BF1B0"
+    ],
+    "1060": [
+      "7C482F",
+      "7BFA50"
+    ],
+    "1061": [
+      "7C486B",
+      "7BFB30"
+    ],
+    "61728": [
+      "7C898A",
+      "7ACF30"
+    ],
+    "61419": [
+      "7C898A",
+      "7ACF30"
+    ],
+    "61420": [
+      "7C898A",
+      "7ACF30"
+    ],
+    "61422": [
+      "7C898A",
+      "7ACF30"
+    ],
+    "61423": [
+      "7C898A",
+      "7ACF30"
+    ],
+    "56408": [
+      "7C898A",
+      "7ACF30"
+    ],
+    "56409": [
+      "7C898A",
+      "7ACF30"
+    ],
+    "61459": [
+      "7C898A",
+      "7ACF30"
+    ],
+    "61000": [
+      "7C898A",
+      "7ACF30"
+    ],
+    "61001": [
+      "7C898A",
+      "7ACF30"
+    ],
+    "61002": [
+      "7C898A",
+      "7ACF30"
+    ],
+    "56801": [
+      "7C898A",
+      "7ACF30"
+    ],
+    "56802": [
+      "7C898A",
+      "7ACF30"
+    ],
+    "56803": [
+      "7C898A",
+      "7ACF30"
+    ],
+    "61003": [
+      "7C898A",
+      "7ACF30"
+    ],
+    "61004": [
+      "7C898A",
+      "7ACF30"
+    ],
+    "56000": [
+      "7C898A",
+      "7ACF30"
+    ]
+  },
+  "objects": {
+    "265": "610922",
+    "441": "6123E2",
+    "442": "6123E2",
+    "443": "6123E2",
+    "444": "6123E2",
+    "445": "6123E2",
+    "446": "6123E2",
+    "447": "6123E2",
+    "448": "6123E2",
+    "449": "6123E2",
+    "450": "6123E2",
+    "30022": "6163F4",
+    "30056": "61681E",
+    "30069": "616996",
+    "30070": "6169D0",
+    "30349": "6175BD",
+    "30351": "6175F7",
+    "30389": "617087",
+    "30495": "617735",
+    "30496": "61776F",
+    "30497": "6177A9",
+    "30498": "6177E3",
+    "30499": "61781D",
+    "30500": "617857",
+    "30501": "617891",
+    "30502": "6178CD",
+    "30503": "617907",
+    "30504": "616DB3",
+    "30505": "610BEA",
+    "30506": "617941",
+    "30513": "617A29",
+    "30514": "617A63",
+    "30515": "617A9D",
+    "30516": "617AD7",
+    "30520": "616ECB",
+    "30521": "616F05",
+    "30522": "616F3F",
+    "30525": "6179B5",
+    "30527": "6179EF",
+    "30528": "61797B",
+    "40003": "6185F5",
+    "40008": "61872B",
+    "48012": "618CCE",
+    "48013": "618D08",
+    "48021": "618B30",
+    "48037": "61881F",
+    "48042": "61881F",
+    "8447": "610BEA",
+    "8448": "610BEA",
+    "8854": "610BEA",
+    "8856": "6170C1",
+    "8857": "610BEA",
+    "8858": "610BEA",
+    "8889": "610BEA",
+    "8252": "610BEA",
+    "8253": "610BEA",
+    "8254": "610BEA",
+    "8255": "610BEA",
+    "8256": "610BEA",
+    "8257": "610BEA",
+    "8258": "610BEA",
+    "8259": "610BEA",
+    "8260": "610BEA",
+    "8997": "610BEA"
+  },
+  "proc_actions": [
+    {
+      "monster": 56710,
+      "path": "monster/newmonsters/bantu/elitebuffaloman/action/proc.act",
+      "sha256": "72a427124d45945619a7723f1b78bc6397a539891ecb51fcff12d6e6034e178a",
+      "motion": false
+    },
+    {
+      "monster": 61419,
+      "path": "monster/newmonsters/ancient/infected_ghoula/action/proc.act",
+      "sha256": "dbc34204ac9e193822d71b011a9ae2207d1068d219820edc744b8aa30ecd38d9",
+      "motion": false
+    },
+    {
+      "monster": 61420,
+      "path": "monster/newmonsters/ancient/infected_ghoulb/action/proc.act",
+      "sha256": "b22f23ed43debc631d7eb4ec74503c2f1d709fcefb402cf1f9b97d150a6a060c",
+      "motion": false
+    },
+    {
+      "monster": 61423,
+      "path": "monster/newmonsters/disguiser/mummy_ghost_start/action/proc.act",
+      "sha256": "c04a22d8c1d555c50fe5852936c0b58835d61046f556f246acc84f9e67c36529",
+      "motion": false
+    },
+    {
+      "monster": 56408,
+      "path": "monster/newmonsters/disguiser/mummy_ghost/action/proc.act",
+      "sha256": "c04a22d8c1d555c50fe5852936c0b58835d61046f556f246acc84f9e67c36529",
+      "motion": false
+    },
+    {
+      "monster": 56412,
+      "path": "monster/newmonsters/aradman/grim_crazy_ghost/action/proc.act",
+      "sha256": "b29122c2e06141958068d9d513f80bf8a63bfcf0805f606cad83b709395c7b0e",
+      "motion": false
+    },
+    {
+      "monster": 61135,
+      "path": "monster/newmonsters/ranjerus/gashengrigun/action/proc.act",
+      "sha256": "83dcd7c1b6ae246530767c49d8a26a5f47180cf2997d4b03c7cf2b9690f850f7",
+      "motion": false
+    },
+    {
+      "monster": 61143,
+      "path": "monster/newmonsters/screamingcave/kingnugol/action/proc.act",
+      "sha256": "72007ca18d5a696d761502b7a2790e97e78f76050fb41e571e555381e52e2b38",
+      "motion": false
+    },
+    {
+      "monster": 61145,
+      "path": "monster/newmonsters/screamingcave/cursecrimebuffalo/action/proc.act",
+      "sha256": "1b1f646d3c0d6ffc21577668a5677b3e71eae803fb720d5d8bf58a39620c10ad",
+      "motion": false
+    },
+    {
+      "monster": 56112,
+      "path": "monster/newmonsters/screamingcave/bloodystormhardy/action/proc.act",
+      "sha256": "7ea858bbe10eeb4890a7719023cc989df07c6bdb5e779b27629ef544bbb46b28",
+      "motion": false
+    },
+    {
+      "monster": 56113,
+      "path": "monster/newmonsters/screamingcave/eviledge1/action/proc.act",
+      "sha256": "68b732726da8f9f19494a07d24edf70c00b5cdb5a11df25535b372f3ab6c718f",
+      "motion": false
+    },
+    {
+      "monster": 56114,
+      "path": "monster/newmonsters/screamingcave/eviledge2/action/proc.act",
+      "sha256": "68b732726da8f9f19494a07d24edf70c00b5cdb5a11df25535b372f3ab6c718f",
+      "motion": false
+    },
+    {
+      "monster": 56115,
+      "path": "monster/newmonsters/screamingcave/graverobberking/action/proc.act",
+      "sha256": "a904d4f0073893b41d8353886dff4d5e2e714c5bd9aae121fbb6476a89f75fbe",
+      "motion": false
+    },
+    {
+      "monster": 56116,
+      "path": "monster/newmonsters/screamingcave/highspectresslene/action/proc.act",
+      "sha256": "9f96362f6c08eba5f3b60193ff85c31292dfce8d63034e3fbd1950c5a6ded34e",
+      "motion": false
+    },
+    {
+      "monster": 56117,
+      "path": "monster/newmonsters/screamingcave/skullkane/action/proc.act",
+      "sha256": "7d0e5b4931e4a35158c7083993f6eedcabeeacd2ba4824ac276670e20c9ad500",
+      "motion": false
+    },
+    {
+      "monster": 56123,
+      "path": "monster/newmonsters/screamingcave/eviledge/action/proc.act",
+      "sha256": "68b732726da8f9f19494a07d24edf70c00b5cdb5a11df25535b372f3ab6c718f",
+      "motion": false
+    },
+    {
+      "monster": 61152,
+      "path": "monster/newmonsters/grim/cosmosummon/action/proc.act",
+      "sha256": "62416c7d5dff6a084ace725ba1d4e7b2834939cd488bb4b4b593a58fb8e3f20a",
+      "motion": false
+    },
+    {
+      "monster": 61804,
+      "path": "monster/newmonsters/cartel/silkhat/action/proc.act",
+      "sha256": "04c3886405047d69705a0d7abd8a026516d360579f590bbf8a5d4690d1783665",
+      "motion": false
+    },
+    {
+      "monster": 61343,
+      "path": "monster/newmonsters/dollmaster/underdog/action/proc.act",
+      "sha256": "a61ec0ee1e41a269d6137d7c996e61f38dee5bdaf5fd093df2bc2a3898130546",
+      "motion": false
+    },
+    {
+      "monster": 61344,
+      "path": "monster/newmonsters/dollmaster/teleport/action/proc.act",
+      "sha256": "cc5d14c5fba14ad4fe9c7bba0234648383df93abb9839ae0babb2e9609f6c0a2",
+      "motion": false
+    },
+    {
+      "monster": 61345,
+      "path": "monster/newmonsters/dollmaster/lobotomy/action/proc.act",
+      "sha256": "a0bd315e18d54af4d2766c87cec12de03e3dc30ef7d9230f12cc5fbe9bf76e8f",
+      "motion": false
+    },
+    {
+      "monster": 61346,
+      "path": "monster/newmonsters/dollmaster/calamary/action/proc.act",
+      "sha256": "99c480e3d902fcaec941af6a1a536d0c573f6c7c415b5b4cde5b628813cd3b45",
+      "motion": false
+    },
+    {
+      "monster": 56802,
+      "path": "monster/newmonsters/grim_priest/grim_priest_1_2/action/angry.act",
+      "sha256": "bbca4bad4f4cec9f465fd8e2dc54bb571c37d179bcc4e6992c1d38b3670db62e",
+      "motion": false
+    },
+    {
+      "monster": 61004,
+      "path": "monster/newmonsters/ancient/noir_dimension_gate/action/proc.act",
+      "sha256": "9e8cd1dc2d7c9370e0cbd8d8b4250c09c0d1750c535f2b5fed6ed380ed6cd78c",
+      "motion": false
+    }
+  ],
+  "execution": {
+    "empty_proc": {
+      "loaded": 1,
+      "animation": 0,
+      "frame_callbacks": []
+    },
+    "route_13": [
+      [
+        true,
+        0
+      ]
+    ],
+    "destroy_report_header": {
+      "commands": [
+        42
+      ],
+      "fields": [
+        [
+          7,
+          0
+        ],
+        [
+          255,
+          255
+        ]
+      ]
+    },
+    "proc_present": [
+      [
+        true,
+        2
+      ]
+    ],
+    "proc_absent": []
+  },
+  "event_references": {
+    "filename": "Citris60-Server-src-20261206.zip",
+    "sha256": "3497186c618c97bdc7f6fb47dbaccb1b5cde2e0cb1bda05854ba6ab55bfcf54d",
+    "files": 164,
+    "event_monster": {
+      "Citris60-Server/src/Citris60.Server/Handlers/Dungeon/DungeonEntryHandler.cs": [
+        420,
+        421
+      ],
+      "Citris60-Server/src/Citris60.Server/Handlers/Dungeon/DungeonRoomsHandler.cs": [
+        9,
+        12,
+        17,
+        19,
+        21,
+        42,
+        48,
+        52,
+        55,
+        495
+      ],
+      "Citris60-Server/src/Citris60.Server/Rules/Dungeon/VillageSiegeAndEvents.cs": [
+        677,
+        699,
+        722,
+        804,
+        805,
+        824,
+        826,
+        836,
+        838,
+        843,
+        847,
+        849,
+        851,
+        853,
+        863,
+        881,
+        897,
+        898,
+        902,
+        912
+      ],
+      "Citris60-Server/src/Citris60.Server/Session/Core/SessionContracts.cs": [
+        181,
+        182
+      ],
+      "Citris60-Server/src/Citris60.Server/Session/Dungeon/DungeonWorldState.cs": [
+        219,
+        220
+      ],
+      "Citris60-Server/src/Citris60.Server/Session/PartyPvp/PartyDungeon.cs": [
+        92,
+        126,
+        127
+      ]
+    },
+    "event_monster2": {},
+    "declared_61459": {}
+  },
+  "reference_server": {
+    "Citris60-Server/src/Citris60.Server/Rules/Dungeon/VillageSiegeAndEvents.cs": {
+      "sha256": "996e6ddd04e5f30c6ec34ae30250f654a80a7065fff396baa2d20230211fc289",
+      "ranges": [
+        {
+          "start_line": 823,
+          "end_line": 936,
+          "lines": [
+            "/// <summary>",
+            "/// 运营活动怪物乱入条目（对应 event_monsters.h: EventMonsterRow）。",
+            "/// </summary>",
+            "public struct EventMonsterRow",
+            "{",
+            "    public ushort Monster;",
+            "    public byte Count;",
+            "    public byte RandomDrops;",
+            "    public byte SpecificDrops;",
+            "    public uint Weight;",
+            "}",
+            "",
+            "/// <summary>",
+            "/// 运营活动怪物乱入抽取配置（对应 event_monsters.h: EventMonsterRules）。",
+            "/// </summary>",
+            "public sealed class EventMonsterRules",
+            "{",
+            "    public ushort Attempts { get; set; }",
+            "    public ushort Chance { get; set; }",
+            "    public uint TotalWeight { get; set; }",
+            "    public List<EventMonsterRow> Rows { get; } = [];",
+            "}",
+            "",
+            "/// <summary>",
+            "/// 运营活动怪物解析与地下城房间分配器（对应 event_monsters.h）。",
+            "/// </summary>",
+            "public static class EventMonsterPlanner",
+            "{",
+            "    public static bool ReadEventMonsterRules(IReadOnlyList<int> values, out EventMonsterRules output)",
+            "    {",
+            "        output = new EventMonsterRules();",
+            "        if (values.Count == 0)",
+            "            return true;",
+            "        if (values.Count < 7 || ((values.Count - 2) % 5) != 0 ||",
+            "            values[0] < 0 || values[0] > byte.MaxValue ||",
+            "            values[1] < 0 || values[1] > 10000)",
+            "        {",
+            "            return false;",
+            "        }",
+            "",
+            "        var rules = new EventMonsterRules",
+            "        {",
+            "            Attempts = (ushort)values[0],",
+            "            Chance = (ushort)values[1],",
+            "        };",
+            "",
+            "        for (int i = 2; i < values.Count; i += 5)",
+            "        {",
+            "            if (values[i] <= 0 || values[i] > ushort.MaxValue ||",
+            "                values[i + 1] < 1 || values[i + 1] > byte.MaxValue ||",
+            "                values[i + 2] <= 0 ||",
+            "                values[i + 3] < 0 || values[i + 3] > byte.MaxValue ||",
+            "                values[i + 4] < 0 || values[i + 4] > byte.MaxValue ||",
+            "                (ulong)rules.TotalWeight + (ulong)values[i + 2] > uint.MaxValue)",
+            "            {",
+            "                return false;",
+            "            }",
+            "",
+            "            var row = new EventMonsterRow",
+            "            {",
+            "                Monster = (ushort)values[i],",
+            "                Count = (byte)values[i + 1],",
+            "                Weight = (uint)values[i + 2],",
+            "                RandomDrops = (byte)values[i + 3],",
+            "                SpecificDrops = (byte)values[i + 4],",
+            "            };",
+            "            rules.Rows.Add(row);",
+            "            rules.TotalWeight += row.Weight;",
+            "        }",
+            "",
+            "        output = rules;",
+            "        return true;",
+            "    }",
+            "",
+            "    public static SortedDictionary<ushort, EventMonsterRow> PlanEventMonsters(",
+            "        EventMonsterRules rules,",
+            "        IReadOnlyList<ushort> rooms,",
+            "        Random random)",
+            "    {",
+            "        var plan = new SortedDictionary<ushort, EventMonsterRow>();",
+            "        if (rooms.Count == 0 || rules.TotalWeight == 0)",
+            "            return plan;",
+            "",
+            "        for (uint i = 0; i < rules.Attempts; i++)",
+            "        {",
+            "            if (DungeonRandom.NextUInt32Inclusive(random, 0, 9999) >= rules.Chance)",
+            "                continue;",
+            "",
+            "            uint weight = DungeonRandom.NextUInt32Inclusive(random, 0, rules.TotalWeight - 1);",
+            "            EventMonsterRow? selected = null;",
+            "            foreach (var row in rules.Rows)",
+            "            {",
+            "                if (weight < row.Weight)",
+            "                {",
+            "                    selected = row;",
+            "                    break;",
+            "                }",
+            "                weight -= row.Weight;",
+            "            }",
+            "",
+            "            ushort room = rooms[DungeonRandom.NextInt32Inclusive(random, 0, rooms.Count - 1)];",
+            "            if (selected.HasValue)",
+            "            {",
+            "                // 原生 A66 在抽到重复房间时直接跳过，不覆盖也不重新抽取。",
+            "                plan.TryAdd(room, selected.Value);",
+            "            }",
+            "        }",
+            "        return plan;",
+            "    }",
+            "}",
+            "",
+            "/// <summary>",
+            "/// 活动地下城耗票通关固定奖励发放规则（对应 event_dungeon_reward.h）。",
+            "/// </summary>"
+          ]
+        }
+      ]
+    },
+    "Citris60-Server/src/Citris60.Server/Handlers/Dungeon/DungeonRoomsHandler.cs": {
+      "sha256": "620628696078ab8d048f4c127f1aab8c7ca79fc30675718f01d8b6aecab1f9d1",
+      "ranges": [
+        {
+          "start_line": 9,
+          "end_line": 87,
+          "lines": [
+            "    private static bool AppendEventMonsters(GameServices services, DungeonWorldState world, TutorialDungeonDefinition room)",
+            "    {",
+            "        var random = new Random(unchecked((int)world.RoomSeed(DungeonLoader.RoomKey(room.DungeonId, room.StartX, room.StartY))));",
+            "        if (!world.EventMonsterPlanKnown)",
+            "        {",
+            "            if (!services.ActiveEventEffects(out EventEffects effects))",
+            "                return false;",
+            "",
+            "            if (effects.EventMonsters)",
+            "            {",
+            "                if (!QuestRules.QuestNumbers(QuestRules.ReadQuestFields(world.mazeScript), \"[event monster]\", out List<int> values))",
+            "                    return false;",
+            "                if (!EventMonsterPlanner.ReadEventMonsterRules(values, out EventMonsterRules rules))",
+            "                    return false;",
+            "",
+            "                if (rules.Attempts != 0 && rules.Chance != 0)",
+            "                {",
+            "                    if (!DungeonLoader.ReadIntPair(world.mazeScript, \"size\", out int width, out int height) ||",
+            "                        width < 1 || height < 1 || width > 256 || height > 256)",
+            "                    {",
+            "                        return false;",
+            "                    }",
+            "",
+            "                    var rooms = new List<ushort>();",
+            "                    for (int y = 0; y < height; y++)",
+            "                    {",
+            "                        for (int x = 0; x < width; x++)",
+            "                        {",
+            "                            if (DungeonLoader.ParseDungeonRoomCode(world.mazeScript, x, y, out string code) && code != \"AA\")",
+            "                                rooms.Add((ushort)((x << 8) | y));",
+            "                        }",
+            "                    }",
+            "",
+            "                    foreach (EventMonsterRow row in rules.Rows)",
+            "                    {",
+            "                        if (!services.MonsterListIndex.ContainsKey(row.Monster))",
+            "                            return false;",
+            "                    }",
+            "",
+            "                    world.EventMonsterPlan = EventMonsterPlanner.PlanEventMonsters(rules, rooms, random);",
+            "                }",
+            "            }",
+            "",
+            "            world.EventMonsterPlanKnown = true;",
+            "        }",
+            "",
+            "        if (!world.EventMonsterPlan.TryGetValue((ushort)((room.StartX << 8) | room.StartY), out EventMonsterRow found) ||",
+            "            room.Monsters.Count == 0)",
+            "        {",
+            "            return true;",
+            "        }",
+            "",
+            "        int existing = room.Monsters.Count;",
+            "        int count = Math.Min(found.Count, existing);",
+            "        if (existing + count > byte.MaxValue)",
+            "            return false;",
+            "",
+            "        for (int i = 0; i < count; i++)",
+            "        {",
+            "            int index = DungeonRandom.NextInt32Inclusive(random, 0, existing - 1);",
+            "            DungeonMonsterDefinition position = room.Monsters[index];",
+            "            var monster = new DungeonMonsterDefinition",
+            "            {",
+            "                TemplateId = found.Monster,",
+            "                Level = room.BasisLevel,",
+            "                RelativeLevel = false,",
+            "                LevelParameter = room.BasisLevel,",
+            "                X = position.X,",
+            "                Y = position.Y,",
+            "                Z = position.Z,",
+            "                PlacementIndex = position.PlacementIndex == uint.MaxValue ? (uint)index : position.PlacementIndex,",
+            "                RandomDropCount = found.RandomDrops,",
+            "                SpecificDropCount = found.SpecificDrops,",
+            "            };",
+            "            room.Monsters.Add(monster);",
+            "        }",
+            "",
+            "        return true;",
+            "    }"
+          ]
+        }
+      ]
+    },
+    "Citris60-Server/src/Citris60.Server/Data/Dungeon/CharacterStore.EventsAndSiege.cs": {
+      "sha256": "1ae72d0069313fdd4f6c26ea96988f0de2309295870b9ecf2ebdd79504422490",
+      "ranges": [
+        {
+          "start_line": 442,
+          "end_line": 467,
+          "lines": [
+            "    private bool ReadEventRuntimeCore(long now, EventRuntime result)",
+            "    {",
+            "        if (_db is null || now < 0 || result is null)",
+            "            return false;",
+            "",
+            "        using var rows = Prepare(",
+            "            \"SELECT event_type,parameter1,parameter2 FROM dnf_event_log \" +",
+            "            \"WHERE start_time<=?1 AND end_time=0 ORDER BY event_type;\");",
+            "        if (!rows.IsValid)",
+            "            return false;",
+            "",
+            "        rows.BindInt64(1, now);",
+            "        var records = new List<EventState>();",
+            "        int status;",
+            "        while ((status = rows.Step()) == raw.SQLITE_ROW)",
+            "        {",
+            "            long id = rows.ColInt64(0);",
+            "            long p1 = rows.ColInt64(1);",
+            "            long p2 = rows.ColInt64(2);",
+            "            if (id < 1 || id > ushort.MaxValue || p1 < -1 || p1 > ushort.MaxValue || p2 < 0 || p2 > ushort.MaxValue)",
+            "                return false;",
+            "",
+            "            records.Add(new EventState((ushort)id, (int)p1, (ushort)p2));",
+            "        }",
+            "",
+            "        return status == raw.SQLITE_DONE && result.Replace(records);"
+          ]
+        }
+      ]
+    },
+    "Citris60-Server/src/Citris60.Server/Data/CharacterStore.Core.cs": {
+      "sha256": "4bc521324267f20ba92c8be6a782906c5a731e7a32bd412c2d520d0d280181cd",
+      "ranges": [
+        {
+          "start_line": 517,
+          "end_line": 522,
+          "lines": [
+            "                if (!Exec(\"CREATE TABLE IF NOT EXISTS dnf_event_log(\" +",
+            "                          \"event_type INTEGER PRIMARY KEY CHECK(event_type BETWEEN 1 AND 65535 AND event_type<>9),\" +",
+            "                          \"parameter1 INTEGER NOT NULL DEFAULT -1 CHECK(parameter1 BETWEEN -1 AND 65535),\" +",
+            "                          \"parameter2 INTEGER NOT NULL DEFAULT 0 CHECK(parameter2 BETWEEN 0 AND 65535),\" +",
+            "                          \"start_time INTEGER NOT NULL DEFAULT 0 CHECK(start_time>=0),\" +",
+            "                          \"end_time INTEGER NOT NULL DEFAULT 0 CHECK(end_time>=0));\"))"
+          ]
+        }
+      ]
+    },
+    "Citris60-Server/src/Citris60.Server/Handlers/Dungeon/CombatHandler.cs": {
+      "sha256": "6882bb99b602a27f74a5520c4b8cc529909ee621038ddd41d16738cf1266130c",
+      "ranges": [
+        {
+          "start_line": 80,
+          "end_line": 150,
+          "lines": [
+            "            if (remaining == 0 && character.dungeon.towerFloor == 0 && !character.tutorialActive)",
+            "            {",
+            "                world.bossClearDeadline = TickMs() + 1000UL;",
+            "                world.bossClearRoom = world.currentRoomKey;",
+            "            }",
+            "        }",
+            "",
+            "        DnfLog.Info(",
+            "            \"server\",",
+            "            $\"Citris boss-check 127 boss={bossUid} remaining={remaining} clear={(remaining == 0 ? 1u : 0u)} ok={(sent ? 1u : 0u)}\");",
+            "",
+            "        return sent && finishBossRoom() ? DispatchResult.Continue : DispatchResult.Disconnect;",
+            "    }",
+            "",
+            "    internal DispatchResult Handle_CITRIS_COMMAND_148(WireFrame frame)",
+            "    {",
+            "        DnfLog.Info(\"server\", $\"Citris client camp-clear 148 room={character.dungeon.World().currentRoomKey}\");",
+            "        return DispatchResult.Continue;",
+            "    }",
+            "",
+            "    internal DispatchResult Handle_DIE_MONSTER(WireFrame frame)",
+            "    {",
+            "        if (frame.Body.Length < 4)",
+            "            return DispatchResult.Continue;",
+            "",
+            "        // A66 DieMob：U8 计数的 10 字节伤害贡献行之后跟 U16/U16/U8/U8 与被动对象标志。被动对象 ID 为模板号而非运行时 UID。",
+            "        if (frame.Body.Length > 20)",
+            "        {",
+            "            int objectFlag = 26 + 10 * frame.Body[20];",
+            "            if (objectFlag >= frame.Body.Length)",
+            "                return DispatchResult.Continue;",
+            "            if (frame.Body[objectFlag] == 1)",
+            "                return processPassiveObjectDestruction(BinaryHelpers.RdU16(frame.Body));",
+            "            if (frame.Body[objectFlag] != 0)",
+            "                return DispatchResult.Continue;",
+            "        }",
+            "",
+            "        return processMonsterDeath(BinaryHelpers.RdU16(frame.Body), BinaryHelpers.RdU16(frame.Body, 2), frame.Body.Length);",
+            "    }",
+            "",
+            "    internal DispatchResult processPassiveObjectDestruction(ushort objectId)",
+            "    {",
+            "        DungeonSessionState dungeon = character.dungeon;",
+            "        DungeonWorldState world = dungeon.World();",
+            "",
+            "        if (!character.selectedCharacterValid ||",
+            "            dungeon.activeDungeonId == 0 ||",
+            "            services.Pvf is null ||",
+            "            dungeon.dungeonLoadingPending ||",
+            "            dungeon.towerFloor != 0 ||",
+            "            character.tutorialActive ||",
+            "            world.dungeonClearSent ||",
+            "            (dungeon.partyRun is not null &&",
+            "             (partyRunSlot() < 0 || dungeon.partyRun.Loading || dungeon.partyRun.Returning)))",
+            "        {",
+            "            return DispatchResult.Continue;",
+            "        }",
+            "",
+            "        if (!world.roomMaps.TryGetValue(world.currentRoomKey, out ushort mapId) ||",
+            "            !DungeonLoader.FindListPath(services.Pvf.ReadText(\"map/map.lst\"), mapId, out string path) ||",
+            "            !DungeonClearConditionRules.MapContainsPassiveObject(services.Pvf.ReadText(\"map/\" + DungeonLoader.LowerPath(path)), objectId))",
+            "        {",
+            "            return DispatchResult.Continue;",
+            "        }",
+            "",
+            "        bool cleared = DungeonClearConditionRules.AdvanceDungeonClearTarget(",
+            "            DungeonClearConditionRules.ReadDungeonClearTargets(world.mazeScript),",
+            "            world.clearConditionProgress,",
+            "            \"[destroy object]\",",
+            "            objectId);",
+            ""
+          ]
+        }
+      ]
+    }
+  }
+}

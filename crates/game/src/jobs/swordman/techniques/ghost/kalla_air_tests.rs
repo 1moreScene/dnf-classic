@@ -97,7 +97,10 @@ fn jump_and_attack(long_jump: bool, skip_frames: bool) -> Result<()> {
         }
         for msg in &out {
             if msg.opcode == CREATE_PASSIVE_OBJECT {
-                shots.push(PassiveObjectHeader::decode(&msg.body)?.index);
+                let header = PassiveObjectHeader::decode(&msg.body)?;
+                assert!(header.moving);
+                assert!(crate::jobs::swordman::moving_mastery_object(header.index));
+                shots.push(header.index);
                 assert!(
                     peer.receive_mastery_object(&msg.body, 1, now)?,
                     "{history:?}"

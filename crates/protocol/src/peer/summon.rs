@@ -149,14 +149,16 @@ pub struct SummonCircleData {
     pub options: SummonOptions,
 }
 impl SummonCircleData {
+    /// 4FAC5D..4FAC83 在没有七字节扩展时只传十字节，阵型为零，生成时分配编号。
+    pub fn base(index: u16, team: u16, level: u8) -> [u8; 10] {
+        let [il, ih] = index.to_le_bytes();
+        let [tl, th] = team.to_le_bytes();
+        [0, il, ih, tl, th, level, 0xff, 0xff, 0, 0]
+    }
+
     /// 4FABF3..4FAC23 先写固定十字节再复制七字节的召唤信息。
     pub fn encode(self) -> [u8; 17] {
-        let mut b = vec![0];
-        b.extend(self.index.to_le_bytes());
-        b.extend(self.team.to_le_bytes());
-        b.push(self.level);
-        b.extend(u16::MAX.to_le_bytes());
-        b.extend([0; 2]);
+        let mut b = Self::base(self.index, self.team, self.level).to_vec();
         self.options.write(&mut b);
         b.try_into().expect("fixed summon circle data")
     }

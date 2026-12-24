@@ -18,6 +18,90 @@ fn root() -> &'static Path {
     Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client"))
 }
 
+/// 原七号Hell音乐切换仅停地图组；角色/被动对象声音、延迟请求及相同音乐的播放位置均保留。
+#[test]
+fn noirpera_darksteel_audio_scene_priority()->Result<()> {
+    let mut audio=AudioProcessor::open(root())?;let map=vec!["M_NPERA".into(),"GBLARAD_AMB".into()];
+    audio.enter_scene(&map,320,true)?;
+    let actor=Group::Object(11,16);let passive=Group::Passive(21,44,16);
+    for group in [actor,passive] {audio.play("FIRESOUL_01_LOOP",group,Some(320))?;}
+    let voices=audio.voices.iter().filter(|v|v.request.group==actor||v.request.group==passive).count();
+    let pending=audio.pending.iter().filter(|(_,r)|r.group==actor||r.group==passive).count();assert!(voices+pending>0);
+    let mut scene=SceneAudio::default();scene.stage=map.clone();scene.select_bgm(7,Some("M_HELLMONSTER"));
+    assert_eq!(scene.stage,["M_HELLMONSTER"]);audio.change_bgm(&scene.stage,320)?;
+    assert_eq!(audio.voices.iter().filter(|v|v.request.group==actor||v.request.group==passive).count(),voices);
+    assert_eq!(audio.pending.iter().filter(|(_,r)|r.group==actor||r.group==passive).count(),pending);
+    assert!(!audio.voices.iter().any(|v|matches!(v.request.group,Group::Map(_))));
+    assert!(samples(&mut audio,RATE as usize/10)?.iter().flatten().any(|sample|sample.abs()>0.001));
+    let index=audio.music.as_ref().unwrap().index;audio.change_bgm(&scene.stage,320)?;assert_eq!(audio.music.as_ref().unwrap().index,index);
+    let Kind::Music(expected)=&audio.tags["M_HELLMONSTER"].kind else{panic!("native Hell music")};
+    assert!(matches!(&audio.music.as_ref().unwrap().tag.kind,Kind::Music(actual) if Arc::ptr_eq(actual,expected)));
+    let mut base=SceneAudio::default();base.stage=map.clone();base.select_bgm(7,None);assert_eq!(base.stage,map);
+    audio.change_bgm(&base.stage,320)?;assert_eq!(audio.stage,map);
+    assert!(audio.voices.iter().any(|v|matches!(v.request.group,Group::Map(1)))||audio.pending.iter().any(|(_,r)|matches!(r.group,Group::Map(1))));
+    assert!(audio.voices.iter().any(|v|v.request.group==actor)||audio.pending.iter().any(|(_,r)|r.group==actor));Ok(())
+}
+
+/// 原火焰精灵十六组按完整身份隔离，注销一只不会停止另一只；各原样本单独解码并混音。
+#[test]
+fn noirpera_ador_object_audio()->Result<()> {
+    let mut audio=AudioProcessor::open(root())?;
+    let mut scene=SceneAudio::default();
+    let identities=[[0x211,11],[0x211,22],[0x21,11]];
+    for identity in identities {scene.object_sound_group(identity,200,16,Some("FIRESOUL_01_LOOP"));}
+    for command in scene.drain() {audio.apply(command)?;}
+    assert!(samples(&mut audio,RATE as usize)?.iter().flatten().any(|sample|sample.abs()>0.001));
+    scene.object_sound_group(identities[0],200,16,None);
+    for command in scene.drain() {audio.apply(command)?;}
+    for (i,identity) in identities.into_iter().enumerate() {
+        let group=Group::Object(SceneAudio::apc_owner(identity),16);
+        assert_eq!(audio.voices.iter().any(|voice|voice.request.group==group)
+            || audio.pending.iter().any(|(_,request)|request.group==group),i!=0);
+    }
+    audio.apply(Command::StopObjects)?;
+    for tag in ["FIRESOUL_CREATE","FIRESOUL_ATK_1_READY","FIRESOUL_ATK_2_READY","FIRESOUL_DMG","FIRESOUL_DIE"] {
+        let group=Group::Object(SceneAudio::apc_owner(identities[0]),-1);
+        audio.play(tag,group,Some(200))?;
+        assert!(samples(&mut audio,RATE as usize*2)?.iter().flatten().any(|sample|sample.abs()>0.001),"{tag}");
+        audio.stop(group);
+    }
+    Ok(())
+}
+
+/// 原样本不存在时标签与权重仍保留，失败请求没有声音槽、重抽或循环，正常标签仍能混音。
+#[test]
+fn noirpera_audio_original_missing_samples()->Result<()> {
+    let mut audio=AudioProcessor::open(root())?;
+    for id in ["EXPELLER_ALIVE_01","EXPELLER_ALIVE_02"] {
+        assert!(matches!(audio.tags[id].kind,Kind::Unavailable));
+        audio.play(id,Group::Object(1,16),None)?;
+    }
+    audio.play("R_EXPELLER_ALIVE",Group::Object(1,16),None)?;
+    assert!(audio.voices.is_empty() && audio.pending.is_empty());
+    assert!(audio.play("not_declared_or_mounted",Group::Object(1,16),None).is_err());
+    Ok(())
+}
+
+/// 60010 的重名 SHU_DIE 必须实际解码首条 Wizard 样本，并进入正式混音器。
+#[test]
+fn noirpera_audio_doll_duplicate_sample()->Result<()> {
+    let mut audio=AudioProcessor::open(root())?;
+    let Kind::Effect(pcm)=&audio.tags["SHU_DIE"].kind else {panic!("original EFFECT")};
+    let manifest:serde_json::Value=serde_json::from_slice(&std::fs::read(root().join("noirpera-apc-audio.json"))?)?;
+    let path="sounds/char/wizard/effect/shu_die.wav";
+    let record=manifest["packages"].as_array().unwrap().iter().find(|record|
+        record["entries"].as_array().unwrap().iter().any(|entry|entry==path)).context("original SHU_DIE package")?;
+    let bytes=std::fs::read(root().join(record["path"].as_str().unwrap()))?;
+    let mut archive=dnf_npk::Archive::new(Cursor::new(bytes),&dnf_npk::FILENAME_KEY,Default::default())?;
+    let index=archive.entries().iter().position(|entry|crate::assets::normalize(&entry.path)==path).context("SHU_DIE WAV")?;
+    let original=database::wave(&archive.read_entry(index)?)?;
+    assert_eq!(pcm.len(),original.len());
+    assert!((0..pcm.len()).all(|i|pcm.sample(i)==original.sample(i)));
+    audio.play("SHU_DIE",Group::Object(3,-1),Some(100))?;
+    assert!(samples(&mut audio,RATE as usize*2)?.iter().flatten().any(|sample|sample.abs()>0.001));
+    Ok(())
+}
+
 /// 波动刻印与鬼印珠按真实快捷栏执行，经过角色、粒子、场景和混音器，验证同帧双声与第十四组退出。
 #[test]
 fn asura_skill_audio() -> Result<()> {
@@ -897,6 +981,45 @@ fn music_eof() -> Result<()> {
     Ok(())
 }
 
+/// 原版 48 kHz 地图音乐应按源时钟推进，分块、同曲换房和暂停不改变输出。
+#[test]
+fn dungeon_music_rate() -> Result<()> {
+    let mut audio = AudioProcessor::open(root())?;
+    let tag = String::from("M_VILMARK");
+    audio.set_scene(std::slice::from_ref(&tag), 0)?;
+    let music = audio.music.as_mut().unwrap();
+    assert_eq!(music.rate, 48_000);
+    let mut original = Music::new(music.tag.clone(), match &music.tag.kind {
+        Kind::Music(data) => data.clone(),
+        _ => unreachable!(),
+    })?;
+    let mut source = Vec::new();
+    for _ in 0..original.rate {
+        source.push(original.read_frame()?.unwrap());
+    }
+    let gain = f32::from(music_level(100, music.tag.volume_adjust)) / 255. / 32768.;
+    let mut out = vec![[0.; 2]; RATE as usize];
+    for chunk in out.chunks_mut(317) {
+        audio.enter_scene(std::slice::from_ref(&tag), 0, true)?;
+        let music = audio.music.as_mut().unwrap();
+        music.mix(chunk, 0)?;
+        music.mix(chunk, 100)?;
+    }
+    assert!(out.iter().flatten().any(|v| v.abs() > 0.00001));
+    for (i, frame) in out.iter().enumerate() {
+        let pos = i * original.rate as usize;
+        let (index, part) = (pos / RATE as usize, pos % RATE as usize);
+        for (channel, actual) in frame.iter().enumerate() {
+            let a = source[index][channel];
+            let b = source[index + 1][channel];
+            let expected = (a + (b - a) * (part as f32 / RATE as f32)) * gain;
+            assert_eq!(*actual, expected);
+        }
+    }
+    assert!(audio.set_scene(&["unmounted_test_tag".into()], 0).is_err());
+    Ok(())
+}
+
 /// 每首 Ogg 独立解码两秒，覆盖选角曲开头的静音。
 #[test]
 fn mounted_music_and_effects() -> Result<()> {
@@ -1250,8 +1373,13 @@ fn attack_hit_audio() -> Result<()> {
         );
         audio.stop(owner);
     }
-    // XML 已有声明但原包缺样本，以及未登记的调用错误，均不能被静默吞掉。
-    assert!(audio.play("HEXA_BREAK", owner, None).is_err());
+    // BEAD70 的原包缺项仍有 XML 声明，结束请求时不占用声音槽，也不影响后续播放。
+    assert!(matches!(audio.tags["HEXA_BREAK"].kind, Kind::Unavailable));
+    audio.play("HEXA_BREAK", owner, None)?;
+    assert!(audio.voices.is_empty() && audio.pending.is_empty());
+    assert!(samples(&mut audio, RATE as usize)?.iter().flatten().all(|&v| v == 0.));
+    audio.play("SSTAR_DMG", owner, None)?;
+    assert!(samples(&mut audio, RATE as usize)?.iter().flatten().any(|s| s.abs() > 0.001));
     assert!(audio.play("missing", owner, None).is_err());
     Ok(())
 }
@@ -1289,12 +1417,13 @@ fn monster_hit_audio() -> Result<()> {
 fn monster_action_audio() -> Result<()> {
     let assets = Assets::open(root())?;
     let raw = assets.pvf.read("monster/newmonsters/gbl/ladyzealot/action/bloodlink.act")?;
-    let doc = dnf_pvf::action::ActionDocument::parse_for_playback(&raw)?;
+    let doc = dnf_game::action::playback_document(&raw)?;
     let motion = dnf_game::action::Motion::playback(&doc)?;
     let mut audio = AudioProcessor::open(root())?;
     let owner = Group::Object(1, -1);
     assert!(motion.sound_tags().any(|s| s == "RESERCHER_SKILL"));
-    for tag in motion.sound_tags() {
+    // 5E8919 和 5E7C78 分别在附加建立及到期伤害时播放。
+    for tag in motion.sound_tags().chain(["AURA_ICE_SET", "AURA_ICE_DMG"]) {
         audio.play(tag, owner, None)?;
         assert!(samples(&mut audio, RATE as usize)?.iter().flatten().any(|s| s.abs() > 0.001), "{tag}");
         audio.stop(owner);

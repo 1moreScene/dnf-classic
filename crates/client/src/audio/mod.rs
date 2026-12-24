@@ -2,6 +2,8 @@
 mod database;
 mod device;
 mod interaction;
+mod bgm;
+pub(crate) use bgm::CNRDBgmPlayer;
 #[cfg(test)]
 mod tests;
 pub(crate) use device::Output;
@@ -137,10 +139,40 @@ impl AudioRandom {
     }
 }
 
+/// 设备回调与 Vorbis 输入共用双声道线性插值，整数相位跨块保留。
+struct StereoClock {
+    last: [f32; 2],
+    next: [f32; 2],
+    phase: u64,
+}
+
+impl StereoClock {
+    /// 首次采样需要的源帧数由调用方决定，设备可从静音起步，音乐从第一帧起步。
+    fn new(phase: u64) -> Self {
+        Self { last: [0.; 2], next: [0.; 2], phase }
+    }
+
+    /// 每取得一帧源样本就移动插值区间，欠载时不推进。
+    fn push(&mut self, frame: [f32; 2], output_rate: u64) {
+        self.last = self.next;
+        self.next = frame;
+        self.phase -= output_rate;
+    }
+
+    /// 按源与目标的时钟比推进一帧，不累积浮点舍入误差。
+    fn sample(&mut self, input_rate: u64, output_rate: u64) -> [f32; 2] {
+        let t = self.phase as f32 / output_rate as f32;
+        self.phase += input_rate;
+        std::array::from_fn(|c| self.last[c] + (self.next[c] - self.last[c]) * t)
+    }
+}
+
 struct Music {
     tag: Arc<Tag>,
     reader: OggStreamReader<Cursor<MusicBytes>>,
     packet: Vec<i16>,
+    clock: StereoClock,
+    rate: u32,
     index: usize,
 }
 
@@ -156,52 +188,74 @@ impl Music {
     /// 原音乐使用独立流，保留压缩数据并逐包解码，不把整首音乐扩展为常驻 PCM。
     fn new(tag: Arc<Tag>, data: Arc<dnf_pvf::FileBytes>) -> Result<Self> {
         let reader = OggStreamReader::new(Cursor::new(MusicBytes(data)))?;
+        let rate = reader.ident_hdr.audio_sample_rate;
         ensure!(
-            reader.ident_hdr.audio_channels == 2 && reader.ident_hdr.audio_sample_rate == RATE,
+            reader.ident_hdr.audio_channels == 2 && matches!(rate, RATE | 48_000),
             "unexpected music format"
         );
         Ok(Self {
             tag,
             reader,
             packet: vec![],
+            clock: StereoClock::new(2 * u64::from(RATE)),
+            rate,
             index: 0,
         })
     }
 
-    /// 填充立体声，曲尾按当前声明重新打开；拒绝空流无限重试。
+    /// 读取一帧原始立体声，曲尾按当前声明重新打开，拒绝空流无限重试。
+    fn read_frame(&mut self) -> Result<Option<[f32; 2]>> {
+        let mut restarted = false;
+        while self.index >= self.packet.len() {
+            if let Some(packet) = self.reader.read_dec_packet_itl()? {
+                ensure!(
+                    self.reader.ident_hdr.audio_channels == 2
+                        && self.reader.ident_hdr.audio_sample_rate == self.rate
+                        && packet.len().is_multiple_of(2),
+                    "unexpected music packet format"
+                );
+                self.packet = packet;
+                self.index = 0;
+            } else {
+                if self.tag.loop_delay < 0 {
+                    return Ok(None);
+                }
+                ensure!(!restarted, "empty looping music");
+                let Kind::Music(bytes) = &self.tag.kind else {
+                    unreachable!()
+                };
+                self.reader = OggStreamReader::new(Cursor::new(MusicBytes(bytes.clone())))?;
+                restarted = true;
+            }
+        }
+        let frame = std::array::from_fn(|c| f32::from(self.packet[self.index + c]));
+        self.index += 2;
+        Ok(Some(frame))
+    }
+
+    /// 44.1 kHz 直接混音，其他已核实的流按原始采样率推进，暂停期间保持解码位置及相位。
     fn mix(&mut self, out: &mut [[f32; 2]], volume: u8) -> Result<bool> {
         if volume <= 30 {
             return Ok(true);
         }
         let gain = f32::from(music_level(volume, self.tag.volume_adjust)) / 255. / 32768.;
-        let mut restarted = false;
         for frame in out {
-            while self.index >= self.packet.len() {
-                if let Some(packet) = self.reader.read_dec_packet_itl()? {
-                    ensure!(
-                        self.reader.ident_hdr.audio_channels == 2
-                            && self.reader.ident_hdr.audio_sample_rate == RATE
-                            && packet.len().is_multiple_of(2),
-                        "unexpected music packet format"
-                    );
-                    self.packet = packet;
-                    self.index = 0;
-                } else {
-                    if self.tag.loop_delay < 0 {
+            let sample = if self.rate == RATE {
+                let Some(sample) = self.read_frame()? else {
+                    return Ok(false);
+                };
+                sample
+            } else {
+                while self.clock.phase >= u64::from(RATE) {
+                    let Some(sample) = self.read_frame()? else {
                         return Ok(false);
-                    }
-                    ensure!(!restarted, "empty looping music");
-                    let Kind::Music(bytes) = &self.tag.kind else {
-                        unreachable!()
                     };
-                    self.reader = OggStreamReader::new(Cursor::new(MusicBytes(bytes.clone())))?;
-                    restarted = true;
+                    self.clock.push(sample, u64::from(RATE));
                 }
-            }
-            frame[0] += f32::from(self.packet[self.index]) * gain;
-            frame[1] += f32::from(self.packet[self.index + 1]) * gain;
-            self.index += 2;
-            restarted = false;
+                self.clock.sample(u64::from(self.rate), u64::from(RATE))
+            };
+            frame[0] += sample[0] * gain;
+            frame[1] += sample[1] * gain;
         }
         Ok(true)
     }
@@ -306,7 +360,11 @@ impl AudioProcessor {
     /// 584930 按顺序重新分派地图组。MAP 没有 [sound] 时只回收旧组，退出到空界面才停音乐。
     fn enter_scene(&mut self, tags: &[String], listener: i32, in_map: bool) -> Result<()> {
         for tag in tags {
-            ensure!(self.tags.contains_key(tag), "unmounted scene audio {tag}");
+            // 与 play 共用原 XML 未声明的查表失败分支，已声明但漏包仍须报错。
+            ensure!(
+                self.tags.contains_key(tag) || self.undefined.contains(tag),
+                "unmounted scene audio {tag}"
+            );
         }
         self.listener = listener;
         self.retain_groups(Group::is_interface);
@@ -318,6 +376,14 @@ impl AudioProcessor {
         }
         self.stage = tags.to_vec();
         Ok(())
+    }
+
+    /// 584930同图更换BGM优先级只回收原场景组，角色和物件的正在播放及延迟声音继续存在。
+    fn change_bgm(&mut self,tags:&[String],listener:i32)->Result<()> {
+        for tag in tags {ensure!(self.tags.contains_key(tag)||self.undefined.contains(tag),"unmounted scene audio {tag}");}
+        self.listener=listener;self.retain_groups(|group|!matches!(group,Group::Map(_)));
+        for (i,tag) in tags.iter().enumerate(){self.play(tag,Group::Map(i),None)?;}
+        self.stage=tags.to_vec();Ok(())
     }
 
     /// 同时用于窗口线程转交的命令和离线采样。
@@ -384,6 +450,7 @@ impl AudioProcessor {
     fn start(&mut self, r: Request, depth: usize) -> Result<()> {
         ensure!(depth < self.tags.len(), "recursive audio tag");
         match &r.tag.kind {
+            Kind::Unavailable=>{},
             Kind::Music(data) => {
                 // BEBA60 重新分派 RANDOM 的子项，直到 BE9080 才用实际文件判断是否需要换流。
                 if !self.music.as_ref().is_some_and(

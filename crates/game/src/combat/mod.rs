@@ -3,6 +3,9 @@ pub mod attack_power;
 pub mod character_damage;
 pub mod character_hit;
 pub(crate) mod target_kind;
+pub use target_kind::{
+    is_boss, is_champion, is_common_champion, is_mob_champion, is_super_champion, named_monster,
+};
 pub mod critical;
 pub mod damage;
 pub mod damage_number;
@@ -16,6 +19,7 @@ pub mod hit_effect;
 pub mod hit_history;
 pub mod hit_reaction;
 pub mod hit_receive;
+pub mod targeting;
 pub mod independent;
 pub mod mp;
 pub mod offense;

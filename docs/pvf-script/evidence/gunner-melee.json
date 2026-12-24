@@ -1,0 +1,7933 @@
+{
+  "exe_sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "pvf_sha256": "5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230",
+  "scope": "普通形态原状态19/23/28：两性回旋、瞬踢、起身回旋8、移动35和三重控制32的输入/阶段/独立弹/残影生产及绘制链。TwinGun52/54与VeiledCut94未在这14个APC资料中学习，不以普通形态验证代替这些分支。",
+  "ranges": {
+    "input": {
+      "start": "7218DF",
+      "end": "7219CD",
+      "sha256": "53be2b91ab15b63b20d7e6cb8d363883c8171a88df3c32d229d9faec9eb455e9"
+    },
+    "entry": {
+      "start": "70E6B3",
+      "end": "70EABD",
+      "sha256": "69cf9eef711568603a4930a75fed2f586e406cb936a6e5cebdff34fc25a421f7"
+    },
+    "exit": {
+      "start": "70BDEF",
+      "end": "70BE35",
+      "sha256": "7d4844b3ba6ed35429cdbe0c571b7dea5df513bc3b4fc5f4917e0b3074a879b4"
+    },
+    "cancel": {
+      "start": "6FD550",
+      "end": "6FD721",
+      "sha256": "2a0b93f1a6961c565c16d509d4f8aba6673d7d9e741524ccc308a173edd345f6"
+    },
+    "hit_info_scale": {
+      "start": "8A2A13",
+      "end": "8A2A49",
+      "sha256": "960cecb149f64983a4ef74c9f68b55d76b2bf424a5f002be12be6327324b90fe"
+    },
+    "hit": {
+      "start": "4FAF50",
+      "end": "4FB384",
+      "sha256": "1f00ddf921f42a72947f514853f9049329106ceddd9b40c7d50ee6fc034c7d2a"
+    },
+    "windmill_entry": {
+      "start": "70D2B3",
+      "end": "70D7B0",
+      "sha256": "ed49158b8c2aa030e0c31fb792494778c664ac130625be2301ac268ea4922326"
+    },
+    "windmill_phases": {
+      "start": "71C9EA",
+      "end": "71CC3E",
+      "sha256": "c40381b5e0ae42a07714209e764e25176307f70812c9d76c9b39ca1ae67a0dc9"
+    },
+    "availability": {
+      "start": "702420",
+      "end": "702D00",
+      "sha256": "a52b5d31fa8db0f1db49f4569f5afded9b1b18f33ac265520f1775427d5e8c2a"
+    },
+    "afterimage_configuration": {
+      "start": "5B9FC0",
+      "end": "5BA120",
+      "sha256": "717b8aa4a1d65df5836fe5b2ea14e9164ffebc055419696bc5d6a483c0169764"
+    },
+    "windmill_hit_window": {
+      "start": "70A43D",
+      "end": "70A4B2",
+      "sha256": "cc2005ee9173955ea58b415ac5f28636d31db0be5a86fca086ae588fc95d9176"
+    },
+    "windmill_recovery_arm": {
+      "start": "71773F",
+      "end": "7177CF",
+      "sha256": "2d282282dafea362d2fc5686013b235bda73cbeb89522dc610f7bcce85f31e04"
+    },
+    "windmill_window_update": {
+      "start": "721394",
+      "end": "721493",
+      "sha256": "633ec495f3c323a2715f6fc41def98342200f188aa3b43d96cb2e6f34b430403"
+    },
+    "recover_gate": {
+      "start": "7A6B50",
+      "end": "7A6B8A",
+      "sha256": "531e5eba3bd3cd95d311c292dd639ff0af7097153279b5d59021b3a5d7b85bfa"
+    },
+    "afterimage_consumers": {
+      "start": "5BA120",
+      "end": "5BA9B0",
+      "sha256": "2f3ff7e20b5c7098919a4ad469590ec5657131dd398654b3827f3efde7e1366d"
+    },
+    "afterimage_constructor": {
+      "start": "663070",
+      "end": "663140",
+      "sha256": "005ea002dca78ecad0020d26f09174dec847a4e5a39479eb373cc7c4fb635b09"
+    },
+    "triple_lift_damage": {
+      "start": "677794",
+      "end": "677906",
+      "sha256": "946ec814ddb3c4f38be96e5fa35c7ea55c4fe6727be428a392781e57b6a6f45a"
+    },
+    "triple_lift_entry": {
+      "start": "7162AB",
+      "end": "7162F4",
+      "sha256": "559c0eb1df44a74ec9b93e8f2bdcd7be3c8d885fe50a6572eda7b2b87afdb8b1"
+    },
+    "triple_lift_draw": {
+      "start": "7171A5",
+      "end": "7171DB",
+      "sha256": "67e8306cbcedbf10211a823f3ec11c8041a5e2e3ebe4cf41cc3b46fb2f48f4f9"
+    },
+    "triple_lift_input": {
+      "start": "721FA1",
+      "end": "72207E",
+      "sha256": "50c062753d670b3880b1a2407ed10d4da20e419293eb722c8d9475438650b414"
+    },
+    "afterimage_recursive_draw": {
+      "start": "AD8BD0",
+      "end": "AD8D85",
+      "sha256": "157928b003ba30e6d7e1b67f752cc842f617de57c9838c307d74eedbafa0f3cc"
+    }
+  },
+  "scripts": {
+    "skill/gunner/fastknee.skl": "4cebdb7d893b3b220835a747e822a09e872defe56dcb6b29225f00881d22a824",
+    "skill/atgunner/fastknee.skl": "928ec277a50f1622cf8b477cd1d34b648de1171aff7a27516972a7f1d2d98c61",
+    "character/gunner/attackinfo/fastknee.atk": "93def512bc5e0b059a385e26bdde55f2c0f5e944c03236b3589802c609c9e638",
+    "character/gunner/atattackinfo/fastknee.atk": "93def512bc5e0b059a385e26bdde55f2c0f5e944c03236b3589802c609c9e638",
+    "character/gunner/effect/animation/fastknee.ani": "16f368326c715dab463da78ef9f8849aa3b1ec29967602b259c3754a827be2ab",
+    "character/gunner/effect/animation/atfastknee.ani": "6580de954c01ebe2a2d5cf048a00f0cde3cccf2b7941b32cb54a0176a0dd953a",
+    "skill/gunner/windmill.skl": "89fbcf80476cebd53b9d1bbee514dd8695e6ca50d73e27e976883f066d1e33eb",
+    "skill/atgunner/windmill.skl": "93ce2eafb4b7761a80553fbe3cd39df5713e9794814cfe92b1267498ae79ec13",
+    "skill/gunner/airraid.skl": "50ad650cdc9d3bd931cf40956d74e2cfec237c11292c9041bde89e802cb95e91",
+    "skill/atgunner/airraid.skl": "43c8d815b3783eae83db7823b685e7f5d3daafdc9a44cd41c5724cd62633f2d0",
+    "skill/gunner/risingwindmill.skl": "ec8de3795a0d4bffea4571b04aa50da9df2d9808e78899872696f9653b7beaca",
+    "skill/atgunner/risingwindmill.skl": "79e9a53f2a7c25218225199ce8cc20444d69ce8a41d711c270bb22865d4785c1",
+    "skill/atgunner/tripleclutch.skl": "db777bda9bd5c33532b392ac29d518a14c3f2ceed69a46e571923e81b5c99331",
+    "skill/atgunner/liftshot.skl": "ac37d484a7cfda1a757e097c51597223287b1bf73a432f816fdede4527dd91c0"
+  },
+  "parameters": [
+    {
+      "female": false,
+      "level": 1,
+      "values": [
+        310,
+        0,
+        120,
+        15,
+        1500,
+        90,
+        140
+      ],
+      "columns": [
+        [
+          "4D9B00",
+          6
+        ],
+        [
+          "4D9B00",
+          0
+        ],
+        [
+          "562690",
+          2
+        ],
+        [
+          "562690",
+          3
+        ],
+        [
+          "562690",
+          4
+        ],
+        [
+          "562690",
+          5
+        ],
+        [
+          "562690",
+          1
+        ]
+      ],
+      "damage_bonus": 40,
+      "damage": 221.0,
+      "probability": 12.0,
+      "status_level": 15,
+      "duration": 1500,
+      "hit_scale": 0.8999999761581421,
+      "speeds": [
+        [
+          3,
+          3,
+          1000,
+          1000,
+          1.0,
+          1.0
+        ]
+      ],
+      "sounds": [
+        "MACH_SWING"
+      ]
+    },
+    {
+      "female": true,
+      "level": 1,
+      "values": [
+        310,
+        0,
+        120,
+        15,
+        1500,
+        90,
+        140
+      ],
+      "columns": [
+        [
+          "4D9B00",
+          6
+        ],
+        [
+          "4D9B00",
+          0
+        ],
+        [
+          "562690",
+          2
+        ],
+        [
+          "562690",
+          3
+        ],
+        [
+          "562690",
+          4
+        ],
+        [
+          "562690",
+          5
+        ],
+        [
+          "562690",
+          1
+        ]
+      ],
+      "damage_bonus": 40,
+      "damage": 221.0,
+      "probability": 12.0,
+      "status_level": 15,
+      "duration": 1500,
+      "hit_scale": 0.8999999761581421,
+      "speeds": [
+        [
+          3,
+          3,
+          1000,
+          1000,
+          1.0,
+          1.0
+        ]
+      ],
+      "sounds": [
+        "MACH_SWING"
+      ]
+    },
+    {
+      "female": false,
+      "level": 11,
+      "values": [
+        912,
+        21,
+        188,
+        35,
+        2026,
+        100,
+        214
+      ],
+      "columns": [
+        [
+          "4D9B00",
+          6
+        ],
+        [
+          "4D9B00",
+          0
+        ],
+        [
+          "562690",
+          2
+        ],
+        [
+          "562690",
+          3
+        ],
+        [
+          "562690",
+          4
+        ],
+        [
+          "562690",
+          5
+        ],
+        [
+          "562690",
+          1
+        ]
+      ],
+      "damage_bonus": 114,
+      "damage": 426.0,
+      "probability": 18.80000114440918,
+      "status_level": 35,
+      "duration": 2026,
+      "hit_scale": 1.0,
+      "speeds": [
+        [
+          3,
+          3,
+          1000,
+          1000,
+          1.2100000381469727,
+          1.2100000381469727
+        ]
+      ],
+      "sounds": [
+        "MACH_SWING"
+      ]
+    },
+    {
+      "female": true,
+      "level": 11,
+      "values": [
+        912,
+        21,
+        188,
+        35,
+        2026,
+        100,
+        214
+      ],
+      "columns": [
+        [
+          "4D9B00",
+          6
+        ],
+        [
+          "4D9B00",
+          0
+        ],
+        [
+          "562690",
+          2
+        ],
+        [
+          "562690",
+          3
+        ],
+        [
+          "562690",
+          4
+        ],
+        [
+          "562690",
+          5
+        ],
+        [
+          "562690",
+          1
+        ]
+      ],
+      "damage_bonus": 114,
+      "damage": 426.0,
+      "probability": 18.80000114440918,
+      "status_level": 35,
+      "duration": 2026,
+      "hit_scale": 1.0,
+      "speeds": [
+        [
+          3,
+          3,
+          1000,
+          1000,
+          1.2100000381469727,
+          1.2100000381469727
+        ]
+      ],
+      "sounds": [
+        "MACH_SWING"
+      ]
+    },
+    {
+      "female": false,
+      "level": 24,
+      "values": [
+        2149,
+        48,
+        277,
+        61,
+        2711,
+        114,
+        309
+      ],
+      "columns": [
+        [
+          "4D9B00",
+          6
+        ],
+        [
+          "4D9B00",
+          0
+        ],
+        [
+          "562690",
+          2
+        ],
+        [
+          "562690",
+          3
+        ],
+        [
+          "562690",
+          4
+        ],
+        [
+          "562690",
+          5
+        ],
+        [
+          "562690",
+          1
+        ]
+      ],
+      "damage_bonus": 209,
+      "damage": 695.0,
+      "probability": 27.700000762939453,
+      "status_level": 61,
+      "duration": 2711,
+      "hit_scale": 1.1399999856948853,
+      "speeds": [
+        [
+          3,
+          3,
+          1000,
+          1000,
+          1.4800000190734863,
+          1.4800000190734863
+        ]
+      ],
+      "sounds": [
+        "MACH_SWING"
+      ]
+    },
+    {
+      "female": true,
+      "level": 24,
+      "values": [
+        2149,
+        48,
+        277,
+        61,
+        2711,
+        114,
+        309
+      ],
+      "columns": [
+        [
+          "4D9B00",
+          6
+        ],
+        [
+          "4D9B00",
+          0
+        ],
+        [
+          "562690",
+          2
+        ],
+        [
+          "562690",
+          3
+        ],
+        [
+          "562690",
+          4
+        ],
+        [
+          "562690",
+          5
+        ],
+        [
+          "562690",
+          1
+        ]
+      ],
+      "damage_bonus": 209,
+      "damage": 695.0,
+      "probability": 27.700000762939453,
+      "status_level": 61,
+      "duration": 2711,
+      "hit_scale": 1.1399999856948853,
+      "speeds": [
+        [
+          3,
+          3,
+          1000,
+          1000,
+          1.4800000190734863,
+          1.4800000190734863
+        ]
+      ],
+      "sounds": [
+        "MACH_SWING"
+      ]
+    }
+  ],
+  "triple_parameters": [
+    {
+      "female": false,
+      "level": 1,
+      "values": [
+        310,
+        0,
+        120,
+        15,
+        1500,
+        90,
+        140
+      ],
+      "columns": [
+        [
+          "4D9B00",
+          6
+        ],
+        [
+          "4D9B00",
+          0
+        ],
+        [
+          "562690",
+          0
+        ],
+        [
+          "562690",
+          2
+        ],
+        [
+          "562690",
+          3
+        ],
+        [
+          "562690",
+          4
+        ],
+        [
+          "562690",
+          5
+        ],
+        [
+          "562690",
+          1
+        ]
+      ],
+      "damage_bonus": 54,
+      "damage": 221.0,
+      "probability": 12.0,
+      "status_level": 15,
+      "duration": 1500,
+      "hit_scale": 0.8999999761581421,
+      "speeds": [
+        [
+          3,
+          3,
+          1000,
+          1000,
+          1.0,
+          1.0
+        ]
+      ],
+      "sounds": [
+        "MACH_SWING"
+      ],
+      "additional": 10
+    },
+    {
+      "female": true,
+      "level": 1,
+      "values": [
+        310,
+        0,
+        120,
+        15,
+        1500,
+        90,
+        140
+      ],
+      "columns": [
+        [
+          "4D9B00",
+          6
+        ],
+        [
+          "4D9B00",
+          0
+        ],
+        [
+          "562690",
+          0
+        ],
+        [
+          "562690",
+          2
+        ],
+        [
+          "562690",
+          3
+        ],
+        [
+          "562690",
+          4
+        ],
+        [
+          "562690",
+          5
+        ],
+        [
+          "562690",
+          1
+        ]
+      ],
+      "damage_bonus": 54,
+      "damage": 221.0,
+      "probability": 12.0,
+      "status_level": 15,
+      "duration": 1500,
+      "hit_scale": 0.8999999761581421,
+      "speeds": [
+        [
+          3,
+          3,
+          1000,
+          1000,
+          1.0,
+          1.0
+        ]
+      ],
+      "sounds": [
+        "MACH_SWING"
+      ],
+      "additional": 10
+    },
+    {
+      "female": false,
+      "level": 11,
+      "values": [
+        912,
+        21,
+        188,
+        35,
+        2026,
+        100,
+        214
+      ],
+      "columns": [
+        [
+          "4D9B00",
+          6
+        ],
+        [
+          "4D9B00",
+          0
+        ],
+        [
+          "562690",
+          0
+        ],
+        [
+          "562690",
+          2
+        ],
+        [
+          "562690",
+          3
+        ],
+        [
+          "562690",
+          4
+        ],
+        [
+          "562690",
+          5
+        ],
+        [
+          "562690",
+          1
+        ]
+      ],
+      "damage_bonus": 135,
+      "damage": 426.0,
+      "probability": 18.80000114440918,
+      "status_level": 35,
+      "duration": 2026,
+      "hit_scale": 1.0,
+      "speeds": [
+        [
+          3,
+          3,
+          1000,
+          1000,
+          1.2100000381469727,
+          1.2100000381469727
+        ]
+      ],
+      "sounds": [
+        "MACH_SWING"
+      ],
+      "additional": 10
+    },
+    {
+      "female": true,
+      "level": 11,
+      "values": [
+        912,
+        21,
+        188,
+        35,
+        2026,
+        100,
+        214
+      ],
+      "columns": [
+        [
+          "4D9B00",
+          6
+        ],
+        [
+          "4D9B00",
+          0
+        ],
+        [
+          "562690",
+          0
+        ],
+        [
+          "562690",
+          2
+        ],
+        [
+          "562690",
+          3
+        ],
+        [
+          "562690",
+          4
+        ],
+        [
+          "562690",
+          5
+        ],
+        [
+          "562690",
+          1
+        ]
+      ],
+      "damage_bonus": 135,
+      "damage": 426.0,
+      "probability": 18.80000114440918,
+      "status_level": 35,
+      "duration": 2026,
+      "hit_scale": 1.0,
+      "speeds": [
+        [
+          3,
+          3,
+          1000,
+          1000,
+          1.2100000381469727,
+          1.2100000381469727
+        ]
+      ],
+      "sounds": [
+        "MACH_SWING"
+      ],
+      "additional": 10
+    },
+    {
+      "female": false,
+      "level": 24,
+      "values": [
+        2149,
+        48,
+        277,
+        61,
+        2711,
+        114,
+        309
+      ],
+      "columns": [
+        [
+          "4D9B00",
+          6
+        ],
+        [
+          "4D9B00",
+          0
+        ],
+        [
+          "562690",
+          0
+        ],
+        [
+          "562690",
+          2
+        ],
+        [
+          "562690",
+          3
+        ],
+        [
+          "562690",
+          4
+        ],
+        [
+          "562690",
+          5
+        ],
+        [
+          "562690",
+          1
+        ]
+      ],
+      "damage_bonus": 239,
+      "damage": 695.0,
+      "probability": 27.700000762939453,
+      "status_level": 61,
+      "duration": 2711,
+      "hit_scale": 1.1399999856948853,
+      "speeds": [
+        [
+          3,
+          3,
+          1000,
+          1000,
+          1.4800000190734863,
+          1.4800000190734863
+        ]
+      ],
+      "sounds": [
+        "MACH_SWING"
+      ],
+      "additional": 10
+    },
+    {
+      "female": true,
+      "level": 24,
+      "values": [
+        2149,
+        48,
+        277,
+        61,
+        2711,
+        114,
+        309
+      ],
+      "columns": [
+        [
+          "4D9B00",
+          6
+        ],
+        [
+          "4D9B00",
+          0
+        ],
+        [
+          "562690",
+          0
+        ],
+        [
+          "562690",
+          2
+        ],
+        [
+          "562690",
+          3
+        ],
+        [
+          "562690",
+          4
+        ],
+        [
+          "562690",
+          5
+        ],
+        [
+          "562690",
+          1
+        ]
+      ],
+      "damage_bonus": 239,
+      "damage": 695.0,
+      "probability": 27.700000762939453,
+      "status_level": 61,
+      "duration": 2711,
+      "hit_scale": 1.1399999856948853,
+      "speeds": [
+        [
+          3,
+          3,
+          1000,
+          1000,
+          1.4800000190734863,
+          1.4800000190734863
+        ]
+      ],
+      "sounds": [
+        "MACH_SWING"
+      ],
+      "additional": 10
+    }
+  ],
+  "inputs": [
+    {
+      "state": 0,
+      "transformed": false,
+      "matched": false,
+      "accepted": false,
+      "ended": false,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 0,
+      "transformed": false,
+      "matched": false,
+      "accepted": false,
+      "ended": true,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 0,
+      "transformed": false,
+      "matched": false,
+      "accepted": true,
+      "ended": false,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 0,
+      "transformed": false,
+      "matched": false,
+      "accepted": true,
+      "ended": true,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 0,
+      "transformed": false,
+      "matched": true,
+      "accepted": false,
+      "ended": false,
+      "uses": [
+        [
+          7,
+          1,
+          1,
+          1
+        ]
+      ],
+      "requests": []
+    },
+    {
+      "state": 0,
+      "transformed": false,
+      "matched": true,
+      "accepted": false,
+      "ended": true,
+      "uses": [
+        [
+          7,
+          1,
+          1,
+          1
+        ]
+      ],
+      "requests": []
+    },
+    {
+      "state": 0,
+      "transformed": false,
+      "matched": true,
+      "accepted": true,
+      "ended": false,
+      "uses": [
+        [
+          7,
+          1,
+          1,
+          1
+        ]
+      ],
+      "requests": [
+        [
+          23,
+          0,
+          1,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "state": 0,
+      "transformed": false,
+      "matched": true,
+      "accepted": true,
+      "ended": true,
+      "uses": [
+        [
+          7,
+          1,
+          1,
+          1
+        ]
+      ],
+      "requests": [
+        [
+          23,
+          0,
+          1,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "state": 0,
+      "transformed": true,
+      "matched": false,
+      "accepted": false,
+      "ended": false,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 0,
+      "transformed": true,
+      "matched": false,
+      "accepted": false,
+      "ended": true,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 0,
+      "transformed": true,
+      "matched": false,
+      "accepted": true,
+      "ended": false,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 0,
+      "transformed": true,
+      "matched": false,
+      "accepted": true,
+      "ended": true,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 0,
+      "transformed": true,
+      "matched": true,
+      "accepted": false,
+      "ended": false,
+      "uses": [
+        [
+          7,
+          1,
+          0,
+          0
+        ]
+      ],
+      "requests": []
+    },
+    {
+      "state": 0,
+      "transformed": true,
+      "matched": true,
+      "accepted": false,
+      "ended": true,
+      "uses": [
+        [
+          7,
+          1,
+          0,
+          0
+        ]
+      ],
+      "requests": []
+    },
+    {
+      "state": 0,
+      "transformed": true,
+      "matched": true,
+      "accepted": true,
+      "ended": false,
+      "uses": [
+        [
+          7,
+          1,
+          0,
+          0
+        ]
+      ],
+      "requests": [
+        [
+          54,
+          0,
+          1,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "state": 0,
+      "transformed": true,
+      "matched": true,
+      "accepted": true,
+      "ended": true,
+      "uses": [
+        [
+          7,
+          1,
+          0,
+          0
+        ]
+      ],
+      "requests": [
+        [
+          54,
+          0,
+          1,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "state": 3,
+      "transformed": false,
+      "matched": false,
+      "accepted": false,
+      "ended": false,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 3,
+      "transformed": false,
+      "matched": false,
+      "accepted": false,
+      "ended": true,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 3,
+      "transformed": false,
+      "matched": false,
+      "accepted": true,
+      "ended": false,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 3,
+      "transformed": false,
+      "matched": false,
+      "accepted": true,
+      "ended": true,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 3,
+      "transformed": false,
+      "matched": true,
+      "accepted": false,
+      "ended": false,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 3,
+      "transformed": false,
+      "matched": true,
+      "accepted": false,
+      "ended": true,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 3,
+      "transformed": false,
+      "matched": true,
+      "accepted": true,
+      "ended": false,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 3,
+      "transformed": false,
+      "matched": true,
+      "accepted": true,
+      "ended": true,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 3,
+      "transformed": true,
+      "matched": false,
+      "accepted": false,
+      "ended": false,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 3,
+      "transformed": true,
+      "matched": false,
+      "accepted": false,
+      "ended": true,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 3,
+      "transformed": true,
+      "matched": false,
+      "accepted": true,
+      "ended": false,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 3,
+      "transformed": true,
+      "matched": false,
+      "accepted": true,
+      "ended": true,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 3,
+      "transformed": true,
+      "matched": true,
+      "accepted": false,
+      "ended": false,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 3,
+      "transformed": true,
+      "matched": true,
+      "accepted": false,
+      "ended": true,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 3,
+      "transformed": true,
+      "matched": true,
+      "accepted": true,
+      "ended": false,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 3,
+      "transformed": true,
+      "matched": true,
+      "accepted": true,
+      "ended": true,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 4,
+      "transformed": false,
+      "matched": false,
+      "accepted": false,
+      "ended": false,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 4,
+      "transformed": false,
+      "matched": false,
+      "accepted": false,
+      "ended": true,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 4,
+      "transformed": false,
+      "matched": false,
+      "accepted": true,
+      "ended": false,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 4,
+      "transformed": false,
+      "matched": false,
+      "accepted": true,
+      "ended": true,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 4,
+      "transformed": false,
+      "matched": true,
+      "accepted": false,
+      "ended": false,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 4,
+      "transformed": false,
+      "matched": true,
+      "accepted": false,
+      "ended": true,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 4,
+      "transformed": false,
+      "matched": true,
+      "accepted": true,
+      "ended": false,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 4,
+      "transformed": false,
+      "matched": true,
+      "accepted": true,
+      "ended": true,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 4,
+      "transformed": true,
+      "matched": false,
+      "accepted": false,
+      "ended": false,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 4,
+      "transformed": true,
+      "matched": false,
+      "accepted": false,
+      "ended": true,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 4,
+      "transformed": true,
+      "matched": false,
+      "accepted": true,
+      "ended": false,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 4,
+      "transformed": true,
+      "matched": false,
+      "accepted": true,
+      "ended": true,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 4,
+      "transformed": true,
+      "matched": true,
+      "accepted": false,
+      "ended": false,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 4,
+      "transformed": true,
+      "matched": true,
+      "accepted": false,
+      "ended": true,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 4,
+      "transformed": true,
+      "matched": true,
+      "accepted": true,
+      "ended": false,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 4,
+      "transformed": true,
+      "matched": true,
+      "accepted": true,
+      "ended": true,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 6,
+      "transformed": false,
+      "matched": false,
+      "accepted": false,
+      "ended": false,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 6,
+      "transformed": false,
+      "matched": false,
+      "accepted": false,
+      "ended": true,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 6,
+      "transformed": false,
+      "matched": false,
+      "accepted": true,
+      "ended": false,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 6,
+      "transformed": false,
+      "matched": false,
+      "accepted": true,
+      "ended": true,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 6,
+      "transformed": false,
+      "matched": true,
+      "accepted": false,
+      "ended": false,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 6,
+      "transformed": false,
+      "matched": true,
+      "accepted": false,
+      "ended": true,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 6,
+      "transformed": false,
+      "matched": true,
+      "accepted": true,
+      "ended": false,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 6,
+      "transformed": false,
+      "matched": true,
+      "accepted": true,
+      "ended": true,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 6,
+      "transformed": true,
+      "matched": false,
+      "accepted": false,
+      "ended": false,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 6,
+      "transformed": true,
+      "matched": false,
+      "accepted": false,
+      "ended": true,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 6,
+      "transformed": true,
+      "matched": false,
+      "accepted": true,
+      "ended": false,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 6,
+      "transformed": true,
+      "matched": false,
+      "accepted": true,
+      "ended": true,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 6,
+      "transformed": true,
+      "matched": true,
+      "accepted": false,
+      "ended": false,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 6,
+      "transformed": true,
+      "matched": true,
+      "accepted": false,
+      "ended": true,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 6,
+      "transformed": true,
+      "matched": true,
+      "accepted": true,
+      "ended": false,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 6,
+      "transformed": true,
+      "matched": true,
+      "accepted": true,
+      "ended": true,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 8,
+      "transformed": false,
+      "matched": false,
+      "accepted": false,
+      "ended": false,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 8,
+      "transformed": false,
+      "matched": false,
+      "accepted": false,
+      "ended": true,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 8,
+      "transformed": false,
+      "matched": false,
+      "accepted": true,
+      "ended": false,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 8,
+      "transformed": false,
+      "matched": false,
+      "accepted": true,
+      "ended": true,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 8,
+      "transformed": false,
+      "matched": true,
+      "accepted": false,
+      "ended": false,
+      "uses": [
+        [
+          7,
+          1,
+          1,
+          1
+        ]
+      ],
+      "requests": []
+    },
+    {
+      "state": 8,
+      "transformed": false,
+      "matched": true,
+      "accepted": false,
+      "ended": true,
+      "uses": [
+        [
+          7,
+          1,
+          1,
+          1
+        ]
+      ],
+      "requests": []
+    },
+    {
+      "state": 8,
+      "transformed": false,
+      "matched": true,
+      "accepted": true,
+      "ended": false,
+      "uses": [
+        [
+          7,
+          1,
+          1,
+          1
+        ]
+      ],
+      "requests": [
+        [
+          23,
+          0,
+          1,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "state": 8,
+      "transformed": false,
+      "matched": true,
+      "accepted": true,
+      "ended": true,
+      "uses": [
+        [
+          7,
+          1,
+          1,
+          1
+        ]
+      ],
+      "requests": [
+        [
+          23,
+          0,
+          1,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "state": 8,
+      "transformed": true,
+      "matched": false,
+      "accepted": false,
+      "ended": false,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 8,
+      "transformed": true,
+      "matched": false,
+      "accepted": false,
+      "ended": true,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 8,
+      "transformed": true,
+      "matched": false,
+      "accepted": true,
+      "ended": false,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 8,
+      "transformed": true,
+      "matched": false,
+      "accepted": true,
+      "ended": true,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 8,
+      "transformed": true,
+      "matched": true,
+      "accepted": false,
+      "ended": false,
+      "uses": [
+        [
+          7,
+          1,
+          0,
+          0
+        ]
+      ],
+      "requests": []
+    },
+    {
+      "state": 8,
+      "transformed": true,
+      "matched": true,
+      "accepted": false,
+      "ended": true,
+      "uses": [
+        [
+          7,
+          1,
+          0,
+          0
+        ]
+      ],
+      "requests": []
+    },
+    {
+      "state": 8,
+      "transformed": true,
+      "matched": true,
+      "accepted": true,
+      "ended": false,
+      "uses": [
+        [
+          7,
+          1,
+          0,
+          0
+        ]
+      ],
+      "requests": [
+        [
+          54,
+          0,
+          1,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "state": 8,
+      "transformed": true,
+      "matched": true,
+      "accepted": true,
+      "ended": true,
+      "uses": [
+        [
+          7,
+          1,
+          0,
+          0
+        ]
+      ],
+      "requests": [
+        [
+          54,
+          0,
+          1,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "state": 11,
+      "transformed": false,
+      "matched": false,
+      "accepted": false,
+      "ended": false,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 11,
+      "transformed": false,
+      "matched": false,
+      "accepted": false,
+      "ended": true,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 11,
+      "transformed": false,
+      "matched": false,
+      "accepted": true,
+      "ended": false,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 11,
+      "transformed": false,
+      "matched": false,
+      "accepted": true,
+      "ended": true,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 11,
+      "transformed": false,
+      "matched": true,
+      "accepted": false,
+      "ended": false,
+      "uses": [
+        [
+          7,
+          1,
+          1,
+          1
+        ]
+      ],
+      "requests": []
+    },
+    {
+      "state": 11,
+      "transformed": false,
+      "matched": true,
+      "accepted": false,
+      "ended": true,
+      "uses": [
+        [
+          7,
+          1,
+          1,
+          1
+        ]
+      ],
+      "requests": []
+    },
+    {
+      "state": 11,
+      "transformed": false,
+      "matched": true,
+      "accepted": true,
+      "ended": false,
+      "uses": [
+        [
+          7,
+          1,
+          1,
+          1
+        ]
+      ],
+      "requests": [
+        [
+          23,
+          0,
+          1,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "state": 11,
+      "transformed": false,
+      "matched": true,
+      "accepted": true,
+      "ended": true,
+      "uses": [
+        [
+          7,
+          1,
+          1,
+          1
+        ]
+      ],
+      "requests": [
+        [
+          23,
+          0,
+          1,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "state": 11,
+      "transformed": true,
+      "matched": false,
+      "accepted": false,
+      "ended": false,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 11,
+      "transformed": true,
+      "matched": false,
+      "accepted": false,
+      "ended": true,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 11,
+      "transformed": true,
+      "matched": false,
+      "accepted": true,
+      "ended": false,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 11,
+      "transformed": true,
+      "matched": false,
+      "accepted": true,
+      "ended": true,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 11,
+      "transformed": true,
+      "matched": true,
+      "accepted": false,
+      "ended": false,
+      "uses": [
+        [
+          7,
+          1,
+          0,
+          0
+        ]
+      ],
+      "requests": []
+    },
+    {
+      "state": 11,
+      "transformed": true,
+      "matched": true,
+      "accepted": false,
+      "ended": true,
+      "uses": [
+        [
+          7,
+          1,
+          0,
+          0
+        ]
+      ],
+      "requests": []
+    },
+    {
+      "state": 11,
+      "transformed": true,
+      "matched": true,
+      "accepted": true,
+      "ended": false,
+      "uses": [
+        [
+          7,
+          1,
+          0,
+          0
+        ]
+      ],
+      "requests": [
+        [
+          54,
+          0,
+          1,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "state": 11,
+      "transformed": true,
+      "matched": true,
+      "accepted": true,
+      "ended": true,
+      "uses": [
+        [
+          7,
+          1,
+          0,
+          0
+        ]
+      ],
+      "requests": [
+        [
+          54,
+          0,
+          1,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "state": 19,
+      "transformed": false,
+      "matched": false,
+      "accepted": false,
+      "ended": false,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 19,
+      "transformed": false,
+      "matched": false,
+      "accepted": false,
+      "ended": true,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 19,
+      "transformed": false,
+      "matched": false,
+      "accepted": true,
+      "ended": false,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 19,
+      "transformed": false,
+      "matched": false,
+      "accepted": true,
+      "ended": true,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 19,
+      "transformed": false,
+      "matched": true,
+      "accepted": false,
+      "ended": false,
+      "uses": [
+        [
+          7,
+          1,
+          1,
+          1
+        ]
+      ],
+      "requests": []
+    },
+    {
+      "state": 19,
+      "transformed": false,
+      "matched": true,
+      "accepted": false,
+      "ended": true,
+      "uses": [
+        [
+          7,
+          1,
+          1,
+          1
+        ]
+      ],
+      "requests": []
+    },
+    {
+      "state": 19,
+      "transformed": false,
+      "matched": true,
+      "accepted": true,
+      "ended": false,
+      "uses": [
+        [
+          7,
+          1,
+          1,
+          1
+        ]
+      ],
+      "requests": [
+        [
+          23,
+          0,
+          1,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "state": 19,
+      "transformed": false,
+      "matched": true,
+      "accepted": true,
+      "ended": true,
+      "uses": [
+        [
+          7,
+          1,
+          1,
+          1
+        ]
+      ],
+      "requests": [
+        [
+          23,
+          0,
+          1,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "state": 19,
+      "transformed": true,
+      "matched": false,
+      "accepted": false,
+      "ended": false,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 19,
+      "transformed": true,
+      "matched": false,
+      "accepted": false,
+      "ended": true,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 19,
+      "transformed": true,
+      "matched": false,
+      "accepted": true,
+      "ended": false,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 19,
+      "transformed": true,
+      "matched": false,
+      "accepted": true,
+      "ended": true,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 19,
+      "transformed": true,
+      "matched": true,
+      "accepted": false,
+      "ended": false,
+      "uses": [
+        [
+          7,
+          1,
+          0,
+          0
+        ]
+      ],
+      "requests": []
+    },
+    {
+      "state": 19,
+      "transformed": true,
+      "matched": true,
+      "accepted": false,
+      "ended": true,
+      "uses": [
+        [
+          7,
+          1,
+          0,
+          0
+        ]
+      ],
+      "requests": []
+    },
+    {
+      "state": 19,
+      "transformed": true,
+      "matched": true,
+      "accepted": true,
+      "ended": false,
+      "uses": [
+        [
+          7,
+          1,
+          0,
+          0
+        ]
+      ],
+      "requests": [
+        [
+          54,
+          0,
+          1,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "state": 19,
+      "transformed": true,
+      "matched": true,
+      "accepted": true,
+      "ended": true,
+      "uses": [
+        [
+          7,
+          1,
+          0,
+          0
+        ]
+      ],
+      "requests": [
+        [
+          54,
+          0,
+          1,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "state": 23,
+      "transformed": false,
+      "matched": false,
+      "accepted": false,
+      "ended": false,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 23,
+      "transformed": false,
+      "matched": false,
+      "accepted": false,
+      "ended": true,
+      "uses": [],
+      "requests": [
+        [
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "state": 23,
+      "transformed": false,
+      "matched": false,
+      "accepted": true,
+      "ended": false,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 23,
+      "transformed": false,
+      "matched": false,
+      "accepted": true,
+      "ended": true,
+      "uses": [],
+      "requests": [
+        [
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "state": 23,
+      "transformed": false,
+      "matched": true,
+      "accepted": false,
+      "ended": false,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 23,
+      "transformed": false,
+      "matched": true,
+      "accepted": false,
+      "ended": true,
+      "uses": [],
+      "requests": [
+        [
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "state": 23,
+      "transformed": false,
+      "matched": true,
+      "accepted": true,
+      "ended": false,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 23,
+      "transformed": false,
+      "matched": true,
+      "accepted": true,
+      "ended": true,
+      "uses": [],
+      "requests": [
+        [
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "state": 23,
+      "transformed": true,
+      "matched": false,
+      "accepted": false,
+      "ended": false,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 23,
+      "transformed": true,
+      "matched": false,
+      "accepted": false,
+      "ended": true,
+      "uses": [],
+      "requests": [
+        [
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "state": 23,
+      "transformed": true,
+      "matched": false,
+      "accepted": true,
+      "ended": false,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 23,
+      "transformed": true,
+      "matched": false,
+      "accepted": true,
+      "ended": true,
+      "uses": [],
+      "requests": [
+        [
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "state": 23,
+      "transformed": true,
+      "matched": true,
+      "accepted": false,
+      "ended": false,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 23,
+      "transformed": true,
+      "matched": true,
+      "accepted": false,
+      "ended": true,
+      "uses": [],
+      "requests": [
+        [
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "state": 23,
+      "transformed": true,
+      "matched": true,
+      "accepted": true,
+      "ended": false,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 23,
+      "transformed": true,
+      "matched": true,
+      "accepted": true,
+      "ended": true,
+      "uses": [],
+      "requests": [
+        [
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "state": 46,
+      "transformed": false,
+      "matched": false,
+      "accepted": false,
+      "ended": false,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 46,
+      "transformed": false,
+      "matched": false,
+      "accepted": false,
+      "ended": true,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 46,
+      "transformed": false,
+      "matched": false,
+      "accepted": true,
+      "ended": false,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 46,
+      "transformed": false,
+      "matched": false,
+      "accepted": true,
+      "ended": true,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 46,
+      "transformed": false,
+      "matched": true,
+      "accepted": false,
+      "ended": false,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 46,
+      "transformed": false,
+      "matched": true,
+      "accepted": false,
+      "ended": true,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 46,
+      "transformed": false,
+      "matched": true,
+      "accepted": true,
+      "ended": false,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 46,
+      "transformed": false,
+      "matched": true,
+      "accepted": true,
+      "ended": true,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 46,
+      "transformed": true,
+      "matched": false,
+      "accepted": false,
+      "ended": false,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 46,
+      "transformed": true,
+      "matched": false,
+      "accepted": false,
+      "ended": true,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 46,
+      "transformed": true,
+      "matched": false,
+      "accepted": true,
+      "ended": false,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 46,
+      "transformed": true,
+      "matched": false,
+      "accepted": true,
+      "ended": true,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 46,
+      "transformed": true,
+      "matched": true,
+      "accepted": false,
+      "ended": false,
+      "uses": [
+        [
+          7,
+          1,
+          0,
+          0
+        ]
+      ],
+      "requests": []
+    },
+    {
+      "state": 46,
+      "transformed": true,
+      "matched": true,
+      "accepted": false,
+      "ended": true,
+      "uses": [
+        [
+          7,
+          1,
+          0,
+          0
+        ]
+      ],
+      "requests": []
+    },
+    {
+      "state": 46,
+      "transformed": true,
+      "matched": true,
+      "accepted": true,
+      "ended": false,
+      "uses": [
+        [
+          7,
+          1,
+          0,
+          0
+        ]
+      ],
+      "requests": [
+        [
+          54,
+          0,
+          1,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "state": 46,
+      "transformed": true,
+      "matched": true,
+      "accepted": true,
+      "ended": true,
+      "uses": [
+        [
+          7,
+          1,
+          0,
+          0
+        ]
+      ],
+      "requests": [
+        [
+          54,
+          0,
+          1,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "state": 49,
+      "transformed": false,
+      "matched": false,
+      "accepted": false,
+      "ended": false,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 49,
+      "transformed": false,
+      "matched": false,
+      "accepted": false,
+      "ended": true,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 49,
+      "transformed": false,
+      "matched": false,
+      "accepted": true,
+      "ended": false,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 49,
+      "transformed": false,
+      "matched": false,
+      "accepted": true,
+      "ended": true,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 49,
+      "transformed": false,
+      "matched": true,
+      "accepted": false,
+      "ended": false,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 49,
+      "transformed": false,
+      "matched": true,
+      "accepted": false,
+      "ended": true,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 49,
+      "transformed": false,
+      "matched": true,
+      "accepted": true,
+      "ended": false,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 49,
+      "transformed": false,
+      "matched": true,
+      "accepted": true,
+      "ended": true,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 49,
+      "transformed": true,
+      "matched": false,
+      "accepted": false,
+      "ended": false,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 49,
+      "transformed": true,
+      "matched": false,
+      "accepted": false,
+      "ended": true,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 49,
+      "transformed": true,
+      "matched": false,
+      "accepted": true,
+      "ended": false,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 49,
+      "transformed": true,
+      "matched": false,
+      "accepted": true,
+      "ended": true,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 49,
+      "transformed": true,
+      "matched": true,
+      "accepted": false,
+      "ended": false,
+      "uses": [
+        [
+          7,
+          1,
+          0,
+          0
+        ]
+      ],
+      "requests": []
+    },
+    {
+      "state": 49,
+      "transformed": true,
+      "matched": true,
+      "accepted": false,
+      "ended": true,
+      "uses": [
+        [
+          7,
+          1,
+          0,
+          0
+        ]
+      ],
+      "requests": []
+    },
+    {
+      "state": 49,
+      "transformed": true,
+      "matched": true,
+      "accepted": true,
+      "ended": false,
+      "uses": [
+        [
+          7,
+          1,
+          0,
+          0
+        ]
+      ],
+      "requests": [
+        [
+          54,
+          0,
+          1,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "state": 49,
+      "transformed": true,
+      "matched": true,
+      "accepted": true,
+      "ended": true,
+      "uses": [
+        [
+          7,
+          1,
+          0,
+          0
+        ]
+      ],
+      "requests": [
+        [
+          54,
+          0,
+          1,
+          0,
+          0
+        ]
+      ]
+    }
+  ],
+  "windmill_parameters": [
+    {
+      "female": false,
+      "level": 1,
+      "values": [
+        165,
+        1,
+        0,
+        100
+      ],
+      "static": [
+        100
+      ],
+      "move_level": 0,
+      "move_values": [
+        0,
+        0
+      ],
+      "columns": [
+        [
+          "4D9B00",
+          3,
+          3
+        ],
+        [
+          "4D9B00",
+          3,
+          0
+        ],
+        [
+          "562690",
+          3,
+          1
+        ],
+        [
+          "562690",
+          3,
+          2
+        ]
+      ],
+      "damage_bonus": 0,
+      "damage": 165.0,
+      "count": 1,
+      "speeds": [
+        [
+          1,
+          3,
+          1000,
+          1000,
+          1.0,
+          1.0
+        ]
+      ],
+      "axes": [
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          1,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "female": false,
+      "level": 1,
+      "values": [
+        165,
+        1,
+        0,
+        100
+      ],
+      "static": [
+        100
+      ],
+      "move_level": 16,
+      "move_values": [
+        160,
+        80
+      ],
+      "columns": [
+        [
+          "4D9B00",
+          3,
+          3
+        ],
+        [
+          "4D9B00",
+          3,
+          0
+        ],
+        [
+          "562690",
+          3,
+          1
+        ],
+        [
+          "562690",
+          3,
+          2
+        ],
+        [
+          "562690",
+          35,
+          0
+        ],
+        [
+          "562690",
+          35,
+          1
+        ]
+      ],
+      "damage_bonus": 0,
+      "damage": 165.0,
+      "count": 1,
+      "speeds": [
+        [
+          1,
+          3,
+          1000,
+          1000,
+          1.0,
+          1.0
+        ]
+      ],
+      "axes": [
+        [
+          0,
+          160,
+          132,
+          1,
+          0,
+          0
+        ],
+        [
+          1,
+          80,
+          66,
+          1,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "female": false,
+      "level": 20,
+      "values": [
+        1090,
+        1,
+        39,
+        200
+      ],
+      "static": [
+        100
+      ],
+      "move_level": 0,
+      "move_values": [
+        0,
+        0
+      ],
+      "columns": [
+        [
+          "4D9B00",
+          3,
+          3
+        ],
+        [
+          "4D9B00",
+          3,
+          0
+        ],
+        [
+          "562690",
+          3,
+          1
+        ],
+        [
+          "562690",
+          3,
+          2
+        ]
+      ],
+      "damage_bonus": 100,
+      "damage": 545.0,
+      "count": 1,
+      "speeds": [
+        [
+          1,
+          3,
+          1000,
+          1000,
+          1.0,
+          1.3899999856948853
+        ]
+      ],
+      "axes": [
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          1,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "female": false,
+      "level": 20,
+      "values": [
+        1090,
+        1,
+        39,
+        200
+      ],
+      "static": [
+        100
+      ],
+      "move_level": 16,
+      "move_values": [
+        160,
+        80
+      ],
+      "columns": [
+        [
+          "4D9B00",
+          3,
+          3
+        ],
+        [
+          "4D9B00",
+          3,
+          0
+        ],
+        [
+          "562690",
+          3,
+          1
+        ],
+        [
+          "562690",
+          3,
+          2
+        ],
+        [
+          "562690",
+          35,
+          0
+        ],
+        [
+          "562690",
+          35,
+          1
+        ]
+      ],
+      "damage_bonus": 100,
+      "damage": 545.0,
+      "count": 1,
+      "speeds": [
+        [
+          1,
+          3,
+          1000,
+          1000,
+          1.0,
+          1.3899999856948853
+        ]
+      ],
+      "axes": [
+        [
+          0,
+          160,
+          132,
+          1,
+          0,
+          0
+        ],
+        [
+          1,
+          80,
+          66,
+          1,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "female": false,
+      "level": 30,
+      "values": [
+        1882,
+        1,
+        60,
+        253
+      ],
+      "static": [
+        100
+      ],
+      "move_level": 0,
+      "move_values": [
+        0,
+        0
+      ],
+      "columns": [
+        [
+          "4D9B00",
+          3,
+          3
+        ],
+        [
+          "4D9B00",
+          3,
+          0
+        ],
+        [
+          "562690",
+          3,
+          1
+        ],
+        [
+          "562690",
+          3,
+          2
+        ]
+      ],
+      "damage_bonus": 153,
+      "damage": 743.0,
+      "count": 1,
+      "speeds": [
+        [
+          1,
+          3,
+          1000,
+          1000,
+          1.0,
+          1.600000023841858
+        ]
+      ],
+      "axes": [
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          1,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "female": false,
+      "level": 30,
+      "values": [
+        1882,
+        1,
+        60,
+        253
+      ],
+      "static": [
+        100
+      ],
+      "move_level": 16,
+      "move_values": [
+        160,
+        80
+      ],
+      "columns": [
+        [
+          "4D9B00",
+          3,
+          3
+        ],
+        [
+          "4D9B00",
+          3,
+          0
+        ],
+        [
+          "562690",
+          3,
+          1
+        ],
+        [
+          "562690",
+          3,
+          2
+        ],
+        [
+          "562690",
+          35,
+          0
+        ],
+        [
+          "562690",
+          35,
+          1
+        ]
+      ],
+      "damage_bonus": 153,
+      "damage": 743.0,
+      "count": 1,
+      "speeds": [
+        [
+          1,
+          3,
+          1000,
+          1000,
+          1.0,
+          1.600000023841858
+        ]
+      ],
+      "axes": [
+        [
+          0,
+          160,
+          132,
+          1,
+          0,
+          0
+        ],
+        [
+          1,
+          80,
+          66,
+          1,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "female": true,
+      "level": 1,
+      "values": [
+        165,
+        2,
+        0,
+        100
+      ],
+      "static": [
+        140
+      ],
+      "move_level": 0,
+      "move_values": [
+        0,
+        0
+      ],
+      "columns": [
+        [
+          "4D9B00",
+          3,
+          3
+        ],
+        [
+          "4D9B00",
+          3,
+          0
+        ],
+        [
+          "562690",
+          3,
+          1
+        ],
+        [
+          "562690",
+          3,
+          2
+        ]
+      ],
+      "damage_bonus": 0,
+      "damage": 165.0,
+      "count": 2,
+      "speeds": [
+        [
+          1,
+          3,
+          1000,
+          1000,
+          1.0,
+          1.399999976158142
+        ]
+      ],
+      "axes": [
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          1,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "female": true,
+      "level": 1,
+      "values": [
+        165,
+        2,
+        0,
+        100
+      ],
+      "static": [
+        140
+      ],
+      "move_level": 16,
+      "move_values": [
+        160,
+        80
+      ],
+      "columns": [
+        [
+          "4D9B00",
+          3,
+          3
+        ],
+        [
+          "4D9B00",
+          3,
+          0
+        ],
+        [
+          "562690",
+          3,
+          1
+        ],
+        [
+          "562690",
+          3,
+          2
+        ],
+        [
+          "562690",
+          35,
+          0
+        ],
+        [
+          "562690",
+          35,
+          1
+        ]
+      ],
+      "damage_bonus": 0,
+      "damage": 165.0,
+      "count": 2,
+      "speeds": [
+        [
+          1,
+          3,
+          1000,
+          1000,
+          1.0,
+          1.399999976158142
+        ]
+      ],
+      "axes": [
+        [
+          0,
+          160,
+          132,
+          1,
+          0,
+          0
+        ],
+        [
+          1,
+          80,
+          66,
+          1,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "female": true,
+      "level": 20,
+      "values": [
+        1090,
+        2,
+        39,
+        200
+      ],
+      "static": [
+        140
+      ],
+      "move_level": 0,
+      "move_values": [
+        0,
+        0
+      ],
+      "columns": [
+        [
+          "4D9B00",
+          3,
+          3
+        ],
+        [
+          "4D9B00",
+          3,
+          0
+        ],
+        [
+          "562690",
+          3,
+          1
+        ],
+        [
+          "562690",
+          3,
+          2
+        ]
+      ],
+      "damage_bonus": 100,
+      "damage": 545.0,
+      "count": 2,
+      "speeds": [
+        [
+          1,
+          3,
+          1000,
+          1000,
+          1.0,
+          1.9459999799728394
+        ]
+      ],
+      "axes": [
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          1,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "female": true,
+      "level": 20,
+      "values": [
+        1090,
+        2,
+        39,
+        200
+      ],
+      "static": [
+        140
+      ],
+      "move_level": 16,
+      "move_values": [
+        160,
+        80
+      ],
+      "columns": [
+        [
+          "4D9B00",
+          3,
+          3
+        ],
+        [
+          "4D9B00",
+          3,
+          0
+        ],
+        [
+          "562690",
+          3,
+          1
+        ],
+        [
+          "562690",
+          3,
+          2
+        ],
+        [
+          "562690",
+          35,
+          0
+        ],
+        [
+          "562690",
+          35,
+          1
+        ]
+      ],
+      "damage_bonus": 100,
+      "damage": 545.0,
+      "count": 2,
+      "speeds": [
+        [
+          1,
+          3,
+          1000,
+          1000,
+          1.0,
+          1.9459999799728394
+        ]
+      ],
+      "axes": [
+        [
+          0,
+          160,
+          132,
+          1,
+          0,
+          0
+        ],
+        [
+          1,
+          80,
+          66,
+          1,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "female": true,
+      "level": 30,
+      "values": [
+        1882,
+        2,
+        60,
+        253
+      ],
+      "static": [
+        140
+      ],
+      "move_level": 0,
+      "move_values": [
+        0,
+        0
+      ],
+      "columns": [
+        [
+          "4D9B00",
+          3,
+          3
+        ],
+        [
+          "4D9B00",
+          3,
+          0
+        ],
+        [
+          "562690",
+          3,
+          1
+        ],
+        [
+          "562690",
+          3,
+          2
+        ]
+      ],
+      "damage_bonus": 153,
+      "damage": 743.0,
+      "count": 2,
+      "speeds": [
+        [
+          1,
+          3,
+          1000,
+          1000,
+          1.0,
+          2.240000009536743
+        ]
+      ],
+      "axes": [
+        [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          1,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "female": true,
+      "level": 30,
+      "values": [
+        1882,
+        2,
+        60,
+        253
+      ],
+      "static": [
+        140
+      ],
+      "move_level": 16,
+      "move_values": [
+        160,
+        80
+      ],
+      "columns": [
+        [
+          "4D9B00",
+          3,
+          3
+        ],
+        [
+          "4D9B00",
+          3,
+          0
+        ],
+        [
+          "562690",
+          3,
+          1
+        ],
+        [
+          "562690",
+          3,
+          2
+        ],
+        [
+          "562690",
+          35,
+          0
+        ],
+        [
+          "562690",
+          35,
+          1
+        ]
+      ],
+      "damage_bonus": 153,
+      "damage": 743.0,
+      "count": 2,
+      "speeds": [
+        [
+          1,
+          3,
+          1000,
+          1000,
+          1.0,
+          2.240000009536743
+        ]
+      ],
+      "axes": [
+        [
+          0,
+          160,
+          132,
+          1,
+          0,
+          0
+        ],
+        [
+          1,
+          80,
+          66,
+          1,
+          0,
+          0
+        ]
+      ]
+    }
+  ],
+  "windmill_phases": [
+    {
+      "female": false,
+      "count": 1,
+      "current": 0,
+      "frame": 0,
+      "cleared": false,
+      "ended": false,
+      "next_current": 0,
+      "next_cleared": false,
+      "actions": []
+    },
+    {
+      "female": false,
+      "count": 1,
+      "current": 0,
+      "frame": 0,
+      "cleared": false,
+      "ended": true,
+      "next_current": 1,
+      "next_cleared": false,
+      "actions": [
+        [
+          "motion",
+          10
+        ],
+        [
+          "restart",
+          24576
+        ],
+        [
+          "detach",
+          36864
+        ],
+        [
+          "detach",
+          40960
+        ],
+        [
+          "detach",
+          45056
+        ]
+      ]
+    },
+    {
+      "female": false,
+      "count": 1,
+      "current": 0,
+      "frame": 0,
+      "cleared": true,
+      "ended": false,
+      "next_current": 0,
+      "next_cleared": true,
+      "actions": []
+    },
+    {
+      "female": false,
+      "count": 1,
+      "current": 0,
+      "frame": 0,
+      "cleared": true,
+      "ended": true,
+      "next_current": 1,
+      "next_cleared": true,
+      "actions": [
+        [
+          "motion",
+          10
+        ],
+        [
+          "restart",
+          24576
+        ],
+        [
+          "detach",
+          36864
+        ],
+        [
+          "detach",
+          40960
+        ],
+        [
+          "detach",
+          45056
+        ]
+      ]
+    },
+    {
+      "female": false,
+      "count": 1,
+      "current": 0,
+      "frame": 2,
+      "cleared": false,
+      "ended": false,
+      "next_current": 0,
+      "next_cleared": true,
+      "actions": [
+        [
+          "clear"
+        ]
+      ]
+    },
+    {
+      "female": false,
+      "count": 1,
+      "current": 0,
+      "frame": 2,
+      "cleared": false,
+      "ended": true,
+      "next_current": 1,
+      "next_cleared": true,
+      "actions": [
+        [
+          "clear"
+        ],
+        [
+          "motion",
+          10
+        ],
+        [
+          "restart",
+          24576
+        ],
+        [
+          "detach",
+          36864
+        ],
+        [
+          "detach",
+          40960
+        ],
+        [
+          "detach",
+          45056
+        ]
+      ]
+    },
+    {
+      "female": false,
+      "count": 1,
+      "current": 0,
+      "frame": 2,
+      "cleared": true,
+      "ended": false,
+      "next_current": 0,
+      "next_cleared": true,
+      "actions": []
+    },
+    {
+      "female": false,
+      "count": 1,
+      "current": 0,
+      "frame": 2,
+      "cleared": true,
+      "ended": true,
+      "next_current": 1,
+      "next_cleared": true,
+      "actions": [
+        [
+          "motion",
+          10
+        ],
+        [
+          "restart",
+          24576
+        ],
+        [
+          "detach",
+          36864
+        ],
+        [
+          "detach",
+          40960
+        ],
+        [
+          "detach",
+          45056
+        ]
+      ]
+    },
+    {
+      "female": false,
+      "count": 1,
+      "current": 1,
+      "frame": 0,
+      "cleared": false,
+      "ended": false,
+      "next_current": 1,
+      "next_cleared": false,
+      "actions": []
+    },
+    {
+      "female": false,
+      "count": 1,
+      "current": 1,
+      "frame": 0,
+      "cleared": false,
+      "ended": true,
+      "next_current": 1,
+      "next_cleared": false,
+      "actions": [
+        [
+          "state",
+          0
+        ]
+      ]
+    },
+    {
+      "female": false,
+      "count": 1,
+      "current": 1,
+      "frame": 0,
+      "cleared": true,
+      "ended": false,
+      "next_current": 1,
+      "next_cleared": true,
+      "actions": []
+    },
+    {
+      "female": false,
+      "count": 1,
+      "current": 1,
+      "frame": 0,
+      "cleared": true,
+      "ended": true,
+      "next_current": 1,
+      "next_cleared": true,
+      "actions": [
+        [
+          "state",
+          0
+        ]
+      ]
+    },
+    {
+      "female": false,
+      "count": 1,
+      "current": 1,
+      "frame": 2,
+      "cleared": false,
+      "ended": false,
+      "next_current": 1,
+      "next_cleared": true,
+      "actions": [
+        [
+          "clear"
+        ]
+      ]
+    },
+    {
+      "female": false,
+      "count": 1,
+      "current": 1,
+      "frame": 2,
+      "cleared": false,
+      "ended": true,
+      "next_current": 1,
+      "next_cleared": true,
+      "actions": [
+        [
+          "clear"
+        ],
+        [
+          "state",
+          0
+        ]
+      ]
+    },
+    {
+      "female": false,
+      "count": 1,
+      "current": 1,
+      "frame": 2,
+      "cleared": true,
+      "ended": false,
+      "next_current": 1,
+      "next_cleared": true,
+      "actions": []
+    },
+    {
+      "female": false,
+      "count": 1,
+      "current": 1,
+      "frame": 2,
+      "cleared": true,
+      "ended": true,
+      "next_current": 1,
+      "next_cleared": true,
+      "actions": [
+        [
+          "state",
+          0
+        ]
+      ]
+    },
+    {
+      "female": false,
+      "count": 2,
+      "current": 0,
+      "frame": 0,
+      "cleared": false,
+      "ended": false,
+      "next_current": 0,
+      "next_cleared": false,
+      "actions": []
+    },
+    {
+      "female": false,
+      "count": 2,
+      "current": 0,
+      "frame": 0,
+      "cleared": false,
+      "ended": true,
+      "next_current": 1,
+      "next_cleared": false,
+      "actions": [
+        [
+          "restart",
+          20480
+        ],
+        [
+          "restart",
+          36864
+        ],
+        [
+          "restart",
+          40960
+        ],
+        [
+          "restart",
+          45056
+        ],
+        [
+          "clear"
+        ],
+        [
+          "dust"
+        ]
+      ]
+    },
+    {
+      "female": false,
+      "count": 2,
+      "current": 0,
+      "frame": 0,
+      "cleared": true,
+      "ended": false,
+      "next_current": 0,
+      "next_cleared": true,
+      "actions": []
+    },
+    {
+      "female": false,
+      "count": 2,
+      "current": 0,
+      "frame": 0,
+      "cleared": true,
+      "ended": true,
+      "next_current": 1,
+      "next_cleared": false,
+      "actions": [
+        [
+          "restart",
+          20480
+        ],
+        [
+          "restart",
+          36864
+        ],
+        [
+          "restart",
+          40960
+        ],
+        [
+          "restart",
+          45056
+        ],
+        [
+          "clear"
+        ],
+        [
+          "dust"
+        ]
+      ]
+    },
+    {
+      "female": false,
+      "count": 2,
+      "current": 0,
+      "frame": 2,
+      "cleared": false,
+      "ended": false,
+      "next_current": 0,
+      "next_cleared": true,
+      "actions": [
+        [
+          "clear"
+        ]
+      ]
+    },
+    {
+      "female": false,
+      "count": 2,
+      "current": 0,
+      "frame": 2,
+      "cleared": false,
+      "ended": true,
+      "next_current": 1,
+      "next_cleared": false,
+      "actions": [
+        [
+          "clear"
+        ],
+        [
+          "restart",
+          20480
+        ],
+        [
+          "restart",
+          36864
+        ],
+        [
+          "restart",
+          40960
+        ],
+        [
+          "restart",
+          45056
+        ],
+        [
+          "clear"
+        ],
+        [
+          "dust"
+        ]
+      ]
+    },
+    {
+      "female": false,
+      "count": 2,
+      "current": 0,
+      "frame": 2,
+      "cleared": true,
+      "ended": false,
+      "next_current": 0,
+      "next_cleared": true,
+      "actions": []
+    },
+    {
+      "female": false,
+      "count": 2,
+      "current": 0,
+      "frame": 2,
+      "cleared": true,
+      "ended": true,
+      "next_current": 1,
+      "next_cleared": false,
+      "actions": [
+        [
+          "restart",
+          20480
+        ],
+        [
+          "restart",
+          36864
+        ],
+        [
+          "restart",
+          40960
+        ],
+        [
+          "restart",
+          45056
+        ],
+        [
+          "clear"
+        ],
+        [
+          "dust"
+        ]
+      ]
+    },
+    {
+      "female": false,
+      "count": 2,
+      "current": 1,
+      "frame": 0,
+      "cleared": false,
+      "ended": false,
+      "next_current": 1,
+      "next_cleared": false,
+      "actions": []
+    },
+    {
+      "female": false,
+      "count": 2,
+      "current": 1,
+      "frame": 0,
+      "cleared": false,
+      "ended": true,
+      "next_current": 2,
+      "next_cleared": false,
+      "actions": [
+        [
+          "motion",
+          10
+        ],
+        [
+          "restart",
+          24576
+        ],
+        [
+          "detach",
+          36864
+        ],
+        [
+          "detach",
+          40960
+        ],
+        [
+          "detach",
+          45056
+        ]
+      ]
+    },
+    {
+      "female": false,
+      "count": 2,
+      "current": 1,
+      "frame": 0,
+      "cleared": true,
+      "ended": false,
+      "next_current": 1,
+      "next_cleared": true,
+      "actions": []
+    },
+    {
+      "female": false,
+      "count": 2,
+      "current": 1,
+      "frame": 0,
+      "cleared": true,
+      "ended": true,
+      "next_current": 2,
+      "next_cleared": true,
+      "actions": [
+        [
+          "motion",
+          10
+        ],
+        [
+          "restart",
+          24576
+        ],
+        [
+          "detach",
+          36864
+        ],
+        [
+          "detach",
+          40960
+        ],
+        [
+          "detach",
+          45056
+        ]
+      ]
+    },
+    {
+      "female": false,
+      "count": 2,
+      "current": 1,
+      "frame": 2,
+      "cleared": false,
+      "ended": false,
+      "next_current": 1,
+      "next_cleared": true,
+      "actions": [
+        [
+          "clear"
+        ]
+      ]
+    },
+    {
+      "female": false,
+      "count": 2,
+      "current": 1,
+      "frame": 2,
+      "cleared": false,
+      "ended": true,
+      "next_current": 2,
+      "next_cleared": true,
+      "actions": [
+        [
+          "clear"
+        ],
+        [
+          "motion",
+          10
+        ],
+        [
+          "restart",
+          24576
+        ],
+        [
+          "detach",
+          36864
+        ],
+        [
+          "detach",
+          40960
+        ],
+        [
+          "detach",
+          45056
+        ]
+      ]
+    },
+    {
+      "female": false,
+      "count": 2,
+      "current": 1,
+      "frame": 2,
+      "cleared": true,
+      "ended": false,
+      "next_current": 1,
+      "next_cleared": true,
+      "actions": []
+    },
+    {
+      "female": false,
+      "count": 2,
+      "current": 1,
+      "frame": 2,
+      "cleared": true,
+      "ended": true,
+      "next_current": 2,
+      "next_cleared": true,
+      "actions": [
+        [
+          "motion",
+          10
+        ],
+        [
+          "restart",
+          24576
+        ],
+        [
+          "detach",
+          36864
+        ],
+        [
+          "detach",
+          40960
+        ],
+        [
+          "detach",
+          45056
+        ]
+      ]
+    },
+    {
+      "female": false,
+      "count": 2,
+      "current": 2,
+      "frame": 0,
+      "cleared": false,
+      "ended": false,
+      "next_current": 2,
+      "next_cleared": false,
+      "actions": []
+    },
+    {
+      "female": false,
+      "count": 2,
+      "current": 2,
+      "frame": 0,
+      "cleared": false,
+      "ended": true,
+      "next_current": 2,
+      "next_cleared": false,
+      "actions": [
+        [
+          "state",
+          0
+        ]
+      ]
+    },
+    {
+      "female": false,
+      "count": 2,
+      "current": 2,
+      "frame": 0,
+      "cleared": true,
+      "ended": false,
+      "next_current": 2,
+      "next_cleared": true,
+      "actions": []
+    },
+    {
+      "female": false,
+      "count": 2,
+      "current": 2,
+      "frame": 0,
+      "cleared": true,
+      "ended": true,
+      "next_current": 2,
+      "next_cleared": true,
+      "actions": [
+        [
+          "state",
+          0
+        ]
+      ]
+    },
+    {
+      "female": false,
+      "count": 2,
+      "current": 2,
+      "frame": 2,
+      "cleared": false,
+      "ended": false,
+      "next_current": 2,
+      "next_cleared": true,
+      "actions": [
+        [
+          "clear"
+        ]
+      ]
+    },
+    {
+      "female": false,
+      "count": 2,
+      "current": 2,
+      "frame": 2,
+      "cleared": false,
+      "ended": true,
+      "next_current": 2,
+      "next_cleared": true,
+      "actions": [
+        [
+          "clear"
+        ],
+        [
+          "state",
+          0
+        ]
+      ]
+    },
+    {
+      "female": false,
+      "count": 2,
+      "current": 2,
+      "frame": 2,
+      "cleared": true,
+      "ended": false,
+      "next_current": 2,
+      "next_cleared": true,
+      "actions": []
+    },
+    {
+      "female": false,
+      "count": 2,
+      "current": 2,
+      "frame": 2,
+      "cleared": true,
+      "ended": true,
+      "next_current": 2,
+      "next_cleared": true,
+      "actions": [
+        [
+          "state",
+          0
+        ]
+      ]
+    },
+    {
+      "female": true,
+      "count": 1,
+      "current": 0,
+      "frame": 0,
+      "cleared": false,
+      "ended": false,
+      "next_current": 0,
+      "next_cleared": false,
+      "actions": []
+    },
+    {
+      "female": true,
+      "count": 1,
+      "current": 0,
+      "frame": 0,
+      "cleared": false,
+      "ended": true,
+      "next_current": 1,
+      "next_cleared": false,
+      "actions": [
+        [
+          "motion",
+          10
+        ],
+        [
+          "restart",
+          24576
+        ],
+        [
+          "detach",
+          36864
+        ],
+        [
+          "detach",
+          40960
+        ],
+        [
+          "detach",
+          45056
+        ]
+      ]
+    },
+    {
+      "female": true,
+      "count": 1,
+      "current": 0,
+      "frame": 0,
+      "cleared": true,
+      "ended": false,
+      "next_current": 0,
+      "next_cleared": true,
+      "actions": []
+    },
+    {
+      "female": true,
+      "count": 1,
+      "current": 0,
+      "frame": 0,
+      "cleared": true,
+      "ended": true,
+      "next_current": 1,
+      "next_cleared": true,
+      "actions": [
+        [
+          "motion",
+          10
+        ],
+        [
+          "restart",
+          24576
+        ],
+        [
+          "detach",
+          36864
+        ],
+        [
+          "detach",
+          40960
+        ],
+        [
+          "detach",
+          45056
+        ]
+      ]
+    },
+    {
+      "female": true,
+      "count": 1,
+      "current": 0,
+      "frame": 2,
+      "cleared": false,
+      "ended": false,
+      "next_current": 0,
+      "next_cleared": false,
+      "actions": []
+    },
+    {
+      "female": true,
+      "count": 1,
+      "current": 0,
+      "frame": 2,
+      "cleared": false,
+      "ended": true,
+      "next_current": 1,
+      "next_cleared": false,
+      "actions": [
+        [
+          "motion",
+          10
+        ],
+        [
+          "restart",
+          24576
+        ],
+        [
+          "detach",
+          36864
+        ],
+        [
+          "detach",
+          40960
+        ],
+        [
+          "detach",
+          45056
+        ]
+      ]
+    },
+    {
+      "female": true,
+      "count": 1,
+      "current": 0,
+      "frame": 2,
+      "cleared": true,
+      "ended": false,
+      "next_current": 0,
+      "next_cleared": true,
+      "actions": []
+    },
+    {
+      "female": true,
+      "count": 1,
+      "current": 0,
+      "frame": 2,
+      "cleared": true,
+      "ended": true,
+      "next_current": 1,
+      "next_cleared": true,
+      "actions": [
+        [
+          "motion",
+          10
+        ],
+        [
+          "restart",
+          24576
+        ],
+        [
+          "detach",
+          36864
+        ],
+        [
+          "detach",
+          40960
+        ],
+        [
+          "detach",
+          45056
+        ]
+      ]
+    },
+    {
+      "female": true,
+      "count": 1,
+      "current": 1,
+      "frame": 0,
+      "cleared": false,
+      "ended": false,
+      "next_current": 1,
+      "next_cleared": false,
+      "actions": []
+    },
+    {
+      "female": true,
+      "count": 1,
+      "current": 1,
+      "frame": 0,
+      "cleared": false,
+      "ended": true,
+      "next_current": 1,
+      "next_cleared": false,
+      "actions": [
+        [
+          "state",
+          0
+        ]
+      ]
+    },
+    {
+      "female": true,
+      "count": 1,
+      "current": 1,
+      "frame": 0,
+      "cleared": true,
+      "ended": false,
+      "next_current": 1,
+      "next_cleared": true,
+      "actions": []
+    },
+    {
+      "female": true,
+      "count": 1,
+      "current": 1,
+      "frame": 0,
+      "cleared": true,
+      "ended": true,
+      "next_current": 1,
+      "next_cleared": true,
+      "actions": [
+        [
+          "state",
+          0
+        ]
+      ]
+    },
+    {
+      "female": true,
+      "count": 1,
+      "current": 1,
+      "frame": 2,
+      "cleared": false,
+      "ended": false,
+      "next_current": 1,
+      "next_cleared": false,
+      "actions": []
+    },
+    {
+      "female": true,
+      "count": 1,
+      "current": 1,
+      "frame": 2,
+      "cleared": false,
+      "ended": true,
+      "next_current": 1,
+      "next_cleared": false,
+      "actions": [
+        [
+          "state",
+          0
+        ]
+      ]
+    },
+    {
+      "female": true,
+      "count": 1,
+      "current": 1,
+      "frame": 2,
+      "cleared": true,
+      "ended": false,
+      "next_current": 1,
+      "next_cleared": true,
+      "actions": []
+    },
+    {
+      "female": true,
+      "count": 1,
+      "current": 1,
+      "frame": 2,
+      "cleared": true,
+      "ended": true,
+      "next_current": 1,
+      "next_cleared": true,
+      "actions": [
+        [
+          "state",
+          0
+        ]
+      ]
+    },
+    {
+      "female": true,
+      "count": 2,
+      "current": 0,
+      "frame": 0,
+      "cleared": false,
+      "ended": false,
+      "next_current": 0,
+      "next_cleared": false,
+      "actions": []
+    },
+    {
+      "female": true,
+      "count": 2,
+      "current": 0,
+      "frame": 0,
+      "cleared": false,
+      "ended": true,
+      "next_current": 1,
+      "next_cleared": false,
+      "actions": [
+        [
+          "restart",
+          20480
+        ],
+        [
+          "restart",
+          36864
+        ],
+        [
+          "restart",
+          40960
+        ],
+        [
+          "restart",
+          45056
+        ],
+        [
+          "delay",
+          77
+        ],
+        [
+          "seek",
+          1
+        ],
+        [
+          "clear"
+        ],
+        [
+          "dust"
+        ]
+      ]
+    },
+    {
+      "female": true,
+      "count": 2,
+      "current": 0,
+      "frame": 0,
+      "cleared": true,
+      "ended": false,
+      "next_current": 0,
+      "next_cleared": true,
+      "actions": []
+    },
+    {
+      "female": true,
+      "count": 2,
+      "current": 0,
+      "frame": 0,
+      "cleared": true,
+      "ended": true,
+      "next_current": 1,
+      "next_cleared": false,
+      "actions": [
+        [
+          "restart",
+          20480
+        ],
+        [
+          "restart",
+          36864
+        ],
+        [
+          "restart",
+          40960
+        ],
+        [
+          "restart",
+          45056
+        ],
+        [
+          "delay",
+          77
+        ],
+        [
+          "seek",
+          1
+        ],
+        [
+          "clear"
+        ],
+        [
+          "dust"
+        ]
+      ]
+    },
+    {
+      "female": true,
+      "count": 2,
+      "current": 0,
+      "frame": 2,
+      "cleared": false,
+      "ended": false,
+      "next_current": 0,
+      "next_cleared": false,
+      "actions": []
+    },
+    {
+      "female": true,
+      "count": 2,
+      "current": 0,
+      "frame": 2,
+      "cleared": false,
+      "ended": true,
+      "next_current": 1,
+      "next_cleared": false,
+      "actions": [
+        [
+          "restart",
+          20480
+        ],
+        [
+          "restart",
+          36864
+        ],
+        [
+          "restart",
+          40960
+        ],
+        [
+          "restart",
+          45056
+        ],
+        [
+          "delay",
+          77
+        ],
+        [
+          "seek",
+          1
+        ],
+        [
+          "clear"
+        ],
+        [
+          "dust"
+        ]
+      ]
+    },
+    {
+      "female": true,
+      "count": 2,
+      "current": 0,
+      "frame": 2,
+      "cleared": true,
+      "ended": false,
+      "next_current": 0,
+      "next_cleared": true,
+      "actions": []
+    },
+    {
+      "female": true,
+      "count": 2,
+      "current": 0,
+      "frame": 2,
+      "cleared": true,
+      "ended": true,
+      "next_current": 1,
+      "next_cleared": false,
+      "actions": [
+        [
+          "restart",
+          20480
+        ],
+        [
+          "restart",
+          36864
+        ],
+        [
+          "restart",
+          40960
+        ],
+        [
+          "restart",
+          45056
+        ],
+        [
+          "delay",
+          77
+        ],
+        [
+          "seek",
+          1
+        ],
+        [
+          "clear"
+        ],
+        [
+          "dust"
+        ]
+      ]
+    },
+    {
+      "female": true,
+      "count": 2,
+      "current": 1,
+      "frame": 0,
+      "cleared": false,
+      "ended": false,
+      "next_current": 1,
+      "next_cleared": false,
+      "actions": []
+    },
+    {
+      "female": true,
+      "count": 2,
+      "current": 1,
+      "frame": 0,
+      "cleared": false,
+      "ended": true,
+      "next_current": 2,
+      "next_cleared": false,
+      "actions": [
+        [
+          "motion",
+          10
+        ],
+        [
+          "restart",
+          24576
+        ],
+        [
+          "detach",
+          36864
+        ],
+        [
+          "detach",
+          40960
+        ],
+        [
+          "detach",
+          45056
+        ]
+      ]
+    },
+    {
+      "female": true,
+      "count": 2,
+      "current": 1,
+      "frame": 0,
+      "cleared": true,
+      "ended": false,
+      "next_current": 1,
+      "next_cleared": true,
+      "actions": []
+    },
+    {
+      "female": true,
+      "count": 2,
+      "current": 1,
+      "frame": 0,
+      "cleared": true,
+      "ended": true,
+      "next_current": 2,
+      "next_cleared": true,
+      "actions": [
+        [
+          "motion",
+          10
+        ],
+        [
+          "restart",
+          24576
+        ],
+        [
+          "detach",
+          36864
+        ],
+        [
+          "detach",
+          40960
+        ],
+        [
+          "detach",
+          45056
+        ]
+      ]
+    },
+    {
+      "female": true,
+      "count": 2,
+      "current": 1,
+      "frame": 2,
+      "cleared": false,
+      "ended": false,
+      "next_current": 1,
+      "next_cleared": false,
+      "actions": []
+    },
+    {
+      "female": true,
+      "count": 2,
+      "current": 1,
+      "frame": 2,
+      "cleared": false,
+      "ended": true,
+      "next_current": 2,
+      "next_cleared": false,
+      "actions": [
+        [
+          "motion",
+          10
+        ],
+        [
+          "restart",
+          24576
+        ],
+        [
+          "detach",
+          36864
+        ],
+        [
+          "detach",
+          40960
+        ],
+        [
+          "detach",
+          45056
+        ]
+      ]
+    },
+    {
+      "female": true,
+      "count": 2,
+      "current": 1,
+      "frame": 2,
+      "cleared": true,
+      "ended": false,
+      "next_current": 1,
+      "next_cleared": true,
+      "actions": []
+    },
+    {
+      "female": true,
+      "count": 2,
+      "current": 1,
+      "frame": 2,
+      "cleared": true,
+      "ended": true,
+      "next_current": 2,
+      "next_cleared": true,
+      "actions": [
+        [
+          "motion",
+          10
+        ],
+        [
+          "restart",
+          24576
+        ],
+        [
+          "detach",
+          36864
+        ],
+        [
+          "detach",
+          40960
+        ],
+        [
+          "detach",
+          45056
+        ]
+      ]
+    },
+    {
+      "female": true,
+      "count": 2,
+      "current": 2,
+      "frame": 0,
+      "cleared": false,
+      "ended": false,
+      "next_current": 2,
+      "next_cleared": false,
+      "actions": []
+    },
+    {
+      "female": true,
+      "count": 2,
+      "current": 2,
+      "frame": 0,
+      "cleared": false,
+      "ended": true,
+      "next_current": 2,
+      "next_cleared": false,
+      "actions": [
+        [
+          "state",
+          0
+        ]
+      ]
+    },
+    {
+      "female": true,
+      "count": 2,
+      "current": 2,
+      "frame": 0,
+      "cleared": true,
+      "ended": false,
+      "next_current": 2,
+      "next_cleared": true,
+      "actions": []
+    },
+    {
+      "female": true,
+      "count": 2,
+      "current": 2,
+      "frame": 0,
+      "cleared": true,
+      "ended": true,
+      "next_current": 2,
+      "next_cleared": true,
+      "actions": [
+        [
+          "state",
+          0
+        ]
+      ]
+    },
+    {
+      "female": true,
+      "count": 2,
+      "current": 2,
+      "frame": 2,
+      "cleared": false,
+      "ended": false,
+      "next_current": 2,
+      "next_cleared": false,
+      "actions": []
+    },
+    {
+      "female": true,
+      "count": 2,
+      "current": 2,
+      "frame": 2,
+      "cleared": false,
+      "ended": true,
+      "next_current": 2,
+      "next_cleared": false,
+      "actions": [
+        [
+          "state",
+          0
+        ]
+      ]
+    },
+    {
+      "female": true,
+      "count": 2,
+      "current": 2,
+      "frame": 2,
+      "cleared": true,
+      "ended": false,
+      "next_current": 2,
+      "next_cleared": true,
+      "actions": []
+    },
+    {
+      "female": true,
+      "count": 2,
+      "current": 2,
+      "frame": 2,
+      "cleared": true,
+      "ended": true,
+      "next_current": 2,
+      "next_cleared": true,
+      "actions": [
+        [
+          "state",
+          0
+        ]
+      ]
+    }
+  ],
+  "afterimage_parameters": [
+    [
+      240,
+      40,
+      100,
+      0,
+      2,
+      1,
+      4291317780,
+      13127700,
+      2
+    ],
+    [
+      240,
+      40,
+      100,
+      0,
+      2,
+      1,
+      4291317780,
+      13127700,
+      2
+    ],
+    [
+      240,
+      40,
+      100,
+      1,
+      2,
+      1,
+      4291317780,
+      13127700,
+      2
+    ]
+  ],
+  "afterimage_sampling": [
+    {
+      "grade": 0,
+      "stopped": false,
+      "last": -1,
+      "now": 0,
+      "captured": true,
+      "next_last": 0
+    },
+    {
+      "grade": 0,
+      "stopped": false,
+      "last": -1,
+      "now": 39,
+      "captured": true,
+      "next_last": 39
+    },
+    {
+      "grade": 0,
+      "stopped": false,
+      "last": -1,
+      "now": 40,
+      "captured": true,
+      "next_last": 40
+    },
+    {
+      "grade": 0,
+      "stopped": false,
+      "last": -1,
+      "now": 41,
+      "captured": true,
+      "next_last": 41
+    },
+    {
+      "grade": 0,
+      "stopped": false,
+      "last": -1,
+      "now": 79,
+      "captured": true,
+      "next_last": 79
+    },
+    {
+      "grade": 0,
+      "stopped": false,
+      "last": -1,
+      "now": 80,
+      "captured": true,
+      "next_last": 80
+    },
+    {
+      "grade": 0,
+      "stopped": false,
+      "last": 0,
+      "now": 0,
+      "captured": false,
+      "next_last": 0
+    },
+    {
+      "grade": 0,
+      "stopped": false,
+      "last": 0,
+      "now": 39,
+      "captured": false,
+      "next_last": 0
+    },
+    {
+      "grade": 0,
+      "stopped": false,
+      "last": 0,
+      "now": 40,
+      "captured": true,
+      "next_last": 40
+    },
+    {
+      "grade": 0,
+      "stopped": false,
+      "last": 0,
+      "now": 41,
+      "captured": true,
+      "next_last": 41
+    },
+    {
+      "grade": 0,
+      "stopped": false,
+      "last": 0,
+      "now": 79,
+      "captured": true,
+      "next_last": 79
+    },
+    {
+      "grade": 0,
+      "stopped": false,
+      "last": 0,
+      "now": 80,
+      "captured": true,
+      "next_last": 80
+    },
+    {
+      "grade": 0,
+      "stopped": false,
+      "last": 10,
+      "now": 0,
+      "captured": false,
+      "next_last": 10
+    },
+    {
+      "grade": 0,
+      "stopped": false,
+      "last": 10,
+      "now": 39,
+      "captured": false,
+      "next_last": 10
+    },
+    {
+      "grade": 0,
+      "stopped": false,
+      "last": 10,
+      "now": 40,
+      "captured": false,
+      "next_last": 10
+    },
+    {
+      "grade": 0,
+      "stopped": false,
+      "last": 10,
+      "now": 41,
+      "captured": false,
+      "next_last": 10
+    },
+    {
+      "grade": 0,
+      "stopped": false,
+      "last": 10,
+      "now": 79,
+      "captured": true,
+      "next_last": 79
+    },
+    {
+      "grade": 0,
+      "stopped": false,
+      "last": 10,
+      "now": 80,
+      "captured": true,
+      "next_last": 80
+    },
+    {
+      "grade": 0,
+      "stopped": false,
+      "last": 40,
+      "now": 0,
+      "captured": false,
+      "next_last": 40
+    },
+    {
+      "grade": 0,
+      "stopped": false,
+      "last": 40,
+      "now": 39,
+      "captured": false,
+      "next_last": 40
+    },
+    {
+      "grade": 0,
+      "stopped": false,
+      "last": 40,
+      "now": 40,
+      "captured": false,
+      "next_last": 40
+    },
+    {
+      "grade": 0,
+      "stopped": false,
+      "last": 40,
+      "now": 41,
+      "captured": false,
+      "next_last": 40
+    },
+    {
+      "grade": 0,
+      "stopped": false,
+      "last": 40,
+      "now": 79,
+      "captured": false,
+      "next_last": 40
+    },
+    {
+      "grade": 0,
+      "stopped": false,
+      "last": 40,
+      "now": 80,
+      "captured": true,
+      "next_last": 80
+    },
+    {
+      "grade": 0,
+      "stopped": true,
+      "last": -1,
+      "now": 0,
+      "captured": false,
+      "next_last": -1
+    },
+    {
+      "grade": 0,
+      "stopped": true,
+      "last": -1,
+      "now": 39,
+      "captured": false,
+      "next_last": -1
+    },
+    {
+      "grade": 0,
+      "stopped": true,
+      "last": -1,
+      "now": 40,
+      "captured": false,
+      "next_last": -1
+    },
+    {
+      "grade": 0,
+      "stopped": true,
+      "last": -1,
+      "now": 41,
+      "captured": false,
+      "next_last": -1
+    },
+    {
+      "grade": 0,
+      "stopped": true,
+      "last": -1,
+      "now": 79,
+      "captured": false,
+      "next_last": -1
+    },
+    {
+      "grade": 0,
+      "stopped": true,
+      "last": -1,
+      "now": 80,
+      "captured": false,
+      "next_last": -1
+    },
+    {
+      "grade": 0,
+      "stopped": true,
+      "last": 0,
+      "now": 0,
+      "captured": false,
+      "next_last": 0
+    },
+    {
+      "grade": 0,
+      "stopped": true,
+      "last": 0,
+      "now": 39,
+      "captured": false,
+      "next_last": 0
+    },
+    {
+      "grade": 0,
+      "stopped": true,
+      "last": 0,
+      "now": 40,
+      "captured": false,
+      "next_last": 0
+    },
+    {
+      "grade": 0,
+      "stopped": true,
+      "last": 0,
+      "now": 41,
+      "captured": false,
+      "next_last": 0
+    },
+    {
+      "grade": 0,
+      "stopped": true,
+      "last": 0,
+      "now": 79,
+      "captured": false,
+      "next_last": 0
+    },
+    {
+      "grade": 0,
+      "stopped": true,
+      "last": 0,
+      "now": 80,
+      "captured": false,
+      "next_last": 0
+    },
+    {
+      "grade": 0,
+      "stopped": true,
+      "last": 10,
+      "now": 0,
+      "captured": false,
+      "next_last": 10
+    },
+    {
+      "grade": 0,
+      "stopped": true,
+      "last": 10,
+      "now": 39,
+      "captured": false,
+      "next_last": 10
+    },
+    {
+      "grade": 0,
+      "stopped": true,
+      "last": 10,
+      "now": 40,
+      "captured": false,
+      "next_last": 10
+    },
+    {
+      "grade": 0,
+      "stopped": true,
+      "last": 10,
+      "now": 41,
+      "captured": false,
+      "next_last": 10
+    },
+    {
+      "grade": 0,
+      "stopped": true,
+      "last": 10,
+      "now": 79,
+      "captured": false,
+      "next_last": 10
+    },
+    {
+      "grade": 0,
+      "stopped": true,
+      "last": 10,
+      "now": 80,
+      "captured": false,
+      "next_last": 10
+    },
+    {
+      "grade": 0,
+      "stopped": true,
+      "last": 40,
+      "now": 0,
+      "captured": false,
+      "next_last": 40
+    },
+    {
+      "grade": 0,
+      "stopped": true,
+      "last": 40,
+      "now": 39,
+      "captured": false,
+      "next_last": 40
+    },
+    {
+      "grade": 0,
+      "stopped": true,
+      "last": 40,
+      "now": 40,
+      "captured": false,
+      "next_last": 40
+    },
+    {
+      "grade": 0,
+      "stopped": true,
+      "last": 40,
+      "now": 41,
+      "captured": false,
+      "next_last": 40
+    },
+    {
+      "grade": 0,
+      "stopped": true,
+      "last": 40,
+      "now": 79,
+      "captured": false,
+      "next_last": 40
+    },
+    {
+      "grade": 0,
+      "stopped": true,
+      "last": 40,
+      "now": 80,
+      "captured": false,
+      "next_last": 40
+    },
+    {
+      "grade": 1,
+      "stopped": false,
+      "last": -1,
+      "now": 0,
+      "captured": true,
+      "next_last": 0
+    },
+    {
+      "grade": 1,
+      "stopped": false,
+      "last": -1,
+      "now": 39,
+      "captured": true,
+      "next_last": 39
+    },
+    {
+      "grade": 1,
+      "stopped": false,
+      "last": -1,
+      "now": 40,
+      "captured": true,
+      "next_last": 40
+    },
+    {
+      "grade": 1,
+      "stopped": false,
+      "last": -1,
+      "now": 41,
+      "captured": true,
+      "next_last": 41
+    },
+    {
+      "grade": 1,
+      "stopped": false,
+      "last": -1,
+      "now": 79,
+      "captured": true,
+      "next_last": 79
+    },
+    {
+      "grade": 1,
+      "stopped": false,
+      "last": -1,
+      "now": 80,
+      "captured": true,
+      "next_last": 80
+    },
+    {
+      "grade": 1,
+      "stopped": false,
+      "last": 0,
+      "now": 0,
+      "captured": false,
+      "next_last": 0
+    },
+    {
+      "grade": 1,
+      "stopped": false,
+      "last": 0,
+      "now": 39,
+      "captured": false,
+      "next_last": 0
+    },
+    {
+      "grade": 1,
+      "stopped": false,
+      "last": 0,
+      "now": 40,
+      "captured": true,
+      "next_last": 40
+    },
+    {
+      "grade": 1,
+      "stopped": false,
+      "last": 0,
+      "now": 41,
+      "captured": true,
+      "next_last": 41
+    },
+    {
+      "grade": 1,
+      "stopped": false,
+      "last": 0,
+      "now": 79,
+      "captured": true,
+      "next_last": 79
+    },
+    {
+      "grade": 1,
+      "stopped": false,
+      "last": 0,
+      "now": 80,
+      "captured": true,
+      "next_last": 80
+    },
+    {
+      "grade": 1,
+      "stopped": false,
+      "last": 10,
+      "now": 0,
+      "captured": false,
+      "next_last": 10
+    },
+    {
+      "grade": 1,
+      "stopped": false,
+      "last": 10,
+      "now": 39,
+      "captured": false,
+      "next_last": 10
+    },
+    {
+      "grade": 1,
+      "stopped": false,
+      "last": 10,
+      "now": 40,
+      "captured": false,
+      "next_last": 10
+    },
+    {
+      "grade": 1,
+      "stopped": false,
+      "last": 10,
+      "now": 41,
+      "captured": false,
+      "next_last": 10
+    },
+    {
+      "grade": 1,
+      "stopped": false,
+      "last": 10,
+      "now": 79,
+      "captured": true,
+      "next_last": 79
+    },
+    {
+      "grade": 1,
+      "stopped": false,
+      "last": 10,
+      "now": 80,
+      "captured": true,
+      "next_last": 80
+    },
+    {
+      "grade": 1,
+      "stopped": false,
+      "last": 40,
+      "now": 0,
+      "captured": false,
+      "next_last": 40
+    },
+    {
+      "grade": 1,
+      "stopped": false,
+      "last": 40,
+      "now": 39,
+      "captured": false,
+      "next_last": 40
+    },
+    {
+      "grade": 1,
+      "stopped": false,
+      "last": 40,
+      "now": 40,
+      "captured": false,
+      "next_last": 40
+    },
+    {
+      "grade": 1,
+      "stopped": false,
+      "last": 40,
+      "now": 41,
+      "captured": false,
+      "next_last": 40
+    },
+    {
+      "grade": 1,
+      "stopped": false,
+      "last": 40,
+      "now": 79,
+      "captured": false,
+      "next_last": 40
+    },
+    {
+      "grade": 1,
+      "stopped": false,
+      "last": 40,
+      "now": 80,
+      "captured": true,
+      "next_last": 80
+    },
+    {
+      "grade": 1,
+      "stopped": true,
+      "last": -1,
+      "now": 0,
+      "captured": false,
+      "next_last": -1
+    },
+    {
+      "grade": 1,
+      "stopped": true,
+      "last": -1,
+      "now": 39,
+      "captured": false,
+      "next_last": -1
+    },
+    {
+      "grade": 1,
+      "stopped": true,
+      "last": -1,
+      "now": 40,
+      "captured": false,
+      "next_last": -1
+    },
+    {
+      "grade": 1,
+      "stopped": true,
+      "last": -1,
+      "now": 41,
+      "captured": false,
+      "next_last": -1
+    },
+    {
+      "grade": 1,
+      "stopped": true,
+      "last": -1,
+      "now": 79,
+      "captured": false,
+      "next_last": -1
+    },
+    {
+      "grade": 1,
+      "stopped": true,
+      "last": -1,
+      "now": 80,
+      "captured": false,
+      "next_last": -1
+    },
+    {
+      "grade": 1,
+      "stopped": true,
+      "last": 0,
+      "now": 0,
+      "captured": false,
+      "next_last": 0
+    },
+    {
+      "grade": 1,
+      "stopped": true,
+      "last": 0,
+      "now": 39,
+      "captured": false,
+      "next_last": 0
+    },
+    {
+      "grade": 1,
+      "stopped": true,
+      "last": 0,
+      "now": 40,
+      "captured": false,
+      "next_last": 0
+    },
+    {
+      "grade": 1,
+      "stopped": true,
+      "last": 0,
+      "now": 41,
+      "captured": false,
+      "next_last": 0
+    },
+    {
+      "grade": 1,
+      "stopped": true,
+      "last": 0,
+      "now": 79,
+      "captured": false,
+      "next_last": 0
+    },
+    {
+      "grade": 1,
+      "stopped": true,
+      "last": 0,
+      "now": 80,
+      "captured": false,
+      "next_last": 0
+    },
+    {
+      "grade": 1,
+      "stopped": true,
+      "last": 10,
+      "now": 0,
+      "captured": false,
+      "next_last": 10
+    },
+    {
+      "grade": 1,
+      "stopped": true,
+      "last": 10,
+      "now": 39,
+      "captured": false,
+      "next_last": 10
+    },
+    {
+      "grade": 1,
+      "stopped": true,
+      "last": 10,
+      "now": 40,
+      "captured": false,
+      "next_last": 10
+    },
+    {
+      "grade": 1,
+      "stopped": true,
+      "last": 10,
+      "now": 41,
+      "captured": false,
+      "next_last": 10
+    },
+    {
+      "grade": 1,
+      "stopped": true,
+      "last": 10,
+      "now": 79,
+      "captured": false,
+      "next_last": 10
+    },
+    {
+      "grade": 1,
+      "stopped": true,
+      "last": 10,
+      "now": 80,
+      "captured": false,
+      "next_last": 10
+    },
+    {
+      "grade": 1,
+      "stopped": true,
+      "last": 40,
+      "now": 0,
+      "captured": false,
+      "next_last": 40
+    },
+    {
+      "grade": 1,
+      "stopped": true,
+      "last": 40,
+      "now": 39,
+      "captured": false,
+      "next_last": 40
+    },
+    {
+      "grade": 1,
+      "stopped": true,
+      "last": 40,
+      "now": 40,
+      "captured": false,
+      "next_last": 40
+    },
+    {
+      "grade": 1,
+      "stopped": true,
+      "last": 40,
+      "now": 41,
+      "captured": false,
+      "next_last": 40
+    },
+    {
+      "grade": 1,
+      "stopped": true,
+      "last": 40,
+      "now": 79,
+      "captured": false,
+      "next_last": 40
+    },
+    {
+      "grade": 1,
+      "stopped": true,
+      "last": 40,
+      "now": 80,
+      "captured": false,
+      "next_last": 40
+    },
+    {
+      "grade": 2,
+      "stopped": false,
+      "last": -1,
+      "now": 0,
+      "captured": true,
+      "next_last": 0
+    },
+    {
+      "grade": 2,
+      "stopped": false,
+      "last": -1,
+      "now": 39,
+      "captured": true,
+      "next_last": 39
+    },
+    {
+      "grade": 2,
+      "stopped": false,
+      "last": -1,
+      "now": 40,
+      "captured": true,
+      "next_last": 40
+    },
+    {
+      "grade": 2,
+      "stopped": false,
+      "last": -1,
+      "now": 41,
+      "captured": true,
+      "next_last": 41
+    },
+    {
+      "grade": 2,
+      "stopped": false,
+      "last": -1,
+      "now": 79,
+      "captured": true,
+      "next_last": 79
+    },
+    {
+      "grade": 2,
+      "stopped": false,
+      "last": -1,
+      "now": 80,
+      "captured": true,
+      "next_last": 80
+    },
+    {
+      "grade": 2,
+      "stopped": false,
+      "last": 0,
+      "now": 0,
+      "captured": false,
+      "next_last": 0
+    },
+    {
+      "grade": 2,
+      "stopped": false,
+      "last": 0,
+      "now": 39,
+      "captured": false,
+      "next_last": 0
+    },
+    {
+      "grade": 2,
+      "stopped": false,
+      "last": 0,
+      "now": 40,
+      "captured": true,
+      "next_last": 40
+    },
+    {
+      "grade": 2,
+      "stopped": false,
+      "last": 0,
+      "now": 41,
+      "captured": true,
+      "next_last": 41
+    },
+    {
+      "grade": 2,
+      "stopped": false,
+      "last": 0,
+      "now": 79,
+      "captured": true,
+      "next_last": 79
+    },
+    {
+      "grade": 2,
+      "stopped": false,
+      "last": 0,
+      "now": 80,
+      "captured": true,
+      "next_last": 80
+    },
+    {
+      "grade": 2,
+      "stopped": false,
+      "last": 10,
+      "now": 0,
+      "captured": false,
+      "next_last": 10
+    },
+    {
+      "grade": 2,
+      "stopped": false,
+      "last": 10,
+      "now": 39,
+      "captured": false,
+      "next_last": 10
+    },
+    {
+      "grade": 2,
+      "stopped": false,
+      "last": 10,
+      "now": 40,
+      "captured": false,
+      "next_last": 10
+    },
+    {
+      "grade": 2,
+      "stopped": false,
+      "last": 10,
+      "now": 41,
+      "captured": false,
+      "next_last": 10
+    },
+    {
+      "grade": 2,
+      "stopped": false,
+      "last": 10,
+      "now": 79,
+      "captured": true,
+      "next_last": 79
+    },
+    {
+      "grade": 2,
+      "stopped": false,
+      "last": 10,
+      "now": 80,
+      "captured": true,
+      "next_last": 80
+    },
+    {
+      "grade": 2,
+      "stopped": false,
+      "last": 40,
+      "now": 0,
+      "captured": false,
+      "next_last": 40
+    },
+    {
+      "grade": 2,
+      "stopped": false,
+      "last": 40,
+      "now": 39,
+      "captured": false,
+      "next_last": 40
+    },
+    {
+      "grade": 2,
+      "stopped": false,
+      "last": 40,
+      "now": 40,
+      "captured": false,
+      "next_last": 40
+    },
+    {
+      "grade": 2,
+      "stopped": false,
+      "last": 40,
+      "now": 41,
+      "captured": false,
+      "next_last": 40
+    },
+    {
+      "grade": 2,
+      "stopped": false,
+      "last": 40,
+      "now": 79,
+      "captured": false,
+      "next_last": 40
+    },
+    {
+      "grade": 2,
+      "stopped": false,
+      "last": 40,
+      "now": 80,
+      "captured": true,
+      "next_last": 80
+    },
+    {
+      "grade": 2,
+      "stopped": true,
+      "last": -1,
+      "now": 0,
+      "captured": false,
+      "next_last": -1
+    },
+    {
+      "grade": 2,
+      "stopped": true,
+      "last": -1,
+      "now": 39,
+      "captured": false,
+      "next_last": -1
+    },
+    {
+      "grade": 2,
+      "stopped": true,
+      "last": -1,
+      "now": 40,
+      "captured": false,
+      "next_last": -1
+    },
+    {
+      "grade": 2,
+      "stopped": true,
+      "last": -1,
+      "now": 41,
+      "captured": false,
+      "next_last": -1
+    },
+    {
+      "grade": 2,
+      "stopped": true,
+      "last": -1,
+      "now": 79,
+      "captured": false,
+      "next_last": -1
+    },
+    {
+      "grade": 2,
+      "stopped": true,
+      "last": -1,
+      "now": 80,
+      "captured": false,
+      "next_last": -1
+    },
+    {
+      "grade": 2,
+      "stopped": true,
+      "last": 0,
+      "now": 0,
+      "captured": false,
+      "next_last": 0
+    },
+    {
+      "grade": 2,
+      "stopped": true,
+      "last": 0,
+      "now": 39,
+      "captured": false,
+      "next_last": 0
+    },
+    {
+      "grade": 2,
+      "stopped": true,
+      "last": 0,
+      "now": 40,
+      "captured": false,
+      "next_last": 0
+    },
+    {
+      "grade": 2,
+      "stopped": true,
+      "last": 0,
+      "now": 41,
+      "captured": false,
+      "next_last": 0
+    },
+    {
+      "grade": 2,
+      "stopped": true,
+      "last": 0,
+      "now": 79,
+      "captured": false,
+      "next_last": 0
+    },
+    {
+      "grade": 2,
+      "stopped": true,
+      "last": 0,
+      "now": 80,
+      "captured": false,
+      "next_last": 0
+    },
+    {
+      "grade": 2,
+      "stopped": true,
+      "last": 10,
+      "now": 0,
+      "captured": false,
+      "next_last": 10
+    },
+    {
+      "grade": 2,
+      "stopped": true,
+      "last": 10,
+      "now": 39,
+      "captured": false,
+      "next_last": 10
+    },
+    {
+      "grade": 2,
+      "stopped": true,
+      "last": 10,
+      "now": 40,
+      "captured": false,
+      "next_last": 10
+    },
+    {
+      "grade": 2,
+      "stopped": true,
+      "last": 10,
+      "now": 41,
+      "captured": false,
+      "next_last": 10
+    },
+    {
+      "grade": 2,
+      "stopped": true,
+      "last": 10,
+      "now": 79,
+      "captured": false,
+      "next_last": 10
+    },
+    {
+      "grade": 2,
+      "stopped": true,
+      "last": 10,
+      "now": 80,
+      "captured": false,
+      "next_last": 10
+    },
+    {
+      "grade": 2,
+      "stopped": true,
+      "last": 40,
+      "now": 0,
+      "captured": false,
+      "next_last": 40
+    },
+    {
+      "grade": 2,
+      "stopped": true,
+      "last": 40,
+      "now": 39,
+      "captured": false,
+      "next_last": 40
+    },
+    {
+      "grade": 2,
+      "stopped": true,
+      "last": 40,
+      "now": 40,
+      "captured": false,
+      "next_last": 40
+    },
+    {
+      "grade": 2,
+      "stopped": true,
+      "last": 40,
+      "now": 41,
+      "captured": false,
+      "next_last": 40
+    },
+    {
+      "grade": 2,
+      "stopped": true,
+      "last": 40,
+      "now": 79,
+      "captured": false,
+      "next_last": 40
+    },
+    {
+      "grade": 2,
+      "stopped": true,
+      "last": 40,
+      "now": 80,
+      "captured": false,
+      "next_last": 40
+    }
+  ],
+  "windmill_windows": [
+    {
+      "state": 4,
+      "phase": 0,
+      "can_recover": false,
+      "enabled": false,
+      "deadline": -1,
+      "now": 9,
+      "changes": [],
+      "attack_enabled": false,
+      "dash_deadline": -1,
+      "recovery_deadline": -1
+    },
+    {
+      "state": 4,
+      "phase": 0,
+      "can_recover": false,
+      "enabled": false,
+      "deadline": -1,
+      "now": 10,
+      "changes": [],
+      "attack_enabled": false,
+      "dash_deadline": -1,
+      "recovery_deadline": -1
+    },
+    {
+      "state": 4,
+      "phase": 0,
+      "can_recover": false,
+      "enabled": false,
+      "deadline": -1,
+      "now": 11,
+      "changes": [],
+      "attack_enabled": false,
+      "dash_deadline": -1,
+      "recovery_deadline": -1
+    },
+    {
+      "state": 4,
+      "phase": 0,
+      "can_recover": false,
+      "enabled": false,
+      "deadline": 10,
+      "now": 9,
+      "changes": [],
+      "attack_enabled": false,
+      "dash_deadline": 10,
+      "recovery_deadline": 10
+    },
+    {
+      "state": 4,
+      "phase": 0,
+      "can_recover": false,
+      "enabled": false,
+      "deadline": 10,
+      "now": 10,
+      "changes": [],
+      "attack_enabled": false,
+      "dash_deadline": 10,
+      "recovery_deadline": 10
+    },
+    {
+      "state": 4,
+      "phase": 0,
+      "can_recover": false,
+      "enabled": false,
+      "deadline": 10,
+      "now": 11,
+      "changes": [],
+      "attack_enabled": false,
+      "dash_deadline": 10,
+      "recovery_deadline": 10
+    },
+    {
+      "state": 4,
+      "phase": 0,
+      "can_recover": false,
+      "enabled": true,
+      "deadline": -1,
+      "now": 9,
+      "changes": [],
+      "attack_enabled": true,
+      "dash_deadline": -1,
+      "recovery_deadline": -1
+    },
+    {
+      "state": 4,
+      "phase": 0,
+      "can_recover": false,
+      "enabled": true,
+      "deadline": -1,
+      "now": 10,
+      "changes": [],
+      "attack_enabled": true,
+      "dash_deadline": -1,
+      "recovery_deadline": -1
+    },
+    {
+      "state": 4,
+      "phase": 0,
+      "can_recover": false,
+      "enabled": true,
+      "deadline": -1,
+      "now": 11,
+      "changes": [],
+      "attack_enabled": true,
+      "dash_deadline": -1,
+      "recovery_deadline": -1
+    },
+    {
+      "state": 4,
+      "phase": 0,
+      "can_recover": false,
+      "enabled": true,
+      "deadline": 10,
+      "now": 9,
+      "changes": [],
+      "attack_enabled": true,
+      "dash_deadline": 10,
+      "recovery_deadline": 10
+    },
+    {
+      "state": 4,
+      "phase": 0,
+      "can_recover": false,
+      "enabled": true,
+      "deadline": 10,
+      "now": 10,
+      "changes": [],
+      "attack_enabled": true,
+      "dash_deadline": 10,
+      "recovery_deadline": 10
+    },
+    {
+      "state": 4,
+      "phase": 0,
+      "can_recover": false,
+      "enabled": true,
+      "deadline": 10,
+      "now": 11,
+      "changes": [],
+      "attack_enabled": true,
+      "dash_deadline": 10,
+      "recovery_deadline": 10
+    },
+    {
+      "state": 4,
+      "phase": 0,
+      "can_recover": true,
+      "enabled": false,
+      "deadline": -1,
+      "now": 9,
+      "changes": [],
+      "attack_enabled": false,
+      "dash_deadline": -1,
+      "recovery_deadline": -1
+    },
+    {
+      "state": 4,
+      "phase": 0,
+      "can_recover": true,
+      "enabled": false,
+      "deadline": -1,
+      "now": 10,
+      "changes": [],
+      "attack_enabled": false,
+      "dash_deadline": -1,
+      "recovery_deadline": -1
+    },
+    {
+      "state": 4,
+      "phase": 0,
+      "can_recover": true,
+      "enabled": false,
+      "deadline": -1,
+      "now": 11,
+      "changes": [],
+      "attack_enabled": false,
+      "dash_deadline": -1,
+      "recovery_deadline": -1
+    },
+    {
+      "state": 4,
+      "phase": 0,
+      "can_recover": true,
+      "enabled": false,
+      "deadline": 10,
+      "now": 9,
+      "changes": [],
+      "attack_enabled": false,
+      "dash_deadline": 10,
+      "recovery_deadline": 10
+    },
+    {
+      "state": 4,
+      "phase": 0,
+      "can_recover": true,
+      "enabled": false,
+      "deadline": 10,
+      "now": 10,
+      "changes": [],
+      "attack_enabled": false,
+      "dash_deadline": 10,
+      "recovery_deadline": 10
+    },
+    {
+      "state": 4,
+      "phase": 0,
+      "can_recover": true,
+      "enabled": false,
+      "deadline": 10,
+      "now": 11,
+      "changes": [],
+      "attack_enabled": false,
+      "dash_deadline": 10,
+      "recovery_deadline": 10
+    },
+    {
+      "state": 4,
+      "phase": 0,
+      "can_recover": true,
+      "enabled": true,
+      "deadline": -1,
+      "now": 9,
+      "changes": [],
+      "attack_enabled": true,
+      "dash_deadline": -1,
+      "recovery_deadline": -1
+    },
+    {
+      "state": 4,
+      "phase": 0,
+      "can_recover": true,
+      "enabled": true,
+      "deadline": -1,
+      "now": 10,
+      "changes": [],
+      "attack_enabled": true,
+      "dash_deadline": -1,
+      "recovery_deadline": -1
+    },
+    {
+      "state": 4,
+      "phase": 0,
+      "can_recover": true,
+      "enabled": true,
+      "deadline": -1,
+      "now": 11,
+      "changes": [],
+      "attack_enabled": true,
+      "dash_deadline": -1,
+      "recovery_deadline": -1
+    },
+    {
+      "state": 4,
+      "phase": 0,
+      "can_recover": true,
+      "enabled": true,
+      "deadline": 10,
+      "now": 9,
+      "changes": [],
+      "attack_enabled": true,
+      "dash_deadline": 10,
+      "recovery_deadline": 10
+    },
+    {
+      "state": 4,
+      "phase": 0,
+      "can_recover": true,
+      "enabled": true,
+      "deadline": 10,
+      "now": 10,
+      "changes": [],
+      "attack_enabled": true,
+      "dash_deadline": 10,
+      "recovery_deadline": 10
+    },
+    {
+      "state": 4,
+      "phase": 0,
+      "can_recover": true,
+      "enabled": true,
+      "deadline": 10,
+      "now": 11,
+      "changes": [],
+      "attack_enabled": true,
+      "dash_deadline": 10,
+      "recovery_deadline": 10
+    },
+    {
+      "state": 4,
+      "phase": 2,
+      "can_recover": false,
+      "enabled": false,
+      "deadline": -1,
+      "now": 9,
+      "changes": [],
+      "attack_enabled": false,
+      "dash_deadline": -1,
+      "recovery_deadline": -1
+    },
+    {
+      "state": 4,
+      "phase": 2,
+      "can_recover": false,
+      "enabled": false,
+      "deadline": -1,
+      "now": 10,
+      "changes": [],
+      "attack_enabled": false,
+      "dash_deadline": -1,
+      "recovery_deadline": -1
+    },
+    {
+      "state": 4,
+      "phase": 2,
+      "can_recover": false,
+      "enabled": false,
+      "deadline": -1,
+      "now": 11,
+      "changes": [],
+      "attack_enabled": false,
+      "dash_deadline": -1,
+      "recovery_deadline": -1
+    },
+    {
+      "state": 4,
+      "phase": 2,
+      "can_recover": false,
+      "enabled": false,
+      "deadline": 10,
+      "now": 9,
+      "changes": [],
+      "attack_enabled": false,
+      "dash_deadline": 10,
+      "recovery_deadline": 10
+    },
+    {
+      "state": 4,
+      "phase": 2,
+      "can_recover": false,
+      "enabled": false,
+      "deadline": 10,
+      "now": 10,
+      "changes": [],
+      "attack_enabled": false,
+      "dash_deadline": 10,
+      "recovery_deadline": 10
+    },
+    {
+      "state": 4,
+      "phase": 2,
+      "can_recover": false,
+      "enabled": false,
+      "deadline": 10,
+      "now": 11,
+      "changes": [],
+      "attack_enabled": false,
+      "dash_deadline": 10,
+      "recovery_deadline": 10
+    },
+    {
+      "state": 4,
+      "phase": 2,
+      "can_recover": false,
+      "enabled": true,
+      "deadline": -1,
+      "now": 9,
+      "changes": [
+        false
+      ],
+      "attack_enabled": false,
+      "dash_deadline": -1,
+      "recovery_deadline": -1
+    },
+    {
+      "state": 4,
+      "phase": 2,
+      "can_recover": false,
+      "enabled": true,
+      "deadline": -1,
+      "now": 10,
+      "changes": [
+        false
+      ],
+      "attack_enabled": false,
+      "dash_deadline": -1,
+      "recovery_deadline": -1
+    },
+    {
+      "state": 4,
+      "phase": 2,
+      "can_recover": false,
+      "enabled": true,
+      "deadline": -1,
+      "now": 11,
+      "changes": [
+        false
+      ],
+      "attack_enabled": false,
+      "dash_deadline": -1,
+      "recovery_deadline": -1
+    },
+    {
+      "state": 4,
+      "phase": 2,
+      "can_recover": false,
+      "enabled": true,
+      "deadline": 10,
+      "now": 9,
+      "changes": [
+        false
+      ],
+      "attack_enabled": false,
+      "dash_deadline": 10,
+      "recovery_deadline": 10
+    },
+    {
+      "state": 4,
+      "phase": 2,
+      "can_recover": false,
+      "enabled": true,
+      "deadline": 10,
+      "now": 10,
+      "changes": [
+        false
+      ],
+      "attack_enabled": false,
+      "dash_deadline": 10,
+      "recovery_deadline": 10
+    },
+    {
+      "state": 4,
+      "phase": 2,
+      "can_recover": false,
+      "enabled": true,
+      "deadline": 10,
+      "now": 11,
+      "changes": [
+        false
+      ],
+      "attack_enabled": false,
+      "dash_deadline": 10,
+      "recovery_deadline": 10
+    },
+    {
+      "state": 4,
+      "phase": 2,
+      "can_recover": true,
+      "enabled": false,
+      "deadline": -1,
+      "now": 9,
+      "changes": [],
+      "attack_enabled": false,
+      "dash_deadline": -1,
+      "recovery_deadline": -1
+    },
+    {
+      "state": 4,
+      "phase": 2,
+      "can_recover": true,
+      "enabled": false,
+      "deadline": -1,
+      "now": 10,
+      "changes": [],
+      "attack_enabled": false,
+      "dash_deadline": -1,
+      "recovery_deadline": -1
+    },
+    {
+      "state": 4,
+      "phase": 2,
+      "can_recover": true,
+      "enabled": false,
+      "deadline": -1,
+      "now": 11,
+      "changes": [],
+      "attack_enabled": false,
+      "dash_deadline": -1,
+      "recovery_deadline": -1
+    },
+    {
+      "state": 4,
+      "phase": 2,
+      "can_recover": true,
+      "enabled": false,
+      "deadline": 10,
+      "now": 9,
+      "changes": [],
+      "attack_enabled": false,
+      "dash_deadline": 10,
+      "recovery_deadline": 10
+    },
+    {
+      "state": 4,
+      "phase": 2,
+      "can_recover": true,
+      "enabled": false,
+      "deadline": 10,
+      "now": 10,
+      "changes": [
+        true
+      ],
+      "attack_enabled": true,
+      "dash_deadline": 10,
+      "recovery_deadline": -1
+    },
+    {
+      "state": 4,
+      "phase": 2,
+      "can_recover": true,
+      "enabled": false,
+      "deadline": 10,
+      "now": 11,
+      "changes": [
+        true
+      ],
+      "attack_enabled": true,
+      "dash_deadline": 10,
+      "recovery_deadline": -1
+    },
+    {
+      "state": 4,
+      "phase": 2,
+      "can_recover": true,
+      "enabled": true,
+      "deadline": -1,
+      "now": 9,
+      "changes": [],
+      "attack_enabled": true,
+      "dash_deadline": -1,
+      "recovery_deadline": -1
+    },
+    {
+      "state": 4,
+      "phase": 2,
+      "can_recover": true,
+      "enabled": true,
+      "deadline": -1,
+      "now": 10,
+      "changes": [],
+      "attack_enabled": true,
+      "dash_deadline": -1,
+      "recovery_deadline": -1
+    },
+    {
+      "state": 4,
+      "phase": 2,
+      "can_recover": true,
+      "enabled": true,
+      "deadline": -1,
+      "now": 11,
+      "changes": [],
+      "attack_enabled": true,
+      "dash_deadline": -1,
+      "recovery_deadline": -1
+    },
+    {
+      "state": 4,
+      "phase": 2,
+      "can_recover": true,
+      "enabled": true,
+      "deadline": 10,
+      "now": 9,
+      "changes": [],
+      "attack_enabled": true,
+      "dash_deadline": 10,
+      "recovery_deadline": 10
+    },
+    {
+      "state": 4,
+      "phase": 2,
+      "can_recover": true,
+      "enabled": true,
+      "deadline": 10,
+      "now": 10,
+      "changes": [
+        true
+      ],
+      "attack_enabled": true,
+      "dash_deadline": 10,
+      "recovery_deadline": -1
+    },
+    {
+      "state": 4,
+      "phase": 2,
+      "can_recover": true,
+      "enabled": true,
+      "deadline": 10,
+      "now": 11,
+      "changes": [
+        true
+      ],
+      "attack_enabled": true,
+      "dash_deadline": 10,
+      "recovery_deadline": -1
+    },
+    {
+      "state": 12,
+      "phase": 0,
+      "can_recover": false,
+      "enabled": false,
+      "deadline": -1,
+      "now": 9,
+      "changes": [],
+      "attack_enabled": false,
+      "dash_deadline": -1,
+      "recovery_deadline": -1
+    },
+    {
+      "state": 12,
+      "phase": 0,
+      "can_recover": false,
+      "enabled": false,
+      "deadline": -1,
+      "now": 10,
+      "changes": [],
+      "attack_enabled": false,
+      "dash_deadline": -1,
+      "recovery_deadline": -1
+    },
+    {
+      "state": 12,
+      "phase": 0,
+      "can_recover": false,
+      "enabled": false,
+      "deadline": -1,
+      "now": 11,
+      "changes": [],
+      "attack_enabled": false,
+      "dash_deadline": -1,
+      "recovery_deadline": -1
+    },
+    {
+      "state": 12,
+      "phase": 0,
+      "can_recover": false,
+      "enabled": false,
+      "deadline": 10,
+      "now": 9,
+      "changes": [],
+      "attack_enabled": false,
+      "dash_deadline": 10,
+      "recovery_deadline": 10
+    },
+    {
+      "state": 12,
+      "phase": 0,
+      "can_recover": false,
+      "enabled": false,
+      "deadline": 10,
+      "now": 10,
+      "changes": [],
+      "attack_enabled": false,
+      "dash_deadline": 10,
+      "recovery_deadline": 10
+    },
+    {
+      "state": 12,
+      "phase": 0,
+      "can_recover": false,
+      "enabled": false,
+      "deadline": 10,
+      "now": 11,
+      "changes": [
+        false
+      ],
+      "attack_enabled": false,
+      "dash_deadline": -1,
+      "recovery_deadline": 10
+    },
+    {
+      "state": 12,
+      "phase": 0,
+      "can_recover": false,
+      "enabled": true,
+      "deadline": -1,
+      "now": 9,
+      "changes": [],
+      "attack_enabled": true,
+      "dash_deadline": -1,
+      "recovery_deadline": -1
+    },
+    {
+      "state": 12,
+      "phase": 0,
+      "can_recover": false,
+      "enabled": true,
+      "deadline": -1,
+      "now": 10,
+      "changes": [],
+      "attack_enabled": true,
+      "dash_deadline": -1,
+      "recovery_deadline": -1
+    },
+    {
+      "state": 12,
+      "phase": 0,
+      "can_recover": false,
+      "enabled": true,
+      "deadline": -1,
+      "now": 11,
+      "changes": [],
+      "attack_enabled": true,
+      "dash_deadline": -1,
+      "recovery_deadline": -1
+    },
+    {
+      "state": 12,
+      "phase": 0,
+      "can_recover": false,
+      "enabled": true,
+      "deadline": 10,
+      "now": 9,
+      "changes": [],
+      "attack_enabled": true,
+      "dash_deadline": 10,
+      "recovery_deadline": 10
+    },
+    {
+      "state": 12,
+      "phase": 0,
+      "can_recover": false,
+      "enabled": true,
+      "deadline": 10,
+      "now": 10,
+      "changes": [],
+      "attack_enabled": true,
+      "dash_deadline": 10,
+      "recovery_deadline": 10
+    },
+    {
+      "state": 12,
+      "phase": 0,
+      "can_recover": false,
+      "enabled": true,
+      "deadline": 10,
+      "now": 11,
+      "changes": [
+        false
+      ],
+      "attack_enabled": false,
+      "dash_deadline": -1,
+      "recovery_deadline": 10
+    },
+    {
+      "state": 12,
+      "phase": 0,
+      "can_recover": true,
+      "enabled": false,
+      "deadline": -1,
+      "now": 9,
+      "changes": [],
+      "attack_enabled": false,
+      "dash_deadline": -1,
+      "recovery_deadline": -1
+    },
+    {
+      "state": 12,
+      "phase": 0,
+      "can_recover": true,
+      "enabled": false,
+      "deadline": -1,
+      "now": 10,
+      "changes": [],
+      "attack_enabled": false,
+      "dash_deadline": -1,
+      "recovery_deadline": -1
+    },
+    {
+      "state": 12,
+      "phase": 0,
+      "can_recover": true,
+      "enabled": false,
+      "deadline": -1,
+      "now": 11,
+      "changes": [],
+      "attack_enabled": false,
+      "dash_deadline": -1,
+      "recovery_deadline": -1
+    },
+    {
+      "state": 12,
+      "phase": 0,
+      "can_recover": true,
+      "enabled": false,
+      "deadline": 10,
+      "now": 9,
+      "changes": [],
+      "attack_enabled": false,
+      "dash_deadline": 10,
+      "recovery_deadline": 10
+    },
+    {
+      "state": 12,
+      "phase": 0,
+      "can_recover": true,
+      "enabled": false,
+      "deadline": 10,
+      "now": 10,
+      "changes": [],
+      "attack_enabled": false,
+      "dash_deadline": 10,
+      "recovery_deadline": 10
+    },
+    {
+      "state": 12,
+      "phase": 0,
+      "can_recover": true,
+      "enabled": false,
+      "deadline": 10,
+      "now": 11,
+      "changes": [
+        false
+      ],
+      "attack_enabled": false,
+      "dash_deadline": -1,
+      "recovery_deadline": 10
+    },
+    {
+      "state": 12,
+      "phase": 0,
+      "can_recover": true,
+      "enabled": true,
+      "deadline": -1,
+      "now": 9,
+      "changes": [],
+      "attack_enabled": true,
+      "dash_deadline": -1,
+      "recovery_deadline": -1
+    },
+    {
+      "state": 12,
+      "phase": 0,
+      "can_recover": true,
+      "enabled": true,
+      "deadline": -1,
+      "now": 10,
+      "changes": [],
+      "attack_enabled": true,
+      "dash_deadline": -1,
+      "recovery_deadline": -1
+    },
+    {
+      "state": 12,
+      "phase": 0,
+      "can_recover": true,
+      "enabled": true,
+      "deadline": -1,
+      "now": 11,
+      "changes": [],
+      "attack_enabled": true,
+      "dash_deadline": -1,
+      "recovery_deadline": -1
+    },
+    {
+      "state": 12,
+      "phase": 0,
+      "can_recover": true,
+      "enabled": true,
+      "deadline": 10,
+      "now": 9,
+      "changes": [],
+      "attack_enabled": true,
+      "dash_deadline": 10,
+      "recovery_deadline": 10
+    },
+    {
+      "state": 12,
+      "phase": 0,
+      "can_recover": true,
+      "enabled": true,
+      "deadline": 10,
+      "now": 10,
+      "changes": [],
+      "attack_enabled": true,
+      "dash_deadline": 10,
+      "recovery_deadline": 10
+    },
+    {
+      "state": 12,
+      "phase": 0,
+      "can_recover": true,
+      "enabled": true,
+      "deadline": 10,
+      "now": 11,
+      "changes": [
+        false
+      ],
+      "attack_enabled": false,
+      "dash_deadline": -1,
+      "recovery_deadline": 10
+    },
+    {
+      "state": 12,
+      "phase": 2,
+      "can_recover": false,
+      "enabled": false,
+      "deadline": -1,
+      "now": 9,
+      "changes": [],
+      "attack_enabled": false,
+      "dash_deadline": -1,
+      "recovery_deadline": -1
+    },
+    {
+      "state": 12,
+      "phase": 2,
+      "can_recover": false,
+      "enabled": false,
+      "deadline": -1,
+      "now": 10,
+      "changes": [],
+      "attack_enabled": false,
+      "dash_deadline": -1,
+      "recovery_deadline": -1
+    },
+    {
+      "state": 12,
+      "phase": 2,
+      "can_recover": false,
+      "enabled": false,
+      "deadline": -1,
+      "now": 11,
+      "changes": [],
+      "attack_enabled": false,
+      "dash_deadline": -1,
+      "recovery_deadline": -1
+    },
+    {
+      "state": 12,
+      "phase": 2,
+      "can_recover": false,
+      "enabled": false,
+      "deadline": 10,
+      "now": 9,
+      "changes": [],
+      "attack_enabled": false,
+      "dash_deadline": 10,
+      "recovery_deadline": 10
+    },
+    {
+      "state": 12,
+      "phase": 2,
+      "can_recover": false,
+      "enabled": false,
+      "deadline": 10,
+      "now": 10,
+      "changes": [],
+      "attack_enabled": false,
+      "dash_deadline": 10,
+      "recovery_deadline": 10
+    },
+    {
+      "state": 12,
+      "phase": 2,
+      "can_recover": false,
+      "enabled": false,
+      "deadline": 10,
+      "now": 11,
+      "changes": [
+        false
+      ],
+      "attack_enabled": false,
+      "dash_deadline": -1,
+      "recovery_deadline": 10
+    },
+    {
+      "state": 12,
+      "phase": 2,
+      "can_recover": false,
+      "enabled": true,
+      "deadline": -1,
+      "now": 9,
+      "changes": [],
+      "attack_enabled": true,
+      "dash_deadline": -1,
+      "recovery_deadline": -1
+    },
+    {
+      "state": 12,
+      "phase": 2,
+      "can_recover": false,
+      "enabled": true,
+      "deadline": -1,
+      "now": 10,
+      "changes": [],
+      "attack_enabled": true,
+      "dash_deadline": -1,
+      "recovery_deadline": -1
+    },
+    {
+      "state": 12,
+      "phase": 2,
+      "can_recover": false,
+      "enabled": true,
+      "deadline": -1,
+      "now": 11,
+      "changes": [],
+      "attack_enabled": true,
+      "dash_deadline": -1,
+      "recovery_deadline": -1
+    },
+    {
+      "state": 12,
+      "phase": 2,
+      "can_recover": false,
+      "enabled": true,
+      "deadline": 10,
+      "now": 9,
+      "changes": [],
+      "attack_enabled": true,
+      "dash_deadline": 10,
+      "recovery_deadline": 10
+    },
+    {
+      "state": 12,
+      "phase": 2,
+      "can_recover": false,
+      "enabled": true,
+      "deadline": 10,
+      "now": 10,
+      "changes": [],
+      "attack_enabled": true,
+      "dash_deadline": 10,
+      "recovery_deadline": 10
+    },
+    {
+      "state": 12,
+      "phase": 2,
+      "can_recover": false,
+      "enabled": true,
+      "deadline": 10,
+      "now": 11,
+      "changes": [
+        false
+      ],
+      "attack_enabled": false,
+      "dash_deadline": -1,
+      "recovery_deadline": 10
+    },
+    {
+      "state": 12,
+      "phase": 2,
+      "can_recover": true,
+      "enabled": false,
+      "deadline": -1,
+      "now": 9,
+      "changes": [],
+      "attack_enabled": false,
+      "dash_deadline": -1,
+      "recovery_deadline": -1
+    },
+    {
+      "state": 12,
+      "phase": 2,
+      "can_recover": true,
+      "enabled": false,
+      "deadline": -1,
+      "now": 10,
+      "changes": [],
+      "attack_enabled": false,
+      "dash_deadline": -1,
+      "recovery_deadline": -1
+    },
+    {
+      "state": 12,
+      "phase": 2,
+      "can_recover": true,
+      "enabled": false,
+      "deadline": -1,
+      "now": 11,
+      "changes": [],
+      "attack_enabled": false,
+      "dash_deadline": -1,
+      "recovery_deadline": -1
+    },
+    {
+      "state": 12,
+      "phase": 2,
+      "can_recover": true,
+      "enabled": false,
+      "deadline": 10,
+      "now": 9,
+      "changes": [],
+      "attack_enabled": false,
+      "dash_deadline": 10,
+      "recovery_deadline": 10
+    },
+    {
+      "state": 12,
+      "phase": 2,
+      "can_recover": true,
+      "enabled": false,
+      "deadline": 10,
+      "now": 10,
+      "changes": [],
+      "attack_enabled": false,
+      "dash_deadline": 10,
+      "recovery_deadline": 10
+    },
+    {
+      "state": 12,
+      "phase": 2,
+      "can_recover": true,
+      "enabled": false,
+      "deadline": 10,
+      "now": 11,
+      "changes": [
+        false
+      ],
+      "attack_enabled": false,
+      "dash_deadline": -1,
+      "recovery_deadline": 10
+    },
+    {
+      "state": 12,
+      "phase": 2,
+      "can_recover": true,
+      "enabled": true,
+      "deadline": -1,
+      "now": 9,
+      "changes": [],
+      "attack_enabled": true,
+      "dash_deadline": -1,
+      "recovery_deadline": -1
+    },
+    {
+      "state": 12,
+      "phase": 2,
+      "can_recover": true,
+      "enabled": true,
+      "deadline": -1,
+      "now": 10,
+      "changes": [],
+      "attack_enabled": true,
+      "dash_deadline": -1,
+      "recovery_deadline": -1
+    },
+    {
+      "state": 12,
+      "phase": 2,
+      "can_recover": true,
+      "enabled": true,
+      "deadline": -1,
+      "now": 11,
+      "changes": [],
+      "attack_enabled": true,
+      "dash_deadline": -1,
+      "recovery_deadline": -1
+    },
+    {
+      "state": 12,
+      "phase": 2,
+      "can_recover": true,
+      "enabled": true,
+      "deadline": 10,
+      "now": 9,
+      "changes": [],
+      "attack_enabled": true,
+      "dash_deadline": 10,
+      "recovery_deadline": 10
+    },
+    {
+      "state": 12,
+      "phase": 2,
+      "can_recover": true,
+      "enabled": true,
+      "deadline": 10,
+      "now": 10,
+      "changes": [],
+      "attack_enabled": true,
+      "dash_deadline": 10,
+      "recovery_deadline": 10
+    },
+    {
+      "state": 12,
+      "phase": 2,
+      "can_recover": true,
+      "enabled": true,
+      "deadline": 10,
+      "now": 11,
+      "changes": [
+        false
+      ],
+      "attack_enabled": false,
+      "dash_deadline": -1,
+      "recovery_deadline": 10
+    }
+  ],
+  "triple_lift_parameters": [
+    {
+      "level": 1,
+      "combo": false,
+      "values": [
+        350,
+        75,
+        240,
+        22
+      ],
+      "additional": 15,
+      "columns": [
+        [
+          "562690",
+          47,
+          0
+        ],
+        [
+          "562690",
+          47,
+          1
+        ],
+        [
+          "4D9B00",
+          47,
+          2
+        ],
+        [
+          "4D9B00",
+          47,
+          3
+        ]
+      ],
+      "damage_bonus": 140,
+      "damage": 9.0,
+      "push": 75,
+      "lift": 350
+    },
+    {
+      "level": 1,
+      "combo": true,
+      "values": [
+        350,
+        75,
+        240,
+        22
+      ],
+      "additional": 15,
+      "columns": [
+        [
+          "562690",
+          47,
+          0
+        ],
+        [
+          "562690",
+          47,
+          1
+        ],
+        [
+          "4D9B00",
+          47,
+          2
+        ],
+        [
+          "4D9B00",
+          47,
+          3
+        ],
+        [
+          "562690",
+          32,
+          1
+        ]
+      ],
+      "damage_bonus": 176,
+      "damage": 9.0,
+      "push": 75,
+      "lift": 350
+    },
+    {
+      "level": 5,
+      "combo": false,
+      "values": [
+        426,
+        75,
+        316,
+        45
+      ],
+      "additional": 15,
+      "columns": [
+        [
+          "562690",
+          47,
+          0
+        ],
+        [
+          "562690",
+          47,
+          1
+        ],
+        [
+          "4D9B00",
+          47,
+          2
+        ],
+        [
+          "4D9B00",
+          47,
+          3
+        ]
+      ],
+      "damage_bonus": 216,
+      "damage": 14.0,
+      "push": 75,
+      "lift": 426
+    },
+    {
+      "level": 5,
+      "combo": true,
+      "values": [
+        426,
+        75,
+        316,
+        45
+      ],
+      "additional": 15,
+      "columns": [
+        [
+          "562690",
+          47,
+          0
+        ],
+        [
+          "562690",
+          47,
+          1
+        ],
+        [
+          "4D9B00",
+          47,
+          2
+        ],
+        [
+          "4D9B00",
+          47,
+          3
+        ],
+        [
+          "562690",
+          32,
+          1
+        ]
+      ],
+      "damage_bonus": 263,
+      "damage": 14.0,
+      "push": 75,
+      "lift": 426
+    },
+    {
+      "level": 20,
+      "combo": false,
+      "values": [
+        710,
+        75,
+        600,
+        131
+      ],
+      "additional": 15,
+      "columns": [
+        [
+          "562690",
+          47,
+          0
+        ],
+        [
+          "562690",
+          47,
+          1
+        ],
+        [
+          "4D9B00",
+          47,
+          2
+        ],
+        [
+          "4D9B00",
+          47,
+          3
+        ]
+      ],
+      "damage_bonus": 500,
+      "damage": 21.0,
+      "push": 75,
+      "lift": 710
+    },
+    {
+      "level": 20,
+      "combo": true,
+      "values": [
+        710,
+        75,
+        600,
+        131
+      ],
+      "additional": 15,
+      "columns": [
+        [
+          "562690",
+          47,
+          0
+        ],
+        [
+          "562690",
+          47,
+          1
+        ],
+        [
+          "4D9B00",
+          47,
+          2
+        ],
+        [
+          "4D9B00",
+          47,
+          3
+        ],
+        [
+          "562690",
+          32,
+          1
+        ]
+      ],
+      "damage_bonus": 590,
+      "damage": 21.0,
+      "push": 75,
+      "lift": 710
+    }
+  ]
+}

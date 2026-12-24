@@ -27,7 +27,7 @@ impl MovementBody {
     }
     /// 4FBA80 双向检查。4F82A1 对障碍一侧的 PASS ALL 直接放行。
     fn blocks(&self, moving: &PassiveObjectCollision, floating: i32) -> bool {
-        if self.pass == Some(PassType::PassAll) {
+        if self.pass == Some(PassType::PassAll) || moving.passage.ignores(&self.passage) {
             return false;
         }
         // 4FBB28 对移动方的 PASS ONLY FLOAT TYPE 调用其自身的 +214。
@@ -76,9 +76,8 @@ pub fn movement_contact(
 impl PassiveObject {
     /// 43EC39 构造 +51C 的数据，43D895 默认写一。4AD85A 只在 OBJ 出现该标签时覆盖。
     pub(super) fn vanish_on_collision(&self) -> bool {
-        // 6BCA70 在安装 OBJ 后清掉 +538，4AB360 读取同一字节。越过地面仍须交给 6BC930。
-        !matches!(self.definition.class, super::factory::Class::SnowFall)
-            && self.definition.document.vanish_on_collision.unwrap_or(true)
+        // 4AB360读取实例+538，构造器可在OBJ装入后覆盖，不修改共享脚本。
+        self.vanish_on_collision
     }
     /// 4F81E0 先检测场景足迹，再检查地图。返回被阻挡时的对象，其余情况只有墙或地面。
     pub(super) fn can_move_to<'a>(

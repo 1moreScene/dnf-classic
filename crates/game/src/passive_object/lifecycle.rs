@@ -10,12 +10,20 @@ pub(super) struct RemovalChild {
     position: [i32; 3],
     right: bool,
     definition: Arc<ObjectDefinition>,
+    level:i32,
 }
 impl RemovalChild {
+    /// 原生结束回调和销毁回调共用单次后继验收，直接父对象仍取原调用中的怪物。
+    pub(super) fn native(c:super::sunken::Creation, network:u16) -> Self {
+        Self {master:Key::Monster(c.source),parent:Some(c.source),network:Some(network),
+            position:c.position,right:c.right,definition:c.definition,level:c.level}
+    }
     /// 6BA2C3 取直接创建者，为空时退回到自身。6BA313 的创建参数固定为零。
     fn from_removed(o: &PassiveObject) -> Option<Self> {
-        let factory::Class::GhoulSkullBomb(definition) = &o.definition.class else {
-            return None;
+        let (definition,level,clamp_z)=match &o.definition.class {
+            factory::Class::GhoulSkullBomb(d)=>(d,0,false),
+            factory::Class::CNCreateOnDestroyObject(Some(d),level)=>(d,*level,true),
+            _=>return None,
         };
         let (master, parent) = match o.master {
             Some(key @ Key::Character(id)) => (key, Some(id)),
@@ -28,9 +36,10 @@ impl RemovalChild {
             master,
             parent,
             network: o.peer_id.map(|id| id[0]),
-            position: o.position(),
+            position: {let mut p=o.position();if clamp_z{p[2]=p[2].max(0);}p},
             right: o.motion.right,
             definition: definition.clone(),
+            level,
         })
     }
     /// 同一名角色可以同时有多个未落地的炸弹，按移除位置和方向区分。
@@ -38,7 +47,7 @@ impl RemovalChild {
         self.parent == p.owner
             && self.network == Some(p.identity[0])
             && self.definition.index == u32::from(p.index)
-            && p.parameter == 0
+            && p.parameter == self.level
             && self.position.map(|v| v as i16) == p.position
             && p.direction == self.right.into()
     }
@@ -152,6 +161,10 @@ impl PassiveObject {
                 .map_or((point, false), |o| (o.position, o.alive)),
             _ => (point, alive),
         }
+    }
+    /// 世界合并多个物件表时以所属表的双标识区分同号实例，保留真实网络标识和来源关系。
+    pub fn candidate_in(&self, world: Identity) -> Candidate {
+        Candidate { key: Key::Passive(Some(world), self.id), ..self.candidate() }
     }
     /// 读取 ACT 检查需要的实时数据，队伍优先取对象自己的覆盖值。
     pub fn candidate(&self) -> Candidate {
@@ -325,11 +338,14 @@ impl ObjectWorld {
         now: i32,
         (network, object_id): (u16, Option<u16>),
     ) -> Result<u32> {
+        let master = self.owner.map(|owner| {
+            self.scene.iter().find(|c| c.network == Some(owner)).map_or(Key::Character(owner), |c| c.key)
+        });
         self.stationary(
             ObjectSpawn {
                 definition,
                 level,
-                master: self.owner.map(Key::Character),
+                master,
             },
             position,
             right,
@@ -418,7 +434,7 @@ impl ObjectWorld {
         let children: Vec<_> = self
             .instances
             .iter()
-            .filter(|o| o.dead)
+            .filter(|o| o.dead &&!o.remote)
             .filter_map(RemovalChild::from_removed)
             .collect();
         if children.is_empty() {
@@ -432,7 +448,7 @@ impl ObjectWorld {
                     net,
                     ObjectSpawn {
                         definition: c.definition,
-                        level: 0,
+                        level: c.level,
                         master: Some(c.master),
                     },
                     c.position,
@@ -440,7 +456,7 @@ impl ObjectWorld {
                     now,
                 )?;
             } else {
-                self.create(c.definition, c.position.map(|v| v as f32), c.right, now)?;
+                self.create_at_level(c.definition, c.position.map(|v| v as f32), c.right, now,c.level)?;
             }
         }
         Ok(())
@@ -450,6 +466,7 @@ impl ObjectWorld {
         self.expected_children.iter().position(|(id, c)| {
             Some(*id) == p.owner
                 && (!c.map_position || c.position == p.position.map(i32::from))
+                && (c.object_z || c.position[2]==i32::from(p.position[2]))
                 && c.warning.is_none()
                 && c.particle.is_empty()
                 && c.controller.is_some_and(|who| who[0] == p.identity[0])
@@ -548,7 +565,7 @@ impl ObjectWorld {
             self.stationary(
                 ObjectSpawn {
                     definition: c.definition.clone(),
-                    level: 0,
+                    level: c.level,
                     master: Some(c.master),
                 },
                 p.position.map(i32::from),
@@ -629,6 +646,11 @@ impl ObjectWorld {
     /// 房间快照不复制自己管理的被动对象，更新和创建时再读取它们。
     pub fn install_scene(&mut self, owner: Identity, remote: bool, scene: Arc<[Candidate]>) {
         self.install_candidates(Some(owner), remote, scene);
+    }
+    /// 怪物换控制席时只更新来源场景，新旧投射物各自保留创建时的控制标志。
+    pub(crate) fn install_native_scene(&mut self, owner:Identity, scene:Arc<[Candidate]>) {
+        self.owner=Some(owner);
+        self.scene=scene;
     }
     /// 51FC50 的地图机关没有角色父对象。场景里的首个玩家不能成为机关的属性来源。
     pub fn install_map_scene(&mut self, scene: Arc<[Candidate]>) {
@@ -716,7 +738,7 @@ impl ObjectWorld {
     }
 
     /// 本地对象即使没有网络编号也能参加 WHICH PASSIVE。
-    pub(super) fn snapshot(&self) -> Arc<[Candidate]> {
+    pub(crate) fn snapshot(&self) -> Arc<[Candidate]> {
         self.scene
             .iter()
             .copied()
@@ -744,11 +766,8 @@ impl ObjectWorld {
     /// 控制者和副本都转交给对应席位，随后用该席位与技能共用的编号分配器和收包表。
     pub fn route_map_children(&mut self, seat: u8, actor: &mut ObjectWorld) {
         self.collect_outputs();
-        let network = dnf_protocol::peer::passive_network(seat);
-        for (parent, mut request) in self.expected_children.drain(..) {
-            if let Some(id) = &mut request.controller {
-                id[0] = network;
-            }
+        self.bind_child_controller(seat);
+        for (parent, request) in self.expected_children.drain(..) {
             actor.expected_children.push((parent, request));
         }
         if self
@@ -756,11 +775,8 @@ impl ObjectWorld {
             .iter()
             .any(|o| matches!(o.3, Command::Create(_)))
         {
-            for mut output in std::mem::take(&mut self.outputs) {
-                if let Command::Create(request) = &mut output.3 {
-                    if let Some(id) = &mut request.controller {
-                        id[0] = network;
-                    }
+            for output in std::mem::take(&mut self.outputs) {
+                if matches!(output.3,Command::Create(_)) {
                     actor.outputs.push(output);
                 } else {
                     self.outputs.push(output);
@@ -768,14 +784,24 @@ impl ObjectWorld {
             }
         }
     }
+    /// 4FA519 从控制角色的 +708 取子15网络域，末动作自身的21h身份仍保留为创建来源。
+    pub(crate) fn bind_child_controller(&mut self,seat:u8) {
+        let network=dnf_protocol::peer::passive_network(seat);
+        for (_,request) in &mut self.expected_children {
+            if let Some(id)=&mut request.controller {id[0]=network;}
+        }
+        for (_,_,_,command) in &mut self.outputs {
+            if let Command::Create(request)=command
+                && let Some(id)=&mut request.controller {id[0]=network;}
+        }
+    }
     /// 只查找这个发送席位已登记的受控实例。
     fn received(&mut self, id: Identity) -> Result<&mut PassiveObject> {
-        ensure!(self.remote, "local object cannot receive peer command");
         let scene = self.snapshot();
         let object = self
             .instances
             .iter_mut()
-            .find(|o| o.peer_id == Some(id) && !o.dead)
+            .find(|o| o.peer_id == Some(id) && !o.dead && o.remote)
             .context("unknown peer object")?;
         object.scene = scene;
         Ok(object)
@@ -817,6 +843,7 @@ impl ObjectWorld {
             return o.receive_damage_state(&p.arguments, now);
         }
         let o = self.received([p.network_id, p.object_id])?;
+        if o.mage_enhanced.is_some() {return o.enhanced_state(p.state,&p.arguments,now);}
         if o.rasa.is_some() && p.state==2 {
             return o.rasa_state(&p.arguments,now,source.as_mut());
         }
@@ -827,6 +854,7 @@ impl ObjectWorld {
         }
         ensure!(
             p.state == 0
+                || o.overgrowth_state_allowed(p.state)
                 || o.definition
                     .action(ActionTarget::Custom(usize::from(
                         p.state - FIRST_CUSTOM_STATE
@@ -844,10 +872,17 @@ impl ObjectWorld {
         o.destroy()
     }
 
+    /// 4A5DD0(0)消费已由世界回调确认的完整身份，远端不取得控制权或额外发送17。
+    pub fn consume_registered_object(&mut self,id:Identity)->Result<bool> {
+        let Some(o)=self.instances.iter_mut().find(|o|!o.dead && o.network_identity()==Some(id)) else{return Ok(false)};
+        if o.remote {self.published.remove(&id);}
+        o.destroy()?;Ok(true)
+    }
+
     /// 强制销毁只接受经过 13、方向和拦截窗口校验的那位角色，不回送 17。
     pub fn receive_interception(&mut self, id: Identity, target: Identity) -> Result<bool> {
         let Some(o) = self.instances.iter_mut().find(|o| {
-            !o.dead && o.peer_id == Some(id) && o.interceptor == Some(target) && o.is_projectile()
+            !o.dead && o.peer_id == Some(id) && o.interceptor == Some(target) && o.permits_forced_removal()
         }) else { return Ok(false) };
         self.published.remove(&id);
         o.destroy()?;
@@ -872,6 +907,7 @@ impl ObjectWorld {
     /// 9459A1 对已经回收的实例不会再次创建销毁效果。
     pub fn receive_destroy(&mut self, id: Identity) -> Result<()> {
         ensure!(self.remote, "local object cannot receive peer command");
+        self.expect_sunken_children();
         if let Some(o) = self
             .instances
             .iter_mut()

@@ -1,0 +1,1374 @@
+{
+  "exe_sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "pvf_sha256": "5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230",
+  "scope": "原普通爆头5通过28[1,5]进入独立弹安装。控制端发射/15重放及公共成功接触共用既有对象链；反向爆头20未在这14个APC中学习。",
+  "ranges": {
+    "input": {
+      "start": "721E05",
+      "end": "721ED4",
+      "sha256": "07ff5dcd2df1aa8adc1ef6c21afb1ae75a7579c699e67ee6b222ec13c0eeec1f"
+    },
+    "entry": {
+      "start": "71611D",
+      "end": "716310",
+      "sha256": "9d0dc0b5c7230308b7103ec00b66157ddf08be022a0c39e59fafdd985e1a0ddf"
+    },
+    "draw_rate": {
+      "start": "716F8C",
+      "end": "7171DC",
+      "sha256": "088bdd612e0910eea377b2232510eed2ca5967b03d018762f8813d72b62deaa4"
+    },
+    "damage": {
+      "start": "6774F0",
+      "end": "678170",
+      "sha256": "a1b5fc99fcfd3f09efb25e7ed490863a62c2d36d66e8311c5d64bd51151c13bd"
+    },
+    "gun_info": {
+      "start": "705710",
+      "end": "705AD0",
+      "sha256": "6b25c67e39219a6d2e60a41aae1a9827513a567fdf1173b265739aebaf45b60c"
+    },
+    "muzzle": {
+      "start": "705E50",
+      "end": "706078",
+      "sha256": "22a98655e7b26b4fdc4bfdb8edd74fccafaa33e80b0d84449964d828133f9afd"
+    },
+    "muzzle_creation": {
+      "start": "71B997",
+      "end": "71BB18",
+      "sha256": "dbebe356635f2f5c146124d0beff997a5a1967487cb3911991d89c27f8da2ed5"
+    },
+    "hit": {
+      "start": "679B69",
+      "end": "679BB0",
+      "sha256": "9337e1a40ba0ed56399785fac6658076ccfdb7e2b49bb12497963bc2892b5af9"
+    },
+    "hit_animations": {
+      "start": "679440",
+      "end": "6795DC",
+      "sha256": "9926c2ab6594c1cfb1233313d5c5a2a442873ed975d804985985193af96f940c"
+    },
+    "graphic_reference": {
+      "start": "51F090",
+      "end": "51F210",
+      "sha256": "f5b9b2478cdd4278b7dd7c0fbc80c90d37e93dd230ea4108b8d8364a57d4cbe3"
+    },
+    "skill_shake": {
+      "start": "5609F0",
+      "end": "560A48",
+      "sha256": "1bd02325035fa9765194fc7b3fba3f90833ad4596f1ea5a67b8ba6974e7d46b0"
+    },
+    "bullet_defaults": {
+      "start": "6761D0",
+      "end": "6762E0",
+      "sha256": "bc04bd50f8a7ac18ca3bc67cc65b5e4adc44928a856b2f11899683b0b589bf85"
+    },
+    "bullet_graphics": {
+      "start": "6765E0",
+      "end": "6769D0",
+      "sha256": "fd9482a749a1d2fbe2f1f8789f6faa78b71b4609801dcb86b6b6e05c1b4e398d"
+    },
+    "bullet_rotation": {
+      "start": "676060",
+      "end": "6760D0",
+      "sha256": "4498468ffe775545f12545644952816ceac4075dcd49e44a0fe5444bf937ef4b"
+    },
+    "particle_binding": {
+      "start": "521F20",
+      "end": "522060",
+      "sha256": "04341ef33a2a3ea219dcc114342ed97f733be06ed41d9767fc9cd49eda46e1ab"
+    },
+    "particle_block": {
+      "start": "4A2350",
+      "end": "4A2354",
+      "sha256": "4181cb1fec090d6487f323c8ce84a17ff37429613d7843b4f5f40f5eae266b77"
+    },
+    "particle_spawn_binding": {
+      "start": "93C1B8",
+      "end": "93C1E3",
+      "sha256": "83e0762f946f1d7df720819ee5ec445a7185adce02ea22abb660d6c439513c69"
+    },
+    "particle_receive_binding": {
+      "start": "944EF4",
+      "end": "944F40",
+      "sha256": "12e369db5e09bdf1a2ae45b1e368ab0378ea9d47507df320f2271a71fe8918af"
+    }
+  },
+  "scripts": {
+    "skill/gunner/headshot.skl": "e1a7b4c6dbb4310bdedad8b9b192eed9ffce4ef95c6f12cc81f50077cbbafb4c",
+    "skill/atgunner/headshot.skl": "5bdb2deca4c5f8c67bf8f3cb117a75b7492dafa28d4f8f31df2bfe57ddd335a4",
+    "etc/gunnerdefaultguninfo.etc": "c4a0db128b8455070488449237b32130e8714687da240e61f68868a720e48f5e",
+    "character/gunner/effect/animation/headshotup.ani": "59bab70566636659136f18cb96d5c710f4e8a35d0fbe3129f527c4251f3a0eb1",
+    "character/gunner/effect/animation/headshotdown.ani": "d61230d007a7063749e9cbf2c91dc2a15cedc55afafe917f2b05bf012b034171",
+    "character/gunner/effect/animation/headshotmonsterdown.ani": "6d56ceb7758f0d05ac07f3df7dbebb167a50392adb8821cc9b23fd5f0c0ac5f6",
+    "character/gunner/effect/animation/headshotmonsterup.ani": "a9b85ae42a80cc32cf3f59f0085f5151f91c363107b158a8272623db461af446"
+  },
+  "headshot_parameters": [
+    {
+      "female": false,
+      "level": 1,
+      "values": [
+        500,
+        0,
+        100,
+        10
+      ],
+      "initial_bonus": 0,
+      "initial_piercing": 0,
+      "initial_critical": 3.5,
+      "columns": [
+        [
+          "562760",
+          0
+        ],
+        [
+          "562690",
+          3
+        ],
+        [
+          "562690",
+          2
+        ]
+      ],
+      "damage_bonus": 400,
+      "initial_fixed": 42.25,
+      "fixed": 42.25,
+      "piercing": 10,
+      "critical": 13.5,
+      "stuck": -1000.0
+    },
+    {
+      "female": false,
+      "level": 1,
+      "values": [
+        500,
+        0,
+        100,
+        10
+      ],
+      "initial_bonus": 20,
+      "initial_piercing": 50,
+      "initial_critical": 3.5,
+      "columns": [
+        [
+          "562760",
+          0
+        ],
+        [
+          "562690",
+          3
+        ],
+        [
+          "562690",
+          2
+        ]
+      ],
+      "damage_bonus": 420,
+      "initial_fixed": 42.25,
+      "fixed": 42.25,
+      "piercing": 60,
+      "critical": 13.5,
+      "stuck": -1000.0
+    },
+    {
+      "female": false,
+      "level": 1,
+      "values": [
+        500,
+        0,
+        100,
+        10
+      ],
+      "initial_bonus": 200,
+      "initial_piercing": 100,
+      "initial_critical": 3.5,
+      "columns": [
+        [
+          "562760",
+          0
+        ],
+        [
+          "562690",
+          3
+        ],
+        [
+          "562690",
+          2
+        ]
+      ],
+      "damage_bonus": 600,
+      "initial_fixed": 42.25,
+      "fixed": 42.25,
+      "piercing": 110,
+      "critical": 13.5,
+      "stuck": -1000.0
+    },
+    {
+      "female": false,
+      "level": 16,
+      "values": [
+        895,
+        24,
+        218,
+        41
+      ],
+      "initial_bonus": 0,
+      "initial_piercing": 0,
+      "initial_critical": 3.5,
+      "columns": [
+        [
+          "562760",
+          0
+        ],
+        [
+          "562690",
+          3
+        ],
+        [
+          "562690",
+          2
+        ]
+      ],
+      "damage_bonus": 795,
+      "initial_fixed": 42.25,
+      "fixed": 42.25,
+      "piercing": 41,
+      "critical": 25.30000114440918,
+      "stuck": -1000.0
+    },
+    {
+      "female": false,
+      "level": 16,
+      "values": [
+        895,
+        24,
+        218,
+        41
+      ],
+      "initial_bonus": 20,
+      "initial_piercing": 50,
+      "initial_critical": 3.5,
+      "columns": [
+        [
+          "562760",
+          0
+        ],
+        [
+          "562690",
+          3
+        ],
+        [
+          "562690",
+          2
+        ]
+      ],
+      "damage_bonus": 815,
+      "initial_fixed": 42.25,
+      "fixed": 42.25,
+      "piercing": 91,
+      "critical": 25.30000114440918,
+      "stuck": -1000.0
+    },
+    {
+      "female": false,
+      "level": 16,
+      "values": [
+        895,
+        24,
+        218,
+        41
+      ],
+      "initial_bonus": 200,
+      "initial_piercing": 100,
+      "initial_critical": 3.5,
+      "columns": [
+        [
+          "562760",
+          0
+        ],
+        [
+          "562690",
+          3
+        ],
+        [
+          "562690",
+          2
+        ]
+      ],
+      "damage_bonus": 995,
+      "initial_fixed": 42.25,
+      "fixed": 42.25,
+      "piercing": 141,
+      "critical": 25.30000114440918,
+      "stuck": -1000.0
+    },
+    {
+      "female": false,
+      "level": 30,
+      "values": [
+        1263,
+        46,
+        329,
+        70
+      ],
+      "initial_bonus": 0,
+      "initial_piercing": 0,
+      "initial_critical": 3.5,
+      "columns": [
+        [
+          "562760",
+          0
+        ],
+        [
+          "562690",
+          3
+        ],
+        [
+          "562690",
+          2
+        ]
+      ],
+      "damage_bonus": 1163,
+      "initial_fixed": 42.25,
+      "fixed": 42.25,
+      "piercing": 70,
+      "critical": 36.400001525878906,
+      "stuck": -1000.0
+    },
+    {
+      "female": false,
+      "level": 30,
+      "values": [
+        1263,
+        46,
+        329,
+        70
+      ],
+      "initial_bonus": 20,
+      "initial_piercing": 50,
+      "initial_critical": 3.5,
+      "columns": [
+        [
+          "562760",
+          0
+        ],
+        [
+          "562690",
+          3
+        ],
+        [
+          "562690",
+          2
+        ]
+      ],
+      "damage_bonus": 1183,
+      "initial_fixed": 42.25,
+      "fixed": 42.25,
+      "piercing": 120,
+      "critical": 36.400001525878906,
+      "stuck": -1000.0
+    },
+    {
+      "female": false,
+      "level": 30,
+      "values": [
+        1263,
+        46,
+        329,
+        70
+      ],
+      "initial_bonus": 200,
+      "initial_piercing": 100,
+      "initial_critical": 3.5,
+      "columns": [
+        [
+          "562760",
+          0
+        ],
+        [
+          "562690",
+          3
+        ],
+        [
+          "562690",
+          2
+        ]
+      ],
+      "damage_bonus": 1363,
+      "initial_fixed": 42.25,
+      "fixed": 42.25,
+      "piercing": 170,
+      "critical": 36.400001525878906,
+      "stuck": -1000.0
+    },
+    {
+      "female": true,
+      "level": 1,
+      "values": [
+        500,
+        0,
+        100,
+        10
+      ],
+      "initial_bonus": 0,
+      "initial_piercing": 0,
+      "initial_critical": 3.5,
+      "columns": [
+        [
+          "562760",
+          0
+        ],
+        [
+          "562690",
+          3
+        ],
+        [
+          "562690",
+          2
+        ]
+      ],
+      "damage_bonus": 400,
+      "initial_fixed": 42.25,
+      "fixed": 42.25,
+      "piercing": 10,
+      "critical": 13.5,
+      "stuck": -1000.0
+    },
+    {
+      "female": true,
+      "level": 1,
+      "values": [
+        500,
+        0,
+        100,
+        10
+      ],
+      "initial_bonus": 20,
+      "initial_piercing": 50,
+      "initial_critical": 3.5,
+      "columns": [
+        [
+          "562760",
+          0
+        ],
+        [
+          "562690",
+          3
+        ],
+        [
+          "562690",
+          2
+        ]
+      ],
+      "damage_bonus": 420,
+      "initial_fixed": 42.25,
+      "fixed": 42.25,
+      "piercing": 60,
+      "critical": 13.5,
+      "stuck": -1000.0
+    },
+    {
+      "female": true,
+      "level": 1,
+      "values": [
+        500,
+        0,
+        100,
+        10
+      ],
+      "initial_bonus": 200,
+      "initial_piercing": 100,
+      "initial_critical": 3.5,
+      "columns": [
+        [
+          "562760",
+          0
+        ],
+        [
+          "562690",
+          3
+        ],
+        [
+          "562690",
+          2
+        ]
+      ],
+      "damage_bonus": 600,
+      "initial_fixed": 42.25,
+      "fixed": 42.25,
+      "piercing": 110,
+      "critical": 13.5,
+      "stuck": -1000.0
+    },
+    {
+      "female": true,
+      "level": 16,
+      "values": [
+        895,
+        24,
+        218,
+        41
+      ],
+      "initial_bonus": 0,
+      "initial_piercing": 0,
+      "initial_critical": 3.5,
+      "columns": [
+        [
+          "562760",
+          0
+        ],
+        [
+          "562690",
+          3
+        ],
+        [
+          "562690",
+          2
+        ]
+      ],
+      "damage_bonus": 795,
+      "initial_fixed": 42.25,
+      "fixed": 42.25,
+      "piercing": 41,
+      "critical": 25.30000114440918,
+      "stuck": -1000.0
+    },
+    {
+      "female": true,
+      "level": 16,
+      "values": [
+        895,
+        24,
+        218,
+        41
+      ],
+      "initial_bonus": 20,
+      "initial_piercing": 50,
+      "initial_critical": 3.5,
+      "columns": [
+        [
+          "562760",
+          0
+        ],
+        [
+          "562690",
+          3
+        ],
+        [
+          "562690",
+          2
+        ]
+      ],
+      "damage_bonus": 815,
+      "initial_fixed": 42.25,
+      "fixed": 42.25,
+      "piercing": 91,
+      "critical": 25.30000114440918,
+      "stuck": -1000.0
+    },
+    {
+      "female": true,
+      "level": 16,
+      "values": [
+        895,
+        24,
+        218,
+        41
+      ],
+      "initial_bonus": 200,
+      "initial_piercing": 100,
+      "initial_critical": 3.5,
+      "columns": [
+        [
+          "562760",
+          0
+        ],
+        [
+          "562690",
+          3
+        ],
+        [
+          "562690",
+          2
+        ]
+      ],
+      "damage_bonus": 995,
+      "initial_fixed": 42.25,
+      "fixed": 42.25,
+      "piercing": 141,
+      "critical": 25.30000114440918,
+      "stuck": -1000.0
+    },
+    {
+      "female": true,
+      "level": 30,
+      "values": [
+        1263,
+        46,
+        329,
+        70
+      ],
+      "initial_bonus": 0,
+      "initial_piercing": 0,
+      "initial_critical": 3.5,
+      "columns": [
+        [
+          "562760",
+          0
+        ],
+        [
+          "562690",
+          3
+        ],
+        [
+          "562690",
+          2
+        ]
+      ],
+      "damage_bonus": 1163,
+      "initial_fixed": 42.25,
+      "fixed": 42.25,
+      "piercing": 70,
+      "critical": 36.400001525878906,
+      "stuck": -1000.0
+    },
+    {
+      "female": true,
+      "level": 30,
+      "values": [
+        1263,
+        46,
+        329,
+        70
+      ],
+      "initial_bonus": 20,
+      "initial_piercing": 50,
+      "initial_critical": 3.5,
+      "columns": [
+        [
+          "562760",
+          0
+        ],
+        [
+          "562690",
+          3
+        ],
+        [
+          "562690",
+          2
+        ]
+      ],
+      "damage_bonus": 1183,
+      "initial_fixed": 42.25,
+      "fixed": 42.25,
+      "piercing": 120,
+      "critical": 36.400001525878906,
+      "stuck": -1000.0
+    },
+    {
+      "female": true,
+      "level": 30,
+      "values": [
+        1263,
+        46,
+        329,
+        70
+      ],
+      "initial_bonus": 200,
+      "initial_piercing": 100,
+      "initial_critical": 3.5,
+      "columns": [
+        [
+          "562760",
+          0
+        ],
+        [
+          "562690",
+          3
+        ],
+        [
+          "562690",
+          2
+        ]
+      ],
+      "damage_bonus": 1363,
+      "initial_fixed": 42.25,
+      "fixed": 42.25,
+      "piercing": 170,
+      "critical": 36.400001525878906,
+      "stuck": -1000.0
+    }
+  ],
+  "headshot_inputs": [
+    {
+      "state": 0,
+      "matched": false,
+      "accepted": false,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 0,
+      "matched": false,
+      "accepted": true,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 0,
+      "matched": true,
+      "accepted": false,
+      "uses": [
+        [
+          5,
+          1,
+          1,
+          1
+        ]
+      ],
+      "requests": []
+    },
+    {
+      "state": 0,
+      "matched": true,
+      "accepted": true,
+      "uses": [
+        [
+          5,
+          1,
+          1,
+          1
+        ]
+      ],
+      "requests": [
+        {
+          "state": 28,
+          "arguments": [
+            1,
+            5
+          ],
+          "flags": [
+            1,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "state": 3,
+      "matched": false,
+      "accepted": false,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 3,
+      "matched": false,
+      "accepted": true,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 3,
+      "matched": true,
+      "accepted": false,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 3,
+      "matched": true,
+      "accepted": true,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 4,
+      "matched": false,
+      "accepted": false,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 4,
+      "matched": false,
+      "accepted": true,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 4,
+      "matched": true,
+      "accepted": false,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 4,
+      "matched": true,
+      "accepted": true,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 6,
+      "matched": false,
+      "accepted": false,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 6,
+      "matched": false,
+      "accepted": true,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 6,
+      "matched": true,
+      "accepted": false,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 6,
+      "matched": true,
+      "accepted": true,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 8,
+      "matched": false,
+      "accepted": false,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 8,
+      "matched": false,
+      "accepted": true,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 8,
+      "matched": true,
+      "accepted": false,
+      "uses": [
+        [
+          5,
+          1,
+          1,
+          1
+        ]
+      ],
+      "requests": []
+    },
+    {
+      "state": 8,
+      "matched": true,
+      "accepted": true,
+      "uses": [
+        [
+          5,
+          1,
+          1,
+          1
+        ]
+      ],
+      "requests": [
+        {
+          "state": 28,
+          "arguments": [
+            1,
+            5
+          ],
+          "flags": [
+            1,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "state": 11,
+      "matched": false,
+      "accepted": false,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 11,
+      "matched": false,
+      "accepted": true,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 11,
+      "matched": true,
+      "accepted": false,
+      "uses": [
+        [
+          5,
+          1,
+          1,
+          1
+        ]
+      ],
+      "requests": []
+    },
+    {
+      "state": 11,
+      "matched": true,
+      "accepted": true,
+      "uses": [
+        [
+          5,
+          1,
+          1,
+          1
+        ]
+      ],
+      "requests": [
+        {
+          "state": 28,
+          "arguments": [
+            1,
+            5
+          ],
+          "flags": [
+            1,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "state": 19,
+      "matched": false,
+      "accepted": false,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 19,
+      "matched": false,
+      "accepted": true,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 19,
+      "matched": true,
+      "accepted": false,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 19,
+      "matched": true,
+      "accepted": true,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 23,
+      "matched": false,
+      "accepted": false,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 23,
+      "matched": false,
+      "accepted": true,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 23,
+      "matched": true,
+      "accepted": false,
+      "uses": [],
+      "requests": []
+    },
+    {
+      "state": 23,
+      "matched": true,
+      "accepted": true,
+      "uses": [],
+      "requests": []
+    }
+  ],
+  "skill_shakes": [
+    {
+      "world": false,
+      "view": false,
+      "duration": -2,
+      "calls": []
+    },
+    {
+      "world": false,
+      "view": false,
+      "duration": -1,
+      "calls": []
+    },
+    {
+      "world": false,
+      "view": false,
+      "duration": 0,
+      "calls": []
+    },
+    {
+      "world": false,
+      "view": false,
+      "duration": 125,
+      "calls": []
+    },
+    {
+      "world": false,
+      "view": true,
+      "duration": -2,
+      "calls": []
+    },
+    {
+      "world": false,
+      "view": true,
+      "duration": -1,
+      "calls": []
+    },
+    {
+      "world": false,
+      "view": true,
+      "duration": 0,
+      "calls": []
+    },
+    {
+      "world": false,
+      "view": true,
+      "duration": 125,
+      "calls": []
+    },
+    {
+      "world": true,
+      "view": false,
+      "duration": -2,
+      "calls": []
+    },
+    {
+      "world": true,
+      "view": false,
+      "duration": -1,
+      "calls": []
+    },
+    {
+      "world": true,
+      "view": false,
+      "duration": 0,
+      "calls": []
+    },
+    {
+      "world": true,
+      "view": false,
+      "duration": 125,
+      "calls": []
+    },
+    {
+      "world": true,
+      "view": true,
+      "duration": -2,
+      "calls": [
+        [
+          2,
+          -2
+        ]
+      ]
+    },
+    {
+      "world": true,
+      "view": true,
+      "duration": -1,
+      "calls": [
+        [
+          2,
+          200
+        ]
+      ]
+    },
+    {
+      "world": true,
+      "view": true,
+      "duration": 0,
+      "calls": [
+        [
+          2,
+          0
+        ]
+      ]
+    },
+    {
+      "world": true,
+      "view": true,
+      "duration": 125,
+      "calls": [
+        [
+          2,
+          125
+        ]
+      ]
+    }
+  ],
+  "bullet_rotations": [
+    {
+      "yaw": -180,
+      "pitch": -90,
+      "rotation": -1.5707963705062866
+    },
+    {
+      "yaw": -180,
+      "pitch": -45,
+      "rotation": -2.356194496154785
+    },
+    {
+      "yaw": -180,
+      "pitch": -23,
+      "rotation": -2.7401669025421143
+    },
+    {
+      "yaw": -180,
+      "pitch": 0,
+      "rotation": 3.1415927410125732
+    },
+    {
+      "yaw": -180,
+      "pitch": 23,
+      "rotation": 2.7401669025421143
+    },
+    {
+      "yaw": -180,
+      "pitch": 45,
+      "rotation": 2.356194496154785
+    },
+    {
+      "yaw": -180,
+      "pitch": 90,
+      "rotation": 1.5707963705062866
+    },
+    {
+      "yaw": -90,
+      "pitch": -90,
+      "rotation": -1.5707963705062866
+    },
+    {
+      "yaw": -90,
+      "pitch": -45,
+      "rotation": -1.5707963705062866
+    },
+    {
+      "yaw": -90,
+      "pitch": -23,
+      "rotation": -1.5707963705062866
+    },
+    {
+      "yaw": -90,
+      "pitch": 0,
+      "rotation": 1.5707963705062866
+    },
+    {
+      "yaw": -90,
+      "pitch": 23,
+      "rotation": 1.5707963705062866
+    },
+    {
+      "yaw": -90,
+      "pitch": 45,
+      "rotation": 1.5707963705062866
+    },
+    {
+      "yaw": -90,
+      "pitch": 90,
+      "rotation": 1.5707963705062866
+    },
+    {
+      "yaw": -10,
+      "pitch": -90,
+      "rotation": -1.5707963705062866
+    },
+    {
+      "yaw": -10,
+      "pitch": -45,
+      "rotation": -0.7672215104103088
+    },
+    {
+      "yaw": -10,
+      "pitch": -23,
+      "rotation": -0.36304932832717896
+    },
+    {
+      "yaw": -10,
+      "pitch": 0,
+      "rotation": 0.05109032616019249
+    },
+    {
+      "yaw": -10,
+      "pitch": 23,
+      "rotation": 0.4492722749710083
+    },
+    {
+      "yaw": -10,
+      "pitch": 45,
+      "rotation": 0.8175958395004272
+    },
+    {
+      "yaw": -10,
+      "pitch": 90,
+      "rotation": 1.5707963705062866
+    },
+    {
+      "yaw": 0,
+      "pitch": -90,
+      "rotation": -1.5707963705062866
+    },
+    {
+      "yaw": 0,
+      "pitch": -45,
+      "rotation": -0.7853981852531433
+    },
+    {
+      "yaw": 0,
+      "pitch": -23,
+      "rotation": -0.40142571926116943
+    },
+    {
+      "yaw": 0,
+      "pitch": 0,
+      "rotation": 0.0
+    },
+    {
+      "yaw": 0,
+      "pitch": 23,
+      "rotation": 0.40142571926116943
+    },
+    {
+      "yaw": 0,
+      "pitch": 45,
+      "rotation": 0.7853981852531433
+    },
+    {
+      "yaw": 0,
+      "pitch": 90,
+      "rotation": 1.5707963705062866
+    },
+    {
+      "yaw": 10,
+      "pitch": -90,
+      "rotation": -1.5707963705062866
+    },
+    {
+      "yaw": 10,
+      "pitch": -45,
+      "rotation": -0.8175958395004272
+    },
+    {
+      "yaw": 10,
+      "pitch": -23,
+      "rotation": -0.4492722749710083
+    },
+    {
+      "yaw": 10,
+      "pitch": 0,
+      "rotation": -0.05109032616019249
+    },
+    {
+      "yaw": 10,
+      "pitch": 23,
+      "rotation": 0.36304932832717896
+    },
+    {
+      "yaw": 10,
+      "pitch": 45,
+      "rotation": 0.7672215104103088
+    },
+    {
+      "yaw": 10,
+      "pitch": 90,
+      "rotation": 1.5707963705062866
+    },
+    {
+      "yaw": 90,
+      "pitch": -90,
+      "rotation": -1.5707963705062866
+    },
+    {
+      "yaw": 90,
+      "pitch": -45,
+      "rotation": -1.5707963705062866
+    },
+    {
+      "yaw": 90,
+      "pitch": -23,
+      "rotation": -1.5707963705062866
+    },
+    {
+      "yaw": 90,
+      "pitch": 0,
+      "rotation": -1.5707963705062866
+    },
+    {
+      "yaw": 90,
+      "pitch": 23,
+      "rotation": 1.5707963705062866
+    },
+    {
+      "yaw": 90,
+      "pitch": 45,
+      "rotation": 1.5707963705062866
+    },
+    {
+      "yaw": 90,
+      "pitch": 90,
+      "rotation": 1.5707963705062866
+    },
+    {
+      "yaw": 180,
+      "pitch": -90,
+      "rotation": -1.5707963705062866
+    },
+    {
+      "yaw": 180,
+      "pitch": -45,
+      "rotation": -2.356194496154785
+    },
+    {
+      "yaw": 180,
+      "pitch": -23,
+      "rotation": -2.7401669025421143
+    },
+    {
+      "yaw": 180,
+      "pitch": 0,
+      "rotation": -3.1415927410125732
+    },
+    {
+      "yaw": 180,
+      "pitch": 23,
+      "rotation": 2.7401669025421143
+    },
+    {
+      "yaw": 180,
+      "pitch": 45,
+      "rotation": 2.356194496154785
+    },
+    {
+      "yaw": 180,
+      "pitch": 90,
+      "rotation": 1.5707963705062866
+    }
+  ]
+}

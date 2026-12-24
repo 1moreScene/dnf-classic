@@ -1,6 +1,8 @@
 //! 普通地下城的 MAP 登记、迷宫房间与单人进图顺序。地图和生成记录以服务端通知为准。
 pub mod battle;
+pub mod countdown;
 pub mod buildings;
+pub mod event_monsters;
 pub mod warroom;
 mod entry;
 mod layout;

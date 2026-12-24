@@ -1,0 +1,3519 @@
+{
+  "exe_sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "query_entry": "0082a200",
+  "external_interfaces": [
+    "vector allocation",
+    "object flags/distance/identity",
+    "controller",
+    "state submission",
+    "sight",
+    "base state callback",
+    "resource playback",
+    "RTTI/world lookup",
+    "skill level table",
+    "CNChangeStatus creation/attach"
+  ],
+  "queries": [
+    {
+      "control": false,
+      "state": 0,
+      "distances": [
+        80,
+        40,
+        60
+      ],
+      "count": 0,
+      "events": [],
+      "result": false
+    },
+    {
+      "control": false,
+      "state": 0,
+      "distances": [
+        80,
+        40,
+        60
+      ],
+      "count": 1,
+      "events": [],
+      "result": false
+    },
+    {
+      "control": false,
+      "state": 0,
+      "distances": [
+        80,
+        40,
+        60
+      ],
+      "count": 3,
+      "events": [],
+      "result": false
+    },
+    {
+      "control": false,
+      "state": 0,
+      "distances": [
+        40,
+        40,
+        60
+      ],
+      "count": 0,
+      "events": [],
+      "result": false
+    },
+    {
+      "control": false,
+      "state": 0,
+      "distances": [
+        40,
+        40,
+        60
+      ],
+      "count": 1,
+      "events": [],
+      "result": false
+    },
+    {
+      "control": false,
+      "state": 0,
+      "distances": [
+        40,
+        40,
+        60
+      ],
+      "count": 3,
+      "events": [],
+      "result": false
+    },
+    {
+      "control": false,
+      "state": 0,
+      "distances": [
+        300,
+        301,
+        320
+      ],
+      "count": 0,
+      "events": [],
+      "result": false
+    },
+    {
+      "control": false,
+      "state": 0,
+      "distances": [
+        300,
+        301,
+        320
+      ],
+      "count": 1,
+      "events": [],
+      "result": false
+    },
+    {
+      "control": false,
+      "state": 0,
+      "distances": [
+        300,
+        301,
+        320
+      ],
+      "count": 3,
+      "events": [],
+      "result": false
+    },
+    {
+      "control": false,
+      "state": 0,
+      "distances": [
+        299,
+        300,
+        301
+      ],
+      "count": 0,
+      "events": [],
+      "result": false
+    },
+    {
+      "control": false,
+      "state": 0,
+      "distances": [
+        299,
+        300,
+        301
+      ],
+      "count": 1,
+      "events": [],
+      "result": false
+    },
+    {
+      "control": false,
+      "state": 0,
+      "distances": [
+        299,
+        300,
+        301
+      ],
+      "count": 3,
+      "events": [],
+      "result": false
+    },
+    {
+      "control": false,
+      "state": 8,
+      "distances": [
+        80,
+        40,
+        60
+      ],
+      "count": 0,
+      "events": [],
+      "result": false
+    },
+    {
+      "control": false,
+      "state": 8,
+      "distances": [
+        80,
+        40,
+        60
+      ],
+      "count": 1,
+      "events": [],
+      "result": false
+    },
+    {
+      "control": false,
+      "state": 8,
+      "distances": [
+        80,
+        40,
+        60
+      ],
+      "count": 3,
+      "events": [],
+      "result": false
+    },
+    {
+      "control": false,
+      "state": 8,
+      "distances": [
+        40,
+        40,
+        60
+      ],
+      "count": 0,
+      "events": [],
+      "result": false
+    },
+    {
+      "control": false,
+      "state": 8,
+      "distances": [
+        40,
+        40,
+        60
+      ],
+      "count": 1,
+      "events": [],
+      "result": false
+    },
+    {
+      "control": false,
+      "state": 8,
+      "distances": [
+        40,
+        40,
+        60
+      ],
+      "count": 3,
+      "events": [],
+      "result": false
+    },
+    {
+      "control": false,
+      "state": 8,
+      "distances": [
+        300,
+        301,
+        320
+      ],
+      "count": 0,
+      "events": [],
+      "result": false
+    },
+    {
+      "control": false,
+      "state": 8,
+      "distances": [
+        300,
+        301,
+        320
+      ],
+      "count": 1,
+      "events": [],
+      "result": false
+    },
+    {
+      "control": false,
+      "state": 8,
+      "distances": [
+        300,
+        301,
+        320
+      ],
+      "count": 3,
+      "events": [],
+      "result": false
+    },
+    {
+      "control": false,
+      "state": 8,
+      "distances": [
+        299,
+        300,
+        301
+      ],
+      "count": 0,
+      "events": [],
+      "result": false
+    },
+    {
+      "control": false,
+      "state": 8,
+      "distances": [
+        299,
+        300,
+        301
+      ],
+      "count": 1,
+      "events": [],
+      "result": false
+    },
+    {
+      "control": false,
+      "state": 8,
+      "distances": [
+        299,
+        300,
+        301
+      ],
+      "count": 3,
+      "events": [],
+      "result": false
+    },
+    {
+      "control": true,
+      "state": 0,
+      "distances": [
+        80,
+        40,
+        60
+      ],
+      "count": 0,
+      "events": [],
+      "result": false
+    },
+    {
+      "control": true,
+      "state": 0,
+      "distances": [
+        80,
+        40,
+        60
+      ],
+      "count": 1,
+      "events": [
+        [
+          "submit"
+        ],
+        [
+          "state",
+          17,
+          61440,
+          100
+        ]
+      ],
+      "result": true
+    },
+    {
+      "control": true,
+      "state": 0,
+      "distances": [
+        80,
+        40,
+        60
+      ],
+      "count": 3,
+      "events": [
+        [
+          "submit"
+        ],
+        [
+          "state",
+          17,
+          61440,
+          101
+        ]
+      ],
+      "result": true
+    },
+    {
+      "control": true,
+      "state": 0,
+      "distances": [
+        40,
+        40,
+        60
+      ],
+      "count": 0,
+      "events": [],
+      "result": false
+    },
+    {
+      "control": true,
+      "state": 0,
+      "distances": [
+        40,
+        40,
+        60
+      ],
+      "count": 1,
+      "events": [
+        [
+          "submit"
+        ],
+        [
+          "state",
+          17,
+          61440,
+          100
+        ]
+      ],
+      "result": true
+    },
+    {
+      "control": true,
+      "state": 0,
+      "distances": [
+        40,
+        40,
+        60
+      ],
+      "count": 3,
+      "events": [
+        [
+          "submit"
+        ],
+        [
+          "state",
+          17,
+          61440,
+          100
+        ]
+      ],
+      "result": true
+    },
+    {
+      "control": true,
+      "state": 0,
+      "distances": [
+        300,
+        301,
+        320
+      ],
+      "count": 0,
+      "events": [],
+      "result": false
+    },
+    {
+      "control": true,
+      "state": 0,
+      "distances": [
+        300,
+        301,
+        320
+      ],
+      "count": 1,
+      "events": [],
+      "result": false
+    },
+    {
+      "control": true,
+      "state": 0,
+      "distances": [
+        300,
+        301,
+        320
+      ],
+      "count": 3,
+      "events": [],
+      "result": false
+    },
+    {
+      "control": true,
+      "state": 0,
+      "distances": [
+        299,
+        300,
+        301
+      ],
+      "count": 0,
+      "events": [],
+      "result": false
+    },
+    {
+      "control": true,
+      "state": 0,
+      "distances": [
+        299,
+        300,
+        301
+      ],
+      "count": 1,
+      "events": [
+        [
+          "submit"
+        ],
+        [
+          "state",
+          17,
+          61440,
+          100
+        ]
+      ],
+      "result": true
+    },
+    {
+      "control": true,
+      "state": 0,
+      "distances": [
+        299,
+        300,
+        301
+      ],
+      "count": 3,
+      "events": [
+        [
+          "submit"
+        ],
+        [
+          "state",
+          17,
+          61440,
+          100
+        ]
+      ],
+      "result": true
+    },
+    {
+      "control": true,
+      "state": 8,
+      "distances": [
+        80,
+        40,
+        60
+      ],
+      "count": 0,
+      "events": [],
+      "result": false
+    },
+    {
+      "control": true,
+      "state": 8,
+      "distances": [
+        80,
+        40,
+        60
+      ],
+      "count": 1,
+      "events": [],
+      "result": false
+    },
+    {
+      "control": true,
+      "state": 8,
+      "distances": [
+        80,
+        40,
+        60
+      ],
+      "count": 3,
+      "events": [],
+      "result": false
+    },
+    {
+      "control": true,
+      "state": 8,
+      "distances": [
+        40,
+        40,
+        60
+      ],
+      "count": 0,
+      "events": [],
+      "result": false
+    },
+    {
+      "control": true,
+      "state": 8,
+      "distances": [
+        40,
+        40,
+        60
+      ],
+      "count": 1,
+      "events": [],
+      "result": false
+    },
+    {
+      "control": true,
+      "state": 8,
+      "distances": [
+        40,
+        40,
+        60
+      ],
+      "count": 3,
+      "events": [],
+      "result": false
+    },
+    {
+      "control": true,
+      "state": 8,
+      "distances": [
+        300,
+        301,
+        320
+      ],
+      "count": 0,
+      "events": [],
+      "result": false
+    },
+    {
+      "control": true,
+      "state": 8,
+      "distances": [
+        300,
+        301,
+        320
+      ],
+      "count": 1,
+      "events": [],
+      "result": false
+    },
+    {
+      "control": true,
+      "state": 8,
+      "distances": [
+        300,
+        301,
+        320
+      ],
+      "count": 3,
+      "events": [],
+      "result": false
+    },
+    {
+      "control": true,
+      "state": 8,
+      "distances": [
+        299,
+        300,
+        301
+      ],
+      "count": 0,
+      "events": [],
+      "result": false
+    },
+    {
+      "control": true,
+      "state": 8,
+      "distances": [
+        299,
+        300,
+        301
+      ],
+      "count": 1,
+      "events": [],
+      "result": false
+    },
+    {
+      "control": true,
+      "state": 8,
+      "distances": [
+        299,
+        300,
+        301
+      ],
+      "count": 3,
+      "events": [],
+      "result": false
+    }
+  ],
+  "state_callbacks": [
+    {
+      "state": 17,
+      "controls": false,
+      "present": false,
+      "bound": false,
+      "events": []
+    },
+    {
+      "state": 17,
+      "controls": false,
+      "present": true,
+      "bound": true,
+      "events": [
+        [
+          "exclamation",
+          "ador",
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "state": 17,
+      "controls": true,
+      "present": false,
+      "bound": false,
+      "events": []
+    },
+    {
+      "state": 17,
+      "controls": true,
+      "present": true,
+      "bound": true,
+      "events": [
+        [
+          "exclamation",
+          "ador",
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "state": 18,
+      "controls": false,
+      "present": false,
+      "bound": false,
+      "events": [
+        [
+          "base",
+          "ador",
+          18,
+          33660928,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "state": 18,
+      "controls": false,
+      "present": true,
+      "bound": true,
+      "events": [
+        [
+          "base",
+          "ador",
+          18,
+          33660928,
+          0,
+          0
+        ],
+        [
+          "sound",
+          "ador",
+          33636420,
+          4294967295,
+          0,
+          0
+        ],
+        [
+          "attack",
+          "ador",
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          "attack",
+          "ador",
+          1,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          "motion",
+          "ador",
+          0
+        ],
+        [
+          "restart",
+          "ador",
+          1
+        ],
+        [
+          "motion",
+          "ador",
+          0
+        ],
+        [
+          "body",
+          "ador",
+          33665024
+        ],
+        [
+          "effect",
+          "decoy",
+          33624064
+        ],
+        [
+          "destroy",
+          "decoy",
+          0
+        ]
+      ]
+    },
+    {
+      "state": 18,
+      "controls": true,
+      "present": false,
+      "bound": false,
+      "events": [
+        [
+          "base",
+          "ador",
+          18,
+          33660928,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "state": 18,
+      "controls": true,
+      "present": true,
+      "bound": true,
+      "events": [
+        [
+          "base",
+          "ador",
+          18,
+          33660928,
+          0,
+          0
+        ],
+        [
+          "sound",
+          "ador",
+          33636420,
+          4294967295,
+          0,
+          0
+        ],
+        [
+          "attack",
+          "ador",
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          "attack",
+          "ador",
+          1,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          "motion",
+          "ador",
+          0
+        ],
+        [
+          "restart",
+          "ador",
+          1
+        ],
+        [
+          "motion",
+          "ador",
+          0
+        ],
+        [
+          "body",
+          "ador",
+          33665024
+        ],
+        [
+          "effect",
+          "decoy",
+          33624064
+        ],
+        [
+          "destroy",
+          "decoy",
+          0
+        ],
+        [
+          "mode",
+          "ador",
+          13
+        ]
+      ]
+    },
+    {
+      "state": 19,
+      "controls": false,
+      "present": false,
+      "bound": false,
+      "events": []
+    },
+    {
+      "state": 19,
+      "controls": false,
+      "present": true,
+      "bound": false,
+      "events": []
+    },
+    {
+      "state": 19,
+      "controls": true,
+      "present": false,
+      "bound": false,
+      "events": []
+    },
+    {
+      "state": 19,
+      "controls": true,
+      "present": true,
+      "bound": false,
+      "events": []
+    }
+  ],
+  "decoy_changes": [
+    {
+      "rank": 1,
+      "events": [
+        [
+          "skill",
+          3,
+          3
+        ],
+        [
+          "read",
+          1,
+          1
+        ],
+        [
+          "construct",
+          101,
+          1
+        ],
+        [
+          "read",
+          2,
+          1
+        ],
+        [
+          "change",
+          11,
+          0,
+          102.0
+        ],
+        [
+          "read",
+          3,
+          1
+        ],
+        [
+          "change",
+          10,
+          0,
+          103.0
+        ],
+        [
+          "read",
+          4,
+          1
+        ],
+        [
+          "change",
+          0,
+          0,
+          104.0
+        ],
+        [
+          "read",
+          5,
+          1
+        ],
+        [
+          "change",
+          1,
+          0,
+          105.0
+        ],
+        [
+          "attach",
+          33652736,
+          33665024,
+          1,
+          0,
+          10,
+          4294967295,
+          0
+        ]
+      ]
+    },
+    {
+      "rank": 10,
+      "events": [
+        [
+          "skill",
+          3,
+          3
+        ],
+        [
+          "read",
+          1,
+          10
+        ],
+        [
+          "construct",
+          1001,
+          1
+        ],
+        [
+          "read",
+          2,
+          10
+        ],
+        [
+          "change",
+          11,
+          0,
+          1002.0
+        ],
+        [
+          "read",
+          3,
+          10
+        ],
+        [
+          "change",
+          10,
+          0,
+          1003.0
+        ],
+        [
+          "read",
+          4,
+          10
+        ],
+        [
+          "change",
+          0,
+          0,
+          1004.0
+        ],
+        [
+          "read",
+          5,
+          10
+        ],
+        [
+          "change",
+          1,
+          0,
+          1005.0
+        ],
+        [
+          "attach",
+          33652736,
+          33665024,
+          1,
+          0,
+          10,
+          4294967295,
+          0
+        ]
+      ]
+    },
+    {
+      "rank": 20,
+      "events": [
+        [
+          "skill",
+          3,
+          3
+        ],
+        [
+          "read",
+          1,
+          20
+        ],
+        [
+          "construct",
+          2001,
+          1
+        ],
+        [
+          "read",
+          2,
+          20
+        ],
+        [
+          "change",
+          11,
+          0,
+          2002.0
+        ],
+        [
+          "read",
+          3,
+          20
+        ],
+        [
+          "change",
+          10,
+          0,
+          2003.0
+        ],
+        [
+          "read",
+          4,
+          20
+        ],
+        [
+          "change",
+          0,
+          0,
+          2004.0
+        ],
+        [
+          "read",
+          5,
+          20
+        ],
+        [
+          "change",
+          1,
+          0,
+          2005.0
+        ],
+        [
+          "attach",
+          33652736,
+          33665024,
+          1,
+          0,
+          10,
+          4294967295,
+          0
+        ]
+      ]
+    }
+  ],
+  "procedures": {
+    "0082A200": "edb54a79a1f0959d5686f0c9e9991689993005252a4b043d1fc82f739792b8e4",
+    "00825060": "b7c5344efce648822b8f0a1e1ad1dfa9f1ff5e7e055a0ce581347e32167d12b0",
+    "0082B270": "bc63390e9a910b040c81e7e21e21c9af4e19a83718603af15d8c455400ae889a",
+    "008272D0": "aaa2291a68cd0c9b4c510fe5ce50bd8c529911ad8ed549655140eea5e5f02179",
+    "008241A0": "459c8e2176bffc490753aee3bce9e1d3dcadd443801704f9000a7a98bea8e080",
+    "0068C830": "13842935cf0ffc125c56bf0ca7176c4988d68da4846713a9c0f5a7000fcaa7c6",
+    "0068C590": "b042724b78b6f9e6890033d7cfee99234db344ccc6d012b7e1ae6f28277f9d19",
+    "004C34A0": "407bf2fc983b453e0679ceeebbde14e51194c4984196f1f2af4998e3edbdc4bb"
+  },
+  "constructor": [
+    {
+      "draw": 0,
+      "rank": 1,
+      "frame": 0,
+      "vanish_on_collision": false,
+      "z_velocity": 200.0,
+      "z_acceleration": -800
+    },
+    {
+      "draw": 0,
+      "rank": 10,
+      "frame": 0,
+      "vanish_on_collision": false,
+      "z_velocity": 200.0,
+      "z_acceleration": -800
+    },
+    {
+      "draw": 0,
+      "rank": 20,
+      "frame": 0,
+      "vanish_on_collision": false,
+      "z_velocity": 200.0,
+      "z_acceleration": -800
+    },
+    {
+      "draw": 1,
+      "rank": 1,
+      "frame": 1,
+      "vanish_on_collision": false,
+      "z_velocity": 200.0,
+      "z_acceleration": -800
+    },
+    {
+      "draw": 1,
+      "rank": 10,
+      "frame": 1,
+      "vanish_on_collision": false,
+      "z_velocity": 200.0,
+      "z_acceleration": -800
+    },
+    {
+      "draw": 1,
+      "rank": 20,
+      "frame": 1,
+      "vanish_on_collision": false,
+      "z_velocity": 200.0,
+      "z_acceleration": -800
+    },
+    {
+      "draw": 2,
+      "rank": 1,
+      "frame": 2,
+      "vanish_on_collision": false,
+      "z_velocity": 200.0,
+      "z_acceleration": -800
+    },
+    {
+      "draw": 2,
+      "rank": 10,
+      "frame": 2,
+      "vanish_on_collision": false,
+      "z_velocity": 200.0,
+      "z_acceleration": -800
+    },
+    {
+      "draw": 2,
+      "rank": 20,
+      "frame": 2,
+      "vanish_on_collision": false,
+      "z_velocity": 200.0,
+      "z_acceleration": -800
+    },
+    {
+      "draw": 3,
+      "rank": 1,
+      "frame": 0,
+      "vanish_on_collision": false,
+      "z_velocity": 200.0,
+      "z_acceleration": -800
+    },
+    {
+      "draw": 3,
+      "rank": 10,
+      "frame": 0,
+      "vanish_on_collision": false,
+      "z_velocity": 200.0,
+      "z_acceleration": -800
+    },
+    {
+      "draw": 3,
+      "rank": 20,
+      "frame": 0,
+      "vanish_on_collision": false,
+      "z_velocity": 200.0,
+      "z_acceleration": -800
+    },
+    {
+      "draw": 100,
+      "rank": 1,
+      "frame": 1,
+      "vanish_on_collision": false,
+      "z_velocity": 200.0,
+      "z_acceleration": -800
+    },
+    {
+      "draw": 100,
+      "rank": 10,
+      "frame": 1,
+      "vanish_on_collision": false,
+      "z_velocity": 200.0,
+      "z_acceleration": -800
+    },
+    {
+      "draw": 100,
+      "rank": 20,
+      "frame": 1,
+      "vanish_on_collision": false,
+      "z_velocity": 200.0,
+      "z_acceleration": -800
+    },
+    {
+      "draw": 32767,
+      "rank": 1,
+      "frame": 1,
+      "vanish_on_collision": false,
+      "z_velocity": 200.0,
+      "z_acceleration": -800
+    },
+    {
+      "draw": 32767,
+      "rank": 10,
+      "frame": 1,
+      "vanish_on_collision": false,
+      "z_velocity": 200.0,
+      "z_acceleration": -800
+    },
+    {
+      "draw": 32767,
+      "rank": 20,
+      "frame": 1,
+      "vanish_on_collision": false,
+      "z_velocity": 200.0,
+      "z_acceleration": -800
+    }
+  ],
+  "bound_ai": [
+    {
+      "control": false,
+      "mode": 4,
+      "fury": -1,
+      "distance": 0,
+      "events": [
+        [
+          "base"
+        ]
+      ]
+    },
+    {
+      "control": false,
+      "mode": 4,
+      "fury": -1,
+      "distance": 50,
+      "events": [
+        [
+          "base"
+        ]
+      ]
+    },
+    {
+      "control": false,
+      "mode": 4,
+      "fury": -1,
+      "distance": 51,
+      "events": [
+        [
+          "base"
+        ]
+      ]
+    },
+    {
+      "control": false,
+      "mode": 4,
+      "fury": -1,
+      "distance": 299,
+      "events": [
+        [
+          "base"
+        ]
+      ]
+    },
+    {
+      "control": false,
+      "mode": 4,
+      "fury": -1,
+      "distance": 300,
+      "events": [
+        [
+          "base"
+        ]
+      ]
+    },
+    {
+      "control": false,
+      "mode": 4,
+      "fury": -1,
+      "distance": 301,
+      "events": [
+        [
+          "base"
+        ]
+      ]
+    },
+    {
+      "control": false,
+      "mode": 4,
+      "fury": 0,
+      "distance": 0,
+      "events": [
+        [
+          "base"
+        ]
+      ]
+    },
+    {
+      "control": false,
+      "mode": 4,
+      "fury": 0,
+      "distance": 50,
+      "events": [
+        [
+          "base"
+        ]
+      ]
+    },
+    {
+      "control": false,
+      "mode": 4,
+      "fury": 0,
+      "distance": 51,
+      "events": [
+        [
+          "base"
+        ]
+      ]
+    },
+    {
+      "control": false,
+      "mode": 4,
+      "fury": 0,
+      "distance": 299,
+      "events": [
+        [
+          "base"
+        ]
+      ]
+    },
+    {
+      "control": false,
+      "mode": 4,
+      "fury": 0,
+      "distance": 300,
+      "events": [
+        [
+          "base"
+        ]
+      ]
+    },
+    {
+      "control": false,
+      "mode": 4,
+      "fury": 0,
+      "distance": 301,
+      "events": [
+        [
+          "base"
+        ]
+      ]
+    },
+    {
+      "control": false,
+      "mode": 4,
+      "fury": 2,
+      "distance": 0,
+      "events": []
+    },
+    {
+      "control": false,
+      "mode": 4,
+      "fury": 2,
+      "distance": 50,
+      "events": []
+    },
+    {
+      "control": false,
+      "mode": 4,
+      "fury": 2,
+      "distance": 51,
+      "events": []
+    },
+    {
+      "control": false,
+      "mode": 4,
+      "fury": 2,
+      "distance": 299,
+      "events": []
+    },
+    {
+      "control": false,
+      "mode": 4,
+      "fury": 2,
+      "distance": 300,
+      "events": []
+    },
+    {
+      "control": false,
+      "mode": 4,
+      "fury": 2,
+      "distance": 301,
+      "events": []
+    },
+    {
+      "control": false,
+      "mode": 7,
+      "fury": -1,
+      "distance": 0,
+      "events": [
+        [
+          "base"
+        ]
+      ]
+    },
+    {
+      "control": false,
+      "mode": 7,
+      "fury": -1,
+      "distance": 50,
+      "events": [
+        [
+          "base"
+        ]
+      ]
+    },
+    {
+      "control": false,
+      "mode": 7,
+      "fury": -1,
+      "distance": 51,
+      "events": [
+        [
+          "base"
+        ]
+      ]
+    },
+    {
+      "control": false,
+      "mode": 7,
+      "fury": -1,
+      "distance": 299,
+      "events": [
+        [
+          "base"
+        ]
+      ]
+    },
+    {
+      "control": false,
+      "mode": 7,
+      "fury": -1,
+      "distance": 300,
+      "events": [
+        [
+          "base"
+        ]
+      ]
+    },
+    {
+      "control": false,
+      "mode": 7,
+      "fury": -1,
+      "distance": 301,
+      "events": [
+        [
+          "base"
+        ]
+      ]
+    },
+    {
+      "control": false,
+      "mode": 7,
+      "fury": 0,
+      "distance": 0,
+      "events": [
+        [
+          "base"
+        ]
+      ]
+    },
+    {
+      "control": false,
+      "mode": 7,
+      "fury": 0,
+      "distance": 50,
+      "events": [
+        [
+          "base"
+        ]
+      ]
+    },
+    {
+      "control": false,
+      "mode": 7,
+      "fury": 0,
+      "distance": 51,
+      "events": [
+        [
+          "base"
+        ]
+      ]
+    },
+    {
+      "control": false,
+      "mode": 7,
+      "fury": 0,
+      "distance": 299,
+      "events": [
+        [
+          "base"
+        ]
+      ]
+    },
+    {
+      "control": false,
+      "mode": 7,
+      "fury": 0,
+      "distance": 300,
+      "events": [
+        [
+          "base"
+        ]
+      ]
+    },
+    {
+      "control": false,
+      "mode": 7,
+      "fury": 0,
+      "distance": 301,
+      "events": [
+        [
+          "base"
+        ]
+      ]
+    },
+    {
+      "control": false,
+      "mode": 7,
+      "fury": 2,
+      "distance": 0,
+      "events": []
+    },
+    {
+      "control": false,
+      "mode": 7,
+      "fury": 2,
+      "distance": 50,
+      "events": []
+    },
+    {
+      "control": false,
+      "mode": 7,
+      "fury": 2,
+      "distance": 51,
+      "events": []
+    },
+    {
+      "control": false,
+      "mode": 7,
+      "fury": 2,
+      "distance": 299,
+      "events": []
+    },
+    {
+      "control": false,
+      "mode": 7,
+      "fury": 2,
+      "distance": 300,
+      "events": []
+    },
+    {
+      "control": false,
+      "mode": 7,
+      "fury": 2,
+      "distance": 301,
+      "events": []
+    },
+    {
+      "control": false,
+      "mode": 25,
+      "fury": -1,
+      "distance": 0,
+      "events": [
+        [
+          "base"
+        ]
+      ]
+    },
+    {
+      "control": false,
+      "mode": 25,
+      "fury": -1,
+      "distance": 50,
+      "events": [
+        [
+          "base"
+        ]
+      ]
+    },
+    {
+      "control": false,
+      "mode": 25,
+      "fury": -1,
+      "distance": 51,
+      "events": [
+        [
+          "base"
+        ]
+      ]
+    },
+    {
+      "control": false,
+      "mode": 25,
+      "fury": -1,
+      "distance": 299,
+      "events": [
+        [
+          "base"
+        ]
+      ]
+    },
+    {
+      "control": false,
+      "mode": 25,
+      "fury": -1,
+      "distance": 300,
+      "events": [
+        [
+          "base"
+        ]
+      ]
+    },
+    {
+      "control": false,
+      "mode": 25,
+      "fury": -1,
+      "distance": 301,
+      "events": [
+        [
+          "base"
+        ]
+      ]
+    },
+    {
+      "control": false,
+      "mode": 25,
+      "fury": 0,
+      "distance": 0,
+      "events": [
+        [
+          "base"
+        ]
+      ]
+    },
+    {
+      "control": false,
+      "mode": 25,
+      "fury": 0,
+      "distance": 50,
+      "events": [
+        [
+          "base"
+        ]
+      ]
+    },
+    {
+      "control": false,
+      "mode": 25,
+      "fury": 0,
+      "distance": 51,
+      "events": [
+        [
+          "base"
+        ]
+      ]
+    },
+    {
+      "control": false,
+      "mode": 25,
+      "fury": 0,
+      "distance": 299,
+      "events": [
+        [
+          "base"
+        ]
+      ]
+    },
+    {
+      "control": false,
+      "mode": 25,
+      "fury": 0,
+      "distance": 300,
+      "events": [
+        [
+          "base"
+        ]
+      ]
+    },
+    {
+      "control": false,
+      "mode": 25,
+      "fury": 0,
+      "distance": 301,
+      "events": [
+        [
+          "base"
+        ]
+      ]
+    },
+    {
+      "control": false,
+      "mode": 25,
+      "fury": 2,
+      "distance": 0,
+      "events": []
+    },
+    {
+      "control": false,
+      "mode": 25,
+      "fury": 2,
+      "distance": 50,
+      "events": []
+    },
+    {
+      "control": false,
+      "mode": 25,
+      "fury": 2,
+      "distance": 51,
+      "events": []
+    },
+    {
+      "control": false,
+      "mode": 25,
+      "fury": 2,
+      "distance": 299,
+      "events": []
+    },
+    {
+      "control": false,
+      "mode": 25,
+      "fury": 2,
+      "distance": 300,
+      "events": []
+    },
+    {
+      "control": false,
+      "mode": 25,
+      "fury": 2,
+      "distance": 301,
+      "events": []
+    },
+    {
+      "control": true,
+      "mode": 4,
+      "fury": -1,
+      "distance": 0,
+      "events": [
+        [
+          "base"
+        ],
+        [
+          "state",
+          18,
+          0,
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "control": true,
+      "mode": 4,
+      "fury": -1,
+      "distance": 50,
+      "events": [
+        [
+          "base"
+        ],
+        [
+          "state",
+          18,
+          0,
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "control": true,
+      "mode": 4,
+      "fury": -1,
+      "distance": 51,
+      "events": [
+        [
+          "base"
+        ],
+        [
+          "goal",
+          600,
+          400
+        ]
+      ]
+    },
+    {
+      "control": true,
+      "mode": 4,
+      "fury": -1,
+      "distance": 299,
+      "events": [
+        [
+          "base"
+        ],
+        [
+          "goal",
+          600,
+          400
+        ]
+      ]
+    },
+    {
+      "control": true,
+      "mode": 4,
+      "fury": -1,
+      "distance": 300,
+      "events": [
+        [
+          "base"
+        ],
+        [
+          "state",
+          19,
+          0,
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "control": true,
+      "mode": 4,
+      "fury": -1,
+      "distance": 301,
+      "events": [
+        [
+          "base"
+        ],
+        [
+          "state",
+          19,
+          0,
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "control": true,
+      "mode": 4,
+      "fury": 0,
+      "distance": 0,
+      "events": [
+        [
+          "base"
+        ],
+        [
+          "state",
+          18,
+          0,
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "control": true,
+      "mode": 4,
+      "fury": 0,
+      "distance": 50,
+      "events": [
+        [
+          "base"
+        ],
+        [
+          "state",
+          18,
+          0,
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "control": true,
+      "mode": 4,
+      "fury": 0,
+      "distance": 51,
+      "events": [
+        [
+          "base"
+        ],
+        [
+          "goal",
+          600,
+          400
+        ]
+      ]
+    },
+    {
+      "control": true,
+      "mode": 4,
+      "fury": 0,
+      "distance": 299,
+      "events": [
+        [
+          "base"
+        ],
+        [
+          "goal",
+          600,
+          400
+        ]
+      ]
+    },
+    {
+      "control": true,
+      "mode": 4,
+      "fury": 0,
+      "distance": 300,
+      "events": [
+        [
+          "base"
+        ],
+        [
+          "state",
+          19,
+          0,
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "control": true,
+      "mode": 4,
+      "fury": 0,
+      "distance": 301,
+      "events": [
+        [
+          "base"
+        ],
+        [
+          "state",
+          19,
+          0,
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "control": true,
+      "mode": 4,
+      "fury": 2,
+      "distance": 0,
+      "events": []
+    },
+    {
+      "control": true,
+      "mode": 4,
+      "fury": 2,
+      "distance": 50,
+      "events": []
+    },
+    {
+      "control": true,
+      "mode": 4,
+      "fury": 2,
+      "distance": 51,
+      "events": []
+    },
+    {
+      "control": true,
+      "mode": 4,
+      "fury": 2,
+      "distance": 299,
+      "events": []
+    },
+    {
+      "control": true,
+      "mode": 4,
+      "fury": 2,
+      "distance": 300,
+      "events": []
+    },
+    {
+      "control": true,
+      "mode": 4,
+      "fury": 2,
+      "distance": 301,
+      "events": []
+    },
+    {
+      "control": true,
+      "mode": 7,
+      "fury": -1,
+      "distance": 0,
+      "events": [
+        [
+          "base"
+        ]
+      ]
+    },
+    {
+      "control": true,
+      "mode": 7,
+      "fury": -1,
+      "distance": 50,
+      "events": [
+        [
+          "base"
+        ]
+      ]
+    },
+    {
+      "control": true,
+      "mode": 7,
+      "fury": -1,
+      "distance": 51,
+      "events": [
+        [
+          "base"
+        ]
+      ]
+    },
+    {
+      "control": true,
+      "mode": 7,
+      "fury": -1,
+      "distance": 299,
+      "events": [
+        [
+          "base"
+        ]
+      ]
+    },
+    {
+      "control": true,
+      "mode": 7,
+      "fury": -1,
+      "distance": 300,
+      "events": [
+        [
+          "base"
+        ]
+      ]
+    },
+    {
+      "control": true,
+      "mode": 7,
+      "fury": -1,
+      "distance": 301,
+      "events": [
+        [
+          "base"
+        ]
+      ]
+    },
+    {
+      "control": true,
+      "mode": 7,
+      "fury": 0,
+      "distance": 0,
+      "events": [
+        [
+          "base"
+        ]
+      ]
+    },
+    {
+      "control": true,
+      "mode": 7,
+      "fury": 0,
+      "distance": 50,
+      "events": [
+        [
+          "base"
+        ]
+      ]
+    },
+    {
+      "control": true,
+      "mode": 7,
+      "fury": 0,
+      "distance": 51,
+      "events": [
+        [
+          "base"
+        ]
+      ]
+    },
+    {
+      "control": true,
+      "mode": 7,
+      "fury": 0,
+      "distance": 299,
+      "events": [
+        [
+          "base"
+        ]
+      ]
+    },
+    {
+      "control": true,
+      "mode": 7,
+      "fury": 0,
+      "distance": 300,
+      "events": [
+        [
+          "base"
+        ]
+      ]
+    },
+    {
+      "control": true,
+      "mode": 7,
+      "fury": 0,
+      "distance": 301,
+      "events": [
+        [
+          "base"
+        ]
+      ]
+    },
+    {
+      "control": true,
+      "mode": 7,
+      "fury": 2,
+      "distance": 0,
+      "events": []
+    },
+    {
+      "control": true,
+      "mode": 7,
+      "fury": 2,
+      "distance": 50,
+      "events": []
+    },
+    {
+      "control": true,
+      "mode": 7,
+      "fury": 2,
+      "distance": 51,
+      "events": []
+    },
+    {
+      "control": true,
+      "mode": 7,
+      "fury": 2,
+      "distance": 299,
+      "events": []
+    },
+    {
+      "control": true,
+      "mode": 7,
+      "fury": 2,
+      "distance": 300,
+      "events": []
+    },
+    {
+      "control": true,
+      "mode": 7,
+      "fury": 2,
+      "distance": 301,
+      "events": []
+    },
+    {
+      "control": true,
+      "mode": 25,
+      "fury": -1,
+      "distance": 0,
+      "events": [
+        [
+          "base"
+        ],
+        [
+          "state",
+          18,
+          0,
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "control": true,
+      "mode": 25,
+      "fury": -1,
+      "distance": 50,
+      "events": [
+        [
+          "base"
+        ],
+        [
+          "state",
+          18,
+          0,
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "control": true,
+      "mode": 25,
+      "fury": -1,
+      "distance": 51,
+      "events": [
+        [
+          "base"
+        ]
+      ]
+    },
+    {
+      "control": true,
+      "mode": 25,
+      "fury": -1,
+      "distance": 299,
+      "events": [
+        [
+          "base"
+        ]
+      ]
+    },
+    {
+      "control": true,
+      "mode": 25,
+      "fury": -1,
+      "distance": 300,
+      "events": [
+        [
+          "base"
+        ],
+        [
+          "state",
+          19,
+          0,
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "control": true,
+      "mode": 25,
+      "fury": -1,
+      "distance": 301,
+      "events": [
+        [
+          "base"
+        ],
+        [
+          "state",
+          19,
+          0,
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "control": true,
+      "mode": 25,
+      "fury": 0,
+      "distance": 0,
+      "events": [
+        [
+          "base"
+        ],
+        [
+          "state",
+          18,
+          0,
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "control": true,
+      "mode": 25,
+      "fury": 0,
+      "distance": 50,
+      "events": [
+        [
+          "base"
+        ],
+        [
+          "state",
+          18,
+          0,
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "control": true,
+      "mode": 25,
+      "fury": 0,
+      "distance": 51,
+      "events": [
+        [
+          "base"
+        ]
+      ]
+    },
+    {
+      "control": true,
+      "mode": 25,
+      "fury": 0,
+      "distance": 299,
+      "events": [
+        [
+          "base"
+        ]
+      ]
+    },
+    {
+      "control": true,
+      "mode": 25,
+      "fury": 0,
+      "distance": 300,
+      "events": [
+        [
+          "base"
+        ],
+        [
+          "state",
+          19,
+          0,
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "control": true,
+      "mode": 25,
+      "fury": 0,
+      "distance": 301,
+      "events": [
+        [
+          "base"
+        ],
+        [
+          "state",
+          19,
+          0,
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "control": true,
+      "mode": 25,
+      "fury": 2,
+      "distance": 0,
+      "events": []
+    },
+    {
+      "control": true,
+      "mode": 25,
+      "fury": 2,
+      "distance": 50,
+      "events": []
+    },
+    {
+      "control": true,
+      "mode": 25,
+      "fury": 2,
+      "distance": 51,
+      "events": []
+    },
+    {
+      "control": true,
+      "mode": 25,
+      "fury": 2,
+      "distance": 299,
+      "events": []
+    },
+    {
+      "control": true,
+      "mode": 25,
+      "fury": 2,
+      "distance": 300,
+      "events": []
+    },
+    {
+      "control": true,
+      "mode": 25,
+      "fury": 2,
+      "distance": 301,
+      "events": []
+    }
+  ],
+  "exclamation": [
+    {
+      "received": false,
+      "position": [
+        321,
+        230,
+        7
+      ],
+      "floating": 0,
+      "height": -1,
+      "offset": [
+        0,
+        0
+      ],
+      "events": [
+        [
+          "animation",
+          "Common/CommonEffect/Animation/Exclamation.ani"
+        ],
+        [
+          "layer",
+          2
+        ],
+        [
+          "register",
+          true,
+          2,
+          0,
+          true,
+          0,
+          0
+        ],
+        [
+          "position",
+          321,
+          230,
+          6
+        ],
+        [
+          "follow",
+          true
+        ]
+      ]
+    },
+    {
+      "received": false,
+      "position": [
+        321,
+        230,
+        7
+      ],
+      "floating": 0,
+      "height": -1,
+      "offset": [
+        -5,
+        8
+      ],
+      "events": [
+        [
+          "animation",
+          "Common/CommonEffect/Animation/Exclamation.ani"
+        ],
+        [
+          "layer",
+          2
+        ],
+        [
+          "register",
+          true,
+          2,
+          0,
+          true,
+          0,
+          0
+        ],
+        [
+          "position",
+          316,
+          238,
+          6
+        ],
+        [
+          "follow",
+          true
+        ]
+      ]
+    },
+    {
+      "received": false,
+      "position": [
+        321,
+        230,
+        7
+      ],
+      "floating": 0,
+      "height": 0,
+      "offset": [
+        0,
+        0
+      ],
+      "events": [
+        [
+          "animation",
+          "Common/CommonEffect/Animation/Exclamation.ani"
+        ],
+        [
+          "layer",
+          2
+        ],
+        [
+          "register",
+          true,
+          2,
+          0,
+          true,
+          0,
+          0
+        ],
+        [
+          "position",
+          321,
+          230,
+          7
+        ],
+        [
+          "follow",
+          true
+        ]
+      ]
+    },
+    {
+      "received": false,
+      "position": [
+        321,
+        230,
+        7
+      ],
+      "floating": 0,
+      "height": 0,
+      "offset": [
+        -5,
+        8
+      ],
+      "events": [
+        [
+          "animation",
+          "Common/CommonEffect/Animation/Exclamation.ani"
+        ],
+        [
+          "layer",
+          2
+        ],
+        [
+          "register",
+          true,
+          2,
+          0,
+          true,
+          0,
+          0
+        ],
+        [
+          "position",
+          316,
+          238,
+          7
+        ],
+        [
+          "follow",
+          true
+        ]
+      ]
+    },
+    {
+      "received": false,
+      "position": [
+        321,
+        230,
+        7
+      ],
+      "floating": 0,
+      "height": 60,
+      "offset": [
+        0,
+        0
+      ],
+      "events": [
+        [
+          "animation",
+          "Common/CommonEffect/Animation/Exclamation.ani"
+        ],
+        [
+          "layer",
+          2
+        ],
+        [
+          "register",
+          true,
+          2,
+          0,
+          true,
+          0,
+          0
+        ],
+        [
+          "position",
+          321,
+          230,
+          67
+        ],
+        [
+          "follow",
+          true
+        ]
+      ]
+    },
+    {
+      "received": false,
+      "position": [
+        321,
+        230,
+        7
+      ],
+      "floating": 0,
+      "height": 60,
+      "offset": [
+        -5,
+        8
+      ],
+      "events": [
+        [
+          "animation",
+          "Common/CommonEffect/Animation/Exclamation.ani"
+        ],
+        [
+          "layer",
+          2
+        ],
+        [
+          "register",
+          true,
+          2,
+          0,
+          true,
+          0,
+          0
+        ],
+        [
+          "position",
+          316,
+          238,
+          67
+        ],
+        [
+          "follow",
+          true
+        ]
+      ]
+    },
+    {
+      "received": false,
+      "position": [
+        321,
+        230,
+        7
+      ],
+      "floating": 15,
+      "height": -1,
+      "offset": [
+        0,
+        0
+      ],
+      "events": [
+        [
+          "animation",
+          "Common/CommonEffect/Animation/Exclamation.ani"
+        ],
+        [
+          "layer",
+          2
+        ],
+        [
+          "register",
+          true,
+          2,
+          0,
+          true,
+          0,
+          0
+        ],
+        [
+          "position",
+          321,
+          215,
+          6
+        ],
+        [
+          "follow",
+          true
+        ]
+      ]
+    },
+    {
+      "received": false,
+      "position": [
+        321,
+        230,
+        7
+      ],
+      "floating": 15,
+      "height": -1,
+      "offset": [
+        -5,
+        8
+      ],
+      "events": [
+        [
+          "animation",
+          "Common/CommonEffect/Animation/Exclamation.ani"
+        ],
+        [
+          "layer",
+          2
+        ],
+        [
+          "register",
+          true,
+          2,
+          0,
+          true,
+          0,
+          0
+        ],
+        [
+          "position",
+          316,
+          223,
+          6
+        ],
+        [
+          "follow",
+          true
+        ]
+      ]
+    },
+    {
+      "received": false,
+      "position": [
+        321,
+        230,
+        7
+      ],
+      "floating": 15,
+      "height": 0,
+      "offset": [
+        0,
+        0
+      ],
+      "events": [
+        [
+          "animation",
+          "Common/CommonEffect/Animation/Exclamation.ani"
+        ],
+        [
+          "layer",
+          2
+        ],
+        [
+          "register",
+          true,
+          2,
+          0,
+          true,
+          0,
+          0
+        ],
+        [
+          "position",
+          321,
+          215,
+          7
+        ],
+        [
+          "follow",
+          true
+        ]
+      ]
+    },
+    {
+      "received": false,
+      "position": [
+        321,
+        230,
+        7
+      ],
+      "floating": 15,
+      "height": 0,
+      "offset": [
+        -5,
+        8
+      ],
+      "events": [
+        [
+          "animation",
+          "Common/CommonEffect/Animation/Exclamation.ani"
+        ],
+        [
+          "layer",
+          2
+        ],
+        [
+          "register",
+          true,
+          2,
+          0,
+          true,
+          0,
+          0
+        ],
+        [
+          "position",
+          316,
+          223,
+          7
+        ],
+        [
+          "follow",
+          true
+        ]
+      ]
+    },
+    {
+      "received": false,
+      "position": [
+        321,
+        230,
+        7
+      ],
+      "floating": 15,
+      "height": 60,
+      "offset": [
+        0,
+        0
+      ],
+      "events": [
+        [
+          "animation",
+          "Common/CommonEffect/Animation/Exclamation.ani"
+        ],
+        [
+          "layer",
+          2
+        ],
+        [
+          "register",
+          true,
+          2,
+          0,
+          true,
+          0,
+          0
+        ],
+        [
+          "position",
+          321,
+          215,
+          67
+        ],
+        [
+          "follow",
+          true
+        ]
+      ]
+    },
+    {
+      "received": false,
+      "position": [
+        321,
+        230,
+        7
+      ],
+      "floating": 15,
+      "height": 60,
+      "offset": [
+        -5,
+        8
+      ],
+      "events": [
+        [
+          "animation",
+          "Common/CommonEffect/Animation/Exclamation.ani"
+        ],
+        [
+          "layer",
+          2
+        ],
+        [
+          "register",
+          true,
+          2,
+          0,
+          true,
+          0,
+          0
+        ],
+        [
+          "position",
+          316,
+          223,
+          67
+        ],
+        [
+          "follow",
+          true
+        ]
+      ]
+    },
+    {
+      "received": false,
+      "position": [
+        -10,
+        12,
+        0
+      ],
+      "floating": 0,
+      "height": -1,
+      "offset": [
+        0,
+        0
+      ],
+      "events": [
+        [
+          "animation",
+          "Common/CommonEffect/Animation/Exclamation.ani"
+        ],
+        [
+          "layer",
+          2
+        ],
+        [
+          "register",
+          true,
+          2,
+          0,
+          true,
+          0,
+          0
+        ],
+        [
+          "position",
+          -10,
+          12,
+          -1
+        ],
+        [
+          "follow",
+          true
+        ]
+      ]
+    },
+    {
+      "received": false,
+      "position": [
+        -10,
+        12,
+        0
+      ],
+      "floating": 0,
+      "height": -1,
+      "offset": [
+        -5,
+        8
+      ],
+      "events": [
+        [
+          "animation",
+          "Common/CommonEffect/Animation/Exclamation.ani"
+        ],
+        [
+          "layer",
+          2
+        ],
+        [
+          "register",
+          true,
+          2,
+          0,
+          true,
+          0,
+          0
+        ],
+        [
+          "position",
+          -15,
+          20,
+          -1
+        ],
+        [
+          "follow",
+          true
+        ]
+      ]
+    },
+    {
+      "received": false,
+      "position": [
+        -10,
+        12,
+        0
+      ],
+      "floating": 0,
+      "height": 0,
+      "offset": [
+        0,
+        0
+      ],
+      "events": [
+        [
+          "animation",
+          "Common/CommonEffect/Animation/Exclamation.ani"
+        ],
+        [
+          "layer",
+          2
+        ],
+        [
+          "register",
+          true,
+          2,
+          0,
+          true,
+          0,
+          0
+        ],
+        [
+          "position",
+          -10,
+          12,
+          0
+        ],
+        [
+          "follow",
+          true
+        ]
+      ]
+    },
+    {
+      "received": false,
+      "position": [
+        -10,
+        12,
+        0
+      ],
+      "floating": 0,
+      "height": 0,
+      "offset": [
+        -5,
+        8
+      ],
+      "events": [
+        [
+          "animation",
+          "Common/CommonEffect/Animation/Exclamation.ani"
+        ],
+        [
+          "layer",
+          2
+        ],
+        [
+          "register",
+          true,
+          2,
+          0,
+          true,
+          0,
+          0
+        ],
+        [
+          "position",
+          -15,
+          20,
+          0
+        ],
+        [
+          "follow",
+          true
+        ]
+      ]
+    },
+    {
+      "received": false,
+      "position": [
+        -10,
+        12,
+        0
+      ],
+      "floating": 0,
+      "height": 60,
+      "offset": [
+        0,
+        0
+      ],
+      "events": [
+        [
+          "animation",
+          "Common/CommonEffect/Animation/Exclamation.ani"
+        ],
+        [
+          "layer",
+          2
+        ],
+        [
+          "register",
+          true,
+          2,
+          0,
+          true,
+          0,
+          0
+        ],
+        [
+          "position",
+          -10,
+          12,
+          60
+        ],
+        [
+          "follow",
+          true
+        ]
+      ]
+    },
+    {
+      "received": false,
+      "position": [
+        -10,
+        12,
+        0
+      ],
+      "floating": 0,
+      "height": 60,
+      "offset": [
+        -5,
+        8
+      ],
+      "events": [
+        [
+          "animation",
+          "Common/CommonEffect/Animation/Exclamation.ani"
+        ],
+        [
+          "layer",
+          2
+        ],
+        [
+          "register",
+          true,
+          2,
+          0,
+          true,
+          0,
+          0
+        ],
+        [
+          "position",
+          -15,
+          20,
+          60
+        ],
+        [
+          "follow",
+          true
+        ]
+      ]
+    },
+    {
+      "received": false,
+      "position": [
+        -10,
+        12,
+        0
+      ],
+      "floating": 15,
+      "height": -1,
+      "offset": [
+        0,
+        0
+      ],
+      "events": [
+        [
+          "animation",
+          "Common/CommonEffect/Animation/Exclamation.ani"
+        ],
+        [
+          "layer",
+          2
+        ],
+        [
+          "register",
+          true,
+          2,
+          0,
+          true,
+          0,
+          0
+        ],
+        [
+          "position",
+          -10,
+          -3,
+          -1
+        ],
+        [
+          "follow",
+          true
+        ]
+      ]
+    },
+    {
+      "received": false,
+      "position": [
+        -10,
+        12,
+        0
+      ],
+      "floating": 15,
+      "height": -1,
+      "offset": [
+        -5,
+        8
+      ],
+      "events": [
+        [
+          "animation",
+          "Common/CommonEffect/Animation/Exclamation.ani"
+        ],
+        [
+          "layer",
+          2
+        ],
+        [
+          "register",
+          true,
+          2,
+          0,
+          true,
+          0,
+          0
+        ],
+        [
+          "position",
+          -15,
+          5,
+          -1
+        ],
+        [
+          "follow",
+          true
+        ]
+      ]
+    },
+    {
+      "received": false,
+      "position": [
+        -10,
+        12,
+        0
+      ],
+      "floating": 15,
+      "height": 0,
+      "offset": [
+        0,
+        0
+      ],
+      "events": [
+        [
+          "animation",
+          "Common/CommonEffect/Animation/Exclamation.ani"
+        ],
+        [
+          "layer",
+          2
+        ],
+        [
+          "register",
+          true,
+          2,
+          0,
+          true,
+          0,
+          0
+        ],
+        [
+          "position",
+          -10,
+          -3,
+          0
+        ],
+        [
+          "follow",
+          true
+        ]
+      ]
+    },
+    {
+      "received": false,
+      "position": [
+        -10,
+        12,
+        0
+      ],
+      "floating": 15,
+      "height": 0,
+      "offset": [
+        -5,
+        8
+      ],
+      "events": [
+        [
+          "animation",
+          "Common/CommonEffect/Animation/Exclamation.ani"
+        ],
+        [
+          "layer",
+          2
+        ],
+        [
+          "register",
+          true,
+          2,
+          0,
+          true,
+          0,
+          0
+        ],
+        [
+          "position",
+          -15,
+          5,
+          0
+        ],
+        [
+          "follow",
+          true
+        ]
+      ]
+    },
+    {
+      "received": false,
+      "position": [
+        -10,
+        12,
+        0
+      ],
+      "floating": 15,
+      "height": 60,
+      "offset": [
+        0,
+        0
+      ],
+      "events": [
+        [
+          "animation",
+          "Common/CommonEffect/Animation/Exclamation.ani"
+        ],
+        [
+          "layer",
+          2
+        ],
+        [
+          "register",
+          true,
+          2,
+          0,
+          true,
+          0,
+          0
+        ],
+        [
+          "position",
+          -10,
+          -3,
+          60
+        ],
+        [
+          "follow",
+          true
+        ]
+      ]
+    },
+    {
+      "received": false,
+      "position": [
+        -10,
+        12,
+        0
+      ],
+      "floating": 15,
+      "height": 60,
+      "offset": [
+        -5,
+        8
+      ],
+      "events": [
+        [
+          "animation",
+          "Common/CommonEffect/Animation/Exclamation.ani"
+        ],
+        [
+          "layer",
+          2
+        ],
+        [
+          "register",
+          true,
+          2,
+          0,
+          true,
+          0,
+          0
+        ],
+        [
+          "position",
+          -15,
+          5,
+          60
+        ],
+        [
+          "follow",
+          true
+        ]
+      ]
+    }
+  ]
+}

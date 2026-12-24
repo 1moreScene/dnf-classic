@@ -5,6 +5,7 @@ mod play;
 mod rewards;
 use crate::{Session, Store};
 use anyhow::{Context, Result, ensure};
+use dnf_game::combat::named_monster;
 use dnf_game::dungeon::{DungeonEntry, LoadingValues, MapCatalog};
 use dnf_protocol::{
     Frame,
@@ -39,11 +40,6 @@ pub(super) fn snapshot(
         data.receive(frame.opcode, &frame.body)?;
     }
     Ok(data)
-}
-
-/// 参考服 MonsterLevelRules.IsNamedMonster，经验与精英选取共用。
-fn named_monster(id: u16) -> bool {
-    matches!(id,50000..=51000|56000..=60000)
 }
 
 impl Store {

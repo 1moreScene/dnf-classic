@@ -203,6 +203,10 @@ pub struct ActiveStatuses {
     pub attacks: Vec<StatusAttack>,
     visuals: effects::Visuals,
     shake_inputs: u8,
+    object_shake: bool,
+    /// 派生 +42C 可以拒绝本地安装，但 +428 的 0E 发送仍独立进行。
+    pub(crate) reject_install: bool,
+    pub(crate) shake_sequence: u32,
     pub outgoing_shakes: Vec<dnf_protocol::peer::InputShakePacket>,
     shake_right: bool,
     feedback: Vec<ActiveStatus>,
@@ -211,6 +215,21 @@ pub struct ActiveStatuses {
     pub room_seed: u32,
     pub(crate) wear: super::equipment::wear::Wear,
 }
+impl ActiveStatusSource {
+    /// 4BFB20 的控制端和攻击端请求共用 0E 正文，短整数只在封包时截取。
+    pub(crate) fn packet(self, target:[u16;2], slot:&AttackActiveStatus)->ActiveStatusPacket {
+        ActiveStatusPacket {
+            target,
+            status: slot.status as u8,
+            level: slot.level as u16,
+            duration: slot.duration as u16,
+            source: self.identity,
+            parent: self.parent,
+            parameters: slot.parameters.iter().map(|&v|v as i16).collect(),
+        }
+    }
+}
+
 impl ActiveStatuses {
     /// 只读当前归档的参数，计时、渲染和待发通知各自独立。
     pub fn load(pvf: &dnf_pvf::Archive) -> Result<Self> {
@@ -239,6 +258,9 @@ impl ActiveStatuses {
             attacks: Vec::new(),
             visuals: Default::default(),
             shake_inputs: 0,
+            object_shake: false,
+            reject_install: false,
+            shake_sequence: 0,
             outgoing_shakes: vec![],
             shake_right: false,
             feedback: Vec::new(),
@@ -255,6 +277,7 @@ impl ActiveStatuses {
         now: i32,
     ) -> Result<bool> {
         use ActiveStatus::*;
+        if self.reject_install {return Ok(false);}
         let first = !self.has(kind);
         if slot.level <= 0 || slot.duration <= 0 {
             if first {
@@ -278,7 +301,7 @@ impl ActiveStatuses {
         }
         Ok(changed)
     }
-    /// 4BF9E0 的控制端更新成功后才生成 0E。同一入口也用于解除，接收端只执行 set_monster。
+    /// 4BF9E0 的控制端每次请求均生成 0E；槽已为空也通知解除，接收端只执行 set_monster。
     pub(crate) fn request_monster_status(
         &mut self,
         target: [u16; 2],
@@ -287,9 +310,7 @@ impl ActiveStatuses {
         source: ActiveStatusSource,
         now: i32,
     ) -> Result<bool> {
-        if !self.set_monster(kind, slot, source, now)? {
-            return Ok(false);
-        }
+        let changed=self.set_monster(kind, slot, source, now)?;
         self.outgoing.push(ActiveStatusPacket {
             target,
             status: kind as u8,
@@ -299,7 +320,7 @@ impl ActiveStatuses {
             parent: source.parent,
             parameters: slot.parameters.iter().map(|&v| v as i16).collect(),
         });
-        Ok(true)
+        Ok(changed)
     }
 
     /// 原 441A70 以 4 为起点查询 441AB0 的六个选择值。
@@ -364,6 +385,17 @@ impl ActiveStatuses {
             .min()
             .map(|v| v.min(100))
     }
+    /// 4C8B50 为持有 +494 标志的拘束单独打开输入，不改变冰冻、眩晕等异常状态。
+    pub(crate) fn set_object_shake(&mut self, enabled: bool) {
+        if enabled && !self.object_shake {
+            self.shake_inputs = 0;
+        }
+        self.object_shake = enabled;
+    }
+    /// 4C8AD5 统一检查异常和被动对象的挣脱资格。
+    pub(crate) fn accepts_shake(&self) -> bool {
+        self.object_shake || self.immobilized()
+    }
     /// 102A100 标出的冰冻、眩晕、石化参与输入挣脱。
     pub fn immobilized(&self) -> bool {
         use ActiveStatus::*;
@@ -375,6 +407,7 @@ impl ActiveStatuses {
     }
     /// 4C8B50、525E40 的输入响应只作用于已登记的状态；不在无输入时自动挣脱。
     pub fn shake(&mut self) {
+        self.shake_sequence = self.shake_sequence.wrapping_add(1);
         for k in [
             ActiveStatus::Freeze,
             ActiveStatus::Stun,
@@ -476,7 +509,8 @@ impl CharacterRuntime {
         slot: &AttackActiveStatus,
         source: ActiveStatusSource,
     ) -> Result<bool> {
-        if !self.controlling || self.hp.dead {
+        // 6C12F0 的等级零解除在死亡离场仍走4BF9E0；+42C拒绝新异常不应截走原0E解除通知。
+        if !self.controlling || self.hp.dead && slot.level>0 && slot.duration>0 {
             return Ok(false);
         }
         let target = self
@@ -506,17 +540,9 @@ impl CharacterRuntime {
         };
         let changed =
             self.set_active_status(kind, level, slot.duration, &slot.parameters, source)?;
-        if changed {
-            self.resources.statuses.outgoing.push(ActiveStatusPacket {
-                target,
-                status: kind as u8,
-                level: level as u16,
-                source: source.identity,
-                parent: source.parent,
-                duration: slot.duration as u16,
-                parameters: slot.parameters.iter().map(|&p| p as i16).collect(),
-            });
-        }
+        // 4BF9E0 在 +42C 返回后无条件写 0E；已解除或未改变的槽仍是一份正式请求。
+        slot.level = level;
+        self.resources.statuses.outgoing.push(source.packet(target, &slot));
         Ok(changed)
     }
     /// 943F99 不重复概率判定、抗性、等级修正或发送。校验时不改动角色。
@@ -529,6 +555,11 @@ impl CharacterRuntime {
             !self.controlling && self.network_identity == Some(p.target),
             "active status ownership mismatch"
         );
+        self.install_status_packet(p,source)
+    }
+    /// 943F99 在调用者完成发送权检查后只安装已结算的参数，不再抽签或发包。
+    pub(crate) fn install_status_packet(&mut self, p:&ActiveStatusPacket, source:ActiveStatusSource)->Result<bool> {
+        ensure!(self.network_identity == Some(p.target), "active status target mismatch");
         ensure!(
             p.source == source.identity
                 && p.parent.or(p.source) == source.parent.or(source.identity),

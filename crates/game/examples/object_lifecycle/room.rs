@@ -41,7 +41,8 @@ fn nearby(pvf: &Archive) -> Result<Value> {
         );
     }
     let mut w = ObjectWorld::default();
-    w.install_scene(OWNER, false, vec![member(0, 200)].into());
+    // 原地图门由 51FC50 建立，不从场景首个角色继承队伍。
+    w.install_map_scene(vec![member(0, 200)].into());
     w.create(
         object(pvf, "map/suspicion/coalmine_gate")?,
         [0.; 3],
@@ -49,9 +50,10 @@ fn nearby(pvf: &Archive) -> Result<Value> {
         0,
     )?;
     ensure!(w.instances[0].action_pair()? == [0, 0]);
-    w.install_scene(OWNER, false, vec![member(0, 100)].into());
+    w.install_map_scene(vec![member(0, 100)].into());
     w.advance(1, [0; 3], true)?;
-    ensure!(w.instances[0].action_pair()? == [10, 0]);
+    ensure!(w.instances[0].action_pair()? == [10, 0], "煤矿门动作 {:?}，来源 {:?}",
+        w.instances[0].action_pair()?, w.instances[0].candidate());
     Ok(json!(results))
 }
 

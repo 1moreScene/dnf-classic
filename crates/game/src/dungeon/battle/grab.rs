@@ -25,7 +25,7 @@ impl ColumnHit {
 impl Monster {
     /// 7A6FB0 → 4F91C0 在没有传入攻击信息时检查当前受击框与受击类别。
     fn has_damage_box(&self) -> bool {
-        self.animation.current_frame().is_some_and(|f| {
+        !self.resurrection_protected && self.animation.current_frame().is_some_and(|f| {
             !f.damage_boxes.is_empty() && f.damage_type != Some(2)
         })
     }
@@ -60,11 +60,11 @@ impl Monster {
     /// 783362、5C6703 共用原始 MOB 类别和出生时确定的怪物类型。
     pub(super) fn target_kind(&self)->crate::combat::target_kind::TargetKind {
         crate::combat::target_kind::TargetKind::monster(self.info.monster_index.into(), self.info.monster_type,
-            self.data.hell_monster, &self.data.display.categories)
+            self.data.hell_monster, &self.display().categories)
     }
     /// 与普通角色相同，必须有受击和倒地动作。冻结、死亡和已被抓取的目标不可重复绑定。
     pub(super) fn eligible_for_grab(&self) -> bool {
-        self.held.is_none()
+        !self.grab_disabled && self.knight_grabbable() && self.held.is_none()
             && self.hp > 0
             && !self.acknowledged
             && self.data.down.is_some()
@@ -187,9 +187,10 @@ impl Monster {
         let Some(pull)=pull.filter(|_| self.hp>0 && !self.acknowledged && self.held.is_none()) else{self.suction=None;return};
         let f=self.footprint();
         let owner=pull.owner;
+        let fixture=self.display().categories.contains(&24);
         let remaining=self.suction.get_or_insert(Suction{owner,fraction:[0.;2]});
         if remaining.owner!=owner { *remaining=Suction{owner,fraction:[0.;2]}; }
-        if self.data.display.categories.contains(&24) {return;}
+        if fixture {return;}
         self.right=pull.face_right;
         let Some((target,speed))=pull.movement else{return};
         let shift=crate::character::pull::displacement(f.position,target,speed,dt,&mut remaining.fraction);

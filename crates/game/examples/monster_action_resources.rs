@@ -1,7 +1,7 @@
 //! 从怪物和召唤物清单的 ACT 中读取战斗回放实际登记的附加动画和声音。
 use anyhow::{Context, Result};
 use dnf_game::action::Motion;
-use dnf_pvf::{Archive, action::ActionDocument, passive_object::relative};
+use dnf_pvf::{Archive, passive_object::relative};
 use serde_json::json;
 use std::{collections::BTreeSet, io};
 
@@ -14,7 +14,7 @@ fn main() -> Result<()> {
     let mut sounds = BTreeSet::new();
     let mut missing = BTreeSet::new();
     for owner in actions {
-        let doc = ActionDocument::parse_for_playback(&pvf.read(&owner)?)
+        let doc = dnf_game::action::playback_document(&pvf.read(&owner)?)
             .with_context(|| owner.clone())?;
         if doc.base_animation().is_none_or(str::is_empty) {
             continue;

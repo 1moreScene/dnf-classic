@@ -228,7 +228,7 @@ impl DungeonScene {
                     m.player.on_attributes_changed(true, false)?;
                 }
                 if let Some((key, duration)) = &stats.buff {
-                    m.effects.buffs.apply(key, now.wrapping_add(*duration));
+                    m.effects.buffs.apply(key, now, *duration);
                     m.effects.buffs.sync(&mut m.player, pvf, now)?;
                 }
             }

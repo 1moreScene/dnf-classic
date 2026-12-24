@@ -229,7 +229,7 @@ fn reflect_guard_bead_lifetime() -> Result<()> {
                 for _ in 0..2 {
                     let bounds =
                         crate::collision::CollisionBox::from_bounds([480, 201, 68, 10, 15, 23]);
-                    world.instances[0].contact_effect(bounds, [500, 200, 0], 170)?;
+                    world.instances[0].contact_effect(bounds,super::ContactTarget{position:[500,200,0],height:0,identity:None},170)?;
                     world.instances[0].complete_hit(false, false)?;
                 }
                 world.advance(180, [0; 3], true)?;

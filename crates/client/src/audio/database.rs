@@ -23,6 +23,8 @@ pub(super) struct Item {
 
 #[derive(Debug)]
 pub(super) enum Kind {
+    /// BEC410 保留标签，BEAD70 取不到原样本时由 BEA000 结束请求，不建立播放槽。
+    Unavailable,
     Effect(Pcm),
     Ambient(Pcm, f32, f32),
     Music(Arc<dnf_pvf::FileBytes>),
@@ -82,7 +84,7 @@ pub(super) struct Tag {
 pub(super) type Database = HashMap<String, Arc<Tag>>;
 
 /// 按 RIFF 的长度和偶数字节边界遍历，不能假定 data 总在第 44 字节。
-fn wave(raw: &[u8]) -> Result<Pcm> {
+pub(super) fn wave(raw: &[u8]) -> Result<Pcm> {
     ensure!(
         raw.starts_with(b"RIFF") && raw.get(8..12) == Some(b"WAVE"),
         "invalid WAV"
@@ -188,8 +190,14 @@ pub(super) fn load(root: &Path) -> Result<(Database, HashSet<String>)> {
         "throw-audio.json",
         "dungeon-audio.json",
         "dungeon-maps-audio.json",
+        "dungeon-entry-audio.json",
         "monster-hit-audio.json",
         "monster-action-audio.json",
+        "naias-audio.json",
+        "noirpera-audio.json",
+        "noirpera-native-audio.json",
+        "noirpera-apc-audio.json",
+        "underfoot-audio.json",
         "dungeon-finale-audio.json",
         "dungeon-loot-audio.json",
         "loot-feedback-audio.json",
@@ -254,6 +262,7 @@ pub(super) fn load(root: &Path) -> Result<(Database, HashSet<String>)> {
     }
     let xml = checked(root, &manifest["database"], "path")?;
     let selected: HashSet<String> = serde_json::from_value(manifest["tags"].clone())?;
+    let absent=unavailable_samples(&xml,&undefined,&selected)?;
     let mut samples = HashMap::new();
     for record in manifest["packages"]
         .as_array()
@@ -304,7 +313,21 @@ pub(super) fn load(root: &Path) -> Result<(Database, HashSet<String>)> {
             Arc::new(data),
         );
     }
-    let mut reader = Reader::from_reader(xml.as_slice());
+    let (tags,declared)=parse_tags(&xml,&selected,&absent,&weapon_roots,&samples,&music)?;
+    // 有声明但原 WAV 缺失的叶子保留在 tags；这里仅保留原 XML 查表失败的名称。
+    undefined.retain(|id| !declared.contains(id));
+    let mounted = tags
+        .into_iter()
+        .map(|(id, tag)| (id, Arc::new(tag)))
+        .collect();
+    Ok((mounted, undefined))
+}
+
+/// 按顶层登记顺序解析所选原记录；重名对象及其 ITEM 不修改已有声明。
+fn parse_tags(xml:&[u8],selected:&HashSet<String>,absent:&HashSet<String>,weapon_roots:&HashSet<String>,
+    samples:&HashMap<String,Pcm>,music:&HashMap<String,Arc<dnf_pvf::FileBytes>>)
+    ->Result<(HashMap<String,Tag>,HashSet<String>)> {
+    let mut reader = Reader::from_reader(xml);
     let mut tags = HashMap::new();
     let mut declared = HashSet::new();
     let mut current = None;
@@ -333,11 +356,16 @@ pub(super) fn load(root: &Path) -> Result<(Database, HashSet<String>)> {
                 current = None;
                 let id = value(&node, "ID")?.context("audio ID missing")?;
                 declared.insert(id.clone());
-                if !selected.contains(&id) {
+                if !selected.contains(&id) && !absent.contains(&id) {
+                    continue;
+                }
+                // BEA420 返回哈希节点，+10 是登记记录指针，并非 Tag 的 LOOP_DELAY。
+                // BE9DDD–BE9E08 销毁重名的新对象；ITEM 同样不得附加到先前的组。
+                if tags.contains_key(&id) {
                     continue;
                 }
                 let path = normalize(&value(&node, "FILE")?.unwrap_or_default());
-                let kind = match name.as_ref() {
+                let kind = if absent.contains(&id) {Kind::Unavailable} else {match name.as_ref() {
                     b"EFFECT" => {
                         Kind::Effect(samples.get(&path).with_context(|| path.clone())?.clone())
                     }
@@ -352,7 +380,7 @@ pub(super) fn load(root: &Path) -> Result<(Database, HashSet<String>)> {
                     b"GROUP" => Kind::Group(vec![]),
                     b"RANDOM" => Kind::Random(vec![]),
                     _ => bail!("unhandled audio record {id}"),
-                };
+                }};
                 let tag = Tag {
                     kind,
                     weapon: weapon_roots.contains(&id),
@@ -367,10 +395,7 @@ pub(super) fn load(root: &Path) -> Result<(Database, HashSet<String>)> {
                     loop_range: millis(&node, "LOOP_DELAY_RANGE")?,
                     loop_times: number(&node, "LOOP_TIMES")? as u32,
                 };
-                ensure!(
-                    tags.insert(id.clone(), tag).is_none(),
-                    "duplicate audio ID {id}"
-                );
+                tags.insert(id.clone(), tag);
                 current = Some(id);
             }
             Event::End(node) if node.name().as_ref() != b"ITEM" => current = None,
@@ -378,18 +403,61 @@ pub(super) fn load(root: &Path) -> Result<(Database, HashSet<String>)> {
             _ => {}
         }
     }
-    ensure!(tags.len() == selected.len(), "missing selected audio tags");
+    ensure!(tags.len() == selected.len()+absent.len(), "missing selected audio tags");
     let mut checked = HashSet::new();
     for id in tags.keys() {
         validate_children(id, &tags, &declared, &mut HashSet::new(), &mut checked)?;
     }
-    // missing_roots 也可能记录已有 XML 声明却缺 WAV 的项，这类缺失仍需报告。
-    undefined.retain(|id| !declared.contains(id));
-    let mounted = tags
-        .into_iter()
-        .map(|(id, tag)| (id, Arc::new(tag)))
-        .collect();
-    Ok((mounted, undefined))
+    Ok((tags,declared))
+}
+
+/// 只接受来源维护器已明确记录的原样本缺项，且 XML 必须有唯一 EFFECT/AMBIENT；漏挂载仍报错。
+fn unavailable_samples(xml:&[u8],missing:&HashSet<String>,selected:&HashSet<String>)->Result<HashSet<String>> {
+    let mut reader=Reader::from_reader(xml);
+    let mut counts:HashMap<String,(usize,bool)>=HashMap::new();
+    loop {
+        match reader.read_event()? {
+            Event::Start(node)|Event::Empty(node)=> {
+                if let Some(id)=value(&node,"ID")? {
+                    let record=counts.entry(id).or_default();record.0+=1;
+                    record.1=matches!(node.name().as_ref(),b"EFFECT"|b"AMBIENT")
+                        && value(&node,"FILE")?.is_some_and(|path|!path.is_empty());
+                }
+            },
+            Event::Eof=>break,
+            _=>{},
+        }
+    }
+    Ok(counts.into_iter().filter_map(|(id,(count,leaf))|
+        (count==1 && leaf && missing.contains(&id) && !selected.contains(&id)).then_some(id)).collect())
+}
+
+/// 来源缺项不覆盖漏挂载或歧义 XML，组合标签也不能伪装成一个不存在的样本。
+#[cfg(test)]
+#[test]
+fn noirpera_audio_source_absence_gate()->Result<()> {
+    let xml=br#"<AudioTagDatabase><EFFECT ID="A" FILE="a.wav"/><EFFECT ID="B" FILE="b.wav"/><EFFECT ID="B" FILE="b2.wav"/><GROUP ID="C"/><EFFECT ID="D"/></AudioTagDatabase>"#;
+    let missing=["A","B","C","D","X"].into_iter().map(str::to_owned).collect();
+    let selected=HashSet::new();
+    assert_eq!(unavailable_samples(xml,&missing,&selected)?,["A".to_owned()].into_iter().collect());
+    assert!(unavailable_samples(xml,&missing,&["A".to_owned()].into_iter().collect())?.is_empty());
+    assert!(unavailable_samples(xml,&HashSet::new(),&selected)?.is_empty());
+    Ok(())
+}
+
+/// 真正 XML 消费者保留第一组及其 ITEM；被拒绝记录的缺样本也不能阻断数据库加载。
+#[cfg(test)]
+#[test]
+fn noirpera_audio_duplicate_registration()->Result<()> {
+    let xml=br#"<AudioTagDatabase><GROUP ID="G"><ITEM TAG="A"/></GROUP><GROUP ID="G"><ITEM TAG="B"/></GROUP><EFFECT ID="A" FILE="a.wav"/><EFFECT ID="A" FILE="missing.wav"/></AudioTagDatabase>"#;
+    let selected=["G".to_owned(),"A".to_owned()].into_iter().collect();
+    let samples=[("a.wav".to_owned(),Pcm::Unsigned8(Arc::from([128,255,128])))].into_iter().collect();
+    let (tags,_)=parse_tags(xml,&selected,&HashSet::new(),&HashSet::new(),&samples,&HashMap::new())?;
+    let Kind::Group(items)=&tags["G"].kind else {panic!("original first GROUP")};
+    assert_eq!(items.len(),1);assert_eq!(items[0].tag,"A");
+    let Kind::Effect(pcm)=&tags["A"].kind else {panic!("original first EFFECT")};
+    assert_eq!(pcm.len(),3);assert_eq!(pcm.sample(1),127./128.);
+    Ok(())
 }
 
 /// 加载时检查整条 ITEM 链，避免带延迟的循环引用跨混音块反复进入队列。

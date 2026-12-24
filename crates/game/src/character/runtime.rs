@@ -36,10 +36,20 @@ pub(crate) enum DefenseEvent {
 }
 
 impl CharacterRuntime {
+    /// 4776F0 的属性附加只由受体控制席建立；5E6900结束首个同类后立即刷新原属性读取。
+    pub(crate) fn change_element_tolerance(&mut self,change:Option<dnf_pvf::equipment::ChangeStatus>,sound:Option<&str>)->Result<()> {
+        if !self.controlling {return Ok(())}
+        if let Some(change)=change {self.appendages.append_element_tolerance(change);}
+        else {self.appendages.remove_element_tolerance();}
+        self.refresh_base_attributes()?;
+        if let Some(sound)=sound {self.resources.play(sound);}
+        Ok(())
+    }
+
     /// B48BA0 立即分派开启事件，B48B70 另排一次相同命令的关闭事件。
     pub(crate) fn start_defense_event(&mut self, event: DefenseEvent, duration: i32) -> Result<()> {
         self.dispatch_defense_event(event, true)?;
-        self.defense_events.push((self.resources.now_ms, duration, event));
+        self.defense_events.schedule(self.resources.now_ms,duration,event);
         Ok(())
     }
 
@@ -59,21 +69,17 @@ impl CharacterRuntime {
 
     /// B48E50 驱动延时回调。按入队顺序处理同时到期的命令，新副本撤销剩余项。
     pub(crate) fn advance_defense_events(&mut self, reset: bool) -> Result<()> {
-        let mut i = 0;
-        while let Some(&(start, duration, event)) = self.defense_events.get(i) {
-            if reset || self.resources.now_ms.wrapping_sub(start) >= duration {
-                self.defense_events.remove(i);
-                self.dispatch_defense_event(event, false)?;
-            } else {
-                i += 1;
-            }
+        let ready=if reset {self.defense_events.drain_all().collect()}
+            else {self.defense_events.drain_ready(self.resources.now_ms)};
+        for event in ready {
+            self.dispatch_defense_event(event,false)?;
         }
         Ok(())
     }
 }
 
 pub struct CharacterRuntime {
-    defense_events: Vec<(i32, i32, DefenseEvent)>,
+    defense_events: crate::object_events::TimedEvents<DefenseEvent>,
     pub common_skills: crate::jobs::common::CommonSkills,
     /// 43FB80 写入本机分级。接收端按本机环境选资源，不从来源角色的网络数据读取。
     pub age_type: crate::age_type::AgeType,
@@ -85,6 +91,9 @@ pub struct CharacterRuntime {
     pub appendages: crate::action::appendage::Appendages,
     force_position: bool,
     held_by_object: bool,
+    pub(crate) throw_hidden: bool,
+    /// 7A7E00/7A7E10 对应原 +2C7E；当前已证实的 5BBA50 消费者在此位为一时禁止破碎粒子。
+    pub(crate) native_2c7e: bool,
     suspension: Option<super::grab::Suspension>,
     pub attack_enabled: bool,
     character_path: String,
@@ -254,6 +263,7 @@ impl CharacterRuntime {
         self.suspension = hold.filter(|_| {
             !self.hp.dead && (self.controlling || self.action.state == CharacterState::Down)
         });
+        self.resources.statuses.set_object_shake(self.suspension.is_some_and(|s| s.shakeable));
         if let Some(binding) = self.suspension {
             self.resources.facing = binding.facing;
             for (axis, value) in self.physics.axes.iter_mut().zip(binding.position) {
@@ -343,15 +353,24 @@ impl CharacterRuntime {
     pub fn clear_object_effects(&mut self) -> Result<()> {
         self.leave_room_objects(self.resources.now_ms)?;
         self.appendages = Default::default();
+        self.attributes.element_tolerances.clear();
         self.skill_effects.clear();
         self.advance_defense_events(true)?;
         self.common_skills.clear();
+        self.native_2c7e=false;
+        self.resources.motions.set_equipment_super_armor(false,self.resources.now_ms)?;
+        self.resources.motions.set_appendage_armor_scale(0.);
+        self.resources.class_hit_scale=1.;
+        self.resources.motions.temporary_equipment.clear();
         self.resources.enchantments.clear();
+        self.resources.weapon_colors.clear();
         Ok(())
     }
 
     /// 角色仍存活时不重置武器附魔、技能和附加属性的期限。
     pub fn leave_room_objects(&mut self, now: i32) -> Result<()> {
+        self.common_skills.super_armor.leave_room();
+        self.resources.motions.set_equipment_super_armor(false,now)?;
         self.damage.labels = Default::default();
         if self.appendages.has_mind_control() {
             self.resources.stop_sound_group(0);
@@ -366,6 +385,8 @@ impl CharacterRuntime {
         self.damage_box_enabled = true;
         self.held_by_object = false;
         self.suspension = None;
+        self.throw_hidden = false;
+        self.resources.statuses.set_object_shake(false);
         self.release_forced_position()
     }
 
@@ -408,7 +429,7 @@ impl CharacterRuntime {
         let mut result = Self {
             level: definition.level,
             hit_enabled: true,
-            defense_events: Vec::new(),
+            defense_events: Default::default(),
             damage_box_enabled: true,
             appendages: Default::default(),
             common_skills: Default::default(),
@@ -417,6 +438,8 @@ impl CharacterRuntime {
             skill_effects: Default::default(),
             force_position: false,
             held_by_object: false,
+            throw_hidden: false,
+            native_2c7e: false,
             suspension: None,
             attack_enabled: true,
             character_path: definition.character_path.to_owned(),
@@ -597,6 +620,7 @@ impl CharacterRuntime {
     }
     /// 临时速度修正和穿戴重算使用相同的最终 getter，不触发第二次 HP 写入。
     fn refresh_speeds(&mut self) -> Result<()> {
+        self.resources.attack_hit_pause_attribute = self.attributes.attack_hit_pause_attribute;
         let attributes = &mut self.resources.attributes;
         // 原 4C8EB0 的四种速度来源消费最终 getter；原始属性及面板倍率仍保留未钳制值。
         attributes.movement_speed = self.attributes.action_speed("[move speed]")?;
@@ -608,6 +632,7 @@ impl CharacterRuntime {
     }
     /// 应用同一属性所有者的求值结果；重算只钳制 HP，不自动治疗或清除死亡标记。
     pub fn refresh_base_attributes(&mut self) -> Result<()> {
+        self.attributes.element_tolerances=self.appendages.element_tolerances().cloned().collect();
         self.attributes.status_modifiers =
             self.resources.statuses.modifiers(self.queue.object_flags);
         let value = |tag| self.attributes.integer(tag);
@@ -950,6 +975,13 @@ impl CharacterRuntime {
             "character runtime clock moved backwards"
         );
         self.resources.now_ms = now_ms;
+        // 5B9055 的 +40C 两个标志均为零，沿用角色 HP 合并通知。
+        if self.appendages.checks_healing() {
+            let value = self.appendages.advance_hell_of_heal(now_ms, self.hp.value);
+            if self.controlling && !self.hp.dead && value != self.hp.value {
+                self.request_hp(value, false)?;
+            }
+        }
         self.resources.motions.advance(now_ms)?;
         if self.regeneration_scene.pvp_elapsed_ms.is_some() {
             let body = self.resources.motions.current().map(|(motion, _)| motion.action);

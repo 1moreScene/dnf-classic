@@ -10,12 +10,19 @@ pub(super) struct Master {
     actor: Option<u16>,
     next: i32,
     pub(super) target: Option<crate::action::Key>,
+    /// +2438 记录对象建立后的已用时间；换主不重置，与普通 AI 的 333ms 时钟独立。
+    pub(super) target_time: i32,
+    /// +2434 是活动攻击归属；+22D8 的最近有效角色仍独立保存在 attacker。
+    pub(super) recent_attacker: Option<crate::action::Key>,
+    /// 506B54 在受击回调中捕获原归属，遍历同队时不能改用刚写入的下一次攻击者。
+    pub(super) alerts: Vec<targeting::Alert>,
     pub(super) attacker: Option<u16>,
     pub(super) changed: bool,
     pub(super) check_position: bool,
     // 领主检查到达时可能尚未分配控制者，标记只跟随当时命中的对象。
     pub(super) pending_sweep: bool,
     pub(super) path: path::Path,
+    pub(super) heading: Option<walking::Heading>,
 }
 
 #[derive(Default, Clone, Copy)]
@@ -63,8 +70,10 @@ impl Monster {
             return;
         }
         self.control.actor = master;
+        self.control.alerts.clear();
+        self.pending_get_up = false;
         self.control.check_position = true;
-        self.native.movement = None;
+        self.control.heading = None;
         self.publish_condition = self.condition.is_some();
         self.sync.reset();
         self.sync.resuming = self.last.is_some();
@@ -75,6 +84,7 @@ impl Monster {
     fn needs_master(&self, now: i32) -> bool {
         !self.acknowledged
             && self.killer.is_none()
+            && self.pending_blast.is_none()
             && (self.master().is_none()
                 || (self.hp > 0
                     && now.wrapping_sub(self.control.next) >= 0
@@ -83,7 +93,7 @@ impl Monster {
 }
 
 /// 408580→4A6CE0 先将 Y 差除以深度倍率并向零取整，再开平方取整。保留原 32 位回绕。
-fn distance([x, y, _]: [i32; 3], [tx, ty, _]: [i32; 3]) -> i32 {
+pub(super) fn distance([x, y, _]: [i32; 3], [tx, ty, _]: [i32; 3]) -> i32 {
     let dx = x.wrapping_sub(tx);
     let dy =
         crate::numeric::truncate_i32(f64::from(y.wrapping_sub(ty)) / (29. * f64::from(0.01_f32)));
@@ -131,7 +141,7 @@ impl Battle {
                 && !a.player.runtime.controlling
         })
     }
-    /// 494899、4953C1 在进房时按已占用席位增加视野。控制权转移和中途离队不重算。
+    /// 494899、4953C1 在进房时按已占用席位增加视野和好战性。控制权转移和中途离队不重算。
     fn install_map_monsters(&mut self, now: i32) {
         for a in &mut self.apcs {a.control(self.roster.host,self.roster.local);}
         let extra = self
@@ -143,10 +153,11 @@ impl Battle {
             .saturating_sub(1) as i32;
         for m in &mut self.monsters {
             if m.is_map_monster() {
-                m.sight = m.data.sight.map(|sight| sight.wrapping_add(50 * extra));
+                m.apply_map_party(extra);
             }
             m.set_master(Some(self.roster.host), now);
         }
+        self.register_party_targets();
     }
 
     /// 495634 生成时统一从 HOST_INFO 解析角色，随后每只怪物独立更换归属。
@@ -203,10 +214,16 @@ impl Battle {
         for a in &mut self.apcs {
             if !self.roster.members.contains(&a.master){a.control(self.roster.host,self.roster.local);}
         }
+        let actor_ids: std::collections::BTreeSet<_> = self.roster.members.iter().flatten()
+            .map(|id| [0x111, *id]).chain(self.apcs.iter().filter(|a|!a.acknowledged).map(Apc::identity)).collect();
         for m in &mut self.monsters {
             let present = |id: &u16| self.roster.members.contains(&Some(*id));
             m.control.target = m.control.target.filter(|target| match target {
-                crate::action::Key::Character([_, id]) => present(id),
+                crate::action::Key::Character(id) => actor_ids.contains(id),
+                _ => true,
+            });
+            m.control.recent_attacker = m.control.recent_attacker.filter(|target| match target {
+                crate::action::Key::Character(id) => actor_ids.contains(id),
                 _ => true,
             });
             m.control.attacker = m.control.attacker.filter(present);

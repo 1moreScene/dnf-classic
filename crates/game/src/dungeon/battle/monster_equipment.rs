@@ -154,6 +154,9 @@ pub(super) fn paths(index: u16) -> &'static [(&'static str, Option<[u32; 2]>)] {
             ("monster/hunter/hh/clothes.equ", None),
             ("monster/hunter/hh/claws.equ", None),
         ],
+        402 => &[ // 7E8A50
+            ("monster/ghoul/ghoulmorgan/ghoulthrowerclothes.equ", None),
+        ],
         413 => &[ // 7DE710
             ("monster/magma/incompletegoliath/incgoliathhead.equ", None),
             ("monster/magma/incompletegoliath/incgoliathbelly.equ", None),

@@ -2,6 +2,14 @@
 use super::*;
 #[cfg(test)]
 mod views_test;
+#[cfg(test)]
+mod ghost_test;
+#[cfg(test)]
+mod fighter_test;
+#[cfg(test)]
+mod firewitch_test;
+#[cfg(test)]
+mod enhanced_test;
 use crate::actor_hit::{HitTiming, attempt_player_hit};
 use dnf_game::{
     collision::CollisionBox,
@@ -45,7 +53,7 @@ impl ActorView {
 }
 
 /// 主体和已生成的独立攻击物件均由所属角色的控制端发起。接收包只匹配已有对象。
-fn contacts(
+pub(super) fn contacts(
     mut score: Option<&mut dnf_game::dungeon::score::Score>,
     source: &mut PlayerCharacter,
     target: &mut PlayerCharacter,
@@ -71,6 +79,7 @@ fn contacts(
             {
                 continue;
             }
+            let mut native=false;
             let p = if let Some(packet) = received {
                 let id = object
                     .as_ref()
@@ -79,6 +88,8 @@ fn contacts(
                 if Some(packet.attacker) != id {
                     continue;
                 }
+                if let Some(o)=object.as_deref() && o.native_contact_only()
+                    && target.runtime.network_identity.is_none_or(|id|!o.accepts_native_contact(dnf_game::action::Key::Character(id))) {continue;}
                 // 抓取确认后主体只接收当前目标各段的一次直击，物件仍保留自己的命中历史。
                 if object.is_none() && source.grab_target().is_some()
                     && (packet.stuck || !source.receive_direct(packet.target))
@@ -87,13 +98,14 @@ fn contacts(
                 }
                 packet.clone()
             } else {
-                let contact = if object.is_none() { direct } else { None };
+                native=object.as_deref().is_some_and(|o|o.native_contact_only());
+                let contact=if object.is_none(){direct}else{None};
                 let Some(p) = attempt_player_hit(
                     source,
                     target,
                     object.as_deref_mut(),
                     contact,
-                    [0, 1],
+                    [0,1],
                     HitTiming {
                         last_hit: *last,
                         last_stuck: stuck,
@@ -101,11 +113,13 @@ fn contacts(
                     },
                 )?
                 else {
+                    if native && let Some(o)=object.as_deref_mut(){o.finish_native_contact_attempt()?;}
                     continue;
                 };
                 p
             };
-            let hit = receive_attack_hit(&p, source, target, rules, object)?;
+            let hit = receive_attack_hit(&p, source, target, rules, object.as_deref_mut())?;
+            if native && let Some(o)=object.as_deref_mut(){o.finish_native_contact_attempt()?;}
             if hit.received {
                 if let (Some(score), Some(id)) = (score.as_deref_mut(), source.runtime.network_identity) {
                     score.attack(id[1], now, hit.scoring_hit(), p.stuck);
@@ -126,7 +140,7 @@ fn contacts(
 
 /// 本帧按组合身份推进抓取，收到 13 时只回放该包，不再次消费直击。
 enum Exchange<'a> {
-    Frame(&'a dnf_game::world::CNRDMap, bool),
+    Frame(&'a dnf_game::world::CNRDMap, Option<&'a mut Vec<dnf_protocol::nudp::PeerMessage>>),
     Received(&'a HitPacket),
 }
 
@@ -149,9 +163,13 @@ fn exchange(
         return Ok(vec![]);
     }
     // 5C5110 的跟随和解除也要在非施放端执行。致死或施放者中断时先解除状态九。
-    let (direct, received) = match exchange {
-        Exchange::Frame(map, network) => (a.sync_grab(actor, map, network)?, None),
-        Exchange::Received(packet) => (None, Some(packet)),
+    let (to_apc, to_actor, received) = match exchange {
+        Exchange::Frame(map, out) => {
+            let to_apc = a.sync_grab(actor, map, out.is_some())?;
+            let to_actor = a.player.sync_apc_grab(actor, map, out)?;
+            (to_apc, to_actor, None)
+        }
+        Exchange::Received(packet) => (None, None, Some(packet)),
     };
     if a.player.runtime.hp.dead {
         return Ok(vec![]);
@@ -166,7 +184,7 @@ fn exchange(
             rules,
             &mut a.last_hit,
             &mut a.last_stuck,
-            direct,
+            to_apc,
             received,
             now,
             effects,
@@ -189,7 +207,7 @@ fn exchange(
             rules,
             last,
             stuck,
-            None,
+            to_actor,
             received,
             now,
             effects,
@@ -207,13 +225,20 @@ fn apc_contacts(
     source: &mut Apc,
     target: &mut Apc,
     rules: &DamageRules,
-    received: Option<&HitPacket>,
+    exchange: Exchange<'_>,
     now: i32,
     effects: &mut Vec<dnf_game::combat::hit_effect::HitEffect>,
 ) -> Result<Vec<HitPacket>> {
     if source.team == target.team || source.acknowledged || target.acknowledged
         || source.unsummoning() || target.unsummoning()
-        || source.player.runtime.hp.dead || target.player.runtime.hp.dead
+    {
+        return Ok(Vec::new());
+    }
+    let (direct, received) = match exchange {
+        Exchange::Frame(map, out) => (target.sync_grab(&mut source.player, map, out.is_some())?, None),
+        Exchange::Received(packet) => (None, Some(packet)),
+    };
+    if source.player.runtime.hp.dead || target.player.runtime.hp.dead
         || source.player.runtime.controlling == received.is_some()
     {
         return Ok(Vec::new());
@@ -221,7 +246,7 @@ fn apc_contacts(
     let previous = target.player.runtime.hp.value;
     let own_hp = source.player.runtime.hp.value;
     let hits = contacts(None, &mut source.player, &mut target.player, rules,
-        &mut target.last_hit, &mut target.last_stuck, None, received, now, effects)?;
+        &mut target.last_hit, &mut target.last_stuck, direct, received, now, effects)?;
     if hits.iter().any(|p| !p.stuck) {
         target.killer = Some(source.identity()[1]);
         target.event(&source.player, previous, true, false, now)?;
@@ -248,8 +273,8 @@ impl DungeonScene {
             let a = &mut tail[0];
             for b in before {
                 if a.team == b.team { continue; }
-                let ab = apc_contacts(a, b, &local.rules, None, now, effects)?;
-                let ba = apc_contacts(b, a, &local.rules, None, now, effects)?;
+                let ab = apc_contacts(a, b, &local.rules, Exchange::Frame(map, network.then_some(&mut self.outgoing)), now, effects)?;
+                let ba = apc_contacts(b, a, &local.rules, Exchange::Frame(map, network.then_some(&mut self.outgoing)), now, effects)?;
                 if !self.others.is_empty() {
                     hits.extend(ab);
                     hits.extend(ba);
@@ -263,7 +288,7 @@ impl DungeonScene {
                 &local.rules,
                 &mut self.last_object_hit,
                 &mut self.last_object_stuck,
-                Exchange::Frame(map, network),
+                Exchange::Frame(map, network.then_some(&mut self.outgoing)),
                 now,
                 effects,
             )?;
@@ -282,7 +307,7 @@ impl DungeonScene {
                     &local.rules,
                     &mut m.last_hit,
                     &mut m.last_stuck,
-                    Exchange::Frame(map, network),
+                    Exchange::Frame(map, network.then_some(&mut self.outgoing)),
                     now,
                     effects,
                 )?);
@@ -318,7 +343,7 @@ impl DungeonScene {
             let (left, right) = apcs.split_at_mut(i.max(j));
             let (source, target) = if i < j { (&mut left[i], &mut right[0]) }
                 else { (&mut right[0], &mut left[j]) };
-            return Ok(Some(!apc_contacts(source, target, &local.rules, Some(p), now, effects)?.is_empty()));
+            return Ok(Some(!apc_contacts(source, target, &local.rules, Exchange::Received(p), now, effects)?.is_empty()));
         }
         let Some(a) = apcs.iter_mut().find(|a| {
             a.identity() == p.target

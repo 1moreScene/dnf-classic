@@ -1051,14 +1051,17 @@ impl Scene {
                             };
                             draw_aura(canvas, false);
                             canvas.sprite_anchored(sprite, [x, y], frame.position, style);
+                            if let Some(gate)=&self.states[index].draw_gate
+                                && canvas.sprite_submission_visible(sprite,[x,y],frame.position,style) {gate.commit();}
                             // AD95AE → AD95E5 共用同一帧位置、翻转及裁剪，第二次绘制单独使用对象透明度。
                             if let Some((mode, [r, g, b, a])) = self.states[index].animation_overlay {
                                 let mut style = style;
                                 style.effect = mode;
-                                style.effect_rgb = Some([r, g, b]);
+                                let monochrome=self.states[index].animation_overlay_monochrome;
+                                style.effect_rgb = monochrome.then_some([r,g,b]);
                                 let alpha =
                                     (u32::from(a) * u32::from(self.states[index].alpha) + 127) / 255;
-                                style.rgba = [255, 255, 255, alpha as u8];
+                                style.rgba = if monochrome {[255,255,255,alpha as u8]}else{[r,g,b,alpha as u8]};
                                 canvas.sprite_anchored(sprite, [x, y], frame.position, style);
                             }
                             draw_aura(canvas, true);

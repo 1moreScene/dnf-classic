@@ -2,7 +2,7 @@
 use anyhow::Result;
 use dnf_game::{
     dungeon::MapCatalog,
-    passive_object::{ObjectDefinition, ObjectWorld, breakable, visibility::ObjectScene},
+    passive_object::{ObjectAction, ObjectDefinition, ObjectWorld, breakable, visibility::ObjectScene},
 };
 use dnf_protocol::{dungeon::DungeonInfo, peer::MAP_OBJECT_NETWORK};
 use dnf_pvf::{
@@ -194,12 +194,16 @@ fn main() -> Result<()> {
         let (path, doc) = PassiveObjectDocument::load_indexed(&pvf, id, &paths)?;
         let registered = breakable::breakable(id).is_some();
         let damageable = registered || doc.hp_max.is_some_and(|hp| hp > 0);
-        let dynamic = damageable || doc.trap || breakable::gate_keeper(id);
+        let attack_trigger = doc.basic_action.is_some() && doc.attack.is_some()
+            && ObjectAction::map_layers(&pvf, &path, &doc)?.attack_trigger;
+        let dynamic = damageable || doc.trap || breakable::gate_keeper(id)
+            || breakable::field_object(id) || dnf_game::passive_object::native_map_object(id) || attack_trigger;
         let initial = dynamic.then(|| probe(&pvf, id)).transpose()?;
         objects.insert(
             id,
             json!({"path":path,"admitted":ObjectScene::default().admits(&doc),
             "registered":registered,"damageable":damageable,"dynamic":dynamic,"initial":initial,
+            "attack_trigger":attack_trigger,
             "hp_max":doc.hp_max,"hp_destroy":doc.hp_destroy,"int":doc.int_data,
             "must":doc.must_be_destroyed(),"motion":doc.basic_motion,"motions":doc.motions,
             "action":doc.basic_action,"actions":doc.actions,"trap":doc.trap}),

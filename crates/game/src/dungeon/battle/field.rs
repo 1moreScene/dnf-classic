@@ -8,6 +8,13 @@ use crate::{
 use dnf_pvf::equipment::ChangeStatus;
 
 impl Battle {
+    /// 61E9E0 按房间对象顺序选首个 3/8 领主，已死亡但未回收的本体仍保留身份。
+    pub fn map_boss_states(&self) -> Vec<([u16; 2], bool)> {
+        self.monsters.iter().filter(|m| crate::combat::is_boss(m.info.monster_type))
+            .map(|m| (m.identity(), m.hp <= 0))
+            .chain(self.apcs.iter().filter(|a| crate::combat::is_boss(a.info.monster_type))
+                .map(|a| (a.identity(), a.player.runtime.hp.dead))).collect()
+    }
     /// 632710 沿用沼泽扫描。6315C0 排除 CNStarFish 及其派生类，普通地图怪物也参与。
     pub fn advance_egg_fields(
         &mut self,
@@ -28,16 +35,15 @@ impl Battle {
             let live = !m.acknowledged
                 && m.hp > 0
                 && m.summon.as_ref().is_none_or(|s| !s.exiting)
-                && m.data.floating_height <= 0
-                && !matches!(m.info.monster_index, 250..=253);
-            m.field.scan_swamp(world, m.footprint(), live, now);
+                && m.data.floating_height <= 0;
+            m.scan_fields(world, live, now);
             let id = m.identity();
             changes.extend(m.field.swamp_changes(true).map(|v| (id, v)));
         }
         Ok(())
     }
 
-    /// 6316C0 排除 FECC90 的第 23 类。其余 MOB 与角色共用 50 毫秒并集扫描和停止计时。
+    /// 632080 对普通副本和决斗场共用足迹扫描；仅决斗场设置 APC 的战场队伍及回复时钟。
     pub fn advance_summon_fields(
         &mut self,
         world: &ObjectWorld,
@@ -49,11 +55,14 @@ impl Battle {
         now: i32,
     ) -> Result<()> {
         let mut rows = Vec::new();
+        let pvp = player.runtime.regeneration_scene.pvp_elapsed_ms.is_some();
         for a in &mut self.apcs {
             let live = active && !a.acknowledged && !a.unsummoning() && !a.player.runtime.hp.dead;
             let r = &mut a.player.runtime;
-            r.pvp_group = live.then_some(a.team);
-            r.regeneration_scene.pvp_elapsed_ms = player.runtime.regeneration_scene.pvp_elapsed_ms;
+            if pvp {
+                r.pvp_group = live.then_some(a.team);
+                r.regeneration_scene.pvp_elapsed_ms = player.runtime.regeneration_scene.pvp_elapsed_ms;
+            }
             if movement {
                 a.field.advance(world, r, map, &mut rows, live, now)?;
                 let id = a.identity();
@@ -64,9 +73,9 @@ impl Battle {
             return Ok(());
         }
         for m in &mut self.monsters {
-            let live = active && m.field_target() && !m.display().categories.contains(&23);
+            let live = active && m.field_target() && m.data.floating_height <= 0;
             let foot = m.footprint();
-            m.field.scan_swamp(world, foot, live, now);
+            m.scan_fields(world, live, now);
             let id = m.identity();
             changes.extend(m.field.swamp_changes(true).map(|v| (id, v)));
             let controller = m.master() == Some(self.roster.local);
@@ -175,13 +184,29 @@ impl Battle {
 }
 
 impl Monster {
+    /// 6316C0 排除 lugaru，6315C0 排除 CNStarFish，631600 仅排除 CNBurningHela。
+    fn scan_fields(&mut self, world: &ObjectWorld, live: bool, now: i32) {
+        let lugaru = self.display().categories.contains(&23);
+        let starfish = native_rtti::starfish(self.info.monster_index);
+        let hela = native_rtti::hela(self.info.monster_index);
+        let foot = self.footprint();
+        self.field.scan_swamp_filtered(world, foot, live, now, |index| {
+            match index {
+                1031 => !starfish,
+                1056 => !hela,
+                _ => !lugaru,
+            }
+        });
+    }
+
     /// 退场和死亡实例即使还在渲染，也不再作为本帧碰撞受体。
     fn field_target(&self) -> bool {
-        self.summon.as_ref().is_some_and(|s| !s.exiting) && !self.acknowledged && self.hp > 0
+        self.summon.as_ref().is_none_or(|s| !s.exiting) && !self.acknowledged && self.hp > 0
     }
 
     /// 629270 在普通动画交集之后才记入本体计时。沿用怪物当前帧的受击类型。
     fn field_contact(&self, o: &PassiveObject) -> Option<CollisionBox> {
+        if self.resurrection_protected { return None; }
         let frame = self.animation.current_frame()?;
         if !matches!(frame.damage_type, None | Some(0 | 1)) || !o.attacks_field_target(self.team())
         {

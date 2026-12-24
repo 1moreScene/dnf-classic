@@ -244,8 +244,8 @@ fn berserker_blast() -> Result<()> {
     for actor in [&mut p, &mut peer] {
         let bounds = crate::collision::CollisionBox::from_bounds([10, 11, 12, 13, 14, 15]);
         for o in &mut actor.objects.instances {
-            o.contact_effect(bounds, [100, 55, 1], 10)?;
-            o.contact_effect(bounds, [100, 55, 0], 10)?;
+            o.contact_effect(bounds,crate::passive_object::ContactTarget{position:[100,55,1],height:0,identity:None},10)?;
+            o.contact_effect(bounds,crate::passive_object::ContactTarget{position:[100,55,0],height:0,identity:None},10)?;
         }
         actor.objects.advance_on_map(11, [0; 3], true, None)?;
         let layers = actor

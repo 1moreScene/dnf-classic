@@ -322,6 +322,7 @@ pub(super) enum Step {
     Nearby([i32; 2]),
     Damage(DamageCheck),
     Trigger(TriggerSlot, bool),
+    RequireCandidate,
     Take(usize, String, bool),
 }
 impl Step {
@@ -381,6 +382,12 @@ impl Step {
             "[GET TARGET]" => {
                 let field = next(fields, i)?.tag.clone();
                 let high = match field.as_str() {
+                    // AFB888 未识别排序字段仍提交 22h。B00086 检查非空，B00284 跳过排序和截取。
+                    "[LAST ATTACKSUCCESS]" if reader == Reader::Playback => {
+                        d.integer(0)?;
+                        ensure!(matches!(next(fields, i)?.tag.as_str(), "[LOW]" | "[HIGH]"), "invalid GET TARGET order");
+                        return Ok(Self::RequireCandidate);
+                    }
                     "[RANDOM]" => false,
                     "[HP]" | "[MP]" | "[LEVEL]" | "[DISTANCE]" => {
                         match next(fields, i)?.tag.as_str() {
@@ -493,7 +500,8 @@ impl<'a> Selection<'a> {
                 }
                 self.allow_empty = group.is_empty();
             }
-            Step::Filter(test) => group.retain(|o| test.test(o, &s.me, rng)),
+            Step::Filter(test) => group.retain(|o| test.test(o, &s.me, state)),
+            Step::RequireCandidate => return !group.is_empty(),
             Step::Take(n, field, high) => {
                 if field == "[RANDOM]" {
                     for i in 0..(*n).min(group.len()) {
@@ -520,20 +528,22 @@ impl<'a> Selection<'a> {
     }
 }
 pub(super) enum Check {
+    Grabbable(bool),
     Distance(String, i32),
     Z(String, i32),
     Speed(usize, String, i32),
     Hp(String, i32, bool),
     Index(Vec<i32>),
     BackPosition(bool),
-    Chance([i32; 2]),
     Type(Vec<String>),
     Team(Vec<String>),
 }
 impl Check {
     /// AFF849 的两个 dynamic_cast 分别是 IRDMonster 和 CNRDPassiveObject。
-    fn test(&self, o: &Candidate, me: &Candidate, rng: &mut SeededRandom) -> bool {
+    fn test(&self, o: &Candidate, me: &Candidate, state:&State) -> bool {
         match self {
+            // B00010 先排除没有活动对象接口的目标，再比较 +30C 的布尔结果。
+            Self::Grabbable(want)=>state.grabbable.get(&o.key)==Some(want),
             Self::Distance(op, n) => compare(object_distance(me.position, o.position), op, *n),
             // AFF154 将速度和整数门槛分别写成单精度，不能先取整。
             Self::Speed(axis, op, n) => {
@@ -556,9 +566,6 @@ impl Check {
                 (Some(hp), _) if !*pct => compare(hp, op, *n),
                 _ => false,
             },
-            Self::Chance([n, den]) => {
-                *den > 0 && (rng.next_value() % (*den as u32)) < (*n).max(0) as u32
-            }
             _ => self.fixed(o, me),
         }
     }
@@ -635,20 +642,21 @@ impl Check {
                     }
                 }
             }
+            "[IS GRABABLE]" => Self::Grabbable(d.integer(0)? == 1),
             "[IS BACKPOS]" => Self::BackPosition(true),
             "[IS FRONTPOS]" => Self::BackPosition(false),
             "[IS INDEX]" => {
                 let list = (0..d.values.len())
                     .map(|n| d.integer(n))
                     .collect::<Result<_>>()?;
-                // AFB2A4 读取首个非整数作为终止符。只接受本归档中实际出现的两种结束标记。
+                // AFB2A4 消耗首个非整数作为终止符，严格检查仍报告结束标记误写。
+                let end = next(fields, i)?;
                 ensure!(
-                    matches!(next(fields, i)?.tag.as_str(), "[/IS INDEX]" | "[/INDEX]"),
-                    "missing index end"
+                    reader == Reader::Playback || matches!(end.tag.as_str(), "[/IS INDEX]" | "[/INDEX]"),
+                    "{}: missing index end before {}", end.line, end.tag
                 );
                 Self::Index(list)
             }
-            "[RANDOM CHECK]" => Self::Chance(d.numbers()?),
             "[IS OBJECT TYPE]" | "[IS TEAM]" => {
                 let team = d.tag == "[IS TEAM]";
                 let mut list = vec![];

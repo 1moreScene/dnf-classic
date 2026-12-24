@@ -4,7 +4,6 @@ use crate::{
     animation::{AnimationClip, CNRDAnimation},
     jobs::player::{FollowingEffect, PlayerCharacter},
     numeric::truncate_i32,
-    particle_scene::GraphicSource,
     random::interpolate_range,
 };
 use anyhow::Result;
@@ -12,12 +11,17 @@ use dnf_pvf::{Archive, ani::Animation};
 
 pub const CAMOUFLAGE: &str = "common/commoneffect/animation/camouflage.ani";
 pub const DECAMOUFLAGE: &str = "common/commoneffect/animation/decamouflage.ani";
+/// 4BEDCE..4BEE71 的角色、怪物共同透明度消费者，同队和自身保留至少一百二十八。
+pub(crate) fn camouflage_alpha(start:i32,now:i32,ally:bool)->u8 {
+    let value=truncate_i32(interpolate_range(255.,0.,now.wrapping_sub(start),1000)) as u8;
+    if ally{value.max(128)}else{value}
+}
 /// 4BE267 的消息 1 同时用于装备和技能。4BE277 以 FF000000 覆盖颜色 64FFFFFF。
 pub(crate) const PROTECTION_ALPHA: u8 = 0x64;
 
 #[derive(Default, Debug)]
 pub struct EquipmentBuffs {
-    super_armor: Option<i32>,
+    super_armor: Vec<(i32, i32)>,
     unbreakable: Option<i32>,
     camouflage: Option<i32>,
     visible_since: Option<i32>,
@@ -29,10 +33,15 @@ impl EquipmentBuffs {
         matches!(key, "superarmor" | "unbreakable" | "camoflage")
     }
 
-    /// 霸体与伪装各有独立的持续对象。保护位由 B48B70 投递的第一次清除消息撤销。
-    pub fn apply(&mut self, key: &str, end: i32) {
+    /// 每次霸体保留独立附加实例；保护位由 B48B70 投递的第一次清除消息撤销。
+    pub fn apply(&mut self, key: &str, now: i32, duration: i32) {
+        if key == "superarmor" {
+            // 578EA0 仅将原期限零视作永久，不能用同步时剩余的毫秒数重建期限。
+            self.super_armor.push((now, duration));
+            return;
+        }
+        let end = now.wrapping_add(duration);
         let deadline = match key {
-            "superarmor" => &mut self.super_armor,
             "camoflage" => &mut self.camouflage,
             "unbreakable" => &mut self.unbreakable,
             _ => return,
@@ -49,8 +58,11 @@ impl EquipmentBuffs {
 
     /// 472AE0 只在站立、跳跃和角色的跑动状态开启伪装，动作切换不延长效果寿命。
     pub fn advance(&mut self, now: i32, state: CharacterState) -> Option<&'static str> {
+        self.advance_camouflage(now, state, false)
+    }
+    /// 843F17 对投掷附加效果直接调用 +520，不经过装备的站立、跳跃、跑动限制。
+    fn advance_camouflage(&mut self, now: i32, state: CharacterState, thrown: bool) -> Option<&'static str> {
         for end in [
-            &mut self.super_armor,
             &mut self.unbreakable,
             &mut self.camouflage,
         ] {
@@ -58,7 +70,7 @@ impl EquipmentBuffs {
                 *end = None;
             }
         }
-        let on = self.camouflage.is_some()
+        let on = thrown || self.camouflage.is_some()
             && matches!(
                 state,
                 CharacterState::Standing | CharacterState::Jump | CharacterState::Running
@@ -73,9 +85,7 @@ impl EquipmentBuffs {
     /// 4BEDCE..4BEE71 将伪装主体的透明度从 255 插值到零，自身及同队保留至少 128。
     pub fn alpha(&self, now: i32, ally: bool) -> Option<u8> {
         if let Some(start) = self.visible_since {
-            let value =
-                truncate_i32(interpolate_range(255., 0., now.wrapping_sub(start), 1000)) as u8;
-            Some(if ally { value.max(128) } else { value })
+            Some(camouflage_alpha(start,now,ally))
         } else if self.unbreakable.is_some() {
             Some(PROTECTION_ALPHA)
         } else {
@@ -89,29 +99,13 @@ impl EquipmentBuffs {
 
     /// 5BB7B0 持续检查霸体覆盖，4C2C75、4C2DA6 仅在状态切换时创建动画。
     pub fn sync(&mut self, player: &mut PlayerCharacter, pvf: &Archive, now: i32) -> Result<()> {
-        let r = &mut player.runtime;
-        let path = self.advance(now, r.action.state);
-        let was_armored = r.resources.motions.equipment_super_armor.is_some();
-        r.resources
-            .motions
-            .set_equipment_super_armor(self.super_armor.is_some(), now)?;
-        if !was_armored && self.super_armor.is_some() {
-            r.resources.play("SUPERARMOR");
-        } else if was_armored && self.super_armor.is_none() && !r.hp.dead {
-            // 5BBBA0、5BBAF4..5BBB73 以半身高为原点，破碎粒子保留角色跟随。
-            let source = GraphicSource::load(
-                pvf,
-                "common/commoneffect/particle/superarmor_damage_break.ptl",
-            )?;
-            let position = r.position();
-            let mut anchor = position;
-            anchor[2] += r.height / 2;
-            let parent = r.resources.statuses.particle_parent(position);
-            let mut clock = player.particles.emitter(now);
-            player
-                .particles
-                .emit_attached(&source, &mut clock, anchor, now, parent)?;
+        for (started, duration) in self.super_armor.drain(..) {
+            player.runtime.common_skills.super_armor.equipment(started, duration);
         }
+        player.flush_super_armor()?;
+        player.advance_super_armor_at(now)?;
+        let r = &mut player.runtime;
+        let path = self.advance_camouflage(now, r.action.state, r.throw_hidden);
         r.defense.protected = self.protected();
         player.effects.camouflaged = self.visible_since.is_some();
         player.effects.equipment_alpha = self.alpha(now, true);

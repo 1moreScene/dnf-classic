@@ -8,6 +8,7 @@ use std::{collections::BTreeMap, time::Instant};
 
 mod discard;
 mod hell;
+pub(super) mod event_monsters;
 #[cfg(all(debug_assertions, not(feature = "packaged")))]
 mod gm;
 mod revival;
@@ -17,6 +18,9 @@ mod tests;
 mod loot_tests;
 #[derive(Default)]
 pub(crate) struct Combat {
+    event_monster_plan_known: bool,
+    event_monster_plan: BTreeMap<[u8; 2], dnf_game::dungeon::event_monsters::EventMonsterRow>,
+    event_monster_drops: BTreeMap<u16, [i32; 2]>,
     hell: Option<hell::Plan>,
     /// DungeonWorldState.questRoom 在本次挑战建房时确定，所有席位共用，折返复用已加载房间。
     pub(super) quest_room: Option<dnf_game::dungeon::QuestRoomOverride>,
@@ -270,7 +274,7 @@ impl Combat {
         self.bosses = self
             .alive
             .values()
-            .filter(|m| m.role() == 3)
+            .filter(|m| dnf_game::combat::is_boss(m.monster_type))
             .map(|m| (m.monster_unique_id, false))
             .collect();
         Ok(monsters)
@@ -292,6 +296,7 @@ impl Combat {
             items: vec![],
             hell_enabled: 0,
         };
+        self.append_event_monsters(entry, pos, &mut data, |n| rand::rng().random_range(0..n))?;
         let rows = &maps.maps[&map_index].map.dungeon;
         if !rows.special_passive_objects.is_empty() {
             if self.rules.is_none() {
@@ -343,6 +348,7 @@ impl Combat {
         maps: &MapCatalog,
         cmd: MoveMap,
         seats: [Option<u16>; 4],
+        db: &rusqlite::Connection,
         frames: &mut Vec<Frame>,
     ) -> Result<Option<Vec<u8>>> {
         if self.has_required_monsters() {
@@ -379,6 +385,7 @@ impl Combat {
             }
         }
         let mut rng = rand::rng();
+        self.plan_event_monsters(pvf, entry, db, |n| rng.random_range(0..n))?;
         self.switch_cleared_room(room.start.position, pos);
         let info = if entry.visited(pos) {
             MapInfo::Reuse
@@ -1025,7 +1032,7 @@ impl Session {
                     return Ok(Some(vec![0, 0x13]));
                 }
                 let charge = !entry.visited(cmd.position) && entry.script().uses_fatigue();
-                reply = state.travel(entry, pvf, maps, cmd, seats, &mut frames)?;
+                reply = state.travel(entry, pvf, maps, cmd, seats, &store.database, &mut frames)?;
                 if reply.is_none() {
                     if charge {
                         crate::stamina::charge(&store.database, &store.guild_rules, &recipients, false)?;
@@ -1092,11 +1099,18 @@ impl Session {
                                 && matches!(&room.start.info, MapInfo::Create(data) | MapInfo::Recreate(data)
                                     if data.monsters.iter().any(|m| !m.is_apc() && m.monster_unique_id == id))
                         });
+                    // AECE83 → 50B9CF 的脚本销毁可能没有攻击者。仍须是本房原 ACT 声明的对象域。
+                    let scripted = if cmd.killer == u16::MAX && state.controls(cmd.uid, actor, host) {
+                        state.alive.get(&cmd.uid).map(|target| dnf_game::dungeon::battle::declared_destruction(
+                            pvf, &state.alive.values().cloned().collect::<Vec<_>>(), target,
+                        )).transpose()?.unwrap_or(false)
+                    } else { false };
                     if !state.controls(cmd.uid, actor, host)
                         || !room_members.contains(&Some(actor))
                         || !(friendly || room_members.contains(&Some(cmd.killer))
                             || state.summoned_apcs.contains_key(&cmd.killer)
                             || monster_damage
+                            || scripted
                             || cmd.killer == u16::MAX
                                 && state.boss_clear.is_some()
                                 && !state.bosses.contains_key(&cmd.uid))
@@ -1118,7 +1132,8 @@ impl Session {
                 let placement = if let Some(plan)=hell {
                     let last=state.alive.values().all(|m|m.monster_unique_id==uid||m.prefix!=monster.prefix);
                     [1,if last{i32::from(plan.drops)}else{0}]
-                }else if monster.is_box_monster!=0 {[1,1]}else{maps.maps[&room.map_index]
+                }else if let Some(counts) = state.event_monster_drops.get(&uid) {*counts}
+                else if monster.is_box_monster!=0 {[1,1]}else{maps.maps[&room.map_index]
                     .map
                     .dungeon
                     .drop_counts(monster.list_index,monster.is_apc())

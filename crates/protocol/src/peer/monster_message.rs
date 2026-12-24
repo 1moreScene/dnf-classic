@@ -1,0 +1,101 @@
+//! 943215 → 虚接口 5EC → 501AA0。派生怪物通知保留控制角色和原子命令，不能用运动包代替。
+use super::*;
+
+pub const MONSTER_MESSAGE: u16 = 0x1d;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MonsterMessagePacket {
+    pub object: [u16; 2],
+    pub controller: u16,
+    pub command: u16,
+    pub arguments: Vec<i32>,
+}
+
+impl MonsterMessagePacket {
+    /// 506B4F 的 0Bh 正文是攻击归属的两个 WORD。6C31C0 的 0Eh 正文为四个 WORD；810DF0/811E80 的 11h/0Fh 为两个 DWORD。
+    pub fn message(&self) -> Result<crate::nudp::PeerMessage> {
+        let (count,words)=Self::layout(self.command, self.arguments.len())?;
+        ensure!(self.arguments.len()==count,"invalid monster message argument count");
+        let mut body = Vec::with_capacity(8 + self.arguments.len() * 4);
+        for value in [
+            self.object[0],
+            self.object[1],
+            self.controller,
+            self.command,
+        ] {
+            body.extend(value.to_le_bytes());
+        }
+        for value in &self.arguments {
+            if words {body.extend(u16::try_from(*value)?.to_le_bytes());}
+            else {body.extend(value.to_le_bytes());}
+        }
+        Ok(crate::nudp::PeerMessage {
+            kind: 2,
+            opcode: MONSTER_MESSAGE,
+            body,
+        })
+    }
+
+    /// 子命令决定原读取接口宽度，不能因两种正文同为八字节而交换对象标识与坐标。
+    fn layout(command:u16, word_count:usize)->Result<(usize,bool)> {
+        Ok(match command {
+            0x0b=>(2,true),
+            // 7B15D2 的同族通知和 6C31C0 的亚德炎指令复用 0Eh，后者额外带一对标识。
+            0x0e if word_count == 2 => (2,true),
+            0x0e=>(4,true),
+            0x0f|0x11=>(2,false),
+            0x13=>(0,false),
+            _=>anyhow::bail!("unsupported monster message"),
+        })
+    }
+
+    /// 501AA0 先读控制角色，再读子命令；派生的 80A720、80DEA0 消费两个 DWORD。
+    pub fn decode_body(body: &[u8]) -> Result<Self> {
+        let mut r = Reader::new(body);
+        let mut p = Self {
+            object: [r.u16()?, r.u16()?],
+            controller: r.u16()?,
+            command: r.u16()?,
+            arguments: vec![],
+        };
+        let (count,words)=Self::layout(p.command, (body.len() - 8) / 2)?;
+        for _ in 0..count {
+            p.arguments.push(if words {i32::from(r.u16()?)} else {r.u32()? as i32});
+        }
+        r.finish()?;
+        Ok(p)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// 不同宽度、负坐标和残包均按原正文验证，避免把 DWORD 目标标识截成 WORD。
+    #[test]
+    fn monster_message_words() -> Result<()> {
+        for (command, arguments) in [
+            (0x0b, vec![0x211, 0xffff]),
+            (0x11, vec![-123, 456]),
+            (0x0f, vec![0x111, 22]),
+            (0x13, vec![]),
+            (0x0e, vec![0x111,0xFFFF]),
+            (0x0e, vec![0x211,0xFFFF,0x21,0xFEFE]),
+        ] {
+            let p = MonsterMessagePacket {
+                object: [0x211, 1],
+                controller: 11,
+                command,
+                arguments,
+            };
+            let message = p.message()?;
+            assert_eq!(MonsterMessagePacket::decode_body(&message.body)?, p);
+            assert!(
+                MonsterMessagePacket::decode_body(&message.body[..message.body.len() - 1]).is_err()
+            );
+        }
+        for arguments in [vec![0,0,0,-1],vec![0,0,0,65536],vec![0;3]] {
+            assert!(MonsterMessagePacket{object:[0x211,1],controller:11,command:0x0e,arguments}.message().is_err());
+        }
+        Ok(())
+    }
+}

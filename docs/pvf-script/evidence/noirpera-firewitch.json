@@ -1,0 +1,147 @@
+{
+  "exe_sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "pvf_sha256": "5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230",
+  "scope": "原KEY创建及四类工厂。三类CNRDPooledPassiveObject通过OBJ/ACT/PTL编排，40002复用既有CNFireExplosion；不把原生类确认当作完整命中或网络执行证明。",
+  "profiles": {
+    "8090": {
+      "path": "passiveobject/actionobject/spc/_firewitch/ador/body.obj",
+      "class": ".?AVCNRDPooledPassiveObject@@",
+      "factory_descriptor": "0x5edff0",
+      "constructor": "5EDFF0",
+      "vtable": "D4CB04",
+      "overrides": {},
+      "interfaces": {},
+      "obj_sha256": "4938d9173d37d94d08dfa28a42f8d95eec7e81373b688c9de60035e325cdabfa",
+      "registered_alias_count": 913,
+      "registered_alias_sha256": "9245c959d173af06c50f34dff272e9d4dac398aa66a5ffdc8251d32fe1908a88"
+    },
+    "8089": {
+      "path": "passiveobject/actionobject/spc/_firewitch/meteo/body.obj",
+      "class": ".?AVCNRDPooledPassiveObject@@",
+      "factory_descriptor": "0x5edff0",
+      "constructor": "5EDFF0",
+      "vtable": "D4CB04",
+      "overrides": {},
+      "interfaces": {},
+      "obj_sha256": "79f70bdd09c61bee315b212c8ed6c04e1fb8710f6f8bd75b861c3ba3823b5d7d",
+      "registered_alias_count": 913,
+      "registered_alias_sha256": "9245c959d173af06c50f34dff272e9d4dac398aa66a5ffdc8251d32fe1908a88"
+    },
+    "8094": {
+      "path": "passiveobject/actionobject/spc/_firewitch/firebreath/body.obj",
+      "class": ".?AVCNRDPooledPassiveObject@@",
+      "factory_descriptor": "0x5edff0",
+      "constructor": "5EDFF0",
+      "vtable": "D4CB04",
+      "overrides": {},
+      "interfaces": {},
+      "obj_sha256": "8dd040422cf3c7be39191f9a90fd1a867d48370efbd89af4a24e32176a689428",
+      "registered_alias_count": 913,
+      "registered_alias_sha256": "9245c959d173af06c50f34dff272e9d4dac398aa66a5ffdc8251d32fe1908a88"
+    },
+    "40002": {
+      "path": "passiveobject/common/fireexplosion.obj",
+      "class": ".?AVCNFireExplosion@@",
+      "factory_descriptor": "0x5eedc0",
+      "constructor": "5EEDC0",
+      "vtable": "D50344",
+      "overrides": {
+        "0": "5EEEC0",
+        "168": "6B8630",
+        "194": "6B8940",
+        "264": "6B8660",
+        "268": "6B86D0",
+        "26C": "6B86A0",
+        "374": "6B8AC0"
+      },
+      "interfaces": {},
+      "obj_sha256": "63abc96426d1e25f3f6a68f562cc17933b8bf25fcaec8738ed406f914b3f613d",
+      "registered_alias_count": 61,
+      "registered_alias_sha256": "bda088f7c85416059f1db6bb03cceb46dc696d11ea50720bbabb51227fde884b"
+    }
+  },
+  "pooled_registration": [
+    {
+      "parent_network": 33,
+      "parent_uid": 42,
+      "calls": [
+        {
+          "world": 33632256,
+          "arguments": [
+            33619968,
+            33,
+            42,
+            33624064,
+            33619968,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "parent_network": 546,
+      "parent_uid": 42,
+      "calls": [
+        {
+          "world": 33632256,
+          "arguments": [
+            33619968,
+            33,
+            42,
+            33624064,
+            33619968,
+            0,
+            0
+          ]
+        }
+      ]
+    }
+  ],
+  "scripts": {
+    "aicharacter/_weresist/magician/firewitch/body.aic": "9fb13214111ec6ab5cf9929803c61760516fbb4d5c084044f087a854757da650",
+    "aicharacter/_weresist/magician/firewitch/key/a.key": "edd5436a2144fd9462039351de2bbc49ae836cb5b3ac76b913aea7248e08ce57",
+    "aicharacter/_weresist/magician/firewitch/key/s.key": "6009e21036ac05d2cdd7f9cff7b845c7660b7e94bf4e98425942784810d6f920",
+    "aicharacter/_weresist/magician/firewitch/key/d.key": "1d10492c85c90daa12aeea87a9a1f1daaae076acbfd2785f361917718687d25b",
+    "aicharacter/_weresist/magician/firewitch/key/strike.key": "5e911a55f86cf631c9e1982e784987487a878ce671d98f1681bb5e55dd14b4a0",
+    "aicharacter/_weresist/magician/firewitch/key/dummy.ptl": "637452dc3e156c1e54c449183831a589e1e47a20d884e85fd26a6c28281c998e",
+    "aicharacter/_weresist/magician/firewitch/key/drop.ptl": "3fcceee9118856fdf400f638752236b9e26f6bb85750ad55f68b8a66c85e9657"
+  },
+  "ranges": {
+    "homing_source": {
+      "start": "4AAF80",
+      "end": "4AB160",
+      "sha256": "74bf2008944c5ab8a5962463c1ce7cdb58037e2db8376b176d5004874928e4e3"
+    },
+    "apc_current_target": {
+      "start": "7AB3F0",
+      "end": "7AB450",
+      "sha256": "7a201f8c49be1eb03790daa7c41caaebdad530d4426adc23261a3414dcbc765e"
+    },
+    "pooled_remove": {
+      "start": "4ADA00",
+      "end": "4ADB66",
+      "sha256": "8b671c01a1eeb6fb56ccb2e79095c0f2350cd6bc4811c69d1ef47fecacfe589d"
+    },
+    "pooled_create": {
+      "start": "4B0D20",
+      "end": "4B0E86",
+      "sha256": "78c77069ae9643b6d1dcc267932c9ae1df0306145f0c3678500ec8d8c06c9c2f"
+    },
+    "behavior_receive": {
+      "start": "946928",
+      "end": "946A72",
+      "sha256": "6627fe480bcf0250c097a720646cd897f54c8b7bbde89f5291888803840d2b98"
+    },
+    "key_creation": {
+      "start": "543F23",
+      "end": "544474",
+      "sha256": "4ee70ae569b272f40ce482e2870481249ec11bca2c5442d92eb66bf5219dc070"
+    },
+    "fireexplosion": {
+      "start": "6B91E8",
+      "end": "6B92A0",
+      "sha256": "22e539e0465825233824bf656912efd203005fb150ac0d3c81b0d90c6b046541"
+    }
+  }
+}

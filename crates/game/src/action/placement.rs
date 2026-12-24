@@ -175,6 +175,38 @@ pub struct Summon {
 }
 
 impl Summon {
+    /// USE MAP POS固定三轴；普通POS的XY和显式继承Z轴由控制端当时的位置决定。
+    pub(crate) fn fixed_position_axes(&self)->[bool;3] {[self.pos.absolute,self.pos.absolute,self.pos.absolute || !self.pos.inherit_z]}
+    /// 4FAB70 只接收怪物，APC 另走 4F8420。
+    pub(crate) fn is_monster(&self) -> bool {
+        self.kind == SummonKind::Monster
+    }
+
+    /// 召唤阵到达时只检查声明，不重新抽取随机参数。
+    pub(crate) fn declares_circle(
+        &self,
+        source: Candidate,
+        data: dnf_protocol::peer::SummonCircleData,
+        position: [i16; 3],
+        right: bool,
+    ) -> bool {
+        let mut offsets = position.map(i32::from);
+        if !self.pos.absolute {
+            for (axis, offset) in offsets.iter_mut().enumerate() {
+                if axis < 2 || self.pos.inherit_z {
+                    *offset = offset.wrapping_sub(source.position[axis]);
+                }
+            }
+            if !right {
+                offsets[0] = offsets[0].wrapping_neg();
+            }
+        }
+        self.is_monster() && self.circle && self.index.contains(i32::from(data.index))
+            && self.level.wrapping_add(source.level).max(1) == i32::from(data.level)
+            && self.duration == data.options.duration
+            && self.pos.offsets.iter().zip(offsets).all(|(n, v)| n.contains(v))
+    }
+
     /// 只在无随机参数的普通召唤上重建对等端校验资料，不改变真实动作的随机序列。
     pub(crate) fn fixed_monster(&self,me:Candidate)->Result<Option<SpawnSummon>> {
         if self.kind!=SummonKind::Monster || self.circle || self.jump.is_some()

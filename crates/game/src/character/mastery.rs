@@ -268,6 +268,8 @@ impl ArmorChange {
 
     /// 基础、倍率和攻击时 STUCK 走原字段，临时增益在此结果之上投影。
     fn apply(&self, a: &mut CharacterAttributes) -> Result<()> {
+        // 5BE366 与 5BE38E 分别写 +240 和 +358；后者由 ATK 命中停顿安装消费。
+        a.attack_hit_pause_attribute += self.attack;
         for (tag, n) in [
             ("[mp regen speed]", self.mp_regen),
             ("[cast speed]", self.cast),

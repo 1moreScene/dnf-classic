@@ -6,7 +6,8 @@ use dnf_protocol::peer::{PassiveObjectPacket, StationaryObjectPacket, WarningChi
 /// 618CC4、61942B、618F6B、6191B7 对应工厂类，索引由原分派表决定。
 pub(super) const MAGIC_TARGET_WARNING: u32 = 0xbb8c;
 
-pub(super) struct Warning {
+pub(crate) struct Warning {
+    additional:Vec<u8>,
     rasa: Option<Box<epidemic_rasa::Parameters>>,
     tracking: Option<[i32; 7]>,
     definition: Arc<ObjectDefinition>,
@@ -76,8 +77,7 @@ impl ObjectWorld {
         let [x, y, z] = data.position.map(i32::from);
         self.install_warning(
             pvf,
-            Warning {
-                rasa: None,
+            Warning { additional:Vec::new(), rasa: None,
                 tracking: None,
                 definition: Arc::new(ObjectDefinition::load(pvf, data.index.into())?),
                 position: [x, y, z],
@@ -117,8 +117,7 @@ impl ObjectWorld {
         let position = h.position.map(i32::from);
         self.install_warning(
             pvf,
-            Warning {
-                rasa: None,
+            Warning { additional:Vec::new(), rasa: None,
                 tracking: w.tracking,
                 definition: Arc::new(ObjectDefinition::load(pvf, h.index.into())?),
                 position,
@@ -203,8 +202,7 @@ impl ObjectWorld {
         };
         self.install_warning(
             pvf,
-            Warning {
-                rasa: None,
+            Warning { additional:Vec::new(), rasa: None,
                 tracking: None,
                 definition,
                 particle,
@@ -249,8 +247,7 @@ impl ObjectWorld {
         };
         let id = self.install_warning(
             pvf,
-            Warning {
-                rasa: None,
+            Warning { additional:Vec::new(), rasa: None,
                 tracking: None,
                 definition,
                 particle,
@@ -311,12 +308,7 @@ impl ObjectWorld {
         now: i32,
         select: impl FnOnce(&mut PassiveObject, usize) -> Result<()>,
     ) -> Result<u32> {
-        let motion = match mode {
-            0..=2 => mode as usize,
-            3 => 1,
-            4 => 2,
-            _ => anyhow::bail!("unsupported warning mode {mode}"),
-        };
+        let motion = warning_motion(mode)?;
         let id = self.create_at_level(
             marker,
             [target[0] as f32, target[1] as f32, 0.],
@@ -356,8 +348,7 @@ impl ObjectWorld {
         let direction = u8::from(params.right());
         let id = self.install_warning_motion(
             clips.marker.clone(),
-            Warning {
-                right: params.right(),
+            Warning { additional:Vec::new(), right: params.right(),
                 rasa: Some(params),
                 tracking: None,
                 definition: definition.clone(),
@@ -511,8 +502,7 @@ impl ObjectWorld {
             };
             let id = self.install_warning(
                 pvf,
-                Warning {
-                    rasa: None,
+                Warning { additional:Vec::new(), rasa: None,
                     tracking: None,
                     definition: def.into(),
                     particle,
@@ -581,8 +571,7 @@ impl ObjectWorld {
         let def = Arc::new(ObjectDefinition::load(pvf, effect.index)?);
         let id = self.install_warning(
             pvf,
-            Warning {
-                rasa: None,
+            Warning { additional:Vec::new(), rasa: None,
                 tracking: None,
                 definition: def,
                 particle,
@@ -718,11 +707,12 @@ impl ObjectWorld {
                 }
                 (WarningChild::Moving(packet), Some(doc)) => {
                     if moving::movement(doc, position, right)? != packet.motion
-                        || !packet.data.is_empty()
+                        || packet.data!=w.additional
                     {
                         continue;
                     }
-                    self.spawn_registered(
+                    let data=w.additional.clone();
+                    let id=self.spawn_registered(
                         ObjectSpawn {
                             definition: w.definition.clone(),
                             level,
@@ -733,6 +723,7 @@ impl ObjectWorld {
                         false,
                         binding,
                     )?;
+                    if !data.is_empty(){self.instances.iter_mut().find(|o|o.id==id).context("missing warning child")?.pending_source_parameters=Some(data);}
                 }
                 (WarningChild::Stationary(packet), None)
                     if packet.direction.horizontal()
@@ -754,6 +745,9 @@ impl ObjectWorld {
                 }
                 _ => continue,
             }
+            // 预警和子物件由同一席位控制。所属怪物可能已经换主，不能继承 World 本帧的本地标志。
+            self.instances.iter_mut().find(|child|child.peer_id==Some(identity))
+                .context("missing warning child identity")?.receive_projectile(identity);
             self.instances[i].warning = None;
             return Ok(true);
         }
@@ -762,6 +756,8 @@ impl ObjectWorld {
 
     /// 6CBD8B 等待警示 ANI 结束，6CBE6D 和 6CBEB9 分别进入带 PTL 和无 PTL 的公共创建。
     pub(super) fn finish_warning(&mut self, warning: Warning, now: i32) -> Result<()> {
+        if !self.permits_creation(warning.master,warning.definition.index) {return Ok(());}
+        let additional=warning.additional.clone();
         if let Some((owner, network)) = warning.network {
             // 怪物共用控制席位的编号池，和炮弹子对象一起在战斗帧结束前登记。
             if warning.master == Some(Key::Monster(owner))
@@ -775,6 +771,10 @@ impl ObjectWorld {
                     warning.position,
                     Some(warning.right),
                 ));
+                return Ok(());
+            }
+            if warning.master == Some(Key::Monster(owner)) && warning.particle.is_some() {
+                self.warning_shots.push(warning);
                 return Ok(());
             }
             let index = warning.definition.index.try_into()?;
@@ -794,6 +794,7 @@ impl ObjectWorld {
                     false,
                     Some((network, None)),
                 )?;
+                if !additional.is_empty(){self.instances.iter_mut().find(|o|o.id==id).context("missing warning child")?.pending_source_parameters=Some(additional.clone());}
                 WarningChild::Moving(PassiveObjectPacket {
                     secondary: [u16::MAX, 0],
                     owner,
@@ -801,7 +802,7 @@ impl ObjectWorld {
                     index,
                     parameter: level,
                     motion,
-                    data: vec![],
+                    data: additional.clone(),
                 })
             } else {
                 let id = self.stationary(
@@ -873,6 +874,7 @@ impl ObjectWorld {
             false,
             None,
         )?;
+        if !additional.is_empty(){self.instances.iter_mut().find(|o|o.id==id).context("missing warning child")?.pending_source_parameters=Some(additional);}
         if let Some(words) = warning.tracking {
             self.start_ice_wave(id, words, now)?;
         }
@@ -940,5 +942,117 @@ impl PassiveObject {
             _ => {}
         }
         Ok(None)
+    }
+}
+
+/// 6CBF00 的动作选择同时用于按需装载和预读。
+fn warning_motion(mode:i32)->Result<usize>{
+    Ok(match mode {
+        0..=2 => mode as usize,
+        3 => 1,
+        4 => 2,
+        _ => anyhow::bail!("unsupported warning mode {mode}"),
+    })
+}
+
+/// AEBA2B、AEBBCF。帧回调没有归档句柄，预读与 install_warning 相同的动作和定义。
+pub(crate) struct MonsterWarning {
+    marker: Arc<ObjectDefinition>,
+    motion: AttachedClip,
+    pub params: [i32;4],
+}
+impl MonsterWarning {
+    /// 当前地图怪物的标记均为常量，抽取坐标仍由每次创建决定。
+    pub(crate) fn load(pvf:&Archive,params:&[crate::action::Number;4])->Result<Self>{
+        let mut values=[0;4];
+        for (out,n) in values.iter_mut().zip(params) {
+            let crate::action::Number::Fixed(value)=n else {anyhow::bail!("variable monster warning")};
+            *out=*value;
+        }
+        let marker=Arc::new(ObjectDefinition::load(pvf,MAGIC_TARGET_WARNING)?);
+        let slot=warning_motion(values[3])?;
+        let name=marker.document.motions.get(slot).context("missing monster warning animation")?;
+        let motion=AttachedClip::load(pvf,&marker.owner,name,0,0)?;
+        Ok(Self{marker,motion,params:values})
+    }
+
+    /// 4FAA40 的预警坐标和子物件坐标各自传入，原附加字节与可选 PTL 保存在同一实例。
+    pub(crate) fn install_parameters(&self,world:&mut ObjectWorld,owner:Option<Identity>,master:Option<Key>,
+        target:[i32;2],position:[i32;3],right:bool,definition:Arc<ObjectDefinition>,particle:Option<Arc<ParticleDocument>>,
+        level:i32,additional:Vec<u8>,now:i32,peer:Option<Identity>)->Result<u32> {
+        let [_,_,speed,mode]=self.params;
+        let header=WarningData{index:definition.index.try_into()?,level,position:position.map(|v|v as i16),
+            direction:u8::from(right),speed:speed.try_into()?};
+        let motion=particle.as_deref().map(|doc|moving::movement(doc,doc.creation_pos,true)).transpose()?;
+        let data=header.with_additional_data(motion.as_ref(),&additional);
+        let id=world.install_warning_motion(self.marker.clone(),Warning{additional,rasa:None,tracking:None,definition,
+            particle,position,right,level,master,network:owner.map(|o|(o,peer.map_or(u16::MAX,|p|p[0])))},
+            WarningMarker{target,right,mode,speed:Some(header.speed)},now,
+            |o,_|o.install_motion(self.motion.path.clone(),Some(self.motion.clip.clone()),now))?;
+        let marker=world.instances.iter_mut().find(|o|o.id==id).context("missing parameter warning")?;
+        if let Some(identity)=peer {marker.peer_id=Some(identity);marker.remote=true;}
+        else if let Some(owner)=owner {
+            marker.stationary_creation=Some(Box::new(StationaryCreation::Additional(StationaryObjectPacket{
+                owner:Some(owner),identity:[u16::MAX,0],index:MAGIC_TARGET_WARNING as u16,parameter:mode,
+                direction:right.into(),position:[target[0] as i16,target[1] as i16,0],data:[]},data)));
+        }
+        Ok(id)
+    }
+
+    /// 标记坐标和子弹坐标分开校验，127 字节保存的是尚未移动的 PTL 模板。
+    pub(crate) fn install(&self,world:&mut ObjectWorld,me:Candidate,id:Identity,definition:Arc<ObjectDefinition>,
+        particle:Option<Arc<ParticleDocument>>,c:crate::action::Create,now:i32,received:Option<&PeerMessage>)->Result<Option<PeerMessage>>{
+        let [dx,dy,speed,mode]=self.params;
+        let direction=c.direction.context("missing warning direction")?;
+        let owner=me.network.context("missing warning owner")?;
+        let target=[c.position[0].wrapping_add(if direction.offset_right(){dx.wrapping_neg()}else{dx}),c.position[1].wrapping_sub(dy)];
+        let data=WarningData{index:c.index.try_into()?,level:c.level,position:c.position.map(|n|n as i16),direction:direction as u8,speed:speed.try_into()?};
+        let p=StationaryObjectPacket{owner:Some(owner),identity:id,index:MAGIC_TARGET_WARNING as u16,parameter:mode,
+            direction:me.right.into(),position:[target[0] as i16,target[1] as i16,0],data:data.encode()};
+        let packet=if let Some(doc)=&particle{
+            let template=moving::movement(doc,doc.creation_pos,true)?;
+            StationaryObjectPacket{owner:p.owner,identity:id,index:p.index,parameter:mode,direction:p.direction,position:p.position,data:data.with_particle(&template)}.message()
+        }else{p.message()};
+        if received.is_some_and(|v| v!=&packet){return Ok(None);}
+        let right=if direction==dnf_protocol::peer::ObjectDirection::Neutral{me.right}else{direction.initial_right()};
+        world.install_warning_motion(self.marker.clone(),Warning { additional:Vec::new(), rasa:None,tracking:None,definition,particle,position:c.position,
+            right,level:c.level,master:Some(me.key),network:Some((owner,id[0]))},WarningMarker{target,right:me.right,mode,speed:Some(data.speed)},now,
+            |o,_|o.install_motion(self.motion.path.clone(),Some(self.motion.clip.clone()),now))?;
+        let marker=world.instances.last_mut().context("missing monster warning")?;
+        marker.peer_id=Some(id);
+        marker.remote=received.is_some();
+        Ok(Some(packet))
+    }
+}
+
+impl ObjectWorld {
+    /// 6CBE6D 让延迟发射的子弹复用怪物控制席位的编号池，避免和同帧其他发射物撞号。
+    pub(crate) fn fire_warning(&mut self,w:Warning,id:Identity,now:i32)->Result<PeerMessage>{
+        let (owner,_)=w.network.context("missing warning source")?;
+        let doc=w.particle.context("missing warning particle")?;
+        let motion=moving::movement(&doc,w.position,w.right)?;
+        let index=w.definition.index.try_into()?;
+        self.spawn_registered(ObjectSpawn{definition:w.definition,level:w.level,master:w.master},Some(doc),
+            moving::initial_motion(&motion,now),false,Some((id[0],Some(id[1]))))?;
+        WarningChild::Moving(PassiveObjectPacket{secondary:[u16::MAX,0],owner,identity:id,index,parameter:w.level,motion,data:vec![]}).message()
+    }
+}
+
+impl PassiveObject {
+    /// 原预警在实际 15h 发布后保存控制者的编号空间，随后子物件沿用同一空间。
+    pub(crate) fn bind_warning_identity(&mut self,identity:Identity) {
+        if let Some(w)=&mut self.warning && let Some((owner,_))=w.network {w.network=Some((owner,identity[0]));}
+    }
+}
+
+impl ObjectDefinition {
+    /// 7D8B85 的 48012 不带子对象区。6CBDB5 遇到 FFFF 不发射，主体仍按模式选取。
+    pub(crate) fn standalone_warning(pvf: &Archive, mode: i32) -> Result<Self> {
+        let mut marker = Self::load(pvf, MAGIC_TARGET_WARNING)?;
+        marker.class = factory::Class::StandaloneWarning;
+        let slot = warning_motion(mode)?;
+        let name = marker.document.motions.get(slot).context("missing warning animation")?;
+        marker.basic = ObjectAction::load(pvf, &marker.owner, name, false, &mut ResourceCheck::default())?;
+        Ok(marker)
     }
 }

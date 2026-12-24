@@ -60,6 +60,14 @@ pub struct Amplification {
     options: AmplifyItem,
 }
 
+/// 469016..4693EA 生成的单件强化属性，按物理、魔法排列，百分比保留原表单位。
+#[derive(Clone, Copy, Default, PartialEq)]
+pub struct UpgradeBonuses {
+    pub ignore_attack: [i32; 2],
+    pub ignore_defense: [i32; 2],
+    pub flat_reduction: [f32; 2],
+}
+
 #[derive(Default, Debug)]
 pub struct EquipmentBonuses {
     /// 5A5590 的实时无视物理攻击已计入 ignore_attack，库存变更时只应用差值。
@@ -73,6 +81,7 @@ pub struct EquipmentBonuses {
     pub weapon_kind: usize,
     pub weapon_id: u32,
     wear_slots: u32,
+    worn_ids: [u32; 23],
     /// 4DC350 从实际穿戴部位的 +FC 取值，与损坏后的攻防替身分开。
     axis_modifiers: [f32; 2],
     skill_damage: Option<(i32, f32)>,
@@ -84,6 +93,7 @@ pub struct EquipmentBonuses {
     pub attacks: Vec<EquipmentAttackAbility>,
     pub effects: Vec<super::equipment_effects::EffectSource>,
     hp_changes: Vec<dnf_pvf::equipment::HpChange>,
+    hidden_layers:std::collections::BTreeSet<i32>,
 }
 
 impl EquipmentRules {
@@ -111,6 +121,11 @@ impl EquipmentRules {
             sets: super::equipment_sets::collect(catalog, worn)?,
             ..Default::default()
         };
+        // 4C7E30 只查前十一槽的原层号；临时 EQU 不加入穿戴槽，也不提供额外隐藏来源。
+        for item in worn.iter().filter(|item|item.slot<=10) {
+            let visual=catalog.visual(item.id,item.look,job)?;
+            if let Some(avatar)=&visual.avatar {result.hidden_layers.extend(avatar.hide_layer.iter().copied());}
+        }
         // 4BEBD0 先遍历装扮部位；46B550 的第三轮按实际孔序追加徽章 enchant。
         let mut avatars: Vec<_> = worn.iter().filter(|item| item.slot < 9).collect();
         avatars.sort_by_key(|item| item.slot);
@@ -196,6 +211,7 @@ impl EquipmentRules {
                 None => continue,
             };
             let equ = catalog.get(id)?;
+            if instance.is_some() { result.worn_ids[slot as usize] = id; }
             if instance.is_some() && equ.max_durability.unwrap_or_default() > 0 {
                 result.wear_slots |= 1 << slot;
             }
@@ -237,7 +253,7 @@ impl EquipmentRules {
                 attack.weakness = Some(info.weakness);
             }
             result.attacks.push(attack);
-            result.common.add_equipment(&ability)?;
+            result.common.add_equipment(&ability,slot)?;
             if let Some(item) = instance {
                 self.upgrade_item(archive, catalog, item, &fields, &mut result)?;
             }
@@ -246,13 +262,13 @@ impl EquipmentRules {
                 result
                     .attacks
                     .push(EquipmentAttackAbility::from_ability(slot, ability));
-                result.common.add_equipment(ability)?;
+                result.common.add_equipment(ability,slot)?;
             }
             // 46B743、46BA23、4F14D9 在本件及套装之后取实际可用实例的附魔。
             if let Some(item) = instance
                 && let Some(card) = catalog.1.enchanter.resolve(slot, item.enchant)?
             {
-                result.common.add_equipment(card)?;
+                result.common.add_equipment(card,slot)?;
                 result.attacks.push(EquipmentAttackAbility::from_ability(slot, card));
             }
         }
@@ -312,6 +328,32 @@ impl EquipmentRules {
         Ok(attack)
     }
 
+    /// 469073、469218、469277 依部位生成实例属性，穿戴结算和物品说明共用。
+    pub fn upgrade_bonuses(
+        &self,
+        archive: &Archive,
+        catalog: &Catalog,
+        id: u32,
+        slot: u8,
+        fields: &ItemFields,
+        attribute: u8,
+    ) -> Result<UpgradeBonuses> {
+        let mut bonus = UpgradeBonuses::default();
+        match slot {
+            9 => {
+                bonus.ignore_attack = self.weapon_upgrade_attack(archive, catalog, id, fields, attribute)?;
+            }
+            11..=18 => {
+                let i = usize::from(slot >= 16);
+                let (value, percent) = self.upgrade_values(fields, attribute, i + 1)?;
+                bonus.ignore_defense[i] = truncate_i32(f64::from(value));
+                bonus.flat_reduction[i] = percent;
+            }
+            _ => {}
+        }
+        Ok(bonus)
+    }
+
     /// 45FE55 的增幅常量使用未减一的级别，和无视攻击、减伤分别累加。
     fn upgrade_item(
         &self,
@@ -321,20 +363,11 @@ impl EquipmentRules {
         fields: &ItemFields,
         result: &mut EquipmentBonuses,
     ) -> Result<()> {
-        match item.slot {
-            9 => {
-                let attack = self.weapon_upgrade_attack(archive, catalog, item.id, fields, item.attribute)?;
-                for (total, amount) in result.ignore_attack.iter_mut().zip(attack) {
-                    *total += amount;
-                }
-            }
-            11..=18 => {
-                let i = usize::from(item.slot >= 16);
-                let (value, percent) = self.upgrade_values(fields, item.attribute, i + 1)?;
-                result.ignore_defense[i] += truncate_i32(f64::from(value));
-                result.flat_reduction[i] += percent;
-            }
-            _ => {}
+        let bonus = self.upgrade_bonuses(archive, catalog, item.id, item.slot, fields, item.attribute)?;
+        for i in 0..2 {
+            result.ignore_attack[i] += bonus.ignore_attack[i];
+            result.ignore_defense[i] += bonus.ignore_defense[i];
+            result.flat_reduction[i] += bonus.flat_reduction[i];
         }
         let option = item.enhance_type;
         let amplified = matches!(option, 1..=4);
@@ -412,8 +445,10 @@ impl Amplification {
 
 impl Bonuses {
     /// 45B7C0 的直接属性只从当前作用域取值，不将条件效果、附魔说明或套装预览当作常驻属性。
-    fn add_equipment(&mut self, ability: &Ability) -> Result<()> {
+    fn add_equipment(&mut self, ability: &Ability, slot:u8) -> Result<()> {
         self.ability_values(ability)?;
+        // 45BFE5 的 +124 部位门：武器固有攻速只改动作速度，不写停顿属性 +358。
+        if slot!=9 {self.ability_hit_pause(ability);}
         // 466FB0 的实例基础攻防读取首项，第二项保留在声明中，不另造一次随机抽取。
         for (tag, pair) in [
             (
@@ -442,6 +477,28 @@ impl Bonuses {
 }
 
 impl EquipmentBonuses {
+    /// 46EDF0 按当前第九槽的 EQU、LAY 和 CHR 同号动作建立武器 ANI，战斗判交不依赖绘制器先执行。
+    pub fn install_motion_layers(&self,archive:&Archive,catalog:&Catalog,resources:&mut super::runtime_resources::CharacterResources)->Result<()> {
+        use dnf_pvf::appearance::{EquipmentAppearance,LayerDocument};
+        use std::sync::Arc;
+        let weapon=catalog.get(self.weapon_id)?;
+        let appearance=EquipmentAppearance::for_job(&archive.read(&weapon.path)?,self.job)?;
+        let sources=appearance.layers.iter().map(|layer|Ok((layer.folder.as_str(),LayerDocument::parse(&archive.read(&layer.include)?)?)))
+            .collect::<Result<Vec<_>>>()?;
+        let motions=resources.motions.body_motions().map(|(key,_)|key).collect::<Vec<_>>();
+        for key in motions {
+            let (tag,index)=key.declaration();
+            let mut clips=Vec::new();
+            for (folder,layer) in &sources {
+                let motion=layer.motion_at(tag,folder,index)?;
+                let path=dnf_pvf::character::resolve_path(&weapon.path,&motion)?.context("empty weapon motion")?;
+                let clip=crate::animation::AnimationClip::from_animation(&dnf_pvf::ani::Animation::parse(&archive.read(&path)?)?)?;
+                clips.push(Arc::new(clip));
+            }
+            resources.motions.install_weapon_bodies(key,clips)?;
+        }
+        Ok(())
+    }
     /// IRDCharacter 虚表 +644 → 4DCBD0。只读当前武器，空指针返回 -1。
     pub fn weapon_sub_type(&self) -> i32 {
         self.current_weapon_sub_type.unwrap_or(-1)
@@ -469,7 +526,9 @@ impl EquipmentBonuses {
 
     /// 穿脱及耐久刷新替换后续攻击的来源；正在使用的攻击副本不累加新旧快照。
     pub fn install_attacks(&self, resources: &mut super::runtime_resources::CharacterResources) {
+        resources.motions.temporary_equipment.set_hidden_layers(self.hidden_layers.clone());
         resources.attributes.axis_modifiers = self.axis_modifiers;
+        resources.worn_ids = self.worn_ids;
         resources.equipment_attacks.clone_from(&self.attacks);
         resources.weapon_mastery = self.mastery.weapon;
         let mut damage =
@@ -530,4 +589,24 @@ fn hp_change_rate(hp: i32, maximum: i32, [[x0, y0], [x1, y1]]: [[f32; 2]; 2]) ->
             as f32
     };
     value * 0.01
+}
+
+/// 原 45BFE5 的武器旁路经实际装备来源收集器验收，护甲与装扮沿用同一字段消费者。
+#[cfg(test)]
+#[test]
+fn noirpera_fighter_equipment_attack_pause_attribute()->Result<()> {
+    let root=std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let pvf=Archive::open(root.join("dnf-client/Script.pvf"),&dnf_pvf::KeyMaterial::default())?;
+    let evidence:serde_json::Value=serde_json::from_slice(&std::fs::read(root.join("docs/pvf-script/evidence/fighter-melee.json"))?)?;
+    let actor=crate::jobs::player::PlayerCharacter::load_job(&pvf,1,[0.;3],0,0,60,2)?;
+    for row in evidence["equipment_hit_pause"].as_array().context("missing native equipment rows")? {
+        let mut ability=Ability::default();
+        ability.values.insert("[attack speed]".into(),row["amount"].as_i64().unwrap() as i32);
+        let mut bonuses=Bonuses::default();
+        bonuses.add_equipment(&ability,row["slot"].as_u64().unwrap() as u8)?;
+        let mut attributes=actor.runtime.attributes.clone();attributes.reset_values();
+        bonuses.apply(&mut attributes)?;
+        assert_eq!(attributes.attack_hit_pause_attribute,(row["result"].as_f64().unwrap() as f32),"{row}");
+    }
+    Ok(())
 }

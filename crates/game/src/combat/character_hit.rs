@@ -27,6 +27,10 @@ pub struct DefenseHit<'a> {
 }
 
 pub trait HitCharacter {
+    /// 68C620等攻击者派生回调可由实际受体处理友方物件；使用原攻击者主回调顺序与双方控制权。
+    fn consume_passive_attack(&mut self,_object:&mut crate::passive_object::PassiveObject,_source:Option<&CharacterRuntime>)->Result<()> {Ok(())}
+    /// 5B85A0 等附加效果接收真实碰撞类的通知，不能从 ATK 路径反推对象类型。
+    fn passive_contact(&mut self,_index:u32) {}
     /// 碰撞、属性和 HP 必须是活动对象持有的同一个公共实例。
     fn runtime(&self) -> &CharacterRuntime;
     /// 公共扣血和动作请求修改同一个对象，不创建接收端影子状态。
@@ -61,6 +65,13 @@ pub trait HitCharacter {
     }
     /// 原六个职业虚接口的扩展点；公共回调本体在本模块执行。
     fn hit_notification(&mut self, callback: HitCallback, stuck: bool) -> Result<()>;
+}
+
+/// 944648..9447B5 的目标尾回调。所有受击入口共用视觉与职业清理，STUCK 也不能跳过。
+pub(crate) fn finish_target_hit(target:&mut dyn HitCharacter,stuck:bool)->Result<()> {
+    target.hit_notification(HitCallback::TargetAfter,stuck)?;
+    target.runtime_mut().defense.super_armor=false;
+    Ok(())
 }
 
 /// 单次接收的实际结果；通知顺序可观察，伤害与当前 HP 分别由各自公共所有者完成。
@@ -132,9 +143,12 @@ fn receive_character_hit(
     attacker: Option<&mut dyn HitCharacter>,
     target: &mut dyn HitCharacter,
     rules: &DamageRules,
-    object: Option<&mut crate::passive_object::PassiveObject>,
+    mut object: Option<&mut crate::passive_object::PassiveObject>,
     enemy: bool,
 ) -> Result<CharacterHitResult> {
+    if let Some(o) = object.as_deref_mut() {
+        o.prepare_native_contact(target.runtime().hp.value, target.runtime().queue.object_flags);
+    }
     let identity = object.as_deref().map(|o| o.local_identity()).or_else(|| {
         attacker
             .as_deref()
@@ -187,7 +201,7 @@ fn receive_character_hit(
     if received && !pair.intercepted && let Some(object) = pair.object.as_deref_mut() {
         if !packet.stuck {
             let t=pair.target.runtime();
-            object.contact_effect(crate::combat::hit_receive::hit_contact(packet),t.position(),t.resources.now_ms)?;
+            object.contact_effect(crate::combat::hit_receive::hit_contact(packet),crate::passive_object::ContactTarget{position:t.position(),height:t.height,identity:t.network_identity},t.resources.now_ms)?;
             object.record_hit(packet.target);
             if object.definition.index==20026 && let Some(a)=pair.attacker.as_deref_mut() {
                 let height=t.resources.motions.current_frame().and_then(|f|
@@ -204,6 +218,7 @@ fn receive_character_hit(
             object.bind_vine(pair.target.runtime_mut())?;
         }
         object.complete_hit(packet.stuck, pair.stop_object)?;
+        if !packet.stuck { object.finish_native_contact(pair.target.runtime().queue.object_flags)?; }
         // 只交付行为明确选中的命中对象，不能把普通 OBJ 的空 AI 目标替换成受击者。
         let requests = object.take_hit_statuses();
         if !requests.is_empty() {
@@ -322,6 +337,7 @@ impl Pair<'_, '_> {
     }
     /// 目标主回调在所有前置通知后求值，不缓存入口前的防御、HP 或主体帧。
     fn target_hit(&mut self, stuck: bool, contact: CollisionBox) -> Result<()> {
+        if let Some(o)=self.object.as_deref(){self.target.passive_contact(o.definition.index);}
         let target = self.target.runtime();
         let direction = self.object.as_deref().map_or_else(
             || self.source().hit_direction_to(target),
@@ -422,8 +438,8 @@ impl Pair<'_, '_> {
         self.back_attack = back_attack;
         self.counter_attack = counter_attack;
         // 场地物件没有角色属性来源。绝不能用受击者自身的武器、强化和暴击再次放大伤害。
-        let field = self.object.as_deref().is_some_and(|o| o.device_attack())
-            && self.attacker.is_none() && self.target.runtime().regeneration_scene.pvp_elapsed_ms.is_some();
+        let field = self.object.as_deref().is_some_and(|o| o.device_attack() || crate::character::active_status::StatusAttack::native(o.definition.index as u16))
+            && self.attacker.is_none();
         if self.target.runtime().can_calculate_hit_damage() {
             let mut owner = if field { ActiveStatusSource::default() }
                 else { ActiveStatusSource::character(self.source())? };
@@ -452,7 +468,7 @@ impl Pair<'_, '_> {
                     attack: attack.clone(),
                     attacker: if field {
                         let o = self.object.as_deref().unwrap();
-                        AttackerDamageProperties::base(o.object_flags(), o.source_level as i8, [0;2], [0.;2])
+                        AttackerDamageProperties::base(o.object_flags(), o.source_level as i8, [0;2], [0.;2]).monster_projectile(o)
                     } else { AttackerDamageProperties::from_attack_source(source, self.object.as_deref())? },
                     defender: if field {
                         DefenderDamageProperties::initial_character(&target.attributes, target.queue.object_flags, target.level)?
@@ -597,6 +613,10 @@ impl HitReceiveEnvironment for Pair<'_, '_> {
         stuck: bool,
     ) -> Result<()> {
         self.callbacks.push(callback);
+        if matches!(callback,HitCallback::AttackerBefore|HitCallback::AttackerAfter)
+            && let Some(object)=self.object.as_deref_mut() {
+            object.contact_human_armor(self.target.runtime().queue.object_flags&0x111==0x111,callback==HitCallback::AttackerBefore);
+        }
         if callback == HitCallback::AttackerBefore && let Some(object) = self.object.as_deref_mut() {
             object.before_contact(|| {
                 self.attacker.as_deref_mut().map_or_else(
@@ -614,11 +634,16 @@ impl HitReceiveEnvironment for Pair<'_, '_> {
                     attacker.contact(self.target,*contact)?;
                 }
             }
+        } else if callback==HitCallback::TargetAfter {
+            finish_target_hit(self.target,stuck)?;
         } else {
             self.target.hit_notification(callback, stuck)?;
         }
         match callback {
-            HitCallback::Attacker => self.attacker_hit(stuck)?,
+            HitCallback::Attacker => {
+                if let Some(object)=self.object.as_deref_mut() {self.target.consume_passive_attack(object,self.attacker.as_deref().map(|a|a.runtime()))?;}
+                self.attacker_hit(stuck)?;
+            },
             HitCallback::Target => {
                 if let Some(source) = self.object.as_deref_mut()
                     && self.target.intercept_projectile(source, *contact)?
@@ -633,7 +658,6 @@ impl HitReceiveEnvironment for Pair<'_, '_> {
                     a.runtime_mut().pause_for_hit(ms)?;
                 }
             }
-            HitCallback::TargetAfter => self.target.runtime_mut().defense.super_armor = false,
             _ => {}
         }
         Ok(())

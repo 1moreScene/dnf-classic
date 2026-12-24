@@ -4,11 +4,16 @@ use dnf_protocol::peer::{ObjectDirection, StationaryObjectPacket, WarningData};
 
 /// 同版工厂分派，不按地图编号、脚本路径或显示名称猜测类型。
 pub fn field_object(index: u32) -> bool {
-    matches!(index, 269 | 1020 | 1008..=1014 | 48047 | 4650..=4652 | 4613)
+    matches!(index, 269 | 1020 | 1008..=1014 | 1056 | 48047 | 4650..=4652 | 4613)
         || index
             .checked_sub(2000)
             .and_then(fairy::Fairy::from_index)
             .is_some_and(|f| !f.deathmatch())
+}
+
+/// 60AD68 的 CNMagmaSwamp 继承 CNSwamp；海星残液在主体结束前也使用 632080。
+pub(crate) fn swamp_object(index: u32) -> bool {
+    matches!(index, 1008..=1013 | 1031 | 1056)
 }
 
 #[derive(Default)]
@@ -70,7 +75,7 @@ impl PassiveObject {
                 self.team = Some(100);
                 self.attach_slots(now, &[(2, 4), (3, 3)])?;
             }
-            1008..=1013 | 1031 => {
+            1008..=1013 | 1031 | 1056 => {
                 ensure!(data.len() >= 9, "missing swamp status");
                 self.team = Some(100);
                 self.start_object_loop("SWAMP_BUBBLE_LOOP");
@@ -238,7 +243,7 @@ impl PassiveObject {
         if self.kind() == Some(Breakable::WindShaker) {
             return self.wind_scan(now);
         }
-        if self.remote || matches!(self.definition.index, 1008..=1014) {
+        if self.remote || swamp_object(self.definition.index) || self.definition.index == 1014 {
             return Ok(());
         }
         if self.definition.index == 48047 {
@@ -484,14 +489,27 @@ impl FieldContact {
         active: bool,
         now: i32,
     ) {
+        self.scan_swamp_filtered(world, foot, active, now, |_| true);
+    }
+
+    /// 6322FC 经各池子的 +3CC 检查受体，不能对全场统一排除一个怪物类别。
+    pub(crate) fn scan_swamp_filtered(
+        &mut self,
+        world: &ObjectWorld,
+        foot: crate::world::CollisionFootprint,
+        active: bool,
+        now: i32,
+        admits: impl Fn(u32) -> bool,
+    ) {
         if !active || self.next_scan.is_none_or(|t| now.wrapping_sub(t) >= 0) {
             self.next_scan = Some(now.wrapping_add(50));
             let pool = world.instances.iter().find(|o| {
                 active
                     && foot.position[2] >= 0
                     && !o.dead
-                    && (matches!(o.definition.index, 1008..=1013)
-                        || (o.kind() == Some(Breakable::StarFishEggRequid) && !o.stage.damaged))
+                    && swamp_object(o.definition.index)
+                    && (o.definition.index != 1031 || !o.stage.damaged)
+                    && admits(o.definition.index)
                     && o.footprint().overlaps(&foot)
             });
             if pool.is_none() {

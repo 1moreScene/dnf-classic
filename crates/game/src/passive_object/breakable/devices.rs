@@ -48,8 +48,12 @@ fn aimed(
 }
 
 impl PassiveObject {
+    /// 4A8E70 对空来源爆炸仍查询创建控制端；角色所在席位不受房主判交限制。
+    pub fn controls_independent_attack(&self)->bool {self.independent &&!self.remote}
+    /// 空创建者身份在副本保留，收包端也可据此验证非房主发出的场地命中。
+    pub fn independent_attack(&self)->bool {self.independent}
     /// 4FC970 先筛活动对象、敌我及非战斗队伍，再沿场景的 X、Y 轴检查矩形。
-    pub(super) fn device_targets(
+    pub(in crate::passive_object) fn device_targets(
         &self,
         width: i32,
         depth: i32,
@@ -70,6 +74,7 @@ impl PassiveObject {
         args: &[i32],
         now: i32,
     ) -> Result<bool> {
+        if self.native_map_state(state, args, now)? { return Ok(true); }
         if self.mechanism_state(state, args, now)? {
             return Ok(true);
         }
@@ -157,7 +162,7 @@ impl PassiveObject {
     }
 
     /// 2A0 由控制方发送，副本只走状态消费者，不自行重复抽取。
-    pub(super) fn device_state(&mut self, state: u8, arguments: Vec<i32>, now: i32) -> Result<()> {
+    pub(in crate::passive_object) fn device_state(&mut self, state: u8, arguments: Vec<i32>, now: i32) -> Result<()> {
         self.receive_device_state(state, &arguments, now)?;
         if let Some([network_id, object_id]) = self.peer_id {
             self.messages.push(
@@ -353,7 +358,12 @@ impl PassiveObject {
         self.attack_enabled
             && !self.dead
             && self.attack.is_some()
-            && (self.definition.index == 1014
+            && (self.independent || self.definition.index == 1014
+                || matches!(self.definition.index, 866 | 881..=883 | 1063 | 344)
+                // 只接管 MAP 自身的命中触发器。角色或怪物创建的同类 ACT 仍走原攻击者的结算。
+                || (self.peer_id.is_some_and(|id| id[0] == dnf_protocol::peer::MAP_OBJECT_NETWORK)
+                    && self.definition.basic.attack_trigger(&self.definition.document)
+                    && !self.attack_box_slice().is_empty())
                 || matches!(
                     self.kind(),
                     Some(
@@ -364,9 +374,11 @@ impl PassiveObject {
                             | Breakable::Chandelier
                             | Breakable::ChandelierWithSwitch
                             | Breakable::ChandelierWithAction
-                            | Breakable::MinePressure
                     )
                 )
+                // 60DAB0 产生的地雷与直接布雷保留怪物来源，在怪物物件表判交。
+                // 只有无怪物攻击来源的机关地雷由房主在地图表判交。
+                || self.kind() == Some(Breakable::MinePressure) && self.inherited_attack.is_none()
                 || matches!(self.master, Some(Key::Passive(None, _)))
                     && matches!(
                         self.definition.index,
@@ -423,6 +435,7 @@ impl ObjectWorld {
     ) -> Result<()> {
         self.switch_chandeliers();
         for o in self.instances.iter_mut().filter(|o| !o.dead) {
+            o.advance_tripwire(now)?;
             o.advance_mechanism(now)?;
             match o.kind() {
                 Some(Breakable::StarfishEgg) => o.advance_egg(now)?,
@@ -446,6 +459,14 @@ impl ObjectWorld {
         seat: u8,
         actor: &mut ObjectWorld,
     ) -> Result<()> {
+        if actor.instances.iter().any(|o| o.local_identity() == p.identity) { return Ok(()); }
+        if actor.instances.iter_mut().any(|o|o.expect_falling_child(p)) {actor.collect_outputs();return Ok(());}
+        let mut tripwire=false;
+        for o in &mut self.instances {if o.expect_tripwire_child(p,o.last)? {tripwire=true;break;}}
+        if tripwire {
+            self.route_map_children(seat, actor);
+            return Ok(());
+        }
         if let Some(o) = self.instances.iter_mut().find(|o| {
             !o.dead
                 && o.remote

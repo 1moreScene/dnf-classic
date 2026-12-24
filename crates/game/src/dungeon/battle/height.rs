@@ -5,11 +5,12 @@ use super::{Animation, AnimationClip, Archive, Doc, Monster, MonsterResources};
 use crate::{numeric::truncate_i32, passive_object::visibility::BodySize};
 use anyhow::{Context, Result};
 use dnf_protocol::peer::SetStatePacket;
-use dnf_pvf::{action::ActionDocument, passive_object::relative};
+use dnf_pvf::{passive_object::relative};
 
 const MANIFESTS: &[&str] = &[
     "dungeon-maps-resources.json",
     "dungeon-entry-resources.json",
+    "dungeon-event-resources.json",
     "dungeon-monsters-resources.json",
     "dungeon-death-actions-resources.json",
     "town-area-resources.json",
@@ -18,11 +19,13 @@ const MANIFESTS: &[&str] = &[
     "item-summon-resources.json",
     "equipment-effect-resources.json",
     "dungeon-monster-height-resources.json",
+    "dungeon-monster-objects-resources.json",
     "dungeon-monster-sources-resources.json",
     "dungeon-devices-resources.json",
     "dungeon-sealed-resources.json",
     "dungeon-special-rooms-resources.json",
     "dungeon-vehicle-resources.json",
+    "dungeon-noirpera-apc-resources.json",
 ];
 
 pub(super) struct Body {
@@ -42,7 +45,7 @@ struct Guard {
 pub(super) struct GuardState {
     elapsed: i32,
     awake: bool,
-    stage: u8,
+    pub(super) stage: u8,
     hits: i32,
     pending: Vec<u8>,
 }
@@ -95,8 +98,9 @@ impl Body {
         path: &str,
         idle: &super::Motion,
         index: u16,
+        motion_scale: f32,
     ) -> Result<Self> {
-        let first = |ani: &str| resources.frames.first(pvf, MANIFESTS, ani);
+        let first = |ani: &str| resources.frames.first(pvf, MANIFESTS, ani, motion_scale);
         let bounds = first(&idle.body)?;
         let mut top = bounds.map_or(0, |b| b.top);
         if mob.resource(path, "[waiting motion]", 0)?.is_some()
@@ -105,7 +109,7 @@ impl Body {
                 "[waiting action]",
                 0,
             )?)
-            && let Some(ani) = ActionDocument::parse_for_playback(&pvf.read(&action)?)?
+            && let Some(ani) = crate::action::playback_document(&pvf.read(&action)?)?
                 .base_animation()
                 .filter(|v| !v.is_empty())
             && let Some(body) = first(&relative(&action, ani)?)?
@@ -229,6 +233,8 @@ impl Monster {
         state.hits = 0;
         state.elapsed = 0;
         state.awake = true;
+        let stage=state.stage;
+        self.set_knight_fire_stage(stage);
         true
     }
 

@@ -87,6 +87,7 @@ impl BodyEffects {
             let offset = armor.hit_offset.unwrap_or_default();
             let at = std::array::from_fn(|k| position[k].saturating_add(offset[k]));
             for layer in 0..self.layers {
+                if !scene.states[first+layer].visible {continue;}
                 let player = scene.players[first + layer]
                     .as_ref()
                     .context("missing armor layer")?;
@@ -270,6 +271,7 @@ pub(crate) struct ActorView {
     pub character: Character,
     pub(crate) balloon: crate::game_ui::MessageBalloon,
     appearances: BTreeMap<BodyMotion, AppearanceMotion>,
+    temporary_appearances:std::cell::RefCell<Option<(u64,BTreeMap<BodyMotion,AppearanceMotion>)>>,
 }
 impl ActorView {
     /// 双端离屏回放对照实际绘制角色与战斗执行器，避免只检查收包缓存。
@@ -299,6 +301,7 @@ impl ActorView {
             self.character = updated.character;
             self.career = updated.career;
             self.appearances = updated.appearances;
+            *self.temporary_appearances.borrow_mut()=None;
         }
         Ok(())
     }
@@ -317,8 +320,8 @@ impl ActorView {
     }
 
     /// 4C2A4A..4C2BB6 在投影后的角色中央绘制原图，只有第 1 帧受水平裁剪。
-    fn draw_casting_gauge(
-        &self,
+    pub(crate) fn draw_casting_gauge(
+        name:&str,
         scene: &mut Scene,
         assets: &mut Assets,
         [cx, cy]: [i32; 2],
@@ -337,10 +340,7 @@ impl ActorView {
             let id = layout::image(
                 scene,
                 assets,
-                &format!(
-                    "appearance-{}-{}-casting-{frame}",
-                    self.character.slot, self.character.name
-                ),
+                &format!("{name}-casting-{frame}"),
                 IMAGE,
                 frame,
                 position,
@@ -379,6 +379,10 @@ impl ActorView {
                 ActionMotion::DamageDown => "[down motion]",
                 ActionMotion::ThrowPrepare if key.index == 1 => "[throw motion 2-1]",
                 ActionMotion::ThrowRelease if key.index == 1 => "[throw motion 2-2]",
+                ActionMotion::ThrowPrepare if key.index == 2 => "[throw motion 3-1]",
+                ActionMotion::ThrowRelease if key.index == 2 => "[throw motion 3-2]",
+                ActionMotion::ThrowPrepare if key.index == 3 => "[throw motion 4-1]",
+                ActionMotion::ThrowRelease if key.index == 3 => "[throw motion 4-2]",
                 ActionMotion::ThrowPrepare => "[throw motion 1-1]",
                 ActionMotion::ThrowRelease => "[throw motion 1-2]",
                 ActionMotion::Extra => "[etc motion]",
@@ -386,7 +390,7 @@ impl ActorView {
             };
             appearances.insert(
                 key,
-                AppearanceMotion::load_at(
+                AppearanceMotion::load_runtime_at(
                     assets,
                     &character,
                     tag,
@@ -396,6 +400,9 @@ impl ActorView {
             );
         }
         for (&motion, appearance) in &appearances {
+            let weapon_clips=appearance.weapon_layers.iter().map(|&i|assets.game_animation(&appearance.layers[i]))
+                .collect::<Result<Vec<_>>>()?;
+            actor.runtime.resources.motions.install_weapon_bodies(motion,weapon_clips)?;
             if motion.action == ActionMotion::Extra && motion.index == 12 {
                 actor.install_driver_layers(appearance.weapon_layers.iter().zip(&appearance.weapon_priorities)
                     .map(|(&i,&priority)| {
@@ -449,6 +456,7 @@ impl ActorView {
             career: crate::appearance::career::Effects::load(assets, waiting.career)?,
             character,
             appearances,
+            temporary_appearances:Default::default(),
             balloon: Default::default(),
         })
     }
@@ -610,6 +618,25 @@ impl ActorView {
                 primary = Some(id);
             }
         }
+        // 6BE4F0 的前景纯色重绘仍使用同一 ANI、朝向、锚点和比例，不创建第二份命中对象。
+        if !ground && let Some(color) = object.native_overlay() && let Some(clock) = &object.animation {
+            let id = scene.add_control(Control::new(
+                format!("native-object-overlay-{}-{}",character.slot,object.id),[x,y],
+                Parameters::Animation {path:object.animation_path().to_owned()},
+            )?,assets)?;
+            scene.sync_game_animation(id,clock,!object.motion.right,object.body_scale())?;
+            scene.states[id.index()].animation_color = Some(color);
+            if object.particle.is_some() { scene.set_alpha(id,object.motion.opacity())?; }
+        }
+        if !ground {
+            object.draw_native_tail(actor.particles.quality,actor.runtime.resources.now_ms,|n,frame| {
+                let id=scene.add_control(Control::new(
+                    format!("native-tail-{}-{}-{n}",character.slot,object.id),world.screen_position(frame.position,layer),
+                    Parameters::Animation{path:frame.path.to_owned()},
+                )?,assets)?;
+                scene.sync_game_animation(id,&frame.animation,false,frame.scale)?;Ok(())
+            })?;
+        }
         let definition = &object.definition;
         if let Some(alpha) = world
             .object_scene
@@ -675,7 +702,14 @@ impl ActorView {
         local: bool,
     ) -> Result<crate::town::TownBody> {
         let character = &self.character;
-        let appearances = &self.appearances;
+        let temporary=&actor.runtime.resources.motions.temporary_equipment;
+        if self.temporary_appearances.borrow().as_ref().is_none_or(|(revision,_)|*revision!=temporary.revision()) {
+            let appearances=self.appearances.iter().map(|(&key,appearance)|
+                Ok((key,appearance.with_temporary_equipment(assets,temporary,key)?))).collect::<Result<_>>()?;
+            *self.temporary_appearances.borrow_mut()=Some((temporary.revision(),appearances));
+        }
+        let cache=self.temporary_appearances.borrow();
+        let appearances=&cache.as_ref().context("missing temporary equipment composition")?.1;
         let screen = world.screen_position(actor.runtime.position(), Layer::Normal);
         if let Some(layer) = &actor.effects.mono_layer {
             let alpha = layer.alpha(world.screen_position(layer.origin, Layer::Normal), actor.runtime.resources.now_ms);
@@ -704,7 +738,8 @@ impl ActorView {
             .context("actor appearance missing")?;
         // 880430、5BA150 定帧残影使用角色自身的装备动作和独立旋转，不占本体的控件索引。
         if actor.particles.quality >= 1 {
-            for (n, trail) in actor.effects.afterimages.iter().enumerate() {
+            for (n, trail) in actor.effects.afterimages.iter()
+                .chain(actor.effects.frame_afterimages.iter().flat_map(|f|f.visible(&actor.runtime))).enumerate() {
                 let Some(tint) = trail.color(actor.runtime.resources.now_ms) else {
                     continue;
                 };
@@ -730,7 +765,7 @@ impl ActorView {
                         at,
                         Parameters::Animation { path },
                     )?, assets)?;
-                    scene.sync_game_animation(id, &trail.clock, trail.mirrored, 1.)?;
+                    scene.sync_game_layer(id, &trail.clock, trail.mirrored, 1.)?;
                     scene.states[id.index()].animation_dodge = Some(tint);
                 }
             }
@@ -863,14 +898,20 @@ impl ActorView {
         let weapon_color = resources
             .enchantments
             .iter()
-            .find_map(|e| e.color(resources.now_ms));
+            .find_map(|e| e.color(resources.now_ms))
+            .map(|(mode,color)|(mode,color,true))
+            .or_else(||resources.weapon_colors.iter().find_map(|e|e.render(resources.now_ms,actor.weapon_sub_type())));
         for number in 0..appearance.layers.len() {
             let id = ControlId(first + number);
             let color = actor
                 .effects
                 .action_color
                 .and_then(|v| v.sample(actor.skill_environment.now_ms));
-            scene.sync_game_animation(id, clock, mirrored, color.map_or(1., |v| v.1))?;
+            if number==appearance.body_layer {
+                scene.sync_game_animation(id,clock,mirrored,color.map_or(1.,|v|v.1))?;
+            } else {
+                scene.sync_game_layer(id,clock,mirrored,color.map_or(1.,|v|v.1))?;
+            }
             if actor.runtime.skill_effects.priest_13 && appearance.weapon_layers.contains(&number) {
                 scene.set_visible(id, false)?;
             }
@@ -884,7 +925,9 @@ impl ActorView {
             let weapon = if color.is_none() && appearance.weapon_layers.contains(&number) {
                 weapon_color
             } else { None };
-            scene.states[id.index()].animation_overlay = weapon.or(actor.effects.body_overlay);
+            scene.states[id.index()].animation_overlay_monochrome=weapon.is_none_or(|(_,_,monochrome)|monochrome);
+            scene.states[id.index()].animation_overlay = weapon.map(|(mode,color,_)|(mode,color)).or(actor.effects.body_overlay)
+                .or_else(||(number==appearance.body_layer).then(||actor.fire_bomb.as_ref().and_then(|b|b.body_overlay())).flatten());
             if let Some(alpha) = actor.effects.equipment_alpha {
                 scene.set_alpha(id, alpha)?;
             } else if let Some(alpha) = actor.runtime.common_skills.protection_alpha() {
@@ -967,18 +1010,7 @@ impl ActorView {
             )
             .enumerate()
         {
-            let id = scene.add_control(
-                Control::new(
-                    format!("actor-effect-{}-{index}", character.slot),
-                    world.screen_position(effect.position, Layer::Normal),
-                    Parameters::Animation {
-                        path: effect.path.into(),
-                    },
-                )?,
-                assets,
-            )?;
-            scene.sync_game_animation(id, &effect.animation, !effect.right, effect.scale)?;
-            scene.states[id.index()].animation_alpha=effect.alpha;
+            world.draw_world_animation(scene,assets,effect,&format!("actor-effect-{}-{index}",character.slot))?;
         }
         self.draw_map_animations(scene, assets, world, actor)?;
         for (index, tail) in actor.effects.tails.iter().enumerate() {
@@ -1026,6 +1058,16 @@ impl ActorView {
                 effect,
             )?;
         }
+        if let Some(bomb)=&actor.fire_bomb {
+            for (index,effect) in bomb.visuals(actor.runtime.height,actor.runtime.resources.now_ms).iter().enumerate() {
+                let base=actor.runtime.position();
+                let position=std::array::from_fn(|i|base[i]+effect.offset[i]);
+                let id=scene.add_control(Control::new(format!("fire-bomb-{}-{index}",character.slot),world.screen_position(position,Layer::Normal),Parameters::Animation{path:effect.path.into()})?,assets)?;
+                scene.sync_game_animation(id,&effect.clock,false,1.)?;
+                scene.states[id.index()].animation_alpha=Some(effect.alpha);
+                if effect.dodge {scene.states[id.index()].animation_dodge=Some([255,255,255,effect.alpha]);}
+            }
+        }
         draw_attached(scene, assets, Some(first))?;
         // 77DF34 同一 ANI 按每个采样点各自的帧和缩放提交，镜像只影响横向坐标。
         for (n, sample) in actor.effects.repeated.iter().enumerate() {
@@ -1047,7 +1089,7 @@ impl ActorView {
             Some(now),
         )?;
         if let Some(width) = actor.runtime.casting_gauge_width() {
-            self.draw_casting_gauge(scene, assets, screen, actor.runtime.height, width)?;
+            Self::draw_casting_gauge(&format!("appearance-{}-{}",self.character.slot,self.character.name),scene, assets, screen, actor.runtime.height, width)?;
         }
         Ok(crate::town::TownBody {
             actor: character.slot,
@@ -1125,7 +1167,16 @@ impl Spectrum {
         let [cx, cy, cz] = self.position;
         let mut history = self.history.lock().expect("spectrum history");
         history.retain(|s| (0..=s.life).contains(&now.wrapping_sub(s.start)));
+        let number = scene.players[self.body]
+            .as_ref()
+            .context("missing body")?
+            .state
+            .frame;
         for old in history.iter() {
+            // 4C9B40先画旧记录，4C9D80随后采样。同一时刻重复绘制不能提前显示本轮刚存的当前帧；
+            // 同时刻的其它主体帧仍属于旧记录，保留其合法age0和原淡出公式。
+            if old.start==now && old.number==number
+                && self.layers.iter().any(|l|l.slot==old.slot && l.priority==old.priority) {continue;}
             let mut color = old.color;
             let elapsed = now.wrapping_sub(old.start);
             color[3] =
@@ -1140,11 +1191,6 @@ impl Spectrum {
                 Silhouette::Spectrum(color),
             )?;
         }
-        let number = scene.players[self.body]
-            .as_ref()
-            .context("missing body")?
-            .state
-            .frame;
         for &crate::appearance::SpectrumLayer {
             slot,
             priority,

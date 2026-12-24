@@ -19,6 +19,54 @@ pub struct BodyMotion {
     /// 原本表内段号，不能把技能编号或另一张 ATK 表的下标填入这里。
     pub index: usize,
 }
+
+#[cfg(test)]
+mod native_extent_tests {
+    use super::*;
+
+    /// 将原 CPU 夹具的帧框逐项装入正式动画结构，不由被测最大值反推期待数据。
+    fn clip(frames:&serde_json::Value)->AnimationClip {
+        AnimationClip {looping:false,frames:frames.as_array().unwrap().iter().map(|boxes|AnimationFrame {
+            delay_ms:10,loop_target:None,loop_repetitions:0,flag:None,shadow:None,sound:None,damage_type:None,
+            attack_boxes:boxes.as_array().unwrap().iter().map(|bounds|std::array::from_fn(|i|bounds[i].as_i64().unwrap() as i32)).collect(),
+            damage_boxes:Vec::new(),
+        }).collect()}
+    }
+
+    /// 原 24 组带超大非第五帧的记录，验证按武器层读取指定帧，空武器不误用主体范围。
+    #[test]
+    fn noirpera_mage_thrust_extent()->Result<()> {
+        let a=Archive::open(concat!(env!("CARGO_MANIFEST_DIR"),"/../../dnf-client/Script.pvf"),&dnf_pvf::KeyMaterial::default())?;
+        let document:serde_json::Value=serde_json::from_slice(&std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"),"/../../docs/pvf-script/evidence/noirpera-mage-native.json"))?)?;
+        let mut motions=CharacterMotionPlayer::load(&a,"character/mage/mage.chr",0)?;
+        motions.load_extra(&a,1,0)?;motions.load_extra(&a,29,0)?;
+        for row in document["thrust_extent"].as_array().unwrap() {
+            let key=BodyMotion {action:ActionMotion::Extra,index:if row["powder"].as_bool().unwrap(){29}else{1}};
+            motions.bodies.get_mut(&key).unwrap().animation.clip=Arc::new(clip(&row["body"]));
+            motions.weapon_bodies.clear();
+            if row["weapon"].as_bool().unwrap() {
+                motions.install_weapon_bodies(key,row["weapons"].as_array().unwrap().iter().map(|v|Arc::new(clip(v))).collect())?;
+            }
+            assert_eq!(motions.weapon_attack_extent(key,5,true),row["maximum"].as_i64().unwrap() as i32,"{row}");
+        }
+        Ok(())
+    }
+}
+impl BodyMotion {
+    /// CHR 与 LAY 使用同一个动作标签和表内下标，所有投掷组保留各自声明。
+    pub fn declaration(self)->(&'static str,Option<usize>) {
+        use ActionMotion::*;
+        let tag=match self.action {
+            Waiting=>"[waiting motion]",Rest=>"[rest motion]",Moving=>"[move motion]",GetItem=>"[getitem motion]",
+            Buff=>"[buff motion]",Sitting=>"[sit motion]",Jump=>"[jump motion]",JumpAttack=>"[jumpattack motion]",
+            Dash=>"[dash motion]",DashAttack=>"[dashattack motion]",NormalAttack=>"[attack motion]",
+            Damage1=>"[damage motion 1]",Damage2=>"[damage motion 2]",DamageDown=>"[down motion]",Overturn=>"[overturn motion]",
+            Extra=>"[etc motion]",ThrowPrepare=>match self.index {1=>"[throw motion 2-1]",2=>"[throw motion 3-1]",3=>"[throw motion 4-1]",_=>"[throw motion 1-1]"},
+            ThrowRelease=>match self.index {1=>"[throw motion 2-2]",2=>"[throw motion 3-2]",3=>"[throw motion 4-2]",_=>"[throw motion 1-2]"},
+        };
+        (tag,matches!(self.action,NormalAttack|Extra).then_some(self.index))
+    }
+}
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum AttackSelection {
     Normal(usize),
@@ -41,8 +89,11 @@ pub struct CharacterMotionPlayer {
     /// 原 +49E/+4A0，运行时覆盖不修改帧声明，也不属于一次性防御响应。
     damage_type_override: Option<i16>,
     pub(super) equipment_super_armor: Option<i32>,
+    appendage_armor_scale: f32,
     attack_resources: BTreeMap<AttackSelection, AttackInfo>,
     additional_bodies: BTreeMap<BodyMotion, Vec<Arc<AnimationClip>>>,
+    weapon_bodies: BTreeMap<BodyMotion, Vec<Arc<AnimationClip>>>,
+    pub temporary_equipment:super::temporary_equipment::TemporaryEquipment,
     pub attack: AttackInfo,
     pub hit_history: HitHistory,
     pub(crate) sounds: Vec<String>,
@@ -102,8 +153,11 @@ impl CharacterMotionPlayer {
             selected: None,
             damage_type_override: None,
             equipment_super_armor: None,
+            appendage_armor_scale: 0.,
             attack_resources: BTreeMap::new(),
             additional_bodies: BTreeMap::new(),
+            weapon_bodies: BTreeMap::new(),
+            temporary_equipment:Default::default(),
             attack: AttackInfo::default(),
             hit_history: HitHistory::default(),
             sounds: Vec::new(),
@@ -226,6 +280,10 @@ impl CharacterMotionPlayer {
         self.selected
             .and_then(|key| self.bodies.get_mut(&key).map(|body| &mut body.animation))
     }
+    /// 843F07、8440C7 在受体当前 ANI 上撤销或恢复阴影。
+    pub(crate) fn set_shadow(&mut self, visible: bool) {
+        if let Some(a) = self.current_mut() { a.shadow_override = Some(visible); }
+    }
     /// 推进当前主体，返回实际进入帧，供声音与帧参数消费者接入。
     pub fn advance(&mut self, now_ms: i32) -> Result<Vec<usize>> {
         self.enter_frames(|animation| animation.advance(now_ms))
@@ -320,6 +378,14 @@ impl CharacterMotionPlayer {
         }
         Ok(())
     }
+    /// 5BB804..5BB84D 的 +21D4 来自各个 CNSuperArmor 更新，绘制器只使用大于一的部分。
+    pub(crate) fn set_appendage_armor_scale(&mut self, scale: f32) {
+        self.appendage_armor_scale = scale;
+    }
+    /// 4BC546 读取最后一个附加对象写回的缩放，不按一个最长来源重建起始时刻。
+    pub(super) fn appendage_armor_scale(&self) -> f32 {
+        (self.appendage_armor_scale - 1.).max(0.)
+    }
     /// 4F8D60 关闭已启用的覆盖时按当前已用时间重新定位，不重复投递帧声音。
     pub fn set_damage_type_override(&mut self, kind: Option<i16>, now_ms: i32) -> Result<()> {
         if self.damage_type_override.is_some()
@@ -341,31 +407,40 @@ impl CharacterMotionPlayer {
         }
         Ok(())
     }
-    /// 原 4BF5E0/4DBD90 装入装备附加主体；当前消费者要求与绘制已验证的同帧时间轴一致。
+    /// 4C78B0/4DBD90 保留附层帧数，复制两套都有的帧延迟；帧号由主体选择。
     pub fn install_additional_bodies(
         &mut self,
         motion: BodyMotion,
-        clips: Vec<Arc<AnimationClip>>,
+        mut clips: Vec<Arc<AnimationClip>>,
     ) -> Result<()> {
         let body = self
             .bodies
             .get(&motion)
             .context("additional body owner missing")?;
-        for clip in &clips {
-            anyhow::ensure!(
-                clip.frames.len() == body.animation.clip.frames.len(),
-                "additional body frame count requires independent animation lifecycle"
-            );
-            anyhow::ensure!(
-                clip.frames
-                    .iter()
-                    .zip(&body.animation.clip.frames)
-                    .all(|(a, b)| a.delay_ms == b.delay_ms),
-                "additional body timing differs from owner"
-            );
+        for clip in &mut clips {
+            Arc::make_mut(clip).copy_frame_delays_from(&body.animation.clip);
         }
         self.additional_bodies.insert(motion, clips);
         Ok(())
+    }
+    /// 46EDF0、5B6640 的武器动画集合独立保留，供全帧尺寸和只对武器生效的附加状态读取。
+    pub fn install_weapon_bodies(&mut self,motion:BodyMotion,mut clips:Vec<Arc<AnimationClip>>)->Result<()> {
+        let body=self.bodies.get(&motion).context("weapon body owner missing")?;
+        for clip in &mut clips {
+            Arc::make_mut(clip).copy_frame_delays_from(&body.animation.clip);
+        }
+        self.weapon_bodies.insert(motion,clips);
+        Ok(())
+    }
+    /// 744DA7→46EDF0 遍历武器层，45E2F0 取同号动作，AD8030 按指定帧号读取攻击框。
+    pub(crate) fn weapon_attack_extent(&self,motion:BodyMotion,frame:usize,include_body:bool)->i32 {
+        let Some(weapons)=self.weapon_bodies.get(&motion) else {return 0};
+        let mut maximum=0;
+        for clip in weapons {if let Some(frame)=clip.frames.get(frame) {for b in &frame.attack_boxes {maximum=maximum.max(b[0].saturating_add(b[3]));}}}
+        if include_body && let Some(body)=self.bodies.get(&motion) {
+            if let Some(frame)=body.animation.clip.frames.get(frame) {for b in &frame.attack_boxes {maximum=maximum.max(b[0].saturating_add(b[3]));}}
+        }
+        maximum
     }
     /// 原 4BDEA0 先检查当前主体，再检查其附加 ANI；所有框使用绘制器正在使用的同一帧号。
     pub fn current_attack_boxes(&self) -> Vec<[i32; 6]> {
@@ -376,10 +451,13 @@ impl CharacterMotionPlayer {
             return Vec::new();
         };
         let mut boxes = clock.clip.frames[frame].attack_boxes.clone();
-        if let Some(clips) = self.additional_bodies.get(&key) {
+        if let Some(clips) = self.additional_bodies.get(&key).or_else(||self.weapon_bodies.get(&key)) {
             for clip in clips {
-                boxes.extend_from_slice(&clip.frames[frame].attack_boxes);
+                if let Some(frame)=clip.frames.get(frame) {boxes.extend_from_slice(&frame.attack_boxes);}
             }
+        }
+        for (_,_,_,_,clip) in self.temporary_equipment.layers(key) {
+            if let Some(frame)=clip.frames.get(frame) {boxes.extend_from_slice(&frame.attack_boxes);}
         }
         boxes
     }
@@ -416,4 +494,91 @@ impl CharacterMotionPlayer {
         self.attack = attack.cloned().unwrap_or_default();
         self.hit_history.reset_for_attack();
     }
+}
+
+/// 原4DBD90的较短帧数复制与AD8030越界空层，均经过公共片段和实际角色碰撞消费者。
+#[cfg(test)]
+#[test]
+fn noirpera_fighter_equipment_layer_pairing() -> Result<()> {
+    use crate::{animation::AnimationClip,character::{StateRequest,state::CharacterState},jobs::player::PlayerCharacter};
+    use std::sync::Arc;
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let pvf = Archive::open(
+        root.join("dnf-client/Script.pvf"),
+        &dnf_pvf::KeyMaterial::default(),
+    )?;
+    let evidence: serde_json::Value = serde_json::from_slice(&std::fs::read(
+        root.join("docs/pvf-script/evidence/fighter-temporary-equipment.json"),
+    )?)?;
+    let mut actor = PlayerCharacter::load_job(&pvf, 1, [0.; 3], 0, 0, 60, 2)?;
+    actor.install_skills(&pvf, &[[80, 20]])?;
+    actor.receive_state(&StateRequest {
+        state: CharacterState::JobSpecific(51),
+        arguments: vec![],
+        priority: 1,
+        sent: false,
+    })?;
+    let prototype = actor
+        .runtime
+        .resources
+        .motions
+        .current()
+        .unwrap()
+        .1
+        .clip
+        .frames[0]
+        .clone();
+    let key = actor.runtime.resources.motions.current().unwrap().0;
+    for row in evidence["paired_delays"]
+        .as_array()
+        .context("missing original paired delays")?
+    {
+        let a = row["main_count"].as_u64().unwrap() as usize;
+        let b = row["layer_count"].as_u64().unwrap() as usize;
+        let mut main = AnimationClip {
+            frames: vec![prototype.clone(); a],
+            looping: false,
+        };
+        let mut layer = AnimationClip {
+            frames: vec![prototype.clone(); b],
+            looping: false,
+        };
+        for (i, f) in main.frames.iter_mut().enumerate() {
+            f.delay_ms = 80 + i as i32 * 10;
+            f.attack_boxes.clear();
+        }
+        for (i, f) in layer.frames.iter_mut().enumerate() {
+            f.delay_ms = 20 + i as i32;
+            f.attack_boxes = vec![[99, 0, 0, 1, 1, 1]];
+        }
+        let mut paired = layer.clone();
+        paired.copy_frame_delays_from(&main);
+        assert_eq!(
+            paired.frames.iter().map(|f| f.delay_ms).collect::<Vec<_>>(),
+            row["delays"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|v| v.as_i64().unwrap() as i32)
+                .collect::<Vec<_>>()
+        );
+        if a == 0 {
+            continue;
+        }
+        actor.runtime.resources.motions.current_mut().unwrap().clip = Arc::new(main);
+        actor
+            .runtime
+            .resources
+            .motions
+            .install_additional_bodies(key, vec![Arc::new(layer)])?;
+        for frame in 0..a {
+            actor.runtime.resources.motions.current_mut().unwrap().frame = Some(frame);
+            assert_eq!(
+                actor.runtime.resources.motions.current_attack_boxes().len(),
+                usize::from(frame < b),
+                "{row} frame {frame}"
+            );
+        }
+    }
+    Ok(())
 }

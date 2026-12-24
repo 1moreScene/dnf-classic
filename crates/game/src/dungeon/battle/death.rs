@@ -34,6 +34,12 @@ pub(super) fn duration(hp: i32, uid: u16) -> i32 {
 }
 
 impl Death {
+    /// 50B870 的频道外 +170 已完成注销，不进入倒地 ANI；保留 +168 的一次领取位。
+    pub(super) fn retired(m:&Monster,now:i32)->Self {
+        Self {at:now,origin:m.position(),right:m.right,duration:0,action:0,
+            finished:true,removed:false,last_started:true}
+    }
+
     /// 50F5D3 取最大生命乘网络实例号作为显式种子，92B830 取余后由 BC7400 插值。
     pub(super) fn new(m: &Monster, now: i32) -> Self {
         let duration = duration(m.max_hp(), m.identity()[1]);
@@ -77,14 +83,14 @@ impl Death {
 impl Battle {
     /// 51F313 → 504B7A…504CDD。在登记新怪时检查生命，不依赖控制权分配和 127 清场时序。
     pub(super) fn check_spawn_after_boss(&self, monster: &mut Monster) -> Result<()> {
-        if !self.boss_room || monster.team() == 0 || monster.info.role() == 3 {
+        if !self.boss_room || monster.team() == 0 || crate::combat::is_boss(monster.info.monster_type) {
             return Ok(());
         }
         // +400 查死亡标志。领主仍在淡出或等待频道 38 时已经不再保护新怪。
         if self.monsters.iter().any(|m| {
-            m.info.role() == 3 && m.hp > 0 && m.death.is_none() && !m.acknowledged
+            crate::combat::is_boss(m.info.monster_type) && m.hp > 0 && m.death.is_none() && !m.acknowledged
         }) || self.apcs.iter().any(|a| {
-            a.info.role() == 3 && !a.player.runtime.hp.dead && !a.acknowledged
+            crate::combat::is_boss(a.info.monster_type) && !a.player.runtime.hp.dead && !a.acknowledged
         }) {
             return Ok(());
         }
@@ -96,6 +102,12 @@ impl Battle {
             if team == Some(0) {
                 return Ok(());
             }
+        }
+        if monster.master() == Some(self.roster.local) {
+            let hp = monster.requested_hp(0, monster.last.unwrap_or(monster.created))?;
+            if hp > 0 {monster.hp=hp; return Ok(())}
+        } else if !monster.resurrected && monster.data.resurrection_blast.is_some() {
+            return Ok(());
         }
         monster.die()?;
         // +410 的第二项是本机角色。只有地图登记行由实际控制者提交 42。
@@ -126,12 +138,12 @@ impl Battle {
             self.monsters
                 .iter()
                 .any(|m| m.map_boss() && m.info.monster_unique_id == uid)
-                ||self.apcs.iter().any(|a|a.hostile()&&a.info.monster_type==8 && a.info.monster_unique_id==uid),
+                ||self.apcs.iter().any(|a|a.hostile()&&crate::combat::is_boss(a.info.monster_type) && a.info.monster_unique_id==uid),
             "unknown boss check"
         );
         if last {
             for a in &mut self.apcs{
-                if a.hostile()&&a.info.monster_type!=8&&a.player.runtime.controlling&&!a.acknowledged&&!a.player.runtime.hp.dead{
+                if a.hostile()&&!crate::combat::is_boss(a.info.monster_type)&&a.player.runtime.controlling&&!a.acknowledged&&!a.player.runtime.hp.dead{
                     a.player.runtime.assign_hp(0,true);
                     a.killer=Some(u16::MAX);
                 }
@@ -155,9 +167,21 @@ impl Battle {
 }
 
 impl Monster {
+    /// 原频道外立即移除不生成死亡动作、死亡特效或末动作，独立发射物继续由原世界推进。
+    pub(super) fn retire_immediately(&mut self,now:i32)->Result<()> {
+        ensure!(!self.is_map_monster(),"immediate removal requires a non-channel monster");
+        if self.acknowledged {return Ok(())}
+        self.death=Some(Death::retired(self,now));
+        self.hp=0;self.acknowledged=true;self.consumed=true;self.killer=None;
+        self.act_movement=None;self.last=Some(now);
+        Ok(())
+    }
+
     /// 51D2E8 先标记，51D46B 再查控制权。交接期间收到的清场在首次接管时执行。
     pub(super) fn finish_boss_sweep(&mut self) -> Result<()> {
         if self.control.pending_sweep && self.hp > 0 && !self.acknowledged {
+            let hp = self.requested_hp(0, self.last.unwrap_or(self.created))?;
+            if hp > 0 {self.hp=hp; self.control.pending_sweep=false; return Ok(())}
             self.die()?;
             // 只有地图登记对象上报频道 42，召唤物仍由 finish_summons 发 17。
             if self.is_map_monster() {
@@ -170,7 +194,7 @@ impl Monster {
 
     /// 当前普通 MAP 的领主判断与房间生成、频道登记共用类型三。
     pub fn map_boss(&self) -> bool {
-        self.is_map_monster() && self.hostile && self.info.monster_type == 3
+        self.is_map_monster() && self.hostile && crate::combat::is_boss(self.info.monster_type)
     }
 
     /// 4C3EB0 在死亡开始时发起检查，不等 50E979 淡出结束。
@@ -208,7 +232,9 @@ impl Monster {
             return false;
         }
         let Some(death) = &mut self.death else { return false };
-        death.finished && !std::mem::replace(&mut death.removed, true)
+        let removed=death.finished && !std::mem::replace(&mut death.removed, true);
+        if removed {self.doll_removed();}
+        removed
     }
 
     /// 50F61D 参数零跳过效果。状态 13 的主动注销独立于普通击杀。
@@ -221,7 +247,7 @@ impl Monster {
         match &self.death {
             Some(d) if d.finished => 0,
             Some(d) => d.alpha(self.last.unwrap_or(d.at)),
-            None => u8::MAX,
+            None => self.camouflage_alpha(),
         }
     }
 }

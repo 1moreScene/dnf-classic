@@ -10,12 +10,15 @@ use dnf_protocol::peer::{
 /// 16 到达时短动画可能已结束。仅保留创建时按 ACT 解析的召唤资料，用完即撤销。
 pub(super) struct Source {
     controller: u16,
+    parent:Option<crate::action::Key>,
     packet: SummonPacket,
     waiting_for_behavior: bool,
+    native_position: bool,
+    fixed_position_axes:[bool;3],
 }
 
 /// AEBD44…AEC1B1 的无召唤阵分支。被动对象直接读声明等级，使用七字节 ACT 参数。
-fn packet(source: Identity, s: &SpawnSummon) -> Result<SummonPacket> {
+pub(super) fn packet(source: Identity, s: &SpawnSummon) -> Result<SummonPacket> {
     SummonActorPacket {
         source,
         identity: [u16::MAX; 2],
@@ -36,6 +39,16 @@ fn packet(source: Identity, s: &SpawnSummon) -> Result<SummonPacket> {
 }
 
 impl Source {
+    /// 4FAB70 的原生 OBJ 直接召唤没有 ACT；静态字段沿原类声明，位置由发包时的物件提供。
+    pub(super) fn native(controller: u16, packet: SummonPacket) -> Self {
+        Self { controller, parent:None,packet, waiting_for_behavior: false, native_position: true,fixed_position_axes:[false;3] }
+    }
+
+    /// 原生来源由 OBJ 的实例持有，不能在同一次 16 之后重新激活。
+    pub(super) fn is_native(&self) -> bool { self.native_position }
+    /// 末动作仍持有直接创建者的完整对象域，不能从21h网络域猜测它属于地图机关。
+    pub(super) fn parent(&self)->Option<crate::action::Key> {self.parent}
+
     /// 只登记当前实例实际声明的固定召唤。登记本身不触发行为，也不推进战斗随机序列。
     pub(super) fn load(
         controller: u16,
@@ -60,8 +73,11 @@ impl Source {
             {
                 return Ok(Some(Self {
                     controller,
+                    parent:me.master,
                     packet: packet(id, &spec)?,
                     waiting_for_behavior: program.external_only(),
+                    native_position: false,
+                    fixed_position_axes:s.fixed_position_axes(),
                 }));
             }
         }
@@ -85,6 +101,11 @@ impl Source {
         }
         let mut expected = self.packet.clone();
         expected.monsters[0].identity = p.monsters[0].identity;
+        for axis in 0..3 {
+            if !self.fixed_position_axes[axis] {
+                expected.monsters[0].position[axis]=p.monsters[0].position[axis];
+            }
+        }
         *p == expected
     }
 }
@@ -167,6 +188,37 @@ impl Monster {
 }
 
 impl Battle {
+    /// 按原生物件的原类声明保留直接来源，控制者由该物件原 15 的席位域确定。
+    pub(super) fn register_native_summoner(&mut self, sender: u16, source: Identity) -> Result<()> {
+        if self.summons.last_sources.contains_key(&source) { return Ok(()); }
+        let Some(seat)=self.roster.members.iter().position(|id| *id==Some(sender)) else { return Ok(()); };
+        if source[0]!=passive_network(seat as u8) { return Ok(()); }
+        for m in &self.monsters {
+            if let Some(packet)=m.objects.native_summoner(source)? {
+                let mut declaration=Source::native(sender,packet);
+                // 6C2370 取静止生成器的实际位置。移动中的原生召唤物仍按收到的坐标创建。
+                if m.objects.stationary_summoner(source) {declaration.fixed_position_axes=[true;3];}
+                self.summons.last_sources.insert(source,declaration);
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    /// 独立物件先排入一次原 16，再由同一怪物工厂、继承规则和频道外生命周期装配。
+    pub(super) fn resolve_native_object_summons(&mut self,pvf:&Archive,map:&CNRDMap,
+        player:&mut PlayerCharacter,now:i32)->Result<()> {
+        let local=self.local_actor();
+        let requests=self.monsters.iter_mut().flat_map(|m|m.objects.take_native_summons()).collect::<Vec<_>>();
+        for packet in requests {
+            self.register_native_summoner(local,packet.source)?;
+            if self.summons.last_sources.contains_key(&packet.source) {
+                self.summon(pvf,map,player,packet,now)?;
+            }
+        }
+        Ok(())
+    }
+
     /// 944CEE 的独立静止物件直接入来源的物件场景。攻击控制权与父怪物的死亡确认分开。
     fn install_last_child(
         &mut self,
@@ -324,7 +376,7 @@ impl Battle {
 
     /// 普通 33 可晚于可靠 17、16。独立动作复用地图行号，交付过的行为不能再进入角色召唤队列。
     pub fn receive_map_behavior(
-        &self,
+        &mut self,
         world: &mut ObjectWorld,
         p: &dnf_protocol::peer::BehaviorPacket,
         now: i32,
@@ -333,12 +385,31 @@ impl Battle {
             return Ok(false);
         };
         // 末动作复用的编号可能已过期。仍在场的自定义动作还要处理后续帧的子物件。
-        if self.summons.delivered_map_actions.contains(&p.source)
+        if self.summons.delivered_actions.contains(&p.source)
             && (o.custom_program().is_none() || o.action_pair()? != p.action)
         {
             return Ok(false);
         }
+        // AED095、AFD461 由接收者控制端发 FFFF 行为。保留已验证的声明供后续 16 校验，
+        // 不能让远端重放的召唤指令在队员召唤表中创建第二份怪物。
+        let external = p.trigger == u16::MAX && o.action_pair()? == [0, 0]
+            && o.definition.basic_program().is_some_and(|a| a.external_only());
+        let source = if external {
+            Source::load(self.host_actor(), o.candidate(), &o.definition)?
+        } else { None };
+        let start = world.directed.len();
         world.receive_behavior(p, now)?;
+        if let Some(mut source) = source {
+            for (origin, target, command) in &world.directed[start..] {
+                if origin.network == Some(p.source) && target.network == origin.network
+                    && let Command::SpawnSummon(s) = command
+                {
+                    source.triggered(s)?;
+                    self.summons.last_sources.insert(p.source, source);
+                    break;
+                }
+            }
+        }
         Ok(true)
     }
 
@@ -352,11 +423,26 @@ impl Battle {
         now: i32,
     ) -> Result<()> {
         self.register_map_actions(world)?;
+        // AFE35E 的被动对象选择包含 MAP 行。先复核当房来源和行为，再让对象自身排队，
+        // 保留 FFFF 行为及其后 17、16 的先后次序。APC 仍交给公共 APC 召唤入口。
+        for (id, cmd) in std::mem::take(&mut self.summons.map_behaviors) {
+            if self.local_actor() != self.host_actor() || self.summons.delivered_actions.contains(&id) {
+                continue;
+            }
+            let Some(obj) = world.instances.iter().find(|o| !o.dead && o.peer_id == Some(id)) else { continue };
+            let me = obj.candidate();
+            if obj.action_pair()? == [0, 0] && obj.definition.basic_program().is_some_and(|a| a.external_only())
+                && let Some(source) = Source::load(self.host_actor(), me, &obj.definition)?
+            {
+                self.summons.last_sources.insert(id, source);
+            }
+            world.apply_to_object(me.key, cmd, now)?;
+        }
         // 可靠 16 可能先于普通 33 送达，不能把同一次孵化再交给角色召唤队列。
         world.directed.retain(|(origin, target, cmd)| {
             !matches!(cmd, Command::SpawnSummon(_))
                 || origin.network != target.network
-                || !origin.network.is_some_and(|id| self.summons.delivered_map_actions.contains(&id))
+                || !origin.network.is_some_and(|id| self.summons.delivered_actions.contains(&id))
         });
         for (origin, target, cmd) in &world.directed {
             if matches!(cmd, Command::SpawnSummon(_))
@@ -377,7 +463,7 @@ impl Battle {
 
     /// 只在当前动作实际发出召唤或收到对应 16 时查找来源，保留原地图行号。
     pub(super) fn register_map_custom(&mut self, world: &ObjectWorld, id: Identity) -> Result<()> {
-        if !self.summons.delivered_map_actions.contains(&id)
+        if !self.summons.delivered_actions.contains(&id)
             && !self.summons.last_sources.contains_key(&id)
             && let Some(o) = world.instances.iter().find(|o| o.peer_id == Some(id) && !o.dead)
             && let Some(program) = o.custom_program()
@@ -397,7 +483,7 @@ impl Battle {
             if let Some(source) = Source::load(self.host_actor(), me, &def)?
                 && !self
                     .summons
-                    .delivered_map_actions
+                    .delivered_actions
                     .contains(&source.packet.source)
             {
                 self.summons
@@ -411,7 +497,7 @@ impl Battle {
 
 impl summon::Registry {
     /// 普通 ACT 召唤继续交给角色系统，末动作生成的物件按实际身份消费一次。
-    fn take_last_requests(
+    pub(super) fn take_last_requests(
         &mut self,
         world: &mut ObjectWorld,
         local: u16,

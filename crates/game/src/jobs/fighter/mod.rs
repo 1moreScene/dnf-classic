@@ -9,8 +9,10 @@ use anyhow::Result;
 pub enum FighterState {
     LiftUpper,
     SingleKick,
+    DashPunch,
+    WhirlwindKick,
 }
-super::basic::job_state!(FighterState, LiftUpper, 30, SingleKick, 48);
+super::basic::job_state!(FighterState, LiftUpper, 30, SingleKick, 48, DashPunch, 51, WhirlwindKick, 34);
 pub(super) const TABLE: ActionTable = ActionTable {
     jump: JumpFrames {
         start: 1,
@@ -36,7 +38,29 @@ pub(super) const TABLE: ActionTable = ActionTable {
 };
 pub(super) const SINGLE_KICK: i32 = 46;
 // 6D8B80 的 DCEC58 表中，前踢对应强制技能 47。
-initial_job!(CNFighter, FighterState, [SINGLE_KICK, 47]);
+initial_job!(CNFighter, FighterState, [SINGLE_KICK, 47], [80, 93], [58, 59], availability);
+/// 6DC730 在站立、奔跑打开强拳和霸体；二者没有强制技能配对，不借普攻取消位开放。
+fn availability(state:&crate::character::skill_availability::SkillAvailabilityState,
+    access:&mut impl crate::character::skill_availability::SkillAvailabilityAccess)->Result<()> {
+    if matches!(state.state,CharacterState::Standing|CharacterState::Running) {
+        access.set_optional_skill_enabled(buff::STRONG_FIST,true)?;
+        access.set_optional_skill_enabled(buff::SUPER_ARMOR,true)?;
+    }
+    // 6DC730 的状态六只在空中阶段打开旋风腿，状态三十四单独打开原跳跃指令。
+    if state.state==CharacterState::Jump && state.jump_phase==crate::character::state::JumpPhase::Airborne {
+        access.set_optional_skill_enabled(58,true)?;
+    }
+    if state.state.job::<FighterState>()==Some(FighterState::WhirlwindKick) {
+        access.set_basic_enabled(crate::character::skill_availability::BasicCommand::Jump,true)?;
+    }
+    Ok(())
+}
+mod actions;
+mod whirl;
+#[cfg(test)]
+mod ai_tests;
+pub(super) mod buff;
+pub(super) use actions::Fighter;
 
 /// 原职业入口的技能下标、参数与 CHR 资源索引。
 pub(super) fn launch() -> Launch {

@@ -5,6 +5,12 @@ use serde::{Deserialize, Serialize};
 
 mod monster_ai;
 pub use monster_ai::{MonsterAICondition, MONSTER_AI_CONDITION};
+mod monster_armor;
+pub use monster_armor::{MonsterArmorPacket, MONSTER_ARMOR};
+mod monster_target;
+pub use monster_target::{MonsterTargetPacket, MONSTER_TARGET};
+mod monster_message;
+pub use monster_message::*;
 mod combat;
 pub use combat::*;
 mod summon;

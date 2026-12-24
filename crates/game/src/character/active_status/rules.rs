@@ -299,6 +299,10 @@ impl ActiveStatus {
             chance = scaled(t, delta, chance);
             chance = (f64::from(chance) + f64::from(intelligence) * f64::from(0.01_f32)) as f32;
         }
+        Self::after_resistance(chance, resistance)
+    }
+    /// 4BD1F0 的 +544 接口也可直接调用，调用者已提供最终基础概率。
+    pub(crate) fn after_resistance(chance:f32, resistance:i32) -> f64 {
         let reduced = (f64::from(chance) * (100. - f64::from(resistance))) as f32;
         f64::from(reduced / 100.)
     }

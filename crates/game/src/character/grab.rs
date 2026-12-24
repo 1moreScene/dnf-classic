@@ -14,6 +14,10 @@ pub struct Suspension {
     pub(crate) position: [i32; 3],
     pub(crate) facing: MovementDirection,
     pub(crate) impulse: [i32; 2],
+    /// +494 控制是否接受挣脱输入。普通悬空拘束不消耗按键。
+    pub(crate) shakeable: bool,
+    /// 7F12C0 优先恢复原点，堵塞时从附着者的当前位置搜索。
+    pub(crate) attached_at: Option<[i32; 3]>,
 }
 
 impl Suspension {
@@ -24,7 +28,17 @@ impl Suspension {
         foot: crate::world::CollisionFootprint,
         floating_height: i32,
     ) -> ([i32; 3], [i32; 5]) {
-        let position = map.release_position(foot, floating_height, self.origin, 200);
+        let position = if let Some([x,y,_]) = self.attached_at {
+            let [ox,oy,z] = self.origin;
+            let valid = |a,b| map.can_place_character(
+                &crate::world::CollisionFootprint { position:[a,b,0], ..foot }, floating_height, &[]);
+            if valid(ox,oy) {self.origin} else {
+                let [a,b] = crate::world::CNRDMap::find_position([x,y],300,valid).unwrap_or([x,y]);
+                [a,b,z]
+            }
+        } else {
+            map.release_position(foot, floating_height, self.origin, 200)
+        };
         let [push, lift] = self.impulse;
         let phase = if position[2] <= 0 && lift <= 0 { 2 } else { 0 };
         (position, [MovementDirection::Stopped as i32, phase, 1, push, lift])
@@ -129,6 +143,18 @@ impl Grab {
             .character
             .finish_common_entry(&mut target.action, CharacterState::Down, res)
     }
+    /// AEB4D0 仅在状态九切换主体，依次尝试翻转、两种受击与倒地。
+    pub fn overturn(target:&mut CharacterRuntime)->Result<()>{
+        if target.action.state!=CharacterState::Down{return Ok(())}
+        let motions=&mut target.resources.motions;
+        if let Some(body)=[ActionMotion::Overturn,ActionMotion::Damage1,ActionMotion::Damage2,ActionMotion::DamageDown].into_iter().find_map(|a|motions.body_motion(a,0))
+            && motions.current().is_none_or(|(current,_)|current!=body){
+            motions.select_body(Some(body))?;
+            motions.seek_frame(0,target.resources.now_ms)?;
+            motions.set_paused(true,target.resources.now_ms)?;
+        }
+        Ok(())
+    }
     /// 5E2AC0 根据施放者当前朝向镜像水平偏移，受击者背向施放方向。
     pub fn follow(
         owner: &CharacterRuntime,
@@ -189,5 +215,46 @@ impl Grab {
             );
         }
         Ok(())
+    }
+}
+
+/// 6C9EC0 与 7EF470 由各自来源记录受体的 21h 输入序号，组内余数不能重复驱动横移。
+pub(crate) struct HoldShake {
+    last: u32,
+    feedback: u32,
+    right: bool,
+}
+
+impl HoldShake {
+    /// 只消费建立约束后新到达的挣脱输入。
+    pub(crate) fn new(actor: &CharacterRuntime) -> Self {
+        let sequence = actor.resources.statuses.shake_sequence;
+        Self { last: sequence, feedback: sequence, right: false }
+    }
+
+    /// AD8720 取当前动作实际播放时长，每满一组缩短一次，至少保留末次动作。
+    pub(crate) fn advance(
+        &mut self,
+        actor: &CharacterRuntime,
+        clock: &crate::animation::CNRDAnimation,
+        map: &crate::world::CNRDMap,
+        hold: &mut Suspension,
+        remaining: &mut i32,
+    ) -> i32 {
+        let sequence = actor.resources.statuses.shake_sequence;
+        if sequence == self.feedback || *remaining <= 1 { return 0; }
+        let duration = (clock.clip.duration_ms() as f32 * 100. / clock.speed_percent) as u32;
+        let threshold = (duration.saturating_mul(5) / 1000).max(1);
+        let allowed = ((*remaining - 1) as u32).saturating_mul(threshold);
+        let received = sequence.wrapping_sub(self.last).min(allowed);
+        let groups = received / threshold;
+        let before = hold.position[0];
+        for _ in self.feedback.wrapping_sub(self.last)..received {
+            hold.position[0] = actor.shake_position(hold.position[0], &mut self.right, Some(map), &[]);
+        }
+        self.feedback = sequence;
+        self.last = self.last.wrapping_add(groups * threshold);
+        *remaining -= groups as i32;
+        hold.position[0] - before
     }
 }

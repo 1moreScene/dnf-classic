@@ -20,7 +20,7 @@ impl Class {
 impl PassiveObject {
     /// 4F9368 先读本物件 ATK 的 +180。STUCK 仍进入，控制权只影响之后的 4F97C0 贯穿抽选。
     pub(super) fn pause_for_hit(&mut self) {
-        if self.dead || self.particle.is_none() || !self.definition.class.particle_hit_pause() {
+        if self.dead || self.particle.is_none() || !self.native_hit_pause.unwrap_or_else(||self.definition.class.particle_hit_pause()) {
             return;
         }
         let Some(attack) = &self.attack else { return };

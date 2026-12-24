@@ -63,8 +63,11 @@ pub struct CharacterResources {
     pub character_hit_info: Option<crate::combat::hit_reaction::CharacterHitInfo>,
     pub(crate) equipment_damage: super::equipment_effects::damage::HitConditions,
     pub(crate) weapon_mastery: super::mastery::WeaponMastery,
+    /// 81FDBC 等检查按部位读取原物品编号，不能从有条件效果的装备反推。
+    pub(crate) worn_ids: [u32; 23],
     pub equipment_attacks: Vec<super::equipment_attack::EquipmentAttackAbility>,
     pub enchantments: Vec<super::equipment_attack::CNEnchantWeapon>,
+    pub weapon_colors:Vec<super::change_weapon_color::CNChangeWeaponColor>,
     pub death_sound: String,
     pub sounds: CharacterSounds,
     // 4E3E70 的初始武器从 CHR [weapon wav] 按顺序取值。
@@ -77,6 +80,10 @@ pub struct CharacterResources {
     attack_handles: Vec<AttackInfo>,
     attack_selections: BTreeMap<AttackSelection, u32>,
     pub attributes: RuntimeAttributes,
+    /// 原 +358 属性的当前值，与动作速度 +240 分开复制，默认一。
+    pub attack_hit_pause_attribute: f32,
+    /// 职业 +1A4 在公共安装之后追加的命中强度倍率；不传给被动对象自己的 ATK 安装。
+    pub(crate) class_hit_scale:f32,
     pub jump_frames: JumpFrames,
     pub facing: MovementDirection,
     pub input_directions: [MovementDirection; 2],
@@ -108,6 +115,14 @@ impl CharacterResources {
         for enchantment in &self.enchantments {
             enchantment.install(&mut self.motions.attack, self.now_ms);
         }
+        // 4DEE82..4DEF06 在 4BEBD0 复制、补 CHR 缺省与装备追加之后，只修正正数停顿。
+        // 原 FSUBR 后先写回 f32，再以 x87 的整数乘法和 CRT 向零截断求值。
+        let pause = &mut self.motions.attack.hit_integer;
+        if *pause > 0 {
+            let multiplier = 2.0_f32 - self.attack_hit_pause_attribute;
+            *pause = crate::numeric::truncate_i32(f64::from(*pause) * f64::from(multiplier));
+        }
+        self.motions.attack.hit_scale=(f64::from(self.motions.attack.hit_scale)*f64::from(self.class_hit_scale)) as f32;
     }
     /// 4ED0EA…4ED20E 仅在 Waiting 和 Rest 之间切换，不重复重置动作，也不覆盖职业主体。
     pub(crate) fn refresh_waiting(&mut self, clear: bool) -> Result<()> {
@@ -151,10 +166,14 @@ impl CharacterResources {
             statuses: super::active_status::ActiveStatuses::load(archive)?,
             end_of_casting: None,
             character_hit_info: None,
+            attack_hit_pause_attribute: 1.,
+            class_hit_scale:1.,
             weapon_mastery: Default::default(),
+            worn_ids: [0; 23],
             equipment_attacks: Vec::new(),
             equipment_damage: Default::default(),
             enchantments: Vec::new(),
+            weapon_colors:Vec::new(),
             death_sound: String::new(),
             sounds: CharacterSounds::default(),
             weapon_wav: Vec::new(),

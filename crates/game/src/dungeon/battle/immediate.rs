@@ -96,7 +96,7 @@ impl Monster {
         let intelligence = self.attack_values().intelligence as i32;
         let human = human_rate.filter(|_| r.resources.statuses.uses_human_rate() && self.human_armor());
         let mut resistances = self.data.resistances;
-        if !self.aura_changes.is_empty() || !self.changes.is_empty() {
+        if self.has_attribute_changes() {
             for slot in slots {
                 if let Ok(kind) = ActiveStatus::from_id(slot.status) {
                     resistances[kind as usize] = self.resistance(kind);
@@ -104,9 +104,8 @@ impl Monster {
             }
         }
         let can_sleep = self.data.down.is_some();
-        let states = self
-            .statuses
-            .get_or_insert_with(|| Box::new(r.resources.statuses.empty_like()));
+        let target_level = self.info.monster_level;
+        let states = self.monster_statuses(&r.resources.statuses);
         let mut install =
             |kind: ActiveStatus, slot: &crate::attack::AttackActiveStatus| -> Result<()> {
                 if kind != ActiveStatus::Sleep || can_sleep || slot.level <= 0 {
@@ -136,7 +135,7 @@ impl Monster {
             };
             let delta = slot
                 .level
-                .saturating_sub(i32::from(self.info.monster_level));
+                .saturating_sub(i32::from(target_level));
             let chance = kind.probability_for(
                 table,
                 slot.probability,
@@ -149,7 +148,7 @@ impl Monster {
             }
             let mut adjusted = slot.clone();
             source.adjust_request(kind, &mut adjusted);
-            let delta = r.resources.statuses.level_delta(adjusted.level, source, self.info.monster_level);
+            let delta = r.resources.statuses.level_delta(adjusted.level, source, target_level);
             kind.adjust(table, delta, &mut adjusted);
             install(kind, &adjusted)?;
         }
@@ -208,6 +207,26 @@ impl Monster {
     }
 }
 impl Battle {
+    /// 6BE920 的同一对象正文也能指定敌对 MOB；属性来自已核对的骑士，不取控制角色的装备。
+    pub fn native_immediate_monster(&mut self,pvf:&Archive,player:&mut PlayerCharacter,sender:u16,mut p:StatusObjectPacket,received:Option<HitPacket>)->Result<Option<HitPacket>> {
+        let Some(stats)=self.native_contact_source(sender,&p)else{return Ok(None)};
+        let now=player.runtime.resources.now_ms;let local=self.local_actor();
+        let Some(m)=self.monsters.iter_mut().find(|m|m.identity()==p.target &&m.hp>0 &&!m.acknowledged)else{return Ok(None)};
+        let mut o=crate::character::active_status::StatusAttack::create(pvf,&mut player.objects,&mut p,None,now)?;
+        o.inherit_monster(&stats);o.independent=true;
+        let bounds=CollisionBox{origin:[p.contact[0],p.contact[1],p.contact[2]].map(f32::from),size:[p.contact[3],p.contact[4],p.contact[5]].map(f32::from)};
+        let packet=if let Some(hit)=received {
+            if hit.attacker!=p.identity ||hit.target!=p.target ||(hit.contact_x_bits,hit.contact_remaining)!=quantize_hit_contact(bounds){return Ok(None);}
+            hit
+        }else{
+            let attack=o.attack.as_ref().context("missing native immediate ATK")?;
+            let chance=m.stuck_chance(attack,o.direction(m.position()[0]),0,p.owner.unwrap_or(p.identity),false,0.,now);
+            let stuck=StuckAttackValues::roll(chance,||player.runtime.damage.random_value());
+            hit::contact_packet(player,p.identity,p.target,bounds,stuck)
+        };
+        let controller=m.master()==Some(local);
+        Ok(m.receive_device(player,&mut o,&packet,controller,now,&self.rules,&mut self.effects)?.then_some(packet))
+    }
     /// 5274A0 的即时对象没有父对象；按当前控制席位、灼伤实例、队伍和接触坐标核对。
     pub fn permits_apc_burn(&self, sender: u16, p: &StatusObjectPacket) -> bool {
         if p.index != StatusAttack::BURN
@@ -319,6 +338,7 @@ impl Battle {
                 || matches!(
                     p.index,
                     StatusAttack::ABSOLUTE
+                        | StatusAttack::REVENGE
                         | StatusAttack::LIGHTNING
                         | StatusAttack::STONE
                         | StatusAttack::BURN
@@ -342,6 +362,14 @@ impl Battle {
                 .context("missing attack seat")?;
             p.identity = [passive_network(seat as u8), player.objects.allocate_id()?];
         }
+        // 6C1FD0 以附加所在的活动对象发动反击。编号仍由控制席统一分配。
+        let player = if p.index == StatusAttack::REVENGE && p.owner != player.runtime.network_identity {
+            let Some(apc) = self.apcs.iter_mut().find(|a| {
+                Some(a.identity()) == p.owner && !a.acknowledged && !a.unsummoning()
+                    && a.master.is_some_and(|id| player.runtime.network_identity == Some([0x111, id]))
+            }) else { return Ok(None) };
+            &mut apc.player
+        } else { player };
         let [x, y, z, w, d, h] = p.contact.map(f32::from);
         let bounds = CollisionBox {
             origin: [x, y, z],

@@ -1,0 +1,5670 @@
+{
+  "exe_sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "scope": "B2FA40/60/70/A0 完整原机器码；无时钟、算术或条件替身。未运行来源客户端。",
+  "rows": [
+    {
+      "interval": 0,
+      "limit": -1,
+      "reset_from_check": false,
+      "immediate": false,
+      "explicit": false,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": true,
+          "count": 1
+        },
+        {
+          "now": 0,
+          "trigger": true,
+          "count": 2
+        },
+        {
+          "now": 1,
+          "trigger": true,
+          "count": 3
+        },
+        {
+          "now": 20,
+          "trigger": true,
+          "count": 4
+        },
+        {
+          "now": 99,
+          "trigger": true,
+          "count": 5
+        },
+        {
+          "now": 100,
+          "trigger": true,
+          "count": 6
+        },
+        {
+          "now": 250,
+          "trigger": true,
+          "count": 7
+        },
+        {
+          "now": 500,
+          "trigger": true,
+          "count": 8
+        },
+        {
+          "now": 501,
+          "trigger": true,
+          "count": 9
+        },
+        {
+          "now": 502,
+          "trigger": true,
+          "count": 10
+        }
+      ]
+    },
+    {
+      "interval": 0,
+      "limit": -1,
+      "reset_from_check": false,
+      "immediate": false,
+      "explicit": true,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": true,
+          "count": 1
+        },
+        {
+          "now": 0,
+          "trigger": true,
+          "count": 2
+        },
+        {
+          "now": 1,
+          "trigger": true,
+          "count": 3
+        },
+        {
+          "now": 20,
+          "trigger": true,
+          "count": 4
+        },
+        {
+          "now": 99,
+          "trigger": true,
+          "count": 5
+        },
+        {
+          "now": 100,
+          "trigger": true,
+          "count": 6
+        },
+        {
+          "now": 250,
+          "trigger": true,
+          "count": 7
+        },
+        {
+          "now": 500,
+          "trigger": true,
+          "count": 8
+        },
+        {
+          "now": 501,
+          "trigger": true,
+          "count": 9
+        },
+        {
+          "now": 502,
+          "trigger": true,
+          "count": 10
+        }
+      ]
+    },
+    {
+      "interval": 0,
+      "limit": -1,
+      "reset_from_check": false,
+      "immediate": true,
+      "explicit": false,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": true,
+          "count": 1
+        },
+        {
+          "now": 0,
+          "trigger": true,
+          "count": 2
+        },
+        {
+          "now": 1,
+          "trigger": true,
+          "count": 3
+        },
+        {
+          "now": 20,
+          "trigger": true,
+          "count": 4
+        },
+        {
+          "now": 99,
+          "trigger": true,
+          "count": 5
+        },
+        {
+          "now": 100,
+          "trigger": true,
+          "count": 6
+        },
+        {
+          "now": 250,
+          "trigger": true,
+          "count": 7
+        },
+        {
+          "now": 500,
+          "trigger": true,
+          "count": 8
+        },
+        {
+          "now": 501,
+          "trigger": true,
+          "count": 9
+        },
+        {
+          "now": 502,
+          "trigger": true,
+          "count": 10
+        }
+      ]
+    },
+    {
+      "interval": 0,
+      "limit": -1,
+      "reset_from_check": false,
+      "immediate": true,
+      "explicit": true,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": true,
+          "count": 1
+        },
+        {
+          "now": 0,
+          "trigger": true,
+          "count": 2
+        },
+        {
+          "now": 1,
+          "trigger": true,
+          "count": 3
+        },
+        {
+          "now": 20,
+          "trigger": true,
+          "count": 4
+        },
+        {
+          "now": 99,
+          "trigger": true,
+          "count": 5
+        },
+        {
+          "now": 100,
+          "trigger": true,
+          "count": 6
+        },
+        {
+          "now": 250,
+          "trigger": true,
+          "count": 7
+        },
+        {
+          "now": 500,
+          "trigger": true,
+          "count": 8
+        },
+        {
+          "now": 501,
+          "trigger": true,
+          "count": 9
+        },
+        {
+          "now": 502,
+          "trigger": true,
+          "count": 10
+        }
+      ]
+    },
+    {
+      "interval": 0,
+      "limit": -1,
+      "reset_from_check": true,
+      "immediate": false,
+      "explicit": false,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": true,
+          "count": 1
+        },
+        {
+          "now": 0,
+          "trigger": true,
+          "count": 2
+        },
+        {
+          "now": 1,
+          "trigger": true,
+          "count": 3
+        },
+        {
+          "now": 20,
+          "trigger": true,
+          "count": 4
+        },
+        {
+          "now": 99,
+          "trigger": true,
+          "count": 5
+        },
+        {
+          "now": 100,
+          "trigger": true,
+          "count": 6
+        },
+        {
+          "now": 250,
+          "trigger": true,
+          "count": 7
+        },
+        {
+          "now": 500,
+          "trigger": true,
+          "count": 8
+        },
+        {
+          "now": 501,
+          "trigger": true,
+          "count": 9
+        },
+        {
+          "now": 502,
+          "trigger": true,
+          "count": 10
+        }
+      ]
+    },
+    {
+      "interval": 0,
+      "limit": -1,
+      "reset_from_check": true,
+      "immediate": false,
+      "explicit": true,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": true,
+          "count": 1
+        },
+        {
+          "now": 0,
+          "trigger": true,
+          "count": 2
+        },
+        {
+          "now": 1,
+          "trigger": true,
+          "count": 3
+        },
+        {
+          "now": 20,
+          "trigger": true,
+          "count": 4
+        },
+        {
+          "now": 99,
+          "trigger": true,
+          "count": 5
+        },
+        {
+          "now": 100,
+          "trigger": true,
+          "count": 6
+        },
+        {
+          "now": 250,
+          "trigger": true,
+          "count": 7
+        },
+        {
+          "now": 500,
+          "trigger": true,
+          "count": 8
+        },
+        {
+          "now": 501,
+          "trigger": true,
+          "count": 9
+        },
+        {
+          "now": 502,
+          "trigger": true,
+          "count": 10
+        }
+      ]
+    },
+    {
+      "interval": 0,
+      "limit": -1,
+      "reset_from_check": true,
+      "immediate": true,
+      "explicit": false,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": true,
+          "count": 1
+        },
+        {
+          "now": 0,
+          "trigger": true,
+          "count": 2
+        },
+        {
+          "now": 1,
+          "trigger": true,
+          "count": 3
+        },
+        {
+          "now": 20,
+          "trigger": true,
+          "count": 4
+        },
+        {
+          "now": 99,
+          "trigger": true,
+          "count": 5
+        },
+        {
+          "now": 100,
+          "trigger": true,
+          "count": 6
+        },
+        {
+          "now": 250,
+          "trigger": true,
+          "count": 7
+        },
+        {
+          "now": 500,
+          "trigger": true,
+          "count": 8
+        },
+        {
+          "now": 501,
+          "trigger": true,
+          "count": 9
+        },
+        {
+          "now": 502,
+          "trigger": true,
+          "count": 10
+        }
+      ]
+    },
+    {
+      "interval": 0,
+      "limit": -1,
+      "reset_from_check": true,
+      "immediate": true,
+      "explicit": true,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": true,
+          "count": 1
+        },
+        {
+          "now": 0,
+          "trigger": true,
+          "count": 2
+        },
+        {
+          "now": 1,
+          "trigger": true,
+          "count": 3
+        },
+        {
+          "now": 20,
+          "trigger": true,
+          "count": 4
+        },
+        {
+          "now": 99,
+          "trigger": true,
+          "count": 5
+        },
+        {
+          "now": 100,
+          "trigger": true,
+          "count": 6
+        },
+        {
+          "now": 250,
+          "trigger": true,
+          "count": 7
+        },
+        {
+          "now": 500,
+          "trigger": true,
+          "count": 8
+        },
+        {
+          "now": 501,
+          "trigger": true,
+          "count": 9
+        },
+        {
+          "now": 502,
+          "trigger": true,
+          "count": 10
+        }
+      ]
+    },
+    {
+      "interval": 0,
+      "limit": 0,
+      "reset_from_check": false,
+      "immediate": false,
+      "explicit": false,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 1,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 20,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 100,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 250,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 500,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 0
+        }
+      ]
+    },
+    {
+      "interval": 0,
+      "limit": 0,
+      "reset_from_check": false,
+      "immediate": false,
+      "explicit": true,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 1,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 20,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 100,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 250,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 500,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 0
+        }
+      ]
+    },
+    {
+      "interval": 0,
+      "limit": 0,
+      "reset_from_check": false,
+      "immediate": true,
+      "explicit": false,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 1,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 20,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 100,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 250,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 500,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 0
+        }
+      ]
+    },
+    {
+      "interval": 0,
+      "limit": 0,
+      "reset_from_check": false,
+      "immediate": true,
+      "explicit": true,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 1,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 20,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 100,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 250,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 500,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 0
+        }
+      ]
+    },
+    {
+      "interval": 0,
+      "limit": 0,
+      "reset_from_check": true,
+      "immediate": false,
+      "explicit": false,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 1,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 20,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 100,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 250,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 500,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 0
+        }
+      ]
+    },
+    {
+      "interval": 0,
+      "limit": 0,
+      "reset_from_check": true,
+      "immediate": false,
+      "explicit": true,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 1,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 20,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 100,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 250,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 500,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 0
+        }
+      ]
+    },
+    {
+      "interval": 0,
+      "limit": 0,
+      "reset_from_check": true,
+      "immediate": true,
+      "explicit": false,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 1,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 20,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 100,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 250,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 500,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 0
+        }
+      ]
+    },
+    {
+      "interval": 0,
+      "limit": 0,
+      "reset_from_check": true,
+      "immediate": true,
+      "explicit": true,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 1,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 20,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 100,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 250,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 500,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 0
+        }
+      ]
+    },
+    {
+      "interval": 0,
+      "limit": 1,
+      "reset_from_check": false,
+      "immediate": false,
+      "explicit": false,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": true,
+          "count": 1
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 1,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 20,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 100,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 250,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 500,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 1
+        }
+      ]
+    },
+    {
+      "interval": 0,
+      "limit": 1,
+      "reset_from_check": false,
+      "immediate": false,
+      "explicit": true,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": true,
+          "count": 1
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 1,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 20,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 100,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 250,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 500,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 1
+        }
+      ]
+    },
+    {
+      "interval": 0,
+      "limit": 1,
+      "reset_from_check": false,
+      "immediate": true,
+      "explicit": false,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": true,
+          "count": 1
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 1,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 20,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 100,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 250,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 500,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 1
+        }
+      ]
+    },
+    {
+      "interval": 0,
+      "limit": 1,
+      "reset_from_check": false,
+      "immediate": true,
+      "explicit": true,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": true,
+          "count": 1
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 1,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 20,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 100,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 250,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 500,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 1
+        }
+      ]
+    },
+    {
+      "interval": 0,
+      "limit": 1,
+      "reset_from_check": true,
+      "immediate": false,
+      "explicit": false,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": true,
+          "count": 1
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 1,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 20,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 100,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 250,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 500,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 1
+        }
+      ]
+    },
+    {
+      "interval": 0,
+      "limit": 1,
+      "reset_from_check": true,
+      "immediate": false,
+      "explicit": true,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": true,
+          "count": 1
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 1,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 20,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 100,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 250,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 500,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 1
+        }
+      ]
+    },
+    {
+      "interval": 0,
+      "limit": 1,
+      "reset_from_check": true,
+      "immediate": true,
+      "explicit": false,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": true,
+          "count": 1
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 1,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 20,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 100,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 250,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 500,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 1
+        }
+      ]
+    },
+    {
+      "interval": 0,
+      "limit": 1,
+      "reset_from_check": true,
+      "immediate": true,
+      "explicit": true,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": true,
+          "count": 1
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 1,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 20,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 100,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 250,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 500,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 1
+        }
+      ]
+    },
+    {
+      "interval": 0,
+      "limit": 3,
+      "reset_from_check": false,
+      "immediate": false,
+      "explicit": false,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": true,
+          "count": 1
+        },
+        {
+          "now": 0,
+          "trigger": true,
+          "count": 2
+        },
+        {
+          "now": 1,
+          "trigger": true,
+          "count": 3
+        },
+        {
+          "now": 20,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 100,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 250,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 500,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 3
+        }
+      ]
+    },
+    {
+      "interval": 0,
+      "limit": 3,
+      "reset_from_check": false,
+      "immediate": false,
+      "explicit": true,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": true,
+          "count": 1
+        },
+        {
+          "now": 0,
+          "trigger": true,
+          "count": 2
+        },
+        {
+          "now": 1,
+          "trigger": true,
+          "count": 3
+        },
+        {
+          "now": 20,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 100,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 250,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 500,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 3
+        }
+      ]
+    },
+    {
+      "interval": 0,
+      "limit": 3,
+      "reset_from_check": false,
+      "immediate": true,
+      "explicit": false,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": true,
+          "count": 1
+        },
+        {
+          "now": 0,
+          "trigger": true,
+          "count": 2
+        },
+        {
+          "now": 1,
+          "trigger": true,
+          "count": 3
+        },
+        {
+          "now": 20,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 100,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 250,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 500,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 3
+        }
+      ]
+    },
+    {
+      "interval": 0,
+      "limit": 3,
+      "reset_from_check": false,
+      "immediate": true,
+      "explicit": true,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": true,
+          "count": 1
+        },
+        {
+          "now": 0,
+          "trigger": true,
+          "count": 2
+        },
+        {
+          "now": 1,
+          "trigger": true,
+          "count": 3
+        },
+        {
+          "now": 20,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 100,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 250,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 500,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 3
+        }
+      ]
+    },
+    {
+      "interval": 0,
+      "limit": 3,
+      "reset_from_check": true,
+      "immediate": false,
+      "explicit": false,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": true,
+          "count": 1
+        },
+        {
+          "now": 0,
+          "trigger": true,
+          "count": 2
+        },
+        {
+          "now": 1,
+          "trigger": true,
+          "count": 3
+        },
+        {
+          "now": 20,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 100,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 250,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 500,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 3
+        }
+      ]
+    },
+    {
+      "interval": 0,
+      "limit": 3,
+      "reset_from_check": true,
+      "immediate": false,
+      "explicit": true,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": true,
+          "count": 1
+        },
+        {
+          "now": 0,
+          "trigger": true,
+          "count": 2
+        },
+        {
+          "now": 1,
+          "trigger": true,
+          "count": 3
+        },
+        {
+          "now": 20,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 100,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 250,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 500,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 3
+        }
+      ]
+    },
+    {
+      "interval": 0,
+      "limit": 3,
+      "reset_from_check": true,
+      "immediate": true,
+      "explicit": false,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": true,
+          "count": 1
+        },
+        {
+          "now": 0,
+          "trigger": true,
+          "count": 2
+        },
+        {
+          "now": 1,
+          "trigger": true,
+          "count": 3
+        },
+        {
+          "now": 20,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 100,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 250,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 500,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 3
+        }
+      ]
+    },
+    {
+      "interval": 0,
+      "limit": 3,
+      "reset_from_check": true,
+      "immediate": true,
+      "explicit": true,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": true,
+          "count": 1
+        },
+        {
+          "now": 0,
+          "trigger": true,
+          "count": 2
+        },
+        {
+          "now": 1,
+          "trigger": true,
+          "count": 3
+        },
+        {
+          "now": 20,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 100,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 250,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 500,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 3
+        }
+      ]
+    },
+    {
+      "interval": 1,
+      "limit": -1,
+      "reset_from_check": false,
+      "immediate": false,
+      "explicit": false,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 1,
+          "trigger": true,
+          "count": 1
+        },
+        {
+          "now": 20,
+          "trigger": true,
+          "count": 2
+        },
+        {
+          "now": 99,
+          "trigger": true,
+          "count": 3
+        },
+        {
+          "now": 100,
+          "trigger": true,
+          "count": 4
+        },
+        {
+          "now": 250,
+          "trigger": true,
+          "count": 5
+        },
+        {
+          "now": 500,
+          "trigger": true,
+          "count": 6
+        },
+        {
+          "now": 501,
+          "trigger": true,
+          "count": 7
+        },
+        {
+          "now": 502,
+          "trigger": true,
+          "count": 8
+        }
+      ]
+    },
+    {
+      "interval": 1,
+      "limit": -1,
+      "reset_from_check": false,
+      "immediate": false,
+      "explicit": true,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 1,
+          "trigger": true,
+          "count": 1
+        },
+        {
+          "now": 20,
+          "trigger": true,
+          "count": 2
+        },
+        {
+          "now": 99,
+          "trigger": true,
+          "count": 3
+        },
+        {
+          "now": 100,
+          "trigger": true,
+          "count": 4
+        },
+        {
+          "now": 250,
+          "trigger": true,
+          "count": 5
+        },
+        {
+          "now": 500,
+          "trigger": true,
+          "count": 6
+        },
+        {
+          "now": 501,
+          "trigger": true,
+          "count": 7
+        },
+        {
+          "now": 502,
+          "trigger": true,
+          "count": 8
+        }
+      ]
+    },
+    {
+      "interval": 1,
+      "limit": -1,
+      "reset_from_check": false,
+      "immediate": true,
+      "explicit": false,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": true,
+          "count": 1
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 1,
+          "trigger": true,
+          "count": 2
+        },
+        {
+          "now": 20,
+          "trigger": true,
+          "count": 3
+        },
+        {
+          "now": 99,
+          "trigger": true,
+          "count": 4
+        },
+        {
+          "now": 100,
+          "trigger": true,
+          "count": 5
+        },
+        {
+          "now": 250,
+          "trigger": true,
+          "count": 6
+        },
+        {
+          "now": 500,
+          "trigger": true,
+          "count": 7
+        },
+        {
+          "now": 501,
+          "trigger": true,
+          "count": 8
+        },
+        {
+          "now": 502,
+          "trigger": true,
+          "count": 9
+        }
+      ]
+    },
+    {
+      "interval": 1,
+      "limit": -1,
+      "reset_from_check": false,
+      "immediate": true,
+      "explicit": true,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": true,
+          "count": 1
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 1,
+          "trigger": true,
+          "count": 2
+        },
+        {
+          "now": 20,
+          "trigger": true,
+          "count": 3
+        },
+        {
+          "now": 99,
+          "trigger": true,
+          "count": 4
+        },
+        {
+          "now": 100,
+          "trigger": true,
+          "count": 5
+        },
+        {
+          "now": 250,
+          "trigger": true,
+          "count": 6
+        },
+        {
+          "now": 500,
+          "trigger": true,
+          "count": 7
+        },
+        {
+          "now": 501,
+          "trigger": true,
+          "count": 8
+        },
+        {
+          "now": 502,
+          "trigger": true,
+          "count": 9
+        }
+      ]
+    },
+    {
+      "interval": 1,
+      "limit": -1,
+      "reset_from_check": true,
+      "immediate": false,
+      "explicit": false,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 1,
+          "trigger": true,
+          "count": 1
+        },
+        {
+          "now": 20,
+          "trigger": true,
+          "count": 2
+        },
+        {
+          "now": 99,
+          "trigger": true,
+          "count": 3
+        },
+        {
+          "now": 100,
+          "trigger": true,
+          "count": 4
+        },
+        {
+          "now": 250,
+          "trigger": true,
+          "count": 5
+        },
+        {
+          "now": 500,
+          "trigger": true,
+          "count": 6
+        },
+        {
+          "now": 501,
+          "trigger": true,
+          "count": 7
+        },
+        {
+          "now": 502,
+          "trigger": true,
+          "count": 8
+        }
+      ]
+    },
+    {
+      "interval": 1,
+      "limit": -1,
+      "reset_from_check": true,
+      "immediate": false,
+      "explicit": true,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 1,
+          "trigger": true,
+          "count": 1
+        },
+        {
+          "now": 20,
+          "trigger": true,
+          "count": 2
+        },
+        {
+          "now": 99,
+          "trigger": true,
+          "count": 3
+        },
+        {
+          "now": 100,
+          "trigger": true,
+          "count": 4
+        },
+        {
+          "now": 250,
+          "trigger": true,
+          "count": 5
+        },
+        {
+          "now": 500,
+          "trigger": true,
+          "count": 6
+        },
+        {
+          "now": 501,
+          "trigger": true,
+          "count": 7
+        },
+        {
+          "now": 502,
+          "trigger": true,
+          "count": 8
+        }
+      ]
+    },
+    {
+      "interval": 1,
+      "limit": -1,
+      "reset_from_check": true,
+      "immediate": true,
+      "explicit": false,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": true,
+          "count": 1
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 1,
+          "trigger": true,
+          "count": 2
+        },
+        {
+          "now": 20,
+          "trigger": true,
+          "count": 3
+        },
+        {
+          "now": 99,
+          "trigger": true,
+          "count": 4
+        },
+        {
+          "now": 100,
+          "trigger": true,
+          "count": 5
+        },
+        {
+          "now": 250,
+          "trigger": true,
+          "count": 6
+        },
+        {
+          "now": 500,
+          "trigger": true,
+          "count": 7
+        },
+        {
+          "now": 501,
+          "trigger": true,
+          "count": 8
+        },
+        {
+          "now": 502,
+          "trigger": true,
+          "count": 9
+        }
+      ]
+    },
+    {
+      "interval": 1,
+      "limit": -1,
+      "reset_from_check": true,
+      "immediate": true,
+      "explicit": true,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": true,
+          "count": 1
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 1,
+          "trigger": true,
+          "count": 2
+        },
+        {
+          "now": 20,
+          "trigger": true,
+          "count": 3
+        },
+        {
+          "now": 99,
+          "trigger": true,
+          "count": 4
+        },
+        {
+          "now": 100,
+          "trigger": true,
+          "count": 5
+        },
+        {
+          "now": 250,
+          "trigger": true,
+          "count": 6
+        },
+        {
+          "now": 500,
+          "trigger": true,
+          "count": 7
+        },
+        {
+          "now": 501,
+          "trigger": true,
+          "count": 8
+        },
+        {
+          "now": 502,
+          "trigger": true,
+          "count": 9
+        }
+      ]
+    },
+    {
+      "interval": 1,
+      "limit": 0,
+      "reset_from_check": false,
+      "immediate": false,
+      "explicit": false,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 1,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 20,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 100,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 250,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 500,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 0
+        }
+      ]
+    },
+    {
+      "interval": 1,
+      "limit": 0,
+      "reset_from_check": false,
+      "immediate": false,
+      "explicit": true,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 1,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 20,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 100,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 250,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 500,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 0
+        }
+      ]
+    },
+    {
+      "interval": 1,
+      "limit": 0,
+      "reset_from_check": false,
+      "immediate": true,
+      "explicit": false,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 1,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 20,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 100,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 250,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 500,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 0
+        }
+      ]
+    },
+    {
+      "interval": 1,
+      "limit": 0,
+      "reset_from_check": false,
+      "immediate": true,
+      "explicit": true,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 1,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 20,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 100,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 250,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 500,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 0
+        }
+      ]
+    },
+    {
+      "interval": 1,
+      "limit": 0,
+      "reset_from_check": true,
+      "immediate": false,
+      "explicit": false,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 1,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 20,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 100,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 250,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 500,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 0
+        }
+      ]
+    },
+    {
+      "interval": 1,
+      "limit": 0,
+      "reset_from_check": true,
+      "immediate": false,
+      "explicit": true,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 1,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 20,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 100,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 250,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 500,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 0
+        }
+      ]
+    },
+    {
+      "interval": 1,
+      "limit": 0,
+      "reset_from_check": true,
+      "immediate": true,
+      "explicit": false,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 1,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 20,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 100,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 250,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 500,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 0
+        }
+      ]
+    },
+    {
+      "interval": 1,
+      "limit": 0,
+      "reset_from_check": true,
+      "immediate": true,
+      "explicit": true,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 1,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 20,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 100,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 250,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 500,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 0
+        }
+      ]
+    },
+    {
+      "interval": 1,
+      "limit": 1,
+      "reset_from_check": false,
+      "immediate": false,
+      "explicit": false,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 1,
+          "trigger": true,
+          "count": 1
+        },
+        {
+          "now": 20,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 100,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 250,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 500,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 1
+        }
+      ]
+    },
+    {
+      "interval": 1,
+      "limit": 1,
+      "reset_from_check": false,
+      "immediate": false,
+      "explicit": true,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 1,
+          "trigger": true,
+          "count": 1
+        },
+        {
+          "now": 20,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 100,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 250,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 500,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 1
+        }
+      ]
+    },
+    {
+      "interval": 1,
+      "limit": 1,
+      "reset_from_check": false,
+      "immediate": true,
+      "explicit": false,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": true,
+          "count": 1
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 1,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 20,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 100,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 250,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 500,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 1
+        }
+      ]
+    },
+    {
+      "interval": 1,
+      "limit": 1,
+      "reset_from_check": false,
+      "immediate": true,
+      "explicit": true,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": true,
+          "count": 1
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 1,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 20,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 100,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 250,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 500,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 1
+        }
+      ]
+    },
+    {
+      "interval": 1,
+      "limit": 1,
+      "reset_from_check": true,
+      "immediate": false,
+      "explicit": false,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 1,
+          "trigger": true,
+          "count": 1
+        },
+        {
+          "now": 20,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 100,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 250,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 500,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 1
+        }
+      ]
+    },
+    {
+      "interval": 1,
+      "limit": 1,
+      "reset_from_check": true,
+      "immediate": false,
+      "explicit": true,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 1,
+          "trigger": true,
+          "count": 1
+        },
+        {
+          "now": 20,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 100,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 250,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 500,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 1
+        }
+      ]
+    },
+    {
+      "interval": 1,
+      "limit": 1,
+      "reset_from_check": true,
+      "immediate": true,
+      "explicit": false,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": true,
+          "count": 1
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 1,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 20,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 100,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 250,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 500,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 1
+        }
+      ]
+    },
+    {
+      "interval": 1,
+      "limit": 1,
+      "reset_from_check": true,
+      "immediate": true,
+      "explicit": true,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": true,
+          "count": 1
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 1,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 20,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 100,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 250,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 500,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 1
+        }
+      ]
+    },
+    {
+      "interval": 1,
+      "limit": 3,
+      "reset_from_check": false,
+      "immediate": false,
+      "explicit": false,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 1,
+          "trigger": true,
+          "count": 1
+        },
+        {
+          "now": 20,
+          "trigger": true,
+          "count": 2
+        },
+        {
+          "now": 99,
+          "trigger": true,
+          "count": 3
+        },
+        {
+          "now": 100,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 250,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 500,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 3
+        }
+      ]
+    },
+    {
+      "interval": 1,
+      "limit": 3,
+      "reset_from_check": false,
+      "immediate": false,
+      "explicit": true,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 1,
+          "trigger": true,
+          "count": 1
+        },
+        {
+          "now": 20,
+          "trigger": true,
+          "count": 2
+        },
+        {
+          "now": 99,
+          "trigger": true,
+          "count": 3
+        },
+        {
+          "now": 100,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 250,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 500,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 3
+        }
+      ]
+    },
+    {
+      "interval": 1,
+      "limit": 3,
+      "reset_from_check": false,
+      "immediate": true,
+      "explicit": false,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": true,
+          "count": 1
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 1,
+          "trigger": true,
+          "count": 2
+        },
+        {
+          "now": 20,
+          "trigger": true,
+          "count": 3
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 100,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 250,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 500,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 3
+        }
+      ]
+    },
+    {
+      "interval": 1,
+      "limit": 3,
+      "reset_from_check": false,
+      "immediate": true,
+      "explicit": true,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": true,
+          "count": 1
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 1,
+          "trigger": true,
+          "count": 2
+        },
+        {
+          "now": 20,
+          "trigger": true,
+          "count": 3
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 100,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 250,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 500,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 3
+        }
+      ]
+    },
+    {
+      "interval": 1,
+      "limit": 3,
+      "reset_from_check": true,
+      "immediate": false,
+      "explicit": false,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 1,
+          "trigger": true,
+          "count": 1
+        },
+        {
+          "now": 20,
+          "trigger": true,
+          "count": 2
+        },
+        {
+          "now": 99,
+          "trigger": true,
+          "count": 3
+        },
+        {
+          "now": 100,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 250,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 500,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 3
+        }
+      ]
+    },
+    {
+      "interval": 1,
+      "limit": 3,
+      "reset_from_check": true,
+      "immediate": false,
+      "explicit": true,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 1,
+          "trigger": true,
+          "count": 1
+        },
+        {
+          "now": 20,
+          "trigger": true,
+          "count": 2
+        },
+        {
+          "now": 99,
+          "trigger": true,
+          "count": 3
+        },
+        {
+          "now": 100,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 250,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 500,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 3
+        }
+      ]
+    },
+    {
+      "interval": 1,
+      "limit": 3,
+      "reset_from_check": true,
+      "immediate": true,
+      "explicit": false,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": true,
+          "count": 1
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 1,
+          "trigger": true,
+          "count": 2
+        },
+        {
+          "now": 20,
+          "trigger": true,
+          "count": 3
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 100,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 250,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 500,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 3
+        }
+      ]
+    },
+    {
+      "interval": 1,
+      "limit": 3,
+      "reset_from_check": true,
+      "immediate": true,
+      "explicit": true,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": true,
+          "count": 1
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 1,
+          "trigger": true,
+          "count": 2
+        },
+        {
+          "now": 20,
+          "trigger": true,
+          "count": 3
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 100,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 250,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 500,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 3
+        }
+      ]
+    },
+    {
+      "interval": 100,
+      "limit": -1,
+      "reset_from_check": false,
+      "immediate": false,
+      "explicit": false,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 1,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 20,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 100,
+          "trigger": true,
+          "count": 1
+        },
+        {
+          "now": 250,
+          "trigger": true,
+          "count": 2
+        },
+        {
+          "now": 500,
+          "trigger": true,
+          "count": 3
+        },
+        {
+          "now": 501,
+          "trigger": true,
+          "count": 4
+        },
+        {
+          "now": 502,
+          "trigger": true,
+          "count": 5
+        }
+      ]
+    },
+    {
+      "interval": 100,
+      "limit": -1,
+      "reset_from_check": false,
+      "immediate": false,
+      "explicit": true,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 1,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 20,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 100,
+          "trigger": true,
+          "count": 1
+        },
+        {
+          "now": 250,
+          "trigger": true,
+          "count": 2
+        },
+        {
+          "now": 500,
+          "trigger": true,
+          "count": 3
+        },
+        {
+          "now": 501,
+          "trigger": true,
+          "count": 4
+        },
+        {
+          "now": 502,
+          "trigger": true,
+          "count": 5
+        }
+      ]
+    },
+    {
+      "interval": 100,
+      "limit": -1,
+      "reset_from_check": false,
+      "immediate": true,
+      "explicit": false,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": true,
+          "count": 1
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 1,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 20,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 100,
+          "trigger": true,
+          "count": 2
+        },
+        {
+          "now": 250,
+          "trigger": true,
+          "count": 3
+        },
+        {
+          "now": 500,
+          "trigger": true,
+          "count": 4
+        },
+        {
+          "now": 501,
+          "trigger": true,
+          "count": 5
+        },
+        {
+          "now": 502,
+          "trigger": true,
+          "count": 6
+        }
+      ]
+    },
+    {
+      "interval": 100,
+      "limit": -1,
+      "reset_from_check": false,
+      "immediate": true,
+      "explicit": true,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": true,
+          "count": 1
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 1,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 20,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 100,
+          "trigger": true,
+          "count": 2
+        },
+        {
+          "now": 250,
+          "trigger": true,
+          "count": 3
+        },
+        {
+          "now": 500,
+          "trigger": true,
+          "count": 4
+        },
+        {
+          "now": 501,
+          "trigger": true,
+          "count": 5
+        },
+        {
+          "now": 502,
+          "trigger": true,
+          "count": 6
+        }
+      ]
+    },
+    {
+      "interval": 100,
+      "limit": -1,
+      "reset_from_check": true,
+      "immediate": false,
+      "explicit": false,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 1,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 20,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 100,
+          "trigger": true,
+          "count": 1
+        },
+        {
+          "now": 250,
+          "trigger": true,
+          "count": 2
+        },
+        {
+          "now": 500,
+          "trigger": true,
+          "count": 3
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 3
+        }
+      ]
+    },
+    {
+      "interval": 100,
+      "limit": -1,
+      "reset_from_check": true,
+      "immediate": false,
+      "explicit": true,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 1,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 20,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 100,
+          "trigger": true,
+          "count": 1
+        },
+        {
+          "now": 250,
+          "trigger": true,
+          "count": 2
+        },
+        {
+          "now": 500,
+          "trigger": true,
+          "count": 3
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 3
+        }
+      ]
+    },
+    {
+      "interval": 100,
+      "limit": -1,
+      "reset_from_check": true,
+      "immediate": true,
+      "explicit": false,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": true,
+          "count": 1
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 1,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 20,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 100,
+          "trigger": true,
+          "count": 2
+        },
+        {
+          "now": 250,
+          "trigger": true,
+          "count": 3
+        },
+        {
+          "now": 500,
+          "trigger": true,
+          "count": 4
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 4
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 4
+        }
+      ]
+    },
+    {
+      "interval": 100,
+      "limit": -1,
+      "reset_from_check": true,
+      "immediate": true,
+      "explicit": true,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": true,
+          "count": 1
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 1,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 20,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 100,
+          "trigger": true,
+          "count": 2
+        },
+        {
+          "now": 250,
+          "trigger": true,
+          "count": 3
+        },
+        {
+          "now": 500,
+          "trigger": true,
+          "count": 4
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 4
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 4
+        }
+      ]
+    },
+    {
+      "interval": 100,
+      "limit": 0,
+      "reset_from_check": false,
+      "immediate": false,
+      "explicit": false,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 1,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 20,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 100,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 250,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 500,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 0
+        }
+      ]
+    },
+    {
+      "interval": 100,
+      "limit": 0,
+      "reset_from_check": false,
+      "immediate": false,
+      "explicit": true,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 1,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 20,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 100,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 250,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 500,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 0
+        }
+      ]
+    },
+    {
+      "interval": 100,
+      "limit": 0,
+      "reset_from_check": false,
+      "immediate": true,
+      "explicit": false,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 1,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 20,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 100,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 250,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 500,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 0
+        }
+      ]
+    },
+    {
+      "interval": 100,
+      "limit": 0,
+      "reset_from_check": false,
+      "immediate": true,
+      "explicit": true,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 1,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 20,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 100,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 250,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 500,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 0
+        }
+      ]
+    },
+    {
+      "interval": 100,
+      "limit": 0,
+      "reset_from_check": true,
+      "immediate": false,
+      "explicit": false,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 1,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 20,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 100,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 250,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 500,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 0
+        }
+      ]
+    },
+    {
+      "interval": 100,
+      "limit": 0,
+      "reset_from_check": true,
+      "immediate": false,
+      "explicit": true,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 1,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 20,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 100,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 250,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 500,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 0
+        }
+      ]
+    },
+    {
+      "interval": 100,
+      "limit": 0,
+      "reset_from_check": true,
+      "immediate": true,
+      "explicit": false,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 1,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 20,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 100,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 250,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 500,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 0
+        }
+      ]
+    },
+    {
+      "interval": 100,
+      "limit": 0,
+      "reset_from_check": true,
+      "immediate": true,
+      "explicit": true,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 1,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 20,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 100,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 250,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 500,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 0
+        }
+      ]
+    },
+    {
+      "interval": 100,
+      "limit": 1,
+      "reset_from_check": false,
+      "immediate": false,
+      "explicit": false,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 1,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 20,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 100,
+          "trigger": true,
+          "count": 1
+        },
+        {
+          "now": 250,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 500,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 1
+        }
+      ]
+    },
+    {
+      "interval": 100,
+      "limit": 1,
+      "reset_from_check": false,
+      "immediate": false,
+      "explicit": true,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 1,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 20,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 100,
+          "trigger": true,
+          "count": 1
+        },
+        {
+          "now": 250,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 500,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 1
+        }
+      ]
+    },
+    {
+      "interval": 100,
+      "limit": 1,
+      "reset_from_check": false,
+      "immediate": true,
+      "explicit": false,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": true,
+          "count": 1
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 1,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 20,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 100,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 250,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 500,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 1
+        }
+      ]
+    },
+    {
+      "interval": 100,
+      "limit": 1,
+      "reset_from_check": false,
+      "immediate": true,
+      "explicit": true,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": true,
+          "count": 1
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 1,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 20,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 100,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 250,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 500,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 1
+        }
+      ]
+    },
+    {
+      "interval": 100,
+      "limit": 1,
+      "reset_from_check": true,
+      "immediate": false,
+      "explicit": false,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 1,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 20,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 100,
+          "trigger": true,
+          "count": 1
+        },
+        {
+          "now": 250,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 500,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 1
+        }
+      ]
+    },
+    {
+      "interval": 100,
+      "limit": 1,
+      "reset_from_check": true,
+      "immediate": false,
+      "explicit": true,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 1,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 20,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 100,
+          "trigger": true,
+          "count": 1
+        },
+        {
+          "now": 250,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 500,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 1
+        }
+      ]
+    },
+    {
+      "interval": 100,
+      "limit": 1,
+      "reset_from_check": true,
+      "immediate": true,
+      "explicit": false,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": true,
+          "count": 1
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 1,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 20,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 100,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 250,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 500,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 1
+        }
+      ]
+    },
+    {
+      "interval": 100,
+      "limit": 1,
+      "reset_from_check": true,
+      "immediate": true,
+      "explicit": true,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": true,
+          "count": 1
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 1,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 20,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 100,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 250,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 500,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 1
+        }
+      ]
+    },
+    {
+      "interval": 100,
+      "limit": 3,
+      "reset_from_check": false,
+      "immediate": false,
+      "explicit": false,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 1,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 20,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 100,
+          "trigger": true,
+          "count": 1
+        },
+        {
+          "now": 250,
+          "trigger": true,
+          "count": 2
+        },
+        {
+          "now": 500,
+          "trigger": true,
+          "count": 3
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 3
+        }
+      ]
+    },
+    {
+      "interval": 100,
+      "limit": 3,
+      "reset_from_check": false,
+      "immediate": false,
+      "explicit": true,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 1,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 20,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 100,
+          "trigger": true,
+          "count": 1
+        },
+        {
+          "now": 250,
+          "trigger": true,
+          "count": 2
+        },
+        {
+          "now": 500,
+          "trigger": true,
+          "count": 3
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 3
+        }
+      ]
+    },
+    {
+      "interval": 100,
+      "limit": 3,
+      "reset_from_check": false,
+      "immediate": true,
+      "explicit": false,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": true,
+          "count": 1
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 1,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 20,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 100,
+          "trigger": true,
+          "count": 2
+        },
+        {
+          "now": 250,
+          "trigger": true,
+          "count": 3
+        },
+        {
+          "now": 500,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 3
+        }
+      ]
+    },
+    {
+      "interval": 100,
+      "limit": 3,
+      "reset_from_check": false,
+      "immediate": true,
+      "explicit": true,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": true,
+          "count": 1
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 1,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 20,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 100,
+          "trigger": true,
+          "count": 2
+        },
+        {
+          "now": 250,
+          "trigger": true,
+          "count": 3
+        },
+        {
+          "now": 500,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 3
+        }
+      ]
+    },
+    {
+      "interval": 100,
+      "limit": 3,
+      "reset_from_check": true,
+      "immediate": false,
+      "explicit": false,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 1,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 20,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 100,
+          "trigger": true,
+          "count": 1
+        },
+        {
+          "now": 250,
+          "trigger": true,
+          "count": 2
+        },
+        {
+          "now": 500,
+          "trigger": true,
+          "count": 3
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 3
+        }
+      ]
+    },
+    {
+      "interval": 100,
+      "limit": 3,
+      "reset_from_check": true,
+      "immediate": false,
+      "explicit": true,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 1,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 20,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 0
+        },
+        {
+          "now": 100,
+          "trigger": true,
+          "count": 1
+        },
+        {
+          "now": 250,
+          "trigger": true,
+          "count": 2
+        },
+        {
+          "now": 500,
+          "trigger": true,
+          "count": 3
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 3
+        }
+      ]
+    },
+    {
+      "interval": 100,
+      "limit": 3,
+      "reset_from_check": true,
+      "immediate": true,
+      "explicit": false,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": true,
+          "count": 1
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 1,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 20,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 100,
+          "trigger": true,
+          "count": 2
+        },
+        {
+          "now": 250,
+          "trigger": true,
+          "count": 3
+        },
+        {
+          "now": 500,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 3
+        }
+      ]
+    },
+    {
+      "interval": 100,
+      "limit": 3,
+      "reset_from_check": true,
+      "immediate": true,
+      "explicit": true,
+      "samples": [
+        {
+          "now": 0,
+          "trigger": true,
+          "count": 1
+        },
+        {
+          "now": 0,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 1,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 20,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 99,
+          "trigger": false,
+          "count": 1
+        },
+        {
+          "now": 100,
+          "trigger": true,
+          "count": 2
+        },
+        {
+          "now": 250,
+          "trigger": true,
+          "count": 3
+        },
+        {
+          "now": 500,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 501,
+          "trigger": false,
+          "count": 3
+        },
+        {
+          "now": 502,
+          "trigger": false,
+          "count": 3
+        }
+      ]
+    }
+  ]
+}

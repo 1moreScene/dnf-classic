@@ -360,7 +360,7 @@ fn collision(pvf: &Archive) -> Result<Value> {
         a.apply_to_object(key, Command::DamageBox(on), 0)?;
         flags.push(a.instances[0].damage_box_enabled);
     }
-    // 同一声明分别用默认开关和显式关闭，向地图左边界和动态障碍物推进。
+    // +539 默认为零，空地形没有中心边界墙。实际虚拟移动区域和动态障碍物分别检查。
     let map = CNRDMap {
         tiles: vec![vec![[0; 14]; 10]],
         extended_tiles: vec![],
@@ -376,11 +376,20 @@ fn collision(pvf: &Archive) -> Result<Value> {
     )?;
     wall.instances[0].motion.velocity[0] = -100.;
     wall.advance_on_map(100, [0; 3], true, Some(&map))?;
+    ensure!(wall.instances.len() == 1 && wall.instances[0].position() == [-6, 60, 1] && wall.outputs.is_empty());
+    let wall_map = CNRDMap { virtual_movable_area: vec![[0, 0, 224, 120]], ..map.clone() };
+    let mut wall = ObjectWorld::default();
+    wall.create(by_path(pvf, "riding/rtx_redoilflask1")?, [4., 60., 1.], true, 0)?;
+    wall.instances[0].motion.velocity[0] = -100.;
+    wall.advance_on_map(100, [0; 3], true, Some(&wall_map))?;
     ensure!(
         wall.instances.is_empty()
             && wall.outputs.iter().any(
                 |(_, pos, _, cmd)| matches!(cmd,Command::Create(c) if c.index==9151) && pos[0] == 0
-            )
+            ),
+        "燃烧瓶撞墙实例坐标 {:?}，输出 {:?}",
+        wall.instances.iter().map(|o| o.position()).collect::<Vec<_>>(),
+        wall.outputs
     );
     for vanish in [false, true] {
         let mut obstacle = ObjectWorld::default();

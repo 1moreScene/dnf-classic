@@ -1,0 +1,340 @@
+[
+  {
+    "entry": "0x6ce710",
+    "literal_va": "0xdcd910",
+    "literal": "Animation/FallingStoneGlow.ani",
+    "file": "passiveobject/monster/skeleton/animation/fallingstoneglow.ani"
+  },
+  {
+    "entry": "0x6ce710",
+    "literal_va": "0xdcd950",
+    "literal": "Particle/FallingStone.ptl",
+    "file": "passiveobject/monster/skeleton/particle/fallingstone.ptl"
+  },
+  {
+    "entry": "0x812b20",
+    "literal_va": "0xdcb5d8",
+    "literal": "PassiveObject/Common/Animation/EarthQuake.ani",
+    "file": "passiveobject/common/animation/earthquake.ani"
+  },
+  {
+    "entry": "0x812b20",
+    "literal_va": "0xdca078",
+    "literal": "PassiveObject/Common/Animation/EarthQuakeRing.ani",
+    "file": "passiveobject/common/animation/earthquakering.ani"
+  },
+  {
+    "entry": "0x80bce0",
+    "literal_va": "0xe6c200",
+    "literal": "equipment/character/common/title/titleanimation/ksguard_wind.ani",
+    "file": "equipment/character/common/title/titleanimation/ksguard_wind.ani"
+  },
+  {
+    "entry": "0x80bce0",
+    "literal_va": "0xe6c288",
+    "literal": "Common/ActiveStatus/Animation/Haste.ani",
+    "file": "common/activestatus/animation/haste.ani"
+  },
+  {
+    "entry": "0x812610",
+    "literal_va": "0xe6c760",
+    "literal": "equipment/character/common/title/titleanimation/ksguard_flame.ani",
+    "file": "equipment/character/common/title/titleanimation/ksguard_flame.ani"
+  },
+  {
+    "entry": "0x812610",
+    "literal_va": "0xe6c7e4",
+    "literal": "Particle/TrackingFire.ptl",
+    "file": "monster/soldier/particle/trackingfire.ptl"
+  },
+  {
+    "entry": "0x6d3260",
+    "literal_va": "0xdadb60",
+    "literal": "Monster/Skeleton/Animation_StoneSkeleton/Effect_DamagerFloor.ani",
+    "file": "monster/skeleton/animation_stoneskeleton/effect_damagerfloor.ani"
+  },
+  {
+    "entry": "0x812900",
+    "literal_va": "0xd2a6f0",
+    "literal": "Character/Swordman/Effect/Animation/Guard/Spark.ani",
+    "file": "character/swordman/effect/animation/guard/spark.ani"
+  },
+  {
+    "entry": "0x5b8a30",
+    "literal_va": "0xd46060",
+    "literal": "Common/CommonEffect/Animation/DarkFire.ani",
+    "file": "common/commoneffect/animation/darkfire.ani"
+  },
+  {
+    "entry": "0x5b8a30",
+    "literal_va": "0xd46000",
+    "literal": "Common/CommonEffect/Animation/DarkFireAura.ani",
+    "file": "common/commoneffect/animation/darkfireaura.ani"
+  },
+  {
+    "entry": "0x5b8a30",
+    "literal_va": "0xd45fa0",
+    "literal": "Common/CommonEffect/Animation/DarkFireExp.ani",
+    "file": "common/commoneffect/animation/darkfireexp.ani"
+  },
+  {
+    "factory": 344,
+    "file": "passiveobject/monster/skeleton/fallingstone1.obj"
+  },
+  {
+    "factory": 30389,
+    "file": "passiveobject/monster/skeleton/fallingstonespark.obj"
+  },
+  {
+    "factory": 30310,
+    "file": "passiveobject/monster/soldier/trackingicewave.obj"
+  },
+  {
+    "factory": 30311,
+    "file": "passiveobject/monster/soldier/thunderbolt.obj"
+  },
+  {
+    "factory": 30312,
+    "file": "passiveobject/monster/soldier/earthquake.obj"
+  },
+  {
+    "factory": 40008,
+    "file": "passiveobject/common/largeexp.obj"
+  },
+  {
+    "factory": 42003,
+    "file": "passiveobject/common/commonmagicalwaterdamage.obj"
+  },
+  {
+    "factory": 42004,
+    "file": "passiveobject/common/commonmagicalfiredamage.obj"
+  },
+  {
+    "factory": 42005,
+    "file": "passiveobject/common/commonmagicaldarkdamage.obj"
+  },
+  {
+    "factory": 42006,
+    "file": "passiveobject/common/commonmagicallightdamage.obj"
+  },
+  {
+    "factory": 48011,
+    "file": "passiveobject/common/commonmagicalnonedamage.obj"
+  },
+  {
+    "entry": "0x6bfdd3",
+    "file": "passiveobject/monster/soldier/particle/icewavemovepath.ptl"
+  },
+  {
+    "entry": "0x80c0b0",
+    "literal_va": "0xe6c2d8",
+    "literal": "equipment/character/common/title/titleanimation/ksguard_ice.ani",
+    "file": "equipment/character/common/title/titleanimation/ksguard_ice.ani"
+  },
+  {
+    "entry": "0x80dcb0",
+    "literal_va": "0xe6c4d8",
+    "literal": "equipment/character/common/title/titleanimation/ksguard_light.ani",
+    "file": "equipment/character/common/title/titleanimation/ksguard_light.ani"
+  },
+  {
+    "entry": "0x810080",
+    "literal_va": "0xe6c610",
+    "literal": "equipment/character/common/title/titleanimation/ksguard_protection.ani",
+    "file": "equipment/character/common/title/titleanimation/ksguard_protection.ani"
+  },
+  {
+    "entry": "0x812210",
+    "literal_va": "0xe6c358",
+    "literal": "Particle/ExpellerBrokenParts.ptl",
+    "file": "monster/soldier/particle/expellerbrokenparts.ptl"
+  },
+  {
+    "entry": "0x5e7560",
+    "literal_va": "0xd29538",
+    "literal": "Character/Fighter/Effect/Particle/NenMaster.ptl",
+    "file": "character/fighter/effect/particle/nenmaster.ptl"
+  },
+  {
+    "entry": "0x44ed65",
+    "literal_va": "0xd1e9e8",
+    "literal": "Common/CommonEffect/Particle/DustMove.ptl",
+    "file": "common/commoneffect/particle/dustmove.ptl"
+  },
+  {
+    "entry": "0x4c2bd0",
+    "literal_va": "0xd25c10",
+    "literal": "Common/CommonEffect/Animation/Decamouflage.ani",
+    "file": "common/commoneffect/animation/decamouflage.ani"
+  },
+  {
+    "entry": "0x4c2bd0",
+    "literal_va": "0xd25ca0",
+    "literal": "Common/CommonEffect/Animation/Camouflage.ani",
+    "file": "common/commoneffect/animation/camouflage.ani"
+  },
+  {
+    "factory": 40008,
+    "file": "passiveobject/common/particle/shootingstarexpsmoke.ptl"
+  },
+  {
+    "factory": 40008,
+    "file": "passiveobject/common/particle/shootingstarexp.ptl"
+  },
+  {
+    "factory": 40008,
+    "file": "passiveobject/common/particle/shootingstarexpetc.ptl"
+  },
+  {
+    "file": "monster/magma/animation_common/downattackeffect.ani",
+    "literal_va": "0xe64be0",
+    "literal": "Monster/Magma/Animation_Common/DownAttackEffect.ani",
+    "entry": "7DD790",
+    "reason": "原生创建隐式资源"
+  },
+  {
+    "file": "monster/magma/animation_atlas/throwwebeffect.ani",
+    "literal_va": "0xe64c50",
+    "literal": "Animation_Atlas/ThrowWebEffect.ani",
+    "entry": "7DE060",
+    "reason": "原生创建隐式资源"
+  },
+  {
+    "file": "monster/magma/particle/throwweb.ptl",
+    "literal_va": "0xdd1a48",
+    "literal": "Particle/ThrowWeb.ptl",
+    "entry": "7DE060",
+    "reason": "原生创建隐式资源"
+  },
+  {
+    "file": "passiveobject/monster/magma/particle/redrock.ptl",
+    "literal_va": "0xe66600",
+    "literal": "../../PassiveObject/Monster/Magma/Particle/RedRock.ptl",
+    "entry": "7E61D0",
+    "reason": "原生创建隐式资源"
+  },
+  {
+    "file": "passiveobject/monster/magma/particle/redoilflask.ptl",
+    "literal_va": "0xe66588",
+    "literal": "../../PassiveObject/Monster/Magma/Particle/RedOilFlask.ptl",
+    "entry": "7E61D0",
+    "reason": "原生创建隐式资源"
+  },
+  {
+    "file": "passiveobject/character/fighter/throwweb.obj",
+    "index": 30110,
+    "entry": "7DE060 / 8393A0 / 7E61D0 / 6B7FC0",
+    "reason": "原生创建及公共后继工厂"
+  },
+  {
+    "file": "passiveobject/monster/magma/helasfireexplosion.obj",
+    "index": 30320,
+    "entry": "7DE060 / 8393A0 / 7E61D0 / 6B7FC0",
+    "reason": "原生创建及公共后继工厂"
+  },
+  {
+    "file": "passiveobject/monster/magma/olreksfirerock.obj",
+    "index": 30321,
+    "entry": "7DE060 / 8393A0 / 7E61D0 / 6B7FC0",
+    "reason": "原生创建及公共后继工厂"
+  },
+  {
+    "file": "passiveobject/monster/magma/olreksredoil.obj",
+    "index": 30322,
+    "entry": "7DE060 / 8393A0 / 7E61D0 / 6B7FC0",
+    "reason": "原生创建及公共后继工厂"
+  },
+  {
+    "file": "passiveobject/monster/magma/olreksredoilflask.obj",
+    "index": 30323,
+    "entry": "7DE060 / 8393A0 / 7E61D0 / 6B7FC0",
+    "reason": "原生创建及公共后继工厂"
+  },
+  {
+    "file": "passiveobject/common/fireexplosion.obj",
+    "index": 40002,
+    "entry": "7DE060 / 8393A0 / 7E61D0 / 6B7FC0",
+    "reason": "原生创建及公共后继工厂"
+  },
+  {
+    "file": "passiveobject/common/earthfire.obj",
+    "index": 40003,
+    "entry": "7DE060 / 8393A0 / 7E61D0 / 6B7FC0",
+    "reason": "原生创建及公共后继工厂"
+  },
+  {
+    "file": "passiveobject/common/earthfirel.obj",
+    "index": 40006,
+    "entry": "7DE060 / 8393A0 / 7E61D0 / 6B7FC0",
+    "reason": "原生创建及公共后继工厂"
+  },
+  {
+    "file": "skill/fighter/throwweb.skl",
+    "entry": "605DB0 → 5658E0(1,52)",
+    "reason": "怪物投网的伤害及束缚来自原 SKL，非 ATK 的零占位"
+  },
+  {
+    "file": "monster/headlessknight/particle/straight.ptl",
+    "literal_va": "0xe68660",
+    "literal": "Particle/Straight.ptl",
+    "entry": "7E9870 / 7E9110 / 7E99E0",
+    "reason": "无头骑士的运动、附层与换装动作"
+  },
+  {
+    "file": "monster/headlessknight/particle/round.ptl",
+    "literal_va": "0xe68638",
+    "literal": "Particle/Round.ptl",
+    "entry": "7E9870 / 7E9110 / 7E99E0",
+    "reason": "无头骑士的运动、附层与换装动作"
+  },
+  {
+    "file": "monster/headlessknight/particle/aura.ptl",
+    "literal_va": "0xe686f8",
+    "literal": "Monster/HeadlessKnight/Particle/Aura.ptl",
+    "entry": "7E9870 / 7E9110 / 7E99E0",
+    "reason": "无头骑士的运动、附层与换装动作"
+  },
+  {
+    "file": "monster/headlessknight/knight_animation/dash.ani",
+    "literal_va": "0xe685a0",
+    "literal": "Monster/HeadlessKnight/Knight_Animation/Dash.ani",
+    "entry": "7E9870 / 7E9110 / 7E99E0",
+    "reason": "无头骑士的运动、附层与换装动作"
+  },
+  {
+    "file": "monster/headlessknight/knight_animation/die.ani",
+    "literal_va": "0xe68750",
+    "literal": "Monster/HeadlessKnight/Knight_Animation/Die.ani",
+    "entry": "7E9870 / 7E9110 / 7E99E0",
+    "reason": "无头骑士的运动、附层与换装动作"
+  },
+  {
+    "file": "passiveobject/monster/headlessknight/horse.obj",
+    "index": 30543,
+    "entry": "7E91F7 / 7E922F / 7E925D / 7E9293",
+    "reason": "原槽 6 的两组双向马匹"
+  },
+  {
+    "entry": "7D9A00 / 7D9E20",
+    "file": "monster/skeleton/particle/head.ptl",
+    "literal_va": "0xe64218",
+    "literal": "Particle/Head.ptl"
+  },
+  {
+    "entry": "7D9A00 / 6CA6D0",
+    "file": "passiveobject/monster/skeleton/headlesshead.obj",
+    "index": 30540
+  },
+  {
+    "entry": "0x5aeb64",
+    "literal_va": "0xd43198",
+    "literal": "Common/CommonEffect/Animation/Heal.ani",
+    "file": "common/commoneffect/animation/heal.ani"
+  },
+  {
+    "entry": "0x44ee5a",
+    "literal_va": "0xd1e788",
+    "literal": "Common/CommonEffect/Particle/HealParticle.ptl",
+    "file": "common/commoneffect/particle/healparticle.ptl"
+  }
+]

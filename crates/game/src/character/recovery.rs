@@ -26,27 +26,56 @@ pub struct RecoveryVisual {
 impl RecoveryVisual {
     /// 5AEB64、5AFEAA 挂接普通恢复动画，锚点分别使用身高比例和固定高度。
     fn start(pvf: &Archive, player: &mut PlayerCharacter, hp: bool, now: i32) -> Result<()> {
-        let (path, height) = if hp {
-            (
-                "common/commoneffect/animation/heal.ani",
-                (player.runtime.height as f32 * 0.6) as i32,
-            )
-        } else {
-            ("common/commoneffect/animation/mpup.ani", 60)
-        };
-        let clip = EffectClip::load(pvf, path)?;
-        player.effects.recovery.push(Self {
+        let clip = Self::clip(pvf, hp)?;
+        player.effects.recovery.push(Self::from_clip(
+            &clip,
+            hp,
+            player.runtime.height as i32,
+            now,
+        )?);
+        Ok(())
+    }
+
+    /// 角色及怪物使用相同恢复资源和锚点规则。
+    pub(crate) fn clip(pvf: &Archive, hp: bool) -> Result<EffectClip> {
+        EffectClip::load(
+            pvf,
+            if hp {
+                "common/commoneffect/animation/heal.ani"
+            } else {
+                "common/commoneffect/animation/mpup.ani"
+            },
+        )
+    }
+
+    /// 5AE965 在创建时采样一次高度。时钟独立于受体的当前动作。
+    pub(crate) fn from_clip(clip: &EffectClip, hp: bool, height: i32, now: i32) -> Result<Self> {
+        Ok(Self {
             effect: FollowingEffect {
                 variation: [0; 2],
-                path: path.into(),
+                path: clip.path.into(),
                 animation: clip.start(now)?,
                 mirrored: false,
-                offset: [0, 0, height],
+                offset: [0, 0, if hp { (height as f32 * 0.6) as i32 } else { 60 }],
             },
             hp,
             played: false,
-        });
-        Ok(())
+        })
+    }
+
+    /// 5AF1BF、5AFCAC 只交付一次声音及 HP 粒子事件。
+    pub(crate) fn advance_frame(&mut self, now: i32) -> Result<Option<&'static str>> {
+        let clock = &mut self.effect.animation;
+        clock.advance(now)?;
+        if !self.played && clock.frame.is_some_and(|index| index >= 4) {
+            self.played = true;
+            return Ok(Some(if self.hp {
+                "HP_RECOVERED"
+            } else {
+                "MP_RECOVERED"
+            }));
+        }
+        Ok(None)
     }
 
     /// 5AF1BF、5AFCAC 以动画帧号为准。HP 的单批粒子在该帧的实际位置发出。
@@ -57,10 +86,7 @@ impl RecoveryVisual {
         particles: &mut ParticleScene,
     ) -> Result<()> {
         let now = runtime.resources.now_ms;
-        let clock = &mut self.effect.animation;
-        clock.advance(now)?;
-        if !self.played && clock.frame.is_some_and(|index| index >= 4) {
-            self.played = true;
+        if let Some(sound) = self.advance_frame(now)? {
             if self.hp {
                 let mut position = runtime.position();
                 position[2] += 60;
@@ -68,11 +94,7 @@ impl RecoveryVisual {
                     GraphicSource::load(pvf, "common/commoneffect/particle/healparticle.ptl")?;
                 particles.emit_at_position(&source, position, true, now);
             }
-            runtime.resources.play(if self.hp {
-                "HP_RECOVERED"
-            } else {
-                "MP_RECOVERED"
-            });
+            runtime.resources.play(sound);
         }
         Ok(())
     }
@@ -125,14 +147,20 @@ pub(crate) fn apc_item_status(r: &mut CharacterRuntime, item: RecoveryItem) -> R
 }
 
 /// 594965 每次成功使用只抽一次。5AA900 的清除不走有等级上限的普通解药。
-pub fn select_stats(actor: &mut CharacterRuntime, mut stats: dnf_pvf::equipment::ItemStats) -> Result<dnf_pvf::equipment::ItemStats> {
+pub fn select_stats(
+    actor: &mut CharacterRuntime,
+    mut stats: dnf_pvf::equipment::ItemStats,
+) -> Result<dnf_pvf::equipment::ItemStats> {
     if let Some((limit, changes)) = stats.alternative.take()
-        && actor.damage.random_value() % 100 > limit {
+        && actor.damage.random_value() % 100 > limit
+    {
         stats.changes = changes;
     }
     if stats.remove_harmful {
         for kind in ActiveStatus::ALL {
-            if !matches!(kind, ActiveStatus::Haste | ActiveStatus::Bless) && actor.has_active_status(kind) {
+            if !matches!(kind, ActiveStatus::Haste | ActiveStatus::Bless)
+                && actor.has_active_status(kind)
+            {
                 actor.remove_active_status(kind, false)?;
             }
         }
@@ -191,7 +219,9 @@ impl EquipmentEffects {
             RecoveryValue::Percent(value) => crate::numeric::truncate_i32(
                 f64::from(value) * f64::from(0.01_f32) * f64::from(maximum()?),
             ),
-            RecoveryValue::DoubleRatio(ratio) => crate::numeric::truncate_i32(f64::from(maximum()?) * ratio),
+            RecoveryValue::DoubleRatio(ratio) => {
+                crate::numeric::truncate_i32(f64::from(maximum()?) * ratio)
+            }
             RecoveryValue::Ratio(ratio) => {
                 crate::numeric::truncate_i32(f64::from(maximum()?) * f64::from(ratio))
             }

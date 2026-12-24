@@ -46,7 +46,14 @@ impl DungeonScene {
                 binding.apply(&mut a.player.runtime)?;
             }
         }
-        let objects = if commands
+        let control=local.player.runtime.network_identity.map(|id|self.combat.battle.monster_control(id)).unwrap_or_default();
+        let mut control = control;
+        if let Some((x, right)) = control.ground_x {
+            let r = &mut local.player.runtime;
+            r.resources.facing = if right { MovementDirection::Right } else { MovementDirection::Left };
+            control.position = Some([x, r.position()[1], 0]);
+        }
+        let objects = if control.position.is_some() || commands
             .iter()
             .any(|(_, _, c)| matches!(c, Command::ForcedPosition(_)))
         {
@@ -55,8 +62,8 @@ impl DungeonScene {
             vec![]
         };
         let mut stand = false;
-        let mut down = None;
-        let mut forced = None;
+        let mut down = control.down;
+        let mut forced = control.position;
         for (origin, target, cmd) in commands {
             let Key::Passive(source, _) = origin.key else {
                 continue;
@@ -373,7 +380,7 @@ impl DungeonScene {
                 let position = actor.network_identity.and_then(|id| std::iter::once(&local.player)
                     .chain(before.iter().chain(after.iter()).map(|m| &m.active.player))
                     .chain(self.combat.battle.apcs.iter().map(|a| &a.player))
-                    .find_map(|a| a.body_hold(id).flatten()));
+                    .find_map(|a| a.body_hold(id).flatten()).or_else(||self.combat.battle.monster_hold(id)));
                 actor.follow_suspension(position);
             } else {
                 actor.follow_suspension(None);
@@ -381,11 +388,12 @@ impl DungeonScene {
         }
         let wave=local.player.runtime.network_identity.and_then(|id|self.others.iter()
             .map(|m|&m.active.player).chain(self.combat.battle.apcs.iter().map(|a|&a.player))
-            .find_map(|a|a.body_hold(id)));
+            .find_map(|a|a.body_hold(id))
+            .or_else(||self.combat.battle.monster_hold(id).map(Some)));
         if wave.flatten().is_some() {
             forced = None;
         }
-        let held = wave.is_some() || local.player.runtime.network_identity.is_some_and(|id| {
+        let held = control.held || wave.is_some() || local.player.runtime.network_identity.is_some_and(|id| {
             std::iter::once(&*local)
                 .chain(self.others.iter().map(|m| &m.active))
                 .flat_map(|a| a.player.objects.instances.iter())
@@ -402,6 +410,9 @@ impl DungeonScene {
             {
                 self.skill_mp = Some(value);
             }
+        }
+        if control.overturn && control.held {
+            dnf_game::character::grab::Grab::overturn(&mut local.player.runtime)?;
         }
         local
             .player

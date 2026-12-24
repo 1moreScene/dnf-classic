@@ -240,6 +240,24 @@ fn armor(row: &Declaration) -> Result<Field<'_>> {
 }
 
 impl MonsterDocument {
+    /// 905182 分别写入启用位和吊灯受击次数。未启用的声明不发起场景查询。
+    pub fn chandelier_hits(&self) -> Result<Option<i32>> {
+        let Some(row) = self.last("[is on the object]") else { return Ok(None) };
+        let [enabled, count] = row.numbers()?;
+        Ok((enabled != 0).then_some(count))
+    }
+
+    /// 904696 依次写开关和 STUCK 点数。保留开启但数值为零的声明。
+    pub fn attack_super_armor(&self) -> Result<Option<i32>> {
+        let Some(row) = self.last("[superarmor on attack]") else {
+            return Ok(None);
+        };
+        let Some(Field::Pair([enabled, points])) = field(row)? else {
+            bail!("invalid attack armor");
+        };
+        Ok((enabled != 0).then_some(points))
+    }
+
     /// 512CA0 两个字段只复制非零值。
     pub fn durability(&self) -> Result<Durability> {
         let mut value = Durability::default();

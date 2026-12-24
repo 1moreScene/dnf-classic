@@ -17,6 +17,19 @@ pub(crate) struct InheritedAttack {
 }
 
 impl InheritedAttack {
+    /// 525254 从实际被动对象的 +1D8/+1F0 读取已复制的等级与智力，来源不替换为当前控制角色。
+    pub(crate) fn status_source(self,identity:[u16;2])->crate::character::active_status::ActiveStatusSource {
+        crate::character::active_status::ActiveStatusSource {
+            identity:Some(identity),level:i32::from(self.level as u8),intelligence:self.intelligence,
+            ..Default::default()
+        }
+    }
+
+    /// 4FAD0B 读取被动对象创建时复制的力量和智力，不从当前控制角色重取装备属性。
+    pub(crate) fn summon_inheritance(self) -> i16 {
+        self.strength.max(self.intelligence) as i16
+    }
+
     /// DF48A4、DFCE74 与角色的 +1DC..+1FC 使用同一组读取器。4AA360 只复制这九项。
     pub(crate) fn monster(stats: &AttackerDamageProperties) -> Self {
         Self {

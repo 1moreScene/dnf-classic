@@ -190,6 +190,8 @@ impl Battle {
         actor.set_master(Some(self.roster.host), now);
         self.check_spawn_after_boss(&mut actor)?;
         self.hell_waves.waiting.get_mut(&wave).context("missing hell wave")?.0.remove(i);
+        self.target_registry.register(crate::action::Key::Monster(actor.identity()));
+        self.register_darksteel_monster(&mut actor);
         self.monsters.push(actor);
         self.installed_hell_member();
         Ok(true)
@@ -262,6 +264,7 @@ impl Battle {
         runtime.physics.axes[0].position = x as f32;
         runtime.physics.axes[1].position = y as f32;
         actor.control(self.roster.host, self.roster.local);
+        self.target_registry.register(crate::action::Key::Character(actor.identity()));
         self.apcs.push(actors.remove(i));
         self.installed_hell_member();
         Ok(true)

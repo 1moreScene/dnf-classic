@@ -1,5 +1,6 @@
 //! 9C3E70 的基础属性、选择属性、镶嵌和套装共用同一输出顺序。
 use super::*;
+use dnf_game::character::equipment::UpgradeBonuses;
 
 /// 9C49C2..9C6E79、9D46CF..9D5979 的负向属性颜色，按原窗口的 ABGR 顺序保存。
 pub(super) const NEGATIVE: u32 = 0xffac8faf;
@@ -265,9 +266,35 @@ fn aura(
     page.wrap(font, &line, color)
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+/// 9C3FA8..9C46A9 在对应攻防后分别输出非零整数及百分比，两项独立判断符号和占行。
+fn upgrade_lines(
+    a: &Assets,
+    page: &mut InfoPage,
+    tag: &str,
+    bonus: UpgradeBonuses,
+    color: u32,
+) -> Result<()> {
+    let (id, value, rate) = match tag {
+        "[equipment physical attack]" => (2041, bonus.ignore_attack[0], None),
+        "[equipment magical attack]" => (2042, bonus.ignore_attack[1], None),
+        "[equipment physical defense]" => (2043, bonus.ignore_defense[0], Some((2045, bonus.flat_reduction[0]))),
+        "[equipment magical defense]" => (2044, bonus.ignore_defense[1], Some((2046, bonus.flat_reduction[1]))),
+        _ => return Ok(()),
+    };
+    if value != 0 {
+        let line = format_numbers(a.strings.getStr(id)?, &[value.into()])?;
+        page.line(&line, if value > 0 { color } else { NEGATIVE });
+    }
+    if let Some((id, percent)) = rate && percent != 0. {
+        let line = number(a.strings.getStr(id)?, percent)?;
+        page.line(&line, if percent > 0. { color } else { NEGATIVE });
+    }
+    Ok(())
+}
+
+#[derive(Clone, Copy)]
 pub(super) enum Section {
-    Base(Option<u8>, [i32; 2]),
+    Base(Option<u8>, UpgradeBonuses),
     Extra,
     FullSet,
 }
@@ -307,17 +334,8 @@ pub(super) fn lines(
             };
             stat(a, page, tag, n as f32, tint)?;
         }
-        // 9C3FA8、9C4098 紧跟对应基础攻击，零值不占行，附魔和套装段不重复。
-        if let Section::Base(Some(9), attack) = section {
-            let bonus = match tag {
-                "[equipment physical attack]" => Some((2041, attack[0])),
-                "[equipment magical attack]" => Some((2042, attack[1])),
-                _ => None,
-            };
-            if let Some((id, value)) = bonus && value != 0 {
-                let line = a.strings.getStr(id)?.replace("%d", &value.to_string());
-                page.line(&line, if value > 0 { color } else { NEGATIVE });
-            }
+        if let Section::Base(Some(_), bonus) = section {
+            upgrade_lines(a, page, tag, bonus, color)?;
         }
         if tag == "[anti evil]" {
             grouped = true;
@@ -373,7 +391,7 @@ pub(super) fn lines(
             page,
             &field.values,
             color,
-            section == Section::FullSet,
+            matches!(section, Section::FullSet),
         )?;
     }
     if let Some(rate) = f.args("[room list move speed rate]").first() {

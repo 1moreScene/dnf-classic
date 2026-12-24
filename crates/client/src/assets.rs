@@ -214,6 +214,35 @@ impl Sprite {
     }
 }
 
+/// 资源包和外部文件在首次挂载时已逐份校验。离线工具更新脚本引用清单不改变这些快照。
+struct MountedManifest {
+    raw: [u8; 32],
+    resources: [u8; 32],
+}
+
+impl MountedManifest {
+    /// 仅比较挂载实际消费的字段。NPK 的摘要已经覆盖目录和所有 IMG。
+    fn read(raw: [u8; 32], manifest: &Value) -> Result<Self> {
+        let packages: Vec<_> = manifest["packages"]
+            .as_array()
+            .context("packages missing")?
+            .iter()
+            .map(|pack| (&pack["output"], &pack["sha256"]))
+            .collect();
+        let fields = (
+            &manifest["schema_version"],
+            &manifest["files"],
+            &manifest["missing_ani_images"],
+            &manifest["scripts"]["missing_icons"],
+            packages,
+        );
+        Ok(Self {
+            raw,
+            resources: Sha256::digest(serde_json::to_vec(&fields)?).into(),
+        })
+    }
+}
+
 pub struct Assets {
     pub(crate) root: PathBuf,
     font_profile: Value,
@@ -243,7 +272,7 @@ pub struct Assets {
     // 正文淘汰后仍保留装扮包已占用的虚拟路径。
     loaded_avatar_images: std::collections::BTreeSet<String>,
     localized_tables: std::cell::RefCell<BTreeMap<u32, BTreeMap<String, String>>>,
-    mounted_manifests: BTreeMap<String, [u8; 32]>,
+    mounted_manifests: BTreeMap<String, MountedManifest>,
     pub pvf: dnf_pvf::Archive,
     pub(crate) experience_levels: dnf_game::character::experience::ExperienceLevels,
     pub(crate) pvp_rules: Arc<dnf_pvf::pvp::Rules>,
@@ -873,9 +902,7 @@ impl Assets {
             let mut clip = (*self.animation(path)?).clone();
             let timing = self.animation(timing_path)?;
             let mut game_clip = (*self.game_animation(path)?).clone();
-            for (frame, reference) in game_clip.frames.iter_mut().zip(&timing.frames) {
-                frame.delay_ms = i32::try_from(reference.delay)?;
-            }
+            game_clip.copy_frame_delays_from(self.game_animation(timing_path)?.as_ref());
             // 4DBD90 逐帧把主体延迟写入附加层，只覆盖双方均存在的帧。
             for (frame, reference) in clip.frames.iter_mut().zip(&timing.frames) {
                 frame.delay = reference.delay;
@@ -964,14 +991,19 @@ impl Assets {
     pub fn mount(&mut self, manifest_name: &str) -> Result<()> {
         let raw = fs::read(local_path(&self.root, manifest_name)?)?;
         let digest: [u8; 32] = Sha256::digest(&raw).into();
-        if let Some(previous) = self.mounted_manifests.get(manifest_name) {
-            ensure!(
-                *previous == digest,
-                "mounted resource manifest changed: {manifest_name}"
-            );
+        if self.mounted_manifests.get(manifest_name).is_some_and(|m| m.raw == digest) {
             return Ok(());
         }
         let manifest: Value = serde_json::from_slice(&raw)?;
+        let mounted = MountedManifest::read(digest, &manifest)?;
+        if let Some(previous) = self.mounted_manifests.get_mut(manifest_name) {
+            ensure!(
+                previous.resources == mounted.resources,
+                "mounted resource manifest changed: {manifest_name}"
+            );
+            *previous = mounted;
+            return Ok(());
+        }
         ensure!(
             manifest["schema_version"] == 1,
             "unsupported resource manifest"
@@ -1015,7 +1047,7 @@ impl Assets {
         additions.retain(|name, _| !self.image_sources.contains_key(name));
         self.image_sources.extend(additions);
         self.packages.extend(packages);
-        self.mounted_manifests.insert(manifest_name.into(), digest);
+        self.mounted_manifests.insert(manifest_name.into(), mounted);
         Ok(())
     }
 
@@ -1127,7 +1159,7 @@ impl Assets {
             localized_tables: Default::default(),
             mounted_manifests: [(
                 "ui-resources.json".into(),
-                Sha256::digest(&manifest_raw).into(),
+                MountedManifest::read(Sha256::digest(&manifest_raw).into(), &manifest)?,
             )]
             .into(),
             experience_levels: dnf_game::character::experience::ExperienceLevels::load(&pvf)?,
@@ -1366,6 +1398,29 @@ impl Assets {
 
 #[cfg(test)]
 mod cache_tests {
+    /// 生成记录更新不能中断换房，实际使用的文件、包和缺图声明仍然必须匹配。
+    #[test]
+    fn vilmark_manifest() -> anyhow::Result<()> {
+        use serde_json::json;
+        let read = |doc: &serde_json::Value| super::MountedManifest::read([0; 32], doc).map(|m| m.resources);
+        let mut doc = json!({"schema_version":1,"files":[],"packages":[{"output":"objects.npk","sha256":"abc"}]});
+        let expected = read(&doc)?;
+        doc["scripts"]["audit"] = json!(2);
+        doc["packages"][0]["source"] = json!("other path");
+        assert_eq!(read(&doc)?, expected);
+        for (path, value) in [
+            ("/packages/0/sha256",json!("def")), ("/packages/0/output",json!("other.npk")),
+            ("/schema_version",json!(2)), ("/files",json!([{"path":"file"}])),
+        ] {
+            let mut changed = doc.clone();
+            *changed.pointer_mut(path).unwrap() = value;
+            assert_ne!(read(&changed)?, expected);
+        }
+        doc["missing_ani_images"] = json!(["object.img"]);
+        assert_ne!(read(&doc)?, expected);
+        Ok(())
+    }
+
     /// 连续使用同一查询缓冲区，已有前缀、混合分隔符及非 ASCII 路径须保持旧键语义。
     #[test]
     fn sprite_keys_match_normalization() {

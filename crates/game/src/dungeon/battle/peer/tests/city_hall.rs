@@ -223,3 +223,57 @@ fn city_hall_damage() -> Result<()> {
     assert!(m.attached.is_empty());
     Ok(())
 }
+
+/// 6206 同时装入两只地图盗匪和市政厅，检查初次 AI 回调及普通召唤的双方敌我判定。
+#[test]
+fn city_hall_mad_thief_team() -> Result<()> {
+    let (pvf, mut room, _, group) = placement_fixture(6206, 2, 51)?;
+    let maps = MapCatalog::load(&pvf)?;
+    let rows = &maps.maps[&room.map_index].map.dungeon;
+    let MapInfo::Create(info) = &mut room.start.info else { unreachable!() };
+    let base = info.monsters[0].clone();
+    info.monsters = rows.monsters.iter().enumerate().map(|(i, row)| MapMonster {
+        list_index: i as u8,
+        monster_unique_id: base.monster_unique_id + i as u16,
+        monster_index: row.index as u16,
+        ..base.clone()
+    }).collect();
+    let mut host = Battle::load(&pvf, &maps, &room, false, 0)?;
+    let mut peer = Battle::load(&pvf, &maps, &room, false, 0)?;
+    host.install_control(11, Some(group), 0);
+    peer.install_control(22, Some(group), 0);
+    let mut local = actor(&pvf, 11, [875, 151, 0])?;
+    let mut other = actor(&pvf, 22, [337, 242, 0])?;
+    let mut scene = death::DeathScene::load(&pvf)?;
+    let map = &room.collision;
+    for now in [0, 333, 334, 2001, 4001] {
+        host.update(&mut local, map, now, &[&other])?;
+        peer.update(&mut other, map, now, &[&local])?;
+        for battle in [&host, &peer] {
+            for m in &battle.monsters[..2] {
+                assert_eq!(m.info.monster_index, 1069);
+                assert_eq!(m.team(), if now <= 333 { 100 } else { 101 });
+                assert!(m.hostile && m.enemy_of_character(&local, 0));
+            }
+        }
+    }
+    host.resolve_monster_summons(&pvf, map, &mut local, &mut scene.scene, 4001)?;
+    let mut out = Vec::new();
+    host.collect_peer([0x111, 11], [2, 1], 4001, &mut out)?;
+    for msg in transfer(0, out)?.iter().filter(|p| p.opcode == SUMMON_MONSTER) {
+        let packet = SummonPacket::decode_body(&msg.body)?;
+        assert_eq!(packet.team, 101);
+        assert!(peer.receive_summon(&pvf, map, &local, packet, 4001)?);
+    }
+    for battle in [&host, &peer] {
+        assert_eq!(battle.monsters.len(), 4);
+        let thief = &battle.monsters[3];
+        assert_eq!(thief.source(), Some(battle.monsters[2].identity()));
+        assert!(thief.enemy_of_character(&local, 0));
+        for m in &battle.monsters[..3] {
+            assert!(!m.opposes(thief) && !thief.opposes(m));
+        }
+        assert!(!battle.open());
+    }
+    Ok(())
+}

@@ -41,6 +41,26 @@ pub struct AnimationClip {
     pub looping: bool,
 }
 impl AnimationClip {
+    /// 4DBD90 仅复制两套 ANI 都有的帧延迟；附层尾部和帧数量仍来自该层声明。
+    pub fn copy_frame_delays_from(&mut self, owner: &Self) {
+        for (target,source) in self.frames.iter_mut().zip(&owner.frames) {
+            target.delay_ms=source.delay_ms;
+        }
+    }
+    /// ADDBEB、ADDC08 将同一个动画实例的攻击框和受击框按显示倍率取整。
+    pub(crate) fn scale_boxes(&mut self, scale: f32) {
+        if scale == 1. {
+            return;
+        }
+        for frame in &mut self.frames {
+            for bounds in frame.attack_boxes.iter_mut().chain(&mut frame.damage_boxes) {
+                for value in bounds {
+                    *value = crate::physics::round_coordinate(*value as f32 * scale);
+                }
+            }
+        }
+    }
+
     /// 直接解释原 ANI 的延迟、局部循环及三维框，图像参数仍由 ANI 结构保留。
     pub fn from_animation(source: &Animation) -> Result<Self> {
         let mut looping = false;
@@ -129,6 +149,8 @@ pub struct CNRDAnimation {
     pub image_rate: Option<[f32; 2]>,
     /// 4BA080 覆盖本实例所有帧的 FLIP TYPE，与角色朝向无关。
     pub flip_type: Option<i16>,
+    /// 80D320 修改各帧 IMAGE POS 的纵向分量，实例偏移不得污染共享 ANI。
+    pub image_position_offset: [i32; 2],
     /// ADA3AF 只有实际进入过的帧能改写 +168 的阴影位。
     pub shadow_override: Option<bool>,
     /// AD7AA0 的实例旋转增量，单位为弧度，独立于共享帧数据。
@@ -179,6 +201,7 @@ impl CNRDAnimation {
             speed_percent: 100.0,
             image_rate: None,
             flip_type: None,
+            image_position_offset: [0; 2],
             shadow_override: None,
             rotation: 0.,
             loop_remaining: -1,

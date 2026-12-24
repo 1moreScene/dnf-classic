@@ -198,12 +198,13 @@ pub struct EventMonster {
 }
 
 impl EventMonster {
-    /// 8ACF69 和 8AD0A8 先各读一次双整数头，之后循环读取五整数行。
-    fn read(r: &mut Reader, end: &str) -> Result<Self> {
-        Ok(Self {
-            header: r.integers()?,
-            entries: r.rows(end)?,
-        })
+    /// 8ACF69/8AD0A8覆盖双整数头并追加五整数行；次数非零时原容器必须非空。
+    fn read(r: &mut Reader, end: &str, previous: Option<Self>) -> Result<Self> {
+        let header: [i32; 2] = r.integers()?;
+        let mut entries = previous.map_or_else(Vec::new, |old| old.entries);
+        entries.extend(r.rows::<5>(end)?);
+        ensure!(header[0] == 0 || !entries.is_empty(), "nonzero event attempts require entries");
+        Ok(Self { header, entries })
     }
 }
 
@@ -430,10 +431,10 @@ impl DungeonScript {
                 }
             }
             "[event monster]" => {
-                self.event_monster = Some(EventMonster::read(r, "[/event monster]")?)
+                self.event_monster = Some(EventMonster::read(r, "[/event monster]", self.event_monster.take())?)
             }
             "[event monster2]" => {
-                self.event_monster2 = Some(EventMonster::read(r, "[/event monster2]")?)
+                self.event_monster2 = Some(EventMonster::read(r, "[/event monster2]", self.event_monster2.take())?)
             }
             "[boss room entrance condition]" => {
                 self.boss_room_entrance_condition = Some(match r.string()?.as_str() {

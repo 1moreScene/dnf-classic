@@ -30,6 +30,7 @@ impl ObjectWorld {
                 let id = [passive_network(seat), uid];
                 ensure!(self.published.insert(id), "duplicate stationary object");
                 o.peer_id = Some(id);
+                o.bind_warning_identity(id);
                 o.action_requests.get_or_insert_with(Vec::new);
                 out.push(match *creation {
                     StationaryCreation::ShockWaveArea(mut p, target) => {
@@ -52,6 +53,7 @@ impl ObjectWorld {
                         p.message_with_secondary(secondary)
                     }
                     StationaryCreation::KallaFire(mut p) => { p.identity = id; p.message() }
+                    StationaryCreation::Additional(mut p,data) => { p.identity=id; p.message_with_additional_data(&data) }
                     StationaryCreation::Vane(mut p, owner) => {
                         p.identity = id;
                         p.message_with_secondary(owner)
@@ -184,6 +186,10 @@ impl ObjectWorld {
                 self.instances.iter().any(|o|o.peer_id==Some(id)&&o.rasa_binding().is_some())=>{
                 self.receive_state_with_source(&p,now,source)?;
             }
+            ObjectMessage::State(p) if self.instances.iter().any(|o|o.peer_id==Some(id)
+                && o.accepts_enhanced_state(p.state,&p.arguments))=>{
+                self.receive_object_state(&p,now)?;
+            }
             ObjectMessage::State(p) if (p.arguments.is_empty() && p.state != 1) || (p.state == 1 && p.arguments.len() == 7) => {
                 self.receive_object_state(&p, now)?;
             }
@@ -237,6 +243,7 @@ impl PlayerCharacter {
         for p in self.take_absorptions() {
             if let Some(queue)=out.as_deref_mut(){queue.push(p.message());}
         }
+        for p in self.take_mage_effects(){if let Some(queue)=out.as_deref_mut(){queue.push(p.message());}}
         if let Some(p) = self.take_swordman_effect()
             && let Some(queue) = out.as_deref_mut()
         {
@@ -349,6 +356,8 @@ impl PlayerCharacter {
             return Ok(false);
         }
         if packet.identity()[0] == passive_network(seat) {
+            if let ObjectMessage::Motion(p)=&packet
+                && let Some(accepted)=self.objects.receive_native_motion(owner[1],seat,p)? {return Ok(accepted);}
             return self
                 .objects
                 .receive_instance(seat, packet, self.runtime.resources.now_ms, Some(crate::skill::SkillSource {

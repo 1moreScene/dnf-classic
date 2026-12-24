@@ -39,6 +39,9 @@ pub struct Visual {
 }
 
 pub(super) struct TimedEffect {
+    /// 4CD500 的派生 +40 回调策略；已证空回调的 CNChangeStatus 不因死亡失效。
+    pub(super) clear_on_death: bool,
+    dispellable: bool,
     skill: i32,
     start: i32,
     pub(super) duration: i32,
@@ -98,6 +101,7 @@ pub(crate) struct DelayedHits {
 
 #[derive(Default)]
 pub struct CommonSkills {
+    pub(crate) super_armor: crate::character::super_armor::SuperArmorAppendages,
     pub(crate) delayed_hits:DelayedHits,
     pub(crate) barrier:Option<DamageBarrier>,
     pub(crate) broken_barrier:Option<i32>,
@@ -423,6 +427,7 @@ impl PlayerCharacter {
 /// 公共施法资源只预载一次，每次开始时单独建立时钟。
 pub(super) fn load(a: &Archive, r: &mut CharacterRuntime) -> Result<()> {
     Casting::load(a, r)?;
+    r.common_skills.super_armor.load(a)?;
     r.common_skills.clips = [
         "common/commoneffect/animation/selfbuff_start.ani",
         "common/commoneffect/animation/selfbuff_loop.ani",
@@ -454,6 +459,14 @@ pub(super) fn stop_sustain(r:&mut CharacterRuntime, env:&mut PlayerSkillEnvironm
 }
 
 impl CommonSkills {
+    /// 4D3CE0 对仍在状态十四的准备技能调用 +7B8 并清 +2DB8，换房站立不补发成功回调。
+    pub(crate) fn leave_room(&mut self) {
+        self.preparing = None;
+        self.attached = None;
+        self.gauge_ms = None;
+    }
+    /// 派生职业读取状态十四正在准备的技能，不以图标或动画路径推断施放身份。
+    pub(crate) fn preparing_skill(&self)->Option<i32> {self.preparing}
     /// 5C4A08 → B48BA0 的保护消息和装备共用 4BE277，不修改角色装备的持续时间。
     pub fn protection_alpha(&self) -> Option<u8> {
         self.phased.then_some(crate::character::equipment_effects::buff::PROTECTION_ALPHA)
@@ -473,6 +486,8 @@ impl CommonSkills {
     /// 4770B0 来源不互斥时每次命中各有独立计时，已有实例不被延长或替换。
     pub(crate) fn append_timed_changes(&mut self, skill:i32, now:i32, duration:i32, changes:Vec<ChangeStatus>) {
         self.active.push(TimedEffect {
+            clear_on_death: false,
+            dispellable: false,
             skill, start: now, duration, changes,
             slot: None, icon: 0, ending: true, armor_percent: 0., weapon_wear_percent: None,
         });
@@ -485,9 +500,18 @@ impl CommonSkills {
         self.icon(i, now, height, false)
     }
 
+    /// 827DB0 按正在生效的附加判断，不把已学技能当作已施放。
+    pub(crate) fn has_dispellable(&self)->bool {self.active.iter().any(|e|e.dispellable)||self.super_armor.has_dispellable()}
+
+    /// 827FD1 和 6C6CBC 按附加效果逐项解除。装备变化和异常状态不属于主动施放的增益。
+    pub(crate) fn disenchant(&mut self) {
+        self.active.retain(|e| !e.dispellable);
+        self.super_armor.disenchant();
+    }
     /// 撤销指定附加对象和它提供的能力，不影响同一角色的其他限时效果。
     pub(crate) fn remove_effect(&mut self, skill:i32) {
         self.active.retain(|effect| effect.skill != skill);
+        self.super_armor.remove_cached(skill);
         if self.barrier.as_ref().is_some_and(|b|b.skill==skill) { self.barrier=None; }
     }
 
@@ -547,8 +571,11 @@ impl CommonSkills {
 
     /// 只在新副本清空效果，跨房继续按原起点计时。
     pub(crate) fn clear(&mut self) {
+        let mut super_armor = std::mem::take(&mut self.super_armor);
+        super_armor.clear();
         *self = Self {
             clips: std::mem::take(&mut self.clips),
+            super_armor,
             ..Default::default()
         };
     }
@@ -558,11 +585,13 @@ impl CommonSkills {
         self.active.iter().flat_map(|v| &v.changes).chain(&self.passive).chain(self.meter.iter().flat_map(|m|&m.changes))
             .chain(self.sustain.iter().flat_map(|s| &s.changes))
             .chain(self.waves.changes())
+            .chain(self.super_armor.changes())
     }
 
     /// 角色持有的施法效果由统一时钟移除，受击时只查询仍在生效的实例。
     pub(crate) fn active(&self, skill: i32) -> bool {
         self.active.iter().any(|effect| effect.skill == skill)
+            || self.super_armor.active(skill)
             || self.sustain.as_ref().is_some_and(|s| s.skill == skill)
             || self.maintain.active.iter().any(|&(id, _)| id == skill)
     }
@@ -618,7 +647,7 @@ impl CommonSkills {
         self.visuals.retain(|v| !v.animation.finished);
         if dead {
             self.meter=None;
-            self.active.clear();
+            self.active.retain(|v|!v.clear_on_death);
         }
         for i in 0..self.active.len() {
             let v = &mut self.active[i];
@@ -690,7 +719,8 @@ pub(super) fn enter(player: &mut PlayerCharacter, request: &StateRequest) -> Res
     let buff = request.state == CharacterState::Buff;
     ensure!(
         if buff {
-            BUFFS.contains(&id) || (player.skill_environment.job == 0
+            BUFFS.contains(&id) || player.skill_environment.job==3 && matches!(id,89|90)
+                || player.skill_environment.job==1 && super::fighter::buff::accepts(id) || (player.skill_environment.job == 0
                 && super::swordman::buff::accepts(id))
         } else {
             id == QUICK
@@ -748,6 +778,7 @@ pub(super) fn enter(player: &mut PlayerCharacter, request: &StateRequest) -> Res
         if env.job == 0 {
             super::swordman::buff::start(id, res);
         }
+        if env.job==1 {super::fighter::buff::start(id,res);}
     } else {
         c.hold = [
             s.static_data(0, Some(env)),
@@ -816,7 +847,19 @@ pub(super) fn exit(player: &mut PlayerCharacter, request: &StateRequest) -> Resu
     if env.job == 0 && id == super::swordman::buff::DOT_AREA {
         return super::swordman::techniques::asura::start_dot_area(r, env);
     }
+    if env.job==3 && matches!(id,89|90) {
+        return super::mage::powder::finish_buff(r,id,&mut env.modifier);
+    }
+    if env.job==1 && id==super::fighter::buff::SUPER_ARMOR {
+        super::fighter::buff::finish_armor(s,env,&mut c.super_armor,&mut r.resources)?;
+        player.flush_super_armor()?;
+        super::fighter::buff::armor_sounds(&mut player.runtime.resources);
+        return Ok(());
+    }
     let mut effect = TimedEffect {
+        // 4E7290 的 175/176 为 D20144，180 为 D1FDAC；两张表的 +40 均为 9A00B0。
+        clear_on_death: !matches!(id,175|176|180),
+        dispellable: true,
         skill: id,
         duration: 0,
         start: now,
@@ -849,12 +892,14 @@ pub(super) fn exit(player: &mut PlayerCharacter, request: &StateRequest) -> Resu
             effect.icon = 0x15;
         }
         _ if env.job == 0 => super::swordman::buff::finish(s, env, &mut effect, &mut r.resources)?,
+        _ if env.job == 1 => super::fighter::buff::finish(s,env,&mut effect,&mut r.resources)?,
         _ => anyhow::bail!("unknown buff skill"),
     }
     c.active.retain(|v| v.skill != id && !(id==super::swordman::buff::RECKLESS && v.skill==23));
     c.active.push(effect);
     c.icon(c.active.len() - 1, now, r.height, false)?;
     r.resources.play(ICON_SOUND);
+    if env.job==1 {player.finish_fighter_buff(id)?;}
     Ok(())
 }
 

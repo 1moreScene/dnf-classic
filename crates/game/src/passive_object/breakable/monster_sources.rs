@@ -201,6 +201,7 @@ impl PassiveObject {
 
     /// 62FB80、625870、62154D 的来源各有自己的在场上限。
     pub(crate) fn map_summon_limit(&self) -> usize {
+        if self.definition.index==1063{return 1;}
         match self.kind() {
             Some(Breakable::SpiderSpawn)=>3,
             Some(Breakable::SealedGateOfHellDungeon)=>self.definition.document.int_data[14] as usize,
@@ -212,8 +213,13 @@ impl PassiveObject {
         }
     }
 
+    /// CNMobGenerator 62158C 选择方式二。接收端也必须先有状态二登记的这一批。
+    pub(crate) fn generator_wave(&self) -> Option<usize> {
+        (self.kind() == Some(Breakable::MobGenerator)).then_some(self.stage.mechanism.pending)
+    }
+
     /// 62FD4E、625941 的 4FAB70 参数按来源构造。接收端使用相同的位置和队伍约束。
-    fn mechanism_packet(&self, basis: i32, identity: Identity) -> Result<Option<SummonPacket>> {
+    pub(crate) fn mechanism_packet(&self, basis: i32, identity: Identity) -> Result<Option<SummonPacket>> {
         let s = &self.stage.mechanism;
         if s.pending == 0 || self.dead {
             return Ok(None);
@@ -272,6 +278,7 @@ impl PassiveObject {
         basis: i32,
         active: impl FnOnce(Identity) -> usize,
     ) -> Result<Option<SummonPacket>> {
+        if self.definition.index==1063 && !self.remote { return Ok(self.native_clone_packet([u16::MAX;2])); }
         if self.remote || self.dead {
             return Ok(None);
         }
@@ -328,6 +335,7 @@ impl PassiveObject {
     /// 945597 的 16 必须指向在场来源。用产生该包的同一组数据核对，不接受改队伍、等级或位移。
     pub(crate) fn accepts_map_summon(&self, p: &SummonPacket, basis: i32) -> Result<bool> {
         let [row] = p.monsters.as_slice() else { return Ok(false); };
+        if self.definition.index==1063 {return Ok(self.native_clone_packet(row.identity).as_ref()==Some(p));}
         if self.spider_start(row).is_some() {
             let mut expected = self.monster_packet(430, basis.try_into()?, row.identity)?;
             expected.monsters[0].position = row.position;
@@ -356,6 +364,7 @@ impl PassiveObject {
         row: &SummonMonster,
         now: i32,
     ) -> Result<()> {
+        if self.definition.index==1063 {self.stage.native.clone=None;self.stage.native.opened=true;self.stage.summons.issued+=1;self.destroy()?;return Ok(());}
         if let Some((count, side)) = self.spider_start(row) {
             self.spider_hatch(count, now)?;
             self.stage.mechanism.started = true;

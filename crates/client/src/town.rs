@@ -6,6 +6,8 @@ mod cutscene;
 mod background_test;
 mod effects;
 mod waiting;
+mod draw_order;
+pub(crate) use draw_order::Key as DrawKey;
 pub(crate) mod presence;
 use crate::{actor_view::ActorView, assets::Assets, font::Font, layout, scene::Scene};
 use anyhow::{Context, Result, bail, ensure};
@@ -188,8 +190,8 @@ pub(crate) struct GroundImage {
 }
 
 impl GroundImage {
-    /// 4CE0E2、5014C7、63E85F 共用首帧和固定画布偏移，不继承主体朝向或比例。
-    fn flying_monster_mark(name: String, position: [i32; 2]) -> Self {
+    /// 4CE0E2、5014C7、63E85F、6C11D0 共用首帧和固定偏移，不继承主体朝向或比例。
+    pub(crate) fn flying_monster_mark(name: String, position: [i32; 2]) -> Self {
         Self {
             position,
             name,
@@ -204,6 +206,8 @@ impl GroundImage {
 /// 城镇和地下城都按 MAP 资源原点装入，不在地下城创建城镇虚拟角色。
 #[derive(Serialize)]
 pub struct MapScene {
+    #[serde(skip)]
+    draw_order:std::cell::RefCell<draw_order::Order>,
     #[serde(skip)]
     pub(crate) traps: Option<crate::map_objects::MapTraps>,
     #[serde(skip)]
@@ -295,6 +299,7 @@ impl MapScene {
         }
         particles.advance(&assets.pvf, &mut world, 0)?;
         Ok(Self {
+            draw_order:Default::default(),
             traps: objects
                 .iter()
                 .any(|o| o.dynamic())
@@ -631,6 +636,25 @@ impl MapScene {
             position[1] - position[2] + WORLD_Y_OFFSET - self.camera[1],
         ]
     }
+    /// 4A6E70将独立图形的负层、主体和非负层作为同一节点绘制，深度偏移不移动贴图。
+    pub(crate) fn draw_world_animation(&self,scene:&mut Scene,assets:&mut Assets,fx:&dnf_game::passive_object::WorldAnimation,name:&str)->Result<()> {
+        let screen=self.screen_position(fx.position,Layer::Normal);
+        let mut layers:Vec<_>=fx.attached.iter().collect();layers.sort_by_key(|a|a.layer);
+        for (index,layer) in layers.iter().enumerate().filter(|(_,a)|a.layer<0) {
+            let [dx,dy]=layer.offset;
+            let id=scene.add_control(Control::new(format!("{name}-layer-{index}"),[screen[0]+if fx.right{dx}else{-dx},screen[1]+dy],Parameters::Animation{path:layer.path.clone()})?,assets)?;
+            scene.sync_game_animation(id,&layer.clock,!fx.right,fx.scale*layer.scale)?;scene.states[id.index()].animation_alpha=fx.alpha;
+        }
+        let id=scene.add_control(Control::new(name.to_owned(),screen,Parameters::Animation{path:fx.path.to_owned()})?,assets)?;
+        scene.sync_game_animation(id,&fx.animation,!fx.right,fx.scale)?;scene.states[id.index()].animation_alpha=fx.alpha;
+        scene.states[id.index()].draw_gate=fx.draw_gate.clone();
+        for (index,layer) in layers.iter().enumerate().filter(|(_,a)|a.layer>=0) {
+            let [dx,dy]=layer.offset;
+            let id=scene.add_control(Control::new(format!("{name}-layer-{index}"),[screen[0]+if fx.right{dx}else{-dx},screen[1]+dy],Parameters::Animation{path:layer.path.clone()})?,assets)?;
+            scene.sync_game_animation(id,&layer.clock,!fx.right,fx.scale*layer.scale)?;scene.states[id.index()].animation_alpha=fx.alpha;
+        }
+        Ok(())
+    }
     /// 4910B0 用首帧画布宽乘缩放定义周期。每条声明只创建一个播放实例，绘制时再展开各列。
     fn backgrounds(
         &self,
@@ -772,7 +796,7 @@ impl TownScene {
             self.ground_images(&mut circles, Some(user));
         }
         self.ground_images(&mut circles, None);
-        let mut scene = self.scene_with_layers(assets, &world_y, |_| Layer::Normal, fighters, circles, [], |scene, assets, index| {
+        let mut scene = self.scene_with_layers(assets, &world_y, |_| Layer::Normal, |_|None, fighters, circles, [], |scene, assets, index| {
             if index >= resident_start {
                 let (i, npc) = &self.residents[index - resident_start];
                 let placement = &self.map.npcs[*i];
@@ -921,7 +945,7 @@ impl MapScene {
         world_y: &[i32],
         draw: impl FnMut(&mut Scene, &mut Assets, usize) -> Result<()>,
     ) -> Result<Scene> {
-        self.scene_with_layers(assets, world_y, |_| Layer::Normal, [], [], [], draw)
+        self.scene_with_layers(assets, world_y, |_| Layer::Normal, |_|None, [], [], [], draw)
     }
 
     /// ANI 和 IMG 共用粒子图层、世界坐标及透明度，替换图像只作用于当前 ANI。
@@ -971,21 +995,43 @@ impl MapScene {
         assets: &mut Assets,
         world_y: &[i32],
         layer_for: impl Fn(usize) -> Layer,
+        identity_for: impl Fn(usize) -> Option<[u16;2]>,
         actors: impl IntoIterator<Item = (&'a ActorView, &'a PlayerCharacter)>,
         circles: impl IntoIterator<Item = GroundImage>,
         groups: impl IntoIterator<Item = (String, &'a ParticleScene)>,
+        draw: impl FnMut(&mut Scene, &mut Assets, usize) -> Result<()>,
+    ) -> Result<Scene> {
+        self.scene_with_graphics(assets,world_y,layer_for,|i| identity_for(i).map(DrawKey::network),actors,circles,groups,[],draw)
+    }
+
+    /// 角色与怪物世界的独立图形共用51F090注册、引用关系和脚底纵深，不能并入主体动画。
+    pub(crate) fn scene_with_graphics<'a>(
+        &'a self,
+        assets: &mut Assets,
+        world_y: &[i32],
+        layer_for: impl Fn(usize) -> Layer,
+        identity_for: impl Fn(usize) -> Option<DrawKey>,
+        actors: impl IntoIterator<Item = (&'a ActorView, &'a PlayerCharacter)>,
+        circles: impl IntoIterator<Item = GroundImage>,
+        groups: impl IntoIterator<Item = (String, &'a ParticleScene)>,
+        graphics: impl IntoIterator<Item = &'a dnf_game::passive_object::WorldAnimation>,
         mut draw: impl FnMut(&mut Scene, &mut Assets, usize) -> Result<()>,
     ) -> Result<Scene> {
         let object_layer = |object: &PassiveObject| {
             object.definition.document.layer.as_deref().map_or(Ok(Layer::Normal), Layer::parse)
         };
         let mut objects = Vec::with_capacity(world_y.len());
-        let mut submit = |index, layer: Layer, y| {
+        let mut entries = Vec::with_capacity(world_y.len());
+        let mut submit = |index, layer: Layer, y, identity:Option<DrawKey>, registration, reference| {
             let depth = if layer == Layer::Normal { y } else { 0 };
             objects.push((index, layer.draw_order(), depth));
+            entries.push(draw_order::Entry {
+                key:identity.unwrap_or(DrawKey::Entry(index)),
+                layer:layer.draw_order(),depth,registration,reference,
+            });
         };
         for (index, &y) in world_y.iter().enumerate() {
-            submit(index, layer_for(index), y);
+            submit(index, layer_for(index), y, identity_for(index),0,None);
         }
         // 角色生成的 OBJ 有独立的地图层和脚底坐标，地面附层与主体共用实例。
         let mut passive = Vec::new();
@@ -997,7 +1043,7 @@ impl MapScene {
         let mut ground: Vec<_> = circles.into_iter()
             .map(|image| (image.position[1], Ground::Image(image)))
             .collect();
-        let mut independent = Vec::new();
+        let mut independent:Vec<_> = graphics.into_iter().collect();
         let mut flying = Vec::new();
         let mut viewer=None;
         let mut screen_layers=Vec::new();
@@ -1019,7 +1065,7 @@ impl MapScene {
             }
             for object in actor.objects.instances.iter().filter(|o| !o.dead) {
                 let layer = object_layer(object)?;
-                submit(world_y.len() + passive.len(), layer, object.position()[1]);
+                submit(world_y.len() + passive.len(), layer, object.drawing_y(),object.network_identity().map(DrawKey::network),0,None);
                 independent.extend(object.scene_effects.iter());
                 if layer == Layer::Normal && object.attached.iter().any(|a| a.ground) {
                     ground.push((object.position()[1], Ground::Object(view, actor, object)));
@@ -1035,12 +1081,12 @@ impl MapScene {
         // 51F090 的纯图形对象按各自的 Y 排序，独立于创建者和攻击物件。
         let first = world_y.len() + passive.len();
         for (i, effect) in independent.iter().enumerate() {
-            submit(first + i, Layer::Normal, effect.position[1]);
+            submit(first + i, Layer::Normal, effect.position[1].wrapping_add(effect.depth_offset),Some(DrawKey::Object(dnf_game::passive_object::GraphicObject::Animation(effect.registration))),effect.registration,effect.reference);
         }
         // 786DA0、63A370 只登记头部，尾层保留组内绘制顺序和自己的坐标。
         let first_flying = first + independent.len();
         for (i, group) in flying.iter().enumerate() {
-            submit(first_flying + i, Layer::Normal, group[0].0.position[1]);
+            submit(first_flying + i, Layer::Normal, group[0].0.position[1],None,0,None);
         }
         let mut draw = |scene: &mut Scene, assets: &mut Assets, index: usize| {
             if index >= first_flying {
@@ -1055,11 +1101,7 @@ impl MapScene {
             }
             if index >= first {
                 let fx = independent[index-first];
-                let id = scene.add_control(Control::new(format!("independent-{index}"),
-                    self.screen_position(fx.position, Layer::Normal),
-                    Parameters::Animation { path: fx.path.to_owned() })?, assets)?;
-                scene.sync_game_animation(id, &fx.animation, !fx.right, fx.scale)?;
-                scene.states[id.index()].animation_alpha = fx.alpha;
+                self.draw_world_animation(scene,assets,fx,&format!("independent-{index}"))?;
                 return Ok(());
             }
             if index < world_y.len() {
@@ -1068,7 +1110,7 @@ impl MapScene {
             let (view, actor, object, layer) = passive[index - world_y.len()];
             view.draw_object(scene, assets, self, actor, object, layer, false)
         };
-        objects.sort_by_key(|&(_, order, depth)| (order, depth));
+        let objects:Vec<_>=self.draw_order.borrow_mut().sort(&entries).into_iter().map(|i|objects[i]).collect();
         let mut next_object = 0;
         let mut scene = Scene::from_document(
             &self.map_path,
