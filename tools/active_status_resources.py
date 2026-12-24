@@ -17,12 +17,8 @@ CONDITION_BLESS CONDITION_CONFUSE CONDITION_REMOVE STONE_CUT FROZEN_DIE STONE_DI
 G_POISON_LOOP CONDITION_LIGTHNING_LOOP BLOOD_DROP_LOOP ZIEG_NOVA_READY_LOOP""".split()
 
 
-def dependencies(pvf):
-    """按 PTL 相对目录闭合动画依赖，IMG 保留整份帧表与链接。"""
-    a = Archive.open(pvf)
-    scripts = {}
-    # 保留本版原遮罩三帧用于 EXE 空帧复核。游戏中的视野渐变不再读取该 IMG。
-    images = {'sprite/common/activestatus/blind1.img'}
+def animation_collector(a, images, scripts):
+    """共用 ANI 和 PTL 引用遍历，资源目录独立于战斗逻辑。"""
     def visit(path):
         """记录实际使用的资源正文指纹。"""
         path = posixpath.normpath(path).lower()
@@ -36,6 +32,16 @@ def dependencies(pvf):
         else:
             for item in parse(raw)['image_paths']:
                 images.add('sprite/'+item['text'].replace('\\','/').lower())
+    return visit
+
+
+def dependencies(pvf):
+    """按 PTL 相对目录闭合动画依赖，IMG 保留整份帧表与链接。"""
+    a = Archive.open(pvf)
+    scripts = {}
+    # 保留本版原遮罩三帧用于 EXE 空帧复核。游戏中的视野渐变不再读取该 IMG。
+    images = {'sprite/common/activestatus/blind1.img'}
+    visit = animation_collector(a, images, scripts)
     for name in """slow freeze1 freeze2 freeze3 freezedie poisonfloor1 poisonfloor2
         stun1 stun2 blind1 blind2 lightning stonecurse sleep activestatus_burndamage_effect
         weaponbreaknormal weaponbreaklineardodge bleeding confuse confuseglow hold
@@ -54,17 +60,26 @@ def dependencies(pvf):
 
 
 def build_appendage(client, dest, *, refresh_manifest=False):
-    """5BF1E5 直接指定的 ANI 及 CHANGE_MIND，沿用 IMG、音效的独立选取和原包核对。"""
+    """5BF1E5 和 5E7850、5E9AF0 指定的 ANI、PTL 与音效，单独核对原包。"""
     archive = Archive.open(dest/'Script.pvf')
     path = 'common/commoneffect/animation/status_effect/mindcontrol.ani'
     raw = archive.read(path)
     images = {'sprite/' + item['text'].replace(chr(92), '/').lower() for item in parse(raw)['image_paths']}
+    scripts = {path: sha(raw)}
+    visit = animation_collector(archive, images, scripts)
+    # 5E7850、5E9AF0。主附加和受体发射器由构造器装载，独立于怪物动作清单。
+    visit('common/etc/animation/aura/iceauramaster.ani')
+    for name in ('iceauraminionsnowflake', 'iceauraminionsteam'):
+        visit(f'common/etc/particle/aura/{name}.ptl')
+    # 5E9C17 主光环和 5E9CFB 受体预警各有独立的 PTL 和相对 ANI。
+    visit('common/etc/particle/aura/curseaura.ptl')
+    visit('monster/ghoul/particle/ghoulcurse.ptl')
     manifest = 'appendage-resources.json'
     for other in dest.glob('*resources.json'):
         if other.name != manifest:
             images.difference_update(json.loads(other.read_bytes()).get('image_candidates', {}))
-    report = build(client, dest, images, manifest, {path: sha(raw)}, prefix='appendage', refresh_manifest=refresh_manifest)
-    audio(client, dest, False, appendage=['CHANGE_MIND'])
+    report = build(client, dest, images, manifest, scripts, prefix='appendage', refresh_manifest=refresh_manifest)
+    audio(client, dest, False, appendage=['CHANGE_MIND', 'AURA_ICE_SET', 'AURA_ICE_DMG'], refresh_manifest=refresh_manifest)
     return report
 
 
@@ -98,5 +113,15 @@ def build_active_status(client, dest, *, refresh_manifest=False):
 
 
 if __name__ == '__main__':
-    report, scripts, images = build_active_status(load_sources()['client'], ROOT / 'dnf-client')
-    print(scripts, images, [p['output'] for p in report['packages']])
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--appendage', action='store_true', help='只重建附加对象资源和音效')
+    parser.add_argument('--refresh-manifests', action='store_true', help='更新派生清单')
+    flags = parser.parse_args()
+    client, root = load_sources()['client'], ROOT / 'dnf-client'
+    if flags.appendage:
+        report = build_appendage(client, root, refresh_manifest=flags.refresh_manifests)
+        print(len(report['scripts']), [p['output'] for p in report['packages']])
+    else:
+        report, scripts, images = build_active_status(client, root, refresh_manifest=flags.refresh_manifests)
+        print(scripts, images, [p['output'] for p in report['packages']])

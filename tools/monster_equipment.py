@@ -21,7 +21,7 @@ DIRECT = {
 INITIALIZERS = {
     0x84CC50, 0x850970, 0x84B010, 0x84B090, 0x84B110, 0x807B00, 0x807C80, 0x807F10,
     0x850BE0, 0x850DC0, 0x7FEED0, 0x81DE90, 0x81DD60, 0x81DBE0, 0x8140A0, 0x7DEA90,
-    0x7DE8E0, 0x7DEC40, 0x84AC40, 0x83D470, 0x7F52F0, 0x7DBBC0, 0x7E8AD0, 0x850FA0,
+    0x7DE8E0, 0x7DEC40, 0x84AC40, 0x83D470, 0x7F52F0, 0x7DBBC0, 0x7E8A50, 0x7E8AD0, 0x850FA0,
     0x814240, 0x814160, 0x81DFC0, 0x809BD0, 0x808080, 0x8144D0, 0x814580, 0x814630,
     0x814860, 0x8147B0, 0x814910, 0x8146F0, 0x8143B0, 0x814440, 0x814320, 0x84CE40, 0x84D0B0,
 }
@@ -179,7 +179,7 @@ def build(refresh=False, generate=False):
         raise ValueError('怪物构造器清单与源映像不一致')
     images, scripts = dependencies(pvf, groups)
     collect_maps(load_sources()['client'], CLIENT, images, scripts, 'monster-equipment', refresh,
-                 package_name='dungeon_monster_equipment')
+                 package_name='dungeon_monster_equipment_{sha256}')
     print(dict(monsters=sum(map(len, groups.values())), images=len(images)))
 
 
@@ -187,4 +187,4 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--generate', action='store_true', help='重新生成 Rust 构造器清单')
     args = parser.parse_args()
-    build(generate=args.generate)
+    build(refresh=args.generate, generate=args.generate)

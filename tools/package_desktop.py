@@ -9,6 +9,7 @@ import subprocess
 import tempfile
 
 from package_windows import ROOT, TARGET, VERSION, digest, verify_session
+from verify_client_resources import verify as verify_resources
 
 OUTPUT = ROOT / "artifacts/release" / VERSION
 RESOURCES = ROOT / "dnf-client"
@@ -22,6 +23,7 @@ PATTERNS = ["*.json", "Script.pvf", "ChannelScript.pvf", "audio.xml", "native/*.
 
 def stage_resources(dest, windows):
     """只复制游戏资源，排除本机字体路径、账号、锁、回归素材与旧包。"""
+    verify_resources(RESOURCES, windows=windows)
     paths = {p for pattern in PATTERNS for p in RESOURCES.glob(pattern)}
     dialog = RESOURCES / "npc-dialog-font.json"
     if windows:
@@ -35,7 +37,8 @@ def stage_resources(dest, windows):
     manifests = [json.loads(p.read_bytes()) for p in paths if p.suffix == ".json"]
     packages = {Path(entry["output"]).name for data in manifests if isinstance(data, dict)
                 for entry in data.get("packages", []) if "output" in entry}
-    for name in ("dungeon_breakable_v3.npk", "dungeon_sealed.npk"):
+    entries = (p.name for p in (RESOURCES / "ImagePacks2").glob("dungeon_entry_*.npk"))
+    for name in ("dungeon_breakable_v3.npk", "dungeon_sealed.npk", *entries):
         if name not in packages:
             paths.discard(RESOURCES / "ImagePacks2" / name)
     for src in sorted(paths):

@@ -129,7 +129,21 @@ def build_action_resources(archive, refresh_manifest=False):
     print(dict(sub_animations=len(dependencies["animations"]), images=len(images), tags=len(audio["tags"])))
 
 
-def monster_dependencies(archive):
+def animation_resources(raw, images, sounds=None):
+    """同时收集主体、附层和额外动作的图集及 ANI 帧声音。"""
+    ani = parse(raw)
+    for item in ani["image_paths"]:
+        key = item["text"].lower().replace("\\", "/")
+        if key:
+            images.add(key if key.startswith("sprite/") else "sprite/" + key)
+    if sounds is not None:
+        for frame in ani["frames"]:
+            for param in frame["parameters"]:
+                if param["tag"] == "[PLAY SOUND]" and (name := param["value"]["value"]["text"]):
+                    sounds.add(name)
+
+
+def monster_dependencies(archive, *, missing_animations=None, all_motions=False, sounds=None):
     """入口补包与完整怪物包共用 MOB、EQU、投掷对象和动作解析。"""
     images, scripts, visited = set(), {}, set()
 
@@ -157,10 +171,14 @@ def monster_dependencies(archive):
                 for name in re.findall(r"`([^`]+\.equ)`", data, re.I):
                     collect("equipment/" + name)
             if tag == "throw attack":
+                if sounds is not None:
+                    sounds.update(re.findall(r"\x60\[throw sound\]\x60\s+\x60([^\x60]+)\x60", data))
                 for index in re.findall(r"`\[passive object index\]`\s+(\d+)", data):
                     if int(index) in objects:
                         collect(objects[int(index)])
-            if tag.replace("action", "motion") not in {
+            # 基础包保持原有选取范围。增量包对 MOB 和投掷 OBJ 追踪所有声明的动画，
+            # 包括 [add object effect]、[etc motion]、[ready action] 和入场动作。
+            if not (all_motions and owner.endswith((".mob", ".obj"))) and tag.replace("action", "motion") not in {
                 "waiting motion", "move motion", "damage motion 1", "damage motion 2",
                 "attack motion", "basic motion", "down motion", "sit motion", "motion list",
             }:
@@ -176,12 +194,13 @@ def monster_dependencies(archive):
                 if tag in ("sit motion", "sit action") and path not in archive.by_path:
                     print("missing optional sitting ANI", path)
                     continue
+                # 全部任务房审计区分 PVF 本身缺失与重封漏项。普通构建仍严格读取。
+                if missing_animations is not None and path not in archive.by_path:
+                    missing_animations.add(path)
+                    continue
                 if path in scripts:
                     continue
-                for item in parse(read(path))["image_paths"]:
-                    key = item["text"].lower().replace("\\", "/")
-                    if key:
-                        images.add(key if key.startswith("sprite/") else "sprite/" + key)
+                animation_resources(read(path), images, sounds)
 
     return images, scripts, visited, drops, read, collect
 

@@ -38,11 +38,15 @@ def main() -> int:
         for name in binaries:
             relative = Path("target/debug") / (name + suffix)
             (checkout / relative).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(ROOT / relative, checkout / relative)
+            shutil.copy2(ROOT / relative, checkout / relative)
         with log_path.open("wb") as log:
             subprocess.run([sys.executable, "tools/configure_sources.py", "--client", str(client)],
                            cwd=checkout, env=environment, stdout=log, stderr=log, check=True, timeout=60)
             environment["CITRIS_TEST_PVF"] = str(client / "Script.pvf")
+            # 先校验实际迁移的正文，再从原版在空目录重建地下城增量，防止旧包掩盖漏项。
+            for command in (["tools/verify_client_resources.py"], ["tools/dungeon_entry_resources.py", "--check"]):
+                subprocess.run([sys.executable, *command], cwd=checkout, env=environment,
+                               stdout=log, stderr=log, check=True, timeout=900)
             code = ("import json,sys,unittest; "
                     "suite=unittest.defaultTestLoader.discover('tests'); "
                     "result=unittest.TextTestRunner(verbosity=2,failfast=True).run(suite); "

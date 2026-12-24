@@ -29,6 +29,8 @@ def digest(path):
 
 def build(folder, compiler):
     """静态链接运行库，两端共用发布配置，安装程序只打包客户端。"""
+    from verify_client_resources import verify as verify_resources
+    verify_resources(ROOT / "dnf-client", windows=True)
     if not compiler:
         roots = [Path(os.environ["LOCALAPPDATA"]) / "Programs", Path(os.environ["ProgramFiles"])]
         if "ProgramFiles(x86)" in os.environ:

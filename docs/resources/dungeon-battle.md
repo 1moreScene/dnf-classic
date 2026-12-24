@@ -25,22 +25,22 @@
 [怪物等级、HP 与血条](monster-health.md)列出了通知、原版四张数表、精英和领主倍率、多人分支与实际渲染路径。怪物资源命令还生成 `dungeon-monster-hud.json`、两个 `monster_hud_*.npk`、`Strings/monster.txt` 和[怪物命中音](combat-audio.md#怪物命中音)。
 
 1. `0x42A58E…0x42A6D5 → 0x404F60` 解码通知 29 的每行 11 字节。见[字段顺序](dungeon-entry.md)。`0x494520` 遍历实例，`0x49538C…0x495395 → 0x7C22C0` 传模板、等级、0、1。`0x495625 → 0x51F090` 写入摆放位置，`0x4957CF → 0x52D200` 继续初始化。客户端核对当前 MAP 的行号、模板和本房 UID 唯一性。
-2. `DungeonLoader.cs` 第 181 至 277、653 至 750、857 至 921 行及 `Session/Core/SessionContracts.cs` 第 209 行给出摆放、复制、精英抽取和首个实例编号。常规行和条件行按原序号取回，固定、半数、按人数分别生成 1、人数除二向上取整、人数份。实例从 10000 递增。自动等级取 DGN 基准等级加 MAP 偏移。MAP 精英按行、DGN 精英按展开后的实例选取，排除指定编号区间和非敌方阵营。未复原精英词缀效果。按 `DungeonAndTowerPackets.cs` 第 300、313 行只把阵营 100 纳入清房与领主检查。MAP 5802、5803 的友方行仅播放待机。
+2. `DungeonLoader.cs` 第 181 至 277、653 至 750、857 至 921 行及 `Session/Core/SessionContracts.cs` 第 209 行给出摆放、复制、精英抽取和首个实例编号。常规行和条件行按原序号取回，固定、半数、按人数分别生成 1、人数除二向上取整、人数份。实例从 10000 递增。自动等级取 DGN 基准等级加 MAP 偏移。MAP 精英按行、DGN 精英按展开后的实例选取，排除指定编号区间和非敌方阵营。[精英属性](monster-health.md#精英属性)按房间种子或 MAP 指定值生成并显示，战斗效果未在此接入。按 `DungeonAndTowerPackets.cs` 第 300、313 行只把阵营 100 纳入清房与领主检查。MAP 5802、5803 的友方行仅播放待机。
 3. `DungeonLoader.BuildBossHuntPlan`、`AppendBossHuntMonsters` 和 `DungeonRoomsHandler.cs` 第 155、478 行规定领主房的击杀限制。排除本局起点和领主格，在所有候选 MAP 都具有相应条件行的格子中逐次抽取。进入新房时只追加选中的目标，重访不会重复生成。地下城 35、37 使用这一条件，尚未联调这两个地下城全程。
 4. `0x903DE0` 的 [MOB](../pvf-script/mob.md) 读取点包括 `0x9040B2` 能力、`0x9046D1` 视野、`0x90494D` 最近目标、`0x904AC9` 好战性、`0x904AFE` 攻击间隔、`0x9051EB` 攻击类型、`0x905447` 待机和 `0x905C8F` 投掷帧。表 `0xDF48A4` 对应 CNAIMonster，`0xDFCE74` 和 `0xDFC77C` 对应 CNGoblinGoblin 和 CNGoblinStoner。虚表槽 `+0x6DC → 0x500D20` 使用位置和实例编号初始化，经 `+0x618 → 0x5009D0` 区分普通与领主。两类哥布林的 `+0x6E4` 分别指向 `0x848590` 和 `0x8516C0`，另见 `0x7CF9B0 → 0x50B180`。这些入口不足以确定精确的决策权重。
-5. 当前 Rust 行为由怪物控制端按最近存活敌对目标的距离激活，逐轴检查场景通行，向目标移动，在可及动作中轮换，攻击中固定朝向。可及范围由整段 ANI 的攻击框或 PTL 射程确定，实际命中按攻击帧检查。受击可以中断，死亡使用独立时钟淡出并移交显示效果。怪物 2 的投掷帧通过原 OBJ、PTL 生成独立实例。投掷、碰撞、命中历史和贯穿销毁共用被动对象执行器。[普通召唤物](party-combat.md#召唤来源与控制者)复用这套动作和碰撞，单独追溯攻击来源。绕障寻路、专用决策、部分 ACT 触发及具体召唤技能仍未接入。
+5. 当前 Rust 行为由怪物控制端按最近存活敌对目标的距离激活，逐轴检查场景通行，向目标移动，在可及动作中轮换，攻击中固定朝向。可及范围由整段 ANI 的攻击框或 PTL 射程确定，实际命中按攻击帧检查。受击可以中断，死亡使用独立时钟淡出并移交显示效果。怪物 2 的投掷帧通过原 OBJ、PTL 生成独立实例。投掷、碰撞、命中历史和贯穿销毁共用被动对象执行器。[普通召唤物](party-combat.md#召唤来源与控制者)复用这套动作和碰撞，单独追溯攻击来源。普通直追和脚本落点按[方向计时与寻路](../pvf-script/ai-act.md#方向命令的有效时间)提交速度。专用决策、部分 ACT 触发及具体召唤技能仍有缺项。
 6. 三维框求交后以对象编号去重，复用 `0x4F8B90` 方向、`0x4FBCE0 → 0x4A15D0` 接触点特效、`0x4C1660 → 0x4FD290 → 0x9373F0` 直接伤害及角色 HP 请求。见[公共命中接收](character-hit-receive.md)和[命中反馈](hit-feedback.md)。普通玩家和怪物的攻防输入共用基础字段。尚未完整接入延迟伤害、特殊浮空和倒地保护、异常状态、技能专用命中回调和原版全部打击反馈。
 
 ## 怪物的主体与装备层
 
-本节地址对应上面的 Citris-60 映像。通知 29 已带模板号，地图怪物和召唤物共用战斗模板。装备只参与绘制，主体仍提供高度、攻击框和受击框，命中与控制权沿用原路径。
+本节地址对应上面的 Citris-60 映像。通知 29 已带模板号，地图怪物和召唤物共用战斗模板。主体提供高度和受击框。50A1F4 根据武器层扩展选招范围，4BDEA0 在主体未命中时检查附层攻击框，合用同一攻击记录。
 
 - `905F12` 读取 MOB 的 `[equipment]`。此外，`7C22C0` 选择派生构造器，构造器直接或经虚表 `+6EC` 准备 EQU。例如 `83DA60` 给 11 安装武器和角，`83DCC8` 检查首个整数后给 16 增加头发。31 的 `807B00` 装头、左右臂和腿。32 的 `807C80` 检查模板号，不能给使用完整主体的派生类重复添加手脚。
 - `4F7670` 读取 EQU。`8151D0 → 815399…8153AB → 469CB0` 可覆盖 `[variation]`，守卫的八个装备地址来自 `FEA578`。`+43C → 4C83C0` 通过 `+444` 卸下同部位旧装备，`4C84AF` 写入 `+1DB0 + 4 × 部位`。每份 `[LAYER]` 分开保留动作序号和空项。MetaCowAxe 声明的 FireBreath.ani 在该版 PVF 中缺失，只跳过该动作的这个部件。
 - `ADE670` 加入附层，`4DBD90` 复制双方共有的帧延迟，`ADABE0 → ADA970` 推进动画。`AD9230` 先绘制负层，再绘制主体和前层。牛头怪 11 第二个攻击的主体有六帧，角只有五帧，短层按自身 ANI 在相同时间取帧。附层与主体共用朝向、坐标、透明度和霸体效果。
-- `tools/monster_equipment.py` 复用原工厂模拟器，对已定位的初始化入口静态读取 EQU 路径与参数。生成表覆盖 125 个模板号，每组注明入口。此范围是普通动作的装备组合，不能据此确认全部战中换装、部件脱落及出场时序。例如守卫的 `80D002…80D058` 有阶段和标志判断，当前按已装配的普通动作显示。未在原客户端做逐帧或实机组队比对。
+- `tools/monster_equipment.py` 复用原工厂模拟器，对已定位的初始化入口静态读取 EQU 路径与参数。生成表覆盖 126 个模板号，每组注明入口。此范围是普通动作的装备组合，不能据此确认全部战中换装、部件脱落及出场时序。例如守卫的 `80D002…80D058` 有阶段和标志判断，当前按已装配的普通动作显示。未在原客户端做逐帧或实机组队比对。
 
-已有基础资源时运行 `.venv/bin/python tools/monster_equipment.py`。完整的 `tools/monster_resources.py` 也会生成 `dungeon-monster-equipment-resources.json` 和 `ImagePacks2/dungeon_monster_equipment.npk`。仅更新派生代码时加 `--generate`。用 `.venv/bin/python tests/test_monster_equipment.py -v` 复核工厂、脚本、重封正文、动作及离屏像素。
+已有基础资源时运行 `.venv/bin/python tools/monster_equipment.py`。完整的 `tools/monster_resources.py` 也会生成 `dungeon-monster-equipment-resources.json` 和 `ImagePacks2/dungeon_monster_equipment_{sha256}.npk`。更新派生代码和资源清单时加 `--generate`。用 `.venv/bin/python tests/test_monster_equipment.py -v` 复核工厂、脚本、重封正文、动作及离屏像素。
 
 ## 怪物攻击动作
 
@@ -56,9 +56,9 @@
 | `84831C…84833E`、`7B5925`、`847AFB`、`83832C → 837B20` | 6 和普拉格 50004 的投石在帧号大于 2 时投出 30075、30076。饥饿僵尸 211 仅在第 6 帧投出 30004，左向偏移 −30，右向 +40，高度 +50。`838C27` 读取后两列整数。图集由 `tools/monster_resources.py` 从本地原包单独重打包，清单为 `dungeon-monster-attacks-resources.json`。 |
 | `7AC3F0`、`7AC4A0`、`AEC8C8`、`AED61C`、`AE7962…AE799D`、`AEB490` | ACT 在进入、帧、命中成功和计时事件中选取行为。沿本体的切招引用装入无独立 ATK 的收招。按当前 Z 和速度重新检查有帧范围的条件，切帧不补发越过的攻击。垂直速度在动作结束后仍随物理对象推进，受击和死亡各自接管。 |
 
-`monster_attack_catalog` 以任务 116、203 展开 42 个普通入口和隐藏副本，共 875 个 MAP。按首次出现的摆放行去重，236 个非 APC 模板包含非敌对对象。左右朝向分别推进 659 个已装载攻击槽，其中 606 个初始开启。包含[被诅咒的市政厅](../pvf-script/city-hall.md) 1093 的第 0 槽，`874922…874A86` 进入攻击状态，`874535 → 8743C0` 释放盗匪。此槽没有近战 ATK，单独核对其编号和初始开关。20 秒为测试观察窗。仅初始关闭的 40 下标 2 和 50098 下标 5 在强制进入后仍循环。冰龙 61456 下标 23 按 ACT 保留 16000 毫秒。下标 16 的脚本引用越界行为及触发器，未替它改写 PVF。
+`monster_attack_catalog` 以任务 116、203 展开 42 个普通入口和隐藏副本，共 875 个 MAP。按首次出现的摆放行去重，236 个非 APC 模板包含非敌对对象。左右朝向分别推进 800 个已装载攻击槽，其中 732 个初始开启。所有任务的结果和范围见[地图精英怪和领主的攻击动作](../pvf-script/monster-attacks.md)。包含[被诅咒的市政厅](../pvf-script/city-hall.md) 1093 的第 0 槽，`874922…874A86` 进入攻击状态，`874535 → 8743C0` 释放盗匪。此槽没有近战 ATK，单独核对其编号和初始开关。20 秒为测试观察窗。初始关闭的 40 下标 2 和 50098 下标 5 在强制进入后仍循环。50097 由独立计时器重入施法，单独推进 ANI 不会在观察窗内结束。冰龙 61456 下标 23 按 ACT 保留 16000 毫秒。下标 16 的脚本引用越界行为及触发器，未替它改写 PVF。
 
-暗黑雷鸣废墟的 DGN 为 1000，选图按钮序号为 6。9 个模板共 26 个已装载攻击槽。`tests/test_monster_attack.py` 隔离执行落地、眼球和计时分支，另核对原包、子包与 Rust 读取目录。`monster_attack_sync` 使用两份房间实例收发 04、05，`monster_attack_throws` 检查双向投掷位置和帧号。`tests/test_dark_sunderland.py` 在正式离屏客户端分别观察僵尸主动攻击和被击恢复。
+暗黑雷鸣废墟的 DGN 为 1000，选图按钮序号为 6。9 个模板共 28 个已装载攻击槽。`tests/test_monster_attack.py` 隔离执行落地、眼球和计时分支，另核对原包、子包与 Rust 读取目录。`monster_attack_sync` 使用两份房间实例收发 04、05，`monster_attack_throws` 检查双向投掷位置和帧号。`tests/test_dark_sunderland.py` 在正式离屏客户端分别观察僵尸主动攻击和被击恢复。
 
 覆盖范围限于上述动作。未验证所有难度、原客户端逐帧画面或真实多人换主。脚本的风力附加效果、通用 ACT 抓取条件、普拉格的布雷和瞄准炸弹、特殊召唤物及附加异常状态不在本轮动作验证范围内。
 
@@ -174,7 +174,11 @@
 
 ### 怪物 ACT 附加动画和帧声音
 
-`tools/monster_resources.py` 在生成地图怪物和召唤物两份清单后，把其中的 521 份 ACT 交给 [monster_action_resources](../../crates/game/examples/monster_action_resources.rs)。它与战斗共用 `ActionDocument::parse_for_playback` 和 `Motion::playback`，从 `[SUB ANI]`、`[SUB ANI WITH XY]` 取得相对 ACT 的附件，从 `[SOUND]`、`[SOUND PROBABILITY]` 取得各帧的候选标签。打包不抽样，播放时仍由 `FrameSounds` 选择。
+地图怪物的 ACT 和独立处理动作按 PVF 引用装载。收集脚本先处理动作依赖，再由地下城入口补包去重。MAP 静态物件也会引用怪物图集，悲鸣洞穴的 bug-stone.img 和野牛图集在建图时就需要挂载。地图和战斗分别调用同一清单挂载接口，已挂载内容按摘要复用。
+
+声音按实际 WAV 去重。另一份清单已经声明标签时，仍要检查样本由哪一包提供。独立重建排除旧入口包，复核所有挂载样本和 PVF 引用，包括 SKELETON_01、IGHOULA_SKILL、DIRE_SKILL 以及冰光环的两种音效。重建步骤和验证范围见[怪物 ACT 执行](../pvf-script/monster-act-runtime.md)。
+
+`tools/monster_resources.py` 在生成地图怪物和召唤物两份清单后，把其中的 521 份 ACT 交给 [monster_action_resources](../../crates/game/examples/monster_action_resources.rs)。它与战斗共用 `dnf_game::action::playback_document` 和 `Motion::playback`，从 `[SUB ANI]`、`[SUB ANI WITH XY]` 取得相对 ACT 的附件，从 `[SOUND]`、`[SOUND PROBABILITY]` 取得各帧的候选标签。打包不抽样，播放时仍由 `FrameSounds` 选择。
 
 * 61508 的 `Gang/Action/Stay.act` 在第 0 帧安装 `../animation/weapon/stay_wp.ani`，引用 `sprite/monster/arad/gang_wp.img`。倒地的 `down_wp.ani` 引用另一张 `grimman_weapon.img`。两者均来自 `sprite_monster_arad.NPK`。本次从 324 份存在的附加 ANI 收集图集，复用地图和主体等已有资源后，`dungeon-monster-actions-resources.json` 收录 81 个 IMG。房间加载还挂载 `mastery`、`illusion`、`hundredsword`，分别复用 `chargecrash/charge.img`、`illusionslash/slash.img` 和 `bellatrix/supergirl_change_glows.img`。怪物动作包不再重复打入这三份同源图集。原 PVF 缺少 `_rabbitmedusa/animation/snake0.ani` 至 `snake7.ani`，沿用播放时的空附件处理。
 * `Gbl/LadyZealot/Action/BloodLink.act` 第 2 帧的 `RESERCHER_SKILL` 按原 `audio.xml` 指向 `sounds/mon/actx/researcher_skill.wav`。`monster-action-audio.json` 从 199 个有效根标签展开 259 个标签，本机复用已有音频包后重封 194 个 WAV。带尾空格的 `RIKU_ORDER ` 在 XML 中没有同名声明，列入 `missing_roots`。

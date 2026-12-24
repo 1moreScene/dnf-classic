@@ -65,7 +65,7 @@ def prepare(client, output):
     images, scripts = set(), []
     for name in ('selfbuff_start', 'selfbuff_loop', 'selfbuff_end', 'buffstarticon',
                  'buffstarticonglow', 'buffendicon', 'buffendiconglow', 'quickstandingeffect',
-                 'superarmoreffect'):
+                 'superarmoreffect', 'status_effect/silence'):
         path = f'common/commoneffect/animation/{name}.ani'
         body = pvf.read(path)
         scripts.append(dict(path=path, sha256=sha(body), bytes=len(body)))

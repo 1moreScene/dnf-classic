@@ -96,3 +96,31 @@ python -m unittest discover -s tests -p test_dungeon.py -v
 50325 版登记 64 个编号，共 98 组副本与首图组合，涉及 95 张 MAP。51 个走普通选图，10000 走教程。62、63、64、100 由测试装入特殊副本声明后重放迷宫和首房通知。2000 至 2002 的战场及 11000、11001 的塔首层没有普通迷宫，测试取 MAP 第一组出生矩形，分别更新陷阱、角色与战斗。3000 至 3002 未登记在 WDM，普通布局无法在 [0,0] 找到首领候选，只核对起始格和 MAP 4801。后两类不验证完整迷宫或专用入场流程。
 
 测试不连接频道，不校验账号解锁、材料扣除或组队条件，不修改正式入场规则。未覆盖任务连接迷宫、后续过门、塔的后续楼层和通关结算。
+
+## 任务开放的地下城资源
+
+`dungeon_catalog --all-quests` 让离线工具展开 WDM 全部任务条件，通过普通入场规则、迷宫布局、首领位置和任务房间规则确定 MAP 候选。角色的任务记录及准入条件保持不变。`tools/dungeon_entry_resources.py` 将这些房间与 `--entries` 的首房合并。现有普通地图基础包继续复用，增量包按实际引用从本机 Citris-60 重新选择 IMG、WAV 和 OGG。角色绘制和怪物首帧测量共用 `dungeon-entry-resources.json`。混音器按 `dungeon-entry-audio.json` 挂载场景和 ACT 音频。
+
+例如 WDM 7 的任务 66 开放迷乱之村哈穆林（DGN 51）。首房 6401 与后续房间 6402 使用 `M_HAMELN`，6416 使用 `M_HAMELN_BOSS`。6402、6417 的鼠头人西乌（50092）从 `monster/thief/mouseheadsue.mob` 的待机动作读取 `monster/thief/mouseheadsueanimation/stay.ani`，首帧指向 `sprite/monster/mouseheadsue/mouseheadsue.img`。只展开首房会漏掉该怪物和后续房间的墙体。
+
+本版 MAP 11118 引用的 `M_TEMP_MCGEE` 在原始 audio.xml 中无定义。场景预检与播放共用[原音频查表失败分支](audio.md)，只有清单登记且 XML 确认不存在的标签才跳过。已定义而未挂载的声音仍会报错。增量内的动作和帧声音还有五个声音名无 XML 声明，两个已有声明的声音 `DIRE_MOUTH_ATK` 和 `DIRE_SPIN` 在来源包缺少 WAV。完整列表保存在 `dungeon-entry-audio.json` 的 `missing_roots`，后两项实际触发时仍会报错。
+
+MAP 7105 的 MOB 56803 引用的 `priest2_angry.act` 声明了 PVF 中不存在的 `../animation/priest2_Angry.ani`。MAP 11123 的 MOB 61708 在 `rocketman.mob` 的 `[attack info]` 中引用缺失的 `AttackInfo/LShoot1.atk`。这两个房间的战斗构造仍会失败，未使用近似文件代替。
+
+在已有基础资源上执行 `python tools/dungeon_entry_resources.py --check` 复查重建结果。按[地图验证命令](dungeon-maps.md)构建探针后，`test_dungeon_maps` 对比逐项传入 WDM 任务号和全部展开的结果，使用真实音频处理器混音，逐房构造普通和任务地图的怪物，另对任务条件开放的 11 个入口重放选图、过门与离屏绘制。共 146 张地图、294 种坐标组合，包含哈穆林的 19 张地图、80 种组合。特殊入口仅覆盖首房，不涵盖塔的更高楼层或任务连接迷宫。
+
+### 投掷物和额外动作的资源检查
+
+魔笛使者（MOB 1077）的投掷动作由 `monster/peterthepiper/peterthepiper.mob` 声明。投掷 OBJ 的 `[basic motion]` 只提供主体。`ObjectDefinition::build` 将 `[add object effect]` 指定的动画加入首帧附层，战斗绘制再逐个读取 `object_layers()`。未触发投掷的场景播放和怪物模板构造无法检查这些图集。
+
+| 攻击序号 | OBJ | 附层 ANI | 附层 IMG |
+| ---: | ---: | --- | --- |
+| 4 | 30530 | MothAround_light.ani | b-fly.img |
+| 5 | 30531 | MothStraight_light.ani | b-fly.img |
+| 8 | 30534 | RatTower_Nornal.ani、RatTower_Dodge.ani | mtop-no.img、mtop-dg.img |
+
+入口增量按 MOB 和投掷 OBJ 中的 ANI、ACT 路径选取图集，包括额外动作、准备动作和附层。声音同时收集投掷声明、ACT 和 ANI 帧。这里核对的是脚本依赖，不推断每个动作在战斗中都能触发。原版 PVF 的另外三处空引用为 `looseserianimation/specialattack.ani`、`dawnani/repair.ani` 及 `vulcherspecialforce/animation/motorcycle/die.ani`。抽取时单列，未借用同名动画。
+
+入口 NPK 文件名包含重封正文的 SHA-256。抽取、迁移和发布检查都从入口清单列出的 MAP 重新读取普通和条件怪物表，按 monster.lst、passiveobject.lst 解析模板及投掷对象，再核对动画引用和清单内实际打包条目。原包与重封包的独立目录和正文对比见 `test_packages`。重建仍依赖已经迁移的基础清单。
+
+`test_projectile_layers` 从已挂载清单内的怪物脚本读取投掷编号，用客户端创建 OBJ 并逐帧绘制主体和附层。当前版本覆盖 24 种 OBJ、32 条动画、171 帧。`cargo test --locked --offline -p dnf-game --lib hameln_projectile_layers` 另从三个攻击序号加载真实 PTL 并发射，核对投掷帧和附层数量。两项测试均未验证整场首领 AI 和联机时序。

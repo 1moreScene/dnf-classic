@@ -46,9 +46,11 @@ def collect_maps(client, root, images, scripts, group='maps', refresh_manifest=F
         entries = [dict(item["after"], source=source.name) for item in plan["retained"]]
     else:
         packed, entries = npk.combine_selected(groups.items(), key)
-    target = 'ImagePacks2/' + (package_name or f'dungeon_{group}') + '.npk'
+    # 入口增量按正文摘要命名，重新抽取时不覆盖旧包，也不依赖本机已有的包版本。
+    digest = npk.digest(packed)
+    target = 'ImagePacks2/' + (package_name or f'dungeon_{group}').format(sha256=digest) + '.npk'
     report = dict(schema_version=1, exe_sha256=EXE_HASH, files=[], scripts=scripts,
-                  image_candidates=candidates, packages=[dict(output=target, sha256=npk.digest(packed),
+                  image_candidates=candidates, packages=[dict(output=target, sha256=digest,
                                                                entries=entries)])
     # 完整核对本版来源目录后只登记没有正文的非 IMG 引用，不能掩盖正常图集漏包。
     if unresolved:
@@ -102,9 +104,9 @@ def main():
     collect_maps(client, root, images, scripts, refresh_manifest=refresh, package_name='dungeon_maps_v3')
     from monster_resources import build_monsters
     build_monsters(catalog, refresh)
+    sound = audio(client, root, False, dungeon_maps=sounds, refresh_manifest=refresh)
     from dungeon_entry_resources import collect as collect_entries
     collect_entries()
-    sound = audio(client, root, False, dungeon_maps=sounds, refresh_manifest=refresh)
     print(dict(dungeons=len(catalog['dungeons']), maps=len(catalog['maps']), images=len(images),
                scripts=len(scripts), tags=len(sound['tags'])))
 

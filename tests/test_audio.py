@@ -63,6 +63,20 @@ def original_levels():
 
 
 class AudioTests(unittest.TestCase):
+    def test_noirpera_duplicate_registration(self):
+        """原哈希查询与析构分支证明先登记项生效；重复组的后续 ITEM 不进入资源闭包。"""
+        import audio_resources as audio
+        from reference_ador_exe import audio_registration
+        for row in audio_registration():
+            found=row['present'] and row['matches']
+            self.assertEqual(row['returns_hash_node'],found)
+            self.assertEqual(row['calls'],['destroy_new' if found else 'insert'])
+        xml=b'<AudioTagDatabase><GROUP ID="G"><ITEM TAG="A"/></GROUP><GROUP ID="G"><ITEM TAG="B"/></GROUP><EFFECT ID="A" FILE="a.wav"/><EFFECT ID="B" FILE="b.wav"/></AudioTagDatabase>'
+        self.assertEqual(set(audio.resolve(xml,{'G'})),{'G','A'})
+        selected=audio.resolve((load_sources()['client']/'audio.xml').read_bytes(),{'SHU_DIE'})
+        self.assertEqual(selected['SHU_DIE'].attrib['FILE'].replace('\\','/').lower(),
+                         'sounds/char/wizard/effect/shu_die.wav')
+
     """验证实际音频而非只检查映射表中有名称。"""
     def test_original_map_music(self):
         """隔离执行旧地图停组和 MUSIC 文件比较，只替换 FSOUND_StopSound 导入。"""
@@ -192,6 +206,27 @@ class AudioTests(unittest.TestCase):
         self.assertEqual(run.returncode, 0, (run.stdout + run.stderr).decode('utf8', 'replace')[-2400:])
         self.assertIn(b'action_test::light_sword_audio ... ok', run.stdout)
         self.assertIn(b'audio::tests::light_sword_audio_samples ... ok', run.stdout)
+
+    def test_missing_original_samples(self):
+        """复查原包索引，清单不能把漏挂载的真实 WAV 当成原样本缺失。"""
+        source = load_sources()['client']
+        key = filename_key(ROOT / 'raw-exe/DNF.exe')
+        files = set()
+        for pack in (source / 'SoundPacks').iterdir():
+            if pack.suffix.lower() != '.npk':
+                continue
+            with pack.open('rb') as stream:
+                files.update(e['path'].replace('\\', '/').lower()
+                             for e in read_index(stream, pack.stat().st_size, key))
+        missing = set()
+        for manifest in (ROOT / 'dnf-client').glob('*-audio.json'):
+            missing.update(json.loads(manifest.read_bytes()).get('missing_roots', []))
+        leaves = {node.get('ID'): node.get('FILE').replace('\\', '/').lower()
+                  for node in ET.parse(source / 'audio.xml').getroot()
+                  if node.tag in ('EFFECT', 'AMBIENT') and node.get('ID') in missing}
+        self.assertEqual(leaves['HEXA_BREAK'], 'sounds/effect/amb/hexa_break.wav')
+        self.assertIn('sounds/ui/iconpick.wav', files)
+        self.assertFalse(files.intersection(leaves.values()))
 
     def test_mixer_and_original_levels(self):
         """调用生产解码与混音入口，并将两路整数音量与原机器码逐档比较。"""

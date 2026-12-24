@@ -78,6 +78,16 @@ python -X utf8 tools/package_windows.py
 
 克隆仓库会带上 [中文编号词条覆盖表](dnf-client/native/ui-numbered-override.str)。这是 `dnf-client/` 中由 Git 跟踪的文件。迁移其余资源时请合并目录，保留仓库中的覆盖表。项目文案修改只编辑这份 UTF-8 文件，提交后随代码同步。两份原始 STR 仍按来源校验。[词条格式和验证方法](docs/resources/message-dialog.md#项目中文词条覆盖表)
 
+安装下文的 Python 开发依赖后运行 `python tools/verify_client_resources.py`。除核对图片包、音效包、音乐和字体的文件摘要外，还会从本机 Script.pvf 的地图重新查怪物、投掷物附层和声音。发布工具也会执行这项检查。已迁移旧版基础资源时，配置好本机 Citris-60 后执行下面的命令。第一条补齐[地下城任务地图、怪物和声音](docs/resources/dungeon-entry.md#任务开放的地下城资源)，第二条在临时空目录里重新生成同一批增量文件并比对。完成后重新编译并重启客户端和服务端。
+
+```text
+python tools/dungeon_entry_resources.py
+python tools/dungeon_entry_resources.py --check
+python tools/verify_client_resources.py
+```
+
+这些命令依赖已生成的基础资源清单。换电脑时仍需迁移完整的 `dnf-client/`，单独克隆 Git 仓库无法取得未跟踪的资源。
+
 合并资源后，安装 Rust/Cargo 和 Python，再执行：
 
 ```text

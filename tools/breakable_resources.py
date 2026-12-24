@@ -1,4 +1,5 @@
 """只从固定版本客户端选取破坏动作、碎片、陷阱和掉落引用的资源。"""
+import csv
 import json
 import posixpath
 import re
@@ -140,6 +141,7 @@ def collect(mechanisms=False, vehicles=False, tombstone=False, arena=False, mons
                 visit(entry['path'], room=True)
     elif devices:
         # 按 610710 的登记清单、62FD4E 和 625911 等运行时选择补全资源。
+        from audio_resources import attack_hit_tags
         group = "devices"
         ids = {258, 261, 262, 263, 264, 268, 270, 340, 799, 804, 805, 819, 829, 832,
                833, 837, 838, 840, 843, 858, 879, 880, 889, 890, 1006, 1007, 1016,
@@ -149,6 +151,11 @@ def collect(mechanisms=False, vehicles=False, tombstone=False, arena=False, mons
         images.clear()
         tags = set("TRANSMISSION_OBJECT TRANSMISSION_SUMMON IRON_HIT SPINNER_BREAK TRAP_STONE_ROLLING_LOOP CROSS_CRASH BISHOP_EYE".split())
         tags.update("SPINNER_ON SPINNER_LOOP BURN_VINE SIZZLE_LOOP CHANDELIER_CUT".split())
+        # MAP 已收集主体图像。沿已登记为机关的动作对象读取 ATK 命中声，不重复打包地图图集。
+        with (ROOT / 'docs/pvf-script/evidence/dungeon-objects.tsv').open(encoding='utf8') as table:
+            device_actions = tuple(row['OBJ路径'] for row in csv.DictReader(table, delimiter='\t')
+                                   if row['核对结果'] == 'ACT命中触发')
+        tags.update(attack_hit_tags(root, ('dungeon-maps',), device_actions))
         for entry in registry(pvf, "monster/monster.lst"):
             if entry["id"] in (430, 1075, 16, 5006):
                 visit(entry["path"])

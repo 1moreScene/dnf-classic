@@ -18,7 +18,7 @@ from test_pvf import decode
 import npk_maintenance as maintenance
 
 
-def dependencies(archive, *, ordinary=False):
+def dependencies(archive, *, ordinary=False, selected_ids=None):
     """装扮与普通装备共用 LAY/CHR 路径和 variation，独立于 Rust 记录来源缺口。"""
     needed = collections.defaultdict(set)
     missing = collections.defaultdict(set)
@@ -62,6 +62,8 @@ def dependencies(archive, *, ordinary=False):
     jobs = {Path(k).stem.lower(): 'character/' + k.lower()
             for k in re.findall(r'`([^`]+)`', archive.read('character/character.lst').decode('cp949'))}
     for number, path in re.findall(r'(\d+)\s+`([^`]+)`', archive.read('equipment/equipment.lst').decode('utf-8-sig')):
+        if selected_ids is not None and int(number) not in selected_ids:
+            continue
         path = 'equipment/' + path.lower().replace('\\', '/')
         text = re.sub(r'//[^\n]*|/\*.*?\*/', '', decode(archive.read(path))[1].lower(), flags=re.S)
         kind = re.search(r'\[equipment type\]\s+`(\[[^`]+\])`', text)
@@ -93,7 +95,7 @@ def dependencies(archive, *, ordinary=False):
                 name = name % values[:name.count('%')]
                 needed[name if name.startswith('sprite/') else 'sprite/' + name].add(int(number))
     equipment_images = set(needed)
-    if ordinary:
+    if ordinary or selected_ids is not None:
         return needed, missing, missing_owners, set()
     for number, path in re.findall(r'(\d+)\s+`([^`]+)`', decode(archive.read('stackable/stackable.lst'))[1]):
         raw=archive.read('stackable/'+path.lower().replace('\\','/'))

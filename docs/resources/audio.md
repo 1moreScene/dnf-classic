@@ -51,7 +51,7 @@
 | 设备和资源 | `44DBD0 → BE82A0` 调用 `FSOUND_Init(44100, 32, 0)`，随后查询 `FSOUND_GetNumHWChannels`，音乐槽数为 1。`44DC58 → BE9AB0` 解析 `audio.xml`，`44DCC4 → B81F80` 打开 SoundPacks 资源。 |
 | 标签 | `BEB710` 读取优先级、音量修正、循环次数和间隔。音量修正乘 100，时间由秒转毫秒。`BEC410 / BEC690 / BECB70` 对应 EFFECT、AMBIENT、MUSIC。`BECDD0 / BED010` 读取 RANDOM、GROUP 的 ITEM 引用。 |
 | 入口 | `4498C0` 过滤空名称，无对象用 `0xffff`。`4A5F60` 携带对象、组与坐标。`BEA100 → BEA420` 查标签，静音时过滤非音乐，按延迟排队或由 `BEA000` 调用虚表偏移 `+8`。 |
-| 查表失败 | `BEA139` 调用 `BEA420`，`BEA13E..BEA140` 在返回值为空时跳至 `BEA1C7..BEA1CB` 返回，未进入播放或延迟队列。项目仅对清单 `missing_roots` 中经原 XML 核对确无声明的名称采用此分支。已声明但样本缺失、未挂载或未登记的请求仍报告错误。 |
+| 查表失败 | `BEA139` 调用 `BEA420`，`BEA13E..BEA140` 在返回值为空时跳至 `BEA1C7..BEA1CB` 返回，未进入播放或延迟队列。项目仅对清单 `missing_roots` 中经原 XML 核对确无声明的名称采用此分支。XML 有声明且清单记录原包缺样本的唯一 EFFECT 或 AMBIENT 走下文的空样本分支。其他漏挂载或未登记的请求仍报告错误。 |
 | 音效 | `BEBE50 / BEC090 → BE8A90`，在 `BE8C77` 调用 `FSOUND_PlaySoundEx`。环境声位置见 `BEB4C0`，听者横坐标见 `55023C`。`BE90D0` 按横向距离调整音量及声像。 |
 | 背景音乐 | `BEBF10 → BE9080` 检查现有流，`BEC01F` 使用 `0x80002` 打开流，`BE8670` 管理旧流和新流，调用 `FSOUND_Stream_PlayEx` 并设置时间与优先级。 |
 | 组合和循环 | `BEB950` 从 1 到 100 按声明顺序累加概率，`BEBA70` 展开组合及 ITEM 延迟。`BEB600` 处理下一次播放。未指定循环间隔时值为 -1，0 表示无等待，有限次数包含首次。 |
@@ -140,7 +140,11 @@ python -X utf8 -m unittest discover -s tests -p test_audio.py -v
 cargo test --locked -p dnf-client --lib audio:: -- --include-ignored
 ```
 
-[打包脚本](../../tools/audio_resources.py) 从 TWN 引用的 MAP 的 `[sound]`、控件与动作标签递归选取 ITEM。保留原 `audio.xml`，在 `dnf-client/audio-resources.json` 登记 82 个标签、11 首 Ogg、9 个重新打包的 NPK，合计 57 个 WAV。整份 XML 有 7123 条顶层声明，包含重名项。运行时只挂载清单所选的无歧义声明。WAV 解码范围为当前素材的 44100 Hz 单声道 PCM8，音乐为同采样率双声道 Vorbis。
+[打包脚本](../../tools/audio_resources.py) 从 TWN 引用的 MAP 的 `[sound]`、控件与动作标签递归选取 ITEM。保留原 `audio.xml`，在 `dnf-client/audio-resources.json` 登记 82 个标签、11 首 Ogg、9 个重新打包的 NPK，合计 57 个 WAV。整份 XML 有 7123 条顶层声明，包含重名项。`BE9DC0–BE9E08 → BEA420` 查询已登记的哈希节点，已有记录时销毁新对象，首条成功登记生效；节点 `+10` 是记录指针，并非标签的 `LOOP_DELAY`。打包器与运行时共用这一顺序，重复组的 ITEM 不进入先前的组。诺伊佩拉召唤物的 `SHU_DIE` 因而使用 XML 首条 `sounds/char/wizard/effect/shu_die.wav`。原指令十二组查表/注册门、真实 XML 消费者和实际样本混音见 [noirpera-ador.json](../pvf-script/evidence/noirpera-ador.json)、`test_audio.AudioTests.test_noirpera_duplicate_registration` 与 `noirpera_audio_doll_duplicate_sample`。
+
+音效支持当前素材的 44100 Hz 单声道 PCM8/PCM16，音乐为双声道 Vorbis。44.1 kHz 音乐直接混音。`vilmark.ogg`、`vilmark_boss.ogg`、`odesa.ogg`、`odesa_boss.ogg` 和 `grozny_boss.ogg` 的原版文件头声明 48 kHz。按原采样率解码，复用设备输出的线性插值，在 44.1 kHz 混音时钟上保留跨包相位。源文件不转码。此处采用项目已有的插值方法，未验证与 FMOD 逐样本相同。
+
+原 XML 中 `EXPELLER_ALIVE_01/02` 声明的 `expelleramb_alive_01/02.wav` 在此版本全部原 SoundPacks 索引中均不存在，不能用名称相近的其它样本代替。`BEC410` 保留 FILE 声明，实际 `BEA000 → BEBE50 → BEAD70` 取得空样本时结束该次请求，不建立播放槽。来源维护器明确记录的缺失叶子因此保留标签和原组权重，失败请求不重抽、不循环，也不阻断声音库；漏挂载的其它声明仍报错。证据包含原 XML 摘要、全部声音包摘要及四组原请求链执行。
 
 原 XML 将 `LETTER_FADE_IN_01` 指向 `sounds/ui/letter_fade_in_01.wav`。当前 Citris-60 的 SoundPacks 未找到该文件。按用户明确授权，清单的 `sample_overrides` 将这一项指向同包的 `sounds/ui/letter_fade_in.wav`，保留原始文件名与正文。没有证据表明两个样本的听感完全相同。升级先前 80 标签的本地输出时，将 `dnf-client/audio-resources.json` 和 `dnf-client/SoundPacks/sounds_ui.npk` 移到备份目录再生成。原客户端目录不变。
 
