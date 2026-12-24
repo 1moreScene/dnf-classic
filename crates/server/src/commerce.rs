@@ -1,7 +1,7 @@
 //! 物品店的城镇与通关交易。扣料、变更装备、余额与胜点必须同时生效。
 use crate::{Session, Store, item_attr::locked};
 use anyhow::Result;
-use dnf_game::inventory::{commerce::price, destination, template, try_plan};
+use dnf_game::inventory::{commerce::price, destination, template, try_plan_with_merge};
 use dnf_protocol::{
     Frame,
     commerce::Trade,
@@ -210,10 +210,14 @@ impl Store {
         if end != 0 && end <= now {
             return Ok(None);
         }
-        for old in current.values_mut().filter(|m| m.id == key) {
-            if locked(tx,id,dst.space,old.slot)?||!tx.query_row("SELECT EXISTS(SELECT 1 FROM character_items WHERE character_id=?1 AND space=?2 AND slot=?3 AND expires_at=?4 AND look=0)",params![id,dst.space,old.slot,end],|r|r.get::<_,bool>(0))?{old.id=u32::MAX;}
-        }
-        let Some(plan) = try_plan(&dst, &sample, count, current)? else {
+        let Some(plan) = try_plan_with_merge(&dst, &sample, count, current, |slot| {
+            Ok(!locked(tx, id, dst.space, slot)? && tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM character_items WHERE character_id=?1 AND space=?2
+                 AND slot=?3 AND expires_at=?4 AND look=0)",
+                params![id, dst.space, slot, end],
+                |r| r.get::<_, bool>(0),
+            )?)
+        })? else {
             return Ok(None);
         };
         for row in &plan {

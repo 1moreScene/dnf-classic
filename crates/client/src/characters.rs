@@ -1662,6 +1662,12 @@ impl CharacterFlow {
                 }
                 if let Some(selection) = &mut self.worldmap {
                     selection.build(&mut scene, assets, font)?;
+                    // 选图盖住城镇聊天控件，只在收到了选图消息时将正文画到前方。
+                    if !selection.entry_notices.is_empty() && !self.game_ui.options.hidden {
+                        self.game_ui.chatting.build_entry_notices(
+                            &mut scene, assets, font, &selection.entry_notices,
+                        )?;
+                    }
                     if let Some(dungeon) = &self.dungeon {
                         dungeon.install_cutscene(&mut scene, assets)?;
                     }
@@ -2094,6 +2100,38 @@ impl CharacterFlow {
             if code == 0x16 {
                 return Ok(());
             }
+            // 412344..41244D 从拒绝席位、当前 DGN 和入场 STK 组成 2100 号系统消息。
+            if code == 0x11 {
+                let name = match (self.party.own, detail) {
+                    (None, Some(0)) => self.state.selected.and_then(|i| self.state.characters.get(i)),
+                    (Some(_), Some(seat)) => self.party.actor_at(seat)
+                        .and_then(|actor| self.party.characters.get(&actor)),
+                    _ => None,
+                };
+                let script = entry.script();
+                if let (Some(who), Some([item, count, _]), Some(dungeon)) =
+                    (name, script.required_item, &script.name)
+                {
+                    let key = dnf_pvf::town::Dungeon::entry_item_name(&assets.pvf, item)?;
+                    let material = assets.script_text(&key)?;
+                    let text = assets.strings.getStr(2100)?
+                        .replacen("%s", &who.name, 1)
+                        .replacen("%s", &material, 1)
+                        .replacen("%d", &count.to_string(), 1)
+                        .replacen("%s", &assets.script_text(dungeon)?, 1);
+                    let mut notices = vec![text];
+                    if item == 0x1057 {
+                        notices.push(assets.strings.getStr(6663)?.replacen("%s", &material, 1));
+                    }
+                    for line in &notices {
+                        self.game_ui.chatting.system_notice(31, line.clone());
+                    }
+                    if let Some(selection) = &mut self.worldmap {
+                        selection.entry_notices = notices;
+                    }
+                    return Ok(());
+                }
+            }
             // 412513..412552 用失败席位的角色名格式化 27006。名册已变时沿用 412242 的通用提示。
             if code == 0xab {
                 let member = detail
@@ -2388,7 +2426,7 @@ impl CharacterFlow {
             let filter = self.game_ui.chatting.filter;
             let choosing = self.game_ui.choosing_avatar();
             if self.game_ui.setting_stack_number() {
-                let (updated, command) = self.game_ui.stack_number_events(assets, &events)?;
+                let (updated, command) = self.game_ui.stack_number_events(assets, scene, &events)?;
                 self.dirty |= updated;
                 self.send_claim()?;
                 match command {

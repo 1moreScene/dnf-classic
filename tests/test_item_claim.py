@@ -61,8 +61,48 @@ class ItemClaimTests(unittest.TestCase):
                 "SELECT name,item_id,count(*) FROM character_items JOIN characters USING(character_id) "
                 "GROUP BY name,item_id").fetchall(), [("领取乙", 27900, 32)])
 
+    def test_carry_limit(self):
+        """绕开数量框直接发请求，验证超额整笔拒绝、已有超限保留、锁定和不同期限计数。"""
+        peer = self.peer()
+        peer.roster()
+        peer.create("携带测试")
+        with closing(sqlite3.connect(self.root / "characters.sqlite")) as db, db:
+            db.executemany(
+                "INSERT INTO character_items(character_id,space,slot,item_id,additional,expires_at) "
+                "SELECT character_id,?,?,?,?,? FROM characters",
+                [(0, 3, 7454, 55, 0), (0, 73, 7454, 40, 4102444800),
+                 (2, 0, 7454, 100, 0), (0, 42, 1110, 1000, 0), (0, 43, 1110, 7, 0)])
+        self.select(peer, 0)
+        # 在选角后模拟已有锁，确保入包时按事务内的真实状态判断。
+        with closing(sqlite3.connect(self.root / "characters.sqlite")) as db, db:
+            db.execute("INSERT INTO character_item_locks SELECT character_id,0,3,0 FROM characters")
+
+        def claim(item, amount, accepted):
+            """成功后必须有物品更新，失败后下一条命令前不得有部分通知。"""
+            body = struct.pack("<I", item) if amount == 1 else struct.pack("<IHI", item, 0xffff, amount)
+            self.command(peer, 0xfffd, body, bytes([1 if accepted else 2]))
+            if accepted:
+                self.read(peer, 14)
+
+        claim(1025, 1001, False)
+        claim(1025, 7, True)
+        claim(1025, 1000, False)
+        claim(1025, 993, True)
+        claim(1025, 1, False)
+        claim(1110, 1, False)
+        claim(7454, 6, False)
+        claim(7454, 5, True)
+        claim(2500005, 1, True)
+        claim(2500005, 1, False)
+        with closing(sqlite3.connect(self.root / "characters.sqlite")) as db:
+            self.assertEqual(db.execute(
+                "SELECT space,slot,item_id,additional FROM character_items ORDER BY space,slot").fetchall(),
+                [(0, 3, 7454, 55), (0, 41, 1025, 1000), (0, 42, 1110, 1000), (0, 43, 1110, 7),
+                 (0, 73, 7454, 40), (0, 74, 7454, 5), (0, 169, 2500005, 1), (2, 0, 7454, 100)])
+
     def test_claim_quantity(self):
-        """数量框绑定物品，取消和零不发放，确认后由一次频道事务合堆、分格或整笔拒绝。"""
+        """数量框绑定物品，取消和零不发放，狂龙之吼只允许补足剩余额度。"""
+        from test_chatting import lines
         from test_item_hover import click
         from test_skill_info import checkpoint
         from test_skill_quickslot import ENTER
@@ -72,16 +112,23 @@ class ItemClaimTests(unittest.TestCase):
         peer.create("数量测试")
         peer.close()
         wait = dict(type="wait_server")
-        potion = click("claim:take:1110")
+        potion = click("claim:take:1025")
         ok = click("stack-number:ok")
         events = ENTER + [
             click("claim:open"), click("claim:tab:1"), click("claim:search"),
-            dict(type="commit", text="1110"), potion, checkpoint("initial"),
+            dict(type="commit", text="1025"), potion, checkpoint("initial"),
             dict(type="text", text="25"), click("stack-number:cancel"),
             potion, dict(type="key", key="Escape"), potion, dict(type="text", text="0"), ok, checkpoint("empty"),
-            potion, dict(type="text", text="995"), dict(type="key", key="Enter"), wait,
-            potion, click("stack-number:plus-ten"), ok, wait, checkpoint("split"),
-            potion, dict(type="text", text="32000"), ok, wait, checkpoint("full"),
+            potion, dict(type="text", text="7"), dict(type="key", key="Enter"), wait,
+            potion, dict(type="text", text="1000"), checkpoint("clamped"),
+            dict(type="key", key="Enter"), wait,
+            checkpoint("capped"), potion, checkpoint("full"),
+            click("claim:search"), dict(type="key", key="SelectAll"), dict(type="commit", text="1110"),
+            click("claim:take:1110"), dict(type="text", text="995"), ok, wait,
+            click("claim:take:1110"), click("stack-number:plus-ten"), ok, wait, checkpoint("stepped"),
+            click("claim:tab:2"), click("claim:search"), dict(type="key", key="SelectAll"),
+            dict(type="commit", text="3037"), click("claim:take:3037"),
+            dict(type="text", text="32000001"), ok, wait, checkpoint("no_room"),
         ]
         report, _ = self.ui(events, "claim-quantity")
         points = report["checkpoints"]
@@ -90,14 +137,21 @@ class ItemClaimTests(unittest.TestCase):
         self.assertEqual(editor["text"], "1")
         self.assertNotIn("stack-number:input", points["empty"]["control_names"])
         self.assertNotIn("41", points["empty"]["game_ui"]["data"]["inventory"]["spaces"]["0"])
-        self.assertEqual(points["full"]["flow"]["modal"], {"type": "notice", "message": "物品栏空间不足"})
-        for name in ("split", "full"):
+        clamped = points["clamped"]
+        control = clamped["control_names"].index("stack-number:input")
+        self.assertEqual(clamped["ui"]["states"][control]["editor"]["text"], "993")
+        self.assertNotIn("stack-number:input", points["full"]["control_names"])
+        self.assertIn("已超出物品持有数上限", "".join(lines(points["full"])))
+        self.assertEqual(points["no_room"]["flow"]["modal"], {"type": "notice", "message": "物品栏空间不足"})
+        for name in ("capped", "full"):
             bag = points[name]["game_ui"]["data"]["inventory"]["spaces"]["0"]
-            self.assertEqual([(i["id"], i["additional"]) for i in bag.values() if i["id"] == 1110],
-                             [(1110, 1000), (1110, 6)])
+            self.assertEqual([(i["id"], i["additional"]) for i in bag.values() if i["id"] == 1025],
+                             [(1025, 1000)])
         with closing(sqlite3.connect(self.root / "characters.sqlite")) as db:
             self.assertEqual(db.execute("SELECT slot,additional FROM character_items ORDER BY slot").fetchall(),
-                             [(41, 1000), (42, 6)])
+                             [(41, 1000), (42, 1000)])
+        bag = points["stepped"]["game_ui"]["data"]["inventory"]["spaces"]["0"]
+        self.assertEqual((bag["42"]["id"], bag["42"]["additional"]), (1110, 1000))
 
     def test_claim_icon_hover_and_equipment_types(self):
         """在真实列表中检验礼盒命中、下拉层遮挡、联动分类和检索后生成的说明。"""
@@ -297,7 +351,9 @@ class ItemClaimTests(unittest.TestCase):
         self.assertEqual(states("preedit")["claim:list"]["items"], [])
         self.assertTrue(all("诺顿的专家" in row["text"] for row in states("potion")["claim:list"]["items"]))
         self.assertTrue(states("expired")["claim:take:7361"]["disabled"])
-        self.assertEqual(states("materials")["claim:scroll"]["range_max"] + len(hits), 376)
+        # 376 种普通材料已含比尔马克的 3209，另有三种 [quest] 入场券在材料页领取。
+        tickets = (4083, 4176, 4343)
+        self.assertEqual(states("materials")["claim:scroll"]["range_max"] + len(hits), 376 + len(tickets))
         self.assertEqual(states("avatar")["claim:scroll"]["range_max"] + len(hits), 12513)
         self.assertNotIn("claim:list", report["control_names"])
         self.assertIn("inventory:item:9", report["control_names"])
@@ -315,7 +371,7 @@ class ItemClaimTests(unittest.TestCase):
                 "SELECT item_id,durability FROM character_items WHERE space=1").fetchall(), [(39000, 3)])
 
     def test_claim_emblem(self):
-        """徽章独立检索、预览、按脚本分格和合堆，重登仍在装扮栏的徽章页。"""
+        """徽章独立检索、预览、按脚本限量和合堆，重登仍在装扮栏的徽章页。"""
         from test_item_hover import click
         from test_skill_info import checkpoint, texts
         from test_skill_quickslot import ENTER, pointer
@@ -330,7 +386,7 @@ class ItemClaimTests(unittest.TestCase):
                           pointer(160, 120), checkpoint("name"), click("claim:tab:2"), checkpoint("materials"),
                           click("claim:tab:5"), click("claim:search"), dict(type="key", key="SelectAll"),
                           dict(type="commit", text="2500005"), pointer(160, 120), checkpoint("exact"),
-                          click("claim:take:2500005"), wait, click("claim:take:2500005"), wait,
+                          click("claim:take:2500005"), wait, click("claim:take:2500005"),
                           click("claim:search"), dict(type="key", key="SelectAll"), dict(type="commit", text="2050"),
                           click("claim:take:2050"), wait, click("claim:take:2050"), wait,
                           click("game-window:claim:close")]
@@ -353,9 +409,10 @@ class ItemClaimTests(unittest.TestCase):
         self.assertIn("inventory:avatar-item:169", reopened["control_names"])
         for snapshot in (report, reopened):
             bag = snapshot["game_ui"]["data"]["inventory"]["spaces"]["0"]
-            # 2500005 声明 [stack limit] 1，两枚分别占格。2050 使用默认上限。
-            self.assertEqual([(bag[i]["id"], bag[i]["additional"]) for i in ("169", "170", "171")],
-                             [(2500005, 1), (2500005, 1), (2050, 2)])
+            # 2500005 声明 [stack limit] 1，第二枚不能领取。2050 使用默认上限。
+            self.assertEqual([(bag[i]["id"], bag[i]["additional"]) for i in ("169", "170")],
+                             [(2500005, 1), (2050, 2)])
+            self.assertNotIn("171", bag)
             self.assertNotIn("73", bag)
 
     def test_avatar_ability_popup(self):

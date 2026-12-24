@@ -282,7 +282,14 @@ impl GameUi {
         let Some(bag) = inv.spaces.get(&to) else {
             return Ok(None);
         };
-        let maximum = if target.stackable { item.additional } else { 1 };
+        let mut maximum = if target.stackable { item.additional } else { 1 };
+        if from == 2 && to != 2 {
+            maximum = maximum.min(target.remaining_capacity(src.id, bag.values()));
+            if maximum == 0 {
+                self.inventory_notice(assets, 6222)?;
+                return Ok(None);
+            }
+        }
         let swap = destination.is_some_and(|dest| from == to && dest.id != 0 && dest.id != src.id);
         if let Some(dst) = destination
             && (!target.accepts(to, dst.slot)

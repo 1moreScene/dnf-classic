@@ -166,7 +166,7 @@ impl Store {
         else {
             return Ok(None);
         };
-        let mut current: BTreeMap<_, _> = items
+        let current: BTreeMap<_, _> = items
             .iter()
             .filter(|(s, _, _)| *s == to)
             .map(|(_, i, _)| (i.slot, i.clone()))
@@ -226,14 +226,10 @@ impl Store {
                 Ok((end, self.stack_deadline(src.id, start, end)?))
             };
             let source_lifetime = lifetime(from, src.slot)?;
-            for candidate in current.values_mut().filter(|i| i.id == src.id) {
-                if crate::item_attr::locked(tx, id, to, candidate.slot)?
-                    || lifetime(to, candidate.slot)? != source_lifetime
-                {
-                    candidate.id = u32::MAX;
-                }
-            }
-            dnf_game::inventory::try_plan(&target, item, count, &current)?
+            dnf_game::inventory::try_plan_with_merge(&target, item, count, &current, |slot| {
+                Ok(!crate::item_attr::locked(tx, id, to, slot)?
+                    && lifetime(to, slot)? == source_lifetime)
+            })?
         } else {
             target.cargo_plan(item, count, dst, &current, internal)?
         };

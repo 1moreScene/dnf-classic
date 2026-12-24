@@ -156,6 +156,8 @@ pub struct Selection {
     pub level: u8,
     pub opened_ms: u64,
     pub submitted: bool,
+    #[serde(skip)]
+    pub(crate) entry_notices: Vec<String>,
     pub difficulty: u8,
     pub(crate) hell: bool,
     #[serde(skip)]
@@ -223,6 +225,7 @@ impl Selection {
             level,
             opened_ms,
             submitted: false,
+            entry_notices: Vec::new(),
             difficulty: 0,
             hell: false,
             hell_unlocked: false,
@@ -277,6 +280,7 @@ impl Selection {
         {
             self.difficulty = 0;
             self.selected = Some(index);
+            self.entry_notices.clear();
             return true;
         }
         false
@@ -324,6 +328,7 @@ impl Selection {
         }
         let old = self.selected.map(|i| self.dungeons[i].id);
         self.hell = !self.hell;
+        self.entry_notices.clear();
         if self.hell {
             self.ordinary = std::mem::take(&mut self.dungeons);
             self.dungeons = self

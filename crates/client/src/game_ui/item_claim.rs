@@ -127,11 +127,12 @@ impl ItemClaim {
             return Ok(());
         }
         let catalog = assets.equipped_catalog()?;
+        let tickets = dnf_pvf::town::dungeon::DungeonScript::entry_consumables(&assets.pvf)?;
         let mut pages = [const { Vec::new() }; TABS.len()];
         for &id in catalog.0.keys().chain(catalog.1.stackables.keys()) {
             let Some(category) = destination(catalog, &assets.pvf, id)
                 .ok()
-                .and_then(|dest| dest.claim_category(id))
+                .and_then(|dest| dest.claim_category(id, &tickets))
             else {
                 continue;
             };
@@ -604,16 +605,23 @@ impl GameUi {
                     .and_then(|e| e.avatar.as_ref())
                 {
                     self.open_avatar_ability(assets, id, &row.text, avatar)?;
-                } else if TABS[self.item_claim.page].0.allows_quantity() {
-                    // 一笔可以分成多格，实际容量和各格上限由频道入库时统一核对。
-                    self.inventory.stack_number = Some(CNRDStackNumberSet {
-                        action: StackAction::Claim(id),
-                        pointer: scene.pointer.unwrap_or_default(),
-                        maximum: u32::MAX,
-                        text: 1.to_string(),
-                    });
                 } else {
-                    self.confirm_claim_amount(id, 1);
+                    let dest = destination(assets.equipped_catalog()?, &assets.pvf, id)?;
+                    let items = self.data.inventory.spaces.get(&dest.space)
+                        .into_iter().flat_map(|bag| bag.values());
+                    let maximum = dest.remaining_capacity(id, items);
+                    if maximum == 0 {
+                        self.inventory_notice(assets, 6222)?;
+                    } else if TABS[self.item_claim.page].0.allows_quantity() {
+                        self.inventory.stack_number = Some(CNRDStackNumberSet {
+                            action: StackAction::Claim(id),
+                            pointer: scene.pointer.unwrap_or_default(),
+                            maximum,
+                            text: 1.to_string(),
+                        });
+                    } else {
+                        self.confirm_claim_amount(id, 1);
+                    }
                 }
             }
         } else {

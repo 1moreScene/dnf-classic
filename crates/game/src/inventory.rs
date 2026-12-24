@@ -302,6 +302,8 @@ pub struct Destination {
     pub space: u8,
     pub slots: std::ops::Range<u16>,
     pub stack_limit: u32,
+    /// 只有 STK 明示的数量限制才约束随身总数，缺省值仅限制单格。
+    pub carry_limit: Option<u32>,
     pub stackable: bool,
     pub extra_stacks: Option<std::ops::Range<u16>>,
 }
@@ -325,8 +327,17 @@ impl ClaimCategory {
 }
 
 impl Destination {
-    /// 徽章按装扮栏对应的独立槽段分类，任务物品和宠物不开放领取。
-    pub fn claim_category(&self, id: u32) -> Option<ClaimCategory> {
+    /// 在目标空间的有效物品中累计同编号数量。快捷格、锁定和不同期限均占用额度。
+    pub fn remaining_capacity<'a>(&self, id: u32, items: impl Iterator<Item = &'a Item>) -> u32 {
+        let Some(limit) = self.carry_limit else {
+            return u32::MAX;
+        };
+        items.filter(|item| item.id == id)
+            .fold(limit, |left, item| left.saturating_sub(item.additional))
+    }
+
+    /// 仅向材料页开放普通地下城明确消耗的任务道具，实际发放仍使用任务栏。
+    pub fn claim_category(&self, id: u32, tickets: &std::collections::BTreeSet<u32>) -> Option<ClaimCategory> {
         use ClaimCategory::*;
         // player_frames 中前三个编号对应金币、复活币和胜点，不能写入普通物品行。
         if id < u32::from(QUICK_ITEM_SLOTS.start) {
@@ -336,6 +347,7 @@ impl Destination {
             (0, 9) => Some(Equipment),
             (0, 41) => Some(Consumable),
             (0, 73) => Some(Material),
+            (0, 105) if tickets.contains(&id) => Some(Material),
             (0, 169) => Some(Emblem),
             (0, 137) => Some(ExpertMaterial),
             (1, 0) => Some(Avatar),
@@ -434,6 +446,7 @@ pub fn destination(catalog: &Catalog, _archive: &Archive, id: u32) -> Result<Des
             space,
             slots,
             stack_limit: 1,
+            carry_limit: None,
             stackable: false,
             extra_stacks: None,
         });
@@ -474,10 +487,12 @@ pub fn stackable_destination(item: &Stackable) -> Result<Destination> {
     // 发放时补充现有堆叠的范围独立于手动拖放。
     let extra_stacks =
         (space == 0 && matches!(slots.start, 41 | 73 | 137)).then_some(QUICK_ITEM_SLOTS);
+    let limit = stack_limit(item.stack_limit)?;
     Ok(Destination {
         space,
         slots,
-        stack_limit: stack_limit(item.stack_limit)?,
+        stack_limit: limit,
+        carry_limit: item.stack_limit.map(|_| limit),
         stackable: true,
         extra_stacks,
     })
@@ -507,7 +522,21 @@ pub fn try_plan(
     amount: u32,
     current: &BTreeMap<u16, Item>,
 ) -> Result<Option<Vec<Item>>> {
+    try_plan_with_merge(destination, template, amount, current, |_| Ok(true))
+}
+
+/// 先核对整个目标空间的携带量，再按来源检查能否补堆。不可合并的有效行不能从计数中剔除。
+pub fn try_plan_with_merge(
+    destination: &Destination,
+    template: &Item,
+    amount: u32,
+    current: &BTreeMap<u16, Item>,
+    mut can_merge: impl FnMut(u16) -> Result<bool>,
+) -> Result<Option<Vec<Item>>> {
     ensure!(amount > 0, "物品数量必须大于零");
+    if amount > destination.remaining_capacity(template.id, current.values()) {
+        return Ok(None);
+    }
     let mut remaining = amount;
     let mut result = Vec::new();
     if destination.stackable {
@@ -523,7 +552,10 @@ pub fn try_plan(
                 additional: item.additional,
                 ..template.clone()
             };
-            if item == &expected && item.additional > 0 && item.additional < destination.stack_limit
+            if item == &expected
+                && item.additional > 0
+                && item.additional < destination.stack_limit
+                && can_merge(slot)?
             {
                 let count = remaining.min(destination.stack_limit - item.additional);
                 result.push(Item {

@@ -174,12 +174,12 @@ class ChatGM(unittest.TestCase):
         self.assertEqual(self.query('SELECT additional FROM character_items WHERE slot=73 AND space=0'),(1,))
 
     def test_material_expiration_and_split(self):
-        """聊天发放拒绝过期材料，超过堆叠上限的余量进入下一格。"""
+        """聊天发放拒绝过期材料，超出携带上限时整笔拒绝，仍可补到上限。"""
         peer = self.player('材料发放')
-        self.sync(peer, '//item 7441 1', '//item 7454 99', '//item 7454 3')
+        self.sync(peer, '//item 7441 1', '//item 7454 99', '//item 7454 3', '//item 7454 1')
         with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db:
             rows = db.execute('SELECT slot,item_id,additional FROM character_items ORDER BY slot')
-            self.assertEqual(rows.fetchall(), [(73, 7454, 100), (74, 7454, 2)])
+            self.assertEqual(rows.fetchall(), [(73, 7454, 100)])
 
     def test_materials(self):
         """任务 407 补齐 3183，重复准备不能重复发放，普通交付仍然需要消耗。"""

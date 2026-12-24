@@ -74,14 +74,16 @@ impl Store {
             })
             .collect();
         for (s, item, _) in self.inventory(tx, row, true)? {
-            if s == space
-                && rows.get(&item.slot) == Some(&expires)
-                && !crate::item_attr::locked(tx, row.id, space, item.slot)?
-            {
+            if s == space {
                 current.insert(item.slot, item);
             }
         }
-        let Some(plan) = dnf_game::inventory::try_plan(&dest, &template, amount, &current)? else {
+        let Some(plan) = dnf_game::inventory::try_plan_with_merge(
+            &dest, &template, amount, &current, |slot| {
+                Ok(rows.get(&slot) == Some(&expires)
+                    && !crate::item_attr::locked(tx, row.id, space, slot)?)
+            },
+        )? else {
             return Ok(None);
         };
         for item in &plan {
@@ -155,7 +157,7 @@ impl Session {
             "角色不在城镇"
         );
         let category = dnf_game::inventory::destination(&store.equipment, &store.archive, id)?
-            .claim_category(id)
+            .claim_category(id, &store.entry_consumables)
             .context("该分栏不支持自助领取")?;
         ensure!(amount == 1 || category.allows_quantity(), "该分栏只能逐件领取");
         // 属性来源仅为当前物品的 EQU。具体下标由 template 共用的装扮校验再核对。

@@ -88,6 +88,27 @@ class StorageSession(unittest.TestCase):
         self.assertEqual({k:v['additional'] for k,v in spaces['0'].items() if v['id']==3037},
                          {'3':1000000, '73':11, '75':19})
 
+    def test_withdraw_carry_limit(self):
+        """取出不能绕过携带上限。超过剩余额度时不扣库存，分量框只允许取到上限。"""
+        peer = self.seed([(0, 41, 1025, 993, 0, b'', 0), (2, 0, 1025, 15, 0, b'', 0)])
+        test_town_presence.TownPresence.select(self, peer, 0)
+        currency, _ = loading_data(self.root, '装扮甲')
+        check = DungeonMachine().inventory(currency, [], [(41, 1025, 993, None, 0)], 7)
+        peer.send(19, struct.pack('<BHIIBHII', 2, 0, 1025, 15, 0, 42, 0, check))
+        self.assertEqual(peer.receive(), (1, 19, bytes([0, 21, 2, 0])))
+        peer.send(7)
+        self.assertEqual(peer.receive()[:2], (1, 7))
+        peer.close()
+        events = open_storage() + [dict(type='click', control='inventory:page:1')]
+        events += drag((70, 302), (378, 280)) + confirm() + [snapshot('taken')]
+        point = self.ui(events, 'withdraw-carry')[0]['checkpoints']['taken']
+        spaces = point['game_ui']['data']['inventory']['spaces']
+        self.assertEqual(spaces['0']['41']['additional'], 1000)
+        self.assertEqual(spaces['2']['0']['additional'], 8)
+        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+            self.assertEqual(db.execute('SELECT space,slot,additional FROM character_items ORDER BY space')
+                             .fetchall(), [(0, 41, 1000), (2, 0, 8)])
+
     def test_window(self):
         """装备按件移动，保留种子与耐久。双向拖动和右键共用窗口，关闭后不残留。"""
         self.seed([(0, 9, 27000, 123, 25, b'', 0), (0, 41, 1, 7, 0, b'', 0)]).close()

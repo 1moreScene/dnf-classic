@@ -866,7 +866,35 @@ fn breakable_buildings() -> Result<()> {
     Ok(())
 }
 
-/// 所有材料与任务物品的掉落登记、有效期、满堆分配、通知及容量失败回滚。
+/// 按本机 PVF 注册表逐项验证明示上限，含一件即满的物品及不可合堆的存量。
+#[test]
+fn stackable_carry_limits() -> Result<()> {
+    use dnf_game::inventory::{destination, try_plan, try_plan_with_merge};
+    use dnf_protocol::inventory::Item;
+    let pvf = archive()?;
+    let catalog = dnf_pvf::equipment::Catalog::load_runtime(&pvf)?;
+    let mut kinds = BTreeSet::new();
+    let mut checked = 0;
+    for (&id, stk) in &catalog.1.stackables {
+        let Some(limit) = stk.stack_limit else { continue };
+        let limit = u32::try_from(limit)?;
+        let dest = destination(&catalog, &pvf, id)?;
+        let template = Item { id, ..Default::default() };
+        let mut bag = BTreeMap::new();
+        assert!(try_plan(&dest, &template, limit + 1, &bag)?.is_none(), "{id}");
+        let plan = try_plan(&dest, &template, limit, &bag)?.unwrap();
+        assert_eq!(plan.len(), 1);
+        assert_eq!(plan[0].additional, limit);
+        bag.insert(plan[0].slot, plan[0].clone());
+        assert!(try_plan_with_merge(&dest, &template, 1, &bag, |_| Ok(false))?.is_none(), "{id}");
+        kinds.insert(&stk.kind);
+        checked += 1;
+    }
+    assert_eq!((checked, kinds.len()), (923, 17));
+    Ok(())
+}
+
+/// 所有材料与任务物品的掉落登记、有效期、携带上限、默认分堆及容量失败回滚。
 #[test]
 fn material_items() -> Result<()> {
     use dnf_protocol::inventory::ItemList;
@@ -903,6 +931,20 @@ fn material_items() -> Result<()> {
             rusqlite::params![slot,id,n],
         );
         add(3, 1)?;
+        if stk.stack_limit.is_some() {
+            // 材料拾取不往快捷格补堆，但快捷格的一个仍须从可携带数中扣掉。
+            assert!(grant_item(&tx, 1, &rules, id, limit)?.is_none());
+            let (slot, frame) = grant_item(&tx, 1, &rules, id, limit - 1)?.unwrap();
+            assert_eq!(slot, first);
+            let items = ItemList::parse(&frame.body, false)?.items;
+            assert_eq!(items.len(), 1);
+            assert_eq!(items[0].additional, limit - 1);
+            assert!(grant_item(&tx, 1, &rules, id, 1)?.is_none());
+            let total: u32 = tx.query_row("SELECT SUM(additional) FROM character_items", [], |r| r.get(0))?;
+            assert_eq!(total, limit);
+            tx.rollback()?;
+            continue;
+        }
         add(first, limit - 1)?;
         let (slot, frame) = grant_item(&tx, 1, &rules, id, limit + 2)?.unwrap();
         assert_eq!(slot, first);

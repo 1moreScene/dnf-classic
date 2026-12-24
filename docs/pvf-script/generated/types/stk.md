@@ -160,7 +160,7 @@
 | [sleep resistance] | 1 | 1 | sample/stackablesample-monster_card.stk:68 | 词法识别；语义待验证 |
 | [slow resistance] | 2 | 2 | sample/stackablesample-monster_card.stk:60 | 在 [enchant] 段中沿共用属性入口处理减速抗性。 |
 | [special avatar] | 64 | 19 | stackable/cash/wildavatar_cat.stk:111 | [booster info] 内为特殊装扮组（类型 1）。每行数量后另读一个 16 位值和一个 8 位值。 |
-| [stack limit] | 931 | 931 | stackable/event/goldcard/sharpeye_kiri_real.stk:18 | 单格堆叠上限，缺省 1000000。达到上限时切换数量数字组。 |
+| [stack limit] | 931 | 931 | stackable/event/goldcard/sharpeye_kiri_real.stk:18 | 显式声明时限制同编号物品的随身总数和单格数量。缺省仅限单格 1000000。单格达到上限时切换数量数字组。 |
 | [stackable type] | 4068 | 4068 | stackable/event/goldcard/sharpeye_kiri_real.stk:23 | 原类型字符串和独立整数参数。材料为 1，副职业材料为 2，任务物品为 8。[booster] 为 15，[booster random] 为 16，均进入背包开包分支。[etc] 为 11，[cera booster] 为 14。参数不参与分栏，也不表示 SP 或属性增量。见[材料和任务物品](../../materials.md)。 |
 | [stackable] | 84 | 32 | stackable/emblem/booster/emblem_boosteryellow3.stk:26 | [booster info] 内为可堆叠物品组（类型 5）。按组内各行权重累加，发放方式还需核对奖励编号。 |
 | [stat change duration] | 114 | 114 | stackable/event/goldcard/sharpeye_kiri_real.stk:38 | 持续毫秒及目标，myself 为使用者，party 为同队角色。经验加成也取此处时长。 |

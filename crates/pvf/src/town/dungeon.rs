@@ -337,6 +337,22 @@ impl DungeonScript {
             })
     }
 
+    /// 从当前登记表收集普通选图会消耗的入场物品，任务道具仍由 STK 决定入库分栏。
+    pub fn entry_consumables(archive: &Archive) -> Result<std::collections::BTreeSet<u32>> {
+        let list = "dungeon/dungeon.lst";
+        let mut items = std::collections::BTreeSet::new();
+        for path in numbered_paths(&archive.read(list)?)?.values() {
+            let path = resolve(list, path)?;
+            let script = Self::parse(&archive.read(&path)?).with_context(|| path)?;
+            if let Some([id, count, 1]) = script.required_item
+                && id > 0 && count > 0 && script.normal_entry()
+            {
+                items.insert(id.try_into()?);
+            }
+        }
+        Ok(items)
+    }
+
     /// 地下城编号只通过 dungeon.lst 解析，不根据名称或路径推断。
     pub fn load(archive: &Archive, id: u32) -> Result<Self> {
         let list = "dungeon/dungeon.lst";

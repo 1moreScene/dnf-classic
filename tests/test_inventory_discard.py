@@ -202,6 +202,50 @@ class PickupSession(unittest.TestCase):
     loading = combat.PartyCombat.loading
     ready = combat.PartyCombat.ready
 
+    def test_pickup_carry_limit(self):
+        """第二席已有 999 个时不能收两件，第一席仍可拾回相同地面实例。"""
+        stacks = [('同图甲', 41, 2), ('同图乙', 3, 999)]
+        items = (1005, 1025)
+
+        def select_with_stack(peer, slot):
+            """两个角色的背包都留有空格，第二席只在快捷栏放置同编号物品。"""
+            with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+                db.executemany("INSERT OR IGNORE INTO character_items(character_id,space,slot,item_id,additional) "
+                               "SELECT character_id,0,?,?,? FROM characters WHERE name=?",
+                               [(first + offset, item, amount, name) for name, first, amount in stacks
+                                for offset, item in enumerate(items)])
+            combat.PartyCombat.select(self, peer, slot)
+
+        self.select = select_with_stack
+        users, masks = self.loading(2)
+        for index, (name, first, amount) in enumerate(stacks):
+            currency, _ = combat.party.loading_data(self.root, name)
+            rows = [(first + offset, item, amount, None, 0) for offset, item in enumerate(items)]
+            check = combat.party.DungeonMachine().inventory(currency, [], rows, 0x5566)
+            masks[index] = struct.pack('<I', check) + masks[index][4:]
+        self.ready(users, masks)
+        a, b = users
+        for slot, item in enumerate(items, 41):
+            self.command(a, 50, struct.pack('<hhBHIB', 250, 168, 0, slot, 2, 0), struct.pack('<BBHI', 1, 0, slot, 2))
+            self.read(a, 14)
+            drop = self.read(a, 40)
+            self.assertEqual(drop, self.read(b, 40))
+            source = drop[:2] + bytes(14)
+            if item == 1005:
+                # 普通物品直接拾取失败后，地面 UID 仍然有效。
+                self.command(b, 46, source, bytes([0, 4]))
+                self.command(a, 46, source)
+            else:
+                # 狂龙之吼按品级掷骰，发起拾取的第二席已超额，只有第一席有资格。
+                self.command(b, 46, source)
+            picked = self.read(a, 39)
+            self.assertEqual(picked, self.read(b, 39))
+            self.assertEqual((picked[5], struct.unpack_from('<H', picked, 8)[0]), (0, a.actor))
+            self.read(a, 14)
+        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+            self.assertEqual(db.execute("SELECT slot,item_id,additional FROM character_items ORDER BY slot").fetchall(),
+                             [(3, 1005, 999), (4, 1025, 999), (41, 1005, 2), (42, 1025, 2)])
+
     def select(self, peer, slot):
         """第一席物品栏已满，快捷栏有一件封装装备，背包内有同模板的已解封实例。"""
         if not hasattr(self,'expires'):

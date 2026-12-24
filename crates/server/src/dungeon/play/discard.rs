@@ -1,6 +1,6 @@
 //! 487BC0 / 488080 手动丢弃。地面 UID 与库存实例同时生效、同时回收。
 use super::*;
-use dnf_game::inventory::{Destination, DiscardKind, destination, discard_kind, try_plan};
+use dnf_game::inventory::{Destination, DiscardKind, destination, discard_kind};
 use dnf_protocol::inventory::{Discard, Item};
 use rusqlite::{Connection, OptionalExtension, params};
 
@@ -20,27 +20,14 @@ impl Instance {
         if end != 0 && end <= crate::avatar::now()? {
             return Ok(None);
         }
-        let mut stmt=db.prepare("SELECT space,slot,item_id,additional,attribute,durability,sealed,enchant,enhance_type,
-           enhance_value,avatar_sockets,look,expires_at FROM character_items WHERE character_id=?1 AND space=0")?;
-        let mut current = BTreeMap::new();
-        let mut rows = stmt.query([id])?;
-        while let Some(row) = rows.next()? {
-            let mut item = crate::player_store::inventory_item(row)?;
-            if item.id == self.item.id
-                && (row.get::<_, u32>(11)? != self.look
-                    || row.get::<_, i64>(12)? != end
-                    || crate::item_attr::locked(db, id, 0, item.slot)?)
-            {
-                item.id = u32::MAX;
-            }
-            current.insert(item.slot, item);
-        }
         let count = if self.destination.stackable {
             self.item.additional
         } else {
             1
         };
-        let Some(plan) = try_plan(&self.destination, &self.item, count, &current)? else {
+        let Some(plan) = super::super::rewards::ground_plan(
+            db, id, &self.destination, &self.item, count, self.look, end,
+        )? else {
             return Ok(None);
         };
         for item in &plan {

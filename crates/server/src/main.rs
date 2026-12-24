@@ -81,6 +81,7 @@ struct Store {
     favor: dnf_pvf::npc::favor::NpcFavorCatalog,
     npc_recipes: std::collections::BTreeSet<u32>,
     archive: dnf_pvf::Archive,
+    entry_consumables: BTreeSet<u32>,
     equipment: dnf_pvf::equipment::Catalog,
     equipment_rules: dnf_game::character::equipment::EquipmentRules,
     equipment_types: Arc<std::collections::BTreeMap<u32, bool>>,
@@ -280,6 +281,7 @@ impl Store {
             character_documents: Default::default(),
             favor: dnf_pvf::npc::favor::NpcFavorCatalog::load(&archive)?,
             npc_recipes: dnf_pvf::recipe::CompoundRecipe::npc_recipes(&archive)?,
+            entry_consumables: dnf_pvf::town::dungeon::DungeonScript::entry_consumables(&archive)?,
             equipment_rules: dnf_game::character::equipment::EquipmentRules::load(&archive)?,
             archive,
             equipment_types: Arc::new(

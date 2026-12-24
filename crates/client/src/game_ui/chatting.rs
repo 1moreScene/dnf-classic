@@ -623,33 +623,56 @@ impl CNRDChatting {
             .take(if self.expanded { 19 } else { 8 })
             .enumerate()
         {
-            let id = layout::styled_text(
-                scene,
-                assets,
-                font,
-                &format!("chat:line:{i}"),
-                &line.text,
-                [21, self.top + 8 + 16 * i as i32],
-                TextStyle {
-                    string_id: 0,
-                    width: WIDTH as u16,
-                    alignment: 0,
-                    bold: false,
-                    outline: false,
-                    line_limit: 1,
-                    rgba: line.rgba,
-                },
-            )?;
-            scene.set_text_layout(
-                id,
-                crate::scene::TextLayout::TextBoxBorder {
-                    rgba: [0, 0, 0, 255],
-                },
-            )?;
+            self.draw_line(scene, assets, font, "chat", i, &line.text, line.rgba)?;
         }
         if let Some(tab) = self.filter_tab {
             self.menu(scene, assets, tab)?;
         }
         self.input.build(scene, assets, font, self.party_enabled)
+    }
+
+    /// 选图窗口只在前景重绘本次拒绝的正文，不把之前的城镇聊天和输入控件盖到地图上。
+    pub(crate) fn build_entry_notices(
+        &self, scene: &mut Scene, assets: &mut Assets, font: &mut Font, notices: &[String],
+    ) -> Result<()> {
+        let mut i = 0;
+        for text in notices {
+            for row in layout::lines(font, text, WIDTH)? {
+                self.draw_line(scene, assets, font, "worldmap-chat", i, &row, Self::color(31))?;
+                i += 1;
+            }
+        }
+        Ok(())
+    }
+
+    /// 系统消息与普通聊天共用描边、行距和位置。
+    fn draw_line(
+        &self, scene: &mut Scene, assets: &mut Assets, font: &mut Font,
+        prefix: &str, i: usize, text: &str, rgba: [u8; 4],
+    ) -> Result<()> {
+        let id = layout::styled_text(
+            scene,
+            assets,
+            font,
+            &format!("{prefix}:line:{i}"),
+            text,
+            [21, self.top + 8 + 16 * i as i32],
+            TextStyle {
+                string_id: 0,
+                width: WIDTH as u16,
+                alignment: 0,
+                bold: false,
+                outline: false,
+                line_limit: 1,
+                rgba,
+            },
+        )?;
+        scene.set_text_layout(
+            id,
+            crate::scene::TextLayout::TextBoxBorder {
+                rgba: [0, 0, 0, 255],
+            },
+        )?;
+        Ok(())
     }
 }

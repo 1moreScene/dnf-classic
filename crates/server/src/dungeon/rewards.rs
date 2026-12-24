@@ -476,6 +476,43 @@ impl RewardRules {
     }
 }
 
+/// 掉落、手动丢弃后的拾取与翻牌共用事务快照。快捷格即使不能补堆，仍计入携带量。
+pub(super) fn ground_plan(
+    db: &rusqlite::Connection,
+    id: i64,
+    dest: &dnf_game::inventory::Destination,
+    template: &Item,
+    quantity: u32,
+    look: u32,
+    end: i64,
+) -> Result<Option<Vec<Item>>> {
+    let mut query = db.prepare(
+        "SELECT space,slot,item_id,additional,attribute,durability,sealed,enchant,enhance_type,
+                enhance_value,avatar_sockets,look,expires_at FROM character_items
+         WHERE character_id=?1 AND space=?2 AND ((slot>=?3 AND slot<?4) OR item_id=?5)"
+    )?;
+    let mut rows = query.query(params![id, dest.space, dest.slots.start, dest.slots.end, template.id])?;
+    let mut current = BTreeMap::new();
+    let mut blocked = std::collections::BTreeSet::new();
+    let now = crate::avatar::now()?;
+    while let Some(row) = rows.next()? {
+        let mut item = crate::player_store::inventory_item(row)?;
+        if item.id == template.id {
+            let expires = row.get::<_, i64>(12)?;
+            if expires != 0 && expires <= now {
+                // 到期行尚占物理槽位，但已不属于随身库存。
+                item.id = u32::MAX;
+            } else if expires != end || row.get::<_, u32>(11)? != look {
+                blocked.insert(item.slot);
+            }
+        }
+        current.insert(item.slot, item);
+    }
+    dnf_game::inventory::try_plan_with_merge(dest, template, quantity, &current, |slot| {
+        Ok(!blocked.contains(&slot) && !crate::item_attr::locked(db, id, dest.space, slot)?)
+    })
+}
+
 /// 在调用者的事务或容量试写保存点内写入金币、装备或堆叠物品。
 pub(super) fn grant_item(
     tx: &rusqlite::Connection,
@@ -536,37 +573,11 @@ pub(super) fn grant_instance(
         if quantity == 0 || (*end != 0 && *end <= crate::avatar::now()?) {
             return Ok(None);
         }
-        // StoreItemSplitLocked 要求同实例、同期限。不同期限的行仍然占据物理槽位。
-        let mut query = tx.prepare(
-            "SELECT space,slot,item_id,additional,attribute,durability,sealed,enchant,enhance_type,
-                    enhance_value,avatar_sockets,look,expires_at FROM character_items
-             WHERE character_id=?1 AND space=?6 AND ((slot>=?2 AND slot<?3) OR (slot>=?4 AND slot<?5))"
-        )?;
-        let extra = dest.extra_stacks.clone().unwrap_or(0..0);
-        let current = query
-            .query_map(
-                params![
-                    id,
-                    dest.slots.start,
-                    dest.slots.end,
-                    extra.start,
-                    extra.end,
-                    dest.space
-                ],
-                |row| {
-                    let mut item = crate::player_store::inventory_item(row)?;
-                    if row.get::<_, u32>(11)? != 0 || row.get::<_, i64>(12)? != *end {
-                        item.id = u32::MAX;
-                    }
-                    Ok((item.slot, item))
-                },
-            )?
-            .collect::<rusqlite::Result<BTreeMap<_, _>>>()?;
         let template = Item {
             id: index,
             ..Default::default()
         };
-        let Some(plan) = dnf_game::inventory::try_plan(dest, &template, quantity, &current)? else {
+        let Some(plan) = ground_plan(tx, id, dest, &template, quantity, 0, *end)? else {
             return Ok(None);
         };
         for item in &plan {

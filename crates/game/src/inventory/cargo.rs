@@ -69,6 +69,7 @@ impl Destination {
     pub fn cargo_target(mut self, to: u8, capacity: u16) -> Option<Self> {
         if to == 2 {
             self.space = 2;
+            self.carry_limit = None;
             self.slots = 0..capacity;
             self.extra_stacks = None;
         } else if self.space != to {
@@ -88,6 +89,7 @@ impl Destination {
     ) -> Result<Option<Vec<Item>>> {
         if !self.accepts(self.space, dest.slot)
             || amount == 0
+            || (!internal && amount > self.remaining_capacity(source.id, current.values()))
             || current.get(&dest.slot).map_or(0, |i| i.id) != dest.id
         {
             return Ok(None);

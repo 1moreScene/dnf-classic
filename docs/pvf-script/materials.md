@@ -26,7 +26,7 @@
 
 ## 库存和现有使用场景
 
-1. 8D8DA3 写入堆叠上限，8E6665 初始化为 1000000。67 件有显式上限。落地、[管理发放](../resources/inventory-grant.md)、换格和登录校验使用同一 STK 主类型和上限。手动换位双向检查，主背包快捷格沿用命令 19 已有规则。普通材料与副职业材料管理发放可补充已有快捷堆。参考服 PartyLootRules.IsQuickConsumableSlotRule 仅对 41 起始段开启拾取补快捷堆，三类物品拾取只使用本页。
+1. 8D8DA3 写入堆叠上限，8E6665 初始化为 1000000。67 件有显式上限，获得时按同编号合计随身数量，包含不能参与本次合堆的快捷格。落地、[管理发放](../resources/inventory-grant.md)、换格和登录校验使用同一 STK 主类型和上限。手动换位双向检查，主背包快捷格沿用命令 19 已有规则。普通材料与副职业材料管理发放可补充已有快捷堆。参考服 PartyLootRules.IsQuickConsumableSlotRule 仅对 41 起始段开启拾取补快捷堆，三类物品拾取只使用本页。
 2. 参考服 CharacterStore.PartyAndPvp.cs 的 StorePartyDropCore 调用 CharacterStore.Inventory.cs 的 StoreItemSplitLocked。项目沿用已有获得者判定，在同一事务中先补同实例、同期限的未满堆，再按槽号分配空格。装不下则保留地面 UID 和旧库存。成功后沿用 ITEM_PICKED 的槽号和通知 14 的多行物品列表。未改组队分配和掷骰规则。
 3. 8D8E9D 读取 [expiration date] 至 +104。参考服 DropAndLootRules.cs 426 起过滤截止秒已到的掉落。三类中有 30 件历史活动材料带绝对日期，均已到期。项目在管理发放、掉落登记、实际入包和登录快照检查期限，沿用服务器的到期清理。过期编号仍可查阅和预览。没有给活动物品重置期限。
 4. [技能与装备扣料](../resources/use-feedback.md)沿用命令 18 原因 2 和通知 14。普通地下城仍校验参考服 InventoryHandlers.cs 238 至 243 明列的耗材、库存校验值、就绪状态、槽位和整批数量。个人附魔沿用配方、材料和卡片的校验。持久化扣除同时检查旧编号、数量及实例期限。任务接取、提交、回收及完整副职业生产属于另外的系统。

@@ -14,7 +14,7 @@
 
 A27A70、A27A92 进入放入、取出模式，A6BEAC～A6BEC5 选用 14、15 号光标。A27D68 自动找格，A26DF0 校验负重，A2701F 拒绝任务类。重量由 [EQU、STK 公共计算](booster.md) 得出，计件装备的品质种子不参与重量乘法。塔内临时物品的编号范围来自 PvfScriptHelpers.IsTowerTemporaryItem。
 
-A27D68～A27DDE 查目标分栏，A27790 → A2787E 传入模式 1，A278B1 调用 488820。普通背包的合堆次序依据参考服 CharacterStore.Cargo.cs 的 StoreItemSplitLocked 调用及 CharacterStore.Inventory.cs 的分配逻辑。取回堆叠物时，即使拖到空格也先按槽号补同实例属性和期限的已有堆，余量才占用分栏空格。HasShortcutStacks 允许的已有快捷栏堆也参与。锁定堆不参与合并。命令 19 回送首个实际写入的槽号，客户端按此等待通知 14。金库内拆堆仍使用指定落点。
+A27D68～A27DDE 查目标分栏，A27790 → A2787E 传入模式 1，A278B1 调用 488820。普通背包的合堆次序依据参考服 CharacterStore.Cargo.cs 的 StoreItemSplitLocked 调用及 CharacterStore.Inventory.cs 的分配逻辑。取回堆叠物时，即使拖到空格也先按槽号补同实例属性和期限的已有堆，余量才占用分栏空格。HasShortcutStacks 允许的已有快捷栏堆也参与。锁定堆不参与合并。取出时按[携带上限](inventory-grant.md#携带上限与合堆)限制随身总数，数量框最多可选剩余额度。直接请求超额时两端均不变。命令 19 回送首个实际写入的槽号，客户端按此等待通知 14。金库内拆堆仍使用指定落点。
 
 A27086、A276E4、A2787E 通过 CNRDStackNumberSet.open 的模式 1 传入两个空间及槽号。A74BA0～A75026 从实例取数量上限，默认填入全部，按指针左移 51、上移 53 后限制在屏内。A75030～A75373 构造 Popup.img 第 50～62 帧、编辑区和确认取消。A758F0～A75C27 控制加减一、加减十、提交与取消。A75390 复查来源编号和数量，A7556D 按选定数量复核负重，A75598 调用 488820。步进结果限制在零至实例数量上限，确认零关闭窗口。移动、[丢弃和副本落地](inventory-discard.md)共用数量窗。
 

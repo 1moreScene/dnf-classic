@@ -142,6 +142,7 @@ impl GameUi {
     pub(crate) fn stack_number_events(
         &mut self,
         assets: &Assets,
+        scene: &mut Scene,
         events: &[UiEvent],
     ) -> Result<(bool, Option<InventoryCommand>)> {
         let Some(pending) = self.inventory.stack_number.as_mut() else {
@@ -158,6 +159,10 @@ impl GameUi {
                         .is_ok_and(|n| n > u64::from(pending.maximum))
                     {
                         pending.text = pending.maximum.to_string();
+                        // 同代窗口会继承焦点编辑框。同步正文，避免回车再次提交截断前的数字。
+                        scene.states[event.control.index()].editor.as_mut()
+                            .context("missing stack number edit")?
+                            .replace(&pending.text);
                         return Ok((true, None));
                     }
                     pending.text.clone_from(text);

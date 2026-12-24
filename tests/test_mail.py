@@ -87,6 +87,33 @@ class Mailbox(unittest.TestCase):
             self.assertEqual(db.execute("SELECT character_id,item_id,additional,durability,sealed,enhance_type FROM character_items ORDER BY character_id,slot").fetchall(),
                              [(1,3171,16,0,0,0),(2,27106,711,31,1,128),(2,3171,4,0,0,0)])
 
+    def test_carry_limit(self):
+        """已持有的不同期限物品占用携带额度，超限时附件与金币都留在邮件中。"""
+        p = self.seed([(0, 41, 1025, 7, 0, b"", 4102444800)])
+        path = self.root / "characters.sqlite"
+        with closing(sqlite3.connect(path)) as db, db:
+            db.executemany(
+                "INSERT INTO character_mail(character_id,sender,body,gold,item_id,additional,attribute,"
+                "durability,sealed,enchant,enhance_type,enhance_value,avatar_sockets) "
+                "VALUES(1,'Dungeon','',1,1025,?,0,0,0,0,0,0,X'')", [(1000,), (993,)])
+            before = db.execute("SELECT gold FROM character_progress").fetchone()[0]
+        test_town_presence.TownPresence.select(self, p, 0)
+        p.send(99, b"")
+        self.assertEqual(p.receive()[:2], (0, 97))
+        self.assertEqual(p.receive(), (1, 99, b"\1\0\0"))
+        p.send(98, struct.pack("<I", 1))
+        self.assertEqual(p.receive(), (1, 98, bytes([0, 4])))
+        key = struct.pack("<I", 2)
+        p.send(98, key)
+        for _ in range(2):
+            self.assertEqual(p.receive()[:2], (0, 14))
+        self.assertEqual(p.receive(), (1, 98, b"\1" + key))
+        with closing(sqlite3.connect(path)) as db:
+            self.assertEqual(db.execute("SELECT claimed FROM character_mail ORDER BY id").fetchall(), [(0,), (1,)])
+            self.assertEqual(db.execute("SELECT gold FROM character_progress").fetchone(), (before + 1,))
+            self.assertEqual(db.execute("SELECT additional FROM character_items ORDER BY slot").fetchall(),
+                             [(7,), (993,)])
+
     def test_online_delivery(self):
         """两名角色同时在线。投递成功后直接通知收件人，开箱读取实际正文。"""
         sender = self.prepare()
