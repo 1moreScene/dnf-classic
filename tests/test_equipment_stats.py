@@ -1,5 +1,6 @@
 """固定版本原指令与生产角色面板、战斗封送交叉验证。"""
 import json
+import os
 import subprocess
 import unittest
 from pathlib import Path
@@ -8,6 +9,8 @@ from reference_personal_attributes_exe import OriginalPersonalAttributes
 from reference_pvf import Archive
 
 ROOT = Path(__file__).resolve().parents[1]
+TARGET = ROOT / ('target/game-ui' if os.name == 'nt' else 'target')
+PROBE = TARGET / 'debug/examples' / ('personal_attributes.exe' if os.name == 'nt' else 'personal_attributes')
 
 
 def item(number, slot=9, level=0, option=0, durability=17):
@@ -22,7 +25,7 @@ class EquipmentStats(unittest.TestCase):
     def setUpClass(cls):
         """只读客户端副本，原函数在独立 x86 映像内执行。"""
         subprocess.run(['cargo', 'build', '--offline', '--locked', '-q', '-p', 'dnf-client',
-                        '--example', 'personal_attributes', '--target-dir', 'target/game-ui'],
+                        '--example', 'personal_attributes', '--target-dir', TARGET],
                        cwd=ROOT, check=True)
         archive = Archive.open(ROOT/'dnf-client/Script.pvf')
         cls.native = OriginalEquipment(archive)
@@ -32,7 +35,7 @@ class EquipmentStats(unittest.TestCase):
 
     def probe(self, cases):
         """在同一进程中切换职业与装备，防止把上一次攻击基础值带入本次。"""
-        out = subprocess.run([ROOT/'target/game-ui/debug/examples/personal_attributes.exe'],
+        out = subprocess.run([PROBE],
                              input=''.join(json.dumps(case)+'\n' for case in cases), cwd=ROOT,
                              capture_output=True, encoding='utf8', timeout=90)
         self.assertEqual(out.returncode, 0, out.stderr)
@@ -98,6 +101,22 @@ class EquipmentStats(unittest.TestCase):
                 self.assertAlmostEqual(got, expected, places=4)
             self.check_attacks(report)
 
+    def test_defense_upgrade(self):
+        """逐件核对五件防具与三件首饰的原始减伤，并验证合穿时每件只累加一次。"""
+        worn = [item(number, slot, 31, durability=0 if slot >= 16 else 20)
+                for slot, number in enumerate([10917, 14907, 12912, 18910, 16902, 20093, 22065, 24071], 11)]
+        reports = self.probe([dict(level=60, equipment=[piece]) for piece in worn]
+                             + [dict(level=60, equipment=worn)])
+        for piece, report in zip(worn, reports):
+            fixed, rates, _ = self.native.evaluate(piece)
+            self.assertEqual(report['defender']['ignore'], fixed, piece)
+            for actual, expected in zip(report['defender']['flat'], rates):
+                self.assertAlmostEqual(actual, expected, places=4, msg=piece)
+        for kind in (0, 1):
+            for key in ('ignore', 'flat'):
+                total = sum(report['defender'][key][kind] for report in reports[:-1])
+                self.assertAlmostEqual(reports[-1]['defender'][key][kind], total, places=3)
+
     def test_amplification(self):
         """增幅增加的智力改变普通魔攻，无视攻击保持相同。未净化和破损另测。"""
         cases = [dict(level=60, equipment=[item(27040, 9, 12, opt)]) for opt in (0,1,2,3,4,128)]
@@ -118,4 +137,8 @@ class EquipmentStats(unittest.TestCase):
             self.assertEqual(result['values'][:6], expected[:6])
             self.assertEqual(result['attacker']['ignore'], before['attacker']['ignore'])
             self.check_attacks(result)
-        self.assertEqual(results[-2], results[-1])
+        # 562450 仍按穿戴槽读取损坏的原件编号，攻防与增幅按空栏回退。
+        broken, empty = results[-2:]
+        self.assertNotIn('item_index', empty['equipment_modifiers'][9])
+        empty['equipment_modifiers'][9]['item_index'] = 27040
+        self.assertEqual(broken, empty)

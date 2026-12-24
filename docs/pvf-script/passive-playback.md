@@ -103,7 +103,7 @@ $env:PYTHONPATH = 'tests'
 ```powershell
 $client = 'D:/BaiduNetdiskDownload/60Citris/Citris60-1.1.0-full/Citris-60'
 $tool = '.agents/skills/dnf-npk-maintenance/scripts/npk_maintenance.py'
-.venv/Scripts/python.exe -X utf8 $tool --exe raw-exe/DNF.exe repack "$client/ImagePacks2/sprite_common_commoneffect_status_effect.NPK" dnf-client/ImagePacks2/act_silence_sprite_common_commoneffect_status_effect.npk --include sprite/common/commoneffect/status_effect/silence06.img --expect-sha256 613c8026627de71a534951c893e5b0ab43745954ead14f7d75bb9ce082707340
+.venv/Scripts/python.exe -X utf8 tools/common_skill_resources.py
 $env:PYTHONPATH = 'tools;tests'
 .venv/Scripts/python.exe -X utf8 -c "from equipment_effect_resources import ROOT,special_resources; special_resources(ROOT/'dnf-client')"
 .venv/Scripts/python.exe -X utf8 -c "from pathlib import Path; from audio_resources import build; build(Path(r'$client'),Path('dnf-client'),False,passive_object=True)"

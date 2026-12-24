@@ -374,6 +374,9 @@ class DungeonBattle(unittest.TestCase):
         uid = None
         frames = []
         elapsed = 0
+        y_sign = 0
+        turn = 0
+        crossed = None
         cadence = (1, 33, 2, 17, 7, 16, 1, 50)
         for tick in range(300):
             interval = 32 if uid is None else cadence[tick % len(cadence)]
@@ -398,8 +401,29 @@ class DungeonBattle(unittest.TestCase):
                 state = m['state'], m['frame'], m['position']
                 if ms:
                     if elapsed:
-                        for old, new, goal in zip(first[2][:2], m['position'][:2], snapshot['position'][:2]):
-                            self.assertLessEqual(abs(new - goal), abs(old - goal))
+                        x0, y0 = first[2][:2]
+                        x, y = m['position'][:2]
+                        tx, ty = snapshot['position'][:2]
+                        self.assertLessEqual(abs(x - tx), abs(x0 - tx))
+                        self.assertLessEqual(abs(x - x0), math.ceil(ms * 42.9 / 1000))
+                        self.assertLessEqual(abs(y - y0), math.ceil(ms * 28.5 / 1000))
+                        # X 持续追近。斜行的 Y 可越过目标行，501948 到期前仍保持原方向。
+                        if y != y0:
+                            sign = 1 if y > y0 else -1
+                            if sign != y_sign:
+                                self.assertGreater((ty - y0) * sign, 0)
+                                if y_sign:
+                                    # 方向变化与首个整数坐标变化相差至多一个像素和一个采样间隔。
+                                    self.assertGreaterEqual(elapsed - turn + max(cadence)
+                                                            + math.ceil(1000 / 28.5), 400)
+                                turn, y_sign, crossed = elapsed, sign, None
+                            if (y - ty) * sign > 0:
+                                if crossed is None:
+                                    self.assertLessEqual((y0 - ty) * sign, 0)
+                                    crossed = elapsed
+                                # D2A768 模式 5、7 的移动时长上限。禁止背离目标一直走。
+                                self.assertLessEqual(elapsed - crossed, 599)
+                                self.assertLessEqual(abs(y - ty), math.ceil(599 * 28.5 / 1000))
                     first = state
                     continue
                 self.assertEqual(state, first)

@@ -15,6 +15,34 @@ ROOT = Path(__file__).resolve().parents[1]
 class BreakableTests(unittest.TestCase):
     """复用对象映像，只隔离 getAttackInfo 的返回指针和判交函数。"""
 
+    def test_ice_field(self):
+        """核对白色废墟的攻击框、复位时刻和原版通用动作表的两个状态。"""
+        from reference_ani import parse
+        from reference_pvf import Archive
+        pvf = Archive.open(ROOT / "dnf-client/Script.pvf")
+        base = "passiveobject/actionobject/trap/"
+        self.assertEqual(PassiveActionMachine().factory(8018), 0x610bea)
+        obj = b" ".join(pvf.read(base + "icefield.obj").lower().split())
+        self.assertNotIn(b"[trap]", obj)
+        self.assertIn(b"[etc action] `action/icefieldreset.act` `action/icefield.act`", obj)
+        for index, name in enumerate(("icefield", "icefieldreset")):
+            act = b" ".join(pvf.read(base + "action/" + name + ".act").split())
+            self.assertIn(b"[SET ACTION] [CUSTOM] %d [NOW]" % index, act)
+            frames = parse(pvf.read(base + "animation/" + name + ".ani"))["frames"]
+            if index == 0:
+                self.assertIn(b"[ON ATTACKSUCCESS]", act)
+                self.assertIn(b"[ATTACKRECT] [RESET]", act)
+                for frame in frames:
+                    self.assertEqual([b["value"]["value"] for b in frame["boxes"] if b["code"] == 15],
+                                     [[-54, -22, 0, 107, 45, 25]])
+            else:
+                self.assertIn(b"[FRAME] 8 8", act)
+                self.assertFalse(any(f["boxes"] for f in frames))
+                self.assertEqual(sum(p["value"]["value"] for f in frames[:8]
+                                     for p in f["parameters"] if p["tag"] == "[DELAY]"), 2200)
+            self.assertEqual(PassiveActionMachine().request(index, controlling=False), [])
+            self.assertEqual(PassiveActionMachine().request(index), [5, 2, 0xf001, 7, 2 + index, 0])
+
     def test_rolling_stone_animation(self):
         """运行 62E6AB 的速度分支，核对停帧、换向下标和传给 ADE170 的实参。"""
         m = PassiveActionMachine()

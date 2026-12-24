@@ -1,0 +1,500 @@
+序号	源码	行	函数	分派候选（含非分支引用）	处理	核对依据或用途
+1	client/src/dungeon/benchmark_room.rs	90	setup_level	monster_index: map	传递	MAP、场景、诊断、击杀及组队记录传递原编号，不选择怪物招式
+2	client/src/dungeon/combat.rs	587	inspect	"""master"":m.master(),""ai_condition"":m.ai_condition(),""index"":m.info.monster_index,""kind"":m.info.monster_type,"	传递	MAP、场景、诊断、击杀及组队记录传递原编号，不选择怪物招式
+3	client/src/dungeon/combat.rs	1173	battle_frame	difficulty:self.entry.difficulty(),enemy:u32::from(a.info.monster_index),enemy_type:2,	传递	MAP、场景、诊断、击杀及组队记录传递原编号，不选择怪物招式
+4	client/src/dungeon/combat.rs	1186	battle_frame	difficulty:self.entry.difficulty(),enemy:u32::from(m.info.monster_index),enemy_type:1,	传递	MAP、场景、诊断、击杀及组队记录传递原编号，不选择怪物招式
+5	client/src/dungeon/combat.rs	1190	battle_frame	*self.gate_kills.entry(i32::from(m.info.monster_index)).or_default() += 1;	传递	MAP、场景、诊断、击杀及组队记录传递原编号，不选择怪物招式
+6	client/src/dungeon/monster_name.rs	78	draw	let index = m.info.monster_index;	保留	名称显示按+578和503F6F分派，罗特斯另查+574
+7	client/src/dungeon/party.rs	1773	matches_members	u64::from(m.info.monster_index) == index	传递	MAP、场景、诊断、击杀及组队记录传递原编号，不选择怪物招式
+8	client/src/dungeon.rs	606	cleared_map	.map(|a| u32::from(a.info.monster_index))	传递	MAP、场景、诊断、击杀及组队记录传递原编号，不选择怪物招式
+9	client/src/dungeon.rs	1282	inspect	"""identity"":a.identity(),""index"":a.info.monster_index,""master"":a.master,"	传递	MAP、场景、诊断、击杀及组队记录传递原编号，不选择怪物招式
+10	game/src/dungeon/battle/act.rs	432	advance_act_movement	if id == 24 {	异类	ACT类别24对应[fixture]，增删类别同步固定原点
+11	game/src/dungeon/battle/act_effects/curse.rs	185	accepts	p.index == 42005	异类	光环受体按OBJ 42005、42003区分诅咒与冰，非MOB编号
+12	game/src/dungeon/battle/act_effects.rs	273	accepts	p.index == 42003	异类	光环受体按OBJ 42005、42003区分诅咒与冰，非MOB编号
+13	game/src/dungeon/battle/ador.rs	130	load	if !crate::passive_object::native_rtti::ador2(index.into()) {	保留	CNAdor2 7BBB40，原槽0和40008、23001对象须对应
+14	game/src/dungeon/battle/ador.rs	279	ador_contact	&& matches!(self.state,State::Attack(i) if self.data.skills[i].index==0)	保留	CNAdor2 7BBB40，原槽0和40008、23001对象须对应
+15	game/src/dungeon/battle/ador.rs	461	receive_ador_explosion	if p.index != 40008 {	保留	CNAdor2 7BBB40，原槽0和40008、23001对象须对应
+16	game/src/dungeon/battle/ador_decoy.rs	104	consume_ador_decoys	.find(|o|!o.dead && o.network_identity()==Some(id) && o.definition.index==23001)	保留	CNAdor2 7BBB40，原槽0和40008、23001对象须对应
+17	game/src/dungeon/battle/ai.rs	503	snapshot	index: a.info.monster_index.into(),	传递	MAP、场景、诊断、击杀及组队记录传递原编号，不选择怪物招式
+18	game/src/dungeon/battle/ai.rs	532	monster	index: m.info.monster_index.into(),	传递	MAP、场景、诊断、击杀及组队记录传递原编号，不选择怪物招式
+19	game/src/dungeon/battle/ai_mode.rs	189	has_native_ai_mode	|| ghoul_goliath::Class::load(self.info.monster_index).is_some()	保留	+60C 7E5440、7DD600区分食尸鬼与巨人模式
+20	game/src/dungeon/battle/apc/items.rs	84	load	if count > 0 && id != 0 {	异类	APC物品6502和4CFEB0检索，595D30处理角色物品
+21	game/src/dungeon/battle/apc/items.rs	108	load	if id == 6502 {	异类	APC物品6502和4CFEB0检索，595D30处理角色物品
+22	game/src/dungeon/battle/apc.rs	759	select	if index == 0 {	异类	APC物品6502和4CFEB0检索，595D30处理角色物品
+23	game/src/dungeon/battle/apc.rs	953	from_summon	monster_index: packet.index, monster_level: packet.level, monster_unique_id: packet.identity[1],	异类	APC物品6502和4CFEB0检索，595D30处理角色物品
+24	game/src/dungeon/battle/apc.rs	1589	advance_apcs	a.info.monster_index,	异类	APC物品6502和4CFEB0检索，595D30处理角色物品
+25	game/src/dungeon/battle/apc.rs	1606	advance_apcs	if index == 0 {	异类	APC物品6502和4CFEB0检索，595D30处理角色物品
+26	game/src/dungeon/battle/attack_motion/attached.rs	29	attaches_on_contact	crate::passive_object::native_rtti::attached_contact(self.info.monster_index.into())	保留	7F11C0附着接触及其原槽、附加动作
+27	game/src/dungeon/battle/attack_motion.rs	13	projectiles	let (object, path, offset, after_frame) = match (id, index) {	保留	847AFB、84831C投石，50004在7B5925派生分支使用30076，其他30075
+28	game/src/dungeon/battle/attack_motion.rs	15	projectiles	(_, 0) if native_rtti::gero(id) => (	保留	847AFB、84831C投石，50004在7B5925派生分支使用30076，其他30075
+29	game/src/dungeon/battle/attack_motion.rs	16	projectiles	if id == 50004 { 30076 } else { 30075 },	保留	847AFB、84831C投石，50004在7B5925派生分支使用30076，其他30075
+30	game/src/dungeon/battle/attack_motion.rs	21	projectiles	(_, 2) if native_rtti::hollow_eye(id) => (	保留	83832C、838C27空眼的原槽2与特殊能力表
+31	game/src/dungeon/battle/attack_motion.rs	131	bite_slot	match id {	保留	8432D0、843324、838480、85C132、82FF50咬合原槽与状态17、18
+32	game/src/dungeon/battle/attack_motion.rs	132	bite_slot	_ if crate::passive_object::native_rtti::attached_contact(id.into()) => index == 0,	保留	7F11C0附着接触及其原槽、附加动作
+33	game/src/dungeon/battle/attack_motion.rs	133	bite_slot	17 => index == 4,	保留	8432D0、843324、838480、85C132、82FF50咬合原槽与状态17、18
+34	game/src/dungeon/battle/attack_motion.rs	134	bite_slot	_ if native_rtti::zombie(id) => index == 1,	保留	839040检查僵尸原槽1，8394C0识别实际回调
+35	game/src/dungeon/battle/attack_motion.rs	135	bite_slot	5001..=5004 | 50000 => index == 3,	已修正	5004的+268为85DC60，85DCAF及85DCBB分别比较3和4，补槽4
+36	game/src/dungeon/battle/attack_motion.rs	136	bite_slot	5005 | 5007 | 50072 => matches!(index, 3 | 4),	已修正	5004的+268为85DC60，85DCAF及85DCBB分别比较3和4，补槽4
+37	game/src/dungeon/battle/attack_motion.rs	137	bite_slot	_ if matches!(id, 250 | 251) || native_rtti::devourer(id) => matches!(index, 0 | 2 | 6),	保留	82FF50按0、2、6，252只有原槽1，不能由同类推导可咬
+38	game/src/dungeon/battle/attack_motion.rs	156	load	let id = info.monster_index;	保留	+3B0与[etc motion]动作序号，按怪物原类取表，非通用攻击白名单
+39	game/src/dungeon/battle/attack_motion.rs	157	load	let slots: &[usize] = match id {	保留	+3B0与[etc motion]动作序号，按怪物原类取表，非通用攻击白名单
+40	game/src/dungeon/battle/attack_motion.rs	158	load	_ if crate::passive_object::native_rtti::attached_contact(id.into()) => &[1],	保留	7F11C0附着接触及其原槽、附加动作
+41	game/src/dungeon/battle/attack_motion.rs	160	load	_ if matches!(id, 50064 | 50065 | 50067) || native_rtti::guard_block(id) => &[0, 1, 2, 3, 4],	保留	+3B0与[etc motion]动作序号，按怪物原类取表，非通用攻击白名单
+42	game/src/dungeon/battle/attack_motion.rs	162	load	_ if native_rtti::zombie(id) || native_rtti::devourer(id) => &[0, 1],	保留	+3B0与[etc motion]动作序号，按怪物原类取表，非通用攻击白名单
+43	game/src/dungeon/battle/attack_motion.rs	166	load	_ if native_rtti::rolling_spider(id) || native_rtti::araclotho(id) => &[1, 2],	保留	+3B0与[etc motion]动作序号，按怪物原类取表，非通用攻击白名单
+44	game/src/dungeon/battle/attack_motion.rs	167	load	_ if id == 17 || native_rtti::evil_eye(id) => &[0],	保留	+3B0与[etc motion]动作序号，按怪物原类取表，非通用攻击白名单
+45	game/src/dungeon/battle/attack_motion.rs	298	load	let jump = if id == 202 || native_rtti::alex(id) {	保留	85BDE0、853AC0、85F400、85D300飞扑速度、原槽和高度
+46	game/src/dungeon/battle/attack_motion.rs	321	load	let eye_level = native_rtti::hollow_eye(id).then(|| scaled(2)).transpose()?;	保留	83832C、838C27空眼的原槽2与特殊能力表
+47	game/src/dungeon/battle/attack_motion.rs	340	load	skeleton: if matches!(id, 1006 | 50073..=50076) {	保留	7D8A10骷髅专有抛骨参数，模式继承另见354、355
+48	game/src/dungeon/battle/attack_motion.rs	346	load	glaia: if id == 50098 {	保留	828500的50098专属动作参数
+49	game/src/dungeon/battle/attack_motion.rs	353	load	lotus: if id == 3002 {	已修正	820960读[int data]四项，81F140与81F1E0调整+3010，820305消费槽14
+50	game/src/dungeon/battle/attack_motion.rs	358	load	kinol: if native_rtti::lightning_kinol(id) {	保留	852260、852D00落雷派生类及其等级表
+51	game/src/dungeon/battle/attack_motion.rs	363	load	mine_level: if id == 50096 {	保留	地雷和邪眼物件分别按60D664、7FF7C0取创建参数
+52	game/src/dungeon/battle/attack_motion.rs	404	leap	let id = self.info.monster_index;	保留	85BDE0、853AC0、85F400、85D300飞扑速度、原槽和高度
+53	game/src/dungeon/battle/attack_motion.rs	416	leap	match (id, index) {	保留	85BDE0、853AC0、85F400、85D300飞扑速度、原槽和高度
+54	game/src/dungeon/battle/attack_motion.rs	436	leap	let short = matches!(id, 5005 | 5007 | 50072);	保留	85BDE0、853AC0、85F400、85D300飞扑速度、原槽和高度
+55	game/src/dungeon/battle/attack_motion.rs	441	leap	let rate = if short && index == 3 { 1.6 } else { 1.2 };	保留	85BDE0、853AC0、85F400、85D300飞扑速度、原槽和高度
+56	game/src/dungeon/battle/attack_motion.rs	446	leap	if matches!(index, 2 | 4) {	保留	85BDE0、853AC0、85F400、85D300飞扑速度、原槽和高度
+57	game/src/dungeon/battle/attack_motion.rs	456	leap	height = if index == 1 { 120 } else { 90 };	保留	85BDE0、853AC0、85F400、85D300飞扑速度、原槽和高度
+58	game/src/dungeon/battle/attack_motion.rs	459	leap	(id, 1) if id == 202 || native_rtti::alex(id) => {	保留	81D2DE、81D430的202和Alex原槽1跳跃
+59	game/src/dungeon/battle/attack_motion.rs	471	leap	(id, slot) if matches!((id, slot), (250 | 251, 0 | 6)) || (native_rtti::devourer(id) && slot == 2) => {	保留	82FAA0、7F18A0、7F07B0、81C980滚动及其派生跳跃高度
+60	game/src/dungeon/battle/attack_motion.rs	485	leap	(_, 0..=2) if native_rtti::rolling_spider(id) => {	保留	82FAA0、7F18A0、7F07B0、81C980滚动及其派生跳跃高度
+61	game/src/dungeon/battle/attack_motion.rs	486	leap	if index == 2 {	保留	82FAA0、7F18A0、7F07B0、81C980滚动及其派生跳跃高度
+62	game/src/dungeon/battle/attack_motion.rs	490	leap	height = if index == 1 { 160 } else { 320 };	保留	82FAA0、7F18A0、7F07B0、81C980滚动及其派生跳跃高度
+63	game/src/dungeon/battle/attack_motion.rs	499	leap	(_, 2 | 5) if native_rtti::araclotho(id) || (id == 50095 && index == 5) => {	保留	82FAA0、7F18A0、7F07B0、81C980滚动及其派生跳跃高度
+64	game/src/dungeon/battle/attack_motion.rs	503	leap	slot: usize::from(native_rtti::araclotho(id)),	保留	82FAA0、7F18A0、7F07B0、81C980滚动及其派生跳跃高度
+65	game/src/dungeon/battle/attack_motion.rs	504	leap	up: if id == 50095 {	保留	82FAA0、7F18A0、7F07B0、81C980滚动及其派生跳跃高度
+66	game/src/dungeon/battle/attack_motion.rs	506	leap	} else if index == 2 {	保留	82FAA0、7F18A0、7F07B0、81C980滚动及其派生跳跃高度
+67	game/src/dungeon/battle/attack_motion.rs	732	attack_can_fly	Ok(self.data.darksteel.is_some() && self.data.skills[i].index==2 || self.act_movement.as_ref().is_some_and(|act| act.can_change_height)	保留	8710E0、871C40原槽2空中运动及接收验证
+68	game/src/dungeon/battle/attack_motion.rs	751	receive_flight	if self.data.darksteel.is_some() && self.data.skills[i].index==2 {	保留	8710E0、871C40原槽2空中运动及接收验证
+69	game/src/dungeon/battle/attack_motion.rs	809	advance_attack_motion	let id = self.info.monster_index;	保留	连段原槽和退出状态，罗特斯12、13、15及8365F0、8306EB、879785
+70	game/src/dungeon/battle/attack_motion.rs	812	advance_attack_motion	if id == 3002	保留	连段原槽和退出状态，罗特斯12、13、15及8365F0、8306EB、879785
+71	game/src/dungeon/battle/attack_motion.rs	813	advance_attack_motion	&& matches!(index, 12 | 13 | 15)	保留	连段原槽和退出状态，罗特斯12、13、15及8365F0、8306EB、879785
+72	game/src/dungeon/battle/attack_motion.rs	827	advance_attack_motion	let next = match index {	保留	连段原槽和退出状态，罗特斯12、13、15及8365F0、8306EB、879785
+73	game/src/dungeon/battle/attack_motion.rs	894	advance_attack_motion	if id == 17 && self.attack_motion.bite.is_some() {	保留	连段原槽和退出状态，罗特斯12、13、15及8365F0、8306EB、879785
+74	game/src/dungeon/battle/attack_motion.rs	907	advance_attack_motion	if controller && matches!(id, 5005 | 5007 | 50072) && index == 0 {	保留	连段原槽和退出状态，罗特斯12、13、15及8365F0、8306EB、879785
+75	game/src/dungeon/battle/attack_motion.rs	915	advance_attack_motion	if id == 281 && index <= 1 {	保留	连段原槽和退出状态，罗特斯12、13、15及8365F0、8306EB、879785
+76	game/src/dungeon/battle/attack_motion.rs	918	advance_attack_motion	let stop = match (id, index) {	保留	连段原槽和退出状态，罗特斯12、13、15及8365F0、8306EB、879785
+77	game/src/dungeon/battle/attack_motion.rs	920	advance_attack_motion	(id, 3) if native_rtti::devourer(id) => elapsed > 1000,	保留	连段原槽和退出状态，罗特斯12、13、15及8365F0、8306EB、879785
+78	game/src/dungeon/battle/attack_motion.rs	961	advance_attack_motion	if matches!(id, 50073..=50076)	保留	连段原槽和退出状态，罗特斯12、13、15及8365F0、8306EB、879785
+79	game/src/dungeon/battle/attack_motion.rs	1002	try_bite	let id = self.info.monster_index;	保留	8432D0、843324、838480、85C132、82FF50咬合原槽与状态17、18
+80	game/src/dungeon/battle/attack_motion.rs	1012	try_bite	if (id != 17 && player.runtime.action.state == crate::character::state::CharacterState::Down)	保留	8432D0、843324、838480、85C132、82FF50咬合原槽与状态17、18
+81	game/src/dungeon/battle/attack_motion.rs	1018	try_bite	if id == 17 {	保留	8432D0、843324、838480、85C132、82FF50咬合原槽与状态17、18
+82	game/src/dungeon/battle/attack_motion.rs	1036	bite_position	let (dx, dz) = match self.info.monster_index {	保留	8432D0、843324、838480、85C132、82FF50咬合原槽与状态17、18
+83	game/src/dungeon/battle/attack_motion.rs	1037	bite_position	id if native_rtti::zombie(id) => (40, 0),	保留	8432D0、843324、838480、85C132、82FF50咬合原槽与状态17、18
+84	game/src/dungeon/battle/attack_motion.rs	1060	take_throw_control	if self.info.monster_index != 17 || self.hp <= 0 || self.acknowledged { return None; }	保留	8432D0、843324、838480、85C132、82FF50咬合原槽与状态17、18
+85	game/src/dungeon/battle/attack_motion.rs	1083	biting	&& (self.info.monster_index != 17 || self.animation.frame == Some(0))	保留	8432D0、843324、838480、85C132、82FF50咬合原槽与状态17、18
+86	game/src/dungeon/battle/attack_motion.rs	1100	receive_bite	let id = self.info.monster_index;	保留	8432D0、843324、838480、85C132、82FF50咬合原槽与状态17、18
+87	game/src/dungeon/battle/attack_motion.rs	1112	receive_bite	if (id == 17 || self.attaches_on_contact()) && self.attack_motion.bite.is_some() {	保留	8432D0、843324、838480、85C132、82FF50咬合原槽与状态17、18
+88	game/src/dungeon/battle/attack_motion.rs	1123	receive_bite	(18, []) if id != 17 && self.attack_motion.bite.is_some() => self.release_bite(now)?,	保留	8432D0、843324、838480、85C132、82FF50咬合原槽与状态17、18
+89	game/src/dungeon/battle/attack_motion.rs	1141	start_bite	if self.info.monster_index == 17 {	保留	8432D0、843324、838480、85C132、82FF50咬合原槽与状态17、18
+90	game/src/dungeon/battle/attack_motion.rs	1146	start_bite	let rolling = matches!(self.state,State::Attack(i) if self.data.skills[i].index==6);	保留	8432D0、843324、838480、85C132、82FF50咬合原槽与状态17、18
+91	game/src/dungeon/battle/attack_motion.rs	1166	release_bite	if native_rtti::zombie(self.info.monster_index) && self.position[2] > 0. {	保留	8432D0、843324、838480、85C132、82FF50咬合原槽与状态17、18
+92	game/src/dungeon/battle/attack_motion.rs	1168	release_bite	} else if !native_rtti::zombie(self.info.monster_index) {	保留	8432D0、843324、838480、85C132、82FF50咬合原槽与状态17、18
+93	game/src/dungeon/battle/attack_motion.rs	1190	bite_hit	if self.info.monster_index == 17 {	保留	8432D0、843324、838480、85C132、82FF50咬合原槽与状态17、18
+94	game/src/dungeon/battle/attack_motion.rs	1219	bite_hit	let center = match self.info.monster_index {	保留	8432D0、843324、838480、85C132、82FF50咬合原槽与状态17、18
+95	game/src/dungeon/battle/attack_motion.rs	1220	bite_hit	id if native_rtti::zombie(id) => [x + sign * 40, y, z + player.runtime.height / 2],	保留	8432D0、843324、838480、85C132、82FF50咬合原槽与状态17、18
+96	game/src/dungeon/battle/braze.rs	113	receive_braze_fireball	if p.index != 30502 {	保留	CNBraze原生OBJ 30502、30500
+97	game/src/dungeon/battle/braze.rs	468	receive_meteor_warning	|| data.index != 30500	保留	CNBraze原生OBJ 30502、30500
+98	game/src/dungeon/battle/braze.rs	499	braze_contact	if matches!(self.state,State::Attack(i) if self.data.skills[i].index==4) {	保留	CNBraze原生OBJ 30502、30500
+99	game/src/dungeon/battle/burrow.rs	15	update_burrow_attacks	if !matches!(self.info.monster_index, 50073..=50076) {	保留	7DAC70钻地动作、地面层和出土阶段
+100	game/src/dungeon/battle/burrow.rs	28	burrowing	matches!(self.info.monster_index, 1006 | 50073..=50076)	保留	7DAC70钻地动作、地面层和出土阶段
+101	game/src/dungeon/battle/burrow.rs	29	burrowing	&& matches!(self.state,State::Attack(i) if self.data.skills[i].index==3)	保留	7DAC70钻地动作、地面层和出土阶段
+102	game/src/dungeon/battle/burrow.rs	46	receive_burrow	if !matches!(self.info.monster_index, 1006 | 50073..=50076) || !matches!(state, 17 | 18) {	保留	7DAC70钻地动作、地面层和出土阶段
+103	game/src/dungeon/battle/champion.rs	100	overhead_offset	let index = self.info.monster_index;	保留	名称显示按+578和503F6F分派，罗特斯另查+574
+104	game/src/dungeon/battle/champion.rs	101	overhead_offset	if native_rtti::hide_monster_name(index)	保留	名称显示按+578和503F6F分派，罗特斯另查+574
+105	game/src/dungeon/battle/champion.rs	109	overhead_offset	Some(if native_rtti::lotus_name(index) {	保留	名称显示按+578和503F6F分派，罗特斯另查+574
+106	game/src/dungeon/battle/city_hall.rs	21	load	if id != 1093 {	保留	874691对1093的大厅行为
+107	game/src/dungeon/battle/come_in.rs	9	ai_monster	matches!(index, 56000..=60000 | 61000..=65500)	保留	495313、7C8932两个CNAIMonster编号区间与MAP入场标记
+108	game/src/dungeon/battle/come_in.rs	14	placement	let marked = info.prefix == 0 && ai_monster(info.monster_index) && point[2] >= 10000;	保留	495313、7C8932两个CNAIMonster编号区间与MAP入场标记
+109	game/src/dungeon/battle/condition.rs	63	apply_condition	if matches!(self.info.monster_index, 50012 | 56417)	已修正	原50012、56417开关改走500DD0前后回调及[attack kind]原槽
+110	game/src/dungeon/battle/cosmofiend.rs	15	from_index	match index {	保留	7C4733至7C47F3和86F590、86FC70对应1050至1053及61425至61428的工厂参数
+111	game/src/dungeon/battle/cosmofiend.rs	34	init_cosmofiend_feedback	if Kind::from_index(self.info.monster_index).is_some() {	保留	7C4733至7C47F3和86F590、86FC70对应1050至1053及61425至61428的工厂参数
+112	game/src/dungeon/battle/cosmofiend.rs	41	enter_cosmofiend_feedback	if Kind::from_index(self.info.monster_index).is_none() { return; }	保留	7C4733至7C47F3和86F590、86FC70对应1050至1053及61425至61428的工厂参数
+113	game/src/dungeon/battle/cosmofiend.rs	51	cosmofiend_armor	Kind::from_index(self.info.monster_index) == Some(Kind::CNVapor)	保留	7C4733至7C47F3和86F590、86FC70对应1050至1053及61425至61428的工厂参数
+114	game/src/dungeon/battle/darksteel.rs	23	load	if !matches!(id,1053|61428){return Ok(None)}	保留	7C4733至7C47F3和86F590、86FC70对应1050至1053及61425至61428的工厂参数
+115	game/src/dungeon/battle/darksteel.rs	60	darksteel_physics	if self.data.darksteel.is_some() && matches!(self.state,State::Attack(i) if self.data.skills[i].index==2) && self.attack_motion.axes.is_some(){self.fly(map,dt)?;}	保留	7C4733至7C47F3和86F590、86FC70对应1050至1053及61425至61428的工厂参数
+116	game/src/dungeon/battle/darksteel.rs	128	darksteel_holds_attack	pub(super) fn darksteel_holds_attack(&self)->bool {self.data.darksteel.is_some() && matches!(self.state,State::Attack(i) if self.data.skills[i].index==2) && self.darksteel.jump<5}	保留	7C4733至7C47F3和86F590、86FC70对应1050至1053及61425至61428的工厂参数
+117	game/src/dungeon/battle/darksteel.rs	186	receive_darksteel_moving	if p.index!=30496{return Ok(None)}let Some(seat)=self.roster.members.iter().position(|v|*v==Some(sender)) else{return Ok(Some(false))};	保留	CNDarkSteel的30496按原发射者及对象验证
+118	game/src/dungeon/battle/destroy.rs	16	declared_destruction	kind: Kind::Monster(m.monster_index.into()),	保留	5125B0死亡动作与原生回调，按实际MOB查死亡参数
+119	game/src/dungeon/battle/destroy.rs	39	declared_destruction	if !cache.contains_key(&source.monster_index) {	保留	5125B0死亡动作与原生回调，按实际MOB查死亡参数
+120	game/src/dungeon/battle/destroy.rs	40	declared_destruction	let (owner, doc) = Doc::load(pvf, &paths, source.monster_index)?;	保留	5125B0死亡动作与原生回调，按实际MOB查死亡参数
+121	game/src/dungeon/battle/destroy.rs	76	declared_destruction	cache.insert(source.monster_index, programs);	保留	5125B0死亡动作与原生回调，按实际MOB查死亡参数
+122	game/src/dungeon/battle/destroy.rs	78	declared_destruction	if cache[&source.monster_index]	保留	5125B0死亡动作与原生回调，按实际MOB查死亡参数
+123	game/src/dungeon/battle/drake/objects.rs	46	pull_chains	|| o.definition.index != 30511	保留	7E40F0、7E39F0、7E38A7区分1010与1011，吐息、献祭及OBJ 30395、30396、30511、30512
+124	game/src/dungeon/battle/drake/peer.rs	72	receive_drake_object	let child_source = p.index == 30512	保留	7E40F0、7E39F0、7E38A7区分1010与1011，吐息、献祭及OBJ 30395、30396、30511、30512
+125	game/src/dungeon/battle/drake/peer.rs	94	receive_drake_object	&& matches!(m.state,State::Attack(i) if m.data.skills[i].index==2)	保留	7E40F0、7E39F0、7E38A7区分1010与1011，吐息、献祭及OBJ 30395、30396、30511、30512
+126	game/src/dungeon/battle/drake/peer.rs	99	receive_drake_object	.any(|o| !o.dead && o.definition.index == 30395) =>	保留	7E40F0、7E39F0、7E38A7区分1010与1011，吐息、献祭及OBJ 30395、30396、30511、30512
+127	game/src/dungeon/battle/drake/peer.rs	118	receive_drake_object	if p.index == 30395 {	保留	7E40F0、7E39F0、7E38A7区分1010与1011，吐息、献祭及OBJ 30395、30396、30511、30512
+128	game/src/dungeon/battle/drake/peer.rs	130	receive_drake_chain	if p.index != 30511 {	保留	7E40F0、7E39F0、7E38A7区分1010与1011，吐息、献祭及OBJ 30395、30396、30511、30512
+129	game/src/dungeon/battle/drake/peer.rs	206	receive_drake_slow	if p.index != 30396	保留	7E40F0、7E39F0、7E38A7区分1010与1011，吐息、献祭及OBJ 30395、30396、30511、30512
+130	game/src/dungeon/battle/drake.rs	65	load	let v = match id {	保留	7E40F0、7E39F0、7E38A7区分1010与1011，吐息、献祭及OBJ 30395、30396、30511、30512
+131	game/src/dungeon/battle/drake.rs	91	load	id if native_rtti::sacrifice_of_drake(id) => Self::Offering {	保留	7E40F0、7E39F0、7E38A7区分1010与1011，吐息、献祭及OBJ 30395、30396、30511、30512
+132	game/src/dungeon/battle/drake.rs	166	enter_drake	if matches!(previous,State::Attack(i) if self.data.skills[i].index==2) {	保留	7E40F0、7E39F0、7E38A7区分1010与1011，吐息、献祭及OBJ 30395、30396、30511、30512
+133	game/src/dungeon/battle/drake.rs	172	enter_drake	if o.definition.index == 30395 && !o.dead {	保留	7E40F0、7E39F0、7E38A7区分1010与1011，吐息、献祭及OBJ 30395、30396、30511、30512
+134	game/src/dungeon/battle/drake.rs	275	advance_drake	.filter(|m| m.info.monster_index == 1011 && !m.acknowledged && m.hp > 0)	保留	7E40F0、7E39F0、7E38A7区分1010与1011，吐息、献祭及OBJ 30395、30396、30511、30512
+135	game/src/dungeon/battle/drake.rs	318	advance_drake	.position(|s| s.index == 4)	保留	7E40F0、7E39F0、7E38A7区分1010与1011，吐息、献祭及OBJ 30395、30396、30511、30512
+136	game/src/dungeon/battle/drake.rs	389	emit_drake	let source = if index == 4 {	保留	7E40F0、7E39F0、7E38A7区分1010与1011，吐息、献祭及OBJ 30395、30396、30511、30512
+137	game/src/dungeon/battle/drake.rs	469	drake_breath	.find(|o| !o.dead && o.definition.index == 30395)	保留	7E40F0、7E39F0、7E38A7区分1010与1011，吐息、献祭及OBJ 30395、30396、30511、30512
+138	game/src/dungeon/battle/drake.rs	625	drake_chains	if o.definition.index == 30511 && !o.dead && o.position()[2] <= 0 {	保留	7E40F0、7E39F0、7E38A7区分1010与1011，吐息、献祭及OBJ 30395、30396、30511、30512
+139	game/src/dungeon/battle/drake.rs	791	drake_attack_locked	index == 1	保留	7E40F0、7E39F0、7E38A7区分1010与1011，吐息、献祭及OBJ 30395、30396、30511、30512
+140	game/src/dungeon/battle/fallen_guardian.rs	9	fallen_guardian	self.info.monster_index == 1006	保留	7DB7F0堕落守卫1006原槽4及30505
+141	game/src/dungeon/battle/fallen_guardian.rs	80	advance_fallen_guardian	|| !matches!(self.state,State::Attack(i) if self.data.skills[i].index==4)	保留	7DB7F0堕落守卫1006原槽4及30505
+142	game/src/dungeon/battle/fallen_guardian.rs	111	receive_fallen_sleep	if p.index != 30505 {	保留	7DB7F0堕落守卫1006原槽4及30505
+143	game/src/dungeon/battle/fallen_guardian.rs	123	receive_fallen_sleep	&& matches!(m.state,State::Attack(i) if m.data.skills[i].index==4)	保留	7DB7F0堕落守卫1006原槽4及30505
+144	game/src/dungeon/battle/field.rs	131	attack_summons	if o.definition.index == 1014 {	保留	6315C0、631600、6316C0创建的场地效果1014、1031、1056
+145	game/src/dungeon/battle/field.rs	178	receive_summon_field_hit	|| (o.definition.index != 1014 && !o.history.objects.insert(target.hit_key()))	保留	6315C0、631600、6316C0创建的场地效果1014、1031、1056
+146	game/src/dungeon/battle/field.rs	190	scan_fields	let starfish = native_rtti::starfish(self.info.monster_index);	保留	6315C0、631600、6316C0创建的场地效果1014、1031、1056
+147	game/src/dungeon/battle/field.rs	191	scan_fields	let hela = native_rtti::hela(self.info.monster_index);	保留	6315C0、631600、6316C0创建的场地效果1014、1031、1056
+148	game/src/dungeon/battle/field.rs	194	scan_fields	match index {	保留	6315C0、631600、6316C0创建的场地效果1014、1031、1056
+149	game/src/dungeon/battle/get_up/factory.rs	6	enabled	match index {	保留	50F1C5调用+5F4，500A60、86EAB0检查角色后由4FA3A0创建OBJ 30022
+150	game/src/dungeon/battle/get_up.rs	45	receive_get_up	if p.index != 30022 { return Ok(None) }	保留	50F1C5调用+5F4，500A60、86EAB0检查角色后由4FA3A0创建OBJ 30022
+151	game/src/dungeon/battle/ghoul_goliath.rs	13	load	match index {	保留	+60C 7E5440、7DD600区分食尸鬼与巨人模式
+152	game/src/dungeon/battle/ghoul_goliath.rs	14	load	_ if native_rtti::ghoul(index) => Some(Self::CNGhoul),	保留	+60C 7E5440、7DD600区分食尸鬼与巨人模式
+153	game/src/dungeon/battle/ghoul_goliath.rs	15	load	_ if native_rtti::abom(index) => Some(Self::CNIncompleteGoliath),	保留	+60C 7E5440、7DD600区分食尸鬼与巨人模式
+154	game/src/dungeon/battle/ghoul_goliath.rs	48	advance_ghoul_goliath_ai	let Some(class) = Class::load(self.info.monster_index) else {	保留	+60C 7E5440、7DD600区分食尸鬼与巨人模式
+155	game/src/dungeon/battle/ghoul_goliath.rs	63	enter_incomplete_goliath	if self.info.monster_index==413	保留	413的+238为7DC400，不能按全体食尸鬼处理
+156	game/src/dungeon/battle/grab.rs	62	target_kind	crate::combat::target_kind::TargetKind::monster(self.info.monster_index.into(), self.info.monster_type,	保留	501350查询目标和命名怪物分类，读取怪物编号及类型
+157	game/src/dungeon/battle/health.rs	100	apply_abilities	let use_boss = boss && abilities.iter().any(|a| a.index == 13);	异类	926004特殊能力序号13，非MOB编号
+158	game/src/dungeon/battle/height.rs	62	load	if index == 711 {	保留	813630、813550护卫动作，区分711与各骑士参数
+159	game/src/dungeon/battle/height.rs	70	load	if !matches!(index, 50064..=50068 | 60109) {	保留	813630、813550护卫动作，区分711与各骑士参数
+160	game/src/dungeon/battle/height.rs	78	load	let fire = if index == 50064 {	保留	813630、813550护卫动作，区分711与各骑士参数
+161	game/src/dungeon/battle/height.rs	131	initial_height	match index {	保留	3002、60012的原生身体高度和念气罩，7D5D30
+162	game/src/dungeon/battle/height.rs	157	apply_summon_height	if self.info.monster_index == 60012 {	保留	3002、60012的原生身体高度和念气罩，7D5D30
+163	game/src/dungeon/battle/hellparty.rs	49	monster_packet	index: m.monster_index,	传递	MAP、场景、诊断、击杀及组队记录传递原编号，不选择怪物招式
+164	game/src/dungeon/battle/hellparty.rs	67	apc_packet	index: a.info.monster_index,	传递	MAP、场景、诊断、击杀及组队记录传递原编号，不选择怪物招式
+165	game/src/dungeon/battle/hit.rs	156	receive_attack_from	if o.definition.index==20026 {	异类	受击对象20026、20042，非怪物类型
+166	game/src/dungeon/battle/hit.rs	160	receive_attack_from	if o.definition.index==20042 {	异类	受击对象20026、20042，非怪物类型
+167	game/src/dungeon/battle/hit.rs	361	hit_callback	if !stuck && crate::passive_object::native_rtti::ai_hit_event(self.monster.info.monster_index.into()) {	保留	+274实际受击回调7ACCE0
+168	game/src/dungeon/battle/hit.rs	552	character_hit_effects	let index=self.monster.info.monster_index;	保留	6C2047明确比较0x41A，复仇效果只针对1050
+169	game/src/dungeon/battle/hit.rs	554	character_hit_effects	|| (local && !r.appendages.revenge.eligible(now,index,stuck)) || index!=0x41a {return Ok(())}	保留	6C2047明确比较0x41A，复仇效果只针对1050
+170	game/src/dungeon/battle/hit.rs	1060	receive_device	o.clone_native_target(self.info.monster_index,self.info.monster_level,self.team(),self.position(),self.right)?;	传递	克隆目标沿用来源MOB、等级、队伍和方向
+171	game/src/dungeon/battle/hit.rs	1401	target_hit_sound	if crate::passive_object::native_rtti::skeleton_hit(self.info.monster_index.into()) {	保留	7D79B0骷髅类原生状态切换
+172	game/src/dungeon/battle/knights/visual.rs	33	load	let title = match id {	保留	80D540、811F80骑士特效与[etc motion]序号
+173	game/src/dungeon/battle/knights/visual.rs	36	load	"id if native_rtti::guard_block(id) => Some(""equipment/character/common/title/titleanimation/ksguard_protection.ani""),"	保留	80D540、811F80骑士特效与[etc motion]序号
+174	game/src/dungeon/battle/knights/visual.rs	45	load	haste: (id == 50065)	保留	80D540、811F80骑士特效与[etc motion]序号
+175	game/src/dungeon/battle/knights/visual.rs	48	load	ground: (id == 50064)	保留	80D540、811F80骑士特效与[etc motion]序号
+176	game/src/dungeon/battle/knights/visual.rs	53	load	quake: if id == 711 {	保留	80D540、811F80骑士特效与[etc motion]序号
+177	game/src/dungeon/battle/knights/visual.rs	97	advance_knight_motion	let hammer = self.info.monster_index == 711;	保留	80D540、811F80骑士特效与[etc motion]序号
+178	game/src/dungeon/battle/knights/visual.rs	147	advance_knight_visual	if self.info.monster_index == 50065 && now.wrapping_sub(v.next_trace) >= 0 {	保留	80D540、811F80骑士特效与[etc motion]序号
+179	game/src/dungeon/battle/knights/visual.rs	155	advance_knight_visual	if self.info.monster_index == 50065 && k.camouflaged && now.wrapping_sub(v.next_dust) >= 0 {	保留	80D540、811F80骑士特效与[etc motion]序号
+180	game/src/dungeon/battle/knights/visual.rs	179	advance_knight_visual	if native_rtti::guard_block(self.info.monster_index) && k.mode.is_some_and(|m| m < 2) {	保留	80D540、811F80骑士特效与[etc motion]序号
+181	game/src/dungeon/battle/knights/visual.rs	249	knight_traces	if self.info.monster_index != 50065 || k.stage != 2 {	保留	80D540、811F80骑士特效与[etc motion]序号
+182	game/src/dungeon/battle/knights/visual.rs	281	knight_overlay	match self.info.monster_index {	保留	80D540、811F80骑士特效与[etc motion]序号
+183	game/src/dungeon/battle/knights/visual.rs	282	knight_overlay	id if native_rtti::guard_block(id) => {	保留	80D540、811F80骑士特效与[etc motion]序号
+184	game/src/dungeon/battle/knights/visual.rs	312	knight_flash	if self.info.monster_index != 50068 {	保留	80D540、811F80骑士特效与[etc motion]序号
+185	game/src/dungeon/battle/knights/visual.rs	318	knight_flash	if !matches!(self.state,State::Attack(i) if self.data.skills[i].index==2) {	保留	80D540、811F80骑士特效与[etc motion]序号
+186	game/src/dungeon/battle/knights.rs	50	load	let len = match id {	保留	骑士构造参数与MOB [int data]、特殊能力表，见underfoot.md
+187	game/src/dungeon/battle/knights.rs	54	load	id if native_rtti::guard_block(id) => 13,	保留	骑士构造参数与MOB [int data]、特殊能力表，见underfoot.md
+188	game/src/dungeon/battle/knights.rs	63	load	let counter = if id == 50064 {	保留	骑士构造参数与MOB [int data]、特殊能力表，见underfoot.md
+189	game/src/dungeon/battle/knights.rs	70	load	let slots: &[u16] = match id {	保留	骑士构造参数与MOB [int data]、特殊能力表，见underfoot.md
+190	game/src/dungeon/battle/knights.rs	74	load	id if native_rtti::guard_block(id) => &[42003, 42004, 42005, 42006, 48011],	保留	骑士构造参数与MOB [int data]、特殊能力表，见underfoot.md
+191	game/src/dungeon/battle/knights.rs	81	load	let flame = if id == 50064 {	保留	骑士构造参数与MOB [int data]、特殊能力表，见underfoot.md
+192	game/src/dungeon/battle/knights.rs	115	init_knight	if self.info.monster_index != 711 {	保留	骑士构造参数与MOB [int data]、特殊能力表，见underfoot.md
+193	game/src/dungeon/battle/knights.rs	129	advance_knight_wake	if self.info.monster_index != 711 && !k.wake_playing {	保留	骑士构造参数与MOB [int data]、特殊能力表，见underfoot.md
+194	game/src/dungeon/battle/knights.rs	145	advance_knight_wake	k.scale = if self.info.monster_index == 711 {	保留	骑士构造参数与MOB [int data]、特殊能力表，见underfoot.md
+195	game/src/dungeon/battle/knights.rs	147	advance_knight_wake	} else if self.info.monster_index == 50064 || self.info.monster_index == 50068 && !map_spawn	保留	骑士构造参数与MOB [int data]、特殊能力表，见underfoot.md
+196	game/src/dungeon/battle/knights.rs	176	knight_gauge_width	if !native_rtti::guard_block(self.info.monster_index) || !k.awake || !k.mode.is_some_and(|mode| mode < 2) {	保留	骑士构造参数与MOB [int data]、特殊能力表，见underfoot.md
+197	game/src/dungeon/battle/knights.rs	204	native_damage_contact	if self.info.monster_index != 711 {	保留	骑士构造参数与MOB [int data]、特殊能力表，见underfoot.md
+198	game/src/dungeon/battle/knights.rs	207	native_damage_contact	let third = matches!(self.state,State::Attack(i) if self.data.skills[i].index==3);	保留	骑士构造参数与MOB [int data]、特殊能力表，见underfoot.md
+199	game/src/dungeon/battle/knights.rs	258	update_knight_rates	let (speed, recovery) = match self.info.monster_index {	保留	骑士构造参数与MOB [int data]、特殊能力表，见underfoot.md
+200	game/src/dungeon/battle/knights.rs	277	set_knight_fire_stage	if self.info.monster_index != 50064 {	保留	骑士构造参数与MOB [int data]、特殊能力表，见underfoot.md
+201	game/src/dungeon/battle/knights.rs	346	enter_knight_attack	let kind = match (self.info.monster_index, slot) {	保留	骑士构造参数与MOB [int data]、特殊能力表，见underfoot.md
+202	game/src/dungeon/battle/knights.rs	361	enter_knight_attack	if self.info.monster_index == 711 {	保留	810780、812C19骑士攻击原槽和状态切换
+203	game/src/dungeon/battle/knights.rs	364	enter_knight_attack	let sound = if self.info.monster_index == 711 {	保留	810780、812C19骑士攻击原槽和状态切换
+204	game/src/dungeon/battle/knights.rs	403	advance_knight_cast	if self.info.monster_index == 711 {	保留	810780、812C19骑士攻击原槽和状态切换
+205	game/src/dungeon/battle/knights.rs	431	advance_knight_cast	} else if self.info.monster_index == 50068 {	保留	810780、812C19骑士攻击原槽和状态切换
+206	game/src/dungeon/battle/knights.rs	509	finish_knight_attack	if self.info.monster_index == 711 && k.stomps != 0 {	保留	810780、812C19骑士攻击原槽和状态切换
+207	game/src/dungeon/battle/knights.rs	543	receive_knight_state	let id = self.info.monster_index;	保留	810780、812C19骑士攻击原槽和状态切换
+208	game/src/dungeon/battle/knights.rs	544	receive_knight_state	match (id, code, args) {	保留	810780、812C19骑士攻击原槽和状态切换
+209	game/src/dungeon/battle/knights.rs	545	receive_knight_state	(id, 27 | 28, [slot @ 0..=2]) if native_rtti::guard_block(id) => {	保留	810780、812C19骑士攻击原槽和状态切换
+210	game/src/dungeon/battle/knights.rs	583	knight_absorbs	native_rtti::guard_block(self.info.monster_index)	保留	810780、812C19骑士攻击原槽和状态切换
+211	game/src/dungeon/battle/knights.rs	592	knight_attack_enabled	if self.info.monster_index == 711 && index == 3 {	保留	810780、812C19骑士攻击原槽和状态切换
+212	game/src/dungeon/battle/knights.rs	601	knight_attack_enabled	if self.info.monster_index == 50068 && index == 2 {	保留	810780、812C19骑士攻击原槽和状态切换
+213	game/src/dungeon/battle/knights.rs	632	knight_reflect	} else if self.info.monster_index == 50064 && k.stage == 2 {	保留	810780、812C19骑士攻击原槽和状态切换
+214	game/src/dungeon/battle/knights.rs	637	knight_reflect	let value = if self.info.monster_index == 50064 {	保留	810780、812C19骑士攻击原槽和状态切换
+215	game/src/dungeon/battle/knights.rs	645	knight_reflect	let keep = self.info.monster_index != 50064;	保留	810780、812C19骑士攻击原槽和状态切换
+216	game/src/dungeon/battle/knights.rs	732	knight_contact	if self.info.monster_index == 50065	保留	810780、812C19骑士攻击原槽和状态切换
+217	game/src/dungeon/battle/knights.rs	871	advance_knight	if self.info.monster_index == 50064 {	保留	810780、812C19骑士攻击原槽和状态切换
+218	game/src/dungeon/battle/knights.rs	897	advance_knight	if self.info.monster_index == 711 {	保留	810780、812C19骑士攻击原槽和状态切换
+219	game/src/dungeon/battle/knights.rs	917	advance_knight	let chance = if native_rtti::guard_block(self.info.monster_index) {	保留	骑士召唤与接收检查，711、50064至50068及60109，见underfoot.md
+220	game/src/dungeon/battle/knights.rs	936	advance_knight	let id = self.info.monster_index;	保留	骑士召唤与接收检查，711、50064至50068及60109，见underfoot.md
+221	game/src/dungeon/battle/knights.rs	938	advance_knight	match id {	保留	骑士召唤与接收检查，711、50064至50068及60109，见underfoot.md
+222	game/src/dungeon/battle/knights.rs	945	advance_knight	.filter(|m| m.info.monster_index == 705 && m.hp > 0)	保留	骑士召唤与接收检查，711、50064至50068及60109，见underfoot.md
+223	game/src/dungeon/battle/knights.rs	960	advance_knight	id if native_rtti::guard_block(id) && (!k.started || now.wrapping_sub(k.since) > k.duration) => {	保留	骑士召唤与接收检查，711、50064至50068及60109，见underfoot.md
+224	game/src/dungeon/battle/knights.rs	1034	receive_knight_thunder	|| p.index != 30311	保留	骑士召唤与接收检查，711、50064至50068及60109，见underfoot.md
+225	game/src/dungeon/battle/knights.rs	1046	receive_knight_thunder	&& m.info.monster_index == 50068	保留	骑士召唤与接收检查，711、50064至50068及60109，见underfoot.md
+226	game/src/dungeon/battle/knights.rs	1052	receive_knight_thunder	if !matches!(m.state,State::Attack(i) if m.data.skills[i].index==2) {	保留	骑士召唤与接收检查，711、50064至50068及60109，见underfoot.md
+227	game/src/dungeon/battle/knights.rs	1099	receive_monster_message	match (m.info.monster_index, p.command, p.arguments.as_slice()) {	保留	骑士召唤与接收检查，711、50064至50068及60109，见underfoot.md
+228	game/src/dungeon/battle/knights.rs	1299	receive_knight_ice	if p.index != 30310	保留	骑士召唤与接收检查，711、50064至50068及60109，见underfoot.md
+229	game/src/dungeon/battle/knights.rs	1319	receive_knight_ice	&& m.info.monster_index == 50067	保留	骑士召唤与接收检查，711、50064至50068及60109，见underfoot.md
+230	game/src/dungeon/battle/knights.rs	1381	native_contact_source	let valid = match m.info.monster_index {	保留	骑士召唤与接收检查，711、50064至50068及60109，见underfoot.md
+231	game/src/dungeon/battle/knights.rs	1382	native_contact_source	711 => p.index == 30312 && p.parameter == 0,	保留	骑士召唤与接收检查，711、50064至50068及60109，见underfoot.md
+232	game/src/dungeon/battle/knights.rs	1383	native_contact_source	id if native_rtti::guard_block(id) => matches!(p.index, 42003..=42006 | 48011) && k.mode.is_some(),	保留	骑士召唤与接收检查，711、50064至50068及60109，见underfoot.md
+233	game/src/dungeon/battle/knights.rs	1384	native_contact_source	50064 => p.index == 42004,	保留	骑士召唤与接收检查，711、50064至50068及60109，见underfoot.md
+234	game/src/dungeon/battle/knights.rs	1390	native_contact_source	&& p.keep_damage_reaction == (m.info.monster_index != 50064))	保留	骑士召唤与接收检查，711、50064至50068及60109，见underfoot.md
+235	game/src/dungeon/battle/lotus.rs	14	starfish_count	&& (250..=253).contains(&m.info.monster_index)	保留	81EF10罗特斯增援从250至253按原入口选择
+236	game/src/dungeon/battle/lotus.rs	83	permits_starfish	&& matches!(self.state,State::Attack(i) if self.data.skills[i].index==14)	保留	81EF10罗特斯增援从250至253按原入口选择
+237	game/src/dungeon/battle/lotus.rs	95	lotus_hold	.filter(|m| m.info.monster_index == 3002)	保留	81EF10罗特斯增援从250至253按原入口选择
+238	game/src/dungeon/battle/magma.rs	30	load	let len = match id {	保留	岩浆巨人7DE060、7DDAF0、7DE3F0及838E80，分别使用本体能力表
+239	game/src/dungeon/battle/magma.rs	31	load	_ if native_rtti::atlas(id) => 2,	保留	岩浆巨人7DE060、7DDAF0、7DE3F0及838E80，分别使用本体能力表
+240	game/src/dungeon/battle/magma.rs	32	load	_ if native_rtti::goliath(id) => 7,	保留	岩浆巨人7DE060、7DDAF0、7DE3F0及838E80，分别使用本体能力表
+241	game/src/dungeon/battle/magma.rs	33	load	_ if native_rtti::titan(id) => 1,	保留	岩浆巨人7DE060、7DDAF0、7DE3F0及838E80，分别使用本体能力表
+242	game/src/dungeon/battle/magma.rs	34	load	_ if native_rtti::hela(id) => 6,	保留	岩浆巨人7DE060、7DDAF0、7DE3F0及838E80，分别使用本体能力表
+243	game/src/dungeon/battle/magma.rs	40	load	let giant = native_rtti::abom(id);	保留	岩浆巨人7DE060、7DDAF0、7DE3F0及838E80，分别使用本体能力表
+244	game/src/dungeon/battle/magma.rs	43	load	for i in 0..if native_rtti::atlas(id) { 2 } else { 3 } {	保留	岩浆巨人7DE060、7DDAF0、7DE3F0及838E80，分别使用本体能力表
+245	game/src/dungeon/battle/magma.rs	63	load	web: native_rtti::atlas(id)	保留	岩浆巨人7DE060、7DDAF0、7DE3F0及838E80，分别使用本体能力表
+246	game/src/dungeon/battle/magma.rs	66	load	explosion: native_rtti::hela(id)	保留	岩浆巨人7DE060、7DDAF0、7DE3F0及838E80，分别使用本体能力表
+247	game/src/dungeon/battle/magma.rs	81	magma_armor	let low = match self.info.monster_index {	保留	岩浆巨人7DE060、7DDAF0、7DE3F0及838E80，分别使用本体能力表
+248	game/src/dungeon/battle/magma.rs	82	magma_armor	id if native_rtti::goliath(id) => Some(p.ints[6]),	保留	岩浆巨人7DE060、7DDAF0、7DE3F0及838E80，分别使用本体能力表
+249	game/src/dungeon/battle/magma.rs	83	magma_armor	id if native_rtti::titan(id) => Some(p.ints[0]),	保留	岩浆巨人7DE060、7DDAF0、7DE3F0及838E80，分别使用本体能力表
+250	game/src/dungeon/battle/magma.rs	113	advance_magma	match self.info.monster_index {	保留	岩浆巨人7DE060、7DDAF0、7DE3F0及838E80，分别使用本体能力表
+251	game/src/dungeon/battle/magma.rs	114	advance_magma	id if native_rtti::atlas(id) && controller	保留	岩浆巨人7DE060、7DDAF0、7DE3F0及838E80，分别使用本体能力表
+252	game/src/dungeon/battle/magma.rs	125	advance_magma	id if native_rtti::goliath(id) && controller => {	保留	岩浆巨人7DE060、7DDAF0、7DE3F0及838E80，分别使用本体能力表
+253	game/src/dungeon/battle/magma.rs	153	advance_magma	id if native_rtti::hela(id) => {	保留	岩浆巨人7DE060、7DDAF0、7DE3F0及838E80，分别使用本体能力表
+254	game/src/dungeon/battle/magma.rs	189	magma_frames	let charge = if native_rtti::atlas(self.info.monster_index) {	保留	岩浆巨人7DE060、7DDAF0、7DE3F0及838E80，分别使用本体能力表
+255	game/src/dungeon/battle/magma.rs	213	magma_frames	.play(if native_rtti::goliath(self.info.monster_index) {	保留	岩浆巨人7DE060、7DDAF0、7DE3F0及838E80，分别使用本体能力表
+256	game/src/dungeon/battle/magma.rs	242	magma_frames	if native_rtti::atlas(self.info.monster_index)	保留	岩浆巨人7DE060、7DDAF0、7DE3F0及838E80，分别使用本体能力表
+257	game/src/dungeon/battle/magma.rs	258	magma_frames	if native_rtti::atlas(self.info.monster_index)	保留	岩浆巨人7DE060、7DDAF0、7DE3F0及838E80，分别使用本体能力表
+258	game/src/dungeon/battle/magma.rs	280	magma_contact	if !native_rtti::hela(self.info.monster_index)	保留	岩浆巨人7DE060、7DDAF0、7DE3F0及838E80，分别使用本体能力表
+259	game/src/dungeon/battle/magma.rs	367	projectiles	if id != 50034 || slot > 1 {	保留	50034的7E61D0油液路径，不套用巨人霸体
+260	game/src/dungeon/battle/mistylime.rs	10	load	match index {1060=>Some(Self::CNMistylime),1061=>Some(Self::CNAzuriness),_=>None}	保留	872C50、872DB0魅魔1060和1061
+261	game/src/dungeon/battle/monster_equipment.rs	6	paths	match index {	保留	工厂装备表按MOB索引取原生装备，与[etc motion]分开
+262	game/src/dungeon/battle/monster_flower.rs	24	load	if !matches!(id, 903 | 905 | 55025) {	保留	7BC640花类变身及目标类型
+263	game/src/dungeon/battle/monster_flower.rs	219	receive_flower_gas	if p.index != 48021 {	保留	7BC640花类变身及目标类型
+264	game/src/dungeon/battle/mp.rs	91	refresh_target_regeneration	if super::cosmofiend::Kind::from_index(self.info.monster_index).is_some() {	保留	7C4733至7C47F3和86F590、86FC70对应1050至1053及61425至61428的工厂参数
+265	game/src/dungeon/battle/naias.rs	14	load	if !native_rtti::naias(id.into()) {	保留	824410、824350冰波和反击，60006用30380，其他波为30094
+266	game/src/dungeon/battle/naias.rs	17	load	let wave = if id == 60006 { 30380 } else { 30094 };	保留	824410、824350冰波和反击，60006用30380，其他波为30094
+267	game/src/dungeon/battle/naias.rs	18	load	let gas = if native_rtti::naias_counter(id.into()) {	保留	824410、824350冰波和反击，60006用30380，其他波为30094
+268	game/src/dungeon/battle/naias.rs	60	advance_naias	|| !matches!(self.state,State::Attack(i) if self.data.skills[i].index==1)	保留	824410、824350冰波和反击，60006用30380，其他波为30094
+269	game/src/dungeon/battle/naias.rs	141	receive_naias	let wave = p.index != 48023;	保留	824410、824350冰波和反击，60006用30380，其他波为30094
+270	game/src/dungeon/battle/naias.rs	147	receive_naias	|| !matches!(m.state,State::Attack(k) if m.data.skills[k].index==1)	保留	824410、824350冰波和反击，60006用30380，其他波为30094
+271	game/src/dungeon/battle/native_appendages.rs	27	load	let (radius, change) = match id {	保留	7C4733至7C47F3和86F590、86FC70对应1050至1053及61425至61428的工厂参数
+272	game/src/dungeon/battle/native_contact.rs	398	ground_contact	self.info.monster_index == 50091 && p.contact_remaining[2..] == [100; 3]	保留	7E1FC0增援50091的原槽0和接收校验
+273	game/src/dungeon/battle/native_contact.rs	406	accepts_ground_contact	&& matches!(self.state,State::Attack(i) if self.data.skills[i].index==0)	保留	7E1FC0增援50091的原槽0和接收校验
+274	game/src/dungeon/battle/overgrowth.rs	40	load	if !matches!(id,1052|61427) {return Ok(None)}	保留	7C4733至7C47F3和86F590、86FC70对应1050至1053及61425至61428的工厂参数
+275	game/src/dungeon/battle/overgrowth.rs	179	receive_native_temporary	if p.index!=48037 {return Ok(None)}	异类	48037、30521、30522为接收物件及其位置条件
+276	game/src/dungeon/battle/overgrowth.rs	201	receive_overgrowth_object	if p.index==30522 {if i32::from(p.position[2])!=i32::from(p.position[1])+120 {return Ok(Some(false))}}	异类	48037、30521、30522为接收物件及其位置条件
+277	game/src/dungeon/battle/overgrowth.rs	224	receive_overgrowth_moving	let projectile=if p.index==30521 {	异类	48037、30521、30522为接收物件及其位置条件
+278	game/src/dungeon/battle/peer.rs	846	receive_object	&& p.state == 17 && (m.data.attack_motion.can_bite() || m.info.monster_index == 17)	保留	8432D0、843324、838480、85C132、82FF50咬合原槽与状态17、18
+279	game/src/dungeon/battle/peer.rs	879	receive_hit	&& let Some(leg) = self.monsters.iter_mut().filter(|m|m.info.monster_index==3002)	异类	30028是罗特斯触手OBJ，接收和更新使用同一类型
+280	game/src/dungeon/battle/peer.rs	881	receive_hit	.find(|o|!o.dead && o.definition.index==30028 && o.peer_id==Some(packet.attacker))	异类	30028是罗特斯触手OBJ，接收和更新使用同一类型
+281	game/src/dungeon/battle/provocation_doll.rs	24	load	if index!=60010 {return Ok(None)}	保留	60010草人目标与攻击来源
+282	game/src/dungeon/battle/reaction/constructor.rs	6	frames	Some(match index {	保留	7C22C0派生构造写浮空、反弹和倒地阶段帧，见reaction/constructor.rs
+283	game/src/dungeon/battle/reaction.rs	43	parameters	let frames = match constructor::frames(info.monster_index) {	保留	7C22C0派生构造写浮空、反弹和倒地阶段帧，见reaction/constructor.rs
+284	game/src/dungeon/battle/salvo.rs	38	projectiles	let group: Option<(u32, &str, &[&str], [i32; 3], usize)> = match (id, slot) {	保留	81BF50、7EF070、7DA295、7FF841原生投射物创建与动作帧
+285	game/src/dungeon/battle/salvo.rs	42	projectiles	"(_, 2) if native_rtti::atlas(id) => Some((30110,""monster/magma/particle/"",&[""throwweb""],[65,0,50],4)),"	保留	81BF50、7EF070、7DA295、7FF841原生投射物创建与动作帧
+286	game/src/dungeon/battle/salvo.rs	43	projectiles	(_, 0) if native_rtti::araclotho(id) => Some((	保留	81BF50、7EF070、7DA295、7FF841原生投射物创建与动作帧
+287	game/src/dungeon/battle/salvo.rs	50	projectiles	(_, 1) if native_rtti::araclotho(id) => Some((	保留	81BF50、7EF070、7DA295、7FF841原生投射物创建与动作帧
+288	game/src/dungeon/battle/salvo.rs	86	projectiles	match (id, slot) {	保留	81BF50、7EF070、7DA295、7FF841原生投射物创建与动作帧
+289	game/src/dungeon/battle/salvo.rs	112	projectiles	(_, 2) if native_rtti::evil_eye(id) => {	保留	81BF50、7EF070、7DA295、7FF841原生投射物创建与动作帧
+290	game/src/dungeon/battle/salvo.rs	154	stationary	if native_rtti::evil_eye(id) {	保留	81BF50、7EF070、7DA295、7FF841原生投射物创建与动作帧
+291	game/src/dungeon/battle/salvo.rs	159	stationary	if id == 17 {	保留	81BF50、7EF070、7DA295、7FF841原生投射物创建与动作帧
+292	game/src/dungeon/battle/salvo.rs	162	stationary	if matches!(id, 17 | 1006 | 50073..=50076) {	保留	81BF50、7EF070、7DA295、7FF841原生投射物创建与动作帧
+293	game/src/dungeon/battle/salvo.rs	165	stationary	for &index in match id {	保留	81BF50、7EF070、7DA295、7FF841原生投射物创建与动作帧
+294	game/src/dungeon/battle/salvo.rs	168	stationary	_ if native_rtti::titan(id) => &[48043u16][..],	保留	81BF50、7EF070、7DA295、7FF841原生投射物创建与动作帧
+295	game/src/dungeon/battle/salvo.rs	169	stationary	_ if native_rtti::hela(id) => &[30320u16][..],	保留	81BF50、7EF070、7DA295、7FF841原生投射物创建与动作帧
+296	game/src/dungeon/battle/salvo.rs	188	placement	if index == 30305 {	保留	81BF50、7EF070、7DA295、7FF841原生投射物创建与动作帧
+297	game/src/dungeon/battle/salvo.rs	206	retains_salvo	previous == self.state && self.info.monster_index == 50062	保留	85087B瞄准与发射分开，50062原槽1和2
+298	game/src/dungeon/battle/salvo.rs	207	retains_salvo	&& matches!(previous, State::Attack(i) if self.data.skills[i].index == 2)	保留	85087B瞄准与发射分开，50062原槽1和2
+299	game/src/dungeon/battle/salvo.rs	244	eye_laser	native_rtti::evil_eye(self.info.monster_index)	保留	地雷和邪眼物件分别按60D664、7FF7C0取创建参数
+300	game/src/dungeon/battle/salvo.rs	245	eye_laser	&& matches!(self.state,State::Attack(i) if self.data.skills[i].index==1)	保留	地雷和邪眼物件分别按60D664、7FF7C0取创建参数
+301	game/src/dungeon/battle/salvo.rs	299	eye_frame	if index == 48029 {	保留	地雷和邪眼物件分别按60D664、7FF7C0取创建参数
+302	game/src/dungeon/battle/salvo.rs	362	receive_followup	if p.index == 30391 && p.owner == Some(master) && p.direction.horizontal() {	保留	地雷和邪眼物件分别按60D664、7FF7C0取创建参数
+303	game/src/dungeon/battle/salvo.rs	429	followup_direction	match index {	保留	地雷和邪眼物件分别按60D664、7FF7C0取创建参数
+304	game/src/dungeon/battle/salvo.rs	455	derived_frame	let id = self.info.monster_index;	保留	8398F0、839A10冰针及7DE6A8泰坦投掷参数
+305	game/src/dungeon/battle/salvo.rs	466	derived_frame	match (id, slot) {	保留	8398F0、839A10冰针及7DE6A8泰坦投掷参数
+306	game/src/dungeon/battle/salvo.rs	467	derived_frame	(_, 1) if native_rtti::keraha(id) && n < 4 && frame == 3 + n * 2 => {	保留	8398F0、839A10冰针及7DE6A8泰坦投掷参数
+307	game/src/dungeon/battle/salvo.rs	473	derived_frame	(_, 2) if native_rtti::keraha(id) && n == 0 => {	保留	8398F0、839A10冰针及7DE6A8泰坦投掷参数
+308	game/src/dungeon/battle/salvo.rs	503	derived_frame	if id == 3002 && (12..=15).contains(&slot) && frame == 3 && n == 0 {	保留	820410罗特斯原槽12至15转派生提交入口
+309	game/src/dungeon/battle/salvo.rs	506	derived_frame	let (index, level, count) = match (id, slot) {	保留	8398F0、839A10冰针及7DE6A8泰坦投掷参数
+310	game/src/dungeon/battle/salvo.rs	507	derived_frame	(_, 2) if native_rtti::titan(self.info.monster_index) && n == 0 && frame == 11 => (48043, 0, 1),	保留	8398F0、839A10冰针及7DE6A8泰坦投掷参数
+311	game/src/dungeon/battle/salvo.rs	517	derived_frame	let pos = match (id, slot) {	保留	8398F0、839A10冰针及7DE6A8泰坦投掷参数
+312	game/src/dungeon/battle/salvo.rs	548	effects	if id == 15 {	保留	845D1F及7DAD65投掷原槽、骷髅抛骨
+313	game/src/dungeon/battle/salvo.rs	560	effects	if let Some(name) = match id {	保留	845D1F及7DAD65投掷原槽、骷髅抛骨
+314	game/src/dungeon/battle/salvo.rs	591	derived_effects	if self.info.monster_index != 15 {	保留	845D1F及7DAD65投掷原槽、骷髅抛骨
+315	game/src/dungeon/battle/salvo.rs	605	derived_effects	(self.info.monster_index, slot),	保留	845D1F及7DAD65投掷原槽、骷髅抛骨
+316	game/src/dungeon/battle/salvo.rs	657	resolve_disenchant	if !native_rtti::soul_eter(source.info.monster_index)	保留	8287F0、827F00、827D10驱散与吞噬，槽3攻击霸体
+317	game/src/dungeon/battle/seal_stone.rs	13	load	if id != 50097 {	保留	87DACA、87DDC3至87DDD8封印石召唤精灵600至603
+318	game/src/dungeon/battle/seal_stone.rs	29	spirit	native_rtti::spirit(index)	保留	87DACA、87DDC3至87DDD8封印石召唤精灵600至603
+319	game/src/dungeon/battle/seal_stone.rs	46	advance_seal	.filter(|m| !m.acknowledged && spirit(m.info.monster_index) && m.team() == self.team())	保留	87DACA、87DDC3至87DDD8封印石召唤精灵600至603
+320	game/src/dungeon/battle/succubus.rs	20	load	if index != 1061 {	保留	872C50、872DB0魅魔1060和1061
+321	game/src/dungeon/battle/succubus.rs	36	enter_azuriness	&& matches!(self.state,State::Attack(i) if self.data.skills[i].index==0)	保留	872C50、872DB0魅魔1060和1061
+322	game/src/dungeon/battle/succubus.rs	55	advance_azuriness	|| !matches!(self.state,State::Attack(i) if self.data.skills[i].index==0)	保留	872C50、872DB0魅魔1060和1061
+323	game/src/dungeon/battle/succubus.rs	133	receive_azuriness	if p.index != 30516 {	保留	872C50、872DB0魅魔1060和1061
+324	game/src/dungeon/battle/summon.rs	94	prepare_normal_team	if matches!(self.info.monster_index,1069|1098) {	保留	87A0AF和7E1240分别设置1069、1098所属队伍
+325	game/src/dungeon/battle/summon.rs	618	create_summons	monster_index: row.index,	传递	召唤来源、目标和当前模板编号传入创建函数
+326	game/src/dungeon/battle/summon.rs	628	create_summons	let key = (info.monster_index, info.monster_level, level);	传递	召唤来源、目标和当前模板编号传入创建函数
+327	game/src/dungeon/battle/summon.rs	672	create_summons	if crate::passive_object::native_rtti::ador2(m.info.monster_index.into()) {	保留	CNAdor2 7BBB40，原槽0和40008、23001对象须对应
+328	game/src/dungeon/battle/summon.rs	922	throw_at	let template=self.info.monster_index;	传递	召唤来源、目标和当前模板编号传入创建函数
+329	game/src/dungeon/battle/summon.rs	930	throw_at	let eye = native_rtti::hollow_eye(self.info.monster_index) && self.data.skills[i].index == 2;	保留	83832C、838C27空眼的原槽2与特殊能力表
+330	game/src/dungeon/battle/summon.rs	935	throw_at	if zealot::believer(self.info.monster_index) && matches!(self.data.skills[i].index, 1 | 2) {	保留	832DF0信徒原槽1、2
+331	game/src/dungeon/battle/summon.rs	939	throw_at	if matches!(self.info.monster_index, 50009 | 56414)	保留	车辆投射物30041、30042、30014与方向表，见8315F0、833770
+332	game/src/dungeon/battle/summon.rs	946	throw_at	let missile = native_rtti::araclotho(template) && slot == 1;	保留	7FF841、7DE060、85087B、81D430等原槽与发射帧、偏移及召唤条件
+333	game/src/dungeon/battle/summon.rs	950	throw_at	} else if native_rtti::atlas(template) && slot == 2{self.data.magma.as_ref().unwrap().ints[1]} else if (template,slot)==(50034,0){self.data.magma.as_ref().unwrap().ints[0]} else { 0 };	保留	7FF841、7DE060、85087B、81D430等原槽与发射帧、偏移及召唤条件
+334	game/src/dungeon/battle/summon.rs	959	throw_at	if self.info.monster_index == 50062 {	保留	85087B瞄准与发射分开，50062原槽1和2
+335	game/src/dungeon/battle/summon.rs	986	throw_at	if template==50004 && slot==3 {	保留	847AFB、84831C投石，50004在7B5925派生分支使用30076，其他30075
+336	game/src/dungeon/battle/summon.rs	998	throw_at	if matches!((template,slot),(50062,1)|(202,2|3)) && frame != t.after_frame + 1 {	保留	7FF841、7DE060、85087B、81D430等原槽与发射帧、偏移及召唤条件
+337	game/src/dungeon/battle/summon.rs	1007	throw_at	let x = if eye && self.right { 40 } else if template==202 && self.right {80} else { x };	保留	7FF841、7DE060、85087B、81D430等原槽与发射帧、偏移及召唤条件
+338	game/src/dungeon/battle/summon.rs	1177	permits_monster_summon	if native_rtti::goliath(self.info.monster_index) || native_rtti::dingo(self.info.monster_index) || matches!(self.info.monster_index, 711 | 50068 | 50091 | 1010) {	保留	7FF841、7DE060、85087B、81D430等原槽与发射帧、偏移及召唤条件
+339	game/src/dungeon/battle/targeting.rs	83	selection	&& crate::passive_object::native_rtti::ai_monster(m.info.monster_index.into())),	保留	CNAIMonster选敌入口50EAE0，类别25独立于好战性
+340	game/src/dungeon/battle/targeting.rs	175	targeting_condition	if ghoul_goliath::Class::load(self.info.monster_index) == Some(ghoul_goliath::Class::CNIncompleteGoliath) {	已修正	选敌条件按+6E4实际覆盖，7DC0A0、7DC220与5F0CD0分开
+341	game/src/dungeon/battle/thrown.rs	252	receive_thrown	if h.index == 30250 {	异类	OBJ 30250、48012的投掷命中
+342	game/src/dungeon/battle/thrown.rs	278	receive_thrown	} else if h.index == 48012 {	异类	OBJ 30250、48012的投掷命中
+343	game/src/dungeon/battle/underfoot.rs	19	load	if id != 1081 {	保留	7DB380、7EA7D0原生治疗、装备与增援条件，见underfoot.md
+344	game/src/dungeon/battle/underfoot.rs	194	advance_underfoot	if self.info.monster_index == 50096	保留	7DB380、7EA7D0原生治疗、装备与增援条件，见underfoot.md
+345	game/src/dungeon/battle/underfoot.rs	196	advance_underfoot	&& matches!(self.state,State::Attack(i) if self.data.skills[i].index==3)	保留	7DB380、7EA7D0原生治疗、装备与增援条件，见underfoot.md
+346	game/src/dungeon/battle/underfoot.rs	200	advance_underfoot	if self.info.monster_index == 1094 && party.controller {	保留	7DB380、7EA7D0原生治疗、装备与增援条件，见underfoot.md
+347	game/src/dungeon/battle/underfoot.rs	206	advance_underfoot	if native_rtti::soul_eter(self.info.monster_index) && self.state_packet().state == 0 && party.controller {	保留	8287F0、827F00、827D10驱散与吞噬，槽3攻击霸体
+348	game/src/dungeon/battle/underfoot.rs	247	underfoot_mode	|| native_rtti::soul_eter(self.info.monster_index)	已修正	+60C按7E1120、7E1240、824F40、825200、7D78F0及派生入口分派，补55013及同类
+349	game/src/dungeon/battle/underfoot.rs	248	underfoot_mode	|| native_rtti::dingo(self.info.monster_index)	已修正	+60C按7E1120、7E1240、824F40、825200、7D78F0及派生入口分派，补55013及同类
+350	game/src/dungeon/battle/underfoot.rs	251	underfoot_mode	self.info.monster_index,	已修正	+60C按7E1120、7E1240、824F40、825200、7D78F0及派生入口分派，补55013及同类
+351	game/src/dungeon/battle/underfoot.rs	292	object_goal_state	match self.info.monster_index {	保留	7DB380、7EA7D0原生治疗、装备与增援条件，见underfoot.md
+352	game/src/dungeon/battle/underfoot.rs	300	goal_candidates	let (index, scene) = if self.info.monster_index == 1094 {	保留	7DB380、7EA7D0原生治疗、装备与增援条件，见underfoot.md
+353	game/src/dungeon/battle/underfoot.rs	369	advance_underfoot_ai	let id = self.info.monster_index;	保留	7DB380、7EA7D0原生治疗、装备与增援条件，见underfoot.md
+354	game/src/dungeon/battle/underfoot.rs	371	advance_underfoot_ai	let ranged = matches!(id, 1095 | 1098);	已修正	+60C按7E1120、7E1240、824F40、825200、7D78F0及派生入口分派，补55013及同类
+355	game/src/dungeon/battle/underfoot.rs	379	advance_underfoot_ai	let next = match (id, mode, has) {	已修正	7D7CC0在7D78F0后再查新模式，7D7E50、7D7F20接入50074的防御状态19与ETC原槽2
+356	game/src/dungeon/battle/underfoot.rs	412	advance_underfoot_ai	&& (id == 50096 && (self.hp as f32) < self.max_hp() as f32 * 0.5	保留	7DB380、7EA7D0原生治疗、装备与增援条件，见underfoot.md
+357	game/src/dungeon/battle/underfoot.rs	413	advance_underfoot_ai	|| id == 1094 && self.removed_equipment.contains(&9))	保留	7DB380、7EA7D0原生治疗、装备与增援条件，见underfoot.md
+358	game/src/dungeon/battle/underfoot.rs	416	advance_underfoot_ai	let found = if id == 1094 {	保留	7DB380、7EA7D0原生治疗、装备与增援条件，见underfoot.md
+359	game/src/dungeon/battle/underfoot.rs	460	native_circle_child	match self.info.monster_index {	保留	7E1989丁戈召唤和校验，1095与55013按原召唤入口区分
+360	game/src/dungeon/battle/underfoot.rs	462	native_circle_child	id if native_rtti::dingo(id) => Some((1095, basis.try_into().ok()?)),	保留	7E1989丁戈召唤和校验，1095与55013按原召唤入口区分
+361	game/src/dungeon/battle/underfoot.rs	470	knight_child	match self.info.monster_index {	保留	7E1989丁戈召唤和校验，1095与55013按原召唤入口区分
+362	game/src/dungeon/battle/underfoot.rs	494	permits_underfoot_summon	} else if native_rtti::goliath(self.info.monster_index) && let Some(m) = &self.data.magma {	保留	7E1989丁戈召唤和校验，1095与55013按原召唤入口区分
+363	game/src/dungeon/battle/underfoot.rs	546	dingo_guarding	native_rtti::dingo(self.info.monster_index) && self.state == State::Custom(0)	保留	7E1989丁戈召唤和校验，1095与55013按原召唤入口区分
+364	game/src/dungeon/battle/underfoot.rs	568	enter_entrance_pair	if self.info.monster_index == 50091 {	保留	7E1989丁戈召唤和校验，1095与55013按原召唤入口区分
+365	game/src/dungeon/battle/underfoot.rs	571	enter_entrance_pair	if native_rtti::dingo(self.info.monster_index)	保留	7E1989丁戈召唤和校验，1095与55013按原召唤入口区分
+366	game/src/dungeon/battle/underfoot.rs	589	enter_entrance_pair	match (self.info.monster_index, self.data.skills[i].index) {	保留	7E1989丁戈召唤和校验，1095与55013按原召唤入口区分
+367	game/src/dungeon/battle/underfoot.rs	590	enter_entrance_pair	"(id, 0 | 1) if native_rtti::dingo(id) => self.native.sounds.extend([""DINGO_ATK"", ""DINGO_SWORD""]),"	保留	7E1989丁戈召唤和校验，1095与55013按原召唤入口区分
+368	game/src/dungeon/battle/underfoot.rs	591	enter_entrance_pair	"(id, 2) if native_rtti::dingo(id) => self.native.sounds.push(""DINGO_ATK_SHIELD""),"	保留	7E1989丁戈召唤和校验，1095与55013按原召唤入口区分
+369	game/src/dungeon/battle/underfoot.rs	613	advance_entrance_pair	let id = self.info.monster_index;	保留	7E1989丁戈召唤和校验，1095与55013按原召唤入口区分
+370	game/src/dungeon/battle/underfoot.rs	623	advance_entrance_pair	&& (m.info.monster_index == index	保留	7E1989丁戈召唤和校验，1095与55013按原召唤入口区分
+371	game/src/dungeon/battle/underfoot.rs	624	advance_entrance_pair	|| index == 1095 && m.info.monster_index == 55013)	保留	7E1989丁戈召唤和校验，1095与55013按原召唤入口区分
+372	game/src/dungeon/battle/underfoot.rs	638	advance_entrance_pair	if id == 50091	保留	7E1989丁戈召唤和校验，1095与55013按原召唤入口区分
+373	game/src/dungeon/battle/underfoot.rs	639	advance_entrance_pair	&& matches!(self.state,State::Attack(i) if self.data.skills[i].index==0)	保留	7E1989丁戈召唤和校验，1095与55013按原召唤入口区分
+374	game/src/dungeon/battle/underfoot.rs	656	advance_entrance_pair	|| !native_rtti::dingo(id)	保留	7E1989丁戈召唤和校验，1095与55013按原召唤入口区分
+375	game/src/dungeon/battle/underfoot.rs	755	hit_flower	if self.info.monster_index == 50096 {	保留	7E1989丁戈召唤和校验，1095与55013按原召唤入口区分
+376	game/src/dungeon/battle/vapor.rs	34	load	if !matches!(id, 1051 | 61426) {	保留	7C4733至7C47F3和86F590、86FC70对应1050至1053及61425至61428的工厂参数
+377	game/src/dungeon/battle/vapor.rs	334	receive_vapor_bubble	if p.index != 30513 {	异类	30513为水效果OBJ
+378	game/src/dungeon/battle/vehicle.rs	30	load	destroy: load(match id {	保留	8315F0、833770载具派生攻击及专用破坏、受损、火焰层
+379	game/src/dungeon/battle/vehicle.rs	36	load	"damage: (id == 271).then(|| load(""batidamage"")).transpose()?,"	保留	8315F0、833770载具派生攻击及专用破坏、受损、火焰层
+380	game/src/dungeon/battle/vehicle.rs	37	load	"flame: (id == 272).then(|| load(""flamethrower"")).transpose()?,"	保留	8315F0、833770载具派生攻击及专用破坏、受损、火焰层
+381	game/src/dungeon/battle/vehicle.rs	38	load	muzzle: if matches!(id, 270 | 272 | 41005 | 42004) {	保留	8315F0、833770载具派生攻击及专用破坏、受损、火焰层
+382	game/src/dungeon/battle/vehicle.rs	49	vehicle	matches!(id, 270..=273 | 41005 | 42004)	保留	8315F0、833770载具派生攻击及专用破坏、受损、火焰层
+383	game/src/dungeon/battle/vehicle.rs	58	laser_objects	if id == 273 {	保留	8315F0、833770载具派生攻击及专用破坏、受损、火焰层
+384	game/src/dungeon/battle/vehicle.rs	73	projectiles	let (index, path, offset, after_frame) = match (id, i) {	保留	8315F0、833770载具派生攻击及专用破坏、受损、火焰层
+385	game/src/dungeon/battle/vehicle.rs	85	projectiles	match id {	保留	车辆投射物30041、30042、30014与方向表，见8315F0、833770
+386	game/src/dungeon/battle/vehicle.rs	96	projectiles	let directions: &[i16] = if matches!(id, 50009 | 56414) {	保留	车辆投射物30041、30042、30014与方向表，见8315F0、833770
+387	game/src/dungeon/battle/vehicle.rs	203	condition_chance	(self.info.monster_index, slot),	已修正	移除载具按编号乘三，831B70等回调按变化列修改实例概率
+388	game/src/dungeon/battle/vehicle.rs	264	vehicle_state	let (tag, offset) = match (self.info.monster_index, self.data.skills[i].index) {	保留	7FF841、850730、7D9A00发射者、原槽及物件包校验
+389	game/src/dungeon/battle/vehicle.rs	370	native_frames	State::Attack(i) => match (self.info.monster_index, self.data.skills[i].index) {	保留	7FF841、850730、7D9A00发射者、原槽及物件包校验
+390	game/src/dungeon/battle/vehicle.rs	552	publish_stationary	if def.index == 48043 {	保留	7FF841、850730、7D9A00发射者、原槽及物件包校验
+391	game/src/dungeon/battle/vehicle.rs	646	receive_native_throw	|| if p.index == 30200 {	保留	7FF841、850730、7D9A00发射者、原槽及物件包校验
+392	game/src/dungeon/battle/vehicle.rs	666	receive_native_throw	if p.index==30540 && (m.removed_equipment.contains(&9) || p.motion.right!=m.right) {return Ok(false);}	保留	7FF841、850730、7D9A00发射者、原槽及物件包校验
+393	game/src/dungeon/battle/vehicle.rs	667	receive_native_throw	if p.index==30110 && m.data.magma.as_ref().is_none_or(|v|v.ints[1]!=p.parameter){return Ok(false);}	保留	7FF841、850730、7D9A00发射者、原槽及物件包校验
+394	game/src/dungeon/battle/vehicle.rs	668	receive_native_throw	if p.index==30321 && m.data.magma.as_ref().is_none_or(|v|v.ints[0]!=p.parameter){return Ok(false);}	保留	7FF841、850730、7D9A00发射者、原槽及物件包校验
+395	game/src/dungeon/battle/vehicle.rs	672	receive_native_throw	let aimed = (m.info.monster_index, skill.index) == (50062, 2)	保留	7FF841、850730、7D9A00发射者、原槽及物件包校验
+396	game/src/dungeon/battle/vehicle.rs	673	receive_native_throw	|| (m.info.monster_index, skill.index) == (50004, 3) && p.motion.right;	保留	7FF841、850730、7D9A00发射者、原槽及物件包校验
+397	game/src/dungeon/battle/vehicle.rs	698	receive_native_throw	let dx = if m.info.monster_index == 202 && p.motion.right {	保留	7FF841、850730、7D9A00发射者、原槽及物件包校验
+398	game/src/dungeon/battle/vehicle.rs	720	receive_native_throw	if m.info.monster_index == 50062 && skill.index == 0 {	保留	7FF841、850730、7D9A00发射者、原槽及物件包校验
+399	game/src/dungeon/battle/vehicle.rs	740	receive_native_throw	if p.index==30540 {m.remove_equipment(&[9]);}	保留	7FF841、850730、7D9A00发射者、原槽及物件包校验
+400	game/src/dungeon/battle/vehicle.rs	776	receive_laser	if m.info.monster_index != 273 && !native_rtti::evil_eye(m.info.monster_index) {	保留	7FF841、850730、7D9A00发射者、原槽及物件包校验
+401	game/src/dungeon/battle/vehicle.rs	780	receive_laser	let (limit, level) = match (m.info.monster_index, m.data.skills[i].index, p.index) {	保留	7FF841、850730、7D9A00发射者、原槽及物件包校验
+402	game/src/dungeon/battle/vehicle.rs	781	receive_laser	(id, 2, 48043) if native_rtti::titan(id) && pos == [x, y, z] => (1, 0),	保留	7FF841、850730、7D9A00发射者、原槽及物件包校验
+403	game/src/dungeon/battle/vehicle.rs	782	receive_laser	(id, _, 30320) if native_rtti::hela(id) && p.direction==m.right.into() => (1,0),	保留	7FF841、850730、7D9A00发射者、原槽及物件包校验
+404	game/src/dungeon/battle/vehicle.rs	816	receive_laser	if p.index == 48043 {	保留	7FF841、850730、7D9A00发射者、原槽及物件包校验
+405	game/src/dungeon/battle/vehicle.rs	837	receive_laser	if native_rtti::evil_eye(m.info.monster_index) {	保留	7FF841、850730、7D9A00发射者、原槽及物件包校验
+406	game/src/dungeon/battle/zealot.rs	17	ring_bell	|| !believer(m.info.monster_index)	保留	832DF0、8354C0，83562D至835642明确比较260、263、55008、264，未列60102
+407	game/src/dungeon/battle/zealot.rs	58	believer	matches!(id,260..=266|50009..=50012|55008|55024|60102|61433|61434|56414..=56417)	保留	832DF0、8354C0，83562D至835642明确比较260、263、55008、264，未列60102
+408	game/src/dungeon/battle/zealot.rs	169	ritual	let r = match (self.info.monster_index, state, args) {	保留	832DF0、8354C0，83562D至835642明确比较260、263、55008、264，未列60102
+409	game/src/dungeon/battle/zealot.rs	234	enter_native	if vehicle::vehicle(self.info.monster_index) {	保留	832DF0、8354C0，83562D至835642明确比较260、263、55008、264，未列60102
+410	game/src/dungeon/battle/zealot.rs	282	native_decision	let id = self.info.monster_index;	保留	832DF0、8354C0，83562D至835642明确比较260、263、55008、264，未列60102
+411	game/src/dungeon/battle/zealot.rs	290	native_decision	let ritual = match id {	保留	832DF0、8354C0，83562D至835642明确比较260、263、55008、264，未列60102
+412	game/src/dungeon/battle/zealot.rs	298	native_decision	.filter(|m| vehicle::vehicle(m.info.monster_index))	保留	832DF0、8354C0，83562D至835642明确比较260、263、55008、264，未列60102
+413	game/src/dungeon/battle/zealot.rs	327	native_decision	let pope = matches!(id, 262 | 266 | 61434);	保留	832DF0、8354C0，83562D至835642明确比较260、263、55008、264，未列60102
+414	game/src/dungeon/battle/zealot.rs	329	native_decision	.filter(|m| matches!(m.info.monster_index, 260 | 263 | 55008 | 264))	保留	832DF0、8354C0，83562D至835642明确比较260、263、55008、264，未列60102
+415	game/src/dungeon/battle/zealot.rs	358	native_decision	if matches!(id, 50012 | 56417) && self.data.skills[i].index == 3 {	保留	832DF0、8354C0，83562D至835642明确比较260、263、55008、264，未列60102
+416	game/src/dungeon/battle/zealot.rs	382	native_destination	let id = self.info.monster_index;	保留	832DF0、8354C0，83562D至835642明确比较260、263、55008、264，未列60102
+417	game/src/dungeon/battle/zealot.rs	411	start_repair	&& vehicle::vehicle(v.info.monster_index)	保留	832DF0、8354C0，83562D至835642明确比较260、263、55008、264，未列60102
+418	game/src/dungeon/battle/zealot.rs	521	resolve_zealots	if matches!(v.info.monster_index, 260 | 263 | 55008 | 264) {	保留	832DF0、8354C0，83562D至835642明确比较260、263、55008、264，未列60102
+419	game/src/dungeon/battle/zealot.rs	568	resolve_zealots	let value = match id {	保留	835350召唤分支按信徒召唤参数选择600至603的命令值
+420	game/src/dungeon/battle/zealot.rs	615	warning_in_bounds	State::Attack(i) if self.info.monster_index == 3002 => {	保留	81FD31罗特斯预警、30351与精神控制原槽16
+421	game/src/dungeon/battle/zealot.rs	622	warning_in_bounds	State::Attack(i) if native_rtti::keraha(self.info.monster_index) => {	保留	8398F0、839A10与7FF7C0的预警数量、原槽与接收验证
+422	game/src/dungeon/battle/zealot.rs	640	warning_template	if native_rtti::keraha(self.info.monster_index) {	保留	8398F0、839A10与7FF7C0的预警数量、原槽与接收验证
+423	game/src/dungeon/battle/zealot.rs	643	warning_template	if native_rtti::evil_eye(self.info.monster_index) {	保留	8398F0、839A10与7FF7C0的预警数量、原槽与接收验证
+424	game/src/dungeon/battle/zealot.rs	651	thunder	match self.info.monster_index {	保留	833990、833B30、835934雷击预警和20014施法结束
+425	game/src/dungeon/battle/zealot.rs	652	thunder	id if native_rtti::pope_thunder(id) => Some((30073, 3, 50)),	保留	833990、833B30、835934雷击预警和20014施法结束
+426	game/src/dungeon/battle/zealot.rs	653	thunder	id if native_rtti::light_thunder(id) => Some((30074, 10, 30)),	保留	833990、833B30、835934雷击预警和20014施法结束
+427	game/src/dungeon/battle/zealot.rs	670	thunder_warning	parameter: if index == 30059 { 3 } else { 1 },	保留	833990、833B30、835934雷击预警和20014施法结束
+428	game/src/dungeon/battle/zealot.rs	710	receive_monster_warning	&& (m.warning_template().is_some() || m.info.monster_index == 3002 || m.data.flower.is_some())	保留	833990、833B30、835934雷击预警和20014施法结束
+429	game/src/dungeon/battle/zealot.rs	720	receive_monster_warning	if data.index != 30351 || data.level != 0 || data.position[2] != 0	保留	81FD31罗特斯预警、30351与精神控制原槽16
+430	game/src/dungeon/battle/zealot.rs	754	receive_monster_warning	if m.info.monster_index == 3002 {	保留	81FD31罗特斯预警、30351与精神控制原槽16
+431	game/src/dungeon/battle/zealot.rs	782	receive_monster_warning	let count = match (m.info.monster_index, m.data.skills[i].index) {	保留	81FD31罗特斯预警、30351与精神控制原槽16
+432	game/src/dungeon/battle/zealot.rs	785	receive_monster_warning	(id, 1 | 2) if native_rtti::keraha(id) => 4,	保留	8398F0、839A10与7FF7C0的预警数量、原槽与接收验证
+433	game/src/dungeon/battle/zealot.rs	786	receive_monster_warning	(id, 3) if native_rtti::evil_eye(id) => 1,	保留	8398F0、839A10与7FF7C0的预警数量、原槽与接收验证
+434	game/src/dungeon/battle/zealot.rs	999	receive_tombstone	if p.index == 20014 {	保留	833990、833B30、835934雷击预警和20014施法结束
+435	game/src/dungeon/battle/zealot.rs	1162	receive_lotus_mind	if !matches!(self.state,State::Attack(i) if self.data.skills[i].index==16)	保留	81FD31罗特斯预警、30351与精神控制原槽16
+436	game/src/dungeon/battle.rs	660	load	let (path, mob) = Doc::load(pvf, paths, info.monster_index)?;	传递	模板、协议、召唤身份、击杀或掉落使用原编号，未分派怪物攻击
+437	game/src/dungeon/battle.rs	697	load	let motion_scale = match info.monster_index {	保留	844D04至844D3E动作缩放取原能力表
+438	game/src/dungeon/battle.rs	709	load	let constructed = monster_equipment::paths(info.monster_index).iter().copied();	保留	装备生成器按原构造器装配，非行为准入条件
+439	game/src/dungeon/battle.rs	895	load	let come_in = if native_rtti::ghoul_rise(info.monster_index) {	保留	7E8564、7E88C3食尸鬼起身，7E7300摩根的[int data]光环入口
+440	game/src/dungeon/battle.rs	897	load	let morgan = native_rtti::morgan(info.monster_index);	保留	7E8564、7E88C3食尸鬼起身，7E7300摩根的[int data]光环入口
+441	game/src/dungeon/battle.rs	908	load	let flower = monster_flower::Parameters::load(pvf, info.monster_index, &mob)?;	保留	7BC640原花类构造和变身
+442	game/src/dungeon/battle.rs	912	load	let id = info.monster_index;	传递	模板、协议、召唤身份、击杀或掉落使用原编号，未分派怪物攻击
+443	game/src/dungeon/battle.rs	942	load	rain: matches!(id, 50012 | 56417)	保留	降雨初值与+6E4技能开关分开，50012及56417
+444	game/src/dungeon/battle.rs	1028	load	"if native_rtti::dingo(id) {custom.insert(0,motion(""[etc motion]"",0)?.context(""missing Dingo defense"")?);}"	保留	丁戈和50091的[etc motion]、[int data]长度，50096治疗动作
+445	game/src/dungeon/battle.rs	1092	load	entrance_pair: if native_rtti::dingo(id) || id == 50091 {	保留	丁戈和50091的[etc motion]、[int data]长度，50096治疗动作
+446	game/src/dungeon/battle.rs	1094	load	"ensure!(values.len()==if native_rtti::dingo(id){3}else{2},""invalid entrance monster parameters"");"	保留	丁戈和50091的[etc motion]、[int data]长度，50096治疗动作
+447	game/src/dungeon/battle.rs	1097	load	heal: (id == 50096).then(||underfoot::Heal::load(pvf)).transpose()?,	保留	丁戈和50091的[etc motion]、[int data]长度，50096治疗动作
+448	game/src/dungeon/battle.rs	1124	load	"grabable: !native_rtti::ai_monster(id.into()) || optional(""[is grabable]"")?.unwrap_or(1) != 0,"	保留	CNAIMonster的[is grabable]及吊灯命中表，按工厂继承读入
+449	game/src/dungeon/battle.rs	1125	load	chandelier_hits: if native_rtti::ai_monster(id.into()) { mob.chandelier_hits()? } else { None },	保留	CNAIMonster的[is grabable]及吊灯命中表，按工厂继承读入
+450	game/src/dungeon/battle.rs	1246	load_with_equipment	if let std::collections::btree_map::Entry::Vacant(slot)=scripts.entry(m.monster_index){	传递	模板、协议、召唤身份、击杀或掉落使用原编号，未分派怪物攻击
+451	game/src/dungeon/battle.rs	1247	load_with_equipment	"let path=relative(""aicharacter/aicharacter.lst"",catalog.apc_paths.get(&u32::from(m.monster_index)).context(""unknown APC"")?)?;"	传递	模板、协议、召唤身份、击杀或掉落使用原编号，未分派怪物攻击
+452	game/src/dungeon/battle.rs	1250	load_with_equipment	let script = scripts[&m.monster_index].clone();	传递	模板、协议、召唤身份、击杀或掉落使用原编号，未分派怪物攻击
+453	game/src/dungeon/battle.rs	1268	load_with_equipment	m.list_index < 64 && row.index == i32::from(m.monster_index),	传递	模板、协议、召唤身份、击杀或掉落使用原编号，未分派怪物攻击
+454	game/src/dungeon/battle.rs	1273	load_with_equipment	".with_context(||format!(""APC {}"",m.monster_index))?;"	传递	模板、协议、召唤身份、击杀或掉落使用原编号，未分派怪物攻击
+455	game/src/dungeon/battle.rs	1292	load_with_equipment	&& crate::dungeon::event_monsters::declared(script, m.monster_index));	传递	模板、协议、召唤身份、击杀或掉落使用原编号，未分派怪物攻击
+456	game/src/dungeon/battle.rs	1298	load_with_equipment	"ensure!(row.index == i32::from(m.monster_index) || event, ""invalid spawn"");"	传递	模板、协议、召唤身份、击杀或掉落使用原编号，未分派怪物攻击
+457	game/src/dungeon/battle.rs	1307	load_with_equipment	let key = (m.monster_index, m.monster_level, m.monster_type, entrance, properties);	传递	模板、协议、召唤身份、击杀或掉落使用原编号，未分派怪物攻击
+458	game/src/dungeon/battle.rs	1739	spawn	body_height: data.body.initial_height(info.monster_index),	保留	7D5D30身体高度按原生模板初始化
+459	game/src/dungeon/battle.rs	1805	spawn	monster.objects.install_native_monster(monster.identity(),monster.info.monster_index.into(),monster.info.monster_type,true);	传递	模板、协议、召唤身份、击杀或掉落使用原编号，未分派怪物攻击
+460	game/src/dungeon/battle.rs	1827	shows_flying_monster_mark	&& !(native_rtti::spectress(self.info.monster_index) && self.camouflaged())	保留	7F9101幽灵伪装期间的显示判断
+461	game/src/dungeon/battle.rs	1873	instance_candidate	kind: Kind::Monster(self.info.monster_index.into()),	传递	模板、协议、召唤身份、击杀或掉落使用原编号，未分派怪物攻击
+462	game/src/dungeon/battle.rs	1923	other_armor	|| (native_rtti::soul_eter(self.info.monster_index)	保留	8287F0、827F00、827D10驱散与吞噬，槽3攻击霸体
+463	game/src/dungeon/battle.rs	1924	other_armor	&& matches!(self.state, State::Attack(i) if self.data.skills[i].index == 3))	保留	8287F0、827F00、827D10驱散与吞噬，槽3攻击霸体
+464	game/src/dungeon/battle.rs	2042	switch_at	let emerging = self.attack_motion.underground.is_some() && matches!(state,State::Attack(i) if self.data.skills[i].index==2);	保留	7DAC70出土、820410罗特斯及7FF7C0、852260等派生动作重置
+465	game/src/dungeon/battle.rs	2091	switch_at	if self.data.attack_motion.lotus.is_some() && matches!(state,State::Attack(i) if self.data.skills[i].index==16) {	保留	7DAC70出土、820410罗特斯及7FF7C0、852260等派生动作重置
+466	game/src/dungeon/battle.rs	2096	switch_at	if native_rtti::evil_eye(self.info.monster_index) || self.data.attack_motion.kinol.is_some() || native_rtti::keraha(self.info.monster_index) || matches!(self.info.monster_index, 3002|50073..=50076) {	保留	7DAC70出土、820410罗特斯及7FF7C0、852260等派生动作重置
+467	game/src/dungeon/battle.rs	3044	advance	&& self.info.monster_index == 272	保留	载具272原槽2火焰层随动作结束解除，见833770
+468	game/src/dungeon/battle.rs	3046	advance	&& self.data.skills[i].index == 2	保留	载具272原槽2火焰层随动作结束解除，见833770
+469	game/src/dungeon/battle.rs	3123	advance	if !o.dead && o.definition.index==30028 && let Some((attack,count))=o.leg_attack(player,map,now)? {	异类	30028是罗特斯触手OBJ，接收和更新使用同一类型
+470	game/src/dungeon/battle.rs	3178	advance	if o.definition.index==30028 {	异类	30028是罗特斯触手OBJ，接收和更新使用同一类型
+471	game/src/dungeon/battle.rs	3280	advance	if party.controller && self.info.monster_index==50062 && let State::Attack(i)=self.state	保留	85087B瞄准与发射分开，50062原槽1和2
+472	game/src/dungeon/battle.rs	3281	advance	&& self.data.skills[i].index==2 && self.native.aim.is_none() {	保留	85087B瞄准与发射分开，50062原槽1和2
+473	game/src/dungeon/battle.rs	3293	advance	if party.controller && native_rtti::evil_eye(self.info.monster_index) {	保留	7FF7C0、7FF841邪眼瞄准及原槽0发射
+474	game/src/dungeon/battle.rs	3475	advance	&& skill.index == 0	保留	7FF7C0、7FF841邪眼瞄准及原槽0发射
+475	game/src/dungeon/battle.rs	3694	advance	let arg = if index == 1 {	异类	原动作序号与状态参数，非怪物编号
+476	game/src/dungeon/battle.rs	3874	monster_rows	monster_index: row.index.try_into()?,	传递	模板、协议、召唤身份、击杀或掉落使用原编号，未分派怪物攻击
+477	game/src/dungeon/battle.rs	3892	monster_rows	monster_index:row.index.try_into()?,monster_level:*self.apc_levels.get(&row.index)	传递	模板、协议、召唤身份、击杀或掉落使用原编号，未分派怪物攻击
+478	game/src/dungeon/battle.rs	3906	advance_projectiles	self.objects.install_native_monster(self.identity(),self.info.monster_index.into(),self.info.monster_type,!self.acknowledged);	传递	模板、协议、召唤身份、击杀或掉落使用原编号，未分派怪物攻击
+479	game/src/dungeon/buildings.rs	91	bind	&& parameters[0]==i32::from(monster.monster_index) && parameters[1]==i32::from(monster.monster_level))),	传递	模板、协议、召唤身份、击杀或掉落使用原编号，未分派怪物攻击
+480	game/src/passive_object/sunken.rs	3	-	use native_rtti::Class;	保留	6BE570沉石对象检查父对象CNMasterDogri的RTTI
+481	game/src/passive_object/sunken.rs	28	expect_sunken_children	if native_rtti::sunken_rock(parent.index) != Some(Class::CNMasterDogri)	保留	6BE570沉石对象检查父对象CNMasterDogri的RTTI
+482	game/src/passive_object/sunken.rs	117	prepare_sunken	.and_then(|c| native_rtti::sunken_rock(c.index));	保留	6BE570沉石对象检查父对象CNMasterDogri的RTTI
+483	game/src/passive_object/sunken.rs	152	advance_sunken	&& native_rtti::sunken_rock(parent.index) == Some(Class::CNMasterDogri)	保留	6BE570沉石对象检查父对象CNMasterDogri的RTTI
+484	game/src/passive_object/sunken.rs	181	native_overlay	.is_some_and(|c| native_rtti::sunken_rock(c.index) == Some(Class::CNMasterDogri)))	保留	6BE570沉石对象检查父对象CNMasterDogri的RTTI
+485	game/src/passive_object.rs	970	fire_at_level	native_monster: Option<native_rtti::Creator>,	传递	模板、协议、召唤身份、击杀或掉落使用原编号，未分派怪物攻击
+486	game/src/passive_object.rs	2499	advance	native_monster: Option<native_rtti::Creator>,	传递	模板、协议、召唤身份、击杀或掉落使用原编号，未分派怪物攻击
+487	protocol/src/dungeon.rs	282	body	pub monster_index: u16,	传递	模板、协议、召唤身份、击杀或掉落使用原编号，未分派怪物攻击
+488	protocol/src/dungeon.rs	344	read	monster_index: r.u16()?,	传递	模板、协议、召唤身份、击杀或掉落使用原编号，未分派怪物攻击
+489	protocol/src/dungeon.rs	378	write	data.extend(m.monster_index.to_le_bytes());	传递	模板、协议、召唤身份、击杀或掉落使用原编号，未分派怪物攻击
+490	server/src/dungeon/play/event_monsters.rs	88	append_event_monsters	monster_index: row.monster,	传递	模板、协议、召唤身份、击杀或掉落使用原编号，未分派怪物攻击
+491	server/src/dungeon/play/hell.rs	130	append_waves	monster_index: id,	传递	模板、协议、召唤身份、击杀或掉落使用原编号，未分派怪物攻击
+492	server/src/dungeon/play.rs	196	promote	m.monster_type == 0 && !named_monster(m.monster_index) && map.hostile(m.list_index)	保留	501350查询目标和命名怪物分类，读取怪物编号及类型
+493	server/src/dungeon/play.rs	267	spawn	.map(|m| (m.monster_unique_id, m.monster_index)),	传递	模板、协议、召唤身份、击杀或掉落使用原编号，未分派怪物攻击
+494	server/src/dungeon/play.rs	1178	play_event	difficulty:entry.difficulty(),enemy:u32::from(monster.monster_index),	传递	模板、协议、召唤身份、击杀或掉落使用原编号，未分派怪物攻击
+495	server/src/dungeon/play.rs	1471	play_event	if !monster.is_apc(){*state.hunted.entry(monster.monster_index).or_default() += 1;}	传递	模板、协议、召唤身份、击杀或掉落使用原编号，未分派怪物攻击
+496	server/src/dungeon/rewards/buildings.rs	250	buildings	monster_index: (*id).try_into()?,	传递	模板、协议、召唤身份、击杀或掉落使用原编号，未分派怪物攻击
+497	server/src/dungeon/rewards.rs	258	experience	if !m.is_apc() && named_monster(m.monster_index) {	保留	501350查询目标和命名怪物分类，读取怪物编号及类型
+498	server/src/dungeon/rewards.rs	364	room_drops	.get(&u32::from(m.monster_index))	传递	模板、协议、召唤身份、击杀或掉落使用原编号，未分派怪物攻击
+499	server/src/dungeon/rewards.rs	370	room_drops	Doc::load(pvf, &self.mobs, m.monster_index)?	传递	模板、协议、召唤身份、击杀或掉落使用原编号，未分派怪物攻击

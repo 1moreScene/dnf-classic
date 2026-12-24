@@ -35,6 +35,6 @@
 
 ## 验证范围
 
-`tools/monster_act_objects.py` 从 9310 的 MAP 摆放回溯 MOB、ACT、OBJ、PTL、ANI、ATK，复用已挂载图集，只重打新增 IMG，并产生已备齐物件资源的 MOB 路径表。坐标、风力、附层和通道状态均不查询怪物编号。未收集的地图怪物保留原来的攻击槽和装载范围。
+`tools/monster_act_objects.py` 从地图与召唤来源回溯 MOB、ACT、OBJ、PTL、ANI、ATK，复用已挂载图集，只重打新增 IMG。装载和执行依据 PVF 声明。资源校验单独运行，参见[怪物 ACT 执行](monster-act-runtime.md)。
 
 `PYTHONPATH=tools:tests .venv/bin/python -m unittest test_scasa` 执行隔离的 x86 风向、位移、固定类别和工厂测试，逐项比较 IMG 正文、解码并校验脚本摘要。Rust 测试回放房间、两席报文、地面与空中判交和离屏像素。设置 DNF_SCASA_FRAMES 为已有空目录可保存第 0、8、20 槽的离屏画面。原版时钟、网络及目标虚函数在隔离测试中有替身，未运行原客户端做逐帧对照或真人组队验证。

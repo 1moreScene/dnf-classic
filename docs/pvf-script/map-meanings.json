@@ -3,8 +3,10 @@
   "[shadow type]": "地图阴影类型，未指定为普通黑影。[mirror] 在高档绘制倒影，[more darker] 使用全黑投影。见[角色投影](../../../resources/options.md#角色阴影和地面倒影)及[脚步选音](../../../resources/audio.md#城镇地下城和决斗场的脚步声)。",
   "[special passive object]": "依次读取 OBJ 编号、XYZ、内容数和各内容类型与五个参数。monster 用全表行号，item 只对含 item 的行计数，trap 按声明顺序选首个成功项。封印门的 hell party 内容按组号、权重、波次三列读取。",
   "[monster spawn pos]": "战场通知 91 的位置序号索引此表，按 XYZ 三列取生成点。",
-  "[monster]": "普通怪物摆放表。每行依次为编号、自动等级、等级、X、Y、Z、随机掉落、指定掉落、复制类型与怪物类型。CNAIMonster 的入场标记见[地图怪物入场](../../mob.md#地图怪物入场)。",
+  "[champion]": "本地图随机提升为精英的普通怪物摆放行数，区别于摆放行内部的精英类型和值列表。",
+  "[monster]": "普通怪物摆放表。每行依次为编号、自动等级、等级、X、Y、Z、随机掉落、指定掉落、复制类型与怪物类型。精英和超级精英的类型后跟属性数和属性字符串，空表按房间种子抽取。见[精英属性](../../../resources/monster-health.md#精英属性)。CNAIMonster 的入场标记见[地图怪物入场](../../mob.md#地图怪物入场)。",
   "[/monster]": "结束普通怪物摆放表。",
   "[monster condition]": "条件怪物摆放表。记录布局与普通怪物相同，行号在普通表之后。",
-  "[/monster condition]": "结束条件怪物摆放表。"
+  "[/monster condition]": "结束条件怪物摆放表。",
+  "[event monster position]": "8EF677 读取三整数位置列表；494E59、4954AB 对大于等于 100 的怪物行号取余一百后读取此表。参考服第一类事件目前使用普通行位置，见 noirpera.md。"
 }

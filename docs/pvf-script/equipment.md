@@ -43,7 +43,7 @@
 | [attach type]、[move wav] | 各一个反引号字符串。城镇装扮移动成功后播放移动声音，交易暂未接入。 |
 | [variation] | 两整数。`0x8DDAA4` 调用 `0x8E8420` 后按展开状态写入不同字段。常规层用于 ANI 图像模板，皮肤用于 CHR 主体。 |
 | [layer variation] | 有符号层号和目录。20,789 次带 `<include>` 和 LAY 路径，含展开动画。另 13 次是皮肤的 `pinkghosthand` 声明，无 include，单独保存，未恢复专用消费者。 |
-| [hide equipment] … [/hide equipment]、[hide layer] … [/hide layer] | 装备类型列表和整数层号列表。仅移除指定部位中匹配的层。 |
+| [hide equipment] … [/hide equipment]、[hide layer] … [/hide layer] | 装备类型列表和整数层号列表。4B43B0 的预览移除指定部位中匹配的层；活动对象 4C7E30 读取前十一穿戴槽的 [hide layer] ID 并按层号过滤，不以部位交集代替。 |
 | [clear avatar] | 一整数。等于 1 时使用同槽 look，未指定时使用职业默认外观。 |
 | [hide growtype avatar] … [/hide growtype avatar] | 穿戴时隐藏列表内转职编号对应的外观层，卸下后恢复。名称和技能不变。 |
 | [avatar type select] … [/avatar type select] | 每行五整数，随后按第五项读取插槽字符串。当前出现 A、B、C、D、S。`0x8DDF6C` 起有五次整数读取，读取前还有默认项构造。按显式行核验孔位类型和排列。未开孔允许全零。商城购买和价格处理暂缓。 |

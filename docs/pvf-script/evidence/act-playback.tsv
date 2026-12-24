@@ -1,0 +1,62 @@
+ACT	MOB直接引用	首条播放诊断	组号与诊断	分类	处理
+monster/act8/blackscalemoussambani/action/cooltimereset.act	-	20: unsupported ACT behavior [CHARACTER COOLTIME RESET]	behavior 0 20: unsupported ACT behavior [CHARACTER COOLTIME RESET]	原版未提交	读取整数，释放临时指令
+monster/act8/botticelli/action/turn.act	-	unsupported GET TARGET [LAST ATTACKSUCCESS]	trigger 0 unsupported GET TARGET [LAST ATTACKSUCCESS]	原档写法异常	保留非空检查，不重排或截取
+monster/act8/botticelli/action/turn2.act	-	unsupported GET TARGET [LAST ATTACKSUCCESS]	trigger 0 unsupported GET TARGET [LAST ATTACKSUCCESS]	原档写法异常	保留非空检查，不重排或截取
+monster/act8/botticelli/action/turn3.act	-	unsupported GET TARGET [LAST ATTACKSUCCESS]	trigger 0 unsupported GET TARGET [LAST ATTACKSUCCESS]	原档写法异常	保留非空检查，不重排或截取
+monster/act8/botticelli/action/turn4.act	-	unsupported GET TARGET [LAST ATTACKSUCCESS]	trigger 0 unsupported GET TARGET [LAST ATTACKSUCCESS]	原档写法异常	保留非空检查，不重排或截取
+monster/act8/chiefmong/action/attack_0.act	-	invalid action slot [MOVEBACK]	behavior 0 invalid action slot [MOVEBACK]	原档写法异常	保留前缀，终止本行为组
+monster/act8/chiefmong/action/change_stay.act	-	24: unsupported ACT behavior [CHANGE DIRECTION BY TARGET]	behavior 0 24: unsupported ACT behavior [CHANGE DIRECTION BY TARGET]	解析遗漏	帧投影与条件执行共用朝向指令
+monster/act8/chiefmong/action/nodamage.act	-	missing index end	trigger 2 missing index end / behavior 0 29: unsupported ACT behavior [CHANGE DIRECTION BY TARGET]	原档写法异常	消耗首个非整数，保留索引列表
+monster/act8/chiefmong/action/nodamage1.act	-	missing index end	trigger 0 missing index end / trigger 1 missing index end / trigger 2 missing index end / trigger 3 missing index end	原档写法异常	消耗首个非整数，保留索引列表
+monster/act8/chiefmong/action/nodamage2.act	-	missing index end	trigger 0 missing index end	原档写法异常	消耗首个非整数，保留索引列表
+monster/act8/chiefmong/action/nodamage3.act	-	missing index end	trigger 0 missing index end	原档写法异常	消耗首个非整数，保留索引列表
+monster/act8/chiefmongghost_2nd/action/attack2.act	-	invalid action slot [MOVEBACK]	behavior 0 invalid action slot [MOVEBACK]	原档写法异常	保留前缀，终止本行为组
+monster/act8/chiefmongghost_2nd/action/damage1.act	-	invalid action slot [MOVEBACK]	behavior 0 invalid action slot [MOVEBACK]	原档写法异常	保留前缀，终止本行为组
+monster/act8/chiefmongghost_2nd/action/damage2.act	-	invalid action slot [MOVEBACK]	behavior 0 invalid action slot [MOVEBACK]	原档写法异常	保留前缀，终止本行为组
+monster/act8/chiefmongghost_2nd/action/hide_end.act	-	invalid action slot [MOVEBACK]	behavior 0 invalid action slot [MOVEBACK]	原档写法异常	保留前缀，终止本行为组
+monster/act8/congcong/action/backdash.act	-	15: unsupported ACT action [PATTERN]	behavior 0 15: unsupported ACT action [PATTERN]	原档写法异常	保留前缀，终止本行为组
+monster/act8/ghost_flu/action/damage1.act	-	14: unsupported ACT behavior [CHANGE DIRECTION BY TARGET]	behavior 0 14: unsupported ACT behavior [CHANGE DIRECTION BY TARGET]	解析遗漏	帧投影与条件执行共用朝向指令
+monster/act8/ghost_flu/action/move.act	-	14: unsupported ACT behavior [CHANGE DIRECTION BY TARGET]	behavior 0 14: unsupported ACT behavior [CHANGE DIRECTION BY TARGET]	解析遗漏	帧投影与条件执行共用朝向指令
+monster/act8/zombie_marine/action/move.act	-	14: unsupported ACT behavior [CHANGE DIRECTION BY TARGET]	behavior 0 14: unsupported ACT behavior [CHANGE DIRECTION BY TARGET]	解析遗漏	帧投影与条件执行共用朝向指令
+monster/goblin/action_goblin/changeattackinfo.act	-	incomplete ACT instruction	trigger 0 incomplete ACT instruction	原档写法异常	缺选择器，终止本触发器
+monster/goblin/action_goblin/curseappendage.act	-	16: unsupported ACT behavior [CURSE APPENDAGE]	behavior 0 16: unsupported ACT behavior [CURSE APPENDAGE]	机制缺失	主光环、角色受体与同队怪物
+monster/goblin/action_goblin/teleport.act	-	incomplete ACT instruction	trigger 0 incomplete ACT instruction	原档写法异常	缺选择器，终止本触发器
+monster/newmonsters/aradman/grim_crazy/action/change_move.act	-	19: unsupported ACT behavior [CHANGE DIRECTION BY TARGET]	behavior 0 19: unsupported ACT behavior [CHANGE DIRECTION BY TARGET]	解析遗漏	帧投影与条件执行共用朝向指令
+monster/newmonsters/bantu/_buffalomalaga/action/move.act	56037/move action/0	14: unsupported ACT behavior [SET DAMAGE CHECK]	behavior 0 14: unsupported ACT behavior [SET DAMAGE CHECK]	解析遗漏	同一指令投影到原累计窗口
+monster/newmonsters/bwanga/action/move.act	61429/move action/0,61806/move action/0,61814/move action/0	14: unsupported ACT behavior [SET DAMAGE CHECK]	behavior 0 14: unsupported ACT behavior [SET DAMAGE CHECK]	解析遗漏	同一指令投影到原累计窗口
+monster/newmonsters/bwanga/action/move2.act	-	33: unsupported ACT behavior [SET DAMAGE CHECK]	behavior 1 33: unsupported ACT behavior [SET DAMAGE CHECK]	解析遗漏	同一指令投影到原累计窗口
+monster/newmonsters/goblin/action_sample/action/_stay.act	-	8: unsupported ACT check [CHECK AREA]	trigger 0 8: unsupported ACT check [CHECK AREA] / trigger 1 16: unsupported ACT check [CHECK AREA] / trigger 2 24: unsupported ACT check [CHECK AREA] / trigger 3 32: unsupported ACT check [CHECK AREA]	原版未提交	读取四个整数，不创建过滤条件
+monster/newmonsters/goblin/action_sample/action/buff.act	-	invalid APPENDAGE time	behavior 0 invalid APPENDAGE time	原档写法异常	只读持续时间，跳过多余数值
+monster/newmonsters/goblin/action_sample/action/patternstart.act	-	11: unsupported ACT action [PATTERN]	behavior 0 11: unsupported ACT action [PATTERN]	原档写法异常	保留前缀，终止本行为组
+monster/newmonsters/goblinkingdom/golgo/action/nochair_stay.act	-	27: unsupported ACT behavior [SET DAMAGE CHECK]	behavior 0 27: unsupported ACT behavior [SET DAMAGE CHECK]	解析遗漏	同一指令投影到原累计窗口
+monster/newmonsters/heaven/captain_berhik/action/grap.act	56714/attack action/0	133: unsupported ACT action [DAMAGE]	behavior 7 133: unsupported ACT action [DAMAGE]	解析遗漏	状态 3，无触发器引用行为 7
+monster/newmonsters/heaven/captain_berhik_boss/action/grap.act	61712/attack action/0	133: unsupported ACT action [DAMAGE]	behavior 7 133: unsupported ACT action [DAMAGE]	解析遗漏	状态 3，无触发器引用行为 7
+monster/newmonsters/lugaru/firelugaru/action/jumpattack1.act	61116/attack action/1	extra ACT parameters for [ATTACK]	behavior 1 extra ACT parameters for [ATTACK]	原档写法异常	只读第一个攻击编号
+monster/newmonsters/ranjerus/bitbusty/action/changetarget.act	56506/action list/4	24: unsupported ACT behavior [SET RANDOM TARGET]	behavior 0 24: unsupported ACT behavior [SET RANDOM TARGET]	机制缺失	在本批接收者中抽取目标
+monster/newmonsters/ranjerus/fireman/action/change_move.act	-	61: unsupported ACT behavior [CHANGE DIRECTION BY TARGET]	behavior 1 61: unsupported ACT behavior [CHANGE DIRECTION BY TARGET]	解析遗漏	帧投影与条件执行共用朝向指令
+monster/newmonsters/ranjerus/fireman/action/change_shoot.act	-	38: unsupported ACT behavior [CHANGE DIRECTION BY TARGET]	behavior 0 38: unsupported ACT behavior [CHANGE DIRECTION BY TARGET]	解析遗漏	帧投影与条件执行共用朝向指令
+monster/newmonsters/ranjerus/fireman/action/change_shoot2.act	-	80: unsupported ACT behavior [CHANGE DIRECTION BY TARGET]	behavior 0 80: unsupported ACT behavior [CHANGE DIRECTION BY TARGET]	解析遗漏	帧投影与条件执行共用朝向指令
+monster/newmonsters/ranjerus/fireman/action/change_shoot_end.act	-	34: unsupported ACT behavior [CHANGE DIRECTION BY TARGET]	behavior 0 34: unsupported ACT behavior [CHANGE DIRECTION BY TARGET]	解析遗漏	帧投影与条件执行共用朝向指令
+monster/newmonsters/ranjerus/fireman/action/damage1.act	61415/damage action 1/0	22: unsupported ACT behavior [CHANGE DIRECTION BY TARGET]	behavior 0 22: unsupported ACT behavior [CHANGE DIRECTION BY TARGET]	解析遗漏	帧投影与条件执行共用朝向指令
+monster/newmonsters/ranjerus/fireman/action/damage2.act	61415/damage action 2/0	22: unsupported ACT behavior [CHANGE DIRECTION BY TARGET]	behavior 0 22: unsupported ACT behavior [CHANGE DIRECTION BY TARGET]	解析遗漏	帧投影与条件执行共用朝向指令
+monster/newmonsters/ranjerus/fireman/action/down.act	-	22: unsupported ACT behavior [CHANGE DIRECTION BY TARGET]	behavior 0 22: unsupported ACT behavior [CHANGE DIRECTION BY TARGET]	解析遗漏	帧投影与条件执行共用朝向指令
+monster/newmonsters/ranjerus/fireman/action/move.act	61415/move action/0	28: unsupported ACT behavior [CHANGE DIRECTION BY TARGET]	behavior 0 28: unsupported ACT behavior [CHANGE DIRECTION BY TARGET]	解析遗漏	帧投影与条件执行共用朝向指令
+monster/newmonsters/ranjerus/fireman/action/return_damage1.act	-	22: unsupported ACT behavior [CHANGE DIRECTION BY TARGET]	behavior 0 22: unsupported ACT behavior [CHANGE DIRECTION BY TARGET]	解析遗漏	帧投影与条件执行共用朝向指令
+monster/newmonsters/ranjerus/fireman/action/return_damage1_end.act	-	22: unsupported ACT behavior [CHANGE DIRECTION BY TARGET]	behavior 0 22: unsupported ACT behavior [CHANGE DIRECTION BY TARGET]	解析遗漏	帧投影与条件执行共用朝向指令
+monster/newmonsters/ranjerus/fireman/action/return_damage2.act	-	22: unsupported ACT behavior [CHANGE DIRECTION BY TARGET]	behavior 0 22: unsupported ACT behavior [CHANGE DIRECTION BY TARGET]	解析遗漏	帧投影与条件执行共用朝向指令
+monster/newmonsters/ranjerus/fireman/action/return_damage2_end.act	-	22: unsupported ACT behavior [CHANGE DIRECTION BY TARGET]	behavior 0 22: unsupported ACT behavior [CHANGE DIRECTION BY TARGET]	解析遗漏	帧投影与条件执行共用朝向指令
+monster/newmonsters/ranjerus/fireman/action/return_down.act	-	22: unsupported ACT behavior [CHANGE DIRECTION BY TARGET]	behavior 0 22: unsupported ACT behavior [CHANGE DIRECTION BY TARGET]	解析遗漏	帧投影与条件执行共用朝向指令
+monster/newmonsters/ranjerus/fireman/action/return_down_end.act	-	22: unsupported ACT behavior [CHANGE DIRECTION BY TARGET]	behavior 0 22: unsupported ACT behavior [CHANGE DIRECTION BY TARGET]	解析遗漏	帧投影与条件执行共用朝向指令
+monster/newmonsters/ranjerus/fireman/action/shoot.act	61415/action list/0	18: unsupported ACT behavior [CHANGE DIRECTION BY TARGET]	behavior 0 18: unsupported ACT behavior [CHANGE DIRECTION BY TARGET]	解析遗漏	帧投影与条件执行共用朝向指令
+monster/newmonsters/ranjerus/fireman/action/shoot2.act	61415/action list/1	80: unsupported ACT behavior [CHANGE DIRECTION BY TARGET]	behavior 0 80: unsupported ACT behavior [CHANGE DIRECTION BY TARGET]	解析遗漏	帧投影与条件执行共用朝向指令
+monster/newmonsters/ranjerus/fireman/action/super_shoot.act	61415/action list/3	18: unsupported ACT behavior [CHANGE DIRECTION BY TARGET]	behavior 0 18: unsupported ACT behavior [CHANGE DIRECTION BY TARGET]	解析遗漏	帧投影与条件执行共用朝向指令
+monster/newmonsters/ranjerus/fireman/action/super_shoot2.act	61415/action list/4	80: unsupported ACT behavior [CHANGE DIRECTION BY TARGET]	behavior 0 80: unsupported ACT behavior [CHANGE DIRECTION BY TARGET]	解析遗漏	帧投影与条件执行共用朝向指令
+monster/newmonsters/ranjerus/jeff/action/oder_comeon.act	61813/attack action/9	46: unsupported ACT behavior [CHANGE DIRECTION BY TARGET]	behavior 0 46: unsupported ACT behavior [CHANGE DIRECTION BY TARGET]	解析遗漏	帧投影与条件执行共用朝向指令
+monster/newmonsters/ranjerus/jeff/action/oder_shoot.act	61813/attack action/10	65: unsupported ACT behavior [CHANGE DIRECTION BY TARGET]	behavior 1 65: unsupported ACT behavior [CHANGE DIRECTION BY TARGET]	解析遗漏	帧投影与条件执行共用朝向指令
+monster/newmonsters/silverspoon/silversmallmana/action/move3.act	-	missing end of ACT random list	behavior 0 missing end of ACT random list / behavior 1 missing end of ACT random list / behavior 2 missing end of ACT random list	原档写法异常	读完整数列表后继续扫描下一轴
+monster/newmonsters/silverspoon/silversmallmana/action/move4.act	-	missing end of ACT random list	behavior 0 missing end of ACT random list / behavior 1 missing end of ACT random list / behavior 2 missing end of ACT random list	原档写法异常	读完整数列表后继续扫描下一轴
+monster/newmonsters/silverspoon/silversmallmana/action/move5.act	-	missing end of ACT random list	behavior 0 missing end of ACT random list / behavior 1 missing end of ACT random list / behavior 2 missing end of ACT random list	原档写法异常	读完整数列表后继续扫描下一轴
+monster/newmonsters/silverspoon/silversmallmana/action/move6.act	-	missing end of ACT random list	behavior 0 missing end of ACT random list / behavior 1 missing end of ACT random list / behavior 2 missing end of ACT random list	原档写法异常	读完整数列表后继续扫描下一轴
+passiveobject/actionobject/map/dimentiongate/cosmofiend/action/rad_ballb2.act	-	257: unknown switch [OFf]	behavior 8 257: unknown switch [OFf]	原档写法异常	大小写不匹配，终止本行为组
+passiveobject/actionobject/map/dimentiongate/cosmofiend/action/rad_ballc2.act	-	257: unknown switch [OFf]	behavior 8 257: unknown switch [OFf]	原档写法异常	大小写不匹配，终止本行为组
+passiveobject/actionobject/map/dimentiongate/cosmofiend/action/rad_balld2.act	-	257: unknown switch [OFf]	behavior 8 257: unknown switch [OFf]	原档写法异常	大小写不匹配，终止本行为组

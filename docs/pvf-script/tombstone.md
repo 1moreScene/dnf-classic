@@ -18,6 +18,8 @@
 
 `Techniques::advance_cast_armor` 在施法动作进入和逐帧更新时调用角色的公共覆盖接口，`Techniques::leave` 撤销该次技能覆盖。普通攻击仍扣血，破霸体攻击可以打断。主体描边、受击效果与装备提供的独立覆盖沿用[公共角色路径](../resources/character-action-effects.md)。
 
+装备 `superarmor` 在 `46D26F` 创建独立的类别零 CNSuperArmor，由 `579E40 → 5BB7B0` 逐帧更新，到期执行 `5BBA50`。双席用例通过 `EquipmentBuffs::sync` 挂接装备实例，在技能结束后的 4400 毫秒检查装备霸体仍有效，在样本期限 4410 毫秒检查解除。这两个时间仅用于区分样本内的两个来源。
+
 `tests/test_soulbringer.py::test_tombstone_armor` 执行原版更新和退出分支，只替换包装字段读取，关闭时用无主体的对象。`ghost_revision_tombstone_armor` 在本地和接收端检查准备、出手、普通受击、破霸体中断、自然结束和装备覆盖，另以动作相同的暗月降临作对照。`ghost_revision_tombstone` 检查跳跃中止前后的描边。未进行原客户端实时对打比较。
 
 ## 同帧中止

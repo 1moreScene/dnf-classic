@@ -1,0 +1,69 @@
+MOB	原槽	初始启用	类名	构造	虚表	更新+194	状态+238	AI+60C	原动作	核查结果和限制
+9	1	False	CNLightningKinol	7b6540	e06f34	852260	852d00	852a00	monster/goblin/animation_lightningkinol2/seriallightning.ani	852830 → 851BC0，直线四发 48012 → 30070
+9	2	False	CNLightningKinol	7b6540	e06f34	852260	852d00	852a00	monster/goblin/animation_lightningkinol2/aroundlightning.ani	852950 → 851CF0，环形八发 48012 → 30070
+15	2	True	CNTauTangas	7b6d50	e0a05c	845bc0	8454e0	8456f0	monster/tau/tangasanimation/earthquake.ani	845C96，普通震地和斧影
+15	3	True	CNTauTangas	7b6d50	e0a05c	845bc0	8454e0	8456f0	monster/tau/tangasanimation/earthquakestrong.ani	845E15，强震和斧影
+17	4	False	CNTauMetaCow	7b7050	e0ae6c	844150	843800	8431c0	monster/tau/metacowanimation/throwcharacterstart.ani	8432D0 → 844150 → 843E00，强制抓中、状态 17、抛出、滞空、30250 身体攻击框和 48012，两席创建、落地清理和非 STUCK 队友扣血
+21	1	True	CNKeraha	7b3e90	df7b04	839c10	83a530	83a7d0	monster/soceress/animation_keraha/cast.ani	8398F0，四轮 48012 → 30059
+21	2	True	CNKeraha	7b3e90	df7b04	839c10	83a530	83a7d0	monster/soceress/animation_keraha/cast.ani	839A10，同帧十字四点 48012 → 30059
+202	2	True	CNHunterMaster	7b8770	e16474	81d3b0	81d990	81bc00	monster/hunter/masterani/spitpoison.ani	81C0BB，30003 单发
+202	3	True	CNHunterMaster	7b8770	e16474	81d3b0	81d990	81bc00	monster/hunter/masterani/spitpoison2.ani	81C12F，30003 三发
+281	2	False	CNCannonZepplin	7ba1a0	e27c74	837040	837420	836460	monster/zepplin/maczepani/fire.ani	837060，仅槽 0、1 调用开火函数，本槽关闭
+422	0	True	CNAraclothoSpider	7ba8b0	e2bb7c	7f2ea0	7f1fe0	7ef9b0	monster/spider/spiderbossani/spitout.ani	7EF070，30100 三种 PTL
+422	1	True	CNAraclothoSpider	7ba8b0	e2bb7c	7f2ea0	7f1fe0	7ef9b0	monster/spider/spiderbossani/missileout.ani	7EF140 → 605920 → 6C0AB0，30200 两路 PTL，100 毫秒后按发射时目标 Y 修正，背后 24 处产生烟雾
+762	2	True	CNTitan	7bcbe0	e3b054	7de3f0	7dc640	7dd600	monster/magma/animation_titan/wideareadisenchant.ani	7DE6A8 → 6B6F60，48043 两张 MAP 联合验证主动增益在距离 300 解除、301 保留，不可驱散项保留，未穷举附加类
+3001	1	True	CNGolemPlatany	7b7680	e0df5c	806bc0	8053c0	806780	monster/new_golem/animation_platany/tackleready.ani	8053C0，准备转原槽 4
+3001	2	True	CNGolemPlatany	7b7680	e0df5c	806bc0	8053c0	806780	monster/new_golem/animation_platany/throw.ani	803F60，30068 四次
+3001	3	True	CNGolemPlatany	7b7680	e0df5c	806bc0	8053c0	806780	monster/new_golem/animation_platany/throw.ani	804050，30068 三点
+3002	12	False	CNLotus	7bc5d0	e37f94	820b30	81ffb0	820410	monster/lotus/lotusani/gotoceilingforlegattack.ani	81F6CC，48012 → 30028，抓中、四次扣血、挣脱减次、横向晃动和 6CA5E0 受击释放，已测两席命中报告
+3002	13	False	CNLotus	7bc5d0	e37f94	820b30	81ffb0	820410	monster/lotus/lotusani/gotoceilingforlegattack.ani	81F7A6，48012 → 30029 后返回巢穴
+3002	14	False	CNLotus	7bc5d0	e37f94	820b30	81ffb0	820410	monster/lotus/lotusani/gotoceilingfordroppingrock.ani	81F94D，48012 → 1029，81FA76 增援 250、252、253
+3002	15	False	CNLotus	7bc5d0	e37f94	820b30	81ffb0	820410	monster/lotus/lotusani/gotoceilingforlegattack.ani	81F8D6，1025 横扫，原档缺 SweepingLegOfLotus.ptl
+3002	16	True	CNLotus	7bc5d0	e37f94	820b30	81ffb0	820410	monster/lotus/lotusani/mindattack.ani	820460，精神攻击状态 19、两层 ANI 和 22053 免疫
+50004	3	True	CNPrag	7b5900	e02954	847a60	847710	847bd0	monster/goblin/animation_prag/throw.ani	847638，30023 瞄准与 30024 爆炸，6CB990 两项字符串粒子及地面附层
+50004	4	True	CNPrag	7b5900	e02954	847a60	847710	847bd0	monster/goblin/animation_prag/sit.ani	847A60，收招 30043 → 30044，命中回调已验
+50008	3	True	CNStoneBlade_Razor	7b7730	e0e65c	804d00	804c40	8066c0	monster/new_golem/animation_razor/shout.ani	804D00，30026 发射
+50024	1	True	CNKeraha	7b3e90	df7b04	839c10	83a530	83a7d0	monster/soceress/animation_keraha/cast.ani	8398F0，四轮 48012 → 30059
+50024	2	True	CNKeraha	7b3e90	df7b04	839c10	83a530	83a7d0	monster/soceress/animation_keraha/cast.ani	839A10，同帧十字四点 48012 → 30059
+50032	2	True	CNTitan	7bcbe0	e3b054	7de3f0	7dc640	7dd600	monster/magma/animation_titan/wideareadisenchant.ani	7DE6A8 → 6B6F60，48043 两张 MAP 联合验证主动增益在距离 300 解除、301 保留，不可驱散项保留，未穷举附加类
+50069	2	False	CNSoulEter	7bbc40	e3324c	8287f0	82bad0	825170	monster/spirit/souleteranimation/disenchant.ani	827F00，敌方可驱散附加，关闭槽
+50069	3	False	CNSoulEter	7bbc40	e3324c	8287f0	82bad0	825170	monster/spirit/souleteranimation/destroyghost.ani	827D10，CNGhost 范围内清除，关闭槽
+50070	1	False	CNGoblinKrazyIvan	7b4ec0	dfe364	848af0	849e50	849a20	monster/goblin/animation_goblin/stay.ani	849E78 台词、848AF0 状态 6 转向，849AD0 模式切换未证实解锁，保持关闭
+50073	3	True	CNHydeSkeleton	7bd260	e3e164	7da110	7daff0	7d78f0	monster/skeleton/animation_hydeskeleton/burrowdown.ani	7DAE10 → 7D8A10，状态 17、18，回血、定位、48012 和跳击
+50073	4	True	CNHydeSkeleton	7bd260	e3e164	7da110	7daff0	7d78f0	monster/skeleton/animation_hydeskeleton/magic.ani	7DA375，30401 观察 MP 下降 → 30391，双端验证
+50073	5	True	CNHydeSkeleton	7bd260	e3e164	7da110	7daff0	7d78f0	monster/skeleton/animation_hydeskeleton/summonbone.ani	7DA179，两层特效和两枚 30402
+50074	3	True	CNSzakSkeleton	7bd300	e3e854	7da3e0	7db090	7d7cc0	monster/skeleton/animation_szakskeleton/burrowdown.ani	7DAE10 → 7D8A10，状态 17、18，回血、定位、48012 和跳击
+50074	4	True	CNSzakSkeleton	7bd300	e3e854	7da3e0	7db090	7d7cc0	monster/skeleton/animation_szakskeleton/summonbone.ani	派生 +194，两层特效和两枚 30402
+50075	3	True	CNZakasiyaSkeleton	7bd3a0	e3ef44	7da690	7db1b0	7d78f0	monster/skeleton/animation_zakasiyaskeleton/burrowdown.ani	7DAE10 → 7D8A10，状态 17、18，回血、定位、48012 和跳击
+50075	4	True	CNZakasiyaSkeleton	7bd3a0	e3ef44	7da690	7db1b0	7d78f0	monster/skeleton/animation_zakasiyaskeleton/summonbone.ani	派生 +194，两层特效和两枚 30402
+50076	3	True	CNCuladSkeleton	7bd440	e3f634	7da8b0	7db230	7d78f0	monster/skeleton/animation_culadskeleton/burrowdown.ani	7DAE10 → 7D8A10，状态 17、18，回血、定位、48012 和跳击
+50076	8	True	CNCuladSkeleton	7bd440	e3f634	7da8b0	7db230	7d78f0	monster/skeleton/animation_culadskeleton/summonbone.ani	派生 +194，两层特效和两枚 30402
+50084	5	False	CNThiefHakudo	7c0340	e5588c	8790c0	879450	879f40	monster/thief/hakudoanimation/attack1.ani	8794FF → 879508 为声音，8790C0 另查 +3085，未证实普通 AI 进入，保持关闭
+50096	1	True	CNMarve	7c20b0	e61ad4	7ea3b0	7ea7d0	7eaab0	monster/dingo_humpri/marve_ani/mine.ani	7EA50E，340 直接布雷 → 40002，命中回调已验
+50096	2	True	CNMarve	7c20b0	e61ad4	7ea3b0	7ea7d0	7eaab0	monster/dingo_humpri/marve_ani/throw.ani	7EA431，五枚 343 → 340，角色踩入真实落点，经 60D690 报警后创建 40002
+50098	2	True	CNGlaia	7bc430	e37194	828500	82c050	824e80	monster/spirit/darkanimation/dashready.ani	82C072，蓄势转追击
+50098	3	False	CNGlaia	7bc430	e37194	828500	82c050	824e80	monster/spirit/darkanimation/dash.ani	828760，追击与接触
+50098	4	False	CNGlaia	7bc430	e37194	828500	82c050	824e80	monster/spirit/darkanimation/waveready.ani	828500，准备转波动
+50098	6	False	CNGlaia	7bc430	e37194	828500	82c050	824e80	monster/spirit/darkanimation/waveafter.ani	828500，波动收招
+56034	10	True	CNAIMonster	7acf30	df48a4	7ad8a0	7ad0c0	7ab4a0	monster/newmonsters/cartel/cypher/poltergeistbookshelf/action/comein.act	7AD0C0，入场演出，保留原槽
+56036	2	True	CNAIMonster	7acf30	df48a4	7ad8a0	7ad0c0	7ab4a0	monster/newmonsters/bantu/_rabbitmedusa/action/ordercover.act	AEDDDF，命令 61330 掩护
+56036	4	True	CNAIMonster	7acf30	df48a4	7ad8a0	7ad0c0	7ab4a0	monster/newmonsters/bantu/_rabbitmedusa/action/nomotionorderattack.act	AEDDDF，无主体命令 61330 攻击
+56036	6	True	CNAIMonster	7acf30	df48a4	7ad8a0	7ad0c0	7ab4a0	monster/newmonsters/bantu/_rabbitmedusa/action/cast.act	7AD8A0，施法演出
+56113	6	True	CNAIMonster	7acf30	df48a4	7ad8a0	7ad0c0	7ab4a0	monster/newmonsters/screamingcave/eviledge1/action/comein.act	7AD0C0，入场演出，保留原槽
+56117	4	True	CNAIMonster	7acf30	df48a4	7ad8a0	7ad0c0	7ab4a0	monster/newmonsters/screamingcave/skullkane/action/guard.act	7AD8A0，Guard 循环，HP 分支和 Proc.act 未见直接进入原槽 4
+56301	3	True	CNAIMonster	7acf30	df48a4	7ad8a0	7ad0c0	7ab4a0	monster/newmonsters/cartel/westcoast/macgee/action/comein2.act	7AD0C0，入场演出，保留原槽
+56408	1	True	CNAIMonster	7acf30	df48a4	7ad8a0	7ad0c0	7ab4a0	monster/newmonsters/disguiser/mummy_ghost/action/super_bomb.act	AEDBE8，实测 61004 召出 61422 后转槽 0，退场后 48012 → 8857 攻击框和粒子
+56408	3	True	CNAIMonster	7acf30	df48a4	7ad8a0	7ad0c0	7ab4a0	monster/newmonsters/disguiser/mummy_ghost/action/throw.act	61422 牵引 → 槽 2 → 槽 3，实测恢复门 10% HP、退场、48012 → 8857 攻击框和粒子
+56450	4	True	CNAIMonster	7acf30	df48a4	7ad8a0	7ad0c0	7ab4a0	monster/newmonsters/snowman/louis/action/defense.act	7AD8A0，防御演出
+56452	8	True	CNAIMonster	7acf30	df48a4	7ad8a0	7ad0c0	7ab4a0	monster/newmonsters/spider/slotor1/action/stay.act	7AD8A0，待机演出
+56710	8	True	CNAIMonster	7acf30	df48a4	7ad8a0	7ad0c0	7ab4a0	monster/newmonsters/bantu/elitebuffaloman/action/stay.act	7AD8A0，待机演出
+56803	1	True	CNAIMonster	7acf30	df48a4	7ad8a0	7ad0c0	7ab4a0	monster/newmonsters/grim_priest/grim_priest_1_2/action/priest2_angry.act	原版缺失 priest2_angry.ani，跳过
+61001	13	True	CNAIMonster	7acf30	df48a4	7ad8a0	7ad0c0	7ab4a0	monster/newmonsters/direzie/action/heal.act	RESTORE，7107 的 61002 与本槽共用 Heal.act，两席核对 SUMMON MASTER、控制席恢复 5%，独立放置无主人
+61103	6	True	CNAIMonster	7acf30	df48a4	7ad8a0	7ad0c0	7ab4a0	monster/newmonsters/gbl/isadora/action/telleport.act	7AD0C0，传送演出，本 ACT 无独立坐标命令
+61108	4	True	CNAIMonster	7acf30	df48a4	7ad8a0	7ad0c0	7ab4a0	monster/newmonsters/gbl/hydracle/action/size.act	体型和能力变化，转原槽 7
+61108	5	True	CNAIMonster	7acf30	df48a4	7ad8a0	7ad0c0	7ab4a0	monster/newmonsters/gbl/hydracle/action/jumpstart.act	AE79B7，起跳转 CUSTOM，48012 → 8541
+61108	6	True	CNAIMonster	7acf30	df48a4	7ad8a0	7ad0c0	7ab4a0	monster/newmonsters/gbl/hydracle/action/size2.act	体型和能力变化，转原槽 7
+61109	2	True	CNAIMonster	7acf30	df48a4	7ad8a0	7ad0c0	7ab4a0	monster/newmonsters/gbl/vangelis/action/summon.act	AED095 → 33h → 16h，13038 的八个机关召唤 61100×3、61101×3、61104×2，两席验收
+61109	3	True	CNAIMonster	7acf30	df48a4	7ad8a0	7ad0c0	7ab4a0	monster/newmonsters/gbl/vangelis/action/summonapc.act	AF15FB，可抓取设置，13038 的 8551 请求召唤 20606，已验 APC 创建与待机，未验自主战斗
+61806	7	True	CNAIMonster	7acf30	df48a4	7ad8a0	7ad0c0	7ab4a0	monster/newmonsters/bwanga/action/casting_superarmor.act	4A8B4D → AE7840 → AE7AB8，当前 ACT 读条后跳过同一动作完成行为，未见独立 proc action
+61806	8	True	CNAIMonster	7acf30	df48a4	7ad8a0	7ad0c0	7ab4a0	monster/newmonsters/bwanga/action/superarmorend.act	还原待机和移动动作，槽 7 的当前动作施法不会触发替换

@@ -17,8 +17,12 @@ class ActionCompiler(PassiveActionMachine):
 
         def tag(dest):
             """向原版字符串对象提供下一条标签，跳过无消费者读取的普通参数。"""
-            nonlocal cursor
             value = next((v for v in inputs if isinstance(v, str)), '')
+            return string(dest, value)
+
+        def string(dest, value):
+            """写入当前标签，不额外跳过或消耗令牌。"""
+            nonlocal cursor
             self.cpu.mem_write(cursor, (value + '\0').encode('utf-16-le'))
             self.write(dest+4, cursor, 0, 0, 0, len(value), max(len(value), 8))
             cursor += 2 * (len(value) + 1)
@@ -32,6 +36,15 @@ class ActionCompiler(PassiveActionMachine):
             result = 0
             if pc == 0x89adb0:
                 result = tag(arg)
+            elif pc == 0x89b170:
+                # 89B271…89B2D6 同时返回是否标签和读取成功，非整数也会推进输入。
+                value = next(inputs)
+                cpu.mem_write(arg, bytes([isinstance(value, str)]))
+                cpu.mem_write(self.read(sp + 12), b'\x01')
+                if isinstance(value, str):
+                    string(self.read(sp + 8), value)
+                else:
+                    result = value
             elif pc == 0x899580:
                 result = next(inputs)
                 assert isinstance(result, int)
@@ -45,10 +58,10 @@ class ActionCompiler(PassiveActionMachine):
                 records.clear()
                 params.clear()
             cpu.reg_write(UC_X86_REG_EAX, result)
-            cpu.reg_write(UC_X86_REG_ESP, sp + (4 if pc in (0x89adb0, 0x899580) else 8))
+            cpu.reg_write(UC_X86_REG_ESP, sp + (4 if pc in (0x89adb0, 0x899580, 0x89b170) else 8))
             cpu.reg_write(UC_X86_REG_EIP, self.read(sp))
 
-        for addr in (0x89adb0, 0x899580, 0x93ae60, 0xafcf20, 0xafd060):
+        for addr in (0x89adb0, 0x899580, 0x89b170, 0x93ae60, 0xafcf20, 0xafd060):
             self.cpu.hook_add(UC_HOOK_CODE, intercept, begin=addr, end=addr)
         for addr in (0x4af650, 0x4b09e0, 0xbd28d0):
             self.stub(addr, 0)

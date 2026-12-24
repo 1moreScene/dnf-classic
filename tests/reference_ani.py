@@ -10,8 +10,8 @@ TAGS = {0: "[LOOP]", 1: "[SHADOW]", 3: "[COORD]", 7: "[IMAGE RATE]", 8: "[IMAGE 
         25: "[LOOP START]", 26: "[LOOP END]", 27: "[CLIP]"}
 
 
-def parse(raw: bytes, *, probe_wide_loop_end=False) -> dict:
-    """逐字段检查原布局。仅诊断失败样本时可独立试读四字节循环次数，默认永不回退。"""
+def parse(raw: bytes, *, probe_wide_loop_end=False, image_table_only=False) -> dict:
+    """逐字段检查原布局。资源收集可单读路径表。仅诊断失败样本时可独立试读四字节循环次数，默认永不回退。"""
     at = 0
 
     def read(fmt: str):
@@ -91,6 +91,8 @@ def parse(raw: bytes, *, probe_wide_loop_end=False) -> dict:
     paths = [string() for _ in range(count())]
     if len(paths) > 255:
         raise ValueError("too many image paths")
+    if image_table_only:
+        return {"image_paths": paths}
     globals_ = [parameter("global") for _ in range(count())]
     frames = []
     for _ in range(frame_count):

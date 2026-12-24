@@ -66,8 +66,8 @@
 | [dungeon type] | 4 | 4 | dungeon/towers/towerofillusion.dgn:10 | 字符串。Citris60-Server 中 tower of death 免疲劳和离图虚弱，power dungeon 未据此豁免。 |
 | [entering title] | 72 | 72 | dungeon/act1/lorien.dgn:1 | 词法识别；语义待验证 |
 | [escape hell] | 37 | 14 | dungeon/act4/magmacave.dgn:220 | 随机深渊筛选时非零排除此任务迷宫。 |
-| [event monster2] | 54 | 54 | dungeon/act1/lorien.dgn:75 | 词法识别；语义待验证 |
-| [event monster] | 54 | 54 | dungeon/act1/lorien.dgn:66 | 词法识别；语义待验证 |
+| [event monster2] | 54 | 54 | dungeon/act1/lorien.dgn:75 | 8ACF69读取双整数头及五整数行；重复段覆盖头并追加行，次数非零要求累计行非空。触发源仍未证，不代套第一类开关，见noirpera-event2.md。 |
+| [event monster] | 54 | 54 | dungeon/act1/lorien.dgn:66 | 8AD0A8读取Attempts、Chance，再读Monster、Count、Weight、RandomDrops、SpecificDrops；重复段追加行，次数非零要求累计行非空。参考服活动36的生成链见noirpera.md，读取原执行见noirpera-event2.md。 |
 | [evil rate] | 3 | 3 | dungeon/impossible/goblinkingdom.dgn:48 | 词法识别；语义待验证 |
 | [evil] | 3 | 3 | dungeon/impossible/goblinkingdom.dgn:43 | 词法识别；语义待验证 |
 | [experience increasing point] | 72 | 72 | dungeon/act6/astraythief.dgn:18 | 词法识别；语义待验证 |

@@ -74,9 +74,15 @@ class Scasa(unittest.TestCase):
 
         report = json.loads((data / 'dungeon-monster-objects-resources.json').read_bytes())
         pvf = Archive.open(data / 'Script.pvf')
-        catalog = ROOT / 'crates/game/src/dungeon/battle/monster_act_objects.txt'
-        self.assertEqual(catalog.read_text().splitlines(),
-                         sorted(p for p in report['scripts'] if p.endswith('.mob')))
+        # 以其他资源清单登记的来源反查，无须维护可执行脚本名单。
+        from verify_client_resources import DUNGEON_IMAGES
+        for group in (*DUNGEON_IMAGES, 'dungeon-entry'):
+            if group == 'dungeon-monster-objects':
+                continue
+            source = json.loads((data / f'{group}-resources.json').read_bytes())
+            for path in source.get('scripts', {}):
+                if isinstance(path, str) and path.endswith('.mob'):
+                    self.assertIn(path, report['scripts'])
         for path, digest in report['scripts'].items():
             self.assertEqual(sha256(pvf.read(path)).hexdigest(), digest, path)
         images = report['image_candidates']
@@ -86,6 +92,24 @@ class Scasa(unittest.TestCase):
         for source in {v[0]['source'] for v in images.values()}:
             selected = {k for k, v in images.items() if v[0]['source'] == source}
             self.assertEqual(entries(original / source, selected), {k: current[k] for k in selected})
+        # 5E7850、5E9AF0 的主动画与两个 PTL 从原归档核对；声音和 IMG 从原 NPK 核对。
+        effects = json.loads((data / 'appendage-resources.json').read_bytes())
+        for name in ('animation/aura/iceauramaster.ani', 'particle/aura/iceauraminionsnowflake.ptl',
+                     'particle/aura/iceauraminionsteam.ptl'):
+            path = 'common/etc/' + name
+            self.assertEqual(effects['scripts'][path], sha256(pvf.read(path)).hexdigest())
+        audio = json.loads((data / 'appendage-audio.json').read_bytes())
+        self.assertLessEqual({'AURA_ICE_SET', 'AURA_ICE_DMG'}, set(audio['tags']))
+        for pack in audio['packages']:
+            sounds = entries(data / pack['path'])
+            source = original / 'SoundPacks' / Path(pack['path']).name.removeprefix('appendage_')
+            self.assertEqual(sha256(source.read_bytes()).hexdigest(), pack['source_sha256'])
+            self.assertEqual(sounds, entries(source, sounds.keys()))
+        for pack in effects['packages']:
+            pictures = entries(data / pack['output'])
+            self.assertEqual(pictures, entries(original / pack['source'], pictures.keys()))
+            current.update(pictures)
+        self.assertIn('sprite/common/etc/iceauraminionparticle.img', current)
         for raw in current.values():
             image = parse_img(raw)
             for index in range(len(image['frames'])):

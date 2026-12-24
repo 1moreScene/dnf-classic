@@ -56,7 +56,7 @@
 | [apc random point] | 17 | 17 | map/deadtower/035f.map:140 | 词法识别；语义待验证 |
 | [auto revive interval] | 2 | 2 | map/chaostest/46000.map:1251 | 词法识别；语义待验证 |
 | [background animation] | 1417 | 1417 | map/hendonmyre/hendon_auction.map:36 | 每行指定 ANI 路径、图层及上下位置。按首帧画布宽和缩放确定周期，使用当前帧位移横向平铺。 |
-| [champion] | 10 | 10 | map/sunderlanddark/h2807.map:344 | 词法识别；语义待验证 |
+| [champion] | 10 | 10 | map/sunderlanddark/h2807.map:344 | 本地图随机提升为精英的普通怪物摆放行数，区别于摆放行内部的精英类型和值列表。 |
 | [chaos final gate index] | 3 | 3 | map/chaostest/chaos_temp.map:246 | 词法识别；语义待验证 |
 | [chaos gate bonus fp] | 1 | 1 | map/chaostest/46000.map:1257 | 词法识别；语义待验证 |
 | [chaos gate index] | 3 | 3 | map/chaostest/chaos_temp.map:244 | 词法识别；语义待验证 |
@@ -67,7 +67,7 @@
 | [dungeon start area] | 166 | 166 | map/groznyoutside/grozny01.map:46 | 词法识别；语义待验证 |
 | [dungeon] | 1712 | 1712 | map/sunderlandpoison/b801.map:17 | 词法识别；语义待验证 |
 | [elemental property] | 1 | 1 | sample/mapsample.map:72 | 一个属性字符串，8EE720 通过 899A30 转换为火、水、暗、光或无属性。[小地图](../../../resources/dungeon-minimap.md)在 A4B846 按属性选择图标。 |
-| [event monster position] | 1359 | 1359 | map/sunderlandpoison/b801.map:487 | 词法识别；语义待验证 |
+| [event monster position] | 1359 | 1359 | map/sunderlandpoison/b801.map:487 | 8EF677 读取三整数位置列表；494E59、4954AB 对大于等于 100 的怪物行号取余一百后读取此表。参考服第一类事件目前使用普通行位置，见 noirpera.md。 |
 | [extended tile] | 414 | 414 | map/whiteland/hell_whiteland.map:26 | 词法识别；语义待验证 |
 | [far sight scroll] | 1624 | 1624 | map/hendonmyre/hendon_auction.map:30 | [distantback] 远景横向滚动百分比，缺省 100。 |
 | [greed] | 1773 | 1773 | map/sunderlandpoison/b801.map:22 | 词法识别；语义待验证 |
@@ -80,7 +80,7 @@
 | [monster spawn pos] | 20 | 20 | map/deadtower/035f.map:142 | 战场通知 91 的位置序号索引此表，按 XYZ 三列取生成点。 |
 | [monster specific AI] | 1413 | 1413 | map/sunderlandpoison/b801.map:452 | 词法识别；语义待验证 |
 | [monster team] | 5 | 5 | map/coldboy/b5802.map:226 | 词法识别；语义待验证 |
-| [monster] | 1768 | 1767 | map/sunderlandpoison/b801.map:360 | 普通怪物摆放表。每行依次为编号、自动等级、等级、X、Y、Z、随机掉落、指定掉落、复制类型与怪物类型。CNAIMonster 的入场标记见[地图怪物入场](../../mob.md#地图怪物入场)。 |
+| [monster] | 1768 | 1767 | map/sunderlandpoison/b801.map:360 | 普通怪物摆放表。每行依次为编号、自动等级、等级、X、Y、Z、随机掉落、指定掉落、复制类型与怪物类型。精英和超级精英的类型后跟属性数和属性字符串，空表按房间种子抽取。见[精英属性](../../../resources/monster-health.md#精英属性)。CNAIMonster 的入场标记见[地图怪物入场](../../mob.md#地图怪物入场)。 |
 | [near sight scroll] | 1622 | 1622 | map/hendonmyre/hendon_auction.map:34 | [close] 近景横向滚动百分比，缺省 100。 |
 | [onAttack-bleeding] | 1 | 1 | sample/mapsample.map:259 | 词法识别；语义待验证 |
 | [onAttack-blind] | 1 | 1 | sample/mapsample.map:264 | 词法识别；语义待验证 |

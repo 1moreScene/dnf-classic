@@ -19,7 +19,7 @@
 | [/think] | 8783 | 1678 | aicharacter/_weresist/swordman/tombstone/ai/fight.ai:27 | 当前判断结束，回到外层。 |
 | [/thkink] | 1 | 1 | monster/act8/chiefsars/ai/action.ai:121 | 归档中的异常结束拼写。读取两个分支后，错误码 2 不撤销已登记的子树。 |
 | [ai pattern] | 2571 | 2562 | aicharacter/_weresist/swordman/tombstone/ai/fight.ai:1 | AI 根入口。按脚本所有者和难度装入，已编译不代表场景可执行全部操作。 |
-| [attack success] | 79 | 79 | aicharacter/fighter/myre_striker/ai/event.ai:3 | 变量 16。判断事件提供的攻击成功值是否等于参数。地图 AI 角色在非 STUCK 的命中回调提供该值。 |
+| [attack success] | 79 | 79 | aicharacter/fighter/myre_striker/ai/event.ai:3 | 变量 16。545770 初始化本轮环境，目的地树读取未写入时的 -1。54632F 在攻击成功事件写 1，后续选取目的地不继承该值。 |
 | [check item slot cooltime] | 23 | 15 | aicharacter/swordman/pit/ai/action.ai:3 | 从一开始的快捷栏序号。空槽、越界和到期返回假。STK 按物品号或共享组查询，EQU 按穿戴部位查询。 |
 | [check key cooltime] | 32 | 21 | aicharacter/fighter/slummyprincessparis/ai/action.ai:50 | 按名称查按键序号。检查该实例的按键流冷却，到期时返回假。 |
 | [check party buff on] | 6 | 5 | aicharacter/priest/santa/ai/wisdom_pattern.ai:13 | 按职业、技能号取得增益类别，查询选中队员有效附加对象。圣职者 19 和 24 共用类别 37。 |

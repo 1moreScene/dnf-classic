@@ -1,0 +1,526 @@
+源码	行	函数	分派候选（含非分支引用）
+client/src/dungeon/benchmark_room.rs	90	setup_level	monster_index: map
+client/src/dungeon/combat.rs	594	inspect	"""master"":m.master(),""ai_condition"":m.ai_condition(),""index"":m.info.monster_index,""kind"":m.info.monster_type,"
+client/src/dungeon/combat.rs	1189	battle_frame	difficulty:self.entry.difficulty(),enemy:u32::from(a.info.monster_index),enemy_type:2,
+client/src/dungeon/combat.rs	1202	battle_frame	difficulty:self.entry.difficulty(),enemy:u32::from(m.info.monster_index),enemy_type:1,
+client/src/dungeon/combat.rs	1206	battle_frame	*self.gate_kills.entry(i32::from(m.info.monster_index)).or_default() += 1;
+client/src/dungeon/monster_name.rs	78	draw	let index = m.info.monster_index;
+client/src/dungeon/party.rs	1780	matches_members	u64::from(m.info.monster_index) == index
+client/src/dungeon.rs	606	cleared_map	.map(|a| u32::from(a.info.monster_index))
+client/src/dungeon.rs	1282	inspect	"""identity"":a.identity(),""index"":a.info.monster_index,""master"":a.master,"
+game/src/dungeon/battle/act.rs	432	advance_act_movement	if id == 24 {
+game/src/dungeon/battle/act_effects/curse.rs	185	accepts	p.index == 42005
+game/src/dungeon/battle/act_effects.rs	273	accepts	p.index == 42003
+game/src/dungeon/battle/ador.rs	130	load	if !crate::passive_object::native_rtti::ador2(index.into()) {
+game/src/dungeon/battle/ador.rs	285	ador_contact	&& matches!(self.state,State::Attack(i) if self.data.skills[i].index==0)
+game/src/dungeon/battle/ador.rs	467	receive_ador_explosion	if p.index != 40008 {
+game/src/dungeon/battle/ador_decoy.rs	104	consume_ador_decoys	.find(|o|!o.dead && o.network_identity()==Some(id) && o.definition.index==23001)
+game/src/dungeon/battle/ai.rs	503	snapshot	index: a.info.monster_index.into(),
+game/src/dungeon/battle/ai.rs	532	monster	index: m.info.monster_index.into(),
+game/src/dungeon/battle/ai_mode.rs	221	has_native_ai_mode	|| ghoul_goliath::Class::load(self.info.monster_index).is_some()
+game/src/dungeon/battle/apc/items.rs	84	load	if count > 0 && id != 0 {
+game/src/dungeon/battle/apc/items.rs	108	load	if id == 6502 {
+game/src/dungeon/battle/apc.rs	759	select	if index == 0 {
+game/src/dungeon/battle/apc.rs	953	from_summon	monster_index: packet.index, monster_level: packet.level, monster_unique_id: packet.identity[1],
+game/src/dungeon/battle/apc.rs	1589	advance_apcs	a.info.monster_index,
+game/src/dungeon/battle/apc.rs	1606	advance_apcs	if index == 0 {
+game/src/dungeon/battle/attack_motion/attached.rs	29	attaches_on_contact	crate::passive_object::native_rtti::attached_contact(self.info.monster_index.into())
+game/src/dungeon/battle/attack_motion.rs	13	projectiles	let (object, path, offset, after_frame) = match (id, index) {
+game/src/dungeon/battle/attack_motion.rs	15	projectiles	(_, 0) if native_rtti::gero(id) => (
+game/src/dungeon/battle/attack_motion.rs	16	projectiles	if id == 50004 { 30076 } else { 30075 },
+game/src/dungeon/battle/attack_motion.rs	21	projectiles	(_, 2) if native_rtti::hollow_eye(id) => (
+game/src/dungeon/battle/attack_motion.rs	131	bite_slot	match id {
+game/src/dungeon/battle/attack_motion.rs	132	bite_slot	_ if crate::passive_object::native_rtti::attached_contact(id.into()) => index == 0,
+game/src/dungeon/battle/attack_motion.rs	133	bite_slot	17 => index == 4,
+game/src/dungeon/battle/attack_motion.rs	134	bite_slot	_ if native_rtti::zombie(id) => index == 1,
+game/src/dungeon/battle/attack_motion.rs	135	bite_slot	5001..=5003 | 50000 => index == 3,
+game/src/dungeon/battle/attack_motion.rs	136	bite_slot	5004 | 5005 | 5007 | 50072 => matches!(index, 3 | 4),
+game/src/dungeon/battle/attack_motion.rs	137	bite_slot	_ if matches!(id, 250 | 251) || native_rtti::devourer(id) => matches!(index, 0 | 2 | 6),
+game/src/dungeon/battle/attack_motion.rs	156	load	let id = info.monster_index;
+game/src/dungeon/battle/attack_motion.rs	157	load	let slots: &[usize] = match id {
+game/src/dungeon/battle/attack_motion.rs	158	load	_ if crate::passive_object::native_rtti::attached_contact(id.into()) => &[1],
+game/src/dungeon/battle/attack_motion.rs	160	load	_ if matches!(id, 50064 | 50065 | 50067) || native_rtti::guard_block(id) => &[0, 1, 2, 3, 4],
+game/src/dungeon/battle/attack_motion.rs	162	load	_ if native_rtti::zombie(id) || native_rtti::devourer(id) => &[0, 1],
+game/src/dungeon/battle/attack_motion.rs	166	load	_ if native_rtti::rolling_spider(id) || native_rtti::araclotho(id) => &[1, 2],
+game/src/dungeon/battle/attack_motion.rs	167	load	_ if id == 17 || native_rtti::evil_eye(id) => &[0],
+game/src/dungeon/battle/attack_motion.rs	298	load	let jump = if id == 202 || native_rtti::alex(id) {
+game/src/dungeon/battle/attack_motion.rs	321	load	let eye_level = native_rtti::hollow_eye(id).then(|| scaled(2)).transpose()?;
+game/src/dungeon/battle/attack_motion.rs	340	load	skeleton: if native_rtti::skeleton_jump(id) {
+game/src/dungeon/battle/attack_motion.rs	346	load	glaia: if id == 50098 {
+game/src/dungeon/battle/attack_motion.rs	353	load	lotus: if id == 3002 {
+game/src/dungeon/battle/attack_motion.rs	358	load	kinol: if native_rtti::lightning_kinol(id) {
+game/src/dungeon/battle/attack_motion.rs	363	load	mine_level: if id == 50096 {
+game/src/dungeon/battle/attack_motion.rs	404	leap	let id = self.info.monster_index;
+game/src/dungeon/battle/attack_motion.rs	416	leap	match (id, index) {
+game/src/dungeon/battle/attack_motion.rs	439	leap	let short = matches!(id, 5005 | 5007 | 50072);
+game/src/dungeon/battle/attack_motion.rs	444	leap	let rate = if short && index == 3 { 1.6 } else { 1.2 };
+game/src/dungeon/battle/attack_motion.rs	449	leap	if matches!(index, 2 | 4) {
+game/src/dungeon/battle/attack_motion.rs	459	leap	height = if index == 1 { 120 } else { 90 };
+game/src/dungeon/battle/attack_motion.rs	462	leap	(id, 1) if id == 202 || native_rtti::alex(id) => {
+game/src/dungeon/battle/attack_motion.rs	474	leap	(id, slot) if matches!((id, slot), (250 | 251, 0 | 6)) || (native_rtti::devourer(id) && slot == 2) => {
+game/src/dungeon/battle/attack_motion.rs	488	leap	(_, 0..=2) if native_rtti::rolling_spider(id) => {
+game/src/dungeon/battle/attack_motion.rs	489	leap	if index == 2 {
+game/src/dungeon/battle/attack_motion.rs	493	leap	height = if index == 1 { 160 } else { 320 };
+game/src/dungeon/battle/attack_motion.rs	502	leap	(_, 2 | 5) if native_rtti::araclotho(id) || (id == 50095 && index == 5) => {
+game/src/dungeon/battle/attack_motion.rs	506	leap	slot: usize::from(native_rtti::araclotho(id)),
+game/src/dungeon/battle/attack_motion.rs	507	leap	up: if id == 50095 {
+game/src/dungeon/battle/attack_motion.rs	509	leap	} else if index == 2 {
+game/src/dungeon/battle/attack_motion.rs	735	attack_can_fly	Ok(self.data.darksteel.is_some() && self.data.skills[i].index==2 || self.act_movement.as_ref().is_some_and(|act| act.can_change_height)
+game/src/dungeon/battle/attack_motion.rs	754	receive_flight	if self.data.darksteel.is_some() && self.data.skills[i].index==2 {
+game/src/dungeon/battle/attack_motion.rs	812	advance_attack_motion	let id = self.info.monster_index;
+game/src/dungeon/battle/attack_motion.rs	815	advance_attack_motion	if id == 3002
+game/src/dungeon/battle/attack_motion.rs	816	advance_attack_motion	&& matches!(index, 12 | 13 | 15)
+game/src/dungeon/battle/attack_motion.rs	830	advance_attack_motion	let next = match index {
+game/src/dungeon/battle/attack_motion.rs	897	advance_attack_motion	if id == 17 && self.attack_motion.bite.is_some() {
+game/src/dungeon/battle/attack_motion.rs	910	advance_attack_motion	if controller && matches!(id, 5005 | 5007 | 50072) && index == 0 {
+game/src/dungeon/battle/attack_motion.rs	918	advance_attack_motion	if id == 281 && index <= 1 {
+game/src/dungeon/battle/attack_motion.rs	921	advance_attack_motion	let stop = match (id, index) {
+game/src/dungeon/battle/attack_motion.rs	923	advance_attack_motion	(id, 3) if native_rtti::devourer(id) => elapsed > 1000,
+game/src/dungeon/battle/attack_motion.rs	956	advance_attack_motion	if !controller && index == 2 && self.data.attack_motion.skeleton.is_some()
+game/src/dungeon/battle/attack_motion.rs	972	advance_attack_motion	&& self.data.attack_motion.skeleton.is_some() && index == 2
+game/src/dungeon/battle/attack_motion.rs	1011	try_bite	let id = self.info.monster_index;
+game/src/dungeon/battle/attack_motion.rs	1021	try_bite	if (id != 17 && player.runtime.action.state == crate::character::state::CharacterState::Down)
+game/src/dungeon/battle/attack_motion.rs	1027	try_bite	if id == 17 {
+game/src/dungeon/battle/attack_motion.rs	1045	bite_position	let (dx, dz) = match self.info.monster_index {
+game/src/dungeon/battle/attack_motion.rs	1046	bite_position	id if native_rtti::zombie(id) => (40, 0),
+game/src/dungeon/battle/attack_motion.rs	1069	take_throw_control	if self.info.monster_index != 17 || self.hp <= 0 || self.acknowledged { return None; }
+game/src/dungeon/battle/attack_motion.rs	1092	biting	&& (self.info.monster_index != 17 || self.animation.frame == Some(0))
+game/src/dungeon/battle/attack_motion.rs	1109	receive_bite	let id = self.info.monster_index;
+game/src/dungeon/battle/attack_motion.rs	1121	receive_bite	if (id == 17 || self.attaches_on_contact()) && self.attack_motion.bite.is_some() {
+game/src/dungeon/battle/attack_motion.rs	1132	receive_bite	(18, []) if id != 17 && self.attack_motion.bite.is_some() => self.release_bite(now)?,
+game/src/dungeon/battle/attack_motion.rs	1150	start_bite	if self.info.monster_index == 17 {
+game/src/dungeon/battle/attack_motion.rs	1155	start_bite	let rolling = matches!(self.state,State::Attack(i) if self.data.skills[i].index==6);
+game/src/dungeon/battle/attack_motion.rs	1175	release_bite	if native_rtti::zombie(self.info.monster_index) && self.position[2] > 0. {
+game/src/dungeon/battle/attack_motion.rs	1177	release_bite	} else if !native_rtti::zombie(self.info.monster_index) {
+game/src/dungeon/battle/attack_motion.rs	1199	bite_hit	if self.info.monster_index == 17 {
+game/src/dungeon/battle/attack_motion.rs	1232	bite_hit	let center = match self.info.monster_index {
+game/src/dungeon/battle/attack_motion.rs	1233	bite_hit	id if native_rtti::zombie(id) => [x + sign * 40, y, z + player.runtime.height / 2],
+game/src/dungeon/battle/braze.rs	113	receive_braze_fireball	if p.index != 30502 {
+game/src/dungeon/battle/braze.rs	468	receive_meteor_warning	|| data.index != 30500
+game/src/dungeon/battle/braze.rs	499	braze_contact	if matches!(self.state,State::Attack(i) if self.data.skills[i].index==4) {
+game/src/dungeon/battle/burrow.rs	17	update_burrow_attacks	if matches!(self.info.monster_index, 50073..=50076)
+game/src/dungeon/battle/burrow.rs	28	burrowing	matches!(self.info.monster_index, 1006 | 50073..=50076)
+game/src/dungeon/battle/burrow.rs	29	burrowing	&& matches!(self.state,State::Attack(i) if self.data.skills[i].index==3)
+game/src/dungeon/battle/burrow.rs	46	receive_burrow	if !matches!(self.info.monster_index, 1006 | 50073..=50076) || !matches!(state, 17 | 18) {
+game/src/dungeon/battle/champion.rs	168	apply_abilities	if matches!(id, 0..=9 | 11 | 15) {
+game/src/dungeon/battle/champion.rs	259	overhead_offset	let index = self.info.monster_index;
+game/src/dungeon/battle/champion.rs	260	overhead_offset	if native_rtti::hide_monster_name(index)
+game/src/dungeon/battle/champion.rs	268	overhead_offset	Some(if native_rtti::lotus_name(index) {
+game/src/dungeon/battle/city_hall.rs	21	load	if id != 1093 {
+game/src/dungeon/battle/come_in.rs	9	ai_monster	matches!(index, 56000..=60000 | 61000..=65500)
+game/src/dungeon/battle/come_in.rs	14	placement	let marked = info.prefix == 0 && ai_monster(info.monster_index) && point[2] >= 10000;
+game/src/dungeon/battle/condition.rs	145	apply_condition	let mob = self.info.monster_index;
+game/src/dungeon/battle/cosmofiend.rs	15	from_index	match index {
+game/src/dungeon/battle/cosmofiend.rs	34	init_cosmofiend_feedback	if Kind::from_index(self.info.monster_index).is_some() {
+game/src/dungeon/battle/cosmofiend.rs	41	enter_cosmofiend_feedback	if Kind::from_index(self.info.monster_index).is_none() { return; }
+game/src/dungeon/battle/cosmofiend.rs	51	cosmofiend_armor	Kind::from_index(self.info.monster_index) == Some(Kind::CNVapor)
+game/src/dungeon/battle/darksteel.rs	23	load	if !matches!(id,1053|61428){return Ok(None)}
+game/src/dungeon/battle/darksteel.rs	60	darksteel_physics	if self.data.darksteel.is_some() && matches!(self.state,State::Attack(i) if self.data.skills[i].index==2) && self.attack_motion.axes.is_some(){self.fly(map,dt)?;}
+game/src/dungeon/battle/darksteel.rs	128	darksteel_holds_attack	pub(super) fn darksteel_holds_attack(&self)->bool {self.data.darksteel.is_some() && matches!(self.state,State::Attack(i) if self.data.skills[i].index==2) && self.darksteel.jump<5}
+game/src/dungeon/battle/darksteel.rs	186	receive_darksteel_moving	if p.index!=30496{return Ok(None)}let Some(seat)=self.roster.members.iter().position(|v|*v==Some(sender)) else{return Ok(Some(false))};
+game/src/dungeon/battle/destroy.rs	16	declared_destruction	kind: Kind::Monster(m.monster_index.into()),
+game/src/dungeon/battle/destroy.rs	39	declared_destruction	if !cache.contains_key(&source.monster_index) {
+game/src/dungeon/battle/destroy.rs	40	declared_destruction	let (owner, doc) = Doc::load(pvf, &paths, source.monster_index)?;
+game/src/dungeon/battle/destroy.rs	76	declared_destruction	cache.insert(source.monster_index, programs);
+game/src/dungeon/battle/destroy.rs	78	declared_destruction	if cache[&source.monster_index]
+game/src/dungeon/battle/drake/objects.rs	46	pull_chains	|| o.definition.index != 30511
+game/src/dungeon/battle/drake/peer.rs	72	receive_drake_object	let child_source = p.index == 30512
+game/src/dungeon/battle/drake/peer.rs	94	receive_drake_object	&& matches!(m.state,State::Attack(i) if m.data.skills[i].index==2)
+game/src/dungeon/battle/drake/peer.rs	99	receive_drake_object	.any(|o| !o.dead && o.definition.index == 30395) =>
+game/src/dungeon/battle/drake/peer.rs	118	receive_drake_object	if p.index == 30395 {
+game/src/dungeon/battle/drake/peer.rs	130	receive_drake_chain	if p.index != 30511 {
+game/src/dungeon/battle/drake/peer.rs	206	receive_drake_slow	if p.index != 30396
+game/src/dungeon/battle/drake.rs	65	load	let v = match id {
+game/src/dungeon/battle/drake.rs	91	load	id if native_rtti::sacrifice_of_drake(id) => Self::Offering {
+game/src/dungeon/battle/drake.rs	166	enter_drake	if matches!(previous,State::Attack(i) if self.data.skills[i].index==2) {
+game/src/dungeon/battle/drake.rs	172	enter_drake	if o.definition.index == 30395 && !o.dead {
+game/src/dungeon/battle/drake.rs	275	advance_drake	.filter(|m| m.info.monster_index == 1011 && !m.acknowledged && m.hp > 0)
+game/src/dungeon/battle/drake.rs	318	advance_drake	.position(|s| s.index == 4)
+game/src/dungeon/battle/drake.rs	389	emit_drake	let source = if index == 4 {
+game/src/dungeon/battle/drake.rs	469	drake_breath	.find(|o| !o.dead && o.definition.index == 30395)
+game/src/dungeon/battle/drake.rs	625	drake_chains	if o.definition.index == 30511 && !o.dead && o.position()[2] <= 0 {
+game/src/dungeon/battle/drake.rs	791	drake_attack_locked	index == 1
+game/src/dungeon/battle/fallen_guardian.rs	9	fallen_guardian	self.info.monster_index == 1006
+game/src/dungeon/battle/fallen_guardian.rs	80	advance_fallen_guardian	|| !matches!(self.state,State::Attack(i) if self.data.skills[i].index==4)
+game/src/dungeon/battle/fallen_guardian.rs	111	receive_fallen_sleep	if p.index != 30505 {
+game/src/dungeon/battle/fallen_guardian.rs	123	receive_fallen_sleep	&& matches!(m.state,State::Attack(i) if m.data.skills[i].index==4)
+game/src/dungeon/battle/field.rs	131	attack_summons	if o.definition.index == 1014 {
+game/src/dungeon/battle/field.rs	178	receive_summon_field_hit	|| (o.definition.index != 1014 && !o.history.objects.insert(target.hit_key()))
+game/src/dungeon/battle/field.rs	190	scan_fields	let starfish = native_rtti::starfish(self.info.monster_index);
+game/src/dungeon/battle/field.rs	191	scan_fields	let hela = native_rtti::hela(self.info.monster_index);
+game/src/dungeon/battle/field.rs	194	scan_fields	match index {
+game/src/dungeon/battle/get_up/factory.rs	6	enabled	match index {
+game/src/dungeon/battle/get_up.rs	45	receive_get_up	if p.index != 30022 { return Ok(None) }
+game/src/dungeon/battle/ghoul_goliath.rs	13	load	match index {
+game/src/dungeon/battle/ghoul_goliath.rs	14	load	_ if native_rtti::ghoul(index) => Some(Self::CNGhoul),
+game/src/dungeon/battle/ghoul_goliath.rs	15	load	_ if native_rtti::abom(index) => Some(Self::CNIncompleteGoliath),
+game/src/dungeon/battle/ghoul_goliath.rs	48	advance_ghoul_goliath_ai	let Some(class) = Class::load(self.info.monster_index) else {
+game/src/dungeon/battle/ghoul_goliath.rs	63	enter_incomplete_goliath	if self.info.monster_index==413
+game/src/dungeon/battle/grab.rs	62	target_kind	crate::combat::target_kind::TargetKind::monster(self.info.monster_index.into(), self.info.monster_type,
+game/src/dungeon/battle/health.rs	100	apply_abilities	let use_boss = boss && abilities.iter().any(|a| a.index == 13);
+game/src/dungeon/battle/height.rs	62	load	if index == 711 {
+game/src/dungeon/battle/height.rs	70	load	if !matches!(index, 50064..=50068 | 60109) {
+game/src/dungeon/battle/height.rs	78	load	let fire = if index == 50064 {
+game/src/dungeon/battle/height.rs	131	initial_height	match index {
+game/src/dungeon/battle/height.rs	157	apply_summon_height	if self.info.monster_index == 60012 {
+game/src/dungeon/battle/hellparty.rs	49	monster_packet	index: m.monster_index,
+game/src/dungeon/battle/hellparty.rs	67	apc_packet	index: a.info.monster_index,
+game/src/dungeon/battle/hit.rs	156	receive_attack_from	if o.definition.index==20026 {
+game/src/dungeon/battle/hit.rs	160	receive_attack_from	if o.definition.index==20042 {
+game/src/dungeon/battle/hit.rs	361	hit_callback	if !stuck && crate::passive_object::native_rtti::ai_hit_event(self.monster.info.monster_index.into()) {
+game/src/dungeon/battle/hit.rs	558	character_hit_effects	let index=self.monster.info.monster_index;
+game/src/dungeon/battle/hit.rs	560	character_hit_effects	|| (local && !r.appendages.revenge.eligible(now,index,stuck)) || index!=0x41a {return Ok(())}
+game/src/dungeon/battle/hit.rs	1067	receive_device	o.clone_native_target(self.info.monster_index,self.info.monster_level,self.team(),self.position(),self.right)?;
+game/src/dungeon/battle/hit.rs	1421	target_hit_sound	if crate::passive_object::native_rtti::skeleton_hit(self.info.monster_index.into()) {
+game/src/dungeon/battle/knights/visual.rs	33	load	let title = match id {
+game/src/dungeon/battle/knights/visual.rs	36	load	"id if native_rtti::guard_block(id) => Some(""equipment/character/common/title/titleanimation/ksguard_protection.ani""),"
+game/src/dungeon/battle/knights/visual.rs	45	load	haste: (id == 50065)
+game/src/dungeon/battle/knights/visual.rs	48	load	ground: (id == 50064)
+game/src/dungeon/battle/knights/visual.rs	53	load	quake: if id == 711 {
+game/src/dungeon/battle/knights/visual.rs	97	advance_knight_motion	let hammer = self.info.monster_index == 711;
+game/src/dungeon/battle/knights/visual.rs	147	advance_knight_visual	if self.info.monster_index == 50065 && now.wrapping_sub(v.next_trace) >= 0 {
+game/src/dungeon/battle/knights/visual.rs	155	advance_knight_visual	if self.info.monster_index == 50065 && k.camouflaged && now.wrapping_sub(v.next_dust) >= 0 {
+game/src/dungeon/battle/knights/visual.rs	179	advance_knight_visual	if native_rtti::guard_block(self.info.monster_index) && k.mode.is_some_and(|m| m < 2) {
+game/src/dungeon/battle/knights/visual.rs	249	knight_traces	if self.info.monster_index != 50065 || k.stage != 2 {
+game/src/dungeon/battle/knights/visual.rs	281	knight_overlay	match self.info.monster_index {
+game/src/dungeon/battle/knights/visual.rs	282	knight_overlay	id if native_rtti::guard_block(id) => {
+game/src/dungeon/battle/knights/visual.rs	312	knight_flash	if self.info.monster_index != 50068 {
+game/src/dungeon/battle/knights/visual.rs	318	knight_flash	if !matches!(self.state,State::Attack(i) if self.data.skills[i].index==2) {
+game/src/dungeon/battle/knights.rs	50	load	let len = match id {
+game/src/dungeon/battle/knights.rs	54	load	id if native_rtti::guard_block(id) => 13,
+game/src/dungeon/battle/knights.rs	63	load	let counter = if id == 50064 {
+game/src/dungeon/battle/knights.rs	70	load	let slots: &[u16] = match id {
+game/src/dungeon/battle/knights.rs	74	load	id if native_rtti::guard_block(id) => &[42003, 42004, 42005, 42006, 48011],
+game/src/dungeon/battle/knights.rs	81	load	let flame = if id == 50064 {
+game/src/dungeon/battle/knights.rs	115	init_knight	if self.info.monster_index != 711 {
+game/src/dungeon/battle/knights.rs	129	advance_knight_wake	if self.info.monster_index != 711 && !k.wake_playing {
+game/src/dungeon/battle/knights.rs	145	advance_knight_wake	k.scale = if self.info.monster_index == 711 {
+game/src/dungeon/battle/knights.rs	147	advance_knight_wake	} else if self.info.monster_index == 50064 || self.info.monster_index == 50068 && !map_spawn
+game/src/dungeon/battle/knights.rs	176	knight_gauge_width	if !native_rtti::guard_block(self.info.monster_index) || !k.awake || !k.mode.is_some_and(|mode| mode < 2) {
+game/src/dungeon/battle/knights.rs	204	native_damage_contact	if self.info.monster_index != 711 {
+game/src/dungeon/battle/knights.rs	207	native_damage_contact	let third = matches!(self.state,State::Attack(i) if self.data.skills[i].index==3);
+game/src/dungeon/battle/knights.rs	258	update_knight_rates	let (speed, recovery) = match self.info.monster_index {
+game/src/dungeon/battle/knights.rs	277	set_knight_fire_stage	if self.info.monster_index != 50064 {
+game/src/dungeon/battle/knights.rs	346	enter_knight_attack	let kind = match (self.info.monster_index, slot) {
+game/src/dungeon/battle/knights.rs	361	enter_knight_attack	if self.info.monster_index == 711 {
+game/src/dungeon/battle/knights.rs	364	enter_knight_attack	let sound = if self.info.monster_index == 711 {
+game/src/dungeon/battle/knights.rs	403	advance_knight_cast	if self.info.monster_index == 711 {
+game/src/dungeon/battle/knights.rs	431	advance_knight_cast	} else if self.info.monster_index == 50068 {
+game/src/dungeon/battle/knights.rs	509	finish_knight_attack	if self.info.monster_index == 711 && k.stomps != 0 {
+game/src/dungeon/battle/knights.rs	543	receive_knight_state	let id = self.info.monster_index;
+game/src/dungeon/battle/knights.rs	544	receive_knight_state	match (id, code, args) {
+game/src/dungeon/battle/knights.rs	545	receive_knight_state	(id, 27 | 28, [slot @ 0..=2]) if native_rtti::guard_block(id) => {
+game/src/dungeon/battle/knights.rs	583	knight_absorbs	native_rtti::guard_block(self.info.monster_index)
+game/src/dungeon/battle/knights.rs	592	knight_attack_enabled	if self.info.monster_index == 711 && index == 3 {
+game/src/dungeon/battle/knights.rs	601	knight_attack_enabled	if self.info.monster_index == 50068 && index == 2 {
+game/src/dungeon/battle/knights.rs	632	knight_reflect	} else if self.info.monster_index == 50064 && k.stage == 2 {
+game/src/dungeon/battle/knights.rs	637	knight_reflect	let value = if self.info.monster_index == 50064 {
+game/src/dungeon/battle/knights.rs	645	knight_reflect	let keep = self.info.monster_index != 50064;
+game/src/dungeon/battle/knights.rs	732	knight_contact	if self.info.monster_index == 50065
+game/src/dungeon/battle/knights.rs	871	advance_knight	if self.info.monster_index == 50064 {
+game/src/dungeon/battle/knights.rs	897	advance_knight	if self.info.monster_index == 711 {
+game/src/dungeon/battle/knights.rs	917	advance_knight	let chance = if native_rtti::guard_block(self.info.monster_index) {
+game/src/dungeon/battle/knights.rs	936	advance_knight	let id = self.info.monster_index;
+game/src/dungeon/battle/knights.rs	938	advance_knight	match id {
+game/src/dungeon/battle/knights.rs	945	advance_knight	.filter(|m| m.info.monster_index == 705 && m.hp > 0)
+game/src/dungeon/battle/knights.rs	960	advance_knight	id if native_rtti::guard_block(id) && (!k.started || now.wrapping_sub(k.since) > k.duration) => {
+game/src/dungeon/battle/knights.rs	1034	receive_knight_thunder	|| p.index != 30311
+game/src/dungeon/battle/knights.rs	1046	receive_knight_thunder	&& m.info.monster_index == 50068
+game/src/dungeon/battle/knights.rs	1052	receive_knight_thunder	if !matches!(m.state,State::Attack(i) if m.data.skills[i].index==2) {
+game/src/dungeon/battle/knights.rs	1118	receive_monster_message_with_party	match (m.info.monster_index, p.command, p.arguments.as_slice()) {
+game/src/dungeon/battle/knights.rs	1318	receive_knight_ice	if p.index != 30310
+game/src/dungeon/battle/knights.rs	1338	receive_knight_ice	&& m.info.monster_index == 50067
+game/src/dungeon/battle/knights.rs	1400	native_contact_source	let valid = match m.info.monster_index {
+game/src/dungeon/battle/knights.rs	1401	native_contact_source	711 => p.index == 30312 && p.parameter == 0,
+game/src/dungeon/battle/knights.rs	1402	native_contact_source	id if native_rtti::guard_block(id) => matches!(p.index, 42003..=42006 | 48011) && k.mode.is_some(),
+game/src/dungeon/battle/knights.rs	1403	native_contact_source	50064 => p.index == 42004,
+game/src/dungeon/battle/knights.rs	1409	native_contact_source	&& p.keep_damage_reaction == (m.info.monster_index != 50064))
+game/src/dungeon/battle/lotus.rs	14	starfish_count	&& (250..=253).contains(&m.info.monster_index)
+game/src/dungeon/battle/lotus.rs	83	permits_starfish	&& matches!(self.state,State::Attack(i) if self.data.skills[i].index==14)
+game/src/dungeon/battle/lotus.rs	95	lotus_hold	.filter(|m| m.info.monster_index == 3002)
+game/src/dungeon/battle/magma.rs	30	load	let len = match id {
+game/src/dungeon/battle/magma.rs	31	load	_ if native_rtti::atlas(id) => 2,
+game/src/dungeon/battle/magma.rs	32	load	_ if native_rtti::goliath(id) => 7,
+game/src/dungeon/battle/magma.rs	33	load	_ if native_rtti::titan(id) => 1,
+game/src/dungeon/battle/magma.rs	34	load	_ if native_rtti::hela(id) => 6,
+game/src/dungeon/battle/magma.rs	40	load	let giant = native_rtti::abom(id);
+game/src/dungeon/battle/magma.rs	43	load	for i in 0..if native_rtti::atlas(id) { 2 } else { 3 } {
+game/src/dungeon/battle/magma.rs	63	load	web: native_rtti::atlas(id)
+game/src/dungeon/battle/magma.rs	66	load	explosion: native_rtti::hela(id)
+game/src/dungeon/battle/magma.rs	81	magma_armor	let low = match self.info.monster_index {
+game/src/dungeon/battle/magma.rs	82	magma_armor	id if native_rtti::goliath(id) => Some(p.ints[6]),
+game/src/dungeon/battle/magma.rs	83	magma_armor	id if native_rtti::titan(id) => Some(p.ints[0]),
+game/src/dungeon/battle/magma.rs	113	advance_magma	match self.info.monster_index {
+game/src/dungeon/battle/magma.rs	114	advance_magma	id if native_rtti::atlas(id) && controller
+game/src/dungeon/battle/magma.rs	125	advance_magma	id if native_rtti::goliath(id) && controller => {
+game/src/dungeon/battle/magma.rs	153	advance_magma	id if native_rtti::hela(id) => {
+game/src/dungeon/battle/magma.rs	189	magma_frames	let charge = if native_rtti::atlas(self.info.monster_index) {
+game/src/dungeon/battle/magma.rs	213	magma_frames	.play(if native_rtti::goliath(self.info.monster_index) {
+game/src/dungeon/battle/magma.rs	242	magma_frames	if native_rtti::atlas(self.info.monster_index)
+game/src/dungeon/battle/magma.rs	258	magma_frames	if native_rtti::atlas(self.info.monster_index)
+game/src/dungeon/battle/magma.rs	280	magma_contact	if !native_rtti::hela(self.info.monster_index)
+game/src/dungeon/battle/magma.rs	367	projectiles	if id != 50034 || slot > 1 {
+game/src/dungeon/battle/mistylime.rs	10	load	match index {1060=>Some(Self::CNMistylime),1061=>Some(Self::CNAzuriness),_=>None}
+game/src/dungeon/battle/monster_equipment.rs	6	paths	match index {
+game/src/dungeon/battle/monster_flower.rs	24	load	if !matches!(id, 903 | 905 | 55025) {
+game/src/dungeon/battle/monster_flower.rs	219	receive_flower_gas	if p.index != 48021 {
+game/src/dungeon/battle/mp.rs	91	refresh_target_regeneration	if super::cosmofiend::Kind::from_index(self.info.monster_index).is_some() {
+game/src/dungeon/battle/naias.rs	14	load	if !native_rtti::naias(id.into()) {
+game/src/dungeon/battle/naias.rs	17	load	let wave = if id == 60006 { 30380 } else { 30094 };
+game/src/dungeon/battle/naias.rs	18	load	let gas = if native_rtti::naias_counter(id.into()) {
+game/src/dungeon/battle/naias.rs	60	advance_naias	|| !matches!(self.state,State::Attack(i) if self.data.skills[i].index==1)
+game/src/dungeon/battle/naias.rs	141	receive_naias	let wave = p.index != 48023;
+game/src/dungeon/battle/naias.rs	147	receive_naias	|| !matches!(m.state,State::Attack(k) if m.data.skills[k].index==1)
+game/src/dungeon/battle/native_appendages.rs	27	load	let (radius, change) = match id {
+game/src/dungeon/battle/native_contact.rs	398	ground_contact	self.info.monster_index == 50091 && p.contact_remaining[2..] == [100; 3]
+game/src/dungeon/battle/native_contact.rs	406	accepts_ground_contact	&& matches!(self.state,State::Attack(i) if self.data.skills[i].index==0)
+game/src/dungeon/battle/overgrowth.rs	40	load	if !matches!(id,1052|61427) {return Ok(None)}
+game/src/dungeon/battle/overgrowth.rs	179	receive_native_temporary	if p.index!=48037 {return Ok(None)}
+game/src/dungeon/battle/overgrowth.rs	201	receive_overgrowth_object	if p.index==30522 {if i32::from(p.position[2])!=i32::from(p.position[1])+120 {return Ok(Some(false))}}
+game/src/dungeon/battle/overgrowth.rs	224	receive_overgrowth_moving	let projectile=if p.index==30521 {
+game/src/dungeon/battle/peer.rs	847	receive_object	&& p.state == 17 && (m.data.attack_motion.can_bite() || m.info.monster_index == 17)
+game/src/dungeon/battle/peer.rs	880	receive_hit	&& let Some(leg) = self.monsters.iter_mut().filter(|m|m.info.monster_index==3002)
+game/src/dungeon/battle/peer.rs	882	receive_hit	.find(|o|!o.dead && o.definition.index==30028 && o.peer_id==Some(packet.attacker))
+game/src/dungeon/battle/provocation_doll.rs	24	load	if index!=60010 {return Ok(None)}
+game/src/dungeon/battle/reaction/constructor.rs	6	frames	Some(match index {
+game/src/dungeon/battle/reaction.rs	43	parameters	let frames = match constructor::frames(info.monster_index) {
+game/src/dungeon/battle/resurrection.rs	71	receive_resurrection	if p.index != 48001 || p.parameter != 3 {
+game/src/dungeon/battle/salvo.rs	38	projectiles	let group: Option<(u32, &str, &[&str], [i32; 3], usize)> = match (id, slot) {
+game/src/dungeon/battle/salvo.rs	42	projectiles	"(_, 2) if native_rtti::atlas(id) => Some((30110,""monster/magma/particle/"",&[""throwweb""],[65,0,50],4)),"
+game/src/dungeon/battle/salvo.rs	43	projectiles	(_, 0) if native_rtti::araclotho(id) => Some((
+game/src/dungeon/battle/salvo.rs	50	projectiles	(_, 1) if native_rtti::araclotho(id) => Some((
+game/src/dungeon/battle/salvo.rs	86	projectiles	match (id, slot) {
+game/src/dungeon/battle/salvo.rs	112	projectiles	(_, 2) if native_rtti::evil_eye(id) => {
+game/src/dungeon/battle/salvo.rs	154	stationary	if native_rtti::evil_eye(id) {
+game/src/dungeon/battle/salvo.rs	159	stationary	if id == 17 {
+game/src/dungeon/battle/salvo.rs	162	stationary	if matches!(id, 17 | 1006 | 50073..=50076) {
+game/src/dungeon/battle/salvo.rs	165	stationary	for &index in match id {
+game/src/dungeon/battle/salvo.rs	168	stationary	_ if native_rtti::titan(id) => &[48043u16][..],
+game/src/dungeon/battle/salvo.rs	169	stationary	_ if native_rtti::hela(id) => &[30320u16][..],
+game/src/dungeon/battle/salvo.rs	188	placement	if index == 30305 {
+game/src/dungeon/battle/salvo.rs	206	retains_salvo	previous == self.state && self.info.monster_index == 50062
+game/src/dungeon/battle/salvo.rs	207	retains_salvo	&& matches!(previous, State::Attack(i) if self.data.skills[i].index == 2)
+game/src/dungeon/battle/salvo.rs	244	eye_laser	native_rtti::evil_eye(self.info.monster_index)
+game/src/dungeon/battle/salvo.rs	245	eye_laser	&& matches!(self.state,State::Attack(i) if self.data.skills[i].index==1)
+game/src/dungeon/battle/salvo.rs	299	eye_frame	if index == 48029 {
+game/src/dungeon/battle/salvo.rs	362	receive_followup	if p.index == 30391 && p.owner == Some(master) && p.direction.horizontal() {
+game/src/dungeon/battle/salvo.rs	429	followup_direction	match index {
+game/src/dungeon/battle/salvo.rs	455	derived_frame	let id = self.info.monster_index;
+game/src/dungeon/battle/salvo.rs	466	derived_frame	match (id, slot) {
+game/src/dungeon/battle/salvo.rs	467	derived_frame	(_, 1) if native_rtti::keraha(id) && n < 4 && frame == 3 + n * 2 => {
+game/src/dungeon/battle/salvo.rs	473	derived_frame	(_, 2) if native_rtti::keraha(id) && n == 0 => {
+game/src/dungeon/battle/salvo.rs	503	derived_frame	if id == 3002 && (12..=15).contains(&slot) && frame == 3 && n == 0 {
+game/src/dungeon/battle/salvo.rs	506	derived_frame	let (index, level, count) = match (id, slot) {
+game/src/dungeon/battle/salvo.rs	507	derived_frame	(_, 2) if native_rtti::titan(self.info.monster_index) && n == 0 && frame == 11 => (48043, 0, 1),
+game/src/dungeon/battle/salvo.rs	517	derived_frame	let pos = match (id, slot) {
+game/src/dungeon/battle/salvo.rs	548	effects	if id == 15 {
+game/src/dungeon/battle/salvo.rs	560	effects	if let Some(name) = match id {
+game/src/dungeon/battle/salvo.rs	591	derived_effects	if self.info.monster_index != 15 {
+game/src/dungeon/battle/salvo.rs	605	derived_effects	(self.info.monster_index, slot),
+game/src/dungeon/battle/salvo.rs	657	resolve_disenchant	if !native_rtti::soul_eter(source.info.monster_index)
+game/src/dungeon/battle/seal_stone.rs	13	load	if id != 50097 {
+game/src/dungeon/battle/seal_stone.rs	29	spirit	native_rtti::spirit(index)
+game/src/dungeon/battle/seal_stone.rs	46	advance_seal	.filter(|m| !m.acknowledged && spirit(m.info.monster_index) && m.team() == self.team())
+game/src/dungeon/battle/succubus.rs	20	load	if index != 1061 {
+game/src/dungeon/battle/succubus.rs	36	enter_azuriness	&& matches!(self.state,State::Attack(i) if self.data.skills[i].index==0)
+game/src/dungeon/battle/succubus.rs	55	advance_azuriness	|| !matches!(self.state,State::Attack(i) if self.data.skills[i].index==0)
+game/src/dungeon/battle/succubus.rs	133	receive_azuriness	if p.index != 30516 {
+game/src/dungeon/battle/summon.rs	95	prepare_normal_team	if matches!(self.info.monster_index,1069|1098) {
+game/src/dungeon/battle/summon.rs	619	create_summons	monster_index: row.index,
+game/src/dungeon/battle/summon.rs	629	create_summons	let key = (info.monster_index, info.monster_level, level);
+game/src/dungeon/battle/summon.rs	673	create_summons	if crate::passive_object::native_rtti::ador2(m.info.monster_index.into()) {
+game/src/dungeon/battle/summon.rs	923	throw_at	let template=self.info.monster_index;
+game/src/dungeon/battle/summon.rs	931	throw_at	let eye = native_rtti::hollow_eye(self.info.monster_index) && self.data.skills[i].index == 2;
+game/src/dungeon/battle/summon.rs	936	throw_at	if zealot::believer(self.info.monster_index) && matches!(self.data.skills[i].index, 1 | 2) {
+game/src/dungeon/battle/summon.rs	940	throw_at	if matches!(self.info.monster_index, 50009 | 56414)
+game/src/dungeon/battle/summon.rs	947	throw_at	let missile = native_rtti::araclotho(template) && slot == 1;
+game/src/dungeon/battle/summon.rs	951	throw_at	} else if native_rtti::atlas(template) && slot == 2{self.data.magma.as_ref().unwrap().ints[1]} else if (template,slot)==(50034,0){self.data.magma.as_ref().unwrap().ints[0]} else { 0 };
+game/src/dungeon/battle/summon.rs	960	throw_at	if self.info.monster_index == 50062 {
+game/src/dungeon/battle/summon.rs	987	throw_at	if template==50004 && slot==3 {
+game/src/dungeon/battle/summon.rs	999	throw_at	if matches!((template,slot),(50062,1)|(202,2|3)) && frame != t.after_frame + 1 {
+game/src/dungeon/battle/summon.rs	1008	throw_at	let x = if eye && self.right { 40 } else if template==202 && self.right {80} else { x };
+game/src/dungeon/battle/summon.rs	1178	permits_monster_summon	if native_rtti::goliath(self.info.monster_index) || native_rtti::dingo(self.info.monster_index) || matches!(self.info.monster_index, 711 | 50068 | 50091 | 1010) {
+game/src/dungeon/battle/targeting/revenge.rs	30	load	let id = info.monster_index;
+game/src/dungeon/battle/targeting/revenge.rs	31	load	let (family, chance) = if native_rtti::tau_friendship(id) {
+game/src/dungeon/battle/targeting/revenge.rs	33	load	} else if native_rtti::starfish(id) {
+game/src/dungeon/battle/targeting/revenge.rs	35	load	} else if native_rtti::zealot_friendship(id) {
+game/src/dungeon/battle/targeting/revenge.rs	39	load	if native_rtti::zealot_father(id) {
+game/src/dungeon/battle/targeting/revenge.rs	41	load	} else if native_rtti::zealot_pope(id) {
+game/src/dungeon/battle/targeting/revenge.rs	67	accepts	Family::StarFish => native_rtti::starfish(receiver.info.monster_index),
+game/src/dungeon/battle/targeting/revenge.rs	68	accepts	Family::Zealot => native_rtti::zealot_friendship(receiver.info.monster_index),
+game/src/dungeon/battle/targeting/revenge.rs	83	roll_friendship	let id = self.info.monster_index;
+game/src/dungeon/battle/targeting/revenge.rs	85	roll_friendship	|| (native_rtti::tau_guard_friendship(id) && self.state_packet().state == 17)
+game/src/dungeon/battle/targeting/revenge.rs	86	roll_friendship	|| (native_rtti::tau_meta_friendship(id) && self.control.recent_attacker.is_none())
+game/src/dungeon/battle/targeting/revenge.rs	108	uses_script_ai	native_rtti::ai_monster(self.info.monster_index.into()) && self.info.monster_index != 0
+game/src/dungeon/battle/targeting/revenge.rs	129	begin_alert	if native_rtti::alert_before_hit(self.info.monster_index) {
+game/src/dungeon/battle/targeting/revenge.rs	147	finish_alert	let id = self.info.monster_index;
+game/src/dungeon/battle/targeting/revenge.rs	149	finish_alert	&& (native_rtti::golem_alert(id) || native_rtti::dogri_alert(id))
+game/src/dungeon/battle/targeting.rs	96	selection	&& crate::passive_object::native_rtti::ai_monster(m.info.monster_index.into())),
+game/src/dungeon/battle/thrown.rs	252	receive_thrown	if h.index == 30250 {
+game/src/dungeon/battle/thrown.rs	278	receive_thrown	} else if h.index == 48012 {
+game/src/dungeon/battle/underfoot.rs	19	load	if id != 1081 {
+game/src/dungeon/battle/underfoot.rs	194	advance_underfoot	if self.info.monster_index == 50096
+game/src/dungeon/battle/underfoot.rs	196	advance_underfoot	&& matches!(self.state,State::Attack(i) if self.data.skills[i].index==3)
+game/src/dungeon/battle/underfoot.rs	200	advance_underfoot	if self.info.monster_index == 1094 && party.controller {
+game/src/dungeon/battle/underfoot.rs	206	advance_underfoot	if native_rtti::soul_eter(self.info.monster_index) && self.state_packet().state == 0 && party.controller {
+game/src/dungeon/battle/underfoot.rs	246	underfoot_mode	let id = self.info.monster_index;
+game/src/dungeon/battle/underfoot.rs	248	underfoot_mode	|| native_rtti::soul_eter(id)
+game/src/dungeon/battle/underfoot.rs	249	underfoot_mode	|| native_rtti::dingo(id)
+game/src/dungeon/battle/underfoot.rs	250	underfoot_mode	|| native_rtti::spirit_mode(id)
+game/src/dungeon/battle/underfoot.rs	251	underfoot_mode	|| native_rtti::higher_spirit_mode(id)
+game/src/dungeon/battle/underfoot.rs	252	underfoot_mode	|| native_rtti::skeleton_mode(id)
+game/src/dungeon/battle/underfoot.rs	253	underfoot_mode	|| native_rtti::stone_skeleton(id)
+game/src/dungeon/battle/underfoot.rs	254	underfoot_mode	|| native_rtti::szak_skeleton(id)
+game/src/dungeon/battle/underfoot.rs	255	underfoot_mode	|| native_rtti::dark_elf_guard(id)
+game/src/dungeon/battle/underfoot.rs	256	underfoot_mode	|| matches!(id, 1081 | 1094 | 50091 | 50096)
+game/src/dungeon/battle/underfoot.rs	286	object_goal_state	match self.info.monster_index {
+game/src/dungeon/battle/underfoot.rs	294	goal_candidates	let (index, scene) = if self.info.monster_index == 1094 {
+game/src/dungeon/battle/underfoot.rs	363	advance_underfoot_ai	let id = self.info.monster_index;
+game/src/dungeon/battle/underfoot.rs	365	advance_underfoot_ai	let ranged = native_rtti::dark_elf_guard(id);
+game/src/dungeon/battle/underfoot.rs	372	advance_underfoot_ai	if !native_rtti::higher_spirit_mode(id) || self.state_packet().state != 13 {
+game/src/dungeon/battle/underfoot.rs	376	advance_underfoot_ai	let next = match (id, mode, has) {
+game/src/dungeon/battle/underfoot.rs	377	advance_underfoot_ai	(_, 5, false) if native_rtti::spirit_mode(id) || native_rtti::higher_spirit_mode(id) => None,
+game/src/dungeon/battle/underfoot.rs	414	advance_underfoot_ai	&& (id == 50096 && (self.hp as f32) < self.max_hp() as f32 * 0.5
+game/src/dungeon/battle/underfoot.rs	415	advance_underfoot_ai	|| id == 1094 && self.removed_equipment.contains(&9))
+game/src/dungeon/battle/underfoot.rs	418	advance_underfoot_ai	let found = if id == 1094 {
+game/src/dungeon/battle/underfoot.rs	462	native_circle_child	match self.info.monster_index {
+game/src/dungeon/battle/underfoot.rs	464	native_circle_child	id if native_rtti::dingo(id) => Some((1095, basis.try_into().ok()?)),
+game/src/dungeon/battle/underfoot.rs	472	knight_child	match self.info.monster_index {
+game/src/dungeon/battle/underfoot.rs	496	permits_underfoot_summon	} else if native_rtti::goliath(self.info.monster_index) && let Some(m) = &self.data.magma {
+game/src/dungeon/battle/underfoot.rs	548	dingo_guarding	native_rtti::dingo(self.info.monster_index) && self.state == State::Custom(0)
+game/src/dungeon/battle/underfoot.rs	572	enter_entrance_pair	if self.info.monster_index == 50091 {
+game/src/dungeon/battle/underfoot.rs	575	enter_entrance_pair	if native_rtti::dingo(self.info.monster_index)
+game/src/dungeon/battle/underfoot.rs	593	enter_entrance_pair	match (self.info.monster_index, self.data.skills[i].index) {
+game/src/dungeon/battle/underfoot.rs	594	enter_entrance_pair	"(id, 0 | 1) if native_rtti::dingo(id) => self.native.sounds.extend([""DINGO_ATK"", ""DINGO_SWORD""]),"
+game/src/dungeon/battle/underfoot.rs	595	enter_entrance_pair	"(id, 2) if native_rtti::dingo(id) => self.native.sounds.push(""DINGO_ATK_SHIELD""),"
+game/src/dungeon/battle/underfoot.rs	617	advance_entrance_pair	let id = self.info.monster_index;
+game/src/dungeon/battle/underfoot.rs	627	advance_entrance_pair	&& (m.info.monster_index == index
+game/src/dungeon/battle/underfoot.rs	628	advance_entrance_pair	|| index == 1095 && m.info.monster_index == 55013)
+game/src/dungeon/battle/underfoot.rs	642	advance_entrance_pair	if id == 50091
+game/src/dungeon/battle/underfoot.rs	643	advance_entrance_pair	&& matches!(self.state,State::Attack(i) if self.data.skills[i].index==0)
+game/src/dungeon/battle/underfoot.rs	660	advance_entrance_pair	|| !native_rtti::dingo(id)
+game/src/dungeon/battle/underfoot.rs	759	hit_flower	if self.info.monster_index == 50096 {
+game/src/dungeon/battle/vapor.rs	34	load	if !matches!(id, 1051 | 61426) {
+game/src/dungeon/battle/vapor.rs	334	receive_vapor_bubble	if p.index != 30513 {
+game/src/dungeon/battle/vehicle.rs	30	load	destroy: load(match id {
+game/src/dungeon/battle/vehicle.rs	36	load	"damage: (id == 271).then(|| load(""batidamage"")).transpose()?,"
+game/src/dungeon/battle/vehicle.rs	37	load	"flame: (id == 272).then(|| load(""flamethrower"")).transpose()?,"
+game/src/dungeon/battle/vehicle.rs	38	load	muzzle: if matches!(id, 270 | 272 | 41005 | 42004) {
+game/src/dungeon/battle/vehicle.rs	49	vehicle	matches!(id, 270..=273 | 41005 | 42004)
+game/src/dungeon/battle/vehicle.rs	58	laser_objects	if id == 273 {
+game/src/dungeon/battle/vehicle.rs	73	projectiles	let (index, path, offset, after_frame) = match (id, i) {
+game/src/dungeon/battle/vehicle.rs	85	projectiles	match id {
+game/src/dungeon/battle/vehicle.rs	96	projectiles	let directions: &[i16] = if matches!(id, 50009 | 56414) {
+game/src/dungeon/battle/vehicle.rs	251	vehicle_state	let (tag, offset) = match (self.info.monster_index, self.data.skills[i].index) {
+game/src/dungeon/battle/vehicle.rs	357	native_frames	State::Attack(i) => match (self.info.monster_index, self.data.skills[i].index) {
+game/src/dungeon/battle/vehicle.rs	539	publish_stationary	if def.index == 48043 {
+game/src/dungeon/battle/vehicle.rs	633	receive_native_throw	|| if p.index == 30200 {
+game/src/dungeon/battle/vehicle.rs	653	receive_native_throw	if p.index==30540 && (m.removed_equipment.contains(&9) || p.motion.right!=m.right) {return Ok(false);}
+game/src/dungeon/battle/vehicle.rs	654	receive_native_throw	if p.index==30110 && m.data.magma.as_ref().is_none_or(|v|v.ints[1]!=p.parameter){return Ok(false);}
+game/src/dungeon/battle/vehicle.rs	655	receive_native_throw	if p.index==30321 && m.data.magma.as_ref().is_none_or(|v|v.ints[0]!=p.parameter){return Ok(false);}
+game/src/dungeon/battle/vehicle.rs	659	receive_native_throw	let aimed = (m.info.monster_index, skill.index) == (50062, 2)
+game/src/dungeon/battle/vehicle.rs	660	receive_native_throw	|| (m.info.monster_index, skill.index) == (50004, 3) && p.motion.right;
+game/src/dungeon/battle/vehicle.rs	685	receive_native_throw	let dx = if m.info.monster_index == 202 && p.motion.right {
+game/src/dungeon/battle/vehicle.rs	707	receive_native_throw	if m.info.monster_index == 50062 && skill.index == 0 {
+game/src/dungeon/battle/vehicle.rs	727	receive_native_throw	if p.index==30540 {m.remove_equipment(&[9]);}
+game/src/dungeon/battle/vehicle.rs	763	receive_laser	if m.info.monster_index != 273 && !native_rtti::evil_eye(m.info.monster_index) {
+game/src/dungeon/battle/vehicle.rs	767	receive_laser	let (limit, level) = match (m.info.monster_index, m.data.skills[i].index, p.index) {
+game/src/dungeon/battle/vehicle.rs	768	receive_laser	(id, 2, 48043) if native_rtti::titan(id) && pos == [x, y, z] => (1, 0),
+game/src/dungeon/battle/vehicle.rs	769	receive_laser	(id, _, 30320) if native_rtti::hela(id) && p.direction==m.right.into() => (1,0),
+game/src/dungeon/battle/vehicle.rs	803	receive_laser	if p.index == 48043 {
+game/src/dungeon/battle/vehicle.rs	824	receive_laser	if native_rtti::evil_eye(m.info.monster_index) {
+game/src/dungeon/battle/zealot.rs	17	ring_bell	|| !believer(m.info.monster_index)
+game/src/dungeon/battle/zealot.rs	58	believer	matches!(id,260..=266|50009..=50012|55008|55024|60102|61433|61434|56414..=56417)
+game/src/dungeon/battle/zealot.rs	169	ritual	let r = match (self.info.monster_index, state, args) {
+game/src/dungeon/battle/zealot.rs	234	enter_native	if vehicle::vehicle(self.info.monster_index) {
+game/src/dungeon/battle/zealot.rs	282	native_decision	let id = self.info.monster_index;
+game/src/dungeon/battle/zealot.rs	290	native_decision	let ritual = match id {
+game/src/dungeon/battle/zealot.rs	298	native_decision	.filter(|m| vehicle::vehicle(m.info.monster_index))
+game/src/dungeon/battle/zealot.rs	327	native_decision	let pope = matches!(id, 262 | 266 | 61434);
+game/src/dungeon/battle/zealot.rs	329	native_decision	.filter(|m| matches!(m.info.monster_index, 260 | 263 | 55008 | 264))
+game/src/dungeon/battle/zealot.rs	358	native_decision	if matches!(id, 50012 | 56417) && self.data.skills[i].index == 3 {
+game/src/dungeon/battle/zealot.rs	382	native_destination	let id = self.info.monster_index;
+game/src/dungeon/battle/zealot.rs	412	start_repair	&& vehicle::vehicle(v.info.monster_index)
+game/src/dungeon/battle/zealot.rs	522	resolve_zealots	if matches!(v.info.monster_index, 260 | 263 | 55008 | 264) {
+game/src/dungeon/battle/zealot.rs	569	resolve_zealots	let value = match id {
+game/src/dungeon/battle/zealot.rs	616	warning_in_bounds	State::Attack(i) if self.info.monster_index == 3002 => {
+game/src/dungeon/battle/zealot.rs	623	warning_in_bounds	State::Attack(i) if native_rtti::keraha(self.info.monster_index) => {
+game/src/dungeon/battle/zealot.rs	641	warning_template	if native_rtti::keraha(self.info.monster_index) {
+game/src/dungeon/battle/zealot.rs	644	warning_template	if native_rtti::evil_eye(self.info.monster_index) {
+game/src/dungeon/battle/zealot.rs	652	thunder	match self.info.monster_index {
+game/src/dungeon/battle/zealot.rs	653	thunder	id if native_rtti::pope_thunder(id) => Some((30073, 3, 50)),
+game/src/dungeon/battle/zealot.rs	654	thunder	id if native_rtti::light_thunder(id) => Some((30074, 10, 30)),
+game/src/dungeon/battle/zealot.rs	671	thunder_warning	parameter: if index == 30059 { 3 } else { 1 },
+game/src/dungeon/battle/zealot.rs	711	receive_monster_warning	&& (m.warning_template().is_some() || m.info.monster_index == 3002 || m.data.flower.is_some())
+game/src/dungeon/battle/zealot.rs	721	receive_monster_warning	if data.index != 30351 || data.level != 0 || data.position[2] != 0
+game/src/dungeon/battle/zealot.rs	755	receive_monster_warning	if m.info.monster_index == 3002 {
+game/src/dungeon/battle/zealot.rs	783	receive_monster_warning	let count = match (m.info.monster_index, m.data.skills[i].index) {
+game/src/dungeon/battle/zealot.rs	786	receive_monster_warning	(id, 1 | 2) if native_rtti::keraha(id) => 4,
+game/src/dungeon/battle/zealot.rs	787	receive_monster_warning	(id, 3) if native_rtti::evil_eye(id) => 1,
+game/src/dungeon/battle/zealot.rs	1000	receive_tombstone	if p.index == 20014 {
+game/src/dungeon/battle/zealot.rs	1163	receive_lotus_mind	if !matches!(self.state,State::Attack(i) if self.data.skills[i].index==16)
+game/src/dungeon/battle.rs	680	load	let (path, mob) = Doc::load(pvf, paths, info.monster_index)?;
+game/src/dungeon/battle.rs	717	load	let motion_scale = match info.monster_index {
+game/src/dungeon/battle.rs	729	load	let constructed = monster_equipment::paths(info.monster_index).iter().copied();
+game/src/dungeon/battle.rs	915	load	let come_in = if native_rtti::ghoul_rise(info.monster_index) {
+game/src/dungeon/battle.rs	917	load	let morgan = native_rtti::morgan(info.monster_index);
+game/src/dungeon/battle.rs	928	load	let flower = monster_flower::Parameters::load(pvf, info.monster_index, &mob)?;
+game/src/dungeon/battle.rs	932	load	let id = info.monster_index;
+game/src/dungeon/battle.rs	962	load	rain: matches!(id, 50012 | 56417)
+game/src/dungeon/battle.rs	1054	load	"if native_rtti::dingo(id) {custom.insert(0,motion(""[etc motion]"",0)?.context(""missing Dingo defense"")?);}"
+game/src/dungeon/battle.rs	1056	load	let szak_guard = if native_rtti::szak_skeleton(id) {
+game/src/dungeon/battle.rs	1125	load	entrance_pair: if native_rtti::dingo(id) || id == 50091 {
+game/src/dungeon/battle.rs	1127	load	"ensure!(values.len()==if native_rtti::dingo(id){3}else{2},""invalid entrance monster parameters"");"
+game/src/dungeon/battle.rs	1130	load	heal: (id == 50096).then(||underfoot::Heal::load(pvf)).transpose()?,
+game/src/dungeon/battle.rs	1160	load	"grabable: !native_rtti::ai_monster(id.into()) || optional(""[is grabable]"")?.unwrap_or(1) != 0,"
+game/src/dungeon/battle.rs	1161	load	chandelier_hits: if native_rtti::ai_monster(id.into()) { mob.chandelier_hits()? } else { None },
+game/src/dungeon/battle.rs	1282	load_with_equipment	if let std::collections::btree_map::Entry::Vacant(slot)=scripts.entry(m.monster_index){
+game/src/dungeon/battle.rs	1283	load_with_equipment	"let path=relative(""aicharacter/aicharacter.lst"",catalog.apc_paths.get(&u32::from(m.monster_index)).context(""unknown APC"")?)?;"
+game/src/dungeon/battle.rs	1286	load_with_equipment	let script = scripts[&m.monster_index].clone();
+game/src/dungeon/battle.rs	1304	load_with_equipment	m.list_index < 64 && row.index == i32::from(m.monster_index),
+game/src/dungeon/battle.rs	1309	load_with_equipment	".with_context(||format!(""APC {}"",m.monster_index))?;"
+game/src/dungeon/battle.rs	1328	load_with_equipment	&& crate::dungeon::event_monsters::declared(script, m.monster_index));
+game/src/dungeon/battle.rs	1334	load_with_equipment	"ensure!(row.index == i32::from(m.monster_index) || event, ""invalid spawn"");"
+game/src/dungeon/battle.rs	1343	load_with_equipment	let key = (m.monster_index, m.monster_level, m.monster_type, entrance, properties);
+game/src/dungeon/battle.rs	1783	spawn	body_height: data.body.initial_height(info.monster_index),
+game/src/dungeon/battle.rs	1854	spawn	monster.objects.install_native_monster(monster.identity(),monster.info.monster_index.into(),monster.info.monster_type,true);
+game/src/dungeon/battle.rs	1882	shows_flying_monster_mark	&& !(native_rtti::spectress(self.info.monster_index) && self.camouflaged())
+game/src/dungeon/battle.rs	1928	instance_candidate	kind: Kind::Monster(self.info.monster_index.into()),
+game/src/dungeon/battle.rs	1978	other_armor	|| (native_rtti::soul_eter(self.info.monster_index)
+game/src/dungeon/battle.rs	1979	other_armor	&& matches!(self.state, State::Attack(i) if self.data.skills[i].index == 3))
+game/src/dungeon/battle.rs	2102	switch_at	let emerging = self.attack_motion.underground.is_some() && matches!(state,State::Attack(i) if self.data.skills[i].index==2);
+game/src/dungeon/battle.rs	2153	switch_at	if self.data.attack_motion.lotus.is_some() && matches!(state,State::Attack(i) if self.data.skills[i].index==16) {
+game/src/dungeon/battle.rs	2158	switch_at	if native_rtti::evil_eye(self.info.monster_index) || self.data.attack_motion.kinol.is_some() || native_rtti::keraha(self.info.monster_index) || matches!(self.info.monster_index, 3002|50073..=50076) {
+game/src/dungeon/battle.rs	3124	advance	&& self.info.monster_index == 272
+game/src/dungeon/battle.rs	3126	advance	&& self.data.skills[i].index == 2
+game/src/dungeon/battle.rs	3203	advance	if !o.dead && o.definition.index==30028 && let Some((attack,count))=o.leg_attack(player,map,now)? {
+game/src/dungeon/battle.rs	3258	advance	if o.definition.index==30028 {
+game/src/dungeon/battle.rs	3360	advance	if party.controller && self.info.monster_index==50062 && let State::Attack(i)=self.state
+game/src/dungeon/battle.rs	3361	advance	&& self.data.skills[i].index==2 && self.native.aim.is_none() {
+game/src/dungeon/battle.rs	3373	advance	if party.controller && native_rtti::evil_eye(self.info.monster_index) {
+game/src/dungeon/battle.rs	3570	advance	&& skill.index == 0
+game/src/dungeon/battle.rs	3792	advance	let arg = if index == 1 {
+game/src/dungeon/battle.rs	3972	monster_rows	monster_index: row.index.try_into()?,
+game/src/dungeon/battle.rs	3990	monster_rows	monster_index:row.index.try_into()?,monster_level:*self.apc_levels.get(&row.index)
+game/src/dungeon/battle.rs	4004	advance_projectiles	self.objects.install_native_monster(self.identity(),self.info.monster_index.into(),self.info.monster_type,!self.acknowledged);
+game/src/dungeon/buildings.rs	91	bind	&& parameters[0]==i32::from(monster.monster_index) && parameters[1]==i32::from(monster.monster_level))),
+game/src/passive_object/sunken.rs	3	-	use native_rtti::Class;
+game/src/passive_object/sunken.rs	28	expect_sunken_children	if native_rtti::sunken_rock(parent.index) != Some(Class::CNMasterDogri)
+game/src/passive_object/sunken.rs	117	prepare_sunken	.and_then(|c| native_rtti::sunken_rock(c.index));
+game/src/passive_object/sunken.rs	152	advance_sunken	&& native_rtti::sunken_rock(parent.index) == Some(Class::CNMasterDogri)
+game/src/passive_object/sunken.rs	181	native_overlay	.is_some_and(|c| native_rtti::sunken_rock(c.index) == Some(Class::CNMasterDogri)))
+game/src/passive_object.rs	970	fire_at_level	native_monster: Option<native_rtti::Creator>,
+game/src/passive_object.rs	2499	advance	native_monster: Option<native_rtti::Creator>,
+protocol/src/dungeon.rs	282	body	pub monster_index: u16,
+protocol/src/dungeon.rs	344	read	monster_index: r.u16()?,
+protocol/src/dungeon.rs	378	write	data.extend(m.monster_index.to_le_bytes());
+server/src/dungeon/play/event_monsters.rs	88	append_event_monsters	monster_index: row.monster,
+server/src/dungeon/play/hell.rs	130	append_waves	monster_index: id,
+server/src/dungeon/play.rs	196	promote	m.monster_type == 0 && !named_monster(m.monster_index) && map.hostile(m.list_index)
+server/src/dungeon/play.rs	267	spawn	.map(|m| (m.monster_unique_id, m.monster_index)),
+server/src/dungeon/play.rs	1178	play_event	difficulty:entry.difficulty(),enemy:u32::from(monster.monster_index),
+server/src/dungeon/play.rs	1471	play_event	if !monster.is_apc(){*state.hunted.entry(monster.monster_index).or_default() += 1;}
+server/src/dungeon/rewards/buildings.rs	250	buildings	monster_index: (*id).try_into()?,
+server/src/dungeon/rewards.rs	258	experience	if !m.is_apc() && named_monster(m.monster_index) {
+server/src/dungeon/rewards.rs	364	room_drops	.get(&u32::from(m.monster_index))
+server/src/dungeon/rewards.rs	370	room_drops	Doc::load(pvf, &self.mobs, m.monster_index)?

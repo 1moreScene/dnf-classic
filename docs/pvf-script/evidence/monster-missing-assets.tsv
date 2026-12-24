@@ -1,0 +1,17 @@
+原始目录	引用值	声明文件
+ImagePacks2	sprite/monster/cartel/engineer_light.img	monster/newmonsters/cartel/engineer/animation/attack1_light.ani
+ImagePacks2	sprite/monster/cartel/engineer_light.img	monster/newmonsters/cartel/engineer/animation/move_light.ani
+ImagePacks2	sprite/monster/heaven/silverman/silverman.img	monster/newmonsters/cartel/silkhat/animation/bin_casting_shdow.ani
+monster.lst	61406	monster/newmonsters/crimebuffalo/grim_crimebuffalogeneral/action/laugh.act
+monster.lst	61460	monster/newmonsters/cartel/silkhat/action/jump_summon.act
+monster.lst	61461	monster/newmonsters/cartel/silkhat/action/jump_summon2.act
+passiveobject.lst	8029	monster/newmonsters/cartel/cypher/cypherobject/action/phaseout.act
+passiveobject.lst	8870	monster/newmonsters/cartel/silkhat/action/cardshot.act
+passiveobject.lst	8870	monster/newmonsters/cartel/silkhat/action/deathblow.act
+passiveobject.lst	8871	monster/newmonsters/cartel/silkhat/action/airshot.act
+passiveobject.lst	8871	monster/newmonsters/cartel/silkhat/action/jumpillusionshot.act
+passiveobject.lst	8871	monster/newmonsters/cartel/silkhat/action/landing.act
+passiveobject.lst	8872	monster/newmonsters/cartel/silkhat/action/bin_casting.act
+passiveobject.lst	8883	monster/newmonsters/cartel/silkhat/action/hide_defense_casting.act
+passiveobject.lst	8885	monster/newmonsters/cartel/silkhat/action/down.act
+passiveobject.lst	8887	monster/newmonsters/cartel/silkhat/action/approach_attack.act

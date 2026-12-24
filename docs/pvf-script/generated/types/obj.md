@@ -4,7 +4,16 @@
 
 文件数：4044；解密后总字节数：1171451；带词法诊断文件：0。
 
+[邪龙派生物件](../../drake.md)中，CNDrakeBreath 30395 的 `[int data]` 0 至 4 依次是命中间隔、次数、横移速度、纵移速度和纵向全宽。CNDrakeChain 30511 的 `[object destroy condition]` 使物件落地后保留，`[add object index]` 只在首次落地提交 30548。CNSacrificeOfDrakeSlower 30396 的整数 0 和 1 是移速固定变化和毫秒时长。30512 的 `[string data]` 给出四个随主体播放的 PTL。
+
 本表区分声明读取、运行时消费与仅保留原文的字段。原版入口和未覆盖的场景见 [OBJ 核对记录](../../obj.md)。
+
+[诺伊佩拉的陨石与生成器](../../noirpera-ador.md)中，30500、30501 的 `[int data]` 经原等级函数设置攻击力。30501 的槽 3 控制落地地火。30503 的槽 0、1、2、3 分别提供召唤次数、间隔（毫秒）、怪物等级和生命上限。次数耗尽与生命清零分别处理，只有后者由 `6C1360` 请求 30506。
+
+暗黑城岩浆池 1056 的 `[int data]` 槽 7、8 为异常编号 9（灼伤）与等级 10，槽 9 不作为该接触回调的概率。`CNMagmaSwamp` 沿用 `CNSwamp` 的脚底并集、减速和低跳，静止严格超过一秒后由受体控制端走公共异常判定；专用排除回调针对 `CNBurningHela`。详见[暗黑城核查与原地址](../../underfoot.md)。
+
+[暗黑城原生对象](../../underfoot.md)：342 的 `[int data]` 0 至 4 为随机落石数量、主落石高度、随机高度范围、查询矩形 X/Y；866、881–883 的整数槽参与原速度与循环周期。1062 的门开闭使用原附层，1063 的命中复制继承目标原参数。`CNCreateOnDestroyObject` 的 0/1 是移除后创建的 OBJ 编号与构造参数，缺省编号为 FFFF；30322 油迹的 0/1 是爆炸数量公式参数，2 至 4 是三类爆炸等级。不能按是否声明 HP 决定这些原生对象是否运行。
+
 
 内容分类 `text_lexed`：4044 个文件。示例：
 
@@ -44,7 +53,7 @@
 | [die when parent die] | 2 | 2 | passiveobject/actionobject/monster/magneus/lightning_item1.obj:9 | 父对象死亡时销毁的声明。该版 OBJ 分派未安装，保留原文 |
 | [diff rotation] | 74 | 74 | passiveobject/actionobject/spc/airsword/airsword00.obj:39 | 允许转向的角差上限，达到时维持原整数角度 |
 | [etc action] | 493 | 482 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/namgyu_blue/start_tile_red02.obj:24 | 额外 ACT 表，CUSTOM 使用零起下标，保留空槽 |
-| [etc attack info] | 48 | 48 | passiveobject/character/gunner/g2.obj:25 | 可按序号安装的额外 ATK 表 |
+| [etc attack info] | 48 | 48 | passiveobject/character/gunner/g2.obj:25 | 可按序号安装的额外 ATK 表；6BE570 的 CNSunkenRock 依创建者 RTTI 选择CNSteelMaster 0、CNClayMaster 1、CNMasterDogri 2，未符合三类时保留默认 ATK |
 | [etc motion] | 506 | 506 | passiveobject/monster/characterstatue/launchjol.obj:12 | 额外 ANI 有序表，保留空槽。CNCutableGrass 的 0 为割后动作，1 和 2 为左右倾倒动作。CNMapObject 的 0 为释放动作，1 为未耗尽耐久时的动作。喷泉 2、3 为待机附件，4 为释放后附件。钟 3、4 为响铃，5 为破损。喷火龙头 1 为攻击。30035 的 0 至 2 为爆炸附件，30036 和 48029 的 0 为重复平铺的分段。 |
 | [file] | 57 | 29 | passiveobject/creature/belzebuite/hell_breath.obj:23 | 当前粒子的 PTL 相对路径 |
 | [floating height] | 3257 | 3257 | passiveobject/monster/characterstatue/launchjol.obj:4 | 浮空高度，供通行判定使用。精灵创建时将其作为主体高度坐标 |
@@ -62,7 +71,7 @@
 | [hp gage] | 33 | 33 | passiveobject/actionobject/map/gentdefence/alaram.obj:20 | 生命槽声明。该版 OBJ 分派未安装，保留原文 |
 | [hp max] | 634 | 623 | passiveobject/actionobject/map/haze/drum_map1.obj:14 | 对象初始生命上限。正上限参与受击计算，控制端发送状态 1 的绝对剩余生命 |
 | [init rotation] | 68 | 68 | passiveobject/actionobject/spc/airsword/airsword00.obj:37 | 初始角度，左向增加 180 度 |
-| [int data] | 837 | 837 | passiveobject/common/freezegasvertical.obj:9 | 派生对象按序号或等级读取的整数表。CNCutableGrass 的 0 为碎片高度，1 等于 1 时要求本次 ATK 有 blood 标志。CNMapObject 的 0 至 6 依次为释放段、段数、最终移除开关、XYZ 偏移和每段 HP。喷泉 7、8 为释放和停止受击次数，钟 7 为破损次数。碉堡 7、8 为耐久插值端点，9、10 为冰、火投射物等级。龙头 7、8 为耐久和破损阈值。祝福与加速精灵 9 至 11 为三档异常等级。4600、4613 的 0 是间隔毫秒，4650 至 4652 的 0、1 后跟候选表与首次立即生成开关。2950 至 2959 的 7、8 为浮动周期和振幅，9 至 11 为消失颜色，12 起为能力参数。沼泽 7、8 为异常编号和等级，风扇 0 至 3 为宝石耐久、平面两轴推力与朝向。落雪管理器 0 至 3 为检查间隔、万分率、累计上限和每轮数量。详见[决斗场地图物件](../../pvp-objects.md)。30036、48029 的 0 为重置命中历史的毫秒间隔。30046 的 1、2 是伤害端点，3、4 是持续时间端点。独立机关按构造器另读。蜘蛛卵 6 是 HP，观察者 0 至 4 是 HP、横纵范围、间隔和异常等级。滚石 0 至 7 是攻击两端、质量两端、初始方向、耐久两端和缩放百分比。生成器 7 起是数量上限、怪物编号、XY 偏移与生成表。见[各类证据](../../dungeon-object-audit.md)。 |
+| [int data] | 837 | 837 | passiveobject/common/freezegasvertical.obj:9 | 派生对象按序号或等级读取的整数表。CNCutableGrass 的 0 为碎片高度，1 等于 1 时要求本次 ATK 有 blood 标志。CNMapObject 的 0 至 6 依次为释放段、段数、最终移除开关、XYZ 偏移和每段 HP。喷泉 7、8 为释放和停止受击次数，钟 7 为破损次数。碉堡 7、8 为耐久插值端点，9、10 为冰、火投射物等级。龙头 7、8 为耐久和破损阈值。祝福与加速精灵 9 至 11 为三档异常等级。4600、4613 的 0 是间隔毫秒，4650 至 4652 的 0、1 后跟候选表与首次立即生成开关。2950 至 2959 的 7、8 为浮动周期和振幅，9 至 11 为消失颜色，12 起为能力参数。沼泽 7、8 为异常编号和等级，风扇 0 至 3 为宝石耐久、平面两轴推力与朝向。落雪管理器 0 至 3 为检查间隔、万分率、累计上限和每轮数量。详见[决斗场地图物件](../../pvp-objects.md)。30036、48029 的 0 为重置命中历史的毫秒间隔。30046 的 1、2 是伤害端点，3、4 是持续时间端点。独立机关按构造器另读。蜘蛛卵 6 是 HP，观察者 0 至 4 是 HP、横纵范围、间隔和异常等级。滚石 0 至 7 是攻击两端、质量两端、初始方向、耐久两端和缩放百分比。[生成器](../../vilmark.md) 7 至 10 是数量上限、怪物编号和 XY 偏移，11 起每组为间隔毫秒、数量和等级，间隔为零时读结束或循环参数。见[各类证据](../../dungeon-object-audit.md)。 |
 | [is blocking obj] | 4 | 4 | passiveobject/actionobject/monster/at_5t_walker/barr.obj:18 | 阻挡标记。该版 OBJ 分派未安装，保留原文 |
 | [is hp by difficulty] | 29 | 29 | passiveobject/actionobject/map/gentdefence/alaram.obj:18 | 难度与生命值关联声明。该版 OBJ 分派未安装，保留原文 |
 | [last action] | 70 | 66 | passiveobject/actionobject/monster/bubble.obj:24 | 本体移出场景时按移除位置和朝向创建独立 ACT。主体动画结束后回收，帧触发的召唤沿用原来源身份。详见 [末动作](../../last-action.md)。 |
@@ -78,7 +87,7 @@
 | [pvp room transparent value for observer] | 3 | 3 | sample/passiveobjectsample.obj:94 | 决斗场观察者透明度。席位类型 3、4 且场景模式为 4、6、7、9 时检查低 16 位，FFFF 不覆盖，其余使用低 8 位 |
 | [quest type] | 3 | 3 | passiveobject/actionobject/monster/dimensiongate/blackearth/michaela/micha.obj:11 | none、must be destroyed、chaos object。必须破坏的物件参与清场检查，陷阱会覆盖该值 |
 | [sound category] | 183 | 183 | passiveobject/actionobject/common/junkladder.obj:40 | 记录数、事件、名称和索引，帧事件另读阈值。索引 −2 禁用 |
-| [string data] | 685 | 685 | passiveobject/common/freezegasvertical.obj:14 | 派生对象使用的有序字符串表，保留空槽。CNCutableGrass 的 0 为 PTL，1 和 2 为声音。CNMapObject 的 0 至 2 为 PTL，3 至 5 为声音，宝箱另取 6 为移除动画。普通精灵 6、7 为吸收动画。2950 至 2959 的 6 为提示。4650 至 4652 的 0 至 2 依次为预告、声音与生成消息。钟与碉堡 6 为阶段转换 PTL，龙头 6 用于朝向比较。精灵的 8 至 10 是三档周期提示，可引用表 9。30035 的 0、1 为爆炸粒子路径。 |
+| [string data] | 685 | 685 | passiveobject/common/freezegasvertical.obj:14 | 派生对象使用的有序字符串表，保留空槽。CNCutableGrass 的 0 为 PTL，1 和 2 为声音。CNMapObject 的 0 至 2 为 PTL，3 至 5 为声音，宝箱另取 6 为移除动画。普通精灵 6、7 为吸收动画。2950 至 2959 的 6 为提示。4650 至 4652 的 0 至 2 依次为预告、声音与生成消息。钟与碉堡 6 为阶段转换 PTL，龙头 6 用于朝向比较。精灵的 8 至 10 是三档周期提示，可引用表 9。30035 的 0、1 为爆炸粒子路径。CNKagelBombSub 的 6CB9F2、6CBA2C 取第 0、1 项 PTL，经 520160 各触发一次。 |
 | [sync animation rotation] | 93 | 93 | passiveobject/actionobject/spc/airsword/airsword00.obj:33 | 非零时把运动角度换算为动画旋转，否则按目标 X 定朝向 |
 | [sync target move] | 1 | 1 | passiveobject/actionobject/monster/haze/nils_scope.obj:41 | 目标移动同步标记。该版 OBJ 分派未安装，保留原文 |
 | [team] | 893 | 893 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/namgyu_blue/start_tile_red02.obj:10 | 构造时设置初始队伍，−1 保留原值。登记直接父对象时再复制其队伍 |

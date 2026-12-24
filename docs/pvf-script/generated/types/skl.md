@@ -66,7 +66,7 @@
 | [seal enable] | 10 | 10 | skill/gunner/chargingsupply.skl:34 | 非零表示允许技能封印。仅装载，独立于操作指令封印。 |
 | [second growtype fitness] | 1 | 1 | sample/skillsample.skl:38 | 五组、每组两个二次转职适合度。仅装载学习条件。 |
 | [second growtype maximum level] | 47 | 47 | skill/priest/dryout.skl:24 | 五组、每组两个二次转职等级上限，不参与一次转职上限校正。 |
-| [shake screen] | 92 | 92 | skill/fighter/dashafterdash.skl:41 | 画面震动强度和时长。已装载，实际触发时机依赖职业状态。 |
+| [shake screen] | 92 | 92 | skill/fighter/dashafterdash.skl:41 | 5609F0读取画面震动强度和时长；时长实参−1使用声明值，再交548E20。CNRDSkill共用参数接口，具体职业状态保留原地图/本机触发门，爆头5见gunner-shot.md。 |
 | [skill class] | 757 | 757 | skill/atgunner/statusup.skl:24 | 技能分类，参与技能面板槽位分配。 |
 | [skill command advantage] | 183 | 183 | skill/gunner/nielsniping.skl:66 | 操作指令优惠，依次为冷却和 MP 的千分值。 |
 | [skill fitness growtype] | 757 | 757 | skill/atgunner/statusup.skl:34 | 可学习该技能的转职编号列表。仅装载学习条件。 |

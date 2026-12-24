@@ -42,15 +42,16 @@ class OriginalAttributes(OriginalSkills):
         self.call(0x4de3c0,[0],receiver=self.actor)
         return {tag:self.call(0x402180,[],receiver=self.actor+0x524+offset) for tag,_,_,offset in FIELDS}
 
-    def equipment_rates(self, base, additions):
+    def equipment_rates(self, base, additions, slot=0, hit_pause_base=0.):
         """隔离执行 CNRDEquipment 的回蓝、移动、攻击、施放倍率段，保留原浮点运算和双副本。"""
         from unicorn.x86_const import UC_X86_REG_ESI, UC_X86_REG_EDI, UC_X86_REG_EBP, UC_X86_REG_EIP, UC_X86_REG_FPCW
         self.reset()
         dest = [self.attributes + n for n in (0x220, 0x230, 0x240, 0x250)]
         for address, multiplier in zip(dest, base, strict=True):
             self.protect(address, struct.unpack('<I', struct.pack('<f', multiplier))[0])
-        self.protect(self.attributes + 0x358, 0)
+        self.protect(self.attributes + 0x358, struct.unpack('<I',struct.pack('<f',hit_pause_base))[0])
         self.write_i(0x200f000 - 12, self.actor)
+        self.write_i(self.actor+0x124,slot)
         for row in additions:
             for offset, value in zip((0x1b0, 0x1b8, 0x1d0, 0x1d8), row, strict=True):
                 self.protect(self.skill + offset, value)

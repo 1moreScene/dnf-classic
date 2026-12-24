@@ -31,7 +31,7 @@
 | `[event monster position]` | 三整数一组的列表，见 `0x8EF677` |
 | `[item]` | 未登记样例仅有空段。当前版本未找到独立的非空 MAP 物品段读取分支，非空时报告错误 |
 
-怪物类型由 `0x8EF532`、`0x8EF9A7` 读取。`[normal]` 和 `[boss]` 只含类型字符串，`[champion]` 和 `[super champion]` 还需计数和相应数量的属性字符串，计数可以为零。属性原值保留，未执行属性效果。旧样例反引号错误导致[词法清单](generated/types/map.md)将部分属性值识别成独立标签。
+怪物类型由 `0x8EF532`、`0x8EF9A7` 读取。`[normal]` 和 `[boss]` 只含类型字符串，`[champion]` 和 `[super champion]` 还需计数和相应数量的属性字符串，计数可以为零。属性原值保留。8EB5F0 以 E97DD0 和 FED0D0 匹配属性，未识别的值不加入编号表。精英按表内顺序筛选，空表使用房间随机序列。见[头顶姓名和精英属性](../resources/monster-health.md#精英属性)和[28 项战斗处理](champion-combat.md)。旧样例反引号错误导致[词法清单](generated/types/map.md)将部分属性值识别成独立标签。
 
 特殊被动对象的内容按字符串分派。`[monster]`、`[item]`、`[trap]`、`[quest]` 各跟五个整数。`[hellparty]` 逐组三个整数读至带反引号的 `[/hellparty]`，见 `0x8EDBA0`。这些字符串与外层标签分开处理。
 

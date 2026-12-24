@@ -7,6 +7,7 @@ import unittest
 
 from reference_passive_action import PassiveActionMachine
 from reference_pvf import Archive
+from reference_relation_exe import OriginalRelation
 from monster_reaction_evidence import Constructors
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -31,6 +32,46 @@ class CityHall(unittest.TestCase):
         self.assertEqual(m.selected, (0x7c4d57, 0x7c0580))
         self.assertEqual(m.read(0x7c05bd), TABLE)
         self.assertEqual(m.read(TABLE + 0x168), 0x874ce0)
+
+    def test_mad_thief_team(self):
+        """执行 1069 的构造写入、地图覆盖、周期回调和原版敌我判定。"""
+        from unicorn.x86_const import UC_X86_REG_EBP, UC_X86_REG_ESI, UC_X86_REG_ESP
+        factory = Constructors()
+        factory.call(0x7c22c0, 0, 1069, 51, 0, 0)
+        self.assertEqual(factory.selected, (0x7c4c67, 0x7bfe30))
+        table = factory.read(0x7bfe6d)
+        self.assertEqual((table, factory.read(table + 0x6a4), factory.read(table + 0x60c)),
+                         (0xe52eec, 0x501820, 0x87a0a0))
+        for elapsed, mode, state, expected in [
+                (333, 0, 0, 100), (334, 0, 0, 101), (334, 0, 8, 100), (334, 25, 0, 100)]:
+            m = PassiveActionMachine()
+            m.write(m.obj, table)
+            m.write(m.obj + 0x22dc, mode)
+            m.write(m.obj + 0x2668, 0)
+            m.cpu.reg_write(UC_X86_REG_ESI, m.obj)
+            m.cpu.reg_write(UC_X86_REG_EBP, m.stack)
+            m.cpu.reg_write(UC_X86_REG_ESP, m.stack - 0x100)
+            m.run(0x87afd6, 0x87afe2)
+            self.assertEqual(m.call(m.read(table + 0x1d0), m.obj), 101)
+            m.cpu.reg_write(UC_X86_REG_ESP, m.stack - 0x100)
+            m.run(0x4954ec, 0x4954fb)
+            self.assertEqual(m.call(m.read(table + 0x1d0), m.obj), 100)
+            m.stub(0xbc3b90, 0, result=elapsed)
+            m.stub(0x402180, 0, result=state)
+            m.stub(0x879f40, 0)
+            m.cpu.reg_write(UC_X86_REG_ESP, m.stack - 0x100)
+            m.run(0x5018d5, 0x501948)
+            self.assertEqual(m.call(m.read(table + 0x1d0), m.obj), expected)
+        relation = OriginalRelation()
+        for source, target, confused, enemy in [
+                (101, 101, False, False), (101, 101, True, True),
+                (101, 100, False, True), (100, 101, False, True)]:
+            context = dict(target_present=True, attribute_source_present=True,
+                           attribute_source_is_target=False, attribute_source_confused=confused,
+                           target_flags=0x211, mode=0, attacker_character_present=False,
+                           target_character_present=False, mode6_relation_flag=False,
+                           attacker_team=source, target_team=target)
+            self.assertEqual(relation.relation(dict(context=context, appendages=[]))['enemy'], enemy)
 
     def machine(self, control, age):
         """用原版 8743C0 校验控制和八字节跳跃参数，到 4FAB70 边界记录十六个参数。"""

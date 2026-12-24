@@ -54,15 +54,44 @@ class MonsterSpeeds(unittest.TestCase):
             u.call(0x505e20, u.obj, u.tmp + 0x80, u.tmp + 0x84)
             self.assertEqual((u.read(u.tmp + 0x80), u.read(u.tmp + 0x84)), expected)
 
+        # 5010A0 记录目的地和接令点。仅替换模式提交和两轴皆停后的退出，保留 5010F0 寻路。
+        u.write(u.table + 0x618, u.tmp + 0x320)
+        u.cpu.mem_write(u.tmp + 0x320, bytes.fromhex('8b442404 8981dc220000 c20400'))
+        u.write(u.table + 0x5fc, u.tmp + 0x340)
+        u.cpu.mem_write(u.tmp + 0x340, b'\xc3')
+        for x, tx, ty, expected in ((500, 523, 179, (1, 4)), (500, 523, 169, (1, 2)),
+                                    (517, 523, 179, (4, 4)), (517, 480, 180, (0, 4))):
+            u.write(u.obj + 4, x, 180)
+            u.write(u.obj + 0x28fc, *[-1] * 6)
+            u.call(0x5010a0, u.obj, tx, ty)
+            self.assertEqual(u.read(u.obj + 0x22dc), 26)
+            self.assertEqual([u.read(u.obj + k) for k in range(0x2658, 0x2668, 4)], [ty, tx, 180, x])
+            u.cpu.reg_write(UC_X86_REG_EBP, base)
+            u.cpu.reg_write(UC_X86_REG_ESI, u.obj)
+            u.execute(0x508f76, 0x508ff6)
+            self.assertEqual((u.read(u.tmp + 0x80), u.read(u.tmp + 0x84)), expected)
+
     def test_battle_actions(self):
         """联查移动、攻击槽、召唤物的阵营、控制权和通关门。"""
-        cases = ('equipment_summon_party', 'monster_attack_catalog', 'ai_map_peer',
-                 'last_boss_sweep', 'goblin_same_millisecond_walk', 'monster_approach_path')
+        cases = ('equipment_summon_party', 'equipment_summon_confuse', 'monster_attack_catalog', 'ai_map_peer',
+                 'last_boss_sweep', 'goblin_same_millisecond_walk', 'monster_approach_path',
+                 'monster_walk_wall', 'monster_walk_direction_clock', 'monster_walk_cadence',
+                 'monster_walk_tracking', 'monster_walk_script', 'monster_walk_vision',
+                 'monster_walk_cooldown', 'goblin_peer_walk_clock')
         result = subprocess.run(
             ['cargo', 'test', '--offline', '--locked', '-p', 'dnf-game', '--lib', '--', *cases],
-            cwd=ROOT, check=True, text=True, stdout=subprocess.PIPE)
+            cwd=ROOT, text=True, stdout=subprocess.PIPE)
+        self.assertEqual(result.returncode, 0, result.stdout)
         for name in cases:
             self.assertIn(f'::{name} ... ok', result.stdout)
+
+    def test_walk_render(self):
+        """通过正式房间的逐帧绘制检查目标短时同格、跨格后的动作和图像。"""
+        result = subprocess.run(
+            ['cargo', 'test', '--offline', '--locked', '-p', 'dnf-client', '--lib', 'monster_walk_render'],
+            cwd=ROOT, text=True, stdout=subprocess.PIPE)
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn('::monster_walk_render ... ok', result.stdout)
 
     def test_goblin_ground_motion(self):
         """使用实际 MOB 和 ANI，执行原速度方向、站立动作切换及动画倍率提交。"""
@@ -143,12 +172,15 @@ class MonsterSpeeds(unittest.TestCase):
             self.assertEqual(results, expected)
 
     def test_direction_clock(self):
-        """隔离状态 4、5 已选方向后的原指令，检查独立的移动时间和分轴舍弃条件。"""
+        """隔离模式 4、5、7、26 已选方向后的原指令，检查独立的移动时间和分轴舍弃条件。"""
         for mode, x, y, draw, deadline, final_y in (
                 (4, 4, 4, 0, 3300, 4), (4, 4, 4, 2999, 6299, 4),
                 (4, 1, 3, 29, 4029, 4), (4, 1, 3, 30, 4030, 3), (4, 1, 3, 999, 4999, 3),
                 (5, 4, 4, 0, 4000, 4), (5, 4, 4, 999, 4999, 4),
-                (5, 1, 3, 0, 3400, 3), (5, 1, 3, 199, 3599, 3), (5, 1, 3, 200, 3400, 3)):
+                (5, 1, 3, 0, 3400, 3), (5, 1, 3, 199, 3599, 3), (5, 1, 3, 200, 3400, 3),
+                (7, 1, 3, 199, 3599, 3), (7, 4, 4, 999, 4999, 4),
+                (26, 1, 3, 0, 3300, 3), (26, 1, 3, 299, 3599, 3),
+                (26, 4, 4, 299, 3599, 4), (26, 4, 4, 300, 3300, 4)):
             u = OriginalHealth()
             self.assertEqual(u.read(0xdfce74 + 0x6b8), 0x501c80)
             self.assertEqual(u.read(0xdfce74 + 0x658), 0x5086c0)
@@ -165,6 +197,51 @@ class MonsterSpeeds(unittest.TestCase):
             u.execute(0x501d15, 0x501dd4)
             self.assertEqual(u.read(u.obj + 0x2440), deadline)
             self.assertEqual((u.read(base - 8), u.read(base - 4)), (x, final_y))
+
+    def test_walk_dispatch(self):
+        """保留 501948 的时钟比较，记录是否真正调用选方向虚函数，包含截止时刻。"""
+        u = OriginalHealth()
+        for table in (0xdfce74, 0xdf48a4):
+            for slot, fn in ((0x64c, 0x5010a0), (0x658, 0x5086c0), (0x6b8, 0x501c80),
+                             (0x4c4, 0x5004f0), (0x4c0, 0x4c8c80)):
+                self.assertEqual(u.read(table + slot), fn)
+        for mode, fn in ((5, 0x5090cd), (7, 0x5090cd), (26, 0x508f76)):
+            self.assertEqual(u.read(0x509714 + (mode - 1) * 4), fn)
+        u.write(u.table + 0x6b8, u.tmp + 0x100)
+        # 测试替身仅递增调用次数，观察原比较指令的结果。
+        u.cpu.mem_write(u.tmp + 0x100, bytes.fromhex('ff4118 c3'))
+        u.write(u.obj + 0x18, 0)
+        u.write(u.obj + 0x2440, 3400)
+        for now in (3000, 3399, 3400, 3400, 3401):
+            u.write(u.obj + 0x2624, now)
+            u.cpu.reg_write(UC_X86_REG_ESI, u.obj)
+            u.cpu.reg_write(UC_X86_REG_EBX, u.obj + 0x2624)
+            u.execute(0x501948, 0x501963)
+            self.assertEqual(u.read(u.obj + 0x18), int(now > 3400))
+
+    def test_first_target_time(self):
+        """504AE0 的 +1D0 取原队伍号，接着执行 501820 的无目标重选门。"""
+        u = OriginalHealth()
+        self.assertEqual(u.read(0xdfce74 + 0x1d0), 0x43e3f0)
+        u.write(u.table + 0x1d0, 0x43e3f0)
+        # 到达 +6B4 时仅记录次数，保留真实的 +2438、+2560 和毫秒边界比较。
+        u.write(u.table + 0x6b4, u.tmp + 0x100)
+        u.cpu.mem_write(u.tmp + 0x100, bytes.fromhex('ff4118 c3'))
+        u.field(u.obj + 0x2560, 1000)
+        for team, initial in [(0, -1000), (1, -1000), (11, -1000), (12, 0), (100, 0), (101, 0)]:
+            u.write(u.obj + 0x47c, team)
+            u.write(u.obj + 0x2430, 123, 456, 789)
+            u.cpu.reg_write(UC_X86_REG_EDI, 0)
+            u.cpu.reg_write(UC_X86_REG_ESI, u.obj)
+            u.execute(0x504b3f, 0x504b7a)
+            self.assertEqual(u.read(u.obj + 0x2430), 0)
+            self.assertEqual(u.read(u.obj + 0x2438), initial & 0xffffffff)
+            for now in (0, 999, 1000):
+                u.write(u.obj + 0x18, 0)
+                u.write(u.obj + 0x2624, now)
+                u.cpu.reg_write(UC_X86_REG_ESI, u.obj)
+                u.execute(0x501842, 0x5018d5)
+                self.assertEqual(u.read(u.obj + 0x18), int(now >= initial + 1000), (team, now))
 
     def test_attack_check(self):
         """替换时钟和随机输入，执行原版的队伍、时间门、浮点换算和有符号取余。"""

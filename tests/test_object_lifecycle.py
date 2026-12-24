@@ -24,6 +24,14 @@ class ObjectLifecycle(unittest.TestCase):
             ['cargo', 'run', '--offline', '--locked', '-p', 'dnf-game', '--example', 'object_lifecycle'],
             cwd=ROOT, timeout=240))
 
+    def test_equipment_warning_party_delivery(self):
+        """运动预警经过 NUDP 和房间收包，错误归属及重复投递不得额外创建物件。"""
+        replay = subprocess.run(
+            ['cargo', 'test', '--offline', '--locked', '-p', 'dnf-client', '--lib',
+             'equipment_warning_party_delivery'], cwd=ROOT, text=True, stdout=subprocess.PIPE)
+        self.assertEqual(replay.returncode, 0, replay.stdout)
+        self.assertIn('equipment_warning_party_delivery ... ok', replay.stdout)
+
     def test_act_compile_boundaries(self):
         """执行原版读取器，比较空组、前缀、未知条件后的指令与下一组。"""
         from reference_object_compiler import ActionCompiler
@@ -134,7 +142,7 @@ class ObjectLifecycle(unittest.TestCase):
                 ('ImagePacks2', 'sprite_common_commoneffect_status_effect.npk',
                  'sprite/common/commoneffect/status_effect/silence06.img'),
                 ('SoundPacks', 'sounds_effect.npk', 'sounds/effect/change_silence.wav')]:
-            prefix = 'act_silence_' if subdir == 'ImagePacks2' else 'passive_object_'
+            prefix = 'common_skill_' if subdir == 'ImagePacks2' else 'passive_object_'
             blobs = []
             for filename in [load_sources()['client']/subdir/name,
                              ROOT/'dnf-client'/subdir/(prefix+name)]:
@@ -239,7 +247,7 @@ class ObjectLifecycle(unittest.TestCase):
         self.assertEqual(self.data['receiver']['animation'], [4-step, count])
 
     def test_selection(self):
-        """09_tile 的两段 WHICH 以及缺席、死亡、回退和计数。"""
+        """09_tile 原档的截断位置，另测两段 WHICH 的缺席、死亡、回退和计数。"""
         self.assertEqual(self.data['selectors'], dict(wrap=[3, 0, 1], direct=[2], empty=3, full=5))
 
     def test_summon(self):
@@ -410,6 +418,13 @@ class ObjectLifecycle(unittest.TestCase):
 
     def test_collision(self):
         """RedOilFlask 落地只创建一次子对象，受击开关独立，左向接触使用整个 Z 范围。"""
+        from reference_world_exe import OriginalWorld
+        from test_character_world import case
+        original = OriginalWorld()
+        # 原 +539 关闭的空图允许飞出；只有实际区域阻挡才应触发本探针的撞墙回调。
+        self.assertTrue(original.can_place(case([-6, 60, 1], 1, 1, 100, False)))
+        self.assertFalse(original.can_place(case([-6, 60, 1], 1, 1, 100, False, areas=[[0, 0, 224, 120]])))
+        self.assertTrue(original.can_place(case([0, 60, 1], 1, 1, 100, False, areas=[[0, 0, 224, 120]])))
         self.assertEqual(self.data['effects']['collision'], dict(created=[9151], left=0,
                          flags=[False, False, True], contact=dict(origin=[66, 5, 12], size=[11, 10, 24])))
 

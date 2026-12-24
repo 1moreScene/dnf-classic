@@ -29,7 +29,7 @@
   "[die when parent die]": "父对象死亡时销毁的声明。该版 OBJ 分派未安装，保留原文",
   "[diff rotation]": "允许转向的角差上限，达到时维持原整数角度",
   "[etc action]": "额外 ACT 表，CUSTOM 使用零起下标，保留空槽",
-  "[etc attack info]": "可按序号安装的额外 ATK 表",
+  "[etc attack info]": "可按序号安装的额外 ATK 表；6BE570 的 CNSunkenRock 依创建者 RTTI 选择CNSteelMaster 0、CNClayMaster 1、CNMasterDogri 2，未符合三类时保留默认 ATK",
   "[etc motion]": "额外 ANI 有序表，保留空槽。CNCutableGrass 的 0 为割后动作，1 和 2 为左右倾倒动作。CNMapObject 的 0 为释放动作，1 为未耗尽耐久时的动作。喷泉 2、3 为待机附件，4 为释放后附件。钟 3、4 为响铃，5 为破损。喷火龙头 1 为攻击。30035 的 0 至 2 为爆炸附件，30036 和 48029 的 0 为重复平铺的分段。",
   "[file]": "当前粒子的 PTL 相对路径",
   "[floating height]": "浮空高度，供通行判定使用。精灵创建时将其作为主体高度坐标",

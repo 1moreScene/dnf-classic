@@ -255,6 +255,8 @@ class Swordman(unittest.TestCase):
             ['cargo', 'test', '--offline', '--locked', '-p', 'dnf-client', '--lib', 'swordman_vane_apc'],
             cwd=ROOT, check=True, stdout=subprocess.PIPE, text=True, encoding='utf8').stdout
         self.assertIn('swordman_vane_apc ... ok', output)
+        self.assertIn('swordman_vane_apc_attacks_player ... ok', output)
+        self.assertIn('swordman_vane_apc_peer ... ok', output)
 
     def test_battle(self):
         """逐级读普通表。不同攻击列和暴击列经真实属性重算后对比，磨损直接对比原指令。"""

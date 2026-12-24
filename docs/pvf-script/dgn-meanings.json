@@ -15,5 +15,7 @@
   "[spawn common champion index]": "战场生成类型 1 的模板顺序表，通知 91 的序号从零开始。",
   "[spawn common monster index]": "战场生成类型 0 的模板顺序表，通知 91 的序号从零开始。",
   "[spawn super champion index]": "战场生成类型 2 的模板顺序表，通知 91 的序号从零开始。",
-  "[warroom map index]": "8AC40F 写入战场地图编号，和通知 87 的地图字段对应。"
+  "[warroom map index]": "8AC40F 写入战场地图编号，和通知 87 的地图字段对应。",
+  "[event monster2]": "8ACF69 读取双整数头及五整数行，原始字段完整保留；本机参考服未见该段的生成调用者，触发源待证，不代套第一类活动开关，见 noirpera.md。",
+  "[event monster]": "8AD0A8 读取 Attempts、Chance，再循环五整数 Monster、Count、Weight、RandomDrops、SpecificDrops。参考服活动 36 锁定整次挑战计划并在建房追加，见 noirpera.md。"
 }

@@ -218,6 +218,8 @@ def audit(data):
         status = next((k for k, names in REVIEW.items() if name in names), "")
         if obj["damageable"]:
             status = "已登记" if obj["registered"] else "声明HP"
+        elif obj["attack_trigger"]:
+            status = "ACT命中触发"
         elif "!" in actions:
             status = "ACT受击触发"
         elif extra and not derived and "+" in direct + actions and not obj["dynamic"]:

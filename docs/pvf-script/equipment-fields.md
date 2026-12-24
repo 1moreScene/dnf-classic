@@ -147,3 +147,5 @@
 .venv/Scripts/python.exe -X utf8 -B tests/test_equipment_parser.py -v
 .venv/Scripts/python.exe -X utf8 -B tests/test_equipment_attack.py -v
 ```
+
+诺伊佩拉实际 Canvas 回放补充发现的同时间武器残影重复消费及原 `4C9B40 → 4C9D80` 边界，见[火焰魔女物件验证](noirpera-firewitch.md)。

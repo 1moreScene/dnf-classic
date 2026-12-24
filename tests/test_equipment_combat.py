@@ -374,6 +374,30 @@ class EquipmentCombat(unittest.TestCase):
                         self.assertEqual(u.reg_read(UC_X86_REG_EAX) & 255, expected,
                                          (entry, vision, blind, distance))
 
+    def test_apc_driver_damage(self):
+        """从 24002 的 OBJ 读取 ATK，在原 8A19D0 安装后执行 4FD2C0 的实际伤害门。"""
+        from reference_attack_info_exe import OriginalAttackInfo
+        from test_character_attack_info import source_tokens
+        from test_dungeon import Archive, PVF
+        from audit_death_actions import registry, relative
+
+        pvf = Archive.open(PVF)
+        obj = registry(pvf, "passiveobject")[24002]
+        tokens = source_tokens(pvf.read(obj))
+        path = relative(obj, tokens[tokens.index("[attack info]") + 1])
+        original = OriginalAttackInfo()
+        # 技能夹具使用裸浮点输入，ATK 已安装完整字段，因此恢复原浮点 getter 的入口。
+        off = self.offset(0x438b60)
+        original.cpu.mem_write(0x438b60, self.raw[off:self.offset(0x438bcc)])
+        original.install(source_tokens(pvf.read(path)))
+        installed = original.snapshot()
+        self.assertEqual(installed["lift_up"], 250)
+        self.assertNotEqual(installed["damage_reaction"], 0)
+        self.assertEqual(original.call(0x4700d0, [], receiver=original.attack), 0)
+        for tag, value in (("[weapon damage apply]", 1), ("[damage]", 1.0), ("[absolute damage]", 1)):
+            original.install([tag, value])
+            self.assertEqual(original.call(0x4700d0, [], receiver=original.attack), 1, tag)
+
     def test_apc_driver_frames(self):
         """运行 27 的两段帧检查和 24002 的原计时。仅替换对象创建、时钟和状态请求。"""
         u = self.machine()
@@ -480,6 +504,7 @@ class EquipmentCombat(unittest.TestCase):
     def test_runtime(self):
         """走正式 Rust 对象安装、角色属性重算、组队回放和怪物控制权测试。"""
         for name, cases in (
+                ('equipment_armor_delayed_sync', ('equipment_armor_delayed_sync',)),
                 ('equipment_wear_callbacks', ('equipment_wear_callbacks',)),
                 ('equipment_object_', ('equipment_object_catalog', 'equipment_object_contact_child',
                                         'equipment_object_vine', 'equipment_object_simultaneous',

@@ -68,7 +68,7 @@ Python 的 `test_equipment_attack.py` 通过 Unicorn 提供固定时钟、私有
 
 ## 增益和物品
 
-`46D227..46D318` 按 `8D0CE0` 的名称分派。`superarmor` 创建 CNSuperArmor，`5BB7EB → +2FC → 4F8D60` 设置霸体。装备和技能分别保有覆盖。装备的 `unbreakable` 通过 `B48BA0 → 7E52C0 → B48D40` 分派消息 1，`DF087C +4 → 4BE267 → 4C4A50` 设置保护位，`4BCF50` 优先返回防御响应 3 和伤害比例 0。`B48B70 → B48B20` 到期派发清除消息。
+`46D227..46D318` 按 `8D0CE0` 的名称分派。`superarmor` 创建 CNSuperArmor，`5BB7EB → +2FC → 4F8D60` 设置霸体。每个装备激活都是类别零的独立实例，分别按自身期限更新；技能与装备共用附加列表。`579E40` 先更新再移除，到期实例的 `5BBA50` 仍执行解除；尚未到期的其他实例在下一次更新重新声明覆盖。原列表、死亡回调、换房及共享消费者见[霸体与 CNSuperArmor](fighter-melee.md#霸体-20-与-cnsuperarmor)。装备的 `unbreakable` 通过 `B48BA0 → 7E52C0 → B48D40` 分派消息 1，`DF087C +4 → 4BE267 → 4C4A50` 设置保护位，`4BCF50` 优先返回防御响应 3 和伤害比例 0。`B48B70 → B48B20` 到期派发清除消息。
 
 原文 `camoflage` 创建 CNCamouflageOnMove。`472AE0` 读取动作状态 0、6 和角色的 11。`4C2BD0` 切换两份跟随动画，`4BEDCE..4BEE71` 在 1,000 毫秒内由 255 过渡到零，同队最低 128。当前首房显示同队视角。异常效果复用[异常状态](active-status.md)控制端请求，尚未处理随机 `any`。
 

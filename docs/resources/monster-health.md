@@ -43,15 +43,48 @@
 
 以上为输入组合，精英或领主身份由通知决定。表中前五行用与怪物同级的地下城基准，未另标的难度为普通。
 
-## 怪物领主的头顶姓名
+## 怪物头顶姓名和精英属性
 
-本节使用上表的 DNF.exe。普通地下城的 [RoomCombat](../../crates/client/src/dungeon/combat.rs) 在建房时按通知 29 的实例身份保存[领主姓名与高度](../../crates/client/src/dungeon/monster_name.rs)，绘制时读取当前三轴投影。无需先命中或选定目标。姓名跟随可见主体，换房随房间重建。显示本身没有新增收发、命中或结算。
+本节使用上表的 DNF.exe。普通地下城的 [RoomCombat](../../crates/client/src/dungeon/combat.rs) 按通知 29 的类型及当前队伍选择[头顶文字](../../crates/client/src/dungeon/monster_name.rs)，同房间复用已解析的姓名，绘制时读取当前三轴投影和主体高度。无需先命中或选定目标。姓名跟随可见主体，换房随房间重建。显示本身没有新增收发、命中或结算。
 
 - `5114ED..5114FC → +1A0 → 408FE0` 将 MOB 名称写到实例 `+1DC`。`495672 → +5C4 → 500A40 → 4BD48C..4BD4D0` 用 873 号词条格式化并写回同一字段，`500A48` 写类型 3。血条和头顶使用同一个名称，只有血条另加等级。
 - 怪物虚表 `DFC77C+18C → 5052D0` 的前景分支在 `505739..505745` 调用 `+574 → 503EF0`。先查 `+51C → 7A6F80` 的伪装字段，再查 `+578 → 5F9C10`。在 `503FB5..503FEF`，类型 3、8 使用 `D0B7B8` 的 `%s` 和 `FFF000FF`，`5040CD..5040F7` 将样式与小端 RGBA 字节 `FF 00 F0 FF` 传给公共文字绘制。通知中的 8 是 APC，角色虚表 `DF1844+574 → 4CE320 → 4BB200` 直接返回，仍走[角色姓名](dungeon-player-name.md)。
 - `503F23..503F4C` 从 Y 减 `+F0 → 4086E0` 读取的身高和 30，经 `548F70` 缩放后 X 减 75。普通比例为 1。身高沿用 `4CBDCB..4CBE42 → AD61F0` 的待机主体首帧上沿。`51142A..51147A` 初始化 `+2410` 的默认字体样式，宽 180，单行居中、描边、无加粗。文字区域中心在投影 X 右侧 15 像素。
 
-`test_monster_health.MonsterHealth.test_boss_name` 隔离执行普通怪物虚表路径，在字符串格式化和图形接口处分段，核对名称来源、样式、坐标和颜色。`dungeon::gauge::tests::render_monsters` 对同一 MOB 的四种实例做离屏验证。本次只接入怪物领主，未扩展精英、同队召唤物等其他姓名分支。特殊怪物的虚表覆盖、怪物伪装和非默认缩放未做场景验证。
+### 怪物类型的公共判断
+
+同一版本的 `5C6703…5C674C` 先查地狱怪物和虚表 +630，再依次从 `5C672B` 调用 `422DC0`、从 `5C673E` 调用 `4A9920`。两者都读活动对象 +2268。前者对类型 3、8 返回真，后者对 1、2、6、7 返回真。`78339D` 将领主判断展开为两次比较，`7833B4` 仍调用精英判断。用原指令逐一输入通知字节 0 至 255 的结果见[类型样本](evidence/monster-overhead.json)。
+
+[公共接口](../../crates/game/src/combat/target_kind.rs)的 `is_boss`、`is_champion` 分别对应上述两个入口，`named_monster` 对应 `501350`。普通精英和超级精英的区分取自 `503FF4`、`50402D` 和 `51052B` 的内联比较，分别封装为 `is_common_champion` 和 `is_super_champion`。`is_mob_champion` 对应 `49565B` 和 `A4F5F9` 仅接收 1、2 的分支。这里使用 Rust 接口名，未确认原 C++ 符号。技能分类、头顶文字、目标血条、生命恢复、起身和领主存活检查在各自的调用点选择适用的判断。
+
+### 名称颜色和优先级
+
+`503F81 → +630 → 501350` 读取怪物模板编号 `+1D8`。50000 至 51000、56000 至 60000 两个闭区间先写绿色。随后按下表从上到下选择首个适用分支，覆盖此前的姓名和颜色。技能分类对同一目标可以优先取绿名倍率。
+
+| 怪物虚表分支 | 头顶文字 | RGB | 地址 |
+| --- | --- | --- | --- |
+| 类型 3、8 | 实例姓名 | `#FF00F0` | `503FB5…503FEF` |
+| 类型 1、6 | 实例姓名，附属性 | `#B36BFF` | `503FF4…504028` |
+| 类型 2、7 | 实例姓名，附属性 | `#FF00F0` | `50402D…504061` |
+| 与本机角色同队 | `Lv.%d %s` | `#00E7FF` | `504063…5040BA`，`D245EC` |
+| 命中绿名区间 | 实例姓名 | `#96FF1E` | `503F8B…503FB0` |
+| 其余 | 空缓冲区直接退出 | — | `5040BF…5040C7` |
+
+`495569…495579 → +1CC → 43E3E0` 将非负 MAP 队伍编号写到 +47C，`50406B…50407D → +1D0 → 43E3F0` 比较实际队伍。MAP 12013 的 61429 属于 200 队，不能因不参与清房就当作 0 队。
+
+例如 `map/sepa/q2201.map` 明确将 50006 声明为精英，覆盖绿名。通知 29 中的 APC 使用角色虚表，表内 6、7、8 仅说明怪物函数内的比较。
+
+对[656 个登记模板](../pvf-script/evidence/monster-native-types.json)按原虚表复核。+578 的 11 个 `5FABD0` 入口不绘制通用文字，包含王的遗迹的骑士及领主，原称号动画独立绘制。`7AB1E0` 在 CNAIMonster 入场字段 +301C 恢复 −1 后才进入通用函数。`7D8190` 在骷髅状态 18 下跳过。`81E780` 将罗特斯的横坐标按方向平移 90 像素。`86A790` 先调通用函数，再走自己的附加绘制，本次只覆盖其中的通用部分。
+
+### 精英属性
+
+1. `8EF9A7…8EFA28 → 8EB5F0` 以 `E97DD0` 的 28 个编号和 `FED0D0` 的字符串表匹配 MAP 属性，忽略未知项，保留重复和原序。普通摆放行 `+28` 经 `49575A…49576D → +65C → 5100F0` 传入。当前 PVF 的 map/ 下 24 条显式精英行都是零个属性，服务端从普通行提升的精英同样使用空表。
+2. `495646 → BD3C00` 按房间种子重置。`510147 → 926B40` 先抽一次元素。`5104ED → 929270` 按实例等级取点数，向零截断 `(等级 − 1) × 0.2f + 2`。`929230` 按指定列表依次尝试，点数不足跳过。空表走 `9291A0`，继续使用 BD3C60 模 28 查 `EA3158`，排除物理和魔法免疫、四种属性免疫、状态免疫、属性赋予及复活。剩余不足 2 点或达到 2800 次时停止。
+3. `9290B0` 拒绝重复编号，以及第二字节同为 FF、FE 或 FD 的组内重复。第三字节索引 `EA31C8` 对应 10、8、5、3、2 点。仅接受时扣点。`510526` 保存完整序列至 +26F0。项目[精英属性选择](../../crates/game/src/dungeon/battle/champion.rs)在创建模板时完成，缓存区分指定属性，后续绘制和控制权变化不重抽。
+4. `5040FA…5041B5` 在姓名上方按原顺序每行递减 15 像素，同样式白字。编号低字节加 1573 查原中文表。`3001B` 使用 4756，`20013` 跳过文字且保留行距。只有精英分支读取属性，绿名或领主本身不触发抽取。
+5. [精英属性战斗处理](../pvf-script/champion-combat.md)记录 28 项的原指令、战斗消费者和联机分工。复活在实例上消耗，隐藏项不再占用行距。
+
+[原指令测试](../../tests/test_monster_overhead.py)保留虚表、文字选择、属性筛选和逐行坐标，在随机数、格式化和图形接口提供受控输入。Rust 与原指令共用[属性样本](evidence/monster-overhead.json)。`dungeon::monster_name::tests::monster_overhead` 用 MAP 1412 的前三行检查绿名、普通怪和三行精英属性，另构造同模板不同指定属性的两行。`dungeon::gauge::tests::render_monsters` 检查四种类型的头顶像素和目标血条。测试等级和房间种子为受控输入，31 级配 42，60 级配 95。后一组从姓名向上依次是“其他 - 无法浮空”“加速 - 硬直”“加速 - HP恢复”。
 
 ## 目标记录与绘制
 
@@ -67,9 +100,9 @@
 
 ```powershell
 $env:PYTHONPATH='tests;tools'
-.venv/Scripts/python -X utf8 -m unittest -v test_monster_health test_summon test_dungeon_maps test_party_combat.PartyCombat.test_monster_gauge
-cargo test --offline --locked -p dnf-game dungeon::battle
-cargo test --offline --locked -p dnf-client --lib -- dungeon::gauge audio::tests::monster_hit_audio
+.venv/Scripts/python -X utf8 -m unittest -v test_monster_health test_monster_overhead test_summon test_dungeon_maps test_party_combat.PartyCombat.test_monster_gauge
+cargo test --offline --locked -p dnf-game --lib -- dungeon::battle monster_type_predicates berserker_target_kinds
+cargo test --offline --locked -p dnf-client --lib -- dungeon::gauge dungeon::monster_name audio::tests::monster_hit_audio
 ```
 
-原指令测试以隔离内存提供模板、属性容器、席位和绘制后端，设置 x87 为 53 位精度，分别执行查表、能力、难度、角色、分类、组队和血条几何指令。Rust 从真实 PVF 重算九组样本。地图测试覆盖 823 张普通候选 MAP 的摆放、条件行和四种人数，先于随机精英抽取。离屏测试使用实际客户端素材和本机回环频道。尚未做原客户端整场联机、像素逐帧对照、特殊模式、全部精英附加效果或所有职业的伤害平衡验证。
+原指令测试以隔离内存提供模板、属性容器、席位和绘制后端，设置 x87 为 53 位精度，分别执行查表、能力、难度、角色、分类、组队和血条几何指令。Rust 从真实 PVF 重算九组样本。地图测试覆盖 823 张普通候选 MAP 的摆放、条件行和四种人数，先于随机精英抽取。离屏测试使用实际客户端素材和本机回环频道。尚未做原客户端整场联机、像素逐帧对照、特殊模式或所有职业的伤害平衡验证。

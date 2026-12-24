@@ -65,6 +65,41 @@ class ItemHover(unittest.TestCase):
             self.assertEqual([line for line in lines if '异次元力量' in line],
                              [f'增幅 : 异次元力量 + {addition}'] if option else [])
 
+    def test_defense_upgrade(self):
+        """同一绑腿在背包和穿戴栏分别取实例，腕部取魔法减伤，零整数不挤掉百分比。"""
+        from reference_equipment_stats_exe import OriginalEquipment
+        from reference_pvf import Archive
+        from test_equipment_stats import item
+        native = OriginalEquipment(Archive.open(ROOT / 'dnf-client/Script.pvf'))
+        self.seed([(0, 9, 12912, 0, 32, b'', 0), (0, 10, 12912, 0, 32, b'', 0),
+                   (3, 13, 12912, 0, 32, b'', 0), (3, 17, 22065, 0, 0, b'', 0)]).close()
+        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+            db.execute('UPDATE characters SET level=60')
+            db.executemany('UPDATE character_items SET attribute=? WHERE space=0 AND slot=?', [(32, 9), (33, 10)])
+            db.execute('UPDATE character_items SET attribute=31 WHERE space=3')
+        events = OPEN + [pointer(334, 206), checkpoint('plain'), pointer(364, 206), checkpoint('low'),
+                         pointer(403, 86), checkpoint('pants'), key('F6', True), checkpoint('detail'),
+                         key('F6', False), pointer(477, 86), checkpoint('bracelet')]
+        points = self.ui(events, 'defense-upgrade')[0]['checkpoints']
+        for name, level in [('plain', 32), ('low', 33), ('pants', 31), ('detail', 31), ('bracelet', 31)]:
+            with self.subTest(name=name):
+                page = points[name]['ui']['item_info']
+                lines = texts(page)
+                number, slot, kind = (22065, 17, 1) if name == 'bracelet' else (12912, 13, 0)
+                label = ('物理', '魔法')[kind]
+                fixed, rates, _ = native.evaluate(item(number, slot, level))
+                expected = []
+                if fixed[kind]:
+                    expected.append(f' 所受{label}伤害 -{fixed[kind]}')
+                if rates[kind]:
+                    rate = f'{rates[kind]:.2f}'.rstrip('0').rstrip('.')
+                    expected.append(f' 所受{label}伤害追加减少 {rate}%')
+                self.assertEqual([line for line in lines if line.startswith(' 所受')], expected)
+                start = next(i for i, line in enumerate(lines) if line.startswith(label + '防御力')) + 1
+                self.assertEqual(lines[start:start + len(expected)], expected)
+                for entry in page['entries'][start:start + len(expected)]:
+                    self.assertEqual(entry['color'], 0xffedd568)
+
     def test_weapon_attack_speed(self):
         """巨剑和太刀只显示攻速档位，保留施放速度和戒指的攻速百分比。"""
         self.seed([(0, 9, 27540, 0, 50, b'', 0), (0, 10, 27685, 0, 50, b'', 0),

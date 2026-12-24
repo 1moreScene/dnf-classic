@@ -24,7 +24,7 @@
 | [/expand ani] | 25 | 25 | equipment/character/priest/avatar/belt/aweapon_beastearl.equ:74 | 词法识别；语义待验证 |
 | [/hide equipment] | 265 | 265 | equipment/character/swordman/avatar/cap/amask_rdarrogantprince.equ:50 | 词法识别；语义待验证 |
 | [/hide growtype avatar] | 3 | 3 | equipment/character/mage/avatar/coat/acoat_52783.equ:60 | 结束隐藏转职外观的编号列表 |
-| [/hide layer] | 266 | 266 | equipment/character/swordman/avatar/cap/amask_rdarrogantprince.equ:57 | 词法识别；语义待验证 |
+| [/hide layer] | 266 | 266 | equipment/character/swordman/avatar/cap/amask_rdarrogantprince.equ:57 | 结束 [hide layer] 的整数层号列表。 |
 | [/if] | 1322 | 1030 | equipment/character/swordman/weapon/club/n_club_axshauta.equ:60 | 词法识别；语义待验证 |
 | [/int data] | 1721 | 1721 | stackable/recipe/nrcp_coat_lt_2choro64.equ:47 | 词法识别；语义待验证 |
 | [/module] | 51 | 28 | equipment/character/common/title/bestman_maydanjin.equ:144 | 词法识别；语义待验证 |
@@ -150,7 +150,7 @@
 | [hatch item id] | 1 | 1 | sample/creaturesample.equ:39 | 词法识别；语义待验证 |
 | [hide equipment] | 266 | 266 | equipment/character/swordman/avatar/cap/amask_rdarrogantprince.equ:48 | 词法识别；语义待验证 |
 | [hide growtype avatar] | 3 | 3 | equipment/character/mage/avatar/coat/acoat_52783.equ:56 | 隐藏转职外观的编号列表，按成长字节低四位与当前穿戴逐项匹配 |
-| [hide layer] | 266 | 266 | equipment/character/swordman/avatar/cap/amask_rdarrogantprince.equ:51 | 词法识别；语义待验证 |
+| [hide layer] | 266 | 266 | equipment/character/swordman/avatar/cap/amask_rdarrogantprince.equ:51 | 原整数层号列表：8DBCD4 存入脚本 +7BC，46B460 复制到实例 +104。4C7E30 扫前十一穿戴槽按 ID 隐藏运行时装备层；预览 4B43B0 与指定部位取交集。 |
 | [hit recovery] | 3375 | 3374 | equipment/character/common/pants/leather/pant_lt_2choro92.equ:58 | 词法识别；语义待验证 |
 | [hit] | 191 | 170 | equipment/character/common/title/tcg_guarder30.equ:52 | 普通装备条件 · 被击事件 1，使用实际碰撞源与本次扣血前的生命值 |
 | [hold resistance] | 9 | 9 | equipment/character/common/belt/larmor/belt_grizzled_suit.equ:44 | 词法识别；语义待验证 |
