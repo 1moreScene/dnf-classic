@@ -217,19 +217,20 @@ impl Monster {
         now: i32,
     ) -> Result<()> {
         if !party.controller || self.hp <= 0 || self.acknowledged || self.data.doll.is_some() { return Ok(()); }
-        let mut actors = std::iter::once(Target::Actor(player, player.runtime.pvp_group.unwrap_or(0)))
+        let actors = std::iter::once(Target::Actor(player, player.runtime.pvp_group.unwrap_or(0)))
             .chain(party.others.iter().map(|p| Target::Actor(p, p.runtime.pvp_group.unwrap_or(0))))
             .chain(apcs.iter().filter(|a| !a.acknowledged && !a.unsummoning()).map(|a| Target::Actor(&a.player, a.team)))
-            .chain(party.before.iter().chain(party.after).filter(|m| !m.acknowledged).map(Target::Monster))
-            .collect::<Vec<_>>();
-        actors.sort_by_key(|t|t.key().and_then(|key|self.target_order.get(&key).copied()).unwrap_or(usize::MAX));
-        let current = self.control.target.and_then(|key| actors.iter().position(|t| t.key() == Some(key)));
-        let old = current.map(|i| actors[i]);
-        self.control.recent_attacker = self.control.recent_attacker.filter(|key| actors.iter().any(|t|t.key() == Some(*key)));
+            .chain(party.before.iter().chain(party.after).filter(|m| !m.acknowledged).map(Target::Monster));
+        // 未到重选时只需查找两个已有身份。按登记顺序排序仅影响实际评分和同值取舍。
+        let old = self.control.target.and_then(|key| actors.clone().find(|t| t.key() == Some(key)));
+        self.control.recent_attacker = self.control.recent_attacker.filter(|key| actors.clone().any(|t|t.key() == Some(*key)));
         if !needs_reselection(self.control.target.is_some(), old.is_some(), old.is_none_or(|t| t.visible_to(self)),
             now.wrapping_sub(self.created), self.control.target_time, self.data.targeting.term) {
             return Ok(());
         }
+        let mut actors = actors.collect::<Vec<_>>();
+        actors.sort_by_cached_key(|t|t.key().and_then(|key|self.target_order.get(&key).copied()).unwrap_or(usize::MAX));
+        let current = self.control.target.and_then(|key| actors.iter().position(|t| t.key() == Some(key)));
         // 50EAE0 读取 +2568，MOB 好战性写到 +25B0，只影响寻路。
         let allowed = !self.display().categories.contains(&25);
         let mut candidates = actors.iter().map(|t|t.selection(self)).collect::<Vec<_>>();

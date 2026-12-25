@@ -67,7 +67,7 @@ impl Monster {
             slots:layers.iter().map(|row|row.3).collect(),
         });
         clip.scale_boxes(scale);
-        self.animation.clip = Arc::new(clip);
+        self.animation.replace_instance_clip(Arc::new(clip));
         self.animation.image_position_offset = self.knight_image_position();
     }
 }

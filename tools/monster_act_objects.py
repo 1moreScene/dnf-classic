@@ -13,16 +13,6 @@ def dependencies(pvf, sources=()):
     """从来源 MOB 递归追踪所有动作、换招、物件附层和召唤。"""
     objects = registry(pvf, 'passiveobject')
     monsters = registry(pvf, 'monster')
-    images, scripts, missing = defaultdict(set), {}, set()
-
-    def registered(owner, kind, index):
-        """保留原声明处的无效编号，不用相邻编号或同名脚本填充。"""
-        path = (monsters if kind == 'monster' else objects).get(index)
-        if path is None:
-            missing.add((owner, kind + '.lst', str(index)))
-        else:
-            todo.append(path)
-
     # 800373、8511B5 和 6047F0 从构造器取对象及 PTL，MOB 不含对应 ACT。
     todo = [objects[n] for n in (30065, 30077, 30078, 30079, 30301, 30302, 30303, 30304, 30305, 48012, 48029)]
     # 7DA110、7EA3B0、7F2EA0、804D00、806BC0、81BF50、839C10、847A60、852260。
@@ -34,6 +24,8 @@ def dependencies(pvf, sources=()):
     # 514941…514A51 为脚本霸体创建五份独立动画，IMG 仍通过 ANI 追踪。
     todo.extend('common/commoneffect/animation/newsuperarmor' + suffix + '.ani'
                 for suffix in ('large', 'small', 'smalleff', 'smallback', 'smalleffback'))
+    # CNNugolBall 的 6CC71B 在派生构造中安装飞行粒子。
+    todo.append('passiveobject/monster/nugol/animation/bug-growl-ball1.ptl')
     # CNDrake 在 7E2CDD、7E313C、7E4819、7E3472 创建。30511 落地另读 30548。
     todo.extend(objects[n] for n in (30395, 30396, 30511, 30512, 30548))
     todo.extend(monsters[n] for n in (1010, 1011))
@@ -76,6 +68,22 @@ def dependencies(pvf, sources=()):
     # 地图外的召唤物、原生类、无攻击表的对象也必须按自身声明追踪。
     todo.extend(sorted(set(monsters.values())))
     todo.extend(sorted(set(sources)))
+    return script_dependencies(pvf, todo, objects, monsters)
+
+
+def script_dependencies(pvf, sources, objects, monsters):
+    """从指定入口展开 OBJ、ACT、附层、粒子和召唤链，按脚本路径去重。"""
+    todo = list(sources)
+    images, scripts, missing = defaultdict(set), {}, set()
+
+    def registered(owner, kind, index):
+        """保留原声明处的无效编号，不用相邻编号或同名脚本填充。"""
+        path = (monsters if kind == 'monster' else objects).get(index)
+        if path is None:
+            missing.add((owner, kind + '.lst', str(index)))
+        else:
+            todo.append(path)
+
     while todo:
         owner = todo.pop()
         if owner in scripts:
@@ -106,21 +114,21 @@ def dependencies(pvf, sources=()):
                 else:
                     missing.add((owner, 'PVF', path))
         # 4FAB70 进入战斗后读取独立 MOB，待机和攻击的 ANI 不一定来自地图摆放表。
-        for index in re.findall(r'\[SUMMON MONSTER\]\s*\[INDEX\]\s*(\d+)', text, re.I):
-            registered(owner, 'monster', int(index))
-        for body in re.findall(r'\[CREATE PASSIVEOBJECT\](.*?)\[/CREATE PASSIVEOBJECT\]', text, re.S | re.I):
+        for command, body in re.findall(r'\[(CREATE PASSIVEOBJECT|SUMMON MONSTER)\](.*?)\[/\1\]',
+                                        text, re.S | re.I):
+            kind = 'monster' if command.upper() == 'SUMMON MONSTER' else 'passiveobject'
             # AF506A 的区间和列表沿用全部可能依赖，收集过程不抽取随机数。
             bounds = re.search(r'\[INDEX\]\s*\[RANDOM\]\s*(\d+)\s+(\d+)', body, re.I)
             if bounds:
                 lo, hi = sorted(map(int, bounds.groups()))
                 for n in range(lo, hi + 1):
-                    registered(owner, 'passiveobject', n)
+                    registered(owner, kind, n)
                 continue
             indices = re.search(r'\[INDEX\]\s*(?:\[RANDOM SELECT\]([\s\d]+)|([0-9]+))', body, re.I)
             if not indices:
                 raise ValueError(f'{owner} 未解析物件编号')
             for n in (indices[1] or indices[2]).split():
-                registered(owner, 'passiveobject', int(n))
+                registered(owner, kind, int(n))
     return images, scripts, missing
 
 

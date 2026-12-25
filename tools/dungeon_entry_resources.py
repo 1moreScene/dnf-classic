@@ -1,16 +1,49 @@
 """补齐全部 WDM 普通房间、任务房和 dungeon.lst 首房的场景、怪物及音频。"""
 import argparse
 import json
+import re
 import subprocess
 import tempfile
 from pathlib import Path
 
+from audit_death_actions import placements, registry
 from audio_resources import SAMPLE_OVERRIDES, build as audio, registered_tags
 from dungeon_resources import collect_maps
+from monster_act_objects import script_dependencies
 from monster_resources import animation_resources, monster_dependencies
 from town_area_resources import Archive, ROOT, dependencies, load_sources
 from version_manifest import sha256
-from verify_client_resources import DUNGEON_AUDIO, DUNGEON_IMAGES, check_audio, check_dungeon_dependencies
+from verify_client_resources import (DUNGEON_AUDIO, DUNGEON_IMAGES, check_audio,
+                                     check_dungeon_dependencies, report_monster_gaps)
+
+
+def map_object_dependencies(pvf, catalog, images, scripts, sounds):
+    """追踪实际房间的普通与特殊摆放行，补足破坏、附加动作和召唤物资源。"""
+    maps = registry(pvf, 'map')
+    objects = registry(pvf, 'passiveobject')
+    ids = {n for i in catalog['maps'] for kind, n in placements(pvf.read(maps[i]).decode('cp949'))
+           if kind == 'passiveobject'}
+    # 通道随地图主体按 [int data] 的模式及变化参数收集，不能把 %d 当作文件名。
+    roots = [objects[n] for n in sorted(ids.difference(catalog['gates']))]
+    art, linked, missing = script_dependencies(pvf, roots, objects, registry(pvf, 'monster'))
+    # PTL 记录来自全库核对。夜间果袋另由 OBJ 直接引用缺失的 PTL。
+    known = json.loads((ROOT / 'docs/pvf-script/evidence/ptl-missing-ani.json').read_bytes())
+    folder = 'passiveobject/actionobject/breakableobject/'
+    known[folder + 'fruitsack_night.obj'] = [folder + 'particle/fruitsacknight_particle.ptl']
+    for owner, kind, path in sorted(missing):
+        if kind != 'PVF':
+            raise ValueError(f'{owner} 未登记 {kind} {path}')
+        if path not in known.get(owner, ()):
+            raise ValueError(f'{owner} 新增缺失脚本 {path}')
+        print('原版地图物件缺少脚本', owner, path)
+    images.update(art)
+    scripts.update(linked)
+    for path in linked:
+        if path.endswith('.ani'):
+            continue
+        text = pvf.read(path).decode('cp949', 'replace')
+        for block in re.findall(r'(?mis)^\[(?:sound(?: probability| category)?|hit wav|(?:attack|ambient|appear|damage|die) sound)\](.*?)(?=^\[|\Z)', text):
+            sounds.update(re.findall(r'`([A-Z_0-9]+)`', block))
 
 
 def rebuild(root, output):
@@ -30,9 +63,11 @@ def rebuild(root, output):
         catalog[key] = sorted(set(catalog[key]) | set(entries[key]))
     catalog['monsters']['sources'].update(entries['monsters']['sources'])
     images, scripts, sounds = dependencies(pvf, catalog=catalog)
+    archive = Archive.open(pvf)
+    map_object_dependencies(archive, catalog, images, scripts, sounds)
     missing = set()
     mob_images, mob_scripts, _, _, read, visit = monster_dependencies(
-        Archive.open(pvf), missing_animations=missing, all_motions=True, sounds=sounds)
+        archive, missing_animations=missing, all_motions=True, sounds=sounds)
     read('monster/monster.lst')
     for path in sorted(set(catalog['monsters']['sources'].values())):
         visit(path)
@@ -79,7 +114,7 @@ def rebuild(root, output):
     manifests['dungeon-entry'] = json.loads((output / 'dungeon-entry-resources.json').read_bytes())
     errors = []
     check_audio(root, [*shared, report], errors)
-    check_dungeon_dependencies(root, manifests, [*shared, report], errors)
+    report_monster_gaps(check_dungeon_dependencies(root, manifests, [*shared, report], errors))
     if errors:
         raise ValueError('\n'.join(errors))
 

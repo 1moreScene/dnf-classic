@@ -1,0 +1,543 @@
+{
+  "scope": "按 MAP 去重。副本内只查 MOB、地图 OBJ 及其引用 ACT，不含玩家、APC 技能或 EXE 原生创建。全库召唤引用另列，不能据此认定会在本区出现。",
+  "exe_sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "pvf_sha256": "5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230",
+  "worldmap": "worldmap/skycastle.wdm",
+  "config_columns": [
+    "index",
+    "tag",
+    "auto_level",
+    "level",
+    "copy_type",
+    "monster_type",
+    "rows"
+  ],
+  "dungeons": {
+    "11": {
+      "name": "龙人之塔",
+      "rooms": 21,
+      "seals": [
+        60001
+      ],
+      "expellers_by_map": {},
+      "configs": [],
+      "event_mobs": [
+        61459,
+        61726
+      ],
+      "box_mobs": [],
+      "hell_mobs": [],
+      "summon_actions": []
+    },
+    "12": {
+      "name": "人偶玄关",
+      "rooms": 22,
+      "seals": [
+        60002
+      ],
+      "expellers_by_map": {},
+      "configs": [],
+      "event_mobs": [
+        61459,
+        61727
+      ],
+      "box_mobs": [],
+      "hell_mobs": [],
+      "summon_actions": []
+    },
+    "13": {
+      "name": "石巨人塔",
+      "rooms": 17,
+      "seals": [
+        60003
+      ],
+      "expellers_by_map": {},
+      "configs": [],
+      "event_mobs": [
+        61459,
+        61727
+      ],
+      "box_mobs": [],
+      "hell_mobs": [],
+      "summon_actions": []
+    },
+    "14": {
+      "name": "黑暗玄廊",
+      "rooms": 18,
+      "seals": [
+        60004
+      ],
+      "expellers_by_map": {
+        "2201": {
+          "700": 6,
+          "701": 4
+        },
+        "2202": {
+          "700": 2,
+          "701": 2
+        },
+        "2203": {
+          "700": 5,
+          "701": 1,
+          "702": 1
+        },
+        "2204": {
+          "700": 3,
+          "701": 3
+        },
+        "2205": {
+          "701": 2
+        },
+        "2206": {
+          "701": 4
+        },
+        "2207": {
+          "700": 2,
+          "701": 7
+        },
+        "2208": {
+          "700": 4
+        },
+        "2209": {
+          "700": 5,
+          "701": 5
+        },
+        "2210": {
+          "700": 5,
+          "701": 2
+        },
+        "2211": {
+          "700": 2,
+          "701": 2
+        },
+        "2212": {
+          "700": 2,
+          "701": 6
+        },
+        "2213": {
+          "700": 1,
+          "701": 2
+        },
+        "2214": {
+          "700": 6,
+          "701": 3
+        },
+        "2215": {
+          "700": 4,
+          "701": 4
+        },
+        "2216": {
+          "701": 3,
+          "702": 1
+        },
+        "2217": {
+          "700": 9
+        },
+        "60004": {
+          "700": 5,
+          "701": 5
+        }
+      },
+      "configs": [
+        [
+          700,
+          "monster",
+          1,
+          0,
+          "[fixed]",
+          "[normal]",
+          61
+        ],
+        [
+          701,
+          "monster",
+          1,
+          0,
+          "[fixed]",
+          "[normal]",
+          55
+        ],
+        [
+          702,
+          "monster",
+          0,
+          27,
+          "[fixed]",
+          "[boss]",
+          2
+        ]
+      ],
+      "event_mobs": [
+        61459,
+        61727
+      ],
+      "box_mobs": [],
+      "hell_mobs": [],
+      "summon_actions": []
+    },
+    "15": {
+      "name": "城主宫殿",
+      "rooms": 22,
+      "seals": [
+        60005
+      ],
+      "expellers_by_map": {
+        "2401": {
+          "700": 4,
+          "701": 2
+        },
+        "2402": {
+          "700": 5
+        },
+        "2407": {
+          "700": 6
+        },
+        "2408": {
+          "700": 6,
+          "701": 2
+        },
+        "2410": {
+          "700": 3,
+          "701": 3
+        },
+        "2414": {
+          "700": 4,
+          "701": 2
+        },
+        "2417": {
+          "700": 2,
+          "701": 2
+        },
+        "2419": {
+          "700": 3,
+          "701": 3
+        },
+        "2420": {
+          "700": 2,
+          "701": 6
+        },
+        "60005": {
+          "700": 4,
+          "701": 4
+        }
+      },
+      "configs": [
+        [
+          700,
+          "monster",
+          1,
+          0,
+          "[fixed]",
+          "[normal]",
+          39
+        ],
+        [
+          701,
+          "monster",
+          1,
+          0,
+          "[fixed]",
+          "[normal]",
+          24
+        ]
+      ],
+      "event_mobs": [
+        61459,
+        61727
+      ],
+      "box_mobs": [],
+      "hell_mobs": [],
+      "summon_actions": []
+    },
+    "17": {
+      "name": "悬空城",
+      "rooms": 10,
+      "seals": [
+        60007
+      ],
+      "expellers_by_map": {
+        "4601": {
+          "705": 6
+        },
+        "4602": {
+          "705": 6
+        },
+        "4603": {
+          "705": 9
+        },
+        "4604": {
+          "704": 9
+        },
+        "4605": {
+          "704": 2,
+          "705": 4
+        },
+        "4606": {
+          "704": 1,
+          "705": 12
+        },
+        "4607": {
+          "704": 9,
+          "50063": 1
+        },
+        "4609": {
+          "704": 4,
+          "705": 4
+        },
+        "60007": {
+          "704": 1,
+          "705": 6
+        }
+      },
+      "configs": [
+        [
+          704,
+          "monster",
+          1,
+          0,
+          "[fixed]",
+          "[normal]",
+          24
+        ],
+        [
+          704,
+          "monster",
+          1,
+          1,
+          "[fixed]",
+          "[normal]",
+          2
+        ],
+        [
+          705,
+          "monster",
+          0,
+          26,
+          "[fixed]",
+          "[normal]",
+          11
+        ],
+        [
+          705,
+          "monster",
+          1,
+          0,
+          "[fixed]",
+          "[normal]",
+          36
+        ],
+        [
+          50063,
+          "monster",
+          1,
+          1,
+          "[fixed]",
+          "[normal]",
+          1
+        ]
+      ],
+      "event_mobs": [
+        61459,
+        61727
+      ],
+      "box_mobs": [],
+      "hell_mobs": [],
+      "summon_actions": []
+    }
+  },
+  "family": {
+    "700": {
+      "name": "驱逐者",
+      "path": "monster/soldier/expeller.mob",
+      "rtti": ".?AVCNExpeller@@",
+      "int_data": [
+        0
+      ],
+      "etc_motion": [
+        "AnimationExpeller/Defense.ani",
+        "AnimationExpeller/BrokenStay.ani",
+        "AnimationExpeller/BrokenAttack.ani",
+        "AnimationExpeller/BrokenPierce.ani",
+        "AnimationExpeller/ExpellerWakeUp.ani"
+      ]
+    },
+    "701": {
+      "name": "斧之驱逐者",
+      "path": "monster/soldier/axeexpeller.mob",
+      "rtti": ".?AVCNAxeExpeller@@",
+      "int_data": [
+        0
+      ],
+      "etc_motion": [
+        "AnimationAxeExpeller/Defense.ani",
+        "AnimationAxeExpeller/BrokenStay.ani",
+        "AnimationAxeExpeller/BrokenAttack.ani",
+        "AnimationAxeExpeller/BrokenPierce.ani",
+        "AnimationAxeExpeller/AxeExpellerWakeUp.ani"
+      ]
+    },
+    "702": {
+      "name": "天之驱逐者",
+      "path": "monster/soldier/heavenexpeller.mob",
+      "rtti": ".?AVCNHeavenExpeller@@",
+      "int_data": [
+        0,
+        5000
+      ],
+      "etc_motion": [
+        "AnimationHeavenExpeller/Defense.ani",
+        "AnimationHeavenExpeller/BrokenStay.ani",
+        "AnimationHeavenExpeller/BrokenAttack.ani",
+        "AnimationHeavenExpeller/BrokenPierce.ani",
+        "AnimationHeavenExpeller/HeavenExpellerWakeUp.ani"
+      ]
+    },
+    "704": {
+      "name": "勒格恩",
+      "path": "monster/soldier/legionexpeller.mob",
+      "rtti": ".?AVCNLegionExpeller@@",
+      "int_data": [
+        0
+      ],
+      "etc_motion": [
+        "AnimationLegionExpeller/Defense.ani",
+        "AnimationLegionExpeller/BrokenStay.ani",
+        "AnimationLegionExpeller/BrokenAttack.ani",
+        "AnimationLegionExpeller/BrokenPierce.ani",
+        "AnimationLegionExpeller/LegionExpellerWakeUp.ani",
+        "AnimationLegionExpeller/AxeSlidingAttack.ani"
+      ]
+    },
+    "705": {
+      "name": "侍剑骑兵",
+      "path": "monster/soldier/tinswordmanexpeller.mob",
+      "rtti": ".?AVCNTinSwordManExpeller@@",
+      "int_data": [
+        0
+      ],
+      "etc_motion": [
+        "AnimationTSMExpeller/Defense.ani",
+        "AnimationTSMExpeller/BrokenStay.ani",
+        "AnimationTSMExpeller/BrokenAttack.ani",
+        "AnimationTSMExpeller/BrokenPierce.ani",
+        "AnimationTSMExpeller/TSMExpellerWakeUp.ani"
+      ]
+    },
+    "901": {
+      "name": "黑暗骑士桑德尔",
+      "path": "monster/soldier/sandorexpeller.mob",
+      "rtti": ".?AVCNSandorExpeller@@",
+      "int_data": [
+        2,
+        4,
+        30,
+        20000,
+        200,
+        10000,
+        50,
+        200,
+        20000,
+        100,
+        130,
+        5,
+        1,
+        1,
+        5,
+        10,
+        15,
+        300,
+        10000
+      ],
+      "etc_motion": [
+        "AnimationSandorExpeller/Defense.ani",
+        "AnimationSandorExpeller/BrokenStay.ani",
+        "AnimationSandorExpeller/BrokenAttack.ani",
+        "AnimationSandorExpeller/BrokenPierce.ani",
+        "AnimationSandorExpeller/ExpellerWakeUp.ani"
+      ]
+    },
+    "50063": {
+      "name": "阿克雄",
+      "path": "monster/soldier/axionexpeller.mob",
+      "rtti": ".?AVCNAxionExpeller@@",
+      "int_data": [
+        0
+      ],
+      "etc_motion": [
+        "AnimationAxionExpeller/Defense.ani",
+        "AnimationAxionExpeller/BrokenStay.ani",
+        "AnimationAxionExpeller/BrokenAttack.ani",
+        "AnimationAxionExpeller/BrokenPierce.ani",
+        "AnimationAxionExpeller/AxionExpellerWakeUp.ani"
+      ]
+    },
+    "60108": {
+      "name": "驱逐者",
+      "path": "monster/soldier/summon_expeller.mob",
+      "rtti": ".?AVCNExpeller@@",
+      "int_data": [
+        0
+      ],
+      "etc_motion": [
+        "AnimationExpeller/Defense.ani",
+        "AnimationExpeller/BrokenStay.ani",
+        "AnimationExpeller/BrokenAttack.ani",
+        "AnimationExpeller/BrokenPierce.ani",
+        "AnimationExpeller/ExpellerWakeUp.ani"
+      ]
+    }
+  },
+  "missing": [
+    [
+      "monster/new_flydragon/looseseri.mob",
+      "PVF",
+      "monster/new_flydragon/looseserianimation/specialattack.ani"
+    ],
+    [
+      "passiveobject/monster/cosmofiend/sealedgateofhelldungeon1.obj",
+      "PVF",
+      "passiveobject/monster/cosmofiend/particle/barreldestroy.ptl"
+    ]
+  ],
+  "external_references": {
+    "fixed_summon_monster": [
+      {
+        "index": 705,
+        "path": "monster/newmonsters/bloodmoon/zetes/action/summon.act",
+        "rows": 4
+      },
+      {
+        "index": 705,
+        "path": "monster/newmonsters/bloodmoon/zetes/action/summon1_2.act",
+        "rows": 4
+      },
+      {
+        "index": 705,
+        "path": "monster/newmonsters/bloodmoon/zetes/action/summon2_2.act",
+        "rows": 4
+      },
+      {
+        "index": 60108,
+        "path": "equipment/character/common/jacket/plate/brplate_borodinemperor.equ",
+        "rows": 1
+      },
+      {
+        "index": 60108,
+        "path": "equipment/character/common/jacket/plate/n_brplate_borodinemperor.equ",
+        "rows": 1
+      }
+    ],
+    "skill_static_data": {
+      "skill/mage/summonsandor.skl": [
+        2,
+        0,
+        901,
+        2,
+        800,
+        100,
+        1,
+        0
+      ]
+    }
+  }
+}

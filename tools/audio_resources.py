@@ -117,6 +117,15 @@ def attack_hit_tags(output, groups, suffixes):
     return hit_wav_tags(archive, attacks)
 
 
+def monster_damage_tags(output):
+    """904037 沿怪物注册表读取受击声，包含地图摆放以外的派生怪物。"""
+    from item_script_research import registry
+    archive = Archive.open(output / 'Script.pvf')
+    paths = {row['path'] for row in registry(archive, 'monster/monster.lst')}
+    return {tag.decode('ascii') for path in paths
+            for tag in re.findall(rb'(?mi)^\[damage sound\]\s+\x60([^\x60]+)\x60', archive.read(path))}
+
+
 def hit_wav_tags(archive, attacks):
     """角色、怪物和被动对象共用 ATK 声明的命中声，空标签不发声。"""
     return {tag.decode('ascii') for path in attacks
@@ -166,10 +175,13 @@ def build(client: Path, output: Path, check: bool, dungeon_sounds=None, *, share
     elif monster_hits or passive_hits or item_drag:
         if monster_hits:
             requested = attack_hit_tags(output, MONSTER_GROUPS, ('.mob', '.obj'))
+            requested.update(monster_damage_tags(output))
             # 7D8BAA、7DAD43、852D14。派生状态发声，ANI 和 ATK 中没有引用。
             requested.update(('BORROW_DOWN', 'BORROW_UP', 'BEFORE_THUNDER'))
             # 8442C7 和 8440DF 后由抛出者和受体分别发声。
             requested.update(('RISE_UP', 'FALL_DOWN'))
+            # 81D457 在检查夜叉系的跳跃开关前发声。
+            requested.add('HUNT_JUMP')
             # 6CA525、6C9FEC、6CA2FE。
             requested.update(('TRAP_OCTOPUS_SWING', 'TRAP_OCTOPUS_CATCH', 'TRAP_OCTOPUS_TIGHTEN'))
             prefix, manifest = 'monster_hit_', 'monster-hit-audio.json'
@@ -267,7 +279,7 @@ def build(client: Path, output: Path, check: bool, dungeon_sounds=None, *, share
     else:
         roots = set((INTERFACE + ' ' + ACTION).split()) | set(town_tags(output / 'Script.pvf'))
         prefix, manifest = '', 'audio-resources.json'
-    missing_children = set() if dungeon_maps is not None else None
+    missing_children = set() if dungeon_maps is not None or monster_hits else None
     tags = resolve(xml, roots, missing_children=missing_children)
     if prefix:
         base = json.loads((shared_root / 'audio-resources.json').read_text('utf8'))

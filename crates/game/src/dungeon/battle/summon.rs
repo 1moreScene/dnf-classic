@@ -15,8 +15,20 @@ use std::collections::BTreeSet;
 /// 50E1B0 与 50E418 的 MOB 强制退场。与角色同号的拾取动作没有关系。
 pub(super) const EXIT_STATE: u8 = 0x0d;
 
+/// 同一房间的难度、能力表和 PVF 固定。来源仅通过继承值、技能等级和 APC 倍率影响模板。
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct TemplateKey {
+    index: u16,
+    level: u8,
+    inherited: i16,
+    skill_level: u8,
+    owner_rate_bits: Option<u32>,
+}
+
 #[derive(Default)]
 pub(super) struct Registry {
+    templates: BTreeMap<TemplateKey, Arc<Template>>,
+    growth_rates: Option<[f32; 4]>,
     pub(super) status_mirrors: Vec<(dnf_protocol::peer::ActiveStatusPacket,crate::character::active_status::ActiveStatusSource)>,
     pub(super) native_targets: Vec<(crate::action::Candidate,crate::passive_object::NativeTargetCommand)>,
     pub(super) native_reports: Vec<(dnf_protocol::peer::HpDamagePacket,[i32;3])>,
@@ -589,30 +601,14 @@ impl Battle {
             let profile = &a.ai.scripts.character.profile;
             profile.summon_rates.first().map_or(a.player.runtime.attack_damage_rate, |row| row[1])
         });
-        // 4FAB70 逐只发包。连续同源的普通召唤在同一房间复用不可变模板，不共用动作和控制状态。
-        let mut cache = BTreeMap::new();
-        if owner_rate.is_none()
-            && let [row] = p.monsters.as_slice()
-            && row.parameters.is_none()
-            && let Some(last) = self.monsters.last()
-            && let Some(s) = &last.summon
-            && s.source == Some(p.source)
-            && s.row.parameters.is_none()
-            && (s.row.index, s.row.level, s.inherited) == (row.index, row.level, p.inherited)
-        {
-            cache.insert((row.index, row.level.max(1), 0), last.data.clone());
+        // 4FAB70 逐只发包。来源仍逐包检查，模板不含对象身份和生命周期。
+        if p.inherited != 0 && self.summons.growth_rates.is_none() {
+            self.summons.growth_rates = Some(
+                dnf_pvf::parameter::EtcParameterDocument::parse(&pvf.read("etc/etcparameter.etc")?)?
+                    .summoned_monster_status_up_rate()?,
+            );
         }
-        let paths = cache.is_empty().then(|| Doc::paths(pvf)).transpose()?;
-        let rates = if cache.is_empty() && p.inherited != 0 {
-            Some(
-                dnf_pvf::parameter::EtcParameterDocument::parse(
-                    &pvf.read("etc/etcparameter.etc")?,
-                )?
-                .summoned_monster_status_up_rate()?,
-            )
-        } else {
-            None
-        };
+        let rates = if p.inherited != 0 { self.summons.growth_rates } else { None };
         let mut batch = Vec::new();
         for row in p.monsters {
             let info = MapMonster {
@@ -626,11 +622,17 @@ impl Battle {
                 box_index: 0,
             };
             let level = row.parameters.map_or(0, |v| v.skill_level);
-            let key = (info.monster_index, info.monster_level, level);
-            if let std::collections::btree_map::Entry::Vacant(slot) = cache.entry(key) {
+            let key = TemplateKey {
+                index: info.monster_index,
+                level: info.monster_level,
+                inherited: p.inherited,
+                skill_level: level,
+                owner_rate_bits: owner_rate.map(f32::to_bits),
+            };
+            if let std::collections::btree_map::Entry::Vacant(slot) = self.summons.templates.entry(key) {
                 let mut template = Template::load(
                     pvf,
-                    paths.as_ref().context("missing summon catalog")?,
+                    &self.monster_resources.paths,
                     &info,
                     &self.tables,
                     &self.monster_resources,
@@ -638,7 +640,7 @@ impl Battle {
                         inherited: p.inherited,
                         rates,
                         level,
-                    }, self.ai_difficulty),
+                    }, self.monster_difficulty),
                 )?;
                 if let Some(rate) = owner_rate {
                     template.attacker.final_damage_multiplier = rate;
@@ -646,7 +648,7 @@ impl Battle {
                 slot.insert(Arc::new(template));
             }
             let mut m = Monster::spawn(
-                cache[&key].clone(),
+                self.summons.templates[&key].clone(),
                 info,
                 row.position.map(i32::from),
                 p.team != self.roster.group(self.roster.local).unwrap_or(0),
@@ -1175,7 +1177,7 @@ impl Growth {
 impl Monster {
     /// 4FAB79 不以 HP 阻断已发生的回调；实例须尚未离场，派生类另查其声明和阶段。
     fn permits_monster_summon(&self, packet: &SummonPacket,basis:i32) -> bool {
-        if native_rtti::goliath(self.info.monster_index) || native_rtti::dingo(self.info.monster_index) || matches!(self.info.monster_index, 711 | 50068 | 50091 | 1010) {
+        if native_rtti::goliath(self.info.monster_index) || native_rtti::dingo(self.info.monster_index) || matches!(self.info.monster_index, 17 | 60011 | 711 | 50068 | 50091 | 1010) {
             !self.acknowledged && self.permits_underfoot_summon(packet,basis)
         } else if self.data.vapor.is_some() {
             self.permits_vapor_summon(packet,basis)
@@ -1248,16 +1250,19 @@ impl Battle {
         let local = self.local_actor();
         let mut requests = Vec::new();
         let mut steel_removed=false;
+        let mut boss_removed=false;
         for m in &mut self.monsters {
             m.take_attack_summon(player, local, &mut requests)?;
             if m.take_removal() {
                 steel_removed|=m.data.darksteel.is_some();
+                boss_removed |= crate::combat::is_boss(m.info.monster_type);
                 m.on_removed(scene, player, local, now, &mut requests)?;
                 if let Some(seat)=self.roster.members.iter().position(|v|*v==Some(local)){
                     m.remove_offering(player,local,seat as u8,now)?;
                 }
             }
         }
+        if boss_removed {self.soldier_boss_removed(player,now);}
         if steel_removed {self.clear_darksteel_weight(player);self.remove_darksteel_scene();}
         for packet in requests {
             self.summon(pvf, map, player, packet, now)?;

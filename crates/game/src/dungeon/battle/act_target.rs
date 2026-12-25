@@ -131,6 +131,8 @@ impl Monster {
             let Some(attack) = self.data.skills[i].active_attack(self.attack_body(),self.act_movement.as_deref(), f) else {
                 continue;
             };
+            let enchant = self.enchanted_attack(attack);
+            let attack = enchant.as_ref().unwrap_or(attack);
             let facing = facing(self.right);
             let direction = HitDirectionContext {
                 hit_direction: attack.hit_direction,

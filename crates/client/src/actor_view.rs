@@ -98,21 +98,9 @@ impl BodyEffects {
                 if layer < self.body && skip_negative {
                     continue;
                 }
-                let raw = &player.clip.frames[player.state.frame];
-                let scaled = layer == self.body && armor.scale_delta != 0.;
-                // 绝大多数装备层无需插值，直接借用帧，避免每次描边克隆 IMG 路径。
-                let mut visual;
-                let frame = if raw.interpolate || scaled {
-                    visual = player.visual();
-                    if scaled {
-                        visual.scale = visual.scale.map(|v| v + armor.scale_delta);
-                    }
-                    &visual
-                } else {
-                    raw
-                };
+                let delta = if layer == self.body { armor.scale_delta } else { 0. };
                 draw_silhouette(
-                    frame,
+                    &player.silhouette_frame(delta),
                     assets,
                     canvas,
                     at,
@@ -180,17 +168,9 @@ fn draw_body_pass(
             continue;
         }
         let player = scene.players[i].as_ref().context("missing body layer")?;
-        let raw = &player.clip.frames[player.state.frame];
-        let visual;
-        let frame = if raw.interpolate {
-            visual = player.visual();
-            &visual
-        } else {
-            raw
-        };
         let [x, y] = state.position;
         draw_silhouette(
-            frame,
+            &player.silhouette_frame(0.),
             assets,
             canvas,
             [x.saturating_add(dx), y.saturating_add(dy)],
@@ -916,8 +896,9 @@ impl ActorView {
                 scene.set_visible(id, false)?;
             }
             // 4A4B30 → AD79D0 只修改 ARGB 的指定通道，保留贴图及原图形效果。
-            scene.states[id.index()].animation_color = color.map(|v| v.0);
-            if color.is_none() {
+            scene.states[id.index()].animation_color = color
+                .filter(|_|actor.effects.action_color.is_some_and(|c|c.has_color())).map(|v| v.0);
+            if scene.states[id.index()].animation_color.is_none() {
                 scene.states[id.index()].animation_rgb = actor.effects.motion_color
                     .filter(|[_, g, b, _]| (*g, *b) != (255, 255))
                     .map(|[_, g, b, _]| [None, Some(g), Some(b)]);

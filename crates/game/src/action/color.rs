@@ -52,7 +52,9 @@ impl ColorChange {
 pub struct ColorEffect {
     start: i32,
     channels: [[u8; 4]; 2],
+    color_declared: bool,
     size: [f32; 2],
+    size_declared: bool,
     change: i32,
     life: i32,
 }
@@ -62,7 +64,9 @@ impl ColorEffect {
         let mut v = slot.filter(|s| s.sample(now).is_some()).unwrap_or(Self {
             start: now,
             channels: [[0; 4]; 2],
+            color_declared: false,
             size: [1.; 2],
+            size_declared: false,
             change: 0,
             life: 0,
         });
@@ -74,10 +78,12 @@ impl ColorEffect {
         for end in 0..2 {
             for k in 0..4 {
                 if let Some(value) = params.channels[end][k] {
+                    v.color_declared = true;
                     v.channels[end][k] = value;
                 }
             }
             if let Some(size) = params.size[end] {
+                v.size_declared = true;
                 v.size[end] = size;
             }
         }
@@ -85,6 +91,16 @@ impl ColorEffect {
         v.life = params.life.unwrap_or(v.life);
         *slot = Some(v);
     }
+    /// AF20C1 未声明的通道保留缺省标记，仅设置大小的行为不覆盖 ANI 的颜色和透明度。
+    pub fn has_color(&self) -> bool { self.color_declared }
+
+    /// 未写尺寸的颜色效果不覆盖 ANI 参数 7。明确设置 100% 时仍须覆盖原比例。
+    pub(crate) fn image_rate(&self, now: i32) -> Option<f32> {
+        let age = now.wrapping_sub(self.start);
+        (self.size_declared && (self.life <= 0 || age <= self.life))
+            .then(|| interpolate_range(self.size[0], self.size[1], age, self.change) as f32)
+    }
+
     /// 5AB919 的正寿命在超过结束时刻后撤销。5AB98F..5ABA7B 分通道插值并使用图形效果 2。
     pub fn sample(&self, now: i32) -> Option<([u8; 4], f32)> {
         let age = now.wrapping_sub(self.start);

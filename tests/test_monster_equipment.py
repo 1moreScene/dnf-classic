@@ -21,7 +21,8 @@ class MonsterEquipment(unittest.TestCase):
         """重新执行原工厂，核对重封范围、每项正文及所有非空像素帧。"""
         archive = Archive.open(CLIENT / 'Script.pvf')
         groups = collect(archive)
-        self.assertEqual(sum(map(len, groups.values())), 126)
+        self.assertEqual(sum(map(len, groups.values())), 127)
+        self.assertTrue(any(50072 in ids for ids in groups.values()))
         self.assertEqual(OUTPUT.read_text(encoding='utf8'), source(groups))
         expected, scripts = dependencies(archive, groups)
         report = json.loads((CLIENT / 'dungeon-monster-equipment-resources.json').read_bytes())

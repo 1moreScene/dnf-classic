@@ -163,7 +163,7 @@ impl CNRDEquipment {
 }
 
 /// 该集合对应角色挂接的独立装备缓存，项目内部修订号仅供绘制缓存失效。
-#[derive(Default, Debug)]
+#[derive(Clone, Default, Debug)]
 pub struct TemporaryEquipment {
     resources: BTreeMap<String, Arc<CNRDEquipment>>,
     active: Vec<String>,
@@ -179,6 +179,10 @@ impl TemporaryEquipment {
                 .insert(key.clone(), Arc::new(CNRDEquipment::load(pvf, &key, job)?));
         }
         Ok(key)
+    }
+    /// 换装以 EQU 声明的部位替换构造时装备，不依赖当前动作是否有该层。
+    pub(crate) fn part(&self,path:&str)->Option<usize>{
+        self.resources.get(path).map(|e|usize::from(e.part))
     }
     /// 6F8F10 先撤销同一缓存再重挂，重复施放不会叠出第二份图像和攻击框。
     pub fn activate(&mut self, path: &str, enabled: bool) -> Result<()> {

@@ -21,6 +21,7 @@
 - `9875A0` 打开 54 号确认框。确认时 `9B0140..9B0166` 检查在途任务并调用 `552790` 发命令 34，`9B0186..9B018B` 播放 `QUEST_ABANDON`，不等应答。取消时 `9B0126..9B012B` 仅有普通按键音。项目在 [answer_giveup](../../crates/client/src/game_ui/quest/handbook.rs) 合并鼠标和键盘确认，未发出放弃请求时不播放放弃音。
 - 同一[固定版本](npc-overhead.md)的 `416B88..416BE5` 在命令 35 成功后读编号及剩余量，经 `554D80` 更新后只在剩余量为零时播放 `QUEST_COMPLETE1`。触发和建筑进度共用此判断。选角恢复、剩余量回升、仅绘制 HUD 或打开详情均不触发。只由击杀、结算通知推进的进度不额外模拟命令 35。
 - `416C55..416D16` 在命令 36 成功后播放 `QUEST_COMPLETE2`，随后才读取奖励类型。普通物品响应在 `416F76..41714E` 依次处理各行，`417153..41716B` 将下标与数量减一比较，最后一行经虚表 +40 取声音。与教学奖励共用物品的 `[move wav]`。任务 101 的金币由 `stackable/gold.stk` 给出 `IRON_TOUCH`，任务 102 的金币后还有腰带 16400，只播放腰带的 `CLOTH_TOUCH`。
+- [频道接收](../../crates/protocol/src/lib.rs)先检查应答是否匹配正在等待的命令和任务编号。匹配的 35、36 只交给同步请求方，避免调试版又按 GM 主动推送处理同一帧。其他编号的主动推送仍进入异步队列，通知 21 仍更新角色资料并交给界面。关闭 55 或打开[下一项主线](quest.md)不重播交付声。
 - `audio.xml` 的四个任务标签分别引用 `sounds/ui/` 下的 `quest_accept.wav`、`qabandon.wav`、`qcomplete1.wav` 和 `qcomplete2.wav`。运行 `python tools/audio_resources.py` 从本机 Citris-60 的 `SoundPacks/sounds_ui.npk` 增量生成 `SoundPacks/quest_sounds_ui.npk` 与 `quest-audio.json`。升级前核对旧包正文和清单，客户端启动时挂载。原包对比见 `tests/test_audio.py`，离屏事件见 `tests/test_hud_navigation.py` 和 `tests/test_npc_overhead.py`，六项解码混音见 `audio::tests::quest_audio`。
 
 ## 物品移动

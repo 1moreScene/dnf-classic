@@ -18,7 +18,7 @@
 | [HP drain] | 9 | 9 | monster/newmonsters/screamingcave/highspectresslene/attackinfo/kiss.atk:22 | 整数转非零开关，安装至 +1A4。原 4C1CAA 资源分派不读取此项，未确认独立吸取结算 |
 | [MP drain] | 45 | 45 | creature/nazarl/attackinfo/skill.atk:15 | 整数转非零开关，安装至 +1AC。原 4C1CAA 资源分派不读取此项，不能按参数值扣蓝 |
 | [absolute damage] | 236 | 236 | monster/newmonsters/gbl/gbltentaclenamed/attackinfo/summon1.atk:3 | 整数，绝对伤害，参与无视防御部分的计算 |
-| [active status] | 671 | 645 | passiveobject/monster/soceress/attackinfo/luis_iceniddle.atk:24 | 状态名、概率、等级、持续时间及专有参数。weakness 不取时长，按槽顺序安装 |
+| [active status] | 671 | 645 | passiveobject/monster/soceress/attackinfo/luis_iceniddle.atk:24 | 状态名、概率、等级、持续时间及专有参数。MOB 装载攻击表时将非空槽的等级作为相对实例等级的偏移。weakness 不取时长，按槽顺序安装 |
 | [attack direction] | 2342 | 2342 | passiveobject/monster/soceress/attackinfo/luis_iceniddle.atk:17 | 打击特效方向，hit lift up、hit horizon 或 hit down |
 | [attack enemy] | 2710 | 2708 | passiveobject/monster/soceress/attackinfo/luis_iceniddle.atk:9 | 非零允许攻击敌方 |
 | [attack friend] | 113 | 112 | passiveobject/actionobject/trap/attackinfo/spiner.atk:7 | 非零允许攻击友方 |

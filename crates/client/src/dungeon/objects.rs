@@ -30,6 +30,12 @@ impl DungeonScene {
             self.combat.battle.resolve_map_last_actions(pvf,&self.world.collision_map,&mut traps.world,&mut local.player,now)?;
             commands.append(&mut traps.world.directed);
         }
+        // 被动对象的命中行为由角色本身执行，沿用同一套禁技时钟、音效和动画。
+        for m in &mut self.combat.battle.monsters {
+            commands.extend(m.objects.directed.extract_if(.., |(source,target,cmd)|
+                matches!(source.key, Key::Passive(..)) && matches!(target.key,Key::Character(_))
+                    && matches!(cmd,Command::LimitControl(_))));
+        }
         let mut vines = vec![];
         for a in std::iter::once(&mut *local).chain(self.others.iter_mut().map(|m| &mut m.active)) {
             commands.append(&mut a.player.objects.directed);
@@ -168,6 +174,7 @@ impl DungeonScene {
                         a.player.objects.apply_to_object(target.key, cmd, now)?;
                     }
                 }
+                Key::Monster(id) => self.combat.battle.passive_monster_action(id, cmd, map, now)?,
                 Key::Summon(id) => {
                     let Some(i) = self.summons.0.iter().position(|s| s.id == id) else {
                         continue;
@@ -332,9 +339,24 @@ impl DungeonScene {
                     else {
                         continue;
                     };
-                    let mut source = ActiveStatusSource::character(&parent.player.runtime)?;
-                    source.parent = Some(owner);
-                    source.identity = origin.network;
+                    // 创造者与控制角色可以不同。地图子对象按出生时保存的来源处理异常状态。
+                    let map_level = if source.is_none() {
+                        Some(origin.level)
+                    } else if matches!(cmd, Command::ActiveStatus(_)) {
+                        parent.player.objects.instances.iter()
+                            .find(|o| o.candidate().key == origin.key)
+                            .and_then(|o| o.map_source_level)
+                    } else {
+                        None
+                    };
+                    let source = if let Some(level) = map_level {
+                        ActiveStatusSource { identity: origin.network, level, ..Default::default() }
+                    } else {
+                        let mut status = ActiveStatusSource::character(&parent.player.runtime)?;
+                        status.parent = Some(owner);
+                        status.identity = origin.network;
+                        status
+                    };
                     let player = &mut local.player;
                     let r = &mut player.runtime;
                     match cmd {

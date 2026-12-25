@@ -39,7 +39,10 @@ impl Monster {
     ) -> f32 {
         let back = HitDirectionContext::back_attack(attack, direction, facing(self.right));
         // 833FC0 与 833E80 改同一个 +150，试图命中时仍走通常的 STUCK 公式。
-        let points = self.modified("[stuck resistance]", self.data.stuck_resistance.wrapping_add(self.attack_armor().unwrap_or(0)))
+        let base = self.data.stuck_resistance
+            .wrapping_add(self.chandelier_switches.resistance)
+            .wrapping_add(self.attack_armor().unwrap_or(0));
+        let points = self.modified("[stuck resistance]", base)
             + if self.native.barrier > 0 { 100000 } else { 0 }
             + if self.praying() { 100 } else { 0 };
         let defense = crate::combat::stuck_defense::base_modifier(points, 1.);
@@ -335,6 +338,8 @@ impl HitReceiveEnvironment for Collision<'_> {
             self.monster.knight_contact(self.player.runtime.resources.now_ms);
         }
         if callback==HitCallback::Target {
+            let now = self.player.runtime.resources.now_ms;
+            self.monster.soldier_hit(self.player, stuck, now);
             self.monster.target_hit_sound();
             if self.object.is_none() && self.immediate.is_none() {
                 let r=&mut self.player.runtime;
@@ -595,31 +600,51 @@ impl Monster {
         )
     }
 
-    /// 4FB700 在混乱时仍排除属性来源本身，攻击者与目标控制端共用同一判定。
+    /// 4FB700 按实例和队伍判断，控制席相同不代表同一个对象。
+    fn permits_monster(&self, other: &Monster, enemy: bool, friend: bool) -> bool {
+        if !other.active() || other.acknowledged || other.hp <= 0 || self.identity() == other.identity() {
+            return false;
+        }
+        let confused = self.confused();
+        let can_fight = self.summon.is_some() || other.summon.is_some() || confused;
+        if !friend && (!enemy || !can_fight) {
+            return false;
+        }
+        if crate::combat::relation::EnemyRelationContext::dungeon(
+            self.team().into(), other.team().into(), confused, false, MONSTER,
+        ) {
+            enemy && can_fight
+        } else {
+            friend
+        }
+    }
+
+    /// 原有敌对选取只允许攻击对方，不把友方攻击权限带入寻敌。
     pub(super) fn opposes(&self, other: &Monster) -> bool {
-        other.active()
-            && !other.acknowledged
-            && other.hp > 0
-            && self.identity() != other.identity()
-            && (self.summon.is_some() || other.summon.is_some() || self.confused())
-            && crate::combat::relation::EnemyRelationContext::dungeon(
-                self.team().into(), other.team().into(), self.confused(), false, MONSTER,
-            )
+        self.permits_monster(other, true, false)
+    }
+
+    /// 4FED50 的本体攻击使用当前 ATK 与已命中对象，发包和收包共用。
+    fn body_permits(&self, other: &Monster, attack: &AttackInfo) -> bool {
+        self.permits_monster(other, attack.attack_enemy, attack.attack_friend)
+            && !other.damage_protected()
+            && !(attack.attack_friend && self.grass_history.objects.contains(&other.hit_key()))
     }
 
     /// 4FAF50 用实际 MOB 身份发送 13。跨帧时依次检查经过的原攻击框，不能改写成玩家普攻。
-    pub(super) fn contact_monster(
+    pub(super) fn contact_monsters(
         &self,
         player: &mut PlayerCharacter,
         party: &PartyFrame<'_>,
         f: usize,
         attack: &AttackInfo,
-    ) -> Option<HitPacket> {
+    ) -> Vec<HitPacket> {
+        let mut contacts = Vec::new();
         for m in party
             .before
             .iter()
             .chain(party.after)
-            .filter(|m| !m.resurrection_protected && self.opposes(m))
+            .filter(|m| self.body_permits(m, attack))
         {
             let Some(frame) = m.animation.current_frame() else {
                 continue;
@@ -651,15 +676,10 @@ impl Monster {
                 true, 0., r.resources.now_ms,
             );
             let stuck = StuckAttackValues::roll(rate, || r.damage.random_value());
-            return Some(contact_packet(
-                player,
-                self.identity(),
-                m.identity(),
-                bounds,
-                stuck,
-            ));
+            contacts.push(contact_packet(player, self.identity(), m.identity(), bounds, stuck));
+            if !attack.attack_friend { break; }
         }
-        None
+        contacts
     }
 }
 
@@ -742,7 +762,7 @@ impl Battle {
             }
             for m in &mut self.monsters {
                 if m.master() != Some(self.roster.local)
-                    || m.resurrection_protected
+                    || m.damage_protected()
                     || !m.active()
                     || m.acknowledged
                     || m.hp <= 0
@@ -840,7 +860,7 @@ impl Battle {
                     break;
                 }
                 let m = &self.monsters[target];
-                if m.resurrection_protected || !origin.opposes(m) || o.excludes_target(m.identity())
+                if m.damage_protected() || !origin.opposes(m) || o.excludes_target(m.identity())
                     || o.history.objects.contains(&m.hit_key())
                     || !o.can_attack_relation(origin.team().into(), m.team().into(), origin.confused())
                 {
@@ -921,7 +941,7 @@ impl Battle {
             return Ok(false);
         }
         let native=projectile.is_some_and(|(_,i)|source.objects.instances[i].has_native_contact());
-        if self.monsters[t].identity() != p.target || (!native && !source.opposes(&self.monsters[t])) {
+        if self.monsters[t].identity() != p.target || (projectile.is_some() && !native && !source.opposes(&self.monsters[t])) {
             return Ok(false);
         };
         let bounds = hit_contact(p);
@@ -961,9 +981,12 @@ impl Battle {
                 None,
             )
         };
-        let Some(attack) = attack.filter(|v| projectile.is_some() || v.attack_enemy) else {
+        let Some(attack) = attack.filter(|v| projectile.is_some() || source.body_permits(target, v)) else {
             return Ok(false);
         };
+        // 85852B 只替换直接攻击的元素，独立发射物保留自身属性。
+        let enchant = if projectile.is_none() {source.enchanted_attack(attack)} else {None};
+        let attack = enchant.as_ref().unwrap_or(attack);
         // 7AE9D0 沿召唤来源取玩家，怪物控制权和召唤归属可以不同。
         let direction = direction.unwrap_or_else(|| {
             HitDirectionContext {
@@ -1036,7 +1059,12 @@ impl Battle {
             } else if ground {
                 source.reinforcement.as_mut().unwrap().quake_targets.push(p.target);
             } else {
-                source.consumed = true;
+                // 4FED50 的友方命中按对象登记，不能用一次相交封死余下的吞噬目标。
+                if pair.attack.attack_friend {
+                    source.grass_history.objects.insert(key);
+                } else {
+                    source.consumed = true;
+                }
             }
         }
         Ok(accepted)
@@ -1131,6 +1159,7 @@ impl HitReceiveEnvironment for MonsterCollision<'_> {
             self.target.knight_contact(self.now);
         }
         if callback==HitCallback::Target {
+            self.target.soldier_hit(self.player, stuck, self.now);
             self.target.target_hit_sound();
             if let CollisionOrigin::Actor(source)=&self.origin && self.projectile.is_none() {
                 self.target.naias_counter(source.right,self.controller,||self.player.runtime.damage.random_value());
@@ -1193,6 +1222,9 @@ impl HitReceiveEnvironment for MonsterCollision<'_> {
                 exec.hit = hit;
             } else {
                 // 远端重放 13h 也要更新实例的动作表，不在这里运行控制端 AI。
+                if self.projectile.is_none() && self.attack.attack_friend {
+                    exec.confirmed_hits.insert(self.target.identity());
+                }
                 exec.successes.push((hit,source.animation.frame));
             }
         }
@@ -1420,6 +1452,9 @@ impl Monster {
     fn target_hit_sound(&mut self) {
         if crate::passive_object::native_rtti::skeleton_hit(self.info.monster_index.into()) {
             self.native.sounds.push("R_SKELETON_DMG");
+        } else if self.data.escape_time.is_some() {
+            // 7DF240 与 7D79B0 共用 +274 的命中回调。
+            self.native.sounds.push("R_ROBBER_DMG");
         }
     }
 }

@@ -21,6 +21,8 @@ pub struct MapObject {
     pub id: u32,
     #[serde(skip)]
     pub(crate) agit_open: bool,
+    #[serde(skip)]
+    pub(crate) last_scream: Option<i32>,
     pub path: String,
     pub position: [i32; 3],
     pub declaration: ObjectVisuals,
@@ -34,6 +36,8 @@ pub struct MapObject {
     pub(crate) observer_alpha: Option<i16>,
     #[serde(skip)]
     pub(crate) trap: bool,
+    #[serde(skip)]
+    pub(crate) team: i32,
     #[serde(skip)]
     pub(crate) map_row: Option<u16>,
     #[serde(skip)]
@@ -52,6 +56,15 @@ pub(crate) struct ObjectVisibility {
     transparency: Transparency,
 }
 impl MapObject {
+    /// 62F2F0 严格超过 OBJ 首项才重置计时。62F110 在控制权检查前播放场景声音。
+    pub(crate) fn siroco_scream(&mut self, now: i32, cleared: bool) -> bool {
+        let Some(&interval) = self.declaration.int_data.first() else { return false };
+        let last = self.last_scream.get_or_insert(now);
+        if now.wrapping_sub(*last) <= interval { return false; }
+        *last = now;
+        !cleared
+    }
+
     /// 61DC80 只在公会基地状态改变时替换门扇，模式 0 的底图始终保留。
     pub(crate) fn sync_agit_gate(&mut self, open: bool) -> Result<()> {
         if self.id != 690 { return Ok(()); }
@@ -174,7 +187,7 @@ impl MapObject {
             || doc.basic_motion.as_ref().is_some_and(|s| !s.is_empty())
         {
             let layers = ObjectAction::map_layers(&assets.pvf, &path, &doc)?;
-            trap |= layers.attack_trigger || layers.external_summon;
+            trap |= layers.attack_trigger || layers.external_summon || layers.custom_summon || layers.character_creation;
             primary = layers.primary;
             for path in layers.paths {
                 animations.push(MapAnimation {
@@ -227,11 +240,13 @@ impl MapObject {
             position,
             declaration,
             agit_open: false,
+            last_scream: None,
             animations,
             particles,
             collision,
             observer_alpha: doc.observer_alpha,
             trap,
+            team: doc.team.unwrap_or(200),
             map_row: None,
             initial_height,
             damageable: doc.hp_max.is_some_and(|max| max > 0)

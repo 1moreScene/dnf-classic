@@ -96,6 +96,13 @@ impl Template {
 }
 
 impl Monster {
+    /// 压测仅对齐攻击起点，后续帧、触发器与创建对象仍走本机控制的正常路径。
+    #[cfg(any(test, feature = "probe"))]
+    pub fn probe_attack(&mut self, slot: usize, now: i32) -> Result<()> {
+        let attack = self.data.attack_slot(slot).context("压测缺少攻击槽")?;
+        self.switch(State::Attack(attack), now)
+    }
+
     /// 501ED0 还检查 +25FC 的近端距离。7AB290 独立读取脚本视野和后方开关。
     pub(super) fn sees(&self, target: [i32; 3]) -> bool {
         let Some(action) = &self.data.action else {
@@ -287,7 +294,24 @@ impl Monster {
         Ok(index >= 0)
     }
 
-    /// 545A20 只在达到思考间隔后重置时钟。7AC9F7 在求出返回值后才取随机数。
+    /// 545A20、545A60 以当前时刻重新计时，跨过多个间隔也只触发一次。
+    fn take_interval(next: &mut i32, term: i32, now: i32) -> bool {
+        if now.wrapping_sub(*next) < 0 {
+            return false;
+        }
+        *next = now.wrapping_add(term);
+        true
+    }
+
+    /// 7AC941、7AC9A8 先消费两个独立间隔。非站立时不计算落点，也不运行攻击树。
+    pub(super) fn advance_busy_ai_clocks(&mut self, now: i32) {
+        if let Some(action) = &self.data.action {
+            Self::take_interval(&mut self.next_destination, action.destination_term, now);
+            Self::take_interval(&mut self.next_think, action.term, now);
+        }
+    }
+
+    /// 7AC9D1 仅在可行动的思考帧执行攻击树，7AC9F7 在求出返回值后才取随机数。
     pub(super) fn decide_attack(
         &mut self,
         target: [i32; 3],
@@ -297,10 +321,9 @@ impl Monster {
         mut query: impl FnMut(&Monster, Query) -> i32,
     ) -> Option<usize> {
         let action = self.data.action.as_ref()?;
-        if now.wrapping_sub(self.next_think) < 0 {
+        if !Self::take_interval(&mut self.next_think, action.term, now) {
             return None;
         }
-        self.next_think = now.wrapping_add(action.term);
         let env = self.ai_context(target, target_state, random());
         self.refresh_cooltimes(now);
         let action = self.data.action.as_ref()?;
@@ -360,8 +383,7 @@ impl Monster {
         let Some(action) = &self.data.action else {
             return target;
         };
-        if now.wrapping_sub(self.next_destination) >= 0 {
-            self.next_destination = now.wrapping_add(action.destination_term);
+        if Self::take_interval(&mut self.next_destination, action.destination_term, now) {
             // 7ABC76 → 5010A0 重新登记起点和落点，方向命令独立于槽 1 的下一次思考。
             self.control.heading = None;
             let Some(mode) = self.destination_mode else {
@@ -466,6 +488,7 @@ impl Actor {
         others: &[&PlayerCharacter],
         monsters: &[Monster],
         apcs: &[Apc],
+        map: &[Self],
     ) -> Arc<[(Option<[u16; 2]>, Self)]> {
         let mut out = Vec::new();
         let mut include = |id, actor: Self, w: &ObjectWorld, present: bool| {
@@ -507,6 +530,7 @@ impl Actor {
                 true,
             );
         }
+        out.extend(map.iter().copied().map(|a| (None,a)));
         out.into()
     }
     /// 53BD30 角色下标由职业取得。

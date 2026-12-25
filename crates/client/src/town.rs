@@ -1144,6 +1144,11 @@ impl MapScene {
             }
             for object in traps.world.instances.iter().filter(|o|!o.dead) {
                 let layer = object_layer(object)?;
+                // 624FFF → 51F090 单独登记到 cover 层，遮住普通层角色，保留其后的界面。
+                if let Some((cover, alpha)) = object.map_cover() {
+                    visuals.push((Layer::Cover, object.position(), cover.path.as_str()));
+                    clocks.push((&cover.clock, !object.motion.right, cover.scale, Some(alpha)));
+                }
                 let mut layers = object
                     .attached
                     .iter()

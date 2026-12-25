@@ -198,6 +198,8 @@ pub(super) fn load(root: &Path) -> Result<(Database, HashSet<String>)> {
         "noirpera-native-audio.json",
         "noirpera-apc-audio.json",
         "underfoot-audio.json",
+        "vilmark-audio.json",
+        "screaming-cave-audio.json",
         "dungeon-finale-audio.json",
         "dungeon-loot-audio.json",
         "loot-feedback-audio.json",

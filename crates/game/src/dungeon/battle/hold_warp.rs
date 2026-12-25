@@ -108,7 +108,7 @@ impl Parameters {
                 extra.insert(animation, body);
             }
             if let Some(owner) = mob.resource(path, "[etc attack info]", animation)? {
-                p.attack = Some(AttackInfo::from_script(&pvf.read(&owner)?)?);
+                p.attack = Some(AttackInfo::from_monster_script(&pvf.read(&owner)?, level)?);
             }
             p.hold = Some(Hold {
                 slot,

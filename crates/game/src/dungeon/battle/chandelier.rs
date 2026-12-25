@@ -11,7 +11,14 @@ pub(super) enum Support {
 impl Battle {
     /// 7ACAE8 → 7AC7A0 在物件建立后扫描一次。7ADBF5 由控制席比较灯的实际受击数。
     pub fn sync_chandeliers(&mut self, world: &mut ObjectWorld, now: i32) -> Result<()> {
+        // 6248E0 初始化、624840 后加入、6244E0 切换共用 +47C / +1D8 过滤。
+        // 房间贡献单独保存，反复同步不叠加，也不改共享的 MOB 模板或其他回避来源。
+        let switches = world.switch_chandeliers();
         for m in &mut self.monsters {
+            m.chandelier_switches = switches;
+            if m.team() <= 11 || m.info.monster_index == 1100 {
+                m.chandelier_switches.resistance = 0;
+            }
             let Some(limit) = m.data.chandelier_hits else {
                 continue;
             };
@@ -59,6 +66,16 @@ impl Battle {
 }
 
 impl Monster {
+    /// 849970 只返回首个状态为一的开关。
+    pub(super) fn lit_chandelier_switch(&self) -> Option<[i32; 3]> {
+        self.chandelier_switches.lit
+    }
+
+    /// 05 到达时可能已经灭灯，仍按当前房间的实际开关位置校验。
+    pub(super) fn chandelier_switch(&self) -> Option<[i32; 3]> {
+        self.chandelier_switches.first
+    }
+
     /// 7AC8F0 增加类别 24，解除时移除该临时来源。
     pub(super) fn on_chandelier(&self) -> bool {
         matches!(self.chandelier, Some(Support::Attached(_)))

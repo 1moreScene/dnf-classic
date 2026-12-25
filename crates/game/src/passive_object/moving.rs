@@ -351,7 +351,11 @@ impl ObjectWorld {
         if matches!(o.definition.class,factory::Class::CNSuccubusTrident(_)) {
             return o.receive_trident_particle(p,now);
         }
-        if matches!(o.definition.class,factory::Class::AimingBomb(..)){
+        // 6CC2B0 在请求爆炸后才校正坐标，禁止用 09 提前停止飞行中的红球。
+        if matches!(o.definition.class, factory::Class::CNNugolBall(_)) && o.received_state != Some(3) {
+            return Ok(false);
+        }
+        if matches!(o.definition.class, factory::Class::AimingBomb(..) | factory::Class::CNNugolBall(_)) {
             if o.can_move_to(o.position(),Some(map),&self.bodies,&mut None) {return Ok(false)}
             return o.stop_bomb(map,&self.bodies,now,Some(bytes));
         }

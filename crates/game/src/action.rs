@@ -286,6 +286,7 @@ impl Comparison {
 }
 #[derive(Default)]
 struct Trigger {
+    implicit_proc: bool,
     event: Option<Event>,
     self_destroy: bool,
     frames: Option<[i32; 2]>,
@@ -452,7 +453,8 @@ impl Trigger {
             Some(Event::MoveCollision(None)) => matches!(event, Event::MoveCollision(None | Some(0 | 1))),
             Some(expected) => expected == event,
             None if self.frames.is_some() => matches!(event, Event::Frame(_)),
-            None => event == Event::Tick,
+            // AE5320、AE5B70 允许没有 ON 标签的独立处理动作参与，AE5820 则要求显式命中标签。
+            None => event == Event::Tick || self.implicit_proc && matches!(event, Event::Damage | Event::Destroy),
         }
     }
 }
@@ -1090,9 +1092,21 @@ pub(crate) struct FrameAttacks {
 impl Program {
     /// AECE83 的销毁及 AED173 的零生命声明均可进入死亡链，频道只校验静态目标域。
     pub fn permits_destruction(&self, me: Candidate, objects: &[Candidate], target: Key) -> bool {
+        self.destruction_target(me,objects,target,false)
+    }
+
+    /// 退出房间登记后只保留 AE5B70 能触发的独立行为，不能借用已死亡来源的普通攻击。
+    pub(crate) fn permits_removal_destruction(&self,me:Candidate,objects:&[Candidate],target:Key)->bool{
+        self.destruction_target(me,objects,target,true)
+    }
+
+    /// 频道与 33h 共用 WHICH 和索引、类型、队伍筛选。
+    fn destruction_target(&self,me:Candidate,objects:&[Candidate],target:Key,removed:bool)->bool{
         let state = State::new(self, 0);
-        let subject = Subject { me, objects, master: me.master, frame: -1, hit: None, attacker: None, removed: None };
-        self.triggers.iter().any(|t| t.steps.iter().enumerate().any(|(at, step)| {
+        // 频道没有 13h 的实际相交记录。LAST ATTACKSUCCESS 仍须指向同房另一个合法目标。
+        let hit = (me.key != target).then_some(target);
+        let subject = Subject { me, objects, master: me.master, frame: -1, hit, attacker: None, removed: None };
+        self.triggers.iter().filter(|t| !removed || t.matches(Event::Destroy,-1)).any(|t| t.steps.iter().enumerate().any(|(at, step)| {
             let Step::Behavior(dst, choices) = step else { return false };
             choices.iter().any(|&index| self.destroys(index) || self.behaviors.get(index).is_some_and(|b|
                 b.iter().any(|c| matches!(c, Command::SetHp(Number::Fixed(n)) if *n <= 0))))
@@ -1216,7 +1230,7 @@ impl Program {
     pub(crate) fn observes_removal(&self) -> bool {
         self.triggers
             .iter()
-            .any(|t| t.event == Some(Event::Destroy) && !t.self_destroy)
+            .any(|t| t.implicit_proc || t.event == Some(Event::Destroy) && !t.self_destroy)
     }
     /// SEND DO BEHAVIOR 的行为下标在目标 ACT 上才可验证。
     pub(crate) fn has_behavior(&self, index: usize) -> bool {
@@ -1255,6 +1269,47 @@ impl Program {
             Command::Create(create) => Some(create),
             _ => None,
         })
+    }
+
+    /// 由房间内角色选取或接近触发的创建行为，即便没有 ATK 也必须安装地图实例。
+    pub(crate) fn character_creation(&self) -> bool {
+        self.triggers.iter().any(|trigger| {
+            let mut characters = false;
+            for step in &trigger.steps {
+                match step {
+                    Step::Which(selector) => {
+                        characters = matches!(selector, Selector::Characters | Selector::CharacterTeam);
+                    }
+                    Step::Behavior(_, ids) if characters => {
+                        if ids.iter().filter_map(|&i| self.behaviors.get(i)).flatten()
+                            .any(|c| matches!(c, Command::Create(_)))
+                        {
+                            return true;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            false
+        })
+    }
+
+    /// 33h 只携带行为号和受体。按该次 WHICH MONSTER → CHECKUP OBJECT 展开每个受体的 15h 声明。
+    pub(crate) fn monster_target_creations(&self, trigger:usize, behavior:usize) -> Vec<usize> {
+        let Some(t)=self.triggers.get(trigger) else {return vec![]};
+        let mut monsters=false;
+        for step in &t.steps {
+            match step {
+                Step::Which(sel)=>monsters=*sel==Selector::Monsters,
+                Step::Behavior(Selector::Checked, choices) if monsters && choices.contains(&behavior)=>{
+                    return self.behaviors.get(behavior).into_iter().flatten().filter_map(|c|match c {
+                        Command::MonsterCreation(i)=>Some(*i), _=>None,
+                    }).collect();
+                }
+                _=>{}
+            }
+        }
+        vec![]
     }
 
     /// 33 传递的是触发器、行为与目标，风速和时长必须取本地原行为表。
@@ -1366,7 +1421,11 @@ impl Program {
     }
     /// 512C75 保存独立处理动作；其 33h 动作类型为 13，行为仍取当前 ACT 的表。
     pub(crate) fn compile_for_proc(doc: &ActionDocument) -> Result<Self> {
-        Self::read_with_proc(doc, Reader::Playback, true)
+        let mut program = Self::read_with_proc(doc, Reader::Playback, true)?;
+        for t in &mut program.triggers {
+            t.implicit_proc = t.event.is_none() && t.frames.is_none();
+        }
+        Ok(program)
     }
     /// AEB69C、AEB6CE 在派发时检查下标。联机接收仍须逐项校验。
     fn read(doc: &ActionDocument, reader: Reader) -> Result<Self> {

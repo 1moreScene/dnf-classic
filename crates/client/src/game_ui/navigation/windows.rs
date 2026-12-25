@@ -131,17 +131,26 @@ impl GameUi {
         self.close_storage()?;
         self.close_emblem()?;
         self.show_active_quests(assets)?;
-        self.manager.open_on_side(Resident(9), [78, 153], 0)?;
+        self.show_quest_detail(assets, npc, id, now, Some(Resident(14)))
+    }
+
+    /// A2245E..A2247D 复用常驻 9 与 107。续接沿用当前目录，不额外打开进行中列表。
+    pub(in crate::game_ui) fn show_quest_detail(
+        &mut self, assets: &Assets, npc: u32, id: u16, now: u64, owner: Option<WindowKind>,
+    ) -> Result<()> {
+        let right = owner == Some(Resident(16));
+        let point = if right { [333, 153] } else { [78, 153] };
+        self.manager.open_on_side(Resident(9), point, usize::from(right))?;
         self.navigation.pages.insert(Resident(9), Page {
             selected: Some(usize::from(id)),
-            owner: Some(Resident(14)),
+            owner,
             npc: Some(npc),
             ..Page::default()
         });
         self.select_manual_quest(id, assets, now, !self.quest.active.contains_key(&id))
     }
 
-    /// 限定 4A28E0 创建的委托详情，普通进行中列表不能借此接取新任务。
+    /// 限定头顶和续接创建的委托详情，普通进行中列表不能借此接取新任务。
     pub(in crate::game_ui) fn npc_offer_detail(&self, id: u16, npc: u32) -> bool {
         self.manager.find(Resident(9)).is_some() && self.navigation.pages.get(&Resident(9))
             .is_some_and(|page| page.npc == Some(npc) && page.selected == Some(usize::from(id)))
@@ -202,8 +211,8 @@ impl GameUi {
                 if self.quest.table.is_empty() {
                     self.quest.table = Arc::new(Quest::catalog(&assets.pvf)?);
                 }
-                if name == "myinfo:quests" && self.quest.episodes.is_empty() {
-                    self.quest.episodes = Arc::new(Episode::load(&assets.pvf)?);
+                if name == "myinfo:quests" {
+                    self.load_quest_episodes(assets)?;
                 }
                 self.refresh_quest_creature(assets)?;
                 if name == "myinfo:active" {

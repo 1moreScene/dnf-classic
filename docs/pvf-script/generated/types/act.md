@@ -98,8 +98,8 @@
 | [CHANGE FLOATING HEIGHT] | 1 | 1 | monster/act8/chiefmong/action/proc.act:38 | 词法识别；语义待验证 |
 | [CHANGE GRAVITY] | 4 | 4 | passiveobject/actionobject/map/dimentiongate/cosmofiend/action/purple_autotile_gravity00.act:20 | 词法识别；语义待验证 |
 | [CHANGE MY TARGET] | 5 | 5 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/blackhole_mine_4p.act:35 | 词法识别；语义待验证 |
-| [CHANGE SIZE END] | 35 | 31 | monster/newmonsters/screamingcave/nugol/action/nugoleat.act:51 | 词法识别；语义待验证 |
-| [CHANGE SIZE START] | 18 | 14 | monster/newmonsters/screamingcave/nugol/action/nugoleat.act:49 | 词法识别；语义待验证 |
+| [CHANGE SIZE END] | 35 | 31 | monster/newmonsters/screamingcave/nugol/action/nugoleat.act:51 | 尺寸插值的终点百分比。ADDD48、ADDD6E 以新比例除以旧横向比例，同步缩放攻击框和受击框。 |
+| [CHANGE SIZE START] | 18 | 14 | monster/newmonsters/screamingcave/nugol/action/nugoleat.act:49 | 颜色变化效果的起始尺寸，以百分比指定。怪物动作经 5ABA80 → AE3770 → ADDC40 覆盖 ANI 横纵比例，100 表示原图尺寸。 |
 | [CHANGE TIME] | 67 | 63 | monster/newmonsters/goblinkingdom/bombgoblin/action/bomb.act:59 | 词法识别；语义待验证 |
 | [CHARACTER ATTACKSUCCESS] | 31 | 1 | monster/newmonsters/screamingcave/highspectresslene/action/kiss.act:38 | 词法识别；语义待验证 |
 | [CHARACTER COOLTIME RESET] | 1 | 1 | monster/act8/blackscalemoussambani/action/cooltimereset.act:20 | AFA1B2 读取一个整数，AFA206 释放临时记录。严格检查参数，本版不重置冷却，后续指令继续读取。 |
@@ -115,7 +115,7 @@
 | [CHECKED NO] | 3603 | 800 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:26 | 词法识别；语义待验证 |
 | [CHECKUP OBJECT] | 1654 | 1007 | monster/newmonsters/lizardman/dragon_man/action/change_breath.act:14 | 词法识别；语义待验证 |
 | [CHECKUP] | 4713 | 1418 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:17 | 词法识别；语义待验证 |
-| [COLOR CHANGE EFFECT] | 67 | 63 | monster/newmonsters/goblinkingdom/bombgoblin/action/bomb.act:54 | AF20B8 / AF22AD 选取活动对象。5AB570、5AB790 设置通道与缩放的起止值，5AB919 检查寿命。装备召唤的自身帧效果随主体显示。 |
+| [COLOR CHANGE EFFECT] | 67 | 63 | monster/newmonsters/goblinkingdom/bombgoblin/action/bomb.act:54 | AF20B8 / AF22AD 选取活动对象。5AB570、5AB790 设置通道与缩放的起止值，5AB919 检查寿命。AF23D3 跳过缺省字段，仅指定尺寸时沿用主体原色。装备召唤的自身帧效果随主体显示。 |
 | [COOLTIME RESET] | 1 | 1 | monster/newmonsters/goblin/action_sample/action/cooltimereset.act:11 | 词法识别；语义待验证 |
 | [CREATE OBJECT] | 1 | 1 | monster/newmonsters/ranjerus/bitbusty/action/proc.act:4 | 词法识别；语义待验证 |
 | [CREATE PASSIVEOBJECT] | 7414 | 1865 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:347 | AF5050 读取子物件声明，AEB972 处理等级，AEB9B3、AEBB18 处理定点或 PTL 运动。怪物按触发器选定的接收者和坐标区间创建。4FA3A0、4FA610 经 15h 发送。见 monster-attacks.md。 |
@@ -233,7 +233,7 @@
 | [MOVEBACK] | 5 | 5 | monster/act8/chiefmongghost_2nd/action/damage1.act:22 | 作为 CHANGE ACTION FILE 的动作槽未被 AF9950 识别，终止该行为组并保留前缀。 |
 | [MOVE] | 58 | 58 | monster/newmonsters/lizardman/dragon_man/action/change_action.act:56 | 词法识别；语义待验证 |
 | [MP] | 2 | 2 | passiveobject/actionobject/monster/tower_of_despair/action/aura_hit.act:22 | 词法识别；语义待验证 |
-| [MUCU LIMIT CONTROL] | 3 | 3 | passiveobject/actionobject/monster/dimensiongate/bakal/gold/action/defence_shield_bottom.act:53 | 词法识别；语义待验证 |
+| [MUCU LIMIT CONTROL] | 3 | 3 | passiveobject/actionobject/monster/dimensiongate/bakal/gold/action/defence_shield_bottom.act:53 | AF0794 → 4DD390 在目标角色启动毫秒时钟。4EEC60 检查技能的物品消耗入口，4EE8C9 到期解除，见 passive-playback.md。 |
 | [MY OPPOSITE DIRECTION] | 18 | 8 | monster/newmonsters/lizardman/kungfulizard/action/counter4_1.act:101 | 词法识别；语义待验证 |
 | [MY TEAM] | 3 | 3 | monster/act8/mermanmage/action/heal.act:68 | 词法识别；语义待验证 |
 | [NEUTRAL] | 61 | 15 | monster/newmonsters/blood_an/goblin_propeller/action/dashshootup.act:129 | 词法识别；语义待验证 |
@@ -282,7 +282,7 @@
 | [RIGHT] | 427 | 123 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:359 | 词法识别；语义待验证 |
 | [SAVE TARGET OBJECT] | 30 | 28 | monster/act8/botticelli/action/turn2.act:39 | 词法识别；语义待验证 |
 | [SAY SPEECH WITH POSITION] | 4 | 4 | passiveobject/actionobject/monster/haze/action/stick_talk.act:24 | 词法识别；语义待验证 |
-| [SAY SPEECH] | 172 | 117 | passiveobject/actionobject/monster/treasurenamed/action/runaway.act:14 | 词法识别；语义待验证 |
+| [SAY SPEECH] | 172 | 117 | passiveobject/actionobject/monster/treasurenamed/action/runaway.act:14 | 将原字面文本或表号引用交给发言对象，按 539A70 的普通气泡显示，随对象离场清除。 |
 | [SEND DO BEHAVIOR] | 61 | 60 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/_namgyu/action/red_success_07_tile.act:153 | 词法识别；语义待验证 |
 | [SEND MESSAGE] | 71 | 67 | monster/newmonsters/goblin/throwgoblin/action/bomb.act:30 | 词法识别；语义待验证 |
 | [SET ACTION] | 1822 | 1479 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:666 | AED61C 将 ATTACK 编为状态 8 和原攻击下标。NOW 立即请求，END 由当前动作保存至结束。不同接收对象使用各自的状态表。 AE79B7 的 CUSTOM 以 +484 返回值加原槽号，怪物基址为 17。 |
@@ -318,7 +318,7 @@
 | [STAY] | 53 | 53 | monster/newmonsters/lizardman/dragon_man/action/change_action.act:53 | 词法识别；语义待验证 |
 | [SUB ANI WITH XYZ] | 14 | 14 | passiveobject/actionobject/spc/laowu/action/buff.act:9 | 本版演出读取器跳过此声明，不生成附层。只有 SUB ANI 与 SUB ANI WITH XY 会登记附层。 |
 | [SUB ANI WITH XY] | 1 | 1 | monster/newmonsters/dragon/scasa/action/shout_2_loop.act:39 | 每组在路径、帧和层次后增加 X、Y 偏移。翻面仅改变 X 偏移方向。 |
-| [SUB ANI] | 3187 | 3187 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:4 | 每组依次为 ANI 路径、主体触发帧和层次。负层位于主体后方。 |
+| [SUB ANI] | 3187 | 3187 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/action/ball-light3.act:4 | 每组依次为 ANI 路径、主体触发帧和层次。负层位于主体后方。AE4932…AE497B 在主体到达或跨过指定帧时按声明槽安装一次。主体回绕时附层独立播放，重新安装动作时重置。 |
 | [SUMMON APC] | 15 | 13 | passiveobject/actionobject/monster/giselle/action/joker.act:16 | 词法识别；语义待验证 |
 | [SUMMON MARK] | 4 | 4 | passiveobject/actionobject/spc/airsword/action/ssword00_1.act:38 | 词法识别；语义待验证 |
 | [SUMMON MASTER] | 76 | 57 | passiveobject/actionobject/monster/dimensiongate/bakal/bakal/action/aura.act:47 | 词法识别；语义待验证 |

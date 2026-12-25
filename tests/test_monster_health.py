@@ -50,14 +50,14 @@ class OriginalHealth(OriginalMaster):
         self.cpu.emu_start(start, end, count=100000)
         assert self.cpu.reg_read(UC_X86_REG_EIP) == end
 
-    def base(self, rows, table, level, limits):
+    def base(self, rows, table, level, limits, *, dungeon=-1, declared=None):
         """实际查找 MOB 指定表中的等级行，读出 HP。输入按 90B4E0 的字段顺序。"""
         self.write(0x114d7c8, self.tmp + 0x100)
         self.write(self.tmp + 0x104 + table * 16, self.rows, self.rows + len(rows)*192)
         for n, row in enumerate(rows):
             for j, col in enumerate((0, 5, 6, 1, 2, 3, 4, 7, 8, 9, 10)):
                 self.field(self.rows + n * 192 + j * 8, row[col])
-        self.field(self.mob + 0x3ec, table)
+        self.field(self.mob + 0x3ec, table if declared is None else declared)
         self.field(self.mob + 0x444, limits[0])
         self.field(self.mob + 0x44c, limits[1])
         for j in range(0, 0x570, 8):
@@ -65,7 +65,7 @@ class OriginalHealth(OriginalMaster):
         # 已初始化空属性，从 7A3330 后开始，停在 MP 复制之前。
         self.cpu.reg_write(UC_X86_REG_EBP, self.stack + 0x800)
         self.cpu.reg_write(UC_X86_REG_EDI, self.attr)
-        self.write(self.stack + 0x808, self.mob, self.attr, level, -1)
+        self.write(self.stack + 0x808, self.mob, self.attr, level, dungeon)
         self.execute(0x926bf3, 0x926e61)
         return self.hp()
 

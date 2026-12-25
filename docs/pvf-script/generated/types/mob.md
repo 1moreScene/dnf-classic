@@ -65,7 +65,7 @@
 | [MP MAX] | 2 | 2 | sample/monstersample.mob:78 | 两份来源存在此拼写。904416 的同级分派未确认根标签覆盖，怪物上限从能力表第 7 列取得。见[怪物 MP](../../../resources/monster-mp.md) |
 | [MP regen speed] | 269 | 269 | monster/newmonsters/ancient/infected_ghoulc/infected_ghoulc.mob:91 | 两个整数。按等级插值后乘 0.001f，再乘当时的 MP 上限并向零截断，结果用于活动对象的 MP 恢复。见[怪物 MP](../../../resources/monster-mp.md) |
 | [ability category] | 856 | 856 | monster/new_flydragon/summon_serimalion.mob:12 | 按顺序登记属性、运算符和整数。已消费 HP、攻防、移动速度、攻击速度和硬直恢复和 STUCK。 |
-| [ability table] | 491 | 491 | monster/new_flydragon/summon_serimalion.mob:34 | 按编号选取基础能力表，按实际等级查行。 |
+| [ability table] | 491 | 491 | monster/new_flydragon/summon_serimalion.mob:34 | 表 0、1 按等级查行，战场表 2 和混沌表 3 按 DGN 编号查行。塔类型 10 优先选表 1，保留实际等级。 |
 | [action list] | 108 | 108 | monster/newmonsters/silverspoon/silverclown/runsilverclown.mob:84 | 相对 MOB 的 ACT，读取主体 ANI。攻击动作支持部分按帧切换 ATK 的行为。 |
 | [add gravity in aerial] | 12 | 12 | monster/act8/botticelli/botticelli_event.mob:146 | 保留源声明及参数。未在本版 MOB 根分派中确认独立读取或运行时效果。 |
 | [ai pattern] | 440 | 440 | monster/newmonsters/ancient/infected_ghoulc/infected_ghoulc.mob:172 | 按四档难度登记有序路径。地图控制者使用第 3 槽的动作返回值。事件、目的地和移动方式的消费尚不完整。 |
@@ -74,7 +74,7 @@
 | [atk super on scr] | 69 | 34 | monster/newmonsters/gbl/invader/invader.mob:128 | 按原攻击槽建立独立霸体对象，计算耐久、恢复及破甲，退出攻击时解除。 |
 | [attack action] | 332 | 332 | monster/newmonsters/ancient/infected_ghoulc/infected_ghoulc.mob:140 | 按 MOB 的原下标装载 ACT 和主体 ANI。有主体的槽可独立于 ATK 存在。执行行为后按当前实例切换攻击资料和碰撞判定。 |
 | [attack delay] | 441 | 440 | monster/new_flydragon/summon_serimalion.mob:58 | 旧式怪物攻击检查的基础间隔。50B722 取浮动值，50B766 在筛选候选前更新下次检查时间。逐招冷却另计。 |
-| [attack info] | 845 | 842 | monster/new_flydragon/summon_serimalion.mob:122 | ATK 按原下标配对，空项不压缩。512E8D 未命中 ATK 缓存时保留该槽的默认资料。ACT 可按帧改变当前资料。 |
+| [attack info] | 845 | 842 | monster/new_flydragon/summon_serimalion.mob:122 | ATK 按原下标配对，512F11 对显式空路径构造缺省攻击资料，保留命中回调。512ED3 对非空异常槽加怪物等级。512E8D 未命中 ATK 缓存时保留该槽的默认资料。ACT 可按帧改变当前资料。 |
 | [attack kind] | 407 | 407 | monster/new_flydragon/summon_serimalion.mob:71 | 三个概率依次用于普通活动对象、未命中候选时的独立抽取、221h 对象。初始开关后为前后上下的外内边界，50A1A0、50A1F4 经 503460 按主体和武器各层攻击框扩展外沿。 500DD0 经 +6E0、+6E4 按原槽改变实例开关和首列概率，保留冷却。 |
 | [attack motion] | 408 | 408 | monster/new_flydragon/summon_serimalion.mob:118 | 相对 MOB 的 ANI。缺失主体时保留原槽编号。部分派生类在动作帧或退出时发射物件，见 monster-attacks.md。 |
 | [attack sound] | 143 | 140 | monster/newmonsters/ranjerus/tempester/tempester.mob:67 | 对应环境、攻击、出现、受击或死亡的声音名。 已解析，完整运行时效果待核对。 |
@@ -101,7 +101,7 @@
 | [damage action 2] | 358 | 358 | monster/newmonsters/ancient/infected_ghoulc/infected_ghoulc.mob:134 | 相对 MOB 的 ACT，读取主体 ANI。攻击动作支持部分按帧切换 ATK 的行为。 |
 | [damage motion 1] | 453 | 453 | monster/new_flydragon/summon_serimalion.mob:110 | 相对 MOB 的 ANI，按对应动作播放。 |
 | [damage motion 2] | 441 | 441 | monster/new_flydragon/summon_serimalion.mob:112 | 相对 MOB 的 ANI，按对应动作播放。 |
-| [damage sound] | 334 | 324 | monster/newmonsters/ancient/infected_ghoulc/infected_ghoulc.mob:124 | 对应环境、攻击、出现、受击或死亡的声音名。 已解析，完整运行时效果待核对。 |
+| [damage sound] | 334 | 324 | monster/newmonsters/ancient/infected_ghoulc/infected_ghoulc.mob:124 | 受击反应成立时由目标自身播放的声音标签，独立于 ATK 的 [hit wav]。空值不播放。见 [魔剑受击声](../../screaming-cave.md#魔剑受击声)。 |
 | [dark attack] | 1 | 1 | sample/monstersample.mob:96 | 两个整数，按等级排列的属性端点。 已解析，完整运行时效果待核对。 |
 | [dark resistance] | 367 | 366 | monster/magma/goliath.mob:35 | 两端属性抗性，按等级插值后写入受击方属性。 |
 | [dash attack] | 9 | 7 | monster/icetiger/shavante.mob:380 | 按子键读取函数和攻击编号、震动三项、起止速度、持续时间、准备时间、动画起始编号。准备、冲刺、碰壁读取连续三个附加动作，速度按等级插值。[shakeable] 三项为开关、时长、强度。首次碰壁时交给公共震屏处理。 |
@@ -122,7 +122,7 @@
 | [equipment physical defense] | 1 | 1 | sample/monstersample.mob:84 | 保留源声明及参数。未在本版 MOB 根分派中确认独立读取或运行时效果。 |
 | [equipment] | 40 | 38 | monster/succubus/azuriness.mob:106 | 数量后跟该数量的装备路径，重复段累加，装备动画按层合成。 |
 | [etc action] | 44 | 44 | monster/newmonsters/gbl/invader/invader.mob:130 | 额外文件引用表，按声明顺序保留空项。 已解析，完整运行时效果待核对。 |
-| [etc attack info] | 90 | 90 | monster/new_flydragon/summon_serimalion.mob:137 | 额外文件引用表，按声明顺序保留空项。 已解析，完整运行时效果待核对。 |
+| [etc attack info] | 90 | 90 | monster/new_flydragon/summon_serimalion.mob:137 | 按声明顺序保留空项。513021 对非空异常槽加怪物等级，抓咬和抓取按附加动作取对应攻击。 |
 | [etc motion] | 343 | 343 | monster/new_flydragon/summon_serimalion.mob:126 | 额外文件引用表，按声明顺序保留空项。 已解析，完整运行时效果待核对。信徒 0、1、2 对应牺牲、维修、施法，4 至 6 为施法附件。载具 0、1 为准备附件。 |
 | [event super on scr] | 24 | 24 | monster/new_golem/bronzegolem.mob:154 | 按常驻、时间或 HP 门槛开启独立霸体，按段处理单次、重复、恢复、破甲和同步。counter 无登记样本。 |
 | [ex] | 10 | 10 | monster/act8/botticelli/botticelli_event.mob:289 | 保留源声明及参数。未在本版 MOB 根分派中确认独立读取或运行时效果。 |
@@ -147,10 +147,10 @@
 | [is on the object] | 3 | 3 | monster/newmonsters/goblin/guardiantraper/guardiantraper1.mob:3 | 启用位和吊灯受击次数。CNAIMonster 按坐标绑定 CNChandelierWithAction，达到次数后由控制端发状态 19，乘员落地后解除。 |
 | [item] | 613 | 607 | monster/new_flydragon/summon_serimalion.mob:65 | 物品编号与权重对，普通掉落按地图指定次数抽取。 |
 | [jump attack] | 8 | 6 | monster/icetiger/shavante.mob:332 | 按原攻击槽、帧范围、距离倍率与坐标限制起跳。类型 0 不读跳跃高度，碰撞按附加动作下标换主体，落地定位结束帧。其他类型待核对。 |
-| [jump motion] | 38 | 38 | monster/spider/spider.mob:130 | 对应的 ANI 引用，保留相对文件名。 已解析，完整运行时效果待核对。 |
+| [jump motion] | 38 | 38 | monster/spider/spider.mob:130 | 相对 MOB 的跳跃主体 ANI。夜叉系由 +301D 决定能否进入状态 6，起跳、下落及落地帧取 81D2DE。 |
 | [jump power] | 57 | 57 | monster/lugaru/lugaru.mob:39 | 两个整数，按等级排列的属性端点。 已解析，完整运行时效果待核对。 |
 | [jump speed] | 44 | 44 | monster/lugaru/lugaru.mob:42 | 90628D 识别跳跃攻击内的同名子键，独立根声明保留原参数，未确认有独立消费者。 |
-| [jumpattack info] | 12 | 12 | monster/skeleton/infernalskeleton.mob:148 | 跳跃攻击 ATK 相对路径，9058A9 读入，512DF5 装载，4CB7A2 至 4CB7AB 在状态 7 安装。11 个登记骷髅主动跳攻走状态 8 原槽 2 的普通攻击表。独立状态 7 的主动入口未证实。 |
+| [jumpattack info] | 12 | 12 | monster/skeleton/infernalskeleton.mob:148 | 跳跃攻击 ATK 相对路径，9058A9 读入，512D76 对非空异常槽加怪物等级，512DF5 装载，4CB7A2 至 4CB7AB 在状态 7 安装。11 个登记骷髅主动跳攻走状态 8 原槽 2 的普通攻击表。独立状态 7 的主动入口未证实。 |
 | [jumpattack motion] | 13 | 13 | monster/skeleton/infernalskeleton.mob:136 | 跳跃攻击 ANI 相对路径，90558C 读入，511FB8 装载，4CB76E 在状态 7 取出并安装。11 个登记骷髅主动跳攻走状态 8 原槽 2 的普通攻击表。独立状态 7 的主动入口未证实。 |
 | [keep distance with target] | 416 | 412 | monster/newmonsters/ancient/infected_ghoulc/infected_ghoulc.mob:166 | 903B7C 写入 AI 模板 +220。模式 1 在目标 X 左侧减去该距离，右侧和同 X 时加上该距离。 |
 | [keep distance] | 9 | 9 | monster/soldier/sandorexpeller.mob:106 | 90515A 读整数至 +800，51189B 写入 +25FC。501F78 允许保持距离以内的目标，504F9C 按朝向修正目标横坐标。-1 表示不修正。 |
@@ -192,7 +192,7 @@
 | [set damage check] | 37 | 37 | monster/act8/wooden_doll_p/wooden_doll_p.mob:117 | 7AD8F7 读取怪物初始累计伤害时长，单位毫秒。超过期限后清零重计，可被 ACT 覆盖。 |
 | [sight] | 462 | 461 | monster/new_flydragon/summon_serimalion.mob:54 | 原生怪物视野。地图怪物入场时每个额外席位增加 50。501ED0 以 +2558 取值，零不限制距离。脚本 AI 另从 +248 取视野。 |
 | [sit action] | 297 | 297 | monster/newmonsters/silverspoon/silverclown/runsilverclown.mob:68 | 相对 MOB 的 ACT，读取主体 ANI。攻击动作支持部分按帧切换 ATK 的行为。 |
-| [sit motion] | 374 | 374 | monster/new_flydragon/summon_serimalion.mob:108 | 相对 MOB 的 ANI，按对应动作播放。 |
+| [sit motion] | 374 | 374 | monster/new_flydragon/summon_serimalion.mob:108 | 相对 MOB 的坐起动作。倒地恢复转状态 1 时经 +5F4 调用派生回调，无坐起动作时可直接站立。 |
 | [sleep resistance] | 247 | 245 | monster/magma/goliath.mob:59 | 按等级插值写入怪物异常状态抗性表，具体状态的结算覆盖范围各异。 |
 | [slow resistance] | 253 | 250 | monster/magma/goliath.mob:41 | 按等级插值写入怪物异常状态抗性表，具体状态的结算覆盖范围各异。 |
 | [spawn prob] | 18 | 18 | monster/goblin/warroom_goblinthrowertaskmaster.mob:68 | 906CE6 读取整数到脚本 +A20。登记样本分布于特殊能力表和战场，普通 MAP 尚未证实用它重抽已下发的怪物。 |

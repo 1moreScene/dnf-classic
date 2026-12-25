@@ -695,7 +695,8 @@ impl Frame {
             let Operation::Sprite { sprite, style, .. } = &self.current[ids[0]].operation else {
                 continue;
             };
-            if !large && style.rotation == 0. {
+            // 成群缩放的同帧精灵即使不足半屏也只取样一次，仍逐个按原顺序混合。
+            if !large && style.rotation == 0. && ids.len() == 1 && style.flip != 0 {
                 continue;
             }
             // 同屏只有一份旋转图时，上一帧也出现且本帧需要完整重画才开始缓存。
@@ -710,8 +711,8 @@ impl Frame {
                     } if same_sprite(sprite, source) && *offset == key.offset && old_style == style)
                 });
                 let reuse = previous.contains_key(&key)
-                    || (moved && self.regions.iter().any(|&r| contains(r, cmd.bounds)));
-                if style.rotation == 0. || !reuse {
+                    || (style.rotation != 0. && moved && self.regions.iter().any(|&r| contains(r, cmd.bounds)));
+                if !reuse {
                     continue;
                 }
             }
@@ -776,17 +777,24 @@ impl Frame {
         }
         // 已有取样直接分发，不为全命中帧启动并行任务。
         if jobs.iter().any(|job| job.cached.is_none()) {
-            jobs.par_iter_mut().for_each(|job| {
+            // 小批量轴对齐缩放按整张图取样，避免投递比取样本身更耗时的并行任务。
+            let parallel = large || jobs.iter().any(|job| job.style.rotation != 0.);
+            let sample = |job: &mut SampleJob<'_>| {
                 if job.cached.is_none() {
                     job.cached = Some(Arc::new(super::HitRaster::transformed(
                         job.sprite,
                         job.key.offset,
                         job.style,
                         job.window,
-                        TILE,
+                        if parallel { TILE } else { job.window[3] as usize },
                     )));
                 }
-            });
+            };
+            if parallel {
+                jobs.par_iter_mut().for_each(sample);
+            } else {
+                jobs.iter_mut().for_each(sample);
+            }
         }
         let mut images = vec![None; self.current.len()];
         for job in jobs {
@@ -1220,6 +1228,13 @@ mod tests {
     /// 两个朝向各重复两次，面积不到半屏。移动和裁剪不改变取样，换色后不得复用旧像素。
     #[test]
     fn rotated_projections_share_samples() {
+        for angle in [0., 0.4] {
+            check_shared_samples(angle);
+        }
+    }
+
+    /// 缩放同帧怪物和旋转投影共用局部取样，逐像素对照直接绘制。
+    fn check_shared_samples(angle: f32) {
         let sprite = Sprite {
             width: 19,
             height: 13,
@@ -1245,7 +1260,7 @@ mod tests {
                     let style = SpriteStyle {
                         rgba: [0, 0, 0, if step == 2 { 50 } else { 100 }],
                         scale: [facing, 0.3],
-                        rotation: facing * 0.4,
+                        rotation: facing * angle,
                         ..Default::default()
                     };
                     canvas.clip(None);

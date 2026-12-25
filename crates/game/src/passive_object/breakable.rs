@@ -8,6 +8,7 @@ mod contact_devices;
 mod field;
 pub use field::{FieldContact, field_object};
 pub use devices::gate_keeper;
+pub(crate) use contact_devices::ChandelierSwitches;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Breakable {
@@ -131,6 +132,7 @@ pub fn breakable(index: u32) -> Option<Breakable> {
 pub(super) struct Definition {
     kind: Breakable,
     motions: Vec<Option<AttachedClip>>,
+    pub(super) removal: Vec<AttachedClip>,
     particles: [Option<String>; 3],
     last: Option<AttachedClip>,
     heart: Option<AttachedClip>,
@@ -167,6 +169,16 @@ impl Definition {
                     0,
                     0,
                 )?));
+            }
+        }
+        // 634A64、634B30 的两项均从 PVF 根目录读取，51F090 使其独立于原物件继续播放。
+        let mut removal = Vec::new();
+        if kind == Breakable::Victim {
+            for name in d.string_data.iter().take(2).filter(|s| !s.is_empty()) {
+                let path = name.replace('\\', "/").to_ascii_lowercase();
+                if let Some(clip) = ResourceCheck::default().animation(a, &path)? {
+                    removal.push(AttachedClip { path, clip, frame: 0, layer: 0 });
+                }
             }
         }
         let mut particles = [None, None, None];
@@ -214,6 +226,7 @@ impl Definition {
                 None
             },
             motions,
+            removal,
             particles,
             last,
             heart: if fairy::Fairy::from_index(id).is_some_and(|f| f.deathmatch()) {
@@ -240,6 +253,8 @@ pub(super) struct Stage {
     has_box_monsters: bool,
     initial_height: i32,
     pub(super) bell: bool,
+    // 624F39 独立于普通附层，随本实例登记和释放。
+    pub(super) cover: Option<Box<AttachedAnimation>>,
     bending: Option<(Key, bool)>,
     pub(super) trap: Option<(u32, i32, Option<AttachedClip>)>,
     pub(super) warning_until: Option<i32>,
@@ -566,9 +581,15 @@ impl PassiveObject {
         Ok(false)
     }
 
-    /// 61CDC5 初始化 +B4 为 221h，61CCE5 在第一次接触后只留下 21h 的底座。
+    /// 61CDC5、623E00 初始化 +B4 为 221h。只有暗花在第一次接触后退回 21h。
     pub(crate) fn active_trap(&self) -> bool {
-        self.kind() == Some(Breakable::DarkFlower) && self.stage.hits == 0
+        self.is_chandelier_switch()
+            || self.kind() == Some(Breakable::DarkFlower) && self.stage.hits == 0
+    }
+
+    /// 849970 和 6244E0 都按原类匹配开关，不以 [trap] 或动作名推断。
+    pub(crate) fn is_chandelier_switch(&self) -> bool {
+        self.kind() == Some(Breakable::ChandelierSwitch)
     }
 
     /// 61CC3F 恢复分支跳过 61CC44 的破碎粒子，仍执行移除附层和声音。
@@ -791,7 +812,7 @@ impl PassiveObject {
     }
 
     /// 638590 在原对象销毁前把两层动画交给场景持有，重复收包不会再次消费。
-    pub fn absorb_fairy(&mut self, now: i32) -> Result<Option<fairy::Fairy>> {
+    pub(super) fn absorb_fairy(&mut self, now: i32) -> Result<Option<fairy::Fairy>> {
         let Some(fairy) = self.fairy().filter(|_| !self.dead && self.stage.hits == 0) else {
             return Ok(None);
         };

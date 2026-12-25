@@ -86,6 +86,11 @@ impl Monster {
 
     /// 7AC4A0 先压入技能行号，再提交普通攻击状态。站立和步行共用状态零。
     pub(super) fn state_packet(&self) -> SetStatePacket {
+        // 811753 的初始状态 22 供本地查询，客户端各自推进 +6F8，不提交普通 05。
+        if self.soldier_sleeping() {
+            let [network_id, object_id] = self.identity();
+            return SetStatePacket { network_id, object_id, state: 22, arguments: vec![] };
+        }
         if self.chandelier_falling() && self.hp > 0 {
             let [network_id, object_id] = self.identity();
             return SetStatePacket { network_id, object_id, state: 19, arguments: vec![] };
@@ -142,6 +147,7 @@ impl Monster {
             State::Knockback(_) => (CharacterState::Knockback, self.reaction.arguments.clone()),
             State::Damage => (CharacterState::Damage, self.reaction.arguments.clone()),
             State::Sitting => (CharacterState::SittingMotion, vec![]),
+            State::Jump(phase) => (CharacterState::Jump, self.jump_arguments(phase)),
             State::Held => (CharacterState::Down, vec![0, 0]),
             State::Down => (
                 CharacterState::Dead,
@@ -187,7 +193,7 @@ impl Monster {
     ) -> Result<()> {
         let last = self.sync.motion;
         let mut velocity = [0.; 3];
-        if self.state == State::Moving {
+        if self.state == State::Moving || (self.data.escape_time.is_some() && self.state == State::Custom(2)) {
             velocity[..2].copy_from_slice(&self.walking_velocity);
         } else if let Some(exec) = &self.act_movement {
             velocity = exec.velocity;
@@ -210,12 +216,17 @@ impl Monster {
         };
         // 先安装受击状态，再以 04 校正控制端实际抽出的速度和当前位置，交接时同样适用。
         // 7AD951 在各端独立推进，初始同步、换主和重连均不能把入场覆盖成站立。
-        let send_state = self.state != State::ComeIn && (self.state_changed || last.is_none());
+        let send_state = self.state != State::ComeIn && !self.soldier_sleeping() && (self.state_changed || last.is_none());
         let state_first = self.chandelier_falling() || self.reaction.axes.is_some()
             || self.state == State::Held
             || self.hold_packet().is_some()
             || self.bite_packet().is_some()
             || self.attack_motion.axes.is_some();
+        if self.state == State::Custom(1)
+            && let Some(p) = self.buffalo.as_mut().and_then(|v| v.fallen_state.take())
+        {
+            out.push(ObjectMessage::State(p).message()?);
+        }
         if send_state && state_first {
             out.push(ObjectMessage::State(self.state_packet()).message()?);
         }
@@ -224,6 +235,9 @@ impl Monster {
             out.push(ObjectMessage::State(self.state_packet()).message()?);
         }
         self.state_changed = false;
+        if let Some(v) = &mut self.vilmark {
+            for p in v.pending.drain(..) {out.push(ObjectMessage::State(p).message()?);}
+        }
         if let Some(k) = &mut self.knight {
             for p in k.pending.drain(..) { out.push(ObjectMessage::State(p).message()?); }
             for p in k.messages.drain(..) {out.push(p.message()?);}
@@ -322,11 +336,15 @@ impl Monster {
                 }
                 self.walking_velocity.copy_from_slice(&p.velocity[..2]);
                 self.sync.motion = Some((p, now));
-                if matches!(self.state, State::Waiting | State::Moving) {
+                if !self.soldier_sleeping() && matches!(self.state, State::Waiting | State::Moving) {
                     self.switch(self.walk_state(), now)?;
                 }
             }
             ObjectMessage::State(p) => {
+                // 80AD08、80AD33 等在 +304D 置位前拒绝改态，不能用 05 跳过起身。
+                if self.soldier_sleeping() && p.state != CharacterState::Dead.native_code() as u8 {
+                    return Ok(false);
+                }
                 if matches!(p.state, 14 | 15) && self.hold_warp.is_some() {
                     return self.receive_hold(p.state, &p.arguments, now);
                 }
@@ -336,6 +354,7 @@ impl Monster {
                     if self.hp<=0 || !self.accept_object_goal([*x,*y],now)? {return Ok(false)}
                     return Ok(true)
                 }
+                if let Some(ok) = self.receive_vilmark_state(map, p.state, &p.arguments, now)? {return Ok(ok);}
                 if self.receive_knight_state(p.state, &p.arguments, now)? { return Ok(true); }
                 if p.state==17 && self.data.attack_motion.kinol.is_some() {
                     if !p.arguments.is_empty() || self.hp<=0 || !matches!(self.state,State::Waiting|State::Moving) {
@@ -369,6 +388,7 @@ impl Monster {
                 if matches!(p.state,17|18) && self.hp>0 && self.receive_bite(p.state,&p.arguments,now)? {
                     return Ok(true);
                 }
+                if self.data.escape_time.is_some() && p.state==18 && self.state!=State::Custom(0) {return Ok(false);}
                 let next = if p.state>=17 && p.arguments.is_empty() && self.hp>0 && self.data.custom.contains_key(&usize::from(p.state-17)) {
                     State::Custom(usize::from(p.state-17))
                 } else if let Some(r) = self.ritual(p.state, &p.arguments) {
@@ -403,6 +423,7 @@ impl Monster {
                             };
                             State::Knockback(i as usize)
                         }
+                        CharacterState::Jump => return self.receive_monster_jump(&p.arguments, now),
                         CharacterState::Damage => State::Damage,
                         CharacterState::Down if p.arguments.is_empty() || p.arguments == [0, 0] => State::Held,
                         CharacterState::SittingMotion if self.data.sitting.is_some() => {
@@ -553,6 +574,12 @@ impl Battle {
                     let id=DestroyObjectPacket::decode_body(&p.body)?.0;
                     m.objects.published.remove(&id);
                     out.push(p);
+                    continue;
+                }
+                if p.opcode == SET_STATE {
+                    if SetStatePacket::decode_body(&p.body)?.network_id == passive_network(seat) {
+                        out.push(p);
+                    }
                     continue;
                 }
                 if p.opcode==SET_PARTICLE ||p.opcode==CREATE_PASSIVE_OBJECT {
@@ -746,6 +773,17 @@ impl Battle {
                 if self.receive_native_interception(*id,target)? {return Ok(true);}
             }
         }
+        // 4FD040 → 942550。按发射席和被动对象双标识分流，状态号和参数仍由实例校验。
+        if let ObjectMessage::State(packet)=&message
+            && sender!=self.roster.local
+            && let Some(seat)=self.roster.members.iter().position(|s|*s==Some(sender))
+            && packet.network_id==passive_network(seat as u8)
+            && let Some(m)=self.monsters.iter_mut().find(|m|m.objects.instances.iter()
+                .any(|o| !o.dead && !o.locally_controlled() && o.network_identity()==Some(message.identity())))
+        {
+            m.objects.receive_object_state(packet,m.last.unwrap_or(m.created))?;
+            return Ok(true);
+        }
         if let ObjectMessage::Motion(packet)=&message {
             let Some(seat)=self.roster.members.iter().position(|a|*a==Some(sender)) else{return Ok(false)};
             if sender==self.roster.local {return Ok(false)}
@@ -927,6 +965,7 @@ mod tests {
     mod champion_combat;
     mod pvp_field;
     mod come_in;
+    mod screaming_cave;
     mod epidemic_rasa;
     mod dark_moon;
     mod ghost_step;
@@ -942,8 +981,11 @@ mod tests {
     mod drake;
     mod native_behavior;
     mod monster_audit;
+    mod get_up_waves;
     mod act_runtime;
     mod underfoot;
+    mod expeller;
+    mod night_vision;
     mod young_spider;
     mod revival_actors;
     mod noirpera;
@@ -4994,6 +5036,31 @@ mod tests {
             }
         }
         assert!(errors.is_empty(), "{errors:#?}");
+        Ok(())
+    }
+
+    /// 同一房间交错收到不同继承值、等级和技能等级，只有相同输入才允许复用模板。
+    #[test]
+    fn summon_template_parameters() -> Result<()> {
+        let (pvf, room, mut battle, group) = fixture()?;
+        battle.install_control(11, Some(group), 0);
+        let mut player = actor(&pvf, 11, [500, 180, 0])?;
+        let mut packet = native_summon()?;
+        let mut templates = Vec::new();
+        for (inherited, level, skill) in [(100,19,6), (0,19,6), (100,20,6), (100,19,1), (100,19,6)] {
+            packet.inherited = inherited;
+            let row = &mut packet.monsters[0];
+            row.index = 901;
+            row.identity[1] = u16::MAX;
+            row.level = level;
+            row.parameters.as_mut().unwrap().skill_level = skill;
+            battle.summon(&pvf, &room.collision, &mut player, packet.clone(), 0)?;
+            templates.push(battle.monsters.last().unwrap().data.clone());
+        }
+        for other in &templates[1..4] {
+            assert!(!Arc::ptr_eq(&templates[0], other));
+        }
+        assert!(Arc::ptr_eq(&templates[0], &templates[4]));
         Ok(())
     }
 

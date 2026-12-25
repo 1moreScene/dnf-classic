@@ -114,12 +114,43 @@ impl WarRoom<'_> {
         Ok(((*id).try_into()?, *pos))
     }
 
+    /// B28B83…B28D52 取到行后走正式战斗工厂。构造失败不消费通知的序号和间隔。
+    pub fn spawn_next(
+        &mut self,
+        pvf: &Archive,
+        battle: &mut battle::Battle,
+        now: i32,
+    ) -> Result<bool> {
+        let active = battle
+            .monsters
+            .iter()
+            .filter(|m| m.is_map_monster() && !m.acknowledged)
+            .count();
+        let Some((row, id, pos)) = self.due_monster(now, active)? else {
+            return Ok(false);
+        };
+        battle.spawn_war_monster(pvf, self.dungeon, row, id, pos, now)?;
+        self.last = now;
+        self.cursor += 1;
+        Ok(true)
+    }
+
     /// B28B83…B28D52 每次更新至多交付一行，满员时不消费下一行或重启间隔。
     pub fn next_monster(
         &mut self,
         now: i32,
         active: usize,
     ) -> Result<Option<(Spawn, u16, [i32; 3])>> {
+        let next = self.due_monster(now, active)?;
+        if next.is_some() {
+            self.last = now;
+            self.cursor += 1;
+        }
+        Ok(next)
+    }
+
+    /// 发放和实际安装读取同一个到期条件，预检不改变游标。
+    fn due_monster(&self, now: i32, active: usize) -> Result<Option<(Spawn, u16, [i32; 3])>> {
         if self.result.is_some()
             || active >= usize::from(self.limit)
             || self.cursor >= self.spawn.len()
@@ -130,8 +161,6 @@ impl WarRoom<'_> {
         }
         let row = self.spawn[self.cursor];
         let (id, pos) = self.resolve(row)?;
-        self.last = now;
-        self.cursor += 1;
         Ok(Some((row, id, pos)))
     }
 }

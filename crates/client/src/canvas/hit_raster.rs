@@ -227,44 +227,50 @@ impl HitRaster {
         };
         let mut samples = vec![[0; 4]; count];
         let mut rows = vec![(0, 0); height];
-        samples
-            .par_chunks_mut(band * width)
-            .zip(rows.par_chunks_mut(band))
-            .enumerate()
-            .for_each(|(index, (pixels, spans))| {
-                for (n, (line, range)) in pixels.chunks_exact_mut(width).zip(spans).enumerate() {
-                    let dy = f64::from(y) + (index * band + n) as f64 + 0.5;
-                    if columns.is_empty() {
-                        let a = dy * sin;
-                        let b = dy * cos;
-                        for (i, out) in line.iter_mut().enumerate() {
-                            let dx = f64::from(x) + i as f64 + 0.5;
-                            let u = ((dx * cos + a) / sx - ox - l).floor() as i64;
-                            let v = ((-dx * sin + b) / sy - oy - t).floor() as i64;
-                            if (u as usize) < sprite.width && (v as usize) < sprite.height {
-                                *out = sample(v as usize * sprite.width + u as usize);
-                            }
-                        }
-                    } else {
-                        let py = dy / sy;
-                        let v = if flip_y {
-                            (ry - py.abs()) * uy
-                        } else {
-                            py - oy - t
-                        };
-                        let v = (v.floor() as i64) as usize;
-                        if v >= sprite.height {
-                            continue;
-                        }
-                        for (&u, out) in columns.iter().zip(line.iter_mut()) {
-                            if u < sprite.width {
-                                *out = sample(v * sprite.width + u);
-                            }
+        let sample_band = |index: usize, pixels: &mut [[u8; 4]], spans: &mut [(usize, usize)]| {
+            for (n, (line, range)) in pixels.chunks_exact_mut(width).zip(spans).enumerate() {
+                let dy = f64::from(y) + (index * band + n) as f64 + 0.5;
+                if columns.is_empty() {
+                    let a = dy * sin;
+                    let b = dy * cos;
+                    for (i, out) in line.iter_mut().enumerate() {
+                        let dx = f64::from(x) + i as f64 + 0.5;
+                        let u = ((dx * cos + a) / sx - ox - l).floor() as i64;
+                        let v = ((-dx * sin + b) / sy - oy - t).floor() as i64;
+                        if (u as usize) < sprite.width && (v as usize) < sprite.height {
+                            *out = sample(v as usize * sprite.width + u as usize);
                         }
                     }
-                    *range = span(line, |p| p[3] != 0);
+                } else {
+                    let py = dy / sy;
+                    let v = if flip_y {
+                        (ry - py.abs()) * uy
+                    } else {
+                        py - oy - t
+                    };
+                    let v = (v.floor() as i64) as usize;
+                    if v >= sprite.height {
+                        continue;
+                    }
+                    for (&u, out) in columns.iter().zip(line.iter_mut()) {
+                        if u < sprite.width {
+                            *out = sample(v * sprite.width + u);
+                        }
+                    }
                 }
-            });
+                *range = span(line, |p| p[3] != 0);
+            }
+        };
+        // 整幅只有一个分块时直接取样，避免为一张小图唤醒工作线程。
+        if height <= band {
+            sample_band(0, &mut samples, &mut rows);
+        } else {
+            samples
+                .par_chunks_mut(band * width)
+                .zip(rows.par_chunks_mut(band))
+                .enumerate()
+                .for_each(|(index, (pixels, spans))| sample_band(index, pixels, spans));
+        }
         let pixels = if style.effect == 2 {
             let mut data = vec![0; count];
             blend::add_alpha_row(&mut data, &samples, 255);

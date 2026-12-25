@@ -22,6 +22,9 @@ pub fn triangle_phase(elapsed_ms: u64, half_period: u64) -> Result<u64> {
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct AnimationFrame {
+    /// ANI 参数 7 的横向比例。ADDC40 用它作为两个碰撞框表的旧倍率。
+    #[serde(skip)]
+    pub image_rate_x: Option<f32>,
     pub delay_ms: i32,
     pub loop_target: Option<usize>,
     pub loop_repetitions: i32,
@@ -53,6 +56,7 @@ impl AnimationClip {
             return;
         }
         for frame in &mut self.frames {
+            frame.image_rate_x = Some(frame.image_rate_x.unwrap_or(1.) * scale);
             for bounds in frame.attack_boxes.iter_mut().chain(&mut frame.damage_boxes) {
                 for value in bounds {
                     *value = crate::physics::round_coordinate(*value as f32 * scale);
@@ -73,6 +77,7 @@ impl AnimationClip {
         let mut frames = Vec::new();
         for frame in &source.frames {
             let mut result = AnimationFrame {
+                image_rate_x: None,
                 delay_ms: 0,
                 loop_target: None,
                 loop_repetitions: -1,
@@ -92,6 +97,7 @@ impl AnimationClip {
             }
             for parameter in &frame.parameters {
                 match (parameter.code, &parameter.value) {
+                    (7, Value::FloatBits(v)) => result.image_rate_x = Some(f32::from_bits(v[0])),
                     (12, Value::Int(value)) => result.delay_ms = *value,
                     (13, Value::Short(value)) => result.damage_type = Some(*value),
                     // ADC027：二进制 ANI 零长度不覆盖前面的声音参数。
@@ -147,6 +153,8 @@ pub struct CNRDAnimation {
     pub speed_percent: f32,
     /// AD7B20 对当前帧和全部后续帧写入同一横纵缩放，不能改写共享的 ANI。
     pub image_rate: Option<[f32; 2]>,
+    /// ACT 改变尺寸前的碰撞框，供插值和效果结束时复用。
+    size_source: Option<Arc<AnimationClip>>,
     /// 4BA080 覆盖本实例所有帧的 FLIP TYPE，与角色朝向无关。
     pub flip_type: Option<i16>,
     /// 80D320 修改各帧 IMAGE POS 的纵向分量，实例偏移不得污染共享 ANI。
@@ -167,6 +175,49 @@ pub struct CNRDAnimation {
     pub(crate) phase_end: Option<usize>,
 }
 impl CNRDAnimation {
+    /// 缩放后的碰撞框属于当前实例，声明匹配仍按原剪辑身份判断。
+    pub(crate) fn source_clip(&self) -> &Arc<AnimationClip> {
+        self.size_source.as_ref().unwrap_or(&self.clip)
+    }
+
+    /// 换装产生新的未缩放框表，保留动作时钟和正在生效的尺寸。
+    pub(crate) fn replace_instance_clip(&mut self, clip: Arc<AnimationClip>) {
+        let resized = self.size_source.take().is_some();
+        self.clip = clip;
+        if resized {
+            self.set_action_size(self.image_rate.map(|rate| rate[0]));
+        }
+    }
+
+    /// ADDC40 覆盖各帧横纵比例，按新旧比调整攻击框、受击框。始终从原框取整，
+    /// 避免逐帧整数舍入吞掉小幅变化。每个动作只在第一次修改时复制剪辑。
+    pub(crate) fn set_action_size(&mut self, size: Option<f32>) {
+        let Some(size) = size else {
+            if let Some(source) = self.size_source.take() {
+                self.clip = source;
+                self.image_rate = None;
+            }
+            return;
+        };
+        if self.image_rate == Some([size; 2]) && self.size_source.is_some() {
+            return;
+        }
+        let source = self.size_source.get_or_insert_with(|| self.clip.clone());
+        self.image_rate = Some([size; 2]);
+        for (frame, base) in Arc::make_mut(&mut self.clip).frames.iter_mut().zip(&source.frames) {
+            let old = base.image_rate_x.unwrap_or(1.);
+            if old == 0. {
+                continue;
+            }
+            let ratio = size / old;
+            let boxes = frame.attack_boxes.iter_mut().chain(&mut frame.damage_boxes);
+            let original = base.attack_boxes.iter().chain(&base.damage_boxes);
+            for (bounds, values) in boxes.zip(original) {
+                *bounds = values.map(|v| crate::physics::round_coordinate(v as f32 * ratio));
+            }
+        }
+    }
+
     /// 4BA080 同时写入当前帧和各帧的 +54。共享剪辑只读，通过实例覆盖实现。
     pub fn set_flip_type(&mut self, flip: i16) {
         self.flip_type = Some(flip);
@@ -200,6 +251,7 @@ impl CNRDAnimation {
             finished: false,
             speed_percent: 100.0,
             image_rate: None,
+            size_source: None,
             flip_type: None,
             image_position_offset: [0; 2],
             shadow_override: None,

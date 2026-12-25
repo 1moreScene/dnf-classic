@@ -18,7 +18,7 @@ SEALED_SHARED = {
 } | {'dungeon-monster-hud.json'}
 
 
-def collect(mechanisms=False, vehicles=False, tombstone=False, arena=False, monster_sources=False, eggs=False, devices=False, sealed=False, rooms=False):
+def collect(mechanisms=False, vehicles=False, tombstone=False, arena=False, monster_sources=False, eggs=False, devices=False, sealed=False, rooms=False, *, audio_only=False):
     """按原工厂和 MAP 引用选择 OBJ，保留每层相对路径。"""
     root = ROOT / 'dnf-client'
     client = load_sources()['client']
@@ -151,6 +151,8 @@ def collect(mechanisms=False, vehicles=False, tombstone=False, arena=False, mons
         images.clear()
         tags = set("TRANSMISSION_OBJECT TRANSMISSION_SUMMON IRON_HIT SPINNER_BREAK TRAP_STONE_ROLLING_LOOP CROSS_CRASH BISHOP_EYE".split())
         tags.update("SPINNER_ON SPINNER_LOOP BURN_VINE SIZZLE_LOOP CHANDELIER_CUT".split())
+        # 62F110 的场景音效、7DF240 的受击和 7DF433 的逃跑标签。缺少的原始声明进入清单。
+        tags.update(("R_SIROCO_SCREAM", "R_ROBBER_DMG", "R_ROBBER_RUN"))
         # MAP 已收集主体图像。沿已登记为机关的动作对象读取 ATK 命中声，不重复打包地图图集。
         with (ROOT / 'docs/pvf-script/evidence/dungeon-objects.tsv').open(encoding='utf8') as table:
             device_actions = tuple(row['OBJ路径'] for row in csv.DictReader(table, delimiter='\t')
@@ -266,7 +268,7 @@ def collect(mechanisms=False, vehicles=False, tombstone=False, arena=False, mons
                 if (arena or sealed) and path.name != group + '-audio.json':
                     tags.difference_update(data.get('tags', {}))
     print(len(scripts),len(images),tags)
-    if images or not vehicles:
+    if not audio_only and (images or not vehicles):
         # 保留已有的本地 NPK，清单仅挂载补齐普通行依赖后的新包。
         package = {'breakable': 'dungeon_breakable_v4', 'sealed': 'dungeon_sealed_v3'}
         collect_maps(client, root, images, scripts, group, refresh_manifest=group in package,
@@ -279,4 +281,5 @@ if __name__ == '__main__':
     import sys
     collect("--mechanisms" in sys.argv, "--vehicles" in sys.argv, "--tombstone" in sys.argv,
             "--arena" in sys.argv, "--monster-sources" in sys.argv, "--eggs" in sys.argv,
-            "--devices" in sys.argv, "--sealed" in sys.argv, "--rooms" in sys.argv)
+            "--devices" in sys.argv, "--sealed" in sys.argv, "--rooms" in sys.argv,
+            audio_only="--audio-only" in sys.argv)

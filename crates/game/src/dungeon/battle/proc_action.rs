@@ -10,6 +10,7 @@ pub(super) struct Definition {
 }
 
 pub(super) struct Execution {
+    self_removed: bool,
     state: crate::action::State,
     vars: BTreeMap<String, i32>,
     animation: Option<CNRDAnimation>,
@@ -60,6 +61,7 @@ impl Execution {
     /// AE3270 只绑定主人，不调用 AE6C30；安装时不虚构 ON SET ACTION。
     pub(super) fn new(def: &Definition, now: i32) -> Result<Self> {
         Ok(Self {
+            self_removed: false,
             state: crate::action::State::new(&def.program, now),
             vars: Default::default(),
             animation: def
@@ -110,6 +112,7 @@ impl Monster {
         random: &mut crate::random::SeededRandom,
     ) -> Result<Vec<(Candidate, Command)>> {
         let me = self.instance_candidate();
+        let retiring = self.hp <= 0 && (self.death_ready() || self.act_destroyed);
         let (Some(def), Some(exec)) = (&self.data.proc_action, &mut self.proc_action) else {
             return Ok(vec![]);
         };
@@ -124,6 +127,11 @@ impl Monster {
         // 交接前只为核对 15h 暂存的声明不可由新控制席重放。
         exec.pending.clear();
         let mut events = std::mem::take(&mut exec.events);
+        // AE68DC 自身注销同样抵达 AE6BFB。清掉来源前逐次执行，不能等频道确认后再找来源。
+        if retiring && !exec.self_removed {
+            exec.self_removed = true;
+            events.push((Event::Destroy, me, exec.hit, self.control.recent_attacker, None, now));
+        }
         let mut frame = -1;
         // AE7864 对空主体直接结束更新，不能给无 MOTION 的 Proc.act 人工增加 Tick 或第零帧。
         if let Some(clock) = &mut exec.animation {

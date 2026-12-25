@@ -9,6 +9,8 @@ mod breakable_test;
 #[cfg(test)]
 mod underfoot_test;
 #[cfg(test)]
+mod expeller_test;
+#[cfg(test)]
 mod noirpera_test;
 #[cfg(test)]
 mod noirpera_vapor_test;
@@ -228,6 +230,7 @@ pub(crate) fn pathgate_object(
     };
     Ok(MapObject {
         agit_open: false,
+        last_scream: None,
         id,
         path,
         position,
@@ -239,6 +242,7 @@ pub(crate) fn pathgate_object(
         visibility: None,
         observer_alpha: doc.observer_alpha,
         trap: doc.trap,
+        team: doc.team.unwrap_or(200),
         map_row: None,
         damageable: false,
         initial_height: 0,
@@ -268,6 +272,7 @@ impl MapScene {
         assets.mount("dungeon-monster-sources-resources.json")?;
         assets.mount("dungeon-starfish-resources.json")?;
         assets.mount("dungeon-devices-resources.json")?;
+        assets.mount("dungeon-screaming-cave-resources.json")?;
         assets.mount("dungeon-underfoot-resources.json")?;
         assets.mount("dungeon-sealed-resources.json")?;
         assets.mount("dungeon-special-rooms-resources.json")?;
@@ -352,6 +357,19 @@ fn localized_dungeon_titles() {
 }
 
 impl DungeonScene {
+    /// 窗口探针在同一战斗时刻驱动已加载的怪物，不修改角色、布怪或召唤结果。
+    #[cfg(all(feature = "probe", not(feature = "packaged")))]
+    pub(crate) fn probe_attacks(&mut self, index: u16, slot: usize, now: i32) -> Result<()> {
+        let mut count = 0;
+        for monster in &mut self.combat.battle.monsters {
+            if monster.info.monster_index == index && monster.hp > 0 && !monster.acknowledged {
+                monster.probe_attack(slot, now)?;
+                count += 1;
+            }
+        }
+        eprintln!("probe_attack={index},{slot},{count},{now}");
+        Ok(())
+    }
     /// 当前地下城的任务和评价共用同一份分数。
     #[cfg(all(debug_assertions, not(feature = "packaged")))]
     pub(crate) fn lock_score(&mut self, style: bool, value: u8) {
@@ -1037,6 +1055,7 @@ impl DungeonScene {
                 audio.map_object((u32::from(id[1])<<16)|uid,position[0],cmd);
             }
         }
+        audio.room_loop(19, self.combat.battle.robot_alert());
         for (identity,x,group,sound) in self.combat.battle.take_object_audio() {
             audio.object_sound_group(identity,x,group,sound);
         }
@@ -1200,9 +1219,7 @@ impl DungeonScene {
                         view.draw_in_map(scene, assets, &self.world, &owner.player, local)?;
                     }
                     for o in &owner.player.objects.instances {
-                        if let Some(message) = o.fairy_hint() {
-                            self.draw_fairy_hint(scene, assets, font, owner.actor_id, o, message)?;
-                        }
+                        self.draw_object_hint(scene, assets, font, owner.actor_id, o)?;
                     }
                     if observer { return Ok(()); }
                     // 4C057C 战斗角色类型为 0x11，按三轴投影跟随跳跃，没有虚拟角色姓名偏移。
@@ -1232,6 +1249,11 @@ impl DungeonScene {
                     view.balloon.draw(scene, assets, font, owner.actor_id, head)?;
                     self.draw_pickups(scene, assets, owner, seat)
                 })?;
+        for o in self.world.traps.iter().flat_map(|t| &t.world.instances)
+            .chain(self.combat.battle.monsters.iter().flat_map(|m| &m.objects.instances))
+        {
+            self.draw_object_hint(&mut scene, assets, font, o.local_identity()[0], o)?;
+        }
         scene.audio.select_bgm(7,self.combat.battle.darksteel_music_active().then_some("M_HELLMONSTER"));
         for apc in self.combat.battle.apcs.iter().filter(|a| !a.acknowledged) {
             scene.audio.fighter(crate::audio::SceneAudio::apc_owner(apc.identity()));

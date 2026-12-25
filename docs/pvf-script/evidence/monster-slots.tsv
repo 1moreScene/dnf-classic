@@ -28,7 +28,7 @@ MOB	原槽	初始启用	类名	构造	虚表	更新+194	状态+238	AI+60C	原动
 50032	2	True	CNTitan	7bcbe0	e3b054	7de3f0	7dc640	7dd600	monster/magma/animation_titan/wideareadisenchant.ani	7DE6A8 → 6B6F60，48043 两张 MAP 联合验证主动增益在距离 300 解除、301 保留，不可驱散项保留，未穷举附加类
 50069	2	False	CNSoulEter	7bbc40	e3324c	8287f0	82bad0	825170	monster/spirit/souleteranimation/disenchant.ani	827F00，敌方可驱散附加，关闭槽
 50069	3	False	CNSoulEter	7bbc40	e3324c	8287f0	82bad0	825170	monster/spirit/souleteranimation/destroyghost.ani	827D10，CNGhost 范围内清除，关闭槽
-50070	1	False	CNGoblinKrazyIvan	7b4ec0	dfe364	848af0	849e50	849a20	monster/goblin/animation_goblin/stay.ani	849E78 台词、848AF0 状态 6 转向，849AD0 模式切换未证实解锁，保持关闭
+50070	1	False	CNGoblinKrazyIvan	7b4ec0	dfe364	848af0	849e50	849a20	monster/goblin/animation_goblin/stay.ani	初始关闭，849060 通知十五切模式七，849620 开槽一，849E90 通知十四创建 40008
 50073	3	True	CNHydeSkeleton	7bd260	e3e164	7da110	7daff0	7d78f0	monster/skeleton/animation_hydeskeleton/burrowdown.ani	7DAE10 → 7D8A10，状态 17、18，回血、定位、48012 和跳击
 50073	4	True	CNHydeSkeleton	7bd260	e3e164	7da110	7daff0	7d78f0	monster/skeleton/animation_hydeskeleton/magic.ani	7DA375，30401 观察 MP 下降 → 30391，双端验证
 50073	5	True	CNHydeSkeleton	7bd260	e3e164	7da110	7daff0	7d78f0	monster/skeleton/animation_hydeskeleton/summonbone.ani	7DA179，两层特效和两枚 30402

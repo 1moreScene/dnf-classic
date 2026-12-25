@@ -281,11 +281,11 @@ impl Monster {
             dy,
         ]
     }
-    /// 7DB380 的状态 19 与 7EA7D0 的状态 17 都把两个坐标交给 +648。
+    /// 7DB380 的状态 19 与 7EA7D0、849EF0 的状态 17 都把两个坐标交给 +648。
     pub(super) fn object_goal_state(&self) -> Option<u8> {
         match self.info.monster_index {
             1094 => Some(19),
-            50096 => Some(17),
+            1100 | 50096 => Some(17),
             _ => None,
         }
     }
@@ -303,6 +303,11 @@ impl Monster {
     }
     /// 接收时核对目标所属物件和在场位置，不能通过任意状态包指定追踪坐标。
     pub(super) fn accept_object_goal(&mut self, goal: [i32; 2], now: i32) -> Result<bool> {
+        if self.info.monster_index == 1100 {
+            if !self.chandelier_switch().is_some_and(|p| p[..2] == goal) { return Ok(false); }
+            self.set_native_ai_destination(goal, now)?;
+            return Ok(true);
+        }
         let found = self.goal_candidates().find(|c| c.position[..2] == goal);
         let Some(c) = found else { return Ok(false) };
         self.native_ai_mode.object_goal = Some(c.key);
@@ -493,6 +498,12 @@ impl Monster {
                 return false;
             }
             self.inheritance()
+        } else if let Some(robot)=self.alarm_robot(){
+            if (row.index,row.level)!=robot || row.position[2]!=0{return false;}
+            0
+        } else if self.info.monster_index==60011{
+            if !matches!(row.index,50071|5005|5006|5007)||i32::from(row.level)!=self.robot_level()||row.position[2]!=0{return false;}
+            0
         } else if native_rtti::goliath(self.info.monster_index) && let Some(m) = &self.data.magma {
             if !match row.index {
                 601 => m.ints[2..=3].contains(&i32::from(row.level)),
@@ -751,18 +762,24 @@ impl Monster {
     }
 
     /// 61CBA2 检查 211h 后转型 FE619C。非 CNMarve 的命中只触发普通破碎效果。
-    fn hit_flower(
+    fn hit_room_trap(
         &mut self,
         object: &mut crate::passive_object::PassiveObject,
+        packet: &HitPacket,
+        rules: &DamageRules,
+        room_seed: u32,
         now: i32,
-    ) -> Result<()> {
+    ) -> Result<bool> {
+        if object.is_chandelier_switch() {
+            return self.hit_durable_trap(object, packet, rules, room_seed, now);
+        }
         if self.info.monster_index == 50096 {
             self.start_healing(self.max_hp() / 4, 250, now)?;
             object.consume_flower();
         } else {
             object.map_contact(false, true, self.position()[0], now)?;
         }
-        Ok(())
+        Ok(true)
     }
 }
 impl Battle {
@@ -821,9 +838,14 @@ impl Battle {
                 ) else {
                     continue;
                 };
+                let key = (u32::from(id[0]) << 16) | u32::from(id[1]);
+                if m.grass_history.objects.contains(&key) {
+                    continue;
+                }
                 let packet = hit::contact_packet(player, m.identity(), id, bounds, false);
-                m.hit_flower(o, now)?;
-                hits.push(packet);
+                if m.hit_room_trap(o, &packet, &self.rules, self.room_seed, now)? {
+                    hits.push(packet);
+                }
             }
         }
         world.collect_outputs();
@@ -871,7 +893,9 @@ impl Battle {
         {
             return Ok(false);
         }
-        m.hit_flower(o, now)?;
+        if !m.hit_room_trap(o, p, &self.rules, self.room_seed, now)? {
+            return Ok(false);
+        }
         world.collect_outputs();
         Ok(true)
     }

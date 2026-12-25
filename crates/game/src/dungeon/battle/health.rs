@@ -14,13 +14,14 @@ pub struct MonsterDifficulty {
     pub(crate) boss_position: Option<[u8; 2]>,
     pub basis: i32,
     pub difficulty: u8,
+    tower: bool,
     bonus: Option<[f32; 13]>,
 }
 
 impl MonsterDifficulty {
     /// 无地下城和怪物生成表的战斗地图不提供难度加成。
     pub(crate) fn without_dungeon()->Self{
-        Self{dungeon_index:None,boss_position:None,basis:0,difficulty:0,bonus:None}
+        Self{dungeon_index:None,boss_position:None,basis:0,difficulty:0,tower:false,bonus:None}
     }
 
     /// 50CB00 和 9289E0 先查 DGN 的十三行，缺省时才按怪物实际等级取难度附表。
@@ -40,8 +41,27 @@ impl MonsterDifficulty {
             boss_position: None,
             basis,
             difficulty,
+            tower: script.parameters.iter().any(|(tag,p)| tag=="[dungeon type]"
+                && matches!(p, Parameter::Text(kind) if kind=="tower of death")),
             bonus,
         })
+    }
+
+    /// 50CCE4…50CD3E 从战场或混沌场景的 +94→+78 传入 DGN 编号。
+    /// 926BF3 先保存实际等级，926C73 的塔覆盖优先于 926C86 的专用表查行。
+    pub(super) fn base_parameters(
+        &self, tables: &MonsterTables, mob: &MonsterDocument, level: u8,
+    ) -> Result<BaseParameter> {
+        let table = if self.tower { 1 } else { mob.ability_table()? };
+        let index = match table {
+            // 两张表的首列分别只登记该模式的 dungeon.lst 行，缺少对应行时拒绝构造。
+            2 | 3 => self.dungeon_index.context("missing war room or chaos dungeon")?.into(),
+            _ => i32::from(level),
+        };
+        let mut values = tables.row(table, index)?;
+        // 后续 MOB 插值、AI、难度和召唤成长仍读通知等级，不能把表键作为等级。
+        values[0] = level.into();
+        Ok(values)
     }
 
     /// 9289E0 先取地下城整组声明，缺省时才查本难度对应的怪物等级行。

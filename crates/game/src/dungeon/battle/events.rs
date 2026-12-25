@@ -93,7 +93,7 @@ impl Battle {
     ) -> Result<()> {
         let scene =
             if self.monsters.iter().any(|m| m.data.action.is_some()) || !self.apcs.is_empty() {
-                Actor::snapshot(player, others, &self.monsters, &self.apcs)
+                Actor::snapshot(player, others, &self.monsters, &self.apcs, &self.map_actors)
             } else {
                 Arc::from([])
             };
@@ -242,9 +242,29 @@ impl AttackTarget {
 }
 
 impl Battle {
+    /// 53BB92 的类型三还包括没有碰撞和伤害框的 MAP 对象。静态行不参与 221h 攻击目标判定。
+    pub fn include_static_objects(&mut self, rows:impl Iterator<Item=(u32,[i32;3],i32)>) {
+        if self.monsters.iter().any(|m|m.data.action.is_some()) || !self.apcs.is_empty() {
+            self.map_actors.extend(rows.map(|(id,position,team)|Actor{
+                position,team,kind:3,index:id as i32,alive:true,width:0,right:true
+            }));
+        }
+    }
     /// 5059C3 仅 221h 的 MAP 对象参加第三项判定，不能用普通遮挡物代替。
     pub fn install_attack_targets(&mut self, world: Option<&ObjectWorld>) {
         self.map_targets.clear();
+        self.map_actors.clear();
+        if self.monsters.iter().any(|m|m.data.action.is_some()) || !self.apcs.is_empty() {
+            self.map_actors.extend(world.into_iter().flat_map(|w| &w.instances).filter(|o|!o.dead)
+                .map(|o| Actor {position:o.position(),team:o.team.unwrap_or(200),kind:3,
+                    index:o.definition.index as i32,alive:true,width:o.width.unwrap_or_default()[0],right:o.motion.right}));
+        }
+        // 6348A0、6349F0 按当前存活对象重算，离开、破坏以及覆盖范围重叠均不残留标志。
+        use crate::passive_object::breakable::{breakable, Breakable};
+        let victims = world.into_iter().flat_map(|w| &w.instances)
+            .filter(|o| !o.dead && breakable(o.definition.index)==Some(Breakable::Victim))
+            .filter_map(|o| Some((o.position(), *o.definition.document.int_data.first()?)))
+            .collect::<Vec<_>>();
         // 4A5CA0 依实例当前标志判定 221h，按地图顺序保留同一批目标供 +46C 视野查询。
         let mut traps = Vec::new();
         for o in world
@@ -262,6 +282,8 @@ impl Battle {
         }
         let traps: Arc<[_]> = traps.into();
         for m in &mut self.monsters {
+            m.victim_protected = !victims.is_empty() && m.team()==100 && victims.iter()
+                .any(|&(pos,radius)| control::distance(pos,m.position())<=radius);
             if m.object_goal_state() == Some(17) {
                 m.native_ai_mode.traps = traps.clone();
             }
@@ -312,7 +334,8 @@ impl Monster {
                 self.right,
                 self.data.keep_distance.unwrap_or(0),
             ) && pass(if trap {
-                kind.parameters[2]
+                // 8497A0、849820 只覆盖本实例进入模式 25 后首槽的物件概率。
+                if skill.index == 0 && self.kagel_chasing_switch() { 100. } else { kind.parameters[2] }
             } else {
                 self.condition_chance(skill.index, kind.parameters[0])
             }) {

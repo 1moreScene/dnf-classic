@@ -241,8 +241,13 @@ impl Battle {
         let requests = self
             .monsters
             .iter_mut()
+            .filter(|m| m.objects.needs_native_target_collection())
             .flat_map(|m| m.objects.take_native_target_commands())
             .collect::<Vec<_>>();
+        // 每只怪物动作后都要检查，同帧前一次尚未交给受体的指令不能丢。
+        if requests.is_empty() && self.summons.native_targets.is_empty() {
+            return Ok(());
+        }
         let mut requests = self.native_state_requests(requests, player)?;
         // 6C34E0 的来源是受体自身，火球或发射者注销不撤销附加。
         requests.retain(|(_,c)|{
@@ -375,6 +380,9 @@ impl Battle {
         }
         let status_template=&player.runtime.resources.statuses;
         for m in &mut self.monsters {
+            if self.summons.native_targets.is_empty() {
+                break;
+            }
             let key = Key::Monster(m.identity());
             for (_, c) in self
                 .summons
@@ -604,7 +612,7 @@ impl Battle {
         others: &[&PlayerCharacter],
     ) -> Result<ActorInventory> {
         self.refresh_target_order();
-        let mut targets = Vec::new();
+        let mut targets = Vec::with_capacity(1 + others.len() + self.apcs.len() + self.monsters.len());
         for p in std::iter::once(player).chain(others.iter().copied()) {
             let Some([_, id]) = p.runtime.network_identity else {
                 continue;
@@ -682,11 +690,20 @@ impl Battle {
                 .copied(),
         );
         let inventory: Arc<[Candidate]> = inventory.into();
+        // 同帧仅筛一次。没有 OBJ 时，活动表直接复用包含所有参与者的库存。
+        let actors = if inventory.iter().any(|c| matches!(c.key, Key::Passive(..))) {
+            inventory.iter().copied().filter(|c| !matches!(c.key, Key::Passive(..))).collect()
+        } else {
+            inventory.clone()
+        };
         for m in &mut self.monsters {
             m.objects.hold_targets=holds.clone();
             m.objects.install_native_targets(targets.clone());
-            m.objects
-                .install_monster_source(m.instance_candidate(), &inventory);
+            if m.acknowledged {
+                m.objects.share_retired_source(m.instance_candidate(), actors.clone());
+            } else {
+                m.objects.share_monster_source(Key::Monster(m.identity()), actors.clone());
+            }
             m.vapor.scene = inventory.clone();
             m.overgrowth.scene = inventory.clone();
             m.vapor.basis = self.summon_basis;

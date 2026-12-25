@@ -705,6 +705,72 @@ class UpgradeSession(unittest.TestCase):
         self.assertNotIn(10,self.state()[1])
         run(28,struct.pack('<HB',10,0),False)
 
+    def roger_bag(self):
+        """填满材料栏，放入三份破旧的皮革和一堆可继续叠加的轻薄的皮革。"""
+        self.db = self.root / 'characters.sqlite'
+        items = {76: (3028, 3), 77: (3138, 1)}
+        return self.seed([(0, slot, *items.get(slot, (3030, 1)), 0, b'', 0)
+                          for slot in range(73, 105)])
+
+    def test_roger_window(self):
+        """离屏点击罗杰的制作窗口，区分产物无处存放、实际缺料和金币不足。"""
+        from test_item_hover import click as press, checkpoint
+        from test_npc import ENTER, click
+        from test_town_presence import enter_street, walk
+
+        self.roger_bag().close()
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute('UPDATE character_progress SET gold=300')
+            db.execute('UPDATE characters SET level=60')
+            db.execute('INSERT INTO character_area SELECT character_id,3,0,474,234,5 FROM characters')
+            db.executemany('INSERT INTO dungeon_permissions SELECT character_id,?,1 FROM characters', [(2,), (26,)])
+        events = ENTER + enter_street() + walk('Down', 550) + walk('Right', 8000)
+        events += click(113, 210) + [press('npc:production')]
+        for x, name in [(269, 'full'), (245, 'merge'), (245, 'again'), (269, 'reuse'),
+                        (269, 'missing'), (93, 'gold')]:
+            events += click(x, 184) + [press('production:accept'), dict(type='wait_server'), checkpoint(name)]
+            if name in ('full', 'missing'):
+                events.append(press('dialog-ok'))
+        points = self.ui(events, 'roger')[0]['checkpoints']
+        self.assertEqual(points['full']['flow']['modal']['message'], '物品栏空间不足， 无法存放合成物品')
+        for name in ('merge', 'again', 'reuse'):
+            self.assertIsNone(points[name]['flow']['modal'])
+        self.assertEqual(points['missing']['flow']['modal']['message'], '合成所需的物品不足')
+        self.assertEqual(points['gold']['flow']['modal']['message'], '所持金额不足')
+        self.assertEqual(self.state()[0], 0)
+
+    def test_roger_material_capacity(self):
+        """罗杰满栏制作先检验失败回滚，再检验补堆和最后一份材料腾出的槽。"""
+        peer = self.roger_bag()
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute('UPDATE character_progress SET gold=450')
+        test_town_presence.TownPresence.select(self, peer, 0)
+
+        def produce(recipe, count, error=None):
+            """使用客户端发出的完整 27 正文，核对失败时的原始错误码与库存。"""
+            before = self.state()
+            peer.send(27, struct.pack('<IBHB', recipe, 1, count, 1))
+            reply = peer.receive()
+            if error is not None:
+                self.assertEqual(reply, (1, 27, bytes([0, error])))
+                self.assertEqual(self.state(), before)
+                return
+            self.assertEqual(reply[:2], (1, 27))
+            self.assertEqual(reply[2][:2], bytes([1, 2]))
+            self.assertEqual(peer.receive()[:2], (0, 14))
+            return struct.unpack_from('<BHII', reply[2], 2 + 2 * 7)
+
+        produce(5062, 1, 4)
+        self.assertEqual(produce(5061, 1), (1, 77, 3138, 2))
+        self.assertEqual(produce(5062, 2), (1, 76, 3139, 2))
+        self.assertEqual(self.state()[0], 0)
+        produce(5057, 1, 10)
+        produce(5062, 1, 17)
+        with closing(sqlite3.connect(self.db)) as db:
+            self.assertEqual(db.execute(
+                'SELECT slot,item_id,additional FROM character_items WHERE space=0 AND slot IN (76,77) ORDER BY slot'
+            ).fetchall(), [(76, 3139, 2), (77, 3138, 2)])
+
     def test_all_recipes(self):
         """从原 PVF 独立读取九份图纸，逐个制作并检查消耗及产物。"""
         import re

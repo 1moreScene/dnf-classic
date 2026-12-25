@@ -38,6 +38,8 @@ pub(crate) use native_summon::packet as native_summon_packet;
 mod trident;
 mod vapor;
 mod fireball;
+mod nugol_ball;
+pub(crate) mod reflection;
 mod meteor;
 mod status_aura;
 mod native_motion;
@@ -113,6 +115,11 @@ pub struct AttachedAnimation {
     pub layer: i32,
 }
 impl AttachedClip {
+    /// AE3770 只遍历动作声明的附层，按未缩放的原剪辑匹配。
+    pub(crate) fn owns(&self, clock: &CNRDAnimation) -> bool {
+        Arc::ptr_eq(&self.clip, clock.source_clip())
+    }
+
     /// ACT 附件从进入指定主体帧的时刻单独起算，同一模板的实例不共享时钟。
     pub(crate) fn start(&self, now: i32, rotation: f32) -> Result<AttachedAnimation> {
         let mut clock = CNRDAnimation::new(self.clip.clone(), now)?;
@@ -192,6 +199,10 @@ pub struct MapLayers {
     pub attack_trigger: bool,
     /// 无触发器的召唤行为仍需要 MAP 身份，供外部的 SEND DO BEHAVIOR 选择。
     pub external_summon: bool,
+    /// 基础 ACT 能转至带有召唤声明的附加动作，需要保留实例及触发器。
+    pub custom_summon: bool,
+    /// 无碰撞框、由角色选择触发创建的 ACT。
+    pub character_creation: bool,
 }
 
 pub struct ObjectAction {
@@ -239,6 +250,20 @@ impl ObjectAction {
         let external_summon = action.program.as_ref().is_some_and(|p| {
             p.external_only() && p.declarations().any(|c| matches!(c, Command::Summon(_)))
         });
+        let mut custom_summon = false;
+        if action.program.as_ref().is_some_and(|p| p.declarations().any(|cmd|
+            matches!(cmd, Command::SetAction(ActionTarget::Custom(_)) | Command::AtEnd(ActionTarget::Custom(_)))
+        )) {
+            for name in document.actions.iter().filter(|n| !n.is_empty()) {
+                let path = relative(owner, name)?;
+                if check.missing(archive, &path) { continue; }
+                let doc = crate::action::playback_document(&archive.read(&path)?)?;
+                if doc.behaviors.iter().flatten().any(|row| row.tag == "[SUMMON MONSTER]") {
+                    custom_summon = true;
+                    break;
+                }
+            }
+        }
         let mut layers = vec![];
         if action.clip.is_some() {
             layers.push((0, true, action.path));
@@ -260,6 +285,8 @@ impl ObjectAction {
             paths: layers.into_iter().map(|a| a.2).collect(),
             attack_trigger,
             external_summon,
+            custom_summon,
+            character_creation: action.program.as_ref().is_some_and(Program::character_creation),
         })
     }
 
@@ -531,6 +558,10 @@ impl ObjectDefinition {
             pooled_auto_remove: None,
             attack,
         })
+    }
+    /// 同一帧内召唤并销毁时，按回收前的动作槽核验指令。
+    pub(crate) fn program_at(&self, target: ActionTarget) -> Option<&Program> {
+        self.action(target)?.program.as_ref()
     }
     /// 43EED0 先比较额外表的实际长度，越界与显式空槽均返回空指针。
     fn action(&self, target: ActionTarget) -> Option<&ObjectAction> {
@@ -1016,6 +1047,8 @@ pub struct PassiveObject {
     vehicle_emitter:Option<Box<crate::particle::Emitter>>,
     origin_height: i32,
     pub(crate) source_level: i32,
+    /// 控制席托管的地图后代保留原来源等级，父物件注销后不改用角色的异常状态属性。
+    pub map_source_level: Option<i32>,
     scene: Arc<[Candidate]>,
     owner: Option<Identity>,
     remote: bool,
@@ -1023,6 +1056,7 @@ pub struct PassiveObject {
     pending_behaviors: Vec<([u16; 2], usize)>,
     master: Option<Key>,
     pub(crate) hit_target: Option<Key>,
+    speech: Option<(i32, String)>,
     pending_contact: bool,
     interceptor: Option<[u16; 2]>,
     held: Vec<Key>,
@@ -1087,6 +1121,8 @@ pub struct PassiveObject {
     indexes_created: bool,
     frame_sound_played: bool,
     pub attached: Vec<AttachedAnimation>,
+    /// AE4932…AE497B 已挂载到的主体帧。附层播放完毕或主体回绕都不重置。
+    attachment_frame: Option<i32>,
     destroying: bool,
     vars: BTreeMap<String, i32>,
     random: SeededRandom,
@@ -1344,6 +1380,7 @@ impl PassiveObject {
         self.motion_path = Some(path);
         self.animation = clock;
         self.attached.clear();
+        self.attachment_frame = None;
         Ok(())
     }
     /// 每次安装 ATK 都更新对象本身并清空历史，其他共享定义的实例不受影响。
@@ -1661,6 +1698,7 @@ impl PassiveObject {
     }
     /// 4AAABA..4AAB61 仅在找到目标 ACT 后才经 +10C 重设动作、动画和触发器。
     pub fn receive_action_state(&mut self, state: u8, now: i32) -> Result<()> {
+        if self.nugol_ball_state(state,now)? {return Ok(());}
         if self.overgrowth_action_state(state,now)? {return Ok(());}
         if self.will_driver.is_some() {
             return self.driver_state(state, now);
@@ -1719,6 +1757,7 @@ impl PassiveObject {
         self.next_action = a.at_end(target);
         self.started = false;
         self.attached.clear();
+        self.attachment_frame = None;
         self.state.switch_action(target, a.program.as_ref(), now);
         self.history.reset_for_attack();
         self.attack_enabled = true;
@@ -1753,17 +1792,28 @@ impl PassiveObject {
             .definition
             .action(self.action)
             .context("missing installed ACT")?;
-        if matches!(event, Event::Frame(_)) {
-            for (slot, sub) in a.attached.iter().enumerate().filter(|(_, s)| s.frame == frame) {
-                let mut layer = sub.start(now, self.animation.as_ref().map_or(0., |a| a.rotation))?;
-                if matches!(self.definition.class, factory::Class::KagelBombSub(_)) {
-                    // 6CB8EB 空中不挂附件，前两层的 +104 第六参为 1，闪光为 0。
-                    if self.position()[2] != 0 {continue;}
-                    layer.ground = slot < 2;
+        let bomb = matches!(self.definition.class, factory::Class::KagelBombSub(_));
+        if matches!(event, Event::Frame(_))
+            && !a.attached.is_empty()
+            && self.attachment_frame.is_none_or(|last| frame > last)
+            && (!bomb || self.position()[2] == 0)
+        {
+            // 按声明槽补挂跨过的帧，同一 ANI 可以声明多次。保留原槽号及同层顺序。
+            let last = self.attachment_frame;
+            let before = self.attached.len();
+            for (slot, sub) in a.attached.iter().enumerate() {
+                if sub.frame > frame || last.is_some_and(|f| sub.frame <= f) {
+                    continue;
                 }
+                let mut layer = sub.start(now, self.animation.as_ref().map_or(0., |a| a.rotation))?;
+                // 6CB8EB 空中不挂附件，前两层的 +104 第六参为 1，闪光为 0。
+                layer.ground = bomb && slot < 2;
                 self.attached.push(layer);
             }
-            self.attached.sort_by_key(|s| s.layer);
+            self.attachment_frame = Some(frame);
+            if before != self.attached.len() {
+                self.attached.sort_by_key(|s| s.layer);
+            }
         }
         let Some(p) = &a.program else { return Ok(()) };
         let subject = crate::action::Subject {
@@ -2026,6 +2076,7 @@ impl PassiveObject {
                     self.history.reset_for_attack();
                 }
                 Command::Team(team) => self.team = Some(team),
+                Command::Speech(text) => self.speech = Some((now, text)),
                 Command::SetColor(rgb) => self.action_color = Some((now, rgb.map(|v| v as u8))),
                 Command::ZAcceleration(n) => self.z_acceleration = Some(n.draw(&mut self.random)),
                 // AEDA4F 不允许被动对象切到活动对象的攻击状态。AF22AD 等对受体另作类型检查。
@@ -2046,7 +2097,6 @@ impl PassiveObject {
                 | Command::GasParticle(_)
                 | Command::StopSound
                 | Command::MotionSound(..)
-                | Command::Speech(_)
                 | Command::Wind(_)
                 | Command::MonsterCreation(_)
                 | Command::Flash(_)
@@ -2062,6 +2112,17 @@ impl PassiveObject {
         }
         Ok(())
     }
+    /// 539A70 的发言跟随说话者，换动作不重播，到期或对象销毁即隐藏。
+    pub fn speech(&self) -> Option<&str> {
+        let (start, message) = self.speech.as_ref()?;
+        (!self.dead && self.last.wrapping_sub(*start) < 3000).then_some(message.as_str())
+    }
+
+    /// 被动对象创建时即确定控制席，创建者死亡后仍可独立触发接触。
+    pub fn locally_controlled(&self) -> bool {
+        !self.remote
+    }
+
     /// 对象时钟不随角色换动作而重置。
     pub(crate) fn update(&mut self, now: i32, parent: [i32; 3], alive: bool) -> Result<()> {
         self.update_on_map(now, parent, alive, None, &[], &mut Vec::new())
@@ -2113,7 +2174,10 @@ impl PassiveObject {
         {
             return self.destroy();
         }
-        if let Some(p) = &self.particle {
+        // 6CC4B5 停止原运动。保留原 PTL 供紧随 05 的 09 校验，不再位移。
+        let stopped = matches!(definition.class, factory::Class::CNNugolBall(_))
+            && self.received_state == Some(3);
+        if let Some(p) = &self.particle && !stopped {
             let previous = self.motion.position;
             let step = if matches!(definition.class, factory::Class::AraclothoMissile(_)) {
                 self.advance_guided_particle(now, delta)?
@@ -2164,8 +2228,17 @@ impl PassiveObject {
             // 专用投射物只在越过地面时切换碰撞动画。普通 PTL 仍遵守自己的落地方式。
             let special = self.bounded_by_map();
             // 52324E..52329D PTL 更新后的坐标先走 +B8，再走 +B4。静止帧同样检查足迹。
-            let blocked = !self.can_move_to(position, map, bodies, &mut other) || position[2] < 0;
-            if blocked && self.is_skeleton_head() {
+            let obstructed = !self.can_move_to(position, map, bodies, &mut other);
+            let blocked = obstructed || position[2] < 0;
+            if matches!(definition.class, factory::Class::CNNugolBall(_))
+                && (obstructed || position[2] <= 0 || step == ParticleStep::Landed)
+            {
+                // 6CC2B0 先提交状态三，再由控制席校正受阻的运动块。单纯落地走 6CC644。
+                self.burst_nugol_ball(now)?;
+                if obstructed && !self.remote && let Some(map) = map {
+                    self.stop_bomb(map, bodies, now, None)?;
+                }
+            } else if blocked && self.is_skeleton_head() {
                 if !self.remote && let Some(map)=map {self.bounce_head(map,bodies,now)?;}
             } else if blocked && matches!(definition.class,factory::Class::ProvocationDollCreater) {
                 if !self.remote && let Some(map)=map {self.stop_doll(map,bodies,now)?;}
@@ -2265,6 +2338,9 @@ impl PassiveObject {
                     self.motion.velocity[i] = axis.velocity;
                 }
             }
+        }
+        if self.stage.cover.is_some() {
+            self.advance_map_cover(now)?;
         }
         if self.face_movement && self.motion.velocity[0] != 0. {
             self.motion.right = self.motion.velocity[0] > 0.;
@@ -2488,6 +2564,35 @@ pub(crate) struct ObjectSpawn {
     pub level: i32,
     pub master: Option<Key>,
 }
+/// 同一帧所有来源共享活动表。已注销来源仍可能有末动作，首次读取时才追加本体。
+#[derive(Default)]
+struct WorldScene {
+    actors: Arc<[Candidate]>,
+    retired: Option<(Candidate, std::sync::OnceLock<Vec<Candidate>>)>,
+}
+
+impl From<Arc<[Candidate]>> for WorldScene {
+    /// 换场景时丢弃上一帧已展开的来源及坐标。
+    fn from(actors: Arc<[Candidate]>) -> Self {
+        Self { actors, retired: None }
+    }
+}
+
+impl std::ops::Deref for WorldScene {
+    type Target = [Candidate];
+
+    /// 如有存续物件，保留直接来源在活动表末尾的原顺序。
+    fn deref(&self) -> &[Candidate] {
+        let Some((source, cache)) = &self.retired else { return &self.actors };
+        cache.get_or_init(|| {
+            let mut rows = Vec::with_capacity(self.actors.len() + 1);
+            rows.extend(self.actors.iter().copied().filter(|c| c.key != source.key));
+            rows.push(*source);
+            rows
+        })
+    }
+}
+
 #[derive(Default)]
 pub struct ObjectWorld {
     creation_limits:Option<(Key,Arc<[i32]>)>,
@@ -2517,13 +2622,15 @@ pub struct ObjectWorld {
     bodies: Arc<[MovementBody]>,
     /// 选敌时读取同一帧的受击高度和抓取门，独立于决定通行的碰撞体。
     pub hold_targets: Arc<[HoldTarget]>,
-    scene: Arc<[Candidate]>,
+    scene: WorldScene,
+    /// 共享活动对象表中应排到末尾的直接来源，仅在生成 OBJ 快照时展开。
+    source_last: Option<Key>,
     owner: Option<Identity>,
     pub(crate) remote: bool,
     messages: Vec<PeerMessage>,
     pub directed: Vec<(Candidate, Candidate, Command)>,
     /// 4ADB1E 的短末动作可能在 16 到达前结束，保留该房已移除来源的原声明与坐标。
-    pub(crate) last_sources: Vec<(Candidate, Arc<ObjectDefinition>)>,
+    pub(crate) last_sources: Vec<(Candidate, Arc<ObjectDefinition>, ActionTarget)>,
     expected_children: Vec<(Identity, crate::action::Create)>,
     expected_removals: Vec<lifecycle::RemovalChild>,
     contact_children: Vec<contact_creation::ContactChild>,
@@ -2587,7 +2694,7 @@ impl ObjectWorld {
             for (_,_,_,command) in &mut actor.outputs {
                 if let Command::Create(request)=command {request.controller=controller;}
             }
-            self.last_sources.push((actor.candidate(),last));
+            self.last_sources.push((actor.candidate(),last,ActionTarget::Stand));
         }else {
             self.create(last,position.map(|n|n as f32),right,now)?;
         }
@@ -2600,7 +2707,8 @@ impl ObjectWorld {
     /// 末动作只持有房间当前的候选快照，已死的父对象不再参与 WHICH 检查。
     pub(crate) fn install_last_scene(&mut self, owner:Identity, scene:Arc<[Candidate]>) {
         self.owner = Some(owner);
-        self.scene = scene;
+        self.source_last = None;
+        self.scene = scene.into();
     }
     /// 怪物 ACT 的目标检查与物件触发器读取同一帧的场景，避免重新收集所有对象。
     pub(crate) fn action_scene(&self) -> &[crate::action::Candidate] {
@@ -2610,12 +2718,31 @@ impl ObjectWorld {
     pub(crate) fn update_ai_target(&mut self,key:Key,target:Option<Key>) {
         if let Some(index)=self.scene.iter().position(|c|c.key==key)
             && self.scene[index].ai_target!=target {
-            Arc::make_mut(&mut self.scene)[index].ai_target=target;
+            if self.scene.retired.is_some() {
+                self.scene = Arc::<[Candidate]>::from(&*self.scene).into();
+            }
+            Arc::make_mut(&mut self.scene.actors)[index].ai_target=target;
         }
     }
+    /// 活动怪物共用剔除 OBJ 的房间表，创建物件时仍按原顺序把直接来源放在其他活动对象之后。
+    pub(crate) fn share_monster_source(&mut self, key: Key, actors: Arc<[Candidate]>) {
+        self.scene = actors.into();
+        self.source_last = Some(key);
+    }
+
+    /// 只接收已剔除 OBJ 的共享表，注销后仍按原来源身份构造物件快照。
+    pub(crate) fn share_retired_source(&mut self, me: Candidate, actors: Arc<[Candidate]>) {
+        self.source_last = None;
+        self.scene = WorldScene { actors, retired: Some((me, Default::default())) };
+    }
+
     /// 4AC169 沿直接来源读取等级。仅更新怪物自己的场景，不重写换主前已发射物件的控制标志。
     pub(crate) fn install_monster_source(&mut self, me: Candidate, scene:&[Candidate]) {
-        self.scene=scene.iter().copied().filter(|c| c.key!=me.key && !matches!(c.key, Key::Passive(..))).chain([me]).collect();
+        self.source_last = None;
+        let mut actors = Vec::with_capacity(scene.len() + 1);
+        actors.extend(scene.iter().copied().filter(|c| c.key != me.key && !matches!(c.key, Key::Passive(..))));
+        actors.push(me);
+        self.scene = Arc::<[Candidate]>::from(actors).into();
     }
 
     /// 用现存角色和召唤物更新 51E7F0 的保留表，离场后不再占用编号。
@@ -2879,6 +3006,11 @@ impl ObjectWorld {
             native_children: Vec::new(),
             inherited_attack,
             source_level,
+            map_source_level: if matches!(master, Some(Key::Passive(None, _))) {
+                Some(source_level)
+            } else {
+                parent.and_then(|p| p.map_source_level)
+            },
             warning: None,
             falling: None,
             ice_wave: None,
@@ -2924,6 +3056,7 @@ impl ObjectWorld {
             pending_behaviors: Vec::new(),
             master,
             hit_target: None,
+            speech: None,
             pending_contact: false,
             interceptor: None,
             held: Vec::new(),
@@ -2988,6 +3121,7 @@ impl ObjectWorld {
                 .is_some_and(|h| h.enabled),
             destroying: false,
             attached: Vec::new(),
+            attachment_frame: None,
             vars: BTreeMap::new(),
             random: SeededRandom {
                 seed: INITIAL_GLOBAL_RANDOM_SEED.wrapping_add(self.next),
@@ -3136,9 +3270,10 @@ impl ObjectWorld {
         let mut dolls=Vec::new();
         let mut warnings = Vec::new();
         let mut impacts = Vec::new();
-        let scene = self.snapshot();
-        let triggers = self.trigger_scene();
+        // 仅有附层或末动作输出时仍推进其生命周期，避免给空实例表复制全房候选及触发器。
+        let context = (!self.instances.is_empty()).then(|| (self.snapshot(), self.trigger_scene()));
         for object in &mut self.instances {
+            let (scene, triggers) = context.as_ref().unwrap();
             self.effects.append(&mut object.contact_effects);
             object.hold_targets=self.hold_targets.clone();
             object.state.flags.room = triggers.clone();
@@ -3283,6 +3418,18 @@ impl ObjectWorld {
         }
         self.collect_outputs();
         for o in self.instances.iter_mut().filter(|o| o.dead) {
+            if let Some(def) = &o.definition.breakable {
+                for clip in &def.removal {
+                    self.map_animations.push((o.position(), clip.start(now, 0.)?, None));
+                }
+            }
+            // AEBD44 的召唤与 AECE83 的销毁允许同帧。保留实际执行槽，供房主和接收端核对 16。
+            if o.peer_id.is_some_and(|id| id[0] == dnf_protocol::peer::MAP_OBJECT_NETWORK)
+                && o.custom_program().is_some_and(|p| p.declarations().any(|c| matches!(c, Command::Summon(_)))
+                    && p.declarations().any(|c| matches!(c, Command::Destroy)))
+            {
+                self.last_sources.push((o.candidate(), o.definition.clone(), o.action));
+            }
             if o.destroying && !o.definition.is_pooled()
                 && o.peer_id.is_some_and(|id| id[0] == dnf_protocol::peer::MAP_OBJECT_NETWORK)
             {

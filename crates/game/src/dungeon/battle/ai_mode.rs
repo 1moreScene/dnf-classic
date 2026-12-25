@@ -15,10 +15,15 @@ pub(super) struct Instance {
     pub(super) crossing_x: i32,
     pub(super) pending_goal:Option<[i32;2]>,
     pub(super) object_goal:Option<crate::action::Key>,
+    pub(super) night_vision_lit:bool,
     pub(super) traps:Arc<[crate::action::Candidate]>,
 }
 
 impl Instance {
+    /// 509062…5090B4 根据接令起点和终点裁掉两轴时触发 +5FC。
+    pub(super) fn destination_stopped(&self) -> bool {
+        destination_axes(self.origin, self.destination, self.origin) == [0; 2]
+    }
     /// 原 +2668 记录即使动作禁派也已消费的检查；时钟由对象 +2624 的相对值提供。
     pub(super) fn tick(&mut self,elapsed:i32,state:u8)->bool {
         if elapsed.wrapping_sub(self.checked)<=333 {return false}
@@ -33,6 +38,8 @@ pub(super) fn axes(mode:i32,pattern:i32,boundary:Option<i32>,mut approach:impl F
     match mode {
         4 if roll()%100<80=>boundary.map_or_else(&mut approach,|x|[x,0]),
         5|7=>approach(),
+        // 5092F7 逃跑时边界优先，否则两个轴各自抽取正负方向。
+        29=>boundary.map_or_else(||std::array::from_fn(|_|if roll()%2==0{-1}else{1}),|x|[x,0]),
         13 if roll()%100<40 && !matches!(pattern,2|27)=>{
             let x=boundary.unwrap_or_else(||if roll()%2==0{-1}else{1});
             [x,if roll()%2==0{-1}else{1}]
@@ -111,7 +118,7 @@ impl Monster {
         let previous=self.native_ai_mode.mode;
         if previous==2 {self.native_ai_mode.alignment=None;}
         self.set_mode_clock(mode,now);
-        self.ador_mode_changed(previous,mode);
+        self.frenzy_mode_changed(previous,mode);
         if matches!(mode,27|28) {let [x,y,_]=self.position();self.native_ai_mode.origin=[x,y];}
         if mode==14 {self.switch(State::Sitting,now)?;}
         if mode==15 {self.switch(State::Waiting,now)?;}
@@ -172,7 +179,8 @@ impl Monster {
     /// 5086C0 的 4/5/13/14/15 消费者复用公共寻路、方向时钟、逐轴概率和实际通行。
     pub(super) fn native_mode_walk(&mut self,map:&CNRDMap,target:Option<[i32;3]>,now:i32,
         mut roll:impl FnMut()->u32)->Result<Walk> {
-        if now.wrapping_sub(self.created)<=0 {return Ok(Walk::Direction([0;2]))}
+        // 80A070 的 +300C 切断 +6B8 → 501C80 的新方向命令，不清除原有物理轴。
+        if self.soldier_legs_broken() || now.wrapping_sub(self.created)<=0 {return Ok(Walk::Direction([0;2]))}
         if let Some(walk)=self.pending_walk(now) {return Ok(walk)}
         let mode=self.native_ai_mode.mode;
         let mut approached = false;

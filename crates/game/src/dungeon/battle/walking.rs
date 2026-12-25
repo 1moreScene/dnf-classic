@@ -53,7 +53,7 @@ impl Monster {
             (Mode::Approach, true) => (300, 3000, [0, 30]),
             (Mode::Pursue, false) => (400, 200, [0, 0]),
             (Mode::Pursue, true) => (1000, 1000, [0, 0]),
-            (Mode::Destination { .. }, _) => (300, 300, [0, 0]),
+            (Mode::Destination { .. } | Mode::Native(25), _) => (300, 300, [0, 0]),
             (Mode::Native(1), _) => (300,3000,[0,30]),
             (Mode::Native(0|2), _) => (1000, 1000, [0, 0]),
             (Mode::Native(9..=11), false) => (1000, 300, [0, 0]),

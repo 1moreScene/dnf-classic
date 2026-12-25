@@ -27,6 +27,8 @@ pub struct SceneAudio {
     #[serde(skip)]
     interface_loops: BTreeMap<i32, &'static str>,
     #[serde(skip)]
+    room_loops: BTreeMap<i32, &'static str>,
+    #[serde(skip)]
     town_steps: BTreeMap<u32, (&'static str, i32)>,
     #[serde(skip)]
     fighters: std::collections::BTreeSet<u32>,
@@ -59,6 +61,7 @@ impl SceneAudio {
             // 重建发生在设备提交之前，不让旧地图最后一帧的脚步、物件循环在新图重新启动。
             old.commands.retain(|command| !matches!(command, Command::Play { group, .. } if !group.is_interface()));
         } else {
+            self.room_loops = std::mem::take(&mut old.room_loops);
             for (&owner, &(tag, _)) in &old.town_steps {
                 if !self.town_steps.get(&owner).is_some_and(|step| step.0 == tag) {
                     self.commands.push(Command::Stop(Group::Object(owner, TOWN_GROUP)));
@@ -96,15 +99,29 @@ impl SceneAudio {
 
     /// 4498C0 / 449910 的无对象组。只在声明改变时启停，控件重建不会重启循环。
     pub(crate) fn interface_loop(&mut self, id: i32, tag: Option<&'static str>) -> bool {
-        if self.interface_loops.get(&id).copied() == tag {
+        self.set_loop(Group::Object(0xffff, id), id, tag)
+    }
+
+    /// 同一房间的多个来源共用一组，逐帧声明时仅在首个创建、最后一个移除时通知设备。
+    pub(crate) fn room_loop(&mut self, id: i32, tag: Option<&'static str>) -> bool {
+        self.set_loop(Group::Room(id), id, tag)
+    }
+
+    /// 无对象声音均使用 4498C0 / 449910，房间和界面的重建寿命不同。
+    fn set_loop(&mut self, group: Group, id: i32, tag: Option<&'static str>) -> bool {
+        let loops = if matches!(group, Group::Room(_)) {
+            &mut self.room_loops
+        } else {
+            &mut self.interface_loops
+        };
+        if loops.get(&id).copied() == tag {
             return false;
         }
-        let group = Group::Object(0xffff, id);
-        if self.interface_loops.remove(&id).is_some() {
+        if loops.remove(&id).is_some() {
             self.commands.push(Command::Stop(group));
         }
         if let Some(tag) = tag {
-            self.interface_loops.insert(id, tag);
+            loops.insert(id, tag);
             self.commands.push(Command::Play {
                 tag: tag.into(),
                 group,
@@ -121,6 +138,7 @@ impl SceneAudio {
 
     /// 同一张地图重建全部角色时停止旧对象的声音，保留界面和地图。
     pub(crate) fn stop_objects(&mut self) {
+        self.room_loops.clear();
         self.commands.push(Command::StopObjects);
     }
 

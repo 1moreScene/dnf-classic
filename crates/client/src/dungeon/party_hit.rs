@@ -722,16 +722,6 @@ impl DungeonScene {
         } else if (sender==self.combat.battle.host_actor() ||self.others[index].active.player.objects.instances.iter().any(|o|o.local_identity()==packet.attacker &&o.independent_attack())) && let Some(result)=self.receive_device_hit(local,index,&packet)?{
             return Ok(result);
         }
-        if self.pvp.is_none() && let Some(i)=self.others[index].active.player.objects.instances.iter().position(|o|
-            o.local_identity()==packet.attacker && o.fairy().is_some()) {
-            if packet.stuck || !std::iter::once(&*local).chain(self.others.iter().map(|m|&m.active))
-                .any(|a|a.player.runtime.network_identity==Some(packet.target)){return Ok(false);}
-            let object=&mut self.others[index].active.player.objects.instances[i];
-            let Some(fairy)=object.absorb_fairy(local.player.runtime.resources.now_ms)? else{return Ok(true)};
-            let effect=fairy.effect(&object.definition.document.int_data)?;
-            self.grant_fairy(local,pvf,&packet,fairy.group,effect)?;
-            return Ok(true);
-        }
         // 51D914 的普通 13 按目标席位投递。异常造成的即时对象和对自身的 ACT 仍由下方处理。
         let member = &self.others[index];
         if self.pvp.is_some() && member.active.player.runtime.network_identity == Some(packet.target)

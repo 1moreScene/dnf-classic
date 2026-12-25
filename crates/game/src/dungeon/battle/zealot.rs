@@ -462,7 +462,9 @@ impl Battle {
                     let uid = summon::allocate(player, &Default::default())?;
                     let id = [dnf_protocol::peer::passive_network(seat as u8), uid];
                     let owner = m.identity();
-                    let p = if let Some(data) = data {
+                    let p = if let Some(data) = data.filter(|d|d.direction==4) {
+                        thunder_warning((data.index,data.level,data.speed),owner,id,data.position,m.right)
+                    } else if let Some(data) = data {
                         lotus_warning(owner, id, data)
                     } else {
                         thunder_warning(
@@ -641,6 +643,12 @@ impl Monster {
         if native_rtti::keraha(self.info.monster_index) {
             return Some((30059, self.info.monster_level.into(), 100));
         }
+        if self.info.monster_index == 17 {
+            return match self.state {
+                State::Attack(i) if self.data.skills[i].index == 2 => Some((30303,10,100)),
+                _ => Some((30070,10,200)),
+            };
+        }
         if native_rtti::evil_eye(self.info.monster_index) {
             Some((30303, 10, 100))
         } else {
@@ -715,6 +723,21 @@ impl Battle {
         }) else {
             return Ok(false);
         };
+        // 842CF0 的最后几组雷可能晚于咆哮动作，按各自的预警正文和次数验收。
+        if m.info.monster_index==17 {
+            let Ok(data)=WarningData::header(&p.data) else{return Ok(false)};
+            let laser=data.index==30303;
+            let template=if laser {(30303,10,100)}else{(30070,10,200)};
+            let limit=m.metacow_warning_count();
+            let v=m.vilmark.as_mut().unwrap();
+            if (if laser {v.received_laser}else{v.received_thunder>=limit})
+                || *p!=thunder_warning(template,m.identity(),p.identity,p.position,p.direction.initial_right())
+                || !m.warning_in_bounds(map,x,y) {return Ok(false)}
+            m.objects.monster_warning(pvf,m.identity(),p,true,now)?;
+            let v=m.vilmark.as_mut().unwrap();
+            if laser {v.received_laser=true;v.feedback=true;}else{v.received_thunder+=1;}
+            return Ok(true);
+        }
         // 7D3E40 的根刺也走 4FAA40；15 可先于 05 到达，不能要求观察者已经换到攻击一。
         if m.data.flower.is_some() {
             let Ok(data) = WarningData::header(&p.data) else { return Ok(false) };

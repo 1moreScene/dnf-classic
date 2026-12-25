@@ -191,14 +191,26 @@ class OverheadSession(unittest.TestCase):
     """正式角色流、临时频道与隔离角色库，使用原始屏幕坐标。"""
     setUp, start, stop, peer, ui = opts.Options.setUp, opts.Options.start, opts.Options.stop, opts.Options.peer, opts.Options.ui
 
+    def test_menu_reopen(self):
+        """连续两次点赛丽亚主体，再点头顶任务标志，只有前两次弹出菜单并发声。"""
+        events = ENTER + point(373, 202) + [save('first'), tap('Escape')]
+        events += point(373, 202) + [save('again'), tap('Escape')] + point(373, 132) + [save('offer')]
+        cp = self.ui(events)[0]['checkpoints']
+        for name, count in [('first', 1), ('again', 2), ('offer', 2)]:
+            self.assertEqual('npc:menu' in cp[name]['control_names'], name != 'offer')
+            tags = [c['Play']['tag'] for c in cp[name]['audio']['commands'] if 'Play' in c]
+            self.assertEqual(tags.count('COMMAND_SHOW'), count, name)
+        self.assertIn('npc-dialog:body', cp['offer']['control_names'])
+
     def test_visit(self):
-        """从赛丽亚头顶接取 101，点击林纳斯身体，经 35、107、36、55 和 21。"""
+        """从赛丽亚头顶接取 101，到林纳斯交付，关闭奖励后显示 102 且不自动接取。"""
         wait = dict(type='wait_server')
         events = ENTER + [opts.pointer(373,132),save('start'),dict(type='tick',milliseconds=400),save('blink')]
         events += point(373,132) + [save('offer'), tap('Escape'),click('game-window:quest-info:accept'),
                    wait,save('accepted'),click('game-window:quest-info:close'),click('game-window:active:close')]
         events += enter_street() + point(30,235) + [wait,tap('Enter'),save('solve'),tap('Enter'),
-                   save('reward'),click('npc-dialog:finish'),wait,save('done')]
+                   save('reward'),click('npc-dialog:finish'),wait,save('done'),
+                   click('quest-result:accept'),save('next')]
         cp = self.ui(events)[0]['checkpoints']
         self.assertEqual(marks(cp['start'],2),{'light':(0,255),'face':(1,255)})
         self.assertIn(cp['start']['ui']['cursor']['frame'],range(216,220))
@@ -218,6 +230,8 @@ class OverheadSession(unittest.TestCase):
         self.assertIn('npc-dialog:finish',cp['reward']['control_names'])
         self.assertIn('quest-result:accept',cp['done']['control_names'])
         self.assertEqual(marks(cp['done'],1)['face'][0],25)
+        self.assertIn('你还不熟悉艾尔文防线', cp['next']['game_ui']['npc_dialog']['message'])
+        self.assertEqual(completion_sounds(cp['next']), completion_sounds(cp['done']))
         with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
             self.assertEqual(db.execute('SELECT quest_id FROM character_completed_quests').fetchall(),[(101,)])
             self.assertFalse(db.execute('SELECT * FROM character_quests').fetchall())
@@ -276,6 +290,7 @@ class OverheadSession(unittest.TestCase):
         cp = self.ui(events)[0]['checkpoints']
         self.assertEqual(marks(cp['before'], 1)['face'][0], 11)
         self.assertEqual(cp['teacher']['game_ui']['npc_dialog']['tutorial'], 17)
+        self.assertNotIn('COMMAND_SHOW', [c['Play']['tag'] for c in cp['teacher']['audio']['commands'] if 'Play' in c])
         self.assertIn(17, cp['after']['game_ui']['completed_modules'])
         self.assertEqual(marks(cp['after'], 1)['face'][0], 9)
         with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:

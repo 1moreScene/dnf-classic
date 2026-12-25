@@ -297,3 +297,55 @@ mod tests {
         assert!(!Order::new(3, 0, None, 0).expired(5000));
     }
 }
+
+impl Battle {
+    /// 被动对象与其 33h 回放共用受体判定，攻击请求仍由目标控制者切换动作并发布 05h。
+    pub fn passive_monster_action(
+        &mut self,
+        id: [u16; 2],
+        command: Command,
+        map: &CNRDMap,
+        now: i32,
+    ) -> Result<()> {
+        let Some(m) = self
+            .monsters
+            .iter_mut()
+            .find(|m| m.identity() == id && m.active() && m.hp > 0 && !m.acknowledged)
+        else {
+            return Ok(());
+        };
+        let Some(controller) = m.master() else {
+            return Ok(());
+        };
+        match command {
+            Command::MoveTo(pos) => {
+                if let Some(position) = super::act::teleport_position(
+                    map,
+                    m.footprint(),
+                    m.data.floating_height,
+                    &m.passage,
+                    pos,
+                ) {
+                    m.set_attack_position(position);
+                    m.act_vertical = None;
+                }
+            }
+            _ if m.state == State::ComeIn => {}
+            Command::SetAction(action::ActionTarget::Stand) if controller == self.roster.local => {
+                m.switch(State::Waiting, now)?;
+            }
+            Command::Message(Message::Attack(n)) => {
+                self.apply_ai_command(
+                    SummonCommandPacket {
+                        target: id,
+                        controller,
+                        command: SummonCommand::Attack(n),
+                    },
+                    now,
+                );
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+}

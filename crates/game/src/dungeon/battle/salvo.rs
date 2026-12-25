@@ -156,6 +156,10 @@ pub(super) fn stationary(pvf: &Archive, id: u16) -> Result<BTreeMap<u16, Arc<Obj
             result.insert(index, ObjectDefinition::load(pvf, index.into())?.into());
         }
     }
+    if id==60011 {result.insert(40002,ObjectDefinition::load(pvf,40002)?.into());}
+    if native_rtti::krazy_ivan(id) {
+        result.insert(40008,ObjectDefinition::load(pvf,40008)?.into());
+    }
     if id == 17 {
         result.insert(30250, ObjectDefinition::load(pvf, 30250)?.into());
     }

@@ -1,10 +1,14 @@
-//! 813630、813550 的骑士族。原生状态、动画、对象与命中分别交给现有公共消费者。
+//! 814DE0 的 CNSoldier、驱逐者、五守卫与锤王。原生状态、动画、对象与命中分别交给现有公共消费者。
 use super::*;
 use crate::passive_object::ObjectDefinition;
 use dnf_protocol::peer::{SetStatePacket, StationaryObjectPacket, passive_network};
 mod visual;
+mod wake;
+pub(super) use wake::expeller_start;
+use wake::Start;
 
 pub(super) struct Parameters {
+    start: Start,
     armor_break: bool,
     visual: visual::Resources,
     flame: Option<Arc<crate::character::flame_aura::Definition>>,
@@ -26,6 +30,9 @@ pub(super) struct Knight {
     pub awake: bool,
     started: bool,
     wake_playing: bool,
+    wake_at: Option<i32>,
+    called: bool,
+    legs_broken: bool,
     phase: i8,
     pub stage: usize,
     mode: Option<u8>,
@@ -47,7 +54,9 @@ pub(super) struct Knight {
 impl Parameters {
     /// 80BCE0、810080、812610 等读取 MOB 的原整数槽；对象加载复用同一工厂。
     pub(super) fn load(pvf: &Archive, mob: &Doc, id: u16) -> Result<Option<Box<Self>>> {
+        let expeller = expeller_start(id);
         let len = match id {
+            _ if expeller.is_some() => 0,
             711 => 14,
             50064 => 16,
             50065 => 9,
@@ -86,8 +95,9 @@ impl Parameters {
             None
         };
         Ok(Some(Box::new(Self {
-            // 813550 和 813630 都调用 80D540，关闭父类 811730 默认开启的 +3008。
-            armor_break: false,
+            start: expeller.unwrap_or(if id == 711 { Start::Idle } else { Start::Guard }),
+            // 81177F 默认开，813DAD、810534、8103F6、810288 和 80D546 分别关闭。
+            armor_break: native_rtti::expeller(id) || id == 701,
             visual: visual::Resources::load(pvf, id)?,
             flame,
             ints,
@@ -98,66 +108,6 @@ impl Parameters {
 }
 
 impl Monster {
-    /// 811730 为每个实例单独保留状态；锤王直接播放待机，五骑士在附加动作 4 首帧等待。
-    pub(super) fn init_knight(&mut self, now: i32) -> Result<()> {
-        if self.data.knight.is_none() {
-            return Ok(());
-        }
-        self.knight = Some(Box::new(Knight {
-            visual: visual::Instance::new(&self.data.knight.as_ref().unwrap().visual, now)?,
-            stomp_ready: now.wrapping_add(1000),
-            phase: -1,
-            scale: 1.,
-            since: now,
-            next: now,
-            ..Default::default()
-        }));
-        if self.info.monster_index != 711 {
-            self.set_extra(4, now, &mut vec![])?;
-        }
-        Ok(())
-    }
-
-    /// 80CEC0 的阶段二等待主体真实结束，不能只改高度后提前开放攻击与受击。
-    pub(super) fn advance_knight_wake(&mut self, now: i32) -> Result<bool> {
-        let Some(k) = &mut self.knight else {
-            return Ok(false);
-        };
-        if k.awake || self.hp <= 0 {
-            return Ok(false);
-        }
-        if self.info.monster_index != 711 && !k.wake_playing {
-            if now.wrapping_sub(self.created) < 5000 {
-                return Ok(true);
-            }
-            k.wake_playing = true;
-            self.set_extra(4, now, &mut vec![])?;
-        }
-        self.advance_body(now)?;
-        if !self.animation.finished {
-            return Ok(true);
-        }
-        let map_spawn = self.is_map_monster();
-        let k = self.knight.as_mut().unwrap();
-        k.awake = true;
-        k.since = now;
-        k.next = now;
-        k.scale = if self.info.monster_index == 711 {
-            self.data.knight.as_ref().unwrap().ints[0] as f32 * 0.01
-        } else if self.info.monster_index == 50064 || self.info.monster_index == 50068 && !map_spawn
-        {
-            1.
-        } else {
-            1.1
-        };
-        self.attack_motion.extra = None;
-        self.animation = CNRDAnimation::new(self.data.idle.clip.clone(), now)?;
-        self.animation.advance(now)?;
-        self.refresh_instance_clip();
-        self.native.sounds.push("R_EXPELLER_ALIVE");
-        Ok(false)
-    }
-
     /// 7A70A0 只控制抓取，不能用它阻断普通命中和受击反馈。
     pub(super) fn knight_grabbable(&self) -> bool {
         self.knight
@@ -288,7 +238,7 @@ impl Monster {
         self.update_knight_rates();
     }
 
-    /// 80EFE0 的卸装由 +3008 控制。六个专用骑士构造均关闭它，不凭低血量改变其原装备。
+    /// 80A000 的生命先落单精度。80EFE0 在一次伤害跨过多档时依次卸装，只播放一份粒子。
     fn knight_phase(
         &mut self,
         player: &mut PlayerCharacter,
@@ -298,9 +248,9 @@ impl Monster {
         if !self.data.knight.as_ref().unwrap().armor_break {
             return Ok(());
         }
-        let phase = [0.75, 0.5, 0.2]
+        let phase = [0.75_f32, 0.5, 0.2]
             .iter()
-            .filter(|&&p| self.hp as f64 <= self.max_hp() as f64 * p)
+            .filter(|&&p| f64::from(self.hp as f32) <= self.max_hp() as f64 * f64::from(p))
             .count() as i8
             - 1;
         let k = self.knight.as_mut().unwrap();
@@ -308,8 +258,11 @@ impl Monster {
             return Ok(());
         }
         k.phase = phase;
-        if phase == 2 && controller {
-            self.knight_message(0x13, vec![]);
+        if phase == 2 {
+            k.legs_broken = true;
+            if controller {
+                self.knight_message(0x13, vec![]);
+            }
         }
         let slots: &[usize] = match phase {
             0 => &[0, 1],
@@ -321,6 +274,20 @@ impl Monster {
         for (sub, _) in &mut self.attached {
             sub.clock.image_position_offset = offset;
         }
+        self.emit_soldier_parts(player, now);
+        Ok(())
+    }
+
+    /// 80FA2E 和 80F130 共用 +3048，坐标取对象的 Z 加 65；侍剑骑兵受击不卸 EQU。
+    pub(super) fn soldier_hit(&mut self, player: &mut PlayerCharacter, stuck: bool, now: i32) {
+        self.trigger_soldier(now);
+        if self.info.monster_index == 705 && !stuck {
+            self.emit_soldier_parts(player, now);
+        }
+    }
+
+    /// 520160 交付断甲物件的粒子，不新增活动怪物或复制受击判定。
+    fn emit_soldier_parts(&self, player: &mut PlayerCharacter, now: i32) {
         let mut point = self.position();
         point[2] += 65;
         player.particles.emit_at_position(
@@ -329,7 +296,6 @@ impl Monster {
             self.right,
             now,
         );
-        Ok(())
     }
 
     /// 80DAC0、80BB40 只在进入原攻击槽时启动独立计时，攻击速度读取公共最终值。
@@ -564,7 +530,7 @@ impl Monster {
             (50064, 34, []) => {
                 self.native.sounds.push("FIRE_GUARD_LAUGH");
             }
-            (_, 17, []) if k.awake => {
+            (_, 17, []) if k.awake && !matches!(id, 701 | 704) => {
                 k.mode = Some(17);
                 self.set_extra(0, now, &mut vec![])?;
             }
@@ -906,7 +872,7 @@ impl Monster {
                 }
             }
         }
-        let can_defend = self.state == State::Waiting
+        let can_defend = self.soldier_can_defend() && self.state == State::Waiting
             && self
                 .knight
                 .as_ref()
@@ -1105,6 +1071,12 @@ impl Battle {
         {
             return Ok(false);
         }
+        if p.command == 0x10 {
+            return self.receive_hunter_jump(sender,p,now);
+        }
+        if p.command == 0x0e && p.arguments.is_empty() {
+            return Ok(self.receive_soldier_call(sender, p.object, now));
+        }
         if p.command==0x0e {return self.apply_ador_message(sender,p,player,now);}
         let Some(m) = self.monsters.iter_mut().find(|m| {
             m.identity() == p.object
@@ -1144,8 +1116,8 @@ impl Battle {
                 if !m.data.knight.as_ref().unwrap().armor_break {
                     return Ok(false);
                 }
-                m.knight.as_mut().unwrap().phase = 2;
-                m.remove_equipment(&[0, 1, 17, 14]);
+                // 809EA6 只写 +300C，卸装、图像偏移和粒子仍由 809F21 的生命阶段推进。
+                m.knight.as_mut().unwrap().legs_broken = true;
             }
             _ => return Ok(false),
         }

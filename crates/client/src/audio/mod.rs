@@ -29,6 +29,8 @@ pub(crate) struct AudioMap {
 pub enum Group {
     Interface,
     Map(usize),
+    /// 4498C0 的无对象循环，随房间而非背景音乐或界面销毁。
+    Room(i32),
     Object(u32, i32),
     /// 每名角色分别分配被动物件编号，同号物件仍须按施放者区分。
     Passive(u32, u32, i32),

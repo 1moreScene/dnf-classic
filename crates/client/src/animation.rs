@@ -333,6 +333,27 @@ impl Player {
         }
         entered
     }
+    /// 正常绘制、霸体与单色重绘共用当前实例的变换，先插值再乘体型倍率。
+    pub(crate) fn scaled_visual(&self) -> Frame {
+        let mut frame = self.visual();
+        frame.scale = frame.scale.map(|v| v * self.visual_scale);
+        frame
+    }
+
+    /// 无运行时变换时复用原帧，避免八向轮廓和单色重绘逐层复制图片路径。
+    pub(crate) fn silhouette_frame(&self, delta: f32) -> std::borrow::Cow<'_, Frame> {
+        let raw = &self.clip.frames[self.state.frame];
+        if !raw.interpolate && self.visual_scale == 1. && delta == 0.
+            && self.rotation == 0. && self.image_position_offset == [0; 2]
+            && self.image_override.is_none() && self.image_rate.is_none() && self.flip_type.is_none()
+        {
+            return std::borrow::Cow::Borrowed(raw);
+        }
+        let mut frame = self.scaled_visual();
+        frame.scale = frame.scale.map(|v| v + delta);
+        std::borrow::Cow::Owned(frame)
+    }
+
     /// 对启用插值的帧计算当前位置、缩放、旋转和 RGBA，其他状态保持当前帧。
     pub fn visual(&self) -> Frame {
         let mut current = self.clip.frames[self.state.frame].clone();

@@ -408,6 +408,9 @@ pub(super) fn paths(index: u16) -> &'static [(&'static str, Option<[u32; 2]>)] {
             ("monster/tau/captainwrap.equ", None),
             ("monster/tau/captainweapon.equ", None),
         ],
+        50072 => &[ // 85A7B0
+            ("monster/lugaru/heart_50up.equ", None),
+        ],
         50073 => &[ // 7DB400
             ("monster/skeleton/hydeskeletonclothes.equ", None),
             ("monster/skeleton/hydeskeletonsword-sita.equ", None),

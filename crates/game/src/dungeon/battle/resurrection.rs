@@ -5,6 +5,10 @@ use dnf_protocol::peer::StationaryObjectPacket;
 impl Monster {
     /// 5071F8…507295 的地下城分支。场景清除和已经确认的频道死亡不重放本地受击。
     pub(super) fn requested_hp(&mut self, value: i32, now: i32) -> Result<i32> {
+        // 7DF820 在公共死亡与复活消费前处理致死请求。
+        if value <= 0 && self.hp > 0 && self.intercept_buffalo_death() {
+            return Ok(self.max_hp() / 10);
+        }
         if value > 0 || self.hp <= 0 || self.resurrected || self.data.resurrection_blast.is_none() {
             return Ok(value.max(0));
         }

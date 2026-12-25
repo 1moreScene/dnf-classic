@@ -864,6 +864,12 @@ impl ObjectWorld {
         })
     }
 
+    /// 既没有实例也没有回收时留下的指令，才可以跳过本世界。
+    #[inline]
+    pub(crate) fn needs_native_target_collection(&self) -> bool {
+        !self.instances.is_empty() || !self.native_target_commands.is_empty()
+    }
+
     /// 回收前保留原生受体请求，后续回调新加入的请求也从同一个出口取出。
     pub(crate) fn take_native_target_commands(&mut self) -> Vec<(Candidate, NativeTargetCommand)> {
         self.collect_native_target_commands();
@@ -889,6 +895,9 @@ impl ObjectWorld {
             o.remove_vapor();
             o.remove_overgrowth();
             o.remove_status_aura();
+            if o.native_target_commands.is_empty() {
+                continue;
+            }
             let source = o.candidate();
             self.native_target_commands.extend(
                 o.take_native_target_commands()

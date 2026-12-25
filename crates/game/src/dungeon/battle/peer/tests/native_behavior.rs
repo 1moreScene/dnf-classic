@@ -490,7 +490,7 @@ fn native_behavior_reflection() -> Result<()> {
             }
         }
         let m = &mut host.monsters[0];
-        m.create_reflections(&mut player, 0, 40, true)?;
+        m.create_reflections(&mut player, 0, 40, true, &mut host.summons)?;
         let messages = &m.sync.reflected;
         assert_eq!(messages.len(), 2);
         assert_eq!(messages[0].opcode, 0x17);
@@ -517,6 +517,10 @@ fn native_behavior_reflection() -> Result<()> {
         assert_eq!(a.position(), b.position());
         assert_eq!(a.team, Some(m.team().into()));
         assert_eq!(a.motion.elapsed_ms(55), 55);
+        assert!(player.objects.summon_ids.contains(&pkt.identity[1]));
+        m.objects.instances.last_mut().unwrap().destroy()?;
+        host.retire_summons(&mut player, &[]);
+        assert!(!player.objects.summon_ids.contains(&pkt.identity[1]));
     }
     Ok(())
 }
@@ -1312,5 +1316,136 @@ fn native_behavior_revenge_friendship() -> Result<()> {
             "{id}"
         );
     }
+    Ok(())
+}
+
+/// 6248E0、624840 和 6244E0。两端走 13 计次及 05 耐久，确认回避随房间生效且不重复累计。
+#[test]
+fn chandelier_switch_peer() -> Result<()> {
+    use crate::passive_object::ObjectDefinition;
+    let (pvf, _, mut host, _) = placement_fixture(2203, 0, 27)?;
+    let (_, _, mut peer, _) = placement_fixture(2203, 0, 27)?;
+    let (mut lights, mut replica) = (ObjectWorld::default(), ObjectWorld::default());
+    let mut local = actor(&pvf, 11, [1092, 214, 0])?;
+    let mut guest = actor(&pvf, 11, [1092, 214, 0])?;
+    let chance = |m: &Monster| m.stuck_chance(
+        &AttackInfo::default(), facing(true), 0, [0x111, 11], true, 0., 0);
+    let base = chance(&host.monsters[0]);
+    for (battle, world, remote) in [(&mut host, &mut lights, false), (&mut peer, &mut replica, true)] {
+        world.install_map_control(Arc::from([]), remote);
+        for (index, point) in [(889, [1092, 214, 0]), (890, [1050, 180, 450]), (268, [150, 180, 320])] {
+            world.create_stationary(ObjectDefinition::load(&pvf, index)?.into(), point, true, 0, 0,
+                (MAP_OBJECT_NETWORK, Some(index as u16)))?;
+        }
+        battle.sync_chandeliers(world, 0)?;
+        battle.sync_chandeliers(world, 0)?;
+        let m = &battle.monsters[0];
+        assert_eq!(chance(m), base + 50.);
+        let mut late = Monster::spawn(m.data.clone(), m.info.clone(), [300, 200, 0], true, 0)?;
+        late.team = 11;
+        battle.monsters.push(late);
+        battle.sync_chandeliers(world, 0)?;
+        assert_eq!(battle.monsters[1].chandelier_switches.resistance, 0);
+        battle.monsters[1].team = 100;
+        battle.sync_chandeliers(world, 0)?;
+        assert_eq!(battle.monsters[1].chandelier_switches.resistance, 500);
+        assert!(!world.instances[1].damage_box_enabled);
+        assert!(world.instances[2].map_cover().is_none());
+    }
+    for n in 1..=3 {
+        for (battle, world, player) in [(&host, &mut lights, &mut local), (&peer, &mut replica, &mut guest)] {
+            player.runtime.attack_enabled = true;
+            player.runtime.resources.now_ms = n;
+            player.runtime.resources.motions.hit_history.reset_for_attack();
+            let packet = hit::contact_packet(player, [0x111, 11], world.instances[0].local_identity(),
+                CollisionBox { origin: [1092., 214., 0.], size: [1.; 3] }, false);
+            assert!(battle.receive_map_hit(player, world, &packet)?);
+            assert!(!battle.receive_map_hit(player, world, &packet)?);
+        }
+        for msg in lights.take_messages() {
+            replica.receive_object_state(&SetStatePacket::decode_body(&msg.body)?, n)?;
+        }
+        assert!(replica.take_messages().is_empty());
+        assert_eq!(lights.instances[0].hp, replica.instances[0].hp);
+    }
+    for (battle, world) in [(&mut host, &mut lights), (&mut peer, &mut replica)] {
+        battle.sync_chandeliers(world, 3)?;
+        assert_eq!(chance(&battle.monsters[0]), base);
+        world.advance(700, [0; 3], true)?;
+        assert_eq!(world.instances[1].position()[2], 150);
+        assert_eq!(world.instances[1].map_cover().unwrap().1, 0);
+        assert_eq!(world.instances[2].position()[2], 320);
+    }
+    let hp = lights.instances[0].hp.unwrap();
+    lights.instances[0].damage_contact(None, hp - 8000, true, [1092, 214, 0], false, 700)?;
+    let messages = lights.take_messages();
+    assert_eq!(messages.len(), 1);
+    let state = SetStatePacket::decode_body(&messages[0].body)?;
+    assert_eq!(state.arguments[1], 8000);
+    replica.receive_object_state(&state, 700)?;
+    for (battle, world) in [(&mut host, &mut lights), (&mut peer, &mut replica)] {
+        battle.sync_chandeliers(world, 700)?;
+        assert_eq!(chance(&battle.monsters[0]), base + 50.);
+        assert_eq!(world.instances[0].hp, Some(16000));
+        world.advance(1400, [0; 3], true)?;
+        assert_eq!(world.instances[1].map_cover().unwrap().1, 170);
+        battle.sync_chandeliers(&mut ObjectWorld::default(), 1400)?;
+        assert_eq!(chance(&battle.monsters[0]), base);
+    }
+    Ok(())
+}
+
+/// 1100 的普攻命中原 MAP 开关。13 负责一次计数，房主的状态一承担耐久，接收端不重复结算。
+#[test]
+fn chandelier_monster_hit() -> Result<()> {
+    use crate::passive_object::ObjectDefinition;
+    let (pvf, _, mut host, party) = placement_fixture(2203, 5, 27)?;
+    let (_, _, mut peer, _) = placement_fixture(2203, 5, 27)?;
+    host.install_control(11, Some(party.clone()), 0);
+    peer.install_control(22, Some(party), 0);
+    let mut player = actor(&pvf, 11, [1092, 214, 0])?;
+    let (mut lights, mut replica) = (ObjectWorld::default(), ObjectWorld::default());
+    for (battle, world, remote) in [(&mut host, &mut lights, false), (&mut peer, &mut replica, true)] {
+        world.install_map_control(Arc::from([]), remote);
+        world.create_stationary(ObjectDefinition::load(&pvf, 889)?.into(), [1092, 214, 0],
+            true, 0, 0, (MAP_OBJECT_NETWORK, Some(1)))?;
+        battle.sync_chandeliers(world, 0)?;
+        assert_eq!(battle.monsters[0].chandelier_switches.resistance, 0);
+        let o = &mut world.instances[0];
+        for _ in 0..3 { o.trigger_contact(true, false, false, 0)?; }
+        assert_eq!(o.object_flags(), 0x221);
+        let d = o.damage_boxes()[0];
+        battle.sync_chandeliers(world, 0)?;
+        let m = &mut battle.monsters[0];
+        assert_eq!(m.info.monster_index, 1100);
+        assert_eq!(m.lit_chandelier_switch(), Some([1092, 214, 0]));
+        m.set_master(Some(11), 0);
+        m.right = true;
+        m.switch(State::Attack(m.data.attack_slot(0).unwrap()), 0)?;
+        let (f, h) = m.animation.clip.frames.iter().enumerate()
+            .find_map(|(f, a)| a.attack_boxes.first().map(|v| (f, *v)))
+            .context("missing attack box")?;
+        m.animation.sample_elapsed(m.animation.frame_time_ms(f as i32) + 1, 0)?;
+        m.position = [(1092 + d[0] + d[3] / 2 - h[0] - h[3] / 2) as f32,
+            (214 + d[1] + d[4] / 2 - h[1] - h[4] / 2) as f32, 0.];
+    }
+    let mut hits = vec![];
+    for t in [1, 2] {
+        host.attack_room_traps(&mut player, &mut lights, &mut hits, t)?;
+    }
+    assert_eq!(hits.len(), 1);
+    let hit = HitPacket::decode_body(&hits[0].encode_body())?;
+    assert!(!peer.receive_room_trap_hit(22, &mut replica, &hit, 2)?);
+    assert!(peer.receive_room_trap_hit(11, &mut replica, &hit, 2)?);
+    assert!(!peer.receive_room_trap_hit(11, &mut replica, &hit, 2)?);
+    assert_eq!(replica.instances[0].hp, Some(16000));
+    let messages = lights.take_messages();
+    assert_eq!(messages.len(), 1);
+    let state = SetStatePacket::decode_body(&messages[0].body)?;
+    assert_eq!(&state.arguments[5..], &host.monsters[0].identity().map(i32::from));
+    assert!(state.arguments[0] > 0);
+    replica.receive_object_state(&state, 2)?;
+    assert_eq!(replica.instances[0].hp, lights.instances[0].hp);
+    assert!(replica.take_messages().is_empty());
     Ok(())
 }

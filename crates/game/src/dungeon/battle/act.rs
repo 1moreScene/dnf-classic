@@ -15,6 +15,24 @@ use dnf_pvf::particle::ParticleDocument;
 
 use crate::action::{ActionTarget, Appendage, Command, Event, Program, Subject};
 
+/// AEC051 对发动者与 MOVE TARGET 共用同一落点查找和通行检查。
+pub(super) fn teleport_position(
+    map: &CNRDMap,
+    footprint: CollisionFootprint,
+    floating: i32,
+    passage: &crate::world::ObjectPassList,
+    [x, y, z]: [i32; 3],
+) -> Option<[i32; 3]> {
+    if z < 0 {
+        return None;
+    }
+    let [x, y] = CNRDMap::find_position([x, y], 200, |x, y| {
+        let footprint = CollisionFootprint { position: [x, y, z], ..footprint };
+        map.can_place_instance(&footprint, floating, &[], passage)
+    })?;
+    Some([x, y, z])
+}
+
 /// AE79B7…AE79F9 以 +484 返回值为自定义动作基址，动作槽由 SET ACTION 参数提供。
 pub(super) fn custom_slots(motion: &super::Motion, work: &mut std::collections::BTreeSet<usize>) {
     if let Some(program) = &motion.movement {
@@ -80,6 +98,8 @@ pub(super) struct Movement {
     pub(super) evaluated: bool,
     pub(super) state: crate::action::State,
     pub(super) winds: Vec<(dnf_protocol::peer::BehaviorPacket, [i32; 5], i32)>,
+    // 13h 成功命中的受体用于核对同一攻击的 33h。一次攻击可以有多个目标，未命中不登记。
+    pub(super) confirmed_hits: std::collections::BTreeSet<Identity>,
     pub(super) behaviors_received: std::collections::BTreeSet<(u16, u16)>,
     vars: BTreeMap<String, i32>,
     start: i32,
@@ -87,7 +107,9 @@ pub(super) struct Movement {
     pub(super) velocity: [f32; 3],
     entering: bool,
     pub(super) damage: usize,
-    creations: Vec<(usize, Candidate, Candidate)>,
+    pub(super) creations: Vec<(usize, Candidate, Candidate)>,
+    // 由 33h 确认的接收端声明，与本机待发布队列隔离，换主时不能重新发射。
+    pub(super) received_creations: Vec<(usize, Candidate, Candidate)>,
     casting: Option<(i32, i32)>,
     last_hit: Option<crate::action::Key>,
     pub(super) successes: Vec<(Option<crate::action::Key>, Option<usize>)>,
@@ -113,6 +135,7 @@ impl Movement {
             evaluated: false,
             state: crate::action::State::new(program, start),
             winds: Vec::new(),
+            confirmed_hits: Default::default(),
             behaviors_received: Default::default(),
             vars: BTreeMap::new(),
             start,
@@ -121,6 +144,7 @@ impl Movement {
             entering: true,
             damage: 0,
             creations: Vec::new(),
+            received_creations: Vec::new(),
             casting: None,
             last_hit: None,
             successes: Vec::new(),
@@ -238,6 +262,7 @@ impl Monster {
         me.position[2] = self.position[2] as i32;
         me.velocity = Some(exec.velocity);
         let mut seek = None;
+        let mut color_changed = false;
         // 同帧的每一次成功判交都保留当时的目标，不能让最后一个覆盖较早的同类命中。
         exec.evaluated = true;
         exec.frames.clear();
@@ -320,7 +345,8 @@ impl Monster {
                     }
                     Command::Notify(trigger, behavior, targets) if controller => {
                         if (program.hold_frame(trigger, behavior).is_some()
-                            || program.destroys(behavior))
+                            || program.destroys(behavior)
+                            || !program.monster_target_creations(trigger,behavior).is_empty())
                             && let State::Attack(i) = self.state
                             && let Some(source) = me.network
                         {
@@ -417,22 +443,9 @@ impl Monster {
                             self.action_files.insert(slot, replacement.clone());
                         }
                     }
-                    Command::Category(id, add) if id > 0 => {
-                        let categories = &mut self
-                            .dynamic_display
-                            .get_or_insert_with(|| Box::new(self.data.display.clone()))
-                            .categories;
-                        if add {
-                            if !categories.contains(&id) {
-                                categories.push(id);
-                            }
-                        } else {
-                            categories.retain(|&i| i != id);
-                        }
-                        if id == 24 {
-                            self.fixed_origin = add.then_some([me.position[0], me.position[1]]);
-                        }
-                    }
+                    Command::Category(id, add) if id > 0 => self.data.display.change_category(
+                        &mut self.dynamic_display, &mut self.fixed_origin, me.position, id, add,
+                    ),
                     Command::AddLayer(fields) => {
                         // AF0F58 在来源对象解析四个参数，层级相同保留插入次序。
                         let [priority, slot, x, y] = fields.map(|v| v.draw(random));
@@ -484,19 +497,10 @@ impl Monster {
                     }
                     Command::Teleport(t) if controller => {
                         let ([x, y, z], _) = t.resolve(me, me, random, None);
-                        if z >= 0
-                            && let Some([x, y]) = CNRDMap::find_position([x, y], 200, |x, y| {
-                                let mut test = footprint;
-                                test.position = [x, y, z];
-                                map.can_place_instance(
-                                    &test,
-                                    self.data.floating_height,
-                                    &[],
-                                    &self.passage,
-                                )
-                            })
-                        {
-                            me.position = [x, y, z];
+                        if let Some(position) = teleport_position(
+                            map, footprint, self.data.floating_height, &self.passage, [x, y, z],
+                        ) {
+                            me.position = position;
                             self.position = me.position.map(|v| v as f32);
                             exec.teleported = true;
                         }
@@ -539,6 +543,7 @@ impl Monster {
                         exec.next = Some(State::Custom(n))
                     }
                     Command::ColorChange(params) => {
+                        color_changed = true;
                         crate::action::ColorEffect::apply(&mut self.act_color, params, time)
                     }
                     Command::ChangeAttack(file) => exec.attack.file = Some(file),
@@ -549,6 +554,7 @@ impl Monster {
                         } else {
                             self.consumed = false;
                             self.grass_history.reset_for_attack();
+                            exec.confirmed_hits.clear();
                         }
                     }
                     Command::Grabable(value) => self.grab_disabled = !value,
@@ -574,14 +580,15 @@ impl Monster {
                 *state = exec.attack.clone();
             }
         }
-        // AE7962..AE799D 以状态八和保存的原下标提交 05。
-        if next.is_none() && self.animation.finished {
+        // AE78F7..AE799D 仅非循环主动画结束才提交 END。立即换动作不受此限制。
+        if next.is_none() && !self.animation.clip.looping && self.animation.finished {
             next = exec.next;
         }
         if let Some(state) = next {
             // 同帧先创建再换招时，旧动作的创建必须在 switch 清空执行状态之前提交。
             if !controller || !exec.creations.is_empty() {
                 exec.pending = Some(state);
+                if color_changed { self.sync_action_size(now); }
                 return Ok(false);
             }
             self.walking_velocity = [0.; 2];
@@ -597,6 +604,7 @@ impl Monster {
                 exec.initial.extend(entered.iter().copied());
             }
         }
+        if color_changed { self.sync_action_size(now); }
         Ok(false)
     }
 
@@ -737,6 +745,9 @@ impl Creation {
             now,
             None,
         )? {
+            if let Some([_, controller]) = player.runtime.network_identity {
+                last_action::Source::register_child(registry, controller, world)?;
+            }
             world.published.insert(id);
             player.objects.summon_ids.insert(uid);
             registry.shots.insert(id);
@@ -1084,9 +1095,9 @@ impl Battle {
         } else {
             0
         };
-        let Some(me) = m.object_candidate() else {
-            return Ok(false);
-        };
+        // 退出回调也可以在来源 HP 归零后创建物件，仍须有先行 33h 的精确声明。
+        if m.acknowledged || !m.active() {return Ok(false);}
+        let me = m.instance_candidate();
         let attack = m.attack_values();
         m.objects.install_monster_source(me, scene);
         // 独立处理动作的 33h 先确认行为和受体，随后只消费一条与 15h 完整匹配的声明。
@@ -1105,7 +1116,20 @@ impl Battle {
                     )?
                     .is_some()
                 {
+                    last_action::Source::register_child(&mut self.summons, sender, &m.objects)?;
                     exec.pending.remove(i);
+                    return Ok(true);
+                }
+            }
+        }
+        if !me.alive {return Ok(false);}
+        if let Some(exec)=&mut m.act_movement {
+            let motion=m.changed_motion.as_deref().unwrap_or_else(|| m.attack_motion.body(&m.data,m.state));
+            for (i,&(index,origin,target)) in exec.received_creations.iter().enumerate() {
+                let Some(creation) = motion.creations.get(index) else { continue };
+                if creation.install(&mut m.objects,origin,target,None,&attack,id,now,Some(packet))?.is_some(){
+                    exec.received_creations.remove(i);
+                    last_action::Source::register_child(&mut self.summons,sender,&m.objects)?;
                     return Ok(true);
                 }
             }
@@ -1142,6 +1166,7 @@ impl Battle {
                 .is_some()
                 {
                     *done = true;
+                    last_action::Source::register_child(&mut self.summons, sender, &m.objects)?;
                     return Ok(true);
                 }
             }
@@ -1265,6 +1290,11 @@ impl Battle {
             let Some(id) = recipient.network else {
                 continue;
             };
+            // 处理动作也能销毁 MAP 实例。由其控制者经公共 17h 注销，下一帧不再选中。
+            if id[0] == dnf_protocol::peer::MAP_OBJECT_NETWORK && matches!(command, Command::Destroy) {
+                self.summons.map_behaviors.push((id, command));
+                continue;
+            }
             let origin = self
                 .monsters
                 .iter()

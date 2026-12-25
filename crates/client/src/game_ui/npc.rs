@@ -160,58 +160,45 @@ impl Scene {
 }
 
 impl Menu {
-    /// A6FFF8、A7003A 的四态按钮。命令行按 NPC 声明提供，标题与玩家菜单共用 103。
+    /// A70FE5..A72232 依次登记可用命令，位置取决于此前实际登记的行数。
+    fn rows(&self) -> impl Iterator<Item = (&'static str, i32)> + Clone {
+        let power = matches!(self.power, Some(2 | 3)) && self.power_manager;
+        let war = matches!(
+            (self.power, self.power_state),
+            (Some(2 | 4), 1 | 3) | (Some(3 | 5), 2 | 4)
+        );
+        [
+            self.dialog.as_ref().map(|_| ("npc:talk", 47)),
+            self.shop.map(|_| ("npc:shop", 44)),
+            (!self.skills.is_empty()).then_some(("npc:learn", if self.guild.is_some() { 29 } else { 128 })),
+            self.quests.then_some(("npc:quest", 41)),
+            self.recover.then_some(("npc:stamina", 168)),
+            self.sera.then_some(("npc:cash", 181)),
+            self.guild.map(|member| ("npc:guild", if member { 196 } else { 193 })),
+            self.upgrade.then_some(("npc:upgrade", 190)),
+            self.amplify.then_some(("npc:amplify", 122)),
+            self.agit[0].then_some(("npc:create-agit", 132)),
+            self.agit[1].then_some(("npc:delete-agit", 135)),
+            self.disjoint.then_some(("npc:disjoint", 204)),
+            self.convert.then_some(("npc:convert", 119)),
+            self.product.map(|_| ("npc:production", 207)),
+            power.then_some(("npc:power", 0)),
+            war.then_some(("npc:power-war", 0)),
+            self.move_town.map(|_| ("npc:travel", 112)),
+            self.manage[0].then_some(("npc:repair-machine", 138)),
+            self.manage[1].then_some(("npc:upgrade-machine", 141)),
+            // A70D8A..A70DBB 的 +158h 按钮从 145 开始，前一帧是礼物横幅。
+            self.giveup.map(|_| ("npc:giveup", 145)),
+        ]
+        .into_iter()
+        .flatten()
+    }
+
+    /// A6FFF8、A7003A 的四态按钮，标题与玩家菜单共用 103。
     fn draw(&self, scene: &mut Scene, assets: &mut Assets, font: &mut Font) -> Result<()> {
         let path = "interface/popup.img";
-        let mut rows = Vec::new();
-        if self.quests {rows.push(("npc:quest",41));}
-        if self.sera {rows.push(("npc:cash",181));}
-        if self.shop.is_some() {
-            rows.push(("npc:shop", 44));
-        }
-        if !self.skills.is_empty() {
-            rows.push(("npc:learn", if self.guild.is_some(){29}else{128}));
-        }
-        if self.agit[0]{rows.push(("npc:create-agit",132));}
-        if self.agit[1]{rows.push(("npc:delete-agit",135));}
-        if self.manage[0]{rows.push(("npc:repair-machine",138));}
-        if self.manage[1]{rows.push(("npc:upgrade-machine",141));}
-        // A70D8A..A70DBB 的 +158h 按钮从 145 开始，前一帧是礼物横幅。
-        if self.giveup.is_some() {
-            rows.push(("npc:giveup", 145));
-        }
-        if let Some(member)=self.guild {rows.push(("npc:guild",if member{196}else{193}));}
-        if self.product.is_some() {
-            rows.push(("npc:production", 207));
-        }
-        if self.convert {
-            rows.push(("npc:convert", 119));
-        }
-        if self.disjoint {
-            rows.push(("npc:disjoint", 204));
-        }
-        if self.recover {
-            rows.push(("npc:stamina", 168));
-        }
-        if self.upgrade {
-            rows.push(("npc:upgrade", 190));
-        }
-        if self.amplify {
-            rows.push(("npc:amplify", 122));
-        }
-        if matches!(self.power,Some(2|3)) && self.power_manager {
-            rows.push(("npc:power",0));
-        }
-        if matches!((self.power,self.power_state),(Some(2|4),1|3)|(Some(3|5),2|4)){
-            rows.push(("npc:power-war",0));
-        }
-        if self.move_town.is_some() {
-            rows.push(("npc:travel", 112));
-        }
-        if self.dialog.is_some() {
-            rows.push(("npc:talk", 47));
-        }
-        let [x,y,_,height]=layout::command_rect(self.point,rows.len());
+        let rows = self.rows();
+        let [x, y, _, height] = layout::command_rect(self.point, rows.clone().count());
         scene.begin_modal();
         layout::image(scene, assets, "npc:menu", path, 103, [x, y])?;
         if let Some((path, index)) = &self.face {
@@ -226,7 +213,7 @@ impl Menu {
             [x + 20, y + 6, i32::from(u16::MAX), 13],
             [255; 4],
         )?;
-        for (i, (name, start)) in rows.into_iter().enumerate() {
+        for (i, (name, start)) in rows.enumerate() {
             let button=if matches!(name,"npc:power"|"npc:power-war") {
                 super::power::menu_button(assets, name=="npc:power-war",self.power_state)?
             }else{
@@ -869,7 +856,11 @@ impl GameUi {
                             }
                         }
                         self.visit_quest_npc(index);
-                        self.npc.menu = Some(menu);
+                        // A7429D..A743B9 仅在非空菜单弹出时播放，独立于 NPC 的 [popup wav]。
+                        if menu.rows().next().is_some() {
+                            self.npc.menu = Some(menu);
+                            scene.audio.play("COMMAND_SHOW");
+                        }
                     }
                 }
                 return Ok((true, None));
@@ -1605,5 +1596,89 @@ fn registered_npc_windows() -> Result<()> {
     assert_eq!(count, 64);
     assert_eq!(gifts, favor.ids.len());
     assert!(menus.contains(&1000) && menus.contains(&1001) && menus.contains(&1005));
+    Ok(())
+}
+
+/// 逐个登记号和职业检查最终按钮坐标。以 EXE 中定位控件的调用地址独立核对顺序。
+#[test]
+fn registered_npc_command_order() -> Result<()> {
+    use dnf_pvf::{appearance::numbered_paths, ui::Document};
+    use std::collections::BTreeSet;
+
+    // A70EB0 的 NPC 分支每追加一行都先调用 BC9630。同一命令的互斥分支取首个调用点。
+    let calls = [
+        ("npc:talk", 0xA71018), ("npc:shop", 0xA7108E), ("npc:learn", 0xA71160),
+        ("npc:quest", 0xA71256), ("npc:stamina", 0xA712CA), ("npc:cash", 0xA7133E),
+        ("npc:guild", 0xA713DA), ("npc:upgrade", 0xA71520), ("npc:amplify", 0xA71590),
+        ("npc:create-agit", 0xA716CD), ("npc:delete-agit", 0xA71775),
+        ("npc:disjoint", 0xA71A67), ("npc:convert", 0xA71AD7), ("npc:production", 0xA71B4B),
+        ("npc:power", 0xA71C26), ("npc:power-war", 0xA71D10), ("npc:travel", 0xA71E91),
+        ("npc:repair-machine", 0xA72072), ("npc:upgrade-machine", 0xA72123),
+        ("npc:giveup", 0xA72213),
+    ];
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    assets.load_chinese_numbered_strings()?;
+    GameUi::mount(&mut assets)?;
+    let mut font = Font::new(assets.font()?)?;
+    let mut seen = BTreeSet::new();
+    let mut menus = BTreeSet::new();
+    let ui = GameUi::default();
+    for (index, path) in numbered_paths(&assets.pvf.read("npc/npc.lst")?)? {
+        if index == 16 {
+            continue; // 本版归档缺少 board_pub.npc。
+        }
+        for job in 0..dnf_pvf::equipment::JOBS.len() {
+            for (quests, agit) in [(false, None), (true, Some(false)), (true, Some(true))] {
+                let doc = Document { encoding: "utf-8-bom", controls: vec![] };
+                let mut scene = Scene::from_document(&path, doc, &mut assets)?;
+                scene.npc_job = job as u8;
+                let Some(mut menu) = Menu::load(&assets, index, [320, 100], 1, &mut scene, &ui)? else {
+                    continue;
+                };
+                if menu.machine.is_some() {
+                    continue;
+                }
+                // 只测试排列。分别插入任务及管理命令，不把这些测试条件当成实际角色资格。
+                menu.quests = quests;
+                menu.guild = menu.guild.map(|_| agit.is_some());
+                menu.agit[0] &= agit == Some(false);
+                menu.agit[1] &= agit == Some(true);
+                menu.power_manager = agit.is_some();
+                if agit.is_some() {
+                    menu.power_state = match menu.power {
+                        Some(2 | 4) => 1,
+                        Some(3 | 5) => 2,
+                        _ => 0,
+                    };
+                } else {
+                    menu.manage = [false; 2];
+                    menu.giveup = None;
+                }
+                menu.draw(&mut scene, &mut assets, &mut font).with_context(|| path.clone())?;
+                let mut previous = 0;
+                let mut rows = Vec::new();
+                for (i, control) in scene.document().controls.iter().enumerate().skip(scene.modal_start) {
+                    let id = scene.id(i)?;
+                    if !matches!(scene.parameters(id)?, Parameters::Button(_)) {
+                        continue;
+                    }
+                    let &(name, address) = calls.iter().find(|(name, _)| *name == control.name)
+                        .with_context(|| format!("{path} {}", control.name))?;
+                    assert!(previous < address, "{path} {job} {rows:?} -> {name}");
+                    previous = address;
+                    seen.insert(name);
+                    rows.push(name);
+                    assert_eq!(scene.state(id)?.position, [320, 100 + 21 * rows.len() as i32],
+                               "{path} {job} {name}");
+                }
+                assert!(!rows.is_empty(), "{path} {job}");
+                menus.insert(index);
+                println!("{index}\t{path}\t{job}\t{agit:?}\t{}", rows.join(" "));
+            }
+        }
+    }
+    assert_eq!(menus.len(), 51, "{menus:?}");
+    assert_eq!(seen.len(), calls.len(), "{seen:?}");
     Ok(())
 }

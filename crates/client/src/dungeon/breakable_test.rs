@@ -797,7 +797,7 @@ fn breakable_fairy() -> Result<()> {
             .current_frame()
             .map(|f| &f.damage_boxes)
     );
-    assert!(o.absorb_fairy(now)?.is_none());
+    assert!(o.claim_fairy(dnf_game::action::Kind::Character(0), &active.effects, now)?.is_none());
     assert!(
         active
             .player
@@ -1820,6 +1820,7 @@ fn vilmark_room_views() -> Result<()> {
     let mut canvas = Canvas::new(640, 480)?;
     let mut without = Canvas::new(640, 480)?;
     for (id, delay, index, scale) in [
+        (5202, 0, 50070, 1.),
         (5202, 2000, 5006, 1.),
         (5203, 6000, 16, 0.4),
         (5206, 0, 17, 1.55),
@@ -1843,6 +1844,13 @@ fn vilmark_room_views() -> Result<()> {
         load_object_room(&mut scene, &active, &mut assets, &maps, id)?;
         scene.combat =
             combat::RoomCombat::load(&mut assets, &maps, scene.entry.loading_room()?, false, 0)?;
+        for image in [
+            "common/commoneffect/enchant", "monster/lugaru/equipment/heart_mask_1",
+            "monster/lugaru/equipment/heart_mask_2", "monster/lugaru/equipment/heart_glow_eyes",
+            "monster/tau/firebreath", "monster/tau/metacowmagiccircle", "monster/tau/shield",
+        ] {
+            assert!(assets.sprite_count(&format!("sprite/{image}.img"))? > 0, "{image}");
+        }
         scene
             .combat
             .battle
@@ -1889,6 +1897,101 @@ fn vilmark_room_views() -> Result<()> {
                 }
                 view.render(&mut assets, &mut font, &mut without)?;
                 assert!(canvas.pixels != without.pixels);
+                if matches!(index, 5006 | 50070) {
+                    // 保留正常外观，单独移除 AD8760 重绘，检查普通脉动、上校残影和共同的预警。
+                    assert!(active.player.runtime.teleport(&scene.world.collision_map, [x, y, 0]));
+                    // 三只伊凡会同时命中测试角色。保留受击反应，避免角色先死亡而丢失目标。
+                    active.player.runtime.attributes.set_base("[hp max]", 1_000_000)?;
+                    active.player.runtime.assign_hp(1_000_000, true);
+                    // 在 50B6DC 的入场攻击保护期内完成两次条件采样，避免选招打断状态零。
+                    let half = now + 1200;
+                    let alone = now + 2600;
+                    let mut warned = false;
+                    let mut chased = false;
+                    for t in (now..now+16000).step_by(20) {
+                        // 满血接敌需保持常态。降到半血后让 51CF90 自行更新两列。
+                        if t == half {
+                            let m = scene.combat.battle.monsters.iter_mut()
+                                .find(|m| m.identity() == [owner, uid]).unwrap();
+                            assert_eq!(m.hp, m.max_hp());
+                            m.hp = m.max_hp() / 2;
+                        }
+                        if index == 5006 && t == alone {
+                            // 同轮生成的伊凡和进入视野的上校都算同伴。逐个结算后再观察落单分支。
+                            let group = &mut scene.combat.battle.monsters;
+                            let current = group.iter().find(|m| m.identity() == [owner,uid]).unwrap();
+                            assert!(matches!(current.ai_condition(), Some([0, 1 | 2])),
+                                "{:?} {:?}",current.state,current.ai_condition());
+                            for ally in group.iter_mut().filter(|m| m.identity() != [owner,uid]) {
+                                ally.confirm_death()?;
+                            }
+                        }
+                        if t > now {
+                            scene.combat.battle.update(&mut active.player, &scene.world.collision_map, t, &[])?;
+                        }
+                        let m = scene.combat.battle.monsters.iter()
+                            .find(|m| m.identity() == [owner, uid]).unwrap();
+                        if t < half || index == 5006 && t < alone {
+                            assert!(m.frenzy_color().is_none());
+                            assert!(m.ivan_overlay(true).is_none_or(|(_, rgba)| rgba[3] < 150));
+                        }
+                        let front = index == 5006 || t != now;
+                        let Some((_, color)) = m.ivan_overlay(front) else { continue };
+                        let tint = m.frenzy_color();
+                        if t != now && (color[3] != 150 || warned && tint.is_none()) { continue; }
+                        let [mx,my,_] = m.position();
+                        let layer = m.body_layer();
+                        scene.world.follow_world([mx, my]);
+                        let mut view = scene.scene(&mut assets, &mut font, &active)?;
+                        view.render(&mut assets, &mut font, &mut canvas)?;
+                        let c = view.find(&format!("mob-{owner}-{uid}-{layer}"))?;
+                        assert_eq!(view.states[c.index()].animation_overlay, tint.map(|rgba|(2,rgba)));
+                        for i in 0..n {
+                            let overlay = view.find(&format!("mob-ivan-{owner}-{uid}-{front}-{i}"))?;
+                            assert_eq!(view.states[overlay.index()].animation_color,Some(color));
+                            view.set_alpha(overlay,0)?;
+                        }
+                        view.render(&mut assets, &mut font, &mut without)?;
+                        assert!(canvas.pixels != without.pixels, "伊凡整身预警 {t}");
+                        if tint.is_some() {
+                            view.states[c.index()].animation_overlay = None;
+                            view.render(&mut assets, &mut font, &mut canvas)?;
+                            assert!(canvas.pixels != without.pixels, "伊凡主体预警 {t}");
+                            chased = true;
+                            break;
+                        }
+                        warned |= color[3] == 150;
+                    }
+                    assert!(warned && chased, "MOB {index} 预警 {warned} 追击 {chased} {:?} {:?}",
+                        active.player.runtime.position(),scene.combat.battle.monsters.iter().map(|m|
+                            (m.identity(),m.position(),m.hp,m.ai_condition())).collect::<Vec<_>>());
+                }
+                if scale != 1. {
+                    // 把同一体型预乘到原 ANI 帧，逐像素对比实例缩放的主体、装备与霸体。
+                    for right in [true, false] {
+                        let m = scene.combat.battle.monsters.iter_mut()
+                            .find(|m| m.info.monster_index == index).unwrap();
+                        m.right = right;
+                        m.armor = Some(dnf_game::character::action_effects::ArmorFrame {
+                            scale_delta: 0., color: [255, 0, 0], hit_offset: None,
+                        });
+                        let mut view = scene.scene(&mut assets, &mut font, &active)?;
+                        view.render(&mut assets, &mut font, &mut canvas)?;
+                        for i in 0..n {
+                            let c = view.find(&format!("mob-{owner}-{uid}-{i}"))?;
+                            let player = view.players[c.index()].as_mut().unwrap();
+                            for frame in &mut std::sync::Arc::make_mut(&mut player.clip).frames {
+                                frame.scale = frame.scale.map(|axis| axis * player.visual_scale);
+                            }
+                            player.visual_scale = 1.;
+                        }
+                        view.render(&mut assets, &mut font, &mut without)?;
+                        assert!(canvas.pixels == without.pixels, "MOB {index} right={right}");
+                        view.actor_effects.clear();
+                        view.render(&mut assets, &mut font, &mut without)?;
+                        assert!(canvas.pixels != without.pixels, "MOB {index} missing armor");
+                    }
+                }
                 body = true;
             } else if !spell && let Some(c) = circle {
                 assert_eq!(c.layers.len(), 3);
@@ -2097,5 +2200,247 @@ fn underfoot_skeleton_pile_contact() -> Result<()> {
         .scene(&mut assets, &mut font, &active)?
         .render(&mut assets, &mut font, &mut base)?;
     assert!(canvas.pixels != base.pixels, "missing SkullSub pixels");
+    Ok(())
+}
+
+/// 51D914 由队员拾取房主所属的精灵，覆盖怪物和玩家物件表，重复 13 不得再次授奖。
+#[test]
+fn breakable_fairy_party() -> Result<()> {
+    use super::equipment::tests::{party_room, transfer};
+    use dnf_game::{character::active_status::ActiveStatus, passive_object::ObjectDefinition};
+    use dnf_protocol::peer::{DESTROY_OBJECT, HIT, HitPacket, ObjectMessage, passive_network};
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    for (monster, index, group) in [(true, 2510, true), (false, 2500, false)] {
+        let (mut host, mut local) = party_room(&mut assets, 9, 0)?;
+        let (mut peer, mut other) = party_room(&mut assets, 10, 0)?;
+        let now = other.player.runtime.resources.now_ms;
+        let pos = other.player.runtime.position();
+        let id = [passive_network(0), 77];
+        let definition = std::sync::Arc::new(ObjectDefinition::load(&assets.pvf, index)?);
+        for (scene, remote) in [(&mut host, false), (&mut peer, true)] {
+            let world = if monster {
+                &mut scene.combat.battle.monsters[0].objects
+            } else if remote {
+                &mut scene.others[0].active.player.objects
+            } else {
+                &mut local.player.objects
+            };
+            world.install_map_control([].into(), remote);
+            world.create_stationary(definition.clone(), pos, true, 0, now, (id[0], Some(id[1])))?;
+            scene.outgoing.clear();
+        }
+        peer.attack_members(&mut other, &assets.pvf)?;
+        assert!(other.player.runtime.has_active_status(ActiveStatus::Bless));
+        let packets = transfer(1, std::mem::take(&mut peer.outgoing))?;
+        assert!(!packets.iter().any(|m| m.opcode == DESTROY_OBJECT));
+        let msg = packets
+            .iter()
+            .find(|m| m.opcode == HIT)
+            .context("missing fairy contact")?;
+        let mut p = HitPacket::decode_body(&msg.body)?;
+        assert_eq!(p.attacker, id);
+        assert_eq!(Some(p.target), other.player.runtime.network_identity);
+        let mut forged = p.clone();
+        forged.target = local.player.runtime.network_identity.unwrap();
+        assert!(!host.receive(
+            10,
+            ObjectMessage::Hit(forged).message()?,
+            &mut local,
+            &assets.pvf
+        )?);
+        assert!(!local.player.runtime.has_active_status(ActiveStatus::Bless));
+        // 944736 不因 STUCK 略过精灵回调。
+        p.stuck = true;
+        assert!(host.receive(
+            10,
+            ObjectMessage::Hit(p).message()?,
+            &mut local,
+            &assets.pvf
+        )?);
+        assert!(
+            host.others[0]
+                .active
+                .player
+                .runtime
+                .has_active_status(ActiveStatus::Bless)
+        );
+        assert_eq!(
+            local.player.runtime.has_active_status(ActiveStatus::Bless),
+            group
+        );
+        assert!(!host.receive(10, msg.clone(), &mut local, &assets.pvf)?);
+        let source = if monster {
+            &mut host.combat.battle.monsters[0].objects
+        } else {
+            &mut local.player.objects
+        };
+        assert_eq!(
+            source
+                .take_messages()
+                .iter()
+                .filter(|m| m.opcode == DESTROY_OBJECT)
+                .count(),
+            1
+        );
+        peer.attack_members(&mut other, &assets.pvf)?;
+        assert!(!peer.outgoing.iter().any(|m| m.opcode == HIT));
+    }
+    Ok(())
+}
+
+/// 将同一张图仅撤去 cover 层再绘制，验证透明度和世界坐标实际到达最终像素。
+fn chandelier_frame(
+    room: &DungeonScene,
+    active: &ActiveCharacter,
+    assets: &mut Assets,
+    font: &mut Font,
+    map: u16,
+    stage: &str,
+    alpha: u8,
+) -> Result<()> {
+    let mut view = room.scene(assets, font, active)?;
+    let lamps = room
+        .world
+        .traps
+        .as_ref()
+        .unwrap()
+        .world
+        .instances
+        .iter()
+        .filter_map(|o| o.map_cover().map(|(cover, a)| (o, cover, a)));
+    let mut ids = vec![];
+    for (o, cover, actual) in lamps {
+        assert_eq!(actual, alpha, "MAP {map} {stage}");
+        let expected = room.world.screen_position(o.position(), Layer::Cover);
+        let id = view.map_animations.iter().flatten().copied().find(|&c| {
+            matches!(view.parameters(c), Ok(dnf_pvf::ui::Parameters::Animation { path }) if path == &cover.path)
+                && view.state(c).unwrap().position == expected
+        }).context("missing cover at parent position")?;
+        assert_eq!(view.state(id)?.animation_alpha, Some(alpha));
+        ids.push(id);
+    }
+    assert_eq!(ids.len(), if map == 2203 { 6 } else { 7 });
+    let mut with = Canvas::new(640, 480)?;
+    view.render(assets, font, &mut with)?;
+    if let Some(dir) = std::env::var_os("DNF_CHANDELIER_FRAMES") {
+        let path = std::path::PathBuf::from(dir).join(format!("{map}-{stage}.png"));
+        if path.exists() {
+            std::fs::remove_file(&path)?;
+        }
+        with.save(&path)?;
+    }
+    for id in ids {
+        view.set_alpha(id, 0)?;
+    }
+    let mut without = Canvas::new(640, 480)?;
+    view.render(assets, font, &mut without)?;
+    let changed = with
+        .pixels
+        .iter()
+        .zip(&without.pixels)
+        .filter(|(a, b)| a != b)
+        .count();
+    assert_eq!(changed > 0, alpha > 0, "MAP {map} {stage}");
+    Ok(())
+}
+
+/// 黑暗玄廊和城主宫殿使用同一开关。三次实际命中放下灯，十次再升起，换房重读高度。
+#[test]
+fn chandelier_room_switch() -> Result<()> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    let (mut scene, mut active) =
+        super::benchmark_room::setup_monsters(&mut assets, 0, 1, (3, 14))?;
+    let maps = MapCatalog::load(&assets.pvf)?;
+    let mut font = Font::new(assets.font()?)?;
+    for (map, initial) in [(2203, 170), (2402, 96)] {
+        load_object_room(&mut scene, &active, &mut assets, &maps, map)?;
+        scene
+            .world
+            .advance_traps(&assets.pvf, 0, [].into(), false, None)?;
+        let world = &mut scene.world.traps.as_mut().unwrap().world;
+        let i = world
+            .instances
+            .iter()
+            .position(|o| o.definition.index == 889)
+            .unwrap();
+        let [x, y, _] = world.instances[i].position();
+        let id = world.instances[i].local_identity();
+        let left = world.instances[i].animation_path().to_owned();
+        scene.combat.battle.sync_chandeliers(world, 0)?;
+        scene.world.follow_world([x, y]);
+        super::meteor_test::place_attack(&assets, &mut active, [x, y])?;
+        chandelier_frame(
+            &scene,
+            &active,
+            &mut assets,
+            &mut font,
+            map,
+            "start",
+            initial,
+        )?;
+        let mut now = 0;
+        for (count, stage, expected) in [(3, "down", 0), (10, "up", 170)] {
+            let world = &mut scene.world.traps.as_mut().unwrap().world;
+            let before = world.instances[i].animation_path().to_owned();
+            for n in 1..=count {
+                super::meteor_test::place_attack(&assets, &mut active, [x, y])?;
+                let mut hits = vec![];
+                scene
+                    .combat
+                    .battle
+                    .attack_map_objects(&mut active.player, world, &mut hits)?;
+                assert!(hits.iter().any(|h| h.target == id), "MAP {map} {stage} {n}");
+                assert_eq!(world.instances[i].animation_path() != before, n == count);
+                scene.combat.battle.sync_chandeliers(world, now)?;
+            }
+            assert_eq!(world.instances[i].animation_path() == left, expected == 170);
+            for step in 1..=35 {
+                now += 20;
+                scene.world.advance_traps(
+                    &assets.pvf,
+                    now,
+                    [].into(),
+                    false,
+                    Some((0, &mut active.player.objects)),
+                )?;
+                if step == 20 {
+                    // 升降途中取公共物理轴的整数高度，逐盏检查原始透明度和实际画面。
+                    let z = scene
+                        .world
+                        .traps
+                        .as_ref()
+                        .unwrap()
+                        .world
+                        .instances
+                        .iter()
+                        .find(|o| o.map_cover().is_some())
+                        .unwrap()
+                        .position()[2];
+                    let alpha = ((z - 150) * 255 / 450) as u8;
+                    assert!(alpha > 0 && alpha < if expected == 0 { initial } else { expected });
+                    chandelier_frame(
+                        &scene,
+                        &active,
+                        &mut assets,
+                        &mut font,
+                        map,
+                        &format!("{stage}-moving"),
+                        alpha,
+                    )?;
+                }
+            }
+            chandelier_frame(
+                &scene,
+                &active,
+                &mut assets,
+                &mut font,
+                map,
+                stage,
+                expected,
+            )?;
+        }
+    }
     Ok(())
 }

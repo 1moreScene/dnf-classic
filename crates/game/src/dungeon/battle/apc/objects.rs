@@ -29,8 +29,8 @@ impl Battle {
     fn register_apc_object_actions(&mut self)->Result<()> {
         for a in &mut self.apcs {
             let Some(controller)=a.master else {continue};
-            for (me,definition) in a.player.objects.last_sources.drain(..) {
-                if let Some(source)=super::super::last_action::Source::load(controller,me,&definition)?
+            for (me,definition,action) in a.player.objects.last_sources.drain(..) {
+                if let Some(source)=super::super::last_action::Source::from_program(controller,me,definition.program_at(action))?
                     && !self.summons.delivered_actions.contains(&me.network.context("missing last-action identity")?) {
                     self.summons.last_sources.insert(me.network.unwrap(),source);
                 }

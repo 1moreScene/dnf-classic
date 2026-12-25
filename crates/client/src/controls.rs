@@ -966,12 +966,7 @@ impl Scene {
                     let mut frame = self.players[index]
                         .as_ref()
                         .expect("animation created")
-                        .visual();
-                    let scale = self.players[index]
-                        .as_ref()
-                        .expect("animation created")
-                        .visual_scale;
-                    frame.scale = frame.scale.map(|value| value * scale);
+                        .scaled_visual();
                     if self.mirrored_animations.contains(&index) {
                         // 朝向镜像绕 ANI 锚点反射；IMG flip 绕整张画布翻转，会把角色移到屏幕外。
                         frame.scale[0] = -frame.scale[0];

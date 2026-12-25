@@ -291,7 +291,6 @@ impl PassiveObject {
             ChandelierSwitch => {
                 let threshold = self.definition.document.int_data[2];
                 if hp <= threshold {
-                    self.hp = Some(max);
                     self.toggle_chandelier(now)?;
                 }
             }

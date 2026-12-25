@@ -3,12 +3,38 @@ use super::*;
 use crate::action::{Candidate, Command, Key, Kind, Program, Subject};
 use dnf_protocol::peer::BehaviorPacket;
 
-/// 频道没有 ACT 帧和变量，只检查本房原脚本能否声明该目标的销毁，不伪造实时触发结果。
+/// 频道检查本房实际来源的原生销毁入口或 ACT 声明，不伪造控制端的逐帧触发结果。
 pub fn declared_destruction(
     pvf: &Archive,
     sources: &[MapMonster],
     target: &MapMonster,
 ) -> Result<bool> {
+    // 848E6C → 50B870 不依赖 ACT。只允许仍在场的同一地图对象自毁，不能代替其他目标。
+    if !target.is_apc() && native_rtti::krazy_ivan(target.monster_index) && sources.contains(target) {
+        return Ok(true);
+    }
+    destruction_sources(pvf, sources, target, false)
+}
+
+/// 已经结算的来源只能通过注销时仍可运行的独立处理动作指定另一只怪物。
+pub fn declared_removal_destruction(
+    pvf: &Archive,
+    retired: &[MapMonster],
+    target: &MapMonster,
+) -> Result<bool> {
+    destruction_sources(pvf, retired, target, true)
+}
+
+/// 42 可能先结算来源再结算受体。静态筛选仍须包含受体和原始模板编号。
+fn destruction_sources(
+    pvf: &Archive,
+    sources: &[MapMonster],
+    target: &MapMonster,
+    removed: bool,
+) -> Result<bool> {
+    if sources.is_empty() {
+        return Ok(false);
+    }
     let paths = Doc::paths(pvf)?;
     let candidate = |m: &MapMonster| Candidate {
         key: Key::Monster([MONSTER as u16, m.monster_unique_id]),
@@ -30,6 +56,7 @@ pub fn declared_destruction(
     };
     let scene = sources
         .iter()
+        .chain(removed.then_some(target))
         .filter(|m| !m.is_apc())
         .map(candidate)
         .collect::<Vec<_>>();
@@ -39,6 +66,16 @@ pub fn declared_destruction(
         if !cache.contains_key(&source.monster_index) {
             let (owner, doc) = Doc::load(pvf, &paths, source.monster_index)?;
             let proc_path = doc.resource(&owner, "[proc action]", 0)?;
+            if removed {
+                let Some(path) = proc_path else { continue };
+                let program = Program::compile_for_proc(&crate::action::playback_document(
+                    &pvf.read(&path)?,
+                )?)?;
+                if program.permits_removal_destruction(candidate(source), &scene, target) {
+                    return Ok(true);
+                }
+                continue;
+            }
             let mut pending = doc
                 .0
                 .iter()
@@ -147,7 +184,13 @@ impl Battle {
         let Some(slot) = source.data.attack_slot(p.action[1].into()) else {
             return Ok(false);
         };
-        let Some(program) = source.data.skills[slot].motion.movement.as_deref() else {
+        // 换动作文件之后 33h 的攻击原槽不变，实际行为取当前实例绑定的 ACT。
+        let motion = if source.state == State::Attack(slot) {
+            source.attack_body()
+        } else {
+            &source.data.skills[slot].motion
+        };
+        let Some(program) = motion.movement.as_deref() else {
             return Ok(false);
         };
         let Some(keys) = p
@@ -164,11 +207,16 @@ impl Battle {
             objects: &scene,
             master: me.master,
             frame: -1,
-            hit: None,
+            hit: keys.first().copied().filter(|key| {
+                matches!(key, Key::Monster(id) if source.state == State::Attack(slot)
+                    && source.act_movement.as_ref().is_some_and(|m| m.confirmed_hits.contains(id)))
+            }),
             attacker: None,
             removed: None,
         };
-        if !program.destroys(p.behavior.into())
+        let creates = program.monster_target_creations(p.trigger.into(), p.behavior.into());
+        let destroys = program.destroys(p.behavior.into());
+        if (!destroys && creates.is_empty())
             || !crate::action::State::new(program, 0).accepts_targets(
                 program,
                 p.trigger.into(),
@@ -190,6 +238,27 @@ impl Battle {
             .position(|m| m.identity() == p.source)
             .unwrap();
         let mut accepted = false;
+        // 每条创建指令对每个筛选出的怪物各执行一次，不能把第一只的 15h 当成整组已经交付。
+        if !creates.is_empty()
+            && source.state == State::Attack(slot)
+            && source.changed_motion.is_none()
+        {
+            let offset = source.data.skills[slot].throws.len();
+            let m = &mut self.monsters[source_index];
+            if let Some(exec) = &mut m.act_movement
+                && exec.behaviors_received.insert((p.trigger, p.behavior))
+            {
+                for index in creates {
+                    m.thrown[offset + index] = true;
+                    exec.received_creations
+                        .extend(targets.iter().map(|&target| (index, me, target)));
+                }
+                accepted = true;
+            }
+        }
+        if !destroys {
+            return Ok(accepted);
+        }
         for target in targets {
             let m = self
                 .monsters

@@ -29,6 +29,8 @@ pub(crate) struct Combat {
     /// PartyDungeonRun.LastLootSlot 在房间之间保持，只在物品分配提交后推进。
     last_loot_slot: usize,
     alive: BTreeMap<u16, MapMonster>,
+    /// 同房已结算的来源仍能在注销时触发其他对象的死亡。只记录实际收到并结算的行。
+    retired: Vec<MapMonster>,
     /// DungeonWorldState 按房间保留当前仍未击杀的条件怪物，不能在相邻房间接收其死亡。
     dormant: BTreeMap<[u8; 2], BTreeMap<u16, MapMonster>>,
     bosses: BTreeMap<u16, bool>,
@@ -138,6 +140,15 @@ impl Combat {
     /// 地图行由 495634 的初始房主控制，已确认的 06 委派优先。
     fn controls(&self, uid: u16, actor: u16, host: u16) -> bool {
         self.masters.get(&uid).copied().unwrap_or(host) == actor
+    }
+
+    /// 核查 7DFC10 逃跑、848E6C 原生自毁和 ACT 声明。AE5B70 允许来源的 42 先于受体到达。
+    fn scripted_death(&self, pvf: &dnf_pvf::Archive, uid: u16) -> Result<bool> {
+        use dnf_game::dungeon::battle::{captain_defeated, declared_destruction, declared_removal_destruction};
+        let Some(target) = self.alive.get(&uid) else { return Ok(false) };
+        Ok(captain_defeated(target, &self.retired, self.alive.values())
+            || declared_destruction(pvf, &self.alive.values().cloned().collect::<Vec<_>>(), target)?
+            || declared_removal_destruction(pvf, &self.retired, target)?)
     }
 
     /// DungeonLoader.BuildBossHuntPlan 在本次挑战中只分配一次，所有候选地图都要有目标行。
@@ -266,6 +277,7 @@ impl Combat {
                 .filter(|m| m.is_apc())
                 .map(|m| (m.monster_unique_id, m.monster_index)),
         );
+        self.retired.clear();
         self.alive = monsters
             .iter()
             .filter(|m| maps.maps[&map].map.dungeon.hostile_row(m.list_index,m.is_apc()))
@@ -331,6 +343,7 @@ impl Combat {
     /// 门校验通过后只剩条件怪物。交换两个房间的存活表，已经击杀的 UID 不再恢复。
     fn switch_cleared_room(&mut self, from:[u8;2], to:[u8;2]) {
         debug_assert!(!self.has_required_monsters());
+        self.retired.clear();
         let restored = self.dormant.remove(&to).unwrap_or_default();
         let left = std::mem::replace(&mut self.alive, restored);
         if !left.is_empty() {
@@ -1099,12 +1112,9 @@ impl Session {
                                 && matches!(&room.start.info, MapInfo::Create(data) | MapInfo::Recreate(data)
                                     if data.monsters.iter().any(|m| !m.is_apc() && m.monster_unique_id == id))
                         });
-                    // AECE83 → 50B9CF 的脚本销毁可能没有攻击者。仍须是本房原 ACT 声明的对象域。
-                    let scripted = if cmd.killer == u16::MAX && state.controls(cmd.uid, actor, host) {
-                        state.alive.get(&cmd.uid).map(|target| dnf_game::dungeon::battle::declared_destruction(
-                            pvf, &state.alive.values().cloned().collect::<Vec<_>>(), target,
-                        )).transpose()?.unwrap_or(false)
-                    } else { false };
+                    // AECE83 → 50B9CF 的脚本销毁可能没有攻击者。仍须核对本房原生自毁入口或 ACT 的对象域。
+                    let scripted = cmd.killer == u16::MAX && state.controls(cmd.uid, actor, host)
+                        && state.scripted_death(pvf, cmd.uid)?;
                     if !state.controls(cmd.uid, actor, host)
                         || !room_members.contains(&Some(actor))
                         || !(friendly || room_members.contains(&Some(cmd.killer))
@@ -1451,6 +1461,7 @@ impl Session {
                     .alive
                     .remove(&died.uid)
                     .context("missing live monster")?;
+                state.retired.push(monster.clone());
                 if monster.prefix != 0
                     && let Some(plan) = &mut state.hell
                 {

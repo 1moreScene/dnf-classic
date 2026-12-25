@@ -39,6 +39,18 @@ pub(super) fn packet(source: Identity, s: &SpawnSummon) -> Result<SummonPacket> 
 }
 
 impl Source {
+    /// 15 登记时固定物件本身的身份和受控席位。含销毁的基础动作可能在同帧发出 16 和 17。
+    pub(super) fn register_child(registry: &mut summon::Registry, controller:u16, world:&ObjectWorld) -> Result<()> {
+        if let Some(o) = world.instances.last()
+            && let Some(program) = o.definition.basic_program()
+            && program.declarations().any(|c| matches!(c, Command::Destroy))
+            && let Some(source) = Self::from_program(controller, o.candidate(), Some(program))?
+        {
+            registry.last_sources.insert(source.packet.source, source);
+        }
+        Ok(())
+    }
+
     /// 4FAB70 的原生 OBJ 直接召唤没有 ACT；静态字段沿原类声明，位置由发包时的物件提供。
     pub(super) fn native(controller: u16, packet: SummonPacket) -> Self {
         Self { controller, parent:None,packet, waiting_for_behavior: false, native_position: true,fixed_position_axes:[false;3] }
@@ -59,7 +71,7 @@ impl Source {
     }
 
     /// 末动作和地图机关的当前 ACT 都从原始声明核对无召唤阵的固定怪物。
-    fn from_program(
+    pub(super) fn from_program(
         controller: u16,
         me: Candidate,
         program: Option<&crate::action::Program>,
@@ -323,7 +335,32 @@ impl Battle {
         for i in 0..self.monsters.len() {
             let (before, rest) = self.monsters.split_at_mut(i);
             let (m, after) = rest.split_first_mut().unwrap();
+            // AEBA74 的创建者可为仍在运行的被动对象。它的静止子对象沿用 4FA3A0，
+            // 但不能套用末动作 21h 的身份，也不能等父怪物死亡才处理。
+            let network = passive_network(seat as u8);
+            if !m.objects.outputs.is_empty() {
+                let children: Vec<_> = m.objects.outputs.extract_if(.., |(_, _, _, cmd)| {
+                    matches!(cmd, Command::Create(c) if c.parent.is_some_and(|id|id[0]==network)
+                        && c.controller.is_some_and(|id|id[0]==network) && c.particle.is_empty() && c.warning.is_none())
+                }).collect();
+                for (_, _, _, cmd) in children {
+                    let Command::Create(c) = cmd else { unreachable!() };
+                    m.objects.reserved_summons.extend(player.objects.summon_ids.iter().copied());
+                    let uid = m.objects.send_child(c.parent.unwrap(), network,
+                        crate::passive_object::ObjectSpawn {
+                            definition: ObjectDefinition::load(pvf,c.index)?.into(), level:c.level, master:c.master,
+                        },c.position,c.direction.context("missing child direction")?,now)? as u16;
+                    let id = [network,uid];
+                    player.objects.summon_ids.insert(uid);
+                    m.objects.published.insert(id);
+                    self.summons.shots.insert(id);
+                }
+            }
             if m.data.last_action.is_none() || m.death.is_none() {
+                // 怪物的普通攻击也能创建拥有独立召唤行为的物件，不依赖怪物自身死亡。
+                if !m.objects.directed.is_empty() {
+                    self.summons.take_last_requests(&mut m.objects, local, &mut requests)?;
+                }
                 continue;
             }
             // 命中可能发生在该怪物的物件更新之后。只补本次入场与第零帧，不重复推进物理。
@@ -465,7 +502,7 @@ impl Battle {
     pub(super) fn register_map_custom(&mut self, world: &ObjectWorld, id: Identity) -> Result<()> {
         if !self.summons.delivered_actions.contains(&id)
             && !self.summons.last_sources.contains_key(&id)
-            && let Some(o) = world.instances.iter().find(|o| o.peer_id == Some(id) && !o.dead)
+            && let Some(o) = world.instances.iter().find(|o| o.peer_id == Some(id))
             && let Some(program) = o.custom_program()
             && program.declarations().any(|cmd| matches!(cmd, Command::Destroy))
             && let Some(source) = Source::from_program(
@@ -479,8 +516,8 @@ impl Battle {
 
     /// 远端可能先收到 16，保留原地图物件的末动作声明直至该次交付。
     pub(super) fn register_map_actions(&mut self, world: &mut ObjectWorld) -> Result<()> {
-        for (me, def) in world.last_sources.drain(..) {
-            if let Some(source) = Source::load(self.host_actor(), me, &def)?
+        for (me, def, action) in world.last_sources.drain(..) {
+            if let Some(source) = Source::from_program(self.host_actor(), me, def.program_at(action))?
                 && !self
                     .summons
                     .delivered_actions

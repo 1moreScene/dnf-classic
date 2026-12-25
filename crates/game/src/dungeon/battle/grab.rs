@@ -25,7 +25,7 @@ impl ColumnHit {
 impl Monster {
     /// 7A6FB0 → 4F91C0 在没有传入攻击信息时检查当前受击框与受击类别。
     fn has_damage_box(&self) -> bool {
-        !self.resurrection_protected && self.animation.current_frame().is_some_and(|f| {
+        !self.damage_protected() && self.animation.current_frame().is_some_and(|f| {
             !f.damage_boxes.is_empty() && f.damage_type != Some(2)
         })
     }

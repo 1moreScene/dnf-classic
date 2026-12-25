@@ -27,7 +27,7 @@ mod native_extent_tests {
     /// 将原 CPU 夹具的帧框逐项装入正式动画结构，不由被测最大值反推期待数据。
     fn clip(frames:&serde_json::Value)->AnimationClip {
         AnimationClip {looping:false,frames:frames.as_array().unwrap().iter().map(|boxes|AnimationFrame {
-            delay_ms:10,loop_target:None,loop_repetitions:0,flag:None,shadow:None,sound:None,damage_type:None,
+            image_rate_x:None,delay_ms:10,loop_target:None,loop_repetitions:0,flag:None,shadow:None,sound:None,damage_type:None,
             attack_boxes:boxes.as_array().unwrap().iter().map(|bounds|std::array::from_fn(|i|bounds[i].as_i64().unwrap() as i32)).collect(),
             damage_boxes:Vec::new(),
         }).collect()}

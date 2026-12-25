@@ -1086,3 +1086,57 @@ fn hell_party_rewards() -> Result<()> {
     assert_eq!(expected, (1..=next).collect::<Vec<_>>());
     Ok(())
 }
+
+/// 42 无角色归属时，仅认可本房已结算的队长或确实指向受体的 ACT。
+#[test]
+fn screaming_cave_deaths() -> Result<()> {
+    let pvf = archive()?;
+    let maps = MapCatalog::load(&pvf)?;
+    let mut combat = Combat::default();
+    for (index, source, target) in [(6801, 6, 0), (6803, 0, 2)] {
+        combat.switch_cleared_room([0, 0], [1, 0]);
+        for row in [source, target] {
+            let placement = maps.maps[&index].map.dungeon.placement(row).unwrap();
+            combat.alive.insert(u16::from(row), MapMonster {
+                prefix: 0, list_index: row, monster_unique_id: row.into(),
+                monster_index: placement.index.try_into()?, monster_level: 56,
+                monster_type: 0, is_box_monster: 0, box_index: 0,
+            });
+        }
+        let target = u16::from(target);
+        assert_eq!(combat.scripted_death(&pvf, target)?, index == 6803);
+        combat.retired.push(combat.alive.remove(&source.into()).unwrap());
+        assert!(combat.scripted_death(&pvf, target)?);
+        combat.retired.clear();
+        assert!(!combat.scripted_death(&pvf, target)?);
+        combat.alive.clear();
+    }
+    Ok(())
+}
+
+/// 5202 唯一的地图敌人无归属自爆后必须能走 42 → 38。普通怪物和旧 UID 不能借用此入口。
+#[test]
+fn vilmark_ivan_death() -> Result<()> {
+    let pvf = archive()?;
+    let maps = MapCatalog::load(&pvf)?;
+    let mut state = Combat::default();
+    let uid = 10000;
+    let placement = maps.maps[&5202].map.dungeon.placement(0).unwrap();
+    let mut m = MapMonster {
+        prefix: 0, list_index: 0, monster_unique_id: uid,
+        monster_index: placement.index.try_into()?, monster_level: 52,
+        monster_type: 0, is_box_monster: 0, box_index: 0,
+    };
+    assert_eq!(m.monster_index, 50070);
+    state.alive.insert(uid, m.clone());
+    assert!(state.has_required_monsters());
+    assert!(state.scripted_death(&pvf, uid)?, "上校自爆的无击杀者上报被拒绝");
+    assert!(!state.scripted_death(&pvf, uid + 1)?);
+    state.retired.push(state.alive.remove(&uid).unwrap());
+    assert!(!state.has_required_monsters());
+    assert!(!state.scripted_death(&pvf, uid)?);
+    m.monster_index = 5005;
+    state.alive.insert(uid, m);
+    assert!(!state.scripted_death(&pvf, uid)?);
+    Ok(())
+}

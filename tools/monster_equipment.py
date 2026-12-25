@@ -15,7 +15,7 @@ CLIENT = ROOT / 'dnf-client'
 DIRECT = {
     0x847F90, 0x84DAA0, 0x852E40, 0x83DA60, 0x83EFF0, 0x83E6E0, 0x8422D0, 0x845F70,
     0x844A70, 0x83AAA0, 0x83D080, 0x7FC3C0, 0x808130, 0x7DE710, 0x82C740, 0x82C960,
-    0x82C7C0, 0x82C890, 0x7E4F00, 0x7DBC70, 0x85E140, 0x84AD00, 0x8585A0, 0x7D3520,
+    0x82C7C0, 0x82C890, 0x7E4F00, 0x7DBC70, 0x85E140, 0x84AD00, 0x8585A0, 0x85A7B0, 0x7D3520,
     0x860D60, 0x7D3D90, 0x84CDB0, 0x840A80, 0x7DB400, 0x7DB520, 0x7DB5C0, 0x7DB690,
 }
 INITIALIZERS = {
@@ -162,10 +162,40 @@ def dependencies(pvf, groups):
             slots[slot] = owner, data, variation
         for owner, data, variation in slots.values():
             motions(owner, data, variation)
+    # 85650B、85AC57、85ACA3 在运行中换装，不能覆盖构造时穿戴的同槽部件。
+    for name in ('bloodteeth', 'heart_50down', 'heart_glow_eyes'):
+        owner = f'equipment/monster/lugaru/{name}.equ'
+        for raw in re.findall(rb'`([^`]+\.ani)`', read(owner), re.I):
+            path = posixpath.join(posixpath.dirname(owner), raw.decode('ascii').lower())
+            if path in pvf.by_path:
+                images.update('sprite/' + i['text'].lower() for i in parse(read(path))['image_paths'] if i['text'])
+    # 85822D、844524、84486C 的独立动画和 844E56 的粒子对象。
+    paths = ['common/commoneffect/animation/enchant.ani',
+             'passiveobject/common/animation/earthquake.ani',
+             'monster/tau/metacowanimation/laserattackmagiccircle.ani',
+             'monster/tau/metacowanimation/tauunbreakableeffect.ani']
+    # 80D170、80D320 卸装时消费派生类持有的粒子。普通驱逐者已由暗黑城清单挂载。
+    for owner in ('monster/tau/particle/firebreath.ptl',
+                  'monster/soldier/particle/axeexpellerbrokenparts.ptl'):
+        for raw in re.findall(rb'`([^`]+\.ani)`', read(owner), re.I):
+            paths.append(posixpath.join(posixpath.dirname(owner), raw.decode('ascii').lower()))
+    for path in paths:
+        images.update('sprite/' + i['text'].lower() for i in parse(read(path))['image_paths'] if i['text'])
     for group in ('monsters', 'summons', 'monster-height'):
         report = json.loads((CLIENT / f'dungeon-{group}-resources.json').read_bytes())
         images.difference_update(report['image_candidates'])
     return images, scripts
+
+
+def vilmark_audio(refresh):
+    """只收集派生回调显式使用的原音效，循环组和一次性播放共用 audio.xml。"""
+    from audio_resources import build as build_audio
+    tags = set(('ROBOT_ALERT_LOOP ROBOT_CLICK_LOOP BLOODGARU_SLAYER AURA_DEFEND GOBLIN_SUICIDAL '
+                'FLAMETHROWER_LOOP TAU_RUSH_LOOP AURA_FURY STONE_LASER_FIRE '
+                'R_HYPER_TAU_ATK ROBOT_SUMMON_MONSTER BEFORE_THUNDER ROBOT_EX_02 '
+                'ROBOT_CLICK_EX').split())
+    build_audio(load_sources()['client'], CLIENT, False, breakables=tags,
+                breakable_group='vilmark', content_addressed=True, refresh_manifest=refresh)
 
 
 def build(refresh=False, generate=False):
@@ -180,6 +210,7 @@ def build(refresh=False, generate=False):
     images, scripts = dependencies(pvf, groups)
     collect_maps(load_sources()['client'], CLIENT, images, scripts, 'monster-equipment', refresh,
                  package_name='dungeon_monster_equipment_{sha256}')
+    vilmark_audio(refresh)
     print(dict(monsters=sum(map(len, groups.values())), images=len(images)))
 
 

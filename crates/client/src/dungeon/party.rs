@@ -708,6 +708,13 @@ impl DungeonScene {
                 }
                 return Ok(accepted);
             }
+            // 944736 先识别精灵的 +268。怪物创建的精灵也会被 has_object 命中。
+            if self.pvp.is_none() && p.target[0] == 0x111
+                && let Some(i) = self.others.iter().position(|m| m.active.actor_id == sender)
+                && let Some(result) = self.receive_fairy_hit(local, i, &p, pvf)?
+            {
+                return Ok(result);
+            }
             // 51D914 场地碰撞由受击召唤物的控制者发出，先于普通的攻击者归属分派。
             if self.combat.battle.has_object(p.target)
                 && let Some(i) = self.others.iter().position(|m| m.active.actor_id == sender)
@@ -1435,6 +1442,12 @@ impl DungeonScene {
                     // 由战斗层核对模板、原槽、位置和控制席，客户端不再维护另一份怪物编号表。
                     if self.combat.battle.receive_laser(sender, &p, self.world.collision_map(), now)? {
                         return Ok(true);
+                    }
+                    if p.identity[0]==passive_network(member.seat) && p.identity[1]!=u16::MAX
+                        && p.owner.is_some_and(|id|id[0]==p.identity[0]) && !self.combat.battle.has_object(p.identity) {
+                        for m in &mut self.combat.battle.monsters {
+                            if let Some(ok)=m.objects.receive_registered_child(pvf,&p,now)? {return Ok(ok);}
+                        }
                     }
                     if let Some(result)=self.combat.battle.receive_last_child(pvf,sender,&p,now)?{return Ok(result);}
                     if let Some(result)=self.combat.battle.receive_impact(sender,&p,now)?{return Ok(result);}

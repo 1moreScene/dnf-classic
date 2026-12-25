@@ -496,7 +496,7 @@ fn noirpera_get_up_original() -> Result<()> {
         m.right = true;
         m.switch(State::Damage, 0)?;
         m.switch(State::Sitting, 1)?;
-        assert!(m.pending_get_up);
+        assert!(m.pending_get_up.is_some());
         let seed = (0..10000).find(|seed| crate::random::SeededRandom {seed:*seed}.next_value() % 100 == random % 100).unwrap();
         p.runtime.damage.random.borrow_mut().seed = seed;
         let mut party = PartyFrame {
@@ -518,7 +518,7 @@ fn noirpera_get_up_original() -> Result<()> {
         }
         m.switch(State::Waiting, 2)?;
         m.switch(State::Sitting, 3)?;
-        assert!(!m.pending_get_up);
+        assert!(m.pending_get_up.is_none());
     }
     Ok(())
 }
@@ -547,7 +547,7 @@ fn noirpera_get_up_recovery() -> Result<()> {
         let m=&battle.monsters[0];
         if m.state==State::Sitting {
             assert_eq!(m.objects.instances.iter().filter(|o|o.definition.index==30022).count(),1);
-            assert!(!m.pending_get_up);
+            assert!(m.pending_get_up.is_none());
             recovered=true;
             break;
         }

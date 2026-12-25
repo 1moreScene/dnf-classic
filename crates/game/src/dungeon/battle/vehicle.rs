@@ -757,6 +757,21 @@ impl Battle {
         }) else {
             return Ok(false);
         };
+        // 7C9620 在待机倒计时结束时发布 40002，状态十七可先于对象到达。
+        if m.info.monster_index == 60011 && p.index == 40002 {
+            let [x, y, z] = p.position.map(i32::from);
+            if p.parameter != m.robot_explosion_level() || z != 0
+                || m.vilmark.as_ref().unwrap().received_explosion
+                || !m.accept_alarm_position(map, p.identity[1], [x, y])
+            {
+                return Ok(false);
+            }
+            m.install_stationary(p, m.data.attack_motion.stationary[&40002].clone(), now)?;
+            let v = m.vilmark.as_mut().unwrap();
+            v.explosion = Some((p.identity[1], [x, y]));
+            v.received_explosion = true;
+            return Ok(true);
+        }
         let State::Attack(i) = m.state else {
             return Ok(false);
         };

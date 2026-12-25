@@ -1,68 +1,299 @@
-//! 50F1C5 → +5F4：受伤转起身回调，500A60 与 86EAB0 共用 4FA3A0 创建链。
+//! 50F1C5 的 +5F4 和派生类 +238 各有创建点，资格取本实例的 +2268。
 use super::*;
 use crate::passive_object::ObjectDefinition;
-use dnf_protocol::peer::{StationaryObjectPacket, passive_network};
+use dnf_protocol::peer::{MonsterMessagePacket, StationaryObjectPacket};
 mod factory;
+mod jump;
 
-/// 原工厂先决定虚方法，再检查地图角色。其他覆盖方法不能按默认领主兼容。
-pub(super) fn definition(pvf: &Archive, index: u16, role: u8) -> Result<Option<Arc<ObjectDefinition>>> {
-    factory::enabled(index, role)
-        .then(|| ObjectDefinition::load(pvf, 30022).map(Arc::new))
-        .transpose()
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Route {
+    None,
+    Boss,
+    CosmoFiend,
+    Platany,
+    Knight,
+    MetaCow,
+    Captain,
+    Heart,
+    Hunter,
+    Alex,
+    Master,
+}
+
+pub(super) struct Definition {
+    route: Route,
+    wave: Option<Arc<ObjectDefinition>>,
+    landing: Option<Arc<ObjectDefinition>>,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Pending {
+    position: [i32; 3],
+    right: bool,
+    transition: Transition,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Transition {
+    Sit,
+    Stand,
+    Landing,
+}
+
+/// 81DD32、81DE69 的 +301D 开关，和落地虚表对应。
+pub(super) fn can_jump(index: u16) -> bool {
+    factory::route(index) == Route::Master || native_rtti::alex(index)
+}
+
+impl Route {
+    /// 81C290 归猎人族共用，+6F0 决定是否有落地物件。
+    fn hunter(self) -> bool {
+        matches!(self, Self::Hunter | Self::Alex | Self::Master)
+    }
+}
+
+/// 按原工厂预载可能创建的对象。未登记坐起动作的骑士仍有 4 → 0。
+pub(super) fn definition(pvf: &Archive, index: u16, role: u8) -> Result<Option<Definition>> {
+    let route = factory::route(index);
+    let boss = crate::combat::is_boss(role);
+    if route == Route::None || (!boss && matches!(route, Route::Boss | Route::Platany)) {
+        return Ok(None);
+    }
+    let load = |id| ObjectDefinition::load(pvf, id).map(Arc::new);
+    let wave = if route.hunter() {
+        boss.then(|| load(48001)).transpose()?
+    } else {
+        Some(load(30022)?)
+    };
+    let landing = match route {
+        Route::Alex => Some(load(30022)?),
+        Route::Master => Some(load(30064)?),
+        _ => None,
+    };
+    Ok(Some(Definition {
+        route,
+        wave,
+        landing,
+    }))
 }
 
 impl Monster {
-    /// 4A8E70 和角色门先于随机抽取；接收端只消费控制端的 15，不再掷一次概率。
+    /// 保存换态瞬间的地面坐标。后续咆哮、位移和控制权交接不能重新计算创建位置。
+    pub(super) fn queue_get_up(&mut self, old: State, new: State) {
+        let transition = match (old, new) {
+            (State::Damage, State::Sitting) => Transition::Sit,
+            (State::Damage, State::Waiting | State::Moving)
+                if self.data.get_up.as_ref().is_some_and(|d| {
+                    d.route == Route::Captain || d.route == Route::Knight && !self.camouflaged()
+                }) =>
+            {
+                Transition::Stand
+            }
+            (State::Jump(_), State::Waiting | State::Moving) => Transition::Landing,
+            _ => return,
+        };
+        let [x, y, _] = self.position();
+        self.pending_get_up = Some(Pending {
+            position: [x, y, 0],
+            right: self.right,
+            transition,
+        });
+    }
+
+    /// 505BE2、505BF0 的通知 8/9 分别进入模式 16、13。计时和复活共用原通知队列。
+    fn hunter_delay(&mut self, now: i32, delay: i32) -> Result<()> {
+        self.change_native_ai_mode(16, now)?;
+        self.notification_events.schedule(now, delay, 9);
+        Ok(())
+    }
+
+    /// 只有当前控制者抽取。843800 在 50EF20 之前的直接创建与后续领主抽取都有独立身份。
     pub(super) fn flush_get_up(
         &mut self,
         player: &mut PlayerCharacter,
         party: &mut PartyFrame<'_>,
         now: i32,
     ) -> Result<()> {
-        if !std::mem::take(&mut self.pending_get_up) || !party.controller {
+        loop {
+            // 81D906 在没有 +2430 时立即转回站立，同一轮仍要消费 6 → 0。
+            if party.controller
+                && self.control.target.is_none()
+                && matches!(
+                    self.state,
+                    State::Jump(crate::character::state::JumpPhase::Preparing)
+                )
+            {
+                self.switch(State::Waiting, now)?;
+            }
+            let Some(p) = self.pending_get_up.take() else {
+                return Ok(());
+            };
+            self.apply_get_up(p, player, party, now)?;
+        }
+    }
+
+    /// 单次换态只消费一次。起跳后的站立请求在外层循环处理，不重入本次抽取。
+    fn apply_get_up(
+        &mut self,
+        p: Pending,
+        player: &mut PlayerCharacter,
+        party: &mut PartyFrame<'_>,
+        now: i32,
+    ) -> Result<()> {
+        if self.hp <= 0 || self.acknowledged {
             return Ok(());
         }
-        let Some(def) = self.data.get_up.clone() else { return Ok(()) };
-        if player.runtime.damage.random_value() % 100 >= 30 { return Ok(()) }
-        let [x, y, _] = self.position();
-        // 500B0B/86EB19 最后参数为零；CNFlyBombSub 使用该创建参数作为实例伤害。
-        self.objects.install_native_scene(self.identity(), self.objects.snapshot());
-        self.native_stationary(player, party, now, self.identity(), def,
-            [x, y, 0], self.right.into(), 0, false)?;
+        let Some(d) = self.data.get_up.as_ref() else {
+            return Ok(());
+        };
+        let route = d.route;
+        if p.transition == Transition::Landing {
+            let Some(def) = d.landing.clone() else {
+                return Ok(());
+            };
+            // 81C353、81C3E3 在控制权判断前震屏并发出通知，两端都执行。
+            self.objects.outputs.push((
+                0,
+                p.position,
+                p.right,
+                crate::action::Command::Shake([3, 100]),
+            ));
+            self.hunter_delay(now, 400)?;
+            if party.controller {
+                self.emit_get_up(p, def, 0, player, party, now)?;
+            }
+            return Ok(());
+        }
+        if !party.controller {
+            return Ok(());
+        }
+        if route.hunter() {
+            // 81C2B7 先发 1D/10。没有跳跃能力的子类也播放声音，不能继续抽 48001。
+            if player.runtime.damage.random_value() % 100 < 10 {
+                if !party.others.is_empty() {
+                    party.summons.created.push(
+                        MonsterMessagePacket {
+                            object: self.identity(),
+                            controller: self.master().context("missing jump controller")?,
+                            command: 0x10,
+                            arguments: vec![],
+                        }
+                        .message()?,
+                    );
+                }
+                return self.start_hunter_jump(now);
+            }
+            if let Some(def) = d.wave.clone()
+                && player.runtime.damage.random_value() % 100 < 50
+            {
+                self.emit_get_up(p, def, 2, player, party, now)?;
+                self.hunter_delay(now, 1000)?;
+            }
+            return Ok(());
+        }
+        let def = d.wave.clone().context("missing get-up object")?;
+        if p.transition == Transition::Stand {
+            return self.emit_get_up(p, def, 0, player, party, now);
+        }
+        if route == Route::Platany {
+            // 806D86 不满足反击抽取时才走 806E19。未找到近敌也不会补抽。
+            if player.runtime.damage.random_value() % 100 >= 50
+                && player.runtime.damage.random_value() % 100 < 25
+            {
+                self.emit_get_up(p, def, 0, player, party, now)?;
+            }
+            return Ok(());
+        }
+        // 843958 和 85ABB1 先于 50EF20。83F9D2 则先调用基类，再于 83FD4E 直接创建。
+        if route == Route::MetaCow && self.state == State::Sitting {
+            self.start_native_slot(5, now)?;
+        }
+        if matches!(route, Route::MetaCow | Route::Heart) {
+            self.emit_get_up(p, def.clone(), 0, player, party, now)?;
+        }
+        if (route == Route::CosmoFiend || crate::combat::is_boss(self.info.monster_type))
+            && player.runtime.damage.random_value() % 100 < 30
+        {
+            self.emit_get_up(p, def.clone(), 0, player, party, now)?;
+        }
+        if route == Route::Captain {
+            self.emit_get_up(p, def, 0, player, party, now)?;
+        }
+        Ok(())
+    }
+
+    /// 每次 4FA3A0 都登记独立的来源、实例编号和 15h，不合并同坐标的两次创建。
+    fn emit_get_up(
+        &mut self,
+        p: Pending,
+        def: Arc<ObjectDefinition>,
+        parameter: i32,
+        player: &mut PlayerCharacter,
+        party: &mut PartyFrame<'_>,
+        now: i32,
+    ) -> Result<()> {
+        self.objects
+            .install_native_scene(self.identity(), self.objects.snapshot());
+        self.native_stationary(
+            player,
+            party,
+            now,
+            self.identity(),
+            def,
+            p.position,
+            p.right.into(),
+            parameter,
+            false,
+        )?;
         Ok(())
     }
 }
 
 impl Battle {
-    /// 944CEE 接收控制端的静止创建。15 可以先于本帧 05 抵达，不能用滞后的状态或位置拒收。
-    /// 线上不携带回调编号和随机结果，只能核对原工厂资格、创建参数、控制权及唯一身份。
+    /// 944CEE 的 15h 可先于 05h。核对派生类、角色、创建参数和身份，不按滞后的坐标或状态重抽。
     pub fn receive_get_up(
         &mut self,
         sender: u16,
         p: &StationaryObjectPacket<0>,
         now: i32,
     ) -> Result<Option<bool>> {
-        if p.index != 30022 { return Ok(None) }
-        let Some(owner) = p.owner else { return Ok(Some(false)) };
-        let Some(seat) = self.roster.members.iter().position(|v| *v == Some(sender)) else {
+        if !matches!(p.index, 30022 | 30064) && !(p.index == 48001 && p.parameter == 2) {
+            return Ok(None);
+        }
+        let accepted = self.accepts_stationary(sender, p);
+        let Some(m) = self
+            .monsters
+            .iter_mut()
+            .find(|m| Some(m.identity()) == p.owner)
+        else {
+            // 48001 模式二还由角色和 APC 的狂龙之吼使用。
+            return Ok(if p.index == 48001 { None } else { Some(false) });
+        };
+        if !accepted
+            || m.master() != Some(sender)
+            || m.acknowledged
+            || !p.direction.horizontal()
+            || p.position[2] != 0
+            || (p.index != 48001 && p.parameter != 0)
+        {
+            return Ok(Some(false));
+        }
+        let Some(d) = &m.data.get_up else {
             return Ok(Some(false));
         };
-        if sender == self.local_actor() || p.identity[0] != passive_network(seat as u8)
-            || p.identity[1] == u16::MAX || self.has_object(p.identity)
-            || p.parameter != 0 || !p.direction.horizontal() || p.position[2] != 0
-        { return Ok(Some(false)) }
-        let Some(m) = self.monsters.iter_mut().find(|m| m.identity() == owner
-            && m.master() == Some(sender) && !m.acknowledged) else { return Ok(Some(false)) };
-        let Some(def) = m.data.get_up.clone() else { return Ok(Some(false)) };
-        let attack = m.attack_values();
-        m.objects.install_native_scene(owner, m.objects.snapshot());
-        let remote = std::mem::replace(&mut m.objects.remote, true);
-        let result = m.objects.create_at_level(def, p.position.map(f32::from), p.direction.initial_right(), now, 0);
-        m.objects.remote = remote;
-        result?;
-        let o = m.objects.instances.last_mut().context("missing get-up object")?;
-        o.receive_projectile(p.identity);
-        o.inherit_monster(&attack);
+        let Some(def) = d
+            .wave
+            .iter()
+            .chain(d.landing.iter())
+            .find(|o| o.index == u32::from(p.index))
+            .cloned()
+        else {
+            return Ok(Some(false));
+        };
+        m.objects
+            .install_native_scene(m.identity(), m.objects.snapshot());
+        m.install_stationary(p, def, now)?;
+        self.summons.shots.insert(p.identity);
         Ok(Some(true))
     }
 }

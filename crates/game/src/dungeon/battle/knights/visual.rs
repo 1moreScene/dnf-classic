@@ -58,7 +58,12 @@ impl Resources {
             } else {
                 None
             },
-            broken: GraphicSource::load(pvf, "monster/soldier/particle/expellerbrokenparts.ptl")?,
+            // 80C501、80CB31 的斧兵和勒格恩都指定 E6C3A0，天之驱逐者 80C6B1 指定 E6C3E8。
+            broken: GraphicSource::load(pvf, match id {
+                701 | 704 => "monster/soldier/particle/axeexpellerbrokenparts.ptl",
+                702 => "monster/soldier/particle/heavenexpellerbrokenparts.ptl",
+                _ => "monster/soldier/particle/expellerbrokenparts.ptl",
+            })?,
             camouflage: [
                 EffectClip::load(pvf, crate::character::equipment_effects::buff::CAMOUFLAGE)?,
                 EffectClip::load(pvf, crate::character::equipment_effects::buff::DECAMOUFLAGE)?,
@@ -96,6 +101,11 @@ impl Monster {
         if self.animation.frame == Some(1) {
             let hammer = self.info.monster_index == 711;
             let speed = match slot {
+                // 811924、811970 为父类两槽赋值。80F7E6 只在天之驱逐者的槽 1 调用 +704。
+                1 if self.info.monster_index == 702 => 2000,
+                _ if self.info.monster_index == 702 => 0,
+                0 if expeller_start(self.info.monster_index).is_some() => 700,
+                1 if expeller_start(self.info.monster_index).is_some() => 1000,
                 0 => {
                     if hammer {
                         1000

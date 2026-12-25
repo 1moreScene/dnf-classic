@@ -401,8 +401,20 @@ fn underfoot_hit_feedback() -> Result<()> {
             assert!(after > 0, "target died before duplicate check {index}");
             assert!(battle.monsters[0].consumed, "MOB {index}");
             assert!(!battle.effects.is_empty(), "missing hit feedback {index}");
+            // 8393A0 的赫拉有独立爆炸。隔离一次更新检查主体不会重复命中，再交还对象验证爆炸。
+            let objects = &mut battle.monsters[0].objects.instances;
+            let blast = objects.iter().position(|o| o.definition.index == 30320)
+                .map(|pos| objects.remove(pos));
             battle.update(&mut player, &room.collision, now + 1, &[])?;
             assert_eq!(player.runtime.hp.value, after, "duplicate hit {index}");
+            if let Some(o) = blast {
+                assert_eq!(index, 50033);
+                battle.monsters[0].objects.instances.push(o);
+                battle.update(&mut player, &room.collision, now + 2, &[])?;
+                assert!(player.runtime.hp.value < after, "赫拉的独立爆炸未命中");
+                assert!(battle.monsters[0].objects.instances.iter().any(|o|
+                    o.definition.index == 30320 && o.history.objects.contains(&0x111)));
+            }
         }
     }
     Ok(())

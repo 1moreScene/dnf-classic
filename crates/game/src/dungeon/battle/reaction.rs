@@ -16,6 +16,7 @@ use crate::{
 };
 
 pub(super) struct Parameters {
+    pub(super) damage_sound: Option<String>,
     recovery: i32,
     rigidity: i32,
     frames: DamageFrames,
@@ -56,6 +57,9 @@ impl Rules {
             recovery_start,
         ] = frames;
         Ok(Parameters {
+            // 904037 → 5132D6：MOB 受击声音独立于攻击方 ATK 的 hit wav。
+            damage_sound: mob.last("[damage sound]").and_then(|row| row.values.first())
+                .filter(|sound| !sound.is_empty()).cloned(),
             recovery,
             rigidity: mob
                 .get("[rigidity]")
@@ -76,6 +80,7 @@ impl Rules {
 
 /// 怪物不依赖 Damage1/2 的帧长计时。保留 05 原始参数，控制权转移时不再随机选择主体。
 pub(super) struct Reaction {
+    pub(super) pending_sounds: usize,
     pub(super) runtime: DamageRuntime,
     pub(super) arguments: Vec<i32>,
     pub(super) axes: Option<[MotionAxis; 3]>,
@@ -89,6 +94,7 @@ impl Reaction {
     /// 从按模板和等级缓存的数据构造独立状态。
     pub(super) fn new(p: &Parameters) -> Self {
         Self {
+            pending_sounds: 0,
             runtime: DamageRuntime::new(p.frames, p.rule, p.recovery),
             arguments: Vec::new(),
             axes: None,
@@ -218,8 +224,22 @@ impl Monster {
                 DamageRuntime::knockback_arguments(attack, direction, index as i32, rigidity),
             )
         };
+        self.queue_damage_sound(attack);
         self.enter_reaction(next, args, now)?;
         self.pause_reaction(attack.hit_integer, now)
+    }
+
+    /// 4C1E2B..4C1E82 → 7A6E20。延迟攻击消耗一次随机数，比较两侧均调用 +504。
+    pub(super) fn queue_damage_sound(&mut self, attack: &AttackInfo) {
+        if !self.active() {
+            return;
+        }
+        if attack.hit_attack_type == 2 {
+            let _ = self.reaction.runtime.random_value();
+        }
+        if self.data.reaction.damage_sound.is_some() {
+            self.reaction.pending_sounds += 1;
+        }
     }
 
     /// 945E2F..945E6C 同类暂停只允许延长。4A7960 暂停当前主体，受击运动沿用同一截止时间。

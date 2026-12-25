@@ -129,7 +129,8 @@ class Navigation(unittest.TestCase):
                    opts.pointer(99, 362), shot('choice'), opts.pointer(120, 362), save('gap'),
                    click('game-window:quest-info:back'), click('game-window:guide:row:102'),
                    tap('Escape'), opts.pointer(132, 361), shot('belt'), opts.pointer(98, 362), shot('gold'),
-                   click('game-window:quest-info:finish'), dict(type='wait_server'), shot('result')]
+                   click('game-window:quest-info:finish'), dict(type='wait_server'), shot('result'),
+                   tap('Escape'), save('already-active')]
         cp = self.ui(events)[0]['checkpoints']
         self.assertIn('已满足任务条件', cp['marker']['ui']['help']['text'])
         for name in ('rest', 'hot', 'out'):
@@ -144,6 +145,9 @@ class Navigation(unittest.TestCase):
         self.assertNotIn('item_info', cp['gap']['ui'])
         self.assertEqual(cp['gold']['ui']['help']['text'], '金币')
         self.assertNotIn('hud:quest-complete', cp['result']['control_names'])
+        # 下一项 103 已在进行中，关闭奖励不能再发起委托。
+        self.assertNotIn('npc-dialog:body', cp['already-active']['control_names'])
+        self.assertNotIn('quest-result:accept', cp['already-active']['control_names'])
         tags = [c['Play']['tag'] for c in cp['result']['audio']['commands'] if 'Play' in c]
         self.assertEqual([t for t in tags if t in ('QUEST_COMPLETE1', 'QUEST_COMPLETE2', 'CLOTH_TOUCH', 'IRON_TOUCH')],
                          ['QUEST_COMPLETE2', 'CLOTH_TOUCH'])
@@ -230,12 +234,15 @@ class Navigation(unittest.TestCase):
         events = ENTER + [menu(0), click('myinfo:active'), click('game-window:active:track:102'),
                           click('game-window:active:close'), shot('ready'), click('game-window:guide:row:102'),
                           shot('solve'), tap('Escape'), click('game-window:quest-info:finish'),
-                          dict(type='wait_server'), shot('reward')]
+                          dict(type='wait_server'), shot('reward'), tap('Enter'), save('low-level')]
         result, _ = self.ui(events)
         cp = result['checkpoints']
         self.assertIn('npc-dialog:body', cp['solve']['control_names'])
         self.assertNotIn('game-window:guide:title', cp['reward']['control_names'])
         self.assertIn('quest-result:accept', cp['reward']['control_names'])
+        # 交付后仍是 1 级，103 不在通知 21 的可接主线中。
+        self.assertNotIn('npc-dialog:body', cp['low-level']['control_names'])
+        self.assertNotIn('game-window:quest-info:accept', cp['low-level']['control_names'])
         with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
             self.assertEqual(db.execute('SELECT quest_id FROM character_completed_quests ORDER BY quest_id').fetchall(),
                              [(101,), (102,)])

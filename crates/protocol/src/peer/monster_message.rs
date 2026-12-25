@@ -40,11 +40,14 @@ impl MonsterMessagePacket {
     fn layout(command:u16, word_count:usize)->Result<(usize,bool)> {
         Ok(match command {
             0x0b=>(2,true),
+            // 80F952 的天之驱逐者在 0Eh 后立即发送，不附加目标。
+            0x0e if word_count == 0 => (0,false),
             // 7B15D2 的同族通知和 6C31C0 的亚德炎指令复用 0Eh，后者额外带一对标识。
             0x0e if word_count == 2 => (2,true),
             0x0e=>(4,true),
             0x0f|0x11=>(2,false),
-            0x13=>(0,false),
+            // 81BE12…81BE3B 的 10h 在公共头后不写额外字段。
+            0x10|0x13=>(0,false),
             _=>anyhow::bail!("unsupported monster message"),
         })
     }
@@ -77,7 +80,9 @@ mod tests {
             (0x0b, vec![0x211, 0xffff]),
             (0x11, vec![-123, 456]),
             (0x0f, vec![0x111, 22]),
+            (0x10, vec![]),
             (0x13, vec![]),
+            (0x0e, vec![]),
             (0x0e, vec![0x111,0xFFFF]),
             (0x0e, vec![0x211,0xFFFF,0x21,0xFEFE]),
         ] {

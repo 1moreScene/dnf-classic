@@ -342,14 +342,24 @@ fn monster_act_last_attacker() -> Result<()> {
     let m = &mut b.monsters[0];
     m.set_master(Some(11), 0);
     m.switch(State::Waiting, 0)?;
-    for (now, z, count) in [(1, 129, 0), (2, 130, 1), (2000, 130, 0)] {
+    for (now, z, count) in [(1, 129, 0), (2, 130, 1), (2000, 130, 2)] {
+        if now == 2000 {
+            // AE7864 的空动画不会自行推进 IF。下一次真实受击经 AE5320 重查，发出 33h 和 15h。
+            b.advance_proc_actions(&mut p, &[], now)?;
+            assert!(b.summons.created.is_empty());
+        }
         let m = &mut b.monsters[0];
         let c = super::scasa::character(22, 1, [400, 260, z]);
         p.objects.install_scene([0x111, 11], false, Arc::from([c]));
         m.record_active_attacker(c.network);
         m.action_trigger(Event::Damage, now);
         b.advance_proc_actions(&mut p, &[], now)?;
-        assert_eq!(std::mem::take(&mut b.summons.created).len(), count, "{now}");
+        let messages=std::mem::take(&mut b.summons.created);
+        assert_eq!(messages.len(), count, "{now}");
+        if now==2000 {
+            assert_eq!(BehaviorPacket::decode_body(&messages[0].body)?.behavior,1);
+            assert_eq!(StationaryObjectPacket::<0>::decode_body(&messages[1].body)?.index,8617);
+        }
     }
     Ok(())
 }

@@ -215,6 +215,7 @@ pub(super) enum Class {
     EyeMissile,
     EyeFloor(AttachedClip, Arc<ObjectDefinition>),
     AimingBomb(AttachedClip, Arc<ObjectDefinition>),
+    CNNugolBall(Box<super::nugol_ball::Resources>),
     TombStone(Box<crate::skill::CNRDSkill>),
     StandaloneWarning,
     KagelBombSub(Vec<Arc<crate::particle_scene::GraphicSource>>),
@@ -322,6 +323,7 @@ impl Class {
                     .collect::<Result<_>>()?,
             ),
             30499 => Self::CNDarkSteelShockWave,
+            8663 | 30544 => Self::CNNugolBall(Box::new(super::nugol_ball::Resources::load(pvf,owner,d)?)),
             30351 => Self::CNAuxoRoot,
             30516 => Self::CNSuccubusTrident(super::moving::load_motion(pvf,"passiveobject/monster/succubus/particle/trident.ptl")?),
             30520 => Self::CNMonsterFlowerSummoner(super::overgrowth::Resources::load(pvf,owner,d,super::overgrowth::Kind::CNMonsterFlowerSummoner)?),
@@ -465,8 +467,8 @@ impl Class {
                 AttachedClip::load(pvf,owner,"Animation/IllusionSlashWaveBottom1.ani",0,1)?,
                 AttachedClip::load(pvf,owner,"Animation/IllusionSlashWaveBottom2.ani",0,1)?,
             ], EffectClip::load(pvf, "passiveobject/character/swordman/animation/illusionslashwavehit.ani")?),
-            // 616485、616622、616A63 均构造 604860。6CB990 从 +544 读取两条绝对路径。
-            30024 | 30035 | 30078 | 30548 => {
+            // 616485、616622、6168E8、616A63 均构造 604860。6CB990 从 +544 读取两条绝对路径。
+            30024 | 30035 | 30064 | 30078 | 30548 => {
                 let paths = d.string_data.get(..2).context("missing bomb particles")?;
                 Self::KagelBombSub(
                     paths
@@ -906,6 +908,7 @@ impl PassiveObject {
     /// 650FD0 在公共 4AA6D0 之前播放独立的命中效果。
     pub(super) fn class_hit(&mut self) -> Result<()> {
         match &self.definition.class {
+            Class::CNNugolBall(_) => self.burst_nugol_ball(self.last)?,
             Class::ChargedLaser(_) => self.class_emitted = true,
             Class::WaveSpinArea(_) => self.wave_spin_hit()?,
             Class::MountSub(_) => self.class_sound("CV_HIT_FIN"),
@@ -972,6 +975,10 @@ impl PassiveObject {
         if self.dead { return Ok(()); }
         self.steam_particles(scene,now)?;
         match &self.definition.class {
+            Class::CNNugolBall(r) if self.received_state==Some(2) => {
+                let clock = self.vehicle_emitter.get_or_insert_with(|| Box::new(scene.emitter(self.motion.spawn.at)));
+                scene.emit_directed(&r.trail, clock, point, self.motion.right, now, None)?;
+            }
             Class::CNPoisonBug(source) => {
                 // 6CCE00 安装 50 毫秒；6CCD10 到期重置同一发射器后只调用一次 +5C。
                 let clock = self.vehicle_emitter.get_or_insert_with(|| Box::new(scene.emitter(self.motion.spawn.at)));
@@ -1006,6 +1013,7 @@ impl PassiveObject {
 
     /// 只创建一次派生类的发射器。6B8610 的默认粒子比例为百分之百。
     pub(super) fn start_class(&mut self) -> Result<()> {
+        self.start_nugol_ball()?;
         self.start_sunken()?;
         self.start_overgrowth()?;
         self.start_temporary();
@@ -1402,6 +1410,7 @@ impl PassiveObject {
         let frame = self.animation.as_ref().and_then(|a| a.frame);
         let finished = self.animation.as_ref().is_some_and(|a| a.finished);
         let controls = !self.remote || self.peer_id.is_none();
+        if self.advance_nugol_ball(now,finished)? {return Ok(());}
         self.advance_explosive_oil()?;
         self.advance_sunken()?;
         if matches!(self.definition.class,Class::CNDarkSteelDarkCloud(_)){self.advance_darksteel_cloud(now,map,bodies)?;}else{self.advance_cloud(now)?;}

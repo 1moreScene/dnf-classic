@@ -8,10 +8,10 @@ use dnf_game::{
 use dnf_protocol::peer::{HitPacket, MAP_OBJECT_NETWORK, ObjectMessage};
 
 /// 51D914 已确认本机控制权的角色类目标。地刺按受体计时，落雪按物件记录受体身份。
-fn field_packet(
+pub(super) fn field_packet(
     o: &mut PassiveObject,
     player: &mut dnf_game::jobs::player::PlayerCharacter,
-    contact: &mut dnf_game::passive_object::breakable::FieldContact,
+    contact: Option<&mut dnf_game::passive_object::breakable::FieldContact>,
     last: Option<i32>,
     stuck: &mut i32,
     now: i32,
@@ -28,7 +28,7 @@ fn field_packet(
     let Some(bounds) = o.character_contact(r) else {
         return Ok(None);
     };
-    if needle && !contact.needle_contact(now) {
+    if needle && !contact.is_some_and(|field| field.needle_contact(now)) {
         return Ok(None);
     }
     o.prepare_native_contact(player.runtime.hp.value,player.runtime.queue.object_flags);
@@ -61,7 +61,7 @@ impl DungeonScene {
             self.combat.battle.attack_summons(o,&mut local.player,now)?;
             for a in &mut self.combat.battle.apcs {
                 if !a.player.runtime.controlling ||a.acknowledged ||a.unsummoning(){continue;}
-                if let Some(p)=field_packet(o,&mut a.player,&mut a.field,a.last_hit,&mut a.last_stuck,now)?{
+                if let Some(p)=field_packet(o,&mut a.player,Some(&mut a.field),a.last_hit,&mut a.last_stuck,now)?{
                     let hit=receive_status_hit(&p,None,&mut a.player,&local.rules,o)?;
                     if hit.received {a.last_hit=Some(now);self.impacts.pending.extend(hit.effect);self.outgoing.push(ObjectMessage::Hit(p).message()?);if let Some(report)=hit.report{self.outgoing.push(report.message());}}
                 }
@@ -173,7 +173,7 @@ impl DungeonScene {
                         if let Some(packet) = field_packet(
                             o,
                             &mut a.player,
-                            &mut a.field,
+                            Some(&mut a.field),
                             a.last_hit,
                             &mut a.last_stuck,
                             now,
@@ -194,7 +194,7 @@ impl DungeonScene {
                 let Some(packet) = field_packet(
                     o,
                     &mut local.player,
-                    &mut pvp.field[usize::from(seat)],
+                    Some(&mut pvp.field[usize::from(seat)]),
                     scene.last_object_hit,
                     &mut scene.last_object_stuck,
                     now,

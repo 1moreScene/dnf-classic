@@ -7,6 +7,7 @@ use std::io::Write;
 /// 指定攻击槽的回放先走原唤醒阶段，不能把睡眠中的骑士直接当作活动攻击者。
 pub(super) fn awaken_knight(m:&mut Monster)->Result<i32> {
     if m.knight.is_none(){return Ok(0);}
+    m.trigger_soldier(0);
     m.advance_knight_wake(0)?;
     let now=if m.info.monster_index==711 {m.data.idle.clip.duration_ms()} else {m.advance_knight_wake(5000)?;5000+m.data.attack_motion.extra[&4].clip.duration_ms()};
     m.advance_knight_wake(now)?;
@@ -1899,7 +1900,7 @@ fn monster_salvo_spider_guide() -> Result<()> {
 fn monster_salvo_bomb_sub() -> Result<()> {
     use crate::passive_object::ObjectDefinition;
     let (pvf, _, _, _) = placement_fixture(4605, 3, 28)?;
-    for id in [30024, 30035, 30078] {
+    for id in [30024, 30035, 30064, 30078] {
         for z in [0, 30] {
             let mut objects = ObjectWorld::default();
             let mut player = actor(&pvf, 11, [400, 200, 0])?;

@@ -1,11 +1,14 @@
 """校验客户端清单引用的素材。缺失、正文不一致及重复声明冲突均阻止发布。"""
+from collections import Counter
+import csv
+import hashlib
 import json
 import posixpath
 import re
 import sys
 import xml.etree.ElementTree as ET
 
-from version_manifest import ROOT, sha256
+from version_manifest import DEFAULT_MANIFEST, ROOT, sha256
 
 sys.path.insert(0, str(ROOT / "tests"))
 
@@ -14,10 +17,12 @@ DUNGEON_IMAGES = ('town', 'town-area', 'town-object', 'town-player', 'game-ui', 
                   'dungeon', 'dungeon-maps', 'dungeon-monsters', 'dungeon-monster-actions', 'dungeon-monster-objects',
                   'dungeon-monster-equipment', 'dungeon-sealed', 'dungeon-special-rooms',
                   'dungeon-death-actions', 'dungeon-vehicle', 'dungeon-summons', 'dungeon-breakable',
-                  'dungeon-underfoot', 'dungeon-event', 'dungeon-noirpera-apc', 'equipment-buff', 'appendage',
+                  'dungeon-mechanism', 'dungeon-monster-sources', 'dungeon-starfish', 'dungeon-devices',
+                  'dungeon-tombstone', 'dungeon-deaths', 'dungeon-underfoot', 'dungeon-screaming-cave',
+                  'dungeon-event', 'dungeon-noirpera-apc', 'equipment-buff', 'appendage',
                   'dungeon-monster-attacks', 'dungeon-monster-height', 'equipment-apc', 'mastery',
                   'illusion', 'hundredsword', 'reflectguard')
-DUNGEON_AUDIO = ('audio-resources', 'dungeon-audio', 'dungeon-maps-audio', 'monster-action-audio', 'noirpera-audio', 'noirpera-native-audio', 'naias-audio', 'underfoot-audio', 'appendage-audio')
+DUNGEON_AUDIO = ('audio-resources', 'dungeon-audio', 'dungeon-maps-audio', 'monster-action-audio', 'noirpera-audio', 'noirpera-native-audio', 'naias-audio', 'underfoot-audio', 'vilmark-audio', 'screaming-cave-audio', 'appendage-audio')
 
 
 def check_audio(root, manifests, errors):
@@ -44,8 +49,30 @@ def check_audio(root, manifests, errors):
             errors.append(f'{tag} 未挂载 {path}')
 
 
+def reviewed_monster_gaps(pvf):
+    """只识别同版原档已核对的声明文件、登记表或图包目录和引用值。"""
+    baseline = json.loads(DEFAULT_MANIFEST.read_bytes())
+    digest = next(row['sha256'] for row in baseline['files']
+                  if row['source'] == 'client' and row['path'] == 'Script.pvf')
+    if hashlib.sha256(pvf.data).hexdigest() != digest:
+        return set()
+    evidence = ROOT / 'docs/pvf-script/evidence/monster-missing-assets.tsv'
+    with evidence.open(encoding='utf-8', newline='') as stream:
+        return {(row['声明文件'], row['原始目录'], row['引用值'])
+                for row in csv.DictReader(stream, delimiter='\t')}
+
+
+def report_monster_gaps(gaps):
+    """逐项报告原始缺口，避免将未提供的资源计作已打包。"""
+    if gaps:
+        print(f'原版全登记表中有 {len(gaps)} 处缺失引用，未在地下城入口依赖中发现：')
+        for owner, kind, value in sorted(gaps):
+            print(f'  {owner} → {kind} 缺少 {value}')
+
+
 def check_dungeon_dependencies(root, manifests, audio, errors):
     """从安装版 PVF 重新追踪地图音频和怪物动作，避免清单与抽取器同时漏项。"""
+    from audit_death_actions import placements
     from reference_ani import parse
     from reference_pvf import Archive
 
@@ -55,7 +82,12 @@ def check_dungeon_dependencies(root, manifests, audio, errors):
     scripts = manifests['dungeon-entry']['scripts']
     tags = {name for data in audio for name in data['tags']}
     absent = {name for data in audio for name in data.get('missing_roots', ())}
-    declared = {node.attrib['ID'] for node in ET.fromstring((root / 'audio.xml').read_bytes())}
+    nodes = ET.fromstring((root / 'audio.xml').read_bytes())
+    declared = Counter(node.attrib['ID'] for node in nodes)
+    # 同客户端 unavailable_samples。空样本只认可原包缺项记录和唯一的叶子声明。
+    unavailable = {node.attrib['ID'] for node in nodes
+                   if node.tag in ('EFFECT', 'AMBIENT') and node.get('FILE')
+                   and declared[node.attrib['ID']] == 1 and node.attrib['ID'] in absent}
 
     def registry(folder):
         """读取本版 LST 的编号，保持 PVF 相对路径。"""
@@ -65,25 +97,36 @@ def check_dungeon_dependencies(root, manifests, audio, errors):
 
     listed = registry('monster')
     owners = set()
+    placed = set()
     for path in sorted(p for p in scripts if p.endswith('.map')):
         raw = pvf.read(path)
         for block in re.findall(rb'\[sound\](.*?)\[/sound\]', raw, re.S):
             for tag in re.findall(r'\x60([^\x60]+)\x60', block.decode('ascii')):
                 if tag not in tags and (tag in declared or tag not in absent):
                     errors.append(f'{path} 未挂载 {tag}')
-        for _, block in re.findall(rb'\[(monster(?: condition)?)\](.*?)\[/\1\]', raw, re.S):
-            for number in re.findall(rb'(-?\d+)\s+(?:-?\d+\s+){7}\x60\[(?:fixed|ratio|half)\]\x60', block):
-                owners.add(listed[int(number)])
+        for kind, number in placements(raw.decode('cp949', 'replace')):
+            if kind == 'monster':
+                owners.add(listed[number])
+            else:
+                placed.add(number)
     if not owners:
         errors.append('地下城入口清单缺少怪物来源地图')
-        return
+        return set()
     for path in sorted(owners - scripts.keys()):
         errors.append(f'地下城入口清单缺少 {path}')
     objects = registry('passiveobject')
+    # monster-objects 扫描全部 monster.lst，单独登记不等于有地图或召唤入口。
+    # deaths 也读非入口 MOB 的尸块。先走实际使用者，避免共用动作漏检。
+    active = {p for group, data in manifests.items() if group not in ('dungeon-monster-objects', 'dungeon-deaths')
+              for p in data.get('scripts', {}) if isinstance(p, str)}
+    other_monsters = {p for p in active if p.endswith('.mob')} - owners
+    catalog = manifests['dungeon-monster-objects']['scripts']
+    monsters = {p for p in catalog if p.endswith('.mob')}
+    for path in sorted(set(listed.values()) - monsters):
+        errors.append(f'怪物全表清单缺少 {path}')
+    monsters.update(listed.values())
     # 投掷物从 MOB 重新查编号，不能依赖抽取器已经登记了被投掷的 OBJ 或其附层。
-    monsters = {p for data in manifests.values() for p in data.get('scripts', {})
-                if isinstance(p, str) and p.endswith('.mob')}
-    for mob in sorted(monsters | owners):
+    for mob in sorted(monsters | owners | other_monsters):
         raw = pvf.read(mob)
         for tag in re.findall(rb'\x60\[throw sound\]\x60\s+\x60([^\x60]+)\x60', raw):
             if tag.decode('ascii') not in tags:
@@ -92,20 +135,35 @@ def check_dungeon_dependencies(root, manifests, audio, errors):
             owners.add(objects[int(number)])
 
     visited = set()
+    reviewed = reviewed_monster_gaps(pvf)
+    gaps = set()
+    candidates = {p for data in manifests.values() for p in data.get('image_candidates', {})}
+    catalog_only = False
 
-    def inspect(path, *, images_only=False):
+    def missing(path, kind, value, message):
+        """入口、额外使用者、已在原包定位的图集和未核对的引用始终报错。"""
+        key = (path, kind, str(value))
+        if (catalog_only and path not in active and path in catalog and key in reviewed
+                and not (kind == 'ImagePacks2' and value in candidates)):
+            gaps.add(key)
+        else:
+            errors.append(f'{path} {message} {value}')
+
+    def inspect(path, *, images_only=False, variation=None):
         """检查脚本相对引用。原始 PVF 不含的可选动画由构建工具单列。"""
-        if path in visited:
+        if (path, variation, False) in visited or (path, variation, images_only) in visited:
             return
-        visited.add(path)
+        visited.add((path, variation, images_only))
         raw = pvf.read(path)
         if path.endswith('.ani'):
             for row in parse(raw, image_table_only=images_only)['image_paths']:
                 image = row['text'].lower().replace('\\', '/')
+                if variation is not None and '%d' in image:
+                    image = image % (0, variation)[:image.count('%d')]
                 if image and not image.startswith('sprite/'):
                     image = 'sprite/' + image
                 if image and image not in mounted:
-                    errors.append(f'{path} 未打包 {image}')
+                    missing(path, 'ImagePacks2', image, '未打包')
             return
         # 附加对象的原路径由构造函数给出，独立验证受体 PTL 引用的每个 ANI。
         if path.endswith('.act') and b'[ICE APPENDAGE]' in raw.upper():
@@ -120,30 +178,68 @@ def check_dungeon_dependencies(root, manifests, audio, errors):
             for name in ('camouflage', 'decamouflage'):
                 inspect('common/commoneffect/animation/' + name + '.ani')
         text = raw.decode('cp949', 'replace')
-        for block in re.findall(r'\[CREATE PASSIVEOBJECT\](.*?)\[/CREATE PASSIVEOBJECT\]', text, re.S | re.I):
+        if checking_objects:
+            for block in re.findall(r'(?mis)^\[(?:sound(?: probability| category)?|hit wav|(?:attack|ambient|appear|damage|die) sound)\](.*?)(?=^\[|\Z)', text):
+                for tag in set(re.findall(r'`([A-Z_0-9]+)`', block)):
+                    if tag not in tags and tag not in unavailable and (tag in declared or tag not in absent):
+                        errors.append(f'{path} 未挂载 {tag}')
+        for command, block in re.findall(r'\[(CREATE PASSIVEOBJECT|SUMMON MONSTER)\](.*?)\[/\1\]',
+                                         text, re.S | re.I):
             # 不使用资源收集器的脚本路径表，直接从创建参数和注册号重算闭包。
+            summon = command.upper() == 'SUMMON MONSTER'
+            table = listed if summon else objects
             match = re.search(r'\[INDEX\]\s*(\[RANDOM(?: SELECT)?\])?\s*([\d\s]+)', block, re.I)
-            if not match:
-                errors.append(f'{path} 缺少物件编号')
+            if not match or not match[2].strip():
+                errors.append(f'{path} {command} 缺少编号')
                 continue
             ids = list(map(int, match[2].split()))
             if (match[1] or '').upper() == '[RANDOM]':
                 ids = range(min(ids), max(ids) + 1)
-            for number in ids:
-                if number not in objects:
-                    errors.append(f'{path} 未登记 OBJ {number}')
-                elif objects[number] in pvf.by_path:
-                    inspect(objects[number], images_only=True)
-        for name in re.findall(r'\x60([^\x60]+\.(?:ani|act|ptl))\x60', text, re.I):
+            for number in sorted(set(ids)):
+                if number not in table:
+                    if summon:
+                        missing(path, 'monster.lst', number, '未登记 MOB')
+                    else:
+                        missing(path, 'passiveobject.lst', number, '未登记 OBJ')
+                elif table[number] in pvf.by_path:
+                    inspect(table[number], images_only=True)
+        for name in re.findall(r'\x60([^\x60]+\.(?:ani|act|ptl|atk))\x60', text, re.I):
             child = posixpath.normpath(posixpath.join(posixpath.dirname(path), name.replace('\\', '/'))).lower()
+            if child not in pvf.by_path:
+                child = name.replace('\\', '/').lower()
             if child in pvf.by_path:
                 inspect(child, images_only=images_only)
 
+    # 494CA9、622838 与 pathgate_object 按 (0, variation) 展开通道附件。
+    gates = {n for path in scripts if path.endswith('.dgn')
+             for block in re.findall(rb'\[pathgate object\]((?:\s+-?\d+){10})', pvf.read(path))
+             for n in map(int, block.split()) if n >= 0}
+    checking_objects = True
+    for number in sorted(placed):
+        path = objects[number]
+        if number not in gates:
+            inspect(path, images_only=True)
+            continue
+        text = pvf.read(path).decode('cp949')
+        names = re.findall(r'`([^`]*)`', re.search(r'\[string data\](.*?)\[/string data\]', text, re.S)[1])
+        values = list(map(int, re.search(r'\[int data\](.*?)\[/int data\]', text, re.S)[1].split()))
+        if len(values) != 2 * len(names):
+            errors.append(f'{path} 通道参数不完整')
+            continue
+        for name, variant in zip(names, values[1::2], strict=True):
+            if name.lower().endswith('.ani'):
+                child = posixpath.normpath(posixpath.join(posixpath.dirname(path), name.replace('\\', '/'))).lower()
+                inspect(child, variation=None if variant == -1 else variant)
+    checking_objects = False
     for path in sorted(owners):
         inspect(path)
     # 额外动作可能含本版不执行的帧指令，资源校验只需完整读取路径表。
-    for path in sorted(monsters - owners):
+    for path in sorted(other_monsters):
         inspect(path, images_only=True)
+    catalog_only = True
+    for path in sorted(monsters - owners - other_monsters):
+        inspect(path, images_only=True)
+    return gaps
 
 
 def verify(root, *, windows=False):
@@ -200,7 +296,7 @@ def verify(root, *, windows=False):
             errors.append(f'{owner} 摘要不一致 {name}')
     check_audio(root, audio, errors)
     if not errors:
-        check_dungeon_dependencies(root, images, audio, errors)
+        report_monster_gaps(check_dungeon_dependencies(root, images, audio, errors))
     if errors:
         raise ValueError('\n'.join(errors))
     print(f'已核验 {len(expected)} 份客户端素材')

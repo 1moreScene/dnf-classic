@@ -1464,3 +1464,83 @@ fn berserker_column_sound() -> Result<()> {
     assert!(samples(&mut mixer, RATE as usize)?.iter().flatten().all(|&v| v == 0.));
     Ok(())
 }
+
+/// 6802 的入场动作在第 0、1、3 帧播放三个事件，走客户端实际声音库及随机子项。
+#[test]
+fn screaming_cave_buffalo_audio() -> Result<()> {
+    let mut audio = AudioProcessor::open(root())?;
+    for tag in ["R_ROBBER_ATK", "R_ROBBER_HOE", "ROBBER_HOE_STUCK"] {
+        audio.play(tag, Group::Passive(21, 44, 16), Some(320))?;
+    }
+    Ok(())
+}
+
+/// 两只机器人的十七组独立，十九组只播一次，最后一只注销和切房都清空延迟项。
+#[test]
+fn vilmark_alarm_audio() -> Result<()> {
+    let mut audio = AudioProcessor::open(root())?;
+    let mut scene = SceneAudio::default();
+    let ids = [[0x211, 11], [0x211, 22]];
+    for id in ids {
+        scene.object_sound_group(id, 200, 17, Some("ROBOT_CLICK_LOOP"));
+    }
+    assert!(scene.room_loop(19, Some("ROBOT_ALERT_LOOP")));
+    assert!(!scene.room_loop(19, Some("ROBOT_ALERT_LOOP")));
+    for command in scene.drain() {
+        audio.apply(command)?;
+    }
+    let active = |audio: &AudioProcessor, group| {
+        audio.voices.iter().any(|v| v.request.group == group)
+            || audio.pending.iter().any(|(_, r)| r.group == group)
+    };
+    assert!(
+        samples(&mut audio, RATE as usize)?
+            .iter()
+            .flatten()
+            .any(|s| s.abs() > 0.001)
+    );
+    for (i, id) in ids.into_iter().enumerate() {
+        let group = Group::Object(SceneAudio::apc_owner(id), 17);
+        assert!(active(&audio, group));
+        assert!(active(&audio, Group::Room(19)));
+        scene.object_sound_group(id, 200, 17, None);
+        if i == 1 {
+            assert!(scene.room_loop(19, None));
+        }
+        for command in scene.drain() {
+            audio.apply(command)?;
+        }
+        assert!(!active(&audio, group));
+    }
+    assert!(!active(&audio, Group::Room(19)));
+    scene.room_loop(19, Some("ROBOT_ALERT_LOOP"));
+    scene.object_sound_group(ids[0], 200, 17, Some("ROBOT_CLICK_LOOP"));
+    for command in scene.drain() {
+        audio.apply(command)?;
+    }
+    audio.enter_scene(&[], 200, true)?;
+    assert!(!active(&audio, Group::Room(19)));
+    assert!(!active(
+        &audio,
+        Group::Object(SceneAudio::apc_owner(ids[0]), 17)
+    ));
+    Ok(())
+}
+
+/// 魔剑受击声经带对象身份、横坐标和非循环组号的实际播放入口混音。
+#[test]
+fn screaming_cave_sword_damage_mix() -> Result<()> {
+    let mut audio = AudioProcessor::open(root())?;
+    let mut scene = SceneAudio::default();
+    scene.object_sound_group([0x211, 11], 320, -1, Some("SWD_GUARDED"));
+    for command in scene.drain() {
+        audio.apply(command)?;
+    }
+    assert!(
+        samples(&mut audio, RATE as usize)?
+            .iter()
+            .flatten()
+            .any(|v| v.abs() > 0.001)
+    );
+    Ok(())
+}

@@ -2,7 +2,7 @@
 use super::*;
 use crate::{
     action::Key,
-    passive_object::{ObjectDefinition, ObjectSpawn, PassiveObject, moving},
+    passive_object::{PassiveObject, reflection::ReflectedProjectile},
 };
 use dnf_protocol::{
     nudp::PeerMessage,
@@ -11,7 +11,7 @@ use dnf_protocol::{
         passive_network,
     },
 };
-use dnf_pvf::{monster::additional::Field, particle::ParticleDocument};
+use dnf_pvf::monster::additional::Field;
 type Packet = PassiveObjectPacket<ParticleMovement>;
 
 /// 906E64、511A04 分别收集攻击下标与概率，重复下标沿用首个匹配。
@@ -31,61 +31,26 @@ pub(super) fn load(mob: &Doc) -> Result<Vec<[i32; 2]>> {
 
 pub(super) struct Pending {
     incoming: Option<[u16; 2]>,
-    definition: Arc<ObjectDefinition>,
-    doc: Arc<ParticleDocument>,
-    parameter: i32,
-    movement: ParticleMovement,
-    elapsed: i32,
+    shot: ReflectedProjectile,
     controller: bool,
     removed: bool,
     unowned: bool,
 }
 impl Pending {
-    /// 93CD10 将初始 X 关于当前 X 对称，保留另外两轴、角度、速度及寿命，翻转 +58。
-    fn packet(&self, owner: [u16; 2], identity: [u16; 2], elapsed: i32) -> Result<Packet> {
-        let mut motion = self.movement.clone();
-        let mut state = moving::initial_motion(&motion, 0);
-        state.step(&self.doc, elapsed)?;
-        let x = crate::physics::round_coordinate(state.position[0]);
-        motion.position[0] = x.wrapping_mul(2).wrapping_sub(motion.position[0]);
-        motion.right = !motion.right;
-        Ok(Packet {
-            owner,
-            identity,
-            index: self.definition.index.try_into()?,
-            parameter: self.parameter,
-            secondary: [u16::MAX, 0],
-            motion,
-            data: vec![],
-        })
-    }
-
     /// 944F0D、944F61 从原运动年龄恢复，派生对象、首帧和队伍均交给正常创建流程。
     fn install(&self, m: &mut Monster, packet: &Packet, elapsed: i32, now: i32) -> Result<()> {
         let attack = m.attack_values();
-        let remote = std::mem::replace(&mut m.objects.remote, !self.controller);
-        let result = m.objects.spawn_registered(
-            ObjectSpawn {
-                definition: self.definition.clone(),
-                level: self.parameter,
-                master: Some(Key::Monster(packet.owner)),
-            },
-            Some(self.doc.clone()),
-            moving::initial_motion(&packet.motion, now),
-            false,
-            Some((packet.identity[0], Some(packet.identity[1]))),
-        );
-        m.objects.remote = remote;
-        result?;
         let team = i32::from(m.team());
-        let o = m
-            .objects
-            .instances
-            .last_mut()
-            .context("missing reflected object")?;
+        let o = self.shot.install(
+            &mut m.objects,
+            Key::Monster(packet.owner),
+            packet,
+            elapsed,
+            now,
+            !self.controller,
+        )?;
         o.inherit_monster(&attack);
         o.team = Some(team);
-        o.install_particle_motion(self.doc.clone(), &packet.motion, elapsed, now)?;
         Ok(())
     }
 }
@@ -120,29 +85,14 @@ impl Monster {
         if !controller && incoming.is_none() {
             return Ok(false);
         }
-        // 4F8DF0 对 200…204 返回真，此时 7ACEB6 清空第一归属。不可伪造怪物归属。
-        let unowned = matches!(o.team, Some(200..=204));
-        let doc = o.particle.clone().unwrap();
-        let mut movement = moving::movement(
-            &doc,
-            o.motion
-                .spawn
-                .position
-                .map(crate::physics::round_coordinate),
-            o.motion.right,
-        )?;
-        movement.rotation = o.motion.spawn.rotation.map(|x| x as i16);
-        let elapsed = o.motion.elapsed_ms(now).max(0);
+        let shot = o.reflection(now)?;
         let entry = Pending {
             incoming,
-            definition: o.definition.clone(),
-            doc,
-            parameter: o.level,
-            movement,
-            elapsed,
+            shot,
             controller,
             removed: false,
-            unowned,
+            // 4F8DF0 命中特殊队伍时 7ACEB6 清空第一归属。
+            unowned: matches!(o.team, Some(200..=204)),
         };
         if let Some(id) = incoming {
             self.sync.reflections.retain(|p| p.incoming != Some(id));
@@ -163,6 +113,7 @@ impl Monster {
         seat: u8,
         now: i32,
         networked: bool,
+        registry: &mut summon::Registry,
     ) -> Result<()> {
         if self.sync.reflections.is_empty() {
             return Ok(());
@@ -189,14 +140,16 @@ impl Monster {
                 used.insert(id[1]);
             }
             let id = [passive_network(seat), summon::allocate(player, &used)?];
-            let packet = p.packet(self.identity(), id, p.elapsed)?;
-            p.install(self, &packet, p.elapsed, now)?;
+            let packet = p.shot.packet(self.identity(), id, p.shot.elapsed)?;
+            p.install(self, &packet, p.shot.elapsed, now)?;
+            player.objects.summon_ids.insert(id[1]);
+            registry.shots.insert(id);
             if networked && let Some(old) = p.incoming {
                 self.sync.reflected.push(DestroyObjectPacket(old).message());
                 self.sync.reflected.push(PeerMessage {
                     kind: 2,
                     opcode: CREATE_PASSIVE_OBJECT,
-                    body: packet.encode_particle_at(p.elapsed)?,
+                    body: packet.encode_particle_at(p.shot.elapsed)?,
                 });
                 self.objects.published.insert(id);
             }
@@ -247,11 +200,11 @@ impl Battle {
             if !p.removed
                 || p.controller
                 || p.incoming == Some(packet.identity)
-                || p.doc.life.is_some_and(|n| n > 0 && elapsed > n)
+                || p.shot.life().is_some_and(|n| n > 0 && elapsed > n)
             {
                 continue;
             }
-            if p.packet(m.identity(), packet.identity, elapsed)? == packet {
+            if p.shot.packet(m.identity(), packet.identity, elapsed)? == packet {
                 let p = m.sync.reflections.remove(i);
                 p.install(m, &packet, elapsed, now)?;
                 return Ok(true);

@@ -88,6 +88,57 @@ class ClientResources(unittest.TestCase):
         self.assertTrue(any(row.endswith(' 未打包 ' + image) for row in errors))
         self.assertTrue(any(row.endswith('/sati/action/magic.act 未挂载 AURA_ICE_DMG') for row in errors))
 
+    def test_object_dependencies(self):
+        """删除实际摆放行的附加动画、销毁粒子、通道变化和音效，不能靠初始外观通过。"""
+        root = ROOT / 'dnf-client'
+        images = {name: json.loads((root / f'{name}-resources.json').read_bytes())
+                  for name in (*DUNGEON_IMAGES, 'dungeon-entry')}
+        audio = [json.loads(p.read_bytes()) for p in root.glob('*audio*.json')]
+        removed = {'sprite/map/act3/behecloud_1st_01.img',
+                   'sprite/map/village/cartel/object/groznyinside/stone_destroy.img',
+                   'sprite/map/realskycastle/bigjar_particle.img',
+                   'sprite/map/breakableobject/skycastle/motorfandestroy.img',
+                   'sprite/map/pathgate/act4/04exitleft05.img'}
+        for data in images.values():
+            for pack in data['packages']:
+                pack['entries'] = [e for e in pack['entries'] if e['path'].lower() not in removed]
+        for data in audio:
+            data['tags'] = [tag for tag in data['tags'] if tag not in ('VM_MINE', 'SPINNER_DMG')]
+        errors = []
+        check_dungeon_dependencies(root, images, audio, errors)
+        self.assertEqual({e.split(' 未打包 ')[1] for e in errors if ' 未打包 ' in e}, removed)
+        self.assertEqual({e.split(' 未挂载 ')[1] for e in errors if ' 未挂载 ' in e},
+                         {'VM_MINE', 'SPINNER_DMG'})
+
+    def test_catalog_gaps(self):
+        """原包登记缺口须精确对应原始声明。入口新增同一怪物或遗漏现有图集依旧报错。"""
+        from reference_pvf import Archive
+        from verify_client_resources import reviewed_monster_gaps
+        root = ROOT / 'dnf-client'
+        images = {name: json.loads((root / f'{name}-resources.json').read_bytes())
+                  for name in (*DUNGEON_IMAGES, 'dungeon-entry')}
+        audio = [json.loads(p.read_bytes()) for p in root.glob('*audio*.json')]
+        errors = []
+        actual = check_dungeon_dependencies(root, images, audio, errors)
+        self.assertFalse(errors)
+        self.assertEqual(actual, reviewed_monster_gaps(Archive.open(root / 'Script.pvf')))
+        self.assertEqual(len(actual), 16)
+        # 同一目录中原包实际提供的主体不能套用 light 附层的结论。
+        body = 'sprite/monster/cartel/engineer.img'
+        for pack in images['dungeon-monster-objects']['packages']:
+            pack['entries'] = [row for row in pack['entries'] if row['path'].lower() != body]
+        check_dungeon_dependencies(root, images, audio, errors)
+        self.assertTrue(any(e.endswith(' 未打包 ' + body) for e in errors))
+        errors.clear()
+        catalog = images['dungeon-monster-objects']['scripts']
+        for name in ('engineer/engineer.mob', 'silkhat/silkhat.mob'):
+            path = 'monster/newmonsters/cartel/' + name
+            images['dungeon-entry']['scripts'][path] = catalog[path]
+        check_dungeon_dependencies(root, images, audio, errors)
+        self.assertTrue(any(e.endswith(' 未打包 sprite/monster/cartel/engineer_light.img') for e in errors))
+        self.assertTrue(any(e.endswith(' 未登记 OBJ 8871') for e in errors))
+        self.assertTrue(any(e.endswith(' 未登记 MOB 61460') for e in errors))
+
     def test_missing_shared_sample(self):
         """保留场景标签，模拟换机时漏掉提供 WAV 的清单，不依赖原始打包顺序。"""
         root = ROOT / 'dnf-client'

@@ -71,7 +71,7 @@ impl Monster {
         }
         self.control.actor = master;
         self.control.alerts.clear();
-        self.pending_get_up = false;
+        self.pending_get_up = None;
         self.control.check_position = true;
         self.control.heading = None;
         self.publish_condition = self.condition.is_some();

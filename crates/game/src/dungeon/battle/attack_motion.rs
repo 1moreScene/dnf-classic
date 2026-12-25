@@ -43,7 +43,6 @@ pub(super) fn projectiles(
 enum Landing {
     Frame(i32),
     Roll { slot: usize, up: i32, down: i32 },
-    Jump,
 }
 
 #[derive(Clone, Copy)]
@@ -113,7 +112,7 @@ pub(super) struct Parameters {
     jumps: BTreeMap<usize, JumpAttack>,
     dashes: BTreeMap<usize, Dash>,
     pub(super) extra: BTreeMap<usize, Motion>,
-    jump: Option<(i32, i32)>,
+    pub(super) jump: Option<(i32, i32)>,
     bites: i32,
     bite_attacks: BTreeMap<usize, AttackInfo>,
     pub(super) eye_level: Option<i32>,
@@ -156,15 +155,19 @@ impl Parameters {
         let id = info.monster_index;
         let slots: &[usize] = match id {
             _ if crate::passive_object::native_rtti::attached_contact(id.into()) => &[1],
+            _ if crime_buffalo::normal(id) => &[0, 4],
+            _ if knights::expeller_start(id).is_some() => &[0, 4],
             711 => &[0, 1],
             _ if matches!(id, 50064 | 50065 | 50067) || native_rtti::guard_block(id) => &[0, 1, 2, 3, 4],
             50068 => &[0, 1, 2, 3, 4, 5],
             _ if native_rtti::zombie(id) || native_rtti::devourer(id) => &[0, 1],
-            5001..=5005 | 5007 | 50000 | 50072 | 50095 => &[0, 1],
+            5001..=5005 | 50000 | 50072 | 50095 | 50071 | 17 => &[0, 1],
+            5007 => &[0, 1, 2, 3, 4, 5, 6, 7, 8],
+            60011 => &[0, 1, 2],
             250 | 252 => &[0, 1, 2, 3],
             251 => &[0, 1, 2, 3, 6],
             _ if native_rtti::rolling_spider(id) || native_rtti::araclotho(id) => &[1, 2],
-            _ if id == 17 || native_rtti::evil_eye(id) => &[0],
+            _ if native_rtti::evil_eye(id) => &[0],
             1006 | 50073..=50076 => &[0, 1],
             3002 => &[14, 16, 17],
             _ => &[],
@@ -295,7 +298,7 @@ impl Parameters {
                 }
             }
         }
-        let jump = if id == 202 || native_rtti::alex(id) {
+        let jump = if get_up::can_jump(id) {
             Some((
                 mob.scaled("[jump power]", level)?,
                 mob.scaled("[jump speed]", level)?,
@@ -324,7 +327,7 @@ impl Parameters {
                 if extra.contains_key(&slot)
                     && let Some(owner) = mob.resource(path, "[etc attack info]", index)?
                 {
-                    bite_attacks.insert(slot, AttackInfo::from_script(&pvf.read(&owner)?)?);
+                    bite_attacks.insert(slot, AttackInfo::from_monster_script(&pvf.read(&owner)?, level)?);
                 }
             }
             scaled(0)?
@@ -459,18 +462,6 @@ impl Monster {
                     height = if index == 1 { 120 } else { 90 };
                 }
             }
-            (id, 1) if id == 202 || native_rtti::alex(id) => {
-                // 81D2DE 的起跳、下落、落地为 1、3、5，81D430 进入普通跳跃。
-                let (power, speed) = self.data.attack_motion.jump.unwrap();
-                jump.gravity = BASE_GRAVITY * speed / 100;
-                jump.vertical = crate::physics::compute_lift_velocity(
-                    self.equipment_value(8, power),
-                    self.data.weight,
-                    speed,
-                )?;
-                jump.horizontal = [delta[0].signum() * 114., delta[1].signum() * 57.];
-                jump.landing = Landing::Jump;
-            }
             (id, slot) if matches!((id, slot), (250 | 251, 0 | 6)) || (native_rtti::devourer(id) && slot == 2) => {
                 height = 120;
                 jump.horizontal[0] = sign * 200.;
@@ -541,7 +532,7 @@ impl Monster {
     }
 
     /// 522130、522B60 与受击使用同一份物理控制记录。
-    fn attack_physics(&self) -> PhysicsControlState {
+    pub(super) fn attack_physics(&self) -> PhysicsControlState {
         PhysicsControlState {
             axes: self.position.map(|position| MotionAxis {
                 position,
@@ -726,6 +717,7 @@ impl Monster {
 
     /// 普通地面攻击不能借由运动校正改变高度。
     pub(super) fn attack_can_fly(&self) -> Result<bool> {
+        if matches!(self.state, State::Jump(_)) {return Ok(true)}
         if matches!(self.state, State::Custom(_)) {
             return Ok(self.act_movement.as_ref().is_some_and(|act| act.can_change_height));
         }
@@ -741,7 +733,7 @@ impl Monster {
 
     /// 远端以 04 的速度与高度恢复同一跳跃，不重复选择目标或重置攻击时钟。
     pub(super) fn receive_flight(&mut self, p: &dnf_protocol::peer::MotionPacket) -> Result<()> {
-        if self.knight_defending() {
+        if self.knight_defending() || matches!(self.state,State::Jump(crate::character::state::JumpPhase::Airborne)) {
             self.attack_motion.axes=Some(std::array::from_fn(|i|MotionAxis{position:p.position[i],velocity:p.velocity[i],acceleration:p.acceleration[i],acceleration_remaining_ms:p.remaining[i]}));
             return Ok(());
         }
@@ -751,7 +743,8 @@ impl Monster {
         if self.attack_motion.bite.is_some() {
             return Ok(());
         }
-        if self.data.darksteel.is_some() && self.data.skills[i].index==2 {
+        if self.data.darksteel.is_some() && self.data.skills[i].index==2
+            || self.info.monster_index==50071 && self.data.skills[i].index==1 && p.velocity[0]!=0. {
             self.attack_motion.axes=Some(std::array::from_fn(|i|MotionAxis{position:p.position[i],velocity:p.velocity[i],acceleration:p.acceleration[i],acceleration_remaining_ms:p.remaining[i]}));
             return Ok(());
         }
@@ -811,6 +804,9 @@ impl Monster {
         let index = self.data.skills[i].index;
         let id = self.info.monster_index;
         let elapsed = now.wrapping_sub(self.attack_motion.started);
+        if (id,index)==(50071,1) {
+            return self.advance_tackle(map,now,dt,entered,controller,elapsed);
+        }
         // 6CCB10 的最后一条触手移除回调和 820CB3 的空目标路径都走 81E6E0。
         if id == 3002
             && matches!(index, 12 | 13 | 15)
@@ -975,10 +971,6 @@ impl Monster {
         }
         match jump.landing {
             Landing::Frame(frame) if ground => self.seek_attack_frame(frame, now, entered)?,
-            Landing::Jump if ground => self.seek_attack_frame(5, now, entered)?,
-            Landing::Jump if vz <= 0. && self.animation.frame.is_some_and(|f| f < 3) => {
-                self.seek_attack_frame(3, now, entered)?
-            }
             Landing::Roll { slot, up, down } => {
                 if vz > 0. && z > up as f32 && self.attack_motion.extra.is_none() {
                     self.set_extra(slot, now, entered)?;
@@ -1093,6 +1085,11 @@ impl Monster {
             && self.attack_motion.bite.is_some_and(|(key, _)| key == id)
     }
 
+    /// 读取当前被咬对象，不创建网络参数。
+    pub(super) fn bite_target(&self)->Option<[u16;2]>{
+        self.attack_motion.bite.map(|(id,_)|id)
+    }
+
     /// 17 保存受害者身份，18 只使用已登记的本次抓咬。
     pub(super) fn bite_packet(&self) -> Option<(u8, Vec<i32>)> {
         if let Some(([a, b], _)) = self.attack_motion.bite {
@@ -1140,6 +1137,7 @@ impl Monster {
         self.act_vertical = None;
         self.start_attack_motion(now);
         self.attack_motion.bite = Some((target, 0));
+        self.wear_blood_teeth()?;
         if self.attaches_on_contact() {
             if let Some(states) = &mut self.statuses {states.reject_install=true;}
             self.native.sounds.push("HOLD");
@@ -1158,6 +1156,9 @@ impl Monster {
 
     /// 8395DD 直接播放松口。85B722 和 82D19A 的后退跳落地才定位到第 1 帧。
     fn release_bite(&mut self, now: i32) -> Result<()> {
+        if self.info.monster_index == 5005 && self.bite_target_bleeding() {
+            self.request_speech(24, Some(1), false);
+        }
         self.attack_motion.bite = None;
         self.attack_motion.releasing = true;
         self.attack_motion.attachment = None;
@@ -1228,6 +1229,8 @@ impl Monster {
         }
         if !local { return Ok(false); }
         let [x, y, z] = self.position();
+        let enchant = self.enchanted_attack(attack);
+        let attack = enchant.as_ref().unwrap_or(attack);
         let sign = if self.right { 1 } else { -1 };
         let center = match self.info.monster_index {
             id if native_rtti::zombie(id) => [x + sign * 40, y, z + player.runtime.height / 2],

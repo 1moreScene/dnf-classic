@@ -193,6 +193,12 @@ pub(crate) fn dingo(index: u16) -> bool {
     matches!(index, 50090 | 55026)
 }
 
+/// 8149B0 的驱逐者含装备召唤登记，同走 80AB60。
+#[rustfmt::skip]
+pub(crate) fn expeller(index: u16) -> bool {
+    matches!(index, 700 | 60108)
+}
+
 /// 811F80 和 810780 切换防御属性、计时和受击状态。
 #[rustfmt::skip]
 pub(crate) fn guard_block(index: u16) -> bool {
@@ -269,6 +275,12 @@ pub(crate) fn zombie(index: u16) -> bool {
 #[rustfmt::skip]
 pub(crate) fn hollow_eye(index: u16) -> bool {
     matches!(index, 211 | 60114)
+}
+
+/// 849060 接收自爆通知，848E21 创建爆炸物，848E6C 经 +67C 自行销毁。
+#[rustfmt::skip]
+pub(crate) fn krazy_ivan(index: u16) -> bool {
+    matches!(index, 5006 | 50070 | 60101)
 }
 
 /// 84831C 赋初值，CNPrag 的构造器另覆盖投掷物。

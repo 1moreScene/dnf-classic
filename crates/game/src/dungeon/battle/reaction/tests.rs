@@ -211,9 +211,13 @@ fn monster_attack_catalog() -> Result<()> {
             target.position[2] = 0;
             m.control.target = Some(target.key);
             for (i, s) in data.skills.iter().enumerate() {
-                // 市政厅用攻击动作释放盗匪，不需要近战 ATK。
+                // 市政厅用攻击动作释放盗匪。显式空路径保留 512F11 的缺省资料，主体没有近战框。
                 if m.hall().is_some() {
-                    hall_slots.push((index, s.index, s.enabled, s.attack.is_some()));
+                    let attack = s.attack.as_ref().expect("市政厅缺省攻击资料");
+                    assert!(attack.attack_enemy && !attack.weapon_damage_apply);
+                    assert_eq!((attack.damage, attack.absolute_damage), (0., 0));
+                    let melee = s.motion.clip.frames.iter().any(|f| !f.attack_boxes.is_empty());
+                    hall_slots.push((index, s.index, s.enabled, melee));
                 }
                 checked += 1;
                 enabled += usize::from(s.enabled);

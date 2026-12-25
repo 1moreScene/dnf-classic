@@ -49,6 +49,7 @@ pub(crate) struct QuestWindow {
     choice: Option<u16>,
     repeat: Option<repeat::Repeat>,
     reward: Option<(u16, dnf_protocol::quest::Reward)>,
+    closed_reward: Option<u16>,
     hunt_names: BTreeMap<(u8, u32), String>,
     start: usize,
     list_start: usize,
@@ -727,12 +728,7 @@ impl GameUi {
                 .and_then(|s| s.parse().ok())
             {
                 if self.quest_rows(owner).iter().any(|q| q.id == id) {
-                    // 981AC7 详情和进行中的任务互斥占用右槽。
-                    self.close_navigation_window(WindowKind::Resident(14))?;
-                    self.quest.start = 0;
-                    self.quest.choice = None;
-                    self.open_quest_dialog(assets, id, now)?;
-                    self.quest.selected = Some(id);
+                    self.select_npc_quest(assets, id, now)?;
                 }
                 return Ok(None);
             }
@@ -774,6 +770,16 @@ impl GameUi {
             return Ok(Some(req));
         }
         Ok(None)
+    }
+
+    /// 981AC7 点击委托及同一 NPC 的后续任务都以详情替换右侧进行中的任务。
+    fn select_npc_quest(&mut self, assets: &Assets, id: u16, now: u64) -> Result<()> {
+        self.close_navigation_window(WindowKind::Resident(14))?;
+        self.quest.start = 0;
+        self.quest.choice = None;
+        self.open_quest_dialog(assets, id, now)?;
+        self.quest.selected = Some(id);
+        Ok(())
     }
 
     /// 981AA8 → A18947 → A173A0。未领取显示委托，满足交付条件读完成文本，进行中只开详情。

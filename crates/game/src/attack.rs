@@ -167,6 +167,18 @@ impl AttackInfo {
         s.level = p.level.into();
         true
     }
+    /// 5113B0 加载 MOB 的攻击资料时用实例等级修正非空槽。脚本值是有符号偏移，
+    /// 512ED3、513021 均先复制模板再加一次，命中重播和直接异常请求不能再加。
+    pub(crate) fn from_monster_script(raw: &[u8], level: i32) -> Result<Self> {
+        let mut attack = Self::from_script(raw)?;
+        for slot in &mut attack.active_status {
+            if slot.status != 18 {
+                slot.level = slot.level.wrapping_add(level);
+            }
+        }
+        Ok(attack)
+    }
+
     /// 角色、怪物和被动对象共用原 8A19D0 的播放读取与安装顺序。
     pub fn from_script(raw: &[u8]) -> Result<Self> {
         Self::from_document(&AttackDocument::parse_for_playback(raw)?)

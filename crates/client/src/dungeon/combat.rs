@@ -357,7 +357,8 @@ impl RoomCombat {
                 let layers = m.layers();
                 let color = m.action_color();
                 let body_tint = m.frenzy_color();
-                let scale = m.motion_scale() * color.map_or(1., |v| v.1);
+                // ADDC40 已覆盖每帧的实际比例，不能再次乘 ANI 或怪物原始体型。
+                let scale = if m.animation.image_rate.is_some() { 1. } else { m.motion_scale() };
                 // AD8760 的末参为零，按负层、主体、非负层重画当前外观。只给常规绘制登记影子和霸体。
                 let appearance = |scene: &mut Scene, assets: &mut Assets, name: &str, pos, alpha,
                                   tint: Option<[u8; 4]>| -> Result<usize> {
@@ -376,9 +377,11 @@ impl RoomCombat {
                         )?;
                         scene.set_alpha(id, alpha)?;
                         let state = &mut scene.states[id.index()];
-                        state.animation_color = tint.or(if n == body { body_tint } else { None })
-                            .or_else(|| color.map(|v| v.0));
+                        state.animation_color = tint.or_else(|| color.map(|v| v.0));
                         if n == body {
+                            if tint.is_none() {
+                                state.animation_overlay = body_tint.map(|rgba| (2, rgba));
+                            }
                             scene.sync_game_animation(id, &m.animation, !m.right, scale)?;
                         } else {
                             // AD8030 短附层的空帧只跳过本层，卸装的部件也不能在叠画中重新出现。
@@ -402,6 +405,16 @@ impl RoomCombat {
                 for (n, (position, alpha)) in m.knight_traces().into_iter().enumerate() {
                     appearance(scene, assets, &format!("mob-trace-{uid}-{n}"), position, alpha, None)?;
                 }
+                // 848870 后层画上校残影，前层画普通脉动或两种伊凡共用的预警。
+                let ivan = |scene: &mut Scene, assets: &mut Assets, front| -> Result<()> {
+                    if let Some(([dx, dy], rgba)) = m.ivan_overlay(front) {
+                        let [x, y, z] = m.position();
+                        appearance(scene, assets, &format!("mob-ivan-{owner}-{uid}-{front}"),
+                            [x + dx, y + dy, z], 255, Some(rgba))?;
+                    }
+                    Ok(())
+                };
+                ivan(scene, assets, false)?;
                 for back in [true, false] {
                     if !back {
                         first = Some(appearance(scene, assets, &format!("mob-{owner}-{uid}"),
@@ -443,6 +456,13 @@ impl RoomCombat {
                         }
                     }
                 }
+                for (n,(path,clock,pos,scale)) in m.vilmark_layers().enumerate() {
+                    let id=scene.add_control(Control::new(format!("mob-vilmark-{owner}-{uid}-{n}"),
+                        world.screen_position(pos,Layer::Normal),Parameters::Animation{path:path.to_owned()})?,assets)?;
+                    scene.set_alpha(id,m.alpha())?;
+                    scene.sync_game_animation(id,clock,!m.right,scale)?;
+                }
+                ivan(scene, assets, true)?;
                 if let Some(([dx, dy], rgba)) = m.knight_overlay() {
                     let [x, y, z] = m.position();
                     appearance(scene, assets, &format!("mob-tint-{uid}"),
@@ -508,33 +528,38 @@ impl RoomCombat {
                 if !o.dead
                     && let Some(clock) = &o.animation
                 {
-                    draw(
-                        scene, assets,
-                        format!(
-                            "mob-{}-{}-object-{}",
-                            m.identity()[0],
-                            m.identity()[1],
-                            o.id
-                        ),
-                        o.animation_path(),
-                        o.position(),
-                        o.motion.right,
-                        clock,
-                        o.motion.opacity())?;
-                    for (j, sub) in o.object_layers().iter().enumerate() {
-                        draw(
-                            scene, assets,
-                            format!(
-                                "mob-{}-{}-object-{}-layer-{j}",
-                                m.identity()[0],
-                                m.identity()[1],
-                                o.id
-                            ),
-                            &sub.path,
-                            o.position(),
-                            o.motion.right,
-                            &sub.clock,
-                            o.motion.opacity())?;
+                    for back in [true,false] {
+                        if !back {
+                            draw(
+                                scene, assets,
+                                format!(
+                                    "mob-{}-{}-object-{}",
+                                    m.identity()[0],
+                                    m.identity()[1],
+                                    o.id
+                                ),
+                                o.animation_path(),
+                                o.position(),
+                                o.motion.right,
+                                clock,
+                                o.motion.opacity())?;
+                        }
+                        for (j, sub) in o.object_layers().iter().enumerate() {
+                            if (sub.layer < 0) != back {continue;}
+                            draw(
+                                scene, assets,
+                                format!(
+                                    "mob-{}-{}-object-{}-layer-{j}",
+                                    m.identity()[0],
+                                    m.identity()[1],
+                                    o.id
+                                ),
+                                &sub.path,
+                                o.position(),
+                                o.motion.right,
+                                &sub.clock,
+                                o.motion.opacity())?;
+                        }
                     }
                     for (j, ([dx, dz], tile)) in o.laser_segments().enumerate() {
                         let [x, y, z] = o.position();
@@ -936,6 +961,13 @@ impl DungeonScene {
             c.battle.sync_chandeliers(&mut traps.world, now)?;
         }
         c.battle.install_attack_targets(self.world.traps.as_ref().map(|t| &t.world));
+        for object in self.world.objects.iter_mut().filter(|o| matches!(o.id, 1066..=1068)) {
+            if object.siroco_scream(now, c.battle.open()) {
+                player.runtime.resources.play("R_SIROCO_SCREAM");
+            }
+        }
+        c.battle.include_static_objects(self.world.objects.iter()
+            .filter(|o|o.map_row.is_some() && !o.dynamic()).map(|o|(o.id,o.position,o.team)));
         let deaths = c
             .battle
             .update(player, self.world.collision_map(), now, &targets)?;
@@ -967,9 +999,18 @@ impl DungeonScene {
             }
         }
         let targets=self.others.iter().map(|m|&m.active.player).collect::<Vec<_>>();
+        #[cfg(all(feature = "probe", not(feature = "packaged")))]
+        let previous_count = c.battle.monsters.len();
         c.battle.resolve_monster_summons(
             &assets.pvf, self.world.collision_map(), player, &mut c.deaths.scene, now,
         )?;
+        #[cfg(all(feature = "probe", not(feature = "packaged")))]
+        if let Some(first) = c.battle.monsters.get(previous_count) {
+            let added = &c.battle.monsters[previous_count..];
+            let index = first.info.monster_index;
+            let count = added.iter().filter(|m| m.info.monster_index == index).count();
+            eprintln!("probe_spawn={index},{count},{now}");
+        }
         c.battle.resolve_zealots(&assets.pvf, self.world.collision_map(), player, now)?;
         c.battle.create_apc_objects(&assets.pvf,self.world.collision_map(),player,&targets,now)?;
         for (a,view) in c.battle.apcs.iter_mut().zip(&mut c.apc_views) {
@@ -1442,9 +1483,17 @@ fn monster_equipment_pixels() -> Result<()> {
             m.animation = dnf_game::animation::CNRDAnimation::new(clip, 0)?;
             m.animation.seek_to_frame(5, 0)?;
         }
+        // 驱逐者先播独立的起身 ANI，结束后才穿上构造器登记的六件装备。
+        let now = if index == 700 {
+            super::expeller_test::approach(&mut dungeon, &mut active);
+            for t in [0, 2000, 4400] {
+                super::expeller_test::step(&mut dungeon, &mut active, &assets, t)?;
+            }
+            4400
+        } else { 0 };
         for right in [true, false] {
             let m = &mut dungeon.combat.battle.monsters[0];
-            m.animation.advance(0)?;
+            m.animation.advance(now)?;
             m.right = right;
             let [x, y, _] = m.position();
             dungeon.world.follow_world([x, y]);

@@ -4004,6 +4004,7 @@ impl Controller for CharacterFlow {
         if !scene.fullscreen_cutscene {
             self.dirty |= self.game_ui.follow_skill_drag(scene);
             self.events(scene, assets, events)?;
+            self.dirty |= self.game_ui.process_quest_reward_close(assets, scene.elapsed_ms)?;
             if self.comic.as_ref().is_some_and(|c| c.finished) {
                 self.comic = None;
                 self.dirty = true;
@@ -4337,8 +4338,12 @@ impl Controller for CharacterFlow {
                         self.state.modal=Some(Modal::Notice{message:assets.strings.getStr(44096)?.replacen("%d",&ok.to_string(),1).replace("%d",&bad.to_string())});
                     }
                     if let Err(code) = result && !matches!(request, Production::Disjoint { .. }) {
+                        // 频道用 4 表示产物无法入包，10 表示金币不足。普通合成使用对应的原版词条。
+                        // 副职业制作在 41BE0F 单独处理空间不足，不能回落到 9BB7FB 的缺料提示。
                         let text = match code {
-                            10 => 751,
+                            4 if matches!(request, Production::Expert { .. }) => 44077,
+                            4 => 758,
+                            10 => 750,
                             23 => 1657,
                             _ => 929,
                         };
@@ -5404,6 +5409,12 @@ pub fn run_cli(args: &[String]) -> Result<()> {
             {
                 "tick" => advance(&mut scene, &mut assets,
                     command["milliseconds"].as_u64().context("event milliseconds missing")?),
+                #[cfg(all(feature = "probe", not(feature = "packaged")))]
+                "probe_attacks" => flow.dungeon.as_mut().context("missing probe dungeon")?.probe_attacks(
+                    serde_json::from_value(command["index"].clone())?,
+                    serde_json::from_value(command["slot"].clone())?,
+                    flow.session_elapsed.wrapping_add(scene.elapsed_ms) as i32,
+                )?,
                 #[cfg(test)]
                 "fixture_weapon_wear" => flow
                     .dungeon

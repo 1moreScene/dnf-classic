@@ -24,10 +24,25 @@ pub(super) struct Entry {
 #[derive(Default)]
 pub(super) struct Order {
     nodes: Vec<(u8, Key)>,
+    indices: Vec<usize>,
 }
 impl Order {
     /// 每次先摘已注销节点，再按真实图形创建顺序插入；引用对象不存在时按普通尾插处理。
     pub(super) fn sort(&mut self, entries: &[Entry]) -> Vec<usize> {
+        // 同一批唯一节点保持输入顺序时，直接沿上一帧的队列按新纵深稳定排序。
+        // 逐个核对层和完整身份，新增、移除、换层或输入重排仍走下方的引用登记。
+        if self.indices.len() == entries.len()
+            && self.nodes.len() == entries.len()
+            && self.indices.iter().zip(&self.nodes).all(|(&i, &key)| {
+                (entries[i].layer, entries[i].key) == key
+            })
+        {
+            self.indices.sort_by_key(|&i| (entries[i].layer, entries[i].depth));
+            for (key, &i) in self.nodes.iter_mut().zip(&self.indices) {
+                *key = (entries[i].layer, entries[i].key);
+            }
+            return self.indices.clone();
+        }
         // 51E5E0 换层时从原队列摘除并在新层重新登记，不能沿用上一层的相对次序。
         let present: BTreeSet<_> = entries.iter().map(|e| (e.layer, e.key)).collect();
         self.nodes.retain(|key| present.contains(key));
@@ -67,6 +82,10 @@ impl Order {
             .iter()
             .map(|&i| (entries[i].layer, entries[i].key))
             .collect();
+        self.indices.clear();
+        if positions.len() == entries.len() {
+            self.indices.extend_from_slice(&sorted);
+        }
         sorted
     }
 }
@@ -136,4 +155,35 @@ fn dungeon_loot_scene_layer_reentry_and_pickup() {
     entries.remove(1);
     entries[1].depth = 300;
     assert_eq!(order.sort(&entries), [1, 0]);
+}
+
+/// 旧队列只可用于身份与层次完全相同的一组。逐帧与强制重新登记检查的结果比较。
+#[cfg(test)]
+#[test]
+fn draw_order_same_count() {
+    let mut entries: Vec<_> = (0..40)
+        .map(|i| Entry {
+            key: Key::Entry(i),
+            layer: 0,
+            depth: i as i32,
+            registration: i as u64,
+            reference: None,
+        })
+        .collect();
+    let mut order = Order::default();
+    let mut reference = Order::default();
+    for frame in 0..8 {
+        match frame {
+            1 => entries.reverse(),
+            2 => entries[1].layer = 1,
+            3 => entries[1].key = Key::Drop(5),
+            4 => entries[1].layer = 0,
+            5 => entries.iter_mut().for_each(|e| e.depth = 10),
+            6 => entries[0].depth = 0,
+            7 => entries.clear(),
+            _ => {}
+        }
+        reference.indices.clear();
+        assert_eq!(order.sort(&entries), reference.sort(&entries));
+    }
 }

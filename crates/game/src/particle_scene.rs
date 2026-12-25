@@ -474,6 +474,11 @@ impl ParticleScene {
             Source::Passive(e) => &e.particle,
             Source::Graphics(g) => &g.document,
         };
+        // AF0843 的怪物主体发射不属于 ObjectWorld 内的某个子 OBJ。
+        // 仅本次 +5C 需要存活，正频率 PTL 也必须消费首粒额度。
+        if matches!(generator.source, Source::Graphics(_)) && owner == 0 {
+            generator.owner = None;
+        }
         generator.position = Emitter::origin(doc, point, right);
         if let Some(s) = &doc.sound {
             world.outputs.push((owner, pos, right, Command::Sound(s.clone())));

@@ -709,8 +709,15 @@ impl Client {
                 ensure!(count != 0, "channel connection closed");
                 self.input.extend_from_slice(&bytes[..count]);
             };
-            self.receive_notification(&frame)?;
-            if matches(&frame)? {
+            let matched = matches(&frame)?;
+            // 命令 35、36 的同步答复由 quest 返回。只有未匹配的主动推送才交给 GM 通知路径。
+            // 通知 21 等即使是本次等待目标也要更新角色资料并交给界面。
+            if !(matched && frame.kind == 1
+                && matches!(frame.opcode, quest::SET_QUEST_TRIGGER | quest::FINISH_QUEST))
+            {
+                self.receive_notification(&frame)?;
+            }
+            if matched {
                 return Ok(frame);
             }
         }

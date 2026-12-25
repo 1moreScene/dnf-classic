@@ -483,6 +483,22 @@ impl ObjectWorld {
                 || self.expected_removals.iter().any(|c| c.accepts(p)))
     }
 
+    /// 同一怪物可同时留有换主前后的对象。只有在本席已回放对应 CREATE 后才承接子 15。
+    pub fn receive_registered_child(
+        &mut self,
+        pvf: &Archive,
+        p: &StationaryObjectPacket<0>,
+        now: i32,
+    ) -> Result<Option<bool>> {
+        if self.expected_child(p).is_none() {
+            return Ok(None);
+        }
+        let previous = std::mem::replace(&mut self.remote, true);
+        let result = self.receive_child(pvf, p, now);
+        self.remote = previous;
+        result.map(Some)
+    }
+
     /// 只接受已回放的 ACT 声明或同一片雪的单次递减创建；不凭外部编号直接加载任意 OBJ。
     pub fn receive_child(
         &mut self,
@@ -650,7 +666,8 @@ impl ObjectWorld {
     /// 怪物换控制席时只更新来源场景，新旧投射物各自保留创建时的控制标志。
     pub(crate) fn install_native_scene(&mut self, owner:Identity, scene:Arc<[Candidate]>) {
         self.owner=Some(owner);
-        self.scene=scene;
+        self.source_last = None;
+        self.scene = scene.into();
     }
     /// 51FC50 的地图机关没有角色父对象。场景里的首个玩家不能成为机关的属性来源。
     pub fn install_map_scene(&mut self, scene: Arc<[Candidate]>) {
@@ -685,7 +702,8 @@ impl ObjectWorld {
         self.shared_triggers = None;
         self.owner = owner;
         self.remote = remote;
-        self.scene = scene;
+        self.source_last = None;
+        self.scene = scene.into();
         for object in &mut self.instances {
             object.owner = self.owner;
             if object.master.is_none() {
@@ -693,6 +711,7 @@ impl ObjectWorld {
             }
             object.remote = remote;
         }
+        if self.instances.is_empty() { return; }
         let current = self.snapshot();
         for object in &mut self.instances {
             object.scene = current.clone();
@@ -739,17 +758,18 @@ impl ObjectWorld {
 
     /// 本地对象即使没有网络编号也能参加 WHICH PASSIVE。
     pub(crate) fn snapshot(&self) -> Arc<[Candidate]> {
-        self.scene
-            .iter()
-            .copied()
-            .filter(|o| !matches!(o.key,Key::Passive(owner,_) if owner==self.owner))
-            .chain(
-                self.instances
-                    .iter()
-                    .filter(|o| !o.dead)
-                    .map(PassiveObject::candidate),
-            )
-            .collect()
+        let mut result = Vec::with_capacity(self.scene.len() + self.instances.len());
+        if let Some(key) = self.source_last {
+            result.extend_from_slice(&self.scene);
+            if let Some(i) = result.iter().position(|c| c.key == key) {
+                result[i..].rotate_left(1);
+            }
+        } else {
+            result.extend(self.scene.iter().copied()
+                .filter(|o| !matches!(o.key,Key::Passive(owner,_) if owner==self.owner)));
+        }
+        result.extend(self.instances.iter().filter(|o| !o.dead).map(PassiveObject::candidate));
+        result.into()
     }
     /// 4E2407 精通通知排在同一对象的创建之后。
     pub(crate) fn queue_throw_mastery(&mut self,p:dnf_protocol::peer::ThrowMasteryPacket){
@@ -854,6 +874,8 @@ impl ObjectWorld {
         }
         ensure!(
             p.state == 0
+                || (p.state == 3 && o.received_state == Some(2)
+                    && matches!(o.definition.class, factory::Class::CNNugolBall(_)))
                 || o.overgrowth_state_allowed(p.state)
                 || o.definition
                     .action(ActionTarget::Custom(usize::from(
@@ -974,7 +996,7 @@ impl ObjectWorld {
             let mut pending = Vec::new();
             for o in &mut self.instances {
                 for (id, pos, right, cmd) in std::mem::take(&mut o.outputs) {
-                    if self.remote && matches!(&cmd,Command::Create(c) if c.parent.is_some()) {
+                    if o.remote && matches!(&cmd,Command::Create(c) if c.parent.is_some()) {
                         if let Command::Create(c) = cmd {
                             self.expected_children.push((c.parent.unwrap(), c));
                         }

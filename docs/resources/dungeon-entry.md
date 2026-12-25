@@ -103,11 +103,23 @@ python -m unittest discover -s tests -p test_dungeon.py -v
 
 例如 WDM 7 的任务 66 开放迷乱之村哈穆林（DGN 51）。首房 6401 与后续房间 6402 使用 `M_HAMELN`，6416 使用 `M_HAMELN_BOSS`。6402、6417 的鼠头人西乌（50092）从 `monster/thief/mouseheadsue.mob` 的待机动作读取 `monster/thief/mouseheadsueanimation/stay.ani`，首帧指向 `sprite/monster/mouseheadsue/mouseheadsue.img`。只展开首房会漏掉该怪物和后续房间的墙体。
 
-本版 MAP 11118 引用的 `M_TEMP_MCGEE` 在原始 audio.xml 中无定义。场景预检与播放共用[原音频查表失败分支](audio.md)，只有清单登记且 XML 确认不存在的标签才跳过。已定义而未挂载的声音仍会报错。增量内的动作和帧声音还有五个声音名无 XML 声明，两个已有声明的声音 `DIRE_MOUTH_ATK` 和 `DIRE_SPIN` 在来源包缺少 WAV。完整列表保存在 `dungeon-entry-audio.json` 的 `missing_roots`，后两项实际触发时仍会报错。
+本版 MAP 11118 引用的 `M_TEMP_MCGEE` 在原始 audio.xml 中无定义。场景预检与播放共用[原音频查表失败分支](audio.md)。增量清单 `missing_roots` 记录 10 个 XML 未定义项和 7 个缺样本的叶子。其中 5 个 ESIL 标签指向原版 `sounds/mon/act5/empty_sound`，另有 `DIRE_MOUTH_ATK` 和 `DIRE_SPIN` 的 WAV 缺失。唯一的 EFFECT 或 AMBIENT 叶子经来源确认缺样本时走空样本分支，普通漏挂载仍报错。
 
-MAP 7105 的 MOB 56803 引用的 `priest2_angry.act` 声明了 PVF 中不存在的 `../animation/priest2_Angry.ani`。MAP 11123 的 MOB 61708 在 `rocketman.mob` 的 `[attack info]` 中引用缺失的 `AttackInfo/LShoot1.atk`。这两个房间的战斗构造仍会失败，未使用近似文件代替。
+MAP 7105 的 MOB 56803 引用的 `priest2_angry.act` 声明了 PVF 中不存在的 `../animation/priest2_Angry.ani`。MAP 11123 的 MOB 61708 在 `rocketman.mob` 的 `[attack info]` 中引用缺失的 `AttackInfo/LShoot1.atk`。普通和任务地图的战斗模板构造测试已通过，未用近似文件代替，未据此认定缺失动作能够完整播放。
 
 在已有基础资源上执行 `python tools/dungeon_entry_resources.py --check` 复查重建结果。按[地图验证命令](dungeon-maps.md)构建探针后，`test_dungeon_maps` 对比逐项传入 WDM 任务号和全部展开的结果，使用真实音频处理器混音，逐房构造普通和任务地图的怪物，另对任务条件开放的 11 个入口重放选图、过门与离屏绘制。共 146 张地图、294 种坐标组合，包含哈穆林的 19 张地图、80 种组合。特殊入口仅覆盖首房，不涵盖塔的更高楼层或任务连接迷宫。
+
+### 地图物件与怪物登记表的资源检查
+
+使用本机 Citris-60 1.1.0，Script.pvf 50325 的 SHA-256 为 `5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230`，raw-exe/DNF.exe 的 SHA-256 为 `93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a`。已对照[版本记录](../versions/citris60-1.1.0.json)核验 703 个 ImagePacks2 原包的摘要。
+
+入口清单覆盖 984 张 MAP 的 476 种摆放物件。复用 `audit_death_actions.placements` 读取普通行与特殊行，`monster_act_objects.script_dependencies` 从物件展开附加动作、破坏动作、粒子、攻击信息以及 CREATE PASSIVEOBJECT 和 SUMMON MONSTER 的编号。固定值、随机区间、随机列表均检查所有候选，IS INDEX 只比较已有实例。通道由 494CA9、622838 和客户端 `pathgate_object` 的变化参数处理。例如 OBJ 471 的 04LeftGate.ani 引用 `04ExitLeft%d%d.img`，参数 0、5 选择 `04exitleft05.img`。
+
+本次补入 20 份 IMG，包括天帷巨兽 16 份云层图集、motorfandestroy.img、bigjar_particle.img、stone_destroy.img 和 stone_particle.img。另补入 41 份 WAV。已由机关、死亡效果和其他清单提供的正文按实际挂载范围复用。核验以 NPK 的 entries 为准，仅有 image_candidates 记录不能通过。
+
+[全登记表缺项](../pvf-script/evidence/monster-missing-assets.tsv)共 16 处声明，涉及 7 个 OBJ 编号、3 个 MOB 编号及 2 个 IMG 路径。61006、61329、61804、61118 在 map.lst 的 1354 份 MAP 中没有直接摆放。61328 的 HitOrder.act 和 Order.act 用 IS INDEX 检查 61329。上述结论不能排除其他原生创建入口。校验先追踪地图及其召唤、投掷和物件依赖，再检查其余登记项。仅对同版 PVF、同一声明文件、目录和引用值都一致的全表缺项单列报告。进入实际依赖或新增缺失仍会报错。没有为原包缺项合成资源或改写登记号。
+
+另有 16 条 PTL 引用的 ANI 在 [PVF 原路径核对表](../pvf-script/evidence/ptl-missing-ani.json)中缺失。fruitsack_night.obj 直接引用的 fruitsacknight_particle.ptl 也不在本版 PVF 内。重建时保留来源与缺失路径，新增断链会中止构建。测试对丢失的云层、破坏效果、通道变化、音效、全表已有的工程师主体和进入入口清单的缺项分别验证。
 
 ### 投掷物和额外动作的资源检查
 

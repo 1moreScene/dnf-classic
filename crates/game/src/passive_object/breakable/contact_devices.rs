@@ -24,7 +24,22 @@ impl PassiveObject {
     /// 6240B0 安装链条与灯烛。623EF0 的落物初始关闭攻击。
     pub(super) fn start_contact_device(&mut self, now: i32) -> Result<()> {
         match self.kind() {
+            Some(ChandelierSwitch) => {
+                ensure!(self.definition.document.int_data.len() >= 4, "missing chandelier switch data");
+                self.team = Some(200);
+            }
             Some(Chandelier | ChandelierWithSwitch) => {
+                self.team = Some(200);
+                if self.kind() == Some(ChandelierWithSwitch) {
+                    let d = &self.definition.document.int_data;
+                    ensure!(d.len() >= 6 && d[2] <= d[3], "invalid chandelier height range");
+                    // 624F39…625024 按槽 8 复制 ANI，父物件同时关闭攻击框和受击框。
+                    let clip = self.definition.breakable.as_ref()
+                        .and_then(|b| b.motions.get(8)).and_then(Option::as_ref)
+                        .context("missing chandelier cover animation")?;
+                    self.stage.cover = Some(Box::new(clip.start(now, 0.)?));
+                    self.damage_box_enabled = false;
+                }
                 self.attack_enabled = false;
                 self.attach_slots(now, &[(1, -100), (0, -200), (5, 100), (6, 100), (7, 100)])?;
                 self.start_object_loop("SIZZLE_LOOP");
@@ -39,6 +54,31 @@ impl PassiveObject {
             }
             Some(MinePressure) => self.attach_slots(now, &[(0, 100)])?,
             _ => {}
+        }
+        Ok(())
+    }
+
+    /// 521B70 绑定时三轴差为零。623D22…623DAA 用上限本身作插值分母，AD79D0 仅改透明度。
+    pub fn map_cover(&self) -> Option<(&AttachedAnimation, u8)> {
+        let cover = self.stage.cover.as_deref()?;
+        let d = &self.definition.document.int_data;
+        let height = self.position()[2].clamp(d[2], d[3]);
+        let alpha = crate::random::interpolate_range(d[4] as f32, d[5] as f32, height - d[2], d[3]);
+        Some((cover, crate::numeric::truncate_i32(alpha) as u8))
+    }
+
+    /// 623C50 用物理更新后的整数 Z 限位，换向时保留速度，越界才同时清零两项。
+    pub(in crate::passive_object) fn advance_map_cover(&mut self, now: i32) -> Result<()> {
+        let z = self.position()[2];
+        let d = &self.definition.document.int_data;
+        let limit = z.clamp(d[2], d[3]);
+        if z != limit {
+            self.motion.position[2] = limit as f32;
+            self.motion.velocity[2] = 0.;
+            self.z_acceleration = None;
+        }
+        if let Some(cover) = &mut self.stage.cover {
+            cover.clock.advance(now)?;
         }
         Ok(())
     }
@@ -74,8 +114,10 @@ impl PassiveObject {
     pub(super) fn toggle_chandelier(&mut self, now: i32) -> Result<()> {
         self.stage.device.active = !self.stage.device.active;
         self.stage.hits = 0;
-        self.stage.mechanism.switch = Some(self.stage.device.active);
-        self.switch_map_motion(Some(usize::from(self.stage.device.active)), now)?;
+        // 6245A3 / 624723 状态零升、状态一下降。62467D 用基本动作，6247FD 用槽 1。
+        self.stage.mechanism.switch = Some(!self.stage.device.active);
+        self.switch_map_motion(self.stage.device.active.then_some(1), now)?;
+        self.hp = self.definition.durability();
         self.stage.returning = false;
         Ok(())
     }
@@ -143,7 +185,7 @@ impl PassiveObject {
                     self.destroy()?;
                 }
             }
-            Some(Chandelier | ChandelierWithSwitch | ChandelierWithAction) => {
+            Some(Chandelier | ChandelierWithAction) => {
                 if self.kind() != Some(ChandelierWithAction) {
                     self.switch_map_motion(Some(3), now)?;
                     self.attach_slots(now, &[(2, -100), (4, -200)])?;
@@ -266,7 +308,7 @@ impl PassiveObject {
                 self.pressure_child();
                 self.destroy()?;
             }
-            Some(Chandelier | ChandelierWithAction | ChandelierWithSwitch) => {
+            Some(Chandelier | ChandelierWithAction) => {
                 if due {
                     self.stage.mechanism.timer = None;
                     self.z_acceleration = Some(-1500);
@@ -274,17 +316,7 @@ impl PassiveObject {
                     self.attack_enabled = true;
                     self.team = Some(200);
                 }
-                if self.kind() == Some(ChandelierWithSwitch) {
-                    let d = &self.definition.document.int_data;
-                    let z = self.motion.position[2];
-                    if z <= d[2] as f32 && self.z_acceleration.is_some_and(|v| v < 0)
-                        || z >= d[3] as f32 && self.z_acceleration.is_some_and(|v| v > 0)
-                    {
-                        self.motion.position[2] = z.clamp(d[2] as f32, d[3] as f32);
-                        self.motion.velocity[2] = 0.;
-                        self.z_acceleration = None;
-                    }
-                } else if self.attack_enabled && self.position()[2] == 0 {
+                if self.attack_enabled && self.position()[2] == 0 {
                     self.destroy()?;
                 }
             }
@@ -314,11 +346,29 @@ impl PassiveObject {
     }
 }
 
+/// 6244E0、8498B0、849970 都按场景登记顺序遍历。一次采样供本帧全部怪物使用。
+#[derive(Clone, Copy, Default)]
+pub(crate) struct ChandelierSwitches {
+    pub(crate) first: Option<[i32; 3]>,
+    pub(crate) lit: Option<[i32; 3]>,
+    pub(crate) resistance: i32,
+}
+
 impl ObjectWorld {
-    /// 6244E0 的遍历只在开关切换时执行，不在每帧为每盏吊灯扫描场景。
-    pub(super) fn switch_chandeliers(&mut self) {
+    /// 按场景次序收集开关状态。仅在切换时按 6244E0 再遍历升降灯。
+    pub(crate) fn switch_chandeliers(&mut self) -> ChandelierSwitches {
         let mut command = None;
+        let mut state = ChandelierSwitches::default();
         for o in &mut self.instances {
+            if o.dead || !o.is_chandelier_switch() {
+                continue;
+            }
+            state.first.get_or_insert(o.position());
+            if o.stage.device.active {
+                state.lit.get_or_insert(o.position());
+            } else {
+                state.resistance = state.resistance.wrapping_add(o.definition.document.int_data[1]);
+            }
             if let Some(up) = o.stage.mechanism.switch.take() {
                 command = Some(up);
             }
@@ -330,5 +380,6 @@ impl ObjectWorld {
                 }
             }
         }
+        state
     }
 }

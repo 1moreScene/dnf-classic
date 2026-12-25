@@ -51,6 +51,17 @@ class CombatResources(unittest.TestCase):
         self.assertEqual((DATA / 'audio.xml').read_bytes(), xml)
         ids = {node.attrib['ID'] for node in ET.fromstring(xml)}
         monster = json.loads((DATA / 'monster-hit-audio.json').read_bytes())
+        # 直接按注册表逐行核对声明，不依赖打包器的收集结果。
+        from item_script_research import registry
+        archive = Archive.open(DATA / 'Script.pvf')
+        damage = set()
+        for row in registry(archive, 'monster/monster.lst'):
+            text = archive.read(row['path']).decode('cp949', 'replace')
+            damage.update(re.findall(r'(?im)^\[damage sound\]\s+`([^`]+)`', text))
+        self.assertIn('SWD_GUARDED', damage)
+        self.assertTrue(damage <= set(monster['roots']) | set(monster['missing_roots']))
+        self.assertIn('SWD_GUARDED', monster['roots'])
+        self.assertTrue(set(monster.get('missing_children', ())).isdisjoint(ids))
         self.assertIn('R_KATANA_HIT', monster['missing_roots'])
         self.assertNotIn('R_KATANA_HIT', ids)
         self.assertIn('R_KATANAA_HIT', ids)

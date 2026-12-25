@@ -154,16 +154,49 @@ impl GameUi {
             WindowKind::Popup(55),
             [(640 - cols * 12) / 2, (480 - rows * 13) / 2],
         )?;
+        self.quest.closed_reward = None;
         self.quest.reward = Some((id, reward));
         Ok(())
     }
 
-    /// 关闭只释放展示行，不能再次写入背包或经验。
+    /// 991AF0 → 950F4F。鼠标和键盘统一登记关闭回调，本次输入不能同时推进下一段对白。
     pub(crate) fn close_quest_reward(&mut self) -> Result<()> {
         self.manager.close_popup_type(55)?;
         self.manager.proc();
-        self.quest.reward = None;
+        self.quest.closed_reward = self.quest.reward.take().map(|(id, _)| id);
         Ok(())
+    }
+
+    /// A2236A..A2248D 只取当前章节紧邻的下一条，并以通知 21 更新后的可接主线为准。
+    pub(crate) fn process_quest_reward_close(&mut self, assets: &Assets, now: u64) -> Result<bool> {
+        let Some(id) = self.quest.closed_reward.take() else { return Ok(false) };
+        if self.quest.in_dungeon || self.npc_dialog.is_some() || self.quest.active.contains_key(&id)
+            || !self.quest.table.get(&id).is_some_and(|q| q.definition.grade == Some(Grade::Epic))
+        {
+            return Ok(false);
+        }
+        self.load_quest_episodes(assets)?;
+        // 554940 给出从 1 开始的序号，恰为 5579B0 读取下一项的数组下标。
+        let Some(&next) = dnf_pvf::quest::Episode::find(&self.quest.episodes, id)
+            .and_then(|(episode, index)| episode.quests.get(index))
+        else { return Ok(false) };
+        let Some(q) = self.quest.table.get(&next) else { return Ok(false) };
+        if q.definition.grade != Some(Grade::Epic) || self.completed_quests.contains(&next)
+            || self.quest.active.contains_key(&next) || !self.data.acceptable_quests.contains(&next)
+            || !self.quest_eligible(q)
+        {
+            return Ok(false);
+        }
+        let npc = q.npc;
+        if self.quest.owner == Some(npc) {
+            self.select_npc_quest(assets, next, now)?;
+        } else {
+            self.close_quests();
+            let owner = [WindowKind::Resident(16), WindowKind::Resident(14)]
+                .into_iter().find(|&kind| self.manager.find(kind).is_some());
+            self.show_quest_detail(assets, npc, next, now, owner)?;
+        }
+        Ok(true)
     }
 
     /// A21F80..A21FBB 使用当前按钮。弹窗打开期间事件不能进入下层任务和 NPC。

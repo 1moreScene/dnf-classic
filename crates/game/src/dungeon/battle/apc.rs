@@ -1577,7 +1577,7 @@ impl Battle {
         if self.apcs.is_empty() {
             return Ok(());
         }
-        let scene = super::ai::Actor::snapshot(player, others, &self.monsters, &self.apcs);
+        let scene = super::ai::Actor::snapshot(player, others, &self.monsters, &self.apcs, &self.map_actors);
         let team = self
             .apcs
             .iter()

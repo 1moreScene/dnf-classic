@@ -1,6 +1,6 @@
 //! 复用地下城加载和离屏绘制入口，检查原图动态物件与末动作附层。
 use super::*;
-use crate::dungeon::meteor_test::{ASTRAY_THIEF, setup_monsters};
+use crate::dungeon::benchmark_room::{ASTRAY_THIEF, setup_level};
 use crate::{canvas::Canvas, font::Font};
 
 /// 按指定地图的实际摆放替换测试房间记录，保留副本相机和战斗消息入口。
@@ -9,7 +9,14 @@ fn room_fixture(
     index: u16,
     level: u8,
 ) -> Result<(DungeonScene, ActiveCharacter)> {
-    let (mut dungeon, active) = setup_monsters(assets, 0, 1, ASTRAY_THIEF)?;
+    room_fixture_level(assets, index, level, 50)
+}
+
+/// 测试角色和地图怪物使用各自的等级，保留角色真实基础属性。
+fn room_fixture_level(
+    assets: &mut Assets, index: u16, level: u8, actor_level: i8,
+) -> Result<(DungeonScene, ActiveCharacter)> {
+    let (mut dungeon, active) = setup_level(assets, 0, 1, ASTRAY_THIEF, 27675, actor_level)?;
     let maps = MapCatalog::load(&assets.pvf)?;
     let room = dungeon.entry.loading_room()?;
     room.map_index = index;
@@ -27,6 +34,9 @@ fn room_fixture(
         row.list_index = i.try_into()?;
         row.monster_unique_id += u16::try_from(i)?;
         row.monster_index = placement.index.try_into()?;
+        if placement.monster_type.kind == "[boss]" {
+            row.monster_type = 3;
+        }
         row.monster_level = level;
         data.monsters.push(row);
     }
@@ -595,6 +605,655 @@ fn scasa_pixels() -> Result<()> {
         let mut without = Canvas::new(640, 480)?;
         scene.render(&mut assets, &mut font, &mut without)?;
         assert!(with.pixels != without.pixels, "{slot} {name}");
+    }
+    Ok(())
+}
+
+/// 悲鸣洞穴从实际 MAP、场景候选、物件时钟和怪物更新进入离屏绘制。
+#[test]
+fn screaming_cave_scene() -> Result<()> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    let mut font = Font::new(assets.font()?)?;
+    for (index, end) in [(6801, 100), (6802, 21000), (6803, 35000)] {
+        let (mut dungeon, mut active) = room_fixture(&mut assets, index, 56)?;
+        dungeon.world.follow_world([680, 250]);
+        if index == 6802 {
+            // Buffalo_Sit.act → Flash.ptl → Flash.ani 引用公共恢复贴图，走地下城实际挂载表。
+            let path = "sprite/common/commoneffect/status_effect/hpre.img";
+            assert!(assets.sprite_count(path)? > 0);
+            assets.sprite(path, 0)?;
+        }
+        if index == 6803 {
+            let mut source = dungeon
+                .world
+                .objects
+                .iter()
+                .find(|o| o.id == 1067)
+                .unwrap()
+                .clone();
+            assert!(!source.siroco_scream(0, false));
+            assert!(!source.siroco_scream(10000, false));
+            assert!(source.siroco_scream(10020, false));
+            assert!(!source.siroco_scream(20040, true));
+            assert!(!source.siroco_scream(20060, false));
+        }
+        let mut speech = false;
+        for now in (0..=end).step_by(20) {
+            active.player.runtime.resources.now_ms = now;
+            dungeon.update_auras(&mut active, &assets.pvf, now)?;
+            dungeon.apply_object_actions(&mut active, &assets.pvf, now)?;
+            dungeon.advance_battle(&mut active, now, &BTreeSet::new(), &mut assets)?;
+            let speaking = index==6802 && dungeon.world.traps.iter().flat_map(|t|&t.world.instances)
+                .any(|o|(8647..=8650).contains(&o.definition.index) && o.speech().is_some());
+            let first_speech = speaking && !speech;
+            speech |= speaking;
+            if now == end && index == 6802 {
+                assert!(speech);
+            }
+            if first_speech || now == 0 || now == end || matches!(now, 6000 | 16000 | 18000 | 19500 | 20300) {
+                let mut scene = dungeon.scene(&mut assets, &mut font, &mut active)?;
+                let mut canvas = Canvas::new(640, 480)?;
+                scene.render(&mut assets, &mut font, &mut canvas)?;
+                let count = |id| {
+                    dungeon
+                        .combat
+                        .battle
+                        .monsters
+                        .iter()
+                        .filter(|m| m.hp > 0 && m.info.monster_index == id)
+                        .count()
+                };
+                match (index, now) {
+                    (6801, 0) | (6802, 0) => {
+                        let world = &dungeon.world.traps.as_ref().unwrap().world;
+                        let ids = if index == 6801 {
+                            1064..=1064
+                        } else {
+                            8647..=8650
+                        };
+                        assert_eq!(
+                            world
+                                .instances
+                                .iter()
+                                .filter(|o| ids.contains(&o.definition.index))
+                                .count(),
+                            if index == 6801 { 6 } else { 4 }
+                        );
+                    }
+                    (6801, 100) => assert_eq!(
+                        dungeon
+                            .world
+                            .traps
+                            .as_ref()
+                            .unwrap()
+                            .world
+                            .map_animations
+                            .len(),
+                        2
+                    ),
+                    (6802, 18000) => assert_eq!(count(61144), 4),
+                    (6802, 19500) => assert_eq!(count(61144), 0),
+                    (6802, 20300) => assert_eq!(count(61145), 4),
+                    (6803, 0) => assert!(dungeon.world.objects.iter().any(|o| o.id == 8666)),
+                    _ => {}
+                }
+                if index == 6801 && now == 0 {
+                    let victim = dungeon
+                        .world
+                        .traps
+                        .as_mut()
+                        .unwrap()
+                        .world
+                        .instances
+                        .iter_mut()
+                        .find(|o| o.definition.index == 1064)
+                        .unwrap();
+                    victim.damage(20000, true, 0)?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// 从原图进场，跟踪地图机关、角色异常和自然选招。
+#[test]
+fn screaming_cave_late_scene() -> Result<()> {
+    use dnf_game::{character::active_status::ActiveStatus, dungeon::battle::State};
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    let mut font = Font::new(assets.font()?)?;
+    for (index, end) in [(6804, 15500), (6805, 10500), (6806, 16000)] {
+        let (mut d, mut a) = room_fixture(&mut assets, index, 56)?;
+        a.player.runtime.hit_enabled = false;
+        d.world.follow_world([680, 250]);
+        let mut seen = BTreeSet::new();
+        let mut stun = false;
+        let mut lifted = false;
+        let mut returned = false;
+        let initial = d.combat.battle.monsters.len();
+        let mut spawned = false;
+        let mut looping = false;
+        for now in (0..=end).step_by(20) {
+            a.player.runtime.resources.now_ms = now;
+            d.update_auras(&mut a, &assets.pvf, now)?;
+            a.player.objects.advance_on_map(
+                now,
+                a.player.runtime.position(),
+                true,
+                Some(d.world.collision_map()),
+            )?;
+            a.player
+                .particles
+                .advance(&assets.pvf, &mut a.player.objects, now)?;
+            d.apply_object_actions(&mut a, &assets.pvf, now)?;
+            d.advance_battle(&mut a, now, &BTreeSet::new(), &mut assets)?;
+            let m = &d.combat.battle.monsters[0];
+            for o in a
+                .player
+                .objects
+                .instances
+                .iter()
+                .chain(d.world.traps.iter().flat_map(|t| &t.world.instances))
+                .chain(&m.objects.instances)
+            {
+                seen.insert(o.definition.index);
+            }
+            if index == 6804 {
+                stun |= a.player.runtime.has_active_status(ActiveStatus::Stun);
+                if now > 10000 {
+                    lifted |= m.position()[2] >= 10000;
+                    returned |= lifted && m.position()[2] < 40 && m.state == State::Attack(0);
+                }
+            }
+            spawned |= d
+                .combat
+                .battle
+                .monsters
+                .iter()
+                .any(|m| m.info.monster_index == 61149);
+            if index == 6806 {
+                // 自然选招进入槽 13 后跨过 1068 的首次尖叫，玩家未施加受击反应。
+                if looping {
+                    assert_eq!(m.state, State::Attack(13), "{now}");
+                } else if m.state == State::Attack(13) && now < 15000 {
+                    looping = true;
+                }
+            }
+            if now % 2500 == 0 || matches!(now, 900 | 1820 | 14200) || now == end {
+                let mut scene = d.scene(&mut assets, &mut font, &mut a)?;
+                let mut canvas=Canvas::new(640,480)?;
+                scene.render(&mut assets, &mut font, &mut canvas)?;
+                if index==6806 {
+                    let m=&d.combat.battle.monsters[0];
+                    if matches!(m.state,State::Waiting|State::Attack(11|13)){
+                        for name in ["staystones_f.ani","staystones_b.ani"] {
+                            assert!(m.attached.iter().any(|(sub,_)|sub.path.ends_with(name) && sub.clock.frame.is_some()),
+                                "{now} {:?} {name} looping={} duration={}",m.state,m.animation.clip.looping,m.animation.clip.duration_ms());
+                        }
+                    }
+                }
+            }
+        }
+        match index {
+            6804 => {
+                assert!(
+                    [8668, 8669, 8671, 8665, 8664, 8642, 8640]
+                        .iter()
+                        .all(|i| seen.contains(i))
+                );
+                assert!(stun && lifted && returned);
+            }
+            6805 => {
+                assert_eq!(initial, 40);
+                assert!(d.combat.battle.monsters.iter().filter(|m| m.hp > 0).count() < initial);
+            }
+            6806 => assert!(spawned && looping),
+            _ => unreachable!(),
+        }
+    }
+    Ok(())
+}
+
+/// 5202 上校在角色接近前后均不能满血引爆。半血后无攻击归属的 42 必须等 38 才开门。
+#[test]
+fn vilmark_ivan_gate() -> Result<()> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    let (mut scene, mut active) = room_fixture(&mut assets, 5202, 52)?;
+    let maps = MapCatalog::load(&assets.pvf)?;
+    let script = dnf_pvf::town::dungeon::DungeonScript::load(&assets.pvf, 1500)?;
+    let maze = &script.mazes[0];
+    let room = scene.entry.loading_room()?;
+    let pos = [1, 0];
+    room.gates = dnf_game::dungeon::path_gates(
+        script.pathgate_object.unwrap(), maps.maps[&5202].map.dungeon.pathgate_pos.unwrap(),
+        maze.cell(pos)?, pos, maze.boss_map[0],
+    );
+    scene.world = MapScene::load_dungeon(&mut assets, &maps, room)?;
+    let gates = room.gates.clone();
+    let right = gates.iter().position(|g| g.direction == Direction::Right).unwrap();
+    let [gx, gy, w, h] = gates[right].area();
+    let center = [gx + w / 2, gy + h / 2];
+    let held = BTreeSet::from([LogicalKey::Right as i32]);
+    let door = |scene: &DungeonScene| {
+        let objects = &scene.world.objects;
+        objects[objects.len() - gates.len() + right].animations.iter()
+            .map(|a| a.path.clone()).collect::<Vec<_>>()
+    };
+    let closed = door(&scene);
+    let m = &scene.combat.battle.monsters[0];
+    let uid = m.info.monster_unique_id;
+    assert_eq!(m.info.monster_index, 50070);
+    let [x, y, _] = m.position();
+    assert!(active.player.runtime.teleport(scene.world.collision_map(), [x + 20, y, 0]));
+    // 角色在攻击距离内原地等待，保留真实受击并保证低血量检查时还有活目标。
+    active.player.runtime.attributes.set_base("[hp max]", 1_000_000)?;
+    active.player.runtime.assign_hp(1_000_000, true);
+    let mut phases = Vec::new();
+    for now in (0..=16000).step_by(20) {
+        if now == 4000 {
+            let m = &mut scene.combat.battle.monsters[0];
+            assert_eq!(m.hp, m.max_hp());
+            assert_eq!(m.ai_condition(), Some([2, 0]));
+            m.hp = m.max_hp() / 2;
+        }
+        active.player.runtime.resources.now_ms = now;
+        scene.advance_battle(&mut active, now, &BTreeSet::new(), &mut assets)?;
+        assert!(!scene.combat.gates_open);
+        let m = &scene.combat.battle.monsters[0];
+        if now % 1000 == 0 {
+            phases.push((now, active.player.runtime.position(), active.player.runtime.hp.dead,
+                m.position(), m.hp, m.ai_condition(), m.ivan_overlay(true), m.frenzy_color()));
+        }
+        if scene.commands.iter().any(|(op, _)| *op == DIE_MONSTER) {
+            assert!(now > 4000);
+            break;
+        }
+    }
+    let reports = scene.commands.iter().filter(|(op, _)| *op == DIE_MONSTER)
+        .map(|(_, bytes)| DieMonster::parse(bytes)).collect::<Result<Vec<_>>>()?;
+    assert_eq!(reports.len(), 1, "{phases:?}");
+    assert_eq!((reports[0].uid, reports[0].killer), (uid, u16::MAX));
+    scene.combat.locked = false;
+    assert!(scene.combat.gate_request(&gates, center, &held).is_none());
+    let frame = Frame { kind: 0, opcode: MONSTER_DIED,
+        body: MonsterDied { uid, drops: vec![], marks: 0, boss: None }.body()? };
+    scene.battle_frame(&mut assets, &frame, 0, &mut active)?;
+    assert!(scene.combat.gates_open && scene.combat.battle.open());
+    assert_ne!(door(&scene), closed);
+    assert_eq!(scene.combat.gate_request(&gates, center, &held).unwrap().position, [2, 0]);
+    scene.battle_frame(&mut assets, &frame, 0, &mut active)?;
+    assert_eq!(scene.gate_kills[&50070], 1);
+    Ok(())
+}
+
+/// 精灵在末动作所属场景内，角色自身没有生成任何精灵。
+#[test]
+fn screaming_cave_fairies() -> Result<()> {
+    use dnf_game::passive_object::ObjectDefinition;
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    for index in [2011, 2311, 2410, 2512, 2612] {
+        let (mut d, mut a) = room_fixture(&mut assets, 6803, 56)?;
+        let now = a.player.runtime.resources.now_ms;
+        let pos = a.player.runtime.position();
+        let m = &mut d.combat.battle.monsters[0];
+        m.objects.create_stationary(
+            ObjectDefinition::load(&assets.pvf, index)?.into(),
+            pos,
+            true,
+            0,
+            now,
+            (dnf_protocol::peer::passive_network(0), Some(77)),
+        )?;
+        d.attack_members(&mut a, &assets.pvf)?;
+        let o = &mut d.combat.battle.monsters[0].objects.instances[0];
+        assert!(
+            o.dead
+                && o.claim_fairy(dnf_game::action::Kind::Character(0), &a.effects, now)?
+                    .is_none(),
+            "OBJ {index}"
+        );
+        if index == 2512 {
+            assert!(
+                a.player
+                    .runtime
+                    .has_active_status(dnf_game::character::active_status::ActiveStatus::Bless)
+            );
+        }
+    }
+    Ok(())
+}
+
+/// 琳恩退场后漩涡按各自 ANI 时钟持续播放，主体回到同一帧时附层仍在变化。
+#[test]
+fn screaming_cave_hollow() -> Result<()> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    let mut font = Font::new(assets.font()?)?;
+    let (mut d, mut a) = room_fixture(&mut assets, 6803, 56)?;
+    a.player.runtime.hit_enabled = false;
+    let mut pos = a.player.runtime.position();
+    pos[0] += 100;
+    pos[2] = 60;
+    d.world.follow_world([pos[0], pos[1]]);
+    let m = &mut d.combat.battle.monsters[3];
+    m.confirm_death()?;
+    m.objects.create_stationary(
+        dnf_game::passive_object::ObjectDefinition::load(&assets.pvf, 8632)?.into(),
+        pos,
+        true,
+        60,
+        0,
+        (dnf_protocol::peer::passive_network(0), Some(77)),
+    )?;
+    let mut previous = None;
+    let mut exploded = false;
+    for now in (0..=11500).step_by(20) {
+        a.player.runtime.resources.now_ms = now;
+        d.update_auras(&mut a, &assets.pvf, now)?;
+        d.apply_object_actions(&mut a, &assets.pvf, now)?;
+        d.advance_battle(&mut a, now, &BTreeSet::new(), &mut assets)?;
+        let m = &d.combat.battle.monsters[3];
+        let o = m
+            .objects
+            .instances
+            .iter()
+            .find(|o| o.definition.index == 8632);
+        if now >= 10000 {
+            assert!(o.is_none());
+            exploded |= m
+                .objects
+                .instances
+                .iter()
+                .any(|o| o.definition.index == 8633);
+            continue;
+        }
+        let o = o.context("missing MNHStay")?;
+        assert_eq!(o.attached.len(), 3, "{now}");
+        assert_eq!(
+            o.animation.as_ref().unwrap().frame,
+            Some((now / 100 % 3) as usize)
+        );
+        for (sub, frame) in o
+            .attached
+            .iter()
+            .zip([now / 100 % 4, now / 80 % 8, now / 100 % 8])
+        {
+            assert_eq!(sub.clock.frame, Some(frame as usize), "{} {now}", sub.path);
+        }
+        if matches!(now, 0 | 300 | 9000 | 9300 | 9900) {
+            let [owner, uid] = m.identity();
+            let name = format!("mob-{owner}-{uid}-object-{}", o.id);
+            let mut scene = d.scene(&mut assets, &mut font, &mut a)?;
+            for state in &mut scene.states {
+                state.visible = false;
+            }
+            for key in
+                std::iter::once(name.clone()).chain((0..3).map(|j| format!("{name}-layer-{j}")))
+            {
+                let id = scene.find(&key)?;
+                scene.states[id.index()].visible = true;
+            }
+            let mut canvas = Canvas::new(640, 480)?;
+            scene.render_frame(&mut assets, &mut font, &mut canvas)?;
+            assert!(canvas.pixels.iter().any(|p| *p != canvas.pixels[0]));
+            if let Some(last) = previous {
+                assert!(canvas.pixels != last, "{now}");
+            }
+            previous = Some(canvas.pixels);
+        }
+    }
+    assert!(exploded);
+    Ok(())
+}
+
+/// 6805 自然吞食后隔离同一只幼虫的主体，按实际输出像素对比同一帧的原尺寸。
+#[test]
+fn screaming_cave_larva_size() -> Result<()> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    let mut font = Font::new(assets.font()?)?;
+    let (mut d, mut a) = room_fixture(&mut assets, 6805, 56)?;
+    a.player.runtime.hit_enabled = false;
+    for now in (0..=10500).step_by(20) {
+        a.player.runtime.resources.now_ms = now;
+        d.update_auras(&mut a, &assets.pvf, now)?;
+        d.apply_object_actions(&mut a, &assets.pvf, now)?;
+        d.advance_battle(&mut a, now, &BTreeSet::new(), &mut assets)?;
+        let Some(m) = d.combat.battle.monsters.iter().find(|m| {
+            m.info.monster_index == 61147 && m.hp > 0 && m.animation.image_rate == Some([1.1; 2])
+        }) else {
+            continue;
+        };
+        let [owner, uid] = m.identity();
+        let key = format!("mob-{owner}-{uid}-{}", m.body_layer());
+        let mut original = m.animation.clone();
+        original.image_rate = None;
+        let [x, y, _] = m.position();
+        let mirror = !m.right;
+        d.world.follow_world([x, y]);
+        let mut scene = d.scene(&mut assets, &mut font, &mut a)?;
+        let id = scene.find(&key)?;
+        for state in &mut scene.states {
+            state.visible = false;
+        }
+        scene.states[id.index()].visible = true;
+        let mut sizes = vec![];
+        for (scale, baseline) in [(1.1, false), (0.6, true)] {
+            if baseline {
+                scene.sync_game_animation(id, &original, mirror, 1.)?;
+            }
+            let player = scene.players[id.index()].as_ref().unwrap();
+            assert_eq!(player.scaled_visual().scale, [scale; 2]);
+            let mut canvas = Canvas::new(640, 480)?;
+            scene.render_frame(&mut assets, &mut font, &mut canvas)?;
+            let mut min = [canvas.width, canvas.height];
+            let mut max = [0, 0];
+            for (i, _) in canvas
+                .pixels
+                .iter()
+                .enumerate()
+                .filter(|(_, p)| **p != canvas.pixels[0])
+            {
+                for (axis, pos) in [i % canvas.width, i / canvas.width].into_iter().enumerate() {
+                    min[axis] = min[axis].min(pos);
+                    max[axis] = max[axis].max(pos);
+                }
+            }
+            assert!(min[0] <= max[0] && min[1] <= max[1]);
+            sizes.push([max[0] - min[0] + 1, max[1] - min[1] + 1]);
+        }
+        for axis in 0..2 {
+            // 离散像素的两侧边缘取整后，应与 110/60 的比例一致。
+            let expected = sizes[1][axis] as f32 * 1.1 / 0.6;
+            assert!((sizes[0][axis] as f32 - expected).abs() <= 2., "{sizes:?}");
+        }
+        return Ok(());
+    }
+    anyhow::bail!("6805 未出现完成首次成长的幼虫")
+}
+
+/// 六十级玩家收到抓咬后只隐藏出血层重绘，命中血花、人物和怪物保持不变。
+#[test]
+fn vilmark_bleeding_pixels() -> Result<()> {
+    use dnf_game::character::active_status::ActiveStatus::Bleeding;
+    use dnf_protocol::peer::{ObjectMessage, SetStatePacket};
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    let mut font = Font::new(assets.font()?)?;
+    let (mut dungeon, mut active) = room_fixture_level(&mut assets, 5201, 51, 60)?;
+    let map = dungeon.world.collision_map();
+    let battle = &mut dungeon.combat.battle;
+    battle.monsters.truncate(1);
+    let other = active.actor_id + 1;
+    battle.install_control(
+        active.actor_id,
+        Some(dnf_protocol::party::Party {
+            id: 1,
+            title: 0,
+            capacity: 4,
+            members: [Some(other), Some(active.actor_id), None, None],
+            leader: 0,
+        }),
+        0,
+    );
+    let [network_id, object_id] = battle.monsters[0].identity();
+    let [x, y, _] = battle.monsters[0].position();
+    let id = active.player.runtime.network_identity.unwrap();
+    assert!(active.player.runtime.teleport(map, [x - 30, y, 0]));
+    assert!(battle.receive_object(
+        other,
+        ObjectMessage::State(SetStatePacket {
+            network_id,
+            object_id,
+            state: 17,
+            arguments: id.map(i32::from).to_vec(),
+        }),
+        map
+    )?);
+    let now = battle.monsters[0].animation.clip.duration_ms();
+    active.player.runtime.damage.clock = || 0;
+    active.player.runtime.damage.random.borrow_mut().seed = 4022;
+    active.player.runtime.resources.now_ms = now;
+    battle.update(&mut active.player, map, now, &[])?;
+    assert!(active.player.runtime.has_active_status(Bleeding));
+    dungeon.world.follow_world([x, y]);
+    let mut changed = 0;
+    for dt in (0..1000).step_by(50) {
+        active.player.runtime.resources.now_ms = now + dt;
+        active.player.advance_particles(&assets.pvf)?;
+        let mut scene = dungeon.scene(&mut assets, &mut font, &mut active)?;
+        let mut with = Canvas::new(640, 480)?;
+        scene.render(&mut assets, &mut font, &mut with)?;
+        let node = scene.find("actor-status-0-0")?;
+        scene.set_alpha(node, 0)?;
+        let mut without = Canvas::new(640, 480)?;
+        scene.render(&mut assets, &mut font, &mut without)?;
+        if with.pixels != without.pixels {
+            changed += 1;
+        }
+    }
+    assert!(changed > 0);
+    Ok(())
+}
+
+
+/// 用实际 6805 布怪按两毫秒步长回放吞食前后各阶段，分开统计战斗、构图和离屏绘制。
+#[test]
+#[ignore = "性能回放使用优化构建独立运行"]
+fn screaming_cave_swarm_profile() -> Result<()> {
+    use crate::game_ui::GameUi;
+    use std::time::Instant;
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    assets.mount_swordman()?;
+    GameUi::mount(&mut assets)?;
+    let mut font = Font::new(assets.font()?)?;
+    // DungeonScene 每帧给角色和粒子绑定同一随机状态，死亡粒子的时钟同样影响下一次 AI 抽取。
+    assets.particle_random.clock = || 0;
+    let (mut d, mut a) = room_fixture_level(&mut assets, 6805, 56, 60)?;
+    assert_eq!(d.combat.battle.monsters.len(), 40);
+    d.await_finish()?;
+    d.confirm(
+        &assets,
+        &MapCatalog::load(&assets.pvf)?,
+        &dnf_protocol::dungeon::Notification::FinishLoading.frame()?,
+        0,
+    )?;
+    let mut ui = GameUi::default();
+    let mut audio = crate::audio::SceneAudio::default();
+    let mut canvas = Canvas::new(640, 480)?;
+    let mut gpu = (std::env::var("DNF_RENDERER").as_deref() == Ok("metal"))
+        .then(|| crate::canvas::gpu::ProfileDevice::new(&canvas)).transpose()?;
+    a.player.runtime.hit_enabled = false;
+    a.player.runtime.damage.clock = || 0;
+    let mut times = Vec::with_capacity(1000);
+    for now in (0..=12000).step_by(2) {
+        let start = Instant::now();
+        d.update(
+            &mut assets,
+            &mut a,
+            now,
+            now as u64,
+            true,
+            &mut audio,
+            &mut ui,
+        )?;
+        d.commands.clear();
+        d.outgoing.clear();
+        audio.actor(u32::from(a.actor_id), &mut a.player);
+        drop(audio.drain());
+        ui.hud.update_gauges(now, a.status().gauges()?, None)?;
+        ui.hud.update_sp(now as u64, None)?;
+        d.update_balloons(now as u64);
+        let simulated = Instant::now();
+        let mut scene = d.scene(&mut assets, &mut font, &a)?;
+        d.draw_monster_hp(&mut scene, &mut assets, &mut font)?;
+        d.draw_score(&mut scene, &mut assets, now)?;
+        ui.build_with_dungeon(
+            &mut scene, &mut assets, &mut font, &d.view.character,
+            Some(&a.status()), Some(&d), |_, _, _| Ok(()),
+        )?;
+        scene.update_skill_slots(&mut a.player)?;
+        let built = Instant::now();
+        canvas.begin_frame();
+        canvas.gpu_recording = gpu.is_some();
+        assets.begin_frame();
+        scene.render_frame(&mut assets, &mut font, &mut canvas)?;
+        if let Some(device) = &mut gpu {
+            device.draw(&mut canvas)?;
+            if now % 2000 == 0 {
+                device.complete()?;
+            }
+        } else {
+            canvas.finish_frame();
+        }
+        assets.finish_frame();
+        drop(scene);
+        let end = Instant::now();
+        if now == 0 {
+            continue;
+        }
+        times.push(
+            [
+                simulated - start,
+                built - simulated,
+                end - built,
+                end - start,
+            ]
+            .map(|t| t.as_nanos() as u64),
+        );
+        if now % 2000 == 0 {
+            if let Some(device) = &mut gpu {
+                device.readback(&mut canvas)?;
+            }
+            let stats = [0, 1, 2, 3].map(|i| {
+                times.sort_unstable_by_key(|t| t[i]);
+                [
+                    times.iter().map(|t| t[i]).sum::<u64>() / 1000,
+                    times[949][i],
+                    times[989][i],
+                    times[999][i],
+                ]
+            });
+            let mobs = &d.combat.battle.monsters;
+            eprintln!(
+                "swarm {now} live={} objects={} hp={} pixels={} ns(avg,p95,p99,max) {stats:?}",
+                mobs.iter().filter(|m| m.hp > 0).count(),
+                mobs.iter()
+                    .map(|m| m.objects.instances.len())
+                    .sum::<usize>(),
+                a.player.runtime.hp.value,
+                canvas
+                    .pixels
+                    .iter()
+                    .fold(0u64, |x, &y| x.wrapping_mul(31).wrapping_add(y as u64))
+            );
+            times.clear();
+        }
     }
     Ok(())
 }

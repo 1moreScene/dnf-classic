@@ -97,8 +97,8 @@ impl Battle {
     }
 
     /// 怪物可能先被世界表移除再消费音频；保留注销时捕获的原身份和位置，避免循环声泄漏。
-    pub fn take_object_audio(&mut self) -> Vec<([u16; 2], i32, i32, Option<&'static str>)> {
-        let mut output = std::mem::take(&mut self.retired_audio);
+    pub fn take_object_audio(&mut self) -> Vec<([u16; 2], i32, i32, Option<&str>)> {
+        let mut output: Vec<([u16; 2], i32, i32, Option<&str>)> = std::mem::take(&mut self.retired_audio);
         for monster in &mut self.monsters {
             let identity = monster.identity();
             let x = monster.position()[0];
@@ -107,6 +107,12 @@ impl Battle {
                     .object_audio()
                     .map(|(group, sound)| (identity, x, group, sound)),
             );
+            if let Some(sound) = monster.data.reaction.damage_sound.as_deref() {
+                output.extend(std::iter::repeat_n(
+                    (identity, x, -1, Some(sound)),
+                    std::mem::take(&mut monster.reaction.pending_sounds),
+                ));
+            }
         }
         output
     }
@@ -163,6 +169,14 @@ pub(super) fn low_health(hp: i32, maximum: i32) -> bool {
 }
 
 impl Monster {
+    /// 827940 和 848E21 都用 40008，等级取各自派生构造器，收发两端共用。
+    fn explosion_source(&self)->Option<(Arc<crate::passive_object::ObjectDefinition>,i32)>{
+        if let Some(level)=self.ivan_level(){
+            return Some((self.data.attack_motion.stationary[&40008].clone(),level));
+        }
+        self.data.ador.as_ref().map(|p|(p.explosion.clone(),10))
+    }
+
     /// B48940 到期后只查已登记对象；注销对象消费队列而不再进入派生 +4 回调。
     pub(super) fn advance_native_notifications(&mut self, now: i32) -> Result<()> {
         for command in self.notification_events.drain_ready(now) {
@@ -171,6 +185,8 @@ impl Monster {
                     self.resurrection_protected = false;
                 } else if command == 9 {
                     self.change_native_ai_mode(13, now)?;
+                } else if self.ivan_level().is_some() {
+                    self.ivan_notification(command,now)?;
                 } else {
                     self.notify_ador(command, None, now)?;
                 }
@@ -249,9 +265,9 @@ impl Monster {
         self.initialize_native_ai_mode(now)
     }
 
-    /// 8278A0/827800 只改两项启用位；冷却时钟保留给公共 50E5BF 消费者。
-    pub(super) fn ador_mode_changed(&mut self, previous: i32, next: i32) {
-        if self.data.ador.is_none() {
+    /// 8278A0/827800 和 849620/8496D0 都在进入和退出模式七时交换两槽，保留原冷却。
+    pub(super) fn frenzy_mode_changed(&mut self, previous: i32, next: i32) {
+        if self.data.ador.is_none() && !self.ivan() {
             return;
         }
         for (mode, enabled) in [(previous, true), (next, false)] {
@@ -310,9 +326,11 @@ impl Monster {
         }
     }
 
-    /// 826E00 在主体的前景绘制前调用 AD7F30，低字节为红色。只覆盖主体 ANI。
+    /// 826E00 和 848470 在模式七调用 AD7F30。仅对主体 ANI 追加红色单色层。
     pub fn frenzy_color(&self) -> Option<[u8; 4]> {
-        if self.data.ador.is_none() || self.native_ai_mode.mode != 7 {
+        if self.native_ai_mode.mode != 7
+            || (self.data.ador.is_none() && (!self.ivan() || self.act_destroyed || self.hp <= 0))
+        {
             return None;
         }
         let age = self
@@ -382,6 +400,9 @@ impl Monster {
 
     /// 8241A0 在自身注销通知移除十六组，双字身份保留各火焰精灵各自的循环声。
     pub fn object_audio(&mut self) -> impl Iterator<Item = (i32, Option<&'static str>)> {
+        if self.acknowledged || self.hp <= 0 {
+            self.stop_robot_clock();
+        }
         if self.acknowledged && self.native.spirit_loop {
             self.native.sound_groups.push((16, None));
             self.native.spirit_loop = false;
@@ -410,13 +431,7 @@ impl Battle {
             if !std::mem::take(&mut m.ador.explode) || m.acknowledged {
                 continue;
             }
-            let definition = m
-                .data
-                .ador
-                .as_ref()
-                .context("missing Ador parameters")?
-                .explosion
-                .clone();
+            let (definition,level)=m.explosion_source().context("missing explosion parameters")?;
             let mut position = m.position();
             m.objects.outputs.push((
                 0,
@@ -438,7 +453,7 @@ impl Battle {
                 definition,
                 position,
                 m.right.into(),
-                10,
+                level,
                 false,
             )?;
             m.ador.explosion_created = true;
@@ -470,7 +485,7 @@ impl Battle {
         let Some(index) = self
             .monsters
             .iter()
-            .position(|m| Some(m.identity()) == p.owner && m.data.ador.is_some())
+            .position(|m| Some(m.identity()) == p.owner && m.explosion_source().is_some())
         else {
             return Ok(None);
         };
@@ -482,7 +497,7 @@ impl Battle {
             || p.identity[1] == u16::MAX
             || self.has_object(p.identity)
             || self.summons.retired.contains(&p.identity)
-            || p.parameter != 10
+            || p.parameter != self.monsters[index].explosion_source().unwrap().1
             || !p.direction.horizontal()
         {
             return Ok(Some(false));
@@ -491,7 +506,7 @@ impl Battle {
         if m.acknowledged || m.ador.explosion_created || m.master() != Some(sender) {
             return Ok(Some(false));
         }
-        let def = m.data.ador.as_ref().unwrap().explosion.clone();
+        let (def,_) = m.explosion_source().unwrap();
         let owner = m.identity();
         let stats = m.attack_values();
         m.objects.install_native_scene(owner, m.objects.snapshot());

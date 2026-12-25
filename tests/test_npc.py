@@ -1053,7 +1053,7 @@ class NpcSession(unittest.TestCase):
 
         events = ENTER + enter_street() + walk('Down', 630) + walk('Left', 1460) + walk('Up', 940)
         events += [dict(type='tick', milliseconds=6000)] + walk('Up', 580) + walk('Right', 2480)
-        events += click(400, 242) + [capture('normal'), pointer(495, 315), capture('hover'),
+        events += click(400, 242) + [capture('normal'), pointer(495, 336), capture('hover'),
                   dict(type='mouse', down=True), capture('pressed'), dict(type='mouse', down=False),
                   dict(type='checkpoint', name='confirm'), dict(type='click', control='disjoint:cancel')]
         cp = self.ui(events, 'sharan')[0]['checkpoints']
@@ -1092,9 +1092,10 @@ class NpcSession(unittest.TestCase):
         esc = dict(type='key', key='Escape')
         actions = ENTER + [pointer(372,199), snap('hover'), dict(type='tick', milliseconds=180),
                            snap('hover2'), pointer(242,150), snap('out')]
-        actions += click(373,202) + [snap('menu')] + button('npc:talk') + [snap('talk'),esc]
+        actions += click(373,202) + [snap('menu'), dict(type='tick', milliseconds=180), snap('redraw')]
+        actions += button('npc:talk') + [snap('talk'),esc]
         actions += enter_street() + [pointer(30,130),snap('chat'),pointer(104,130),snap('skills'),pointer(30,235),snap('linus')]
-        actions += click(30,235) + button('npc:shop') + button('shop:repair') + [snap('repair')]
+        actions += click(30,235) + [snap('smith')] + button('npc:shop') + button('shop:repair') + [snap('repair')]
         actions += click(348,220) + button('repair:cancel') + [snap('cancel')]
         actions += button('shop:repair') + click(348,220) + button('repair:accept')
         actions += [dict(type='wait_server'),snap('single')] + button('shop:all')
@@ -1105,6 +1106,25 @@ class NpcSession(unittest.TestCase):
         self.assertEqual(cursor('hover2'),120 + (cursor('hover')+1)%4)
         self.assertEqual(cursor('out'),62)
         self.assertEqual(cursor('menu'),62)
+        # A70FE5..A71359 按实际显示的行数定位，缺少任务时后续命令不留空行。
+        for name, origin, commands in [
+            ('menu', (373, 202), ['talk', 'shop', 'learn', 'quest', 'cash']),
+            ('smith', (30, 235), ['talk', 'shop', 'learn']),
+        ]:
+            cp = result[name]
+            rows = [(label, state['position']) for label, state in zip(cp['control_names'], cp['ui']['states'])
+                    if label.startswith('npc:') and label not in ('npc:menu', 'npc:face', 'npc:title')]
+            self.assertEqual(rows, [('npc:' + cmd, [origin[0], origin[1] + 21 * i])
+                                    for i, cmd in enumerate(commands, 1)])
+        sounds = []
+        for name, added in [('menu', ['R_NPC_SERIA_TALK', 'COMMAND_SHOW']), ('redraw', []),
+                            ('talk', ['COMMAND_SELECT']), ('smith', ['R_NPC_RINUS_TALK', 'COMMAND_SHOW']),
+                            ('repair', ['COMMAND_SELECT'])]:
+            sounds.extend(added)
+            self.assertEqual([tag for c in result[name]['audio']['commands']
+                              if (tag := c.get('Play', {}).get('tag')) in
+                              ('R_NPC_SERIA_TALK', 'R_NPC_RINUS_TALK', 'COMMAND_SHOW', 'COMMAND_SELECT')],
+                             sounds, name)
         self.assertIn('npc-dialog:body',result['talk']['control_names'])
         self.assertEqual(cursor('chat'),62)
         self.assertIn(cursor('skills'),range(220,223))

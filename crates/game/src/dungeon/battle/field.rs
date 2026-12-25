@@ -206,7 +206,7 @@ impl Monster {
 
     /// 629270 在普通动画交集之后才记入本体计时。沿用怪物当前帧的受击类型。
     fn field_contact(&self, o: &PassiveObject) -> Option<CollisionBox> {
-        if self.resurrection_protected { return None; }
+        if self.damage_protected() { return None; }
         let frame = self.animation.current_frame()?;
         if !matches!(frame.damage_type, None | Some(0 | 1)) || !o.attacks_field_target(self.team())
         {

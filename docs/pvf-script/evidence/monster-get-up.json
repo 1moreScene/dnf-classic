@@ -1,7 +1,528 @@
 {
   "exe_sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
   "pvf_sha256": "5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230",
-  "scope": "50EF20 的原状态 4 到 1 调 +5F4；工厂域与两份创建回调的隔离执行，不是死亡回调",
+  "scope": "7C22C0 工厂、+238 与 +5F4、夜叉 +6F0。隔离执行在 50F1D7 省略新动作安装，创建及通知仅记录实参。",
+  "special": {
+    "80B950": [
+      711,
+      50064,
+      50065,
+      50066,
+      50067,
+      50068,
+      60109
+    ],
+    "81BD60": [
+      200,
+      906,
+      41004,
+      42002,
+      50095,
+      55014
+    ],
+    "81C340": [
+      202
+    ],
+    "81C3D0": [
+      201,
+      3015,
+      10004,
+      42003,
+      43003
+    ],
+    "83F990": [
+      50071
+    ],
+    "843800": [
+      17
+    ],
+    "85AB10": [
+      50072
+    ]
+  },
+  "transitions": [
+    {
+      "entry": "843800",
+      "callback": "500A60",
+      "role": 3,
+      "old": 4,
+      "new": 1,
+      "draws": [
+        29
+      ],
+      "events": [
+        [
+          "state",
+          8,
+          5
+        ],
+        [
+          "create",
+          30022,
+          0,
+          321,
+          230,
+          0,
+          1
+        ],
+        [
+          "create",
+          30022,
+          0,
+          321,
+          230,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "entry": "843800",
+      "callback": "500A60",
+      "role": 3,
+      "old": 4,
+      "new": 1,
+      "draws": [
+        30
+      ],
+      "events": [
+        [
+          "state",
+          8,
+          5
+        ],
+        [
+          "create",
+          30022,
+          0,
+          321,
+          230,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "entry": "83F990",
+      "callback": "500A60",
+      "role": 0,
+      "old": 4,
+      "new": 1,
+      "draws": [],
+      "events": [
+        [
+          "create",
+          30022,
+          0,
+          321,
+          230,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "entry": "83F990",
+      "callback": "500A60",
+      "role": 0,
+      "old": 4,
+      "new": 0,
+      "draws": [],
+      "events": [
+        [
+          "create",
+          30022,
+          0,
+          321,
+          230,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "entry": "85AB10",
+      "callback": "500A60",
+      "role": 0,
+      "old": 4,
+      "new": 1,
+      "draws": [
+        99
+      ],
+      "events": [
+        [
+          "create",
+          30022,
+          0,
+          321,
+          230,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "entry": "80B950",
+      "callback": "500A60",
+      "role": 0,
+      "old": 4,
+      "new": 0,
+      "draws": [],
+      "events": [
+        [
+          "create",
+          30022,
+          0,
+          321,
+          230,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "entry": "80B950",
+      "callback": "500A60",
+      "role": 3,
+      "old": 4,
+      "new": 0,
+      "draws": [],
+      "events": [
+        [
+          "create",
+          30022,
+          0,
+          321,
+          230,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "entry": "80B950",
+      "callback": "500A60",
+      "role": 3,
+      "old": 3,
+      "new": 0,
+      "draws": [],
+      "events": []
+    },
+    {
+      "entry": "50EF20",
+      "callback": "806D30",
+      "role": 3,
+      "old": 4,
+      "new": 1,
+      "draws": [
+        49
+      ],
+      "events": []
+    },
+    {
+      "entry": "50EF20",
+      "callback": "806D30",
+      "role": 3,
+      "old": 4,
+      "new": 1,
+      "draws": [
+        50,
+        24
+      ],
+      "events": [
+        [
+          "create",
+          30022,
+          0,
+          321,
+          230,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "entry": "50EF20",
+      "callback": "806D30",
+      "role": 3,
+      "old": 4,
+      "new": 1,
+      "draws": [
+        50,
+        25
+      ],
+      "events": []
+    },
+    {
+      "entry": "50EF20",
+      "callback": "81C290",
+      "role": 0,
+      "old": 4,
+      "new": 1,
+      "draws": [
+        9
+      ],
+      "events": [
+        [
+          "message",
+          16
+        ]
+      ]
+    },
+    {
+      "entry": "50EF20",
+      "callback": "81C290",
+      "role": 3,
+      "old": 4,
+      "new": 1,
+      "draws": [
+        10,
+        49
+      ],
+      "events": [
+        [
+          "relative",
+          48001,
+          2,
+          0,
+          0,
+          0,
+          0,
+          0,
+          4,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          "notify",
+          8,
+          0
+        ],
+        [
+          "notify",
+          9,
+          1000
+        ]
+      ]
+    },
+    {
+      "entry": "50EF20",
+      "callback": "81C290",
+      "role": 3,
+      "old": 4,
+      "new": 1,
+      "draws": [
+        10,
+        50
+      ],
+      "events": []
+    },
+    {
+      "entry": "81D610",
+      "callback": "81C290",
+      "role": 0,
+      "old": 6,
+      "new": 0,
+      "draws": [],
+      "events": [
+        [
+          "shake",
+          3,
+          100
+        ],
+        [
+          "notify",
+          8,
+          0
+        ],
+        [
+          "notify",
+          9,
+          400
+        ],
+        [
+          "create",
+          30022,
+          0,
+          321,
+          230,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "entry": "81D610",
+      "callback": "81C290",
+      "role": 3,
+      "old": 6,
+      "new": 0,
+      "draws": [],
+      "events": [
+        [
+          "shake",
+          3,
+          100
+        ],
+        [
+          "notify",
+          8,
+          0
+        ],
+        [
+          "notify",
+          9,
+          400
+        ],
+        [
+          "create",
+          30064,
+          0,
+          321,
+          230,
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "entry": "81D610",
+      "callback": "81C290",
+      "role": 3,
+      "old": 6,
+      "new": 1,
+      "draws": [],
+      "events": []
+    },
+    {
+      "entry": "80B950",
+      "old": 4,
+      "new": 0,
+      "controls": true,
+      "hidden": true,
+      "events": []
+    },
+    {
+      "entry": "81D610",
+      "old": 6,
+      "new": 0,
+      "controls": false,
+      "hidden": false,
+      "events": [
+        [
+          "shake",
+          3,
+          100
+        ],
+        [
+          "notify",
+          8,
+          0
+        ],
+        [
+          "notify",
+          9,
+          400
+        ]
+      ]
+    },
+    {
+      "entry": "81D430",
+      "enabled": 0,
+      "events": [
+        [
+          "sound",
+          "HUNT_JUMP"
+        ]
+      ]
+    },
+    {
+      "entry": "81D430",
+      "enabled": 1,
+      "events": [
+        [
+          "sound",
+          "HUNT_JUMP"
+        ],
+        [
+          "state",
+          6,
+          0,
+          0,
+          900
+        ]
+      ]
+    }
+  ],
+  "base_tables": [
+    {
+      "mode": 6,
+      "dungeon": 2000,
+      "level": 34,
+      "declared": 2,
+      "table": 2,
+      "hp": 9132
+    },
+    {
+      "mode": 6,
+      "dungeon": 2001,
+      "level": 34,
+      "declared": 2,
+      "table": 2,
+      "hp": 15176
+    },
+    {
+      "mode": 6,
+      "dungeon": 2002,
+      "level": 34,
+      "declared": 2,
+      "table": 2,
+      "hp": 22740
+    },
+    {
+      "mode": 7,
+      "dungeon": 3000,
+      "level": 34,
+      "declared": 3,
+      "table": 3,
+      "hp": 4306
+    },
+    {
+      "mode": 7,
+      "dungeon": 3001,
+      "level": 34,
+      "declared": 3,
+      "table": 3,
+      "hp": 7120
+    },
+    {
+      "mode": 7,
+      "dungeon": 3002,
+      "level": 34,
+      "declared": 3,
+      "table": 3,
+      "hp": 10636
+    },
+    {
+      "mode": 3,
+      "dungeon": 1,
+      "level": 34,
+      "declared": 0,
+      "table": 0,
+      "hp": 2842
+    },
+    {
+      "mode": 3,
+      "dungeon": 11000,
+      "level": 34,
+      "declared": 0,
+      "table": 1,
+      "hp": 1800
+    }
+  ],
   "callbacks": {
     "500A60": [
       1,

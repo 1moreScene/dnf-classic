@@ -94,42 +94,78 @@ impl Pair<'_> {
         }
         let r = &self.player.runtime;
         let attacker = AttackerDamageProperties::from_attack_source(r, self.source())?;
-        let mut defender = DefenderDamageProperties::base(
-            self.target.object_flags(),
-            self.target.source_level as i8,
-            [0; 2],
-            [0; 2],
-        );
-        for (resist, reinforce) in defender
-            .elemental_resistance
-            .iter_mut()
-            .zip(r.attributes.elemental_damage)
-        {
-            *resist = resist.wrapping_sub(reinforce.integer());
-        }
         let x = self.target.position()[0];
-        let direction = self
-            .source()
-            .map_or_else(|| r.hit_direction_at(x), |o| o.direction(x));
+        let direction = self.source().map_or_else(|| r.hit_direction_at(x), |o| o.direction(x));
+        self.target.map_hit_damage(
+            attack, attacker, direction, self.rules, self.seed,
+            r.resources.statuses.room_seed, r.attributes.elemental_damage.map(|v| v.integer()),
+        )
+    }
+}
+
+impl PassiveObject {
+    /// 4AC588…4AC5AB 的防御和伤害计算由角色与怪物共用。命中种子和房间种子各自独立。
+    fn map_hit_damage(
+        &self,
+        attack: &AttackInfo,
+        attacker: AttackerDamageProperties,
+        direction: MovementDirection,
+        rules: &DamageRules,
+        seed: u32,
+        room_seed: u32,
+        reinforcement: [i32; 4],
+    ) -> Result<i32> {
+        let mut defender = DefenderDamageProperties::base(
+            self.object_flags(), self.source_level as i8, [0; 2], [0; 2],
+        );
+        for (resist, reinforce) in defender.elemental_resistance.iter_mut().zip(reinforcement) {
+            *resist = resist.wrapping_sub(reinforce);
+        }
         let mut event = DamageEvent::initial_character(
-            self.seed,
-            100,
-            HitDirectionContext::back_attack(attack, direction, facing(self.target.motion.right)),
-            false,
+            seed, 100,
+            HitDirectionContext::back_attack(attack, direction, facing(self.motion.right)), false,
         );
-        event.hp_damage_addition = attack.weakness_damage(
-            r.resources.statuses.room_seed,
-            self.target.hp.unwrap_or_default(),
-            None,
-        );
+        event.hp_damage_addition = attack.weakness_damage(room_seed, self.hp.unwrap_or_default(), None);
         let input = DamageCalculationInput {
-            attack: attack.clone(),
-            attacker,
-            defender,
-            event,
-            rules: self.rules.clone(),
+            attack: attack.clone(), attacker, defender, event, rules: rules.clone(),
         };
         Ok(input.calculate(&mut InitialEnvironment)?.damage)
+    }
+}
+
+impl Monster {
+    /// 624D30 先在各端计次，再进 4AC520。仅目标控制端结算耐久，05 保留原怪物双标识。
+    pub(super) fn hit_durable_trap(
+        &mut self, target: &mut PassiveObject, packet: &HitPacket,
+        rules: &DamageRules, room_seed: u32, now: i32,
+    ) -> Result<bool> {
+        let State::Attack(slot) = self.state else { return Ok(false) };
+        let [network, row] = packet.target;
+        let key = (u32::from(network) << 16) | u32::from(row);
+        if !target.damage_box_enabled || self.grass_history.objects.contains(&key) {
+            return Ok(false);
+        }
+        let Some(attack) = self.data.skills[slot].active_attack(
+            self.attack_body(), self.act_movement.as_deref(), self.animation.frame.unwrap_or_default(),
+        ) else { return Ok(false) };
+        target.trigger_contact(attack.can_combo(), attack.elemental_properties.contains(&0),
+            attack.hit_attack_type == 1, now)?;
+        let amount = if target.controls_damage()
+            && (attack.weapon_damage_apply || attack.damage > 0. || attack.absolute_damage > 0)
+        {
+            let direction = HitDirectionContext {
+                hit_direction: attack.hit_direction, attacker_flags: MONSTER,
+                attacker_x: self.position()[0], target_x: target.position()[0],
+                attacker_facing: facing(self.right), attacker_horizontal_motion: 0,
+            }.direction();
+            let attack = self.display().enchanted(attack, false);
+            target.map_hit_damage(&attack, self.attack_values(), direction, rules,
+                crate::combat::hit_receive::hit_receive_seed(packet) as u32, room_seed, [0; 4])?
+        } else { 0 };
+        self.grass_history.objects.insert(key);
+        target.damage_contact_from(Some((Key::Monster(self.identity()), self.identity())), amount,
+            hit_contact(packet).origin.map(|v| v as i32), false, now)?;
+        Ok(true)
     }
 }
 impl HitReceiveEnvironment for Pair<'_> {

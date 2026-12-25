@@ -10,6 +10,14 @@ use anyhow::{Context, Result};
 use dnf_pvf::quest::Episode;
 
 impl GameUi {
+    /// 552293 → 914BFA。任务手册和奖励窗关闭回调共用同一份章节顺序。
+    pub(in crate::game_ui) fn load_quest_episodes(&mut self, assets: &Assets) -> Result<()> {
+        if self.quest.episodes.is_empty() {
+            self.quest.episodes = Episode::load(&assets.pvf)?.into();
+        }
+        Ok(())
+    }
+
     /// 973B30 初次打开时使最后一条可进行的主线可见。
     pub(in crate::game_ui) fn handbook_start(&self) -> usize {
         self.handbook_rows()

@@ -175,13 +175,13 @@ impl Monster {
     }
 
     /// 4FC970 只选活动敌人，+51C 排除伪装者。范围在世界坐标上测试，和相机无关。
-    fn in_entrance_range(
+    pub(super) fn in_entrance_range(
         &self,
+        area: [i32; 2],
         player: &PlayerCharacter,
         party: &PartyFrame<'_>,
         apcs: &[Apc],
     ) -> bool {
-        let area = self.data.come_in.as_ref().unwrap().area;
         let inside =
             |pos, team: u16| in_enemy_rectangle(self.position(), pos, Some(team.into()), area);
         std::iter::once(player)
@@ -232,7 +232,7 @@ impl Monster {
             if party.controller || self.rising() {
                 self.right = true;
             }
-            if !self.in_entrance_range(player, party, apcs) {
+            if !self.in_entrance_range(self.data.come_in.as_ref().unwrap().area, player, party, apcs) {
                 return Ok(());
             }
             self.animation.restart(now)?;
