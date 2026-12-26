@@ -301,6 +301,19 @@ impl MonsterGauge {
             },
         )?;
         scene.align_left_from(first);
+        if scene.touch_controls {
+            // 整组平移，不拉伸怪物条、头像和多段损失裁剪。窄屏留出一整行后再排状态图标。
+            let dx = (scene.screen_view().width - 106 - 530).clamp(0, 218);
+            let top = scene.touch_status_top;
+            for state in &mut scene.states[first..] {
+                state.position[0] += dx;
+                state.position[1] += top - 37;
+            }
+            if dx < 214 {
+                scene.touch_status_top = top + 45;
+            }
+            scene.touch_chat_top = top + 45 + 19;
+        }
         Ok(())
     }
 }

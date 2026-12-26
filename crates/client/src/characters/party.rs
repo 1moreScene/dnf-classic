@@ -860,7 +860,22 @@ impl PartyUi {
                 }; 2]
             };
 
-            let [x, y] = [4 + 95 * seat as i32, 4];
+            let [x, y] = if scene.touch_controls {
+                // 顶部中央在通知组和菜单之间。横向不足两列时移到血蓝与小地图下方。
+                let view = scene.screen_view();
+                let available = view.width - scene.hud_right_reserve - 364 - 250;
+                let index = seat as i32;
+                if available >= 190 {
+                    let columns = if available >= 380 { 4 } else { 2 };
+                    let x = view.left + 364 + (available - 95 * columns) / 2;
+                    [x + 95 * (index % columns), 4 + 35 * (index / columns)]
+                } else {
+                    scene.touch_status_top = 111;
+                    [view.left + 4 + index * 95, 77]
+                }
+            } else {
+                [4 + 95 * seat as i32, 4]
+            };
             Self::player_bar(scene, assets, font, who, id, [x,y], [hp,mp], seat,
                 dungeon.is_some(), party.host() == id, dungeon.is_none() || id != local.actor_id)?;
         }

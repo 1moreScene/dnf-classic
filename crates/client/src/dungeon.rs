@@ -1363,7 +1363,7 @@ impl DungeonScene {
         }
         let changes = active.effects.changes.iter()
             .filter(|(_, end)| actor.runtime.resources.now_ms.wrapping_sub(*end) < 0)
-            .map(|(change, _)| change);
+            .map(|(change, end)| (change, end.wrapping_sub(actor.runtime.resources.now_ms)));
         self.status_hud.draw(&mut scene, assets, &self.world, &actor.runtime, changes)?;
         // 两次失明投影附着于地面与角色，随地图震动。固定屏幕层和状态栏不受影响。
         if let Some(masks) = &mut scene.blind {

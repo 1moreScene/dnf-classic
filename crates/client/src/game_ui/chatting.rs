@@ -353,17 +353,26 @@ impl CNRDChatting {
         self.top = if self.dungeon { 85 } else { 53 + extra_height };
     }
 
+    /// 触屏聊天页签在血蓝槽、展开的状态图标下方，滚动条、正文和悬停范围同步移动。
+    fn touch_offset(&self, scene: &Scene) -> i32 {
+        if scene.touch_controls {
+            (scene.touch_chat_top - self.top).max(0)
+        } else {
+            0
+        }
+    }
+
     /// 原版悬停区以画幅左缘为零点。仅手动判定时换算，公共控件直接使用移动后的坐标。
-    fn local_pointer(scene: &Scene) -> Option<[i32; 2]> {
+    fn local_pointer(&self, scene: &Scene) -> Option<[i32; 2]> {
         let [x, y] = scene.pointer?;
-        Some([x - scene.screen_view().left, y])
+        Some([x - scene.screen_view().left, y - self.touch_offset(scene)])
     }
 
     /// A67DF0 的悬停区只覆盖左侧和标签带，A682C0 另保留两级菜单的命中范围。
     pub(crate) fn pointer(&mut self, scene: &Scene, enabled: bool) -> bool {
         let top = self.top;
         let offset = top - 53;
-        let pointer = Self::local_pointer(scene);
+        let pointer = self.local_pointer(scene);
         let held = scene
             .drag
             .is_some_and(|(id, _, _)| scene.document().controls[id].name == "chat:scroll");
@@ -648,6 +657,12 @@ impl CNRDChatting {
         }
         // 正文与筛选、滚动条一起靠左，独立的发言栏仍然以底栏中点为准。
         scene.align_left_from(first);
+        let dy = self.touch_offset(scene);
+        if dy > 0 {
+            for state in &mut scene.states[first..] {
+                state.position[1] += dy;
+            }
+        }
         self.input.build(scene, assets, font, self.party_enabled)
     }
 

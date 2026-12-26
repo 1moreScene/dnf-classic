@@ -9,6 +9,10 @@ use serde::Serialize;
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct CNRDItemInventoryWindow {
     #[serde(skip)]
+    pub(super) touch_selection: Option<(u64, super::item_info::ItemAddress)>,
+    #[serde(skip)]
+    pub(super) detail_scroll: usize,
+    #[serde(skip)]
     pub(super) trade_result: super::trade_result::CNRDItemTradeResultWindow,
     pub page: usize,
     pub storage_scroll: usize,
@@ -34,6 +38,8 @@ pub struct CNRDItemInventoryWindow {
     pub(super) inlay: Option<super::emblem::CNRDUseEmblemWindow>,
     #[serde(skip)]
     pub(super) discard: Option<dnf_protocol::inventory::Material>,
+    #[serde(skip)]
+    pub(super) discard_kind: Option<dnf_game::inventory::DiscardKind>,
     #[serde(skip)]
     pub seal_remove: Option<dnf_protocol::avatar::Cell>,
     #[serde(skip)]

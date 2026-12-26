@@ -104,16 +104,30 @@ const LABELS: &[(i32, i32)] = &[
 pub(super) struct Changes {
     pub frames: Vec<i32>,
     totals: Vec<(i32, i32, f32)>,
+    /// 每个图标可由多个实际来源叠加。只保留有效的结束时间。
+    times: Vec<(i32, i32, Option<i32>)>,
 }
 
 impl Changes {
     /// 5B6005 只收本机操控角色，5B6054 排除期限与分类均为零的变化。
     pub fn collect<'a>(
         actor: &'a CharacterRuntime,
-        effects: impl Iterator<Item = &'a ChangeStatus>,
+        effects: impl Iterator<Item = (&'a ChangeStatus, i32)>,
+        touch: bool,
     ) -> Result<Self> {
         let mut out = Self::default();
-        for c in actor.appendages.timed_changes().chain(actor.common_skills.changes()).chain(effects) {
+        let effects = effects.map(|(change, remaining)| {
+            if touch {
+                Self::remember(&mut out.times, change, remaining, None);
+            }
+            change
+        });
+        for c in actor
+            .appendages
+            .timed_changes()
+            .chain(actor.common_skills.changes())
+            .chain(effects)
+        {
             let raw = truncate_i32(f64::from(c.value));
             let Some(id) = frame(c.kind, raw) else {
                 continue;
@@ -128,7 +142,81 @@ impl Changes {
                 out.totals.push((id, c.kind, n));
             }
         }
+        if touch {
+            let now = actor.resources.now_ms;
+            for (change, remaining) in actor.appendages.timed_statuses(now) {
+                Self::remember(&mut out.times, change, remaining, None);
+            }
+            for (id, remaining, changes) in actor.common_skills.timed_statuses(now) {
+                for change in changes {
+                    Self::remember(&mut out.times, change, remaining, Some(id));
+                }
+            }
+            for (kind, active) in actor.resources.statuses.active() {
+                if let Some(frame) = icon(kind) {
+                    for instance in active
+                        .instances
+                        .iter()
+                        .filter(|instance| instance.level > 0)
+                    {
+                        out.times.push((frame, instance.remaining(), None));
+                    }
+                }
+            }
+        }
         Ok(out)
+    }
+
+    /// 同一效果可能同时增加多个共用图标的属性，避免把同一倒计时写入多次。
+    fn remember(
+        times: &mut Vec<(i32, i32, Option<i32>)>,
+        change: &ChangeStatus,
+        remaining: i32,
+        skill: Option<i32>,
+    ) {
+        if let Some(id) = frame(change.kind, truncate_i32(f64::from(change.value))) {
+            let record = (id, remaining, skill);
+            if !times.contains(&record) {
+                times.push(record);
+            }
+        }
+    }
+
+    /// 多个效果共用一个图标时，先展示即将过期的图标。
+    pub(super) fn earliest(&self, id: i32) -> i32 {
+        self.times
+            .iter()
+            .filter(|r| r.0 == id)
+            .map(|r| r.1)
+            .min()
+            .unwrap_or(i32::MAX)
+    }
+
+    /// 来源名称沿用技能说明的 PVF 文本，无明确技能来源的状态只展示倒计时。
+    pub(super) fn duration(
+        &self,
+        id: i32,
+        actor: &CharacterRuntime,
+        assets: &Assets,
+    ) -> Result<String> {
+        let mut lines = Vec::new();
+        for &(_, remaining, skill) in self.times.iter().filter(|r| r.0 == id) {
+            let name = skill
+                .and_then(|key| actor.skills.skills.get(&key))
+                .and_then(|s| s.data.description.name.as_ref())
+                .map(|name| assets.script_text(name))
+                .transpose()?;
+            let time = format!("{:.1}s", remaining as f64 / 1000.);
+            let line = if let Some(name) = name {
+                format!("{name}  {time}")
+            } else {
+                time
+            };
+            if !lines.contains(&line) {
+                lines.push(line);
+            }
+        }
+        Ok(lines.join("\n"))
     }
 
     /// 9E8370 对回复量换算单位，命中率反号，零值不生成明细。

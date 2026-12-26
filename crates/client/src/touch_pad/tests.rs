@@ -1,5 +1,6 @@
 //! 触点所有权、短按与改键使用和客户端相同的状态快照。
 use super::*;
+use crate::canvas::Canvas;
 use winit::event::TouchPhase::{Cancelled, Ended, Moved, Started};
 
 /// 构建同一个画面上的摇杆和三枚动作键，坐标允许落在宽屏负半轴。
@@ -145,7 +146,7 @@ fn window_render_and_input() -> Result<()> {
 #[test]
 fn rings_and_sectors() {
     let center = [0, 0];
-    assert!(motion([11, 0], center).is_none());
+    assert!(motion([11, 0], center, SIZE).is_none());
     for (r, run) in [
         (12, false),
         (50, false),
@@ -153,15 +154,19 @@ fn rings_and_sectors() {
         (88, true),
         (200, true),
     ] {
-        let (_, actual, d) = motion([r, 0], center).unwrap();
+        let (_, actual, d) = motion([r, 0], center, SIZE).unwrap();
         assert_eq!(actual, run);
         assert!(d <= TRAVEL);
     }
     for i in 0..32 {
         let (s, c) = (i as f32 * TAU / 32.).sin_cos();
         for r in [36., 78.] {
-            let (slot, run, _) =
-                motion([(c * r).round() as i32, (s * r).round() as i32], center).unwrap();
+            let (slot, run, _) = motion(
+                [(c * r).round() as i32, (s * r).round() as i32],
+                center,
+                SIZE,
+            )
+            .unwrap();
             assert_eq!((slot, run), (i, r > 50.));
         }
     }

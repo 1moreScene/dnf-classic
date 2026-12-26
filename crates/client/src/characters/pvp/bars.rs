@@ -79,6 +79,13 @@ impl DungeonScene {
             let group = s.group().context("invalid PVP group")?;
             let [x, y] = positions.take(group);
             extra_height = extra_height.max(y - Positions::FIRST_Y);
+            let y = if scene.touch_controls {
+                let top = y + 75;
+                scene.touch_status_top = scene.touch_status_top.max(top + 35);
+                top
+            } else {
+                y
+            };
             let bar = PlayerBar::new(usize::from(s.seat), [x, y], 121);
             let team = positions.first_group.is_some() && group < 2;
             let frame = 22 + 2 * i32::from(group);

@@ -1,7 +1,7 @@
 //! PVF 窗口和控件示例共用的平台后端，鼠标、IME、剪贴板和计时保持同一实现。
 mod damage;
 #[cfg(target_os = "android")]
-mod android;
+pub(crate) mod android;
 #[cfg(any(target_os = "android", target_os = "ios"))]
 mod mobile;
 #[cfg(target_os = "android")]

@@ -23,7 +23,7 @@ fn frame(
     scene.mobile_wide = width > crate::town::VIEW_WIDTH;
     scene.hud_layout.percent = percent;
     scene.hud_right_reserve = reserved;
-    CNRDBaseInterface::default().build(&mut scene, assets, font, &Default::default(), None)?;
+    CNRDBaseInterface::default().build(&mut scene, assets, font, &Default::default(), None, false)?;
     scene.hud_layout.end = scene.states.len();
     chat.build(&mut scene, assets, font)?;
     let mut canvas = Canvas::new(width as usize, mobile::HEIGHT as usize)?;

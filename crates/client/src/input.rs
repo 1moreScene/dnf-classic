@@ -18,7 +18,7 @@ impl Scene {
         self.hit_record_at(self.pointer?)
     }
     /// 触点预判与鼠标悬停使用相同的控件顺序，无须改变当前鼠标指针。
-    fn hit_record_at(&self, p: [i32; 2]) -> Option<Hit> {
+    pub(crate) fn hit_record_at(&self, p: [i32; 2]) -> Option<Hit> {
         self.hits
             .iter()
             .rev()
@@ -42,7 +42,7 @@ impl Scene {
     }
     /// 重建后首帧先检查窗口几何，绘制完成后也尊重伸出窗口的按钮。透明聊天背景不独占摇杆。
     pub(crate) fn covers_touch_pad(&self, p: [i32; 2]) -> bool {
-        self.control_windows.iter().any(|w| {
+        self.touch_skill_region(p).is_some() || self.control_windows.iter().any(|w| {
             let state = &self.states[w.first];
             w.end > self.modal_start && state.alive && state.visible
                 && (contains(w.rect, p) || contains(w.title_rect, p))
@@ -102,6 +102,7 @@ impl Scene {
             cursor.focus(focused, self.elapsed_ms);
         }
         if !focused {
+            self.gesture = Default::default();
             self.cancel_item_drag();
             self.audio.hover(None);
             self.town_pressed = false;
@@ -501,6 +502,7 @@ impl Scene {
         };
         let i = hit.control;
         match hit.action {
+            Action::Activate if self.touch_controls && self.touch_bag_action(i) => {}
             Action::Activate => self.activate(ControlId(i))?,
             Action::Check => self.toggle_check(ControlId(i))?,
             Action::Radio(n) => self.choose_item(ControlId(i), n as i32)?,
@@ -563,7 +565,7 @@ impl Scene {
         }
     }
     /// 取得独立滚动值，不混同选中项序号。
-    fn scroll_value(&self, index: usize) -> i32 {
+    pub(crate) fn scroll_value(&self, index: usize) -> i32 {
         if self.list_config(index).is_some() {
             self.states[index].scroll as i32
         } else {
@@ -583,10 +585,9 @@ impl Scene {
             self.set_value(ControlId(index), value)
         }
     }
-    /// 分派鼠标滚轮，正数向上滚动，不改变列表选择。
-    pub fn wheel(&mut self, lines: i32) -> Result<()> {
-        if let Some(pointer) = self.pointer
-            && let Some(index) = self.scroll_regions.iter().rev().find_map(|(&index, rect)| {
+    /// 查询窗口内最上层的可滚内容区。鼠标滚轮和触屏滑动共用模态及可见性条件。
+    pub(crate) fn scroll_region_at(&self, pointer: [i32; 2]) -> Option<usize> {
+        self.scroll_regions.iter().rev().find_map(|(&index, rect)| {
                 let state = &self.states[index];
                 (index >= self.modal_start
                     && state.alive
@@ -604,6 +605,11 @@ impl Scene {
                     ))
                 .then_some(index)
             })
+    }
+    /// 分派鼠标滚轮，正数向上滚动，不改变列表选择。
+    pub fn wheel(&mut self, lines: i32) -> Result<()> {
+        if let Some(pointer) = self.pointer
+            && let Some(index) = self.scroll_region_at(pointer)
         {
             return self.scroll_to(index, self.scroll_value(index).saturating_sub(lines));
         }

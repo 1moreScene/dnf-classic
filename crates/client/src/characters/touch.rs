@@ -3,7 +3,7 @@ use super::{CharacterFlow, Controller, Page};
 use crate::{
     font::Font,
     scene::Scene,
-    touch_pad::{self, Layout, Mode},
+    touch_pad::{self, Mode},
 };
 use anyhow::{Context, Result};
 use winit::event::TouchPhase;
@@ -78,9 +78,26 @@ impl CharacterFlow {
 
     /// 使用本帧视口同时更新绘制原点和圆形命中区。
     pub(super) fn sync_touch_layout(&mut self, scene: &Scene) {
-        let layout = self.touch_mode(scene).map(|mode| Layout::new(scene, mode));
-        let blocked = layout.is_none() || self.touch_blocked(scene);
-        self.pad.sync(scene, layout, blocked);
+        let mode = self.touch_mode(scene);
+        let blocked = mode.is_none() || self.touch_blocked(scene);
+        let job = self
+            .state
+            .selected
+            .and_then(|i| self.state.characters.get(i))
+            .map_or(0, |c| c.job);
+        self.pad.prepare(scene, mode, blocked, job);
+        if (matches!(mode, Some(Mode::Battle(_))) || self.pad.editing())
+            && let Some(active) = self.active.as_mut()
+        {
+            let (order, geometry) = self.pad.ring_layout();
+            self.pad.rings.sync(
+                &mut active.player,
+                self.game_ui.hud.extended_skill_slots,
+                order,
+                geometry,
+            );
+            self.pad.feedback();
+        }
     }
 
     /// 在公共指令采样之前缓存本帧触点，同一事件只消费一次。

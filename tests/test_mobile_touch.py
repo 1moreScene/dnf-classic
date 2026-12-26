@@ -12,12 +12,12 @@ import test_dungeon_session as session
 from test_ui_runtime import png
 
 
-# 16:9 的 854 列画布沿用中间 640 列的原点，左侧摇杆圆心在负坐标。
+# 16:9 的 854 列画布沿用中间 640 列的原点，左侧摇杆按左下锚点对齐。
 INSET = (math.ceil(480 * 16 / 9) - 640) // 2
-STICK = (100 - INSET, 318)
-ATTACK = (552 + INSET, 351)
-JUMP = (580 + INSET, 260)
-SKILL = (460 + INSET, 323)
+STICK = (112 - INSET, 348)
+ATTACK = (564 + INSET, 385)
+JUMP = (580 + INSET, 274)
+SKILL = (453 + INSET, 424)
 WAIT = dict(type='wait_server')
 MENU = dict(type='key', key='Escape')
 ENTER = [WAIT, dict(type='key', key='Enter'), WAIT]
@@ -213,7 +213,11 @@ class MobileWorld(unittest.TestCase):
         self.assertEqual(states['new-attack']['dungeon']['state'], 'NormalAttack')
         for name in ['expanded', 'battle-menu']:
             self.assertEqual(states[name]['touch_pad']['pressed'], [False]*3)
-            self.assertEqual(self.attack_pixels(name), self.attack_pixels('before-map'), name)
+        self.assertEqual(self.attack_pixels('expanded'), self.attack_pixels('before-map'))
+        # 菜单使用透明度 96 的黑色蒙层，底部普攻图案保留且与原图同位置。
+        base = self.attack_pixels('before-map')
+        dim = self.attack_pixels('battle-menu')
+        self.assertLessEqual(max(abs(a * (255-96) / 255 - b) for a,b in zip(base,dim)), 2)
         self.assertGreater(sum(self.attack_pixels('map-hit')), sum(self.attack_pixels('expanded')))
 
     def test_job_controls(self):

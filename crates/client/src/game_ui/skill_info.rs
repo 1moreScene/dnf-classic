@@ -301,6 +301,9 @@ impl SkillInfoReport {
             );
             self.page.rows += 1;
         }
+        if assets.touch_controls {
+            return Ok(());
+        }
         if has_brief {
             self.page.rows += 1;
             let hint = if self.detailed { 0x158d } else { 0x158c };
@@ -395,6 +398,8 @@ pub(crate) type SkillInfoWindow = std::rc::Rc<std::cell::RefCell<CNRDSkillInfoWi
 
 #[derive(Debug, Default)]
 pub(crate) struct CNRDSkillInfoWindow {
+    touch_top: i32,
+    touch_rect: Option<[i32;4]>,
     owner: Option<PreviewOwner>,
     source: Option<(i32, SkillDocument)>,
     current: Option<SkillInfoReport>,
@@ -489,6 +494,8 @@ impl CNRDSkillInfoWindow {
     pub(crate) fn clear_input(&mut self) {
         self.pressed = [false; 2];
         self.current = None;
+        self.touch_top = 0;
+        self.touch_rect = None;
     }
 
     /// 以职业 LST 定位 SKL。当前悬停技能的简要和详细说明共用同一次解析。
@@ -528,6 +535,7 @@ impl CNRDSkillInfoWindow {
                 || r.detailed != self.detailed
                 || r.blocked != blocked
         }) {
+            self.touch_top = 0;
             let mut report = SkillInfoReport {
                 context: icon.context,
                 skill: id,
@@ -552,6 +560,24 @@ impl CNRDSkillInfoWindow {
 }
 
 impl Scene {
+    /// 按住说明区时指针停在原技能上，关闭、换技能或弹出模态即终止这次滚动。
+    pub(crate) fn touch_skill_region(&self, point: [i32;2]) -> Option<(i32, i32)> {
+        if !self.touch_controls || !self.window_focused || self.modal_start != 0 { return None }
+        let view = self.skill_info.as_ref()?.borrow();
+        let report = view.current.as_ref()?;
+        crate::input::contains(view.touch_rect?,point).then_some((report.skill, view.touch_top))
+    }
+
+    /// 只修改当前提示的首行，滑到尽头时不把位移转交下面的窗口。
+    pub(crate) fn scroll_skill_info(&self, id: i32, row: i32) {
+        if let Some(window) = self.skill_info.as_ref() {
+            let mut view = window.borrow_mut();
+            if let Some(current) = view.current.as_ref().filter(|r| r.skill == id) {
+                view.touch_top = row.clamp(0, (current.page.rows - TOUCH_LINES).max(0));
+            }
+        }
+    }
+
     /// 在最终命中登记之后绘制，不给无焦点的 33 号窗口添加命中区。
     pub(crate) fn draw_skill_info(
         &self,
@@ -580,8 +606,29 @@ impl Scene {
             .flatten();
         let Some(skill) = hovered else {
             window.current = None;
+            window.touch_rect = None;
             return Ok(None);
         };
+        if self.touch_controls {
+            window.detailed = true;
+            let mut report = window.show(assets, font, skill)?.clone();
+            let page = &mut report.page;
+            let [sx, sy] = skill.1;
+            let mut visible = page.mobile_rows(window.touch_top, TOUCH_LINES);
+            visible.anchor(skill.1);
+            let [_,_,w,h] = visible.rect;
+            let right = sx + if matches!(skill.0.context,2|3) {236} else {39};
+            let view = self.screen_view();
+            let x = if right + w <= view.left + view.width { right } else { sx - w - 9 };
+            visible.rect = [x.clamp(view.left,view.left+view.width-w), (sy-h/2).clamp(0,480-h), w,h];
+            window.touch_rect = Some(visible.rect);
+            let clip = canvas.clip(None);
+            let result = visible.draw(assets,font,canvas);
+            canvas.clip(clip);
+            result?;
+            report.page = visible;
+            return Ok(Some(report));
+        }
         let report = window.show(assets, font, skill)?;
         let clip = canvas.clip(None);
         let result = report.page.draw(assets, font, canvas);
@@ -590,6 +637,9 @@ impl Scene {
         Ok(Some(report.clone()))
     }
 }
+
+// 横屏说明单列最多十八行，技能入口与另一侧的属性栏保持可见。
+const TOUCH_LINES: i32 = 18;
 
 /// 物品的技能等级词条与技能快捷栏共用职业注册表，失效的可选引用不占行。
 pub(super) fn skill_script(assets: &Assets, job: u32, id: i32) -> Result<Option<Vec<u8>>> {

@@ -33,6 +33,25 @@ pub(crate) struct CNRDConfigFile {
 }
 
 impl CNRDConfigFile {
+    /// 横屏触控属于项目本地扩展，只读取当前角色的区域，不修改技能栏或服务器键位。
+    pub(super) fn load_touch(&self) -> Result<crate::touch_pad::Settings> {
+        let text = self.read()?;
+        let lines: Vec<_> = text.lines().collect();
+        let value = self.find(&lines, "LOCAL TOUCH V1")
+            .and_then(|index| lines.get(index))
+            .and_then(|line| line.split_once('='))
+            .filter(|(key, _)| key.trim().eq_ignore_ascii_case("LOCAL TOUCH V1"))
+            .and_then(|(_, value)| serde_json::from_str::<crate::touch_pad::Settings>(value).ok())
+            .filter(|settings| settings.valid());
+        Ok(value.unwrap_or_default())
+    }
+
+    /// 与原配置共用文件锁及原子替换，避免多开时覆盖其他角色。
+    pub(super) fn save_touch(&self, settings: &crate::touch_pad::Settings) -> Result<()> {
+        ensure!(settings.valid(), "invalid touch settings");
+        self.save_entries(&[format!("LOCAL TOUCH V1={}", serde_json::to_string(settings)?)])
+    }
+
     /// B2DAB0、B2C5A0 将编号 1..29 的配置从 ID 段读写，同账号角色共用。
     pub(super) fn for_account(root: &Path, account: &str) -> Self {
         Self::in_section(root, format!("[ID {account}]"))

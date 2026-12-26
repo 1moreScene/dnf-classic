@@ -1,5 +1,8 @@
 //! CNRDBaseInterface 的 MainHUD 消费者；比例、裁剪和按钮均走公共控件接口。
-use super::PlayerStatus;
+use super::{
+    PlayerStatus,
+    mobile_hud::{BAR_HEIGHT, BAR_WIDTH, Emblem, GOLD, ITEM_STRIP, Skin},
+};
 use crate::{
     assets::Assets,
     font::Font,
@@ -9,10 +12,7 @@ use crate::{
 };
 use anyhow::{Result, ensure};
 use dnf_protocol::player::PlayerData;
-use dnf_pvf::ui::{
-    Control, Parameters,
-    parameters::NumberSet,
-};
+use dnf_pvf::ui::{Control, Parameters, parameters::NumberSet};
 use serde::Serialize;
 use std::collections::VecDeque;
 
@@ -117,6 +117,15 @@ impl PlayerStatus<'_> {
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct CNRDBaseInterface {
     pub extended_skill_slots: bool,
+    /// 展开状态只属于此角色当前的触屏 HUD。
+    #[serde(skip)]
+    pub(super) statuses_open: bool,
+    /// 以图标帧号追踪点击对象，其他状态过期时不串到相邻图标。
+    #[serde(skip)]
+    pub(super) status_detail: Option<i32>,
+    /// 物品期限和原有血槽共用的会话毫秒。
+    #[serde(skip)]
+    pub(super) status_now: i32,
     /// CNRDBaseInterface +6F4 只属于当前场景的底栏。
     pub(crate) duel_level: bool,
     /// 56B080 的两次交换属于同一次拖动，等待确认时不接受下一次拖动。
@@ -127,6 +136,8 @@ pub struct CNRDBaseInterface {
     sp_bright: bool,
     #[serde(skip)]
     gauges: [GaugeHistory; 2],
+    #[serde(skip)]
+    gauge_values: [(i32, i32); 2],
     #[serde(skip)]
     notices: std::cell::RefCell<Vec<Notice>>,
 }
@@ -170,17 +181,31 @@ impl CNRDBaseInterface {
                 Mail => "hud:mail",
             };
             let i = first + i as i32;
-            let icon = scene.add_control(
-                Control::new(
+            let icon = if scene.touch_controls {
+                let emblem = match kind {
+                    Mail => Emblem::Mail,
+                    Stamina => Emblem::Shield,
+                    Quest => Emblem::Quest,
+                };
+                scene.touch_emblem(
+                    assets,
                     name,
-                    [271 + 20 * (i % 5), 411 - 20 * (i / 5)],
-                    Parameters::Button(dnf_pvf::ui::parameters::Button {
-                        path: IMAGE.into(),
-                        frames: [frame, frame, frame + 1, frame],
-                    }),
-                )?,
-                assets,
-            )?;
+                    [scene.screen_view().left + 266 + i * 39, 35],
+                    emblem,
+                )?
+            } else {
+                scene.add_control(
+                    Control::new(
+                        name,
+                        [271 + 20 * (i % 5), 411 - 20 * (i / 5)],
+                        Parameters::Button(dnf_pvf::ui::parameters::Button {
+                            path: IMAGE.into(),
+                            frames: [frame, frame, frame + 1, frame],
+                        }),
+                    )?,
+                    assets,
+                )?
+            };
             let template = assets.strings.getStr(21120 + index)?;
             // A536D0 将当前体力代入 21126，体力变化时无需重新入列。
             let text = if let (Stamina, Some(value)) = (kind, stamina) {
@@ -189,8 +214,15 @@ impl CNRDBaseInterface {
                 template.to_owned()
             };
             // 三种图标均占完整画布，裁掉透明边缘后的像素宽度不代表按钮宽度。
-            let [width, height] = assets.sprite(IMAGE, frame)?.canvas;
-            scene.register_help_at(icon, [0, 0, width, height], HelpAnchor::AboveLeft([-20, -10]), text)?;
+            let [width, height] = scene.states[icon.index()]
+                .size
+                .unwrap_or(assets.sprite(IMAGE, frame)?.canvas);
+            let anchor = if scene.touch_controls {
+                HelpAnchor::Above([width / 2, height + 60])
+            } else {
+                HelpAnchor::AboveLeft([-20, -10])
+            };
+            scene.register_help_at(icon, [0, 0, width, height], anchor, text)?;
         }
         Ok(())
     }
@@ -202,8 +234,15 @@ impl CNRDBaseInterface {
         values: [GaugeValue; 2],
         mut scene: Option<&mut Scene>,
     ) -> Result<bool> {
-        let mut changed = false;
+        let previous = std::mem::replace(&mut self.status_now, now);
+        let mut changed = self.status_detail.is_some()
+            && previous / 1000 != now / 1000
+            && scene.as_ref().is_some_and(|scene| scene.touch_controls);
         for (index, (history, value)) in self.gauges.iter_mut().zip(values).enumerate() {
+            // 横槽显示精确余额。即使 56 像素旧槽的投影未变，文字也必须跟随资源变动。
+            let raw = (value.current, value.maximum);
+            let last = std::mem::replace(&mut self.gauge_values[index], raw);
+            changed |= last != raw && scene.as_ref().is_some_and(|scene| scene.touch_controls);
             let height = value.extent(56);
             if height == history.current && history.trails.is_empty() {
                 continue;
@@ -222,7 +261,12 @@ impl CNRDBaseInterface {
         for i in 0..scene.gauge_trails[index].len() {
             let [base, flash] = scene.gauge_trails[index][i];
             if let Some(&(from, to, alpha)) = history.trails.get(i) {
-                let clip = Some([0, 56 - to, 56, to - from]);
+                let clip = Some(if scene.touch_controls {
+                    let left = from * BAR_WIDTH / 56;
+                    [left, 0, to * BAR_WIDTH / 56 - left, BAR_HEIGHT]
+                } else {
+                    [0, 56 - to, 56, to - from]
+                });
                 scene.set_image_clip(base, clip)?;
                 scene.set_image_clip(flash, clip)?;
                 scene.set_alpha(flash, alpha)?;
@@ -230,6 +274,66 @@ impl CNRDBaseInterface {
                 scene.set_alpha(base, 0)?;
                 scene.set_alpha(flash, 0)?;
             }
+        }
+        Ok(())
+    }
+
+    /// 移动端用同一组上限、当前值和受击历史横向绘制 HP、MP，文字放在闪光层前面。
+    fn touch_gauges(
+        &self,
+        scene: &mut Scene,
+        assets: &mut Assets,
+        font: &mut Font,
+        status: &PlayerStatus,
+    ) -> Result<()> {
+        let left = scene.screen_view().left;
+        let health = if status.poisoned {
+            Skin::Poison
+        } else {
+            Skin::Health
+        };
+        for (index, value) in status.gauges()?.into_iter().enumerate() {
+            let (name, skin) = [("hp", health), ("mp", Skin::Mana)][index];
+            let (x, y) = (left + 70, 18 + 18 * index as i32);
+            let rect = [x, y, BAR_WIDTH, BAR_HEIGHT];
+            scene.touch_tile(
+                assets,
+                &format!("hud:{name}:track"),
+                [x - 6, y - 3, BAR_WIDTH + 9, BAR_HEIGHT + 6],
+                false,
+            )?;
+            let id = scene.touch_image(assets, &format!("hud:{name}"), rect, skin)?;
+            scene.set_image_clip(id, Some([0, 0, value.extent(BAR_WIDTH), BAR_HEIGHT]))?;
+            let history = &self.gauges[index];
+            for i in 0..history.trails.len() {
+                let base =
+                    scene.touch_image(assets, &format!("hud:{name}:loss:{i}"), rect, skin)?;
+                scene.states[base.index()].image_rgb = [150; 3];
+                let flash = scene.touch_image(
+                    assets,
+                    &format!("hud:{name}:flash:{i}"),
+                    rect,
+                    Skin::Flash,
+                )?;
+                scene.gauge_trails[index].push([base, flash]);
+            }
+            Self::paint_trails(scene, index, history)?;
+            let numbers = format!("{} / {}", value.current, value.maximum);
+            scene.touch_label(
+                assets,
+                font,
+                &format!("hud:{name}:value"),
+                &numbers,
+                [x, y, BAR_WIDTH],
+                [255; 4],
+            )?;
+            let tag = if index == 0 { "HP" } else { "MP" };
+            scene.register_help_at(
+                id,
+                [0, 0, BAR_WIDTH, BAR_HEIGHT],
+                HelpAnchor::Above([BAR_WIDTH / 2, 64]),
+                format!("{tag}:{numbers}"),
+            )?;
         }
         Ok(())
     }
@@ -369,24 +473,74 @@ impl CNRDBaseInterface {
         font: &mut Font,
         data: &PlayerData,
         status: Option<&PlayerStatus>,
+        configure_skills: bool,
     ) -> Result<()> {
-        let background = layout::image(scene, assets, "hud:background", IMAGE, 0, [0, Self::BACKGROUND_TOP])?;
+        let touch = scene.touch_controls;
+        let view = scene.screen_view();
+        let left = view.left;
+        let background = if touch {
+            scene.touch_panel(assets, "hud:status-panel", [left + 44, 13, 193, 61])?;
+            let rect = if configure_skills && self.extended_skill_slots {
+                [ITEM_STRIP[0], 370, ITEM_STRIP[2], 91]
+            } else {
+                ITEM_STRIP
+            };
+            let base = scene.touch_panel(assets, "hud:background", rect)?;
+            for (i, x) in [rect[0], rect[0] + rect[2]].into_iter().enumerate() {
+                scene.touch_image(
+                    assets,
+                    &format!("hud:tip:{i}"),
+                    [x - 7, rect[1] + rect[3] / 2 - 7, 15, 15],
+                    Skin::Diamond,
+                )?;
+            }
+            base
+        } else {
+            layout::image(
+                scene,
+                assets,
+                "hud:background",
+                IMAGE,
+                0,
+                [0, Self::BACKGROUND_TOP],
+            )?
+        };
         if let Some(value) = self.experience(assets, data) {
             let grade = data.pvp_record.map_or(0, |r| i32::from(r.grade));
             let [loss_grade, daily_loss] = assets.pvp_rules.loss;
             let capped = self.duel_level && grade >= loss_grade;
             let frame = if self.duel_level { 28 } else { 4 };
-            let id = layout::image(scene, assets, "hud:experience", IMAGE, frame, [72, 474])?;
-            let width = if capped { 497 } else { value.extent(497) };
-            scene.set_image_clip(id, Some([0, 0, width, 3]))?;
-            if capped {
+            let width = if touch { view.width } else { 497 };
+            let id = if touch {
+                let rect = [left, 474, width, 6];
+                scene.touch_panel(assets, "hud:experience-track", rect)?;
+                let color = if self.duel_level {
+                    Skin::Duel
+                } else {
+                    Skin::Experience
+                };
+                let bar = scene.touch_image(assets, "hud:experience", rect, color)?;
+                scene.touch_image(assets, "hud:experience-ticks", rect, Skin::Ticks)?;
+                bar
+            } else {
+                layout::image(scene, assets, "hud:experience", IMAGE, frame, [72, 474])?
+            };
+            let fill = if capped { width } else { value.extent(width) };
+            scene.set_image_clip(id, Some([0, 0, fill, if touch { 6 } else { 3 }]))?;
+            if capped && !touch {
                 layout::image(scene, assets, "hud:experience-max", IMAGE, 29, [72, 474])?;
             }
             // A5549C..A5563E 决斗提示固定于 (185,417)。56E390 比较的是经验损失起始级。
             let text = if capped {
-                let template = assets.strings.getStr(6425)?
-                    .replacen("%s", assets.strings.getStr(1207 + grade)?, 1);
-                format_numbers(&template, &[f64::from(value.current), f64::from(daily_loss)])?
+                let template = assets.strings.getStr(6425)?.replacen(
+                    "%s",
+                    assets.strings.getStr(1207 + grade)?,
+                    1,
+                );
+                format_numbers(
+                    &template,
+                    &[f64::from(value.current), f64::from(daily_loss)],
+                )?
             } else {
                 // A553E9、A554C8、A555F9 依次取普通经验、初始决斗等级和其余决斗等级。
                 let key = match (self.duel_level, grade) {
@@ -407,12 +561,17 @@ impl CNRDBaseInterface {
                     template.to_owned()
                 }
             };
-            let anchor = if self.duel_level {
+            let anchor = if self.duel_level && !touch {
                 HelpAnchor::Above([185 - 72, 417 - 474])
             } else {
                 HelpAnchor::AbovePointer([0, -20])
             };
-            scene.register_help_at(id, [0, -5, 498, 14], anchor, text)?;
+            scene.register_help_at(
+                id,
+                [0, -5, if touch { width } else { 498 }, 14],
+                anchor,
+                text,
+            )?;
         }
         if let Some(fatigue) = &data.fatigue
             && fatigue.maximum > 0
@@ -428,13 +587,39 @@ impl CNRDBaseInterface {
             } else {
                 3
             };
-            let id = layout::image(scene, assets, "hud:fatigue", IMAGE, frame, [280, 441])?;
-            scene.set_image_clip(id, Some([0, 0, value.extent(81), 2]))?;
+            let id = if touch {
+                let color = if frame == 25 {
+                    Skin::Exhausted
+                } else {
+                    Skin::Fatigue
+                };
+                scene.touch_tile(assets, "hud:fatigue-track", [left + 122, 57, 53, 10], false)?;
+                let id =
+                    scene.touch_image(assets, "hud:fatigue", [left + 125, 60, 47, 4], color)?;
+                scene.set_image_clip(id, Some([0, 0, value.extent(47), 4]))?;
+                scene.touch_label(
+                    assets,
+                    font,
+                    "hud:fatigue-value",
+                    &format!("{remaining}/{}", fatigue.maximum),
+                    [left + 175, 55, 57],
+                    GOLD,
+                )?;
+                id
+            } else {
+                let id = layout::image(scene, assets, "hud:fatigue", IMAGE, frame, [280, 441])?;
+                scene.set_image_clip(id, Some([0, 0, value.extent(81), 2]))?;
+                id
+            };
             // A55691..A55853：命中整个槽位，空条仍显示，提示底边固定在 (320,409)。
             scene.register_help_text(
                 id,
-                [0, -4, 82, 7],
-                [40, -32],
+                if touch {
+                    [-2, -6, 111, 18]
+                } else {
+                    [0, -4, 82, 7]
+                },
+                if touch { [56, 58] } else { [40, -32] },
                 format_numbers(
                     assets.strings.getStr(193)?,
                     &[f64::from(remaining), f64::from(fatigue.maximum)],
@@ -448,10 +633,20 @@ impl CNRDBaseInterface {
             .or_else(|| data.progress.as_ref().map(|progress| progress.skill_points))
         {
             // A4C129、A5420B 在 x=588 起的 30 像素内居中，Base.img 两套数字共用同一余额。
+            if touch {
+                scene.touch_label(
+                    assets,
+                    font,
+                    "hud:sp-label",
+                    "SP",
+                    [left + 73, 55, 17],
+                    GOLD,
+                )?;
+            }
             let id = scene.add_control(
                 Control::new(
                     "hud:sp",
-                    [603, 467],
+                    if touch { [left + 106, 57] } else { [603, 467] },
                     Parameters::NumberSet(NumberSet {
                         path: "interface/base.img".into(),
                         first_frame: self.sp_first_frame(),
@@ -467,21 +662,47 @@ impl CNRDBaseInterface {
             let template = assets.strings.getStr(194)?;
             scene.register_help_at(
                 id,
-                [-13, -2, 26, 16],
-                HelpAnchor::AbovePointer([-20, -20]),
+                if touch {
+                    [-32, -3, 47, 18]
+                } else {
+                    [-13, -2, 26, 16]
+                },
+                if touch {
+                    HelpAnchor::Above([0, 62])
+                } else {
+                    HelpAnchor::AbovePointer([-20, -20])
+                },
                 format_numbers(template, &[f64::from(sp)])?,
             )?;
         }
         // A5517C..A552FA 先检查 HP、MP，公共提示逆序命中，故两个球最后登记。
         if let Some(status) = status {
-            self.build_gauges(scene, assets, status.gauges()?, status.poisoned)?;
+            if touch {
+                self.touch_gauges(scene, assets, font, status)?;
+            } else {
+                self.build_gauges(scene, assets, status.gauges()?, status.poisoned)?;
+            }
         }
-        if data.skill_info.is_some() {
+        if data.skill_info.is_some() && (!touch || configure_skills) {
             scene.build_skill_slots(assets, self.extended_skill_slots)?;
         }
         // 快捷物品仍使用空间零的三至八号槽位，不把穿戴或整个背包数组当作快捷栏。
         for (slot, number) in dnf_protocol::inventory::QUICK_ITEM_SLOTS.enumerate() {
-            let position = [84 + slot as i32 * 30, 441];
+            if touch && configure_skills {
+                break;
+            }
+            let position = if touch {
+                let x = 196 + slot as i32 * 42;
+                scene.touch_tile(
+                    assets,
+                    &format!("hud:item-slot:{slot}"),
+                    [x, 416, 38, 38],
+                    false,
+                )?;
+                [x + 5, 421]
+            } else {
+                [84 + slot as i32 * 30, 441]
+            };
             let visible = scene.items.visible_item(data, 0, number);
             let item = visible.as_deref();
             if let Some(item) = item {
@@ -494,6 +715,9 @@ impl CNRDBaseInterface {
                 )?;
             }
             scene.item_slot(background, position, 0, 0, number, item);
+            if touch {
+                continue;
+            }
             // A54067 最后叠加键帽，物品命中、拾起隐藏和冷却遮罩仍归原图标。
             scene.shortcut_key(
                 assets,
@@ -502,18 +726,26 @@ impl CNRDBaseInterface {
                 position,
             )?;
         }
-        scene.item_route(background, 0, None, assets.equipped_catalog()?);
+        if !touch || !configure_skills {
+            scene.item_route(background, 0, None, assets.equipped_catalog()?);
+        }
         // A4C7DE..A4C82B 建立 7×11 按钮，A42450 依模式重设普通、悬停和按下帧。
         let first = if self.duel_level { 33 } else { 30 };
-        scene.add_control(
-            Control::new("hud:level-toggle", [60, 468],
-                Parameters::Button(dnf_pvf::ui::parameters::Button {
-                    path: IMAGE.into(),
-                    frames: [first, first + 1, first + 2, first],
-                }),
-            )?,
-            assets,
-        )?;
+        if touch {
+            scene.touch_emblem(assets, "hud:level-toggle", [left + 44, 39], Emblem::Medal)?;
+        } else {
+            scene.add_control(
+                Control::new(
+                    "hud:level-toggle",
+                    [60, 468],
+                    Parameters::Button(dnf_pvf::ui::parameters::Button {
+                        path: IMAGE.into(),
+                        frames: [first, first + 1, first + 2, first],
+                    }),
+                )?,
+                assets,
+            )?;
+        }
         if self.duel_level {
             // A54815..A548B8 对等级和光效各按本帧宽度居中。56D680、56D6D0 共用排名图号。
             let grade = data.pvp_record.map_or(0, |r| r.sprite_index());
@@ -522,13 +754,56 @@ impl CNRDBaseInterface {
                 ("hud:rank-glow", "interface/pvp_ranksmallglow.img"),
             ] {
                 let width = assets.sprite(path, grade)?.width as i32;
-                layout::image(scene, assets, name, path, grade, [20 + (37 - width) / 2, 465])?;
+                let pos = if touch {
+                    [left + 44 - width / 2, 34]
+                } else {
+                    [20 + (37 - width) / 2, 465]
+                };
+                layout::image(scene, assets, name, path, grade, pos)?;
             }
         } else if let Some(level) = status
             .map(|player| player.attributes.level as u8)
             .or_else(|| data.progress.as_ref().map(|progress| progress.level))
         {
             ensure!(level > 0, "invalid level in HUD data");
+            if touch {
+                // 金色等级数字沿用 561CBD 的主动技能数字组。逐位用原画布宽度排版，再放大两倍。
+                let center = left + 44;
+                scene.touch_label(
+                    assets,
+                    font,
+                    "hud:level",
+                    "Lv.",
+                    [center - 22, 23, 44],
+                    GOLD,
+                )?;
+                let numbers = super::skill_level::level_numbers(
+                    dnf_game::skill::SkillType::Active,
+                    i32::from(level),
+                );
+                let mut digits = Vec::new();
+                let mut width = 0;
+                for digit in level.to_string().bytes() {
+                    let frame = numbers.first_frame + 1 + i32::from(digit - b'0');
+                    let advance = 2 * assets.sprite(&numbers.path, frame)?.canvas[0];
+                    digits.push((frame, advance));
+                    width += advance;
+                }
+                let mut x = center - width / 2;
+                for (i, (frame, advance)) in digits.into_iter().enumerate() {
+                    let id = layout::image(
+                        scene,
+                        assets,
+                        &format!("hud:level:{i}"),
+                        &numbers.path,
+                        frame,
+                        [x, 38],
+                    )?;
+                    scene.states[id.index()].image_transform = Some(([0; 2], [2.; 2]));
+                    x += advance;
+                }
+                return Ok(());
+            }
             // A547CE..A54805：等级在 x=20 起的三十七像素区域居中，文字原点 y=467。
             layout::styled_text(
                 scene,

@@ -12,8 +12,9 @@ mod item_attr;
 mod trade_result;
 mod loot;
 mod hud;
+mod mobile_hud;
 pub(crate) mod navigation;
-pub(crate) use active_status::{ActiveStatusHud, BlindMask};
+pub(crate) use active_status::{ActiveStatusHud, BlindMask, TouchStatus};
 mod info;
 pub(crate) use info::draw_active_status_popup;
 mod inventory_move;
@@ -21,6 +22,7 @@ pub(crate) use inventory_move::InventoryCommand;
 mod use_feedback;
 pub(crate) mod item_info;
 mod item_inventory;
+mod touch_inventory;
 mod avatar_ability;
 mod item_claim;
 mod npc;
@@ -270,7 +272,7 @@ impl GameUi {
         }
         scene.hud_layout.first = scene.states.len();
         #[cfg(not(any(target_os="android",target_os="ios")))]
-        {
+        if !scene.touch_controls {
             // 旧的 640 像素离屏画布不裁掉两端，正式桌面窗口按 16:9 留出放大空间。
             let fit = if scene.mobile_wide {
                 crate::town::mobile::width() * 100 / crate::town::VIEW_WIDTH
@@ -279,8 +281,14 @@ impl GameUi {
             };
             scene.hud_layout.percent = self.options.hud_percent().min(fit as u8);
         }
-        self.hud.build(scene, assets, font, &self.data, status)?;
-        if result || self.options.menu.is_none() {
+        if scene.touch_controls {
+            scene.hud_layout.near_exit = false;
+            self.hud.touch_statuses(scene, assets, font, &self.item_effects)?;
+        }
+        let configure_skills = self.data.skill_info.is_some()
+            && self.manager.find(WindowKind::Resident(5)).is_some() && !result;
+        self.hud.build(scene, assets, font, &self.data, status, configure_skills)?;
+        if scene.touch_controls || result || self.options.menu.is_none() {
             navigation::Menu::buttons(scene, assets, !result)?;
         }
         // 553B10 检查在途任务，地下城也保留达成提示。成绩表沿用原有的虚弱显示条件。
@@ -356,7 +364,17 @@ impl GameUi {
                     self.learning_window(scene, assets, font, window, character)?
                 }
                 WindowKind::Resident(5) => {
-                    self.skill_inventory(scene, assets, font, window, character, dungeon.is_none())?
+                    // 默认位置向上让出扩展技能栏，玩家手动拖动后的窗口仍按管理器位置绘制。
+                    let mut placed = window.clone();
+                    if scene.touch_controls && configure_skills && self.hud.extended_skill_slots
+                        && placed.position == Self::SKILL_POSITION
+                    {
+                        placed.position[1] -= 36;
+                        if !self.learning_open() {
+                            placed.position[0] = 204;
+                        }
+                    }
+                    self.skill_inventory(scene, assets, font, &placed, character, dungeon.is_none())?
                 }
                 WindowKind::Resident(11) => self.upgrade_window(scene, assets, font, window)?,
                 WindowKind::Popup(38 | 39) => self.disjoint_popup(scene, assets, font, window)?,
@@ -365,6 +383,9 @@ impl GameUi {
                     self.inventory_confirmation(scene, assets, font, window)?
                 }
                 WindowKind::Resident(7) => self.shop_window(scene, assets, font, window)?,
+                WindowKind::Resident(0..=2) if self.touch_bag_visible(scene) => {
+                    self.touch_inventory(scene, assets, font, window, status, dungeon.is_none())?
+                }
                 WindowKind::Resident(0) => self.inventory.build(
                     scene,
                     assets,
@@ -423,7 +444,7 @@ impl GameUi {
             self.draw_class_change(scene,assets,font,w)?;
         }
         if let Some(menu) = self.options.menu {
-            menu.build(scene, assets, self, dungeon.is_some())?;
+            menu.build(scene, assets, font, self, dungeon.is_some())?;
         }
         if let Some(pending) = &self.inventory.stack_number {
             pending.build(scene, assets, font)?;
@@ -574,6 +595,25 @@ impl GameUi {
             return Ok(changed);
         }
         for event in events {
+            if scene.touch_controls && matches!(event.kind, EventKind::Clicked) {
+                if let Some(frame) = event.name.strip_prefix("hud:status-select:") {
+                    let frame = frame.parse::<i32>()?;
+                    self.hud.status_detail = (self.hud.status_detail != Some(frame)).then_some(frame);
+                    changed = true;
+                    continue;
+                }
+                changed |= self.hud.status_detail.take().is_some();
+                if event.name == "hud:inventory" {
+                    self.open_navigation("myinfo:inventory", assets, scene.npc_job)?;
+                    changed = true;
+                    continue;
+                }
+                if event.name == "hud:status-more" {
+                    self.hud.statuses_open = !self.hud.statuses_open;
+                    changed = true;
+                    continue;
+                }
+            }
             // A52354 只有按钮完成一次点击才切换，不影响头顶的等级显示选项。
             if event.name == "hud:level-toggle" && matches!(event.kind, EventKind::Clicked) {
                 self.hud.duel_level = !self.hud.duel_level;
@@ -692,6 +732,17 @@ impl GameUi {
             }
             if let Some(handle) = kind.and_then(|kind| self.manager.find(kind)) {
                 match event.kind {
+                    EventKind::ItemInspected(address) if scene.touch_controls => {
+                        self.inventory.touch_selection = Some((handle.generation, address));
+                        self.inventory.detail_scroll = 0;
+                        changed = true;
+                        continue;
+                    }
+                    EventKind::ValueChanged(value) if event.name == "inventory:detail-scroll" => {
+                        self.inventory.detail_scroll = value.try_into()?;
+                        changed = true;
+                        continue;
+                    }
                     EventKind::WindowActivated { raise } => {
                         self.manager.focus(handle)?;
                         if raise {
@@ -703,6 +754,7 @@ impl GameUi {
                     // 968A50 在按住穿戴装扮时按物品类型切回装扮页，保留同一窗口捕获。
                     EventKind::ItemPicked(source)
                         if kind == Some(WindowKind::Resident(1))
+                            && self.inventory.inlay.is_none()
                             && source.space == 3
                             && self.inventory.avatar_page != 0 =>
                     {
@@ -843,6 +895,9 @@ impl GameUi {
                     self.manager.close(handle)?;
                     changed = true;
                 }
+            } else if let Some(value) = event.name.strip_prefix("inventory:touch-page:") {
+                self.touch_page(value.parse()?)?;
+                changed = true;
             } else if let Some(value) = event.name.strip_prefix("inventory:kind:") {
                 let next = WindowKind::Resident(value.parse()?);
                 let position = self

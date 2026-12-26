@@ -235,12 +235,19 @@ impl Scene {
             if upper && !extended {
                 break;
             }
-            let position = [
-                378 + 30 * (column % 6) as i32,
-                if upper { 405 } else { 441 },
-            ];
+            let position = if self.touch_controls {
+                let x = 196 + 42 * (column % 6) as i32;
+                let y = if upper { 376 } else { 416 };
+                self.touch_tile(assets, &format!("hud:skill-frame:{slot}"), [x, y, 38, 38], false)?;
+                [x + 5, y + 5]
+            } else {
+                [378 + 30 * (column % 6) as i32, if upper { 405 } else { 441 }]
+            };
             let (id, key) =
                 self.shortcut_key(assets, &format!("hud:skill:{slot}"), 20 + column, position)?;
+            if self.touch_controls {
+                self.set_alpha(id, 0)?;
+            }
             self.skill_slots.insert(
                 id.index(),
                 SkillSlot {
@@ -336,7 +343,7 @@ impl Scene {
         let slot = &self.skill_slots[&index];
         let position = self.states[index].position;
         let [x, y] = position;
-        if slot.slot >= 216 {
+        if slot.slot >= 216 && !self.touch_controls {
             canvas.sprite(&assets.sprite(EXTENDED, 0)?, x, y);
         }
         if let Some(icon) = &slot.icon
@@ -344,7 +351,11 @@ impl Scene {
         {
             icon.draw(assets, canvas, position)?;
         }
-        let rect = [x, y, SIZE, SIZE];
+        let rect = if self.touch_controls && QUICK_SLOTS.contains(&slot.slot) {
+            [x - 5, y - 5, SIZE + 10, SIZE + 10]
+        } else {
+            [x, y, SIZE, SIZE]
+        };
         if self.skill_slot_hover(index, slot.slot, rect) {
             draw_slot_highlight(assets, canvas, position)?;
         }

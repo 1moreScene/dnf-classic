@@ -125,6 +125,9 @@ pub(super) fn stat(a: &Assets, page: &mut InfoPage, tag: &str, v: f32, color: u3
         | "[magical critical hit]" => v < 0.,
         _ => tag.ends_with(" resistance]") && v < 0.,
     };
+    if a.touch_controls {
+        page.stats.push((tag.to_owned(), v));
+    }
     page.line(&line, if negative { NEGATIVE } else { color });
     Ok(())
 }

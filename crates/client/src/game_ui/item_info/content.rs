@@ -117,7 +117,7 @@ fn explain(
     if !selected.is_empty() {
         page.wrap(font, &selected, color)?;
     }
-    if toggle {
+    if toggle && !a.touch_controls {
         page.rows += 1;
         page.wrap(
             font,
@@ -508,7 +508,7 @@ fn sockets(
     if any {
         page.rows += 1;
     }
-    if jewel_item.is_some() || (any && hit.context == 2) {
+    if !a.touch_controls && (jewel_item.is_some() || (any && hit.context == 2)) {
         for id in [0xa45e, 0xa45f] {
             page.line(a.strings.getStr(id)?, 0xff00f0ff);
         }
@@ -646,7 +646,7 @@ pub(super) fn populate(
         page.rows += 1;
         page.wrap(font, &flavor, 0xff969696)?;
     }
-    if hit.context <= 1
+    if !a.touch_controls && hit.context <= 1
         && matches!(
             f.value("[stackable type]"),
             "[waste]" | "[quest receive]" | "[unlimited waste]"
@@ -668,4 +668,36 @@ pub(super) fn populate(
         set,
         cursor_alpha: 255,
     })
+}
+
+/// 只比较说明窗实际列出的同类属性，沿用原文案的百分比、单位和正负号。
+pub(super) fn compare(a: &Assets, selected: &InfoPage, worn: &InfoPage) -> Result<InfoPage> {
+    let mut delta = std::collections::BTreeMap::<&str, f32>::new();
+    for (tag, value) in &selected.stats {
+        *delta.entry(tag).or_default() += value;
+    }
+    for (tag, value) in &worn.stats {
+        *delta.entry(tag).or_default() -= value;
+    }
+    let mut page = InfoPage::default();
+    for (tag, difference) in delta {
+        let increase = if tag == "[stuck]" { difference < 0. } else { difference > 0. };
+        attributes::stat(a, &mut page, tag, difference, if increase { GREEN } else { RED })?;
+    }
+    Ok(page)
+}
+
+/// 镶嵌面板和替换确认使用真实徽章的附加属性，缺少附加行时显示物品名。
+pub(in crate::game_ui) fn gem_text(scene: &Scene, a: &Assets, font: &mut Font, id: u32) -> Result<String> {
+    if id == 0 {
+        return Ok(a.strings.getStr(0xa447)?.to_owned());
+    }
+    let fields = a.equipped_catalog()?.item_info(&a.pvf, id)?;
+    if let Some(enchant) = fields.field("[enchant]") && let Some(viewer) = &scene.items.viewer {
+        let mut page = InfoPage::default();
+        attributes::lines(a, font, &mut page, &enchant.children, viewer, GREEN, attributes::Section::Extra)?;
+        let lines: Vec<_> = page.entries().map(|(_, value, _, _)| value).collect();
+        if !lines.is_empty() { return Ok(lines.join("  ")); }
+    }
+    instance_name(a, &fields, None, 0)
 }

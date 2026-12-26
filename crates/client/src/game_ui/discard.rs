@@ -19,6 +19,7 @@ impl GameUi {
     /// 关闭或取消都不提交丢弃指令。
     pub(crate) fn cancel_discard(&mut self) -> Result<()> {
         self.inventory.discard = None;
+        self.inventory.discard_kind = None;
         self.manager.close_popup_type(36)?;
         self.manager.proc();
         Ok(())
@@ -57,10 +58,13 @@ impl GameUi {
         if !self.discard_available(assets, &row)? {
             return Ok(None);
         }
-        if kind == DiscardKind::Drop {
+        if kind == DiscardKind::Drop && !assets.touch_controls {
             return Ok(Some(InventoryCommand::Discard(row, kind)));
         }
         self.inventory.discard = Some(row);
+        // 触屏独立按钮无论丢在地面还是销毁均需确认。居中放置，防止连续轻点命中确定。
+        self.inventory.discard_kind = Some(kind);
+        let pointer = if assets.touch_controls { [346, 248] } else { pointer };
         self.manager.open(WindowKind::Popup(36), pointer)?;
         self.manager.proc();
         Ok(None)
@@ -84,12 +88,16 @@ impl GameUi {
                     "discard:accept" | "discard:cancel" | "discard:close"
                 ) {
                     let pending = self.inventory.discard.take();
+                    let kind = self.inventory.discard_kind.take();
                     self.cancel_discard()?;
                     if e.name == "discard:accept"
                         && let Some(row) = pending
+                        && let Some(kind) = kind
                         && self.discard_available(assets, &row)?
+                        && self.data.inventory.item(0, row.slot).is_some_and(|i|
+                            assets.equipped_catalog().is_ok_and(|catalog| discard_kind(catalog, &assets.pvf, i, dungeon) == Some(kind)))
                     {
-                        return Ok(Some(InventoryCommand::Discard(row, DiscardKind::Destroy)));
+                        return Ok(Some(InventoryCommand::Discard(row, kind)));
                     }
                     break;
                 }

@@ -304,6 +304,8 @@ struct WideCutscene {
 }
 
 pub struct Assets {
+    /// 由移动入口或显式离屏触控回放设置。场景生成期间也必须知道所用的界面布局。
+    pub(crate) touch_controls: bool,
     pub(crate) root: PathBuf,
     font_profile: Value,
     dialog_fonts: Option<crate::font::DialogFonts>,
@@ -1196,6 +1198,7 @@ impl Assets {
         strings.install_numbered(&text)?;
         Ok(Self {
             root: root.to_owned(),
+            touch_controls: false,
             font_profile,
             dialog_fonts: None,
             images: BTreeMap::new(),

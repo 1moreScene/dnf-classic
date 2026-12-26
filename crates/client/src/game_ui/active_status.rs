@@ -1,7 +1,10 @@
 //! A41B46、A422E0 与 A4F9B0 使用本机操控角色，和目标头顶的状态特效各自计时。
 mod change;
+use super::mobile_hud::{GOLD, Skin};
 use crate::{assets::Assets, layout, scene::Scene, town::MapScene};
-use anyhow::{Context, Result};
+#[cfg(all(test, not(any(target_os = "android", target_os = "ios"))))]
+use anyhow::Context;
+use anyhow::Result;
 use change::Changes;
 use dnf_game::{
     animation::CNRDAnimation,
@@ -12,6 +15,132 @@ use dnf_pvf::{
     ui::{Control, Parameters},
 };
 use std::cell::RefCell;
+
+/// 触屏端在 HUD 阶段统一摆放状态。消息来自当前状态实例，不保留跨场景的计时副本。
+pub(crate) struct TouchStatus {
+    frame: i32,
+    abnormal: bool,
+    alpha: u8,
+    message: String,
+}
+
+impl super::CNRDBaseInterface {
+    /// 首行预留第六格用于展开。展开后仍用同一入口收起，并仅为实际可见图标创建按钮。
+    pub(super) fn touch_statuses(
+        &self,
+        scene: &mut Scene,
+        assets: &mut Assets,
+        font: &mut crate::font::Font,
+        effects: &std::collections::BTreeMap<u32, i32>,
+    ) -> Result<()> {
+        let statuses = std::mem::take(&mut scene.touch_statuses);
+        let left = scene.screen_view().left + 20;
+        let top = scene.touch_status_top;
+        let count = if self.statuses_open {
+            statuses.len()
+        } else {
+            statuses.len().min(5)
+        };
+        let mut detail = None;
+        for (i, icon) in statuses.iter().take(count).enumerate() {
+            let cell = if i < 5 { i } else { i + 1 } as i32;
+            let x = left + cell % 6 * 32;
+            let y = top + cell / 6 * 32;
+            let id = scene.touch_button(
+                assets,
+                &format!("hud:status-select:{}", icon.frame),
+                [x, y, 30, 30],
+            )?;
+            let skin = if icon.abnormal {
+                Skin::Ailment
+            } else if self.status_detail == Some(icon.frame) {
+                Skin::Selected
+            } else {
+                Skin::Slot
+            };
+            scene.touch_sprite(id, skin.sprite(30, 30)?);
+            let path = "interface/status_icon.img";
+            let [w, h] = assets.sprite(path, icon.frame)?.canvas;
+            let image = layout::image(
+                scene,
+                assets,
+                &format!("hud:status:{i}:1"),
+                path,
+                icon.frame,
+                [x + (30 - w) / 2, y + (30 - h) / 2],
+            )?;
+            scene.set_alpha(id, icon.alpha)?;
+            scene.set_alpha(image, icon.alpha)?;
+            if self.status_detail == Some(icon.frame) && !icon.message.is_empty() {
+                let mut message = icon.message.clone();
+                if icon.frame == 0x5d {
+                    // 持久经验药只按已同步的物品和会话时钟列明来源，换图不重置期限。
+                    for (&item, &end) in effects {
+                        let remaining = end.wrapping_sub(self.status_now);
+                        if remaining <= 0
+                            || assets
+                                .equipment()?
+                                .1
+                                .stackables
+                                .get(&item)
+                                .and_then(|s| s.consumable.as_ref())
+                                .and_then(|e| e.experience)
+                                .is_none()
+                        {
+                            continue;
+                        }
+                        let name = super::GameUi::item_definition_name(assets, item)?;
+                        message.push_str(&format!("\n{name}  {}s", (remaining - 1) / 1000 + 1));
+                    }
+                }
+                detail = Some((message, y));
+            }
+        }
+        if statuses.len() > 5 {
+            let x = left + 5 * 32;
+            let id = scene.touch_button(assets, "hud:status-more", [x, top, 32, 30])?;
+            scene.touch_sprite(id, Skin::Slot.sprite(32, 30)?);
+            let text = if self.statuses_open {
+                "-".to_owned()
+            } else {
+                format!("+{}", statuses.len() - 5)
+            };
+            scene.touch_label(
+                assets,
+                font,
+                "hud:status-count",
+                &text,
+                [x, top + 8, 32],
+                GOLD,
+            )?;
+        }
+        if let Some((message, y)) = detail {
+            let lines = layout::lines(font, &message, 180)?;
+            let height = 16 * lines.len() as i32 + 16;
+            let x = left + 6 * 32 + 5;
+            let y = y
+                .max(scene.touch_chat_top - 19)
+                .min((465 - height).max(top));
+            scene.touch_panel(assets, "hud:status-detail", [x, y, 196, height])?;
+            scene.touch_button(assets, "hud:status-dismiss", [x, y, 196, height])?;
+            scene.touch_chat_top = scene.touch_chat_top.max(y + height + 21);
+            for (i, line) in lines.iter().enumerate() {
+                scene.touch_label(
+                    assets,
+                    font,
+                    &format!("hud:status-detail:{i}"),
+                    line,
+                    [x + 8, y + 9 + i as i32 * 16, 180],
+                    GOLD,
+                )?;
+            }
+        }
+        // 聊天布局也要避开展开按钮所在的整行。
+        let rows = (count + usize::from(count > 5)).div_ceil(6) as i32;
+        scene.touch_chat_top = scene.touch_chat_top.max(top + 19 + 32 * rows);
+        Ok(())
+    }
+}
 
 #[derive(Default)]
 pub(crate) struct ActiveStatusHud {
@@ -34,6 +163,39 @@ struct IconTransition {
 }
 
 impl ChangeStatusIconInfo {
+    /// 状态名和属性行沿用原提示词条，触屏点击时补充可追溯的来源及剩余时间。
+    fn message(
+        &self,
+        assets: &Assets,
+        experience: Option<i32>,
+        changes: &Changes,
+    ) -> Result<String> {
+        if let Some(kind) = self.kind {
+            // 9E886B..9E8972 的冰冻、出血各用独立词条。
+            let label = match kind {
+                ActiveStatus::Freeze => 0xa4,
+                ActiveStatus::Bleeding => 0xae,
+                _ => 0x149d + kind as i32,
+            };
+            return Ok(format!(
+                "{} : {}",
+                assets.strings.getStr(0x19f2)?,
+                assets.strings.getStr(label)?
+            ));
+        }
+        if self.frame == 0x5d
+            && let Some(percent) = experience
+        {
+            // 9E89A0 由两次格式化将四个百分号还原为一个。
+            return Ok(assets
+                .strings
+                .getStr(0xa46b)?
+                .replace("%d", &percent.to_string())
+                .replace("%%%%", "%"));
+        }
+        changes.help(self.frame, assets)
+    }
+
     // A4FD14 的首格、步长和 A4FA43 的可悬停右界。
     const LEFT: i32 = 85;
     const STEP: i32 = 22;
@@ -46,7 +208,10 @@ impl ChangeStatusIconInfo {
         if cfg!(any(target_os = "android", target_os = "ios")) {
             return [slot * Self::STEP, 0];
         }
-        [(slot % Self::COLUMNS) * Self::STEP, -(slot / Self::COLUMNS) * Self::STEP]
+        [
+            (slot % Self::COLUMNS) * Self::STEP,
+            -(slot / Self::COLUMNS) * Self::STEP,
+        ]
     }
 
     /// 52BB20 记录变化瞬间的槽位，250 毫秒内按 52BC20 的方向移动并改变透明度。
@@ -119,55 +284,15 @@ impl ChangeStatusIconInfo {
                 )?;
                 // A4FA43 只在物品栏上方的可悬停范围打开 80h 窗口。
                 if layer == 1 && x < Self::RIGHT {
-                    let Some(kind) = self.kind else {
-                        // 9E89A0 由两次格式化将四个百分号还原为一个。
-                        if self.frame == 0x5d
-                            && let Some(percent) = experience
-                        {
-                            let text = assets
-                                .strings
-                                .getStr(0xa46b)?
-                                .replace("%d", &percent.to_string())
-                                .replace("%%%%", "%");
-                            scene.register_help_at(
-                                id,
-                                [0, 0, 22, 22],
-                                crate::help::HelpAnchor::ActiveStatus,
-                                text,
-                            )?;
-                        } else {
-                            let text = changes.help(self.frame, assets)?;
-                            if !text.is_empty() {
-                                scene.register_help_at(
-                                    id,
-                                    [0, 0, 22, 22],
-                                    crate::help::HelpAnchor::ActiveStatus,
-                                    text,
-                                )?;
-                            }
-                        }
-                        continue;
-                    };
-                    let title = assets
-                        .strings
-                        .get(&0x19f2)
-                        .context("missing active status title")?;
-                    // 9E886B..9E8972 的冰冻、出血各用独立词条。
-                    let label = match kind {
-                        ActiveStatus::Freeze => 0xa4,
-                        ActiveStatus::Bleeding => 0xae,
-                        _ => 0x149d + kind as i32,
-                    };
-                    let text = assets
-                        .strings
-                        .get(&label)
-                        .context("missing status icon label")?;
-                    scene.register_help_at(
-                        id,
-                        [0, 0, 22, 22],
-                        crate::help::HelpAnchor::ActiveStatus,
-                        format!("{title} : {text}"),
-                    )?;
+                    let text = self.message(assets, experience, changes)?;
+                    if !text.is_empty() {
+                        scene.register_help_at(
+                            id,
+                            [0, 0, 22, 22],
+                            crate::help::HelpAnchor::ActiveStatus,
+                            text,
+                        )?;
+                    }
                 }
             }
         }
@@ -320,7 +445,40 @@ impl ActiveStatusHud {
         now: i32,
         experience: Option<i32>,
         changes: &Changes,
+        actor: Option<&CharacterRuntime>,
     ) -> Result<()> {
+        if scene.touch_controls {
+            let mut entries: Vec<_> = icons.iter().collect();
+            entries.sort_by_key(|entry| {
+                use ActiveStatus::*;
+                let blocks = matches!(entry.kind, Some(Freeze | Stone | Stun | Sleep | Hold));
+                (!blocks, changes.earliest(entry.frame))
+            });
+            for entry in entries {
+                let alpha = entry.transition.as_ref().map_or(255, |t| {
+                    let elapsed = now.wrapping_sub(t.started).clamp(0, 250);
+                    let fade = if t.entering { elapsed } else { 250 - elapsed };
+                    (fade * 255 / 250) as u8
+                });
+                let mut message = entry.message(assets, experience, changes)?;
+                if let Some(actor) = actor {
+                    let duration = changes.duration(entry.frame, actor, assets)?;
+                    if !duration.is_empty() {
+                        if !message.is_empty() {
+                            message.push('\n');
+                        }
+                        message.push_str(&duration);
+                    }
+                }
+                scene.touch_statuses.push(TouchStatus {
+                    frame: entry.frame,
+                    abnormal: entry.kind.is_some(),
+                    alpha,
+                    message,
+                });
+            }
+            return Ok(());
+        }
         let first = scene.states.len();
         for (index, entry) in icons.iter().enumerate() {
             entry.draw(scene, assets, index, now, experience, changes)?;
@@ -347,7 +505,15 @@ impl ActiveStatusHud {
             frame: 0x5d,
             transition: None,
         };
-        Self::draw_icons(scene, assets, &[icon], 0, Some(percent), &Changes::default())
+        Self::draw_icons(
+            scene,
+            assets,
+            &[icon],
+            0,
+            Some(percent),
+            &Changes::default(),
+            None,
+        )
     }
 
     /// 先截止失明遮罩的世界范围，再绘制物品栏上方图标和两层挣脱提示。
@@ -357,7 +523,7 @@ impl ActiveStatusHud {
         assets: &mut Assets,
         world: &MapScene,
         actor: &'a CharacterRuntime,
-        effects: impl Iterator<Item = &'a dnf_pvf::equipment::ChangeStatus>,
+        effects: impl Iterator<Item = (&'a dnf_pvf::equipment::ChangeStatus, i32)>,
     ) -> Result<()> {
         let states = &actor.resources.statuses;
         let now = actor.resources.now_ms;
@@ -369,9 +535,12 @@ impl ActiveStatusHud {
             let [wx, wy, _] = actor.position();
             let ground = world.screen_position([wx, wy, 0], Layer::Normal);
             let left = world.screen_view().left;
-            scene.blind = Some([BlindMask::new(ground, power, left), BlindMask::new([x, y], power, left)]);
+            scene.blind = Some([
+                BlindMask::new(ground, power, left),
+                BlindMask::new([x, y], power, left),
+            ]);
         }
-        let changes = Changes::collect(actor, effects)?;
+        let changes = Changes::collect(actor, effects, scene.touch_controls)?;
         let frames = states
             .active()
             .filter_map(|(k, _)| icon(k).map(|frame| (frame, Some(k))))
@@ -379,7 +548,15 @@ impl ActiveStatusHud {
             .chain(self.experience.map(|_| (0x5d, None)));
         let mut icons = self.icons.borrow_mut();
         Self::sync_icons(&mut icons, frames, now);
-        Self::draw_icons(scene, assets, &icons, now, self.experience, &changes)?;
+        Self::draw_icons(
+            scene,
+            assets,
+            &icons,
+            now,
+            self.experience,
+            &changes,
+            Some(actor),
+        )?;
         let mut shake = self.shake.borrow_mut();
         if !states.immobilized() {
             *shake = None;
@@ -419,6 +596,68 @@ impl ActiveStatusHud {
     }
 }
 
+/// 用同一批状态反复展开、点击和收起，检查控制类异常的优先级、实际贴图和隐藏图标的命中。
+#[test]
+fn touch_status_overflow() -> Result<()> {
+    use crate::{canvas::Canvas, font::Font, game_ui::CNRDBaseInterface};
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    assets.mount("game-ui-resources.json")?;
+    assets.mount("active-status-hud-resources.json")?;
+    let mut font = Font::new(assets.font()?)?;
+    let mut canvas = Canvas::new(640, 480)?;
+    let mut hud = CNRDBaseInterface::default();
+    let icons: Vec<_> = ActiveStatus::ALL
+        .iter()
+        .rev()
+        .copied()
+        .filter_map(|kind| {
+            Some(ChangeStatusIconInfo {
+                kind: Some(kind),
+                frame: icon(kind)?,
+                transition: None,
+            })
+        })
+        .collect();
+    for open in [false, true, false] {
+        let mut scene = Scene::from_document(
+            "hud",
+            dnf_pvf::ui::Document {
+                encoding: "utf-8-bom",
+                controls: vec![],
+            },
+            &mut assets,
+        )?;
+        scene.touch_controls = true;
+        ActiveStatusHud::draw_icons(
+            &mut scene,
+            &mut assets,
+            &icons,
+            0,
+            None,
+            &Changes::default(),
+            None,
+        )?;
+        hud.statuses_open = open;
+        hud.status_detail = open.then(|| icon(ActiveStatus::Poison).unwrap());
+        hud.touch_statuses(&mut scene, &mut assets, &mut font, &Default::default())?;
+        scene.render(&mut assets, &mut font, &mut canvas)?;
+        let frame = icon(ActiveStatus::Freeze).unwrap();
+        scene.find(&format!("hud:status-select:{frame}"))?;
+        scene.find("hud:status-more")?;
+        assert_eq!(scene.find("hud:status:5:1").is_ok(), open);
+        assert_eq!(scene.find("hud:status-detail").is_ok(), open);
+        let buttons = scene
+            .document()
+            .controls
+            .iter()
+            .filter(|control| control.name.starts_with("hud:status-select:"))
+            .count();
+        assert_eq!(buttons, if open { icons.len() } else { 5 });
+    }
+    Ok(())
+}
+
 /// 用真实 IMG 覆盖两排状态和三枚通知，并从实际渲染报告核对缩放后的悬停对象。
 #[cfg(all(test, not(any(target_os = "android", target_os = "ios"))))]
 #[test]
@@ -431,15 +670,36 @@ fn scaled_status_and_notices() -> Result<()> {
     let mut font = Font::new(assets.font()?)?;
     let mut canvas = Canvas::new(854, 480)?;
     canvas.mobile_surface = true;
-    let icons: Vec<_> = ActiveStatus::ALL.iter().copied().filter_map(|kind| {
-        Some(ChangeStatusIconInfo { kind: Some(kind), frame: icon(kind)?, transition: None })
-    }).collect();
+    let icons: Vec<_> = ActiveStatus::ALL
+        .iter()
+        .copied()
+        .filter_map(|kind| {
+            Some(ChangeStatusIconInfo {
+                kind: Some(kind),
+                frame: icon(kind)?,
+                transition: None,
+            })
+        })
+        .collect();
     assert!(icons.len() > ChangeStatusIconInfo::COLUMNS as usize);
-    let mut scene = Scene::from_document("hud", dnf_pvf::ui::Document {
-        encoding: "utf-8-bom", controls: vec![],
-    }, &mut assets)?;
+    let mut scene = Scene::from_document(
+        "hud",
+        dnf_pvf::ui::Document {
+            encoding: "utf-8-bom",
+            controls: vec![],
+        },
+        &mut assets,
+    )?;
     scene.mobile_wide = true;
-    ActiveStatusHud::draw_icons(&mut scene, &mut assets, &icons, 0, None, &Changes::default())?;
+    ActiveStatusHud::draw_icons(
+        &mut scene,
+        &mut assets,
+        &icons,
+        0,
+        None,
+        &Changes::default(),
+        None,
+    )?;
     scene.hud_layout.first = scene.states.len();
     let hud = CNRDBaseInterface::default();
     hud.draw_notices(&mut scene, &mut assets, true, Some(19), true)?;

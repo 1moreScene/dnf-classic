@@ -68,6 +68,16 @@ impl Scene {
         catalog: &dnf_pvf::equipment::Catalog,
     ) {
         // HUD 本身没有穿戴区，但从这里拾起的装备仍要能命中物品栏的对应部位。
+        if self.touch_controls {
+            for slot in self.items.slots.iter_mut().filter(|s| s.owner == owner.0) {
+                let id = slot.hit.address().id;
+                slot.safe_tap = catalog.0.contains_key(&id)
+                    || slot.hit.space == 7 && slot.hit.slot < 140
+                    || catalog.1.stackables.get(&id).is_some_and(|s| {
+                        s.recovery.is_some() || s.consumable.is_some() || s.projectile.is_some()
+                    });
+            }
+        }
         if equipment.is_some() || matches!(grid, 0 | 2) {
             for slot in self.items.slots.iter_mut().filter(|s| s.owner == owner.0) {
                 slot.jewel_mask = slot
@@ -159,6 +169,9 @@ impl Scene {
         }
         // BC9480 → +64 → A2AD50 取左键按下沿。只返还尚在临时容器的物品。
         if let Some(display) = slot.socket {
+            if self.items.touch_hole.is_some() {
+                return false;
+            }
             if display.pending {
                 self.emit(owner, EventKind::EmblemRemoved(display.index));
             }
@@ -240,6 +253,10 @@ impl Scene {
                     let Some(socket) = s.socket else {
                         return contains([x - 15, y - 15, 55, 55], p).then(|| s.current(self));
                     };
+                    if self.touch_controls && let Some([dx, dy, w, h]) = s.hover_rect {
+                        return (jewel_mask != 0 && (release || socket.mask & jewel_mask != 0)
+                            && contains([x + dx, y + dy, w, h], p)).then(|| s.current(self));
+                    }
                     (jewel_mask != 0
                         && (release || socket.mask & jewel_mask != 0)
                         && contains([x - 18, y - 32, 67, 87], p))
@@ -272,7 +289,11 @@ impl Scene {
                 .find_map(|s| {
                     let [x, y] = s.position(self);
                     let pad = if s.hit.space == route.grid { pad } else { 0 };
-                    let rect = [x - pad, y - pad, SIZE + pad * 2, SIZE + pad * 2];
+                    let rect = if self.touch_controls && let Some([dx, dy, w, h]) = s.hover_rect {
+                        [x + dx, y + dy, w, h]
+                    } else {
+                        [x - pad, y - pad, SIZE + pad * 2, SIZE + pad * 2]
+                    };
                     contains(self.hud_rect(target_owner, rect), p).then(|| s.current(self))
                 })
             {
@@ -340,7 +361,7 @@ impl Scene {
         // 953540 只有有效捕获释放到场景空白处才进入丢弃流程。
         // 即使从背包拖出，场景下沿也随底栏移动，避免在放大后的底栏上触发丢弃。
         let bottom = self.hud_point(self.hud_layout.first, [0, 409])[1];
-        let discard = capture.source.space == 0 && capture.source.slot >= 3
+        let discard = !self.touch_controls && capture.source.space == 0 && capture.source.slot >= 3
             && self.pressed == Some((capture.owner, 0)) && self.window_focused
             && self.states[capture.owner].alive && self.states[capture.owner].visible
             && self.modal_start == 0 && self.open_combo.is_none()
@@ -444,6 +465,9 @@ impl Scene {
             })
             .map(|s| {
                 let [x, y] = s.position(self);
+                if self.touch_controls && let Some([dx, dy, w, h]) = s.hover_rect {
+                    return [x + dx, y + dy, w, h];
+                }
                 let pad = if s.socket.is_some() || s.hit.context == super::MAIL_ITEM { 2 } else { 0 };
                 [x - pad, y - pad, SIZE + pad * 2, SIZE + pad * 2]
             })

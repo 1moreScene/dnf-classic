@@ -33,6 +33,7 @@ quick-xml = "=0.41.0"
 arboard = { version = "=3.7.0", default-features = false }
 
 [target.'cfg(target_os = "android")'.dependencies]
+jni = "=0.21.1"
 winit = { version = "=0.30.13", features = ["android-native-activity"] }
 glutin = { version = "0.32.3", default-features = false, features = ["egl"] }
 glow = "0.16"
@@ -40,6 +41,9 @@ libloading = "=0.8.9"
 
 [target.'cfg(not(windows))'.dependencies]
 fontique = "=0.12.0"
+
+[target.'cfg(target_os = "ios")'.dependencies]
+objc2 = "=0.6.5"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "=0.6.5"

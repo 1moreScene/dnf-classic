@@ -4,10 +4,21 @@ import android.app.NativeActivity;
 import android.os.Build;
 import android.view.Surface;
 import android.view.SurfaceHolder;
+import android.view.HapticFeedbackConstants;
 import android.view.WindowManager;
 
-// 这里只对系统窗口请求高刷新率。实际呈现由 Rust 窗口负责。
+// 窗口刷新率和触感反馈走平台接口，实际呈现由 Rust 窗口负责。
 public final class Game extends NativeActivity {
+    /** 只有切换有效扇区与首次满蓄会调用。使用系统触感设置，活动失焦时不补振。 */
+    public void touchFeedback(boolean full) {
+        runOnUiThread(() -> {
+            if (hasWindowFocus() && !isFinishing() && !isDestroyed()) {
+                getWindow().getDecorView().performHapticFeedback(full
+                    ? HapticFeedbackConstants.LONG_PRESS : HapticFeedbackConstants.CLOCK_TICK);
+            }
+        });
+    }
+
     /** 在显示表面建立及恢复时重新请求目标帧率，实际刷新率由系统选择。 */
     @Override public void surfaceCreated(SurfaceHolder holder) {
         WindowManager.LayoutParams attrs = getWindow().getAttributes();

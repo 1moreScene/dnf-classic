@@ -359,19 +359,36 @@ impl GameUi {
             {
                 return self.avatar_drop(assets, source, destination);
             }
-            if !matches!(e.kind, EventKind::RightClicked) {
+            let touch = if scene.touch_controls && let EventKind::ItemRightClicked(source) = e.kind
+                && self.avatar_cell(source.space, source.slot).id == source.id {
+                Some(source)
+            } else { None };
+            if scene.touch_controls && e.name == "inventory:touch-inlay" && matches!(e.kind, EventKind::Clicked)
+                && self.inventory.avatar_page == 0
+                && let Some(source) = scene.items.touch_selected.filter(|a| a.space == 1)
+            {
+                let bag = self.avatar_cell(1, source.slot);
+                if source.id == bag.id && self.open_emblem(assets, bag)? {
+                    scene.audio.play("CLICK_BUTTON1");
+                }
+                // 镶嵌是独立操作。没有有效孔位时不回落到穿戴路径。
+                return Ok(None);
+            }
+            if touch.is_none() && !matches!(e.kind, EventKind::RightClicked) {
                 continue;
             }
-            if let Some(slot) = e.name.strip_prefix("inventory:worn:") {
-                let equipped = self.avatar_cell(3, slot.parse()?);
+            if let Some(slot) = touch.filter(|a| a.space == 3 && a.slot < 9).map(|a| a.slot)
+                .or(e.name.strip_prefix("inventory:worn:").map(str::parse).transpose()?) {
+                let equipped = self.avatar_cell(3, slot);
                 if equipped.id != 0 {
                     return Ok(self.unequip(equipped, 105));
                 }
             }
             if self.inventory.avatar_page == 0
-                && let Some(slot) = e.name.strip_prefix("inventory:avatar-item:")
+                && let Some(slot) = touch.filter(|a| a.space == 1).map(|a| a.slot)
+                    .or(e.name.strip_prefix("inventory:avatar-item:").map(str::parse).transpose()?)
             {
-                let bag = self.avatar_cell(1, slot.parse()?);
+                let bag = self.avatar_cell(1, slot);
                 if bag.id == 0 {
                     continue;
                 }

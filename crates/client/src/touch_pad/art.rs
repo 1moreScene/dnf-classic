@@ -9,12 +9,13 @@ use std::{f32::consts::TAU, io::Cursor, sync::Arc};
 pub(super) struct Art {
     base: Sprite,
     thumb: Sprite,
+    pub(super) wheels: [Sprite; 3],
     indicator: [Sprite; 2],
     buttons: [[Sprite; 2]; 8],
 }
 
 /// 透明边裁到实际像素，保留原画布及偏移，避免指示层旋转时逐点遍历整个摇杆。
-fn decode(bytes: &[u8]) -> Result<Sprite> {
+pub(crate) fn decode(bytes: &[u8]) -> Result<Sprite> {
     let mut reader = png::Decoder::new(Cursor::new(bytes)).read_info()?;
     let info = reader.info();
     ensure!(
@@ -57,7 +58,14 @@ fn decode(bytes: &[u8]) -> Result<Sprite> {
 }
 
 /// 裁剪前的圆心是所有状态的共同锚点。Canvas 在软件及 GPU 两条路径都对旋转角取负。
-fn draw(canvas: &mut Canvas, sprite: &Sprite, center: [i32; 2], scale: f32, clockwise: f32) {
+fn draw(
+    canvas: &mut Canvas,
+    sprite: &Sprite,
+    center: [i32; 2],
+    scale: f32,
+    clockwise: f32,
+    alpha: u8,
+) {
     canvas.sprite_anchored(
         sprite,
         center,
@@ -65,6 +73,7 @@ fn draw(canvas: &mut Canvas, sprite: &Sprite, center: [i32; 2], scale: f32, cloc
         SpriteStyle {
             scale: [scale; 2],
             rotation: -clockwise,
+            rgba: [255, 255, 255, alpha],
             ..Default::default()
         },
     );
@@ -93,6 +102,7 @@ impl Art {
         }
         Ok(Self {
             base: layer!("base"),
+            wheels: [layer!("ring_empty"), layer!("ring_up"), layer!("ring_full")],
             thumb: layer!("thumb"),
             indicator: [layer!("indicator-walk"), layer!("indicator-run")],
             buttons: [
@@ -115,11 +125,12 @@ impl Art {
         center: [i32; 2],
         diameter: i32,
         motion: Option<(u8, bool, f32)>,
+        alpha: u8,
     ) {
         let scale = diameter as f32 / self.base.canvas[0] as f32;
-        draw(canvas, &self.base, center, scale, 0.);
+        draw(canvas, &self.base, center, scale, 0., alpha);
         let Some((index, running, distance)) = motion else {
-            draw(canvas, &self.thumb, center, scale, 0.);
+            draw(canvas, &self.thumb, center, scale, 0., alpha);
             return;
         };
         let angle = f32::from(index) * TAU / 32.;
@@ -129,13 +140,14 @@ impl Art {
             center[0] + (offset * cos).round() as i32,
             center[1] + (offset * sin).round() as i32,
         ];
-        draw(canvas, &self.thumb, thumb, scale, 0.);
+        draw(canvas, &self.thumb, thumb, scale, 0., alpha);
         draw(
             canvas,
             &self.indicator[usize::from(running)],
             center,
             scale,
             angle,
+            alpha,
         );
     }
 
@@ -147,6 +159,7 @@ impl Art {
         diameter: i32,
         icon: u8,
         pressed: bool,
+        alpha: u8,
     ) {
         if let Some(states) = self.buttons.get(usize::from(icon)) {
             let sprite = &states[usize::from(pressed)];
@@ -156,6 +169,7 @@ impl Art {
                 center,
                 diameter as f32 / sprite.canvas[0] as f32,
                 0.,
+                alpha,
             );
         }
     }
@@ -170,12 +184,12 @@ mod tests {
     fn indicator_directions() -> Result<()> {
         let art = Art::load()?;
         let mut idle = Canvas::new(176, 176)?;
-        art.stick(&mut idle, [88, 88], 176, None);
+        art.stick(&mut idle, [88, 88], 176, None, 255);
         let mut active = Canvas::new(176, 176)?;
         for running in [false, true] {
             for index in 0..32 {
                 active.clear(0);
-                art.stick(&mut active, [88, 88], 176, Some((index, running, 0.)));
+                art.stick(&mut active, [88, 88], 176, Some((index, running, 0.)), 255);
                 let (mut x, mut y, mut sum) = (0., 0., 0.);
                 for (p, (&new, &old)) in active.pixels.iter().zip(&idle.pixels).enumerate() {
                     let w = (new >> 16).saturating_sub(old >> 16) as f32;
@@ -203,7 +217,7 @@ mod tests {
         for icon in 0..8 {
             for pressed in [false, true] {
                 let mut canvas = Canvas::new(92, 92)?;
-                art.button(&mut canvas, [46, 46], 92, icon, pressed);
+                art.button(&mut canvas, [46, 46], 92, icon, pressed, 255);
                 assert_eq!(canvas.pixels[0], 0);
                 assert_ne!(canvas.pixels[46 * 92 + 46], 0);
                 assert!(frames.insert(canvas.pixels));
@@ -231,8 +245,8 @@ mod tests {
             for (canvas, inset) in [(&mut mobile, 0), (&mut direct, 107)] {
                 canvas.clear(0x163547);
                 if visible {
-                    art.stick(canvas, [inset - 10, 320], 176, motion);
-                    art.button(canvas, [inset + 688, 350], 92, 0, motion.is_some());
+                    art.stick(canvas, [inset - 10, 320], 176, motion, 255);
+                    art.button(canvas, [inset + 688, 350], 92, 0, motion.is_some(), 255);
                 }
             }
             mobile.finish_frame();

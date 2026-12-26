@@ -1,6 +1,6 @@
 //! 4839E0 的格子命中与 42、119 号无焦点说明窗。格子不依赖图标控件存在。
 mod content;
-pub(super) use content::{armor_type, part, weapon_type};
+pub(super) use content::{armor_type, gem_text, part, weapon_type};
 pub(crate) use content::{instance_name, name_color, rarity, skill_name};
 mod drag;
 mod icon;
@@ -79,6 +79,10 @@ struct WornItem {
 }
 #[derive(Debug, Default)]
 pub(crate) struct ItemLayer {
+    /// 展开的移动物品栏占用右侧说明栏；暂放时记录选中的实际孔号。
+    pub(crate) touch_bag: Option<usize>,
+    pub(crate) touch_hole: Option<ItemAddress>,
+    pub(crate) touch_selected: Option<ItemAddress>,
     pub(super) window: Option<ItemInfoWindow>,
     viewer: Option<Viewer>,
     another: Option<(usize, Viewer)>,
@@ -96,6 +100,7 @@ pub(crate) struct ItemLayer {
 
 #[derive(Debug)]
 struct Slot {
+    safe_tap: bool,
     hover_rect: Option<[i32; 4]>,
     equip_slot: Option<u16>,
     stackable: Option<dnf_pvf::equipment::StackableCoolTime>,
@@ -123,6 +128,11 @@ pub struct ItemHover {
 }
 
 impl ItemHover {
+    /// 一次触摸可能经历多次整页重建，比较实例正文而非随图标变化的绘制序号。
+    pub(crate) fn same_item(&self, other: &Self) -> bool {
+        (self.space, self.slot, self.context, &self.item, self.pending)
+            == (other.space, other.slot, other.context, &other.item, other.pending)
+    }
     /// A89574 商城物品格使用专用的第 80 帧高亮。
     pub(crate) fn draw_highlight(&self, assets: &mut Assets, canvas: &mut Canvas) -> Result<()> {
         if !matches!(self.context, CASH_INVENTORY | CASH_TRIAL) {
@@ -313,6 +323,54 @@ pub(super) fn worn(data: &PlayerData, slot: u8) -> Option<Item> {
 }
 
 impl Scene {
+    /// 用同一份物品说明和同部位已穿戴实例组装常驻详情，保留套装说明。
+    pub(super) fn touch_item_pages(&self, assets: &mut Assets, font: &mut Font, source: ItemAddress)
+        -> Result<Vec<InfoPage>>
+    {
+        let Some(viewer) = self.items.viewer.as_ref() else { return Ok(Vec::new()) };
+        let slots = self.items.slots.iter().filter(|s| Some(s.owner) == self.items.touch_bag);
+        let Some(selected) = slots.clone().find(|s| s.hit.address() == source) else { return Ok(Vec::new()) };
+        let Some(item) = selected.hit.item.as_ref() else { return Ok(Vec::new()) };
+        let info = content::populate(assets, font, item, &selected.hit, viewer, true)?;
+        let mut pages = Vec::new();
+        if source.space != 3 && let Some(slot) = selected.equip_slot
+            && let Some(other) = slots.into_iter().find(|s| s.hit.space == 3 && s.hit.slot == slot)
+            && let Some(worn) = other.hit.item.as_ref()
+        {
+            let equipped = content::populate(assets, font, worn, &other.hit, viewer, true)?;
+            let mut diff = content::compare(assets, &info.page, &equipped.page)?;
+            if diff.rows > 0 {
+                let mut label = InfoPage::default();
+                if let Some((_, name, _, _)) = equipped.page.entries().next() {
+                    label.line(&format!("对比　{name}"), 0xff8dd6f5);
+                }
+                diff.rows += 1;
+                pages.extend([label, diff]);
+            }
+        }
+        pages.push(info.page);
+        pages.extend(info.set);
+        Ok(pages)
+    }
+    /// 使用真实窗口与物品格区分底栏、背包、仓库，其他业务窗口保留自身点击语义。
+    pub(crate) fn touch_item(&self) -> Option<(usize, ItemHover, bool)> {
+        let hit = self.hovered_item()?;
+        let slot = self.items.slots.iter().find(|s| s.hit.after == hit.after && s.hit.address() == hit.address())?;
+        Some((slot.owner, hit, slot.safe_tap))
+    }
+    /// 手机格子采用整格命中，图标、角标、冷却仍沿用原来二十八像素坐标。
+    pub(super) fn touch_cell_size(&mut self, width: i32, height: i32) {
+        if let Some(slot) = self.items.slots.last_mut() {
+            slot.hover_rect = Some([(SIZE - width) / 2, (SIZE - height) / 2, width, height]);
+        }
+    }
+
+    /// 大孔行用于接收拖拽，按原图标坐标保留偏移量。
+    pub(super) fn touch_socket_area(&mut self, area: [i32; 4]) {
+        if let Some(slot) = self.items.slots.last_mut() {
+            slot.hover_rect = Some(area);
+        }
+    }
     /// 物品和技能说明窗可以分别启用，模态窗口仍以所属控件范围截断命中。
     pub(crate) fn has_info_window(&self) -> bool {
         self.skill_info.is_some() || self.items.window.is_some()
@@ -339,7 +397,9 @@ impl Scene {
         let offset = [position[0] - x, position[1] - y];
         let another = self.items.another.as_ref().is_some_and(|(id, _)| *id == owner.0);
         self.items.slots.push(Slot {
-            hover_rect: None,
+            safe_tap: false,
+            hover_rect: (self.touch_controls && context == 0 && space == 0 && (3..=8).contains(&slot))
+                .then_some([-5, -5, 38, 38]),
             // 穿戴空间的槽号就是部位，没有拖放路由的窗口也要读取同一装备冷却。
             equip_slot: (!another && space == 3 && item.is_some()).then_some(slot),
             stackable: None,
@@ -433,7 +493,9 @@ impl Scene {
             return Ok(None);
         };
         let mut w = window.borrow_mut();
-        let Some(hit) = hit.filter(|h| visible && self.pressed.is_none() && h.item.is_some())
+        let Some(hit) = hit.filter(|h| visible && self.pressed.is_none() && h.item.is_some()
+            && !(self.items.touch_hole.is_some() && h.context == 23)
+            && !self.items.slots.iter().any(|s| Some(s.owner) == self.items.touch_bag && s.hit.after == h.after))
         else {
             w.current = None;
             w.detailed = false;

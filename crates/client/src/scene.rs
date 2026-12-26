@@ -141,6 +141,10 @@ pub struct Hit {
 #[derive(Clone, Debug, Serialize)]
 #[serde(tag = "type", content = "value", rename_all = "snake_case")]
 pub enum EventKind {
+    /// 触屏只切换详情，不派发左键抓取或右键使用。
+    ItemInspected(crate::game_ui::item_info::ItemAddress),
+    /// 底栏触摸和道具快捷键共用角色的可用性判断。
+    TouchQuickItem(crate::game_ui::item_info::ItemAddress),
     ItemRightClicked(crate::game_ui::item_info::ItemAddress),
     ShopItem(u16, u32),
     ShopDrop(crate::game_ui::item_info::ItemAddress),
@@ -207,6 +211,8 @@ pub struct Report {
 }
 
 pub struct Scene {
+    pub(crate) gesture: crate::touch_pad::Gesture,
+    pub(crate) touch_controls: bool,
     pub(crate) touch_pad: Option<crate::touch_pad::Overlay>,
     pub(crate) hud_layout: crate::canvas::hud::HudLayout,
     pub audio: crate::audio::SceneAudio,
@@ -306,6 +312,13 @@ pub struct Scene {
     /// 9F80A1 的绘制时偏移只作用于图像，不修改布局或命中区。
     pub(crate) jitter_images: std::collections::BTreeSet<usize>,
     pub(crate) sprite_styles: std::collections::BTreeMap<usize, crate::canvas::SpriteStyle>,
+    /// 触屏面板和无图按钮共用控件的层次、透明度、位置及裁剪。
+    pub(crate) touch_sprites: std::collections::BTreeMap<usize, crate::assets::Sprite>,
+    /// 人物状态先于 HUD 生成，触屏模式在主界面按优先级和展开状态统一排版。
+    pub(crate) touch_statuses: Vec<crate::game_ui::TouchStatus>,
+    /// 窄屏队伍条、怪物血量和决斗席位按实际占用向下推移状态栏和聊天页签。
+    pub(crate) touch_status_top: i32,
+    pub(crate) touch_chat_top: i32,
     pub(crate) hit_draws: Vec<crate::hit_layers::HitDraw>,
     pub(crate) map_particles: Vec<crate::town::ParticleDraw>,
     /// 按姓名绘制顺序登记的决斗场保护条，仅在有受击额度时分配。
@@ -381,6 +394,13 @@ impl Scene {
     }
     /// 页面切换仍保留平台指针位置与焦点；仅同一场景的指针对象续接按键和空闲状态。
     pub fn inherit_pointer_input(&mut self, previous: &Self) {
+        if self.touch_controls && self.path == previous.path && previous.window_focused
+            && self.fullscreen_cutscene == previous.fullscreen_cutscene
+            && (self.modal_start == 0) == (previous.modal_start == 0)
+            && self.cursor_action == previous.cursor_action
+        {
+            self.gesture.clone_from(&previous.gesture);
+        }
         self.pointer = previous.pointer;
         self.window_focused = previous.window_focused;
         self.right_pressed = previous.right_pressed
@@ -543,6 +563,8 @@ impl Scene {
             states: Vec::new(),
             pointer: None,
             hud_layout: Default::default(),
+            gesture: Default::default(),
+            touch_controls: assets.touch_controls,
             touch_pad: None,
             town_bodies: Vec::new(),
             spectra: Default::default(),
@@ -604,6 +626,10 @@ impl Scene {
             dialog_colors: Default::default(),
             jitter_images: Default::default(),
             sprite_styles: Default::default(),
+            touch_sprites: Default::default(),
+            touch_statuses: Default::default(),
+            touch_status_top: 79,
+            touch_chat_top: 98,
             sprite_outlines: Default::default(),
             hit_draws: Vec::new(),
             map_particles: Vec::new(),

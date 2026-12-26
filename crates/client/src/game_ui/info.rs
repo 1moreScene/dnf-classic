@@ -21,8 +21,25 @@ pub(super) struct InfoPage {
     pub rect: [i32; 4],
     pub rows: i32,
     entries: Vec<Entry>,
+    /// 仅移动端属性比较需要用到原始数值，避免从中文说明反解数值与单位。
+    #[serde(skip)]
+    pub(super) stats: Vec<(String, f32)>,
 }
 impl InfoPage {
+    /// 触屏说明在一列里滚动。保留原始行号及附加文字对齐，只复制当前可见的部分。
+    pub(super) fn mobile_rows(&self, top: i32, visible: i32) -> Self {
+        let mut page = Self { rows: self.rows.min(visible), ..Default::default() };
+        for line in &self.entries {
+            if (top..top+visible).contains(&line.row) {
+                page.entries.push(Entry {row: line.row-top,..line.clone()});
+            }
+        }
+        page
+    }
+    /// 移动侧栏按原行号、颜色和对齐方式滚动，不受桌面三十六行换列限制。
+    pub(super) fn entries(&self) -> impl Iterator<Item = (i32, &str, u32, u8)> {
+        self.entries.iter().map(|e| (e.row, e.text.as_str(), e.color, e.alignment))
+    }
     /// 测试只检查真正提交给绘制器的行，避免另建套装状态报告。
     #[cfg(test)]
     pub(in crate::game_ui) fn lines(&self) -> impl Iterator<Item = (&str, u32)> {

@@ -770,6 +770,7 @@ dependencies = [
  "fontique",
  "glow",
  "glutin",
+ "jni 0.21.1",
  "lewton",
  "libloading",
  "objc2 0.6.5",

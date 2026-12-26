@@ -1914,6 +1914,10 @@ impl CharacterFlow {
         let config = CNRDConfigFile::for_character(&assets.root, &self.account, character);
         config.restore(&mut active.player.runtime)?;
         if !returning {
+            if self.pad.enabled {
+                self.pad.settings = config.load_touch()?;
+                self.pad.discard();
+            }
             self.game_ui.restore_quest_guide(assets, config.load_quest_guide()?)?;
         }
         active.player.skill_environment.bindings =
@@ -2411,7 +2415,15 @@ impl CharacterFlow {
             self.dirty |= self.game_ui.town_map_events(scene, &events)?;
             return Ok(());
         }
-        let quick_use = self.game_ui.inventory.quick_use.take().filter(|_| {
+        let quick_use = self.game_ui.inventory.quick_use.take().or_else(|| events.iter().find_map(|e| {
+            if let EventKind::TouchQuickItem(a) = e.kind
+                && self.game_ui.data.inventory.item(0, a.slot).is_some_and(|item| item.id == a.id)
+            {
+                Some(a.slot)
+            } else {
+                None
+            }
+        })).filter(|_| {
             scene.window_focused
                 && !scene.is_editing()
                 && scene.dragged_item().is_none()
@@ -3458,7 +3470,9 @@ impl Controller for CharacterFlow {
         }
         // 一帧内其他触点也可能打开菜单或拖动窗口，必须按事件到达时的遮挡重新检查。
         self.sync_touch_layout(scene);
-        self.pad.dispatch(scene, font, mouse_free, id, phase, point)
+        let captured = self.pad.dispatch(scene, font, mouse_free, id, phase, point)?;
+        self.pad.feedback();
+        Ok(captured)
     }
     /// 商城覆盖城镇期间隐藏帧率和网络延迟，退出后沿用之前的采样。
     fn show_metrics(&self) -> bool {
@@ -3628,6 +3642,10 @@ impl Controller for CharacterFlow {
     }
     /// 按物理键位分派移动与动作，避免 NumLock 和布局变化改变扫描码。
     fn physical_key_state(&mut self, key: &str, down: bool) -> Option<bool> {
+        if self.pad.editing() && down {
+            if key == "Escape" { self.pad.back(); }
+            return Some(true);
+        }
         self.track_repeat_key(key, down);
         matches!(self.state.page, Page::Town | Page::Dungeon).then(|| self.key_state(key, down))
     }
@@ -3635,6 +3653,7 @@ impl Controller for CharacterFlow {
     fn window_focus(&mut self, focused: bool) {
         if !focused {
             self.pad.layout(None);
+            self.pad.discard();
             self.repeat_keys.clear();
             self.game_ui.inventory.shift = [false; 2];
             self.game_ui.clear_item_keys();
@@ -3654,6 +3673,10 @@ impl Controller for CharacterFlow {
     }
     /// 页面方向键、回车和返回键与离屏回放使用同一入口。
     fn key(&mut self, key: &str, scene: &mut Scene, font: &mut Font) -> Result<bool> {
+        if self.pad.editing() {
+            if key == "Escape" { self.pad.back(); }
+            return Ok(true);
+        }
         if let Some(comic) = &mut self.comic {
             comic.action(key, scene)?;
             self.dirty = true;
@@ -4012,6 +4035,7 @@ impl Controller for CharacterFlow {
 impl CharacterFlow {
     /// 合并服务端响应与当前帧输入，然后重建发生变化的页面。
     fn update_page(&mut self, scene: &mut Scene, assets: &mut Assets, font: &mut Font) -> Result<bool> {
+        scene.tick_gesture(font)?;
         self.advance_repeat_keys(scene, font)?;
         if let Some((group, name)) = self.game_ui.navigation.shortcut.take()
             && matches!(self.state.page, Page::Town | Page::Dungeon)
@@ -4050,7 +4074,27 @@ impl CharacterFlow {
                 town.clear_input();
             }
         }
-        let events = scene.drain_events();
+        let mut events = scene.drain_events();
+        if self.pad.enabled {
+            if self.pad.take_save()
+                && let Some(character) = self.state.selected.and_then(|i| self.state.characters.get(i))
+                && let Err(error) = CNRDConfigFile::for_character(&assets.root, &self.account, character)
+                    .save_touch(&self.pad.settings)
+            {
+                eprintln!("DNF.cfg: {error:#}");
+            }
+            if events.iter().any(|e| e.name == "hud:touch-settings" && matches!(e.kind,EventKind::Clicked))
+                && self.state.modal.is_none() && !self.game_ui.options.captures_keys()
+            {
+                self.pad.open_editor();
+                self.game_ui.clear_item_keys();
+                self.game_ui.clear_info_input();
+                scene.pointer_move(None,font)?;
+                scene.town_click = None;
+                scene.town_destination = None;
+                events.clear();
+            }
+        }
         if !scene.fullscreen_cutscene {
             self.dirty |= self.game_ui.follow_skill_drag(scene);
             self.events(scene, assets, events)?;
@@ -5428,6 +5472,7 @@ pub fn run_cli(args: &[String]) -> Result<()> {
         pvp_delay::enable(ms, events.is_none())?;
     }
     let mut assets = Assets::open(&root)?;
+    assets.touch_controls = touch_pad;
     let mut font = Font::new(assets.font()?)?;
     // 桌面窗口默认 16∶9。脚本仍可按旧的 640 坐标回放，显式宽屏检查使用相同窗口布局。
     let wide = touch_pad

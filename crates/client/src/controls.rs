@@ -115,6 +115,13 @@ impl Scene {
             self.button_state(index, part, rect)
         };
         let frame = button.frames[state];
+        if self.touch_controls && let Some(sprite) = self.touch_sprites.get(&index) {
+            let shade = [255, 255, 182, 112][state];
+            canvas.sprite_styled(sprite, position, SpriteStyle {
+                rgba: [shade, shade, shade, self.states[index].alpha],
+                ..Default::default()
+            });
+        }
         if frame >= 0 && !self.dragging_icon(index) {
             canvas.sprite_styled(
                 &assets.sprite(&button.path, frame)?,
@@ -771,8 +778,9 @@ impl Scene {
                 }
             }
             // 与底栏一起进入同一帧的局部重绘，弹窗、模态蒙层与提示均在触控之上。
-            if canvas.mobile_surface && index == self.hud_layout.end && let Some(pad) = &self.touch_pad {
-                pad.draw(canvas);
+            if canvas.mobile_surface && index == self.hud_layout.end
+                && let Some(pad) = &self.touch_pad && !pad.editing() {
+                pad.draw(canvas, assets, font)?;
             }
             if index == self.states.len() {
                 break;
@@ -913,7 +921,9 @@ impl Scene {
                         rgba: [r, g, b, state.alpha], ..Default::default()
                     });
                     // PTL 可直接引用 IMG。平铺、地图列和描边的范围超出原图，保留各自的裁剪。
-                    if let Some(sprite) = assets.sprite_if_visible(&image_ref.path, image_ref.frame, |trim, size| {
+                    if self.touch_controls && let Some(sprite) = self.touch_sprites.get(&index) {
+                        canvas.sprite_anchored(sprite, position, offset, style);
+                    } else if let Some(sprite) = assets.sprite_if_visible(&image_ref.path, image_ref.frame, |trim, size| {
                         tiled || tile || outline.is_some() || canvas.frame_visible(trim, size, position, offset, style)
                     })? {
                         if let Some(color) = outline {
@@ -1484,6 +1494,10 @@ impl Scene {
         let item_info =
             self.draw_item_info(assets, font, canvas, cursor_visible, item_hover.as_ref())?;
         let skill_info = self.draw_skill_info(assets, font, canvas, cursor_visible)?;
+        // 触控编辑器拥有自己的点击区域，预览与设置必须在原有业务窗口之上。
+        if canvas.mobile_surface && let Some(pad) = &self.touch_pad && pad.editing() {
+            pad.draw(canvas, assets, font)?;
+        }
         if self.screen_fade_before.is_none() {
             self.draw_screen_fade(assets, canvas)?;
         }
@@ -1496,7 +1510,9 @@ impl Scene {
                 None => None,
             };
             let action = self.effective_cursor(item_hover.as_ref());
-            cursor.report(self.window_focused, cursor_visible, self.elapsed_ms, action, hover)
+            // 触摸后保留说明命中，不让普通手形压住文字。拖动物品和操作模式仍显示对应图标。
+            let visible = cursor_visible && (!self.touch_controls || action != crate::cursor::CursorAction::Normal);
+            cursor.report(self.window_focused, visible, self.elapsed_ms, action, hover)
         });
         if let Some(report) = &cursor {
             // A6C080 的可见门同时覆盖附加图和最后的手形。

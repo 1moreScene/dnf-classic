@@ -583,6 +583,10 @@ impl GameUi {
                 .getStr(string)?
                 .replacen("%s", &name, 1)
                 .replacen("%d", &amount.to_string(), 1);
+            // 落地同样经过手指确认，复用物品名与数量行，不展示仅适用于永久销毁的警告。
+            let message = if prefix == "discard" && self.inventory.discard_kind == Some(dnf_game::inventory::DiscardKind::Drop) {
+                format!("{}？", message.lines().next().unwrap_or_default())
+            } else { message };
             (prefix, message, offset)
         };
         let lines = layout::lines(font, &message, 144)?;
