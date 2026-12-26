@@ -770,6 +770,10 @@ impl Scene {
                     front.draw(canvas);
                 }
             }
+            // 与底栏一起进入同一帧的局部重绘，弹窗、模态蒙层与提示均在触控之上。
+            if canvas.mobile_surface && index == self.hud_layout.end && let Some(pad) = &self.touch_pad {
+                pad.draw(canvas);
+            }
             if index == self.states.len() {
                 break;
             }
@@ -1473,9 +1477,6 @@ impl Scene {
         }
         self.resume_buttons(font)?;
         let (drawn, window_help, wide) = content;
-        if canvas.mobile_surface && let Some(pad) = &self.touch_pad {
-            pad.draw(canvas);
-        }
         let help = self
             .render_help(assets, font, canvas, cursor_visible, None)?
             .or(window_help);

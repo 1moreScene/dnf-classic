@@ -3453,6 +3453,11 @@ impl Controller for CharacterFlow {
     /// 移动平台与离屏触摸回放使用相同的触点所有权。
     fn game_touch(&mut self, scene: &mut Scene, font: &mut Font, mouse_free: bool,
         id: u64, phase: winit::event::TouchPhase, point: Option<[i32; 2]>) -> Result<bool> {
+        if !self.pad.enabled {
+            return Ok(false);
+        }
+        // 一帧内其他触点也可能打开菜单或拖动窗口，必须按事件到达时的遮挡重新检查。
+        self.sync_touch_layout(scene);
         self.pad.dispatch(scene, font, mouse_free, id, phase, point)
     }
     /// 商城覆盖城镇期间隐藏帧率和网络延迟，退出后沿用之前的采样。

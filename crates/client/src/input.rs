@@ -40,6 +40,17 @@ impl Scene {
     pub fn hit(&self) -> Option<(usize, usize)> {
         self.hit_record().map(|h| (h.control, h.part))
     }
+    /// 重建后首帧先检查窗口几何，绘制完成后也尊重伸出窗口的按钮。透明聊天背景不独占摇杆。
+    pub(crate) fn covers_touch_pad(&self, p: [i32; 2]) -> bool {
+        self.control_windows.iter().any(|w| {
+            let state = &self.states[w.first];
+            w.end > self.modal_start && state.alive && state.visible
+                && (contains(w.rect, p) || contains(w.title_rect, p))
+        }) || self.hit_record_at(p).is_some_and(|hit| {
+            hit.control >= self.hud_layout.end
+                && self.document().controls[hit.control].name != "chat:background"
+        })
+    }
     /// 设置公共焦点，原焦点的预编辑立即取消并通知调用方。
     pub(crate) fn set_focus(&mut self, id: Option<ControlId>) {
         if self.focus == id {

@@ -199,13 +199,10 @@ impl Menu {
             )?,
             assets,
         )?;
-        if cfg!(any(target_os = "android", target_os = "ios")) {
-            scene.set_size(outside, [640, 480])?;
-        } else {
-            let view = scene.screen_view();
-            scene.set_position(outside, [view.left, 0])?;
-            scene.set_size(outside, [view.width, crate::town::mobile::HEIGHT])?;
-        }
+        // 两侧扩展画幅也属于菜单外部，点在下层摇杆或动作键处同样只收起菜单。
+        let view = scene.screen_view();
+        scene.set_position(outside, [view.left, 0])?;
+        scene.set_size(outside, [view.width, crate::town::mobile::HEIGHT])?;
         let first = scene.states.len();
         let edge = Self::PANEL_EDGE;
         layout::panel(

@@ -1,4 +1,4 @@
-//! 触屏只在本人能控制角色时显示。遮挡窗口优先获得输入，过场不残留方向和长按。
+//! 触控随场景显示。模态窗口只截获输入，切换场景时不残留方向和长按。
 use super::{CharacterFlow, Controller, Page};
 use crate::{
     font::Font,
@@ -9,26 +9,17 @@ use anyhow::{Context, Result};
 use winit::event::TouchPhase;
 
 impl CharacterFlow {
-    /// 页面、业务窗口与角色状态共同决定触屏布局。教学实操沿用副本自己的输入许可。
+    /// 仅离开游戏画面、隐藏界面或换图时撤下布局，普通窗口和菜单沿用当前职业的控件。
     fn touch_mode(&self, scene: &Scene) -> Option<Mode> {
         let ui = &self.game_ui;
         if !scene.window_focused
             || scene.fullscreen_cutscene
-            || scene.is_editing()
-            || scene.open_combo.is_some()
             || self.state.pending
-            || self.state.modal.is_some()
             || self.comic.is_some()
             || self.worldmap.is_some()
-            || self.party.blocked()
-            || self.pvp.blocked()
             || self.fullscreen_result()
             || ui.cash_open()
-            || ui.chatting.editing()
             || ui.options.hidden
-            || ui.options.captures_keys()
-            || !ui.manager.accepts_gameplay_input()
-            || ui.manager.top().is_some()
         {
             return None;
         }
@@ -38,7 +29,6 @@ impl CharacterFlow {
                 if town.object_scene.observer
                     || town.showing_cutscene()
                     || scene.path != town.map_path
-                    || ui.npc_active()
                 {
                     return None;
                 }
@@ -50,11 +40,7 @@ impl CharacterFlow {
             }
             Page::Dungeon => {
                 let room = self.dungeon.as_ref()?;
-                if !room.ready()
-                    || room.choosing_loot()
-                    || scene.path != room.world.map_path
-                    || ui.dungeon_input_blocked(room.tutorial())
-                {
+                if !room.ready() || scene.path != room.world.map_path {
                     return None;
                 }
                 let job = self.state.characters.get(self.state.selected?)?.job;
@@ -64,10 +50,37 @@ impl CharacterFlow {
         }
     }
 
+    /// 共用角色的业务输入门。普通窗口只拦截自身命中区，模态对话仍保留教学实操许可。
+    fn touch_blocked(&self, scene: &Scene) -> bool {
+        let ui = &self.game_ui;
+        if scene.is_editing()
+            || scene.open_combo.is_some()
+            || self.state.modal.is_some()
+            || self.party.blocked()
+            || self.pvp.blocked()
+            || ui.chatting.editing()
+            || ui.options.captures_keys()
+            || !ui.manager.accepts_gameplay_input()
+        {
+            return true;
+        }
+        match self.state.page {
+            Page::Town => scene.modal_start != 0 || ui.npc_active(),
+            Page::Dungeon => self.dungeon.as_ref().is_none_or(|room| {
+                room.choosing_loot()
+                    || ui.dungeon_input_blocked(room.tutorial())
+                    // 实操许可由副本判断，后开的模态层会清除教学覆盖区，避免向下穿透。
+                    || (scene.modal_start != 0 && scene.tutorial_cover.is_none())
+            }),
+            _ => true,
+        }
+    }
+
     /// 使用本帧视口同时更新绘制原点和圆形命中区。
     pub(super) fn sync_touch_layout(&mut self, scene: &Scene) {
-        self.pad
-            .layout(self.touch_mode(scene).map(|mode| Layout::new(scene, mode)));
+        let layout = self.touch_mode(scene).map(|mode| Layout::new(scene, mode));
+        let blocked = layout.is_none() || self.touch_blocked(scene);
+        self.pad.sync(scene, layout, blocked);
     }
 
     /// 在公共指令采样之前缓存本帧触点，同一事件只消费一次。

@@ -143,7 +143,8 @@ class MobileWorld(unittest.TestCase):
         for name, mode in [('walk', 'walk'), ('run', 'run'), ('outside', 'run'),
                            ('back', 'walk'), ('left', 'run')]:
             self.assertEqual(states[name]['touch_pad']['mode'], mode, name)
-        self.assertIsNone(states['menu']['touch_pad'])
+        self.assertEqual(states['menu']['touch_pad']['mode'], 'idle')
+        self.assertTrue(states['menu']['touch_pad']['blocked'])
         self.assertIn('system:character', states['menu']['control_names'])
         x = {name: state['town']['player']['axes'][0]['position'] for name, state in states.items()}
         self.assertGreater(x['walk'], x['entry'])
@@ -165,7 +166,8 @@ class MobileWorld(unittest.TestCase):
         shop = states['shop']
         self.assertIn('npc:shop', shop['control_names'])
         self.assertIn('npc:menu', shop['control_names'])
-        self.assertIsNone(shop['touch_pad'])
+        self.assertEqual(shop['touch_pad']['mode'], 'idle')
+        self.assertTrue(shop['touch_pad']['blocked'])
         self.assertEqual(shop['town']['player']['axes'], states['entry']['town']['player']['axes'])
         for name in ['cancel', 'closed', 'drag', 'released']:
             self.assertNotIn('npc:menu', states[name]['control_names'], name)
@@ -180,6 +182,39 @@ class MobileWorld(unittest.TestCase):
         self.assertEqual((w, h), (640 + 2 * INSET, 480))
         x, y = ATTACK[0] + INSET, ATTACK[1]
         return b''.join(row[(x-14)*3:(x+14)*3:3] for row in rows[y-14:y+14])
+
+    def test_dungeon_map_and_menu(self):
+        """展开地图不打断移动或攻击。弹出菜单保留按钮，点击菜单外只关闭菜单。"""
+        self.create()
+        events = session.gate_events() + LORIEN + [
+            save('before-map', self.root), stick('start'), stick('move', 16, 72), *advance(96),
+            dict(type='click', control='dungeon-map-toggle'), save('expanded', self.root),
+            *advance(96), save('map-walk'), stick('end'),
+            touch(2, 'start', ATTACK), *advance(64), save('map-hit', self.root),
+            touch(2, 'end', ATTACK), *advance(900),
+            dict(type='click', control='game-window:dungeon-map:close'), save('closed'),
+            MENU, save('battle-menu', self.root),
+            touch(4, 'start', ATTACK), touch(4, 'end', ATTACK), *advance(96), save('outside-tap'),
+            touch(5, 'start', ATTACK), *advance(64), save('new-attack'), touch(5, 'end', ATTACK),
+        ]
+        states = play(self.root, events, self.address)
+        for name in ['expanded', 'map-walk', 'map-hit']:
+            self.assertIn('dungeon-map-player', states[name]['control_names'])
+        self.assertNotIn('dungeon-map-player', states['closed']['control_names'])
+        self.assertEqual(states['expanded']['touch_pad']['mode'], 'run')
+        self.assertFalse(states['expanded']['touch_pad']['blocked'])
+        self.assertTrue(states['battle-menu']['touch_pad']['blocked'])
+        self.assertLess(states['map-walk']['dungeon']['position'][0],
+                        states['expanded']['dungeon']['position'][0])
+        self.assertEqual(states['map-hit']['dungeon']['state'], 'NormalAttack')
+        self.assertIn('system:town', states['battle-menu']['control_names'])
+        self.assertNotIn('system:town', states['outside-tap']['control_names'])
+        self.assertEqual(states['outside-tap']['dungeon']['state'], 'Standing')
+        self.assertEqual(states['new-attack']['dungeon']['state'], 'NormalAttack')
+        for name in ['expanded', 'battle-menu']:
+            self.assertEqual(states[name]['touch_pad']['pressed'], [False]*3)
+            self.assertEqual(self.attack_pixels(name), self.attack_pixels('before-map'), name)
+        self.assertGreater(sum(self.attack_pixels('map-hit')), sum(self.attack_pixels('expanded')))
 
     def test_job_controls(self):
         """同一账号按槽位轮换六个职业，检查普攻图标、实际攻击和跳跃。"""

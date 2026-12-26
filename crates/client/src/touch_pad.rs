@@ -81,10 +81,14 @@ fn hit([x, y]: [i32; 2], [cx, cy]: [i32; 2], diameter: i32) -> bool {
 pub(crate) struct Pad {
     pub enabled: bool,
     layout: Option<Layout>,
+    path: String,
+    blocked: bool,
     stick: Option<u64>,
+    stick_start: [i32; 2],
     town_tap: Option<([i32; 2], crate::town::TownTarget)>,
     motion: Option<(u8, bool, f32)>,
     buttons: [Option<u64>; 3],
+    button_starts: [[i32; 2]; 3],
     taps: [bool; 3],
     art: Option<Rc<art::Art>>,
 }
@@ -94,11 +98,40 @@ impl Pad {
     pub fn layout(&mut self, next: Option<Layout>) {
         if self.layout != next {
             self.layout = next;
+            self.blocked = false;
             self.stick = None;
             self.town_tap = None;
             self.motion = None;
             self.buttons = [None; 3];
             self.taps = [false; 3];
+        }
+    }
+
+    /// 同一地图重建控件时保留手势。换图即使布局完全相同，也不能沿用前一张地图的按压。
+    pub fn sync(&mut self, scene: &Scene, next: Option<Layout>, blocked: bool) {
+        if self.path != scene.path {
+            self.layout(None);
+            self.path.clone_from(&scene.path);
+        }
+        self.layout(next);
+        self.restrict(blocked, |p| scene.covers_touch_pad(p));
+    }
+
+    /// 模态层撤销全部捕获，普通窗口只撤销被覆盖的起点，拖出摇杆圆周仍按原规则移动。
+    fn restrict(&mut self, blocked: bool, covered: impl Fn([i32; 2]) -> bool) {
+        self.blocked = blocked;
+        if self.stick.is_some() && (blocked || covered(self.stick_start)) {
+            self.stick = None;
+            self.town_tap = None;
+            self.motion = None;
+        }
+        for i in 0..self.buttons.len() {
+            if (self.buttons[i].is_some() || self.taps[i])
+                && (blocked || covered(self.button_starts[i]))
+            {
+                self.buttons[i] = None;
+                self.taps[i] = false;
+            }
         }
     }
 
@@ -112,6 +145,9 @@ impl Pad {
         phase: TouchPhase,
         point: Option<[i32; 2]>,
     ) -> Result<bool> {
+        if phase == TouchPhase::Started && point.is_some_and(|p| scene.covers_touch_pad(p)) {
+            return Ok(false);
+        }
         if self.stick == Some(id)
             && let Some((start, target)) = self.town_tap
         {
@@ -149,6 +185,9 @@ impl Pad {
 
     /// 捕获以触点编号为单位。其他手指既不接管摇杆，也不释放已有按钮。
     pub fn event(&mut self, id: u64, phase: TouchPhase, point: Option<[i32; 2]>) -> bool {
+        if self.blocked {
+            return false;
+        }
         let Some(layout) = self.layout else {
             return false;
         };
@@ -181,6 +220,7 @@ impl Pad {
         if hit(p, layout.center, SIZE) {
             if self.stick.is_none() {
                 self.stick = Some(id);
+                self.stick_start = p;
                 self.motion = motion(p, layout.center);
             }
             return true;
@@ -189,6 +229,7 @@ impl Pad {
             if layout.icon(i).is_some() && hit(p, layout.buttons[i], size) {
                 if self.buttons[i].is_none() {
                     self.buttons[i] = Some(id);
+                    self.button_starts[i] = p;
                     // Android 可以在两次逻辑采样之间交付一次完整的轻点。
                     self.taps[i] = true;
                 }
@@ -231,6 +272,7 @@ impl Pad {
         let button = |i| l.icon(i).map(|_| l.buttons[i]);
         Some(serde_json::json!({
             "center":l.center,"attack":button(0),"jump":button(1),"skill":button(2),
+            "blocked":self.blocked,
             "pressed":self.buttons.map(|o|o.is_some()),"job":l.icon(0),
             "index":self.motion.map(|m|m.0),
             "mode":match self.motion {None=>"idle",Some((_,true,_))=>"run",_=>"walk"},
