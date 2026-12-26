@@ -26,7 +26,7 @@ pub(crate) use area::{AreaChange, TimedIcon};
 
 // FCD974 的实际查询顺序，受身蹲伏由倒地状态另行查询。
 const BUFFS: [i32; 3] = [176, 175, 180];
-const QUICK: i32 = 190;
+pub(super) const QUICK: i32 = 190;
 const ICON_SPACING: i32 = 30;
 /// 5793D9 在三层开始动画入场之后播放，结束阶段不重播。
 pub(crate) const ICON_SOUND: &str = "BUFF_ICON_SET";
@@ -468,6 +468,10 @@ impl CommonSkills {
     }
     /// 派生职业读取状态十四正在准备的技能，不以图标或动画路径推断施放身份。
     pub(crate) fn preparing_skill(&self)->Option<i32> {self.preparing}
+    /// 快速起身的持续时间沿用当前等级写入的原最大按住时长。
+    pub(super) fn quick_standing_limit(&self) -> i32 {
+        self.hold[1]
+    }
     /// 5C4A08 → B48BA0 的保护消息和装备共用 4BE277，不修改角色装备的持续时间。
     pub fn protection_alpha(&self) -> Option<u8> {
         self.phased.then_some(crate::character::equipment_effects::buff::PROTECTION_ALPHA)
@@ -609,6 +613,15 @@ impl CommonSkills {
             .chain(self.sustain.iter().flat_map(|s| &s.changes))
             .chain(self.waves.changes())
             .chain(self.super_armor.changes())
+    }
+
+    /// 状态提示只读取生效中的属性与剩余时间。技能自身维持的效果没有倒计时。
+    pub fn timed_statuses(&self, now: i32) -> impl Iterator<Item = (i32, i32, &[ChangeStatus])> {
+        self.active.iter().filter_map(move |effect| {
+            let remaining = effect.duration.saturating_sub(now.wrapping_sub(effect.start));
+            (Some(effect.skill) != self.held_effect && remaining > 0)
+                .then_some((effect.skill, remaining, effect.changes.as_slice()))
+        })
     }
 
     /// 角色持有的施法效果由统一时钟移除，受击时只查询仍在生效的实例。

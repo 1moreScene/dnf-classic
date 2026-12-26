@@ -29,6 +29,15 @@ fn linear(a: i32, b: i32, n: i32, total: i32) -> i32 {
     truncate_i32(interpolate_range(a as f32, b as f32, n, total))
 }
 impl HopSmash {
+    /// 崩山击的起跳距离依据主体动画的进度，不能改用墙钟或普通状态计时器。
+    pub(super) fn hold_progress(&self, res: &CharacterResources) -> SkillHold {
+        if self.power.is_none() && let Some((_, m)) = res.current_motion() {
+            let [a, b] = self.range;
+            SkillHold::active(m.frame_start_ms + m.frame_elapsed_ms() - a, b - a)
+        } else {
+            SkillHold::default()
+        }
+    }
     /// 78EBE8 只在准备段读取技能键。收包端不会用自己的按键改变跳跃距离。
     pub(super) fn step(
         &self,

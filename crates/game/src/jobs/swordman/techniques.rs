@@ -34,7 +34,7 @@ use crate::{
         StateRequest, StateRequestQueue,
         action_entry::{ActionEntryRequest, ActionMotion, CommonActionState},
         actions::CommonActionControl,
-        charge::{ChargeInput, ChargeTime},
+        charge::{ChargeInput, ChargeTime, SkillHold},
         input::LogicalKey,
         motion_player::AttackSelection,
         movement::MovementDirection as Direction,
@@ -213,6 +213,57 @@ pub(crate) struct Techniques {
 }
 
 impl Techniques {
+    /// 查询各持续动作的真实阶段，松键、强制出手、命中停顿和中断仍由各自的状态入口处理。
+    pub(crate) fn skill_hold(
+        &self,
+        r: &CharacterRuntime,
+        kind: SwordmanWeapon,
+        modifier: &mut SkillModifierChain,
+        id: i32,
+    ) -> Option<SkillHold> {
+        let state = r.action.state.job::<State>();
+        let res = &r.resources;
+        let mut v = Values { skills: &r.skills, modifier };
+        match id {
+            1 => Some(SkillHold {
+                active: state == Some(State::Guard) && self.phase == 0,
+                progress: 0.,
+            }),
+            5 if self.loaded.contains(&6) && v.rank(6) > 0 => Some(self.hard_hold(r)),
+            50 if v.rank(51) > 0 => Some(if state == Some(State::GrandWave) {
+                match self.grand.phase {
+                    0 => SkillHold::active(0, 0),
+                    1 => SkillHold::active(ChargeTime::elapsed(res), v.fixed(51, 0)),
+                    _ => SkillHold::default(),
+                }
+            } else {
+                SkillHold::default()
+            }),
+            65 => Some(if state == Some(State::HopSmash) {
+                self.hop.hold_progress(res)
+            } else {
+                SkillHold::default()
+            }),
+            68 if v.unlocked(kind, &[(GreatSword, 2), (Blunt, 1)]) => {
+                Some(if state == Some(State::ChargeCrash) {
+                    match self.phase {
+                        0 | 1 => SkillHold::active(0, 0),
+                        2 => self.charge_time.progress(res),
+                        _ => SkillHold::default(),
+                    }
+                } else {
+                    SkillHold::default()
+                })
+            }
+            79 => Some(if state == Some(State::BloodyRave) && self.phase == 0 {
+                SkillHold::active(rave::inhale_time(res), self.rave.maximum)
+            } else {
+                SkillHold::default()
+            }),
+            _ => None,
+        }
+    }
+
     /// 登记一个由职业入口明确引用的附加动作，主角和远端角色共用同一份播放时钟。
     fn load_layer(
         &mut self,

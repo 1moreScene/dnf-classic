@@ -10,6 +10,27 @@ use crate::{
 use anyhow::{Result, ensure};
 use std::{collections::BTreeSet, sync::Arc};
 
+/// 需要持续按住发动键的技能。未进入对应阶段时只标记可长按，不提前推进蓄力。
+#[derive(Clone, Copy, Default)]
+pub struct SkillHold {
+    pub active: bool,
+    pub progress: f32,
+}
+
+impl SkillHold {
+    /// 从技能实际使用的时钟和上限计算显示比例，持续防御等没有上限的动作不触发满蓄。
+    pub(crate) fn active(elapsed: i32, limit: i32) -> Self {
+        Self {
+            active: true,
+            progress: if limit > 0 {
+                (elapsed as f32 / limit as f32).clamp(0., 1.)
+            } else {
+                0.
+            },
+        }
+    }
+}
+
 /// 对应角色 +2EA0 的绑定组。每次匹配按本次的指令或快捷栏记录，不动态替换发动键。
 #[derive(Default)]
 pub(crate) struct ChargeInput {
@@ -57,6 +78,11 @@ pub(crate) struct ChargeTime {
 }
 
 impl ChargeTime {
+    /// 使用进入本段时按攻速结算的上限，和本帧松键判定读同一个时间。
+    pub(crate) fn progress(self, res: &CharacterResources) -> SkillHold {
+        SkillHold::active(Self::elapsed(res), self.limit_ms)
+    }
+
     /// 788136、78AF7F 共用 4A2510 的往返插值。满蓄后再等 200 毫秒，只改变绿蓝通道。
     pub fn full_color(after_full_ms: i32) -> Result<Option<[u8; 4]>> {
         if after_full_ms < 200 {

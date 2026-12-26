@@ -147,14 +147,60 @@ impl SkillInputCollection {
 
     /// 按本角色当前的两排物理键查询，离屏默认输入也走相同仲裁。
     pub fn sample_shortcuts(&mut self, keyboard: &KeyboardState, enabled: bool, keys: &[i32; 12]) {
+        self.sample_devices(keyboard, None, enabled, keys);
+    }
+
+    /// 主、次设备先合并同一键的持续状态，再按普通栏到扩展栏的原有顺序选出唯一按下沿。
+    pub(crate) fn sample_devices(
+        &mut self,
+        keyboard: &KeyboardState,
+        secondary: Option<&KeyboardState>,
+        enabled: bool,
+        keys: &[i32; 12],
+    ) -> [bool; 12] {
         self.shortcuts_pressed.fill(false);
         self.extended_shortcuts_pressed.fill(false);
-        if enabled && let Some(i) = keys.iter().position(|&key| keyboard.down_once(key)) {
+        let held = keys.map(|key| {
+            enabled && (keyboard.down(key) || secondary.is_some_and(|other| other.down(key)))
+        });
+        if let Some(i) = held.iter().enumerate().position(|(i, &down)| {
+            down && !keyboard.was_down(keys[i])
+                && !secondary.is_some_and(|other| other.was_down(keys[i]))
+        }) {
             if i < 6 {
                 self.shortcuts_pressed[i] = true;
             } else {
                 self.extended_shortcuts_pressed[i - 6] = true;
             }
         }
+        held
     }
+}
+
+/// 真实键盘与触控同帧按下只取原本排在前面的槽，同键换设备按住不补发边沿。
+#[test]
+fn combined_shortcut_priority() {
+    let mut primary = KeyboardState::default();
+    let mut secondary = KeyboardState::default();
+    let mut slots = SkillInputCollection::default();
+    let mut keys = SHORTCUT_KEYS;
+    keys.swap(1, 7);
+    primary.set_key(keys[8], true);
+    secondary.set_key(keys[1], true);
+    let down = slots.sample_devices(&primary, Some(&secondary), true, &keys);
+    assert!(down[1] && down[8] && slots.shortcuts_pressed[1]);
+    assert_eq!(slots.extended_shortcuts_pressed, [false; 6]);
+    primary.finish_frame();
+    secondary.finish_frame();
+    primary.set_key(keys[8], false);
+    secondary.set_key(keys[8], true);
+    slots.sample_devices(&primary, Some(&secondary), true, &keys);
+    assert_eq!(slots.shortcuts_pressed, [false; 6]);
+    assert_eq!(slots.extended_shortcuts_pressed, [false; 6]);
+    secondary.finish_frame();
+    secondary.set_key(keys[9], true);
+    slots.sample_devices(&primary, Some(&secondary), true, &keys);
+    assert!(slots.extended_shortcuts_pressed[3]);
+    assert_eq!(slots.sample_devices(&primary, Some(&secondary), false, &keys), [false; 12]);
+    assert_eq!(slots.extended_shortcuts_pressed, [false; 6]);
 }

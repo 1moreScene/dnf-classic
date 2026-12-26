@@ -4,6 +4,14 @@ use crate::input::{BindingInputContext, KeyBinding};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 
+impl super::runtime::CharacterRuntime {
+    /// 挣脱期间只接收公共指令，睡眠中快捷栏也不应提示可以施放。
+    pub fn accepts_shortcuts(&self) -> bool {
+        !self.resources.statuses.accepts_shake()
+            && !self.has_active_status(super::active_status::ActiveStatus::Sleep)
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct CharacterInputBindings {
     pub keys: BTreeMap<i32, KeyBinding>,
@@ -30,18 +38,16 @@ impl CharacterInputBindings {
         let mut enabled = enabled && devices.primary.window_active;
         // 4EDBB4 只查询九个公共指令。同一帧多个按下沿最多记一次。
         let keys = self.pressed_keys(devices);
-        if enabled && actor.resources.statuses.accepts_shake() {
-            if !keys.is_subset(&self.previous) {
+        if enabled && !actor.accepts_shortcuts() {
+            if actor.resources.statuses.accepts_shake() && !keys.is_subset(&self.previous) {
                 actor.input_shake();
             }
             enabled = false;
         }
         self.previous.clone_from(&keys);
-        enabled &= !actor.has_active_status(super::active_status::ActiveStatus::Sleep);
-        actor
-            .skill_input
-            .sample_shortcuts(&devices.primary, enabled, &self.shortcuts);
-        actor.resources.shortcut_down = self.shortcuts.map(|key| enabled && devices.primary.down(key));
+        actor.resources.shortcut_down = actor.skill_input.sample_devices(
+            &devices.primary, devices.secondary.as_ref(), enabled, &self.shortcuts,
+        );
         let held = if enabled {
             keys
         } else {
@@ -49,6 +55,9 @@ impl CharacterInputBindings {
             BTreeSet::new()
         };
         devices.primary.finish_frame();
+        if let Some(secondary) = &mut devices.secondary {
+            secondary.finish_frame();
+        }
         held
     }
 

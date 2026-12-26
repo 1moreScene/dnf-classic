@@ -379,6 +379,13 @@ impl Appendages {
     pub fn timed_changes(&self) -> impl Iterator<Item = &ChangeStatus> {
         self.modifiers.iter().filter(|m| m.duration != 0).map(|m| &m.change)
     }
+    /// 按附加对象实际使用的期限向状态栏提供剩余毫秒，不修改对象及计时起点。
+    pub fn timed_statuses(&self, now: i32) -> impl Iterator<Item = (&ChangeStatus, i32)> {
+        self.modifiers.iter().filter_map(move |m| {
+            let remaining = m.duration.saturating_sub(now.wrapping_sub(m.start));
+            (m.duration > 0 && remaining > 0).then_some((&m.change, remaining))
+        })
+    }
     /// 过门只保留自身计时的能力变化，旧地图的牵引、传染和控制关系解除。
     pub(crate) fn change_room(&mut self, now: i32) {
         self.revenge = Default::default();

@@ -504,6 +504,14 @@ impl Techniques {
     fn hard_time(&self, res: &CharacterResources) -> i32 {
         ChargeTime::elapsed(res) - self.ghost.delay
     }
+    /// 鬼斩只在原有首段保持发动键，首帧等待时间不计入蓄气进度。
+    pub(super) fn hard_hold(&self, r: &CharacterRuntime) -> SkillHold {
+        if self.charged_attack(r.action.state) && self.ghost.phase == 1 {
+            SkillHold::active(self.hard_time(&r.resources), self.ghost.charge_limit)
+        } else {
+            SkillHold::default()
+        }
+    }
     /// 787F00、787F50 先挂蓄力层，再撤下并在角色坐标创建满蓄层。
     fn advance_hard(
         &mut self,

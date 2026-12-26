@@ -274,6 +274,8 @@ impl UpperSlashEnvironment for EffectEnvironment<'_> {
     }
 }
 
+pub use crate::character::charge::SkillHold;
+
 pub struct PlayerCharacter {
     /// 上一份完整属性的最终上限。成长通知的临时数值不覆盖它。
     session_maxima: Option<(i32, i32)>,
@@ -517,6 +519,34 @@ impl PlayerCharacter {
     /// 77E8A0 无双波蓄势期间单独关闭被击计分，目标仍会扣血和触发受击技能。
     pub fn charging_stand_alone(&self) -> bool {
         matches!(&self.profession, Profession::Swordman(s) if s.techniques.charging_stand_alone(&self.runtime))
+    }
+
+    /// 查询当前角色、武器及已学技能对应的持续按键状态。不写入技能参数或发送状态请求。
+    pub fn skill_hold(&mut self, id: i32) -> Option<SkillHold> {
+        let r = &self.runtime;
+        if id == super::common::QUICK {
+            return Some(if r.action.state == CharacterState::QuickStanding {
+                SkillHold::active(
+                    crate::character::charge::ChargeTime::elapsed(&r.resources),
+                    r.common_skills.quick_standing_limit(),
+                )
+            } else {
+                SkillHold::default()
+            });
+        }
+        if let (Profession::Swordman(s), WeaponSubType::Swordman(kind)) = (&self.profession, self.weapon) {
+            return s.techniques.skill_hold(r, kind, &mut self.skill_environment.modifier, id);
+        }
+        if let Some(mage) = &self.mage {
+            return mage.caster.skill_hold(r, id, &mut self.skill_environment.modifier);
+        }
+        if id == super::priest::will_driver::SKILL && self.will_driver.is_some() {
+            return Some(SkillHold {
+                active: r.action.state == super::priest::will_driver::state(),
+                progress: 0.,
+            });
+        }
+        None
     }
 
     /// 5AC550 同帧多个施放者先共用目标快照，完成扫描后再交付位移。

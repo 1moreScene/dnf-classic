@@ -63,10 +63,12 @@ impl KeyboardState {
     }
     /// 原 BCE7B0 同时要求当前按住而上一帧未按住，不以系统自动重复事件判定单次按下。
     pub fn down_once(&self, index: i32) -> bool {
-        self.down(index)
-            && !self
-                .previous_scan_codes
-                .contains(&KEYBOARD_SCAN_CODES[index as usize])
+        self.down(index) && !self.was_down(index)
+    }
+    /// 上一帧扫描码供多设备合并边沿使用；负编号和关闭的扩展槽没有对应扫描码。
+    pub(crate) fn was_down(&self, index: i32) -> bool {
+        KEYBOARD_SCAN_CODES.get(index as usize)
+            .is_some_and(|scan| self.previous_scan_codes.contains(scan))
     }
     /// 原 BCEE80 的扩展设备键不受窗口激活检查，只受设备允许标记和编号下界限制。
     pub fn extended_down(&self, index: i32) -> bool {

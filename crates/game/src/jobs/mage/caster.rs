@@ -5,7 +5,7 @@ use crate::{
         action_entry::{ActionEntryEnvironment, ActionEntryRequest},
         actions::CommonActionControl,
         casting::Casting,
-        charge::{ChargeInput, ChargeTime},
+        charge::{ChargeInput, ChargeTime, SkillHold},
         player_skill_environment::PlayerSkillEnvironment,
         runtime::CharacterRuntime,
         skill_control::{CastingSkillValues, PlayerSkillControl, PlayerSkillInput, PlayerSkillValues},
@@ -20,6 +20,16 @@ use dnf_pvf::Archive;
 use std::{collections::{BTreeMap, BTreeSet}, ops::Range};
 
 pub(super) const SPELLS:[i32;7]=[11,15,17,27,43,57,100];
+
+/// 73ABBA 所用的额外蓄力列。空中发动的 15 号技能不进入蓄力段。
+fn charge_column(skill: i32, air: bool) -> Option<i32> {
+    match skill {
+        11 => Some(3),
+        15 if !air => Some(1),
+        17 | 27 => Some(2),
+        _ => None,
+    }
+}
 
 /// FE8428 的顺序中本次 APC 使用的施法种类，其余编号不借用这七项的参数。
 pub(super) fn spell_arguments(skill:i32,prepare:i32,release:i32,charge:i32,air:bool)->Result<Vec<i32>> {
@@ -63,11 +73,22 @@ pub(in crate::jobs) struct Caster {
 }
 
 impl Caster {
+    /// 施法开始后只读取本次扣除准备时间和增益修正后的上限，不重算临时增益。
+    pub(crate) fn skill_hold(&self, r: &CharacterRuntime, id: i32, modifier: &mut SkillModifierChain) -> Option<SkillHold> {
+        if let Some(c) = self.charge.as_ref().filter(|c| c.skill == id) {
+            let age = ChargeTime::elapsed(&r.resources) - c.prepare;
+            return Some(SkillHold::active(age, c.limit));
+        }
+        let column = charge_column(id, r.action.state == CharacterState::Jump)?;
+        let limit = r.skills.skills.get(&id)?.static_data(column, Some(modifier));
+        (limit > 0).then_some(SkillHold::default())
+    }
+
     /// 4DFB40 使用同版 EXE 的组号表，两个普通层和两个满蓄层各有独立实例。
     pub fn load(&mut self,a:&Archive,r:&CharacterRuntime,effects:&mut PlayerEffects)->Result<()> {
         for &skill in &SPELLS {
             let Some(s)=r.skills.skills.get(&skill).filter(|s|s.level>0) else {continue};
-            let column=match skill {11=>3,15=>1,17|27=>2,_=>continue};
+            let Some(column)=charge_column(skill,false) else {continue};
             if s.static_data(column,None)<=0 {continue;}
             let group=Self::group(skill);
             if self.groups.contains_key(&group) {continue;}
@@ -107,8 +128,8 @@ impl Caster {
             let mut prepare=input.casting_time(skill)?;
             let release=input.static_skill_data(skill,if skill==100 {6}else{0})?;
             let air=control.state==CharacterState::Jump;
-            let charge=match skill {11=>input.static_skill_data(skill,3)?,15 if !air=>input.static_skill_data(skill,1)?,
-                17|27=>input.static_skill_data(skill,2)?,_=>0};
+            let charge=charge_column(skill,air).map(|column| input.static_skill_data(skill,column))
+                .transpose()?.unwrap_or(0);
             if skill==15 && air {prepare=prepare.wrapping_mul(input.static_skill_data(42,2)?)/100;}
             queue.request(CharacterState::Casting,spell_arguments(skill,prepare,release,charge,air)?,1,true,false);
             return Ok(true);
