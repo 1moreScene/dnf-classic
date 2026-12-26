@@ -74,8 +74,8 @@ impl ChatInput {
     }
 
     /// A66E00 的四行命中间隔为 17，最下两行对应队伍和附近。
-    fn row(index: i32) -> [i32; 4] {
-        [61, 322 + 17 * index, 33, 16]
+    fn row(index: i32, [left, top]: [i32; 2]) -> [i32; 4] {
+        [left + 2, top + 17 * index, 33, 16]
     }
 
     /// A671A0、A681BA 切换菜单和已接入的发言范围。
@@ -107,20 +107,32 @@ impl ChatInput {
         if !self.open {
             return Ok(());
         }
-        CNRDChatting::button(scene, assets, "input:bar", [59, 396], [54; 4])?;
+        // 发言栏在底栏上方居中。决斗场右侧已有面板时，仅用余下的画幅居中。
+        let view = scene.screen_view();
+        let (mut left, mut top) = (59, 396);
+        if view.width > crate::town::VIEW_WIDTH {
+            let [w, h] = assets.sprite(IMAGE, 54)?.canvas;
+            if scene.hud_right_reserve > 0 {
+                left = view.left + (view.width - scene.hud_right_reserve - w).max(0) / 2;
+            }
+            let hud_top = crate::game_ui::CNRDBaseInterface::BACKGROUND_TOP;
+            let y = scene.hud_layout.rect([0, hud_top, 0, 0])[1];
+            top = top.min(y - h);
+        }
+        CNRDChatting::button(scene, assets, "input:bar", [left, top], [54; 4])?;
         let first = if self.party { 57 } else { 55 };
         let button = CNRDChatting::button(
             scene,
             assets,
             "input:channel",
-            [62, 399],
+            [left + 3, top + 3],
             [first, first + 1, first + 1, first],
         )?;
         scene.set_size(button, [28, 16])?;
         let id = scene.add_control(
             Control::new(
                 FIELD,
-                [101, 402],
+                [left + 42, top + 6],
                 Parameters::EditBox(EditBox {
                     background: None,
                     size: [475, 14],
@@ -134,9 +146,10 @@ impl ChatInput {
         scene.set_text(id, &self.draft, font)?;
         scene.focus(Some(id))?;
         if self.menu {
-            CNRDChatting::button(scene, assets, "input:menu", [59, 322], [16; 4])?;
+            let menu = [left, top - (396 - 322)];
+            CNRDChatting::button(scene, assets, "input:menu", menu, [16; 4])?;
             for (index, name) in [(2, "input:party"), (3, "input:nearby")] {
-                let [x, y, w, h] = Self::row(index);
+                let [x, y, w, h] = Self::row(index, menu);
                 let hit = CNRDChatting::button(scene, assets, name, [x, y], [-1; 4])?;
                 scene.set_size(hit, [w, h])?;
                 scene.set_disabled(hit, index == 2 && !in_party)?;
@@ -147,7 +160,7 @@ impl ChatInput {
                         "chat:input:highlight",
                         IMAGE,
                         17,
-                        [61, y + 2],
+                        [x, y + 2],
                     )?;
                     scene.set_alpha(mark, 0x80)?;
                 }
@@ -196,7 +209,8 @@ impl CNRDChatting {
             return Ok(true);
         }
         let next = scene.pointer.filter(|_| input.menu).and_then(|point| {
-            (2..=3).find(|&i| (i == 3 || self.party_enabled) && contains(ChatInput::row(i), point))
+            let menu = scene.state(scene.find("chat:input:menu").ok()?).ok()?.position;
+            (2..=3).find(|&i| (i == 3 || self.party_enabled) && contains(ChatInput::row(i, menu), point))
         });
         let mut changed = input.hover != next;
         input.hover = next;

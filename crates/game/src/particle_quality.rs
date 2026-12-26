@@ -94,8 +94,10 @@ impl EffectMonitor {
 pub struct EffectFrame {
     pub grade: usize,
     pub score: f32,
-    /// 普通、远景、中景、近景的世界原点投影，包含地图卷动与 Y 偏移。
+    /// 普通、远景、中景、近景的世界原点投影，以当前可见画幅的首列为零。
     pub origins: Option<[[i32; 2]; 4]>,
+    /// 93B491..93B645 的水平距离按当前画幅归一化。独立回放保留原版宽度。
+    pub view_width: i32,
     pub local_owner: bool,
     pub room_start: bool,
 }
@@ -106,6 +108,7 @@ impl Default for EffectFrame {
             grade: 0,
             score: 1.,
             origins: None,
+            view_width: crate::world::VIEW_WIDTH,
             local_owner: false,
             room_start: false,
         }
@@ -113,17 +116,22 @@ impl Default for EffectFrame {
 }
 
 impl EffectFrame {
-    /// 93B491..93B645 对未旋转的创建区域做投影，距离与寿命分别截断为千分数。
-    fn distance_rate(&self, d: &ParticleDocument, center: [f32; 3], life: i32) -> f64 {
-        let Some(origins) = self.origins else {
-            return 1.;
-        };
-        let [x, y] = origins[match d.layer.as_deref().and_then(|v| Layer::parse(v).ok()) {
+    /// 51BE10、51BE50 的四套投影同时供创建点反算和离屏距离计算使用。
+    pub(crate) fn layer_origin(&self, d: &ParticleDocument) -> Option<[i32; 2]> {
+        let origins = self.origins?;
+        Some(origins[match d.layer.as_deref().and_then(|v| Layer::parse(v).ok()) {
             Some(Layer::Distantback) => 1,
             Some(Layer::Middleback) => 2,
             Some(Layer::Close) => 3,
             _ => 0,
-        }];
+        }])
+    }
+
+    /// 93B491..93B645 对未旋转的创建区域做投影，距离与寿命分别截断为千分数。
+    fn distance_rate(&self, d: &ParticleDocument, center: [f32; 3], life: i32) -> f64 {
+        let Some([x, y]) = self.layer_origin(d) else {
+            return 1.;
+        };
         let [cx, cy, cz] = center.map(|v| v as i32);
         let [w, h, z] =
             std::array::from_fn(|i| d.area[i].wrapping_mul(super::particle::SCALE[i]) / 100 / 2);
@@ -131,20 +139,21 @@ impl EffectFrame {
         let top = y + cy - cz - h - z;
         let right = x + cx + w;
         let bottom = y + cy - cz + h + z;
+        let width = self.view_width;
         let dx = if right < 0 {
             -right
         } else {
-            (left - 639).max(0)
+            (left - (width - 1)).max(0)
         };
         // 93B5CF 的第二次比较仍读横向左端 ECX。
         let dy = if bottom < 0 {
             -bottom
-        } else if left >= 640 {
+        } else if left >= width {
             top - 479
         } else {
             0
         };
-        let dx = dx as f32 * (1. / 640.);
+        let dx = dx as f32 * (1. / width as f32);
         let dy = f64::from(dy) * f64::from(1. / 480_f32);
         let distance = if f64::from(dx) > dy { dx } else { dy as f32 };
         let extent = truncate_i32(interpolate_range(0., 2., life, 5000) * 1000.);

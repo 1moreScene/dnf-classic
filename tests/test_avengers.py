@@ -13,7 +13,7 @@ from unicorn.x86_const import (
 
 from reference_ani import parse
 from reference_game_windows_exe import ROOT, OriginalGameWindows
-from reference_pvf import Archive
+from reference_pvf import Archive, scene_revisions
 from monster_reaction_evidence import Constructors
 
 
@@ -24,7 +24,7 @@ class Avengers(unittest.TestCase):
         """核实三条普通怪物摆放及复活主体到第十帧的实际时长，不把附层当成主体。"""
         pvf = Archive.open(ROOT / "dnf-client/Script.pvf")
         evidence = json.loads((ROOT / "docs/pvf-script/evidence/breakable-exe.json").read_bytes())
-        self.assertEqual(hashlib.sha256(pvf.data).hexdigest(), evidence["pvf_sha256"])
+        self.assertIn(hashlib.sha256(pvf.data).hexdigest(), scene_revisions(evidence["pvf_sha256"]))
 
         def source(folder, index):
             """以 LST 编号查找原始声明文件。"""

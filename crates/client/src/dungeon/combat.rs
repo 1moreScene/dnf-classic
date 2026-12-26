@@ -1031,6 +1031,12 @@ impl DungeonScene {
                 if a.player.runtime.controlling {
                     a.install_item_summon(&assets.pvf, &mut self.summons, self.local_seat.unwrap_or_default(), now)?;
                 }
+                // 本帧新建的 APC 也使用房间的投影与画质样本，和队友一样不计本机来源加成。
+                let frame = dnf_game::particle_quality::EffectFrame {
+                    local_owner: false,
+                    ..player.particles.frame()
+                };
+                a.player.particles.configure(frame, &assets.particle_random);
                 a.player.advance_particles(&assets.pvf)?;
                 if let Some(text) = a.take_speech()
                     && let Some(line) = assets.optional_script_text(&text)?

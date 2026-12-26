@@ -1,6 +1,7 @@
 //! 64A4D0、64ADF0、64AFB0、64BEF0 的暗天波动眼被动对象，共用角色对象时钟与命中历史。
 use super::*;
 use crate::{
+    character::action_effects::ScreenPlacement,
     particle_scene::{GraphicSource, MotionEmitter},
     random::interpolate_range,
 };
@@ -266,6 +267,7 @@ impl Sources {
 
 /// 64B220 每只天眼的三层具有独立时钟、旋转和缩放。坐标直接来自屏幕表。
 pub struct ScreenLayer {
+    pub placement: ScreenPlacement,
     pub position: [i32; 2],
     pub scale: f32,
     pub path: String,
@@ -331,6 +333,7 @@ fn eye_layers(
                 animation.set_flip_type(4);
             }
             layers.push(ScreenLayer {
+                placement: ScreenPlacement::Point,
                 position: point,
                 scale: if light {
                     0.5 + 0.5 * delta
@@ -567,6 +570,7 @@ impl PassiveObject {
                     self.class_sound("A_GLASS_BREAK");
                     for clip in &s.clips[4..6] {
                         layers.push(ScreenLayer {
+                            placement: ScreenPlacement::Fill,
                             position: [0; 2],
                             scale: 1.,
                             path: clip.path.clone(),
@@ -585,12 +589,14 @@ impl PassiveObject {
                         now,
                     )?;
                     self.class_sound("A_FINISH");
+                    // 64C404..64C43A、64C5CD..64C618 取近景相机加 (320, 200)，主体仍跟随施法者。
                     for source in &s.particles {
                         self.motion_emitters
-                            .push(MotionEmitter::new(source, parent, 1., now));
+                            .push(MotionEmitter::screen_centered(source, 200, now));
                     }
                     layers.truncate(72);
                     layers.push(ScreenLayer {
+                        placement: ScreenPlacement::Point,
                         position: [0; 2],
                         scale: 1.,
                         path: s.clips[6].path.clone(),

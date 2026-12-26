@@ -15,7 +15,10 @@ pub fn contains([x, y, w, h]: [i32; 4], p: [i32; 2]) -> bool {
 impl Scene {
     /// 从后绘制的命中区域开始查找，隐藏、禁用及销毁控件不接收输入。
     fn hit_record(&self) -> Option<Hit> {
-        let p = self.pointer?;
+        self.hit_record_at(self.pointer?)
+    }
+    /// 触点预判与鼠标悬停使用相同的控件顺序，无须改变当前鼠标指针。
+    fn hit_record_at(&self, p: [i32; 2]) -> Option<Hit> {
         self.hits
             .iter()
             .rev()
@@ -187,19 +190,27 @@ impl Scene {
         }
         Ok(())
     }
+    /// 调整比例后，底栏空隙不向角色或 NPC 传递按下、悬停和释放事件。
+    fn scaled_hud_covers(&self, point: [i32; 2]) -> bool {
+        self.hud_layout.percent != 100 && contains(self.hud_control_rect(), point)
+    }
     /// 51C6E0 按渲染次序逆查，角色与 NPC 共用遮挡条件，点击、光标及描边使用同一目标。
     pub(crate) fn town_target(&self) -> Option<crate::town::TownTarget> {
+        self.town_target_at(self.pointer?)
+    }
+    /// 摇杆下方的城镇目标也要遵守模态层、窗口遮挡和人物顺序。
+    pub(crate) fn town_target_at(&self, point: [i32; 2]) -> Option<crate::town::TownTarget> {
         use crate::town::TownTarget;
-        let point = self.pointer?;
         if self.cursor_action == crate::cursor::CursorAction::PlaceStore {
             return None;
         }
         if (self.town_bodies.is_empty() && self.town_npcs.is_empty())
             || !self.window_focused
             || self.modal_start != 0
-            || self.hit().is_some()
+            || self.hit_record_at(point).is_some()
             || self.pressed.is_some()
             || self.control_window_drag.is_some()
+            || self.scaled_hud_covers(point)
         {
             return None;
         }
@@ -304,7 +315,7 @@ impl Scene {
             if hit.is_none() && !self.town_bodies.is_empty()
                 && !self.pointer_over_window()
                 && let Some(point) = self.pointer
-                && !contains(crate::game_ui::CNRDBaseInterface::CONTROL_RECT, point)
+                && !contains(self.hud_control_rect(), point)
             {
                 // 953E1B 只接受右键释放时命中地图控件的坐标，角色拾取由左键单独处理。
                 self.town_destination = Some(point);
@@ -328,7 +339,7 @@ impl Scene {
             self.dismiss_popup = self.popup_press(hit.as_ref());
             self.town_pressed = hit.is_none()
                 && self.window_focused
-                && self.pointer.is_some()
+                && self.pointer.is_some_and(|p| !self.scaled_hud_covers(p))
                 && self.modal_start == 0
                 && (!self.town_bodies.is_empty() || !self.town_npcs.is_empty());
             if self
@@ -441,7 +452,7 @@ impl Scene {
             if self.cursor_action == crate::cursor::CursorAction::PlaceStore {
                 if self.hit().is_none() && !self.pointer_over_window()
                     && let Some(p) = self.pointer
-                    && !contains(crate::game_ui::CNRDBaseInterface::CONTROL_RECT, p) {
+                    && !contains(self.hud_control_rect(), p) {
                     self.store_position = Some(p);
                 }
                 return Ok(None);

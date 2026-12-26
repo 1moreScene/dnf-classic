@@ -23,7 +23,7 @@ pub(super) enum Operation {
 }
 
 /// 比较不可变图像的身份和几何；保留 Arc 所有权，防止释放后的地址重用造成误命中。
-fn same_sprite(a: &Sprite, b: &Sprite) -> bool {
+pub(super) fn same_sprite(a: &Sprite, b: &Sprite) -> bool {
     a.width == b.width
         && a.height == b.height
         && a.trim == b.trim
@@ -64,7 +64,7 @@ impl PartialEq for Operation {
 }
 
 /// 取屏幕矩形交集，所有加法先提升到 i64，保持极端离屏坐标安全。
-fn intersection(a: Rect, b: Rect) -> Rect {
+pub(super) fn intersection(a: Rect, b: Rect) -> Rect {
     let left = i64::from(a[0]).max(i64::from(b[0]));
     let top = i64::from(a[1]).max(i64::from(b[1]));
     let right =
@@ -188,7 +188,7 @@ impl Operation {
     }
 
     /// 按实际源区段确认缓存块被完全遮挡；图像透明边角不妨碍其内部的不透明区域。
-    fn opaque(&self, region: Rect) -> bool {
+    pub(super) fn opaque(&self, region: Rect) -> bool {
         match self {
             Self::Clear(_) => true,
             Self::Vignette(..) | Self::Hit(..) => false,
@@ -309,6 +309,28 @@ struct AdditiveLayers {
 }
 
 impl Command {
+    /// 局部回放时描边需要读取相邻源像素，但输出不得越过重绘区域。
+    fn clip_region(&self, canvas: &mut Canvas, region: Rect) -> Rect {
+        let outline = matches!(self.operation, Operation::Sprite { outline: true, .. });
+        let source = if outline {
+            [region[0] - 1, region[1] - 1, region[2] + 2, region[3] + 2]
+        } else {
+            region
+        };
+        let clip = self.clip.map_or(source, |c| intersection(c, source));
+        let full = region == [0, 0, canvas.width as i32, canvas.height as i32];
+        canvas.clip(if full { self.clip } else { Some(clip) });
+        canvas.outline_clip = (outline && !full).then_some(region);
+        clip
+    }
+
+    /// 用原始混合和裁剪在字形周围重放前景。
+    #[cfg(any(test, target_os = "android", target_os = "ios"))]
+    pub(super) fn draw_region(&self, canvas: &mut Canvas, region: Rect) {
+        self.clip_region(canvas, region);
+        self.operation.draw(canvas);
+    }
+
     /// 限于相同锚点的无旋转附层。描边、特殊翻转和其他混合都中止合成。
     fn additive_anchor(&self) -> Option<[i32; 2]> {
         match &self.operation {
@@ -457,7 +479,7 @@ pub(super) struct Frame {
     pub(super) world_images: Vec<usize>,
     pub(super) camera: [i32; 2],
     pub(super) current: Vec<Command>,
-    previous: Vec<Command>,
+    pub(super) previous: Vec<Command>,
     pub(super) tiles: Vec<Vec<usize>>,
     previous_tiles: Vec<Vec<usize>>,
     // 同一幅大图可能覆盖数百个脏块。每帧对相同的前后指令索引只比较一次。
@@ -1200,33 +1222,13 @@ impl Frame {
                         continue;
                     }
                 }
-                let outline = matches!(command.operation, Operation::Sprite { outline: true, .. });
-                let source_region = if outline {
-                    [region[0] - 1, region[1] - 1, region[2] + 2, region[3] + 2]
-                } else {
-                    region
-                };
-                canvas.clip(if region == self.screen {
-                    command.clip
-                } else {
-                    Some(
-                        command
-                            .clip
-                            .map_or(source_region, |c| intersection(c, source_region)),
-                    )
-                });
-                canvas.outline_clip = if outline && region != self.screen {
-                    Some(region)
-                } else {
-                    None
-                };
+                let clip = command.clip_region(canvas, region);
                 if let Some(Some(image)) = repeated.get(index)
                     && let Operation::Sprite { position, style, outline: true, .. } = &command.operation
                     && let Some(color) = style.effect_rgb
                     && let Some(pixels) = image.alpha_rows()
                 {
                     let rect = image.bounds(*position, false);
-                    let clip = command.clip.map_or(source_region, |c| intersection(c, source_region));
                     let [l, t, w, h] = intersection(rect, clip).map(i64::from);
                     if w > 0 && h > 0 {
                         canvas.outline_rows(

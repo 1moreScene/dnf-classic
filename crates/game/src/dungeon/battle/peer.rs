@@ -1517,29 +1517,34 @@ mod tests {
     /// 真实右门 TIL 覆盖第二只战士脚底。只有控制端选点，普通合法点不变。
     #[test]
     fn ridge_gate_position() -> Result<()> {
-        let (pvf, mut room, mut battle, party) = map_fixture(5601, 43)?;
+        let (pvf, mut room, mut battle, party) = placement_fixture(5601, 1, 43)?;
+        let scene = dnf_pvf::town::Map::parse(&pvf.read("map/charnakridge/s5601.map")?)?;
+        let [gx, gy] = scene.dungeon.pathgate_pos.unwrap()[1];
+        // 第二名战士与右门一起平移。保持原始相对位置及脚底向左修正四个三像素步长的精确检查。
+        let spawn = [gx - 106, gy - 25, 0];
+        let resolved = [spawn[0] - 12, spawn[1], spawn[2]];
         let map = &mut room.collision;
         let tile = dnf_pvf::town::Tile::parse(
             &pvf.read("passiveobject/mapobject/pathgate/act5/tile/rightdoor.til")?,
         )?;
-        let m = &mut battle.monsters[0];
-        m.position = [759., 374., 0.];
+        let m = &battle.monsters[0];
+        assert_eq!(m.position(), spawn);
         assert!(map.can_place_character(&m.footprint(), 0, &[]));
-        map.apply_pathgate(crate::dungeon::Direction::Right, [865, 399], [12, 12], &tile)?;
+        map.apply_pathgate(crate::dungeon::Direction::Right, [gx, gy], [12, 12], &tile)?;
         assert!(!map.can_place_character(&m.footprint(), 0, &[]));
-        let mut player = actor(&pvf, 22, [590, 470, 0])?;
+        let mut player = actor(&pvf, 22, [gx - 275, gy + 71, 0])?;
         battle.install_control(22, Some(party), 0);
         battle.update(&mut player, map, 0, &[])?;
-        assert_eq!(battle.monsters[0].position(), [759, 374, 0]);
+        assert_eq!(battle.monsters[0].position(), spawn);
         battle.install_control(22, None, 1);
         battle.update(&mut player, map, 1, &[])?;
         let m = &mut battle.monsters[0];
-        assert_eq!(m.position(), [747, 374, 0]);
+        assert_eq!(m.position(), resolved);
         assert!(map.can_place_character(&m.footprint(), 0, &[]));
         m.resolve_blocked_position(map);
-        assert_eq!(m.position(), [747, 374, 0]);
+        assert_eq!(m.position(), resolved);
         m.move_to(map, player.runtime.position(), 100, 101)?;
-        assert!(m.position()[0] < 747 && m.position()[1] > 374);
+        assert!(m.position()[0] < resolved[0] && m.position()[1] > resolved[1]);
         Ok(())
     }
 

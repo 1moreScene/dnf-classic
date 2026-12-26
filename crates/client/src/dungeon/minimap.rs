@@ -142,6 +142,7 @@ impl DungeonScene {
         let shape = maze.cell(origin)?;
         let now = (active.player.runtime.damage.clock)();
         let alpha = self.minimap_alpha(value);
+        let first = scene.states.len();
         layout::image(scene, assets, "minimap-background", UI, 1, [546, 34])?;
         if alpha != 0 {
             let id = layout::image(
@@ -236,6 +237,11 @@ impl DungeonScene {
             [24, 24, 26, 24],
             [605, 23],
         )?;
+        // 裁剪框相对于图块，移动整组时保持相对值，避免切掉最外一圈房间。
+        scene.align_right_from(first);
+        if scene.right_offset() != 0 {
+            scene.hud_title_height = scene.hud_title_height.max(VIEW[1] + VIEW[3]);
+        }
         scene.set_button_audio(id, "CLICK_BUTTON1", None)
     }
 
@@ -258,11 +264,16 @@ impl DungeonScene {
         let Some((maze, path)) = self.minimap_data() else {
             return Ok(());
         };
-        let rect = self.map_rect().context("missing dungeon map size")?;
+        let mut rect = self.map_rect().context("missing dungeon map size")?;
+        // 迷宫窗口不允许拖动。每帧以当前画布为准，窗口命中、标题和关闭按钮使用同一个矩形。
+        let border = assets.sprite(UI, 30)?.canvas[0];
+        if scene.right_offset() != 0 {
+            // 展开地图放到圆形地图左侧，留出一格容纳圆框和属性图标。
+            rect[0] = VIEW[0] - STEP - border + scene.right_offset() - rect[2];
+        }
         let [left, top, w, h] = rect;
         let [columns, rows] = maze.size;
         let first = ControlId(scene.document().controls.len());
-        let border = assets.sprite(UI, 30)?.canvas[0];
         let cap = assets.sprite(UI, 28)?.canvas[1];
         layout::panel(
             scene,
@@ -546,6 +557,110 @@ fn minimap_room_history() -> Result<()> {
                 4
             };
             assert_eq!(a.sprite.frame, b.sprite.frame + delta);
+        }
+    }
+    Ok(())
+}
+
+/// 以同一间洛兰房间对照桌面、16:9 和 20:9 的双层地图、窗口捕获和评分。
+#[cfg(test)]
+pub(crate) fn mobile_hud() -> Result<()> {
+    use crate::{canvas::Canvas, font::Font, town::mobile};
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    let (mut room, mut active) = super::meteor_test::setup(&mut assets, 0)?;
+    for _ in 0..51 {
+        room.combat.battle.score.attack(1,0,dnf_game::dungeon::score::ScoringHit {
+            airborne:Some(false),back:false,counter:false,
+        },false);
+    }
+    assets.options.game.0[12] = 1;
+    let mut font = Font::new(assets.font()?)?;
+    let mut ui = GameUi::default();
+    ui.toggle_dungeon_map(&room)?;
+    let handle = ui.manager.find(WINDOW).unwrap();
+    let mut reference = Vec::new();
+    for (w,h) in [(640,480),(1600,900),(2400,1080)] {
+        let width = mobile::configure(w,h);
+        let mut scene = Scene::from_document("minimap", dnf_pvf::ui::Document {
+            encoding: "utf-8-bom", controls: vec![],
+        }, &mut assets)?;
+        scene.mobile_wide = width > 640;
+        room.draw_minimap(&mut scene, &mut assets, &active, 50)?;
+        room.draw_score(&mut scene, &mut assets, &font, 100)?;
+        let y = scene.state(scene.find("combo-digit-0")?)?.position[1];
+        if width > 640 {
+            assert!(y>=crate::window::metrics::bottom(scene.hud_title_height,&font));
+        } else {assert_eq!(y,123);}
+        room.draw_dungeon_map(&mut scene, &mut assets, 50, ui.manager.window(handle)?, true)?;
+        let shift = width - 640 - mobile::inset();
+        let controls = ["minimap-background","minimap-player","dungeon-map-toggle","dungeon-map-player",
+            "game-window:dungeon-map:close","score-panel","score-grade","score-hits-0"];
+        let [left,_,size,_] = scene.control_windows.last().unwrap().rect;
+        let map_shift = left + size - 627;
+        if width > 640 { assert!(left + size < VIEW[0] + shift); }
+        else { assert_eq!(map_shift,0); }
+        let mut coords = Vec::new();
+        for name in controls {
+            let [x,y] = scene.state(scene.find(name)?)?.position;
+            let dx = if matches!(name, "dungeon-map-player" | "game-window:dungeon-map:close") {
+                map_shift
+            } else { shift };
+            coords.push([x-dx,y]);
+        }
+        if reference.is_empty() { reference = coords; } else { assert_eq!(coords,reference); }
+        let mut c=Canvas::mobile()?;
+        c.begin_frame();
+        scene.render_frame(&mut assets, &mut font, &mut c)?;
+        c.finish_frame();
+        if let Some(dir)=std::env::var_os("DNF_WIDE_CASES") {
+            c.save(&std::path::Path::new(&dir).join(format!("hud-{width}.png")))?;
+        }
+        let close=scene.find("game-window:dungeon-map:close")?;
+        let [x,y]=scene.state(close)?.position;
+        scene.pointer_move(Some([x+5,y+5]), &mut font)?;
+        assert_eq!(scene.hit().map(|h| h.0),Some(close.index()));
+        if width > 640 {
+            let toggle=scene.find("dungeon-map-toggle")?;
+            let [x,y]=scene.state(toggle)?.position;
+            scene.pointer_move(Some([x+5,y+5]), &mut font)?;
+            assert_eq!(scene.hit().map(|h| h.0),Some(toggle.index()));
+        }
+    }
+    // 与截图对应的赫顿玛尔 6 号区域。使用原入口和测试角色组合完整城镇 HUD。
+    if let Some(dir) = std::env::var_os("DNF_WIDE_CASES") {
+        use crate::{town::TownScene,characters::CharacterFlow};
+        GameUi::mount(&mut assets)?;
+        let mut flow = CharacterFlow::new(&mut assets,&mut font,None)?;
+        flow.state.channel=Some(dnf_protocol::channel::ChannelInfo{name:"洛兰".into(),number:1,group:0});
+        let mut actor=room.view.character.clone();
+        actor.name="剑士".into();
+        for (town_id,area,position,name,w,h) in [
+            (2,6,[337,239],"d_hendon",2400,1080),
+            (3,4,[320,275],"sky_westcoast",2560,1456),
+            (3,6,[535,282],"sky_westcoast2",2560,1456),
+            (3,4,[320,275],"sky_westcoast",2400,1080),
+            (3,6,[535,282],"sky_westcoast2",2400,1080),
+        ] {
+        mobile::configure(w,h);
+        let mut town = TownScene::enter(&mut assets,dnf_protocol::town::AreaState {
+            actor_id:active.actor_id, town:town_id, area, position, direction:5,
+        })?;
+        assert!(town.world.map_path.ends_with(&format!("{name}.map")));
+        town.world.enable_mobile_town(&mut assets)?;
+        town.prepare_player(&mut assets,&actor)?;
+        let mut scene=town.scene_with_character(&mut assets,&mut font,&actor)?;
+        flow.test_mobile_title(&mut scene,&mut assets,&mut font)?;
+        GameUi::default().build(&mut scene,&mut assets,&mut font,&actor,Some(&active.status()))?;
+        scene.update_skill_slots(&mut active.player)?;
+        let mut c=Canvas::mobile()?;
+        c.begin_frame();
+        c.begin_text(w as usize,h as usize);
+        scene.render_frame(&mut assets,&mut font,&mut c)?;
+        c.finish_text();
+        c.finish_frame();
+        assert!(c.text_pixels().iter().any(|&p|p!=0));
+        c.save_physical(&std::path::Path::new(&dir).join(format!("{name}-hud-{w}.png")))?;
         }
     }
     Ok(())

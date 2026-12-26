@@ -169,6 +169,40 @@ fn skill_cutscene_hundred() -> Result<()> {
             retained.finish_frame();
             assert!(full.pixels == retained.pixels, "{facing:?} at {now}");
             assert_eq!(full.pixels.iter().any(|&c| c != 0x27232b), x != -400);
+            // 左右入场均贴实际画幅边缘。进出途中只平移轨迹，逐行比较整张插图。
+            for width in [854, 1067] {
+                crate::town::mobile::configure(width, 480);
+                let mut wide = Canvas::mobile()?;
+                let mut shot = Scene::from_document(
+                    "skill-cutscene",
+                    dnf_pvf::ui::Document {
+                        encoding: "utf-8-bom",
+                        controls: vec![],
+                    },
+                    &mut assets,
+                )?;
+                shot.mobile_wide = true;
+                room.draw_skill_cutscene(&mut shot, &mut assets)?;
+                shot.render(&mut assets, &mut font, &mut wide)?;
+                let left = if facing == MovementDirection::Left {
+                    wide.width - 640
+                } else {
+                    0
+                };
+                for (row, original) in wide
+                    .pixels
+                    .chunks_exact(wide.width)
+                    .zip(full.pixels.chunks_exact(640))
+                {
+                    assert_eq!(&row[left..left + 640], original, "{width} {facing:?} {now}");
+                    assert!(
+                        row[..left]
+                            .iter()
+                            .chain(&row[left + 640..])
+                            .all(|&p| p == 0x27232b)
+                    );
+                }
+            }
             if now == 104 {
                 let mut scaled = vec![0; 1280 * 960];
                 full.present(&mut scaled, 1280, 960);

@@ -6,7 +6,7 @@ import subprocess
 import unittest
 
 from reference_passive_action import PassiveActionMachine
-from reference_pvf import Archive
+from reference_pvf import Archive, scene_revisions
 from reference_relation_exe import OriginalRelation
 from monster_reaction_evidence import Constructors
 
@@ -21,7 +21,7 @@ class CityHall(unittest.TestCase):
     def setUpClass(cls):
         """只从对应版本 MOB 的原始整数表装配测试，不把房间模板写入运行时。"""
         path = ROOT / 'dnf-client/Script.pvf'
-        assert hashlib.sha256(path.read_bytes()).hexdigest() == '5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230'
+        assert hashlib.sha256(path.read_bytes()).hexdigest() in scene_revisions()
         mob = Archive.open(path).read('monster/cityhallgate/cityhallgate.mob')
         cls.params = list(map(int, mob.split(b'[int data]')[1].split(b'[/int data]')[0].split()))
 

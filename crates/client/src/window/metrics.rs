@@ -4,6 +4,55 @@ use anyhow::Result;
 use dnf_pvf::ui::TextStyle;
 use std::time::{Duration, Instant};
 
+/// 验证窗口横幅从左右边缘均可触发，帧率与延迟不会压进决斗面板。
+#[test]
+fn wide_banner_and_metrics() -> Result<()> {
+    use crate::{assets::Assets, scene::Scene, town::mobile};
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    let mut font = Font::new(assets.font()?)?;
+    let mut scene = Scene::from_document(
+        "window",
+        dnf_pvf::ui::Document { encoding: "utf-8-bom", controls: Vec::new() },
+        &mut assets,
+    )?;
+    scene.windowed = true;
+    scene.mobile_wide = true;
+    for width in [640, 854, 1067] {
+        mobile::configure(width, mobile::HEIGHT as u32);
+        let mut canvas = Canvas::mobile()?;
+        let w = canvas.width;
+        for x in [0, w - 1] {
+            scene.pointer = Some([x as i32 - mobile::inset(), 1]);
+            canvas.begin_frame();
+            canvas.clear(0xffffff);
+            scene.draw_window_banner(&mut canvas);
+            canvas.mask_mobile_edges(true);
+            canvas.finish_frame();
+            let h = super::BANNER_HEIGHT as usize;
+            for row in canvas.pixels[..h*w].chunks_exact(w) {
+                assert!(row.iter().all(|&pixel| pixel == row[0] && pixel != 0xffffff));
+            }
+            assert_eq!(canvas.pixels[h*w], 0xffffff);
+        }
+        scene.pointer = Some([0, super::BANNER_HEIGHT]);
+        assert!(!scene.window_banner());
+        for reserved in [0, 271, 274] {
+            scene.hud_right_reserve = reserved;
+            canvas.begin_frame();
+            canvas.clear(0);
+            canvas.mask_mobile_edges(true);
+            GameMetrics::default().draw(&mut font, &mut canvas, Some(Duration::ZERO), &scene)?;
+            canvas.finish_frame();
+            let right = w - reserved as usize;
+            let last = canvas.pixels.chunks_exact(w)
+                .filter_map(|row| row.iter().rposition(|&v| v != 0)).max().unwrap();
+            assert!((right - 2 * usize::from(MARGIN)..right).contains(&last));
+        }
+    }
+    Ok(())
+}
+
 pub(crate) const MARGIN: u16 = 10;
 
 /// 帧率和延迟各占一行，城镇入口跟随标题高度和公共字体行距。
@@ -46,7 +95,7 @@ impl GameMetrics {
         font: &mut Font,
         canvas: &mut Canvas,
         ping: Option<Duration>,
-        title_height: i32,
+        scene: &crate::scene::Scene,
     ) -> Result<()> {
         // 只在显示时四舍五入到整数毫秒，保留实测零毫秒和未连接的区别。
         let ping_ms = ping.map(|value| (value.as_micros() + 500) / 1000);
@@ -60,14 +109,16 @@ impl GameMetrics {
         }
         let style = TextStyle {
             string_id: 0,
-            width: u16::try_from(canvas.width)?.saturating_sub(MARGIN),
+            width: u16::try_from(canvas.content_right())?
+                .saturating_sub(u16::try_from(scene.hud_right_reserve)?)
+                .saturating_sub(MARGIN),
             alignment: 2,
             bold: false,
             outline: true,
             line_limit: 1,
             rgba: [255; 4],
         };
-        let mut y = title_height + i32::from(MARGIN);
+        let mut y = scene.hud_title_height + i32::from(MARGIN);
         for line in self.text.lines() {
             font.draw(canvas, line, 0, y, style)?;
             y += font.height + 2;

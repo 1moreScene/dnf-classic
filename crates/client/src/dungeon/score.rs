@@ -16,14 +16,33 @@ fn combo_x(count: i32, age: i32) -> i32 {
 }
 
 /// 54D994、54FEA0 和 BB6F90 从个位向左绘制，使用画布宽度及原字距。
-fn draw_combo(scene: &mut Scene, assets: &mut Assets, count: i32, age: i32) -> Result<()> {
+fn draw_combo(
+    scene: &mut Scene,
+    assets: &mut Assets,
+    font: &crate::font::Font,
+    count: i32,
+    age: i32,
+) -> Result<()> {
+    // 移动端小地图下方还需容纳帧率和延迟，按当前系统字体行高避让。
+    let top = if scene.right_offset() > 0 {
+        123.max(crate::window::metrics::bottom(scene.hud_title_height, font))
+    } else {
+        123
+    };
     let mut x = combo_x(count, age);
     let base = match count {
         ..=10 => 0,
         11..=20 => 11,
         _ => 22,
     };
-    image(scene, assets, "combo-label", COMBO, base + 10, [x, 131])?;
+    image(
+        scene,
+        assets,
+        "combo-label",
+        COMBO,
+        base + 10,
+        [x, top + (131 - 123)],
+    )?;
     let mut value = count.min(99999);
     let mut index = 0;
     while value > 0 {
@@ -35,7 +54,7 @@ fn draw_combo(scene: &mut Scene, assets: &mut Assets, count: i32, age: i32) -> R
             &format!("combo-digit-{index}"),
             COMBO,
             frame,
-            [x, 123],
+            [x, top],
         )?;
         value /= 10;
         index += 1;
@@ -45,13 +64,29 @@ fn draw_combo(scene: &mut Scene, assets: &mut Assets, count: i32, age: i32) -> R
 
 impl DungeonScene {
     /// A4B5DE 的设置只控制评分，54EFD4 绘制的连击不依赖该开关。
+    #[cfg(any(test, feature = "probe"))]
     pub(crate) fn draw_score(
         &self,
         scene: &mut Scene,
         assets: &mut Assets,
+        font: &crate::font::Font,
         now: i32,
     ) -> Result<()> {
-        self.draw_score_panel(scene, assets, now)?;
+        self.draw_score_with_pad(scene, assets, font, now, false)
+    }
+
+    /// 移动端将评分放在连击与跳跃按钮之间，桌面和离屏基准仍沿用原位置。
+    pub(crate) fn draw_score_with_pad(
+        &self,
+        scene: &mut Scene,
+        assets: &mut Assets,
+        font: &crate::font::Font,
+        now: i32,
+        touch: bool,
+    ) -> Result<()> {
+        let first = scene.states.len();
+        self.draw_score_panel(scene, assets, font, now, touch)?;
+        scene.align_right_from(first);
         self.combat.draw_gate_countdown(scene, assets, now)
     }
 
@@ -60,11 +95,13 @@ impl DungeonScene {
         &self,
         scene: &mut Scene,
         assets: &mut Assets,
+        font: &crate::font::Font,
         now: i32,
+        touch: bool,
     ) -> Result<()> {
         let score = &self.combat.battle.score;
         if let Some((count, age)) = score.display(now) {
-            draw_combo(scene, assets, count, age)?;
+            draw_combo(scene, assets, font, count, age)?;
         }
         if assets.options.game.0[12] == 0 {
             return Ok(());
@@ -77,7 +114,10 @@ impl DungeonScene {
         let grade_frame = 165 + Score::grade_index(result.grade);
         let grade_right = 552 + assets.sprite(COMBO, 173)?.canvas[0];
         let grade_x = 567.min(grade_right - assets.sprite(COMBO, grade_frame)?.canvas[0]);
-        let mut sprite = |name: &str, frame, position| -> Result<()> {
+        let mut sprite = |name: &str, frame, mut position: [i32; 2]| -> Result<()> {
+            if touch {
+                position[1] -= 156;
+            }
             let id = image(scene, assets, name, COMBO, frame, position)?;
             scene.set_alpha(id, 0xa5)
         };

@@ -1,12 +1,7 @@
-//! Android 的 NativeActivity 入口、单指操作和测试包帧间隔统计。
-use super::App;
+//! Android 的 NativeActivity 入口和资源入口。
 use anyhow::{Context, Result};
-use std::{cell::RefCell, time::Instant};
-use winit::{
-    event::{Touch, TouchPhase},
-    platform::android::{EventLoopBuilderExtAndroid, activity::AndroidApp},
-    window::Window,
-};
+use std::cell::RefCell;
+use winit::platform::android::{EventLoopBuilderExtAndroid, activity::AndroidApp};
 
 thread_local! {
     static ACTIVITY: RefCell<Option<AndroidApp>> = const { RefCell::new(None) };
@@ -40,66 +35,4 @@ fn run(app: AndroidApp) -> Result<()> {
 pub(super) fn event_loop() -> Result<super::EventLoop<()>> {
     let app = ACTIVITY.take().context("缺少 AndroidApp")?;
     Ok(super::EventLoop::builder().with_android_app(app).build()?)
-}
-
-#[derive(Default)]
-pub(super) struct Mobile {
-    finger: Option<u64>,
-    last: Option<Instant>,
-    intervals: Vec<u64>,
-}
-
-impl Mobile {
-    /// 每 120 个帧间隔向 logcat 写入耗时及分位数，失焦时清空，不记录触点及账号。
-    pub(super) fn presented(&mut self, now: Instant) {
-        let Some(last) = self.last.replace(now) else {
-            return;
-        };
-        self.intervals.push((now - last).as_nanos() as u64);
-        if self.intervals.len() == 120 {
-            self.intervals.sort_unstable();
-            let total = self.intervals.iter().sum::<u64>();
-            eprintln!(
-                "DNF_FRAME frames=120 ns={total} p95_ns={} p99_ns={} max_ns={}",
-                self.intervals[113], self.intervals[118], self.intervals[119]
-            );
-            self.intervals.clear();
-        }
-    }
-}
-
-impl App {
-    /// 只捕获在画面内按下的首指；拖出、取消和抬起都交给公共控件释放捕获。
-    pub(super) fn touch(&mut self, window: &Window, touch: Touch) -> Result<()> {
-        let size = window.inner_size();
-        let pos = self.canvas.pointer(
-            touch.location.x,
-            touch.location.y,
-            size.width as usize,
-            size.height as usize,
-        );
-        match touch.phase {
-            TouchPhase::Started if self.mobile.finger.is_none() && pos.is_some() => {
-                self.scene.pointer_move(pos, &mut self.font)?;
-                self.scene.mouse(true, &mut self.font)?;
-                self.mobile.finger = Some(touch.id);
-            }
-            TouchPhase::Moved if self.mobile.finger == Some(touch.id) => {
-                self.scene.pointer_move(pos, &mut self.font)?;
-            }
-            TouchPhase::Ended | TouchPhase::Cancelled if self.mobile.finger == Some(touch.id) => {
-                self.mobile.finger = None;
-                let end = if touch.phase == TouchPhase::Cancelled {
-                    None
-                } else {
-                    pos
-                };
-                self.scene.pointer_move(end, &mut self.font)?;
-                self.scene.mouse(false, &mut self.font)?;
-            }
-            _ => return Ok(()),
-        }
-        window.request_redraw();
-        Ok(())
-    }
 }

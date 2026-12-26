@@ -207,6 +207,8 @@ pub struct MapLayers {
     pub custom_summon: bool,
     /// 无碰撞框、由角色选择触发创建的 ACT。
     pub character_creation: bool,
+    /// 动作监听场景中其他对象离场时，必须在首份场景快照建立时登记实例。
+    pub observes_removal: bool,
 }
 
 pub struct ObjectAction {
@@ -291,6 +293,7 @@ impl ObjectAction {
             external_summon,
             custom_summon,
             character_creation: action.program.as_ref().is_some_and(Program::character_creation),
+            observes_removal: action.program.as_ref().is_some_and(Program::observes_removal),
         })
     }
 
@@ -2591,13 +2594,12 @@ impl CameraShake {
         &mut self,
         world: &mut ObjectWorld,
         now: i32,
-        project: impl FnOnce([i32; 3]) -> [i32; 2],
+        in_view: impl FnOnce([i32; 3]) -> bool,
     ) {
-        if let Some((point, shake)) = world.view_shake.take() {
-            let [x, y] = project(point);
-            if (0..640).contains(&x) && (0..480).contains(&y) {
-                self.request(now, shake);
-            }
+        if let Some((point, shake)) = world.view_shake.take()
+            && in_view(point)
+        {
+            self.request(now, shake);
         }
         self.consume(&mut world.outputs, now);
     }

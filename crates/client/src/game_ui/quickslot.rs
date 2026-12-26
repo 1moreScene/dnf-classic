@@ -308,7 +308,7 @@ impl Scene {
     fn skill_slot_hover(&self, index: usize, slot: u8, rect: [i32; 4]) -> bool {
         let Some(p) = self.pointer else { return false };
         if !self.window_focused
-            || !crate::input::contains(rect, p)
+            || !crate::input::contains(self.hud_rect(index, rect), p)
             || !self.window_allows_hover(index, p)
         {
             return false;
@@ -369,7 +369,18 @@ impl Scene {
             } else {
                 return Ok(());
             };
-            canvas.sprite(&sprite, x - sprite.canvas[0] / 2, y - sprite.canvas[1] / 2);
+            // 图标已离开底栏合成层，按来源槽的比例围绕实际指针缩放，不再投影指针本身。
+            let scale = if self.hud_layout.contains(index) {
+                f32::from(self.hud_layout.percent) / 100.
+            } else {
+                1.
+            };
+            canvas.sprite_anchored(
+                &sprite,
+                [x, y],
+                sprite.canvas.map(|n| -(n / 2)),
+                SpriteStyle { scale: [scale; 2], ..Default::default() },
+            );
         }
         Ok(())
     }
@@ -431,13 +442,19 @@ impl Scene {
         (to != Some(from)).then_some(EventKind::SkillSlotMoved { from, to })
     }
 
+    /// 物品和技能说明窗按槽的上沿中心定位，弹窗本身保持原字号和尺寸。
+    pub(super) fn slot_help_anchor(&self, index: usize, [x, y]: [i32; 2]) -> [i32; 2] {
+        let [cx, top] = self.hud_point(index, [x + SIZE / 2, y]);
+        [cx - SIZE / 2, top]
+    }
+
     /// 与图标共用当前槽的等级及封印快照，换位期间不按旧索引查找技能。
     pub(super) fn hovered_skill(&self) -> Option<(&SkillIcon, [i32; 2])> {
         let (index, _) = self.hit()?;
         let icon = self.skill_slots.get(&index)?.icon.as_ref()?;
         let point = self.pointer?;
         self.window_allows_hover(index, point)
-            .then_some((icon, self.states[index].position))
+            .then(|| (icon, self.slot_help_anchor(index, self.states[index].position)))
     }
 
     /// 副本逐帧重建控件，只有地图和槽内技能都没变时才能继续原拖拽。

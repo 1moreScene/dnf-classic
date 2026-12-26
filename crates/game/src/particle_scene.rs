@@ -463,6 +463,8 @@ impl ParticleScene {
 pub(crate) struct MotionEmitter {
     pub source:Arc<GraphicSource>,
     pub point:[i32;3],
+    /// 以相机中心发射的纯图形 PTL 保留原始创建宽度，切换画幅时从原值换算。
+    screen_area: Option<i32>,
     pub scale:f32,
     pub start:i32,
     /// 原类按当前状态决定是否调用+5C，暂停期间保留原生成时钟。
@@ -473,7 +475,26 @@ pub(crate) struct MotionEmitter {
 impl MotionEmitter {
     /// 同一份 PTL 在不同原点使用独立发射时钟，共享不可变资源。
     pub(crate) fn new(source:&Arc<GraphicSource>,point:[i32;3],scale:f32,start:i32)->Self {
-        Self {source:source.clone(),point,scale,start,enabled:true,clock:None}
+        Self {source:source.clone(),point,screen_area:None,scale,start,enabled:true,clock:None}
+    }
+
+    /// 48F660、48F6C0 取粒子层的相机偏移。水平起点为画面中心，纵向保留调用方的原偏移。
+    pub(crate) fn screen_centered(source: &Arc<GraphicSource>, y: i32, start: i32) -> Self {
+        let mut stream = Self::new(source, [0, y, 0], 1., start);
+        stream.screen_area = Some(source.document.area[0]);
+        stream
+    }
+
+    /// 只改新一批的发射原点和随机范围，已生成的粒子沿用自身的世界运动块。
+    fn emission_point(&mut self, frame: EffectFrame) -> [i32; 3] {
+        use crate::world::{VIEW_WIDTH, WORLD_Y_OFFSET};
+        let Some(area) = self.screen_area else { return self.point };
+        let [x, y] = frame.layer_origin(&self.source.document).unwrap_or([0, WORLD_Y_OFFSET]);
+        let width = (area * frame.view_width + VIEW_WIDTH / 2) / VIEW_WIDTH;
+        if self.source.document.area[0] != width {
+            Arc::make_mut(&mut self.source).parameters().area[0] = width;
+        }
+        [frame.view_width / 2 - x, self.point[1] + WORLD_Y_OFFSET - y, self.point[2]]
     }
 
     /// 456910 重置当前发射器，再经 450D40 重新定位。已交给场景的粒子保留各自的寿命。
@@ -686,6 +707,35 @@ impl ParticleScene {
         Ok(())
     }
 
+    /// 610710 → 5EF130 的 CNParticleFactory 只在首次更新时按 [int data] 第三项展开。
+    /// 621C13..621C89 用地砖总宽除以原创建宽度的整数商调整密度，并将横坐标置于地图中心。
+    pub fn emit_map_object(
+        &mut self,
+        a: &Archive,
+        path: &str,
+        mut position: [i32; 3],
+        index: u32,
+        data: &[i32],
+        map_width: i32,
+    ) -> Result<()> {
+        if !matches!(index, 1..=9 | 13..=21 | 51 | 52) || data.get(2) != Some(&1) {
+            return self.emit_map(a, path, position);
+        }
+        let mut source = GraphicSource::load(a, path)?;
+        let doc = Arc::make_mut(&mut source).parameters();
+        ensure!(doc.area[0] > 0 && map_width > 0, "invalid CNParticleFactory width");
+        let copies = map_width / doc.area[0];
+        if let Some(freq) = &mut doc.frequency && *freq != -1. {
+            *freq *= copies as f32;
+        }
+        doc.max_count = doc.max_count.wrapping_mul(copies);
+        doc.area[0] = map_width;
+        position[0] = map_width / 2;
+        // 621CA9..621CCC 经 +28 覆盖三轴，MAP 的高度不能再次累加 PTL 的 creation pos。
+        self.emit_at_position(&source, position, true, 0);
+        Ok(())
+    }
+
     /// 520160 在指定时刻开始已装入的有限发射器，发射完成后保留仍在运动的实例。
     pub(crate) fn emit_graphics(
         &mut self,
@@ -715,9 +765,10 @@ impl ParticleScene {
             if obj.motion_emitters.is_empty() {continue;}
             for stream in &mut obj.motion_emitters {
                 if !stream.enabled {continue;}
+                let point = stream.emission_point(self.frame());
                 let clock=stream.clock.get_or_insert_with(||self.emitter(stream.start));
                 let first=self.particles.len();
-                self.emit_directed(&stream.source,clock,stream.point,obj.motion.right,now,None)?;
+                self.emit_directed(&stream.source,clock,point,obj.motion.right,now,None)?;
                 for particle in &mut self.particles[first..] {
                     particle.scale*=stream.scale;
                 }

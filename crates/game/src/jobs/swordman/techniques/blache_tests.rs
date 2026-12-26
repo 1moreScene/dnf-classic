@@ -19,7 +19,11 @@ fn soulbringer_blache_camera() {
         let mut world = ObjectWorld::default();
         let mut camera = CameraShake::default();
         world.shake_in_view([20, 40, 0], [7, 250]);
-        camera.consume_world(&mut world, 100, |_| point);
+        let in_view = |source| {
+            assert_eq!(source, [20, 40, 0]);
+            (0..640).contains(&point[0]) && (0..480).contains(&point[1])
+        };
+        camera.consume_world(&mut world, 100, in_view);
         let moved = (100..350).step_by(10).any(|now| {
             camera.advance(now);
             camera.offset != [0, 0]
@@ -31,7 +35,7 @@ fn soulbringer_blache_camera() {
         world
             .outputs
             .push((1, [0; 3], false, crate::action::Command::Shake([0, 0])));
-        camera.consume_world(&mut world, 400, |_| point);
+        camera.consume_world(&mut world, 400, in_view);
         for now in (400..650).step_by(10) {
             camera.advance(now);
             assert_eq!(camera.offset, [0, 0]);
@@ -191,7 +195,7 @@ fn soulbringer_blache_recovery() -> Result<()> {
             camera.consume_world(&mut p.objects, now, |source| {
                 projected += 1;
                 assert_eq!(source, center);
-                [320, 240]
+                true
             });
         }
         if let Some(at) = sent.filter(|&at| now > at) {

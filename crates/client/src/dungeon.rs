@@ -1,5 +1,9 @@
 //! 首房与队友。地图使用公共 MAP 场景，角色继续使用选角时安装的职业执行器。
 mod apc;
+#[cfg(all(test, feature = "probe"))]
+mod area_cutscene_test;
+#[cfg(test)]
+mod room_audit;
 #[cfg(any(test,feature="probe"))]
 mod benchmark_room;
 #[cfg(feature="probe")]
@@ -47,6 +51,8 @@ mod skill_cutscene;
 mod meteor_test;
 #[cfg(test)]
 mod skill_render_test;
+#[cfg(test)]
+mod wide_effects_test;
 #[cfg(test)]
 mod render_benchmark;
 mod objects;
@@ -136,6 +142,7 @@ pub(crate) struct DungeonScene {
     #[cfg(test)]
     device_events: std::collections::BTreeSet<(u16,u16)>,
     devices: BindingInputContext,
+    pub(crate) touch_input: crate::touch_pad::Input,
 }
 
 /// 494CA9 传入关闭状态，622650 读取每项模式与变化值，6223F0 将通道 TIL 合入通行表。
@@ -271,6 +278,7 @@ impl MapScene {
         assets.mount("minimap-resources.json")?;
         assets.mount("dungeon-minimap-resources.json")?;
         assets.mount("dungeon-maps-resources.json")?;
+        assets.mount("dungeon-room-edges-resources.json")?;
         // MAP 的静态物件与怪物动作共用图集，建场景早于 RoomCombat 装载。
         assets.mount("dungeon-monster-objects-resources.json")?;
         assets.mount("dungeon-entry-resources.json")?;
@@ -337,6 +345,9 @@ impl MapScene {
             objects,
             Some(room.collision.clone()),
         )?;
+        if crate::town::mobile::active() {
+            scene.enable_mobile_view(assets)?;
+        }
         scene.room_position = Some(room.start.position);
         room.shadow_type = scene.shadow_type;
         room.collision
@@ -557,6 +568,7 @@ impl DungeonScene {
             #[cfg(test)]
             device_events: Default::default(),
             devices: BindingInputContext::default(),
+            touch_input: Default::default(),
         })
     }
 
@@ -575,7 +587,7 @@ impl DungeonScene {
             .as_ref()
             .context("missing dungeon cutscene image")?;
         scene.begin_modal();
-        crate::layout::image(scene, assets, "dungeon-cutscene", path, *frame, [0, 0])?;
+        crate::layout::area_cutscene(scene, assets, "dungeon-cutscene", path, *frame)?;
         Ok(())
     }
 
@@ -786,6 +798,10 @@ impl DungeonScene {
 
     /// 失焦清除按下和上一帧快照，重新聚焦不补发攻击。
     pub fn focus(&mut self, focused: bool) {
+        if !focused {
+            self.touch_input=Default::default();
+            self.devices.secondary=None;
+        }
         self.devices.primary.focus(focused);
     }
 
@@ -895,11 +911,13 @@ impl DungeonScene {
         );
         let pickup = self.combat.before_input(&mut actor.runtime, self.world.collision_map(), now)?;
         let input = input && !self.choosing_loot();
+        self.touch_input.bind(&mut self.devices,&actor.skill_environment.bindings);
         let held =
             actor
                 .skill_environment
                 .bindings
                 .sample(&mut self.devices, &mut actor.runtime, input);
+        actor.runtime.set_stick(self.touch_input.stick.filter(|_|input && !held.is_empty()));
         // 74E802 使用本帧可命中的敌对角色，不把观察席、擂台替补和保护中的角色传给索敌。
         if let Some(p) = &self.pvp {
             actor.set_aim_targets(self.others.iter().filter_map(|member| {
@@ -1069,14 +1087,14 @@ impl DungeonScene {
         actor.objects.publish_removals(&mut self.outgoing)?;
         self.view.advance_career(actor, now)?;
         actor.advance_particles(&assets.pvf)?;
-        let project = |p| self.world.screen_position(p, Layer::Normal);
-        self.shake.consume_world(&mut actor.objects, now, project);
+        let in_view = |p| self.world.in_view(p);
+        self.shake.consume_world(&mut actor.objects, now, in_view);
         for member in &mut self.others {
-            self.shake.consume_world(&mut member.active.player.objects, now, project);
+            self.shake.consume_world(&mut member.active.player.objects, now, in_view);
         }
         for a in &mut self.combat.battle.apcs {
             if !a.acknowledged && !a.unsummoning() {
-                self.shake.consume_world(&mut a.player.objects, now, project);
+                self.shake.consume_world(&mut a.player.objects, now, in_view);
             }
         }
         if let Some(traps) = &mut self.world.traps {
@@ -1331,7 +1349,15 @@ impl DungeonScene {
         for batch in &mut scene.hit_draws {
             batch.offset = [dx, dy];
         }
+        // 同一批地图粒子的首张走普通控件，其余按提交顺序绘制，二者共用相机偏移。
+        for particle in &mut scene.map_particles {
+            particle.position[0] += dx;
+            particle.position[1] += dy;
+        }
         for state in &mut scene.states {
+            if state.screen_placement.is_some() {
+                continue;
+            }
             state.position[0] = state.position[0].wrapping_add(dx);
             state.position[1] = state.position[1].wrapping_add(dy);
         }
@@ -1339,7 +1365,20 @@ impl DungeonScene {
             .filter(|(_, end)| actor.runtime.resources.now_ms.wrapping_sub(*end) < 0)
             .map(|(change, _)| change);
         self.status_hud.draw(&mut scene, assets, &self.world, &actor.runtime, changes)?;
+        // 两次失明投影附着于地面与角色，随地图震动。固定屏幕层和状态栏不受影响。
+        if let Some(masks) = &mut scene.blind {
+            for mask in masks {
+                mask.origin[0] += dx;
+                mask.origin[1] += dy;
+            }
+        }
         self.draw_personal_cast(&mut scene,assets,active)?;
+        #[cfg(not(any(target_os="android",target_os="ios")))]
+        {
+            // 只在迷宫有去向的下门附近改变桌面底栏的合成，不修改房间与相机。
+            scene.hud_layout.near_exit = self.entry.room().is_some_and(|room|
+                self.pvp.is_none() && crate::canvas::hud::HudLayout::approaching(&room.gates, [x, y]));
+        }
         scene.audio.listener = x;
         Ok(scene)
     }

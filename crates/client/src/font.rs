@@ -3,6 +3,8 @@ mod border;
 mod outline_cache;
 #[cfg(not(windows))]
 mod system_dialog;
+#[cfg(any(target_os = "android", target_os = "ios"))]
+mod mobile;
 use crate::canvas::Canvas;
 use anyhow::{Context, Result, ensure};
 use dnf_pvf::ui::TextStyle;
@@ -35,7 +37,21 @@ impl Glyph {
         Some(self.sprites[usize::from(outline)].get_or_init(|| {
             let width = image.placement.width as usize + if outline { 2 } else { 0 };
             let height = image.placement.height as usize + if outline { 2 } else { 0 };
-            let pixels = if outline {
+            let pixels = if outline && cfg!(any(target_os = "android", target_os = "ios")) {
+                // 移动端将抗锯齿正文覆盖在原黑边上，保留细笔画的灰阶覆盖率。
+                let mut pixels: Vec<_> = self.outline.as_ref().expect("glyph outline cached")
+                    .iter().map(|&word| [0, 0, 0, ((word >> 12) * 17) as u8]).collect();
+                for (i, &a) in image.data.iter().enumerate() {
+                    let x = i % (width - 2) + 1;
+                    let y = i / (width - 2) + 1;
+                    if a != 0 {
+                        let opacity = u32::from(a) + (255 - u32::from(a)) * 204 / 255;
+                        let value = ((u32::from(a) * 255 + opacity / 2) / opacity) as u8;
+                        pixels[y * width + x] = [value, value, value, opacity as u8];
+                    }
+                }
+                pixels
+            } else if outline {
                 self.outline
                     .as_ref()
                     .expect("glyph outline cached")
@@ -122,6 +138,8 @@ pub(crate) struct DialogFonts {
 
 pub struct Font {
     faces: Arc<[FontFaceSource]>,
+    #[cfg(any(test, target_os = "android", target_os = "ios"))]
+    physical: Option<(f32, Box<Font>)>,
     monochrome: bool,
     cache: BTreeMap<char, Glyph>,
     scale: ScaleContext,
@@ -346,7 +364,19 @@ impl DialogFonts {
 impl Font {
     /// 从已校验的字体配置构建共用行框，主字体决定基线，缺字按已声明字体顺序查找。
     pub fn new(source: FontSource) -> Result<Self> {
-        Self::with_faces(source.faces.into(), source.monochrome)
+        let font = Self::with_faces(source.faces.into(), source.monochrome)?;
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        let font = {
+            // 系统回退字库的最大行距可能超过原界面控件，沿用标题行框并以主字体居中。
+            let mut font = font;
+            let face = &font.faces[0];
+            let metrics = FontRef::from_index(&face.raw, face.index).context("invalid UI font face")?
+                .metrics(&[]).scale(face.pixel_size);
+            font.height = system_dialog::TITLE_HEIGHT;
+            font.baseline = ((font.height as f32 + metrics.ascent - metrics.descent) / 2.).round() as i32;
+            font
+        };
+        Ok(font)
     }
 
     /// 同一字体正文可复用于多个字号，每个字号独立维护渲染状态。
@@ -390,6 +420,8 @@ impl Font {
         }
         Ok(Self {
             faces,
+            #[cfg(any(test, target_os = "android", target_os = "ios"))]
+            physical: None,
             monochrome,
             cache: BTreeMap::new(),
             scale: ScaleContext::new(),
@@ -497,6 +529,10 @@ impl Font {
                     .advance_width(id)
                     .round() as i32
             };
+            // 移动端系统字体的标点、中文、数字使用本字面的字距，编辑框与绘制复用同一度量。
+            let advance = if cfg!(any(target_os = "android", target_os = "ios")) {
+                font.glyph_metrics(&[]).scale(pixel_size).advance_width(id).round() as i32
+            } else { advance };
             let outline = image.as_ref().map(cached_outline);
             self.cache.insert(
                 ch,
@@ -572,6 +608,42 @@ impl Font {
         Ok(lines)
     }
 
+    /// 系统字面直接按屏幕像素字号光栅化。排版仍用逻辑字距，保持换行、光标和按钮命中不变。
+    #[cfg(any(test, target_os = "android", target_os = "ios"))]
+    fn physical_line(&mut self, canvas:&mut Canvas, text:&str, [x,y]:[i32;2],
+        style:TextStyle, scale:f32) -> Result<()> {
+        if self.physical.as_ref().is_none_or(|(s,_)|*s!=scale) {
+            let mut faces=self.faces.to_vec();
+            for face in &mut faces {face.pixel_size=(face.pixel_size*scale).min(128.);}
+            self.physical=Some((scale,Box::new(Self::with_faces(faces.into(),false)?)));
+        }
+        let baseline=y+self.baseline;
+        let border=i32::from(style.outline);
+        for bold in 0..if style.bold {2} else {1} {
+            let mut pen=x+bold;
+            for ch in text.chars().filter(|c| !matches!(c,'\r'|'\n')) {
+                let g=self.glyph(ch)?;
+                let advance=g.advance;
+                let command=canvas.command_count();
+                if let Some(image)=&g.image {
+                    let sprite=g.sprite(style.outline).expect("字形已生成");
+                    canvas.sprite_styled(sprite,[pen-border,baseline-image.placement.top-border],
+                        crate::canvas::SpriteStyle{rgba:style.rgba,..Default::default()});
+                    if canvas.command_count()>command {
+                        let hd=self.physical.as_mut().unwrap().1.glyph(ch)?;
+                        if let Some(img)=&hd.image {
+                            let offset=[img.placement.left-border,-img.placement.top-border];
+                            canvas.text_glyph(command,hd.sprite(style.outline).expect("字形已生成"),
+                                [pen,baseline],offset,style.rgba);
+                        }
+                    }
+                }
+                pen+=advance;
+            }
+        }
+        Ok(())
+    }
+
     /// 每个缓存像素只合成一次，RGBA 同时调制正文与描边；加粗仍在 x+1 重复整行。
     fn line(
         &mut self,
@@ -581,7 +653,12 @@ impl Font {
         y: i32,
         style: TextStyle,
     ) -> Result<()> {
+        #[cfg(any(test, target_os = "android", target_os = "ios"))]
+        if let Some(scale) = canvas.text_scale() {
+            return self.physical_line(canvas,text,[x,y],style,scale);
+        }
         if style.outline
+            && !cfg!(any(target_os = "android", target_os = "ios"))
             && style.rgba[3] == 255
             && self.cached_outline_line(canvas, text, x, y, style)?
         {

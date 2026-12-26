@@ -55,6 +55,61 @@ pub struct AxisMovement {
     pub velocity: f32,
     pub acceleration: i32,
 }
+
+/// 双圈摇杆只描述本地输入。原键盘方向、物理倍率和网络状态仍分别由各自入口处理。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StickDirection {
+    index: u8,
+    pub running: bool,
+}
+
+impl StickDirection {
+    /// 从屏幕正右开始顺时针分成 32 档，越过最后一档回到正右。
+    pub fn new(index: u8, running: bool) -> Self {
+        Self {
+            index: index % 32,
+            running,
+        }
+    }
+
+    /// 用整数档位判定轴符号，避免正上、正下因浮点余弦残差误转身。
+    pub fn directions(self) -> [MovementDirection; 2] {
+        use MovementDirection::*;
+        [
+            match self.index {
+                8 | 24 => Stopped,
+                9..=23 => Left,
+                _ => Right,
+            },
+            match self.index {
+                0 | 16 => Stopped,
+                1..=15 => Down,
+                _ => Up,
+            },
+        ]
+    }
+
+    /// 以两轴直向速度和斜向速度为边界，求摇杆射线与最近一段的交点。
+    /// 这是移动端插值，直接归一化乘 X 速度会使 Y 超速，分别缩放则会扭曲输入角度。
+    pub(crate) fn velocity(self, straight: [f32; 2], diagonal: [f32; 2]) -> [f32; 2] {
+        let [x, y] = straight;
+        let [dx, dy] = diagonal;
+        if self.index.is_multiple_of(8) {
+            return straight;
+        }
+        let (s, c) = (f32::from(self.index) * std::f32::consts::FRAC_PI_8 * 0.5).sin_cos();
+        let (u, v) = (c.abs(), s.abs());
+        let limit = if v * dx.abs() <= u * dy.abs() {
+            (x * dy).abs() / (u * dy.abs() + v * (x.abs() - dx.abs()))
+        } else {
+            (y * dx).abs() / (v * dx.abs() + u * (y.abs() - dy.abs()))
+        };
+        if !limit.is_finite() || limit <= 0. {
+            return [0.; 2];
+        }
+        [(u * limit).copysign(x), (v * limit).copysign(y)]
+    }
+}
 impl MovementAxisParameters {
     /// 原 4C8C80：斜向使用另一组基础速度；属性率等于 1000 时跳过乘法，保留原舍入顺序。
     pub fn resolve(

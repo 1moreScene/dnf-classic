@@ -4,6 +4,7 @@ mod opening;
 mod channel;
 mod config;
 mod key_repeat;
+mod touch;
 mod deletion;
 mod party;
 mod premium;
@@ -244,6 +245,7 @@ pub struct Snapshot {
 }
 
 pub struct CharacterFlow {
+    pad: crate::touch_pad::Pad,
     pub state: Snapshot,
     channels: channel::Selection,
     network: Option<Network>,
@@ -835,6 +837,12 @@ impl CharacterFlow {
     /// 游戏设置在编辑期间预览，键位只在确认之后替换。两条保存命令不等待应答。
     fn sync_options(&mut self, assets: &mut Assets, scene: &mut Scene) -> Result<()> {
         use dnf_protocol::options::{SAVE_GAME_OPTION_1, SAVE_GAME_OPTION_2};
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        if let Some(percent) = self.game_ui.options.hud_scale.take_change()
+            && let Err(error) = CNRDConfigFile::for_window(&assets.root).save_hud_percent(percent)
+        {
+            eprintln!("DNF.cfg: {error:#}");
+        }
         if let Some(editor) = &mut self.game_ui.options.repeat_editor
             && std::mem::take(&mut editor.saving)
         {
@@ -1009,6 +1017,7 @@ impl CharacterFlow {
             party: Default::default(),
             pvp: Default::default(),
             repeat_keys: Default::default(),
+            pad: Default::default(),
             pvp_channel: None,
             pvp_origin: None,
             town_assets_mounted: false,
@@ -1037,6 +1046,13 @@ impl CharacterFlow {
             assets,
         )
     }
+    /// 离线验收与城镇共用的右侧控件，无需登录账号。
+    #[cfg(test)]
+    pub(crate) fn test_mobile_title(&self, scene: &mut Scene, assets: &mut Assets, font: &mut Font) -> Result<()> {
+        self.location_title(scene, assets, font)?;
+        self.game_ui.build_claim_button(scene, assets, font)
+    }
+
     /// 添加原生滚动条组合，页面仅消费其数值变化。
     fn scroll(
         scene: &mut Scene,
@@ -1075,7 +1091,7 @@ impl CharacterFlow {
     }
     /// 按官方两行四列排列空槽和角色，滚动条显示剩余的两行槽位。
     fn selection(&self, scene: &mut Scene, assets: &mut Assets, font: &mut Font) -> Result<()> {
-        layout::image(
+        layout::page_background(
             scene,
             assets,
             "selection-background",
@@ -1282,7 +1298,7 @@ impl CharacterFlow {
         scene.path = "character/create".into();
         let job = i32::from(self.state.creation_job);
         let description = &self.descriptions[usize::from(self.state.creation_job)];
-        layout::image(
+        layout::page_background(
             scene,
             assets,
             "creation-background",
@@ -1563,12 +1579,17 @@ impl CharacterFlow {
                     .and_then(|index| self.state.characters.get(index))
                     .context("selected town character missing")?;
                 let status = self.active.as_ref().map(|active| active.status());
+                // 房间目录和等待室的面板在稍后构建，状态区要先留出相同的横向空间。
+                if scene.right_offset() > 0 && self.worldmap.is_none() && !self.game_ui.options.hidden {
+                    scene.hud_right_reserve = self.pvp.panel_width();
+                }
+                let mut extra_bar_height = 0;
                 if self.worldmap.is_none()
                     && !self.game_ui.options.hidden
                     && let Some(local) = &status
                 {
                     if let Some(battle) = self.dungeon.as_ref().filter(|_| self.pvp.in_battle()) {
-                        battle.draw_pvp_bars(
+                        extra_bar_height = battle.draw_pvp_bars(
                             &mut scene,
                             assets,
                             font,
@@ -1593,6 +1614,7 @@ impl CharacterFlow {
                         )?;
                     }
                 }
+                self.game_ui.chatting.place_below_bars(extra_bar_height);
                 if self.worldmap.is_none() && !self.game_ui.options.hidden {
                     if !self.pvp.in_battle() && !self.pvp.waiting() {
                         self.location_title(&mut scene, assets, font)?;
@@ -1603,7 +1625,8 @@ impl CharacterFlow {
                     if !self.pvp.in_battle() && let Some(room) = &self.dungeon {
                         room.draw_monster_hp(&mut scene, assets, font)?;
                         if let Some(active) = &self.active {
-                            room.draw_score(&mut scene, assets, active.player.runtime.resources.now_ms)?;
+                            room.draw_score_with_pad(&mut scene, assets, font,
+                                active.player.runtime.resources.now_ms, self.pad.enabled)?;
                         }
                     }
                 }
@@ -2970,7 +2993,7 @@ impl CharacterFlow {
             .zip(self.active.as_ref())
             .map(|(d, a)| d.inspect(a));
         Ok(
-            serde_json::json!({"flow":self.state,"comic":self.comic,"party":self.party,"invitation":self.party.invitation(),"screen_fade":scene.screen_fade,"dungeon":dungeon,"town":self.town,"worldmap":self.worldmap,"active_character":active,"game_ui":ui,"control_names":scene.document().controls.iter().map(|c|c.name.clone()).collect::<Vec<_>>(),"ui":scene.render(assets,font,canvas)?,"audio":scene.audio}),
+            serde_json::json!({"flow":self.state,"touch_pad":self.pad.inspect(),"comic":self.comic,"party":self.party,"invitation":self.party.invitation(),"screen_fade":scene.screen_fade,"dungeon":dungeon,"town":self.town,"worldmap":self.worldmap,"active_character":active,"game_ui":ui,"control_names":scene.document().controls.iter().map(|c|c.name.clone()).collect::<Vec<_>>(),"ui":scene.render(assets,font,canvas)?,"audio":scene.audio}),
         )
     }
     /// 自动化只等待真实网络资料达到指定数值，不通过测试事件修改活动角色。
@@ -3427,6 +3450,11 @@ impl CharacterFlow {
 }
 
 impl Controller for CharacterFlow {
+    /// 移动平台与离屏触摸回放使用相同的触点所有权。
+    fn game_touch(&mut self, scene: &mut Scene, font: &mut Font, mouse_free: bool,
+        id: u64, phase: winit::event::TouchPhase, point: Option<[i32; 2]>) -> Result<bool> {
+        self.pad.dispatch(scene, font, mouse_free, id, phase, point)
+    }
     /// 商城覆盖城镇期间隐藏帧率和网络延迟，退出后沿用之前的采样。
     fn show_metrics(&self) -> bool {
         !self.game_ui.cash_open()
@@ -3601,6 +3629,7 @@ impl Controller for CharacterFlow {
     /// 失焦立即解除当前方向快照，恢复后等待实际键盘按下。
     fn window_focus(&mut self, focused: bool) {
         if !focused {
+            self.pad.layout(None);
             self.repeat_keys.clear();
             self.game_ui.inventory.shift = [false; 2];
             self.game_ui.clear_item_keys();
@@ -3964,8 +3993,20 @@ impl Controller for CharacterFlow {
         }
         Ok(false)
     }
-    /// 合并服务端响应与当前帧输入，然后重建发生变化的页面。
+    /// 页面重建不会丢掉仍在按住的触点，场景或模态切换则立即撤销。
     fn update(&mut self, scene: &mut Scene, assets: &mut Assets, font: &mut Font) -> Result<bool> {
+        let close = self.update_page(scene, assets, font)?;
+        if self.pad.enabled {
+            self.sync_touch_layout(scene);
+            scene.touch_pad = self.pad.overlay()?;
+        }
+        Ok(close)
+    }
+}
+
+impl CharacterFlow {
+    /// 合并服务端响应与当前帧输入，然后重建发生变化的页面。
+    fn update_page(&mut self, scene: &mut Scene, assets: &mut Assets, font: &mut Font) -> Result<bool> {
         self.advance_repeat_keys(scene, font)?;
         if let Some((group, name)) = self.game_ui.navigation.shortcut.take()
             && matches!(self.state.page, Page::Town | Page::Dungeon)
@@ -4587,6 +4628,15 @@ impl Controller for CharacterFlow {
                         self.town_assets_mounted = true;
                     }
                     self.game_ui.options.install(assets)?;
+                    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                    {
+                        self.game_ui.options.hud_scale = CNRDConfigFile::for_window(&assets.root)
+                            .load_hud_scale()
+                            .unwrap_or_else(|error| {
+                                eprintln!("DNF.cfg: {error:#}");
+                                Default::default()
+                            });
+                    }
                     assets.show_rank = !self.game_ui.options.level_label;
                     let mut town =
                         crate::town::TownScene::load(assets, selection.town, selection.actor_id)?;
@@ -4861,6 +4911,9 @@ impl Controller for CharacterFlow {
         {
             self.send(Request::Quest(req))?;
         }
+        if self.pad.enabled {
+            self.sample_touch(scene);
+        }
         // 4A8B75 的 +194 在城镇走虚拟角色 4B6FF0，战斗状态帧仅由房间更新驱动。
         if self.state.page == Page::Dungeon
             && let (Some(dungeon), Some(active)) = (&mut self.dungeon, &mut self.active)
@@ -4991,6 +5044,7 @@ impl Controller for CharacterFlow {
         self.finish_pvp_transition(assets, scene)?;
         // 必须在采样指令前安装新地图。入房已经累加旧图时间，不能再把旧图 elapsed_ms 加一次。
         if self.dirty && self.pvp.waiting() && let Some(town) = &mut self.town {
+            let panel_width = self.pvp.panel_width();
             let (room, normalized) = self.pvp.waiting_members()?;
             let local = self.state.selected.and_then(|i| self.state.characters.get(i))
                 .context("missing PVP selection")?;
@@ -4998,6 +5052,7 @@ impl Controller for CharacterFlow {
             self.active.as_mut().context("missing waiting character")?.install_pvp(
                 &assets.pvf, local, data.local_details().context("missing waiting details")?, data.stats_outdated)?;
             town.prepare_pvp(assets, room, local, &self.party.characters)?;
+            town.reserve_waiting_panel(assets, panel_width)?;
             let age = if scene.path == town.map_path { scene.elapsed_ms } else { 0 };
             town.prepare_waiting(assets, room, local, &self.game_ui.data, self.session_elapsed.wrapping_add(age) as i32, normalized)?;
         }
@@ -5309,6 +5364,7 @@ pub fn run_cli(args: &[String]) -> Result<()> {
     let mut events = None;
     let mut inspect = false;
     let mut smoke = false;
+    let mut touch_pad = cfg!(any(target_os = "android", target_os = "ios"));
     let mut at = 0;
     while at < args.len() {
         match args[at].as_str() {
@@ -5322,6 +5378,7 @@ pub fn run_cli(args: &[String]) -> Result<()> {
             "--offline" => offline = true,
             "--inspect" => inspect = true,
             "--window-smoke" => smoke = true,
+            "--touch-pad" => touch_pad = true,
             "--assets" | "--server" | "--account" | "--password-env" | "--character-page"
             | "--screenshot" | "--events" => {
                 let value = args.get(at + 1).context("missing character option value")?;
@@ -5367,11 +5424,23 @@ pub fn run_cli(args: &[String]) -> Result<()> {
     }
     let mut assets = Assets::open(&root)?;
     let mut font = Font::new(assets.font()?)?;
-    let mut canvas = Canvas::new(640, 480)?;
+    // 桌面窗口默认 16∶9。脚本仍可按旧的 640 坐标回放，显式宽屏检查使用相同窗口布局。
+    let wide = touch_pad
+        || (events.is_none() && !inspect)
+        || std::env::var_os("DNF_WIDE_DESKTOP").is_some();
+    let mut canvas = if wide {
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        crate::town::mobile::configure_desktop();
+        Canvas::mobile()?
+    } else {
+        Canvas::new(640,480)?
+    };
     let target = (!offline)
         .then(|| dnf_protocol::tls::ChannelTarget::load(&root, server))
         .transpose()?;
     let mut flow = CharacterFlow::new(&mut assets, &mut font, target)?;
+    flow.pad.enabled = touch_pad;
+    let mut touch_mouse = None;
     if !offline && !account.is_empty() {
         if let Ok(password) = std::env::var(password_env) {
             flow.network = Some(Network::start(
@@ -5413,6 +5482,10 @@ pub fn run_cli(args: &[String]) -> Result<()> {
                 .as_str()
                 .context("character event type missing")?
             {
+                "touch" => {
+                    ensure!(touch_pad, "touch replay requires --touch-pad");
+                    touch::replay(&mut flow, &mut touch_mouse, &mut scene, &mut font, &command)?;
+                }
                 "tick" => advance(&mut scene, &mut assets,
                     command["milliseconds"].as_u64().context("event milliseconds missing")?),
                 #[cfg(all(feature = "probe", not(feature = "packaged")))]
@@ -5687,6 +5760,7 @@ pub fn run_cli(args: &[String]) -> Result<()> {
                 "window_focus" => {
                     let focused = command["value"].as_bool().context("focus value missing")?;
                     flow.window_focus(focused);
+                    if !focused { touch_mouse = None; }
                     scene.window_focus(focused);
                 }
                 "checkpoint" => {

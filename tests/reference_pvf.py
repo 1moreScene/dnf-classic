@@ -14,6 +14,13 @@ from pathlib import Path
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
 DEFAULT_KEY = "0" * 32
+CITRIS_SHA256 = "5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230"
+WIDE_SHA256 = "a3c310fac8d741d1dea7a06ef6a33c356efc51901b0a4bb40ed2c7767ec54697"
+
+
+def scene_revisions(source=CITRIS_SHA256):
+    """只供未改资源的回归检查。宽屏归档在 patch_scenes 中逐项核对过差异范围。"""
+    return {source, WIDE_SHA256} if source == CITRIS_SHA256 else {source}
 
 
 # 计算指定边界的向上对齐长度。

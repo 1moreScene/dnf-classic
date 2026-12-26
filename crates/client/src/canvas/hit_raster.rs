@@ -110,13 +110,20 @@ impl HitRaster {
         {
             return None;
         }
-        let (x, columns) = axis(sprite.trim[0], anchor[0], sprite.width, style.scale[0], 640)?;
+        // 缓存上限按当前逻辑画幅取值。超过预算的帧仍由普通贴图路径裁剪。
+        let (x, columns) = axis(
+            sprite.trim[0],
+            anchor[0],
+            sprite.width,
+            style.scale[0],
+            crate::town::mobile::width() as usize,
+        )?;
         let (y, lines) = axis(
             sprite.trim[1],
             anchor[1],
             sprite.height,
             style.scale[1],
-            480,
+            crate::town::mobile::HEIGHT as usize,
         )?;
         let width = columns.len();
         let count = width * lines.len();
@@ -573,6 +580,30 @@ fn elemental_hit_raster_matches_sprite() -> anyhow::Result<()> {
                     assert!(actual.pixels == direct.pixels, "{style:?} {clip:?}");
                 }
             }
+        }
+    }
+    // 同一张放大到 836 列的命中图，原画幅走回退，宽屏命中缓存。两侧裁剪和镜像须逐像素一致。
+    use crate::town::mobile;
+    let style = SpriteStyle { effect: 2, scale: [44., 1.], ..Default::default() };
+    mobile::configure(640, 480);
+    assert!(HitRaster::prepare(&sprite, anchor, style).is_none());
+    for width in [854, 1067] {
+        mobile::configure(width, 480);
+        let stamp = Arc::new(HitRaster::prepare(&sprite, anchor, style).unwrap());
+        let mut actual = Canvas::mobile()?;
+        let mut direct = Canvas::new(width as usize, 480)?;
+        for mirror in [false, true] {
+            let mut raw = style;
+            if mirror { raw.scale[0] *= -1.; }
+            actual.begin_frame();
+            actual.clear(0x5786bd);
+            direct.clear(0x5786bd);
+            for x in [0, 640] {
+                actual.hit_raster(&stamp, [x, 140], mirror);
+                direct.sprite_anchored(&sprite, [x + mobile::inset(), 140], anchor, raw);
+            }
+            actual.finish_frame();
+            assert!(actual.pixels == direct.pixels, "命中图 {width} {mirror}");
         }
     }
     Ok(())

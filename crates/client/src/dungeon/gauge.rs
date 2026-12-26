@@ -225,6 +225,7 @@ impl MonsterGauge {
         font: &mut Font,
         apc: Option<&crate::actor_view::ActorView>,
     ) -> Result<()> {
+        let first = scene.states.len();
         let f = Frame::for_type(self.kind);
         let [bx, by, bg] = f.back;
         let right = f.x + self.total.min(WIDTH);
@@ -299,6 +300,7 @@ impl MonsterGauge {
                 rgba: [255; 4],
             },
         )?;
+        scene.align_left_from(first);
         Ok(())
     }
 }
@@ -534,6 +536,29 @@ mod tests {
                 let path = Path::new(&output).join(format!("gauge-{}.png", g.kind));
                 if !path.exists() {
                     canvas.save(&path)?;
+                }
+            }
+            // 对比整组控件，包含头像、描边文字、分类图标、拖尾和多层计数。
+            for (w,h) in [(2560,1456),(2400,1080)] {
+                use crate::town::mobile;
+                mobile::configure(w,h);
+                let mut wide=Scene::from_document("monster_hp", Document {
+                    encoding:"utf-8-bom",controls:vec![],
+                }, &mut assets)?;
+                wide.mobile_wide=true;
+                g.draw(&mut wide,&mut assets,&mut font,None)?;
+                let first=scene.find("monster_hp_back")?.index();
+                assert_eq!(wide.states.len(), scene.states.len()-first);
+                for (a,b) in wide.states.iter().zip(&scene.states[first..]) {
+                    assert_eq!([a.position[0]+mobile::inset(),a.position[1]],b.position);
+                }
+                let mut c=crate::canvas::Canvas::mobile()?;
+                c.begin_frame();
+                wide.render_frame(&mut assets,&mut font,&mut c)?;
+                c.finish_frame();
+                assert_ne!(c.pixels[57*c.width+50],c.pixels[0]);
+                if let Some(folder)=std::env::var_os("DNF_WIDE_CASES") {
+                    c.save(&Path::new(&folder).join(format!("hp-{}-{w}.png",g.kind)))?;
                 }
             }
             assert!(g.advance(m.hp, 200));

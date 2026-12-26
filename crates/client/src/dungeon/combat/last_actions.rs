@@ -442,6 +442,11 @@ fn last_actions_pixels() -> Result<()> {
 fn last_actions_map_delivery() -> Result<()> {
     use crate::dungeon::equipment::tests::{party_room, transfer};
     use dnf_protocol::peer::{DESTROY_OBJECT, DO_BEHAVIOR, SUMMON_MONSTER};
+    // 投石车退场也会通知同房间的栅栏。保持正式场景的存活怪物快照，避免空表误报全灭。
+    let monsters = |scene: &DungeonScene| {
+        scene.combat.battle.monsters.iter().filter_map(|m| m.object_candidate())
+            .collect::<std::sync::Arc<[_]>>()
+    };
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
     let mut assets = Assets::open(&root)?;
     let (mut host, mut local) = party_room(&mut assets, 9, 0)?;
@@ -453,7 +458,7 @@ fn last_actions_map_delivery() -> Result<()> {
         scene.world = actual.world;
         scene
             .world
-            .advance_traps(&assets.pvf, 0, std::sync::Arc::from([]), remote, None)?;
+            .advance_traps(&assets.pvf, 0, monsters(scene), remote, None)?;
         scene.outgoing.clear();
     }
     let before = host.combat.battle.monsters.len();
@@ -475,7 +480,7 @@ fn last_actions_map_delivery() -> Result<()> {
     let mut delayed = vec![];
     for now in [10, 110] {
         host.world
-            .advance_traps(&assets.pvf, now, std::sync::Arc::from([]), false, None)?;
+            .advance_traps(&assets.pvf, now, monsters(&host), false, None)?;
         host.collect_objects(&mut local)?;
         host.apply_object_actions(&mut local, &assets.pvf, now)?;
         host.combat
@@ -497,7 +502,7 @@ fn last_actions_map_delivery() -> Result<()> {
     }
     for now in [110, 210, 500] {
         peer.world
-            .advance_traps(&assets.pvf, now, std::sync::Arc::from([]), true, None)?;
+            .advance_traps(&assets.pvf, now, monsters(&peer), true, None)?;
         for msg in &delayed {
             assert!(!peer.receive(9, msg.clone(), &mut other, &assets.pvf)?);
         }
@@ -1189,7 +1194,7 @@ fn screaming_cave_swarm_profile() -> Result<()> {
         let simulated = Instant::now();
         let mut scene = d.scene(&mut assets, &mut font, &a)?;
         d.draw_monster_hp(&mut scene, &mut assets, &mut font)?;
-        d.draw_score(&mut scene, &mut assets, now)?;
+        d.draw_score(&mut scene, &mut assets, &font, now)?;
         ui.build_with_dungeon(
             &mut scene, &mut assets, &mut font, &d.view.character,
             Some(&a.status()), Some(&d), |_, _, _| Ok(()),

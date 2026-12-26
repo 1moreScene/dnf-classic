@@ -4,6 +4,7 @@ import os
 import re
 import subprocess
 import unittest
+from reference_pvf import scene_revisions
 
 from test_monster_slot_evidence import ROOT, Archive, Constructors, dispatch, registry
 from test_sky_dragon import scene
@@ -16,8 +17,7 @@ class RebirthZealot(unittest.TestCase):
         """同一套脚本按类别下标解释。保留两个派生类共用重新读取的基础能力文件。"""
         exe = Constructors()
         path = ROOT / "dnf-client/Script.pvf"
-        self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(),
-                         "5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230")
+        self.assertIn(hashlib.sha256(path.read_bytes()).hexdigest(), scene_revisions())
         self.assertEqual(hashlib.sha256((ROOT / "raw-exe/DNF.exe").read_bytes()).hexdigest(),
                          "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a")
         pvf = Archive.open(path)

@@ -167,7 +167,7 @@ fn bursts() -> Result<Vec<Value>> {
             score,
             local_owner: local,
             origins: Some([[0, 120]; 4]),
-            room_start: false,
+            ..Default::default()
         };
         let mut clock = Emitter::scene(0, 0);
         let n = clock

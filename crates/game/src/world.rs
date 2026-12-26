@@ -11,6 +11,10 @@ mod reachable;
 pub use reachable::WalkableArea;
 pub use passive::{ObjectPassList, PassType, PassiveObjectCollision};
 
+/// 原 4918C0 的画幅与 51BE50 的地面纵向偏移。屏幕特效和客户端投影共用同一基准。
+pub const VIEW_WIDTH: i32 = 640;
+pub const WORLD_Y_OFFSET: i32 = 120;
+
 /// 原碰撞对象虚函数所提供的整数坐标、地面足迹和通行属性。
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 pub struct CollisionFootprint {

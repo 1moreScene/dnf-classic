@@ -1,0 +1,434 @@
+{
+  "map/ricuceiling": {
+    "left": [
+      {
+        "boundary": [
+          "tile/emptytile.til",
+          "tile/rc06_1.til",
+          "tile/rc01.til",
+          "tile/rc04_1.til",
+          "tile/rc08.til"
+        ],
+        "adjacent": [
+          "tile/emptytile.til",
+          "tile/rc06.til",
+          "tile/rc01.til",
+          "tile/rc03.til",
+          "tile/rc10.til"
+        ]
+      }
+    ],
+    "bottom": [
+      {
+        "boundary": [
+          "tile/rc03_1.til",
+          "tile/rc03.til",
+          "tile/rc03_1.til",
+          "tile/rc03_1.til",
+          "tile/rc03_1.til"
+        ],
+        "adjacent": [
+          "tile/rc16.til",
+          "tile/rc16.til",
+          "tile/rc16.til",
+          "tile/rc16.til",
+          "tile/rc16.til"
+        ]
+      },
+      {
+        "boundary": [
+          "tile/rc03_1.til",
+          "tile/rc03.til",
+          "tile/rc03.til",
+          "tile/rc03.til",
+          "tile/rc03.til"
+        ],
+        "adjacent": [
+          "tile/rc16.til",
+          "tile/rc16.til",
+          "tile/rc16.til",
+          "tile/rc16.til",
+          "tile/rc16.til"
+        ]
+      },
+      {
+        "boundary": [
+          "tile/rc08.til",
+          "tile/rc03.til",
+          "tile/rc11-1.til",
+          "tile/rc16.til"
+        ],
+        "adjacent": [
+          "tile/rc17_flip.til",
+          "tile/rc16.til",
+          "tile/rc16_flip.til",
+          "tile/rc16.til"
+        ]
+      },
+      {
+        "boundary": [
+          "tile/rc10.til",
+          "tile/rc17_flip.til",
+          "tile/rc10.til",
+          "tile/rc08.til",
+          "tile/rc03_flip.til"
+        ],
+        "adjacent": [
+          "tile/rc10.til",
+          "tile/rc17_flip.til",
+          "tile/rc10.til",
+          "tile/rc17_flip.til",
+          "tile/rc16_flip.til"
+        ]
+      },
+      {
+        "boundary": [
+          "tile/rc10.til",
+          "tile/rc08.til",
+          "tile/rc03.til",
+          "tile/rc03.til",
+          "tile/rc11-1.til"
+        ],
+        "adjacent": [
+          "tile/rc10.til",
+          "tile/rc17_flip.til",
+          "tile/rc16.til",
+          "tile/rc16.til",
+          "tile/rc16_flip.til"
+        ]
+      },
+      {
+        "boundary": [
+          "tile/rc03_1.til",
+          "tile/rc03.til",
+          "tile/rc03.til",
+          "tile/rc03_1.til",
+          "tile/rc03_1.til",
+          "tile/rc03_1.til"
+        ],
+        "adjacent": [
+          "tile/rc16.til",
+          "tile/rc16.til",
+          "tile/rc16.til",
+          "tile/rc16.til",
+          "tile/rc16.til",
+          "tile/rc16.til"
+        ]
+      }
+    ]
+  },
+  "map/scasalair": {
+    "left": [
+      {
+        "boundary": [
+          "tile/0emptytile.til",
+          "tile/1sl06.til",
+          "tile/1sl01.til",
+          "tile/1sl04.til",
+          "tile/1sl08.til",
+          "tile/1sl21.til"
+        ],
+        "adjacent": [
+          "tile/0emptytile.til",
+          "tile/1sl06.til",
+          "tile/1sl01.til",
+          "tile/1sl03.til",
+          "tile/1sl10.til",
+          "tile/1sl16.til"
+        ]
+      }
+    ],
+    "right": [
+      {
+        "boundary": [
+          "tile/0emptytile.til",
+          "tile/flip_1sl06.til",
+          "tile/flip_1sl01.til",
+          "tile/flip_1sl04.til",
+          "tile/flip_1sl08.til",
+          "tile/flip_1sl21.til"
+        ],
+        "adjacent": [
+          "tile/0emptytile.til",
+          "tile/flip_1sl06.til",
+          "tile/flip_1sl01.til",
+          "tile/flip_1sl03.til",
+          "tile/flip_1sl16.til",
+          "tile/flip_1sl16.til"
+        ]
+      }
+    ]
+  },
+  "map/palaceofload": {
+    "left": [
+      {
+        "boundary": [
+          "tile/pl_tile1.til",
+          "tile/pl_skycastleex1.til",
+          "tile/pl_skycastleex1.til",
+          "tile/pl_skycastleex4.til"
+        ],
+        "adjacent": [
+          "tile/pl_tile1.til",
+          "tile/pl_skycastleex1.til",
+          "tile/pl_skycastleex1.til",
+          "tile/pl_skycastleex7.til"
+        ]
+      }
+    ],
+    "right": [
+      {
+        "boundary": [
+          "tile/pl_tile1.til",
+          "tile/pl_skycastleex1.til",
+          "tile/pl_skycastleex1.til",
+          "tile/pl_skycastleex5.til"
+        ],
+        "adjacent": [
+          "tile/pl_tile1.til",
+          "tile/pl_skycastleex1.til",
+          "tile/pl_skycastleex1.til",
+          "tile/pl_skycastleex7.til"
+        ]
+      }
+    ]
+  },
+  "map/shadowmaze": {
+    "right": [
+      {
+        "boundary": [
+          "tile/2underdownb.til",
+          "tile/3exrightblankbig.til",
+          "tile/3extoprightblank2.til"
+        ],
+        "adjacent": [
+          "tile/2underdownb.til",
+          "tile/3exbottomblankmid.til",
+          "tile/3exup1.til"
+        ]
+      }
+    ]
+  },
+  "map/charnakridge": {
+    "left": [
+      {
+        "boundary": [
+          "tile/emptytile.til",
+          "tile/sp28.til",
+          "tile/sp01.til",
+          "tile/sp04.til",
+          "tile/sp08.til",
+          "tile/sp21.til"
+        ],
+        "adjacent": [
+          "tile/emptytile.til",
+          "tile/sp27.til",
+          "tile/sp01.til",
+          "tile/sp03.til",
+          "tile/sp16.til",
+          "tile/sp16.til"
+        ]
+      }
+    ],
+    "right": [
+      {
+        "boundary": [
+          "tile/emptytile.til",
+          "tile/sp22.til",
+          "tile/sp01.til",
+          "tile/sp29.til",
+          "tile/sp03.til",
+          "tile/sp16.til"
+        ],
+        "adjacent": [
+          "tile/emptytile.til",
+          "tile/sp23.til",
+          "tile/sp01.til",
+          "tile/sp30.til",
+          "tile/sp03.til",
+          "tile/sp16.til"
+        ]
+      }
+    ],
+    "bottom": [
+      {
+        "boundary": [
+          "tile/sp03.til",
+          "tile/sp03.til",
+          "tile/sp03.til",
+          "tile/sp03.til",
+          "tile/sp11-1.til"
+        ],
+        "adjacent": [
+          "tile/sp16.til",
+          "tile/sp16.til",
+          "tile/sp16.til",
+          "tile/sp16.til",
+          "tile/sp16.til"
+        ]
+      }
+    ]
+  },
+  "map/groznyinside": {
+    "right": [
+      {
+        "boundary": [
+          "tile/cartel6.til"
+        ],
+        "adjacent": [
+          "tile/cartel1.til"
+        ]
+      },
+      {
+        "boundary": [
+          "tile/cartel1.til"
+        ],
+        "adjacent": [
+          "tile/cartel1.til"
+        ]
+      }
+    ],
+    "left": [
+      {
+        "boundary": [
+          "tile/cartel1.til"
+        ],
+        "adjacent": [
+          "tile/cartel1.til"
+        ]
+      }
+    ]
+  },
+  "map/coldboy": {
+    "bottom": [
+      {
+        "boundary": [
+          "tile/sp03.til",
+          "tile/sp03_1.til",
+          "tile/sp03.til",
+          "tile/sp03_1.til",
+          "tile/sp03.til",
+          "tile/sp03.til",
+          "tile/sp03_1.til"
+        ],
+        "adjacent": [
+          "tile/sp16.til",
+          "tile/sp16.til",
+          "tile/sp16.til",
+          "tile/sp16.til",
+          "tile/sp16.til",
+          "tile/sp16.til",
+          "tile/sp16.til"
+        ]
+      },
+      {
+        "boundary": [
+          "tile/sp03_1.til",
+          "tile/sp03.til",
+          "tile/sp03.til",
+          "tile/sp03_1.til",
+          "tile/sp03.til",
+          "tile/sp03_1.til"
+        ],
+        "adjacent": [
+          "tile/sp16.til",
+          "tile/sp16.til",
+          "tile/sp16.til",
+          "tile/sp16.til",
+          "tile/sp16.til",
+          "tile/sp16.til"
+        ]
+      }
+    ]
+  },
+  "map/bwanga": {
+    "bottom": [
+      {
+        "boundary": [
+          "tile/tile02.til",
+          "tile/tile23.til",
+          "tile/tile23.til",
+          "tile/tile02.til",
+          "tile/tile23.til"
+        ],
+        "adjacent": [
+          "tile/tile15.til",
+          "tile/tile15.til",
+          "tile/tile15.til",
+          "tile/tile15.til",
+          "tile/tile15.til"
+        ]
+      }
+    ]
+  },
+  "map/groznyoutside": {
+    "right": [
+      {
+        "boundary": ["tile/groznywide.til", "tile/groznyex.til"],
+        "adjacent": ["tile/groznywide.til", "tile/groznyex.til"]
+      }
+    ]
+  },
+  "map/odesa2": {
+    "left": [
+      {
+        "boundary": ["tile/odesastopwall.til", "tile/odesaex.til", "tile/odesaex.til"],
+        "adjacent": ["tile/odesawide.til", "tile/odesaex.til", "tile/odesaex.til"]
+      }
+    ]
+  },
+  "map/grim": {
+    "left": [
+      {
+        "boundary": [
+          "tile/grim_tile6.til"
+        ],
+        "adjacent": [
+          "tile/grim_tile5.til"
+        ]
+      },
+      {
+        "boundary": [
+          "tile/forestunderoverf.til"
+        ],
+        "adjacent": [
+          "tile/forestunderf.til"
+        ]
+      },
+      {
+        "boundary": [
+          "tile/forestunder.til"
+        ],
+        "adjacent": [
+          "tile/forestunder.til"
+        ]
+      }
+    ],
+    "right": [
+      {
+        "boundary": [
+          "tile/grim_tile3.til"
+        ],
+        "adjacent": [
+          "tile/grim_tile5.til"
+        ]
+      },
+      {
+        "boundary": [
+          "tile/forestoverunderf.til"
+        ],
+        "adjacent": [
+          "tile/forestunderf.til"
+        ]
+      },
+      {
+        "boundary": [
+          "tile/forestoverunder.til"
+        ],
+        "adjacent": [
+          "tile/forestunder.til"
+        ]
+      }
+    ]
+  }
+}

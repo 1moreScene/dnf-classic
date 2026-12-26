@@ -21,7 +21,7 @@ impl CharacterFlow {
         if name.ends_with(":dismiss")
             && scene
                 .pointer
-                .is_some_and(|p| crate::input::contains(menu.rect(), p))
+                .is_some_and(|p| crate::input::contains(menu.screen_rect(scene), p))
         {
             return Ok(());
         }

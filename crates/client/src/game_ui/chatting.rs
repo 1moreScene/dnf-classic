@@ -1,5 +1,7 @@
 //! CNRDChatting 的输入、收发、分页、筛选与左上角显示。
 mod input;
+#[cfg(all(test, not(any(target_os = "android", target_os = "ios"))))]
+mod tests;
 use crate::{
     assets::Assets,
     font::Font,
@@ -329,7 +331,11 @@ impl CNRDChatting {
         in_party: bool,
     ) -> Result<bool> {
         self.now_ms = now_ms;
-        self.dungeon = dungeon;
+        let scene_changed = self.dungeon != dungeon;
+        if scene_changed {
+            self.dungeon = dungeon;
+            self.place_below_bars(0);
+        }
         let enabled = in_party || dungeon;
         let mut changed = self.party_enabled != enabled;
         if changed && !enabled {
@@ -339,20 +345,32 @@ impl CNRDChatting {
         }
         self.party_enabled = enabled;
         changed |= self.flush(font)?;
-        Ok(changed)
+        Ok(changed || scene_changed)
+    }
+
+    /// 副本预留怪物血条，决斗场只为实际排出的第二排血条让位，不改变发言频道或消息时效。
+    pub(crate) fn place_below_bars(&mut self, extra_height: i32) {
+        self.top = if self.dungeon { 85 } else { 53 + extra_height };
+    }
+
+    /// 原版悬停区以画幅左缘为零点。仅手动判定时换算，公共控件直接使用移动后的坐标。
+    fn local_pointer(scene: &Scene) -> Option<[i32; 2]> {
+        let [x, y] = scene.pointer?;
+        Some([x - scene.screen_view().left, y])
     }
 
     /// A67DF0 的悬停区只覆盖左侧和标签带，A682C0 另保留两级菜单的命中范围。
     pub(crate) fn pointer(&mut self, scene: &Scene, enabled: bool) -> bool {
-        let top = if self.dungeon { 85 } else { 53 };
+        let top = self.top;
         let offset = top - 53;
+        let pointer = Self::local_pointer(scene);
         let held = scene
             .drag
             .is_some_and(|(id, _, _)| scene.document().controls[id].name == "chat:scroll");
         let visible = enabled
             && scene.window_focused
             && (held
-                || scene.pointer.is_some_and(|p| {
+                || pointer.is_some_and(|p| {
                     if scene.pointer_over_window() {
                         return false;
                     }
@@ -366,12 +384,11 @@ impl CNRDChatting {
                                 || self.system_menu && contains([x + 56, top + 79, 106, 256], p)
                         })
                 }));
-        let hover_row = self.filter_tab.zip(scene.pointer).and_then(|(tab, p)| {
+        let hover_row = self.filter_tab.zip(pointer).and_then(|(tab, p)| {
             (0..=SYSTEM).find(|&row| contains(Self::row_rect(tab, top, row), p))
         });
-        let changed = visible != self.visible || self.top != top || hover_row != self.hover_row;
+        let changed = visible != self.visible || hover_row != self.hover_row;
         self.hover_row = hover_row;
-        self.top = top;
         self.visible = visible;
         if !visible {
             self.close_filter();
@@ -607,6 +624,7 @@ impl CNRDChatting {
         assets: &mut Assets,
         font: &mut Font,
     ) -> Result<()> {
+        let first = scene.states.len();
         if self.visible {
             self.panel(scene, assets)?;
         }
@@ -628,6 +646,8 @@ impl CNRDChatting {
         if let Some(tab) = self.filter_tab {
             self.menu(scene, assets, tab)?;
         }
+        // 正文与筛选、滚动条一起靠左，独立的发言栏仍然以底栏中点为准。
+        scene.align_left_from(first);
         self.input.build(scene, assets, font, self.party_enabled)
     }
 
@@ -635,6 +655,7 @@ impl CNRDChatting {
     pub(crate) fn build_entry_notices(
         &self, scene: &mut Scene, assets: &mut Assets, font: &mut Font, notices: &[String],
     ) -> Result<()> {
+        let first = scene.states.len();
         let mut i = 0;
         for text in notices {
             for row in layout::lines(font, text, WIDTH)? {
@@ -642,6 +663,7 @@ impl CNRDChatting {
                 i += 1;
             }
         }
+        scene.align_left_from(first);
         Ok(())
     }
 

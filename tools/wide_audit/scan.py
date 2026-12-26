@@ -1,4 +1,4 @@
-"""枚举本地 PVF 的全部地图，并行运行隔离的 Rust 探针。"""
+﻿"""枚举本地 PVF 的全部地图，并行运行隔离的 Rust 探针。"""
 import collections
 import hashlib
 import json
@@ -49,12 +49,12 @@ def inventory():
                  else '其他入口起点' if i in starts['maps'] else '其余登记' if i is not None else '未登记')
         data = archive.read(path).decode('cp949', 'replace').lower().replace('\\', '/')
         blocks = {}
-        for key in ['tile', 'background animation', 'animation']:
+        for key in ['tile', 'extended tile', 'background animation', 'animation']:
             entries = ''.join(re.findall(r'\['+key+r'\](.*?)\[/'+key+r'\]', data, re.S))
             blocks[key] = [posixpath.normpath(posixpath.join(posixpath.dirname(path), name))
                            for name in re.findall(r'\x60([^\x60]+\.(?:ani|til))\x60', entries)]
         items[path] = dict(uid=f'{num:04}', id=i, scope=scope, dungeons=sorted(owners[i]),
-                           tiles=blocks['tile'], bg=blocks['background animation'],
+                           tiles=blocks['tile'], extended=blocks['extended tile'], bg=blocks['background animation'],
                            ani=sorted(set(blocks['animation'])))
     return items
 
@@ -68,7 +68,8 @@ def run(out, jobs, source=False):
     (out / 'inventory.json').write_text(json.dumps(items, ensure_ascii=False), encoding='utf8')
     (out / 'pvf.sha256').write_text(hashlib.file_digest(PVF.open('rb'), 'sha256').hexdigest())
     packs = out / 'packs.txt'
-    packs.write_text('\n'.join((*DUNGEON_IMAGES, 'dungeon-pvp', 'dungeon-pvp-objects', 'town-agit')), encoding='utf8')
+    packs.write_text('\n'.join((*DUNGEON_IMAGES, 'dungeon-entry', 'dungeon-cityhall', 'dungeon-bloodhell',
+                                    'dungeon-finale', 'dungeon-minimap', 'dungeon-pvp', 'dungeon-pvp-objects', 'town-agit')), encoding='utf8')
     extra = [load_sources()["client"] / "ImagePacks2"] if source else []
     workers = []
     for n in range(jobs):
@@ -86,4 +87,3 @@ def run(out, jobs, source=False):
 
 if __name__ == '__main__':
     run(Path(sys.argv[1]).resolve(), int(sys.argv[2]), "--source" in sys.argv)
-

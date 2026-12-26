@@ -13,7 +13,7 @@ import unittest
 import zlib
 from pathlib import Path
 from reference_npk import ROOT, read_index, filename_key, parse_img, decode_pixels
-from reference_pvf import Archive as PvfArchive, fixture
+from reference_pvf import Archive as PvfArchive, fixture, scene_revisions
 from test_ui import record
 
 sys.path.insert(0, str(ROOT / "tools"))
@@ -124,7 +124,7 @@ class UiRuntimeTests(unittest.TestCase):
         """逐包比对来源正文、名称与不解释区域，全部 1176 帧独立解压一致。"""
         source = load_sources()["client"]
         digest = hashlib.sha256((BUNDLE / "Script.pvf").read_bytes()).hexdigest()
-        self.assertEqual(digest, self.manifest["pvf_sha256"])
+        self.assertIn(digest, scene_revisions(self.manifest["pvf_sha256"]))
         self.assertFalse((BUNDLE / "pvf").exists())
         self.assertFalse(any(BUNDLE.rglob("*.ui")))
         frames, images = 0, 0

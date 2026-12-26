@@ -411,7 +411,7 @@ impl Scene {
             if s.owner < self.modal_start
                 || !state.alive
                 || !state.visible
-                || !crate::input::contains(rect, p)
+                || !crate::input::contains(self.hud_rect(s.owner, rect), p)
                 || !self.window_allows_hover(s.owner, p)
             {
                 return None;
@@ -460,7 +460,11 @@ impl Scene {
             w.current = Some((hit.clone(), viewer.clone(), report));
         }
         let (_, _, report) = w.current.as_mut().context("missing item description")?;
-        report.anchor(hit.position, self.pointer.context("missing pointer")?);
+        // 高亮在底栏内绘制，保留图标原坐标。说明窗在底栏合成后才投影锚点。
+        report.anchor(
+            self.slot_help_anchor(hit.after, hit.position),
+            self.pointer.context("missing pointer")?,
+        );
         let clip = canvas.clip(None);
         let result = report.draw(assets, font, canvas);
         canvas.clip(clip);

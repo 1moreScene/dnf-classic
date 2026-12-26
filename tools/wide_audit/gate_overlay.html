@@ -1,0 +1,53 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>副本门位与通行边界</title>
+<style>body{font:16px system-ui;background:#151a25;color:#e5ecfa;margin:4vh auto;padding:0 2vw;max-width:1140px}select,input,button{margin:6px;padding:6px 9px;font:inherit;background:#222c3d;color:inherit;border:1px solid #455a79;border-radius:5px}input[type=search]{width:135px}svg{display:block;width:100%;background:#000;margin:20px auto}p{line-height:1.9}label{white-space:nowrap}b{font-weight:500}</style>
+<h2>副本门位与通行边界</h2>
+<input type="search" placeholder="地图编号" id="filter"><select id="room"></select><select id="door"></select>
+<select id="width"><option>1067</option><option>854</option><option>844</option><option>640</option></select>
+<label><input id="closed" type="checkbox">关门</label><label><input type="checkbox" id="overlay" checked>显示标记</label>
+<p><select id="mask"><option value="initial">初始可达</option><option value="terrain">移除物件后</option></select> 绿色为 40 × 10 足迹的脚底中心可达范围，黄色为触发区，蓝点为回程采样。</p>
+<svg id="view"></svg><p id="legend"></p>
+<p>虚线为旧门位，白色实线为当前门位。三版世界坐标统一投影到新版机位。地图画面没有叠加快捷栏。部分机关或可破坏物在初始状态会切断通路。</p>
+<script>
+const rows=/*DATA*/;
+const el=id=>document.getElementById(id), room=el('room'), door=el('door');
+// 先按编号精确匹配，再列出其他前缀相同的记录。
+function filterMaps(){
+ const q=el('filter').value.trim();
+ room.replaceChildren();
+ rows.forEach((m,i)=>{if(m.id.startsWith(q)) room.add(new Option(m.key,i))});
+ const exact=rows.findIndex(m=>m.id===q);
+ if(exact>=0)room.value=exact;
+ selectMap();
+}
+// 逐个列出当前组合中有去向的出口。
+function selectMap(){
+ door.replaceChildren();
+ const m=rows[room.value];
+ if(m)m.gates.forEach((g,i)=>door.add(new Option(g.direction+'门 '+g.obj,i,false,g.direction==='下')));
+ paint();
+}
+// 显示真实目标机位。标记只存在于图册中。
+function paint(){
+ const view=el('view'),legend=el('legend'),m=rows[room.value],w=el('width').value;
+ view.replaceChildren();legend.replaceChildren();if(!m)return;
+ const g=m.gates[door.value],[file,dx,dy]=g.views[w],[x,y,a,b]=g.zone;
+ const img=el('closed').checked?file.replace('.png','_c.png'):file;
+ view.setAttribute('viewBox','0 0 '+w+' 480');
+ view.innerHTML='<image width="'+w+'" height="480" href="'+img+'"/>';
+ if(!el('overlay').checked)return;
+ const r=m[el('mask').value].map(([l,t,i,j])=>'M'+l+' '+t+'h'+i+'v'+j+'h-'+i+'Z').join('');
+ let tags='<path d="'+r+'" fill="#36f7a2" fill-opacity=".22"/><rect stroke="#ffdf58" stroke-width="2" fill="none" x="'+x+'" y="'+y+'" width="'+a+'" height="'+b+'"/>';
+ for(const [name,color,key]of [['原档','#ff889d','source'],['上版','#ffb353','before'],['当前','#ffffff','at']]){
+  const [u,v]=g[key],vertical='左右'.includes(g.direction);
+  const path=vertical?'M'+u+' '+(v-b/2)+'v'+b:'M'+(u-a/2)+' '+v+'h'+a;
+  tags+='<path d="'+path+'" stroke="'+color+'" stroke-width="3" stroke-dasharray="'+(key==='at'?'none':'6 4')+'"/>';
+  legend.innerHTML+='<b style="color:'+color+'">'+name+' ('+u+', '+v+')</b>　　 ';
+ }
+ for(const [u,v]of g.points)tags+='<circle cx="'+u+'" cy="'+v+'" r="3" fill="#38baff" stroke="#082044"/>';
+ view.innerHTML+='<g transform="translate('+dx+' '+dy+')">'+tags+'</g>';
+}
+el('filter').oninput=filterMaps;room.onchange=selectMap;
+for(const id of ['door','closed','width','mask','overlay'])el(id).onchange=paint;
+el('width').onchange=()=>{el('closed').disabled=el('width').value!=='1067';if(el('closed').disabled)el('closed').checked=false;paint()};
+el('filter').value=location.hash.slice(1);filterMaps();
+</script></html>

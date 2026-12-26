@@ -9,10 +9,19 @@ use confirmation::Confirmation;
 const IMG: &str = "interface/pvp.img";
 const COMMUNITY: &str = "interface/community.img";
 const ROW: &str = "interface/pvp/newpvproomlist.img";
+// A307B0 的目录原点与 A98156 的等待室原点。右缘在原 640 画布处裁切。
+const LIST_X: i32 = 366;
+const WAIT_X: i32 = 369;
 const PAGE: usize = 12;
 const PASSWORD: &str = "interface/inputroompassword/inputroompassword.img";
 const PRESET_START: i32 = 516;
 const PRESET_COUNT: usize = 16;
+
+/// 宽屏右侧面板以快捷栏底图上沿为界，跟随桌面预览比例。移动端沿用原尺寸。
+fn panel_bottom(scene: &Scene) -> i32 {
+    let top = crate::game_ui::CNRDBaseInterface::BACKGROUND_TOP;
+    scene.hud_point(scene.hud_layout.first, [0, top])[1]
+}
 
 /// CF8B10 初始化的标题表。协议值零才附带自定义字符串。
 pub(super) fn room_title(room: &PvpRoomInfo, assets: &Assets) -> Result<String> {
@@ -205,6 +214,18 @@ impl Lobby {
     /// 频道内未开战时显示列表或房间面板，只有本人入座后才切换场景。
     pub(super) fn showing_panel(&self) -> bool {
         self.rules.is_some() && self.entry.is_none()
+    }
+    /// 与 draw_pvp 共用房间快照，确认窗与建房框保留底下的常驻面板。
+    pub(super) fn panel_width(&self) -> i32 {
+        if !self.showing_panel() || self.result.is_some() {
+            return 0;
+        }
+        let left = if self.form.is_none() && self.current().is_some() {
+            WAIT_X
+        } else {
+            LIST_X
+        };
+        crate::town::VIEW_WIDTH - left
     }
     /// 56C510 只有当前房间指针非空时切换到场景 4。
     pub(super) fn waiting(&self) -> bool {
@@ -653,6 +674,17 @@ impl CharacterFlow {
                 {
                     // A2EC20 相对打开时的光标放置窗口。CF8B10、A2EC92 抽取十六个预设标题之一。
                     let [x, y] = scene.pointer.unwrap_or([320, 240]);
+                    let view = scene.screen_view();
+                    // popup_frame 在 17×6 的正文外还绘制左右各 12 的标题、上方 25 的
+                    // 标题边和下方 11 的底边。宽屏最右侧打开时也要完整保留关闭按钮。
+                    let position = if scene.right_offset() == 0 {
+                        [(x - 102).clamp(0, 640 - 204), (y - 39).clamp(0, 480 - 78)]
+                    } else {
+                        [
+                            (x - 102).clamp(view.left + 12, view.left + view.width - 204 - 12),
+                            (y - 39).clamp(25, panel_bottom(scene) - 78 - 11),
+                        ]
+                    };
                     let presets = (0..PRESET_COUNT)
                         .map(|i| Ok(assets.strings.getStr(PRESET_START + i as i32)?.to_owned()))
                         .collect::<Result<Vec<_>>>()?;
@@ -660,7 +692,7 @@ impl CharacterFlow {
                     self.pvp.form = Some(Form {
                         title,
                         presets,
-                        position: [(x - 102).clamp(0, 640 - 204), (y - 39).clamp(0, 480 - 78)],
+                        position,
                         ..Default::default()
                     });
                     self.pvp.focus_form = true;
@@ -1218,10 +1250,23 @@ impl CharacterFlow {
         assets: &mut Assets,
         font: &mut Font,
     ) -> Result<()> {
-        let first = layout::image(scene, assets, "pvp-header", ROW, 0, [366, 26])?;
-        let body = layout::image(scene, assets, "pvp-list", ROW, 1, [366, 64])?;
-        scene.set_image_tiling(body, [274, 315])?;
-        layout::image(scene, assets, "pvp-footer", ROW, 2, [366, 379])?;
+        let dx = scene.right_offset();
+        // 宽屏标题与频道条并排。保留十二个房间和原按钮，用中段可平铺区域吸收底栏高度变化。
+        let top = if dx == 0 { 26 } else { 0 };
+        let footer = assets.sprite(ROW, 2)?.canvas[1];
+        let end = if dx == 0 { 379 + footer } else { panel_bottom(scene).min(379 - 26 + footer) };
+        let body_top = top + 38;
+        let body_height = end - footer - body_top;
+        let shift = end - footer - 379;
+        let first = layout::image(scene, assets, "pvp-header", ROW, 0, [LIST_X, top])?;
+        let body = layout::image(scene, assets, "pvp-list", ROW, 1, [LIST_X, body_top])?;
+        scene.set_image_tiling(body, [274, body_height])?;
+        // 目录第 2 帧右下按原 MP 球挖空。宽屏时直接延续第 1 帧相同的半透明底色和左边框，
+        // 不在缺口上叠第二份透明色，按钮仍按原本的四态图独立绘制。
+        let tail = layout::image(scene, assets, "pvp-footer", ROW, if dx == 0 { 2 } else { 1 }, [LIST_X, end - footer])?;
+        if dx != 0 {
+            scene.set_image_tiling(tail, [274, footer])?;
+        }
         let title = assets.strings.getStr(25028)?.to_owned();
         layout::text(
             scene,
@@ -1229,7 +1274,7 @@ impl CharacterFlow {
             font,
             "pvp-title",
             &title,
-            [437, 43, 180, 16],
+            [437, top + 17, 180, 16],
             [131, 197, 211, 255],
         )?;
         for (index, room) in self
@@ -1240,7 +1285,8 @@ impl CharacterFlow {
             .take(PAGE)
             .enumerate()
         {
-            let dy = 73 + index as i32 * 24;
+            // 原中段 315 像素扣除前后 27 像素，余下的 288 像素平分为十二行。
+            let dy = body_top + 9 + index as i32 * (body_height - 27) / PAGE as i32;
             let id = room.state.room;
             let waiting = room.state.state == 1;
             button(
@@ -1312,30 +1358,32 @@ impl CharacterFlow {
                 [198, 198, 198, 255],
             )?;
         }
-        button(scene, assets, "prev", layout::COMMON, 34, [463, 365], true)?;
-        button(scene, assets, "next", layout::COMMON, 38, [524, 365], true)?;
+        button(scene, assets, "prev", layout::COMMON, 34, [463, 365 + shift], true)?;
+        button(scene, assets, "next", layout::COMMON, 38, [524, 365 + shift], true)?;
         crate::dialog::centered(
             scene,
             assets,
             font,
             "pvp-page",
             &(self.pvp.page + 1).to_string(),
-            [477, 363, 47, 16],
+            [477, 363 + shift, 47, 16],
         )?;
-        for (name, key, pos) in [
+        for (name, key, [x, y]) in [
             ("quick", 21150, [444, 385]),
             ("create", 21151, [501, 385]),
             ("practice", 21152, [444, 410]),
             ("close", 21153, [501, 411]),
         ] {
             let id =
-                layout::numbered_button(scene, assets, font, &format!("pvp:{name}"), key, pos, 12)?;
+                layout::numbered_button(scene, assets, font, &format!("pvp:{name}"), key, [x, y + shift], 12)?;
             if name == "practice" {
                 scene.set_disabled(id, true)?;
             }
         }
         // A2FA91..A2FAAC 的本体为 280×400。页脚图会超出本体，按钮按自己的区域命中。
-        scene.register_fixed_panel(first, self.pvp.page as u64, [366, 26, 280, 400])
+        scene.align_right_from(first.index());
+        let rect = if dx == 0 { [LIST_X, 26, 280, 400] } else { [LIST_X + dx, top, 274, end - top] };
+        scene.register_fixed_panel(first, self.pvp.page as u64, rect)
     }
     /// A98156、A981B6 与 A9A2E7 共用固定房间底图、八席行距和模式槽。
     fn draw_waiting_room(
@@ -1348,7 +1396,28 @@ impl CharacterFlow {
         rules: &Rules,
     ) -> Result<()> {
         let host = room.state.host as usize == i;
-        let first = layout::image(scene, assets, "pvp-room", IMG, 0, [369, 0])?;
+        let dx = scene.right_offset();
+        let [width, height] = assets.sprite(IMG, 0)?.canvas;
+        // PVP.img[0] 的纸页到 350 行，底部操作框到 420 行，再往下是旧快捷栏的遮罩。
+        // 只缩纸页和预览底图。每个席位按行边界重新分配，保留文字、头像和按钮的原尺寸。
+        let bottom = if dx == 0 { 420 } else { panel_bottom(scene).min(420) };
+        let shift = bottom - 420;
+        let scale = (350 + shift) as f32 / 350.;
+        let row_y = |y: i32| (y * (350 + shift) + 175) / 350;
+        let first = layout::image(scene, assets, "pvp-room", IMG, 0, [WAIT_X, 0])?;
+        if dx != 0 {
+            scene.set_image_scale(first, [0; 2], [1., scale])?;
+            scene.set_image_clip(first, Some([0, 0, width, 350 + shift]))?;
+            // 第 0 帧退出与准备按钮之间的 42..74 列是不透明木纹，418、419 行保留了
+            // 下边框。先在原蓝球凹口后面续接同一高度的条带，再叠回按钮孔和边角。
+            for x in (196..crate::town::VIEW_WIDTH - WAIT_X).step_by(32) {
+                let fill = layout::image(scene, assets, &format!("pvp-room-strip-{x}"), IMG, 0,
+                    [WAIT_X + x - 42, shift])?;
+                scene.set_image_clip(fill, Some([42, 388, 32.min(crate::town::VIEW_WIDTH - WAIT_X - x), 32]))?;
+            }
+            let footer = layout::image(scene, assets, "pvp-room-footer", IMG, 0, [WAIT_X, shift])?;
+            scene.set_image_clip(footer, Some([0, 350, width, 420 - 350]))?;
+        }
         let (count, cap) = occupancy(room);
         let title = format!("{} ({count}/{cap})", room_title(room, assets)?);
         layout::text(
@@ -1357,25 +1426,29 @@ impl CharacterFlow {
             font,
             "pvp-room-title",
             &title,
-            [413, 28, 210, 16],
+            [413, row_y(36) - 8, 210, 16],
             [192, 232, 240, 255],
         )?;
         let map = rules
             .order
             .get(room.state.map as usize)
             .context("invalid PVP map index")?;
-        layout::image(
+        let preview = layout::image(
             scene,
             assets,
             "pvp-choice",
             IMG,
             rules.maps[map][0],
-            [388, 57],
+            [388, row_y(57)],
         )?;
+        if shift != 0 {
+            scene.set_image_scale(preview, [0; 2], [1., scale])?;
+        }
+        let change_map = [458, row_y(124) - 10];
         if host {
-            button(scene, assets, "map", IMG, 68, [458, 114], true)?;
+            button(scene, assets, "map", IMG, 68, change_map, true)?;
         } else {
-            layout::image(scene, assets, "pvp-map", IMG, 70, [458, 114])?;
+            layout::image(scene, assets, "pvp-map", IMG, 70, change_map)?;
         }
         // A973B0…A974FF 本人、同组优先，其余席位按原席号排列，包含空席和关闭席。
         let mine = room.seats.changes[i];
@@ -1391,7 +1464,8 @@ impl CharacterFlow {
         });
         for (row, s) in order.into_iter().enumerate() {
             let j = s.seat;
-            let y = 141 + row as i32 * 22;
+            let start = 141 + row as i32 * 22;
+            let y = row_y(start);
             // A976A0 按显示行命中，A9B77D 按实际席号操作。空位不绘制选队下拉框的暗态帧。
             if host && j != room.state.host && (s.actor != EMPTY || s.team == CLOSED || cap > 2) {
                 let action = if s.actor == EMPTY { "seat" } else { "kick" };
@@ -1403,7 +1477,7 @@ impl CharacterFlow {
                     )?,
                     assets,
                 )?;
-                scene.set_size(id, [230, 22])?;
+                scene.set_size(id, [230, row_y(start + 22) - y])?;
             }
             if s.actor == EMPTY {
                 if s.team == CLOSED {
@@ -1452,7 +1526,7 @@ impl CharacterFlow {
             };
             layout::image(scene, assets, &format!("pvp-status-{j}"), IMG, frame, pos)?;
         }
-        button(scene, assets, "invite", IMG, 46, [482, 321], true)?;
+        button(scene, assets, "invite", IMG, 46, [482, row_y(331) - 10], true)?;
         // 原版普通房间只显示中间三项，保留项目已有生存战入口在两侧。
         for (mode, (key, x, off, on, over, down)) in [
             ("solo", 427, 20, 21, 22, 23),
@@ -1464,7 +1538,7 @@ impl CharacterFlow {
         .into_iter()
         .enumerate()
         {
-            let pos = [x, 364];
+            let pos = [x, 364 + shift];
             let selected = mode == usize::from(room.state.mode);
             if host && !selected {
                 frame_button(scene, assets, key, IMG, [off, over, down, off], pos)?;
@@ -1479,9 +1553,9 @@ impl CharacterFlow {
                 )?;
             }
         }
-        button(scene, assets, "close", IMG, 1, [384, 389], true)?;
+        button(scene, assets, "close", IMG, 1, [384, 389 + shift], true)?;
         // A97BD7 使用和实际开局相同的检查，只有本人行显示换队箭头。
-        button(scene, assets, "sides", IMG, 4, [567, 142], true)?;
+        button(scene, assets, "sides", IMG, 4, [567, row_y(141) + 1], true)?;
         let waiting = host && room.check_start(&self.pvp.ready).is_err();
         let frames = if waiting || (!host && self.pvp.ready[i]) {
             [29, 30, 31, 28]
@@ -1491,33 +1565,37 @@ impl CharacterFlow {
             [32, 33, 34, 28]
         };
         if room.seats.changes[i].team <= 2 && !waiting {
-            frame_button(scene, assets, "ready", IMG, frames, [446, 387])?;
+            frame_button(scene, assets, "ready", IMG, frames, [446, 387 + shift])?;
         } else {
-            layout::image(scene, assets, "pvp-wait", IMG, 28, [446, 387])?;
+            layout::image(scene, assets, "pvp-wait", IMG, 28, [446, 387 + shift])?;
         }
-        let [width, height] = assets.sprite(IMG, 0)?.canvas;
+        scene.align_right_from(first.index());
         // 退房、换房或房主交接后，不能把上一席的按下沿交给新房间。
         let generation = (u64::from(room.state.room) << 32)
             | (u64::from(room.state.host) << 16)
             | u64::from(mine.actor);
-        scene.register_fixed_panel(first, generation, [369, 0, width, height])?;
+        let rect = if dx == 0 { [WAIT_X, 0, width, height] } else {
+            [WAIT_X + dx, 0, crate::town::VIEW_WIDTH - WAIT_X, bottom]
+        };
+        scene.register_fixed_panel(first, generation, rect)?;
         if self.pvp.team_menu {
             scene.begin_modal();
             let options = sides(room, mine.seat);
             let frame = if options.len() == 3 { 75 } else { 7 };
-            let bg = layout::image(scene, assets, "pvp-side-list", IMG, frame, [542, 155])?;
+            let menu = [542 + dx, row_y(141) + 14];
+            let bg = layout::image(scene, assets, "pvp-side-list", IMG, frame, menu)?;
             for (row, (side, frames)) in options.into_iter().enumerate() {
-                frame_button(scene, assets, &format!("side:{side}"), IMG, frames, [544, 157 + row as i32 * 13])?;
+                frame_button(scene, assets, &format!("side:{side}"), IMG, frames, [menu[0] + 2, menu[1] + 2 + row as i32 * 13])?;
             }
             let [w, h] = assets.sprite(IMG, frame)?.canvas;
-            scene.register_window(bg, u64::from(mine.actor), [542, 155, w, h], [0; 4], true)?;
+            scene.register_window(bg, u64::from(mine.actor), [menu[0], menu[1], w, h], [0; 4], true)?;
         }
         if let Some(window) = &self.pvp.invite {
             self.draw_pvp_invites(scene, assets, font, window)?;
         }
         if let Some(choice) = self.pvp.picker {
             scene.begin_modal();
-            layout::image(scene, assets, "pvp-map-window", IMG, 72, [382, 127])?;
+            let picker = layout::image(scene, assets, "pvp-map-window", IMG, 72, [382, 127])?;
             let page = choice / 4;
             for (index, map) in rules.order.iter().enumerate().skip(page * 4).take(4) {
                 let x = 389 + 116 * (index % 2) as i32;
@@ -1553,6 +1631,7 @@ impl CharacterFlow {
                 [494, 308, 28, 16],
                 [105, 255, 205, 255],
             )?;
+            scene.align_right_from(picker.index());
         }
         Ok(())
     }

@@ -32,6 +32,7 @@ pub mod replay;
 pub mod scene;
 pub mod strings;
 pub mod tabs;
+mod touch_pad;
 pub mod town;
 pub mod window;
 pub mod worldmap;

@@ -12,6 +12,7 @@ struct Positions {
 }
 
 impl Positions {
+    const FIRST_Y: i32 = 4;
     /// A52E68 观察者和擂台待战者固定红队在上，参战者自己所在队在上。
     fn new(room: &PvpRoomInfo, local: u16, observer: bool) -> Result<Self> {
         let first_group = if room.team_battle() {
@@ -34,12 +35,12 @@ impl Positions {
         let row = usize::from(self.first_group.is_some_and(|first| first != group));
         let index = self.used[row] + 4 * row as i32;
         self.used[row] += 1;
-        [4 + 160 * (index % 4), 4 + 35 * (index / 4)]
+        [4 + 160 * (index % 4), Self::FIRST_Y + 35 * (index / 4)]
     }
 }
 
 impl DungeonScene {
-    /// 读取本局战斗角色的数值，保留擂台替补和死亡席。房间列表的提前更新不能改变当前对局的条位。
+    /// 读取本局战斗角色的数值，保留擂台替补和死亡席。返回实际排开的额外行高供聊天栏避让。
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn draw_pvp_bars(
         &self,
@@ -50,13 +51,14 @@ impl DungeonScene {
         characters: &BTreeMap<u16, Character>,
         record: Option<&PvpRecord>,
         now: u64,
-    ) -> Result<()> {
+    ) -> Result<i32> {
         let room = self.pvp_room().context("missing PVP battle roster")?;
         let observer = self.pvp_bar_observer(local.actor_id);
         let focus = self.pvp_camera_target().map(|target| target.actor_id);
         let mut positions = Positions::new(room, local.actor_id, observer)?;
         let next = self.pvp_next_seats();
         let mut defaults = [None; 2];
+        let mut extra_height = 0;
         for &s in &room.seats.changes {
             if s.actor == EMPTY || s.observer() {
                 continue;
@@ -76,6 +78,7 @@ impl DungeonScene {
             };
             let group = s.group().context("invalid PVP group")?;
             let [x, y] = positions.take(group);
+            extra_height = extra_height.max(y - Positions::FIRST_Y);
             let bar = PlayerBar::new(usize::from(s.seat), [x, y], 121);
             let team = positions.first_group.is_some() && group < 2;
             let frame = 22 + 2 * i32::from(group);
@@ -201,6 +204,6 @@ impl DungeonScene {
                 position,
             )?;
         }
-        Ok(())
+        Ok(extra_height)
     }
 }

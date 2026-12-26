@@ -56,6 +56,10 @@ pub(crate) struct WgpuWindow {
     pipeline: wgpu::RenderPipeline,
     view: wgpu::Buffer,
     group: wgpu::BindGroup,
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    letters: wgpu::Buffer,
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    text_revision: Option<u64>,
     pub(super) description: String,
     configured: bool,
     presenter: Option<Presenter>,
@@ -121,10 +125,11 @@ impl WgpuWindow {
         });
         renderer.check()?;
         let view = buffer(device, 32, Usage::UNIFORM | Usage::COPY_DST);
+        let letters = buffer(device,4,Usage::STORAGE | Usage::COPY_DST);
         let group = bindings(
             device,
             pipeline.get_bind_group_layout(0),
-            &[&renderer.pixels, &view],
+            &[&renderer.pixels, &view, &letters],
         );
         renderer.check()?;
         let info = adapter.get_info();
@@ -151,6 +156,10 @@ impl WgpuWindow {
             pipeline,
             view,
             group,
+            #[cfg(any(target_os = "android", target_os = "ios"))]
+            letters,
+            #[cfg(any(target_os = "android", target_os = "ios"))]
+            text_revision: None,
             description,
             configured: false,
             #[cfg(target_os = "macos")]
@@ -259,12 +268,23 @@ impl WgpuWindow {
                     canvas.width as u32,
                     canvas.height as u32,
                     self.config.format.is_srgb() as u32,
-                    0,
+                    cfg!(any(target_os = "android", target_os = "ios")) as u32,
                 ],
             ];
             r.queue
                 .write_buffer(&self.view, 0, bytemuck::cast_slice(&params));
             self.configured = true;
+        }
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        if self.text_revision != Some(canvas.text_revision()) {
+            let bytes = bytemuck::cast_slice(canvas.text_pixels());
+            if self.letters.size() < bytes.len() as u64 {
+                self.letters = buffer(&r.device,(bytes.len() as u64).next_power_of_two(),Usage::STORAGE | Usage::COPY_DST);
+                self.group = bindings(&r.device,self.pipeline.get_bind_group_layout(0),
+                    &[&r.pixels,&self.view,&self.letters]);
+            }
+            r.queue.write_buffer(&self.letters,0,bytes);
+            self.text_revision=Some(canvas.text_revision());
         }
         let start = sample.as_ref().map(|_| Instant::now());
         let mut acquire = || -> Result<Option<Target>> {

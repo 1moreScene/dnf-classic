@@ -5,6 +5,7 @@ import struct
 import subprocess
 import sys
 import unittest
+from reference_pvf import scene_revisions
 from pathlib import Path
 
 from unicorn import Uc, UC_ARCH_X86, UC_MODE_32, UC_HOOK_CODE
@@ -32,7 +33,7 @@ class EquipmentCombat(unittest.TestCase):
         refs = json.loads((ROOT / 'docs/pvf-script/evidence/equipment-effects-exe.json').read_bytes())
         if hashlib.sha256(cls.raw).hexdigest().lower() != refs['exe_sha256'].lower():
             raise AssertionError('EXE 版本不匹配')
-        if hashlib.sha256((ROOT / 'dnf-client/Script.pvf').read_bytes()).hexdigest().lower() != refs['pvf_sha256'].lower():
+        if hashlib.sha256((ROOT / 'dnf-client/Script.pvf').read_bytes()).hexdigest().lower() not in scene_revisions(refs['pvf_sha256'].lower()):
             raise AssertionError('PVF 版本不匹配')
 
     def machine(self):

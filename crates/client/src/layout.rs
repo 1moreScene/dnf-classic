@@ -18,6 +18,27 @@ pub(crate) fn command_rect([x,y]:[i32;2], rows:usize)->[i32;4] {
     [x.clamp(0,640-92),y.clamp(0,(480-height).max(0)),100,height]
 }
 
+/// 入口页面只扩展底图，前景角色、按钮、输入框沿用原始坐标和命中。
+pub(crate) fn page_background(
+    scene: &mut Scene, assets: &mut Assets, name: &str, path: &str, frame: i32, position: [i32; 2],
+) -> Result<ControlId> {
+    let id = image(scene, assets, name, path, frame, position)?;
+    {
+        scene.mobile_wide = crate::town::mobile::width() > crate::town::VIEW_WIDTH;
+        scene.mobile_backgrounds.insert(id.index());
+    }
+    Ok(id)
+}
+
+/// 城镇、教学和正常入本共用同一个底画控件。标题和版本标识仍按原屏幕原点绘制。
+pub(crate) fn area_cutscene(
+    scene: &mut Scene, assets: &mut Assets, name: &str, path: &str, frame: i32,
+) -> Result<ControlId> {
+    let id = image(scene, assets, name, path, frame, [0, 0])?;
+    scene.area_cutscene = Some(id);
+    Ok(id)
+}
+
 /// 注册一张原始 IMG 图像，保留逻辑画布和裁剪偏移。
 pub fn image(
     scene: &mut Scene,

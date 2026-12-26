@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>独立地图补测 · 副本地图审计</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#10141a;color:#e5edf5;font:14px/1.6 system-ui,"Microsoft YaHei",sans-serif}
+main{max-width:1480px;margin:auto;padding:22px}h1{font-size:25px;margin:0 0 6px}#stats{font-size:16px;color:#9fe2d7}
+summary{cursor:pointer}summary,a{color:#9bcbff}details{margin:12px 0;color:#bdc8d8}nav{position:sticky;top:0;background:#10141aee;z-index:2;display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 0}
+input,button,select{font:inherit;color:inherit;background:#1d2734;padding:6px 11px;border:1px solid #415169;border-radius:6px}
+input{flex:1;min-width:160px}button{cursor:pointer}button:disabled{opacity:.45}button:hover:not(:disabled){background:#304766}
+#cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(405px,100%),1fr));gap:14px}article{border:1px solid #334154;border-radius:8px;background:#18212c;padding:14px;overflow-wrap:anywhere}
+article button{padding:0;display:block;width:100%;border:0;background:#0b1017}img{display:block;width:100%;height:auto}article img{aspect-ratio:1067/480;object-fit:contain}
+header{display:flex;justify-content:space-between;gap:8px;margin-bottom:9px;font-weight:bold}small{display:block;color:#becbda;font-size:13px;overflow-wrap:anywhere;margin:6px 0}em{font-style:normal;color:#92debe}.warn{color:#ffcb7a}.bad{color:#ffa493}
+dialog{background:#15202c;color:inherit;padding:16px;width:min(1200px,98vw);border:1px solid #526377;border-radius:10px}dialog::backdrop{background:#000c}dialog img{max-height:65vh;object-fit:contain}dialog select{max-width:100%}#bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px}
+</style>
+<main><h1>独立地图补测</h1><div id="stats"></div>
+<details><summary>查看范围、检查方法与原始记录</summary>
+<p>仅独立加载地图，未生成迷宫、通道和战斗。按 MAP 路径匹配项目包与本地 Citris-60 原包补测，保留两轮错误。未登记地图的副本编号来自脚本声明，不表示能实际入场。未替换无效脚本。</p>
+<p>逐张验证 PNG 文件集合、校验码、解码、宽度和 480 高度。延伸区出现清屏色 #27232B、整图同色像素达到 1067 或边界相邻像素单通道色差大于 24 且连续达到 100 行时标记复核。原画也可能恰有同色像素。计数取所有机位中的单张最大值。</p>
+<p id="digest"></p></details>
+<a href="extra.csv">逐图 CSV</a> · <a href="extra-frames.csv">逐张 PNG 数据</a> · <a href="extra-summary.json">汇总</a>
+<nav><input id="query" placeholder="搜索副本编号、地图编号、路径或错误">
+<select id="group"><option value="">全范围</option><option value="indexed">已登记未选中</option><option value="archive">未登记脚本</option></select>
+<select id="status"><option value="">全部结果</option><option>项目包</option><option>原包补测</option><option>加载失败</option><option>边缘复核</option></select>
+<button id="prev">上页</button><span id="page"></span><button id="next">下页</button></nav>
+<div id="cards"></div></main>
+<dialog id="viewer"><header><span id="title"></span><button id="close">关闭</button></header><a id="link" target="_blank"><img id="pic" alt="离屏图"></a>
+<div id="bar"><button id="back">上张地图</button><button id="forward">下张地图</button><select id="frame"></select><a id="raw" target="_blank">查看原图</a></div>
+<small id="meta"></small></dialog>
+<script>
+const report=/*DATA*/;
+const q=id=>document.getElementById(id),rows=report.maps,size=24;
+let matches=[],page=0,chosen=0;
+const count=(s,g)=>rows.filter(r=>r.status===s&&(!g||r.group===g)).length;
+q('stats').textContent=rows.length+' 张地图 · 项目包 '+count('项目包')+' · 原包补测 '+count('原包补测','indexed')+' 张在册和 '+count('原包补测','archive')+' 张未登记 · 加载失败 '+count('加载失败')+' · 边缘复核 '+rows.filter(r=>r.review).length+' · '+report.png+' 份 PNG';
+q('digest').textContent='PVF SHA-256 '+report.sha;
+function el(tag,text,style=''){const e=document.createElement(tag); e.textContent=text;e.className=style;return e}
+function caption(r){return '#'+r.id+'  副本 '+r.d.join('、')+' · '+(r.m?'地图 '+r.m:'未登记编号')}
+function draw(){
+ const panel=q('cards');panel.replaceChildren();
+ q('page').textContent=matches.length+' 张 · '+(matches.length?page+1:0)+' / '+Math.ceil(matches.length/size);
+ q('prev').disabled=page===0;q('next').disabled=(page+1)*size>=matches.length;
+ matches.slice(page*size,(page+1)*size).forEach((r,i)=>{
+  const card=el('article',''),head=el('header',caption(r));
+  head.append(el('em',r.status,r.error?'bad':r.project?'warn':''));card.append(head);
+  if(r.pics.length){
+   const img=el('img','');img.loading='lazy';img.alt=r.path;img.src=r.focus||r.center;
+   const b=el('button','');b.append(img);b.onclick=()=>show(page*size+i);card.append(b);
+   card.append(el('small',(r.review?'边缘复核 · ':'')+r.pics.length+' 图 · 延伸区同色 '+r.edge+' px · 连续竖线 '+r.line+' px',r.review?'warn':''));
+  }
+  card.append(el('small',r.path));if(r.where)card.append(el('small',r.where,'warn'));if(r.reason)card.append(el('small',r.reason,r.error?'bad':'warn'));
+  if(r.project){const detail=el('details','');detail.append(el('summary','查看装图日志'),el('small','项目包 · '+r.project),el('small','原包 · '+(r.error||'装图成功')));card.append(detail)}
+  panel.append(card)
+ })
+}
+function filter(){
+ const s=q('status').value,g=q('group').value,t=q('query').value.trim().toLowerCase();
+ matches=rows.filter(r=>(!g||g===r.group)&&(!s||(s==='边缘复核'?r.review:r.status===s))&&(!t||r.d.map(String).includes(t)||String(r.m)===t||[r.path,r.project,r.error,r.reason].join(' ').toLowerCase().includes(t)));
+ page=0;draw()
+}
+function view(){
+ const p=matches[chosen].pics[q('frame').selectedIndex];if(!p)return;
+ q('raw').href=q('link').href=q('pic').src=p.src;
+ q('meta').textContent=p.src+' · 同清屏色 '+p.clear+' px · 延伸区 '+p.missing+' px · 原图整行同色 '+p.inherited+' px · 边界最长竖线 '+p.line+' px'
+}
+function show(n){
+ chosen=n;const r=matches[chosen];
+ q('title').textContent=caption(r)+' · '+r.path;
+ q('frame').replaceChildren(...r.pics.map(p=>el('option',p.width+'×480 · 相机 '+p.cam.join(', ')+(p.suffix==='_terrain'?' · 地表':p.suffix?' · 对照':''))));
+ q('frame').selectedIndex=r.pics.findIndex(p=>p.src===(r.focus||r.center));
+ view();if(!q('viewer').open)q('viewer').showModal()
+}
+function step(sign){
+ for(let n=chosen+sign;n>=0&&n<matches.length;n+=sign)if(matches[n].pics.length){show(n);break}
+}
+q('prev').onclick=()=>{page--;draw();scrollTo(0,0)};q('next').onclick=()=>{page++;draw();scrollTo(0,0)};
+q('back').onclick=()=>step(-1);q('forward').onclick=()=>step(1);q('frame').onchange=view;
+q('close').onclick=()=>q('viewer').close();q('viewer').onkeydown=e=>{if(e.target!==q('frame')&&['ArrowLeft','ArrowRight'].includes(e.key))step(e.key==='ArrowRight'?1:-1)};
+for(const id of ['group','status','query'])q(id).oninput=filter;filter();
+</script></html>

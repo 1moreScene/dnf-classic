@@ -17,7 +17,8 @@ fn draw<'a>(
     icon: Option<&(String, i32)>,
     character: impl Fn([u16; 2]) -> Option<&'a Character>,
 ) -> Result<()> {
-    let x = point[0].clamp(80, 560);
+    let view = scene.screen_view();
+    let x = point[0].clamp(view.left + 80, view.left + view.width - 80);
     let y = (point[1] - 70).clamp(80, 330);
     if let Some((path, frame)) = icon {
         image(
@@ -155,6 +156,29 @@ mod tests {
                 assert!(canvas.pixels != prev);
             }
             last = Some(canvas.pixels);
+        }
+        // 方向键与头像的限制区一起外移；居中留边的场景仍沿用原边界。
+        for width in [854, 1067] {
+            crate::town::mobile::configure(width, 480);
+            let left = -crate::town::mobile::inset();
+            let end = left + width as i32;
+            for (x, expected) in [(left, left + 80), (320, 320), (end, end - 80)] {
+                let mut scene = room.scene(&mut assets, &mut font, &active)?;
+                scene.mobile_wide = true;
+                let cast = PersonalCast {
+                    skill: 23,
+                    targets: [Some(([1, 0], 100)); 4],
+                    range: 350,
+                };
+                draw(&mut scene, &mut assets, [x, 180], &cast, Some(icon), |_| {
+                    Some(&room.view.character)
+                })?;
+                for (i, [dx, dy]) in KEY.into_iter().enumerate() {
+                    let key = scene.find(&format!("personal-cast-key-{i}"))?;
+                    assert_eq!(scene.state(key)?.position, [expected + dx, 110 + dy]);
+                }
+                scene.render(&mut assets, &mut font, &mut Canvas::mobile()?)?;
+            }
         }
         Ok(())
     }

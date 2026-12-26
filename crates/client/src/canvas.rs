@@ -1,10 +1,14 @@
 //! 窗口 GPU 与软件合成共享绘制指令，逻辑坐标独立于系统 DPI。
 mod blend;
+pub(crate) mod hud;
 pub(crate) mod gpu;
 mod hit_raster;
 pub(crate) use hit_raster::{HitRaster, TintedFrame};
 mod profile;
 mod retained;
+mod mobile;
+#[cfg(any(test, target_os = "android", target_os = "ios"))]
+mod native_text;
 #[cfg(test)]
 mod space_distort;
 use crate::assets::Sprite;
@@ -12,6 +16,10 @@ use anyhow::{Result, ensure};
 use std::{fs::OpenOptions, io::BufWriter, path::Path};
 
 pub struct Canvas {
+    pub(crate) mobile_surface: bool,
+    mobile_content: bool,
+    #[cfg(any(test, target_os = "android", target_os = "ios"))]
+    text_layer: native_text::TextLayer,
     pub width: usize,
     pub height: usize,
     pub pixels: Vec<u32>,
@@ -21,8 +29,10 @@ pub struct Canvas {
     tile_pixels: Vec<[u8; 4]>,
     sampled_pixels: Vec<[u8; 4]>,
     profile: Option<profile::Profile>,
+    #[cfg(not(any(target_os="android",target_os="ios")))]
+    hud_layers: [Option<Box<hud::Layer>>; 2],
     retained: Option<retained::Frame>,
-    recording: bool,
+    pub(super) recording: bool,
     pub(crate) gpu_recording: bool,
     outline_clip: Option<[i32; 4]>,
     pub(crate) frame_damage: [usize; 3],
@@ -647,12 +657,18 @@ impl Canvas {
             width,
             height,
             pixels: vec![0; width * height],
+            mobile_surface: false,
+            mobile_content: false,
+            #[cfg(any(test, target_os = "android", target_os = "ios"))]
+            text_layer: Default::default(),
             clip: None,
             columns: Vec::new(),
             tile_rgb: Vec::new(),
             tile_pixels: Vec::new(),
             sampled_pixels: Vec::new(),
             profile: profile::Profile::from_environment(),
+            #[cfg(not(any(target_os="android",target_os="ios")))]
+            hud_layers: [None, None],
             retained: None,
             recording: false,
             gpu_recording: false,
@@ -661,9 +677,18 @@ impl Canvas {
         })
     }
 
+    /// 返回中心 UI 原点。桌面、离屏旧画布和已换算过的回放指令保持原坐标。
+    #[inline]
+    pub(crate) fn origin_x(&self) -> i32 {
+        if self.mobile_surface && self.recording { return (self.width as i32 - crate::town::VIEW_WIDTH) / 2; }
+        0
+    }
+
     /// 实时窗口在完整帧边界收集绘制指令；游戏更新和命中登记不经过缓存。
     pub(crate) fn begin_frame(&mut self) {
-        if std::env::var_os("DNF_DISABLE_DRAW_CACHE").is_none() {
+        let enabled = std::env::var_os("DNF_DISABLE_DRAW_CACHE").is_none();
+        let enabled = enabled || self.mobile_surface;
+        if enabled {
             #[cfg(test)]
             {
                 self.gpu_recording = std::env::var_os("DNF_TEST_GPU").is_some();
@@ -695,6 +720,13 @@ impl Canvas {
     fn record(&mut self, operation: retained::Operation) -> bool {
         if !self.recording {
             return false;
+        }
+        if self.mobile_surface {
+            let mut operation = operation;
+            operation.mobile_translate(self.origin_x());
+            let clip = self.clip.map(|[x,y,w,h]| [x.saturating_add(self.origin_x()),y,w,h]);
+            self.retained.as_mut().unwrap().push(operation, clip);
+            return true;
         }
         self.retained.as_mut().unwrap().push(operation, self.clip);
         true
@@ -927,7 +959,7 @@ impl Canvas {
             .map(|p| p.0)
             .fold(f64::INFINITY, f64::min)
             .floor()
-            .max(-margin) as i32;
+            .max(-margin - f64::from(self.origin_x())) as i32;
         let mut top = corners
             .iter()
             .map(|p| p.1)
@@ -939,7 +971,7 @@ impl Canvas {
             .map(|p| p.0)
             .fold(f64::NEG_INFINITY, f64::max)
             .ceil()
-            .min(self.width as f64 + margin) as i32;
+            .min(self.width as f64 + margin - f64::from(self.origin_x())) as i32;
         let mut bottom = corners
             .iter()
             .map(|p| p.1)
@@ -974,9 +1006,9 @@ impl Canvas {
         let y = i64::from(position[1]) + i64::from(trim[1]);
         let margin = i64::from(outline);
         let mut bounds = [
-            x.max(-margin),
+            x.max(-margin - i64::from(self.origin_x())),
             y.max(-margin),
-            (x + width as i64).min(self.width as i64 + margin),
+            (x + width as i64).min(self.width as i64 + margin - i64::from(self.origin_x())),
             (y + height as i64).min(self.height as i64 + margin),
         ];
         if let Some([left, top, width, height]) = self.clip {
@@ -1579,6 +1611,11 @@ impl Canvas {
             style: SpriteStyle::default(),
             outline: false,
         };
+        let operation = {
+            let mut operation = operation;
+            if self.mobile_surface { operation.mobile_translate(self.origin_x()); }
+            operation
+        };
         let frame = self.retained.as_mut().unwrap();
         if self.gpu_recording {
             frame.push_world(operation, camera);
@@ -1592,11 +1629,24 @@ impl Canvas {
         self.sprite_styled(sprite, [x, y], SpriteStyle::default());
     }
 
+    /// 传统页面的状态文字仍停靠在 640 区域，宽屏地图停靠在实际右边缘。
+    pub(crate) fn content_right(&self) -> usize {
+        if self.mobile_surface && !self.mobile_content { return crate::town::VIEW_WIDTH as usize; }
+        self.width - self.origin_x() as usize
+    }
+
+    /// 平台输入法在画布结束录制之后仍需保留 UI 原点。
+    pub(crate) fn ime_origin_x(&self) -> i32 {
+        if self.mobile_surface { return (self.width as i32 - crate::town::VIEW_WIDTH) / 2; }
+        0
+    }
+
     /// 计算物理像素视口：放大只取整数倍，居中留边；小于原图时才缩小。
     pub fn viewport(&self, width: usize, height: usize) -> Option<[usize; 4]> {
         if width == 0 || height == 0 {
             return None;
         }
+        if self.mobile_surface { return self.mobile_viewport(width, height); }
         let scale = (width / self.width).min(height / self.height);
         let (w, h) = if scale > 0 {
             (self.width * scale, self.height * scale)
@@ -1648,6 +1698,12 @@ impl Canvas {
         }
         let [left, top, w, h] = self.viewport(width, height)?;
         let (x, y) = (x - left as f64, y - top as f64);
+        if self.mobile_surface {
+            if x < 0. || y < 0. || x >= w as f64 || y >= h as f64 {return None;}
+            let px = (x.floor() as usize * self.width / w) as i32 - self.ime_origin_x();
+            let py = (y.floor() as usize * self.height / h) as i32;
+            return (self.mobile_content || (0..crate::town::VIEW_WIDTH).contains(&px)).then_some([px,py]);
+        }
         (x >= 0.0 && y >= 0.0 && x < w as f64 && y < h as f64).then(|| {
             [
                 (x.floor() as usize * self.width / w) as i32,

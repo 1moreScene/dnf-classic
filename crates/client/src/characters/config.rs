@@ -17,6 +17,9 @@ const QUEST_GUIDE: [&str; crate::game_ui::quest::TRACK_LIMIT] = [
     "ESCALADE QUEST GUIDE 3",
 ];
 const KEY: &str = "SKILL COMMAND SEAL";
+// 仅桌面客户端在 [LOCAL WINDOW] 中保存，与账号选项和角色键位分开。
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+const HUD_PERCENT: &str = "HUD PERCENT";
 // 项目角色段扩展，首字节为总开关，其后按 BCE900 内部编号保存选择。
 const REPEAT: &str = "LOCAL KEY REPEAT";
 const REPEAT_SIZE: usize = 1 + dnf_game::input::KEYBOARD_SCAN_CODES.len();
@@ -40,6 +43,9 @@ impl CNRDConfigFile {
         let dir = std::env::var_os("DNF_CONFIG_DIR").map(PathBuf::from);
         #[cfg(all(target_os = "macos", feature = "packaged"))]
         let dir = dir.or_else(dnf_protocol::macos_data_dir);
+        // iOS 的应用包只读，设置、按键和锁文件共用应用沙箱已有的 Library。
+        #[cfg(target_os = "ios")]
+        let dir = dir.or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join("Library")));
         Self {
             path: dir.as_deref().unwrap_or(root).join("DNF.cfg"),
             section,
@@ -49,6 +55,20 @@ impl CNRDConfigFile {
     /// 项目本机扩展，登录前即可读取，不放入账号配置或网络选项。
     pub(super) fn for_window(root: &Path) -> Self {
         Self::in_section(root, "[LOCAL WINDOW]".into())
+    }
+
+    /// 旧版配置可能只有窗口坐标，缺失或非法的比例由设置页恢复为默认值。
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    pub(super) fn load_hud_scale(&self) -> Result<crate::game_ui::options::HudScale> {
+        let text = self.read()?;
+        let lines: Vec<_> = text.lines().collect();
+        Ok(crate::game_ui::options::HudScale::restored(self.integer(&lines, HUD_PERCENT)))
+    }
+
+    /// 只合并本次确认的本机比例，使用与窗口坐标相同的锁和原子替换。
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    pub(super) fn save_hud_percent(&self, percent: u8) -> Result<()> {
+        self.save_entries(&[format!("{HUD_PERCENT}={percent}")])
     }
 
     /// 按物理像素保存外框左上角，副屏可以使用负坐标。

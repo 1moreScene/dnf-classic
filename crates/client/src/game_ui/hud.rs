@@ -157,6 +157,9 @@ impl CNRDBaseInterface {
                 notices.push(kind);
             }
         }
+        // 原 A4F520 的五列中，桌面为同排增益占用的部分空出整格，按钮和提示同源。
+        let first = (scene.hud_layout.status_right - 271).max(0);
+        let first = (first + 20 - 1) / 20;
         for (i, &kind) in notices.iter().enumerate() {
             // A4D083、A4D484、A53A47 按同一序号取四态图和提示词条。
             let index = kind as i32;
@@ -166,7 +169,7 @@ impl CNRDBaseInterface {
                 Stamina => "hud:stamina",
                 Mail => "hud:mail",
             };
-            let i = i as i32;
+            let i = first + i as i32;
             let icon = scene.add_control(
                 Control::new(
                     name,
@@ -355,6 +358,8 @@ impl CNRDBaseInterface {
 
     /// A4BEC1..A4BEDF 的 HUD 父控件覆盖底部 64 像素，背景图的绘制原点在它上方。
     pub(crate) const CONTROL_RECT: [i32; 4] = [0, 416, 640, 64];
+    /// A53AE6 的主界面底图上缘，桌面下门附近的透明显示也采用此底栏高度。
+    pub(crate) const BACKGROUND_TOP: i32 = 392;
 
     /// 原 A53AE6 先绘制 MainHUD 零帧，再由公共裁剪消费者绘制两个球形数值。
     pub fn build(
@@ -365,7 +370,7 @@ impl CNRDBaseInterface {
         data: &PlayerData,
         status: Option<&PlayerStatus>,
     ) -> Result<()> {
-        let background = layout::image(scene, assets, "hud:background", IMAGE, 0, [0, 392])?;
+        let background = layout::image(scene, assets, "hud:background", IMAGE, 0, [0, Self::BACKGROUND_TOP])?;
         if let Some(value) = self.experience(assets, data) {
             let grade = data.pvp_record.map_or(0, |r| i32::from(r.grade));
             let [loss_grade, daily_loss] = assets.pvp_rules.loss;

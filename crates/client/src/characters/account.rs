@@ -86,7 +86,7 @@ impl CharacterFlow {
         } else {
             "账号登录"
         };
-        layout::image(
+        layout::page_background(
             scene,
             assets,
             "account-background",

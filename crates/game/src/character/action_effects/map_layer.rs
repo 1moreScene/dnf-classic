@@ -3,6 +3,13 @@ use super::*;
 use dnf_pvf::{ani::Animation, town::Layer};
 use std::collections::BTreeMap;
 
+/// 屏幕动画分别按固定点和整幅画面定位，均不随地图相机移动。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScreenPlacement {
+    Point,
+    Fill,
+}
+
 /// 7A1220 的纯色屏幕层。投影只在创建时判一次，换图层时保留这次判定。
 pub struct MonoLayer {
     pub origin: [i32; 3],
@@ -48,12 +55,9 @@ impl MonoLayer {
             .is_some_and(|(start, duration, remove)| remove && now.wrapping_sub(start) >= duration)
     }
 
-    /// 79693A..79694F 测试原点，7A130E..7A1361 按 BC7400 的截断方式衰减。
-    pub fn alpha(&self, [x, y]: [i32; 2], now: i32) -> u8 {
-        if !self
-            .visible
-            .get_or_init(|| (0..640).contains(&x) && (0..480).contains(&y))
-        {
+    /// 79693A..79694F 只在首次提交时由观察端判断可见性，7A130E..7A1361 按 BC7400 衰减。
+    pub fn alpha(&self, visible: impl FnOnce() -> bool, now: i32) -> u8 {
+        if !self.visible.get_or_init(visible) {
             return 0;
         }
         let Some((start, duration, _)) = self.fade else {

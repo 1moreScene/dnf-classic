@@ -268,6 +268,17 @@ impl GameUi {
         if !result {
             scene.items.reserved = self.reserved_mail_item(assets)?;
         }
+        #[cfg(not(any(target_os="android",target_os="ios")))]
+        {
+            scene.hud_layout.first = scene.states.len();
+            // 旧的 640 像素离屏画布不裁掉两端，正式桌面窗口按 16:9 留出放大空间。
+            let fit = if scene.mobile_wide {
+                crate::town::mobile::width() * 100 / crate::town::VIEW_WIDTH
+            } else {
+                100
+            };
+            scene.hud_layout.percent = self.options.hud_percent().min(fit as u8);
+        }
         self.hud.build(scene, assets, font, &self.data, status)?;
         if result || self.options.menu.is_none() {
             navigation::Menu::buttons(scene, assets, !result)?;
@@ -280,6 +291,11 @@ impl GameUi {
             stamina::current(&self.data),
             !result && self.quest.active.values().any(|&remaining| remaining == 0),
         )?;
+        #[cfg(not(any(target_os="android",target_os="ios")))]
+        {
+            // 同一范围涵盖主底板、状态球、两排快捷槽、导航与通知，常驻窗口不参与。
+            scene.hud_layout.end = scene.states.len();
+        }
         if result {
             self.clear_info_input();
             return Ok(());

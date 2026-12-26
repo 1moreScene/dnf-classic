@@ -350,3 +350,20 @@ impl TestDevice {
         Ok(())
     }
 }
+
+impl Canvas {
+    /// 仅供离屏地图测试。分别读回两种宽度的同一硬件后端，避免混入 CPU 的浮点取样差异。
+    pub(crate) fn map_readback(&self) -> Result<impl FnMut(&mut Canvas) -> Result<()> + use<>> {
+        let mut device = TestDevice::new(self)?;
+        // 离屏合成不会创建表面，额外用同一设备校验实际窗口着色器。
+        #[allow(irrefutable_let_patterns)]
+        if let TestDevice::Wgpu(renderer) = &device {
+            let _ = renderer.device.create_shader_module(wgpu::include_wgsl!("present.wgsl"));
+            renderer.check()?;
+        }
+        Ok(move |canvas: &mut Canvas| {
+            device.draw(canvas)?;
+            device.readback(canvas)
+        })
+    }
+}

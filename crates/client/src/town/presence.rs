@@ -345,7 +345,7 @@ impl TownScene {
         if self.map_path != PUB {
             assets.mount("dungeon-pvp-resources.json")?;
             let map = Map::parse(&assets.pvf.read(PUB)?)?;
-            let world = super::MapScene::load_in_scene(
+            let mut world = super::MapScene::load_in_scene(
                 assets,
                 PUB.into(),
                 map,
@@ -353,6 +353,11 @@ impl TownScene {
                 None,
                 self.world.object_scene,
             )?;
+            // 待机酒馆直接换图，绕过城镇装图入口。复用城镇投影，让地砖、角色和倒影共用同一相机。
+            if super::mobile::active() {
+                world.enable_mobile_town(assets)?;
+                world.prepare_waiting_backdrop(assets)?;
+            }
             self.world = world;
             if entering {
                 let grade = assets.effect_monitor.frame(assets.options.game.0[3]).grade;
@@ -369,6 +374,15 @@ impl TownScene {
             self.last_tick_ms = 0;
             self.clear_input();
         }
+        Ok(())
+    }
+
+    /// 面板尺寸随房间状态更新，预留值跟随酒馆地图销毁，不传回城镇或战斗场地。
+    pub(crate) fn reserve_waiting_panel(&mut self, assets: &mut Assets, width: i32) -> Result<()> {
+        if self.world.mobile_wide && width > 0 && self.world.mobile_town.right_panel != width {
+            self.world.prepare_panel_floor(assets, width as usize)?;
+        }
+        self.world.mobile_town.right_panel = width;
         Ok(())
     }
 
@@ -470,4 +484,67 @@ impl TownScene {
             gate.area(),
         )
     }
+}
+
+/// 经实际换图入口验证酒馆左右尽头与中间机位，角色脚底和鼠标反算共用同一原点。
+#[cfg(all(test, not(any(target_os = "android", target_os = "ios"))))]
+#[test]
+fn waiting_pub_projection() -> Result<()> {
+    use super::{TILE_WIDTH, VIEW_WIDTH, mobile};
+    use crate::{canvas::Canvas, font::Font};
+    use dnf_pvf::town::Layer;
+    use std::path::Path;
+
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    for bundle in ["town", "town-object", "town-area"] {
+        assets.mount(&format!("{bundle}-resources.json"))?;
+    }
+    let mut font = Font::new(assets.font()?)?;
+    mobile::configure_desktop();
+    let mut town = TownScene::load(&mut assets, 2, 1)?;
+    town.load_waiting_map(&mut assets, true)?;
+    // A98156 的房间面板从原画布的第 369 列开始。
+    let panel = VIEW_WIDTH - 369;
+    town.reserve_waiting_panel(&mut assets, panel)?;
+    let world = &mut town.world;
+    assert!(world.mobile_wide);
+    let span = world.tiles.len() as i32 * TILE_WIDTH;
+    let last = span - VIEW_WIDTH;
+    let mut reference = Vec::new();
+    for width in [VIEW_WIDTH, 854, mobile::WIDTH] {
+        mobile::configure(width as u32, mobile::HEIGHT as u32);
+        let visible = if width == VIEW_WIDTH { width } else { width - panel };
+        for camera in [0, last / 2, last] {
+            world.camera = [camera, 0];
+            let left = (camera * (span - visible) + last / 2) / last;
+            for x in [left, left + visible / 2, left + visible - 1] {
+                let point = world.screen_position([x, 0, 0], Layer::Normal);
+                assert_eq!(point[0] + mobile::inset(), x - left);
+                assert_eq!(world.ground_position(point), [x, 0]);
+            }
+            let mut canvas = Canvas::mobile()?;
+            world.scene(&mut assets)?.render(&mut assets, &mut font, &mut canvas)?;
+            assert_eq!(world.camera, [camera, 0]);
+            for x in [0, canvas.width - 1] {
+                assert!(canvas.pixels.chunks_exact(canvas.width).any(|row| row[x] != canvas.pixels[x]));
+            }
+            // 左尽头各层相机均为零，宽屏左侧原有的 640 列必须逐像素一致。
+            if camera == 0 {
+                if reference.is_empty() {
+                    reference = canvas.pixels.clone();
+                } else {
+                    for (row, old) in canvas.pixels.chunks_exact(canvas.width)
+                        .zip(reference.chunks_exact(VIEW_WIDTH as usize))
+                    {
+                        assert_eq!(&row[..old.len()], old);
+                    }
+                }
+            }
+            if let Some(dir) = std::env::var_os("DNF_WIDE_CASES") {
+                canvas.save(&Path::new(&dir).join(format!("waiting-pub-{width}-{camera}.png")))?;
+            }
+        }
+    }
+    Ok(())
 }

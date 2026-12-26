@@ -16,6 +16,9 @@ use dnf_pvf::passive_object::{PassiveObjectDocument, relative};
 use dnf_pvf::town::{Layer, MapAnimation, ObjectVisuals, resolve};
 use serde::Serialize;
 
+#[cfg(test)]
+mod removal_test;
+
 /// 4911EC 的 MAP 平铺与 61D8C0 的 CNGravityChangeBack 共用 ANI 时钟和绘制器。
 #[derive(Clone, Copy)]
 pub(crate) enum BackgroundRepeat {
@@ -231,7 +234,8 @@ impl MapObject {
             || doc.basic_motion.as_ref().is_some_and(|s| !s.is_empty())
         {
             let layers = ObjectAction::map_layers(&assets.pvf, &path, &doc)?;
-            trap |= layers.attack_trigger || layers.external_summon || layers.custom_summon || layers.character_creation;
+            trap |= layers.attack_trigger || layers.external_summon || layers.custom_summon
+                || layers.character_creation || layers.observes_removal;
             primary = layers.primary;
             for path in layers.paths {
                 animations.push(MapAnimation {

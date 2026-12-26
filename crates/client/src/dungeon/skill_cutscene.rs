@@ -209,6 +209,12 @@ impl DungeonScene {
             )?,
             assets,
         )?;
+        // ETC 的入场、回弹和退出位移相对同一屏幕边缘，镜像轨迹从右边缘量取。
+        if p.mirror_anchor.is_some() {
+            scene.align_right_from(id.index());
+        } else {
+            scene.align_left_from(id.index());
+        }
         scene.sync_game_animation(id, &p.clock, p.mirror_anchor.is_some(), 1.)
     }
 }

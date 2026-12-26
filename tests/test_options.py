@@ -1,5 +1,7 @@
 """系统菜单和 60 号设置窗口。只用正式离屏输入、临时配置和本地测试服务。"""
+from contextlib import closing
 import os
+import sqlite3
 import struct
 import unittest
 from unittest.mock import patch
@@ -21,6 +23,11 @@ def click(name):
 def point(x, y):
     """对子控件、单选项和列表按实际逻辑坐标点击。"""
     return [pointer(x, y), dict(type='mouse', down=True), dict(type='mouse', down=False)]
+
+
+def project(x, y, percent):
+    """按屏幕下沿中点缩放，返回回放使用的逻辑坐标。"""
+    return 320 + ((x - 320)*percent + 50)//100, 480 + ((y - 480)*percent + 50)//100
 
 
 def save(name):
@@ -94,6 +101,118 @@ class Options(unittest.TestCase):
         user = self.peer()
         user.roster()
         self.assertEqual(user.options, struct.pack('<22I', 84, *expected) + self.defaults[88:])
+
+    def test_hud_scale(self):
+        """桌面快捷栏拖动预览、关闭确认和直接保存只更新本机段。"""
+        config = self.root / 'DNF.cfg'
+        config.write_text('[LOCAL WINDOW]\nX=-120\nY=40\nHUD PERCENT=256\n'
+                          '[ID other]\nHUD PERCENT=74\n', encoding='utf-16')
+        events = ENTER + [tap('KeyO'), save('opened')]
+        events += drag((322, 428), (249, 428))
+        events += [save('preview'), MENU, save('prompt'), click('party-no'), save('back')]
+        events += point(347, 428) + [click('option:save'), save('applied')] + RETURN
+        report, _ = self.ui(events)
+        cp = report['checkpoints']
+        self.assertIn('option:hud-scale', cp['opened']['control_names'])
+        labels = dict(zip(cp['opened']['control_names'], cp['opened']['ui']['states']))
+        self.assertEqual(labels['option:hud-scale-label']['text'], 'hud UI')
+        self.assertEqual(labels['option:hud-scale-value']['text'], '100%')
+        self.assertEqual(options(cp['opened'])['hud_scale'], dict(current=100, draft=100))
+        self.assertEqual(options(cp['preview'])['hud_scale'], dict(current=100, draft=50))
+        self.assertEqual(options(cp['prompt'])['prompt'], 21265)
+        self.assertEqual(options(cp['back'])['hud_scale'], dict(current=100, draft=50))
+        self.assertEqual(options(cp['applied'])['hud_scale'], dict(current=125, draft=125))
+        self.assertEqual(options(cp['opened'])['current'], options(cp['applied'])['current'])
+        text = config.read_text('utf-16')
+        self.assertIn('[LOCAL WINDOW]\nX=-120\nY=40\nHUD PERCENT=125', text)
+        self.assertIn('[ID other]\nHUD PERCENT=74', text)
+        events = ENTER + [save('restored'), tap('KeyO')] + point(272, 428)
+        events += [click('game-window:option:close'), click('party-yes'), save('confirmed')]
+        report, _ = self.ui(events, 'restored')
+        cp = report['checkpoints']
+        self.assertEqual(options(cp['restored'])['hud_scale'], dict(current=125, draft=125))
+        self.assertEqual(options(cp['confirmed'])['hud_scale'], dict(current=50, draft=50))
+        self.assertIn('HUD PERCENT=50', config.read_text('utf-16'))
+
+    def test_hud_input_scaled(self):
+        """宽屏下调节比例后，按实际槽中心操作上下两排并检查导航按钮。"""
+        from test_skill_quickslot import bar
+
+        events = ENTER.copy()
+        for scale in (50, 125, 100):
+            events += [tap('KeyO')] + point(272 + scale - 50, 428) + [click('option:save')]
+            events += right(*project(420, 451, scale)) + [save('sealed'+str(scale))]
+            events += right(*project(420, 451, scale))
+            events += drag(project(420, 451, scale), project(390, 415, scale))
+            events += [save('upper'+str(scale))]
+            events += drag(project(390, 415, scale), project(420, 451, scale))
+            events += point(*project(323, 457, scale)) + [save('contents'+str(scale))]
+            events += point(*project(356, 457, scale)) + [save('menu'+str(scale))]
+            events += point(*project(319, 281, scale)) + [save('game'+str(scale)), MENU]
+        with patch.dict(os.environ, DNF_WIDE_DESKTOP='1'):
+            report, _ = self.ui(events)
+        for scale in (50, 125, 100):
+            cp = report['checkpoints']
+            self.assertEqual(sealed(cp['sealed'+str(scale)]), {46}, scale)
+            self.assertEqual(bar(cp['upper'+str(scale)])[216], 46, scale)
+            self.assertEqual(options(cp['contents'+str(scale)])['menu'], 'Contents', scale)
+            self.assertEqual(options(cp['menu'+str(scale)])['menu'], 'System', scale)
+            self.assertEqual(options(cp['game'+str(scale)])['page'], 'Game', scale)
+            self.assertEqual(options(cp['menu'+str(scale)])['hud_scale']['current'], scale)
+
+    def test_hud_status_scaled(self):
+        """让经验药和虚弱同时生效，核对增益、疲劳和虚弱按钮的实际悬停与点击。"""
+        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+            db.execute('UPDATE character_progress SET stamina=19')
+            db.execute('INSERT INTO character_timed_items(character_id,item_id,kind,group_id,expires_at) '
+                       'SELECT character_id,7559,1,?,unixepoch()+600 FROM characters', ((1 << 32) | 99,))
+        events = ENTER.copy()
+        for scale in (50, 100, 125):
+            events += [tap('KeyO')] + point(272 + scale - 50, 428) + [click('option:save')]
+            for name, x, y in [('buff', 96, 421), ('fatigue', 320, 441), ('weak', 281, 421)]:
+                events += [pointer(*project(x, y, scale)), save(name+str(scale))]
+            events += [dict(type='mouse', down=True), dict(type='mouse', down=False),
+                       save('clicked'+str(scale)), click('stamina:no')]
+        with patch.dict(os.environ, DNF_WIDE_DESKTOP='1'):
+            cp = self.ui(events)[0]['checkpoints']
+        for scale in (50, 100, 125):
+            for name, owner in [('buff', 'status:0:1'), ('fatigue', 'fatigue'), ('weak', 'stamina')]:
+                frame = cp[name+str(scale)]
+                help_text = frame['ui']['help']
+                self.assertEqual(frame['control_names'][help_text['control']], 'hud:'+owner)
+                if name == 'buff':
+                    x, y = project(85, 410, scale)
+                    self.assertEqual(help_text['rect'][:2], [x+10, y-10])
+            self.assertIn('stamina:yes', cp['clicked'+str(scale)]['control_names'])
+
+    def test_hud_drag_pixels(self):
+        """在同一指针位置比较拖动前后的图像，验证技能本体的宽高而非仅检查槽位。"""
+        from test_ui_runtime import png
+
+        def snapshot(name):
+            """按相同逻辑时刻导出鼠标与拖动图标。"""
+            return dict(save(name), screenshot=str(self.root/(name+'.png')))
+
+        x, y = 175, 354
+        events = ENTER.copy()
+        for scale in (50, 100, 125):
+            events += [tap('KeyO')] + point(272 + scale - 50, 428) + [click('option:save')]
+            events += [pointer(x, y), snapshot('idle'+str(scale))]
+            slot = project(422, 455, scale)
+            events += drag(slot, slot, [pointer(x, y), snapshot('drag'+str(scale))])
+        with patch.dict(os.environ, DNF_WIDE_DESKTOP='1'):
+            self.ui(events)
+        for scale in (50, 100, 125):
+            w, _, idle = png(self.root/f'idle{scale}.png')
+            moving = png(self.root/f'drag{scale}.png')[2]
+            cx = x + (w-640)//2
+            # 指针自身在按下时也会换帧，去掉右下象限，只比较图标无指针遮挡的三边。
+            different = [(dx, dy) for dy in range(-22, 22) for dx in range(-22, 22)
+                         if (dx < 0 or dy < 0)
+                         and idle[y+dy][(cx+dx)*3:(cx+dx+1)*3] != moving[y+dy][(cx+dx)*3:(cx+dx+1)*3]]
+            bounds = [(min(axis), max(axis)+1) for axis in zip(*different)]
+            size = 28*scale//100
+            self.assertEqual(bounds, [(-size//2, size//2)]*2, scale)
 
     def test_name_shortcut_override(self):
         """3601 由覆盖表提供模板，设置窗口显示重绑后的按键。"""

@@ -8,7 +8,7 @@ import struct
 import subprocess
 import unittest
 
-from reference_pvf import Archive
+from reference_pvf import Archive, scene_revisions
 from test_monster_control import OriginalMaster
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -21,8 +21,7 @@ class AiScripts(unittest.TestCase):
     def test_inventory(self):
         """逐文件校验 CRC，与生成表中的文件数和解密字节数交叉核对。"""
         archive = Archive.open(ROOT / "dnf-client/Script.pvf")
-        self.assertEqual(hashlib.sha256(archive.data).hexdigest(),
-                         "5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230")
+        self.assertIn(hashlib.sha256(archive.data).hexdigest(), scene_revisions())
         for ext, count, size in (("ai", 2569, 48), ("key", 2732, 25), ("aic", 214, 69)):
             paths = [p for p in archive.by_path if p.endswith("." + ext)]
             self.assertEqual(len(paths), count)

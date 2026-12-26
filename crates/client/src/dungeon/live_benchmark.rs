@@ -127,6 +127,7 @@ impl Controller for Battle {
         room.draw_score(
             &mut next,
             assets,
+            font,
             self.active.player.runtime.resources.now_ms,
         )?;
         self.ui.build_with_dungeon(

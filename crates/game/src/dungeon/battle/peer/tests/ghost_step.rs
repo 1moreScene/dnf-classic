@@ -95,11 +95,12 @@ fn soulbringer_slash_damage() -> Result<()> {
             assert!(battle.monsters[0].hp < before, "{stages:?}");
             let layer = p.effects.mono_layer.as_ref().unwrap();
             assert_eq!(
-                (layer.layer, layer.frame, layer.alpha([320, 340], now)),
+                (layer.layer, layer.frame, layer.alpha(|| true, now)),
                 (dnf_pvf::town::Layer::Close, 1, 255)
             );
-            assert_eq!(layer.alpha([320, 340], now + 150), 127);
-            assert_eq!(layer.alpha([320, 340], now + 300), 0);
+            // 即使原点随后离开屏幕，已创建的图层仍按同一时钟淡出。
+            assert_eq!(layer.alpha(|| false, now + 150), 127);
+            assert_eq!(layer.alpha(|| false, now + 300), 0);
             assert_eq!(
                 p.objects
                     .effects

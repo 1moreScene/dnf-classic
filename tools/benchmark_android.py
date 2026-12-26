@@ -12,6 +12,30 @@ APP = 'org.dnfclassic.client'
 ADB = Path(os.environ.get('ANDROID_HOME', r'C:\Program Files (x86)\Android\android-sdk')) / 'platform-tools/adb.exe'
 
 
+def map_timing(data):
+    """将完整的同地图采样段按帧数加权，单独报告提交时钟，避免混入系统显示帧率。"""
+    groups = {}
+    for match in re.finditer(
+        r'DNF_FRAME frames=(\d+) ns=(\d+) p95_ns=\d+ p99_ns=\d+ max_ns=\d+ '
+        r'map=(.*?) update_us=(\d+) record_us=(\d+) draw_us=(\d+) present_us=(\d+)', data
+    ):
+        frames, elapsed, path, *times = match.groups()
+        count = int(frames)
+        row = groups.setdefault(path, [0] * 6)
+        row[0] += count
+        row[1] += int(elapsed)
+        for i, time_us in enumerate(times, 2):
+            row[i] += int(time_us) * count
+    results = []
+    for path, (n, elapsed, *total_us) in groups.items():
+        if n and elapsed:
+            stages = dict(zip(('update', 'record', 'draw', 'present'),
+                              (round(v / n, 1) for v in total_us)))
+            results.append(dict(map=path, frames=n, submitted_fps=round(n*1e9/elapsed, 2),
+                                average_us=stages))
+    return results
+
+
 def sample(device, seconds):
     """按当前进程和游戏图层取样，不截屏、不注入操作、不读取账号。"""
     def adb(*args):
@@ -53,6 +77,7 @@ def sample(device, seconds):
                 display_fps=round(1000/statistics.mean(gaps),2),
                 p95_ms=round(statistics.quantiles(gaps,n=100)[94],2),
                 submitted_fps=round(sum(int(f) for f,t in frames)*1e9/sum(int(t) for f,t in frames),2) if frames else None,
+                by_map=map_timing(data),
                 audio=[dict(elapsed_ms=int(ms), frames=int(count), missing=int(miss),
                             max_callback=int(burst)) for ms,count,miss,burst in audio])
 

@@ -25,10 +25,10 @@ def build():
     shutil.copytree(ROOT / 'crates', WORK / 'crates', dirs_exist_ok=True)
     replace(SRC / 'map_objects.rs', 'fn gravity_change_back(', 'pub(crate) fn gravity_change_back(')
     replace(SRC / 'town/tile_layer.rs', 'VIEW_WIDTH + TILE_WIDTH', 'audit::width() + TILE_WIDTH')
-    replace(SRC / 'controls.rs', 'anchor + offset < crate::town::VIEW_WIDTH',
+    replace(SRC / 'controls.rs', 'anchor + offset < right_edge',
             'anchor + offset < crate::town::audit::width()')
     replace(SRC / 'controls.rs', '0x27232b', 'crate::town::audit::color()')
-    replace(SRC / 'town/tile_layer.rs', 'scene.tile_controls = first..scene.states.len();', """
+    replace(SRC / 'town/tile_layer.rs', 'scene.tile_controls = first..scene.states.len();\n        scene.tile_camera = self.camera;', """
         // 仅在独立的试铺轮次左右各追加一列，绝不移动原列和物件。
         if audit::trial() {
             for (column, dx) in [(0, -TILE_WIDTH), (self.tile_columns.len()-1, TILE_WIDTH)] {
@@ -40,7 +40,8 @@ def build():
                 }
             }
         }
-        scene.tile_controls = first..scene.states.len();""")
+        scene.tile_controls = first..scene.states.len();
+        scene.tile_camera = self.camera;""")
     with (SRC / 'assets.rs').open('a', encoding='utf8') as stream:
         stream.write('\n' + (HERE / 'source.rs').read_text(encoding='utf-8-sig'))
     with (SRC / 'town.rs').open('a', encoding='utf8') as stream:

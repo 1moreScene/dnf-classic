@@ -73,9 +73,14 @@ impl CNRDNewNPCDialogWindow {
         let id = scene.find(&format!("{prefix}background"))?;
         let state = scene.state(id)?;
         let width = state.size.context("missing dialog width")?[0];
-        let from = if self.right() { 480 + width } else { -width };
+        // 入场从扩展后的同侧画外开始，保留原来的额外行程和终点。
+        let from = if self.right() {
+            480 + width + scene.right_offset()
+        } else {
+            scene.screen_view().left - width
+        };
         let ms = scene.elapsed_ms.saturating_sub(start).min(500) as i64;
-        let left = ((500 - ms) * i64::from(from) + ms * 13) / 500;
+        let left = ((500 - ms) * i64::from(from) + ms * i64::from(self.origin()[0])) / 500;
         let dx = left as i32 - state.position[0];
         if dx != 0 {
             for (control, state) in scene.document.controls.iter().zip(scene.states.iter_mut()) {
@@ -771,6 +776,15 @@ fn common_skill_dialog_windows() -> Result<()> {
         assert!(scene.find("npc-listener:advance").is_err());
         ui.update_dialog(&mut scene, &mut font)?;
         assert_eq!(scene.state(bg)?.position[0], left);
+        if ms == 0 {
+            crate::town::mobile::configure(1067, 480);
+            scene.mobile_wide = true;
+            ui.update_dialog(&mut scene, &mut font)?;
+            assert_eq!(scene.state(bg)?.position[0], left + 214);
+            scene.mobile_wide = false;
+            ui.update_dialog(&mut scene, &mut font)?;
+            assert_eq!(scene.state(bg)?.position[0], left);
+        }
         assert_eq!(
             scene
                 .audio

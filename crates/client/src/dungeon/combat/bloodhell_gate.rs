@@ -423,7 +423,7 @@ fn bloodhell_profile() -> Result<()> {
         let mut next = d.scene(&mut assets, &mut font, &a)?;
         let world = Instant::now();
         d.draw_monster_hp(&mut next, &mut assets, &mut font)?;
-        d.draw_score(&mut next, &mut assets, now)?;
+        d.draw_score(&mut next, &mut assets, &font, now)?;
         ui.build_with_dungeon(
             &mut next,
             &mut assets,

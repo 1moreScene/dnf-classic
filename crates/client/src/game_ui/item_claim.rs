@@ -495,6 +495,7 @@ impl GameUi {
             )?,
             assets,
         )?;
+        scene.align_hud_right_from(id.index());
         scene.set_text(id, label, font)
     }
 

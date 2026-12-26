@@ -15,7 +15,7 @@ use dnf_pvf::Archive;
 use std::sync::Arc;
 mod map_layer;
 mod frame_afterimages;
-pub use map_layer::{MapLayerFade, MonoLayer};
+pub use map_layer::{MapLayerFade, MonoLayer, ScreenPlacement};
 pub use frame_afterimages::{FrameAfterimages, FrameAfterimageParameters};
 
 /// 601090 只改实例的前三个 DELAY 和中间两帧透明度。屏幕层不跟随镜头平移。

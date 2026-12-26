@@ -14,7 +14,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 
 # 只复用进入房间时实际挂载的清单。其他场景的同名 IMG 不能代替这里的依赖。
 DUNGEON_IMAGES = ('town', 'town-area', 'town-object', 'town-player', 'game-ui', 'ui', 'job',
-                  'dungeon', 'dungeon-maps', 'dungeon-monsters', 'dungeon-monster-actions', 'dungeon-monster-objects',
+                  'dungeon', 'dungeon-maps', 'dungeon-room-edges', 'dungeon-monsters', 'dungeon-monster-actions', 'dungeon-monster-objects',
                   'dungeon-monster-equipment', 'dungeon-sealed', 'dungeon-special-rooms',
                   'dungeon-death-actions', 'dungeon-vehicle', 'dungeon-summons', 'dungeon-breakable',
                   'dungeon-mechanism', 'dungeon-monster-sources', 'dungeon-starfish', 'dungeon-devices',
@@ -54,7 +54,9 @@ def reviewed_monster_gaps(pvf):
     baseline = json.loads(DEFAULT_MANIFEST.read_bytes())
     digest = next(row['sha256'] for row in baseline['files']
                   if row['source'] == 'client' and row['path'] == 'Script.pvf')
-    if hashlib.sha256(pvf.data).hexdigest() != digest:
+    # patch_scenes.verify_scope 逐项对比了目录和未修订的正文，怪物引用与原档相同。
+    from reference_pvf import scene_revisions
+    if hashlib.sha256(pvf.data).hexdigest() not in scene_revisions(digest):
         return set()
     evidence = ROOT / 'docs/pvf-script/evidence/monster-missing-assets.tsv'
     with evidence.open(encoding='utf-8', newline='') as stream:

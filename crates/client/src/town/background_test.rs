@@ -23,6 +23,114 @@ fn map_assets() -> Result<Assets> {
     Ok(assets)
 }
 
+/// 409 的两个 CNParticleFactory 在整张地图上生成雨和落地水花。移动镜头不会重置发射器。
+#[test]
+fn wide_weather_pixels() -> Result<()> {
+    let mut assets = map_assets()?;
+    assets.options.game.0[3] = 2;
+    assets.particle_random.clock = || 0;
+    // 先用稳定帧间隔让自动负载评分达到 1，避免冷启动的低发射量使单帧没有边缘样本。
+    for now in (0..=20_000).step_by(20) {
+        assets.effect_monitor.update(2, || now, || now);
+    }
+    assert_eq!(assets.effect_monitor.frame(2).score, 1.);
+    let mut font = Font::new(assets.font()?)?;
+    let path = "map/mirkwooddeep/409.map";
+    let map = Map::parse(&assets.pvf.read(path)?)?;
+    let mut world = MapScene::load(&mut assets, path.into(), map, vec![], None)?;
+    world.enable_mobile_view(&mut assets)?;
+    assert!(world.mobile_wide);
+    let span = world.tiles.len() as i32 * TILE_WIDTH;
+    for now in (0..=500).step_by(20) {
+        world.advance_particles(&assets, now)?;
+    }
+    let mut heights = BTreeSet::new();
+    for p in &world.particles.particles {
+        let [x, y, z] = p.motion.spawn.position.map(|v| v as i32);
+        assert_eq!(p.document.area[0], span);
+        assert!((0..=span).contains(&x));
+        assert!((y - 260).abs() <= p.document.area[1] / 2);
+        heights.insert(z);
+    }
+    assert_eq!(heights, BTreeSet::from([0, 400]));
+    let mut now = 500;
+    for width in [854, 1067] {
+        mobile::configure(width, 480);
+        let mut wet = Canvas::mobile()?;
+        let mut dry = Canvas::mobile()?;
+        for camera in [0, span - VIEW_WIDTH] {
+            world.camera[0] = camera;
+            let frame = world.particle_frame(&assets, now);
+            assert_eq!(frame.view_width, width as i32);
+            for (layer, origin) in [Layer::Normal, Layer::Distantback, Layer::Middleback, Layer::Close]
+                .into_iter().zip(frame.origins.unwrap())
+            {
+                let [x, y] = world.screen_position([0; 3], layer);
+                assert_eq!(origin, [x + mobile::inset(), y]);
+            }
+            let drops = std::mem::take(&mut world.particles.particles);
+            world.scene(&mut assets)?.render(&mut assets, &mut font, &mut dry)?;
+            world.particles.particles = drops;
+            let side = mobile::inset() as usize;
+            let edge = if camera == 0 { 0..side } else { side + 640..wet.width };
+            // 雨点随机分布，单帧可以留空。固定地图动画，只推进一个雨滴寿命内的多批粒子。
+            let mut visible = false;
+            let life = world.particles.particles.iter()
+                .filter_map(|p| p.document.life).max().unwrap() as u64;
+            for _ in (0..life).step_by(20) {
+                now += 20;
+                world.advance_particles(&assets, now)?;
+                world.scene(&mut assets)?.render(&mut assets, &mut font, &mut wet)?;
+                if wet.pixels.iter().zip(&dry.pixels).enumerate().any(|(i, (a, b))| {
+                    a != b && edge.contains(&(i % wet.width))
+                }) {
+                    visible = true;
+                    break;
+                }
+            }
+            assert!(visible, "雨层未覆盖边缘 {width} {camera}");
+        }
+    }
+    world.mobile_wide = false;
+    assert_eq!(world.particle_frame(&assets, 500).view_width, VIEW_WIDTH);
+    Ok(())
+}
+
+/// 641 列时左侧不留边，右侧仍须提交下一张雾层。与直接叠加原图的每一列对照。
+#[test]
+fn wide_fog_pixels() -> Result<()> {
+    let mut assets = map_assets()?;
+    let mut font = Font::new(assets.font()?)?;
+    let path = "map/sunderland/s601.map";
+    let map = Map::parse(&assets.pvf.read(path)?)?;
+    let (index, fog) = map.background_animations.iter().enumerate()
+        .find(|(_, bg)| bg.layer == Layer::Close && !bg.below).unwrap();
+    let clip = assets.animation(&resolve(path, &fog.path)?)?;
+    let frame = &clip.frames[0];
+    let (image, number) = frame.image.as_ref().unwrap();
+    let sprite = assets.sprite(image, *number)?;
+    let mut world = MapScene::load(&mut assets, path.into(), map, vec![], None)?;
+    world.enable_mobile_view(&mut assets)?;
+    assert!(world.mobile_wide);
+    for width in [641, 854, 1067] {
+        mobile::configure(width, 480);
+        let mut actual = Canvas::mobile()?;
+        let mut expected = Canvas::mobile()?;
+        let mut scene = world.scene(&mut assets)?;
+        scene.render(&mut assets, &mut font, &mut actual)?;
+        let id = scene.find(&format!("map-background-{index}"))?;
+        scene.set_visible(id, false)?;
+        scene.render(&mut assets, &mut font, &mut expected)?;
+        for x in (0..width as i32).step_by(VIEW_WIDTH as usize) {
+            expected.sprite_styled(&sprite, [x, frame.position[1]], SpriteStyle {
+                rgba: frame.rgba, ..Default::default()
+            });
+        }
+        assert!(actual.pixels == expected.pixels, "雾层平铺 {width}");
+    }
+    Ok(())
+}
+
 /// 对照图先关闭雾层，再用同一时刻的原图按完整周期覆盖整幅地图。
 #[test]
 fn scrolling_background_pixels() -> Result<()> {

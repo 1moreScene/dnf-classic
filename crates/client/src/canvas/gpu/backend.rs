@@ -19,11 +19,13 @@ pub(crate) struct Selection {
 }
 
 impl Selection {
-    /// Android 直接使用 Vulkan。桌面客户端仍须显式指定 --gpu。
+    /// Android 直接使用 Vulkan，iOS 使用 Metal。桌面客户端仍须显式指定 --gpu。
     pub(crate) fn new() -> Result<Self> {
         let api = std::env::var("DNF_RENDERER").ok();
         let mode = if cfg!(target_os = "android") {
             "vulkan"
+        } else if cfg!(target_os = "ios") {
+            "metal"
         } else if std::env::args_os().any(|arg| arg == "--gpu") {
             match api.as_deref() {
                 Some(name @ ("dx11" | "dx12" | "metal" | "vulkan")) => name,

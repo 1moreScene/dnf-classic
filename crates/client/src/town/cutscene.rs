@@ -107,7 +107,7 @@ impl TownScene {
         scene.audio.stage.clone_from(&self.map.sounds);
         scene.audio.listener = self.player.position()[0];
         if let Some((path, frame)) = &cut.image {
-            let id = layout::image(&mut scene, assets, "town-cutscene", path, *frame, [0, 0])?;
+            let id = layout::area_cutscene(&mut scene, assets, "town-cutscene", path, *frame)?;
             scene.states[id.index()].alpha_ref = ALPHA_REF;
         }
         let id = layout::image(

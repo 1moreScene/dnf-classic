@@ -159,10 +159,22 @@ impl Menu {
         Ok(())
     }
 
-    /// 956C0A 以 435 为行区下沿，上方按实际按钮数展开。
-    pub(crate) fn rect(self) -> [i32; 4] {
+    const PANEL_EDGE: i32 = 11;
+
+    /// 956C0A 以 435 为行区下沿。桌面端让外框下沿落在这里，给下面的疲劳条留出空间。
+    fn rect(self) -> [i32; 4] {
         let height = self.rows().1.len() as i32 * 26;
-        [264, 435 - height, 108, height]
+        let bottom = if cfg!(any(target_os = "android", target_os = "ios")) {
+            435
+        } else {
+            435 - Self::PANEL_EDGE
+        };
+        [264, bottom - height, 108, height]
+    }
+
+    /// 原始行区与弹出菜单采用同一变换，禁用行不让点击传给下层。
+    pub(crate) fn screen_rect(self, scene: &Scene) -> [i32; 4] {
+        scene.hud_layout.rect(self.rect())
     }
 
     /// 菜单外捕获点击，禁用行仍遮挡下层控件。
@@ -187,12 +199,20 @@ impl Menu {
             )?,
             assets,
         )?;
-        scene.set_size(outside, [640, 480])?;
+        if cfg!(any(target_os = "android", target_os = "ios")) {
+            scene.set_size(outside, [640, 480])?;
+        } else {
+            let view = scene.screen_view();
+            scene.set_position(outside, [view.left, 0])?;
+            scene.set_size(outside, [view.width, crate::town::mobile::HEIGHT])?;
+        }
+        let first = scene.states.len();
+        let edge = Self::PANEL_EDGE;
         layout::panel(
             scene,
             assets,
             &format!("{group}:panel"),
-            [x - 11, y - 11, w + 22, h + 22],
+            [x - edge, y - edge, w + 2 * edge, h + 2 * edge],
             layout::COMMON,
             0,
         )?;
@@ -215,7 +235,11 @@ impl Menu {
                 scene.register_help_text(id, [0, 0, w, 26], [120, 25], label)?;
             }
         }
-        Self::buttons(scene, assets, false)
+        Self::buttons(scene, assets, false)?;
+        if !cfg!(any(target_os = "android", target_os = "ios")) {
+            scene.hud_layout.menu = [first, scene.states.len()];
+        }
+        Ok(())
     }
 }
 

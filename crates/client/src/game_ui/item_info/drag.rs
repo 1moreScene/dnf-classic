@@ -272,8 +272,8 @@ impl Scene {
                 .find_map(|s| {
                     let [x, y] = s.position(self);
                     let pad = if s.hit.space == route.grid { pad } else { 0 };
-                    contains([x - pad, y - pad, SIZE + pad * 2, SIZE + pad * 2], p)
-                        .then(|| s.current(self))
+                    let rect = [x - pad, y - pad, SIZE + pad * 2, SIZE + pad * 2];
+                    contains(self.hud_rect(target_owner, rect), p).then(|| s.current(self))
                 })
             {
                 return Some(hit);
@@ -338,12 +338,14 @@ impl Scene {
             .item_target(false)
             .filter(|h| h.address() == capture.source);
         // 953540 只有有效捕获释放到场景空白处才进入丢弃流程。
+        // 即使从背包拖出，场景下沿也随底栏移动，避免在放大后的底栏上触发丢弃。
+        let bottom = self.hud_point(self.hud_layout.first, [0, 409])[1];
         let discard = capture.source.space == 0 && capture.source.slot >= 3
             && self.pressed == Some((capture.owner, 0)) && self.window_focused
             && self.states[capture.owner].alive && self.states[capture.owner].visible
             && self.modal_start == 0 && self.open_combo.is_none()
             && !self.pointer_over_window() && self.hit().is_none()
-            && self.pointer.is_some_and(|p| contains([0, 0, 640, 409], p));
+            && self.pointer.is_some_and(|p| contains([0, 0, 640, bottom], p));
         self.cancel_item_drag();
         if let Some(target) = target {
             self.emit(

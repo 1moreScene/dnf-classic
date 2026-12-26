@@ -6,7 +6,7 @@ impl Assets {
         for file in fs::read_dir(root)? {
             let file = file?;
             let name = file.file_name().to_string_lossy().to_ascii_lowercase();
-            if !name.starts_with("sprite_map") || !name.ends_with(".npk") {
+            if !(name.starts_with("sprite_map") || name.starts_with("sprite_monster_ranjerus")) || !name.ends_with(".npk") {
                 continue;
             }
             let mut archive = Archive::open(file.path())?;

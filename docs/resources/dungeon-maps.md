@@ -6,7 +6,7 @@
 
 ## 选图表
 
-来源为本地 Citris-60 的 `dnf-client/Script.pvf`，SHA-256 为 `5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230`。`worldmap/worldmap.lst` 的 15 份 WDM 有 58 行，引用 57 个不同的地下城。地下城 9 有两个任务条件。`dungeon/dungeon.lst` 另有 2000、2001、2002、3000、3001、3002、10000，未从 WDM 选图。
+以下统计来源为修订前的本地 Citris-60 原版 `Script.pvf`，当前宽屏修订见[房间复查](../../tools/wide_audit/ROOMS.md)，SHA-256 为 `5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230`。`worldmap/worldmap.lst` 的 15 份 WDM 有 58 行，引用 57 个不同的地下城。地下城 9 有两个任务条件。`dungeon/dungeon.lst` 另有 2000、2001、2002、3000、3001、3002、10000，未从 WDM 选图。
 
 | WDM | 普通难度首房候选 | 需额外条件或特殊模式 |
 | --- | --- | --- |

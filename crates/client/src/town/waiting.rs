@@ -236,6 +236,7 @@ impl TownScene {
         packets: &mut Vec<PeerMessage>,
         ui: &mut crate::game_ui::GameUi,
     ) -> Result<()> {
+        self.touch_input.bind(&mut self.input_devices,&self.input_bindings);
         let mut held = self.input_bindings.pressed_keys(&self.input_devices);
         self.input_devices.primary.finish_frame();
         if !input {
@@ -249,6 +250,9 @@ impl TownScene {
             let actor = &mut f.active.player;
             if mine && !input {
                 actor.runtime.checker.clear();
+            }
+            if mine {
+                actor.runtime.set_stick(self.touch_input.stick.filter(|_|input));
             }
             actor.update(
                 now,

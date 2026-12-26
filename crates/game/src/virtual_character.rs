@@ -1,6 +1,9 @@
 //! CNRDVirtualCharacter 的公共城镇移动记录；与 IRDCharacter 的副本动作、重力和攻击分开。
 use crate::{
-    character::movement::{MovementDirection, movement_directions},
+    character::movement::{
+        MovementDirection, StickDirection, movement_directions, running_parameters,
+        walking_parameters,
+    },
     command::CNCommandChecker,
     numeric::truncate_i32,
     physics::{AxisMotionState, MotionAxis, round_coordinate},
@@ -95,6 +98,9 @@ pub struct CNRDVirtualCharacter {
     /// 1091F94 仅控制本机的输入分支，远端角色始终按收包目标移动。
     #[serde(skip)]
     following_local_target: bool,
+    /// 城镇原位置包只容纳八个移动方向和一个倍率。此处只保留本机摇杆的外推参数。
+    #[serde(skip)]
+    stick_prediction: Option<([MovementDirection; 2], f32)>,
 }
 impl CNRDVirtualCharacter {
     /// 42973B..429793 的列表行只初始化坐标与朝向。521C80 忽略纵向值，保留构造时的朝右。
@@ -141,6 +147,7 @@ impl CNRDVirtualCharacter {
             target: position,
             previous_position: position,
             following_local_target: false,
+            stick_prediction: None,
         })
     }
     /// 原 CNRDObject +94 → 521AE0 → 449F70，对外读取经过原坐标舍入的整数位置。
@@ -177,8 +184,66 @@ impl CNRDVirtualCharacter {
         self.directions = directions;
         self.update_velocity()
     }
+
+    /// 城镇只有一套移动速度。外圈沿用其上限，内圈按原步行和奔跑两套轴参数的比例收缩。
+    pub fn update_stick(&mut self, stick: StickDirection) -> Result<()> {
+        use MovementDirection::Stopped;
+        let [x, y] = stick.directions();
+        let candidates = [[x, Stopped], [Stopped, y], [x, y]];
+        let mut straight = [
+            town_velocity(candidates[0], self.speed_multiplier)?[0],
+            town_velocity(candidates[1], self.speed_multiplier)?[1],
+        ];
+        let mut diagonal = town_velocity(candidates[2], self.speed_multiplier)?;
+        if !stick.running {
+            let walk = walking_parameters([1.; 2])?;
+            let run = running_parameters([1.; 2])?;
+            for axis in 0..2 {
+                straight[axis] *=
+                    walk[axis].straight_speed as f32 / run[axis].straight_speed as f32;
+                diagonal[axis] *=
+                    walk[axis].diagonal_speed as f32 / run[axis].diagonal_speed as f32;
+            }
+        }
+        let velocity = stick.velocity(straight, diagonal);
+        self.cancel_move_to();
+        self.directions = [x, y];
+        for (axis, speed) in self.axes.iter_mut().zip(velocity) {
+            axis.velocity = speed;
+        }
+
+        // 对同象限的两条轴线和斜线做投影，选原包接收端外推误差最小的方向。
+        // 单纯发符号会让接近水平的档位在远端按斜线连续外推 500 ms。
+        let mut best = f32::INFINITY;
+        for dirs in candidates {
+            if dirs == [Stopped; 2] {
+                continue;
+            }
+            let [a, b] = town_velocity(dirs, 1.)?;
+            let scale = (velocity[0] * a + velocity[1] * b) / (a * a + b * b);
+            let error = (velocity[0] - scale * a).powi(2) + (velocity[1] - scale * b).powi(2);
+            if error < best {
+                best = error;
+                self.stick_prediction = Some((dirs, scale));
+            }
+        }
+        Ok(())
+    }
+
+    /// 只有摇杆移动需要投影；暂停、键盘和点击移动原样使用既有方向。
+    pub fn network_directions(&self) -> [MovementDirection; 2] {
+        self.prediction().0
+    }
+
+    /// 暂停清除了当前方向时，上一帧的外推参数失效。
+    fn prediction(&self) -> ([MovementDirection; 2], f32) {
+        self.stick_prediction
+            .filter(|_| self.directions != [MovementDirection::Stopped; 2])
+            .unwrap_or((self.directions, self.speed_multiplier))
+    }
     /// 原 4B6FF0/4B1CC0 的整数截断完成后写入浮点速度；不改变正在进行的轴积分。
     fn update_velocity(&mut self) -> Result<()> {
+        self.stick_prediction = None;
         let velocity = town_velocity(self.directions, self.speed_multiplier)?;
         for (axis, velocity) in self.axes.iter_mut().zip(velocity) {
             axis.velocity = velocity;
@@ -278,6 +343,6 @@ impl CNRDVirtualCharacter {
     }
     /// 原 4B2110 发送倍率乘一百后截断的低十六位，不能采用饱和浮点转换。
     pub fn network_speed(&self) -> u16 {
-        truncate_i32(f64::from(self.speed_multiplier) * 100.0) as u16
+        truncate_i32(f64::from(self.prediction().1) * 100.0) as u16
     }
 }

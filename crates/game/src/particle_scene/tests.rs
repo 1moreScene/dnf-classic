@@ -14,6 +14,62 @@ fn fixture() -> Result<(Archive, ParticleScene, ObjectWorld)> {
     Ok((archive, scene, ObjectWorld::default()))
 }
 
+/// 以三组正式 PTL 验证相机原点、创建区域、切换画幅和共享资源。已有图形不因后一次扩展而改变。
+#[test]
+fn wide_screen_particle_emitters() -> Result<()> {
+    let (archive, mut scene, _) = fixture()?;
+    for (name, area) in [("bigglass", 450), ("smallglass", 450), ("flash", 640)] {
+        let path = format!("passiveobject/character/swordman/particle/waveeyefinish{name}.ptl");
+        let original = GraphicSource::load(&archive, &path)?;
+        let mut emitter = MotionEmitter::screen_centered(&original, 200, 0);
+        scene.particles.clear();
+        for width in [640, 854, 1067, 640] {
+            scene.settings.view_width = width;
+            scene.settings.origins = Some([[0, 120], [-100, 120], [-200, 120], [-345, 87]]);
+            let point = emitter.emission_point(scene.frame());
+            assert_eq!(point, [345 + width / 2, 233, 0]);
+            let range = (area * width + 320) / 640;
+            assert_eq!(emitter.source.document.area[0], range);
+            assert_eq!(original.document.area[0], area);
+            let first = scene.particles.len();
+            let mut clock = scene.emitter(0);
+            scene.emit_directed(&emitter.source, &mut clock, point, true, 200, None)?;
+            assert!(scene.particles.len() > first, "{name} {width}");
+            for p in &scene.particles[first..] {
+                let x = p.motion.spawn.position[0] as i32;
+                assert!((point[0] - range / 2..=point[0] + (range + 1) / 2).contains(&x));
+                assert_eq!(p.scale, 1.);
+            }
+            assert_eq!(scene.particles[0].document.area[0], area);
+        }
+    }
+    Ok(())
+}
+
+/// 93B5CF 仍检查左端横坐标。相同的视口外相对距离给出相同倍率，被动对象始终不受影响。
+#[test]
+fn wide_screen_particle_quality() -> Result<()> {
+    let mut d = ParticleDocument::parse_for_playback(
+        br#"[creation frequency] 100 [life time] 1000 [object] `a` -1 [/object]"#,
+    )?;
+    d.effect_rate = Some([0, 50, 100]);
+    let mut frame = EffectFrame { origins: Some([[0, 120]; 4]), ..Default::default() };
+    for width in [640, 854, 1067] {
+        frame.view_width = width;
+        let rate = |x: i32, y: i32| frame.factor(&d, [x as f32, y as f32, 0.], 100.);
+        assert_eq!(rate(0, 0), 1.);
+        assert_eq!(rate(width - 1, 0), 1.);
+        assert_eq!(rate(width - 1, 600), 1.);
+        assert_eq!(rate(width, 600), 0.);
+        assert_eq!(rate(-width / 5, 0), rate(width - 1 + width / 5, 0));
+        assert!((rate(-width / 5, 0) - 0.5).abs() < 0.01);
+        assert_eq!(rate(width * 2, 0), 0.);
+    }
+    d.kind = "[passive object]".into();
+    assert_eq!(frame.factor(&d, [4000., 0., 0.], 100.), 1.);
+    Ok(())
+}
+
 /// 固定帧序列下同时检查可见数量、覆盖位置、顺序和全局随机消耗。耗时只供同机比较。
 #[test]
 #[ignore]

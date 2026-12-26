@@ -30,16 +30,31 @@ struct ChangeStatusIconInfo {
 struct IconTransition {
     entering: bool,
     started: i32,
-    x: i32,
+    slot: usize,
 }
 
 impl ChangeStatusIconInfo {
-    /// 52BB20 记录变化瞬间的横坐标，250 毫秒内按 52BC20 的方向移动并改变透明度。
+    // A4FD14 的首格、步长和 A4FA43 的可悬停右界。
+    const LEFT: i32 = 85;
+    const STEP: i32 = 22;
+    const RIGHT: i32 = 0x131;
+    const COLUMNS: i32 = (Self::RIGHT - Self::LEFT) / Self::STEP;
+
+    /// 桌面按原悬停范围向上换行，过渡动画与常驻图使用相同的列和行偏移。
+    fn offset(index: usize) -> [i32; 2] {
+        let slot = index as i32;
+        if cfg!(any(target_os = "android", target_os = "ios")) {
+            return [slot * Self::STEP, 0];
+        }
+        [(slot % Self::COLUMNS) * Self::STEP, -(slot / Self::COLUMNS) * Self::STEP]
+    }
+
+    /// 52BB20 记录变化瞬间的槽位，250 毫秒内按 52BC20 的方向移动并改变透明度。
     fn transition(entering: bool, now: i32, index: usize) -> IconTransition {
         IconTransition {
             entering,
             started: now,
-            x: 62 + 22 * index as i32,
+            slot: index,
         }
     }
 
@@ -74,7 +89,8 @@ impl ChangeStatusIconInfo {
         const IMAGE: &str = "interface/status_icon.img";
         if let Some(t) = &self.transition {
             let elapsed = now.wrapping_sub(t.started).clamp(0, 250);
-            let travel = 22 * elapsed / 250;
+            let [dx, dy] = Self::offset(t.slot);
+            let travel = Self::STEP * elapsed / 250;
             let (y, alpha) = if t.entering {
                 (374 + travel, 255 * elapsed / 250)
             } else {
@@ -86,10 +102,12 @@ impl ChangeStatusIconInfo {
                 &format!("hud:status:{index}:moving"),
                 IMAGE,
                 self.frame,
-                [t.x, y],
+                [62 + dx, y + dy],
             )?;
             scene.set_alpha(id, alpha as u8)?;
         } else {
+            let [dx, dy] = Self::offset(index);
+            let x = Self::LEFT + dx;
             for (layer, frame) in [0, self.frame].into_iter().enumerate() {
                 let id = layout::image(
                     scene,
@@ -97,10 +115,10 @@ impl ChangeStatusIconInfo {
                     &format!("hud:status:{index}:{layer}"),
                     IMAGE,
                     frame,
-                    [85 + 22 * index as i32, 410],
+                    [x, 410 + dy],
                 )?;
                 // A4FA43 只在物品栏上方的可悬停范围打开 80h 窗口。
-                if layer == 1 && 85 + 22 * (index as i32) < 0x131 {
+                if layer == 1 && x < Self::RIGHT {
                     let Some(kind) = self.kind else {
                         // 9E89A0 由两次格式化将四个百分号还原为一个。
                         if self.frame == 0x5d
@@ -166,11 +184,12 @@ pub(crate) struct BlindMask {
 
 impl BlindMask {
     /// 523AB8..523B02 插值后先写入单精度，再分别以扩展精度计算坐标并截断。
-    fn new([x, y]: [i32; 2], power: i32) -> Self {
+    fn new([x, y]: [i32; 2], power: i32, left: i32) -> Self {
         let scaled = dnf_game::random::interpolate_range(75., 0., power, 100);
         let factor = (1. + scaled * f64::from(0.01_f32)) as f32;
+        // 向零截断须以可见首列为原点。先在居中 UI 坐标截断会在跨过零点时偏一列。
         let origin = [
-            (f64::from(x) - 245. * f64::from(factor)) as i32,
+            (f64::from(x - left) - 245. * f64::from(factor)) as i32 + left,
             (f64::from(y) - 345. * f64::from(factor)) as i32,
         ];
         Self { origin, factor }
@@ -193,10 +212,10 @@ struct Shake {
 
 impl Shake {
     /// A4237D..A423EF 先减去锚点偏移，仅纵坐标达到 370 时避开底部界面。
-    fn anchor([x, y]: [i32; 2]) -> [i32; 2] {
+    fn anchor([x, y]: [i32; 2], view: crate::town::mobile::ScreenView) -> [i32; 2] {
         let top = y - 22;
         [
-            (x - 72).clamp(0, 496),
+            (x - 72).clamp(view.left, view.left + view.width - 2 * 72),
             if top >= 370 { top - 180 } else { top },
         ]
     }
@@ -293,6 +312,29 @@ impl ActiveStatusHud {
         }
     }
 
+    /// 只将城镇和副本的状态图标提交给同一个底栏合成层。失明和挣脱提示仍跟随角色。
+    fn draw_icons(
+        scene: &mut Scene,
+        assets: &mut Assets,
+        icons: &[ChangeStatusIconInfo],
+        now: i32,
+        experience: Option<i32>,
+        changes: &Changes,
+    ) -> Result<()> {
+        let first = scene.states.len();
+        for (index, entry) in icons.iter().enumerate() {
+            entry.draw(scene, assets, index, now, experience, changes)?;
+        }
+        if !cfg!(any(target_os = "android", target_os = "ios")) && !icons.is_empty() {
+            type Icon = ChangeStatusIconInfo;
+            scene.hud_layout.status = [first, scene.states.len()];
+            // 动画过渡期间也提前留出最终图标宽度，避免通知按钮来回跳动。
+            scene.hud_layout.status_right =
+                Icon::LEFT + Icon::STEP * (icons.len() as i32).min(Icon::COLUMNS);
+        }
+        Ok(())
+    }
+
     /// 重新进入城镇后从角色的剩余效果恢复常驻图标。
     pub(crate) fn town_experience(
         scene: &mut Scene,
@@ -300,12 +342,12 @@ impl ActiveStatusHud {
         percent: i32,
     ) -> Result<()> {
         assets.mount("active-status-hud-resources.json")?;
-        ChangeStatusIconInfo {
+        let icon = ChangeStatusIconInfo {
             kind: None,
             frame: 0x5d,
             transition: None,
-        }
-        .draw(scene, assets, 0, 0, Some(percent), &Changes::default())
+        };
+        Self::draw_icons(scene, assets, &[icon], 0, Some(percent), &Changes::default())
     }
 
     /// 先截止失明遮罩的世界范围，再绘制物品栏上方图标和两层挣脱提示。
@@ -326,7 +368,8 @@ impl ActiveStatusHud {
             // 523A95..523AB0 调用 49DE50 时两次传入的离地高度系数分别为 0 和 1。
             let [wx, wy, _] = actor.position();
             let ground = world.screen_position([wx, wy, 0], Layer::Normal);
-            scene.blind = Some([BlindMask::new(ground, power), BlindMask::new([x, y], power)]);
+            let left = world.screen_view().left;
+            scene.blind = Some([BlindMask::new(ground, power, left), BlindMask::new([x, y], power, left)]);
         }
         let changes = Changes::collect(actor, effects)?;
         let frames = states
@@ -336,9 +379,7 @@ impl ActiveStatusHud {
             .chain(self.experience.map(|_| (0x5d, None)));
         let mut icons = self.icons.borrow_mut();
         Self::sync_icons(&mut icons, frames, now);
-        for (index, entry) in icons.iter().enumerate() {
-            entry.draw(scene, assets, index, now, self.experience, &changes)?;
-        }
+        Self::draw_icons(scene, assets, &icons, now, self.experience, &changes)?;
         let mut shake = self.shake.borrow_mut();
         if !states.immobilized() {
             *shake = None;
@@ -354,7 +395,7 @@ impl ActiveStatusHud {
                 layers.push((path, CNRDAnimation::new(assets.game_animation(path)?, now)?));
             }
             *shake = Some(Shake {
-                position: Shake::anchor([x, y]),
+                position: Shake::anchor([x, y], world.screen_view()),
                 layers,
             });
         }
@@ -376,4 +417,59 @@ impl ActiveStatusHud {
         }
         Ok(())
     }
+}
+
+/// 用真实 IMG 覆盖两排状态和三枚通知，并从实际渲染报告核对缩放后的悬停对象。
+#[cfg(all(test, not(any(target_os = "android", target_os = "ios"))))]
+#[test]
+fn scaled_status_and_notices() -> Result<()> {
+    use crate::{canvas::Canvas, font::Font, game_ui::CNRDBaseInterface};
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    assets.mount("game-ui-resources.json")?;
+    assets.mount("active-status-hud-resources.json")?;
+    let mut font = Font::new(assets.font()?)?;
+    let mut canvas = Canvas::new(854, 480)?;
+    canvas.mobile_surface = true;
+    let icons: Vec<_> = ActiveStatus::ALL.iter().copied().filter_map(|kind| {
+        Some(ChangeStatusIconInfo { kind: Some(kind), frame: icon(kind)?, transition: None })
+    }).collect();
+    assert!(icons.len() > ChangeStatusIconInfo::COLUMNS as usize);
+    let mut scene = Scene::from_document("hud", dnf_pvf::ui::Document {
+        encoding: "utf-8-bom", controls: vec![],
+    }, &mut assets)?;
+    scene.mobile_wide = true;
+    ActiveStatusHud::draw_icons(&mut scene, &mut assets, &icons, 0, None, &Changes::default())?;
+    scene.hud_layout.first = scene.states.len();
+    let hud = CNRDBaseInterface::default();
+    hud.draw_notices(&mut scene, &mut assets, true, Some(19), true)?;
+    scene.hud_layout.end = scene.states.len();
+    for percent in [50, 100, 125] {
+        scene.hud_layout.percent = percent;
+        let mut right = 0;
+        for (name, x, y, size) in [
+            ("hud:status:0:1", 85, 410, 22),
+            ("hud:status:10:1", 85, 388, 22),
+            ("hud:status:9:1", 283, 410, 22),
+            ("hud:mail", 311, 411, 20),
+            ("hud:stamina", 331, 411, 20),
+            ("hud:quest-complete", 351, 411, 20),
+        ] {
+            let id = scene.find(name)?;
+            assert_eq!(scene.state(id)?.position, [x, y]);
+            let [left, top, w, h] = scene.hud_rect(id.index(), [x, y, size, size]);
+            if x > 85 {
+                assert!(left >= right);
+            }
+            right = left + w;
+            scene.pointer = Some([left + w / 2, top + h / 2]);
+            let report = scene.render(&mut assets, &mut font, &mut canvas)?;
+            let help = report.help.context("缺少状态或通知提示")?;
+            assert_eq!(help.control, id, "{percent}% {name}");
+            if size == 22 {
+                assert_eq!(help.rect[..2], [left + 10, top - 10]);
+            }
+        }
+    }
+    Ok(())
 }

@@ -1,5 +1,9 @@
 //! CNRDOptionWindow 的两种入口以及 CNKeyMapper 编辑副本。
 mod repeat;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+mod hud_scale;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub(crate) use hud_scale::HudScale;
 pub(crate) use repeat::RepeatSettings;
 use repeat::RepeatEditor;
 use super::{GameUi, WindowKind, window};
@@ -46,6 +50,8 @@ pub(crate) enum Page {
 
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct CNRDOptionWindow {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    pub(crate) hud_scale: HudScale,
     pub(crate) repeat: RepeatSettings,
     pub(crate) repeat_editor: Option<RepeatEditor>,
     pub current: GameOptions,
@@ -96,6 +102,28 @@ impl CNRDOptionWindow {
             self.current
         }
     }
+    /// 本机快捷栏与账号设置共享提交时机，但不占用协议中的保留字段。
+    fn game_changed(&self) -> bool {
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        if self.hud_scale.draft != self.hud_scale.current {
+            return true;
+        }
+        self.draft.game != self.current.game
+    }
+    /// 保存按钮和离开设置页时的肯定答复走同一个入口。
+    fn apply_game(&mut self) {
+        self.current.game = self.draft.game;
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        self.hud_scale.apply();
+    }
+    /// 关闭时丢弃未提交的即时预览，保留已确认的本机写入请求。
+    fn reset_draft(&mut self) {
+        self.draft = self.current;
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        {
+            self.hud_scale.draft = self.hud_scale.current;
+        }
+    }
     /// A1CB80 改键后前进到下一项，跨组时同步滚动条。Pause 在 A1E5BF 被排除。
     pub(crate) fn capture_key(&mut self, key: &str) -> bool {
         let Some(action) = self.capture else {
@@ -135,9 +163,7 @@ impl GameUi {
             self.manager.focus(handle)?;
             return self.manager.raise(handle);
         }
-        if self.options.page == Some(Page::Game)
-            && self.options.draft.game != self.options.current.game
-        {
+        if self.options.page == Some(Page::Game) && self.options.game_changed() {
             self.options.next_page = next;
             self.options.prompt = Some(21265);
             return Ok(());
@@ -167,7 +193,7 @@ impl GameUi {
         self.options.cooldown = None;
         self.options.prompt = None;
         self.options.capture = None;
-        self.options.draft = self.options.current;
+        self.options.reset_draft();
         Ok(())
     }
     /// 104、152 和 43 号弹窗共用确认、否决、关闭按钮。
@@ -188,7 +214,7 @@ impl GameUi {
             Some(21265) => {
                 let next = self.options.next_page.take();
                 if yes {
-                    self.options.current.game = self.options.draft.game;
+                    self.options.apply_game();
                     self.change_options(next)?;
                 }
             }
@@ -273,13 +299,16 @@ impl GameUi {
         if self.options.page != Some(Page::Game) || self.options.prompt.is_some() {
             return Ok(false);
         }
-        if let (Some((id, _)), Some([px, _])) = (scene.pressed, scene.pointer)
-            && let Some(channel) = scene.document().controls[id]
-                .name
-                .strip_prefix("option:volume:")
-        {
-            let x = scene.states[id].position[0] - assets.option_sd.int("volume l edge")?;
-            return self.options.volume(channel.parse()?, px - x, assets);
+        if let (Some((id, _)), Some([px, _])) = (scene.pressed, scene.pointer) {
+            let name = &scene.document().controls[id].name;
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            if name == hud_scale::SLIDER && self.options.menu.is_none() {
+                return self.options.hud_scale.sample(px - scene.states[id].position[0], assets);
+            }
+            if let Some(channel) = name.strip_prefix("option:volume:") {
+                let x = scene.states[id].position[0] - assets.option_sd.int("volume l edge")?;
+                return self.options.volume(channel.parse()?, px - x, assets);
+            }
         }
         Ok(false)
     }
@@ -415,7 +444,7 @@ impl GameUi {
                     "option:save" => {
                         self.options.capture = None;
                         if self.options.page == Some(Page::Game) {
-                            self.options.current.game = self.options.draft.game;
+                            self.options.apply_game();
                             self.close_options()?;
                         } else if self.options.draft.keys == self.options.current.keys {
                             self.close_options()?;
@@ -432,6 +461,14 @@ impl GameUi {
                     }
                     name if name.starts_with("option:key:") => {
                         self.options.capture = Some(name[11..].parse()?)
+                    }
+                    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                    hud_scale::SLIDER if self.options.page == Some(Page::Game) => {
+                        if let Some([px, _]) = scene.pointer {
+                            let x = self.manager.window(handle)?.position[0];
+                            let (left, _) = hud_scale::track(assets)?;
+                            self.options.hud_scale.sample(px - x - left, assets)?;
+                        }
                     }
                     name if name.starts_with("option:volume:") => {
                         if let Some([px, _]) = scene.pointer {
@@ -616,7 +653,7 @@ impl CNRDOptionWindow {
         assets: &mut Assets,
         font: &mut Font,
         [x, y]: [i32; 2],
-        cells: [i32; 2],
+        _cells: [i32; 2],
     ) -> Result<()> {
         let values = &self.draft.game.0;
         layout::image(
@@ -793,17 +830,26 @@ impl CNRDOptionWindow {
         if values[20] < 8 {
             scene.set_selection(combo, values[20] as i32)?;
         }
+        let save_y = y + assets.option_sd.int("return menu btn y")?;
         let width = assets.sprite(layout::COMMON, 12)?.canvas[0];
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        let save_x = {
+            let (start, end) = hud_scale::track(assets)?;
+            let button = x + start + end + hud_scale::THUMB_WIDTH;
+            let gap = (x + dx + 197 - button - width).max(0) / 2;
+            let height = assets.sprite(layout::COMMON, 12)?.canvas[1];
+            self.hud_scale.build(scene, assets, font, x, save_y + (height - hud_scale::THUMB_HEIGHT) / 2)?;
+            button + gap
+        };
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        let save_x = x + (_cells[0] * 12 - width) / 2;
         layout::numbered_button(
             scene,
             assets,
             font,
             "option:save",
             0x527c,
-            [
-                x + (cells[0] * 12 - width) / 2,
-                y + assets.option_sd.int("return menu btn y")?,
-            ],
+            [save_x, save_y],
             12,
         )?;
         Ok(())

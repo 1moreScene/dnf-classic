@@ -10,3 +10,8 @@ __pycache__/
 !/dnf-client/native/
 /dnf-client/native/*
 !/dnf-client/native/ui-numbered-override.str
+!/dnf-client/native/wide-upper.npk
+!/dnf-client/native/wide-left.npk
+!/dnf-client/native/wide-cutscene.npk
+!/dnf-client/native/wide-tiles.json
+!/dnf-client/native/touch-pad/

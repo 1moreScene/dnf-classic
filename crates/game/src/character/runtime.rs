@@ -6,7 +6,7 @@ use super::{
     character_entry::CharacterActionState,
     input::CharacterCommandBindings,
     lifecycle::{CommonActionLifecycle, LifecycleEffect},
-    movement::{MovementDirection, movement_directions},
+    movement::{MovementDirection, StickDirection, movement_directions},
     movement_control::{MovementAxisControl, MovementControlState},
     runtime_resources::{CharacterResources, RuntimeAttributes},
     skill_availability::{SkillAvailabilityContext, SkillAvailabilityState},
@@ -27,6 +27,7 @@ use dnf_pvf::Archive;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub mod skill_on;
+mod stick;
 
 /// 4BE380 对象事件表的受击框和霸体命令。
 #[derive(Clone, Copy)]
@@ -126,6 +127,9 @@ pub struct CharacterRuntime {
     pub character: CharacterActionState,
     pub resources: CharacterResources,
     pub movement: MovementControlState,
+    /// 本机当前摇杆档位及上一帧是否使用了插值速度，不放进对等对象的物理记录。
+    stick: Option<StickDirection>,
+    stick_applied: bool,
     pub physics: PhysicsControlState,
     pub queue: StateRequestQueue,
     pub checker: CNCommandChecker,
@@ -495,6 +499,8 @@ impl CharacterRuntime {
             },
             character: definition.character_action,
             resources,
+            stick: None,
+            stick_applied: false,
             movement: MovementControlState {
                 axes: [MovementAxisControl {
                     parameters: super::movement::MovementAxisParameters {
@@ -757,6 +763,9 @@ impl CharacterRuntime {
         }
         if std::mem::take(&mut self.resources.temporary_levels_cleared) {
             self.skills.clear_temporary_levels();
+        }
+        if result.as_ref().is_ok_and(|accepted| *accepted) {
+            self.apply_stick_velocity()?;
         }
         result
     }
@@ -1022,6 +1031,8 @@ impl CharacterRuntime {
             &mut self.physics,
             &mut self.resources,
         )?;
+        self.apply_stick_velocity()?;
+        let stick = self.movement_stick();
         if self.action.state == CharacterState::Standing
             && self.controlling
             && self.resources.input_directions[0] != MovementDirection::Stopped
@@ -1032,6 +1043,7 @@ impl CharacterRuntime {
             let [horizontal, vertical] = self.resources.input_directions;
             if (horizontal == MovementDirection::Stopped && vertical == MovementDirection::Stopped)
                 || (horizontal != MovementDirection::Stopped && horizontal != self.resources.facing)
+                || stick.is_some_and(|stick| !stick.running)
             {
                 self.queue.request(
                     CharacterState::Standing,
@@ -1095,10 +1107,15 @@ impl CharacterRuntime {
             }
         }
         let mut control = self.command_context(combo_accept_frame);
-        control.process_commands(
-            CommonCommandMatches::from_checker(&self.checker, &self.bindings),
-            &mut self.queue,
-        );
+        let mut commands = CommonCommandMatches::from_checker(&self.checker, &self.bindings);
+        if self.stick.is_some() {
+            // 摇杆按圈选走跑，来回跨越水平分界不算键盘双击。保留同帧攻击、跳跃的按下沿。
+            commands.dash = [
+                stick.is_some_and(|s| s.running) && !commands.attack && !commands.jump,
+                false,
+            ];
+        }
+        control.process_commands(commands, &mut self.queue);
         self.attack_buffer = control.attack_buffer;
         Ok(control)
     }

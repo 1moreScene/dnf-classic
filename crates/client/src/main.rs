@@ -20,7 +20,12 @@ fn run() -> Result<()> {
     #[cfg(all(feature = "packaged", target_os = "macos"))]
     fs::create_dir_all(dnf_protocol::macos_data_dir().context("missing HOME")?)?;
     // 窗口后端从进程参数读取 --gpu，各场景只解析自己的选项。
+    #[cfg(not(target_os = "ios"))]
     let args: Vec<_> = env::args().skip(1).filter(|arg| arg != "--gpu").collect();
+    // 忽略 UIKit 和调试器注入的启动参数，固定读取随应用签名的只读资源。
+    #[cfg(target_os = "ios")]
+    let args = vec!["--characters".to_owned(), "--assets".to_owned(),
+        env::current_exe()?.with_file_name("dnf-client").to_str().context("invalid iOS bundle path")?.to_owned()];
     // 直接从资源管理器或其他目录启动安装版时，资源与可执行文件相邻。
     #[cfg(feature = "packaged")]
     if !args.iter().any(|arg| arg == "--assets") {

@@ -50,8 +50,47 @@ impl TileColumn {
 }
 
 impl MapScene {
+    /// 仅投影可见的列，边界外只重用图像，不登记通行、物件或动画实例。
+    fn install_mobile_tiles(&self, scene: &mut Scene, assets: &mut Assets) -> Result<()> {
+        let x = self.mobile_camera_x();
+        let y = self.camera[1];
+        let first = scene.states.len();
+        let last = self.tile_columns.len() as i32 - 1;
+        let end = (x + mobile::width() + TILE_WIDTH - 1).div_euclid(TILE_WIDTH);
+        // 面板下方的末列由同相位的静态地面绘制，不往 MAP、通行表或物件列表添加任何内容。
+        let panel_floor = self.right_panel_width() > 0
+            && self.mobile_town.terrain.as_ref().is_some_and(|t| t.panel_floor.is_some());
+        for col in x.div_euclid(TILE_WIDTH)..end {
+            if panel_floor && col >= last {
+                break;
+            }
+            let source = col.clamp(0, last);
+            if source != col && self.mobile_town.terrain.as_ref().is_some_and(|t| t.sides.is_some()) {
+                continue;
+            }
+            for (control, spec) in &self.tile_columns[source as usize].images {
+                let mut instance = control.clone();
+                if source != col {
+                    instance.name.push_str(&format!("-margin-{col}"));
+                }
+                instance.position[0] += (col - source) * TILE_WIDTH - x - mobile::inset();
+                instance.position[1] -= y;
+                let mirror = source != col && self.mobile_town.reflect;
+                if mirror { instance.position[0] += TILE_WIDTH; }
+                let id = scene.add_prepared(instance, spec.clone(), assets)?;
+                if mirror { scene.set_image_scale(id, [0,0], [-1.,1.])?; }
+            }
+        }
+        scene.tile_controls = first..scene.states.len();
+        scene.tile_camera = [x, y];
+        Ok(())
+    }
+
     /// 按半开视口直接选列。只平移可见实例，场景控件仍保留各自的句柄和屏幕位置。
     pub(super) fn install_tiles(&self, scene: &mut Scene, assets: &mut Assets) -> Result<()> {
+        if self.mobile_wide {
+            return self.install_mobile_tiles(scene, assets);
+        }
         let [x, y] = self.camera;
         let start = x.div_euclid(TILE_WIDTH).max(0) as usize;
         let end = x

@@ -535,6 +535,7 @@ impl ActorView {
                     assets,
                 )?;
                 scene.sync_game_animation(id, &eye.animation, false, eye.scale)?;
+                scene.states[id.index()].screen_placement = Some(eye.placement);
                 scene.set_alpha(id, eye.alpha)?;
             }
         }
@@ -696,14 +697,13 @@ impl ActorView {
         let appearances=&cache.as_ref().context("missing temporary equipment composition")?.1;
         let screen = world.screen_position(actor.runtime.position(), Layer::Normal);
         if let Some(layer) = &actor.effects.mono_layer {
-            let alpha = layer.alpha(world.screen_position(layer.origin, Layer::Normal), actor.runtime.resources.now_ms);
+            let alpha = layer.alpha(|| world.in_view(layer.origin), actor.runtime.resources.now_ms);
             if alpha != 0 {
                 scene.mono_layers.push((layer.layer.draw_order(), layer.frame, alpha));
             }
         }
         for flash in &actor.effects.flashes {
-            let [x, y] = world.screen_position(flash.origin, Layer::Normal);
-            if (0..640).contains(&x) && (0..480).contains(&y)
+            if world.in_view(flash.origin)
                 && let Some(rgba) = flash.sample(actor.runtime.resources.now_ms)
                 && rgba[3] != 0
             {
@@ -863,7 +863,8 @@ impl ActorView {
                 if let Some(alpha)=alpha {scene.states[id.index()].animation_alpha=Some(alpha);}
                 if effect.clip_ground {
                     // 643C21..643C99 只画地面线以上的两个剑身图层。
-                    scene.set_clip(id,Some([-at[0],-at[1],640,at[1].max(0)]))?;
+                    let view = world.screen_view();
+                    scene.set_clip(id, Some([view.left - at[0], -at[1], view.width, at[1].max(0)]))?;
                 }
             }
             Ok(())

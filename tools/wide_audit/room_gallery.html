@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>副本房间与通道检查</title>
+<style>
+*{box-sizing:border-box}body{background:#101619;color:#e4ebee;font:15px/1.55 system-ui,sans-serif;margin:0 auto;padding:22px;max-width:1680px}
+h1{font-size:26px;margin:0}a{color:#7fe7d1}p{margin:7px 0}small,details{color:#bacad1}summary{cursor:pointer}
+nav{display:flex;gap:8px;align-items:center;flex-wrap:wrap;position:sticky;top:0;background:#101619f7;padding:14px 0;z-index:5}
+input,button,select{max-width:100%;font:inherit;color:#eaf0f4;background:#243137;border:1px solid #445b62;border-radius:5px;padding:5px 8px}
+input[type=checkbox]{accent-color:#77dac5}button{cursor:pointer}button:disabled{opacity:.5}button:hover{border-color:#7fe7d1}
+main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(560px,100%),1fr));gap:16px}
+article{background:#192226;border:1px solid #38474d;border-radius:9px;padding:14px;min-width:0;overflow-wrap:anywhere}
+b{color:#f6d68d}h2{font-size:18px;margin:0}.frame{display:block;position:relative;overflow:hidden;margin:10px auto}
+img{width:100%;display:block}.mark{border:2px solid #45ffe3;background:#18f7d52b;position:absolute;pointer-events:none}
+.edge{position:absolute;height:100%;top:0;border-left:1px dashed #ffcd65;pointer-events:none}
+.hide .mark,.hide .edge{display:none}article select{display:block;width:100%;margin-top:8px}
+</style>
+<h1>副本房间与通道检查</h1>
+<p>@SUMMARY@</p>
+<p><a href="maps.csv">地图分类</a>　<a href="rooms.csv">迷宫格子</a>　<a href="gates.csv">出口测量</a></p>
+<details><summary>如何看图</summary>
+<p>蓝绿色框表示有效出口触发区，金色线表示地图原始左右边界。点击截图打开原图。菜单坐标是原相机位置，门口机位按触发区中心跟随。黑边是当前回退画面。试铺、反射仅用于诊断。</p>
+<p>筛选中的试铺结论按同一地图最差组合统计。长竖线按相邻像素任一通道差值超过 24 且连续至少 100 行标记。底色指与清屏色相同，可能来自原画。初帧差异不代表整段动画或可通行性。</p>
+<p>只录制场景、物件和通道。原包补测与建图异常请单独复核。塔和战争图只展示静态场景。PVF SHA-256　@PVF@</p></details>
+<nav>
+<input type="search" id="q" placeholder="地图编号、路径或组合">
+<select id="dg"><option value="">全部副本</option></select>
+<select id="filter"><option value="">全部问题与状态</option></select>
+<select id="width"><option value="">重点机位</option><option value="854">桌面 16∶9</option><option value="1067">移动 20∶9</option><option value="844">844×480</option><option value="640">原 4∶3</option></select>
+<select id="scope"><option value="">全部范围</option><option value="1">原目录</option><option value="0">目录外</option></select>
+<label><input type="checkbox" id="overlay" checked>显示边界与触发区</label>
+<button id="prev">上一页</button><span id="count"></span><button id="next">下一页</button>
+</nav><main id="cards"></main>
+<script type="application/json" id="dataset">@DATA@</script>
+<script>
+// 直接读取内嵌数据，允许在本地离线打开。
+const el=id=>document.getElementById(id), rows=JSON.parse(el('dataset').textContent)
+const names={Left:'左',Right:'右',Up:'上',Down:'下'}, size=10
+const risks=['试铺有底色','试铺长竖线','试铺待复核','已补列长竖线']
+const types=['背景长竖线','延伸区有底色','一秒后门层无变化','中心未命中','移除门层无变化','门外有补列','已补列','回退640','844原宽足够','844试铺无底色',...risks,'整图底色复核','原包补测','建图异常','原图足宽']
+let page=0
+for(const d of [...new Set(rows.map(r=>r.d))].sort((a,b)=>a-b))el('dg').add(new Option('副本 '+d,d))
+for(const t of types)el('filter').add(new Option(t,t))
+// 使用文本节点显示项目路径及原始诊断信息。
+function add(parent,tag,txt){
+ const e=document.createElement(tag)
+ if(txt!==undefined)e.textContent=txt
+ parent.append(e)
+ return e
+}
+// 同一房间复用图框，切换视口时重新投影门区和逻辑边界。
+function card(r){
+ const box=add(el('cards'),'article')
+ add(box,'h2','副本 '+r.d+'　MAP '+r.m+'　'+r.span+' 宽')
+ add(box,'small',r.path+'　·　'+r.k)
+ add(box,'p',r.tags.join('　'))
+ const select=add(box,'select'),frame=add(box,'a'),caption=add(box,'b')
+ frame.className='frame';frame.target='_blank';frame.rel='noopener'
+ const img=add(frame,'img');img.alt=r.k;img.loading='lazy'
+ for(const [i,[path,w,s,center,cam,o,targets]] of r.pics.entries()){
+  const mode={'':'开门初帧','_terrain':'背景与地表','_c':'关门初帧','_open1':'开门 1 秒','_shut1':'关门 1 秒','_trial':'试铺','_reflect':'反射'}[s]
+  const focus=targets.map(j=>names[r.doors[j]]).filter(Boolean).join('、')
+  select.add(new Option(w+'　'+mode+'　相机 ('+cam+') '+(center?'中心 ':'')+(focus?focus+'门':''),i))
+ }
+ // 仅将投影结果覆盖到预览，原图保持完整。
+ function show(){
+  const [path,w,s,center,cam,[x,y]]=r.pics[select.selectedIndex]
+  frame.replaceChildren(img);img.src=path;frame.href=path;frame.style.maxWidth=w+'px'
+  img.width=w;img.style.aspectRatio=w+'/480'
+  for(const a of [x,x+r.span])if(a>0&&a<w){
+   const line=add(frame,'span');line.className='edge';line.style.left=100*a/w+'%'
+  }
+  const labels=[]
+  r.areas.forEach(([l,t,b,h],i)=>{
+   if(!r.doors[i])return
+   const rect=add(frame,'span');rect.className='mark'
+   Object.assign(rect.style,{left:100*(l+x)/w+'%',top:100*(t+y)/480+'%',width:100*b/w+'%',height:100*h/480+'%'})
+   const cx=l+x+b/2,cy=t+y+h/2
+   labels.push(names[r.doors[i]]+'门 ('+cx+', '+cy+')'+(cx<0||cx>=w||cy<0||cy>=480?' 画外':''))
+  })
+  caption.textContent=labels.join('　')
+ }
+ const first=r.pics.findIndex(p=>p[1]===1067&&!p[2]&&p[3])
+ const fit=r.pics.findIndex(p=>p[1]===844&&p[2]==='_trial'&&p[3])
+ let at=r.pics.findIndex(p=>p[0]===r.worst)
+ if(el('filter').value.startsWith('844'))at=fit
+ else if(!r.wide&&!risks.includes(el('filter').value))at=first
+ if(r.focus!==undefined&&!el('filter').value.startsWith('844'))at=r.pics.findIndex(p=>p[2]==='_open1'&&p[6].includes(r.focus))
+ const width=Number(el('width').value)
+ if(el('filter').value==='背景长竖线')at=r.pics.findIndex(p=>p[2]==='_terrain')
+ else if(width)at=r.pics.findIndex(p=>p[1]===width&&!p[2]&&p[3])
+ select.selectedIndex=at<0?first:at;select.onchange=show;show()
+ add(box,'p',(r.wide?'当前':'试铺')+' 1067　延伸区底色峰值 '+r.blank+'　最长竖线 '+r.line+' 行　去除物件后 '+r.terrain+' 行')
+ if(r.error)add(box,'small',r.error)
+ const details=add(box,'details');add(details,'summary',r.slots.length+' 条房间记录')
+ for(const [maze,pos,boss,kind,floor] of r.slots)add(details,'div',kind+'　'+(pos?'迷宫 '+maze+'　房间 ('+pos+')　首领 ('+boss+')':'序号 '+floor))
+}
+// 地图级筛选采用全部组合的最差结果，出口异常按当前组合展示。
+function render(){
+ const q=el('q').value.trim().toLowerCase(),t=el('filter').value
+ const list=rows.filter(r=>(!q||(r.path+' '+r.k).toLowerCase().includes(q))&&
+ (!el('dg').value||r.d==el('dg').value)&&(!el('scope').value||Number(r.main)==el('scope').value)&&
+ (!t||(risks.includes(t)?r.risk===t:r.tags.includes(t))))
+ const pages=Math.max(1,Math.ceil(list.length/size))
+ page=Math.max(0,Math.min(page,pages-1))
+ el('prev').disabled=!page;el('next').disabled=page===pages-1
+ el('count').textContent=new Set(list.map(r=>r.m)).size+' 图 · '+list.length+' 组　'+(page+1)+' / '+pages
+ el('cards').replaceChildren()
+ list.slice(page*size,(page+1)*size).forEach(card)
+}
+for(const id of ['q','dg','filter','scope','width'])el(id).oninput=()=>{page=0;render()}
+el('prev').onclick=()=>{page--;render();scrollTo(0,0)}
+el('next').onclick=()=>{page++;render();scrollTo(0,0)}
+el('overlay').onchange=()=>el('cards').classList.toggle('hide',!el('overlay').checked)
+render()
+</script></html>

@@ -102,6 +102,9 @@ def main():
         images.difference_update(json.loads((root / (group + '-resources.json')).read_bytes())['image_candidates'])
     # 附加动画补齐后的派生包使用新路径，旧清单引用的 NPK 保持可读。
     collect_maps(client, root, images, scripts, refresh_manifest=refresh, package_name='dungeon_maps_v3')
+    # 逐房间检查中发现的额外门、场景和地砖，独立打包以保留原有清单。
+    edges = set((ROOT / 'tools/wide_audit/room_images.txt').read_text(encoding='utf8').splitlines())
+    collect_maps(client, root, edges, [], 'room-edges', refresh_manifest=refresh)
     from monster_resources import build_monsters
     build_monsters(catalog, refresh)
     sound = audio(client, root, False, dungeon_maps=sounds, refresh_manifest=refresh)

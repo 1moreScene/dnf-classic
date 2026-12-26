@@ -94,6 +94,9 @@ fn swordman_render_wave_eye() -> Result<()> {
             }
             objects.extend(p.objects.instances.iter().map(|o| o.definition.index));
             let mut scene = room.scene(&mut assets, &mut font, &active)?;
+            if group == 8 && facing == MovementDirection::Left && matches!(now, 3200 | 11200 | 12200) {
+                super::super::wide_effects_test::wave_eye(&scene, &mut assets, &mut font, now)?;
+            }
             let screens = scene
                 .document()
                 .controls

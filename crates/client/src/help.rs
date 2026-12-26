@@ -126,19 +126,23 @@ impl Scene {
                 && !state.disabled
                 && self.window_allows_hover(index, pointer)
                 && contains(
-                    [
-                        x + help.rect[0],
-                        y + help.rect[1],
-                        help.rect[2],
-                        help.rect[3],
-                    ],
+                    self.hud_rect(
+                        index,
+                        [x + help.rect[0], y + help.rect[1], help.rect[2], help.rect[3]],
+                    ),
                     pointer,
                 )
         });
         let Some(help) = help else { return Ok(None) };
-        let [x, y] = self.states[help.owner.index()].position;
+        let index = help.owner.index();
+        let [x, y] = self.states[index].position;
         let popup = PopupText::measure(font, &help.text, false)?;
         let [box_width, box_height] = popup.size();
+        // 只变换相对于控件的锚点。指针已在屏幕坐标中，说明框也不跟随底栏缩放。
+        let above = |[dx, dy]: [i32; 2], offset: i32| {
+            let [left, bottom] = self.hud_point(index, [x + dx, y + dy]);
+            (left - offset, bottom)
+        };
         let (left, bottom) = match help.anchor {
             HelpAnchor::ActiveStatus => {
                 let clip = canvas.clip(None);
@@ -146,7 +150,7 @@ impl Scene {
                     assets,
                     font,
                     canvas,
-                    [x, y],
+                    self.hud_point(index, [x, y]),
                     &help.text,
                 );
                 canvas.clip(clip);
@@ -156,9 +160,9 @@ impl Scene {
                     text: help.text.clone(),
                 }));
             }
-            HelpAnchor::AboveLeft([dx, dy]) => (x + dx, y + dy),
-            HelpAnchor::Above([dx, dy]) => (x + dx - box_width / 2, y + dy),
-            HelpAnchor::AboveRight([dx, dy]) => (x + dx - box_width, y + dy),
+            HelpAnchor::AboveLeft(at) => above(at, 0),
+            HelpAnchor::Above(at) => above(at, box_width / 2),
+            HelpAnchor::AboveRight(at) => above(at, box_width),
             HelpAnchor::AbovePointer([dx, dy]) => {
                 (pointer[0] + dx - box_width / 2, pointer[1] + dy)
             }

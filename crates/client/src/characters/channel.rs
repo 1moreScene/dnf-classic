@@ -182,11 +182,13 @@ impl CharacterFlow {
         assets: &mut Assets,
         font: &mut Font,
     ) -> Result<()> {
+        let mut first = scene.states.len();
         let (name, title, x, width, alignment, outline, rgba) =
             if let Some(room) = self.dungeon.as_ref() {
                 // A4AFC0 先绘制房间与完整外框，再压上标题。
                 if let Some(active) = &self.active {
                     room.draw_minimap(scene, assets, active, self.game_ui.minimap_value)?;
+                    first = scene.states.len();
                 }
                 (
                     "current-dungeon",
@@ -245,7 +247,8 @@ impl CharacterFlow {
                 rgba,
             },
         )?;
-        scene.hud_title_height = if self.dungeon.is_some() { 24 } else { 39 };
+        scene.align_hud_right_from(first);
+        scene.hud_title_height = scene.hud_title_height.max(if self.dungeon.is_some() { 24 } else { 39 });
         Ok(())
     }
 
@@ -265,7 +268,7 @@ impl CharacterFlow {
             .as_ref()
             .context("missing channel")?
             .group;
-        layout::image(scene, assets, "channel-background", SELECT_IMAGE, 0, [0, 0])?;
+        layout::page_background(scene, assets, "channel-background", SELECT_IMAGE, 0, [0, 0])?;
         let first = i32::from(group) * 2 + 2;
         layout::image(scene, assets, "channel-region", BACKGROUND, first, [0, 0])?;
         layout::image(scene, assets, "channel-time", BASE, 9, [402, 0])?;
