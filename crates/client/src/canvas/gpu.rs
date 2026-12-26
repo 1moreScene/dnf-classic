@@ -10,8 +10,6 @@ mod surface;
 mod tests;
 use super::{Canvas, Sprite, retained};
 use anyhow::{Result, ensure};
-#[cfg(windows)]
-pub(crate) use backend::Snapshot;
 pub(crate) use backend::{GpuWindow, Selection};
 use std::sync::{Arc, OnceLock};
 pub(crate) use surface::Presentation;
@@ -41,7 +39,7 @@ fn instance(backend: wgpu::Backends) -> wgpu::Instance {
     wgpu::Instance::new(desc)
 }
 
-/// 仅接收硬件适配器，系统软件设备交回现有软件画布。
+/// 仅接收硬件适配器，拒绝把系统软件设备当作硬件。
 fn adapter(
     instance: &wgpu::Instance,
     surface: Option<&wgpu::Surface<'_>>,
@@ -182,7 +180,7 @@ impl Renderer {
         Ok(renderer)
     }
 
-    /// 在设备丢失或底层校验失败后停止提交，交由窗口重建软件表面。
+    /// 在设备丢失或底层校验失败后停止提交并向窗口报告错误。
     fn check(&self) -> Result<()> {
         if let Some(e) = self.error.get() {
             anyhow::bail!("{e}");
@@ -295,16 +293,20 @@ impl Renderer {
         self.device.poll(wgpu::PollType::wait_indefinitely())?;
         rx.recv()??;
         bytemuck::cast_slice_mut(&mut canvas.pixels).copy_from_slice(&dst.get_mapped_range(..)?);
-        // 软件画布保留 0x00RRGGBB，颜色附件的固定不透明位只用于呈现。
-        for pixel in &mut canvas.pixels {
-            *pixel &= 0x00ff_ffff;
-        }
+        logical_rgb(canvas);
         dst.unmap();
         self.check()
     }
 }
 
-/// 两种硬件实现共用帧边界。合成失败时保留本帧指令供软件恢复。
+/// 逻辑画布为 0x00RRGGBB，读回时移除颜色附件用于呈现的不透明位。
+fn logical_rgb(canvas: &mut Canvas) {
+    for pixel in &mut canvas.pixels {
+        *pixel &= 0x00ff_ffff;
+    }
+}
+
+/// 两种硬件实现共用帧边界，成功提交后更新画布的变化记录。
 fn draw_frame(
     canvas: &mut Canvas,
     dispatch: impl FnOnce(&retained::Frame, usize, usize) -> Result<()>,

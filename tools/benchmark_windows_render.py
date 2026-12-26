@@ -135,7 +135,6 @@ def environment(profile, mode, n):
     env = dict(os.environ, DNF_FRAME_PROFILE=str(profile), DNF_RENDERER=mode,
                DNF_FRAME_PROFILE_FRAMES=str(n))
     for key in ('DNF_FRAME_PROFILE_PNG','DNF_TEST_GPU','DNF_VERIFY_DRAW_CACHE','DNF_VERIFY_DX11_PRESENT',
-                'DNF_TEST_AUTO_BACKEND','DNF_VERIFY_GPU_PROBE',
                 'DNF_VERIFY_PRESENT_DAMAGE','DNF_DRAW_PROFILE','DNF_DISABLE_DRAW_CACHE'):
         env.pop(key,None)
     return env
@@ -213,6 +212,8 @@ def multiplayer(profile, mode, pvp, n, warmup, session=None, party_map=None):
                 env.update(DNF_PASSWORD=chars.FIXTURE_PASSWORD,DNF_CONFIG_DIR=str(case.root))
                 command = [chars.CLIENT,'--characters','--account',account,'--server','%s:%d'%case.address,
                            '--events',path,'--inspect' if i else '--window-smoke']
+                if not i and mode != 'software':
+                    command.append('--gpu')
                 players.append(subprocess.Popen(command, cwd=ROOT,env=env,stdin=subprocess.PIPE,
                     stdout=subprocess.PIPE,stderr=stack.enter_context(log.open('w',encoding='utf8')),
                     text=True,encoding='utf8'))
@@ -357,58 +358,41 @@ def compare_vulkan_party(folder, trials, frames, warmup, party_map):
             os.environ['DNF_VK_SYNC'] = original
 
 
-def adaptive_summary(path):
-    """按控制器的两段重载时间统计实际提交，保留首轮准备、重复试跑和切换首帧的开销。"""
+def fixed_summary(path, mode):
+    """统计两段重载期间的提交间隔，核实全程只使用指定的后端。"""
     frames = json.loads(path.read_bytes())['frames']
     log = path.with_suffix('.log').read_text(encoding='utf8', errors='replace')
     assert '1 passed' in log and frames[-1]['elapsed_wall_ns'] >= 8_000_000_000, log[-1500:]
-    assert 'GPU 绘制失败' not in log and '硬件离屏合成失败' not in log, log[-1500:]
-    # 日志的 frame 是当时已成功提交的帧数。统计首轮准备的经过时间，期间窗口仍在绘制。
-    first_probe = re.search(r'adaptive=init frame=(\d+).*?adaptive=measured frame=(\d+)', log, re.S)
-    preparation = None
-    if first_probe:
-        start, end = map(int, first_probe.groups())
-        preparation = dict(frames=end-start, elapsed_ms=round(
-            (frames[end-1]['elapsed_wall_ns'] - frames[start-1]['elapsed_wall_ns']) / 1e6, 3))
+    assert log.count('renderer=') == 1 and 'renderer=' + mode in log.lower(), log[-1500:]
+    assert all(('gpu' in f) == (mode != 'software') for f in frames), path
     periods = [[], []]
-    events = []
-    last_ns, last_gpu = 0, False
-    for i, frame in enumerate(frames):
+    last_ns = 0
+    for frame in frames:
         ns = frame['elapsed_wall_ns']
         interval = (ns - last_ns) / 1e6
-        gpu = 'gpu' in frame
-        if gpu != last_gpu:
-            assert frame['draw_cache'][1] == 640*480 and frame['present_damage'] == [1, 640*480], i
-            events.append(dict(frame=i, gpu=gpu, interval_ms=round(interval, 4)))
         if ns <= 2_000_000_000:
-            periods[0].append((interval, gpu))
+            periods[0].append(interval)
         elif 4_000_000_000 < ns <= 6_000_000_000:
-            periods[1].append((interval, gpu))
-        last_ns, last_gpu = ns, gpu
+            periods[1].append(interval)
+        last_ns = ns
     samples = []
     for period in periods:
-        times = sorted(ms for ms, _ in period)
+        times = sorted(period)
         assert times, f'{path} 重载期间没有提交帧'
-        samples.append(dict(fps=len(times)/2, gpu_frames=sum(g for _, g in period),
+        samples.append(dict(fps=len(times)/2,
                             p99_ms=round(times[(len(times)*99-1)//100], 4),
                             max_ms=round(times[-1], 4),
                             over_16ms=sum(t > 1000/60 for t in times)))
-    return dict(run=path.stem, init=log.count('adaptive=init '),
-                first_preparation=preparation,
-                measurements=log.count('adaptive=measured '),
-                software_cached=log.count('adaptive=software_cached '),
-                activations=log.count('adaptive=activate '),
-                parked=log.count('adaptive=parked '),
-                first=samples[0], repeat=samples[1], transitions=events)
+    return dict(run=path.stem, backend=mode, first=samples[0], repeat=samples[1])
 
 
-def compare_adaptive(exe, folder, trials):
-    """一轮内复用同一窗口，轮换固定软件与自动模式，保留计时、日志及末帧。"""
+def compare_fixed(exe, folder, trials, backends):
+    """各后端在独立窗口内重复两段重载，核对最终静止画面。"""
     results = []
     for trial in range(trials):
-        for case in ('adaptive', 'adaptive_vignette'):
+        for case in ('alternating', 'alternating_vignette', 'alternating_expeller'):
             reference = None
-            modes = ('software', 'auto') if trial % 2 else ('auto', 'software')
+            modes = backends if trial % 2 == 0 else reversed(backends)
             for mode in modes:
                 path = folder / f'{case}-{trial}-{mode}.json'
                 env = environment(path, mode, 80000)
@@ -419,9 +403,9 @@ def compare_adaptive(exe, folder, trials):
                                    cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT,
                                    check=True, timeout=150)
                 image = path.with_suffix('.png').read_bytes()
-                assert reference is None or image == reference, f'{path} 恢复软件后的末帧不一致'
+                assert reference is None or image == reference, f'{path} 各后端的末帧不一致'
                 reference = image
-                row = adaptive_summary(path)
+                row = fixed_summary(path, mode)
                 print(row, flush=True)
                 results.append(row)
                 (folder/'summary.json').write_text(json.dumps(results, indent=2), encoding='utf8')
@@ -442,8 +426,8 @@ def main():
     parser.add_argument('--live-frames',type=int,help='联机每轮总帧数，包含预热')
     parser.add_argument('--party-map',help='仅采样指定组队地图，例如 map/lorien/s3.map')
     compare = parser.add_mutually_exclusive_group()
-    compare.add_argument('--compare-adaptive',action='store_true',
-                         help='分别用自动与软件模式测两段重载，每段两秒，间隔两秒静止')
+    compare.add_argument('--compare-fixed',action='store_true',
+                         help='分别用指定的固定后端测两段重载，每段两秒，间隔两秒静止')
     compare.add_argument('--compare-vulkan-party',action='store_true',
                         help='只测四人组队，同一构建交替比较同步及并行呈现')
     args=parser.parse_args()
@@ -451,7 +435,7 @@ def main():
         parser.error('Vulkan 组队对照需要 --party-map 和至少一帧预热')
     folder=args.output.resolve()
     folder.mkdir(parents=True,exist_ok=False)
-    if args.compare_vulkan_party or (not args.compare_adaptive and any(case in args.cases for case in ('party','pvp'))):
+    if args.compare_vulkan_party or (not args.compare_fixed and any(case in args.cases for case in ('party','pvp'))):
         subprocess.run(['cargo','build','--locked','-p','dnf-client','-p','dnf-server'],cwd=ROOT,check=True)
     if args.compare_vulkan_party:
         compare_vulkan_party(folder, args.live_trials or args.trials, args.live_frames or args.frames,
@@ -460,8 +444,8 @@ def main():
     test=subprocess.check_output(['cargo','test','--locked','-p','dnf-client','--lib',
                                   '--no-run','--message-format=json'],cwd=ROOT)
     exe=next(row['executable'] for row in map(json.loads,test.splitlines()) if row.get('executable'))
-    if args.compare_adaptive:
-        compare_adaptive(exe, folder, args.trials)
+    if args.compare_fixed:
+        compare_fixed(exe, folder, args.trials, args.backends)
         return
     live_trials = args.live_trials if args.live_trials is not None else args.trials
     for trial in range(max(args.trials,live_trials)):

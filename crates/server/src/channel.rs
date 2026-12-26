@@ -1,4 +1,4 @@
-//! 频道服务与入口共用脚本。在线人数、角色租约与频道切换在 Store 锁内提交。
+//! 频道目录与入口共用只读脚本。登录与换线只更新连接目录，不锁各频道的角色状态。
 use super::*;
 use dnf_pvf::channel::{INFO, Script};
 use std::{collections::BTreeMap, net::SocketAddr};
@@ -7,11 +7,12 @@ use wire::channel::Entry;
 /// 普通入口沿用原两个频道。决斗场从第一大区 kind=4 的三行单独进入。
 pub(super) const OPEN: [u8; 5] = [1, 10, 51, 52, 53];
 
+#[derive(Clone)]
 pub(super) struct Channels {
-    pub script: Script,
+    pub script: Arc<Script>,
     raw: Arc<[u8]>,
     names: BTreeMap<u8, Vec<u8>>,
-    pub connected: BTreeMap<u16, u8>,
+    pub connected: Arc<Mutex<BTreeMap<u16, u8>>>,
 }
 
 impl Channels {
@@ -27,10 +28,10 @@ impl Channels {
             names.insert(number, wire::name_bytes(name)?);
         }
         Ok(Self {
-            script,
+            script: Arc::new(script),
             raw: raw.into(),
             names,
-            connected: BTreeMap::new(),
+            connected: Default::default(),
         })
     }
 
@@ -44,6 +45,7 @@ impl Channels {
         let std::net::IpAddr::V4(host) = addr.ip().to_canonical() else {
             bail!("channel requires IPv4")
         };
+        let connected = self.connected.lock().unwrap();
         Ok(OPEN
             .into_iter()
             .map(|number| Entry {
@@ -51,7 +53,7 @@ impl Channels {
                 host,
                 port: addr.port(),
                 capacity: admission::CONNECTIONS as u32,
-                online: self.connected.values().filter(|&&n| n == number).count() as u32,
+                online: connected.values().filter(|&&n| n == number).count() as u32,
             })
             .collect())
     }
@@ -66,12 +68,16 @@ impl Session {
         );
         let (script, entries) = {
             let store = shared
-                .store
+                .lobby
                 .lock()
                 .map_err(|_| anyhow::anyhow!("store poisoned"))?;
             (
-                store.channels.raw.clone(),
-                store.channels.entries(stream.sock.tcp.local_addr()?)?.into_iter().filter(|e| !store.channels.pvp(e.number)).collect::<Vec<_>>(),
+                store.raw.clone(),
+                store
+                    .entries(stream.sock.tcp.local_addr()?)?
+                    .into_iter()
+                    .filter(|e| !store.pvp(e.number))
+                    .collect::<Vec<_>>(),
             )
         };
         wire::channel::serve(stream, &script, SERVER_GROUP, &entries)
@@ -88,12 +94,11 @@ impl Session {
         let number = reader.u8()?;
         reader.padding()?;
         let addr = stream.sock.tcp.local_addr()?;
-        let mut store = shared
-            .store
+        let store = shared
+            .lobby
             .lock()
             .map_err(|_| anyhow::anyhow!("store poisoned"))?;
         let target = store
-            .channels
             .entries(addr)?
             .into_iter()
             .find(|e| e.number == number);
@@ -110,15 +115,19 @@ impl Session {
             } else {
                 let peers = &shared.peers[&number];
                 let ticket = rand::random();
-                let kind = store.channels.script.channel(SERVER_GROUP, number)?.kind;
-                let info = peers.channel_info(addr.ip(), number, &store.channels.names[&number]);
+                let kind = store.script.channel(SERVER_GROUP, number)?.kind;
+                let info = peers.channel_info(addr.ip(), number, &store.names[&number]);
                 self.peer_lease = Some(peers.admit(account, ticket)?);
                 self.ticket = ticket;
                 self.channel = number;
                 self.address = None;
                 self.loading_mask = None;
                 self.roster.clear();
-                store.channels.connected.insert(self.actor_id, number);
+                store
+                    .connected
+                    .lock()
+                    .unwrap()
+                    .insert(self.actor_id, number);
                 frames[0].body = vec![1];
                 frames[0].body.extend(ticket);
                 frames.push(Frame {
@@ -143,20 +152,19 @@ impl Session {
     /// 建连时选择未满的默认频道，账号登录后才计入当前人数。
     pub fn initial_info(&mut self, shared: &Shared, address: SocketAddr) -> Result<Vec<u8>> {
         let store = shared
-            .store
+            .lobby
             .lock()
             .map_err(|_| anyhow::anyhow!("store poisoned"))?;
         let entry = store
-            .channels
             .entries(address)?
             .into_iter()
-            .find(|e| !store.channels.pvp(e.number) && !e.full())
+            .find(|e| !store.pvp(e.number) && !e.full())
             .context("all channels full")?;
         self.channel = entry.number;
         Ok(shared.peers[&self.channel].channel_info(
             address.ip(),
             self.channel,
-            &store.channels.names[&self.channel],
+            &store.names[&self.channel],
         ))
     }
 }

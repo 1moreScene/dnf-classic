@@ -44,10 +44,10 @@ pub(crate) fn ador2(index: u32) -> bool {
 /// 由登记的继承表和最终受击入口区分冰波与反击。
 pub(crate) use factory::{
     tau_friendship, tau_guard_friendship, tau_meta_friendship, zealot_friendship, zealot_father, zealot_pope,
-    skeleton_jump, alert_before_hit, golem_alert, dogri_alert,
+    skeleton_jump, base_facing, alert_before_hit, golem_alert, dogri_alert,
     dark_elf_guard, spirit_mode, higher_spirit_mode, skeleton_mode, stone_skeleton, szak_skeleton,
     hide_monster_name, lotus_name, spectress, rolling_spider, araclotho, pope_thunder, light_thunder, ghoul, ghoul_rise, morgan,
-    lightning_kinol, keraha, dingo, expeller, guard_block, sacrifice_of_drake, starfish, devourer,
+    lightning_kinol, vinoshu, keraha, dingo, expeller, guard_block, sacrifice_of_drake, starfish, devourer,
     abom, alex, atlas, attached_contact, evil_eye, gero, goliath, hela, hollow_eye, krazy_ivan, naias,
     naias_counter, soul_eter, spirit, titan, zombie,
 };

@@ -465,6 +465,7 @@ impl Monster {
     /// 80F456 的等级浮点倍率和 812D7B 的固定等级同时供 15h、16h 核对。
     pub(super) fn native_circle_child(&self, basis: i32) -> Option<(u16, u8)> {
         match self.info.monster_index {
+            _ if self.data.sorceress.is_some() => Some((self.data.sorceress.as_ref()?.child, basis.try_into().ok()?)),
             1010 => self.offering_row(),
             id if native_rtti::dingo(id) => Some((1095, basis.try_into().ok()?)),
             50091 => Some((413, basis.try_into().ok()?)),
@@ -802,7 +803,7 @@ impl Battle {
             let Some(frame) = m.animation.frame else {
                 continue;
             };
-            let Some(atk) = m.data.skills[i].active_attack(m.attack_body(),m.act_movement.as_deref(), frame) else {
+            let Some(atk) = m.attack_skill(&m.data.skills,i).active_attack(m.attack_body(),m.act_movement.as_deref(), frame) else {
                 continue;
             };
             if !atk.attack_enemy {
@@ -880,7 +881,7 @@ impl Battle {
             || p.stuck
             || m.hp <= 0
             || p.target[0] != dnf_protocol::peer::MAP_OBJECT_NETWORK
-            || !matches!(m.data.skills[i].active_attack(m.attack_body(),m.act_movement.as_deref(),m.animation.frame.unwrap_or_default()),Some(a) if a.attack_enemy)
+            || !matches!(m.attack_skill(&m.data.skills,i).active_attack(m.attack_body(),m.act_movement.as_deref(),m.animation.frame.unwrap_or_default()),Some(a) if a.attack_enemy)
             || !crate::combat::relation::EnemyRelationContext::dungeon(
                 m.team().into(),
                 o.team.unwrap_or(200),

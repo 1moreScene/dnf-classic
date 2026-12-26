@@ -81,6 +81,47 @@ fn chandelier_kagel_peer() -> Result<()> {
     Ok(())
 }
 
+/// 步行动画已选帧后才亮灯、灭灯，两端换速都要保留已经走过的动作进度。
+#[test]
+fn chandelier_kagel_change_speed_while_moving() -> Result<()> {
+    for controller in [true, false] {
+        let (pvf, _, mut battle, _) = placement_fixture(2203, 5, 25)?;
+        let mut world = ObjectWorld::default();
+        let pos = [1092, 214, 0];
+        world.create_stationary(
+            ObjectDefinition::load(&pvf, 889)?.into(),
+            pos,
+            true,
+            0,
+            0,
+            (MAP_OBJECT_NETWORK, Some(1)),
+        )?;
+        battle.sync_chandeliers(&mut world, 0)?;
+        let m = &mut battle.monsters[0];
+        m.switch(State::Moving, 0)?;
+        let base = m.animation.speed_percent;
+        for (now, lit) in [(30, true), (45, false)] {
+            world.instances[0].damage_contact(None, 8000, true, pos, false, now)?;
+            battle.sync_chandeliers(&mut world, now)?;
+            let m = &mut battle.monsters[0];
+            assert_eq!(m.lit_chandelier_switch().is_some(), lit);
+            m.advance_body(now)?;
+            let old_speed = m.animation.speed_percent;
+            let elapsed = m.animation.frame_start_ms + m.animation.frame_elapsed_ms();
+            assert!(elapsed > 0);
+            m.advance_night_vision(controller, now)?;
+            assert_eq!(m.state, State::Moving);
+            let speed = m.animation.speed_percent;
+            assert_eq!(speed, if lit { base * 1.5 } else { base });
+            assert_eq!(
+                m.animation.frame_start_ms + m.animation.frame_elapsed_ms(),
+                (f64::from(old_speed) / f64::from(speed) * f64::from(elapsed)) as i32
+            );
+        }
+    }
+    Ok(())
+}
+
 /// 黑暗玄廊、城主宫殿分别从开关两侧起步，后者起点在普通视野以外。
 #[test]
 fn chandelier_kagel_walk() -> Result<()> {

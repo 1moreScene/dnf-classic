@@ -1,6 +1,13 @@
 //! 公共角色输入、移动与状态请求机制；不把当前创建界面开放的职业视为公共实现边界。
 pub mod action_effects;
 pub(crate) mod super_armor;
+
+/// 57A640 在同一附加列表尾部插入。分表存储时仅比较同一受体的挂接次序，同帧重挂也排到末尾。
+pub(crate) fn appendage_order() -> u64 {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
 pub mod action_entry;
 pub mod actions;
 pub mod active_status;

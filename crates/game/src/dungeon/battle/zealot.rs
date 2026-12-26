@@ -100,6 +100,9 @@ pub(super) struct Instance {
     pub thrown: Option<thrown::Throw>,
     pub aim: Option<(crate::action::Key, i16, i32)>,
     pub received_laser: u8,
+    pub eye_cycle: Option<i32>,
+    pub eye_pending: bool,
+    pub eye_pulse: Option<i32>,
     pub flame: Option<crate::particle::Emitter>,
     pub audio: Vec<Option<&'static str>>,
     pub fragments: bool,
@@ -614,6 +617,8 @@ impl Monster {
     /// 8398F0、839A10 的四点围绕合法目标展开，最外侧预警允许越过地图边缘。
     fn warning_in_bounds(&self, map: &CNRDMap, x: i32, y: i32) -> bool {
         let [dx, dy] = match self.state {
+            _ if self.info.monster_index==50007 => [25,25],
+            _ if native_rtti::keraha(self.info.monster_index) && !matches!(self.state, State::Attack(_)) => [100, 100],
             State::Waiting | State::Moving if self.data.attack_motion.kinol.is_some() => [25, 25],
             State::Attack(i) if self.info.monster_index == 3002 => {
                 match self.data.skills[i].index {
@@ -637,6 +642,8 @@ impl Monster {
 
     /// 7FFA84 在攻击三进入第五帧绑定当前目标，不经过命中抽取。
     fn warning_template(&self) -> Option<(u16, i32, i16)> {
+        if self.info.monster_index==50007 {return Some(sius::THUNDER)}
+        if self.lord.is_some() && self.state==State::Custom(0) {return Some(lord_of_light::THUNDER)}
         if let Some((level, speed)) = self.data.attack_motion.kinol {
             return Some((30070, level, speed));
         }
@@ -676,7 +683,7 @@ fn thunder_warning(
         owner: Some(owner),
         identity,
         index: 48012,
-        parameter: if index == 30059 { 3 } else { 1 },
+        parameter: 1,
         position,
         direction: right.into(),
         data: WarningData {
@@ -772,6 +779,50 @@ impl Battle {
             m.native.kinol_events -= 1;
             return Ok(true);
         }
+        if native_rtti::keraha(m.info.monster_index) && m.warning_in_bounds(map, x, y) {
+            let speed = if m.low_health_condition() { 130 } else { 100 };
+            let (level, owner) = (m.info.monster_level.into(), m.identity());
+            let valid = |speed| *p == thunder_warning((30059, level, speed),
+                owner, p.identity, p.position, p.direction.initial_right());
+            let [cx, cy, _] = m.position();
+            let cross = sorceress::cross([cx, cy]).iter().position(|&pos| pos == [x, y]);
+            if let Some(caster) = &mut m.sorceress {
+                if let Some(bit) = cross
+                    && speed == 130 && valid(100)
+                    && now.wrapping_sub(caster.hit.unwrap_or(m.created)) > 10_000
+                    && caster.received_cross & (1 << bit) == 0 {
+                    caster.received_cross |= 1 << bit;
+                    m.objects.monster_warning(pvf, m.identity(), p, true, now)?;
+                    return Ok(true);
+                }
+                if caster.receive_spike && valid(speed) {
+                    caster.receive_spike = false;
+                    m.objects.monster_warning(pvf, m.identity(), p, true, now)?;
+                    return Ok(true);
+                }
+            }
+        }
+        if m.info.monster_index==50007 {
+            if !m.warning_in_bounds(map,x,y) || *p!=thunder_warning(sius::THUNDER,m.identity(),p.identity,p.position,p.direction.initial_right()) {
+                return Ok(false);
+            }
+            m.objects.monster_warning(pvf,m.identity(),p,true,now)?;
+            return Ok(true);
+        }
+        if m.lord.is_some() {
+            let [cx,cy,_]=m.position();
+            if !(-201..199).contains(&(x-cx)) || !(-51..49).contains(&(y-cy)) {return Ok(false)}
+        }
+        if m.eye_closed() || m.lord.is_some() {
+            // 7FF6CA 严格大于 500 ms，每轮至多十个预警，不能沿用槽三的单发上限。
+            if m.native.received_warning >= 10 || !m.warning_in_bounds(map, x, y)
+                || *p != thunder_warning(m.warning_template().unwrap(),m.identity(),p.identity,p.position,p.direction.initial_right()) {
+                return Ok(false);
+            }
+            m.objects.monster_warning(pvf,m.identity(),p,true,now)?;
+            m.native.received_warning += 1;
+            return Ok(true);
+        }
         let State::Attack(i) = m.state else {
             return Ok(false);
         };
@@ -826,6 +877,11 @@ impl Battle {
         }
         m.objects.monster_warning(pvf, m.identity(), p, true, now)?;
         m.native.received_warning += 1;
+        // 7FFAA5 普通槽三只消费一次。闭眼阶段的间隔另由 7FF6AC 在控制端更新。
+        if native_rtti::evil_eye(m.info.monster_index) {
+            m.native.fired = true;
+            m.native.sounds.extend(["EYE_APPEAR", "BEFORE_THUNDER"]);
+        }
         Ok(true)
     }
     /// 6CBDD9 的方向由预警决定，校验父对象和标记中保存的目标、等级与位置。

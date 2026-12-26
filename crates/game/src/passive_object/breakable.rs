@@ -3,6 +3,7 @@ use super::*;
 mod devices;
 mod monster_sources;
 mod dungeon_devices;
+mod spiner;
 mod seal;
 mod contact_devices;
 mod field;
@@ -137,6 +138,7 @@ pub(super) struct Definition {
     last: Option<AttachedClip>,
     heart: Option<AttachedClip>,
     transition: Option<String>,
+    movement: Option<Arc<ParticleDocument>>,
 }
 
 impl Definition {
@@ -213,6 +215,12 @@ impl Definition {
         };
         Ok(Some(Self {
             kind,
+            // 6308F8 直接从 PVF 根目录加载，独立于销毁粒子。
+            movement: if kind == Breakable::Spiner {
+                Some(load_motion(a, "passiveobject/mapobject/trap/particle/spinermovepath.ptl")?)
+            } else {
+                None
+            },
             transition: if matches!(
                 kind,
                 Breakable::Bunker | Breakable::Bell | Breakable::GrenselosBunker
@@ -623,6 +631,7 @@ impl PassiveObject {
 
     /// 629930 以副本等级在两个端点之间插值，耐久写回和收包校验共用上限。
     pub(super) fn max_durability(&self) -> Option<i32> {
+        if self.definition.index==267 {return self.cage_max();}
         if let Some(max)=self.generator_durability().or_else(||self.vapor_max_durability()).or_else(||self.overgrowth_max_durability()).or_else(||self.darksteel_max_durability()) {return Some(max);}
         if self.kind() == Some(Breakable::SealedGateOfHellDungeon) {
             return self

@@ -4,7 +4,7 @@ use crate::Stored;
 use dnf_game::skill::{learning, slots};
 use dnf_protocol::skill::{SKILL_INFO, SKILL_SLOT_COUNT};
 use dnf_pvf::quest::RewardType;
-use rusqlite::Transaction;
+use crate::db::Transaction;
 use std::collections::BTreeMap;
 
 impl Store {

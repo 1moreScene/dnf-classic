@@ -1,7 +1,7 @@
 //! Citris60-Server ClearRewardRules。两排各按席位预抽一次，付费内容留在频道直到领取成功。
 use super::*;
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(in crate::dungeon) struct ClearCards {
     pub cost: u32,
     /// 每排至多一件装备。创建卡片时决定，领取失败或重试不能重抽。
@@ -122,7 +122,7 @@ impl ClearCards {
     /// 先检查原余额。满栏装备转入邮箱，余额不足或溢出均回滚，归属只在事务提交后改变。
     pub(in crate::dungeon) fn claim(
         &self,
-        db: &rusqlite::Connection,
+        db: &crate::db::Connection,
         id: i64,
         rules: &RewardRules,
         kind: usize,
@@ -182,7 +182,7 @@ fn paid_card_atomic() -> Result<()> {
                 .transpose()
         })
         .context("empty reward table")??;
-    let db = rusqlite::Connection::open_in_memory()?;
+    let db = crate::db::Connection::open_in_memory()?;
     db.execute_batch("CREATE TABLE characters(character_id INTEGER PRIMARY KEY); INSERT INTO characters VALUES(1);")?;
     crate::player_store::schema(&db)?;
     crate::mail::schema(&db)?;

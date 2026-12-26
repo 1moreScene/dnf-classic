@@ -1,6 +1,4 @@
 //! PVF 窗口和控件示例共用的平台后端，鼠标、IME、剪贴板和计时保持同一实现。
-#[cfg(windows)]
-mod adaptive;
 mod damage;
 #[cfg(target_os = "macos")]
 mod macos;
@@ -117,12 +115,6 @@ struct Prepared {
 /// 异步呈现返回前只保存本帧计时和统计，不持有可变的游戏场景。
 struct Submitted {
     now: Instant,
-    #[cfg(windows)]
-    ready: Instant,
-    #[cfg(windows)]
-    draw_time: Duration,
-    #[cfg(windows)]
-    surface: [u32; 2],
     render_end: Option<Instant>,
     sample: Option<crate::frame_profile::FrameSample>,
 }
@@ -138,8 +130,6 @@ struct App {
     window: Option<Arc<Window>>,
     gpu: Option<Box<crate::canvas::gpu::GpuWindow>>,
     selection: crate::canvas::gpu::Selection,
-    #[cfg(windows)]
-    adaptive: adaptive::Adaptive,
     surface: Option<softbuffer::Surface<Arc<Window>, Arc<Window>>>,
     error: Option<anyhow::Error>,
     smoke: bool,
@@ -379,8 +369,6 @@ impl App {
 
     /// 计时与 FPS 都以图形 API 实际返回的时间为准，不能把任务入队当作呈现。
     fn presented(&mut self, submitted: Submitted, end: Instant, swap: Option<Duration>) {
-        #[cfg(windows)]
-        self.observe_load(end, submitted.ready, submitted.draw_time, submitted.surface);
         self.frames += 1;
         if let (Some(profile), Some(mut frame)) = (&mut self.profile, submitted.sample) {
             use crate::frame_profile::nanos;
@@ -403,17 +391,9 @@ impl App {
         let Some(previous) = self.submitted.pop_front() else {
             return Ok(true);
         };
-        let (end, elapsed) = match self.gpu.as_mut().context("缺少 GPU 窗口")?.completion() {
-            Ok(Some(done)) => done,
-            Ok(None) => {
-                self.submitted.push_front(previous);
-                return Ok(false);
-            }
-            Err(err) => {
-                // 失败的呈现不计帧。若已录制下一帧，则直接在软件画布重放它。
-                self.fallback(err, self.close_requested)?;
-                return Ok(true);
-            }
+        let Some((end, elapsed)) = self.gpu.as_mut().context("缺少 GPU 窗口")?.completion()? else {
+            self.submitted.push_front(previous);
+            return Ok(false);
         };
         self.presented(previous, end, Some(elapsed));
         Ok(true)
@@ -436,8 +416,6 @@ impl App {
             self.drain_previous()?;
             return Ok(());
         }
-        #[cfg(windows)]
-        self.adjust_backend()?;
         let prepared = match self.prepared.take() {
             Some(frame) => frame,
             None => self.prepare()?,
@@ -478,22 +456,10 @@ impl App {
             Duration::ZERO
         };
         if let Some(gpu) = &mut self.gpu {
-            if let Err(error) = gpu.draw(&mut self.canvas) {
-                self.fallback(error, false)?;
-            }
+            gpu.draw(&mut self.canvas)?;
         } else {
             self.canvas.finish_frame();
         }
-        #[cfg(windows)]
-        let draw_time = if self.selection.adaptive && self.gpu.is_none() {
-            ready.elapsed().saturating_sub(wait)
-        } else {
-            Duration::ZERO
-        };
-        #[cfg(windows)]
-        let switching = self.switching();
-        #[cfg(not(windows))]
-        let switching = false;
         self.assets.finish_frame();
         let render_end = self.profile.as_ref().map(|_| Instant::now());
         if self.frames == 0 {
@@ -549,8 +515,7 @@ impl App {
                     .profile
                     .as_ref()
                     .map(|_| gpu_sample.insert(Default::default()));
-                let overlap = !switching
-                    && !self.close_requested
+                let overlap = !self.close_requested
                     && self.frames > 0
                     && self
                         .profile
@@ -562,13 +527,13 @@ impl App {
                     vsync,
                     overlap,
                     sample,
-                ) {
+                )? {
                     #[cfg(target_os = "macos")]
-                    Ok(Presentation::Busy) => {
+                    Presentation::Busy => {
                         self.complete_previous()?;
                         return Ok(());
                     }
-                    Ok(Presentation::Skipped) => {
+                    Presentation::Skipped => {
                         #[cfg(target_os = "macos")]
                         {
                             ensure!(!self.smoke, "隐藏 Metal 图层未取得可绘制纹理");
@@ -576,14 +541,9 @@ impl App {
                         }
                         return Ok(());
                     }
-                    Ok(state) => {
+                    state => {
                         pending = matches!(state, Presentation::Pending);
                         [1, size.width as usize * size.height as usize]
-                    }
-                    Err(error) => {
-                        gpu_sample = None;
-                        self.fallback(error, true)?;
-                        self.present_software(w, h)?
                     }
                 }
             } else {
@@ -622,12 +582,6 @@ impl App {
             });
             let submitted = Submitted {
                 now,
-                #[cfg(windows)]
-                ready,
-                #[cfg(windows)]
-                draw_time,
-                #[cfg(windows)]
-                surface: [size.width, size.height],
                 render_end,
                 sample,
             };
@@ -660,21 +614,6 @@ impl App {
         self.surface_size = None;
         eprintln!("renderer=software");
         Ok(())
-    }
-
-    /// 自动模式下设备丢失后使用同一组指令恢复本帧，显式诊断不隐藏错误。
-    fn fallback(&mut self, error: anyhow::Error, committed: bool) -> Result<()> {
-        if !self.selection.automatic {
-            return Err(error);
-        }
-        eprintln!("GPU 绘制失败，切换软件合成 {error:#}");
-        self.submitted.clear();
-        self.gpu = None;
-        #[cfg(windows)]
-        self.retire_failed_device();
-        self.canvas.reset_backend(Some(committed));
-        let window = self.window.clone().context("window missing")?;
-        self.create_software(&window)
     }
 
     /// 软件合成仍可只提交变化区域。
@@ -768,18 +707,13 @@ impl App {
                 window.scale_factor()
             );
         }
-        self.gpu = if self.selection.adaptive {
-            None
-        } else {
-            self.selection
-                .open(&window, &self.canvas, |instance, window| {
-                    #[cfg(target_os = "macos")]
-                    if self.smoke {
-                        return macos::smoke_surface(instance);
-                    }
-                    Ok(instance.create_surface(window.clone())?)
-                })?
-        };
+        self.gpu = self.selection.open(&window, &self.canvas, |instance, window| {
+            #[cfg(target_os = "macos")]
+            if self.smoke {
+                return macos::smoke_surface(instance);
+            }
+            Ok(instance.create_surface(window.clone())?)
+        })?;
         if let Some(gpu) = &self.gpu {
             gpu.log();
         } else {
@@ -798,10 +732,6 @@ impl ApplicationHandler for App {
     fn memory_warning(&mut self, _: &ActiveEventLoop) {
         if let Some(gpu) = &mut self.gpu {
             gpu.trim();
-        }
-        #[cfg(windows)]
-        if self.gpu.is_none() {
-            self.adaptive = adaptive::Adaptive::default();
         }
     }
 
@@ -1199,10 +1129,6 @@ impl ApplicationHandler for App {
         self.gpu = None;
         self.prepared = None;
         self.submitted.clear();
-        #[cfg(windows)]
-        {
-            self.adaptive = adaptive::Adaptive::default();
-        }
         self.canvas.reset_backend(None);
         self.surface = None;
         self.window = None;
@@ -1317,8 +1243,6 @@ fn run_window(
         window: None,
         gpu: None,
         selection: crate::canvas::gpu::Selection::new()?,
-        #[cfg(windows)]
-        adaptive: adaptive::Adaptive::default(),
         surface: None,
         error: None,
         smoke,

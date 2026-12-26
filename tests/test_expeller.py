@@ -7,6 +7,9 @@ from pathlib import Path
 from reference_game_windows_exe import OriginalGameWindows
 from monster_reaction_evidence import Constructors
 from test_monster_slot_evidence import dispatch
+from reference_movement_control_exe import OriginalMovementControl
+from reference_physics_exe import OriginalPhysics
+from test_character_movement_control import source
 from unicorn import UC_HOOK_CODE
 from unicorn.x86_const import UC_X86_REG_ESP
 
@@ -44,6 +47,9 @@ class Expeller(unittest.TestCase):
                 self.assertEqual(int(row[1], 16), ctor)
                 table = int(row[2], 16)
                 self.assertEqual(image.read(table + 0x22c), 0x7a6a30)
+                self.assertEqual([image.read(table + slot) for slot in
+                                  (0x704, 0x4b0, 0x4bc, 0x4c0, 0x4c4, 0x5ac)],
+                                 [0x80f1d0, 0x4c9040, 0x4c8f20, 0x4c8c80, 0x5004f0, 0x4c8eb0])
                 self.assertEqual([image.read(table + i) for i in
                                   (0x194, 0x274, 0x32c, 0x5ec, 0x6f0, 0x6f4, 0x6f8, 0x718)],
                                  [update, hit, 0x80a090, 0x80f980 if index == 702 else 0x809e90,
@@ -58,6 +64,55 @@ class Expeller(unittest.TestCase):
         for code, path in [(0xe6c358, 'Expeller'), (0xe6c3a0, 'AxeExpeller'), (0xe6c3e8, 'HeavenExpeller')]:
             text = f'Particle/{path}BrokenParts.ptl\0'.encode('utf-16le')
             self.assertEqual(image.cpu.mem_read(code, len(text)), text)
+
+    def test_original_slide(self):
+        """原 80F1D0 连续两次读取第 1 帧，保留怪物方向、倍率、物理写入和截止时间计算。"""
+        p = OriginalMovementControl()
+        physics = OriginalPhysics()
+        for slot in (0x4bc, 0x4c4):
+            p.write_i(p.actor_table + slot, p.read_i(0xe7331c + slot))
+        # 当前帧、面向、位置及通行查询是外部输入。+3044 保持零以隔离扬尘。
+        for slot, value, pop in [(0x100, p.actor + 0x4100, 0), (0x98, 0, 0),
+                                 (0x9c, 0, 0), (0xb8, 0, 12), (0xcc, 0, 0)]:
+            pc = p.code + 0x9000 + slot * 4
+            p.write_i(p.actor_table + slot, pc)
+            p.cpu.mem_write(pc, bytes.fromhex('8b8100420000 c3') if slot == 0xcc else
+                            b'\xb8' + struct.pack('<I', value) + bytes([0xc2, pop, 0]))
+        for slot, rate, immediate, velocity, accel, remaining in [
+            (0, 300, 0x811927, 210.00001525878906, -600, 350),
+            (1, 300, 0x811973, 300., -900, 333),
+            (0, 370, 0x811927, 259., -740, 350),
+            (1, 370, 0x811973, 370., -1110, 333),
+            (1, 400, 0x813e93, 800., -1200, 666),
+        ]:
+            for sign, broken in [(1, False), (-1, False), (1, True)]:
+                case = source()
+                case['rates']['2'] = case['movement']['movement_rate'] = rate
+                p.configure_movement(case)
+                p.protect(p.actor + 0x20dc, slot)
+                p.write_i(p.actor + 0x3014, p.actor + 0x4000)
+                p.write_i(p.actor + 0x4000 + 4 * slot, p.read_i(immediate))
+                p.write_i(p.actor + 0x300c, int(broken))
+                p.write_i(p.actor + 0x28f0, -1)
+                p.write_i(p.actor + 0x41f8, 1)
+                p.write_i(p.actor + 0x4200, int(sign > 0))
+                for _ in range(2):
+                    p.calls.clear()
+                    p.call(0x80f1d0, [], receiver=p.actor)
+                    axis = p.snapshot_control(case['physics'])['state']['axes'][0]
+                    self.assertEqual([c[1] for c in p.calls if c[0] == 'rate'],
+                                     [] if broken else [2, 2])
+                    self.assertEqual((axis['velocity'], axis['acceleration'], axis['acceleration_remaining_ms']),
+                                     (0., 0, -1) if broken else (sign * velocity, sign * accel, remaining))
+                    p.write_i(p.current_vector + 0x50, 0)
+                if slot == 0 and rate == 300 and not broken:
+                    # 普通驱逐者 200/200 ms 两帧，30% 动画速度，10 ms 采样在 670…1330 共写 67 次。
+                    state = dict(axis)
+                    for tick in range(101):
+                        if tick < 67:
+                            state.update(axis, position=state['position'])
+                        state = physics.advance(dict(axis=state, elapsed_ms=10))['axis']
+                    self.assertAlmostEqual(state['position'], sign * 173.37, delta=0.001)
 
     def test_original_wake(self):
         """在原 80CEC0 内替换目标查询、时钟、动画和装备接口，保留判断、状态字段与接口参数。"""

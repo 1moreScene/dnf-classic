@@ -121,9 +121,8 @@ impl Monster {
             let source = self.objects.instances[i].local_identity();
             let packet = hit::contact_packet(player, source, id, bounds, stuck);
             let o = &mut self.objects.instances[i];
-            if !stuck {
-                o.hit(now)?;
-            }
+            o.jol_hit(stuck,bounds);
+            o.hit_result(now, stuck)?;
             o.native_contact_target(target, stuck, now)?;
             o.history.objects.insert(key(id));
             let attack = o.attack.clone().context("missing native contact ATK")?;
@@ -351,9 +350,7 @@ impl Battle {
         ) else {
             return Ok(Some(false));
         };
-        if !p.stuck {
-            o.hit(now)?;
-        }
+        o.hit_result(now, p.stuck)?;
         o.native_contact_target(target, p.stuck, now)?;
         let Some(attack) = o.attack.clone() else {
             return Ok(Some(false));

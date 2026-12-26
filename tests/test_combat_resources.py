@@ -61,6 +61,19 @@ class CombatResources(unittest.TestCase):
         self.assertIn('SWD_GUARDED', damage)
         self.assertTrue(damage <= set(monster['roots']) | set(monster['missing_roots']))
         self.assertIn('SWD_GUARDED', monster['roots'])
+        # 罪恶之眼的冲击波由 CNEvilEye 直接创建，MOB 的四个攻击资料槽均为空。
+        objects = json.loads((DATA / 'dungeon-monster-objects-resources.json').read_bytes())
+        quake = 'passiveobject/monster/evileye/attackinfo/evileyequake.atk'
+        self.assertIn(quake, objects['scripts'])
+        self.assertIn(b'[hit wav]\r\n`LASER_HIT`', archive.read(quake))
+        hits = {tag.decode('ascii') for path in objects['scripts'] if path.endswith('.atk')
+                for tag in re.findall(rb'\[hit wav\]\s+`([^`]+)`', archive.read(path))}
+        self.assertFalse(hits - set(monster['roots']) - set(monster['missing_roots']))
+        self.assertIn('LASER_HIT', monster['tags'])
+        laser = 'sounds/effect/laser_hit.wav'
+        package, = [p for p in monster['packages'] if laser in p['entries']]
+        original = source / 'SoundPacks' / Path(package['path']).name.removeprefix('monster_hit_')
+        self.assertEqual(contents(DATA / package['path'])[laser], contents(original)[laser])
         self.assertTrue(set(monster.get('missing_children', ())).isdisjoint(ids))
         self.assertIn('R_KATANA_HIT', monster['missing_roots'])
         self.assertNotIn('R_KATANA_HIT', ids)

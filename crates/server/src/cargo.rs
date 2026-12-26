@@ -7,7 +7,7 @@ use dnf_protocol::{
     avatar::Cell,
     inventory::{Item, PREMIUM, cargo_upgrade},
 };
-use rusqlite::{Transaction, params};
+use crate::db::{Transaction, params};
 use std::collections::BTreeMap;
 
 impl Store {
@@ -246,12 +246,21 @@ impl Store {
             Self::relocate(tx, id, [(from, src), (to, dst)], None)?;
             return Ok(Some(slots));
         }
+        // MySQL 禁止在 UPDATE 子查询中直接读取目标表，合堆前在同一事务取源期限。
+        let expiry: Option<i64> = if plan.iter().any(|r| current.contains_key(&r.slot)) {
+            Some(tx.query_row(
+                "SELECT expires_at FROM character_items WHERE character_id=?1 AND space=?2 AND slot=?3",
+                params![id,from,src.slot], |r| r.get(0),
+            )?)
+        } else {
+            None
+        };
         for row in &plan {
             if let Some(old) = current.get(&row.slot) {
                 // 期限不同的实例不得借合堆延长寿命。
                 let written=tx.execute("UPDATE character_items SET additional=?1 WHERE character_id=?2 AND space=?3 AND slot=?4 AND item_id=?5 AND additional=?6
-                    AND expires_at=(SELECT expires_at FROM character_items WHERE character_id=?2 AND space=?7 AND slot=?8)",
-                    params![row.additional,id,to,row.slot,src.id,old.additional,from,src.slot])?;
+                    AND expires_at=?7",
+                    params![row.additional,id,to,row.slot,src.id,old.additional,expiry])?;
                 if written != 1 {
                     return Ok(None);
                 }

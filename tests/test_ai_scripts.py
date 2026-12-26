@@ -478,11 +478,11 @@ class AiScripts(unittest.TestCase):
                 start = u.read(out), u.read(out+4)
                 self.assertEqual(start, expected)
 
-    def test_original_path_object(self):
-        """以固定物件虚表运行 490980 与 545010，保留占格扫描、搜索与方向输出。"""
+    def object_grid(self, columns, rows, bounds):
+        """用固定物件虚表执行 490980，保留原占格扫描和边界裁剪。"""
         u = OriginalMaster()
-        grid, scene, ai, out = 0x2063000, 0x2064000, 0x2065000, 0x2066000
-        u.write(scene+0x218, grid+512, grid+548)
+        grid, scene, ai, out = 0x2090000, 0x2064000, 0x2065000, 0x2066000
+        u.write(scene+0x218, grid+8192, grid+8192+36*(columns//14))
         u.write(scene+0x28c, grid)
         u.write(u.world+0x90, u.arr, u.arr+4)
         u.write(u.arr, u.obj)
@@ -490,22 +490,39 @@ class AiScripts(unittest.TestCase):
         u.write(u.obj+0x524, 2)
         u.cpu.mem_write(0x492990, bytes.fromhex('c3'))
         u.cpu.mem_write(0x492730, bytes.fromhex('c20800'))
-        u.cpu.mem_write(0x4919c0, bytes.fromhex('b808000000 c3'))
-        # 物件中心 (88,41)，宽 8、深 6，角色起点 (48,36)。
-        for slot, value in [(0x208,8),(0x20c,6),(0x218,84),(0x21c,92),(0x220,38),
-                            (0x224,44),(0x35c,u.obj+0x51c),(0x48,1),(0x98,48),
+        u.cpu.mem_write(0x4919c0, b'\xb8'+struct.pack('<I',rows)+b'\xc3')
+        left, top, right, bottom = bounds
+        for slot, value in [(0x208,right-left),(0x20c,bottom-top),(0x218,left),(0x21c,right),
+                            (0x220,top),(0x224,bottom),(0x35c,u.obj+0x51c),(0x48,1),(0x98,48),
                             (0x9c,36),(0x214,0),(0x1d0,100)]:
             address = 0x2068000 + slot*4
             u.write(u.table+slot, address)
             u.cpu.mem_write(address, b'\xb8'+struct.pack('<I',value)+b'\xc3')
         u.call(0x490980, scene, u.world)
+        u.write(0xfb5c18+0x10088, columns, rows, grid)
+        return u, grid, ai, out
+
+    def test_original_path_object(self):
+        """以固定物件虚表运行 490980 与 545010，保留占格扫描、搜索与方向输出。"""
+        u, grid, ai, out = self.object_grid(14, 8, (84,38,92,44))
         blocked = [divmod(i,14) for i,kind in enumerate(u.cpu.mem_read(grid,112)) if kind == 2]
-        u.write(0xfb5c18+0x10088, 14, 8, grid)
         u.write(ai, u.obj)
         u.write(ai+0x440, 128, 36)
         u.call(0x545010, ai, out, out+4)
         self.assertEqual(blocked, [(2,4),(2,5),(2,6),(3,4),(3,5),(3,6)])
         self.assertEqual((u.read(out),u.read(out+4)), (1,3))
+
+    def test_original_path_fountain(self):
+        """龙人之塔 1615 只保留喷泉 240，检查原版网格在合法足迹处的搜索失败。"""
+        u, grid, _, out = self.object_grid(112, 48, (1168,296,1264,332))
+        cells = u.cpu.mem_read(grid, 112*48)
+        self.assertEqual({divmod(i,112) for i,kind in enumerate(cells) if kind == 2},
+                         {(y,x) for y in range(23,28) for x in range(72,81)})
+        # (1180,292) 的飞龙足迹底边 295，尚未碰到喷泉；原八邻格搜索仍失败且不改写首步。
+        start = (1180//16, 292//12)
+        u.write(out, *start)
+        self.assertEqual(u.call(0xb2c390, 0xfb5c18, *start, 1376//16, 321//12, out, out+4, 100, 1), 0)
+        self.assertEqual((u.read(out),u.read(out+4)), start)
 
     def test_throw_missing_object(self):
         """核对原档 6049，再让原工厂查询只含编号一的有序表，捕获缺项诊断和空返回。"""

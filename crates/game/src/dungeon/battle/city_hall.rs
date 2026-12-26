@@ -267,6 +267,8 @@ impl Monster {
 
     /// 87449D 的两份累计次数跟随来源实例，移交控制权时以成功接收的 16 为准。
     pub(super) fn register_monster_summon(&mut self) {
+        if let Some(g)=&mut self.golem {g.replaced=true;}
+        if let Some(d)=&mut self.doll_master {d.registered=true;d.used=true;}
         if let Some(s) = &mut self.native.hall {
             if self.hp <= 0 || self.acknowledged {
                 s.after_death += 1;

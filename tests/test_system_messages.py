@@ -134,6 +134,8 @@ class SystemMessages(unittest.TestCase):
             self.messages(peer, '副本内')
         a.close()
         self.update((b,), 2, parties.seats(1, None, b))
+        # 队伍成员变化后还要确认副本控制席已移给乙，再验证新队长的系统消息。
+        self.assertEqual(self.read(b, 26), bytes([1]))
         self.console('player 同图甲 已掉线', '角色不在线')
         self.console('party 1 新队长', 1)
         self.messages(b, '新队长')

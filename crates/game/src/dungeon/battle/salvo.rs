@@ -96,6 +96,14 @@ pub(super) fn projectiles(pvf: &Archive, id: u16, slot: usize, out: &mut Vec<Thr
                 add(spit.clone(), [70, 0, 50], frame - 1, yaw)?;
             }
         }
+        // 8079E3 逐个复制五份相同的 PTL，速度和角度由控制者独立取样。
+        (32,1)=>{
+            let bullet=Projectile::load(pvf,30002,"monster/golem/particle/stgolembullet.ptl")?;
+            for _ in 0..5 {add(bullet.clone(),[85,0,55],2,0)?;}
+        }
+        // 807910 在第三帧通过 +2CC 发射一颗青铜弹。
+        (34 | 61124, 1) => add(Projectile::load(pvf,30009,"monster/new_golem/particle/brgolembullet.ptl")?,[85,0,55],2,0)?,
+        (31 | 50008, 1) => add(Projectile::load(pvf,30027,if id==31 {"monster/golem/particle/stonelaser.ptl"}else{"monster/new_golem/particle/stonelaser.ptl"})?,[90,0,60],2,0)?,
         (50008, 3) => add(
             Projectile::load(pvf, 30026, "monster/new_golem/particle/stoneblade.ptl")?,
             [70, 0, 135],
@@ -172,7 +180,10 @@ pub(super) fn stationary(pvf: &Archive, id: u16) -> Result<BTreeMap<u16, Arc<Obj
         _ if native_rtti::titan(id) => &[48043u16][..],
         _ if native_rtti::hela(id) => &[30320u16][..],
         50004 => &[30043u16][..],
+        76 | 78 => &[30022u16][..],
+        77 | 61140 => &[30055u16][..],
         3001 => &[30068u16][..],
+        3000 => &[48029,46003][..],
         50073 => &[30401][..],
         50096 => &[340][..],
         _ => &[],
@@ -192,13 +203,18 @@ pub(super) fn placement(
     if index == 30305 {
         return ([x, y, z], 0);
     }
+    laser_placement([x,y,z],right,map,[85,107])
+}
+
+/// 808540、7FF841、831430 先从主体到地图边缘计算整段数，再单独偏移发射点。
+pub(super) fn laser_placement([x,y,z]:[i32;3],right:bool,map:&CNRDMap,[dx,dz]:[i32;2])->([i32;3],i32) {
     let distance = if right {
         map.columns() as i32 * 16 - x
     } else {
         x
     };
     (
-        [x + if right { 85 } else { -85 }, y, z + 107],
+        [x + if right { dx } else { -dx }, y, z + dz],
         distance.max(0) / 100,
     )
 }
@@ -257,7 +273,7 @@ impl Monster {
         party: &mut PartyFrame<'_>,
         now: i32,
         entered: &mut Vec<usize>,
-        target: [i32; 3],
+        target: Option<[i32; 3]>,
     ) -> Result<()> {
         let State::Attack(i) = self.state else {
             return Ok(());
@@ -281,8 +297,11 @@ impl Monster {
                 return Ok(());
             }
             3 if frame >= 5 && !self.native.fired => {
-                self.native.thunder = Some([target[0], target[1]]);
                 self.native.fired = true;
+                if let Some([x,y,_]) = target {
+                    self.native.thunder = Some([x,y]);
+                    self.native.sounds.extend(["EYE_APPEAR","BEFORE_THUNDER"]);
+                }
                 return Ok(());
             }
             _ => return Ok(()),
@@ -300,12 +319,19 @@ impl Monster {
             level,
             false,
         )?;
+        self.record_eye_stationary(index, handle);
+        Ok(())
+    }
+
+    /// 7FF8E3、7FFB88 和 7FFC5A 在 4FA918 的控制权检查之外消费发射标记，接管时不补发。
+    pub(super) fn record_eye_stationary(&mut self, index: u16, handle: u32) {
         if index == 48029 {
+            self.native.sounds.push("STONE_LASER_READY");
             self.native.guide = Some(handle);
         } else {
+            if index == 30301 { self.native.sounds.push("STONE_LASER_FIRE"); }
             self.native.fired = true;
         }
-        Ok(())
     }
 }
 
@@ -327,7 +353,7 @@ impl Monster {
                 continue;
             };
             let direction = followup_direction(def.index, o.motion.right);
-            let owner = if matches!(def.index, 30024 | 30078 | 30044) {
+            let owner = if matches!(def.index, 30024 | 30078 | 30044 | 30045) {
                 master
             } else {
                 parent
@@ -391,7 +417,7 @@ impl Battle {
                 if p.direction != followup_direction(def.index, o.motion.right) {
                     continue;
                 }
-                let owner = if matches!(def.index, 30024 | 30078 | 30044) {
+                let owner = if matches!(def.index, 30024 | 30078 | 30044 | 30045) {
                     master
                 } else {
                     parent
@@ -404,23 +430,8 @@ impl Battle {
                 {
                     continue;
                 }
-                let pos = o.position();
                 o.finish_followup()?;
-                let attack = m.attack_values();
-                m.objects.create_at_level(
-                    def,
-                    pos.map(|v| v as f32),
-                    p.direction.initial_right(),
-                    now,
-                    level,
-                )?;
-                let child = m
-                    .objects
-                    .instances
-                    .last_mut()
-                    .context("missing follow-up object")?;
-                child.peer_id = Some(p.identity);
-                child.inherit_monster(&attack);
+                m.install_stationary(p, def, now)?;
                 return Ok(true);
             }
         }
@@ -432,7 +443,7 @@ impl Battle {
 fn followup_direction(index: u32, right: bool) -> dnf_protocol::peer::ObjectDirection {
     match index {
         40002 => dnf_protocol::peer::ObjectDirection::Neutral,
-        30044 => right.into(),
+        30044 | 30045 => right.into(),
         _ => true.into(),
     }
 }
@@ -475,12 +486,7 @@ impl Monster {
                 self.attack_motion.emitted += 1;
             }
             (_, 2) if native_rtti::keraha(id) && n == 0 => {
-                self.native.markers.extend([
-                    [tx, ty - 50],
-                    [tx - 60, ty],
-                    [tx, ty + 50],
-                    [tx + 60, ty],
-                ]);
+                self.native.markers.extend(sorceress::cross([tx, ty]));
                 self.attack_motion.emitted = 4;
             }
             // 852830 选择同一条 Y 线，851BC0 每次以施法者 X 为基准向前扩展。
@@ -536,7 +542,7 @@ impl Monster {
                 self.identity(),
                 def.clone(),
                 pos,
-                self.right.into(),
+                if index==30068 {dnf_protocol::peer::ObjectDirection::Neutral}else{self.right.into()},
                 level,
                 false,
             )?;

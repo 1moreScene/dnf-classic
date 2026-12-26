@@ -74,14 +74,15 @@ impl OverheadNames {
         m: &Monster,
         [x, y]: [i32; 2],
         local_team: u16,
-    ) -> Result<()> {
+    ) -> Result<i32> {
+        let head = y - m.hit_height();
         let index = m.info.monster_index;
         let kind = m.info.monster_type;
         let Some((color, with_level)) = name_style(index, kind, m.team() == local_team) else {
-            return Ok(());
+            return Ok(head);
         };
         let Some(dx) = m.overhead_offset() else {
-            return Ok(());
+            return Ok(head);
         };
         let key = NameKey {
             index,
@@ -102,12 +103,12 @@ impl OverheadNames {
             }
         };
         if name.is_empty() {
-            return Ok(());
+            return Ok(head);
         }
         let [owner, uid] = m.identity();
         let control = format!("mob-{owner}-{uid}-name");
         let x = x + dx - 75;
-        let y = y - m.hit_height() - 30;
+        let y = head - 30;
         let style = TextStyle {
             string_id: 0,
             width: 180,
@@ -119,28 +120,30 @@ impl OverheadNames {
         };
         styled_text(scene, assets, font, &control, name, [x, y], style)?;
         if !is_champion(kind) {
-            return Ok(());
+            return Ok(y);
         }
         // 504118…5041B5 从姓名向上每行 15 像素，使用同一字体和不透明白色。
+        let mut top = y;
         for (line, &code) in m.champion_properties().enumerate() {
             let Some(id) = property_string(code) else {
                 continue;
             };
             let text = assets.strings.getStr(id)?.to_owned();
+            top = y - 15 * (line as i32 + 1);
             styled_text(
                 scene,
                 assets,
                 font,
                 &format!("{control}-property-{line}"),
                 &text,
-                [x, y - 15 * (line as i32 + 1)],
+                [x, top],
                 TextStyle {
                     rgba: [255; 4],
                     ..style
                 },
             )?;
         }
-        Ok(())
+        Ok(top)
     }
 }
 
@@ -207,7 +210,10 @@ mod tests {
                 unreachable!()
             };
             data.monsters[2].monster_level = level;
-            let combat = RoomCombat::load(&mut assets, &maps, &room, false, 0)?;
+            let mut combat = RoomCombat::load(&mut assets, &maps, &room, false, 0)?;
+            for m in &combat.battle.monsters {
+                combat.monster_balloons.entry(m.identity()).or_default().show("测试发言");
+            }
             let actors = &combat.battle.monsters;
             let ys = actors.iter().map(|m| m.position()[1]).collect::<Vec<_>>();
             world.camera[0] = 150;
@@ -227,6 +233,14 @@ mod tests {
                 let control = format!("mob-{owner}-{uid}-name");
                 let names = scene.find_all(&control);
                 assert_eq!(names.len(), usize::from(i != 1));
+                let bubble = scene.state(scene.find(&format!("balloon:{owner}:{uid}:0:0"))?)?;
+                let head = world.screen_position(m.position(), Layer::Normal)[1] - m.hit_height();
+                let top = match i {
+                    0 => head - 30,
+                    2 => head - 30 - 15 * expected.len() as i32,
+                    _ => head,
+                };
+                assert_eq!(bubble.position[1], top - 3 - 15 - 13);
                 if i == 1 {
                     continue;
                 }

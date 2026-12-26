@@ -112,8 +112,7 @@ def macos(work, output):
         print(target.name, arch, flush=True)
     env = {k: v for k, v in os.environ.items() if not k.startswith("DNF_")}
     env["HOME"] = str(work / "profile")
-    database = Path(env["HOME"]) / "Library/Application Support/dnf-classic/runtime/characters.sqlite"
-    verify_session(work, payload / client.relative_to(stage), payload / launcher.name, env, database)
+    verify_session(work, payload / client.relative_to(stage), payload / launcher.name, env)
 
 
 def windows(work, output):

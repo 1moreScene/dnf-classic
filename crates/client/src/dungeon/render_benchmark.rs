@@ -1,7 +1,7 @@
 //! 固定战斗快照循环提交到实际隐藏窗口。生成对象、AI、网络和伤害结算不计入绘制耗时。
 use super::*;
 use crate::{canvas::Canvas, font::Font, window::Controller};
-#[path="map_profile.rs"]
+#[path = "map_profile.rs"]
 mod map_profile;
 use dnf_game::{
     character::{StateRequest, movement::MovementDirection, state::CharacterState},
@@ -102,7 +102,7 @@ fn crowd(
             m.animation.advance(t)?;
         }
         let mut scene = room.scene(assets, font, &active)?;
-        // 仅在切换测试中追加重复绘制，放大首段密集命中开销。保留原首帧作为轻载及像素对照。
+        // 仅在负载交替测试中追加重复绘制，放大首段密集命中开销。保留原首帧作为轻载及像素对照。
         if stress && t > 0 {
             if t > 120 {
                 break;
@@ -241,6 +241,46 @@ fn skill(assets: &mut Assets, font: &mut Font, id: i32) -> Result<VecDeque<Scene
     Ok(frames)
 }
 
+/// 黑暗玄廊 2203 用 05 选定挥动攻击后由本机控制。回放保留实际吊灯、角色和装备层。
+fn expeller(assets: &mut Assets, font: &mut Font) -> Result<VecDeque<Scene>> {
+    use dnf_protocol::peer::{ObjectMessage, SetStatePacket};
+    let maps = MapCatalog::load(&assets.pvf)?;
+    let (mut scene, mut active) = expeller_test::setup(assets, &maps, 2203, 0, 700)?;
+    scene.bind_map_contents(&active)?;
+    scene
+        .world
+        .advance_traps(&assets.pvf, 0, [].into(), false, None)?;
+    let world = &mut scene.world.traps.as_mut().unwrap().world;
+    scene.combat.battle.sync_chandeliers(world, 0)?;
+    for now in [0, 2000, 4400] {
+        expeller_test::step(&mut scene, &mut active, assets, now)?;
+    }
+    let battle = &mut scene.combat.battle;
+    let [network_id, object_id] = battle.monsters[0].identity();
+    let start = battle.monsters[0].position()[0];
+    let attack = SetStatePacket {
+        network_id,
+        object_id,
+        state: 8,
+        arguments: vec![0],
+    };
+    assert!(battle.receive_object(
+        11,
+        ObjectMessage::State(attack),
+        scene.world.collision_map()
+    )?);
+    battle.install_control(active.actor_id, None, 4400);
+    let mut frames = VecDeque::new();
+    for now in (4400..=6200).step_by(20) {
+        expeller_test::step(&mut scene, &mut active, assets, now)?;
+        frames.push_back(scene.scene(assets, font, &active)?);
+    }
+    let dx = scene.combat.battle.monsters[0].position()[0] - start;
+    assert_ne!(dx, 0);
+    eprintln!("map={} dx={dx}", scene.world.map_path);
+    Ok(frames)
+}
+
 /// 每个进程只测一个场景和后端，计时与普通实时窗口共用 FrameProfile。
 #[test]
 #[ignore = "仅由 Python 性能脚本显式调用"]
@@ -254,14 +294,15 @@ fn render_workload() -> Result<()> {
     }
     eprintln!("shadows={}", assets.options.game.0[0]);
     let mut font = Font::new(assets.font()?)?;
-    let mask = case == "adaptive_vignette";
+    let mask = matches!(case.as_str(), "alternating_vignette" | "alternating_expeller");
     let mut frames = match case.as_str() {
         "crowd" => crowd(&mut assets, &mut font, meteor_test::LORIEN, false)?,
-        "thief" | "adaptive" | "adaptive_vignette" => crowd(
+        "expeller" | "alternating_expeller" => expeller(&mut assets, &mut font)?,
+        "thief" | "alternating" | "alternating_vignette" => crowd(
             &mut assets,
             &mut font,
             meteor_test::ASTRAY_THIEF,
-            case == "adaptive",
+            case == "alternating",
         )?,
         _ => skill(&mut assets, &mut font, case.parse()?)?,
     };
@@ -271,7 +312,7 @@ fn render_workload() -> Result<()> {
             scene.elapsed_ms = i as u64 * 10;
         }
     }
-    let rest = if case == "adaptive" || mask {
+    let rest = if case == "alternating" || mask {
         frames.pop_front()
     } else {
         None

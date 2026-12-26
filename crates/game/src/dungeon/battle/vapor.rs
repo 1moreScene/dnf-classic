@@ -148,27 +148,6 @@ impl Monster {
         })
     }
 
-    /// 4A6830 逐次扩大搜索半径，复用 4A61A0 的轮廓与来源对象本身的通行足迹。
-    fn vapor_summon_position(&self, map: &CNRDMap) -> Option<[i32; 3]> {
-        let [x, y, _] = self.position();
-        let point = [x + if self.right { 75 } else { -75 }, y];
-        let foot = self.footprint();
-        (0..3)
-            .find_map(|n| {
-                CNRDMap::find_position(point, 30 + n * 10, |a, b| {
-                    map.can_place_character(
-                        &crate::world::CollisionFootprint {
-                            position: [a, b, 0],
-                            ..foot
-                        },
-                        self.data.floating_height,
-                        &[],
-                    )
-                })
-            })
-            .map(|[a, b]| [a, b, 0])
-    }
-
     /// 870CF0 先消费本次施法标志；控制端发对象，两端都重置云和召唤的独立冷却。
     pub(super) fn advance_vapor(
         &mut self,
@@ -241,7 +220,7 @@ impl Monster {
                 )?;
             }
             5 => {
-                if let Some(position) = self.vapor_summon_position(map) {
+                if let Some(position) = self.forward_summon_position(map) {
                     let packet = crate::passive_object::native_summon_packet(
                         self.identity(),
                         p.ints[9].try_into()?,

@@ -11,6 +11,8 @@ mod underfoot_test;
 #[cfg(test)]
 mod expeller_test;
 #[cfg(test)]
+mod statue_test;
+#[cfg(test)]
 mod noirpera_test;
 #[cfg(test)]
 mod noirpera_vapor_test;
@@ -1085,6 +1087,11 @@ impl DungeonScene {
             .map(|m| &mut m.view.balloon)
     }
 
+    /// 809185 在入图构造时记录本角色接取任务的状态。
+    pub(crate) fn set_lord_quest(&mut self, active: bool) {
+        self.combat.battle.set_lord_quest(active);
+    }
+
     /// 4A8B85 随对象更新所有计时器，不能在首个到期对象处提前退出。
     pub fn update_balloons(&mut self, now: u64) -> bool {
         let mut changed = self.view.balloon.update(now);
@@ -1217,6 +1224,7 @@ impl DungeonScene {
                         view.draw_map_animations(scene, assets, &self.world, &owner.player)?;
                     } else {
                         view.draw_in_map(scene, assets, &self.world, &owner.player, local)?;
+                        self.combat.draw_dogri(scene,assets,&self.world,owner)?;
                     }
                     for o in &owner.player.objects.instances {
                         self.draw_object_hint(scene, assets, font, owner.actor_id, o)?;

@@ -172,7 +172,7 @@ impl PassiveObject {
 
     /// 5F5358 对第一附层同步应用倍率，其他类仍取独立的附层倍率。
     pub fn layer_scale(&self, layer: i32) -> f32 {
-        if layer == 100 && self.fairy().is_some()
+        if self.jol.is_some() || layer == 100 && self.fairy().is_some()
             || matches!(self.definition.class, Class::AshenForkSub | Class::HopSmashSub(_) | Class::GrandWave(_) | Class::Hellbenter(..))
             || layer == 1 && matches!(self.definition.class, Class::Void)
         {

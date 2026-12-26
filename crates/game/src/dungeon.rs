@@ -399,6 +399,17 @@ impl DungeonEntry {
 
     /// 28、29、30 的入场顺序。29 成功读完 TIL 和通道之前不允许提交加载完成。
     pub fn notify(&mut self, pvf: &Archive, catalog: &MapCatalog, frame: &Frame) -> Result<()> {
+        self.notify_with_map_commit(pvf, catalog, frame, || Ok(()))
+    }
+
+    /// 首次创建地图时，在通过通道和地图校验后、替换当前房间前提交入场消耗。折返不重复扣费。
+    pub fn notify_with_map_commit(
+        &mut self,
+        pvf: &Archive,
+        catalog: &MapCatalog,
+        frame: &Frame,
+        commit: impl FnOnce() -> Result<()>,
+    ) -> Result<()> {
         let (selection,script)=self.dungeon.as_ref().context("dungeon notification outside dungeon")?;
         match (self.phase, Notification::parse(frame)?) {
             // 参考端以通知 28 确认选图，允许不单独发成功应答。收到一次应答后不能再次应答。
@@ -426,7 +437,7 @@ impl DungeonEntry {
                         .context("missing dungeon info")?
                         .install_seal(script, catalog)?;
                 }
-                self.start_room(pvf, catalog, start)?;
+                self.start_room(pvf, catalog, start, commit)?;
                 self.phase = EntryPhase::Loading;
             }
             (EntryPhase::AwaitingFinish, Notification::FinishLoading) => {
@@ -438,7 +449,13 @@ impl DungeonEntry {
     }
 
     /// 494520 按格子复用或重建。先验证下一间再换出当前房间，错误报文不改变访问记录。
-    fn start_room(&mut self, pvf: &Archive, catalog: &MapCatalog, start: StartMap) -> Result<()> {
+    fn start_room(
+        &mut self,
+        pvf: &Archive,
+        catalog: &MapCatalog,
+        start: StartMap,
+        commit: impl FnOnce() -> Result<()>,
+    ) -> Result<()> {
         let layout = self.layout.as_ref().context("missing dungeon info")?;
         let pos = start.position;
         if let Some(current) = &self.room {
@@ -475,6 +492,9 @@ impl DungeonEntry {
                     );
                 }
                 let room = layout.room(pvf, catalog, self.script(), start)?;
+                if !self.visited.contains_key(&pos) {
+                    commit()?;
+                }
                 self.visited.remove(&pos);
                 room
             }

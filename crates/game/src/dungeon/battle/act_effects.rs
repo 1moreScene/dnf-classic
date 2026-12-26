@@ -68,11 +68,26 @@ impl Resources {
     }
 }
 
+/// 5E76A0 的主光环按 500 毫秒扫描，各接触者独立保留 5E7270 的时间和粒子。
+pub(super) struct Flame {
+    pub definition: Arc<crate::character::flame_aura::Definition>,
+    pub aura: BTreeMap<[u16; 2], crate::character::flame_aura::CNFlameDamageFromFlameAura>,
+    pub aura_scan: i32,
+    pub emitter: Option<crate::particle::Emitter>,
+}
+impl Flame {
+    /// 创建当帧允许首次接触，重新进圈时创建新的半间隔计时。
+    pub(super) fn new(definition: Arc<crate::character::flame_aura::Definition>, now: i32) -> Box<Self> {
+        Box::new(Self { definition, aura: BTreeMap::new(), aura_scan: now, emitter: None })
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Effects {
     pub(super) curse: Option<Box<curse::Aura>>,
     pub(super) ice: Option<Box<IceAura>>,
     pub(super) hidden: Option<(i32, i32)>,
+    pub(super) flame: Option<Box<Flame>>,
     pub(super) contacts: Vec<StatusObjectPacket>,
     transition: Option<(Arc<[EffectClip; 2]>, usize, CNRDAnimation)>,
 }

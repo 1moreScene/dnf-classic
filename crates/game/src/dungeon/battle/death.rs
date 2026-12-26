@@ -15,6 +15,7 @@ pub struct DeathEffect {
 }
 
 pub(super) struct Death {
+    pub(super) eye: Option<Box<evil_eye::Dying>>,
     pub(super) at: i32,
     pub(super) origin: [i32; 3],
     pub(super) right: bool,
@@ -36,7 +37,7 @@ pub(super) fn duration(hp: i32, uid: u16) -> i32 {
 impl Death {
     /// 50B870 的频道外 +170 已完成注销，不进入倒地 ANI；保留 +168 的一次领取位。
     pub(super) fn retired(m:&Monster,now:i32)->Self {
-        Self {at:now,origin:m.position(),right:m.right,duration:0,action:0,
+        Self {eye:None,at:now,origin:m.position(),right:m.right,duration:0,action:0,
             finished:true,removed:false,last_started:true}
     }
 
@@ -44,6 +45,7 @@ impl Death {
     pub(super) fn new(m: &Monster, now: i32) -> Self {
         let duration = duration(m.max_hp(), m.identity()[1]);
         Self {
+            eye: None,
             at: now,
             origin: m.position(),
             right: m.right,
@@ -75,6 +77,10 @@ impl Death {
 
     /// 50E886 按死亡时钟的最后 100 毫秒改变主体与所有装备层的不透明度。
     fn alpha(&self, now: i32) -> u8 {
+        if self.eye.is_some() {
+            // 7FFE46 的颜色只写第二次绘制，主体仍使用原帧颜色。
+            return 255;
+        }
         let left = self.duration.saturating_sub(now.wrapping_sub(self.at));
         interpolate_range(0., 255., left, 100) as u8
     }
@@ -205,7 +211,7 @@ impl Monster {
     /// 50E979 到期只触发一次，0C、05、38 的任意到达顺序都不能重启该时钟。
     pub(super) fn advance_death(&mut self, now: i32, events: &mut Vec<DeathEffect>) {
         let Some(d) = &mut self.death else { return };
-        if d.finished || self.hp > 0 || now.wrapping_sub(d.at) < d.duration {
+        if d.finished || d.eye.is_some() || self.hp > 0 || now.wrapping_sub(d.at) < d.duration {
             return;
         }
         d.finished = true;
@@ -233,7 +239,10 @@ impl Monster {
         }
         let Some(death) = &mut self.death else { return false };
         let removed=death.finished && !std::mem::replace(&mut death.removed, true);
-        if removed {self.doll_removed();}
+        if removed {
+            self.doll_removed();
+            if self.golem.is_some(){self.native.sounds.push("STONE_DIE");}
+        }
         removed
     }
 
@@ -253,6 +262,20 @@ impl Monster {
 }
 
 use crate::particle_scene::{GraphicSource, ParticleScene};
+pub(super) const SMOKE: &str = "monster/common/particle/monsterdiesmoke.ptl";
+
+/// 8002BA 和 880E84 从同一重量区间插值发射频率与创建范围，首帧延迟由各创建者提供。
+pub(super) fn smoke_source(base: &GraphicSource, weight: i32, delay: i32) -> Arc<GraphicSource> {
+    let mut smoke = base.clone();
+    let weight = weight.clamp(30_000, 170_000) - 30_000;
+    let width = interpolate_range(50., 150., weight, 140_000) as i32;
+    let d = smoke.parameters();
+    d.area = [width, width * 2, width];
+    d.frequency = Some(interpolate_range(20., 60., weight, 140_000) as f32);
+    smoke.first_delay(delay);
+    Arc::new(smoke)
+}
+
 const FLASH: &str = "monster/common/animation/monsterdieflash.ani";
 
 /// 44EF81 和 880FF2 取公共素材，房间拥有所有已分离的粒子及其独立时间轴。
@@ -270,7 +293,7 @@ impl DeathScene {
         Ok(Self {
             piece: GraphicSource::load(pvf, "monster/common/particle/monsterdiepiece.ptl")?,
             blood: GraphicSource::load(pvf, "monster/common/particle/monsterdieblood.ptl")?,
-            smoke: GraphicSource::load(pvf, "monster/common/particle/monsterdiesmoke.ptl")?,
+            smoke: GraphicSource::load(pvf, SMOKE)?,
             flash: Arc::new(AnimationClip::from_animation(&Animation::parse(
                 &pvf.read(FLASH)?,
             )?)?),
@@ -321,14 +344,10 @@ impl DeathScene {
             self.scene.emit_graphics(Arc::new(piece), center, event.at);
         }
         if event.flags & 4 != 0 {
-            let mut smoke = (*self.smoke).clone();
-            let d = smoke.parameters();
-            d.area = area;
-            d.frequency = Some(value(20., 60.) as f32);
-            smoke.first_delay(value(1000., 2000.) as i32);
+            let smoke = smoke_source(&self.smoke, event.weight, value(1000., 2000.) as i32);
             center[2] = 30;
             self.scene
-                .emit_graphics(Arc::new(smoke), center, event.at.wrapping_add(100));
+                .emit_graphics(smoke, center, event.at.wrapping_add(100));
         }
         Ok(())
     }
@@ -355,6 +374,7 @@ mod tests {
             let [hp, uid, expected]: [i32; 3] = serde_json::from_value(row.clone())?;
             assert_eq!(duration(hp, uid as u16), expected);
             let death = Death {
+                eye: None,
                 at: 0,
                 origin: [0; 3],
                 right: false,

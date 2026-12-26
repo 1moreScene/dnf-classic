@@ -10,7 +10,7 @@ use dnf_protocol::{
     Frame,
     town::{self, Fatigue},
 };
-use rusqlite::{Connection, params};
+use crate::db::{Connection, params};
 
 /// 存量账号默认没有权益。旧角色首次结算前无时间戳，不能从 Unix 纪元补给。
 pub(super) fn schema(db: &Connection) -> Result<()> {
@@ -79,7 +79,7 @@ fn reconcile(db: &Connection, account: i64, time: i64) -> Result<i64> {
     }
     db.execute("INSERT INTO character_premium_effects(character_id,service_id,active)
         SELECT character_id,256,?2 FROM characters WHERE account_id=?1
-        ON CONFLICT(character_id,service_id) DO UPDATE SET active=excluded.active WHERE active<>excluded.active",params![account,expires>0])?;
+        ON CONFLICT(character_id,service_id) DO UPDATE SET active=excluded.active",params![account,expires>0])?;
     Ok(expires)
 }
 
@@ -91,7 +91,7 @@ pub(super) fn fatigue(db: &Connection, id: i64) -> Result<Fatigue> {
 
 /// RecoverFatigue 与扣药共用事务，仅回退已用值，累计消耗、上限和增益均不抵扣。
 pub(super) fn recover_fatigue(
-    tx: &rusqlite::Transaction<'_>,
+    tx: &crate::db::Transaction<'_>,
     account: i64,
     id: i64,
     amount: u16,
@@ -297,11 +297,21 @@ impl Session {
         store: &Store,
         returning: bool,
     ) -> Result<Option<Status>> {
+        let phase = self.challenge(store).unwrap_or(Phase::Logout);
+        self.commit_stamina(store, returning, phase)
+    }
+
+    /// 持有名册时先取得挑战状态，离线写回时只访问本人的数据库记录。
+    fn commit_stamina(
+        &mut self,
+        store: &Store,
+        returning: bool,
+        phase: Phase,
+    ) -> Result<Option<Status>> {
         let Some(row) = &self.selected else {
             return Ok(None);
         };
         ensure!(store.leases.contains(&row.id), "missing character lease");
-        let phase = self.challenge(store).unwrap_or(Phase::Logout);
         let tx = store.database.unchecked_transaction()?;
         // 断线时保留模块 30 的实际进度，由下次选角决定是否重进。
         if returning && self.in_tutorial() {
@@ -315,6 +325,57 @@ impl Session {
             t
         });
         Ok(Some(status))
+    }
+
+    /// 离场写回期间仍保留租约和席位，断线即便写回失败也必须继续移除名册。
+    pub(super) fn depart<'a>(
+        &mut self,
+        shared: &'a crate::Shared,
+        store: std::sync::MutexGuard<'a, Store>,
+        returning: bool,
+    ) -> Result<std::sync::MutexGuard<'a, Store>> {
+        if self.selected.is_none() {
+            return Ok(store);
+        }
+        let phase = self.challenge(&store).unwrap_or(Phase::Logout);
+        let save = |s: &mut Self, db: &Store| -> Result<()> {
+            if returning
+                && s.pending_entry.is_some()
+                && let Some(row) = &s.selected
+                && crate::tutorial::pending(&db.database, row.id)?
+            {
+                crate::tutorial::complete(&db.database, row.id)?;
+            }
+            let position = s.flush_area(db);
+            if returning {
+                position?;
+            } else if let Err(e) = position {
+                eprintln!("位置保存失败 {e:#}");
+            }
+            s.commit_stamina(db, returning, phase)?;
+            Ok(())
+        };
+        let (store, result) = if shared.pool.is_some() {
+            let worker = store.detached()?;
+            let (store, _, result) = self.outside(
+                shared,
+                store,
+                &[self.actor_id],
+                worker,
+                "depart",
+                |s, db| Ok(save(s, db)),
+            )?;
+            (store, result)
+        } else {
+            let result = save(self, &store);
+            (store, result)
+        };
+        if returning {
+            result?;
+        } else if let Err(e) = result {
+            eprintln!("离线写回失败 {e:#}");
+        }
+        Ok(store)
     }
 
     /// 同步身份、队伍资料及加载快照，避免虚弱后下一次进图仍使用旧属性。
@@ -490,10 +551,7 @@ impl Session {
         if self.next_status == 0 || now()? < self.next_status {
             return Ok(());
         }
-        let mut store = shared
-            .store
-            .lock()
-            .map_err(|_| anyhow::anyhow!("store poisoned"))?;
+        let mut store = shared.actor_store(self.channel,self.actor_id)?;
         store.parties.sync_progress(self);
         let id = self.selected.as_ref().context("missing player")?.id;
         let in_room = self.challenge(&store).is_some();

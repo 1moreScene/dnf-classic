@@ -3,7 +3,7 @@ use super::*;
 use crate::town_presence::notification;
 use dnf_protocol::chat::gm::{Command, Effect};
 use dnf_pvf::quest::RewardType;
-use rusqlite::Transaction;
+use crate::db::Transaction;
 
 /// 监听所有网卡时，即使连接来自本机也不能启动聊天 GM。
 pub(super) fn permitted(listener: std::net::IpAddr, peer: std::net::IpAddr) -> bool {
@@ -169,16 +169,16 @@ impl Session {
             }
             Currency(slot, n) => {
                 let field = ["gold", "revival_coins", "win_points"][usize::from(slot)];
-                let value:u32=tx.query_row(&format!("UPDATE character_progress SET {field}={field}+?2 WHERE character_id=?1 RETURNING {field}"),params![id,n],|r|r.get(0))?;
+                let value:u32=tx.update_value(&format!("UPDATE character_progress SET {field}={field}+?2 WHERE character_id=?1"),params![id,n],&format!("SELECT {field} FROM character_progress WHERE character_id=?1"), id, |r|r.get(0))?;
                 ensure!(value <= i32::MAX as u32, "currency overflow");
                 frames.push(crate::cash_shop::currency(slot, value)?);
                 refresh = slot == 2;
             }
             Cera(n) => {
-                let value: u32 = tx.query_row(
-                    "UPDATE account_currency SET cera=cera+?2 WHERE account_id=?1 RETURNING cera",
+                let value: u32 = tx.update_value(
+                    "UPDATE account_currency SET cera=cera+?2 WHERE account_id=?1",
                     params![account, n],
-                    |r| r.get(0),
+                    "SELECT cera FROM account_currency WHERE account_id=?1", account, |r| r.get(0),
                 )?;
                 ensure!(value <= i32::MAX as u32, "cera overflow");
                 let mut body = vec![1];
@@ -398,11 +398,10 @@ fn set_upgrade(tx: &Transaction<'_>, id: i64, effect: Effect) -> Result<()> {
 
 /// 与扣款处在同一个事务，强化回滚时保留下次效果。
 pub(super) fn take_upgrade(tx: &Transaction<'_>, id: i64, amp: bool) -> Result<Option<bool>> {
-    Ok(tx
-        .query_row(
-            "DELETE FROM temp.gm_upgrade WHERE character_id=?1 AND amplify=?2 RETURNING success",
-            params![id, amp],
-            |r| r.get(0),
-        )
-        .optional()?)
+    let value=tx.query_row("SELECT success FROM temp.gm_upgrade WHERE character_id=?1 AND amplify=?2",
+        params![id,amp],|r|r.get(0)).optional()?;
+    if value.is_some() {
+        tx.execute("DELETE FROM temp.gm_upgrade WHERE character_id=?1 AND amplify=?2",params![id,amp])?;
+    }
+    Ok(value)
 }

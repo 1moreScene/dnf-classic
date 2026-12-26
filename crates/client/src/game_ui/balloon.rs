@@ -7,11 +7,18 @@ use dnf_pvf::ui::TextStyle;
 pub(crate) struct MessageBalloon {
     text: String,
     started: Option<u64>,
+    duration: u64,
 }
 
 impl MessageBalloon {
     /// 539ADB 清空原文本框，同一帧多次回送只保留最后一次。首帧使用所属场景的时钟。
     pub fn show(&mut self, text: &str) {
+        self.show_for(text, 3000);
+    }
+
+    /// 539A70 允许调用者覆盖默认寿命，下一条普通发言重新使用三秒。
+    pub fn show_for(&mut self, text: &str, duration: u64) {
+        self.duration = duration;
         self.text.clear();
         self.text.push_str(text);
         self.started = None;
@@ -24,7 +31,7 @@ impl MessageBalloon {
         }
         let fresh = self.started.is_none();
         let start = *self.started.get_or_insert(now);
-        if now.saturating_sub(start) >= 3000 {
+        if now.saturating_sub(start) >= self.duration {
             self.text.clear();
             self.started = None;
             return true;

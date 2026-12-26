@@ -6,10 +6,10 @@ use dnf_protocol::{
     inventory::{Item, ItemList, Progress},
     player::{CharacterDetails, CharacterStats, CurrentCharacterInfo, EquippedItem},
 };
-use rusqlite::params;
+use crate::db::params;
 
 /// 建立持久化表。旧角色补建进度时胜点仍为零，新角色只在建角事务中领取初始胜点。
-pub fn schema(database: &rusqlite::Connection) -> Result<()> {
+pub fn schema(database: &crate::db::Connection) -> Result<()> {
     database.execute_batch("CREATE TABLE IF NOT EXISTS character_progress(
         character_id INTEGER PRIMARY KEY REFERENCES characters(character_id) ON DELETE CASCADE,
         experience INTEGER NOT NULL DEFAULT 0,gold INTEGER NOT NULL DEFAULT 0,revival_coins INTEGER NOT NULL DEFAULT 0,
@@ -89,7 +89,7 @@ pub fn schema(database: &rusqlite::Connection) -> Result<()> {
 }
 
 /// 入场校验和拾取合堆使用相同的库存行投影，保留全部实例字段。
-pub(super) fn inventory_item(row: &rusqlite::Row<'_>) -> rusqlite::Result<Item> {
+pub(super) fn inventory_item(row: &crate::db::Row) -> crate::db::Result<Item> {
     Ok(Item {
         slot: row.get(1)?,
         id: row.get(2)?,
@@ -110,14 +110,14 @@ impl Store {
         if let std::collections::btree_map::Entry::Vacant(entry) =
             self.character_documents.entry(job)
         {
-            entry.insert(dnf_pvf::character::Document::for_job(&self.archive, job)?.1);
+            entry.insert(std::sync::Arc::new(dnf_pvf::character::Document::for_job(&self.archive, job)?.1));
         }
         Ok(())
     }
 
     /// 旧角色首次选中与离线管理只补建缺失的进度和出生技能，不补发建角胜点。
     pub(super) fn initialize_progress(
-        tx: &rusqlite::Transaction<'_>,
+        tx: &crate::db::Transaction<'_>,
         stored: &Stored,
         document: &dnf_pvf::character::Document,
     ) -> Result<()> {
@@ -126,7 +126,7 @@ impl Store {
 
     /// 进度与出生技能在同一事务中初始化一次，重进不会覆盖已消费的胜点或已学技能。
     pub(super) fn insert_progress(
-        tx: &rusqlite::Transaction<'_>,
+        tx: &crate::db::Transaction<'_>,
         id: i64,
         document: &dnf_pvf::character::Document,
         win_points: u32,
@@ -175,13 +175,13 @@ impl Store {
     /// 选角、入场和在线重算在同一条读取路径校验，坏行不能进入任何通知。
     pub(super) fn inventory(
         &self,
-        db: &rusqlite::Connection,
+        db: &crate::db::Connection,
         stored: &Stored,
         entering: bool,
     ) -> Result<Vec<(u8, Item, u32)>> {
         let inventory=db.prepare("SELECT space,slot,item_id,additional,attribute,durability,sealed,enchant,enhance_type,enhance_value,avatar_sockets,look,acquired_at,expires_at FROM character_items WHERE character_id=?1 AND (?2 OR space=3) ORDER BY space,slot")?
             .query_map(params![stored.id,entering],|row|Ok((row.get::<_,u8>(0)?,inventory_item(row)?,row.get::<_,u32>(11)?,row.get::<_,i64>(12)?,row.get::<_,i64>(13)?)))?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
+            .collect::<crate::db::Result<Vec<_>>>()?;
 
         let now = crate::avatar::now()?;
         let monarch = crate::premium::active(db, stored.id, dnf_pvf::equipment::MONARCH)?;
@@ -351,7 +351,7 @@ impl Store {
     /// 在线重算沿用已有槽号，只补齐没有位置的技能。
     pub(super) fn skill_info(
         &self,
-        tx: &rusqlite::Transaction<'_>,
+        tx: &crate::db::Transaction<'_>,
         stored: &Stored,
         document: &dnf_pvf::character::Document,
     ) -> Result<wire::skill::SkillInfo> {
@@ -361,7 +361,7 @@ impl Store {
     /// 选角时修复旧版跨分类交换遗留的错页主动技能，保留快捷键和同页的自定义排序。
     fn load_skill_info(
         &self,
-        tx: &rusqlite::Transaction<'_>,
+        tx: &crate::db::Transaction<'_>,
         stored: &Stored,
         document: &dnf_pvf::character::Document,
         repair_pages: bool,
@@ -471,9 +471,9 @@ impl Store {
         }
         let tx = self
             .database
-            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+            .transaction_with_behavior(crate::db::TransactionBehavior::Immediate)?;
         // 零级记录不显示，但仍受唯一键约束。移动到该空位时也要换走旧记录。
-        use rusqlite::OptionalExtension;
+        use crate::db::OptionalExtension;
         let occupied = |slot| {
             tx.query_row(
             "SELECT level FROM character_skill_slots JOIN character_skills USING(character_id,skill_id)
@@ -505,7 +505,7 @@ impl Store {
 
     /// 成长只接受当前租约角色的持久化值，客户端不能指定等级或转职。
     pub(super) fn read_growth(
-        transaction: &rusqlite::Transaction<'_>,
+        transaction: &crate::db::Transaction<'_>,
         stored: &mut Stored,
     ) -> Result<bool> {
         let (level, growth) = transaction
@@ -556,7 +556,7 @@ impl Store {
     /// 入场和在线重算共享原紧凑记录和通知顺序，动态更新只查询穿戴空间。
     pub(super) fn character_frames(
         &self,
-        transaction: &rusqlite::Transaction<'_>,
+        transaction: &crate::db::Transaction<'_>,
         stored: &Stored,
         actor_id: u16,
         document: &dnf_pvf::character::Document,
@@ -566,12 +566,12 @@ impl Store {
             "SELECT experience,gold,revival_coins,win_points,skill_points,stamina,cargo_capacity FROM character_progress WHERE character_id=?1",[stored.id],
             |row|Ok((row.get::<_,u32>(0)?,row.get::<_,u32>(1)?,row.get::<_,u32>(2)?,row.get::<_,u32>(3)?,row.get::<_,u16>(4)?,row.get::<_,u8>(5)?,row.get::<_,u16>(6)?)))?;
         // 所有身份快照（包括换装和升级后的刷新）在决斗频道使用满体力，不修改数据库。
-        let stamina=if self.channels.connected.get(&actor_id).is_some_and(|&number|self.channels.pvp(number)){
+        let stamina=if self.channels.connected.lock().unwrap().get(&actor_id).is_some_and(|&number|self.channels.pvp(number)){
             100
         }else{stamina};
         let inventory = self.inventory(transaction, stored, entering)?;
         let mut skills=transaction.prepare("SELECT skill_id,level FROM character_skills WHERE character_id=?1 ORDER BY skill_id")?
-            .query_map([stored.id],|row|Ok([row.get::<_,u8>(0)?,row.get::<_,u8>(1)?]))?.collect::<rusqlite::Result<Vec<_>>>()?;
+            .query_map([stored.id],|row|Ok([row.get::<_,u8>(0)?,row.get::<_,u8>(1)?]))?.collect::<crate::db::Result<Vec<_>>>()?;
         skills.extend(crate::guild::skills(transaction,stored.id)?);
         let mut frames = Vec::new();
         for &space in if entering { &[0, 1, 2, 7][..] } else { &[] } {

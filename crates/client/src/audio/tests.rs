@@ -1351,6 +1351,7 @@ fn attack_hit_audio() -> Result<()> {
     let owner = Group::Object(1, -1);
     for (path, expected, audible) in [
         ("monster/dog/attackinfo/attack.atk", "R_KATANA_HIT", false),
+        ("passiveobject/monster/evileye/attackinfo/evileyequake.atk", "LASER_HIT", true),
         (
             "passiveobject/common/attackinfo/shootingstaritem.atk",
             "SSTAR_DMG",

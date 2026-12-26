@@ -11,7 +11,7 @@ use dnf_protocol::{
 use dnf_pvf::{
     Archive, appearance::numbered_paths, monster::MonsterDocument as Doc, passive_object::relative,
 };
-use rusqlite::{OptionalExtension, params};
+use crate::db::{OptionalExtension, params};
 use std::collections::BTreeMap;
 use dnf_pvf::monster::drops::{DropChoices, MonsterDrops};
 
@@ -94,21 +94,24 @@ const EXPERIENCE: [u32; 99] = [
     2930, 2990, 3050, 3111, 3173, 3235, 3298, 3361, 3425, 3490, 3555,
 ];
 
-pub(super) struct RewardRules {
-    amplify: dnf_pvf::equipment::AmplifyItem,
-    server: Doc,
-    monster: Doc,
-    world: Doc,
-    world_rows: BTreeMap<u8, DropChoices>,
+use std::sync::Arc;
+
+#[derive(Clone)]
+pub(crate) struct RewardRules {
+    amplify: Arc<dnf_pvf::equipment::AmplifyItem>,
+    server: Arc<Doc>,
+    monster: Arc<Doc>,
+    world: Arc<Doc>,
+    world_rows: BTreeMap<u8, Arc<DropChoices>>,
     pub(super) routing: BTreeMap<u32, loot::Routing>,
-    object: Doc,
+    object: Arc<Doc>,
     buildings: buildings::Buildings,
-    common: Doc,
-    clear: Doc,
-    rank: Doc,
-    mobs: BTreeMap<u32, String>,
-    apcs: BTreeMap<u32,String>,
-    items: BTreeMap<u32, String>,
+    common: Arc<Doc>,
+    clear: Arc<Doc>,
+    rank: Arc<Doc>,
+    mobs: Arc<BTreeMap<u32, String>>,
+    apcs: Arc<BTreeMap<u32,String>>,
+    items: Arc<BTreeMap<u32, String>>,
     pub(super) slots: BTreeMap<u32, (dnf_game::inventory::Destination, i64, Option<i32>)>,
 }
 pub(super) struct Settlement {
@@ -203,24 +206,24 @@ impl RewardRules {
     pub fn load(pvf: &Archive) -> Result<Self> {
         let read = |p: &str| Doc::parse(&pvf.read(p)?).with_context(|| p.to_string());
         Ok(Self {
-            amplify: dnf_pvf::equipment::AmplifyItem::load(pvf)?,
-            server: read("etc/serverparameter.etc")?,
-            world: read("etc/worlddrop.etc")?,
+            amplify: Arc::new(dnf_pvf::equipment::AmplifyItem::load(pvf)?),
+            server: Arc::new(read("etc/serverparameter.etc")?),
+            world: Arc::new(read("etc/worlddrop.etc")?),
             world_rows: BTreeMap::new(),
             routing: BTreeMap::new(),
-            monster: read("etc/itemdropinfo_monseter.etc")?,
-            object: read("etc/itemdropinfo_object.etc")?,
-            buildings: buildings::Buildings {equipment:numbered_paths(&pvf.read("equipment/equipment.lst")?)?,..Default::default()},
-            common: read("etc/itemdropinfo_common.etc")?,
-            clear: read("etc/itemdropinfo_clearreward.etc")?,
-            rank: if pvf.find("etc/ranksysteminfo.etc").is_ok() {
+            monster: Arc::new(read("etc/itemdropinfo_monseter.etc")?),
+            object: Arc::new(read("etc/itemdropinfo_object.etc")?),
+            buildings: buildings::Buildings {equipment:Arc::new(numbered_paths(&pvf.read("equipment/equipment.lst")?)?),..Default::default()},
+            common: Arc::new(read("etc/itemdropinfo_common.etc")?),
+            clear: Arc::new(read("etc/itemdropinfo_clearreward.etc")?),
+            rank: Arc::new(if pvf.find("etc/ranksysteminfo.etc").is_ok() {
                 read("etc/ranksysteminfo.etc")?
             } else {
                 Doc::parse(include_bytes!("../../../../config/rank_system.etc"))?
-            },
-            mobs: Doc::paths(pvf)?,
-            apcs: numbered_paths(&pvf.read("aicharacter/aicharacter.lst")?)?,
-            items: numbered_paths(&pvf.read("stackable/stackable.lst")?)?,
+            }),
+            mobs: Arc::new(Doc::paths(pvf)?),
+            apcs: Arc::new(numbered_paths(&pvf.read("aicharacter/aicharacter.lst")?)?),
+            items: Arc::new(numbered_paths(&pvf.read("stackable/stackable.lst")?)?),
             slots: BTreeMap::new(),
         })
     }
@@ -405,7 +408,7 @@ impl RewardRules {
         self.instantiate(pvf, m.monster_level, out, next, &mut rng)
     }
     /// BuildPlayResult、CalculateCitrisBaseClearExp 及 BuildClearReward，空席位没有翻牌内容。
-    pub fn settle(
+    pub(super) fn settle(
         &self,
         entry: &DungeonEntry,
         hero: u8,
@@ -478,7 +481,7 @@ impl RewardRules {
 
 /// 掉落、手动丢弃后的拾取与翻牌共用事务快照。快捷格即使不能补堆，仍计入携带量。
 pub(super) fn ground_plan(
-    db: &rusqlite::Connection,
+    db: &crate::db::Connection,
     id: i64,
     dest: &dnf_game::inventory::Destination,
     template: &Item,
@@ -515,7 +518,7 @@ pub(super) fn ground_plan(
 
 /// 在调用者的事务或容量试写保存点内写入金币、装备或堆叠物品。
 pub(super) fn grant_item(
-    tx: &rusqlite::Connection,
+    tx: &crate::db::Connection,
     id: i64,
     rules: &RewardRules,
     index: u32,
@@ -526,7 +529,7 @@ pub(super) fn grant_item(
 
 /// 地面物品通知已包含异次元类型和值，拾取及队伍试投时均不得重新抽取。
 pub(super) fn grant_instance(
-    tx: &rusqlite::Connection,
+    tx: &crate::db::Connection,
     id: i64,
     rules: &RewardRules,
     index: u32,
@@ -534,6 +537,14 @@ pub(super) fn grant_instance(
     enhance: u8,
     value: u16,
 ) -> Result<Option<(u16, Frame)>> {
+    plan_instance(tx,id,rules,index,quantity,enhance,value,true)
+}
+
+/// 掷骰与实际发放复用完全相同的槽位、锁定和合堆规则。金币始终直接分配。
+pub(super) fn plan_instance(
+    tx: &crate::db::Connection, id:i64, rules:&RewardRules, index:u32,
+    quantity:u32, enhance:u8, value:u16, write:bool,
+) -> Result<Option<(u16,Frame)>> {
     // 预分配装备的 additional 是品级种子，不能当成堆叠数量。
     if let Some(&(durability, sealed)) = rules.buildings.selected.get(&index) {
         let space = rules.routing[&index].space;
@@ -542,21 +553,25 @@ pub(super) fn grant_instance(
         } else {
             dnf_protocol::inventory::EQUIPMENT_SLOTS
         };
-        for slot in slots {
-            if tx.execute("INSERT OR IGNORE INTO character_items(character_id,space,slot,item_id,additional,durability,sealed,enhance_type,enhance_value) VALUES(?1,?7,?2,?3,?4,?5,?6,?8,?9)",
-                params![id,slot,index,quantity,durability,sealed,space,enhance,value])?==1 {
+        let occupied=tx.prepare_cached("SELECT slot FROM character_items WHERE character_id=?1 AND space=?2 AND slot>=?3 AND slot<?4")?
+            .query_map(params![id,space,slots.start,slots.end],|r|r.get::<_,u16>(0))?
+            .collect::<crate::db::Result<std::collections::BTreeSet<_>>>()?;
+        if let Some(slot)=slots.into_iter().find(|slot|!occupied.contains(slot)) {
+            if write {
+                tx.execute("INSERT INTO character_items(character_id,space,slot,item_id,additional,durability,sealed,enhance_type,enhance_value) VALUES(?1,?7,?2,?3,?4,?5,?6,?8,?9)",
+                    params![id,slot,index,quantity,durability,sealed,space,enhance,value])?;
+            }
                 let body=ItemList{space,cargo_capacity:None,items:vec![Item{slot,id:index,additional:quantity,durability,sealed:u8::from(sealed),enhance_type:enhance,enhance_value:value,..Default::default()}]}.body(false)?;
                 return Ok(Some((slot,crate::town_presence::notification(UPDATE_ITEM_LIST,body))));
-            }
         }
         return Ok(None);
     }
     let items = if index == 0 {
         // CharacterStore.AddPartyGold 使用有符号上限。任何席位无法存入都保留地面金币。
-        let Some(after) = tx.query_row(
-            "UPDATE character_progress SET gold=gold+?2 WHERE character_id=?1 AND gold+?2<=?3 RETURNING gold",
+        let Some(after) = tx.update_value(
+            "UPDATE character_progress SET gold=gold+?2 WHERE character_id=?1 AND gold+?2<=?3",
             params![id, quantity, i32::MAX],
-            |r| r.get(0),
+            "SELECT gold FROM character_progress WHERE character_id=?1", id, |r| r.get(0),
         ).optional()? else {
             return Ok(None);
         };
@@ -580,7 +595,7 @@ pub(super) fn grant_instance(
         let Some(plan) = ground_plan(tx, id, dest, &template, quantity, 0, *end)? else {
             return Ok(None);
         };
-        for item in &plan {
+        for item in plan.iter().filter(|_|write) {
             tx.execute(
                 "INSERT INTO character_items(character_id,space,slot,item_id,additional,expires_at,acquired_at) VALUES(?1,?7,?2,?3,?4,?5,?6)
                  ON CONFLICT(character_id,space,slot) DO UPDATE SET additional=excluded.additional",

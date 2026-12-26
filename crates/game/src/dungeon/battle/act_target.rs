@@ -128,7 +128,7 @@ impl Monster {
             else {
                 continue;
             };
-            let Some(attack) = self.data.skills[i].active_attack(self.attack_body(),self.act_movement.as_deref(), f) else {
+            let Some(attack) = self.attack_skill(&self.data.skills,i).active_attack(self.attack_body(),self.act_movement.as_deref(), f) else {
                 continue;
             };
             let enchant = self.enchanted_attack(attack);

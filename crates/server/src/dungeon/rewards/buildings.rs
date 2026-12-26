@@ -6,9 +6,9 @@ use dnf_pvf::{equipment::ItemFields, town::dungeon_map::SpecialObjectContent};
 type EquipmentPool = std::sync::Arc<[loot::Candidate]>;
 type PoolKey = (String, u32, u32);
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Buildings {
-    pub(super) equipment: BTreeMap<u32, String>,
+    pub(super) equipment: Arc<BTreeMap<u32, String>>,
     pub(super) pool: Option<EquipmentPool>,
     pub(super) eligible: std::collections::BTreeSet<u32>,
     pub(super) selected: BTreeMap<u32, (u16, bool)>,
@@ -74,16 +74,8 @@ impl RewardRules {
         self.generated_with(pvf, level, rarity, range, category, |total| rng.random_range(0..=total))
     }
 
-    /// SelectGeneratedDrop 与 SelectDrop 共用候选和权重。调用者将各自原抽样区间换算为一基序号。
-    pub(super) fn generated_with(
-        &mut self,
-        pvf: &Archive,
-        level: i32,
-        rarity: i32,
-        range: [i32; 2],
-        category: loot::Category,
-        draw: impl FnOnce(u64) -> u64,
-    ) -> Result<Option<u32>> {
+    /// 加载 PVF 时预热装备候选表，避免首次击杀或首张翻牌持锁扫描全部 LST。
+    pub(crate) fn prepare_candidates(&mut self,pvf:&Archive)->Result<()>{
         if self.buildings.pool.is_none() {
             // 使用 PVF 树标识隔离版本，掉落实例、UID 与随机数仍归各次挑战所有。
             static POOLS: std::sync::LazyLock<std::sync::Mutex<BTreeMap<PoolKey, EquipmentPool>>> =
@@ -104,7 +96,7 @@ impl RewardRules {
                     ("stackable/stackable.lst", &self.items, true),
                     ("equipment/equipment.lst", &self.buildings.equipment, false),
                 ] {
-                    for (&id, name) in paths {
+                    for (&id, name) in paths.iter() {
                         let raw = pvf.read(&relative(list, name)?)?;
                         if !raw
                             .windows(b"[creation rate]".len())
@@ -123,6 +115,20 @@ impl RewardRules {
                 self.buildings.pool = Some(rows);
             }
         }
+        Ok(())
+    }
+
+    /// SelectGeneratedDrop 与 SelectDrop 共用候选和权重。调用者将各自原抽样区间换算为一基序号。
+    pub(super) fn generated_with(
+        &mut self,
+        pvf: &Archive,
+        level: i32,
+        rarity: i32,
+        range: [i32; 2],
+        category: loot::Category,
+        draw: impl FnOnce(u64) -> u64,
+    ) -> Result<Option<u32>> {
+        self.prepare_candidates(pvf)?;
         let now = crate::avatar::now()?;
         let choices = self
             .buildings

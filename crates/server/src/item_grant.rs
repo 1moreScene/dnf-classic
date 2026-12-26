@@ -5,7 +5,7 @@ use dnf_protocol::{
     Frame, Reader,
     inventory::{ClaimResult, Item, ItemList, UPDATE_ITEM_LIST},
 };
-use rusqlite::{Connection, params};
+use crate::db::{Connection, params};
 use std::collections::BTreeMap;
 
 impl Store {
@@ -59,7 +59,7 @@ impl Store {
             .query_map(params![row.id, space], |r| {
                 Ok((r.get::<_, u16>(0)?, r.get::<_, i64>(1)?))
             })?
-            .collect::<rusqlite::Result<BTreeMap<_, _>>>()?;
+            .collect::<crate::db::Result<BTreeMap<_, _>>>()?;
         let mut current: BTreeMap<_, _> = rows
             .keys()
             .map(|&slot| {
@@ -122,11 +122,15 @@ impl Session {
         frames: &[Frame],
     ) -> Result<()> {
         self.install_updates(store, frames)?;
-        if frames
-            .iter()
-            .any(|f| f.opcode == dnf_protocol::inventory::PREMIUM && f.body.starts_with(&[2, 0]))
-        {
-            self.premium_deadlines = crate::premium::deadlines(&store.database, id)?;
+        // 只记下本次发放已通知的期限，避免把另一频道并发开通的服务误记为已通知。
+        for (owner, kind, end) in store.database.take_premium_changes() {
+            if owner == id {
+                if end == 0 {
+                    self.premium_deadlines.remove(&kind);
+                } else {
+                    self.premium_deadlines.insert(kind, end);
+                }
+            }
         }
         store.parties.slots_changed(
             self.actor_id,

@@ -1,5 +1,5 @@
 //! 505E20、545010 共用 B2C390。搜索器只提供下一格，实际移动和足迹碰撞仍由怪物和角色执行。
-use crate::world::CNRDMap;
+use crate::world::{CNRDMap, CollisionFootprint, ObjectPassList};
 use std::collections::HashMap;
 
 type Cell = [i32; 2];
@@ -59,6 +59,79 @@ fn neighbors([x, y]: Cell) -> impl Iterator<Item = Cell> {
 }
 
 impl Path {
+    /// 项目脱困修正：物件扩大的寻路格可能包住实际可走的足迹。仅在原搜索失败时，
+    /// 沿四个轴向逐像素检查到最近的可通行格，只提交方向，仍由正常步行处理速度和碰撞。
+    fn exit_overlay(
+        &self,
+        map: &CNRDMap,
+        foot: CollisionFootprint,
+        height: i32,
+        passage: &ObjectPassList,
+    ) -> Cell {
+        let valid = |f: &CollisionFootprint| map.can_place_instance(f, height, &[], passage);
+        if !valid(&foot) {
+            return [0; 2];
+        }
+        let mut axes = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+        let mut count = axes.len();
+        let limit = (map.columns() * 16).max(map.rows() * 12) as i32;
+        for distance in 1..limit {
+            let mut remaining = 0;
+            for i in 0..count {
+                let mut candidate = foot;
+                let [dx, dy] = axes[i];
+                candidate.position[0] += dx * distance;
+                candidate.position[1] += dy * distance;
+                if !valid(&candidate) {
+                    continue;
+                }
+                let [x, y, _] = candidate.position;
+                if pass(map, &self.overlay, [x / 16, y / 12], height > 0) {
+                    return axes[i];
+                }
+                axes[remaining] = axes[i];
+                remaining += 1;
+            }
+            count = remaining;
+            if count == 0 {
+                break;
+            }
+        }
+        [0; 2]
+    }
+
+    /// 5064C1…5065A8 将候选点和纵坐标加一的点送入 B2BEE0，沿用动态物件覆盖。
+    pub(super) fn destination_open(&mut self, map: &CNRDMap, [x, y]: Cell, floating: bool) -> bool {
+        self.refresh(map);
+        let cell = [x / 16, y / 12];
+        let next = [cell[0], (y + 1) / 12];
+        pass(map, &self.overlay, cell, floating)
+            && (next == cell || pass(map, &self.overlay, next, floating))
+    }
+
+    /// 怪物追击和脚本目的地共用，已到达、目标无效和地形封闭仍维持原搜索结果。
+    pub(super) fn monster_direction(
+        &mut self,
+        map: &CNRDMap,
+        foot: CollisionFootprint,
+        to: Cell,
+        height: i32,
+        passage: &ObjectPassList,
+    ) -> Cell {
+        let [x, y, _] = foot.position;
+        let step = self.direction(map, [x, y], to, height > 0);
+        if step == [0; 2]
+            && let Some((start, end, floating, _)) = self.cache
+            && start != end
+            && start != [to[0] / 16, to[1] / 12]
+            && pass(map, &[], start, floating)
+            && !pass(map, &self.overlay, start, floating)
+        {
+            return self.exit_overlay(map, foot, height, passage);
+        }
+        step
+    }
+
     /// 490980…490B69 以对象登记顺序覆盖通行类型。只在格子范围或类型变化时更新并清空首步。
     fn refresh(&mut self, map: &CNRDMap) {
         let rows = map.passive_objects.iter().filter_map(|o| {

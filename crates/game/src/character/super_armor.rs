@@ -10,6 +10,7 @@ const BREAK_PARTICLE: &str = "common/commoneffect/particle/superarmor_damage_bre
 
 /// 4729C0/6FA8D0 的实例状态；来源标识只用于缓存重用，不伪装成一个装备截止时间。
 struct CNSuperArmor {
+    order: u64,
     cached: Option<i32>,
     category: i32,
     dispellable: bool,
@@ -64,12 +65,14 @@ impl SuperArmorAppendages {
         {
             self.retire(i);
         }
+        let order = crate::character::appendage_order();
         let mut instance = if let Some(i) =
             cached.and_then(|key| self.cached.iter().position(|a| a.cached == Some(key)))
         {
             self.cached.remove(i)
         } else {
             Box::new(CNSuperArmor {
+                order,
                 cached,
                 category,
                 dispellable,
@@ -79,6 +82,7 @@ impl SuperArmorAppendages {
                 changes: Vec::new(),
             })
         };
+        instance.order = order;
         instance.category = category;
         instance.dispellable = dispellable;
         instance.started = now;
@@ -121,7 +125,16 @@ impl SuperArmorAppendages {
     }
 
     /// 827DB0 选招查询与驱散共用实例的可解除位。
-    pub(crate) fn has_dispellable(&self)->bool {self.active.iter().any(|a|a.dispellable)}
+    pub(crate) fn first_dispellable(&self) -> Option<u64> {
+        self.active.iter().find(|a| a.dispellable).map(|a| a.order)
+    }
+
+    /// 7FD610 只解除首个可驱散实例，沿用原来的破碎和结束计数。
+    pub(crate) fn remove_one_dispellable(&mut self) -> bool {
+        let Some(i) = self.active.iter().position(|a| a.dispellable) else {return false};
+        self.retire(i);
+        true
+    }
 
     /// 827FD1 的驱散只移除原 +52 允许的实例，不影响非驱散装备来源。
     pub(crate) fn disenchant(&mut self) {

@@ -388,6 +388,20 @@ impl DungeonScene {
         }
         Ok(accepted)
     }
+    /// 7A7E60、51E7F0 按席位分配空闲编号。受击者创建的后继可寄存在其他角色的物件表。
+    fn character_uses_identity(&self, local: &ActiveCharacter, id: [u16; 2]) -> bool {
+        let occupied = |actor: &ActiveCharacter| {
+            actor.player.runtime.network_identity == Some(id)
+                || actor.player.objects.instances.iter().any(|o| o.network_identity() == Some(id))
+        };
+        occupied(local)
+            || self.others.iter().any(|m| {
+                occupied(&m.active)
+                    || m.circle.as_ref().and_then(recovery::Circle::identity) == Some(id)
+                    || m.pending_attack.as_ref().is_some_and(|p| p.identity == id)
+            })
+    }
+
     /// 942550 按对象分派。网络槽位、当前房间、控制者或角色不符时不允许写入任何对象。
     fn receive_inner(
         &mut self,
@@ -502,6 +516,12 @@ impl DungeonScene {
                         traps.world.route_map_children(host.seat, &mut host.active.player.objects);
                         self.apply_object_actions(local, pvf, now)?;
                         return Ok(true);
+                    }
+                }
+                (2, SET_PARTICLE) => {
+                    let p = SetParticlePacket::decode_body(&message.body)?;
+                    if p.identity[0] == MAP_OBJECT_NETWORK {
+                        return traps.world.receive_map_particle(&p, &self.world.collision_map, now);
                     }
                 }
                 (2, SET_STATE) => {
@@ -830,11 +850,9 @@ impl DungeonScene {
             }
             if message.opcode == SUMMON_MONSTER {
                 let batch = SummonPacket::decode_body(&message.body)?;
-                if batch
-                    .monsters
-                    .iter()
-                    .any(|m| self.summons.occupied(m.identity))
-                {
+                if batch.monsters.iter().any(|m| {
+                    self.summons.occupied(m.identity) || self.character_uses_identity(local, m.identity)
+                }) {
                     return Ok(false);
                 }
                 // 0x16 既可来自装备/ACT 的已登记召唤，也可由房间战斗控制者建立普通召唤。
@@ -869,17 +887,7 @@ impl DungeonScene {
                 passive_network(member.seat)
             };
             ensure!(p.identity[0] == net, "summon network mismatch");
-            if std::iter::once(&*local)
-                .chain(self.others.iter().map(|m| &m.active))
-                .any(|a| {
-                    a.player.runtime.network_identity == Some(p.identity)
-                        || a.player
-                            .objects
-                            .instances
-                            .iter()
-                            .any(|o| o.local_identity() == p.identity)
-                })
-            {
+            if self.character_uses_identity(local, p.identity) {
                 return Ok(false);
             }
             if !self.summons.receive_creation(pvf, owner, p, now)? {
@@ -891,8 +899,10 @@ impl DungeonScene {
         }
         let special_creation = if (message.kind, message.opcode) == (2, CREATE_PASSIVE_OBJECT) {
             let header = PassiveObjectHeader::decode(&message.body)?;
+            // 944CEC → 610710 → 51F090 在同一场景登记。先查全房，避免消耗施法或创建许可后才发现重号。
             if self.summons.occupied(header.identity)
                 || self.combat.battle.has_object(header.identity)
+                || self.character_uses_identity(local, header.identity)
             {
                 return Ok(false);
             }
@@ -904,7 +914,6 @@ impl DungeonScene {
                 let player = &mut member.active.player;
                 if header.identity[0] != passive_network(member.seat)
                     || header.secondary != [u16::MAX, 0]
-                    || player.objects.instances.iter().any(|o| o.local_identity() == header.identity)
                 {
                     return Ok(false);
                 }
@@ -921,8 +930,6 @@ impl DungeonScene {
                 return player.receive_source_warning_child(&packet, now);
             }
             if header.moving && header.owner.is_some_and(|owner| self.combat.battle.expects_reflection(owner))
-                && !std::iter::once(&*local).chain(self.others.iter().map(|m| &m.active))
-                    .any(|a|a.player.objects.instances.iter().any(|o|o.local_identity()==header.identity))
                 && self.combat.battle.receive_reflection(sender, &message.body, now)? {
                 return Ok(true);
             }
@@ -931,9 +938,6 @@ impl DungeonScene {
             {
                 let Some(traps) = &self.world.traps else { return Ok(false); };
                 let p = StationaryObjectPacket::<10>::decode_body(&message.body)?;
-                if self.others.iter().any(|m| m.active.player.objects.instances.iter().any(|o| o.local_identity() == p.identity)) {
-                    return Ok(false);
-                }
                 return self.combat.battle.receive_generator_circle(pvf, &traps.world, sender, &p, now);
             }
             if header.index == SUMMON_CIRCLE
@@ -943,17 +947,11 @@ impl DungeonScene {
                     return self.combat.battle.receive_native_monster_circle(pvf,sender,&p,now);
                 }
                 let (p, data) = SummonCircleData::decode(&message.body)?;
-                if self.others.iter().any(|m| m.active.player.objects.instances.iter().any(|o| o.local_identity() == p.identity)) {
-                    return Ok(false);
-                }
                 return self.combat.battle.receive_monster_circle(pvf, sender, &p, data, now);
             }
             if let Some(m) = self.others.iter_mut().find(|m| m.active.actor_id == sender)
                 && let Some(circle) = &mut m.circle
                 && header.index == circle.index() {
-                if m.active.player.objects.instances.iter().any(|o| o.local_identity() == header.identity) {
-                    return Ok(false);
-                }
                 return Ok(circle.create(&message.body));
             }
             if let Some(member)=self.others.iter_mut().find(|m|m.active.actor_id==sender)
@@ -962,8 +960,6 @@ impl DungeonScene {
             if !header.moving && let Ok(p) = StationaryObjectPacket::<4>::decode_body(&message.body)
                 && let Some(owner) = p.owner
                 && self.others.iter().any(|m| m.active.actor_id == sender && passive_network(m.seat) == p.identity[0])
-                && !std::iter::once(&*local).chain(self.others.iter().map(|m| &m.active))
-                    .any(|a| a.player.objects.instances.iter().any(|o| o.local_identity() == p.identity))
                 && let Some(a) = std::iter::once(&mut *local).chain(self.others.iter_mut().map(|m| &mut m.active))
                     .find(|a| a.player.runtime.network_identity == Some(owner))
                 && a.player.objects.receive_contact_child(sender, &p, now)?
@@ -1229,9 +1225,6 @@ impl DungeonScene {
             (2, CREATE_PASSIVE_OBJECT) if PassiveObjectHeader::decode(&message.body)
                 .is_ok_and(|h| h.moving && dnf_game::jobs::swordman::moving_mastery_object(h.index)) => {
                 let h=PassiveObjectHeader::decode(&message.body)?;
-                if player.objects.instances.iter().any(|o| o.local_identity()==h.identity) {
-                    return Ok(false);
-                }
                 if h.owner==Some(identity) {
                     return player.receive_mastery_object(&message.body,member.seat,now);
                 }
@@ -1248,12 +1241,12 @@ impl DungeonScene {
                     if let Some(ok)=self.combat.battle.receive_apc_source_child(sender,&p,now)? {return Ok(ok);}
                 }
                 if header.index==48012 && let Ok(p)=StationaryObjectPacket::<129>::decode_body(&message.body) {
-                    if self.combat.battle.has_object(header.identity) || player.objects.instances.iter().any(|o|o.local_identity()==header.identity) {return Ok(false);}
                     if p.owner==Some(identity) {return player.receive_mage_warning(p,member.seat,now);}
                     return self.combat.battle.receive_apc_mage_warning(sender,p,now);
                 }
+                if matches!(header.index,23008|23016)
+                    && let Some(ok)=self.combat.battle.receive_statue_jol(sender,&message.body,now)? {return Ok(ok);}
                 if matches!(header.index,23001|23008|23023|23043) {
-                    if self.combat.battle.has_object(header.identity) || player.objects.instances.iter().any(|o|o.local_identity()==header.identity) {return Ok(false);}
                     if header.owner==Some(identity) {return player.receive_mage_stationary_body(&message.body,member.seat,now);}
                     return self.combat.battle.receive_apc_mage_stationary(sender,&message.body,now);
                 }
@@ -1262,12 +1255,10 @@ impl DungeonScene {
                 }
                 if header.index==40008 && header.owner.is_none() {
                     let p=StationaryObjectPacket::<0>::decode_body(&message.body)?;
-                    if player.objects.instances.iter().any(|o|o.local_identity()==p.identity){return Ok(false);}
                     return player.receive_fire_bomb(&p,member.seat,now);
                 }
                 if header.index==30310 {
                     let p=StationaryObjectPacket::<28>::decode_body(&message.body)?;
-                    if player.objects.instances.iter().any(|o|o.local_identity()==p.identity){return Ok(false);}
                     return self.combat.battle.receive_knight_ice(sender,&p,now);
                 }
                 if header.index==30311 {
@@ -1284,15 +1275,10 @@ impl DungeonScene {
                 if header.index == 48012 && player.objects.instances.iter().any(|o|
                     !o.dead && o.definition.index == 20040 && Some(o.local_identity()) == header.owner)
                 {
-                    if self.combat.battle.has_object(header.identity) { return Ok(false); }
                     return player.receive_mastery_object(&message.body,member.seat,now);
                 }
                 if header.index == 24002 {
                     let p = StationaryObjectPacket::<6>::decode_body(&message.body)?;
-                    if self.combat.battle.has_object(p.identity)
-                        || player.objects.instances.iter().any(|o| o.local_identity()==p.identity) {
-                        return Ok(false);
-                    }
                     if p.owner==Some(identity) {
                         return player.receive_skill_object(p,member.seat,now);
                     }
@@ -1303,11 +1289,6 @@ impl DungeonScene {
                     20001..=20007 | 20009..=20018 | 20020..=20027 | 20029..=20036 |
                     20038..=20041 | 20043 | 20044 | 20047..=20059)
                 {
-                    if self.combat.battle.has_object(header.identity)
-                        || player.objects.instances.iter().any(|o| o.local_identity() == header.identity)
-                    {
-                        return Ok(false);
-                    }
                     if header.owner != Some(identity) {
                         if self.combat.battle.receive_apc_mastery(sender, &message.body, now)? {
                             return Ok(true);
@@ -1322,14 +1303,6 @@ impl DungeonScene {
                         p.identity[0] == passive_network(member.seat),
                         "circle ownership mismatch"
                     );
-                    if player
-                        .objects
-                        .instances
-                        .iter()
-                        .any(|o| o.local_identity() == p.identity)
-                    {
-                        return Ok(false);
-                    }
                     if data.options.flags[2] != 0 {
                         if p.owner != Some(identity)
                             || p.identity == identity
@@ -1368,7 +1341,6 @@ impl DungeonScene {
                 }
                 if let Ok(p) = StationaryObjectPacket::<127>::decode_body(&message.body) {
                     if let Some(owner)=p.owner && self.combat.battle.monsters.iter().any(|m|m.identity()==owner){
-                        if player.objects.instances.iter().any(|o|o.local_identity()==p.identity){return Ok(false);}
                         return self.combat.battle.receive_monster_creation(sender, owner, p.identity, &message, now, &local.player.objects);
                     }
                     return receive_warning(
@@ -1390,7 +1362,6 @@ impl DungeonScene {
                         return traps.world.receive_snow_warning(pvf, &p, &mut player.objects, now);
                     }
                     if self.combat.battle.monsters.iter().any(|m|Some(m.identity())==p.owner ||m.objects.instances.iter().any(|o|Some(o.local_identity())==p.owner)){
-                        if player.objects.instances.iter().any(|o|o.local_identity()==p.identity){return Ok(false);}
                         return self.combat.battle.receive_monster_warning(pvf,sender,&p,self.world.collision_map(),now);
                     }
                     if p.parameter == 1
@@ -1416,11 +1387,9 @@ impl DungeonScene {
                     );
                 }
                 if let Ok(p) = StationaryObjectPacket::<18>::decode_body(&message.body) {
-                    if player.objects.instances.iter().any(|o|o.local_identity()==p.identity){return Ok(false);}
                     if let Some(result)=self.combat.battle.receive_native_temporary(sender,&p,now)? {return Ok(result);}
                 }
                 if let Ok(p) = StationaryObjectPacket::<0>::decode_body(&message.body) {
-                    if player.objects.instances.iter().any(|o|o.local_identity()==p.identity){return Ok(false);}
                     if let Some(result) = self.combat.battle.receive_azuriness(sender, &p, now)? { return Ok(result); }
                     if let Some(result) = self.combat.battle.receive_ador_explosion(sender,&p,now)? {return Ok(result);}
                     if let Some(result) = self.combat.battle.receive_darksteel_object(sender,&p,now)? {return Ok(result);}
@@ -1429,6 +1398,7 @@ impl DungeonScene {
                     if let Some(result) = self.combat.battle.receive_drake_object(sender,&p,now)? {return Ok(result);}
                     if let Some(result) = self.combat.battle.receive_overgrowth_object(sender, &p, now)? { return Ok(result); }
                     if let Some(result) = self.combat.battle.receive_flower_gas(sender, &p, now)? { return Ok(result); }
+                    if let Some(result) = self.combat.battle.receive_lord_blast(sender, &p, now)? { return Ok(result); }
                     if let Some(result) = self.combat.battle.receive_resurrection(sender, &p, now)? { return Ok(result); }
                     if let Some(result) = self.combat.battle.receive_get_up(sender, &p, now)? { return Ok(result); }
                     if let Some(result)=self.combat.battle.receive_naias(sender,&p,now)? {return Ok(result);}
@@ -1436,7 +1406,7 @@ impl DungeonScene {
                     if matches!(p.index,20014|20015) && self.combat.battle.has_object(p.owner.unwrap_or([u16::MAX;2])){
                         return self.combat.battle.receive_tombstone(sender,&p,now);
                     }
-                    if matches!(p.index,30024|30044|30078|30304|30391|40002) && self.combat.battle.receive_followup(sender,&p,now)? {
+                    if matches!(p.index,30024|30044|30045|30078|30304|30391|40002) && self.combat.battle.receive_followup(sender,&p,now)? {
                         return Ok(true);
                     }
                     // 由战斗层核对模板、原槽、位置和控制席，客户端不再维护另一份怪物编号表。
@@ -1493,14 +1463,6 @@ impl DungeonScene {
                     }) else {
                         return Ok(false);
                     };
-                    if player
-                        .objects
-                        .instances
-                        .iter()
-                        .any(|o| o.local_identity() == p.identity)
-                    {
-                        return Ok(false);
-                    }
                     let effect = member.equipment_objects.remove(n);
                     let position = p.position.map(i32::from);
                     let d = dnf_game::passive_object::ObjectDefinition::load(pvf, effect.index)?;
@@ -1514,7 +1476,13 @@ impl DungeonScene {
                     )?;
                     return Ok(true);
                 }
-                let p = StatusObjectPacket::decode_body(&message.body)?;
+                let (p, direction) = StatusObjectPacket::decode_directed(&message.body)?;
+                if p.identity[0] == passive_network(member.seat)
+                    && self.combat.battle.eye_death_contact(&p, direction.initial_right())
+                {
+                    return Ok(true);
+                }
+                ensure!(direction.initial_right(), "invalid status direction");
                 use dnf_game::character::active_status::StatusAttack;
                 if StatusAttack::native(p.index) {
                     if p.identity[0]!=passive_network(member.seat) || self.combat.battle.native_contact_source(sender,&p).is_none(){return Ok(false);}
@@ -1635,15 +1603,12 @@ impl DungeonScene {
                 );
                 let now = local.player.runtime.resources.now_ms;
                 if moving.owner==identity && matches!(moving.index,23008|23010|23013|23017) {
-                    if self.combat.battle.has_object(moving.identity) {return Ok(false);}
                     return player.receive_mage_moving(moving,member.seat,now);
                 }
                 if self.combat.battle.apcs.iter().any(|a|a.identity()==moving.owner){
-                    if player.objects.instances.iter().any(|o|o.local_identity()==moving.identity){return Ok(false);}
                     return self.combat.battle.receive_apc_object(pvf,sender,now,Some(&moving),None);
                 }
                 if self.combat.battle.monsters.iter().any(|m|m.identity()==moving.owner){
-                    if player.objects.instances.iter().any(|o|o.local_identity()==moving.identity){return Ok(false);}
                     if let Some(result) = self.combat.battle.receive_flower_bug(sender,&moving,now)? { return Ok(result); }
                     if let Some(result) = self.combat.battle.receive_braze_fireball(sender,&moving,now)? { return Ok(result); }
                     if let Some(result) = self.combat.battle.receive_darksteel_moving(sender,&moving,now)? {return Ok(result);}

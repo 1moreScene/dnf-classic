@@ -27,10 +27,6 @@ impl ObjectWorld {
             return Ok(());
         }
         let Some(parent) = o.owner else { return Ok(()) };
-        // 69AE5E、69AEA5 分别取 +888 和 +880。DC6340 比最近的 0.06f 大一个单精度单位。
-        let scale =
-            crate::numeric::truncate_i32(1000. * f64::from(f32::from_bits(0x3d75_c290))) as u16;
-        let [lo, hi] = scale.to_le_bytes();
         let mut child = ContactChild {
             controller: controller.unwrap_or(parent[1]),
             definition: explosion.clone(),
@@ -41,7 +37,7 @@ impl ObjectWorld {
                 parameter: 0,
                 direction: o.motion.right.into(),
                 position: contact.center().map(|n| n as i16),
-                data: [lo, hi, 0, 0],
+                data: launch_jol::explosion_data(1000,0),
             },
         };
         o.contact_created = true;

@@ -40,6 +40,7 @@ impl Monster {
         let back = HitDirectionContext::back_attack(attack, direction, facing(self.right));
         // 833FC0 与 833E80 改同一个 +150，试图命中时仍走通常的 STUCK 公式。
         let base = self.data.stuck_resistance
+            .wrapping_add(if self.lord_shield(){50}else{0})
             .wrapping_add(self.chandelier_switches.resistance)
             .wrapping_add(self.attack_armor().unwrap_or(0));
         let points = self.modified("[stuck resistance]", base)
@@ -350,6 +351,7 @@ impl HitReceiveEnvironment for Collision<'_> {
             }
             let (attack,_)=self.source(*contact)?;
             self.monster.doll_hit(&attack,stuck);
+            if self.monster.golem.is_some(){self.monster.golem_contact(&attack,stuck,now);}
         }
         if callback == HitCallback::Target && self.monster.knight.is_some() {
             self.monster.knight_counter_contact(self.player,self.controller,self.player.runtime.resources.now_ms)?;
@@ -849,7 +851,9 @@ impl Battle {
         for index in 0..count {
             let world = &self.monsters[source].objects;
             let Some(id) = world.instances[index].peer_id else { continue };
-            if !world.published.contains(&id) {
+            // 51D914 检查受体 +16C。远端 15 创建的牢笼同样能命中本席控制的活动对象。
+            let receiver = world.instances[index].definition.index == 267;
+            if !receiver && !world.published.contains(&id) {
                 continue;
             }
             for target in 0..self.monsters.len() {
@@ -860,6 +864,7 @@ impl Battle {
                     break;
                 }
                 let m = &self.monsters[target];
+                if receiver && m.master() != Some(self.roster.local) { continue; }
                 if m.damage_protected() || !origin.opposes(m) || o.excludes_target(m.identity())
                     || o.history.objects.contains(&m.hit_key())
                     || !o.can_attack_relation(origin.team().into(), m.team().into(), origin.confused())
@@ -913,8 +918,11 @@ impl Battle {
                 .map(|i| (a, i))
         }));
         let a =
-            if let Some((a, _)) = projectile {
-                if p.attacker[0] != dnf_protocol::peer::passive_network(seat as u8) {
+            if let Some((a, i)) = projectile {
+                if self.monsters[a].objects.instances[i].definition.index == 267 {
+                    if !self.monsters.iter().any(|m| m.identity() == p.target && m.master() == Some(sender)
+                        && !m.acknowledged && m.hp > 0 && m.active()) { return Ok(false); }
+                } else if p.attacker[0] != dnf_protocol::peer::passive_network(seat as u8) {
                     return Ok(false);
                 }
                 a
@@ -968,14 +976,15 @@ impl Battle {
                 Some(o.direction(target.position()[0])),
             )
         } else {
-            let State::Attack(i) = source.state else {
-                return Ok(false);
-            };
-            (
-                source.data.skills[i].active_attack(
+            let attack = match source.state {
+                State::Attack(i) => source.attack_skill(&source.data.skills,i).active_attack(
                     source.attack_body(),source.act_movement.as_deref(),
                     source.animation.frame.unwrap_or_default(),
                 ),
+                _ => source.data.extra_contact(source.state),
+            };
+            (
+                attack,
                 source.right,
                 source.position()[0],
                 None,
@@ -1045,6 +1054,10 @@ impl Battle {
             if let Some((_, i)) = projectile {
                 let o = &mut source.objects.instances[i];
                 o.history.objects.insert(key);
+                if o.definition.index==267 && o.bind_cage(p.target,pair.target.position(),now)? {
+                    o.record_monster_hit(p.target);
+                    return Ok(true);
+                }
                 if !p.stuck {
                     o.record_monster_hit(p.target);
                 }
@@ -1169,6 +1182,7 @@ impl HitReceiveEnvironment for MonsterCollision<'_> {
                 self.target.rider_counter(self.player,self.controller)?;
             }
             self.target.doll_hit(&self.attack,stuck);
+            if self.target.golem.is_some(){self.target.golem_contact(&self.attack,stuck,self.now);}
         }
         let source = match &mut self.origin {
             CollisionOrigin::Actor(source) => source,
@@ -1198,9 +1212,11 @@ impl HitReceiveEnvironment for MonsterCollision<'_> {
                 sleeping: self.target.statuses.as_ref().is_some_and(|s| s.has(crate::character::active_status::ActiveStatus::Sleep)),
                 grabbable: self.target.eligible_for_grab(),
             };
+            source.objects.instances[index].jol_hit(stuck,*contact);
             source.objects.instances[index].native_contact_target(target, stuck, self.now)?;
         }
         if callback == HitCallback::Attacker && self.projectile.is_none() {
+            source.sius_monster(self.target,self.controller,self.now)?;
             source.ador_contact(self.now);
             if source.data.braze.is_some() && !stuck {
                 source.braze_contact(self.target.act_attributes.get_or_insert_with(Default::default),stuck,self.now);
@@ -1352,7 +1368,7 @@ impl MonsterCollision<'_> {
         )?;
         let mut event = DamageEvent::initial_character(
             self.seed,
-            target.knight_damage_percent(attack),
+            target.monster_damage_percent(attack,false),
             HitDirectionContext::back_attack(attack, direction, facing(target.right)),
             matches!(target.state, State::Attack(_)),
         );
@@ -1408,6 +1424,14 @@ impl MonsterCollision<'_> {
             CollisionOrigin::Device(o) => o.definition.document.categories.iter().any(|c| c == Doc::CATEGORIES[19]),
         };
         value.damage=target.source_guard_damage(value.damage, fort);
+        target.lakius_critical(&mut value);
+        if target.dragon.is_some() {
+            let x = match &self.origin {
+                CollisionOrigin::Device(o) => o.position()[0],
+                CollisionOrigin::Actor(m) => self.projectile.map_or_else(||m.position()[0],|i|m.objects.instances[i].position()[0]),
+            };
+            target.dragon_contact(attack,x,&mut value.damage,self.controller,self.owner.map(|id|[0x111,id]),self.now,||self.player.runtime.damage.random_value())?;
+        }
         target.native_damage_contact(value.damage);
         let before = target.hp;
         let owner = target.control.attacker;

@@ -20,13 +20,35 @@ pub(in crate::dungeon::battle) fn expeller_start(id: u16) -> Option<Start> {
     }
 }
 
+/// 8179D0 和 80CF40 均以等待、倒计时、播放三个阶段控制起身。
+pub(in crate::dungeon::battle) struct Wake {
+    wake_playing: bool,
+    wake_at: Option<i32>,
+    distance: i32,
+}
+
 impl Monster {
     /// 811730 初始化为状态 22。80CEC0 只在主体结束后才装配缓存的装备，首帧没有普通站立层。
     pub(in crate::dungeon::battle) fn init_knight(&mut self, now: i32) -> Result<()> {
+        if let Some(p) = &self.data.statue {
+            self.wake = Some(Wake {
+                wake_playing: false,
+                wake_at: None,
+                distance: p.distance,
+            });
+            self.set_extra(0, now, &mut vec![])?;
+            self.animation.set_paused(true, now)?;
+            return Ok(());
+        }
         let Some(p) = self.data.knight.as_ref() else {
             return Ok(());
         };
         let start = p.start;
+        self.wake = Some(Wake {
+            wake_at: (start == Start::Guard).then(|| now.wrapping_add(5000)),
+            wake_playing: matches!(start, Start::Idle | Start::Immediate),
+            distance: 200,
+        });
         self.knight = Some(Box::new(Knight {
             visual: visual::Instance::new(&p.visual, now)?,
             stomp_ready: now.wrapping_add(1000),
@@ -35,8 +57,6 @@ impl Monster {
             since: now,
             next: now,
             next_defense: now.wrapping_add(100),
-            wake_at: (start == Start::Guard).then(|| now.wrapping_add(5000)),
-            wake_playing: matches!(start, Start::Idle | Start::Immediate),
             ..Default::default()
         }));
         if start != Start::Idle {
@@ -50,7 +70,7 @@ impl Monster {
 
     /// +304D 与存活状态共同限制 AI 和远端普通状态，死亡仍由公共流程接手。
     pub(in crate::dungeon::battle) fn soldier_sleeping(&self) -> bool {
-        self.hp > 0 && self.knight.as_ref().is_some_and(|k| !k.awake)
+        self.hp > 0 && self.wake.is_some()
     }
 
     /// 80A070 读取 +300C，包含 HP 包之前先到达的 1Dh/13h。
@@ -67,7 +87,7 @@ impl Monster {
     /// 809D10 在受击时与 80CF40 的敌人矩形命中共用两秒计时，不因后续受击延后。
     pub(in crate::dungeon::battle) fn trigger_soldier(&mut self, now: i32) {
         if self
-            .knight
+            .wake
             .as_ref()
             .is_some_and(|k| !k.wake_playing && k.wake_at.is_none())
         {
@@ -77,9 +97,7 @@ impl Monster {
 
     /// 809DF0 直接重置两秒计时并写阶段一，不重设或暂停已经播放的主体。
     fn order_soldier_wake(&mut self, now: i32) {
-        if let Some(k) = &mut self.knight
-            && !k.awake
-        {
+        if let Some(k) = &mut self.wake {
             k.wake_playing = false;
             k.wake_at = Some(now.wrapping_add(2000));
         }
@@ -94,7 +112,7 @@ impl Monster {
         now: i32,
     ) {
         if self
-            .knight
+            .wake
             .as_ref()
             .is_none_or(|k| k.wake_playing || k.wake_at.is_some())
         {
@@ -103,7 +121,12 @@ impl Monster {
         if party.controller {
             self.right = true;
         }
-        if self.in_entrance_range([200, 200], player, party, apcs) {
+        if self.in_entrance_range(
+            [self.wake.as_ref().unwrap().distance; 2],
+            player,
+            party,
+            apcs,
+        ) {
             self.trigger_soldier(now);
         }
     }
@@ -113,7 +136,7 @@ impl Monster {
         if !self.soldier_sleeping() {
             return Ok(false);
         }
-        let k = self.knight.as_mut().unwrap();
+        let k = self.wake.as_mut().unwrap();
         if !k.wake_playing {
             if k.wake_at.is_none_or(|at| now.wrapping_sub(at) < 0) {
                 if !self.animation.is_paused() {
@@ -129,22 +152,24 @@ impl Monster {
         if !self.animation.finished {
             return Ok(true);
         }
+        self.wake = None;
         let map_spawn = self.is_map_monster();
-        let k = self.knight.as_mut().unwrap();
-        k.awake = true;
-        k.since = now;
-        k.next = now;
-        let p = self.data.knight.as_ref().unwrap();
-        k.scale = match p.start {
-            Start::Idle => p.ints[0] as f32 * 0.01,
-            Start::Guard
-                if self.info.monster_index != 50064
-                    && (self.info.monster_index != 50068 || map_spawn) =>
-            {
-                1.1
-            }
-            _ => 1.,
-        };
+        if let Some(k) = &mut self.knight {
+            k.awake = true;
+            k.since = now;
+            k.next = now;
+            let p = self.data.knight.as_ref().unwrap();
+            k.scale = match p.start {
+                Start::Idle => p.ints[0] as f32 * 0.01,
+                Start::Guard
+                    if self.info.monster_index != 50064
+                        && (self.info.monster_index != 50068 || map_spawn) =>
+                {
+                    1.1
+                }
+                _ => 1.,
+            };
+        }
         // 80D0AC → 7A6A30 → 4FBC70 移除 [fixture]，使抓取、牵引和装备目标读取活动类别。
         let position = self.position();
         self.data.display.change_category(
@@ -184,7 +209,7 @@ impl Battle {
     /// 80E4A0 遍历本房的 CNSoldier，排除通知源。已起身对象不重播。
     pub(in crate::dungeon::battle) fn wake_other_soldiers(&mut self, source: usize, now: i32) {
         for (i, m) in self.monsters.iter_mut().enumerate() {
-            if i != source && !m.acknowledged && m.soldier_sleeping() {
+            if i != source && m.knight.is_some() && !m.acknowledged && m.soldier_sleeping() {
                 m.order_soldier_wake(now);
             }
         }
@@ -216,6 +241,7 @@ impl Battle {
     ) {
         for m in &mut self.monsters {
             if !m.acknowledged
+                && m.knight.is_some()
                 && m.soldier_sleeping()
                 && m.enemy_of_character(player, player.runtime.pvp_group.unwrap_or(0))
             {

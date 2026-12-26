@@ -9,7 +9,7 @@ use dnf_protocol::{
 };
 use dnf_pvf::recipe::CompoundRecipe;
 use rand::Rng;
-use rusqlite::params;
+use crate::db::params;
 use std::collections::BTreeMap;
 
 /// NPC 与玩家分解商店在扣除装备前共用禁用内容和绑定类型检查。
@@ -524,7 +524,7 @@ impl Session {
 }
 
 /// 437DE4 的分解师分支。机器与配方通知互斥，耐久是实例当前值。
-pub(super) fn machine_info(db: &rusqlite::Connection, id: i64) -> Result<Frame> {
+pub(super) fn machine_info(db: &crate::db::Connection, id: i64) -> Result<Frame> {
     let (level, endurance): (u32, u32) = db.query_row(
         "SELECT level,endurance FROM character_disjoint_machines WHERE character_id=?1",
         [id],

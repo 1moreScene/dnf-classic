@@ -3,7 +3,7 @@ use super::*;
 use dnf_game::{character::experience::CHARACTER_LEVEL_LIMIT, inventory};
 use dnf_protocol::dungeon::{DUNGEON_PERMISSIONS, MAX_DIFFICULTY, permissions_body};
 use dnf_pvf::{appearance::numbered_paths, quest::Quest, town::WorldMap};
-use rusqlite::Transaction;
+use crate::db::Transaction;
 
 /// 转职前几步可能只有基础职业限制。由实际转职、副职业奖励向前追溯，不能据编号猜分支。
 fn chosen_branches(store: &Store, actor: QuestCharacter) -> BTreeSet<u16> {
@@ -230,7 +230,7 @@ impl Session {
         let repeats = tx
             .prepare("SELECT quest_id FROM gm_repeat_rewards WHERE character_id=?1")?
             .query_map([id], |r| r.get(0))?
-            .collect::<rusqlite::Result<_>>()?;
+            .collect::<crate::db::Result<_>>()?;
         let pet = store.creature(&tx, id)?;
         let mut unbound = BTreeSet::new();
         for &key in &active {

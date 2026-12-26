@@ -29,9 +29,10 @@ impl Monster {
         crate::passive_object::native_rtti::attached_contact(self.info.monster_index.into())
     }
 
-    /// 7EF430 只有已进入 17 且尚未释放时拒绝新的 +42C 调用。
+    /// 7EF430 附着期间和 816AC0 雕像起身之前均拒绝 +42C。
     pub(in crate::dungeon::battle) fn blocks_status_install(&self) -> bool {
-        self.attaches_on_contact() && self.attack_motion.bite.is_some()
+        self.data.statue.is_some() && self.soldier_sleeping()
+            || self.attaches_on_contact() && self.attack_motion.bite.is_some()
     }
 
     /// 7F0F90 取原位置和本级次数。附着者随角色移动，不能反向拖动角色到出生点。

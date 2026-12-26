@@ -58,8 +58,15 @@ impl Rules {
         ] = frames;
         Ok(Parameters {
             // 904037 → 5132D6：MOB 受击声音独立于攻击方 ATK 的 hit wav。
-            damage_sound: mob.last("[damage sound]").and_then(|row| row.values.first())
-                .filter(|sound| !sound.is_empty()).cloned(),
+            // 7FDABB、803173 在 MOB 初始化之后覆盖 +1F7C，仍由 7A6E20 消费。
+            damage_sound: match info.monster_index {
+                50|51 => Some("FLYDRAGON_DMG".into()),
+                70..=72 | 50007 => Some("DRAGONMAN_DMG".into()),
+                80..=84 => Some("AMOR_HIT".into()),
+                3000 => Some("R_ZIEG_DMG".into()),
+                _ => mob.last("[damage sound]").and_then(|row| row.values.first())
+                    .filter(|sound| !sound.is_empty()).cloned(),
+            },
             recovery,
             rigidity: mob
                 .get("[rigidity]")
@@ -219,10 +226,14 @@ impl Monster {
                     _ => (self.reaction.runtime.random_value() & 1) as usize,
                 },
             };
-            (
-                State::Knockback(index),
-                DamageRuntime::knockback_arguments(attack, direction, index as i32, rigidity),
-            )
+            // 801610、8A2657 在非霸体翼龙受击时将本次 ATK 的 [knuck back] 置 2。
+            // 只覆盖 4C2032 生成的第六项，避免改变下一只受击者的脚本资料。
+            let mut args=DamageRuntime::knockback_arguments(attack, direction, index as i32, rigidity);
+            if matches!(self.info.monster_index,50|51) && !armor {
+                args.truncate(5);
+                args.push(2);
+            }
+            (State::Knockback(index),args)
         };
         self.queue_damage_sound(attack);
         self.enter_reaction(next, args, now)?;
@@ -502,6 +513,7 @@ impl Monster {
         if phase == DamagePhase::Recovery {
             // 4CCC34 → 4C9660 → 7A6B50 只禁止起身。此前的落地、反弹仍须执行。
             if self.animation.finished && !self.statuses.as_ref().is_some_and(|s| s.has(ActiveStatus::Sleep)) {
+                if self.dragon_rise(now)? {return Ok(true)}
                 self.switch(
                     if self.data.sitting.is_some() {
                         State::Sitting

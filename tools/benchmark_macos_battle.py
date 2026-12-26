@@ -15,7 +15,7 @@ def run(args):
     out.mkdir(parents=True)
     profile = out/'window.json'
     build = 'debug' if args.dev else 'release'
-    command = [ROOT/'target'/build/'examples/battle_benchmark']
+    command = [ROOT/'target'/build/'examples/battle_benchmark', '--gpu']
     if args.visible:
         command.append('--visible')
     with tempfile.TemporaryDirectory() as config, (out/'window.log').open('wb') as log:

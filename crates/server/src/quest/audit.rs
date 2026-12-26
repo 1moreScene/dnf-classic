@@ -29,6 +29,12 @@ fn session(row: crate::Stored, data: dnf_protocol::player::PlayerData) -> Sessio
         agit_origin: None,
         next_expiry: 0,
         next_lock_sync: 0,
+        area_dirty:false,
+        growth_version:0,
+        premium_version:0,
+        premium_external:0,
+        pending_returns:false,
+        retry_returns:false,
         next_premium_sync: 0,
         premium_deadlines: Default::default(),
         next_status: 0,
@@ -233,7 +239,7 @@ fn exercise(
     if !store.character_documents.contains_key(&job) {
         store.character_documents.insert(
             job,
-            dnf_pvf::character::Document::for_job(&store.archive, job)?.1,
+            std::sync::Arc::new(dnf_pvf::character::Document::for_job(&store.archive, job)?.1),
         );
     }
     let tx = db.unchecked_transaction()?;

@@ -1,5 +1,7 @@
 # .mob 文件与文本标签
 
+[龙人之塔](../../sky-dragon.md) 70 和 72 的 `[int data]` 是受击后呼叫蓝翼龙的间隔毫秒数和百分比。51 的 `[attack info]` 比 `[attack motion]` 短，6FA3B0 越界时不覆盖实例已装入的攻击资料。
+
 来源：同目录上级 `inventory.json` 的归档 SHA-256。
 
 文件数：856；解密后总字节数：1925473；带词法诊断文件：0。
@@ -130,6 +132,7 @@
 | [face image] | 859 | 851 | monster/new_flydragon/summon_serimalion.mob:101 | 头像 IMG 和帧号，末次声明生效。 |
 | [fire attack] | 1 | 1 | sample/monstersample.mob:94 | 两个整数，按等级排列的属性端点。 已解析，完整运行时效果待核对。 |
 | [fire resistance] | 358 | 357 | monster/magma/goliath.mob:29 | 两端属性抗性，按等级插值后写入受击方属性。 |
+| [fix move direction] | 0 | 0 | 原客户端 E9D228 | 905B89 读取非零整数置位。5017A0 在状态 0 有目标时默认比较双方 X，置位后改用水平移动方向，停止时保留朝向。与 7AB760 的转向参数分开。 |
 | [floating height] | 492 | 492 | monster/new_flydragon/summon_serimalion.mob:4 | 浮空高度，整数。实例 +1F0 参与地图通行；4C3370/4C35D0 的命令图形创建 Y 减此值，Z 另加对象身高。 |
 | [flying mark] | 2 | 2 | monster/newmonsters/cartel/cypher/poltergeistobject/poltergeistobject.mob:9 | 声明时仅 1 开启悬浮标记，0 明确关闭。未声明时按原版悬浮高度、召唤资料与可见性判断。 |
 | [freeze resistance] | 333 | 329 | monster/magma/goliath.mob:44 | 按等级插值写入怪物异常状态抗性表，具体状态的结算覆盖范围各异。 |
@@ -140,7 +143,7 @@
 | [hold resistance] | 255 | 249 | monster/magma/goliath.mob:74 | 按等级插值写入怪物异常状态抗性表，具体状态的结算覆盖范围各异。 |
 | [hp regen rate] | 19 | 19 | monster/newmonsters/tau/event_child_tau/event_child_tau.mob:128 | 906F93 读取两个单精度系数，分别用于有目标和无目标时的 HP 恢复。502C20 对类型 3、8 用 HP 上限乘系数后加基础恢复量，任一项为负时改用 0.15、0.60。失明且无目标时另按四分之一截断。 |
 | [independent drop] | 173 | 172 | monster/lugaru/lugaru.mob:73 | 十一列。物品、四档概率、四档人数次数、上限和列表标记。普通房间服务端先结算此表。 |
-| [int data] | 334 | 334 | monster/new_flydragon/summon_serimalion.mob:141 | 有符号整数数组。 已解析，完整运行时效果待核对。信徒施法取 0 作为召唤模板，投石车取 0 作为炮弹模板。[牛头兵和牛头械王](../../vilmark.md)分别读取下标 0 和 13 的动作缩放百分比。 [暗黑城原生派生类](../../underfoot.md)读取六骑士的阶段、周期、伤害、召唤与目标参数；巨人读取血量阈值、召唤等级/数量，油商读取红石参数和油瓶编号。1081 使用槽 1、2 修改速度，槽 3、5 控制累计伤害阈值和窗口，槽 4 为投射物反击概率。50090 读取槽 0、1 的防守矩形和槽 2 的恢复倍率，50091 读取槽 0、1 的震屏参数。按原构造器区分槽含义，不把同名整数表统一解释成技能等级。 |
+| [int data] | 334 | 334 | monster/new_flydragon/summon_serimalion.mob:141 | 有符号整数数组。[城主宫殿](../../palace-of-lord.md)中 3000 的槽 0 为多人近身时追加新星的概率，80 至 84 的槽 0 为起身检测距离，80 的槽 1 为重新判定的间隔，82 的槽 2 至 6 为 23008 创建参数。 已解析，完整运行时效果待核对。信徒施法取 0 作为召唤模板，投石车取 0 作为炮弹模板。[牛头兵和牛头械王](../../vilmark.md)分别读取下标 0 和 13 的动作缩放百分比。 [暗黑城原生派生类](../../underfoot.md)读取六骑士的阶段、周期、伤害、召唤与目标参数；巨人读取血量阈值、召唤等级/数量，油商读取红石参数和油瓶编号。1081 使用槽 1、2 修改速度，槽 3、5 控制累计伤害阈值和窗口，槽 4 为投射物反击概率。50090 读取槽 0、1 的防守矩形和槽 2 的恢复倍率，50091 读取槽 0、1 的震屏参数。按原构造器区分槽含义，不把同名整数表统一解释成技能等级。 |
 | [intelligence] | 204 | 200 | monster/newmonsters/ancient/infected_ghoulc/infected_ghoulc.mob:168 | 三个整数。已接入第一项的攻击概率，其余两项保留。 |
 | [is direction to move] | 26 | 26 | monster/newmonsters/silverspoon/silverclown/runsilverclown.mob:3 | 整数模式。站立时模式 0、2 按目标横坐标，其余按实际水平速度方向。攻击状态转向尚待接入。 |
 | [is grabable] | 4 | 4 | monster/act8/chiefmong/chiefmong.mob:173 | 非零允许抓取。CNAIMonster 构造时设置实例开关，默认开启，ACT 可在运行时覆盖。 |

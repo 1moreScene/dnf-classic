@@ -13,8 +13,40 @@ def dependencies(pvf, sources=()):
     """从来源 MOB 递归追踪所有动作、换招、物件附层和召唤。"""
     objects = registry(pvf, 'passiveobject')
     monsters = registry(pvf, 'monster')
+    # 7F95F0、7F9C50、7F9B90、7FB6C0、7FB7C0 和 6B9EB0。气泡命中动画来自 OBJ 的字符串表。
+    todo_doll = [objects[n] for n in (30025, 30056, 30069, 48010, 48013, 48014)]
+    todo_doll.extend(['passiveobject/common/particle/stonebubble.ptl',
+                      'common/commoneffect/particle/attackpowerup.ptl'])
+    todo_doll.extend(f'passiveobject/common/animation/forcefield/{name}.ani'
+                     for name in ('dirt', 'blast', 'chargecircle', 'field'))
     # 800373、8511B5 和 6047F0 从构造器取对象及 PTL，MOB 不含对应 ACT。
     todo = [objects[n] for n in (30065, 30077, 30078, 30079, 30301, 30302, 30303, 30304, 30305, 48012, 48029)]
+    todo.extend(todo_doll)
+    # 城主宫殿的隐式物件和附层来自 808540、809610、7FD480、817770、69B7A0 和 62D4B0。
+    todo.extend(objects[n] for n in (23008, 23016, 30071, 30072, 46003))
+    todo.extend(('monster/characterstatue/particle/brokenparts.ptl',
+                 'character/mage/particle/launchjol.ptl',
+                 'monster/lordoflight/lol/die.ani',
+                 'monster/lordoflight/lol/guardeffect.ani',
+                 'monster/lordoflight/lolparticle/diearmorparticle.ptl',
+                 'monster/lordoflight/lolparticle/diehikari.ptl',
+                 'common/commoneffect/animation/concentrationeffect.ani',
+                 'passiveobject/mapobject/trap/particle/light.ptl'))
+    # 7FE5BD、7FE685、7FEB84、7FDE53 和 62395D 的直接引用。
+    todo.append(objects[267])
+    todo.extend(('monster/draconian/dlani/ef_hallucination1.ani',
+                 'monster/draconian/dlani/ef_hallucination2.ani',
+                 'monster/draconian/passiveobject/guardeffect.ani',
+                 'character/swordman/effect/animation/guard/spark.ani',
+                 'passiveobject/mapobject/trap/animation/cageback.ani',
+                 'passiveobject/mapobject/trap/particle/cage.ptl',
+                 'passiveobject/mapobject/trap/particle/cagedestroy.ptl'))
+    # 8039F0、807910、8079A0、80734B 和 806377 的原生投射物、爆炸及碎片。
+    todo.extend(objects[n] for n in (30002, 30009, 30022, 30027, 30045, 30055))
+    todo.extend('monster/new_golem/particle/' + part + '.ptl' for part in
+                ('brgolembullet', 'stonelaser', 'claypiece', 'bronzepiece', 'greatestonepiece', 'bigstonepiece',
+                 'platanystonepiece', 'stgolemfire', 'stgolemhikari'))
+    todo.extend(('monster/golem/particle/stgolembullet.ptl', 'monster/golem/particle/stonelaser.ptl'))
     # 7DA110、7EA3B0、7F2EA0、804D00、806BC0、81BF50、839C10、847A60、852260。
     # 派生虚表直接装载，落地、预警结束和爆炸创建的子物件也必须进入资源闭包。
     todo.extend(objects[n] for n in (340, 343, 1025, 1029, 30028, 30029, 30003, 30023, 30024, 30026, 30043, 30044, 30059,
@@ -178,6 +210,9 @@ def collect(refresh_manifest=False):
             images.difference_update(json.loads((root / f'{group}-resources.json').read_bytes())['image_candidates'])
     collect_maps(client, root, images, scripts, 'monster-objects', refresh_manifest,
                  package_name='dungeon_monster_objects_{sha256}')
+    # 原生发射物的 ATK 只在本轮递归完成后齐备，单独更新物件也要同步命中声。
+    from audio_resources import build as build_audio
+    build_audio(client, root, False, monster_hits=True, refresh_manifest=refresh_manifest)
     monsters = sorted(path for path in scripts if path.endswith('.mob'))
     print(len(monsters), '份 MOB，', len(scripts), '份脚本，新增', len(images), '份图集')
 

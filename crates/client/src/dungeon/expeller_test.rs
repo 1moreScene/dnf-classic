@@ -153,6 +153,45 @@ fn capture(
     Ok(())
 }
 
+/// 像素比对和窗口负载测试共用原地图放置行、装备与角色位置。
+pub(super) fn setup(
+    assets: &mut Assets,
+    maps: &MapCatalog,
+    map: u16,
+    row: u8,
+    index: u16,
+) -> Result<(DungeonScene, ActiveCharacter)> {
+    let nearby = map == 2203;
+    let palace=map==2408;
+    let (mut scene, mut active) =
+        benchmark_room::setup_monsters(assets, 0, 1, (3, if palace {15} else if nearby { 14 } else { 17 }))?;
+    let source = &maps.maps[&map];
+    let room = scene.entry.loading_room()?;
+    room.map_index = map;
+    room.gates.clear();
+    room.collision = dnf_game::world::CNRDMap::load(&assets.pvf, &source.path, &source.map)?;
+    let MapInfo::Create(data) = &mut room.start.info else {
+        unreachable!()
+    };
+    data.map_index = map;
+    let info = &mut data.monsters[0];
+    info.monster_index = source
+        .map
+        .dungeon
+        .placement(row)
+        .unwrap()
+        .index
+        .try_into()?;
+    assert_eq!(info.monster_index, index);
+    info.list_index = row;
+    info.monster_level = if palace {30} else {27};
+    info.monster_type = if matches!(index,702|3000) { 3 } else { 0 };
+    scene.world = MapScene::load_dungeon(assets, maps, room)?;
+    scene.combat = combat::RoomCombat::load(assets, maps, room, false, 0)?;
+    approach(&mut scene, &mut active);
+    Ok((scene, active))
+}
+
 /// 同一组动作按各自声明加载。普通驱逐者与斧之驱逐者另外检查三次 HP 阶段。
 #[test]
 fn skycastle_expeller_pixels() -> Result<()> {
@@ -171,32 +210,7 @@ fn skycastle_expeller_pixels() -> Result<()> {
         (4607, 5, 50063, 8),
     ] {
         let nearby = map == 2203;
-        let (mut scene, mut active) =
-            benchmark_room::setup_monsters(&mut assets, 0, 1, (3, if nearby { 14 } else { 17 }))?;
-        let source = &maps.maps[&map];
-        let room = scene.entry.loading_room()?;
-        room.map_index = map;
-        room.gates.clear();
-        room.collision = dnf_game::world::CNRDMap::load(&assets.pvf, &source.path, &source.map)?;
-        let MapInfo::Create(data) = &mut room.start.info else {
-            unreachable!()
-        };
-        data.map_index = map;
-        let info = &mut data.monsters[0];
-        info.monster_index = source
-            .map
-            .dungeon
-            .placement(row)
-            .unwrap()
-            .index
-            .try_into()?;
-        assert_eq!(info.monster_index, index);
-        info.list_index = row;
-        info.monster_level = 27;
-        info.monster_type = if index == 702 { 3 } else { 0 };
-        scene.world = MapScene::load_dungeon(&mut assets, &maps, room)?;
-        scene.combat = combat::RoomCombat::load(&mut assets, &maps, room, false, 0)?;
-        approach(&mut scene, &mut active);
+        let (mut scene, mut active) = setup(&mut assets, &maps, map, row, index)?;
         let delay = if nearby { 2000 } else { 0 };
         step(&mut scene, &mut active, &assets, 0)?;
         if nearby {

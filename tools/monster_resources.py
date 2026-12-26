@@ -248,8 +248,6 @@ def build_monsters(catalog, refresh_manifest=False):
         images.difference_update(json.loads((root / (group + "-resources.json")).read_bytes())["image_candidates"])
     collect_maps(load_sources()["client"], root, images, scripts.copy(), "summons", refresh_manifest)
     print(dict(summon_scripts=len(scripts), summon_images=len(images)))
-    from audio_resources import build as build_audio
-    build_audio(load_sources()["client"], root, False, monster_hits=True, refresh_manifest=refresh_manifest)
     build_action_resources(archive, refresh_manifest)
 
     # 511B0B、8817B7 用 MOB 第二个整数构造图集路径，MonsterDiePiece.ani 自身没有 IMG。

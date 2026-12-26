@@ -6,7 +6,7 @@ use dnf_protocol::{
     avatar::{Cell, Command, MOVE_ITEMSPACE},
     inventory::{Item, ItemList, UPDATE_ITEM_LIST},
 };
-use rusqlite::{Connection, OptionalExtension, params};
+use crate::db::{Connection, OptionalExtension, params};
 
 /// 使用持久化的 Unix 秒，重登不重置有效期。
 pub(super) fn now() -> Result<i64> {
@@ -97,7 +97,7 @@ impl Store {
     pub(super) fn expire(&self, db: &Connection, id: i64) -> Result<(i64, [Vec<Item>; 8], bool)> {
         let time = now()?;
         let rows=db.prepare("SELECT rowid,space,slot,item_id,acquired_at,expires_at FROM character_items WHERE character_id=?1 AND space IN (0,1,2,3,7)")?
-            .query_map([id],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,u8>(1)?,r.get::<_,u16>(2)?,r.get::<_,u32>(3)?,r.get(4)?,r.get(5)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
+            .query_map([id],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,u8>(1)?,r.get::<_,u16>(2)?,r.get::<_,u32>(3)?,r.get(4)?,r.get(5)?)))?.collect::<crate::db::Result<Vec<_>>>()?;
         let mut next = 0;
         let mut removed: [Vec<Item>; 8] = Default::default();
         let mut worn = false;
@@ -349,7 +349,7 @@ impl Store {
     /// 只重建身份与属性记录，不重复发送经验或技能通知。
     pub(super) fn worn_frames(
         &self,
-        tx: &rusqlite::Transaction<'_>,
+        tx: &crate::db::Transaction<'_>,
         row: &Stored,
         actor: u16,
     ) -> Result<Vec<Frame>> {
@@ -379,10 +379,7 @@ impl Session {
         if self.next_expiry == 0 || self.next_expiry > now()? {
             return Ok(());
         }
-        let mut store = shared
-            .store
-            .lock()
-            .map_err(|_| anyhow::anyhow!("store poisoned"))?;
+        let mut store = shared.actor_store(self.channel,self.actor_id)?;
         store.parties.sync_progress(self);
         let Some(row) = &self.selected else {
             return Ok(());

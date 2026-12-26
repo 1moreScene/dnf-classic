@@ -9,7 +9,7 @@ use dnf_protocol::{
     },
     town::FATIGUE,
 };
-use rusqlite::params;
+use crate::db::params;
 
 impl Session {
     /// 城镇命令 32 和 47 按实际库存分派疲劳药、购物券，其余交给经验书或附魔卷轴。

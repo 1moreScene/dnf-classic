@@ -248,6 +248,10 @@ pub struct DungeonScript {
     pub pathgate_object: Option<[i32; 10]>,
     pub mazes: Vec<MazeInfo>,
     pub special_passive_object_item: Vec<SpecialPassiveObjectItem>,
+    /// 49CB29 清零，8ACC30 逐项覆盖，保持原始顺序。
+    pub hit_count: [i32; 4],
+    /// 49CB41 和 8ACC75 读写的原始整数，未换算为概率。
+    pub seal_door_appear_rate: i32,
     pub event_monster: Option<EventMonster>,
     pub event_monster2: Option<EventMonster>,
     pub boss_room_entrance_condition: Option<BossRoomEntranceCondition>,
@@ -430,6 +434,21 @@ impl DungeonScript {
                         });
                 }
             }
+            "[hit count]" => {
+                // 899580 遇到下一标签返回零，8ACC39 写完该项才检查成功位并退出。
+                for value in &mut self.hit_count {
+                    if !r.has_field() {
+                        *value = 0;
+                        break;
+                    }
+                    *value = r.integer()?;
+                }
+                self.parameters.push((tag.to_owned(), Parameter::Integers(self.hit_count.into())));
+            }
+            "[seal door appear rate]" => {
+                self.seal_door_appear_rate = if r.has_field() { r.integer()? } else { 0 };
+                self.parameters.push((tag.to_owned(), Parameter::Integer(self.seal_door_appear_rate)));
+            }
             "[event monster]" => {
                 self.event_monster = Some(EventMonster::read(r, "[/event monster]", self.event_monster.take())?)
             }
@@ -491,7 +510,6 @@ impl Parameter {
             | "[blood dungeon]"
             | "[powerwar dungeon]"
             | "[necessary party]"
-            | "[seal door appear rate]"
             | "[dummy appear count]"
             | "[tower item drop]"
             | "[tower max clear item num]"
@@ -503,7 +521,6 @@ impl Parameter {
             "[dimension dungeon]" => Self::Integers(r.integers::<2>()?.into()),
             "[monster type spawn prob]"
             | "[monster type spawn cost]"
-            | "[hit count]"
             | "[evil]"
             | "[evil rate]" => Self::Integers(r.integers::<4>()?.into()),
             "[monster type spawn interval rate]" => Self::Floats(r.floats::<4>()?.into()),

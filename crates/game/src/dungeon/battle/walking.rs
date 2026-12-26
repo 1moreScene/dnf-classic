@@ -40,6 +40,13 @@ impl Monster {
         (now.wrapping_sub(heading.until) <= 0).then_some(Walk::Direction(heading.step))
     }
 
+    /// 5004F0 只改当前两轴，不重置 +2440。若本帧方向检查到期，50195D 会再提交普通方向。
+    pub(super) fn redirect_walk(&mut self, step: [i32; 2]) {
+        if let Some(heading) = &mut self.control.heading {
+            heading.step = step;
+        }
+    }
+
     /// 501D15…501E21 先按两轴是否都停查 D2A768，再用 D2A948 的两列概率舍弃方向。
     pub(super) fn choose_walk(
         &mut self,
@@ -63,6 +70,17 @@ impl Monster {
             (Mode::Native(_), false) => (500, 1000, [0, 0]),
             (Mode::Native(_), true) => (300, 3000, [0, 0]),
         };
+        if native_rtti::evil_eye(self.info.monster_index) {
+            // 7FF1D5、7FF24B 在裁轴前决定时间。7FF267 把横轴设为 4，7FF284
+            // 的 setg 结果恒为 0 或 1，不能通过 7FF28E 的 30 比较。只抽取纵轴概率。
+            let until = now.wrapping_add(if step == [0; 2] { 300 } else { 1000 });
+            step[0] = 0;
+            if roll() % 100 < thresholds[1] {
+                step[1] = 0;
+            }
+            self.control.heading = Some(Heading { mode, until, step });
+            return Walk::Direction(step);
+        }
         let until = now.wrapping_add(base + (roll() % span) as i32);
         for (axis, threshold) in step.iter_mut().zip(thresholds) {
             if roll() % 100 < threshold {
@@ -97,11 +115,8 @@ impl Monster {
                 Some(Mode::Destination { origin, goal }) => (origin, goal),
                 _ => ([here[0], here[1]], [goal[0], goal[1]]),
             };
-            let mut step = self.control.path.direction(
-                map,
-                [here[0], here[1]],
-                goal,
-                self.data.floating_height > 0,
+            let mut step = self.control.path.monster_direction(
+                map, self.footprint(), goal, self.data.floating_height, &self.passage,
             );
             for axis in 0..2 {
                 if origin[axis].abs_diff(goal[axis]) <= 10 {

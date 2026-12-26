@@ -91,6 +91,22 @@ impl CNRDMap {
         Self::find_position_step(point, limit, 3, valid)
     }
 
+    /// 4A646A 的方向零先沿 X 搜尽一行，再依次扩大正负 Y 偏移。同一偏移先检查正轴。
+    pub fn find_position_horizontal(
+        [x,y]:[i32;2],limit:i32,step:i32,valid:impl Fn(i32,i32)->bool,
+    )->Option<[i32;2]> {
+        if step<=0 {return None}
+        for dy in (0..=limit).step_by(step as usize) {
+            for dx in (0..=limit).step_by(step as usize) {
+                if valid(x+dx,y+dy){return Some([x+dx,y+dy])}
+                if dy!=0 && valid(x+dx,y-dy){return Some([x+dx,y-dy])}
+                if dx!=0 && valid(x-dx,y+dy){return Some([x-dx,y+dy])}
+                if dx!=0 && dy!=0 && valid(x-dx,y-dy){return Some([x-dx,y-dy])}
+            }
+        }
+        None
+    }
+
     /// 4A61A0 的方向 -1 分支，初始选点与落地后解困传入不同步长。
     pub fn find_position_step(
         [x, y]: [i32; 2],

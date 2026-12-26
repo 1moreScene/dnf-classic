@@ -3,7 +3,7 @@
 use anyhow::{Context, Result, ensure};
 use dnf_protocol::inventory::Item;
 use dnf_pvf::equipment::{Catalog, JOBS};
-use rusqlite::{Transaction, params};
+use crate::db::{Transaction, params};
 use std::collections::BTreeSet;
 
 struct Samples {

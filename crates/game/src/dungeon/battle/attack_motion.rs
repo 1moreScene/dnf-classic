@@ -3,6 +3,35 @@ use super::*;
 mod attached;
 use crate::physics::{AxisMotionState, BASE_GRAVITY, MotionAxis, control::PhysicsControlState};
 
+/// 8174F0 的 CNSwordStatue 按原攻击槽取附加动作。4BBD80 末参为一，附层随主体攻速播放。
+pub(super) fn attack_layers(
+    pvf: &Archive,
+    mob: &Doc,
+    path: &str,
+    id: u16,
+    index: usize,
+    motion: &mut Motion,
+) -> Result<()> {
+    let layers: &[(usize, i32)] = match (id, index) {
+        (84, 0) => &[(1, 20), (2, 30)],
+        _ => return Ok(()),
+    };
+    let extra = mob.field("[etc motion]")?;
+    for &(slot, layer) in layers {
+        let sub = crate::action::SubAnimation {
+            path: extra.values.get(slot).context("missing [etc motion] slot")?.clone(),
+            frame: 0,
+            layer,
+            offset: [0; 2],
+        };
+        if let Some(clip) = crate::passive_object::AttachedClip::for_motion(pvf, path, &sub)? {
+            motion.attached.push((clip, sub.offset));
+        }
+    }
+    motion.attached.sort_by_key(|(clip, _)| clip.frame);
+    Ok(())
+}
+
 /// 847AFB 的投石在第 2 帧之后。83832C 的眼球只在第 6 帧创建，方向差见 837B42。
 pub(super) fn projectiles(
     pvf: &Archive,
@@ -56,16 +85,19 @@ struct Leap {
 
 #[derive(Default)]
 pub(super) struct AttackMotion {
+    // 4C5BD0 在装备能力后安装附加，动作途中附加到期不回改已装入的 ATK。
+    pub(super) enchantments: Vec<CNEnchantWeapon>,
     pub(super) axes: Option<[MotionAxis; 3]>,
     pub(super) extra: Option<usize>,
     pub(super) underground: Option<burrow::Underground>,
     pub(super) emerging: bool,
     landed: bool,
-    started: i32,
+    pub(super) started: i32,
     shots: usize,
     pub(super) emitted: usize,
     pub(super) line: Option<i32>,
-    dash_end: Option<i32>,
+    pub(super) dash_end: Option<i32>,
+    pub(super) repeat_at:Option<i32>,
     bite: Option<([u16; 2], i32)>,
     attachment: Option<Box<attached::Binding>>,
     releasing: bool,
@@ -115,6 +147,7 @@ pub(super) struct Parameters {
     pub(super) jump: Option<(i32, i32)>,
     bites: i32,
     bite_attacks: BTreeMap<usize, AttackInfo>,
+    pub(super) eye_smoke: Option<Arc<crate::particle_scene::GraphicSource>>,
     pub(super) eye_level: Option<i32>,
     pub(super) skeleton: Option<[i32; 2]>,
     glaia: Option<[i32; 4]>,
@@ -157,6 +190,7 @@ impl Parameters {
             _ if crate::passive_object::native_rtti::attached_contact(id.into()) => &[1],
             _ if crime_buffalo::normal(id) => &[0, 4],
             _ if knights::expeller_start(id).is_some() => &[0, 4],
+            80..=84 => &[0],
             711 => &[0, 1],
             _ if matches!(id, 50064 | 50065 | 50067) || native_rtti::guard_block(id) => &[0, 1, 2, 3, 4],
             50068 => &[0, 1, 2, 3, 4, 5],
@@ -167,7 +201,7 @@ impl Parameters {
             250 | 252 => &[0, 1, 2, 3],
             251 => &[0, 1, 2, 3, 6],
             _ if native_rtti::rolling_spider(id) || native_rtti::araclotho(id) => &[1, 2],
-            _ if native_rtti::evil_eye(id) => &[0],
+            _ if native_rtti::evil_eye(id) => &[0, 1, 2, 3, 5],
             1006 | 50073..=50076 => &[0, 1],
             3002 => &[14, 16, 17],
             _ => &[],
@@ -340,6 +374,9 @@ impl Parameters {
             bites,
             bite_attacks,
             eye_level,
+            eye_smoke: native_rtti::evil_eye(id)
+                .then(|| crate::particle_scene::GraphicSource::load(pvf, death::SMOKE))
+                .transpose()?,
             skeleton: if native_rtti::skeleton_jump(id) {
                 let row = mob.field("[int data]")?;
                 Some([row.integer(0)?, row.integer(1)?])
@@ -553,12 +590,23 @@ impl Monster {
         speed: i32,
         deceleration: i32,
     ) -> Result<()> {
+        self.start_horizontal_slide_at_rate(right, speed, deceleration, 1000)
+    }
+
+    /// 4C8C80 使用同一倍率处理初速和反向加速度，再由 521A60 按实际写入值求截止时间。
+    pub(super) fn start_horizontal_slide_at_rate(
+        &mut self,
+        right: bool,
+        speed: i32,
+        deceleration: i32,
+        rate: i32,
+    ) -> Result<()> {
         let motion = crate::character::movement::MovementAxisParameters {
             straight_speed: speed,
             diagonal_speed: speed,
             acceleration: -deceleration,
         }
-        .resolve(facing(right), false, 1000);
+        .resolve(facing(right), false, rate);
         let mut physics = self.attack_physics();
         physics.set_velocity(0, motion.velocity)?;
         physics.set_acceleration(0, motion.acceleration)?;
@@ -717,6 +765,7 @@ impl Monster {
 
     /// 普通地面攻击不能借由运动校正改变高度。
     pub(super) fn attack_can_fly(&self) -> Result<bool> {
+        if self.lord.is_some() && matches!(self.state,State::Custom(0)|State::Waiting|State::Moving) {return Ok(true)}
         if matches!(self.state, State::Jump(_)) {return Ok(true)}
         if matches!(self.state, State::Custom(_)) {
             return Ok(self.act_movement.as_ref().is_some_and(|act| act.can_change_height));
@@ -733,7 +782,8 @@ impl Monster {
 
     /// 远端以 04 的速度与高度恢复同一跳跃，不重复选择目标或重置攻击时钟。
     pub(super) fn receive_flight(&mut self, p: &dnf_protocol::peer::MotionPacket) -> Result<()> {
-        if self.knight_defending() || matches!(self.state,State::Jump(crate::character::state::JumpPhase::Airborne)) {
+        if sky_dragon::lakius(self.info.monster_index) && self.state==State::Custom(0)
+            || self.golem_sliding() || self.legion_sliding() || self.knight_defending() || matches!(self.state,State::Jump(crate::character::state::JumpPhase::Airborne)) {
             self.attack_motion.axes=Some(std::array::from_fn(|i|MotionAxis{position:p.position[i],velocity:p.velocity[i],acceleration:p.acceleration[i],acceleration_remaining_ms:p.remaining[i]}));
             return Ok(());
         }
@@ -743,7 +793,10 @@ impl Monster {
         if self.attack_motion.bite.is_some() {
             return Ok(());
         }
-        if self.data.darksteel.is_some() && self.data.skills[i].index==2
+        if self.info.monster_index==50 && self.data.skills[i].index==1 && p.velocity[0]!=0.
+            || self.knight.is_some() && self.data.skills[i].index <= 1
+            && (p.velocity[0] != 0. || self.attack_motion.axes.is_some())
+            || self.data.darksteel.is_some() && self.data.skills[i].index==2
             || self.info.monster_index==50071 && self.data.skills[i].index==1 && p.velocity[0]!=0. {
             self.attack_motion.axes=Some(std::array::from_fn(|i|MotionAxis{position:p.position[i],velocity:p.velocity[i],acceleration:p.acceleration[i],acceleration_remaining_ms:p.remaining[i]}));
             return Ok(());
@@ -780,7 +833,9 @@ impl Monster {
     pub(super) fn start_attack_motion(&mut self, now: i32) {
         if self.attack_motion.bite.is_some() && self.attaches_on_contact()
             && let Some(states) = &mut self.statuses { states.reject_install=false; }
+        self.enchantments.retain(|e| !e.expired(now));
         self.attack_motion = AttackMotion {
+            enchantments: self.enchantments.iter().copied().filter(|e| e.active(now)).collect(),
             started: now,
             ..Default::default()
         };
@@ -804,6 +859,10 @@ impl Monster {
         let index = self.data.skills[i].index;
         let id = self.info.monster_index;
         let elapsed = now.wrapping_sub(self.attack_motion.started);
+        if (id,index)==(50,1) {
+            self.serimalion_dash(map,elapsed,dt)?;
+            return Ok(false)
+        }
         if (id,index)==(50071,1) {
             return self.advance_tackle(map,now,dt,entered,controller,elapsed);
         }

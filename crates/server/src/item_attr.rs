@@ -2,7 +2,7 @@
 use crate::{Session, Shared, Store, avatar::now};
 use anyhow::{Context, Result, ensure};
 use dnf_protocol::{Frame, item_attr::*};
-use rusqlite::{Connection, OptionalExtension, params};
+use crate::db::{Connection, OptionalExtension, params};
 
 /// 参考 CharacterStore.Core.cs。复合外键在负槽中转、穿脱与清理时也保持对应关系。
 pub(super) fn schema(db: &Connection) -> Result<()> {
@@ -42,7 +42,7 @@ pub(super) fn locked(db: &Connection, id: i64, space: u8, slot: u16) -> Result<b
 
 /// 分解与任务上交都按完整装备实例删除。调用方先检查锁与槽段，事务内复核属性和期限。
 pub(super) fn remove_equipment(
-    db: &rusqlite::Transaction<'_>,
+    db: &crate::db::Transaction<'_>,
     id: i64,
     space: u8,
     item: &dnf_protocol::inventory::Item,
@@ -230,7 +230,7 @@ impl Session {
              let end=r.get::<_,i64>(2)?;
              let state=if end==0 {1} else if end>time {2} else {0};
              Ok(ItemLockState{space:r.get(0)?,slot:r.get(1)?,state,remaining:(end-time).max(0) as u32})
-        })?.collect::<rusqlite::Result<Vec<_>>>()?;
+        })?.collect::<crate::db::Result<Vec<_>>>()?;
         if rows.iter().any(|r| r.state == 0) {
             tx.execute("DELETE FROM character_item_locks WHERE character_id=?1 AND unlock_at>0 AND unlock_at<=?2",params![id,time])?;
         }
@@ -257,10 +257,7 @@ impl Session {
         if self.next_lock_sync == 0 || self.next_lock_sync > now()? {
             return Ok(());
         }
-        let store = shared
-            .store
-            .lock()
-            .map_err(|_| anyhow::anyhow!("store poisoned"))?;
+        let store=shared.actor_store(self.channel,self.actor_id)?;
         let mut frames = Vec::new();
         self.sync_item_locks(&store, &mut frames, false)?;
         if let Some(q) = &self.outbox {

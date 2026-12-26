@@ -290,6 +290,14 @@ impl HitRaster {
         }
     }
 
+    /// 旋转本体和描边共享逆变换后的 RGBA。预乘加法图已丢失源 Alpha，不能用于描边。
+    pub(super) fn alpha_rows(&self) -> Option<(&[[u8; 4]], usize)> {
+        match &self.pixels {
+            Pixels::Alpha { normal, .. } => Some((normal, self.width)),
+            Pixels::Add(_) => None,
+        }
+    }
+
     /// 以原 ANI 锚点翻转，返回屏幕覆盖矩形。只裁掉确定无贡献的首尾透明像素。
     pub(super) fn bounds(&self, [x, y]: [i32; 2], mirror: bool) -> [i32; 4] {
         let width = self.width as i32;

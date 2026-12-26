@@ -131,6 +131,8 @@ impl Monster {
         }
         if crate::combat::is_boss(self.info.monster_type) {
             self.roll_alert(&mut roll);
+            // 7F9B90 的第二次抽样与仇恨通知无关。
+            if self.info.monster_index==40 && roll()%100<5 && let Some(d)=&mut self.doll_master {d.pending_fields+=1;}
         }
     }
 
@@ -144,6 +146,7 @@ impl Monster {
             self.change_native_ai_mode(4, now)?;
         }
         self.roll_friendship(false, &mut roll);
+        if self.doll_master.is_some(){self.doll_master_hit(now)?;}
         let id = self.info.monster_index;
         if matches!(self.ai_condition(), Some([0, 1 | 2]))
             && (native_rtti::golem_alert(id) || native_rtti::dogri_alert(id))
@@ -356,6 +359,23 @@ impl Battle {
         now: i32,
     ) -> Result<()> {
         for i in 0..self.monsters.len() {
+            // 7F9D50 只点名已关联的石巨人，接收端仍走 506B24 的通用 0Bh。
+            let m=&mut self.monsters[i];
+            if let Some(d)=&mut m.doll_master
+                && let Some(attacker)=d.last_target.take()
+                && let Some(object)=d.linked
+                && m.master()==Some(self.roster.local)
+                && let Some(j)=self.monsters.iter().position(|g|g.identity()==object&&g.hp>0&&!g.acknowledged&&g.native_ai_mode.mode!=9)
+                && let Some(controller)=self.monsters[j].master() {
+                let m=&mut self.monsters[i];
+                m.doll_master.as_mut().unwrap().command=now.wrapping_sub(m.created);
+                m.native.sounds.push("DOLL_COMMAND");
+                m.control.recent_attacker=None;
+                if self.roster.members.iter().flatten().count()>1 {
+                    self.summons.created.push(MonsterMessagePacket{object,controller,command:0x0b,arguments:attacker.map(i32::from).to_vec()}.message()?);
+                }
+                self.apply_alert(j,Alert{attacker,friendship:false},player,others,now)?;
+            }
             if self.monsters[i].control.alerts.is_empty() {
                 continue;
             }

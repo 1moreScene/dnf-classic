@@ -145,6 +145,7 @@ impl Monster {
         let mob = self.info.monster_index;
         self.change_condition(callbacks::leave(mob, old[0], old[1]));
         self.change_condition(callbacks::enter(mob, new[0], new[1]));
+        self.lord_condition(old,new);
         self.condition = Some(value);
         true
     }

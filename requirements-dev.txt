@@ -6,4 +6,6 @@ pycparser==3.12
 capstone==5.0.6
 # Only used to execute isolated original x86 routines in Python verification.
 unicorn==2.1.4
-
+# Local MySQL installation, migration and integration tests.
+PyMySQL==1.2.4
+psutil==7.2.2

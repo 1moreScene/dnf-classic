@@ -3,6 +3,150 @@ use super::*;
 use crate::character::runtime_resources::ActionOutput;
 use std::collections::BTreeSet;
 
+/// 实际 MAP 和 ANI 推进到挥动、突刺及收招。逐次对照原 80F1D0 的写轴和 520B50 的减速距离。
+#[test]
+fn expeller_attack_distance() -> Result<()> {
+    use crate::physics::MotionAxis;
+    for (map, row, id) in [
+        (2203, 0, 700),
+        (2203, 2, 701),
+        (2203, 6, 702),
+        (4605, 0, 704),
+        (4605, 2, 705),
+        (4607, 5, 50063),
+    ] {
+        let (pvf, room, mut battle, _) = placement_fixture(map, row, 27)?;
+        battle.install_control(11, None, 0);
+        let mut player = actor(&pvf, 11, [0, 0, 0])?;
+        let m = &mut battle.monsters[0];
+        assert_eq!(m.info.monster_index, id);
+        if map == 2203 {
+            m.trigger_soldier(0);
+            assert!(m.advance_knight_wake(2000)?);
+        }
+        let mut now = 2000 + m.animation.clip.duration_ms();
+        assert!(!m.advance_knight_wake(now)?);
+        for (slot, right) in [(0, true), (0, false), (1, true), (1, false)] {
+            let m = &mut battle.monsters[0];
+            m.right = right;
+            m.last = Some(now);
+            m.switch(State::Attack(m.data.attack_slot(slot).unwrap()), now)?;
+            let origin = m.position[0];
+            let sign = if right { 1 } else { -1 };
+            let (speed, accel, duration) = match (id, slot) {
+                (702, 0) => (0., 0, 0),
+                (702, 1) => (800., 1200, 666),
+                (50063, 0) => (259., 740, 350),
+                (50063, 1) => (370., 1110, 333),
+                (_, 0) => (210.00002, 600, 350),
+                _ => (300., 900, 333),
+            };
+            let mut expected = MotionAxis {
+                position: origin,
+                velocity: 0.,
+                acceleration: 0,
+                acceleration_remaining_ms: 0,
+            };
+            let mut writes = 0;
+            for _ in 0..400 {
+                now += 10;
+                player.runtime.resources.now_ms = now;
+                battle.update(&mut player, &room.collision, now, &[])?;
+                let m = &battle.monsters[0];
+                expected.advance(10, None)?;
+                assert_eq!(m.position[0], expected.position, "{id} slot={slot} t={now}");
+                if !matches!(m.state, State::Attack(_)) {
+                    assert!(m.attack_motion.axes.is_none());
+                    break;
+                }
+                if m.animation.frame == Some(1) {
+                    writes += 1;
+                    expected.velocity = speed * sign as f32;
+                    expected.acceleration = -accel * sign;
+                    expected.acceleration_remaining_ms = duration;
+                }
+                if speed == 0. || writes == 0 {
+                    assert!(m.attack_motion.axes.is_none());
+                    assert_eq!(m.position[0], origin);
+                } else {
+                    let axis = m.attack_motion.axes.unwrap()[0];
+                    assert_eq!(
+                        (
+                            axis.velocity,
+                            axis.acceleration,
+                            axis.acceleration_remaining_ms
+                        ),
+                        (
+                            expected.velocity,
+                            expected.acceleration,
+                            expected.acceleration_remaining_ms
+                        ),
+                        "{id} slot={slot} rate={}",
+                        m.attack_rate()
+                    );
+                }
+            }
+            assert!(writes > 1 && !matches!(battle.monsters[0].state, State::Attack(_)));
+            if id == 700 && slot == 0 {
+                // tests/test_expeller.py 独立执行原版写轴和积分，10 ms 采样。
+                assert_eq!(writes, 67);
+                assert!((expected.position - origin - sign as f32 * 173.37).abs() < 0.001);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// 接收端不因本地到达第 1 帧自行加速。04 校正后继续减速，05 收招清轴。
+#[test]
+fn expeller_peer_slide() -> Result<()> {
+    let (pvf, room, mut peer, group) = placement_fixture(2203, 0, 27)?;
+    peer.install_control(22, Some(group), 0);
+    let mut player = actor(&pvf, 22, [0, 0, 0])?;
+    let m = &mut peer.monsters[0];
+    m.trigger_soldier(0);
+    assert!(m.advance_knight_wake(2000)?);
+    let start = 2000 + m.animation.clip.duration_ms();
+    assert!(!m.advance_knight_wake(start)?);
+    let idle = m.state_packet();
+    m.last = Some(start);
+    let mut attack = idle.clone();
+    attack.state = 8;
+    attack.arguments = vec![0];
+    let map = &room.collision;
+    let origin = m.position;
+    assert!(peer.receive_object(11, ObjectMessage::State(attack), map)?);
+    let now = start + 700;
+    player.runtime.resources.now_ms = now;
+    peer.update(&mut player, map, now, &[])?;
+    let m = &peer.monsters[0];
+    assert_eq!(m.animation.frame, Some(1));
+    assert_eq!(m.position, origin);
+    assert!(m.attack_motion.axes.is_none());
+    let motion = MotionPacket {
+        object: m.identity(),
+        owner: [0x111, 11],
+        room: [0; 2],
+        position: origin,
+        velocity: [210.00002, 0., 0.],
+        acceleration: [-600, 0, 0],
+        remaining: [350, 0, 0],
+        direction: 1,
+    };
+    assert!(peer.receive_object(11, ObjectMessage::Motion(motion), map)?);
+    player.runtime.resources.now_ms = now + 100;
+    peer.update(&mut player, map, now + 100, &[])?;
+    let m = &peer.monsters[0];
+    assert_eq!(m.position[0], origin[0] + 18.);
+    assert_eq!(
+        m.attack_motion.axes.unwrap()[0].acceleration_remaining_ms,
+        250
+    );
+    assert!(peer.receive_object(11, ObjectMessage::State(idle), map)?);
+    assert!(peer.monsters[0].attack_motion.axes.is_none());
+    Ok(())
+}
+
 /// 200 的双轴边界、伪装、移出范围、两秒等待和主体结束分别取样，验证对端 04 不重置动作。
 #[test]
 fn expeller_proximity_peer() -> Result<()> {
@@ -227,6 +371,18 @@ fn expeller_armor_stages() -> Result<()> {
             assert!(a.particles.particles.len() > count);
         }
         count = a.particles.particles.len();
+    }
+    // 回血不会复装。两种驱逐者从静止进入帧 1 时都不能重新发起水平移动。
+    for m in &mut battle.monsters {
+        let origin = m.position;
+        m.switch(State::Attack(m.data.attack_slot(0).unwrap()), 8100)?;
+        for now in (8100..=9500).step_by(10) {
+            let mut entered = m.advance_body(now)?;
+            m.knight_attack_frame(now, true, &mut entered)?;
+            assert!(m.attack_motion.axes.is_none());
+            assert_eq!(m.position, origin);
+        }
+        assert!(m.animation.frame.is_some_and(|f| f > 1));
     }
     Ok(())
 }

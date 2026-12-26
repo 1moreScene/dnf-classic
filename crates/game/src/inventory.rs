@@ -298,6 +298,7 @@ pub fn meets_item_requirements(
         && (has_creature || (item.kind != "[feed]" && id != 25)))
 }
 
+#[derive(Clone)]
 pub struct Destination {
     pub space: u8,
     pub slots: std::ops::Range<u16>,

@@ -8,7 +8,7 @@ use dnf_game::inventory::{
 use dnf_protocol::{Frame, cash_shop::*, inventory::Item};
 use dnf_pvf::cash_shop::Category;
 use rand::Rng;
-use rusqlite::{OptionalExtension, Transaction, params};
+use crate::db::{OptionalExtension, Transaction, params};
 
 /// 复活币与金币都占用主背包的固定槽，不能按普通 STK 发放。
 pub(crate) fn currency(slot: u16, value: u32) -> Result<Frame> {
@@ -37,11 +37,10 @@ pub(crate) fn credit_voucher(
     owner: i64,
     amount: u32,
 ) -> Result<Option<Frame>> {
-    let value = tx.query_row(
+    let value = tx.update_value(
         "UPDATE account_currency SET cera=MIN(2000000000,cera+?3)
-         WHERE account_id=?1 AND EXISTS(SELECT 1 FROM characters WHERE character_id=?2 AND account_id=?1)
-         RETURNING cera",
-        params![account, owner, amount], |r| r.get::<_,u32>(0),
+         WHERE account_id=?1 AND EXISTS(SELECT 1 FROM characters WHERE character_id=?2 AND account_id=?1)",
+        params![account, owner, amount], "SELECT cera FROM account_currency WHERE account_id=?1", account, |r| r.get::<_,u32>(0),
     ).optional()?;
     Ok(value.map(balance_notice))
 }
@@ -65,7 +64,7 @@ impl Store {
             ));
         }
         if item.id == 1 {
-            let coins=tx.query_row("UPDATE character_progress SET revival_coins=revival_coins+?2 WHERE character_id=?1 AND revival_coins+?2<=4294967295 RETURNING revival_coins",params![row.id,item.additional],|r|r.get::<_,u32>(0)).optional()?;
+            let coins=tx.update_value("UPDATE character_progress SET revival_coins=revival_coins+?2 WHERE character_id=?1 AND revival_coins+?2<=4294967295",params![row.id,item.additional],"SELECT revival_coins FROM character_progress WHERE character_id=?1", row.id, |r|r.get::<_,u32>(0)).optional()?;
             return coins.map(|n| currency(1, n)).transpose();
         }
         if let Some(capacity) = inventory::cargo_reward_capacity(item.id) {
@@ -172,9 +171,9 @@ impl Store {
         } else {
             grants.push(base);
         }
-        let Some(balance)=tx.query_row("UPDATE account_currency SET cera=cera-?2 WHERE account_id=(SELECT account_id FROM characters WHERE character_id=?1) AND cera>=?2 RETURNING cera",params![row.id,price.cera],|r|r.get::<_,u32>(0)).optional()? else{reply.error=Some(11);return Ok(vec![])};
+        let Some(balance)=tx.update_value("UPDATE account_currency SET cera=cera-?2 WHERE account_id=(SELECT account_id FROM characters WHERE character_id=?1) AND cera>=?2",params![row.id,price.cera],"SELECT cera FROM account_currency WHERE account_id=(SELECT account_id FROM characters WHERE character_id=?1)", row.id, |r|r.get::<_,u32>(0)).optional()? else{reply.error=Some(11);return Ok(vec![])};
         if price.gold != 0 {
-            let Some(amount)=tx.query_row("UPDATE character_progress SET gold=gold-?2 WHERE character_id=?1 AND gold>=?2 RETURNING gold",params![row.id,price.gold],|r|r.get::<_,u32>(0)).optional()? else{reply.error=Some(10);return Ok(vec![])};
+            let Some(amount)=tx.update_value("UPDATE character_progress SET gold=gold-?2 WHERE character_id=?1 AND gold>=?2",params![row.id,price.gold],"SELECT gold FROM character_progress WHERE character_id=?1", row.id, |r|r.get::<_,u32>(0)).optional()? else{reply.error=Some(10);return Ok(vec![])};
             updates.push(currency(0, amount)?);
         }
         let sockets = (g.category == Category::Avatar).then_some(price.sockets);

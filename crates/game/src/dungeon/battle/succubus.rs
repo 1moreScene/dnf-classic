@@ -86,7 +86,7 @@ impl Monster {
         apcs: &[Apc],
         now: i32,
     ) -> Result<()> {
-        if !self.objects.has_uninitialized_trident() {
+        if !self.objects.has_pending_aim() {
             return Ok(());
         }
         let me = self.instance_candidate();
@@ -118,7 +118,7 @@ impl Monster {
             })
             .collect::<Vec<_>>();
         self.objects
-            .initialize_tridents(&targets, self.right, !self.acknowledged, now)
+            .initialize_aimed_projectiles(&targets, self.right, !self.acknowledged, now)
     }
 }
 

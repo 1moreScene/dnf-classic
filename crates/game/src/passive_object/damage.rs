@@ -184,7 +184,8 @@ impl PassiveObject {
         if self.definition.breakable.is_some() {
             return self.map_damage_state(hp, max, now);
         }
-        if hp <= 0 && self.definition.document.hp_destroy {
+        if self.definition.index==267 && amount>0 {self.class_sound("JAIL_CRASH");}
+        if hp <= 0 && (self.definition.document.hp_destroy || self.definition.index==267) {
             if self.peer_id.is_some_and(|id| id[0] == dnf_protocol::peer::MAP_OBJECT_NETWORK)
                 && self.release_map(now)? {
                 return Ok(());

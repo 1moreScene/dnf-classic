@@ -9,7 +9,7 @@ use dnf_protocol::{
 };
 use dnf_pvf::equipment::ItemFields;
 use rand::Rng;
-use rusqlite::params;
+use crate::db::params;
 
 /// 两种分解共享原 EQU 定价和装备价格表的出售倍率。
 pub(super) fn disjoint_price(store: &Store, fields: &ItemFields) -> Result<(u64, u64)> {

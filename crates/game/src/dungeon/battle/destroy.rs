@@ -13,6 +13,10 @@ pub fn declared_destruction(
     if !target.is_apc() && native_rtti::krazy_ivan(target.monster_index) && sources.contains(target) {
         return Ok(true);
     }
+    // 807352 → 50B870，灵魂倒计时结束可自行退场。
+    if !target.is_apc() && golem::spirit(target.monster_index) && sources.contains(target) {
+        return Ok(true);
+    }
     destruction_sources(pvf, sources, target, false)
 }
 
@@ -22,6 +26,10 @@ pub fn declared_removal_destruction(
     retired: &[MapMonster],
     target: &MapMonster,
 ) -> Result<bool> {
+    if !target.is_apc() && retired.iter().any(|m| !m.is_apc()
+        && golem::soul_for(m.monster_index,target.monster_index).is_some()) {
+        return Ok(true);
+    }
     destruction_sources(pvf, retired, target, true)
 }
 

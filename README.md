@@ -16,6 +16,8 @@
 
 ## 配置与构建
 
+服务端默认连接 MySQL 8。首次建库、旧 SQLite 存档迁移、开发机专用实例和公网部署配置见[MySQL 角色库](docs/resources/mysql.md)。本机已建库时直接用原启动项，后续进度只写入 MySQL。性能基线与 50 人复测见[服务端性能](docs/resources/server-performance.md)。
+
 需要 Rust/Cargo 与 Python 3.11 或更新版本。本次使用 Rust 1.97.1、Cargo 1.97.1、Python 3.13.17 验证，Rust 最低支持版本未单独验证。用 `python tools/configure_sources.py --client 本机Citris-60目录` 登记原客户端安装位置。当前使用的参考服务端文件已按原版本清单逐字节保存在 `references/Citris60-Server`，默认无需另装服务端；完整服务端调研仍须取得完整来源。也可通过 `--server` 指定另一份参考目录。运行时与验证工具只读来源，NPK 素材维护通过仓库内独立 skill 执行并单独记录版本，不将整个来源 NPK 复制进项目。
 
 ```text
@@ -45,7 +47,7 @@ ANI 校验另对全部二进制 ANI 比较独立解析结构、参数计数与�
 
 ## 客户端和服务端合并安装包
 
-Windows x64 安装程序在当前用户开始菜单的 DNF Classic 下创建两个快捷方式。macOS 安装包只支持 Apple Silicon，安装到 `/Applications/DNF Classic`。先打开 `DNF Classic Server`（macOS 为 `DNF Classic Server.command`），保持服务端窗口运行，再打开 `DNF Classic`。两端默认连接本机 `localhost:18002`。macOS 的账号配置、数据库和回环证书保存在 `~/Library/Application Support/dnf-classic`，Windows 的数据库在安装目录的 `runtime` 下。升级前关闭两端并备份数据。
+Windows x64 安装程序在当前用户开始菜单的 DNF Classic 下创建两个快捷方式。macOS 安装包只支持 Apple Silicon，安装到 `/Applications/DNF Classic`。先打开 `DNF Classic Server`（macOS 为 `DNF Classic Server.command`），保持服务端窗口运行，再打开 `DNF Classic`。两端默认连接本机 `localhost:18002`。macOS 和 Windows 的安装版均需先按[角色库文档](docs/resources/mysql.md)准备数据库和配置。升级前关闭两端并备份 MySQL 和本机配置。
 
 发布版客户端启动时将标准错误写到独立的 UTF-8 文件 `client-<时间戳>-<进程号>.log`，包括错误链、渲染诊断和 Rust 默认 panic 输出。保留最近 10 次启动的日志。Windows 在 `%LOCALAPPDATA%\dnf-classic\logs`，macOS 在 `~/Library/Logs/dnf-classic`。离屏检查的 JSON 仍写到标准输出。
 
@@ -70,7 +72,7 @@ python -X utf8 tools/package_windows.py
 
 也可以用 `--iscc` 指定 ISCC.exe 的路径。脚本按工作区版本号构建 Release，在临时目录静默安装并逐文件校验资源，验证注册、建角、入城和重启后读档。通过后将简体中文安装包、单文件服务端和 SHA256SUMS.txt 写入 `artifacts/release/<版本号>/windows-x64/`。使用 `--verify-only` 可对已有发布包和当前资源重新验证。安装包不含本机键位、DNF.cfg、角色库和私钥。
 
-在同一 Windows 用户下，将 `dnf-server.exe` 放在可写目录并启动，再运行安装好的客户端。两端默认使用 `localhost:18002`，仅监听本机。若端口已被开发服占用，先关闭开发服。验证脚本遇到占用会选用临时回环端口。首次进入请注册账号。服务端已内嵌 Script.pvf、Strings/etc.txt 和 Strings/quest.txt，数据库保存在 EXE 同级的 `runtime/characters.sqlite`，本机回环证书和私钥保存在 `%LOCALAPPDATA%\dnf-classic\runtime\tls`。升级时关闭服务端并备份 runtime，只替换 EXE。
+在同一 Windows 用户下，将 `dnf-server.exe` 放在可写目录并启动，再运行安装好的客户端。两端默认使用 `localhost:18002`，仅监听本机。若端口已被开发服占用，先关闭开发服。验证脚本遇到占用会选用临时回环端口。首次进入请注册账号。服务端已内嵌 Script.pvf、Strings/etc.txt 和 Strings/quest.txt，服务端从 EXE 同级的 `runtime/mysql/server.json` 读取连接配置，本机回环证书和私钥保存在 `%LOCALAPPDATA%\dnf-classic\runtime\tls`。升级时先关闭服务端，备份 MySQL 和本机 runtime，再按版本要求更新。
 
 ## 换电脑开发
 
@@ -176,7 +178,7 @@ Windows 上的 NPC 对话使用 MSungPRC-Xbold。首次准备时执行 `python t
 
 游戏按原物理键位操作，Option 对应 Alt。Command 组合键先交给窗口和编辑框处理。触控板按点累计滚动距离。640×480 的画布在 2 倍 Retina 屏上默认显示为 1280×960 物理像素。前台客户端从登录、注册、选频道、选角、建角到城镇和副本统一使用当前的垂直同步设置。首次登录前使用默认值，连接后载入账号设置。关闭垂直同步时，Metal 在支持的设备上直接绘制到 IOSurface 共享纹理，由 Core Animation 呈现，日志显示 `present=IOSurface`。开启垂直同步、单独预览 UI 或窗口失焦时使用常规 Metal 交换链。
 
-构建后可用以下命令验证离屏渲染、隐藏窗口及自动选用 Metal 的行为。隐藏窗口只加载指定 UI。由于 wgpu 跳过被遮挡的 macOS 窗口，测试用独立的 `CAMetalLayer` 按隐藏窗口实际像素尺寸逐帧提交，比较读回的逻辑画布。入口页面、教学副本和 40 怪四属性实时战斗的独立测试及性能记录见 [macOS 的 Metal 验证](Render.md#macos-的-metal-验证)。
+构建后可用以下命令验证离屏渲染、隐藏窗口及显式启用 Metal 的行为。隐藏窗口只加载指定 UI。由于 wgpu 跳过被遮挡的 macOS 窗口，测试用独立的 `CAMetalLayer` 按隐藏窗口实际像素尺寸逐帧提交，比较读回的逻辑画布。入口页面、教学副本和 40 怪四属性实时战斗的独立测试及性能记录见 [macOS 的 Metal 验证](Render.md#macos-的-metal-验证)。
 
 ```sh
 DNF_TEST_GPU=1 DNF_RENDERER=metal PYTHONPATH=tests .venv/bin/python -m unittest -v test_gpu_renderer.GpuRenderer.test_shader_and_effects test_gpu_renderer.GpuRenderer.test_window
@@ -184,9 +186,14 @@ DNF_TEST_GPU=1 DNF_RENDERER=metal PYTHONPATH=tests .venv/bin/python -m unittest 
 
 ## 窗口渲染
 
-Windows 实时窗口默认先用 CPU。软件合成持续超出帧预算时，后台依次尝试 DirectX 12、原生 DirectX 11、Vulkan。首次遇到一类重载时，后台用实际绘制指令比较合成耗时，显卡有优势才接管窗口。负载持续下降或硬件提交持续更慢时切回 CPU。同一窗口会保留已初始化的设备和计时结果，后续遇到相近负载时直接复用。Apple 平台默认尝试 Metal，Android 和 Linux 默认尝试 Vulkan。移动端应用入口、系统集成及真机验收另计。日志中的 `renderer=` 和 `adapter=` 记录实际后端和硬件设备。选择依据和性能对照见 [Render.md](Render.md)。
+实时窗口默认全程使用软件绘制。启动时加 `--gpu` 可以为本次运行启用 GPU，直接执行 `dnf-client.exe --gpu` 也有效。切换绘制方式需要重新启动客户端。日志中的 `renderer=` 和 `adapter=` 记录实际后端和硬件设备。
 
-环境变量 `DNF_RENDERER` 默认是 `auto`，初始化失败或设备丢失时可回到软件画布。`software` 固定软件绘制，`gpu` 从启动时按平台顺序选择硬件，全部不可用时报错。`dx12`、`dx11`、`vulkan` 或 `metal` 只尝试指定接口，失败即报错。软件绘制诊断 `DNF_DISABLE_DRAW_CACHE`、`DNF_VERIFY_DRAW_CACHE`、`DNF_VERIFY_PRESENT_DAMAGE` 和 `DNF_DRAW_PROFILE` 在自动模式下选择软件后端。离屏导出沿用软件画布。
+```powershell
+python -X utf8 tools/start_dnf.py --restart-server --console
+python -X utf8 tools/start_dnf.py --restart-server --console --gpu
+```
+
+Windows 使用 `--gpu` 时在启动阶段依次尝试 DirectX 12、原生 DirectX 11、Vulkan。Apple 平台选择 Metal，Android 和 Linux 选择 Vulkan。调试时可同时设置 `DNF_RENDERER` 为 `dx12`、`dx11`、`vulkan` 或 `metal`，仅尝试指定接口。环境变量单独使用不会让普通客户端开启 GPU。硬件初始化失败或运行时设备丢失会报告错误。离屏导出沿用软件画布。性能对照见 [Render.md](Render.md)。
 
 两种后端共用 Canvas 裁剪、图层顺序、遮挡判断和变化区域。CPU 负责指令整理和纹理解码，GPU 按变化块合成像素并呈现到窗口。可见纹理按需上传，扩容时在显存内复制旧纹理，可回收空间足够或达到设备上限时重新整理。系统内存告警释放可重建的缓存。帧计时中的提交耗时包含队列提交与等待，不能直接解释成显卡执行耗时。指定 `DNF_FRAME_PROFILE_PNG` 时在计时结束后读回逻辑画布。
 
@@ -281,7 +288,7 @@ Windows 上的“DNF：服务端”和“DNF：客户端 + 服务端”在构建
 - `crates/pvf`：容器原格式读写、编码识别、文本词法识别、二进制 ANI 和 UI 记录解析库。
 - `crates/npk`：NPK 目录与按需正文读取、IMG 帧解析和原始像素解压。
 - `crates/client` 提供跨平台 UI 窗口、GPU 和软件画布、字体缓存、控件状态及离屏导出。
-- `crates/protocol`、`crates/server`：角色线协议、认证、SQLite 角色数据及角色会话。
+- `crates/protocol`、`crates/server`：角色线协议、认证、MySQL 角色数据及角色会话。
 - `crates/tools`：`pvf-tool`、`npk-tool` 命令行程序。
 - `tools/version_manifest.py`：创建或核对版本快照，`--check` 不更新基准。
 - `tests`：独立 Python 读取器、测试归档生成器和自动化测试。

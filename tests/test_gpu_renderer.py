@@ -1,6 +1,5 @@
 """显式执行实际硬件测试。运行前先构建 dnf-client，设置 DNF_TEST_GPU=1。"""
 import json
-from itertools import groupby
 import os
 import re
 from pathlib import Path
@@ -14,16 +13,16 @@ from test_ui_runtime import CLIENT, ROOT, png
 
 @unittest.skipUnless(sys.platform == "win32", "只验证 Windows 默认策略")
 class WindowsRenderer(unittest.TestCase):
-    """轻载时默认从软件开始，重载后才允许接管。"""
+    """普通启动固定使用软件绘制。"""
 
     def test_default_software(self):
-        """无环境配置和显式 auto 都应直接提交软件帧。"""
+        """未传 --gpu 时，遗留的环境变量也不能激活硬件。"""
         env = os.environ.copy()
         for key in ("DNF_RENDERER", "DNF_DISABLE_DRAW_CACHE", "DNF_VERIFY_DRAW_CACHE",
                     "DNF_VERIFY_PRESENT_DAMAGE", "DNF_DRAW_PROFILE", "DNF_FRAME_PROFILE_PNG"):
             env.pop(key, None)
         with tempfile.TemporaryDirectory() as folder:
-            for mode in (None, "auto"):
+            for mode in (None, "auto", "dx12"):
                 with self.subTest(mode=mode):
                     if mode:
                         env["DNF_RENDERER"] = mode
@@ -79,9 +78,9 @@ class GpuRenderer(unittest.TestCase):
         self.assertIn(f"{len(names)} passed", output)
         self.assertIn("backend: " + self.backend.capitalize(), output)
 
-    @unittest.skipUnless(sys.platform == "win32", "Windows 自动选择与原生 DX11")
+    @unittest.skipUnless(sys.platform == "win32", "Windows 固定绘制后端")
     def test_windows_battle(self):
-        """对照诺斯玛尔首房命中，检查硬件降级、真实后缓冲与重载切换后恢复的像素。"""
+        """核对诺斯玛尔首房和黑暗玄廊，确保负载变化时每一帧都使用指定的后端。"""
         build = subprocess.check_output(
             ["cargo", "test", "--locked", "-p", "dnf-client", "--lib",
              "--no-run", "--message-format=json"], cwd=ROOT, timeout=1200)
@@ -95,13 +94,8 @@ class GpuRenderer(unittest.TestCase):
                            DNF_FRAME_PROFILE=str(path), DNF_FRAME_PROFILE_FRAMES=str(count),
                            DNF_FRAME_PROFILE_PNG=str(path.with_suffix(".png")))
                 for key in ("DNF_TEST_GPU", "DNF_DRAW_PROFILE", "DNF_VERIFY_DRAW_CACHE",
-                            "DNF_VERIFY_PRESENT_DAMAGE", "DNF_VERIFY_DX11_PRESENT",
-                            "DNF_TEST_AUTO_BACKEND", "DNF_VERIFY_GPU_PROBE"):
+                            "DNF_VERIFY_PRESENT_DAMAGE", "DNF_VERIFY_DX11_PRESENT"):
                     env.pop(key, None)
-                if case.startswith("adaptive"):
-                    env["DNF_VERIFY_GPU_PROBE"] = "1"
-                if case == "adaptive_vignette":
-                    env["DNF_TEST_AUTO_BACKEND"] = self.backend
                 if mode == "dx11":
                     env["DNF_VERIFY_DX11_PRESENT"] = "1"
                 result = subprocess.run([exe, "render_workload", "--ignored", "--nocapture"],
@@ -113,9 +107,11 @@ class GpuRenderer(unittest.TestCase):
                 self.assertNotIn("the underlying handle is not available", log)
                 frames = json.loads(path.read_bytes())["frames"]
                 self.assertTrue(frames)
-                if not case.startswith("adaptive"):
+                if not case.startswith("alternating"):
                     self.assertEqual(len(frames), count)
-                    self.assertTrue(all(("gpu" in f) == (mode != "software") for f in frames))
+                self.assertEqual(log.count("renderer="), 1, log)
+                hardware = mode not in ("software", "auto")
+                self.assertTrue(all(("gpu" in f) == hardware for f in frames), log)
                 return path.with_suffix(".png").read_bytes(), frames, log
 
             expected, _, _ = run("thief", "software", 23)
@@ -124,27 +120,31 @@ class GpuRenderer(unittest.TestCase):
             forced, _, log = run("thief", "gpu", 23)
             self.assertTrue(forced == expected, log)
             self.assertRegex(log.lower(), r"renderer=(dx12|dx11|vulkan) ")
-            still, _, _ = run("thief", "software", 1)
-            for case in ("adaptive", "adaptive_vignette"):
-                with self.subTest(case=case):
-                    restored, frames, log = run(case, "auto", 80000)
-                    self.assertEqual(log.count("adaptive=init "), 1, log)
-                    self.assertEqual(log.count("adaptive=measured "), 1, log)
-                    self.assertEqual(log.count("adaptive=verified"), 1, log)
-                    self.assertNotIn("硬件离屏合成失败", log)
-                    self.assertGreaterEqual(frames[-1]["elapsed_wall_ns"], 8_000_000_000)
-                    # 设备速度因机器而异，允许两轮都留在软件，或复用已预热的设备。
-                    runs = [gpu for gpu, _ in groupby("gpu" in f for f in frames)]
-                    self.assertIn(runs, ([False], [False, True, False],
-                                         [False, True, False, True, False]), log)
-                    self.assertEqual(log.count("adaptive=parked "), runs.count(True), log)
-                    if runs.count(True) < 2:
-                        self.assertIn("adaptive=software_cached ", log)
-                    for previous, current in zip(frames, frames[1:]):
-                        if ("gpu" in previous) != ("gpu" in current):
-                            self.assertEqual(current["draw_cache"][1], 640 * 480)
-                            self.assertEqual(current["present_damage"], [1, 640 * 480])
-                    self.assertTrue(restored == still, "切回软件时未完整重绘")
+            still, _, _ = run("expeller", "software", 1)
+            for mode in ("auto", self.backend):
+                with self.subTest(mode=mode):
+                    final, frames, log = run("alternating_expeller", mode, 80000)
+                    self.assertGreaterEqual(frames[-1]["elapsed_wall_ns"], 8_000_000_000, log)
+                    self.assertTrue(final == still, "黑暗玄廊静止末帧与软件对照不一致")
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows 启动器")
+    def test_launcher(self):
+        """用独立启动副本验证默认与 --gpu 两种窗口命令。"""
+        env = self.env.copy()
+        env.pop("DNF_RENDERER", None)
+        for options in ([], ["--gpu"]):
+            with self.subTest(options=options):
+                result = subprocess.run(
+                    [sys.executable, "-X", "utf8", "tools/start_dnf.py", "--client-only",
+                     *options, "--window-smoke", "--", "--ui", "ui/simpleid/simpleidmylimitpopup.ui"],
+                    cwd=ROOT, env=env, capture_output=True, timeout=60)
+                log = result.stderr.decode("utf8", errors="replace")
+                self.assertEqual(result.returncode, 0, log)
+                self.assertEqual(log.count("renderer="), 1, log)
+                if options:
+                    self.assertRegex(log.lower(), r"renderer=(dx12|dx11|vulkan) ")
+                else:
+                    self.assertIn("renderer=software", log)
 
     def test_window(self):
         """隐藏窗口实际提交连续帧，最后一帧从显存读回并核对全部逻辑像素。"""
@@ -163,12 +163,13 @@ class GpuRenderer(unittest.TestCase):
                            DNF_FRAME_PROFILE_FRAMES="5", DNF_FRAME_PROFILE_PNG=str(path))
                 if sync:
                     env["DNF_VK_SYNC"] = "1"
-                result = subprocess.run([str(CLIENT), "--window-smoke", "--ui",
+                expected = "software" if mode == "auto" else mode
+                options = [] if expected == "software" else ["--gpu"]
+                result = subprocess.run([str(CLIENT), *options, "--window-smoke", "--ui",
                                          "ui/simpleid/simpleidmylimitpopup.ui"],
                                         cwd=ROOT, env=env, capture_output=True, timeout=60)
                 log = result.stderr.decode("utf-8", errors="replace")
                 self.assertEqual(result.returncode, 0, log)
-                expected = "metal" if mode == "auto" else mode
                 self.assertIn("renderer=" + expected, log.lower(), log)
                 if sys.platform == "darwin":
                     geometry = re.search(r"macOS canvas=(\d+)x(\d+) surface=(\d+)x(\d+) scale=([\d.]+)", log)
@@ -189,7 +190,7 @@ class GpuRenderer(unittest.TestCase):
                 self.assertEqual(report["elapsed_wall_ns"], frames[-1]["elapsed_wall_ns"])
                 self.assertTrue(all(a["elapsed_wall_ns"] < b["elapsed_wall_ns"]
                                     for a, b in zip(frames, frames[1:])))
-                if mode != "software":
+                if expected != "software":
                     self.assertEqual([f["gpu"]["overlap"] for f in frames],
                                      [False, True, True, True, False]
                                      if parallel and not sync else [False] * 5)

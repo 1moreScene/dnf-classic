@@ -2,7 +2,7 @@
 use crate::{Frame, Session, Shared, Store, Stored, avatar, wire};
 use anyhow::{Context, Result, ensure};
 use dnf_pvf::equipment::{EXPERT, LETHE, MONARCH};
-use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use crate::db::{Connection, OptionalExtension, Transaction, params};
 use std::collections::BTreeMap;
 
 /// 技能等级的实际花费独立保存，洗点时连同技能槽备份，避免按新价格计算退款。
@@ -51,7 +51,7 @@ pub(super) fn deadlines(db: &Connection, id: i64) -> Result<BTreeMap<u8, i64>> {
         WHERE character_id=?1 AND service_id IN (22,27,33) AND expires_at>unixepoch()",
         )?
         .query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))?
-        .collect::<rusqlite::Result<_>>()?)
+        .collect::<crate::db::Result<_>>()?)
 }
 
 /// 430AD5 对应 PREMIUM 子类型二，零秒关闭对应服务。
@@ -94,6 +94,11 @@ fn snapshot(tx: &Transaction, id: i64) -> Result<bool> {
     Ok(true)
 }
 
+/// 选角和返还后记录是否还有未放回的装备。
+pub(super) fn has_returns(db:&Connection,id:i64)->Result<bool>{
+    db.prepare_cached("SELECT 1 FROM character_pending_returns WHERE character_id=?1 LIMIT 1")?.exists([id])
+}
+
 /// 195 固定账号各角色当前加点，移除备份，不撤销尚有效的达人之契约。
 pub(super) fn confirm(tx: &Transaction, id: i64) -> Result<Option<Frame>> {
     if tx.execute(
@@ -104,6 +109,7 @@ pub(super) fn confirm(tx: &Transaction, id: i64) -> Result<Option<Frame>> {
     {
         return Ok(None);
     }
+    tx.premium_changed(id, LETHE, 0);
     tx.execute("DELETE FROM character_lethe WHERE character_id IN
         (SELECT character_id FROM characters WHERE account_id=(SELECT account_id FROM characters WHERE character_id=?1))",[id])?;
     Ok(Some(notice(LETHE, 0)))
@@ -118,25 +124,29 @@ impl Store {
         (kind, seconds): (u8, u32),
         count: u32,
     ) -> Result<(Frame, bool)> {
-        let now = avatar::now()?;
         let account: i64 = tx.query_row(
             "SELECT account_id FROM characters WHERE character_id=?1",
             [id],
             |r| r.get(0),
         )?;
-        let old: i64 = tx
-            .query_row(
-                "SELECT expires_at FROM account_premiums WHERE account_id=?1 AND service_id=?2",
-                params![account, kind],
-                |r| r.get(0),
-            )
-            .optional()?
-            .unwrap_or(0);
+        // 首次开通也按账号和服务号串行。先插入或锁住主键，避免并发读取空行后争用间隙锁。
+        tx.execute(
+            "INSERT INTO account_premiums VALUES(?1,?2,0) ON CONFLICT(account_id,service_id)
+            DO UPDATE SET expires_at=expires_at",
+            params![account, kind],
+        )?;
+        // 开包和提取附件可能早已建立快照，须取前一笔续期实际提交的截止时间。
+        let old: i64 = tx.query_row_for_update(
+            "SELECT expires_at FROM account_premiums WHERE account_id=?1 AND service_id=?2",
+            params![account, kind],
+            |r| r.get(0),
+        )?;
+        let now = avatar::now()?;
         if old != 0 && old <= now {
             let others = tx
                 .prepare("SELECT character_id,level FROM characters WHERE account_id=?1")?
                 .query_map([account], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, u8>(1)?)))?
-                .collect::<rusqlite::Result<Vec<_>>>()?;
+                .collect::<crate::db::Result<Vec<_>>>()?;
             for (other, level) in others {
                 if other == id {
                     continue;
@@ -160,11 +170,14 @@ impl Store {
             duration > 0 && end - now <= i64::from(i32::MAX),
             "invalid contract term"
         );
-        tx.execute(
-            "INSERT INTO account_premiums VALUES(?1,?2,?3) ON CONFLICT(account_id,service_id)
-            DO UPDATE SET expires_at=excluded.expires_at",
-            params![account, kind, end],
-        )?;
+        ensure!(
+            tx.execute(
+                "UPDATE account_premiums SET expires_at=?3 WHERE account_id=?1 AND service_id=?2",
+                params![account, kind, end],
+            )? == 1,
+            "契约续期失败"
+        );
+        tx.premium_changed(id, kind, end);
         let saved = kind == LETHE && snapshot(tx, id)?;
         Ok((notice(kind, (end - now) as u32), saved))
     }
@@ -211,7 +224,7 @@ impl Store {
             let costs=tx.prepare("SELECT skill_id,min(skill_level)-1,sum(sp_cost) FROM character_premium_skills
                 JOIN character_skills USING(character_id,skill_id) WHERE character_id=?1 AND required_level>?2
                 AND skill_level<=level GROUP BY skill_id")?.query_map(params![id,level],
-                |r|Ok((r.get::<_,u8>(0)?,r.get::<_,u8>(1)?,r.get::<_,u16>(2)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
+                |r|Ok((r.get::<_,u8>(0)?,r.get::<_,u8>(1)?,r.get::<_,u16>(2)?)))?.collect::<crate::db::Result<Vec<_>>>()?;
             for (skill, keep, cost) in costs {
                 if keep == 0 {
                     tx.execute(
@@ -255,7 +268,7 @@ impl Store {
             .exists([id])?
         {
             let slots=tx.prepare("SELECT slot,item_id FROM character_items WHERE character_id=?1 AND space=3 AND slot BETWEEN 0 AND 18")?
-                .query_map([id],|r|Ok((r.get::<_,u8>(0)?,r.get::<_,u32>(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
+                .query_map([id],|r|Ok((r.get::<_,u8>(0)?,r.get::<_,u32>(1)?)))?.collect::<crate::db::Result<Vec<_>>>()?;
             for (slot, item) in slots {
                 if self.equipment.get(item)?.minimum_level.unwrap_or_default() <= u32::from(level) {
                     continue;
@@ -275,7 +288,7 @@ impl Store {
         let mut items = BTreeMap::<u8, Vec<wire::inventory::Item>>::new();
         let pending = tx.prepare("SELECT rowid,item_id,acquired_at,expires_at FROM character_pending_returns WHERE character_id=?1 ORDER BY rowid")?
             .query_map([id], |r| Ok((r.get::<_,i64>(0)?,r.get::<_,u32>(1)?,r.get(2)?,r.get(3)?)))?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
+            .collect::<crate::db::Result<Vec<_>>>()?;
         let now = avatar::now()?;
         // 装扮与普通装备分别寻找空位。待返还期间沿用实例原期限，锁和孔位随同一行转移。
         for (key, item, start, end) in pending {
@@ -283,15 +296,17 @@ impl Store {
             let space = dest.space;
             let end = self.grant_deadline(item, start, end)?;
             if end == 0 || end > now {
-                let Some(slot)=tx.query_row("WITH RECURSIVE slots(n) AS (VALUES(?2) UNION ALL SELECT n+1 FROM slots WHERE n+1<?3)
+                let Some(slot)=tx.query_row("WITH RECURSIVE slots(n) AS (SELECT CAST(?2 AS SIGNED) UNION ALL SELECT n+1 FROM slots WHERE n+1<?3)
                     SELECT n FROM slots WHERE n NOT IN (SELECT slot FROM character_items WHERE character_id=?1 AND space=?4)
                     ORDER BY n LIMIT 1",params![id,dest.slots.start,dest.slots.end,space],|r|r.get::<_,u16>(0)).optional()? else {continue};
-                let mut returned=tx.query_row("INSERT INTO character_items(character_id,space,slot,item_id,additional,attribute,durability,
+                tx.execute("INSERT INTO character_items(character_id,space,slot,item_id,additional,attribute,durability,
                     sealed,enchant,enhance_type,enhance_value,avatar_sockets,look,acquired_at,expires_at)
                     SELECT character_id,?3,?2,item_id,additional,attribute,durability,sealed,enchant,enhance_type,enhance_value,
-                    avatar_sockets,look,acquired_at,expires_at FROM character_pending_returns WHERE rowid=?1
-                    RETURNING space,slot,item_id,additional,attribute,durability,sealed,enchant,enhance_type,enhance_value,avatar_sockets",
-                    params![key,slot,space],crate::player_store::inventory_item)?;
+                    avatar_sockets,look,acquired_at,expires_at FROM character_pending_returns WHERE rowid=?1",
+                    params![key,slot,space])?;
+                let mut returned=tx.query_row("SELECT space,slot,item_id,additional,attribute,durability,sealed,enchant,enhance_type,enhance_value,avatar_sockets
+                    FROM character_items WHERE character_id=?1 AND slot=?2 AND space=?3",
+                    params![id,slot,space],crate::player_store::inventory_item)?;
                 tx.execute("INSERT INTO character_item_locks SELECT character_id,?3,?2,unlock_at FROM character_pending_returns
                     WHERE rowid=?1 AND (unlock_at=0 OR unlock_at>unixepoch())",params![key,slot,space])?;
                 if space == 1 {
@@ -328,7 +343,16 @@ impl Session {
         }
         let mut row = self.selected.clone().context("missing character")?;
         let tx = store.database.unchecked_transaction()?;
-        if !active(&tx, id, LETHE)? {
+        // 固定券和洗点都先锁定账号契约再操作角色备份。等候前一笔结算时不使用旧快照。
+        let end: Option<i64> = tx
+            .query_row_for_update(
+                "SELECT expires_at FROM account_premiums WHERE
+                 account_id=(SELECT account_id FROM characters WHERE character_id=?1) AND service_id=?2",
+                params![id, LETHE],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if end.unwrap_or(0) <= avatar::now()? {
             return Ok(vec![0, 3]);
         }
         snapshot(&tx, id)?;
@@ -347,7 +371,7 @@ impl Session {
         Ok(vec![1])
     }
 
-    /// 每秒比对账号截止时间，跨角色续期也能同步。技能先恢复后退款，再刷新槽位、穿戴和属性。
+    /// 检查本地期限与已提交的契约版本。只有续期、到期或待返还装备获得空位才读库。
     pub(super) fn sync_premiums(&mut self, shared: &Shared) -> Result<()> {
         let Some(row) = &self.selected else {
             return Ok(());
@@ -357,17 +381,19 @@ impl Session {
             return Ok(());
         }
         self.next_premium_sync = now + 1;
-        let mut store = shared
-            .store
-            .lock()
-            .map_err(|_| anyhow::anyhow!("store poisoned"))?;
+        let mut store = shared.actor_store(self.channel,self.actor_id)?;
         let id = row.id;
+        let version=store.database.premium_version();
+        let external=store.database.external_version()?;
+        let due=self.premium_deadlines.values().any(|&end|end<=now);
+        let retry=self.pending_returns && (self.retry_returns || self.premium_external!=external);
+        if !due && !retry && self.premium_version==version && self.premium_external==external{
+            return Ok(());
+        }
+        self.premium_version=version;
+        self.premium_external=external;
         let current = deadlines(&store.database, id)?;
-        let pending = store
-            .database
-            .prepare_cached("SELECT 1 FROM character_pending_returns WHERE character_id=?1")?
-            .exists([id])?;
-        if current == self.premium_deadlines && !pending {
+        if current == self.premium_deadlines && !retry {
             return Ok(());
         }
         store.parties.sync_progress(self);
@@ -385,7 +411,9 @@ impl Session {
                 frames.push(notice(kind, seconds as u32));
             }
         }
+        let remains=has_returns(&tx,id)?;
         tx.commit()?;
+        self.pending_returns=remains;
         self.premium_deadlines = current;
         if frames
             .iter()
@@ -401,6 +429,7 @@ impl Session {
                 self.loading_data.as_ref().context("missing character")?,
             );
         }
+        self.retry_returns=false;
         self.sync_item_locks(&store, &mut frames, false)?;
         if let Some(q) = &self.outbox {
             for frame in frames {

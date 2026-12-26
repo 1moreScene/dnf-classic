@@ -4,7 +4,7 @@ use anyhow::{Context, Result, ensure};
 use dnf_game::inventory::{booster_info, convert::avatar_disjoint_booster, destination};
 use dnf_protocol::{Frame, avatar::disjoint_avatar_cell, inventory::Item};
 use rand::Rng;
-use rusqlite::params;
+use crate::db::params;
 use std::collections::BTreeMap;
 
 impl Session {

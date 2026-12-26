@@ -256,7 +256,7 @@ impl RewardRules {
                     valid.0.push((id, w));
                 }
             }
-            self.world_rows.insert(level, valid);
+            self.world_rows.insert(level, Arc::new(valid));
         }
         let row = &self.world_rows[&level];
         let total = row.total();
@@ -370,7 +370,7 @@ fn ground_amplification() -> Result<()> {
         &Default::default(),
     )?;
     let mut rules = RewardRules::load(&pvf)?;
-    let db = rusqlite::Connection::open_in_memory()?;
+    let db = crate::db::Connection::open_in_memory()?;
     db.execute_batch("CREATE TABLE characters(character_id INTEGER PRIMARY KEY); INSERT INTO characters VALUES(1);")?;
     crate::player_store::schema(&db)?;
     assert!(rules.available(&pvf, 27106)?);

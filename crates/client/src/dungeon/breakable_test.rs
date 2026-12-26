@@ -1114,6 +1114,61 @@ fn load_object_room(
     scene.bind_map_contents(active)
 }
 
+/// 4609 的两只眼睛在状态 9 保留 Die.ani 本色，单色重画独立消退，频道 38 注销主体。
+#[test]
+fn floating_castle_eye_pixels() -> Result<()> {
+    use dnf_protocol::{dungeon::MapCreateInfo, party::Party, peer::{ObjectMessage, SetStatePacket}};
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    let (mut scene, mut active) = setup(&mut assets, 0)?;
+    let maps = MapCatalog::load(&assets.pvf)?;
+    let mut font = Font::new(assets.font()?)?;
+    let host = active.actor_id.wrapping_add(1);
+    let party = Party { id: 1, title: 0, capacity: 4, leader: 0,
+        members: [Some(host), Some(active.actor_id), None, None] };
+    for row in [8, 9] {
+        let index = maps.maps[&4609].map.dungeon.placement(row).unwrap().index;
+        scene.entry.loading_room()?.start.info = MapInfo::Create(MapCreateInfo {
+            map_index: 4609, items: vec![], hell_enabled: 0,
+            monsters: vec![MapMonster {
+                prefix: 0, list_index: row, monster_unique_id: 10000, monster_index: index.try_into()?,
+                monster_level: 27, monster_type: 3, is_box_monster: 0, box_index: 0,
+            }],
+        });
+        load_object_room(&mut scene, &active, &mut assets, &maps, 4609)?;
+        scene.combat = combat::RoomCombat::load(&mut assets, &maps, scene.entry.loading_room()?, false, 0)?;
+        let b = &mut scene.combat.battle;
+        b.install_control(active.actor_id, Some(party), 0);
+        let [owner, uid] = b.monsters[0].identity();
+        assert!(b.receive_object(host, ObjectMessage::State(SetStatePacket {
+            network_id: owner, object_id: uid, state: 5, arguments: vec![2],
+        }), &scene.world.collision_map)?);
+        for now in [0, 500, 1000] {
+            scene.combat.battle.update(&mut active.player, &scene.world.collision_map, now, &[])?;
+            let m = &scene.combat.battle.monsters[0];
+            let layer = m.body_layer();
+            assert!(m.layers()[layer].ends_with("/die.ani"));
+            let [x, y, _] = m.position();
+            scene.world.follow_world([x, y]);
+            let mut view = scene.scene(&mut assets, &mut font, &active)?;
+            let c = view.find(&format!("mob-{owner}-{uid}-{layer}"))?;
+            let mut with = Canvas::new(640, 480)?;
+            let mut base = Canvas::new(640, 480)?;
+            let mut hidden = Canvas::new(640, 480)?;
+            view.render(&mut assets, &mut font, &mut with)?;
+            view.states[c.index()].animation_overlay = None;
+            view.render(&mut assets, &mut font, &mut base)?;
+            view.set_alpha(c, 0)?;
+            view.render(&mut assets, &mut font, &mut hidden)?;
+            assert_eq!(with.pixels != base.pixels, now < 1000, "{index} {now}");
+            assert!(base.pixels != hidden.pixels, "{index} {now}");
+        }
+        scene.combat.battle.monsters[0].confirm_death()?;
+        assert!(!scene.combat.battle.monsters[0].visible());
+    }
+    Ok(())
+}
+
 /// 白色废墟的冰面无 [trap] 与耐久，按原 MAP 行和当前帧命中，恢复后同一角色可再次触发。
 #[test]
 fn breakable_ice_field() -> Result<()> {

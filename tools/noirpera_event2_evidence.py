@@ -13,6 +13,8 @@ from reference_pvf import Archive
 from audit_death_actions import registry
 
 SOURCE=Path.home() / 'Downloads' / '源码' / 'Citris60-Server-src-20261206.zip'
+if not SOURCE.is_file():
+    SOURCE=SOURCE.parent.parent / SOURCE.name
 EXE_SHA='93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a'
 TEXT_SUFFIXES={'.cs','.csproj','.etc','.tbl','.ini','.config','.json','.xml','.md','.py','.ps1','.cmd','.c','.cpp','.h','.example'}
 PATTERNS={'event_monster2':r'event[ _]?monster[ _]?2','monster_61459':r'(?<!\d)61459(?!\d)|200万大奖',
@@ -74,7 +76,10 @@ def candidate_checks():
 
 def collect():
     """组合独立来源审计和原字段静态引用，保持未证实的自动生成条件为空。"""
-    ranges=json.loads((ROOT/'artifacts/noirpera/native/event2-ranges.json').read_text())
+    # 原始函数范围固定于本版本，直接从 EXE 重算摘要，不依赖未入库的反汇编缓存。
+    ranges={start:dict(start=start,end=end) for start,end in (
+        ('008ab5c0','008addfe'), ('008af910','008af992'), ('008aead0','008aeb01'),
+        ('0049c840','0049d23b'), ('008b4570','008b4ff7'))}
     raw,_,_,offset=load_pe(ROOT/'raw-exe/DNF.exe')
     original_ranges={name:dict(start=value['start'],end=value['end'],sha256=hashlib.sha256(raw[offset(int(value['start'],16)):offset(int(value['end'],16))]).hexdigest()) for name,value in ranges.items()}
     pvf=Archive.open(ROOT/'dnf-client/Script.pvf');dgn=registry(pvf,'dungeon')[1502];mob=registry(pvf,'monster')[61459]

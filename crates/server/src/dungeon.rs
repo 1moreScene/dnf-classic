@@ -3,6 +3,7 @@ mod maze;
 mod tickets;
 mod play;
 mod rewards;
+pub(crate) use rewards::RewardRules;
 use crate::{Session, Store};
 use anyhow::{Context, Result, ensure};
 use dnf_game::combat::named_monster;
@@ -54,7 +55,7 @@ impl Store {
         for actor in seats.into_iter().flatten() {
             let id = self.parties.participant(actor)?.0.id;
             for &quest in &world.hell_quest {
-                if quest <= 0 || !completed.exists(rusqlite::params![id, u16::try_from(quest)?])? {
+                if quest <= 0 || !completed.exists(crate::db::params![id, u16::try_from(quest)?])? {
                     return Ok(false);
                 }
             }
@@ -115,7 +116,7 @@ impl Session {
     pub(super) fn room_ready(&self, store: &Store) -> bool {
         let entry = match store.parties.run(self.actor_id) {
             Some(crate::party::Run::Dungeon { entry, .. }) => entry.as_ref(),
-            Some(crate::party::Run::Selecting(_)) => return false,
+            Some(crate::party::Run::Selecting(_) | crate::party::Run::Busy) => return false,
             None => {
                 let Some(instance) = &self.dungeon else {
                     return false;
@@ -210,7 +211,7 @@ impl Session {
         }
         let changed=store.database.execute(
             "UPDATE character_items SET durability=durability-1 WHERE character_id=?1 AND space=3 AND slot=?2 AND item_id=?3 AND durability=?4 AND durability>0",
-            rusqlite::params![row.id,slot,item.id,item.durability])?;
+            crate::db::params![row.id,slot,item.id,item.durability])?;
         if changed != 1 {
             return Ok(false);
         }
@@ -274,6 +275,7 @@ impl Session {
             // 战斗需要角色快照和队列，教学结束前不发布街道位置。
             self.outbox.get_or_insert_default();
             store.parties.enter(self, area, true, None)?;
+            store.world.register(self)?;
             entry
         } else {
             let selection = if let Some(p) = party {
@@ -300,7 +302,7 @@ impl Session {
                 if dungeon==i32::from(request.dungeon_index) && (key == -1 ||
                     store.database.prepare_cached("SELECT 1 FROM character_quests WHERE character_id=?1 AND quest_id=?2
                         UNION ALL SELECT 1 FROM character_completed_quests WHERE character_id=?1 AND quest_id=?2")?
-                        .exists(rusqlite::params![row.id,key])?){
+                        .exists(crate::db::params![row.id,key])?){
                     visible=true;
                     break;
                 }
@@ -310,7 +312,7 @@ impl Session {
             }
             if request.dungeon_difficulty > dnf_protocol::dungeon::MAX_DIFFICULTY || request.dungeon_difficulty > store.database.query_row(
                 "SELECT coalesce(max(difficulty),0) FROM dungeon_permissions JOIN characters USING(character_id)
-                 WHERE account_id=?1 AND dungeon_id=?2",rusqlite::params![self.account,request.dungeon_index], |r|r.get::<_,u8>(0))? {
+                 WHERE account_id=?1 AND dungeon_id=?2",crate::db::params![self.account,request.dungeon_index], |r|r.get::<_,u8>(0))? {
                 return Ok(reject(8));
             }
             if request.mode > 1 {
@@ -344,7 +346,7 @@ impl Session {
             return Ok(reject(0x13));
         };
         if store.maps.is_none() {
-            store.maps = Some(MapCatalog::load(&store.archive)?);
+            store.maps = Some(std::sync::Arc::new(MapCatalog::load(&store.archive)?));
         }
         let maps = store.maps.as_ref().context("missing map catalog")?;
         // 本地服务在脚本允许的候选中等概率选择。未取得原始服务端的随机分布。
@@ -408,6 +410,7 @@ impl Session {
             .choose(&mut random)
             .context("missing initial MAP")?;
         let mut combat = Combat::default();
+        combat.rules=Some(store.reward_rules.clone());
         if let Some(world) = &hell_world && !store.hell_eligible(world, seats)? {
             return Ok(reject(0x15));
         }
@@ -500,7 +503,17 @@ impl Session {
                 });
                 return Ok(reject(0x16));
             }
+            // 单人进图会清空城镇坐标。最后的门点和门票、疲劳必须在同一连接上共同提交。
+            if party.is_none() && self.area_dirty {
+                store.save_area(
+                    self.selected.as_ref().context("missing solo character")?.id,
+                    self.area.as_ref().context("missing solo gate")?,
+                )?;
+            }
             tx.commit()?;
+            if party.is_none() {
+                self.area_dirty = false;
+            }
             for (actor, member, data, frame) in tickets {
                 if party.is_some() {
                     store
@@ -518,7 +531,6 @@ impl Session {
         }
         // 全部验证通过后才注销街道可见性，拒绝不会把玩家移出城镇。
         if let Some(party) = party {
-            let seats=party.members;
             store.parties.load(party, entry, combat, &notifications)?;
             if let Some((value, percent)) = progress {
                 store.parties.hell_progress.insert(party.id, value);
@@ -530,13 +542,9 @@ impl Session {
                     ),
                 );
             }
-            for actor in seats.into_iter().flatten(){store.close_shop(actor);}
             return Ok(SelectDungeonReply::Accepted);
         }
-        // 先通知异区申请者，再撤销街道视野。频道名册和跨区域队列必须保留到返回选角。
-        store.close_shop(self.actor_id);
-        store.parties.leave_town(self.actor_id, &store.town, false);
-        store.town.leave(self.actor_id, None);
+        self.flush_area(store)?;
         self.area = None;
         self.selecting_dungeon = None;
         self.pending_entry = None;
@@ -573,7 +581,7 @@ impl Session {
 
 /// 材料消耗与附魔共用同一组带旧编号和旧数量的条件写入；任一槽冲突由外层回滚。
 pub(super) fn consume_stacks(
-    tx: &rusqlite::Transaction<'_>,
+    tx: &crate::db::Transaction<'_>,
     id: i64,
     data: &PlayerData,
     rows: &[dnf_protocol::inventory::Material],
@@ -581,9 +589,9 @@ pub(super) fn consume_stacks(
     for item in rows {
         let old = data.inventory.spaces[&0][&item.slot].additional;
         let changed = if old == item.amount {
-            tx.execute("DELETE FROM character_items WHERE character_id=?1 AND space=0 AND slot=?2 AND item_id=?3 AND additional=?4 AND (expires_at=0 OR expires_at>unixepoch())",rusqlite::params![id,item.slot,item.id,old])?
+            tx.execute("DELETE FROM character_items WHERE character_id=?1 AND space=0 AND slot=?2 AND item_id=?3 AND additional=?4 AND (expires_at=0 OR expires_at>unixepoch())",crate::db::params![id,item.slot,item.id,old])?
         } else {
-            tx.execute("UPDATE character_items SET additional=additional-?5 WHERE character_id=?1 AND space=0 AND slot=?2 AND item_id=?3 AND additional=?4 AND (expires_at=0 OR expires_at>unixepoch())",rusqlite::params![id,item.slot,item.id,old,item.amount])?
+            tx.execute("UPDATE character_items SET additional=additional-?5 WHERE character_id=?1 AND space=0 AND slot=?2 AND item_id=?3 AND additional=?4 AND (expires_at=0 OR expires_at>unixepoch())",crate::db::params![id,item.slot,item.id,old,item.amount])?
         };
         if changed != 1 {
             return Ok(false);

@@ -2,12 +2,14 @@
 use super::*;
 use crate::passive_object::ObjectDefinition;
 use dnf_protocol::peer::{SetStatePacket, StationaryObjectPacket, passive_network};
+mod legion;
 mod visual;
 mod wake;
-pub(super) use wake::expeller_start;
+pub(super) use wake::{expeller_start,Wake};
 use wake::Start;
 
 pub(super) struct Parameters {
+    pub(super) slide: Option<AttackInfo>,
     start: Start,
     armor_break: bool,
     visual: visual::Resources,
@@ -19,18 +21,17 @@ pub(super) struct Parameters {
 
 #[derive(Default)]
 pub(super) struct Knight {
+    pub(super) slide_target: Option<[u16; 2]>,
+    formation_clock: Option<i32>,
+    pub(super) formation_position: Option<[i32; 2]>,
     visual: visual::Instance,
     pub(super) messages: Vec<dnf_protocol::peer::MonsterMessagePacket>,
     ice_target: Option<[u16; 2]>,
     damage_window: i32,
     damage_total: i32,
     stomp_ready: i32,
-    aura: BTreeMap<[u16; 2], crate::character::flame_aura::CNFlameDamageFromFlameAura>,
-    aura_scan: i32,
     pub awake: bool,
     started: bool,
-    wake_playing: bool,
-    wake_at: Option<i32>,
     called: bool,
     legs_broken: bool,
     phase: i8,
@@ -53,7 +54,7 @@ pub(super) struct Knight {
 
 impl Parameters {
     /// 80BCE0、810080、812610 等读取 MOB 的原整数槽；对象加载复用同一工厂。
-    pub(super) fn load(pvf: &Archive, mob: &Doc, id: u16) -> Result<Option<Box<Self>>> {
+    pub(super) fn load(pvf: &Archive, mob: &Doc, id: u16, path: &str, level: i32) -> Result<Option<Box<Self>>> {
         let expeller = expeller_start(id);
         let len = match id {
             _ if expeller.is_some() => 0,
@@ -95,6 +96,11 @@ impl Parameters {
             None
         };
         Ok(Some(Box::new(Self {
+            // 80D84B 通过 537A00 固定取附加攻击槽 0，与普通攻击槽分开。
+            slide: if id == 704 {
+                let file = mob.resource(path, "[etc attack info]", 0)?.context("missing Legion sliding attack")?;
+                Some(AttackInfo::from_monster_script(&pvf.read(&file)?, level)?)
+            } else { None },
             start: expeller.unwrap_or(if id == 711 { Start::Idle } else { Start::Guard }),
             // 81177F 默认开，813DAD、810534、8103F6、810288 和 80D546 分别关闭。
             armor_break: native_rtti::expeller(id) || id == 701,
@@ -110,9 +116,7 @@ impl Parameters {
 impl Monster {
     /// 7A70A0 只控制抓取，不能用它阻断普通命中和受击反馈。
     pub(super) fn knight_grabbable(&self) -> bool {
-        self.knight
-            .as_ref()
-            .is_none_or(|k| k.awake && k.cast.is_none())
+        self.wake.is_none() && self.knight.as_ref().is_none_or(|k| k.cast.is_none())
     }
 
     /// 80B950 在状态 17 的主体结束之前拒绝普通 AI 改态，受击、运动校正仍照常消费。
@@ -186,9 +190,7 @@ impl Monster {
 
     /// 80B950 在未唤醒和防御状态拒绝普通受击动作，生命和反馈仍由公共命中回调处理。
     pub(super) fn knight_reaction_blocked(&self, attack: &AttackInfo) -> bool {
-        self.knight
-            .as_ref()
-            .is_some_and(|k| !k.awake || k.mode == Some(17))
+        self.soldier_sleeping() || self.knight.as_ref().is_some_and(|k| k.mode == Some(17))
             || self.knight_absorbs(attack)
     }
 
@@ -281,6 +283,10 @@ impl Monster {
     /// 80FA2E 和 80F130 共用 +3048，坐标取对象的 Z 加 65；侍剑骑兵受击不卸 EQU。
     pub(super) fn soldier_hit(&mut self, player: &mut PlayerCharacter, stuck: bool, now: i32) {
         self.trigger_soldier(now);
+        if let Some(p)=&self.data.statue {
+            let [x,y,z]=self.position();
+            player.particles.emit_at_position(&p.broken,[x-20,y,z+20],self.right,now);
+        }
         if self.info.monster_index == 705 && !stuck {
             self.emit_soldier_parts(player, now);
         }
@@ -309,6 +315,9 @@ impl Monster {
         } else {
             None
         };
+        if (self.info.monster_index, slot) == (704, Some(0)) {
+            self.native.sounds.push("LEGION_SHOUT");
+        }
         let kind = match (self.info.monster_index, slot) {
             (711, Some(3)) => Some((1, "HAMMER_KING_01")),
             (50068, Some(2)) => Some((5, "LIGHT_GUARD_SHINE")),
@@ -316,9 +325,7 @@ impl Monster {
         };
         if let Some((layer, sound)) = kind {
             let delay = self.data.knight.as_ref().unwrap().ints[6];
-            let speed = self
-                .modified("[attack speed]", self.data.attack_speed)
-                .max(1);
+            let speed = self.attack_rate();
             let k = self.knight.as_mut().unwrap();
             k.cast = Some((
                 now.wrapping_add((delay as f64 * 1000. / speed as f64) as i32),
@@ -818,7 +825,10 @@ impl Monster {
         }
         self.knight_phase(player, party.controller, now)?;
         self.advance_knight_visual(player, now)?;
-        self.advance_knight_motion(map, dt, party.controller)?;
+        // 522D60 先积分上一帧的轴。接收端只推进 04 已安装的轴，防御后退由下方独立处理。
+        if (self.legion_sliding() || matches!(self.state, State::Attack(_))) && !self.knight_defending() {
+            self.fly(map, dt)?;
+        }
         if self.knight.as_ref().unwrap().mode == Some(17) {
             if self.animation.finished {
                 self.knight.as_mut().unwrap().mode = None;
@@ -1071,11 +1081,18 @@ impl Battle {
         {
             return Ok(false);
         }
+        if p.command==0x14 || matches!(p.command,0x0f|0x12) && p.arguments.is_empty(){
+            return self.dragon_message(p,player,others,now);
+        }
+        if p.command==2 {return self.receive_golem_buff(p,now);}
         if p.command == 0x10 {
             return self.receive_hunter_jump(sender,p,now);
         }
         if p.command == 0x0e && p.arguments.is_empty() {
             return Ok(self.receive_soldier_call(sender, p.object, now));
+        }
+        if p.command == 0x0e && p.arguments.len() == 1 {
+            return self.receive_lord_copy(p, now);
         }
         if p.command==0x0e {return self.apply_ador_message(sender,p,player,now);}
         let Some(m) = self.monsters.iter_mut().find(|m| {
@@ -1183,7 +1200,7 @@ impl Battle {
         let local = self.local_actor();
         for m in &mut self.monsters {
             m.act_effects.advance(now)?;
-            if m.act_effects.ice.is_none() && m.act_effects.curse.is_none() && m.data.knight.as_ref().and_then(|p| p.flame.as_ref()).is_none() { continue; }
+            if m.act_effects.ice.is_none() && m.act_effects.curse.is_none() && m.act_effects.flame.is_none() && m.data.knight.as_ref().and_then(|p| p.flame.as_ref()).is_none() { continue; }
             let identity = m.identity();
             let position = m.position();
             let team = m.team();
@@ -1215,13 +1232,23 @@ impl Battle {
             if let Some(aura) = &mut m.act_effects.ice {
                 aura.advance(&actors, position, identity, enemy, player, now, &mut ice_hits, source)?;
             }
-            let Some(definition) = m.data.knight.as_ref().and_then(|p| p.flame.clone()) else {
+            if m.hp <= 0 || m.acknowledged {
+                m.act_effects.flame = None;
                 continue;
-            };
-            let k = m.knight.as_mut().unwrap();
-            if !k.awake || k.stage == 0 || m.hp <= 0 || m.acknowledged {
-                k.aura.clear();
-                continue;
+            }
+            if let Some(definition) = m.data.knight.as_ref().and_then(|p| p.flame.clone()) {
+                if !m.knight.as_ref().is_some_and(|k| k.awake && k.stage != 0) {
+                    m.act_effects.flame = None;
+                    continue;
+                }
+                m.act_effects.flame.get_or_insert_with(|| act_effects::Flame::new(definition, now));
+            }
+            let Some(k) = m.act_effects.flame.as_mut() else { continue; };
+            let definition = &k.definition;
+            // 83C8CC 传入 1，5E732B 每帧把来源位置交给同一个粒子发射器。
+            if m.sorceress.is_some() {
+                let emitter = k.emitter.get_or_insert_with(|| player.particles.emitter(now));
+                player.particles.emit_following(&definition.graphic, emitter, position, now, None)?;
             }
             if now.wrapping_sub(k.aura_scan) >= 0 {
                 k.aura_scan = now.wrapping_add(500);
@@ -1237,7 +1264,7 @@ impl Battle {
                         && object_in_range(position, *pos, definition.radius)
                     {
                         k.aura.entry(*id).or_insert_with(|| {
-                            CNFlameDamageFromFlameAura::new(&definition, &mut player.particles, now)
+                            CNFlameDamageFromFlameAura::new(definition, &mut player.particles, now)
                         });
                     }
                 }
@@ -1246,9 +1273,9 @@ impl Battle {
                 let Some((_, pos, height, _, _)) = actors.iter().find(|a| a.0 == *id) else {
                     continue;
                 };
-                if contact.advance(&definition, *pos, &mut player.particles, now)? && controller {
+                if contact.advance(definition, *pos, &mut player.particles, now)? && controller {
                     player.runtime.resources.play("SIZZLE_HIT");
-                    k.contacts.push(dnf_protocol::peer::StatusObjectPacket {
+                    m.act_effects.contacts.push(dnf_protocol::peer::StatusObjectPacket {
                         owner: Some(identity),
                         identity: [0; 2],
                         target: *id,
@@ -1368,6 +1395,11 @@ impl Battle {
         let m = self.monsters.iter().find(|m| {
             Some(m.identity()) == p.owner && m.master() == Some(sender) && !m.acknowledged
         })?;
+        if let Some(flame) = &m.act_effects.flame
+            && m.sorceress.is_some() && m.hp > 0 && p.index == 42004
+            && !p.keep_damage_reaction && p.parameter == flame.definition.damage {
+            return Some(m.attack_values());
+        }
         let k = m.knight.as_ref()?;
         let valid = match m.info.monster_index {
             711 => p.index == 30312 && p.parameter == 0,

@@ -211,10 +211,18 @@ impl Monster {
 
     /// 85852B 清空当前攻击的元素集合，再写入所选属性。共享模板与其他实例不变。
     pub(super) fn enchanted_attack(&self, attack: &AttackInfo) -> Option<AttackInfo> {
-        let element = self.vilmark.as_ref()?.element?;
+        let element = self.vilmark.as_ref().and_then(|v| v.element);
+        if element.is_none() && (!attack.weapon_damage_apply || self.attack_motion.enchantments.is_empty()) {
+            return None;
+        }
         let mut current = attack.clone();
-        current.elemental_properties.clear();
-        current.elemental_properties.insert(element);
+        for e in &self.attack_motion.enchantments {
+            e.install(&mut current, self.attack_motion.started);
+        }
+        if let Some(element) = element {
+            current.elemental_properties.clear();
+            current.elemental_properties.insert(element);
+        }
         Some(current)
     }
 

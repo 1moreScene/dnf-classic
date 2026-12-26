@@ -21,6 +21,16 @@ impl Monster {
         self.removed_equipment.extend(slots);
         self.refresh_instance_clip();
     }
+    /// 5B78C0 仅染色仍在穿戴的武器层，附加寿命独立于已安装的攻击资料。
+    pub fn weapon_overlay(&self, index: usize) -> Option<(i16, [u8; 4])> {
+        let slots = self.equipment_motion.as_ref().map_or_else(
+            || self.attack_body().equipment_slots.as_slice(), |m| m.slots.as_slice());
+        if slots.get(index) != Some(&Some(9)) || !self.layer_enabled(index) {
+            return None;
+        }
+        self.enchantments.iter().rev().find_map(|e| e.color(self.last.unwrap_or(self.created)))
+    }
+
     /// 身体没有装备槽，不能随着帽子、护腕或鞋被卸下而隐藏。
     pub fn layer_enabled(&self, index: usize) -> bool {
         self.equipment_motion.as_ref().map_or_else(

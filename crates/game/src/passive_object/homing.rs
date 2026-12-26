@@ -208,7 +208,7 @@ impl PassiveObject {
     }
 
     /// AD7AA0 同时写入主体和已挂接的动画，不修改共享的 ANI 帧。
-    fn rotate_motion(&mut self, rotation: Option<f32>) {
+    pub(super) fn rotate_motion(&mut self, rotation: Option<f32>) {
         if let Some(value) = rotation {
             if let Some(clock) = &mut self.animation {
                 clock.rotation = value;

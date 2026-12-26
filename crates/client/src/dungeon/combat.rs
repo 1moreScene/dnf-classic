@@ -327,6 +327,24 @@ impl RoomCombat {
         }
         ground
     }
+    /// 7FBC30 和 7FAF3D 挂在目标角色的前层，跟随目标当前投影和绘制顺序。
+    pub(super) fn draw_dogri(&self,scene:&mut Scene,assets:&mut Assets,world:&MapScene,actor:&ActiveCharacter)->Result<()> {
+        let runtime=&actor.player.runtime;
+        let Some(target)=runtime.network_identity else{return Ok(())};
+        for m in &self.battle.monsters {
+            let [owner,uid]=m.identity();
+            for (n,(key,path,clock,[dx,dy],blue)) in m.dogri_layers().enumerate() {
+                if key!=target {continue}
+                let [x,y,z]=runtime.position();
+                let id=scene.add_control(Control::new(format!("mob-dogri-{owner}-{uid}-{n}"),
+                    world.screen_position([x+dx,y+dy,z],Layer::Normal),Parameters::Animation{path:path.to_owned()})?,assets)?;
+                scene.sync_game_animation(id,clock,runtime.resources.facing==dnf_game::character::movement::MovementDirection::Left,1.)?;
+                if blue {scene.states[id.index()].animation_color=Some([0,0,255,255]);}
+            }
+        }
+        Ok(())
+    }
+
     /// 复用游戏帧时钟，主体、装备和投掷对象都由同一张地图投影。
     pub(super) fn draw(
         &self,
@@ -338,8 +356,8 @@ impl RoomCombat {
         local_team: u16,
     ) -> Result<()> {
         // 独立动画不属于穿戴层，不能重复参与主体叠画。
-        let draw = |scene: &mut Scene, assets: &mut Assets, name: String, path: &str, pos,
-                    right: bool, clock: &dnf_game::animation::CNRDAnimation, alpha: u8| -> Result<()> {
+        let draw_scaled = |scene: &mut Scene, assets: &mut Assets, name: String, path: &str, pos,
+                    right: bool, clock: &dnf_game::animation::CNRDAnimation, alpha: u8, scale:f32| -> Result<()> {
             let screen = world.screen_position(pos, Layer::Normal);
             let id = scene.add_control(
                 Control::new(name, screen, Parameters::Animation { path: path.to_owned() })?,
@@ -348,7 +366,11 @@ impl RoomCombat {
             scene.set_alpha(id, alpha)?;
             scene.states[id.index()].animation_color = self.battle.monsters.get(index)
                 .and_then(|m| m.attached_color(clock));
-            scene.sync_game_animation(id, clock, !right, 1.)
+            scene.sync_game_animation(id, clock, !right, scale)
+        };
+        let draw = |scene: &mut Scene, assets: &mut Assets, name: String, path: &str, pos,
+                    right: bool, clock: &dnf_game::animation::CNRDAnimation, alpha: u8| {
+            draw_scaled(scene,assets,name,path,pos,right,clock,alpha,1.)
         };
         if let Some(m) = self.battle.monsters.get(index) {
             if m.visible() {
@@ -369,7 +391,8 @@ impl RoomCombat {
                             path.clone()
                         } else {
                             // 4DBD90 在装配时只复制双方共有的帧延迟。
-                            assets.varied_animation(path, m.layer_variation(n).unwrap_or_default(), &layers[body])?
+                            let timing = if std::ptr::eq(m.layer_animation(n), &m.animation) { &layers[body] } else { path };
+                            assets.varied_animation(path, m.layer_variation(n).unwrap_or_default(), timing)?
                         };
                         let id = scene.add_control(
                             Control::new(format!("{name}-{n}"), screen, Parameters::Animation { path })?,
@@ -380,13 +403,16 @@ impl RoomCombat {
                         state.animation_color = tint.or_else(|| color.map(|v| v.0));
                         if n == body {
                             if tint.is_none() {
-                                state.animation_overlay = body_tint.map(|rgba| (2, rgba));
+                                state.animation_overlay = m.eye_death_overlay().or_else(|| body_tint.map(|rgba| (2, rgba)));
                             }
                             scene.sync_game_animation(id, &m.animation, !m.right, scale)?;
                         } else {
                             // AD8030 短附层的空帧只跳过本层，卸装的部件也不能在叠画中重新出现。
                             state.visible = m.layer_enabled(n);
-                            scene.sync_game_layer(id, &m.animation, !m.right, scale)?;
+                            if tint.is_none() {
+                                state.animation_overlay = m.weapon_overlay(n);
+                            }
+                            scene.sync_game_layer(id, m.layer_animation(n), !m.right, scale)?;
                         }
                     }
                     Ok(first)
@@ -512,13 +538,12 @@ impl RoomCombat {
                         &format!("mob-{}-{}",m.identity()[0],m.identity()[1]),scene,assets,
                         world.screen_position(m.position(),Layer::Normal),m.hit_height(),width)?;
                 }
-                // 505739 在怪物的前景层绘制之后调用 +574，随主体一起退出场景。
-                if let Some(balloon)=self.monster_balloons.get(&m.identity()) {
-                    let [x,y]=world.screen_position(m.position(),Layer::Normal);
-                    balloon.draw_object(scene,assets,font,m.identity(),[x,y-m.hit_height()])?;
+                // 公共头顶排版让气泡避开实际绘制的姓名和所有属性行。
+                let position = world.screen_position(m.position(), Layer::Normal);
+                let top = self.overhead_names.draw(scene, assets, font, m, position, local_team)?;
+                if let Some(balloon) = self.monster_balloons.get(&m.identity()) {
+                    balloon.draw_object(scene, assets, font, m.identity(), [position[0], top])?;
                 }
-                self.overhead_names.draw(scene, assets, font, m,
-                    world.screen_position(m.position(), Layer::Normal), local_team)?;
             }
             return Ok(());
         }
@@ -528,9 +553,10 @@ impl RoomCombat {
                 if !o.dead
                     && let Some(clock) = &o.animation
                 {
+                    // 69B240 的四层倍率与角色物件共用显示接口，碰撞框已在实例安装时缩放。
                     for back in [true,false] {
                         if !back {
-                            draw(
+                            draw_scaled(
                                 scene, assets,
                                 format!(
                                     "mob-{}-{}-object-{}",
@@ -542,11 +568,11 @@ impl RoomCombat {
                                 o.position(),
                                 o.motion.right,
                                 clock,
-                                o.motion.opacity())?;
+                                o.motion.opacity(), o.body_scale())?;
                         }
                         for (j, sub) in o.object_layers().iter().enumerate() {
                             if (sub.layer < 0) != back {continue;}
-                            draw(
+                            draw_scaled(
                                 scene, assets,
                                 format!(
                                     "mob-{}-{}-object-{}-layer-{j}",
@@ -558,8 +584,15 @@ impl RoomCombat {
                                 o.position(),
                                 o.motion.right,
                                 &sub.clock,
-                                o.motion.opacity())?;
+                                o.motion.opacity(), sub.scale * o.layer_scale(sub.layer))?;
                         }
+                    }
+                    // 6BE4F0 的前景覆盖只复用同一帧，不能复制攻击物件。
+                    if let Some(color)=o.native_overlay(){
+                        let id=scene.add_control(Control::new(format!("mob-overlay-{}-{}-{}",m.identity()[0],m.identity()[1],o.id),
+                            world.screen_position(o.position(),Layer::Normal),Parameters::Animation{path:o.animation_path().to_owned()})?,assets)?;
+                        scene.sync_game_animation(id,clock,!o.motion.right,o.body_scale())?;
+                        scene.states[id.index()].animation_color=Some(color);
                     }
                     for (j, ([dx, dz], tile)) in o.laser_segments().enumerate() {
                         let [x, y, z] = o.position();
@@ -1010,6 +1043,11 @@ impl DungeonScene {
             let index = first.info.monster_index;
             let count = added.iter().filter(|m| m.info.monster_index == index).count();
             eprintln!("probe_spawn={index},{count},{now}");
+        }
+        for m in &mut c.battle.monsters {
+            if let Some((text, duration)) = m.take_lord_balloon() {
+                c.monster_balloons.entry(m.identity()).or_default().show_for(text, duration);
+            }
         }
         c.battle.resolve_zealots(&assets.pvf, self.world.collision_map(), player, now)?;
         c.battle.create_apc_objects(&assets.pvf,self.world.collision_map(),player,&targets,now)?;

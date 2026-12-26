@@ -173,6 +173,16 @@ def launch_copy(executable: Path, role: str):
         directory.rmdir()
 
 
+def client_options(args: argparse.Namespace) -> list[str]:
+    """单独启动客户端和联动启动时使用相同的窗口参数。"""
+    options = []
+    if args.gpu:
+        options.append("--gpu")
+    if args.window_smoke:
+        options.append("--window-smoke")
+    return options
+
+
 def launch(args: argparse.Namespace) -> int:
     """核对所选模式的构建产物，所有客户端入口共用独立运行副本。"""
     suffix = ".exe" if os.name == "nt" else ""
@@ -191,8 +201,7 @@ def launch(args: argparse.Namespace) -> int:
         if values[:1] == ["--"]:
             values = values[1:]
         command = [str(executable), *(values or ["--characters"])]
-        if args.window_smoke:
-            command.append("--window-smoke")
+        command.extend(client_options(args))
         process = None
         try:
             process = subprocess.Popen(command, cwd=ROOT)
@@ -204,6 +213,12 @@ def launch(args: argparse.Namespace) -> int:
 
 def launch_pair(args: argparse.Namespace, server: Path, client: Path) -> int:
     """先准备运行副本，重启检查仍以工作区的原构建路径为准。"""
+    if not args.database and (ROOT / "runtime/mysql/admin.json").is_file():
+        # 只拉起已有的项目实例。确认角色库可用后再关闭正在运行的频道。
+        python = ROOT / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+        subprocess.run([str(python) if python.is_file() else sys.executable,
+                        "-X", "utf8", str(ROOT / "tools/mysql_local.py"), "check"],
+                       cwd=ROOT, check=True, timeout=45)
     with launch_copy(server, "server") as executable:
         return run_server(args, executable, server, client)
 
@@ -267,8 +282,7 @@ def run_server(args: argparse.Namespace, executable: Path, server: Path, client:
         if server_process.poll() is not None:
             raise RuntimeError("Server exited after listening")
         command = [str(client), "--characters", "--server", endpoint]
-        if args.window_smoke:
-            command.append("--window-smoke")
+        command.extend(client_options(args))
         client_process = subprocess.Popen(command, cwd=ROOT, stdin=subprocess.DEVNULL if args.console else None)
         print(json.dumps(dict(server_pid=server_process.pid, client_pid=client_process.pid,
                               server_executable=str(executable), client_executable=str(client))), flush=True)
@@ -304,9 +318,12 @@ def main() -> int:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--server-only", "-ServerOnly", action="store_true")
     mode.add_argument("--client-only", action="store_true")
+    parser.add_argument("--gpu", action="store_true", help="本次客户端固定使用 GPU 绘制，默认全程软件绘制")
     parser.add_argument("--window-smoke", "-WindowSmoke", action="store_true")
     parser.add_argument("client_arguments", nargs=argparse.REMAINDER)
     args = parser.parse_args()
+    if args.server_only and args.gpu:
+        parser.error("--gpu requires a client")
     if args.client_only and (args.restart_server or args.listen or args.database or args.console or args.dev_seed_items):
         parser.error("--client-only cannot manage a server; pass client options after --")
     if args.client_arguments and not args.client_only:

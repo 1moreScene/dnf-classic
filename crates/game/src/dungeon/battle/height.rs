@@ -26,6 +26,8 @@ const MANIFESTS: &[&str] = &[
     "dungeon-special-rooms-resources.json",
     "dungeon-vehicle-resources.json",
     "dungeon-noirpera-apc-resources.json",
+    // 共用怪物物件包会排除已经由这一份清单提供的图集。
+    "dungeon-screaming-cave-resources.json",
 ];
 
 pub(super) struct Body {

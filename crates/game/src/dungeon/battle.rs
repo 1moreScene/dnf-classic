@@ -56,6 +56,15 @@ mod height;
 mod knights;
 mod vilmark;
 mod magma;
+mod doll_master;
+mod evil_eye;
+mod sorceress;
+use crate::character::equipment_attack::CNEnchantWeapon;
+mod golem;
+mod sius;
+mod sky_dragon;
+mod lord_of_light;
+mod character_statue;
 mod underfoot;
 mod native_appendages;
 mod fire_aura;
@@ -177,6 +186,7 @@ struct Motion {
     layer_priorities: Vec<i32>,
     equipment_slots: Vec<Option<usize>>,
     body_clip: Arc<AnimationClip>,
+    independent_layers: Vec<(usize, Arc<AnimationClip>)>,
     equipment_boxes: Vec<(usize, Vec<Vec<[i32;6]>>)>,
     command_only:bool,
     queries_passive: bool,
@@ -384,9 +394,15 @@ struct Template {
     get_up: Option<get_up::Definition>,
     jump_motion: Option<Box<Motion>>,
     native_appendages: Option<Box<native_appendages::Parameters>>,
+    sorceress: Option<sorceress::Parameters>,
     vilmark: Option<Arc<vilmark::Parameters>>,
     knight: Option<Box<knights::Parameters>>,
     magma: Option<Arc<magma::Parameters>>,
+    statue: Option<Box<character_statue::Parameters>>,
+    lord: Option<Arc<lord_of_light::Parameters>>,
+    dragon: Option<Arc<sky_dragon::Parameters>>,
+    golem: Option<Arc<golem::Parameters>>,
+    doll_master: Option<Arc<doll_master::Parameters>>,
     horse: Option<Arc<underfoot::Horse>>,
     heal: Option<Box<underfoot::Heal>>,
     entrance_pair: Option<Vec<i32>>,
@@ -478,9 +494,17 @@ pub struct Monster {
     removed_equipment: std::collections::BTreeSet<usize>,
     temporary_equipment: crate::character::temporary_equipment::TemporaryEquipment,
     equipment_motion: Option<instance_motion::EquipmentMotion>,
+    enchantments: Vec<CNEnchantWeapon>,
+    sorceress: Option<Box<sorceress::Instance>>,
     vilmark: Option<Box<vilmark::Instance>>,
     knight: Option<Box<knights::Knight>>,
     magma: magma::Instance,
+    installed_attack: Option<usize>,
+    wake:Option<knights::Wake>,
+    lord: Option<Box<lord_of_light::Instance>>,
+    dragon: Option<Box<sky_dragon::Instance>>,
+    golem: Option<Box<golem::Instance>>,
+    doll_master: Option<Box<doll_master::Instance>>,
     rider: Option<Box<underfoot::Rider>>,
     pub recovery: Vec<crate::character::recovery::RecoveryVisual>,
     reinforcement: Option<Box<underfoot::Reinforcement>>,
@@ -606,6 +630,7 @@ pub struct Battle {
     /// 同类附加保留原来源和生效时数值，直到离开范围或对象被移除。
     aura_changes: crate::character::equipment_effects::AuraChanges,
     doll_aura_groups: crate::character::equipment_effects::SourceAuraGroups,
+    cage_origins: Vec<sky_dragon::CageOrigin>,
     summon_basis: i32,
     boss_room: bool,
     room_seed: u32,
@@ -708,6 +733,15 @@ enum Origin<'a> {
 }
 
 impl Template {
+    /// 附加滑行动作没有普通攻击下标，发送端和受击端读取同一个附加攻击槽。
+    fn extra_contact(&self, state: State) -> Option<&AttackInfo> {
+        match state {
+            State::Custom(0) => self.golem.as_ref()?.dash.as_ref(),
+            State::Custom(6) => self.knight.as_ref()?.slide.as_ref(),
+            _ => None,
+        }
+    }
+
     /// 7C8932 的 CNAIMonster 走 DF48A4 +674。5118E3、5118EF 对两轴都取 MOB +390。
     fn drop_offset(mob: &Doc, index: u16) -> Result<i32> {
         if come_in::ai_monster(index)
@@ -732,6 +766,7 @@ impl Template {
         let context = match &origin {
             Origin::Placement(d, ..) | Origin::Map(d, _) | Origin::Summon(_, d) => d,
         };
+        let basis = context.basis;
         let mut params = context.base_parameters(tables, &mob, level)?;
         // 926BE0 读取原始能力表和恢复端点，后续召唤成长只改变最终上限。
         let hp_regeneration = mp::Parameters::hp_regeneration(&mob, params[5], level.into())?;
@@ -768,6 +803,8 @@ impl Template {
         };
         // CNTauArmy 83DCC8..83DDB8 以首列百分比缩放主体和装配的 EQU，零值走默认分支。
         let motion_scale = match info.monster_index {
+            // 80809F、808105 分别通过 470DA0、45E4C0 缩放普拉塔尼主体和灯光装备。
+            3001 => 1.5,
             // 844D04..844D3E 用第十三号参数同步缩放机械牛、斧和灯光。
             17 => mob.field("[int data]")?.integer(13)? as f32 * 0.01,
             11 | 16 => match mob.last("[int data]").map(|r| r.integer(0)).transpose()?.unwrap_or(0) {
@@ -904,6 +941,7 @@ impl Template {
             let mut layers = vec![(0, source.clone(), None, None)];
             let body_clip=Arc::new(clip.clone());
             let mut equipment_boxes=Vec::new();
+            let mut independent_layers=Vec::new();
             for (&slot, (owner, variation, parts)) in &equipment {
                 for part in parts {
                     if let Some(name) = part.motions.get(tag).and_then(|v| v.get(index))
@@ -920,7 +958,7 @@ impl Template {
             layers.sort_by_key(|v| v.0);
             // 50A193、50A1F4 只以主体和武器扩展索敌范围。4BDEA0 判交时再依次查询所有附层。
             if matches!(tag, "[attack motion]" | "[etc motion]") {
-                for (_, path, _, slot) in &layers {
+                for (n, (_, path, _, slot)) in layers.iter().enumerate() {
                     let Some(slot) = slot else { continue };
                     let layer = Animation::parse_for_playback(&pvf.read(path)?).with_context(|| path.clone())?;
                     let mut layer = AnimationClip::from_animation(&layer)?;
@@ -930,6 +968,12 @@ impl Template {
                         && let Some(row) = kind.as_mut()
                     {
                         events::include_attack_boxes(&mut row.ranges, &layer);
+                    }
+                    // 8062AA 从装备部件读取自身帧。单帧主体的延迟覆盖整招，不能覆盖武器的首帧。
+                    if matches!(info.monster_index,76|78) && tag=="[attack motion]"
+                        && clip.frames.len()==1 && layer.frames.len()>1 {
+                        independent_layers.push((n,Arc::new(layer)));
+                        continue;
                     }
                     // 4DBD90 覆盖双方共有帧的时长。攻击框仍由同一个技能持有命中历史。
                     for (body, extra) in clip.frames.iter_mut().zip(layer.frames) {
@@ -943,7 +987,7 @@ impl Template {
             Ok(Some(Motion {
                 declaration: (tag.to_owned(), index),
                 layer_priorities,
-                equipment_slots, body_clip, equipment_boxes,
+                equipment_slots, body_clip, equipment_boxes, independent_layers,
                 command_only,
                 queries_passive,
                 creations,
@@ -1021,9 +1065,10 @@ impl Template {
         };
         if let Some(row) = mob.last("[attack motion]").or(attack_action) {
             for i in 0..row.values.len() {
-                let Some(motion) = motion("[attack motion]", i)? else {
+                let Some(mut motion) = motion("[attack motion]", i)? else {
                     continue;
                 };
+                attack_motion::attack_layers(pvf, &mob, &path, id, i, &mut motion)?;
                 let attack = mob
                     .resource(&path, "[attack info]", i)?
                     .filter(|s| s.ends_with(".atk"))
@@ -1108,6 +1153,18 @@ impl Template {
         let attack_motion = attack_motion::Parameters::load(info, &mob, pvf, &path, motion)?;
         // 514B66、50F845。只展开当前攻击实际引用的附加 ACT，按原下标去重，允许自环。
         let mut custom=BTreeMap::new();
+        // 80D818 用附加动作 5 进入状态 23。7FF639 的状态 20 仅在待机主体上挂闭眼层。
+        if native_rtti::vinoshu(id) || native_rtti::keraha(id) {
+            custom.insert(0, motion("[etc motion]", 1)?.context("missing sorceress cast")?);
+        } else if id == 704 {
+            custom.insert(6, motion("[etc motion]", 5)?.context("missing Legion slide")?);
+        } else if native_rtti::evil_eye(id) {
+            custom.insert(3, motion("[waiting motion]", 0)?.context("missing EvilEye body")?);
+        }
+        let lord = lord_of_light::Parameters::load(pvf,id,&mob,motion,&mut custom)?;
+        let dragon = sky_dragon::Parameters::load(pvf,id,basis,&mob,motion,&mut custom)?;
+        let golem = golem::Parameters::load(pvf,id,level.into(),&mob,&path,motion,&mut custom)?;
+        let doll_master = doll_master::Parameters::load(pvf, info, &mob, motion, &mut custom)?;
         let escape_time = if crime_buffalo::normal(id) {
             // 7DF4CB、7DF570、7DFF41 的状态 17…19 使用不同的 ETC 槽。
             for (state,slot) in [3,3,5].into_iter().enumerate() {
@@ -1185,8 +1242,9 @@ impl Template {
             azuriness: succubus::Parameters::load(pvf,id,&mob)?,
             resurrection_blast,
             get_up: get_up::definition(pvf, id, info.monster_type)?,
+            sorceress: sorceress::Parameters::load(pvf, &mob, id)?,
             vilmark: vilmark::Parameters::load(pvf, &mob, id)?,
-            knight: knights::Parameters::load(pvf, &mob, id)?,
+            knight: knights::Parameters::load(pvf, &mob, id, &path, level.into())?,
             entrance_pair: if native_rtti::dingo(id) || id == 50091 {
                 let values=mob.field("[int data]")?.values.iter().map(|s|s.parse()).collect::<std::result::Result<Vec<i32>,_>>()?;
                 ensure!(values.len()==if native_rtti::dingo(id){3}else{2},"invalid entrance monster parameters");
@@ -1195,6 +1253,11 @@ impl Template {
             heal: (id == 50096).then(||underfoot::Heal::load(pvf)).transpose()?,
             horse: underfoot::Horse::load(pvf,id,&mob,|path|load_motion("[move motion]",0,Some(path)))?,
             magma: magma::Parameters::load(pvf,id,&mob,motion)?,
+            statue:character_statue::Parameters::load(pvf,id,&mob)?,
+            lord,
+            dragon,
+            golem,
+            doll_master,
             vapor: vapor::Parameters::load(pvf,id,&mob,motion)?,
             darksteel: darksteel::Parameters::load(pvf,id,&mob,motion)?,
             overgrowth: overgrowth::Parameters::load(pvf,id,&mob,motion)?,
@@ -1243,7 +1306,8 @@ impl Template {
             movement_rate: rates.movement,
             attack_speed: rates.attack,
             sight: optional("[sight]")?,
-            floating_height: optional("[floating height]")?.unwrap_or_default(),
+            // 801EC9 在两种翼龙的 +194 更新中覆盖 +1F0，未改写物理 Z 坐标。
+            floating_height: if matches!(id,50|51) {50} else {optional("[floating height]")?.unwrap_or_default()},
             damage_window: optional("[set damage check]")?.unwrap_or_default(),
             attack_kinds: kinds.into_inner(),
             keep_distance: optional("[keep distance]")?.filter(|&v| v != -1),
@@ -1470,6 +1534,7 @@ impl Battle {
             apcs,
             monsters,
             monster_difficulty: room.monster_difficulty,
+            cage_origins: Vec::new(),
             summon_basis: room.monster_difficulty.basis,
             boss_room: room.monster_difficulty.boss_position == Some(room.start.position),
             room_seed: room.start.map_random_seed,
@@ -1593,6 +1658,9 @@ impl Battle {
         self.equipment_hits.clear();
         self.death_effects.clear();
         self.retire_summons(player, others);
+        if !self.summons.registered_lords {
+            self.register_lords(player, now)?;
+        }
         self.distribute(player, others, now);
         // B18A80 先执行 B48E50 的到期通知，再进入本帧对象更新；局部暂停不停止全局队列。
         self.dispatch_native_notifications(player,!others.is_empty(),now)?;
@@ -1623,7 +1691,7 @@ impl Battle {
         for i in 0..self.monsters.len() {
             let (before, rest) = self.monsters.split_at_mut(i);
             let (m, after) = rest.split_first_mut().unwrap();
-            if !m.active() {
+            if !m.active() && !m.lord_copy() {
                 m.animation.advance(now)?;
                 continue;
             }
@@ -1648,6 +1716,13 @@ impl Battle {
                 hits: &mut self.hits,
                 score: &mut self.score,
             };
+            if m.lord_copy() {
+                m.animation.advance(now)?;
+                if !m.objects.instances.is_empty() {
+                    m.advance_projectiles(player, &mut party, map, now)?;
+                }
+                continue;
+            }
             if controller {
                 m.take_control(now)?;
                 if m.control.pending_sweep {
@@ -1657,6 +1732,7 @@ impl Battle {
             }
             m.advance_healing(player,now)?;
             m.advance_equipment(now, controller)?;
+            if !m.changes.is_empty(){m.advance_attack_power(&mut player.particles,now)?;}
             m.advance_magma(player,controller,now)?;
             m.advance(player, map, &self.rules, now, &mut self.effects, &mut party, &mut self.apcs)?;
             m.hold_modifier(player);
@@ -1702,6 +1778,8 @@ impl Battle {
             let quake=m.reinforcement.as_mut().is_some_and(|r|std::mem::take(&mut r.quake));
             let projectiles = party.projectile_count;
             let call_soldiers = m.call_soldiers(controller);
+            let legion_order = m.legion_order(player, &party, &self.apcs);
+            let formation = controller && m.formation_due(now);
             for packet in party.monster_hit.take().into_iter().flatten() {
                 if self.monster_hit(player, self.roster.local, &packet, now)? && !others.is_empty() {
                     self.hits.push(packet);
@@ -1711,6 +1789,15 @@ impl Battle {
                 self.resolve_projectiles(i, projectiles, player, now, !others.is_empty())?;
             }
             if call_soldiers { self.wake_other_soldiers(i, now); }
+            if formation {
+                self.order_formation(i, map, now)?;
+            }
+            if let Some((target, x)) = legion_order {
+                self.order_legion(target, x, now)?;
+            }
+            if self.monsters[i].sorceress.is_some() {
+                self.resolve_sorceress(i, player, others, map, now)?;
+            }
             if quake {self.ground_attack(i,player,others,now)?;}
             self.resolve_native_monster_contacts(player,now,!others.is_empty())?;
             self.resolve_native_target_commands(player,map,now)?;
@@ -1723,6 +1810,7 @@ impl Battle {
         self.advance_doll_auras(player,others,map,now)?;
         self.advance_darksteel_weight(player,others,now)?;
         self.attack_grabbing_legs(player,!others.is_empty())?;
+        self.resolve_cages(player,others,map,now)?;
         player.objects.finish_area_hits();
         for a in &mut self.apcs {
             if a.player.runtime.controlling { a.player.objects.finish_area_hits(); }
@@ -1765,6 +1853,8 @@ impl Battle {
         self.advance_apcs(player,others,map,now,&mut deaths)?;
         self.resolve_apc_native_monster_contacts(player,others,now)?;
         self.dispatch_alerts(player, others, now)?;
+        self.finish_dragons(now)?;
+        self.finish_doll_masters(player,now)?;
         self.update_conditions(now);
         Ok(deaths)
     }
@@ -1843,9 +1933,17 @@ impl Monster {
             removed_equipment: Default::default(),
             temporary_equipment: Default::default(),
             equipment_motion: None,
+            enchantments: Vec::new(),
+            sorceress: data.sorceress.as_ref().map(|_| Box::default()),
             vilmark: data.vilmark.as_ref().map(|_| Box::default()),
             knight: None,
             magma: Default::default(),
+            installed_attack: None,
+            wake:None,
+            lord: data.lord.as_ref().map(|_|Box::default()),
+            dragon: data.dragon.as_ref().map(|_|Box::default()),
+            golem: data.golem.as_ref().map(|_|Box::default()),
+            doll_master: data.doll_master.as_ref().map(|_| Box::default()),
             reinforcement: data.entrance_pair.as_ref().map(|_|Box::new(underfoot::Reinforcement::new(now))),
             recovery: Vec::new(),
             rider: data.horse.as_ref().map(|_|Box::new(underfoot::Rider::new(now))),
@@ -1958,12 +2056,14 @@ impl Monster {
             monster.prepare_entrance(now)?;
         }
         monster.init_knight(now)?;
+        if monster.lord.is_some(){monster.lord_float(monster.data.floating_height)?;}
         monster.init_vilmark(now)?;
         monster.objects.install_native_monster(monster.identity(),monster.info.monster_index.into(),monster.info.monster_type,true);
         monster.init_native_appendages(now)?;
         monster.init_cosmofiend_feedback();
         monster.init_ador(now)?;
         // 7BF970→872C30 的父类反馈在两种派生构造均调用，控制副本也播放原出生声。
+        if monster.doll_master.is_some(){monster.native.sound_groups.push((0x4d5c,Some("DOLL_FLOAT_LOOP")));}
         if monster.data.succubus.is_some() {monster.native.sounds.push("SUCCUBUS_01");}
         if monster.hall().is_some() {
             // 87475C、8742C0 设置市政厅本体队伍，874488 在召唤时读取。
@@ -2061,11 +2161,24 @@ impl Monster {
     /// 7AB9E0 临时平移后调用 511230 再还原。只计算物品起点，怪物和门的坐标保持不变。
     pub fn drop_origin(&self) -> [i32; 3] {
         let [x, y, z] = self.position();
+        // CNEvilEye 的 +674（7FF330）仅对类型 3、8 沿当前朝向平移 X，再走同一个物品搜索。
+        if native_rtti::evil_eye(self.info.monster_index) && crate::combat::is_boss(self.info.monster_type) {
+            return [x.wrapping_add(if self.right { 115 } else { -115 }), y, z];
+        }
         let offset = self.data.drop_offset;
         [x.wrapping_add(offset), y.wrapping_add(offset), z]
     }
     /// 50F3A3、50F000 仅在原状态八内加减一次。抓咬、遁地和激光使用独立状态。
     fn attack_armor(&self) -> Option<i32> {
+        // 7F9F3F 与 7F9E53 在召唤动作进出时无条件调用 501FA0 和 502010。
+        if self.state==State::Custom(0) && self.doll_master.as_ref().is_some_and(|d|d.cast==0){
+            return Some(self.data.attack_armor.unwrap_or_default());
+        }
+        // 7FFD71…7FFD98 的四个普通攻击都执行 501FA0，MOB 未声明点数仍开霸体。
+        if native_rtti::evil_eye(self.info.monster_index) && matches!(self.state, State::Attack(_))
+            && self.attack_motion.extra.is_none() {
+            return Some(self.data.attack_armor.unwrap_or_default());
+        }
         let points = self.data.attack_armor?;
         (matches!(self.state, State::Attack(_))
             && self.hold_packet().is_none()
@@ -2086,6 +2199,7 @@ impl Monster {
             || (native_rtti::soul_eter(self.info.monster_index)
                 && matches!(self.state, State::Attack(i) if self.data.skills[i].index == 3))
             // 5B944C 在受控期间覆盖受击类型，5B96FB 解除。
+            || self.eye_armor()
             || self.vilmark_armor() || self.magma_armor() || self.cosmofiend_armor() || self.data.darksteel.is_some() || self.state == State::Held && self.suction.is_some()
             || self.animation.current_frame().and_then(|f| f.damage_type) == Some(1)
     }
@@ -2129,6 +2243,13 @@ impl Monster {
     /// 其他成员先击杀时也应进入倒地动作，本地已播放的动作保持原有进度。
     pub fn confirm_death(&mut self) -> Result<()> {
         self.die()?;
+        // 42D406 的 +64(0) 使观察端退出状态 9，先到的 38 同样不能被迟到的 05 重启。
+        if native_rtti::evil_eye(self.info.monster_index)
+            && let Some(d) = &mut self.death
+        {
+            d.eye = None;
+            d.finished = true;
+        }
         self.acknowledged = true;
         Ok(())
     }
@@ -2160,6 +2281,7 @@ impl Monster {
     }
     /// 50E979 驱动主体退出，不能等待倒地 ANI 的长停留帧。
     pub fn visible(&self) -> bool {
+        if self.dragon_hidden() || self.lord_copy_hidden(){return false;}
         if self.vilmark.as_ref().is_some_and(|v|v.alarm.is_some()){return false;}
         self.hp > 0
             || !self.death_ready()
@@ -2177,11 +2299,16 @@ impl Monster {
         }
     }
 
+    /// 4C8EB0 的来源 2 同时供攻击动画和指定该来源的移动轴读取。
+    fn attack_rate(&self) -> i32 {
+        self.modified("[attack speed]", self.data.attack_speed).max(1)
+    }
+
     /// 4CC35A 步行取来源 1，4CB892 普通攻击取来源 2。待机、受击和倒地保留新时钟原速。
     fn motion_speed(&self, state: State) -> Option<f32> {
         let rate = match state {
             State::Moving => self.movement_rate(),
-            State::Attack(_) => self.modified("[attack speed]", self.data.attack_speed).max(1),
+            State::Attack(_) => self.attack_rate(),
             _ => return None,
         };
         Some(crate::character::movement_control::animation_speed_percent(rate))
@@ -2192,8 +2319,21 @@ impl Monster {
         self.switch_at(state, now, None)
     }
 
+    /// 4CB83B 调用 +488（6FA3B0）。越界不执行 +1A4，沿用实例刚才安装的 ATK。
+    /// ACT 的换攻击资料、禁用和逐帧命令优先于 MOB 槽，不从上次动作继承这些命令。
+    fn attack_skill<'a>(&self, skills:&'a [Skill], slot:usize)->&'a Skill {
+        let skill=&skills[slot];
+        if skill.attack.is_none() && skill.motion.movement.is_none()
+            && let Some(i)=self.installed_attack {
+            return &skills[i];
+        }
+        skill
+    }
+
     /// 阶段切换先定位主体再触发事件，避免反弹、躺地时重复触发首帧。
     fn switch_at(&mut self, state: State, now: i32, seek: Option<i32>) -> Result<()> {
+        if self.dragon_hidden() && self.hp>0 && state!=State::Custom(2) {return Ok(())}
+        let state=self.dragon_state(state,now);
         // 7DB0AC…7DB0C8 存活的防御者拒绝状态 3 和 4，死亡仍执行公共退出。
         if self.szak_guarding() && self.hp > 0 && matches!(state, State::Knockback(_) | State::Damage) {
             return Ok(());
@@ -2245,6 +2385,9 @@ impl Monster {
                 self.animation.set_speed(speed)?;
             }
             let previous = std::mem::replace(&mut self.state, state);
+            if let State::Attack(i) = state && self.data.skills[i].attack.is_some() {
+                self.installed_attack = Some(i);
+            }
             self.queue_get_up(previous, state);
             self.finish_rise(previous, now)?;
             if self.buffalo.is_some() { self.enter_buffalo(previous,now)?; }
@@ -2253,6 +2396,11 @@ impl Monster {
             self.enter_knight_attack(now)?;
             if self.vilmark.is_some() { self.enter_vilmark(previous, now)?; }
             self.enter_magma();
+            if self.data.statue.is_some(){self.statue_enter(previous);}
+            if self.lord.is_some(){self.enter_lord(previous,now)?;}
+            if self.dragon.is_some(){self.enter_dragon(previous,now)?;}
+            if self.golem.is_some(){self.enter_golem(now)?;}
+            if self.doll_master.is_some() {self.enter_doll_master(previous,now)?;}
             self.enter_script_armor(now);
             self.enter_ready_layers(now)?;
             self.enter_rider(previous,now);
@@ -2275,6 +2423,7 @@ impl Monster {
                 self.control.heading = None;
             }
             if self.data.native.is_some() { self.enter_native(previous,now)?; }
+            if self.sorceress.is_some() { self.enter_sorceress(previous, now); }
             // 87DDB5 读取退出前的状态，攻击被打断也经过同一回调。
             if self.data.seal.is_some() && matches!(previous, State::Attack(_)) {
                 self.native.leaving_seal = true;
@@ -2287,6 +2436,9 @@ impl Monster {
             if native_rtti::evil_eye(self.info.monster_index) || self.data.attack_motion.kinol.is_some() || native_rtti::keraha(self.info.monster_index) || matches!(self.info.monster_index, 3002|50073..=50076) {
                 self.native.reset_shots();
                 self.native.guide = None;
+                if native_rtti::evil_eye(self.info.monster_index) {
+                    self.enter_eye(previous, now)?;
+                }
             }
             if self.burrowing() {
                 self.native_layer(0,100,[0;2],now)?;
@@ -2439,7 +2591,7 @@ impl Monster {
 
     /// 4A8B20 的独立节点不随当前 ACT 的主体及 SUB ANI 重置。
     fn retain_action_layers(&mut self) {
-        self.attached.retain(|(a, _)| self.data.layer_motions.values().any(|m| Arc::ptr_eq(&a.clock.clip, &m.clip)));
+        self.attached.retain(|(a, _)| self.data.lord.as_ref().is_some_and(|p| Arc::ptr_eq(&a.clock.clip,&p.shield.clip)) || self.data.layer_motions.values().any(|m| Arc::ptr_eq(&a.clock.clip, &m.clip)));
     }
 
     /// 主体进入新帧时先推进已有附件，再挂入这一帧的 SUB ANI。
@@ -2793,6 +2945,7 @@ impl Monster {
         } = event;
         let display_only = self.hp == 0
             && immediate_index == Some(crate::character::active_status::StatusAttack::ABSOLUTE);
+        let guard_x=object.and_then(|i|player.objects.instances.get(i)).map_or_else(||player.runtime.position()[0],|o|o.position()[0]);
         let damaging = attack.has_damage();
         let immune = self.display().immune(&attack) || self.vilmark_protected();
         if display_only {
@@ -2881,14 +3034,19 @@ impl Monster {
             .is_some_and(|o| o.definition.document.categories.iter().any(|c| c == Doc::CATEGORIES[19]));
         value.damage=self.source_guard_damage(value.damage, fort);
         if controller && self.knight.is_some() { self.knight_reflect(&attack,value.damage,r,hit.bounds,now); }
+        self.lakius_critical(&mut value);
         if preview {return Ok(Some(value));}
         if controller {self.native_damage_contact(value.damage);}
-        let percent=if immune {0} else {self.knight_damage_percent(&attack)};
+        let percent=if immune {0} else {self.monster_damage_percent(&attack,object.is_none() && matches!(r.action.state.native_code(),23|24))};
         if percent==0 {value.damage=0;}else if damaging && percent!=100 {
             input.event.damage_percent=percent;
             value=input.calculate(&mut InitialEnvironment)?;
             value.damage=self.data.durability.hit(value.damage);
             value.damage=self.mistylime_damage(&attack,value.damage,false,now)?;
+            self.lakius_critical(&mut value);
+        }
+        if self.dragon.is_some() && !display_only {
+            self.dragon_contact(&attack,guard_x,&mut value.damage,controller,source,now,||r.damage.random_value())?;
         }
         if !controller {
             return Ok(Some(value));
@@ -2965,6 +3123,7 @@ impl Monster {
     /// +1C4 取直接碰撞者，角色生成的独立物件不沿归属链取得半霸体穿透。
     fn apply_damage_from(&mut self, character:bool, damage:i32, owner:Option<u16>, attack:&AttackInfo,
         direction:MovementDirection, rigidity:i32, now:i32) -> Result<()> {
+        self.lord_contact(now)?;
         self.damage_script_armor(damage);
         // 4C1A40 在受击触发器、扣血和换动作之前查询目标，延迟扣血也使用本击结果。
         let counter = self.counter_attack(attack);
@@ -2975,6 +3134,10 @@ impl Monster {
         }
         self.action_trigger(crate::action::Event::Damage,now);
         self.ai_events.window.add_damage(damage, now);
+        if let Some(caster) = &mut self.sorceress {
+            caster.hit = Some(now);
+            caster.received_cross = 0;
+        }
         let requested = self.hp.saturating_sub(damage.max(0));
         let hp = self.requested_hp(requested, now)?;
         if hp == 0 && crate::character::hp::fatal_overkill(self.hp, requested, self.max_hp()) {
@@ -2992,7 +3155,7 @@ impl Monster {
             if attack.reacts_to_hit(self.human_armor()) && let Some(d) = &mut self.death {
                 d.hit(attack, direction);
             }
-        } else if !self.dingo_guarding() && !self.szak_guarding() && !self.knight_reaction_blocked(attack) {
+        } else if !(sky_dragon::lakius(self.info.monster_index) && self.state==State::Custom(0)) && !self.dingo_guarding() && !self.szak_guarding() && !self.knight_reaction_blocked(attack) {
             self.react(attack, direction, rigidity, counter, character, now)?;
         }
         Ok(())
@@ -3190,6 +3353,7 @@ impl Monster {
         let dt = now
             .wrapping_sub(self.last.replace(now).unwrap_or(now))
             .max(0);
+        self.enchantments.retain(|e| !e.expired(now));
         self.sync_action_size(now);
         if self.death.is_some() && self.data.last_action.is_some() {
             self.advance_last_action(party.controller, party.before.iter().chain(party.after))?;
@@ -3203,6 +3367,12 @@ impl Monster {
         } else {
             // 4A7960 部分暂停时已脱离主体的投射物仍推进，主体只消耗恢复后的时间。
             let (dt, paused) = self.object_elapsed(now, dt)?;
+            if !paused && self.eye_dying() {
+                self.advance_eye_death(player, party, now)?;
+            }
+            if !paused && std::mem::take(&mut self.native.eye_pending) && party.controller && self.hp > 0 {
+                self.switch(State::Custom(3), now)?;
+            }
             if !paused && self.guard_height.is_some() {
                 self.advance_guard_height(dt, party.controller);
             }
@@ -3248,13 +3418,29 @@ impl Monster {
                 self.advance_body(now)?
             };
             // 4A8980 先完成 522D60/AD8290，再调用 +194 的派生更新和 50D200。
+            if !paused && self.knight.is_some() && self.hp > 0 {
+                self.knight_attack_frame(now, party.controller, &mut entered)?;
+                self.advance_legion(party.controller, player, now)?;
+            }
             if !paused {self.advance_fallen_guardian(player,party,apcs,now)?; self.advance_naias(player,party,now)?;}
             if !paused {
                 self.advance_underfoot(player,party,apcs,now)?;
                 if self.reinforcement.is_some() {self.advance_entrance_pair(player,party,map,now)?;}
             }
             if !paused { self.advance_flower(player, party, now)?; self.advance_azuriness(player,party,now)?; self.advance_vapor(player,party,map,now)?; self.advance_darksteel(player,party,map,now)?; self.advance_overgrowth(player,party,map,now)?; self.advance_braze(player,party,map,now)?; self.advance_ador(now)?; self.advance_ador_decoy(party.controller,now)?; self.check_flower_transformation(party.controller,now); }
+            if !paused && !party.controller && self.golem.as_ref().is_some_and(|g|g.focus.is_some()) {
+                self.update_targeting(player,party,apcs,now)?;
+            }
             if !paused && party.controller {
+                // 50E00E 的 +6C8 在 50E021 的 +6A4 重选之前读取现有目标，攻击中不转身。
+                if matches!(self.state, State::Waiting | State::Moving)
+                    && native_rtti::base_facing(self.info.monster_index)
+                    && let Some((_, [x, _, _])) = self.live_target(player, party, apcs)
+                {
+                    self.right = self.facing.base_standing(
+                        self.right, self.position()[0], x, self.walking_velocity[0],
+                    );
+                }
                 self.update_targeting(player, party, apcs, now)?;
                 self.tick_native_ai_mode(now);
                 self.advance_alert_mode(now)?;
@@ -3267,6 +3453,28 @@ impl Monster {
                         self.native_ai_mode.due = None;
                     }
                 }
+            }
+            if !paused && self.data.statue.is_some() && self.hp>0 {self.advance_statue(player,party,now)?;}
+            if !paused && self.lord.is_some() && self.hp>0 {
+                let previous=self.state;
+                self.advance_lord(player,party,apcs,map,now,dt)?;
+                if previous!=self.state {entered.clear();}
+            }
+            if !paused && self.dragon.is_some() && self.hp>0 {
+                let previous=self.state;
+                self.advance_dragon(player,party,apcs,map,now,dt)?;
+                if previous!=self.state {entered.clear();}
+            }
+            if !paused && self.golem.is_some() && self.hp>0 {
+                let previous=self.state;
+                self.advance_golem(player,party,map,dt,now)?;
+                if self.hp<=0 {return Ok(())}
+                if previous!=self.state {entered.clear();}
+            }
+            if !paused && self.doll_master.is_some() && self.hp>0 {
+                let previous=self.state;
+                self.advance_doll_master(player,party,map,dt,now)?;
+                if previous!=self.state {entered.clear();}
             }
             if !paused && self.info.monster_index == 1100 && self.hp > 0 {
                 let previous = self.state;
@@ -3341,6 +3549,12 @@ impl Monster {
         self.advance_projectiles(player, party, map, now)?;
         self.initialize_native_projectiles(player,party,apcs,now)?;
         self.native_character_contacts(player,party,apcs,rules,effects,now)?;
+        if self.info.monster_index==82 {
+            for o in &mut self.objects.instances {
+                if let Some(child)=o.take_jol_explosion(){self.objects.jol_explosions.push(child);}
+            }
+            self.publish_jol(player,party,now)?;
+        }
         if !paused && self.attaches_on_contact() {
             self.advance_attachment(player,party,map,now,dt,rules,effects)?;
         }
@@ -3426,7 +3640,22 @@ impl Monster {
                 }
                 player_hits.push(stuck);
                 o.native_contact(player,stuck,now)?;
+                // 623830 的 +268 先登记活动目标，第三个参数只传给公共后续回调。
+                if o.definition.index==267 && let (Some(id),Some(target))=(o.peer_id,player.runtime.network_identity)
+                    && o.bind_cage(target,player.runtime.position(),now)? {
+                    o.record_hit(target);
+                    if !party.others.is_empty(){party.hits.push(hit::contact_packet(player,id,target,bounds,stuck));}
+                    continue;
+                }
                 if !stuck {
+                    if o.definition.index==30009 && let (Some(id),Some(target))=(o.peer_id,player.runtime.network_identity){
+                        let packet=hit::contact_packet(player,id,target,bounds,false);
+                        if o.bind_bronze(&packet,player.runtime.position(),now)? {
+                            o.record_hit(target);
+                            if !party.others.is_empty(){party.hits.push(packet);}
+                            continue;
+                        }
+                    }
                     if o.definition.index==30028 {
                         o.grab_leg_contact(player,now)?;
                         if !party.others.is_empty() && let (Some(id), Some(target))=(o.peer_id,o.leg_target()){
@@ -3434,8 +3663,8 @@ impl Monster {
                         }
                     }
                     if let Some(id) = player.runtime.network_identity { o.record_hit(id); }
-                    o.hit(now)?;
                 }
+                o.hit_result(now, stuck)?;
                 let r = &mut player.runtime;
                 o.resolve_piercing(0, || {
                     next_time_random(None, &mut r.damage.random.borrow_mut(), &mut r.damage.clock)
@@ -3467,10 +3696,16 @@ impl Monster {
                 )?;
                 apc_hits.push((n, before, stuck));
                 o.native_contact(&mut a.player,stuck,now)?;
+                if o.definition.index==267 && let Some(id)=o.peer_id
+                    && o.bind_cage([domain,uid],a.player.runtime.position(),now)? {
+                    o.record_hit([domain,uid]);
+                    if !party.others.is_empty(){party.hits.push(hit::contact_packet(&mut a.player,id,[domain,uid],bounds,stuck));}
+                    break;
+                }
                 if !stuck {
                     o.record_hit([domain, uid]);
-                    o.hit(now)?;
                 }
+                o.hit_result(now, stuck)?;
                 let r = &mut a.player.runtime;
                 o.resolve_piercing(0, || {
                     next_time_random(None, &mut r.damage.random.borrow_mut(), &mut r.damage.clock)
@@ -3497,6 +3732,7 @@ impl Monster {
         if !self.objects.instances.is_empty() {
             party.projectile_count = self.objects.instances.len();
         }
+        if self.dragon_hidden(){return Ok(())}
         if self.active() && self.hp > 0 && !player.runtime.hp.dead && participating && self.enemy_of_character(player, hero_team) {
             let previous = self.state;
             self.attacked(player, rules, now, effects, party)?;
@@ -3518,6 +3754,10 @@ impl Monster {
                 }
                 return Ok(());
             }
+        }
+        if self.eye_closed() {
+            self.advance_closed_eye(player, party, apcs, now)?;
+            return Ok(());
         }
         if let State::Jump(phase)=self.state {
             self.advance_monster_jump(phase,player,party,apcs,map,now,dt,&mut entered)?;
@@ -3558,7 +3798,8 @@ impl Monster {
                 self.derived_frame(player,party,now,target)?;
             }
             if party.controller && native_rtti::evil_eye(self.info.monster_index) {
-                self.eye_frame(map, player, party, now, &mut entered, target)?;
+                let aim = self.live_target(player, party, apcs).map(|(_,pos)|pos);
+                self.eye_frame(map, player, party, now, &mut entered, aim)?;
             }
             if self.advance_attack_motion(map, now, dt, &mut entered, party.controller, target,player.runtime.footprint,
                 &mut player.runtime.damage.random.borrow_mut())? {
@@ -3620,14 +3861,17 @@ impl Monster {
         }
         // 夜叉的 JumpAttack 使用跳跃主体和原槽一的攻击资料，命中结算和普通攻击共用。
         let contact_state = self.state;
+        // 附加攻击没有普通技能下标，使用自身 ATK 和当前 ANI，仍只走一遍公共判交。
+        let special_contact = self.legion_sliding() || (contact_state == State::Custom(0) && golem::spirit(self.info.monster_index));
         let contact_slot = match contact_state {
             State::Attack(i) => Some(i),
             State::Jump(_) => self.data.attack_slot(1),
-            _ => None,
+            _ => self.wing_bite_slot(),
         };
-        if let Some(i) = contact_slot {
+        if contact_slot.is_some() || special_contact {
             let data = self.data.clone();
-            let skill = &data.skills[i];
+            let skill = contact_slot.map(|i| self.attack_skill(&data.skills,i));
+            let custom_attack = data.extra_contact(contact_state);
             let replacement = self.changed_motion.clone();
             // 换附加动作后攻击信息仍从原槽取得，帧事件与当前主体使用同一份动作。
             let motion = replacement.as_deref().unwrap_or_else(||self.attack_motion.body(&data,self.state));
@@ -3647,7 +3891,8 @@ impl Monster {
                 if self.consumed {
                     continue;
                 }
-                let Some(attack) = skill.active_attack(motion, self.act_movement.as_deref(), f) else {
+                let attack = custom_attack.or_else(|| skill?.active_attack(motion, self.act_movement.as_deref(), f));
+                let Some(attack) = attack else {
                     continue;
                 };
                 let enchant = self.enchanted_attack(attack);
@@ -3696,8 +3941,11 @@ impl Monster {
                     )?;
                     if let Some(ms) = pause { self.pause_object(ms, now)?; }
                     let changed = self.jump_contact(now)?;
+                    self.sius_contact(&mut a.player)?;
                     self.braze_contact(&mut a.player.runtime.appendages,stuck,now);
                     if !stuck {
+                        if self.dragon_heart() {sky_dragon::heart(&mut a.player)?;}
+                        if party.controller && self.wing_impact(now)? {return Ok(())}
                         a.monster_event(self, before, true, now)?;
                     }
                     if party.controller {
@@ -3705,6 +3953,7 @@ impl Monster {
                         if !stuck {self.contact_frame(f);}
                         if self.state != contact_state {return Ok(())}
                     }
+                    self.statue_contact(now);
                     self.consumed = true;
                     if changed { return Ok(()); }
                 }
@@ -3758,14 +4007,18 @@ impl Monster {
                 }
                 // 换主体后，本轮旧帧号不能再索引新 ANI。
                 if self.jump_contact(now)? { self.consumed=true;return Ok(()); }
+                self.statue_contact(now);
+                self.sius_contact(player)?;
                 self.braze_contact(&mut player.runtime.appendages,stuck,now);
                 self.magma_contact(player,party,attack,bounds,stuck,now)?;
+                if !stuck && self.dragon_heart() {sky_dragon::heart(player)?;}
+                if !stuck && party.controller && self.wing_impact(now)? {return Ok(())}
                 if !stuck && party.controller && self.try_bite(map, player, now)? {
                     return Ok(());
                 }
                 if !stuck
                     && party.controller
-                    && skill.index == 0
+                    && skill.is_some_and(|s| s.index == 0)
                     && let Some((_, _, chance)) = self.thunder()
                     && player.runtime.damage.random_value() % 100 < chance
                 {
@@ -3782,9 +4035,19 @@ impl Monster {
         if self.finish_reaction(now)? {
             return Ok(());
         }
+        if self.lord.as_ref().is_some_and(|s|s.returning || self.state==State::Custom(0)){return Ok(())}
+        if self.dragon_busy() {return Ok(())}
+        if self.golem.is_some() && self.golem_action(map,dt,now,player)? {return Ok(())}
+        if self.legion_sliding() {
+            if self.animation.frame.is_some_and(|f| f > 1) || self.animation.finished {
+                self.switch(State::Waiting, now)?;
+            }
+            return Ok(());
+        }
         if self.knight_defending() || self.vilmark_busy() {return Ok(());}
         if self.state==State::Spirit(18) {return Ok(())}
         if self.data.doll.is_some() || self.darksteel_holds_attack() {return Ok(());}
+        if self.dogri_controlling() {return Ok(())}
         if self.drake_controls_action() {return Ok(())}
         if let State::Ritual(r) = self.state {
             if !self.animation.finished {
@@ -3825,7 +4088,7 @@ impl Monster {
         }
         // 50B716…50B776 在选取候选前推进检查时钟，目标尚未进入视野也一样。
         // 849A20 与 50B716 共用检查时钟，837 生成的伊凡也按 MOB 的攻击间隔抽取。
-        let periodic = self.hall().is_none() && (self.is_map_monster() || self.ivan()) && self.data.delay.is_some();
+        let periodic = self.hall().is_none() && (self.is_map_monster() || self.ivan() || self.dragon.is_some()) && self.data.delay.is_some();
         let draw = || {
             let mut clock = player.runtime.damage.clock;
             next_time_random(None, &mut player.runtime.damage.random.borrow_mut(), &mut clock)
@@ -3863,6 +4126,16 @@ impl Monster {
             self.refresh_target_regeneration();
             check_attack(self);
             if self.native_ai_mode_due(now) {
+                if native_rtti::evil_eye(self.info.monster_index) { self.eye_mode(false, now, draw)?; }
+                self.advance_formation_mode(false, now)?;
+                if self.sorceress.is_some() { self.sorceress_mode(false, now, draw)?; }
+                if self.data.statue.is_some(){self.statue_mode(false,now)?;}
+                if self.dragon.is_some(){self.dragon_mode(false,now,draw)?;}
+                if self.golem.is_some(){self.golem_ai_mode(false,now)?;}
+                if self.doll_master.is_some() {
+                    self.doll_ai_mode(false,now)?;
+                    self.track_golem(party,now);
+                }
                 self.advance_succubus_ai_mode(false,now)?;
                 self.advance_ghoul_goliath_ai(false,now,draw)?;
                 if self.advance_ador_ai(false,now)? {return Ok(())}
@@ -3890,6 +4163,13 @@ impl Monster {
         };
         self.refresh_target_regeneration();
         if self.native_ai_mode_due(now) {
+            if native_rtti::evil_eye(self.info.monster_index) { self.eye_mode(true, now, draw)?; }
+            self.advance_formation_mode(true, now)?;
+            if self.sorceress.is_some() && self.sorceress_mode(true, now, draw)? { return Ok(()); }
+            if self.data.statue.is_some(){self.statue_mode(true,now)?;}
+            if self.dragon.is_some(){self.dragon_mode(true,now,draw)?;}
+            if self.golem.is_some(){self.golem_ai_mode(true,now)?;}
+            if self.doll_master.is_some(){self.doll_ai_mode(true,now)?;}
             self.advance_succubus_ai_mode(true,now)?;
             self.advance_ghoul_goliath_ai(true,now,draw)?;
             if self.advance_ador_ai(true,now)? {return Ok(())}
@@ -3912,8 +4192,13 @@ impl Monster {
             return Ok(());
         }
         // 848A20 追击开关时跟随横向速度，不用角色位置覆盖朝向。
-        if !self.kagel_chasing_switch() {
+        if !native_rtti::base_facing(self.info.monster_index)
+            && !self.kagel_chasing_switch() && !matches!(self.info.monster_index,76|78) {
             self.right = self.data.direction(self.facing.standing(self.right, x, target[0], self.walking_velocity[0]));
+        }
+        if self.doll_master.is_some() && self.native_ai_mode_due(now) {
+            if self.choose_doll_cast(target,hero,now,draw)? {return Ok(())}
+            self.track_golem(party,now);
         }
         if self.data.native.is_some() && self.data.action.is_none() {
             let slot = if check_attack(self) || !periodic {
@@ -3959,7 +4244,8 @@ impl Monster {
             return self.move_to(map, walk, dt, now);
         }
         // 50195D 先选方向，501967 再抽取攻击。切换攻击时丢弃方向，不额外走一步。
-        let walk = if self.has_native_ai_mode() {self.native_mode_walk(map,Some(target),now,draw)?}
+        let walk = if matches!(self.info.monster_index,76|78){self.hammer_walk(map,now,draw)}
+            else if self.has_native_ai_mode() {self.native_mode_walk(map,Some(target),now,draw)?}
             else {self.tracking_walk(map, target, now, draw)};
         // 冷却中的动作不参与抽取，避免随机通过范围检查时把同一条移动命令反复切回待机。
         if check_attack(self) || (!periodic && now.wrapping_sub(self.next_attack) >= 0) {
@@ -4054,6 +4340,8 @@ impl Monster {
             // 50B7F1…50B83F 在非空候选表中无符号取余，只有一个候选也消耗随机数。
             if !candidates.is_empty() {
                 let choice = player.runtime.damage.random_value() as usize % candidates.len();
+                if self.lord.is_some() {return self.lord_attack(candidates[choice],target,now)}
+                if self.dragon.is_some() {return self.dragon_attack(candidates[choice],target,player,party,now)}
                 return self.switch(State::Attack(candidates[choice]), now);
             }
         }
@@ -4080,8 +4368,8 @@ impl Monster {
             }
             goal[0] = column * 16;
         }
-        self.control.path.direction(
-            map, [here[0], here[1]], goal, self.data.floating_height > 0,
+        self.control.path.monster_direction(
+            map, self.footprint(), goal, self.data.floating_height, &self.passage,
         )
     }
 
@@ -4220,6 +4508,10 @@ impl Monster {
         let mut stats = (!self.objects.instances.is_empty()).then(|| self.attack_values());
         if let Some(values) = &stats {
             for o in &mut self.objects.instances {
+                if o.definition.index==30009 {
+                    o.follow_bronze(std::iter::once(&*player).chain(party.others.iter().copied())
+                        .map(|p|(p.runtime.network_identity,p.runtime.position())))?;
+                }
                 o.refresh_oil_creator(creator, !self.acknowledged, values);
             }
         }
@@ -4250,6 +4542,7 @@ impl Monster {
             player.objects.summon_ids.insert(uid);
             if !party.others.is_empty() {party.summons.created.push(message);}
         }
+        if !self.objects.jol_explosions.is_empty() {self.publish_jol(player,party,now)?;}
         if !self.objects.landed.is_empty() {
             self.publish_impacts(player, party, now)?;
         }

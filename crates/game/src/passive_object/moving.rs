@@ -296,14 +296,21 @@ impl PassiveObject {
         self.motion=state;self.particle=Some(doc);Ok(())
     }
 
+    /// 6306C0、6CB5DA 都以 +B8 检查落点，+BC 在 100 内按步长 3 搜索，沿用原 Z。
+    pub(super) fn particle_origin(&self, map: Option<&crate::world::CNRDMap>, bodies: &[MovementBody]) -> Option<[i32; 3]> {
+        let [x, y, z] = self.position();
+        let [x, y] = crate::world::CNRDMap::find_position([x, y], 100, |a, b| {
+            self.can_move_to([a, b, 0], map, bodies, &mut None)
+        })?;
+        Some([x, y, z])
+    }
+
     /// 6CB5DA 清零 +12 至 +41 的两组速度，落点按 +B8、+BC 搜索，沿用 +48 的重力。
     pub(super) fn stop_bomb(&mut self,map:&crate::world::CNRDMap,bodies:&[MovementBody],now:i32,
         received:Option<&[u8;103]>)->Result<bool> {
         let Some(doc)=&self.particle else {return Ok(false)};
         if doc.axes.iter().all(|axis|axis.first==[0;2] && axis.second==[0;2]) {return Ok(false)}
-        let [x,y,z]=self.position();
-        let Some([x,y])=crate::world::CNRDMap::find_position([x,y],100,|a,b|
-            self.can_move_to([a,b,0],Some(map),bodies,&mut None)) else {return Ok(false)};
+        let Some([x,y,z]) = self.particle_origin(Some(map), bodies) else {return Ok(false)};
         let mut doc=doc.clone();
         for axis in &mut Arc::make_mut(&mut doc).axes {axis.first=[0;2];axis.second=[0;2];}
         let motion=movement(&doc,[x,y,z],self.motion.right)?;
@@ -348,8 +355,8 @@ impl ObjectWorld {
         if o.is_skeleton_head() {return o.receive_head_motion(p,map,&self.bodies,now);}
         if matches!(o.definition.class,factory::Class::ProvocationDollCreater) {return o.receive_doll_motion(p,map,&self.bodies,now);}
         let Some((bytes,0))=&p.motion else{return Ok(false)};
-        if matches!(o.definition.class,factory::Class::CNSuccubusTrident(_)) {
-            return o.receive_trident_particle(p,now);
+        if o.jol.is_some() || matches!(o.definition.class,factory::Class::CNSuccubusTrident(_)) {
+            return o.receive_aimed_particle(p,now);
         }
         // 6CC2B0 在请求爆炸后才校正坐标，禁止用 09 提前停止飞行中的红球。
         if matches!(o.definition.class, factory::Class::CNNugolBall(_)) && o.received_state != Some(3) {

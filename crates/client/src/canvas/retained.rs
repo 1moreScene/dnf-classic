@@ -652,12 +652,23 @@ impl Frame {
                 sprite,
                 offset,
                 style,
-                outline: false,
+                outline,
                 ..
             } = &cmd.operation
             else {
                 continue;
             };
+            // 旋转的单色描边只取源 Alpha，和同一几何的原色本体共用一张取样图。
+            // 描边颜色及透明度仍由各自的绘制指令在原层次调制。
+            let mut style = *style;
+            if *outline {
+                if style.rotation == 0. || style.effect != 2 || style.effect_rgb.is_none() {
+                    continue;
+                }
+                style.rgba = [255; 4];
+                style.effect = 0;
+                style.effect_rgb = None;
+            }
             if (style.flip != 0 && (style.rotation != 0. || !matches!(style.flip, 1..=3)))
                 || style.alpha_ref != 0
                 || !matches!(style.effect, 0 | 2)
@@ -699,10 +710,12 @@ impl Frame {
             if !large && style.rotation == 0. && ids.len() == 1 && style.flip != 0 {
                 continue;
             }
-            // 同屏只有一份旋转图时，上一帧也出现且本帧需要完整重画才开始缓存。
-            // 已有取样可随落点平移。小块刷新不为单张大图重新生成整幅取样。
+            // 投影常被多个变化区分割。按不相交区域的总面积判断是否值得一次性取样。
             let single = ids.len() == 1 && style.flip == 0;
-            if single {
+            if single && !previous.contains_key(&key) {
+                if style.rotation == 0. {
+                    continue;
+                }
                 let cmd = &self.current[ids[0]];
                 // 镜头改变投影的落点，原图、局部偏移和样式相同时仍可共用局部坐标取样。
                 let moved = self.previous.get(ids[0]).is_some_and(|old| {
@@ -710,9 +723,19 @@ impl Frame {
                         sprite: source, offset, style: old_style, outline: false, ..
                     } if same_sprite(sprite, source) && *offset == key.offset && old_style == style)
                 });
-                let reuse = previous.contains_key(&key)
-                    || (style.rotation != 0. && moved && self.regions.iter().any(|&r| contains(r, cmd.bounds)));
-                if !reuse {
+                if !moved {
+                    continue;
+                }
+                let dirty: usize = self
+                    .regions
+                    .iter()
+                    .map(|&region| {
+                        let [_, _, w, h] = intersection(region, cmd.bounds);
+                        w as usize * h as usize
+                    })
+                    .sum();
+                // 至少一半可见区域需要重画时才预取，其余小块沿用直接绘制。
+                if dirty * 2 < area {
                     continue;
                 }
             }
@@ -720,16 +743,18 @@ impl Frame {
                 (i64::MAX, i64::MAX, i64::MIN, i64::MIN);
             for &i in &ids {
                 let cmd = &self.current[i];
-                let Operation::Sprite { position, .. } = &cmd.operation else {
+                let Operation::Sprite { position, outline, .. } = &cmd.operation else {
                     unreachable!()
                 };
                 let [x, y, w, h] = cmd.bounds.map(i64::from);
                 let x = x - i64::from(position[0]);
                 let y = y - i64::from(position[1]);
-                left = left.min(x);
-                top = top.min(y);
-                right = right.max(x + w);
-                bottom = bottom.max(y + h);
+                // 画布边缘外的一圈源中心仍可向画布内贡献描边。
+                let margin = i64::from(*outline);
+                left = left.min(x - margin);
+                top = top.min(y - margin);
+                right = right.max(x + w + margin);
+                bottom = bottom.max(y + h + margin);
             }
             let [Ok(x), Ok(y), Ok(w), Ok(h)] =
                 [left, top, right - left, bottom - top].map(i32::try_from)
@@ -749,6 +774,12 @@ impl Frame {
                     let [_, _, w, h] = image.bounds([0, 0], false);
                     w as usize * h as usize
                 });
+                let style = SpriteStyle {
+                    rgba: key.rgba,
+                    effect: key.effect,
+                    effect_rgb: None,
+                    ..*style
+                };
                 jobs.push(SampleJob {
                     ids,
                     saved: area - size,
@@ -756,7 +787,7 @@ impl Frame {
                     key,
                     cached,
                     sprite,
-                    style: *style,
+                    style,
                     window,
                 });
             }
@@ -1001,7 +1032,11 @@ impl Frame {
         let start = self.backdrop.end;
         self.used.resize(self.current.len(), false);
         let repeated = if self.regions.is_empty() {
-            self.samples.clear();
+            // 同一毫秒可能多次提交。指令完全一致时源图仍由当前帧持有，不丢弃局部取样。
+            // 即使屏幕未变化，被遮挡的源图也可能换帧，不能只凭空变化区延长地址的有效期。
+            if !self.samples.is_empty() && self.current != self.previous {
+                self.samples.clear();
+            }
             Vec::new()
         } else {
             self.repeated_sprites(start)
@@ -1060,7 +1095,7 @@ impl Frame {
                 }
                 // 粒子和命中均按原次序合成。其他指令须等此前所有落点完成。
                 if let Some(Some(image)) = repeated.get(index)
-                    && let Operation::Sprite { position, .. } = &command.operation
+                    && let Operation::Sprite { position, outline: false, .. } = &command.operation
                 {
                     hits.push(super::hit_raster::HitBlit {
                         image,
@@ -1129,6 +1164,26 @@ impl Frame {
                 } else {
                     None
                 };
+                if let Some(Some(image)) = repeated.get(index)
+                    && let Operation::Sprite { position, style, outline: true, .. } = &command.operation
+                    && let Some(color) = style.effect_rgb
+                    && let Some(pixels) = image.alpha_rows()
+                {
+                    let rect = image.bounds(*position, false);
+                    let clip = command.clip.map_or(source_region, |c| intersection(c, source_region));
+                    let [l, t, w, h] = intersection(rect, clip).map(i64::from);
+                    if w > 0 && h > 0 {
+                        canvas.outline_rows(
+                            pixels,
+                            [i64::from(rect[0]), i64::from(rect[1])],
+                            [l, t, l + w, t + h],
+                            false,
+                            *style,
+                            color,
+                        );
+                    }
+                    continue;
+                }
                 command.operation.draw(canvas);
             }
             super::hit_raster::draw_hits(canvas, &mut hits, TILE);
@@ -1224,6 +1279,129 @@ impl Canvas {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 大幅单色描边与八次独立平移比较，覆盖行尾、镜像、源裁剪、跨块重绘和反复提交。
+    #[test]
+    fn armor_outline_pixels_partial_repaint() {
+        let sprite = Sprite {
+            width: 113,
+            height: 71,
+            trim: [-2, 3],
+            canvas: [120, 80],
+            pixels: Arc::new(
+                (0..113 * 71)
+                    .map(|n| [37, 13, 67, (n * 73) as u8])
+                    .collect(),
+            ),
+            additive: Default::default(),
+            raster: Default::default(),
+        };
+        let mut cached = Canvas::new(129, 97).unwrap();
+        let mut direct = Canvas::new(129, 97).unwrap();
+        for (facing, rotation) in [(1., 0.), (-1., 0.), (1., 0.23), (-1., -0.17)] {
+            for clip in [None, Some([6, 9, 101, 60]), Some([31, 32, 1, 47])] {
+                for step in 0..8 {
+                    let style = SpriteStyle {
+                        rgba: [255, 255, 255, 150],
+                        scale: [facing, 1.],
+                        rotation,
+                        effect: 2,
+                        effect_rgb: Some([255, 17, 93]),
+                        alpha_ref: if step < 4 { 0 } else { 27 },
+                        ..Default::default()
+                    };
+                    let [x, y] = [42 + 16 * (step / 2), 22 + 11 * (step / 2)];
+                    cached.begin_frame();
+                    for canvas in [&mut cached, &mut direct] {
+                        canvas.clip(None);
+                        canvas.clear(0x1f2963);
+                        canvas.rect(35, 36, 13, 17, [51, step as u8 * 25, 17, 255]);
+                    }
+                    cached.clip(clip);
+                    cached.sprite_outline(&sprite, [x, y], [-54, -33], style);
+                    let body = SpriteStyle {
+                        scale: style.scale,
+                        rotation,
+                        ..Default::default()
+                    };
+                    cached.sprite_anchored(&sprite, [x, y], [-54, -33], body);
+                    cached.finish_frame();
+                    if rotation != 0. && step == 0 && clip.is_none()
+                        && let Some(frame) = &cached.retained
+                    {
+                        assert_eq!(frame.samples.len(), 1);
+                    }
+                    for dx in -1..=1 {
+                        for dy in -1..=1 {
+                            if (dx, dy) != (0, 0) {
+                                direct.clip(clip.map(|[l, t, w, h]| [l + dx, t + dy, w, h]));
+                                direct.sprite_anchored(
+                                    &sprite,
+                                    [x + dx, y + dy],
+                                    [-54, -33],
+                                    style,
+                                );
+                            }
+                        }
+                    }
+                    direct.clip(clip);
+                    direct.sprite_anchored(&sprite, [x, y], [-54, -33], body);
+                    assert_eq!(cached.pixels, direct.pixels, "{step} {clip:?} {facing} {rotation}");
+                }
+            }
+        }
+    }
+
+    /// 分散的变化块合计覆盖大部分投影。中间无变化帧仍保留同一份样本，换色则失效。
+    #[test]
+    fn fragmented_projection_keeps_samples_across_idle_frames() {
+        let sprite = Sprite {
+            width: 119,
+            height: 96,
+            trim: [0, 0],
+            canvas: [119, 96],
+            pixels: Arc::new((0..119 * 96).map(|i| [15, 90, 212, i as u8]).collect()),
+            additive: Default::default(),
+            raster: Default::default(),
+        };
+        let mut cached = Canvas::new(128, 96).unwrap();
+        let mut direct = Canvas::new(128, 96).unwrap();
+        let mut sample = None;
+        for step in [0, 1, 1, 2, 3] {
+            cached.begin_frame();
+            for canvas in [&mut cached, &mut direct] {
+                canvas.clear(0x334455);
+                canvas.rect(0, 0, 96, 96, [step, 21, 35, 255]);
+                canvas.rect(96, 32, 32, 32, [14, step, 35, 255]);
+                canvas.sprite_anchored(
+                    &sprite,
+                    [64, 48],
+                    [-59, -48],
+                    SpriteStyle {
+                        rotation: 0.4,
+                        scale: [1., 0.3],
+                        rgba: [0, 0, 0, if step == 3 { 50 } else { 100 }],
+                        ..Default::default()
+                    },
+                );
+            }
+            cached.finish_frame();
+            assert_eq!(cached.pixels, direct.pixels);
+            if step > 0
+                && let Some(frame) = &cached.retained
+            {
+                if step == 3 {
+                    assert!(frame.samples.is_empty());
+                } else {
+                    let image = frame.samples.values().next().unwrap();
+                    assert!(Arc::ptr_eq(
+                        sample.get_or_insert_with(|| image.clone()),
+                        image
+                    ));
+                }
+            }
+        }
+    }
 
     /// 两个朝向各重复两次，面积不到半屏。移动和裁剪不改变取样，换色后不得复用旧像素。
     #[test]

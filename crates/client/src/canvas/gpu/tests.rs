@@ -44,6 +44,18 @@ fn scene(c: &mut Canvas, s: &Sprite, phase: i32) {
         }
     }
     c.vignette([50, 37], [27, 70]);
+    // 无裁剪的缩放描边必须包含原图四周一像素，覆盖相邻变化块。
+    c.sprite_outline(
+        s,
+        [64 + phase, 32],
+        [-4, -6],
+        SpriteStyle {
+            scale: [1.3, 1.3],
+            effect: 2,
+            effect_rgb: Some([255, 0, 0]),
+            ..Default::default()
+        },
+    );
     if phase != 3 {
         c.clip(Some([19, 26, 18, 19]));
         let style = SpriteStyle {

@@ -3,6 +3,63 @@ use super::*;
 use crate::passive_object::ObjectDefinition;
 use dnf_protocol::peer::{MAP_OBJECT_NETWORK, SUMMON_MONSTER};
 
+/// 龙人之塔首领房：飞龙站在喷泉左上沿时，原寻路无首步，但实际足迹可以向上走。
+#[test]
+fn fountain_pursuit() -> Result<()> {
+    let (pvf, room, mut battle, _) = placement_fixture(1615, 17, 19)?;
+    let map = &room.collision;
+    let goal = [1376, 321, 0];
+    let start = [1180, 292, 0];
+    let fountain = map
+        .passive_objects
+        .iter()
+        .find(|o| o.footprint.position == [1216, 314, 0])
+        .context("缺少龙人之塔喷泉")?;
+    assert_eq!(fountain.footprint.bounds(), [1168, 296, 1264, 332]);
+    battle.install_control(11, None, 0);
+    let mut player = actor(&pvf, 11, goal)?;
+    player.runtime.hit_enabled = false;
+    let m = &mut battle.monsters[0];
+    assert_eq!(m.info.monster_index, 50);
+    assert_eq!(m.position(), [1075, 325, 0]);
+    let height = m.data.floating_height;
+    m.position = start.map(|v| v as f32);
+    let mut foot = m.footprint();
+    assert!(map.can_place_instance(&foot, height, &[], &m.passage));
+    let target = [goal[0], goal[1]];
+    assert_eq!(
+        m.control
+            .path
+            .direction(map, [start[0], start[1]], target, true),
+        [0; 2]
+    );
+    assert_eq!(m.approach_direction(map, goal), [0, -1]);
+    // 同一寻路格内向下一个像素已碰到喷泉，不能沿用合法位置的脱困方向。
+    foot.position[1] += 1;
+    assert!(!map.can_place_instance(&foot, height, &[], &m.passage));
+    assert_eq!(
+        m.control
+            .path
+            .monster_direction(map, foot, target, height, &m.passage),
+        [0; 2]
+    );
+    m.set_master(Some(11), 0);
+    for now in (0..=12000).step_by(20) {
+        player.runtime.resources.now_ms = now;
+        battle.update(&mut player, map, now, &[])?;
+        let m = &battle.monsters[0];
+        let foot = m.footprint();
+        assert!(
+            map.can_place_instance(&foot, height, &[], &m.passage),
+            "{now} {foot:?}"
+        );
+        if foot.bounds()[0] > fountain.footprint.bounds()[2] {
+            return Ok(());
+        }
+    }
+    anyhow::bail!("飞龙未绕过喷泉 {:?}", battle.monsters[0].position())
+}
+
 /// 6C24A0 一击越过全部阈值，守护者仍逐个登记。未清场时封印不能提前进入第二次受击。
 #[test]
 fn breakable_seal_guardians() -> Result<()> {

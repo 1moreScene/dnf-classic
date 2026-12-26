@@ -39,6 +39,7 @@ pub struct Visual {
 }
 
 pub(super) struct TimedEffect {
+    order: u64,
     /// 4CD500 的派生 +40 回调策略；已证空回调的 CNChangeStatus 不因死亡失效。
     pub(super) clear_on_death: bool,
     dispellable: bool,
@@ -486,6 +487,7 @@ impl CommonSkills {
     /// 4770B0 来源不互斥时每次命中各有独立计时，已有实例不被延长或替换。
     pub(crate) fn append_timed_changes(&mut self, skill:i32, now:i32, duration:i32, changes:Vec<ChangeStatus>) {
         self.active.push(TimedEffect {
+            order: crate::character::appendage_order(),
             clear_on_death: false,
             dispellable: false,
             skill, start: now, duration, changes,
@@ -501,7 +503,28 @@ impl CommonSkills {
     }
 
     /// 827DB0 按正在生效的附加判断，不把已学技能当作已施放。
-    pub(crate) fn has_dispellable(&self)->bool {self.active.iter().any(|e|e.dispellable)||self.super_armor.has_dispellable()}
+    pub(crate) fn has_dispellable(&self)->bool {self.active.iter().any(|e|e.dispellable)||self.super_armor.first_dispellable().is_some()}
+
+    /// 7FD610 找到可驱散附加后立即退出，不能调用全量驱散。
+    pub(crate) fn remove_one_dispellable(
+        &mut self,
+        enchantments: &mut Vec<crate::character::equipment_attack::CNEnchantWeapon>,
+    ) -> bool {
+        let armor = self.super_armor.first_dispellable();
+        let skill = self.active.iter().enumerate().find(|(_, e)| e.dispellable);
+        let spell = enchantments.iter().enumerate().find_map(|(i, e)| Some((i, e.dispel_order?)));
+        let first = armor.into_iter().chain(skill.map(|(_, e)| e.order)).chain(spell.map(|(_, o)| o)).min();
+        let Some(first) = first else { return false };
+        if Some(first) == armor {
+            return self.super_armor.remove_one_dispellable();
+        }
+        if let Some((i, _)) = spell.filter(|(_, order)| *order == first) {
+            enchantments.remove(i);
+        } else if let Some((i, _)) = skill {
+            self.active.remove(i);
+        }
+        true
+    }
 
     /// 827FD1 和 6C6CBC 按附加效果逐项解除。装备变化和异常状态不属于主动施放的增益。
     pub(crate) fn disenchant(&mut self) {
@@ -857,6 +880,7 @@ pub(super) fn exit(player: &mut PlayerCharacter, request: &StateRequest) -> Resu
         return Ok(());
     }
     let mut effect = TimedEffect {
+        order: crate::character::appendage_order(),
         // 4E7290 的 175/176 为 D20144，180 为 D1FDAC；两张表的 +40 均为 9A00B0。
         clear_on_death: !matches!(id,175|176|180),
         dispellable: true,

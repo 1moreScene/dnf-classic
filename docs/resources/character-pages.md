@@ -22,7 +22,7 @@ cargo run -p dnf-client
 
 默认连接 `127.0.0.1:18002`。启动先显示登录页，新数据库不预置账号。请通过“注册账号”创建账号，再登录选角。旧库保留原账号及角色。更换服务器使用 `--server`。自动化可显式传入 `--account NAME` 并设置 `DNF_PASSWORD`，也可用 `--password-env` 指定环境变量名。口令不通过命令行传递。详情见[账号注册和登录](account.md)。
 
-服务端 `--database` 默认 `runtime/characters.sqlite`，支持 `--listen`、`--pvf`。SQLite 数据库使用 WAL、外键、写事务和全局唯一姓名约束，口令保存为带随机盐的 PBKDF2 哈希。数据库与参考服务端完全独立，不迁移、修改参考服务端已有账号数据。备份账号角色时应停止自己的服务端后备份数据库；`dnf-client/` 仍需按仓库原规则整体迁移。
+服务端 `--database` 默认读取 `runtime/mysql/server.json`，支持 `--listen`、`--pvf`。MySQL 使用 InnoDB、外键、写事务和全服唯一姓名约束，口令保存为带随机盐的 PBKDF2 哈希。项目数据库与参考服务端完全独立。部署、备份和旧库导入见[MySQL 角色库](mysql.md)。`dnf-client/` 仍需按仓库原规则整体迁移。
 
 ## 页面与输入
 

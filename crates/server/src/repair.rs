@@ -2,7 +2,7 @@
 use crate::{Session, Store};
 use anyhow::Result;
 use dnf_protocol::inventory::RepairTarget;
-use rusqlite::params;
+use crate::db::params;
 
 impl Session {
     /// 与磨损使用同一角色租约。服务端独立报价，余额和所有原槽位须在同一事务中匹配。

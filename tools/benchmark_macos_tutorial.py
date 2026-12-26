@@ -64,6 +64,8 @@ def run(args):
                    f'{fixture.address[0]}:{fixture.address[1]}', '--events', str(events)]
         env = dict(os.environ, DNF_PASSWORD=characters.FIXTURE_PASSWORD, DNF_CONFIG_DIR=str(fixture.root),
                    DNF_RENDERER=args.renderer)
+        if args.renderer == 'metal':
+            command.append('--gpu')
         for key in ('DNF_DRAW_PROFILE', 'DNF_FRAME_PROFILE', 'DNF_FRAME_PROFILE_PNG',
                     'DNF_VERIFY_DRAW_CACHE', 'DNF_DISABLE_DRAW_CACHE', 'DNF_VERIFY_PRESENT_DAMAGE'):
             env.pop(key, None)
@@ -111,7 +113,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
     parser.add_argument('--client', type=Path, default=characters.CLIENT)
-    parser.add_argument('--renderer', choices=('auto', 'metal', 'software'), default='auto')
+    parser.add_argument('--renderer', choices=('metal', 'software'), default='metal')
     parser.add_argument('--visible', action='store_true')
     parser.add_argument('--sample', action='store_true')
     parser.add_argument('--attack', action='store_true', help='在教学引导后保持普通攻击输入')

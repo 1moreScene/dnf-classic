@@ -8,7 +8,7 @@ use dnf_pvf::{
     town::{Map, Town},
 };
 use rand::Rng;
-use rusqlite::{OptionalExtension, params};
+use crate::db::{OptionalExtension, params};
 use std::collections::BTreeMap;
 
 pub(super) struct Shop {

@@ -1,4 +1,4 @@
-//! 频道内的城镇视野。成员变更与角色租约共用 Store 锁，网络写入只在接收方线程进行。
+//! 频道内的城镇视野。成员变更由所在频道串行处理，网络写入只在接收方线程进行。
 use crate::tls;
 use anyhow::{Result, ensure};
 use dnf_protocol::{
@@ -6,7 +6,7 @@ use dnf_protocol::{
     town::{self, AreaState, MoveNotification, PositionUpdate},
 };
 use std::{
-    collections::{BTreeMap, VecDeque},
+    collections::{BTreeMap, BTreeSet, VecDeque},
     io::{self, Read},
     sync::{Arc, Mutex},
     time::Instant,
@@ -17,12 +17,14 @@ const MAX_PENDING_COUNT: usize = 8192;
 const MAX_PENDING_BYTES: usize = 4 * 1024 * 1024;
 
 struct Queued {
-    frame: Frame,
+    frame: Arc<Frame>,
+    queued_at: Instant,
     area_scoped: bool,
 }
 
 #[derive(Default)]
 struct Pending {
+    wake: std::sync::Weak<polling::Poller>,
     #[cfg(all(debug_assertions, not(feature = "packaged")))]
     kicked: bool,
     pickup_expiry: Option<i64>,
@@ -30,6 +32,7 @@ struct Pending {
     pvp_deadline: Option<Instant>,
     settlement: Option<Instant>,
     experience: Option<crate::experience::Request>,
+    patches: Vec<Frame>,
     frames: VecDeque<Queued>,
     bytes: usize,
     overflow: bool,
@@ -39,6 +42,91 @@ struct Pending {
 pub struct Outbox(Arc<Mutex<Pending>>);
 
 impl Outbox {
+    /// 检查是否仍是发起请求时的同一份选角租约。
+    pub(crate) fn same(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+    /// 对端通知和待合入的快照增量同序。慢连接两个方向均受可靠队列上限约束。
+    pub(crate) fn patch(&self, frames: Vec<Frame>) {
+        if let Ok(mut p) = self.0.lock() {
+            let bytes: usize = p.patches.iter().chain(&frames).map(|f| f.body.len()).sum();
+            if p.patches.len() + frames.len() > MAX_PENDING_COUNT || bytes > MAX_PENDING_BYTES {
+                p.overflow = true;
+                return;
+            }
+            let wake = p.frames.is_empty().then(|| p.wake.upgrade()).flatten();
+            p.patches.extend_from_slice(&frames);
+            for frame in frames {
+                if !Self::push(&mut p, Arc::new(frame), false) {
+                    break;
+                }
+            }
+            drop(p);
+            if let Some(wake) = wake {
+                let _ = wake.notify();
+            }
+        }
+    }
+
+    /// 等待本公会的前一条命令时，前一批公告可能刚到达。将它们放在本次直接回复之前，
+    /// 防止先发新快照、再发旧快照。只取走当前批次，后续消息仍由接收线程正常发送。
+    pub(crate) fn before_guild_command(&self, before: &mut Vec<Frame>) -> Result<Vec<Frame>> {
+        let (frames, patches) = {
+            let mut pending = self
+                .0
+                .lock()
+                .map_err(|_| io::Error::other("town queue poisoned"))?;
+            ensure!(!pending.overflow, "town notification queue overflow");
+            pending.bytes = 0;
+            (
+                std::mem::take(&mut pending.frames),
+                std::mem::take(&mut pending.patches),
+            )
+        };
+        before.extend(
+            frames
+                .into_iter()
+                .map(|item| Arc::unwrap_or_clone(item.frame)),
+        );
+        Ok(patches)
+    }
+
+    /// 仅由角色所属频道消费。离线后的队列不会被下次选角复用。
+    pub(crate) fn take_patches(&self) -> Vec<Frame> {
+        std::mem::take(&mut self.0.lock().unwrap().patches)
+    }
+
+    /// 队列只保留唤醒句柄的弱引用，不延长连接寿命。
+    pub(crate) fn set_waker(&self,poller:&Arc<polling::Poller>){
+        if let Ok(mut p)=self.0.lock(){p.wake=Arc::downgrade(poller);}
+    }
+
+
+    /// 房间工作期间的通知暂存在独立队列，提交后才按原队列顺序投递。
+    pub(crate) fn publish_to(&self, out: &Self) {
+        let mut pending = self.0.lock().expect("room outbox");
+        for item in pending.frames.drain(..) {
+            out.enqueue(item.frame, false);
+        }
+        if let Some(end) = pending.pickup_expiry {
+            out.schedule_pickup_expiry(end);
+        }
+        if let Some(at) = pending.settlement {
+            out.schedule_settlement(at);
+        }
+        if let Some(at) = pending.pvp_deadline {
+            out.schedule_pvp(at);
+        }
+        if let Some(at) = pending.boss_clear {
+            out.schedule_boss_clear(at);
+        }
+        if pending.overflow
+            && let Ok(mut p) = out.0.lock()
+        {
+            p.overflow = true;
+        }
+    }
+
     /// 让目标连接在下一轮写队列时沿正常断线路径释放角色。
     #[cfg(all(debug_assertions, not(feature = "packaged")))]
     pub(super) fn kick(&self) {
@@ -111,11 +199,11 @@ impl Outbox {
     }
     /// 频道通知不绑定当前视野，换区时保留组队、身份及选图消息。
     pub(super) fn queue(&self, frame: &Frame) -> bool {
-        self.enqueue(frame, false)
+        self.enqueue(Arc::new(frame.clone()), false)
     }
     /// 同一个 USERINFO0 可能来自队伍或街道，由发送点决定其有效范围。
     pub(super) fn queue_area(&self, frame: &Frame) {
-        self.enqueue(frame, true);
+        self.enqueue(Arc::new(frame.clone()), true);
     }
     /// 对应 TownPresence.LeaveLocked，只撤销还未发出的旧街道增量。
     fn discard_area(&self) {
@@ -129,10 +217,25 @@ impl Outbox {
         }
     }
     /// 只在内存里排队。可靠通知无法保留时交由接收线程终止会话，不能静默丢掉离场。
-    fn enqueue(&self, frame: &Frame, area_scoped: bool) -> bool {
+    pub(crate) fn enqueue(&self, frame: Arc<Frame>, area_scoped: bool) -> bool {
         let Ok(mut pending) = self.0.lock() else {
             return false;
         };
+        let wake = pending
+            .frames
+            .is_empty()
+            .then(|| pending.wake.upgrade())
+            .flatten();
+        let ok = Self::push(&mut pending, frame, area_scoped);
+        drop(pending);
+        if ok && let Some(wake) = wake {
+            let _ = wake.notify();
+        }
+        ok
+    }
+
+    /// 同一批公会通知和快照增量在同一把队列锁内排序，释放后只唤醒一次。
+    fn push(pending: &mut Pending, frame: Arc<Frame>, area_scoped: bool) -> bool {
         if pending.overflow {
             return false;
         }
@@ -153,7 +256,8 @@ impl Outbox {
         }
         pending.bytes += frame.body.len();
         pending.frames.push_back(Queued {
-            frame: frame.clone(),
+            frame,
+            queued_at: Instant::now(),
             area_scoped,
         });
         true
@@ -184,6 +288,7 @@ impl Outbox {
             };
             for item in batch {
                 wire::write_server(stream, &item.frame).map_err(io::Error::other)?;
+                crate::metrics::sample("queue_to_write",item.queued_at);
             }
             let Some(request) = request else {
                 return Ok(());
@@ -249,6 +354,7 @@ struct Member {
 #[derive(Default)]
 pub struct TownPresence {
     members: BTreeMap<u16, Member>,
+    areas: BTreeMap<(u8,u8,u8,Option<i64>),BTreeSet<u16>>,
 }
 
 /// 频道推送均使用通知帧，ActorId 永远由租约所属连接提供。
@@ -283,13 +389,20 @@ impl TownPresence {
 
     /// 区域可见性必须同时满足同频道、同城镇和同区域。私人 gate 不加入共享表，等价于按独占角色区分 PrivateOwner。
     fn peers(&self, channel: u8, state: &AreaState, scope: Option<i64>) -> impl Iterator<Item = &Member> {
-        self.members.values().filter(move |m| {
-            m.channel == channel
-                && m.scope == scope
-                && m.state.actor_id != state.actor_id
-                && m.state.town == state.town
-                && m.state.area == state.area
-        })
+        let actor=state.actor_id;
+        self.areas.get(&(channel,state.town,state.area,scope)).into_iter().flatten()
+            .filter(move |&&id|id!=actor).map(|id|&self.members[id])
+    }
+
+    /// 离场、过门、进本和断线共用同一索引删除路径，不保留空街道。
+    fn remove(&mut self,actor:u16)->Option<Member>{
+        let old=self.members.remove(&actor)?;
+        let key=(old.channel,old.state.town,old.state.area,old.scope);
+        if let Some(actors)=self.areas.get_mut(&key){
+            actors.remove(&actor);
+            if actors.is_empty(){self.areas.remove(&key);}
+        }
+        Some(old)
     }
 
     /// 同区广播包含发起者。
@@ -311,7 +424,7 @@ impl TownPresence {
 
     /// 离开旧区域时只向原视野发目的地 23，返回选角或断线时发送 6。频道消息继续保留。
     pub fn leave(&mut self, actor_id: u16, destination: Option<&AreaState>) {
-        if let Some(old) = self.members.remove(&actor_id) {
+        if let Some(old) = self.remove(actor_id) {
             old.outbox.discard_area();
             let frame = match destination {
                 Some(next) => notification(town::USER_AREA, next.body()),
@@ -329,7 +442,7 @@ impl TownPresence {
 
     /// TownPresence.EnterDungeon 在选图时撤销视野，原门点保留给取消选图，255 只写入给本人的通知。
     pub fn enter_dungeon(&mut self, actor: u16) {
-        if let Some(member) = self.members.remove(&actor) {
+        if let Some(member) = self.remove(actor) {
             // 活动状态由频道按整队发送，区域队列只负责本人离场。
             member.outbox.discard_area();
             let mut state = member.state;
@@ -373,6 +486,7 @@ impl TownPresence {
         if private {
             return Ok(());
         }
+        self.areas.entry((channel,state.town,state.area,scope)).or_default().insert(state.actor_id);
         self.members.insert(
             state.actor_id,
             Member {
@@ -406,9 +520,9 @@ impl TownPresence {
                 speed,
             },
         };
-        let frame = notification(town::USER_MOVE, movement.body());
+        let frame = Arc::new(notification(town::USER_MOVE, movement.body()));
         for peer in self.peers(channel, state, scope) {
-            peer.outbox.queue_area(&frame);
+            peer.outbox.enqueue(frame.clone(),true);
         }
         Ok(())
     }

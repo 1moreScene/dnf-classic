@@ -2,8 +2,9 @@
 use super::*;
 use dnf_game::inventory::{Destination, DiscardKind, destination, discard_kind};
 use dnf_protocol::inventory::{Discard, Item};
-use rusqlite::{Connection, OptionalExtension, params};
+use crate::db::{Connection, OptionalExtension, params};
 
+#[derive(Clone)]
 pub(super) struct Instance {
     item: Item,
     look: u32,
@@ -14,8 +15,8 @@ pub(super) struct Instance {
 }
 
 impl Instance {
-    /// 掷骰试写和正式入包使用同一路径。过期、满包和锁定的堆都不会导致原物品被覆盖。
-    pub(super) fn grant(&self, db: &Connection, id: i64) -> Result<Option<(u16, Frame)>> {
+    /// 掷骰容量检查和正式入包使用同一路径。过期、满包和锁定的堆都不会导致原物品被覆盖。
+    pub(super) fn grant(&self, db: &Connection, id: i64, write: bool) -> Result<Option<(u16, Frame)>> {
         let end = self.expires;
         if end != 0 && end <= crate::avatar::now()? {
             return Ok(None);
@@ -30,7 +31,7 @@ impl Instance {
         )? else {
             return Ok(None);
         };
-        for item in &plan {
+        for item in plan.iter().filter(|_| write) {
             db.execute("INSERT INTO character_items(character_id,space,slot,item_id,additional,attribute,durability,sealed,
                        enchant,enhance_type,enhance_value,avatar_sockets,look,acquired_at,expires_at)
                        VALUES(?1,0,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)

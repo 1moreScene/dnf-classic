@@ -12,9 +12,11 @@ use crate::jobs::common::{AreaChange, CommonSkills, ICON_SOUND, TimedIcon};
 
 /// 578F40 为附加效果各自保存结束时间与 +52 可解除标志。
 pub(super) struct TimedChange {
+    order: u64,
     change: ChangeStatus,
     extra: Vec<ChangeStatus>,
     icon: Option<Box<TimedIcon>>,
+    particle: Option<Box<(Arc<crate::particle_scene::GraphicSource>,Option<crate::particle::Emitter>)>>,
     appendage_kind: Option<i32>,
     end: i32,
     dispellable: bool,
@@ -417,9 +419,11 @@ impl Monster {
             }
             let change=changes.remove(0);
             self.changes.push(TimedChange {
+                order: crate::character::appendage_order(),
                 change,
                 extra: changes,
                 icon: None,
+                particle:None,
                 appendage_kind: category.map(|(kind,_)|kind),
                 end: now.wrapping_add(duration),
                 dispellable,
@@ -445,19 +449,58 @@ impl Monster {
             }
         }
         self.changes.push(TimedChange {
+            order: crate::character::appendage_order(),
             change: effect.change,
             extra: Vec::new(),
             icon: None,
+            particle:None,
             appendage_kind: Some(effect.kind),
             end: now.wrapping_add(effect.duration),
             dispellable: effect.dispellable,
         });
     }
 
+    /// 5AD4F0 的物理、魔法攻击加成共享附加对象，5AD580 的发射器随附加一起卸下。
+    pub(super) fn attach_attack_power(&mut self,value:i32,duration:i32,now:i32,graphic:Arc<crate::particle_scene::GraphicSource>) {
+        if self.hp<=0 || duration<=0 {return}
+        let changes=[6,7].map(|kind|ChangeStatus{kind,percent:true,value:value as f32});
+        self.attach_stat_group(changes.into(),duration,now,true,None);
+        self.changes.last_mut().unwrap().particle=Some(Box::new((graphic,None)));
+    }
+
+    /// 5AD658 使用受益者当前坐标，发射高度为脚底上方 50。
+    pub(super) fn advance_attack_power(&mut self,scene:&mut crate::particle_scene::ParticleScene,now:i32)->Result<()> {
+        let [x,y,z]=self.position();
+        for state in &mut self.changes {
+            if let Some((graphic,clock))=state.particle.as_deref_mut() {
+                let emitter=clock.get_or_insert_with(||scene.emitter(now));
+                scene.emit_following(graphic,emitter,[x,y,z+50],now,None)?;
+            }
+        }
+        Ok(())
+    }
+
     /// 827DB0 同一标志参与选招和解除。
-    pub(super) fn has_dispellable(&self)->bool {self.changes.iter().any(|e|e.dispellable)}
+    pub(super) fn has_dispellable(&self)->bool {!self.enchantments.is_empty() || self.changes.iter().any(|e|e.dispellable)}
+    /// 7FD610 遇到第一个可解除的附加就停止。
+    pub(super) fn remove_one_dispellable(&mut self)->bool {
+        let change = self.changes.iter().position(|c| c.dispellable);
+        if let Some(order) = self.enchantments.first().and_then(|e| e.dispel_order)
+            && change.is_none_or(|i| order < self.changes[i].order)
+        {
+            self.enchantments.remove(0);
+        } else if let Some(i) = change {
+            self.changes.remove(i);
+        } else {
+            return false;
+        }
+        true
+    }
+
     /// 45FBB0 仅结束 +74 返回真的附加效果，不清空异常状态槽。
     pub fn disenchant(&mut self) {
+        // 83C7A3、83A504 经 578F40 将附魔标为可驱散。已安装的 ATK 副本保留。
+        self.enchantments.clear();
         self.changes.retain(|c| !c.dispellable);
     }
     /// 5B0470 的 33 号固定变化使用浮点命中惩罚，保留小数直到攻击方判定。
@@ -468,7 +511,7 @@ impl Monster {
 
     /// 不含附加能力的实例沿用模板属性，避免每次攻击复制整份资料。
     pub(super) fn has_attribute_changes(&self) -> bool {
-        !self.native_multipliers.is_empty() || !self.aura_changes.is_empty() || !self.changes.is_empty() || self.act_attributes.is_some()
+        self.golem.as_ref().is_some_and(|g|g.focus.is_some() || self.native_ai_mode.mode==9) || !self.native_multipliers.is_empty() || !self.aura_changes.is_empty() || !self.changes.is_empty() || self.act_attributes.is_some()
     }
 
     /// 5B0470 按能力编号合并装备、范围和当前实例的 ACT 附加，保留公共取整顺序。
@@ -477,6 +520,11 @@ impl Monster {
             return base;
         }
         let mut value = AttributeValue { base, multiplier:self.native_multipliers.get(&kind).copied().unwrap_or(1.) };
+        // 804840、8047F0 对 +40 分别调用 46F410、46F2F0。5B1668 第三号分支为物防。
+        if kind==3 && self.golem.is_some() && self.native_ai_mode.mode==9
+            && !matches!(self.info.monster_index,75|76|78) {value.multiplier-=0.2;}
+        // 806929…806B8A 以四项百分比安装到同一属性变化，重复通知替换旧值。
+        if let Some(rate)=self.platany_change(kind) {value.multiplier+=rate as f32 * 0.01;}
         for c in self.changes.iter().flat_map(TimedChange::values).chain(&self.aura_changes)
             .chain(self.act_attributes.iter().flat_map(|v| v.changes()))
             .chain(self.act_attributes.iter().flat_map(|v|v.element_tolerances())) {

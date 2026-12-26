@@ -2,7 +2,7 @@
 use crate::{Session, Store};
 use anyhow::Result;
 use dnf_protocol::{Reader, skill::Learned};
-use rusqlite::params;
+use crate::db::params;
 impl Session {
     /// 只有原等级、原 SP 和槽位都仍相符才提交，首次学习自动分配可用位置。
     pub(super) fn buy_skill(&mut self, store: &mut Store, body: &[u8]) -> Result<Vec<u8>> {

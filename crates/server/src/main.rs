@@ -1,7 +1,11 @@
-//! 纯 Rust 角色服务：账号认证、列表、角色创建、删除、选择与返回，SQLite 原子持久化。
+//! 纯 Rust 角色服务：账号认证、列表、角色创建、删除、选择与返回，MySQL 原子持久化。
 use anyhow::{Context, Result, bail, ensure};
 use dnf_protocol::{self as wire, Character, Frame, Reader};
-use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use crate::db::{Connection, OptionalExtension, TransactionBehavior, params};
+mod db;
+mod room;
+mod world;
+mod metrics;
 mod account;
 mod admission;
 mod avatar;
@@ -62,38 +66,39 @@ const SERVER_GROUP: u8 = 0;
 const INITIAL_TOWN: u8 = 1;
 
 struct Store {
+    reward_rules: dungeon::RewardRules,
+    busy: BTreeSet<u16>,
+    guild_updates: BTreeSet<i64>,
     disjoint_shops:std::collections::BTreeMap<u16,disjoint::Shop>,
-    creature_growth: dnf_pvf::equipment::CreatureGrowth,
-    quest_letters: std::collections::BTreeMap<String, String>,
-    stackable_text: std::collections::BTreeMap<String, String>,
-    quests: std::collections::BTreeMap<u16, dnf_pvf::quest::Quest>,
-    tutorial_rewards: std::collections::BTreeMap<u8, Vec<[u32; 2]>>,
-    guild_invites: std::collections::BTreeMap<i64,guild::Invitation>,
-    guild_rates:guild::ExperienceRates,
-    guild_rules: dnf_pvf::guild::GuildRules,
-    power_rules: dnf_pvf::power::PowerRules,
-    cash_shop: dnf_pvf::cash_shop::CashShopRules,
+    creature_growth: Arc<dnf_pvf::equipment::CreatureGrowth>,
+    quest_letters: Arc<std::collections::BTreeMap<String, String>>,
+    stackable_text: Arc<std::collections::BTreeMap<String, String>>,
+    quests: Arc<std::collections::BTreeMap<u16, dnf_pvf::quest::Quest>>,
+    tutorial_rewards: Arc<std::collections::BTreeMap<u8, Vec<[u32; 2]>>>,
+    world: Arc<world::World>,
+    guild_rates: Arc<guild::ExperienceRates>,
+    guild_rules: Arc<dnf_pvf::guild::GuildRules>,
+    power_rules: Arc<dnf_pvf::power::PowerRules>,
+    cash_shop: Arc<dnf_pvf::cash_shop::CashShopRules>,
     channels: channel::Channels,
-    pvp: dnf_pvf::pvp::Rules,
-    dev_seed: Option<dev_seed::DevSeed>,
-    progression: experience::Progression,
-    character_documents: std::collections::BTreeMap<u8, dnf_pvf::character::Document>,
-    favor: dnf_pvf::npc::favor::NpcFavorCatalog,
-    npc_recipes: std::collections::BTreeSet<u32>,
-    archive: dnf_pvf::Archive,
-    entry_consumables: BTreeSet<u32>,
-    equipment: dnf_pvf::equipment::Catalog,
-    equipment_rules: dnf_game::character::equipment::EquipmentRules,
+    pvp: Arc<dnf_pvf::pvp::Rules>,
+    dev_seed: Option<Arc<dev_seed::DevSeed>>,
+    progression: Arc<experience::Progression>,
+    character_documents: std::collections::BTreeMap<u8, Arc<dnf_pvf::character::Document>>,
+    favor: Arc<dnf_pvf::npc::favor::NpcFavorCatalog>,
+    npc_recipes: Arc<std::collections::BTreeSet<u32>>,
+    archive: Arc<dnf_pvf::Archive>,
+    entry_consumables: Arc<BTreeSet<u32>>,
+    equipment: Arc<dnf_pvf::equipment::Catalog>,
+    equipment_rules: Arc<dnf_game::character::equipment::EquipmentRules>,
     equipment_types: Arc<std::collections::BTreeMap<u32, bool>>,
-    stackables: BTreeSet<u32>,
-    maps: Option<dnf_game::dungeon::MapCatalog>,
+    stackables: Arc<BTreeSet<u32>>,
+    maps: Option<Arc<dnf_game::dungeon::MapCatalog>>,
     database: Connection,
-    leases: BTreeSet<i64>,
-    names: dnf_pvf::names::NameRules,
+    leases: world::Leases,
+    names: Arc<dnf_pvf::names::NameRules>,
     town: town_presence::TownPresence,
     parties: party::PartyRegistry,
-    actor_ids: BTreeSet<u16>,
-    next_actor_id: u16,
 }
 #[derive(Clone)]
 struct Stored {
@@ -104,6 +109,12 @@ struct Session {
     loaded_mail: std::collections::BTreeSet<u32>,
     guild_registration: [Option<(i64,String)>;2],
     channel: u8,
+    area_dirty: bool,
+    growth_version: i64,
+    premium_version: u64,
+    premium_external: i64,
+    pending_returns: bool,
+    retry_returns: bool,
     next_premium_sync: i64,
     premium_deadlines: std::collections::BTreeMap<u8, i64>,
     next_expiry: i64,
@@ -132,9 +143,13 @@ struct Session {
     ticket: wire::tls::Ticket,
 }
 struct Shared {
+    favor_begin: u8,
     #[cfg(all(debug_assertions, not(feature = "packaged")))]
     gm_listener: std::net::IpAddr,
-    store: Mutex<Store>,
+    lanes: std::collections::BTreeMap<u8,world::Lane>,
+    world: Arc<world::World>,
+    lobby: Mutex<channel::Channels>,
+    pool: Option<mysql::Pool>,
     peers: std::collections::BTreeMap<u8, peer_network::PeerServices>,
     limits: admission::Limits,
     channel_tls: Arc<rustls::ServerConfig>,
@@ -180,20 +195,12 @@ impl Store {
                 .collect();
         Ok((archive, equipment, stackables))
     }
-    /// 建立仅属于本项目的数据库，口令使用带随机盐的标准 PBKDF2 格式保存。
-    fn open(path: &PathBuf, resources: &Resources) -> Result<Self> {
-        let (archive, equipment, stackables) = Self::load_pvf(resources, false)?;
-        let pvp = dnf_pvf::pvp::Rules::load(&archive)?;
-        let names = dnf_pvf::names::NameRules::parse(
-            &archive.read("etc/invalidname.etc")?,
-            &archive.read("etc/slangname.etc")?,
-        )?;
-        // 启动时仍检查新角色入口，登录时按所选角色单独解析。
-        dnf_game::town::login_entry(&archive, INITIAL_TOWN, 0)?;
+    /// 显式指定旧文件时用于开发回归及离线升级，MySQL 初始化失败不会切回旧库。
+    fn open_sqlite(path: &PathBuf, pvp: &dnf_pvf::pvp::Rules) -> Result<Connection> {
         if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
             fs::create_dir_all(parent)?;
         }
-        let mut db = Connection::open(path)?;
+        let db = Connection::open(path)?;
         db.busy_timeout(Duration::from_secs(5))?;
         db.execute_batch("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;
             CREATE TABLE IF NOT EXISTS schema_version(version INTEGER NOT NULL);
@@ -263,28 +270,56 @@ impl Store {
         mail::schema(&db)?;
         npc::schema(&db)?;
         tutorial::schema(&db)?;
+        Ok(db)
+    }
+    /// 建立仅属于本项目的数据库，口令使用带随机盐的标准 PBKDF2 格式保存。
+    fn open(path: &PathBuf, resources: &Resources) -> Result<Self> {
+        let (archive, equipment, stackables) = Self::load_pvf(resources, false)?;
+        let pvp = dnf_pvf::pvp::Rules::load(&archive)?;
+        let names = dnf_pvf::names::NameRules::parse(
+            &archive.read("etc/invalidname.etc")?,
+            &archive.read("etc/slangname.etc")?,
+        )?;
+        // 启动时仍检查新角色入口，登录时按所选角色单独解析。
+        dnf_game::town::login_entry(&archive, INITIAL_TOWN, 0)?;
+        let db = if path.extension().is_some_and(|ext| ext=="json") {
+            Connection::mysql(path)?
+        } else {
+            ensure!(cfg!(debug_assertions) && !cfg!(feature="packaged") || cfg!(test),
+                "正式服务端需要 MySQL JSON 配置");
+            Self::open_sqlite(path, &pvp)?
+        };
+        let start=std::time::Instant::now();
+        let mut reward_rules=dungeon::RewardRules::load(&archive)?;
+        reward_rules.prepare_candidates(&archive)?;
+        let maps=Some(Arc::new(dnf_game::dungeon::MapCatalog::load(&archive)?));
+        metrics::sample("rules",start);
+        let world=Arc::new(world::World::default());
         Ok(Self {
-            creature_growth: dnf_pvf::equipment::CreatureGrowth::load(&archive)?,
-            quest_letters: dnf_pvf::channel::strings(&resources.quest_text()?)?,
-            stackable_text: dnf_pvf::channel::strings(&resources.stackable_text()?)?,
-            quests: dnf_pvf::quest::Quest::catalog(&archive)?,
-            tutorial_rewards: dnf_pvf::town::tutorial::tutorial_rewards(&archive)?,
-            guild_invites:Default::default(),
+            busy: Default::default(),
+            guild_updates:Default::default(),
+            reward_rules,
+            creature_growth: Arc::new(dnf_pvf::equipment::CreatureGrowth::load(&archive)?),
+            quest_letters: Arc::new(dnf_pvf::channel::strings(&resources.quest_text()?)?),
+            stackable_text: Arc::new(dnf_pvf::channel::strings(&resources.stackable_text()?)?),
+            quests: Arc::new(dnf_pvf::quest::Quest::catalog(&archive)?),
+            tutorial_rewards: Arc::new(dnf_pvf::town::tutorial::tutorial_rewards(&archive)?),
+            leases:world.leases.clone(),world,
             disjoint_shops:Default::default(),
-            guild_rates:guild::ExperienceRates::load(&archive)?,
-            guild_rules: dnf_pvf::guild::GuildRules::load(&archive)?,
-            power_rules: dnf_pvf::power::PowerRules::load(&archive)?,
-            cash_shop: dnf_pvf::cash_shop::CashShopRules::load(&archive)?,
+            guild_rates: Arc::new(guild::ExperienceRates::load(&archive)?),
+            guild_rules: Arc::new(dnf_pvf::guild::GuildRules::load(&archive)?),
+            power_rules: Arc::new(dnf_pvf::power::PowerRules::load(&archive)?),
+            cash_shop: Arc::new(dnf_pvf::cash_shop::CashShopRules::load(&archive)?),
             channels: channel::Channels::load(&archive, &resources.channel_text()?)?,
-            pvp,
+            pvp: Arc::new(pvp),
             dev_seed: None,
-            progression: experience::Progression::load(&archive)?,
+            progression: Arc::new(experience::Progression::load(&archive)?),
             character_documents: Default::default(),
-            favor: dnf_pvf::npc::favor::NpcFavorCatalog::load(&archive)?,
-            npc_recipes: dnf_pvf::recipe::CompoundRecipe::npc_recipes(&archive)?,
-            entry_consumables: dnf_pvf::town::dungeon::DungeonScript::entry_consumables(&archive)?,
-            equipment_rules: dnf_game::character::equipment::EquipmentRules::load(&archive)?,
-            archive,
+            favor: Arc::new(dnf_pvf::npc::favor::NpcFavorCatalog::load(&archive)?),
+            npc_recipes: Arc::new(dnf_pvf::recipe::CompoundRecipe::npc_recipes(&archive)?),
+            entry_consumables: Arc::new(dnf_pvf::town::dungeon::DungeonScript::entry_consumables(&archive)?),
+            equipment_rules: Arc::new(dnf_game::character::equipment::EquipmentRules::load(&archive)?),
+            archive: Arc::new(archive),
             equipment_types: Arc::new(
                 equipment
                     .0
@@ -292,28 +327,14 @@ impl Store {
                     .map(|(&id, e)| (id, e.avatar.is_some()))
                     .collect(),
             ),
-            equipment,
-            stackables,
+            equipment: Arc::new(equipment),
+            stackables: Arc::new(stackables),
             database: db,
-            maps: None,
-            leases: BTreeSet::new(),
-            names,
+            maps,
+            names: Arc::new(names),
             town: Default::default(),
             parties: Default::default(),
-            actor_ids: BTreeSet::new(),
-            next_actor_id: 1,
         })
-    }
-    /// 对照 TownPresence.Acquire 分配连接期 ActorId；保留 10000 起的副本动态对象编号区间。
-    fn acquire_actor(&mut self) -> Result<u16> {
-        for _ in 1..10000 {
-            let id = self.next_actor_id;
-            self.next_actor_id = if id == 9999 { 1 } else { id + 1 };
-            if self.actor_ids.insert(id) {
-                return Ok(id);
-            }
-        }
-        bail!("channel actor identifiers exhausted")
     }
     /// 按账号和槽位读取角色，不向客户端暴露数据库主键。
     fn list(&self, account: i64) -> Result<Vec<Stored>> {
@@ -330,11 +351,11 @@ impl Store {
                         level: r.get(5)?,
                         pvp_grade: r.get(6)?,
                         appearance: wire::default_appearance(r.get(3)?)
-                            .map_err(|_| rusqlite::Error::InvalidQuery)?,
+                            .map_err(|_| crate::db::Error::InvalidQuery)?,
                     },
                 })
             })?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
+            .collect::<crate::db::Result<Vec<_>>>()?;
         for stored in &mut rows {
             self.roster_equipment(stored)?;
         }
@@ -363,15 +384,15 @@ impl Store {
         let used: BTreeSet<i64> = tx
             .prepare("SELECT slot_index FROM characters WHERE account_id=?1")?
             .query_map([account], |row| row.get(0))?
-            .collect::<rusqlite::Result<_>>()?;
+            .collect::<crate::db::Result<_>>()?;
         let slot = (0..16i64).find(|slot| !used.contains(slot));
         let Some(slot) = slot else {
             return Ok(vec![0, 2]);
         };
-        tx.execute(
-            "INSERT INTO characters(account_id,slot_index,name,job) VALUES(?1,?2,?3,?4)",
+        if tx.execute(
+            "INSERT OR IGNORE INTO characters(account_id,slot_index,name,job) VALUES(?1,?2,?3,?4)",
             params![account, slot, name, job],
-        )?;
+        )? == 0 {return Ok(vec![0,18]);}
         let id = tx.last_insert_rowid();
         Self::insert_progress(&tx, id, &self.character_documents[&job], INITIAL_CHARACTER_WIN_POINTS)?;
         if let Some(seed) = &self.dev_seed {
@@ -380,6 +401,12 @@ impl Store {
         tx.commit()?;
         Ok(vec![1])
     }
+}
+
+struct StreetEntry {
+    private: bool,
+    scope: Option<i64>,
+    record: Option<wire::pvp::PvpRecord>,
 }
 
 impl Session {
@@ -415,7 +442,7 @@ impl Session {
         quest::selection(&store.database, id, &mut body)?;
         let completed = store.database.prepare_cached(
             "SELECT quest_id FROM character_completed_quests WHERE character_id=?1 ORDER BY quest_id"
-        )?.query_map([id], |r| r.get::<_, u16>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        )?.query_map([id], |r| r.get::<_, u16>(0))?.collect::<crate::db::Result<Vec<_>>>()?;
         let mapped = dnf_game::town::travel::write_completed(&mut body, &store.archive, &completed)?;
         body.extend([town, 0]);
         let tutorial = tutorial::selection(&store.database, id, &mut body)?;
@@ -430,16 +457,48 @@ impl Session {
         state: wire::town::AreaState,
         frames: &mut Vec<Frame>,
     ) -> Result<()> {
+        let entry = self.prepare_area(store, &state, frames)?;
+        self.publish_area(store, state, frames, entry)
+    }
+
+    /// 普通选角入场和过门仅占用本人席位。持久化成功后再替换原街道视野。
+    fn enter_street<'a>(
+        &mut self,
+        shared: &'a Shared,
+        mut store: std::sync::MutexGuard<'a, Store>,
+        state: wire::town::AreaState,
+        frames: &mut Vec<Frame>,
+    ) -> Result<std::sync::MutexGuard<'a, Store>> {
+        if shared.pool.is_none() {
+            self.enter_area(&mut store, state, frames)?;
+            return Ok(store);
+        }
+        let worker = store.detached()?;
+        let (mut store, _, entry) = self.outside(
+            shared,
+            store,
+            &[self.actor_id],
+            worker,
+            "street",
+            |s, db| s.prepare_area(db, &state, frames),
+        )?;
+        self.publish_area(&mut store, state, frames, entry)?;
+        Ok(store)
+    }
+
+    /// 首次选角的锁定物品、邮件和决斗记录随本人的位置一起准备，期间不操作在线名册。
+    fn prepare_area(
+        &mut self,
+        store: &Store,
+        state: &wire::town::AreaState,
+        frames: &mut Vec<Frame>,
+    ) -> Result<StreetEntry> {
         let private = dnf_pvf::town::Town::load(&store.archive, state.town)?
             .area(state.area)?
             .is_gate();
         if self.area.is_none() {
             self.sync_item_locks(store, frames, false)?;
         }
-        let identity = self
-            .town_identity
-            .as_ref()
-            .context("missing town identity")?;
         let scope = if state.town == 8 {
             let id = self.selected.as_ref().context("missing guild visitor")?.id;
             Some(store.member_agit(id)?.context("missing guild base")?.0)
@@ -451,13 +510,15 @@ impl Session {
                 .as_ref()
                 .context("selected character missing")?
                 .id,
-            &state,
+            state,
         )?;
-        store.close_shop(self.actor_id);
-        let out = self.outbox.get_or_insert_default();
+        self.area_dirty = false;
         // 首次确认赛利亚房间时随入场快照发送一次。换区、回房和副本返回已有 area，此消息不受项目规范约束。
         if self.area.is_none() && private {
-            let count = mail::pending(&store.database, self.selected.as_ref().context("missing recipient")?.id)?;
+            let count = mail::pending(
+                &store.database,
+                self.selected.as_ref().context("missing recipient")?.id,
+            )?;
             if count > 0 {
                 frames.push(mail::notice(count));
             }
@@ -468,13 +529,49 @@ impl Session {
                 )?,
             ));
         }
+        let record = if self.area.is_none() {
+            let row = self.selected.as_ref().context("未选角")?;
+            Some(party::PartyRegistry::read_record(
+                row,
+                &store.database,
+                &store.pvp,
+            )?)
+        } else {
+            None
+        };
+        Ok(StreetEntry {
+            private,
+            scope,
+            record,
+        })
+    }
+
+    /// 视野与名册同时更新，广播只入队，不在这里读写数据库和网络。
+    fn publish_area(
+        &mut self,
+        store: &mut Store,
+        state: wire::town::AreaState,
+        frames: &mut Vec<Frame>,
+        StreetEntry {
+            private,
+            scope,
+            record,
+        }: StreetEntry,
+    ) -> Result<()> {
+        let identity = self
+            .town_identity
+            .as_ref()
+            .context("missing town identity")?;
+        store.close_shop(self.actor_id);
+        let out = self.outbox.get_or_insert_default();
         let before_area = frames.len();
         store
             .town
             .enter(self.channel, &state, identity, private, scope, frames, out)?;
         store.parties.enter(self, &state, private, scope)?;
-        if self.area.is_none() {
-            let played = store.parties.load_record(self.actor_id, &store.database, &store.pvp)?;
+        store.world.register(self)?;
+        if let Some(record) = record {
+            let played = store.parties.install_record(self.actor_id, record)?;
             if store.channels.pvp(self.channel) {
                 store.parties.pvp_identities(self.actor_id, frames)?;
                 frames.push(store.parties.pvp_list(self.channel)?);
@@ -484,9 +581,22 @@ impl Session {
                 frames.insert(before_area, store.parties.pvp_record(self.actor_id));
             }
         }
-        self.agit_origin = dnf_game::town::agit_origin(self.area.as_ref(), self.agit_origin, state.town);
-        if !private{store.send_shops(self.channel,&state,frames)?;}
+        self.agit_origin =
+            dnf_game::town::agit_origin(self.area.as_ref(), self.agit_origin, state.town);
+        if !private {
+            store.send_shops(self.channel, &state, frames)?;
+        }
         self.area = Some(state);
+        Ok(())
+    }
+    /// 同区位置只保留最后一份。首次入城、换区直接保存，离场和断线补写尚未落库的坐标。
+    fn flush_area(&mut self, store: &Store) -> Result<()> {
+        if self.area_dirty
+            && let (Some(row), Some(area)) = (&self.selected, &self.area)
+        {
+            store.save_area(row.id, area)?;
+            self.area_dirty = false;
+        }
         Ok(())
     }
     /// 从最近成功下发的列表映射序号，并重新检查数据库中的账号、槽位及主键。
@@ -513,6 +623,181 @@ impl Session {
         self.roster = rows;
         Ok(())
     }
+    /// 同一账号的建角、删角、选角和列表在独立连接上顺序完成，生成完整回复后归还连接。
+    fn character_command(
+        &mut self,
+        store: &mut Store,
+        frame: &Frame,
+        selected_frames: &mut Vec<Frame>,
+    ) -> Result<(Option<Vec<u8>>, Option<Vec<Stored>>)> {
+        let mut reader = Reader::new(&frame.body);
+        let mut reply = None;
+        let mut send_roster = false;
+        match frame.opcode {
+            wire::GET_USERINFO => {
+                ensure!(
+                    self.account.is_some() && self.selected.is_none(),
+                    "invalid roster state"
+                );
+                reader.u16()?;
+                ensure!(reader.u8()? == 2, "unsupported userinfo subtype");
+                reader.padding()?;
+                selected_frames.push(
+                    store
+                        .options(self.account.context("unauthenticated")?)?
+                        .notification(),
+                );
+                send_roster = true;
+            }
+            wire::CREATE => {
+                ensure!(self.account.is_some(), "unauthenticated create");
+                if self.selected.is_some() {
+                    reply = Some(vec![0, 19]);
+                } else {
+                    let job = reader.u8()?;
+                    let name = reader.string(29)?;
+                    reader.padding()?;
+                    let result = store.create(self.account.expect("authenticated"), job, &name)?;
+                    send_roster = result[0] == 1;
+                    reply = Some(result);
+                }
+            }
+            wire::DELETE | wire::SELECT => {
+                ensure!(self.account.is_some(), "unauthenticated character command");
+                let index = reader.u8()?;
+                let confirmation = if frame.opcode == wire::DELETE {
+                    Some(reader.string(29)?)
+                } else {
+                    None
+                };
+                reader.padding()?;
+                let candidate = self.candidate(store, index)?;
+                if self.selected.is_some() {
+                    reply = Some(vec![0, 19]);
+                } else if let Some(mut row) = candidate {
+                    if store.leases.contains(&row.id) {
+                        reply = Some(vec![0, 19]);
+                    } else if frame.opcode == wire::DELETE {
+                        if confirmation.as_deref() != Some(&row.character.name) {
+                            reply = Some(vec![0, 21]);
+                        } else {
+                            let tx = store
+                                .database
+                                .transaction_with_behavior(TransactionBehavior::Immediate)?;
+                            // 词条 693 要求先退出公会。按 Handle_DELETE_CHARACTER 返回存储拒绝，保留连接。
+                            if tx
+                                .prepare("SELECT 1 FROM guild_members WHERE character_id=?1")?
+                                .exists([row.id])?
+                            {
+                                reply = Some(vec![0, 2]);
+                            } else {
+                                ensure!(tx.execute("DELETE FROM characters WHERE character_id=?1 AND account_id=?2 AND name=?3",params![row.id,self.account,row.character.name])?==1,"stale character deletion");
+                                tx.commit()?;
+                                reply = Some(vec![1]);
+                                send_roster = true;
+                            }
+                        }
+                    } else {
+                        let town = store.character_town(row.id)?;
+                        let entry =
+                            dnf_game::town::login_entry(&store.archive, town, self.actor_id)?;
+                        let phase = self
+                            .stamina_transfer
+                            .take()
+                            .map_or(stamina::Phase::Login, |t| {
+                                t.phase(row.id, store.channels.pvp(self.channel))
+                            });
+                        let (mut notifications, cera, next_expiry, status) =
+                            store.player_frames(&mut row, self.actor_id, phase)?;
+                        let permissions = store
+                            .database
+                            .prepare_cached(
+                                "SELECT dungeon_id,MAX(difficulty) FROM dungeon_permissions
+                             JOIN characters USING(character_id) WHERE account_id=?1
+                             GROUP BY dungeon_id ORDER BY dungeon_id",
+                            )?
+                            .query_map([self.account], |r| {
+                                Ok((r.get::<_, u16>(0)?, r.get::<_, u8>(1)?))
+                            })?
+                            .collect::<crate::db::Result<Vec<_>>>()?;
+                        if !permissions.is_empty() {
+                            notifications.push(town_presence::notification(
+                                wire::dungeon::DUNGEON_PERMISSIONS,
+                                wire::dungeon::permissions_body(&permissions)?,
+                            ));
+                        }
+                        self.next_expiry = next_expiry;
+                        self.town_identity = town_presence::identity(&notifications).cloned();
+                        let mut data = dungeon::snapshot(
+                            self.actor_id,
+                            &notifications,
+                            store.equipment_types.clone(),
+                        )?;
+                        self.next_status = status.next;
+                        data.fatigue = Some(status.fatigue.clone());
+                        // 先记版本再读期限，查询期间的跨频道续约仍会触发下一次复查。
+                        self.premium_version = store.database.premium_version();
+                        self.premium_deadlines = premium::deadlines(&store.database, row.id)?;
+                        self.pending_returns = premium::has_returns(&store.database, row.id)?;
+                        self.retry_returns = false;
+                        self.growth_version = store.database.external_version()?;
+                        self.premium_external = self.growth_version;
+                        self.next_premium_sync = 0;
+                        let now = avatar::now()?;
+                        for (&kind, &end) in &self.premium_deadlines {
+                            data.premiums
+                                .insert(kind, (end - now).clamp(0, i64::from(i32::MAX)) as u32);
+                        }
+                        self.loading_data = Some(data);
+                        timed_items::restore(&store.database, row.id, &mut notifications)?;
+                        *selected_frames = notifications;
+                        {
+                            let tx = store.database.unchecked_transaction()?;
+                            quest::refresh_daily(store, &tx, row.id)?;
+                            tx.commit()?;
+                        }
+                        let (body, mapped, tutorial) = self.selection_body(
+                            store,
+                            row.id,
+                            town,
+                            cera,
+                            &status.fatigue,
+                            status.expires,
+                        )?;
+                        // 未登记的完成位不能自行分配，补发与交付时相同的可接列表。
+                        if !mapped {
+                            selected_frames.push(quest::available(
+                                store,
+                                &store.database,
+                                row.id,
+                                row.character.level,
+                            )?);
+                        }
+                        if tutorial {
+                            selected_frames.push(town_presence::notification(
+                                wire::dungeon::TUTORIAL_NOTIFICATION,
+                                b"0000000".to_vec(),
+                            ));
+                        }
+                        self.pending_entry = Some(entry);
+                        self.loaded_mail.clear();
+                        ensure!(store.leases.insert(row.id), "角色租约冲突");
+                        self.selected = Some(row);
+                        reply = Some(body);
+                    }
+                } else {
+                    reply = Some(vec![0, 21]);
+                }
+            }
+            _ => unreachable!(),
+        }
+        mail::deliver_notices(store);
+        let roster = send_roster
+            .then(|| store.list(self.account.context("unauthenticated")?))
+            .transpose()?;
+        Ok((reply, roster))
+    }
+
     /// 分派角色命令，失败均保留已有角色记录与租约状态。
     fn dispatch(&mut self, stream: &mut tls::Channel, shared: &Shared, frame: Frame) -> Result<()> {
         if matches!(frame.opcode, wire::LOGIN | wire::account::REGISTER) {
@@ -522,32 +807,31 @@ impl Session {
         if frame.opcode == wire::channel::CHANGE {
             return self.change_channel(shared, stream, reader);
         }
-        let mut store = shared
-            .store
-            .lock()
-            .map_err(|_| anyhow::anyhow!("character store poisoned"))?;
+        let mut store = shared.actor_store(self.channel,self.actor_id)?;
         store.parties.sync_progress(self);
         let mut reply = None;
-        let mut send_roster = false;
+        let mut roster = None;
         let mut before_reply = Vec::new();
         let mut selected_frames = Vec::new();
-        let changes = store.database.total_changes();
+
         // 城镇药剂的 47 只允许紧接的一次 32 领回结果，不能跨换格或切换角色。
         if frame.opcode != wire::inventory::INCREASE_STATUS {
             self.pending_derived_status = None;
         }
         match frame.opcode {
             op if wire::pvp::Command::handles(op) => {
-                let Store{parties,channels,pvp,database,town,..}=&mut *store;
                 reply=Some(match wire::pvp::Command::parse(&frame){
                     Ok(wire::pvp::Command::Channels) if self.area.is_some() =>
                         wire::pvp::PvpChannels::default().body()?,
                     // 49 的配套统计尚未请求，不能让客户端主动提交的 61 改写胜负和段位。
                     Ok(wire::pvp::Command::Rank(_)) => vec![0, 19],
-                    Ok(command) if channels.pvp(self.channel) && self.area.is_some()
+                    Ok(command) if store.channels.pvp(self.channel) && self.area.is_some()
                         && self.dungeon.is_none() && self.selecting_dungeon.is_none() =>
-                        parties.pvp_command(self.actor_id, command, pvp, database,
-                            channels.script.channel(SERVER_GROUP, self.channel)?.kind, town)?,
+                    {
+                        let body;
+                        (store,body)=self.duel_command(shared,store,command)?;
+                        body
+                    },
                     _=>vec![0,19],
                 });
             }
@@ -654,133 +938,22 @@ impl Session {
                     selected_frames.push(info);
                 }
             }
-            wire::GET_USERINFO => {
-                ensure!(
-                    self.account.is_some() && self.selected.is_none(),
-                    "invalid roster state"
-                );
-                reader.u16()?;
-                ensure!(reader.u8()? == 2, "unsupported userinfo subtype");
-                reader.padding()?;
-                selected_frames.push(
-                    store
-                        .options(self.account.context("unauthenticated")?)?
-                        .notification(),
-                );
-                send_roster = true;
-            }
-            wire::CREATE => {
-                ensure!(self.account.is_some(), "unauthenticated create");
-                if self.selected.is_some() {
-                    reply = Some(vec![0, 19]);
-                } else {
-                    let job = reader.u8()?;
-                    let name = reader.string(29)?;
-                    reader.padding()?;
-                    let result = store.create(self.account.expect("authenticated"), job, &name)?;
-                    send_roster = result[0] == 1;
-                    reply = Some(result);
-                }
-            }
-            wire::DELETE | wire::SELECT => {
-                ensure!(self.account.is_some(), "unauthenticated character command");
-                let index = reader.u8()?;
-                let confirmation = if frame.opcode == wire::DELETE {
-                    Some(reader.string(29)?)
-                } else {
-                    None
-                };
-                reader.padding()?;
-                let candidate = self.candidate(&store, index)?;
-                if self.selected.is_some() {
-                    reply = Some(vec![0, 19]);
-                } else if let Some(mut row) = candidate {
-                    if store.leases.contains(&row.id) {
-                        reply = Some(vec![0, 19]);
-                    } else if frame.opcode == wire::DELETE {
-                        if confirmation.as_deref() != Some(&row.character.name) {
-                            reply = Some(vec![0, 21]);
-                        } else {
-                            let tx = store
-                                .database
-                                .transaction_with_behavior(TransactionBehavior::Immediate)?;
-                            // 词条 693 要求先退出公会。按 Handle_DELETE_CHARACTER 返回存储拒绝，保留连接。
-                            if tx.prepare("SELECT 1 FROM guild_members WHERE character_id=?1")?.exists([row.id])? {
-                                reply = Some(vec![0, 2]);
-                            } else {
-                                ensure!(tx.execute("DELETE FROM characters WHERE character_id=?1 AND account_id=?2 AND name=?3",params![row.id,self.account,row.character.name])?==1,"stale character deletion");
-                                tx.commit()?;
-                                reply = Some(vec![1]);
-                                send_roster = true;
-                            }
-                        }
-                    } else {
-                        let town = store.character_town(row.id)?;
-                        let entry = dnf_game::town::login_entry(&store.archive, town, self.actor_id)?;
-                        let phase=self.stamina_transfer.take().map_or(stamina::Phase::Login,|t|
-                            t.phase(row.id,store.channels.pvp(self.channel)));
-                        let (mut notifications, cera, next_expiry, status) =
-                            store.player_frames(&mut row, self.actor_id,phase)?;
-                        let permissions = store
-                            .database
-                            .prepare_cached(
-                                "SELECT dungeon_id,MAX(difficulty) FROM dungeon_permissions
-                             JOIN characters USING(character_id) WHERE account_id=?1
-                             GROUP BY dungeon_id ORDER BY dungeon_id",
-                            )?
-                            .query_map([self.account], |r| {
-                                Ok((r.get::<_, u16>(0)?, r.get::<_, u8>(1)?))
-                            })?
-                            .collect::<rusqlite::Result<Vec<_>>>()?;
-                        if !permissions.is_empty() {
-                            notifications.push(town_presence::notification(
-                                wire::dungeon::DUNGEON_PERMISSIONS,
-                                wire::dungeon::permissions_body(&permissions)?,
-                            ));
-                        }
-                        self.next_expiry = next_expiry;
-                        self.town_identity = town_presence::identity(&notifications).cloned();
-                        let mut data = dungeon::snapshot(
-                            self.actor_id,
-                            &notifications,
-                            store.equipment_types.clone(),
-                        )?;
-                        self.next_status = status.next;
-                        data.fatigue = Some(status.fatigue.clone());
-                        self.premium_deadlines = premium::deadlines(&store.database, row.id)?;
-                        let now = avatar::now()?;
-                        for (&kind, &end) in &self.premium_deadlines {
-                            data.premiums
-                                .insert(kind, (end - now).clamp(0, i64::from(i32::MAX)) as u32);
-                        }
-                        self.loading_data = Some(data);
-                        timed_items::restore(&store.database, row.id, &mut notifications)?;
-                        selected_frames = notifications;
-                        store.leases.insert(row.id);
-                        {
-                            let tx=store.database.unchecked_transaction()?;
-                            quest::refresh_daily(&store,&tx,row.id)?;
-                            tx.commit()?;
-                        }
-                        let (body, mapped, tutorial) = self.selection_body(
-                            &store, row.id, town, cera, &status.fatigue, status.expires,
-                        )?;
-                        // 未登记的完成位不能自行分配，补发与交付时相同的可接列表。
-                        if !mapped {
-                            selected_frames.push(quest::available(&store, &store.database, row.id, row.character.level)?);
-                        }
-                        if tutorial {
-                            selected_frames.push(town_presence::notification(
-                                wire::dungeon::TUTORIAL_NOTIFICATION, b"0000000".to_vec(),
-                            ));
-                        }
-                        self.pending_entry = Some(entry);
-                        self.loaded_mail.clear();
-                        self.selected = Some(row);
-                        reply = Some(body);
+            wire::GET_USERINFO | wire::CREATE | wire::DELETE | wire::SELECT => {
+                let account=self.account.context("unauthenticated character command")?;
+                if shared.pool.is_some() {
+                    let mut worker=store.detached()?;
+                    drop(store);
+                    let lock=shared.world.accounts.key(account);
+                    let begin=std::time::Instant::now();
+                    {
+                        let _account=lock.lock().map_err(|_|anyhow::anyhow!("account poisoned"))?;
+                        (reply,roster)=self.character_command(&mut worker,&frame,&mut selected_frames)?;
                     }
-                } else {
-                    reply = Some(vec![0, 21]);
+                    metrics::sample("character",begin);
+                    drop(worker);
+                    store=shared.actor_store(self.channel,self.actor_id)?;
+                }else{
+                    (reply,roster)=self.character_command(&mut store,&frame,&mut selected_frames)?;
                 }
             }
             wire::quest::ACCEPT_QUEST..=wire::quest::FINISH_QUEST => {
@@ -881,17 +1054,17 @@ impl Session {
             }
             wire::guild::JOIN_POWER | wire::guild::SECEDE_POWER
             | wire::guild::CREATE_GUILD_AGIT | wire::guild::DELETE_GUILD_AGIT => {
-                reply=Some(self.guild_service(&mut store,&frame,&mut selected_frames)?);
+                (store,reply)=self.guild_event(shared,store,&frame,&mut before_reply,|s,worker|s.guild_service(worker,&frame,&mut selected_frames).map(Some))?;
             }
             wire::guild::CALL_GUILD_INVITE..=wire::guild::GUILD_MASTER_DELEGATE
             | wire::guild::SET_SUB_GUILD_MASTER
             | wire::guild::CALL_GUILD_MEMBERS | wire::guild::CALL_GUILD_ALL_MEMBERS => {
-                reply=self.guild_social(&mut store,&frame,&mut selected_frames)?;
+                (store,reply)=self.guild_event(shared,store,&frame,&mut before_reply,|s,worker|s.guild_social(worker,&frame,&mut selected_frames))?;
             }
             wire::guild::OPEN_GUILD_CREATE_WINDOW | wire::guild::CHECK_GUILD_NAME_DOUBLE
             | wire::guild::CHECK_GUILD_ADDRESS_DOUBLE | wire::guild::CALL_GUILD_CREATE_RIGHT
             | wire::guild::CALL_GUILD_LEVEL_UP => {
-                reply=self.guild_command(&mut store,&frame,&mut selected_frames)?;
+                (store,reply)=self.guild_event(shared,store,&frame,&mut before_reply,|s,worker|s.guild_command(worker,&frame,&mut selected_frames))?;
             }
             wire::town::CHANGE_TUTORIAL_FLAG => {
                 reply = self.change_tutorial_flag(&mut store, &frame.body)?;
@@ -900,7 +1073,7 @@ impl Session {
                 reply = Some(self.reset_by_lethe(&mut store, &frame.body, &mut before_reply)?);
             }
             wire::skill::BUY_SKILL if matches!(frame.body.first(),Some(200..=211)) => {
-                reply=self.guild_command(&mut store,&frame,&mut selected_frames)?;
+                (store,reply)=self.guild_event(shared,store,&frame,&mut before_reply,|s,worker|s.guild_command(worker,&frame,&mut selected_frames))?;
             }
             wire::skill::BUY_SKILL => {
                 reply=Some(self.buy_skill(&mut store,&frame.body)?);
@@ -917,7 +1090,26 @@ impl Session {
             }
             wire::dungeon::SELECT_DUNGEON => {
                 let request = wire::dungeon::SelectDungeon::parse(&frame.body)?;
-                let result = self.select_dungeon(&mut store, request, &mut selected_frames)?;
+                // 教学关会登记首个在线成员。普通选图只在原席位上计算地图、入场扣费和加载快照。
+                let result;
+                if request == wire::dungeon::TUTORIAL {
+                    result = self.select_dungeon(&mut store, request, &mut selected_frames)?;
+                } else {
+                    (store, result) = self.room_event(shared, store, |session, room| {
+                        session.select_dungeon(room, request, &mut selected_frames)
+                    })?;
+                }
+                // 入场成功后在频道名册上统一退出街道和商店。拒绝时保留视野和申请。
+                if matches!(result, wire::dungeon::SelectDungeonReply::Accepted) {
+                    if let Some(party) = store.parties.find(self.actor_id) {
+                        for actor in party.members.into_iter().flatten() { store.close_shop(actor); }
+                    } else {
+                        store.close_shop(self.actor_id);
+                        let Store { parties, town, .. } = &mut *store;
+                        parties.leave_town(self.actor_id, town, false);
+                        town.leave(self.actor_id, None);
+                    }
+                }
                 if matches!(result, wire::dungeon::SelectDungeonReply::MissingHellTickets { .. }) {
                     // 先向每个席位显示全部缺票消息，只有发起命令的连接等待拒绝应答。
                     if let Some(p) = store.parties.find(self.actor_id) {
@@ -948,7 +1140,11 @@ impl Session {
             | wire::dungeon::BOSS_CHECK
             | wire::dungeon::SET_PLAY_RESULT
             | wire::dungeon::GET_ITEM => {
-                reply = self.play(&mut store, &frame, &mut selected_frames)?;
+                if matches!(frame.opcode,wire::dungeon::DIE_MONSTER | wire::dungeon::MOVE_MAP | wire::dungeon::GET_ITEM | wire::dungeon::SET_PLAY_RESULT | wire::dungeon::SELECT_CARD | wire::dungeon::CARD_SELECT_RIGHT_STATE) {
+                    (store,reply)=self.room_event(shared,store,|s,room|s.play(room,&frame,&mut selected_frames))?;
+                } else {
+                    reply = self.play(&mut store, &frame, &mut selected_frames)?;
+                }
             }
             wire::skill::USE_SKILL => {
                 // 4EF0DC 只有客户端发送证据。项目按单向报告校验，不重复扣料、扣蓝或广播。
@@ -1052,7 +1248,7 @@ impl Session {
                         && allowed
                     {
                         reply = Some(vec![0, 0]);
-                        self.enter_area(&mut store, state, &mut selected_frames)?;
+                        store=self.enter_street(shared,store,state,&mut selected_frames)?;
                     } else {
                         reply = Some(vec![0, 1]);
                     }
@@ -1119,9 +1315,9 @@ impl Session {
                 state.direction = direction;
                 if self.area.is_none() {
                     selected_frames.push(town_presence::user_state(self.actor_id));
-                    self.enter_area(&mut store, state, &mut selected_frames)?;
+                    store=self.enter_street(shared,store,state,&mut selected_frames)?;
                 } else {
-                    store.save_area(row.id, &state)?;
+                    self.area_dirty=true;
                     store.move_shop_owner(self.actor_id,state.position);
                     store.town.move_user(&state, speed)?;
                     store.parties.moved(&state);
@@ -1131,21 +1327,14 @@ impl Session {
             wire::RETURN => {
                 ensure!(self.account.is_some(), "unauthenticated return");
                 reader.padding()?;
-                if self.pending_entry.is_some()
-                    && let Some(row) = &self.selected
-                    && tutorial::pending(&store.database, row.id)?
-                {
-                    tutorial::complete(&store.database, row.id)?;
-                }
-                self.finish_stamina(&store, true)?;
+                store=self.depart(shared,store,true)?;
                 self.next_status = 0;
                 if let Some(row) = self.selected.take() {
                     let Store { parties, town, .. } = &mut *store;
                     parties.disconnect(self.actor_id, town)?;
                     store.close_shop(self.actor_id);
                     store.town.leave(self.actor_id, None);
-                    store.guild_invites.retain(|k,v| *k!=row.id&&v.source!=row.id);
-                    store.leases.remove(&row.id);
+                    store.world.leave(row.id);
                 }
                 self.next_expiry = 0;
                 self.outbox = None;
@@ -1164,13 +1353,8 @@ impl Session {
             }
         }
         // 仅在写事务完成后消费收件人队列，移动和保活不查询邮箱。
-        if changes != store.database.total_changes() {
-            mail::deliver_notices(&store)?;
-        }
+        mail::deliver_notices(&store);
         // 所有回复在同一份数据快照上生成，慢连接的写等待不能占住其它会话的数据库锁。
-        let roster = send_roster
-            .then(|| store.list(self.account.context("unauthenticated")?))
-            .transpose()?;
         drop(store);
         for notification in before_reply {
             wire::write_server(stream, &notification)?;
@@ -1200,11 +1384,7 @@ fn serve(socket: TcpStream, shared: Arc<Shared>, mut permit: admission::Permit) 
     let Ok((mut stream, ticket)) = tls::channel(socket, shared.channel_tls.clone()) else {
         return;
     };
-    let actor_id = match shared
-        .store
-        .lock()
-        .map_err(|_| anyhow::anyhow!("character store poisoned"))
-        .and_then(|mut store| store.acquire_actor())
+    let actor_id = match shared.world.acquire()
     {
         Ok(id) => id,
         Err(error) => {
@@ -1226,6 +1406,12 @@ fn serve(socket: TcpStream, shared: Arc<Shared>, mut permit: admission::Permit) 
         pending_entry: None,
         area: None,
         agit_origin: None,
+        area_dirty:false,
+        growth_version:0,
+        premium_version:0,
+        premium_external:0,
+        pending_returns:false,
+        retry_returns:false,
         next_premium_sync: 0,
         premium_deadlines: Default::default(),
         next_expiry: 0,
@@ -1273,7 +1459,7 @@ fn serve(socket: TcpStream, shared: Arc<Shared>, mut permit: admission::Permit) 
                         session.tick_settlement(&shared,deadline).map_err(std::io::Error::other)?;
                     }
                     if let Some(at)=outbox.due_pvp(){
-                        let mut store=shared.store.lock().map_err(|_|std::io::Error::other("store poisoned"))?;
+                        let mut store=shared.actor_store(session.channel, session.actor_id).map_err(|_|std::io::Error::other("store poisoned"))?;
                         store.parties.tick_pvp(session.actor_id,at);
                     }
                     if let Some(deadline) = outbox.due_boss_clear() {
@@ -1310,10 +1496,7 @@ fn serve(socket: TcpStream, shared: Arc<Shared>, mut permit: admission::Permit) 
                     body: frame.body,
                 };
                 let accepted = {
-                    let mut store = shared
-                        .store
-                        .lock()
-                        .map_err(|_| anyhow::anyhow!("character store poisoned"))?;
+                    let mut store = shared.actor_store(session.channel,actor_id)?;
                     if matches!(packet.opcode, wire::peer::CREATE_APC | wire::peer::DESTROY_OBJECT) {
                         session.register_equipment_apc(&mut store, &packet)?;
                         false
@@ -1333,6 +1516,11 @@ fn serve(socket: TcpStream, shared: Arc<Shared>, mut permit: admission::Permit) 
             }
             session.dispatch(&mut stream, &shared, frame)?;
             if public != session.outbox.is_some() {
+                if let Some(queue)=&session.outbox{
+                    queue.set_waker(&stream.sock.notifications()?);
+                }else{
+                    stream.sock.stop_notifications()?;
+                }
                 let interval = if public {
                     tls::CHANNEL_IDLE
                 } else {
@@ -1340,30 +1528,22 @@ fn serve(socket: TcpStream, shared: Arc<Shared>, mut permit: admission::Permit) 
                 };
                 stream.sock.tcp.set_read_timeout(Some(interval))?;
             }
-            // 每次城镇命令（含空闲保活）处理完后核对已提交的成长，网络写出不持有数据库锁。
-            if session.area.is_some()
-                && let Some(row) = &mut session.selected
-            {
-                let mut store = shared
-                    .store
-                    .lock()
-                    .map_err(|_| anyhow::anyhow!("character store poisoned"))?;
-                if store.parties.run(actor_id).is_some() {
-                    continue;
-                }
-                let mut updates = store.updated_stats(
-                    row,
-                    actor_id,
-                    session
-                        .loading_data
-                        .as_ref()
-                        .and_then(|data| data.skill_info.as_ref()),
-                )?;
-                session.mood_updates(&store,&mut updates)?;
-                session.install_updates(&mut store, &updates)?;
-                drop(store);
-                for update in updates {
-                    wire::write_server(&mut stream, &update)?;
+            // 升级、转职、GM 和控制台在提交点安装成长快照。只在 NPC 到期或旧库外部变更时复查。
+            if session.area.is_some() && let Some(row)=&mut session.selected
+                && (shared.pool.is_none() || (row.character.level >= shared.favor_begin
+                    && (avatar::now()? >= session.next_mood
+                        || session.loading_data.as_ref().is_some_and(|d|d.npc_favor.is_empty())))) {
+                let mut store=shared.actor_store(session.channel,actor_id)?;
+                if store.parties.run(actor_id).is_none(){
+                    let version=store.database.external_version()?;
+                    let mut updates=if session.growth_version!=version {
+                        session.growth_version=version;
+                        store.updated_stats(row,actor_id,session.loading_data.as_ref().and_then(|data|data.skill_info.as_ref()))?
+                    }else{Vec::new()};
+                    session.mood_updates(&store,&mut updates)?;
+                    session.install_updates(&mut store,&updates)?;
+                    drop(store);
+                    for update in updates {wire::write_server(&mut stream,&update)?;}
                 }
             }
             if pending && session.account.is_some() {
@@ -1377,23 +1557,27 @@ fn serve(socket: TcpStream, shared: Arc<Shared>, mut permit: admission::Permit) 
         let _ = stream.flush();
     }
     drop(session.peer_lease.take());
-    if let Ok(mut store) = shared.store.lock() {
+    if let Ok(mut store) = shared.claim(session.channel,actor_id) {
+        if let Err(e)=store.parties.apply_patches(actor_id){eprintln!("离线前角色通知同步失败 {e:#}");}
         store.parties.sync_progress(&mut session);
-        if let Err(error) = session.finish_stamina(&store, false) {
-            eprintln!("体力结算失败：{error:#}");
-        }
+        let mut store=match session.depart(&shared,store,false){
+            Ok(store)=>store,
+            Err(error)=>{
+                eprintln!("离线写回失败 {error:#}");
+                shared.lane(session.channel).store.lock().unwrap_or_else(|e|e.into_inner())
+            }
+        };
         let Store { parties, town, .. } = &mut *store;
         if let Err(error) = parties.disconnect(session.actor_id, town) {
             eprintln!("组队清理失败：{error:#}");
         }
         store.close_shop(session.actor_id);
         store.town.leave(session.actor_id, None);
-        store.actor_ids.remove(&session.actor_id);
-        store.channels.connected.remove(&session.actor_id);
+        store.channels.connected.lock().unwrap().remove(&session.actor_id);
         if let Some(row) = session.selected {
-            store.guild_invites.retain(|k,v| *k!=row.id&&v.source!=row.id);
-            store.leases.remove(&row.id);
+            store.world.leave(row.id);
         }
+        shared.world.release(session.actor_id);
     }
     if let Err(error) = result {
         eprintln!("角色会话结束：{error:#}");
@@ -1408,15 +1592,15 @@ fn run() -> Result<()> {
     let mut dev_seed_items = false;
     let mut database = if cfg!(feature = "packaged") {
         #[cfg(all(target_os = "macos", feature = "packaged"))]
-        let path = wire::macos_data_dir().context("missing HOME")?.join("runtime/characters.sqlite");
+        let path = wire::macos_data_dir().context("missing HOME")?.join("runtime/mysql/server.json");
         #[cfg(not(all(target_os = "macos", feature = "packaged")))]
         let path =
         env::current_exe()?
             .with_file_name("runtime")
-            .join("characters.sqlite");
+            .join("mysql/server.json");
         path
     } else {
-        PathBuf::from("runtime/characters.sqlite")
+        PathBuf::from("runtime/mysql/server.json")
     };
     let mut resources = Resources::default_source();
     let args: Vec<_> = env::args().skip(1).collect();
@@ -1444,12 +1628,12 @@ fn run() -> Result<()> {
             }
             "--help" => {
                 println!(
-                    "dnf-server [--listen {}] [--database runtime/characters.sqlite] [--pvf <Script.pvf>] [--verify-pvf] [--print-default-listen] [--console] [--dev-seed-items]\n{}\n--dev-seed-items 仅供开发阶段，创建角色时发放装扮和徽章，默认关闭。\n{}",
+                    "dnf-server [--listen {}] [--database runtime/mysql/server.json] [--pvf <Script.pvf>] [--verify-pvf] [--print-default-listen] [--console] [--dev-seed-items]\n{}\n--dev-seed-items 仅供开发阶段，创建角色时发放装扮和徽章，默认关闭。\n{}",
                     wire::DEFAULT_SERVER,
                     if cfg!(all(target_os = "macos", feature = "packaged")) {
-                        "默认读取内嵌资源，数据库保存在 ~/Library/Application Support/dnf-classic/runtime 下。"
+                        "默认读取内嵌资源，数据库配置位于 ~/Library/Application Support/dnf-classic/runtime/mysql/server.json。"
                     } else if cfg!(feature = "packaged") {
-                        "默认读取内嵌资源，在程序所在目录的 runtime 下保存数据库。"
+                        "默认读取内嵌资源，从程序所在目录读取 runtime/mysql/server.json。"
                     } else {
                         "默认读取 dnf-client/Script.pvf。"
                     },
@@ -1475,9 +1659,14 @@ fn run() -> Result<()> {
         );
         return Ok(());
     }
+    metrics::start();
     let mut store = Store::open(&database, &resources)?;
+    if store.database.pool().is_some(){
+        // 与角色创建的职业范围相同，避免独立选角连接各自重读 CHR。
+        for job in 0..=5{store.load_character_document(job)?;}
+    }
     if dev_seed_items {
-        store.dev_seed = Some(dev_seed::DevSeed::load(&store.equipment)?);
+        store.dev_seed = Some(Arc::new(dev_seed::DevSeed::load(&store.equipment)?));
         eprintln!("仅供开发阶段：已启用 --dev-seed-items，新建角色将获得装扮和徽章。");
     }
     let listener = TcpListener::bind(wire::channel_endpoint(&address).as_ref()).with_context(|| {
@@ -1489,7 +1678,11 @@ fn run() -> Result<()> {
         gm_listener: listener.local_addr()?.ip(),
         channel_tls,
         limits: Default::default(),
-        store: Mutex::new(store),
+        world:store.world.clone(),
+        lobby:Mutex::new(store.channels.clone()),
+        favor_begin: store.favor.settings.begin,
+        pool: store.database.pool(),
+        lanes:Shared::lanes(store)?,
         peers: channel::OPEN
             .into_iter()
             .map(|id| {

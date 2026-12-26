@@ -15,7 +15,7 @@ mod audit;
 use dnf_pvf::quest::{Grade, Objective, QuestCharacter};
 use dnf_pvf::quest::{QuestEvent, RewardType};
 use rand::Rng;
-use rusqlite::{Connection, OptionalExtension, params};
+use crate::db::{Connection, OptionalExtension, params};
 use std::collections::BTreeSet;
 
 /// 满级角色没有击杀经验时仍需处理任务，按角色主键前缀查找。
@@ -29,13 +29,13 @@ impl Store {
     /// 与本次击杀、结算共用事务。只检查角色的已接任务，物品通知仅发给获得者。
     pub(crate) fn advance_quests(
         &self,
-        tx: &rusqlite::Transaction,
+        tx: &crate::db::Transaction,
         row: &crate::Stored,
         event: QuestEvent,
         frames: &mut Vec<Frame>,
     ) -> Result<()> {
         let active=tx.prepare_cached("SELECT quest_id,progress FROM character_quests WHERE character_id=?1 ORDER BY rowid")?
-            .query_map([row.id],|r|Ok((r.get::<_,u16>(0)?,r.get::<_,u32>(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
+            .query_map([row.id],|r|Ok((r.get::<_,u16>(0)?,r.get::<_,u32>(1)?)))?.collect::<crate::db::Result<Vec<_>>>()?;
         let mut rng = rand::rng();
         for (id, progress) in active {
             let Some(q) = self.quests.get(&id) else {
@@ -156,7 +156,7 @@ pub(super) fn selection(db: &Connection, id: i64, out: &mut Vec<u8>) -> Result<(
             "SELECT quest_id,progress FROM character_quests WHERE character_id=?1 ORDER BY rowid",
         )?
         .query_map([id], |r| Ok((r.get::<_, u16>(0)?, r.get::<_, u32>(1)?)))?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
+        .collect::<crate::db::Result<Vec<_>>>()?;
     ensure!(rows.len() <= 10, "quest list overflow");
     for &(key, progress) in &rows {
         out.extend(key.to_le_bytes());
@@ -194,7 +194,7 @@ fn completed(db: &Connection, id: i64) -> Result<BTreeSet<u16>> {
     Ok(db
         .prepare("SELECT quest_id FROM character_completed_quests WHERE character_id=?1")?
         .query_map([id], |r| r.get(0))?
-        .collect::<rusqlite::Result<_>>()?)
+        .collect::<crate::db::Result<_>>()?)
 }
 
 /// 通知和命令均读取同一事务内的职业、成长、决斗等级与活动任务。
@@ -223,7 +223,7 @@ fn context(
     let active = db
         .prepare("SELECT quest_id FROM character_quests WHERE character_id=?1")?
         .query_map([id], |r| r.get(0))?
-        .collect::<rusqlite::Result<_>>()?;
+        .collect::<crate::db::Result<_>>()?;
     Ok((actor, active))
 }
 

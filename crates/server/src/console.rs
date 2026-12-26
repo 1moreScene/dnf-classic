@@ -31,12 +31,24 @@ fn split(input: &str) -> Result<(&str, &str)> {
 fn send(shared: &Shared, line: &str) -> Result<String> {
     let (command, rest) = split(line)?;
     if matches!(command, "enchanter" | "expert") {
-        let store = shared.store.lock().map_err(|_| anyhow::anyhow!("频道状态不可用"))?;
+        let store = shared
+            .lane(crate::channel::OPEN[0])
+            .store
+            .lock()
+            .map_err(|_| anyhow::anyhow!("频道状态不可用"))?;
         let (job, name) = if command == "expert" {
             let (kind, name) = split(rest)?;
             (kind.parse()?, name)
-        } else { (1,rest) };
-        return store.grant_expert(name.trim_end(),job);
+        } else {
+            (1, rest)
+        };
+        // 离线角色没有所属在线频道，只借用一次规则和连接池。
+        if shared.pool.is_some() {
+            let worker = store.detached()?;
+            drop(store);
+            return worker.grant_expert(name.trim_end(), job);
+        }
+        return store.grant_expert(name.trim_end(), job);
     }
     if command == "exp" {
         let (name, amount) = split(rest)?;
@@ -64,7 +76,19 @@ fn send(shared: &Shared, line: &str) -> Result<String> {
         }
         _ => bail!("未知命令，请输入 help"),
     };
+    let channel = match &target {
+        SystemTarget::Player(name) | SystemTarget::PartyOf(name) => shared.world.locate(name)?,
+        SystemTarget::Channel(n) => *n,
+        SystemTarget::Party(id) => shared
+            .lane(crate::channel::OPEN[0])
+            .store
+            .lock()
+            .map_err(|_| anyhow::anyhow!("频道不可用"))?
+            .parties
+            .party_channel(*id)?,
+    };
     let store = shared
+        .lane(channel)
         .store
         .lock()
         .map_err(|_| anyhow::anyhow!("频道状态不可用"))?;

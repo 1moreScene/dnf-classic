@@ -49,7 +49,7 @@ impl Store {
     /// 逐席读取未过期主背包行，先收齐全队缺口，再交给已有材料扣减与加载值校验。
     pub(super) fn check_tickets(
         &self,
-        tx: &rusqlite::Transaction<'_>,
+        tx: &crate::db::Transaction<'_>,
         seats: [Option<u16>; 4],
         dungeon: Option<[i32; 3]>,
         hell: Option<&WorldMap>,
@@ -76,7 +76,7 @@ impl Store {
             let (member, data) = self.parties.participant(actor)?;
             let mut short = false;
             for (&key, &[mut required, mut cost]) in &needed {
-                let mut rows = stacks.query(rusqlite::params![member.id, key])?;
+                let mut rows = stacks.query(crate::db::params![member.id, key])?;
                 while let Some(row) = rows.next()? {
                     let slot = row.get::<_, u16>(0)?;
                     let quantity = row.get::<_, u32>(1)?;

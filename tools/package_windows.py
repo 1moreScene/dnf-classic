@@ -51,9 +51,9 @@ def build(folder, compiler):
 
 
 @contextmanager
-def serve(exe, cwd, env):
+def serve(exe, cwd, env, database):
     """只在本次启动的服务端报告就绪后才发起连接，禁止占用其他进程的会话。"""
-    command = [exe]
+    command = [exe, "--database", database]
     with socket.socket() as probe:
         try:
             probe.bind(("127.0.0.1", 18002))
@@ -66,10 +66,10 @@ def serve(exe, cwd, env):
             threading.Thread(target=lambda: lines.put(process.stdout.readline()), daemon=True).start()
             line = lines.get(timeout=60)
             endpoint = json.loads(line)["listening"] if line else ""
-            if not endpoint.startswith("127.0.0.1:") or (len(command) == 1 and endpoint != "127.0.0.1:18002"):
+            if not endpoint.startswith("127.0.0.1:") or (len(command) == 3 and endpoint != "127.0.0.1:18002"):
                 raise RuntimeError(f"本机监听失败 {line!r}")
             print("验证监听地址", endpoint, flush=True)
-            yield ["--server", "localhost:" + endpoint.split(":")[1]] if len(command) > 1 else []
+            yield ["--server", "localhost:" + endpoint.split(":")[1]] if len(command) > 3 else []
         finally:
             process.terminate()
             process.wait(timeout=10)
@@ -100,10 +100,17 @@ def verify(folder):
         print(f"已逐个核对 {len(expected)} 个客户端资源。", flush=True)
         env = {k: v for k, v in os.environ.items() if not k.startswith("DNF_")}
         env["LOCALAPPDATA"] = str(root / "profile")
-        verify_session(root, app / "dnf-client.exe", server, env, server.parent / "runtime/characters.sqlite")
+        verify_session(root, app / "dnf-client.exe", server, env)
 
 
-def verify_session(root, client, server, env, database):
+def verify_session(root, client, server, env):
+    """发布验证在独立的 MySQL 库中重启两次，不写入安装目录或正式存档。"""
+    from migrate_mysql import isolated_database
+    with isolated_database() as (database, _):
+        verify_mysql_session(root, client, server, env, database)
+
+
+def verify_mysql_session(root, client, server, env, database):
     """两端共用发布版的日志、内嵌 PVF、注册、进城与重启读档检查。"""
     if client.suffix == ".exe":
         logs = Path(env["LOCALAPPDATA"]) / "dnf-classic/logs"
@@ -140,15 +147,18 @@ def verify_session(root, client, server, env, database):
     for first in (True, False):
         steps = register + login + create if first else [account, enter] + login
         events.write_text(json.dumps(steps + [enter, wait]), "utf8")
-        with serve(server, root, env) as options:
+        with serve(server, root, env, database) as options:
             result = subprocess.check_output([client, "--characters", *options,
                                               "--events", events, "--inspect"],
                                              cwd=root, env=env, timeout=90)
             state = json.loads(result)["flow"]
             if state["page"] != "town":
                 raise RuntimeError(f"未进入城镇，当前页面 {state['page']}，弹窗 {state.get('modal')}")
-        if not database.is_file():
-            raise RuntimeError(f"服务端未生成数据库 {database}")
+        from mysql_local import connect
+        with connect(database) as db, db.cursor() as cur:
+            cur.execute("SELECT name FROM characters")
+            if cur.fetchall() != (("发布测试",),):
+                raise RuntimeError("发布服未持久化测试角色")
         print("注册、建角、入城通过。" if first else "重启后登录与入城通过。", flush=True)
 
     if any(b"test2048" in path.read_bytes() for path in logs.glob("client-*.log")):

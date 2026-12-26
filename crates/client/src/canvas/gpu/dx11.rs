@@ -34,6 +34,10 @@ fn compile(
     let module = wgsl::parse_str(source)?;
     let info = valid::Validator::new(valid::ValidationFlags::all(), valid::Capabilities::empty())
         .validate(&module)?;
+    // DX11 共用完整合成管线，生成 HLSL 前按 WGSL 声明的默认值解析 override。
+    let (module, info) = wgpu::naga::back::pipeline_constants::process_overrides(
+        &module, &info, None, &Default::default(),
+    )?;
     let options = hlsl::Options {
         shader_model: hlsl::ShaderModel::V5_0,
         ..Default::default()
@@ -171,7 +175,7 @@ impl Storage {
     }
 }
 
-/// 只在实际切到 DX11 后才在窗口线程创建交换链，避免预热期间接管软件窗口。
+/// 首次呈现时在窗口线程创建交换链，离屏测试无需窗口。
 struct Surface {
     chain: IDXGISwapChain,
     target: Option<ID3D11RenderTargetView>,
@@ -282,20 +286,6 @@ impl Dx11 {
         self.batch = Batch::default();
     }
 
-    /// 解除窗口交换链，保留硬件设备、编译后的管线和原图缓存。
-    pub(super) fn park(&mut self) {
-        self.surface = None;
-    }
-
-    /// 驱动重置时淘汰旧设备，禁止沿用旧的性能判断。
-    pub(super) fn check(&self) -> Result<()> {
-        // SAFETY: 仅查询本实例所持有的有效 COM 设备。
-        unsafe {
-            self.device.GetDeviceRemovedReason()?;
-        }
-        Ok(())
-    }
-
     /// 使用与 wgpu 相同的变化块和原图偏移，扩容时直接复制旧图集的有效前缀。
     pub(super) fn dispatch(&mut self, frame: &retained::Frame, w: usize, h: usize) -> Result<()> {
         if frame.regions.is_empty() {
@@ -387,7 +377,7 @@ impl Dx11 {
         // SAFETY: HWND 由当前窗口持有。交换链、后缓冲和视图均来自同一设备。
         unsafe {
             if self.surface.is_none() {
-                // 限制驱动预先排队的帧数，避免重载期间输入和切回软件都要等待多帧。
+                // 限制驱动预先排队的帧数，避免重载期间输入等待多帧。
                 if let Ok(dxgi) = self.device.cast::<IDXGIDevice1>() {
                     let _ = dxgi.SetMaximumFrameLatency(1);
                 }
@@ -581,6 +571,7 @@ impl Dx11 {
             );
             self.context.Unmap(&staging, 0);
         }
+        super::logical_rgb(canvas);
         Ok(())
     }
 }

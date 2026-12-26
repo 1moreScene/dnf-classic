@@ -52,6 +52,8 @@ impl Parameters {
             warlike: 50,
             score: Targeting::default(),
         };
+        // 7FD170 将目标评分的十八个状态槽全部打开。
+        if info.monster_index == 50007 {result.score.statuses.fill(true);}
         for row in &doc.0 {
             match row.tag.as_str() {
                 "[targeting time term]" => result.term = row.integer(0)?,
@@ -208,6 +210,40 @@ impl Monster {
         if let Some([0x111, actor]) = source { self.control.attacker = Some(actor); }
     }
 
+    /// +2430 按完整身份读取现时坐标，目标已离场时跳过本次攻击。
+    pub(super) fn live_target(&self, player: &PlayerCharacter, party: &PartyFrame<'_>, apcs: &[Apc]) -> Option<([u16; 2], [i32; 3])> {
+        match self.control.target? {
+            Key::Character(id) => std::iter::once(player).chain(party.others.iter().copied())
+                .chain(apcs.iter().filter(|a| !a.acknowledged && !a.unsummoning()).map(|a| &a.player))
+                .find(|p| !p.runtime.hp.dead && p.runtime.network_identity == Some(id))
+                .map(|p| (id, p.runtime.position())),
+            Key::Monster(id) => party.before.iter().chain(party.after)
+                .find(|m| m.identity() == id && m.active() && !m.acknowledged && m.hp > 0)
+                .map(|m| (id, m.position())),
+            _ => None,
+        }
+    }
+
+    /// 共用世界候选表，保留 APC 队和角色域。
+    fn active_targets<'a>(player:&'a PlayerCharacter, party:&'a PartyFrame<'_>, apcs:&'a [Apc]) -> impl Iterator<Item=Target<'a>> + Clone {
+        std::iter::once(Target::Actor(player, player.runtime.pvp_group.unwrap_or(0)))
+            .chain(party.others.iter().map(|p| Target::Actor(p, p.runtime.pvp_group.unwrap_or(0))))
+            .chain(apcs.iter().filter(|a| !a.acknowledged && !a.unsummoning()).map(|a| Target::Actor(&a.player, a.team)))
+            .chain(party.before.iter().chain(party.after).filter(|m| !m.acknowledged).map(Target::Monster))
+    }
+
+    /// 7FD480 只遍历仍在世界、可见的敌方活动对象，按原登记顺序抽取。
+    pub(super) fn status_targets(&self, player:&PlayerCharacter, party:&PartyFrame<'_>, apcs:&[Apc]) -> Vec<([i32;3],u32)> {
+        let mut targets = Self::active_targets(player, party, apcs)
+            .filter(|t|t.selection(self).participates())
+            .filter_map(|t| {
+                let mask=t.state_status().1;
+                (mask!=0).then_some((t.key(),t.position(),mask))
+            }).collect::<Vec<_>>();
+        targets.sort_by_key(|(key,_,_)|key.and_then(|k|self.target_order.get(&k).copied()).unwrap_or(usize::MAX));
+        targets.into_iter().map(|(_,p,m)|(p,m)).collect()
+    }
+
     /// 50EAE0 在控制端保留对象表顺序，极值同值取后项，分数同值取首项。
     pub(super) fn update_targeting(
         &mut self,
@@ -216,11 +252,16 @@ impl Monster {
         apcs: &[Apc],
         now: i32,
     ) -> Result<()> {
-        if !party.controller || self.hp <= 0 || self.acknowledged || self.data.doll.is_some() { return Ok(()); }
-        let actors = std::iter::once(Target::Actor(player, player.runtime.pvp_group.unwrap_or(0)))
-            .chain(party.others.iter().map(|p| Target::Actor(p, p.runtime.pvp_group.unwrap_or(0))))
-            .chain(apcs.iter().filter(|a| !a.acknowledged && !a.unsummoning()).map(|a| Target::Actor(&a.player, a.team)))
-            .chain(party.before.iter().chain(party.after).filter(|m| !m.acknowledged).map(Target::Monster));
+        if self.hp <= 0 || self.acknowledged || self.data.doll.is_some() { return Ok(()); }
+        let actors = Self::active_targets(player, party, apcs);
+        if let Some(key)=self.golem.as_ref().and_then(|g|g.focus) {
+            if actors.clone().any(|t|t.key()==Some(key) && t.alive()) {
+                if party.controller && self.control.target!=Some(key){self.assign_ai_target(Some(key),now,true);}
+                return Ok(());
+            }
+            self.clear_platany_focus(now)?;
+        }
+        if !party.controller {return Ok(())}
         // 未到重选时只需查找两个已有身份。按登记顺序排序仅影响实际评分和同值取舍。
         let old = self.control.target.and_then(|key| actors.clone().find(|t| t.key() == Some(key)));
         self.control.recent_attacker = self.control.recent_attacker.filter(|key| actors.clone().any(|t|t.key() == Some(*key)));

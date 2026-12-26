@@ -3,7 +3,7 @@ use super::*;
 use crate::town_presence::TownPresence;
 use anyhow::ensure;
 use dnf_protocol::player::CurrentCharacterInfo;
-use rusqlite::params;
+use crate::db::params;
 
 /// ConvertedGrade 把级位、段位和更高等级换算成对局权重。
 fn converted_grade(grade: u8) -> i32 {

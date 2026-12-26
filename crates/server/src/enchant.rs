@@ -8,7 +8,7 @@ use dnf_protocol::{
     inventory::{Material, UPDATE_ITEM_LIST},
 };
 use rand::Rng;
-use rusqlite::{Connection, OptionalExtension, params};
+use crate::db::{Connection, OptionalExtension, params};
 
 /// 无副职业的旧角色保持原来的零值，不根据持有物品推断资格。
 pub(super) fn expert(db: &Connection, id: i64) -> Result<(u8, u32)> {
@@ -35,7 +35,7 @@ pub(super) fn recipes(db: &Connection, id: i64) -> Result<Frame> {
             "SELECT recipe FROM character_expert_recipes WHERE character_id=?1 ORDER BY recipe",
         )?
         .query_map([id], |r| r.get::<_, u32>(0))?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
+        .collect::<crate::db::Result<Vec<_>>>()?;
     let mut body = vec![giveups(db,id)?, expert(db, id)?.0, learned.len().try_into()?];
     for recipe in learned {
         body.extend(recipe.to_le_bytes());
@@ -49,7 +49,7 @@ pub(super) fn recipes(db: &Connection, id: i64) -> Result<Frame> {
 
 impl Store {
     /// QuestRewardType 20 与离线授予共用校验和初始化，任务扣料与授予必须同一事务完成。
-    pub(super) fn assign_expert(&self, tx:&rusqlite::Transaction<'_>,row:&crate::Stored,profession:u8)->Result<()> {
+    pub(super) fn assign_expert(&self, tx:&crate::db::Transaction<'_>,row:&crate::Stored,profession:u8)->Result<()> {
         use dnf_pvf::appearance::numbered_paths;
         let job = row.character.job;
         let doc = dnf_pvf::character::Document::for_job(&self.archive, job)?.1;
@@ -96,6 +96,10 @@ impl Store {
             [name],
             |r| r.get::<_, i64>(0),
         )?;
+        // 管理员授予副职业和玩家选角共用账号锁，避免离线检查与选角交错。
+        self.database.release();
+        let key = self.world.accounts.key(account);
+        let _guard = key.lock().map_err(|_| anyhow::anyhow!("account poisoned"))?;
         let row = self
             .list(account)?
             .into_iter()

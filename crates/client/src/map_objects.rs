@@ -210,6 +210,10 @@ impl MapObject {
                 particles.push(relative(&path, p)?);
             }
         }
+        // 60C580 → 62D4B0 在 CNLightBulb 构造时载入，62D400 在入图登记时仅发射一次。
+        if id == 1053 {
+            particles.push(relative(&path, "Particle/Light.ptl")?);
+        }
         // 4ACBBA、AE31C0 都取主体第零帧，经 AD61F0 读取裁剪上沿。
         let initial_height = if let Some(i) = primary.filter(|_| {
             dnf_game::passive_object::breakable::breakable(id).is_some()

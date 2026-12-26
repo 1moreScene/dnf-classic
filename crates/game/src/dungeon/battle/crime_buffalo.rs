@@ -141,7 +141,7 @@ impl Battle {
 impl Monster {
     /// 634994 的类型二与复活保护共用受击入口，假死动作不再接收抓取。
     pub(super) fn damage_protected(&self) -> bool {
-        self.resurrection_protected
+        self.dragon_hidden() || self.lord_copy() || self.resurrection_protected
             || self.vilmark_protected()
             || self.victim_protected
             || (self.data.escape_time.is_some() && self.state == State::Custom(0))

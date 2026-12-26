@@ -2195,6 +2195,7 @@ impl CharacterFlow {
             &self.game_ui.data,
             elapsed as i32,
         )?;
+        room.set_lord_quest(self.game_ui.quest.active.contains_key(&20));
         room.consume_room_fatigue(&mut self.game_ui.data);
         self.dungeon = Some(room);
         Ok(())
@@ -2238,6 +2239,7 @@ impl CharacterFlow {
                 &mut self.game_ui.data,
                 now as i32,
             )?;
+            dungeon.set_lord_quest(self.game_ui.quest.active.contains_key(&20));
             if self.state.page == Page::Town {
                 self.enter_dungeon(now)?;
             } else if dungeon.world.map_path != scene.path {
@@ -5342,7 +5344,7 @@ pub fn run_cli(args: &[String]) -> Result<()> {
                 #[cfg(debug_assertions)]
                 println!("--pvp-delay-ms <ms>  开发版决斗场入站延迟，窗口运行时可在终端输入毫秒数");
                 println!(
-                    "dnf-client --characters [--server {}] [--account NAME] [--password-env DNF_PASSWORD] [--offline] [--character-page select|create] [--events file.json] [--screenshot new.png | --inspect | --window-smoke]",
+                    "dnf-client --characters [--gpu] [--server {}] [--account NAME] [--password-env DNF_PASSWORD] [--offline] [--character-page select|create] [--events file.json] [--screenshot new.png | --inspect | --window-smoke]",
                     dnf_protocol::DEFAULT_SERVER
                 );
                 return Ok(());

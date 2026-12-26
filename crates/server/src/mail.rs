@@ -8,7 +8,7 @@ use crate::{
 use anyhow::{Context, Result};
 use dnf_game::inventory::{destination, transferable, try_plan};
 use dnf_protocol::{Frame, inventory::Item, mail::*};
-use rusqlite::{Connection, OptionalExtension, params};
+use crate::db::{Connection, OptionalExtension, params};
 
 /// 邮件保存原物品字段。品质种子为零的装备也可以有附件。
 pub(super) fn schema(db: &Connection) -> Result<()> {
@@ -24,12 +24,7 @@ pub(super) fn schema(db: &Connection) -> Result<()> {
     account_id INTEGER NOT NULL REFERENCES accounts ON DELETE CASCADE,limit_group INTEGER NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(account_id,limit_group));
  CREATE TABLE IF NOT EXISTS cash_gifts(
-    mail_id INTEGER PRIMARY KEY REFERENCES character_mail ON DELETE CASCADE,expires_at INTEGER NOT NULL);
- CREATE TEMP TABLE IF NOT EXISTS mail_delivery(character_id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);
- CREATE TEMP TRIGGER IF NOT EXISTS enqueue_mail AFTER INSERT ON main.character_mail BEGIN
-    INSERT INTO mail_delivery VALUES(new.character_id,1)
-    ON CONFLICT(character_id) DO UPDATE SET amount=amount+1;
- END;")?;
+    mail_id INTEGER PRIMARY KEY REFERENCES character_mail ON DELETE CASCADE,expires_at INTEGER NOT NULL);")?;
     Ok(())
 }
 /// 首次入城只统计有效的未读信件和未领取附件，排除过期的商城礼物。
@@ -58,18 +53,11 @@ pub(super) fn notice(count: i64) -> Frame {
     )
 }
 
-/// 临时表随投递事务回滚。同一次操作给一个角色的多封信只入队一次，离线角色在入城时查询。
-pub(super) fn deliver_notices(store: &Store) -> Result<()> {
-    let mut statement = store
-        .database
-        .prepare_cached("DELETE FROM mail_delivery RETURNING character_id,amount")?;
-    let mut rows = statement.query([])?;
-    while let Some(row) = rows.next()? {
-        if let Some((actor, _)) = store.parties.connected_character(row.get(0)?) {
-            store.parties.whisper(actor, &notice(row.get(1)?));
-        }
+/// 只取成功提交的投递事件。离线角色仍在入城时读未领信件。
+pub(super) fn deliver_notices(store: &Store) {
+    for (id, count) in store.database.take_mail() {
+        store.notify_character(id,&notice(count));
     }
-    Ok(())
 }
 
 /// 翻牌、损毁和玩家发送在各自的扣款事务内创建同一格式的记录。
@@ -83,6 +71,7 @@ pub(super) fn post(
 ) -> Result<()> {
     tx.execute("INSERT INTO character_mail(character_id,sender,body,gold,item_id,additional,attribute,durability,sealed,enchant,enhance_type,enhance_value,avatar_sockets)
  VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",params![id,sender,text,gold,i.id,i.additional,i.attribute,i.durability,i.sealed,i.enchant,i.enhance_type,i.enhance_value,i.avatar_sockets])?;
+    tx.posted(id);
     Ok(())
 }
 /// 附件已提取时仅返回保留的正文和信件状态。

@@ -5,7 +5,7 @@ use dnf_protocol::{
     inventory::{COOLTIME_ITEM_INFO, EFFECT_ITEM_INFO},
 };
 use dnf_pvf::equipment::{Catalog, Stackable};
-use rusqlite::{Connection, params};
+use crate::db::{Connection, params};
 
 /// ConsumeTimedItem 按组检查。疲劳药由 ConsumeSlotWithTimedState 保存全部非零冷却。
 pub(crate) fn activate(
@@ -53,7 +53,7 @@ fn active(db: &Connection, character: i64, kind: u8, now: i64) -> Result<Vec<(u3
     Ok(q.query_map(params![character, kind, now], |r| {
         Ok((r.get(0)?, r.get(1)?))
     })?
-    .collect::<rusqlite::Result<_>>()?)
+    .collect::<crate::db::Result<_>>()?)
 }
 
 /// 437093、437127 的计数加编号、剩余秒数。空表不改变原有登录帧序列。

@@ -181,8 +181,7 @@ impl PassiveObject {
             MobGenerator => self.attach_slots(now, &[(0, d[9])])?,
             Victim => self.attach_slots(now, &[(0, 0)])?,
             Spiner => {
-                self.team = Some(100);
-                self.mechanism_state(2, &[], now)?;
+                self.start_spiner(now)?;
             }
             TwistFootHold => self.attach_slots(now, &[(0, 0), (1, 1)])?,
             ActiveObserver | DogPost | SpiderSpawn => {
@@ -406,12 +405,12 @@ impl PassiveObject {
                     (2 | 3, []) => 0,
                     _ => anyhow::bail!("invalid spiner state"),
                 };
+                // 6307E6 的碰壁换向不写 +890，也不重置 +88C 的攻击间隔。
+                if state == 4 && self.stage.mechanism.cycle != 4 {
+                    self.stage.device.last = now;
+                }
                 self.stage.mechanism.cycle = usize::from(state);
-                self.stage.device.last = now;
-                self.stage.device.reset = now;
                 self.attack_enabled = state == 4;
-                self.motion.velocity[0] = 0.;
-                self.motion.velocity[1] = 0.;
                 self.stop_object_loop();
                 self.switch_map_motion(usize::from(state).checked_sub(3), now)?;
                 self.stage.returning = false;
@@ -419,9 +418,6 @@ impl PassiveObject {
                     self.stage.mechanism.impact = angle;
                     self.class_sound("SPINNER_ON");
                     self.start_object_loop("SPINNER_LOOP");
-                    let a = (angle as f32).to_radians();
-                    self.motion.velocity[0] = 100. * a.cos();
-                    self.motion.velocity[1] = 100. * a.sin();
                     self.attach_slots(
                         now,
                         &[(
@@ -525,8 +521,8 @@ impl PassiveObject {
                 }
                 if !self.remote {
                     let turn = match self.stage.mechanism.cycle {
-                        2 if elapsed > 500 => {
-                            self.stage.device.last = now;
+                        2 if self.stage.mechanism.timer.is_some_and(|t| now.wrapping_sub(t) > 500) => {
+                            self.stage.mechanism.timer = Some(now);
                             self.device_targets(200, 200).next().is_some()
                                 || self.hp.is_some_and(|hp| {
                                     (hp as f32) < self.definition.document.int_data[0] as f32 * 0.3
@@ -534,17 +530,13 @@ impl PassiveObject {
                         }
                         3 => self.animation.as_ref().is_some_and(|a| a.finished),
                         4 if elapsed > 5000 => {
-                            self.device_state(2, vec![], now)?;
+                            self.stop_spiner(now)?;
                             false
                         }
                         _ => false,
                     };
                     if turn {
-                        let angle = (self.stage.mechanism.impact
-                            + 90
-                            + 45 * (self.random.next_value() % 4) as i32)
-                            % 360;
-                        self.device_state(4, vec![angle], now)?;
+                        self.turn_spiner(self.position(), now)?;
                     }
                 }
             }

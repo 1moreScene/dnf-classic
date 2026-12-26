@@ -85,6 +85,13 @@ impl PhysicsControlState {
             truncate_i32(f64::from(target.velocity) * -1000.0 / f64::from(target.acceleration));
         Ok(true)
     }
+    /// 4CA289 和 808A34 从当前高度接近指定悬浮高度，正反向加速度取相反符号。
+    pub(crate) fn floating_axis(&mut self, distance: i32) -> Result<MotionAxis> {
+        self.set_acceleration(2, -distance.signum() * 1000)?;
+        self.set_vertical_distance_velocity(distance)?;
+        self.stop_acceleration_at_zero_velocity(2)?;
+        Ok(self.axes[2])
+    }
     /// 原 522B60，按当前 Z 加速度和整数高度差求到达目标所需速度，再经过控制端写入门。
     pub fn set_vertical_distance_velocity(&mut self, distance: i32) -> Result<bool> {
         let product = self.axes[2]

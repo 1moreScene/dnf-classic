@@ -59,7 +59,7 @@ impl Session {
         let active = tx
             .prepare("SELECT quest_id FROM character_quests WHERE character_id=?1 ORDER BY rowid")?
             .query_map([id], |r| r.get::<_, u16>(0))?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
+            .collect::<crate::db::Result<Vec<_>>>()?;
         let mut reserved = BTreeMap::new();
         let mut frames = vec![];
         let mut replies = vec![];

@@ -269,6 +269,8 @@ impl Battle {
             // 48001 模式二还由角色和 APC 的狂龙之吼使用。
             return Ok(if p.index == 48001 { None } else { Some(false) });
         };
+        // 806377 的 30022 由铁锤武器第五帧创建，继续交给原攻击槽验收。
+        if p.index==30022 && matches!(m.info.monster_index,76|78) {return Ok(None);}
         if !accepted
             || m.master() != Some(sender)
             || m.acknowledged

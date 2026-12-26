@@ -391,6 +391,11 @@ class PartyCombat(unittest.TestCase):
         for p in users:
             self.assertEqual(self.read(p, 127), struct.pack('<BBH', 1, 1, boss_uid))
             self.assertEqual(self.read(p, 31), b'')
+            # 普通组队首次通关后紧跟 221，确认所有席位看到同一深渊进度。
+            value, = struct.unpack('<I',self.read(p,221))
+            if p is leader:
+                hell_progress=value
+            self.assertEqual(value,hell_progress)
         users[2].send(49, bytes(28))
         users[2].send(46, bytes(16))
         self.assertEqual(users[2].receive(), (1, 46, b'\0\x15'))

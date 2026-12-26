@@ -680,13 +680,18 @@ impl Battle {
             .iter()
             .map(|c| c.key)
             .collect::<std::collections::HashSet<_>>();
-        // MAP 机关没有所属角色。其余被动对象已从本帧各表取得，禁止从上帧快照捡回已销毁的实例。
+        // 房间注销过的身份不能从上帧 ACT 快照补回。同一场景仍可能有外部登记的怪物和无主机关。
+        seen.extend(self.monsters.iter().filter(|m| m.acknowledged).map(|m| Key::Monster(m.identity())));
         inventory.extend(
             player
                 .objects
                 .action_scene()
                 .iter()
-                .filter(|c| !matches!(c.key, Key::Passive(Some(_), _)) && seen.insert(c.key))
+                .filter(|c| match c.key {
+                    Key::Monster(id) => !self.summons.retired.contains(&id) && seen.insert(c.key),
+                    Key::Passive(None, _) | Key::Summon(_) => seen.insert(c.key),
+                    Key::Passive(Some(_), _) | Key::Character(_) => false,
+                })
                 .copied(),
         );
         let inventory: Arc<[Candidate]> = inventory.into();

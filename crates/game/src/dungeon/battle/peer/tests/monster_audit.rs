@@ -6,12 +6,12 @@ use std::io::Write;
 
 /// 指定攻击槽的回放先走原唤醒阶段，不能把睡眠中的骑士直接当作活动攻击者。
 pub(super) fn awaken_knight(m:&mut Monster)->Result<i32> {
-    if m.knight.is_none(){return Ok(0);}
+    if !m.soldier_sleeping(){return Ok(0);}
     m.trigger_soldier(0);
     m.advance_knight_wake(0)?;
-    let now=if m.info.monster_index==711 {m.data.idle.clip.duration_ms()} else {m.advance_knight_wake(5000)?;5000+m.data.attack_motion.extra[&4].clip.duration_ms()};
+    let now=if m.info.monster_index==711 {m.data.idle.clip.duration_ms()} else {m.advance_knight_wake(5000)?;5000+m.data.attack_motion.extra[&if m.data.statue.is_some(){0}else{4}].clip.duration_ms()};
     m.advance_knight_wake(now)?;
-    ensure!(m.knight.as_ref().unwrap().awake,"knight wake did not finish");
+    ensure!(!m.soldier_sleeping(),"wake did not finish");
     Ok(now)
 }
 
@@ -44,11 +44,17 @@ fn simulate(
     if let Some((slot, right)) = forced {
         let m = &mut battle.monsters[0];
         start=awaken_knight(m)?;
+        // 单槽回放从闭眼冷却期间开始，避免到期的状态 20 在下一帧中断被测动作。
+        if native_rtti::evil_eye(m.info.monster_index) {
+            m.native.eye_cycle = Some(start);
+        }
         m.right = right;
         m.control.target = Some(crate::action::Key::Character([0x111, 11]));
         m.switch(State::Attack(slot), start)?;
     }
-    if std::env::var_os("UNDERFOOT_PROBES").is_some() {player.runtime.damage.clock=||0;}
+    let palace = std::env::var_os("PALACE_PROBES").is_some();
+    let bounded = palace || std::env::var_os("UNDERFOOT_PROBES").is_some();
+    if bounded {player.runtime.damage.clock=||0;}
     player.runtime.damage.random.borrow_mut().seed = probe.map_or(123, |p| p.0);
     player.runtime.hit_enabled = false;
     player.runtime.attack_enabled = false;
@@ -84,7 +90,7 @@ fn simulate(
             let max_x=room.collision.columns() as i32*16-1;
             let max_y=room.collision.rows() as i32*12-1;
             let point=[x + if m.right { distance } else { -distance }, y+dy, 0];
-            if std::env::var_os("UNDERFOOT_PROBES").is_some() {
+            if bounded {
                 [point[0].clamp(0,max_x),point[1].clamp(0,max_y),0]
             } else {point}
         } else {
@@ -268,9 +274,24 @@ pub(super) fn inspect(
     let mut probes = Vec::new();
     // 旧式 MOB 的发动率和前后外框分别判定。保留第一轮结果，另测不同距离和种子。
     let expanded=std::env::var_os("UNDERFOOT_PROBES").is_some() && !battle.monsters.is_empty();
-    if (expanded || natural["states"] == json!([])) && !slots.is_empty() {
+    // 宫殿按原槽统计，满血的固定距离只走真实 update，已观察到的槽无需重试。
+    let palace = std::env::var_os("PALACE_PROBES").is_some();
+    let mut missing: BTreeSet<_> = slots.iter()
+        .filter(|s| s["enabled"] == true)
+        .filter_map(|s| s["slot"].as_u64()).collect();
+    let record = |missing: &mut BTreeSet<u64>, result: &Value| {
+        for n in result["states"].as_array().into_iter().flatten().filter_map(Value::as_u64) {
+            missing.remove(&n);
+        }
+    };
+    record(&mut missing, &natural);
+    if (expanded || (palace && !missing.is_empty()) || natural["states"] == json!([])) && !slots.is_empty() {
         let mut samples=vec![(17,40,0),(79,120,0),(219,10,0),(321,60,0)];
         if expanded {samples.extend([(53,160,45),(149,140,-45)]);}
+        if palace {
+            samples.extend([(7,210,0),(31,260,0),(181,195,0),(43,90,0),(411,75,0),(8,60,0),(9,70,0)]);
+            samples.extend((1..=24).flat_map(|seed| [(seed, 100, 0), (seed, 220, 0)]));
+        }
         for (seed, distance, dy) in samples {
             battle = Battle::load(pvf, maps, &room, false, 0)?;
             let mut target = actor(pvf, 11, [0; 3])?;
@@ -283,7 +304,8 @@ pub(super) fn inspect(
                 Some((seed, distance,dy)),
             )?;
             probes.push(json!({"seed":seed,"distance":distance,"dy":dy,"states":retry["states"]}));
-            if !expanded && retry["states"] != json!([]) {
+            record(&mut missing, &retry);
+            if !expanded && (if palace { missing.is_empty() } else { retry["states"] != json!([]) }) {
                 break;
             }
         }
@@ -321,6 +343,10 @@ fn monster_action_audit() -> Result<()> {
 #[test]
 fn monster_salvo_peer() -> Result<()> {
     for (map, row, level, slot, expected) in [
+        (2001, 2, 25, 0, vec![30022]),
+        (2001, 3, 25, 0, vec![30022]),
+        (2001, 4, 25, 1, vec![30009]),
+        (2009, 2, 25, 3, vec![30026]),
         (5013, 2, 49, 2, vec![48043]),
         (6615, 4, 54, 6, vec![30543;4]),
         (6604, 0, 54, 4, vec![30540]),
@@ -343,6 +369,7 @@ fn monster_salvo_peer() -> Result<()> {
             vec![48012; 4].into_iter().chain([30059; 4]).collect(),
         ),
         (4609, 8, 27, 0, vec![30305]),
+        (4609, 9, 27, 0, vec![30305]),
         (4609, 8, 27, 1, vec![48029, 30301]),
         (4609, 9, 27, 2, vec![30302; 5]),
         (4609, 8, 27, 3, vec![48012, 30303, 30304]),
@@ -378,6 +405,9 @@ fn monster_salvo_peer() -> Result<()> {
             m.set_master(Some(11), 0);
             m.control.target = Some(scene[0].key);
             m.right = dx > 0;
+            if native_rtti::evil_eye(m.info.monster_index) {
+                m.native.eye_cycle = Some(0);
+            }
             m.switch(
                 State::Attack(m.data.attack_slot(slot).context("missing attack")?),
                 0,
@@ -442,6 +472,7 @@ fn monster_salvo_peer() -> Result<()> {
                         );
                         assert!(!peer.receive_followup(11, &p, now)?);
                     } else {
+                        if p.index==30022 {assert_eq!(peer.receive_get_up(11,&p,now)?,None);}
                         p.parameter += 1;
                         assert!(!peer.receive_laser(11, &p, &room.collision, now)?);
                         p.parameter -= 1;
@@ -470,6 +501,25 @@ fn monster_salvo_peer() -> Result<()> {
                     .last()
                     .context("missing remote child")?;
                 seen.push(child.definition.index);
+                if map == 4609 {
+                    let eye = &peer.monsters[0];
+                    match child.definition.index {
+                        48029 => assert_eq!(eye.native.guide, Some(child.id)),
+                        30301 | 30305 | 48012 => assert!(eye.native.fired),
+                        _ => {}
+                    }
+                    if matches!(child.definition.index, 48029 | 30301 | 30304 | 30305) {
+                        assert!(!child.locally_controlled());
+                    }
+                }
+                if child.definition.index == 30305 {
+                    // 两眼没有倒地动作，震波由攻击槽零发出，命中时读取震波自己的 ATK。
+                    let eye = &host.monsters[0];
+                    assert!(eye.data.down.is_none());
+                    assert!(matches!(eye.state, State::Attack(i) if eye.data.skills[i].index == 0));
+                    assert!(eye.animation.frame.is_some_and(|frame| frame >= 5));
+                    assert_eq!(child.attack.as_ref().unwrap().hit_wav, "LASER_HIT");
+                }
                 if child.definition.index == 30077 {
                     // 两名敌人在场，直接重入槽 2 不得将第二个目标作为一次新齐射。
                     let aim = host.monsters[0].native.aim;

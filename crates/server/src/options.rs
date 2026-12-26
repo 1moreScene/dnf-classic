@@ -2,7 +2,7 @@
 use super::Store;
 use anyhow::{Result, ensure};
 use dnf_protocol::{Reader, options::*};
-use rusqlite::{OptionalExtension, params};
+use crate::db::{OptionalExtension, params};
 
 impl Store {
     /// 分别恢复游戏设置及键盘设置，旧账号或只保存过一页时补上另一页的默认值。

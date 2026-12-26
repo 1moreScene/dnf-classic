@@ -16,7 +16,7 @@ def measure(fixture, client, out, page, actions, frames, visible, sync=False, ba
     events = fixture.root / 'events.json'
     events.write_text(json.dumps(actions), encoding='utf-8')
     profile = out / (name + '.json')
-    command = [client, '--characters', '--server', f'{fixture.address[0]}:{fixture.address[1]}',
+    command = [client, '--gpu', '--characters', '--server', f'{fixture.address[0]}:{fixture.address[1]}',
                '--events', events]
     if page not in ('login', 'register'):
         command.extend(['--account', 'test'])

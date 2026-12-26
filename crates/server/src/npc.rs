@@ -12,7 +12,7 @@ use dnf_protocol::{
     npc::{Gift, GiftReply},
 };
 use rand::Rng;
-use rusqlite::{Connection, OptionalExtension, params};
+use crate::db::{Connection, OptionalExtension, params};
 use std::collections::BTreeMap;
 
 /// 心情属于 NPC，次数、好感值及版本属于角色。
@@ -375,10 +375,9 @@ impl Session {
             return Ok(());
         };
         let time = now()?;
-        if row.character.level < store.favor.settings.begin || time < self.next_mood {
-            return Ok(());
-        }
-        self.next_mood = time + 2;
+        if time < self.next_mood && !data.npc_favor.is_empty() {return Ok(())}
+        self.next_mood=time+2;
+        if row.character.level<store.favor.settings.begin {return Ok(())}
         if data.npc_favor.is_empty() {
             let tx = store.database.unchecked_transaction()?;
             updates.extend(initial(&tx, row.id, &store.favor)?);

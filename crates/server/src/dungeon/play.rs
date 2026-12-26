@@ -16,7 +16,7 @@ mod revival;
 mod tests;
 #[cfg(test)]
 mod loot_tests;
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Combat {
     event_monster_plan_known: bool,
     event_monster_plan: BTreeMap<[u8; 2], dnf_game::dungeon::event_monsters::EventMonsterRow>,
@@ -67,10 +67,11 @@ pub(crate) struct Combat {
     selection: CardSelection,
     return_at:BTreeMap<u16,Instant>,
     marks: u8,
-    rules: Option<RewardRules>,
+    pub(super) rules: Option<RewardRules>,
 }
 
 /// 72、73 各收齐一次。以角色号等待，空席及离场者不参与本次放行。
+#[derive(Clone)]
 enum CardSelection {
     Score(std::collections::BTreeSet<u16>),
     Deal(BTreeMap<u16, u16>),
@@ -361,7 +362,8 @@ impl Combat {
         maps: &MapCatalog,
         cmd: MoveMap,
         seats: [Option<u16>; 4],
-        db: &rusqlite::Connection,
+        db: &crate::db::Connection,
+        commit: impl FnOnce() -> Result<()>,
         frames: &mut Vec<Frame>,
     ) -> Result<Option<Vec<u8>>> {
         if self.has_required_monsters() {
@@ -398,8 +400,10 @@ impl Combat {
             }
         }
         let mut rng = rand::rng();
-        self.plan_event_monsters(pvf, entry, db, |n| rng.random_range(0..n))?;
-        self.switch_cleared_room(room.start.position, pos);
+        // 仅在合法过门时暂存战斗状态。建图或扣费失败时，原房间的 UID、地面物品及计时保持不变。
+        let mut next = self.clone();
+        next.plan_event_monsters(pvf, entry, db, |n| rng.random_range(0..n))?;
+        next.switch_cleared_room(room.start.position, pos);
         let info = if entry.visited(pos) {
             MapInfo::Reuse
         } else {
@@ -413,25 +417,26 @@ impl Combat {
                     .and_then(|r| r.maps.choose(&mut rng))
                     .context("missing MAP candidate")?
             };
-            MapInfo::Create(self.prepare_room(pvf,entry,maps,map_index,seats.iter().flatten().count(),pos)?)
+            MapInfo::Create(next.prepare_room(pvf,entry,maps,map_index,seats.iter().flatten().count(),pos)?)
         };
         // 地图 APC 使用频道分配的唯一编号，召唤 APC 过门时避开这些编号。
-        self.summoned_apcs.retain(|_, owner| !self.dead.contains(owner));
+        next.summoned_apcs.retain(|_, owner| !next.dead.contains(owner));
         let ids = dnf_game::dungeon::battle::Battle::apc_room_ids(
             seats,
-            self.map_apcs.keys().copied(),
-            &self.summoned_apcs,
+            next.map_apcs.keys().copied(),
+            &next.summoned_apcs,
         )?;
-        self.summoned_apcs = ids.into_iter().map(|(old, new)| (new, self.summoned_apcs[&old])).collect();
+        next.summoned_apcs = ids.into_iter().map(|(old, new)| (new, next.summoned_apcs[&old])).collect();
         let frame = Notification::StartMap(StartMap {
             position: pos,
             map_random_seed: rng.random(),
-            dungeon_flags: self.grade(),
+            dungeon_flags: next.grade(),
             info,
         })
         .frame()?;
-        entry.notify(pvf, maps, &frame)?;
-        self.stop_clock();
+        entry.notify_with_map_commit(pvf, maps, &frame, commit)?;
+        next.stop_clock();
+        *self = next;
         frames.push(frame);
         Ok(None)
     }
@@ -465,7 +470,7 @@ impl Combat {
         uid: u16,
         position: [u8; 2],
         actor: u16,
-        store: &rusqlite::Connection,
+        store: &crate::db::Connection,
         seats: [Option<(u16, i64)>; 4],
         updates: &mut Vec<(u16, Frame)>,
     ) -> Result<Result<Frame, u8>> {
@@ -478,7 +483,7 @@ impl Combat {
         uid: u16,
         position: [u8; 2],
         actor: u16,
-        store: &rusqlite::Connection,
+        store: &crate::db::Connection,
         seats: [Option<(u16, i64)>; 4],
         updates: &mut Vec<(u16, Frame)>,
         party: Option<(&dnf_pvf::equipment::Catalog, [u8; 4])>,
@@ -491,7 +496,7 @@ impl Combat {
         if self.dead.contains(&actor) || !seats.iter().flatten().any(|s| s.0 == actor) {
             return Ok(Err(0x15));
         }
-        let mut tx = store.unchecked_transaction()?;
+        let tx = store.unchecked_transaction()?;
         let mut ordinal = self.last_loot_slot;
         let mut staged = Vec::new();
         let mut b = uid.to_le_bytes().to_vec();
@@ -519,16 +524,16 @@ impl Combat {
             let instance = self.transferred.get(&uid);
             let rule = instance.map(|i| &i.routing).or_else(|| rules.routing.get(&item.index))
                 .context("missing loot rules")?;
-            let grant = |db: &rusqlite::Connection, id| match instance {
-                Some(row) => row.grant(db, id),
-                None => super::rewards::grant_instance(
+            let grant = |db: &crate::db::Connection, id, write| match instance {
+                Some(row) => row.grant(db, id, write),
+                None => super::rewards::plan_instance(
                     db,
                     id,
                     rules,
                     item.index,
                     item.additional,
                     item.enhance,
-                    item.value,
+                    item.value, write,
                 ),
             };
             let roll = party.is_some() && rule.roll(requested);
@@ -540,12 +545,8 @@ impl Combat {
                     continue;
                 }
                 if roll {
-                    // StorePartyDropCore 用相同入包函数试写，回滚后只给胜者正式写入。
-                    let mut probe = tx.savepoint()?;
-                    eligible[i] =
-                        grant(&probe, id)?.is_some();
-                    probe.rollback()?;
-                    probe.commit()?;
+                    // 同一事务只读检查各席位的完整容量，最终只写胜者。
+                    eligible[i] = grant(&tx, id, false)?.is_some();
                     if let Some((catalog, jobs)) = party {
                         preferred[i] = catalog
                             .0
@@ -562,7 +563,7 @@ impl Combat {
                 return Ok(Err(4));
             };
             let (recipient, id) = seats[winner].context("empty loot seat")?;
-            let Some((slot, update)) = grant(&tx, id)?
+            let Some((slot, update)) = grant(&tx, id, true)?
             else {
                 return Ok(Err(4));
             };
@@ -617,7 +618,9 @@ fn roll_winner(
 /// 网络命令和已在频道确认的逾期死亡互斥，客户端正文无法指定内部来源。
 enum PlayEvent<'a> {
     Command(&'a Frame),
+    #[cfg(all(debug_assertions, not(feature = "packaged")))]
     BossClear(u16),
+    Batch(u16, &'a crate::db::Transaction<'a>),
     #[cfg(all(debug_assertions, not(feature = "packaged")))]
     GmBoss(u16),
 }
@@ -665,10 +668,10 @@ impl Session {
         }
         let Some(costs) = dnf_game::inventory::use_costs(&data.inventory, req.slot, stk) else {return Ok(denied)};
         // 实例期限可能来自获得时刻，不能只检查模板的绝对截止日期。
-        use rusqlite::OptionalExtension;
+        use crate::db::OptionalExtension;
         let Some((acquired, expires)) = store.database.query_row(
             "SELECT acquired_at,expires_at FROM character_items WHERE character_id=?1 AND space=0 AND slot=?2 AND item_id=?3 AND additional=?4",
-            rusqlite::params![row.id,req.slot,id,item.additional],
+            crate::db::params![row.id,req.slot,id,item.additional],
             |r|Ok((r.get::<_,i64>(0)?,r.get::<_,i64>(1)?))).optional()? else {return Ok(denied)};
         let end=crate::avatar::stack_expiry(stk.period_days,acquired,expires)?;
         if end>0 && end<=unix {
@@ -857,10 +860,7 @@ impl Session {
         shared: &crate::Shared,
         deadline: Instant,
     ) -> Result<()> {
-        let mut store = shared
-            .store
-            .lock()
-            .map_err(|_| anyhow::anyhow!("store poisoned"))?;
+        let mut store = shared.actor_store(self.channel,self.actor_id)?;
         let actor = self.actor_id;
         let party = store.parties.find(actor);
         let state = if let Some(p) = party {
@@ -912,6 +912,7 @@ impl Session {
             for frame in frames {
                 outbox.queue(&frame);
             }
+            crate::mail::deliver_notices(&store);
         }
         Ok(())
     }
@@ -922,10 +923,7 @@ impl Session {
         shared: &crate::Shared,
         deadline: Instant,
     ) -> Result<()> {
-        let mut store = shared
-            .store
-            .lock()
-            .map_err(|_| anyhow::anyhow!("store poisoned"))?;
+        let mut store = shared.actor_store(self.channel,self.actor_id)?;
         let Some((entry, state)) = (if let Some(p) = store.parties.find(self.actor_id) {
             store.parties.battle(p)
         } else {
@@ -943,18 +941,44 @@ impl Session {
         {
             return Ok(());
         }
-        state.boss_clear = None;
         let targets: Vec<_> = state.alive.values().filter(|m|m.is_box_monster==0).map(|m|m.monster_unique_id).collect();
-        let mut out = vec![];
-        for uid in targets {
-            self.play_event(&mut store, PlayEvent::BossClear(uid), &mut out)?;
-        }
+        if targets.is_empty(){state.boss_clear=None;return Ok(())}
+        let mut out=Vec::new();
+        let (_guard,())=self.room_event(shared,store,|session,room|{
+            // 战斗对象与成长包先在本队快照中推进，数据库失败时还原地面掉落、死亡集合及加载值。
+            let saved=session.clear_state(room)?.clone();
+            let previous=(session.selected.clone(),session.loading_data.clone(),session.town_identity.clone());
+            let db=room.database.for_room()?;
+            let result=(||->Result<()>{
+                let tx=db.unchecked_transaction()?;
+                session.clear_state(room)?.boss_clear=None;
+                for uid in targets {
+                    session.play_event(room, PlayEvent::Batch(uid,&tx), &mut out)?;
+                }
+                tx.commit()?;
+                Ok(())
+            })();
+            if result.is_err(){
+                *session.clear_state(room)?=saved;
+                (session.selected,session.loading_data,session.town_identity)=previous;
+            }
+            result
+        })?;
         if let Some(q) = &self.outbox {
             for f in out {
                 ensure!(q.queue(&f), "boss clear queue full");
             }
         }
         Ok(())
+    }
+
+    /// 清场前后只访问当前租约实际持有的挑战。
+    fn clear_state<'a>(&'a mut self,store:&'a mut Store)->Result<&'a mut Combat>{
+        if let Some(p)=store.parties.find(self.actor_id){
+            Ok(store.parties.battle(p).context("missing party battle")?.1)
+        }else{
+            Ok(&mut self.dungeon.as_mut().context("missing solo battle")?.combat)
+        }
     }
 
     /// 服务端补死亡与网络击杀只在来源核验处分流，共用掉落、经验、击杀统计和通知顺序。
@@ -966,7 +990,9 @@ impl Session {
     ) -> Result<Option<Vec<u8>>> {
         let (opcode, body) = match event {
             PlayEvent::Command(frame) => (frame.opcode, frame.body.as_slice()),
+            #[cfg(all(debug_assertions, not(feature = "packaged")))]
             PlayEvent::BossClear(_) => (DIE_MONSTER, &[][..]),
+            PlayEvent::Batch(..) => (DIE_MONSTER, &[][..]),
             #[cfg(all(debug_assertions, not(feature = "packaged")))]
             PlayEvent::GmBoss(_) => (BOSS_CHECK, &[][..]),
         };
@@ -1044,12 +1070,18 @@ impl Session {
                 if state.dead.contains(&actor) {
                     return Ok(Some(vec![0, 0x13]));
                 }
-                let charge = !entry.visited(cmd.position) && entry.script().uses_fatigue();
-                reply = state.travel(entry, pvf, maps, cmd, seats, &store.database, &mut frames)?;
-                if reply.is_none() {
-                    if charge {
-                        crate::stamina::charge(&store.database, &store.guild_rules, &recipients, false)?;
+                let fatigue = entry.script().uses_fatigue();
+                let commit = || -> Result<()> {
+                    if fatigue {
+                        ensure!(
+                            crate::stamina::charge(&store.database, &store.guild_rules, &recipients, false)?.is_none(),
+                            "换房疲劳扣除失败"
+                        );
                     }
+                    Ok(())
+                };
+                reply = state.travel(entry, pvf, maps, cmd, seats, &store.database, commit, &mut frames)?;
+                if reply.is_none() {
                     if let Some(p) = party {
                         store.parties.wait_room(p)?;
                     } else if let Some(i) = self.dungeon.as_mut() {
@@ -1097,9 +1129,11 @@ impl Session {
             }
             DIE_MONSTER => {
                 // 50B9C2 由控制者确认死亡。清场时 51D46B 触发的是无攻击者死亡。
-                let uid = if let PlayEvent::BossClear(uid) = event {
-                    uid
-                } else {
+                let uid = match event {
+                    #[cfg(all(debug_assertions, not(feature = "packaged")))]
+                    PlayEvent::BossClear(uid)=>uid,
+                    PlayEvent::Batch(uid,_)=>uid,
+                    _=>{
                     let cmd = DieMonster::parse(body)?;
                     let room_members = state.room_members.unwrap_or(seats);
                     // 过门后地图友军仍可成为击杀来源，命令仍由目标控制者提交。
@@ -1128,6 +1162,7 @@ impl Session {
                         return Ok(None);
                     }
                     cmd.uid
+                    }
                 };
                 let Some(monster) = state.alive.get(&uid) else {
                     return Ok(None);
@@ -1176,7 +1211,7 @@ impl Session {
                         Some(monster),
                         hell.map_or(1, |p| u32::from(p.experience)),
                     )?;
-                    if grow || exp > 0 || crate::quest::has_active(&store.database, character_id)? {
+                    if grow || exp > 0 || crate::quest::has_active(match event {PlayEvent::Batch(_,tx)=>tx,_=>&store.database}, character_id)? {
                         grants.push(Grant {
                             actor: id,
                             grow,
@@ -1266,7 +1301,7 @@ impl Session {
                         &store.database,
                         recipients,
                         &mut pickups,
-                        party.map(|_| (&store.equipment, jobs)),
+                        party.map(|_| (store.equipment.as_ref(), jobs)),
                         requested,
                     )? {
                         Ok(picked) => {
@@ -1433,7 +1468,11 @@ impl Session {
             SCORE_SCROLL_STATE | CARD_SELECT_RIGHT_STATE => return Ok(None),
             _ => unreachable!(),
         }
-        let mut paid = store.commit_grants(grants)?;
+        let mut paid = if let PlayEvent::Batch(_,tx)=event{
+            store.stage_grants(tx,grants)?
+        }else{
+            store.commit_grants(grants)?
+        };
         // 39 对全房公开，14 仅发各自余额；在其他席位能发起过门前更新全部加载校验。
         for (recipient, update) in pickups {
             if let Some(end) = pickup_expiry {
@@ -1561,9 +1600,8 @@ impl Session {
             }
         }
         // 先装入本次各席位快照，再发布事务结束时的公会进度，避免后写者覆盖。
-        for member in guild_updates.into_values() {
-            store.publish_guild(member, Some(member), false)?;
-        }
+        // 只在房间归还给频道后同步本队以外的在线公会成员。
+        store.guild_updates.extend(guild_updates.into_values());
         self.install_updates(store, &updates)?;
         if party.is_none() || !matches!(opcode, SELECT_CARD | USE_COIN) {
             out.extend(updates);
@@ -1592,11 +1630,16 @@ type Paid = (u16, crate::Stored, PlayerData, Vec<Frame>);
 impl Store {
     /// 先验证所有租约、成长包和下次加载校验，再一次性提交。任何成员失败都不会产生部分入账。
     fn commit_grants(&self, grants: Vec<Grant>) -> Result<Vec<Paid>> {
-        let mut paid = Vec::new();
-        if grants.is_empty() {
-            return Ok(paid);
-        }
+        if grants.is_empty() { return Ok(vec![]); }
         let tx = self.database.unchecked_transaction()?;
+        let paid=self.stage_grants(&tx,grants)?;
+        tx.commit()?;
+        Ok(paid)
+    }
+
+    /// 普通击杀和清场共用逐怪结算，后续怪物按上一次已暂存的等级与任务进度计算。
+    fn stage_grants(&self,tx:&crate::db::Transaction<'_>,grants:Vec<Grant>)->Result<Vec<Paid>>{
+        let mut paid=Vec::new();
         for grant in grants {
             let id = grant.actor;
             let (row, data) = self.parties.participant(id)?;
@@ -1634,7 +1677,6 @@ impl Store {
             }
             paid.push((id, row, data, packets));
         }
-        tx.commit()?;
         Ok(paid)
     }
 }

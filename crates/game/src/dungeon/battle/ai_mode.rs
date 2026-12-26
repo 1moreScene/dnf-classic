@@ -183,6 +183,7 @@ impl Monster {
         if self.soldier_legs_broken() || now.wrapping_sub(self.created)<=0 {return Ok(Walk::Direction([0;2]))}
         if let Some(walk)=self.pending_walk(now) {return Ok(walk)}
         let mode=self.native_ai_mode.mode;
+        let eye=native_rtti::evil_eye(self.info.monster_index);
         let mut approached = false;
         let step=match mode {
             1=> match self.native_boundary_direction(map) {
@@ -191,6 +192,8 @@ impl Monster {
                 None=>[0;2],
             },
             2|10 if target.is_some()=>self.alignment_step(target.unwrap()),
+            8 if self.dragon.is_some()=>target.map_or([0;2],|p|self.approach_direction(map,p)),
+            9 if eye => target.map_or([0;2],|p| {approached = true; self.approach_direction(map,p)}),
             9=>target.map_or([0;2],|p| self.approach_direction(map,p)),
             11=>target.map_or([0;2],|p| [if self.position()[0]<p[0] {1} else {-1},0]),
 
@@ -224,7 +227,7 @@ impl Monster {
 
     /// 原策略切换使公共 tracking_walk 选择实际 AI 模式，未使用该模式链的怪物沿原路径运行。
     pub(super) fn has_native_ai_mode(&self)->bool {
-        self.native_ai_mode.active || matches!(self.native_ai_mode.mode,9..=11) || self.underfoot_mode() || self.data.succubus.is_some() || self.data.darksteel.is_some()
+        self.native_ai_mode.active || native_rtti::evil_eye(self.info.monster_index) || matches!(self.native_ai_mode.mode,9..=11) || self.underfoot_mode() || self.data.succubus.is_some() || self.data.darksteel.is_some()
             || self.data.ador.is_some()
             || ghoul_goliath::Class::load(self.info.monster_index).is_some()
     }

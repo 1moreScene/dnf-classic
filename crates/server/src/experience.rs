@@ -10,7 +10,7 @@ use dnf_protocol::{
     inventory::{IncreaseEffect, IncreaseStatus, Material, PROGRESS, Progress, main_slot},
     town::CITRIS_NOTIFICATION_4,
 };
-use rusqlite::{Transaction, params};
+use crate::db::{Transaction, params};
 use std::sync::mpsc;
 
 pub(super) struct Progression {
@@ -27,13 +27,13 @@ pub(super) struct Award {
 }
 
 /// 洗点和遗忘快照分别记录已用 SP 书的累计面值，与升级发放记录互不覆盖。
-pub(super) fn permanent_sp(db: &rusqlite::Connection, id: i64) -> Result<u32> {
+pub(super) fn permanent_sp(db: &crate::db::Connection, id: i64) -> Result<u32> {
     Ok(db.prepare_cached("SELECT coalesce(sum(amount*used_count),0) FROM character_permanent_items
         WHERE character_id=?1 AND effect=0")?.query_row([id], |r| r.get(0))?)
 }
 
 /// 每次构造 USERINFO1 都从原等级记录出发叠加石头，不能重复累加旧快照。
-pub(super) fn install_stones(db: &rusqlite::Connection, id: i64, stats: &mut dnf_protocol::player::CharacterStats) -> Result<()> {
+pub(super) fn install_stones(db: &crate::db::Connection, id: i64, stats: &mut dnf_protocol::player::CharacterStats) -> Result<()> {
     let mut stmt = db.prepare_cached("SELECT effect,sum(amount*used_count) FROM character_permanent_items
         WHERE character_id=?1 AND effect BETWEEN 2 AND 9 GROUP BY effect")?;
     let mut rows = stmt.query([id])?;
@@ -54,10 +54,12 @@ fn record_permanent(tx: &Transaction<'_>, id: i64, result: IncreaseStatus, data:
         let mut stats = data.local_details().context("missing stats")?.stats.clone();
         result.effect.add_to_stats(&mut stats, result.gained)?;
     }
-    ensure!(tx.execute("INSERT INTO character_permanent_items(character_id,item_id,effect,amount,used_count)
-        VALUES(?1,?2,?3,?4,1) ON CONFLICT(character_id,item_id) DO UPDATE SET used_count=used_count+1
-        WHERE effect=excluded.effect AND amount=excluded.amount AND used_count<2147483647",
-        params![id, result.source.id, result.effect as u8, result.gained])? == 1, "invalid permanent item ledger");
+    if tx.execute("UPDATE character_permanent_items SET used_count=used_count+1
+        WHERE character_id=?1 AND item_id=?2 AND effect=?3 AND amount=?4 AND used_count<2147483647",
+        params![id, result.source.id, result.effect as u8, result.gained])? == 0 {
+        tx.execute("INSERT INTO character_permanent_items(character_id,item_id,effect,amount,used_count)
+            VALUES(?1,?2,?3,?4,1)",params![id,result.source.id,result.effect as u8,result.gained])?;
+    }
     Ok(())
 }
 
@@ -95,10 +97,12 @@ impl Progression {
         row: &mut Stored,
         delta: u32,
     ) -> Result<Award> {
+        // 在同一主键查询里核对租约快照的等级、转职和本轮发放前的余额。
         let (total, balance, stamina, win_points, awarded) = tx.prepare_cached(
-            "SELECT experience,skill_points,stamina,win_points,sp_awarded_level FROM character_progress WHERE character_id=?1"
-        )?.query_row([row.id], |r| Ok((r.get::<_, u32>(0)?, r.get::<_, u16>(1)?,
-            r.get::<_, u8>(2)?, r.get::<_, u32>(3)?, r.get::<_, u8>(4)?)))?;
+            "SELECT experience,skill_points,stamina,win_points,sp_awarded_level FROM character_progress
+             JOIN characters USING(character_id) WHERE character_id=?1 AND level=?2 AND grow_type=?3"
+        )?.query_row(params![row.id,row.character.level,row.character.growth], |r| Ok((r.get::<_, u32>(0)?, r.get::<_, u16>(1)?,
+            r.get::<_, u8>(2)?, r.get::<_, u32>(3)?, r.get::<_, u8>(4)?))).context("角色资料正在变更，请先完成同步")?;
         let old = row.character.level;
         let (level, experience) = self.levels.add_experience(old, total, delta);
         // 只发放新达到且未领过的整级 SP，回退等级或消费余额都不重置已发记录。
@@ -134,10 +138,14 @@ impl Progression {
 
 /// 通关和本机 GM 共用最高难度写入逻辑，低难度不能覆盖已有记录。
 pub(super) fn unlock_difficulty(tx: &Transaction<'_>, id: i64, index: u16, difficulty: u8) -> Result<bool> {
-    Ok(difficulty > 0 && tx.prepare_cached(
-        "INSERT INTO dungeon_permissions(character_id,dungeon_id,difficulty) VALUES(?1,?2,?3)
-         ON CONFLICT(character_id,dungeon_id) DO UPDATE SET difficulty=?3 WHERE difficulty<?3"
-    )?.execute(params![id, index, difficulty])? != 0)
+    if difficulty==0 { return Ok(false); }
+    // 先尝试插入，避免对不存在的主键加间隙锁后多队并发插入时互相等待。
+    if tx.execute("INSERT OR IGNORE INTO dungeon_permissions(character_id,dungeon_id,difficulty)
+        VALUES(?1,?2,?3)", params![id,index,difficulty])? != 0 {
+        return Ok(true);
+    }
+    Ok(tx.execute("UPDATE dungeon_permissions SET difficulty=?3
+        WHERE character_id=?1 AND dungeon_id=?2 AND difficulty<?3",params![id,index,difficulty])? != 0)
 }
 
 impl Store {
@@ -184,10 +192,6 @@ impl Store {
         full: bool,
     ) -> Result<(Award, Vec<Frame>)> {
         ensure!(self.leases.contains(&row.id), "角色租约失效");
-        ensure!(
-            !Self::read_growth(tx, row)?,
-            "角色资料正在变更，请先完成同步"
-        );
         let mut award = self.progression.add_experience(tx, row, delta)?;
         award.progress.party_experience = party_bonus.min(award.gained);
         let mut frames = Vec::new();
@@ -227,6 +231,10 @@ impl Session {
                 return Ok(vec![0, 19]);
             }
         };
+        if self.pending_returns && updates.iter().any(|f| f.opcode==dnf_protocol::inventory::UPDATE_ITEM_LIST) {
+            self.retry_returns=true;
+            self.next_premium_sync=0;
+        }
         let data = self.loading_data.as_mut().context("missing player data")?;
         result.consume(&mut data.inventory)?;
         result.install_growth(data)?;
@@ -281,6 +289,10 @@ impl Session {
         if updates.is_empty() {
             return Ok(());
         }
+        if self.pending_returns && updates.iter().any(|f| f.opcode==dnf_protocol::inventory::UPDATE_ITEM_LIST) {
+            self.retry_returns=true;
+            self.next_premium_sync=0;
+        }
         let data = self.loading_data.as_mut().context("missing player data")?;
         for update in updates {
             data.receive(update.opcode, &update.body)?;
@@ -300,10 +312,7 @@ impl Session {
 
     /// 仅允许对城镇角色操作，选图与加载期间不改写已冻结的校验资料。
     pub(super) fn award_experience(&mut self, shared: &Shared, amount: u32) -> Result<String> {
-        let mut store = shared
-            .store
-            .lock()
-            .map_err(|_| anyhow::anyhow!("频道状态不可用"))?;
+        let mut store = shared.actor_store(self.channel,self.actor_id)?;
         ensure!(
             self.area.is_some()
                 && self.selecting_dungeon.is_none()
@@ -345,7 +354,7 @@ impl Request {
 /// 锁内只定位并投递一次，释放频道锁后等待结算结果，不给相同名字的新连接重试。
 pub(super) fn request(shared: &Shared, name: &str, amount: u32) -> Result<String> {
     let (reply, result) = mpsc::channel();
-    shared
+    shared.lane(shared.world.locate(name)?)
         .store
         .lock()
         .map_err(|_| anyhow::anyhow!("频道状态不可用"))?

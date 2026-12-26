@@ -29,10 +29,22 @@ impl Durability {
 
 #[derive(Debug, Clone, Copy)]
 pub struct Facing {
+    pub fix_move_direction: bool,
     pub by_target: bool,
     pub movement: i32,
 }
 impl Facing {
+    /// 5017A0 的普通怪物有目标时直接比较横坐标。+2D4C 开启才按 +E8 移动方向。
+    pub fn base_standing(self, current: bool, x: i32, target: i32, velocity: f32) -> bool {
+        if !self.fix_move_direction {
+            x < target
+        } else if velocity.abs() > 5. {
+            velocity > 0.
+        } else {
+            current
+        }
+    }
+
     /// 7AB78D、7AB7DD 站立时检查转向开关和移动方向，方向 4 保留当前值。
     pub fn standing(self, current: bool, x: i32, target: i32, velocity: f32) -> bool {
         // 4A69C0、D23814、D23818 只在水平速度越过正负 5 时给出方向。
@@ -277,7 +289,13 @@ impl MonsterDocument {
     /// 5110D4、51118F 先赋初值，5118D7、511AF3 复制模板值。
     pub fn facing(&self) -> Result<Facing> {
         let number = |tag| self.last(tag).map(|d| d.integer(0)).transpose();
+        // 5593A2 初值为零。905B7E 读到零时不重写此前已设置的标志。
+        let mut fix_move_direction = false;
+        for row in self.0.iter().filter(|r| r.tag == "[fix move direction]") {
+            fix_move_direction |= row.integer(0)? != 0;
+        }
         Ok(Facing {
+            fix_move_direction,
             by_target: number("[change direction by target]")?.unwrap_or(1) != 0,
             movement: number("[is direction to move]")?.unwrap_or(0),
         })
@@ -332,6 +350,7 @@ fn field(row: &Declaration) -> Result<Option<Field<'_>>> {
         | "[keep distance with target]"
         | "[no change target]"
         | "[set damage check]"
+        | "[fix move direction]"
         | "[change direction by target]"
         | "[is direction to move]"
         | "[flying mark]"

@@ -2,7 +2,7 @@
 use crate::{Session, Store};
 use anyhow::{Context, Result};
 use dnf_protocol::{Frame, Reader, guild::*, inventory::Item};
-use rusqlite::{Connection, OptionalExtension, params};
+use crate::db::{Connection, OptionalExtension, params};
 
 /// 公会技能不复制进个人技能表。角色离会后不再由成员关系查出。
 pub(super) fn schema(db: &Connection) -> Result<()> {
@@ -76,7 +76,7 @@ pub(super) fn skills(db: &Connection, id: i64) -> Result<Vec<[u8; 2]>> {
     WHERE character_id=?1 ORDER BY skill_id",
         )?
         .query_map([id], |r| Ok([r.get(0)?, r.get(1)?]))?
-        .collect::<rusqlite::Result<_>>()?)
+        .collect::<crate::db::Result<_>>()?)
 }
 
 /// 只给公会成员构造通知，公会等级为服务器内部从零开始的值。
@@ -122,9 +122,8 @@ pub(super) fn charge(
         .find(|&&[lo, hi, _]| (lo..=hi).contains(&hero))
     {
         db.execute("INSERT INTO character_guild_run(character_id,guild_id,experience) VALUES(?1,?2,?3)
-            ON CONFLICT(character_id) DO UPDATE SET guild_id=excluded.guild_id,
-            experience=CASE WHEN guild_id=excluded.guild_id THEN min(2147483647,experience+excluded.experience)
-            ELSE excluded.experience END",
+            ON CONFLICT(character_id) DO UPDATE SET experience=CASE WHEN guild_id=excluded.guild_id THEN min(2147483647,experience+excluded.experience)
+            ELSE excluded.experience END,guild_id=excluded.guild_id",
             params![id,guild,weight/100])?;
     }
     Ok(())
@@ -456,7 +455,7 @@ fn common_skill_guild_experience() -> Result<()> {
 
 pub(super) struct Invitation {
     pub(super) source: i64,
-    guild: i64,
+    pub(super) guild: i64,
     expires: std::time::Instant,
 }
 
@@ -519,8 +518,17 @@ impl Store {
     /// 其他成员在下条命令前接收同一组资料。复用队伍的快照、加载校验和私有通知队列。
     pub(super) fn publish_character(&mut self, id: i64, frames: Vec<Frame>) -> Result<()> {
         let Some((actor, _)) = self.parties.connected_character(id) else {
+            if let Some((_, _, out)) = self.world.recipient(id) {
+                out.patch(frames);
+            }
             return Ok(());
         };
+        if self.busy.contains(&actor) {
+            if let Some((_, _, out)) = self.world.recipient(id) {
+                out.patch(frames);
+            }
+            return Ok(());
+        }
         let (row, data) = self.parties.participant(actor)?;
         let mut data = data.clone();
         for f in &frames {
@@ -552,9 +560,9 @@ impl Store {
             .database
             .prepare("SELECT character_id,grade FROM guild_members WHERE guild_id=?1")?
             .query_map([guild], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, u8>(1)?)))?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
+            .collect::<crate::db::Result<Vec<_>>>()?;
         for (member, grade) in ids {
-            if Some(member) == except || self.parties.connected_character(member).is_none() {
+            if Some(member) == except || self.world.recipient(member).is_none() {
                 continue;
             }
             let mut frames = vec![];
@@ -590,12 +598,12 @@ impl Store {
                     r.get::<_, String>(0)
                 })?;
         let rows=self.database.prepare("SELECT c.character_id,name,level,job,grow_type,grade FROM guild_members m JOIN characters c USING(character_id) WHERE guild_id=?1 ORDER BY grade,c.character_id")?
-            .query_map([guild],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?,r.get::<_,u16>(2)?,r.get::<_,u8>(3)?,r.get::<_,u8>(4)?,r.get::<_,u8>(5)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
+            .query_map([guild],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?,r.get::<_,u16>(2)?,r.get::<_,u8>(3)?,r.get::<_,u8>(4)?,r.get::<_,u8>(5)?)))?.collect::<crate::db::Result<Vec<_>>>()?;
         let total = u16::try_from(rows.len())?;
         let rows = rows
             .into_iter()
             .filter_map(|(id, n, l, j, g, t)| {
-                let channel = self.parties.connected_character(id).map(|v| v.1);
+                let channel = self.world.recipient(id).map(|v| v.1);
                 (all || channel.is_some()).then_some((n, l, j, g, channel.unwrap_or(255), t))
             })
             .collect::<Vec<_>>();
@@ -647,7 +655,7 @@ impl Session {
         let db = &store.database;
         let mut r = Reader::new(&f.body);
         let now = std::time::Instant::now();
-        store.guild_invites.retain(|_, v| now < v.expires);
+        store.world.invites.lock().unwrap().retain(|_, v| now < v.expires);
         let name = &self
             .selected
             .as_ref()
@@ -661,10 +669,13 @@ impl Session {
             if r.padding().is_err() {
                 return fail(3);
             }
-            let Some(inv) = store.guild_invites.remove(&id) else {
+            let Some(inv) = store.world.invites.lock().unwrap().remove(&id) else {
                 return fail(103);
             };
-            let Some((actor, _)) = store.parties.connected_character(inv.source) else {
+            // 取出后再锁定受邀公会。邀请目录不参与 SQL 等待。
+            let key=store.world.guilds.key(inv.guild);
+            let _guard=key.lock().map_err(|_|anyhow::anyhow!("guild poisoned"))?;
+            let Some((_,_,recipient)) = store.world.recipient(inv.source) else {
                 return fail(103);
             };
             let mut b = vec![yes];
@@ -672,8 +683,7 @@ impl Session {
                 let tx = db.unchecked_transaction()?;
                 let e = invite_error(&tx, inv.guild, inv.source, id)?;
                 if e != 0 {
-                    store.parties.whisper(
-                        actor,
+                    recipient.queue(
                         &crate::town_presence::notification(GUILD_INVITATION_RESULT, vec![e]),
                     );
                     return fail(e);
@@ -685,8 +695,7 @@ impl Session {
                 tx.commit()?;
             }
             wire_name(&mut b, name)?;
-            store.parties.whisper(
-                actor,
+            recipient.queue(
                 &crate::town_presence::notification(GUILD_INVITATION_RESULT, b),
             );
             if yes == 0 {
@@ -750,10 +759,10 @@ impl Session {
             r.get::<_, String>(0)
         })?;
         if f.opcode == CALL_GUILD_INVITE {
-            let Some((actor, _)) = store.parties.connected_character(target) else {
+            let Some((_,_,recipient)) = store.world.recipient(target) else {
                 return fail(3);
             };
-            if store.guild_invites.contains_key(&target) {
+            if store.world.invites.lock().unwrap().contains_key(&target) {
                 return fail(35);
             }
             let error = invite_error(db, guild, id, target)?;
@@ -763,7 +772,10 @@ impl Session {
             let mut b = vec![];
             wire_name(&mut b, &title)?;
             wire_name(&mut b, name)?;
-            store.guild_invites.insert(
+            let mut invites=store.world.invites.lock().unwrap();
+            if invites.contains_key(&target){return fail(35);}
+            if !store.world.recipient(target).is_some_and(|(_,_,out)|out.same(&recipient)){return fail(3);}
+            invites.insert(
                 target,
                 Invitation {
                     source: id,
@@ -771,8 +783,7 @@ impl Session {
                     expires: now + std::time::Duration::from_secs(60),
                 },
             );
-            store.parties.whisper(
-                actor,
+            recipient.queue(
                 &crate::town_presence::notification(GUILD_INVITATION, b),
             );
             return Ok(Some(vec![1]));

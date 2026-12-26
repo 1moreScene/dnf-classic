@@ -397,6 +397,14 @@ fn get_up_wave_contact() -> Result<()> {
                     "{id} x={x} t={t}"
                 );
             }
+            // 30022 的展开声只播一次，空挥时也应发出，与 ATK 命中声分开。
+            if index == 30022 {
+                let outputs = &battle.monsters[0].objects.outputs;
+                let sounds = outputs.iter().filter(|(_, _, _, command)| {
+                    matches!(command, crate::action::Command::Sound(tag) if tag == "SAJAHU_SPREAD")
+                });
+                assert_eq!(sounds.count(), 1, "{id} x={x}");
+            }
             // 6B52C0 等待 Blast1 的 -1 层结束。30022、30064 则看主体结束位。
             let obj = &battle.monsters[0].objects.instances[0];
             let duration = if index == 48001 {

@@ -2,6 +2,7 @@
 use super::*;
 use dnf_pvf::town::{dungeon_map::SpecialObjectContent, hellparty::HellParty};
 
+#[derive(Clone)]
 pub(super) struct Plan {
     pub started: bool,
     pub cleared: bool,

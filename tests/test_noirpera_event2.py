@@ -15,7 +15,7 @@ class NoirperaEvent2(unittest.TestCase):
 
     def test_sources_and_native(self):
         """重新读取原包与原EXE并重放两个读取分支，核对专题证据没有依赖手写期待值。"""
-        stored=json.loads((ROOT/'docs/pvf-script/evidence/noirpera-event2.json').read_text())
+        stored=json.loads((ROOT/'docs/pvf-script/evidence/noirpera-event2.json').read_text(encoding='utf-8'))
         self.assertEqual(collect(),stored)
         server=stored['server_package']
         self.assertEqual(len(server['files']),227)
@@ -40,7 +40,7 @@ class NoirperaEvent2(unittest.TestCase):
 
     def test_original_parser_contract(self):
         """原分支允许次数零空表、拒绝非零空表，并在重复段追加行且覆盖头。"""
-        stored=json.loads((ROOT/'docs/pvf-script/evidence/noirpera-event2.json').read_text())
+        stored=json.loads((ROOT/'docs/pvf-script/evidence/noirpera-event2.json').read_text(encoding='utf-8'))
         rows=stored['original_readers'];self.assertEqual(len(rows),16)
         for kind in (1,2):
             selected=[row for row in rows if row['kind']==kind]

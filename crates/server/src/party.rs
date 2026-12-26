@@ -15,6 +15,7 @@ use std::{collections::BTreeMap, time::Instant};
 
 mod pvp;
 
+#[derive(Clone)]
 struct Member {
     record: wire::pvp::PvpRecord,
     channel: u8,
@@ -55,11 +56,14 @@ pub(super) struct Delivery {
 impl Delivery {
     /// 同一可靠帧按在线名册入队，一个慢连接失败不阻止其它接收者。
     fn send<'a>(members: impl IntoIterator<Item = &'a Member>, frame: &Frame) -> Self {
+        let start=Instant::now();
+        let frame=std::sync::Arc::new(frame.clone());
         let mut delivery = Self::default();
         for member in members {
             delivery.recipients += 1;
-            delivery.queued += usize::from(member.out.queue(frame));
+            delivery.queued += usize::from(member.out.enqueue(frame.clone(),false));
         }
+        crate::metrics::sample("broadcast",start);
         delivery
     }
 }
@@ -72,6 +76,7 @@ struct Pending {
 }
 
 pub(super) enum Run {
+    Busy,
     Selecting(i32),
     Dungeon {
         entry: Box<DungeonEntry>,
@@ -91,6 +96,7 @@ impl Run {
 pub(super) struct PartyRegistry {
     rooms: BTreeMap<u16,pvp::Room>,
     online: BTreeMap<u16, Member>,
+    by_channel: BTreeMap<u8, std::collections::BTreeSet<u16>>,
     parties: BTreeMap<u16, Party>,
     /// PartyEntrySnapshot.Identity.Hell 跟随队伍，结束本轮副本时保留。
     pub(crate) hell_progress: BTreeMap<u16, f64>,
@@ -98,10 +104,103 @@ pub(super) struct PartyRegistry {
     names: BTreeMap<u16, Vec<u8>>,
     invitations: BTreeMap<(u16, u16), Pending>,
     runs: BTreeMap<u16, Run>,
-    next_id: u16,
+    ids: std::sync::Arc<std::sync::Mutex<(u16,BTreeMap<u16,u8>)>>,
 }
 
 impl PartyRegistry {
+    /// 全服的队伍编号只在创建和销毁时修改，频道名册互不依赖。
+    pub(crate) fn share_ids(&mut self, source: &Self) {
+        self.ids = source.ids.clone();
+    }
+    /// 控制台按队伍编号先解析频道。
+    pub(crate) fn party_channel(&self, id: u16) -> Result<u8> {
+        self.ids
+            .lock()
+            .unwrap()
+            .1
+            .get(&id)
+            .copied()
+            .context("队伍不存在")
+    }
+    /// 外部公会变更通过当前租约的队列进入，合入最新快照，不覆盖其他命令的增量。
+    pub(crate) fn apply_patches(&mut self, actor: u16) -> Result<()> {
+        let Some(m) = self.online.get_mut(&actor) else {
+            return Ok(());
+        };
+        let patches = m.out.take_patches();
+        if patches.is_empty() {
+            return Ok(());
+        }
+        for frame in patches {
+            m.data.receive(frame.opcode, &frame.body)?;
+        }
+        m.expected = LoadingValues::from_player(&m.data).ok();
+        m.growth_pending = true;
+        Ok(())
+    }
+
+    /// 只借走本队的副本状态，公共名册继续保留成员身份与占用记录。
+    pub(crate) fn checkout(
+        &mut self,
+        party: Option<Party>,
+        seats: [Option<u16>; 4],
+    ) -> Result<Self> {
+        let mut room = Self::default();
+        for actor in seats.into_iter().flatten() {
+            let mut member = self.online.get(&actor).context("角色已离线")?.clone();
+            member.out = Default::default();
+            room.online.insert(actor, member);
+        }
+        if let Some(p) = party {
+            let run = self.runs.get_mut(&p.id).context("副本不存在")?;
+            ensure!(
+                matches!(run, Run::Dungeon { .. } | Run::Selecting(_)),
+                "副本状态异常"
+            );
+            room.runs.insert(p.id, std::mem::replace(run, Run::Busy));
+            room.parties.insert(p.id, p);
+            if let Some(value) = self.hell_progress.get(&p.id) {
+                room.hell_progress.insert(p.id, *value);
+            }
+        }
+        Ok(room)
+    }
+
+    /// 仅发布结算变更的字段，连接地址、邀请、聊天与在线租约仍归频道所有。
+    pub(crate) fn checkin(
+        &mut self,
+        mut room: Self,
+        party: Option<Party>,
+        seats: [Option<u16>; 4],
+        publish: bool,
+    ) {
+        if let Some(p) = party {
+            self.runs
+                .insert(p.id, room.runs.remove(&p.id).expect("checked out dungeon"));
+            if publish && let Some(value) = room.hell_progress.remove(&p.id) {
+                self.hell_progress.insert(p.id, value);
+            }
+        }
+        if !publish {
+            return;
+        }
+        for id in seats.into_iter().flatten() {
+            let src = room.online.remove(&id).expect("checked out member");
+            let member = self.online.get_mut(&id).expect("active dungeon member");
+            let changed = party.is_none() && member.identity.body != src.identity.body;
+            member.expected = src.expected;
+            member.stamina = src.stamina;
+            member.data = src.data;
+            member.row = src.row;
+            member.identity = src.identity;
+            member.growth_pending = src.growth_pending;
+            src.out.publish_to(&member.out);
+            if changed {
+                self.publish_identity(id);
+            }
+        }
+    }
+
     /// Handle_GET_USERINFO 按频道或同队关系检查在线角色，城镇和地下城共用已提交的穿戴。
     pub fn inspection(&self, actor: u16, target: u16) -> Result<Option<Frame>> {
         let (Some(source), Some(user)) = (self.online.get(&actor), self.online.get(&target)) else {
@@ -143,6 +242,7 @@ impl PartyRegistry {
         let details = data.local_details().context("missing player details")?;
         let out = session.outbox.clone().context("missing channel queue")?;
         let stamina = details.stats.raw[82];
+        self.by_channel.entry(session.channel).or_default().insert(id);
         self.online.insert(
             id,
             Member {
@@ -234,19 +334,22 @@ impl PartyRegistry {
             }
         }
         // TownPresence.Refresh 的 USERINFO0 和 USER_STATE 不绑定街道，也不携带私人进度。
-        if changed {
-            let state = crate::town_presence::user_state(session.actor_id);
-            for (&actor, peer) in &self.online {
-                if actor != session.actor_id
-                    && peer.channel == session.channel
-                    && self.available(actor)
-                {
-                    peer.out.queue(identity);
-                    peer.out.queue(&state);
-                }
+        if changed {self.publish_identity(session.actor_id);}
+        Ok(())
+    }
+
+    /// 房间线程不持有其他频道成员。归还后与城镇换装共用同一身份广播。
+    fn publish_identity(&self, actor:u16){
+        let member=&self.online[&actor];
+        let state=crate::town_presence::user_state(actor);
+        let identity=std::sync::Arc::new(member.identity.clone());
+        let state=std::sync::Arc::new(state);
+        for &id in self.by_channel.get(&member.channel).into_iter().flatten() {
+            if id!=actor && self.available(id) {
+                self.online[&id].out.enqueue(identity.clone(),false);
+                self.online[&id].out.enqueue(state.clone(),false);
             }
         }
-        Ok(())
     }
 
     /// 从本次挑战的固定席位取得最新角色。击杀和通关只对同一批在线租约结算。
@@ -451,7 +554,7 @@ impl PartyRegistry {
 
     /// 频道覆盖所有已入场的在线角色，换区、选图和副本不改变连接归属。
     pub(super) fn broadcast_channel(&self, channel: u8, frame: &Frame) -> Delivery {
-        Delivery::send(self.online.values().filter(|m| m.channel == channel), frame)
+        Delivery::send(self.by_channel.get(&channel).into_iter().flatten().map(|id|&self.online[id]),frame)
     }
 
     /// 只从当前频道已选角色查找精确姓名，账号名和其它角色的 UID 不参与匹配。
@@ -540,7 +643,9 @@ impl PartyRegistry {
             }
         };
         if mode != 3 {
-            for id in party.actors() {
+            // 后进入频道者需要完整身份；调整原队伍只补新成员，外观变化由 refresh 单独同步。
+            let previous=self.parties.get(&party.id);
+            for id in party.actors().filter(|id|target.is_some() || previous.is_none_or(|p|p.seat(*id).is_none())){
                 send(&self.online[&id].identity);
             }
         }
@@ -552,15 +657,15 @@ impl PartyRegistry {
     }
     /// 保留 0 和 FFFF，分配未使用的频道队伍编号。
     fn create(&mut self, leader: u16) -> Option<Party> {
+        let channel = self.online.get(&leader)?.channel;
+        let mut ids = self.ids.lock().unwrap();
         for _ in 1..u16::MAX {
-            self.next_id = if self.next_id >= u16::MAX - 1 {
-                1
-            } else {
-                self.next_id + 1
-            };
-            if !self.parties.contains_key(&self.next_id) {
+            ids.0 = ids.0 % (u16::MAX - 1) + 1;
+            let id = ids.0;
+            if let std::collections::btree_map::Entry::Vacant(slot) = ids.1.entry(id) {
+                slot.insert(channel);
                 return Some(Party {
-                    id: self.next_id,
+                    id,
                     title: 0,
                     capacity: 4,
                     leader: 0,
@@ -588,8 +693,8 @@ impl PartyRegistry {
             let target = self.online[&b].party;
             pending.recipient == target && !(source.is_some() && target.is_some())
         });
-        self.parties.insert(p.id, p);
         self.publish(p, mode, None)?;
+        self.parties.insert(p.id, p);
         Ok(0)
     }
     /// 申请加入任一成员时转给队长。已有队员均可邀请没有队伍的角色。
@@ -708,6 +813,7 @@ impl PartyRegistry {
             self.commit(p, 2)
         } else {
             self.parties.remove(&p.id);
+            self.ids.lock().unwrap().1.remove(&p.id);
             self.hell_progress.remove(&p.id);
             self.names.remove(&p.id);
             self.runs.remove(&p.id);
@@ -791,7 +897,7 @@ impl PartyRegistry {
         party: Party,
         world: i32,
         minimum: i32,
-        leases: &std::collections::BTreeSet<i64>,
+        leases: &crate::world::Leases,
         town: &mut TownPresence,
         selection: Vec<Frame>,
     ) -> Result<u8> {
@@ -1055,7 +1161,10 @@ impl PartyRegistry {
         let was_member = self.find(actor).is_some();
         self.leave_run(actor, town)?;
         self.leave_town(actor, town, was_member);
-        self.online.remove(&actor);
+        if let Some(m)=self.online.remove(&actor)
+            && let Some(ids)=self.by_channel.get_mut(&m.channel){
+            ids.remove(&actor);
+        }
         Ok(())
     }
 

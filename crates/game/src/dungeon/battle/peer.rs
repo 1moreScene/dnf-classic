@@ -75,6 +75,12 @@ impl Monster {
         }
     }
 
+    /// 起手帧可能创建其他对象，先让接收席装入相应动作。鲁卡斯的分身也可独立施放。
+    fn state_before_creation(&self) -> bool {
+        (self.is_map_monster() && (self.drake.is_some() || self.golem.is_some() && self.hp > 0))
+            || (sky_dragon::lakius(self.info.monster_index) || self.lord.is_some() || self.data.statue.is_some()) && self.hp > 0
+    }
+
     /// 原 51F090 登记的身份与 51CC50 查找键。
     pub fn identity(&self) -> [u16; 2] {
         self.summon
@@ -86,6 +92,10 @@ impl Monster {
 
     /// 7AC4A0 先压入技能行号，再提交普通攻击状态。站立和步行共用状态零。
     pub(super) fn state_packet(&self) -> SetStatePacket {
+        if self.eye_dying() {
+            let [network_id, object_id] = self.identity();
+            return SetStatePacket { network_id, object_id, state: 9, arguments: vec![] };
+        }
         // 811753 的初始状态 22 供本地查询，客户端各自推进 +6F8，不提交普通 05。
         if self.soldier_sleeping() {
             let [network_id, object_id] = self.identity();
@@ -122,6 +132,19 @@ impl Monster {
             }
             State::Custom(slot)=>{
                 let [network_id,object_id]=self.identity();
+                if self.legion_sliding() {
+                    let target = self.knight.as_ref().and_then(|k| k.slide_target).expect("Legion target");
+                    return SetStatePacket{network_id,object_id,state:23,arguments:target.map(i32::from).to_vec()};
+                }
+                if self.lord.is_some() && slot==0 {
+                    return SetStatePacket{network_id,object_id,state:17,arguments:vec![lord_of_light::ALTITUDE]};
+                }
+                if slot==1 && let Some(split)=self.dragon.as_ref().and_then(|d|d.split) {
+                    return SetStatePacket{network_id,object_id,state:18,arguments:vec![split.side.into(),split.uid.into()]};
+                }
+                if let Some(d) = &self.doll_master {
+                    return SetStatePacket{network_id,object_id,state:17,arguments:vec![d.cast]};
+                }
                 return SetStatePacket{network_id,object_id,state:17+slot as u8,arguments:vec![]};
             }
             State::Ritual(r) => {
@@ -183,6 +206,14 @@ impl Monster {
         })
     }
 
+    /// 同一控制周期只提交一次当前生命，供普通帧和需要复制当前生命的动作共用。
+    fn collect_hp(&mut self, out: &mut Vec<PeerMessage>) {
+        if let Some(change) = self.hp_change() {
+            out.push(change.message());
+            self.sync.hp = Some(self.hp);
+        }
+    }
+
     /// 运动、动作和生命分别沿用角色的 04、05、0C 正文。重新连通后先发原值。
     fn collect(
         &mut self,
@@ -193,7 +224,7 @@ impl Monster {
     ) -> Result<()> {
         let last = self.sync.motion;
         let mut velocity = [0.; 3];
-        if self.state == State::Moving || (self.data.escape_time.is_some() && self.state == State::Custom(2)) {
+        if self.state == State::Moving || (self.info.monster_index==75 && self.state==State::Custom(0)) || (self.data.escape_time.is_some() && self.state == State::Custom(2)) {
             velocity[..2].copy_from_slice(&self.walking_velocity);
         } else if let Some(exec) = &self.act_movement {
             velocity = exec.velocity;
@@ -204,7 +235,7 @@ impl Monster {
             .axes
             .or(self.attack_motion.axes)
             .or_else(|| self.summon.as_ref().and_then(|s| s.launch));
-        let motion = MotionPacket {
+        let mut motion = MotionPacket {
             object: self.identity(),
             owner,
             room,
@@ -214,9 +245,14 @@ impl Monster {
             remaining: axes.map_or([0; 3], |a| a.map(|v| v.acceleration_remaining_ms)),
             direction: self.right as u8,
         };
+        if let Some(axis)=self.lord.as_ref().and_then(|s|s.vertical) {
+            motion.velocity[2]=axis.velocity;
+            motion.acceleration[2]=axis.acceleration;
+            motion.remaining[2]=axis.acceleration_remaining_ms;
+        }
         // 先安装受击状态，再以 04 校正控制端实际抽出的速度和当前位置，交接时同样适用。
         // 7AD951 在各端独立推进，初始同步、换主和重连均不能把入场覆盖成站立。
-        let send_state = self.state != State::ComeIn && !self.soldier_sleeping() && (self.state_changed || last.is_none());
+        let send_state = !self.eye_dying() && self.state != State::ComeIn && !self.soldier_sleeping() && (self.state_changed || last.is_none());
         let state_first = self.chandelier_falling() || self.reaction.axes.is_some()
             || self.state == State::Held
             || self.hold_packet().is_some()
@@ -227,11 +263,22 @@ impl Monster {
         {
             out.push(ObjectMessage::State(p).message()?);
         }
+        if let Some(p)=self.dragon.as_mut().and_then(|d|d.pending.take()){out.push(ObjectMessage::State(p).message()?);}
+        // 7FE833 在状态十八入口复制当前生命。不能让观察席先按上帧生命构造分身。
+        let copy_hp = send_state && self.state == State::Custom(1)
+            && self.dragon.as_ref().is_some_and(|d| d.split.is_some());
+        if copy_hp {
+            self.collect_hp(out);
+        }
         if send_state && state_first {
             out.push(ObjectMessage::State(self.state_packet()).message()?);
         }
         motion.collect(&mut self.sync.motion, now, out);
-        if send_state && !state_first {
+        if send_state && !state_first && self.lord.as_ref().is_some_and(|s|s.returning) && last.is_some() {
+            let mut p=self.state_packet();
+            p.state=18;
+            out.push(ObjectMessage::State(p).message()?);
+        } else if send_state && !state_first {
             out.push(ObjectMessage::State(self.state_packet()).message()?);
         }
         self.state_changed = false;
@@ -252,9 +299,8 @@ impl Monster {
             }
         }
         out.extend(self.sync.lethal_reports.drain(..).map(HpDamagePacket::message));
-        if let Some(change) = self.hp_change() {
-            out.push(change.message());
-            self.sync.hp = Some(self.hp);
+        if !copy_hp {
+            self.collect_hp(out);
         }
         if let Some(change) = self.sync.outgoing_mp.take() {
             out.push(change.message());
@@ -269,6 +315,17 @@ impl Monster {
             && let Some(death) = &mut self.death
             && !death.finished
         {
+            if native_rtti::evil_eye(self.info.monster_index) && !self.acknowledged {
+                if death.eye.is_none() {
+                    let now = self.last.unwrap_or(self.created);
+                    death.action = *action;
+                    death.at = now;
+                    death.eye = Some(Box::new(evil_eye::Dying::new(now)));
+                    self.sync.pending_death = None;
+                    self.hp = 0;
+                }
+                return true;
+            }
             death.action = *action;
             death.finished = *action == 0;
             return true;
@@ -325,6 +382,11 @@ impl Monster {
                         self.reaction.runtime.max_height.max(z as i32);
                 }
                 self.receive_flight(&p)?;
+                if let Some(s)=&mut self.lord && matches!(self.state,State::Custom(0)|State::Waiting|State::Moving) {
+                    s.vertical=(p.acceleration[2]!=0).then_some(crate::physics::MotionAxis{
+                        position:z,velocity:p.velocity[2],acceleration:p.acceleration[2],acceleration_remaining_ms:p.remaining[2],
+                    });
+                }
                 if self.act_vertical.is_some() || self.act_movement.as_ref().is_some_and(|act| act.can_change_height) {
                     self.act_vertical=(z>0. || p.velocity[2]>0.).then_some(p.velocity[2]);
                 }
@@ -355,6 +417,13 @@ impl Monster {
                     return Ok(true)
                 }
                 if let Some(ok) = self.receive_vilmark_state(map, p.state, &p.arguments, now)? {return Ok(ok);}
+                if self.info.monster_index == 704 && p.state == 23 {
+                    let [a,b] = p.arguments[..] else {return Ok(false)};
+                    let (Ok(a),Ok(b)) = (u16::try_from(a),u16::try_from(b)) else {return Ok(false)};
+                    let target = [a,b];
+                    let x = self.vapor.scene.iter().find(|c| c.network == Some(target)).map(|c| c.position[0]);
+                    return self.start_legion_slide(target,x,now);
+                }
                 if self.receive_knight_state(p.state, &p.arguments, now)? { return Ok(true); }
                 if p.state==17 && self.data.attack_motion.kinol.is_some() {
                     if !p.arguments.is_empty() || self.hp<=0 || !matches!(self.state,State::Waiting|State::Moving) {
@@ -389,6 +458,24 @@ impl Monster {
                     return Ok(true);
                 }
                 if self.data.escape_time.is_some() && p.state==18 && self.state!=State::Custom(0) {return Ok(false);}
+                if self.lord.is_some() && p.state>=17 {
+                    if self.hp<=0 {return Ok(false)}
+                    match (p.state,p.arguments.as_slice()) {
+                        (17,[lord_of_light::ALTITUDE]) if self.state!=State::Custom(0)=>self.switch(State::Custom(0),now)?,
+                        (18,[]) if self.state==State::Custom(0)=>self.switch(State::Waiting,now)?,
+                        _=>return Ok(false),
+                    }
+                    return Ok(true);
+                }
+                if self.dragon.is_some() && p.state>=17 && p.state<=19 {
+                    return self.receive_dragon_state(&p, map, now);
+                }
+                if self.doll_master.is_some() && p.state==17 {
+                    let [cast]=p.arguments[..] else{return Ok(false)};
+                    if self.hp<=0 || !self.permits_doll_cast(cast){return Ok(false)}
+                    self.start_doll_cast(cast,now)?;
+                    return Ok(true);
+                }
                 let next = if p.state>=17 && p.arguments.is_empty() && self.hp>0 && self.data.custom.contains_key(&usize::from(p.state-17)) {
                     State::Custom(usize::from(p.state-17))
                 } else if let Some(r) = self.ritual(p.state, &p.arguments) {
@@ -412,6 +499,11 @@ impl Monster {
                                     [2, 70 | 80 | 90 | 100 | 110] => {}
                                     _ => return Ok(false),
                                 }
+                            }
+                            if sky_dragon::lakius(self.info.monster_index) && i==4 {
+                                if p.arguments.len()!=1 || self.dragon_hidden(){return Ok(false)}
+                                self.receive_cage_cast(now)?;
+                                return Ok(true);
                             }
                             let slot = self.data.attack_slot(i)
                                 .with_context(|| format!("unknown monster attack {i}"))?;
@@ -488,7 +580,7 @@ impl Monster {
     }
     /// 当前项目的控制权交接策略。频道尚未接受击杀时不能虚构击杀者，也不能留下无法攻击的目标。
     pub(super) fn take_control(&mut self, now: i32) -> Result<()> {
-        if self.acknowledged || self.killer.is_some() {
+        if self.acknowledged || self.killer.is_some() || self.eye_dying() {
             return Ok(());
         }
         if let Some(hp) = self.sync.pending_death.take() {
@@ -541,8 +633,10 @@ impl Battle {
     ) -> Result<()> {
         // 6C4810 的 2E、16 必须先于新对象的首帧状态和运动基准。
         // 已登记的地图怪物若在起手帧发 1A 或 15，观察席必须先看到相同攻击槽的 05。
+        let host = self.is_host();
         for m in &mut self.monsters {
-            if m.drake.is_some() && m.is_map_monster() && m.master()==Some(owner[1]) && m.active() && !m.acknowledged{
+            if m.state_before_creation() && m.master()==Some(owner[1]) && m.active() && !m.acknowledged{
+                if host { m.publish_master(out)?; }
                 m.collect(owner,room,now,out)?;
             }
         }
@@ -618,7 +712,7 @@ impl Battle {
         out.append(&mut self.summons.removed);
         for m in &mut self.monsters {
             if m.master() == Some(owner[1]) && m.active() && !m.acknowledged
-                && !(m.drake.is_some() && m.is_map_monster())
+                && !m.state_before_creation()
                 && !(m.data.last_action.is_some() && m.death.is_some()) {
                 m.collect(owner, room, now, out)?;
             }
@@ -861,6 +955,10 @@ impl Battle {
                 [0x111, sender],
             );
         }
+        if let ObjectMessage::State(p)=&message && p.state==18
+            && let [_,uid]=p.arguments[..] && let Ok(uid)=u16::try_from(uid)
+            && self.monsters.iter().any(|m|m.identity()==message.identity() && m.info.monster_index==71)
+            && (self.has_object([100,uid]) || self.summons.retired.contains(&[100,uid])) {return Ok(false)}
         let Some(m) = self.monsters.iter_mut().find(|m| {
             m.identity() == message.identity()
                 && m.master() == Some(sender)
@@ -887,11 +985,13 @@ impl Battle {
         {
             return Ok(false);
         }
+        let division=m.info.monster_index==71 && matches!(&message,ObjectMessage::State(p) if p.state==18);
         let accepted = m.receive(map, message)?;
         if accepted && let Some((id, start)) = m.native.repair.take() {
             let team = m.team();
             self.start_repair(team, id, start);
         }
+        if accepted && division {self.install_dragon_copies()?;}
         Ok(accepted)
     }
 
@@ -913,6 +1013,20 @@ impl Battle {
         if let Some(id @ [0x111,sender]) = player.runtime.network_identity
             && sender != self.roster.local && self.roster.members.contains(&Some(sender))
         {
+            if let Some(origin)=if packet.target==id && !player.runtime.hp.dead {
+                Some(player.runtime.position())
+            } else {
+                self.apcs.iter().find(|a|a.identity()==packet.target && a.master==Some(sender)
+                    && !a.acknowledged && !a.unsummoning() && !a.player.runtime.hp.dead).map(|a|a.player.runtime.position())
+            } && let Some(o)=self.monsters.iter_mut().flat_map(|m|&mut m.objects.instances)
+                .find(|o|o.definition.index==267 && o.peer_id==Some(packet.attacker)){
+                return o.bind_cage(packet.target,origin,player.runtime.resources.now_ms)
+            }
+            if packet.target==id && !packet.stuck &&
+                let Some(o)=self.monsters.iter_mut().flat_map(|m|&mut m.objects.instances)
+                    .find(|o|o.definition.index==30009 && o.peer_id==Some(packet.attacker)) {
+                return o.bind_bronze(&packet,player.runtime.position(),player.runtime.resources.now_ms);
+            }
             if let Some(accepted) = self.receive_leg_hit(player,&packet)? {return Ok(accepted);}
             if packet.target == id && !packet.stuck
                 && let Some(leg) = self.monsters.iter_mut().filter(|m|m.info.monster_index==3002)
@@ -985,6 +1099,7 @@ mod tests {
     mod act_runtime;
     mod underfoot;
     mod expeller;
+    mod floating_castle;
     mod night_vision;
     mod young_spider;
     mod revival_actors;
@@ -994,6 +1109,10 @@ mod tests {
     mod overgrowth;
     mod darksteel;
     mod doll;
+    mod doll_master;
+    mod golem;
+    mod sky_dragon;
+    mod palace;
     mod asura_runtime;
     mod reflect_guard;
     mod wave_area;
@@ -4533,6 +4652,9 @@ mod tests {
         battle.apcs.push(apc);
         assert_eq!(battle.attack_owner(packet.identity), Some(packet.identity[1]));
         let m = &mut battle.monsters[0];
+        // 5017A0 允许停步时转向。固定控制席的时钟和抽样，让 APC 在出招后才越过哥布林。
+        owner.runtime.damage.clock = || 0;
+        owner.runtime.damage.random.borrow_mut().seed = 7;
         m.position = [675., 180., 0.];
         m.right = false;
         m.awake = true;

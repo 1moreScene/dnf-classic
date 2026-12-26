@@ -155,7 +155,7 @@ def run(args):
     session.setUp()
     try:
         path = prepare(session, args.natural)
-        cmd = [args.client.resolve(), '--characters', '--account', 'test', '--server',
+        cmd = [args.client.resolve(), '--gpu', '--characters', '--account', 'test', '--server',
                f'{session.address[0]}:{session.address[1]}', '--events', path]
         env = {k: v for k, v in os.environ.items() if not k.startswith('DNF_')}
         env.update(DNF_DEV_TLS_DIR=str(characters.TLS_DIR), DNF_PASSWORD=characters.FIXTURE_PASSWORD,

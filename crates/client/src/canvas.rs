@@ -24,8 +24,6 @@ pub struct Canvas {
     retained: Option<retained::Frame>,
     recording: bool,
     pub(crate) gpu_recording: bool,
-    #[cfg(windows)]
-    pub(crate) probe: Option<gpu::Snapshot>,
     outline_clip: Option<[i32; 4]>,
     pub(crate) frame_damage: [usize; 3],
 }
@@ -610,10 +608,8 @@ impl SpriteStyle {
 }
 
 impl Canvas {
-    /// 表面重建后旧的变化记录不再对应新设备的像素。运行中回退时先重绘本帧。
+    /// 窗口挂起时丢弃旧表面的变化记录，像素测试还可要求重绘指定帧。
     pub(crate) fn reset_backend(&mut self, replay: Option<bool>) {
-        #[cfg(windows)]
-        { self.probe = None; }
         self.gpu_recording = false;
         self.recording = false;
         if let Some(frame) = self.retained.take()
@@ -642,8 +638,6 @@ impl Canvas {
             retained: None,
             recording: false,
             gpu_recording: false,
-            #[cfg(windows)]
-            probe: None,
             outline_clip: None,
             frame_damage: [0; 3],
         })
@@ -684,24 +678,8 @@ impl Canvas {
         if !self.recording {
             return false;
         }
-        #[cfg(windows)]
-        if let Some(probe) = &mut self.probe
-            && !matches!(operation, retained::Operation::Hit(..))
-        {
-            probe.push(operation.clone(), self.clip, None);
-        }
         self.retained.as_mut().unwrap().push(operation, self.clip);
         true
-    }
-
-    /// 仅在后台采样需要的两帧中，额外保留软件命中缓存所对应的 GPU 原图和变换。
-    #[cfg(windows)]
-    pub(crate) fn probe_sprite(&mut self, sprite: &Sprite, position: [i32; 2], offset: [i32; 2], style: SpriteStyle) {
-        if let Some(probe) = &mut self.probe {
-            probe.push(retained::Operation::Sprite {
-                sprite: sprite.clone(), position, offset, style, outline: false,
-            }, self.clip, None);
-        }
     }
 
     /// 只在显式诊断时取得计时起点，普通绘制不逐控件读取时钟。
@@ -851,8 +829,6 @@ impl Canvas {
         if self.recording && !self.gpu_recording
             && let Some(image) = sprite.tinted_frame(offset, style)
         {
-            #[cfg(windows)]
-            self.probe_sprite(sprite, position, offset, style);
             self.hit_raster(image, position, false);
             return;
         }
@@ -1093,6 +1069,13 @@ impl Canvas {
         if bounds[0] >= bounds[2] || bounds[1] >= bounds[3] {
             return;
         }
+        if OUTLINE
+            && style.effect == 2
+            && let Some(color) = style.effect_rgb
+        {
+            self.outline_rows((&sprite.pixels, sprite.width), [x, y], bounds, mirror, style, color);
+            return;
+        }
         // 不透明区段的 Alpha 只由样式决定，入口已经检验过；半透明帧须逐像素比较。
         if !OUTLINE
             && style.rgba[..3] == [255; 3]
@@ -1174,11 +1157,11 @@ impl Canvas {
             }
             return;
         }
-        // 已预乘的共享图层正反向都可直接饱和相加，单次绘制仍可用 AVX2 即时计算。
+        // 正向可用 AVX2 即时调制。镜像复用同一份预乘图，按行倒序相加，避免逐像素调制。
         if !OUTLINE
             && style.alpha_ref == 0
             && style.plain_additive()
-            && (sprite.additive.get().is_some() || !blend::wide_supported())
+            && (mirror || sprite.additive.get().is_some() || !blend::wide_supported())
         {
             let colors = sprite.additive_pixels();
             let len = (bounds[2] - bounds[0]) as usize;
@@ -1246,6 +1229,67 @@ impl Canvas {
                     );
                 } else {
                     self.sprite_pixel::<OUTLINE>(xx as i32, yy as i32, source, style);
+                }
+            }
+        }
+    }
+
+    /// 原尺寸单色描边按源行调制一次。饱和加法可交换，八个偏移仍分别累加，不能先合并 Alpha。
+    fn outline_rows(
+        &mut self,
+        (pixels, width): (&[[u8; 4]], usize),
+        [x, y]: [i64; 2],
+        [left, top, right, bottom]: [i64; 4],
+        mirror: bool,
+        style: SpriteStyle,
+        color: [u8; 3],
+    ) {
+        // 源中心允许位于画布外一像素，目标只写入本次重绘区域。
+        let [l, t, w, h] = self
+            .outline_clip
+            .unwrap_or([0, 0, self.width as i32, self.height as i32])
+            .map(i64::from);
+        let ranges = [-1, 0, 1].map(|dx| {
+            let start = (left + dx).max(l);
+            let end = (right + dx).min(l + w);
+            (
+                start as usize,
+                (start - dx - left) as usize,
+                (end - start).max(0) as usize,
+            )
+        });
+        let colors: [u32; 256] = std::array::from_fn(|a| {
+            let alpha = (a as u32 * u32::from(style.rgba[3]) + 127) / 255;
+            if alpha <= u32::from(style.alpha_ref) {
+                return 0;
+            }
+            let [r, g, b] = color.map(|c| ((u32::from(c) * alpha + 127) / 255) as u8);
+            u32::from_le_bytes([b, g, r, 0])
+        });
+        let len = (right - left) as usize;
+        let first = if mirror {
+            width - (right - x) as usize
+        } else {
+            (left - x) as usize
+        };
+        self.tile_rgb.resize(len, 0);
+        for yy in top..bottom {
+            let src = (yy - y) as usize * width + first;
+            for (out, p) in self.tile_rgb.iter_mut().zip(&pixels[src..src + len]) {
+                *out = colors[p[3] as usize];
+            }
+            for row in (yy - 1).max(t)..=(yy + 1).min(t + h - 1) {
+                for (i, &(dst, offset, count)) in ranges.iter().enumerate() {
+                    if count == 0 || (i == 1 && row == yy) {
+                        continue;
+                    }
+                    let dst = row as usize * self.width + dst;
+                    let start = if mirror { len - offset - count } else { offset };
+                    blend::add_packed_row(
+                        &mut self.pixels[dst..dst + count],
+                        &self.tile_rgb[start..start + count],
+                        mirror,
+                    );
                 }
             }
         }
@@ -1489,10 +1533,6 @@ impl Canvas {
             style: SpriteStyle::default(),
             outline: false,
         };
-        #[cfg(windows)]
-        if let Some(probe) = &mut self.probe {
-            probe.push(operation.clone(), None, Some(camera));
-        }
         let frame = self.retained.as_mut().unwrap();
         if self.gpu_recording {
             frame.push_world(operation, camera);

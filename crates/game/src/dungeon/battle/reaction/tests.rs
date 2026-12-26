@@ -154,10 +154,14 @@ fn monster_down_catalog() -> Result<()> {
                     "MOB {index}"
                 );
             }
-            assert!(
-                bounced && matches!(m.state, State::Sitting | State::Waiting),
-                "MOB {index}"
-            );
+            assert!(bounced, "MOB {index}");
+            if index == 71 && crate::combat::is_boss(m.info.monster_type) {
+                // 7FDD70 在躺地阶段结束后直接请求原槽三，不先坐起。
+                assert_eq!(m.state, State::Attack(m.data.attack_slot(3).unwrap()));
+                assert_eq!(m.state_packet().arguments, [3]);
+            } else {
+                assert!(matches!(m.state, State::Sitting | State::Waiting), "MOB {index}");
+            }
         }
     }
     eprintln!(

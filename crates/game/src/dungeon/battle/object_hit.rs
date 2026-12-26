@@ -145,7 +145,7 @@ impl Monster {
         if !target.damage_box_enabled || self.grass_history.objects.contains(&key) {
             return Ok(false);
         }
-        let Some(attack) = self.data.skills[slot].active_attack(
+        let Some(attack) = self.attack_skill(&self.data.skills,slot).active_attack(
             self.attack_body(), self.act_movement.as_deref(), self.animation.frame.unwrap_or_default(),
         ) else { return Ok(false) };
         target.trigger_contact(attack.can_combo(), attack.elemental_properties.contains(&0),
@@ -435,7 +435,7 @@ impl Battle {
             if m.hp > 0
                 && let State::Attack(i) = m.state
                 && let Some(frame) = m.animation.frame
-                && let Some(attack) = m.data.skills[i].active_attack(
+                && let Some(attack) = m.attack_skill(&m.data.skills,i).active_attack(
                     m.changed_motion
                         .as_deref()
                         .unwrap_or(&m.data.skills[i].motion),

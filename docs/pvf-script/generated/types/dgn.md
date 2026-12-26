@@ -21,7 +21,7 @@
 | [/common champion item drop list] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:142 | 词法识别；语义待验证 |
 | [/common monster item drop list] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:140 | 词法识别；语义待验证 |
 | [/death tower map indexes] | 3 | 3 | dungeon/towers/towerofillusion.dgn:80 | 词法识别；语义待验证 |
-| [/event monster2] | 54 | 54 | dungeon/act1/lorien.dgn:83 | 词法识别；语义待验证 |
+| [/event monster2] | 54 | 54 | dungeon/act1/lorien.dgn:83 | 结束第二类事件五列记录，8AD081 检查头首项非零时累计记录不可为空。 |
 | [/event monster] | 54 | 54 | dungeon/act1/lorien.dgn:74 | 词法识别；语义待验证 |
 | [/item] | 1 | 1 | sample/dungeonsample.dgn:28 | 词法识别；语义待验证 |
 | [/map specification] | 698 | 62 | dungeon/act6/astraythief.dgn:49 | 词法识别；语义待验证 |
@@ -78,7 +78,7 @@
 | [gold drop prob] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:121 | 词法识别；语义待验证 |
 | [greed] | 117 | 75 | dungeon/act1/lorien.dgn:38 | 词法识别；语义待验证 |
 | [hell dungeon] | 47 | 47 | dungeon/act6/astraythief.dgn:122 | 值 1 时允许核对封印房与世界地图的深渊条件。 |
-| [hit count] | 47 | 46 | dungeon/act6/astraythief.dgn:111 | 词法识别；语义待验证 |
+| [hit count] | 47 | 46 | dungeon/act6/astraythief.dgn:111 | 49CB29 初始化四个整数为零，8ACC30 顺序覆盖。缺项先写零再停，未访问列保留。未证实用于当前深渊封印。 |
 | [item] | 1 | 1 | sample/dungeonsample.dgn:25 | 词法识别；语义待验证 |
 | [join cost gold] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:119 | 8AC816 写入战场入场金币数。 |
 | [kill count const] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:117 | 词法识别；语义待验证 |
@@ -102,7 +102,7 @@
 | [recommended level] | 1 | 1 | dungeon/southerndale/grimseeker.dgn:123 | 词法识别；语义待验证 |
 | [required item] | 11 | 11 | dungeon/chaos/mazeofmillenium20-30.dgn:16 | 物品编号、数量、是否消耗。远古地下城入场按队员核对。 |
 | [revision table] | 1 | 1 | dungeon/southerndale/grimseeker.dgn:119 | 词法识别；语义待验证 |
-| [seal door appear rate] | 47 | 46 | dungeon/act6/astraythief.dgn:116 | 词法识别；语义待验证 |
+| [seal door appear rate] | 47 | 46 | dungeon/act6/astraythief.dgn:116 | 8ACC6D 读取一个整数写入 +170，未确认百分比单位或随机深渊调用。见 floating-castle.md。 |
 | [seal door map index] | 83 | 46 | dungeon/act6/astraythief.dgn:106 | 深渊模式替换封印格的地图编号，按通知 28 所选迷宫取值。 |
 | [seal door pos] | 83 | 46 | dungeon/act6/astraythief.dgn:108 | 当前迷宫的封印格横纵坐标，与同一迷宫的地图编号成对使用，零坐标有效。 |
 | [size] | 117 | 75 | dungeon/act1/lorien.dgn:35 | 词法识别；语义待验证 |

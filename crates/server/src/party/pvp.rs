@@ -3,7 +3,7 @@ use super::{Pending, PARTY_IPINFO, PartyRegistry, PeerAddress, notification};
 use anyhow::{Context, Result};
 use dnf_protocol::{Frame, USERINFO, party, pvp::*};
 use dnf_pvf::pvp::Rules;
-use rusqlite::Connection;
+use crate::db::Connection;
 mod settlement;
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
@@ -233,6 +233,11 @@ impl PartyRegistry {
             .iter()
             .find_map(|(&id, r)| r.info.seat(actor).map(|_| id))
     }
+    /// 同一决斗房内不能并发借走同一席位，尤其是公会命令期间收到死亡上报时。
+    pub(crate) fn duel_busy(&self, actor: u16, busy: &std::collections::BTreeSet<u16>) -> bool {
+        self.pvp_room(actor)
+            .is_some_and(|id| self.rooms[&id].actors().any(|a| busy.contains(&a)))
+    }
     /// 只返回本频道的房间，快照不含密码和地址。
     pub(crate) fn pvp_list(&self, channel: u8) -> Result<Frame> {
         let rows = self
@@ -320,9 +325,7 @@ impl PartyRegistry {
     }
     /// 只对实际在房的玩家发送准备、战斗、结算和网络地址。
     pub(super) fn room_send(&self, room: &Room, frame: &Frame) {
-        for actor in room.actors() {
-            self.whisper(actor, frame);
-        }
+        super::Delivery::send(room.actors().map(|id|&self.online[&id]),frame);
     }
     /// 入座和换装均按当前八席发送详情，包含观察席。公开外观有变化时先更新回酒馆使用的名册。
     pub(super) fn send_room_details(&self, room: &Room, actor: u16, send_identity: bool) -> Result<()> {
@@ -339,9 +342,7 @@ impl PartyRegistry {
     }
     /// 发送完整公开名册和房间内对等地址，避免向大厅泄露地址。
     fn publish_room(&self, room: &Room) -> Result<()> {
-        for id in room.actors() {
-            self.broadcast_channel(room.channel, &self.online[&id].identity);
-        }
+        // 入频道时已双向发布名册，外观变更由 refresh 负责，不在每次房间变化时重复广播。
         self.broadcast_channel(room.channel, &self.pvp_list(room.channel)?);
         self.room_send(room, &notification(PVP_ROOM_STATE, room.info.state.body()));
         self.room_send(room, &notification(PVP_SEATS, room.info.seats.body()));
@@ -395,20 +396,52 @@ impl PartyRegistry {
         Ok(())
     }
     /// 首次入场读取本人的完整战绩。普通频道也要同步尚未升到下一级的经验。
-    pub(crate) fn load_record(&mut self, actor: u16, db: &Connection, rules: &Rules) -> Result<bool> {
-        let m = self.online.get_mut(&actor).context("unknown actor")?;
-        let grade = m.row.character.pvp_grade;
+    #[cfg(all(debug_assertions, not(feature = "packaged")))]
+    pub(crate) fn load_record(
+        &mut self,
+        actor: u16,
+        db: &Connection,
+        rules: &Rules,
+    ) -> Result<bool> {
+        let m = self.online.get(&actor).context("unknown actor")?;
+        let record = Self::read_record(&m.row, db, rules)?;
+        self.install_record(actor, record)
+    }
+
+    /// 读取个人战绩时无须借用频道在线名册。
+    pub(crate) fn read_record(
+        row: &crate::Stored,
+        db: &Connection,
+        rules: &Rules,
+    ) -> Result<PvpRecord> {
+        let grade = row.character.pvp_grade;
         let (lower, upper) = rules.bounds(grade).context("invalid PVP grade")?;
-        m.record = db.query_row(
+        Ok(db.query_row(
             "SELECT coalesce(r.wins,0),coalesce(r.losses,0),c.pvp_exp FROM characters c
              LEFT JOIN pvp_record r USING(character_id) WHERE c.character_id=?1",
-            [m.row.id],
-            |r| Ok(PvpRecord {
-                wins: r.get(0)?, losses: r.get(1)?, experience: r.get(2)?,
-                grade, lower, upper, rank: 0,
-            }),
-        )?;
-        Ok(m.record.wins != 0 || m.record.losses != 0 || m.record.experience != 0 || grade != 0)
+            [row.id],
+            |r| {
+                Ok(PvpRecord {
+                    wins: r.get(0)?,
+                    losses: r.get(1)?,
+                    experience: r.get(2)?,
+                    grade,
+                    lower,
+                    upper,
+                    rank: 0,
+                })
+            },
+        )?)
+    }
+
+    /// 同步到本频道刚登记的席位，保留普通频道的首次通知条件。
+    pub(crate) fn install_record(&mut self, actor: u16, record: PvpRecord) -> Result<bool> {
+        let m = self.online.get_mut(&actor).context("unknown actor")?;
+        m.record = record;
+        Ok(m.record.wins != 0
+            || m.record.losses != 0
+            || m.record.experience != 0
+            || record.grade != 0)
     }
     /// 选角与每场比赛结束复用同一份 48 号通知。
     pub(crate) fn pvp_record(&self, actor: u16) -> Frame {
@@ -759,5 +792,79 @@ impl PartyRegistry {
             self.start_pvp(&self.rooms[&id], map)?;
         }
         Ok(reply)
+    }
+}
+
+impl crate::Session {
+    /// 只有战斗中的死亡和超时可能写战绩。保留大厅原房间供目录查询，各席结算及计时等待归还。
+    pub(crate) fn duel_command<'a>(
+        &mut self,
+        shared: &'a crate::Shared,
+        mut store: std::sync::MutexGuard<'a, crate::Store>,
+        cmd: Command,
+    ) -> Result<(std::sync::MutexGuard<'a, crate::Store>, Vec<u8>)> {
+        let actor = self.actor_id;
+        let category = store
+            .channels
+            .script
+            .channel(crate::SERVER_GROUP, self.channel)?
+            .kind;
+        let room = store.parties.pvp_room(actor).filter(|id| {
+            shared.pool.is_some()
+                && matches!(cmd, Command::Die(_) | Command::TimeOut(_))
+                && matches!(store.parties.rooms[id].phase, Phase::Fighting(_))
+        });
+        let Some(id) = room else {
+            let crate::Store {
+                parties,
+                pvp,
+                database,
+                town,
+                ..
+            } = &mut *store;
+            let reply = parties.pvp_command(actor, cmd, pvp, database, category, town)?;
+            return Ok((store, reply));
+        };
+        let mut worker = store.detached()?;
+        let current = store.parties.rooms[&id].clone();
+        let seats = current.actors().collect::<Vec<_>>();
+        worker.parties.rooms.insert(id, current);
+        for &seat in &seats {
+            store.parties.apply_patches(seat)?;
+            let mut member = store.parties.online[&seat].clone();
+            member.out = Default::default();
+            worker.parties.online.insert(seat, member);
+        }
+        let (mut store, mut snapshot, reply) =
+            self.outside(shared, store, &seats, worker, "duel", |_, s| {
+                s.parties
+                    .pvp_command(actor, cmd, &s.pvp, &mut s.database, category, &mut s.town)
+            })?;
+        store
+            .parties
+            .rooms
+            .insert(id, snapshot.rooms.remove(&id).context("缺少结算房间")?);
+        let mut changes = Vec::new();
+        for seat in seats {
+            let settled = snapshot.online.remove(&seat).context("缺少结算席位")?;
+            let member = store
+                .parties
+                .online
+                .get_mut(&seat)
+                .context("结算席位已离开")?;
+            member.record = settled.record;
+            if member.identity.body != settled.identity.body {
+                member.row.character.pvp_grade = settled.row.character.pvp_grade;
+                member.identity = settled.identity;
+                member.growth_pending = true;
+                changes.push((seat, member.identity.clone()));
+            }
+            settled.out.publish_to(&member.out);
+        }
+        for (seat, identity) in changes {
+            store.town.update_identity(seat, &identity);
+            store.parties.broadcast_channel(self.channel, &identity);
+        }
+        Ok((store, reply))
     }
 }

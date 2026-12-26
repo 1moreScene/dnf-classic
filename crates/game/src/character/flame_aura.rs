@@ -11,7 +11,7 @@ pub struct Definition {
     pub radius: i32,
     pub damage: i32,
     pub interval: i32,
-    graphic: Arc<GraphicSource>,
+    pub(crate) graphic: Arc<GraphicSource>,
 }
 
 pub struct CNFlameDamageFromFlameAura {
@@ -21,7 +21,7 @@ pub struct CNFlameDamageFromFlameAura {
 }
 
 impl Definition {
-    /// 5E76A0 顺序为半径、攻击力、间隔；D29538 是原附着粒子的完整 PVF 路径。
+    /// 此处按半径、攻击力、间隔传参。5E76A0 的后两项顺序相反。D29538 是原附着粒子的完整 PVF 路径。
     pub fn load(pvf: &Archive, radius: i32, damage: i32, interval: i32) -> Result<Arc<Self>> {
         ensure!(
             radius >= 0 && damage >= 0 && interval > 0,

@@ -271,19 +271,13 @@ impl Monster {
         player: &mut PlayerCharacter,
         party: &mut PartyFrame<'_>,
     ) -> Result<u32> {
-        let [x, y, z] = self.position();
-        let distance = if self.right {
-            map.columns() as i32 * 16 - x
-        } else {
-            x
-        };
+        let (pos,segments)=salvo::laser_placement(self.position(),self.right,map,[85,50]);
         let definition = self
             .data
             .native
             .as_ref()
             .and_then(|n| n.lasers.get(&slot))
             .context("missing laser")?;
-        let pos = [x + if self.right { 85 } else { -85 }, y, z + 50];
         self.native_stationary(
             player,
             party,
@@ -292,7 +286,7 @@ impl Monster {
             definition.clone(),
             pos,
             self.right.into(),
-            distance.max(0) / 100,
+            segments,
             false,
         )
     }
@@ -517,7 +511,7 @@ impl Monster {
     }
 
     /// 定点创建由已验证的来源继承攻击数据和身份，观察席不再创建第二份发包记录。
-    pub(super) fn install_stationary(&mut self, p:&StationaryObjectPacket<0>, def:Arc<ObjectDefinition>, now:i32)->Result<()> {
+    pub(super) fn install_stationary<const N:usize>(&mut self, p:&StationaryObjectPacket<N>, def:Arc<ObjectDefinition>, now:i32)->Result<()> {
         let attack=self.attack_values();
         let creator=self.identity();
         // 接收的 15h 固定由发送席控制，不能沿用本地创建队列的默认权限。
@@ -536,10 +530,34 @@ impl Monster {
     pub(super) fn publish_stationary(&mut self,player:&mut PlayerCharacter,summons:&mut summon::Registry,
         seat:u8,networked:bool,now:i32,parent:[u16;2],def:Arc<ObjectDefinition>,position:[i32;3],
         direction:ObjectDirection,level:i32,warning:bool)->Result<u32> {
+        let index=def.index.try_into()?;
+        let (handle,id)=self.bind_stationary(player,summons,seat,now,def,position,direction,level)?;
+        if networked {
+            let packet = StationaryObjectPacket {
+                owner: Some(parent),
+                identity: id,
+                index,
+                parameter: level,
+                position: position.map(|x| x as i16),
+                direction,
+                data: [],
+            };
+            summons.created.push(if warning {
+                dnf_protocol::peer::WarningChild::Stationary(packet).message()?
+            } else {
+                packet.message()
+            });
+        }
+        Ok(handle)
+    }
+
+    /// 4FA519 对无附加数据和带参数的定点物件分配相同的发送席身份。
+    pub(super) fn bind_stationary(&mut self,player:&mut PlayerCharacter,summons:&mut summon::Registry,
+        seat:u8,now:i32,def:Arc<ObjectDefinition>,position:[i32;3],
+        direction:ObjectDirection,level:i32)->Result<(u32,[u16;2])> {
         if def.index == 48043 {
             self.native.disenchant = Some(position);
         }
-        let index = def.index.try_into()?;
         let remote = std::mem::replace(&mut self.objects.remote,false);
         let handle = self.objects.create_at_level(
             def,
@@ -565,23 +583,7 @@ impl Monster {
         self.objects.published.insert(id);
         summons.shots.insert(id);
         player.objects.summon_ids.insert(uid);
-        if networked {
-            let packet = StationaryObjectPacket {
-                owner: Some(parent),
-                identity: id,
-                index,
-                parameter: level,
-                position: position.map(|x| x as i16),
-                direction,
-                data: [],
-            };
-            summons.created.push(if warning {
-                dnf_protocol::peer::WarningChild::Stationary(packet).message()?
-            } else {
-                packet.message()
-            });
-        }
-        Ok(handle)
+        Ok((handle,id))
     }
     /// 落地子对象在炮弹移除包之前登记，身份来自发射席位的公共分配器。
     pub(super) fn publish_impacts(
@@ -608,7 +610,7 @@ impl Monster {
 }
 impl Battle {
     /// 4FA3A0 的接收对象使用发送席位的被动对象域。拒绝回送、保留值和已有身份。
-    pub(super) fn accepts_stationary(&self, sender:u16, p:&StationaryObjectPacket<0>)->bool {
+    pub(super) fn accepts_stationary<const N:usize>(&self, sender:u16, p:&StationaryObjectPacket<N>)->bool {
         let Some(seat)=self.roster.members.iter().position(|s|*s==Some(sender)) else{return false;};
         sender!=self.roster.local && p.identity[0]==passive_network(seat as u8) &&
             p.identity[1]!=u16::MAX && !self.has_object(p.identity) && !self.summons.retired.contains(&p.identity)
@@ -640,13 +642,15 @@ impl Battle {
         }
         let Some(m) = self.monsters.iter_mut().find(|m| {
             m.identity() == p.owner
-                && matches!(m.state,State::Attack(i) if m.uses_particle_packet(i))
+                && (matches!(m.state,State::Attack(i) if m.uses_particle_packet(i)) || m.doll_master.is_some() || m.dragon.is_some())
                 && m.master() == Some(sender)
                 && m.hp > 0
                 && !m.acknowledged
         }) else {
             return Ok(false);
         };
+        if m.dragon.is_some(){return m.receive_dragon_shot(p,map,now);}
+        if m.doll_master.is_some(){return m.receive_doll_bubble(p,now);}
         let State::Attack(i) = m.state else {
             return Ok(false);
         };
@@ -663,7 +667,12 @@ impl Battle {
                 continue;
             }
             let shot;
-            let (object, yaw) = if aimed {
+            let (object,yaw)=if p.index==30002 {
+                let speed=p.motion.first[0][0];
+                if !(-35..=35).contains(&p.motion.rotation[0]) || !(81..=100).any(|k|golem::bullet_speed(&t.object,k)==speed){return Ok(false)}
+                shot=t.object.with_speed(speed);
+                (&shot,p.motion.rotation[0])
+            }else if aimed {
                 // 84FE40 在控制端锁定目标。用本房最大平面距离限制接收速度，其他字段仍须逐项一致。
                 let speed = p.motion.first[0][0];
                 let max = control::distance(
@@ -703,7 +712,8 @@ impl Battle {
             o.inherit_monster(&attack);
             o.set_monster_creator(p.owner);
             o.receive_projectile(p.identity);
-            m.thrown[n] = true;
+            // 激光由控制端按时钟重发，不同弹体仍须各自通过身份去重。
+            m.thrown[n] = p.index!=30027;
             if m.info.monster_index == 50062 && skill.index == 0 {
                 for (j, flag) in m.thrown.iter_mut().take(12).enumerate() {
                     *flag |= n / 4 != j / 4;
@@ -745,7 +755,7 @@ impl Battle {
             || p.identity[0] != passive_network(seat as u8)
             || p.identity[1] == u16::MAX
             || self.has_object(p.identity)
-            || !p.direction.horizontal()
+            || !(p.direction.horizontal() || p.index==30068 && p.direction==ObjectDirection::Neutral)
         {
             return Ok(false);
         }
@@ -758,6 +768,21 @@ impl Battle {
             return Ok(false);
         };
         // 7C9620 在待机倒计时结束时发布 40002，状态十七可先于对象到达。
+        if m.lord.is_some() {return m.receive_lord_laser(p,map,now);}
+        if m.doll_master.is_some(){return m.receive_doll_stationary(p,map,now);}
+        if let Some(params)=&m.data.golem && matches!(p.index,30055|30022) {
+            let [x,y,z]=m.position();
+            let id=m.info.monster_index;
+            let valid=match (id,p.index,m.state) {
+                (76|78,30022,State::Attack(_))=>p.parameter==0 && p.position.map(i32::from)==[x+if id==76{-200}else{200},y,0],
+                (77|61140,30055,State::Attack(i))=>m.data.skills[i].index==1 && p.parameter==params.ints[4] && p.position.map(i32::from)==[x,y,z+50],
+                _=>false
+            };
+            if !valid || m.golem.as_ref().unwrap().received {return Ok(false)}
+            m.install_stationary(p,m.data.attack_motion.stationary[&p.index].clone(),now)?;
+            m.golem.as_mut().unwrap().received=true;
+            return Ok(true)
+        }
         if m.info.monster_index == 60011 && p.index == 40002 {
             let [x, y, z] = p.position.map(i32::from);
             if p.parameter != m.robot_explosion_level() || z != 0
@@ -851,17 +876,10 @@ impl Battle {
             {
                 return Ok(false);
             }
-            let attack = m.attack_values();
             let def = m.data.attack_motion.stationary[&p.index].clone();
-            m.objects
-                .create_at_level(def, pos.map(|v| v as f32), right, now, level)?;
-            let o = m
-                .objects
-                .instances
-                .last_mut()
-                .context("missing stationary object")?;
-            o.peer_id = Some(p.identity);
-            o.inherit_monster(&attack);
+            m.install_stationary(p, def, now)?;
+            let handle = m.objects.instances.last().context("missing stationary object")?.id;
+            m.record_eye_stationary(p.index, handle);
             m.native.received_laser |= bit;
             return Ok(true);
         }

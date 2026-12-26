@@ -72,12 +72,38 @@ impl Monster {
         self.control.actor = master;
         self.control.alerts.clear();
         self.pending_get_up = None;
+        // 4FC5C4 仅原控制端可请求闭眼，交接不把尚未提交的请求移给新控制端。
+        self.native.eye_pending = false;
         self.control.check_position = true;
         self.control.heading = None;
         self.publish_condition = self.condition.is_some();
         self.sync.reset();
         self.sync.resuming = self.last.is_some();
         self.state_changed = true;
+    }
+
+    /// 06 必须先于新控制周期的首个基准。旧控制周期尚未提交的生命和 MP 按原顺序先发。
+    pub(super) fn publish_master(&mut self, out: &mut Vec<dnf_protocol::nudp::PeerMessage>) -> Result<()> {
+        if std::mem::take(&mut self.control.changed)
+            && (!self.acknowledged || !self.is_map_monster())
+            && let Some(actor) = self.master()
+        {
+            if let Some(change) = self.sync.outgoing_hp.take() {
+                out.push(change.message());
+            }
+            // 只提交 4CC05C 已经触发的通知。06 正文没有 MP 或效果计时字段。
+            if let Some(change) = self.sync.outgoing_mp.take() {
+                out.push(change.message());
+            }
+            out.push(
+                ObjectMessage::SetMaster {
+                    object: self.identity(),
+                    actor,
+                }
+                .message()?,
+            );
+        }
+        Ok(())
     }
 
     /// 501BB0 只允许状态零、二重新分配。失去原控制者时不受动作和两秒门限制。
@@ -310,7 +336,9 @@ impl Battle {
             if let Some(c) = candidates.iter_mut().find(|c| Some(c.actor) == m.master()) {
                 c.count -= 1;
             }
-            let next = choose(m.position(), &m.control, &candidates);
+            // 7FE813、7FE824 在分身结束前将两者置于场景外。分配用原坐标，04 仍保留场景锚点。
+            let position = if m.dragon_hidden() { [-10000, 0, 0] } else { m.position() };
+            let next = choose(position, &m.control, &candidates);
             m.control.next = now.wrapping_add(INTERVAL);
             if next.is_some() && next != m.master() {
                 if m.master() == Some(self.roster.local) && m.active() {
@@ -332,25 +360,7 @@ impl Battle {
     ) -> Result<()> {
         if self.is_host() {
             for m in &mut self.monsters {
-                if std::mem::take(&mut m.control.changed)
-                    && (!m.acknowledged || !m.is_map_monster())
-                    && let Some(actor) = m.master()
-                {
-                    if let Some(change) = m.sync.outgoing_hp.take() {
-                        out.push(change.message());
-                    }
-                    // 只提交 4CC05C 已经触发的通知。06 正文没有 MP 或效果计时字段。
-                    if let Some(change) = m.sync.outgoing_mp.take() {
-                        out.push(change.message());
-                    }
-                    out.push(
-                        ObjectMessage::SetMaster {
-                            object: m.identity(),
-                            actor,
-                        }
-                        .message()?,
-                    );
-                }
+                m.publish_master(out)?;
             }
         }
         Ok(())

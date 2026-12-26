@@ -2,7 +2,7 @@
 use crate::Store;
 use anyhow::{Context, Result, ensure};
 use dnf_pvf::equipment::CreatureSkillInfo;
-use rusqlite::{Connection, OptionalExtension, params};
+use crate::db::{Connection, OptionalExtension, params};
 
 /// 仅在角色实际装备 CRE 时分配编号。任务解绑由活动记录的外键级联执行。
 pub(super) fn schema(db: &Connection) -> Result<()> {

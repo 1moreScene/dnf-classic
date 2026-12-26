@@ -51,9 +51,7 @@ enum Target {
 
 pub(crate) struct WgpuWindow {
     renderer: Renderer,
-    surface: Option<wgpu::Surface<'static>>,
-    #[cfg(windows)]
-    instance: wgpu::Instance,
+    surface: wgpu::Surface<'static>,
     config: wgpu::SurfaceConfiguration,
     pipeline: wgpu::RenderPipeline,
     view: wgpu::Buffer,
@@ -148,9 +146,7 @@ impl WgpuWindow {
         let presenter = None;
         Ok(Self {
             renderer,
-            surface: Some(surface),
-            #[cfg(windows)]
-            instance: instance.clone(),
+            surface,
             config,
             pipeline,
             view,
@@ -161,23 +157,6 @@ impl WgpuWindow {
             shared: None,
             presenter,
         })
-    }
-
-    /// 软件绘制期间释放与窗口关联的交换链，保留设备、队列、缓冲区和管线。
-    #[cfg(windows)]
-    pub(super) fn park(&mut self) {
-        self.surface = None;
-        self.configured = false;
-    }
-
-    /// 在 HWND 所属线程重新绑定同一窗口，下一次呈现重新读取尺寸。
-    #[cfg(windows)]
-    pub(super) fn attach(&mut self, window: &std::sync::Arc<winit::window::Window>) -> Result<()> {
-        self.renderer.check()?;
-        if self.surface.is_none() {
-            self.surface = Some(self.instance.create_surface(window.clone())?);
-        }
-        Ok(())
     }
 
     /// 保存指令顺序并编码本帧合成任务。
@@ -242,7 +221,7 @@ impl WgpuWindow {
             wgpu::PresentMode::AutoNoVsync
         };
         let r = &mut self.renderer;
-        let surface = self.surface.as_ref().context("GPU 未绑定窗口")?;
+        let surface = &self.surface;
         if !self.configured
             || self.config.width != width
             || self.config.height != height

@@ -1,7 +1,7 @@
 //! RevivalHandler 与 DungeonSessionState.RevivalAllowed。共享限制和个人限制按整次挑战计。
 use super::*;
 use dnf_pvf::town::dungeon::Parameter;
-use rusqlite::OptionalExtension;
+use crate::db::OptionalExtension;
 
 impl Combat {
     /// 仍有活跃队员时不启动团灭倒计时。
@@ -57,8 +57,10 @@ impl Combat {
 }
 
 /// 余额条件与扣款在一条语句内完成，返回原背包货币槽更新。
-pub(super) fn consume(db: &rusqlite::Connection, id: i64) -> Result<Option<Frame>> {
-    let balance=db.query_row("UPDATE character_progress SET revival_coins=revival_coins-1 WHERE character_id=?1 AND revival_coins>0 RETURNING revival_coins",[id],|r|r.get::<_,u32>(0)).optional()?;
+pub(super) fn consume(db: &crate::db::Connection, id: i64) -> Result<Option<Frame>> {
+    let tx=db.unchecked_transaction()?;
+    let balance=tx.update_value("UPDATE character_progress SET revival_coins=revival_coins-1 WHERE character_id=?1 AND revival_coins>0",[id],"SELECT revival_coins FROM character_progress WHERE character_id=?1", id, |r|r.get::<_,u32>(0)).optional()?;
+    tx.commit()?;
     balance
         .map(|n| crate::cash_shop::currency(1, n))
         .transpose()

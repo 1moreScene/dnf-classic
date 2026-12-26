@@ -670,6 +670,10 @@ impl<const N: usize> StationaryObjectPacket<N> {
 impl StatusObjectPacket {
     /// 立即命中数据包含目标、接触区域、标志和对齐字节。
     pub fn message(&self) -> PeerMessage {
+        self.directed_message(ObjectDirection::Right)
+    }
+    /// 4FA578 写入调用者提供的朝向，6BE920 的十八字节正文与朝向无关。
+    pub fn directed_message(&self, direction: ObjectDirection) -> PeerMessage {
         let mut data = [0; 18];
         data[..4].copy_from_slice(&ids(&[self.target]));
         data[16] = u8::from(self.keep_damage_reaction);
@@ -685,7 +689,7 @@ impl StatusObjectPacket {
             identity: self.identity,
             index: self.index,
             parameter: self.parameter,
-            direction: ObjectDirection::Right,
+            direction,
             position: self.position,
             data,
         }
@@ -697,6 +701,12 @@ impl StatusObjectPacket {
     }
     /// 仅接受已确认的单一立即命中物件形状，不放行其它模板和尾随数据。
     pub fn decode_body(body: &[u8]) -> Result<Self> {
+        let (packet, direction) = Self::decode_directed(body)?;
+        ensure!(direction == ObjectDirection::Right, "invalid status direction");
+        Ok(packet)
+    }
+    /// 7FFF18 使用来源当前左右朝向，调用者按实际来源核验。
+    pub fn decode_directed(body: &[u8]) -> Result<(Self, ObjectDirection)> {
         let StationaryObjectPacket {
             identity: id,
             index,
@@ -706,10 +716,7 @@ impl StatusObjectPacket {
             direction,
             data,
         } = StationaryObjectPacket::<18>::decode_body(body)?;
-        ensure!(
-            direction == ObjectDirection::Right,
-            "invalid status direction"
-        );
+        ensure!(direction.horizontal(), "invalid status direction");
         let mut r = Reader::new(&data);
         let target = identity(&mut r)?;
         let mut contact = [0; 6];
@@ -720,7 +727,7 @@ impl StatusObjectPacket {
         ensure!(flag <= 1, "unexpected object flags");
         r.u8()?;
         r.finish()?;
-        Ok(Self {
+        Ok((Self {
             keep_damage_reaction: flag != 0,
             identity: id,
             index,
@@ -729,7 +736,7 @@ impl StatusObjectPacket {
             owner,
             target,
             contact,
-        })
+        }, direction))
     }
 }
 

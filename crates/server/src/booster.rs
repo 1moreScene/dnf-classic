@@ -153,7 +153,7 @@ impl Session {
         if coins > 0 {
             let old = data.inventory.currency(1).context("no revival balance")?;
             let additional = old.checked_add(coins).context("revival balance overflow")?;
-            ensure!(tx.execute("UPDATE character_progress SET revival_coins=?1 WHERE character_id=?2 AND revival_coins=?3",rusqlite::params![additional,owner,old])?==1,"stale revival balance");
+            ensure!(tx.execute("UPDATE character_progress SET revival_coins=?1 WHERE character_id=?2 AND revival_coins=?3",crate::db::params![additional,owner,old])?==1,"stale revival balance");
             changes.entry(0).or_default().insert(
                 1,
                 Item {

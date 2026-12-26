@@ -27,6 +27,7 @@ struct TemplateKey {
 
 #[derive(Default)]
 pub(super) struct Registry {
+    pub(super) registered_lords: bool,
     templates: BTreeMap<TemplateKey, Arc<Template>>,
     growth_rates: Option<[f32; 4]>,
     pub(super) status_mirrors: Vec<(dnf_protocol::peer::ActiveStatusPacket,crate::character::active_status::ActiveStatusSource)>,
@@ -52,8 +53,8 @@ pub(super) struct Registry {
 pub(super) struct Summon {
     pub(super) row: SummonMonster,
     pub(super) source: Option<[u16; 2]>,
-    inherited: i16,
-    born: i32,
+    pub(super) inherited: i16,
+    pub(super) born: i32,
     pub(super) launch: Option<[MotionAxis; 3]>,
     pub(super) exiting: bool,
 }
@@ -79,6 +80,37 @@ pub(super) fn allocate(player: &mut PlayerCharacter, used: &BTreeSet<u16>) -> Re
 }
 
 impl Monster {
+    /// 808825、7FE745 以同一模板构造独立实例。51F313 登记后等待房主分配控制席。
+    pub(super) fn spawn_copy(&self, identity: [u16; 2], position: [i32; 3], team: u16, now: i32) -> Result<Self> {
+        let mut info = self.info.clone();
+        info.monster_unique_id = identity[1];
+        info.monster_type = 0;
+        let mut copy = Monster::spawn(self.data.clone(), info, position, team != 0 && self.hostile, now)?;
+        copy.set_initial_team(team);
+        copy.right = self.right;
+        copy.summon = Some(Summon {
+            row: SummonMonster {
+                index: self.info.monster_index,
+                level: self.info.monster_level,
+                identity,
+                direction: self.right.into(),
+                position: position.map(|v| v as i16),
+                action: 0,
+                data: vec![],
+                parameters: None,
+                factory_argument: 0,
+                field_2d50: 0,
+            },
+            source: Some(self.identity()),
+            inherited: 0,
+            born: now,
+            launch: None,
+            exiting: false,
+        });
+        copy.set_master(None, now);
+        Ok(copy)
+    }
+
     /// 原 51CC50 以双标识查找。保留地图行既有受击历史键，席位域必须区分不同玩家。
     pub(super) fn hit_key(&self) -> u32 {
         let [domain, uid] = self.identity();
@@ -94,7 +126,7 @@ impl Monster {
     }
     /// 友方召唤物仍需推进 AI，地图装饰物继续仅播放动画。
     pub(super) fn active(&self) -> bool {
-        self.hostile || self.summon.is_some()
+        (self.hostile || self.summon.is_some()) && !self.lord_copy()
     }
     /// 43E3F0 从对象 +47C 取当前队伍，地图出生与 16h 召唤共用。
     pub fn team(&self) -> u16 {
@@ -546,6 +578,13 @@ impl Battle {
         if p.channel || p.monsters.is_empty() {
             return Ok(false);
         }
+        if let Some(m)=self.monsters.iter().find(|m|m.identity()==p.source && m.golem.is_some()) {
+            let [row]=p.monsters.as_slice() else{return Ok(false)};
+            if !self.monsters.iter().any(|master| master.acknowledged &&
+                golem::soul_for(master.info.monster_index,m.info.monster_index)==Some(row.index)) {
+                return Ok(false);
+            }
+        }
         self.register_native_summoner(sender,p.source)?;
         self.register_apc_object_summoner(sender,p.source)?;
         let doll=self.apcs.iter().any(|a|a.identity()==p.source && a.player.objects.accepts_doll_summon(&p)).then(||p.clone());
@@ -992,17 +1031,28 @@ impl Monster {
                 aim=Some(bomb.aimed(origin,t.position,control::distance(origin,t.position))?);
             }
         }
+        // 7FFA53 在同批五枚投射物之后仅播放一次。
+        if native_rtti::evil_eye(template) && slot == 2 && self.data.skills[i].throws.iter()
+            .zip(&self.thrown).any(|(t, used)| !*used && ready(t)) {
+            self.native.sounds.push("EYE_SHOT");
+        }
         let attack = self.attack_values();
         for (t, used) in self.data.skills[i].throws.iter().zip(&mut self.thrown) {
             if *used || !ready(t) {
                 continue;
             }
             // 84EAF0 按等帧回调，卡帧越过的批次不补发。
-            if matches!((template,slot),(50062,1)|(202,2|3)) && frame != t.after_frame + 1 {
+            if matches!((template,slot),(50062,1)|(202,2|3)|(32|34|61124,1)) && frame != t.after_frame + 1 {
                 *used = true;
                 continue;
             }
+            let steel;
             let (object, yaw, right) = match &aim {
+                _ if template==32 && slot==1=>{
+                    let factor=100-player.runtime.damage.random_value()%20;
+                    steel=t.object.with_speed(golem::bullet_speed(&t.object,factor));
+                    (&steel,(player.runtime.damage.random_value()%71) as i16-35,self.right)
+                }
                 Some((obj, angle)) => (obj, *angle, true),
                 None => (&t.object, t.yaw, t.direction(self.right)),
             };
@@ -1175,8 +1225,31 @@ impl Growth {
 }
 
 impl Monster {
+    /// 4A6830 逐次扩大搜索半径，复用 4A61A0 的轮廓与来源对象本身的通行足迹。
+    pub(super) fn forward_summon_position(&self, map: &CNRDMap) -> Option<[i32; 3]> {
+        let [x, y, _] = self.position();
+        let point = [x + if self.right { 75 } else { -75 }, y];
+        let foot = self.footprint();
+        (0..3)
+            .find_map(|n| {
+                CNRDMap::find_position(point, 30 + n * 10, |a, b| {
+                    map.can_place_character(
+                        &crate::world::CollisionFootprint {
+                            position: [a, b, 0],
+                            ..foot
+                        },
+                        self.data.floating_height,
+                        &[],
+                    )
+                })
+            })
+            .map(|[a, b]| [a, b, 0])
+    }
+
     /// 4FAB79 不以 HP 阻断已发生的回调；实例须尚未离场，派生类另查其声明和阶段。
     fn permits_monster_summon(&self, packet: &SummonPacket,basis:i32) -> bool {
+        if self.golem.is_some(){return self.permits_soul(packet);}
+        if self.doll_master.is_some(){return self.permits_doll_golem(packet);}
         if native_rtti::goliath(self.info.monster_index) || native_rtti::dingo(self.info.monster_index) || matches!(self.info.monster_index, 17 | 60011 | 711 | 50068 | 50091 | 1010) {
             !self.acknowledged && self.permits_underfoot_summon(packet,basis)
         } else if self.data.vapor.is_some() {
@@ -1249,18 +1322,36 @@ impl Battle {
         self.resolve_flower_transformations(pvf,map,player,now)?;
         let local = self.local_actor();
         let mut requests = Vec::new();
+        let mut removed_masters=Vec::new();
         let mut steel_removed=false;
         let mut boss_removed=false;
+        let mut reveal = Vec::new();
         for m in &mut self.monsters {
+            m.emit_golem_pieces(scene);
             m.take_attack_summon(player, local, &mut requests)?;
             if m.take_removal() {
+                if matches!(m.info.monster_index,50094|56109) {
+                    removed_masters.push((m.info.monster_index,m.source()));
+                }
                 steel_removed|=m.data.darksteel.is_some();
                 boss_removed |= crate::combat::is_boss(m.info.monster_type);
                 m.on_removed(scene, player, local, now, &mut requests)?;
+                if let Some(copy) = m.lord_reveal() {
+                    reveal.push((copy, m.position(), m.right));
+                } else if m.lord.is_some() {
+                    m.lord_removed(scene,player,now)?;
+                    m.native.sounds.push("ZIEG_DIE_EFFECT");
+                }
                 if let Some(seat)=self.roster.members.iter().position(|v|*v==Some(local)){
                     m.remove_offering(player,local,seat as u8,now)?;
                 }
             }
+        }
+        for (id, position, right) in reveal {
+            self.reveal_lord_copy(id, position, right, player, now)?;
+        }
+        for (id,owner) in removed_masters {
+            self.golem_master_removed(pvf,map,player,id,owner,scene,now)?;
         }
         if boss_removed {self.soldier_boss_removed(player,now);}
         if steel_removed {self.clear_darksteel_weight(player);self.remove_darksteel_scene();}

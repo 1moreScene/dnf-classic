@@ -6,7 +6,7 @@ use pbkdf2::{
     Pbkdf2,
     password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString},
 };
-use rusqlite::OptionalExtension;
+use crate::db::OptionalExtension;
 use wire::account::{self, DENIED, INVALID, REGISTER};
 
 /// 每次注册独立生成盐，继续使用已有数据库的 PHC 格式。
@@ -20,31 +20,40 @@ fn hash(password: &str) -> Result<String> {
 }
 
 impl Shared {
+    /// 注册、登录从连接池独立借用连接，口令派生和账号 SQL 都不占用游戏状态锁。
+    fn account_db<T>(&self, run: impl FnOnce(&crate::db::Connection) -> Result<T>) -> Result<T> {
+        if let Some(pool) = &self.pool {
+            return run(&crate::db::Connection::from_pool(pool.clone()));
+        }
+        let store = self
+            .lane(crate::channel::OPEN[0])
+            .store
+            .lock()
+            .map_err(|_| anyhow::anyhow!("store poisoned"))?;
+        run(&store.database)
+    }
+
     /// 唯一约束原子裁决并发注册；重复账号不覆盖原口令，也不分配角色或授权。
     fn register(&self, name: &str, password: &str) -> Result<Vec<u8>> {
         let encoded = hash(password)?;
-        self.store.lock().map_err(|_| anyhow::anyhow!("character store poisoned"))?
-            .database.execute(
+        self.account_db(|db|db.execute(
                 "INSERT INTO accounts(account_name,password) VALUES(?1,?2) ON CONFLICT(account_name) DO NOTHING",
                 (name, encoded),
-            )?;
+            ))?;
         // 新建和重名均完成同一派生与 INSERT，响应只表示请求已处理。
         Ok(vec![1])
     }
 
     /// 取出哈希后立即释放角色库锁，慢速口令校验不会阻塞其他玩家的城镇操作。
     fn authenticate(&self, name: &str, password: &str) -> Result<Option<u32>> {
-        let row = self
-            .store
-            .lock()
-            .map_err(|_| anyhow::anyhow!("character store poisoned"))?
-            .database
-            .query_row(
+        let row = self.account_db(|db| {
+            db.query_row(
                 "SELECT account_id,password FROM accounts WHERE account_name=?1",
                 [name],
                 |r| Ok((r.get::<_, u32>(0)?, r.get::<_, String>(1)?)),
             )
-            .optional()?;
+            .optional()
+        })?;
         let Some((id, encoded)) = row else {
             // 未知账号也执行相同成本的派生，拒绝结果不区分账号和口令。
             hash(password)?;
@@ -85,18 +94,21 @@ impl Session {
                 None => vec![0, DENIED],
                 Some(id) => {
                     let peers = &shared.peers[&self.channel];
-                    let mut store = shared
-                        .store
+                    let store = shared
+                        .lobby
                         .lock()
                         .map_err(|_| anyhow::anyhow!("store poisoned"))?;
                     let kind = store
-                        .channels
                         .script
                         .channel(crate::SERVER_GROUP, self.channel)?
                         .kind;
                     self.peer_lease = Some(peers.admit(id, self.ticket)?);
                     self.account = Some(id.into());
-                    store.channels.connected.insert(self.actor_id, self.channel);
+                    store
+                        .connected
+                        .lock()
+                        .unwrap()
+                        .insert(self.actor_id, self.channel);
                     peers.login_ok(stream.sock.tcp.local_addr()?.ip(), id, kind)
                 }
             },

@@ -135,13 +135,15 @@ fn composite(@builtin(global_invocation_id) id:vec3u){
             // 加法保留全部目标色。目标色为整数，乘 255 后可与源颜色共用一次除法。
             let keep=select(255u-src.a,255u,c.style.z==2u);
             rgb=min((src.rgb*src.a+rgb*keep+vec3u(127))/255u,vec3u(255));
+        } else if c.image.x==0u {
+            rgb=blend(rgb,unpack(c.style.x),0u);
+        } else if c.image.x==1u {
+            rgb=vignette(c,p,rgb);
+        } else if outlines && (c.image.x==4u || c.image.x==6u) {
+            // 整数坐标与分轴查表的描边都需要八邻域取样。
+            rgb=outline(c,p,rgb);
         } else {
-            switch c.image.x {
-                case 0u: {rgb=blend(rgb,unpack(c.style.x),0u);}
-                case 1u: {rgb=vignette(c,p,rgb);}
-                case 4u,6u: {if outlines {rgb=outline(c,p,rgb);}}
-                default: {rgb=blend(rgb,sample_sprite(c,p),c.style.z);}
-            }
+            rgb=blend(rgb,sample_sprite(c,p),c.style.z);
         }
     }
     // 最终画布不透明，BGRA8 颜色附件可按行直接复制，底图仍只保留 RGB。

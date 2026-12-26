@@ -7,7 +7,7 @@ use dnf_protocol::{
     commerce::Trade,
     inventory::{Item, Material},
 };
-use rusqlite::params;
+use crate::db::params;
 
 impl Session {
     /// 参考 CommerceHandlers，地下城专用物品店必须已清场且完成加载。
@@ -143,7 +143,7 @@ impl Session {
                 if left != 0 {
                     args.push(count.into());
                 }
-                if tx.execute(&format!("{sql}{filter}"), rusqlite::params_from_iter(args))? != 1 {
+                if tx.execute(&format!("{sql}{filter}"), crate::db::params_from_iter(args))? != 1 {
                     return Ok(denied);
                 }
                 rows.push(if left == 0 {
@@ -187,7 +187,7 @@ impl Store {
     /// 购买、合成与分解同用期限、品质、背包分栏、同实例补堆和原行检查。
     pub(super) fn deliver(
         &self,
-        tx: &rusqlite::Transaction,
+        tx: &crate::db::Transaction,
         id: i64,
         key: u32,
         count: u32,
@@ -243,7 +243,7 @@ impl Store {
     /// 锁定或与会话快照不一致的记录。计划只在当前事务内有效。
     pub(super) fn material_costs<'a>(
         &self,
-        tx: &rusqlite::Transaction<'_>,
+        tx: &crate::db::Transaction<'_>,
         id: i64,
         material: u32,
         mut count: u32,
@@ -276,7 +276,7 @@ impl Store {
 
     /// 商店和公会基地没有指定首堆，按背包顺序扣除并返回实际变更。
     pub(super) fn pay_material(
-        &self, tx: &rusqlite::Transaction<'_>, id: i64,
+        &self, tx: &crate::db::Transaction<'_>, id: i64,
         data: &dnf_protocol::player::PlayerData, material: u32, count: u32,
     ) -> Result<Option<Vec<Item>>> {
         let Some(bag) = data.inventory.spaces.get(&0) else { return Ok(None) };

@@ -43,7 +43,7 @@ fn dungeon_loot_party() -> Result<()> {
     )?;
     assert_eq!(drops.len(), 4);
     assert!(drops[3].is_gold() && drops[3].additional >= 50);
-    let db = rusqlite::Connection::open_in_memory()?;
+    let db = crate::db::Connection::open_in_memory()?;
     db.execute_batch("CREATE TABLE characters(character_id INTEGER PRIMARY KEY); INSERT INTO characters VALUES(1),(2),(3);")?;
     crate::player_store::schema(&db)?;
     let mut run = Combat {
@@ -89,7 +89,7 @@ fn dungeon_loot_party() -> Result<()> {
     assert_eq!(updates.last().unwrap().0, 11);
     assert_eq!(updates.len(), 3);
     let rows:Vec<_>=db.prepare("SELECT character_id,item_id,additional,durability FROM character_items WHERE character_id<>1 ORDER BY slot")?
-        .query_map([],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,u32>(1)?,r.get::<_,u32>(2)?,r.get::<_,u16>(3)?)))?.collect::<rusqlite::Result<_>>()?;
+        .query_map([],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,u32>(1)?,r.get::<_,u32>(2)?,r.get::<_,u16>(3)?)))?.collect::<crate::db::Result<_>>()?;
     assert_eq!(
         rows,
         drops[..2]

@@ -2,6 +2,12 @@
 
 客户端以 `audio.xml` 中的 `AudioTagDatabase` 为入口。普通窗口创建一个 [AudioProcessor](../../crates/client/src/audio/mod.rs)，控件、角色、场景共用它。背景音乐独占一条流，界面音、动作音和环境音使用音效音量。窗口重绘、角色选择与创建之间切换、同一场景的控件重建都不会重启同一首音乐。
 
+## 怪物冲击波
+
+[罪恶之左眼和右眼](../pvf-script/monster-attacks.md)的 30305 由攻击状态直接创建。MOB 的攻击资料槽为空，命中声来自物件的 `EvilEyeQuake.atk`，其 `[hit wav]` 指向 `LASER_HIT`（`sounds/effect/laser_hit.wav`）。打包在怪物物件递归收集结束后合并 `dungeon-monster-objects-resources.json` 内的 ATK 和怪物、召唤物直接引用的 ATK，生成 `monster-hit-audio.json`。原包对照见 `tests/test_combat_resources.py` 的 `test_attack_hits`。
+
+[倒地恢复](../pvf-script/monster-get-up.md)创建的 30022 有独立的展开声 `SAJAHU_SPREAD`（`sounds/effect/magic/sjh.wav`），不依赖命中。
+
 ## 鬼剑士技能
 
 银光落刃使用[同版动作和对象](../pvf-script/mastery-actions.md)的两组声音。

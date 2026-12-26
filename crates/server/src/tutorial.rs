@@ -6,7 +6,7 @@ use dnf_protocol::town::{
     ChangeTutorialFlag, JOB_CHANGE_TUTORIAL, LEARN_SKILL_TUTORIAL, OPEN_SKILL_TUTORIAL,
     USE_SKILL_TUTORIAL,
 };
-use rusqlite::Connection;
+use crate::db::Connection;
 
 /// 角色删除时同时删除记录，重复完成同一模块只保留一次。
 pub(super) fn schema(db: &Connection) -> Result<()> {
@@ -42,10 +42,9 @@ pub(super) fn finish(db: &Connection, id: i64) -> Result<()> {
         "UPDATE characters SET tutorial_completed=1 WHERE character_id=?1",
         [id],
     )?;
-    db.execute(
-        "INSERT OR IGNORE INTO character_tutorial_modules VALUES(?1,30),(?1,31)",
-        [id],
-    )?;
+    for module in [30,31] {
+        db.execute("INSERT OR IGNORE INTO character_tutorial_modules VALUES(?1,?2)",crate::db::params![id,module])?;
+    }
     Ok(())
 }
 
@@ -66,7 +65,7 @@ pub(super) fn selection(db: &Connection, id: i64, body: &mut Vec<u8>) -> Result<
          WHERE character_id=?1 ORDER BY 1",
         )?
         .query_map([id], |r| r.get::<_, u8>(0))?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
+        .collect::<crate::db::Result<Vec<_>>>()?;
     body.push(modules.len().try_into()?);
     let start = !modules.contains(&30);
     body.extend(modules);
@@ -123,7 +122,7 @@ impl Session {
         let first = tx.execute(
             "INSERT INTO character_tutorial_modules(character_id,module) VALUES(?1,?2)
              ON CONFLICT(character_id,module) DO NOTHING",
-            rusqlite::params![owner.id, flag.module],
+            crate::db::params![owner.id, flag.module],
         )?;
         if first == 0 || !flag.request_reward {
             tx.commit()?;
@@ -161,9 +160,9 @@ impl Session {
         }
         let mut reply = vec![1, u8::try_from(slots.len() + usize::from(gold != 0))?];
         if gold != 0 {
-            let balance = tx.query_row(
-                "UPDATE character_progress SET gold=gold+?2 WHERE character_id=?1 AND gold+?2<=?3 RETURNING gold",
-                rusqlite::params![id, gold, i32::MAX], |r| r.get::<_,u32>(0))?;
+            let balance = tx.update_value(
+                "UPDATE character_progress SET gold=gold+?2 WHERE character_id=?1 AND gold+?2<=?3",
+                crate::db::params![id, gold, i32::MAX], "SELECT gold FROM character_progress WHERE character_id=?1", id, |r| r.get::<_,u32>(0))?;
             reply.extend([0; 6]);
             reply.extend(gold.to_le_bytes());
             slots.insert(

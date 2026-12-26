@@ -7,7 +7,7 @@ pub(super) struct Resources {
     title: Option<EffectClip>,
     haste: Option<EffectClip>,
     ground: Option<Arc<GraphicSource>>,
-    dust: Arc<GraphicSource>,
+    pub(super) dust: Arc<GraphicSource>,
     spark: EffectClip,
     quake: Option<[EffectClip; 2]>,
     camouflage: [EffectClip; 2],
@@ -83,22 +83,18 @@ impl Instance {
     }
 }
 impl Monster {
-    /// 813550 → 80D540 将五守卫改为 900/1400，811AD0 将锤王改为 1000/1600；第二帧驱动同一物理轴。
-    pub(super) fn advance_knight_motion(
+    /// 80F1D0 每次更新检查当前帧。+3044 只控制扬尘，不能用它限制第 1 帧的连续速度写入。
+    pub(in crate::dungeon::battle) fn knight_attack_frame(
         &mut self,
-        map: &CNRDMap,
-        dt: i32,
+        now: i32,
         controller: bool,
+        entered: &mut Vec<usize>,
     ) -> Result<()> {
-        // 522130 的物理赋值只由控制端执行；远端沿用 04 的公共外推。
-        if !controller {
-            return Ok(());
-        }
         let State::Attack(i) = self.state else {
             return Ok(());
         };
         let slot = self.data.skills[i].index;
-        if self.animation.frame == Some(1) {
+        if self.animation.frame == Some(1) && !self.soldier_legs_broken() {
             let hammer = self.info.monster_index == 711;
             let speed = match slot {
                 // 811924、811970 为父类两槽赋值。80F7E6 只在天之驱逐者的槽 1 调用 +704。
@@ -125,10 +121,21 @@ impl Monster {
             };
             if speed != 0 {
                 let deceleration = if slot == 1 { 3000 } else { 2000 };
-                self.start_horizontal_slide(self.right, speed, deceleration)?;
+                // 80F272…80F2C5 未断腿时清纵轴并以来源 2 同步移动和动画倍率，再请求面向。
+                // 锤王槽 4 独立于 +704，保留原有的固定倍率。
+                if slot <= 1 {
+                    let rate = self.attack_rate();
+                    let percent = crate::character::movement_control::animation_speed_percent(rate);
+                    entered.extend(self.animation.change_speed(percent, now)?);
+                    if controller {
+                        self.start_horizontal_slide_at_rate(self.right, speed, deceleration, rate)?;
+                    }
+                } else if controller {
+                    self.start_horizontal_slide(self.right, speed, deceleration)?;
+                }
             }
         }
-        self.fly(map, dt)
+        Ok(())
     }
     /// 810CC0 只保存三轴坐标；80D5C0 在绘制时取当前主体帧，不冻结历史帧。
     pub(super) fn advance_knight_visual(

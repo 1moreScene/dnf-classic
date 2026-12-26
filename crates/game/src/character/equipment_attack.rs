@@ -6,14 +6,37 @@ use serde::{Deserialize, Serialize};
 /// 原 D201EC 的 CNEnchantWeapon。装备分支使用模式 2，寿命和延迟都从挂接时起算。
 #[derive(Debug, Clone, Copy)]
 pub struct CNEnchantWeapon {
+    /// 83A504 的法术来源允许驱散。46EA0A 的装备来源不参与。
+    pub(crate) dispel_order: Option<u64>,
     element: i32,
     start: i32,
     duration: i32,
     delay: i32,
     category: i32,
+    damage_bonus: i32,
 }
 
 impl CNEnchantWeapon {
+    /// 4773C0 → 5B7CD8 的模式 0。等级和状态表上限都从一基转换到零基。
+    pub(crate) fn spell(element: i32, level: i32, max_level: i32, now: i32, random: u32) -> Self {
+        Self {
+            element,
+            dispel_order: Some(crate::character::appendage_order()),
+            category: 0,
+            start: now,
+            duration: 10_000,
+            delay: (random % 100) as i32,
+            damage_bonus: crate::numeric::truncate_i32(crate::random::interpolate_range(
+                2., 200., level - 1, max_level - 1,
+            )),
+        }
+    }
+
+    /// 578EA0 的到期检查也用于仍处在启动延迟中的对象。
+    pub(crate) fn expired(&self, now: i32) -> bool {
+        now.wrapping_sub(self.start) >= self.duration
+    }
+
     /// 578EA0 在到达持续时间的那一帧撤销，5B84F0 仅在严格越过延迟后开放效果。
     pub fn active(&self, now: i32) -> bool {
         let elapsed = now.wrapping_sub(self.start);
@@ -24,6 +47,7 @@ impl CNEnchantWeapon {
     pub fn install(&self, attack: &mut AttackInfo, now: i32) {
         if attack.weapon_damage_apply && self.active(now) {
             attack.elemental_properties.insert(self.element);
+            attack.damage_bonus = attack.damage_bonus.wrapping_add(self.damage_bonus);
         }
     }
 
@@ -64,7 +88,9 @@ impl super::runtime::CharacterRuntime {
             self.resources.enchantments.retain(|effect| effect.category != category);
         }
         self.resources.enchantments.push(CNEnchantWeapon {
+            dispel_order: None,
             category,
+            damage_bonus: 0,
             element,
             start: now,
             duration,
@@ -78,7 +104,7 @@ impl super::runtime_resources::CharacterResources {
     pub fn advance_enchantments(&mut self, now: i32) {
         self.weapon_colors.retain(|e|e.active(now));
         self.enchantments
-            .retain(|e| now.wrapping_sub(e.start) < e.duration);
+            .retain(|e| !e.expired(now));
     }
 }
 

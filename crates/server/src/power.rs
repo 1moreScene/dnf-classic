@@ -5,7 +5,7 @@ use crate::{
 };
 use anyhow::{Context, Result};
 use dnf_protocol::{Frame, Reader, guild::*, inventory::Item};
-use rusqlite::{OptionalExtension, params};
+use crate::db::{OptionalExtension, params};
 
 impl Store {
     /// 过门时按当前成员关系取基地，客户端不能指定公会或地图阶段。
