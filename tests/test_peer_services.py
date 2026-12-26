@@ -64,21 +64,47 @@ class PeerServices(unittest.TestCase):
                 connection.sendall(raw)
                 self.assertEqual(connection.recv(1),b'')
 
-    def test_nat_same_and_alternate_port_and_set_ip(self):
-        """原请求 1 同端口、5 交叉端口应答；SET_IP 使用同一个实际 UDP 接收端口。"""
-        peer=self.peer();body=peer.channel_info;at=16
+    def check_nat(self, body, udp):
+        """读取当前频道公布的两端口，验证原请求 1 同端口和 5 交叉端口应答。"""
+        at=16
         length=struct.unpack_from('<I',body,at)[0];at+=4+length+14
         count=struct.unpack_from('<I',body,at)[0];at+=4;hosts=[]
         for _ in range(count):
             length=struct.unpack_from('<I',body,at)[0];at+=4;hosts.append(body[at:at+length].decode('ascii'));at+=length
         ports=struct.unpack_from('<II',body,at)
-        with closing(socket.socket(socket.AF_INET,socket.SOCK_DGRAM)) as udp:
-            udp.bind(('127.0.0.1',0));udp.settimeout(3)
-            for request,index in [(1,0),(1,1),(5,0),(5,1)]:
-                udp.sendto(bytes([request]),(hosts[0],ports[index]));reply,source=udp.recvfrom(64)
-                expected_port=ports[1-index] if request==5 else ports[index]
-                self.assertEqual(source,(hosts[0],expected_port))
-                self.assertEqual(reply,b'\2'+struct.pack('<IH',0x7f000001,udp.getsockname()[1]))
+        self.assertEqual(hosts, [self.address[0]])
+        udp.bind(('127.0.0.1',0));udp.settimeout(3)
+        for request,index in [(1,0),(1,1),(5,0),(5,1)]:
+            udp.sendto(bytes([request]),(hosts[0],ports[index]));reply,source=udp.recvfrom(64)
+            expected_port=ports[1-index] if request==5 else ports[index]
+            self.assertEqual(source,(hosts[0],expected_port))
+            self.assertEqual(reply,b'\2'+struct.pack('<IH',0x7f000001,udp.getsockname()[1]))
+        return ports
+
+    def test_all_channel_endpoints(self):
+        """核对五个频道公布的独立 TCP 中继、UDP 探测地址及换线后的新票据。"""
+        peer = self.peer()
+        tcp, udp = {self.address}, set()
+        for number in (1, 10, 51, 52, 53):
+            with self.subTest(channel=number):
+                if number != 1:
+                    peer.change_channel(number)
+                user, address = relay_endpoint(peer.login_info)
+                self.assertEqual(address[0], self.address[0])
+                tcp.add(address)
+                with peer.relay(address) as relay:
+                    relay.sendall(packet(0, user, user) + packet(1, user, user, b'check'))
+                    expected = packet(3, user, user, b'check')
+                    self.assertEqual(exact(relay, len(expected)), expected)
+                with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+                    udp.update(self.check_nat(peer.channel_info, probe))
+        self.assertEqual((len(tcp), len(udp)), (6, 10))
+
+    def test_nat_same_and_alternate_port_and_set_ip(self):
+        """SET_IP 使用同一个实际 UDP 接收端口。"""
+        peer = self.peer()
+        with closing(socket.socket(socket.AF_INET, socket.SOCK_DGRAM)) as udp:
+            self.check_nat(peer.channel_info, udp)
             address=socket.inet_aton('127.0.0.1')
             peer.send(2,b'\1'+address*2+struct.pack('>H',udp.getsockname()[1])+struct.pack('<II',740,0))
             self.assertEqual(peer.receive(),(1,2,b'\1'))

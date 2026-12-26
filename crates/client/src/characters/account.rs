@@ -51,6 +51,9 @@ fn validate_fields(
 
 /// 复用原连接失败与凭据错误提示，不区分账号是否存在。
 pub(super) fn failure(error: anyhow::Error) -> Response {
+    if error.is::<dnf_protocol::tls::PvfMismatch>() {
+        return Response::Disconnected(159);
+    }
     match error
         .downcast_ref::<dnf_protocol::Rejected>()
         .map(|r| r.code)

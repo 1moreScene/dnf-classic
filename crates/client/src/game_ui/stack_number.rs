@@ -20,7 +20,8 @@ pub(super) enum StackAction {
     Discard(ItemAddress, DiscardKind),
     Mail(ItemAddress),
     Gift(ItemAddress),
-    Sell(ItemAddress, super::window::WindowHandle),
+    /// A74BD5 的 +3C 保存进入数量框之前是否使用出售光标。
+    Sell { source: ItemAddress, shop: super::window::WindowHandle, resume_sell: bool },
     Claim(u32),
 }
 
@@ -211,8 +212,8 @@ impl GameUi {
                     self.select_gift(source, request.pointer, amount)?;
                     None
                 }
-                StackAction::Sell(source, shop) => {
-                    self.confirm_sale_amount(assets, source, shop, amount, request.pointer)?;
+                StackAction::Sell { source, shop, resume_sell } => {
+                    self.confirm_sale_amount(assets, source, shop, resume_sell, amount, request.pointer)?;
                     None
                 }
                 StackAction::Discard(source, kind) => {

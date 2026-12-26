@@ -78,6 +78,8 @@ impl Monster {
     /// 起手帧可能创建其他对象，先让接收席装入相应动作。鲁卡斯的分身也可独立施放。
     fn state_before_creation(&self) -> bool {
         (self.is_map_monster() && (self.drake.is_some() || self.golem.is_some() && self.hp > 0))
+            || self.is_map_monster() && self.hp>0 && (self.hunter_command().is_some() || self.rolling_hunter())
+            || matches!(self.info.monster_index,1040..=1043) && self.hp>0 && matches!(self.state,State::Attack(_))
             || (sky_dragon::lakius(self.info.monster_index) || self.lord.is_some() || self.data.statue.is_some()) && self.hp > 0
     }
 
@@ -130,6 +132,7 @@ impl Monster {
                     self.ador.decoy.packet_target.into_iter().flatten().map(i32::from).collect()
                 }else{vec![]}};
             }
+            State::Custom(2) if self.tree.is_some() => (CharacterState::JobSpecific(19),vec![self.root_kind()]),
             State::Custom(slot)=>{
                 let [network_id,object_id]=self.identity();
                 if self.legion_sliding() {
@@ -161,6 +164,10 @@ impl Monster {
                 let slot = self.data.skills[i].index as i32;
                 // 852D97、852DD2 分开读取直线的纵坐标和间距、环形攻击的随机参数。
                 let args = match (self.data.attack_motion.kinol.is_some(), slot, self.attack_motion.line) {
+                    (_, 5, _) if self.white_target().is_some() => {
+                        let [a,b] = self.white_target().unwrap();
+                        vec![5, a.into(), b.into()]
+                    }
                     (true, 1, Some(y)) => vec![1, y, 80],
                     (true, 2, Some(arg)) => vec![2, arg],
                     _ => vec![slot],
@@ -171,6 +178,7 @@ impl Monster {
             State::Damage => (CharacterState::Damage, self.reaction.arguments.clone()),
             State::Sitting => (CharacterState::SittingMotion, vec![]),
             State::Jump(phase) => (CharacterState::Jump, self.jump_arguments(phase)),
+            State::Held if self.white.as_ref().is_some_and(|w|w.resting()) => (CharacterState::Down, vec![]),
             State::Held => (CharacterState::Down, vec![0, 0]),
             State::Down => (
                 CharacterState::Dead,
@@ -207,7 +215,7 @@ impl Monster {
     }
 
     /// 同一控制周期只提交一次当前生命，供普通帧和需要复制当前生命的动作共用。
-    fn collect_hp(&mut self, out: &mut Vec<PeerMessage>) {
+    pub(super) fn collect_hp(&mut self, out: &mut Vec<PeerMessage>) {
         if let Some(change) = self.hp_change() {
             out.push(change.message());
             self.sync.hp = Some(self.hp);
@@ -282,6 +290,12 @@ impl Monster {
             out.push(ObjectMessage::State(self.state_packet()).message()?);
         }
         self.state_changed = false;
+        if !self.native.fire_notify.is_empty() {
+            let [network_id,object_id]=self.identity();
+            for target in self.native.fire_notify.drain(..) {
+                out.push(ObjectMessage::State(SetStatePacket{network_id,object_id,state:19,arguments:target.map(i32::from).to_vec()}).message()?);
+            }
+        }
         if let Some(v) = &mut self.vilmark {
             for p in v.pending.drain(..) {out.push(ObjectMessage::State(p).message()?);}
         }
@@ -403,6 +417,14 @@ impl Monster {
                 }
             }
             ObjectMessage::State(p) => {
+                if self.tree.is_some() && matches!(p.state,19|20) {
+                    return self.receive_root(p.state,&p.arguments,now);
+                }
+                if self.white.is_some() && p.state == 8 && p.arguments.first() == Some(&5) {
+                    let [5, a, b] = p.arguments[..] else {return Ok(false)};
+                    let (Ok(a), Ok(b)) = (u16::try_from(a), u16::try_from(b)) else {return Ok(false)};
+                    return self.cast_white_healing([a,b],now);
+                }
                 // 80AD08、80AD33 等在 +304D 置位前拒绝改态，不能用 05 跳过起身。
                 if self.soldier_sleeping() && p.state != CharacterState::Dead.native_code() as u8 {
                     return Ok(false);
@@ -525,6 +547,9 @@ impl Monster {
                         _ => return Ok(false),
                     }
                 };
+                if self.state == State::Ritual(Ritual::Sacrifice) && next == State::Down && p.arguments == [5] {
+                    self.native.sacrifice = true;
+                }
                 let resuming = std::mem::take(&mut self.sync.resuming);
                 if self.hp > 0 {
                     if matches!(next, State::Knockback(_) | State::Damage) {
@@ -584,6 +609,11 @@ impl Monster {
             return Ok(());
         }
         if let Some(hp) = self.sync.pending_death.take() {
+            // 已提交 835146 的 5 [5] 和零 HP 后换主，不能复活牺牲者并丢失尚未触发的 +5F8。
+            if self.native.sacrifice && self.death.as_ref().is_some_and(|d| d.action == 5) {
+                self.killer = Some(self.control.attacker.unwrap_or(u16::MAX));
+                return Ok(());
+            }
             self.hp = hp;
         }
         if self.hp > 0 && self.state == State::Down {
@@ -717,6 +747,43 @@ impl Battle {
                 m.collect(owner, room, now, out)?;
             }
         }
+        Ok(())
+    }
+
+    /// 50B9A6、4D25A3 在组装 42 时读取死亡对象的当前坐标，不能使用出生点或掉落偏移。
+    pub fn death_command(
+        &self, row: &MapMonster, killer: u16, random: u16,
+    ) -> Result<dnf_protocol::dungeon::DieMonster> {
+        let uid = row.monster_unique_id;
+        let [x, y, _] = if row.is_apc() {
+            self.apcs.iter().find(|a| a.summoned.is_none() && a.info == *row)
+                .context("missing map APC at death")?.player.runtime.position()
+        } else {
+            self.monsters.iter().find(|m| m.is_map_monster() && m.info == *row)
+                .context("missing map monster at death")?.position()
+        };
+        Ok(dnf_protocol::dungeon::DieMonster {
+            uid, killer, values: Default::default(),
+            contributions: self.death_contributions(uid),
+            position: [x as u16, y as u16],
+            random,
+        })
+    }
+
+    /// 无对等接收席时仍结束本帧的发送生命周期，保留伤害贡献、存活物件及频道死亡报告。
+    pub fn finish_solo_frame(&mut self) -> Result<()> {
+        for m in &mut self.monsters {
+            m.objects.discard_peer_messages();
+            m.objects.retire_published(None)?;
+            m.sync.targets.clear();
+            m.sync.armor.clear();
+            m.sync.reflected.clear();
+        }
+        self.hits.clear();
+        self.summons.created.clear();
+        self.summons.last_creations.clear();
+        self.summons.last_messages.clear();
+        self.summons.removed.clear();
         Ok(())
     }
 
@@ -899,6 +966,14 @@ impl Battle {
             other => other,
         };
         if let ObjectMessage::Destroy(id) = message
+            && sender != self.roster.local
+            && self.roster.members.iter().position(|a| *a == Some(sender))
+                .is_some_and(|seat| id[0] == passive_network(seat as u8))
+            && self.monsters.iter_mut().any(|m| m.objects.remove_inactive(id))
+        {
+            return Ok(true);
+        }
+        if let ObjectMessage::Destroy(id) = message
             && self
                 .summons
                 .impacts
@@ -959,6 +1034,25 @@ impl Battle {
             && let [_,uid]=p.arguments[..] && let Ok(uid)=u16::try_from(uid)
             && self.monsters.iter().any(|m|m.identity()==message.identity() && m.info.monster_index==71)
             && (self.has_object([100,uid]) || self.summons.retired.contains(&[100,uid])) {return Ok(false)}
+        if let ObjectMessage::State(p) = &message && p.state==20
+            && self.monsters.iter().any(|m|m.identity()==message.identity() && m.info.monster_index==252) {
+            return Ok(sender!=self.roster.local && self.copy_rukuku(sender,p));
+        }
+        if let ObjectMessage::State(p)=&message && p.state==19
+            && let Some(i)=self.monsters.iter().position(|m|m.identity()==message.identity() && m.twilight()) {
+            return Ok(self.receive_timed_fire(sender,i,&p.arguments));
+        }
+        if let ObjectMessage::State(p) = &message
+            && p.state == 8 && p.arguments.first() == Some(&5)
+            && let Some(caster) = self.monsters.iter().find(|m|m.identity()==message.identity() && m.white.is_some())
+            && !self.monsters.iter().any(|m| {
+                let [a,b]=m.identity();
+                m.active() && !m.acknowledged && m.hp>0 && m.team()==caster.team()
+                    && p.arguments==[5, i32::from(a), i32::from(b)]
+            })
+        {
+            return Ok(false);
+        }
         let Some(m) = self.monsters.iter_mut().find(|m| {
             m.identity() == message.identity()
                 && m.master() == Some(sender)
@@ -980,10 +1074,18 @@ impl Battle {
             };
         }
         if let ObjectMessage::State(p) = &message
-            && p.state == 17 && (m.data.attack_motion.can_bite() || m.info.monster_index == 17)
-            && !matches!(p.arguments.as_slice(), [0x111,id] if u16::try_from(*id).is_ok_and(|id| self.roster.members.contains(&Some(id))))
+            && p.state == 17
+            && (m.tree.is_some() || m.jungle_lugaru() || m.data.attack_motion.can_bite() || m.info.monster_index == 17)
         {
-            return Ok(false);
+            // 树精的第三项指定直抓或投掷，其他抓咬只带受体双标识。
+            let actor = match p.arguments.as_slice() {
+                [0x111, actor, 1 | 2] if m.tree.is_some() => *actor,
+                [0x111, actor] if m.tree.is_none() => *actor,
+                _ => return Ok(false),
+            };
+            if !self.roster.members.iter().flatten().any(|&a| i32::from(a) == actor) {
+                return Ok(false);
+            }
         }
         let division=m.info.monster_index==71 && matches!(&message,ObjectMessage::State(p) if p.state==18);
         let accepted = m.receive(map, message)?;
@@ -1077,7 +1179,11 @@ mod tests {
     use super::*;
     use dnf_protocol::dungeon::{MapCreateInfo, StartMap};
     mod champion_combat;
+    mod jungle_lugaru;
+    mod temple_catapult;
+    mod temple_spirits;
     mod pvp_field;
+    mod device_death;
     mod come_in;
     mod screaming_cave;
     mod epidemic_rasa;
@@ -1102,6 +1208,9 @@ mod tests {
     mod floating_castle;
     mod night_vision;
     mod young_spider;
+    mod rebirth_zealot;
+    mod temple_starfish;
+    mod jungle_hunter;
     mod revival_actors;
     mod noirpera;
     mod noirpera_vapor_peer;
@@ -1113,6 +1222,10 @@ mod tests {
     mod golem;
     mod sky_dragon;
     mod palace;
+    mod temple;
+    mod jungle;
+    mod jungle_plants;
+    mod bloodhell;
     mod asura_runtime;
     mod reflect_guard;
     mod wave_area;
@@ -1145,6 +1258,12 @@ mod tests {
                     assert!(m.try_bite(map, &mut local, now)?, "MOB {id}");
                 }
                 host.update(&mut local, map, now, &[&remote])?;
+                if matches!(id,250|50000) {
+                    let hold=host.monster_hold([0x111,11]);
+                    if local.runtime.update_body_hold(hold,map,hold.is_some(),false,None) {
+                        local.apply_notifications(None)?;
+                    }
+                }
                 peer.update(&mut remote, map, now, &[&local])?;
                 let mut out = Vec::new();
                 host.collect_peer([0x111, 11], [0; 2], now, &mut out)?;
@@ -1831,6 +1950,9 @@ mod tests {
         }
         assert_eq!(battle.monsters[1].native.barrier, 5);
         assert!(battle.monsters[6].native.berserk);
+        battle.resolve_act_summons(&pvf,&room.collision,&mut player,13000)?;
+        let end=13000+battle.monster_circles()[0].layers[0].1.clip.duration_ms();
+        battle.resolve_act_summons(&pvf,&room.collision,&mut player,end)?;
         assert_eq!(battle.monsters.last().unwrap().info.monster_index, 602);
         // 本档 272 的 Fire.ani 只有九帧，不能伪造第十一帧。单独检验其 PTL 的真实落地消费者。
         let fire = &battle.monsters[4].data.skills[0];
@@ -2103,6 +2225,10 @@ mod tests {
         m.native.sacrifice = true;
         battle.resolve_zealots(&pvf, &room.collision, &mut player, 15000)?;
         assert_eq!(battle.monsters[6].hp, 0);
+        assert_eq!(battle.monsters[6].state_packet().arguments, [5]);
+        assert_eq!(battle.monsters.len(), before);
+        battle.monsters[6].advance_death(15250,&mut Vec::new());
+        battle.resolve_zealots(&pvf, &room.collision, &mut player, 15250)?;
         assert!((2..=3).contains(&(battle.monsters.len() - before)));
         assert!(
             battle.monsters[before..]
@@ -5947,14 +6073,16 @@ mod tests {
         let map = &room.collision;
         let target = [600, 280, 0];
         let mut draws = [80, 0, 0, 0].into_iter();
-        assert_eq!(m.native_destination(map, target, 0, || draws.next().unwrap()), Walk::Direction([0; 2]));
-        assert!(m.pending_walk(301).is_none());
-        for now in 0..=300 {
-            assert_eq!(m.native_destination(map, target, now, || panic!()), Walk::Direction([0; 2]));
+        m.change_native_ai_mode(4, 334)?;
+        assert_eq!(m.native_mode_walk(map, Some(target), 334, || draws.next().unwrap())?, Walk::Direction([0; 2]));
+        assert!(m.pending_walk(635).is_none());
+        for now in 334..=634 {
+            assert_eq!(m.native_mode_walk(map, Some(target), now, || panic!())?, Walk::Direction([0; 2]));
         }
-        assert_eq!(m.native_destination(map, target, 301, || 0), Walk::Direction([1, 1]));
-        assert!(m.pending_walk(702).is_none());
-        assert_eq!(m.native_destination(map, origin, 701, || panic!()), Walk::Direction([1, 1]));
+        m.advance_pursuit_mode(true, 668, 1, || 0)?;
+        assert_eq!(m.native_mode_walk(map, Some(target), 668, || 0)?, Walk::Direction([1, 1]));
+        assert!(m.pending_walk(1069).is_none());
+        assert_eq!(m.native_mode_walk(map, Some(origin), 1068, || panic!())?, Walk::Direction([1, 1]));
         Ok(())
     }
 

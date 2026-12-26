@@ -180,6 +180,8 @@ impl Monster {
         let hp_regeneration = self.equipment_value(
             14, self.guard_regeneration().unwrap_or_else(||self.selected_regeneration.unwrap_or(self.data.hp_regeneration)),
         );
+        // 5E39F0 的两项 0.15 先经 C5C294 截断为零，+208 另加 32。
+        let hp_regeneration = hp_regeneration.wrapping_add(if self.native.battle_aura {32} else {0});
         if hp_regeneration == 0
             && mp_regeneration == 0
             && self.sync.delayed.is_empty()
@@ -204,7 +206,7 @@ impl Monster {
             if row.hp {
                 self.hp = self.requested_hp(self.hp.saturating_add(change).clamp(0, maximum), now)?;
                 if self.hp == 0 {
-                    self.killer = owner;
+                    self.record_lethal_hit(owner);
                     self.switch(State::Down, now)?;
                     break;
                 }

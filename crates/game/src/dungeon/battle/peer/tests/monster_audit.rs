@@ -29,12 +29,14 @@ fn simulate(
         || battle.apcs[0].player.runtime.position(),
         Monster::position,
     );
+    battle.summons.emitted.clear();
     let mut states = BTreeSet::new();
     let mut objects = BTreeMap::new();
     let mut last_actions = BTreeMap::new();
     let mut summoned = BTreeMap::new();
     let mut circles = BTreeSet::new();
     let mut moved = BTreeSet::new();
+    let mut throw_slots = BTreeSet::new();
     let mut graphics = 0;
     let mut boxes = false;
     let mut displacement = [0; 3];
@@ -44,6 +46,10 @@ fn simulate(
     if let Some((slot, right)) = forced {
         let m = &mut battle.monsters[0];
         start=awaken_knight(m)?;
+        // 823D20 的念气罩在出生后第一次间隔内会被取消。指定槽回放等到允许发动的首帧。
+        if let Some(params) = &m.data.leader && m.data.skills[slot].index == 5 {
+            start = params.guard_interval;
+        }
         // 单槽回放从闭眼冷却期间开始，避免到期的状态 20 在下一帧中断被测动作。
         if native_rtti::evil_eye(m.info.monster_index) {
             m.native.eye_cycle = Some(start);
@@ -53,7 +59,7 @@ fn simulate(
         m.switch(State::Attack(slot), start)?;
     }
     let palace = std::env::var_os("PALACE_PROBES").is_some();
-    let bounded = palace || std::env::var_os("UNDERFOOT_PROBES").is_some();
+    let bounded = palace || std::env::var_os("UNDERFOOT_PROBES").is_some() || std::env::var_os("BLOODHELL_PROBES").is_some();
     if bounded {player.runtime.damage.clock=||0;}
     player.runtime.damage.random.borrow_mut().seed = probe.map_or(123, |p| p.0);
     player.runtime.hit_enabled = false;
@@ -153,6 +159,10 @@ fn simulate(
             {
                 let skill = &m.data.skills[i];
                 states.insert(skill.index as i32);
+                // 靠墙时对象可能在首次推进就被回收。单独记录投掷槽的消费，不能将其算成已经观察到位移。
+                for (t, &used) in skill.throws.iter().zip(&m.thrown) {
+                    if used { throw_slots.insert(t.object.definition.index); }
+                }
                 if let Some(f) = m.animation.frame {
                     boxes |= skill.attack_at(m.attack_body(), f).is_some()
                         && !m.animation.clip.frames[f].attack_boxes.is_empty();
@@ -207,7 +217,7 @@ fn simulate(
     }
     Ok(
         json!({"exited":exit.is_some(),"states":states,"delta":displacement,"ms":exit.unwrap_or(elapsed),"observed_ms":elapsed,"attack_boxes":boxes,
-        "objects":objects.into_values().collect::<Vec<_>>(),"last_actions":last_actions.into_values().collect::<Vec<_>>(),"moving":moved,"graphics":graphics,"summoned":summoned.into_values().collect::<Vec<_>>(),"circles":circles.len()}),
+        "objects":objects.into_values().collect::<Vec<_>>(),"last_actions":last_actions.into_values().collect::<Vec<_>>(),"throw_slots":throw_slots,"emitted":battle.summons.emitted,"moving":moved,"graphics":graphics,"summoned":summoned.into_values().collect::<Vec<_>>(),"circles":circles.len()}),
     )
 }
 
@@ -274,8 +284,9 @@ pub(super) fn inspect(
     let mut probes = Vec::new();
     // 旧式 MOB 的发动率和前后外框分别判定。保留第一轮结果，另测不同距离和种子。
     let expanded=std::env::var_os("UNDERFOOT_PROBES").is_some() && !battle.monsters.is_empty();
-    // 宫殿按原槽统计，满血的固定距离只走真实 update，已观察到的槽无需重试。
-    let palace = std::env::var_os("PALACE_PROBES").is_some();
+    // 领主按原槽统计，满血的固定距离只走真实 update，已观察到的槽无需重试。
+    let palace = std::env::var_os("PALACE_PROBES").is_some()
+        || (std::env::var_os("BLOODHELL_PROBES").is_some() && case[3] == 1043);
     let mut missing: BTreeSet<_> = slots.iter()
         .filter(|s| s["enabled"] == true)
         .filter_map(|s| s["slot"].as_u64()).collect();

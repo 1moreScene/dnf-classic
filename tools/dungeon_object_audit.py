@@ -28,7 +28,8 @@ REVIEW = {
     "战场": {"CN2StoryBox", "CNGrenselosBunker"},
     "深渊": {"CNSealedGateOfHellDungeon"},
     "受击计次": {"CNSeaGrass", "CNDarkFlowerDummy"},
-    "缺直接受击框": {"CNVehemosDigestiveObject"},
+    "沼泽与受体计时": {"CNVehemosSwamp"},
+    "循环攻击": {"CNVehemosDigestiveObject"},
     "受击触发": {
         "CNChandelierSwitch", "CNChandelier", "CNChandelierWithSwitch",
         "CNChandelierWithAction", "CNMineTrap", "CNEntangleVineTrigger",

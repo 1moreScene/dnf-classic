@@ -336,6 +336,23 @@ mod tests {
         }
     }
 
+    /// 雾气裁剪后常只剩几个像素。非整块尾行与先前写入的像素重叠时仍只混色一次。
+    #[test]
+    fn clipped_translucent_rows() {
+        let source: Vec<_> = (0..=96u8)
+            .map(|i| [i, 255 - i, i.wrapping_mul(53), i.wrapping_mul(79)])
+            .collect();
+        for n in 0..=96 {
+            for opacity in [0, 1, 128, 254, 255] {
+                let mut actual: Vec<_> = (0..n + 2).map(|i| i as u32 * 0x10509).collect();
+                let mut expected = actual.clone();
+                super::scalar::<false>(&mut expected[1..1 + n], &source[1..1 + n], opacity);
+                super::alpha_row(&mut actual[1..1 + n], &source[1..1 + n], opacity);
+                assert_eq!(actual, expected, "{n} {opacity}");
+            }
+        }
+    }
+
     /// 穷举源 Alpha 和对象 Alpha，覆盖批量块、非整块行尾、饱和及通道顺序。
     #[test]
     fn additive_rows_preserve_both_rounding_steps() {

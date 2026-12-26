@@ -113,3 +113,19 @@ impl Monster {
         Ok(false)
     }
 }
+
+/// 5113EB 初始化 +29BC。50AA07…50AAB0 仅在有归属且 +1C4 为假的来源上查此计时器。
+#[derive(Default)]
+pub(super) struct ObjectCounter {
+    last: i32,
+}
+
+impl ObjectCounter {
+    /// 外部传入从创建起算的时间。比较为严格大于，未通过时不重新计时。
+    pub(super) fn trigger(&mut self, elapsed:i32, chance:u32, cooldown:i32, draw:u32)->bool {
+        if draw%100>=chance || elapsed.wrapping_sub(self.last)<=cooldown {return false;}
+        self.last=elapsed;
+        true
+    }
+}
+

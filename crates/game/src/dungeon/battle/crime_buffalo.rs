@@ -144,6 +144,7 @@ impl Monster {
         self.dragon_hidden() || self.lord_copy() || self.resurrection_protected
             || self.vilmark_protected()
             || self.victim_protected
+            || self.nen_guard
             || (self.data.escape_time.is_some() && self.state == State::Custom(0))
     }
     /// 7DF861 记录 +3140，受击后到下次行动前即使生命恢复也须假死。

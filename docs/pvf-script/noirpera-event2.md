@@ -6,7 +6,7 @@
 
 本机来源配置的参考服为 `references/Citris60-Server`。同版原源码包 `Citris60-Server-src-20261206.zip` 有227个文件，其中164份C#源码、211份可按UTF-8或CP949解码的代码及配置文本，没有EXE或DLL程序集。整个包的文件清单与逐文件摘要已保存；没有构建、运行服务端，也没有读取账号、数据库或存档。
 
-211份文本全文中，6个文件引用第一类事件怪物；未检出第二类事件标签、61459或「200万大奖」。包内 `VillageSiegeAndEvents.cs:711..724` 只将活动36映射到EventMonsters。`DungeonRoomsHandler.cs:9..86` 在首次有效过门时检查该开关，并且只取 `[event monster]`。其房间计划和追加字段不能证明 `[event monster2]` 也由36启用。csproj声明net10.0-windows及发布EXE的构建选项，也不能代替未随包提供的实际程序集。
+211份文本中有6个文件引用第一类事件怪物，未检出第二类事件标签、61459或「200万大奖」。包内 `VillageSiegeAndEvents.cs:711..724` 只将活动36映射到EventMonsters。`DungeonEntryHandler.cs:790` 从首房即调用 `prepareObjectDrops`，经 `DungeonRoomsHandler.cs:495 → 9..86` 检查该开关，只取 `[event monster]`。详见[首房调用链](bloodhell-events.md)。其房间计划和追加字段不能证明 `[event monster2]` 也由36启用。csproj声明net10.0-windows及发布EXE的构建选项，也不能代替未随包提供的实际程序集。
 
 该负检索只限定上述包及指定文本后缀，不证明另一个服务端发行包、旧活动数据或官方服务器不存在第二类实现。当前没有可复核的第二类开启条件、首次分配时点、房间抽取及掉落配置调用者，61459自动生成仍未接入；没有新增开关、运营编号或强制刷怪条件。
 

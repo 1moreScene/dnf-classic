@@ -40,11 +40,11 @@ impl Monster {
     }
     /// 每次都从原主体框与仍穿戴的装备框重建，避免累计缩放或从重复的框值推测来源。
     pub(super) fn refresh_instance_clip(&mut self) {
-        let scale = self.knight_scale();
+        let scale = self.instance_scale();
         let motion=self.attack_body();
         let (tag,index)=&motion.declaration;
         let temporary=self.temporary_equipment.layers_at(tag,*index).collect::<Vec<_>>();
-        if self.knight.is_none() && self.removed_equipment.is_empty() && temporary.is_empty()
+        if self.knight.is_none() && scale == 1. && self.removed_equipment.is_empty() && temporary.is_empty()
             && self.equipment_motion.is_none() {
             self.equipment_motion=None;
             return;

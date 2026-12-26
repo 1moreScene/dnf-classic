@@ -69,6 +69,10 @@ impl CollisionHitHistories {
     }
     /// 原递归转交依赖有效归属图；Rust 对生命周期错误显式诊断，防止悬空对象或循环调用。
     fn resolved_owner(&self, mut id: u32) -> Result<u32> {
+        // 普通独立物件由自身持有历史，命中查询不必为每个候选碰撞对分配树节点。
+        if self.objects.get(&id).is_some_and(|entry| entry.owner == id) {
+            return Ok(id);
+        }
         let mut visited = BTreeSet::new();
         loop {
             ensure!(visited.insert(id), "cyclic collision hit ownership");

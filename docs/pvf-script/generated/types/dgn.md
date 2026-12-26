@@ -48,7 +48,7 @@
 | [boss map specification] | 44 | 13 | dungeon/village/grim_low/grim01.dgn:80 | 词法识别；语义待验证 |
 | [boss map] | 117 | 75 | dungeon/act1/lorien.dgn:48 | 词法识别；语义待验证 |
 | [boss room entrance condition] | 3 | 3 | dungeon/act4/shadowmaze.dgn:211 | 词法识别；语义待验证 |
-| [champion] | 75 | 75 | dungeon/act1/lorien.dgn:18 | 词法识别；语义待验证 |
+| [champion] | 75 | 75 | dungeon/act1/lorien.dgn:18 | 8AB91E 读取普通、冒险、勇士、王者四列。参考服 ApplyDungeonChampions 依次乘 100%、150%、250%、500% 取整，乘百再除以首组迷宫面积取整。0 至 99 抽值小于该阈值时，将一个合格普通实例提升为精英。见 bloodhell-events.md。 |
 | [clear condition] | 2 | 2 | dungeon/village/gbl/gbl_branchofarad.dgn:136 | 词法识别；语义待验证 |
 | [clear map] | 1 | 1 | dungeon/village/moonlightpub/aganzo.dgn:42 | 词法识别；语义待验证 |
 | [coin limit] | 14 | 14 | dungeon/warroom/grenselos20-30.dgn:12 | 本次地下城全队成功使用复活币的上限。负数或缺省不限，重名取最后值。 |

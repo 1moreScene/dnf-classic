@@ -530,7 +530,7 @@ impl Drop for Transaction<'_> {
         if !self.done
             && let Err(error) = self.undo()
         {
-            eprintln!("角色事务回滚失败 {error:#}");
+            server_error!("角色事务回滚失败 {error:#}");
         }
     }
 }

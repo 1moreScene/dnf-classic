@@ -216,7 +216,7 @@ impl Battle {
         p: &StationaryObjectPacket<0>,
         now: i32,
     ) -> Result<Option<bool>> {
-        if p.index != 48021 {
+        if p.index != 48021 || !self.monsters.iter().any(|m| Some(m.identity()) == p.owner && m.data.flower.is_some()) {
             return Ok(None);
         }
         let Some(seat) = self.roster.members.iter().position(|v| *v == Some(sender)) else {

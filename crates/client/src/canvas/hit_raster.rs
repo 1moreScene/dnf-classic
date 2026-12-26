@@ -54,6 +54,12 @@ impl Sprite {
 
 enum Pixels {
     Add(Vec<u32>),
+    // 旋转后每一行只保留从首个可见像素到最后一个可见像素的闭区间。
+    // starts 对应行首在紧凑数组中的下标。局部坐标与取样窗口仍使用完整矩形。
+    Spans {
+        starts: Vec<usize>,
+        pixels: Vec<[u8; 4]>,
+    },
     Alpha {
         normal: Vec<[u8; 4]>,
         reversed: Vec<[u8; 4]>,
@@ -271,10 +277,23 @@ impl HitRaster {
                 .enumerate()
                 .for_each(|(index, (pixels, spans))| sample_band(index, pixels, spans));
         }
+        let covered = rows.iter().map(|(a, b)| b - a).sum::<usize>();
         let pixels = if style.effect == 2 {
             let mut data = vec![0; count];
             blend::add_alpha_row(&mut data, &samples, 255);
             Pixels::Add(data)
+        } else if style.rotation != 0.
+            && style.rgba[3] < 255
+            && covered + height * (size_of::<usize>() / size_of::<[u8; 4]>()) < count
+        {
+            // 描边共用的白色原图仍保留完整矩形。普通半透明旋转图的空角不占用跨帧缓存。
+            let mut starts = Vec::with_capacity(height);
+            let mut pixels = Vec::with_capacity(covered);
+            for (line, &(a, b)) in samples.chunks_exact(width).zip(&rows) {
+                starts.push(pixels.len());
+                pixels.extend_from_slice(&line[a..b]);
+            }
+            Pixels::Spans { starts, pixels }
         } else {
             Pixels::Alpha {
                 normal: samples,
@@ -284,9 +303,20 @@ impl HitRaster {
         Self {
             offset: [x, y],
             width,
-            covered: rows.iter().map(|(a, b)| b - a).sum(),
+            covered,
             rows,
             pixels,
+        }
+    }
+
+    /// 按实际保存的像素和紧凑行索引计算缓存占用，裁剪验证仍用原始窗口。
+    pub(super) fn sample_cost(&self) -> usize {
+        match &self.pixels {
+            Pixels::Spans { starts, pixels } => {
+                pixels.len() + std::mem::size_of_val(starts.as_slice()) / size_of::<[u8; 4]>()
+            }
+            Pixels::Alpha { normal, reversed } => normal.len() + reversed.len(),
+            Pixels::Add(data) => data.len(),
         }
     }
 
@@ -294,7 +324,7 @@ impl HitRaster {
     pub(super) fn alpha_rows(&self) -> Option<(&[[u8; 4]], usize)> {
         match &self.pixels {
             Pixels::Alpha { normal, .. } => Some((normal, self.width)),
-            Pixels::Add(_) => None,
+            Pixels::Add(_) | Pixels::Spans { .. } => None,
         }
     }
 
@@ -388,6 +418,12 @@ impl HitRaster {
                     let data = if mirror { reversed } else { normal };
                     blend::alpha_row(out, &data[src + a..src + z], 255);
                 }
+                Pixels::Spans { starts, pixels } => {
+                    // transformed 已在取样时处理朝向，只有 prepare 的命中图会在回放时镜像。
+                    debug_assert!(!mirror);
+                    let i = starts[row] + (a - self.rows[row].0);
+                    blend::alpha_row(out, &pixels[i..i + (z - a)], 255);
+                }
             }
         }
     }
@@ -430,7 +466,12 @@ pub(super) fn draw_hits(canvas: &mut Canvas, hits: &mut Vec<HitBlit<'_>>, rows: 
     };
     let screen = canvas.pixels.len();
     let pixels = &mut canvas.pixels[first * stride..end * stride];
-    if work > screen && end - first > rows {
+    // 变化区常常只有一块高。大量图像叠在同一块时，按实际工作量细分行，
+    // 每条扫描线仍由一个任务按原始指令顺序完成全部 Alpha 混合。
+    let height = end - first;
+    if work > screen && height > 1 {
+        let tasks = work.div_ceil(screen).min(rayon::current_num_threads());
+        let rows = rows.min(height.div_ceil(tasks));
         pixels
             .par_chunks_mut(rows * stride)
             .enumerate()

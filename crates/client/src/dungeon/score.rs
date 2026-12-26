@@ -51,6 +51,17 @@ impl DungeonScene {
         assets: &mut Assets,
         now: i32,
     ) -> Result<()> {
+        self.draw_score_panel(scene, assets, now)?;
+        self.combat.draw_gate_countdown(scene, assets, now)
+    }
+
+    /// 54EFD4 至 54EFF7 的连击、评分在 54EFFE 的过门数字之前绘制。
+    fn draw_score_panel(
+        &self,
+        scene: &mut Scene,
+        assets: &mut Assets,
+        now: i32,
+    ) -> Result<()> {
         let score = &self.combat.battle.score;
         if let Some((count, age)) = score.display(now) {
             draw_combo(scene, assets, count, age)?;

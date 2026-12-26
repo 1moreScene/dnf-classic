@@ -204,7 +204,7 @@ impl Session {
             }
             Ok(None) => Ok(ClaimResult::Full),
             Err(error) => {
-                eprintln!("物品自助领取失败：{error:#}");
+                server_error!("物品自助领取失败：{error:#}");
                 Ok(ClaimResult::Rejected)
             }
         }

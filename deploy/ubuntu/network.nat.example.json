@@ -1,0 +1,12 @@
+{
+  "listen": "0.0.0.0:18002",
+  "public_ip": "203.0.113.10",
+  "public_port": 28002,
+  "channels": [
+    { "id": 1,  "relay": 18003, "nat": [18008, 18009], "public_relay": 28003, "public_nat": [28008, 28009] },
+    { "id": 10, "relay": 18004, "nat": [18010, 18011], "public_relay": 28004, "public_nat": [28010, 28011] },
+    { "id": 51, "relay": 18005, "nat": [18012, 18013], "public_relay": 28005, "public_nat": [28012, 28013] },
+    { "id": 52, "relay": 18006, "nat": [18014, 18015], "public_relay": 28006, "public_nat": [28014, 28015] },
+    { "id": 53, "relay": 18007, "nat": [18016, 18017], "public_relay": 28007, "public_nat": [28016, 28017] }
+  ]
+}

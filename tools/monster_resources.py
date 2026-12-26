@@ -51,6 +51,45 @@ def build_attack_objects(refresh_manifest=False):
     collect_maps(load_sources()["client"], root, images, scripts, "monster-attacks", refresh_manifest)
 
 
+def build_zealot_resources(refresh_manifest=False):
+    """5E3BF0、5E5CC0 和 82C430/82C5C0 的原生光环及临时装备。"""
+    root = ROOT / "dnf-client"
+    pvf = Archive.open(root / "Script.pvf")
+    images, scripts = set(), {}
+    paths = {"common/etc/animation/aura/battleauraminion" + suffix + ".ani" for suffix in ("", "s", "e")}
+    paths.update("monster/soceress/animation_keraha/chillingaura" + suffix + ".ani" for suffix in ("", "damage"))
+    for name in ("magedarkglow", "magelightglow"):
+        base = "equipment/monster/spirit/"
+        path = base + name + ".equ"
+        raw = pvf.read(path)
+        scripts[path] = sha(raw)
+        paths.update(base + p.lower() for p in re.findall(r"`([^`]+\.ani)`", raw.decode("cp949"), re.I))
+    for path in sorted(paths):
+        raw = pvf.read(path)
+        scripts[path] = sha(raw)
+        animation_resources(raw, images)
+    # 主人动画用的 AuraMaster.img 已在 appendage-resources 内。
+    collect_maps(load_sources()["client"], root, images, scripts, "zealot", refresh_manifest)
+
+
+def build_jungle_resources(refresh_manifest=False):
+    """81BA50 创建两份公共抓取动画，树针、种子及爆炸使用各自 OBJ 的主体。"""
+    root = ROOT / "dnf-client"
+    pvf = Archive.open(root / "Script.pvf")
+    images, scripts = set(), {}
+    for folder, names in (
+        ("monster/dendroid/commonani", ("grab", "grabattack")),
+        ("passiveobject/monster/dendroid/animation",
+         ("dendroidneedle", "rodingloneedle", "blindseed", "blastingseed", "seedboomeffect")),
+    ):
+        for name in names:
+            path = f"{folder}/{name}.ani"
+            raw = pvf.read(path)
+            scripts[path] = sha(raw)
+            animation_resources(raw, images)
+    collect_maps(load_sources()["client"], root, images, scripts, "jungle", refresh_manifest)
+
+
 def build_height_resources(refresh_manifest=False):
     """4CBDCB、80D140 等的特殊身高模板只需要待机主体的第一帧，编号证据见战斗高度模块。"""
     root = ROOT / "dnf-client"
@@ -211,6 +250,8 @@ def build_monsters(catalog, refresh_manifest=False):
     collect_city_hall()
     build_monster_hud(refresh_manifest)
     build_attack_objects(refresh_manifest)
+    build_zealot_resources(refresh_manifest)
+    build_jungle_resources(refresh_manifest)
     build_finale(refresh_manifest)
     root = ROOT / "dnf-client"
     archive = Archive.open(root / "Script.pvf")

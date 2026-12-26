@@ -60,10 +60,17 @@ impl Rules {
             // 904037 → 5132D6：MOB 受击声音独立于攻击方 ATK 的 hit wav。
             // 7FDABB、803173 在 MOB 初始化之后覆盖 +1F7C，仍由 7A6E20 消费。
             damage_sound: match info.monster_index {
+                500..=502 => Some("R_DENDROID_DMG".into()), // 81B0F1
+                id if get_up::hunter(id)=>Some("HUNTER_DMG".into()), // 81D328
+                // 82AD21、82AFF1 读取 +1F7C，光精灵的受击和死亡标签在原构造中交叉。
+                id if lower_spirit::Class::select(id)==Some(lower_spirit::Class::Stalker)=>Some("DARKSOUL_DMG".into()),
+                id if lower_spirit::Class::select(id)==Some(lower_spirit::Class::Wisp)=>Some("LIGHTSOUL_DIE".into()),
+                1038 | 1040..=1042 => Some("BELIEVER_DMG".into()),
                 50|51 => Some("FLYDRAGON_DMG".into()),
                 70..=72 | 50007 => Some("DRAGONMAN_DMG".into()),
                 80..=84 => Some("AMOR_HIT".into()),
                 3000 => Some("R_ZIEG_DMG".into()),
+                1043 => Some("R_B_RELIGION_DMG".into()),
                 _ => mob.last("[damage sound]").and_then(|row| row.values.first())
                     .filter(|sound| !sound.is_empty()).cloned(),
             },
@@ -188,6 +195,14 @@ impl Monster {
         self.enter_reaction(State::Knockback(index), args, now)
     }
 
+    /// CNSpirit 的 826A8B 调用 +158(1,FFFF680C,0,1) 走 4A7141 的八向描边，82B270 离开状态三时关闭。
+    pub fn hit_outline(&self) -> Option<[u8; 4]> {
+        (self.hp > 0 && matches!(self.state, State::Knockback(_))
+            && native_rtti::spirit(self.info.monster_index)
+            && self.reaction.arguments.get(5) == Some(&2))
+            .then(|| [0x0c, 0x68, 0xff, self.alpha()])
+    }
+
     /// 4BE410 先检查反应和霸体，再由 4C1E82 决定受击动作。只有目标控制端抽取受击序号。
     pub(super) fn react(
         &mut self,
@@ -202,7 +217,12 @@ impl Monster {
             return Ok(());
         }
         let armor = self.other_armor() || self.script_protects(character);
-        if armor && attack.ignore_super_armor == 0 {
+        let mut defense = self.monster_defense(attack, false);
+        if self.tree.is_some() {self.tree_defense(attack,!character,&mut defense);}
+        if defense.reaction_type(i16::from(armor), attack.ignore_super_armor) != 0 {
+            if defense.kind == 1 {
+                self.pause_object(attack.hit_integer, now)?;
+            }
             return Ok(());
         }
         let previous = self.damage_phase();
@@ -226,10 +246,10 @@ impl Monster {
                     _ => (self.reaction.runtime.random_value() & 1) as usize,
                 },
             };
-            // 801610、8A2657 在非霸体翼龙受击时将本次 ATK 的 [knuck back] 置 2。
+            // 801610、8A2657 的翼龙与 8269C0、826AB0 的下级精灵在非霸体受击时将本次 ATK 的 [knuck back] 置 2。
             // 只覆盖 4C2032 生成的第六项，避免改变下一只受击者的脚本资料。
             let mut args=DamageRuntime::knockback_arguments(attack, direction, index as i32, rigidity);
-            if matches!(self.info.monster_index,50|51) && !armor {
+            if !armor && (matches!(self.info.monster_index,50|51) || native_rtti::spirit(self.info.monster_index)) {
                 args.truncate(5);
                 args.push(2);
             }
@@ -250,6 +270,15 @@ impl Monster {
         }
         if self.data.reaction.damage_sound.is_some() {
             self.reaction.pending_sounds += 1;
+        }
+    }
+
+    /// 4FB830 在观察端也执行命中停顿。响应一保留原动作，响应二不触发反馈，其余等待受击轴。
+    pub(super) fn pause_remote_hit(&mut self, kind: i32, ms: i32, now: i32) -> Result<()> {
+        match kind {
+            1 => self.pause_object(ms, now),
+            2 => Ok(()),
+            _ => self.pause_reaction(ms, now),
         }
     }
 
@@ -455,6 +484,12 @@ impl Monster {
     pub(super) fn advance_body(&mut self, now: i32) -> Result<Vec<usize>> {
         let mut entered=std::mem::take(&mut self.pending_body_frames);
         entered.extend(self.advance_body_inner(now)?);
+        // 4CC195 → 4CC35A 在同一段步行中也重新取速度。先结算旧时钟，再由 ADE170 保留帧进度。
+        if self.state == State::Moving && native_rtti::goblin_goblin(self.info.monster_index)
+            && !self.animation.is_paused() && let Some(speed) = self.motion_speed(self.state)
+        {
+            entered.extend(self.animation.change_speed(speed, now)?);
+        }
         Ok(entered)
     }
 

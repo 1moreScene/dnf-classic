@@ -43,7 +43,7 @@ python -X utf8 tools/start_dnf.py --server-only --console
 - 自管 MySQL 可用 `tools/migrate_mysql.py --admin 管理配置.json --database 库名 --empty` 建库。管理员配置使用 PyMySQL 的连接参数。仅显式回环 IP 可省略 CA 文件。其他地址须提供 `ssl_ca` 或 `ca`，迁移和复查均强制启用 TLS 并验证服务器证书和主机名。迁移完成后，游戏进程单独使用只有目标库 `SELECT, INSERT, UPDATE, DELETE` 的账号。调试版还需要创建临时表的权限。
 - 游戏配置字段为 `host`、`port`、`database`、`user`、`password` 和可选 `ca`。`port` 为数字。可用 `--database 绝对路径.json` 显式指定。Windows 安装版默认从服务端 EXE 同级 `runtime/mysql/server.json` 读取，macOS 安装版从 `$HOME/Library/Application Support/dnf-classic/runtime/mysql/server.json` 读取。
 - 同机优先使用回环 IP。跨主机使用内网地址，配置 `ca` 指向可信的 MySQL CA 文件，服务器证书须匹配 `host`。不要在公网开放 MySQL 端口。实际服务器按需单独设置实例管理、数据库备份、并发配额和防火墙。
-- 非回环游戏监听须提供 `DNF_TLS_CERT` 和 `DNF_TLS_KEY`，分别为 DER 证书和匹配的 PKCS#8 DER 私钥。客户端设置 `DNF_TLS_CA` 指向可信证书。数据库 CA 与游戏频道证书分别配置。公网链路、慢连接、故障恢复和多机负载仍需在部署环境验证。
+- 非回环游戏监听须提供 `DNF_TLS_CERT` 和 `DNF_TLS_KEY`，分别为 DER 证书和匹配的 PKCS#8 DER 私钥。服主将游戏频道的连接配置 `connection.json` 随客户端打包。数据库 CA 与游戏频道证书分别配置。公网链路、慢连接、故障恢复和多机负载仍需在部署环境验证。
 - 每个服务端进程维护本地在线角色和队伍状态。只让一个游戏服务端进程负责这份角色库。离线改库后重新选角，直接在运行中修改 MySQL 不会自动推送到已选角色。
 
 ## 回归与复测

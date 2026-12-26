@@ -437,7 +437,7 @@ impl Session {
                             out.extend(changes)
                         }
                         Ok(_) => {}
-                        Err(e) => eprintln!("商城货号 {} 结算失败 {e:#}", s.goods),
+                        Err(e) => server_error!("商城货号 {} 结算失败 {e:#}", s.goods),
                     }
                 }
             }

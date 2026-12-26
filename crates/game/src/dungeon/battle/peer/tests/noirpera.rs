@@ -5,7 +5,7 @@ mod vapor;
 mod ghoul_goliath;
 mod targeting;
 mod ador;
-mod ador_decoy;
+pub(super) mod ador_decoy;
 mod resident_feedback;
 mod event_monsters;
 mod naias;

@@ -6,8 +6,9 @@ mod dungeon_devices;
 mod spiner;
 mod seal;
 mod contact_devices;
+pub(crate) mod plants;
 mod field;
-pub use field::{FieldContact, field_object};
+pub use field::{FieldContact, field_object, movement_field};
 pub use devices::gate_keeper;
 pub(crate) use contact_devices::ChandelierSwitches;
 
@@ -132,6 +133,7 @@ pub fn breakable(index: u32) -> Option<Breakable> {
 
 pub(super) struct Definition {
     kind: Breakable,
+    plants: Option<Box<plants::Resources>>,
     motions: Vec<Option<AttachedClip>>,
     pub(super) removal: Vec<AttachedClip>,
     particles: [Option<String>; 3],
@@ -215,6 +217,7 @@ impl Definition {
         };
         Ok(Some(Self {
             kind,
+            plants: plants::Resources::load(a, path, d, kind)?,
             // 6308F8 直接从 PVF 根目录加载，独立于销毁粒子。
             movement: if kind == Breakable::Spiner {
                 Some(load_motion(a, "passiveobject/mapobject/trap/particle/spinermovepath.ptl")?)
@@ -272,6 +275,7 @@ pub(super) struct Stage {
     pub(super) last: Option<AttachedAnimation>,
     pub(super) heart: Option<AttachedAnimation>,
     pub(super) looping: bool,
+    pub(super) plant_attack: bool,
     pub(super) fairy_hint: Option<i32>,
     field: field::FieldState,
 }
@@ -631,6 +635,7 @@ impl PassiveObject {
 
     /// 629930 以副本等级在两个端点之间插值，耐久写回和收包校验共用上限。
     pub(super) fn max_durability(&self) -> Option<i32> {
+        if let Some(max) = self.nen_guard_durability() { return Some(max); }
         if self.definition.index==267 {return self.cage_max();}
         if let Some(max)=self.generator_durability().or_else(||self.vapor_max_durability()).or_else(||self.overgrowth_max_durability()).or_else(||self.darksteel_max_durability()) {return Some(max);}
         if self.kind() == Some(Breakable::SealedGateOfHellDungeon) {

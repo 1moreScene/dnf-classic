@@ -192,6 +192,7 @@ impl Battle {
         self.hell_waves.waiting.get_mut(&wave).context("missing hell wave")?.0.remove(i);
         self.target_registry.register(crate::action::Key::Monster(actor.identity()));
         self.register_darksteel_monster(&mut actor);
+        lower_spirit::notify(&mut self.monsters,actor.info.monster_index,true);
         self.monsters.push(actor);
         self.installed_hell_member();
         Ok(true)

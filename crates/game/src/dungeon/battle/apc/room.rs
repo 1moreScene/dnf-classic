@@ -136,6 +136,8 @@ impl Apc {
         self.last_hit = None;
         self.last_stuck = -1;
         self.devices = Default::default();
+        // 550C45 迁移随行 APC 也经旧世界的 +168，旧池的足迹和 631820 受击计时失效。
+        self.field = Default::default();
         self.reaction = Default::default();
         self.speech.target = None;
         self.ai_target=None;

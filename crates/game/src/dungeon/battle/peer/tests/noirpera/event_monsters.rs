@@ -4,16 +4,35 @@ use super::*;
 /// 在真实常驻行旁追加一条事件行，核对等级、声明和普通怪物类型的共同入口。
 #[test]
 fn noirpera_event_monster_map_and_last_action() -> Result<()> {
-    let (pvf, mut room, initial, _) = placement_fixture(7102, 0, 58)?;
+    replay_events(1502, 7102, 58, 61728, None)
+}
+
+/// 6008 和 60025 都在普通行接收 61727，另一份模拟通知在第 102 行接收 61459 并播放最后动作。
+#[test]
+fn bloodhell_event_last_action() -> Result<()> {
+    for map in [6008, 60025] {
+        replay_events(27, map, 39, 61727, Some((102, [660, 245, 0])))?;
+    }
+    Ok(())
+}
+
+/// 复用同一套事件等级、类型、位置与最后动作验证，附加坐标只供第二类事件的有效行使用。
+fn replay_events(
+    dungeon: u16,
+    map: u16,
+    basis: u8,
+    golden: u16,
+    extra: Option<(u8, [i32; 3])>,
+) -> Result<()> {
+    let (pvf, mut room, initial, _) = placement_fixture(map, 0, basis)?;
     let maps = MapCatalog::load(&pvf)?;
-    room.monster_difficulty.dungeon_index = Some(1502);
-    let pos = initial.monsters[0].position();
+    room.monster_difficulty.dungeon_index = Some(dungeon);
     for (id, level, kind, allowed) in [
-        (61001, 58, 0, false),
-        (61728, 57, 0, false),
-        (61459, 58, 1, false),
-        (61728, 58, 0, true),
-        (61459, 58, 0, true),
+        (61001, basis, 0, false),
+        (golden, basis - 1, 0, false),
+        (61459, basis, 1, false),
+        (golden, basis, 0, true),
+        (61459, basis, 0, true),
     ] {
         let MapInfo::Create(start) = &mut room.start.info else {
             unreachable!()
@@ -24,6 +43,14 @@ fn noirpera_event_monster_map_and_last_action() -> Result<()> {
         row.monster_level = level;
         row.monster_type = kind;
         row.monster_unique_id += 1;
+        let mut pos = initial.monsters[0].position();
+        if id == 61459
+            && allowed
+            && let Some((index, point)) = extra
+        {
+            row.list_index = index;
+            pos = point;
+        }
         start.monsters.push(row);
         let loaded = Battle::load(&pvf, &maps, &room, false, 0);
         if !allowed {
@@ -41,7 +68,7 @@ fn noirpera_event_monster_map_and_last_action() -> Result<()> {
         assert_eq!(m.info.monster_index, id);
         assert_eq!(m.position(), pos);
         assert!(m.is_map_monster());
-        if id == 61728 {
+        if id == golden {
             assert_eq!(m.data.attack_slot(0), Some(0));
             continue;
         }

@@ -413,7 +413,7 @@ fn underfoot_hit_feedback() -> Result<()> {
                 battle.update(&mut player, &room.collision, now + 2, &[])?;
                 assert!(player.runtime.hp.value < after, "赫拉的独立爆炸未命中");
                 assert!(battle.monsters[0].objects.instances.iter().any(|o|
-                    o.definition.index == 30320 && o.history.objects.contains(&0x111)));
+                    o.definition.index == 30320 && o.history.objects.contains(&((0x111 << 16) | 11))));
             }
         }
     }

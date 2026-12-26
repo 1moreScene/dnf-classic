@@ -90,8 +90,15 @@ pub(super) struct NpcWindows {
     pub(super) travel: Option<u8>,
     shop: Option<CNRDItemShopWindow>,
     pub(super) recipe: Option<(dnf_protocol::production::Production, Item)>,
-    pub(super) trade: Option<TradeQuote>,
+    trade: Option<TradeConfirmation>,
     pub(super) repair: Option<RepairQuote>,
+}
+
+/// 952090、952175 和 A757FF 保存出售入口，确认时只恢复原店铺的出售操作。
+#[derive(Clone, Debug)]
+struct TradeConfirmation {
+    quote: TradeQuote,
+    resume_sell: Option<window::WindowHandle>,
 }
 
 impl Scene {
@@ -485,7 +492,7 @@ impl GameUi {
         self.close_travel()?;
         self.close_repair()?;
         self.npc.shop = None;
-        if matches!(self.inventory.stack_number.as_ref().map(|n| &n.action), Some(StackAction::Sell(..))) {
+        if matches!(self.inventory.stack_number.as_ref().map(|n| &n.action), Some(StackAction::Sell { .. })) {
             self.cancel_stack_number();
         }
         if let Some(h) = self.manager.find(SHOP) {
@@ -1171,6 +1178,7 @@ impl GameUi {
         assets: &Assets,
         source: ItemAddress,
         shop: window::WindowHandle,
+        resume_sell: bool,
         amount: u32,
         pointer: [i32; 2],
     ) -> Result<()> {
@@ -1188,14 +1196,17 @@ impl GameUi {
             && q.item.id == source.id
         {
             self.manager.open(trade_window(trade), pointer)?;
-            self.npc.trade = Some(q);
+            self.npc.trade = Some(TradeConfirmation {
+                quote: q,
+                resume_sell: resume_sell.then_some(shop),
+            });
         }
         Ok(())
     }
 
     /// 9A7E4F..9A7F7D 的购买确认。9AA0BD、9AA0E9 按物品种类选择出售模板。
     pub(super) fn trade_message(&self, assets: &Assets) -> Result<String> {
-        let q = self.npc.trade.as_ref().context("no trade")?;
+        let q = &self.npc.trade.as_ref().context("no trade")?.quote;
         let name = |id| -> Result<String> {
             let f = assets.equipped_catalog()?.item_info(&assets.pvf, id)?;
             assets.script_text(
@@ -1256,7 +1267,8 @@ impl GameUi {
         let catalog = assets.equipped_catalog()?;
         for e in events {
             let clicked = matches!(e.kind, EventKind::Clicked);
-            if let Some(q) = &self.npc.trade {
+            if let Some(pending) = &self.npc.trade {
+                let q = &pending.quote;
                 if clicked
                     && self
                         .manager
@@ -1265,11 +1277,19 @@ impl GameUi {
                 {
                     if e.name == "trade:accept" {
                         let trade = q.trade;
+                        let resume_sell = pending.resume_sell;
                         let valid = price(catalog, &assets.pvf, &self.data.inventory, trade)
                             .ok()
                             .as_ref()
                             == Some(q);
                         self.close_repair()?;
+                        // 9AA3AD..9AA3C3 提交后即恢复类型 5，取消和拖入商店均不恢复。
+                        if valid && let Some(handle) = resume_sell
+                            && self.manager.find(SHOP) == Some(handle)
+                            && let Some(shop) = &mut self.npc.shop
+                        {
+                            shop.mode = CursorAction::Sell;
+                        }
                         return Ok((true, valid.then_some(trade)));
                     }
                     if matches!(e.name.as_str(), "trade:cancel" | "trade:close") {
@@ -1314,32 +1334,40 @@ impl GameUi {
                 }
                 _ => continue,
             };
-            shop.mode = CursorAction::Normal;
+            let resume_sell = shop.mode == CursorAction::Sell;
             match price(catalog, &assets.pvf, &self.data.inventory, trade) {
                 Ok(q) => {
+                    shop.mode = CursorAction::Normal;
+                    let Some(handle) = self.manager.find(SHOP) else {
+                        return Ok(handled);
+                    };
                     let pointer = scene.pointer.unwrap_or_default();
                     // 9520A4..952160 仅堆叠数大于一时打开模式 3，A74F07 默认全选。
                     if let Trade::Sell { space, slot, .. } = trade
                         && catalog.1.stackables.contains_key(&q.item.id)
                         && q.item.additional > 1
                     {
-                        let Some(handle) = self.manager.find(SHOP) else {
-                            return Ok(handled);
-                        };
                         let source = ItemAddress { space, slot, id: q.item.id };
                         let maximum = q.item.additional.min(u32::from(u16::MAX));
                         self.inventory.stack_number = Some(CNRDStackNumberSet {
-                            action: StackAction::Sell(source, handle),
+                            action: StackAction::Sell { source, shop: handle, resume_sell },
                             pointer,
                             maximum,
                             text: maximum.to_string(),
                         });
                     } else {
                         self.manager.open(trade_window(trade), pointer)?;
-                        self.npc.trade = Some(q);
+                        self.npc.trade = Some(TradeConfirmation {
+                            quote: q,
+                            resume_sell: resume_sell.then_some(handle),
+                        });
                     }
                 }
                 Err(_) => {
+                    // 952052..95206A 拒绝不可出售的物品时未进入确认流程，保留原出售模式。
+                    if !resume_sell {
+                        shop.mode = CursorAction::Normal;
+                    }
                     *modal = Some(Modal::Notice {
                         message: assets
                             .strings

@@ -8,6 +8,20 @@ pub struct DefenseResponse {
     pub kind: i32,
     pub damage_percent: i32,
 }
+
+impl DefenseResponse {
+    /// 4BE4D2…4BE505 只修改本击的反应类别，不改主体帧、持续覆盖和伤害比例。
+    pub(crate) fn reaction_type(self, mut damage_type: i16, ignore_super_armor: i32) -> i16 {
+        if damage_type != 2 && matches!(self.kind, 1 | 2) {
+            damage_type = 1;
+        }
+        if damage_type == 1 && ignore_super_armor != 0 {
+            return 0;
+        }
+        damage_type
+    }
+}
+
 pub trait DefenseAppendage {
     /// 原 579990 先排除空指针再读取附加效果活动位。
     fn active(&self) -> bool;

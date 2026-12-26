@@ -163,9 +163,11 @@ impl PassiveObject {
 
     /// 2A0 由控制方发送，副本只走状态消费者，不自行重复抽取。
     pub(in crate::passive_object) fn device_state(&mut self, state: u8, arguments: Vec<i32>, now: i32) -> Result<()> {
+        // +238 可以同步销毁自身（如 62CE30 的第五次受击），状态必须在这次 17h 前交付。
+        let at = self.messages.len();
         self.receive_device_state(state, &arguments, now)?;
         if let Some([network_id, object_id]) = self.peer_id {
-            self.messages.push(
+            self.messages.insert(at,
                 dnf_protocol::peer::ObjectMessage::State(SetStatePacket {
                     network_id,
                     object_id,
@@ -358,7 +360,7 @@ impl PassiveObject {
         self.attack_enabled
             && !self.dead
             && self.attack.is_some()
-            && (self.independent || self.definition.index == 1014
+            && (self.independent || self.definition.index == 1014 || self.target_controlled_field()
                 || matches!(self.definition.index, 866 | 881..=883 | 1063 | 344)
                 // 只接管 MAP 自身的命中触发器。角色或怪物创建的同类 ACT 仍走原攻击者的结算。
                 || (self.peer_id.is_some_and(|id| id[0] == dnf_protocol::peer::MAP_OBJECT_NETWORK)
@@ -386,13 +388,10 @@ impl PassiveObject {
                             | 30095
                             | 30082
                             | 30083
-                            | 48023
-                            | 48025
                             | 1048
                             | 42001
                             | 40001
                             | 30021
-                            | 40002
                             | 40003
                             | 40006
                             | 40008
@@ -434,6 +433,7 @@ impl ObjectWorld {
         now: i32,
     ) -> Result<()> {
         self.switch_chandeliers();
+        self.publish_map_plants(seat, actor, now)?;
         for o in self.instances.iter_mut().filter(|o| !o.dead) {
             o.advance_tripwire(now)?;
             o.advance_mechanism(now)?;

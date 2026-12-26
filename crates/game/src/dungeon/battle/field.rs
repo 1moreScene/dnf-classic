@@ -6,8 +6,114 @@ use crate::{
     passive_object::PassiveObject,
 };
 use dnf_pvf::equipment::ChangeStatus;
+use crate::passive_object::breakable::plants::Target as PlantTarget;
 
 impl Battle {
+    /// 与 ACT 场景共用双标识，额外保存植物使用的伪装、束缚及足迹。无植物的房间无需建立。
+    pub(super) fn plant_targets<'a>(
+        &self,
+        players: impl Iterator<Item = &'a PlayerCharacter>,
+    ) -> std::sync::Arc<[PlantTarget]> {
+        let player = |p: &PlayerCharacter| {
+            Some(PlantTarget {
+                id: p.runtime.network_identity?,
+                camouflaged: p.effects.camouflaged,
+                held: p.runtime.has_active_status(ActiveStatus::Hold),
+                foot: p.runtime.collision_footprint(),
+            })
+        };
+        players
+            .filter_map(player)
+            .chain(
+                self.apcs
+                    .iter()
+                    .filter(|a| !a.acknowledged && !a.unsummoning())
+                    .filter_map(|a| player(&a.player)),
+            )
+            .chain(self.monsters.iter().filter(|m| !m.acknowledged).map(|m| {
+                PlantTarget {
+                    id: m.identity(),
+                    camouflaged: m.camouflaged(),
+                    held: m
+                        .statuses
+                        .as_ref()
+                        .is_some_and(|s| s.has(ActiveStatus::Hold)),
+                    foot: m.footprint(),
+                }
+            }))
+            .collect()
+    }
+    /// MAP 在当前帧移动后、机关扫描前安装同一份活动对象表。
+    pub fn install_map_plant_targets<'a>(
+        &self,
+        world: &mut ObjectWorld,
+        players: impl Iterator<Item = &'a PlayerCharacter>,
+    ) {
+        if world.instances.iter().any(PassiveObject::plant_device) {
+            world.plant_targets = self.plant_targets(players);
+        }
+    }
+    /// 944CEE 用来源标识定位 MAP 或动态植物，席位和新对象身份仍按 4FA519 检查。
+    pub fn receive_plant_creation<const N: usize>(
+        &mut self,
+        sender: u16,
+        world: Option<&mut ObjectWorld>,
+        actor: &mut ObjectWorld,
+        p: &dnf_protocol::peer::StationaryObjectPacket<N>,
+        now: i32,
+    ) -> Result<Option<bool>> {
+        let Some(owner) = p.owner else {
+            return Ok(None);
+        };
+        let plant = |o: &PassiveObject| o.network_identity() == Some(owner) && o.plant_device();
+        let map = owner[0] == dnf_protocol::peer::MAP_OBJECT_NETWORK;
+        let monster = if map {
+            if !world
+                .as_ref()
+                .is_some_and(|w| w.instances.iter().any(plant))
+            {
+                return Ok(None);
+            }
+            None
+        } else {
+            let Some(i) = self
+                .monsters
+                .iter()
+                .position(|m| m.objects.instances.iter().any(plant))
+            else {
+                return Ok(None);
+            };
+            Some(i)
+        };
+        let Some(seat) = self.roster.members.iter().position(|v| *v == Some(sender)) else {
+            return Ok(Some(false));
+        };
+        if sender == self.local_actor()
+            || p.identity[0] != dnf_protocol::peer::passive_network(seat as u8)
+            || p.identity[1] == u16::MAX
+            || self.has_object(p.identity)
+            || actor
+                .instances
+                .iter()
+                .any(|o| o.peer_id == Some(p.identity))
+            || self.summons.retired.contains(&p.identity)
+        {
+            return Ok(Some(false));
+        }
+        if let Some(i) = monster {
+            if owner[0] != p.identity[0] {
+                return Ok(Some(false));
+            }
+            self.monsters[i].objects.receive_plant_child(p, None, now)
+        } else {
+            if sender != self.host_actor() {
+                return Ok(Some(false));
+            }
+            world
+                .context("missing MAP object table")?
+                .receive_plant_child(p, Some(actor), now)
+        }
+    }
     /// 61E9E0 按房间对象顺序选首个 3/8 领主，已死亡但未回收的本体仍保留身份。
     pub fn map_boss_states(&self) -> Vec<([u16; 2], bool)> {
         self.monsters.iter().filter(|m| crate::combat::is_boss(m.info.monster_type))
@@ -128,8 +234,8 @@ impl Battle {
                 continue;
             };
             let key = target.hit_key();
-            if o.definition.index == 1014 {
-                if !target.field.needle_contact(now) {
+            if let Some(timer) = o.field_timer() {
+                if !timer(&mut target.field, now) {
                     continue;
                 }
             } else if !o.history.objects.insert(key) {
@@ -175,7 +281,7 @@ impl Battle {
             || p.attacker != o.local_identity()
             || !bounds.origin[0].is_finite()
             || bounds.size.iter().any(|v| *v < 0.)
-            || (o.definition.index != 1014 && !o.history.objects.insert(target.hit_key()))
+            || (o.field_timer().is_none() && !o.history.objects.insert(target.hit_key()))
         {
             return Ok(false);
         }
@@ -194,6 +300,8 @@ impl Monster {
             match index {
                 1031 => !starfish,
                 1056 => !hela,
+                // DA2DF4 +3CC → 631650 恒返回 0，不排除任何怪物类别。
+                1057 => true,
                 _ => !lugaru,
             }
         });

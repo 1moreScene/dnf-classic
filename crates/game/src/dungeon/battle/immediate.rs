@@ -208,12 +208,12 @@ impl Monster {
 }
 impl Battle {
     /// 6BE920 的同一对象正文也能指定敌对 MOB；属性来自已核对的骑士，不取控制角色的装备。
-    pub fn native_immediate_monster(&mut self,pvf:&Archive,player:&mut PlayerCharacter,sender:u16,mut p:StatusObjectPacket,received:Option<HitPacket>)->Result<Option<HitPacket>> {
+    pub fn native_immediate_monster(&mut self,pvf:&Archive,player:&mut PlayerCharacter,sender:u16,mut p:StatusObjectPacket,received:Option<HitPacket>,right:bool)->Result<Option<HitPacket>> {
         let Some(stats)=self.native_contact_source(sender,&p)else{return Ok(None)};
         let now=player.runtime.resources.now_ms;let local=self.local_actor();
         let Some(m)=self.monsters.iter_mut().find(|m|m.identity()==p.target &&m.hp>0 &&!m.acknowledged)else{return Ok(None)};
         let mut o=crate::character::active_status::StatusAttack::create(pvf,&mut player.objects,&mut p,None,now)?;
-        o.inherit_monster(&stats);o.independent=true;
+        if p.owner.is_some(){o.inherit_monster(&stats);}o.motion.right=right;o.independent=true;
         let bounds=CollisionBox{origin:[p.contact[0],p.contact[1],p.contact[2]].map(f32::from),size:[p.contact[3],p.contact[4],p.contact[5]].map(f32::from)};
         let packet=if let Some(hit)=received {
             if hit.attacker!=p.identity ||hit.target!=p.target ||(hit.contact_x_bits,hit.contact_remaining)!=quantize_hit_contact(bounds){return Ok(None);}

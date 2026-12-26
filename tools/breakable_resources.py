@@ -147,10 +147,13 @@ def collect(mechanisms=False, vehicles=False, tombstone=False, arena=False, mons
                833, 837, 838, 840, 843, 858, 879, 880, 889, 890, 1006, 1007, 1016,
                1017, 1018, 1023, 1051, 1054, 1055, 1061, 1064, 8550, 8566, 8567, 8573,
                1071, 30507, 30518, 30519, 30528, 40002, 40003, 40008}
+        # 627ECE、62C7A0、62C940 从机关创建藤蔓、混乱气体、火焰爆炸和地火。
+        ids.update((1030, 1070, 48021, 40006))
         scripts.clear()
         images.clear()
         tags = set("TRANSMISSION_OBJECT TRANSMISSION_SUMMON IRON_HIT SPINNER_BREAK TRAP_STONE_ROLLING_LOOP CROSS_CRASH BISHOP_EYE".split())
         tags.update("SPINNER_ON SPINNER_LOOP BURN_VINE SIZZLE_LOOP CHANDELIER_CUT".split())
+        tags.update(("TRAP_GRASS_DIE", "TRAP_GRASS_HIT", "WALK_VINE_LOOP"))
         # 62F110 的场景音效、7DF240 的受击和 7DF433 的逃跑标签。缺少的原始声明进入清单。
         tags.update(("R_SIROCO_SCREAM", "R_ROBBER_DMG", "R_ROBBER_RUN"))
         # MAP 已收集主体图像。沿已登记为机关的动作对象读取 ATK 命中声，不重复打包地图图集。
@@ -165,6 +168,8 @@ def collect(mechanisms=False, vehicles=False, tombstone=False, arena=False, mons
             visit(f"passiveobject/mapobject/trap/eyeofobserver/animation/underfoot_{name}.ani")
         for name in ("VictimADie", "VictimFire"):
             visit(f"passiveobject/mapobject/trap/animation/{name}.ani")
+        # 61FA28 从 DB8920 直接读取烟雾发射器，和 OBJ 字符串槽 2 的运动 PTL 分开。
+        visit("passiveobject/mapobject/trap/particle/fume.ptl")
     elif eggs:
         # 6312B0 的两段循环、破裂音及 63146E 创建的沼泽。
         group = "starfish"
@@ -270,7 +275,8 @@ def collect(mechanisms=False, vehicles=False, tombstone=False, arena=False, mons
     print(len(scripts),len(images),tags)
     if not audio_only and (images or not vehicles):
         # 保留已有的本地 NPK，清单仅挂载补齐普通行依赖后的新包。
-        package = {'breakable': 'dungeon_breakable_v4', 'sealed': 'dungeon_sealed_v3'}
+        package = {'breakable': 'dungeon_breakable_v4', 'sealed': 'dungeon_sealed_v3',
+                   'devices': 'dungeon_devices_{sha256}'}
         collect_maps(client, root, images, scripts, group, refresh_manifest=group in package,
                      package_name=package.get(group), non_img_references=non_img_references)
     if not monster_sources and not rooms and (tags or not sealed):

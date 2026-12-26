@@ -251,7 +251,7 @@ fn wave_area_character_release() -> Result<()> {
             origin: p.runtime.position(),
             position: [280, 60, 75],
             facing: MovementDirection::Left,
-            impulse: [300, 300],
+            impulse: Some([300, 300]),
         };
         let mut motion = None;
         let mut sent = None;

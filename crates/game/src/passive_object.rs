@@ -12,6 +12,7 @@ mod darksteel;
 mod lotus;
 mod cage;
 mod hit_pause;
+mod inactive;
 mod swordman_wave;
 pub(crate) mod wave_area;
 pub use wave_area::HoldTarget;
@@ -95,6 +96,7 @@ pub use factory::VineBinding;
 pub mod visibility;
 mod warning;
 mod map_native;
+mod nen_guard;
 pub use map_native::native_map_object;
 pub(crate) use warning::MonsterWarning;
 
@@ -401,6 +403,19 @@ pub struct ObjectDefinition {
     pub attack: Option<AttackInfo>,
 }
 impl ObjectDefinition {
+    /// 537A00 从 OBJ 的额外 ATK 表按原槽取值。怪物投掷物与已生成对象共用相对路径与空槽处理。
+    fn additional_attack(&self, a: &Archive, i: usize) -> Result<Option<AttackInfo>> {
+        let name = self.document.attacks.get(i).context("invalid OBJ attack index")?;
+        if name.is_empty() {
+            return Ok(None);
+        }
+        ResourceCheck {
+            strict: self.strict,
+            ..Default::default()
+        }
+        .attack(a, &relative(&self.owner, name)?)
+    }
+
     /// 4ADA59 与 7AD30C 共用 4B0D20 → 4B0C20，独立 ACT 不复制来源的碰撞和销毁声明。
     fn pooled(
         archive: &Archive,
@@ -530,8 +545,8 @@ impl ObjectDefinition {
         } else {
             None
         };
-        let class = factory::Class::load(archive, index, &owner, &document)?;
-        class.attach(archive, &owner, &document, &mut basic)?;
+        let mut class = factory::Class::load(archive, index, &owner, &document)?;
+        class.attach(archive, &owner, &document, &mut basic, &mut check)?;
         let thunder_variants = if matches!(index, 24012 | 24013) {
             let [second, third, ..] = document.motions.as_slice() else {
                 anyhow::bail!("missing thunder motions")
@@ -874,15 +889,21 @@ impl Projectile {
     }
     /// OBJ 从编号表装载，PTL 在施放者目录解析。
     pub fn load(a: &Archive, index: u32, path: &str) -> Result<Self> {
+        Self::load_with_attack(a, index, path, None)
+    }
+
+    /// 6CAB52 在首次推进时按创建者取额外攻击资料。仅在创建者由模板确定时提前装入专用副本。
+    pub(crate) fn load_with_attack(a: &Archive, index: u32, path: &str, slot: Option<usize>) -> Result<Self> {
         let particle = ParticleDocument::parse_for_playback(&a.read(path)?)?;
         ensure!(
             particle.diagnostics.is_empty(),
             "invalid projectile particle {path}"
         );
-        Ok(Self {
-            definition: Arc::new(ObjectDefinition::load(a, index)?),
-            particle,
-        })
+        let mut definition = ObjectDefinition::load(a, index)?;
+        if let Some(i) = slot {
+            definition.attack = definition.additional_attack(a, i)?;
+        }
+        Ok(Self { definition: Arc::new(definition), particle })
     }
     /// 专属投掷还使用 PTL 的重力和落地方式，不能按纯直线裁掉这些字段。
     pub(crate) fn movement(
@@ -1448,20 +1469,7 @@ impl PassiveObject {
     pub fn select_attack(&mut self, a: &Archive, index: Option<usize>) -> Result<()> {
         let def = &self.definition;
         self.attack = if let Some(i) = index {
-            let name = def
-                .document
-                .attacks
-                .get(i)
-                .context("invalid OBJ attack index")?;
-            if name.is_empty() {
-                None
-            } else {
-                ResourceCheck {
-                    strict: def.strict,
-                    ..Default::default()
-                }
-                .attack(a, &relative(&def.owner, name)?)?
-            }
+            def.additional_attack(a, i)?
         } else {
             def.attack.clone()
         };
@@ -1860,7 +1868,7 @@ impl PassiveObject {
             .definition
             .action(self.action)
             .context("missing installed ACT")?;
-        let bomb = matches!(self.definition.class, factory::Class::KagelBombSub(_));
+        let bomb = matches!(self.definition.class, factory::Class::KagelBombSub(..));
         if matches!(event, Event::Frame(_))
             && !a.attached.is_empty()
             && self.attachment_frame.is_none_or(|last| frame > last)
@@ -1875,7 +1883,8 @@ impl PassiveObject {
                 }
                 let mut layer = sub.start(now, self.animation.as_ref().map_or(0., |a| a.rotation))?;
                 // 6CB8EB 空中不挂附件，前两层的 +104 第六参为 1，闪光为 0。
-                layer.ground = bomb && slot < 2;
+                layer.ground = matches!(&self.definition.class,
+                    factory::Class::KagelBombSub(_, ground) if ground.contains(&slot));
                 self.attached.push(layer);
             }
             self.attachment_frame = Some(frame);
@@ -2672,6 +2681,9 @@ impl std::ops::Deref for WorldScene {
 
 #[derive(Default)]
 pub struct ObjectWorld {
+    pub(crate) plant_targets: Arc<[breakable::plants::Target]>,
+    map_plant_children: Vec<breakable::plants::Child>,
+    vine_audio: Vec<Identity>,
     creation_limits:Option<(Key,Arc<[i32]>)>,
     source_creations:source_creation::Sources,
     doll_declarations:Vec<doll::Declaration>,
@@ -2715,6 +2727,9 @@ pub struct ObjectWorld {
     released_vines: Vec<VineBinding>,
     /// 只登记本机已经发出创建的对象，远端接收和删除绝不回送。
     pub(crate) published: std::collections::BTreeSet<[u16; 2]>,
+    /// 单帧临时表，按世界复用排序缓冲，保持 17 按原登记号顺序发出。
+    pub(crate) live_peer_ids: Vec<Identity>,
+    inactive: BTreeMap<Identity, inactive::Inactive>,
     /// 离屏回放区分 17 实际注销的实例与 PTL 自行到期。
     pub received_removals: usize,
     pub effects: Vec<WorldAnimation>,
@@ -2897,6 +2912,7 @@ impl ObjectWorld {
         self.next = if first as u16 != u16::MAX
             && !self.reserved_summons.contains(&(first as u16))
             && !self.summon_ids.contains(&(first as u16))
+            && !self.inactive.values().any(|row| row.local_id() == first as u16)
             && !self.instances.iter().any(|o| {
                 o.id as u16 == first as u16
                     || (!self.remote && o.peer_id.is_some_and(|id| id[1] == first as u16))
@@ -2905,6 +2921,7 @@ impl ObjectWorld {
         } else {
             let mut occupied = self.reserved_summons.clone();
             occupied.extend(&self.summon_ids);
+            occupied.extend(self.inactive.values().map(inactive::Inactive::local_id));
             occupied.insert(u16::MAX);
             for obj in &self.instances {
                 occupied.insert(obj.id as u16);
@@ -3318,6 +3335,27 @@ impl ObjectWorld {
     pub fn advance(&mut self, now: i32, parent: [i32; 3], alive: bool) -> Result<()> {
         self.advance_on_map(now, parent, alive, None)
     }
+    /// 6052C0 注销时由控制席生成爆炸；相邻爆裂种子分别经过自己的注销，不递归进入场景更新。
+    fn explode_seeds(&mut self,mut pending:Vec<u32>)->Result<()> {
+        while let Some(id)=pending.pop() {
+            let Some(seed)=self.instances.iter_mut().find(|o|o.id==id) else {continue};
+            let factory::Class::DendroidSeed(Some(child))=&seed.definition.class else {continue};
+            let [x,y,z]=seed.position();
+            if let Some(Key::Monster(owner))=seed.master && !seed.remote {
+                self.landed.push((owner,child.clone(),0,[x,y,z.max(0)],None));
+            }
+            for other in &mut self.instances {
+                if other.dead || other.remote || other.definition.index!=30031 {continue}
+                let [a,b,c]=other.position();
+                if (z-c).abs()<50 && crate::character::equipment_effects::object_distance([x,y,0],[a,b,0])<50 {
+                    other.destroy()?;
+                    pending.push(other.id);
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// 场景和角色共用地图通行检查。已脱离父对象的动画按自己的结束标志回收。
     pub fn advance_on_map(
         &mut self,
@@ -3352,6 +3390,8 @@ impl ObjectWorld {
         let mut dolls=Vec::new();
         let mut warnings = Vec::new();
         let mut impacts = Vec::new();
+        let mut removed_seeds = Vec::new();
+        let mut plant_children = Vec::new();
         // 仅有附层或末动作输出时仍推进其生命周期，避免给空实例表复制全房候选及触发器。
         let context = (!self.instances.is_empty()).then(|| (self.snapshot(), self.trigger_scene()));
         for object in &mut self.instances {
@@ -3369,6 +3409,12 @@ impl ObjectWorld {
             }
             if !object.dead {object.advance_status_aura(now);}
             object.update_on_map(now, pos, live, map, &self.bodies, &mut self.effects)?;
+            if object.dead && matches!(object.definition.class,factory::Class::DendroidSeed(Some(_))) {
+                removed_seeds.push(object.id);
+            }
+            if !object.dead && object.plant_device() {
+                object.advance_plant(now, &self.plant_targets, &mut plant_children)?;
+            }
             if !object.dead && object.is_skeleton_head() {
                 object.head_origin=map.map(|map|object.head_origin(map,&self.bodies));
             }
@@ -3450,6 +3496,7 @@ impl ObjectWorld {
                 ));
             }
         }
+        if !removed_seeds.is_empty() { self.explode_seeds(removed_seeds)?; }
         for declaration in dolls {self.collect_doll(declaration);}
         // 6BBD66 先创建，6BBD8B 后回收。接收方在 17 到来之前仍可据父对象核验。
         for (definition, pos, level, network, master) in impacts {
@@ -3474,6 +3521,7 @@ impl ObjectWorld {
                 )?;
             }
         }
+        self.create_plant_children(plant_children, now)?;
         self.create_source_children(now)?;
         self.create_meteor_children(now)?;
         self.create_overgrowth_hits(now)?;

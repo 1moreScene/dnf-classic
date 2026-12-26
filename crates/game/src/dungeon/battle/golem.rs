@@ -263,7 +263,8 @@ impl Monster {
         if self.data.statue.is_some() && self.soldier_sleeping() {
             return crate::numeric::truncate_i32(100. * f64::from(0.01f32));
         }
-        if self.lord_shield() {
+        // 82CCB0 读取 ATK +17C。与 808480 同为 x87 乘单精度常量再向零截断。
+        if self.lord_shield() || (native_rtti::starfish(id) && !attack.blood) {
             return crate::numeric::truncate_i32(100. * f64::from(0.7f32));
         }
         if self.golem.is_none() || matches!(id, 75 | 76 | 78) {

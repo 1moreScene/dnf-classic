@@ -3,6 +3,8 @@ use super::{meteor_test::setup, *};
 use crate::{canvas::Canvas, font::Font};
 use dnf_protocol::dungeon::{MapInfo, MapMonster};
 
+mod vehemos;
+
 /// 熔岩穴的原 MAP 行必须转为动态池，正式每帧属性入口施加低跳与灼伤，离屏绘制仍可见。
 #[test]
 fn underfoot_magma_scene() -> Result<()> {

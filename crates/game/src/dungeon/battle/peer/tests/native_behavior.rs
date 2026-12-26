@@ -1290,7 +1290,8 @@ fn native_behavior_revenge_friendship() -> Result<()> {
     assert_eq!(b.monsters[8].control.target, Some(next));
     assert!(b.monsters[8].take_speech(|| 14).is_some());
     // 海星读父受击前的归属，信徒在同伴条件为 2 时按各自的 +305C 取样。
-    for (id, chance) in [(250, 10), (251, 10), (260, 10), (261, 20), (262, 30)] {
+    for (id, chance) in [(250, 10), (251, 10), (260, 10), (261, 20), (262, 30),
+        (263, 10), (265, 20), (266, 30), (50009, 10)] {
         let mut m = native_monster(&pvf, &maps, &room, &info, id)?;
         m.record_active_attacker(Some([0x111, 11]));
         if id < 260 {

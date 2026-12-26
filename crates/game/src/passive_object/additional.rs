@@ -7,6 +7,7 @@ use factory::Class;
 pub(super) struct Parameters {
     temporary: Option<super::temporary::Parameters>,
     scale: Option<f32>,
+    fire_percent: Option<u16>,
     excluded: Option<Identity>,
     interval: Option<i32>,
     previous: Option<i32>,
@@ -70,7 +71,9 @@ impl Parameters {
                 p.scale = Some(f32::from(r.u16()? as i16) * 0.01);
             }
             Class::FireExplosion(_) => {
-                p.scale = Some(f32::from(r.u16()?) * 0.01);
+                let percent = r.u16()?;
+                p.fire_percent = Some(percent);
+                p.scale = Some(f32::from(percent) * 0.01);
                 if data.len() > 2 {
                     p.bonus = Some(i32::from(r.u16()? as i16));
                 }
@@ -168,6 +171,11 @@ impl PassiveObject {
         self.additional
             .scale
             .unwrap_or_else(|| self.fairy().map_or(1., |f| f.scale()))
+    }
+
+    /// 6B8B1E 保存火焰爆炸 +898 的原始百分比，供 PTL 整数运动参数和新动画共用。
+    pub(crate) fn attached_particle_percent(&self) -> Option<u16> {
+        self.additional.fire_percent
     }
 
     /// 5F5358 对第一附层同步应用倍率，其他类仍取独立的附层倍率。

@@ -14,6 +14,38 @@ use dnf_pvf::ui::{
 pub(crate) mod package_item_list;
 const COMMON: &str = "interface/windowcommon.img";
 
+/// 相邻物件、地图粒子和独立特效可复用同一张 IMG。只在更换来源时更新缓存键。
+#[derive(Default)]
+struct LastImage(Option<((String, i32), crate::assets::Sprite)>);
+
+impl LastImage {
+    /// 只裁掉完全不可见的帧。重复列、武器光环和覆盖颜色有独立边界或透明度。
+    fn get(
+        &mut self,
+        assets: &mut Assets,
+        image: &(String, i32),
+        visible: impl Fn([i32; 2], [usize; 2]) -> bool,
+    ) -> Result<Option<&crate::assets::Sprite>> {
+        if let Some((key, sprite)) = &self.0 && key == image {
+            if !visible(sprite.trim, [sprite.width, sprite.height]) {
+                return Ok(None);
+            }
+        } else {
+            let Some(sprite) = assets.sprite_if_visible(&image.0, image.1, visible)? else {
+                return Ok(None);
+            };
+            if let Some((key, cached)) = &mut self.0 {
+                key.0.clone_from(&image.0);
+                key.1 = image.1;
+                *cached = sprite;
+            } else {
+                self.0 = Some((image.clone(), sprite));
+            }
+        }
+        Ok(self.0.as_ref().map(|(_, sprite)| sprite))
+    }
+}
+
 /// 普通按钮的布局和四态绘制按同一份 UTF-16 长度规则选择底图。
 pub(crate) fn basic_button_frame(text: &str) -> i32 {
     match text.encode_utf16().count() {
@@ -647,11 +679,25 @@ impl Scene {
         // AD93DB 使用与投影和粒子相同的当前特效档位。
         let show_auras = assets.effect_monitor.frame(assets.options.game.0[3]).grade > 0;
         // 同帧相邻物件常引用同一 IMG 帧。只借用已解码像素，各实例仍独立计算变换、颜色和裁剪。
-        let mut last_image: Option<((String, i32), crate::assets::Sprite)> = None;
+        let mut last_image = LastImage::default();
         // 即使覆盖层后没有其他控件，也提交第二次绘制。
         let mut next_hit = 0;
+        let mut next_particle = 0;
         let mut bars = 0;
         for index in 0..=self.states.len() {
+            // 上一控件后登记的同源粒子须先于本层结束处的遮罩、阴影和命中批次。
+            while let Some(p) = self.map_particles.get(next_particle)
+                && p.before == index
+            {
+                next_particle += 1;
+                drawn += 1;
+                let image = p.clip.frames[p.frame].image.as_ref().expect("map particle IMG");
+                if let Some(sprite) = last_image.get(assets, image, |trim, size|
+                    canvas.frame_visible(trim, size, p.position, p.offset, p.style))?
+                {
+                    canvas.sprite_anchored(sprite, p.position, p.offset, p.style);
+                }
+            }
             for &(order, frame, alpha) in &self.mono_layers {
                 if self.map_layer_end[usize::from(order)] == index {
                     Self::draw_mono_layer(assets, canvas, frame, alpha)?;
@@ -803,49 +849,40 @@ impl Scene {
                     } else {
                         [x, y]
                     };
-                    let image_ref = self.states[index].image.as_ref().unwrap_or(&image.sprite);
-                    let sprite = assets.sprite(&image_ref.path, image_ref.frame)?;
-                    if let Some(&color) = self.sprite_outlines.get(&index) {
-                        let ([ax, ay], scale) = self.states[index].image_transform.unwrap_or(([0; 2], [1.; 2]));
-                        let style = self.sprite_styles.get(&index).copied()
-                            .unwrap_or(SpriteStyle { scale, ..Default::default() });
-                        canvas.sprite_outline(&sprite, [x + ax, y + ay], [-ax, -ay], SpriteStyle {
-                            effect: 2, effect_rgb: Some(color), ..style
-                        });
-                    }
-                    if let Some(&style)=self.sprite_styles.get(&index) {
-                        if let Some(([ax,ay],_)) = self.states[index].image_transform {
-                            canvas.sprite_anchored(&sprite,[x+ax,y+ay],[-ax,-ay],style);
-                        } else {
-                            canvas.sprite_styled(&sprite,[x,y],style);
+                    let state = &self.states[index];
+                    let image_ref = state.image.as_ref().unwrap_or(&image.sprite);
+                    let custom = self.sprite_styles.get(&index).copied();
+                    let outline = self.sprite_outlines.get(&index).copied();
+                    let tiled = custom.is_none() && self.tiled_images.contains(&index);
+                    let tile = custom.is_none() && self.tile_controls.contains(&index)
+                        && state.image_transform.is_none() && state.image_rgb == [255; 3]
+                        && state.alpha == 255 && state.alpha_ref == 0 && image.effect == 0;
+                    let ([ax, ay], scale) = state.image_transform.unwrap_or(([0; 2], [1.; 2]));
+                    let position = [x + ax, y + ay];
+                    let offset = [-ax, -ay];
+                    let [r, g, b] = state.image_rgb;
+                    let style = custom.unwrap_or(SpriteStyle {
+                        scale, effect: image.effect, alpha_ref: state.alpha_ref,
+                        rgba: [r, g, b, state.alpha], ..Default::default()
+                    });
+                    // PTL 可直接引用 IMG。平铺、地图列和描边的范围超出原图，保留各自的裁剪。
+                    if let Some(sprite) = assets.sprite_if_visible(&image_ref.path, image_ref.frame, |trim, size| {
+                        tiled || tile || outline.is_some() || canvas.frame_visible(trim, size, position, offset, style)
+                    })? {
+                        if let Some(color) = outline {
+                            let base = custom.unwrap_or(SpriteStyle { scale, ..Default::default() });
+                            canvas.sprite_outline(&sprite, position, offset, SpriteStyle {
+                                effect: 2, effect_rgb: Some(color), ..base
+                            });
                         }
-                    } else if self.tiled_images.contains(&index) {
-                        let [w, h] = self.states[index].size.expect("tile size");
-                        canvas.tile(&sprite, [x, y, w, h]);
-                    } else if self.tile_controls.contains(&index)
-                        && self.states[index].image_transform.is_none()
-                        && self.states[index].image_rgb == [255; 3]
-                        && self.states[index].alpha == 255 && self.states[index].alpha_ref == 0
-                        && image.effect == 0
-                    {
-                        canvas.map_tile(&sprite, [x, y], self.tile_camera);
-                    } else {
-                        let ([ax,ay],scale)=self.states[index].image_transform.unwrap_or(([0;2],[1.;2]));
-                        canvas.sprite_anchored(
-                            &sprite,
-                            [x+ax, y+ay],
-                            [-ax,-ay],
-                            SpriteStyle {
-                                scale,
-                                effect: image.effect,
-                                alpha_ref: self.states[index].alpha_ref,
-                                rgba: {
-                                    let [r, g, b] = self.states[index].image_rgb;
-                                    [r, g, b, self.states[index].alpha]
-                                },
-                                ..Default::default()
-                            },
-                        );
+                        if tiled {
+                            let [w, h] = state.size.expect("tile size");
+                            canvas.tile(&sprite, [x, y, w, h]);
+                        } else if tile {
+                            canvas.map_tile(&sprite, [x, y], self.tile_camera);
+                        } else {
+                            canvas.sprite_anchored(&sprite, position, offset, style);
+                        }
                     }
                 }
                 Parameters::Button(button) => {
@@ -939,12 +976,13 @@ impl Scene {
                     let player = self.players[index].as_mut().expect("animation created");
                     let initial = if !player.started {
                         player.started = true;
-                        Some(player.clip.frames[player.state.frame].clone())
+                        let frame = &player.clip.frames[player.state.frame];
+                        Some((frame.flag, frame.sound.clone()))
                     } else {
                         None
                     };
-                    if let Some(frame) = initial {
-                        if let Some(flag) = frame.flag {
+                    if let Some((flag, sound)) = initial {
+                        if let Some(flag) = flag {
                             self.players[index]
                                 .as_mut()
                                 .expect("animation created")
@@ -952,7 +990,7 @@ impl Scene {
                                 .flag = Some(flag);
                             self.emit(index, crate::scene::EventKind::AnimationFlag(flag));
                         }
-                        if let Some(sound) = frame.sound {
+                        if let Some(sound) = sound {
                             self.emit(index, crate::scene::EventKind::Sound(sound));
                         }
                         self.states[index].animation = Some(
@@ -963,18 +1001,10 @@ impl Scene {
                                 .clone(),
                         );
                     }
-                    let mut frame = self.players[index]
+                    let (mut frame, image) = self.players[index]
                         .as_ref()
                         .expect("animation created")
-                        .scaled_visual();
-                    if self.mirrored_animations.contains(&index) {
-                        // 朝向镜像绕 ANI 锚点反射；IMG flip 绕整张画布翻转，会把角色移到屏幕外。
-                        frame.scale[0] = -frame.scale[0];
-                        frame.rotation = -frame.rotation;
-                        if let Some(clip) = &mut frame.clip {
-                            clip[0] = clip[0].wrapping_neg().wrapping_sub(clip[2]);
-                        }
-                    }
+                        .drawing_frame(self.mirrored_animations.contains(&index));
                     // AD7F30 覆盖当前帧的图形效果、颜色及透明度，保留控件的另外一层透明度。
                     if let Some([r, g, b, a]) = self.states[index].animation_color {
                         frame.effect = 2;
@@ -997,20 +1027,22 @@ impl Scene {
                     if let Some(alpha) = self.states[index].animation_alpha {
                         frame.rgba[3] = alpha;
                     }
-                    frame.rgba[3] =
-                        ((u32::from(frame.rgba[3]) * u32::from(self.states[index].alpha) + 127)
-                            / 255) as u8;
-                    if let Some(image) = frame.image {
-                        if last_image.as_ref().is_none_or(|(key, _)| key != &image) {
-                            let sprite = assets.sprite(&image.0, image.1)?;
-                            last_image = Some((image, sprite));
-                        }
-                        let sprite = &last_image.as_ref().expect("animation sprite").1;
+                    let style = frame.sprite_style(self.states[index].alpha, self.states[index].alpha_ref);
+                    let repeat = self.background_periods.get(&index).copied();
+                    if let Some(image) = image
+                        && let Some(sprite) = last_image.get(assets, image, |trim, size| {
+                            repeat.is_some() || self.states[index].weapon_attribute.is_some()
+                                || self.states[index].animation_overlay.is_some()
+                                || canvas.frame_visible(trim, size, [x, y], frame.position, style)
+                        })?
+                    {
                         let aura = match self.states[index].weapon_attribute {
                             Some(value) if show_auras => assets.weapon_effect(value)?,
                             _ => None,
                         };
                         let elapsed = self.players[index].as_ref().expect("animation created").state.elapsed_ms;
+                        use crate::map_objects::BackgroundRepeat;
+                        let y = y - repeat.map_or(Ok(0), |r| r.height(elapsed))?;
                         // 每列共用本帧的图像、颜色和时间，裁剪区域仍跟随各自的锚点。
                         let mut draw_at = |x: i32| {
                             let old = if let Some(c) = frame.clip {
@@ -1022,15 +1054,6 @@ impl Scene {
                                 ])
                             } else {
                                 None
-                            };
-                            let style = SpriteStyle {
-                                rgba: frame.rgba,
-                                scale: frame.scale,
-                                rotation: frame.rotation,
-                                flip: frame.flip,
-                                effect: frame.effect,
-                                effect_rgb: frame.effect_rgb,
-                                alpha_ref: self.states[index].alpha_ref,
                             };
                             let draw_aura = |canvas: &mut Canvas, front| {
                                 if let Some(effect) = aura {
@@ -1064,7 +1087,7 @@ impl Scene {
                                 canvas.clip(old);
                             }
                         };
-                        if let Some(&width) = self.background_periods.get(&index) {
+                        if let Some(BackgroundRepeat::Viewport(width)) = repeat {
                             // 48FD1B..48FD70 在 ADABE0 更新插值后，用当前位移乘缩放判断左右边界。
                             let offset = (frame.position[0] as f32 * frame.scale[0]) as i32;
                             let mut anchor = x % width;
@@ -1074,6 +1097,11 @@ impl Scene {
                             while anchor + offset < crate::town::VIEW_WIDTH {
                                 draw_at(anchor);
                                 anchor += width;
+                            }
+                        } else if let Some(BackgroundRepeat::GravityChangeBack { step, limit, .. }) = repeat {
+                            // 61D950 的附层 X 是相对物件的投影偏移，不能按视窗宽度折回负列。
+                            for dx in (0..limit).step_by(step as usize) {
+                                draw_at(x + dx);
                             }
                         } else {
                             draw_at(x);

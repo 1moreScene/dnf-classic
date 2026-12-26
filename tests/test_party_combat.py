@@ -1,6 +1,7 @@
 """使用独立频道协议和真实 Rust 客户端复核队伍的战斗及结算。"""
 from contextlib import closing, contextmanager, nullcontext
 import json
+import math
 import os
 import sqlite3
 import struct
@@ -12,6 +13,57 @@ import test_party as party
 import test_entry_review as entry
 import test_dungeon_battle as battle
 import test_characters as characters
+
+
+class GateFollower:
+    """洛兰回放只在队长亮出方向气泡后，用另一台客户端的方向键走向同一扇门。"""
+
+    def __init__(self):
+        """路径只在当前地图当前方向内复用。"""
+        self.rows = []
+        self.target = None
+        self.path = []
+
+    def step(self, client_index, ms):
+        """按本人脚底位置寻路，进门后松键，切图立即放开上一房的输入。"""
+        event = dict(ms=ms, keys=dict.fromkeys(('ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'), False))
+        if not self.rows:
+            return event
+        row, host = self.rows[client_index], self.rows[0]
+        if row['battle']['clear']:
+            return event
+        if row['phase'] == 'Ready' and row['battle']['open'] and row['battle']['locked']:
+            # 三人还在返回门会保持 54F515，此时先往房间内部走。
+            x, y = row['position'][:2]
+            gate = min((g for g in row['gates'] if g['destination'] is not None),
+                       key=lambda g: math.dist(g['position'], (x, y)), default=None)
+            if gate:
+                inward = {'Up': 'Down', 'Down': 'Up', 'Left': 'Right', 'Right': 'Left'}
+                event['keys']['Arrow' + inward[gate['direction']]] = True
+            return event
+        direction = host['battle']['gate_directions'][host['local_seat']]
+        if (not direction or row['phase'] != 'Ready' or host['phase'] != 'Ready'
+                or row['start']['position'] != host['start']['position']):
+            self.target = None
+            return event
+        if row['battle']['gate_directions'][row['local_seat']] == direction:
+            return event
+        gate = next(g for g in row['gates'] if g['direction'] == direction)
+        x, y = gate['position']
+        goal = x + {'Right': -50, 'Left': 50}.get(direction, 0), y
+        pos = row['position'][:2]
+        if self.target != goal:
+            if not row.get('passable'):
+                event['passable'] = True
+                return event
+            self.path = battle.route(row['passable'], pos, goal)
+            self.target = goal
+        while self.path and math.dist(self.path[-1], pos) <= 10:
+            self.path.pop()
+        tx, ty = self.path[-1] if self.path else goal
+        for key in battle.walk(tx - pos[0], ty - pos[1]) or ['Arrow' + direction]:
+            event['keys'][key] = True
+        return event
 
 
 class NativeRoomTransition(unittest.TestCase):
@@ -280,6 +332,33 @@ class PartyCombat(unittest.TestCase):
         self.barrier(guest)
         self.assertEqual(self.progress(), after)
 
+    def test_unowned_monster_death(self):
+        """洛兰用 06 换主，空贡献的 42 只接受当前控制席，只结算一次。此处单独验证频道协议。"""
+        users, masks = self.loading(2)
+        self.ready(users, masks)
+        host, guest = users
+        room = self.first_map[1]
+        index = struct.unpack_from('<H', room, 8)[0]
+        _, row, uid = struct.unpack_from('<HBH', room, 11)
+        self.assertEqual(row, 0)
+        # 同版 3、4 号 MAP 的第一行怪物原始位置。客户端判交另用消化液与吊灯验证。
+        x, y = {3: (436, 168), 4: (372, 184)}[index]
+        cmd = struct.pack('<HH16xBHH4x', uid, 65535, 0, x, y)
+        self.assign(host, uid, guest.actor)
+        host.send(42, cmd)
+        self.barrier(host)
+        guest.send(42, struct.pack('<HH16xBHH4x', uid, 65535, 0, x, 65535))
+        self.barrier(guest)
+        self.assertEqual([xp for xp, _ in self.progress()], [0, 0])
+        guest.send(42, cmd)
+        for user in users:
+            self.assertEqual(self.read(user, 38)[:2], struct.pack('<H', uid))
+            self.assertGreater(struct.unpack_from('<I', self.read(user, 37), 1)[0], 0)
+        after = self.progress()
+        guest.send(42, cmd)
+        self.barrier(guest)
+        self.assertEqual(self.progress(), after)
+
     def test_master_authorization(self):
         """同 UID 的召唤域、旧控制者、未入席角色和非房主都不能取得地图结算权。"""
         users, masks = self.loading(3)
@@ -374,8 +453,11 @@ class PartyCombat(unittest.TestCase):
             if tuple(room[:2]) == boss:
                 break
             dest = steps.pop(0)
-            xy = (48, 233) if dest[0] < room[0] else (1300, 216) if dest[0] > room[0] else (560, 348)
-            leader.send(48, struct.pack('<BBII28x', *dest, *xy))
+            # 队长可留在门外，非队长不能代替他发起换房。
+            request = struct.pack('<BBII28x', *dest, 400, 200)
+            users[1].send(48, request)
+            self.assertEqual(users[1].receive(), (1, 48, b'\0\x13'))
+            leader.send(48, request)
             maps = [self.read(p, 29) for p in users]
             self.assertEqual(len(set(maps)), 1)
             room = maps[0]
@@ -604,22 +686,24 @@ class PartyCombat(unittest.TestCase):
             db.execute("UPDATE characters SET level=60 WHERE name='折返甲'")
         with self.streams(accounts, host, guest) as clients:
             transitions = [[], []]
+            follower = GateFollower()
 
             class Reward(Exception):
                 """两人均已进入结算。"""
 
             def step(event, guest_ms=None):
                 """相同帧长驱动两端，也可单独让队员延迟完成当前阶段。"""
-                events = [event, dict(ms=event['ms'] if guest_ms is None else guest_ms, keys={})]
+                events = [event, follower.step(1, event['ms'] if guest_ms is None else guest_ms)]
                 for client, action in zip(clients, events):
                     client.stdin.write(json.dumps(action) + '\n')
                     client.stdin.flush()
                 rows = [json.loads(client.stdout.readline()) for client in clients]
+                follower.rows = rows
                 time.sleep(.005)
                 return rows
 
             def drive(event):
-                """沿正式路径过门，只让队长操作。"""
+                """队长独立战斗，清场后队员从自己的位置走到同一门。"""
                 rows = step(event)
                 for trace, row in zip(transitions, rows):
                     trace.append((tuple(row['start']['position']), row['screen_fade'], row['phase']))
@@ -667,15 +751,22 @@ class PartyCombat(unittest.TestCase):
             assignments = []
             last = []
             waiting = 0
+            followers = [GateFollower(), GateFollower()]
+            countdown = set()
 
             def step_all(event):
-                """只向第一席输入，四端分别读取真实的怪物归属及本席结算结果。"""
+                """前三席入门，第四席留在出生点，验证多数倒计时和四端结算。"""
                 nonlocal last, waiting
                 for i, client in enumerate(clients):
                     step = event if i == 0 else dict(ms=event['ms'], keys={})
+                    if i in (1, 2):
+                        step = followers[i - 1].step(i, event['ms'])
                     client.stdin.write(json.dumps(step)+'\n')
                     client.stdin.flush()
                 last = [json.loads(p.stdout.readline()) for p in clients]
+                for follower in followers:
+                    follower.rows = last
+                countdown.add(last[0].get('gate_countdown'))
                 group = [r['battle'] for r in last]
                 active = [{(m['uid'],m['master']) for m in b['monsters'] if m['hostile'] and m['hp']} for b in group]
                 agreed = dict(set.intersection(*active))
@@ -690,7 +781,9 @@ class PartyCombat(unittest.TestCase):
                 time.sleep(.005)
                 return last[0]
 
-            battle.DungeonBattle.fight(self, clients[0], 'four', step_all)
+            # 多人走位及每个房间的五秒等待都计入回放时长。
+            battle.DungeonBattle.fight(self, clients[0], 'four', step_all, frame_limit=7000)
+            self.assertTrue({5, 4, 3, 2, 1} <= countdown, countdown)
             (characters.ROOT/'artifacts/dungeon/control-four.json').write_text(json.dumps(assignments, indent=2), 'utf8')
             ids = {m['actor'] for row in last for m in row['others']}
             self.assertEqual(len(ids),4)
@@ -766,6 +859,7 @@ class PartyCombat(unittest.TestCase):
             scored = set()
             shared_by_member = False
             frames = 0
+            follower = GateFollower()
 
             def both(step):
                 """先输入再逐端读帧，队员退出战斗后保持松键直至两人完成结算。"""
@@ -792,9 +886,14 @@ class PartyCombat(unittest.TestCase):
                             step['keys'] = keys
                 for i, client in enumerate(clients):
                     event = step if guest_turn == bool(i) else dict(ms=step['ms'], keys=dict.fromkeys(step['keys'], False))
+                    if i == 1 and not guest_turn:
+                        movement = follower.step(1, step['ms'])
+                        movement['keys'] = {**event['keys'], **movement['keys']}
+                        event = movement
                     client.stdin.write(json.dumps(event)+'\n')
                     client.stdin.flush()
                 last = [json.loads(p.stdout.readline()) for p in clients]
+                follower.rows = last
                 if original is None:
                     original = self.progress()
                 a,b = last

@@ -1,5 +1,7 @@
 //! 623150 只广播给同队存活的 CNZealot。目标使用钟声响起时的位置。
 use super::*;
+mod ai;
+pub(super) mod aura;
 
 pub(super) struct Destination {
     point: [i32; 3],
@@ -55,11 +57,17 @@ impl Monster {
 
 /// 工厂表只按原编号识别信徒，普通怪物不加载附加动作。
 pub(super) fn believer(id: u16) -> bool {
-    matches!(id,260..=266|50009..=50012|55008|55024|60102|61433|61434|56414..=56417)
+    native_rtti::zealot_friendship(id)
+}
+/// E2131C、E21A2C 的 +6F0 和 +5F8 均指向 8350B0、834160，两套 MOB 均有牺牲动作零。
+pub(super) fn can_sacrifice(id: u16) -> bool {
+    matches!(id, 260 | 264 | 60102)
 }
 /// 83594F 传入的等级取自施法结束前的状态 0Ah。
 pub(super) const TOMBSTONE_LEVEL: i32 = 10;
 pub(super) struct Native {
+    pub fire: Option<Arc<crate::particle_scene::GraphicSource>>,
+    pub aura: Option<Box<aura::Definition>>,
     pub drake: Option<Arc<drake::Parameters>>,
     pub hall: Option<city_hall::Parameters>,
     pub rain: Option<crate::passive_object::tombstone::Rain>,
@@ -71,8 +79,20 @@ pub(super) struct Native {
 }
 #[derive(Default)]
 pub(super) struct Instance {
+    pub fire_pending: Vec<[u16;2]>,
+    pub fire_notify: Vec<[u16;2]>,
+    pub aura: Option<Box<aura::Instance>>,
+    pub battle_aura: bool,
+    tint_since: Option<i32>,
+    assists: u8,
+    pub(super) summoned: bool,
+    summon_finished: bool,
+    pub(super) spirit_circle: Option<([i16;3],bool)>,
+    pub(super) follow: Option<[u16; 2]>,
     pub spirit_started: bool,
     pub spirit_loop: bool,
+    pub wisp_warp: Option<[i32;2]>,
+    pub spirit_bonus: i32,
     pub sound_groups: Vec<(i32,Option<&'static str>)>,
     pub hall: Option<Box<city_hall::Instance>>,
     pub leaving_seal: bool,
@@ -80,7 +100,9 @@ pub(super) struct Instance {
     received_rain: bool,
     pub barrier: u8,
     pub berserk: bool,
+    pub armor: bool,
     pub sacrifice: bool,
+    pub sacrifice_rows: u8,
     pub thunder: Option<[i32; 2]>,
     pub markers: Vec<[i32; 2]>,
     pub lotus: Vec<WarningData>,
@@ -105,7 +127,6 @@ pub(super) struct Instance {
     pub eye_pulse: Option<i32>,
     pub flame: Option<crate::particle::Emitter>,
     pub audio: Vec<Option<&'static str>>,
-    pub fragments: bool,
     pub damage: bool,
     pub trail_emitted: bool,
 }
@@ -161,9 +182,7 @@ impl Monster {
     pub(super) fn praying(&self) -> bool {
         matches!(
             self.state,
-            State::Ritual(
-                Ritual::Summon | Ritual::TombStoneRain | Ritual::Barrier(_) | Ritual::Berserk(_)
-            )
+            State::Ritual(Ritual::Summon | Ritual::TombStoneRain)
         )
     }
     /// 只有实际声明对应槽的派生对象才可重放专属状态。
@@ -173,13 +192,13 @@ impl Monster {
             (1010, 17, []) => Ritual::DrakeWait,
             (1010, 18, []) => Ritual::DrakeCommand,
             (50012 | 56417, 10, [3]) => Ritual::TombStoneRain,
-            (260 | 264 | 60102, 17, []) => Ritual::Sacrifice,
-            (263 | 55008, 18, &[a, b]) => Ritual::Repair([a.try_into().ok()?, b.try_into().ok()?]),
-            (261 | 262 | 265 | 266 | 55024 | 61433 | 61434, 10, [0]) => Ritual::Summon,
-            (262 | 266 | 61434, 10, &[1, a, b]) => {
+            (id, 17, []) if can_sacrifice(id) => Ritual::Sacrifice,
+            (263 | 55008, 18, &[a, b]) if self.native.repairs < 3 => Ritual::Repair([a.try_into().ok()?, b.try_into().ok()?]),
+            (id, 10, [0]) if (native_rtti::zealot_father(id) || native_rtti::zealot_pope(id)) && self.native.casts < 3 => Ritual::Summon,
+            (id, 10, &[1, a, b]) if native_rtti::zealot_pope(id) && self.native.assists < 3 => {
                 Ritual::Berserk([a.try_into().ok()?, b.try_into().ok()?])
             }
-            (261 | 265 | 55024 | 61433, 10, &[2, a, b]) => {
+            (id, 10, &[2, a, b]) if native_rtti::zealot_father(id) && self.native.assists < 3 => {
                 Ritual::Barrier([a.try_into().ok()?, b.try_into().ok()?])
             }
             _ => return None,
@@ -237,29 +256,53 @@ impl Monster {
         if vehicle::vehicle(self.info.monster_index) {
             return self.vehicle_state(previous, now);
         }
+        self.native.armor = self.native.berserk && matches!(self.state, State::Attack(_));
+        if matches!(self.state, State::Attack(i) if self.data.skills[i].index <= 2) {
+            self.native.sounds.push("BELIEVER_ATK");
+        }
         if let State::Ritual(r @ (Ritual::Summon | Ritual::Berserk(_) | Ritual::Barrier(_))) =
             previous
             && matches!(self.state, State::Waiting | State::Moving)
         {
             if r == Ritual::Summon {
+                self.native.summon_finished = true;
                 self.native.casts = self.native.casts.saturating_add(1);
+                // 8344DD 在切回站立时排入 48024，本帧的统一召唤处理只在控制端登记。
+                if self.hp>0 && self.accepts_spirit_circle() {
+                    let (id,level,_)=self.spirit_child().context("unknown zealot summon")?;
+                    let [x,y,_]=self.position();
+                    self.queue_native_summon(id,level,true,[x,y,0])?;
+                }
+            } else {
+                self.native.pending.push(r);
             }
-            self.native.pending.push(r);
         }
         match self.state {
             State::Knockback(_) | State::Damage => self.bell = None,
             State::Ritual(Ritual::Repair(id)) => {
-                self.native.last_repair = now;
+                self.native.last_repair = now.wrapping_sub(self.created);
                 self.native.repairs = self.native.repairs.saturating_add(1);
                 self.native.repair = Some((id, now));
                 self.native.sounds.push("REPAIR_OBJECT");
             }
-            State::Ritual(Ritual::Sacrifice) => {}
-            State::Ritual(_) => {
+            State::Ritual(Ritual::Sacrifice) => {
+                self.native.sacrifice = false;
+                self.native.sacrifice_rows = 0;
+                self.native.summoned = false;
+                self.request_speech(24, Some(0), false);
+            }
+            State::Ritual(r) => {
                 self.native.sounds.push("BELIEVER_PRAY");
+                if self.praying() {
+                    self.native.sounds.push("SHIELD_FLASH");
+                    self.native.summon_finished = false;
+                    self.native.summoned = false;
+                } else if matches!(r, Ritual::Barrier(_) | Ritual::Berserk(_)) {
+                    // 8348F3 在入态时计次，受击打断同样消耗一次。
+                    self.native.assists = self.native.assists.saturating_add(1);
+                }
                 self.native_layers(now)?;
             }
-            _ if self.native.berserk => self.native_layers(now)?,
             _ => {}
         }
         Ok(())
@@ -271,11 +314,10 @@ impl Monster {
         }
         Ok(())
     }
-    /// 8356D0 与 8356F0 系列先检查同队候选，走到维修范围后使用 12h。
+    /// 501967 的攻击时钟独立于派生 AI，先检查攻击，再执行当前移动模式。
     pub(super) fn native_decision(
         &mut self,
         map: &CNRDMap,
-        party: &PartyFrame<'_>,
         dt: i32,
         now: i32,
         target: [i32; 3],
@@ -283,80 +325,12 @@ impl Monster {
         mut roll: impl FnMut() -> u32,
     ) -> Result<()> {
         let id = self.info.monster_index;
-        let team = self.team();
-        let peers = party
-            .before
-            .iter()
-            .chain(party.after)
-            .filter(|m| m.hp > 0 && !m.acknowledged && m.team() == team && m.visible());
-        let ready = !self.native.berserk && self.native.barrier == 0;
-        let ritual = match id {
-            260 | 264 | 60102 if self.low_health_condition() && ready && roll() % 300 < 5 => {
-                Some(Ritual::Sacrifice)
-            }
-            263 | 55008
-                if self.native.repairs < 3 && now.wrapping_sub(self.native.last_repair) >= 7000 =>
-            {
-                if let Some(v) = peers
-                    .filter(|m| vehicle::vehicle(m.info.monster_index))
-                    .min_by_key(|m| m.hp)
-                    && (v.hp as f32) < v.max_hp() as f32 * 0.3
-                {
-                    if object_distance(self.position(), v.position()) > 100 {
-                        self.move_to(map, v.position(), dt, now)?;
-                        return Ok(());
-                    }
-                    Some(Ritual::Repair(v.identity()))
-                } else {
-                    None
-                }
-            }
-            261 | 262 | 265 | 266 | 55024 | 61433 | 61434 => {
-                if matches!(self.condition, Some([0, _] | [2, 0]))
-                    && self.native.casts < 3
-                    && peers
-                        .clone()
-                        .filter(|m| {
-                            m.summon
-                                .as_ref()
-                                .is_some_and(|s| s.source == Some(self.identity()))
-                        })
-                        .count()
-                        < 2
-                    && roll() % 300 < 20
-                {
-                    Some(Ritual::Summon)
-                } else if matches!(self.condition, Some([0, _] | [2, 1])) && roll() % 300 < 20 {
-                    let pope = matches!(id, 262 | 266 | 61434);
-                    peers
-                        .filter(|m| matches!(m.info.monster_index, 260 | 263 | 55008 | 264))
-                        .find(|m| !m.native.berserk && m.native.barrier == 0)
-                        .map(|m| {
-                            if pope {
-                                Ritual::Berserk(m.identity())
-                            } else {
-                                Ritual::Barrier(m.identity())
-                            }
-                        })
-                } else {
-                    None
-                }
-            }
-            _ => None,
-        };
-        if let Some(r) = ritual
-            && self
-                .data
-                .native
-                .as_ref()
-                .is_some_and(|n| n.extra.contains_key(&r.motion()))
-        {
-            self.switch(State::Ritual(r), now)?;
-            return Ok(());
-        }
-
         if let Some(i) = candidates.and_then(|rows| vehicle::choose_attack(rows, &mut roll)) {
-            self.right = self.data.direction(target[0] >= self.position()[0]);
+            self.right = self.data.direction(if vehicle::vehicle(id) {
+                target[0] > self.position()[0]
+            } else {
+                target[0] >= self.position()[0]
+            });
             // 835830 原攻击槽 3 在进入状态 8 前改为施法，05 直接写入 0A 和参数 3。
             if matches!(id, 50012 | 56417) && self.data.skills[i].index == 3 {
                 self.switch(State::Ritual(Ritual::TombStoneRain), now)?;
@@ -365,7 +339,11 @@ impl Monster {
             }
             return Ok(());
         }
-        let point = self.native_destination(map, target, now, roll);
+        let point = if believer(id) || vehicle::vehicle(id) {
+            self.native_mode_walk(map, Some(target), now, roll)?
+        } else {
+            self.native_destination(map, target, now, roll)
+        };
         self.move_to(map, point, dt, now)
     }
 
@@ -381,11 +359,10 @@ impl Monster {
         if let Some(walk) = self.pending_walk(now) {
             return walk;
         }
-        // 8311B0、832CD0 在发现目标后进入 4，随后以各派生类的概率切换 4 和 5。
-        let id = self.info.monster_index;
+        // 只有未接入独立思考时钟的龙类走此处。信徒和车辆由 +60C 选择模式。
         let mode = match self.control.heading.map(|h| h.mode) {
             Some(Mode::Approach) if roll() % 100 < 10 => Mode::Pursue,
-            Some(Mode::Pursue) if roll() % 100 >= if vehicle::vehicle(id) { 2 } else { 1 } => {
+            Some(Mode::Pursue) if roll() % 100 >= 1 => {
                 Mode::Pursue
             }
             _ => Mode::Approach,
@@ -510,17 +487,31 @@ impl Battle {
             if !m.native.sacrifice && m.native.pending.is_empty() {
                 continue;
             }
-            if m.native.sacrifice {
-                m.native.sacrifice = false;
-                m.native.pending.push(Ritual::Sacrifice);
+            if m.native.sacrifice && m.master()==Some(local) && !m.native.summoned {
+                if m.state == State::Ritual(Ritual::Sacrifice) && m.hp > 0 {
+                    // 835146 先切状态五并传入动作五，+300D 保留到死亡淡出完成。
+                    // 50B9CF 读取 +22D8。4C1650 初始化 FFFF，50166F 只由最后有效的角色归属写入。
+                    m.killer = Some(m.control.attacker.unwrap_or(u16::MAX));
+                    m.hp = 0;
+                    m.switch(State::Down, now)?;
+                    if let Some(d) = &mut m.death { d.action = 5; }
+                } else if m.hp == 0 && m.death_ready() && m.native.sacrifice_rows == 0
+                    && m.death.as_ref().is_some_and(|d|d.action==5) && !m.acknowledged
+                {
+                    // 50B958 → 834160 在 +5F8 读取标志，只有控制端生成。换主不重复已经开始的批次。
+                    m.native.pending.push(Ritual::Sacrifice);
+                }
             }
             for r in std::mem::take(&mut m.native.pending) {
                 let m = &self.monsters[i];
                 let team = m.team();
                 match r {
                     Ritual::Barrier(id) | Ritual::Berserk(id) => {
+                        if matches!(r, Ritual::Berserk(_)) {
+                            self.monsters[i].native.sounds.push("BELIEVER_COMMAND");
+                        }
                         let Some(v) = self.monsters.iter_mut().find(|v| {
-                            v.identity() == id && v.hp > 0 && !v.acknowledged && v.team() == team
+                            v.identity() == id && v.hp > 0 && !v.acknowledged
                         }) else {
                             continue;
                         };
@@ -528,62 +519,34 @@ impl Battle {
                             if matches!(r, Ritual::Berserk(_)) {
                                 if !v.native.berserk {
                                     v.native.berserk = true;
+                                    v.condition_warlike = 100;
+                                    v.native.tint_since = Some(now);
+                                    v.native.sounds.push("BELIEVER_COMMAND");
                                     v.native_layers(now)?;
                                 }
                             } else {
                                 v.native.barrier = 5;
+                                v.native.tint_since = Some(now);
                             }
                         }
                     }
-                    Ritual::Summon | Ritual::Sacrifice if m.master() == Some(local) && m.hp > 0 => {
-                        let sacrifice = r == Ritual::Sacrifice;
+                    Ritual::Sacrifice if m.master()==Some(local) && m.hp==0 && !m.native.summoned => {
                         let mut random = |n: u32| player.runtime.damage.random_value() % n;
-                        let count = if sacrifice { 2 + random(2) } else { 1 };
-                        let mut packet = SummonPacket {
-                            channel: false,
-                            source: m.identity(),
-                            inherited: 0,
-                            team,
-                            monsters: Vec::new(),
-                        };
+                        let count = 2 + random(2);
+                        let source = m.identity();
+                        let inherited = m.inheritance();
+                        let mut rows = Vec::with_capacity(count as usize);
                         for _ in 0..count {
                             let mut p = m.position();
-                            let (index, action, data) = if sacrifice {
-                                let vx = 100 + random(200);
-                                let vy = 50 + random(100);
-                                let axes = [1 - random(2) as u8, 3 - random(2) as u8];
-                                let vz = 40 + random(60);
-                                let mut data: Vec<_> = [vx, vy, vz]
-                                    .into_iter()
-                                    .flat_map(|v| (v as u16).to_le_bytes())
-                                    .collect();
-                                data.extend(axes);
-                                p[2] += 20;
-                                p[1] = (p[1] + random(20) as i32 - 10)
-                                    .clamp(0, map.rows() as i32 * 12 - 1);
-                                p[0] = (p[0] + random(40) as i32 - 20)
-                                    .clamp(0, map.columns() as i32 * 16 - 1);
-                                ([250, 252][random(2) as usize], 1, data)
-                            } else {
-                                let id = m
-                                    .data
-                                    .native
-                                    .as_ref()
-                                    .and_then(|n| n.parameter)
-                                    .context("missing summon index")?;
-                                let value = match id {
-                                    600 => 2,
-                                    601 => 1,
-                                    602 => 3,
-                                    603 => 4,
-                                    _ => anyhow::bail!("unknown zealot summon {id}"),
-                                };
-                                (id as u16, 2, vec![value])
-                            };
-                            packet.monsters.push(SummonMonster {
-                                index,
-                                action,
-                                data,
+                            let data = summon::starfish_launch(&mut random);
+                            p[2] += 20;
+                            p[1] = (p[1] + random(20) as i32 - 10)
+                                .clamp(0, map.rows() as i32 * 12 - 1);
+                            p[0] = (p[0] + random(40) as i32 - 20)
+                                .clamp(0, map.columns() as i32 * 16 - 1);
+                            let index = [250, 252][random(2) as usize];
+                            rows.push(SummonMonster {
+                                index, action:1, data,
                                 level: m.info.monster_level,
                                 identity: [u16::MAX; 2],
                                 direction: u8::from(m.right),
@@ -593,16 +556,14 @@ impl Battle {
                                 field_2d50: 0,
                             });
                         }
-                        self.summon(pvf, map, player, packet, now)?;
-                        if sacrifice {
-                            let m = &mut self.monsters[i];
-                            m.killer = Some(local);
-                            m.hp = 0;
-                            m.switch(State::Down, now)?;
-                            if let Some(d) = &mut m.death {
-                                d.action = 5;
-                            }
+                        // 833970 对每一只分别调用 4FAB70。4FAC9E…4FAD5C 每次写一个 16h、数量一。
+                        for row in rows {
+                            let packet = SummonPacket {
+                                channel: false, source, inherited, team, monsters: vec![row],
+                            };
+                            self.summon(pvf, map, player, packet, now)?;
                         }
+                        self.monsters[i].native.summoned = true;
                     }
                     _ => {}
                 }
@@ -617,6 +578,7 @@ impl Monster {
     /// 8398F0、839A10 的四点围绕合法目标展开，最外侧预警允许越过地图边缘。
     fn warning_in_bounds(&self, map: &CNRDMap, x: i32, y: i32) -> bool {
         let [dx, dy] = match self.state {
+            _ if self.info.monster_index==502 => [100,0],
             _ if self.info.monster_index==50007 => [25,25],
             _ if native_rtti::keraha(self.info.monster_index) && !matches!(self.state, State::Attack(_)) => [100, 100],
             State::Waiting | State::Moving if self.data.attack_motion.kinol.is_some() => [25, 25],
@@ -670,6 +632,18 @@ impl Monster {
             _ => None,
         }
     }
+    /// 833990、833B30 只认状态八的原始攻击槽零。
+    pub(super) fn contact_thunder(&self) -> Option<u32> {
+        let State::Attack(i) = self.state else { return None };
+        if self.data.skills[i].index != 0 { return None }
+        self.thunder().map(|(_,_,chance)|chance)
+    }
+    /// +268 在 507FA0 之前逐目标判定。即使 STUCK 也按被碰撞对象的坐标生成预警。
+    pub(super) fn roll_thunder(&mut self, [x,y,_]:[i32;3], roll:impl FnOnce()->u32) {
+        if self.contact_thunder().is_some_and(|chance|roll()%100 < chance) {
+            self.native.markers.push([x,y]);
+        }
+    }
 }
 /// 8339E7 和 833B87 在命中点地面建立模式 1 的预警，结束后按派生类选择落雷。
 fn thunder_warning(
@@ -721,15 +695,23 @@ impl Battle {
         for m in &mut self.monsters {
             if let Some(accepted)=m.objects.receive_cloud_warning(p,now)? {return Ok(accepted);}
         }
+        let monster_count = self.monsters.len();
         let Some(m) = self.monsters.iter_mut().find(|m| {
             Some(m.identity()) == p.owner
-                && (m.warning_template().is_some() || m.info.monster_index == 3002 || m.data.flower.is_some())
+                && (m.tree.is_some() || m.warning_template().is_some() || m.info.monster_index == 3002 || m.data.flower.is_some())
                 && m.master() == Some(sender)
                 && m.hp > 0
                 && !m.acknowledged
         }) else {
             return Ok(false);
         };
+        if m.tree.is_some() {
+            let Ok(data)=WarningData::header(&p.data) else {return Ok(false)};
+            if !m.warning_in_bounds(map,x,y) || *p!=lotus_warning(m.identity(),p.identity,data)
+                || !m.accept_tree_warning(data,now) {return Ok(false)}
+            m.objects.monster_warning(pvf,m.identity(),p,true,now)?;
+            return Ok(true);
+        }
         // 842CF0 的最后几组雷可能晚于咆哮动作，按各自的预警正文和次数验收。
         if m.info.monster_index==17 {
             let Ok(data)=WarningData::header(&p.data) else{return Ok(false)};
@@ -859,7 +841,8 @@ impl Battle {
             (_, 1) if m.data.attack_motion.kinol.is_some() => 4,
             (id, 1 | 2) if native_rtti::keraha(id) => 4,
             (id, 3) if native_rtti::evil_eye(id) => 1,
-            (_, 0) if m.thunder().is_some() => 1,
+            (_, 0) if m.thunder().is_some() => (self.roster.members.iter().flatten().count()
+                + self.apcs.len() + monster_count.saturating_sub(1)).min(usize::from(u8::MAX)) as u8,
             _ => return Ok(false),
         };
         if !m.warning_in_bounds(map, x, y)

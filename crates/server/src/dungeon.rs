@@ -430,19 +430,21 @@ impl Session {
         }
         let members = party.map_or(1, |p| p.actors().count());
         let position = [start[0].try_into()?, start[1].try_into()?];
+        // DungeonEntryHandler 在首房分配活动前已选定迷宫。此处只更新本地状态，扣费成功后再发两份通知。
+        let dungeon_frame = Notification::DungeonInfo(info).frame()?;
+        entry.notify(&store.archive, maps, &dungeon_frame)?;
+        let seed = play::room_random::fresh_seed();
         let room = StartMap {
             position,
-            map_random_seed: random.random(),
+            map_random_seed: seed,
             dungeon_flags: combat.grade(),
-            info: MapInfo::Create(combat.prepare_room(&store.archive,&entry,maps,map_index,members,position)?),
+            info: MapInfo::Create(combat.prepare_room(
+                &store.archive, &entry, maps, map_index, members, position, &store.database, seed,
+            )?),
         };
-        let notifications = [
-            Notification::DungeonInfo(info).frame()?,
-            Notification::StartMap(room).frame()?,
-        ];
-        for frame in &notifications {
-            entry.notify(&store.archive, maps, frame)?;
-        }
+        let map_frame = Notification::StartMap(room).frame()?;
+        entry.notify(&store.archive, maps, &map_frame)?;
+        let notifications = [dungeon_frame, map_frame];
         let layout = entry.layout().context("missing dungeon layout")?;
         combat.quest_room = eligible.active.iter().find_map(|id| {
             let room = layout.quest_rooms.iter().find(|r| r.quest == *id)?;

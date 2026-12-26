@@ -13,7 +13,8 @@ pub struct Suspension {
     pub(crate) origin: [i32; 3],
     pub(crate) position: [i32; 3],
     pub(crate) facing: MovementDirection,
-    pub(crate) impulse: [i32; 2],
+    /// 8223F5 直接回待机，其余来源按给定的两项速度申请状态四。
+    pub(crate) impulse: Option<[i32; 2]>,
     /// +494 控制是否接受挣脱输入。普通悬空拘束不消耗按键。
     pub(crate) shakeable: bool,
     /// 7F12C0 优先恢复原点，堵塞时从附着者的当前位置搜索。
@@ -27,7 +28,15 @@ impl Suspension {
         map: &crate::world::CNRDMap,
         foot: crate::world::CollisionFootprint,
         floating_height: i32,
-    ) -> ([i32; 3], [i32; 5]) {
+    ) -> ([i32; 3], Option<[i32; 5]>) {
+        let Some([push, lift]) = self.impulse else {
+            // 8222DA 只试当前位置向上一格，失败时恢复抓取前原点。
+            let [x,y,z] = self.position;
+            let point = [x,y-1,z];
+            let valid = map.can_place_character(
+                &crate::world::CollisionFootprint {position: point, ..foot}, floating_height, &[]);
+            return (if valid {point} else {self.origin}, None);
+        };
         let position = if let Some([x,y,_]) = self.attached_at {
             let [ox,oy,z] = self.origin;
             let valid = |a,b| map.can_place_character(
@@ -39,9 +48,8 @@ impl Suspension {
         } else {
             map.release_position(foot, floating_height, self.origin, 200)
         };
-        let [push, lift] = self.impulse;
         let phase = if position[2] <= 0 && lift <= 0 { 2 } else { 0 };
-        (position, [MovementDirection::Stopped as i32, phase, 1, push, lift])
+        (position, Some([MovementDirection::Stopped as i32, phase, 1, push, lift]))
     }
 }
 
@@ -245,6 +253,20 @@ impl HoldShake {
         if sequence == self.feedback || *remaining <= 1 { return 0; }
         let duration = (clock.clip.duration_ms() as f32 * 100. / clock.speed_percent) as u32;
         let threshold = (duration.saturating_mul(5) / 1000).max(1);
+        self.advance_group(actor,map,hold,remaining,threshold)
+    }
+
+    /// 51CF50 交付同一份输入序号。82CE42 每次有效通知缩短一次，另两类按动画时长分组。
+    pub(crate) fn advance_group(
+        &mut self,
+        actor: &CharacterRuntime,
+        map: &crate::world::CNRDMap,
+        hold: &mut Suspension,
+        remaining: &mut i32,
+        threshold: u32,
+    ) -> i32 {
+        let sequence = actor.resources.statuses.shake_sequence;
+        if sequence == self.feedback || *remaining <= 1 { return 0; }
         let allowed = ((*remaining - 1) as u32).saturating_mul(threshold);
         let received = sequence.wrapping_sub(self.last).min(allowed);
         let groups = received / threshold;

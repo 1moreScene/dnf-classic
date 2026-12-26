@@ -382,6 +382,20 @@ mod tests {
         assert_eq!(peer.apcs[0].player.runtime.death_outputs.len(), 3);
         assert_eq!(deaths.len(), 1);
         assert_eq!(deaths[0].1, 22);
+        // 再用同一地图 APC 独立推进一次无角色归属的死亡，控制者仍为 22。
+        let mut field = Battle::load_with_equipment(&pvf, &maps, &room, false, 0, Some(&catalog))?;
+        field.install_control(22, None, 0);
+        field.apcs[0].player.runtime.assign_hp(0, true);
+        let mut reports = vec![];
+        for now in (0..5000).step_by(16) {
+            field.advance_apcs(&target, &[], &room.collision, now, &mut reports)?;
+        }
+        assert_eq!(reports.len(), 1);
+        let cmd = field.death_command(&reports[0].0, reports[0].1, 0)?;
+        let [x, y, _] = field.apcs[0].player.runtime.position();
+        assert_eq!((cmd.uid, cmd.killer), (id[1], u16::MAX));
+        assert_eq!(cmd.position, [x as u16, y as u16]);
+        assert!(cmd.contributions.is_empty() && !field.open());
         assert!(!peer.open());
         let uid = peer.apcs[0].info.monster_unique_id;
         peer.boss_checked(uid, false)?;
@@ -1664,13 +1678,14 @@ impl Battle {
                 }
             }
             if a.hostile()
+                && a.summoned.is_none()
                 && a.player.runtime.controlling
                 && !a.reported
-                && let Some(killer) = a.killer
                 // 4D128A → 4D24C0 → 4D25F9，倒地和状态 5 的计时完成后才提交 42。
                 && a.death_finished(now)?
             {
-                deaths.push((a.info.clone(), killer));
+                // 4D25CE 的缺省归属同样为 FFFF。地图机关没有角色来源，不能借用控制席。
+                deaths.push((a.info.clone(), a.killer.unwrap_or(u16::MAX)));
                 a.reported = true;
             }
         }

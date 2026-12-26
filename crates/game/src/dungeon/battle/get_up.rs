@@ -42,7 +42,17 @@ enum Transition {
 
 /// 81DD32、81DE69 的 +301D 开关，和落地虚表对应。
 pub(super) fn can_jump(index: u16) -> bool {
-    factory::route(index) == Route::Master || native_rtti::alex(index)
+    hunter_master(index) || native_rtti::alex(index)
+}
+
+/// +6F0 的 81C340 与 CNHunterMaster 原工厂同域，选敌、吐毒、台词和起身复用。
+pub(super) fn hunter_master(index: u16) -> bool {
+    factory::route(index) == Route::Master
+}
+
+/// 81C290 的三个派生入口都经过 CNHunter 的 81D190 和 81BC00。
+pub(super) fn hunter(index: u16) -> bool {
+    factory::route(index).hunter()
 }
 
 impl Route {

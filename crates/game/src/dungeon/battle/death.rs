@@ -173,6 +173,12 @@ impl Battle {
 }
 
 impl Monster {
+    /// 4C1650、50165C、50B9CF。控制端实际扣到零时，地图行没有角色归属也须提交一次 42。
+    /// None 仍用于未发生本地击杀或无需频道确认的无主召唤物。FFFF 不参与伤害和评分计算。
+    pub(super) fn record_lethal_hit(&mut self, owner: Option<u16>) {
+        self.killer = owner.or(self.control.attacker).or_else(|| self.is_map_monster().then_some(u16::MAX));
+    }
+
     /// 原频道外立即移除不生成死亡动作、死亡特效或末动作，独立发射物继续由原世界推进。
     pub(super) fn retire_immediately(&mut self,now:i32)->Result<()> {
         ensure!(!self.is_map_monster(),"immediate removal requires a non-channel monster");
@@ -253,6 +259,8 @@ impl Monster {
 
     /// 死亡不透明度只影响绘制，门和掉落仍等频道的 38。
     pub fn alpha(&self) -> u8 {
+        // 82B270 进入状态 5 后将主体置空，另交给场景播放独立死亡动画。
+        if self.data.lower_spirit.is_some() && self.state==State::Down {return 0;}
         match &self.death {
             Some(d) if d.finished => 0,
             Some(d) => d.alpha(self.last.unwrap_or(d.at)),

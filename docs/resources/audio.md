@@ -149,7 +149,9 @@ cargo test --locked -p dnf-client --lib audio:: -- --include-ignored
 
 [打包脚本](../../tools/audio_resources.py) 从 TWN 引用的 MAP 的 `[sound]`、控件与动作标签递归选取 ITEM。保留原 `audio.xml`，在 `dnf-client/audio-resources.json` 登记 82 个标签、11 首 Ogg、9 个重新打包的 NPK，合计 57 个 WAV。整份 XML 有 7123 条顶层声明，包含重名项。`BE9DC0–BE9E08 → BEA420` 查询已登记的哈希节点，已有记录时销毁新对象，首条成功登记生效；节点 `+10` 是记录指针，并非标签的 `LOOP_DELAY`。打包器与运行时共用这一顺序，重复组的 ITEM 不进入先前的组。诺伊佩拉召唤物的 `SHU_DIE` 因而使用 XML 首条 `sounds/char/wizard/effect/shu_die.wav`。原指令十二组查表/注册门、真实 XML 消费者和实际样本混音见 [noirpera-ador.json](../pvf-script/evidence/noirpera-ador.json)、`test_audio.AudioTests.test_noirpera_duplicate_registration` 与 `noirpera_audio_doll_duplicate_sample`。
 
-音效支持当前素材的 44100 Hz 单声道 PCM8/PCM16，音乐为双声道 Vorbis。44.1 kHz 音乐直接混音。`vilmark.ogg`、`vilmark_boss.ogg`、`odesa.ogg`、`odesa_boss.ogg` 和 `grozny_boss.ogg` 的原版文件头声明 48 kHz。按原采样率解码，复用设备输出的线性插值，在 44.1 kHz 混音时钟上保留跨包相位。源文件不转码。此处采用项目已有的插值方法，未验证与 FMOD 逐样本相同。
+音效支持 44100 Hz 单声道 PCM8/PCM16 和 22050 Hz 单声道 PCM8。`BE82D1` 设置的 44100 Hz 是混音频率。Citris-60 的 `SoundPacks/sounds_mon_act2.npk` 中，`drgm_die.wav` 和 `drgm_jail.wav` 的 RIFF `fmt ` 均声明 22050 Hz，分别有 31021 和 24255 个采样。两者在项目包中与原包逐字节一致。混音时偶数帧取原值，奇数帧取相邻采样的均值，最后一帧保持末值。播放游标和结束时刻按混音帧计算，分别输出 62042 和 48510 帧。
+
+音乐为双声道 Vorbis。44.1 kHz 音乐直接混音。`vilmark.ogg`、`vilmark_boss.ogg`、`odesa.ogg`、`odesa_boss.ogg` 和 `grozny_boss.ogg` 的原版文件头声明 48 kHz。按原采样率解码，复用设备输出的线性插值，在 44.1 kHz 混音时钟上保留跨包相位。源文件不转码。音效和音乐的线性插值均未验证与 FMOD 逐样本相同。
 
 原 XML 中 `EXPELLER_ALIVE_01/02` 声明的 `expelleramb_alive_01/02.wav` 在此版本全部原 SoundPacks 索引中均不存在，不能用名称相近的其它样本代替。`BEC410` 保留 FILE 声明，实际 `BEA000 → BEBE50 → BEAD70` 取得空样本时结束该次请求，不建立播放槽。来源维护器明确记录的缺失叶子因此保留标签和原组权重，失败请求不重抽、不循环，也不阻断声音库；漏挂载的其它声明仍报错。证据包含原 XML 摘要、全部声音包摘要及四组原请求链执行。
 

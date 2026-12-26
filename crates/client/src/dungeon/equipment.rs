@@ -502,6 +502,7 @@ impl DungeonScene {
         let mut scene: std::sync::Arc<[_]> = scene.into();
         if let Some(traps) = &mut self.world.traps {
             traps.world.install_bodies(bodies.clone().into());
+            self.combat.battle.install_map_plant_targets(&mut traps.world,members.iter().map(|a|&a.player));
             let host = members.iter().position(|a| a.actor_id == self.combat.battle.host_actor())
                 .context("missing MAP controller")?;
             self.world.advance_traps(pvf, now, scene.clone(), host != 0,
@@ -561,7 +562,8 @@ impl DungeonScene {
             self.combat.battle.deliver_area_changes(members.iter_mut().map(|a| &mut a.player))?;
         }
         // 578320 只扫描活动对象。召唤槽、被动对象和场景触发器都不占玩家席位。
-        let fields = members.iter().any(|m| m.player.has_auras())
+        let fields = self.combat.battle.has_monster_auras()
+            || members.iter().any(|m| m.player.has_auras())
             || self.combat.battle.apcs.iter().any(|a| a.player.has_auras());
         if fields || members.iter().any(|m| !m.effects.auras.is_empty()) {
             self.combat.battle.append_aura_actors(&mut actors);

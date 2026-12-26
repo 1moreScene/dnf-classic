@@ -22,6 +22,48 @@ def cost(machine, base, grade, current, maximum=35, rate=1.0):
     return machine.call(0x459c30, [base, current, maximum, grade, 0, bits])
 
 
+class NativeShopRules(unittest.TestCase):
+    """执行同版客户端的出售入口、数量传递和确认后的鼠标切换。"""
+
+    def test_sell_mode(self):
+        """替代发包与关闭窗口，分别核对装备、单件和多件在确认前后的模式。"""
+        from unicorn.x86_const import (UC_X86_REG_EAX, UC_X86_REG_EBP, UC_X86_REG_EBX,
+                                       UC_X86_REG_ECX, UC_X86_REG_EDX, UC_X86_REG_ESI, UC_X86_REG_ESP)
+        m = OriginalSkills()
+        manager, popup, table, number = (m.allocate(length) for length in (0x1a00, 0x100, 0x60, 0x50))
+        m.write_i(popup, table)
+        m.write_i(table + 0x38, m.code + 0xe00)
+        m.cpu.mem_write(m.code + 0xe00, b'\xc3')
+        m.write_i(popup + 0x10, manager)
+        m.write_i(0x108c6f0, manager)
+        m.write_i(popup + 0xd8, m.actor)
+        m.cpu.mem_write(0x9aa1e0, b'\xc3')
+        for start in (0x952090, 0x952175, 0x952127):
+            for mode in (5, 0):
+                m.call(0x94e0d0, [mode], manager)
+                m.cpu.reg_write(UC_X86_REG_EBX, manager)
+                m.cpu.reg_write(UC_X86_REG_ESI, m.actor)
+                m.cpu.reg_write(UC_X86_REG_ESP, 0x200f000)
+                if start == 0x952127:
+                    m.cpu.reg_write(UC_X86_REG_EBP, 0x200e000)
+                    m.write_i(0x200e00c, 1)
+                    m.cpu.emu_start(start, 0x952149, count=30)
+                    # 只传递 A74BA0 写入的入口和确认标记，跳过输入框交互。
+                    m.write_i(number + 0x3c, m.cpu.reg_read(UC_X86_REG_EAX))
+                    m.write_i(number + 0x40, m.cpu.reg_read(UC_X86_REG_EDX))
+                    m.cpu.reg_write(UC_X86_REG_ESI, number)
+                    m.cpu.reg_write(UC_X86_REG_ECX, 1)
+                    m.cpu.reg_write(UC_X86_REG_EDX, 0)
+                    m.cpu.reg_write(UC_X86_REG_EAX, 3)
+                    m.cpu.emu_start(0xa757ed, 0xa7580a, count=30)
+                else:
+                    m.cpu.emu_start(start, 0x952196, count=30)
+                self.assertEqual(m.read_i(manager + 0x19a0), 0)
+                self.assertEqual(m.cpu.mem_read(0x1160430, 1)[0], int(mode == 5))
+                m.call(0x9aa380, [], popup)
+                self.assertEqual(m.read_i(manager + 0x19a0), mode)
+
+
 class NativeSkillRules(unittest.TestCase):
     """隔离执行原技能管理器和学习栏，输入为同版本的鬼剑士技能。"""
 
@@ -924,6 +966,29 @@ class NpcSession(unittest.TestCase):
                              [(41,5092,1),(73,3175,5)])
             self.assertEqual(db.execute('SELECT durability FROM character_items WHERE slot=10').fetchone(),(35,))
 
+    def test_sell_continue(self):
+        """出售模式只开一次，先卖堆叠中的一件，再点剩下的一件，确认后右键退出。"""
+        from test_item_hover import checkpoint, click as press
+        self.seed([(0, 73, 3175, 2, 0, b'', 0)]).close()
+        self.db = self.root / 'characters.sqlite'
+        before = self.state()[0]
+        events = ENTER + enter_street() + click(30, 235) + [
+            press('npc:shop'), press('inventory:page:2'), press('shop:sell')]
+        events += click(348, 220) + [checkpoint('amount'), press('stack-number:minus'),
+                                    press('stack-number:ok'), checkpoint('quote'),
+                                    press('trade:accept'), dict(type='wait_server'), checkpoint('first')]
+        events += click(348, 220) + [checkpoint('second'), press('trade:accept'),
+                                    dict(type='wait_server'), checkpoint('empty')]
+        events += test_equipment.right_click(348, 220) + [checkpoint('exit')]
+        points = self.ui(events, 'sell-continue')[0]['checkpoints']
+        for key in ('amount', 'quote', 'second', 'exit'):
+            self.assertEqual(points[key]['ui']['cursor']['frame'], 62, key)
+        for key in ('first', 'empty'):
+            self.assertIn(points[key]['ui']['cursor']['frame'], range(68, 72), key)
+        self.assertIn('trade:accept', points['second']['control_names'])
+        self.assertIn('shop:sell', points['exit']['control_names'])
+        self.assertEqual(self.state(), (before + 4, []))
+
     def test_sell_stack(self):
         """两种出售入口均按堆叠数量选择，只有成功回包播放背包金币音效。"""
         from test_inventory_discard import state
@@ -934,16 +999,18 @@ class NpcSession(unittest.TestCase):
         choose = [press('shop:sell')] + click(348, 220)
         drop = click(348, 220)[:2] + [pointer(93, 214), dict(type='mouse', down=False)]
         events = ENTER + enter_street() + click(30, 235) + [press('npc:shop'), press('inventory:page:2')]
-        events += choose + [checkpoint('whole'), press('stack-number:cancel')]
+        events += choose + [checkpoint('whole'), press('stack-number:cancel'), checkpoint('amount_cancel')]
         events += drop + [checkpoint('drag'), press('stack-number:minus-ten'),
                           press('stack-number:ok'), checkpoint('zero')]
         events += choose + [press('stack-number:minus'), press('stack-number:ok'),
-                            checkpoint('confirm'), press('trade:cancel')]
+                            checkpoint('confirm'), press('trade:cancel'), checkpoint('quote_cancel')]
         events += drop + [dict(type='text', text='7'), press('stack-number:ok'),
                           checkpoint('again'), press('trade:accept'), dict(type='wait_server'),
                           checkpoint('sold')]
         events += choose + [checkpoint('one'), press('trade:cancel')]
         points = self.ui(events, 'sell-stack')[0]['checkpoints']
+        for key in ('amount_cancel', 'quote_cancel', 'sold'):
+            self.assertEqual(points[key]['ui']['cursor']['frame'], 62, key)
         for key in ('whole', 'drag'):
             self.assertEqual(state(points[key], 'stack-number:input')['editor']['text'], '8')
             self.assertNotIn('trade:accept', points[key]['control_names'])
@@ -997,7 +1064,7 @@ class NpcSession(unittest.TestCase):
         actions+=click(378,220)[:2]+[pointer(93,214),dict(type='mouse',down=False),
                                     dict(type='checkpoint',name='dropped')]+button('trade:cancel')
         actions+=button('shop:sell')+[dict(type='checkpoint',name='sell')]+click(378,220)+button('trade:accept')
-        actions+=[dict(type='wait_server')]
+        actions+=[dict(type='wait_server'),dict(type='checkpoint',name='after_sale')]
         report = self.ui(actions, 'trade')[0]
         points = report['checkpoints']
         tags = [c['Play']['tag'] for c in report['audio']['commands'] if 'Play' in c]
@@ -1010,6 +1077,7 @@ class NpcSession(unittest.TestCase):
         self.assertIn('trade:accept',points['dropped']['control_names'])
         self.assertIn(points['buy']['ui']['cursor']['frame'],range(64,68))
         self.assertIn(points['sell']['ui']['cursor']['frame'],range(68,72))
+        self.assertIn(points['after_sale']['ui']['cursor']['frame'],range(68,72))
         self.assertEqual(len(self.state()[1]),3)
         self.assertGreater(self.state()[0],7900)
         self.assertLess(self.state()[0],10000)

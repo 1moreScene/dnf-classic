@@ -11,7 +11,24 @@ pub(in crate::dungeon) fn enabled(db: &Connection) -> Result<bool> {
 }
 
 impl Combat {
-    /// AppendEventMonsters 在首次有效 MOVE_MAP 锁定计划。第二类声明没有参考服的启动消费者，不代套活动 36。
+    /// DungeonRoomsHandler 每次新房重建 Random。首房先抽计划，当前房间的位置接着使用该序列。
+    pub(super) fn room_event_monsters(
+        &mut self,
+        pvf: &Archive,
+        entry: &DungeonEntry,
+        db: &Connection,
+        seed: u32,
+        pos: [u8; 2],
+        data: &mut MapCreateInfo,
+    ) -> Result<()> {
+        // 活动未开或者该房没有计划时不必初始化取样表。
+        let mut random = None;
+        let mut draw = |n| random.get_or_insert_with(|| room_random::RoomRandom::new(seed)).below(n);
+        self.plan_event_monsters(pvf, entry, db, &mut draw)?;
+        self.append_event_monsters(entry, pos, data, |n| draw(n as u32) as usize)
+    }
+
+    /// DungeonEntryHandler:790 经 prepareObjectDrops 在首房锁定计划。第二类没有活动 36 的启动依据。
     pub(in crate::dungeon) fn plan_event_monsters(
         &mut self,
         pvf: &Archive,

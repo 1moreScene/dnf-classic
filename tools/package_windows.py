@@ -69,7 +69,8 @@ def serve(exe, cwd, env, database):
             if not endpoint.startswith("127.0.0.1:") or (len(command) == 3 and endpoint != "127.0.0.1:18002"):
                 raise RuntimeError(f"本机监听失败 {line!r}")
             print("验证监听地址", endpoint, flush=True)
-            yield ["--server", "localhost:" + endpoint.split(":")[1]] if len(command) > 3 else []
+            # 发行包可能带有公网入口，打包自检始终只连接刚启动的本机测试服。
+            yield ["--server", "localhost:" + endpoint.split(":")[1]]
         finally:
             process.terminate()
             process.wait(timeout=10)

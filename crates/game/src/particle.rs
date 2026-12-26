@@ -138,15 +138,32 @@ impl Emitter {
         position: [f32; 3],
         right: bool,
         frame: EffectFrame,
-        mut random: impl FnMut() -> u32,
+        random: impl FnMut() -> u32,
     ) -> Result<Vec<Spawn>> {
+        let mut result = Vec::new();
+        self.advance_into(doc, now, position, right, frame, random, &mut result)?;
+        Ok(result)
+    }
+
+    /// 93BF32 要求先生成整批运动块再抽取素材。一次只处理一个发射器，场景可顺序复用缓冲。
+    pub(crate) fn advance_into(
+        &mut self,
+        doc: &ParticleDocument,
+        now: i32,
+        position: [f32; 3],
+        right: bool,
+        frame: EffectFrame,
+        mut random: impl FnMut() -> u32,
+        result: &mut Vec<Spawn>,
+    ) -> Result<()> {
+        result.clear();
         let elapsed = now.wrapping_sub(self.origin_ms);
         ensure!(elapsed >= self.elapsed, "particle clock moved backwards");
         ensure!(frame.grade <= 3, "invalid effect quality");
         let freq = doc.frequency.unwrap_or_default();
         if self.finished || freq == 0. || doc.objects.is_empty() {
             self.finished = true;
-            return Ok(Vec::new());
+            return Ok(());
         }
         let center = std::array::from_fn(|k| {
             position[k] + doc.creation_pos[k] as f32 * if k == 0 && !right { -1. } else { 1. }
@@ -167,7 +184,7 @@ impl Emitter {
             .copied()
             .unwrap_or_else(|| i32::from(doc.order == "[randomize]"));
         if selected == 0 || self.factor == 0. {
-            return Ok(Vec::new());
+            return Ok(());
         }
         let burst = freq == -1.;
         let rate = if burst {
@@ -198,11 +215,19 @@ impl Emitter {
         }
         let count = truncate_i32(self.credit.into());
         if count <= 0 {
-            return Ok(Vec::new());
+            return Ok(());
         }
         self.credit -= count as f32;
-        let mut result = Vec::new();
-        result.try_reserve(count as usize)?;
+        // 93DF20 长帧补发的年龄随序号单调递增，过期尾部既不采样也不分配缓冲。
+        let wanted = match doc.life {
+            Some(life) if life > 0 && burst && elapsed >= life => 0,
+            Some(life) if life > 0 && delta > life => {
+                ((i64::from(life) * i64::from(count) + i64::from(delta) - 1) / i64::from(delta))
+                    as usize
+            }
+            _ => count as usize,
+        };
+        result.try_reserve(wanted)?;
         for i in 0..count {
             // 93DF20..93DF65：正频率补发按本批序号回推年龄，单批使用生成器已经过的时间。
             let age = if burst {
@@ -211,7 +236,7 @@ impl Emitter {
                 truncate_i32(f64::from(i) * f64::from(delta) / f64::from(count))
             };
             if doc.life.is_some_and(|life| life != 0 && age >= life) {
-                continue;
+                break;
             }
             let mut spawn = sample(doc, center, right, now.wrapping_sub(age), &mut random)?;
             // 93DFB1..93E02E 只覆盖发生位移的轴，其余轴保留随机区域偏移。
@@ -235,7 +260,7 @@ impl Emitter {
                 random() as usize % doc.objects.len()
             };
         }
-        Ok(result)
+        Ok(())
     }
 }
 
@@ -356,17 +381,27 @@ fn sample(
 }
 
 /// 93CCC0 与 93D2E7 的平面顺序分别为 ZY、XZ、XY，各平面写回单精度。
-fn rotate(mut point: [f32; 3], angles: [f32; 3]) -> [f32; 3] {
+fn rotate(point: [f32; 3], angles: [f32; 3]) -> [f32; 3] {
+    rotate_vectors([point], angles)[0]
+}
+
+/// 同一运动块的位移和速度使用相同角度，每个平面只算一次三角函数，仍逐平面回写单精度。
+fn rotate_vectors<const N: usize>(mut points: [[f32; 3]; N], angles: [f32; 3]) -> [[f32; 3]; N] {
+    if angles == [0.; 3] {
+        return points;
+    }
     for (a, b, degrees) in [(2, 1, angles[2]), (0, 2, angles[1]), (0, 1, angles[0])] {
         if degrees % 360. == 0. {
             continue;
         }
-        let (x, y) = (f64::from(point[a]), f64::from(point[b]));
         let (s, c) = f64::from(degrees).to_radians().sin_cos();
-        point[a] = (x * c - y * s) as f32;
-        point[b] = (x * s + y * c) as f32;
+        for point in &mut points {
+            let (x, y) = (f64::from(point[a]), f64::from(point[b]));
+            point[a] = (x * c - y * s) as f32;
+            point[b] = (x * s + y * c) as f32;
+        }
     }
-    point
+    points
 }
 /// 676060 用本次 PTL 运动块的两轴角度投影到画面，6765E0 只在枪弹首次更新时安装。
 pub(crate) fn screen_rotation([yaw,pitch]:[f32;2])->f32 {
@@ -384,15 +419,11 @@ fn displacement(
     period: i32,
 ) -> Result<f32> {
     let straight = match axis.kind.as_str() {
-        "" | "[stop]" => return Ok(0.),
         "[straight line]" => true,
         "[sin]" | "[cos]" => false,
         other => anyhow::bail!("unknown particle movement {other}"),
     };
     let [a, b] = axis.first.map(|v| scaled(v, amplitude));
-    if straight && term == 0 {
-        return Ok((f64::from(a.wrapping_mul(age)) * f64::from(0.001_f32)) as f32);
-    }
     let [p, q] = axis.second.map(|v| scaled(v, period));
     let (a, b, p, q) = (f64::from(a), f64::from(b), f64::from(p), f64::from(q));
     let (whole, part, reverse, hold) = match change {
@@ -523,12 +554,21 @@ impl ParticleMotion {
         let term = scaled(d.changing_term, v.term);
         let (mut point, mut speed) = ([0.; 3], [0.; 3]);
         for (i, axis) in d.axes.iter().enumerate() {
+            // 93C910 停止轴的两个值都为零。匀速直线的速度修正与位移乘数相同。
+            match axis.kind.as_str() {
+                "" | "[stop]" => continue,
+                "[straight line]" if term == 0 => {
+                    let rate = scaled(axis.first[0], v.amplitude[i]);
+                    speed[i] = rate as f32;
+                    point[i] = (f64::from(rate.wrapping_mul(age)) * f64::from(0.001_f32)) as f32;
+                    continue;
+                }
+                _ => {}
+            }
             point[i] = displacement(axis, age, term, &d.changing_type, v.amplitude[i], v.period)?;
             // 速度供方向及碰撞消费者使用，坐标本身不依赖更新间隔。
-            speed[i] = if axis.kind == "[straight line]" && term == 0 {
-                scaled(axis.first[0], v.amplitude[i]) as f32
-            } else if step > 0 {
-                (point[i]
+            if step > 0 {
+                speed[i] = (point[i]
                     - displacement(
                         axis,
                         age - step,
@@ -538,13 +578,11 @@ impl ParticleMotion {
                         v.period,
                     )?)
                     * 1000.
-                    / step as f32
-            } else {
-                0.
-            };
+                    / step as f32;
+            }
         }
-        let point = rotate(point, self.spawn.rotation);
-        self.velocity = rotate(speed, self.spawn.rotation);
+        let [point, speed] = rotate_vectors([point, speed], self.spawn.rotation);
+        self.velocity = speed;
         for i in 0..3 {
             let scale = if i == 0 && !self.right {
                 -SCALE[i]

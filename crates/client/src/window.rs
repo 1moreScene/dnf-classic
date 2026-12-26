@@ -1,5 +1,9 @@
 //! PVF 窗口和控件示例共用的平台后端，鼠标、IME、剪贴板和计时保持同一实现。
 mod damage;
+#[cfg(target_os = "android")]
+mod android;
+#[cfg(target_os = "android")]
+mod gles;
 #[cfg(target_os = "macos")]
 mod macos;
 pub(crate) mod metrics;
@@ -140,7 +144,12 @@ struct App {
     scroll_remainder: f64,
     #[cfg(target_os = "macos")]
     metal_skipped: bool,
+    #[cfg(not(target_os = "android"))]
     clipboard: Option<arboard::Clipboard>,
+    #[cfg(target_os = "android")]
+    mobile: android::Mobile,
+    #[cfg(target_os = "android")]
+    gles: Option<gles::Presenter>,
     decorate: Option<Decoration>,
     controller: Option<Box<dyn Controller>>,
     close_requested: bool,
@@ -197,6 +206,7 @@ impl App {
     fn clipboard_shortcut(&mut self, text: &str, shift: bool) -> Result<()> {
         match text.to_lowercase().as_str() {
             "a" => self.scene.key("SelectAll", shift, true)?,
+            #[cfg(not(target_os = "android"))]
             "c" | "x" => {
                 let cut = text.eq_ignore_ascii_case("x");
                 if let Some(text) = self.scene.copy_selection(false) {
@@ -212,6 +222,7 @@ impl App {
                     }
                 }
             }
+            #[cfg(not(target_os = "android"))]
             "v" => {
                 if self.clipboard.is_none() {
                     self.clipboard = Some(arboard::Clipboard::new()?);
@@ -231,6 +242,10 @@ impl App {
     /// 切换应用或暂停后不能沿用上一轮焦点中的修饰键和触控板余量。
     fn reset_input(&mut self) {
         self.modifiers = ModifiersState::default();
+        #[cfg(target_os = "android")]
+        {
+            self.mobile = Default::default();
+        }
         #[cfg(target_os = "macos")]
         {
             self.scroll_remainder = 0.0;
@@ -370,6 +385,8 @@ impl App {
     /// 计时与 FPS 都以图形 API 实际返回的时间为准，不能把任务入队当作呈现。
     fn presented(&mut self, submitted: Submitted, end: Instant, swap: Option<Duration>) {
         self.frames += 1;
+        #[cfg(target_os = "android")]
+        self.mobile.presented(end);
         if let (Some(profile), Some(mut frame)) = (&mut self.profile, submitted.sample) {
             use crate::frame_profile::nanos;
             if let (Some(gpu), Some(elapsed)) = (&mut frame.gpu, swap) {
@@ -605,6 +622,14 @@ impl App {
 
     /// 仅在选用软件合成时创建系统位图表面。
     fn create_software(&mut self, window: &Arc<Window>) -> Result<()> {
+        #[cfg(target_os = "android")]
+        match gles::Presenter::open(window.clone(), &self.canvas) {
+            Ok(presenter) => {
+                self.gles = Some(presenter);
+                return Ok(());
+            }
+            Err(err) => eprintln!("GLES 初始化失败 {err:#}"),
+        }
         let context =
             softbuffer::Context::new(window.clone()).map_err(|e| anyhow::anyhow!(e.to_string()))?;
         let surface = softbuffer::Surface::new(&context, window.clone())
@@ -618,6 +643,10 @@ impl App {
 
     /// 软件合成仍可只提交变化区域。
     fn present_software(&mut self, w: NonZeroU32, h: NonZeroU32) -> Result<[usize; 2]> {
+        #[cfg(target_os = "android")]
+        if let Some(gles) = &self.gles {
+            return gles.present(&self.canvas, w.get() as usize, h.get() as usize);
+        }
         let window = self.window.as_ref().context("window missing")?;
         let size = PhysicalSize::new(w.get(), h.get());
         let surface = self.surface.as_mut().context("surface missing")?;
@@ -957,6 +986,10 @@ impl ApplicationHandler for App {
                         window.request_redraw();
                     }
                 }
+                #[cfg(target_os = "android")]
+                WindowEvent::Touch(touch) => {
+                    self.touch(&window, touch)?;
+                }
                 WindowEvent::CursorMoved { position, .. } => {
                     #[cfg(windows)]
                     if self
@@ -1127,6 +1160,8 @@ impl ApplicationHandler for App {
             *metrics = Default::default();
         }
         self.gpu = None;
+        #[cfg(target_os = "android")]
+        { self.gles = None; }
         self.prepared = None;
         self.submitted.clear();
         self.canvas.reset_backend(None);
@@ -1217,7 +1252,9 @@ fn run_window(
         }
         builder.build()?
     };
-    #[cfg(not(any(all(test, windows), target_os = "macos")))]
+    #[cfg(target_os = "android")]
+    let event_loop = android::event_loop()?;
+    #[cfg(not(any(all(test, windows), target_os = "macos", target_os = "android")))]
     let event_loop = EventLoop::new()?;
     if smoke {
         event_loop.set_control_flow(ControlFlow::WaitUntil(
@@ -1253,7 +1290,12 @@ fn run_window(
         scroll_remainder: 0.0,
         #[cfg(target_os = "macos")]
         metal_skipped: false,
+        #[cfg(not(target_os = "android"))]
         clipboard: None,
+        #[cfg(target_os = "android")]
+        mobile: Default::default(),
+        #[cfg(target_os = "android")]
+        gles: None,
         decorate,
         metrics,
         controller,

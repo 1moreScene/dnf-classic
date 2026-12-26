@@ -1,6 +1,7 @@
 //! 怪物在原攻击槽内换主体或定位帧。控制端负责速度和状态，接收端跟随 04 的高度、速度和 05。
 use super::*;
 mod attached;
+mod tree_grab;
 use crate::physics::{AxisMotionState, BASE_GRAVITY, MotionAxis, control::PhysicsControlState};
 
 /// 8174F0 的 CNSwordStatue 按原攻击槽取附加动作。4BBD80 末参为一，附层随主体攻速播放。
@@ -12,6 +13,10 @@ pub(super) fn attack_layers(
     index: usize,
     motion: &mut Motion,
 ) -> Result<()> {
+    // 85BE4F、853B2F、85F5A2 在第 3 帧调用 +1AC，和 ACT 清命中共用同一入口。
+    if matches!(id, 5001..=5003 | 50000) && index == 0 {
+        motion.resets.insert(3);
+    }
     let layers: &[(usize, i32)] = match (id, index) {
         (84, 0) => &[(1, 20), (2, 30)],
         _ => return Ok(()),
@@ -99,6 +104,9 @@ pub(super) struct AttackMotion {
     pub(super) dash_end: Option<i32>,
     pub(super) repeat_at:Option<i32>,
     bite: Option<([u16; 2], i32)>,
+    bite_hits: i32,
+    tree_limit: i32,
+    last_bite_hit: Option<Box<dnf_protocol::peer::HitPacket>>,
     attachment: Option<Box<attached::Binding>>,
     releasing: bool,
 }
@@ -161,6 +169,8 @@ pub(super) struct Parameters {
 /// 派生类的 +268 成功命中回调，原攻击下标与数组中的紧凑下标分开。
 fn bite_slot(id: u16, index: usize) -> bool {
     match id {
+        500..=502 => matches!(index,1|2),
+        1039 => index == 0,
         _ if crate::passive_object::native_rtti::attached_contact(id.into()) => index == 0,
         17 => index == 4,
         _ if native_rtti::zombie(id) => index == 1,
@@ -187,6 +197,10 @@ impl Parameters {
     ) -> Result<Self> {
         let id = info.monster_index;
         let slots: &[usize] = match id {
+            500 | 502 => &[0,1,2,3,4,5,6,7],
+            501 => &[0,1,2,3,4,5,6,7,8],
+            1038 => &[0,1,2],
+            1039 => &[0],
             _ if crate::passive_object::native_rtti::attached_contact(id.into()) => &[1],
             _ if crime_buffalo::normal(id) => &[0, 4],
             _ if knights::expeller_start(id).is_some() => &[0, 4],
@@ -195,7 +209,9 @@ impl Parameters {
             _ if matches!(id, 50064 | 50065 | 50067) || native_rtti::guard_block(id) => &[0, 1, 2, 3, 4],
             50068 => &[0, 1, 2, 3, 4, 5],
             _ if native_rtti::zombie(id) || native_rtti::devourer(id) => &[0, 1],
-            5001..=5005 | 50000 | 50072 | 50095 | 50071 | 17 => &[0, 1],
+            _ if get_up::can_jump(id) => &[0], // 81BEF0 的吐毒附层
+            5003 => &[0, 1, 2],
+            5001 | 5002 | 5004 | 5005 | 50000 | 50072 | 50095 | 50071 | 17 => &[0, 1],
             5007 => &[0, 1, 2, 3, 4, 5, 6, 7, 8],
             60011 => &[0, 1, 2],
             250 | 252 => &[0, 1, 2, 3],
@@ -213,6 +229,16 @@ impl Parameters {
             }
         }
         let level = info.monster_level.into();
+        // 82DEAB 和 81CDF3 在滚动前切换 ETC ATK，换到落地 ETC 时未改写。
+        if let Some((start, info)) = match id {250 | 252=>Some((2,1)),50095=>Some((0,0)),_=>None} {
+            let rolling = mob.resource(path, "[etc attack info]", info)?
+                .context("missing rolling attack info")?;
+            let attack = Arc::new(AttackInfo::from_monster_script(&pvf.read(&rolling)?, level)?);
+            for slot in [start, start+1] {
+                let body = extra.get_mut(&slot).context("missing rolling motion")?;
+                body.frame_attacks.insert(0, Arc::clone(&attack));
+            }
+        }
         let hold_warp = hold_warp::Parameters::load(pvf, mob, path, level, &mut extra, &motion)?;
         // 905F4F、504D4B 按原槽查第一组，即使为空也不跳到同槽下一组。
         let mut ready = BTreeMap::new();
@@ -357,14 +383,22 @@ impl Parameters {
         let mut bite_attacks = BTreeMap::new();
         let eye_level = native_rtti::hollow_eye(id).then(|| scaled(2)).transpose()?;
         let bites = if (0..=3).any(|i| bite_slot(id, i)) {
-            for (slot, index) in [(0, 0), (6, 2)] {
+            // 819DF5/819EA6 给两种抓取分别安装 ETC ATK 0、1。
+            let attacks = if dendroid::family(id) {[(4,0),(5,1)]} else {[(0,0),(6,2)]};
+            for (slot, index) in attacks {
                 if extra.contains_key(&slot)
                     && let Some(owner) = mob.resource(path, "[etc attack info]", index)?
                 {
-                    bite_attacks.insert(slot, AttackInfo::from_monster_script(&pvf.read(&owner)?, level)?);
+                    let attack = AttackInfo::from_monster_script(&pvf.read(&owner)?, level)?;
+                    // 82F0FD…82F12F 给主体安装附加 ATK。13 回放和本机都只取这一份。
+                    if matches!(id,250 | 5001..=5003 | 50000) || dendroid::family(id) {
+                        extra.get_mut(&slot).unwrap().frame_attacks.insert(0, Arc::new(attack));
+                    } else {
+                        bite_attacks.insert(slot, attack);
+                    }
                 }
             }
-            scaled(0)?
+            if dendroid::family(id) {8} else if id == 1039 { mob.field("[int data]")?.integer(0)? } else { scaled(0)? }
         } else {
             0
         };
@@ -617,6 +651,14 @@ impl Monster {
 
     /// 50FA84 和 7AF490 在安装状态八时直接用附加动作替换冲刺的占位主体。
     pub(super) fn initial_attack_body(&mut self, state: State) -> &Motion {
+        if state == State::Held && self.white.as_ref().is_some_and(|w|w.resting()) {
+            self.attack_motion.extra = Some(2);
+            return &self.data.attack_motion.extra[&2];
+        }
+        if let Some(slot)=self.tree_body(state) {
+            self.attack_motion.extra=Some(slot);
+            return &self.data.attack_motion.extra[&slot];
+        }
         if let Some(changed) = &self.changed_motion {
             return changed;
         }
@@ -793,7 +835,8 @@ impl Monster {
         if self.attack_motion.bite.is_some() {
             return Ok(());
         }
-        if self.info.monster_index==50 && self.data.skills[i].index==1 && p.velocity[0]!=0.
+        if self.cannon_shot() && (p.velocity[0] != 0. || self.attack_motion.axes.is_some())
+            || self.info.monster_index==50 && self.data.skills[i].index==1 && p.velocity[0]!=0.
             || self.knight.is_some() && self.data.skills[i].index <= 1
             && (p.velocity[0] != 0. || self.attack_motion.axes.is_some())
             || self.data.darksteel.is_some() && self.data.skills[i].index==2
@@ -831,7 +874,11 @@ impl Monster {
 
     /// 每次切入攻击独立计数。05 负责退出，04 负责飞行中接管。
     pub(super) fn start_attack_motion(&mut self, now: i32) {
-        if self.attack_motion.bite.is_some() && self.attaches_on_contact()
+        if self.info.monster_index==1039 && self.attack_motion.bite.is_some() {
+            self.rebirth.as_mut().unwrap().released=now;
+        }
+        if self.attack_motion.bite.is_some() && self.jungle_lugaru() {self.native.sound_groups.push((0x21,None));}
+        if self.attack_motion.bite.is_some() && (self.attaches_on_contact() || self.direct_bite_actor())
             && let Some(states) = &mut self.statuses { states.reject_install=false; }
         self.enchantments.retain(|e| !e.expired(now));
         self.attack_motion = AttackMotion {
@@ -1008,11 +1055,12 @@ impl Monster {
             return Ok(false);
         }
         // 7D8D83 两端都检查上升速度。04 比本地动画先到时，接收端直接跟到第 2 帧。
-        if !controller && index == 2 && self.data.attack_motion.skeleton.is_some()
+        if !controller && ((index == 2 && self.data.attack_motion.skeleton.is_some())
+            || (index == 0 && self.starfish_actor()))
             && self.attack_motion.axes.is_some_and(|a| a[2].velocity > 0.)
-            && self.animation.frame.is_some_and(|f| f < 2)
+            && self.animation.frame.is_some_and(|f| f < jump.start)
         {
-            self.seek_attack_frame(2, now, entered)?;
+            self.seek_attack_frame(jump.start as i32, now, entered)?;
         }
         let previous_height = self.position()[2];
         if controller {
@@ -1031,9 +1079,12 @@ impl Monster {
         match jump.landing {
             Landing::Frame(frame) if ground => self.seek_attack_frame(frame, now, entered)?,
             Landing::Roll { slot, up, down } => {
+                // 82DE6D 与 82DF1A 取 +A0 的整数高度，沿用物理轴的取整规则。
+                let z = if self.starfish_actor() || id==50095 {self.position()[2] as f32} else {z};
                 if vz > 0. && z > up as f32 && self.attack_motion.extra.is_none() {
+                    if self.starfish_actor() { self.native.sounds.push("ZGM_ATK"); }
                     self.set_extra(slot, now, entered)?;
-                } else if vz <= 0. && z < down as f32 && self.attack_motion.extra != Some(slot + 1)
+                } else if (vz < 0. || id!=50095 && vz==0.) && z < down as f32 && self.attack_motion.extra != Some(slot + 1)
                 {
                     self.set_extra(slot + 1, now, entered)?;
                 }
@@ -1069,15 +1120,28 @@ impl Monster {
         let Some(target) = player.runtime.network_identity else {
             return Ok(false);
         };
+        if self.direct_bite_actor() && player.runtime.position()[2]>0 {return Ok(false);}
         if (id != 17 && player.runtime.action.state == crate::character::state::CharacterState::Down)
             || !crate::character::grab::Grab::can_grab(player, self.identity()[1].into())?
         {
             return Ok(false);
         }
         // 843324…8433EF 命中后提交 17 和目标双标识，不将怪物移到目标所在格。
+        if id==1039 {return self.sister_contact(player,true,now);}
+        if self.tree.is_some() {
+            if player.runtime.position()[2]>50 {return Ok(false)}
+            self.start_tree_grab(target,now)?;
+            self.bind_tree(player,map);
+            return Ok(true);
+        }
         if id == 17 {
             player.runtime.resources.facing = facing(!self.right);
             self.start_bite(target, now)?;
+            return Ok(true);
+        }
+        if self.direct_bite_actor() {
+            self.start_bite(target,now)?;
+            self.bind_pounce(player,map);
             return Ok(true);
         }
         let position = self.bite_position(player.runtime.position(), player.skill_environment.job);
@@ -1152,7 +1216,11 @@ impl Monster {
     /// 17 保存受害者身份，18 只使用已登记的本次抓咬。
     pub(super) fn bite_packet(&self) -> Option<(u8, Vec<i32>)> {
         if let Some(([a, b], _)) = self.attack_motion.bite {
-            Some((17, vec![a.into(), b.into()]))
+            let mut args=vec![a.into(), b.into()];
+            if self.tree.is_some() && let State::Attack(i)=self.state {
+                args.push(self.data.skills[i].index as i32);
+            }
+            Some((17,args))
         } else if self.attack_motion.releasing {
             Some((18, vec![]))
         } else {
@@ -1163,6 +1231,7 @@ impl Monster {
     /// 接管同一次动作时不重置已走完的撕咬次数；其他派生类不能借用此状态。
     pub(super) fn receive_bite(&mut self, state: u8, args: &[i32], now: i32) -> Result<bool> {
         let id = self.info.monster_index;
+        if self.tree.is_some() {return self.receive_tree_grab(state,args,now)}
         let Some(slot) = self.data.skills.iter().position(|s| bite_slot(id, s.index)) else {
             return Ok(false);
         };
@@ -1174,7 +1243,7 @@ impl Monster {
                 if a != 0x111 {
                     return Ok(false);
                 }
-                if (id == 17 || self.attaches_on_contact()) && self.attack_motion.bite.is_some() {
+                if (matches!(id,17|1039) || self.attaches_on_contact() || self.direct_bite_actor()) && self.attack_motion.bite.is_some() {
                     return Ok(false);
                 }
                 if !self.biting([a, b]) {
@@ -1197,6 +1266,11 @@ impl Monster {
         self.start_attack_motion(now);
         self.attack_motion.bite = Some((target, 0));
         self.wear_blood_teeth()?;
+        if self.direct_bite_actor() {
+            if let Some(states)=&mut self.statuses {states.reject_install=true;}
+            if self.starfish_actor(){self.native.sounds.push("ZGM_ATTACK");}
+            self.native.sounds.push("HOLD");
+        }
         if self.attaches_on_contact() {
             if let Some(states) = &mut self.statuses {states.reject_install=true;}
             self.native.sounds.push("HOLD");
@@ -1215,12 +1289,20 @@ impl Monster {
 
     /// 8395DD 直接播放松口。85B722 和 82D19A 的后退跳落地才定位到第 1 帧。
     fn release_bite(&mut self, now: i32) -> Result<()> {
+        if self.tree.is_some() {return self.release_tree(now)}
         if self.info.monster_index == 5005 && self.bite_target_bleeding() {
             self.request_speech(24, Some(1), false);
         }
         self.attack_motion.bite = None;
         self.attack_motion.releasing = true;
+        if self.jungle_lugaru() {self.native.sound_groups.push((0x21,None));}
+        if self.direct_bite_actor() && let Some(states)=&mut self.statuses {states.reject_install=false;}
         self.attack_motion.attachment = None;
+        if self.info.monster_index==1039 {
+            self.rebirth.as_mut().unwrap().released=now;
+            self.state_changed=true;
+            return Ok(());
+        }
         if self.attaches_on_contact() {
             if let Some(states) = &mut self.statuses {states.reject_install=false;}
             // 7EED00 在进入 18 时改水平速度，7F03E0 的下次更新走 +67C。
@@ -1249,6 +1331,7 @@ impl Monster {
         &mut self,
         player: &mut PlayerCharacter,
         party: &mut PartyFrame<'_>,
+        map:&CNRDMap,
         rules: &DamageRules,
         effects: &mut Vec<HitEffect>,
         now: i32,
@@ -1272,6 +1355,9 @@ impl Monster {
         {
             self.release_bite(now)?;
             return Ok(true);
+        }
+        if self.direct_bite_actor() {
+            return self.direct_bite(player,party,map,rules,effects,now,target,count);
         }
         if !self.animation.finished {
             return Ok(false);
@@ -1333,6 +1419,9 @@ impl Monster {
 
     /// 82F0CB 的滚动抓咬为普通次数的三倍。
     fn bite_count(&self) -> i32 {
+        if self.direct_bite_actor() && let Some(binding)=&self.attack_motion.attachment {
+            return binding.limit;
+        }
         self.data.attack_motion.bites
             * if self.attack_motion.extra == Some(6) {
                 3

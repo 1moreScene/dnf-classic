@@ -17,7 +17,9 @@ use std::{
 /// 两个已认证账号建立原生对等会话，接收侧按目标身份更新同一活动对象。
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
-    let address = args.first().context("isolated server missing")?;
+    let address = dnf_protocol::tls::ChannelTarget::explicit(
+        args.first().context("isolated server missing")?.clone()
+    );
     let relay_only = args.get(1).is_some_and(|mode| mode.starts_with("relay"));
     let mut assets = Assets::open(Path::new("dnf-client"))?;
     assets.load_chinese_numbered_strings()?;
@@ -33,8 +35,9 @@ fn main() -> Result<()> {
     let mut characters = Vec::new();
     let mut networks = Vec::new();
     let password = std::env::var("DNF_TEST_PASSWORD").context("isolated password missing")?;
+    let pvf = dnf_protocol::tls::PvfCheck::new(assets.pvf.raw_bytes());
     for account in ["test", "peer-test"] {
-        let (mut client, roster) = Client::connect(address, account, &password)?;
+        let (mut client, roster) = Client::connect(&address, account, &password, &pvf)?;
         let character = roster
             .first()
             .context("isolated character missing")?

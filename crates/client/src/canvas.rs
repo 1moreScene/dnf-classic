@@ -591,13 +591,31 @@ impl Default for SpriteStyle {
 }
 
 impl SpriteStyle {
+    /// 未缩放且没有展开的帧按整数合并锚点，镜像时连同动画自身的偏移一起反向。
+    fn integer_anchor(self, position: [i32; 2], offset: [i32; 2]) -> Option<[i32; 2]> {
+        if self.scale[0].abs() != 1. || self.scale[1] != 1. || self.rotation != 0. || self.flip != 0 {
+            return None;
+        }
+        let x = if self.scale[0] < 0. {
+            position[0].saturating_sub(offset[0])
+        } else {
+            position[0].saturating_add(offset[0])
+        };
+        Some([x, position[1].saturating_add(offset[1])])
+    }
+
     /// AD5E07、BBC686..BBCA5B 以 ANI 锚点为拼接线。两轴同时展开时共用九个顶点。
     /// 这里给出未旋转的外边界，整帧绘制和局部重绘须覆盖相同的区域。
     fn local_corners(self, sprite: &Sprite, offset: [i32; 2]) -> [(f64, f64); 4] {
-        let left = f64::from(sprite.trim[0]) + f64::from(offset[0]);
-        let top = f64::from(sprite.trim[1]) + f64::from(offset[1]);
-        let right = if matches!(self.flip, 1 | 3) { -left } else { left + sprite.width as f64 };
-        let bottom = if matches!(self.flip, 2 | 3) { -top } else { top + sprite.height as f64 };
+        self.frame_corners(sprite.trim, [sprite.width, sprite.height], offset)
+    }
+
+    /// 只需 IMG 帧头即可算出原版按锚点展开后的边界，解码前后使用相同的翻面规则。
+    fn frame_corners(self, trim: [i32; 2], [width, height]: [usize; 2], offset: [i32; 2]) -> [(f64, f64); 4] {
+        let left = f64::from(trim[0]) + f64::from(offset[0]);
+        let top = f64::from(trim[1]) + f64::from(offset[1]);
+        let right = if matches!(self.flip, 1 | 3) { -left } else { left + width as f64 };
+        let bottom = if matches!(self.flip, 2 | 3) { -top } else { top + height as f64 };
         [(left, top), (right, top), (left, bottom), (right, bottom)]
     }
 
@@ -869,69 +887,41 @@ impl Canvas {
         self.draw_sprite::<true>(sprite, position, offset, style);
     }
 
-    /// 绘制提交回调与取样共用旋转四角和当前裁剪；离屏节点不能提前激活逻辑附加。
-    pub(crate) fn sprite_submission_visible(&self,sprite:&Sprite,position:[i32;2],offset:[i32;2],style:SpriteStyle)->bool {
-        if sprite.pixels.is_empty() || style.rgba[3]<=style.alpha_ref || style.scale.contains(&0.) {return false;}
-        let [sx,sy]=style.scale.map(f64::from);let (sin,cos)=(-f64::from(style.rotation)).sin_cos();
-        let corners=style.local_corners(sprite,offset).map(|(x,y)|(f64::from(position[0])+x*sx*cos-y*sy*sin,f64::from(position[1])+x*sx*sin+y*sy*cos));
-        let left=corners.iter().map(|c|c.0).fold(f64::INFINITY,f64::min).floor().max(0.);
-        let top=corners.iter().map(|c|c.1).fold(f64::INFINITY,f64::min).floor().max(0.);
-        let right=corners.iter().map(|c|c.0).fold(f64::NEG_INFINITY,f64::max).ceil().min(self.width as f64);
-        let bottom=corners.iter().map(|c|c.1).fold(f64::NEG_INFINITY,f64::max).ceil().min(self.height as f64);
-        let [l,t,r,b]=if let Some([x,y,w,h])=self.clip {[left.max(f64::from(x)),top.max(f64::from(y)),right.min(f64::from(x.saturating_add(w))),bottom.min(f64::from(y.saturating_add(h)))]}else{[left,top,right,bottom]};
-        l<r && t<b
+    /// 绘制提交回调与取样共用旋转四角和当前裁剪。离屏节点不能提前激活逻辑附加。
+    pub(crate) fn sprite_submission_visible(&self, sprite: &Sprite, position: [i32; 2], offset: [i32; 2], style: SpriteStyle) -> bool {
+        !sprite.pixels.is_empty()
+            && self.frame_visible(sprite.trim, [sprite.width, sprite.height], position, offset, style)
     }
 
-    /// 普通 ANI 与单色描边共用几何、翻转和取样规则。
-    fn draw_sprite<const OUTLINE: bool>(
-        &mut self,
-        sprite: &Sprite,
+    /// 按 IMG 的实际裁剪边计算边界，原尺寸复用整数路径，变换帧保留所有可能相交的像素。
+    pub(crate) fn frame_visible(
+        &self,
+        trim: [i32; 2],
+        size: [usize; 2],
         position: [i32; 2],
         offset: [i32; 2],
         style: SpriteStyle,
-    ) {
-        if sprite.pixels.is_empty()
-            || style.rgba[3] <= style.alpha_ref
-            || style.scale.contains(&0.0)
-            || !style.scale.iter().all(|v| v.is_finite())
-            || !style.rotation.is_finite()
-        {
-            return;
+    ) -> bool {
+        if style.rgba[3] <= style.alpha_ref || style.scale.contains(&0.) {
+            return false;
         }
-        if style.scale[0].abs() == 1.
-            && style.scale[1] == 1.
-            && style.rotation == 0.0
-            && style.flip == 0
-        {
-            self.sprite_untransformed::<OUTLINE>(
-                sprite,
-                [
-                    if style.scale[0] < 0. {
-                        position[0].saturating_sub(offset[0])
-                    } else {
-                        position[0].saturating_add(offset[0])
-                    },
-                    position[1].saturating_add(offset[1]),
-                ],
-                style,
-            );
-            return;
+        if let Some(anchor) = style.integer_anchor(position, offset) {
+            let (_, [l, t, r, b]) = self.integer_bounds(trim, size, anchor, style.scale[0] < 0., false);
+            return l < r && t < b;
         }
-        let [x, y] = position;
         let [sx, sy] = style.scale.map(f64::from);
-        // 54A6E2、54A6F9 使用 π 和 π/2，B96144 在构造屏幕旋转矩阵前取负。
-        let angle = -f64::from(style.rotation);
-        let [ox, oy] = offset.map(f64::from);
-        let (sin, cos) = angle.sin_cos();
-        let (flip_x, flip_y) = (matches!(style.flip, 1 | 3), matches!(style.flip, 2 | 3));
-        let (l, t) = (f64::from(sprite.trim[0]), f64::from(sprite.trim[1]));
-        let corners = style.local_corners(sprite, offset).map(|(px, py)| {
-            (
-                f64::from(x) + px * sx * cos - py * sy * sin,
-                f64::from(y) + px * sx * sin + py * sy * cos,
-            )
-        });
-        let margin = if OUTLINE { 1. } else { 0. };
+        let (sin, cos) = (-f64::from(style.rotation)).sin_cos();
+        let corners = style.frame_corners(trim, size, offset).map(|(x, y)| (
+            f64::from(position[0]) + x * sx * cos - y * sy * sin,
+            f64::from(position[1]) + x * sx * sin + y * sy * cos,
+        ));
+        let [l, t, r, b] = self.transformed_bounds(corners, false);
+        l < r && t < b
+    }
+
+    /// 旋转与翻面的外接矩形与画布、当前裁剪取交集。描边保留一像素的邻域。
+    fn transformed_bounds(&self, corners: [(f64, f64); 4], outline: bool) -> [i32; 4] {
+        let margin = if outline { 1. } else { 0. };
         let mut left = corners
             .iter()
             .map(|p| p.0)
@@ -963,8 +953,81 @@ impl Canvas {
             right = right.min(x.saturating_add(w));
             bottom = bottom.min(y.saturating_add(h));
         }
+        [left, top, right, bottom]
+    }
+
+    /// 原尺寸绘制和解码前的可见性判断共用裁剪范围及镜像后的取样起点。
+    fn integer_bounds(
+        &self,
+        trim: [i32; 2],
+        [width, height]: [usize; 2],
+        position: [i32; 2],
+        mirror: bool,
+        outline: bool,
+    ) -> ([i64; 2], [i64; 4]) {
+        let x = i64::from(position[0])
+            + if mirror {
+                -i64::from(trim[0]) - width as i64
+            } else {
+                i64::from(trim[0])
+            };
+        let y = i64::from(position[1]) + i64::from(trim[1]);
+        let margin = i64::from(outline);
+        let mut bounds = [
+            x.max(-margin),
+            y.max(-margin),
+            (x + width as i64).min(self.width as i64 + margin),
+            (y + height as i64).min(self.height as i64 + margin),
+        ];
+        if let Some([left, top, width, height]) = self.clip {
+            bounds[0] = bounds[0].max(i64::from(left));
+            bounds[1] = bounds[1].max(i64::from(top));
+            bounds[2] = bounds[2].min(i64::from(left) + i64::from(width));
+            bounds[3] = bounds[3].min(i64::from(top) + i64::from(height));
+        }
+        ([x, y], bounds)
+    }
+
+    /// 普通 ANI 与单色描边共用几何、翻转和取样规则。
+    fn draw_sprite<const OUTLINE: bool>(
+        &mut self,
+        sprite: &Sprite,
+        position: [i32; 2],
+        offset: [i32; 2],
+        style: SpriteStyle,
+    ) {
+        if sprite.pixels.is_empty()
+            || style.rgba[3] <= style.alpha_ref
+            || style.scale.contains(&0.0)
+            || !style.scale.iter().all(|v| v.is_finite())
+            || !style.rotation.is_finite()
+        {
+            return;
+        }
+        if let Some(anchor) = style.integer_anchor(position, offset) {
+            self.sprite_untransformed::<OUTLINE>(sprite, anchor, style);
+            return;
+        }
+        let [x, y] = position;
+        let [sx, sy] = style.scale.map(f64::from);
+        // 54A6E2、54A6F9 使用 π 和 π/2，B96144 在构造屏幕旋转矩阵前取负。
+        let angle = -f64::from(style.rotation);
+        let [ox, oy] = offset.map(f64::from);
+        let (sin, cos) = angle.sin_cos();
+        let (flip_x, flip_y) = (matches!(style.flip, 1 | 3), matches!(style.flip, 2 | 3));
+        let (l, t) = (f64::from(sprite.trim[0]), f64::from(sprite.trim[1]));
+        let corners = style.local_corners(sprite, offset).map(|(px, py)| {
+            (
+                f64::from(x) + px * sx * cos - py * sy * sin,
+                f64::from(y) + px * sx * sin + py * sy * cos,
+            )
+        });
+        let [left, top, right, bottom] = self.transformed_bounds(corners, OUTLINE);
+        if left >= right || top >= bottom {
+            return;
+        }
         // 无旋转缩放可分轴取样。一次生成横向列号，所有行共用，避免逐点求逆矩阵。
-        if angle == 0. && !flip_x && !flip_y && left < right && top < bottom {
+        if angle == 0. && !flip_x && !flip_y {
             self.columns.clear();
             let mut start = left;
             for xx in left..right {
@@ -1046,26 +1109,9 @@ impl Canvas {
         style: SpriteStyle,
     ) {
         let mirror = style.scale[0] < 0.;
-        let x = i64::from(position[0])
-            + if mirror {
-                -i64::from(sprite.trim[0]) - sprite.width as i64
-            } else {
-                i64::from(sprite.trim[0])
-            };
-        let y = i64::from(position[1]) + i64::from(sprite.trim[1]);
-        let margin = i64::from(OUTLINE);
-        let mut bounds = [
-            x.max(-margin),
-            y.max(-margin),
-            (x + sprite.width as i64).min(self.width as i64 + margin),
-            (y + sprite.height as i64).min(self.height as i64 + margin),
-        ];
-        if let Some([left, top, width, height]) = self.clip {
-            bounds[0] = bounds[0].max(i64::from(left));
-            bounds[1] = bounds[1].max(i64::from(top));
-            bounds[2] = bounds[2].min(i64::from(left) + i64::from(width));
-            bounds[3] = bounds[3].min(i64::from(top) + i64::from(height));
-        }
+        let ([x, y], bounds) = self.integer_bounds(
+            sprite.trim, [sprite.width, sprite.height], position, mirror, OUTLINE,
+        );
         if bounds[0] >= bounds[2] || bounds[1] >= bounds[3] {
             return;
         }

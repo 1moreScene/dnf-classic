@@ -1069,6 +1069,9 @@ impl Battle {
         others: &[&PlayerCharacter],
         now: i32,
     ) -> Result<bool> {
+        if matches!(p.command,0x0e|0x0f) && let Some(accepted)=self.receive_hunter_spit(sender,p) {
+            return Ok(accepted);
+        }
         if p.command == 0x0b || (p.command == 0x0e && p.arguments.len() == 2) {
             if sender == self.roster.local || !self.roster.members.contains(&Some(sender)) {
                 return Ok(false);
@@ -1194,6 +1197,7 @@ impl Battle {
                     }),
             )
             .collect();
+        self.advance_timed_fire(player, &actors, now)?;
         let mut ice_hits = Vec::new();
         let mut curse_hits = Vec::new();
         let mut curse_allies = Vec::new();
@@ -1370,7 +1374,7 @@ impl Battle {
         dnf_protocol::peer::StatusObjectPacket,
         AttackerDamageProperties,
     )> {
-        let mut out = Vec::new();
+        let mut out = self.take_timed_fire();
         for m in &mut self.monsters {
             let stats = m.attack_values();
             out.extend(m.act_effects.contacts.drain(..).map(|p| (p, stats.clone())));
@@ -1387,6 +1391,9 @@ impl Battle {
         sender: u16,
         p: &dnf_protocol::peer::StatusObjectPacket,
     ) -> Option<AttackerDamageProperties> {
+        if self.timed_fire_contact(p) {
+            return self.controls_aura_target(sender,p.target).then(||self.fire_timers[&p.target].stats.clone());
+        }
         if let Some(m) = self.monsters.iter().find(|m| Some(m.identity()) == p.owner && !m.acknowledged)
             && (m.act_effects.ice.as_ref().is_some_and(|a| a.accepts(p))
                 || m.act_effects.curse.as_ref().is_some_and(|a| a.accepts(p))) {

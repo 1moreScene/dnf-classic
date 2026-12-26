@@ -318,6 +318,95 @@ fn noirpera_apc_fastknee() -> Result<()> {
 fn noirpera_apc_programs() -> Result<()> {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let report: Value = serde_json::from_slice(&std::fs::read(root.join("docs/pvf-script/evidence/noirpera-apcs.json"))?)?;
+    let rows = replay_programs(&report, None)?;
+    ensure!(rows.len()>=80,"APC KEY coverage unexpectedly shrank");
+    let output=root.join("artifacts/noirpera/apc-playback.json");
+    std::fs::write(output,serde_json::to_vec_pretty(&rows)?)?;
+    Ok(())
+}
+
+/// 617 的 Action.ai 在 300×30 范围外且 HP 不超过 19.9% 时检查 34。只有房主驱动 KEY 并发出用技消息。
+#[test]
+fn bloodhell_apc_natural_diehard() -> Result<()> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let pvf = Archive::open(root.join("dnf-client/Script.pvf"), &dnf_pvf::KeyMaterial::default())?;
+    let maps = MapCatalog::load(&pvf)?;
+    let map = &maps.maps[&60025];
+    let collision = CNRDMap::load(&pvf, &map.path, &map.map)?;
+    let catalog = Catalog::load_runtime(&pvf)?;
+    let rules = EquipmentRules::load(&pvf)?;
+    let values = dnf_pvf::monster::ai::OperatingValues::load(&pvf)?;
+    let scripts = Arc::new(Scripts::load(
+        &pvf, &values, "aicharacter/_weresist/swordman/gladiator/body.aic", 0,
+    )?);
+    let mut target = PlayerCharacter::load_job(&pvf, 0, [1216.,252.,0.], 0, 0, 39, 1)?;
+    target.runtime.network_identity = Some([0x111, 22]);
+    for (seat, low_hp, expected) in [(11, true, 1), (11, false, 0), (22, true, 0)] {
+        let info = MapMonster {
+            prefix: 1, list_index: 8, monster_unique_id: 10000, monster_index: 617,
+            monster_level: 39, monster_type: 5, is_box_monster: 1, box_index: 0,
+        };
+        let mut apc = Apc::from_scripts(
+            &pvf, &catalog, &rules, scripts.clone(), info, [756,268,0], 100, 0,
+        )?;
+        apc.control(11, seat);
+        apc.player.runtime.damage.clock = || 0;
+        apc.player.update(0, &Default::default(), Some(&collision))?;
+        if low_hp {
+            apc.player.runtime.hp.value = 1;
+        }
+        for now in (1..=1601).step_by(10) {
+            apc.advance(Some(Target::Actor(&target)), &collision, now, true)?;
+        }
+        let used = apc.outgoing.iter()
+            .filter(|p| p.opcode == dnf_protocol::peer::USE_SKILL)
+            .map(|p| dnf_protocol::peer::UseSkillPacket::decode_body(&p.body))
+            .collect::<Result<Vec<_>>>()?;
+        assert_eq!(used.iter().filter(|p| p.skill == 34).count(), expected, "{seat} {low_hp}");
+        if expected == 1 {
+            assert!(apc.player.runtime.hp.value > 1);
+        }
+    }
+    Ok(())
+}
+
+/// 天帷禁地按 60025 队伍表实际下发的 39 级回放 Action.ai、Event.ai 及其导入所选的十四个 KEY。
+#[test]
+fn bloodhell_apc_programs() -> Result<()> {
+    let report = json!({"apcs": {
+        "617": {
+            "path": "aicharacter/_weresist/swordman/gladiator/body.aic",
+            "low_hp": "diehard",
+            "selected_keys": ["upper","diehard","x","jumpattack","aircombo","gore"]
+        },
+        "20609": {
+            "path": "aicharacter/_weresist/priest/hammer/body.aic",
+            "selected_keys": ["light","cross","hammer","x"]
+        },
+        "25618": {
+            "path": "aicharacter/_weresist/gunner/corona/body.aic",
+            "selected_keys": ["count","corona","x","sliding"]
+        }
+    }});
+    let rows = replay_programs(&report, Some(39))?;
+    assert_eq!(rows.len(), 14);
+    for row in rows {
+        eprintln!("{row}");
+        assert_eq!(row["unfinished"], false, "{row}");
+        match row["key"].as_str().unwrap() {
+            "x" => assert!(row["states"].as_array().unwrap().contains(&json!(8)), "{row}"),
+            "sliding" => assert!(row["states"].as_array().unwrap().contains(&json!(12)), "{row}"),
+            "gore" => assert_eq!(row["used"], json!([64]), "{row}"),
+            "diehard" => assert_eq!(row["used"], json!([34]), "{row}"),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// 由同一套角色装配、状态接收和 USE_SKILL 消费器回放，按频道等级覆盖 AIC 自带等级。
+fn replay_programs(report: &Value, level: Option<u8>) -> Result<Vec<Value>> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let pvf = Archive::open(root.join("dnf-client/Script.pvf"), &dnf_pvf::KeyMaterial::default())?;
     let catalog = Catalog::load_runtime(&pvf)?;
     let rules = EquipmentRules::load(&pvf)?;
@@ -334,11 +423,14 @@ fn noirpera_apc_programs() -> Result<()> {
                 continue;
             }
             let info = MapMonster {prefix:0, list_index:0, monster_unique_id:10000, monster_index:index.parse()?,
-                monster_level:scripts.character.profile.identity.level, monster_type:5, is_box_monster:0, box_index:0};
+                monster_level:level.unwrap_or(scripts.character.profile.identity.level), monster_type:5, is_box_monster:0, box_index:0};
             let mut actor = Apc::from_scripts(&pvf, &catalog, &rules, scripts.clone(), info, [300,300,0], 100, 0)?;
             actor.control(11,11);
             actor.player.runtime.damage.clock=||0;
             actor.player.update(0,&Default::default(),Some(&map))?;
+            if row["low_hp"].as_str() == Some(&declaration.name) {
+                actor.player.runtime.hp.value = 1;
+            }
             actor.ai.select(key as i32,1).context("cannot select declared KEY")?;
             let mut states=BTreeSet::new();
             let mut used=BTreeSet::new();
@@ -363,8 +455,5 @@ fn noirpera_apc_programs() -> Result<()> {
                 "states":states,"used":used,"created_requests":creations,"ticks":ticks,"unfinished":actor.ai.playing()}));
         }
     }
-    ensure!(rows.len()>=80,"APC KEY coverage unexpectedly shrank");
-    let output=root.join("artifacts/noirpera/apc-playback.json");
-    std::fs::write(output,serde_json::to_vec_pretty(&rows)?)?;
-    Ok(())
+    Ok(rows)
 }

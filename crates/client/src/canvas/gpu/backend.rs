@@ -19,10 +19,12 @@ pub(crate) struct Selection {
 }
 
 impl Selection {
-    /// 普通客户端只有 --gpu 才能启用硬件。独立测试进程由基准脚本指定后端。
+    /// Android 直接使用 Vulkan。桌面客户端仍须显式指定 --gpu。
     pub(crate) fn new() -> Result<Self> {
         let api = std::env::var("DNF_RENDERER").ok();
-        let mode = if std::env::args_os().any(|arg| arg == "--gpu") {
+        let mode = if cfg!(target_os = "android") {
+            "vulkan"
+        } else if std::env::args_os().any(|arg| arg == "--gpu") {
             match api.as_deref() {
                 Some(name @ ("dx11" | "dx12" | "metal" | "vulkan")) => name,
                 _ => "gpu",
@@ -89,6 +91,9 @@ impl Selection {
                 Err(error) => eprintln!("候选后端 {backend:?} 初始化失败 {error:#}"),
             }
             self.choices.remove(0);
+        }
+        if cfg!(target_os = "android") {
+            return Ok(None);
         }
         bail!("没有可用的硬件绘制设备")
     }

@@ -120,12 +120,7 @@ impl CharacterRuntime {
             ));
             reaction_type = 1;
         }
-        if reaction_type != 2 && matches!(response.kind, 1 | 2) {
-            reaction_type = 1;
-        }
-        if reaction_type == 1 && attack.ignore_super_armor != 0 {
-            reaction_type = 0;
-        }
+        reaction_type = response.reaction_type(reaction_type, attack.ignore_super_armor);
         if reaction_type == 0 || self.hp.dead {
             self.request_hit_reaction(attack, direction, attacker_rigidity, counter)?;
         }

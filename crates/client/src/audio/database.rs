@@ -32,10 +32,11 @@ pub(super) enum Kind {
     Random(Vec<Item>),
 }
 
-/// WAV 保留来源正文，播放游标始终以单声道采样点计数。
+/// WAV 保留来源正文，播放游标统一使用混音时钟的帧数。
 #[derive(Debug, Clone)]
 pub(super) enum Pcm {
     Unsigned8(Arc<[u8]>),
+    Unsigned8HalfRate(Arc<[u8]>),
     Signed16(Arc<[u8]>),
 }
 
@@ -44,6 +45,11 @@ impl Pcm {
     pub fn onset(&self) -> usize {
         match self {
             Self::Unsigned8(data) => data.iter().position(|&s| s != 128),
+            // 第一个非静音源帧之前的插值帧也有信号。
+            Self::Unsigned8HalfRate(data) => data
+                .iter()
+                .position(|&s| s != 128)
+                .map(|i| (i * 2).saturating_sub(1)),
             Self::Signed16(data) => data.chunks_exact(2).position(|s| s != [0, 0]),
         }
         .unwrap_or(0)
@@ -53,6 +59,7 @@ impl Pcm {
     pub fn len(&self) -> usize {
         match self {
             Self::Unsigned8(data) => data.len(),
+            Self::Unsigned8HalfRate(data) => data.len() * 2,
             Self::Signed16(data) => data.len() / 2,
         }
     }
@@ -61,6 +68,13 @@ impl Pcm {
     pub fn sample(&self, i: usize) -> f32 {
         match self {
             Self::Unsigned8(data) => (f32::from(data[i]) - 128.) / 128.,
+            Self::Unsigned8HalfRate(data) => {
+                // 22050 → 44100 Hz：偶数帧取原值，奇数帧线性插值，末尾保持最后一个采样。
+                let index = i / 2;
+                let a = f32::from(data[index]);
+                let b = f32::from(data[(index + i % 2).min(data.len() - 1)]);
+                ((a + b) * 0.5 - 128.) / 128.
+            }
             Self::Signed16(data) => {
                 f32::from(i16::from_le_bytes([data[2 * i], data[2 * i + 1]])) / 32768.
             }
@@ -114,17 +128,19 @@ pub(super) fn wave(raw: &[u8]) -> Result<Pcm> {
         pos = end.saturating_add(len % 2);
     }
     let fmt = format.context("WAV fmt missing")?;
-    ensure!(
-        fmt.len() >= 16
-            && fmt[..4] == [1, 0, 1, 0]
-            && u32::from_le_bytes(fmt[4..8].try_into()?) == super::RATE,
-        "expected Citris mono PCM at 44100 Hz"
-    );
+    ensure!(fmt.len() >= 16 && fmt[..4] == [1, 0, 1, 0], "expected mono PCM");
+    let rate = u32::from_le_bytes(fmt[4..8].try_into()?);
     let pcm = pcm.filter(|p| !p.is_empty()).context("empty WAV")?;
-    match fmt[12..16] {
-        [1, 0, 8, 0] => Ok(Pcm::Unsigned8(pcm.into())),
-        [2, 0, 16, 0] if pcm.len().is_multiple_of(2) => Ok(Pcm::Signed16(pcm.into())),
-        _ => bail!("invalid PCM width or partial sample"),
+    match (rate, &fmt[12..16]) {
+        (super::RATE, [1, 0, 8, 0]) => Ok(Pcm::Unsigned8(pcm.into())),
+        (rate, [1, 0, 8, 0]) if rate == super::RATE / 2 => {
+            pcm.len().checked_mul(2).context("WAV frame count overflow")?;
+            Ok(Pcm::Unsigned8HalfRate(pcm.into()))
+        }
+        (super::RATE, [2, 0, 16, 0]) if pcm.len().is_multiple_of(2) => {
+            Ok(Pcm::Signed16(pcm.into()))
+        }
+        _ => bail!("unsupported PCM format or partial sample at {rate} Hz"),
     }
 }
 
@@ -193,6 +209,7 @@ pub(super) fn load(root: &Path) -> Result<(Database, HashSet<String>)> {
         "dungeon-entry-audio.json",
         "monster-hit-audio.json",
         "monster-action-audio.json",
+        "bloodhell-audio.json",
         "naias-audio.json",
         "noirpera-audio.json",
         "noirpera-native-audio.json",

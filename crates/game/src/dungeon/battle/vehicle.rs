@@ -1,6 +1,6 @@
 //! 831140 至 832A19。原始攻击槽驱动发射、蓄力和近战，投射物沿用 PTL 与 OBJ 工厂。
 use super::*;
-use crate::passive_object::ObjectDefinition;
+use crate::passive_object::{EffectClip, ObjectDefinition};
 
 use crate::particle_scene::GraphicSource;
 
@@ -10,6 +10,7 @@ pub(super) struct Effects {
     damage: Option<Arc<GraphicSource>>,
     flame: Option<Arc<GraphicSource>>,
     muzzle: Vec<Arc<GraphicSource>>,
+    smoke: Option<EffectClip>,
 }
 impl Effects {
     /// 8323A0、832580 使用构造器所在的 MOB 目录解析 PTL，按模板预加载。
@@ -25,6 +26,7 @@ impl Effects {
             Some(40) => "snowmove",
             _ => "dustmove",
         };
+        let cannon = cannon(id);
         Ok(Some(Self {
             trail: GraphicSource::load(pvf, &format!("common/commoneffect/particle/{trail}.ptl"))?,
             destroy: load(match id {
@@ -35,18 +37,26 @@ impl Effects {
             })?,
             damage: (id == 271).then(|| load("batidamage")).transpose()?,
             flame: (id == 272).then(|| load("flamethrower")).transpose()?,
-            muzzle: if matches!(id, 270 | 272 | 41005 | 42004) {
+            muzzle: if cannon {
                 vec![load("ef_fire")?, load("ef_hikari")?]
             } else {
                 vec![]
             },
+            smoke: cannon
+                .then(|| EffectClip::load(pvf, "monster/vehicle/particle/ani/firesmoke.ani"))
+                .transpose()?,
         }))
     }
 }
 
-/// CNVehicle 的四种派生构造器，两个作战室编号共用普通投石车。
+/// CNVehicle 的四种派生构造器，两个作战室编号共用普通龙头炮。
 pub(super) fn vehicle(id: u16) -> bool {
-    matches!(id, 270..=273 | 41005 | 42004)
+    cannon(id) || matches!(id, 271 | 273)
+}
+
+/// 832860 只用于 CNCatapult 及调用该入口的 CNFlameCatapult。
+fn cannon(id: u16) -> bool {
+    matches!(id, 270 | 272 | 41005 | 42004)
 }
 
 /// 激光与瞄准线没有 PTL，每次发射按当时的地图宽度决定段数。
@@ -71,7 +81,7 @@ pub(super) fn projectiles(
     throws: &mut Vec<Throw>,
 ) -> Result<()> {
     let (index, path, offset, after_frame) = match (id, i) {
-        (270 | 41005 | 42004 | 272, 0) | (270 | 41005 | 42004, 1) => (
+        (id, 0 | 1) if cannon(id) => (
             u32::try_from(parameter.context("missing catapult [int data]")?)?,
             if i == 0 {
                 "monster/vehicle/particle/cannonballangle.ptl"
@@ -192,6 +202,34 @@ fn breakable_attack_choice() {
 }
 
 impl Monster {
+    /// 831540 → 8311B0 由 +60C 的公共时钟驱动，方向时钟到期不能额外改变模式。
+    pub(super) fn vehicle_mode(&mut self, now: i32, roll: impl FnMut() -> u32) -> Result<()> {
+        if vehicle(self.info.monster_index) && self.native_ai_mode_due(now) && self.hp > 0 {
+            self.advance_pursuit_mode(self.control.target.is_some(), now, 2, roll)?;
+        }
+        Ok(())
+    }
+
+    /// 831900、8328B3 的炮弹槽。只有这两槽在发射完成后装入水平后坐速度。
+    pub(super) fn cannon_shot(&self) -> bool {
+        matches!(self.state, State::Attack(i) if self.data.skills[i].index <= 1)
+            && cannon(self.info.monster_index)
+    }
+
+    /// 8321B0、832220 经 831D50 在自身移除时向场景提交碎片，死亡开始时仅播放爆裂声。
+    pub(super) fn vehicle_removed(
+        &mut self,
+        scene: &mut crate::particle_scene::ParticleScene,
+        now: i32,
+    ) -> Result<()> {
+        if let Some(v) = self.data.native.as_ref().and_then(|n| n.vehicle.as_ref()) {
+            self.native.audio.push(None);
+            let [x, y, z] = self.position();
+            scene.emit_at(&v.destroy, [x, y, z + 50], self.right, now)?;
+        }
+        Ok(())
+    }
+
     /// 组 16 由车辆自己持有，切换动作和销毁只停本实例。
     pub fn vehicle_audio(&mut self) -> impl Iterator<Item = Option<&'static str>> {
         self.native.audio.drain(..)
@@ -234,9 +272,6 @@ impl Monster {
         if matches!(self.state, State::Knockback(_) | State::Damage) {
             self.native.damage = true;
         }
-        if self.state == State::Down {
-            self.native.fragments = true;
-        }
         if let Some(uid) = self.native.guide.take()
             && let Some(o) = self.objects.instances.iter_mut().find(|o| o.id == uid)
         {
@@ -251,15 +286,14 @@ impl Monster {
         let (tag, offset) = match (self.info.monster_index, self.data.skills[i].index) {
             (271, 0) => ("COWCANNON_READY", [76, -41]),
             (273, 3 | 4) => ("LASERCANNON_READY", [0, 0]),
-            (272, 2) => {
-                self.native_layer(0, 100, [0, 0], now)?;
-                return self.native_layer(1, 200, [0, 0], now);
-            }
-            (270 | 41005 | 42004 | 272, 0 | 1) => ("DRGCANNON_READY", [33, -62]),
+            (272, 2) => ("DRGCANNON_READY", [0, 0]),
+            (272, 0 | 1) => ("DRGCANNON_SHOOT", [0, 0]),
+            (id, 0 | 1) if cannon(id) => ("DRGCANNON_SHOOT", [33, -62]),
             _ => return Ok(()),
         };
         self.native.sounds.push(tag);
-        self.native_layer(0, 100, offset, now)?;
+        // 831ADA、831B0E 只把 +3010、+3014 加到第二层。第一层的偏移已在 ANI 帧内。
+        self.native_layer(0, 100, [0; 2], now)?;
         self.native_layer(1, 200, offset, now)
     }
     /// 831430 从车辆中心量到地图边缘，首段起点另加方向相关的炮口偏移。
@@ -296,9 +330,14 @@ impl Monster {
         player: &mut PlayerCharacter,
         map: &CNRDMap,
         now: i32,
+        dt: i32,
         entered: &[usize],
         party: &mut PartyFrame<'_>,
     ) -> Result<()> {
+        // 4A8980 先推进上帧安装的运动。发射当帧不能把蓄力的时间算进后坐位移。
+        if self.cannon_shot() && self.attack_motion.axes.is_some() {
+            self.fly(map, dt)?;
+        }
         if let Some(v) = self.data.native.as_ref().and_then(|n| n.vehicle.as_ref()) {
             let [x, y, z] = self.position();
             // 831E57 帧 1 或 3 首次触发，回到第 0 帧才允许下一次。
@@ -316,11 +355,6 @@ impl Monster {
                     }
                     _ => {}
                 }
-            }
-            if std::mem::take(&mut self.native.fragments) {
-                player
-                    .particles
-                    .emit_at(&v.destroy, [x, y, z + 50], self.right, now)?;
             }
             if std::mem::take(&mut self.native.damage)
                 && let Some(d) = &v.damage
@@ -351,19 +385,38 @@ impl Monster {
             State::Attack(i) => match (self.info.monster_index, self.data.skills[i].index) {
                 (263 | 55008 | 50009 | 56414 | 50012 | 56417, 1 | 2) if frame == 1 => "THROW_STONE",
                 (271, 0) if frame >= 9 => "COWCANNON_SHOOT",
-                (270 | 41005 | 42004 | 272, 0 | 1) if frame >= 11 => {
+                _ if self.cannon_shot() && frame >= 11 => {
+                    // 8328DA 只限制 8315F0 的 15h，随后 832690 的画面在各端独立登记。
+                    if party.controller {
+                        self.throw_at(player, party, i, now, frame)?;
+                    }
                     let [x, y, z] = self.position();
+                    let sign = if self.right { 1 } else { -1 };
                     if let Some(v) = self.data.native.as_ref().and_then(|n| n.vehicle.as_ref()) {
                         for source in &v.muzzle {
                             player.particles.emit_at(
                                 source,
-                                [x + if self.right { 85 } else { -85 }, y, z + 60],
+                                [x + sign * 85, y, z + 60],
                                 self.right,
                                 now,
                             )?;
                         }
+                        if let Some(smoke) = &v.smoke {
+                            smoke.emit(
+                                &mut player.particles,
+                                [x + sign * 75, y, z + 55],
+                                self.right,
+                                None,
+                                now,
+                            )?;
+                        }
                     }
-                    "DRGCANNON_SHOOT"
+                    self.native.fired = true;
+                    // 4CB892 选来源 2，832908 写两档 70，449870 反向，5004F0 只让控制席起步。
+                    if party.controller {
+                        self.start_horizontal_slide_at_rate(!self.right, 70, 0, self.attack_rate())?;
+                    }
+                    return Ok(());
                 }
                 (272, 2) if frame >= 6 => {
                     let mut clock = player.particles.emitter(now);
@@ -484,6 +537,8 @@ impl Monster {
         let handle = o.id;
         self.objects.published.insert(identity);
         party.summons.shots.insert(identity);
+        #[cfg(test)]
+        party.summons.emitted.push(projectile.definition.index);
         player.objects.summon_ids.insert(uid);
         if !party.others.is_empty() {
             let packet = PassiveObjectPacket { owner, identity, secondary:[u16::MAX,0],
@@ -691,7 +746,7 @@ impl Battle {
                 (&t.object, t.yaw)
             };
             let [dx, dy, dz] = t.offset;
-            let dx = if m.info.monster_index == 202 && p.motion.right {
+            let dx = if p.index == 30003 && p.motion.right {
                 80
             } else {
                 dx
@@ -748,6 +803,7 @@ impl Battle {
         map: &CNRDMap,
         now: i32,
     ) -> Result<bool> {
+        if p.index == 30523 { return self.receive_rebirth_blast(sender, p, now); }
         let Some(seat) = self.roster.members.iter().position(|v| *v == Some(sender)) else {
             return Ok(false);
         };
@@ -770,6 +826,8 @@ impl Battle {
         // 7C9620 在待机倒计时结束时发布 40002，状态十七可先于对象到达。
         if m.lord.is_some() {return m.receive_lord_laser(p,map,now);}
         if m.doll_master.is_some(){return m.receive_doll_stationary(p,map,now);}
+        if self.summons.retired.contains(&p.identity) { return Ok(false); }
+        if let Some(accepted) = m.receive_stationary_throw(p, now)? { return Ok(accepted); }
         if let Some(params)=&m.data.golem && matches!(p.index,30055|30022) {
             let [x,y,z]=m.position();
             let id=m.info.monster_index;
@@ -825,6 +883,9 @@ impl Battle {
                     (if slot == 2 { 4 } else { 3 }, 10)
                 }
                 (50004, 4, 30043) if pos == [x + if right { 30 } else { -30 }, y, z] => (1, 0),
+                (50095, 5, 48012) if !right && pos[2] == 0
+                    && (0..map.columns() as i32 * 16).contains(&pos[0])
+                    && (0..map.rows() as i32 * 12).contains(&pos[1]) => (1,1),
                 (1006 | 50073..=50076, 3, 48012)
                     if m.attack_motion.underground.is_some()
                         && pos[2] == 0
@@ -843,21 +904,7 @@ impl Battle {
             if p.index == 48043 {
                 m.native.disenchant = Some(pos);
             }
-            let attack = m.attack_values();
-            m.objects.create_at_level(
-                m.data.attack_motion.stationary[&p.index].clone(),
-                pos.map(|v| v as f32),
-                right,
-                now,
-                level,
-            )?;
-            let obj = m
-                .objects
-                .instances
-                .last_mut()
-                .context("missing stationary object")?;
-            obj.peer_id = Some(p.identity);
-            obj.inherit_monster(&attack);
+            m.install_stationary(p, m.data.attack_motion.stationary[&p.index].clone(), now)?;
             m.attack_motion.emitted += 1;
             return Ok(true);
         }

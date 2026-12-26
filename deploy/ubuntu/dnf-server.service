@@ -1,0 +1,27 @@
+[Unit]
+Description=DNF Classic Server
+Wants=network-online.target
+After=network-online.target mysql.service
+
+[Service]
+Type=simple
+User=dnf-classic
+Group=dnf-classic
+WorkingDirectory=/opt/dnf-classic
+LogsDirectory=dnf-classic
+LogsDirectoryMode=0750
+Environment=DNF_SERVER_LOG_DIR=/var/log/dnf-classic
+Environment=DNF_TLS_CERT=/etc/dnf-classic/server.der
+Environment=DNF_TLS_KEY=/etc/dnf-classic/server.key.der
+ExecStartPre=/opt/dnf-classic/dnf-server --network /etc/dnf-classic/network.json --check-network
+ExecStartPre=/opt/dnf-classic/dnf-server --pvf /opt/dnf-classic/data/Script.pvf --verify-pvf
+ExecStart=/opt/dnf-classic/dnf-server --network /etc/dnf-classic/network.json --database /etc/dnf-classic/server.json --pvf /opt/dnf-classic/data/Script.pvf
+Restart=on-failure
+RestartSec=10s
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+
+[Install]
+WantedBy=multi-user.target

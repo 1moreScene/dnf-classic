@@ -13,6 +13,7 @@ pub(super) struct Member {
     damage_report: Option<HpDamagePacket>,
     pub(super) expected_damage: Vec<([u16; 2], u16, i32)>,
     pub(super) pending_attack: Option<StatusObjectPacket>,
+    pub(super) pending_native_right: bool,
     pub(super) equipment_objects: Vec<dnf_pvf::equipment::PassiveObjectEffect>,
     pub(super) last_status_object: Option<u16>,
     pub(super) last_stuck: i32,
@@ -148,6 +149,7 @@ impl DungeonScene {
                 damage_report: None,
                 expected_damage: vec![],
                 pending_attack: None,
+                pending_native_right: true,
                 equipment_objects: Vec::new(),
                 last_status_object: None,
                 last_hit: None,
@@ -704,6 +706,24 @@ impl DungeonScene {
                 && m.circle.as_ref().is_some_and(|c| c.identity() == Some(p.attacker))) {
                 return self.receive_circle_hit(local, i, p, now);
             }
+            if self.pvp.is_none()
+                && !matches!(p.attacker[0], 0x111 | 0x211)
+                && let Some(traps) = &mut self.world.traps
+                && let Some(accepted) = self.combat.battle.receive_map_device_hit(
+                    sender,
+                    &mut local.player,
+                    self.others.iter_mut().map(|m| &mut m.active.player.objects),
+                    &mut traps.world,
+                    &p,
+                )?
+            {
+                if accepted && p.target[0] == MAP_OBJECT_NETWORK
+                    && let Some(host) = self.others.iter_mut().find(|m| m.active.actor_id == sender)
+                {
+                    traps.world.route_map_children(host.seat, &mut host.active.player.objects);
+                }
+                return Ok(accepted);
+            }
             if p.target[0] == MAP_OBJECT_NETWORK {
                 let Some(traps) = &mut self.world.traps else {
                     return Ok(false);
@@ -735,8 +755,22 @@ impl DungeonScene {
             {
                 return Ok(result);
             }
-            // 51D914 场地碰撞由受击召唤物的控制者发出，先于普通的攻击者归属分派。
-            if self.combat.battle.has_object(p.target)
+            // 51D914 的受体控制席先于普通攻击者归属。MAP 身份须指向本房登记的对应派生实例。
+            let field = if p.attacker[0] == MAP_OBJECT_NETWORK {
+                self.world.traps.as_ref().is_some_and(|t| t.world.instances.iter().any(|o| {
+                    o.local_identity() == p.attacker && o.target_controlled_field()
+                }))
+            } else {
+                // 61FD66 的创建者是 MAP 物件，子 15h 的实际身份在房主席位的被动对象表。
+                let host = self.combat.battle.host_actor();
+                self.local_seat.map(|seat| (seat, &*local)).into_iter()
+                    .chain(self.others.iter().map(|m| (m.seat, &m.active)))
+                    .find(|(seat, a)| a.actor_id == host && p.attacker[0] == passive_network(*seat))
+                    .is_some_and(|(_, a)| a.player.objects.instances.iter().any(|o| {
+                        o.local_identity() == p.attacker && o.target_controlled_field()
+                    }))
+            };
+            if (field || self.combat.battle.has_object(p.target))
                 && let Some(i) = self.others.iter().position(|m| m.active.actor_id == sender)
                 && let Some(result) = self.receive_field_hit(local, i, &p, pvf)?
             {
@@ -1232,7 +1266,12 @@ impl DungeonScene {
             }
             (2, CREATE_PASSIVE_OBJECT) if StatusObjectPacket::stationary(&message.body) => {
                 let header = PassiveObjectHeader::decode(&message.body)?;
+                if let Ok(p)=StationaryObjectPacket::<0>::decode_body(&message.body)
+                    && let Some(ok)=self.combat.battle.receive_plant_creation(sender,
+                        self.world.traps.as_mut().map(|t|&mut t.world),&mut player.objects,&p,now)? {return Ok(ok);}
                 if let Ok(p)=StationaryObjectPacket::<2>::decode_body(&message.body) {
+                    if let Some(ok)=self.combat.battle.receive_plant_creation(sender,
+                        self.world.traps.as_mut().map(|t|&mut t.world),&mut player.objects,&p,now)? {return Ok(ok);}
                     if let Some(ok)=player.receive_source_child(&p,member.seat,now)? {return Ok(ok);}
                     if let Some(ok)=self.combat.battle.receive_apc_source_child(sender,&p,now)? {return Ok(ok);}
                 }
@@ -1396,6 +1435,7 @@ impl DungeonScene {
                     if let Some(result) = self.combat.battle.receive_vapor_object(sender, &p, now)? { return Ok(result); }
                     if p.index==30396{return self.combat.battle.receive_drake_slow(sender,player,&p,now);}
                     if let Some(result) = self.combat.battle.receive_drake_object(sender,&p,now)? {return Ok(result);}
+                    if let Some(result) = self.combat.battle.receive_jungle_object(sender,&p,now)? { return Ok(result); }
                     if let Some(result) = self.combat.battle.receive_overgrowth_object(sender, &p, now)? { return Ok(result); }
                     if let Some(result) = self.combat.battle.receive_flower_gas(sender, &p, now)? { return Ok(result); }
                     if let Some(result) = self.combat.battle.receive_lord_blast(sender, &p, now)? { return Ok(result); }
@@ -1482,10 +1522,11 @@ impl DungeonScene {
                 {
                     return Ok(true);
                 }
-                ensure!(direction.initial_right(), "invalid status direction");
+                ensure!(direction.initial_right() || self.combat.battle.timed_fire_contact(&p), "invalid status direction");
                 use dnf_game::character::active_status::StatusAttack;
                 if StatusAttack::native(p.index) {
                     if p.identity[0]!=passive_network(member.seat) || self.combat.battle.native_contact_source(sender,&p).is_none(){return Ok(false);}
+                    member.pending_native_right=direction.initial_right();
                     member.pending_attack=Some(p);
                     return Ok(true);
                 }
@@ -1614,6 +1655,7 @@ impl DungeonScene {
                     if let Some(result) = self.combat.battle.receive_darksteel_moving(sender,&moving,now)? {return Ok(result);}
                     if let Some(result) = self.combat.battle.receive_vapor_bubble(sender,&moving,now)? { return Ok(result); }
                     if let Some(result) = self.combat.battle.receive_drake_chain(sender,&moving,now)? {return Ok(result);}
+                    if let Some(result) = self.combat.battle.receive_tree_seed(sender,&moving,now)? { return Ok(result); }
                     if let Some(result) = self.combat.battle.receive_overgrowth_moving(sender,&moving,now)? { return Ok(result); }
                     if self.combat.battle.receive_monster_creation(sender, moving.owner, moving.identity, &message, now, &local.player.objects)? {
                         return Ok(true);

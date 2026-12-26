@@ -5,7 +5,7 @@ from unicorn.x86_const import UC_X86_REG_EAX,UC_X86_REG_EBP,UC_X86_REG_EBX,UC_X8
 from reference_skill_exe import OriginalSkills
 
 
-def event_readers():
+def event_readers(cases=None):
     """诺伊佩拉原行、空段、截断和重复段经过原8AF910/8AEAD0，不在Python重写存储与有效性门。"""
     m=OriginalSkills();obj=m.actor;data=m.actor+0x5000
     for address in (0x4048D0,0x899580):m.cpu.mem_write(address,b'\xc3')
@@ -23,9 +23,10 @@ def event_readers():
         elif address in (0x8ADAC9,0x8ADDD0):outcome=address==0x8ADAC9;cpu.emu_stop()
 
     m.cpu.hook_add(UC_HOOK_CODE,boundary);rows=[]
-    cases=[[[1,6000,61459,1,300,1,1]],[[0,6000]],[[1,6000]],[[-1,6000]],[[1]],
-        [[1,6000,61459,1,300,1]],[[1,6000,61459,1,300,1,1],[2,5000,61459,2,100,3,4]],
-        [[1,6000,61459,1,300,1,1],[1,6000]]]
+    if cases is None:
+        cases=[[[1,6000,61459,1,300,1,1]],[[0,6000]],[[1,6000]],[[-1,6000]],[[1]],
+            [[1,6000,61459,1,300,1]],[[1,6000,61459,1,300,1,1],[2,5000,61459,2,100,3,4]],
+            [[1,6000,61459,1,300,1,1],[1,6000]]]
     for kind,entry,header,vector in ((1,0x8AD0A8,0x418,0x424),(2,0x8ACF69,0x434,0x440)):
         for blocks in cases:
             m.reset();m.cpu.mem_write(obj,bytes(0x1000));m.write_i(obj+vector+4,data);m.write_i(obj+vector+8,data);m.write_i(obj+vector+12,data+200)

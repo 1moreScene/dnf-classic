@@ -12,6 +12,24 @@ pub struct MonsterMessagePacket {
 }
 
 impl MonsterMessagePacket {
+    /// 81BE29…81BE38 使用一次 DWORD 写入种子。0Eh 同长度正文暂存为两个 WORD，交由派生类解释。
+    pub fn hunter_spit(object: [u16; 2], controller: u16, command: u16, seed: u32) -> Result<Self> {
+        let arguments = match command {
+            0x0e => vec![(seed & 0xffff) as i32, (seed >> 16) as i32],
+            0x0f => vec![seed as i32],
+            _ => anyhow::bail!("invalid hunter command"),
+        };
+        Ok(Self {object, controller, command, arguments})
+    }
+
+    /// 81D958 的一次 DWORD 读取不把高位误作来源对象号。
+    pub fn hunter_seed(&self) -> Option<u32> {
+        match (self.command, &self.arguments[..]) {
+            (0x0e, [lo, hi]) => Some(u32::from(u16::try_from(*lo).ok()?) | (u32::from(u16::try_from(*hi).ok()?) << 16)),
+            (0x0f, [value]) => Some(*value as u32),
+            _ => None,
+        }
+    }
     /// 506B4F 的 0Bh 正文是攻击归属的两个 WORD。6C31C0 的 0Eh 正文为四个 WORD；810DF0/811E80 的 11h/0Fh 为两个 DWORD。
     pub fn message(&self) -> Result<crate::nudp::PeerMessage> {
         let (count, words) = if self.command == 2 {
@@ -57,6 +75,7 @@ impl MonsterMessagePacket {
         Ok(match command {
             0x0b | 0x14 => (2, true),
             0x0f if word_count==0 => (0,false),
+            0x0f if word_count==1 => (1,false),
             // 80F952 的天之驱逐者在 0Eh 后立即发送，不附加目标。
             0x0e if word_count == 0 => (0, false),
             // 7B15D2 的同族通知和 6C31C0 的亚德炎指令复用 0Eh，后者额外带一对标识。
@@ -87,7 +106,9 @@ impl MonsterMessagePacket {
                 .extend([i32::from(n), i32::from(r.u16()?), r.u32()? as i32]);
             (2 * usize::from(n), true)
         } else {
-            Self::layout(p.command, (body.len() - 8) / 2)?
+            // 81D761 的 0Fh 写一项 DWORD，驱逐者的同号命令写两项。
+            let unit = if p.command == 0x0f { 4 } else { 2 };
+            Self::layout(p.command, (body.len() - 8) / unit)?
         };
         for _ in 0..count {
             p.arguments.push(if words {

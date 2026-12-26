@@ -4,16 +4,22 @@ use dnf_protocol::peer::{ObjectDirection, StationaryObjectPacket, WarningData};
 
 /// 同版工厂分派，不按地图编号、脚本路径或显示名称猜测类型。
 pub fn field_object(index: u32) -> bool {
-    matches!(index, 269 | 1020 | 1008..=1014 | 1056 | 48047 | 4650..=4652 | 4613)
+    matches!(index, 1014 | 48047 | 4650..=4652 | 4613)
+        || movement_field(index)
         || index
             .checked_sub(2000)
             .and_then(fairy::Fairy::from_index)
             .is_some_and(|f| !f.deathmatch())
 }
 
-/// 60AD68 的 CNMagmaSwamp 继承 CNSwamp；海星残液在主体结束前也使用 632080。
+/// MAP 常驻池和风扇需要每轮重投影。海星残液由蛋所属的控制席单独推进。
+pub fn movement_field(index: u32) -> bool {
+    matches!(index, 269 | 1020) || (index != 1031 && swamp_object(index))
+}
+
+/// 60AD68、60ADED 继承 CNSwamp。海星残液在主体结束前也使用 632080。
 pub(crate) fn swamp_object(index: u32) -> bool {
-    matches!(index, 1008..=1013 | 1031 | 1056)
+    matches!(index, 1008..=1013 | 1031 | 1056 | 1057)
 }
 
 #[derive(Default)]
@@ -33,10 +39,32 @@ pub struct FieldContact {
     still: Option<i32>,
     winds: BTreeMap<Identity, i32>,
     needle: Option<i32>,
+    vehemos: Option<i32>,
     walking: bool,
 }
 
 impl PassiveObject {
+    /// 51D914 在目标所在端检查 MAP 机关。61FD66 创建的气体和爆炸仍以 MAP 为直接来源，
+    /// +248 均为 4FED50，持有 15h 身份的席位只负责创建和回收，不能代替受体判交。
+    pub fn target_controlled_field(&self) -> bool {
+        let Some([network, _]) = self.peer_id else { return false };
+        if network == dnf_protocol::peer::MAP_OBJECT_NETWORK {
+            return matches!(self.definition.index, 1057..=1060) || self.kind()==Some(Breakable::MineTrap);
+        }
+        matches!(self.master, Some(Key::Passive(None, _)))
+            && matches!(self.definition.class, factory::Class::DangerousGas { .. } | factory::Class::FireExplosion(_)
+                | factory::Class::EntangleVine(_) | factory::Class::EarthFire(_))
+    }
+
+    /// 629270、632950 在框相交后改用受体持有的计时表，重叠物件不能各自命中一次。
+    pub fn field_timer(&self) -> Option<fn(&mut FieldContact, i32) -> bool> {
+        match self.definition.index {
+            1014 => Some(FieldContact::needle_contact),
+            1057 => Some(FieldContact::vehemos_contact),
+            _ => None,
+        }
+    }
+
     /// 632710 在主体结束时撤掉足迹并切槽 2，消失动作结束后由控制端发移除。
     pub(in crate::passive_object) fn finish_pool_motion(&mut self, now: i32) -> Result<()> {
         if self.kind() == Some(Breakable::StarFishEggRequid) {
@@ -75,7 +103,7 @@ impl PassiveObject {
                 self.team = Some(100);
                 self.attach_slots(now, &[(2, 4), (3, 3)])?;
             }
-            1008..=1013 | 1031 | 1056 => {
+            index if swamp_object(index) => {
                 ensure!(data.len() >= 9, "missing swamp status");
                 self.team = Some(100);
                 self.start_object_loop("SWAMP_BUBBLE_LOOP");
@@ -472,13 +500,23 @@ impl ObjectWorld {
 }
 
 impl FieldContact {
-    /// 6291A0 的表以受体而非地刺为键。严格超过两秒才重开，未相交不占用。
-    pub fn needle_contact(&mut self, now: i32) -> bool {
-        if self.needle.is_some_and(|t| now.wrapping_sub(t) <= 2000) {
+    /// 6291A0 与 632880 均为严格超过间隔后重开，首次相交即占用，不依赖是否 STUCK。
+    fn claim(last: &mut Option<i32>, now: i32, interval: i32) -> bool {
+        if last.is_some_and(|t| now.wrapping_sub(t) <= interval) {
             return false;
         }
-        self.needle = Some(now);
+        *last = Some(now);
         true
+    }
+
+    /// 6291A0 的地刺共享一张受体表。
+    pub fn needle_contact(&mut self, now: i32) -> bool {
+        Self::claim(&mut self.needle, now, 2000)
+    }
+
+    /// 632880 的 10DD1C0 与减速表 10DD1B0 分离。离开沼泽不撤销三秒间隔。
+    fn vehemos_contact(&mut self, now: i32) -> bool {
+        Self::claim(&mut self.vehemos, now, 3000)
     }
 
     /// 632080 由首个沼泽扫描全场。同一受体跨过相邻池子时保留原挂接和静止计时。

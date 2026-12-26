@@ -204,7 +204,7 @@ impl WaveArea {
                 MovementDirection::Left
             },
             // 7A1120 → 648810 → 5B9200，分别保存到 +78、+7C。
-            impulse: [300, 300],
+            impulse: Some([300, 300]),
         })
     }
 

@@ -15,6 +15,7 @@ use dnf_pvf::Archive;
 /// 4BAD3A 的插值上限与 4C2948 的完成阈值。
 pub const GAUGE_WIDTH: i32 = 50;
 pub const GAUGE_HEIGHT_OFFSET: i32 = 10;
+pub(crate) const END_OF_CASTING:&str="common/etc/animation/endofcasting.ani";
 
 /// 4BAD20 角色和怪物均在累计到施法时长时填满相同宽度。
 pub(crate) fn gauge_width(elapsed:i32,duration:i32)->i32 {
@@ -64,7 +65,7 @@ impl Casting {
     pub(crate) fn load_gauge(archive: &Archive, r: &mut CharacterRuntime) -> Result<()> {
         if r.resources.end_of_casting.is_none() {
             r.resources.end_of_casting = Some(EffectClip::load(
-                archive, "common/etc/animation/endofcasting.ani",
+                archive, END_OF_CASTING,
             )?);
         }
         Ok(())

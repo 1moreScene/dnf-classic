@@ -69,21 +69,8 @@ fn noirpera_pathgate_obstacles() -> Result<()> {
             assert_eq!(paths(&before) != paths(&after), gate.destination.is_some());
             let [x, y, w, h] = gate.area();
             let center = [x + w / 2, y + h / 2];
-            let key = match gate.direction {
-                Direction::Left => LogicalKey::Left,
-                Direction::Right => LogicalKey::Right,
-                Direction::Up => LogicalKey::Up,
-                Direction::Down => LogicalKey::Down,
-            };
-            let input = BTreeSet::from([key as i32]);
-            scene.combat.locked = false;
-            assert!(
-                scene
-                    .combat
-                    .gate_request(&room.gates, center, &input)
-                    .is_none()
-            );
-            probes.push((index, room.gates.clone(), center, input, gate.destination));
+            assert!(scene.combat.walk_to_gate(&room.gates, center).is_none());
+            probes.push((index, room.gates.clone(), center, gate.destination));
             objects.push(
                 serde_json::json!({"object":gate.object,"destination":gate.destination,
                 "closed":paths(&before),"open":paths(&after)}),
@@ -96,16 +83,10 @@ fn noirpera_pathgate_obstacles() -> Result<()> {
         monster.confirm_death()?;
     }
     assert!(scene.combat.battle.open());
-    for (index, gates, center, input, destination) in probes {
+    for (index, gates, center, destination) in probes {
         scene.combat.moving = false;
-        scene.combat.locked = false;
-        assert!(
-            scene
-                .combat
-                .gate_request(&gates, center, &BTreeSet::new())
-                .is_none()
-        );
-        let request = scene.combat.gate_request(&gates, center, &input);
+        scene.combat.passage = Default::default();
+        let request = scene.combat.walk_to_gate(&gates, center);
         assert_eq!(
             request.map(|p| p.position.map(i32::from)),
             destination,

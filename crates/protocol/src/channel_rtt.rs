@@ -35,9 +35,13 @@ fn read_rtt(socket: &TcpStream) -> Option<Duration> {
         .then(|| Duration::from_micros(info.RttUs.into()))
 }
 
-/// Linux 的 TCP_INFO 使用微秒，macOS 的 TCP_CONNECTION_INFO 使用毫秒。
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+/// Android 和 Linux 的 TCP_INFO 使用微秒，macOS 的 TCP_CONNECTION_INFO 使用毫秒。
+#[cfg(any(target_os = "linux", target_os = "android", target_os = "macos"))]
 fn read_rtt(socket: &TcpStream) -> Option<Duration> {
+    #[cfg(target_os = "android")]
+    use linux_raw_sys::net::{TCP_INFO, tcp_info as Info};
+    #[cfg(target_os = "android")]
+    const OPTION: libc::c_int = TCP_INFO as libc::c_int;
     #[cfg(target_os = "macos")]
     use libc::{TCP_CONNECTION_INFO as OPTION, tcp_connection_info as Info};
     #[cfg(target_os = "linux")]
@@ -56,7 +60,7 @@ fn read_rtt(socket: &TcpStream) -> Option<Duration> {
             &mut len,
         )
     };
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     let (offset, rtt) = (
         std::mem::offset_of!(Info, tcpi_rtt),
         Duration::from_micros(info.tcpi_rtt.into()),
@@ -70,7 +74,7 @@ fn read_rtt(socket: &TcpStream) -> Option<Duration> {
 }
 
 /// 当前平台没有接入 TCP 统计时，保持未测得状态。
-#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+#[cfg(not(any(windows, target_os = "linux", target_os = "android", target_os = "macos")))]
 fn read_rtt(_socket: &TcpStream) -> Option<Duration> {
     None
 }

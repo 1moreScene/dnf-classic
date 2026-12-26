@@ -1,14 +1,15 @@
 //! 7F32D0 常驻攻击资料与 7F11C0 附着。受体和来源分别由各自控制席更新。
 use super::*;
+mod rebirth;
 use crate::character::{
     grab::{Grab, HoldShake, Suspension},
     state::CharacterState,
 };
 
 pub(super) struct Binding {
-    hold: Suspension,
-    shake: HoldShake,
-    limit: i32,
+    pub(super) hold: Suspension,
+    pub(super) shake: HoldShake,
+    pub(super) limit: i32,
 }
 
 impl Battle {
@@ -32,7 +33,190 @@ impl Monster {
     /// 7EF430 附着期间和 816AC0 雕像起身之前均拒绝 +42C。
     pub(in crate::dungeon::battle) fn blocks_status_install(&self) -> bool {
         self.data.statue.is_some() && self.soldier_sleeping()
-            || self.attaches_on_contact() && self.attack_motion.bite.is_some()
+            || self.info.monster_index == 501 && (self.rooted() || self.bite_target().is_some())
+            || (self.attaches_on_contact() || self.direct_bite_actor())
+                && self.attack_motion.bite.is_some()
+    }
+
+    /// 85C090、853E50、85ECA0、82EDFC 都使用双标识、状态九和 4FAF50 指定命中。
+    pub(in crate::dungeon::battle) fn direct_bite_actor(&self) -> bool {
+        self.starfish_actor() || self.jungle_lugaru()
+    }
+
+    /// 82D440 按职业校正章鱼位置，85C12A 按猫妖朝向校正。两类受体均保留原点。
+    pub(super) fn bind_pounce(&mut self, target: &PlayerCharacter, map: &CNRDMap) {
+        let actor = &target.runtime;
+        let cat = self.jungle_lugaru();
+        if self.attack_motion.attachment.is_none() {
+            if cat {
+                let mut clock=actor.damage.clock;
+                let roll=crate::random::next_time_random(None,&mut actor.damage.random.borrow_mut(),&mut clock);
+                self.request_speech(24,Some((roll%2) as usize),false);
+            }
+            let origin = actor.position();
+            self.position = self.bite_position(origin, target.skill_environment.job);
+            self.attack_motion.attachment = Some(Box::new(Binding {
+                hold: Suspension {
+                    origin,
+                    position: origin,
+                    facing: if cat {actor.resources.facing} else {facing(!self.right)},
+                    impulse: Some([200, 200]),
+                    shakeable: true,
+                    attached_at: Some(self.position()),
+                },
+                shake: HoldShake::new(actor),
+                limit: self.data.attack_motion.bites,
+            }));
+        }
+        let binding = self.attack_motion.attachment.as_mut().unwrap();
+        // 85B5F5、853405 按当前咬击动作时长累计挣脱。章鱼每次输入均缩短一次。
+        let delta = if cat {
+            binding.shake.advance(actor, &self.animation, map, &mut binding.hold, &mut binding.limit)
+        } else {
+            binding
+                .shake
+                .advance_group(actor, map, &mut binding.hold, &mut binding.limit, 1)
+        };
+        self.position[0] += delta as f32;
+        if !cat {binding.hold.position[1] = crate::physics::round_coordinate(self.position[1]) - 1;}
+        binding.hold.attached_at = Some(self.position.map(crate::physics::round_coordinate));
+    }
+
+    /// 82FF50 取槽零、85C600 取槽三。17 和 18 的主体不再重扫周围角色。
+    pub(in crate::dungeon::battle) fn pounce_contact(&self) -> bool {
+        self.direct_bite_actor()
+            && self.attack_motion.bite.is_none()
+            && !self.attack_motion.releasing
+            && matches!(self.state,State::Attack(i) if bite_slot(self.info.monster_index,self.data.skills[i].index))
+    }
+
+    /// 82F206 以指定受体为唯一目标，末帧由攻击者计算 STUCK、量化碰撞框并发送 13。
+    /// 82F79B 等待角色控制端进入状态九，缺失受体的观察席不自行结束抓取。
+    pub(super) fn direct_bite(
+        &mut self,
+        player: &mut PlayerCharacter,
+        party: &mut PartyFrame<'_>,
+        map: &CNRDMap,
+        rules: &DamageRules,
+        effects: &mut Vec<HitEffect>,
+        now: i32,
+        target: [u16; 2],
+        count: i32,
+    ) -> Result<bool> {
+        let Some(actor) = std::iter::once(&*player)
+            .chain(party.others.iter().copied())
+            .find(|v| v.runtime.network_identity == Some(target))
+        else {
+            return Ok(true);
+        };
+        if self.attack_motion.attachment.is_none() && actor.runtime.position()[2] > 0 {
+            if party.controller {
+                self.release_bite(now)?;
+            }
+            return Ok(true);
+        }
+        self.bind_pounce(actor, map);
+        if actor.runtime.action.state != CharacterState::Down {
+            return Ok(true);
+        }
+        if !self.animation.finished || (!party.controller && count >= self.bite_count()) {
+            return Ok(false);
+        }
+        if self.jungle_lugaru() {
+            if count==0 {self.native.sound_groups.push((0x21,Some("FOX_BITE_LOOP")));}
+        } else {
+            self.native.sounds.push("ZGM_ATTACH");
+        }
+        if !party.controller {
+            return Ok(false);
+        }
+        let origin = if self.jungle_lugaru() {
+            let [x,y,z]=self.position();
+            [(x+if self.right{15}else{-15}) as f32,y as f32,(z+45) as f32]
+        } else {self.bite_position(actor.runtime.position(), actor.skill_environment.job)};
+        self.bound_target_hit(player,party,rules,effects,now,target,count,origin)?;
+        Ok(false)
+    }
+
+    /// 4FAF50 为已登记的受体生成唯一 13，沿用当前附加 ATK 与角色侧结算。
+    pub(super) fn bound_target_hit(&mut self,player:&mut PlayerCharacter,party:&mut PartyFrame<'_>,
+        rules:&DamageRules,effects:&mut Vec<HitEffect>,now:i32,target:[u16;2],count:i32,origin:[f32;3])->Result<()> {
+        let Some(actor)=std::iter::once(&*player).chain(party.others.iter().copied())
+            .find(|v|v.runtime.network_identity==Some(target)) else {return Ok(())};
+        let attack = self
+            .attack_body()
+            .frame_attacks
+            .get(&0)
+            .map(AsRef::as_ref)
+            .context("missing bite ATK")?;
+        let r = &actor.runtime;
+        let direction = HitDirectionContext {
+            hit_direction: attack.hit_direction,
+            attacker_flags: MONSTER,
+            attacker_x: self.position()[0],
+            target_x: r.position()[0],
+            attacker_facing: facing(self.right),
+            attacker_horizontal_motion: 0,
+        }
+        .direction();
+        let back = HitDirectionContext::back_attack(attack, direction, r.resources.facing);
+        let chance = StuckAttackValues::from(attack).chance(
+            count + 1,
+            r.damage.last_hit.recent_other(now, self.identity()),
+            back,
+            self.attack_stuck_penalty(),
+            r.stuck_defense(back)?,
+            None,
+        );
+        let bounds = CollisionBox {
+            origin,
+            size: [0.; 3],
+        };
+        let stuck = StuckAttackValues::roll(chance, || player.runtime.damage.random_value());
+        let packet = hit::contact_packet(player, self.identity(), target, bounds, stuck);
+        self.champion_actor_hit(player, &mut [], party.others, party.summons, target)?;
+        if self.starfish_actor() {self.native.sounds.push("ZGM_ATTACK");}
+        if player.runtime.network_identity == Some(target) {
+            self.apply_body_hit(&packet, player, party.equipment_hits, rules, effects)?;
+            self.record_bite_hit(&packet);
+        }
+        if !party.others.is_empty() {
+            party.hits.push(packet);
+        }
+        Ok(())
+    }
+
+    /// 13 与 05 来自同一控制者，接收席无需按自身动画速度重掷或补击。
+    pub(in crate::dungeon::battle) fn accepts_bite_hit(
+        &self,
+        p: &dnf_protocol::peer::HitPacket,
+    ) -> bool {
+        let limit = if self.tree.is_some() {
+            self.attack_motion.tree_limit
+        } else {
+            self.data.attack_motion.bites
+        };
+        (self.direct_bite_actor() || self.tree.is_some())
+            && self.biting(p.target)
+            && p.contact_remaining[2..] == [0; 3]
+            && self.attack_motion.bite_hits < limit
+            && self.attack_motion.last_bite_hit.as_deref() != Some(p)
+    }
+
+    /// 最后一击按 82F506 的计数处理失明，STUCK 也计入动画轮次。
+    pub(in crate::dungeon::battle) fn record_bite_hit(
+        &mut self,
+        p: &dnf_protocol::peer::HitPacket,
+    ) {
+        self.attack_motion.bite_hits += 1;
+        if let Some(last) = self.attack_motion.last_bite_hit.as_deref_mut() {
+            last.clone_from(p);
+        } else {
+            self.attack_motion.last_bite_hit = Some(Box::new(p.clone()));
+        }
+        if self.starfish_actor() && self.attack_motion.bite_hits >= self.data.attack_motion.bites {
+            self.starfish_completed();
+        }
     }
 
     /// 7F0F90 取原位置和本级次数。附着者随角色移动，不能反向拖动角色到出生点。
@@ -44,7 +228,7 @@ impl Monster {
                     origin: actor.position(),
                     position: actor.position(),
                     facing: actor.resources.facing,
-                    impulse: [200, 200],
+                    impulse: Some([200, 200]),
                     shakeable: true,
                     attached_at: None,
                 },
@@ -77,21 +261,42 @@ impl Monster {
         rules: &DamageRules,
         effects: &mut Vec<HitEffect>,
     ) -> Result<()> {
-        let hold = self.hold_slot();
+        let Some(frame) = self.animation.frame else {
+            return Ok(());
+        };
+        self.contact_body_frame(player, party, map, now, rules, effects, frame)
+    }
+
+    /// 沿公共 13 发送角色接触。飞扑检查本轮进入过的帧，避免长帧跳过攻击框。
+    pub(in crate::dungeon::battle) fn contact_body_frame(
+        &mut self,
+        player: &mut PlayerCharacter,
+        party: &mut PartyFrame<'_>,
+        map: &CNRDMap,
+        now: i32,
+        rules: &DamageRules,
+        effects: &mut Vec<HitEffect>,
+        frame: usize,
+    ) -> Result<()> {
+        let tree = self.tree_grab_slot();
+        let hold = self.hold_slot().or(tree);
+        let pounce = self.pounce_contact();
         if !party.controller
             || !self.hostile
             || self.consumed
-            || (hold.is_none() && !matches!(self.state, State::Waiting | State::Moving))
+            || (hold.is_none() && !pounce && !matches!(self.state, State::Waiting | State::Moving))
         {
             return Ok(());
         }
-        let Some(frame) = self.animation.current_frame() else {
+        let Some(frame) = self.animation.clip.frames.get(frame) else {
             return Ok(());
         };
         if frame.attack_boxes.is_empty() {
             return Ok(());
         }
-        let slot = hold.or_else(|| self.data.attack_slot(0))
+        let slot = hold
+            .or_else(|| if let State::Attack(i)=self.state && pounce {Some(i)} else {None})
+            .or_else(|| self.data.attack_slot(0))
             .context("missing body contact slot")?;
         let Some(attack) = self.data.skills[slot].attack.as_ref() else {
             return Ok(());
@@ -142,14 +347,16 @@ impl Monster {
                 id,
                 bounds,
                 chance,
-                r.position()[2] <= 0 && r.action.state != CharacterState::Down && Grab::eligible(r),
+                r.position()[2] <= if tree.is_some() {50} else {0},
+                r.action.state != CharacterState::Down && Grab::eligible(r),
             ));
             break;
         }
-        let Some((id, bounds, chance, mut eligible)) = hit else {
+        let Some((id, bounds, chance, in_range, mut eligible)) = hit else {
             return Ok(());
         };
         let local = Some(id) == player.runtime.network_identity;
+        eligible &= in_range;
         if eligible && local {
             eligible = Grab::can_grab(player, self.identity()[1].into())?;
         }
@@ -163,6 +370,26 @@ impl Monster {
             party.hits.push(packet);
         }
         self.consumed = true;
+        if tree.is_some() {
+            if !stuck && eligible && let Some(actor)=std::iter::once(&*player)
+                .chain(party.others.iter().copied()).find(|v|v.runtime.network_identity==Some(id)) {
+                self.start_tree_grab(id,now)?;
+                self.bind_tree(actor,map);
+            }
+            return Ok(());
+        }
+        if pounce {
+            if !stuck
+                && eligible
+                && let Some(victim) = std::iter::once(&*player)
+                    .chain(party.others.iter().copied())
+                    .find(|v| v.runtime.network_identity == Some(id))
+            {
+                self.start_bite(id, now)?;
+                self.bind_pounce(victim, map);
+            }
+            return Ok(());
+        }
         // 50839E 与 7B0DE0 在同一份 13 之后检查抓取条件，观察端只结算本席受击。
         if hold.is_some(){
             if !stuck && let Some(victim)=std::iter::once(&*player).chain(party.others.iter().copied())

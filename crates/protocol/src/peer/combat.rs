@@ -92,7 +92,7 @@ impl<const N:usize> SkillEffectPacket<N> {
         body.extend(self.data);
         PeerMessage{kind:2,opcode:CHANGE_SKILL_EFFECT,body}
     }
-    /// 945CFC 先检查长度再交由指定角色的 +2AC 解读。
+    /// 945CFC 读取外层数据，945D8B 交由指定角色的 +2B0 解读。
     pub fn decode_body(body:&[u8])->Result<Self>{
         let mut r=Reader::new(body);
         let identity=identity(&mut r)?;

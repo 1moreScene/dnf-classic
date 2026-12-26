@@ -301,7 +301,11 @@ impl CharacterRuntime {
             }
             // 5B9711 已由其他命中带离状态九时，不能再覆盖状态四或再次施加初速度。
             if !held && self.action.state == Down {
-                return self.queue.request(Damage, args.to_vec(), 3, true, false);
+                return if let Some(args) = args {
+                    self.queue.request(Damage, args.to_vec(), 3, true, false)
+                } else {
+                    self.queue.request(CharacterState::Standing, vec![], 0, true, false)
+                };
             }
         }
         self.update_object_hold(held, stand, down)

@@ -163,8 +163,9 @@ pub(super) fn setup(
 ) -> Result<(DungeonScene, ActiveCharacter)> {
     let nearby = map == 2203;
     let palace=map==2408;
+    let bloodhell = matches!(map, 6017 | 6018);
     let (mut scene, mut active) =
-        benchmark_room::setup_monsters(assets, 0, 1, (3, if palace {15} else if nearby { 14 } else { 17 }))?;
+        benchmark_room::setup_monsters(assets, 0, 1, if bloodhell { (4, 27) } else { (3, if palace {15} else if nearby { 14 } else { 17 }) })?;
     let source = &maps.maps[&map];
     let room = scene.entry.loading_room()?;
     room.map_index = map;
@@ -184,8 +185,8 @@ pub(super) fn setup(
         .try_into()?;
     assert_eq!(info.monster_index, index);
     info.list_index = row;
-    info.monster_level = if palace {30} else {27};
-    info.monster_type = if matches!(index,702|3000) { 3 } else { 0 };
+    info.monster_level = if bloodhell {39} else if palace {30} else {27};
+    info.monster_type = if matches!(index,702|3000|1043) { 3 } else { 0 };
     scene.world = MapScene::load_dungeon(assets, maps, room)?;
     scene.combat = combat::RoomCombat::load(assets, maps, room, false, 0)?;
     approach(&mut scene, &mut active);

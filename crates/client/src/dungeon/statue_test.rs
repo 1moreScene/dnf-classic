@@ -294,6 +294,101 @@ fn doll_master_pixels() -> Result<()> {
     Ok(())
 }
 
+/// 玩家自身没有光环时，原槽一也必须作用于四维的体力，不能改到装备物防。
+#[test]
+fn bloodhell_vitality() -> Result<()> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut assets = Assets::open(&root.join("dnf-client"))?;
+    let maps = MapCatalog::load(&assets.pvf)?;
+    let (mut room, mut active) = expeller_test::setup(&mut assets, &maps, 6017, 6, 1043)?;
+    room.combat.battle.install_control(active.actor_id, None, 0);
+    room.update_auras(&mut active, &assets.pvf, 0)?;
+    assert!(!active.player.has_auras());
+    let a = &active.player.runtime.attributes;
+    let raw = a.get("[physical defense]")?;
+    let armor = a.equipment_defense[0].integer();
+    expeller_test::approach(&mut room, &mut active);
+    let m = &room.combat.battle.monsters[0];
+    let [x, _, _] = m.position();
+    let [network_id, object_id] = m.identity();
+    assert!(room.combat.battle.receive_object(11, ObjectMessage::State(SetStatePacket {
+        network_id, object_id, state: 8, arguments: vec![1],
+    }), room.world.collision_map())?);
+    room.combat.battle.install_control(active.actor_id, None, 0);
+    for (now, dx, reduced) in [(20, 80, true), (100, 310, true), (120, 310, false),
+                                (220, 80, true), (320, 80, false)] {
+        if now == 320 {room.combat.battle.monsters[0].hp = 0;}
+        active.player.runtime.physics.axes[0].position = (x - dx) as f32;
+        expeller_test::step(&mut room, &mut active, &assets, now)?;
+        room.update_auras(&mut active, &assets.pvf, now)?;
+        let a = &active.player.runtime.attributes;
+        let stat = a.get("[physical defense]")?;
+        assert_eq!(stat.base, raw.base);
+        let expected = raw.multiplier - if reduced {0.15} else {0.};
+        assert!((stat.multiplier - expected).abs() <= f32::EPSILON, "{now} {stat:?}");
+        assert_eq!(a.equipment_defense[0].integer(), armor);
+    }
+    Ok(())
+}
+
+/// 马塞尔实际施放，罩子三层与施法者使用各自的时钟。验证两个朝向和地面队列的先后。
+#[test]
+fn bloodhell_pixels() -> Result<()> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut assets = Assets::open(&root.join("dnf-client"))?;
+    let maps = MapCatalog::load(&assets.pvf)?;
+    let mut font = Font::new(assets.font()?)?;
+    for (map, row, right) in [(6017, 6, true), (6018, 5, false)] {
+        let (mut room, mut active) = expeller_test::setup(&mut assets, &maps, map, row, 1043)?;
+        for now in (0..=5000).step_by(20) {
+            expeller_test::step(&mut room, &mut active, &assets, now)?;
+        }
+        room.combat.battle.monsters[0].right = right;
+        let [network_id, object_id] = room.combat.battle.monsters[0].identity();
+        assert!(room.combat.battle.receive_object(11, ObjectMessage::State(SetStatePacket {
+            network_id, object_id, state: 8, arguments: vec![5],
+        }), room.world.collision_map())?);
+        room.combat.battle.install_control(active.actor_id, None, 5000);
+        let mut canvas = Canvas::new(640,480)?;
+        let mut born = None;
+        let mut phases = Vec::new();
+        for now in (5000..=12000).step_by(20) {
+            expeller_test::step(&mut room, &mut active, &assets, now)?;
+            let m = &room.combat.battle.monsters[0];
+            let Some(o) = m.objects.instances.iter().find(|o| o.definition.index == 30517) else {
+                if let Some(start) = born {
+                    assert_eq!(now - start, 5400);
+                    phases.push(5400);
+                    break;
+                }
+                continue;
+            };
+            let dt = now - *born.get_or_insert(now);
+            if !matches!(dt, 120 | 640 | 5140) {continue;}
+            phases.push(dt);
+            let body = format!("mob-{network_id}-{object_id}-object-{}", o.id);
+            let floor = format!("{body}-layer-0");
+            let effect = format!("{body}-layer-1");
+            let x = room.world.screen_position(o.position(), Layer::Normal)[0];
+            let mut view = room.scene(&mut assets, &mut font, &active)?;
+            let ground = view.find(&floor)?.index();
+            let main = view.find(&body)?.index();
+            let caster = view.find(&format!("mob-{network_id}-{object_id}-0"))?.index();
+            assert!(ground < caster && ground < main);
+            if dt == 640 {
+                assert!(view.find(&effect)?.index() > main);
+                compare(&mut view, &mut assets, &mut font, &mut canvas,
+                    &[floor, body, effect], right, true, x)?;
+            } else {
+                compare(&mut view, &mut assets, &mut font, &mut canvas,
+                    &[floor, body], right, true, x)?;
+            }
+        }
+        assert_eq!(phases, [120, 640, 5140, 5400]);
+    }
+    Ok(())
+}
+
 /// 城主房的八盏灯、激光分段和新星附层按实际地图坐标进入客户端绘制器。
 #[test]
 fn palace_pixels() -> Result<()> {

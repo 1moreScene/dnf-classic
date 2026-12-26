@@ -21,7 +21,7 @@ pub(super) fn nearest(scene:&[Candidate],position:[i32;3],sight:i32)->Option<[u1
 impl Monster {
     /// 17和19只通知/清引用，不调用50EF20，不重启既有主体或移动时钟。
     pub(super) fn retain_spirit_state(&mut self,state:State)->bool {
-        if self.data.ador.is_none() || !matches!(state,State::Spirit(17|19)) {return false;}
+        if (self.data.ador.is_none() && self.data.lower_spirit.is_none()) || !matches!(state,State::Spirit(17|19)) {return false;}
         if !matches!(self.state,State::Spirit(17|19)) {self.ador.decoy.body=Some(self.state);}
         self.state=state;self.state_changed=true;true
     }
@@ -31,13 +31,14 @@ impl Monster {
     }
     /// 82B270的17取得CNDecoy后使用公共感叹号，未知或已离场的对象不产生反馈。
     fn decoy_feedback(&mut self,now:i32)->Result<()> {
-        let Some(p)=self.data.ador.clone() else{return Ok(())};
+        let Some(feedback)=self.data.ador.as_ref().map(|p|&p.feedback)
+            .or_else(||self.data.lower_spirit.as_ref().map(|p|&p.feedback)) else{return Ok(())};
         let id=self.identity();let position=self.position();let height=self.hit_height();let floating=self.data.floating_height;
-        p.feedback.exclamation(&mut self.objects,id,position,height,floating,now)
+        feedback.exclamation(&mut self.objects,id,position,height,floating,now)
     }
     /// 原+238入口仍使用普通05；先保存完整身份，下一帧的实际世界库存完成RTTI查找。
     pub(super) fn receive_ador_decoy_state(&mut self,state:u8,args:&[i32],now:i32)->Result<Option<bool>> {
-        if self.data.ador.is_none() || !matches!(state,17..=19) {return Ok(None)}
+        if (self.data.ador.is_none() && self.data.lower_spirit.is_none()) || !matches!(state,17..=19) {return Ok(None)}
         if self.hp<=0 {return Ok(Some(false))}
         match (state,args) {
             (17,[a,b])=>{
@@ -59,7 +60,7 @@ impl Monster {
     }
     /// 8241A0清离场引用；8272D0只在状态18动画结束且本机控制时回到状态零。
     pub(super) fn advance_ador_decoy(&mut self,controller:bool,now:i32)->Result<()> {
-        if self.data.ador.is_none(){return Ok(())}
+        if self.data.ador.is_none() && self.data.lower_spirit.is_none(){return Ok(())}
         if let Some(id)=self.ador.decoy.target {
             if !self.vapor.scene.iter().any(|c|c.network==Some(id) && c.alive && matches!(c.kind,Kind::Passive(23001))) {
                 self.ador.decoy.target=None;self.ador.decoy.consume=false;self.ador.decoy.feedback=false;

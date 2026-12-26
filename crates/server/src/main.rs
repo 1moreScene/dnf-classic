@@ -2,6 +2,8 @@
 use anyhow::{Context, Result, bail, ensure};
 use dnf_protocol::{self as wire, Character, Frame, Reader};
 use crate::db::{Connection, OptionalExtension, TransactionBehavior, params};
+#[macro_use]
+mod server_log;
 mod db;
 mod room;
 mod world;
@@ -26,6 +28,7 @@ mod booster;
 mod item_grant;
 mod options;
 mod party;
+mod network;
 mod peer_network;
 use wire::party as group;
 mod player_store;
@@ -143,6 +146,8 @@ struct Session {
     ticket: wire::tls::Ticket,
 }
 struct Shared {
+    network: Option<network::Config>,
+    pvf_check: wire::tls::PvfCheck,
     favor_begin: u8,
     #[cfg(all(debug_assertions, not(feature = "packaged")))]
     gm_listener: std::net::IpAddr,
@@ -893,7 +898,7 @@ impl Session {
                             && let Some(action) = wire::chat::gm::parse(&command.text)
                             && let Err(error) = self.chat_gm(&mut store, action, &mut selected_frames)
                         {
-                            eprintln!("GM 指令未执行：{error:#}");
+                            server_error!("GM 指令未执行：{error:#}");
                         }
                     } else {
                         let Store { parties, town, .. } = &mut *store;
@@ -1381,14 +1386,25 @@ impl Session {
 
 /// 执行独立客户端会话，断开或任何错误都会释放所选角色租约。
 fn serve(socket: TcpStream, shared: Arc<Shared>, mut permit: admission::Permit) {
-    let Ok((mut stream, ticket)) = tls::channel(socket, shared.channel_tls.clone()) else {
-        return;
+    let Ok(peer) = socket.peer_addr() else { return };
+    let (mut stream, ticket) = match tls::channel(socket, shared.channel_tls.clone(), &shared.pvf_check) {
+        Ok(channel) => channel,
+        Err(error) => {
+            // 握手错误不写入对端发送的任意内容。
+            let reason = if error.is::<wire::tls::PvfMismatch>() {
+                "Script.pvf 版本不一致"
+            } else {
+                "TLS 或 PVF 握手未完成"
+            };
+            server_log::write("WARN", format_args!("拒绝连接 {peer} {reason}"));
+            return;
+        }
     };
     let actor_id = match shared.world.acquire()
     {
         Ok(id) => id,
         Err(error) => {
-            eprintln!("角色连接未建立：{error:#}");
+            server_error!("角色连接未建立：{error:#}");
             return;
         }
     };
@@ -1430,7 +1446,7 @@ fn serve(socket: TcpStream, shared: Arc<Shared>, mut permit: admission::Permit) 
         peer_lease: None,
     };
     let result = (|| -> Result<()> {
-        let info = session.initial_info(&shared, stream.sock.tcp.local_addr()?)?;
+        let info = session.initial_info(&shared, shared.public_endpoint(&stream)?)?;
         wire::write_server(
             &mut stream,
             &Frame {
@@ -1558,18 +1574,18 @@ fn serve(socket: TcpStream, shared: Arc<Shared>, mut permit: admission::Permit) 
     }
     drop(session.peer_lease.take());
     if let Ok(mut store) = shared.claim(session.channel,actor_id) {
-        if let Err(e)=store.parties.apply_patches(actor_id){eprintln!("离线前角色通知同步失败 {e:#}");}
+        if let Err(e)=store.parties.apply_patches(actor_id){server_error!("离线前角色通知同步失败 {e:#}");}
         store.parties.sync_progress(&mut session);
         let mut store=match session.depart(&shared,store,false){
             Ok(store)=>store,
             Err(error)=>{
-                eprintln!("离线写回失败 {error:#}");
+                server_error!("离线写回失败 {error:#}");
                 shared.lane(session.channel).store.lock().unwrap_or_else(|e|e.into_inner())
             }
         };
         let Store { parties, town, .. } = &mut *store;
         if let Err(error) = parties.disconnect(session.actor_id, town) {
-            eprintln!("组队清理失败：{error:#}");
+            server_error!("组队清理失败：{error:#}");
         }
         store.close_shop(session.actor_id);
         store.town.leave(session.actor_id, None);
@@ -1580,13 +1596,17 @@ fn serve(socket: TcpStream, shared: Arc<Shared>, mut permit: admission::Permit) 
         shared.world.release(session.actor_id);
     }
     if let Err(error) = result {
-        eprintln!("角色会话结束：{error:#}");
+        server_error!("角色会话结束 {peer} 频道 {}：{error:#}", session.channel);
+    } else if session.account.is_some() {
+        server_info!("频道连接关闭 {peer} 频道 {}", session.channel);
     }
 }
 
 /// 启动本地开发频道，不预置账号，数据库文件独立于参考客户端。
 fn run() -> Result<()> {
-    let mut address = wire::DEFAULT_SERVER.to_owned();
+    let mut listen = None;
+    let mut network = None;
+    let mut check_network = false;
     let mut console = false;
     let mut verify = false;
     let mut dev_seed_items = false;
@@ -1615,10 +1635,14 @@ fn run() -> Result<()> {
             "--console" => console = true,
             "--dev-seed-items" => dev_seed_items = true,
             "--verify-pvf" => verify = true,
-            "--listen" | "--database" | "--pvf" => {
+            "--check-network" => check_network = true,
+            "--listen" | "--network" | "--database" | "--pvf" => {
                 let value = args.get(at + 1).context("missing option value")?;
                 if args[at] == "--listen" {
-                    address = value.clone();
+                    ensure!(listen.replace(value.clone()).is_none(), "--listen 重复");
+                } else if args[at] == "--network" {
+                    ensure!(network.is_none(), "--network 重复");
+                    network = Some(network::Config::load(value.as_ref())?);
                 } else if args[at] == "--database" {
                     database = value.into();
                 } else {
@@ -1628,7 +1652,7 @@ fn run() -> Result<()> {
             }
             "--help" => {
                 println!(
-                    "dnf-server [--listen {}] [--database runtime/mysql/server.json] [--pvf <Script.pvf>] [--verify-pvf] [--print-default-listen] [--console] [--dev-seed-items]\n{}\n--dev-seed-items 仅供开发阶段，创建角色时发放装扮和徽章，默认关闭。\n{}",
+                    "dnf-server [--listen {} | --network <network.json>] [--check-network] [--database runtime/mysql/server.json] [--pvf <Script.pvf>] [--verify-pvf] [--print-default-listen] [--console] [--dev-seed-items]\n{}\n--network 配置本机监听、公网 IPv4 和频道端口映射。--check-network 仅检查并输出映射。\n--dev-seed-items 仅供开发阶段，创建角色时发放装扮和徽章，默认关闭。\n{}",
                     wire::DEFAULT_SERVER,
                     if cfg!(all(target_os = "macos", feature = "packaged")) {
                         "默认读取内嵌资源，数据库配置位于 ~/Library/Application Support/dnf-classic/runtime/mysql/server.json。"
@@ -1645,8 +1669,21 @@ fn run() -> Result<()> {
         }
         at += 1;
     }
+    ensure!(listen.is_none() || network.is_none(), "--listen 与 --network 不能同时使用");
+    if check_network {
+        ensure!(!verify, "--check-network 与 --verify-pvf 需分别执行");
+        let summary = network.context("--check-network 需要 --network")?.summary();
+        server_info!("网络配置检查通过 {summary}");
+        println!("{summary}");
+        return Ok(());
+    }
+    let address = match &network {
+        Some(config) => config.listen.to_string(),
+        None => listen.unwrap_or_else(|| wire::DEFAULT_SERVER.to_owned()),
+    };
     if verify {
         let (archive, equipment, _) = Store::load_pvf(&resources, true)?;
+        server_info!("Script.pvf 全量检查通过，条目数 {}", archive.entries().len());
         println!(
             r#"{{"entries":{},"equipment":{},"avatars":{}}}"#,
             archive.entries().len(),
@@ -1660,6 +1697,9 @@ fn run() -> Result<()> {
         return Ok(());
     }
     metrics::start();
+    if let Some(config) = &network {
+        server_info!("频道端口映射 {}", config.summary());
+    }
     let mut store = Store::open(&database, &resources)?;
     if store.database.pool().is_some(){
         // 与角色创建的职业范围相同，避免独立选角连接各自重读 CHR。
@@ -1667,15 +1707,19 @@ fn run() -> Result<()> {
     }
     if dev_seed_items {
         store.dev_seed = Some(Arc::new(dev_seed::DevSeed::load(&store.equipment)?));
-        eprintln!("仅供开发阶段：已启用 --dev-seed-items，新建角色将获得装扮和徽章。");
+        server_error!("仅供开发阶段：已启用 --dev-seed-items，新建角色将获得装扮和徽章。");
     }
+    let pvf_check = wire::tls::PvfCheck::new(store.archive.raw_bytes());
     let listener = TcpListener::bind(wire::channel_endpoint(&address).as_ref()).with_context(|| {
         format!("无法监听 {address}，请检查是否已有服务实例，或使用 --listen 指定独立地址")
     })?;
-    let (channel_tls, relay_tls) = tls::configs(listener.local_addr()?.ip().is_loopback())?;
+    let host = listener.local_addr()?.ip();
+    let local = host.is_loopback() && network.as_ref().is_none_or(|n| n.endpoint().ip().is_loopback());
+    let (channel_tls, relay_tls) = tls::configs(local)?;
     let shared = Arc::new(Shared {
+        pvf_check,
         #[cfg(all(debug_assertions, not(feature = "packaged")))]
-        gm_listener: listener.local_addr()?.ip(),
+        gm_listener: if local { host } else { std::net::Ipv4Addr::UNSPECIFIED.into() },
         channel_tls,
         limits: Default::default(),
         world:store.world.clone(),
@@ -1689,13 +1733,16 @@ fn run() -> Result<()> {
                 Ok((
                     id,
                     peer_network::PeerServices::start(
-                        listener.local_addr()?.ip(),
+                        host,
+                        network.as_ref().map(|config| config.channel(id)).transpose()?,
                         relay_tls.clone(),
-                    )?,
+                    ).with_context(|| format!("启动频道 {id} 失败"))?,
                 ))
             })
             .collect::<Result<_>>()?,
+        network,
     });
+    server_info!("监听就绪 {}，已启用 TLS 和 Script.pvf 校验", listener.local_addr()?);
     println!("{{\"listening\":\"{}\"}}", listener.local_addr()?);
     std::io::stdout().flush()?;
     if console {
@@ -1712,7 +1759,7 @@ fn run() -> Result<()> {
         let shared = shared.clone();
         if let Err(error) = std::thread::Builder::new().spawn(move || serve(stream, shared, permit))
         {
-            eprintln!("创建频道线程失败：{error}");
+            server_error!("创建频道线程失败：{error}");
         }
     }
     Ok(())
@@ -1720,8 +1767,15 @@ fn run() -> Result<()> {
 
 /// 将启动失败转为明确退出码，不隐式更换端口或数据库。
 fn main() {
-    if let Err(error) = run() {
-        eprintln!("{error:#}");
+    // 查询命令无需写权限，部署单元指定日志目录时也记录两项预检结果。
+    let query = env::args().skip(1).any(|arg| matches!(arg.as_str(), "--help" | "--print-default-listen" | "--check-network" | "--verify-pvf"));
+    let init = if !query || env::var_os("DNF_SERVER_LOG_DIR").is_some() {
+        server_log::init()
+    } else {
+        Ok(())
+    };
+    if let Err(error) = init.and_then(|_| run()) {
+        server_error!("{error:#}");
         std::process::exit(1);
     }
 }

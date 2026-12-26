@@ -1,5 +1,8 @@
 """用独立 Python 协议、SQLite 及像素读取器验证角色页面与真实 Rust 服务端。"""
 from __future__ import annotations
+from functools import cache
+import hashlib
+import hmac
 import json
 import os
 from pathlib import Path
@@ -23,11 +26,30 @@ FIXTURE_PASSWORD = secrets.token_hex(16)
 _TLS = tempfile.TemporaryDirectory(prefix='dnf-test-tls-')
 TLS_DIR = Path(_TLS.name)
 os.environ['DNF_DEV_TLS_DIR'] = _TLS.name
+os.environ['DNF_SERVER_LOG_DIR'] = str(TLS_DIR/'logs')
 for setting in ('DNF_TLS_CA', 'DNF_TLS_CERT', 'DNF_TLS_KEY'):
     os.environ.pop(setting, None)
 
 
-def tls_connect(address, role='dnf-channel/1', timeout=5):
+@cache
+def pvf_digest():
+    """独立计算实际发行文件摘要，多个连接共用，避免每个机器人反复读盘。"""
+    with (ROOT/'dnf-client/Script.pvf').open('rb') as archive:
+        return hashlib.file_digest(archive, 'sha256').digest()
+
+
+def tls_exact(sock, count):
+    """按协议字段长度读取，截断挑战、结果和票据都不得继续。"""
+    result = bytearray()
+    while len(result) < count:
+        chunk = sock.recv(count - len(result))
+        if not chunk:
+            raise EOFError('incomplete TLS channel handshake')
+        result.extend(chunk)
+    return bytes(result)
+
+
+def tls_connect(address, role='dnf-channel/2', timeout=5):
     """用独立 OpenSSL 栈验证测试服务的证书、地址和 TLS 应用协议。"""
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     ctx.minimum_version = ssl.TLSVersion.TLSv1_3
@@ -39,7 +61,7 @@ def tls_connect(address, role='dnf-channel/1', timeout=5):
 
 
 def tls_proxy(listener, address):
-    """仅给隔离测试的通知夹具建立两段 TLS，透传频道票据后再处理原始游戏帧。"""
+    """隔离测试的两段 TLS 逐字段透传 PVF 握手和票据，再处理原始游戏帧。"""
     pem = TLS_DIR/'fixture.pem'
     key = serialization.load_der_private_key((TLS_DIR/'server.key.der').read_bytes(), password=None)
     pem.write_bytes(ssl.DER_cert_to_PEM_cert((TLS_DIR/'server.der').read_bytes()).encode()
@@ -47,18 +69,17 @@ def tls_proxy(listener, address):
                                         serialization.NoEncryption()))
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.minimum_version = ssl.TLSVersion.TLSv1_3
-    ctx.set_alpn_protocols(['dnf-channel/1'])
+    ctx.set_alpn_protocols(['dnf-channel/2'])
     ctx.load_cert_chain(str(pem))
     ctx.num_tickets = 0
     client = ctx.wrap_socket(listener.accept()[0], server_side=True)
     server = tls_connect(address)
-    ticket = bytearray()
-    while len(ticket) < 32:
-        chunk = server.recv(32-len(ticket))
-        if not chunk:
-            raise EOFError('missing ticket')
-        ticket.extend(chunk)
-    client.sendall(ticket)
+    client.sendall(tls_exact(server, 32))
+    server.sendall(tls_exact(client, 32))
+    status = tls_exact(server, 1)
+    client.sendall(status)
+    if status == b'\x01':
+        client.sendall(tls_exact(server, 32))
     return client, server
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -91,6 +112,8 @@ class Peer:
         self.sock=tls_connect(address)
         self.sock.settimeout(5)
         self.sequence=0
+        self.sock.sendall(hmac.digest(pvf_digest(), self.exact(32), 'sha256'))
+        assert self.exact(1) == b'\x01'
         self.ticket=self.exact(32)
         initial=self.receive();assert initial[:2]==(0,1);self.channel_info=initial[2]
         assert self.receive()==(0,0,b'KRDNF60-LOCAL123')
@@ -111,13 +134,7 @@ class Peer:
 
     def exact(self,count):
         """接收精确长度，EOF 与超时始终视为失败。"""
-        result=bytearray()
-        while len(result)<count:
-            chunk=self.sock.recv(count-len(result))
-            if not chunk:
-                raise EOFError('server disconnected')
-            result.extend(chunk)
-        return bytes(result)
+        return tls_exact(self.sock, count)
 
     def send(self,opcode,body=b''):
         """采用 OpenSSL AES 实现发送原生十三字节头命令。"""

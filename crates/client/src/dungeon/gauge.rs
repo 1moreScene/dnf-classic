@@ -497,7 +497,7 @@ mod tests {
             let [x, y] = world.screen_position(m.position(), dnf_pvf::town::Layer::Normal);
             world.camera[0] += x - 320;
             world.camera[1] += y - 320;
-            combat.draw(&mut scene, &mut assets, &world, &mut font, index, 0)?;
+            combat.draw(&mut scene, &mut assets, &world, &mut font, index, 0, &[])?;
             let [kind, uid] = m.identity();
             let names = scene.find_all(&format!("mob-{kind}-{uid}-name"));
             assert_eq!(names.len(), usize::from(g.kind != 0));

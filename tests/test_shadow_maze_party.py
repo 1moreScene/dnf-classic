@@ -136,7 +136,8 @@ class ShadowMazeParty(unittest.TestCase):
         accounts = [self.player(n, False) for n in ('迷宫队长', '迷宫队员')]
         database = self.root / 'characters.sqlite'
         with closing(sqlite3.connect(database)) as db, db:
-            db.execute('UPDATE characters SET level=60')
+            # 独立 setUp 不安装 CharacterTests 的教学完成触发器，需还原相同进城前提。
+            db.execute('UPDATE characters SET level=60,tutorial_completed=1')
             db.execute('INSERT INTO dungeon_permissions SELECT character_id,26,1 FROM characters')
             db.executemany('INSERT INTO character_items(character_id,space,slot,item_id,durability) '
                            'SELECT character_id,3,?,?,? FROM characters',
@@ -194,9 +195,13 @@ class ShadowMazeParty(unittest.TestCase):
         b = state['battle']
         if not c.grid or b['moving'] or b['clear'] or not state['hp'] or b['open'] and state['apcs']:
             return []
-        if not state['controller'] and b['open']:
-            return []
         x, y, _ = state['position']
+        if b['open']:
+            # 两位存活成员都要走到同一扇门。先到者松键等候，避免触发卡位脱困。
+            gate = self.next_gate(state, rooms, hunted)
+            if b['gate_directions'][state['local_seat']] == gate['direction']:
+                c.idle = 0
+                return []
         if c.anchor is None or math.dist(c.anchor, (x, y)) > 24:
             c.anchor, c.idle = (x, y), 0
         else:
@@ -226,13 +231,14 @@ class ShadowMazeParty(unittest.TestCase):
                 if abs(dy) <= 14 and state['facing'] == face and z < 75 and not frame % 2:
                     held.append('KeyA' if frame % 8 == 0 else 'KeyX')
                 return held
-        elif b['open'] and state['controller']:
-            gate = self.next_gate(state, rooms, hunted)
+        elif b['open']:
             direction = gate['direction']
             tx, ty = gate['position']
             if b['locked']:
                 c.goal = None
-                return ['Arrow' + dict(Left='Right', Right='Left', Up='Down', Down='Up')[direction]]
+                entrance = min((g for g in state['gates'] if g['destination'] is not None),
+                               key=lambda g: math.dist((x, y), g['position']))
+                return ['Arrow' + dict(Left='Right', Right='Left', Up='Down', Down='Up')[entrance['direction']]]
             if direction in ('Up', 'Down'):
                 if -70 <= x - tx < 70 and -20 <= y - ty < 20:
                     return ['Arrow' + direction]

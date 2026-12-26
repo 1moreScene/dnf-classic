@@ -277,7 +277,7 @@ fn noirpera_vapor_objects_canvas() -> Result<()> {
                         .iter()
                         .filter_map(|p| match &p.visual {
                             dnf_game::particle_scene::Visual::Animation(path, _) => {
-                                Some(path.clone())
+                                Some(path.as_ref())
                             }
                             _ => None,
                         })

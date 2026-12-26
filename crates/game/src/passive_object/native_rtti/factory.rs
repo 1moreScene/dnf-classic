@@ -283,6 +283,12 @@ pub(crate) fn hollow_eye(index: u16) -> bool {
     matches!(index, 211 | 60114)
 }
 
+/// 849F60 为哥布林及其派生类写入各 AI 模式的移动速度增量。
+#[rustfmt::skip]
+pub(crate) fn goblin_goblin(index: u16) -> bool {
+    matches!(index, 1 | 23 | 24 | 25 | 63 | 900 | 1100 | 5006 | 40001 | 41001 | 50070 | 55001 | 60005 | 60101)
+}
+
 /// 849060 接收自爆通知，848E21 创建爆炸物，848E6C 经 +67C 自行销毁。
 #[rustfmt::skip]
 pub(crate) fn krazy_ivan(index: u16) -> bool {

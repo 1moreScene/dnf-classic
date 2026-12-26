@@ -7,7 +7,7 @@ use dnf_game::{
 };
 use dnf_protocol::peer::{HitPacket, MAP_OBJECT_NETWORK, ObjectMessage};
 
-/// 51D914 已确认本机控制权的角色类目标。地刺按受体计时，落雪按物件记录受体身份。
+/// 51D914 已确认本机控制权的角色类目标。地刺和消化液池按受体计时，其余按物件记录受体身份。
 pub(super) fn field_packet(
     o: &mut PassiveObject,
     player: &mut dnf_game::jobs::player::PlayerCharacter,
@@ -21,19 +21,19 @@ pub(super) fn field_packet(
     let group=r.pvp_group.unwrap_or(0);
     let key = HitHistory::party_target(r.network_identity.context("missing field target")?);
     let fairy = o.fairy().is_some();
-    let needle = o.definition.index == 1014;
-    if (!fairy && !o.attacks_field_target(group)) || (!needle && o.history.objects.contains(&key)) {
+    let timer = o.field_timer();
+    if (!fairy && !o.attacks_field_target(group)) || (timer.is_none() && o.history.objects.contains(&key)) {
         return Ok(None);
     }
     let Some(bounds) = o.character_contact(r) else {
         return Ok(None);
     };
-    if needle && !contact.is_some_and(|field| field.needle_contact(now)) {
+    if let Some(claim) = timer && !contact.is_some_and(|field| claim(field, now)) {
         return Ok(None);
     }
     o.prepare_native_contact(player.runtime.hp.value,player.runtime.queue.object_flags);
     let p = crate::actor_hit::checked_object_hit(None, player, o, bounds, last, stuck)?;
-    if p.is_some() && !needle {
+    if p.is_some() && timer.is_none() {
         o.history.objects.insert(key);
     }
     Ok(p)
@@ -59,6 +59,26 @@ impl DungeonScene {
         let now=local.player.runtime.resources.now_ms;
         for o in sources.iter_mut().filter(|o|o.device_attack()) {
             self.combat.battle.attack_summons(o,&mut local.player,now)?;
+            if o.target_controlled_field() && local.player.runtime.controlling {
+                let field = self.world.traps.as_mut().context("missing MAP field")?
+                    .egg_fields.entry(local.actor_id).or_default();
+                if let Some(packet) = field_packet(
+                    o, &mut local.player, Some(field), self.last_object_hit,
+                    &mut self.last_object_stuck, now,
+                )? {
+                    let hit = receive_status_hit(&packet, None, &mut local.player, &local.rules, o)?;
+                    if hit.received {
+                        self.impacts.pending.extend(hit.effect);
+                        self.last_object_hit = Some(now);
+                        if !self.others.is_empty() {
+                            self.outgoing.push(ObjectMessage::Hit(packet).message()?);
+                            if let Some(report) = hit.report {
+                                self.outgoing.push(report.message());
+                            }
+                        }
+                    }
+                }
+            }
             for a in &mut self.combat.battle.apcs {
                 if !a.player.runtime.controlling ||a.acknowledged ||a.unsummoning(){continue;}
                 if let Some(p)=field_packet(o,&mut a.player,Some(&mut a.field),a.last_hit,&mut a.last_stuck,now)?{
@@ -278,7 +298,7 @@ impl DungeonScene {
                 if let Some(a) = scene.combat.battle.remote_apc(sender, p.target) {
                     if a.player.runtime.hp.dead
                         || !o.attacks_field_target(a.team)
-                        || (o.definition.index != 1014
+                        || (o.field_timer().is_none()
                             && !o.history.objects.insert(HitHistory::party_target(p.target)))
                     {
                         return Ok(Some(false));
@@ -320,7 +340,7 @@ impl DungeonScene {
                 scene.grant_fairy(local, pvf, p, group, effect)?;
                 return Ok(Some(true));
             }
-            if o.definition.index != 1014
+            if o.field_timer().is_none()
                 && !o.history.objects.insert(HitHistory::party_target(p.target))
             {
                 return Ok(Some(false));

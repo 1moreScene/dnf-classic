@@ -92,7 +92,7 @@ impl PassiveObject {
                 origin,
                 position: origin,
                 facing: player.runtime.resources.facing,
-                impulse: [200, 200],
+                impulse: Some([200, 200]),
                 shakeable: true,
                 attached_at: None,
             },

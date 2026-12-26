@@ -5,6 +5,10 @@ use dnf_pvf::{
 };
 use std::{collections::BTreeSet, path::Path};
 
+mod bloodhell_events;
+mod vehemos_objects;
+mod jungle_objects;
+
 /// 使用与正式服务相同的脚本，不依赖运行中的服务或玩家数据库。
 fn archive() -> Result<Archive> {
     Archive::open(
@@ -61,8 +65,8 @@ fn noirpera_event_monsters() -> Result<()> {
     db.execute("UPDATE dnf_event_log SET end_time=0", [])?;
     assert!(event_monsters::enabled(&db)?);
     let mut initial = Combat::default();
-    assert_eq!(initial.prepare_room(&pvf, &entry, &maps, 7101, 1, [0, 0])?.monsters.len(), 8);
-    assert!(!initial.event_monster_plan_known);
+    assert_eq!(initial.prepare_room(&pvf, &entry, &maps, 7101, 1, [0, 0], &db, 0)?.monsters.len(), 8);
+    assert!(initial.event_monster_plan_known && initial.event_monster_plan.is_empty());
     let mut combat = Combat::default();
     combat.plan_event_monsters(&pvf, &entry, &db, |_| 0)?;
     // 本次挑战已经锁定，后续过门不再依赖活动表，空计划同样有效。
@@ -74,7 +78,7 @@ fn noirpera_event_monsters() -> Result<()> {
     combat.append_event_monsters(&entry, [0, 0], &mut empty, |_| panic!("空房不得抽取"))?;
     assert!(empty.monsters.is_empty() && combat.next_uid.is_none());
     assert_eq!(combat.event_monster_plan.keys().copied().collect::<Vec<_>>(), [[0, 0]]);
-    let data = combat.prepare_room(&pvf, &entry, &maps, 7101, 1, [0, 0])?;
+    let data = combat.prepare_room(&pvf, &entry, &maps, 7101, 1, [0, 0], &db, 0)?;
     assert_eq!(data.monsters.len(), 9);
     let event = data.monsters.last().unwrap();
     assert_eq!((event.monster_index, event.monster_level, event.monster_type), (61728, 58, 0));
@@ -129,7 +133,7 @@ fn floating_castle_event_and_seal() -> Result<()> {
             assert_eq!(active.event_monster_plan.values().next().unwrap().monster, 61727);
         }
         if mode == 1 || random {combat.plan_hell(&pvf, &entry, &maps, 0, mode == 1, 100)?;}
-        let mut data = combat.prepare_room(&pvf, &entry, &maps, 4601, 2, [0, 8])?;
+        let mut data = combat.prepare_room(&pvf, &entry, &maps, 4601, 2, [0, 8], &db, 0)?;
         let count = data.monsters.len();
         if mode == 0 && !random {
             // 仅模拟收到通知，活动表不产生此行。
@@ -196,13 +200,100 @@ fn palace_layout_and_seal() -> Result<()> {
         let position=*position;
         assert_eq!(position[1],5);
         assert_eq!(position[0]==1,maze_index==1);
-        let data=combat.prepare_room(&pvf,&entry,&maps,ids[0],2,position)?;
+        let data=combat.prepare_room(&pvf,&entry,&maps,ids[0],2,position,&db,0)?;
         let start=StartMap{position,map_random_seed:0,dungeon_flags:combat.grade(),info:MapInfo::Create(data)};
         entry.notify(&pvf,&maps,&Notification::StartMap(start).frame()?)?;
         assert_eq!(cell(&entry,[1,2]),[if mode==1 || random {60005} else {2410}]);
-        let data=combat.prepare_room(&pvf,&entry,&maps,2408,2,[1,0])?;
+        let data=combat.prepare_room(&pvf,&entry,&maps,2408,2,[1,0],&db,0)?;
         let boss=data.monsters.iter().find(|m|m.monster_index==3000).unwrap();
         assert_eq!((boss.list_index,boss.monster_level,boss.monster_type),(4,30,3));
+    }
+    Ok(())
+}
+
+/// 神殿外围三种领主位置各从两个起点走实际通道。两种检查顺序都只允许一次通知 31。
+#[test]
+fn temple_bosses_and_events() -> Result<()> {
+    let pvf = archive()?;
+    let maps = MapCatalog::load(&pvf)?;
+    let world = WorldMap::load(&pvf, 4)?;
+    let db = crate::db::Connection::open_in_memory()?;
+    db.execute_batch("CREATE TABLE dnf_event_log(event_type INTEGER PRIMARY KEY,start_time INTEGER,end_time INTEGER);")?;
+    let rooms = [([2, 0], 3023), ([5, 2], 3022), ([5, 0], 3024)];
+    for (boss_position, boss, mode) in rooms.into_iter()
+        .flat_map(|(pos, map)| [0, 1].map(|mode| (pos, map, mode)))
+    {
+        let mut entry = DungeonEntry::select(&pvf, &world, 60, SelectDungeon {
+            dungeon_index:21, dungeon_difficulty:2, mode,
+        })?;
+        let script=entry.script();
+        assert_eq!(script.hit_count,[50;4]);
+        assert_eq!(script.seal_door_appear_rate,5);
+        assert_eq!(script.seal(0),Some(([4,2],60008)));
+        assert_eq!(script.event_monster.as_ref().unwrap().header,[2,8000]);
+        assert_eq!(script.event_monster2.as_ref().unwrap().header,[2,6000]);
+        let info=DungeonInfo{dungeon_index:21,dungeon_difficulty:2,maze_index:0,
+            boss_position,seal_door_position:[4,2]};
+        entry.notify(&pvf,&maps,&Notification::DungeonInfo(info).frame()?)?;
+        let mut combat=Combat::default();
+        if mode==1 {combat.plan_hell(&pvf,&entry,&maps,0,true,100)?;}
+        combat.plan_event_monsters(&pvf,&entry,&db,|_|panic!("未开启活动"))?;
+        assert!(combat.event_monster_plan.is_empty());
+        db.execute("INSERT INTO dnf_event_log VALUES(36,0,0)",[])?;
+        let mut events=Combat::default();
+        events.plan_event_monsters(&pvf,&entry,&db,|_|0)?;
+        assert!(!events.event_monster_plan.is_empty());
+        assert!(events.event_monster_plan.values().all(|r|r.monster==61727));
+        db.execute("DELETE FROM dnf_event_log",[])?;
+        let layout=entry.layout().unwrap();
+        assert_eq!(layout.quest_rooms.iter().find(|r|r.quest==23).unwrap().map,3025);
+        assert_eq!(layout.starts.len(), 2);
+        let (start, start_maps) = &layout.starts[usize::from(mode)];
+        let (start, start_map) = (*start, start_maps[0]);
+        let mut paths=BTreeMap::from([(start,vec![start])]);
+        let mut queue=std::collections::VecDeque::from([start]);
+        while let Some(pos)=queue.pop_front() {
+            let cell=layout.rooms.iter().find(|r|r.position==pos).unwrap();
+            for next in &cell.exits {
+                if paths.contains_key(next) {continue}
+                let mut path=paths[&pos].clone();
+                path.push(*next);
+                paths.insert(*next,path);
+                queue.push_back(*next);
+            }
+        }
+        for &pos in &paths[&boss_position] {
+            let layout=entry.layout().unwrap();
+            let map=if pos==start {start_map}
+                else {layout.rooms.iter().find(|r|r.position==pos).unwrap().maps[0]};
+            let data=combat.prepare_room(&pvf,&entry,&maps,map,2,pos,&db,0)?;
+            let start=StartMap{position:pos,map_random_seed:0,dungeon_flags:combat.grade(),info:MapInfo::Create(data)};
+            entry.notify(&pvf,&maps,&Notification::StartMap(start).frame()?)?;
+            entry.release_loading()?;
+            if pos!=boss_position {combat.alive.clear();}
+        }
+        assert_eq!(entry.room().unwrap().map_index,boss);
+        let ids=combat.bosses.keys().copied().collect::<Vec<_>>();
+        let mut monsters=ids.iter().map(|id|{
+            let m=&combat.alive[id];
+            (m.monster_index,m.monster_level,m.monster_type)
+        }).collect::<Vec<_>>();
+        monsters.sort();
+        assert_eq!(monsters,[(265,32,3),(266,32,3)]);
+        let mut frames=vec![];
+        let first=usize::from(mode);
+        combat.bosses.insert(ids[first],true);
+        if mode==0 {combat.alive.clear();}
+        combat.finish(&entry,&mut frames,2);
+        assert!(frames.is_empty());
+        combat.bosses.insert(ids[1-first],true);
+        combat.finish(&entry,&mut frames,2);
+        assert_eq!(frames.len(),usize::from(mode==0));
+        combat.alive.clear();
+        combat.finish(&entry,&mut frames,2);
+        assert_eq!(frames.len(),1);
+        assert_eq!(frames[0].opcode,DUNGEON_CLEAR);
+        assert!(frames[0].body.is_empty());
     }
     Ok(())
 }
@@ -212,6 +303,8 @@ fn palace_layout_and_seal() -> Result<()> {
 fn breakable_sealed_maps() -> Result<()> {
     use dnf_pvf::town::{dungeon_map::SpecialObjectContent, hellparty::HellParty};
     let pvf = archive()?;
+    let db = crate::db::Connection::open_in_memory()?;
+    db.execute_batch("CREATE TABLE dnf_event_log(event_type INTEGER PRIMARY KEY,start_time INTEGER,end_time INTEGER);")?;
     let maps = MapCatalog::load(&pvf)?;
     let rules = HellParty::load(&pvf)?;
     assert_eq!(rules.groups.len(), 87);
@@ -326,7 +419,7 @@ fn breakable_sealed_maps() -> Result<()> {
                         continue;
                     }
                     plan.with_context(|| format!("waves {map}"))?;
-                    let data = run.prepare_room(&pvf, &entry, &maps, map, 2, position)?;
+                    let data = run.prepare_room(&pvf, &entry, &maps, map, 2, position, &db, 0)?;
                     let waves = data
                         .monsters
                         .iter()
@@ -381,7 +474,7 @@ fn breakable_sealed_maps() -> Result<()> {
     Ok(())
 }
 
-/// 在普通布局中检查每个候选的服务端分配，不把 AI 角色充作已经可击杀的 MOB 领主。
+/// 在普通布局中检查每个候选的服务端分配及公共 42 入口，区分地图怪物和 APC 领主。
 #[test]
 fn ordinary_rooms() -> Result<()> {
     let pvf = archive()?;
@@ -390,6 +483,7 @@ fn ordinary_rooms() -> Result<()> {
     let mut checked = BTreeSet::new();
     let mut apc_boss = BTreeSet::new();
     let mut layouts = 0;
+    let mut death_rows = [0usize; 2];
     for id in numbered_paths(&pvf.read("worldmap/worldmap.lst")?)?.into_keys() {
         let world = WorldMap::load(&pvf, id.try_into()?)?;
         for d in world
@@ -468,8 +562,33 @@ fn ordinary_rooms() -> Result<()> {
                             if !checked.insert(map) {
                                 continue;
                             }
+                            // 独立于具体机关测频道准入。用本房 29 及脚本中的摆放点，
+                            // 跳过尚未进场的边界外出生点，不把它们当作房间内的死亡位置。
+                            let loaded = layout.room(&pvf, &maps, entry.script(), StartMap {
+                                position: room.position,
+                                map_random_seed: 0,
+                                dungeon_flags: run.grade(),
+                                info: MapInfo::Create(MapCreateInfo {
+                                    map_index: map, monsters, items: vec![], hell_enabled: 0,
+                                }),
+                            })?;
                             let mut kills = [0; 4];
                             for m in run.alive.values() {
+                                let [x, y, _] = if m.is_apc() {
+                                    data.ai_characters[usize::from(m.list_index)].position
+                                } else {
+                                    data.placement(m.list_index).unwrap().position
+                                };
+                                if [x, y] != [0; 2] && loaded.collision.contains_position([x, y]) {
+                                    let cmd = DieMonster {
+                                        uid: m.monster_unique_id, killer: u16::MAX, values: [0; 4],
+                                        contributions: vec![], position: [x as u16, y as u16], random: 0,
+                                    };
+                                    let seats = [Some(1), Some(2), None, None];
+                                    assert!(run.can_report_death(&pvf, &loaded, &cmd, 1, 1, seats)?);
+                                    assert!(!run.can_report_death(&pvf, &loaded, &cmd, 2, 1, seats)?);
+                                    death_rows[usize::from(m.is_apc())] += 1;
+                                }
                                 let row = data.drop_counts(m.list_index,m.is_apc()).unwrap();
                                 kills[usize::from(m.role())] += 1;
                                 rewards.experience(
@@ -499,6 +618,8 @@ fn ordinary_rooms() -> Result<()> {
         }
     }
     assert_eq!((layouts, checked.len()), (69, 821));
+    assert!(death_rows.iter().all(|&count| count > 0));
+    eprintln!("普通布局 {} 张 MAP，房间内可报告 42 的 MOB 和 APC 行数 {death_rows:?}", checked.len());
     assert_eq!(apc_boss, BTreeSet::from([7027, 7028, 7029, 7030, 16009]));
     Ok(())
 }
@@ -1226,6 +1347,32 @@ fn screaming_cave_deaths() -> Result<()> {
         combat.retired.clear();
         assert!(!combat.scripted_death(&pvf, target)?);
         combat.alive.clear();
+    }
+    Ok(())
+}
+
+/// 神殿外围 260 的 835146 自身死亡可没有击杀者。须是本房间的活动地图行，已结算的信徒不能让其他行过门。
+#[test]
+fn temple_starfish_sacrifice_death() -> Result<()> {
+    let pvf = archive()?;
+    let maps = MapCatalog::load(&pvf)?;
+    let mut state = Combat::default();
+    let uid = 10000;
+    let mut row = MapMonster {
+        prefix: 0, list_index: 0, monster_unique_id: uid,
+        monster_index: maps.maps[&3001].map.dungeon.placement(0).unwrap().index.try_into()?,
+        monster_level: 30, monster_type: 0, is_box_monster: 0, box_index: 0,
+    };
+    assert_eq!(row.monster_index, 260);
+    state.alive.insert(uid, row.clone());
+    assert!(state.scripted_death(&pvf, uid)?);
+    assert!(!state.scripted_death(&pvf, uid+1)?);
+    state.retired.push(state.alive.remove(&uid).unwrap());
+    assert!(!state.scripted_death(&pvf, uid)?);
+    for id in [250,252,263,265,266] {
+        row.monster_index = id;
+        state.alive.insert(uid, row.clone());
+        assert!(!state.scripted_death(&pvf, uid)?, "{id}");
     }
     Ok(())
 }

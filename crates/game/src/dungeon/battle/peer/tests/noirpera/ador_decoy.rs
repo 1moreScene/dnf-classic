@@ -37,7 +37,7 @@ fn noirpera_ador_decoy_original_bound_ai()->Result<()> {
 }
 
 /// 实际受击快捷键进WarpOnDamage，保留两次费用和原云/草人生产，不直接构造23001。
-fn decoy(pvf:&Archive,id:u16,seat:u8)->Result<(PlayerCharacter,StateRequest,StationaryObjectPacket<0>)> {
+pub(in crate::dungeon::battle::peer::tests) fn decoy(pvf:&Archive,id:u16,seat:u8)->Result<(PlayerCharacter,StateRequest,StationaryObjectPacket<0>)> {
     let mut p=PlayerCharacter::load_job(pvf,3,[500.,300.,0.],4,0,60,1)?;
     // 固定受击传送的随机时钟，与通用 actor 夹具相同，避免每次回放落点不同。
     p.runtime.damage.clock=||0;

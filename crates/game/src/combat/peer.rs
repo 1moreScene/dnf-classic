@@ -153,13 +153,22 @@ impl ObjectWorld {
     /// 4A5DD0 的已发送标志随实例生命周期清除。先发命中，再回收本帧消亡或已从场景移除的对象。
     pub fn publish_removals(&mut self, out: &mut Vec<PeerMessage>) -> Result<()> {
         self.publish_actions(out)?;
-        for id in self.published.extract_if(.., |id| {
-            !self
-                .instances
-                .iter()
-                .any(|o| !o.dead && o.peer_id == Some(*id))
-        }) {
-            out.push(ObjectMessage::Destroy(id).message()?);
+        self.retire_published(Some(out))
+    }
+
+    /// 单人也要清掉旧登记，存活的父对象仍用 published 选择后继行为。
+    pub(crate) fn retire_published(&mut self, mut out: Option<&mut Vec<PeerMessage>>) -> Result<()> {
+        if self.published.is_empty() {
+            return Ok(());
+        }
+        let live = &mut self.live_peer_ids;
+        live.clear();
+        live.extend(self.instances.iter().filter(|o| !o.dead).filter_map(|o| o.peer_id));
+        live.sort_unstable();
+        for id in self.published.extract_if(.., |id| live.binary_search(id).is_err()) {
+            if let Some(messages) = out.as_deref_mut() {
+                messages.push(ObjectMessage::Destroy(id).message()?);
+            }
         }
         Ok(())
     }

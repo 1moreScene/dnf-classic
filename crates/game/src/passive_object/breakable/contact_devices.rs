@@ -48,10 +48,7 @@ impl PassiveObject {
                 self.attack_enabled = false;
                 self.start_object_loop("SIZZLE_LOOP");
             }
-            Some(HallucinationFlower) => {
-                self.motion.right = self.definition.document.int_data[0] != 0;
-                self.contact_device_state(4, &[], now)?;
-            }
+            Some(HallucinationFlower | EntangleVineTrigger | MineTrap) => self.start_plant(now)?,
             Some(MinePressure) => self.attach_slots(now, &[(0, 100)])?,
             _ => {}
         }
@@ -133,50 +130,13 @@ impl PassiveObject {
         if self.dead || !self.damage_box_enabled {
             return Ok(true);
         }
+        // 6D1AA0 在 4AC520 前按 ATK 的三种伤害来源判断，观察席也播放，不依赖结算值。
+        if positive && self.nen_guard_durability().is_some() {
+            self.class_sound("CONDTION_LIGHT");
+        }
         match self.kind() {
-            Some(MineTrap) => {
-                let d = &self.definition.document.int_data;
-                let ignite = d[3] == 1 && fire;
-                let child = (
-                    d[4],
-                    crate::numeric::truncate_i32(crate::random::interpolate_range(
-                        d[5] as f32,
-                        d[6] as f32,
-                        (self.level - 1).max(0),
-                        98,
-                    )),
-                );
-                let height = d[0];
-                if ignite && child.0 >= 0 {
-                    self.map_child(
-                        child.0.try_into()?,
-                        child.1,
-                        self.position(),
-                        String::new(),
-                        self.motion.right.into(),
-                    );
-                }
-                if !ignite && !cut {
-                    self.stage.hits += 1;
-                    let slot = 1 + self.random.next_value() as usize % 2;
-                    self.switch_map_motion(Some(slot), now)?;
-                    self.stage.returning = true;
-                }
-                self.script_effect(2, 1, [0, 0, height])?;
-                if ignite || cut || self.stage.hits > 3 {
-                    self.destroy()?;
-                }
-            }
-            Some(EntangleVineTrigger) => {
-                self.class_sound("BURN_VINE");
-                self.map_child(
-                    40006,
-                    self.definition.document.int_data[1],
-                    self.position(),
-                    String::new(),
-                    self.motion.right.into(),
-                );
-                self.destroy()?;
+            Some(MineTrap | EntangleVineTrigger | HallucinationFlower) => {
+                self.contact_plant(fire, cut, now)?;
             }
             Some(MinePressure) => {
                 if positive {
@@ -205,11 +165,6 @@ impl PassiveObject {
                 }
                 return Ok(false);
             }
-            Some(HallucinationFlower) => {
-                if !self.remote {
-                    self.device_state(if fire { 6 } else { 5 }, vec![], now)?;
-                }
-            }
             Some(VehemosWen) => {
                 if !self.remote
                     && now.wrapping_sub(self.stage.device.last)
@@ -231,31 +186,9 @@ impl PassiveObject {
         now: i32,
     ) -> Result<bool> {
         match self.kind() {
-            Some(HallucinationFlower) if (2..=6).contains(&state) => {
-                ensure!(args.is_empty(), "invalid flower state");
-                self.stage.mechanism.cycle = usize::from(state);
-                self.stage.device.last = now;
-                self.attached.clear();
-                match state {
-                    4 => {
-                        self.switch_map_motion(Some(3), now)?;
-                        self.attach_slots(now, &[(2, 100)])?;
-                    }
-                    5 => {
-                        self.stage.hits += 1;
-                        let slot = 4 + self.random.next_value() as usize % 2;
-                        self.attach_slots(now, &[(slot, 100)])?;
-                        self.emit_destroy_particle()?;
-                        if self.stage.hits > 4 {
-                            self.destroy()?;
-                        }
-                    }
-                    6 => self.stage.mechanism.timer = Some(now.wrapping_add(500)),
-                    _ => {
-                        self.switch_map_motion(None, now)?;
-                        self.attach_slots(now, &[(usize::from(state - 2), 100)])?;
-                    }
-                }
+            Some(HallucinationFlower | EntangleVineTrigger | MineTrap) => {
+                if !args.is_empty() { return Ok(false); }
+                return self.plant_state(state, now);
             }
             Some(VehemosWen) if matches!(state, 0 | 2 | 5 | 6) => {
                 ensure!(args.is_empty(), "invalid wen state");
@@ -318,17 +251,6 @@ impl PassiveObject {
                 }
                 if self.attack_enabled && self.position()[2] == 0 {
                     self.destroy()?;
-                }
-            }
-            Some(HallucinationFlower) => {
-                if due {
-                    self.destroy()?;
-                } else if self.stage.mechanism.cycle == 4
-                    && self.animation.as_ref().is_some_and(|a| a.finished)
-                    || self.stage.mechanism.cycle == 5
-                        && self.attached.iter().all(|a| a.clock.finished)
-                {
-                    self.contact_device_state(2, &[], now)?;
                 }
             }
             Some(VehemosWen) if !self.remote => {

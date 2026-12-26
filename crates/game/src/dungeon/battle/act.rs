@@ -160,7 +160,7 @@ impl Movement {
 impl Monster {
     /// 4BACF0、4BAD20 使用活动对象时钟，切换动作时 AE6C90 清除未完成的读条。
     pub fn casting_gauge_width(&self) -> Option<i32> {
-        if let Some(width) = self.knight_gauge_width() {
+        if let Some(width) = self.tree_gauge().or_else(||self.knight_gauge_width()) {
             return Some(width);
         }
         let (start, duration) = self.act_movement.as_ref()?.casting?;
@@ -620,7 +620,10 @@ impl Monster {
         {
             let skill = &self.data.skills[i];
             if frame < from as i32 {
-                self.thrown[skill.throws.len()..].fill(false);
+                // 只有 ACT 的逐帧创建可重入，投掷声明的音效和定点物件保留已用位。
+                let start = skill.throws.len();
+                let end = start + self.attack_body().creations.len();
+                self.thrown[start..end].fill(false);
             }
         }
         // AEF14A → AE45E0 按主体时间减去挂接帧时间重定位各子动画。已播放完的附件也可再次出现。

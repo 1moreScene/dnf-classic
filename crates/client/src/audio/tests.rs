@@ -1020,6 +1020,33 @@ fn dungeon_music_rate() -> Result<()> {
     Ok(())
 }
 
+/// 原包两条 22050 Hz 音效在奇数帧处分块，核对插值、完整时长和播放槽回收。
+#[test]
+fn half_rate_effects() -> Result<()> {
+    // 最弱的单个非零采样在插值后仍应可见，末尾没有下一个采样可读。
+    let pcm = database::Pcm::Unsigned8HalfRate(Arc::from([128, 128, 127]));
+    assert_eq!(pcm.onset(), 3);
+    assert_eq!(pcm.sample(3), -1. / 256.);
+    assert_eq!(pcm.sample(5), -1. / 128.);
+
+    let mut audio = AudioProcessor::open(root())?;
+    for (tag, frames, first, second) in [
+        ("DRAGONMAN_DIE", 31021, 125., 123.),
+        ("DRAGONMAN_JAIL", 24255, 143., 132.),
+    ] {
+        audio.play(tag, Group::Object(1, 1), None)?;
+        assert_eq!(audio.voices[0].pcm.len(), frames * 2);
+        assert_eq!(samples(&mut audio, 1)?[0], [(first - 128.) / 128.; 2]);
+        let rest = samples(&mut audio, frames * 2 - 2)?;
+        assert_eq!(rest[0], [((first + second) * 0.5 - 128.) / 128.; 2]);
+        assert_eq!(rest[1], [(second - 128.) / 128.; 2]);
+        assert_eq!(audio.voices.len(), 1);
+        assert_eq!(samples(&mut audio, 1)?[0], [0.; 2]);
+        assert!(audio.voices.is_empty() && audio.pending.is_empty());
+    }
+    Ok(())
+}
+
 /// 每首 Ogg 独立解码两秒，覆盖选角曲开头的静音。
 #[test]
 fn mounted_music_and_effects() -> Result<()> {
@@ -1274,6 +1301,7 @@ fn silent_device() -> Result<()> {
         "MAP_DISAPPEAR",
         "MAP_COUNTDOWN",
         "STAFF_HIT",
+        "DRAGONMAN_DIE",
         "M_CHARACTER_SELECT",
     ] {
         let mut output = Output::open(root())?;

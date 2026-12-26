@@ -4,6 +4,8 @@ use super::*;
 #[derive(Default)]
 pub(super) struct Instance {
     pub(super) mode:i32,
+    /// CNSpeedControl 的 +70 经 5BB320 换算后的移动倍率增量。
+    pub(super) movement_bonus: f32,
     pub(super) entered:i32,
     pub(super) pattern:i32,
     origin:[i32;2],
@@ -99,12 +101,30 @@ impl Monster {
     /// 本次调度门可供各原生派生 +60C 共用，不由绘制帧率额外消耗随机数。
     pub(super) fn native_ai_mode_due(&self,now:i32)->bool {self.native_ai_mode.due==Some(now)}
 
+    /// 84A161…84A196 初始化哥布林的 +2460，派生构造可覆盖其中一项。
+    fn mode_move_speed(&self, mode: i32) -> i32 {
+        if !native_rtti::goblin_goblin(self.info.monster_index) {
+            return 0;
+        }
+        match mode {
+            4 => 100,
+            5 => 350,
+            7 if self.ivan() => self.ivan_pursuit_speed(),
+            6 | 7 => 500,
+            13 => -30,
+            _ => 0,
+        }
+    }
+
     /// 5009D0 的模式字段和 507A68 时钟在收包、派生动作以及常规思考时共用。
     pub(super) fn set_mode_clock(&mut self,mode:i32,now:i32) {
         let old=self.native_ai_mode.mode;
         if matches!(old,9|10) {self.alert_rates(false);}
         self.native_ai_mode.mode=mode;
         self.native_ai_mode.entered=now;
+        // 50C069 撤旧值，507D8F 覆写同一附加对象。5BB33D 的单精度结果只加一次。
+        self.native_ai_mode.movement_bonus =
+            (f64::from(self.mode_move_speed(mode)) * f64::from(0.001_f32)) as f32;
         if matches!(mode,9|10) {self.alert_rates(true);}
     }
 
@@ -138,6 +158,25 @@ impl Monster {
         Ok(())
     }
 
+    /// 8311B0、832CD0 共用的模式分派。先执行 50B180，只有模式 4、5 持有目标时才抽签。
+    pub(super) fn advance_pursuit_mode(
+        &mut self,
+        target: bool,
+        now: i32,
+        return_chance: u32,
+        mut roll: impl FnMut() -> u32,
+    ) -> Result<()> {
+        self.advance_native_ai_mode_base(target, now)?;
+        match self.native_ai_mode.mode {
+            0 => self.initialize_native_ai_mode(now),
+            4 | 5 if !target => self.change_native_ai_mode(13, now),
+            4 if roll() % 100 < 10 => self.change_native_ai_mode(5, now),
+            5 if roll() % 100 < return_chance => self.change_native_ai_mode(4, now),
+            13..=15 if target => self.change_native_ai_mode(4, now),
+            _ => Ok(()),
+        }
+    }
+
     /// 500D20 按普通/领主标志初始化；其显式局部随机返回被丢弃，不改共享全局序列。
     pub(super) fn initialize_native_ai_mode(&mut self,now:i32)->Result<()> {
         self.change_native_ai_mode(if crate::combat::is_boss(self.info.monster_type){15}else{13},now)
@@ -151,7 +190,8 @@ impl Monster {
 
     /// 501590 写入的 +242C 为 Active 来源，Passive 来源不能作为该跟随指针，注销对象也不再可查。
     fn native_active_source(&self)->Option<crate::action::Candidate> {
-        let source=self.source()?;
+        // 834A85 把选中的载具放进跟随指针，不更改 16h 的召唤归属。
+        let source=self.native.follow.or_else(|| self.source())?;
         self.vapor.scene.iter().find(|c|c.network==Some(source) && c.alive
             && matches!(c.kind,crate::action::Kind::Character(_)|crate::action::Kind::Apc|crate::action::Kind::Monster(_))).copied()
     }

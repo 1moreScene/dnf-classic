@@ -7,24 +7,44 @@ use dnf_pvf::town::{dungeon_map::SpecialObjectContent, hellparty::HellParty};
 /// 从原 MAP 的三元组中选同时覆盖 MOB、APC 的两波，消息经 NUDPCore 和正式解码。
 #[test]
 fn hell_party_seal_peer() -> Result<()> {
-    replay_seal(false)
+    replay_seal(None)
 }
 
 /// MAP 60007 三个难度下的十一组都是独立的单波 APC，逐组走相同的封印同步和清场。
 #[test]
 fn floating_castle_hell_party() -> Result<()> {
-    replay_seal(true)
+    replay_seal(Some((17, 11)))
+}
+
+/// 天帷禁地 60025 的八组均为单波 APC。守护者与频道预留 APC 各自使用 DGN 指定的等级。
+#[test]
+fn bloodhell_hell_party_seal() -> Result<()> {
+    replay_seal(Some((27, 8)))
 }
 
 /// 同一套地图封印接收、死亡确认和开门断言覆盖单波和多波队伍。
-fn replay_seal(castle: bool) -> Result<()> {
+fn replay_seal(single_wave: Option<(u32, usize)>) -> Result<()> {
     let (pvf, mut room, _, party) = fixture()?;
     let catalog = MapCatalog::load(&pvf)?;
     let rules = HellParty::load(&pvf)?;
     let mut chosen = vec![];
-    let level = if castle { 27 } else { 50 };
+    let (script, seal, expected) = if let Some((index, count)) = single_wave {
+        let script = dnf_pvf::town::dungeon::DungeonScript::load(&pvf, index)?;
+        let (_, map) = script.seal(0).unwrap();
+        (script, Some(map), count)
+    } else {
+        (
+            dnf_pvf::town::dungeon::DungeonScript {
+                basis_level: Some(50),
+                minimum_required_level: Some(50),
+                ..Default::default()
+            },
+            None,
+            1,
+        )
+    };
     for (&id, map) in &catalog.maps {
-        if castle && id != 60007 {
+        if seal.is_some_and(|map| id != map) {
             continue;
         }
         for (i, o) in map.map.dungeon.special_passive_objects.iter().enumerate() {
@@ -33,7 +53,7 @@ fn replay_seal(castle: bool) -> Result<()> {
                     continue;
                 };
                 assert_eq!(i, 0, "MAP {id}");
-                if castle {
+                if seal.is_some() {
                     for row in rows {
                         let grade = rules.groups[&(row[0] as u16)].grade;
                         let waves = rules.waves(grade, &[*row], |_| 1)?;
@@ -61,12 +81,14 @@ fn replay_seal(castle: bool) -> Result<()> {
             }
         }
     }
-    assert_eq!(chosen.len(), if castle { 11 } else { 1 });
+    assert_eq!(chosen.len(), expected);
     let equipment = dnf_pvf::equipment::Catalog::load_runtime(&pvf)?;
     for (id, grade, waves) in chosen {
         room.map_index = id;
         room.start.dungeon_flags = grade;
-        replay_waves(&pvf, &catalog, &mut room, party, &equipment, level, &waves)?;
+        replay_waves(
+            &pvf, &catalog, &mut room, party, &equipment, &script, &waves,
+        )?;
     }
     Ok(())
 }
@@ -78,7 +100,7 @@ fn replay_waves(
     room: &mut Room,
     party: dnf_protocol::party::Party,
     equipment: &dnf_pvf::equipment::Catalog,
-    level: u8,
+    script: &dnf_pvf::town::dungeon::DungeonScript,
     waves: &[(u8, &dnf_pvf::town::hellparty::Group)],
 ) -> Result<()> {
     let id = room.map_index;
@@ -87,13 +109,9 @@ fn replay_waves(
 
     room.collision = CNRDMap::load(pvf, &entry.path, &entry.map)?;
 
-    room.monster_difficulty = MonsterDifficulty::new(
-        &dnf_pvf::town::dungeon::DungeonScript {
-            basis_level: Some(level.into()),
-            ..Default::default()
-        },
-        0,
-    )?;
+    room.monster_difficulty = MonsterDifficulty::new(script, 0)?;
+    let level: u8 = script.basis_level.unwrap().try_into()?;
+    let guardian_level = script.minimum_required_level.unwrap();
     let mut monsters = vec![];
     for &(wave, group) in waves {
         for &(index, apc) in &group.members {
@@ -132,7 +150,7 @@ fn replay_waves(
             ObjectDefinition::load(pvf, o.index.try_into()?)?.into(),
             o.position,
             true,
-            level.into(),
+            guardian_level,
             0,
             (MAP_OBJECT_NETWORK, Some(2)),
         )?;
@@ -171,11 +189,15 @@ fn replay_waves(
                     let mut bad = m.clone();
                     bad.monsters[0].level += 1;
                     assert!(!peer.receive_map_summon(pvf, map, &remote, &mut copy, bad, now)?);
+                } else {
+                    assert_eq!(m.monsters[0].index, 1006);
+                    assert_eq!(i32::from(m.monsters[0].level), guardian_level);
                 }
                 assert!(peer.receive_map_summon(pvf, map, &remote, &mut copy, m.clone(), now)?);
                 assert!(!peer.receive_map_summon(pvf, map, &remote, &mut copy, m, now)?);
             } else if msg.opcode == CREATE_APC {
                 let a = MapApcPacket::decode(&msg.body)?;
+                assert_eq!(a.level, level);
                 for n in 0..msg.body.len() {
                     assert!(MapApcPacket::decode(&msg.body[..n]).is_err())
                 }

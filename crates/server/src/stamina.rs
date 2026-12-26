@@ -350,7 +350,7 @@ impl Session {
             if returning {
                 position?;
             } else if let Err(e) = position {
-                eprintln!("位置保存失败 {e:#}");
+                server_error!("位置保存失败 {e:#}");
             }
             s.commit_stamina(db, returning, phase)?;
             Ok(())
@@ -373,7 +373,7 @@ impl Session {
         if returning {
             result?;
         } else if let Err(e) = result {
-            eprintln!("离线写回失败 {e:#}");
+            server_error!("离线写回失败 {e:#}");
         }
         Ok(store)
     }

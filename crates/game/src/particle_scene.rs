@@ -15,6 +15,8 @@ use std::{
     rc::Rc,
     sync::Arc,
 };
+#[cfg(test)]
+mod tests;
 
 #[derive(Clone)]
 pub struct ParticleRandom {
@@ -47,8 +49,8 @@ enum Source {
 enum Graphic {
     Empty,
     Missing(String),
-    Image(String, i32),
-    Animation(String, Arc<AnimationClip>),
+    Image(Arc<str>, i32),
+    Animation(Arc<str>, Arc<AnimationClip>),
 }
 /// 解析后的图像粒子资源只保存不可变数据。同一组 ANI 可由任意数量的发射器共享。
 #[derive(Clone)]
@@ -123,10 +125,10 @@ impl GraphicSource {
                 let clip = AnimationClip::from_animation(&Animation::parse_for_playback(
                     &a.read_entry(entry)?,
                 )?)?;
-                graphics.push(Graphic::Animation(path, Arc::new(clip)));
+                graphics.push(Graphic::Animation(path.into(), Arc::new(clip)));
             } else {
                 ensure!(*index >= 0, "invalid PTL image frame");
-                graphics.push(Graphic::Image(name.clone(), *index));
+                graphics.push(Graphic::Image(name.as_str().into(), *index));
             }
         }
         Ok(Arc::new(Self {
@@ -140,8 +142,8 @@ impl GraphicSource {
 }
 pub enum Visual {
     Empty,
-    Image(String, i32),
-    Animation(String, CNRDAnimation),
+    Image(Arc<str>, i32),
+    Animation(Arc<str>, CNRDAnimation),
 }
 /// 456960 保存跟随对象。场景可共用，坐标只在同一宿主的粒子之间共享。
 pub type ParticleParent = Rc<Cell<[i32; 3]>>;
@@ -164,74 +166,136 @@ struct Generator {
     attached: Option<[i32; 3]>,
     ends_owner: bool,
     owner: Option<u32>,
+    // 仅作查找起点。实例表压缩、交换或换房后仍须核对本地对象编号。
+    owner_index: usize,
     source: Source,
     clock: Emitter,
     position: [f32; 3],
     right: bool,
 }
-impl Generator {
-    /// 按 PTL 自身目录解出 ANI 路径，IMG 则保留图集名和帧号。
-    fn new(
+impl ParticleScene {
+    /// 按场景复用同一路径的图形 PTL 和 ANI。每次请求仍创建独立时钟，物件模板不进入图形缓存。
+    fn generator(
+        &mut self,
         a: &Archive,
         path: &str,
         owner: u32,
-        random: &mut ParticleRandom,
         position: [f32; 3],
         right: bool,
         now: i32,
-    ) -> Result<Self> {
-        let d = ParticleDocument::parse_for_playback(&a.read(path)?)?;
-        ensure!(d.diagnostics.is_empty(), "{path}: {:?}", d.diagnostics);
-        let source = match d.kind.as_str() {
-            "[passive object]" => Source::Passive(ObjectEmitter::load(a, path)?),
-            "[animation]" => Source::Graphics(GraphicSource::from_document(a, path, d)?),
-            other => anyhow::bail!("{path}: unsupported particle type {other}"),
+    ) -> Result<Generator> {
+        let source = if let Some(source) = self.graphics.get(path) {
+            Source::Graphics(source.clone())
+        } else {
+            let d = ParticleDocument::parse_for_playback(&a.read(path)?)?;
+            ensure!(d.diagnostics.is_empty(), "{path}: {:?}", d.diagnostics);
+            match d.kind.as_str() {
+                "[passive object]" => Source::Passive(ObjectEmitter::load(a, path)?),
+                "[animation]" => {
+                    let source = GraphicSource::from_document(a, path, d)?;
+                    self.graphics.insert(path.to_owned(), source.clone());
+                    Source::Graphics(source)
+                }
+                other => anyhow::bail!("{path}: unsupported particle type {other}"),
+            }
         };
-        Ok(Self {
+        Ok(Generator {
             attached: None,
             ends_owner: false,
             owner: Some(owner),
+            owner_index: 0,
             position,
             right,
             source,
-            clock: Emitter::scene(now, random.next_value()),
+            clock: self.emitter(now),
         })
     }
+}
+impl Generator {
+    /// 456960 绑定实际宿主。表压缩后按编号恢复缓存的位置，不跨帧持有实例引用。
+    fn parent<'a>(
+        world: &'a ObjectWorld,
+        id: Option<u32>,
+        slot: &mut usize,
+    ) -> Option<&'a crate::passive_object::PassiveObject> {
+        let owner = id?;
+        let objects = &world.instances;
+        if objects.get(*slot).is_none_or(|o| o.id != owner) {
+            *slot = objects.iter().position(|o| o.id == owner)?;
+        }
+        let object = &objects[*slot];
+        (!object.dead).then_some(object)
+    }
+
+    /// 6B8B40…6B8BD4 对每个发射器的三轴两组运动参数先作有符号乘法再除以 100。
+    /// 6B8A10…6B8A2C 只调整新发射的动画。共用的 PTL 与 ANI 继续保留原值。
+    fn bind(&mut self, world: &ObjectWorld, offset: [i32; 3]) {
+        self.attached = Some(offset);
+        let Some(percent) = Self::parent(world, self.owner, &mut self.owner_index)
+            .and_then(|o| o.attached_particle_percent())
+        else {
+            return;
+        };
+        if percent == 100 {
+            return;
+        }
+        let Source::Graphics(source) = &mut self.source else {
+            return;
+        };
+        let source = Arc::make_mut(source);
+        source.scale *= f32::from(percent) * 0.01;
+        if source
+            .document
+            .axes
+            .iter()
+            .any(|a| a.first != [0; 2] || a.second != [0; 2])
+        {
+            for axis in &mut source.parameters().axes {
+                for v in axis.first.iter_mut().chain(&mut axis.second) {
+                    *v = v.wrapping_mul(i32::from(percent)) / 100;
+                }
+            }
+        }
+    }
+
     /// 达到数量或时间上限停止生成，未设上限的连续生成器随来源消亡。
     fn advance(
         &mut self,
         world: &mut ObjectWorld,
         particles: &mut Vec<Particle>,
+        batch: &mut Vec<Spawn>,
         now: i32,
         frame: EffectFrame,
         rng: &mut ParticleRandom,
     ) -> Result<bool> {
-        if now.wrapping_sub(self.clock.origin_ms) < 0 {
+        let elapsed = now.wrapping_sub(self.clock.origin_ms);
+        if elapsed < 0 {
             return Ok(true);
         }
         let doc = match &self.source {
             Source::Passive(creator) => &creator.particle,
             Source::Graphics(g) => &g.document,
         };
+        // 93DF20 单批的每一粒都用发射器年龄。即使此刻从零倍率恢复，过期批次也不会
+        // 再取样或选图。会触发宿主销毁的气体及物件发射仍按原完成位处理。
+        if !self.ends_owner
+            && matches!(self.source, Source::Graphics(_))
+            && doc.frequency == Some(-1.)
+            && doc.life.is_some_and(|life| life > 0 && elapsed >= life)
+        {
+            return Ok(false);
+        }
         // 无上限的连续生成器只在来源存活期间发射，有限的销毁特效可独立播放。
-        let parent = if self.attached.is_some()
+        let parent = if self.ends_owner
+            || self.attached.is_some()
             || matches!(self.source, Source::Passive(_))
             || (doc.max_count <= 0 && doc.max_time <= 0)
         {
-            world
-                .instances
-                .iter()
-                .find(|o| Some(o.id) == self.owner && !o.dead)
-                .map(|o| o.position())
+            Self::parent(world, self.owner, &mut self.owner_index).map(|o| o.position())
         } else {
             None
         };
-        if self.ends_owner
-            && !world
-                .instances
-                .iter()
-                .any(|o| Some(o.id) == self.owner && !o.dead)
-        {
+        if self.ends_owner && parent.is_none() {
             return Ok(false);
         }
         if let Some(offset) = self.attached {
@@ -242,19 +306,17 @@ impl Generator {
         if doc.max_count <= 0 && doc.max_time <= 0 && self.owner.is_some() && parent.is_none() {
             return Ok(false);
         }
-        let spawns = self.clock.advance_frame(
-            doc,
-            now,
-            self.position,
-            self.right,
-            EffectFrame {
-                local_owner: frame.local_owner && self.owner.is_none(),
-                ..frame
-            },
-            || rng.next_value(),
-        )?;
+        let frame = EffectFrame {
+            local_owner: frame.local_owner && self.owner.is_none(),
+            ..frame
+        };
         match &self.source {
             Source::Passive(creator) => {
+                let spawns =
+                    self.clock
+                        .advance_frame(doc, now, self.position, self.right, frame, || {
+                            rng.next_value()
+                        })?;
                 let start = world.instances.len();
                 creator.spawn_objects(world, spawns, self.right)?;
                 // 长帧补发的对象可能已经播完甚至已销毁。只推进本批过期的发射时刻，
@@ -270,7 +332,16 @@ impl Generator {
                 }
             }
             Source::Graphics(g) => {
-                g.create(particles, spawns, self.right, None, rng)?;
+                self.clock.advance_into(
+                    doc,
+                    now,
+                    self.position,
+                    self.right,
+                    frame,
+                    || rng.next_value(),
+                    batch,
+                )?;
+                g.create(particles, batch, self.right, None, rng)?;
             }
         }
         Ok(!self.clock.complete())
@@ -281,13 +352,13 @@ impl GraphicSource {
     fn create(
         self: &Arc<Self>,
         particles: &mut Vec<Particle>,
-        spawns: Vec<Spawn>,
+        spawns: &[Spawn],
         right: bool,
         image_rate: Option<[f32; 2]>,
         rng: &mut ParticleRandom,
     ) -> Result<()> {
         let g = self;
-        for spawn in spawns {
+        for &spawn in spawns {
             let visual = match &g.graphics[spawn.object] {
                 // ADABA7..ADABCD 无帧时动画结束。有独立寿命的运动块仍继续推进。
                 Graphic::Missing(_) if g.document.life.unwrap_or_default() == 0 => continue,
@@ -305,9 +376,13 @@ impl GraphicSource {
                     .image
                     .as_ref()
                     .map(|(name, count)| (name.clone(), (rng.next_value() % *count as u32) as i32)),
-                overlay:match &g.overlay {
-                    Some((path,clip,img))=>Some(Box::new((path.clone(),CNRDAnimation::new(clip.clone(),spawn.at)?,img.clone()))),
-                    None=>None,
+                overlay: match &g.overlay {
+                    Some((path, clip, img)) => Some(Box::new((
+                        path.clone(),
+                        CNRDAnimation::new(clip.clone(), spawn.at)?,
+                        img.clone(),
+                    ))),
+                    None => None,
                 },
                 scale: g.scale,
                 motion: ParticleMotion::new(spawn, right),
@@ -365,12 +440,18 @@ impl ParticleScene {
         let d = &g.document;
         // 450D40 直接覆盖创建位置。通用发射器会累加 PTL 声明，故在此先扣去该初值。
         let origin = Emitter::origin(d, position, right);
-        let spawns = clock.advance_frame(d, now, origin, right, self.frame(), || {
-            self.random.next_value()
-        })?;
+        clock.advance_into(
+            d,
+            now,
+            origin,
+            right,
+            self.frame(),
+            || self.random.next_value(),
+            &mut self.batch,
+        )?;
         g.create(
             &mut self.particles,
-            spawns,
+            &self.batch,
             right,
             image_rate,
             &mut self.random,
@@ -394,10 +475,20 @@ impl MotionEmitter {
     pub(crate) fn new(source:&Arc<GraphicSource>,point:[i32;3],scale:f32,start:i32)->Self {
         Self {source:source.clone(),point,scale,start,enabled:true,clock:None}
     }
+
+    /// 456910 重置当前发射器，再经 450D40 重新定位。已交给场景的粒子保留各自的寿命。
+    pub(crate) fn restart_at(&mut self, point: [i32; 3], now: i32) {
+        self.point = point;
+        self.start = now;
+        if let Some(clock) = &mut self.clock {
+            clock.restart(now);
+        }
+    }
 }
 
 pub struct ParticleScene {
-    monster_graphics: std::collections::BTreeMap<String, Arc<GraphicSource>>,
+    graphics: std::collections::BTreeMap<String, Arc<GraphicSource>>,
+    batch: Vec<Spawn>,
     generators: Vec<Generator>,
     pub particles: Vec<Particle>,
     pub quality: usize,
@@ -408,7 +499,8 @@ impl Default for ParticleScene {
     /// 单独构造时使用独立时钟，接入角色或地图时绑定本次客户端的公共随机状态。
     fn default() -> Self {
         Self {
-            monster_graphics: Default::default(),
+            graphics: Default::default(),
+            batch: Vec::new(),
             generators: Vec::new(),
             particles: Vec::new(),
             quality: 0,
@@ -431,6 +523,8 @@ impl ParticleScene {
         point: [i32; 3],
         at: i32,
     ) -> Result<&mut Particle> {
+        // 裸 ANI 共用空 PTL 声明，时钟、位置和帧状态仍由每个粒子持有。
+        static BARE: std::sync::LazyLock<Arc<ParticleDocument>> = std::sync::LazyLock::new(Arc::default);
         let spawn = Spawn {
             object: 0,
             at,
@@ -444,32 +538,27 @@ impl ParticleScene {
             overlay: None,
             scale: 1.,
             motion: ParticleMotion::new(spawn, true),
-            visual: Visual::Animation(path.to_owned(), CNRDAnimation::new(clip.clone(), at)?),
-            document: Arc::default(),
+            visual: Visual::Animation(path.into(), CNRDAnimation::new(clip.clone(), at)?),
+            document: BARE.clone(),
         });
         Ok(self.particles.last_mut().unwrap())
     }
 
     /// AF0843…AF09B7 的临时粒子发生器只调用一次 +5C，提交本批后立即销毁。
     /// 450D40 写绝对中心，持续喷射依靠后续 ACT 再次触发，不能留下无限发射器。
-    fn emit_monster_particle(&mut self, a: &Archive, world: &mut ObjectWorld, path: &str,
-        owner: u32, pos: [i32; 3], offset: [i32; 3], right: bool, now: i32) -> Result<()> {
+    fn emit_monster_particle(
+        &mut self,
+        a: &Archive,
+        world: &mut ObjectWorld,
+        path: &str,
+        owner: u32,
+        pos: [i32; 3],
+        offset: [i32; 3],
+        right: bool,
+        now: i32,
+    ) -> Result<()> {
         let point = std::array::from_fn(|k| pos[k] + offset[k]);
-        // 风暴等循环中，同一份 PTL 和所引用的 ANI 只解包一次。每次派发仍有独立随机数和时钟。
-        let mut generator = if let Some(source) = self.monster_graphics.get(path) {
-            Generator {
-                source: Source::Graphics(source.clone()),
-                attached: None, ends_owner: false, owner: Some(owner),
-                position: point.map(|n| n as f32), right,
-                clock: Emitter::scene(now, self.random.next_value()),
-            }
-        } else {
-            let generator = Generator::new(a, path, owner, &mut self.random, point.map(|n| n as f32), right, now)?;
-            if let Source::Graphics(source) = &generator.source {
-                self.monster_graphics.insert(path.to_owned(), source.clone());
-            }
-            generator
-        };
+        let mut generator = self.generator(a, path, owner, point.map(|n| n as f32), right, now)?;
         let doc = match &generator.source {
             Source::Passive(e) => &e.particle,
             Source::Graphics(g) => &g.document,
@@ -481,38 +570,53 @@ impl ParticleScene {
         }
         generator.position = Emitter::origin(doc, point, right);
         if let Some(s) = &doc.sound {
-            world.outputs.push((owner, pos, right, Command::Sound(s.clone())));
+            world
+                .outputs
+                .push((owner, pos, right, Command::Sound(s.clone())));
         }
         let frame = self.frame();
-        let mut batch = Vec::new();
-        generator.advance(world, &mut batch, now, frame, &mut self.random)?;
-        for mut particle in batch {
-            if particle.advance(now)? {
-                self.particles.push(particle);
-            }
-        }
-        Ok(())
+        let first = self.particles.len();
+        generator.advance(
+            world,
+            &mut self.particles,
+            &mut self.batch,
+            now,
+            frame,
+            &mut self.random,
+        )?;
+        self.advance_particles(first, now)
     }
 
     /// 6BC08B..6BC0E1 让发射器跟随怪物物件。各怪物的本地编号独立，已发射的粒子进入公共场景。
-    pub fn advance_monster_particles(&mut self, pvf: &Archive, world: &mut ObjectWorld,
-        local: &mut Option<Box<Self>>, now: i32) -> Result<()> {
-        let emitter = |c: &Command| matches!(c, Command::AttachedParticle(_) | Command::Particle(..));
+    pub fn advance_monster_particles(
+        &mut self,
+        pvf: &Archive,
+        world: &mut ObjectWorld,
+        local: &mut Option<Box<Self>>,
+        now: i32,
+    ) -> Result<()> {
+        let emitter =
+            |c: &Command| matches!(c, Command::AttachedParticle(_) | Command::Particle(..));
         if !world.outputs.is_empty() {
             let commands: Vec<_> = world.outputs.extract_if(.., |v| emitter(&v.3)).collect();
             for (owner, pos, right, cmd) in commands {
                 match cmd {
                     Command::AttachedParticle(path) => {
+                        let mut g =
+                            self.generator(pvf, &path, owner, pos.map(|n| n as f32), right, now)?;
+                        g.bind(world, [0; 3]);
                         let scene = local.get_or_insert_with(Box::default);
-                        scene.random = self.random.clone();
-                        scene.attach(pvf, &path, owner, pos, right, now)?;
+                        scene.generators.push(g);
                     }
-                    Command::Particle(path, offset) => self.emit_monster_particle(pvf, world, &path, owner, pos, offset, right, now)?,
+                    Command::Particle(path, offset) => self
+                        .emit_monster_particle(pvf, world, &path, owner, pos, offset, right, now)?,
                     _ => unreachable!(),
                 }
             }
         }
-        let Some(scene) = local.as_mut() else { return Ok(()) };
+        let Some(scene) = local.as_mut() else {
+            return Ok(());
+        };
         scene.random = self.random.clone();
         scene.quality = self.quality;
         scene.settings = self.settings;
@@ -521,14 +625,6 @@ impl ParticleScene {
         if scene.generators.is_empty() {
             *local = None;
         }
-        Ok(())
-    }
-
-    /// 物件创建的跟随型发射器在宿主回收时停止，已经射出的粒子保留自身时钟。
-    fn attach(&mut self, a: &Archive, path: &str, owner: u32, pos: [i32; 3], right: bool, now: i32) -> Result<()> {
-        let mut g = Generator::new(a, path, owner, &mut self.random, pos.map(|v| v as f32), right, now)?;
-        g.attached = Some([0; 3]);
-        self.generators.push(g);
         Ok(())
     }
 
@@ -561,6 +657,7 @@ impl ParticleScene {
             attached: None,
             ends_owner: false,
             owner: None,
+            owner_index: 0,
             source: Source::Graphics(source.clone()),
             clock: Emitter::scene(now, self.random.next_value()),
             position,
@@ -600,6 +697,7 @@ impl ParticleScene {
             attached: None,
             ends_owner: false,
             owner: None,
+            owner_index: 0,
             source: Source::Graphics(source),
             clock: Emitter::scene(now, self.random.next_value()),
             position: position.map(|v| v as f32),
@@ -609,7 +707,12 @@ impl ParticleScene {
     /// 消费发射请求。新对象的行为在下一轮收集，避免相互引用的脚本递归创建。
     pub fn advance(&mut self, a: &Archive, world: &mut ObjectWorld, now: i32) -> Result<()> {
         world.resolve_directed(now)?;
-        for obj in world.instances.iter_mut().filter(|obj|!obj.dead && !obj.motion_emitters.is_empty()) {
+        for obj in world.instances.iter_mut().filter(|obj|!obj.dead) {
+            // 6B7910 在每个地火实例上推进粒子。MAP 创建物由控制席对象表持有，怪物表有自己的入口。
+            if obj.target_controlled_field() {
+                obj.native_particles(self,now)?;
+            }
+            if obj.motion_emitters.is_empty() {continue;}
             for stream in &mut obj.motion_emitters {
                 if !stream.enabled {continue;}
                 let clock=stream.clock.get_or_insert_with(||self.emitter(stream.start));
@@ -622,45 +725,45 @@ impl ParticleScene {
             obj.motion_emitters.retain(|e|e.clock.as_ref().is_none_or(|c|!c.complete()));
         }
         world.collect_outputs();
-        let commands = std::mem::take(&mut world.outputs);
-        for (owner, pos, right, cmd) in commands {
+        // 没有创建命令时保留原有输出，避免把每条声音、震屏通知搬到一个新向量。
+        if !world.outputs.iter().any(|v| {
+            matches!(
+                v.3,
+                Command::GasParticle(_)
+                    | Command::AttachedParticle(_)
+                    | Command::FollowingParticle(..)
+                    | Command::Particle(..)
+                    | Command::Create(_)
+            )
+        }) {
+            return self.advance_instances(world, now);
+        }
+        let mut commands = std::mem::take(&mut world.outputs);
+        for (owner, pos, right, cmd) in commands.drain(..) {
             match cmd {
                 Command::GasParticle(path) => {
                     // 6B7511 只在开始时写一次位置。6B756D 读取发射器的完成位，不等待末粒消失。
-                    let mut g = Generator::new(
-                        a,
-                        &path,
-                        owner,
-                        &mut self.random,
-                        pos.map(|v| v as f32),
-                        right,
-                        now,
-                    )?;
+                    let mut g =
+                        self.generator(a, &path, owner, pos.map(|v| v as f32), right, now)?;
                     g.ends_owner = true;
                     self.generators.push(g);
                 }
                 Command::AttachedParticle(path) => {
-                    self.attach(a, &path, owner, pos, right, now)?;
+                    let mut g = self.generator(a, &path, owner, pos.map(|v| v as f32), right, now)?;
+                    g.bind(world, [0; 3]);
+                    self.generators.push(g);
                 }
                 Command::FollowingParticle(path, offset) => {
-                    let mut g = Generator::new(
-                        a,
-                        &path,
-                        owner,
-                        &mut self.random,
-                        pos.map(|v| v as f32),
-                        right,
-                        now,
-                    )?;
-                    g.attached = Some(offset);
+                    let mut g =
+                        self.generator(a, &path, owner, pos.map(|v| v as f32), right, now)?;
+                    g.bind(world, offset);
                     self.generators.push(g);
                 }
                 Command::Particle(path, offset) => {
                     let position = std::array::from_fn(|k| {
                         pos[k] as f32 + offset[k] as f32 * if k == 0 && !right { -1. } else { 1. }
                     });
-                    let g =
-                        Generator::new(a, &path, owner, &mut self.random, position, right, now)?;
+                    let g = self.generator(a, &path, owner, position, right, now)?;
                     let doc = match &g.source {
                         Source::Passive(e) => &e.particle,
                         Source::Graphics(g) => &g.document,
@@ -756,6 +859,9 @@ impl ParticleScene {
                 _ => world.outputs.push((owner, pos, right, cmd)),
             }
         }
+        if world.outputs.is_empty() {
+            world.outputs = commands;
+        }
         self.advance_instances(world, now)
     }
 
@@ -796,44 +902,70 @@ impl ParticleScene {
 
     /// 场景纯显示发射与 ACT 指令共用同一个物理、播放和回收循环。
     pub(crate) fn advance_instances(&mut self, world: &mut ObjectWorld, now: i32) -> Result<()> {
+        if self.generators.is_empty() && self.particles.is_empty() {
+            // 连续发射期间复用峰值容量。完整空闲帧归还批量死亡特效占用的空间。
+            self.generators = Vec::new();
+            self.particles = Vec::new();
+            self.batch = Vec::new();
+            return Ok(());
+        }
         let frame = self.frame();
-        let mut current = 0;
-        while current < self.generators.len() {
-            if self.generators[current].advance(
+        let mut result = Ok(());
+        // 按登记顺序推进和注销，气体结束对后续生成器立即可见。批量到期只做一次稳定压缩。
+        self.generators.retain_mut(|g| {
+            if result.is_err() {
+                return true;
+            }
+            match g.advance(
                 world,
                 &mut self.particles,
+                &mut self.batch,
                 now,
                 frame,
                 &mut self.random,
-            )? {
-                current += 1;
-            } else {
-                let g = self.generators.remove(current);
-                if g.ends_owner
-                    && let Some(owner) = g.owner
-                {
-                    world.finish_gas(owner)?;
+            ) {
+                Ok(true) => true,
+                Ok(false) => {
+                    if g.ends_owner
+                        && let Some(owner) = g.owner
+                    {
+                        result = world.finish_gas(owner);
+                    }
+                    false
+                }
+                Err(e) => {
+                    result = Err(e);
+                    true
                 }
             }
-        }
-        // 先推进，再稳定压缩一次，避免整批到期时反复搬移后续粒子。
-        let mut error = None;
-        self.particles.retain_mut(|p| {
-            if error.is_some() {
+        });
+        result?;
+        self.advance_particles(0, now)
+    }
+
+    /// 临时怪物发射只推进追加的部分，不能再次推进同帧更早提交的粒子。
+    fn advance_particles(&mut self, first: usize, now: i32) -> Result<()> {
+        let mut result = Ok(());
+        let mut keep = |p: &mut Particle| {
+            if result.is_err() {
                 return true;
             }
             match p.advance(now) {
                 Ok(alive) => alive,
                 Err(e) => {
-                    error = Some(e);
+                    result = Err(e);
                     true
                 }
             }
-        });
-        if let Some(e) = error {
-            return Err(e);
+        };
+        if first == 0 {
+            self.particles.retain_mut(keep);
+        } else {
+            self.particles
+                .extract_if(first.., |p| !keep(p))
+                .for_each(drop);
         }
-        Ok(())
+        result
     }
 }
 impl Particle {
@@ -845,11 +977,11 @@ impl Particle {
             p.motion.spawn.position = binding.offset.resolve(binding.parent.get());
         }
         let alive = p.motion.advance(&p.document, now)?;
-        if let Some(layer)=p.overlay.as_mut() {
-            layer.1.advance(now)?;
+        if let Some(layer) = p.overlay.as_mut() {
+            layer.1.advance_visual(now)?;
         }
         let done = if let Visual::Animation(_, clock) = &mut p.visual {
-            clock.advance(now)?;
+            clock.advance_visual(now)?;
             clock.finished && p.document.life.unwrap_or_default() == 0
         } else {
             false

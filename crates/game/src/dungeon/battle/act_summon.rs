@@ -1,4 +1,4 @@
-//! AEBD44 → 4FAB70。直接召唤和跳出当场交付，方式二等 48024 的中层动画到达第九帧。
+//! AEBD44 → 4FAB70。直接召唤和跳出当场交付，方式二等待 48024 的触发帧或主体结束。
 use super::*;
 use crate::{
     action::Command,
@@ -35,11 +35,41 @@ fn generator_packet(packet: &SummonPacket, identity: [u16; 2]) -> StationaryObje
 }
 
 impl MonsterCircle {
-    /// MAP 和 MOB 共用三层动画及中层触发时刻，阵的身份不作为怪物身份。
+    /// 6BD930 方式一到四各自只有一个主体，6BDE4C 给最终召唤位置加四十高度。
+    fn spirit_position(p:&StationaryObjectPacket<10>)->[i16;3] {
+        let [x,y,z]=p.position;
+        [x,y,z.wrapping_add(40)]
+    }
+
+    /// 6BD638 的默认触发帧是 -1，此时 6BE1E0 等主体结束。零号效果走原三层实现。
+    fn native_layers(pvf:&Archive,mode:u8,now:i32)->Result<Vec<(&'static str,CNRDAnimation)>> {
+        let path=match mode {
+            0=>return circle_layers(pvf,now),
+            1=>"monster/spirit/fireanimation/summon.ani",
+            2=>"monster/spirit/wateranimation/summon.ani",
+            3=>"monster/spirit/darkanimation/summon.ani",
+            4=>"monster/spirit/lightanimation/summon.ani",
+            _=>anyhow::bail!("unknown summon circle mode {mode}"),
+        };
+        let clip=crate::passive_object::EffectClip::load(pvf,path)?;
+        Ok(vec![(path,clip.start(now)?)])
+    }
+
+    /// 精灵使用唯一主动画，普通三层法阵使用中层。
+    fn finished(&self)->bool {
+        self.layers[usize::from(self.layers.len()>1)].1.finished
+    }
+
+    /// 822B16 在召唤阵建立时已经计入子代，不能在尚未交付 16h 时重放召唤。
+    pub(super) fn pending_owner(&self) -> Option<[u16;2]> {
+        self.pending.as_ref().map(|p|p.source)
+    }
+
+    /// MAP 和 MOB 按首字节选择 48024 的动画，阵的身份不作为怪物身份。
     fn generator(pvf: &Archive, p: &StationaryObjectPacket<10>, controller: u16, now: i32) -> Result<Self> {
         Ok(Self {
             id: p.identity,
-            layers: circle_layers(pvf, now)?,
+            layers: Self::native_layers(pvf,p.data[0],now)?,
             position: p.position.map(i32::from),
             right: p.direction.initial_right(),
             controller,
@@ -53,7 +83,7 @@ impl MonsterCircle {
         for (_, clock) in &mut self.layers {
             clock.advance(now)?;
         }
-        Ok(circle_ready(&self.layers[1].1))
+        Ok(if self.layers.len()==1 {self.finished()} else {circle_ready(&self.layers[1].1)})
     }
 }
 
@@ -61,10 +91,16 @@ impl Battle {
     /// 86F0B0 的无七字节扩展法阵；声明核对使用原生类和房间等级，不借用 ACT 选项。
     pub fn receive_native_monster_circle(&mut self,pvf:&Archive,sender:u16,p:&StationaryObjectPacket<10>,now:i32)->Result<bool> {
         let Some(seat)=self.roster.members.iter().position(|v|*v==Some(sender)) else{return Ok(false)};
-        let Some(m)=self.monsters.iter().find(|m|Some(m.identity())==p.owner) else{return Ok(false)};
-        let declared = match &m.data.vapor {
-            Some(v) => p.data == SummonCircleData::base(v.ints[9].try_into()?,m.team(),self.summon_basis.try_into()?),
-            None => m.native_circle_child(self.summon_basis).is_some_and(|(id, level)| p.data == SummonCircleData::base(id, m.team(), level)),
+        let Some(i)=self.monsters.iter().position(|m|Some(m.identity())==p.owner) else{return Ok(false)};
+        let m=&self.monsters[i];
+        let declared = match (&m.data.vapor,m.spirit_child()) {
+            (Some(v),_) => p.data == SummonCircleData::base(v.ints[9].try_into()?,m.team(),self.summon_basis.try_into()?),
+            (None,Some((id,level,element)))=> {
+                let mut expected=SummonCircleData::base(id,m.team(),level);
+                expected[0]=element;
+                m.accepts_spirit_circle() && p.data==expected
+            }
+            (None,None) => m.native_circle_child(self.summon_basis).is_some_and(|(id, level)| p.data == SummonCircleData::base(id, m.team(), level)),
         };
         if sender==self.local_actor() || m.master()!=Some(sender) || m.acknowledged
             || p.identity[0]!=passive_network(seat as u8) || p.identity[1]==u16::MAX
@@ -74,6 +110,9 @@ impl Battle {
             return Ok(false)
         }
         let mut circle=MonsterCircle::generator(pvf,p,sender,now)?;
+        if p.data[0]!=0 {
+            self.monsters[i].native.spirit_circle=Some((MonsterCircle::spirit_position(p),circle.right));
+        }
         circle.generator=None;
         self.summons.circles.push(circle);
         Ok(true)
@@ -174,7 +213,10 @@ impl Battle {
         let Some(source) = m.object_candidate() else {
             return Ok(false);
         };
-        let declared = m
+        let rebirth = m.rebirth_child(data.index, self.summon_basis)
+            && !m.acknowledged && sender != self.local_actor()
+            && i32::from(data.level)==self.summon_basis && data.options.duration==0 && p.position[2]==0;
+        let declared = rebirth || m
             .data
             .skills
             .iter()
@@ -189,6 +231,9 @@ impl Battle {
             });
         if !declared {
             return Ok(false);
+        }
+        if rebirth && m.info.monster_index==1042 {
+            self.monsters.iter_mut().find(|m|Some(m.identity())==p.owner).unwrap().install_bishop_aura();
         }
         self.summons.circles.push(MonsterCircle {
             id: p.identity,
@@ -252,9 +297,18 @@ impl Battle {
                     ready.push(packet);
                     continue;
                 }
+                let spirit = m.spirit_child();
+                if spirit.is_some() && !m.accepts_spirit_circle() {continue;}
                 let id=player.objects.allocate_summon(net,now)?;
                 player.objects.summon_ids.insert(id[1]);
-                let p=generator_packet(&packet,id);
+                let mut p=generator_packet(&packet,id);
+                let mut packet=packet;
+                if let Some((_,_,element))=spirit {
+                    p.data[0]=element;
+                    let pos=MonsterCircle::spirit_position(&p);
+                    m.native.spirit_circle=Some((pos,p.direction.initial_right()));
+                    packet.monsters[0].position=pos;
+                }
                 let mut circle=MonsterCircle::generator(pvf,&p,local,now)?;
                 circle.generator=None;
                 circle.pending=Some(packet);
@@ -331,7 +385,8 @@ impl Battle {
             {
                 // 48024 的十字节正文没有继承值。交付时由 4FAD0B 从当前来源读取。
                 if let Some(source) = self.monsters.iter().find(|m| m.identity() == p.source)
-                    && source.native_circle_child(self.summon_basis).is_some()
+                    && (source.native_circle_child(self.summon_basis).is_some()
+                        || source.rebirth_child(p.monsters[0].index,self.summon_basis))
                 {
                     p.inherited = source.inheritance();
                 }
@@ -352,7 +407,7 @@ impl Battle {
         for c in self
             .summons
             .circles
-            .extract_if(.., |c| c.controller == local && c.layers[1].1.finished)
+            .extract_if(.., |c| c.controller == local && c.finished())
         {
             player.objects.summon_ids.remove(&c.id[1]);
             if online {

@@ -117,6 +117,12 @@ impl Battle {
         }
     }
 
+    /// 怪物附加同样需要 578320 成员表，不能依赖房间内是否有角色正在使用光环。
+    pub fn has_monster_auras(&self) -> bool {
+        self.monsters.iter().any(|m| !m.acknowledged && m.hp > 0
+            && (m.native_appendages.is_some() || m.has_bishop_aura() || m.has_leader_aura()))
+    }
+
     /// 先扫描角色和 APC 各自拥有的范围物件，再按实际在场成员收集变化。
     pub fn object_aura_changes<'a>(&mut self, now:i32, actors:&[AuraActor],
         players:impl Iterator<Item=&'a mut PlayerCharacter>) -> Vec<([u16;2], ChangeStatus)> {
@@ -153,6 +159,7 @@ impl Battle {
         }
         for monster in &mut self.monsters {
             monster.advance_native_appendages(now, actors, &mut result);
+            monster.collect_leader_aura(now, actors, &mut result);
         }
         skills.append_to(&mut result);
         result
@@ -516,10 +523,15 @@ impl Monster {
 
     /// 5B0470 按能力编号合并装备、范围和当前实例的 ACT 附加，保留公共取整顺序。
     pub(super) fn equipment_value(&self, kind: i32, base: i32) -> i32 {
-        if !self.has_attribute_changes() {
+        let movement_bonus = if kind == 11 { self.native_ai_mode.movement_bonus } else { 0. };
+        if movement_bonus == 0. && !self.has_attribute_changes() {
             return base;
         }
         let mut value = AttributeValue { base, multiplier:self.native_multipliers.get(&kind).copied().unwrap_or(1.) };
+        // 5BB34C 将模式增量加到 +230，和装备共用 4C94B0 的最终取整。
+        value.multiplier += movement_bonus;
+        // 826BB0 同时调整两项攻击与移动倍率，倍率存在于 native_multipliers。
+        if matches!(kind,0|1) {value.add_base(self.spirit_bonus(lower_spirit::Class::Wisp));}
         // 804840、8047F0 对 +40 分别调用 46F410、46F2F0。5B1668 第三号分支为物防。
         if kind==3 && self.golem.is_some() && self.native_ai_mode.mode==9
             && !matches!(self.info.monster_index,75|76|78) {value.multiplier-=0.2;}
@@ -576,7 +588,7 @@ impl Monster {
         values.vitality = self.modified("[physical defense]", values.vitality as i32) as f32;
         values.spirit = self.modified("[magical defense]", values.spirit as i32) as f32;
         // 8332C0、833E80 修改 +40 和 +60 的倍率，不写回共享模板。
-        let scale=if self.praying(){10.0}else if self.native.berserk{0.7}else{1.0};
+        let scale=if self.praying(){10.0}else if self.native.berserk{0.7}else if self.chilling(){2.0}else{1.0};
         values.vitality*=scale;
         values.spirit*=scale;
         values.elemental_resistance[0] =
@@ -658,11 +670,8 @@ impl Monster {
         if controller && tick.damage > 0 {
             self.hp = self.requested_hp(self.hp.saturating_sub(tick.damage), now)?;
             if self.hp == 0 {
-                self.killer = tick
-                    .owner
-                    .filter(|id| id[0] == 0x111)
-                    .map(|id| id[1])
-                    .or(self.control.attacker);
+                let owner = tick.owner.filter(|id| id[0] == 0x111).map(|id| id[1]);
+                self.record_lethal_hit(owner);
                 self.switch(State::Down, now)?;
             }
         }

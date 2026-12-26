@@ -140,7 +140,8 @@ pub struct DieMonster {
     pub killer: u16,
     pub values: [u32; 4],
     pub contributions: Vec<(u16, u16, u32, u16)>,
-    pub extra: [u16; 2],
+    /// 50BCE8、4D28AA 在贡献行后依次写死亡对象 +98、+9C 的低十六位。
+    pub position: [u16; 2],
     pub random: u16,
 }
 impl DieMonster {
@@ -156,7 +157,7 @@ impl DieMonster {
             b.extend(d.to_le_bytes());
             b.extend(e.to_le_bytes());
         }
-        b.extend(self.extra.into_iter().flat_map(u16::to_le_bytes));
+        b.extend(self.position.into_iter().flat_map(u16::to_le_bytes));
         b.extend([0, 0]);
         b.extend(self.random.to_le_bytes());
         Ok(b)
@@ -171,7 +172,7 @@ impl DieMonster {
         for _ in 0..r.u8()? {
             contributions.push((r.u16()?, r.u16()?, r.u32()?, r.u16()?));
         }
-        let extra = [r.u16()?, r.u16()?];
+        let position = [r.u16()?, r.u16()?];
         ensure!(r.take(2)? == [0, 0], "not an ordinary monster");
         let random = r.u16()?;
         r.padding()?;
@@ -180,7 +181,7 @@ impl DieMonster {
             killer,
             values,
             contributions,
-            extra,
+            position,
             random,
         })
     }

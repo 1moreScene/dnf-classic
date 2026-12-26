@@ -78,6 +78,7 @@ impl Monster {
         if let Some(instance) = &mut self.native_appendages {
             if let Some(aura)=&mut instance.aura {aura.advance(now, owner, actors, out);}
         }
+        if self.info.monster_index==1042 {self.advance_bishop_aura(now,owner,actors,out);}
     }
 
     /// 4A8B20 推进独立附层；主体换招不回拨这个时钟。

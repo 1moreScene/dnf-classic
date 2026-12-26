@@ -9,12 +9,16 @@ pub fn declared_destruction(
     sources: &[MapMonster],
     target: &MapMonster,
 ) -> Result<bool> {
-    // 848E6C → 50B870 不依赖 ACT。只允许仍在场的同一地图对象自毁，不能代替其他目标。
-    if !target.is_apc() && native_rtti::krazy_ivan(target.monster_index) && sources.contains(target) {
-        return Ok(true);
-    }
-    // 807352 → 50B870，灵魂倒计时结束可自行退场。
-    if !target.is_apc() && golem::spirit(target.monster_index) && sources.contains(target) {
+    // 848E6C、835146、807352、821720/8217C0 的原生自毁不依赖 ACT。
+    // 无归属角色时仅承认当前房间仍存活的同一地图对象，不能代替其他目标。
+    let index = target.monster_index;
+    if !target.is_apc()
+        && (native_rtti::krazy_ivan(index)
+            || zealot::can_sacrifice(index)
+            || golem::spirit(index)
+            || rebirth_zealot::explosion_column(index).is_some())
+        && sources.contains(target)
+    {
         return Ok(true);
     }
     destruction_sources(pvf, sources, target, false)
@@ -131,6 +135,16 @@ fn destruction_sources(
 }
 
 impl Monster {
+    /// 50B9CF 的 42 读取 +22D8。保留 50166F 记录的角色，尚无归属时才使用 4C1650 的 FFFF。
+    /// 召唤物不占频道地图行，仍由自身的退场流程发送 17h。
+    pub(super) fn die_from_script(&mut self) -> Result<()> {
+        self.die()?;
+        if self.is_map_monster() {
+            self.killer = Some(self.control.attacker.unwrap_or(u16::MAX));
+        }
+        Ok(())
+    }
+
     /// AED173 → 507180 → 4C3A30 直接赋值，不产生 ON DAMAGE；零生命沿普通死亡时钟退场。
     pub(super) fn assign_act_hp(&mut self, value: i32, now: i32) -> Result<()> {
         if self.hp <= 0 || self.acknowledged {
@@ -139,10 +153,7 @@ impl Monster {
         let value = self.requested_hp(value.clamp(0, self.max_hp().max(0)), now)?;
         if value == 0 {
             self.last = Some(now);
-            self.die()?;
-            if self.is_map_monster() {
-                self.killer = Some(self.control.attacker.unwrap_or(u16::MAX));
-            }
+            self.die_from_script()?;
         } else {
             self.hp = value;
         }
@@ -155,11 +166,7 @@ impl Monster {
         }
         self.act_destroyed = true;
         self.last = Some(now);
-        self.die()?;
-        if self.is_map_monster() {
-            self.killer = Some(self.control.attacker.unwrap_or(u16::MAX));
-        }
-        Ok(())
+        self.die_from_script()
     }
 }
 

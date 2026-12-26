@@ -34,7 +34,7 @@ pub fn sample(name: &'static str, start: Instant) {
 pub fn start() {
     if let Some(path) = std::env::var_os("DNF_SERVER_METRICS") {
         let Ok(mut file) = std::fs::File::create_new(path) else {
-            eprintln!("统计文件无法创建或已存在，跳过写入");
+            server_error!("统计文件无法创建或已存在，跳过写入");
             return;
         };
         std::thread::spawn(move || {
@@ -59,7 +59,7 @@ pub fn start() {
                     .and_then(|_| file.write_all(&serde_json::to_vec(&rows).unwrap()))
                     .and_then(|_| file.stream_position().and_then(|length| file.set_len(length)))
                 {
-                    eprintln!("写入服务端统计失败 {e}");
+                    server_error!("写入服务端统计失败 {e}");
                     return;
                 }
             }

@@ -90,7 +90,7 @@
 | [onAttack-slow] | 1 | 1 | sample/mapsample.map:261 | 词法识别；语义待验证 |
 | [onAttack-stun] | 1 | 1 | sample/mapsample.map:258 | 词法识别；语义待验证 |
 | [passive object] | 1738 | 1738 | map/sunderlandpoison/b801.map:110 | 词法识别；语义待验证 |
-| [pathgate pos] | 1856 | 1856 | map/sunderlandpoison/b801.map:50 | 词法识别；语义待验证 |
+| [pathgate pos] | 1856 | 1856 | map/sunderlandpoison/b801.map:50 | 8EEA76 读取左、右、上、下四对 XY。494A45 至 494D12 按通道方向选择 DGN 中的普通、领主或墙壁物件。见[神殿外围](../../temple-map.md)。 |
 | [player number] | 1907 | 1907 | map/hendonmyre/hendon_auction.map:1 | 词法识别；语义待验证 |
 | [pvp practice start area] | 24 | 24 | map/hendonmyre/west_ura.map:17 | 练习时的两组出生区域，读取两个四整数矩形。练习对手的选点顺序待验证。 |
 | [pvp start area] | 1907 | 1907 | map/hendonmyre/hendon_auction.map:4 | 个人战、红队、蓝队出生区域，按此顺序读取三个四整数矩形，结合角色足迹选择落点。 |

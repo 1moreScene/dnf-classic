@@ -29,12 +29,13 @@ struct TemplateKey {
 pub(super) struct Registry {
     pub(super) registered_lords: bool,
     templates: BTreeMap<TemplateKey, Arc<Template>>,
-    growth_rates: Option<[f32; 4]>,
+    pub(super) growth_rates: Option<[f32; 4]>,
     pub(super) status_mirrors: Vec<(dnf_protocol::peer::ActiveStatusPacket,crate::character::active_status::ActiveStatusSource)>,
     pub(super) native_targets: Vec<(crate::action::Candidate,crate::passive_object::NativeTargetCommand)>,
     pub(super) native_reports: Vec<(dnf_protocol::peer::HpDamagePacket,[i32;3])>,
     pub(super) native_manual_monsters: Vec<dnf_protocol::peer::HitPacket>,
     pub(super) circles: Vec<MonsterCircle>,
+    pub(super) power_down_notices: Vec<dnf_pvf::character::TextValue>,
     /// 按房间保存向 MAP 物件发送的行为，避免各怪物世界的本地编号冲突。
     pub(super) map_behaviors: Vec<([u16; 2], crate::action::Command)>,
     pub(super) last_sources: BTreeMap<[u16; 2], last_action::Source>,
@@ -47,6 +48,11 @@ pub(super) struct Registry {
     pub(super) retired: BTreeSet<[u16; 2]>,
     pending: BTreeMap<[u16; 2], u16>,
     pub(super) shots: BTreeSet<[u16; 2]>,
+    /// 同一帧所有 APC 与怪物的有效投射物，仅为仍需跟踪的网络号建立索引。
+    live_shots: std::collections::HashSet<[u16; 2]>,
+    /// 单槽回放在首帧出界回收前记录实际创建的原生投射物。
+    #[cfg(test)]
+    pub(super) emitted: Vec<u32>,
     pub(super) impacts:BTreeMap<[u16;2],super::vehicle::Impact>,
 }
 
@@ -730,6 +736,9 @@ impl Battle {
             a.player.objects.delivered_doll_summon(&packet);
         }
         if let Some(source) = self.monsters.iter_mut().find(|m| m.identity() == p.source) {
+            if zealot::believer(source.info.monster_index) {
+                source.register_zealot_summon();
+            }
             source.register_monster_summon();
         }
         for mut m in batch {
@@ -747,6 +756,8 @@ impl Battle {
             }
             self.target_registry.register(crate::action::Key::Monster(m.identity()));
             self.register_darksteel_monster(&mut m);
+            lower_spirit::notify(&mut self.monsters,m.info.monster_index,true);
+            self.register_rukuku(p.source, &m);
             self.monsters.push(m);
         }
         Ok(true)
@@ -805,19 +816,19 @@ impl Battle {
         player: &mut PlayerCharacter,
         others: &[&PlayerCharacter],
     ) {
-        self.summons.shots.retain(|id| {
-            let alive = self.apcs.iter().any(|a|!a.acknowledged && a.player.objects.instances
-                .iter().any(|o| !o.dead && o.peer_id==Some(*id))) || self.monsters.iter().any(|m| {
-                m.objects
-                    .instances
-                    .iter()
-                    .any(|o| !o.dead && o.peer_id == Some(*id))
-            });
-            if !alive {
+        if !self.summons.shots.is_empty() {
+            let live = &mut self.summons.live_shots;
+            live.clear();
+            let objects = self.apcs.iter().filter(|a| !a.acknowledged)
+                .map(|a| &a.player.objects).chain(self.monsters.iter().map(|m| &m.objects));
+            live.extend(objects.flat_map(|w| w.instances.iter())
+                .filter(|o| !o.dead).filter_map(|o| o.peer_id));
+            self.summons.shots.retain(|id| {
+                if live.contains(id) {return true;}
                 player.objects.summon_ids.remove(&id[1]);
-            }
-            alive
-        });
+                false
+            });
+        }
         if !self.monsters.iter().any(|m| m.summon.is_some()) {
             return;
         }
@@ -847,6 +858,11 @@ impl Battle {
                 && !(self.monsters[i].data.last_action.is_some()
                     && self.monsters[i].death.as_ref().is_some_and(|d| !d.last_started))
             {
+                // 17h 在帧间已经注销时，物件可能先于 resolve_monster_summons 释放。
+                let index=self.monsters[i].info.monster_index;
+                if matches!(index,602|603) && self.monsters[i].take_removal() {
+                    lower_spirit::notify(&mut self.monsters,index,false);
+                }
                 let monster=&mut self.monsters[i];
                 let x=monster.position()[0];
                 self.retired_audio.extend(monster.object_audio().map(|(group,sound)|(id,x,group,sound)));
@@ -891,7 +907,7 @@ impl Battle {
     /// 房间对象查找同时覆盖 MOB 和它实际发出的投掷物。席位只提供命名空间，不表示对象种类。
     pub fn has_object(&self, id: [u16; 2]) -> bool {
         self.summons.circles.iter().any(|c| c.id == id) || self.apcs.iter().any(|a|a.owns(id)) || self.monsters.iter().any(|m| {
-            m.identity() == id || m.objects.instances.iter().any(|o| o.peer_id == Some(id))
+            m.identity() == id || m.objects.has_inactive(id) || m.objects.instances.iter().any(|o| o.peer_id == Some(id))
         })
     }
     /// 93B820 和 944CEE 的直线投掷只接受当前 MOB 已声明的 OBJ 和 PTL。
@@ -968,6 +984,9 @@ impl Monster {
         if summon && !party.controller {
             return Ok(());
         }
+        if self.hunter_command().is_some() && !self.hunter_shot_ready(frame) {
+            return Ok(());
+        }
         // 83832C 只比较当前帧，跨过第六帧不会补发。
         let eye = native_rtti::hollow_eye(self.info.monster_index) && self.data.skills[i].index == 2;
         if eye && frame != 6 {
@@ -1042,7 +1061,7 @@ impl Monster {
                 continue;
             }
             // 84EAF0 按等帧回调，卡帧越过的批次不补发。
-            if matches!((template,slot),(50062,1)|(202,2|3)|(32|34|61124,1)) && frame != t.after_frame + 1 {
+            if (matches!((template,slot),(50062,1)|(32|34|61124,1)) || t.object.definition.index==30003) && frame != t.after_frame + 1 {
                 *used = true;
                 continue;
             }
@@ -1057,7 +1076,7 @@ impl Monster {
                 None => (&t.object, t.yaw, t.direction(self.right)),
             };
             let [x, y, z] = t.offset;
-            let x = if eye && self.right { 40 } else if template==202 && self.right {80} else { x };
+            let x = if eye && self.right { 40 } else if t.object.definition.index==30003 && self.right {80} else { x };
             let p = [
                 origin[0] + if right { x } else { -x },
                 origin[1] + y,
@@ -1113,6 +1132,33 @@ impl Monster {
         if (template,slot)==(1094,4) && self.thrown.first()==Some(&true) {self.remove_equipment(&[9]);}
         Ok(())
     }
+}
+
+/// 833842 和 82E05E 抽取的顺序是速度 X、Y，方向 X、Y，最后取高度；16h 正文先放三个短整数。
+pub(super) fn starfish_launch(mut random: impl FnMut(u32) -> u32) -> Vec<u8> {
+    let x = 100 + random(200);
+    let y = 50 + random(100);
+    let direction = [1 - random(2) as u8, 3 - random(2) as u8];
+    let height = 40 + random(60);
+    let mut data = Vec::with_capacity(8);
+    for v in [x, y, height] {
+        data.extend((v as u16).to_le_bytes());
+    }
+    data.extend(direction);
+    data
+}
+
+/// 同一份动作一参数交给 9458F0，校验时不要把攻击者的面向当作抛出方向。
+pub(super) fn valid_starfish_launch(m: &SummonMonster) -> bool {
+    let [a, b, c, d, e, f, x, y] = m.data[..] else {
+        return false;
+    };
+    m.action == 1
+        && (100..300).contains(&u16::from_le_bytes([a, b]))
+        && (50..150).contains(&u16::from_le_bytes([c, d]))
+        && (40..100).contains(&u16::from_le_bytes([e, f]))
+        && x <= 1
+        && (2..=3).contains(&y)
 }
 
 /// 9458F0、500BB0 和 500C50。缓存的三轴只有首个控制者推进，换主使用收到的运动基准。
@@ -1229,6 +1275,11 @@ impl Monster {
     pub(super) fn forward_summon_position(&self, map: &CNRDMap) -> Option<[i32; 3]> {
         let [x, y, _] = self.position();
         let point = [x + if self.right { 75 } else { -75 }, y];
+        self.summon_position(map, point)
+    }
+
+    /// 4A6830 同时供朝向前方和施法者原地的召唤使用，保留相同的通行足迹。
+    pub(super) fn summon_position(&self, map: &CNRDMap, point: [i32; 2]) -> Option<[i32; 3]> {
         let foot = self.footprint();
         (0..3)
             .find_map(|n| {
@@ -1248,6 +1299,11 @@ impl Monster {
 
     /// 4FAB79 不以 HP 阻断已发生的回调；实例须尚未离场，派生类另查其声明和阶段。
     fn permits_monster_summon(&self, packet: &SummonPacket,basis:i32) -> bool {
+        if self.rebirth.is_some() {
+            return self.permits_rebirth_summon(packet,basis);
+        }
+        if zealot::believer(self.info.monster_index) {return self.permits_zealot_summon(packet);}
+        if self.info.monster_index == 252 { return self.permits_rukuku(packet,basis); }
         if self.golem.is_some(){return self.permits_soul(packet);}
         if self.doll_master.is_some(){return self.permits_doll_golem(packet);}
         if native_rtti::goliath(self.info.monster_index) || native_rtti::dingo(self.info.monster_index) || matches!(self.info.monster_index, 17 | 60011 | 711 | 50068 | 50091 | 1010) {
@@ -1269,13 +1325,14 @@ impl Monster {
 
     /// 51DB25 向被移除的怪物本体派发一次 +168。每端都生成房间效果，只有控制端发出召唤。
     fn on_removed(
-        &self,
+        &mut self,
         scene: &mut crate::particle_scene::ParticleScene,
         player: &mut PlayerCharacter,
         local: u16,
         now: i32,
         requests: &mut Vec<SummonPacket>,
     ) -> Result<()> {
+        self.vehicle_removed(scene, now)?;
         if self.hall().is_some() {
             let count = self.city_hall_removed(scene, now)?;
             if self.master() == Some(local) {
@@ -1315,6 +1372,7 @@ impl Battle {
         scene: &mut crate::particle_scene::ParticleScene,
         now: i32,
     ) -> Result<()> {
+        self.resolve_rebirth_summons(pvf, map, player, now)?;
         self.resolve_act_summons(pvf, map, player, now)?;
         self.advance_revival_actors(now)?;
         self.resolve_last_actions(pvf, map, player, now)?;
@@ -1323,13 +1381,20 @@ impl Battle {
         let local = self.local_actor();
         let mut requests = Vec::new();
         let mut removed_masters=Vec::new();
+        let mut removed_spirits=Vec::new();
+        let mut divisions = Vec::new();
         let mut steel_removed=false;
         let mut boss_removed=false;
         let mut reveal = Vec::new();
         for m in &mut self.monsters {
             m.emit_golem_pieces(scene);
+            if m.info.monster_index == 252 && m.master()==Some(local)
+                && let Some(p)=m.take_rukuku(map,self.summon_basis,|n|(player.runtime.damage.random_value()%n) as i32)? {
+                divisions.push(p);
+            }
             m.take_attack_summon(player, local, &mut requests)?;
             if m.take_removal() {
+                if matches!(m.info.monster_index,602|603) {removed_spirits.push(m.info.monster_index);}
                 if matches!(m.info.monster_index,50094|56109) {
                     removed_masters.push((m.info.monster_index,m.source()));
                 }
@@ -1347,6 +1412,7 @@ impl Battle {
                 }
             }
         }
+        for id in removed_spirits {lower_spirit::notify(&mut self.monsters,id,false);}
         for (id, position, right) in reveal {
             self.reveal_lord_copy(id, position, right, player, now)?;
         }
@@ -1355,6 +1421,9 @@ impl Battle {
         }
         if boss_removed {self.soldier_boss_removed(player,now);}
         if steel_removed {self.clear_darksteel_weight(player);self.remove_darksteel_scene();}
+        for packet in divisions {
+            self.create_rukuku(pvf,map,player,packet,now)?;
+        }
         for packet in requests {
             self.summon(pvf, map, player, packet, now)?;
         }

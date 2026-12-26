@@ -112,6 +112,7 @@ def source(report):
         ('hela', 'CNBurningHela', (0x194, 0x838E80), '838E80 持续灼伤和 8393A0 命中出口。'),
         ('zombie', 'CNZombie', (0x238, 0x8394C0), '8394C0 的撕咬与松开状态。'),
         ('hollow_eye', 'CNZombieHollowEye', (0x194, 0x838310), '838C27 的独立眼球参数和 83832C 的发射。'),
+        ('goblin_goblin', 'CNGoblinGoblin', None, '849F60 为哥布林及其派生类写入各 AI 模式的移动速度增量。'),
         ('krazy_ivan', 'CNGoblinKrazyIvan', (0x4, 0x849060), '849060 接收自爆通知，848E21 创建爆炸物，848E6C 经 +67C 自行销毁。'),
         ('gero', 'CNGoblinGero', (0x238, 0x847710), '84831C 赋初值，CNPrag 的构造器另覆盖投掷物。'),
         ('alex', 'CNHunterAlex', (0x194, 0x81D3F0), '81D3F0 的跳跃和落地。'),

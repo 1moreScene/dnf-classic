@@ -157,6 +157,7 @@ impl Monster {
                     .filter(|(_, _, c)| !c.finished)
                     .map(|(clips, i, c)| (clips[*i].path, c)),
             )
+            .chain(self.zealot_layers())
     }
 
     /// AF1195 单人取实际席位，多人先用指定席；空席才允许从当前目标的下一席环绕。

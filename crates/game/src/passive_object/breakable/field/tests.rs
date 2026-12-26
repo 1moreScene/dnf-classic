@@ -27,6 +27,86 @@ fn field(pvf: &Archive, index: u32, remote: bool) -> Result<ObjectWorld> {
     Ok(w)
 }
 
+/// 632080 与 632880 分别保存足迹和受体计时。同一受体在两池间往返不重置伤害间隔。
+#[test]
+fn vehemos_swamp() -> Result<()> {
+    let a = archive()?;
+    let mut pools = field(&a, 1057, false)?;
+    pools.create_stationary(
+        pools.instances[0].definition.clone(), [360, 190, 0], true, 0, 0,
+        (MAP_OBJECT_NETWORK, Some(9)),
+    )?;
+    let mut foot = pools.instances[0].footprint();
+    let mut contact = FieldContact::default();
+    let mut other = FieldContact::default();
+    for now in [0, 49, 50, 100, 3000, 3001, 10001] {
+        pools.advance(now, [0; 3], true)?;
+        assert_eq!(pools.instances.len(), 2);
+        foot.position[0] = if (49..100).contains(&now) { 750 } else { 330 };
+        contact.scan_swamp(&pools, foot, true, now);
+        let changes = |monster| contact.swamp_changes(monster)
+            .map(|c| (c.kind, c.value)).collect::<Vec<_>>();
+        if now == 50 {
+            assert!(changes(false).is_empty());
+        } else {
+            assert_eq!(changes(false), [(11, -40.), (8, -40.)]);
+            assert_eq!(changes(true), [(11, -20.), (8, -20.)]);
+        }
+        assert!(contact.swamp_request(false, true, 0, now).is_none());
+        for (i, pool) in pools.instances.iter().enumerate() {
+            assert!(pool.device_attack() && pool.attacks_field_target(0));
+            assert!(!pool.attacks_field_target(100) && !pool.map_target());
+            assert_eq!(pool.attack_boxes(), [[-63, -15, -11, 121, 30, 27]]);
+            assert_eq!(pool.attack.as_ref().unwrap().damage, 100.);
+            let timer = pool.field_timer().unwrap();
+            if now >= 100 || now == 0 {
+                assert_eq!(timer(&mut contact, now), i == 0 && matches!(now, 0 | 3001 | 10001));
+            }
+            if now == 3000 {
+                assert_eq!(timer(&mut other, now), i == 0);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// 620010 的清表、空中框、落地框和烟雾只读本次实际帧，三种循环各自按末帧延时回绕。
+#[test]
+fn vehemos_digestive() -> Result<()> {
+    use crate::particle_scene::{ParticleScene, Visual};
+    let a = archive()?;
+    for (index, period) in [(1058, 2700), (1059, 3700), (1060, 4700)] {
+        let mut world = field(&a, index, true)?;
+        let mut scene = ParticleScene::default();
+        for now in [0, 199, 200, 599, 600, 700, 735, 800, 1300, 1399, 1400, 1600, 1700, period-1, period] {
+            let o = &mut world.instances[0];
+            o.history.objects.insert(3);
+            o.history.repeat_times.insert(3, now);
+            world.advance(now, [0; 3], true)?;
+            scene.advance(&a, &mut world, now)?;
+            let o = &world.instances[0];
+            assert!(o.device_attack() && o.attacks_field_target(0) && o.attacks_field_target(100));
+            assert!(!o.map_target() && o.damage_boxes().is_empty());
+            assert_eq!(o.attack.as_ref().unwrap().damage, 20.);
+            assert_eq!(o.history.objects.is_empty(), now % period < 200);
+            assert_eq!(o.history.repeat_times.is_empty(), now % period < 200);
+            assert_eq!(!o.attack_boxes().is_empty(), (600..1700).contains(&now));
+            if now == 600 { assert_eq!(o.attack_boxes()[0][2], 248); }
+            if now == 700 { assert_eq!(o.attack_boxes()[0][2], 108); }
+            if now == 800 { assert_eq!(o.attack_boxes()[0][2], -12); }
+            let fresh = scene.particles.iter().filter(|p| p.motion.spawn.at == now).count();
+            assert_eq!(fresh, usize::from((700..1400).contains(&now)), "{index} at {now}");
+            for p in &scene.particles {
+                let [x, y, z] = p.motion.spawn.position;
+                assert!((x - 300.).abs() <= 23. && y == 190. && z == 0.);
+                assert!(matches!(&p.visual, Visual::Animation(path, _)
+                    if path.to_ascii_lowercase().ends_with("vehemosdigestivefume.ani")));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// 第二脊椎的蛋先受击再破裂。重放状态、移除和创建，核对足迹消失与慢速撤销。
 #[test]
 fn breakable_starfish_egg() -> Result<()> {

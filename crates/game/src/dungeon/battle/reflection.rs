@@ -56,6 +56,13 @@ impl Pending {
 }
 
 impl Monster {
+    /// 50A581 的原生 +6E8 与 7ACE0E 的脚本反射共用 PTL 销毁及重建。
+    pub(super) fn can_reflect_projectile(&self) -> bool {
+        !self.data.reflection.is_empty() || (self.starfish_actor()
+            && matches!(self.state,State::Attack(i) if self.data.skills[i].index==1)
+            && self.attack_motion.extra==Some(2))
+    }
+
     /// 7ACE0E 先核对原槽和状态八。7ACE38 先抽概率再检查 +1C0，观察端按命中留存校验材料。
     pub(super) fn reflect_contact(
         &mut self,
@@ -67,12 +74,18 @@ impl Monster {
         let State::Attack(i) = self.state else {
             return Ok(false);
         };
-        let Some(&[_, probability]) = self
+        let probability = if self.starfish_actor() {
+            // 82D330 只反射物理攻击。50A585 在抽取前先排除了非 PTL 来源。
+            if !self.can_reflect_projectile()
+                || !object.as_ref().is_some_and(|o|o.is_projectile() && o.attack.as_ref().is_some_and(|a|a.attack_type==0))
+            {return Ok(false);}
+            30
+        } else if let Some(&[_, p]) = self
             .data
             .reflection
             .iter()
             .find(|r| r[0] == self.data.skills[i].index as i32)
-        else {
+        { p } else {
             return Ok(false);
         };
         if controller && random() % 100 >= probability.max(0) as u32 || probability <= 0 {

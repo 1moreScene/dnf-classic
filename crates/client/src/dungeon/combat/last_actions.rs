@@ -112,7 +112,7 @@ fn last_actions_boss_room() -> Result<()> {
                 assert_eq!((m.info.monster_index, m.hp), (61455, 0));
             }
         }
-        scene.advance_battle(&mut active, now, &BTreeSet::new(), &mut assets)?;
+        scene.advance_battle(&mut active, now, &mut assets)?;
     }
     assert_eq!(scene.combat.battle.monsters.len(), 1);
     assert!(
@@ -212,7 +212,6 @@ fn last_actions_pathgates() -> Result<()> {
             .unwrap();
         let [x, y, w, h] = gate.area();
         let at = [x + w / 2, y + h / 2];
-        let held = BTreeSet::from([LogicalKey::Left as i32]);
         let attachments = |scene: &DungeonScene| {
             let objects = &scene.world.objects;
             objects[objects.len() - gates.len()..]
@@ -260,7 +259,7 @@ fn last_actions_pathgates() -> Result<()> {
                 Some((0, &mut active.player.objects)),
             )?;
             scene.apply_object_actions(&mut active, &assets.pvf, now)?;
-            scene.advance_battle(&mut active, now, &BTreeSet::new(), &mut assets)?;
+            scene.advance_battle(&mut active, now, &mut assets)?;
             let clear = scene.combat.battle.open();
             assert_eq!(scene.combat.gates_open, clear, "MAP {index} 时刻 {now}");
             assert_eq!(&attachments(&scene), if clear { &open } else { &closed });
@@ -269,7 +268,7 @@ fn last_actions_pathgates() -> Result<()> {
             }
         }
         assert!(!scene.combat.battle.open());
-        assert!(scene.combat.gate_request(&gates, at, &held).is_none());
+        assert!(scene.combat.walk_to_gate(&gates, at).is_none());
         // 保留最后一只敌人时门仍关闭。普通召唤物生命耗尽后没有频道 38。
         for (delay, keep) in [(200, 1), (300, 0)] {
             let mut alive = 0;
@@ -284,7 +283,7 @@ fn last_actions_pathgates() -> Result<()> {
             assert!(alive > keep);
             let now = trigger + delay;
             active.player.runtime.resources.now_ms = now;
-            scene.advance_battle(&mut active, now, &BTreeSet::new(), &mut assets)?;
+            scene.advance_battle(&mut active, now, &mut assets)?;
             assert_eq!(
                 &attachments(&scene),
                 if keep == 0 { &open } else { &closed }
@@ -292,7 +291,7 @@ fn last_actions_pathgates() -> Result<()> {
             assert_eq!(
                 scene
                     .combat
-                    .gate_request(&gates, at, &held)
+                    .walk_to_gate(&gates, at)
                     .map(|req| req.position),
                 (keep == 0).then(|| gate.destination.unwrap().map(|v| v as u8))
             );
@@ -643,7 +642,7 @@ fn screaming_cave_scene() -> Result<()> {
             active.player.runtime.resources.now_ms = now;
             dungeon.update_auras(&mut active, &assets.pvf, now)?;
             dungeon.apply_object_actions(&mut active, &assets.pvf, now)?;
-            dungeon.advance_battle(&mut active, now, &BTreeSet::new(), &mut assets)?;
+            dungeon.advance_battle(&mut active, now, &mut assets)?;
             let speaking = index==6802 && dungeon.world.traps.iter().flat_map(|t|&t.world.instances)
                 .any(|o|(8647..=8650).contains(&o.definition.index) && o.speech().is_some());
             let first_speech = speaking && !speech;
@@ -748,7 +747,7 @@ fn screaming_cave_late_scene() -> Result<()> {
                 .particles
                 .advance(&assets.pvf, &mut a.player.objects, now)?;
             d.apply_object_actions(&mut a, &assets.pvf, now)?;
-            d.advance_battle(&mut a, now, &BTreeSet::new(), &mut assets)?;
+            d.advance_battle(&mut a, now, &mut assets)?;
             let m = &d.combat.battle.monsters[0];
             for o in a
                 .player
@@ -836,7 +835,6 @@ fn vilmark_ivan_gate() -> Result<()> {
     let right = gates.iter().position(|g| g.direction == Direction::Right).unwrap();
     let [gx, gy, w, h] = gates[right].area();
     let center = [gx + w / 2, gy + h / 2];
-    let held = BTreeSet::from([LogicalKey::Right as i32]);
     let door = |scene: &DungeonScene| {
         let objects = &scene.world.objects;
         objects[objects.len() - gates.len() + right].animations.iter()
@@ -860,7 +858,7 @@ fn vilmark_ivan_gate() -> Result<()> {
             m.hp = m.max_hp() / 2;
         }
         active.player.runtime.resources.now_ms = now;
-        scene.advance_battle(&mut active, now, &BTreeSet::new(), &mut assets)?;
+        scene.advance_battle(&mut active, now, &mut assets)?;
         assert!(!scene.combat.gates_open);
         let m = &scene.combat.battle.monsters[0];
         if now % 1000 == 0 {
@@ -876,14 +874,13 @@ fn vilmark_ivan_gate() -> Result<()> {
         .map(|(_, bytes)| DieMonster::parse(bytes)).collect::<Result<Vec<_>>>()?;
     assert_eq!(reports.len(), 1, "{phases:?}");
     assert_eq!((reports[0].uid, reports[0].killer), (uid, u16::MAX));
-    scene.combat.locked = false;
-    assert!(scene.combat.gate_request(&gates, center, &held).is_none());
+    assert!(scene.combat.walk_to_gate(&gates, center).is_none());
     let frame = Frame { kind: 0, opcode: MONSTER_DIED,
         body: MonsterDied { uid, drops: vec![], marks: 0, boss: None }.body()? };
     scene.battle_frame(&mut assets, &frame, 0, &mut active)?;
     assert!(scene.combat.gates_open && scene.combat.battle.open());
     assert_ne!(door(&scene), closed);
-    assert_eq!(scene.combat.gate_request(&gates, center, &held).unwrap().position, [2, 0]);
+    assert_eq!(scene.combat.walk_to_gate(&gates, center).unwrap().position, [2, 0]);
     scene.battle_frame(&mut assets, &frame, 0, &mut active)?;
     assert_eq!(scene.gate_kills[&50070], 1);
     Ok(())
@@ -955,7 +952,7 @@ fn screaming_cave_hollow() -> Result<()> {
         a.player.runtime.resources.now_ms = now;
         d.update_auras(&mut a, &assets.pvf, now)?;
         d.apply_object_actions(&mut a, &assets.pvf, now)?;
-        d.advance_battle(&mut a, now, &BTreeSet::new(), &mut assets)?;
+        d.advance_battle(&mut a, now, &mut assets)?;
         let m = &d.combat.battle.monsters[3];
         let o = m
             .objects
@@ -1022,7 +1019,7 @@ fn screaming_cave_larva_size() -> Result<()> {
         a.player.runtime.resources.now_ms = now;
         d.update_auras(&mut a, &assets.pvf, now)?;
         d.apply_object_actions(&mut a, &assets.pvf, now)?;
-        d.advance_battle(&mut a, now, &BTreeSet::new(), &mut assets)?;
+        d.advance_battle(&mut a, now, &mut assets)?;
         let Some(m) = d.combat.battle.monsters.iter().find(|m| {
             m.info.monster_index == 61147 && m.hp > 0 && m.animation.image_rate == Some([1.1; 2])
         }) else {

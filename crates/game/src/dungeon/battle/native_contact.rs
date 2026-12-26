@@ -268,14 +268,16 @@ impl Battle {
             return Ok(None);
         }
         // 7F32D0 的常驻攻击槽在待机或行走时同样参与 13。接收者不再次申请附着。
-        if let Some(m) = self.monsters.iter_mut().find(|m| m.identity()==p.attacker && (m.attaches_on_contact() || m.hold_slot().is_some())) {
+        if let Some(m) = self.monsters.iter_mut().find(|m| m.identity()==p.attacker && (m.attaches_on_contact() || m.hold_slot().is_some() || m.direct_bite_actor() || m.tree_grab_slot().is_some() || m.tree.is_some() && m.biting(p.target))) {
+            let bite=m.accepts_bite_hit(p);
             if sender == self.roster.local || m.master()!=Some(sender) || m.acknowledged || m.hp <= 0
-                || actor.runtime.network_identity != Some(p.target) || m.consumed
-                || !(m.hold_slot().is_some() || matches!(m.state, State::Waiting | State::Moving))
+                || actor.runtime.network_identity != Some(p.target) || (m.consumed && !bite)
+                || !(bite || m.tree_grab_slot().is_some() || m.pounce_contact() || m.hold_slot().is_some() || m.attaches_on_contact() && matches!(m.state, State::Waiting | State::Moving))
                 || !crate::combat::hit_receive::hit_contact(p).origin[0].is_finite() {
                 return Ok(Some(false));
             }
             m.apply_body_hit(p, actor, &mut self.equipment_hits, &self.rules, &mut self.effects)?;
+            if bite {m.record_bite_hit(p);}
             m.consumed=true;
             return Ok(Some(true));
         }
@@ -426,6 +428,8 @@ impl Monster {
         else {
             return Ok(());
         };
+        let enchant=self.enchanted_attack(attack);
+        let attack=enchant.as_ref().unwrap_or(attack);
         let direction = HitDirectionContext {
             hit_direction: attack.hit_direction,
             attacker_flags: MONSTER,

@@ -81,9 +81,10 @@ impl Session {
             "invalid account state"
         );
         let credentials = account::read(&frame.body, frame.opcode == REGISTER);
+        let peer = stream.sock.tcp.peer_addr()?;
         let permit = admission::attempt(
             &shared.limits,
-            stream.sock.tcp.peer_addr()?.ip(),
+            peer.ip(),
             credentials.as_ref().ok().map(|c| c.0),
         );
         let body = match credentials {
@@ -109,12 +110,22 @@ impl Session {
                         .lock()
                         .unwrap()
                         .insert(self.actor_id, self.channel);
-                    peers.login_ok(stream.sock.tcp.local_addr()?.ip(), id, kind)
+                    peers.login_ok(shared.public_endpoint(stream)?.ip(), id, kind)
                 }
             },
         };
         let limited = permit.is_none();
         drop(permit);
+        // 不记录账号名、密码、票据和请求正文。重名与新建使用同一个结果。
+        let action = if frame.opcode == REGISTER { "注册" } else { "登录" };
+        let outcome = if limited {
+            "限流"
+        } else if body.first() == Some(&1) {
+            "通过"
+        } else {
+            "拒绝"
+        };
+        server_info!("{action}请求{outcome} {peer} 频道 {}", self.channel);
         wire::write_server(
             stream,
             &wire::Frame {

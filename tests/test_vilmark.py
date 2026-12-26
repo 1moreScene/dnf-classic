@@ -84,6 +84,59 @@ class Vilmark(unittest.TestCase):
             actual = dispatch(image, index)
             self.assertEqual((actual[0], actual[3]), (name, update), index)
 
+    def test_ivan_armor(self):
+        """同一张虚表按上校标志分流。核对防御响应、活体受击动作及抓取资格。"""
+        from reference_ivan_exe import IvanDefense
+        image, ivan = Constructors(), IvanDefense()
+        for index, captain in ((5006, 0), (50070, 1), (60101, 0)):
+            with self.subTest(index=index):
+                table = int(dispatch(image, index)[2], 16)
+                self.assertEqual((table, image.read(table + 0x32c)), (0xdfe364, 0x848850))
+                self.assertEqual(ivan.select(index, table), captain)
+                self.assertEqual(ivan.response(100), (captain, 100))
+                self.assertEqual(ivan.response(77), (1, 77) if captain else (0, 100))
+                for kind, state in ((1, 3), (2, 4)):
+                    self.assertEqual(ivan.reaction(kind, 0), -1 if captain else state)
+                    self.assertEqual(ivan.reaction(kind, 1), state)
+                self.assertEqual(ivan.can_grab(), 1)
+                # 人工开启 4BCF50 的类型 3 分支，区分 848850 直接返回与委托 5067A0。
+                ivan.protect(ivan.actor + 0x211c, 1)
+                self.assertEqual(ivan.response(77), (1, 77) if captain else (3, 0))
+                self.assertEqual(ivan.can_grab(), captain)
+
+    def test_ivan_speed(self):
+        """实读三份 MOB，检查基类速度表、派生覆盖及预警、重复追击、退出时的速度和攻击槽。"""
+        from reference_ivan_exe import IvanSpeed
+        archive = Archive.open(ROOT / 'dnf-client/Script.pvf')
+        image, mobs = Constructors(), registry(archive, 'monster')
+        for index in (50070, 5006, 60101):
+            with self.subTest(index=index):
+                raw = archive.read(mobs[index])
+                params = list(map(int, raw.split(b'[int data]')[1].split(b'[/int data]')[0].split()))
+                move = int(raw.split(b'[move speed]')[1].split()[0])
+                attack = int(raw.split(b'[attack speed]')[1].split()[0])
+                captain = index == 50070
+                self.assertEqual((move, attack, params[2 if captain else 6]),
+                                 (800, 600, 1800) if captain else (600, 500, 1500))
+                ivan = IvanSpeed(int(dispatch(image, index)[2], 16), index, params, move, attack)
+                self.assertEqual([ivan.initial[k] for k in (4, 5, 6, 7, 13)], [100, 350, 500, 500, -30])
+                self.assertEqual(ivan.read(ivan.obj + 0x247c), params[2 if captain else 6])
+                chase = (1800, 2.8000001907348633, 2240) if captain else (1500, 2.5, 1500)
+                expected = {
+                    13: (-30, 0.9700000286102295, 776 if captain else 582),
+                    4: (100, 1.100000023841858, 880 if captain else 660),
+                    5: (350, 1.350000023841858, 1080 if captain else 810),
+                    6: (500, 1.5, 1200 if captain else 900),
+                    20: (0, 1.0, move),
+                    7: chase,
+                }
+                for mode in (13, 4, 5, 6, 20, 7, 7, 20, 7, 4):
+                    slots = (0, 1) if mode == 7 else (1, 0)
+                    self.assertEqual(ivan.change_mode(mode), (*expected[mode], attack, slots), mode)
+                # 已有倍率与模式增量相加，退出只移除本次增量。
+                self.assertEqual(ivan.change_mode(7, 1.25)[2], 2440 if captain else 1650)
+                self.assertEqual(ivan.change_mode(20, 1.25)[2], 1000 if captain else 750)
+
     def test_ivan(self):
         """原构造写入概率，再跑自动判定、受击来源和两批外观的独立边界。"""
         from reference_ivan_exe import Ivan

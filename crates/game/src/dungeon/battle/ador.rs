@@ -328,6 +328,7 @@ impl Monster {
 
     /// 826E00 和 848470 在模式七调用 AD7F30。仅对主体 ANI 追加红色单色层。
     pub fn frenzy_color(&self) -> Option<[u8; 4]> {
+        if let Some(color)=self.zealot_color() {return Some(color)}
         if self.native_ai_mode.mode != 7
             || (self.data.ador.is_none() && (!self.ivan() || self.act_destroyed || self.hp <= 0))
         {

@@ -57,15 +57,16 @@ impl Scene {
 /// 绘制顺序为霸体、取消帧、当前外观。每个对象只记录一次层范围，不复制角色控件。
 pub(crate) struct BodyEffects {
     armor: Option<ArmorFrame>,
+    outline: Option<[u8;4]>,
     cancel: Option<(Frame, CancelFrame)>,
     redraw: Option<(usize, [u8; 4])>,
     layers: usize,
     body: usize,
 }
 impl BodyEffects {
-    /// 怪物的主体和装备沿用与角色相同的八向剪影绘制。
-    pub(crate) fn monster(armor: ArmorFrame, layers: usize, body: usize) -> Self {
-        Self { armor: Some(armor), cancel: None, redraw: None, layers, body }
+    /// 4087E0 的普通八向描边保留装备层，与霸体的加法剪影分开。
+    pub(crate) fn monster(armor: Option<ArmorFrame>, outline: Option<[u8;4]>, layers: usize, body: usize) -> Option<Self> {
+        (armor.is_some() || outline.is_some()).then_some(Self { armor, outline, cancel: None, redraw: None, layers, body })
     }
 
     /// 原 AD8760 从负层遍历到主体、非负层。开启过滤时负层首帧为 LINEARDODGE
@@ -79,6 +80,9 @@ impl BodyEffects {
     ) -> Result<()> {
         if let Some((start, rgba)) = self.redraw {
             return draw_body_pass(scene, start..start + self.layers, assets, canvas, rgba, [0; 2]);
+        }
+        if let Some(rgba)=self.outline {
+            draw_body_outline(scene,first..first+self.layers,assets,canvas,rgba)?;
         }
         let mirrored = scene.mirrored_animations.contains(&first);
         let position = scene.states[first].position;
@@ -832,6 +836,7 @@ impl ActorView {
                 {
                     scene.actor_effects.insert(scene.states.len(), BodyEffects {
                         armor: None,
+                        outline: None,
                         cancel: None,
                         redraw: Some((start, rgba)),
                         layers: appearance.layers.len(),
@@ -952,6 +957,7 @@ impl ActorView {
                 first,
                 BodyEffects {
                     armor: effects.armor,
+                    outline: None,
                     cancel,
                     redraw: None,
                     layers: appearance.layers.len(),

@@ -554,7 +554,7 @@ pub(crate) struct Impacts {
 pub(crate) enum StatusHit {
     Local(dnf_protocol::peer::StatusObjectPacket, u16),
     Received(dnf_protocol::peer::StatusObjectPacket, HitPacket),
-    Native(dnf_protocol::peer::StatusObjectPacket, dnf_game::combat::damage::AttackerDamageProperties, Option<HitPacket>),
+    Native(dnf_protocol::peer::StatusObjectPacket, dnf_game::combat::damage::AttackerDamageProperties, Option<HitPacket>, bool),
 }
 
 impl Impacts {
@@ -574,13 +574,14 @@ impl Impacts {
         };
         use dnf_protocol::{nudp::PeerMessage, peer::HIT};
         let now = target.runtime.resources.now_ms;
-        let (mut packet, network, received, native) = match event {
-            StatusHit::Local(packet, network) => (packet, Some(network), None, None),
-            StatusHit::Received(packet, hit) => (packet, None, Some(hit), None),
-            StatusHit::Native(packet, stats, hit) => (packet, None, hit, Some(stats)),
+        let (mut packet, network, received, native, right) = match event {
+            StatusHit::Local(packet, network) => (packet, Some(network), None, None, true),
+            StatusHit::Received(packet, hit) => (packet, None, Some(hit), None, true),
+            StatusHit::Native(packet, stats, hit, right) => (packet, None, hit, Some(stats), right),
         };
         let mut object = StatusAttack::create(pvf, &mut target.objects, &mut packet, network, now)?;
-        if let Some(stats)=native { object.inherit_monster(&stats); }
+        object.motion.right = right;
+        if let Some(stats)=native && packet.owner.is_some() { object.inherit_monster(&stats); }
         let hit = if let Some(p) = received {
             p
         } else {
@@ -614,7 +615,7 @@ impl Impacts {
                 true,
             )?;
             let Some(p) = env.packet else { return Ok(None) };
-            outgoing.push(packet.message());
+            outgoing.push(packet.directed_message(right.into()));
             outgoing.push(PeerMessage {
                 kind: 2,
                 opcode: HIT,

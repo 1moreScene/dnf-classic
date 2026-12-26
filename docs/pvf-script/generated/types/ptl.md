@@ -1,5 +1,7 @@
 # .ptl 文件与文本标签
 
+[树精丛林的爆炸](../../../resources/jungle-effects.md)由 6B8B40 按创建百分比调整三轴 `[move variable 1]`、`[move variable 2]` 各自的两个整数。此处沿用原 `[gravity]`、`[life time]` 和 `[create area size]`，动画倍率另由 6B8A2C 写入。
+
 来源：同目录上级 `inventory.json` 的归档 SHA-256。
 
 文件数：2321；解密后总字节数：917001；带词法诊断文件：0。

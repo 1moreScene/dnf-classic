@@ -55,10 +55,15 @@ impl Parameters {
 
     /// 8727E0 每次取四次原随机值，重力在同一副本上累积，三个旋转值则逐次覆盖。
     pub(super) fn seed_projectile(&self,doc:&mut dnf_pvf::particle::ParticleDocument,mut draw:impl FnMut()->u32)->Projectile {
-        for angle in &mut doc.rotation {*angle=(draw()%90) as i32-46;}
-        doc.gravity+=(draw()%50) as i32-26;
-        self.seed.with_parameters(doc.clone())
+        scatter_seed(&self.seed,doc,&mut draw)
     }
+}
+
+/// 818FE7 与 8727E0 每发只重抽三轴角度，重力在本次齐射的同一份 PTL 上累积。
+pub(super) fn scatter_seed(seed:&Projectile,doc:&mut dnf_pvf::particle::ParticleDocument,mut draw:impl FnMut()->u32)->Projectile {
+    for angle in &mut doc.rotation {*angle=(draw()%90) as i32-46;}
+    doc.gravity+=(draw()%50) as i32-26;
+    seed.with_parameters(doc.clone())
 }
 
 impl Monster {

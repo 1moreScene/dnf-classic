@@ -662,8 +662,9 @@ impl Battle {
         inventory.extend(
             self.monsters
                 .iter()
-                .flat_map(|m| m.objects.instances.iter().filter(|o| !o.dead)
-                    .map(move |o| o.candidate_in(m.identity()))),
+                .flat_map(|m| m.objects.inactive_candidates(Some(m.identity())).chain(
+                    m.objects.instances.iter().filter(|o| !o.dead)
+                        .map(move |o| o.candidate_in(m.identity())))),
         );
         for p in std::iter::once(player)
             .chain(others.iter().copied())
@@ -701,7 +702,13 @@ impl Battle {
         } else {
             inventory.clone()
         };
+        let plants=self.monsters.iter().any(|m|m.objects.instances.iter().any(|o|o.plant_device()))
+            .then(||self.plant_targets(std::iter::once(player).chain(others.iter().copied())));
         for m in &mut self.monsters {
+            if let Some(targets)=&plants {
+                m.objects.plant_targets=targets.clone();
+                for o in &mut m.objects.instances {o.set_plant_basis(self.summon_basis);}
+            }
             m.objects.hold_targets=holds.clone();
             m.objects.install_native_targets(targets.clone());
             if m.acknowledged {

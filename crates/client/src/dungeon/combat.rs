@@ -1,13 +1,25 @@
 //! 副本帧更新、地面物品、退出房间和结算。所有命令均通过当前频道发送。
 use super::*;
 use dnf_game::dungeon::battle::death::DeathScene;
-use dnf_game::{character::input::LogicalKey, dungeon::Direction};
+use dnf_game::dungeon::Direction;
+#[cfg(test)]
+use dnf_game::character::input::LogicalKey;
+mod gate;
 use dnf_game::dungeon::battle::Battle;
 use dnf_protocol::{Reader, dungeon::*};
 use dnf_pvf::ui::{Control, Parameters};
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::assets::gold_field;
+
+#[cfg(test)]
+mod temple_spirits;
+
+#[cfg(test)]
+mod bloodhell_gate;
+
+#[cfg(test)]
+mod jungle_device;
 
 /// 掉落使用已注册物品的落地图像。未声明时沿用图标，避免每次落地重新遍历两张 LST。
 fn item_image(assets: &Assets, item: GroundItem) -> Result<(String, i32)> {
@@ -67,7 +79,7 @@ pub(super) struct RoomCombat {
     pub(super) position: [u8; 2],
     ground: BTreeMap<u16, Drop>,
     ground_time: i32,
-    locked: bool,
+    passage: gate::Passage,
     moving: bool,
     pub(super) loot: loot::Loot,
     pub(super) window: Option<result::ResultWindow>,
@@ -83,6 +95,9 @@ pub(super) struct RoomCombat {
 
 mod loot;
 mod feedback;
+
+/// 深度排序只重排下标。保留本帧的物件引用，避免每画一个物件都从第一只怪物重新查找。
+pub(super) type MonsterObject<'a> = ([u16; 2], &'a dnf_game::passive_object::PassiveObject);
 
 impl Drop {
     /// 4A1F96、4A2027 根据离地高度换层，选中只改变描边和名称框。
@@ -148,55 +163,6 @@ impl Drop {
 }
 
 impl RoomCombat {
-    /// 54F2B2、54F41F 分别核对角色和物品位置，通过后才创建 48FE10 的换房请求。
-    fn gate_request(
-        &mut self,
-        gates: &[dnf_game::dungeon::PathGate],
-        [x, y]: [i32; 2],
-        held: &BTreeSet<i32>,
-    ) -> Option<MoveMap> {
-        let gate = gates
-            .iter()
-            .find(|g| g.destination.is_some() && g.contains([x, y]));
-        if gate.is_none() {
-            self.locked = false;
-            return None;
-        }
-        // 角色落在入口矩形时不会因房间已清空立刻折返。
-        if self.battle.open()
-            && !self.cleared
-            && !self.locked
-            && !self.moving
-            && !self
-                .battle
-                .monsters
-                .iter()
-                .any(|m| m.is_map_monster() && m.hostile && dnf_game::combat::is_boss(m.info.monster_type))
-            && !self.battle.apcs.iter().any(|a|a.hostile()&&dnf_game::combat::is_boss(a.info.monster_type))
-            && let Some(dest) = gate.filter(|g| !self.drop_in_gate(g)).and_then(|g| {
-                let key = match g.direction {
-                    Direction::Left => LogicalKey::Left,
-                    Direction::Right => LogicalKey::Right,
-                    Direction::Up => LogicalKey::Up,
-                    Direction::Down => LogicalKey::Down,
-                };
-                g.destination.filter(|_| held.contains(&(key as i32)))
-            })
-        {
-            let cmd = MoveMap {
-                position: dest.map(|v| v as u8),
-                actor_position: [x as u32, y as u32],
-                value_490033: 0,
-                values_54: Default::default(),
-                values_6c: Default::default(),
-                random: rand::random(),
-            };
-            self.moving = true;
-            return Some(cmd);
-        }
-        None
-    }
-
     /// 6206C9 使用已分配的实际物品实例。拾取确认和怪物掉落共用 ground。
     fn place_drop(
         &mut self,
@@ -254,10 +220,13 @@ impl RoomCombat {
         assets.mount("hundredsword-resources.json")?;
         assets.mount("reflectguard-resources.json")?;
         assets.mount("dungeon-monster-actions-resources.json")?;
+        assets.mount("dungeon-bloodhell-resources.json")?;
         assets.mount("dungeon-monster-objects-resources.json")?;
         assets.mount("dungeon-monster-equipment-resources.json")?;
         assets.mount("dungeon-monster-height-resources.json")?;
         assets.mount("dungeon-monster-attacks-resources.json")?;
+        assets.mount("dungeon-zealot-resources.json")?;
+        assets.mount("dungeon-jungle-resources.json")?;
         assets.mount("dungeon-monster-hud.json")?;
         assets.mount("dungeon-summons-resources.json")?;
         assets.mount("equipment-apc-resources.json")?;
@@ -284,7 +253,7 @@ impl RoomCombat {
             position: room.start.position,
             ground: BTreeMap::new(),
             ground_time: now,
-            locked: false,
+            passage: Default::default(),
             moving: false,
             loot: loot::Loot::load(assets)?,
             window: None,
@@ -302,17 +271,25 @@ impl RoomCombat {
         &self,
         ys: &mut Vec<i32>,
         keys: &mut Vec<Option<crate::town::DrawKey>>,
-    ) -> Vec<&Drop> {
+    ) -> (Vec<&Drop>, Vec<MonsterObject<'_>>) {
         use crate::town::DrawKey;
         let mut add = |y, key| {
             ys.push(y);
             keys.push(key);
         };
+        let mut count = 0;
         for m in &self.battle.monsters {
             add(m.position()[1], Some(DrawKey::network(m.identity())));
+            count += m.objects.instances.len();
         }
-        for o in self.battle.monsters.iter().flat_map(|m| &m.objects.instances) {
-            add(o.drawing_y(), o.network_identity().map(DrawKey::network));
+        let mut objects = Vec::with_capacity(count);
+        for m in &self.battle.monsters {
+            let owner = m.identity();
+            for o in &m.objects.instances {
+                // 仍登记原顺序及身份，包括本帧刚结束的物件，引用关系在退场后由公共排序器摘除。
+                add(o.drawing_y(), o.network_identity().map(DrawKey::network));
+                objects.push((owner, o));
+            }
         }
         for a in &self.battle.apcs {
             add(a.player.runtime.position()[1], Some(DrawKey::network(a.identity())));
@@ -325,7 +302,7 @@ impl RoomCombat {
             add(drop.position[1], Some(DrawKey::Drop(uid)));
             ground.push(drop);
         }
-        ground
+        (ground, objects)
     }
     /// 7FBC30 和 7FAF3D 挂在目标角色的前层，跟随目标当前投影和绘制顺序。
     pub(super) fn draw_dogri(&self,scene:&mut Scene,assets:&mut Assets,world:&MapScene,actor:&ActiveCharacter)->Result<()> {
@@ -354,6 +331,7 @@ impl RoomCombat {
         font: &mut crate::font::Font,
         index: usize,
         local_team: u16,
+        objects: &[MonsterObject<'_>],
     ) -> Result<()> {
         // 独立动画不属于穿戴层，不能重复参与主体叠画。
         let draw_scaled = |scene: &mut Scene, assets: &mut Assets, name: String, path: &str, pos,
@@ -511,11 +489,9 @@ impl RoomCombat {
                     scene.shadows.register(first..first + layers.len(), body,
                         world.screen_position(position, Layer::Normal), position);
                 }
-                if let (Some(first), Some(armor)) = (first, m.armor) {
-                    scene.actor_effects.insert(
-                        first,
-                        crate::actor_view::BodyEffects::monster(armor, layers.len(), body),
-                    );
+                if let Some(first) = first
+                    && let Some(effect)=crate::actor_view::BodyEffects::monster(m.armor,m.hit_outline(),layers.len(),body) {
+                    scene.actor_effects.insert(first,effect);
                 }
                 for (n, visual) in m.buff_visuals().enumerate() {
                     scene.add_common_visual(
@@ -547,74 +523,72 @@ impl RoomCombat {
             }
             return Ok(());
         }
-        let mut i = index - self.battle.monsters.len();
-        for m in &self.battle.monsters {
-            if let Some(o) = m.objects.instances.get(i) {
-                if !o.dead
-                    && let Some(clock) = &o.animation
-                {
-                    // 69B240 的四层倍率与角色物件共用显示接口，碰撞框已在实例安装时缩放。
-                    for back in [true,false] {
-                        if !back {
-                            draw_scaled(
-                                scene, assets,
-                                format!(
-                                    "mob-{}-{}-object-{}",
-                                    m.identity()[0],
-                                    m.identity()[1],
-                                    o.id
-                                ),
-                                o.animation_path(),
-                                o.position(),
-                                o.motion.right,
-                                clock,
-                                o.motion.opacity(), o.body_scale())?;
-                        }
-                        for (j, sub) in o.object_layers().iter().enumerate() {
-                            if (sub.layer < 0) != back {continue;}
-                            draw_scaled(
-                                scene, assets,
-                                format!(
-                                    "mob-{}-{}-object-{}-layer-{j}",
-                                    m.identity()[0],
-                                    m.identity()[1],
-                                    o.id
-                                ),
-                                &sub.path,
-                                o.position(),
-                                o.motion.right,
-                                &sub.clock,
-                                o.motion.opacity(), sub.scale * o.layer_scale(sub.layer))?;
-                        }
-                    }
-                    // 6BE4F0 的前景覆盖只复用同一帧，不能复制攻击物件。
-                    if let Some(color)=o.native_overlay(){
-                        let id=scene.add_control(Control::new(format!("mob-overlay-{}-{}-{}",m.identity()[0],m.identity()[1],o.id),
-                            world.screen_position(o.position(),Layer::Normal),Parameters::Animation{path:o.animation_path().to_owned()})?,assets)?;
-                        scene.sync_game_animation(id,clock,!o.motion.right,o.body_scale())?;
-                        scene.states[id.index()].animation_color=Some(color);
-                    }
-                    for (j, ([dx, dz], tile)) in o.laser_segments().enumerate() {
-                        let [x, y, z] = o.position();
-                        draw(
+        let i = index - self.battle.monsters.len();
+        if let Some(&([owner, uid], o)) = objects.get(i) {
+            if !o.dead
+                && let Some(clock) = &o.animation
+            {
+                // 69B240 的四层倍率与角色物件共用显示接口，碰撞框已在实例安装时缩放。
+                for back in [true,false] {
+                    if !back {
+                        draw_scaled(
                             scene, assets,
                             format!(
-                                "mob-{}-{}-object-{}-tile-{j}",
-                                m.identity()[0],
-                                m.identity()[1],
+                                "mob-{}-{}-object-{}",
+                                owner,
+                                uid,
                                 o.id
                             ),
-                            &tile.path,
-                            [x + dx, y, z + dz],
+                            o.animation_path(),
+                            o.position(),
                             o.motion.right,
-                            &tile.clock,
-                            o.motion.opacity())?;
+                            clock,
+                            o.motion.opacity(), o.body_scale())?;
+                    }
+                    for (j, sub) in o.object_layers().iter().enumerate() {
+                        if sub.ground || (sub.layer < 0) != back {continue;}
+                        draw_scaled(
+                            scene, assets,
+                            format!(
+                                "mob-{}-{}-object-{}-layer-{j}",
+                                owner,
+                                uid,
+                                o.id
+                            ),
+                            &sub.path,
+                            o.position(),
+                            o.motion.right,
+                            &sub.clock,
+                            o.motion.opacity(), sub.scale * o.layer_scale(sub.layer))?;
                     }
                 }
-                return Ok(());
+                // 6BE4F0 的前景覆盖只复用同一帧，不能复制攻击物件。
+                if let Some(color)=o.native_overlay(){
+                    let id=scene.add_control(Control::new(format!("mob-overlay-{owner}-{uid}-{}",o.id),
+                        world.screen_position(o.position(),Layer::Normal),Parameters::Animation{path:o.animation_path().to_owned()})?,assets)?;
+                    scene.sync_game_animation(id,clock,!o.motion.right,o.body_scale())?;
+                    scene.states[id.index()].animation_color=Some(color);
+                }
+                for (j, ([dx, dz], tile)) in o.laser_segments().enumerate() {
+                    let [x, y, z] = o.position();
+                    draw(
+                        scene, assets,
+                        format!(
+                            "mob-{}-{}-object-{}-tile-{j}",
+                            owner,
+                            uid,
+                            o.id
+                        ),
+                        &tile.path,
+                        [x + dx, y, z + dz],
+                        o.motion.right,
+                        &tile.clock,
+                        o.motion.opacity())?;
+                }
             }
-            i -= m.objects.instances.len();
+            return Ok(());
         }
+        let i = i - objects.len();
         if let Some(a) = self.battle.apcs.get(i) {
             if !a.acknowledged {
                 // 创建消息可在两帧之间抵达；下一次战斗更新统一装载角色层。
@@ -662,7 +636,7 @@ impl RoomCombat {
                 "projectiles":m.objects.instances.len(),"object_rows":objects
             })
         }).collect::<Vec<_>>();
-        serde_json::json!({"paid_gold":self.window.as_ref().and_then(|w|w.paid_gold()),"paid_owners":self.window.as_ref().map(|w|w.paid),"card_cost":self.window.as_ref().map(|w|w.reward.cost),"owners":self.owners,"peer_hits":self.battle.received_hits,"object_hits":self.battle.received_object_hits,"result_stage":self.window.as_ref().map(|w|w.stage()),"result_ms":self.window.as_ref().map(|w|w.elapsed),"party_exp":self.window.as_ref().map(|w|w.reward.party),"channel_exp":self.window.as_ref().map(|w|w.reward.channel),"impacts":self.impacts.len(),"open":self.battle.open(),"locked":self.locked,"moving":self.moving,"clear":self.cleared,"result":self.result,"reward":self.reward,"claimed":self.claimed,
+        serde_json::json!({"paid_gold":self.window.as_ref().and_then(|w|w.paid_gold()),"paid_owners":self.window.as_ref().map(|w|w.paid),"card_cost":self.window.as_ref().map(|w|w.reward.cost),"owners":self.owners,"peer_hits":self.battle.received_hits,"object_hits":self.battle.received_object_hits,"result_stage":self.window.as_ref().map(|w|w.stage()),"result_ms":self.window.as_ref().map(|w|w.elapsed),"party_exp":self.window.as_ref().map(|w|w.reward.party),"channel_exp":self.window.as_ref().map(|w|w.reward.channel),"impacts":self.impacts.len(),"open":self.battle.open(),"locked":self.passage.locked(),"gate_directions":self.passage.directions,"moving":self.moving,"clear":self.cleared,"result":self.result,"reward":self.reward,"claimed":self.claimed,
         "gauge":self.gauge.as_ref().map(super::gauge::MonsterGauge::inspect),
         "finale_ms":self.finale.elapsed,"death_particles":self.deaths.scene.particles.len(),
         "particle_frame":[frame.grade,frame.score,frame.room_start],
@@ -905,6 +879,12 @@ impl DungeonScene {
         combat.battle.score = std::mem::take(&mut self.combat.battle.score);
         combat.battle.score.spawn(combat.battle.monsters.len()+combat.battle.apcs.iter().filter(|a|a.hostile()).count());
         if let Some(mut previous)=self.world.traps.take(){
+            // 550C45 → 51DB91 撤下离场受体。631820 清池子的受体计时，4FEAF0 删除普通命中历史。
+            // 回访保留机关实例、动作和掉落绑定，离场的玩家、APC 与怪物均不留在场地接触表中。
+            previous.egg_fields.clear();
+            for o in previous.world.instances.iter_mut().filter(|o| o.target_controlled_field()) {
+                o.history.reset_for_attack();
+            }
             previous.hell_waves = std::mem::take(&mut self.combat.battle.hell_waves);
             self.saved_objects.insert(old,previous);
         }
@@ -917,20 +897,6 @@ impl DungeonScene {
         if !reuse {
             self.consume_room_fatigue(data);
         }
-        Ok(())
-    }
-    /// 同一房间的首次报告和继任控制者共用 42。服务端按 UID 幂等确认。
-    fn report_death(commands: &mut Vec<(u16, Vec<u8>)>, uid: u16, killer: u16,
-        contributions: Vec<(u16,u16,u32,u16)>) -> Result<()> {
-        let cmd = DieMonster {
-            uid,
-            killer,
-            values: Default::default(),
-            contributions,
-            extra: Default::default(),
-            random: rand::random(),
-        };
-        commands.push((DIE_MONSTER, cmd.body()?));
         Ok(())
     }
     /// 命令 127 的槽表校验由网络发送入口追加。
@@ -970,7 +936,6 @@ impl DungeonScene {
         &mut self,
         active: &mut ActiveCharacter,
         now: i32,
-        held: &BTreeSet<i32>,
         assets: &mut Assets,
     ) -> Result<()> {
         self.attack_apcs(active,now)?;
@@ -1175,6 +1140,8 @@ impl DungeonScene {
             );
             // 69B030 在命中回调中创建物件。先交付父物件的 13，再发子物件的 15。
             self.outgoing.extend(player.objects.take_messages());
+        } else {
+            c.battle.finish_solo_frame()?;
         }
         // 频道的击杀、评分、死亡及通关均为地下城流程。决斗场 46、47 由对战逻辑提交。
         if self.pvp.is_some() {
@@ -1189,7 +1156,8 @@ impl DungeonScene {
         }
         for (m, killer) in deaths {
             let uid = m.monster_unique_id;
-            Self::report_death(&mut self.commands, uid, killer, c.battle.death_contributions(uid))?;
+            let cmd = c.battle.death_command(&m, killer, rand::random())?;
+            self.commands.push((DIE_MONSTER, cmd.body()?));
             if dnf_game::combat::is_boss(m.monster_type) && c.boss_checks.insert(uid) {
                 Self::report_boss(&mut self.commands, id, uid);
             }
@@ -1199,19 +1167,28 @@ impl DungeonScene {
         self.sync_gates(assets)?;
         let c = &mut self.combat;
         let [x, y, _] = player.runtime.position();
-        if player.runtime.hp.dead {
-            if !self.death_sent && !c.cleared {
-                let mut body = (x as u16).to_le_bytes().to_vec();
-                body.extend((y as u16).to_le_bytes());
-                self.commands.push((DIE_CHARACTER, body));
-                self.death_sent = true;
-            }
-            return Ok(());
+        if player.runtime.hp.dead && !self.death_sent && !c.cleared {
+            let mut body = (x as u16).to_le_bytes().to_vec();
+            body.extend((y as u16).to_le_bytes());
+            self.commands.push((DIE_CHARACTER, body));
+            self.death_sent = true;
         }
         let Some(room) = self.entry.room() else {
             return Ok(());
         };
-        if let Some(cmd) = c.gate_request(&room.gates, [x, y], held) {
+        // 54F1ED 只取有角色且未死亡的队伍席位。死亡队长仍须替存活队员提交。
+        let mut positions = [None; 4];
+        if !player.runtime.hp.dead {
+            positions[usize::from(self.local_seat.unwrap_or_default())] = Some([x, y]);
+        }
+        for member in &self.others {
+            let runtime = &member.active.player.runtime;
+            if !runtime.hp.dead {
+                let [px, py, _] = runtime.position();
+                positions[usize::from(member.seat)] = Some([px, py]);
+            }
+        }
+        if let Some(cmd) = c.gate_request(&room.gates, positions, [x, y], now) {
             self.commands.push((MOVE_MAP, cmd.body()));
         }
         Ok(())
@@ -1404,7 +1381,7 @@ impl DungeonScene {
             }
             MOVE_MAP if frame.kind == 1 => {
                 c.moving = false;
-                c.locked = true;
+                // 40FB70 只解除已提交标志，48FE51 仍限制再次提交的间隔。
             }
             _ => {}
         }

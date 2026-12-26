@@ -66,6 +66,35 @@ pub trait HitEnvironment {
     ) -> Result<()>;
 }
 
+/// 4FEDBC…4FEE44 的归属、友方例外和敌方开关。接收端重验许可时不重新判交。
+pub(crate) fn permits_target(
+    permissions: AttackPermissions,
+    attacker: u32,
+    target: u32,
+    environment: &mut impl HitEnvironment,
+) -> Result<bool> {
+    if !permissions.attack_myself {
+        // 原先取目标 +2B4，再取攻击方；不要缓存到跨附加效果调用的快照里。
+        let target_owner = environment.attack_owner(target)?;
+        if environment.attack_owner(attacker)? == target_owner {
+            return Ok(false);
+        }
+    }
+    if !permissions.attack_friend
+        && !environment.bypass_friend_filter(target)?
+        && !environment.is_enemy(attacker, target)?
+    {
+        let target_owner = environment.attack_owner(target)?;
+        if environment.attack_owner(attacker)? != target_owner {
+            return Ok(false);
+        }
+    }
+    if !permissions.attack_enemy && environment.is_enemy(attacker, target)? {
+        return Ok(false);
+    }
+    Ok(true)
+}
+
 /// 完整原资格顺序；查询、冷却时钟、几何输出与实际通知不是同一个开关。
 pub fn attempt_hit(
     permissions: AttackPermissions,
@@ -87,23 +116,7 @@ pub fn attempt_hit(
     if request.collision_mode != 2 && already_hit {
         return Ok(miss);
     }
-    if !permissions.attack_myself {
-        // 原先取目标 +2B4，再取攻击方；不要缓存到跨附加效果调用的快照里。
-        let target_owner = environment.attack_owner(request.target)?;
-        if environment.attack_owner(request.attacker)? == target_owner {
-            return Ok(miss);
-        }
-    }
-    if !permissions.attack_friend
-        && !environment.bypass_friend_filter(request.target)?
-        && !environment.is_enemy(request.attacker, request.target)?
-    {
-        let target_owner = environment.attack_owner(request.target)?;
-        if environment.attack_owner(request.attacker)? != target_owner {
-            return Ok(miss);
-        }
-    }
-    if !permissions.attack_enemy && environment.is_enemy(request.attacker, request.target)? {
+    if !permits_target(permissions, request.attacker, request.target, environment)? {
         return Ok(miss);
     }
     let Some(contact) = environment.intersect_hit(request.attacker, request.target)? else {

@@ -16,6 +16,37 @@ use dnf_pvf::passive_object::{PassiveObjectDocument, relative};
 use dnf_pvf::town::{Layer, MapAnimation, ObjectVisuals, resolve};
 use serde::Serialize;
 
+/// 4911EC 的 MAP 平铺与 61D8C0 的 CNGravityChangeBack 共用 ANI 时钟和绘制器。
+#[derive(Clone, Copy)]
+pub(crate) enum BackgroundRepeat {
+    Viewport(i32),
+    GravityChangeBack { step: i32, limit: i32, height: i32 },
+}
+
+impl BackgroundRepeat {
+    /// 610710 → 60F980 的完整编号表。相邻的固定障碍物不参与云层运动。
+    fn gravity_change_back(id: u32) -> bool {
+        matches!(id, 319..=323 | 326..=330 | 333..=337 | 702..=706 | 709..=713 | 716..=720)
+    }
+
+    /// 61D7C0 → 4A2510、BD2E80。先截断两个振幅端点，再对整数度数查单精度余弦。
+    pub(crate) fn height(self, elapsed: u64) -> Result<i32> {
+        let Self::GravityChangeBack { height, .. } = self else {
+            return Ok(0);
+        };
+        let lower = (f64::from(height) * f64::from(0.01f32)) as i32;
+        let upper = (f64::from(height) * f64::from(0.08f32)) as i32;
+        let phase = crate::animation::triangle_phase(elapsed, 20_000)?;
+        let amplitude = dnf_game::random::interpolate_range(
+            lower as f32, upper as f32, phase as i32, 20_000,
+        ) as i32;
+        let degrees = (elapsed % 5000) * 360 / 5000;
+        let cosine = (degrees as f64).to_radians().cos() as f32;
+        // 549C3B、54A037 清零前次和当前重力。61DA2D 的常态分支从原始 Z 加上第二槽。
+        Ok(height - ((1. - f64::from(cosine)) * f64::from(amplitude) * 0.5) as i32)
+    }
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct MapObject {
     pub id: u32,
@@ -56,6 +87,19 @@ pub(crate) struct ObjectVisibility {
     transparency: Transparency,
 }
 impl MapObject {
+    /// 61D93B…61D9BE 的附层从一个步距开始，原位置已有主体和各 ETC 的第零列。
+    pub(crate) fn background_repeat(&self, tile_count: usize) -> Option<BackgroundRepeat> {
+        if !BackgroundRepeat::gravity_change_back(self.id) {
+            return None;
+        }
+        let step = self.declaration.int_data[0];
+        Some(BackgroundRepeat::GravityChangeBack {
+            step,
+            limit: tile_count as i32 * crate::town::TILE_WIDTH + 2 * step,
+            height: self.declaration.int_data[1],
+        })
+    }
+
     /// 62F2F0 严格超过 OBJ 首项才重置计时。62F110 在控制权检查前播放场景声音。
     pub(crate) fn siroco_scream(&mut self, now: i32, cleared: bool) -> bool {
         let Some(&interval) = self.declaration.int_data.first() else { return false };
@@ -195,6 +239,20 @@ impl MapObject {
                     layer,
                     position,
                 });
+            }
+            // 61D850 依次装入第 1 至 N 层，4A8C30 对相同层号保留列的插入顺序。
+            if BackgroundRepeat::gravity_change_back(id) {
+                ensure!(
+                    matches!(doc.int_data.as_slice(), [step, _, ..] if *step > 0),
+                    "invalid CNGravityChangeBack parameters"
+                );
+                for motion in &doc.motions {
+                    animations.push(MapAnimation {
+                        path: relative(&path, motion)?,
+                        layer,
+                        position,
+                    });
+                }
             }
         } else if dnf_game::passive_object::breakable::breakable(id).is_none() {
             ensure!(
@@ -405,7 +463,7 @@ impl MapScene {
                         e.insert(std::sync::Arc::new(ObjectDefinition::load(pvf, o.id)?))
                     }
                 };
-                traps.field_movement |= matches!(o.id, 269 | 1020 | 1008..=1013 | 1056);
+                traps.field_movement |= dnf_game::passive_object::breakable::movement_field(o.id);
                 traps.has_eggs |= dnf_game::passive_object::breakable::breakable(o.id)
                     == Some(dnf_game::passive_object::breakable::Breakable::StarfishEgg);
                 let row = o.map_row.context("missing MAP object ordinal")?;

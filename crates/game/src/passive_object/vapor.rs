@@ -182,6 +182,8 @@ impl PassiveObject {
         attack: &AttackInfo,
     ) -> crate::combat::defense_response::DefenseResponse {
         let accepted = match self.definition.class {
+            // DA4064 +32C → 627570 仅火属性通过地面藤蔓的防御判定。
+            _ if self.definition.index == 1023 => attack.elemental_properties.contains(&0),
             factory::Class::CNBubbleBullet(_) => attack.attack_type == 1,
             factory::Class::CNSteamChaser(_) => attack
                 .elemental_properties
@@ -197,6 +199,8 @@ impl PassiveObject {
 
     /// 原生构造明确写过 +37C/+380 的实例参与普通被动对象受击，不借用地图或召唤者编号。
     pub(crate) fn native_damageable(&self) -> bool {
+        if self.plant_device() {return true;}
+        if self.nen_guard_durability().is_some() { return true; }
         if self.definition.index==267 {return self.cage_target().is_some();}
         if self.is_skeleton_head() {return true;}
         if self.stick_attack_object() {return self.max_durability().is_some_and(|hp|hp>0);}
@@ -205,11 +209,19 @@ impl PassiveObject {
             .is_some_and(|hp| hp > 0)
     }
 
+    /// 824410、824350 的定点地火、爆炸和植物后继持有自己的 15h 身份。
+    pub(crate) fn monster_field_attack(&self) -> bool {
+        self.monster_plant_attack() || (matches!(self.master, Some(Key::Monster(_)))
+            && self.peer_id.is_some()
+            && matches!(self.definition.class, factory::Class::DangerousGas { .. }
+                | factory::Class::FireExplosion(_) | factory::Class::EarthFire(_)))
+    }
+
     /// 原生 +268 回调和手动接触共用能力门；不依赖副本号或某次是否恰好有动画攻击框。
     pub(crate) fn has_native_contact(&self) -> bool {
-        // 824410、824350 的怪物定点物件通过 15h 取得独立身份，由同一控制席提交 13h。
-        self.jol.is_some() || (matches!(self.master,Some(Key::Monster(_))) && self.peer_id.is_some()
-            && matches!(self.definition.class, factory::Class::IceWaveUp | factory::Class::DangerousGas { .. } | factory::Class::FireExplosion(_)))
+        self.jol.is_some() || self.monster_field_attack()
+            || (matches!(self.master, Some(Key::Monster(_))) && self.peer_id.is_some()
+                && matches!(self.definition.class, factory::Class::IceWaveUp))
             || matches!(self.definition.class,factory::Class::CNCosmoFiendFireBall(_)) || self.bubble.is_some()
             || self.steam.is_some()
             || self.overgrowth.is_some()

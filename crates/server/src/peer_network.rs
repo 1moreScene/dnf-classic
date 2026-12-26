@@ -1,12 +1,12 @@
 //! 参考 PeerRelayServer/NatProbeServer 的原生传输服务；账号授权跟随频道连接寿命。
-use anyhow::Result;
+use anyhow::{Context, Result};
 use dnf_protocol::peer_network::{RELAY_CAPACITY, RelayPacket};
 use dnf_protocol::tls::Ticket;
 use rustls::{ServerConfig, ServerConnection, StreamOwned};
 use std::{
     collections::{BTreeMap, VecDeque},
     io::{Read, Write},
-    net::{IpAddr, SocketAddr, TcpListener, TcpStream, UdpSocket},
+    net::{IpAddr, TcpListener, TcpStream, UdpSocket},
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
@@ -16,8 +16,8 @@ use std::{
 
 type Grants = Arc<Mutex<BTreeMap<Ticket, u32>>>;
 pub struct PeerServices {
-    pub relay: SocketAddr,
-    pub nat: [SocketAddr; 2],
+    relay: u16,
+    nat: [u16; 2],
     grants: Grants,
     stopped: Arc<AtomicBool>,
 }
@@ -40,17 +40,30 @@ impl Drop for PeerServices {
     }
 }
 impl PeerServices {
-    /// 监听实际频道网卡的独立空闲端口，由原 CHANNELINFO/LOGIN_OK 下发端点。
-    pub fn start(host: IpAddr, tls: Arc<ServerConfig>) -> Result<Self> {
-        let listener = TcpListener::bind((host, 0))?;
+    /// 只绑定本机网卡。指定映射时对外公布映射后的端口，未配置时沿用系统分配。
+    pub fn start(
+        host: IpAddr,
+        ports: Option<&crate::network::Channel>,
+        tls: Arc<ServerConfig>,
+    ) -> Result<Self> {
+        let (relay, nat) = ports.map_or((0, [0, 0]), |row| (row.relay, row.nat));
+        let listener = TcpListener::bind((host, relay))
+            .with_context(|| format!("无法监听中继 TCP {host}:{relay}"))?;
         listener.set_nonblocking(true)?;
-        let sockets = [UdpSocket::bind((host, 0))?, UdpSocket::bind((host, 0))?];
+        let bind = |port| UdpSocket::bind((host, port))
+            .with_context(|| format!("无法监听探测 UDP {host}:{port}"));
+        let sockets = [bind(nat[0])?, bind(nat[1])?];
         for socket in &sockets {
             socket.set_nonblocking(true)?;
         }
+        let (relay, nat) = match ports {
+            Some(row) => row.published(),
+            None => (listener.local_addr()?.port(),
+                [sockets[0].local_addr()?.port(), sockets[1].local_addr()?.port()]),
+        };
         let result = Self {
-            relay: listener.local_addr()?,
-            nat: [sockets[0].local_addr()?, sockets[1].local_addr()?],
+            relay,
+            nat,
             grants: Arc::default(),
             stopped: Arc::default(),
         };
@@ -91,8 +104,8 @@ impl PeerServices {
         );
         body.extend(1u32.to_le_bytes());
         dnf_protocol::put_string(&mut body, host.to_string().as_bytes());
-        for address in self.nat {
-            body.extend(u32::from(address.port()).to_le_bytes());
+        for port in self.nat {
+            body.extend(u32::from(port).to_le_bytes());
         }
         body
     }
@@ -101,7 +114,7 @@ impl PeerServices {
         let mut body = vec![1, 0, 4, kind, 1, 0];
         body.extend(account.to_le_bytes());
         dnf_protocol::put_string(&mut body, host.to_string().as_bytes());
-        body.extend(u32::from(self.relay.port()).to_le_bytes());
+        body.extend(u32::from(self.relay).to_le_bytes());
         body.extend(0u32.to_le_bytes());
         body.extend([0; 8]);
         body

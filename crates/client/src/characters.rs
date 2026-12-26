@@ -252,7 +252,7 @@ pub struct CharacterFlow {
     delete_confirmation: String,
     dirty: bool,
     error: Option<i32>,
-    connection: Option<String>,
+    connection: Option<(dnf_protocol::tls::ChannelTarget, dnf_protocol::tls::PvfCheck)>,
     account: String,
     names: dnf_pvf::names::NameRules,
     town: Option<crate::town::TownScene>,
@@ -300,7 +300,7 @@ impl Network {
     }
     /// 在后台线程保持单一认证会话，超时与失败送回主线程，窗口线程不执行网络读写。
     fn start(
-        address: String,
+        (address, pvf): (dnf_protocol::tls::ChannelTarget, dnf_protocol::tls::PvfCheck),
         account: String,
         password: String,
         register: bool,
@@ -312,14 +312,14 @@ impl Network {
         let (sender, responses) = mpsc::channel();
         let worker = std::thread::spawn(move || {
             if register {
-                let response = match Client::register(&address, &account, &password) {
+                let response = match Client::register(&address, &account, &password, &pvf) {
                     Ok(()) => Response::RegistrationProcessed,
                     Err(error) => account::failure(error),
                 };
                 let _ = sender.send(response);
                 return;
             }
-            let connected = Client::connect(&address, &account, &password);
+            let connected = Client::connect(&address, &account, &password, &pvf);
             drop(password);
             let mut client = match connected {
                 Ok((mut client, roster)) => {
@@ -929,7 +929,7 @@ impl CharacterFlow {
     }
 
     /// 从本机原始中文词条和当前 PVF 创建页面，离线只用于确定性页面验证。
-    pub fn new(assets: &mut Assets, font: &mut Font, connection: Option<String>) -> Result<Self> {
+    pub fn new(assets: &mut Assets, font: &mut Font, connection: Option<dnf_protocol::tls::ChannelTarget>) -> Result<Self> {
         crate::cursor::CNRDCursor::mount(assets)?;
         assets.mount("character-resources.json")?;
         assets.mount("appearance-resources.json")?;
@@ -1001,7 +1001,9 @@ impl CharacterFlow {
             delete_confirmation: deletion::confirmation(assets)?.to_owned(),
             dirty: true,
             error: None,
-            connection,
+            connection: connection.map(|address| {
+                (address, dnf_protocol::tls::PvfCheck::new(assets.pvf.raw_bytes()))
+            }),
             names,
             town: None,
             party: Default::default(),
@@ -5296,7 +5298,7 @@ pub fn run_cli(args: &[String]) -> Result<()> {
         path::{Path, PathBuf},
     };
     let mut root = PathBuf::from("dnf-client");
-    let mut server = dnf_protocol::DEFAULT_SERVER.to_owned();
+    let mut server = None;
     #[cfg(debug_assertions)]
     let mut pvp_delay = None;
     let mut account = String::new();
@@ -5325,7 +5327,7 @@ pub fn run_cli(args: &[String]) -> Result<()> {
                 let value = args.get(at + 1).context("missing character option value")?;
                 match args[at].as_str() {
                     "--assets" => root = value.into(),
-                    "--server" => server = value.clone(),
+                    "--server" => server = Some(value.clone()),
                     "--account" => account = value.clone(),
                     "--password-env" => password_env = value.clone(),
                     "--character-page" => {
@@ -5366,12 +5368,14 @@ pub fn run_cli(args: &[String]) -> Result<()> {
     let mut assets = Assets::open(&root)?;
     let mut font = Font::new(assets.font()?)?;
     let mut canvas = Canvas::new(640, 480)?;
-    let mut flow =
-        CharacterFlow::new(&mut assets, &mut font, (!offline).then_some(server.clone()))?;
+    let target = (!offline)
+        .then(|| dnf_protocol::tls::ChannelTarget::load(&root, server))
+        .transpose()?;
+    let mut flow = CharacterFlow::new(&mut assets, &mut font, target)?;
     if !offline && !account.is_empty() {
         if let Ok(password) = std::env::var(password_env) {
             flow.network = Some(Network::start(
-                server,
+                flow.connection.clone().context("server address missing")?,
                 account.clone(),
                 password,
                 false,

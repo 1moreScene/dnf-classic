@@ -31,7 +31,8 @@ pub(super) unsafe fn add_packed(output: &mut [u32], input: &[u32], mirror: bool)
 #[target_feature(enable = "avx2")]
 unsafe fn divide_255(value: __m256i) -> __m256i {
     let rounded = _mm256_add_epi16(value, _mm256_set1_epi16(128));
-    _mm256_srli_epi16::<8>(_mm256_add_epi16(rounded, _mm256_srli_epi16::<8>(rounded)))
+    // 取 (rounded * 257) 的高 16 位等价于 (rounded + (rounded >> 8)) >> 8。
+    _mm256_mulhi_epu16(rounded, _mm256_set1_epi16(257))
 }
 
 /// 调用方已核验 AVX2；每个读写块均为八像素的完整 32 字节。
@@ -41,25 +42,25 @@ pub(super) unsafe fn compose<const ADD: bool>(
     input: &[[u8; 4]],
     opacity: u8,
 ) -> usize {
-    let mut processed = 0;
-    // SAFETY: 所有访问限制在 chunks_exact 的 32 字节内，loadu/storeu 不要求对齐；借用不重叠。
+    let len = output.len().min(input.len());
+    if len < 8 {
+        return 0;
+    }
+    // SAFETY: 每次从 0..=len-8 读取和写回完整八个像素。读写不要求对齐，源与目标不重叠。
     unsafe {
         let zero = _mm256_setzero_si256();
         let scale = _mm256_set1_epi16(i16::from(opacity));
-        let red = _mm256_set1_epi32(255);
-        let green_alpha = _mm256_set1_epi32(0xff00ff00u32 as i32);
+        let swap = _mm256_setr_epi8(
+            2, 1, 0, 3, 6, 5, 4, 7, 10, 9, 8, 11, 14, 13, 12, 15,
+            2, 1, 0, 3, 6, 5, 4, 7, 10, 9, 8, 11, 14, 13, 12, 15,
+        );
         let rgb_mask = _mm256_set1_epi32(0xffffff);
         let full_alpha = _mm256_set1_epi16(255);
-        for (dst, src) in output.chunks_exact_mut(8).zip(input.chunks_exact(8)) {
-            let rgba = _mm256_loadu_si256(src.as_ptr().cast());
-            let bgra = _mm256_or_si256(
-                _mm256_and_si256(rgba, green_alpha),
-                _mm256_or_si256(
-                    _mm256_slli_epi32::<16>(_mm256_and_si256(rgba, red)),
-                    _mm256_and_si256(_mm256_srli_epi32::<16>(rgba), red),
-                ),
-            );
-            let old = _mm256_loadu_si256(dst.as_ptr().cast());
+        let dst = output.as_mut_ptr();
+        let block = |i: usize| {
+            let rgba = _mm256_loadu_si256(input.as_ptr().add(i).cast());
+            let bgra = _mm256_shuffle_epi8(rgba, swap);
+            let old = _mm256_loadu_si256(dst.add(i).cast());
             let mix = |colors, target| {
                 let alpha = _mm256_shufflehi_epi16::<0xff>(_mm256_shufflelo_epi16::<0xff>(colors));
                 let alpha = if opacity == 255 {
@@ -88,14 +89,17 @@ pub(super) unsafe fn compose<const ADD: bool>(
                 ),
             );
             let rgb = _mm256_and_si256(color, rgb_mask);
-            _mm256_storeu_si256(
-                dst.as_mut_ptr().cast(),
-                if ADD { _mm256_adds_epu8(old, rgb) } else { rgb },
-            );
-            processed += 8;
+            if ADD { _mm256_adds_epu8(old, rgb) } else { rgb }
+        };
+        // 末尾不足八像素时重用最后一整块。必须先读原背景再覆盖，重叠部分不能叠加两次。
+        let last = len - 8;
+        let tail = block(last);
+        for i in (0..last).step_by(8) {
+            _mm256_storeu_si256(dst.add(i).cast(), block(i));
         }
+        _mm256_storeu_si256(dst.add(last).cast(), tail);
     }
-    processed
+    len
 }
 
 /// 纯色矩形将源颜色预乘一次，每批只需读取并衰减目标颜色。

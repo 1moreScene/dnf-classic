@@ -192,6 +192,7 @@ fn vilmark_generator() -> Result<()> {
                 let x = m.position()[0];
                 let now = m.created + 50;
                 assert_eq!(m.native_ai_mode.mode, 13);
+                assert_eq!(m.movement_rate(), 582);
                 let walk = m.native_mode_walk(map, Some([500, 180, 0]), now, || roll)?;
                 m.move_to(map, walk, 50, now)?;
                 if retreat {
@@ -226,6 +227,7 @@ fn vilmark_generator() -> Result<()> {
                 assert_eq!(m.native_ai_mode.mode, 20);
                 m.advance_native_notifications(now + 1000)?;
                 assert_eq!(m.native_ai_mode.mode, 7);
+                assert_eq!((m.movement_rate(), m.attack_rate()), (1500, 500));
                 for (age, alpha) in [(0, 100), (350, 160), (700, 220), (701, 220)] {
                     m.last = Some(now + 1000 + age);
                     assert_eq!(m.frenzy_color(), Some([255, 0, 0, alpha]));
@@ -384,6 +386,215 @@ fn vilmark_captain() -> Result<()> {
         }
     }
     assert!(m.position()[0] > 550, "{:?} {:?}", m.position(), m.state);
+    Ok(())
+}
+
+/// 使用实际 13 回调和 14 正文，核对 +32C 防御响应与主体霸体、抓取开关相互独立。
+#[test]
+fn vilmark_ivan_defense() -> Result<()> {
+    let (pvf, room, mut host, party) = map_fixture(5202, 52)?;
+    let mut peer = Battle::load(&pvf, &MapCatalog::load(&pvf)?, &room, false, 0)?;
+    host.install_control(11, Some(party), 0);
+    peer.install_control(22, Some(party), 0);
+    let m = &mut host.monsters[0];
+    let [x, y, _] = m.position();
+    let mut player = actor(&pvf, 11, [x - 20, y, 0])?;
+    let mut remote = actor(&pvf, 11, [x - 20, y, 0])?;
+    remote.runtime.controlling = false;
+    m.advance_body(0)?;
+    peer.monsters[0].advance_body(0)?;
+    for (now, reaction, ignore, expected) in
+        [(0, 1, 0, 0), (20, 2, 0, 0), (21, 1, 1, 3), (22, 2, 1, 4)]
+    {
+        let before = m.hp;
+        let packet = hit::contact_packet(
+            &mut player,
+            [0x111, 11],
+            m.identity(),
+            CollisionBox::from_bounds([x, y, 0, 10, 10, 10]),
+            false,
+        );
+        for (target, actor, rules, effects, control) in [
+            (&mut *m, &mut player, &host.rules, &mut host.effects, true),
+            (
+                &mut peer.monsters[0],
+                &mut remote,
+                &peer.rules,
+                &mut peer.effects,
+                false,
+            ),
+        ] {
+            actor.runtime.resources.now_ms = now;
+            actor
+                .runtime
+                .resources
+                .motions
+                .hit_history
+                .reset_for_attack();
+            actor.runtime.resources.motions.attack = AttackInfo {
+                absolute_damage: 10,
+                damage_reaction: reaction,
+                lift_up: 400,
+                ignore_super_armor: ignore,
+                hit_integer: if now == 0 { 20 } else { 0 },
+                ..Default::default()
+            };
+            assert!(target.receive_attack(actor, &packet, control, rules, effects, None)?);
+            if now == 0 {
+                assert_eq!(target.object_elapsed(10, 10)?, (0, true));
+                assert_eq!(target.object_elapsed(20, 10)?, (0, false));
+                assert!(!target.animation.is_paused());
+            }
+        }
+        assert_eq!(m.state_packet().state, expected);
+        if ignore == 0 {
+            assert!(m.eligible_for_grab());
+        }
+        m.update_armor(now);
+        assert!(m.armor.is_none());
+        assert!(!m.damage_protected());
+        assert_eq!(peer.monsters[0].hp, before);
+        assert!(peer.monsters[0].take_damage_reports().is_empty());
+        let reports = m.take_damage_reports();
+        assert_eq!(reports.len(), 1);
+        let report = HpDamagePacket::decode_body(&reports[0].message().body)?;
+        assert_eq!(report.response, 1);
+        assert!(report.damage > 0 && report.applied == before - m.hp);
+        assert!(peer.receive_damage(11, report, &room.collision)?);
+        assert_eq!(peer.monsters[0].hp, m.hp);
+    }
+    assert!(!host.effects.is_empty());
+    m.apply_damage(m.hp, Some(11), &AttackInfo::default(), facing(true), 0, 23)?;
+    assert_eq!((m.hp, m.state), (0, State::Down));
+    Ok(())
+}
+
+/// 5202 受击进入预警，跨过一秒后必须在远处起跑，04 给观察者实速，靠近才自爆。
+#[test]
+fn vilmark_ivan_pursuit() -> Result<()> {
+    let (pvf, room, mut host, party) = map_fixture(5202, 52)?;
+    let mut peer = Battle::load(&pvf, &MapCatalog::load(&pvf)?, &room, false, 0)?;
+    host.install_control(11, Some(party), 0);
+    peer.install_control(22, Some(party), 0);
+    let m = &mut host.monsters[0];
+    let [x, y, _] = m.position();
+    let mut player = actor(&pvf, 11, [x - 190, y, 0])?;
+    let mut remote = actor(&pvf, 11, [x - 190, y, 0])?;
+    remote.runtime.controlling = false;
+    let packet = hit::contact_packet(
+        &mut player,
+        [0x111, 11],
+        m.identity(),
+        CollisionBox::from_bounds([x, y, 0, 10, 10, 10]),
+        false,
+    );
+    for (battle, actor, controller) in [
+        (&mut host, &mut player, true),
+        (&mut peer, &mut remote, false),
+    ] {
+        let m = &mut battle.monsters[0];
+        m.advance_body(0)?;
+        m.hp = m.max_hp() / 2;
+        actor.runtime.resources.motions.attack = AttackInfo {
+            absolute_damage: 10,
+            damage_reaction: 2,
+            lift_up: 400,
+            ..Default::default()
+        };
+        assert!(m.receive_attack(
+            actor,
+            &packet,
+            controller,
+            &battle.rules,
+            &mut battle.effects,
+            None
+        )?);
+        assert_eq!(m.state_packet().state, 0);
+        assert_eq!(m.native_ai_mode.mode, 20);
+        assert_eq!(m.movement_rate(), 800);
+    }
+    let mut chased = false;
+    for now in (0..=6000).step_by(20) {
+        peer.monsters[0].advance_native_notifications(now)?;
+        host.update(&mut player, &room.collision, now, &[])?;
+        let mut out = Vec::new();
+        host.collect_peer([0x111, 11], [0; 2], now, &mut out)?;
+        for msg in transfer(0, out)? {
+            if matches!(msg.opcode, MOTION | SET_STATE | SET_HP) {
+                let p = ObjectMessage::decode(&msg, [0; 2], [0x111, 11], |id| peer.motion(id))?
+                    .unwrap();
+                assert!(peer.receive_object(11, p, &room.collision)?);
+            }
+        }
+        let m = &host.monsters[0];
+        if now < 1000 {
+            assert_eq!(m.native_ai_mode.mode, 20);
+            assert_eq!(m.position(), [x, y, 0]);
+            assert_eq!(m.walking_velocity, [0.; 2]);
+        } else if m.state == State::Moving && !chased {
+            assert_eq!(m.native_ai_mode.mode, 7);
+            assert_eq!(m.movement_rate(), 2240);
+            assert_eq!(m.attack_rate(), 600);
+            assert_eq!(m.animation.speed_percent, 224.);
+            let horizontal = crate::character::movement::walking_parameters([1.; 2])?[0];
+            let chase = horizontal.resolve(MovementDirection::Left, false, 2240);
+            assert_eq!(m.walking_velocity, [chase.velocity, 0.]);
+            assert_eq!(peer.monsters[0].walking_velocity, m.walking_velocity);
+            assert_eq!(
+                peer.monsters[0].animation.speed_percent,
+                m.animation.speed_percent
+            );
+            chased = true;
+        }
+        if m.act_destroyed {
+            break;
+        }
+    }
+    let m = &host.monsters[0];
+    assert!(
+        chased && m.act_destroyed && m.position()[0] < x,
+        "chased={chased} retired={} mode={} state={:?} pos={:?} target={:?} awake={} speed={}",
+        m.act_destroyed,
+        m.native_ai_mode.mode,
+        m.state,
+        m.position(),
+        m.control.target,
+        m.awake,
+        m.movement_rate()
+    );
+    assert_eq!(m.objects.instances.len(), 1);
+    Ok(())
+}
+
+/// 对照 5BB320 和 4C94B0。移动中切换模式不重启动画，重复进入不叠加，退出保留其他来源的倍率。
+#[test]
+fn vilmark_ivan_mode_speed() -> Result<()> {
+    let (_, _, mut battle, _) = map_fixture(5202, 52)?;
+    let m = &mut battle.monsters[0];
+    m.switch(State::Moving, 0)?;
+    for (now, mode, expected) in [
+        (0, 13, 776),
+        (20, 4, 880),
+        (40, 5, 1080),
+        (60, 6, 1200),
+        (80, 20, 800),
+        (100, 7, 2240),
+        (120, 7, 2240),
+        (140, 4, 880),
+    ] {
+        m.change_native_ai_mode(mode, now)?;
+        m.advance_body(now)?;
+        assert_eq!((m.movement_rate(), m.attack_rate()), (expected, 600));
+        assert_eq!(
+            m.animation.speed_percent,
+            crate::character::movement_control::animation_speed_percent(expected)
+        );
+    }
+    m.native_multipliers.insert(11, 1.25);
+    m.change_native_ai_mode(7, 160)?;
+    assert_eq!(m.movement_rate(), 2440);
+    m.change_native_ai_mode(20, 180)?;
+    assert_eq!(m.movement_rate(), 1000);
     Ok(())
 }
 

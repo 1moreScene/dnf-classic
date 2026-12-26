@@ -18,6 +18,12 @@
 
 服务端默认连接 MySQL 8。首次建库、旧 SQLite 存档迁移、开发机专用实例和公网部署配置见[MySQL 角色库](docs/resources/mysql.md)。本机已建库时直接用原启动项，后续进度只写入 MySQL。性能基线与 50 人复测见[服务端性能](docs/resources/server-performance.md)。
 
+注册和登录前强制校验两端实际加载的完整 `Script.pvf`。更新后须同时重启新版客户端和服务端。公网部署前先核对[频道校验、对外地址和端口](docs/resources/public-server.md)，仅转发频道入口不足以支持完整联机。
+
+[Ubuntu 一键部署](deploy/ubuntu/README.md)用 `sudo /usr/bin/python3 -I dnf-server-linux-x86_64.pyz` 输入公网 IPv4 和端口，自动安装 MySQL、签发 TLS 证书并启动服务。手动部署使用 `--network` 配置固定监听和端口映射。systemd 服务写入 `/var/log/dnf-classic/server.log`，工作区开发服写入 `runtime/logs/server.log`，可用环境变量 `DNF_SERVER_LOG_DIR` 指定独立目录。
+
+服主将安装器生成的 `/opt/dnf-classic/client/connection.json` 放到新版客户端的 `dnf-client/native/` 后打包。玩家直接启动 `dnf-client.exe`，无需安装证书。
+
 需要 Rust/Cargo 与 Python 3.11 或更新版本。本次使用 Rust 1.97.1、Cargo 1.97.1、Python 3.13.17 验证，Rust 最低支持版本未单独验证。用 `python tools/configure_sources.py --client 本机Citris-60目录` 登记原客户端安装位置。当前使用的参考服务端文件已按原版本清单逐字节保存在 `references/Citris60-Server`，默认无需另装服务端；完整服务端调研仍须取得完整来源。也可通过 `--server` 指定另一份参考目录。运行时与验证工具只读来源，NPK 素材维护通过仓库内独立 skill 执行并单独记录版本，不将整个来源 NPK 复制进项目。
 
 ```text

@@ -146,6 +146,8 @@ impl Monster {
         self.change_condition(callbacks::leave(mob, old[0], old[1]));
         self.change_condition(callbacks::enter(mob, new[0], new[1]));
         self.lord_condition(old,new);
+        if self.hunter.is_some() {self.hunter_condition(old,new);}
+        self.zealot_condition(new);
         self.condition = Some(value);
         true
     }

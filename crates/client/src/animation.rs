@@ -31,6 +31,21 @@ pub struct Frame {
     pub loop_target: Option<usize>,
 }
 impl Frame {
+    /// 动画与地图粒子共用颜色、锚点缩放和混合方式，对象透明度在插值之后调制一次。
+    pub(crate) fn sprite_style(&self, alpha: u8, alpha_ref: u8) -> crate::canvas::SpriteStyle {
+        let mut rgba = self.rgba;
+        rgba[3] = ((u32::from(rgba[3]) * u32::from(alpha) + 127) / 255) as u8;
+        crate::canvas::SpriteStyle {
+            rgba,
+            scale: self.scale,
+            rotation: self.rotation,
+            flip: self.flip,
+            effect: self.effect,
+            effect_rgb: self.effect_rgb,
+            alpha_ref,
+        }
+    }
+
     /// AD61F0 使用当前主体帧的 ANI 位移、IMG 裁剪边与帧缩放，不合并装备或附加层。
     pub(crate) fn bounds(
         &self,
@@ -340,6 +355,22 @@ impl Player {
         frame
     }
 
+    /// 逐控件绘制只借当前 IMG。音效由入帧处消费，变换时不复制这两个字符串。
+    /// 朝向镜像绕 ANI 锚点反射，保留帧自身的 IMG 翻转。
+    pub(crate) fn drawing_frame(&self, mirrored: bool) -> (Frame, Option<&(String, i32)>) {
+        let raw = &self.clip.frames[self.state.frame];
+        let mut frame = self.transformed(Frame { image: None, sound: None, ..*raw });
+        frame.scale = frame.scale.map(|v| v * self.visual_scale);
+        if mirrored {
+            frame.scale[0] = -frame.scale[0];
+            frame.rotation = -frame.rotation;
+            if let Some(clip) = &mut frame.clip {
+                clip[0] = clip[0].wrapping_neg().wrapping_sub(clip[2]);
+            }
+        }
+        (frame, self.image_override.as_ref().or(raw.image.as_ref()))
+    }
+
     /// 无运行时变换时复用原帧，避免八向轮廓和单色重绘逐层复制图片路径。
     pub(crate) fn silhouette_frame(&self, delta: f32) -> std::borrow::Cow<'_, Frame> {
         let raw = &self.clip.frames[self.state.frame];
@@ -357,6 +388,14 @@ impl Player {
     /// 对启用插值的帧计算当前位置、缩放、旋转和 RGBA，其他状态保持当前帧。
     pub fn visual(&self) -> Frame {
         let mut current = self.clip.frames[self.state.frame].clone();
+        if let Some(image) = &self.image_override {
+            current.image = Some(image.clone());
+        }
+        self.transformed(current)
+    }
+
+    /// 普通动画、单色层和借用 IMG 的动态特效共用同一插值顺序。
+    fn transformed(&self, mut current: Frame) -> Frame {
         current.position=std::array::from_fn(|i|current.position[i]+self.image_position_offset[i]);
         current.rotation += self.rotation;
         if let Some(flip) = self.flip_type {
@@ -364,9 +403,6 @@ impl Player {
         }
         if let Some(rate) = self.image_rate {
             current.scale = rate;
-        }
-        if let Some(image) = &self.image_override {
-            current.image = Some(image.clone());
         }
         if !current.interpolate || current.delay == 0 {
             return current;

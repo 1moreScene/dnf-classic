@@ -218,7 +218,7 @@ mod tests {
             let ys = actors.iter().map(|m| m.position()[1]).collect::<Vec<_>>();
             world.camera[0] = 150;
             let mut scene = world.scene_with_objects(&mut assets, &ys, |scene, assets, i| {
-                combat.draw(scene, assets, &world, &mut font, i, 0)
+                combat.draw(scene, assets, &world, &mut font, i, 0, &[])
             })?;
             let mut canvas = crate::canvas::Canvas::new(640, 480)?;
             scene.render(&mut assets, &mut font, &mut canvas)?;

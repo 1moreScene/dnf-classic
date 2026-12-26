@@ -446,6 +446,8 @@ pub(super) struct Frame {
     #[cfg(test)]
     disable_additive: bool,
     samples: HashMap<SampleKey, Arc<super::HitRaster>>,
+    // 本帧未使用、同源粒子仍在旋转的取样。与本帧取样共用一份预算。
+    older_samples: HashMap<SampleKey, Arc<super::HitRaster>>,
     backdrop: Backdrop,
     screen: Rect,
     columns: usize,
@@ -493,6 +495,7 @@ impl Frame {
             #[cfg(test)]
             disable_additive: false,
             samples: HashMap::new(),
+            older_samples: HashMap::new(),
             backdrop: Backdrop::default(),
             screen: [0, 0, width as i32, height as i32],
             columns,
@@ -611,7 +614,7 @@ impl Frame {
             return;
         }
         if matches!(op, Operation::Hit(..))
-            || matches!(op, Operation::Sprite { style, .. } if style.effect == 2)
+            || matches!(op, Operation::Sprite { style, .. } if style.effect == 2 || style.rgba[3] != 255)
         {
             for y in rows {
                 let row = y * self.columns;
@@ -640,11 +643,11 @@ impl Frame {
         }
     }
 
-    /// 按局部坐标复用本帧及前一帧的取样，不合并有前后顺序的半透明图层。
+    /// 按局部坐标复用同源精灵的取样，不合并有前后顺序的半透明图层。
     fn repeated_sprites(&mut self, start: usize) -> Vec<Option<Arc<super::HitRaster>>> {
         use rayon::prelude::*;
         let mut previous = std::mem::take(&mut self.samples);
-        let mut groups = HashMap::new();
+        let mut groups = HashMap::with_capacity(previous.len().min(self.current.len() - start));
         let screen = self.screen[2] as usize * self.screen[3] as usize;
         let mut work = 0usize;
         for (i, cmd) in self.current.iter().enumerate().skip(start) {
@@ -701,7 +704,7 @@ impl Frame {
         // 旋转图像需要逐点逆变换，即使总面积不到半屏，重复投影也值得共用取样。
         let large = work >= screen / 2;
         // 每个落点先减去自身坐标，再合并同源图的局部可见范围。对称展开的单图也可分轴并行取样。
-        let mut jobs = Vec::new();
+        let mut jobs = Vec::with_capacity(groups.len());
         for (key, (ids, area)) in groups {
             let Operation::Sprite { sprite, style, .. } = &self.current[ids[0]].operation else {
                 continue;
@@ -712,7 +715,7 @@ impl Frame {
             }
             // 投影常被多个变化区分割。按不相交区域的总面积判断是否值得一次性取样。
             let single = ids.len() == 1 && style.flip == 0;
-            if single && !previous.contains_key(&key) {
+            if single && !previous.contains_key(&key) && !self.older_samples.contains_key(&key) {
                 if style.rotation == 0. {
                     continue;
                 }
@@ -723,7 +726,13 @@ impl Frame {
                         sprite: source, offset, style: old_style, outline: false, ..
                     } if same_sprite(sprite, source) && *offset == key.offset && old_style == style)
                 });
-                if !moved {
+                // 连续发射的同图粒子各自插值，下一帧通常由后一个粒子走到这个角度。
+                // 邻接只决定是否值得取样。跨位置复用仍需完整 SampleKey 和裁剪范围匹配。
+                let rotating = |index| matches!(self.current.get(index),
+                    Some(Command { operation: Operation::Sprite {
+                        sprite: other, style: adjacent, outline: false, ..
+                    }, .. }) if adjacent.rotation != 0. && same_sprite(sprite, other));
+                if !moved && !(ids[0] > 0 && rotating(ids[0] - 1)) && !rotating(ids[0] + 1) {
                     continue;
                 }
                 let dirty: usize = self
@@ -769,11 +778,9 @@ impl Frame {
                 let window = [x, y, w, h];
                 let cached = previous
                     .remove(&key)
+                    .or_else(|| self.older_samples.remove(&key))
                     .filter(|image| contains(image.bounds([0, 0], false), window));
-                let cost = cached.as_ref().map_or(size, |image| {
-                    let [_, _, w, h] = image.bounds([0, 0], false);
-                    w as usize * h as usize
-                });
+                let cost = cached.as_ref().map_or(size, |image| image.sample_cost());
                 let style = SpriteStyle {
                     rgba: key.rgba,
                     effect: key.effect,
@@ -792,24 +799,70 @@ impl Frame {
                 });
             }
         }
-        drop(previous);
-        // 以节省的取样数为序。每帧保留至多八个画布的面积，未再使用的图像不跨帧保留。
-        jobs.sort_unstable_by_key(|j| (std::cmp::Reverse(j.saved), j.ids[0]));
+        // 新图按完整矩形预留，缓存按实际存储量计入原有八屏预算。本帧使用的图像优先。
         let mut budget = screen * 8;
-        jobs.retain(|j| {
-            if j.cost > budget {
-                return false;
-            }
-            budget -= j.cost;
-            true
-        });
+        let total = jobs.iter().map(|job| job.cost).sum::<usize>();
+        if total <= budget {
+            budget -= total;
+        } else {
+            jobs.sort_unstable_by_key(|j| (std::cmp::Reverse(j.saved), j.ids[0]));
+            jobs.retain(|j| {
+                if j.cost > budget {
+                    return false;
+                }
+                budget -= j.cost;
+                true
+            });
+        }
         if jobs.is_empty() {
+            self.older_samples.clear();
             return Vec::new();
         }
+        // 帧间隔不等时，相同的旋转角、大小与透明度可能隔几帧再次出现。
+        // 同一源图须在本帧有不同角度，单一投影或描边不留历史。当前命令持有源图，
+        // 防止释放后的地址复用。额外索引数也受本帧指令数限制，避免极小图累积。
+        if budget != 0 && (large || total >= screen / 2)
+            && (!previous.is_empty() || !self.older_samples.is_empty())
+        {
+            let mut sources = HashMap::new();
+            for job in jobs.iter().filter(|j| j.style.rotation != 0.) {
+                let (angle, multiple) = sources
+                    .entry(job.key.source)
+                    .or_insert((job.key.rotation, false));
+                *multiple |= *angle != job.key.rotation;
+            }
+            let mut remaining = self.current.len() - start;
+            let mut keep = |key: &SampleKey, image: &mut Arc<super::HitRaster>| {
+                let cost = image.sample_cost();
+                if remaining == 0 || key.rotation == 0 || cost > budget
+                    || !matches!(sources.get(&key.source), Some((_, true)))
+                {
+                    return false;
+                }
+                remaining -= 1;
+                budget -= cost;
+                true
+            };
+            // 优先保留最近一帧使用过的样本，其次才是更早的角度。
+            previous.retain(&mut keep);
+            self.older_samples.retain(keep);
+            self.older_samples.extend(previous.drain());
+        } else {
+            self.older_samples.clear();
+            previous.clear();
+        }
+        self.samples = previous;
         // 已有取样直接分发，不为全命中帧启动并行任务。
         if jobs.iter().any(|job| job.cached.is_none()) {
             // 小批量轴对齐缩放按整张图取样，避免投递比取样本身更耗时的并行任务。
-            let parallel = large || jobs.iter().any(|job| job.style.rotation != 0.);
+            let missing = jobs.iter()
+                .filter(|j| j.cached.is_none())
+                .map(|j| j.cost)
+                .sum::<usize>();
+            let parallel = missing >= screen / rayon::current_num_threads()
+                && (large || jobs.iter().any(|job| job.style.rotation != 0.));
+            // 已按图片分工时，小图不再逐块派发到同一线程池。
+            let split = parallel && jobs.len() < rayon::current_num_threads();
             let sample = |job: &mut SampleJob<'_>| {
                 if job.cached.is_none() {
                     job.cached = Some(Arc::new(super::HitRaster::transformed(
@@ -817,7 +870,7 @@ impl Frame {
                         job.key.offset,
                         job.style,
                         job.window,
-                        if parallel { TILE } else { job.window[3] as usize },
+                        if split { TILE } else { job.window[3] as usize },
                     )));
                 }
             };
@@ -1034,8 +1087,11 @@ impl Frame {
         let repeated = if self.regions.is_empty() {
             // 同一毫秒可能多次提交。指令完全一致时源图仍由当前帧持有，不丢弃局部取样。
             // 即使屏幕未变化，被遮挡的源图也可能换帧，不能只凭空变化区延长地址的有效期。
-            if !self.samples.is_empty() && self.current != self.previous {
+            if (!self.samples.is_empty() || !self.older_samples.is_empty())
+                && self.current != self.previous
+            {
                 self.samples.clear();
+                self.older_samples.clear();
             }
             Vec::new()
         } else {
@@ -1463,6 +1519,97 @@ mod tests {
                 }
                 previous = Some(image);
             }
+        }
+    }
+
+    /// 同图粒子逐个进入前一个粒子的角度。颜色改变后不得命中旧样本，裁剪与顺序仍逐张生效。
+    #[test]
+    fn rotating_particles_reuse_across_slots() {
+        let sprite = Sprite {
+            width: 23,
+            height: 41,
+            canvas: [24, 42],
+            trim: [1, 0],
+            pixels: Arc::new((0..23 * 41).map(|i| [15, 90, 212, i as u8]).collect()),
+            additive: Default::default(),
+            raster: Default::default(),
+        };
+        let mut cached = Canvas::new(128, 96).unwrap();
+        let mut full = Canvas::new(128, 96).unwrap();
+        let mut old = None;
+        for step in 0..3 {
+            cached.begin_frame();
+            for canvas in [&mut cached, &mut full] {
+                canvas.clip(None);
+                canvas.clear(0xb8a675 + step);
+                for i in 0..3 {
+                    canvas.clip((i == 2).then_some([0, 0, 70, 96]));
+                    canvas.sprite_anchored(&sprite, [59 + 4 * i, 49], [-12, -21], SpriteStyle {
+                        rotation: (3 + i as u32 - step) as f32 / 5.,
+                        rgba: [255, 255, 255, if step == 2 { 101 } else { 100 }],
+                        ..Default::default()
+                    });
+                }
+            }
+            cached.finish_frame();
+            assert_eq!(cached.pixels, full.pixels);
+            if let Some(frame) = &cached.retained {
+                let image = &frame.samples.iter().find(|(k, _)| k.rotation == 0.6f32.to_bits()).unwrap().1;
+                if let Some(last) = old {
+                    assert_eq!(Arc::ptr_eq(image, &last), step == 1);
+                }
+                old = Some(Arc::clone(image));
+            }
+        }
+    }
+
+    /// 不等间隔的两组粒子隔帧再次经过相同角度。整组离场后旧源图的样本必须一并失效。
+    #[test]
+    fn rotating_particles_reuse_after_gap() {
+        let sprite = Sprite {
+            width: 40,
+            height: 40,
+            canvas: [40, 40],
+            trim: [0, 0],
+            pixels: Arc::new((0..1600).map(|i| [17, 94, 211, (i * 49) as u8]).collect()),
+            additive: Default::default(),
+            raster: Default::default(),
+        };
+        let mut cached = Canvas::new(128, 96).unwrap();
+        let mut direct = Canvas::new(128, 96).unwrap();
+        let mut first = None;
+        for step in 0..4 {
+            cached.begin_frame();
+            for canvas in [&mut cached, &mut direct] {
+                canvas.clip(None);
+                canvas.clear(0x182340 + step);
+                if step == 3 {
+                    continue;
+                }
+                for i in 0..12 {
+                    let style = SpriteStyle {
+                        rotation: [0.6, 0.7, 0.8, 0.9][i % 2 + (step as usize % 2) * 2],
+                        rgba: [255, 168, 181, 137],
+                        ..Default::default()
+                    };
+                    canvas.clip((i % 3 == 0).then_some([42, 29, 26, 33]));
+                    canvas.sprite_anchored(&sprite, [51 + i as i32, 43], [-20, -20], style);
+                }
+            }
+            cached.finish_frame();
+            assert_eq!(cached.pixels, direct.pixels);
+            let Some(frame) = &cached.retained else { continue };
+            if step == 3 {
+                assert!(frame.samples.is_empty());
+                assert!(frame.older_samples.is_empty());
+                continue;
+            }
+            let samples = if step == 1 { &frame.older_samples } else { &frame.samples };
+            let image = samples.iter()
+                .find(|(key, _)| key.rotation == 0.6f32.to_bits()).unwrap().1;
+            let [_, _, w, h] = image.bounds([0, 0], false);
+            assert!(image.sample_cost() < (w * h) as usize);
+            assert!(Arc::ptr_eq(first.get_or_insert_with(|| image.clone()), image));
         }
     }
 

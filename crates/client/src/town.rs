@@ -35,6 +35,17 @@ use std::collections::{BTreeMap, BTreeSet};
 pub const TILE_WIDTH: i32 = 224;
 pub const VIEW_WIDTH: i32 = 640;
 pub const WORLD_Y_OFFSET: i32 = 120;
+
+/// 已由场景 PTL 推进的独立图像。在下一控件前逐张提交，保留各自的取样、混色与先后顺序。
+pub(crate) struct ParticleDraw {
+    pub before: usize,
+    pub clip: std::sync::Arc<crate::animation::Clip>,
+    pub frame: usize,
+    pub position: [i32; 2],
+    pub offset: [i32; 2],
+    pub style: crate::canvas::SpriteStyle,
+}
+
 /// 953F3F 通过 ADE260 构造的普通层落点动画。
 const MOVE_DESTINATION_MARK: &str = "Common/Etc/Animation/MoveDestinationMark.ani";
 
@@ -681,7 +692,7 @@ impl MapScene {
                 )?,
                 assets,
             )?;
-            scene.background_periods.insert(id.index(), width);
+            scene.background_periods.insert(id.index(), crate::map_objects::BackgroundRepeat::Viewport(width));
         }
         Ok(())
     }
@@ -948,6 +959,44 @@ impl MapScene {
         self.scene_with_layers(assets, world_y, |_| Layer::Normal, |_|None, [], [], [], draw)
     }
 
+    /// 连续的同源地图粒子借用首个控件的不可变 ANI。时钟、位置、朝向和透明度仍逐粒子读取。
+    /// 有局部裁剪的帧交回完整控件路径，保留控件裁剪和帧内裁剪的相交顺序。
+    fn append_map_particle(
+        &self,
+        scene: &mut Scene,
+        p: &Particle,
+        clock: &dnf_game::animation::CNRDAnimation,
+        layer: Layer,
+    ) -> Result<bool> {
+        let Some(Some(first)) = scene.players.last() else {
+            return Ok(false);
+        };
+        ensure!(p.scale.is_finite(), "nonfinite animation scale");
+        let mut player = crate::animation::Player::new(first.clip.clone());
+        player.apply_game_frame(clock)?;
+        player.visual_scale = p.scale;
+        let (frame, image) = player.drawing_frame(!p.motion.right);
+        if frame.clip.is_some() {
+            return Ok(false);
+        }
+        let style = frame.sprite_style(p.motion.opacity(), 0);
+        if image.is_some() {
+            scene.map_particles.push(ParticleDraw {
+                before: scene.states.len(),
+                position: self.screen_position(
+                    p.motion.position.map(dnf_game::physics::round_coordinate),
+                    layer,
+                ),
+                offset: frame.position,
+                // 列队条件排除了替换图，保留不可变 ANI 和当前帧号即可借用 IMG 路径。
+                clip: player.clip,
+                frame: player.state.frame,
+                style,
+            });
+        }
+        Ok(true)
+    }
+
     /// ANI 和 IMG 共用粒子图层、世界坐标及透明度，替换图像只作用于当前 ANI。
     pub(crate) fn draw_particle(
         &self,
@@ -966,7 +1015,7 @@ impl MapScene {
             Visual::Image(path, frame) => layout::image(scene, assets, &name, path, *frame, pos)?,
             Visual::Animation(path, clock) => {
                 let id = scene.add_control(
-                    Control::new(name.clone(), pos, Parameters::Animation { path: path.clone() })?,
+                    Control::new(name.clone(), pos, Parameters::Animation { path: path.to_string() })?,
                     assets,
                 )?;
                 scene.sync_game_animation(id, clock, !p.motion.right, p.scale)?;
@@ -1001,7 +1050,7 @@ impl MapScene {
         groups: impl IntoIterator<Item = (String, &'a ParticleScene)>,
         draw: impl FnMut(&mut Scene, &mut Assets, usize) -> Result<()>,
     ) -> Result<Scene> {
-        self.scene_with_graphics(assets,world_y,layer_for,|i| identity_for(i).map(DrawKey::network),actors,circles,groups,[],draw)
+        self.scene_with_graphics(assets,world_y,layer_for,|i| identity_for(i).map(DrawKey::network),actors,circles,groups,[],[],draw)
     }
 
     /// 角色与怪物世界的独立图形共用51F090注册、引用关系和脚底纵深，不能并入主体动画。
@@ -1015,16 +1064,17 @@ impl MapScene {
         circles: impl IntoIterator<Item = GroundImage>,
         groups: impl IntoIterator<Item = (String, &'a ParticleScene)>,
         graphics: impl IntoIterator<Item = &'a dnf_game::passive_object::WorldAnimation>,
+        monster_objects: impl IntoIterator<Item = ([u16; 2], &'a PassiveObject)>,
         mut draw: impl FnMut(&mut Scene, &mut Assets, usize) -> Result<()>,
     ) -> Result<Scene> {
         let object_layer = |object: &PassiveObject| {
             object.definition.document.layer.as_deref().map_or(Ok(Layer::Normal), Layer::parse)
         };
-        let mut objects = Vec::with_capacity(world_y.len());
         let mut entries = Vec::with_capacity(world_y.len());
         let mut submit = |index, layer: Layer, y, identity:Option<DrawKey>, registration, reference| {
             let depth = if layer == Layer::Normal { y } else { 0 };
-            objects.push((index, layer.draw_order(), depth));
+            // 按场景索引连续登记。排序结果直接指向本次登记表，无须再复制层和深度。
+            debug_assert_eq!(index, entries.len());
             entries.push(draw_order::Entry {
                 key:identity.unwrap_or(DrawKey::Entry(index)),
                 layer:layer.draw_order(),depth,registration,reference,
@@ -1039,10 +1089,17 @@ impl MapScene {
             Image(GroundImage),
             Attachment(&'a ActorView, &'a PlayerCharacter, usize),
             Object(&'a ActorView, &'a PlayerCharacter, &'a PassiveObject),
+            MonsterObject([u16; 2], &'a PassiveObject),
         }
         let mut ground: Vec<_> = circles.into_iter()
             .map(|image| (image.position[1], Ground::Image(image)))
             .collect();
+        // 6D1C29 的地面动画在普通物件之前进入地面队列，复用原物件的时钟和脚点。
+        for (id, object) in monster_objects {
+            if !object.dead && object.object_layers().iter().any(|a| a.ground) {
+                ground.push((object.position()[1], Ground::MonsterObject(id, object)));
+            }
+        }
         let mut independent:Vec<_> = graphics.into_iter().collect();
         let mut flying = Vec::new();
         let mut viewer=None;
@@ -1110,7 +1167,7 @@ impl MapScene {
             let (view, actor, object, layer) = passive[index - world_y.len()];
             view.draw_object(scene, assets, self, actor, object, layer, false)
         };
-        let objects:Vec<_>=self.draw_order.borrow_mut().sort(&entries).into_iter().map(|i|objects[i]).collect();
+        let objects = self.draw_order.borrow_mut().sort(&entries);
         let mut next_object = 0;
         let mut scene = Scene::from_document(
             &self.map_path,
@@ -1176,20 +1233,22 @@ impl MapScene {
             .enumerate()
             .map(|(i, &(layer, position, _))| (layer, position[1], i, None))
             .collect();
-        for (prefix, group) in std::iter::once(("town-particle".to_owned(), &self.particles))
+        // 角色和怪物的粒子需要按名字单独索引。地图发射器只在同层连续的 ANI 之间共享控件。
+        let groups = groups.into_iter().collect::<Vec<_>>();
+        for (prefix, group, map) in std::iter::once(("town-particle", &self.particles, true))
             .chain(
                 self.traps
                     .iter()
-                    .map(|t| ("map-trap".to_owned(), &t.particles)),
+                    .map(|t| ("map-trap", &t.particles, true)),
             )
-            .chain(groups)
+            .chain(groups.iter().map(|(prefix, group)| (prefix.as_str(), *group, false)))
         {
             for (i, p) in group.particles.iter().enumerate() {
                 animations.push((
                     p.layer()?,
                     dnf_game::physics::round_coordinate(p.motion.position[1]),
                     i,
-                    Some((format!("{prefix}-{i}"), p)),
+                    Some((prefix, p, map)),
                 ));
             }
         }
@@ -1231,25 +1290,51 @@ impl MapScene {
                         Ground::Object(view, actor, object) => {
                             view.draw_object(&mut scene, assets, self, actor, object, Layer::Normal, true)?;
                         }
+                        Ground::MonsterObject([net, uid], object) => {
+                            let [x, _, _] = object.position();
+                            let at = self.screen_position([x, y, 0], Layer::Normal);
+                            for (j, sub) in object.object_layers().iter().enumerate().filter(|(_, a)| a.ground) {
+                                let name = format!("mob-{net}-{uid}-object-{}-layer-{j}", object.id);
+                                let id = scene.add_control(Control::new(name, at,
+                                    Parameters::Animation { path: sub.path.clone() })?, assets)?;
+                                scene.set_alpha(id, object.motion.opacity())?;
+                                scene.sync_game_animation(id, &sub.clock, !object.motion.right,
+                                    sub.scale * object.layer_scale(sub.layer))?;
+                            }
+                        }
                     }
                     scene.shadows.after_ground(y, scene.states.len());
                 }
             }
+            let mut previous_motion = None;
             while let Some((layer, y, index, particle)) =
                 animations.next_if(|a| a.0.draw_order() == order)
             {
                 while layer == Layer::Normal
                     && objects
                         .get(next_object)
-                        .is_some_and(|&(_, current, depth)| current == order && y > depth)
+                        .is_some_and(|&i| entries[i].layer == order && y > entries[i].depth)
                 {
-                    draw(&mut scene, assets, objects[next_object].0)?;
+                    draw(&mut scene, assets, objects[next_object])?;
                     next_object += 1;
                 }
-                if let Some((name, p)) = particle {
-                    self.draw_particle(&mut scene, assets, name, p, layer)?;
+                if let Some((prefix, p, map)) = particle {
+                    if map && p.image.is_none() && p.overlay.is_none()
+                        && let Visual::Animation(path, clock) = &p.visual
+                    {
+                        if previous_motion == Some((scene.states.len(), path))
+                            && self.append_map_particle(&mut scene, p, clock, layer)?
+                        {
+                            continue;
+                        }
+                        previous_motion = Some((scene.states.len() + 1, path));
+                    } else {
+                        previous_motion = None;
+                    }
+                    self.draw_particle(&mut scene, assets, format!("{prefix}-{index}"), p, layer)?;
                     continue;
                 }
+                previous_motion = None;
                 let (layer, position, path) = visuals[index];
                 let id = scene.add_control(
                     Control::new(
@@ -1268,8 +1353,8 @@ impl MapScene {
                 }
                 scene.map_animations[index] = Some(id);
             }
-            while let Some(&(index, current, _)) = objects.get(next_object) {
-                if current != order {
+            while let Some(&index) = objects.get(next_object) {
+                if entries[index].layer != order {
                     break;
                 }
                 draw(&mut scene, assets, index)?;
@@ -1292,6 +1377,17 @@ impl MapScene {
         }
         // 54EF74 在 cover 的上方背景画完后提交第二层。
         scene.foreground.end = scene.states.len();
+        // 与 update_object_alpha 使用同一组原始序号。每层只有一个控件，重复列不新增对象或时钟。
+        let mut offset = self.map_visuals.len();
+        for object in &self.objects {
+            let end = offset + object.animations.len();
+            if let Some(repeat) = object.background_repeat(self.tiles.len()) {
+                for id in scene.map_animations[offset..end].iter().flatten() {
+                    scene.background_periods.insert(id.index(), repeat);
+                }
+            }
+            offset = end;
+        }
         Ok(scene)
     }
 }

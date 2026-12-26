@@ -22,7 +22,7 @@
 | `[attack motion]`、`[attack info]` | 以同一序号匹配 ANI 与 ATK。512F11…512F2A 对显式空路径调用 43DBA0 → 43B330 并压入缺省资料，保留接触判定。实际伤害取当前帧与受击框交集。 |
 | `[waiting action]`、`[move action]`、`[damage action 1]`、`[damage action 2]`、`[down action]`、`[sit action]`、`[attack action]`、`[action list]` | 读取对应 ACT 的 `[BASE ANI]`。动作缺少主体时不伪造。攻击动作支持无附加条件的单目标按帧切换 ATK，见下文。 |
 | `[equipment]` | 首列为本段数量，后接相对于 equipment 目录的 EQU。重复段累加。相同动作名和序号的装备 ANI 按 `[LAYER]` 与主体合成，共用主体帧。 |
-| `[throw attack]` | 反引号内按键取值。`[attack index]` 关联动作，主体动画当前帧号从零计，严格大于 `[throw frame]` 才可发射。`[passive object index]` 查 OBJ，`[passive object filename]` 取 PTL。`[object type]` 为 0 时从 PVF 根目录读取，为 1 时相对 MOB。三个 `[passive object start … cood]` 给出发射偏移，水平偏移随朝向镜像。按对象数量分别读取文件名和三列偏移。同一攻击允许多条声明，发射记录按对象独立保存。仅接入有存活时间的 PTL 分支。 |
+| `[throw attack]` | 反引号内按键取值。`[attack index]` 关联动作，主体动画当前帧号从零计，严格大于 `[throw frame]` 才可发射。`[passive object index]` 查 OBJ，`[passive object filename]` 取 PTL，空文件名的定点分支见[天帷禁地](bloodhell.md)。`[object type]` 为 0 时从 PVF 根目录读取，为 1 时相对 MOB。三个 `[passive object start … cood]` 给出发射偏移，水平偏移随朝向镜像。按对象数量分别读取文件名和三列偏移。同一攻击允许多条声明，发射记录按对象独立保存，`[throw sound]` 每组一次。 |
 | `[piercing resistance]` | 按怪物等级读取贯穿抗性。4AA706 由发射者判定贯穿，目标端不重复抽样。字段缺失时当前取零，未核实所有怪物的额外修正。 |
 | `[item]` | 物品编号、概率成对，按 MAP 指定掉落次数投骰，按原顺序扣减概率。普通堆叠物品由 STK 取图、分类与堆叠上限。 |
 

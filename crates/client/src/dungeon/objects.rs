@@ -46,6 +46,10 @@ impl DungeonScene {
                 m.apply_vine(binding, &local.player.runtime.resources.statuses, now)?;
                 continue;
             }
+            if let Some(a) = self.combat.battle.apcs.iter_mut().find(|a| a.identity() == binding.target) {
+                binding.apply(&mut a.player.runtime)?;
+                continue;
+            }
             for a in
                 std::iter::once(&mut *local).chain(self.others.iter_mut().map(|m| &mut m.active))
             {

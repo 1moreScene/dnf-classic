@@ -85,9 +85,14 @@ pub(super) fn encode(account: &str, password: &str, register: bool) -> Result<Ve
 
 impl Client {
     /// 应答仅表示请求已处理，不代表新建了账号，也不会获取登录授权。
-    pub fn register(address: &str, account: &str, password: &str) -> Result<()> {
+    pub fn register(
+        target: &crate::tls::ChannelTarget,
+        account: &str,
+        password: &str,
+        pvf: &crate::tls::PvfCheck,
+    ) -> Result<()> {
         let body = encode(account, password, true)?;
-        let (mut client, _, _) = Self::handshake(address)?;
+        let (mut client, _, _) = Self::handshake(target, pvf)?;
         client.send(REGISTER, &body)?;
         ensure!(client.ok(REGISTER)? == [1], "invalid registration response");
         Ok(())

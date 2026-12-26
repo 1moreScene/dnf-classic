@@ -20,7 +20,7 @@ DUNGEON_IMAGES = ('town', 'town-area', 'town-object', 'town-player', 'game-ui', 
                   'dungeon-mechanism', 'dungeon-monster-sources', 'dungeon-starfish', 'dungeon-devices',
                   'dungeon-tombstone', 'dungeon-deaths', 'dungeon-underfoot', 'dungeon-screaming-cave',
                   'dungeon-event', 'dungeon-noirpera-apc', 'equipment-buff', 'appendage',
-                  'dungeon-monster-attacks', 'dungeon-monster-height', 'equipment-apc', 'mastery',
+                  'dungeon-monster-attacks', 'dungeon-monster-height', 'dungeon-zealot', 'dungeon-jungle', 'equipment-apc', 'mastery',
                   'illusion', 'hundredsword', 'reflectguard')
 DUNGEON_AUDIO = ('audio-resources', 'dungeon-audio', 'dungeon-maps-audio', 'monster-action-audio', 'noirpera-audio', 'noirpera-native-audio', 'naias-audio', 'underfoot-audio', 'vilmark-audio', 'screaming-cave-audio', 'appendage-audio')
 

@@ -1,5 +1,7 @@
 # .mob 文件与文本标签
 
+[树精丛林](../../jungle.md)中，500、501、502 的 `[int data]` 从槽 0 计数。槽 2 是吐出种子的 OBJ 编号，树魔另以槽 3 指定施法毫秒数、槽 4 指定可用次数。`[attack motion]` 的原槽 1、2 共用起手，抓取类型决定后续 `[etc motion]` 的槽 4 或 5。扎根施法和恢复附层分别用槽 0、8。夜叉一系的条件和反击参数见[夜叉](../../jungle-hunter.md)，猫妖一系和黄昏传道师见[猫妖与神官](../../jungle-lugaru.md)。
+
 [龙人之塔](../../sky-dragon.md) 70 和 72 的 `[int data]` 是受击后呼叫蓝翼龙的间隔毫秒数和百分比。51 的 `[attack info]` 比 `[attack motion]` 短，6FA3B0 越界时不覆盖实例已装入的攻击资料。
 
 来源：同目录上级 `inventory.json` 的归档 SHA-256。
@@ -143,7 +145,7 @@
 | [hold resistance] | 255 | 249 | monster/magma/goliath.mob:74 | 按等级插值写入怪物异常状态抗性表，具体状态的结算覆盖范围各异。 |
 | [hp regen rate] | 19 | 19 | monster/newmonsters/tau/event_child_tau/event_child_tau.mob:128 | 906F93 读取两个单精度系数，分别用于有目标和无目标时的 HP 恢复。502C20 对类型 3、8 用 HP 上限乘系数后加基础恢复量，任一项为负时改用 0.15、0.60。失明且无目标时另按四分之一截断。 |
 | [independent drop] | 173 | 172 | monster/lugaru/lugaru.mob:73 | 十一列。物品、四档概率、四档人数次数、上限和列表标记。普通房间服务端先结算此表。 |
-| [int data] | 334 | 334 | monster/new_flydragon/summon_serimalion.mob:141 | 有符号整数数组。[城主宫殿](../../palace-of-lord.md)中 3000 的槽 0 为多人近身时追加新星的概率，80 至 84 的槽 0 为起身检测距离，80 的槽 1 为重新判定的间隔，82 的槽 2 至 6 为 23008 创建参数。 已解析，完整运行时效果待核对。信徒施法取 0 作为召唤模板，投石车取 0 作为炮弹模板。[牛头兵和牛头械王](../../vilmark.md)分别读取下标 0 和 13 的动作缩放百分比。 [暗黑城原生派生类](../../underfoot.md)读取六骑士的阶段、周期、伤害、召唤与目标参数；巨人读取血量阈值、召唤等级/数量，油商读取红石参数和油瓶编号。1081 使用槽 1、2 修改速度，槽 3、5 控制累计伤害阈值和窗口，槽 4 为投射物反击概率。50090 读取槽 0、1 的防守矩形和槽 2 的恢复倍率，50091 读取槽 0、1 的震屏参数。按原构造器区分槽含义，不把同名整数表统一解释成技能等级。 |
+| [int data] | 334 | 334 | monster/new_flydragon/summon_serimalion.mob:141 | 有符号整数数组。[城主宫殿](../../palace-of-lord.md)中 3000 的槽 0 为多人近身时追加新星的概率，80 至 84 的槽 0 为起身检测距离，80 的槽 1 为重新判定的间隔，82 的槽 2 至 6 为 23008 创建参数。 已解析，完整运行时效果待核对。信徒施法取 0 作为召唤模板，[龙头炮](../../temple-catapult.md) 270 取下标 0 作为炮弹模板 30034。[牛头兵和牛头械王](../../vilmark.md)分别读取下标 0 和 13 的动作缩放百分比。 [暗黑城原生派生类](../../underfoot.md)读取六骑士的阶段、周期、伤害、召唤与目标参数；巨人读取血量阈值、召唤等级/数量，油商读取红石参数和油瓶编号。1081 使用槽 1、2 修改速度，槽 3、5 控制累计伤害阈值和窗口，槽 4 为投射物反击概率。50090 读取槽 0、1 的防守矩形和槽 2 的恢复倍率，50091 读取槽 0、1 的震屏参数。按原构造器区分槽含义，不把同名整数表统一解释成技能等级。 |
 | [intelligence] | 204 | 200 | monster/newmonsters/ancient/infected_ghoulc/infected_ghoulc.mob:168 | 三个整数。已接入第一项的攻击概率，其余两项保留。 |
 | [is direction to move] | 26 | 26 | monster/newmonsters/silverspoon/silverclown/runsilverclown.mob:3 | 整数模式。站立时模式 0、2 按目标横坐标，其余按实际水平速度方向。攻击状态转向尚待接入。 |
 | [is grabable] | 4 | 4 | monster/act8/chiefmong/chiefmong.mob:173 | 非零允许抓取。CNAIMonster 构造时设置实例开关，默认开启，ACT 可在运行时覆盖。 |
@@ -225,7 +227,7 @@
 | [targeting on damage] | 1 | 1 | sample/monstersample.mob:137 | 选敌条件的整数开关。 已解析，完整运行时效果待核对。 |
 | [targeting time term] | 109 | 109 | monster/icetiger/shavante.mob:97 | 选敌间隔，默认 1000 毫秒，按原值保留零和负数。无目标和目标离场分支另行判断。 |
 | [think term] | 438 | 438 | monster/newmonsters/ancient/infected_ghoulc/infected_ghoulc.mob:162 | AI 思考间隔，已接入支持的动作决策。 |
-| [throw attack] | 51 | 31 | monster/darkelf/darkelf_guard.mob:150 | 按攻击编号匹配，主体动画当前帧号从零计，严格大于 [throw frame] 才可投掷。按槽读取对象、文件和偏移，威力、音效及重复次数尚未完整接入。 |
+| [throw attack] | 51 | 31 | monster/darkelf/darkelf_guard.mob:150 | 按攻击编号匹配，主体动画当前帧号从零计，严格大于 [throw frame] 才可投掷。按槽读取对象、文件和偏移，空文件名保留定点对象和参数。509F26 按声明播放一次 [throw sound]，多次重复分支尚未完整接入。 |
 | [vision] | 394 | 393 | monster/newmonsters/ancient/infected_ghoulc/infected_ghoulc.mob:160 | AI 视野参数，已读取，尚未用于选敌。 |
 | [waiting action] | 399 | 399 | monster/newmonsters/ancient/infected_ghoulc/infected_ghoulc.mob:128 | 相对 MOB 的 ACT，读取主体 ANI。攻击动作支持部分按帧切换 ATK 的行为。 |
 | [waiting motion] | 455 | 455 | monster/new_flydragon/summon_serimalion.mob:104 | 相对 MOB 的 ANI，按对应动作播放。 |

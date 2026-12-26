@@ -515,12 +515,16 @@ impl Drop for Client {
 
 impl Client {
     /// 注册和登录共享连接、频道通知与初始命令序号。
-    fn handshake(address: &str) -> Result<(Self, Frame, tls::RelayAccess)> {
-        let socket = channel_endpoint(address)
+    fn handshake(target: &tls::ChannelTarget, pvf: &tls::PvfCheck) -> Result<(Self, Frame, tls::RelayAccess)> {
+        let socket = channel_endpoint(&target.address)
             .to_socket_addrs()?
             .next()
             .context("server address missing")?;
-        let (stream, access) = tls::channel(address, socket)?;
+        #[cfg(target_os = "android")]
+        let socket = target.route(socket);
+        let (stream, access) = tls::channel(target, socket, pvf)?;
+        #[cfg(target_os = "android")]
+        eprintln!("DNF_CHANNEL {socket} TLS/PVF OK");
         let mut this = Self {
             channel: Default::default(),
             stream,
@@ -539,12 +543,20 @@ impl Client {
         Ok((this, channel, access))
     }
     /// 只有通过 LOGIN 校验才消费频道授权并请求角色列表。
-    pub fn connect(address: &str, name: &str, password: &str) -> Result<(Self, Vec<Character>)> {
+    pub fn connect(target: &tls::ChannelTarget, name: &str, password: &str, pvf: &tls::PvfCheck) -> Result<(Self, Vec<Character>)> {
         let body = account::encode(name, password, false)?;
-        let (mut this, channel, access) = Self::handshake(address)?;
+        let (mut this, channel, access) = Self::handshake(target, pvf)?;
         this.send(LOGIN, &body)?;
         let login = this.ok(LOGIN)?;
         let mut peer = peer_network::PeerConfig::parse(&channel.body, &login)?;
+        #[cfg(target_os = "android")]
+        {
+            peer.relay = target.route(peer.relay);
+            peer.nat = peer.nat.map(|addr| target.route(addr));
+            for host in &mut peer.nat_hosts {
+                *host = host.map(|addr| target.route(addr));
+            }
+        }
         peer.access = Some(access);
         this.peer_config = Some(peer);
         let roster = this.roster()?;

@@ -60,9 +60,11 @@ impl DungeonScene {
         let net=dnf_protocol::peer::passive_network(self.local_seat.unwrap_or_default());
         for (mut p,stats) in self.combat.battle.take_native_contacts() {
             p.identity=[net,local.player.objects.allocate_id()?];
-            if self.combat.battle.monsters.iter().any(|m|m.identity()==p.target) {
-                if let Some(hit)=self.combat.battle.native_immediate_monster(pvf,&mut local.player,local.actor_id,p.clone(),None)? {
-                    self.outgoing.push(p.message());self.outgoing.push(dnf_protocol::peer::ObjectMessage::Hit(hit).message()?);
+            let directed=self.combat.battle.timed_fire_contact(&p);
+            if let Some(target)=self.combat.battle.monsters.iter().find(|m|m.identity()==p.target) {
+                let right=!directed || target.right;
+                if let Some(hit)=self.combat.battle.native_immediate_monster(pvf,&mut local.player,local.actor_id,p.clone(),None,right)? {
+                    self.outgoing.push(p.directed_message(right.into()));self.outgoing.push(dnf_protocol::peer::ObjectMessage::Hit(hit).message()?);
                 }
                 continue;
             }
@@ -70,7 +72,8 @@ impl DungeonScene {
                 .chain(self.combat.battle.apcs.iter_mut().map(|a|&mut a.player))
                 .find(|t|t.runtime.network_identity==Some(p.target));
             if let Some(target)=target {
-                self.impacts.status_hit(pvf,&local.rules,None,target,crate::actor_hit::StatusHit::Native(p,stats,None),&mut self.outgoing)?;
+                let right=!directed || target.runtime.resources.facing==dnf_game::character::movement::MovementDirection::Right;
+                self.impacts.status_hit(pvf,&local.rules,None,target,crate::actor_hit::StatusHit::Native(p,stats,None,right),&mut self.outgoing)?;
             }
         }
         Ok(())
@@ -744,7 +747,7 @@ impl DungeonScene {
             ensure!(p.target == packet.target, "mismatched immediate hit");
             if let Some(stats)=self.combat.battle.native_contact_source(sender,&p) {
                 if self.combat.battle.monsters.iter().any(|m|m.identity()==p.target) {
-                    return Ok(self.combat.battle.native_immediate_monster(pvf,&mut local.player,sender,p,Some(packet))?.is_some());
+                    return Ok(self.combat.battle.native_immediate_monster(pvf,&mut local.player,sender,p,Some(packet),source.pending_native_right)?.is_some());
                 }
                 let target=std::iter::once(&mut local.player).chain(std::iter::once(&mut actor.player))
                     .chain(before.iter_mut().chain(after.iter_mut()).map(|m|&mut m.active.player))
@@ -752,7 +755,7 @@ impl DungeonScene {
                     .find(|t|t.runtime.network_identity==Some(p.target));
                 let Some(target)=target else{return Ok(false)};
                 let index=p.index;
-                self.impacts.status_hit(pvf,&local.rules,None,target,crate::actor_hit::StatusHit::Native(p,stats,Some(packet)),&mut self.outgoing)?;
+                self.impacts.status_hit(pvf,&local.rules,None,target,crate::actor_hit::StatusHit::Native(p,stats,Some(packet),source.pending_native_right),&mut self.outgoing)?;
                 source.last_status_object=Some(index);
                 return Ok(true);
             }

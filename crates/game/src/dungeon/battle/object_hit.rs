@@ -4,44 +4,76 @@ use crate::{
     action::Key,
     combat::{
         character_hit::{HitCharacter, passive_attacker_hit},
-        hit_attempt::{AttackPermissions, HitAttempt, HitEnvironment, attempt_hit},
+        hit_attempt::{AttackPermissions, HitAttempt, HitEnvironment, attempt_hit, permits_target},
         hit_history::{CollisionHitHistories, HitHistory},
         hit_receive::{HitCallback, HitReceiveEnvironment, hit_contact, receive_hit},
     },
     passive_object::PassiveObject,
 };
+mod device;
 #[cfg(test)]
 mod tests;
 
+enum Origin<'a> {
+    Player(&'a mut PlayerCharacter, Option<usize>),
+    // 机关只使用本机的时钟、房间种子与公共随机源。
+    Device(
+        &'a mut PassiveObject,
+        &'a mut crate::character::runtime::CharacterRuntime,
+    ),
+}
+
 struct Pair<'a> {
-    player: &'a mut PlayerCharacter,
-    projectile: Option<usize>,
+    origin: Origin<'a>,
     target: &'a mut PassiveObject,
     rules: &'a DamageRules,
     seed: u32,
     stop: bool,
 }
 impl Pair<'_> {
-    /// 攻击者身份为实际碰撞源，四维来自发射角色。
+    /// 区分本体、角色投射物和独立机关，受击方只读取实际攻击物的 ATK。
     fn source(&self) -> Option<&PassiveObject> {
-        self.projectile.map(|i| &self.player.objects.instances[i])
+        match &self.origin {
+            Origin::Player(player, i) => i.map(|i| &player.objects.instances[i]),
+            Origin::Device(o, _) => Some(o),
+        }
     }
-    /// 不使用已收招的本体 ATK 替代飞行物 ATK。
+
+    /// 13 使用碰撞体的双标识，角色身份只在本体攻击时使用。
+    fn identity(&self) -> Option<[u16; 2]> {
+        match &self.origin {
+            Origin::Player(player, None) => player.runtime.network_identity,
+            _ => self.source().map(PassiveObject::local_identity),
+        }
+    }
+
+    /// 获取当前客户端时钟。借用时钟不把提供时钟的角色认作伤害来源。
+    fn runtime(&self) -> &crate::character::runtime::CharacterRuntime {
+        match &self.origin {
+            Origin::Player(player, _) => &player.runtime,
+            Origin::Device(_, runtime) => runtime,
+        }
+    }
+
+    /// 角色与机关走各自的来源检查，不能把独立机关按玩家飞行物重复结算。
     fn attack(&self) -> Option<&AttackInfo> {
-        match self.source() {
-            Some(o)
-                if o.attack_enabled
-                    && !o.dead
-                    && o.fairy().is_none()
-                    && !o.device_attack()
-                    && !o.excludes_target(self.target.local_identity()) =>
-            {
+        match &self.origin {
+            Origin::Player(player, None) => player
+                .runtime
+                .attack_enabled
+                .then_some(&player.runtime.resources.motions.attack),
+            _ => {
+                let o = self.source()?;
+                if !o.attack_enabled
+                    || o.dead
+                    || o.fairy().is_some()
+                    || o.excludes_target(self.target.local_identity())
+                    || matches!(self.origin, Origin::Device(..)) != device::is_device(o)
+                {
+                    return None;
+                }
                 o.attack.as_ref()
             }
-            None if self.player.runtime.attack_enabled => {
-                Some(&self.player.runtime.resources.motions.attack)
-            }
-            _ => None,
         }
     }
     /// 历史以网络域和行号为键，同一 OBJ 模板的两份实例不相互抑制。
@@ -49,39 +81,97 @@ impl Pair<'_> {
         let [net, row] = self.target.local_identity();
         (u32::from(net) << 16) | u32::from(row)
     }
+    /// 碰撞归属只在查询中使用。普通命中直接写入实例历史，避免为每对物件复制整张表。
+    fn query(&mut self, histories: &mut CollisionHitHistories) -> Result<Option<CollisionBox>> {
+        let Some(attack) = self.attack() else {
+            return Ok(None);
+        };
+        let previous = self
+            .source()
+            .map_or(&self.runtime().resources.motions.hit_history, |o| {
+                &o.history
+            });
+        if previous.objects.contains(&self.history_key()) {
+            return Ok(None);
+        }
+        let request = HitAttempt {
+            attacker: 1,
+            target: 2,
+            execute: false,
+            copy_contact: true,
+            collision_mode: 0,
+            now_ms: self.runtime().resources.now_ms,
+        };
+        Ok(attempt_hit(AttackPermissions::from(attack), request, histories, self)?.contact)
+    }
+
+    /// 4FAF50 的非活动物件不抽取 STUCK，命中后沿用 944433 的六次回调。
+    fn strike(
+        &mut self,
+        histories: &mut CollisionHitHistories,
+        packets: &mut Vec<HitPacket>,
+    ) -> Result<()> {
+        let Some(bounds) = self.query(histories)? else {
+            return Ok(());
+        };
+        let attacker = self.identity().context("missing attack owner")?;
+        let damage = match &mut self.origin {
+            Origin::Player(player, _) => &mut player.runtime.damage,
+            Origin::Device(_, runtime) => &mut runtime.damage,
+        };
+        let packet = hit::collision_packet(
+            damage,
+            attacker,
+            self.target.local_identity(),
+            bounds,
+            false,
+        );
+        if self.accept(&packet)? && self.source().is_none_or(|o| o.peer_id.is_some()) {
+            packets.push(packet);
+        }
+        Ok(())
+    }
+
     /// 只有新命中写入真实历史。接收 13 不再以到包时的动画重新判交。
     fn accept(&mut self, packet: &HitPacket) -> Result<bool> {
         let bounds = hit_contact(packet);
-        if self.attack().is_none()
-            || self.target.dead
+        if self.target.dead
             || self.target.local_grass()
             || (self.target.is_bound_seal() && !self.target.map_target())
             || !self.target.damage_box_enabled
             || !bounds.origin[0].is_finite()
             || bounds.size.iter().any(|v| *v < 0.)
+            || Some(packet.attacker) != self.identity()
             || packet.target != self.target.local_identity()
+            || (matches!(self.origin, Origin::Device(..))
+                && (packet.stuck || !self.target.map_target()))
         {
             return Ok(false);
         }
-        // 远端 13 也必须满足本次 ATK 的敌我许可，不能借用本机判交前的检查结果。
-        let attack = self.attack().context("missing attack")?;
-        if self.target.native_defense_response(attack).kind==3 {return Ok(false);}
-        let (friend, enemy) = (attack.attack_friend, attack.attack_enemy);
-        let opposed = self.is_enemy(1, 2)?;
-        if (opposed && !enemy) || (!opposed && !friend && !self.bypass_friend_filter(2)?) {
+        let Some(attack) = self.attack() else {
+            return Ok(false);
+        };
+        if self.target.native_defense_response(attack).kind == 3
+            || !permits_target(AttackPermissions::from(attack), 1, 2, self)?
+        {
             return Ok(false);
         }
         let key = self.history_key();
-        let history = match self.projectile {
-            Some(i) => &mut self.player.objects.instances[i].history,
-            None => &mut self.player.runtime.resources.motions.hit_history,
+        let history = match &mut self.origin {
+            Origin::Player(player, None) => &mut player.runtime.resources.motions.hit_history,
+            Origin::Player(player, Some(i)) => &mut player.objects.instances[*i].history,
+            Origin::Device(o, _) => &mut o.history,
         };
         if !history.objects.insert(key) {
             return Ok(false);
         }
         let hit = receive_hit(packet, self)?;
-        if hit && let Some(i) = self.projectile {
-            let o = &mut self.player.objects.instances[i];
+        if hit {
+            let o = match &mut self.origin {
+                Origin::Player(_, None) => return Ok(true),
+                Origin::Player(player, Some(i)) => &mut player.objects.instances[*i],
+                Origin::Device(o, _) => o,
+            };
             o.hit_target = Some(self.target.candidate().key);
             o.complete_hit(packet.stuck, self.stop)?;
         }
@@ -92,13 +182,35 @@ impl Pair<'_> {
         if !attack.weapon_damage_apply && attack.damage <= 0. && attack.absolute_damage <= 0 {
             return Ok(0);
         }
-        let r = &self.player.runtime;
-        let attacker = AttackerDamageProperties::from_attack_source(r, self.source())?;
+        let r = self.runtime();
+        let (attacker, reinforcement) = match &self.origin {
+            Origin::Player(..) => (
+                AttackerDamageProperties::from_attack_source(r, self.source())?,
+                r.attributes.elemental_damage.map(|v| v.integer()),
+            ),
+            Origin::Device(o, _) => (
+                AttackerDamageProperties::base(
+                    o.object_flags(),
+                    o.source_level as i8,
+                    [0; 2],
+                    [0.; 2],
+                )
+                .monster_projectile(o),
+                [0; 4],
+            ),
+        };
         let x = self.target.position()[0];
-        let direction = self.source().map_or_else(|| r.hit_direction_at(x), |o| o.direction(x));
+        let direction = self
+            .source()
+            .map_or_else(|| r.hit_direction_at(x), |o| o.direction(x));
         self.target.map_hit_damage(
-            attack, attacker, direction, self.rules, self.seed,
-            r.resources.statuses.room_seed, r.attributes.elemental_damage.map(|v| v.integer()),
+            attack,
+            attacker,
+            direction,
+            self.rules,
+            self.seed,
+            r.resources.statuses.room_seed,
+            reinforcement,
         )
     }
 }
@@ -175,10 +287,7 @@ impl HitReceiveEnvironment for Pair<'_> {
     }
     /// 匹配完整网络身份。
     fn find_collision_object(&mut self, id: [u16; 2]) -> Result<Option<u32>> {
-        let source = self
-            .source()
-            .map(PassiveObject::local_identity)
-            .or(self.player.runtime.network_identity);
+        let source = self.identity();
         Ok(if Some(id) == source {
             Some(1)
         } else if id == self.target.local_identity() {
@@ -200,12 +309,17 @@ impl HitReceiveEnvironment for Pair<'_> {
         contact: &mut CollisionBox,
         stuck: bool,
     ) -> Result<()> {
-        if receiver == 1 && self.projectile.is_none() {
-            self.player.hit_notification(callback, stuck)?;
+        if receiver == 1
+            && let Origin::Player(player, None) = &mut self.origin
+        {
+            player.hit_notification(callback, stuck)?;
         }
         match callback {
             HitCallback::Attacker => {
-                if let Some(i) = self.projectile {
+                let Origin::Player(player, projectile) = &mut self.origin else {
+                    return Ok(());
+                };
+                if let Some(i) = *projectile {
                     let tolerance = self
                         .target
                         .definition
@@ -213,50 +327,44 @@ impl HitReceiveEnvironment for Pair<'_> {
                         .piercing_tolerance
                         .unwrap_or_default();
                     self.stop = passive_attacker_hit(
-                        &mut self.player.runtime,
-                        &self.player.objects.instances[i],
+                        &mut player.runtime,
+                        &player.objects.instances[i],
                         stuck,
                         || Ok(tolerance),
                     )?;
                 } else {
-                    let r = &mut self.player.runtime;
+                    let r = &mut player.runtime;
                     r.pause_for_hit(r.resources.motions.attack.hit_integer)?;
                 }
             }
             HitCallback::Target => {
-                let source = self
-                    .player
-                    .runtime
-                    .network_identity
-                    .context("missing attack owner")?;
-                let attack = self.attack().context("missing attack")?;
-                if !self.target.accepts_object_damage_callback(attack) {return Ok(());}
-                let positive = attack.can_combo();
-                let fire=attack.elemental_properties.contains(&0);
-                let cut=attack.hit_attack_type==1;
-                if self.target.explosive_oil_contact(fire).is_some(){return Ok(());}
-                if self.target.leg_target().is_some() {
-                    self.target.hit_grabbing_leg(positive, self.player.runtime.resources.now_ms)?;
-                    return Ok(());
-                }
+                let source = self.identity().context("missing attack owner")?;
+                let now = self.runtime().resources.now_ms;
                 let source_x = self
                     .source()
-                    .map_or_else(|| self.player.runtime.position()[0], |o| o.position()[0]);
-                let element = fire;
-                if self.target.trigger_contact(
-                    positive,
-                    element,
-                    cut,
-                    self.player.runtime.resources.now_ms,
-                )? {
+                    .map_or_else(|| self.runtime().position()[0], |o| o.position()[0]);
+                let owner_x = match &self.origin {
+                    Origin::Player(player, _) => player.runtime.position()[0],
+                    Origin::Device(..) => source_x,
+                };
+                let attack = self.attack().context("missing attack")?;
+                if !self.target.accepts_object_damage_callback(attack) {
                     return Ok(());
                 }
-                if self.target.map_contact(
-                    stuck,
-                    positive,
-                    source_x,
-                    self.player.runtime.resources.now_ms,
-                )? {
+                let positive = attack.can_combo();
+                let fire = attack.elemental_properties.contains(&0);
+                let cut = attack.hit_attack_type == 1;
+                if self.target.explosive_oil_contact(fire).is_some() {
+                    return Ok(());
+                }
+                if self.target.leg_target().is_some() {
+                    self.target.hit_grabbing_leg(positive, now)?;
+                    return Ok(());
+                }
+                if self.target.trigger_contact(positive, fire, cut, now)? {
+                    return Ok(());
+                }
+                if self.target.map_contact(stuck, positive, source_x, now)? {
                     return Ok(());
                 }
                 let amount = if !stuck && self.target.controls_damage() {
@@ -264,18 +372,19 @@ impl HitReceiveEnvironment for Pair<'_> {
                 } else {
                     0
                 };
-                let attacker = self.source().map_or((Key::Character(source), source), |o| {
-                    self.target.damage_source(o)
-                });
+                let attacker = self.source().map_or_else(
+                    || (Key::Character(source), source),
+                    |o| self.target.damage_source(o),
+                );
                 self.target.damage_contact_from(
                     Some(attacker),
                     amount,
                     contact.origin.map(|v| v as i32),
                     stuck,
-                    self.player.runtime.resources.now_ms,
+                    now,
                 )?;
                 if self.target.is_skeleton_head() {
-                    self.target.strike_head(self.player.runtime.position()[0],self.player.runtime.resources.now_ms)?;
+                    self.target.strike_head(owner_x, now)?;
                 }
             }
             _ => {}
@@ -288,16 +397,31 @@ impl HitReceiveEnvironment for Pair<'_> {
     }
     /// 本体回调仅在本体攻击时派发。
     fn attacker_character(&mut self, _: u32) -> Result<Option<u32>> {
-        Ok(self.projectile.is_none().then_some(1))
+        Ok(matches!(self.origin, Origin::Player(_, None)).then_some(1))
     }
 }
 impl HitEnvironment for Pair<'_> {
-    /// 本机只发起本机角色和自己发射物的判交。
-    fn is_controlled(&mut self, _: u32) -> Result<bool> {
-        Ok(self.player.runtime.controlling)
+    /// 51D914 由目标的控制端检查独立机关。
+    fn is_controlled(&mut self, id: u32) -> Result<bool> {
+        Ok(match &self.origin {
+            Origin::Player(player, _) => player.runtime.controlling,
+            Origin::Device(o, _) => {
+                if id == 1 {
+                    o.locally_controlled()
+                } else {
+                    self.target.locally_controlled()
+                }
+            }
+        })
     }
-    /// 地图物件没有角色父对象。
+    /// 43EE00 对攻击归属逐级回溯，碰撞历史仍按子物件分别登记。
     fn attack_owner(&mut self, id: u32) -> Result<u32> {
+        if id == 1
+            && let Origin::Device(o, _) = &self.origin
+            && self.target.same_attack_root(o)
+        {
+            return Ok(2);
+        }
         Ok(id)
     }
     /// 4AD88C 安装目标的 +424。
@@ -306,22 +430,38 @@ impl HitEnvironment for Pair<'_> {
     }
     /// 4AC159 地图默认队伍 200，角色发射物允许覆盖角色队伍。
     fn is_enemy(&mut self, _: u32, _: u32) -> Result<bool> {
-        Ok(self.source().and_then(|o| o.candidate().team).unwrap_or(0)
-            != self.target.candidate().team.unwrap_or(200))
+        let default_team = if matches!(self.origin, Origin::Device(..)) {
+            200
+        } else {
+            0
+        };
+        Ok(crate::combat::relation::EnemyRelationContext::dungeon(
+            self.source()
+                .and_then(|o| o.candidate().team)
+                .unwrap_or(default_team),
+            self.target.candidate().team.unwrap_or(200),
+            false,
+            false,
+            self.target.object_flags(),
+        ))
     }
     /// 4FA010 只使用当前帧和当前朝向。
     fn intersect_hit(&mut self, _: u32, _: u32) -> Result<Option<CollisionBox>> {
-        let r = &self.player.runtime;
+        let r = self.runtime();
+        let body;
         let (boxes, pos, right) = match self.source() {
-            Some(o) => (o.attack_boxes(), o.position(), o.motion.right),
-            None => (
-                r.resources.motions.current_attack_boxes(),
-                r.position(),
-                r.resources.facing == MovementDirection::Right,
-            ),
+            Some(o) => (o.attack_box_slice(), o.position(), o.motion.right),
+            None => {
+                body = r.resources.motions.current_attack_boxes();
+                (
+                    body.as_slice(),
+                    r.position(),
+                    r.resources.facing == MovementDirection::Right,
+                )
+            }
         };
         Ok(intersect_animation_boxes(
-            &boxes,
+            boxes,
             pos,
             right,
             self.target.damage_boxes(),
@@ -329,9 +469,11 @@ impl HitEnvironment for Pair<'_> {
             self.target.motion.right,
         ))
     }
-    /// 43E55C 返回类型零。
+    /// +32C 拒绝类型三。原生物件仍可根据自己的 ATK 类型和属性过滤。
     fn defense_response(&mut self, _: u32, _: u32, _: i32) -> Result<i32> {
-        Ok(self.attack().map_or(3,|attack|self.target.native_defense_response(attack).kind))
+        Ok(self
+            .attack()
+            .map_or(3, |attack| self.target.native_defense_response(attack).kind))
     }
     /// 命中后统一在 accept 中提交真实历史和通知。
     fn dispatch_hit(&mut self, _: u32, _: u32, _: CollisionBox, _: bool, _: bool) -> Result<()> {
@@ -378,16 +520,21 @@ fn cut_grass(
 /// 生成物使用自身 ATK，不能继承发射者后续换装或收招的状态。
 fn projectile_grass(world: &mut ObjectWorld, sources: &mut ObjectWorld, now: i32) -> Result<bool> {
     let mut active = false;
+    let mut grass = None;
     for o in &mut sources.instances {
         if o.dead || !o.attack_enabled {
             continue;
         }
         let Some(a) = &o.attack else { continue };
-        let boxes = o.attack_boxes();
-        if boxes.is_empty() {
+        if o.attack_box_slice().is_empty() {
             continue;
         }
-        active = true;
+        // 机关另由受体控制席判交。没有可割草时不复制 ANI 框，也不再启动一轮角色攻击。
+        active |= !device::is_device(o);
+        if !*grass.get_or_insert_with(|| world.instances.iter().any(PassiveObject::local_grass)) {
+            continue;
+        }
+        let boxes = o.attack_boxes();
         let position = o.position();
         cut_grass(
             world,
@@ -480,12 +627,19 @@ impl Battle {
         Ok(())
     }
     /// MAP 物件与怪物生成的可受击物件共用 13、接触框、穿透和攻击历史。
-    fn attack_objects<'a>(rules: &DamageRules, player:&mut PlayerCharacter,
-        targets:impl IntoIterator<Item=&'a mut PassiveObject>, packets:&mut Vec<HitPacket>) -> Result<()> {
-        let owner = player.runtime.network_identity.context("missing actor")?;
+    fn attack_objects<'a>(
+        rules: &DamageRules,
+        player: &mut PlayerCharacter,
+        targets: impl IntoIterator<Item = &'a mut PassiveObject>,
+        packets: &mut Vec<HitPacket>,
+    ) -> Result<()> {
+        player.runtime.network_identity.context("missing actor")?;
+        let mut histories = CollisionHitHistories::from_owners(BTreeMap::from([(1, 1), (2, 2)]))?;
         for target in targets {
             if target.local_grass()
-                || (!target.map_target() && target.leg_target().is_none() && !target.native_damageable())
+                || (!target.map_target()
+                    && target.leg_target().is_none()
+                    && !target.native_damageable())
                 || target.damage_boxes().is_empty()
             {
                 continue;
@@ -497,53 +651,13 @@ impl Battle {
                     break;
                 }
                 let mut pair = Pair {
-                    player,
-                    projectile,
+                    origin: Origin::Player(player, projectile),
                     target,
                     rules,
                     seed: 0,
                     stop: false,
                 };
-                let Some(attack) = pair.attack() else {
-                    continue;
-                };
-                let permissions = AttackPermissions::from(attack);
-                let key = pair.history_key();
-                let previous = pair
-                    .source()
-                    .map_or(&pair.player.runtime.resources.motions.hit_history, |o| {
-                        &o.history
-                    });
-                if previous.objects.contains(&key) {
-                    continue;
-                }
-                let request = HitAttempt {
-                    attacker: 1,
-                    target: key,
-                    execute: false,
-                    copy_contact: true,
-                    collision_mode: 0,
-                    now_ms: pair.player.runtime.resources.now_ms,
-                };
-                let mut histories =
-                    CollisionHitHistories::from_owners(BTreeMap::from([(1, 1), (key, key)]))?;
-                let Some(bounds) =
-                    attempt_hit(permissions, request, &mut histories, &mut pair)?.contact
-                else {
-                    continue;
-                };
-                let id = pair.source().map_or(owner, PassiveObject::local_identity);
-                let registered = pair.source().is_none_or(|o| o.peer_id.is_some());
-                let packet = hit::contact_packet(
-                    pair.player,
-                    id,
-                    pair.target.local_identity(),
-                    bounds,
-                    false,
-                );
-                if pair.accept(&packet)? && registered {
-                    packets.push(packet);
-                }
+                pair.strike(&mut histories, packets)?;
             }
         }
         Ok(())
@@ -591,7 +705,12 @@ impl Battle {
     }
 
     /// 944433 以发送角色的对象表解析本体和飞行物，不从其他席位借用攻击资料。
-    fn accept_object_hit(rules:&DamageRules,player:&mut PlayerCharacter,target:&mut PassiveObject,packet:&HitPacket)->Result<bool>{
+    fn accept_object_hit(
+        rules: &DamageRules,
+        player: &mut PlayerCharacter,
+        target: &mut PassiveObject,
+        packet: &HitPacket,
+    ) -> Result<bool> {
         let projectile = if Some(packet.attacker) == player.runtime.network_identity {
             None
         } else if let Some(i) = player
@@ -605,8 +724,7 @@ impl Battle {
             return Ok(false);
         };
         let mut pair = Pair {
-            player,
-            projectile,
+            origin: Origin::Player(player, projectile),
             target,
             rules,
             seed: 0,

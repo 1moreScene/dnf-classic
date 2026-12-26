@@ -14,6 +14,9 @@ impl PassiveObject {
         self.advance_temporary()?;
         if self.dead {return Ok(());}
         let frame = self.animation.as_ref().and_then(|a| a.frame);
+        if self.definition.map_native.is_some() && let Some(frame) = frame {
+            self.update_digestive(frame);
+        }
         let controls = !self.remote || self.peer_id.is_none();
         if matches!(self.definition.class, Class::CNAuxoRoot) {
             // 60FEC0 不调用 4AAE90：0、1 帧只播一次，超过 1 后走 +64 → 609D20，不发送 17。
@@ -178,6 +181,7 @@ pub(super) enum Class {
     CNEpidemicRasaCreater(Box<khazan::FieldMotions>),
     CNEpidemicRasa(Box<epidemic_rasa::Motions>),
     Generic,
+    CNRDPassiveObject,
     CNSacrificeOfDrakeSlower,
     CNDrakeChain,
     Blast(Vec<AttachedClip>),
@@ -219,7 +223,7 @@ pub(super) enum Class {
     CNNugolBall(Box<super::nugol_ball::Resources>),
     TombStone(Box<crate::skill::CNRDSkill>),
     StandaloneWarning,
-    KagelBombSub(Vec<Arc<crate::particle_scene::GraphicSource>>),
+    KagelBombSub(Vec<Arc<crate::particle_scene::GraphicSource>>, std::ops::Range<usize>),
     EarthFire(Arc<crate::particle_scene::GraphicSource>),
     AraclothoMissile(Arc<crate::particle_scene::GraphicSource>),
     OnLand(Arc<ObjectDefinition>,i32),
@@ -229,6 +233,7 @@ pub(super) enum Class {
     TemporaryHit,
     EarthQuake,
     DendroidNeedle,
+    DendroidSeed(Option<Arc<ObjectDefinition>>),
     HunterSpittle(AttachedClip),
     EntangleVine(AttachedClip),
     MountSub(EffectClip),
@@ -285,6 +290,7 @@ pub(super) enum Class {
     CNCosmoFiendAdorGenerator(Arc<ObjectDefinition>),
     CNCosmoFiendFireBall(AttachedClip),
     CNBubbleBullet(Arc<super::vapor::Bubble>),
+    CNVehomosNenGuard(Box<super::nen_guard::Guard>),
     CNSteamChaser(Arc<super::vapor::Steam>),
     CNFlyBombSub(Vec<AttachedClip>),
     /// 5F0E80 切换主体，60D690 则只切换附层。两类的子对象均取自 OBJ 整数表。
@@ -341,6 +347,7 @@ impl Class {
             30503 => Self::CNCosmoFiendAdorGenerator(Arc::new(ObjectDefinition::load(pvf,30506)?)),
             30502 => Self::CNCosmoFiendFireBall(AttachedClip::load(pvf,owner,d.motions.first().context("missing fireball loop")?,0,0)?),
             30513 => Self::CNBubbleBullet(super::vapor::Bubble::load(pvf,owner,d)?),
+            30517 => Self::CNVehomosNenGuard(super::nen_guard::Guard::load(pvf, owner, d)?),
             30514 => Self::CNSteamChaser(super::vapor::Steam::load(pvf,owner,d)?),
             30068 | 30069 | 48009 => Self::CNSunkenRock(super::sunken::Resources::load(pvf,owner,d)?),
             // 60FD60、6CCE00：同类两份 OBJ 共用原 PoisonBug.ptl，创建参数传给发射器方向。
@@ -472,7 +479,7 @@ impl Class {
                 AttachedClip::load(pvf,owner,"Animation/IllusionSlashWaveBottom2.ani",0,1)?,
             ], EffectClip::load(pvf, "passiveobject/character/swordman/animation/illusionslashwavehit.ani")?),
             // 616485、616622、6168E8、616A63 均构造 604860。6CB990 从 +544 读取两条绝对路径。
-            30024 | 30035 | 30064 | 30078 | 30548 => {
+            30024 | 30032 | 30035 | 30064 | 30078 | 30548 => {
                 let paths = d.string_data.get(..2).context("missing bomb particles")?;
                 Self::KagelBombSub(
                     paths
@@ -481,6 +488,7 @@ impl Class {
                             crate::particle_scene::GraphicSource::load(pvf, &p.to_ascii_lowercase())
                         })
                         .collect::<Result<_>>()?,
+                    0..0,
                 )
             }
             // 605985、D8D598。烟雾按导弹背后的偏移持续产生，运动 PTL 仍由投掷者提供。
@@ -488,7 +496,7 @@ impl Class {
                 pvf, "passiveobject/monster/spider/particle/bossmissilesmog.ptl",
             )?),
             // 61861A 和 6186D3 均为有时限地火，6B7910 两种样式共用同一粒子。
-            30046 | 40003 => Self::EarthFire(crate::particle_scene::GraphicSource::load(
+            30046 | 30051 | 30052 | 40003 | 40006 => Self::EarthFire(crate::particle_scene::GraphicSource::load(
                 pvf,
                 "passiveobject/common/particle/firemissileparticlefloor.ptl",
             )?),
@@ -537,6 +545,17 @@ impl Class {
                 Self::TrackingIceWave(clips, Arc::new(doc))
             }
             21023 | 30053 | 30054 | 48002 | 48051 => Self::EarthQuake,
+            // 616533 共享构造，6052C0 仅爆裂种子注销时触发 30033。
+            30030 => Self::DendroidSeed(None),
+            30031 => Self::DendroidSeed(Some(Arc::new(ObjectDefinition::load(pvf,30033)?))),
+            // 6165A7 → 49C040。仅无动作脚本、无销毁条件且透明收尾的基础类可释放运行时。
+            30033 if d.basic_action.is_none() && d.actions.is_empty() && d.last_action.is_none()
+                && d.effects.is_empty() && d.particles.is_empty() && d.sounds.is_empty()
+                && d.destroy.condition.is_empty() && d.destroy.time_limit.is_none()
+                && let Some(path) = d.basic_motion.as_deref()
+                && Animation::parse_for_playback(&pvf.read(&relative(owner,path)?)?)?.frames.last()
+                    .and_then(|f|f.parameters.iter().rev().find(|p|p.code==9))
+                    .is_some_and(|p|matches!(p.value,dnf_pvf::ani::Value::Rgba([_,_,_,0]))) => Self::CNRDPassiveObject,
             30038..=30040 => Self::DendroidNeedle,
             30540 => Self::CNHeadlessSkeletonHead,
             30065 | 30321 | 40007 => Self::RedRock,
@@ -775,11 +794,12 @@ impl ThunderBolt {
 impl Class {
     /// 6B7C06、6BB22B、5EC879 与 6BBDED 使用 +104 挂同一时钟起点的独立动画。
     pub(super) fn attach(
-        &self,
+        &mut self,
         pvf: &Archive,
         owner: &str,
         doc: &PassiveObjectDocument,
         basic: &mut ObjectAction,
+        check: &mut ResourceCheck,
     ) -> Result<()> {
         let clip = match self {
             // 639D40 两个附层按原表顺序同步启动。
@@ -809,16 +829,15 @@ impl Class {
                 0,
                 1,
             )?,
-            Self::KagelBombSub(_) => {
-                // 6CB8E0 在地面按原顺序叠加三层 ANI。
+            Self::KagelBombSub(_, ground) => {
+                // 6CB8E0 按原槽决定地面层。ADE024 缺片只使本层结束，不允许把第三层提前到地面。
+                *ground = basic.attached.len()..basic.attached.len();
                 for (slot, layer) in [(0, 2), (1, 1), (2, 1)] {
-                    basic.attached.push(AttachedClip::load(
-                        pvf,
-                        owner,
-                        doc.motions.get(slot).context("missing bomb layer")?,
-                        0,
-                        layer,
-                    )?);
+                    let path = relative(owner, doc.motions.get(slot).context("missing bomb layer")?)?;
+                    if let Some(clip) = check.animation(pvf, &path)? {
+                        basic.attached.push(AttachedClip {path, clip, frame: 0, layer});
+                        if slot < 2 {ground.end += 1;}
+                    }
                 }
                 return Ok(());
             }
@@ -1021,7 +1040,7 @@ impl PassiveObject {
                     scene.emit_directed(source, clock, point, self.level != 0, now, None)?;
                 }
             }
-            Class::KagelBombSub(groups) if !self.class_emitted => {
+            Class::KagelBombSub(groups, _) if !self.class_emitted => {
                 for group in groups {
                     scene.emit_at(group, point, self.motion.right, now)?;
                 }
@@ -1052,6 +1071,7 @@ impl PassiveObject {
         self.start_cloud()?;
         self.start_meteor()?;
         self.start_bubble()?;
+        self.start_nen_guard()?;
         self.start_steam()?;
         self.start_flame()?;
         self.start_halloween()?;
@@ -1142,7 +1162,7 @@ impl PassiveObject {
                 let start = body.frame_time_ms(1);
                 self.last_class_reset = now.wrapping_add(start);
             }
-            Class::KagelBombSub(_) => self.class_sound("BOMB_EXPLOSION"),
+            Class::KagelBombSub(..) => self.class_sound("BOMB_EXPLOSION"),
             Class::KallaShadow(_) => self.class_sound("KALA_THROW"),
             Class::KallaFire(layers) => {
                 self.attack.as_mut().context("missing Kalla fire ATK")?.damage = self.level as f32;
@@ -1451,6 +1471,7 @@ impl PassiveObject {
         if matches!(self.definition.class,Class::CNDarkSteelDarkCloud(_)){self.advance_darksteel_cloud(now,map,bodies)?;}else{self.advance_cloud(now)?;}
         self.advance_meteor(now)?;
         self.advance_bubble(now)?;
+        self.advance_nen_guard(now)?;
         self.advance_steam(now)?;
         self.advance_flame(now,effects)?;
         self.advance_halloween()?;
@@ -1521,7 +1542,7 @@ impl PassiveObject {
             }
             // 64054C 核对控制权，640566 在主体结束后由控制端销毁。
             Class::CNGhostHardAttackCharge(_) if finished && controls => self.destroy()?,
-            Class::ReleaseWave | Class::NormalWave | Class::ChargeCrashSub | Class::Laser(_) | Class::KagelBombSub(_) if finished => {
+            Class::ReleaseWave | Class::NormalWave | Class::ChargeCrashSub | Class::Laser(_) | Class::KagelBombSub(..) if finished => {
                 self.destroy()?
             }
             // 6CBDB5 的 FFFF 仅跳过创建，6CBEC7 仍注销预警。
@@ -1547,7 +1568,8 @@ impl PassiveObject {
                 self.install_motion(land.path.clone(),Some(land.clip.clone()),now)?;
                 self.attack_enabled = false;
             }
-            Class::EarthFire(_) if now.wrapping_sub(self.last_class_reset) > 0 => self.destroy()?,
+            // 6B7A60 → 4ABA40 → 4A5DD0(0) 只有控制端发送 17。副本不能按自己的随机寿命抢先回收。
+            Class::EarthFire(_) if controls && now.wrapping_sub(self.last_class_reset) > 0 => self.destroy()?,
             Class::Laser(interval) if now.wrapping_sub(self.last_class_reset) > *interval => {
                 self.history.reset_for_attack();
                 self.last_class_reset = now;
@@ -1765,10 +1787,9 @@ impl PassiveObject {
             // 6B755F 仅关闭攻击。生成器完成时才走销毁和停声分支。
             self.attack_enabled = false;
         }
-        if matches!(
-            self.definition.class,
-            Class::FireExplosion(_) | Class::ThunderBolt(_)
-        ) && finished
+        // 6B8A91 与地火共用 +170(0)。观察端在动画末帧和 17 之间仍可按实际编号接收 13。
+        if finished && (matches!(self.definition.class, Class::ThunderBolt(_))
+            || controls && matches!(self.definition.class, Class::FireExplosion(_)))
         {
             self.destroy()?;
         }

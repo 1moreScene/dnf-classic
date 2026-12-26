@@ -283,8 +283,8 @@ pub struct Scene {
     pub(crate) tile_camera: [i32; 2],
     // 地图按层及 Y 排序绘制，按原始动画序号保存句柄，供主体和附件直接定位。
     pub(crate) map_animations: Vec<Option<ControlId>>,
-    /// 4911EC 每条地图背景动画只登记一份时钟和一个固定的横向平铺周期。
-    pub(crate) background_periods: std::collections::BTreeMap<usize, i32>,
+    /// MAP 背景与物件附层各自登记一次。重复列沿用同一 ANI 的时间和裁剪。
+    pub(crate) background_periods: std::collections::BTreeMap<usize, crate::map_objects::BackgroundRepeat>,
     pub(crate) actor_objects:
         std::collections::BTreeMap<(u16, u32), crate::map_objects::ActorObjectView>,
     pub(crate) sprite_outlines: std::collections::BTreeMap<usize, [u8; 3]>,
@@ -294,6 +294,7 @@ pub struct Scene {
     pub(crate) jitter_images: std::collections::BTreeSet<usize>,
     pub(crate) sprite_styles: std::collections::BTreeMap<usize, crate::canvas::SpriteStyle>,
     pub(crate) hit_draws: Vec<crate::hit_layers::HitDraw>,
+    pub(crate) map_particles: Vec<crate::town::ParticleDraw>,
     /// 按姓名绘制顺序登记的决斗场保护条，仅在有受击额度时分配。
     pub(crate) protection_bars: Vec<crate::dungeon::pvp::ProtectionBars>,
     pub(crate) shadows: crate::shadow::GroundShadows,
@@ -543,6 +544,7 @@ impl Scene {
             sprite_styles: Default::default(),
             sprite_outlines: Default::default(),
             hit_draws: Vec::new(),
+            map_particles: Vec::new(),
             protection_bars: Vec::new(),
             shadows: Default::default(),
             actor_effects: Default::default(),

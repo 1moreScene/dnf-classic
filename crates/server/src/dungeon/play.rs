@@ -9,6 +9,7 @@ use std::{collections::BTreeMap, time::Instant};
 mod discard;
 mod hell;
 pub(super) mod event_monsters;
+pub(super) mod room_random;
 #[cfg(all(debug_assertions, not(feature = "packaged")))]
 mod gm;
 mod revival;
@@ -143,6 +144,48 @@ impl Combat {
         self.masters.get(&uid).copied().unwrap_or(host) == actor
     }
 
+    /// 50B9C2、4D25BF 由受体控制席发 42。参考服 processMonsterDeath 按存活对象结算，
+    /// 击杀者不决定报告权。先排除旧房、重复和越权报告，再检查贡献和无归属分支。
+    fn can_report_death(
+        &self,
+        pvf: &dnf_pvf::Archive,
+        room: &dnf_game::dungeon::Room,
+        cmd: &DieMonster,
+        actor: u16,
+        host: u16,
+        seats: [Option<u16>; 4],
+    ) -> Result<bool> {
+        let members = self.room_members.unwrap_or(seats);
+        if !members.contains(&Some(actor)) || !self.controls(cmd.uid, actor, host)
+            || !self.alive.contains_key(&cmd.uid)
+        {
+            return Ok(false);
+        }
+        if cmd.killer != u16::MAX {
+            return Ok(members.contains(&Some(cmd.killer))
+                || self.companions.contains(&cmd.killer)
+                || self.summoned_apcs.contains_key(&cmd.killer));
+        }
+        // 50BB85 仅统计活动对象。场地机关和它创建的被动对象都不会占一行贡献。
+        // 42 没有机关编号。坐标是死亡时的位置，不能用它要求受体仍与最初的攻击框相交。
+        // 本服对无贡献报告检查房间边界，旧版全零占位仍须有已知脚本或清场依据。
+        if cmd.contributions.is_empty() {
+            if cmd.position != [0; 2] && room.collision.contains_position(cmd.position.map(i32::from)) {
+                return Ok(true);
+            }
+        } else if cmd.contributions.len() <= 0xfe
+            && cmd.contributions.iter().any(|&(net, id, damage, count)| {
+                net == 0x211 && id != cmd.uid && (damage as i32) > 0 && count > 0
+                    && matches!(&room.start.info, MapInfo::Create(data) | MapInfo::Recreate(data)
+                        if data.monsters.iter().any(|m| !m.is_apc() && m.monster_unique_id == id))
+            })
+        {
+            return Ok(true);
+        }
+        Ok(self.boss_clear.is_some() && !self.bosses.contains_key(&cmd.uid)
+            || self.scripted_death(pvf, cmd.uid)?)
+    }
+
     /// 核查 7DFC10 逃跑、848E6C 原生自毁和 ACT 声明。AE5B70 允许来源的 42 先于受体到达。
     fn scripted_death(&self, pvf: &dnf_pvf::Archive, uid: u16) -> Result<bool> {
         use dnf_game::dungeon::battle::{captain_defeated, declared_destruction, declared_removal_destruction};
@@ -197,7 +240,23 @@ impl Combat {
         Ok(())
     }
 
-    /// PromoteNormalMonsters 在 MAP 中按摆放行抽取，DGN 的普通难度使用人数展开后的实例。
+    /// ApplyDungeonChampions 取完整 DGN 首组尺寸，按难度分别截断权重和阈值。阈值可以超过 100。
+    fn champion_threshold(entry: &DungeonEntry) -> i64 {
+        let script = entry.script();
+        let Some(counts) = script.champion else { return 0 };
+        let Some(maze) = script.mazes.first() else { return 0 };
+        let [width, height] = maze.size;
+        let difficulty = usize::from(entry.difficulty());
+        let Some(&scale) = [100_i64, 150, 250, 500].get(difficulty) else { return 0 };
+        if !(1..=256).contains(&width) || !(1..=256).contains(&height)
+            || counts.iter().any(|&count| count < 0) {
+            return 0;
+        }
+        let weighted = i64::from(counts[difficulty]) * scale / 100;
+        weighted * 100 / (i64::from(width) * i64::from(height))
+    }
+
+    /// PromoteNormalMonsters 在 MAP 中按摆放行抽取，DGN 按人数展开后的实例再独立选一只。
     fn promote(
         entry: &DungeonEntry,
         map: &dnf_pvf::town::dungeon_map::DungeonMap,
@@ -221,21 +280,15 @@ impl Combat {
                 m.monster_type = 1;
             }
         }
-        if let Some([count, ..]) = entry.script().champion
-            && count > 0
-            && let Some(maze) = entry.script().mazes.first()
-        {
-            let [width, height] = maze.size;
-            let area = i64::from(width) * i64::from(height);
-            if area > 0 && rng.random_range(0..100i64) < i64::from(count) * 100 / area {
-                let indices = monsters
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(i, m)| eligible(m).then_some(i))
-                    .collect::<Vec<_>>();
-                if let Some(&i) = indices.choose(&mut rng) {
-                    monsters[i].monster_type = 1;
-                }
+        let threshold = Self::champion_threshold(entry);
+        if threshold > 0 && rng.random_range(0..100i64) < threshold {
+            let indices = monsters
+                .iter()
+                .enumerate()
+                .filter_map(|(i, m)| eligible(m).then_some(i))
+                .collect::<Vec<_>>();
+            if let Some(&i) = indices.choose(&mut rng) {
+                monsters[i].monster_type = 1;
             }
         }
     }
@@ -293,7 +346,7 @@ impl Combat {
         Ok(monsters)
     }
 
-    /// 建房完成普通怪物展开后追加建筑掉落和待触发怪物，折返时保留原地面 UID。
+    /// 首房和新房都在普通怪物展开后分配活动，再追加建筑掉落与待触发怪物。
     pub(super) fn prepare_room(
         &mut self,
         pvf: &dnf_pvf::Archive,
@@ -302,6 +355,8 @@ impl Combat {
         map_index: u16,
         members: usize,
         pos: [u8; 2],
+        db: &crate::db::Connection,
+        seed: u32,
     ) -> Result<MapCreateInfo> {
         let mut data = MapCreateInfo {
             map_index,
@@ -309,7 +364,7 @@ impl Combat {
             items: vec![],
             hell_enabled: 0,
         };
-        self.append_event_monsters(entry, pos, &mut data, |n| rand::rng().random_range(0..n))?;
+        self.room_event_monsters(pvf, entry, db, seed, pos, &mut data)?;
         let rows = &maps.maps[&map_index].map.dungeon;
         if !rows.special_passive_objects.is_empty() {
             if self.rules.is_none() {
@@ -374,9 +429,11 @@ impl Combat {
         }
         let room = entry.room().context("missing room")?;
         let pos = cmd.position;
+        // 54F701 由队长发起，48FF99 写队长自己的坐标。多数队员可在另一处门口。
+        let party_move = seats.iter().flatten().count() > 1;
         if !room.gates.iter().any(|g| {
             g.destination == Some(pos.map(i32::from))
-                && g.contains(cmd.actor_position.map(|v| v as i32))
+                && (party_move || g.contains(cmd.actor_position.map(|v| v as i32)))
         }) {
             return Ok(Some(vec![0, 0x12]));
         }
@@ -402,10 +459,10 @@ impl Combat {
         let mut rng = rand::rng();
         // 仅在合法过门时暂存战斗状态。建图或扣费失败时，原房间的 UID、地面物品及计时保持不变。
         let mut next = self.clone();
-        next.plan_event_monsters(pvf, entry, db, |n| rng.random_range(0..n))?;
         next.switch_cleared_room(room.start.position, pos);
-        let info = if entry.visited(pos) {
-            MapInfo::Reuse
+        let (map_random_seed, info) = if let Some(previous) = entry.loaded_room(pos) {
+            // DungeonWorldState.RoomSeed 在回访时仍取已发送的值，不再计划或追加活动怪。
+            (previous.start.map_random_seed, MapInfo::Reuse)
         } else {
             let map_index = if let Some(room) = self.quest_room.filter(|r| r.position == pos) {
                 room.map
@@ -417,7 +474,11 @@ impl Combat {
                     .and_then(|r| r.maps.choose(&mut rng))
                     .context("missing MAP candidate")?
             };
-            MapInfo::Create(next.prepare_room(pvf,entry,maps,map_index,seats.iter().flatten().count(),pos)?)
+            let seed = room_random::fresh_seed();
+            let data = next.prepare_room(
+                pvf, entry, maps, map_index, seats.iter().flatten().count(), pos, db, seed,
+            )?;
+            (seed, MapInfo::Create(data))
         };
         // 地图 APC 使用频道分配的唯一编号，召唤 APC 过门时避开这些编号。
         next.summoned_apcs.retain(|_, owner| !next.dead.contains(owner));
@@ -429,7 +490,7 @@ impl Combat {
         next.summoned_apcs = ids.into_iter().map(|(old, new)| (new, next.summoned_apcs[&old])).collect();
         let frame = Notification::StartMap(StartMap {
             position: pos,
-            map_random_seed: rng.random(),
+            map_random_seed,
             dungeon_flags: next.grade(),
             info,
         })
@@ -1067,7 +1128,8 @@ impl Session {
         match opcode {
             MOVE_MAP => {
                 let cmd = MoveMap::parse(body)?;
-                if state.dead.contains(&actor) {
+                // 54F1ED 只统计活人，54F6AB 仍按实际队长提交。团灭时无人能选门。
+                if !is_host || seats.iter().flatten().all(|id| state.dead.contains(id)) {
                     return Ok(Some(vec![0, 0x13]));
                 }
                 let fatigue = entry.script().uses_fatigue();
@@ -1135,30 +1197,7 @@ impl Session {
                     PlayEvent::Batch(uid,_)=>uid,
                     _=>{
                     let cmd = DieMonster::parse(body)?;
-                    let room_members = state.room_members.unwrap_or(seats);
-                    // 过门后地图友军仍可成为击杀来源，命令仍由目标控制者提交。
-                    let friendly = state.companions.contains(&cmd.killer);
-                    // 50165C 没有角色归属时保留 FFFF。只接受本房间另一只地图怪物的正伤害记录。
-                    let monster_damage = cmd.killer == u16::MAX && !cmd.contributions.is_empty()
-                        && cmd.contributions.len() <= 0xfe
-                        && cmd.contributions.iter().any(|&(net, id, damage, count)| {
-                            net == 0x211 && id != cmd.uid && (damage as i32) > 0 && count > 0
-                                && matches!(&room.start.info, MapInfo::Create(data) | MapInfo::Recreate(data)
-                                    if data.monsters.iter().any(|m| !m.is_apc() && m.monster_unique_id == id))
-                        });
-                    // AECE83 → 50B9CF 的脚本销毁可能没有攻击者。仍须核对本房原生自毁入口或 ACT 的对象域。
-                    let scripted = cmd.killer == u16::MAX && state.controls(cmd.uid, actor, host)
-                        && state.scripted_death(pvf, cmd.uid)?;
-                    if !state.controls(cmd.uid, actor, host)
-                        || !room_members.contains(&Some(actor))
-                        || !(friendly || room_members.contains(&Some(cmd.killer))
-                            || state.summoned_apcs.contains_key(&cmd.killer)
-                            || monster_damage
-                            || scripted
-                            || cmd.killer == u16::MAX
-                                && state.boss_clear.is_some()
-                                && !state.bosses.contains_key(&cmd.uid))
-                    {
+                    if !state.can_report_death(pvf, room, &cmd, actor, host, seats)? {
                         return Ok(None);
                     }
                     cmd.uid

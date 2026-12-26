@@ -101,7 +101,7 @@ DGN 1502 为 `dungeon/ancient/noirpera.dgn`，基准等级 58，最低要求 53�
 
 两段 DGN 均为双整数头和五整数行。参考服公开的数据名为 EventMonsterRules、EventMonsterRow、EventMonsterPlanner。头为 Attempts、Chance；行依次为 Monster、Count、Weight、RandomDrops、SpecificDrops。诺伊佩拉第一段为 `1,6000 / 61728,1,300,80,1`，末尾的 80 是随机掉落次数，并非怪物等级。
 
-第一段已接入参考服的活动 36 开关：复用 `dnf_event_log` 原表字段和 `start_time<=当前时刻 AND end_time=0` 条件。沿参考服 DungeonRoomsHandler 在首次有效 MOVE_MAP 时按概率、权重和房间选择保存一份共享计划，首房入场不额外插入事件怪物；候选按整个迷宫 Y、X 顺序枚举非 AA 格，不限于起点连通区域，重复抽中同房间跳过，不重抽。建房追加独立 UID，等级取 basis level，出生点取原普通怪物位置，掉落次数单独保存。通知 29、加载、死亡、清房、折返和普通房间共用入口；未启用活动不刷怪。开启后的计划不因过门重新抽取。
+第一段已接入参考服的活动 36 开关，复用 `dnf_event_log` 原表字段和 `start_time<=当前时刻 AND end_time=0` 条件。复核 `DungeonEntryHandler.cs:790` 后，首房即按概率、权重和房间选择保存一份共享计划，首房被抽中时也会追加。候选按整个迷宫 Y、X 顺序枚举非 AA 格，不限于起点连通区域，重复抽中同房间跳过，不重抽。建房追加独立 UID，等级取 basis level，出生点取原普通怪物位置，掉落次数单独保存。通知 29、加载、死亡、清房、折返和普通房间共用入口。未启用活动不刷怪，计划不因过门重新抽取。见[首房调用链与房间种子](bloodhell-events.md)。
 
 客户端另外实现 `494E59 / 4954AB` 的大于等于 100 的行号取余一百、读取 MAP event monster position 的消费者。参考服 AppendEventMonsters 当前使用普通行位置，不擅自改成这条专用位置路径。
 

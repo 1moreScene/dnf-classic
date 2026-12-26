@@ -398,6 +398,10 @@ impl Monster {
         if self.data.szak_guard.is_some() {
             self.szak_after_skeleton(has, now)?;
         }
+        // 824F40 的 +6EC 与 824220 和亚德炎共用 23001 的发现、接近和吞食。
+        if self.data.lower_spirit.is_some() && self.advance_ador_decoy_ai(now)? {
+            return Ok(true);
+        }
         if ranged {
             self.advance_native_ai_mode_base(has, now)?;
         }
@@ -464,6 +468,9 @@ impl Monster {
     }
     /// 80F456 的等级浮点倍率和 812D7B 的固定等级同时供 15h、16h 核对。
     pub(super) fn native_circle_child(&self, basis: i32) -> Option<(u16, u8)> {
+        if let Some((id, level, _)) = self.spirit_child() {
+            return Some((id, level));
+        }
         match self.info.monster_index {
             _ if self.data.sorceress.is_some() => Some((self.data.sorceress.as_ref()?.child, basis.try_into().ok()?)),
             1010 => self.offering_row(),
@@ -722,8 +729,8 @@ impl Heal {
 }
 impl Monster {
     /// 472690 的数值进入公共恢复队列，观察席仅推进时钟和图形。
-    fn start_healing(&mut self, amount: i32, duration: i32, now: i32) -> Result<()> {
-        let heal = self.data.heal.as_ref().context("missing HP recovery")?;
+    pub(super) fn start_healing(&mut self, heal: &Heal, amount: i32, duration: i32, now: i32) -> Result<()> {
+        self.healing_particle = Some(Arc::clone(&heal.particle));
         self.recovery
             .push(crate::character::recovery::RecoveryVisual::from_clip(
                 &heal.motion,
@@ -746,19 +753,21 @@ impl Monster {
         }
         if self.hp <= 0 || self.acknowledged {
             self.recovery.clear();
+            self.healing_particle = None;
             return Ok(());
         }
-        let heal = self.data.heal.as_ref().context("missing HP recovery")?;
+        let particle = self.healing_particle.as_ref().context("missing HP recovery")?;
         let mut origin = self.position();
         origin[2] += 60;
         for v in &mut self.recovery {
             if let Some(tag) = v.advance_frame(now)? {
                 self.native.sounds.push(tag);
                 p.particles
-                    .emit_at_position(&heal.particle, origin, true, now);
+                    .emit_at_position(particle, origin, true, now);
             }
         }
         self.recovery.retain(|v| !v.effect.animation.finished);
+        if self.recovery.is_empty() { self.healing_particle = None; }
         Ok(())
     }
 
@@ -775,7 +784,8 @@ impl Monster {
             return self.hit_durable_trap(object, packet, rules, room_seed, now);
         }
         if self.info.monster_index == 50096 {
-            self.start_healing(self.max_hp() / 4, 250, now)?;
+            let data = self.data.clone();
+            self.start_healing(data.heal.as_deref().context("missing HP recovery")?, self.max_hp() / 4, 250, now)?;
             object.consume_flower();
         } else {
             object.map_contact(false, true, self.position()[0], now)?;

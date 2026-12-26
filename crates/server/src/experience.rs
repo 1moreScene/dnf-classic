@@ -227,7 +227,7 @@ impl Session {
         let (row, result, frames) = match self.consume_permanent_item(store, body) {
             Ok(committed) => committed,
             Err(error) => {
-                eprintln!("拒绝使用永久增长道具：{error:#}");
+                server_error!("拒绝使用永久增长道具：{error:#}");
                 return Ok(vec![0, 19]);
             }
         };

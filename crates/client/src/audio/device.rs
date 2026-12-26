@@ -18,6 +18,28 @@ use std::{
 
 // 每块十毫秒。通常预混一块，大回调或欠载时启用第二块。先等空位再混音。
 type Block = [[f32; 2]; RATE as usize / 100];
+// MuMu 的 AudioFlinger 每轮 1024 帧 / 48000 Hz，单次超过两块。留出两轮的调度余量。
+const ANDROID_RATE: u32 = 48_000;
+const ANDROID_BLOCKS: usize = 2 * (1024 * 100_usize).div_ceil(ANDROID_RATE as usize);
+
+/// Android 在设备支持时按系统混音频率输出，游戏混音和音乐仍使用各自的原始时钟。
+#[cfg(target_os = "android")]
+fn android_config(device: &cpal::Device, default: cpal::SupportedStreamConfig) -> cpal::SupportedStreamConfig {
+    let rate = cpal::SampleRate(ANDROID_RATE);
+    device.supported_output_configs().ok().and_then(|mut configs| {
+        configs.find(|c| c.channels() == default.channels() && c.sample_format() == default.sample_format()
+            && c.min_sample_rate() <= rate && rate <= c.max_sample_rate())
+            .map(|c| c.with_sample_rate(rate))
+    }).unwrap_or(default)
+}
+
+#[cfg(target_os = "android")]
+#[derive(Default)]
+struct Counters {
+    frames: std::sync::atomic::AtomicU64,
+    missing: std::sync::atomic::AtomicU64,
+    burst: std::sync::atomic::AtomicUsize,
+}
 #[cfg(test)]
 pub(super) static SIGNAL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 enum Update {
@@ -35,19 +57,28 @@ pub(crate) struct Output {
     stage: Vec<String>,
     map: super::AudioMap,
     listener: i32,
+    #[cfg(target_os = "android")]
+    stats: (Arc<Counters>, std::time::Instant),
 }
 
 impl Output {
-    /// 启动单一设备，平台选定的默认声道数和采样率保持不变。
+    /// 启动单一设备，桌面使用系统默认值，Android 为大回调预先准备连续数据。
     pub fn open(root: &Path) -> Result<Self> {
         let device = cpal::default_host()
             .default_output_device()
             .context("no audio output device")?;
         let config = device.default_output_config()?;
-        let (blocks, rx) = mpsc::sync_channel(2);
-        let (refill, slots) = mpsc::sync_channel(2);
-        refill.try_send(())?;
+        #[cfg(target_os = "android")]
+        let config = android_config(&device, config);
+        let capacity = if cfg!(target_os = "android") { ANDROID_BLOCKS } else { 2 };
+        let (blocks, rx) = mpsc::sync_channel(capacity);
+        let (refill, slots) = mpsc::sync_channel(capacity);
+        for _ in 0..if cfg!(target_os = "android") { capacity } else { 1 } {
+            refill.try_send(())?;
+        }
         let source = Resampler::new(rx, refill, u64::from(config.sample_rate().0));
+        #[cfg(target_os = "android")]
+        let stats = (source.stats.clone(), std::time::Instant::now());
         let failed = Arc::new(AtomicBool::new(false));
         let stream = match config.sample_format() {
             SampleFormat::F32 => stream::<f32>(&device, &config.config(), source, failed.clone())?,
@@ -59,7 +90,11 @@ impl Output {
         };
         let mut processor = AudioProcessor::open(root)?;
         let (tx, commands) = mpsc::channel();
+        #[cfg(target_os = "android")]
+        let (ready, primed) = mpsc::channel();
         let worker = thread::Builder::new().name("audio".into()).spawn(move || {
+            #[cfg(target_os = "android")]
+            let mut remaining = capacity;
             while slots.recv().is_ok() {
                 for message in commands.try_iter() {
                     let result = match message {
@@ -82,10 +117,21 @@ impl Output {
                 if blocks.send(block).is_err() {
                     break;
                 }
+                #[cfg(target_os = "android")]
+                if remaining > 0 {
+                    remaining -= 1;
+                    if remaining == 0 {
+                        let _ = ready.send(());
+                    }
+                }
             }
         })?;
+        #[cfg(target_os = "android")]
+        primed.recv()?;
         stream.play()?;
         Ok(Self {
+            #[cfg(target_os = "android")]
+            stats,
             stream: Some(stream),
             failed,
             tx,
@@ -98,6 +144,14 @@ impl Output {
 
     /// 仅转交变化的场景和帧内一次性事件，持续重绘不重复启动背景音乐。
     pub fn submit(&mut self, scene: &mut Scene) {
+        #[cfg(target_os = "android")]
+        if self.stats.1.elapsed().as_secs() >= 5 {
+            let (stats, start) = &mut self.stats;
+            eprintln!("DNF_AUDIO elapsed_ms={} frames={} missing={} max_callback={}",
+                start.elapsed().as_millis(), stats.frames.swap(0, Ordering::Relaxed),
+                stats.missing.swap(0, Ordering::Relaxed), stats.burst.swap(0, Ordering::Relaxed));
+            *start = std::time::Instant::now();
+        }
         // 设备被移除后回调可能不再取块。释放接收端以唤醒生产者，并停止积压控制消息。
         if self.failed.load(Ordering::Relaxed) {
             drop(self.stream.take());
@@ -136,6 +190,10 @@ impl Drop for Output {
 }
 
 struct Resampler {
+    #[cfg(target_os = "android")]
+    stats: Arc<Counters>,
+    #[cfg(any(test, target_os = "android"))]
+    missing: u64,
     rx: Receiver<Block>,
     refill: SyncSender<()>,
     reserve: bool,
@@ -151,7 +209,11 @@ impl Resampler {
         Self {
             rx,
             refill,
-            reserve: false,
+            reserve: cfg!(target_os = "android"),
+            #[cfg(target_os = "android")]
+            stats: Default::default(),
+            #[cfg(any(test, target_os = "android"))]
+            missing: 0,
             block,
             index: block.len(),
             clock: super::StereoClock::new(rate),
@@ -171,6 +233,8 @@ impl Resampler {
             if self.index == self.block.len() {
                 let Ok(block) = self.rx.try_recv() else {
                     self.enable_reserve();
+                    #[cfg(any(test, target_os = "android"))]
+                    { self.missing += 1; }
                     return [0.; 2];
                 };
                 // 每取出一块只归还一个位置。设备回调不能等待混音线程。
@@ -220,6 +284,13 @@ fn stream<T: SizedSample + FromSample<f32>>(
                     frame[2..].fill(T::EQUILIBRIUM);
                 }
             }
+            #[cfg(target_os = "android")]
+            {
+                let frames = samples.len() / channels;
+                source.stats.frames.fetch_add(frames as u64, Ordering::Relaxed);
+                source.stats.burst.fetch_max(frames, Ordering::Relaxed);
+                source.stats.missing.fetch_add(std::mem::take(&mut source.missing), Ordering::Relaxed);
+            }
         },
         move |err| {
             if matches!(err, cpal::StreamError::DeviceNotAvailable) {
@@ -256,5 +327,39 @@ fn refill_after_consumption() -> Result<()> {
     assert_eq!(slots.try_iter().count(), 1);
     drop(source);
     assert_eq!(slots.try_recv(), Err(mpsc::TryRecvError::Disconnected));
+    Ok(())
+}
+
+/// 用实测的 48 kHz / 1024 帧请求模拟连续两次回调，期间不调度混音线程。
+#[test]
+fn android_burst_preserves_clock() -> Result<()> {
+    let rate = u64::from(ANDROID_RATE);
+    let (tx, rx) = mpsc::sync_channel(ANDROID_BLOCKS);
+    let (refill, slots) = mpsc::sync_channel(ANDROID_BLOCKS);
+    let mut audio = Resampler::new(rx, refill, rate);
+    audio.reserve = true;
+    let block = [[0.5; 2]; RATE as usize / 100];
+    for _ in 0..ANDROID_BLOCKS {
+        tx.send(block)?;
+    }
+    let mut consumed = 0;
+    let mut out = 0;
+    while out < ANDROID_RATE {
+        for _ in 0..2048.min(ANDROID_RATE - out) {
+            let value = audio.read(rate);
+            if out > 1 {
+                assert_eq!(value, [0.5; 2]);
+            }
+            out += 1;
+        }
+        for () in slots.try_iter() {
+            consumed += 1;
+            tx.try_send(block)?;
+        }
+    }
+    assert_eq!(audio.missing, 0);
+    assert_eq!(consumed, 100);
+    assert_eq!(audio.index, block.len());
+    assert_eq!(audio.clock.phase, rate);
     Ok(())
 }

@@ -70,6 +70,16 @@ impl Parameters {
                 _ => {}
             }
         }
+        // CNHunter 的 +6EC 在 5116E9 复制模板后补写选敌参数，+6B4 仍跳到 50EAE0。
+        if get_up::hunter(info.monster_index) {
+            if native_rtti::alex(info.monster_index) {
+                result.score.elements[2] = true; // 81DE7A，+2578
+            } else if get_up::hunter_master(info.monster_index) {
+                result.score.primary[0] = 2; // 81DD43，+25A0
+            } else {
+                result.score.primary[1] = 1; // 81DFAA、81E13D，+25A4
+            }
+        }
         Ok(result)
     }
 }

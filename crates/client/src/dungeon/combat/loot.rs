@@ -53,8 +53,8 @@ impl Loot {
 }
 impl RoomCombat {
     /// 54F382 逐个检查类型 121h 的平面坐标。选择中和等待频道确认的实例仍在地面表。
-    pub(super) fn drop_in_gate(&self, gate: &dnf_game::dungeon::PathGate) -> bool {
-        self.ground.values().any(|drop| {
+    pub(super) fn drop_in_gate(ground: &BTreeMap<u16, Drop>, gate: &dnf_game::dungeon::PathGate) -> bool {
+        ground.values().any(|drop| {
             let [x, y, _] = drop.position;
             gate.contains([x, y])
         })
@@ -537,8 +537,8 @@ fn dungeon_loot_scene() -> Result<()> {
         object: 0,
         destination: Some([1, 0]),
     };
-    assert!(room.combat.drop_in_gate(&gate));
-    assert!(!room.combat.drop_in_gate(&dnf_game::dungeon::PathGate {
+    assert!(RoomCombat::drop_in_gate(&room.combat.ground, &gate));
+    assert!(!RoomCombat::drop_in_gate(&room.combat.ground, &dnf_game::dungeon::PathGate {
         position: [origin[0] - 100, origin[1]],
         ..gate.clone()
     }));
@@ -575,13 +575,13 @@ fn dungeon_loot_scene() -> Result<()> {
             );
         }
     }
-    let held = BTreeSet::from([LogicalKey::Up as i32]);
+    let positions = [Some([origin[0], origin[1]]), None, None, None];
     let at = [origin[0], origin[1]];
     let gates = std::slice::from_ref(&gate);
     room.combat.battle.monsters.clear();
     room.combat.battle.apcs.clear();
-    room.combat.locked = false;
-    assert!(room.combat.gate_request(gates, at, &held).is_none());
+    assert!(room.combat.walk_to_gate(gates, at).is_none());
+    assert!(room.combat.gate_request(gates, positions, at, 500).is_none());
     assert!(!room.combat.moving);
     assert!(room.combat.loot.pickups.is_empty());
     let mut body = uid.to_le_bytes().to_vec();
@@ -591,9 +591,9 @@ fn dungeon_loot_scene() -> Result<()> {
             .confirm_pickup(&mut Reader::new(&body), 0, &mut assets)?;
     }
     assert_eq!(room.combat.ground.len(), 4);
-    assert!(room.combat.gate_request(gates, at, &held).is_none());
+    assert!(room.combat.gate_request(gates, positions, at, 500).is_none());
     assert!(!room.combat.moving);
-    assert!(room.combat.drop_in_gate(&gate));
+    assert!(RoomCombat::drop_in_gate(&room.combat.ground, &gate));
     assert_eq!(room.combat.loot.selected, None);
     assert_eq!(room.combat.loot.pickups.len(), 1);
     assert_eq!(room.combat.loot.dice.len(), 1);
@@ -636,13 +636,14 @@ fn dungeon_loot_scene() -> Result<()> {
     gold.extend([0; 19]);
     room.combat
         .confirm_pickup(&mut Reader::new(&gold), 0, &mut assets)?;
-    assert!(!room.combat.drop_in_gate(&gate));
+    assert!(!RoomCombat::drop_in_gate(&room.combat.ground, &gate));
+    assert!(room.combat.gate_request(gates, positions, at, 500).is_none());
     assert_eq!(
-        room.combat.gate_request(gates, at, &held).unwrap().position,
+        room.combat.gate_request(gates, positions, at, 501).unwrap().position,
         [1, 0]
     );
     assert!(room.combat.moving);
-    assert!(room.combat.gate_request(gates, at, &held).is_none());
+    assert!(room.combat.gate_request(gates, positions, at, 502).is_none());
     let mut rendered = room.scene(&mut assets, &mut font, &active)?;
     for i in 0..4 {
         rendered.find(&format!("pickup-0-{i}"))?;

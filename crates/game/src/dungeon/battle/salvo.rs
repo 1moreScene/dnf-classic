@@ -84,8 +84,10 @@ pub(super) fn projectiles(pvf: &Archive, id: u16, slot: usize, out: &mut Vec<Thr
         }
     }
     match (id, slot) {
-        (202, 2 | 3) => {
-            let spit = Projectile::load(pvf, 30003, "monster/hunter/particle/hunterspittle.ptl")?;
+        (_, 2 | 3) if get_up::can_jump(id) => {
+            // 6CAB56 的 FE72A0 是 CNHunterMaster。其余来源保持 AlexSpittle.atk。
+            let spit = Projectile::load_with_attack(pvf, 30003,
+                "monster/hunter/particle/hunterspittle.ptl", get_up::hunter_master(id).then_some(0))?;
             // 81C0BB、81C12F…81C1D8，单发与三连发均按当前帧判等。
             let frames: &[(usize, i16)] = if slot == 2 {
                 &[(6, 0)]
@@ -171,11 +173,16 @@ pub(super) fn stationary(pvf: &Archive, id: u16) -> Result<BTreeMap<u16, Arc<Obj
     if id == 17 {
         result.insert(30250, ObjectDefinition::load(pvf, 30250)?.into());
     }
-    if matches!(id, 17 | 1006 | 50073..=50076) {
+    if matches!(id, 17 | 1006 | 50073..=50076 | 50095) {
         result.insert(48012, ObjectDefinition::standalone_warning(pvf, 1)?.into());
     }
     for &index in match id {
+        500 => &[30051u16,30052][..],
+        501 => &[1006u16,1007,30051,30052][..],
+        502 => &[30032u16,30033,30051,30052][..],
+        50000 => &[261u16][..],
         1006 => &[30505u16][..],
+        1038 | 1039 => &[30523u16][..],
         3002 => &[1025u16][..],
         _ if native_rtti::titan(id) => &[48043u16][..],
         _ if native_rtti::hela(id) => &[30320u16][..],

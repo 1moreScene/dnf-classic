@@ -182,6 +182,12 @@ def build(client: Path, output: Path, check: bool, dungeon_sounds=None, *, share
             requested = attack_hit_tags(output, MONSTER_GROUPS, ('.mob', '.obj'),
                                         attack_groups=MONSTER_ATTACK_GROUPS)
             requested.update(monster_damage_tags(output))
+            # 5E3E55、833572、833599 的光环和护盾。
+            requested.update(('AURA_POWER_SET','SHIELD_ICE','WINDSHIELD_LOOP'))
+            # 82ACD0、82AFA0 登记的精灵出生、待机、攻击及受击声音。
+            requested.update(f'{element}SOUL_{key}' for element in ('DARK','LIGHT')
+                             for key in ('01_LOOP','CREATE','DMG','DIE','ATK_1_READY','ATK_1',
+                                         'ATK_2_READY','ATK_2'))
             # 808930、808E70、809B30、816CB0、8179D0、69B240 的入场、换招和对象音效。
             requested.update(('SHIELD_FLASH ZIEG_LASER_READY_LOOP ZIEG_CAST_LASER ZIEG_NOVA_READY_LOOP '
                               'ZIEG_CAST_NOVA ZIEG_LAUGH ZIEG_DIE_VOICE ZIEG_DIE_EFFECT LEVEL_UP ZIEG_NOVA_FIRE ZIEG_LASER_FIRE '
@@ -198,8 +204,17 @@ def build(client: Path, output: Path, check: bool, dungeon_sounds=None, *, share
             requested.update(('BORROW_DOWN', 'BORROW_UP', 'BEFORE_THUNDER'))
             # 8442C7 和 8440DF 后由抛出者和受体分别发声。
             requested.update(('RISE_UP', 'FALL_DOWN'))
+            # 82ED20 设定死亡声。82E46F、82EFBC、82F359、82DE96、830B5F 直接请求其余声组。
+            requested.update('ZGM_DIE R_ZGM_HIT ZGM_ATTACK HOLD ZGM_ATTACH ZGM_ATK ZGM_SPRING'.split())
             # 81D457 在检查夜叉系的跳跃开关前发声。
             requested.add('HUNT_JUMP')
+            # 树精丛林原生状态、受击、移动循环及机关。仍按 XML 声组解析随机子项。
+            requested.update(('DENDROID_ATK DENDROID_DRIVE_01 DENDROID_SWISH_01 DENDROID_SWISH_02 '
+                              'DENDROID_01_LOOP DENDROID_SPIT R_DENDROID_DMG DENDROID_DIE '
+                              'HUNTER_READY HUNTER_SPIT HUNT_BREATH_LOOP HUNTER_ATK HUNTER_DIE HUNTER_DMG '
+                              'HUNTER_FIND HUNT_HARD_BREATH_LOOP HUNTER_SCREAM ROLLING_HUNTER_LOOP '
+                              'FOX_ATK FOX_CURE GDRAL_01 B_KUROGARU_01 FOX_BITE_LOOP R_FOX_TALK R_FOX_DMG '
+                              'FOX_DIE WALK_VINE_LOOP AUPPER_HIT R_STICKC_HIT EARTHFIRE_LOOP').split())
             # 6CA525、6C9FEC、6CA2FE。
             requested.update(('TRAP_OCTOPUS_SWING', 'TRAP_OCTOPUS_CATCH', 'TRAP_OCTOPUS_TIGHTEN'))
             prefix, manifest = 'monster_hit_', 'monster-hit-audio.json'

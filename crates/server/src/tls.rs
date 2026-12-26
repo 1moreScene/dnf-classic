@@ -146,8 +146,8 @@ impl Socket {
     }
 }
 
-/// 完成 TLS 协商后发送独立随机票据；此时仍未取得中继权限。
-pub fn channel(tcp: TcpStream, config: Arc<ServerConfig>) -> Result<(Channel, Ticket)> {
+/// TLS 与 PVF 校验共用认证前截止时间。版本通过才签发票据，此时仍未取得中继权限。
+pub fn channel(tcp: TcpStream, config: Arc<ServerConfig>, pvf: &tls::PvfCheck) -> Result<(Channel, Ticket)> {
     tcp.set_nodelay(true)?;
     tcp.set_write_timeout(Some(Duration::from_secs(5)))?;
     let mut sock = Socket {
@@ -162,6 +162,11 @@ pub fn channel(tcp: TcpStream, config: Arc<ServerConfig>) -> Result<(Channel, Ti
         "channel TLS protocol required"
     );
     let mut stream = StreamOwned::new(conn, sock);
+    if let Err(error) = pvf.verify(&mut stream, rand::random()) {
+        stream.conn.send_close_notify();
+        let _ = stream.flush();
+        return Err(error);
+    }
     let ticket = rand::random::<Ticket>();
     stream.write_all(&ticket)?;
     stream.flush()?;

@@ -620,7 +620,7 @@ class DungeonBattle(unittest.TestCase):
         peer.read_player_sync()
         self.assertEqual(peer.receive(), (0, 5, struct.pack('<HHB', 1, index, 1)))
 
-    def fight(self, client, index, pair=None, recovery_only=False):
+    def fight(self, client, index, pair=None, recovery_only=False, *, frame_limit=4500):
         """从上一帧读取场景，下一帧仅交给客户端键盘和时间。"""
         keys, seen, rooms = {}, set(), set()
         path, goal, current = [], None, None
@@ -640,7 +640,7 @@ class DungeonBattle(unittest.TestCase):
         grid = None
         clicked = False
         samples_taken = set()
-        for i in range(4500):
+        for i in range(frame_limit):
             keys = {k: k in held for k in set(held) | set(keys)}
             step = dict(ms=32, keys=keys, passable=grid is None)
             if i and b.get('reward'):

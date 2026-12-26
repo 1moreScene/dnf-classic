@@ -1,4 +1,5 @@
 {
+  "[champion]": "8AB91E 读取普通、冒险、勇士、王者四列。参考服 ApplyDungeonChampions 依次乘 100%、150%、250%、500% 取整，乘百再除以首组迷宫面积取整。0 至 99 抽值小于该阈值时，将一个合格普通实例提升为精英。见 bloodhell-events.md。",
   "[/special passive object item]": "结束 special passive object item 表",
   "[special passive object item]": "每组为编号、等级、条目数和各道具编号与权重。等级为 -1 时取 basis level。MAP 的 item 分别指定组、指定表抽取次数及普通表抽取次数",
   "[tower limit of stackable item]": "塔内道具使用限制。死亡之塔为 1，限制消耗品为塔内临时物品及编号 24。迷妄之塔为 0。",

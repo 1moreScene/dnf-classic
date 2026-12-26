@@ -35,7 +35,7 @@ impl Session {
             }
             Ok(None) => Ok(vec![0, booster::FULL]),
             Err(error) => {
-                eprintln!("拒绝开启礼包：{error:#}");
+                server_error!("拒绝开启礼包：{error:#}");
                 Ok(vec![0, booster::REJECTED])
             }
         }

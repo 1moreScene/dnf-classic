@@ -229,6 +229,10 @@ impl CNRDMap {
     pub(crate) fn contains_x(&self, x: i32) -> bool {
         x >= 0 && i64::from(x) < self.tiles.len() as i64 * 224
     }
+    /// 4905E0 的地图中心点边界。死亡时可能处于浮空或击退中，不检查站立足迹和地面通行类型。
+    pub fn contains_position(&self, [x, y]: [i32; 2]) -> bool {
+        self.contains_x(x) && y >= 0 && i64::from(y) < self.rows() as i64 * 12
+    }
     /// 原 4903C0：缺失图块视为通行类型 2；拒绝读取脚本之外的行列内存。
     pub fn pass_type(&self, x: usize, y: usize) -> i32 {
         let column = x / 14;
@@ -256,11 +260,7 @@ impl CNRDMap {
     /// 原 4905E0：先查受限对象中心边界；虚拟区域覆盖格子判定，否则含末端格子扫描足迹。
     fn can_place_on_tiles(&self, object: &CollisionFootprint, floating_height: i32) -> bool {
         let [x, y, _] = object.position;
-        if object.bounded_by_map
-            && (!self.contains_x(x)
-                || y < 0
-                || i64::from(y) >= self.rows() as i64 * 12)
-        {
+        if object.bounded_by_map && !self.contains_position([x, y]) {
             return false;
         }
         if object.width == 0 && object.depth == 0 {

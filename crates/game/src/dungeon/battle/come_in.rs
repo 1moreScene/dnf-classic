@@ -182,6 +182,17 @@ impl Monster {
         party: &PartyFrame<'_>,
         apcs: &[Apc],
     ) -> bool {
+        self.enemy_in_rectangle(area, player, party, apcs).is_some()
+    }
+
+    /// 4FC970 无输出容器时直接返回首个合格对象，起身反击还会读取它的 X 坐标。
+    pub(super) fn enemy_in_rectangle(
+        &self,
+        area: [i32; 2],
+        player: &PlayerCharacter,
+        party: &PartyFrame<'_>,
+        apcs: &[Apc],
+    ) -> Option<[i32; 3]> {
         let inside =
             |pos, team: u16| in_enemy_rectangle(self.position(), pos, Some(team.into()), area);
         std::iter::once(player)
@@ -192,7 +203,8 @@ impl Monster {
                     .filter(|a| !a.acknowledged && !a.unsummoning())
                     .map(|a| (&a.player, a.team)),
             )
-            .any(|(p, team)| {
+            .find_map(|(p, team)| {
+                (
                 !p.runtime.hp.dead
                     && !p.effects.camouflaged
                     && inside(p.runtime.position(), team)
@@ -203,12 +215,14 @@ impl Monster {
                         false,
                         0x111,
                     )
+                ).then(|| p.runtime.position())
             })
-            || party
+            .or_else(|| party
                 .before
                 .iter()
                 .chain(party.after)
-                .any(|m| self.opposes(m) && inside(m.position(), m.team()))
+                .find(|m| self.opposes(m) && !m.camouflaged() && inside(m.position(), m.team()))
+                .map(Monster::position))
     }
 
     /// 7AD945 在控制端和接收端都检查范围。首次接近才重启动画，离开范围不回退。

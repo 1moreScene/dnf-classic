@@ -40,7 +40,7 @@ impl Channels {
         self.script.channel(SERVER_GROUP,number).is_ok_and(|row|row.kind==4)
     }
 
-    /// 一次生成同一时刻的目录和人数。入口地址沿用客户端实际连接的网卡。
+    /// 一次生成同一时刻的目录和人数，所有条目使用同一个对外入口。
     fn entries(&self, addr: SocketAddr) -> Result<Vec<Entry>> {
         let std::net::IpAddr::V4(host) = addr.ip().to_canonical() else {
             bail!("channel requires IPv4")
@@ -74,7 +74,7 @@ impl Session {
             (
                 store.raw.clone(),
                 store
-                    .entries(stream.sock.tcp.local_addr()?)?
+                    .entries(shared.public_endpoint(stream)?)?
                     .into_iter()
                     .filter(|e| !store.pvp(e.number))
                     .collect::<Vec<_>>(),
@@ -93,7 +93,7 @@ impl Session {
         let account = self.account.context("unauthenticated channel change")? as u32;
         let number = reader.u8()?;
         reader.padding()?;
-        let addr = stream.sock.tcp.local_addr()?;
+        let addr = shared.public_endpoint(stream)?;
         let store = shared
             .lobby
             .lock()

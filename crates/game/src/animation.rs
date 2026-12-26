@@ -419,6 +419,16 @@ impl CNRDAnimation {
     }
     /// 原 ADA970：按绝对时钟选择当前帧，长帧采用原总时长缩减规则。
     pub fn advance(&mut self, now_ms: i32) -> Result<Vec<usize>> {
+        let mut entered = Vec::new();
+        self.advance_with(now_ms, |frame| entered.push(frame))?;
+        Ok(entered)
+    }
+    /// 纯显示 ANI 没有帧指令消费者，仍执行相同循环和时钟检查，省去每次换帧的临时向量。
+    pub(crate) fn advance_visual(&mut self, now_ms: i32) -> Result<()> {
+        self.advance_with(now_ms, |_| {})
+    }
+    /// 在实际切帧点按顺序通知消费者。时钟在当前帧内时无需再次遍历所有帧求总时长。
+    fn advance_with(&mut self, now_ms: i32, mut enter: impl FnMut(usize)) -> Result<()> {
         let delta = now_ms.wrapping_sub(self.last_ms);
         ensure!(delta >= 0, "animation clock moved backwards");
         if self.paused {
@@ -426,9 +436,12 @@ impl CNRDAnimation {
         }
         self.last_ms = now_ms;
         if self.paused || self.finished {
-            return Ok(Vec::new());
+            return Ok(());
         }
         let elapsed = now_ms.wrapping_sub(self.start_ms).max(0);
+        if elapsed < self.frame_end_ms {
+            return Ok(());
+        }
         let scaled_duration = truncate_i32(
             f64::from(self.clip.duration_ms()) / f64::from(self.speed_percent) * 100.0,
         );
@@ -438,17 +451,16 @@ impl CNRDAnimation {
             scaled_duration
         };
         let since_end = elapsed.wrapping_sub(self.frame_end_ms);
-        let mut entered = Vec::new();
         if self.phase_end.is_none() && scaled_duration > 0 && since_end > scaled_duration {
             if !self.clip.looping && self.loop_remaining == -1 {
                 self.frame_end_ms = elapsed;
                 let last = self.clip.frames.len() - 1;
                 if self.frame != Some(last) {
                     self.enter_frame(last);
-                    entered.push(last);
+                    enter(last);
                 }
                 self.finished = true;
-                return Ok(entered);
+                return Ok(());
             }
             self.frame_end_ms = elapsed - since_end % scaled_duration;
         }
@@ -484,7 +496,7 @@ impl CNRDAnimation {
             let changed = self.frame != Some(next);
             self.enter_frame(next);
             if changed {
-                entered.push(next);
+                enter(next);
             }
             if self.frame_end_ms <= old_end {
                 ensure!(
@@ -499,7 +511,7 @@ impl CNRDAnimation {
                 non_advancing_states.clear();
             }
         }
-        Ok(entered)
+        Ok(())
     }
     /// 当前帧的逻辑信息由动作、命中与绘制共同读取。
     pub fn current_frame(&self) -> Option<&AnimationFrame> {

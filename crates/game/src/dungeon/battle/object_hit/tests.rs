@@ -48,6 +48,9 @@ fn noirpera_vapor_player_attack_geometry() -> Result<()> {
         (30514, 0, vec![0], true),
         (30514, 0, vec![1], true),
         (30514, 1, vec![3], false),
+        // 6D1AA0 对物理与魔法伤害都执行 4AC520。验证真实武器框与 30517 的缩放框判交。
+        (30517, 0, vec![], true),
+        (30517, 1, vec![], true),
     ] {
         let mut p = PlayerCharacter::load_job(&pvf, 0, [400., 250., 0.], 0, 0, 60, 0)?;
         p.runtime.network_identity = Some([0x111, 11]);
@@ -101,6 +104,9 @@ fn noirpera_vapor_player_attack_geometry() -> Result<()> {
             0,
             Some((0xf000, Some(77))),
         )?;
+        if index == 30517 {
+            world.advance(400, [400, 250, 0], true)?;
+        }
         if index == 30513 {
             world.instances[0].native_contact_target(captive, false, 0)?;
             world.advance(400, [400, 250, 0], true)?;

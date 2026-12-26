@@ -3,13 +3,14 @@ use super::*;
 
 /// 610710 的明确派生分派，不以 OBJ 文件名或 HP 标签推断动态资格。
 pub fn native_map_object(index: u32) -> bool {
-    matches!(index, 342 | 344 | 866 | 881..=883 | 1062 | 1063)
+    matches!(index, 342 | 344 | 866 | 881..=883 | 1058..=1060 | 1062 | 1063)
 }
 
 pub(super) struct Definition {
     motions: Vec<AttachedClip>,
     marker: Option<EffectClip>,
     falling: Option<Arc<ParticleDocument>>,
+    fume: Option<Arc<crate::particle_scene::GraphicSource>>,
 }
 
 #[derive(Default)]
@@ -64,10 +65,20 @@ impl Definition {
         } else {
             None
         };
+        // 61FA28 的 DB8920 是发射器路径。OBJ 字符串槽 2 指向另一份不含图像的运动资料。
+        let fume = matches!(index, 1058..=1060)
+            .then(|| {
+                crate::particle_scene::GraphicSource::load(
+                    pvf,
+                    "passiveobject/mapobject/trap/particle/fume.ptl",
+                )
+            })
+            .transpose()?;
         Ok(Some(Box::new(Self {
             motions,
             marker,
             falling,
+            fume,
         })))
     }
 }
@@ -139,10 +150,16 @@ impl PassiveObject {
     }
     /// 62D060 关闭边界限制、定方向并设置速度；6D31D0 只安装地面绊线，不把它当作压力地雷。
     pub(super) fn start_native_map(&mut self, now: i32) -> Result<()> {
-        if self.definition.map_native.is_none() {
+        let Some(def) = self.definition.map_native.as_ref() else {
             return Ok(());
-        }
+        };
         self.stage.native.since = now;
+        if let Some(source) = &def.fume {
+            let mut stream =
+                crate::particle_scene::MotionEmitter::new(source, self.position(), 1., now);
+            stream.enabled = false;
+            self.motion_emitters.push(stream);
+        }
         match self.definition.index {
             866 | 881..=883 => {
                 self.team = Some(100);
@@ -153,20 +170,17 @@ impl PassiveObject {
             342 => {
                 self.attack_enabled = false;
                 self.stage.native.next = Some(now);
-                let mut line =
-                    self.definition.map_native.as_ref().unwrap().motions[0].start(now, 0.)?;
+                let mut line = def.motions[0].start(now, 0.)?;
                 line.layer = 100;
                 self.attached.push(line);
             }
             1062 => {
-                let mut closed =
-                    self.definition.map_native.as_ref().unwrap().motions[0].start(now, 0.)?;
+                let mut closed = def.motions[0].start(now, 0.)?;
                 closed.layer = 100;
                 self.attached.push(closed);
             }
             1063 => self.team = Some(200),
             344 => {
-                let def = self.definition.map_native.as_ref().unwrap();
                 self.particle = def.falling.clone();
                 self.attached.push(def.motions[0].start(now, 0.)?);
                 self.bounded = false;
@@ -174,6 +188,22 @@ impl PassiveObject {
             _ => {}
         }
         Ok(())
+    }
+
+    /// 620010 只看本次更新的当前帧。+1AC 和发射器独立，烟雾不创建额外的攻击对象。
+    pub(super) fn update_digestive(&mut self, frame: usize) {
+        if !matches!(self.definition.index, 1058..=1060) {
+            return;
+        }
+        if frame < 2 {
+            self.history.reset_for_attack();
+        }
+        let point = self.position();
+        let Some(stream) = self.motion_emitters.first_mut() else { return };
+        stream.enabled = (7..14).contains(&frame);
+        if stream.enabled {
+            stream.restart_at(point, self.last);
+        }
     }
 
     /// 62D240、62D320 复用地图宽度与原始状态 2。Y、Z 保留本实例的 MAP 摆放值。

@@ -22,7 +22,9 @@ impl DungeonScene {
             .traps
             .iter_mut()
             .flat_map(|t| t.world.instances.iter_mut());
-        for o in traps.chain(objects).filter(|o| o.device_attack() &&(host ||o.controls_independent_attack())) {
+        for o in traps.chain(objects).filter(|o| {
+            o.device_attack() && !o.target_controlled_field() && (host || o.controls_independent_attack())
+        }) {
             let targets = std::iter::once((
                 &mut *player,
                 &mut self.last_object_hit,

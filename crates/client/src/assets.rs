@@ -304,6 +304,8 @@ struct CachedSprite {
 struct CachedImage {
     raw: Vec<u8>,
     used_frame: u64,
+    // 只记录因离屏而推迟解码的帧。与 IMG 正文同寿命，真正解码后移除。
+    deferred: BTreeMap<usize, ([i32; 2], [usize; 2])>,
 }
 
 struct ImageLocation {
@@ -878,6 +880,7 @@ impl Assets {
                 CachedImage {
                     raw,
                     used_frame: self.sprite_frame,
+                    deferred: BTreeMap::new(),
                 },
             );
             self.loaded_avatar_images.insert(path.to_owned());
@@ -1313,6 +1316,7 @@ impl Assets {
                     CachedImage {
                         raw,
                         used_frame: self.sprite_frame,
+                        deferred: BTreeMap::new(),
                     },
                 );
             } else {
@@ -1328,23 +1332,50 @@ impl Assets {
 
     /// 将 IMG 原始颜色转换为 RGBA 并缓存，保留裁剪位置和逻辑画布尺寸。
     pub fn sprite(&mut self, path: &str, index: i32) -> Result<Sprite> {
+        self.sprite_if_visible(path, index, |_, _| true)?.context("missing requested sprite")
+    }
+
+    /// 先解析 IMG 引用帧的裁剪边和实际尺寸，只有需要绘制时才解压像素、续用解码缓存。
+    pub(crate) fn sprite_if_visible(
+        &mut self,
+        path: &str,
+        index: i32,
+        visible: impl Fn([i32; 2], [usize; 2]) -> bool,
+    ) -> Result<Option<Sprite>> {
         ensure!(index >= 0, "negative IMG frame index");
         Self::sprite_key(&mut self.sprite_lookup, path);
         let path = std::mem::take(&mut self.sprite_lookup);
-        if let Some(image) = self.images.get_mut(&path) {
-            image.used_frame = self.sprite_frame;
-        }
         let key = (path, index as usize);
         if let Some(entry) = self.sprites.get_mut(&key) {
+            if !visible(entry.sprite.trim, [entry.sprite.width, entry.sprite.height]) {
+                self.sprite_lookup = key.0;
+                return Ok(None);
+            }
             entry.used_frame = self.sprite_frame;
+            if let Some(image) = self.images.get_mut(&key.0) {
+                image.used_frame = self.sprite_frame;
+            }
             self.sprite_lookup = key.0;
-            return Ok(entry.sprite.clone());
+            return Ok(Some(entry.sprite.clone()));
         }
         let path = &key.0;
+        if let Some(&(trim, size)) = self.images.get(path).and_then(|img| img.deferred.get(&key.1))
+            && !visible(trim, size)
+        {
+            self.sprite_lookup = key.0;
+            return Ok(None);
+        }
         let image = self.sprite_image(path.clone())?;
         let (_, frame) = image
             .resolve(index as usize)
             .with_context(|| format!("IMG {path} frame {index}"))?;
+        let trim = [frame.trim_x as i32, frame.trim_y as i32];
+        let size = [frame.width as usize, frame.height as usize];
+        if !visible(trim, size) {
+            self.images.get_mut(path).unwrap().deferred.insert(key.1, (trim, size));
+            self.sprite_lookup = key.0;
+            return Ok(None);
+        }
         let mut pixels = Vec::new();
         if let Some(raw) = image.decode_frame(index as usize)? {
             let chunks = raw.chunks_exact(if frame.color == 16 { 4 } else { 2 });
@@ -1380,11 +1411,14 @@ impl Assets {
             width: frame.width as usize,
             height: frame.height as usize,
             canvas: [frame.canvas_width as i32, frame.canvas_height as i32],
-            trim: [frame.trim_x as i32, frame.trim_y as i32],
+            trim,
             pixels: Arc::new(pixels),
             additive: Default::default(),
             raster: Default::default(),
         };
+        let stored = self.images.get_mut(path).unwrap();
+        stored.used_frame = self.sprite_frame;
+        stored.deferred.remove(&key.1);
         self.sprites.insert(
             key,
             CachedSprite {
@@ -1392,7 +1426,7 @@ impl Assets {
                 used_frame: self.sprite_frame,
             },
         );
-        Ok(sprite)
+        Ok(Some(sprite))
     }
 }
 
@@ -1620,6 +1654,44 @@ mod cache_tests {
         }
     }
 
+    /// 离屏重复提交不能续用缓存。压缩正文和像素都被清理后，再入屏仍按原 NPK 解码。
+    #[test]
+    fn jungle_effect_cache_lifetime() -> Result<()> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+        let mut assets = Assets::open(&root)?;
+        assets.mount("dungeon-monster-objects-resources.json")?;
+        let path = "sprite/monster/hunter/sonic.img";
+        let key = (path.to_owned(), 0);
+        assets.begin_frame();
+        assert!(assets.sprite_if_visible(path, 0, |_, _| false)?.is_none());
+        let geometry = assets.images[path].deferred[&0];
+        assert!(!assets.sprites.contains_key(&key));
+        assets.begin_frame();
+        assert!(assets.sprite_if_visible(path, 0, |_, _| false)?.is_none());
+        assert_eq!(assets.images[path].used_frame, 1);
+        let expected = assets.sprite(path, 0)?;
+        assert_eq!(geometry, (expected.trim, [expected.width, expected.height]));
+        assert!(!expected.pixels.is_empty() && assets.images[path].deferred.is_empty());
+        let mut current = expected.clone();
+        current.pixels = Arc::new(Vec::with_capacity(16 * 1024 * 1024 / 4 + 1));
+        assets.sprites.insert(("pressure".into(), 0), CachedSprite {sprite: current, used_frame: 64});
+        assets.images.insert("pressure".into(), CachedImage {
+            raw: Vec::with_capacity(8 * 1024 * 1024 + 1),
+            used_frame: 64,
+            deferred: BTreeMap::new(),
+        });
+        assets.sprite_frame = 64;
+        assert!(assets.sprite_if_visible(path, 0, |_, _| false)?.is_none());
+        assert_eq!(assets.images[path].used_frame, 2);
+        assert_eq!(assets.sprites[&key].used_frame, 2);
+        assets.finish_frame();
+        assert!(!assets.sprites.contains_key(&key) && !assets.images.contains_key(path));
+        let actual = assets.sprite(path, 0)?;
+        assert!(actual.pixels == expected.pixels);
+        assert!(!Arc::ptr_eq(&actual.pixels, &expected.pixels));
+        Ok(())
+    }
+
     /// 压缩正文回收后必须能从已校验的原条目恢复完全相同的像素与几何。
     #[test]
     fn evicted_images_reload_original_pixels() -> Result<()> {
@@ -1637,6 +1709,7 @@ mod cache_tests {
             CachedImage {
                 raw: vec![0; 9 * 1024 * 1024],
                 used_frame: 63,
+                deferred: BTreeMap::new(),
             },
         );
         assets.sprite_frame = 64;

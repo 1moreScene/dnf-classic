@@ -768,6 +768,7 @@ impl ObjectWorld {
             result.extend(self.scene.iter().copied()
                 .filter(|o| !matches!(o.key,Key::Passive(owner,_) if owner==self.owner)));
         }
+        result.extend(self.inactive_candidates(None));
         result.extend(self.instances.iter().filter(|o| !o.dead).map(PassiveObject::candidate));
         result.into()
     }
@@ -775,6 +776,17 @@ impl ObjectWorld {
     pub(crate) fn queue_throw_mastery(&mut self,p:dnf_protocol::peer::ThrowMasteryPacket){
         self.messages.push(p.message());
     }
+    /// 单人房不会调用 take_messages。释放本帧的对等消息，保留继续执行所需的角色和场景输出。
+    pub(crate) fn discard_peer_messages(&mut self) {
+        self.messages.clear();
+        for o in &mut self.instances {
+            o.messages.clear();
+            if let Some(queue) = &mut o.action_requests {
+                queue.clear();
+            }
+        }
+    }
+
     /// 取出尚未发送的请求，包含已在本帧被回收的实例。
     pub fn take_messages(&mut self) -> Vec<PeerMessage> {
         for o in &mut self.instances {
@@ -837,6 +849,13 @@ impl ObjectWorld {
     }
     /// 63F3A4 从当前状态的来源取技能，不把预警时刻的等级当成异常等级。
     pub(crate) fn receive_state_with_source(&mut self, p: &SetStatePacket, now: i32, mut source: Option<crate::skill::SkillSource<'_>>) -> Result<()> {
+        // 62CE30、62DA40 也接收由怪物 15h 创建的实例。所属席位仍由外层按网络域核对。
+        if p.network_id != dnf_protocol::peer::MAP_OBJECT_NETWORK
+            && self.instances.iter().any(|o| o.peer_id == Some([p.network_id, p.object_id]) && o.plant_device()) {
+            let o = self.received([p.network_id,p.object_id])?;
+            ensure!(o.receive_device_state(p.state,&p.arguments,now)?, "invalid plant state");
+            return Ok(());
+        }
         // 620520 的预警只属于地图中的可破坏物件。角色及 APC 创建的 OBJ 仍以 2 为首个自定义状态。
         if p.network_id == dnf_protocol::peer::MAP_OBJECT_NETWORK
             && p.state == 2

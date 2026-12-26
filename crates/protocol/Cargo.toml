@@ -8,6 +8,7 @@ license.workspace = true
 packaged = []
 
 [dependencies]
+ring = "0.17.14"
 rustls.workspace = true
 anyhow.workspace = true
 aes.workspace = true
@@ -19,8 +20,11 @@ serde_json.workspace = true
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Networking_WinSock", "Win32_System_IO"] }
 
-[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+[target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "android"))'.dependencies]
 libc = "0.2"
+
+[target.'cfg(target_os = "android")'.dependencies]
+linux-raw-sys = { version = "0.12", features = ["net"] }
 
 [dev-dependencies]
 serde_json.workspace = true
