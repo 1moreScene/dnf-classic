@@ -83,6 +83,18 @@ fn noirpera_fallen_actual_seal_canvas()->Result<()> {
             room.combat.impacts.advance(room.combat.battle.effects.drain(..),&mut assets,now)?;
             let m=room.combat.battle.monsters.iter().find(|m|m.identity()==source).context("original guardian lost")?;
             if identity.is_none() && let Some(o)=m.objects.instances.iter().find(|o|o.definition.index==index && !o.dead) {
+                if index == 30505 {
+                    // 4AA444 先把怪物等级加到基础槽。实际命中仍需经过 4BA9B0 的异常判定。
+                    let sleep_level = |attack: &dnf_game::attack::AttackInfo| {
+                        attack.active_status.iter()
+                            .find(|s| s.status == dnf_game::character::active_status::ActiveStatus::Sleep as i32)
+                            .map(|s| s.level)
+                    };
+                    let level = i32::from(m.info.monster_level);
+                    assert!(level > 0);
+                    assert_eq!(o.definition.attack.as_ref().and_then(sleep_level), Some(0));
+                    assert_eq!(o.attack.as_ref().and_then(sleep_level), Some(level));
+                }
                 identity=Some(o.id);started=Some(now);
             }
             let alive=identity.is_some_and(|id|m.objects.instances.iter().any(|o|o.id==id && !o.dead));
@@ -108,7 +120,6 @@ fn noirpera_fallen_actual_seal_canvas()->Result<()> {
             }
         }
         assert_eq!(phases,["start","active","end"]);assert!(hit,"original {index} did not hit actual player");
-        if index==30505 {assert!(!sleep,"4BA9B0 skips the original level-zero Sleep slot");}
     }}
     std::fs::write(out.join("frames.json"),serde_json::to_vec_pretty(&rows)?)?;Ok(())
 }
