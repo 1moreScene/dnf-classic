@@ -153,7 +153,7 @@ pub fn channel(tcp: TcpStream, config: Arc<ServerConfig>, pvf: &tls::PvfCheck) -
     let mut sock = Socket {
         tcp,
         readiness: None,
-        deadline: Some(Instant::now() + Duration::from_secs(10)),
+        deadline: Some(Instant::now() + tls::PRE_AUTH_TIMEOUT),
     };
     let mut conn = ServerConnection::new(config)?;
     conn.complete_io(&mut sock)?;

@@ -5,6 +5,7 @@ import argparse
 from contextlib import contextmanager
 import ctypes
 from ctypes import wintypes
+import ipaddress
 import json
 import os
 from pathlib import Path
@@ -183,8 +184,48 @@ def client_options(args: argparse.Namespace) -> list[str]:
     return options
 
 
+def configure_lan(args: argparse.Namespace) -> None:
+    """本机明确配置了局域网时，默认启动使用与手机同一入口，独立测试参数仍优先。"""
+    directory = ROOT / "runtime/lan"
+    profile = directory / "connection.json"
+    if (sys.platform != "darwin" or args.listen or args.database or args.client_arguments
+            or args.restart_server or not profile.is_file()):
+        return
+    data = json.loads(profile.read_bytes())
+    host, port = data["address"].rsplit(":", 1)
+    ip = ipaddress.IPv4Address(host)
+    if (not ip.is_private or ip.is_loopback or ip.is_unspecified or ip.is_link_local
+            or not 0 < int(port) <= 65535):
+        raise ValueError("局域网入口需要本机的私有 IPv4 地址和有效端口")
+    with socket.socket() as local:
+        local.bind((host, 0))
+    ca = directory / "ca.der"
+    if list(ca.read_bytes()) != data["ca_der"]:
+        raise ValueError("局域网证书与手机配置不匹配")
+    os.environ["DNF_TLS_CA"] = str(ca)
+    args.listen = data["address"]
+    if not args.client_only:
+        # 只复用本工作区登记的监听进程。客户端仍需独立验证 TLS 证书与 PVF。
+        result = subprocess.run(["/usr/sbin/lsof", "-nP", "-a", "-iTCP@" + args.listen,
+                                 "-sTCP:LISTEN", "-Fp"], capture_output=True, text=True, timeout=5)
+        owners = set(result.stdout.splitlines())
+        if owners:
+            if not any("p" + p.read_text("ascii") in owners
+                       for p in (ROOT / "artifacts/server-launch").glob("dnf-server-*/server.pid")):
+                raise RuntimeError(f"局域网入口 {args.listen} 已被其他进程占用")
+            if args.server_only or args.dev_seed_items:
+                raise RuntimeError(f"本工作区的局域网服务已在运行 {args.listen}")
+            print(f"复用局域网服务 {args.listen}，只启动客户端，管理控制台仍属于原进程", flush=True)
+            args.client_only = True
+    if args.client_only:
+        args.client_arguments = ["--characters", "--server", args.listen]
+    else:
+        args.lan_tls = directory
+
+
 def launch(args: argparse.Namespace) -> int:
     """核对所选模式的构建产物，所有客户端入口共用独立运行副本。"""
+    configure_lan(args)
     suffix = ".exe" if os.name == "nt" else ""
     server = ROOT / "target/debug" / ("dnf-server" + suffix)
     client = server.with_name("dnf-client" + suffix)
@@ -247,6 +288,9 @@ def run_server(args: argparse.Namespace, executable: Path, server: Path, client:
     registered = False
     try:
         options = {}
+        if directory := getattr(args, "lan_tls", None):
+            options["env"] = dict(os.environ, DNF_TLS_CERT=str(directory / "server.der"),
+                                  DNF_TLS_KEY=str(directory / "server.key.der"))
         if not args.server_only:
             options.update(stdout=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
             # 联合启动时保留集成终端的标准输入，供服务端读取本地管理命令。

@@ -493,6 +493,16 @@ pub fn default_appearance(job: u8) -> Result<Vec<Appearance>> {
         .collect())
 }
 
+const RESPONSE_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// 只有登录和注册命令应答需要等待服务端校验凭据，同号通知仍用普通时限。
+fn response_timeout(kind: u8, opcode: u16) -> Duration {
+    match (kind, opcode) {
+        (1, LOGIN | account::REGISTER) => tls::PRE_AUTH_TIMEOUT,
+        _ => RESPONSE_TIMEOUT,
+    }
+}
+
 pub struct Client {
     pub channel: channel::ChannelInfo,
     stream: tls::ClientStream,
@@ -514,6 +524,12 @@ impl Drop for Client {
 }
 
 impl Client {
+    /// 真机部署检查只接收频道通知并完成 TLS、PVF 握手，不发送登录或注册请求。
+    #[cfg(target_os = "ios")]
+    pub fn check_channel(target: &tls::ChannelTarget, pvf: &tls::PvfCheck) -> Result<()> {
+        Self::handshake(target, pvf).map(|_| ())
+    }
+
     /// 注册和登录共享连接、频道通知与初始命令序号。
     fn handshake(target: &tls::ChannelTarget, pvf: &tls::PvfCheck) -> Result<(Self, Frame, tls::RelayAccess)> {
         let socket = channel_endpoint(&target.address)
@@ -700,11 +716,21 @@ impl Client {
         opcode: u16,
         matches: impl Fn(&Frame) -> Result<bool>,
     ) -> Result<Frame> {
-        self.wait_until(|frame| Ok(frame.kind == kind && frame.opcode == opcode && matches(frame)?))
+        self.wait_with_timeout(response_timeout(kind, opcode), |frame| {
+            Ok(frame.kind == kind && frame.opcode == opcode && matches(frame)?)
+        })
     }
-    /// 同步请求共享拆帧、异步通知队列和绝对截止时间，允许成功通知与失败应答使用不同编号。
-    fn wait_until(&mut self, mut matches: impl FnMut(&Frame) -> Result<bool>) -> Result<Frame> {
-        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    /// 成功通知与失败应答使用不同编号的请求仍按普通时限等待。
+    fn wait_until(&mut self, matches: impl FnMut(&Frame) -> Result<bool>) -> Result<Frame> {
+        self.wait_with_timeout(RESPONSE_TIMEOUT, matches)
+    }
+    /// 同步请求只计算一次绝对截止时间，收到异步通知或半帧都不重新计时。
+    fn wait_with_timeout(
+        &mut self,
+        timeout: Duration,
+        mut matches: impl FnMut(&Frame) -> Result<bool>,
+    ) -> Result<Frame> {
+        let deadline = std::time::Instant::now() + timeout;
         for _ in 0..1024 {
             let remaining = deadline.saturating_duration_since(std::time::Instant::now());
             ensure!(!remaining.is_zero(), "server response timed out");
@@ -866,5 +892,18 @@ impl Client {
         self.ok(RETURN)?;
         self.reset_character();
         self.roster()
+    }
+}
+
+/// 校验两种认证应答的时限，并覆盖同号通知与其他所有频道命令。
+#[test]
+fn only_login_and_register_replies_use_pre_auth_timeout() {
+    assert_eq!(response_timeout(1, LOGIN), Duration::from_secs(10));
+    assert_eq!(response_timeout(1, account::REGISTER), Duration::from_secs(10));
+    for opcode in 0..=u16::MAX {
+        assert_eq!(response_timeout(0, opcode), Duration::from_secs(5));
+        if opcode != LOGIN && opcode != account::REGISTER {
+            assert_eq!(response_timeout(1, opcode), Duration::from_secs(5));
+        }
     }
 }

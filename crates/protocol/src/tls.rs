@@ -12,6 +12,8 @@ use std::{
 
 pub const CHANNEL: &[u8] = b"dnf-channel/2";
 pub const RELAY: &[u8] = b"dnf-relay/1";
+/// 频道服务端预认证读取和客户端登录、注册应答使用相同的超时时长。
+pub const PRE_AUTH_TIMEOUT: Duration = Duration::from_secs(10);
 pub type Ticket = [u8; 32];
 pub(crate) type ClientStream = StreamOwned<ClientConnection, TcpStream>;
 
