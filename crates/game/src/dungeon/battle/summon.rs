@@ -42,6 +42,8 @@ pub(super) struct Registry {
     pub(super) delivered_actions: BTreeSet<[u16; 2]>,
     pub(super) last_children: BTreeSet<([u16; 2], u16)>,
     pub(super) last_creations: Vec<PeerMessage>,
+    /// 同一席控制接触双方时，+268 创建的 15 须排在触发它的 13 之后。
+    pub(super) contact_creations: Vec<PeerMessage>,
     pub(super) last_messages: Vec<PeerMessage>,
     pub(super) created: Vec<PeerMessage>,
     pub(super) removed: Vec<PeerMessage>,

@@ -68,13 +68,13 @@ fn button(c: &mut Canvas, f: &mut Font, r: Rect, text: &str, on: bool) -> Result
 fn icon(
     c: &mut Canvas,
     assets: &mut Assets,
-    slot: &Slot,
+    image: &(String, i32),
     [x, y]: [i32; 2],
     size: i32,
     alpha: u8,
     enabled: bool,
 ) -> Result<()> {
-    let sprite = assets.sprite(&slot.icon.0, slot.icon.1)?;
+    let sprite = assets.sprite(&image.0, image.1)?;
     let scale = (size as f32 / sprite.width.max(sprite.height).max(1) as f32).min(2.);
     let rgb = if enabled { 255 } else { 98 };
     let offset = [
@@ -163,7 +163,7 @@ impl Overlay {
             } else {
                 d * (if selected == Some(k) { 27 } else { 23 }) / 100
             };
-            icon(c, assets, s, [x, y], size, alpha, enabled)?;
+            icon(c, assets, &s.icon, [x, y], size, alpha, enabled)?;
             if !enabled {
                 let status = if s.remaining_ms > 0 {
                     format!("{}", (s.remaining_ms + 999) / 1000)
@@ -275,7 +275,7 @@ impl Overlay {
             };
             label(c, f, [x + 2, y + 2, r[2] - 4, 18], &name, GOLD)?;
             if let Some(slot) = self.slot(i) {
-                icon(c, a, slot, [x + r[2] / 2, y + 38], 32, 255, true)?;
+                icon(c, a, &slot.icon, [x + r[2] / 2, y + 38], 32, 255, true)?;
                 label(c, f, [x + 3, y + 55, r[2] - 6, 21], &title(a, slot)?, LIGHT)?;
             } else {
                 label(c, f, [x, y + 22, r[2], 38], "—", [166, 137, 94, 255])?;
@@ -383,6 +383,10 @@ impl Overlay {
             geo.alpha[0],
         );
         for i in 0..3 {
+            if i == 1 && let Some(p) = &self.context.airborne {
+                self.prompt(c, a, p, geo.alpha[2], true)?;
+                continue;
+            }
             if let Some(icon) = self.layout.icon(i) {
                 self.art.button(
                     c,
@@ -393,6 +397,17 @@ impl Overlay {
                     geo.alpha[i + 1],
                 );
             }
+        }
+        if let Some(p) = &self.context.back_step {
+            let [x, y, badge] = p.circle;
+            let [ax, ay, d] = geo.circles[1];
+            let alpha = if self.pressed[0] { 255 } else { geo.alpha[1] };
+            self.prompt(c, a, p, alpha, false)?;
+            let bottom = y - badge / 2;
+            self.art.hints.arrow(
+                c, [ax, (ay + d / 3).min(bottom - d / 5)], [x, bottom],
+                d * 3 / 4, self.context.now.saturating_sub(p.since), alpha,
+            );
         }
         for pressed in [false, true] {
             for (i, g) in self
@@ -408,6 +423,9 @@ impl Overlay {
                 }
             }
         }
+        if let Some(p) = &self.context.recovery {
+            self.prompt(c, a, p, 255, true)?;
+        }
         if let Some(e) = self.editor {
             if e.assigning {
                 self.assign(e, c, a, f)?
@@ -421,10 +439,26 @@ impl Overlay {
                     Self::outline(c, circle, if valid { LIGHT } else { RED });
                 }
                 if let Some(slot) = self.slot(pos) {
-                    icon(c, a, slot, point, 32, 255, true)?;
+                    icon(c, a, &slot.icon, point, 32, 255, true)?;
                 }
             }
         }
         Ok(())
+    }
+
+    /// 受身与空中技能共用独立技能键的底图，外圈单独扩散，命中范围始终不变。
+    fn prompt(&self, c: &mut Canvas, assets: &mut Assets, p: &super::context::Prompt,
+        alpha: u8, pulse: bool) -> Result<()> {
+        let [x, y, d] = p.circle;
+        let pressed = self.context.pressed(p);
+        let alpha = if pressed { 255 } else { alpha };
+        if pulse {
+            self.art.hints.pulse(c, [x, y], d, self.context.now.saturating_sub(p.since), alpha);
+        }
+        c.touch_sprite(
+            &self.art.wheels[if pressed { 2 } else { 0 }], [x, y], [-256; 2],
+            d as f32 / 416., TouchImage::Ring(0), [255, 255, 255, alpha],
+        );
+        icon(c, assets, &p.icon, [x, y], d * 2 / 3, alpha, true)
     }
 }

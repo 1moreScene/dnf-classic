@@ -1,13 +1,8 @@
 //! 四向技能环和独立技能键只持有触点和快捷槽编号。角色端负责按键仲裁、施放、消耗、蓄力和中断。
 use dnf_game::{
-    character::{
-        input::CharacterInputBindings,
-        player_skill_environment::PlayerSkillEnvironment,
-        skill_use::{SkillShortcut, SkillUseEnvironment, SkillUseState},
-    },
+    character::input::CharacterInputBindings,
     input::{KEYBOARD_SCAN_CODES, KeyboardState},
     jobs::player::PlayerCharacter,
-    skill::CNRDSkill,
 };
 use dnf_protocol::skill::QUICK_SLOTS;
 use dnf_pvf::character::TextValue;
@@ -21,7 +16,7 @@ pub(super) const GROUPS: usize = WHEELS + QUICK_SLOTS.len();
 const ENTER: f32 = 0.155;
 const LEAVE: f32 = 0.115;
 const HALF_ANGLE: f32 = 52.;
-const HOLD_MS: i32 = 145;
+pub(super) const HOLD_MS: i32 = 145;
 
 #[derive(Clone)]
 pub(crate) struct Slot {
@@ -130,36 +125,6 @@ fn skill_id(player: &PlayerCharacter, extended: bool, index: u8) -> Option<i32> 
         .flatten()
 }
 
-/// 预览只读取实际库存的首个匹配堆、需求和物品间隔，不提交扣料或触发失败提示。
-fn materials(
-    env: &mut PlayerSkillEnvironment,
-    usage: &SkillUseState,
-    skill: &CNRDSkill,
-) -> anyhow::Result<bool> {
-    if skill.data.consume_items.is_empty() || !env.is_local_player() {
-        return Ok(true);
-    }
-    if env.item_timer_started() && env.item_timer_elapsed_ms() < usage.item_decrease_block_limit_ms
-    {
-        return Ok(false);
-    }
-    if usage.has_inventory {
-        for (item, count) in env.item_requirements(skill)? {
-            if count == 0 {
-                continue;
-            }
-            let item = env.resolve_item(item)?;
-            if env
-                .find_item(item)
-                .is_none_or(|stack| stack.quantity < count as u32)
-            {
-                return Ok(false);
-            }
-        }
-    }
-    Ok(true)
-}
-
 /// 复用技能栏的图标、名称、冷却和角色修正后的 MP。只刷新可变值，静态图标路径不逐帧分配。
 fn refresh(
     slot: &mut Option<Slot>,
@@ -169,6 +134,7 @@ fn refresh(
 ) -> bool {
     let Some(id) = id else { return slot.take().is_some() };
     let (action, hold) = player.skill_shortcut(id);
+    let (reason, mp) = player.shortcut_reason(id, action);
     let Some(skill) = player.runtime.skills.skills.get(&id) else {
         return slot.take().is_some();
     };
@@ -193,42 +159,14 @@ fn refresh(
         active: false,
         progress: 0.,
     });
-    let env = &mut player.skill_environment;
-    let r = &player.runtime;
-    let now = r.resources.now_ms;
-    let key = env.bindings.shortcuts[index as usize];
+    let key = player.skill_environment.bindings.shortcuts[index as usize];
     value.duration_ms = skill.cool_time_duration_ms;
-    value.remaining_ms = skill.remaining_cool_time(now).max(0);
-    // 续按只走原来的按键查询，冷却计时仍按首次发动推进。重用技能才看本段实际消耗。
-    let uses_mp = matches!(action, SkillShortcut::Use(options) if options.consume_mp);
-    let uses_items = matches!(action, SkillShortcut::Use(options) if options.consume_items);
-    let cost = if uses_mp { env.mp_cost(skill) } else { Ok(0) };
-    value.mp = cost.as_ref().copied().unwrap_or_default();
+    value.remaining_ms = skill.remaining_cool_time(player.runtime.resources.now_ms).max(0);
+    value.mp = mp;
     value.reason = if KEYBOARD_SCAN_CODES.get(key as usize).is_none() {
         Some("unbound")
-    } else if matches!(action, SkillShortcut::InputOnly) {
-        None
-    } else if skill.is_in_cool_time(now) {
-        Some("cooldown")
-    } else if matches!(action, SkillShortcut::Disabled) || cost.is_err() {
-        Some("state")
-    } else if player.usage.mp.value < value.mp {
-        Some("mp")
-    } else if skill.limit_count(-1).is_ok_and(|limit| {
-        limit > 0
-            && player
-                .usage
-                .use_counts
-                .get(&id)
-                .copied()
-                .unwrap_or_default()
-                >= limit
-    }) {
-        Some("limit")
-    } else if uses_items && !materials(env, &player.usage, skill).unwrap_or(false) {
-        Some("materials")
     } else {
-        None
+        reason
     };
     value.charge = hold.is_some();
     value.active = hold.is_some_and(|h| h.active);

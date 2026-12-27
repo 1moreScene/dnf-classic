@@ -296,6 +296,8 @@ impl DungeonScene {
             "dungeon-fairy-text.json",
             "dungeon-pvp-resources.json",
             "dungeon-pvp-objects-resources.json",
+            // MagicOnCharge.img 同时用于法师的地面蓄力，首次直接进入决斗场也要挂载。
+            "dungeon-sealed-resources.json",
             "pvp-ui-resources.json",
             "pvp-match-resources.json",
             "pvp-bar-resources.json",

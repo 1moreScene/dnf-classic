@@ -240,6 +240,7 @@ pub(super) enum Class {
     RedRock,
     CNHeadlessSkeletonHead,
     LaunchJol {
+        path: Arc<ParticleDocument>,
         moving: AttachedClip,
         fire: AttachedClip,
         explosion: Arc<ObjectDefinition>,
@@ -565,6 +566,7 @@ impl Class {
                     anyhow::bail!("missing JOL motions")
                 };
                 Self::LaunchJol {
+                    path: moving::load_motion(pvf, "character/mage/particle/launchjol.ptl")?,
                     moving: AttachedClip::load(pvf, owner, moving, 0, 0)?,
                     fire: AttachedClip::load(pvf, owner, fire, 0, -1)?,
                     explosion: ObjectDefinition::load(pvf, 0x59e8)?.into(),

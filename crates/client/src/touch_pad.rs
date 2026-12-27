@@ -1,5 +1,7 @@
 //! 移动端双圈摇杆与动作键。窗口和离屏回放都把触点投影到 480 行画布后再分派。
 mod art;
+mod context;
+mod hints;
 pub(crate) use art::decode;
 mod editor;
 mod paint;
@@ -87,6 +89,7 @@ pub(crate) struct Pad {
     pub enabled: bool,
     pub(crate) settings: Settings,
     pub(crate) rings: ring::Rings,
+    context: context::Context,
     editor: Option<Editor>,
     geo: Geometry,
     // 跨画幅自动避让只在布局变化时求解，战斗采样和叠层绘制复用结果。
@@ -111,6 +114,7 @@ impl Pad {
     pub fn layout(&mut self, next: Option<Layout>) {
         if self.layout != next {
             self.rings.clear();
+            self.context = Default::default();
             self.layout = next;
             self.blocked = false;
             self.stick = None;
@@ -179,6 +183,7 @@ impl Pad {
     fn restrict(&mut self, blocked: bool, covered: impl Fn([i32; 2]) -> bool) {
         self.blocked = blocked;
         self.rings.restrict(blocked, &covered);
+        self.context.restrict(blocked, &covered);
         if self.stick.is_some() && (blocked || covered(self.stick_start)) {
             self.stick = None;
             self.town_tap = None;
@@ -190,6 +195,7 @@ impl Pad {
             {
                 self.buttons[i] = None;
                 self.taps[i] = false;
+                if i == 0 { self.context.clear_attack(); }
             }
         }
     }
@@ -254,7 +260,8 @@ impl Pad {
         let Some(layout) = self.layout else {
             return false;
         };
-        if matches!(layout.mode, Mode::Battle(_)) && self.rings.event(id, phase, point) {
+        if matches!(layout.mode, Mode::Battle(_))
+            && (self.context.event(id, phase, point) || self.rings.event(id, phase, point)) {
             return true;
         }
         if self.stick == Some(id) {
@@ -272,6 +279,11 @@ impl Pad {
             return true;
         }
         if let Some(i) = self.buttons.iter().position(|owner| *owner == Some(id)) {
+            if i == 0 && self.context.attack_event(
+                id, phase, self.button_starts[0], point, self.geo.size(1),
+            ) {
+                self.taps[0] = true;
+            }
             if matches!(phase, TouchPhase::Ended | TouchPhase::Cancelled) {
                 self.buttons[i] = None;
                 if phase == TouchPhase::Cancelled {
@@ -298,7 +310,7 @@ impl Pad {
                     self.buttons[i] = Some(id);
                     self.button_starts[i] = p;
                     // Android 可以在两次逻辑采样之间交付一次完整的轻点。
-                    self.taps[i] = true;
+                    self.taps[i] = i != 0 || self.context.start_attack();
                 }
                 return true;
             }
@@ -310,13 +322,16 @@ impl Pad {
     pub fn sample(&mut self) -> Input {
         let pending = std::mem::take(&mut self.taps);
         let (shortcuts, pressed_shortcuts) = self.rings.sample();
+        let mut buttons = std::array::from_fn(|i| self.buttons[i].is_some() || pending[i]);
+        let context = self.context.sample(&mut buttons[0]);
         Input {
+            context,
             shortcuts,
             pressed_shortcuts,
             stick: self
                 .motion
                 .map(|(index, run, _)| StickDirection::new(index, run)),
-            buttons: std::array::from_fn(|i| self.buttons[i].is_some() || pending[i]),
+            buttons,
         }
     }
 
@@ -330,6 +345,7 @@ impl Pad {
         }
         Ok(Some(Overlay {
             layout,
+            context: self.context.clone(),
             art: self.art.as_ref().unwrap().clone(),
             geo: self.geo,
             editor: self.editor,
@@ -354,6 +370,7 @@ impl Pad {
         Some(serde_json::json!({
             "center":l.center,"attack":button(0),"jump":button(1),"skill":button(2),
             "blocked":self.blocked,
+            "context":self.context.inspect(),
             "rings":self.rings.inspect(false),"singles":self.rings.inspect(true),"haptic":self.pulses,
             "settings":self.profile(),"editing":self.edit_report(),"circles":self.geo.circles,
             "pressed":self.buttons.map(|o|o.is_some()),"job":l.icon(0),
@@ -365,6 +382,7 @@ impl Pad {
 
 pub(crate) struct Overlay {
     layout: Layout,
+    context: context::Context,
     art: Rc<art::Art>,
     geo: Geometry,
     editor: Option<Editor>,
@@ -375,6 +393,7 @@ pub(crate) struct Overlay {
 
 #[derive(Default)]
 pub(crate) struct Input {
+    context: (Option<i32>, bool),
     pub stick: Option<StickDirection>,
     pub(crate) shortcuts: u16,
     // 同一份快照可以持续提供按住状态，首次绑定才交付新触点的按下沿。

@@ -17,11 +17,41 @@ pub struct CharacterInputBindings {
     pub keys: BTreeMap<i32, KeyBinding>,
     previous: BTreeSet<i32>,
     pub shortcuts: [i32; 12],
+    context: ContextInput,
 }
+
+/// 和公共设备快照同帧有效。匹配时只消费按下沿，保留持有状态供发动键组查询。
+#[derive(Clone, Debug, Default)]
+struct ContextInput {
+    enabled: bool,
+    held: Option<i32>,
+    pressed: bool,
+}
+
 impl CharacterInputBindings {
+    /// 由本帧设备采样结果统一处理窗口失焦、禁止输入、睡眠与挣脱。
+    pub(crate) fn set_context_input(&mut self, held: Option<i32>, pressed: bool) {
+        if self.context.enabled {
+            self.context.held = held;
+            self.context.pressed = held.is_some() && pressed;
+        }
+    }
+
+    /// 只让与当前按钮对应的技能消费一次按下沿，松键仍查询原发动技能。
+    pub(crate) fn take_context_binding(&mut self, id: i32) -> Option<KeyBinding> {
+        if self.context.held != Some(id) || !self.context.pressed {
+            return None;
+        }
+        self.context.pressed = false;
+        Some(KeyBinding::context(id))
+    }
+
     /// D0A68C +38 → B47150。查询发动动作时记录的全部绑定，空组不算按住。
     pub(crate) fn all_down(&self, bindings:&[KeyBinding], held:&BTreeSet<i32>, shortcuts:&[bool;12])->bool {
         !bindings.is_empty() && bindings.iter().all(|binding| {
+            if let Some(id) = binding.context_skill {
+                return self.context.held == Some(id);
+            }
             self.keys.iter().any(|(id,key)| held.contains(id) && !key.suppressed_until_release
                 && (key.kind,key.group,key.key)==(binding.kind,binding.group,binding.key))
             || (binding.kind==0 && binding.group==0 && self.shortcuts.iter().zip(shortcuts)
@@ -45,6 +75,7 @@ impl CharacterInputBindings {
             enabled = false;
         }
         self.previous.clone_from(&keys);
+        self.context = ContextInput { enabled, ..Default::default() };
         actor.resources.shortcut_down = actor.skill_input.sample_devices(
             &devices.primary, devices.secondary.as_ref(), enabled, &self.shortcuts,
         );
@@ -64,6 +95,7 @@ impl CharacterInputBindings {
     /// 原 4E8140 的固定分支；所有职业用同一组逻辑键，不把内部 80/78/57 当作扫描码。
     pub fn fixed() -> Self {
         Self {
+            context: Default::default(),
             previous: Default::default(),
             shortcuts: crate::skill::slots::SHORTCUT_KEYS,
             keys: [2, 3, 0, 1, 80, 78, 57, 76, 13]
@@ -76,6 +108,7 @@ impl CharacterInputBindings {
     /// 原可配置分支按 0/2/1/3/6/4/5/8/7 读取设置项；输入值由统一设置装载器提供。
     pub fn from_settings(settings: [i32; 9]) -> Self {
         Self {
+            context: Default::default(),
             previous: Default::default(),
             shortcuts: crate::skill::slots::SHORTCUT_KEYS,
             keys: [0, 2, 1, 3, 6, 4, 5, 8, 7]

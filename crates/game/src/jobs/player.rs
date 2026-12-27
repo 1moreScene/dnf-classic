@@ -1,4 +1,7 @@
 //! 六职业共用的角色构造、控制和通知接收。
+mod context;
+pub use context::ContextSkills;
+
 use crate::combat::target_kind::TargetKind;
 use super::basic::{BasicJob, LaunchPhase};
 use super::melee::{Melee, MeleeMotion};
@@ -929,6 +932,12 @@ impl PlayerCharacter {
         if let Ok(p)=dnf_protocol::peer::StationaryObjectPacket::<0>::decode_body(body) {
             return self.receive_mage_stationary(p,seat,now);
         }
+        if let Ok(p)=dnf_protocol::peer::StationaryObjectPacket::<4>::decode_body(body) {
+            if p.index != 23016 || self.runtime.controlling || p.owner != self.runtime.network_identity {
+                return Ok(false);
+            }
+            return self.objects.receive_mage_explosion(p,dnf_protocol::peer::passive_network(seat),now);
+        }
         if let Ok(p)=dnf_protocol::peer::StationaryObjectPacket::<6>::decode_body(body) {
             return self.receive_mage_stationary(p,seat,now);
         }
@@ -970,6 +979,14 @@ impl PlayerCharacter {
                 &mut self.skill_environment.modifier,
                 p,
             )
+    }
+    /// 副本中的杰克爆弹等起手结束才瞄准，只在有待发射实例时查询敌方几何。
+    pub fn set_projectile_targets(&mut self, battle:&crate::dungeon::battle::Battle) {
+        if self.missile.is_none() { return; }
+        let targets = self.objects.has_mage_projectile().then(|| battle.projectile_targets(self));
+        if let Some(missile) = &mut self.missile {
+            missile.targets = targets.unwrap_or_default();
+        }
     }
     /// 场景提供敌对角色，只在释放当帧使用当前快照。
     pub fn set_aim_targets<'a>(&mut self, enemies: impl Iterator<Item = &'a CharacterRuntime>) {
@@ -1952,6 +1969,12 @@ impl PlayerCharacter {
         }
         self.objects.advance_with_source(now_ms, self.runtime.position(), !self.runtime.hp.dead, map,
             Some(crate::skill::SkillSource { skills: &self.runtime.skills, modifier: &mut self.skill_environment.modifier }))?;
+        if let Some(missile) = &self.missile
+            && self.runtime.controlling && self.objects.has_pending_aim()
+        {
+            self.objects.initialize_aimed_projectiles(&missile.targets,
+                self.runtime.resources.facing == crate::character::movement::MovementDirection::Right, true, now_ms)?;
+        }
         self.install_source_parameters()?;
         // 6431E0 在对象换段时只提交一次，闪屏随后在角色已有的可视区和寿命检查中推进。
         self.effects.flashes.extend(self.objects.instances.iter_mut().filter_map(|o|o.pending_flash.take()));

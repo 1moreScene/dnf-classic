@@ -369,12 +369,16 @@ impl ObjectWorld {
         self.receive_particle_change(p,now)
     }
 
-    /// 943511 的 0x09 只接收已登记红石的一次落地。用对应 PTL 复算允许的水平范围和全部非坐标字段。
+    /// 943511 以实例身份分派原 09h。运动模板及角度由具体生产者校验。
     pub fn receive_particle_change(
         &mut self,
         p: &dnf_protocol::peer::SetParticlePacket,
         now: i32,
     ) -> Result<bool> {
+        if let Some(o) = self.instances.iter_mut().find(|o| o.peer_id == Some(p.identity)
+            && o.jol.as_ref().is_some_and(|s| s.mage)) {
+            return o.receive_aimed_particle(p, now);
+        }
         if let Some(o)=self.instances.iter_mut().find(|o|!o.dead && o.remote && o.peer_id==Some(p.identity)
             && matches!(o.definition.class,factory::Class::ProvocationDollCreater)) {
             return o.receive_doll_motion_without_map(p,now);

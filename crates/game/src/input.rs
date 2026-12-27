@@ -87,6 +87,9 @@ pub struct KeyBinding {
     pub group: i32,
     pub key: i32,
     pub suppressed_until_release: bool,
+    /// 仅用于本地触摸发动键的持续查询，不混入键位设置或网络记录。
+    #[serde(skip)]
+    pub(crate) context_skill: Option<i32>,
 }
 impl KeyBinding {
     /// 原 B465C0 的普通绑定记录，原 +14 构造以 kind=0、未抑制写入。
@@ -96,7 +99,13 @@ impl KeyBinding {
             group: 0,
             key,
             suppressed_until_release: false,
+            context_skill: None,
         }
+    }
+
+    /// 上下文按钮直接绑定角色的技能实例，不占用键盘或第二设备的编号。
+    pub(crate) fn context(skill: i32) -> Self {
+        Self { context_skill: Some(skill), ..Self::keyboard(-1) }
     }
 }
 
@@ -113,6 +122,9 @@ pub struct BindingInputContext {
 impl BindingInputContext {
     /// 原完整 B46FB0；组禁用、组合修饰、第二设备、虚拟输入与松键抑制顺序保持一致。
     pub fn pressed(&self, binding: &mut KeyBinding) -> bool {
+        if binding.context_skill.is_some() {
+            return false;
+        }
         let Ok(group) = usize::try_from(binding.group) else {
             return false;
         };

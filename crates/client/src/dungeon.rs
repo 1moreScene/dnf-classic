@@ -917,6 +917,7 @@ impl DungeonScene {
                 .skill_environment
                 .bindings
                 .sample(&mut self.devices, &mut actor.runtime, input);
+        self.touch_input.apply_context(actor, input && self.devices.primary.window_active);
         actor.runtime.set_stick(self.touch_input.stick.filter(|_|input && !held.is_empty()));
         // 74E802 使用本帧可命中的敌对角色，不把观察席、擂台替补和保护中的角色传给索敌。
         if let Some(p) = &self.pvp {
@@ -925,6 +926,8 @@ impl DungeonScene {
                 (p.info.enemies(active.actor_id, id) && p.hittable(id, now))
                     .then_some(&member.active.player.runtime)
             }));
+        } else {
+            actor.set_projectile_targets(&self.combat.battle);
         }
         actor.update(now, &held, Some(self.world.collision_map()))?;
         actor.runtime.pickup_target = None;
@@ -1346,6 +1349,16 @@ impl DungeonScene {
         pvp::draw_protection(&mut scene, assets, font, &mut overhead)?;
         // 地图和角色共用屏幕偏移，HUD 与地图通行、角色坐标保持原值。
         let [dx, dy] = self.shake.offset;
+        if scene.touch_controls && !actor.runtime.hp.dead
+            && self.pvp.as_ref().is_none_or(|p| p.can_control(active.actor_id))
+        {
+            let [x, y] = overhead.iter().find(|row| row.owner.actor_id == active.actor_id)
+                .map(|row| row.head).unwrap_or_else(|| {
+                    let [x, y] = self.world.screen_position(actor.runtime.position(), Layer::Normal);
+                    [x, y - actor.runtime.height]
+                });
+            scene.touch_head = Some([x + dx, y + dy]);
+        }
         for batch in &mut scene.hit_draws {
             batch.offset = [dx, dy];
         }

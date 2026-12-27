@@ -2316,6 +2316,9 @@ impl PassiveObject {
                 self.motion.position=previous;
                 return Ok(());
             }
+            if blocked || step == ParticleStep::Landed {
+                self.jol_move_collision();
+            }
             if matches!(definition.class, factory::Class::CNNugolBall(_))
                 && (obstructed || position[2] <= 0 || step == ParticleStep::Landed)
             {
@@ -2726,6 +2729,8 @@ pub struct ObjectWorld {
     expected_children: Vec<(Identity, crate::action::Create)>,
     expected_removals: Vec<lifecycle::RemovalChild>,
     contact_children: Vec<contact_creation::ContactChild>,
+    /// 69B030 需要先广播触发它的命中，独立于运动碰撞产生的普通 15h。
+    pub(crate) contact_messages: Vec<PeerMessage>,
     released_vines: Vec<VineBinding>,
     /// 只登记本机已经发出创建的对象，远端接收和删除绝不回送。
     pub(crate) published: std::collections::BTreeSet<[u16; 2]>,
@@ -3392,6 +3397,7 @@ impl ObjectWorld {
         let mut dolls=Vec::new();
         let mut warnings = Vec::new();
         let mut impacts = Vec::new();
+        let mut mage_explosions = Vec::new();
         let mut removed_seeds = Vec::new();
         let mut plant_children = Vec::new();
         // 仅有附层或末动作输出时仍推进其生命周期，避免给空实例表复制全房候选及触发器。
@@ -3471,7 +3477,11 @@ impl ObjectWorld {
                 object.animation_sounds();
             }
             if let Some(child)=object.take_jol_explosion() {
-                self.jol_explosions.push(child);
+                if child.mage {
+                    mage_explosions.push(child);
+                } else {
+                    self.jol_explosions.push(child);
+                }
             }
             self.native_children.append(&mut object.native_children);
             if !object.dead
@@ -3522,6 +3532,9 @@ impl ObjectWorld {
                     pos, direction.initial_right(), now, None,
                 )?;
             }
+        }
+        for child in mage_explosions {
+            self.create_mage_explosion(child, now)?;
         }
         self.create_plant_children(plant_children, now)?;
         self.create_source_children(now)?;

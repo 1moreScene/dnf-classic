@@ -233,6 +233,7 @@ impl Spells {
         } else {
             if p.parameter!=r.skills.skills[&skill].level || !matches!(N,6|10) {return Ok(false);}
             let fraction=u16::from_le_bytes(p.data[..2].try_into()?);if fraction>1000{return Ok(false);}
+            if N==10 && (fraction!=0 || !r.skills.skills.get(&42).is_some_and(|s| s.level>0)) {return Ok(false);}
             jol_data(r,i32::from(fraction),N==10,modifier)?
         };
         if p.data.as_slice()!=expected {return Ok(false);}

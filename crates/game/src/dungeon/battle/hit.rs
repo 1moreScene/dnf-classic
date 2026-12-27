@@ -454,7 +454,9 @@ impl HitReceiveEnvironment for Collision<'_> {
                                 vec![hit.direction as i32,0,1,attack.push_aside,attack.lift_up],now)?;
                         }
                     }
-                    if !stuck {
+                    if !stuck && o.definition.index == 23008
+                        && self.monster.monster_defense(&attack, false).damage_percent > 0
+                    {
                         self.player.objects.contact_creation(i, contact, self.monster.master(),
                             self.controller, self.player.runtime.resources.now_ms)?;
                     }
@@ -783,6 +785,18 @@ pub(super) fn collision_packet(
 }
 
 impl Battle {
+    /// 4E43F0 使用本机角色实际敌我关系、足迹和可受击高度。决斗场改由房间提供敌对角色。
+    pub(crate) fn projectile_targets(&self, player: &PlayerCharacter) -> Vec<crate::passive_object::AimTarget> {
+        use crate::passive_object::AimTarget;
+        self.monsters.iter()
+            .filter(|m| m.active() && !m.acknowledged && m.hp > 0 && m.enemy_of_character(player, 0))
+            .map(|m| AimTarget::bounds(m.position(), m.data.width, m.hit_height()))
+            .chain(self.apcs.iter()
+                .filter(|a| a.team != 0 && !a.acknowledged && !a.unsummoning())
+                .filter_map(|a| AimTarget::character(&a.player.runtime)))
+            .collect()
+    }
+
     /// 63DFE0 每帧只出队一次。无碰撞动作的 20029 按 4FAF50 单独检查 STUCK，
     /// 继续使用 13 的目标控制端扣血、伤害反馈、死亡及装备事件。
     pub(super) fn advance_dual_hit(&mut self, player: &mut PlayerCharacter, now: i32, network: bool) -> Result<()> {

@@ -17,7 +17,7 @@ use dnf_game::{
     dungeon::battle::{Apc, Battle},
     jobs::player::PlayerCharacter,
 };
-use dnf_protocol::peer::HitPacket;
+use dnf_protocol::peer::{HitPacket, passive_network};
 
 impl ActorView {
     /// 普通地下城的 +594 决定是否画双槽，4E6D63 同时为双槽让出姓名位置。
@@ -190,6 +190,7 @@ fn exchange(
             effects,
         )?;
         if hits.iter().any(|p| !p.stuck) {
+            party_hit::projectile_contacts(actor, &hits, a.master, a.player.runtime.controlling, now)?;
             a.killer = actor.runtime.network_identity.map(|id| id[1]);
             a.event(actor, previous, true, false, now)?;
         }
@@ -213,6 +214,10 @@ fn exchange(
             effects,
         )?;
         if outgoing.iter().any(|p| !p.stuck) {
+            party_hit::projectile_contacts(
+                &mut a.player, &outgoing, actor.runtime.network_identity.map(|id| id[1]),
+                actor.runtime.controlling, now,
+            )?;
             a.event(actor, previous, false, true, now)?;
         }
         hits.extend(outgoing);
@@ -248,6 +253,9 @@ fn apc_contacts(
     let hits = contacts(None, &mut source.player, &mut target.player, rules,
         &mut target.last_hit, &mut target.last_stuck, direct, received, now, effects)?;
     if hits.iter().any(|p| !p.stuck) {
+        party_hit::projectile_contacts(
+            &mut source.player, &hits, target.master, target.player.runtime.controlling, now,
+        )?;
         target.killer = Some(source.identity()[1]);
         target.event(&source.player, previous, true, false, now)?;
         source.event(&target.player, own_hp, false, true, now)?;
@@ -343,7 +351,16 @@ impl DungeonScene {
             let (left, right) = apcs.split_at_mut(i.max(j));
             let (source, target) = if i < j { (&mut left[i], &mut right[0]) }
                 else { (&mut right[0], &mut left[j]) };
-            return Ok(Some(!apc_contacts(source, target, &local.rules, Exchange::Received(p), now, effects)?.is_empty()));
+            let accepted = !apc_contacts(source, target, &local.rules, Exchange::Received(p), now, effects)?.is_empty();
+            if accepted && !p.stuck && target.master == Some(local.actor_id)
+                && let Some(seat) = self.local_seat
+            {
+                source.player.objects.send_contact_children(
+                    local.actor_id, passive_network(seat), &mut local.player.objects,
+                    now, &mut self.outgoing,
+                )?;
+            }
+            return Ok(Some(accepted));
         }
         let Some(a) = apcs.iter_mut().find(|a| {
             a.identity() == p.target
@@ -388,8 +405,26 @@ impl DungeonScene {
             } else {
                 return Ok(Some(false));
             };
-        Ok(Some(
-            !exchange(None, a, actor, &local.rules, last, stuck, Exchange::Received(p), now, effects)?.is_empty(),
-        ))
+        let accepted = !exchange(
+            None, a, actor, &local.rules, last, stuck, Exchange::Received(p), now, effects,
+        )?.is_empty();
+        // APC 使用自身的组合身份承受伤害，代发 15h 的席位则是其 master。
+        if accepted && !p.stuck && let Some(seat) = self.local_seat {
+            let caster = if incoming && a.master == Some(local.actor_id) {
+                self.others.iter_mut().find(|m| m.active.actor_id == sender)
+                    .map(|m| &mut m.active.player)
+            } else if !incoming && local.player.runtime.network_identity == Some(p.target) {
+                Some(&mut a.player)
+            } else {
+                None
+            };
+            if let Some(caster) = caster {
+                caster.objects.send_contact_children(
+                    local.actor_id, passive_network(seat), &mut local.player.objects,
+                    now, &mut self.outgoing,
+                )?;
+            }
+        }
+        Ok(Some(accepted))
     }
 }

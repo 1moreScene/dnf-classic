@@ -36,6 +36,10 @@ pub trait SkillInputEnvironment {
     fn binding(&mut self, logical_key: i32) -> Result<KeyBinding>;
     /// 原三组快捷键设置 FB5A90/FB5B50/FB5AF0，由共同设置装载器提供。
     fn shortcut_binding(&mut self, bank: SkillShortcutBank, index: usize) -> Result<KeyBinding>;
+    /// 触屏上下文按钮按实例匹配，在普通指令和两个快捷栏之后参与同一轮仲裁。
+    fn context_binding(&mut self, _index: i32) -> Option<KeyBinding> {
+        None
+    }
 }
 impl SkillInputCollection {
     /// 原完整查询；可选输出向量仅在命中时更新，普通指令输出最后一组绑定，不清历史。
@@ -101,6 +105,12 @@ impl SkillInputCollection {
                 if let Some(bindings) = &mut matched_bindings {
                     **bindings = Vec::new();
                     bindings.push(environment.shortcut_binding(bank, position)?);
+                }
+            } else if let Some(binding) = environment.context_binding(index) {
+                direction = Some(MovementDirection::Stopped);
+                if let Some(bindings) = &mut matched_bindings {
+                    bindings.clear();
+                    bindings.push(binding);
                 }
             }
         }

@@ -732,6 +732,7 @@ impl Battle {
         for hit in self.hits.drain(..) {
             out.push(ObjectMessage::Hit(hit).message()?);
         }
+        out.append(&mut self.summons.contact_creations);
         for m in &mut self.monsters {
             out.append(&mut m.sync.reflected);
             m.objects.publish_removals(out)?;
@@ -782,6 +783,7 @@ impl Battle {
         self.hits.clear();
         self.summons.created.clear();
         self.summons.last_creations.clear();
+        self.summons.contact_creations.clear();
         self.summons.last_messages.clear();
         self.summons.removed.clear();
         Ok(())
@@ -1221,6 +1223,7 @@ mod tests {
     mod doll_master;
     mod golem;
     mod sky_dragon;
+    mod jol;
     mod palace;
     mod temple;
     mod jungle;

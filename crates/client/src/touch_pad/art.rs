@@ -7,6 +7,7 @@ use anyhow::{Context, Result, ensure};
 use std::{f32::consts::TAU, io::Cursor, sync::Arc};
 
 pub(super) struct Art {
+    pub(super) hints: super::hints::Hints,
     base: Sprite,
     thumb: Sprite,
     pub(super) wheels: [Sprite; 3],
@@ -101,6 +102,7 @@ impl Art {
             };
         }
         Ok(Self {
+            hints: super::hints::Hints::new(),
             base: layer!("base"),
             wheels: [layer!("ring_empty"), layer!("ring_up"), layer!("ring_full")],
             thumb: layer!("thumb"),

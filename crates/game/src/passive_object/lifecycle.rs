@@ -778,6 +778,7 @@ impl ObjectWorld {
     }
     /// 单人房不会调用 take_messages。释放本帧的对等消息，保留继续执行所需的角色和场景输出。
     pub(crate) fn discard_peer_messages(&mut self) {
+        self.contact_messages.clear();
         self.messages.clear();
         for o in &mut self.instances {
             o.messages.clear();
@@ -792,6 +793,7 @@ impl ObjectWorld {
         for o in &mut self.instances {
             self.messages.append(&mut o.messages);
         }
+        self.messages.append(&mut self.contact_messages);
         std::mem::take(&mut self.messages)
     }
     /// 4FA519、4FA7E2 从控制角色 +708 取网络域，生成者仍是 21h 的 MAP 行。

@@ -1,0 +1,189 @@
+//! 触屏只为原本可输入的技能提供临时发动键。冷却、消耗、状态与通知仍由角色处理。
+use super::{PlayerCharacter, Profession};
+use crate::{
+    character::{
+        player_skill_environment::PlayerSkillEnvironment,
+        skill_use::{SkillShortcut, SkillUseEnvironment, SkillUseState},
+        state::{CharacterState, DamagePhase, JumpMode, JumpPhase},
+    },
+    jobs::common::QUICK,
+    skill::CNRDSkill,
+};
+use dnf_protocol::skill::QUICK_SLOTS;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ContextSkills {
+    pub recovery: Option<i32>,
+    pub airborne: Option<i32>,
+    pub back_step: Option<i32>,
+}
+
+/// 预览只读取实际库存的首个匹配堆、需求和物品间隔，不提交扣料或触发失败提示。
+fn materials(
+    env: &mut PlayerSkillEnvironment,
+    usage: &SkillUseState,
+    skill: &CNRDSkill,
+) -> anyhow::Result<bool> {
+    if !env.is_local_player() || env.game_mode() == 4 && env.mode_four_submode() == 8 {
+        return Ok(true);
+    }
+    // 4EEC60 先查沉默时间，空材料表同样不能绕开 4DD390 设下的限制。
+    if env.item_timer_started() && env.item_timer_elapsed_ms() < usage.item_decrease_block_limit_ms
+    {
+        return Ok(false);
+    }
+    if usage.has_inventory && !skill.data.consume_items.is_empty() {
+        for (item, count) in env.item_requirements(skill)? {
+            if count == 0 {
+                continue;
+            }
+            let item = env.resolve_item(item)?;
+            if env
+                .find_item(item)
+                .is_none_or(|stack| stack.quantity < count as u32)
+            {
+                return Ok(false);
+            }
+        }
+    }
+    Ok(true)
+}
+
+impl PlayerCharacter {
+    /// 普通快捷格与上下文按钮共用使用条件。是否绑定设备键由快捷格另查，续按不重复扣费。
+    pub fn shortcut_reason(
+        &mut self,
+        id: i32,
+        action: SkillShortcut,
+    ) -> (Option<&'static str>, i32) {
+        let Some(skill) = self.runtime.skills.skills.get(&id) else {
+            return (Some("state"), 0);
+        };
+        let env = &mut self.skill_environment;
+        let uses_mp = matches!(action, SkillShortcut::Use(options) if options.consume_mp);
+        let uses_items = matches!(action, SkillShortcut::Use(options) if options.consume_items);
+        let cost = if uses_mp { env.mp_cost(skill) } else { Ok(0) };
+        let mp = cost.as_ref().copied().unwrap_or_default();
+        let reason = if matches!(action, SkillShortcut::InputOnly) {
+            None
+        } else if skill.is_in_cool_time(self.runtime.resources.now_ms) {
+            Some("cooldown")
+        } else if matches!(action, SkillShortcut::Disabled)
+            || cost.is_err()
+            || env.league_restrictions_apply() && skill.data.league_ban == 1
+        {
+            Some("state")
+        } else if self.usage.mp.value < mp {
+            Some("mp")
+        } else if skill.limit_count(-1).is_ok_and(|limit| {
+            limit > 0 && self.usage.use_counts.get(&id).copied().unwrap_or_default() >= limit
+        }) {
+            Some("limit")
+        } else if uses_items && !materials(env, &self.usage, skill).unwrap_or(false) {
+            Some("materials")
+        } else {
+            None
+        };
+        (reason, mp)
+    }
+
+    /// 对照 4DC850 的公共允许位及职业补充表。后跳使用另一种跳跃模式，不替换普通跳跃键。
+    fn context_allowed(&mut self, id: i32) -> bool {
+        let r = &self.runtime;
+        let a = &r.action;
+        let legal = match a.state {
+            CharacterState::Damage => a.damage_phase == DamagePhase::Recovery && id == QUICK,
+            CharacterState::QuickStanding => id == QUICK,
+            CharacterState::Standing | CharacterState::Running | CharacterState::NormalAttack => {
+                id == 169
+            }
+            CharacterState::Jump => {
+                a.jump_phase == JumpPhase::Airborne && a.jump_mode == JumpMode::Normal
+            }
+            _ => false,
+        };
+        if !legal
+            || !r.skills.skills.get(&id).is_some_and(|s| {
+                (s.enabled_for_state || a.state == CharacterState::QuickStanding)
+                    && s.levels().learned_level > 0
+                    && s.data.icons.is_some()
+            })
+        {
+            return false;
+        }
+        let (action, _) = self.skill_shortcut(id);
+        self.shortcut_reason(id, action).0.is_none()
+    }
+
+    /// 先按普通栏、已开启的扩展栏顺序，再检查已学但未上栏的记录。空中连斩是已有空中
+    /// 攻击后的追加动作，优先留下独立施放的技能，只有追加动作可用时才提供它。
+    fn airborne_skill(&mut self, extended: bool) -> Option<i32> {
+        let count = if extended {
+            QUICK_SLOTS.len()
+        } else {
+            self.runtime.skill_input.shortcuts_pressed.len()
+        };
+        let mut follow_up = None;
+        for i in QUICK_SLOTS[..count]
+            .iter()
+            .copied()
+            .map(usize::from)
+            .chain(0..self.runtime.skill_input.entries.len())
+        {
+            let Some(id) = self.runtime.skill_input.entries.get(i).copied().flatten() else {
+                continue;
+            };
+            if !self.context_allowed(id) {
+                continue;
+            }
+            if matches!(self.profession, Profession::Swordman(_)) && id == 17 {
+                follow_up = Some(id);
+                continue;
+            }
+            return Some(id);
+        }
+        follow_up
+    }
+
+    /// 候选必须能被 56B360 在现有管理器记录中找到，不移动槽位，也不要求已经上栏。
+    pub fn context_skills(&mut self, extended: bool) -> ContextSkills {
+        let mut skills = ContextSkills::default();
+        let a = &self.runtime.action;
+        match a.state {
+            CharacterState::Damage | CharacterState::QuickStanding => {
+                if self.runtime.skill_input.entries.contains(&Some(QUICK))
+                    && self.context_allowed(QUICK)
+                {
+                    skills.recovery = Some(QUICK);
+                }
+            }
+            CharacterState::Jump
+                if a.jump_phase == JumpPhase::Airborne && a.jump_mode == JumpMode::Normal =>
+            {
+                skills.airborne = self.airborne_skill(extended);
+            }
+            CharacterState::Standing | CharacterState::Running | CharacterState::NormalAttack => {
+                if self.runtime.skill_input.entries.contains(&Some(169))
+                    && self.context_allowed(169)
+                {
+                    skills.back_step = Some(169);
+                }
+            }
+            _ => {}
+        }
+        skills
+    }
+
+    /// 公共设备采样后写入本帧触点。按下时复核角色状态并让已有快捷键优先，持续帧只提供
+    /// 发动键的按住状态，不产生额外按下沿；传入空值即松开。
+    pub fn context_input(&mut self, held: Option<i32>, pressed: bool) {
+        let input = &self.runtime.skill_input;
+        let occupied = input.pending_skill.is_some()
+            || input.shortcuts_pressed.contains(&true)
+            || input.extended_shortcuts_pressed.contains(&true);
+        let held = held.filter(|&id| !pressed || !occupied && self.context_allowed(id));
+        self.skill_environment
+            .bindings
+            .set_context_input(held, pressed);
+    }
+}

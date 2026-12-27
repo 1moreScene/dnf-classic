@@ -1,4 +1,4 @@
-//! 69B240 非 CNMage 来源的五个 WORD，保留第一项但只消费后四项。
+//! 69B240 按创建者区分法师的蓄力参数与雕像的五个 WORD，两者共用运动、绘制和爆炸。
 use super::*;
 
 pub(crate) struct Parameters {
@@ -6,28 +6,50 @@ pub(crate) struct Parameters {
     pub(super) path: Arc<ParticleDocument>,
     pub(super) scale: f32,
     pub explosion: [u8; 4],
+    pub(super) limits: [i32; 2],
+    pub(super) fixed: i32,
+    pub(super) mage: bool,
     contacts: Vec<[i32; 6]>,
 }
 
 impl Parameters {
     /// 69ADA0 的初速 320 与 PTL 相同。69AE5E 先乘单精度常量再向零截断。
     pub(crate) fn load(
-        pvf: &Archive,
+        _pvf: &Archive,
         def: &ObjectDefinition,
         words: [u16; 5],
     ) -> Result<Arc<Self>> {
-        let mut path =
-            (*moving::load_motion(pvf, "character/mage/particle/launchjol.ptl")?).clone();
+        let factory::Class::LaunchJol { path, .. } = &def.class else {
+            anyhow::bail!("missing CNLaunchJOL motion")
+        };
+        let mut path = path.as_ref().clone();
         path.life = Some(words[1].into());
         let mut data = [0; 10];
         for (pair, v) in data.chunks_exact_mut(2).zip(words) {
             pair.copy_from_slice(&v.to_le_bytes());
         }
         let explosion = explosion_data(words[4], words[2]);
+        Self::new(
+            def,
+            Self {
+                data,
+                path: Arc::new(path),
+                scale: f32::from(words[3]) * 0.001,
+                explosion,
+                limits: [15, 0],
+                fixed: 0,
+                mage: false,
+                contacts: Vec::new(),
+            },
+        )
+    }
+
+    /// 从移动 ANI 的实际缩放框建立 09h 运动验证范围，保持原缓存模板不变。
+    fn new(def: &ObjectDefinition, mut value: Self) -> Result<Arc<Self>> {
         let factory::Class::LaunchJol { moving, .. } = &def.class else {
             anyhow::bail!("missing CNLaunchJOL motion")
         };
-        let scale = f32::from(words[3]) * 0.001;
+        let scale = value.scale;
         let mut clip = (*moving.clip).clone();
         clip.scale_boxes(scale);
         // 69B0B0 允许弹心，69B030 允许移动 ANI 的命中交集中心。只保留不同的局部框。
@@ -37,13 +59,8 @@ impl Parameters {
                 contacts.push(bounds);
             }
         }
-        Ok(Arc::new(Self {
-            data,
-            path: Arc::new(path),
-            scale,
-            explosion,
-            contacts,
-        }))
+        value.contacts = contacts;
+        Ok(Arc::new(value))
     }
 
     /// LaunchJOL.ptl 只有匀速 X 轴，09h 水平旋转后各坐标仍单调。沿原 PTL 二分寿命内
@@ -103,9 +120,86 @@ pub(crate) struct Explosion {
     pub right: bool,
     pub definition: Arc<ObjectDefinition>,
     pub data: [u8; 4],
+    pub(super) fixed: i32,
+    pub(super) mage: bool,
+    pub(super) owner: Option<Identity>,
+    pub(super) network: Option<u16>,
 }
 
 impl PassiveObject {
+    /// 69B240 的角色分支只读 6/10 字节。先以未修正的百分比归一化固定攻击，再应用火属性精通。
+    pub(super) fn install_mage_jol(
+        &mut self,
+        source: &crate::character::runtime::CharacterRuntime,
+        modifier: &mut crate::skill::SkillModifierChain,
+        data: &[u8],
+    ) -> Result<()> {
+        let mut reader = dnf_protocol::Reader::new(data);
+        let fraction = i32::from(reader.u16()?);
+        let speed = i32::from(reader.u16()?);
+        let aim = i32::from(reader.u16()?);
+        let pitch = if data.len() == 10 {
+            reader.u32()? as i32
+        } else {
+            0
+        };
+        reader.finish()?;
+        ensure!((0..=1000).contains(&fraction), "invalid LaunchJOL charge");
+        let skill = source.skills.skills.get(&15).context("missing LaunchJOL")?;
+        let rank = self.level;
+        let interpolate =
+            |a: i32, b: i32| crate::random::interpolate_range(a as f32, b as f32, fraction, 1000);
+        let mut level = |col| {
+            interpolate(
+                skill.level_data(col, rank, Some(modifier)),
+                skill.level_data(col + 1, rank, Some(modifier)),
+            )
+        };
+        let scale = (level(4) * f64::from(0.001_f32)) as f32;
+        let life = crate::numeric::truncate_i32(level(2));
+        let size = crate::numeric::truncate_i32(level(6));
+        let mut damage = |col, fixed| {
+            crate::numeric::truncate_i32(interpolate(
+                skill.damage_data(col, rank, fixed, Some(modifier)),
+                skill.damage_data(col + 1, rank, fixed, Some(modifier)),
+            ))
+        };
+        let percent = damage(0, false);
+        let fixed = damage(8, true)
+            .wrapping_mul(100)
+            .checked_div(percent)
+            .context("invalid LaunchJOL percentage")?;
+        let bonus = crate::skill::SkillSource {
+            skills: &source.skills,
+            modifier,
+        }
+        .element_mastery(0, 15, percent.wrapping_sub(100));
+        let factory::Class::LaunchJol { path, .. } = &self.definition.class else {
+            anyhow::bail!("missing CNLaunchJOL trajectory")
+        };
+        let mut path = path.as_ref().clone();
+        path.life = Some(life);
+        path.axes[0].first = [speed; 2];
+        path.rotation[1] = pitch;
+        let spec = Parameters::new(
+            &self.definition,
+            Parameters {
+                data: [0; 10],
+                path: Arc::new(path),
+                scale,
+                fixed,
+                mage: true,
+                explosion: explosion_data(size as u16, bonus as u16),
+                limits: [aim, if pitch == 0 { 0 } else { aim }],
+                contacts: Vec::new(),
+            },
+        )?;
+        self.install_jol(spec)?;
+        // DC4A54 用于起手，进入移动后 69BA69 重新按实际 PTL 的水平角与俯仰角投影。
+        self.rotate_motion(Some(pitch as f32 * f32::from_bits(0x3c8e_e7a7)));
+        Ok(())
+    }
+
     /// 94500B 在本体及副本创建后安装参数，不污染缓存的 ANI。
     pub(crate) fn install_jol(&mut self, spec: Arc<Parameters>) -> Result<()> {
         self.scale_motion(spec.scale)?;
@@ -120,7 +214,18 @@ impl PassiveObject {
         }
     }
 
-    /// 69B0B0 在运动终止时以当前位置补发，两个入口共用 +894。
+    /// 69B0B0 的 +288 仅在运动碰撞时记录角色弹体坐标，纯寿命耗尽和外部删除不冒充命中。
+    pub(super) fn jol_move_collision(&mut self) {
+        if self.jol.as_ref().is_some_and(|p| p.mage)
+            && self.native_controls()
+            && !self.contact_created
+        {
+            let position = self.position();
+            self.jol_contact.get_or_insert(position);
+        }
+    }
+
+    /// 69AE40 对两个入口共用 +894。雕像继续使用原有的终点处理。
     pub(crate) fn take_jol_explosion(&mut self) -> Option<Explosion> {
         let spec = self.jol.as_ref()?;
         if !self.native_controls() || self.contact_created || self.particle.is_none() {
@@ -129,7 +234,7 @@ impl PassiveObject {
         let position = self
             .jol_contact
             .take()
-            .or_else(|| self.dead.then(|| self.position()))?;
+            .or_else(|| (self.dead && !spec.mage).then(|| self.position()))?;
         let factory::Class::LaunchJol { explosion, .. } = &self.definition.class else {
             return None;
         };
@@ -139,6 +244,13 @@ impl PassiveObject {
             right: self.motion.right,
             definition: explosion.clone(),
             data: spec.explosion,
+            fixed: spec.fixed,
+            mage: spec.mage,
+            network: self.peer_id.map(|id| id[0]),
+            owner: match self.master {
+                Some(Key::Character(id)) => Some(id),
+                _ => self.owner,
+            },
         })
     }
 

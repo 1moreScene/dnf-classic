@@ -22,6 +22,7 @@ impl PassiveObject {
     /// 94500B 将原附加字节交派生类；来源技能、装备和AI修正共用正式数据读取入口。
     pub(crate) fn install_mage_parameters(&mut self,source:&CharacterRuntime,modifier:&mut SkillModifierChain,data:&[u8])->Result<()> {
         match self.definition.class {
+            factory::Class::LaunchJol { .. } => self.install_mage_jol(source, modifier, data),
             factory::Class::LaunchFluorescent=>self.install_fluorescent(source,modifier,data),
             factory::Class::FlameStrike(_)=>self.install_flame(source,modifier,data),
             factory::Class::HalloweenBuster(_)|factory::Class::HalloweenBusterSub(_)=>self.install_halloween(source,modifier,data),

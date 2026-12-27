@@ -264,6 +264,10 @@ impl Battle {
             if a.acknowledged || !a.player.runtime.controlling || a.player.runtime.hp.dead {
                 continue;
             }
+            // 同席 APC 的 13h 从 Battle::hits 发送。命中产生的子 15h 不能提前混入动作消息。
+            if !others.is_empty() {
+                self.summons.contact_creations.append(&mut a.player.objects.contact_messages);
+            }
             let projectile = a.party.items.take_projectile();
             // 技能创建记录与 15h 共用同一筛选。在对象参与碰撞、分配网络号之前丢弃受限记录。
             let profile = &a.ai.scripts.character.profile;

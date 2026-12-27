@@ -367,6 +367,10 @@ impl SkillInputEnvironment for PlayerSkillEnvironment {
     fn owner_is_ai(&mut self) -> bool {
         self.modifier.ai.is_some()
     }
+    /// 在公共匹配入口返回触摸发动键，供原技能的持续按住逻辑使用。
+    fn context_binding(&mut self, index: i32) -> Option<KeyBinding> {
+        self.bindings.take_context_binding(index)
+    }
     /// 逻辑键对应角色共同绑定，不把扫描码当作逻辑键。
     fn binding(&mut self, key: i32) -> Result<KeyBinding> {
         self.bindings

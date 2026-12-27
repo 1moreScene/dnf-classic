@@ -322,6 +322,8 @@ pub struct Scene {
     /// 决斗场血条的实际下沿，触控键与倒计时都不能进入已用席位。
     pub(crate) touch_pvp_bottom: i32,
     pub(crate) touch_pvp_counter: Option<[i32; 4]>,
+    /// 本机参战角色的姓名锚点，包含镜头、保护条避让和震屏偏移。
+    pub(crate) touch_head: Option<[i32; 2]>,
     /// 个人生存战的信息页签与正文沿用相同动画位置，公告在它左边折行。
     pub(crate) touch_pvp_info: Option<[i32; 2]>,
     pub(crate) touch_pvp_revival: Option<[i32; 2]>,
@@ -646,6 +648,7 @@ impl Scene {
             touch_status_top: 79,
             touch_pvp_bottom: 0,
             touch_pvp_counter: None,
+            touch_head: None,
             touch_pvp_info: None,
             touch_pvp_revival: None,
             touch_chat_top: 98,

@@ -2,7 +2,9 @@
 use super::*;
 use crate::canvas::Canvas;
 use winit::event::TouchPhase::{Cancelled, Ended, Moved, Started};
+mod air;
 mod combo;
+mod context;
 
 /// 两张图共用右半屏所有非背景像素的外接范围，按原行复制，不做重采样。
 fn save_touch_pair(dir: &std::path::Path, state: &str, old: &Canvas, new: &Canvas) -> Result<()> {
@@ -99,7 +101,7 @@ fn native_touch_pixels() -> Result<()> {
     assert_eq!(pad.rings.groups()[1].slots[0].as_ref().unwrap().id, 5);
     let [cx, cy, d] = geometry[0];
     let mut device = ProfileDevice::new(&Canvas::mobile()?)?;
-    for state in ["idle", "pressed", "detached", "cooldown"] {
+    for state in ["idle", "pressed", "detached", "cooldown", "recovery", "pulse"] {
         if state == "pressed" {
             assert!(pad.event(1, Started, Some([cx, cy])));
             assert!(pad.event(1, Moved, Some([cx + d / 2, cy])));
@@ -128,6 +130,24 @@ fn native_touch_pixels() -> Result<()> {
             let slot = pad.rings.groups()[1].slots[0].as_ref().unwrap();
             assert_eq!(slot.reason, Some("cooldown"));
             assert!(slot.remaining_ms > 0);
+        } else if state == "recovery" {
+            use dnf_game::character::{StateRequest, state::CharacterState};
+            actor.install_skills(&assets.pvf, &[[190, 1]])?;
+            actor.receive_state(&StateRequest {
+                state: CharacterState::Damage,
+                arguments: vec![1, 2, 0, 0, 0],
+                priority: 3,
+                sent: true,
+            })?;
+            scene.touch_head = Some([420, 290]);
+            pad.sync_context(&scene, &mut actor, true);
+            assert_eq!(pad.context.recovery.as_ref().unwrap().id, 190);
+        } else if state == "pulse" {
+            let before = pad.context.recovery.as_ref().unwrap().clone();
+            scene.elapsed_ms += 360;
+            pad.sync_context(&scene, &mut actor, true);
+            let after = pad.context.recovery.as_ref().unwrap();
+            assert_eq!((before.circle, before.since), (after.circle, after.since));
         }
         scene.touch_pad = pad.overlay()?;
         // 每种模式重新创建画布，避免物理层跨帧缓存或上一帧的变化区域污染对照。
@@ -172,6 +192,9 @@ fn native_touch_pixels() -> Result<()> {
             for i in 0..6 {
                 changed(pad.geo.icon_circle(i));
             }
+        }
+        if let Some(p) = &pad.context.recovery {
+            changed(p.circle);
         }
         if matches!(state, "detached" | "cooldown") {
             changed(pad.geo.circles[editor::BASE + 5]);

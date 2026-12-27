@@ -11,6 +11,41 @@ use dnf_protocol::{
     peer::{ActiveStatusPacket, HIT, HitPacket},
 };
 
+/// 69B030 只处理已接受的角色命中。贯穿判定可能已将父弹标为死亡，仍按原实例号登记交集。
+pub(super) fn projectile_contacts(
+    source: &mut dnf_game::jobs::player::PlayerCharacter,
+    hits: &[HitPacket],
+    controller: Option<u16>,
+    local: bool,
+    now: i32,
+) -> Result<()> {
+    for hit in hits {
+        if hit.stuck || source.runtime.network_identity == Some(hit.attacker) {
+            continue;
+        }
+        let Some(projectile) = source.objects.instances.iter()
+            .find(|o| o.definition.index == 23008 && o.local_identity() == hit.attacker)
+            .map(|o| o.id)
+        else { continue };
+        // 离线 APC 不需要分派控制端，联机镜像只登记由已知控制者创建的子物件。
+        if let Some(actor) = controller.or_else(|| local.then_some(hit.target[1])) {
+            source.objects.mage_projectile_contact(
+                projectile, dnf_game::combat::hit_receive::hit_contact(hit), actor, local, now,
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// 目标席分配的爆炸身份和自伤物件处于同一网络域，必须核对另一角色实际持有的实例和归属。
+fn contact_explosion(player: &dnf_game::jobs::player::PlayerCharacter, packet: &HitPacket) -> bool {
+    player.runtime.network_identity.is_some_and(|owner| {
+        owner != packet.target && player.objects.instances.iter().any(|o| {
+            !o.dead && o.network_identity() == Some(packet.attacker) && o.is_contact_explosion_of(owner)
+        })
+    })
+}
+
 impl crate::actor_hit::Impacts {
     /// 6BE9D0 的即时攻击已经发送 14，只消费这一次命中产生的数字，避免下一帧再次发送。
     fn apc_status_hit(
@@ -728,7 +763,9 @@ impl DungeonScene {
         // 51D914 的普通 13 按目标席位投递。异常造成的即时对象和对自身的 ACT 仍由下方处理。
         let member = &self.others[index];
         if self.pvp.is_some() && member.active.player.runtime.network_identity == Some(packet.target)
-            && packet.attacker[0] != dnf_protocol::peer::passive_network(member.seat)
+            && (packet.attacker[0] != dnf_protocol::peer::passive_network(member.seat)
+                || contact_explosion(&local.player, &packet)
+                || self.others.iter().any(|m| contact_explosion(&m.active.player, &packet)))
         {
             return self.pvp_hit_reply(index, local, &packet, pvf);
         }

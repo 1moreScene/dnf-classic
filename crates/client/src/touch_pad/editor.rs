@@ -26,7 +26,7 @@ const DEFAULT: [[i32; 3]; 7] = [
 pub(super) const BASE: usize = DEFAULT.len();
 const COUNT: usize = 4 + ring::GROUPS;
 const TOP: i32 = 134;
-const BOTTOM: i32 = 469;
+pub(super) const BOTTOM: i32 = 469;
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 pub(crate) struct Settings {

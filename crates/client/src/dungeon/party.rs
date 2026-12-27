@@ -994,9 +994,11 @@ impl DungeonScene {
             if !header.moving && let Ok(p) = StationaryObjectPacket::<4>::decode_body(&message.body)
                 && let Some(owner) = p.owner
                 && self.others.iter().any(|m| m.active.actor_id == sender && passive_network(m.seat) == p.identity[0])
-                && let Some(a) = std::iter::once(&mut *local).chain(self.others.iter_mut().map(|m| &mut m.active))
-                    .find(|a| a.player.runtime.network_identity == Some(owner))
-                && a.player.objects.receive_contact_child(sender, &p, now)?
+                && let Some(a) = std::iter::once(&mut local.player)
+                    .chain(self.others.iter_mut().map(|m| &mut m.active.player))
+                    .chain(self.combat.battle.apcs.iter_mut().map(|a| &mut a.player))
+                    .find(|a| a.runtime.network_identity == Some(owner))
+                && a.objects.receive_contact_child(sender, &p, now)?
             {
                 return Ok(true);
             }
@@ -1285,7 +1287,7 @@ impl DungeonScene {
                 }
                 if matches!(header.index,23008|23016)
                     && let Some(ok)=self.combat.battle.receive_statue_jol(sender,&message.body,now)? {return Ok(ok);}
-                if matches!(header.index,23001|23008|23023|23043) {
+                if matches!(header.index,23001|23008|23016|23023|23043) {
                     if header.owner==Some(identity) {return player.receive_mage_stationary_body(&message.body,member.seat,now);}
                     return self.combat.battle.receive_apc_mage_stationary(sender,&message.body,now);
                 }

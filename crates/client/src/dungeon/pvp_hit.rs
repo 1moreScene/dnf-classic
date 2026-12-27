@@ -3,7 +3,7 @@ use super::*;
 use crate::actor_hit::{HitTiming, attempt_player_hit};
 use dnf_game::{
     character::equipment_effects::{EquipmentEvent, EventContext},
-    combat::character_hit::{receive_attack_hit, receive_party_hit},
+    combat::{character_hit::{receive_attack_hit, receive_party_hit}, hit_receive::hit_contact},
     jobs::player::PlayerCharacter,
 };
 use dnf_protocol::peer::{HitPacket, ObjectMessage, SetStatePacket, passive_network};
@@ -128,6 +128,7 @@ impl DungeonScene {
                 continue;
             }
             let mut objects = std::mem::take(&mut remote.player.objects.instances);
+            let mut projectiles = Vec::new();
             let result = (|| -> Result<()> {
                 for mut object in std::iter::once(None).chain(objects.iter_mut().map(Some)) {
                     if local.player.runtime.hp.dead {
@@ -136,7 +137,16 @@ impl DungeonScene {
                     let contact = if let Some(o) = object.as_deref() {
                         if o.dead
                             || !o.attack_enabled
-                            || o.local_identity()[0] != passive_network(member.seat)
+                            // 69B030 的爆炸仍属于施法者，但 51E7F0 从受击控制席分配身份。
+                            || (o.local_identity()[0] != passive_network(member.seat)
+                                && !(o.is_contact_explosion_of(peer)
+                                    && o.network_identity().is_some_and(|[net, _]| {
+                                        p.info.seats.changes.iter().enumerate().any(|(i, s)| {
+                                            passive_network(i as u8) == net
+                                                && s.actor != dnf_protocol::pvp::EMPTY
+                                                && !p.observes(s.actor)
+                                        })
+                                    })))
                             || !o.can_attack_team(teams[0], teams[1])
                         {
                             continue;
@@ -182,7 +192,7 @@ impl DungeonScene {
                         &mut remote.player,
                         &mut local.player,
                         &local.rules,
-                        object,
+                        object.as_deref_mut(),
                     )?;
                     if !hit.received {
                         continue;
@@ -202,6 +212,9 @@ impl DungeonScene {
                     if packet.stuck {
                         continue;
                     }
+                    if let Some(o) = object && o.definition.index == 23008 {
+                        projectiles.push((o.id, hit_contact(&packet)));
+                    }
                     p.last_attacker = if enemy { id } else { dnf_protocol::pvp::EMPTY };
                     context.counter = hit.counter_attack;
                     context.back_attack = hit.back_attack;
@@ -220,6 +233,20 @@ impl DungeonScene {
             })();
             remote.player.objects.instances = objects;
             result?;
+            // 恢复实例集合后才允许追加子物件，先发命中 13h，再发子物件 15h。
+            if !projectiles.is_empty() {
+                for (projectile, contact) in projectiles {
+                    remote.player.objects.mage_projectile_contact(
+                        projectile, contact, local.actor_id, true, now,
+                    )?;
+                }
+                if let Some(seat) = self.local_seat {
+                    remote.player.objects.send_contact_children(
+                        local.actor_id, passive_network(seat), &mut local.player.objects,
+                        now, &mut self.outgoing,
+                    )?;
+                }
+            }
         }
         let maximum = local.player.runtime.attributes.integer("[hp max]")?;
         for d in defense {
@@ -247,7 +274,9 @@ impl DungeonScene {
         let (member, after) = rest.split_first_mut().context("missing PVP target")?;
         let target = &mut member.active;
         let id = target.actor_id;
-        if !p.hittable(id, now) || target.player.runtime.hp.dead {
+        if !p.hittable(id, now) || target.player.runtime.hp.dead
+            || packet.contact_remaining[2..].iter().any(|&size| size < 0)
+        {
             return Ok(false);
         }
         let owns = |a: &PlayerCharacter| {
@@ -309,6 +338,8 @@ impl DungeonScene {
         if !hit.received {
             return Ok(false);
         }
+        // 攻击席和旁观席只登记已经受理的交集，等待目标控制者创建爆炸。
+        party_hit::projectile_contacts(actor, std::slice::from_ref(packet), Some(id), false, now)?;
         self.impacts.pending.extend(hit.effect);
         member.last_hit = Some(now);
         #[cfg(debug_assertions)]

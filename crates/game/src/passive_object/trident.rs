@@ -25,7 +25,10 @@ impl PassiveObject {
                     .clip
             }
         };
-        let frame = clip.frames.first().context("missing aimed projectile frame")?;
+        let frame = clip
+            .frames
+            .first()
+            .context("missing aimed projectile frame")?;
         let bounds = frame
             .attack_boxes
             .first()
@@ -55,14 +58,17 @@ impl PassiveObject {
             return Ok(());
         }
         let mut doc = template.as_ref().clone();
-        let delta = if source_present && self.native_monster_creator().is_some() {
+        let delta = if source_present
+            && (self.native_monster_creator().is_some()
+                || self.jol.as_ref().is_some_and(|spec| spec.mage))
+        {
             aim(
                 targets,
                 &AimCone {
                     origin: self.position(),
                     right: source_right,
                     base: [doc.rotation[0], doc.rotation[1]],
-                    limits: [15, 0],
+                    limits: self.jol.as_ref().map_or([15, 0], |s| s.limits),
                     range: if self.jol.is_some() {
                         doc.axes[0].first[0] * doc.life.unwrap_or_default() / 1000
                     } else {
@@ -93,7 +99,7 @@ impl PassiveObject {
         Ok(())
     }
 
-    /// 接收原 09h：只允许声明模板和 ±15 度水平辅助，其他 99 字节逐项复算，不窄化原字段。
+    /// 09h 只准改变瞄准范围内的两轴角度。地面、雕像与三叉戟的俯仰角保持不变。
     pub(super) fn receive_aimed_particle(
         &mut self,
         p: &SetParticlePacket,
@@ -109,12 +115,16 @@ impl PassiveObject {
         {
             return Ok(false);
         }
-        let yaw = i32::from_le_bytes(bytes[76..80].try_into()?);
-        if !(template.rotation[0] - 15..=template.rotation[0] + 15).contains(&yaw) {
-            return Ok(false);
-        }
         let mut doc = template.as_ref().clone();
-        doc.rotation[0] = yaw;
+        let limits = self.jol.as_ref().map_or([15, 0], |s| s.limits);
+        for (i, limit) in limits.into_iter().enumerate() {
+            let at = 76 + i * 4;
+            let angle = i32::from_le_bytes(bytes[at..at + 4].try_into()?);
+            if doc.rotation[i].abs_diff(angle) > limit as u32 {
+                return Ok(false);
+            }
+            doc.rotation[i] = angle;
+        }
         let motion = moving::movement(&doc, self.position(), self.motion.right)?;
         if motion.raw_block() != *bytes {
             return Ok(false);
@@ -126,6 +136,15 @@ impl PassiveObject {
 }
 
 impl ObjectWorld {
+    /// 起手 ANI 在本次推进中可能刚好结束，提前取同帧的有效敌人。
+    pub(crate) fn has_mage_projectile(&self) -> bool {
+        self.instances.iter().any(|o| {
+            !o.dead
+                && o.native_controls()
+                && o.particle.is_none()
+                && o.jol.as_ref().is_some_and(|s| s.mage)
+        })
+    }
     /// 有运动器的物件不会重复扫描目标或再次发送 09。
     pub(crate) fn has_pending_aim(&self) -> bool {
         self.instances.iter().any(|o| {

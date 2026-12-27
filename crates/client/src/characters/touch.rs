@@ -96,6 +96,9 @@ impl CharacterFlow {
                 order,
                 geometry,
             );
+            self.pad.sync_context(
+                scene, &mut active.player, self.game_ui.hud.extended_skill_slots,
+            );
             self.pad.feedback();
         }
     }
