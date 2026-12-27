@@ -1,4 +1,15 @@
 //! Citris 60 UI 公共控件、资源、输入和软件渲染接口；窗口入口复用同一实现。
+
+// devicectl 断开控制台后，iOS 进程的标准错误管道会关闭。标准 eprintln! 在写入失败时
+// 会 panic，无法越过 UIKit 的回调边界。保留各模块的诊断内容，允许没有日志接收端。
+#[cfg(target_os = "ios")]
+macro_rules! eprintln {
+    ($($args:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stderr().lock(), $($args)*);
+    }};
+}
+
 pub mod action_test;
 pub mod active_character;
 mod actor_hit;

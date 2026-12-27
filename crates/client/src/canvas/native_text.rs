@@ -1,4 +1,5 @@
-//! 移动端按物理像素栅格化文字，按原绘制顺序将后续前景的影响合入字形。
+//! 移动端按物理像素栅格化文字和触控图像，按原绘制顺序合入后续前景。
+mod controls;
 use super::{
     Canvas, Sprite,
     retained::{Frame, TILE, intersection, same_sprite},
@@ -50,6 +51,9 @@ struct TextTile {
 
 #[derive(Default)]
 pub(super) struct TextLayer {
+    controls: controls::Cache,
+    #[cfg(test)]
+    pub(super) logical_controls: bool,
     scale: [f32; 2],
     size: [usize; 2],
     draws: Vec<Draw>,
@@ -159,6 +163,7 @@ impl Canvas {
     /// 只对支持末级合成的表面启用，最小化或缩小时使用原画布的字形。
     pub(crate) fn begin_text(&mut self, w: usize, h: usize) {
         let size = self.viewport(w, h).map_or([0; 2], |[_, _, w, h]| [w, h]);
+        self.text_layer.controls.begin_frame();
         self.text_layer.draws.clear();
         self.text_layer.size = size;
         self.text_layer.scale = [
@@ -426,6 +431,11 @@ impl Canvas {
 
 #[cfg(test)]
 impl Canvas {
+    /// 离屏对照只切换触控图像采样，保留两帧一致的物理字号和文字合成顺序。
+    pub(crate) fn set_native_controls_for_test(&mut self, enabled: bool) {
+        self.text_layer.logical_controls = !enabled;
+    }
+
     /// 保存最终物理视口，供离屏截图对照。
     pub(crate) fn save_physical(&self, path: &std::path::Path) -> anyhow::Result<()> {
         self.physical_frame()?.save(path)

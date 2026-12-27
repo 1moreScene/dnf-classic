@@ -1,5 +1,6 @@
 use super::*;
 use crate::canvas::SpriteStyle;
+mod native;
 
 /// 生成带透明边缘和不同通道值的纹理，可识别通道顺序、裁剪和镜像错误。
 fn texture(w: usize, h: usize) -> Sprite {

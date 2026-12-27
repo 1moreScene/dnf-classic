@@ -6,7 +6,7 @@ use super::{
 };
 use crate::{
     assets::Assets,
-    canvas::{Canvas, SpriteStyle},
+    canvas::{Canvas, TouchImage},
     font::Font,
 };
 use anyhow::Result;
@@ -81,16 +81,7 @@ fn icon(
         -sprite.trim[0] - sprite.width as i32 / 2,
         -sprite.trim[1] - sprite.height as i32 / 2,
     ];
-    c.sprite_anchored(
-        &sprite,
-        [x, y],
-        offset,
-        SpriteStyle {
-            scale: [scale; 2],
-            rgba: [rgb, rgb, rgb, alpha],
-            ..Default::default()
-        },
-    );
+    c.touch_sprite(&sprite, [x, y], offset, scale, TouchImage::Icon, [rgb, rgb, rgb, alpha]);
     Ok(())
 }
 /// 读取 PVF 中当前技能名，绝不把示例人物名称或演示条件放入游戏。
@@ -127,7 +118,6 @@ impl Overlay {
         } else {
             base
         };
-        let angle = g.selected.unwrap_or(0) as f32 * std::f32::consts::FRAC_PI_2;
         let alpha = if g.pressed {
             255
         } else {
@@ -144,16 +134,13 @@ impl Overlay {
             usize::from(selected.is_some())
         };
         // 512 方图中的 416 单位为按钮本体，外围只保留高亮。
-        c.sprite_anchored(
+        c.touch_sprite(
             &self.art.wheels[state],
             [cx, cy],
             [-256, -256],
-            SpriteStyle {
-                rgba: [255, 255, 255, alpha],
-                scale: [d as f32 / 416.; 2],
-                rotation: if state > 0 { -angle } else { 0. },
-                ..Default::default()
-            },
+            d as f32 / 416.,
+            TouchImage::Ring(if state > 0 { g.selected.unwrap_or(0) } else { 0 }),
+            [255, 255, 255, alpha],
         );
         for (k, entry) in g.slots.iter().enumerate() {
             if single && k != 0 {

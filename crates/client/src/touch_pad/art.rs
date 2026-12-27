@@ -1,7 +1,7 @@
-//! 触屏控件使用已确认的双圈摇杆和职业按钮。按 480 行画布预先缩小，运行时只转动指示层。
+//! 触屏控件使用已确认的双圈摇杆和职业按钮。动作键按实际视口绘制，摇杆单独转动指示层。
 use crate::{
     assets::Sprite,
-    canvas::{Canvas, SpriteStyle},
+    canvas::{Canvas, SpriteStyle, TouchImage},
 };
 use anyhow::{Context, Result, ensure};
 use std::{f32::consts::TAU, io::Cursor, sync::Arc};
@@ -163,13 +163,13 @@ impl Art {
     ) {
         if let Some(states) = self.buttons.get(usize::from(icon)) {
             let sprite = &states[usize::from(pressed)];
-            draw(
-                canvas,
+            canvas.touch_sprite(
                 sprite,
                 center,
+                sprite.canvas.map(|side| -side / 2),
                 diameter as f32 / sprite.canvas[0] as f32,
-                0.,
-                alpha,
+                TouchImage::Button,
+                [255, 255, 255, alpha],
             );
         }
     }

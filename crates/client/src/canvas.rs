@@ -600,6 +600,24 @@ impl Default for SpriteStyle {
     }
 }
 
+/// 动作键为抗锯齿 PNG，技能图标为像素画，技能环还要保留按下时的四向旋转。
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TouchImage {
+    Button,
+    Ring(usize),
+    Icon,
+}
+
+impl TouchImage {
+    /// 四个方向从正上方起按顺时针排列，其他图像始终正立。
+    fn turns(self) -> usize {
+        match self {
+            Self::Ring(index) => index,
+            _ => 0,
+        }
+    }
+}
+
 impl SpriteStyle {
     /// 未缩放且没有展开的帧按整数合并锚点，镜像时连同动画自身的偏移一起反向。
     fn integer_anchor(self, position: [i32; 2], offset: [i32; 2]) -> Option<[i32; 2]> {
@@ -866,6 +884,35 @@ impl Canvas {
     /// 按逻辑画布原点缩放、翻转及旋转裁剪图像，迭代范围限制在目标画布内。
     pub fn sprite_styled(&mut self, sprite: &Sprite, position: [i32; 2], style: SpriteStyle) {
         self.sprite_anchored(sprite, position, [0; 2], style);
+    }
+
+    /// 触控图层保持逻辑锚点和指令顺序。支持物理像素合成的窗口在呈现前替换这条指令。
+    pub(crate) fn touch_sprite(
+        &mut self,
+        sprite: &Sprite,
+        center: [i32; 2],
+        offset: [i32; 2],
+        scale: f32,
+        image: TouchImage,
+        rgba: [u8; 4],
+    ) {
+        #[cfg(any(test, target_os = "android", target_os = "ios"))]
+        let command = self.command_count();
+        self.sprite_anchored(sprite, center, offset, SpriteStyle {
+            scale: [scale; 2],
+            rotation: -(image.turns() as f32) * std::f32::consts::FRAC_PI_2,
+            rgba,
+            ..Default::default()
+        });
+        #[cfg(test)]
+        if self.text_layer.logical_controls {
+            return;
+        }
+        #[cfg(any(test, target_os = "android", target_os = "ios"))]
+        if self.text_scale().is_some() && self.command_count() == command + 1 {
+            let (image, origin) = self.physical_control(sprite, offset, scale, image);
+            self.text_glyph(command, &image, center, origin, rgba);
+        }
     }
 
     /// AD5DED..AD5EA7 以负帧位置作为旋转和缩放中心。先合并裁剪偏移，再绕 ANI 锚点变换。

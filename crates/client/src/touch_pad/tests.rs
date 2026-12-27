@@ -3,6 +3,182 @@ use super::*;
 use crate::canvas::Canvas;
 use winit::event::TouchPhase::{Cancelled, Ended, Moved, Started};
 
+/// 两张图共用右半屏所有非背景像素的外接范围，按原行复制，不做重采样。
+fn save_touch_pair(dir: &std::path::Path, state: &str, old: &Canvas, new: &Canvas) -> Result<()> {
+    let (w, h) = (old.width, old.height);
+    assert_eq!((w, h), (new.width, new.height));
+    let (mut left, mut top, mut right, mut bottom) = (w, h, 0, 0);
+    for frame in [old, new] {
+        let background = frame.pixels[0];
+        for (y, row) in frame.pixels.chunks_exact(w).enumerate() {
+            let half = &row[w / 2..];
+            if let Some(start) = half.iter().position(|&p| p != background) {
+                left = left.min(w / 2 + start);
+                top = top.min(y);
+                right = right.max(w / 2 + half.iter().rposition(|&p| p != background).unwrap() + 1);
+                bottom = bottom.max(y + 1);
+            }
+        }
+    }
+    assert!(left < right && top < bottom);
+    for (mode, frame) in [("logical", old), ("native", new)] {
+        frame.save(&dir.join(format!("{state}-{mode}.png")))?;
+        let mut crop = Canvas::new(right - left, bottom - top)?;
+        for (y, dst) in crop.pixels.chunks_exact_mut(right - left).enumerate() {
+            let start = (top + y) * w + left;
+            dst.copy_from_slice(&frame.pixels[start..start + right - left]);
+        }
+        crop.save(&dir.join(format!("{state}-{mode}-crop.png")))?;
+    }
+    Ok(())
+}
+
+/// 在同一个真实快捷栏和手势下比较逻辑层缩放与物理层合成，尺寸来自 mobile-viewport.md。
+#[test]
+#[ignore = "需要硬件 GPU，设置 DNF_TOUCH_PROOF 保存原生分辨率 PNG"]
+fn native_touch_pixels() -> Result<()> {
+    use crate::{assets::Assets, canvas::gpu::ProfileDevice, town::mobile};
+    use dnf_game::jobs::player::PlayerCharacter;
+    const WIDTH: u32 = 2868;
+    const HEIGHT: u32 = 1320;
+    let output = std::env::var_os("DNF_TOUCH_PROOF").map(std::path::PathBuf::from);
+    if let Some(dir) = &output {
+        std::fs::create_dir_all(dir)?;
+    }
+    assert_eq!(mobile::configure(WIDTH, HEIGHT), 1043);
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    assets.touch_controls = true;
+    for name in [
+        "game-ui",
+        "job",
+        "initial-skill",
+        "common-skill",
+        "skill-quickslot",
+    ] {
+        assets.mount(&format!("{name}-resources.json"))?;
+    }
+    assets.mount_swordman()?;
+    let mut font = Font::new(assets.font()?)?;
+    // 沿用 asura_runtime_render_test 的阿修罗及技能等级，并补入建角时的两个基础技能。
+    let mut actor = PlayerCharacter::load_job(&assets.pvf, 0, [0.; 3], 0, 0, 60, 4)?;
+    actor.install_skills(
+        &assets.pvf,
+        &[
+            [50, 1],
+            [51, 1],
+            [47, 1],
+            [52, 3],
+            [53, 5],
+            [2, 1],
+            [5, 1],
+            [46, 1],
+        ],
+    )?;
+    actor.runtime.controlling = true;
+    let slots = &mut actor.runtime.skill_input.entries;
+    for (n, id) in [50, 47, 52, 2, 5, 46].into_iter().enumerate() {
+        let index = slots.iter().position(|s| *s == Some(id)).unwrap();
+        slots.swap(n, index);
+    }
+    let mut scene = Scene::from_document(
+        "touch-proof",
+        dnf_pvf::ui::Document {
+            encoding: "utf-8-bom",
+            controls: vec![],
+        },
+        &mut assets,
+    )?;
+    scene.mobile_wide = true;
+    let mut pad = Pad::default();
+    pad.prepare(&scene, Some(Mode::Battle(0)), false, 0);
+    let (order, geometry) = pad.ring_layout();
+    pad.rings.sync(&mut actor, true, order, geometry);
+    assert!(pad.rings.groups()[0].slots.iter().all(Option::is_some));
+    assert_eq!(pad.rings.groups()[1].slots[0].as_ref().unwrap().id, 5);
+    let [cx, cy, d] = geometry[0];
+    let mut device = ProfileDevice::new(&Canvas::mobile()?)?;
+    for state in ["idle", "pressed", "detached", "cooldown"] {
+        if state == "pressed" {
+            assert!(pad.event(1, Started, Some([cx, cy])));
+            assert!(pad.event(1, Moved, Some([cx + d / 2, cy])));
+            assert_eq!(pad.rings.groups()[0].selected, Some(1));
+            assert!(pad.event(2, Started, Some(pad.geo.at(1))));
+        } else if state == "detached" {
+            assert!(pad.event(1, Cancelled, None));
+            assert!(pad.event(2, Cancelled, None));
+            // 第六快捷槽从第二环拆出，复用跨画幅避让逻辑为独立技能选择空位。
+            let [x, y] = pad.geo.at(5);
+            pad.settings.detached[5] = Some([x - pad.geo.right, y, 100, 100]);
+            pad.prepare(&scene, Some(Mode::Battle(0)), false, 0);
+            let (order, geometry) = pad.ring_layout();
+            pad.rings.sync(&mut actor, true, order, geometry);
+            assert!(pad.rings.groups()[1].slots[1].is_none());
+            let single = &pad.rings.groups()[ring::WHEELS + 5];
+            assert_eq!(single.slots[0].as_ref().unwrap().id, 46);
+        } else if state == "cooldown" {
+            // 按当前技能脚本的原始冷却时长启动计时，验证小环图标变暗和数字叠加。
+            let now = actor.runtime.resources.now_ms;
+            let skill = actor.runtime.skills.skills.get_mut(&5).unwrap();
+            let duration = skill.cool_time(-1, None)?;
+            skill.set_cool_time(duration, now);
+            let (order, geometry) = pad.ring_layout();
+            pad.rings.sync(&mut actor, true, order, geometry);
+            let slot = pad.rings.groups()[1].slots[0].as_ref().unwrap();
+            assert_eq!(slot.reason, Some("cooldown"));
+            assert!(slot.remaining_ms > 0);
+        }
+        scene.touch_pad = pad.overlay()?;
+        // 每种模式重新创建画布，避免物理层跨帧缓存或上一帧的变化区域污染对照。
+        let mut render = |native: bool| -> Result<Canvas> {
+            let mut c = Canvas::mobile()?;
+            c.begin_frame();
+            c.gpu_recording = true;
+            c.begin_text(WIDTH as usize, HEIGHT as usize);
+            c.set_native_controls_for_test(native);
+            assets.begin_frame();
+            scene.render_frame(&mut assets, &mut font, &mut c)?;
+            c.finish_text();
+            device.draw(&mut c)?;
+            assets.finish_frame();
+            device.read_mobile(&c, WIDTH, HEIGHT)
+        };
+        let old = render(false)?;
+        let new = render(true)?;
+        if let Some(dir) = &output {
+            save_touch_pair(dir, state, &old, &new)?;
+        }
+        // 对照按键和每枚图标各自的中心区域，防止只有轮盘外圈或文字发生变化。
+        let changed = |[x, y, diameter]: [i32; 3]| {
+            let x = ((x + mobile::inset()) * WIDTH as i32 / mobile::width()) as usize;
+            let y = (y * HEIGHT as i32 / mobile::HEIGHT) as usize;
+            let radius = (diameter * HEIGHT as i32 / mobile::HEIGHT / 3) as usize;
+            let diff = (y - radius..y + radius)
+                .map(|row| {
+                    let start = row * new.width + x - radius;
+                    (start..start + 2 * radius)
+                        .filter(|&i| old.pixels[i] != new.pixels[i])
+                        .count()
+                })
+                .sum::<usize>();
+            eprintln!("{state} center=({x},{y}) changed={diff}");
+            assert!(diff > 0, "物理层未改变 ({x}, {y}) 的像素");
+        };
+        for i in 1..=5 {
+            changed(pad.geo.circles[i]);
+        }
+        if state == "idle" {
+            for i in 0..6 {
+                changed(pad.geo.icon_circle(i));
+            }
+        }
+        if matches!(state, "detached" | "cooldown") {
+            changed(pad.geo.circles[editor::BASE + 5]);
+        }
+    }
+    Ok(())
+}
+
 /// 构建同一个画面上的摇杆和三枚动作键，坐标允许落在宽屏负半轴。
 fn layout(mode: Mode) -> Layout {
     Layout {
