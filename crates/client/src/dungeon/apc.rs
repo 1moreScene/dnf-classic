@@ -10,6 +10,8 @@ mod fighter_test;
 mod firewitch_test;
 #[cfg(test)]
 mod enhanced_test;
+#[cfg(test)]
+mod snowstorm_test;
 use crate::actor_hit::{HitTiming, attempt_player_hit};
 use dnf_game::{
     collision::CollisionBox,

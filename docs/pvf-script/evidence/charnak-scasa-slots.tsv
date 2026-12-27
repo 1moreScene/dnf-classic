@@ -1,0 +1,20 @@
+61456	0	HP 低于 80%，横距大于 500 且不超过 1000、纵距不超过 200，24 冷却且 0 可用。受击前 HP 不高于 80%、第一次随机值不超过 10 且 0 可用也能选中	7AC9EE→546140，7ACD89→545BC0，80_hp.ai、40_hp.ai、Event.ai、Breath_1_AirIn.act	charnak_scasa_distance、charnak_scasa_event，05h 状态 8、33h 风力及本地屏幕渐暗	已验证
+61456	1	0 吸气时记录进入时刻，经过 3000 毫秒请求立即换成 1	AED61C→AE34A0，Breath_1_AirIn.act、Breath_2_AirOut.act	charnak_scasa_distance，两段低血分支都收到原槽 1 的 05h	已验证
+61456	2	1 吐气第 0 帧发射 Breath.ptl，第 3 帧请求立即切换 2	AED61C→AE34A0、AF0843、AEB972，Breath_2_AirOut.act、Breath_3_Loop.act	charnak_scasa_distance，05h 进入循环，15h 生成 21 个 8148	已验证
+61456	3	2 进入后每隔 500 毫秒累加 count，第九次通知冰柱破碎，满 5000 毫秒切换 3	AED095、AFD461、AED61C，Breath_3_Loop.act、Breath_4_End.act	charnak_scasa_distance，冰柱收到触发号 FFFF 的 33h，05h 进入 3 后返回等待	已验证
+61456	7	6 吼叫循环满 2000 毫秒，未命中转 8，命中转 20。没有通往 7 的分支	546140、545BC0、AED61C，Shout_2_Loop.act、Shout_3_End.act	test_routes，四档 AI 和全部 ACT 无目标 7	原版未使用
+61456	11	HP 不低于 80% 时在 350×250 外且在 1000×300 内，低于 80% 时在 250×150 外且在 500×200 内。11 必须可用	53A6E0、7AC9EE、7AC3F0，100_hp.ai、80_hp.ai、40_hp.ai、Stomping.act	test_area、charnak_scasa_distance，横距 399 和 500 命中对应分支，第 8 帧创建 8700、8147	已验证
+61456	12	Pain.act 同时声明在 12 和 15，等待受击只随机选 13、14、15	AE34A0、AE359D，Stay.act、Pain.act	test_routes、test_factory_and_selector，原候选列表无 12	原版未使用
+61456	13	Stay.act 的 Dcount 累计达到 20，随机候选下标 0，立即切换 13	4FBA63→AE5320、AE3575→92B830，Stay.act、Damage1.act	test_factory_and_selector、charnak_scasa_reaction，20 个有效 13h 后的 05h	已验证
+61456	14	Stay.act 的 Dcount 累计达到 20，随机候选下标 1，立即切换 14	4FBA63→AE5320、AE3575→92B830，Stay.act、Damage2.act	test_factory_and_selector、charnak_scasa_reaction，20 个有效 13h 后的 05h	已验证
+61456	15	Stay.act 的 Dcount 累计达到 20，随机候选下标 2，立即切换 15	4FBA63→AE5320、AE3575→92B830，Stay.act、Pain.act	test_factory_and_selector、charnak_scasa_reaction，同名动作只收到原槽 15	已验证
+61456	16	四档 AI 和已登记动作都不转入 Alive1，脚本内有换到 22 的声明	546140、545BC0、AED61C，scasa.mob、Alive1.act	test_routes，无指向 16 的入口，不能由文件名推定复活动作	原版未使用
+61456	17	与 8 共用风暴准备动作，受击和吼叫未命中均指定 8，未指定 17	545BC0、AED61C，Event.ai、Shout_2_Loop.act、Storm_1_Ready.act	test_routes，换招保留原下标，17 没有入口	原版未使用
+61456	18	与 9 共用风暴循环，两个准备槽 8 和 17 所载动作都只请求 9	AED61C→AE34A0，Storm_1_Ready.act、Storm_2_Loop.act	test_routes，只有 9 有入边，不能按相邻槽递增	原版未使用
+61456	19	与 10 共用风暴收尾，两个循环槽 9 和 18 所载动作都只请求 10	AED61C→AE34A0，Storm_2_Loop.act、Storm_3_End.act	test_routes，没有 AI 或 ACT 指向 19	原版未使用
+61456	21	四档 AI 和已登记动作都不转入 Alive2，脚本内有经过 3000 毫秒换到 23 的声明	546140、545BC0、AED61C，scasa.mob、Alive2.act	test_routes，无指向 21 的入口	原版未使用
+61456	22	仅 16 和 23 的脚本声明转入 22，两个来源都无法从领主房的入口触发	AED61C→AE34A0，Alive1.act、SkyBreath.act、Aliveback.act	test_routes，入口递归展开后不含 16、23、22	原版未使用
+61456	23	仅 21 的脚本声明进入 23，21 没有入口。23 的脚本声明经过 16000 毫秒转到 22	AED61C→AE34A0，Alive2.act、SkyBreath.act	test_routes，入口递归展开后不含 21、23	原版未使用
+61456	24	HP 低于 80%，横距大于 500 且不超过 1000、纵距不超过 200，24 可用	53A6E0、7AC9EE→546140、7AC3F0，80_hp.ai、40_hp.ai、Summon_1_Ready.act	test_area、charnak_scasa_distance，横距 501 或 619 首次选中 24	已验证
+61456	25	24 的第 5 帧登记 25，等当前动作结束后切换	AED61C、AE78F7 至 AE799D，Summon_1_Ready.act、Summon_2_Loop.act	charnak_scasa_distance，05h 接收 25。test_routes 核对行为 2 为空	已验证
+61456	26	25 进入后记录时刻，第 1 帧限三次调用空行为，满 2000 毫秒立即切换 26	AED61C→AE34A0，Summon_2_Loop.act、Summon_3_End.act	charnak_scasa_distance，05h 接收 26，24 冷却时由新一轮思考选中 0	已验证

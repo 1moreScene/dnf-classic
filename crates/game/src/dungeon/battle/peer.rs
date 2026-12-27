@@ -1324,6 +1324,8 @@ mod tests {
     use super::*;
     use dnf_protocol::dungeon::{MapCreateInfo, StartMap};
     mod champion_combat;
+    mod charnak;
+    mod charnak_slots;
     mod jungle_lugaru;
     mod temple_catapult;
     mod temple_spirits;
@@ -1343,6 +1345,8 @@ mod tests {
     mod city_hall;
     mod last_actions;
     mod scasa;
+    mod ridge_test;
+    mod ice_palace;
     mod drake;
     mod native_behavior;
     mod monster_audit;
@@ -1375,6 +1379,8 @@ mod tests {
     mod floating_castle;
     mod night_vision;
     mod young_spider;
+    mod cold_boy;
+    mod charnak_goblin_alert;
     mod rebirth_zealot;
     mod temple_starfish;
     mod jungle_hunter;

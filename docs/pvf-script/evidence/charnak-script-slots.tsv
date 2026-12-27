@@ -1,0 +1,45 @@
+56707	1	受击反跳进入 6，ShortJump 第 2 帧立即换 1	7ACD89→545BC0、AE4FA0→AFDB50、AED61C，ShortJump.act	charnak_slots_sequences 观察到 6→1→7→8	已验证
+56707	6	受击，目标在 210×15 内且在 120×15 外，不处于状态 6 或 7，6 冷却结束	7ACD89→545BC0、53A6E0，Event.ai	charnak_slots_sequences 横距 180，charnak_slots_events 排除状态 6、横距 211	已验证
+56707	7	1 号 Two2 第 5 帧立即换 7	AE4FA0→AFDB50、AED61C，Two2.act	charnak_slots_sequences，原 6→1 后进入 7	已验证
+56707	8	7 号 Combination 第 13 帧立即换 8，4、6 帧仅重置攻击框并移动	AE4FA0→AFDB50、AED61C，Combination.act	charnak_slots_sequences，6→1→7→8	已验证
+56707	9	生命不高于 50%，在 500×300 内且在 250×80 外，9 的触发器 0 开启且冷却结束	7AC9EE→546140、53A6E0、53B5BE→7A6B90，Action.ai	charnak_slots_periodic 四档，49% 横距 300 通过，51% 或横距 250 不通过	已验证
+61705	3	必须先未通过生命不高于 80%，再通过不高于 50%。同轮条件互斥	545770、542D10→542BC0，Action.ai	test_hp 在 0 至 100 逐点运行原比较与节点跳转	原版未使用
+61705	4	仅当生命不高于 80% 和不高于 50% 均失败后再判断不高于 30%。同轮条件互斥	545770、542D10→542BC0，Action.ai	test_hp 的三层原分支与独立子树对照	原版未使用
+61705	6	唯一来源为 3 号 IceWave2 首次命中后在动作结束换招，3 无可达入口	542BC0、AE5820、AED61C，IceWave2.act	test_hp、原 ACT 换招表，区分 IceWave1→5	原版未使用
+61705	7	唯一来源为 4 号 IceWave3 首次命中后在动作结束换招，4 无可达入口	542BC0、AE5820、AED61C，IceWave3.act	test_hp、原 ACT 换招表	原版未使用
+61705	8	受击且 8 冷却结束，取值 0 至 99 不超过 100	7ACD89→545BC0、7AC3F0，Event.ai	charnak_slots_events 命中与 STUCK 对照	已验证
+56705	0	命令 2 且状态为 0 时可选 2，其他命令近身时可选 1，冷却或目标不符返回负数，无 0 入口	7AC9EE、7AC45B→7ABBC0，Action.ai、Event.ai	test_slot_bounds，MOB 事件、动作、导入和 ACT 无 0 引用	原版未使用
+61707	5	生命低于 50%，在 400×40 内且在 180×40 外，随机值大于 10，5 冷却结束	7AC9EE、542830、53A6E0，Action.ai	charnak_slots_periodic 四档，随机值 11 选 5、10 选 3	已验证
+56450	2	远投的三个随机区间都检查并请求 1，第一种投法也未请求 2	7AC9EE、542D10、7ABBC0，Action.ai、Event.ai	四档事件及周期返回集合与所有 ACT 引用，test_slot_bounds	原版未使用
+56450	3	远投随机值 31 至 60 和 61 至 99 均返回 1 或负数，未请求 3	7AC9EE、542D10、7ABBC0，Action.ai、Event.ai	四档 AI 与 ACT 无 3 入口	原版未使用
+56450	4	近战请求 0，远投请求 1，事件固定返回 −1，无防御动作换入	7AC9EE、545BC0、7ABBC0，Action.ai、Event.ai	四档 AI 与 ACT 无 4 入口	原版未使用
+56701	1	要求攻击成功且攻击技能号为 6，1 冷却结束。SNiKick 是动作号 6，未给技能号赋 6	7ACC9B、546354、53C79F、4BBCA0，Event.ai	test_attack_number、charnak_slots_blocked 核对真实动作 6 的技能号 −1	原版未使用
+56701	3	生命低于 40%，在 150×40 内且在 60×30 外，3 冷却结束，随机检查小于 20	7AC9EE、542830、53A6E0，Action.ai	charnak_slots_periodic 四档，横距 100，39% 选 3、41% 选 4	已验证
+56701	5	周期树从未请求 Magic，攻击成功事件仅可能请求 1	7AC9EE、7ACC9B、7ABBC0，Action.ai、Event.ai	所有 AI 与 ACT 无 5 入口	原版未使用
+56702	1	成功攻击技能号为 0 且 1 冷却结束才触发。普通 LowKick 的动作号 0 不写技能号	7ACC9B、546354、53C79F、4BBCA0，Event.ai	test_attack_number、charnak_slots_blocked 核对真实动作 0 的技能号 −1	原版未使用
+56702	2	要求成功攻击技能号为 1 且 2 冷却结束。普通怪物无该技能号写入，前招 1 也未进入	7ACC9B、546354、53C79F、4BBCA0，Event.ai	test_attack_number 的动作号与技能号对照、原 ACT 换招表	原版未使用
+56702	4	事件未走攻击成功分支，生命不高于 50%，自身状态 0，4 冷却结束	7ACD89、545BC0、542BC0，Event.ai	charnak_slots_events，49% 与 51% 对照	已验证
+56702	5	生命高于 50%，受击、自身状态 0，在 100×40 内，5 冷却结束，随机值不超过 50	7ACD89、53A6E0、542830，Event.ai	charnak_slots_events，横距 60 与 105 对照	已验证
+56710	6	受击，在 910×17 内且在 120×15 外，目标非状态 6、7 且 6 冷却结束。起身第 1 帧也可从 6、8 中抽取	7ACD89、53A6E0、AED61C，Event.ai、Sit.act	charnak_slots_events，横距 190、120 和两种排除状态	已验证
+56710	8	倒地恢复转起身，Sit 第 1 帧从 6 和 8 中随机选 8	4CCC34、4C9660、AE4FA0、AED61C，Sit.act	charnak_slots_down 从状态 4 推进到落地恢复	已验证
+56709	7	非受击事件，无色数量至少 1，7 冷却结束	7ACBC0→546030、7AC3F0，Event.ai	charnak_slots_events，无色数量 1	已验证
+56452	5	无色数量至少 1，技能号非 4 且 5 可用。周期也可在 500×28 内通过前置排除区并抽到不超过 50	7ACBC0、7AC9EE、53A6E0，Event.ai、Action.ai	charnak_slots_events 和 charnak_slots_periodic 四档，朝右横距 400	已验证
+56452	8	仅 Sit 第 1 帧从 8、7 抽取。原 MOB 引用的 slotor1/animation/sit.ani 不存在，无法推进到该帧	ADE024、AE7864、4CCC34，Sit.act	charnak_slots_blocked 和原 PVF 目录对照，56710 起身作阳性对照	原版未使用
+61706	2	生命不高于 40%，在 550×30 内且在 220×80 外，2 冷却结束	7AC9EE、542BC0、53A6E0，Action.ai	charnak_slots_periodic 四档，39% 与 41%、横距 220 与 300	已验证
+56035	1	非受击事件，生命高于 30% 或槽 5 在冷却，再查无色数量至少 1、二次转职标志为 0 且 1 可用	7ACBC0→546030、542D10，Event.ai→Event2.ai	charnak_slots_events，普通及任务领主房分别验证	已验证
+56035	2	进入 Event2 且无无色消耗，存在加速和祝福以外的活动异常，2 冷却结束。受击时需先避开不超过 10 的 4 号分支	545967、53B72F→53A600，Event.ai→Event2.ai	test_active_status、charnak_slots_status，两图实装中毒和两种豁免状态	已验证
+56037	3	受击且累计未达标，前方 150 至 250、纵距不超过 30，随机检查小于 30。无色消耗分支检查小于 60	7ACD89、7ACBC0、53A6E0，Event.ai	charnak_slots_events，两图分别受击及消耗无色	已验证
+56037	4	倒地第 2 帧，检查自身生命高于 10%，立即换 4	4CC670、AE4FA0、AED61C，Down.act	charnak_slots_down 和 charnak_slots_blocked，两图落地与低血量反例	已验证
+56037	5	Move 入态开启 2000 毫秒计伤，受击事件累计不低于 40000 且 5 可用	AF107D→7AB530、53B42A→7AB5A0，Move.act、Event.ai	charnak_slots_sequences 两图实测，charnak_damage_replies 检查边界	已验证
+56037	6	5 号 FastJump 第 4 帧换攻击信息、重置攻击框后立即接 6	AE4FA0、AED61C，FastJump.act	charnak_slots_sequences，两图计伤后 5→6	已验证
+56037	7	FastJump1 第 4 帧只换攻击信息和重置攻击框，第 5 帧空行为，没有请求 FastJump2	AE4FA0、AED61C，FastJump1.act	AI 与 ACT 无 7 入口，charnak_slots_sequences 两图停在 6	原版未使用
+56038	2	受击且生命高于 30% 或低血量时 3 冷却。前方 150 至 300、纵距不超过 50，2 可用且随机值不超过 70	7ACD89、53A6E0，Event.ai→EventHitRariat.ai	charnak_slots_events，两图受击横距 200	已验证
+56038	3	受击且生命不高于 30%，或无色消耗至少 1 且二次转职标志为 1，3 可用	7ACD89、7ACBC0、546030，Event.ai	charnak_slots_events 两图，charnak_cube_replies 角色队列	已验证
+56038	4	无色消耗至少 1 且二次转职标志为 0，4 可用。周期进入 Action3 后，300×200 内敌方对象至少 3 也可选 4	7ACBC0、53BB92，Event.ai、Action3.ai	charnak_slots_events 两图无色分支，charnak_cube_replies 角色队列	已验证
+56036	1	7 号 RangeAttack 原攻击框命中后，ON ATTACKSUCCESS 立即下达攻击指令	7ACC70、AE5820、AED61C，RangeAttack.act	charnak_slots_contact 两图横距 300，命中接 1、无敌只出 7	已验证
+56036	2	召唤树检查己方 61330 的数量并返回 0 或负数，没有请求掩护 2	7AC9EE、53BB92、7ABBC0，Summon.ai	四档 AI、导入树和 ACT 无 2 入口	原版未使用
+56036	4	RangeAttack 命中请求 1，事件无色分支请求 6，未向无动作指令 4 换招	7ACC70、7ACBC0、AED61C，RangeAttack.act、Event.ai	四档 AI 和 ACT 无 4 入口，charnak_slots_contact 两图仅接 1	原版未使用
+56036	6	无色消耗至少 1，二次转职标志为 1 且 6 冷却结束	7ACBC0→546030，Event.ai	charnak_slots_events 两图两种标志，charnak_cube_replies 角色队列	已验证
+61806	6	Move 第 0 帧开启 5000 毫秒计伤，受击事件累计不低于 18000	AF107D、53B42A→7AB5A0，Move.act、Event.ai	charnak_slots_sequences、charnak_damage_replies，达标和到期边界	已验证
+61806	8	仅替换后的 Stay2 或 Move2 超过或达到 15000 毫秒才请求 8。当前 ACT 的读条结束跳过行为 1，未安装这两个动作	AE7AAD…AE7ADD、4A8B33，Casting_superarmor.act、Stay2.act、Move2.act	test_cast_completion 两种指针对照，monster_salvo_current_cast 原房间	原版未使用
+61806	11	9 号传送第 18 帧转向并在结束进入 10，10 命中关闭超时分支并在动作结束接 11。未命中时 800 毫秒回站立	7AC9EE、AE5820、AED61C，Teleport.act、OverTheStar_Up.act	charnak_slots_contact，横距 300，命中 9→10→11、无敌 9→10	已验证

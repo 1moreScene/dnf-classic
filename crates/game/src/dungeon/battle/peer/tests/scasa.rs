@@ -1,4 +1,5 @@
-//! 通过原 MAP 和 ACT 驱动领主房，测试中仅指定攻击入口和命中事件。
+//! 通过原 MAP 和 ACT 驱动领主房。slots 保留自然选招，下文另隔离各动作的表现。
+mod slots;
 use super::*;
 use crate::action::{Candidate, Key, Kind};
 use dnf_protocol::peer::{

@@ -1,0 +1,60 @@
+445365	call	445130	445361 [ecx]	445357 读取本机角色 10DC134
+7ADA1E	call	7AD8A0	7ADA1A [esi]	虚表 CNAIMonster+194
+7D40D6	call	7D40B0	7D40CD [esi]	虚表 CNMonsterFlower+194
+7D95F6	call	7D95F0	7D95F3 [esi]	7BD5D9 构造 CNSkullKane
+7DC185	call	7DC180	7DC183 [esi]	7BC9C4 构造 CNGoliath
+7DC2E5	call	7DC2E0	7DC2E3 [esi]	7BCB44 构造 CNAtlas
+7DC362	jmp	7DC360	7DC360 [ecx]	7BCC24 构造 CNTitan
+7E06E4	call	7E0630	7E06DF [esi]	虚表 CNCrimeBuffaloArtifacter+238
+7E06F2	call	7E0630	7E06EC [esi]	虚表 CNCrimeBuffaloArtifacter+238
+7E0B27	call	7E0B20	7E0B23 [esi]	7C1E84 构造 CNCrimeBuffaloArtifacter
+7F3395	call	7F3390	7F3393 [esi]	7BC776 构造 CNSpikeKing
+7F5618	call	7F5600	7F5611 [esi]	虚表 CNWraith+268, CNWraithSpectress+268, CNWraithLilith+268, CNSkillHuntress+268
+7F94BD	call	7F94A0	7F94B9 [esi]	虚表 CNDollMaster+66C, CNStoneMaster+66C, CNSteelMaster+66C, CNClayMaster+66C, CNMasterDogri+66C, CNIceDoll_Sharedo+66C
+7FB929	call	7FB8C0	7FB925 [esi]	7FBCC5 CNDollMaster+194, CNStoneMaster+194, CNSteelMaster+194, CNClayMaster+194, CNIceDoll_Sharedo+194, CNGolemMaster+194
+804267	call	804260	804260 [ecx]	7B7894 构造 CNBigGolem
+808153	call	808130	80814C [esi]	7B7944 构造 CNGreateGolem
+80BCFE	call	80BCE0	80BCFC [esi]	81396D 构造 CNGuardWind
+80C0CE	call	80C0B0	80C0CC [esi]	813AEC 构造 CNGuardIce
+80C4EA	call	80C4D0	80C4E8 [esi]	813C9E 构造 CNAxeExpeller
+80C69A	call	80C680	80C698 [esi]	813DEE 构造 CNHeavenExpeller
+80CB1A	call	80CB00	80CB18 [esi]	813FA4 构造 CNLegionExpeller
+80CB8B	call	80CB70	80CB88 [esi]	814053 构造 CNSandorExpeller
+80DCD0	call	80DCB0	80DCCD [esi]	813845 构造 CNGuardLight
+8100A0	call	810080	81009D [esi]	813BB4 构造 CNGuardBlock
+811ADB	call	811AD0	811AD8 [esi]	81370A 构造 CNHammerKing
+81262E	call	812610	81262C [esi]	813C33 构造 CNGuardFire
+8198C0	call	819840	8198BC [esi]	虚表 CNDendroidBasic+194, CNDendroid+194, CNRodinglo+194
+824FA1	jmp	824F40	824F9E [esi]	虚表 CNSpirit+60C, CNNaias+60C, CNStalker+60C, CNWisp+60C, CNShisuke+60C
+82529F	call	825290	82529B [edi]	虚表 CNWaterSpiritHigher+6F4
+82548F	call	825430	825487 [esi]	虚表 CNWaterSpiritHigher+194
+82565F	call	825650	82565B [esi]	虚表 CNDarkSpiritHigher+6F4
+825A2D	call	825A10	825A28 [edi]	虚表 CNDarkSpiritHigher+268
+825C2F	call	825C20	825C2B [esi]	虚表 CNLightSpiritHigher+6F4
+825E2F	call	825DD0	825E27 [esi]	虚表 CNLightSpiritHigher+194
+82630F	call	826300	82630B [edi]	虚表 CNFireSpiritHigher+6F4
+8265E6	call	826510	8265DF [esi]	虚表 CNFireSpiritHigher+194
+82676D	call	826750	826768 [edi]	虚表 CNFireSpiritHigher+268
+826F42	call	826F10	826F3B [esi]	虚表 CNWaterSpiritHigher+164
+827032	call	827000	82702B [esi]	虚表 CNDarkSpiritHigher+164
+827122	call	8270F0	82711B [esi]	虚表 CNLightSpiritHigher+164
+827212	call	8271E0	82720B [esi]	虚表 CNFireSpiritHigher+164
+828BD4	call	828B20	828BCE [esi]	虚表 CNWaterSpiritHigher+238
+828DA4	call	828D10	828D9D [esi]	虚表 CNDarkSpiritHigher+238
+829023	call	828F90	82901C [esi]	虚表 CNFireSpiritHigher+238
+8304E4	call	8304A0	8304E0 [esi]	虚表 CNStarFishKing+164
+835D42	call	835D20	835D29 [esi]	7BA0E2 构造 CNZepplin
+836192	jmp	836190	836190 [ecx]	7BA1DD 构造 CNCannonZepplin
+8366C2	jmp	8366C0	8366C0 [ecx]	7BA27D 构造 CNNormalZepplin
+837D60	call	837D30	837D5C [esi]	虚表 CNZombie+654, CNZombieZombie+654, CNZombieHollowEye+654, CNZombieGhoulgwish+654, CNKalkazak+654, CNBurningHela+654
+83C675	call	83C4A0	83C660 [esi]	7B40AD 构造 CNLuis
+8486E2	jmp	8486E0	8486E0 [ecx]	7B4DFD 构造 CNGoblinHodor
+8489E2	jmp	8489E0	8489E0 [ecx]	7B502E 构造 CNNightVisionKagel
+848A6C	jmp	848A60	848A60 [ecx]	7B50FE 构造 CNSantaGoblin
+848A9C	jmp	848A90	848A90 [ecx]	7B520E 构造 CNRudolfGoblin
+848ACC	jmp	848AC0	848AC0 [ecx]	7B531E 构造 CNSnowmanGoblin
+84BEC6	call	84BE90	84BEC1 [esi]	虚表 CNEliteGoblin+194, CNKingGalok+194
+850416	call	8501D0	850412 [esi]	虚表 CNGoblinBullsEye+194
+860B34	call	860B20	860B32 [esi]	虚表 CNBabyDragon+238
+862662	call	862630	86265E [esi]	虚表 CNLabina+194
+864201	call	864090	8641FD [esi]	虚表 CNBeastMasterLooger+194

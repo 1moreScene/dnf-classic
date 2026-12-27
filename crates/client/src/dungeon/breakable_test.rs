@@ -5,6 +5,9 @@ use dnf_protocol::dungeon::{MapInfo, MapMonster};
 
 mod fortress_objects;
 mod antberr;
+mod ice_palace;
+mod charnak;
+mod ridge;
 mod palace;
 mod vehemos;
 

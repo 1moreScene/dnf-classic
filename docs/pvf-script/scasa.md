@@ -38,3 +38,14 @@
 `tools/monster_act_objects.py` 从地图与召唤来源回溯 MOB、ACT、OBJ、PTL、ANI、ATK，复用已挂载图集，只重打新增 IMG。装载和执行依据 PVF 声明。资源校验单独运行，参见[怪物 ACT 执行](monster-act-runtime.md)。
 
 `PYTHONPATH=tools:tests .venv/bin/python -m unittest test_scasa` 执行隔离的 x86 风向、位移、固定类别和工厂测试，逐项比较 IMG 正文、解码并校验脚本摘要。Rust 测试回放房间、两席报文、地面与空中判交和离屏像素。设置 DNF_SCASA_FRAMES 为已有空目录可保存第 0、8、20 槽的离屏画面。原版时钟、网络及目标虚函数在隔离测试中有替身，未运行原客户端做逐帧对照或真人组队验证。
+
+## 9310 领主房未观察槽复核
+
+[原基准第 21 列](evidence/charnak.tsv) 中的 20 个槽按原下标分别记录在[逐槽证据](evidence/charnak-scasa-slots.tsv)。本节归档的 scasa.mob、ai/Action.ai、ai/Event.ai 和 Action/Stay.act 的 SHA-256 依次为 `908bfe16e242e4825624c70eef4f2535be31ca215450b15ef96ab2c4e6f57263`、`8e1698dcdac0e95d513d0742321ada6c609e39d9e84426ae31fbf8e3bd3ec893`、`ac9c7fed76fd72b576856ec2461ddad53dcf1eee93b9d2c24798653e7fe092f1`、`f1d228c168f8c54b67c74868a09a19df10ad656845270cabb7a9be2214a7fe2e`。项目 MAP 9310 在 [宽屏修订](../../tools/wide_audit/ROOMS.md) 中增加一块 ScasaBoss2.til，四个门的 X 各加 224。测试逐行核对这五处变化，原怪物、出生位置、固定领主标记、普通 AI 和被动物件布置不变。
+
+1. 工厂 7C22C0 经 7C898A 选用 7ACF30 构造的 CNAIMonster，虚表 DF48A4 的 +194、+238、+274、+60C 分别为 7AD8A0、7AD0C0、7ACCE0、7AB4A0。7ADA1E 调 7AC930。7AC9EE 传 2 给 546140，读取四档共用的 Action.ai。545A20 使用 [think term] 500，7AC3F0 还涉及 +3018、2000 毫秒、4A8E70 及 +300C 的门限。7ABBC0 对 +2610 的 96 字节记录逐槽检查，负数和 27 都无效。7AC4C5 通过 +2A0 请求状态 8，7AC4CF 调 +2A4。53A6E0 中 53A82D、53A83B、53A84A、53A859 的横、纵范围均含边界。
+2. 7ACCE0 经 7ACD89 调 545BC0。Event.ai 按本击扣血前的 HP 判断。受击分支有非负返回时先请求对应动作，原伤害流程提前结束。目的地选择的返回值 100 和移动方法的 0 都不送入攻击选择。4C1A32、4FB830、4FBA63 进入 AE5320 的受击行为，Stay.act 在 [ON DAMAGE] 累加 Dcount。4A8B4D 调 AE7840 更新动作。AF6CF1 处理 [SET ACTION]，AED61C、AED624、AED62B 按攻击状态调用 AE34A0。AE354B 的模式 2 经 AE3575 调 92B830，再按候选长度求余，AE359D 取目标原槽。延迟换招另走 AE78F7 至 AE799D。
+3. 四档 AI 的事件返回集合为 0、8，周期返回集合为 0、4、5、11、24。等待、移动和末动作合计只另指向 13、14、15。追踪 27 个 ACT 的固定换招及全部随机候选后，7、12、16、17、18、19、21、22、23 在此版本的 9310 没有可达入口。16 的 Alive1.act 只列三个触发器和两个行为，却引用触发器 3 及行为 3。表中保留它对 22 的静态声明，不据此推定会执行。原来的强制换招回放只能证明能装载某个槽。复核没有从相邻槽、重复文件名或未登记的 Alive.act 推导新入口。
+4. 9310 另布置两个 8143、四个 8144 和一个 51。8144 的 ScasaEgg_Active.act 到 5000 毫秒切 [CUSTOM] 0，ScasaEgg_DestroyBaby.act 第 0 帧才请求 55 级 61455，第 11 帧创建 8146。这个来源独立于领主的 25。原地图物件、61455 及领主招式直接创建的物件没有指挥本体切换攻击的 [SEND MESSAGE] 或 [SET ACTION] [ATTACK]。
+
+`PYTHONPATH=tools:tests .venv/bin/python -m unittest test_charnak_scasa_slots` 验证工厂、槽范围、随机候选、坐标边界、脚本图和逐槽表。房间用原 9310 第 0 行单独装载本体，两席通过 05h 同步攻击。仅改变角色坐标、HP、随机初值和来袭的 13h，不直接切入待测槽。两段低血量分别产生 24、25、26、0、1、2、3，在横距 500 则选 11。另以横距 1089 排除周期树后验证受击事件选择 0，区分 STUCK、满血和低血量。等待受击用 20 次独立接触并分别重发同一报文验证去重，多组随机初值覆盖 13、14、15。本项未将独立孵化、原版实机和跨设备联机计入本体自然选招结果。
