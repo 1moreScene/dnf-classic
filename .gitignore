@@ -4,6 +4,15 @@
 /config/npk-maintenance.local.json
 /artifacts/
 /runtime/
+/deploy/ohos/**/build/
+/deploy/ohos/**/.hvigor/
+/deploy/ohos/**/oh_modules/
+/deploy/ohos/**/node_modules/
+/deploy/ohos/.idea/
+/deploy/ohos/local.properties
+/deploy/ohos/**/*.p12
+/deploy/ohos/**/*.p7b
+/deploy/ohos/**/*.cer
 __pycache__/
 *.pyc
 /dnf-client/*

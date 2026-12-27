@@ -16,6 +16,8 @@
 
 ## 配置与构建
 
+Windows 上构建鸿蒙 ARM64 客户端可执行 `.\build-hap.cmd`。首次构建的频道配置、SDK 选择、调试签名和验证方法见[鸿蒙 HAP 构建](deploy/ohos/README.md)。
+
 服务端默认连接 MySQL 8。首次建库、旧 SQLite 存档迁移、开发机专用实例和公网部署配置见[MySQL 角色库](docs/resources/mysql.md)。本机已建库时直接用原启动项，后续进度只写入 MySQL。性能基线与 50 人复测见[服务端性能](docs/resources/server-performance.md)。
 
 注册和登录前强制校验两端实际加载的完整 `Script.pvf`。更新后须同时重启新版客户端和服务端。公网部署前先核对[频道校验、对外地址和端口](docs/resources/public-server.md)，仅转发频道入口不足以支持完整联机。

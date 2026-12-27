@@ -1,0 +1,1 @@
+{"name":"entry","version":"1.0.0","dependencies":{"libdnf_client.so":"file:./src/main/cpp/types/libdnf_client"}}
