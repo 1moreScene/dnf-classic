@@ -17,6 +17,8 @@ mod jungle_map_test;
 #[cfg(test)]
 mod purgatory_map_test;
 #[cfg(test)]
+mod gbl_map_test;
+#[cfg(test)]
 mod jungle_tree_test;
 #[cfg(test)]
 mod jungle_effect_test;

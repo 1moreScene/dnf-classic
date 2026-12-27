@@ -1377,6 +1377,10 @@ mod tests {
     mod gent_outer;
     mod gent_east;
     mod gent_south;
+    mod gbl_laboratory;
+    mod gbl_hatchery;
+    mod gbl_branch;
+    mod gbl_natural;
     mod get_up_waves;
     mod act_runtime;
     mod underfoot;

@@ -10,6 +10,7 @@ mod fortress;
 mod vehemos_objects;
 mod jungle_objects;
 mod purgatory;
+mod gbl;
 mod spine;
 mod antberr;
 
