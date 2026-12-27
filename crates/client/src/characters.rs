@@ -362,7 +362,7 @@ impl Network {
                 }
             };
             let origin = Instant::now();
-            let mut last_ping = origin;
+            let mut last_ping = client.channel_rtt();
             let mut connected = None;
             let mut heartbeat = Instant::now();
             loop {
@@ -380,10 +380,16 @@ impl Network {
                         break;
                     }
                 }
-                // 每秒读取频道最近的 TCP 统计，持续移动时也不依赖空闲保活分支。
-                if last_ping.elapsed() >= Duration::from_secs(1) {
-                    last_ping = Instant::now();
-                    if sender.send(Response::Ping(client.channel_rtt())).is_err() {
+                // 频道心跳不阻塞对等通信。同步命令等待期间收到的心跳也会更新同一份样本。
+                if let Err(error) = client.poll_heartbeat() {
+                    eprintln!("频道心跳发送失败：{error:#}");
+                    let _ = sender.send(Response::Disconnected(147));
+                    break;
+                }
+                let measured = client.channel_rtt();
+                if last_ping != measured {
+                    last_ping = measured;
+                    if sender.send(Response::Ping(measured)).is_err() {
                         break;
                     }
                 }
@@ -430,7 +436,8 @@ impl Network {
                     }
                     heartbeat = Instant::now();
                 }
-                let request = match queue.recv_timeout(Duration::from_millis(20)) {
+                let interval = client.channel_poll_interval(Duration::from_millis(20));
+                let request = match queue.recv_timeout(interval) {
                     Ok(request) => request,
                     Err(mpsc::RecvTimeoutError::Timeout) => continue,
                     Err(mpsc::RecvTimeoutError::Disconnected) => break,

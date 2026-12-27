@@ -62,7 +62,15 @@ cargo run -p dnf-client --example native_tabs -- --interactive
 - `A54CAC…A54CB7` 判断界面标志后调用 `A483E0`。`A484A1…A484DD` 经 `4497E0` 读取当前帧率，以 `EBAB98` 的 `fps : %.3f` 绘制，随后另取平均帧率。REA 记录 `ev_e5f1a901cfe53ce08ffe9c27d8dc79a197151d1c0a9e1a1efc02d5123b597636`。
 - `A4BDE6…A4BDEE` 加载 `pingsign.img`，`A42510 → BDED20 → BE2640 → BE5330` 使用对等连接槽位。`Citris60-Server` 的 `PeerNetworkHandlers.cs` 接收 UDP 统计。两处都未证明存在频道数值 ping 的请求应答。REA 记录 `ev_919b51ffcc3f1e7da06115f87e44c46902b2275dc343d2d42d0d53b7bc6c95b1`。
 
-本项目按需求常驻显示整数。FPS 以成功提交窗口表面的单调时钟为准，首次满 100 毫秒取样，此后每十次检查更新。ping 由网络线程在登录成功时和之后每秒读取频道 TCP 往返时间，Windows 使用 `SIO_TCP_INFO`，Linux 使用 `TCP_INFO`，macOS 使用 `TCP_CONNECTION_INFO`。连接空闲时内核可能沿用最近的估计值。注销和断线时随会话清除样本。
+本项目按需求常驻显示整数。FPS 以成功提交窗口表面的单调时钟为准，首次满 100 毫秒取样，此后每十次检查更新。
+
+ping 使用[频道应用层心跳](../../crates/protocol/src/channel_rtt.rs)。网络线程在登录和换线成功后先发心跳再请求名册，此后每秒发起一次测量。单调时钟从写入本次命令前开始，收到完整的同号应答后停止。读数包含两端调度、网络往返和服务器处理时间。窗口只在显示时四舍五入到毫秒。模拟器或本地代理提前确认 TCP 数据时，客户端仍会等到频道实际应答。
+
+这是本项目的延迟测量方式。原版 [B1DF0E 的 120 PVP_HEART_BEAT](../pvf-script/pvp.md) 使用空正文，决斗中的十秒计时保持原样。原版证据没有表明城镇会用它测量延迟。[频道分派](../../crates/server/src/main.rs)和[决斗处理](../../crates/server/src/party/pvp.rs)在战斗中回 `[1]`，非适用状态回 `[0, 19]`。两种完整应答都能证明本次往返完成，后者仍是状态拒绝。空命令 0 没有固定应答，保留原二十秒保活。
+
+相同命令的应答没有请求序号，按同一条 TLS 连接上的发送顺序配对。测量请求只允许一条在途，额外的决斗请求独立登记。主动测量的回复在协议层消费，决斗自身的回复仍按原顺序交给场景。半帧、其他通知和无对应请求的回复都不刷新样本。五秒未刷新显示 `--`，迟到应答不能占用下一次请求。进入频道目录的另一种帧格式之前收完已有心跳，换线、注销或断开时丢弃旧样本。
+
+`cargo test -p dnf-protocol --lib channel_rtt` 覆盖配对、超时、迟到应答和决斗交错。另可将 `DNF_HEARTBEAT_ROOT` 指向含有 `native/connection.json` 和 `Script.pvf` 的发布资源目录，运行 `cargo test -p dnf-protocol --lib channel_rtt::tests::published_channel -- --ignored --exact --nocapture`，仅执行 TLS、PVF 和七次心跳，不注册或登录账号。
 
 `python -m unittest discover -s tests -p test_window_metrics.py -v` 在 Windows 使用临时频道测试。隐藏窗口配合 `DNF_FRAME_PROFILE` 和 `DNF_FRAME_PROFILE_FRAMES` 提交指定帧数，设置 `DNF_FRAME_PROFILE_PNG` 可保存最后提交的逻辑画布。测试逐帧复算 FPS，核对右上角像素、在线和离线读数及注销状态。
 

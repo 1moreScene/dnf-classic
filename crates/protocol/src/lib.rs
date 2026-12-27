@@ -507,6 +507,7 @@ pub struct Client {
     pub channel: channel::ChannelInfo,
     stream: tls::ClientStream,
     sequence: u16,
+    heartbeats: channel_rtt::Heartbeats,
     pub player_data: player::PlayerData,
     pub options: options::GameOptions,
     pub peer_config: Option<peer_network::PeerConfig>,
@@ -545,6 +546,7 @@ impl Client {
             channel: Default::default(),
             stream,
             sequence: 0,
+            heartbeats: Default::default(),
             player_data: Default::default(),
             options: Default::default(),
             peer_config: None,
@@ -575,13 +577,23 @@ impl Client {
         }
         peer.access = Some(access);
         this.peer_config = Some(peer);
+        // 与名册请求并行，按频道顺序收回首个样本，不多等一次网络往返。
+        this.poll_heartbeat()?;
         let roster = this.roster()?;
         Ok((this, roster))
     }
     /// 单调递增命令序号，所有请求共用同一 TCP 会话。
     pub fn send(&mut self, opcode: u16, body: &[u8]) -> Result<()> {
+        self.send_channel(opcode, body, false)
+    }
+    /// 计时从写入本次心跳前开始，所有命令仍使用同一套序号与帧格式。
+    fn send_channel(&mut self, opcode: u16, body: &[u8], measurement: bool) -> Result<()> {
+        let sent = (opcode == pvp::HEART_BEAT).then(std::time::Instant::now);
         write_command(&mut self.stream, opcode, self.sequence, body)?;
         self.sequence = self.sequence.wrapping_add(1);
+        if let Some(sent) = sent {
+            self.heartbeats.sent(sent, measurement);
+        }
         Ok(())
     }
     /// UDP 与频道认证使用同一真实本地 IPv4，不从对端地址反推本机地址。
@@ -653,6 +665,11 @@ impl Client {
     }
     /// 所有通知先更新协议资料，再保留原正文供活动对象按同一顺序消费。
     fn receive_notification(&mut self, frame: &Frame) -> Result<()> {
+        if frame.kind == 1 && frame.opcode == pvp::HEART_BEAT
+            && self.heartbeats.receive(frame, std::time::Instant::now())
+        {
+            return Ok(());
+        }
         if frame.kind == 2 {
             self.masters.confirm(&frame.body);
         } else if frame.kind == 0 {

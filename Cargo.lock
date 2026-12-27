@@ -831,13 +831,10 @@ dependencies = [
  "anyhow",
  "encoding_rs",
  "flate2",
- "libc",
- "linux-raw-sys 0.12.1",
  "ring",
  "rustls",
  "serde",
  "serde_json",
- "windows-sys 0.61.2",
 ]
 
 [[package]]

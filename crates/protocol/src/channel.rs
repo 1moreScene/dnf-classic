@@ -257,6 +257,7 @@ pub fn serve(
 impl Client {
     /// 选角没有异步街道消息，返回应答及名册全部收齐后才可进入入口协议。
     pub fn channel_directory(&mut self) -> Result<Directory> {
+        self.drain_heartbeats()?;
         ensure!(self.input.is_empty(), "pending channel bytes");
         self.stream
             .sock
@@ -329,6 +330,8 @@ impl Client {
         self.channel = ChannelInfo::read(&mut Reader::new(&channel.body))?;
         ensure!(self.channel.number == number, "channel assignment mismatch");
         self.reset_character();
+        self.heartbeats = Default::default();
+        self.poll_heartbeat()?;
         self.roster()
     }
 }
