@@ -217,9 +217,9 @@ impl Pad {
                 && scene.town_target_at(start) == Some(target)
             {
                 self.event(id, phase, point);
-                scene.pointer_move(Some(start), font)?;
-                scene.mouse(true, font)?;
-                scene.mouse(false, font)?;
+                let mut finger = None;
+                pointer(&mut finger, scene, font, id, TouchPhase::Started, Some(start))?;
+                pointer(&mut finger, scene, font, id, TouchPhase::Ended, Some(start))?;
                 return Ok(true);
             }
         }
@@ -408,7 +408,26 @@ impl Input {
 mod gesture;
 pub(crate) use gesture::Gesture;
 
-/// 窗口系统与回放共用主触点，未开启移动界面时保留原有鼠标事件顺序。
+/// 轻点沿用城镇目标的抖动范围，开始拖动后不再吸回起点。
+#[derive(Clone, Copy)]
+pub(crate) enum Contact {
+    Tap([i32; 2]),
+    Drag,
+    Released,
+}
+
+impl Contact {
+    /// 普通控件共用默认摇杆死区。列表、物品和技能说明由各自的手势判定移动。
+    fn point(&mut self, point: [i32; 2]) -> [i32; 2] {
+        if let Self::Tap(start) = *self && motion(point, start, SIZE).is_none() {
+            return start;
+        }
+        *self = Self::Drag;
+        point
+    }
+}
+
+/// 窗口系统与回放共用主触点。普通控件的释放坐标保留到本帧业务事件处理完。
 pub(crate) fn pointer(
     finger: &mut Option<u64>,
     scene: &mut Scene,
@@ -417,27 +436,35 @@ pub(crate) fn pointer(
     phase: TouchPhase,
     pos: Option<[i32; 2]>,
 ) -> Result<bool> {
+    // 等待期间不把轻点排入桌面鼠标队列，否则回执后会用另一根手指的位置重放。
+    if phase == TouchPhase::Started {
+        if finger.is_some() || pos.is_none() || !scene.window_focused
+            || scene.cursor_action == crate::cursor::CursorAction::Waiting
+        {
+            return Ok(false);
+        }
+        scene.contact = None;
+    }
     if scene.touch_controls {
         return gesture::pointer(finger, scene, font, id, phase, pos);
     }
     match phase {
-        TouchPhase::Started if finger.is_none() && pos.is_some() => {
+        TouchPhase::Started => {
+            scene.contact = pos.map(Contact::Tap);
             scene.pointer_move(pos, font)?;
             scene.mouse(true, font)?;
             *finger = Some(id);
         }
-        TouchPhase::Moved if *finger == Some(id) => scene.pointer_move(pos, font)?,
-        TouchPhase::Ended | TouchPhase::Cancelled if *finger == Some(id) => {
+        TouchPhase::Moved | TouchPhase::Ended | TouchPhase::Cancelled if *finger == Some(id) => {
+            let point = pos.filter(|_| phase != TouchPhase::Cancelled)
+                .and_then(|p| scene.contact.as_mut().map(|contact| contact.point(p)));
+            scene.pointer_move(point, font)?;
+            if phase == TouchPhase::Moved {
+                return Ok(true);
+            }
             *finger = None;
-            scene.pointer_move(
-                if phase == TouchPhase::Cancelled {
-                    None
-                } else {
-                    pos
-                },
-                font,
-            )?;
             scene.mouse(false, font)?;
+            scene.contact = Some(Contact::Released);
         }
         _ => return Ok(false),
     }

@@ -1,6 +1,8 @@
 //! 移动端主界面与对话框共享系统字面，字号和字形缓存分别管理。
 use super::{FontFaceSource, FontSource, system_dialog};
-use anyhow::{Result, ensure};
+use anyhow::Result;
+#[cfg(target_os = "android")]
+use anyhow::ensure;
 use std::sync::OnceLock;
 
 impl FontSource {
@@ -16,6 +18,7 @@ impl FontSource {
                 system_dialog::system_faces().0
             })
             .clone();
+        #[cfg(target_os = "android")]
         ensure!(!faces.is_empty(), "未找到系统界面字体");
         for face in &mut faces {
             face.pixel_size = size;

@@ -180,7 +180,11 @@ impl Scene {
                     active.subject = Some(current);
                 }
             }
-            Mode::Native | Mode::Drag => self.pointer_move(Some(point), font)?,
+            Mode::Native => {
+                let point = self.contact.as_mut().map_or(point, |contact| contact.point(point));
+                self.pointer_move(Some(point), font)?;
+            }
+            Mode::Drag => self.pointer_move(Some(point), font)?,
             _ => {}
         }
         Ok(())
@@ -210,6 +214,10 @@ pub(super) fn pointer(
         }
         let native = (subject.is_none() && scroll.is_none() && !learning)
             || hit.as_ref().is_some_and(|h| matches!(h.action, Action::Edit | Action::WindowTitle));
+        // 技能和物品格松手后仍依赖指针位置显示说明，不套用普通按钮的抬手清理。
+        if native && !hit.as_ref().is_some_and(|h| matches!(h.action, Action::SkillSlot | Action::ItemSlot)) {
+            scene.contact = Some(super::Contact::Tap(start));
+        }
         if subject.is_none() { scene.gesture.tap = None; }
         let active = Contact {
             start, time: scene.elapsed_ms, hit: hit.map(|h| scene.gesture_key(h.control)),
@@ -233,6 +241,7 @@ pub(super) fn pointer(
     let Some(mut active) = scene.gesture.active.take() else { return Ok(true) };
     let Some(end) = pos.filter(|_| phase != TouchPhase::Cancelled && scene.window_focused) else {
         scene.gesture.tap = None;
+        scene.contact = None;
         scene.pointer_move(None, font)?;
         if matches!(active.mode, Mode::Native | Mode::Drag) { scene.mouse(false, font)?; }
         return Ok(true);
@@ -242,6 +251,9 @@ pub(super) fn pointer(
         scene.gesture.active = Some(active);
     } else if matches!(active.mode, Mode::Native | Mode::Drag) {
         scene.mouse(false, font)?;
+        if scene.contact.is_some() {
+            scene.contact = Some(super::Contact::Released);
+        }
     } else if active.mode == Mode::Pending {
         scene.pointer_move(Some(end), font)?;
         if let Some(subject) = active.subject.as_ref()

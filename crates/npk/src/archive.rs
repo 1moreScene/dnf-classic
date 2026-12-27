@@ -146,15 +146,25 @@ impl<R: Read + Seek> Archive<R> {
         self.by_path.get(&normalize_path(path)).copied()
     }
 
-    /// 按索引读取正文，每次重新验证读取长度，来源被截断时返回错误。
-    pub fn read_entry(&mut self, index: usize) -> Result<Vec<u8>> {
+    /// 映射切片与文件读取共用同一条目范围、索引和长度限制。
+    fn entry_range(&self, index: usize) -> Result<std::ops::Range<usize>> {
         let entry = self
             .entries
             .get(index)
             .context("NPK entry index out of range")?;
         let length = usize::try_from(entry.length).context("entry length does not fit usize")?;
-        let mut data = buffer(length, self.limits.max_entry_bytes, "NPK entry")?;
-        self.reader.seek(SeekFrom::Start(u64::from(entry.offset)))?;
+        ensure!(length <= self.limits.max_entry_bytes, "NPK entry exceeds configured byte limit");
+        let start = usize::try_from(entry.offset)?;
+        let end = start.checked_add(length).context("NPK entry range overflow")?;
+        ensure!(end as u64 <= self.length, "NPK entry exceeds archive");
+        Ok(start..end)
+    }
+
+    /// 按索引读取正文，每次重新验证读取长度，来源被截断时返回错误。
+    pub fn read_entry(&mut self, index: usize) -> Result<Vec<u8>> {
+        let range = self.entry_range(index)?;
+        let mut data = buffer(range.len(), self.limits.max_entry_bytes, "NPK entry")?;
+        self.reader.seek(SeekFrom::Start(range.start as u64))?;
         self.reader
             .read_exact(&mut data)
             .with_context(|| format!("entry {index}: body truncated"))?;
@@ -164,5 +174,16 @@ impl<R: Read + Seek> Archive<R> {
     /// 根据虚拟路径读取精确正文，不将虚拟路径用作输出磁盘路径。
     pub fn read(&mut self, path: &str) -> Result<Vec<u8>> {
         self.read_entry(self.find(path).context("NPK virtual path not found")?)
+    }
+}
+
+impl<R: AsRef<[u8]>> Archive<std::io::Cursor<R>> {
+    /// 从不可变正文直接借用条目，使用与流式读取相同的边界校验。
+    pub fn entry_bytes(&self, index: usize) -> Result<&[u8]> {
+        self.reader
+            .get_ref()
+            .as_ref()
+            .get(self.entry_range(index)?)
+            .context("NPK entry body truncated")
     }
 }

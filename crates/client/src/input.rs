@@ -103,6 +103,9 @@ impl Scene {
         }
         if !focused {
             self.gesture = Default::default();
+            if self.contact.take().is_some() || self.touch_controls {
+                self.pointer = None;
+            }
             self.cancel_item_drag();
             self.audio.hover(None);
             self.town_pressed = false;

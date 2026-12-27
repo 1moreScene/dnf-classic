@@ -1,6 +1,7 @@
 //! 仅挂载清单选中的原始 AudioTagDatabase 记录和正文，保持 XML 的 ITEM 顺序。
 use crate::assets::{checked, checked_file, normalize};
 use anyhow::{Context, Result, bail, ensure};
+use bytes::Bytes;
 use quick_xml::{
     Reader,
     events::{BytesStart, Event},
@@ -35,9 +36,9 @@ pub(super) enum Kind {
 /// WAV 保留来源正文，播放游标统一使用混音时钟的帧数。
 #[derive(Debug, Clone)]
 pub(super) enum Pcm {
-    Unsigned8(Arc<[u8]>),
-    Unsigned8HalfRate(Arc<[u8]>),
-    Signed16(Arc<[u8]>),
+    Unsigned8(Bytes),
+    Unsigned8HalfRate(Bytes),
+    Signed16(Bytes),
 }
 
 impl Pcm {
@@ -97,8 +98,14 @@ pub(super) struct Tag {
 
 pub(super) type Database = HashMap<String, Arc<Tag>>;
 
-/// 按 RIFF 的长度和偶数字节边界遍历，不能假定 data 总在第 44 字节。
+/// 独立样本只保留 PCM 正文，释放不再需要的归档和元数据。
+#[cfg(any(test, not(target_os = "ios")))]
 pub(super) fn wave(raw: &[u8]) -> Result<Pcm> {
+    wave_from(raw, Bytes::copy_from_slice)
+}
+
+/// 按 RIFF 的长度和偶数字节边界遍历，不能假定 data 总在第 44 字节。
+fn wave_from(raw: &[u8], keep: impl FnOnce(&[u8]) -> Bytes) -> Result<Pcm> {
     ensure!(
         raw.starts_with(b"RIFF") && raw.get(8..12) == Some(b"WAVE"),
         "invalid WAV"
@@ -132,13 +139,13 @@ pub(super) fn wave(raw: &[u8]) -> Result<Pcm> {
     let rate = u32::from_le_bytes(fmt[4..8].try_into()?);
     let pcm = pcm.filter(|p| !p.is_empty()).context("empty WAV")?;
     match (rate, &fmt[12..16]) {
-        (super::RATE, [1, 0, 8, 0]) => Ok(Pcm::Unsigned8(pcm.into())),
+        (super::RATE, [1, 0, 8, 0]) => Ok(Pcm::Unsigned8(keep(pcm))),
         (rate, [1, 0, 8, 0]) if rate == super::RATE / 2 => {
             pcm.len().checked_mul(2).context("WAV frame count overflow")?;
-            Ok(Pcm::Unsigned8HalfRate(pcm.into()))
+            Ok(Pcm::Unsigned8HalfRate(keep(pcm)))
         }
         (super::RATE, [2, 0, 16, 0]) if pcm.len().is_multiple_of(2) => {
-            Ok(Pcm::Signed16(pcm.into()))
+            Ok(Pcm::Signed16(keep(pcm)))
         }
         _ => bail!("unsupported PCM format or partial sample at {rate} Hz"),
     }
@@ -287,24 +294,25 @@ pub(super) fn load(root: &Path) -> Result<(Database, HashSet<String>)> {
         .as_array()
         .context("audio packages missing")?
     {
+        // iOS 直接持有已校验的包映射，混音时只访问原 PCM，不重新解包或转换。
+        #[cfg(target_os = "ios")]
+        let data = Bytes::from_owner(checked_file(root, record, "path")?);
+        #[cfg(not(target_os = "ios"))]
         let data = checked(root, record, "path")?;
-        let mut pack = dnf_npk::Archive::new(
-            Cursor::new(data),
+        let pack = dnf_npk::Archive::new(
+            Cursor::new(&data[..]),
             &dnf_npk::FILENAME_KEY,
             Default::default(),
         )?;
-        for i in 0..pack.entries().len() {
-            let path = normalize(&pack.entries()[i].path);
-            ensure!(
-                samples
-                    .insert(
-                        path.clone(),
-                        wave(&pack.read_entry(i)?)
-                            .with_context(|| format!("invalid WAV {path}"))?
-                    )
-                    .is_none(),
-                "duplicate WAV"
-            );
+        for entry in pack.entries() {
+            let path = normalize(&entry.path);
+            let raw = pack.entry_bytes(entry.index)?;
+            #[cfg(target_os = "ios")]
+            let sample = wave_from(raw, |pcm| data.slice_ref(pcm));
+            #[cfg(not(target_os = "ios"))]
+            let sample = wave(raw);
+            let sample = sample.with_context(|| format!("invalid WAV {path}"))?;
+            ensure!(samples.insert(path, sample).is_none(), "duplicate WAV");
         }
     }
     let mut music = HashMap::new();
@@ -470,7 +478,7 @@ fn noirpera_audio_source_absence_gate()->Result<()> {
 fn noirpera_audio_duplicate_registration()->Result<()> {
     let xml=br#"<AudioTagDatabase><GROUP ID="G"><ITEM TAG="A"/></GROUP><GROUP ID="G"><ITEM TAG="B"/></GROUP><EFFECT ID="A" FILE="a.wav"/><EFFECT ID="A" FILE="missing.wav"/></AudioTagDatabase>"#;
     let selected=["G".to_owned(),"A".to_owned()].into_iter().collect();
-    let samples=[("a.wav".to_owned(),Pcm::Unsigned8(Arc::from([128,255,128])))].into_iter().collect();
+    let samples=[("a.wav".to_owned(),Pcm::Unsigned8(bytes::Bytes::from_static(&[128,255,128])))].into_iter().collect();
     let (tags,_)=parse_tags(xml,&selected,&HashSet::new(),&HashSet::new(),&samples,&HashMap::new())?;
     let Kind::Group(items)=&tags["G"].kind else {panic!("original first GROUP")};
     assert_eq!(items.len(),1);assert_eq!(items[0].tag,"A");
@@ -504,5 +512,47 @@ fn validate_children<'a>(
     }
     path.remove(id);
     checked.insert(id);
+    Ok(())
+}
+
+/// 用原包逐帧核对共享切片，并验证释放归档后仍能安全混音。
+#[cfg(test)]
+#[test]
+fn shared_wave_matches_owned_samples() -> Result<()> {
+    let root = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client"));
+    let manifest: serde_json::Value =
+        serde_json::from_slice(&fs::read(root.join("audio-resources.json"))?)?;
+    let mut count = 0;
+    for record in manifest["packages"].as_array().context("audio packages")? {
+        let data = Bytes::from_owner(checked_file(root, record, "path")?);
+        let mut pack = dnf_npk::Archive::new(
+            Cursor::new(&data[..]),
+            &dnf_npk::FILENAME_KEY,
+            Default::default(),
+        )?;
+        assert!(pack.entry_bytes(pack.entries().len()).is_err());
+        let mut last = None;
+        for i in 0..pack.entries().len() {
+            let owned = wave(&pack.read_entry(i)?)?;
+            let raw = pack.entry_bytes(i)?;
+            let shared = wave_from(raw, |pcm| {
+                let slice = data.slice_ref(pcm);
+                assert_eq!(slice.as_ptr(), pcm.as_ptr());
+                slice
+            })?;
+            assert_eq!(owned.len(), shared.len());
+            assert_eq!(owned.onset(), shared.onset());
+            assert!((0..owned.len()).all(|j| owned.sample(j) == shared.sample(j)));
+            last = Some((owned, shared));
+            count += 1;
+        }
+        drop(pack);
+        drop(data);
+        if let Some((owned, shared)) = last {
+            let end = owned.len() - 1;
+            assert_eq!(owned.sample(end), shared.sample(end));
+        }
+    }
+    assert!(count > 0);
     Ok(())
 }

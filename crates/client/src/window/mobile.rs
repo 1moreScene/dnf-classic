@@ -65,9 +65,9 @@ impl Mobile {
 }
 
 impl App {
-    /// 先分派独立的摇杆和动作触点，其余区域仍由首个有效手指控制鼠标。
+    /// 先分派独立的摇杆和动作触点，其余区域由首个有效手指直接操作控件。
     pub(super) fn touch(&mut self, window: &Window, touch: Touch) -> Result<()> {
-        let size = window.inner_size();
+        let size = super::surface_pixels(window);
         let pos = self.canvas.pointer(
             touch.location.x,
             touch.location.y,
@@ -96,6 +96,14 @@ impl App {
                 pos,
             )?
         {
+            // 真机联调仅输出本次命中的控件编号与坐标，不读编辑器或键盘内容。
+            #[cfg(target_os = "ios")]
+            if touch.phase != winit::event::TouchPhase::Moved
+                && std::env::var_os("DNF_CHECK_TOUCH").is_some()
+            {
+                eprintln!("DNF_TOUCH {:?} pixels={:?} ui={pos:?} hit={:?} focus={:?} editing={}",
+                    touch.phase, touch.location, self.scene.hit(), self.scene.focus, self.scene.is_editing());
+            }
             window.request_redraw();
         }
         Ok(())

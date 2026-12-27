@@ -84,6 +84,29 @@ def play(folder, events, address=None):
 class MobileMenu(unittest.TestCase):
     """不启动服务端，验证普通界面的首指捕获和模态范围。"""
 
+    def test_direct_taps(self):
+        """跨控件轻点不依赖上次悬停，边缘抖动保留落点，实际拖出与失焦不产生点击。"""
+        fighter, gunner = (222, 413), (265, 413)
+        with tempfile.TemporaryDirectory() as folder:
+            states = play(Path(folder), [
+                touch(1, 'start', fighter), touch(1, 'move', (225, 413)), save('held'),
+                touch(1, 'end', (226, 413)), save('first'),
+                touch(2, 'start', gunner), touch(2, 'end', gunner), save('second'),
+                touch(3, 'start', fighter), touch(3, 'move', gunner), save('drag'),
+                touch(3, 'end', gunner), save('outside'),
+                touch(4, 'start', fighter), dict(type='window_focus', value=False),
+                dict(type='window_focus', value=True), touch(4, 'end', fighter), save('focus'),
+            ])
+        for name, state in states.items():
+            cursor = state['ui']['cursor']
+            self.assertFalse(cursor['visible'], name)
+            self.assertFalse(cursor['owns_pointer'], name)
+            expected = {'held': list(fighter), 'drag': list(gunner)}.get(name)
+            self.assertEqual(cursor['position'], expected, name)
+        self.assertEqual(states['first']['flow']['creation_job'], 1)
+        for name in ('second', 'outside', 'focus'):
+            self.assertEqual(states[name]['flow']['creation_job'], 2, name)
+
     def test_menu(self):
         """取消不触发选择，其他手指不接管已有捕获，取名弹窗不穿透。"""
         fighter, gunner = (170, 413), (265, 413)

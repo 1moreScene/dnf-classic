@@ -214,6 +214,7 @@ pub struct Scene {
     pub(crate) gesture: crate::touch_pad::Gesture,
     pub(crate) touch_controls: bool,
     pub(crate) touch_pad: Option<crate::touch_pad::Overlay>,
+    pub(crate) contact: Option<crate::touch_pad::Contact>,
     pub(crate) hud_layout: crate::canvas::hud::HudLayout,
     pub audio: crate::audio::SceneAudio,
     pub path: String,
@@ -402,6 +403,7 @@ impl Scene {
             self.gesture.clone_from(&previous.gesture);
         }
         self.pointer = previous.pointer;
+        self.contact = previous.contact;
         self.window_focused = previous.window_focused;
         self.right_pressed = previous.right_pressed
             && !previous.fullscreen_cutscene
@@ -562,6 +564,7 @@ impl Scene {
             specs: Vec::new(),
             states: Vec::new(),
             pointer: None,
+            contact: None,
             hud_layout: Default::default(),
             gesture: Default::default(),
             touch_controls: assets.touch_controls,

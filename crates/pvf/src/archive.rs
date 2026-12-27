@@ -123,6 +123,8 @@ pub struct FileBytes {
 enum FileStorage {
     Owned(Vec<u8>),
     Static(&'static [u8]),
+    #[cfg(all(target_os = "ios", not(target_abi = "sim")))]
+    Bundle(memmap2::Mmap),
     #[cfg(windows)]
     Mapped {
         mapping: memmap2::Mmap,
@@ -140,8 +142,28 @@ impl From<Vec<u8>> for FileBytes {
 }
 
 impl FileBytes {
-    /// Windows 映射及其句柄共享同一生命周期；其他平台使用独立不可变快照。
+    /// Windows 依赖共享锁，iOS 只映射本进程的签名资源。可写文件仍保留独立快照。
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
+        #[cfg(all(target_os = "ios", not(target_abi = "sim")))]
+        {
+            // 用真实路径判定归属，不能只根据 .app 后缀信任一个可写目录。
+            let path = path.as_ref().canonicalize()?;
+            let executable = std::env::current_exe()?.canonicalize()?;
+            if let Some(bundle) = executable.parent()
+                && bundle.extension().is_some_and(|ext| ext == "app")
+                && path.starts_with(bundle.join("dnf-client"))
+            {
+                let file = fs::File::open(&path)?;
+                if file.metadata()?.len() != 0 {
+                    // SAFETY: iOS 设备上当前安装包在进程生存期内只读，更新会先终止进程。
+                    // 映射独立于描述符，建立后即可关闭文件，避免大量资源耗尽句柄。
+                    let mapping = unsafe { memmap2::Mmap::map(&file)? };
+                    return Ok(Self {
+                        storage: FileStorage::Bundle(mapping),
+                    });
+                }
+            }
+        }
         #[cfg(windows)]
         {
             use std::os::windows::fs::OpenOptionsExt;
@@ -190,6 +212,13 @@ impl FileBytes {
     }
 }
 
+impl AsRef<[u8]> for FileBytes {
+    /// 目录读取器和音频切片持有相同的只读正文，无需转换成新的 Vec。
+    fn as_ref(&self) -> &[u8] {
+        self
+    }
+}
+
 impl std::ops::Deref for FileBytes {
     type Target = [u8];
 
@@ -198,6 +227,8 @@ impl std::ops::Deref for FileBytes {
         match &self.storage {
             FileStorage::Owned(bytes) => bytes,
             FileStorage::Static(bytes) => bytes,
+            #[cfg(all(target_os = "ios", not(target_abi = "sim")))]
+            FileStorage::Bundle(mapping) => mapping,
             #[cfg(windows)]
             FileStorage::Mapped { mapping, .. } => mapping,
         }

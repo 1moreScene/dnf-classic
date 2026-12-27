@@ -85,6 +85,10 @@ impl DialogFonts {
             // 使用系统字体自身的基线，将额外行距平均分到行框两侧。
             font.baseline -= (font.height - height) / 2;
             font.height = height;
+            #[cfg(target_os = "ios")]
+            if let Some(primary) = &font.pingfang {
+                font.baseline = primary.baseline(height);
+            }
             Ok(font)
         };
         Ok(Self {

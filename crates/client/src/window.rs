@@ -2,6 +2,8 @@
 mod damage;
 #[cfg(target_os = "android")]
 pub(crate) mod android;
+#[cfg(target_os = "ios")]
+mod ios;
 #[cfg(any(target_os = "android", target_os = "ios"))]
 mod mobile;
 #[cfg(target_os = "android")]
@@ -29,6 +31,14 @@ use winit::{
     keyboard::{Key, ModifiersState},
     window::{Window, WindowId},
 };
+
+/// winit 的 iOS inner_size 只含安全区。Metal 图层与 UITouch 都使用整个 UIWindow。
+fn surface_pixels(window: &Window) -> PhysicalSize<u32> {
+    #[cfg(target_os = "ios")]
+    { window.outer_size() }
+    #[cfg(not(target_os = "ios"))]
+    { window.inner_size() }
+}
 
 // Citris-60 客户端两张同场景截图的差分覆盖 y=0..22，首尾各为一像素边线。
 const BANNER_HEIGHT: i32 = 23;
@@ -137,6 +147,10 @@ struct Submitted {
 }
 
 struct App {
+    #[cfg(target_os = "ios")]
+    frame_proxy: winit::event_loop::EventLoopProxy<()>,
+    #[cfg(target_os = "ios")]
+    display_link: Option<ios::DisplayLink>,
     prepared: Option<Prepared>,
     submitted: std::collections::VecDeque<Submitted>,
     audio: Option<crate::audio::Output>,
@@ -362,7 +376,7 @@ impl App {
         }
         #[cfg(any(target_os = "android", target_os = "ios"))]
         if let Some(window) = &self.window {
-            let size = window.inner_size();
+            let size = surface_pixels(window);
             if self.surface.is_none() {
                 self.canvas.begin_text(size.width as usize, size.height as usize);
             }
@@ -465,7 +479,7 @@ impl App {
         if let Some(window) = self.window.clone()
             && self.canvas.mobile_surface
             && {
-                let size = window.inner_size();
+                let size = surface_pixels(&window);
                 crate::town::mobile::configure(size.width,size.height) as usize != self.canvas.width
             }
         {
@@ -541,7 +555,7 @@ impl App {
             window.set_cursor_visible(cursor_visible);
             self.cursor_visible = Some(cursor_visible);
         }
-        let size = window.inner_size();
+        let size = surface_pixels(window);
         let ime = self
             .scene
             .ime_rect()
@@ -673,8 +687,10 @@ impl App {
     #[cfg(any(target_os = "android", target_os = "ios"))]
     fn fit_mobile_surface(&mut self, window: &Window) -> Result<bool> {
         if !self.canvas.mobile_surface { return Ok(false); }
-        let size = window.inner_size();
+        let size = surface_pixels(window);
         let width = crate::town::mobile::configure(size.width, size.height);
+        #[cfg(target_os = "ios")]
+        eprintln!("iOS surface={size:?} safe={:?} canvas={width}x{}", window.inner_size(), self.canvas.height);
         if width as usize == self.canvas.width { return Ok(false); }
         self.canvas = Canvas::mobile()?;
         self.platform_ime = None;
@@ -689,7 +705,10 @@ impl App {
             if self.smoke {
                 return macos::smoke_surface(instance);
             }
-            Ok(instance.create_surface(window.clone())?)
+            let surface = instance.create_surface(window.clone())?;
+            #[cfg(target_os = "ios")]
+            ios::disable_metal_hud(&surface);
+            Ok(surface)
         })?;
         if let Some(gpu) = &self.gpu {
             gpu.log();
@@ -823,6 +842,10 @@ impl App {
         #[cfg(any(target_os = "android", target_os = "ios"))]
         self.fit_mobile_surface(&window)?;
         self.open_surface(&window)?;
+        #[cfg(target_os = "ios")]
+        if !self.smoke {
+            self.display_link = ios::DisplayLink::start(&window, self.frame_proxy.clone());
+        }
         self.window = Some(window);
         // 首次编译着色器或恢复表面所花的时间不属于场景播放时间。
         self.last_tick = Instant::now();
@@ -832,6 +855,15 @@ impl App {
 }
 
 impl ApplicationHandler for App {
+    /// 显示回调经主事件循环提交，暂停后忽略残留的帧事件。
+    #[cfg(target_os = "ios")]
+    fn user_event(&mut self, event_loop: &ActiveEventLoop, (): ()) {
+        if self.display_link.is_some() && let Err(error) = self.redraw() {
+            self.error = Some(error);
+            event_loop.exit();
+        }
+    }
+
     /// 释放可重建的显存缓存，不改变游戏对象及动画时钟。
     fn memory_warning(&mut self, _: &ActiveEventLoop) {
         if let Some(gpu) = &mut self.gpu {
@@ -1003,6 +1035,19 @@ impl ApplicationHandler for App {
                     }
                     let control = self.modifiers.control_key() || self.modifiers.super_key();
                     let shift = self.modifiers.shift_key();
+                    // UIKit 通过 insertText 发送回车字符，沿用账号跳转、提交和编辑框的 Enter 分派。
+                    #[cfg(target_os = "ios")]
+                    if self.scene.is_editing() && matches!(event.text.as_deref(), Some("\n" | "\r")) {
+                        if let Some(controller) = &mut self.controller
+                            && controller.key("Enter", &mut self.scene, &mut self.font)?
+                        {
+                            window.request_redraw();
+                            return Ok(());
+                        }
+                        self.scene.key("Enter", shift, control)?;
+                        window.request_redraw();
+                        return Ok(());
+                    }
                     if !control
                         && !self.modifiers.alt_key()
                         && !event.repeat
@@ -1074,7 +1119,7 @@ impl ApplicationHandler for App {
                         window.request_redraw();
                         return Ok(());
                     }
-                    let size = window.inner_size();
+                    let size = surface_pixels(&window);
                     let pointer = self.canvas.pointer(
                         position.x,
                         position.y,
@@ -1131,7 +1176,7 @@ impl ApplicationHandler for App {
                     self.surface_invalidated = true;
                     // 跨屏或系统 DPI 改变时保留物理客户区，不按新的逻辑比例放大画布。
                     inner_size_writer
-                        .request_inner_size(window.inner_size())
+                        .request_inner_size(surface_pixels(&window))
                         .context("preserve physical client size after DPI change")?;
                     window.request_redraw();
                 }
@@ -1141,6 +1186,11 @@ impl ApplicationHandler for App {
                 }
                 WindowEvent::Occluded(_) => self.surface_invalidated = true,
                 WindowEvent::RedrawRequested => {
+                    // 输入和布局产生的重绘请求并入下一次屏幕刷新，避免额外推进一帧。
+                    #[cfg(target_os = "ios")]
+                    if self.display_link.is_some() {
+                        return Ok(());
+                    }
                     if let Err(error) = self.redraw() {
                         self.error = Some(error);
                         event_loop.exit();
@@ -1187,6 +1237,11 @@ impl ApplicationHandler for App {
             if minimized && let Some(metrics) = &mut self.metrics {
                 *metrics = Default::default();
             }
+            #[cfg(target_os = "ios")]
+            if self.display_link.is_some() || self.window.is_none() {
+                event_loop.set_control_flow(ControlFlow::Wait);
+                return;
+            }
             let pace = self.gpu.is_none() && self.vertical_sync();
             // 被遮挡时 Metal 不等垂直同步，仍按显示器频率更新会话，避免事件循环空转。
             #[cfg(target_os = "macos")]
@@ -1223,6 +1278,8 @@ impl ApplicationHandler for App {
 
     /// 释放暂停期间的平台表面和窗口，让恢复事件重新创建。
     fn suspended(&mut self, _: &ActiveEventLoop) {
+        #[cfg(target_os = "ios")]
+        { self.display_link = None; }
         self.remember_position();
         self.reset_input();
         if let Some(controller) = &mut self.controller {
@@ -1337,6 +1394,10 @@ fn run_window(
         ));
     }
     let mut app = App {
+        #[cfg(target_os = "ios")]
+        frame_proxy: event_loop.create_proxy(),
+        #[cfg(target_os = "ios")]
+        display_link: None,
         prepared: None,
         submitted: Default::default(),
         audio: if smoke {
@@ -1386,6 +1447,11 @@ fn run_window(
         window_drag: popup::Drag::default(),
         presentation: damage::Presentation::new(),
     };
+    // 真机部署显式检查时走正常界面音效队列，不模拟触摸或提交账号。
+    #[cfg(target_os = "ios")]
+    if std::env::var_os("DNF_CHECK_AUDIO").is_some() {
+        app.scene.audio.play("CLICK_BUTTON2");
+    }
     event_loop.run_app(&mut app)?;
     if let Some(error) = app.error {
         return Err(error);

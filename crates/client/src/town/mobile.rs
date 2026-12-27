@@ -361,7 +361,7 @@ mod tests {
         Ok(())
     }
 
-    /// 使用实际入口页面、私人房间和桥面，验证两种物理宽高比及右缘按钮命中。
+    /// 使用实际入口页面、私人房间和桥面，验证桌面、iPhone 16 Pro Max 和最宽画幅的右缘按钮。
     #[test]
     fn mobile_pages() -> Result<()> {
         use crate::characters::{CharacterFlow, Page};
@@ -386,7 +386,7 @@ mod tests {
             group: 0,
         });
         let dir = std::env::var_os("DNF_WIDE_CASES").map(std::path::PathBuf::from);
-        for (w, h, expected) in [(1200, 675, 854), (2400, 1080, 1067)] {
+        for (w, h, expected) in [(1200, 675, 854), (2868, 1320, 1043), (2400, 1080, 1067)] {
             assert_eq!(configure(w, h), expected);
             let (w, h) = (w as usize, h as usize);
             let mut c = Canvas::mobile()?;
@@ -460,10 +460,18 @@ mod tests {
                     w,
                     h,
                 );
-                scene.pointer_move(point, &mut font)?;
-                assert_eq!(scene.hit(), Some((id.index(), 0)));
                 scene.pointer_move(Some([x + 8 - shift, y + 8]), &mut font)?;
                 assert_ne!(scene.hit(), Some((id.index(), 0)));
+                // 上一处悬停仍在旧位置，首个触摸事件必须直接命中移动后的控件。
+                use winit::event::TouchPhase;
+                let mut finger = None;
+                for phase in [TouchPhase::Started, TouchPhase::Ended] {
+                    assert!(crate::touch_pad::pointer(&mut finger, &mut scene, &mut font, 1, phase, point)?);
+                    assert_eq!(scene.hit(), Some((id.index(), 0)));
+                }
+                let report = scene.render(&mut assets, &mut font, &mut c)?;
+                assert!(scene.pointer.is_none());
+                assert!(report.cursor.is_none_or(|cursor| !cursor.visible));
                 assets.finish_frame();
             }
         }

@@ -1461,6 +1461,11 @@ impl Scene {
         canvas: &mut Canvas,
         snapshot: bool,
     ) -> Result<Report> {
+        // 业务层已消费释放坐标。抬手不留下悬停，也不将触点带到下一页。
+        if matches!(self.contact, Some(crate::touch_pad::Contact::Released)) {
+            self.contact = None;
+            self.pointer_move(None, font)?;
+        }
         self.update_hover_frames();
         for &(id, half, [from, to]) in &self.alpha_cycles {
             let phase = dnf_game::animation::triangle_phase(self.elapsed_ms, half)?;
@@ -1511,12 +1516,13 @@ impl Scene {
             };
             let action = self.effective_cursor(item_hover.as_ref());
             // 触摸后保留说明命中，不让普通手形压住文字。拖动物品和操作模式仍显示对应图标。
-            let visible = cursor_visible && (!self.touch_controls || action != crate::cursor::CursorAction::Normal);
-            cursor.report(self.window_focused, visible, self.elapsed_ms, action, hover)
+            let mouse = !self.touch_controls && self.contact.is_none();
+            let visible = cursor_visible && (mouse || action != crate::cursor::CursorAction::Normal);
+            cursor.report(self.window_focused && mouse, visible, self.elapsed_ms, action, hover)
         });
         if let Some(report) = &cursor {
             // A6C080 的可见门同时覆盖附加图和最后的手形。
-            if report.visible {
+            if cursor_visible {
                 self.draw_dragged_icon(assets, canvas)?;
                 if self.cursor_action == crate::cursor::CursorAction::PlaceStore {
                     report.render_store(assets, canvas, self.elapsed_ms)?;

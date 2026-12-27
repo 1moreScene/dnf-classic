@@ -191,7 +191,7 @@ fn asura_skill_audio() -> Result<()> {
 /// 地图环境音以采样点而非字节计长。原表第十项未声明，保留其概率且不重抽。
 #[test]
 fn dungeon_ambient() -> Result<()> {
-    let pcm = database::Pcm::Signed16(Arc::from([0, 128, 255, 255, 0, 0, 1, 0, 255, 127]));
+    let pcm = database::Pcm::Signed16(bytes::Bytes::from_static(&[0, 128, 255, 255, 0, 0, 1, 0, 255, 127]));
     assert_eq!(pcm.len(), 5);
     for (i, n) in [-32768., -1., 0., 1., 32767.].into_iter().enumerate() {
         assert_eq!(pcm.sample(i), n / 32768.);
@@ -875,9 +875,9 @@ fn dungeon_selection_audio() -> Result<()> {
 #[test]
 fn light_sword_audio_samples() -> Result<()> {
     use database::Pcm;
-    assert_eq!(Pcm::Unsigned8(Arc::from([128, 128, 127])).onset(), 2);
-    assert_eq!(Pcm::Signed16(Arc::from([0, 0, 1, 0])).onset(), 1);
-    assert_eq!(Pcm::Unsigned8(Arc::from([128, 128])).onset(), 0);
+    assert_eq!(Pcm::Unsigned8(bytes::Bytes::from_static(&[128, 128, 127])).onset(), 2);
+    assert_eq!(Pcm::Signed16(bytes::Bytes::from_static(&[0, 0, 1, 0])).onset(), 1);
+    assert_eq!(Pcm::Unsigned8(bytes::Bytes::from_static(&[128, 128])).onset(), 0);
     let mut audio = AudioProcessor::open(root())?;
     let owner = Group::Object(1, -1);
     for name in ["R_BEAMSWDA", "R_BEAMSWDA_HIT", "BEAMSWDB", "BEAMSWDB_HIT"] {
@@ -1024,7 +1024,7 @@ fn dungeon_music_rate() -> Result<()> {
 #[test]
 fn half_rate_effects() -> Result<()> {
     // 最弱的单个非零采样在插值后仍应可见，末尾没有下一个采样可读。
-    let pcm = database::Pcm::Unsigned8HalfRate(Arc::from([128, 128, 127]));
+    let pcm = database::Pcm::Unsigned8HalfRate(bytes::Bytes::from_static(&[128, 128, 127]));
     assert_eq!(pcm.onset(), 3);
     assert_eq!(pcm.sample(3), -1. / 256.);
     assert_eq!(pcm.sample(5), -1. / 128.);

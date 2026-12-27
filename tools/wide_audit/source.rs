@@ -9,7 +9,15 @@ impl Assets {
             if !(name.starts_with("sprite_map") || name.starts_with("sprite_monster_ranjerus")) || !name.ends_with(".npk") {
                 continue;
             }
+            #[cfg(windows)]
             let mut archive = Archive::open(file.path())?;
+            // 非 Windows 的素材缓存持有字节快照，复查也用同一份快照计算摘要并延迟读取。
+            #[cfg(not(windows))]
+            let mut archive = PackageArchive::new(
+                std::io::Cursor::new(dnf_pvf::FileBytes::open(file.path())?),
+                &dnf_npk::FILENAME_KEY,
+                Default::default(),
+            )?;
             for i in 0..archive.entries().len() {
                 let path = normalize(&archive.entries()[i].path);
                 if self.image_sources.contains_key(&path) || !path.ends_with(".img") {

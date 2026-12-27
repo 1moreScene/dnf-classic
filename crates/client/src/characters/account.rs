@@ -80,7 +80,12 @@ impl CharacterFlow {
         let disabled = self.state.pending;
         let x = 352;
         let height = if register { 176 } else { 150 };
-        let y = 250 - height / 2;
+        // iPhone 横屏把表单放在上半屏，软键盘展开时不移动已命中的输入框和按钮。
+        let y = if cfg!(target_os = "ios") {
+            (crate::town::mobile::HEIGHT / 2 - height) / 2
+        } else {
+            250 - height / 2
+        };
         let title = if register {
             "注册账号"
         } else {
@@ -181,7 +186,7 @@ impl CharacterFlow {
             }
             scene.set_disabled(id, disabled)?;
         }
-        if !disabled && self.state.modal.is_none() {
+        if !cfg!(target_os = "ios") && !disabled && self.state.modal.is_none() {
             let name = if account::validate_name(&self.account).is_err() {
                 "account"
             } else {
