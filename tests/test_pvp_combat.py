@@ -107,6 +107,107 @@ class Duel(unittest.TestCase):
     play_clients = pvp.Pvp.play_clients
     close_clients = pvp.Pvp.close_clients
 
+    def test_standing_protection(self):
+        """组队战只按一次普攻，双方按同一份实扣显示站立保护，硬直恢复后清零。"""
+        net = DuelNetwork()
+
+        def replay(tick, first, second):
+            """分别采样受击端与攻击端看到的同一角色，允许网络通知错开一帧。"""
+            victim = str(first['others'][0]['actor'])
+            for view in (first, second):
+                self.assertEqual(view['pvp']['mode'], 1)
+                self.assertEqual(view['pvp']['standing_protection'][victim], 0)
+            for _ in range(4):
+                first, second = approach(tick, first, second, 80)
+                before, maximum = second['hp'], second['max_hp']
+                start = len(net.hits)
+                observed = [set(), set()]
+                for n in range(100):
+                    first = tick(0, ms=20, keys={'KeyX': n == 0})
+                    second = tick(1, ms=20)
+                    time.sleep(.022)
+                    remote = first['others'][0]
+                    for samples, view, target in zip(observed, (first, second), (remote, second)):
+                        self.assertEqual(target['position'][2], 0)
+                        self.assertIn(target['state'], ('Standing', 'Knockback'))
+                        self.assertEqual(view['pvp']['protection'][victim], [0, 0])
+                        if target['state'] == 'Knockback' and target['hp'] < before:
+                            samples.add(view['pvp']['standing_protection'][victim])
+                    if all(observed) and remote['state'] == second['state'] == 'Standing':
+                        break
+                hits = net.hits[start:]
+                self.assertEqual(len(hits), 1, hits)
+                if hits[0][-1]:
+                    # 只有真实闪避才重新起手，不重试缺失的进度或伤害回报。
+                    self.assertEqual(second['hp'], before)
+                    self.assertEqual(observed, [set(), set()])
+                    continue
+                self.assertEqual(hits[0][0], 1)
+                applied = before - second['hp']
+                self.assertGreater(applied, 0)
+                self.assertLess(applied, maximum * .25)
+                self.assertEqual(remote['damage_report']['applied'], applied)
+                self.assertEqual((remote['hp'], remote['max_hp']), (second['hp'], maximum))
+                expected = applied / (maximum * .25)
+                self.assertEqual(observed, [{expected}, {expected}])
+                for view, target in ((first, remote), (second, second)):
+                    self.assertEqual(target['state'], 'Standing')
+                    self.assertEqual(view['pvp']['standing_protection'][victim], 0)
+                return
+            self.fail(net.hits)
+
+        self.play_clients(False, levels=(60, 60), exercise=replay, network=net)
+
+    def test_standing_protection_fall(self):
+        """组队战的首刀实扣达最大 HP 的四分之一，双方直接进入贴地倒地恢复。"""
+        net = DuelNetwork()
+
+        def replay(tick, first, second):
+            """检查受击方唯一的倒地通知和两端动作，排除普攻第三刀自身的浮空。"""
+            victim = str(first['others'][0]['actor'])
+            self.assertEqual(first['pvp']['mode'], 1)
+            for _ in range(4):
+                first, second = approach(tick, first, second, 39)
+                before, start = second['hp'], len(net.hits)
+                histories = [[], []]
+                for n in range(100):
+                    first = tick(0, ms=25, keys={'KeyX': n == 0})
+                    second = tick(1, ms=25)
+                    time.sleep(.022)
+                    remote = first['others'][0]
+                    for history, view, target in zip(histories, (first, second), (remote, second)):
+                        self.assertEqual(target['position'][2], 0)
+                        if not history or history[-1] != target['state']:
+                            history.append(target['state'])
+                        if target['state'] == 'Damage':
+                            self.assertEqual(view['pvp']['standing_protection'][victim], 0)
+                    if all('Damage' in h and h[-1] == 'Standing' for h in histories):
+                        break
+                hits = net.hits[start:]
+                self.assertEqual(len(hits), 1, hits)
+                seat, _, _, domain, actor, stuck = hits[0]
+                if stuck:
+                    self.assertEqual(second['hp'], before)
+                    self.assertFalse(net.falls)
+                    continue
+                applied = before - second['hp']
+                self.assertEqual(seat, 1)
+                self.assertGreaterEqual(4 * applied, second['max_hp'])
+                self.assertGreater(second['hp'], 0)
+                self.assertEqual(remote['damage_report']['applied'], applied)
+                self.assertEqual(remote['hp'], second['hp'])
+                # 05h 状态 4 的五个参数为直接恢复阶段，不含弹起速度。
+                self.assertEqual(net.falls, [(seat, struct.pack('<HHBH5B', domain, actor, 4, 5, 4, 2, 0, 0, 0))])
+                for history, view in zip(histories, (first, second)):
+                    self.assertEqual(history, ['Standing', 'Damage', 'SittingMotion', 'Standing'])
+                    self.assertEqual(view['pvp']['standing_protection'][victim], 0)
+                    self.assertEqual(view['pvp']['protection'][victim], [0, 0])
+                return
+            self.fail(net.hits)
+
+        # PVF n_lswd_dainslef.equ 允许一级穿戴，耐久 35；按实战天平结算对一级魔法师的首击。
+        self.play_clients(False, defender=3, levels=(1, 1), items=[(3, 9, 27546, 35, 0)],
+                          exercise=replay, network=net)
 
     def pull(self, delivery, skills=(31, 54), action='JobSpecific(26)', strikes=1, client_ms=None):
         """同一次普通攻击强制抓取，只改变首个成功命中回报的到达阶段。"""

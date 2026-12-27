@@ -1,0 +1,1434 @@
+{
+  "exe_sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "original_pvf_sha256": "5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230",
+  "client_pvf_sha256": "a3c310fac8d741d1dea7a06ef6a33c356efc51901b0a4bb40ed2c7767ec54697",
+  "skills": [
+    {
+      "id": 3,
+      "name": "上旋踢",
+      "path": "skill/atgunner/windmill.skl",
+      "maximum": 20,
+      "sha256": "93ce2eafb4b7761a80553fbe3cd39df5713e9794814cfe92b1267498ae79ec13"
+    },
+    {
+      "id": 4,
+      "name": "后撩踢",
+      "path": "skill/atgunner/aerialknee.skl",
+      "maximum": 10,
+      "sha256": "1a8de3f9f6530c31c216fca43668e43dd426d25839f18f099072351adebd2f7e"
+    },
+    {
+      "id": 6,
+      "name": "钉刺射",
+      "path": "skill/atgunner/punisher.skl",
+      "maximum": 20,
+      "sha256": "4a557ee7b25faf6f1ddbd145d03b5f36949c57bdd11a36f0b817052780d4dc1e"
+    },
+    {
+      "id": 7,
+      "name": "刺踢",
+      "path": "skill/atgunner/fastknee.skl",
+      "maximum": 20,
+      "sha256": "928ec277a50f1622cf8b477cd1d34b648de1171aff7a27516972a7f1d2d98c61"
+    },
+    {
+      "id": 8,
+      "name": "起身上旋踢",
+      "path": "skill/atgunner/risingwindmill.skl",
+      "maximum": 1,
+      "sha256": "79e9a53f2a7c25218225199ce8cc20444d69ce8a41d711c270bb22865d4785c1"
+    },
+    {
+      "id": 12,
+      "name": "M-137格林机枪",
+      "path": "skill/atgunner/gatling.skl",
+      "maximum": 20,
+      "sha256": "a085e8d490d1bbae11c6bb7b9a563811ae2fff0fc26272a2bb715b8f1f694180"
+    },
+    {
+      "id": 13,
+      "name": "M-3喷火器",
+      "path": "skill/atgunner/flamethrower.skl",
+      "maximum": 20,
+      "sha256": "798ef75a5cee7b2cb559c9320a2779e5252cf24f48e02b4463e992b4025f1b3a"
+    },
+    {
+      "id": 14,
+      "name": "BBQ",
+      "path": "skill/atgunner/aerialgatling.skl",
+      "maximum": 20,
+      "sha256": "e4b0dc1e289f5a6d1a05cfdfe74c7439a55a4c638c149df9a0da9adb987bbad3"
+    },
+    {
+      "id": 16,
+      "name": "强制 - 格林机枪",
+      "path": "skill/atgunner/cancelgatling.skl",
+      "maximum": 1,
+      "sha256": "491eebfd5754cdfd71aa83a6129ad92c773d5a83fb5b1e3ae67ae3e1a575a91a"
+    },
+    {
+      "id": 18,
+      "name": "强制 - 刺踢",
+      "path": "skill/atgunner/cancelfastknee.skl",
+      "maximum": 1,
+      "sha256": "a3a91b59e74542baf8ed48d4262715a1f53af734ace81d788ea376fb56460778"
+    },
+    {
+      "id": 19,
+      "name": "强制 - 钉刺射",
+      "path": "skill/atgunner/canceltreadshoot.skl",
+      "maximum": 1,
+      "sha256": "d83e06a33ce14c3093867628435b5ebfd74e93fd2f7daa6190c49577ac9cf0a6"
+    },
+    {
+      "id": 25,
+      "name": "强制 - BBQ",
+      "path": "skill/atgunner/cancelaerialgatling.skl",
+      "maximum": 1,
+      "sha256": "0c88cc5ba1ed9bf4c821ca9575df7967c013933c6174a8d7e5880451774cd6f5"
+    },
+    {
+      "id": 27,
+      "name": "RX-78追击者",
+      "path": "skill/atgunner/robotrx78.skl",
+      "maximum": 20,
+      "sha256": "4a4eb58be82612ab5978c5b8b753a01be6eff68ca47531c1fb39e4b5f9f85d66"
+    },
+    {
+      "id": 30,
+      "name": "银弹",
+      "path": "skill/atgunner/silverbullet.skl",
+      "maximum": 20,
+      "sha256": "6e6e95076d6c916cdd291bf9644db786c302804f339c65c86f545644bdf745fc"
+    },
+    {
+      "id": 33,
+      "name": "空中射击",
+      "path": "skill/atgunner/stayonjumpshoot.skl",
+      "maximum": 10,
+      "sha256": "0991c04996dfb220bddc0c0a12ff12bb7756bc59491cde006c76785af4671d32"
+    },
+    {
+      "id": 37,
+      "name": "浮空铲",
+      "path": "skill/atgunner/highanglesliding.skl",
+      "maximum": 10,
+      "sha256": "0658159709c53da7708c7a92ea42b06ea0559e318ae6e5e6be7038054bd3b875"
+    },
+    {
+      "id": 47,
+      "name": "浮空弹",
+      "path": "skill/atgunner/liftshot.skl",
+      "maximum": 20,
+      "sha256": "ac37d484a7cfda1a757e097c51597223287b1bf73a432f816fdede4527dd91c0"
+    },
+    {
+      "id": 56,
+      "name": "G-14手雷",
+      "path": "skill/atgunner/grenadenone.skl",
+      "maximum": 20,
+      "sha256": "3a981c3f834ac65bb83a93fe71e1e00324be8d9b69b57fe67aa38e33a7a7ea0f"
+    },
+    {
+      "id": 84,
+      "name": "强制 - 后撩踢",
+      "path": "skill/atgunner/cancelaerialknee.skl",
+      "maximum": 1,
+      "sha256": "f1eeb7ea5395f796623f04e95b91abf482b242f9239cdc440e25ba84160c2913"
+    },
+    {
+      "id": 85,
+      "name": "强制 - 浮空弹",
+      "path": "skill/atgunner/cancelliftshot.skl",
+      "maximum": 1,
+      "sha256": "70ee49c5c9c24f9f8ba09701ad2c517a1dbce8c654557fa1b167d5794533f929"
+    },
+    {
+      "id": 86,
+      "name": "强制 - 上旋踢",
+      "path": "skill/atgunner/cancelwindmill.skl",
+      "maximum": 1,
+      "sha256": "c98ebc8be73234cca7c2402baeab0ba39b7f4e549c2667607b98cb2d07835ec5"
+    },
+    {
+      "id": 169,
+      "name": "后跳",
+      "path": "skill/atgunner/backstep.skl",
+      "maximum": 1,
+      "sha256": "89f44fc048e52e04ce42fed9cf67e79f1d0cea03858087737535be9f0faaf6e3"
+    },
+    {
+      "id": 170,
+      "name": "强制 - 后跳",
+      "path": "skill/atgunner/cancelbackstep.skl",
+      "maximum": 1,
+      "sha256": "861b23fb62b2a4251fc58a7cdf229bbfa313fb8c48d7f876f4c72388861d1f69"
+    },
+    {
+      "id": 171,
+      "name": "强制 - 投掷",
+      "path": "skill/atgunner/cancelthrowitem.skl",
+      "maximum": 1,
+      "sha256": "5421825463b93a579babe409b4d4fcde1906dda6eb5e1356779980419d878297"
+    },
+    {
+      "id": 175,
+      "name": "跃翔",
+      "path": "skill/atgunner/jumppowerup.skl",
+      "maximum": 10,
+      "sha256": "ff26eacb107c43c69a1566ba1c7ff22d552df722b87b7f2d74421860c597663c"
+    },
+    {
+      "id": 176,
+      "name": "远古记忆",
+      "path": "skill/atgunner/magicalattackup.skl",
+      "maximum": 10,
+      "sha256": "1b54c0ac8161adc34f3fe6598ff78effef14d4ff8dcb83a529a66ab13dacc38a"
+    },
+    {
+      "id": 177,
+      "name": "投掷精通",
+      "path": "skill/atgunner/throwmastery.skl",
+      "maximum": 10,
+      "sha256": "6303ac45e00c50e3379e31f860711a3f8aedc81ea2c26618403fd20ef71d8e84"
+    },
+    {
+      "id": 178,
+      "name": "物理背击",
+      "path": "skill/atgunner/physicalbackattackcritical.skl",
+      "maximum": 10,
+      "sha256": "4d7ffc25dc694c0941e4173f847784781413d1765133ce3be630551c692d059a"
+    },
+    {
+      "id": 179,
+      "name": "物品分解",
+      "path": "skill/atgunner/disjointitem.skl",
+      "maximum": 10,
+      "sha256": "aca3f4c690506896ac366e2dd184db54f4aba895653d6ab6c75467ed23ae76ec"
+    },
+    {
+      "id": 180,
+      "name": "不屈意志",
+      "path": "skill/atgunner/superarmoroncast.skl",
+      "maximum": 10,
+      "sha256": "f9c6a4ce965c734bb2be52178c98f529f328b9a52e9407422b606678817ab178"
+    },
+    {
+      "id": 181,
+      "name": "精工",
+      "path": "skill/atgunner/compoundcraft.skl",
+      "maximum": 10,
+      "sha256": "e73db5f653884043aa3089f70efa6591e2d7896c8fce2f79021ed42c6c1f8db2"
+    },
+    {
+      "id": 182,
+      "name": "纺织",
+      "path": "skill/atgunner/compoundweaving.skl",
+      "maximum": 10,
+      "sha256": "d937298730cc40df71b74ce3767419a9889848ef8d09b73f16be14c010fff14d"
+    },
+    {
+      "id": 184,
+      "name": "炼金",
+      "path": "skill/atgunner/compoundchemistry.skl",
+      "maximum": 10,
+      "sha256": "39416630cdbb3e2d2e5e92581e4939ccc6a1666d64b85dc5346bbb120081a292"
+    },
+    {
+      "id": 185,
+      "name": "皮甲精通",
+      "path": "skill/atgunner/armormasteryleather.skl",
+      "maximum": 1,
+      "sha256": "a13dac970cf82fcf4fa81009ca38e17592df97aa01211c7c9a6682d694e6087e"
+    },
+    {
+      "id": 186,
+      "name": "物理暴击",
+      "path": "skill/atgunner/physicalcriticalhitup.skl",
+      "maximum": 10,
+      "sha256": "562e6e67405d114a404c7ee93e117526711e4141b156552c77ea200da379165d"
+    },
+    {
+      "id": 188,
+      "name": "魔法暴击",
+      "path": "skill/atgunner/magicalcriticalhitup.skl",
+      "maximum": 10,
+      "sha256": "07425ba6907465150f88e5240f3c89e480e8b1b2cb8e4df321afaa8726a5ad3e"
+    },
+    {
+      "id": 189,
+      "name": "魔法背击",
+      "path": "skill/atgunner/magicalbackattackcritical.skl",
+      "maximum": 10,
+      "sha256": "ba3a0df190cd09b7de102685905252d444c53a3163310e50e5527ef20729832e"
+    },
+    {
+      "id": 190,
+      "name": "受身蹲伏",
+      "path": "skill/atgunner/quickstanding.skl",
+      "maximum": 1,
+      "sha256": "4059652bb7028415bc96f5393ead8e875a22fa5b9db664ebbb88c6f64bb937d2"
+    },
+    {
+      "id": 200,
+      "name": "公会 : 增加角色属性",
+      "path": "skill/atgunner/statusup.skl",
+      "maximum": 8,
+      "sha256": "2d5e397b9fe4caf30456697cb1d771b42620bcc94ad613f6ba085742ca401847"
+    },
+    {
+      "id": 201,
+      "name": "公会 : 极速成长",
+      "path": "skill/atgunner/experienceup.skl",
+      "maximum": 8,
+      "sha256": "e58993e649170b96b6f74d0c4ba3622a7818af3b8de5fc87af67885894a03f6d"
+    },
+    {
+      "id": 191,
+      "name": "附魔",
+      "path": "skill/atgunner/enchant.skl",
+      "maximum": 10,
+      "sha256": "19e3922ffa5ad05a51e17c0cd83725ac277584f446272febd252e6a753c1890c"
+    },
+    {
+      "id": 192,
+      "name": "制作召唤人偶",
+      "path": "skill/atgunner/dollmaking.skl",
+      "maximum": 10,
+      "sha256": "92e4ef66b3cf4e0bd0712170700b2f33ff086643057d73a5c0038afb64578fe7"
+    },
+    {
+      "id": 193,
+      "name": "炼金术",
+      "path": "skill/atgunner/alchemy.skl",
+      "maximum": 10,
+      "sha256": "10feae957e989952eee17c5d2946024b974c7ba68f85dca840cf1bdca25b70e7"
+    },
+    {
+      "id": 194,
+      "name": "开启分解商店",
+      "path": "skill/atgunner/opendisjointshop.skl",
+      "maximum": 10,
+      "sha256": "40bbe39a66698658edb485a56b590eef031b536ef4300a309dab5b87cb2090b6"
+    }
+  ],
+  "samples": [
+    {
+      "job": 2,
+      "resources": {
+        "silver": "GN_SILVERSHOT",
+        "jump": "GN_AIRSHOT",
+        "slide": "GN_BINGO",
+        "layer": "Effect/Animation/StayOnJumpShoot.ani",
+        "slide_offset": [
+          0,
+          0
+        ]
+      },
+      "weapons": [
+        [
+          {
+            "flash": [
+              86,
+              0,
+              117
+            ],
+            "bullet": [
+              47,
+              0,
+              119
+            ],
+            "offsets": [
+              [
+                -86,
+                0,
+                117
+              ],
+              [
+                86,
+                0,
+                117
+              ],
+              [
+                -124,
+                0,
+                110
+              ],
+              [
+                124,
+                0,
+                110
+              ]
+            ]
+          },
+          {
+            "flash": [
+              80,
+              0,
+              76
+            ],
+            "bullet": [
+              44,
+              0,
+              90
+            ],
+            "offsets": [
+              [
+                -80,
+                0,
+                76
+              ],
+              [
+                80,
+                0,
+                76
+              ],
+              [
+                -114,
+                0,
+                71
+              ],
+              [
+                114,
+                0,
+                71
+              ]
+            ]
+          },
+          {
+            "flash": [
+              53,
+              0,
+              64
+            ],
+            "bullet": [
+              30,
+              0,
+              83
+            ],
+            "offsets": [
+              [
+                -53,
+                0,
+                64
+              ],
+              [
+                53,
+                0,
+                64
+              ],
+              [
+                -60,
+                0,
+                71
+              ],
+              [
+                60,
+                0,
+                71
+              ]
+            ]
+          }
+        ],
+        [
+          {
+            "flash": [
+              87,
+              0,
+              121
+            ],
+            "bullet": [
+              47,
+              0,
+              119
+            ],
+            "offsets": [
+              [
+                -87,
+                0,
+                121
+              ],
+              [
+                87,
+                0,
+                121
+              ],
+              [
+                -125,
+                0,
+                114
+              ],
+              [
+                125,
+                0,
+                114
+              ]
+            ]
+          },
+          {
+            "flash": [
+              80,
+              0,
+              79
+            ],
+            "bullet": [
+              44,
+              0,
+              90
+            ],
+            "offsets": [
+              [
+                -80,
+                0,
+                79
+              ],
+              [
+                80,
+                0,
+                79
+              ],
+              [
+                -114,
+                0,
+                74
+              ],
+              [
+                114,
+                0,
+                74
+              ]
+            ]
+          },
+          {
+            "flash": [
+              51,
+              0,
+              64
+            ],
+            "bullet": [
+              30,
+              0,
+              83
+            ],
+            "offsets": [
+              [
+                -51,
+                0,
+                64
+              ],
+              [
+                51,
+                0,
+                64
+              ],
+              [
+                -58,
+                0,
+                71
+              ],
+              [
+                58,
+                0,
+                71
+              ]
+            ]
+          }
+        ],
+        [
+          {
+            "flash": [
+              108,
+              0,
+              122
+            ],
+            "bullet": [
+              47,
+              0,
+              119
+            ],
+            "offsets": [
+              [
+                -108,
+                0,
+                122
+              ],
+              [
+                108,
+                0,
+                122
+              ],
+              [
+                -146,
+                0,
+                115
+              ],
+              [
+                146,
+                0,
+                115
+              ]
+            ]
+          },
+          {
+            "flash": [
+              97,
+              0,
+              66
+            ],
+            "bullet": [
+              44,
+              0,
+              90
+            ],
+            "offsets": [
+              [
+                -97,
+                0,
+                66
+              ],
+              [
+                97,
+                0,
+                66
+              ],
+              [
+                -131,
+                0,
+                61
+              ],
+              [
+                131,
+                0,
+                61
+              ]
+            ]
+          },
+          {
+            "flash": [
+              66,
+              0,
+              50
+            ],
+            "bullet": [
+              30,
+              0,
+              83
+            ],
+            "offsets": [
+              [
+                -66,
+                0,
+                50
+              ],
+              [
+                66,
+                0,
+                50
+              ],
+              [
+                -73,
+                0,
+                57
+              ],
+              [
+                73,
+                0,
+                57
+              ]
+            ]
+          }
+        ],
+        [
+          {
+            "flash": [
+              100,
+              0,
+              109
+            ],
+            "bullet": [
+              47,
+              0,
+              119
+            ],
+            "offsets": [
+              [
+                -100,
+                0,
+                109
+              ],
+              [
+                100,
+                0,
+                109
+              ],
+              [
+                -138,
+                0,
+                102
+              ],
+              [
+                138,
+                0,
+                102
+              ]
+            ]
+          },
+          {
+            "flash": [
+              92,
+              0,
+              70
+            ],
+            "bullet": [
+              44,
+              0,
+              90
+            ],
+            "offsets": [
+              [
+                -92,
+                0,
+                70
+              ],
+              [
+                92,
+                0,
+                70
+              ],
+              [
+                -126,
+                0,
+                65
+              ],
+              [
+                126,
+                0,
+                65
+              ]
+            ]
+          },
+          {
+            "flash": [
+              66,
+              0,
+              52
+            ],
+            "bullet": [
+              30,
+              0,
+              83
+            ],
+            "offsets": [
+              [
+                -66,
+                0,
+                52
+              ],
+              [
+                66,
+                0,
+                52
+              ],
+              [
+                -73,
+                0,
+                59
+              ],
+              [
+                73,
+                0,
+                59
+              ]
+            ]
+          }
+        ],
+        [
+          {
+            "flash": [
+              75,
+              0,
+              114
+            ],
+            "bullet": [
+              47,
+              0,
+              119
+            ],
+            "offsets": [
+              [
+                -75,
+                0,
+                114
+              ],
+              [
+                75,
+                0,
+                114
+              ],
+              [
+                -113,
+                0,
+                107
+              ],
+              [
+                113,
+                0,
+                107
+              ]
+            ]
+          },
+          {
+            "flash": [
+              80,
+              0,
+              76
+            ],
+            "bullet": [
+              44,
+              0,
+              90
+            ],
+            "offsets": [
+              [
+                -80,
+                0,
+                76
+              ],
+              [
+                80,
+                0,
+                76
+              ],
+              [
+                -114,
+                0,
+                71
+              ],
+              [
+                114,
+                0,
+                71
+              ]
+            ]
+          },
+          {
+            "flash": [
+              53,
+              0,
+              60
+            ],
+            "bullet": [
+              30,
+              0,
+              83
+            ],
+            "offsets": [
+              [
+                -53,
+                0,
+                60
+              ],
+              [
+                53,
+                0,
+                60
+              ],
+              [
+                -60,
+                0,
+                67
+              ],
+              [
+                60,
+                0,
+                67
+              ]
+            ]
+          }
+        ]
+      ]
+    },
+    {
+      "job": 5,
+      "resources": {
+        "silver": "FG_SSHOT",
+        "jump": "FG_SKYSHOT",
+        "slide": "FG_HIGH_SLIDING",
+        "layer": "Effect/Animation/StayOnJumpShootAT.ani",
+        "slide_offset": [
+          -7,
+          -5
+        ]
+      },
+      "weapons": [
+        [
+          {
+            "flash": [
+              84,
+              0,
+              102
+            ],
+            "bullet": [
+              45,
+              0,
+              104
+            ],
+            "offsets": [
+              [
+                -84,
+                0,
+                102
+              ],
+              [
+                84,
+                0,
+                102
+              ],
+              [
+                -130,
+                0,
+                96
+              ],
+              [
+                130,
+                0,
+                96
+              ]
+            ]
+          },
+          {
+            "flash": [
+              75,
+              0,
+              72
+            ],
+            "bullet": [
+              41,
+              0,
+              79
+            ],
+            "offsets": [
+              [
+                -75,
+                0,
+                72
+              ],
+              [
+                75,
+                0,
+                72
+              ],
+              [
+                -121,
+                0,
+                67
+              ],
+              [
+                121,
+                0,
+                67
+              ]
+            ]
+          },
+          {
+            "flash": [
+              59,
+              0,
+              56
+            ],
+            "bullet": [
+              38,
+              0,
+              67
+            ],
+            "offsets": [
+              [
+                -59,
+                0,
+                56
+              ],
+              [
+                59,
+                0,
+                56
+              ],
+              [
+                -59,
+                0,
+                56
+              ],
+              [
+                59,
+                0,
+                56
+              ]
+            ]
+          }
+        ],
+        [
+          {
+            "flash": [
+              85,
+              0,
+              106
+            ],
+            "bullet": [
+              45,
+              0,
+              104
+            ],
+            "offsets": [
+              [
+                -85,
+                0,
+                106
+              ],
+              [
+                85,
+                0,
+                106
+              ],
+              [
+                -131,
+                0,
+                100
+              ],
+              [
+                131,
+                0,
+                100
+              ]
+            ]
+          },
+          {
+            "flash": [
+              77,
+              0,
+              68
+            ],
+            "bullet": [
+              41,
+              0,
+              79
+            ],
+            "offsets": [
+              [
+                -77,
+                0,
+                68
+              ],
+              [
+                77,
+                0,
+                68
+              ],
+              [
+                -123,
+                0,
+                63
+              ],
+              [
+                123,
+                0,
+                63
+              ]
+            ]
+          },
+          {
+            "flash": [
+              60,
+              0,
+              55
+            ],
+            "bullet": [
+              38,
+              0,
+              67
+            ],
+            "offsets": [
+              [
+                -60,
+                0,
+                55
+              ],
+              [
+                60,
+                0,
+                55
+              ],
+              [
+                -60,
+                0,
+                55
+              ],
+              [
+                60,
+                0,
+                55
+              ]
+            ]
+          }
+        ],
+        [
+          {
+            "flash": [
+              106,
+              0,
+              107
+            ],
+            "bullet": [
+              45,
+              0,
+              104
+            ],
+            "offsets": [
+              [
+                -106,
+                0,
+                107
+              ],
+              [
+                106,
+                0,
+                107
+              ],
+              [
+                -152,
+                0,
+                101
+              ],
+              [
+                152,
+                0,
+                101
+              ]
+            ]
+          },
+          {
+            "flash": [
+              94,
+              0,
+              55
+            ],
+            "bullet": [
+              41,
+              0,
+              79
+            ],
+            "offsets": [
+              [
+                -94,
+                0,
+                55
+              ],
+              [
+                94,
+                0,
+                55
+              ],
+              [
+                -140,
+                0,
+                50
+              ],
+              [
+                140,
+                0,
+                50
+              ]
+            ]
+          },
+          {
+            "flash": [
+              78,
+              0,
+              41
+            ],
+            "bullet": [
+              38,
+              0,
+              67
+            ],
+            "offsets": [
+              [
+                -78,
+                0,
+                41
+              ],
+              [
+                78,
+                0,
+                41
+              ],
+              [
+                -78,
+                0,
+                41
+              ],
+              [
+                78,
+                0,
+                41
+              ]
+            ]
+          }
+        ],
+        [
+          {
+            "flash": [
+              98,
+              0,
+              94
+            ],
+            "bullet": [
+              45,
+              0,
+              104
+            ],
+            "offsets": [
+              [
+                -98,
+                0,
+                94
+              ],
+              [
+                98,
+                0,
+                94
+              ],
+              [
+                -144,
+                0,
+                88
+              ],
+              [
+                144,
+                0,
+                88
+              ]
+            ]
+          },
+          {
+            "flash": [
+              89,
+              0,
+              59
+            ],
+            "bullet": [
+              41,
+              0,
+              79
+            ],
+            "offsets": [
+              [
+                -89,
+                0,
+                59
+              ],
+              [
+                89,
+                0,
+                59
+              ],
+              [
+                -135,
+                0,
+                54
+              ],
+              [
+                135,
+                0,
+                54
+              ]
+            ]
+          },
+          {
+            "flash": [
+              65,
+              0,
+              36
+            ],
+            "bullet": [
+              38,
+              0,
+              67
+            ],
+            "offsets": [
+              [
+                -65,
+                0,
+                36
+              ],
+              [
+                65,
+                0,
+                36
+              ],
+              [
+                -65,
+                0,
+                36
+              ],
+              [
+                65,
+                0,
+                36
+              ]
+            ]
+          }
+        ],
+        [
+          {
+            "flash": [
+              73,
+              0,
+              99
+            ],
+            "bullet": [
+              45,
+              0,
+              104
+            ],
+            "offsets": [
+              [
+                -73,
+                0,
+                99
+              ],
+              [
+                73,
+                0,
+                99
+              ],
+              [
+                -119,
+                0,
+                93
+              ],
+              [
+                119,
+                0,
+                93
+              ]
+            ]
+          },
+          {
+            "flash": [
+              77,
+              0,
+              65
+            ],
+            "bullet": [
+              41,
+              0,
+              79
+            ],
+            "offsets": [
+              [
+                -77,
+                0,
+                65
+              ],
+              [
+                77,
+                0,
+                65
+              ],
+              [
+                -123,
+                0,
+                60
+              ],
+              [
+                123,
+                0,
+                60
+              ]
+            ]
+          },
+          {
+            "flash": [
+              62,
+              0,
+              49
+            ],
+            "bullet": [
+              38,
+              0,
+              67
+            ],
+            "offsets": [
+              [
+                -62,
+                0,
+                49
+              ],
+              [
+                62,
+                0,
+                49
+              ],
+              [
+                -62,
+                0,
+                49
+              ],
+              [
+                62,
+                0,
+                49
+              ]
+            ]
+          }
+        ]
+      ]
+    }
+  ],
+  "ranges": {
+    "select": {
+      "start": "6FD950",
+      "end": "6FDAD0",
+      "sha256": "38c839f0b514a531ca18d04df103fe50b59dc4162c09b0a4df1cc0ce66aa5032"
+    },
+    "adjust": {
+      "start": "6FE330",
+      "end": "6FE6F0",
+      "sha256": "227c3a30b46af66609d5577c56faa19c75b2fcb127af0ae70816175606e967fb"
+    },
+    "shoot": {
+      "start": "71AF05",
+      "end": "71AF43",
+      "sha256": "a9d541f7102a27ac185a2191fffc7e75e00ee752aef760157d067f5891388f19"
+    },
+    "bullet": {
+      "start": "71BBEF",
+      "end": "71BC1E",
+      "sha256": "8ca51d74353d236c9c1ee45facd3b669640446494e47deaab760c74deee23d0f"
+    },
+    "jump": {
+      "start": "71C154",
+      "end": "71C180",
+      "sha256": "1ad2ff5bfe8ef835a7955ba6854d12adf1fb387b86e52a54c34d167ae8c73173"
+    },
+    "layer": {
+      "start": "7175C0",
+      "end": "7175D4",
+      "sha256": "6d2fea23faccc9ba041c0e1b7d509dc5b72675fcef2660fbd7ad2526abcf505d"
+    },
+    "slide": {
+      "start": "71C889",
+      "end": "71C8A1",
+      "sha256": "b1e91bacfb0ab554b313fdbfaa04c4cffdfa032c93509c55d4b09cd89a637ca8"
+    },
+    "silver": {
+      "start": "719C2B",
+      "end": "719C3F",
+      "sha256": "7c1bc21113a739fa555696eb0063dc844730e78f542490c178eb8a53abd0fcfd"
+    },
+    "sound": {
+      "start": "719FF2",
+      "end": "71A036",
+      "sha256": "ee0707aebaa2d6ce57bffc19d2a62d544433f2da02c7c2cfa5ebd7d9e1bc37ee"
+    }
+  }
+}

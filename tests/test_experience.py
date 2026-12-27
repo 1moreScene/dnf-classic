@@ -17,6 +17,7 @@ from reference_attribute_growth_exe import OriginalAttributeGrowth
 from reference_pvf import Archive
 from test_chatting import ENTER, lines
 from test_characters import ROOT
+from viewport import UI_WIDTH
 
 # 与建角用例 test_initial_win_points 一致，使用经验书和升级都应保留初始胜点。
 INITIAL_WIN_POINTS = 10_000
@@ -313,7 +314,7 @@ class Experience(unittest.TestCase):
             self.assertEqual(points[name+'_edge']['ui']['help'], hint)
             left, top, width, height = hint['rect']
             self.assertEqual((left if name == 'hp' else left + width, top + height),
-                             (0 if name == 'hp' else 640, 402))
+                             (0 if name == 'hp' else UI_WIDTH, 402))
         self.assertEqual(points['sp']['ui']['help']['text'], 'SP : 93\n(升级时获得)')
         for name in ('off', 'outside', 'away'):
             self.assertNotIn('help', points[name]['ui'])

@@ -1,0 +1,402 @@
+{
+  "exe_sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "pvf_sha256": "a3c310fac8d741d1dea7a06ef6a33c356efc51901b0a4bb40ed2c7767ec54697",
+  "casts": [
+    {
+      "skill": 39,
+      "level": 1,
+      "duration": 30000,
+      "stock": null,
+      "changes": [
+        [
+          15,
+          0,
+          1082130432
+        ],
+        [
+          33,
+          0,
+          3212836864
+        ]
+      ],
+      "icon": 10,
+      "category": 7
+    },
+    {
+      "skill": 39,
+      "level": 10,
+      "duration": 30000,
+      "stock": null,
+      "changes": [
+        [
+          15,
+          0,
+          1109393408
+        ],
+        [
+          33,
+          0,
+          3240099840
+        ]
+      ],
+      "icon": 10,
+      "category": 7
+    },
+    {
+      "skill": 39,
+      "level": 20,
+      "duration": 30000,
+      "stock": null,
+      "changes": [
+        [
+          15,
+          0,
+          1117782016
+        ],
+        [
+          33,
+          0,
+          3248488448
+        ]
+      ],
+      "icon": 10,
+      "category": 7
+    },
+    {
+      "skill": 91,
+      "level": 1,
+      "duration": 10000,
+      "stock": 1,
+      "changes": [],
+      "icon": 49,
+      "category": 0
+    },
+    {
+      "skill": 91,
+      "level": 5,
+      "duration": 30000,
+      "stock": 5,
+      "changes": [],
+      "icon": 49,
+      "category": 0
+    },
+    {
+      "skill": 91,
+      "level": 10,
+      "duration": 55000,
+      "stock": 10,
+      "changes": [],
+      "icon": 49,
+      "category": 0
+    }
+  ],
+  "targets": [
+    [
+      1,
+      0
+    ],
+    [
+      4,
+      0
+    ],
+    [
+      5,
+      0
+    ],
+    [
+      6,
+      0
+    ],
+    [
+      17,
+      1
+    ],
+    [
+      19,
+      0
+    ],
+    [
+      46,
+      0
+    ],
+    [
+      58,
+      2
+    ],
+    [
+      68,
+      0
+    ],
+    [
+      80,
+      0
+    ],
+    [
+      83,
+      0
+    ]
+  ],
+  "sources": [
+    47,
+    21,
+    30,
+    28,
+    29,
+    48,
+    34,
+    42,
+    51,
+    54,
+    55
+  ],
+  "gates": [
+    {
+      "state": 0,
+      "z": 0,
+      "initial_ground": true,
+      "last": -1,
+      "count": 1,
+      "enabled": []
+    },
+    {
+      "state": 21,
+      "z": 0,
+      "initial_ground": true,
+      "last": 6,
+      "count": 1,
+      "enabled": [
+        1,
+        4,
+        5,
+        19,
+        46,
+        58,
+        68,
+        80,
+        83
+      ]
+    },
+    {
+      "state": 21,
+      "z": 0,
+      "initial_ground": true,
+      "last": 6,
+      "count": 0,
+      "enabled": []
+    },
+    {
+      "state": 28,
+      "z": 80,
+      "initial_ground": false,
+      "last": 17,
+      "count": 1,
+      "enabled": [
+        58
+      ]
+    },
+    {
+      "state": 34,
+      "z": 80,
+      "initial_ground": true,
+      "last": 58,
+      "count": 1,
+      "enabled": [
+        1,
+        4,
+        5,
+        6,
+        19,
+        46,
+        68,
+        80,
+        83
+      ]
+    },
+    {
+      "state": 34,
+      "z": 0,
+      "initial_ground": false,
+      "last": 58,
+      "count": 1,
+      "enabled": [
+        17
+      ]
+    },
+    {
+      "state": 54,
+      "z": 80,
+      "initial_ground": true,
+      "last": 83,
+      "count": 1,
+      "enabled": [
+        1,
+        4,
+        5,
+        6,
+        19,
+        46,
+        58,
+        68,
+        80
+      ]
+    },
+    {
+      "state": 54,
+      "z": 0,
+      "initial_ground": false,
+      "last": 83,
+      "count": 1,
+      "enabled": [
+        17,
+        58
+      ]
+    }
+  ],
+  "uses": [
+    {
+      "state": 0,
+      "skill": 6,
+      "count": 1,
+      "elapsed": 300,
+      "learned": 0,
+      "cooldowns": 0,
+      "left": 1,
+      "last": 6,
+      "end": 10000
+    },
+    {
+      "state": 21,
+      "skill": 46,
+      "count": 2,
+      "elapsed": 500,
+      "learned": 0,
+      "cooldowns": 0,
+      "left": 1,
+      "last": 46,
+      "end": 10000
+    },
+    {
+      "state": 21,
+      "skill": 46,
+      "count": 1,
+      "elapsed": 500,
+      "learned": 0,
+      "cooldowns": 1,
+      "left": 0,
+      "last": 46,
+      "end": 1700
+    },
+    {
+      "state": 21,
+      "skill": 46,
+      "count": 1,
+      "elapsed": 9700,
+      "learned": 0,
+      "cooldowns": 1,
+      "left": 0,
+      "last": 46,
+      "end": 10000
+    },
+    {
+      "state": 55,
+      "skill": 46,
+      "count": 1,
+      "elapsed": 600,
+      "learned": 1,
+      "cooldowns": 0,
+      "left": 1,
+      "last": 46,
+      "end": 10000
+    },
+    {
+      "state": 55,
+      "skill": 46,
+      "count": 1,
+      "elapsed": 600,
+      "learned": 0,
+      "cooldowns": 1,
+      "left": 0,
+      "last": 46,
+      "end": 1800
+    },
+    {
+      "state": 21,
+      "skill": 91,
+      "count": 1,
+      "elapsed": 600,
+      "learned": 0,
+      "cooldowns": 0,
+      "left": 1,
+      "last": 4294967295,
+      "end": 10000
+    }
+  ],
+  "power": [
+    [
+      0,
+      11,
+      400,
+      0
+    ],
+    [
+      100,
+      11,
+      625,
+      22
+    ],
+    [
+      200,
+      11,
+      305,
+      9
+    ],
+    [
+      300,
+      11,
+      986,
+      50
+    ],
+    [
+      400,
+      0,
+      986,
+      50
+    ],
+    [
+      3399,
+      0,
+      986,
+      50
+    ],
+    [
+      3400,
+      0,
+      986,
+      0
+    ],
+    [
+      3500,
+      11,
+      910,
+      0
+    ],
+    [
+      3600,
+      11,
+      676,
+      23
+    ],
+    [
+      3700,
+      0,
+      676,
+      23
+    ],
+    [
+      3800,
+      11,
+      676,
+      0
+    ]
+  ]
+}

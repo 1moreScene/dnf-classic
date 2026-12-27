@@ -129,7 +129,7 @@ cargo test --locked -p dnf-client --lib audio::tests::silent_device -- --ignored
 ```
 
 - `tests/reference_dungeon_exe.py` 在 Unicorn 私有映像执行 `0xB262B2…0xB2637D` 的点击分派、记录读取和声音条件，替代操作系统输入、选项变更、发送和播放。对 `0xB22920` 提供对象、绘制及计时桩，逐毫秒核对原生插值、阶段和完成标志。
-- `tests/test_dungeon_session.py` 使用真实客户端和临时本地服务端，分别回放按钮、气泡及物理空格，检查等待、确认、输入冻结、返回、超时和声音次序。移出鼠标后检查黑场以及 `artifacts/dungeon/cutscene.png` 的全部 640 × 480 像素。参照值由 Python 直接从 Citris-60 源包解压原帧。另按原包目录逐条检查 IMG、WAV 和脚本摘要。
+- `tests/test_dungeon_session.py` 使用真实客户端和临时本地服务端，分别回放按钮、气泡及物理空格，检查等待、确认、输入冻结、返回、超时和声音次序。移出鼠标后检查黑场以及 `artifacts/dungeon/cutscene.png` 的全部 854 × 480 像素。Python 独立解压 Citris-60 源包原帧和 `wide-cutscene.npk` 扩绘层，按宽屏画框合成参照图。另按原包目录逐条检查 IMG、WAV 和脚本摘要。
 - 离线混音检查四个标签实际输出的采样。静音设备测试逐个检查信号是否到达本机输出回调，随后清零采样。未通过扬声器试听，未运行原客户端进行逐帧对照，也未验证组队、特殊模式、断线重连和其他地下城的动态行为。
 
 | 查询地址 | 范围 | Evidence ID |

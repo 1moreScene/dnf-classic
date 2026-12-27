@@ -7,6 +7,7 @@ import subprocess
 import sys
 import time
 import tempfile
+from viewport import INSET, SIZE
 
 
 class Startup(c.Structure):
@@ -65,10 +66,10 @@ def verify(desktop, process, expected):
 
     @callback
     def owned_window(hwnd, _):
-        """只接受本次独立桌面内新建的客户端及其 640×480 游戏窗口。"""
+        """只接受本次独立桌面内新建的客户端及其宽屏游戏窗口。"""
         pid, rect = w.DWORD(), w.RECT()
         user.GetWindowThreadProcessId(hwnd, c.byref(pid))
-        if pid.value == process.pid and user.GetClientRect(hwnd, c.byref(rect)) and (rect.right, rect.bottom) == (640, 480):
+        if pid.value == process.pid and user.GetClientRect(hwnd, c.byref(rect)) and (rect.right, rect.bottom) == SIZE:
             found.append(hwnd)
             return False
         return True
@@ -92,7 +93,7 @@ def verify(desktop, process, expected):
         """避开右侧性能叠字，从标题区域和其下方取样。"""
         dc = user.GetWindowDC(hwnd)
         try:
-            return tuple(gdi.GetPixel(dc, x, y) for x in (20, 120, 320, 420) for y in range(34))
+            return tuple(gdi.GetPixel(dc, INSET + x, y) for x in (20, 120, 320, 420) for y in range(34))
         finally:
             user.ReleaseDC(hwnd, dc)
 

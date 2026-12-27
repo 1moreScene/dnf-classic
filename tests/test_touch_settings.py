@@ -6,7 +6,7 @@ import unittest
 
 import test_mobile_touch as mobile
 
-RIGHT = 640 + mobile.INSET
+RIGHT = mobile.RIGHT
 GEAR = (RIGHT - 224,34)
 STICK = mobile.STICK
 RING = (RIGHT - 214,308)
@@ -138,10 +138,35 @@ class TouchSettings(unittest.TestCase):
         self.assertEqual(json.loads(profile[0].split('=',1)[1]),settings)
 
         # 用旧版触控设置重新登录，已有的拖动、振动和编排必须原样生效。
-        legacy = {k: v for k, v in settings.items() if k != 'detached'}
+        legacy = {k: v for k, v in settings.items() if k not in ('detached', 'buff', 'buff_hidden')}
         config.write_text(entries.replace(profile[0], 'LOCAL TOUCH V1=' + json.dumps(legacy)), 'utf-16')
         old = mobile.play(self.root, mobile.ENTER + [mobile.save('legacy')], self.address)
         self.assertEqual(old['legacy']['touch_pad']['settings'], settings)
+
+    def test_buff_layout(self):
+        """仅调整第二技能键，重登后验证独立位置、大小、透明度和可恢复的隐藏状态。"""
+        self.create()
+        tab, toggle = (447, 27), (582, 103)
+        moved = (mobile.BUFF[0] + 12, mobile.BUFF[1] - 2)
+        steps = mobile.ENTER + [
+            *tap(GEAR), mobile.save('initial'), *drag(mobile.BUFF, moved),
+            *tap((165, 65)), *tap((455, 65)), mobile.save('buff-layout', self.root),
+            *tap(toggle), mobile.save('hidden'), *tap(SAVE), mobile.save('saved'),
+        ]
+        states = mobile.play(self.root, steps, self.address)
+        pads = {k: v['touch_pad'] for k, v in states.items()}
+        edited = pads['buff-layout']
+        self.assertEqual(edited['buff'], list(moved))
+        self.assertEqual(edited['settings']['buff'], [12, -2, 96, 60])
+        self.assertEqual(edited['skill'], pads['initial']['skill'])
+        self.assertIsNone(pads['hidden']['buff'])
+        self.assertTrue(pads['saved']['settings']['buff_hidden'])
+        restored = mobile.play(self.root, mobile.ENTER + [
+            *tap(GEAR), mobile.save('reopened'), *tap(tab), *tap(toggle), mobile.save('shown'),
+            *tap(SAVE), mobile.save('committed')], self.address)
+        self.assertIsNone(restored['reopened']['touch_pad']['buff'])
+        self.assertEqual(restored['shown']['touch_pad']['buff'], list(moved))
+        self.assertEqual(restored['committed']['touch_pad']['settings'], edited['settings'])
 
     def test_detached_layout(self):
         """从技能环拖出、移动和调整独立键，取消、重叠或放弃编辑均不得提交意外位置。"""

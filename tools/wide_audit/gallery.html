@@ -5,7 +5,7 @@
 *{box-sizing:border-box}body{margin:auto;max-width:1540px;background:#11181f;color:#dae5ee;font:15px/1.6 system-ui,"Microsoft YaHei",sans-serif;padding:0 3% 50px}h1{font-size:27px}a{color:#80dac6;margin-right:14px}p{color:#b2c4d0}nav{position:sticky;top:0;background:#11181ff5;padding:12px 0;z-index:1;display:flex;flex-wrap:wrap;align-items:center;gap:9px}select,input,button{background:#1f2c38;border:1px solid #395269;padding:9px;border-radius:6px;color:#e3f3fc;font:inherit}button{cursor:pointer}b{color:#f1bd71}section{margin:12px 0 24px;padding:14px 19px;background:#19232e;border-radius:9px}h3{margin:0;overflow-wrap:anywhere}small{color:#aec0d0;display:block}figure{margin:0;flex:1;min-width:min(290px,100%)}figcaption{font-size:13px;color:#c2cfdb}img{display:block;width:100%;height:auto;margin:7px 0}.grid{display:flex;flex-wrap:wrap;gap:14px}#count{margin-left:auto}em{color:#ff68a9;font-style:normal}
 </style>
 <h1>地图宽屏审计</h1>
-<p>固定高度 480。默认显示常规与任务副本中需要人工复核的窄图。<em>粉色点阵</em>标出底色渗透区域，640 图显示基准，宽图只标新增部分。各图独立取新增最多的一帧，细小缺口以像素统计为准。试铺仅为离屏实验。</p>
+<p>固定高度 480。默认显示常规与任务副本中需要人工复核的窄图。<em>粉色点阵</em>标出底色渗透区域，按宽屏视野只标新增部分。各图独立取新增最多的一帧，细小缺口以像素统计为准。试铺仅为离屏实验。</p>
 <a href="manual-20-9.csv">20∶9 人工清单</a><a href="manual-16-9.csv">16∶9 人工清单</a><a href="tiles-1067.csv">20∶9 图块分组</a><a href="tiles-854.csv">16∶9 图块分组</a><a href="all.csv">全量明细与素材</a>
 <nav><select id="w" aria-label="比例"><option value="1067">20∶9 · 1067</option><option value="854">16∶9 · 854</option></select>
 <select id="g" aria-label="地图范围"><option>常规和任务</option><option>全部地图</option><option>常规</option><option>任务增量</option><option>其他入口起点</option><option>其余登记</option><option>未登记</option></select>
@@ -35,7 +35,7 @@ function show(n){
  add(card,'h3',(id||'—')+'　'+path);add(card,'small',group+(dgn?'　副本 '+dgn:'')+(size?'　图块宽 '+size+'　缺宽 '+Math.max(0,width-size):''));
  add(card,'b',status+'　'+(error||('新增 '+a[5]+' px　最长连续 '+a[6]+' px　相机 ('+a[1]+', '+a[2]+')　'+a[3]+' ms'+(b?'　试铺后 '+b[5]+' px':'')+(c?'　含物件 '+c[5]+' px':'　物件对照不可用'))));
  const grid=add(card,'div');grid.className='grid';
- for(const [key,label] of [[640,'640 基准'],[width,'原图宽屏'],[-width,'重复边列试铺'],[10000+width,'宽屏含地图物件']]){
+ for(const [key,label] of [[width,'原图宽屏'],[-width,'重复边列试铺'],[10000+width,'宽屏含地图物件']]){
  if(!files.includes(key))continue;
  const fig=add(grid,'figure');add(fig,'figcaption',label);const img=add(fig,'img');img.loading='lazy';img.alt=label;
  img.src=(key>10000?'scene/':'img/')+uid+'.'+(key>10000?key-10000:key)+'.png';

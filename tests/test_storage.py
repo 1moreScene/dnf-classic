@@ -6,8 +6,14 @@ import unittest
 import test_equipment as equipment
 from test_equipment import right_click
 from test_skill_quickslot import ENTER, drag, pointer
+from test_town import ROOM_CAMERA_X
 import test_town_presence
 from reference_dungeon_exe import DungeonMachine, loading_data
+from viewport import INSET
+
+
+# Gate.map 的金库位于世界横坐标 293。出生时宽屏投影停在地图最左端。
+STORAGE_X = 293 - ROOM_CAMERA_X
 
 
 def snapshot(name):
@@ -22,7 +28,7 @@ def confirm():
 
 def open_storage():
     """点击 MAP 的 NPC 22 贴图，经过实际场景命中与鼠标释放分派。"""
-    return ENTER + [pointer(189, 281), dict(type='mouse', down=True),
+    return ENTER + [pointer(STORAGE_X, 281), dict(type='mouse', down=True),
                     dict(type='mouse', down=False), snapshot('open')]
 
 
@@ -48,11 +54,12 @@ class StorageSession(unittest.TestCase):
         def outline(name):
             """只数箱体范围内的城镇轮廓色。"""
             rows = png(self.root/(name+'.png'))[2]
-            return sum(row[140*3:240*3].count(bytes((155,255,0))) for row in rows[248:320])
+            x = STORAGE_X + INSET
+            return sum(row[(x-49)*3:(x+51)*3].count(bytes((155,255,0))) for row in rows[248:320])
 
-        events = ENTER + [dict(type='tick', milliseconds=500), pointer(189,281), shot('hover'),
+        events = ENTER + [dict(type='tick', milliseconds=500), pointer(STORAGE_X,281), shot('hover'),
                           dict(type='pointer_leave'), shot('gone')] + open_storage()[len(ENTER):]
-        events += [pointer(189,281), shot('covered'), dict(type='key',key='I'), pointer(189,281)]
+        events += [pointer(STORAGE_X,281), shot('covered'), dict(type='key',key='I'), pointer(STORAGE_X,281)]
         points = self.ui(events, 'npc-hover')[0]['checkpoints']
         self.assertIn(points['hover']['ui']['cursor']['frame'], range(120,124))
         self.assertNotIn(points['covered']['ui']['cursor']['frame'], range(120,124))
@@ -276,7 +283,7 @@ class StorageSession(unittest.TestCase):
             db.execute('INSERT INTO character_item_locks SELECT character_id,0,9,0 FROM characters')
         events = open_storage() + drag((348,220),(130,302)) + [snapshot('put')]
         events += [dict(type='click', control='storage:sort'),dict(type='wait_server'),snapshot('sort')]
-        events += right_click(70,302)+[snapshot('back'),dict(type='key',key='I'),pointer(188,281),snapshot('npc')]
+        events += right_click(70,302)+[snapshot('back'),dict(type='key',key='I'),pointer(STORAGE_X-1,281),snapshot('npc')]
         points = self.ui(events, 'room')[0]['checkpoints']
         self.assertFalse(points['open']['game_ui']['data']['inventory']['spaces']['2'])
         for label, position in [('put',(2,2)),('sort',(2,0)),('back',(0,9))]:

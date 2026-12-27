@@ -1,4 +1,5 @@
 """真实临时频道验证 83、217 和 218，直接核对原字段顺序和 SQLite 装备实例。"""
+from viewport import INSET
 from contextlib import closing
 import sqlite3
 import struct
@@ -443,7 +444,7 @@ class UpgradeSession(unittest.TestCase):
         self.assertNotIn('upgrade:pair-light', points['done']['control_names'])
         frames = [png(self.root/f'{ms}.png')[2] for ms in (250, 750)]
         for x in (214, 234):
-            self.assertNotEqual(*[b''.join(row[x*3:(x+18)*3] for row in rows[283:301]) for rows in frames])
+            self.assertNotEqual(*[b''.join(row[(INSET+x)*3:(INSET+x+18)*3] for row in rows[283:301]) for rows in frames])
 
     def norton(self):
         """从赫顿玛尔入口走到市政厅街道，点击 MAP 上的诺顿及他的分解菜单。"""
@@ -499,7 +500,7 @@ class UpgradeSession(unittest.TestCase):
         for key in ('running', 'boundary'):
             self.assertIn('disjoint:work', points[key]['control_names'])
             self.assertEqual(bag(points[key])['10']['id'], 27106)
-        self.assertNotEqual(*[b''.join(row[130*3:240*3] for row in png(self.root / (k + '.png'))[2][256:338])
+        self.assertNotEqual(*[b''.join(row[(INSET+130)*3:(INSET+240)*3] for row in png(self.root / (k + '.png'))[2][256:338])
                               for k in ('open', 'running')])
         for key in ('result', 'blocked'):
             self.assertIn('disjoint-result:accept', points[key]['control_names'])

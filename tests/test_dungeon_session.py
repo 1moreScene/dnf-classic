@@ -1,4 +1,6 @@
 """正式角色会话进入洛兰，独立检查房间、输入和加载顺序。"""
+from viewport import HEIGHT, INSET, SIZE, WIDTH, camera_x
+from functools import cache
 from contextlib import closing
 import hashlib
 import subprocess
@@ -11,10 +13,24 @@ import unittest
 import test_characters as characters
 import test_town_presence as town
 from reference_npk import decode_pixels, filename_key, parse_img, read_index, sha256
+from reference_cutscene import extend_picture
 from test_ui_runtime import png
 from version_manifest import load_sources
 from reference_dungeon_exe import DungeonMachine, loading_data
 from test_dungeon import Archive, PVF, block, numbers
+
+
+@cache
+def map_span(path):
+    """从安装包的 MAP 声明取得真实地砖列数，避免由相机位置反推边界。"""
+    source = Archive.open(PVF).read(path).decode('cp949')
+    return len(re.findall(r"\x60[^\x60]+\x60", block(source, "tile"))) * 224
+
+
+def camera(room):
+    """实际宽屏首列的世界坐标，换算到以居中界面为原点的坐标系。"""
+    x, y = room['camera']
+    return camera_x(x, map_span(room['map_path'])) + INSET, y
 
 
 def native_start(entry, actor_id):
@@ -168,12 +184,13 @@ class DungeonSession(unittest.TestCase):
         self.alternate_entry(dict(type='click', control='worldmap-dungeon-0'))
 
     def check_dungeon_title(self, png_path):
-        """A4B5CB 的 480 是宽 200 居中框的起点，两种长度应在 580 附近对称。"""
-        _, _, pixels = characters.png(png_path)
-        columns = [x for row in pixels[6:20] for x in range(438, 640)
+        """A4B5CB 的宽 200 居中框跟随右沿，两种长度的标题中心都应距右沿 60 像素。"""
+        width, height, pixels = characters.png(png_path)
+        self.assertEqual((width, height), SIZE)
+        columns = [x for row in pixels[6:20] for x in range(width - 202, width)
                    if row[x*3:x*3+3] == bytes([204,193,167])]
         self.assertTrue(columns)
-        self.assertAlmostEqual((min(columns)+max(columns)+1)/2, 580, delta=2)
+        self.assertAlmostEqual((min(columns)+max(columns)+1)/2, width - 60, delta=2)
 
     def test_second_dungeon(self):
         """临时角色达到洛兰深处最低等级，正式选图和频道共同确认该副本的首图。"""
@@ -232,7 +249,7 @@ class DungeonSession(unittest.TestCase):
         rect = (x + 5, y + 4, 158, 58)
         for step, level in enumerate(levels):
             self.assertEqual(data['checkpoints'][str(step)]['worldmap']['difficulty'], level)
-            reference.canvas = bytearray(640 * 480 * 3)
+            reference.canvas = bytearray(WIDTH * HEIGHT * 3)
             reference.sprite(image, 0)
             if level:
                 reference.sprite(image, 4 + level, (x, y))
@@ -274,9 +291,15 @@ class DungeonSession(unittest.TestCase):
         _, pixels = decode_pixels(body, image, 0)
         lut = [(v << 3) | (v >> 2) for v in range(32)]
         rgb = bytes(lut[(v >> k) & 31] for (v,) in struct.iter_unpack('<H', pixels) for k in (10, 5, 0))
-        for label, expected in [('black', bytes(len(rgb))), ('cutscene', rgb)]:
+        wide = bytearray(WIDTH * HEIGHT * 3)
+        stride = image['frames'][0]['width'] * 3
+        for y in range(HEIGHT):
+            start = (y*WIDTH + INSET) * 3
+            wide[start:start+stride] = rgb[y*stride:(y+1)*stride]
+        extend_picture(wide, name, 0)
+        for label, expected in [('black', bytes(len(wide))), ('cutscene', wide)]:
             w, h, rows = png(self.root / (label + '.png'))
-            self.assertEqual((w, h), (640, 480))
+            self.assertEqual((w, h), SIZE)
             self.assertEqual(hashlib.sha256(b''.join(rows)).digest(), hashlib.sha256(expected).digest(), label)
 
     def check_score_panel(self):
@@ -295,11 +318,12 @@ class DungeonSession(unittest.TestCase):
         panel = image['frames'][153]
         for frame, x, y in [(153, 570 - panel['trim_x'], 308), (164, 567, 308), (164, 552, 324),
                             (154, 553, 308), (154, 538, 324), (154, 583, 340), (165, 567, 356)]:
-            reference.sprite(name, frame, (x, y), alpha=165)
+            reference.sprite(name, frame, (x + INSET, y), alpha=165)
         rows = png(self.root / 'score-restored.png')[2]
+        left, right = (WIDTH - 102) * 3, (WIDTH - 12) * 3
         for y in range(308, 370):
-            start = y * 640 * 3
-            self.assertEqual(rows[y][538*3:628*3], reference.canvas[start+538*3:start+628*3], y)
+            start = y * WIDTH * 3
+            self.assertEqual(rows[y][left:right], reference.canvas[start+left:start+right], y)
 
     def test_play(self):
         """登录、进入洛兰、实际移动和动作，返回选角释放房间。"""
@@ -381,7 +405,7 @@ class DungeonSession(unittest.TestCase):
                               ('technic-0', [538, 324]), ('hits-0', [583, 340]),
                               ('grade', [567, 356])]:
                 item = labels['score-' + name]
-                self.assertEqual(item['position'], pos)
+                self.assertEqual(item['position'], [pos[0] + INSET, pos[1]])
                 self.assertEqual(item['alpha'], 165)
             self.assertNotIn('combo-label', labels)
         self.assertNotIn('current-channel', entry['control_names'])
@@ -403,7 +427,7 @@ class DungeonSession(unittest.TestCase):
             styles = dict(zip(point['control_names'], point['ui']['parameters']))
             room = report[key]
             x, y, z = room['position']
-            cx, cy = room['camera']
+            cx, cy = camera(room)
             positions = []
             for suffix, value in [('level', f"Lv.{room['level']}"), ('name', '洛兰验证')]:
                 label = f'actor-{actor_id}-{suffix}'

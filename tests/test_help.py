@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 from reference_characters import Reference
 from test_ui_runtime import png
+from viewport import check_frame
 
 ROOT=Path(__file__).resolve().parents[1]
 
@@ -23,6 +24,7 @@ class HelpTests(unittest.TestCase):
         source.write_text(json.dumps(dict(cover=cover,events=events,text=text)),encoding='utf-8')
         result=subprocess.run([str(ROOT/'target/game-ui/debug/examples/help.exe'),str(source),str(output)],cwd=ROOT,capture_output=True,text=True,encoding='utf-8',timeout=30)
         self.assertEqual(result.returncode,0,result.stderr)
+        check_frame(output)
         return json.loads(result.stdout),b''.join(png(output)[2])
 
     def test_help_keeps_its_parent_layer(self):

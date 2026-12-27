@@ -1,4 +1,5 @@
 """离屏击杀洛兰领主，验证两排翻牌、余额和 EPLP 三条正常入口。"""
+from viewport import INSET, check_frame
 import json
 import os
 import sqlite3
@@ -161,14 +162,15 @@ class Result(unittest.TestCase):
             # EC06E4 每列相隔 158。重叠点的牌面应与第一列相同，不能仍显示菜单文字。
             menu = png(folder/'result-menu-open.png')[2][390]
             cards = png(folder/'result-cards.png')[2][390]
-            overlap = slice(285 * 3, 295 * 3)
+            overlap = slice((INSET + 285) * 3, (INSET + 295) * 3)
             self.assertNotEqual(cards[overlap], menu[overlap])
-            self.assertEqual(cards[overlap], cards[(285 - 158) * 3:(295 - 158) * 3])
+            self.assertEqual(cards[overlap], cards[(INSET + 285 - 158) * 3:(INSET + 295 - 158) * 3])
         if action == 2:
             # 按当前镜头和真实角色位置点击德利拉，经过菜单、全修和确认再回城。
             _, (x, y, z), _ = state['field_npcs'][0]
-            x -= state['camera'][0]
-            y += 120 - z - state['camera'][1] - 40
+            cx, cy = session.camera(state)
+            x -= cx
+            y += 120 - z - cy - 40
             before = gold()
             for name, point in [('menu', [x,y]), ('shop', [min(548,x)+45,min(438,y)+30]),
                                 ('repair', [277,400]), ('accept', [275,402])]:
@@ -184,6 +186,7 @@ class Result(unittest.TestCase):
         target = ROOT / 'artifacts/dungeon'
         target.mkdir(parents=True, exist_ok=True)
         for path in folder.glob('result-*.png'):
+            check_frame(path)
             (target / path.name).write_bytes(path.read_bytes())
         if action == 1:
             (target / 'result-menu-cards.png').write_bytes((folder / 'result-cards.png').read_bytes())

@@ -1,4 +1,5 @@
 """使用临时账号、真实 Rust 频道和离屏客户端检查放弃地下城。"""
+from viewport import INSET, WIDTH
 from contextlib import closing
 from reference_attributes_exe import OriginalAttributes
 import sqlite3
@@ -228,7 +229,7 @@ class ReturnTown(unittest.TestCase):
                                  clip=(280, 441, 280 + remaining * 81 // maximum, 443))
                 actual = b''.join(png(path)[2])
                 for y in (441, 442):
-                    line = slice((640 * y + 280) * 3, (640 * y + 361) * 3)
+                    line = slice((WIDTH * y + INSET + 280) * 3, (WIDTH * y + INSET + 361) * 3)
                     self.assertEqual(actual[line], reference.canvas[line])
 
     def test_menu(self):

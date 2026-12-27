@@ -17,6 +17,7 @@ from reference_world_exe import OriginalWorld
 from test_characters import ROOT, CLIENT
 import test_characters as characters
 from test_town_presence import enter_street
+from viewport import UI_WIDTH, check_frame
 
 
 def entries(source, tag, size):
@@ -154,6 +155,8 @@ class TownAreas(unittest.TestCase):
             result = subprocess.run([probe, output], cwd=ROOT, capture_output=True, timeout=180)
             self.assertEqual(result.returncode, 0, result.stderr.decode('utf8', 'replace'))
             data = json.loads(result.stdout)
+            for frame in Path(output).rglob('*.png'):
+                check_frame(frame)
             self.assertEqual(len(list(Path(output).glob('*.png'))), len(maps) + len(selection))
             self.assertEqual({int(p.stem) for p in (Path(output) / 'info').glob('*.png')},
                              {n for source in selection.values() for n, _ in entries(source, 'dungeon', 2)})
@@ -179,7 +182,8 @@ class TownAreas(unittest.TestCase):
             tiles, extra = [len(re.findall(r'\x60[^\x60]+\x60', block[1])) if block else 0 for block in
                             [re.search(r'\[' + tag + r'\](.*?)\[/' + tag + r'\]', source, re.S)
                              for tag in ('tile', 'extended tile')]]
-            self.assertEqual(m['end_camera'], [max(0, tiles * 224 - 640), extra // tiles * 120])
+            # 跟随相机保留原始逻辑范围，截图使用夹紧后的宽屏投影。
+            self.assertEqual(m['end_camera'], [max(0, tiles * 224 - UI_WIDTH), extra // tiles * 120])
             for row, gate in zip(entries(source, 'town movable area', 6), m['gates'], strict=True):
                 x, y, w, h, town, area = row
                 original.install(source)

@@ -20,6 +20,12 @@ from reference_font import BitmapFont, outline_cache
 from reference_ani import parse
 from reference_pvf import Archive, fixture
 from test_ui_runtime import png
+from viewport import HEIGHT, INSET, SIZE, WIDTH, camera_x
+
+
+# Gate.map 横向四块地砖，首次跟随得到 104。所有场景层使用同一宽屏相机。
+ROOM_CAMERA_X = camera_x(104, 4 * 224) + INSET
+ENTRY_X = 474 - ROOM_CAMERA_X
 
 
 class TownReference(Reference):
@@ -66,7 +72,7 @@ class TownReference(Reference):
 
     def text(self,value,position,color,outline=False):
         """独立绘制来源点阵字形，使用已有中文字体的公共基线。"""
-        pen=position[0]
+        pen=position[0]+INSET
         for char in value:
             glyph=self.fonts[1 if char.isascii() else 0].glyph(char)
             width=glyph['ink_width']
@@ -74,8 +80,8 @@ class TownReference(Reference):
             for y,row in enumerate(cache):
                 for x,word in enumerate(row):
                     xx,yy=pen+x-int(outline),position[1]+self.fonts[0].baseline-glyph['top']+y-int(outline)
-                    if word and 0<=xx<640 and 0<=yy<480:
-                        at=(yy*640+xx)*3;alpha=(word>>12)*17;rgb=color if word==0xFFFF else (0,0,0)
+                    if word and 0<=xx<WIDTH and 0<=yy<HEIGHT:
+                        at=(yy*WIDTH+xx)*3;alpha=(word>>12)*17;rgb=color if word==0xFFFF else (0,0,0)
                         self.canvas[at:at+3]=bytes((s*alpha+d*(255-alpha)+127)//255 for s,d in zip(rgb,self.canvas[at:at+3]))
             pen+=width+1+(2 if char=='1' else 0) if width else glyph['advance']
 
@@ -99,10 +105,10 @@ class TownReference(Reference):
     def hud(self,level,sp):
         """独立组合 MainHUD、原 SP 数字、六个扩展槽、鬼剑士初始技能与原键帽。"""
         # 城镇 HUD 还包含 A6B82A、A6B8BB 的频道标题，临时频道默认连接洛兰。
-        self.sprite('interface/community.img',206,(456,0))
-        self.sprite('interface/mainhud.img',77,(600,0))
+        self.sprite('interface/community.img',206,(456+INSET,0))
+        self.sprite('interface/mainhud.img',77,(600+INSET,0))
         title='ch01.洛兰'
-        self.text(title,(599-self.text_width(title),6),(230,200,155))
+        self.text(title,(599+INSET-self.text_width(title),6),(230,200,155))
         self.sprite('interface/mainhud.img',0,(0,392))
         self.sprite('interface/mainhud.img',3,(280,441))
         # A4C16B、A5420B 和 BB69F0：普通数字为 Base 26..35，按原画布宽度在 (603,467) 居中。
@@ -137,13 +143,13 @@ class TownReference(Reference):
             for dx in (-1, 0, 1):
                 for dy in (-1, 0, 1):
                     if dx or dy:
-                        self.text(line, (21 + dx, y + dy), (0, 0, 0))
-            self.text(line, (21, y), (230, 200, 155))
+                        self.text(line, (21 - INSET + dx, y + dy), (0, 0, 0))
+            self.text(line, (21 - INSET, y), (230, 200, 155))
 
     def floor(self, elapsed):
         """4B2880 先叠加本人光圈，AD5F97 再按当前 Rest 主体遮罩独立反算投影采样点。"""
         phase = min(elapsed % 800, 800 - elapsed % 800)
-        self.sprite('interface/base.img', 101, (370-63, 354-21), 2, 150+105*phase//400)
+        self.sprite('interface/base.img', 101, (ENTRY_X-63, 354-21), 2, 150+105*phase//400)
         clip = parse(self.pvf.read('character/swordman/animation/rest.ani'))
         times = self.rest_times()
         index = next(i for i, end in enumerate(times[1:]) if elapsed % times[-1] < end)
@@ -164,18 +170,18 @@ class TownReference(Reference):
                 u = math.floor((x+0.5)*c - (y+0.5)*s) - x0
                 v = math.floor(((x+0.5)*s + (y+0.5)*c)/scale) - y0
                 if 0 <= u < img['width'] and 0 <= v < img['height'] and pixels[2*(v*img['width']+u)+1] & 128:
-                    at = ((354+y)*640+370+x)*3
+                    at = ((354+y)*WIDTH+INSET+ENTRY_X+x)*3
                     self.canvas[at:at+3] = bytes((v*155+127)//255 for v in self.canvas[at:at+3])
 
     def player(self,elapsed,actor):
         """按主体深度绘制九层角色和带真实等级姓名的头顶文字。"""
-        self.swordman(elapsed,(370,354))
+        self.swordman(elapsed,(ENTRY_X,354))
         clip=parse(self.pvf.read('character/swordman/animation/rest.ani'));frame=clip['frames'][0]
         path=clip['image_paths'][frame['image_path_index']]['text'];count=path.count('%');path=path%tuple([0]*count) if count else path
         _,body=resolve(self.images['sprite/'+path.lower()][1],frame['image_frame'])
         height=-frame['image_position'][1]-body['trim_y']
         name,level=actor;level=f'Lv.{level}';width=self.text_width(level)
-        start=(370-(width+3+self.text_width(name))//2,354-height-24)
+        start=(ENTRY_X-(width+3+self.text_width(name))//2,354-height-24)
         self.outlined_text(level,start);self.outlined_text(name,(start[0]+width+3,start[1]))
 
     def rest_times(self):
@@ -206,7 +212,7 @@ class TownReference(Reference):
         for number, direction, wx, wy in sorted(self.placements, key=lambda row:int(row[3])):
             if (int(wy)>234) != front:
                 continue
-            x, y = int(wx)-104, int(wy)+120
+            x, y = int(wx)-ROOM_CAMERA_X, int(wy)+120
             path, text = labels[int(number)]
             ani = parse(self.pvf.read(f'npc/animation/{path}.ani'))
             frames = ani['frames']
@@ -230,9 +236,9 @@ class TownReference(Reference):
 
     def town_controls(self, elapsed):
         """入场页的领取按钮及赛丽亚任务标志，沿用各自的常态帧和亮度周期。"""
-        self.sprite('interface/windowcommon.img',12,(574,77))
+        self.sprite('interface/windowcommon.img',12,(574+INSET,77))
         label = '物品领取'
-        x = 575+(56-self.text_width(label))//2
+        x = 575+INSET+(56-self.text_width(label))//2
         y = 77+(23-max(f.height for f in self.fonts))//2
         self.text(label,(x,y+1),(0,0,0))
         self.text(label,(x,y),(221,197,141))
@@ -244,7 +250,7 @@ class TownReference(Reference):
 
     def room(self,elapsed,actor=False,hud=False,sp=0):
         """核对 54ECF0 层次、48F8D0 首次跟随和 51BE50 的纵坐标偏移。"""
-        self.canvas=bytearray(bytes.fromhex('27232b')*(640*480))
+        self.canvas=bytearray(bytes.fromhex('27232b')*(WIDTH*HEIGHT))
         hud_level=actor[1] if actor else None
         layers=['[distantback]','[middleback]','[closeback]','[bottom]','[normal]','[close]','[cover]']
         rows=sorted(enumerate(self.rows),key=lambda item:(layers.index(item[1][1]),int(item[1][3]) if item[1][1]=='[normal]' else 0,item[0]))
@@ -277,7 +283,7 @@ class TownReference(Reference):
             effect=params.get(11,{'mode':0})['mode']
             image=clip['image_paths'][frame['image_path_index']]['text']
             offset=frame['image_position']
-            self.sprite(image,frame['image_frame'],(int(x)-104+offset[0],int(y)-int(z)+120+offset[1]),effect,alpha)
+            self.sprite(image,frame['image_frame'],(int(x)-ROOM_CAMERA_X+offset[0],int(y)-int(z)+120+offset[1]),effect,alpha)
         if actor:self.player(elapsed,actor)
         if hud:
             self.town_controls(elapsed)
@@ -302,7 +308,9 @@ class TownPixels(unittest.TestCase):
                 self.assertEqual(report['town']['camera'],[104,0])
                 self.assertEqual(report['ui']['controls'],9)
                 self.assertEqual(report['ui']['pending'],[])
-                actual=b''.join(png(output)[2]);expected=reference.room(elapsed)
+                w, h, rows = png(output)
+                self.assertEqual((w, h), SIZE)
+                actual=b''.join(rows);expected=reference.room(elapsed)
                 self.assertEqual(actual,expected,f'room frame {elapsed}')
                 hashes.add(hashlib.sha256(actual).hexdigest())
         self.assertEqual(len(hashes),3)
@@ -348,7 +356,7 @@ class TownNetwork(unittest.TestCase):
             return
         self.assertEqual(len(actual),len(expected))
         at=next(i for i,(a,b) in enumerate(zip(actual,expected)) if a!=b)//3*3
-        self.fail(f'pixel ({at//3%640},{at//3//640}): {tuple(actual[at:at+3])} != {tuple(expected[at:at+3])}')
+        self.fail(f'pixel ({at//3%WIDTH},{at//3//WIDTH}): {tuple(actual[at:at+3])} != {tuple(expected[at:at+3])}')
 
     def test_actual_held_input_moves_and_focus_loss_stops(self):
         """真实业务控制器连接城镇积分、Move 装备层、相机与松键/失焦清理，无桌面自动操作。"""
@@ -399,7 +407,7 @@ class TownNetwork(unittest.TestCase):
         actors=[(name,state) for name,state in zip(report['control_names'],report['ui']['states']) if name.startswith('appearance-')]
         self.assertEqual(len(actors),9)
         self.assertTrue(all(name.startswith('appearance-1-房间测试-') for name,_ in actors))
-        self.assertTrue(all(state['position']==[370,354] and state['visible'] for _,state in actors))
+        self.assertTrue(all(state['position']==[ENTRY_X,354] and state['visible'] for _,state in actors))
         welcome = reference.welcome_lines()
         channel_controls={'channel-panel','channel-orb','current-channel'}
         self.assertTrue(channel_controls.issubset(report['control_names']))
@@ -420,7 +428,7 @@ class TownNetwork(unittest.TestCase):
         styles=dict(zip(report['control_names'],report['ui']['parameters']))
         self.assertTrue(styles['town-player-name']['parameters']['outline'])
         self.assertTrue(styles['town-player-level']['parameters']['outline'])
-        self.assertEqual(states['town-player-circle']['position'],[307,333])
+        self.assertEqual(states['town-player-circle']['position'],[ENTRY_X-63,333])
         actual=b''.join(png(output)[2]);reference=TownReference()
         reference.room(0,actor=('房间测试',5),hud=True,sp=report['game_ui']['data']['skill_info']['sp'])
         reference.sprite('interface/base.img',62,(320,300))
@@ -441,7 +449,7 @@ class TownNetwork(unittest.TestCase):
             names=report['control_names'];indices=[i for i,name in enumerate(names) if name.startswith('appearance-')]
             self.assertEqual(len(indices),9)
             self.assertEqual([report['ui']['states'][i]['animation']['frame'] for i in indices],[index%(len(times)-1)]*9)
-            self.assertTrue(all(report['ui']['states'][i]['position']==[370,354] for i in indices))
+            self.assertTrue(all(report['ui']['states'][i]['position']==[ENTRY_X,354] for i in indices))
             front=[i for i,p in enumerate(report['ui']['parameters']) if names[i].startswith('map-') and p.get('parameters',{}).get('path','').lower().endswith('gatepillar.ani')]
             self.assertTrue(front)
             self.assertGreater(min(front),max(indices))

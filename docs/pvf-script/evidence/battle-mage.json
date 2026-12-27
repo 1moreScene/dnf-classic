@@ -1,0 +1,2005 @@
+{
+  "grants": [
+    [
+      67,
+      1
+    ],
+    [
+      60,
+      1
+    ],
+    [
+      1,
+      1
+    ],
+    [
+      39,
+      1
+    ],
+    [
+      18,
+      1
+    ],
+    [
+      25,
+      1
+    ],
+    [
+      37,
+      1
+    ],
+    [
+      43,
+      1
+    ]
+  ],
+  "awakening": [
+    [
+      84,
+      1
+    ]
+  ],
+  "skills": [
+    {
+      "id": 1,
+      "file": "skill/mage/enablefinishattack.skl",
+      "normal": 1,
+      "awakening": 0,
+      "offered": true,
+      "price": [
+        0
+      ],
+      "required": [
+        18
+      ],
+      "interval": [],
+      "prerequisites": [],
+      "fitness": [
+        3
+      ],
+      "second": []
+    },
+    {
+      "id": 5,
+      "file": "skill/mage/chaserdefault.skl",
+      "normal": 20,
+      "awakening": 0,
+      "offered": true,
+      "price": [
+        25
+      ],
+      "required": [
+        18
+      ],
+      "interval": [
+        2
+      ],
+      "prerequisites": [],
+      "fitness": [
+        3
+      ],
+      "second": []
+    },
+    {
+      "id": 6,
+      "file": "skill/mage/chaserfire.skl",
+      "normal": 20,
+      "awakening": 0,
+      "offered": true,
+      "price": [
+        25
+      ],
+      "required": [
+        30
+      ],
+      "interval": [
+        2
+      ],
+      "prerequisites": [
+        [
+          14,
+          5
+        ]
+      ],
+      "fitness": [
+        3
+      ],
+      "second": []
+    },
+    {
+      "id": 7,
+      "file": "skill/mage/chaserwater.skl",
+      "normal": 20,
+      "awakening": 0,
+      "offered": true,
+      "price": [
+        25
+      ],
+      "required": [
+        25
+      ],
+      "interval": [
+        2
+      ],
+      "prerequisites": [
+        [
+          4,
+          5
+        ]
+      ],
+      "fitness": [
+        3
+      ],
+      "second": []
+    },
+    {
+      "id": 8,
+      "file": "skill/mage/chaserdark.skl",
+      "normal": 20,
+      "awakening": 0,
+      "offered": true,
+      "price": [
+        25
+      ],
+      "required": [
+        30
+      ],
+      "interval": [
+        2
+      ],
+      "prerequisites": [
+        [
+          65,
+          5
+        ]
+      ],
+      "fitness": [
+        3
+      ],
+      "second": []
+    },
+    {
+      "id": 9,
+      "file": "skill/mage/chaserlight.skl",
+      "normal": 20,
+      "awakening": 0,
+      "offered": true,
+      "price": [
+        25
+      ],
+      "required": [
+        25
+      ],
+      "interval": [
+        2
+      ],
+      "prerequisites": [
+        [
+          12,
+          5
+        ]
+      ],
+      "fitness": [
+        3
+      ],
+      "second": []
+    },
+    {
+      "id": 10,
+      "file": "skill/mage/chasersexplosion.skl",
+      "normal": 10,
+      "awakening": 0,
+      "offered": true,
+      "price": [
+        35
+      ],
+      "required": [
+        35
+      ],
+      "interval": [
+        3
+      ],
+      "prerequisites": [
+        [
+          5,
+          9
+        ]
+      ],
+      "fitness": [
+        3
+      ],
+      "second": []
+    },
+    {
+      "id": 13,
+      "file": "skill/mage/swing.skl",
+      "normal": 20,
+      "awakening": 0,
+      "offered": true,
+      "price": [
+        30
+      ],
+      "required": [
+        30
+      ],
+      "interval": [
+        2
+      ],
+      "prerequisites": [
+        [
+          4,
+          5
+        ],
+        [
+          14,
+          5
+        ]
+      ],
+      "fitness": [
+        3
+      ],
+      "second": []
+    },
+    {
+      "id": 33,
+      "file": "skill/mage/cancelhandstrike.skl",
+      "normal": 1,
+      "awakening": 0,
+      "offered": true,
+      "price": [
+        50
+      ],
+      "required": [
+        25
+      ],
+      "interval": [],
+      "prerequisites": [
+        [
+          14,
+          5
+        ]
+      ],
+      "fitness": [
+        3
+      ],
+      "second": []
+    },
+    {
+      "id": 35,
+      "file": "skill/mage/spearmastery.skl",
+      "normal": 10,
+      "awakening": 0,
+      "offered": true,
+      "price": [
+        20
+      ],
+      "required": [
+        20
+      ],
+      "interval": [
+        3
+      ],
+      "prerequisites": [],
+      "fitness": [
+        3
+      ],
+      "second": []
+    },
+    {
+      "id": 36,
+      "file": "skill/mage/polemastery.skl",
+      "normal": 10,
+      "awakening": 0,
+      "offered": true,
+      "price": [
+        20
+      ],
+      "required": [
+        20
+      ],
+      "interval": [
+        3
+      ],
+      "prerequisites": [],
+      "fitness": [
+        3
+      ],
+      "second": []
+    },
+    {
+      "id": 39,
+      "file": "skill/mage/chaserlaunch.skl",
+      "normal": 1,
+      "awakening": 0,
+      "offered": true,
+      "price": [
+        0
+      ],
+      "required": [
+        18
+      ],
+      "interval": [],
+      "prerequisites": [],
+      "fitness": [
+        3
+      ],
+      "second": []
+    },
+    {
+      "id": 40,
+      "file": "skill/mage/chaserautocreate.skl",
+      "normal": 10,
+      "awakening": 0,
+      "offered": true,
+      "price": [
+        30
+      ],
+      "required": [
+        25
+      ],
+      "interval": [
+        3
+      ],
+      "prerequisites": [
+        [
+          5,
+          4
+        ]
+      ],
+      "fitness": [
+        3
+      ],
+      "second": []
+    },
+    {
+      "id": 60,
+      "file": "skill/mage/aurashieldmastery.skl",
+      "normal": 1,
+      "awakening": 0,
+      "offered": true,
+      "price": [
+        0
+      ],
+      "required": [
+        18
+      ],
+      "interval": [],
+      "prerequisites": [],
+      "fitness": [
+        3
+      ],
+      "second": []
+    },
+    {
+      "id": 65,
+      "file": "skill/mage/pokethrow.skl",
+      "normal": 20,
+      "awakening": 0,
+      "offered": true,
+      "price": [
+        30
+      ],
+      "required": [
+        20
+      ],
+      "interval": [
+        2
+      ],
+      "prerequisites": [
+        [
+          4,
+          5
+        ]
+      ],
+      "fitness": [
+        3
+      ],
+      "second": []
+    },
+    {
+      "id": 66,
+      "file": "skill/mage/randompiercestrike.skl",
+      "normal": 20,
+      "awakening": 0,
+      "offered": true,
+      "price": [
+        35
+      ],
+      "required": [
+        35
+      ],
+      "interval": [
+        2
+      ],
+      "prerequisites": [
+        [
+          4,
+          5
+        ],
+        [
+          13,
+          3
+        ]
+      ],
+      "fitness": [
+        3
+      ],
+      "second": []
+    },
+    {
+      "id": 67,
+      "file": "skill/mage/fightleathermastery.skl",
+      "normal": 1,
+      "awakening": 0,
+      "offered": true,
+      "price": [
+        0
+      ],
+      "required": [
+        18
+      ],
+      "interval": [],
+      "prerequisites": [],
+      "fitness": [
+        3
+      ],
+      "second": []
+    },
+    {
+      "id": 68,
+      "file": "skill/mage/strengthhandstrike.skl",
+      "normal": 20,
+      "awakening": 0,
+      "offered": true,
+      "price": [
+        35
+      ],
+      "required": [
+        40
+      ],
+      "interval": [
+        2
+      ],
+      "prerequisites": [
+        [
+          14,
+          10
+        ]
+      ],
+      "fitness": [
+        3
+      ],
+      "second": []
+    },
+    {
+      "id": 69,
+      "file": "skill/mage/dragonspear.skl",
+      "normal": 20,
+      "awakening": 0,
+      "offered": true,
+      "price": [
+        35
+      ],
+      "required": [
+        45
+      ],
+      "interval": [
+        2
+      ],
+      "prerequisites": [
+        [
+          5,
+          10
+        ]
+      ],
+      "fitness": [
+        3
+      ],
+      "second": []
+    },
+    {
+      "id": 70,
+      "file": "skill/mage/cancelpokethrow.skl",
+      "normal": 1,
+      "awakening": 0,
+      "offered": true,
+      "price": [
+        50
+      ],
+      "required": [
+        30
+      ],
+      "interval": [],
+      "prerequisites": [
+        [
+          65,
+          5
+        ]
+      ],
+      "fitness": [
+        3
+      ],
+      "second": []
+    },
+    {
+      "id": 71,
+      "file": "skill/mage/cancelthrust.skl",
+      "normal": 1,
+      "awakening": 0,
+      "offered": true,
+      "price": [
+        50
+      ],
+      "required": [
+        18
+      ],
+      "interval": [],
+      "prerequisites": [
+        [
+          4,
+          5
+        ]
+      ],
+      "fitness": [
+        3
+      ],
+      "second": []
+    },
+    {
+      "id": 72,
+      "file": "skill/mage/cancelswing.skl",
+      "normal": 1,
+      "awakening": 0,
+      "offered": true,
+      "price": [
+        50
+      ],
+      "required": [
+        40
+      ],
+      "interval": [],
+      "prerequisites": [
+        [
+          13,
+          5
+        ]
+      ],
+      "fitness": [
+        3
+      ],
+      "second": []
+    },
+    {
+      "id": 83,
+      "file": "skill/mage/bellatrix.skl",
+      "normal": 0,
+      "awakening": 20,
+      "offered": true,
+      "price": [
+        50
+      ],
+      "required": [
+        48
+      ],
+      "interval": [
+        2
+      ],
+      "prerequisites": [
+        [
+          12,
+          5
+        ],
+        [
+          13,
+          5
+        ],
+        [
+          5,
+          1
+        ]
+      ],
+      "fitness": [],
+      "second": [
+        1
+      ]
+    },
+    {
+      "id": 84,
+      "file": "skill/mage/combomastery.skl",
+      "normal": 0,
+      "awakening": 10,
+      "offered": true,
+      "price": [
+        30
+      ],
+      "required": [
+        45
+      ],
+      "interval": [
+        3
+      ],
+      "prerequisites": [],
+      "fitness": [],
+      "second": [
+        1
+      ]
+    },
+    {
+      "id": 185,
+      "file": "skill/mage/armormasteryleather.skl",
+      "normal": 1,
+      "awakening": 0,
+      "offered": false,
+      "price": [
+        0
+      ],
+      "required": [
+        1
+      ],
+      "interval": [],
+      "prerequisites": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second": []
+    }
+  ],
+  "common": [
+    2,
+    3,
+    4,
+    11,
+    12,
+    14,
+    15,
+    16,
+    17,
+    18,
+    20,
+    25,
+    28,
+    29,
+    32,
+    34,
+    37,
+    41,
+    42,
+    43,
+    169,
+    170,
+    171,
+    175,
+    176,
+    177,
+    178,
+    179,
+    180,
+    181,
+    182,
+    184,
+    186,
+    187,
+    188,
+    189,
+    190,
+    200,
+    201,
+    191,
+    192,
+    193,
+    194
+  ],
+  "shield": [
+    {
+      "level": 1,
+      "damage": 1,
+      "mp": 0,
+      "spent": 0,
+      "remaining": 80
+    },
+    {
+      "level": 1,
+      "damage": 1,
+      "mp": 1,
+      "spent": 0,
+      "remaining": 80
+    },
+    {
+      "level": 1,
+      "damage": 1,
+      "mp": 7,
+      "spent": 0,
+      "remaining": 80
+    },
+    {
+      "level": 1,
+      "damage": 1,
+      "mp": 50,
+      "spent": 0,
+      "remaining": 80
+    },
+    {
+      "level": 1,
+      "damage": 1,
+      "mp": 400,
+      "spent": 0,
+      "remaining": 80
+    },
+    {
+      "level": 1,
+      "damage": 5,
+      "mp": 0,
+      "spent": 0,
+      "remaining": 100
+    },
+    {
+      "level": 1,
+      "damage": 5,
+      "mp": 1,
+      "spent": 1,
+      "remaining": 80
+    },
+    {
+      "level": 1,
+      "damage": 5,
+      "mp": 7,
+      "spent": 1,
+      "remaining": 80
+    },
+    {
+      "level": 1,
+      "damage": 5,
+      "mp": 50,
+      "spent": 1,
+      "remaining": 80
+    },
+    {
+      "level": 1,
+      "damage": 5,
+      "mp": 400,
+      "spent": 1,
+      "remaining": 80
+    },
+    {
+      "level": 1,
+      "damage": 51,
+      "mp": 0,
+      "spent": 0,
+      "remaining": 100
+    },
+    {
+      "level": 1,
+      "damage": 51,
+      "mp": 1,
+      "spent": 1,
+      "remaining": 100
+    },
+    {
+      "level": 1,
+      "damage": 51,
+      "mp": 7,
+      "spent": 7,
+      "remaining": 94
+    },
+    {
+      "level": 1,
+      "damage": 51,
+      "mp": 50,
+      "spent": 12,
+      "remaining": 80
+    },
+    {
+      "level": 1,
+      "damage": 51,
+      "mp": 400,
+      "spent": 12,
+      "remaining": 80
+    },
+    {
+      "level": 1,
+      "damage": 100,
+      "mp": 0,
+      "spent": 0,
+      "remaining": 100
+    },
+    {
+      "level": 1,
+      "damage": 100,
+      "mp": 1,
+      "spent": 1,
+      "remaining": 100
+    },
+    {
+      "level": 1,
+      "damage": 100,
+      "mp": 7,
+      "spent": 7,
+      "remaining": 97
+    },
+    {
+      "level": 1,
+      "damage": 100,
+      "mp": 50,
+      "spent": 25,
+      "remaining": 80
+    },
+    {
+      "level": 1,
+      "damage": 100,
+      "mp": 400,
+      "spent": 25,
+      "remaining": 80
+    },
+    {
+      "level": 1,
+      "damage": 257,
+      "mp": 0,
+      "spent": 0,
+      "remaining": 100
+    },
+    {
+      "level": 1,
+      "damage": 257,
+      "mp": 1,
+      "spent": 1,
+      "remaining": 100
+    },
+    {
+      "level": 1,
+      "damage": 257,
+      "mp": 7,
+      "spent": 7,
+      "remaining": 99
+    },
+    {
+      "level": 1,
+      "damage": 257,
+      "mp": 50,
+      "spent": 50,
+      "remaining": 92
+    },
+    {
+      "level": 1,
+      "damage": 257,
+      "mp": 400,
+      "spent": 64,
+      "remaining": 80
+    },
+    {
+      "level": 4,
+      "damage": 1,
+      "mp": 0,
+      "spent": 0,
+      "remaining": 70
+    },
+    {
+      "level": 4,
+      "damage": 1,
+      "mp": 1,
+      "spent": 0,
+      "remaining": 70
+    },
+    {
+      "level": 4,
+      "damage": 1,
+      "mp": 7,
+      "spent": 0,
+      "remaining": 70
+    },
+    {
+      "level": 4,
+      "damage": 1,
+      "mp": 50,
+      "spent": 0,
+      "remaining": 70
+    },
+    {
+      "level": 4,
+      "damage": 1,
+      "mp": 400,
+      "spent": 0,
+      "remaining": 70
+    },
+    {
+      "level": 4,
+      "damage": 5,
+      "mp": 0,
+      "spent": 0,
+      "remaining": 100
+    },
+    {
+      "level": 4,
+      "damage": 5,
+      "mp": 1,
+      "spent": 1,
+      "remaining": 70
+    },
+    {
+      "level": 4,
+      "damage": 5,
+      "mp": 7,
+      "spent": 1,
+      "remaining": 70
+    },
+    {
+      "level": 4,
+      "damage": 5,
+      "mp": 50,
+      "spent": 1,
+      "remaining": 70
+    },
+    {
+      "level": 4,
+      "damage": 5,
+      "mp": 400,
+      "spent": 1,
+      "remaining": 70
+    },
+    {
+      "level": 4,
+      "damage": 51,
+      "mp": 0,
+      "spent": 0,
+      "remaining": 100
+    },
+    {
+      "level": 4,
+      "damage": 51,
+      "mp": 1,
+      "spent": 1,
+      "remaining": 98
+    },
+    {
+      "level": 4,
+      "damage": 51,
+      "mp": 7,
+      "spent": 7,
+      "remaining": 92
+    },
+    {
+      "level": 4,
+      "damage": 51,
+      "mp": 50,
+      "spent": 12,
+      "remaining": 70
+    },
+    {
+      "level": 4,
+      "damage": 51,
+      "mp": 400,
+      "spent": 12,
+      "remaining": 70
+    },
+    {
+      "level": 4,
+      "damage": 100,
+      "mp": 0,
+      "spent": 0,
+      "remaining": 100
+    },
+    {
+      "level": 4,
+      "damage": 100,
+      "mp": 1,
+      "spent": 1,
+      "remaining": 99
+    },
+    {
+      "level": 4,
+      "damage": 100,
+      "mp": 7,
+      "spent": 7,
+      "remaining": 96
+    },
+    {
+      "level": 4,
+      "damage": 100,
+      "mp": 50,
+      "spent": 25,
+      "remaining": 70
+    },
+    {
+      "level": 4,
+      "damage": 100,
+      "mp": 400,
+      "spent": 25,
+      "remaining": 70
+    },
+    {
+      "level": 4,
+      "damage": 257,
+      "mp": 0,
+      "spent": 0,
+      "remaining": 100
+    },
+    {
+      "level": 4,
+      "damage": 257,
+      "mp": 1,
+      "spent": 1,
+      "remaining": 100
+    },
+    {
+      "level": 4,
+      "damage": 257,
+      "mp": 7,
+      "spent": 7,
+      "remaining": 98
+    },
+    {
+      "level": 4,
+      "damage": 257,
+      "mp": 50,
+      "spent": 50,
+      "remaining": 88
+    },
+    {
+      "level": 4,
+      "damage": 257,
+      "mp": 400,
+      "spent": 64,
+      "remaining": 70
+    },
+    {
+      "level": 10,
+      "damage": 1,
+      "mp": 0,
+      "spent": 0,
+      "remaining": 50
+    },
+    {
+      "level": 10,
+      "damage": 1,
+      "mp": 1,
+      "spent": 0,
+      "remaining": 50
+    },
+    {
+      "level": 10,
+      "damage": 1,
+      "mp": 7,
+      "spent": 0,
+      "remaining": 50
+    },
+    {
+      "level": 10,
+      "damage": 1,
+      "mp": 50,
+      "spent": 0,
+      "remaining": 50
+    },
+    {
+      "level": 10,
+      "damage": 1,
+      "mp": 400,
+      "spent": 0,
+      "remaining": 50
+    },
+    {
+      "level": 10,
+      "damage": 5,
+      "mp": 0,
+      "spent": 0,
+      "remaining": 100
+    },
+    {
+      "level": 10,
+      "damage": 5,
+      "mp": 1,
+      "spent": 1,
+      "remaining": 50
+    },
+    {
+      "level": 10,
+      "damage": 5,
+      "mp": 7,
+      "spent": 1,
+      "remaining": 50
+    },
+    {
+      "level": 10,
+      "damage": 5,
+      "mp": 50,
+      "spent": 1,
+      "remaining": 50
+    },
+    {
+      "level": 10,
+      "damage": 5,
+      "mp": 400,
+      "spent": 1,
+      "remaining": 50
+    },
+    {
+      "level": 10,
+      "damage": 51,
+      "mp": 0,
+      "spent": 0,
+      "remaining": 100
+    },
+    {
+      "level": 10,
+      "damage": 51,
+      "mp": 1,
+      "spent": 1,
+      "remaining": 98
+    },
+    {
+      "level": 10,
+      "damage": 51,
+      "mp": 7,
+      "spent": 7,
+      "remaining": 86
+    },
+    {
+      "level": 10,
+      "damage": 51,
+      "mp": 50,
+      "spent": 13,
+      "remaining": 50
+    },
+    {
+      "level": 10,
+      "damage": 51,
+      "mp": 400,
+      "spent": 13,
+      "remaining": 50
+    },
+    {
+      "level": 10,
+      "damage": 100,
+      "mp": 0,
+      "spent": 0,
+      "remaining": 100
+    },
+    {
+      "level": 10,
+      "damage": 100,
+      "mp": 1,
+      "spent": 1,
+      "remaining": 99
+    },
+    {
+      "level": 10,
+      "damage": 100,
+      "mp": 7,
+      "spent": 7,
+      "remaining": 93
+    },
+    {
+      "level": 10,
+      "damage": 100,
+      "mp": 50,
+      "spent": 25,
+      "remaining": 50
+    },
+    {
+      "level": 10,
+      "damage": 100,
+      "mp": 400,
+      "spent": 25,
+      "remaining": 50
+    },
+    {
+      "level": 10,
+      "damage": 257,
+      "mp": 0,
+      "spent": 0,
+      "remaining": 100
+    },
+    {
+      "level": 10,
+      "damage": 257,
+      "mp": 1,
+      "spent": 1,
+      "remaining": 100
+    },
+    {
+      "level": 10,
+      "damage": 257,
+      "mp": 7,
+      "spent": 7,
+      "remaining": 97
+    },
+    {
+      "level": 10,
+      "damage": 257,
+      "mp": 50,
+      "spent": 50,
+      "remaining": 81
+    },
+    {
+      "level": 10,
+      "damage": 257,
+      "mp": 400,
+      "spent": 64,
+      "remaining": 50
+    }
+  ],
+  "exe": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "pvf": "a3c310fac8d741d1dea7a06ef6a33c356efc51901b0a4bb40ed2c7767ec54697",
+  "weapon_costs": [
+    {
+      "skill": 10,
+      "weapon": 0,
+      "command": false,
+      "mp": 80,
+      "cool_time": 20000
+    },
+    {
+      "skill": 10,
+      "weapon": 0,
+      "command": true,
+      "mp": 78,
+      "cool_time": 19800
+    },
+    {
+      "skill": 10,
+      "weapon": 1,
+      "command": false,
+      "mp": 80,
+      "cool_time": 20000
+    },
+    {
+      "skill": 10,
+      "weapon": 1,
+      "command": true,
+      "mp": 78,
+      "cool_time": 19800
+    },
+    {
+      "skill": 10,
+      "weapon": 2,
+      "command": false,
+      "mp": 80,
+      "cool_time": 20000
+    },
+    {
+      "skill": 10,
+      "weapon": 2,
+      "command": true,
+      "mp": 78,
+      "cool_time": 19800
+    },
+    {
+      "skill": 10,
+      "weapon": 3,
+      "command": false,
+      "mp": 80,
+      "cool_time": 20000
+    },
+    {
+      "skill": 10,
+      "weapon": 3,
+      "command": true,
+      "mp": 78,
+      "cool_time": 19800
+    },
+    {
+      "skill": 10,
+      "weapon": 4,
+      "command": false,
+      "mp": 80,
+      "cool_time": 20000
+    },
+    {
+      "skill": 10,
+      "weapon": 4,
+      "command": true,
+      "mp": 78,
+      "cool_time": 19800
+    },
+    {
+      "skill": 13,
+      "weapon": 0,
+      "command": false,
+      "mp": 33,
+      "cool_time": 8399
+    },
+    {
+      "skill": 13,
+      "weapon": 0,
+      "command": true,
+      "mp": 31,
+      "cool_time": 8239
+    },
+    {
+      "skill": 13,
+      "weapon": 1,
+      "command": false,
+      "mp": 30,
+      "cool_time": 8000
+    },
+    {
+      "skill": 13,
+      "weapon": 1,
+      "command": true,
+      "mp": 28,
+      "cool_time": 7840
+    },
+    {
+      "skill": 13,
+      "weapon": 2,
+      "command": false,
+      "mp": 28,
+      "cool_time": 7599
+    },
+    {
+      "skill": 13,
+      "weapon": 2,
+      "command": true,
+      "mp": 27,
+      "cool_time": 7440
+    },
+    {
+      "skill": 13,
+      "weapon": 3,
+      "command": false,
+      "mp": 30,
+      "cool_time": 8000
+    },
+    {
+      "skill": 13,
+      "weapon": 3,
+      "command": true,
+      "mp": 28,
+      "cool_time": 7840
+    },
+    {
+      "skill": 13,
+      "weapon": 4,
+      "command": false,
+      "mp": 30,
+      "cool_time": 8000
+    },
+    {
+      "skill": 13,
+      "weapon": 4,
+      "command": true,
+      "mp": 28,
+      "cool_time": 7840
+    },
+    {
+      "skill": 39,
+      "weapon": 0,
+      "command": false,
+      "mp": 0,
+      "cool_time": 500
+    },
+    {
+      "skill": 39,
+      "weapon": 1,
+      "command": false,
+      "mp": 0,
+      "cool_time": 500
+    },
+    {
+      "skill": 39,
+      "weapon": 2,
+      "command": false,
+      "mp": 0,
+      "cool_time": 500
+    },
+    {
+      "skill": 39,
+      "weapon": 3,
+      "command": false,
+      "mp": 0,
+      "cool_time": 500
+    },
+    {
+      "skill": 39,
+      "weapon": 4,
+      "command": false,
+      "mp": 0,
+      "cool_time": 500
+    },
+    {
+      "skill": 40,
+      "weapon": 0,
+      "command": false,
+      "mp": 12,
+      "cool_time": 60000
+    },
+    {
+      "skill": 40,
+      "weapon": 1,
+      "command": false,
+      "mp": 12,
+      "cool_time": 60000
+    },
+    {
+      "skill": 40,
+      "weapon": 2,
+      "command": false,
+      "mp": 12,
+      "cool_time": 60000
+    },
+    {
+      "skill": 40,
+      "weapon": 3,
+      "command": false,
+      "mp": 12,
+      "cool_time": 60000
+    },
+    {
+      "skill": 40,
+      "weapon": 4,
+      "command": false,
+      "mp": 12,
+      "cool_time": 60000
+    },
+    {
+      "skill": 65,
+      "weapon": 0,
+      "command": false,
+      "mp": 15,
+      "cool_time": 5249
+    },
+    {
+      "skill": 65,
+      "weapon": 0,
+      "command": true,
+      "mp": 15,
+      "cool_time": 5199
+    },
+    {
+      "skill": 65,
+      "weapon": 1,
+      "command": false,
+      "mp": 14,
+      "cool_time": 5000
+    },
+    {
+      "skill": 65,
+      "weapon": 1,
+      "command": true,
+      "mp": 13,
+      "cool_time": 4950
+    },
+    {
+      "skill": 65,
+      "weapon": 2,
+      "command": false,
+      "mp": 13,
+      "cool_time": 4749
+    },
+    {
+      "skill": 65,
+      "weapon": 2,
+      "command": true,
+      "mp": 13,
+      "cool_time": 4699
+    },
+    {
+      "skill": 65,
+      "weapon": 3,
+      "command": false,
+      "mp": 14,
+      "cool_time": 5000
+    },
+    {
+      "skill": 65,
+      "weapon": 3,
+      "command": true,
+      "mp": 13,
+      "cool_time": 4950
+    },
+    {
+      "skill": 65,
+      "weapon": 4,
+      "command": false,
+      "mp": 14,
+      "cool_time": 5000
+    },
+    {
+      "skill": 65,
+      "weapon": 4,
+      "command": true,
+      "mp": 13,
+      "cool_time": 4950
+    },
+    {
+      "skill": 66,
+      "weapon": 0,
+      "command": false,
+      "mp": 66,
+      "cool_time": 20999
+    },
+    {
+      "skill": 66,
+      "weapon": 0,
+      "command": true,
+      "mp": 63,
+      "cool_time": 20599
+    },
+    {
+      "skill": 66,
+      "weapon": 1,
+      "command": false,
+      "mp": 60,
+      "cool_time": 20000
+    },
+    {
+      "skill": 66,
+      "weapon": 1,
+      "command": true,
+      "mp": 57,
+      "cool_time": 19600
+    },
+    {
+      "skill": 66,
+      "weapon": 2,
+      "command": false,
+      "mp": 56,
+      "cool_time": 18999
+    },
+    {
+      "skill": 66,
+      "weapon": 2,
+      "command": true,
+      "mp": 54,
+      "cool_time": 18600
+    },
+    {
+      "skill": 66,
+      "weapon": 3,
+      "command": false,
+      "mp": 60,
+      "cool_time": 20000
+    },
+    {
+      "skill": 66,
+      "weapon": 3,
+      "command": true,
+      "mp": 57,
+      "cool_time": 19600
+    },
+    {
+      "skill": 66,
+      "weapon": 4,
+      "command": false,
+      "mp": 60,
+      "cool_time": 20000
+    },
+    {
+      "skill": 66,
+      "weapon": 4,
+      "command": true,
+      "mp": 57,
+      "cool_time": 19600
+    },
+    {
+      "skill": 68,
+      "weapon": 0,
+      "command": false,
+      "mp": 77,
+      "cool_time": 20999
+    },
+    {
+      "skill": 68,
+      "weapon": 0,
+      "command": true,
+      "mp": 74,
+      "cool_time": 20599
+    },
+    {
+      "skill": 68,
+      "weapon": 1,
+      "command": false,
+      "mp": 70,
+      "cool_time": 20000
+    },
+    {
+      "skill": 68,
+      "weapon": 1,
+      "command": true,
+      "mp": 67,
+      "cool_time": 19600
+    },
+    {
+      "skill": 68,
+      "weapon": 2,
+      "command": false,
+      "mp": 66,
+      "cool_time": 18999
+    },
+    {
+      "skill": 68,
+      "weapon": 2,
+      "command": true,
+      "mp": 63,
+      "cool_time": 18600
+    },
+    {
+      "skill": 68,
+      "weapon": 3,
+      "command": false,
+      "mp": 70,
+      "cool_time": 20000
+    },
+    {
+      "skill": 68,
+      "weapon": 3,
+      "command": true,
+      "mp": 67,
+      "cool_time": 19600
+    },
+    {
+      "skill": 68,
+      "weapon": 4,
+      "command": false,
+      "mp": 70,
+      "cool_time": 20000
+    },
+    {
+      "skill": 68,
+      "weapon": 4,
+      "command": true,
+      "mp": 67,
+      "cool_time": 19600
+    },
+    {
+      "skill": 69,
+      "weapon": 0,
+      "command": false,
+      "mp": 125,
+      "cool_time": 40000
+    },
+    {
+      "skill": 69,
+      "weapon": 0,
+      "command": true,
+      "mp": 119,
+      "cool_time": 39200
+    },
+    {
+      "skill": 69,
+      "weapon": 1,
+      "command": false,
+      "mp": 125,
+      "cool_time": 40000
+    },
+    {
+      "skill": 69,
+      "weapon": 1,
+      "command": true,
+      "mp": 119,
+      "cool_time": 39200
+    },
+    {
+      "skill": 69,
+      "weapon": 2,
+      "command": false,
+      "mp": 125,
+      "cool_time": 40000
+    },
+    {
+      "skill": 69,
+      "weapon": 2,
+      "command": true,
+      "mp": 119,
+      "cool_time": 39200
+    },
+    {
+      "skill": 69,
+      "weapon": 3,
+      "command": false,
+      "mp": 125,
+      "cool_time": 40000
+    },
+    {
+      "skill": 69,
+      "weapon": 3,
+      "command": true,
+      "mp": 119,
+      "cool_time": 39200
+    },
+    {
+      "skill": 69,
+      "weapon": 4,
+      "command": false,
+      "mp": 125,
+      "cool_time": 40000
+    },
+    {
+      "skill": 69,
+      "weapon": 4,
+      "command": true,
+      "mp": 119,
+      "cool_time": 39200
+    },
+    {
+      "skill": 83,
+      "weapon": 0,
+      "command": false,
+      "mp": 500,
+      "cool_time": 180000
+    },
+    {
+      "skill": 83,
+      "weapon": 0,
+      "command": true,
+      "mp": 479,
+      "cool_time": 176400
+    },
+    {
+      "skill": 83,
+      "weapon": 1,
+      "command": false,
+      "mp": 500,
+      "cool_time": 180000
+    },
+    {
+      "skill": 83,
+      "weapon": 1,
+      "command": true,
+      "mp": 479,
+      "cool_time": 176400
+    },
+    {
+      "skill": 83,
+      "weapon": 2,
+      "command": false,
+      "mp": 500,
+      "cool_time": 180000
+    },
+    {
+      "skill": 83,
+      "weapon": 2,
+      "command": true,
+      "mp": 479,
+      "cool_time": 176400
+    },
+    {
+      "skill": 83,
+      "weapon": 3,
+      "command": false,
+      "mp": 500,
+      "cool_time": 180000
+    },
+    {
+      "skill": 83,
+      "weapon": 3,
+      "command": true,
+      "mp": 479,
+      "cool_time": 176400
+    },
+    {
+      "skill": 83,
+      "weapon": 4,
+      "command": false,
+      "mp": 500,
+      "cool_time": 180000
+    },
+    {
+      "skill": 83,
+      "weapon": 4,
+      "command": true,
+      "mp": 479,
+      "cool_time": 176400
+    }
+  ],
+  "attacks": [
+    {
+      "skill": 13,
+      "level": 1,
+      "ms": 0,
+      "bonus": 250,
+      "push": 300,
+      "lift": 200
+    },
+    {
+      "skill": 13,
+      "level": 5,
+      "ms": 0,
+      "bonus": 324,
+      "push": 300,
+      "lift": 200
+    },
+    {
+      "skill": 13,
+      "level": 20,
+      "ms": 0,
+      "bonus": 600,
+      "push": 300,
+      "lift": 200
+    },
+    {
+      "skill": 65,
+      "level": 1,
+      "ms": 0,
+      "bonus": 120,
+      "push": 0,
+      "lift": 0
+    },
+    {
+      "skill": 65,
+      "level": 5,
+      "ms": 0,
+      "bonus": 166,
+      "push": 0,
+      "lift": 0
+    },
+    {
+      "skill": 65,
+      "level": 20,
+      "ms": 0,
+      "bonus": 340,
+      "push": 0,
+      "lift": 0
+    },
+    {
+      "skill": 68,
+      "level": 1,
+      "ms": 0,
+      "bonus": 300,
+      "push": 0,
+      "lift": 500
+    },
+    {
+      "skill": 68,
+      "level": 1,
+      "ms": 1,
+      "bonus": 300,
+      "push": 0,
+      "lift": 500
+    },
+    {
+      "skill": 68,
+      "level": 1,
+      "ms": 500,
+      "bonus": 500,
+      "push": 0,
+      "lift": 600
+    },
+    {
+      "skill": 68,
+      "level": 1,
+      "ms": 999,
+      "bonus": 699,
+      "push": 0,
+      "lift": 699
+    },
+    {
+      "skill": 68,
+      "level": 1,
+      "ms": 1000,
+      "bonus": 700,
+      "push": 0,
+      "lift": 700
+    },
+    {
+      "skill": 68,
+      "level": 1,
+      "ms": 1100,
+      "bonus": 700,
+      "push": 0,
+      "lift": 700
+    },
+    {
+      "skill": 68,
+      "level": 5,
+      "ms": 0,
+      "bonus": 384,
+      "push": 0,
+      "lift": 500
+    },
+    {
+      "skill": 68,
+      "level": 5,
+      "ms": 1,
+      "bonus": 384,
+      "push": 0,
+      "lift": 500
+    },
+    {
+      "skill": 68,
+      "level": 5,
+      "ms": 500,
+      "bonus": 626,
+      "push": 0,
+      "lift": 600
+    },
+    {
+      "skill": 68,
+      "level": 5,
+      "ms": 999,
+      "bonus": 867,
+      "push": 0,
+      "lift": 699
+    },
+    {
+      "skill": 68,
+      "level": 5,
+      "ms": 1000,
+      "bonus": 868,
+      "push": 0,
+      "lift": 700
+    },
+    {
+      "skill": 68,
+      "level": 5,
+      "ms": 1100,
+      "bonus": 868,
+      "push": 0,
+      "lift": 700
+    },
+    {
+      "skill": 68,
+      "level": 20,
+      "ms": 0,
+      "bonus": 700,
+      "push": 0,
+      "lift": 500
+    },
+    {
+      "skill": 68,
+      "level": 20,
+      "ms": 1,
+      "bonus": 700,
+      "push": 0,
+      "lift": 500
+    },
+    {
+      "skill": 68,
+      "level": 20,
+      "ms": 500,
+      "bonus": 1100,
+      "push": 0,
+      "lift": 600
+    },
+    {
+      "skill": 68,
+      "level": 20,
+      "ms": 999,
+      "bonus": 1499,
+      "push": 0,
+      "lift": 699
+    },
+    {
+      "skill": 68,
+      "level": 20,
+      "ms": 1000,
+      "bonus": 1500,
+      "push": 0,
+      "lift": 700
+    },
+    {
+      "skill": 68,
+      "level": 20,
+      "ms": 1100,
+      "bonus": 1500,
+      "push": 0,
+      "lift": 700
+    },
+    {
+      "skill": 69,
+      "level": 1,
+      "ms": 0,
+      "bonus": 250,
+      "push": 0,
+      "lift": 0
+    },
+    {
+      "skill": 69,
+      "level": 5,
+      "ms": 0,
+      "bonus": 324,
+      "push": 0,
+      "lift": 0
+    },
+    {
+      "skill": 69,
+      "level": 20,
+      "ms": 0,
+      "bonus": 600,
+      "push": 0,
+      "lift": 0
+    }
+  ]
+}

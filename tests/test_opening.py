@@ -6,6 +6,7 @@ import unittest
 
 import test_characters as characters
 from reference_dungeon_exe import DungeonMachine, loading_data
+from viewport import INSET, SIZE
 
 
 class OpeningSource(unittest.TestCase):
@@ -353,12 +354,15 @@ class Opening(unittest.TestCase):
             self.assertEqual(cursor['position'], [300, 215])
             self.assertEqual((cursor['visible'], cursor['owns_pointer'], cursor['frame']), (True, True, 62))
         width, height, rows = characters.png(png)
-        self.assertEqual((width, height), (640, 480))
-        # 首帧四边都有画面。跳过底部控制条所在区域，避免把按钮误认作漫画。
+        self.assertEqual((width, height), SIZE)
+        # 漫画保留原插图。宽屏两端由场景遮罩覆盖，正文边缘不能被遮罩截去。
+        left, right = INSET * 3, (width - INSET) * 3
+        mask = bytes([16, 16, 16]) * INSET
+        for row in rows:
+            self.assertEqual((row[:left], row[right:]), (mask, mask))
+            self.assertTrue(any(row[left:left+3]) and any(row[right-3:right]))
         for row in (rows[0], rows[-1]):
-            self.assertTrue(any(row[:192 * 3]) and any(row[448 * 3:]))
-        for side in (slice(0, 3), slice(-3, None)):
-            self.assertTrue(all(any(row[side]) for row in rows))
+            self.assertTrue(any(row[left:left+192 * 3]) and any(row[right-192 * 3:right]))
 
     def test_comic_and_giveup(self):
         """逐职业走前后翻页、取消、跳过、提前回城与重新选择。"""

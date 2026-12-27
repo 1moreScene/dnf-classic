@@ -10,6 +10,16 @@ import unittest
 from contextlib import closing, ExitStack
 import test_characters as chars
 import test_town_presence as town
+from viewport import INSET
+
+
+# 100% 底栏上沿在 392。候战纸页按剩余高度缩放，底部操作框整体上移。
+SHIFT = 392 - 420
+
+
+def room_row(y):
+    """换算等待室的战场预览、席位与邀请按钮所在行。"""
+    return (y * (350 + SHIFT) + 175) // 350
 
 
 def until(peer, kind, opcode):
@@ -52,6 +62,36 @@ def seed_items(root, items):
 
 class RoomListHit(unittest.TestCase):
     """本地原版目录与扩展快捷栏的重叠区域。"""
+
+    def test_original_room_community(self):
+        """执行原社区行启用和快捷键分支，固定同一决斗频道，仅改变场景号。"""
+        from reference_game_windows_exe import OriginalGameWindows
+        from unicorn.x86_const import (UC_X86_REG_EAX, UC_X86_REG_EBP, UC_X86_REG_EDI,
+                                       UC_X86_REG_EIP, UC_X86_REG_ESP)
+        m = OriginalGameWindows()
+        m.write(0x108BDD8, m.manager + 0x6000)
+        m.write(m.manager + 0x6000 + 0x4E8, 4)
+        # 95051E 还访问个人信息与系统菜单，为三组分别准备控件数组。
+        for index, count in ((0, 8), (1, 9), (4, 6)):
+            group = m.manager + 0x2000 + index * 0x800
+            rows = group + 0x100
+            m.write(m.manager + 0x1A44 + 4 * index, group)
+            m.write(group + 0xB0, rows, rows + 4 * count)
+            m.write(rows, *(group + 0x200 + 0x40 * i for i in range(count)))
+        community = m.read(m.read(m.manager + 0x1A48) + 0xB0)
+        for scene, end, shortcut in ((1, 0x950C8A, 0xA47FF6), (4, 0x9506DB, 0xA48395)):
+            m.cpu.reg_write(UC_X86_REG_ESP, m.stack - 0x100)
+            m.cpu.reg_write(UC_X86_REG_EBP, m.stack)
+            m.cpu.reg_write(UC_X86_REG_EDI, m.manager)
+            m.write(m.stack + 12, scene)
+            m.cpu.emu_start(0x9502AC, 0x9502FB, count=400)
+            m.cpu.emu_start(0x95051E, end, count=500)
+            self.assertEqual(m.cpu.reg_read(UC_X86_REG_EIP), end)
+            flags = [m.cpu.mem_read(m.read(community + 4 * i) + 0x11, 1)[0] for i in range(9)]
+            self.assertEqual(flags, [int(scene == 1)] * 9)
+            m.cpu.reg_write(UC_X86_REG_EAX, scene)
+            m.cpu.emu_start(0xA47FDA, shortcut, count=16)
+            self.assertEqual(m.cpu.reg_read(UC_X86_REG_EIP), shortcut)
 
     def test_room_list_bounds(self):
         """执行原目录与扩展槽定位，按管理器的相对顺序构造子链并运行 BC9960。"""
@@ -152,12 +192,12 @@ class Pvp(unittest.TestCase):
         report,_ = self.ui(ENTER + [click('hud:navigation:2'),click('contents:pvp'),
             wait('game-window:pvp:channel:51'),click('game-window:pvp:channel:51'),
             wait('pvp:create'),click('pvp:create'),click('pvp:confirm'),wait('pvp:map'),
-            dict(type='pointer',x=502,y=124),dict(type='mouse',down=True),
+            dict(type='pointer',x=502 + INSET,y=room_row(124)),dict(type='mouse',down=True),
             dict(type='tick',milliseconds=40),dict(type='pointer',x=335,y=268),
             dict(type='mouse',down=False),shot('released-outside'),
-            *hold_button(502,124,'change-map'),*hold_button(548,166,'pick-map'),
-            *hold_button(580,321,'accept-map'),*hold_button(574,148,'choose-side'),
-            *hold_button(554,176,'blue'),*hold_button(395,400,'leave-room'),wait('pvp:create')])
+            *hold_button(502 + INSET, room_row(124), 'change-map'),*hold_button(548 + INSET, 166, 'pick-map'),
+            *hold_button(580 + INSET, 321, 'accept-map'),*hold_button(574 + INSET, room_row(141) + 7, 'choose-side'),
+            *hold_button(554 + INSET, room_row(141) + 35, 'blue'),*hold_button(395 + INSET, 400 + SHIFT, 'leave-room'),wait('pvp:create')])
         pts=report['checkpoints']
         self.assertNotIn('pvp:map-confirm',pts['released-outside']['control_names'])
         self.assertIn('pvp:map-confirm',pts['change-map-up']['control_names'])
@@ -180,7 +220,7 @@ class Pvp(unittest.TestCase):
             click('hud:navigation:2'),click('contents:pvp'),wait('game-window:pvp:channel:51'),
             click('game-window:pvp:channel:51'),wait('pvp:join:1'),click('pvp:join:1'),
             click('pvp:accept'),wait('pvp:ready'),wait('town-player-'+str(host.actor)+'-name'),
-            *hold_button(116,270,'inspect-player'),wait('party-inspect'),click('party-inspect'),
+            *hold_button(116 - INSET, 270, 'inspect-player'),wait('party-inspect'),click('party-inspect'),
             dict(type='wait_status',inspecting='决斗甲'),shot('pub-inspection')])
 
     def test_room_pointer_guest(self):
@@ -197,11 +237,11 @@ class Pvp(unittest.TestCase):
         self.ui([sync,dict(type='key',key='ArrowRight'),dict(type='key',key='Enter'),sync,
             click('hud:navigation:2'),click('contents:pvp'),wait('game-window:pvp:channel:51'),
             click('game-window:pvp:channel:51'),wait('pvp:join:1'),click('pvp:join:1'),
-            click('pvp:accept'),wait('pvp:ready'),*hold_button(510,400,'ready-guest'),
+            click('pvp:accept'),wait('pvp:ready'),*hold_button(510 + INSET, 400 + SHIFT, 'ready-guest'),
             dict(type='wait_status',control='pvp:ready',button_frame=29),
-            *hold_button(510,400,'cancel-guest'),
+            *hold_button(510 + INSET, 400 + SHIFT, 'cancel-guest'),
             dict(type='wait_status',control='pvp:ready',button_frame=32),
-            *hold_button(510,400,'ready-again'),
+            *hold_button(510 + INSET, 400 + SHIFT, 'ready-again'),
             dict(type='wait_status',control='pvp:ready',button_frame=29)])
         changes=[]
         for _ in range(80):
@@ -235,8 +275,115 @@ class Pvp(unittest.TestCase):
         self.assertIn('pvp-wait',result['checkpoints']['room']['control_names'])
         self.assertEqual(result['flow']['channel']['number'],51)
 
+    def test_room_party_ui(self):
+        """大厅可查普通队伍，入座后菜单和快捷键均失效，退房后可再次建队。"""
+        from test_options import ENTER, click, point, tap
+        with closing(self.peer()) as actor:
+            actor.roster()
+            actor.create('入座甲')
+        wait = lambda name: dict(type='wait_status', control=name)
+        report, _ = self.ui(ENTER + [
+            click('hud:navigation:2'), click('contents:pvp'),
+            wait('game-window:pvp:channel:51'), click('game-window:pvp:channel:51'),
+            wait('pvp:create'), tap(']'), shot('lobby-list'), tap('Escape'),
+            click('pvp:create'), click('pvp:confirm'), wait('pvp:map'),
+            tap(']'), shot('room-key'), click('hud:navigation:1'),
+            # 社区第三行。点击禁用行后菜单应留在原位，不能穿透到下层。
+            *point(318, 255), shot('room-menu'), tap('Escape'),
+            click('pvp:close'), wait('pvp:create'), click('hud:navigation:1'),
+            click('community:party'), click('party-edit'), click('party-save'),
+            dict(type='wait_server'), dict(type='wait_status', party_size=1), shot('created')])
+        pts = report['checkpoints']
+        self.assertIn('party-edit', pts['lobby-list']['control_names'])
+        for name in ('room-key', 'room-menu'):
+            self.assertNotIn('party-edit', pts[name]['control_names'])
+            self.assertIn('pvp:map', pts[name]['control_names'])
+            self.assertIsNone(pts[name]['flow']['modal'])
+        menu = pts['room-menu']
+        for control in ('community:party', 'community:friends'):
+            self.assertTrue(menu['ui']['states'][menu['control_names'].index(control)]['disabled'])
+        self.assertIsNotNone(pts['created']['party']['own'])
+        self.assertIsNone(pts['created']['flow']['modal'])
+
+    def test_room_party_protocol(self):
+        """同一条创建请求在房主、参战席和观察席均被拒绝，离房后在本频道成功。"""
+        host, guest = self.players(2)
+        ok, party = bytes([1]), bytes([1, 4])
+        self.assertEqual(request(host, 53, bytes([1, 0, 0, 0, 0])), ok)
+        self.assertEqual(request(guest, 54, bytes([1, 0, 0]))[0], 1)
+        for peer in (host, guest):
+            self.assertEqual(request(peer, 12, party), bytes([0, 19]))
+        self.assertEqual(request(guest, 55, bytes([1, 3])), ok)
+        self.assertEqual(request(guest, 12, party), bytes([0, 19]))
+        self.assertEqual(request(guest, 55, bytes([1, 254])), ok)
+        self.assertEqual(request(guest, 12, party), ok)
+
+    def test_room_party_late_reply(self):
+        """本机收到入座通知前提交建队，处理同批通知与错误 19，不能弹出登录公告。"""
+        from concurrent.futures import ThreadPoolExecutor
+        import select
+        import socket
+        from unittest.mock import patch
+        from test_options import ENTER, click, tap
+
+        def delay_seats(listener, address):
+            """只推迟首份非空名册及后续帧，等真实命令 12 回执到达再按原序交付。"""
+            client, server = chars.tls_proxy(listener, address)
+            with client, server:
+                pending, held = bytearray(), bytearray()
+                reply = None
+                while ready := select.select([client, server], [], [], 15)[0]:
+                    for sock in ready:
+                        data = sock.recv(65536)
+                        if not data:
+                            return reply
+                        if sock is client or reply is not None:
+                            (server if sock is client else client).sendall(data)
+                            continue
+                        pending.extend(data)
+                        while len(pending) >= 7:
+                            kind, opcode, size = struct.unpack_from('<BHI', pending)
+                            self.assertGreaterEqual(size, 7)
+                            if len(pending) < size:
+                                break
+                            packet = pending[:size]
+                            del pending[:size]
+                            # 通知 41 的空表只有两字节数量，另含七字节包头和四字节尾部。
+                            seats = kind == 0 and (opcode == 43 or opcode == 41 and size > 13)
+                            if not held and not seats:
+                                client.sendall(packet)
+                                continue
+                            held.extend(packet)
+                            if (kind, opcode) == (1, 12):
+                                client.sendall(held + pending)
+                                reply = bytes((((b << 6) | (b >> 2)) & 255) ^ 0xb5 for b in packet[7:])
+                                break
+                return reply
+
+        with closing(self.peer()) as actor:
+            actor.roster()
+            actor.create('迟到甲')
+        wait = lambda name: dict(type='wait_status', control=name)
+        with socket.socket() as listener, ThreadPoolExecutor(max_workers=1) as pool:
+            listener.bind(('127.0.0.1', 0))
+            listener.listen()
+            listener.settimeout(10)
+            reply = pool.submit(delay_seats, listener, self.address)
+            with patch.object(self, 'address', listener.getsockname()):
+                report, _ = self.ui(ENTER + [
+                    click('hud:navigation:2'), click('contents:pvp'),
+                    wait('game-window:pvp:channel:51'), click('game-window:pvp:channel:51'),
+                    wait('pvp:create'), click('pvp:create'), click('pvp:confirm'),
+                    tap('Escape'), tap(']'), click('party-edit'), click('party-save'),
+                    dict(type='wait_server'), wait('pvp:map'), shot('seated')])
+            self.assertEqual(reply.result(), bytes([0, 19]))
+        seated = report['checkpoints']['seated']
+        self.assertFalse(seated['flow']['pending'])
+        self.assertIsNone(seated['flow']['modal'])
+        self.assertFalse(seated['party']['visible'])
+
     def test_room_list_input(self):
-        """同一点在城镇能拾取赛利亚，打开目录后应由空白面板接收，关闭后恢复。"""
+        """宽屏目录位于赛丽亚右侧，面板拦截空白处的输入，下方快捷栏仍可拖动。"""
         from test_options import ENTER, click
         from test_npc import click as at, pointer
         from test_skill_quickslot import bar, drag
@@ -249,18 +396,19 @@ class Pvp(unittest.TestCase):
             pointer(372,199),shot('before-list'),
             click('hud:navigation:2'),click('contents:pvp'),wait('game-window:pvp:channel:51'),
             click('game-window:pvp:channel:51'),wait('pvp:create'),
-            pointer(372,199),shot('over-list'),*at(372,199),shot('pressed-list'),
+            pointer(372,199),shot('beside-list'),pointer(372 + INSET,199),shot('over-list'),
+            *at(372 + INSET,199),shot('pressed-list'),
             pointer(490,320),dict(type='right_mouse',down=True),dict(type='right_mouse',down=False),
             dict(type='tick',milliseconds=300),shot('right-list'),
-            *drag((390, 451), (390, 425)), shot('covered'),
-            *drag((390, 451), (390, 426)), shot('edge'),
+            *drag((390, 451), (505, 391)), shot('covered'),
+            *drag((390, 451), (505, 405)), shot('edge'),
             click('pvp:close'),dict(type='wait_server'),wait('hud:navigation:2'),pointer(372,199),shot('after-list')])
         pts = result['checkpoints']
         self.assertEqual(bar(pts['covered']), bar(pts['over-list']))
-        self.assertEqual(bar(pts['edge'])[216], bar(pts['covered'])[0])
+        self.assertEqual(bar(pts['edge'])[220], bar(pts['covered'])[0])
         self.assertNotIn(0, bar(pts['edge']))
         self.assertEqual(pts['right-list']['town']['player']['axes'],pts['over-list']['town']['player']['axes'])
-        for name in ('before-list','after-list'):
+        for name in ('before-list','beside-list','after-list'):
             self.assertIn(pts[name]['ui']['cursor']['frame'],range(120,124))
         for name in ('over-list','pressed-list'):
             self.assertEqual(pts[name]['ui']['cursor']['frame'],62)
@@ -278,10 +426,10 @@ class Pvp(unittest.TestCase):
         result, _ = self.ui(ENTER + [
             click('hud:navigation:2'),click('contents:pvp'),wait('game-window:pvp:channel:51'),
             click('game-window:pvp:channel:51'),wait('pvp:create'),dict(type='tick',milliseconds=4800),
-            *at(516,388),shot('preset-window'),click('pvp:title'),click('pvp:confirm'),
+            *at(623,355),shot('preset-window'),click('pvp:title'),click('pvp:confirm'),
             shot('empty-title'),click('dialog-ok'),click('pvp:title'),dict(type='text',text='房%间'),
-            click('pvp:confirm'),shot('invalid-title'),click('dialog-ok'),*at(605,365),shot('preset-list'),
-            *at(460,400),shot('preset-selected'),click('pvp:confirm'),wait('pvp:map'),
+            click('pvp:confirm'),shot('invalid-title'),click('dialog-ok'),*at(712,319),shot('preset-list'),
+            *at(567,354),shot('preset-selected'),click('pvp:confirm'),wait('pvp:map'),
             dict(type='tick',milliseconds=33),shot('preset-room')])
         pts=result['checkpoints']
         self.assertEqual(pts['empty-title']['flow']['modal']['message'],'请输入房间名')
@@ -291,9 +439,9 @@ class Pvp(unittest.TestCase):
             self.assertEqual(form['ui']['states'][form['control_names'].index(control)]['text'],label)
         panel=pts['preset-list']
         title=panel['control_names'].index('pvp:title')
-        self.assertEqual(panel['ui']['states'][title]['position'],[454,360])
+        self.assertEqual(panel['ui']['states'][title]['position'],[561,314])
         rows=[h['rect'] for h in panel['ui']['hits'] if h['control']==title and h['action']['type']=='list_row']
-        self.assertEqual(rows[:2],[[449,374,168,18],[449,392,168,18]])
+        self.assertEqual(rows[:2],[[556,328,168,18],[556,346,168,18]])
         room=pts['preset-room']
         self.assertEqual(room['ui']['states'][room['control_names'].index('pvp-room-title')]['text'],'高手请进 (1/8)')
 
@@ -401,7 +549,8 @@ class Pvp(unittest.TestCase):
             *drag((450, 451), (403, 135), [pointer(403, 135), dict(type='tick', milliseconds=80),
                                          shot('blood')]), shot('placed'),
             key('Escape'), shot('idle'),
-            *drag((390, 451), (390, 426)), shot('room-covered'),
+            *drag((390, 451), (505, 391)), shot('room-covered'),
+            *drag((390, 451), (505, 405)), shot('room-edge'),
             click('pvp:close'), wait('pvp:create'), shot('left'), click('pvp:close'),
             wait('hud:stamina'), dict(type='wait_status', stamina=19), shot('home')])
         pts = result['checkpoints']
@@ -422,6 +571,7 @@ class Pvp(unittest.TestCase):
         self.assertEqual(pts['blood']['game_ui']['skill_inventory'][0]['slot'], 90)
         self.assertEqual(pts['placed']['game_ui']['skill_inventory'][1]['icon']['id'], 64)
         self.assertEqual(bar(pts['room-covered']), bar(idle))
+        self.assertEqual(bar(pts['room-edge'])[220], bar(idle)[0])
         self.assertEqual(idle['ui']['states'][idle['control_names'].index('pvp-room-title')]['text'],'酒馆 (1/8)')
         self.assertIn('inventory:kind:1',pts['bag']['control_names'])
         self.assertNotIn('inventory:kind:1',pts['idle']['control_names'])
@@ -524,8 +674,8 @@ class Pvp(unittest.TestCase):
 
             def choose(option, y):
                 """经过本人的选队菜单提交真实席号。"""
-                self.assertIn('pvp:side:'+str(option),step(1,click=[573,149])['controls'])
-                step(1,click=[552,y])
+                self.assertIn('pvp:side:'+str(option),step(1,click=[573 + INSET, room_row(141) + 8])['controls'])
+                step(1,click=[552 + INSET, room_row(141) + y - 141])
 
             def observing(host, guest):
                 """名单仍有两人，场景内只剩房主。"""
@@ -551,11 +701,11 @@ class Pvp(unittest.TestCase):
                 self.assertEqual(f['motion'],'Rest')
             point = guest['town']['waiting'][uid]['position']
             # 房主在客人选队期间关闭另一空座，41 和 43 不应吞掉已打开的下拉框。
-            self.assertIn('pvp:side:3',step(1,click=[573,149])['controls'])
-            step(0,click=[554,191])
+            self.assertIn('pvp:side:3',step(1,click=[573 + INSET, room_row(141) + 8])['controls'])
+            step(0,click=[554 + INSET, room_row(191)])
             _,menu = wait_for(lambda a,b: 'pvp-closed-seat-2' in b['controls'])
             self.assertIn('pvp:side:3',menu['controls'])
-            step(1,click=[552,188])
+            step(1,click=[552 + INSET, room_row(141) + 47])
             wait_for(observing)
             for i in range(2):
                 s = step(i, 'observer-'+('guest' if i else 'host'))
@@ -576,7 +726,7 @@ class Pvp(unittest.TestCase):
                 heights.append(next(iter(state['town']['waiting'].values()))['position'][2])
                 time.sleep(.012)
             self.assertGreater(max(heights),0)
-            step(0,click=[448,371])
+            step(0,click=[448 + INSET, 371 + SHIFT])
             # 非房主始终有 mode-solo 图片，须等到其房间状态已切换，再打开个人战菜单。
             wait_for(lambda a,b: observing(a,b) and 'pvp:team' in a['controls']
                      and 'mode-solo' in b['controls'] and a['room_mode']==b['room_mode']==0)
@@ -596,7 +746,7 @@ class Pvp(unittest.TestCase):
             wait_for(observing)
             choose(0,162)
             wait_for(both)
-            step(1,click=[510,400])
+            step(1,click=[510 + INSET, 400 + SHIFT])
             wait_for(lambda a,b: both(a,b) and 'pvp:ready' in a['controls'])
         self.play_clients(False,waiting=check)
 
@@ -631,14 +781,14 @@ class Pvp(unittest.TestCase):
             """拒绝后再手动申请加入，验证两个按键没有穿透。"""
             step, wait = self.room_controls(tick)
             wait(0, 'pvp:invite')
-            step(0, [505,330], 'decline-open')
+            step(0, [505 + INSET, room_row(330)], 'decline-open')
             wait(0, 'pvp-invitation')
             step(0, [342,124])
             wait(1, 'party-no')
             step(1, [346,267])
             wait(1, 'pvp:join:1')
             self.assertNotIn('party-yes', step(1))
-            step(1, [464,81])
+            step(1, [464 + INSET, 55])
             wait(1, 'pvp:accept')
             self.assertNotIn('pvp-name-1', step(0))
 
@@ -650,7 +800,7 @@ class Pvp(unittest.TestCase):
             """由房主发起，受邀人不点击房间目录。"""
             step, wait = self.room_controls(tick)
             wait(0, 'pvp:invite')
-            step(0, [505,330])
+            step(0, [505 + INSET, room_row(330)])
             wait(0, 'pvp-invitation')
             controls = step(0, image='invite-window')
             self.assertEqual(sum(c.startswith('pvp:invite-player:') for c in controls), 1)
@@ -661,7 +811,7 @@ class Pvp(unittest.TestCase):
             step(0, [236,309])
             step(1, [282,267])
             wait(1, 'pvp:ready')
-            step(1, [508,400])
+            step(1, [508 + INSET, 400 + SHIFT])
             wait(0, 'pvp:ready')
             self.assertIn('pvp-name-1', step(0, image='invite-joined'))
 
@@ -757,7 +907,7 @@ class Pvp(unittest.TestCase):
             """按实际控件等待两端刷新，检查弹窗不穿透到目录。"""
             step, wait = self.room_controls(tick)
             wait(0,'pvp:ready')
-            step(0,[394,171])
+            step(0,[394 + INSET, room_row(171)])
             wait(0,'pvp:accept')
             step(0,[288,267])
             wait(1,'pvp:create')
@@ -769,23 +919,23 @@ class Pvp(unittest.TestCase):
             self.assertIn('dialog-ok',guest)
             self.assertNotIn('dialog-ok',host)
             self.assertEqual(tick(0,inspect_waiting=True)['chat_last'],'[比武乙]被房主强行请出房间')
-            self.assertNotIn('pvp:accept',step(1,[464,81]))
+            self.assertNotIn('pvp:accept',step(1,[464 + INSET, 55]))
             self.assertNotIn('dialog-ok',step(1,[320,258]))
-            step(0,[404,170])
+            step(0,[404 + INSET, room_row(170)])
             wait(0,'pvp-closed-seat-1')
-            step(0,[604,170])
+            step(0,[604 + INSET, room_row(170)])
             for _ in range(90):
                 if 'pvp-closed-seat-1' not in step(0):
                     break
                 time.sleep(.025)
             self.assertNotIn('pvp-closed-seat-1',step(0))
-            step(1,[464,81])
+            step(1,[464 + INSET, 55])
             wait(1,'pvp:accept')
             step(1,[320,313])
             wait(1,'pvp:ready')
             wait(0,'pvp:kick:1')
             self.assertIn('pvp-wait',step(0,image='kick-rejoined'))
-            step(1,[395,399])
+            step(1,[395 + INSET, 399 + SHIFT])
             wait(1,'pvp:create')
             self.assertNotIn('dialog-ok',step(1))
 
@@ -805,12 +955,12 @@ class Pvp(unittest.TestCase):
             self.select(middle,2)
             self.assertEqual(request(middle,54,bytes([1,0,0]))[0],1)
             self.assertEqual(request(middle,55,bytes([1,1])),bytes([1]))
-            step(1,[464,81])
+            step(1,[464 + INSET, 55])
             wait(1,'pvp:accept')
             step(1,[320,313])
             wait(1,'pvp:ready')
             wait(0,'pvp:kick:2')
-            step(0,[461,170])
+            step(0,[461 + INSET, room_row(170)])
             wait(0,'pvp:accept')
             step(0,[288,267])
             wait(0,'pvp:seat:1')
@@ -830,7 +980,7 @@ class Pvp(unittest.TestCase):
                 self.assertEqual(state['chat_last'],'[比武丙]被房主强行请出房间')
                 frames.append(png(path)[2])
             # 第四行起双方都为空席，房主不应额外显示绿色色块或眼睛。
-            self.assertEqual(*[[line[542*3:568*3] for line in frame[207:317]] for frame in frames])
+            self.assertEqual(*[[line[(542+2*INSET)*3:(568+2*INSET)*3] for line in frame[room_row(207):room_row(317)]] for frame in frames])
 
         self.play_clients(False,waiting=check,invite=True)
 
@@ -840,30 +990,30 @@ class Pvp(unittest.TestCase):
             """实际点击下拉、选项及开始按钮，等待服务器的名单与准备广播。"""
             step, wait = self.room_controls(tick)
             wait(0,'pvp:ready')
-            step(1,[395,399])
+            step(1,[395 + INSET, 399 + SHIFT])
             wait(1,'pvp:join:1')
             wait(0,'pvp-wait')
-            step(0,[498,124])
-            step(0,[527,313])
-            step(0,[527,313])
-            step(0,[539,163])
-            step(0,[578,321])
-            step(1,[464,81])
+            step(0,[498 + INSET, room_row(124)])
+            step(0,[527 + INSET, 313])
+            step(0,[527 + INSET, 313])
+            step(0,[539 + INSET, 163])
+            step(0,[578 + INSET, 321])
+            step(1,[464 + INSET, 55])
             wait(1,'pvp:accept')
             step(1,[320,313])
             wait(1,'pvp:ready')
-            step(1,[510,399])
+            step(1,[510 + INSET, 399 + SHIFT])
             wait(0,'pvp:ready')
-            controls=step(0,[552,170],'rejoined')
+            controls=step(0,[552 + INSET, room_row(170)],'rejoined')
             self.assertNotIn('pvp:seat:1',controls)
             self.assertNotIn('pvp:side:1',controls)
             # 房主点其他成员的整行会打开请出确认，取消后让该成员自行换队。
             self.assertIn('pvp:cancel',controls)
             step(0,[362,267])
-            step(1,[573,149])
+            step(1,[573 + INSET, room_row(141) + 8])
             wait(1,'pvp:side:1')
             step(1,image='sides')
-            step(1,[552,162])
+            step(1,[552 + INSET, room_row(141) + 21])
             wait(0,'pvp-wait')
             # 房主在 41 就能得知双方同色，来客必须等到 44 切回准备帧才可再次准备。
             for frame in (32,29):
@@ -875,16 +1025,16 @@ class Pvp(unittest.TestCase):
                 else:
                     self.fail(('来客准备按钮未更新', frame))
                 if frame == 32:
-                    step(1,[510,400])
-            for controls in (step(0,[510,400],'same-side'), step(1)):
+                    step(1,[510 + INSET, 400 + SHIFT])
+            for controls in (step(0,[510 + INSET, 400 + SHIFT],'same-side'), step(1)):
                 self.assertFalse(any(c.startswith('pvp-team-circle-') for c in controls))
-            step(0,[573,149])
+            step(0,[573 + INSET, room_row(141) + 8])
             wait(0,'pvp:side:2')
             step(0,[230,277])
             self.assertNotIn('pvp:side:2',step(0))
-            step(0,[573,149])
+            step(0,[573 + INSET, room_row(141) + 8])
             wait(0,'pvp:side:2')
-            step(0,[552,175])
+            step(0,[552 + INSET, room_row(141) + 34])
             wait(0,'pvp:ready')
             for i in (0,1):
                 other = tick(1-i,inspect_waiting=True)['town']['entry']['actor_id']
@@ -892,7 +1042,7 @@ class Pvp(unittest.TestCase):
                 controls = step(i,image='opposite-sides' if i==0 else 'opposite-guest')
                 self.assertEqual([c for c in controls if c.startswith('pvp-team-circle-')],
                                  [f'pvp-team-circle-{other}'])
-            step(0,[510,400])
+            step(0,[510 + INSET, 400 + SHIFT])
             for _ in range(100):
                 a,b=tick(0),tick(1)
                 if a and b:
@@ -956,7 +1106,7 @@ class Pvp(unittest.TestCase):
             else:
                 self.fail('酒馆角色未就绪')
             # 来客先打开房主的信息窗口，保持窗口不动，检查新穿上的上衣是否出现。
-            for point in ([116,270], [146,300]):
+            for point in ([116 - INSET, 270], [146 - INSET, 300]):
                 for down in (True, False):
                     tick(1, click=point, down=down, inspect_waiting=True)
             for _ in range(90):
@@ -1188,7 +1338,7 @@ class Pvp(unittest.TestCase):
                     time.sleep(.015)
                 self.assertTrue(all(max(h)>0 for h in heights),heights)
             for n in range(160):
-                first = tick(0, **(dict(click=[510,400]) if n%15==5 else {}))
+                first = tick(0, **(dict(click=[510 + INSET, 400 + SHIFT]) if n%15==5 else {}))
                 second = tick(1)
                 if first and second:
                     break
@@ -1372,13 +1522,13 @@ class Pvp(unittest.TestCase):
                 tick(0, screenshot=str(Path(folder)/(prefix+'returned.png')))
             if not survival and attacker==defender==0:
                 # 9B44E0 以玩家编号为弹窗对象。先点取消，第二次确认后检查双方收到的 41。
-                confirm=tick(0,inspect_waiting=True,click=[394,171],**({'screenshot':str(Path(folder)/'kick.png')} if folder else {}))
+                confirm=tick(0,inspect_waiting=True,click=[394 + INSET, room_row(171)],**({'screenshot':str(Path(folder)/'kick.png')} if folder else {}))
                 self.assertIn('pvp:cancel',confirm['controls'])
                 self.assertEqual(len(confirm['town']['waiting']),2)
                 cancel=tick(0,inspect_waiting=True,click=[362,267])
                 self.assertNotIn('pvp:cancel',cancel['controls'])
                 self.assertIn('pvp:kick:1',cancel['controls'])
-                tick(0,click=[394,171])
+                tick(0,click=[394 + INSET, room_row(171)])
                 tick(0,click=[288,267])
                 for _ in range(60):
                     a=tick(0,inspect_waiting=True)
@@ -1429,7 +1579,15 @@ class Pvp(unittest.TestCase):
 
     def test_maps(self):
         """客席首局取胜后由离屏客户端选图开局，连续九局加载、渲染、结算并返回。"""
+        self.play_maps()
+
+    def play_maps(self):
+        """按桌面宽屏回放频道流程，选图窗跟随右缘，操作框和地图按钮另随底栏上移。"""
         from test_options import click
+        maps = [50025,50035,50036,50018,50019,50037,50038,50039,50040]
+        # 桌面 854 列，100% HUD 上沿在第 392 行。选图按钮随预览区从 350 行缩到 322 行。
+        dx, dy = INSET, SHIFT
+        ready = [510 + dx, 400 + dy]
         host, = self.players(1)
         owner = self.peer()
         owner.roster()
@@ -1468,33 +1626,33 @@ class Pvp(unittest.TestCase):
                 self.fail((expected,view['room_host'],view['room_mode'],view['room_map']))
             try:
                 self.assertIsNone(tick())
-                for i,expected in enumerate([50025,50035,50036,50018,50019,50037,50038,50039,50040],1):
+                for i,expected in enumerate(maps,1):
                     mode = (i - 1) % 5
                     if i == 1:
                         self.assertEqual(request(host,57,bytes([mode])),bytes([1]))
                         self.assertEqual(request(host,62,struct.pack('<H',i)),bytes([1]))
                         waiting(room_host=0,room_mode=mode,room_map=i)
-                        tick(click=[510,400])
+                        tick(click=ready)
                         for _ in range(16):
                             if until(host,0,44)==bytes([1,1]):
                                 break
                         self.assertEqual(request(host,209),bytes([1]))
                     else:
                         self.assertIn('pvp:map',waiting(room_host=1)['controls'])
-                        tick(click=[[448,502,556,394,609][mode],371])
+                        tick(click=[[448,502,556,394,609][mode] + dx, 371 + dy])
                         waiting(room_mode=mode)
-                        tick(click=[502,124])
+                        tick(click=[502 + dx, room_row(124)])
                         if i%4==0:
-                            tick(click=[528,314])
-                        tick(click=[429+116*(i%2),166+90*((i%4)//2)])
-                        tick(click=[580,321])
+                            tick(click=[528 + dx, 314])
+                        tick(click=[429 + 116*(i%2) + dx, 166 + 90*((i%4)//2)])
+                        tick(click=[580 + dx, 321])
                         waiting(room_map=i)
                         self.assertEqual(request(host,56,bytes([1])),bytes([1]))
                         for _ in range(100):
                             if 'pvp:ready' in tick(inspect_waiting=True)['controls']:
                                 break
                             time.sleep(.02)
-                        tick(click=[510,400])
+                        tick(click=ready)
                     for _ in range(100):
                         time.sleep(.016)
                         state=tick()
@@ -1548,12 +1706,16 @@ class Pvp(unittest.TestCase):
                         if tick(ms=200) is None:
                             break
                     self.assertIsNone(tick())
+                self.assertIn('pvp:map', waiting(room_host=1)['controls'])
+                tick(click=[395 + dx, 400 + dy])
+                self.assertIn('pvp:create', waiting(room_host=None)['controls'])
             finally:
                 if client.poll() is None:
                     client.kill()
                 client.wait(timeout=10)
                 client.stdin.close()
                 client.stdout.close()
+        return maps
 
     def test_match(self):
         """带密房、准备撤销、观战、开战、死亡归属、结算去重与退房。"""

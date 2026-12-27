@@ -11,6 +11,13 @@ import time
 import unittest
 
 import test_characters as characters
+from viewport import INSET, camera_x
+
+
+def camera(town):
+    """城镇相机先按地图宽度夹紧，再换算到居中界面的逻辑坐标。"""
+    x, y = town['camera']
+    return camera_x(x, len(town['tiles'])*224) + INSET, y
 
 
 def position(x, y, direction=5, speed=100):
@@ -276,9 +283,9 @@ class TownPresence(unittest.TestCase):
             self.assertEqual([n for n in controls if n.startswith('town-player-') and n.endswith('circle')], ['town-player-circle'])
             layers = [s for n, s in controls.items() if n.startswith(f'appearance-{actor}-{name}-')]
             self.assertGreater(len(layers), 1)
-            camera = state['town']['camera']
+            cx, cy = camera(state['town'])
             x, y = remote['player']['previous_position']
-            self.assertTrue(all(s['position'] == [x-camera[0], y+120-camera[1]] for s in layers))
+            self.assertTrue(all(s['position'] == [x-cx, y+120-cy] for s in layers))
         self.assertEqual(sa['alone']['town']['camera'], sa['both']['town']['camera'])
         self.assertEqual(sa['alone']['town']['player'], sa['both']['town']['player'])
         self.assertEqual(next(iter(sb['snapshot']['town']['players'].values()))['player']['target'], [651, 247])

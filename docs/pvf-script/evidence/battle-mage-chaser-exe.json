@@ -1,0 +1,904 @@
+{
+  "exe": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "pvf": "a3c310fac8d741d1dea7a06ef6a33c356efc51901b0a4bb40ed2c7767ec54697",
+  "version": 50325,
+  "ranges": {
+    "角色初始化": {
+      "begin": "0x72c4c0",
+      "end_exclusive": "0x72c528",
+      "sha256": "0e0534cae27341768da4a887f3db47ef2a5dbacb441a486e54123d2eeed4f5a7"
+    },
+    "原角色公共初始化入口": {
+      "begin": "0x4ec6b0",
+      "end_exclusive": "0x4ec788",
+      "sha256": "08be83fbaa5052379e41630442c49152d5789472798890f102831cda9c541b72"
+    },
+    "自动周期初始化": {
+      "begin": "0x737dd5",
+      "end_exclusive": "0x737ee8",
+      "sha256": "dc993db59a19f2e2125e3e5c3d2686ab15d5a28ebc78e4601a97161e0c63ef23"
+    },
+    "属性计数的独立函数": {
+      "begin": "0x7543b0",
+      "end_exclusive": "0x75450a",
+      "sha256": "ecf1e6ea8d0e1817b3b961c2be720be509e5b921f13ef59c7dd4896c37e381e5"
+    },
+    "生成倍率": {
+      "begin": "0x72c010",
+      "end_exclusive": "0x72c0e6",
+      "sha256": "88af080f92326b62b5ae9276a1188287a35f9258ed1cbb7de6989f5378b79d68"
+    },
+    "生成和自动创建": {
+      "begin": "0x733d30",
+      "end_exclusive": "0x733ff0",
+      "sha256": "4ae187c84773744fae2b421362348306399dbadfdd30e016d13d3e95acd6a804"
+    },
+    "增益": {
+      "begin": "0x734060",
+      "end_exclusive": "0x7341f0",
+      "sha256": "c3e07467a596c69ae05018b48fa1153965229b407fc0220af6b28f68c8be975f"
+    },
+    "发射及强压排序": {
+      "begin": "0x734ae0",
+      "end_exclusive": "0x7350b0",
+      "sha256": "ab4ade20d91b39cc410b5a933660e5314a43337af1245dc8c3db65debabc5885"
+    },
+    "直接命中": {
+      "begin": "0x7364e7",
+      "end_exclusive": "0x737120",
+      "sha256": "9341f6aae3548ae249b4b32272851dfd9e7b913a3408fb76868ba49555aa8644"
+    },
+    "自动周期": {
+      "begin": "0x73ab35",
+      "end_exclusive": "0x73abb4",
+      "sha256": "0dfcd615bf1083c0b1d5bc8ed3d4a8c1bb591209ac343ffae2fd256322d2eeec"
+    },
+    "发射输入": {
+      "begin": "0x741146",
+      "end_exclusive": "0x741250",
+      "sha256": "f2b4c8732805f5c9bf163b7187c3998f1751cea80afe7311e81e4cb932f4894e"
+    },
+    "强压输入": {
+      "begin": "0x741817",
+      "end_exclusive": "0x741b00",
+      "sha256": "e220fdbdc793b74c5e9ce0bda26e3f414b7b4db6951ed61036d148efcb9f0306"
+    },
+    "强压动作": {
+      "begin": "0x74923a",
+      "end_exclusive": "0x7495a4",
+      "sha256": "f78cc4de8536f72de84fdca5893218fb14a9536f5fe6183900aa8cef0e88eef4"
+    },
+    "强压升降及物件创建": {
+      "begin": "0x73c960",
+      "end_exclusive": "0x73cac6",
+      "sha256": "cb62e14dc6f884a229b5a4f7aa65ba5c8fbca63572bf9d2030883e48fcade707"
+    },
+    "强压效果": {
+      "begin": "0x739c8a",
+      "end_exclusive": "0x739df0",
+      "sha256": "4573968ed9421617f0497a1cff1ccd4d52ea22040ef36dc41cd29dbe37569906"
+    },
+    "23030": {
+      "begin": "0x5fba9b",
+      "end_exclusive": "0x5fbc40",
+      "sha256": "003e39676d8a808d59e9f2d295daf79816a700a9fb6a65094392cf45ef2db3e4"
+    },
+    "炫纹位置及运动": {
+      "begin": "0x68a340",
+      "end_exclusive": "0x68abfc",
+      "sha256": "545270a8544551dccf9bd417f4ff7601710af0573570d62fedd79a738683767e"
+    },
+    "附加字段和攻击": {
+      "begin": "0x68ac00",
+      "end_exclusive": "0x68b260",
+      "sha256": "c419ae863d7272a3aa9cf48be3824edaf189a3f68e49b98cb6c01c1bae391a4a"
+    },
+    "命中和爆炸": {
+      "begin": "0x68b270",
+      "end_exclusive": "0x68b609",
+      "sha256": "1186caa1b86abeac90d3e63b5ebfade8ba0a9387918a225a72c0231a77880fc8"
+    },
+    "生命周期": {
+      "begin": "0x68b610",
+      "end_exclusive": "0x68bbb0",
+      "sha256": "431c9d300c2df80f86952aee9f4791926fd26d80a8879e1c123388a0c7ac350c"
+    },
+    "换动作": {
+      "begin": "0x68bbb0",
+      "end_exclusive": "0x68c4e8",
+      "sha256": "660151ade6d142c6d026c3a9846f6961143a25cfc7207a2585431923c8966aee"
+    },
+    "变身开始": {
+      "begin": "0x745a26",
+      "end_exclusive": "0x745b19",
+      "sha256": "945d721cb2c84376736280fecfec094c7eaee0583b72b0d8a4734d1ddfdeb516"
+    },
+    "变身汇聚": {
+      "begin": "0x745db0",
+      "end_exclusive": "0x745e47",
+      "sha256": "5229caf2e495870e2c1b82165774b3114f74e1d59023414c58e62e88dc6cd35d"
+    },
+    "变身消耗": {
+      "begin": "0x746c2e",
+      "end_exclusive": "0x746ca6",
+      "sha256": "51f6a9c1c00a1d296cb9fe5a56f95fb5fa28eb64bd6c265abc2f53b246c4c4d4"
+    },
+    "动作中断": {
+      "begin": "0x743b2b",
+      "end_exclusive": "0x743ba9",
+      "sha256": "05590ea2db6c9f4c5d6089c2970b68c4f1f3ae6fa2000223981eaf254be1d100"
+    },
+    "原属性编号": {
+      "begin": "0x72b950",
+      "end_exclusive": "0x72b9a4",
+      "sha256": "0046d1e1b2f672e27e212b9b04542f069ca3577cb937ae51180b3f002d84468f"
+    },
+    "AI 查询": {
+      "begin": "0x7358e0",
+      "end_exclusive": "0x73593c",
+      "sha256": "abb1e18fb7de3d8b785d1e1318c909e392066a1eefba6ab69338abcc6fe87aac"
+    },
+    "按属性查待机": {
+      "begin": "0x734220",
+      "end_exclusive": "0x7342a9",
+      "sha256": "31446b5c86f98d16a18c20cd5aef71509d004945a6e3dd28d3f7eb34b466006b"
+    },
+    "增益选列": {
+      "begin": "0x730100",
+      "end_exclusive": "0x7302b4",
+      "sha256": "05808140334299f0dd9de3986f9eed7e1c72e4bab98b4d7432cee994961b719e"
+    },
+    "增益时长": {
+      "begin": "0x72c0f0",
+      "end_exclusive": "0x72c1a4",
+      "sha256": "130f8d21b4c470a2a102c4dec7db446e1a709ef6f440fb48bb951857efcd1d82"
+    },
+    "待机摆动": {
+      "begin": "0x4a2510",
+      "end_exclusive": "0x4a2566",
+      "sha256": "2415c9338d066ff62214702550c01721a28f4f18ed783d6361603eaf919c3fce"
+    },
+    "被动封印": {
+      "begin": "0x561320",
+      "end_exclusive": "0x56139c",
+      "sha256": "7095160c089e5ce5bbba14b6ff43ca051ef7613ab885c2bfb3abb8b9dd76937f"
+    },
+    "封印功能图标": {
+      "begin": "0x560fd5",
+      "end_exclusive": "0x56101b",
+      "sha256": "cfdd63318034e5ec5ea0ff8a936ffe7864c9657ae2a5ad2f347ca29534de50e9"
+    },
+    "图标绘制": {
+      "begin": "0x561d3f",
+      "end_exclusive": "0x561d74",
+      "sha256": "dbb0410348db1da06fd3b96eac59ebd539685ade58dcf9ee66940730a1fb8c59"
+    },
+    "技能栏点击": {
+      "begin": "0xa46ad5",
+      "end_exclusive": "0xa46c46",
+      "sha256": "a520aa854ad021f231a9ab35bcd0d6c7a0d01c6f3642d3b564ed2df566a71346"
+    },
+    "技能列表点击": {
+      "begin": "0x98c9dd",
+      "end_exclusive": "0x98ca3b",
+      "sha256": "c3cbf52d213ae6276aa9c0267d71b00add1ecaac8562f8cdf90d66497856fea1"
+    },
+    "读取功能封印": {
+      "begin": "0xb2c680",
+      "end_exclusive": "0xb2c6e2",
+      "sha256": "b5c54c5f605236df37a281a1d72835944de743fa6ad8974855dbec8e37541df5"
+    },
+    "保存功能封印": {
+      "begin": "0xb2de30",
+      "end_exclusive": "0xb2de9f",
+      "sha256": "944811b9c442d96e2d9fd99d2e217b3e025d6f6aebeef683cab5a364ac4bb48a"
+    }
+  },
+  "indices": [
+    23003,
+    23004,
+    23005,
+    23006,
+    23002
+  ],
+  "skills": [
+    6,
+    7,
+    8,
+    9,
+    5
+  ],
+  "automatic": {
+    "initial_skill": 5,
+    "group": 4,
+    "groups": [
+      4,
+      0,
+      1,
+      2,
+      3
+    ]
+  },
+  "positions": [
+    {
+      "bellatrix": false,
+      "order": 0,
+      "offset": [
+        -30,
+        5,
+        60
+      ]
+    },
+    {
+      "bellatrix": false,
+      "order": 1,
+      "offset": [
+        -38,
+        -1,
+        78
+      ]
+    },
+    {
+      "bellatrix": false,
+      "order": 2,
+      "offset": [
+        -46,
+        -4,
+        48
+      ]
+    },
+    {
+      "bellatrix": false,
+      "order": 3,
+      "offset": [
+        -54,
+        5,
+        50
+      ]
+    },
+    {
+      "bellatrix": false,
+      "order": 4,
+      "offset": [
+        -62,
+        1,
+        79
+      ]
+    },
+    {
+      "bellatrix": false,
+      "order": 5,
+      "offset": [
+        -70,
+        -5,
+        57
+      ]
+    },
+    {
+      "bellatrix": false,
+      "order": 6,
+      "offset": [
+        -78,
+        2,
+        43
+      ]
+    },
+    {
+      "bellatrix": true,
+      "order": 0,
+      "offset": [
+        -50,
+        7,
+        80
+      ]
+    },
+    {
+      "bellatrix": true,
+      "order": 1,
+      "offset": [
+        -66,
+        -2,
+        103
+      ]
+    },
+    {
+      "bellatrix": true,
+      "order": 2,
+      "offset": [
+        -82,
+        -5,
+        64
+      ]
+    },
+    {
+      "bellatrix": true,
+      "order": 3,
+      "offset": [
+        -98,
+        6,
+        68
+      ]
+    },
+    {
+      "bellatrix": true,
+      "order": 4,
+      "offset": [
+        -114,
+        1,
+        104
+      ]
+    },
+    {
+      "bellatrix": true,
+      "order": 5,
+      "offset": [
+        -130,
+        -7,
+        76
+      ]
+    },
+    {
+      "bellatrix": true,
+      "order": 6,
+      "offset": [
+        -146,
+        3,
+        59
+      ]
+    }
+  ],
+  "ratios": [
+    {
+      "group": 0,
+      "back": false,
+      "combo": 0,
+      "ratio": 100
+    },
+    {
+      "group": 0,
+      "back": false,
+      "combo": 18,
+      "ratio": 100
+    },
+    {
+      "group": 0,
+      "back": false,
+      "combo": 19,
+      "ratio": 150
+    },
+    {
+      "group": 0,
+      "back": false,
+      "combo": 20,
+      "ratio": 150
+    },
+    {
+      "group": 0,
+      "back": false,
+      "combo": 48,
+      "ratio": 150
+    },
+    {
+      "group": 0,
+      "back": false,
+      "combo": 49,
+      "ratio": 200
+    },
+    {
+      "group": 0,
+      "back": false,
+      "combo": 50,
+      "ratio": 200
+    },
+    {
+      "group": 0,
+      "back": false,
+      "combo": 51,
+      "ratio": 200
+    },
+    {
+      "group": 0,
+      "back": true,
+      "combo": 0,
+      "ratio": 120
+    },
+    {
+      "group": 0,
+      "back": true,
+      "combo": 18,
+      "ratio": 120
+    },
+    {
+      "group": 0,
+      "back": true,
+      "combo": 19,
+      "ratio": 170
+    },
+    {
+      "group": 0,
+      "back": true,
+      "combo": 20,
+      "ratio": 170
+    },
+    {
+      "group": 0,
+      "back": true,
+      "combo": 48,
+      "ratio": 170
+    },
+    {
+      "group": 0,
+      "back": true,
+      "combo": 49,
+      "ratio": 220
+    },
+    {
+      "group": 0,
+      "back": true,
+      "combo": 50,
+      "ratio": 220
+    },
+    {
+      "group": 0,
+      "back": true,
+      "combo": 51,
+      "ratio": 220
+    },
+    {
+      "group": 1,
+      "back": false,
+      "combo": 0,
+      "ratio": 100
+    },
+    {
+      "group": 1,
+      "back": false,
+      "combo": 18,
+      "ratio": 100
+    },
+    {
+      "group": 1,
+      "back": false,
+      "combo": 19,
+      "ratio": 150
+    },
+    {
+      "group": 1,
+      "back": false,
+      "combo": 20,
+      "ratio": 150
+    },
+    {
+      "group": 1,
+      "back": false,
+      "combo": 48,
+      "ratio": 150
+    },
+    {
+      "group": 1,
+      "back": false,
+      "combo": 49,
+      "ratio": 200
+    },
+    {
+      "group": 1,
+      "back": false,
+      "combo": 50,
+      "ratio": 200
+    },
+    {
+      "group": 1,
+      "back": false,
+      "combo": 51,
+      "ratio": 200
+    },
+    {
+      "group": 1,
+      "back": true,
+      "combo": 0,
+      "ratio": 120
+    },
+    {
+      "group": 1,
+      "back": true,
+      "combo": 18,
+      "ratio": 120
+    },
+    {
+      "group": 1,
+      "back": true,
+      "combo": 19,
+      "ratio": 170
+    },
+    {
+      "group": 1,
+      "back": true,
+      "combo": 20,
+      "ratio": 170
+    },
+    {
+      "group": 1,
+      "back": true,
+      "combo": 48,
+      "ratio": 170
+    },
+    {
+      "group": 1,
+      "back": true,
+      "combo": 49,
+      "ratio": 220
+    },
+    {
+      "group": 1,
+      "back": true,
+      "combo": 50,
+      "ratio": 220
+    },
+    {
+      "group": 1,
+      "back": true,
+      "combo": 51,
+      "ratio": 220
+    },
+    {
+      "group": 2,
+      "back": false,
+      "combo": 0,
+      "ratio": 100
+    },
+    {
+      "group": 2,
+      "back": false,
+      "combo": 18,
+      "ratio": 100
+    },
+    {
+      "group": 2,
+      "back": false,
+      "combo": 19,
+      "ratio": 150
+    },
+    {
+      "group": 2,
+      "back": false,
+      "combo": 20,
+      "ratio": 150
+    },
+    {
+      "group": 2,
+      "back": false,
+      "combo": 48,
+      "ratio": 150
+    },
+    {
+      "group": 2,
+      "back": false,
+      "combo": 49,
+      "ratio": 200
+    },
+    {
+      "group": 2,
+      "back": false,
+      "combo": 50,
+      "ratio": 200
+    },
+    {
+      "group": 2,
+      "back": false,
+      "combo": 51,
+      "ratio": 200
+    },
+    {
+      "group": 2,
+      "back": true,
+      "combo": 0,
+      "ratio": 120
+    },
+    {
+      "group": 2,
+      "back": true,
+      "combo": 18,
+      "ratio": 120
+    },
+    {
+      "group": 2,
+      "back": true,
+      "combo": 19,
+      "ratio": 170
+    },
+    {
+      "group": 2,
+      "back": true,
+      "combo": 20,
+      "ratio": 170
+    },
+    {
+      "group": 2,
+      "back": true,
+      "combo": 48,
+      "ratio": 170
+    },
+    {
+      "group": 2,
+      "back": true,
+      "combo": 49,
+      "ratio": 220
+    },
+    {
+      "group": 2,
+      "back": true,
+      "combo": 50,
+      "ratio": 220
+    },
+    {
+      "group": 2,
+      "back": true,
+      "combo": 51,
+      "ratio": 220
+    },
+    {
+      "group": 3,
+      "back": false,
+      "combo": 0,
+      "ratio": 100
+    },
+    {
+      "group": 3,
+      "back": false,
+      "combo": 18,
+      "ratio": 100
+    },
+    {
+      "group": 3,
+      "back": false,
+      "combo": 19,
+      "ratio": 150
+    },
+    {
+      "group": 3,
+      "back": false,
+      "combo": 20,
+      "ratio": 150
+    },
+    {
+      "group": 3,
+      "back": false,
+      "combo": 48,
+      "ratio": 150
+    },
+    {
+      "group": 3,
+      "back": false,
+      "combo": 49,
+      "ratio": 200
+    },
+    {
+      "group": 3,
+      "back": false,
+      "combo": 50,
+      "ratio": 200
+    },
+    {
+      "group": 3,
+      "back": false,
+      "combo": 51,
+      "ratio": 200
+    },
+    {
+      "group": 3,
+      "back": true,
+      "combo": 0,
+      "ratio": 120
+    },
+    {
+      "group": 3,
+      "back": true,
+      "combo": 18,
+      "ratio": 120
+    },
+    {
+      "group": 3,
+      "back": true,
+      "combo": 19,
+      "ratio": 170
+    },
+    {
+      "group": 3,
+      "back": true,
+      "combo": 20,
+      "ratio": 170
+    },
+    {
+      "group": 3,
+      "back": true,
+      "combo": 48,
+      "ratio": 170
+    },
+    {
+      "group": 3,
+      "back": true,
+      "combo": 49,
+      "ratio": 220
+    },
+    {
+      "group": 3,
+      "back": true,
+      "combo": 50,
+      "ratio": 220
+    },
+    {
+      "group": 3,
+      "back": true,
+      "combo": 51,
+      "ratio": 220
+    },
+    {
+      "group": 4,
+      "back": false,
+      "combo": 0,
+      "ratio": 100
+    },
+    {
+      "group": 4,
+      "back": false,
+      "combo": 18,
+      "ratio": 100
+    },
+    {
+      "group": 4,
+      "back": false,
+      "combo": 19,
+      "ratio": 100
+    },
+    {
+      "group": 4,
+      "back": false,
+      "combo": 20,
+      "ratio": 150
+    },
+    {
+      "group": 4,
+      "back": false,
+      "combo": 48,
+      "ratio": 150
+    },
+    {
+      "group": 4,
+      "back": false,
+      "combo": 49,
+      "ratio": 150
+    },
+    {
+      "group": 4,
+      "back": false,
+      "combo": 50,
+      "ratio": 200
+    },
+    {
+      "group": 4,
+      "back": false,
+      "combo": 51,
+      "ratio": 200
+    },
+    {
+      "group": 4,
+      "back": true,
+      "combo": 0,
+      "ratio": 120
+    },
+    {
+      "group": 4,
+      "back": true,
+      "combo": 18,
+      "ratio": 120
+    },
+    {
+      "group": 4,
+      "back": true,
+      "combo": 19,
+      "ratio": 120
+    },
+    {
+      "group": 4,
+      "back": true,
+      "combo": 20,
+      "ratio": 170
+    },
+    {
+      "group": 4,
+      "back": true,
+      "combo": 48,
+      "ratio": 170
+    },
+    {
+      "group": 4,
+      "back": true,
+      "combo": 49,
+      "ratio": 170
+    },
+    {
+      "group": 4,
+      "back": true,
+      "combo": 50,
+      "ratio": 220
+    },
+    {
+      "group": 4,
+      "back": true,
+      "combo": 51,
+      "ratio": 220
+    }
+  ],
+  "seals": [
+    "SKILL COMMAND SEAL",
+    "SKILL FUNCTION SEAL",
+    "Interface/passive_sealing.img"
+  ],
+  "offsets": [
+    {
+      "time": 0,
+      "x": -3,
+      "z": -5
+    },
+    {
+      "time": 1,
+      "x": -2,
+      "z": -4
+    },
+    {
+      "time": 69,
+      "x": -1,
+      "z": 4
+    },
+    {
+      "time": 70,
+      "x": -1,
+      "z": 5
+    },
+    {
+      "time": 71,
+      "x": -1,
+      "z": 4
+    },
+    {
+      "time": 139,
+      "x": 0,
+      "z": -4
+    },
+    {
+      "time": 140,
+      "x": 0,
+      "z": -5
+    },
+    {
+      "time": 200,
+      "x": 0,
+      "z": 3
+    },
+    {
+      "time": 399,
+      "x": 2,
+      "z": -2
+    },
+    {
+      "time": 400,
+      "x": 3,
+      "z": -2
+    },
+    {
+      "time": 401,
+      "x": 2,
+      "z": -2
+    },
+    {
+      "time": 799,
+      "x": -2,
+      "z": 0
+    },
+    {
+      "time": 800,
+      "x": -3,
+      "z": 0
+    }
+  ]
+}

@@ -4,6 +4,7 @@ import unittest
 from unicorn import UC_HOOK_CODE
 from unicorn.x86_const import UC_X86_REG_EBP, UC_X86_REG_ESI, UC_X86_REG_ESP
 from reference_skill_exe import OriginalSkills
+from viewport import check_frame
 
 
 class OriginalCombo(OriginalSkills):
@@ -208,6 +209,7 @@ class LiveScore(unittest.TestCase):
                 self.assertGreaterEqual(ended['live_score']['style'], live['live_score']['style'])
                 current = frame(dict(ms=1600, keys=released, screenshot=str(self.root / 'live-score.png')))
                 for name in ('combo.png', 'live-score.png'):
+                    check_frame(self.root / name)
                     (folder / name).write_bytes((self.root / name).read_bytes())
             return current
 

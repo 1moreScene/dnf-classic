@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 import test_characters as characters
 from test_session_status import frame
+from viewport import INSET
 
 ENTER = [dict(type="wait_server"), dict(type="key", key="Enter"), dict(type="wait_server")]
 
@@ -69,13 +70,14 @@ def channel(address, messages, later=b""):
 
 
 def point(x, y):
-    """移动逻辑指针，使用正式命中与悬停逻辑。"""
-    return dict(type="pointer", x=x, y=y)
+    """左上角通知栏从画面首列开始，回放坐标原点在居中界面左上角。"""
+    return dict(type="pointer", x=x-INSET, y=y)
 
 
-def click(x, y, button="mouse"):
-    """按下和释放分开发送，以覆盖重建时的捕获。"""
-    return [point(x, y), dict(type=button, down=True), dict(type=button, down=False)]
+def click(x, y, button="mouse", *, centered=False):
+    """通知栏按左边缘定位，底部输入框及频道选择菜单仍然居中。"""
+    pointer = dict(type="pointer", x=x, y=y) if centered else point(x, y)
+    return [pointer, dict(type=button, down=True), dict(type=button, down=False)]
 
 
 def checkpoint(name):
@@ -149,8 +151,8 @@ class Chatting(unittest.TestCase):
         """首次响应后沿技能槽命令 30 接收通知，验证换行、频道分流和未悬停时的正文。"""
         long_text = "城" * 25
         later = notice(long_text) + notice("组队", 2) + notice("公会", 6)
-        events = ENTER + [checkpoint("entry"), point(423, 451), dict(type="mouse", down=True),
-                          point(550, 415), dict(type="mouse", down=False), dict(type="wait_server"),
+        events = ENTER + [checkpoint("entry"), dict(type="pointer", x=423, y=451), dict(type="mouse", down=True),
+                          dict(type="pointer", x=550, y=415), dict(type="mouse", down=False), dict(type="wait_server"),
                           checkpoint("idle")]
         events += click(72, 45) + [checkpoint("disabled"), dict(type="key", key="]"),
             dict(type="click", control="party-edit"), dict(type="click", control="party-save"),

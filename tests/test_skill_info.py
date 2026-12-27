@@ -1,4 +1,5 @@
 """用本地原 EXE 的位置、类别分支和离屏登录回放检查技能说明。"""
+from viewport import INSET
 import os
 import unittest
 from unittest.mock import patch
@@ -102,6 +103,7 @@ class SkillInfo(unittest.TestCase):
         _, _, pixels = png(image)
         upper = result['ui']['skill_info']
         x, y, width, _ = upper['rect']
+        x += INSET
         for label, rgb in [('操作指令 : 已锁定', (255,50,50)),
                            ('『点击鼠标右键可解除指令锁定』', (94,182,250))]:
             row = next(e['row'] for e in upper['entries'] if e['text'] == label)

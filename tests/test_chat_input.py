@@ -9,6 +9,7 @@ import test_characters as characters
 import test_party as parties
 import test_town_presence as town
 from test_chatting import ENTER, lines, checkpoint, click
+from viewport import INSET, WIDTH
 
 
 def key(name='Enter'):
@@ -231,13 +232,13 @@ class ChatInput(unittest.TestCase):
                zip(states['wrap']['control_names'], states['wrap']['ui']['states'])}
         actor = states['wrap']['town']['entry']['actor_id']
         x, y = pos[f'balloon:{actor}:3:0']
-        self.assertEqual([x, y], [370-14-10-24, 354-109-14-3-15+5])
+        self.assertEqual([x, y], [474-INSET-14-10-24, 354-109-14-3-15+5])
         ref.sprite('interface/popup.img', 69, (x, y))
         for i in range(11):
             ref.sprite('interface/popup.img', 72 if i == 2 else 70, (x+5+12*i, y))
         ref.sprite('interface/popup.img', 71, (x+137, y))
         for row in range(11):
-            offset = ((y+row)*640+x)*3
+            offset = ((y+row)*WIDTH+INSET+x)*3
             self.assertEqual(actual[offset:offset+142*3], ref.canvas[offset:offset+142*3], row)
 
     def test_rate(self):
@@ -369,7 +370,10 @@ class ChatInput(unittest.TestCase):
         events = ENTER + [key(']'), dict(type='click', control='party-edit'),
             dict(type='click', control='party-save'), dict(type='wait_server'),
             dict(type='wait_status', party_size=1), key(), text('队内')]
-        events += click(70, 406) + [checkpoint('menu')] + click(72, 364)
+        # 宽屏输入栏贴住底栏上沿。Chatting2 第 54 帧高 22，菜单位于输入栏上方 74 行。
+        top = 392 - 22
+        events += click(70, top+10, centered=True) + [checkpoint('menu')]
+        events += click(72, top-74+2*17+8, centered=True)
         events += [dict(type='preedit', text='dui'), key('Tab'), dict(type='preedit', text=''),
                    key(), wait_echo('队内'), key(), text('/a 街道'), key(), wait_echo('街道'),
                    key(), text('/p 组队'), key(), wait_echo('组队'), key(), key('Tab'),

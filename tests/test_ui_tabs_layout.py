@@ -8,7 +8,8 @@ import subprocess
 import tempfile
 import unittest
 
-from test_ui_runtime import ROOT, png
+from test_ui_runtime import CLIENT, ROOT, png
+from viewport import INSET, SIZE
 
 
 class NativeTabLayoutTests(unittest.TestCase):
@@ -22,7 +23,7 @@ class NativeTabLayoutTests(unittest.TestCase):
         self.assertEqual(instructions['0x00963F1D'], ('add', 'eax, 2'))
         self.assertEqual(instructions['0x00963FCE'], ('add', 'eax, 0x3d'))
         self.assertEqual(instructions['0x00963FD4'], ('call', '0xbc9630'))
-        executable = ROOT / 'target/debug/examples' / ('native_tabs.exe' if os.name == 'nt' else 'native_tabs')
+        executable = CLIENT.parent / 'examples' / ('native_tabs.exe' if os.name == 'nt' else 'native_tabs')
         if not executable.exists() or not (ROOT / 'dnf-client/ui-resources.json').exists():
             self.skipTest('build native_tabs and its local assets first')
         with tempfile.TemporaryDirectory() as folder:
@@ -35,9 +36,9 @@ class NativeTabLayoutTests(unittest.TestCase):
                 self.assertEqual(headers[0][0] + headers[0][2] - headers[1][0], 1)
             self.assertEqual(report['after']['tab_groups'][0]['selection'], 1)
             width, height, rows = png(output)
-            self.assertEqual((width, height), (400, 180))
+            self.assertEqual((width, height), SIZE)
             # x=100 原来位于人为留下的空隙，现为第二页签顶部的实际有色边框。
-            self.assertNotEqual(rows[52][100 * 3:101 * 3], bytes([39, 35, 43]))
+            self.assertNotEqual(rows[52][(INSET + 100)*3:(INSET + 101)*3], bytes([39, 35, 43]))
 
 
 if __name__ == '__main__':

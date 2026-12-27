@@ -1,0 +1,756 @@
+{
+  "exe_sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "original_pvf_sha256": "5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230",
+  "client_pvf_sha256": "a3c310fac8d741d1dea7a06ef6a33c356efc51901b0a4bb40ed2c7767ec54697",
+  "skills": [
+    {
+      "id": 3,
+      "name": "回旋踢",
+      "path": "skill/gunner/windmill.skl",
+      "maximum": 20,
+      "sha256": "89fbcf80476cebd53b9d1bbee514dd8695e6ca50d73e27e976883f066d1e33eb"
+    },
+    {
+      "id": 4,
+      "name": "膝撞",
+      "path": "skill/gunner/aerialknee.skl",
+      "maximum": 10,
+      "sha256": "9e3c0370c8f008f59569839e451590aa6dd5f5ac0ecbe2346080b4842c73f692"
+    },
+    {
+      "id": 6,
+      "name": "踏射",
+      "path": "skill/gunner/punisher.skl",
+      "maximum": 20,
+      "sha256": "ffdbdd252c10fc6d844e6acca77dfee3c8ed1e1fb24a271db0e9a1efe500a585"
+    },
+    {
+      "id": 7,
+      "name": "瞬踢",
+      "path": "skill/gunner/fastknee.skl",
+      "maximum": 20,
+      "sha256": "4cebdb7d893b3b220835a747e822a09e872defe56dcb6b29225f00881d22a824"
+    },
+    {
+      "id": 8,
+      "name": "起身回旋踢",
+      "path": "skill/gunner/risingwindmill.skl",
+      "maximum": 1,
+      "sha256": "ec8de3795a0d4bffea4571b04aa50da9df2d9808e78899872696f9653b7beaca"
+    },
+    {
+      "id": 12,
+      "name": "M-137格林机枪",
+      "path": "skill/gunner/gatling.skl",
+      "maximum": 20,
+      "sha256": "b81513b2a50155c80cfdb9f3bf42a958941a64c29f6e15ce5658ff20153afc38"
+    },
+    {
+      "id": 13,
+      "name": "M-3喷火器",
+      "path": "skill/gunner/flamethrower.skl",
+      "maximum": 20,
+      "sha256": "e5ba24eb92caefd7fecfb34ae58815c7ae1d117ca95003e0fabca5792b66cee4"
+    },
+    {
+      "id": 14,
+      "name": "BBQ",
+      "path": "skill/gunner/aerialgatling.skl",
+      "maximum": 20,
+      "sha256": "e7976bc90e70078cae981222f79cb76bbc38d65b00bbce18dfd7d0630d1359ef"
+    },
+    {
+      "id": 16,
+      "name": "强制 - 格林机枪",
+      "path": "skill/gunner/cancelgatling.skl",
+      "maximum": 1,
+      "sha256": "491eebfd5754cdfd71aa83a6129ad92c773d5a83fb5b1e3ae67ae3e1a575a91a"
+    },
+    {
+      "id": 18,
+      "name": "强制 - 瞬踢",
+      "path": "skill/gunner/cancelfastknee.skl",
+      "maximum": 1,
+      "sha256": "5e7bcb86e755a86f2b1a5b2208d61d6fce237ff03a80e67b08f40dfd2edbe849"
+    },
+    {
+      "id": 19,
+      "name": "强制 - 踏射",
+      "path": "skill/gunner/canceltreadshoot.skl",
+      "maximum": 1,
+      "sha256": "e8791cbe981d87c63a733a97cc3d53a4d08f1e038a26699a90c0fbb0d2222a1a"
+    },
+    {
+      "id": 25,
+      "name": "强制 - BBQ",
+      "path": "skill/gunner/cancelaerialgatling.skl",
+      "maximum": 1,
+      "sha256": "0c88cc5ba1ed9bf4c821ca9575df7967c013933c6174a8d7e5880451774cd6f5"
+    },
+    {
+      "id": 27,
+      "name": "RX-78追击者",
+      "path": "skill/gunner/robotrx78.skl",
+      "maximum": 20,
+      "sha256": "6424acfabf64b37b56a4fe866d856d8529080cf8b06d4b2696242ab9cfd4d667"
+    },
+    {
+      "id": 30,
+      "name": "银弹",
+      "path": "skill/gunner/silverbullet.skl",
+      "maximum": 20,
+      "sha256": "28e64c80e4af167f4ad3aa95d70e22beb5351fb4a5e5141d11c37295000693be"
+    },
+    {
+      "id": 33,
+      "name": "空中射击",
+      "path": "skill/gunner/stayonjumpshoot.skl",
+      "maximum": 10,
+      "sha256": "0991c04996dfb220bddc0c0a12ff12bb7756bc59491cde006c76785af4671d32"
+    },
+    {
+      "id": 37,
+      "name": "浮空铲",
+      "path": "skill/gunner/highanglesliding.skl",
+      "maximum": 10,
+      "sha256": "0658159709c53da7708c7a92ea42b06ea0559e318ae6e5e6be7038054bd3b875"
+    },
+    {
+      "id": 47,
+      "name": "浮空弹",
+      "path": "skill/gunner/liftshot.skl",
+      "maximum": 20,
+      "sha256": "afd65370ee4969ad582b45fe0d8c14bec188c1e93396dbac0ffd2d3abc97c77f"
+    },
+    {
+      "id": 56,
+      "name": "G-14手雷",
+      "path": "skill/gunner/grenadenone.skl",
+      "maximum": 20,
+      "sha256": "32e20fc90b5c8218a9c81c80ca684c8acf84f11502d85b8bc789c648b677fade"
+    },
+    {
+      "id": 84,
+      "name": "强制 - 膝撞",
+      "path": "skill/gunner/cancelaerialknee.skl",
+      "maximum": 1,
+      "sha256": "c69450f6d3ecb12975954a4d022f54a59afbf054cb32a39b699e3a3d13c3ac4a"
+    },
+    {
+      "id": 85,
+      "name": "强制 - 浮空弹",
+      "path": "skill/gunner/cancelliftshot.skl",
+      "maximum": 1,
+      "sha256": "70ee49c5c9c24f9f8ba09701ad2c517a1dbce8c654557fa1b167d5794533f929"
+    },
+    {
+      "id": 86,
+      "name": "强制 - 回旋踢",
+      "path": "skill/gunner/cancelwindmill.skl",
+      "maximum": 1,
+      "sha256": "0ba9908c7057ed5325a67d444e07ac11b51697022761bad5c2c83161a478efea"
+    },
+    {
+      "id": 169,
+      "name": "后跳",
+      "path": "skill/gunner/backstep.skl",
+      "maximum": 1,
+      "sha256": "89f44fc048e52e04ce42fed9cf67e79f1d0cea03858087737535be9f0faaf6e3"
+    },
+    {
+      "id": 170,
+      "name": "强制 - 后跳",
+      "path": "skill/gunner/cancelbackstep.skl",
+      "maximum": 1,
+      "sha256": "861b23fb62b2a4251fc58a7cdf229bbfa313fb8c48d7f876f4c72388861d1f69"
+    },
+    {
+      "id": 171,
+      "name": "强制 - 投掷",
+      "path": "skill/gunner/cancelthrowitem.skl",
+      "maximum": 1,
+      "sha256": "5421825463b93a579babe409b4d4fcde1906dda6eb5e1356779980419d878297"
+    },
+    {
+      "id": 175,
+      "name": "跃翔",
+      "path": "skill/gunner/jumppowerup.skl",
+      "maximum": 10,
+      "sha256": "ff26eacb107c43c69a1566ba1c7ff22d552df722b87b7f2d74421860c597663c"
+    },
+    {
+      "id": 176,
+      "name": "远古记忆",
+      "path": "skill/gunner/magicalattackup.skl",
+      "maximum": 10,
+      "sha256": "1b54c0ac8161adc34f3fe6598ff78effef14d4ff8dcb83a529a66ab13dacc38a"
+    },
+    {
+      "id": 177,
+      "name": "投掷精通",
+      "path": "skill/gunner/throwmastery.skl",
+      "maximum": 10,
+      "sha256": "6303ac45e00c50e3379e31f860711a3f8aedc81ea2c26618403fd20ef71d8e84"
+    },
+    {
+      "id": 178,
+      "name": "物理背击",
+      "path": "skill/gunner/physicalbackattackcritical.skl",
+      "maximum": 10,
+      "sha256": "4d7ffc25dc694c0941e4173f847784781413d1765133ce3be630551c692d059a"
+    },
+    {
+      "id": 179,
+      "name": "物品分解",
+      "path": "skill/gunner/disjointitem.skl",
+      "maximum": 10,
+      "sha256": "aca3f4c690506896ac366e2dd184db54f4aba895653d6ab6c75467ed23ae76ec"
+    },
+    {
+      "id": 180,
+      "name": "不屈意志",
+      "path": "skill/gunner/superarmoroncast.skl",
+      "maximum": 10,
+      "sha256": "f9c6a4ce965c734bb2be52178c98f529f328b9a52e9407422b606678817ab178"
+    },
+    {
+      "id": 181,
+      "name": "精工",
+      "path": "skill/gunner/compoundcraft.skl",
+      "maximum": 10,
+      "sha256": "e73db5f653884043aa3089f70efa6591e2d7896c8fce2f79021ed42c6c1f8db2"
+    },
+    {
+      "id": 182,
+      "name": "纺织",
+      "path": "skill/gunner/compoundweaving.skl",
+      "maximum": 10,
+      "sha256": "d937298730cc40df71b74ce3767419a9889848ef8d09b73f16be14c010fff14d"
+    },
+    {
+      "id": 184,
+      "name": "炼金",
+      "path": "skill/gunner/compoundchemistry.skl",
+      "maximum": 10,
+      "sha256": "39416630cdbb3e2d2e5e92581e4939ccc6a1666d64b85dc5346bbb120081a292"
+    },
+    {
+      "id": 185,
+      "name": "皮甲精通",
+      "path": "skill/gunner/armormasteryleather.skl",
+      "maximum": 1,
+      "sha256": "a13dac970cf82fcf4fa81009ca38e17592df97aa01211c7c9a6682d694e6087e"
+    },
+    {
+      "id": 186,
+      "name": "物理暴击",
+      "path": "skill/gunner/physicalcriticalhitup.skl",
+      "maximum": 10,
+      "sha256": "562e6e67405d114a404c7ee93e117526711e4141b156552c77ea200da379165d"
+    },
+    {
+      "id": 188,
+      "name": "魔法暴击",
+      "path": "skill/gunner/magicalcriticalhitup.skl",
+      "maximum": 10,
+      "sha256": "07425ba6907465150f88e5240f3c89e480e8b1b2cb8e4df321afaa8726a5ad3e"
+    },
+    {
+      "id": 189,
+      "name": "魔法背击",
+      "path": "skill/gunner/magicalbackattackcritical.skl",
+      "maximum": 10,
+      "sha256": "ba3a0df190cd09b7de102685905252d444c53a3163310e50e5527ef20729832e"
+    },
+    {
+      "id": 190,
+      "name": "受身蹲伏",
+      "path": "skill/gunner/quickstanding.skl",
+      "maximum": 1,
+      "sha256": "4059652bb7028415bc96f5393ead8e875a22fa5b9db664ebbb88c6f64bb937d2"
+    },
+    {
+      "id": 200,
+      "name": "公会 : 增加角色属性",
+      "path": "skill/gunner/statusup.skl",
+      "maximum": 8,
+      "sha256": "2d5e397b9fe4caf30456697cb1d771b42620bcc94ad613f6ba085742ca401847"
+    },
+    {
+      "id": 201,
+      "name": "公会 : 极速成长",
+      "path": "skill/gunner/experienceup.skl",
+      "maximum": 8,
+      "sha256": "e58993e649170b96b6f74d0c4ba3622a7818af3b8de5fc87af67885894a03f6d"
+    },
+    {
+      "id": 191,
+      "name": "附魔",
+      "path": "skill/gunner/enchant.skl",
+      "maximum": 10,
+      "sha256": "19e3922ffa5ad05a51e17c0cd83725ac277584f446272febd252e6a753c1890c"
+    },
+    {
+      "id": 192,
+      "name": "制作召唤人偶",
+      "path": "skill/gunner/dollmaking.skl",
+      "maximum": 10,
+      "sha256": "92e4ef66b3cf4e0bd0712170700b2f33ff086643057d73a5c0038afb64578fe7"
+    },
+    {
+      "id": 193,
+      "name": "炼金术",
+      "path": "skill/gunner/alchemy.skl",
+      "maximum": 10,
+      "sha256": "10feae957e989952eee17c5d2946024b974c7ba68f85dca840cf1bdca25b70e7"
+    },
+    {
+      "id": 194,
+      "name": "开启分解商店",
+      "path": "skill/gunner/opendisjointshop.skl",
+      "maximum": 10,
+      "sha256": "40bbe39a66698658edb485a56b590eef031b536ef4300a309dab5b87cb2090b6"
+    }
+  ],
+  "weapons": [
+    {
+      "kind": 0,
+      "values": [
+        4,
+        4,
+        80,
+        81,
+        100,
+        842,
+        100,
+        -1,
+        25,
+        1050
+      ],
+      "objects": [
+        22001,
+        22002,
+        22003
+      ],
+      "sounds": [
+        "G_WREVOLVERA",
+        "G_WREVOLVERB",
+        "R_GUN_HIT",
+        "R_GUN_HEADHIT"
+      ],
+      "lift_offsets": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ]
+      ],
+      "mastery_input": 1.25,
+      "draw_multiplier": 1.0
+    },
+    {
+      "kind": 1,
+      "values": [
+        6,
+        5,
+        40,
+        57,
+        57,
+        947,
+        120,
+        -14,
+        25,
+        1120
+      ],
+      "objects": [
+        22004,
+        22005,
+        22006
+      ],
+      "sounds": [
+        "G_SMALLGUNA",
+        "G_SMALLGUNB",
+        "R_GUN_HIT",
+        "R_GUN_HEADHIT"
+      ],
+      "lift_offsets": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ]
+      ],
+      "mastery_input": 1.25,
+      "draw_multiplier": 1.0
+    },
+    {
+      "kind": 2,
+      "values": [
+        3,
+        2,
+        120,
+        109,
+        133,
+        684,
+        90,
+        -62,
+        50,
+        970
+      ],
+      "objects": [
+        22007,
+        22008,
+        22009
+      ],
+      "sounds": [
+        "G_MUSKETA",
+        "G_MUSKETB",
+        "R_GUN_HIT",
+        "R_GUN_HEADHIT"
+      ],
+      "lift_offsets": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ]
+      ],
+      "mastery_input": 1.25,
+      "draw_multiplier": 1.0
+    },
+    {
+      "kind": 3,
+      "values": [
+        1,
+        1,
+        220,
+        119,
+        171,
+        579,
+        80,
+        -70,
+        1000,
+        880
+      ],
+      "objects": [
+        22010,
+        22011,
+        22012
+      ],
+      "sounds": [
+        "G_HCANNONA",
+        "G_HCANNONB",
+        "R_GUN_HIT",
+        "R_GUN_HEADHIT"
+      ],
+      "lift_offsets": [
+        null,
+        null
+      ],
+      "mastery_input": 1.25,
+      "draw_multiplier": 1.25
+    },
+    {
+      "kind": 4,
+      "values": [
+        7,
+        7,
+        10,
+        48,
+        67,
+        737,
+        110,
+        -5,
+        15,
+        1025
+      ],
+      "objects": [
+        22013,
+        22014,
+        22015
+      ],
+      "sounds": [
+        "G_BOWGUNA",
+        "G_BOWGUNB",
+        "R_BOWGUN_HIT",
+        "R_BOWGUN_HEADHIT"
+      ],
+      "lift_offsets": [
+        [
+          -15,
+          0
+        ],
+        [
+          -15,
+          -8
+        ]
+      ],
+      "mastery_input": 1.25,
+      "draw_multiplier": 1.0
+    }
+  ],
+  "constructors": {
+    "22214": "0x5eedc0",
+    "22200": "0x5f3800",
+    "22201": "0x5f3800",
+    "22202": "0x5f3800",
+    "22217": "0x5f3800",
+    "22207": "0x5f3f60",
+    "22219": "0x5f7950",
+    "42006": "0x5f0a50"
+  },
+  "ranges": {
+    "cancel": {
+      "start": "6FD550",
+      "end": "6FD721",
+      "sha256": "2a0b93f1a6961c565c16d509d4f8aba6673d7d9e741524ccc308a173edd345f6"
+    },
+    "input": {
+      "start": "7219CD",
+      "end": "721AD0",
+      "sha256": "eec0f94126ac910a9ab8acf63d8a1c5b624eb8d16f3e75395e1d85e71eafae1d"
+    },
+    "entry": {
+      "start": "70DBDD",
+      "end": "70E6B3",
+      "sha256": "dc0a4e63b9464a97b0c86a419a1765c944499cf0acfa4c215e8d3ef64d572583"
+    },
+    "step": {
+      "start": "721AD0",
+      "end": "721D4B",
+      "sha256": "aeecdf81bd17e1305d729c592ca9978fbdb0815511b0839f65edb8b1a0945f50"
+    },
+    "hit": {
+      "start": "70A4BD",
+      "end": "70A563",
+      "sha256": "f3aa694195afa4abd7367b2241c61ebf01b23c75eba6031c37702a7cf25c16f6"
+    },
+    "sound": {
+      "start": "71CD83",
+      "end": "71CE07",
+      "sha256": "d4c47b4412b02a7783e2562e4760dc4c68e676430c0c6433fb383ebb259b2bb3"
+    },
+    "release": {
+      "start": "706B80",
+      "end": "706CDA",
+      "sha256": "d174fb83541a0b1afac0a084b0dca1c7c2d899b84dfa00452a84bfc412cce2ef"
+    },
+    "exit": {
+      "start": "70BCFC",
+      "end": "70BDCE",
+      "sha256": "061e0484b6aedd4038d6dfe264cdf84223284cd62f432812f1be43a631a7bbb5"
+    },
+    "trodden": {
+      "start": "5D4AB0",
+      "end": "5D4F00",
+      "sha256": "d1a1a6fd249e4b12c1ed581fa7ead6e1b853c4cb9da664d6e4cc4e36b1e61119"
+    },
+    "shock": {
+      "start": "684C00",
+      "end": "684D40",
+      "sha256": "4f4423cfaaaac1c5887b1d14e95b7073f7cb5535e28c0189335bfd5606b29470"
+    },
+    "projectile": {
+      "start": "6761A6",
+      "end": "676240",
+      "sha256": "36e38b0ba8cc88e9ea1ebc2bf3faa4862bc465335a339c98c32c4a145bdcbf83"
+    },
+    "damage": {
+      "start": "67790B",
+      "end": "677AC7",
+      "sha256": "ffd09afc1002132e944b3777a6a57af86c344570471ba887352922554d975058"
+    },
+    "contact": {
+      "start": "678368",
+      "end": "67847C",
+      "sha256": "cabcb28c546704571a0c951ed31a17d099e5365eac773c4c6ab353df7be3ed8c"
+    },
+    "wall": {
+      "start": "6791DD",
+      "end": "679230",
+      "sha256": "a4f77fba1a14f9fc6f1d9e80440adc1f8fa74b6a3bc965e0cd96e8a6debef46c"
+    },
+    "draw": {
+      "start": "703070",
+      "end": "703140",
+      "sha256": "ef385362c516d8853a12b931caae493b500d1fadb49cff78c94b0a39c46f8c43"
+    },
+    "weapon_sound": {
+      "start": "704E70",
+      "end": "704FBD",
+      "sha256": "a242aa6c7668d0ea8083ca338133721fab63dbea891e57802e95989bb87b00e5"
+    },
+    "flash": {
+      "start": "705E50",
+      "end": "706010",
+      "sha256": "1d9d324dcb2b1f55d9c01d70f983c074b7d8283609d87c84172f2ac9107cac47"
+    },
+    "variation": {
+      "start": "728EE0",
+      "end": "728F42",
+      "sha256": "5754aeb7f4c69249ed40b10efa83c74e0d9cfaa8c7b8915876abd79cf34670b7"
+    },
+    "grab_sound": {
+      "start": "71690F",
+      "end": "71699D",
+      "sha256": "6538a07ca0e9d895b15888a5f4e80fbda6cdac8ecb8c72b34275c1661130d7cd"
+    },
+    "equipment": {
+      "start": "70633D",
+      "end": "7063D6",
+      "sha256": "595d130a702e944d0ac568b20dac7eafe0092fc65abe003e4987637d86fdfa39"
+    },
+    "layers": {
+      "start": "ADE670",
+      "end": "ADE6EE",
+      "sha256": "7d6ec3efd671ff4079421f48c01a2df8ecf376bdfeaf872d007575f7c1099665"
+    },
+    "lift": {
+      "start": "678CF9",
+      "end": "678D96",
+      "sha256": "3563905d5dfb75f5ca268c5c81778e1fc006e2872425e934f297830699784ee4"
+    },
+    "arrow_end": {
+      "start": "679242",
+      "end": "6793DC",
+      "sha256": "47243bec026dee8df034d1b437c3ca2a5455a1435df4b236dc60c2cf60301478"
+    },
+    "arrow_hit": {
+      "start": "679D9B",
+      "end": "679F13",
+      "sha256": "c2b2cfb23150a09b35236910a1187d96268f3eeee448b58a49ad0b85293fd01f"
+    },
+    "arrow": {
+      "start": "677380",
+      "end": "6774ED",
+      "sha256": "61efbe48764eae65fac72c09d1a5c433d8baaa01485454c65bbe92442824a111"
+    }
+  },
+  "tread": {
+    "limit": 5,
+    "decisions": [
+      {
+        "frame": 11,
+        "target": "alive",
+        "count": 4,
+        "request": null
+      },
+      {
+        "frame": 11,
+        "target": "alive",
+        "count": 5,
+        "request": null
+      },
+      {
+        "frame": 11,
+        "target": "dead",
+        "count": 4,
+        "request": null
+      },
+      {
+        "frame": 11,
+        "target": "dead",
+        "count": 5,
+        "request": null
+      },
+      {
+        "frame": 11,
+        "target": "gone",
+        "count": 4,
+        "request": null
+      },
+      {
+        "frame": 11,
+        "target": "gone",
+        "count": 5,
+        "request": null
+      },
+      {
+        "frame": 12,
+        "target": "alive",
+        "count": 4,
+        "request": 1
+      },
+      {
+        "frame": 12,
+        "target": "alive",
+        "count": 5,
+        "request": 2
+      },
+      {
+        "frame": 12,
+        "target": "dead",
+        "count": 4,
+        "request": 2
+      },
+      {
+        "frame": 12,
+        "target": "dead",
+        "count": 5,
+        "request": 2
+      },
+      {
+        "frame": 12,
+        "target": "gone",
+        "count": 4,
+        "request": 2
+      },
+      {
+        "frame": 12,
+        "target": "gone",
+        "count": 5,
+        "request": 2
+      },
+      {
+        "frame": 13,
+        "target": "alive",
+        "count": 4,
+        "request": 1
+      },
+      {
+        "frame": 13,
+        "target": "alive",
+        "count": 5,
+        "request": 2
+      },
+      {
+        "frame": 13,
+        "target": "dead",
+        "count": 4,
+        "request": 2
+      },
+      {
+        "frame": 13,
+        "target": "dead",
+        "count": 5,
+        "request": 2
+      },
+      {
+        "frame": 13,
+        "target": "gone",
+        "count": 4,
+        "request": 2
+      },
+      {
+        "frame": 13,
+        "target": "gone",
+        "count": 5,
+        "request": 2
+      }
+    ],
+    "duration": 300,
+    "destroy": [
+      300,
+      301
+    ]
+  }
+}

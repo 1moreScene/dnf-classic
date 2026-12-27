@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tests'))
 import test_characters as characters
 from test_opening import Opening
+from viewport import check_frame
 
 
 def summarize(data, warmup):
@@ -102,6 +103,7 @@ def run(args):
             raise RuntimeError('未进入教学首房')
         data = json.loads(profile.read_bytes())
         assert data['completed'] and data['presented_frames'] == args.frames
+        check_frame(out/'frame.png')
         summary = summarize(data, args.warmup)
         backend, = [line.split()[0].split('=')[1].lower() for line in log.splitlines()
                     if line.startswith('renderer=')]

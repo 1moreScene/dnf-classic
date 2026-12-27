@@ -29,6 +29,6 @@
 
 运行 `PYTHONPATH=tools:tests .venv/bin/python -m unittest test_charnak_references`。探针以归档实际查找结果替代模板库，隔离内存分配与外部服务，保留目录截取、调用实参、缺图状态位和帧判断。`test_missing_sit_state` 用脚本解析后的路径衔接 ACT 和主体分配分支，将原发送函数的字段交回 942C54，执行至 942DC4。移动、音效、对象查询和底层网络读写由测试提供。比较控制席、观察席、未结束、无坐起声明四种输入。
 
-Rust `charnak_missing_sit` 从真实 MAP 的倒地开始，走反弹和恢复、NUDP 重复投递及观察席延后接收。记录同一实例连续两次更新的无参状态 1、0，核对两侧帧号和结束位。`charnak_slots_blocked`、`charnak_slots_down`、`get_up_dispatch`、`get_up_recovery_paths` 对照缺帧和可正常播放的动作。客户端 `charnak_empty_sit_pixels` 由接收入口回放 0、4、1、0，在 640×480 离屏画面检查待机和倒地有主体像素，坐起期间未登记主体，末次待机恢复绘制。
+Rust `charnak_missing_sit` 从真实 MAP 的倒地开始，走反弹和恢复、NUDP 重复投递及观察席延后接收。记录同一实例连续两次更新的无参状态 1、0，核对两侧帧号和结束位。`charnak_slots_blocked`、`charnak_slots_down`、`get_up_dispatch`、`get_up_recovery_paths` 对照缺帧和可正常播放的动作。客户端 `charnak_empty_sit_pixels` 由接收入口回放 0、4、1、0，在 854×480 宽屏离屏画面检查待机和倒地有主体像素，坐起期间未登记主体，末次待机恢复绘制。
 
 另核对 `test_drop_bomb`、`test_seal_thresholds`、`test_open_seal` 以及 Rust 的 `odesa_drop_bomb`、`hell_party_seal_peer`、`charnak_totem_change_and_replay`、`charnak_totem_freeze`、`breakable_totem_particle_lookup`。尚未与原客户端逐帧画面和跨设备网络实测比对。

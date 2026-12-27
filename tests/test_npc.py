@@ -1,4 +1,5 @@
 """城镇 NPC 拾取、商店及本地 EXE 报价与频道持久化的独立验证。"""
+from viewport import INSET
 from contextlib import closing
 import sqlite3
 import struct
@@ -740,7 +741,7 @@ class NpcSession(unittest.TestCase):
         def colors(x, y, width, height):
             """按实际 RGB 像素读取，避免跨相邻像素误认颜色。"""
             return {line[i:i+3] for line in pixels[y:y+height]
-                    for i in range(3*x, 3*(x+width), 3)}
+                    for i in range(3*(INSET+x), 3*(INSET+x+width), 3)}
 
         red, digits = bytes.fromhex('ff3232'), bytes.fromhex('ff3131')
         self.assertIn('learn:skill:186:mask', result['control_names'])
@@ -793,7 +794,7 @@ class NpcSession(unittest.TestCase):
         self.assertEqual(result['game_ui']['npc_dialog'], first['game_ui']['npc_dialog'])
         # 只看光标左侧的蓝色边缘，避免将鼠标自身当成技能格的悬停光。
         before, after = png(still)[2], png(output)[2]
-        self.assertGreater(sum(after[y][359*3+2] - before[y][359*3+2] for y in range(246,272)), 0)
+        self.assertGreater(sum(after[y][(INSET+359)*3+2] - before[y][(INSET+359)*3+2] for y in range(246,272)), 0)
         self.assertEqual(hover['ui']['skill_info']['skill'], 190)
         self.assertIn('learn:accept', confirm['control_names'])
         self.assertEqual(confirm['game_ui']['data']['skill_info']['sp'], 30)
@@ -1143,7 +1144,7 @@ class NpcSession(unittest.TestCase):
                        for j, (b, g, r, a) in enumerate(struct.iter_unpack('4B', pixels))
                        if a == 255 and j % 100 < 90]
             self.assertTrue(samples)
-            self.assertEqual(b''.join(rows[y+dy][3*(x+dx):3*(x+dx+1)] for dx, dy, _ in samples),
+            self.assertEqual(b''.join(rows[y+dy][3*(INSET+x+dx):3*(INSET+x+dx+1)] for dx, dy, _ in samples),
                              b''.join(rgb for _, _, rgb in samples), name)
 
     def test_town_windows(self):
@@ -1162,7 +1163,8 @@ class NpcSession(unittest.TestCase):
                            snap('hover2'), pointer(242,150), snap('out')]
         actions += click(373,202) + [snap('menu'), dict(type='tick', milliseconds=180), snap('redraw')]
         actions += button('npc:talk') + [snap('talk'),esc]
-        actions += enter_street() + [pointer(30,130),snap('chat'),pointer(104,130),snap('skills'),pointer(30,235),snap('linus')]
+        # 聊天区贴视口左沿，技能提示与铁匠仍按城镇地图投影拾取。
+        actions += enter_street() + [pointer(30-INSET,130),snap('chat'),pointer(104,130),snap('skills'),pointer(30,235),snap('linus')]
         actions += click(30,235) + [snap('smith')] + button('npc:shop') + button('shop:repair') + [snap('repair')]
         actions += click(348,220) + button('repair:cancel') + [snap('cancel')]
         actions += button('shop:repair') + click(348,220) + button('repair:accept')

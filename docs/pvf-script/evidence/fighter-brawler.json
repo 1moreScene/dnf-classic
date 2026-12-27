@@ -1,0 +1,2896 @@
+{
+  "exe": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "pvf": "a3c310fac8d741d1dea7a06ef6a33c356efc51901b0a4bb40ed2c7767ec54697",
+  "skills": [
+    {
+      "id": 1,
+      "path": "skill/fighter/shouldercharge.skl",
+      "name": "铁山靠",
+      "group": "上限零",
+      "cap": 0,
+      "awake": 0,
+      "fit": [
+        2
+      ],
+      "fit2": [],
+      "required": [
+        20,
+        3
+      ],
+      "level": [
+        25
+      ],
+      "kind": "active",
+      "command": "RIGHTRIGHTSKILL"
+    },
+    {
+      "id": 2,
+      "path": "skill/fighter/crouch.skl",
+      "name": "蹲伏",
+      "group": "共享",
+      "cap": 1,
+      "awake": 0,
+      "fit": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "fit2": [],
+      "required": [],
+      "level": [
+        15
+      ],
+      "kind": "active",
+      "command": "DOWNDOWNJUMP"
+    },
+    {
+      "id": 3,
+      "path": "skill/fighter/grabexplosion.skl",
+      "name": "擒月炎",
+      "group": "本职",
+      "cap": 20,
+      "awake": 0,
+      "fit": [
+        3
+      ],
+      "fit2": [],
+      "required": [],
+      "level": [
+        18
+      ],
+      "kind": "active",
+      "command": "LEFTDOWNRIGHTSKILL"
+    },
+    {
+      "id": 4,
+      "path": "skill/fighter/crashlowkick.skl",
+      "name": "碎骨",
+      "group": "上限零",
+      "cap": 0,
+      "awake": 0,
+      "fit": [
+        2
+      ],
+      "fit2": [],
+      "required": [
+        6,
+        10
+      ],
+      "level": [
+        25
+      ],
+      "kind": "active",
+      "command": "RIGHTDOWNSKILL"
+    },
+    {
+      "id": 5,
+      "path": "skill/fighter/liftupper.skl",
+      "name": "上勾拳",
+      "group": "共享",
+      "cap": 10,
+      "awake": 0,
+      "fit": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "fit2": [],
+      "required": [],
+      "level": [
+        1
+      ],
+      "kind": "active",
+      "command": "SKILL"
+    },
+    {
+      "id": 6,
+      "path": "skill/fighter/damagelowkick.skl",
+      "name": "下段踢",
+      "group": "共享",
+      "cap": 20,
+      "awake": 0,
+      "fit": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "fit2": [],
+      "required": [],
+      "level": [
+        5
+      ],
+      "kind": "active",
+      "command": "DOWNSKILL"
+    },
+    {
+      "id": 7,
+      "path": "skill/fighter/physicaldefenseup.skl",
+      "name": "钢筋铁骨",
+      "group": "共享",
+      "cap": 10,
+      "awake": 0,
+      "fit": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "fit2": [],
+      "required": [],
+      "level": [
+        10
+      ],
+      "kind": "passive",
+      "command": ""
+    },
+    {
+      "id": 8,
+      "path": "skill/fighter/kensin.skl",
+      "name": "分身",
+      "group": "共享",
+      "cap": 10,
+      "awake": 0,
+      "fit": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "fit2": [],
+      "required": [],
+      "level": [
+        5
+      ],
+      "kind": "active",
+      "command": "RIGHTBUFF"
+    },
+    {
+      "id": 9,
+      "path": "skill/fighter/suplex.skl",
+      "name": "背摔",
+      "group": "共享",
+      "cap": 20,
+      "awake": 0,
+      "fit": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "fit2": [],
+      "required": [],
+      "level": [
+        5
+      ],
+      "kind": "active",
+      "command": "RIGHTSKILL"
+    },
+    {
+      "id": 10,
+      "path": "skill/fighter/backsuplex.skl",
+      "name": "背摔强化",
+      "group": "上限零",
+      "cap": 0,
+      "awake": 0,
+      "fit": [
+        4
+      ],
+      "fit2": [],
+      "required": [
+        9,
+        10
+      ],
+      "level": [
+        25
+      ],
+      "kind": "passive",
+      "command": ""
+    },
+    {
+      "id": 11,
+      "path": "skill/fighter/thundersuplex.skl",
+      "name": "雷霆背摔",
+      "group": "偷师候选",
+      "cap": 10,
+      "awake": 0,
+      "fit": [
+        1
+      ],
+      "fit2": [],
+      "required": [
+        9,
+        1
+      ],
+      "level": [
+        20
+      ],
+      "kind": "passive",
+      "command": ""
+    },
+    {
+      "id": 12,
+      "path": "skill/fighter/energyball.skl",
+      "name": "念气波",
+      "group": "共享",
+      "cap": 20,
+      "awake": 0,
+      "fit": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "fit2": [],
+      "required": [],
+      "level": [
+        10
+      ],
+      "kind": "active",
+      "command": "DOWNRIGHTSKILL"
+    },
+    {
+      "id": 13,
+      "path": "skill/fighter/throwsand.skl",
+      "name": "抛沙",
+      "group": "共享",
+      "cap": 20,
+      "awake": 0,
+      "fit": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "fit2": [],
+      "required": [],
+      "level": [
+        10
+      ],
+      "kind": "active",
+      "command": "LEFTRIGHTSKILL"
+    },
+    {
+      "id": 14,
+      "path": "skill/fighter/mount.skl",
+      "name": "伏虎霸王拳",
+      "group": "本职",
+      "cap": 20,
+      "awake": 0,
+      "fit": [
+        3
+      ],
+      "fit2": [],
+      "required": [
+        2,
+        1
+      ],
+      "level": [
+        30
+      ],
+      "kind": "active",
+      "command": "RIGHTDOWNSKILL"
+    },
+    {
+      "id": 15,
+      "path": "skill/fighter/sajahu.skl",
+      "name": "狮子吼",
+      "group": "上限零",
+      "cap": 0,
+      "awake": 0,
+      "fit": [
+        1
+      ],
+      "fit2": [],
+      "required": [
+        36,
+        5
+      ],
+      "level": [
+        35
+      ],
+      "kind": "active",
+      "command": "DOWNUPSKILL"
+    },
+    {
+      "id": 16,
+      "path": "skill/fighter/kikouken.skl",
+      "name": "螺旋念气场",
+      "group": "上限零",
+      "cap": 0,
+      "awake": 0,
+      "fit": [
+        1
+      ],
+      "fit2": [],
+      "required": [
+        12,
+        5,
+        40,
+        5
+      ],
+      "level": [
+        40
+      ],
+      "kind": "active",
+      "command": "LEFTDOWNRIGHTSKILL"
+    },
+    {
+      "id": 17,
+      "path": "skill/fighter/stomp.skl",
+      "name": "鹰踏",
+      "group": "共享",
+      "cap": 20,
+      "awake": 0,
+      "fit": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "fit2": [],
+      "required": [],
+      "level": [
+        15
+      ],
+      "kind": "active",
+      "command": "SKILL"
+    },
+    {
+      "id": 18,
+      "path": "skill/fighter/spire.skl",
+      "name": "螺旋彗星落",
+      "group": "上限零",
+      "cap": 0,
+      "awake": 0,
+      "fit": [
+        4
+      ],
+      "fit2": [],
+      "required": [
+        86,
+        5,
+        9,
+        5
+      ],
+      "level": [
+        35
+      ],
+      "kind": "active",
+      "command": "RIGHTDOWNRIGHTSKILL"
+    },
+    {
+      "id": 19,
+      "path": "skill/fighter/closepunch.skl",
+      "name": "寸拳",
+      "group": "上限零",
+      "cap": 0,
+      "awake": 0,
+      "fit": [
+        2
+      ],
+      "fit2": [],
+      "required": [
+        80,
+        5
+      ],
+      "level": [
+        35
+      ],
+      "kind": "active",
+      "command": "LEFTDOWNRIGHTSKILL"
+    },
+    {
+      "id": 20,
+      "path": "skill/fighter/superarmor.skl",
+      "name": "霸体护甲",
+      "group": "上限零",
+      "cap": 0,
+      "awake": 0,
+      "fit": [
+        2
+      ],
+      "fit2": [],
+      "required": [],
+      "level": [
+        18
+      ],
+      "kind": "active",
+      "command": "UPUPBUFF"
+    },
+    {
+      "id": 21,
+      "path": "skill/fighter/cancelenergyball.skl",
+      "name": "强制 - 念气波",
+      "group": "上限零",
+      "cap": 0,
+      "awake": 0,
+      "fit": [
+        1
+      ],
+      "fit2": [],
+      "required": [
+        12,
+        5
+      ],
+      "level": [
+        18
+      ],
+      "kind": "passive",
+      "command": ""
+    },
+    {
+      "id": 22,
+      "path": "skill/fighter/suplexsubpowerup.skl",
+      "name": "摔技强化",
+      "group": "上限零",
+      "cap": 0,
+      "awake": 0,
+      "fit": [
+        4
+      ],
+      "fit2": [],
+      "required": [
+        9,
+        5
+      ],
+      "level": [
+        18
+      ],
+      "kind": "passive",
+      "command": ""
+    },
+    {
+      "id": 23,
+      "path": "skill/fighter/cancelliftupper.skl",
+      "name": "强制 - 上勾拳",
+      "group": "共享",
+      "cap": 1,
+      "awake": 0,
+      "fit": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "fit2": [],
+      "required": [
+        5,
+        1
+      ],
+      "level": [
+        1
+      ],
+      "kind": "passive",
+      "command": ""
+    },
+    {
+      "id": 24,
+      "path": "skill/fighter/cancellowkick.skl",
+      "name": "强制 - 下段踢",
+      "group": "上限零",
+      "cap": 0,
+      "awake": 0,
+      "fit": [
+        2
+      ],
+      "fit2": [],
+      "required": [
+        6,
+        5
+      ],
+      "level": [
+        18
+      ],
+      "kind": "passive",
+      "command": ""
+    },
+    {
+      "id": 25,
+      "path": "skill/fighter/cancelthrowsand.skl",
+      "name": "强制 - 抛沙",
+      "group": "本职",
+      "cap": 1,
+      "awake": 0,
+      "fit": [
+        3
+      ],
+      "fit2": [],
+      "required": [
+        13,
+        5
+      ],
+      "level": [
+        18
+      ],
+      "kind": "passive",
+      "command": ""
+    },
+    {
+      "id": 26,
+      "path": "skill/fighter/cancelclosepunch.skl",
+      "name": "强制 - 寸拳",
+      "group": "上限零",
+      "cap": 0,
+      "awake": 0,
+      "fit": [
+        2
+      ],
+      "fit2": [],
+      "required": [
+        19,
+        5
+      ],
+      "level": [
+        45
+      ],
+      "kind": "passive",
+      "command": ""
+    },
+    {
+      "id": 27,
+      "path": "skill/fighter/cancelsuplex.skl",
+      "name": "强制 - 背摔",
+      "group": "共享",
+      "cap": 1,
+      "awake": 0,
+      "fit": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "fit2": [],
+      "required": [
+        9,
+        5
+      ],
+      "level": [
+        15
+      ],
+      "kind": "passive",
+      "command": ""
+    },
+    {
+      "id": 28,
+      "path": "skill/fighter/canceljumpsuplex.skl",
+      "name": "强制 - 螺旋彗星落",
+      "group": "上限零",
+      "cap": 0,
+      "awake": 0,
+      "fit": [
+        4
+      ],
+      "fit2": [],
+      "required": [
+        18,
+        5
+      ],
+      "level": [
+        45
+      ],
+      "kind": "passive",
+      "command": ""
+    },
+    {
+      "id": 29,
+      "path": "skill/fighter/lightfriendship.skl",
+      "name": "光之亲和",
+      "group": "上限零",
+      "cap": 0,
+      "awake": 0,
+      "fit": [
+        1
+      ],
+      "fit2": [],
+      "required": [],
+      "level": [
+        18
+      ],
+      "kind": "passive",
+      "command": ""
+    },
+    {
+      "id": 30,
+      "path": "skill/fighter/lightenchantweapon.skl",
+      "name": "光之兵刃",
+      "group": "上限零",
+      "cap": 0,
+      "awake": 0,
+      "fit": [
+        1
+      ],
+      "fit2": [],
+      "required": [],
+      "level": [
+        20
+      ],
+      "kind": "active",
+      "command": "RIGHTRIGHTBUFF"
+    },
+    {
+      "id": 31,
+      "path": "skill/fighter/attackspeedup.skl",
+      "name": "风之气息",
+      "group": "上限零",
+      "cap": 0,
+      "awake": 0,
+      "fit": [
+        1
+      ],
+      "fit2": [],
+      "required": [],
+      "level": [
+        25
+      ],
+      "kind": "active",
+      "command": "UPRIGHTBUFF"
+    },
+    {
+      "id": 32,
+      "path": "skill/fighter/poisontoleranceup.skl",
+      "name": "剧毒抵抗",
+      "group": "本职",
+      "cap": 1,
+      "awake": 0,
+      "fit": [
+        3
+      ],
+      "fit2": [],
+      "required": [],
+      "level": [],
+      "kind": "passive",
+      "command": ""
+    },
+    {
+      "id": 33,
+      "path": "skill/fighter/stunonuseskill.skl",
+      "name": "走火入魔",
+      "group": "本职",
+      "cap": 1,
+      "awake": 0,
+      "fit": [
+        3
+      ],
+      "fit2": [],
+      "required": [],
+      "level": [],
+      "kind": "passive",
+      "command": ""
+    },
+    {
+      "id": 34,
+      "path": "skill/fighter/equipboxingglove.skl",
+      "name": "拳套掌握",
+      "group": "上限零",
+      "cap": 0,
+      "awake": 0,
+      "fit": [
+        2
+      ],
+      "fit2": [],
+      "required": [],
+      "level": [],
+      "kind": "passive",
+      "command": ""
+    },
+    {
+      "id": 35,
+      "path": "skill/fighter/blindtoleranceup.skl",
+      "name": "念气感知",
+      "group": "上限零",
+      "cap": 0,
+      "awake": 0,
+      "fit": [
+        1
+      ],
+      "fit2": [],
+      "required": [],
+      "level": [],
+      "kind": "passive",
+      "command": ""
+    },
+    {
+      "id": 36,
+      "path": "skill/fighter/lighttoleranceup.skl",
+      "name": "烈日光辉",
+      "group": "上限零",
+      "cap": 0,
+      "awake": 0,
+      "fit": [
+        1
+      ],
+      "fit2": [],
+      "required": [],
+      "level": [
+        18
+      ],
+      "kind": "active",
+      "command": "UPUPBUFF"
+    },
+    {
+      "id": 37,
+      "path": "skill/fighter/slowdownpowerup.skl",
+      "name": "强拳",
+      "group": "上限零",
+      "cap": 0,
+      "awake": 0,
+      "fit": [
+        2
+      ],
+      "fit2": [],
+      "required": [],
+      "level": [
+        20
+      ],
+      "kind": "active",
+      "command": "RIGHTRIGHTBUFF"
+    },
+    {
+      "id": 38,
+      "path": "skill/fighter/enchantpoison.skl",
+      "name": "涂毒",
+      "group": "本职",
+      "cap": 10,
+      "awake": 0,
+      "fit": [
+        3
+      ],
+      "fit2": [],
+      "required": [],
+      "level": [
+        20
+      ],
+      "kind": "active",
+      "command": "RIGHTRIGHTBUFF"
+    },
+    {
+      "id": 39,
+      "path": "skill/fighter/aimvitalpoint.skl",
+      "name": "弱点感知",
+      "group": "上限零",
+      "cap": 0,
+      "awake": 0,
+      "fit": [
+        2
+      ],
+      "fit2": [],
+      "required": [
+        37,
+        4
+      ],
+      "level": [
+        30
+      ],
+      "kind": "active",
+      "command": "UPRIGHTBUFF"
+    },
+    {
+      "id": 40,
+      "path": "skill/fighter/spiralnen.skl",
+      "name": "念气环绕",
+      "group": "上限零",
+      "cap": 0,
+      "awake": 0,
+      "fit": [
+        1
+      ],
+      "fit2": [],
+      "required": [
+        12,
+        5
+      ],
+      "level": [
+        30
+      ],
+      "kind": "active",
+      "command": "LEFTDOWNRIGHTBUFF"
+    },
+    {
+      "id": 41,
+      "path": "skill/fighter/disjointitemlight.skl",
+      "name": "念气分解",
+      "group": "上限零",
+      "cap": 0,
+      "awake": 0,
+      "fit": [
+        1
+      ],
+      "fit2": [],
+      "required": [],
+      "level": [
+        22
+      ],
+      "kind": "passive",
+      "command": ""
+    },
+    {
+      "id": 42,
+      "path": "skill/fighter/nenguard.skl",
+      "name": "念气罩",
+      "group": "上限零",
+      "cap": 0,
+      "awake": 0,
+      "fit": [
+        1
+      ],
+      "fit2": [],
+      "required": [
+        8,
+        5
+      ],
+      "level": [
+        25
+      ],
+      "kind": "active",
+      "command": "LEFTRIGHTBUFF"
+    },
+    {
+      "id": 43,
+      "path": "skill/fighter/doublethrow.skl",
+      "name": "双重投掷",
+      "group": "本职",
+      "cap": 10,
+      "awake": 0,
+      "fit": [
+        3
+      ],
+      "fit2": [],
+      "required": [],
+      "level": [
+        20
+      ],
+      "kind": "active",
+      "command": "UPUPBUFF"
+    },
+    {
+      "id": 44,
+      "path": "skill/fighter/provocation.skl",
+      "name": "挑衅",
+      "group": "本职",
+      "cap": 10,
+      "awake": 0,
+      "fit": [
+        3
+      ],
+      "fit2": [],
+      "required": [],
+      "level": [
+        35
+      ],
+      "kind": "active",
+      "command": "DOWNDOWNBUFF"
+    },
+    {
+      "id": 45,
+      "path": "skill/fighter/clawmastery.skl",
+      "name": "爪精通",
+      "group": "本职",
+      "cap": 10,
+      "awake": 0,
+      "fit": [
+        3
+      ],
+      "fit2": [],
+      "required": [],
+      "level": [
+        25
+      ],
+      "kind": "passive",
+      "command": ""
+    },
+    {
+      "id": 46,
+      "path": "skill/fighter/singlekick.skl",
+      "name": "前踢",
+      "group": "共享",
+      "cap": 20,
+      "awake": 0,
+      "fit": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "fit2": [],
+      "required": [],
+      "level": [
+        1
+      ],
+      "kind": "active",
+      "command": "UPSKILL"
+    },
+    {
+      "id": 47,
+      "path": "skill/fighter/cancelsinglekick.skl",
+      "name": "强制 - 前踢",
+      "group": "共享",
+      "cap": 1,
+      "awake": 0,
+      "fit": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "fit2": [],
+      "required": [
+        46,
+        1
+      ],
+      "level": [
+        2
+      ],
+      "kind": "passive",
+      "command": ""
+    },
+    {
+      "id": 48,
+      "path": "skill/fighter/cancelgrabexplosion.skl",
+      "name": "强制 - 擒月炎",
+      "group": "本职",
+      "cap": 1,
+      "awake": 0,
+      "fit": [
+        3
+      ],
+      "fit2": [],
+      "required": [
+        3,
+        5
+      ],
+      "level": [
+        30
+      ],
+      "kind": "passive",
+      "command": ""
+    },
+    {
+      "id": 49,
+      "path": "skill/fighter/throwenemy.skl",
+      "name": "抛投",
+      "group": "上限零",
+      "cap": 0,
+      "awake": 0,
+      "fit": [
+        4
+      ],
+      "fit2": [],
+      "required": [],
+      "level": [
+        20
+      ],
+      "kind": "active",
+      "command": "UPRIGHTSKILL"
+    },
+    {
+      "id": 50,
+      "path": "skill/fighter/definitegrab.skl",
+      "name": "暴力抓取",
+      "group": "上限零",
+      "cap": 0,
+      "awake": 0,
+      "fit": [
+        4
+      ],
+      "fit2": [],
+      "required": [
+        9,
+        5
+      ],
+      "level": [
+        18
+      ],
+      "kind": "active",
+      "command": "UPUPBUFF"
+    },
+    {
+      "id": 51,
+      "path": "skill/fighter/slidegrab.skl",
+      "name": "滑行抓取",
+      "group": "上限零",
+      "cap": 0,
+      "awake": 0,
+      "fit": [
+        4
+      ],
+      "fit2": [],
+      "required": [
+        9,
+        5
+      ],
+      "level": [
+        20
+      ],
+      "kind": "passive",
+      "command": ""
+    },
+    {
+      "id": 52,
+      "path": "skill/fighter/throwweb.skl",
+      "name": "天罗地网",
+      "group": "本职",
+      "cap": 20,
+      "awake": 0,
+      "fit": [
+        3
+      ],
+      "fit2": [],
+      "required": [
+        13,
+        5
+      ],
+      "level": [
+        35
+      ],
+      "kind": "active",
+      "command": "LEFTUPRIGHTSKILL"
+    },
+    {
+      "id": 53,
+      "path": "skill/fighter/cancelthrowenemy.skl",
+      "name": "强制 - 抛投",
+      "group": "上限零",
+      "cap": 0,
+      "awake": 0,
+      "fit": [
+        4
+      ],
+      "fit2": [],
+      "required": [
+        49,
+        5
+      ],
+      "level": [
+        30
+      ],
+      "kind": "passive",
+      "command": ""
+    },
+    {
+      "id": 54,
+      "path": "skill/fighter/shouldertackle.skl",
+      "name": "野蛮冲撞",
+      "group": "上限零",
+      "cap": 0,
+      "awake": 0,
+      "fit": [
+        4
+      ],
+      "fit2": [],
+      "required": [
+        7,
+        5
+      ],
+      "level": [
+        25
+      ],
+      "kind": "active",
+      "command": "LEFTDOWNRIGHTSKILL"
+    },
+    {
+      "id": 55,
+      "path": "skill/fighter/grabcannon.skl",
+      "name": "抓轰炮",
+      "group": "上限零",
+      "cap": 0,
+      "awake": 0,
+      "fit": [
+        4
+      ],
+      "fit2": [],
+      "required": [],
+      "level": [
+        18
+      ],
+      "kind": "passive",
+      "command": ""
+    },
+    {
+      "id": 56,
+      "path": "skill/fighter/armormasterylightsk.skl",
+      "name": "散打轻甲专精",
+      "group": "上限零",
+      "cap": 0,
+      "awake": 0,
+      "fit": [
+        2
+      ],
+      "fit2": [],
+      "required": [],
+      "level": [
+        1
+      ],
+      "kind": "passive",
+      "command": ""
+    },
+    {
+      "id": 57,
+      "path": "skill/fighter/armormasterylightgp.skl",
+      "name": "柔道家轻甲专精",
+      "group": "上限零",
+      "cap": 0,
+      "awake": 0,
+      "fit": [
+        4
+      ],
+      "fit2": [],
+      "required": [],
+      "level": [
+        1
+      ],
+      "kind": "passive",
+      "command": ""
+    },
+    {
+      "id": 58,
+      "path": "skill/fighter/whirlwindkick.skl",
+      "name": "旋风腿",
+      "group": "共享",
+      "cap": 20,
+      "awake": 0,
+      "fit": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "fit2": [],
+      "required": [
+        17,
+        5
+      ],
+      "level": [
+        30
+      ],
+      "kind": "active",
+      "command": "LEFTDOWNRIGHTJUMP"
+    },
+    {
+      "id": 59,
+      "path": "skill/fighter/cancelwhirlwindkick.skl",
+      "name": "强制 - 旋风腿",
+      "group": "上限零",
+      "cap": 0,
+      "awake": 0,
+      "fit": [
+        2
+      ],
+      "fit2": [],
+      "required": [
+        58,
+        5
+      ],
+      "level": [
+        40
+      ],
+      "kind": "passive",
+      "command": ""
+    },
+    {
+      "id": 60,
+      "path": "skill/fighter/blockbuster.skl",
+      "name": "砖袭",
+      "group": "本职",
+      "cap": 20,
+      "awake": 0,
+      "fit": [
+        3
+      ],
+      "fit2": [],
+      "required": [],
+      "level": [
+        30
+      ],
+      "kind": "active",
+      "command": "UPRIGHTSKILL"
+    },
+    {
+      "id": 61,
+      "path": "skill/fighter/cancelblockbuster.skl",
+      "name": "强制 - 砖袭",
+      "group": "本职",
+      "cap": 1,
+      "awake": 0,
+      "fit": [
+        3
+      ],
+      "fit2": [],
+      "required": [
+        60,
+        5
+      ],
+      "level": [
+        38
+      ],
+      "kind": "passive",
+      "command": ""
+    },
+    {
+      "id": 62,
+      "path": "skill/fighter/legsuplex.skl",
+      "name": "空绞锤",
+      "group": "上限零",
+      "cap": 0,
+      "awake": 0,
+      "fit": [
+        4
+      ],
+      "fit2": [],
+      "required": [
+        86,
+        5
+      ],
+      "level": [
+        30
+      ],
+      "kind": "active",
+      "command": "JUMP"
+    },
+    {
+      "id": 63,
+      "path": "skill/fighter/typhoon.skl",
+      "name": "末日风暴",
+      "group": "上限零",
+      "cap": 0,
+      "awake": 0,
+      "fit": [],
+      "fit2": [
+        1
+      ],
+      "required": [
+        18,
+        5,
+        49,
+        5
+      ],
+      "level": [
+        48
+      ],
+      "kind": "active",
+      "command": "UPUPDOWNDOWNSKILL"
+    },
+    {
+      "id": 64,
+      "path": "skill/fighter/poisonmist.skl",
+      "name": "死亡毒雾",
+      "group": "觉醒",
+      "cap": 0,
+      "awake": 20,
+      "fit": [],
+      "fit2": [
+        1
+      ],
+      "required": [
+        3,
+        5,
+        38,
+        5
+      ],
+      "level": [
+        48
+      ],
+      "kind": "active",
+      "command": "LEFTRIGHTJUMP"
+    },
+    {
+      "id": 65,
+      "path": "skill/fighter/poisonmastery.skl",
+      "name": "猛毒之血",
+      "group": "觉醒",
+      "cap": 0,
+      "awake": 10,
+      "fit": [],
+      "fit2": [
+        1
+      ],
+      "required": [],
+      "level": [
+        45
+      ],
+      "kind": "passive",
+      "command": ""
+    },
+    {
+      "id": 66,
+      "path": "skill/fighter/grabmastery.skl",
+      "name": "抓取奥义",
+      "group": "上限零",
+      "cap": 0,
+      "awake": 0,
+      "fit": [],
+      "fit2": [
+        1
+      ],
+      "required": [],
+      "level": [
+        45
+      ],
+      "kind": "passive",
+      "command": ""
+    },
+    {
+      "id": 67,
+      "path": "skill/fighter/nenflower.skl",
+      "name": "千莲怒放",
+      "group": "上限零",
+      "cap": 0,
+      "awake": 0,
+      "fit": [],
+      "fit2": [
+        1
+      ],
+      "required": [
+        42,
+        5,
+        12,
+        5
+      ],
+      "level": [
+        48
+      ],
+      "kind": "active",
+      "command": "UPUPDOWNDOWNSKILL"
+    },
+    {
+      "id": 68,
+      "path": "skill/fighter/lightningdance.skl",
+      "name": "闪电之舞",
+      "group": "上限零",
+      "cap": 0,
+      "awake": 0,
+      "fit": [
+        2
+      ],
+      "fit2": [],
+      "required": [
+        6,
+        5,
+        46,
+        5
+      ],
+      "level": [
+        40
+      ],
+      "kind": "active",
+      "command": "LEFTRIGHTRIGHTSKILL"
+    },
+    {
+      "id": 69,
+      "path": "skill/fighter/illusionbomb.skl",
+      "name": "幻影爆碎",
+      "group": "上限零",
+      "cap": 0,
+      "awake": 0,
+      "fit": [
+        1
+      ],
+      "fit2": [],
+      "required": [
+        8,
+        9
+      ],
+      "level": [
+        30
+      ],
+      "kind": "active",
+      "command": "LEFTRIGHTRIGHTBUFF"
+    },
+    {
+      "id": 70,
+      "path": "skill/fighter/powerupondash.skl",
+      "name": "武神步",
+      "group": "上限零",
+      "cap": 0,
+      "awake": 0,
+      "fit": [],
+      "fit2": [
+        1
+      ],
+      "required": [],
+      "level": [
+        45
+      ],
+      "kind": "passive",
+      "command": ""
+    },
+    {
+      "id": 71,
+      "path": "skill/fighter/strongestlowkick.skl",
+      "name": "武神强踢",
+      "group": "上限零",
+      "cap": 0,
+      "awake": 0,
+      "fit": [],
+      "fit2": [
+        1
+      ],
+      "required": [
+        4,
+        10
+      ],
+      "level": [
+        48
+      ],
+      "kind": "active",
+      "command": "UPUPDOWNDOWNSKILL"
+    },
+    {
+      "id": 72,
+      "path": "skill/fighter/nenshield.skl",
+      "name": "乱舞 · 千叶花",
+      "group": "上限零",
+      "cap": 0,
+      "awake": 0,
+      "fit": [],
+      "fit2": [
+        1
+      ],
+      "required": [],
+      "level": [
+        45
+      ],
+      "kind": "passive",
+      "command": ""
+    },
+    {
+      "id": 73,
+      "path": "skill/fighter/armormasteryheavysp.skl",
+      "name": "街霸重甲专精",
+      "group": "本职",
+      "cap": 1,
+      "awake": 0,
+      "fit": [
+        3
+      ],
+      "fit2": [],
+      "required": [],
+      "level": [
+        1
+      ],
+      "kind": "passive",
+      "command": ""
+    },
+    {
+      "id": 74,
+      "path": "skill/fighter/crazymount.skl",
+      "name": "狂 · 霸王拳",
+      "group": "本职",
+      "cap": 10,
+      "awake": 0,
+      "fit": [
+        3
+      ],
+      "fit2": [],
+      "required": [
+        14,
+        5
+      ],
+      "level": [
+        40
+      ],
+      "kind": "passive",
+      "command": ""
+    },
+    {
+      "id": 75,
+      "path": "skill/fighter/hiddensting.skl",
+      "name": "毒影针",
+      "group": "本职",
+      "cap": 10,
+      "awake": 0,
+      "fit": [
+        3
+      ],
+      "fit2": [],
+      "required": [],
+      "level": [
+        25
+      ],
+      "kind": "active",
+      "command": "RIGHTRIGHTSKILL"
+    },
+    {
+      "id": 76,
+      "path": "skill/fighter/venommine.skl",
+      "name": "毒雷引爆",
+      "group": "本职",
+      "cap": 20,
+      "awake": 0,
+      "fit": [
+        3
+      ],
+      "fit2": [],
+      "required": [
+        14,
+        5,
+        38,
+        5
+      ],
+      "level": [
+        40
+      ],
+      "kind": "active",
+      "command": "DOWNDOWNSKILL"
+    },
+    {
+      "id": 77,
+      "path": "skill/fighter/junkspin.skl",
+      "name": "街头风暴",
+      "group": "本职",
+      "cap": 20,
+      "awake": 0,
+      "fit": [
+        3
+      ],
+      "fit2": [],
+      "required": [
+        75,
+        5,
+        60,
+        5
+      ],
+      "level": [
+        45
+      ],
+      "kind": "active",
+      "command": "RIGHTLEFTRIGHTATTACK"
+    },
+    {
+      "id": 78,
+      "path": "skill/fighter/energyballcharge.skl",
+      "name": "蓄念炮",
+      "group": "上限零",
+      "cap": 0,
+      "awake": 0,
+      "fit": [
+        1
+      ],
+      "fit2": [],
+      "required": [
+        12,
+        5
+      ],
+      "level": [
+        20
+      ],
+      "kind": "passive",
+      "command": ""
+    },
+    {
+      "id": 79,
+      "path": "skill/fighter/nenmonsterwhitetiger.skl",
+      "name": "念兽 : 龙虎啸",
+      "group": "上限零",
+      "cap": 0,
+      "awake": 0,
+      "fit": [
+        1
+      ],
+      "fit2": [],
+      "required": [
+        30,
+        5,
+        31,
+        5
+      ],
+      "level": [
+        40
+      ],
+      "kind": "active",
+      "command": "RIGHTDOWNRIGHTBUFF"
+    },
+    {
+      "id": 80,
+      "path": "skill/fighter/dashpunch.skl",
+      "name": "崩拳",
+      "group": "偷师候选",
+      "cap": 10,
+      "awake": 0,
+      "fit": [
+        2
+      ],
+      "fit2": [],
+      "required": [],
+      "level": [
+        20
+      ],
+      "kind": "active",
+      "command": "UPRIGHTSKILL"
+    },
+    {
+      "id": 81,
+      "path": "skill/fighter/punchafterreturn.skl",
+      "name": "折颈",
+      "group": "偷师候选",
+      "cap": 10,
+      "awake": 0,
+      "fit": [
+        4
+      ],
+      "fit2": [],
+      "required": [],
+      "level": [
+        25
+      ],
+      "kind": "active",
+      "command": "RIGHTRIGHTSKILL"
+    },
+    {
+      "id": 82,
+      "path": "skill/fighter/randomkick.skl",
+      "name": "纷影连环踢",
+      "group": "上限零",
+      "cap": 0,
+      "awake": 0,
+      "fit": [
+        2
+      ],
+      "fit2": [],
+      "required": [
+        84,
+        5,
+        80,
+        5
+      ],
+      "level": [
+        45
+      ],
+      "kind": "active",
+      "command": "UPRIGHTRIGHTSKILL"
+    },
+    {
+      "id": 83,
+      "path": "skill/fighter/risingupper.skl",
+      "name": "升龙拳",
+      "group": "上限零",
+      "cap": 0,
+      "awake": 0,
+      "fit": [
+        2
+      ],
+      "fit2": [],
+      "required": [
+        5,
+        5
+      ],
+      "level": [
+        35
+      ],
+      "kind": "active",
+      "command": "LEFTUPRIGHTSKILL"
+    },
+    {
+      "id": 84,
+      "path": "skill/fighter/dashafterdash.skl",
+      "name": "疾风追击",
+      "group": "共享",
+      "cap": 20,
+      "awake": 0,
+      "fit": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "fit2": [],
+      "required": [],
+      "level": [
+        10
+      ],
+      "kind": "active",
+      "command": "ATTACK"
+    },
+    {
+      "id": 85,
+      "path": "skill/fighter/dashafterdashextension.skl",
+      "name": "疾风连击",
+      "group": "上限零",
+      "cap": 0,
+      "awake": 0,
+      "fit": [
+        2
+      ],
+      "fit2": [],
+      "required": [],
+      "level": [
+        18
+      ],
+      "kind": "passive",
+      "command": ""
+    },
+    {
+      "id": 86,
+      "path": "skill/fighter/earthbreak.skl",
+      "name": "金刚碎",
+      "group": "共享",
+      "cap": 20,
+      "awake": 0,
+      "fit": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "fit2": [],
+      "required": [],
+      "level": [
+        15
+      ],
+      "kind": "active",
+      "command": "RIGHTUPSKILL"
+    },
+    {
+      "id": 87,
+      "path": "skill/fighter/holdup.skl",
+      "name": "霹雳肘击",
+      "group": "上限零",
+      "cap": 0,
+      "awake": 0,
+      "fit": [
+        4
+      ],
+      "fit2": [],
+      "required": [
+        49,
+        5
+      ],
+      "level": [
+        30
+      ],
+      "kind": "active",
+      "command": "RIGHTDOWNSKILL"
+    },
+    {
+      "id": 88,
+      "path": "skill/fighter/wildcannonspike.skl",
+      "name": "裂石破天",
+      "group": "上限零",
+      "cap": 0,
+      "awake": 0,
+      "fit": [
+        4
+      ],
+      "fit2": [],
+      "required": [
+        62,
+        5
+      ],
+      "level": [
+        45
+      ],
+      "kind": "active",
+      "command": "LEFTRIGHTJUMP"
+    },
+    {
+      "id": 89,
+      "path": "skill/fighter/suplexcyclone.skl",
+      "name": "地狱摇篮",
+      "group": "上限零",
+      "cap": 0,
+      "awake": 0,
+      "fit": [
+        4
+      ],
+      "fit2": [],
+      "required": [
+        10,
+        1
+      ],
+      "level": [
+        40
+      ],
+      "kind": "active",
+      "command": "LEFTRIGHTRIGHTSKILL"
+    },
+    {
+      "id": 90,
+      "path": "skill/fighter/lightningdragon.skl",
+      "name": "念兽 : 雷龙出海",
+      "group": "上限零",
+      "cap": 0,
+      "awake": 0,
+      "fit": [
+        1
+      ],
+      "fit2": [],
+      "required": [
+        12,
+        10,
+        78,
+        1
+      ],
+      "level": [
+        45
+      ],
+      "kind": "active",
+      "command": "UPRIGHTRIGHTSKILL"
+    },
+    {
+      "id": 91,
+      "path": "skill/fighter/muscleshift.skl",
+      "name": "柔化肌肉",
+      "group": "上限零",
+      "cap": 0,
+      "awake": 0,
+      "fit": [
+        2
+      ],
+      "fit2": [],
+      "required": [],
+      "level": [
+        30
+      ],
+      "kind": "active",
+      "command": "UPDOWNBUFF"
+    },
+    {
+      "id": 92,
+      "path": "skill/fighter/cancelearthbreak.skl",
+      "name": "强制 - 金刚碎",
+      "group": "上限零",
+      "cap": 0,
+      "awake": 0,
+      "fit": [
+        4
+      ],
+      "fit2": [],
+      "required": [
+        86,
+        5
+      ],
+      "level": [
+        25
+      ],
+      "kind": "passive",
+      "command": ""
+    },
+    {
+      "id": 93,
+      "path": "skill/fighter/canceldashpunch.skl",
+      "name": "强制 - 崩拳",
+      "group": "上限零",
+      "cap": 0,
+      "awake": 0,
+      "fit": [
+        2
+      ],
+      "fit2": [],
+      "required": [
+        80,
+        5
+      ],
+      "level": [
+        30
+      ],
+      "kind": "passive",
+      "command": ""
+    },
+    {
+      "id": 94,
+      "path": "skill/fighter/cancelshouldercharge.skl",
+      "name": "强制 - 铁山靠",
+      "group": "上限零",
+      "cap": 0,
+      "awake": 0,
+      "fit": [
+        2
+      ],
+      "fit2": [],
+      "required": [
+        1,
+        5
+      ],
+      "level": [
+        35
+      ],
+      "kind": "passive",
+      "command": ""
+    },
+    {
+      "id": 95,
+      "path": "skill/fighter/cancelpunchafterreturn.skl",
+      "name": "强制 - 折颈",
+      "group": "上限零",
+      "cap": 0,
+      "awake": 0,
+      "fit": [
+        4
+      ],
+      "fit2": [],
+      "required": [
+        81,
+        5
+      ],
+      "level": [
+        35
+      ],
+      "kind": "passive",
+      "command": ""
+    },
+    {
+      "id": 96,
+      "path": "skill/fighter/cancelhiddensting.skl",
+      "name": "强制 - 毒影针",
+      "group": "本职",
+      "cap": 1,
+      "awake": 0,
+      "fit": [
+        3
+      ],
+      "fit2": [],
+      "required": [
+        75,
+        5
+      ],
+      "level": [
+        40
+      ],
+      "kind": "passive",
+      "command": ""
+    },
+    {
+      "id": 97,
+      "path": "skill/fighter/armormasteryclothnm.skl",
+      "name": "气功师布甲专精",
+      "group": "上限零",
+      "cap": 0,
+      "awake": 0,
+      "fit": [
+        1
+      ],
+      "fit2": [],
+      "required": [],
+      "level": [
+        1
+      ],
+      "kind": "passive",
+      "command": ""
+    },
+    {
+      "id": 169,
+      "path": "skill/fighter/backstep.skl",
+      "name": "后跳",
+      "group": "通用",
+      "cap": 1,
+      "awake": 0,
+      "fit": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "fit2": [],
+      "required": [],
+      "level": [
+        5
+      ],
+      "kind": "active",
+      "command": "DOWNJUMP"
+    },
+    {
+      "id": 170,
+      "path": "skill/fighter/cancelbackstep.skl",
+      "name": "强制 - 后跳",
+      "group": "通用",
+      "cap": 1,
+      "awake": 0,
+      "fit": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "fit2": [],
+      "required": [
+        169,
+        1
+      ],
+      "level": [
+        10
+      ],
+      "kind": "passive",
+      "command": ""
+    },
+    {
+      "id": 171,
+      "path": "skill/fighter/cancelthrowitem.skl",
+      "name": "强制 - 投掷",
+      "group": "通用",
+      "cap": 1,
+      "awake": 0,
+      "fit": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "fit2": [],
+      "required": [],
+      "level": [
+        20
+      ],
+      "kind": "passive",
+      "command": ""
+    },
+    {
+      "id": 172,
+      "path": "skill/fighter/armormasterylight.skl",
+      "name": "轻甲精通",
+      "group": "通用",
+      "cap": 1,
+      "awake": 0,
+      "fit": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "fit2": [],
+      "required": [],
+      "level": [
+        1
+      ],
+      "kind": "passive",
+      "command": ""
+    },
+    {
+      "id": 173,
+      "path": "skill/fighter/armormasteryheavy.skl",
+      "name": "重甲精通",
+      "group": "上限零",
+      "cap": 0,
+      "awake": 0,
+      "fit": [
+        3
+      ],
+      "fit2": [],
+      "required": [],
+      "level": [
+        1
+      ],
+      "kind": "passive",
+      "command": ""
+    },
+    {
+      "id": 174,
+      "path": "skill/fighter/armormasteryplate.skl",
+      "name": "板甲精通",
+      "group": "上限零",
+      "cap": 0,
+      "awake": 0,
+      "fit": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "fit2": [],
+      "required": [],
+      "level": [
+        1
+      ],
+      "kind": "passive",
+      "command": ""
+    },
+    {
+      "id": 175,
+      "path": "skill/fighter/jumppowerup.skl",
+      "name": "跃翔",
+      "group": "通用",
+      "cap": 10,
+      "awake": 0,
+      "fit": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "fit2": [],
+      "required": [],
+      "level": [
+        10
+      ],
+      "kind": "active",
+      "command": "UPBUFF"
+    },
+    {
+      "id": 176,
+      "path": "skill/fighter/magicalattackup.skl",
+      "name": "远古记忆",
+      "group": "通用",
+      "cap": 10,
+      "awake": 0,
+      "fit": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "fit2": [],
+      "required": [],
+      "level": [
+        15
+      ],
+      "kind": "active",
+      "command": "BUFF"
+    },
+    {
+      "id": 177,
+      "path": "skill/fighter/throwmastery.skl",
+      "name": "投掷精通",
+      "group": "通用",
+      "cap": 10,
+      "awake": 0,
+      "fit": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "fit2": [],
+      "required": [],
+      "level": [
+        10
+      ],
+      "kind": "passive",
+      "command": ""
+    },
+    {
+      "id": 178,
+      "path": "skill/fighter/physicalbackattackcritical.skl",
+      "name": "物理背击",
+      "group": "通用",
+      "cap": 10,
+      "awake": 0,
+      "fit": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "fit2": [],
+      "required": [],
+      "level": [
+        20
+      ],
+      "kind": "passive",
+      "command": ""
+    },
+    {
+      "id": 179,
+      "path": "skill/fighter/disjointitem.skl",
+      "name": "物品分解",
+      "group": "通用",
+      "cap": 10,
+      "awake": 0,
+      "fit": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "fit2": [],
+      "required": [],
+      "level": [
+        1
+      ],
+      "kind": "passive",
+      "command": ""
+    },
+    {
+      "id": 180,
+      "path": "skill/fighter/superarmoroncast.skl",
+      "name": "不屈意志",
+      "group": "通用",
+      "cap": 10,
+      "awake": 0,
+      "fit": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "fit2": [],
+      "required": [],
+      "level": [
+        15
+      ],
+      "kind": "active",
+      "command": "DOWNBUFF"
+    },
+    {
+      "id": 181,
+      "path": "skill/fighter/compoundcraft.skl",
+      "name": "精工",
+      "group": "通用",
+      "cap": 10,
+      "awake": 0,
+      "fit": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "fit2": [],
+      "required": [],
+      "level": [
+        1
+      ],
+      "kind": "passive",
+      "command": ""
+    },
+    {
+      "id": 182,
+      "path": "skill/fighter/compoundweaving.skl",
+      "name": "纺织",
+      "group": "通用",
+      "cap": 10,
+      "awake": 0,
+      "fit": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "fit2": [],
+      "required": [],
+      "level": [
+        1
+      ],
+      "kind": "passive",
+      "command": ""
+    },
+    {
+      "id": 183,
+      "path": "skill/fighter/compoundmachine.skl",
+      "name": "机械",
+      "group": "上限零",
+      "cap": 0,
+      "awake": 0,
+      "fit": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "fit2": [],
+      "required": [],
+      "level": [
+        1
+      ],
+      "kind": "passive",
+      "command": ""
+    },
+    {
+      "id": 184,
+      "path": "skill/fighter/compoundchemistry.skl",
+      "name": "炼金",
+      "group": "通用",
+      "cap": 10,
+      "awake": 0,
+      "fit": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "fit2": [],
+      "required": [],
+      "level": [
+        1
+      ],
+      "kind": "passive",
+      "command": ""
+    },
+    {
+      "id": 185,
+      "path": "skill/fighter/armormasteryleather.skl",
+      "name": "皮甲精通",
+      "group": "上限零",
+      "cap": 0,
+      "awake": 0,
+      "fit": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "fit2": [],
+      "required": [],
+      "level": [
+        1
+      ],
+      "kind": "passive",
+      "command": ""
+    },
+    {
+      "id": 186,
+      "path": "skill/fighter/physicalcriticalhitup.skl",
+      "name": "物理暴击",
+      "group": "通用",
+      "cap": 10,
+      "awake": 0,
+      "fit": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "fit2": [],
+      "required": [],
+      "level": [
+        20
+      ],
+      "kind": "passive",
+      "command": ""
+    },
+    {
+      "id": 187,
+      "path": "skill/fighter/armormasterycloth.skl",
+      "name": "布甲精通",
+      "group": "上限零",
+      "cap": 0,
+      "awake": 0,
+      "fit": [
+        1
+      ],
+      "fit2": [],
+      "required": [],
+      "level": [
+        1
+      ],
+      "kind": "passive",
+      "command": ""
+    },
+    {
+      "id": 188,
+      "path": "skill/fighter/magicalcriticalhitup.skl",
+      "name": "魔法暴击",
+      "group": "通用",
+      "cap": 10,
+      "awake": 0,
+      "fit": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "fit2": [],
+      "required": [],
+      "level": [
+        20
+      ],
+      "kind": "passive",
+      "command": ""
+    },
+    {
+      "id": 189,
+      "path": "skill/fighter/magicalbackattackcritical.skl",
+      "name": "魔法背击",
+      "group": "通用",
+      "cap": 10,
+      "awake": 0,
+      "fit": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "fit2": [],
+      "required": [],
+      "level": [
+        20
+      ],
+      "kind": "passive",
+      "command": ""
+    },
+    {
+      "id": 190,
+      "path": "skill/fighter/quickstanding.skl",
+      "name": "受身蹲伏",
+      "group": "通用",
+      "cap": 1,
+      "awake": 0,
+      "fit": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "fit2": [],
+      "required": [],
+      "level": [
+        1
+      ],
+      "kind": "active",
+      "command": "JUMP"
+    },
+    {
+      "id": 191,
+      "path": "skill/fighter/enchant.skl",
+      "name": "附魔",
+      "group": "通用",
+      "cap": 10,
+      "awake": 0,
+      "fit": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "fit2": [],
+      "required": [],
+      "level": [
+        60
+      ],
+      "kind": "passive",
+      "command": ""
+    },
+    {
+      "id": 192,
+      "path": "skill/fighter/dollmaking.skl",
+      "name": "制作召唤人偶",
+      "group": "通用",
+      "cap": 10,
+      "awake": 0,
+      "fit": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "fit2": [],
+      "required": [],
+      "level": [
+        60
+      ],
+      "kind": "passive",
+      "command": ""
+    },
+    {
+      "id": 193,
+      "path": "skill/fighter/alchemy.skl",
+      "name": "炼金术",
+      "group": "通用",
+      "cap": 10,
+      "awake": 0,
+      "fit": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "fit2": [],
+      "required": [],
+      "level": [
+        60
+      ],
+      "kind": "passive",
+      "command": ""
+    },
+    {
+      "id": 194,
+      "path": "skill/fighter/opendisjointshop.skl",
+      "name": "开启分解商店",
+      "group": "通用",
+      "cap": 10,
+      "awake": 0,
+      "fit": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "fit2": [],
+      "required": [],
+      "level": [
+        60
+      ],
+      "kind": "passive",
+      "command": ""
+    },
+    {
+      "id": 200,
+      "path": "skill/fighter/statusup.skl",
+      "name": "公会 : 增加角色属性",
+      "group": "公会",
+      "cap": 8,
+      "awake": 0,
+      "fit": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "fit2": [],
+      "required": [],
+      "level": [
+        2
+      ],
+      "kind": "passive",
+      "command": ""
+    },
+    {
+      "id": 201,
+      "path": "skill/fighter/experienceup.skl",
+      "name": "公会 : 极速成长",
+      "group": "公会",
+      "cap": 8,
+      "awake": 0,
+      "fit": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "fit2": [],
+      "required": [],
+      "level": [
+        1
+      ],
+      "kind": "passive",
+      "command": ""
+    }
+  ],
+  "native": {
+    "enchant": [
+      [
+        1,
+        0,
+        [
+          2,
+          100,
+          23,
+          1,
+          60000,
+          1,
+          500,
+          52
+        ]
+      ],
+      [
+        1,
+        1,
+        [
+          2,
+          100,
+          23,
+          1,
+          60000,
+          1,
+          500,
+          53
+        ]
+      ],
+      [
+        1,
+        6,
+        [
+          2,
+          100,
+          23,
+          1,
+          60000,
+          1,
+          500,
+          58
+        ]
+      ],
+      [
+        1,
+        10,
+        [
+          2,
+          100,
+          23,
+          1,
+          60000,
+          1,
+          500,
+          62
+        ]
+      ],
+      [
+        5,
+        0,
+        [
+          2,
+          100,
+          35,
+          1,
+          60000,
+          1,
+          500,
+          116
+        ]
+      ],
+      [
+        5,
+        1,
+        [
+          2,
+          100,
+          35,
+          1,
+          60000,
+          1,
+          500,
+          118
+        ]
+      ],
+      [
+        5,
+        6,
+        [
+          2,
+          100,
+          35,
+          1,
+          60000,
+          1,
+          500,
+          129
+        ]
+      ],
+      [
+        5,
+        10,
+        [
+          2,
+          100,
+          35,
+          1,
+          60000,
+          1,
+          500,
+          139
+        ]
+      ],
+      [
+        10,
+        0,
+        [
+          2,
+          100,
+          50,
+          1,
+          60000,
+          1,
+          500,
+          233
+        ]
+      ],
+      [
+        10,
+        1,
+        [
+          2,
+          100,
+          50,
+          1,
+          60000,
+          1,
+          500,
+          237
+        ]
+      ],
+      [
+        10,
+        6,
+        [
+          2,
+          100,
+          50,
+          1,
+          60000,
+          1,
+          500,
+          260
+        ]
+      ],
+      [
+        10,
+        10,
+        [
+          2,
+          100,
+          50,
+          1,
+          60000,
+          1,
+          500,
+          279
+        ]
+      ]
+    ],
+    "slots": [
+      [
+        [
+          18,
+          18,
+          18
+        ],
+        [
+          2,
+          18,
+          18
+        ]
+      ],
+      [
+        [
+          2,
+          18,
+          18
+        ],
+        [
+          2,
+          2,
+          18
+        ]
+      ],
+      [
+        [
+          2,
+          11,
+          18
+        ],
+        [
+          2,
+          11,
+          2
+        ]
+      ],
+      [
+        [
+          2,
+          11,
+          1
+        ],
+        [
+          2,
+          11,
+          2
+        ]
+      ]
+    ],
+    "blood": [
+      [
+        0,
+        100,
+        1
+      ],
+      [
+        0,
+        101,
+        0
+      ],
+      [
+        0,
+        300,
+        0
+      ],
+      [
+        0,
+        301,
+        0
+      ],
+      [
+        200,
+        100,
+        1
+      ],
+      [
+        200,
+        101,
+        1
+      ],
+      [
+        200,
+        300,
+        1
+      ],
+      [
+        200,
+        301,
+        0
+      ]
+    ],
+    "throw": [
+      [
+        70,
+        300,
+        35,
+        150
+      ],
+      [
+        101,
+        233,
+        50,
+        116
+      ],
+      [
+        1,
+        1,
+        0,
+        0
+      ]
+    ],
+    "factories": {
+      "21013": "00613852",
+      "21014": "0061388C",
+      "21018": "0061393A",
+      "21019": "00613974",
+      "21020": "006139AE",
+      "21024": "0061345A",
+      "21025": "0061345A",
+      "21026": "0061345A",
+      "21027": "0061345A",
+      "21028": "00613494",
+      "21029": "006134CE"
+    }
+  }
+}

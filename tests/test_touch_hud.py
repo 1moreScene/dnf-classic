@@ -7,7 +7,7 @@ import test_mobile_touch as touch
 from test_ui_runtime import png
 
 
-RIGHT = 640 + touch.INSET
+RIGHT = touch.RIGHT
 LEFT = -touch.INSET
 MENU_X = RIGHT - 524
 
@@ -112,7 +112,7 @@ class TouchHud(unittest.TestCase):
             self.assertIn(slot, states['hud-closed']['control_names'])
         self.assertIn('game-window:inventory:close', states['hud-bag']['control_names'])
         w, h, rows = png(self.root / 'hud-home.png')
-        self.assertEqual((w, h), (RIGHT - LEFT, 480))
+        self.assertEqual((w, h), touch.SIZE)
         # 只取条带左侧的实色部分，避开随角色和字体变化的数字及右侧空槽。
         red, _, blue = rows[23][84 * 3:85 * 3]
         self.assertGreater(red, blue * 2)

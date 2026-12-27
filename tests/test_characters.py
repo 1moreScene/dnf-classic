@@ -19,6 +19,7 @@ from contextlib import closing
 from cryptography.hazmat.primitives.ciphers import Cipher,algorithms,modes
 from test_ui_runtime import png
 from reference_characters import Reference, region
+from viewport import HEIGHT, INSET, SIZE, UI_WIDTH, check_frame
 from cryptography.hazmat.primitives import serialization
 
 # 仅使用本次测试进程临时生成的密钥，不读取开发目录和部署证书。
@@ -421,6 +422,10 @@ class CharacterTests(unittest.TestCase):
         output=self.root/(name+'.png')
         result=subprocess.run([str(CLIENT),'--characters','--account','test','--server',f'{self.address[0]}:{self.address[1]}','--events',str(events),'--screenshot',str(output)],cwd=ROOT,capture_output=True,timeout=35,env=dict(os.environ,DNF_PASSWORD=FIXTURE_PASSWORD,DNF_CONFIG_DIR=str(self.root)))
         self.assertEqual(result.returncode,0,result.stderr.decode('utf-8',errors='replace'))
+        check_frame(output)
+        for command in commands:
+            if command.get('type') == 'checkpoint' and command.get('screenshot'):
+                check_frame(ROOT / command['screenshot'])
         return json.loads(result.stdout),output
 
     def test_job_database_upgrade(self):
@@ -493,7 +498,7 @@ class CharacterTests(unittest.TestCase):
         self.assertTrue(all(s['animation'] is not None for s in layers))
         channel=report['ui']['states'][report['control_names'].index('choose-channel')]
         self.assertFalse(channel['disabled'])
-        self.assertEqual(png(output)[:2],(640,480))
+        self.assertEqual(png(output)[:2], SIZE)
         reference=Reference()
         reference.selection(actor=True)
         self.assertEqual(region(b''.join(png(output)[2]),(56,54,129,147)),region(reference.canvas,(56,54,129,147)))
@@ -575,6 +580,7 @@ class CharacterPixels(unittest.TestCase):
         output=folder/f'{page}-{elapsed}.png'
         result=subprocess.run([str(CLIENT),'--characters','--offline','--character-page',page,'--events',str(events),'--screenshot',str(output)],cwd=ROOT,capture_output=True,timeout=30)
         self.assertEqual(result.returncode,0,result.stderr.decode('utf-8',errors='replace'))
+        check_frame(output)
         return json.loads(result.stdout),b''.join(png(output)[2])
 
     def test_creation_original_art_and_enabled_classes(self):
@@ -582,7 +588,8 @@ class CharacterPixels(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             report,actual=self.render(Path(folder),'create')
         expected=self.reference.creation()
-        for rect in [(0,0,289,390),(320,0,270,97)]+[(33+96*i,390,84,55) for i in range(6)]:
+        sides = [(-INSET, 0, INSET, HEIGHT), (UI_WIDTH, 0, INSET, HEIGHT)]
+        for rect in sides+[(0,0,289,390),(320,0,270,97)]+[(33+96*i,390,84,55) for i in range(6)]:
             self.assertEqual(region(actual,rect),region(expected,rect),rect)
         for job in [1,2,3,4,5]:
             self.assertFalse(report['ui']['states'][report['control_names'].index(f'job-{job}')]['disabled'])
@@ -633,7 +640,8 @@ class CharacterPixels(unittest.TestCase):
             for elapsed in [0,1501,3000,4501]:
                 _,actual=self.render(Path(folder),'select',elapsed)
                 expected=self.reference.selection(elapsed)
-                self.assertEqual(region(actual,(50,55,520,345)),region(expected,(50,55,520,345)),elapsed)
+                for rect in [(-INSET,0,INSET,HEIGHT),(50,55,520,345),(UI_WIDTH,0,INSET,HEIGHT)]:
+                    self.assertEqual(region(actual,rect),region(expected,rect),(elapsed,rect))
 
 
 if __name__=='__main__':

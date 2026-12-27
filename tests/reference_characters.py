@@ -6,6 +6,7 @@ from pathlib import Path
 from reference_npk import ROOT, filename_key, read_index, parse_img, resolve, decode_pixels
 from reference_pvf import Archive
 from reference_ani import parse
+from viewport import HEIGHT, INSET, WIDTH
 
 
 class Reference:
@@ -26,7 +27,7 @@ class Reference:
                         raw=stream.read(entry['bytes'])
                         self.images[entry['path'].lower()]=(raw,parse_img(raw))
         self.pvf=Archive((ROOT/'dnf-client/Script.pvf').read_bytes())
-        self.canvas=bytearray(640*480*3)
+        self.canvas=bytearray(WIDTH*HEIGHT*3)
 
     def sprite(self,path,index,position=(0,0),effect=0,alpha=255,clip=None,*,mirror=False,anchor=0,mono=None):
         """独立解释三种来源像素格式，以整数 Alpha 或加法组合裁剪帧。"""
@@ -40,11 +41,11 @@ class Reference:
         left,top=position[0]+frame['trim_x'],position[1]+frame['trim_y']
         for y in range(height):
             yy=top+y
-            if not 0<=yy<480:
+            if not 0<=yy<HEIGHT:
                 continue
             for x in range(width):
                 xx=2*anchor-left-x-1 if mirror else left+x
-                if not 0<=xx<640 or (clip and not(clip[0]<=xx<clip[2] and clip[1]<=yy<clip[3])):
+                if not 0<=xx+INSET<WIDTH or (clip and not(clip[0]<=xx<clip[2] and clip[1]<=yy<clip[3])):
                     continue
                 at=(y*width+x)*(4 if frame['color']==16 else 2)
                 if frame['color']==16:
@@ -61,7 +62,7 @@ class Reference:
                 a=(a*alpha+127)//255
                 if a <= self.alpha_ref:
                     continue
-                target=(yy*640+xx)*3
+                target=(yy*WIDTH+INSET+xx)*3
                 old=self.canvas[target:target+3]
                 self.canvas[target:target+3]=bytes(min(255,d+(s*a+127)//255) if effect==2 else (s*a+d*(255-a)+127)//255 for s,d in zip([r,g,b],old))
 
@@ -101,11 +102,19 @@ class Reference:
         offset=frame['image_position']
         self.sprite(image,frame['image_frame'],(position[0]+offset[0],position[1]+offset[1]),effect,alpha)
 
+    def page_background(self, path):
+        """只在原底图的左右边界外镜像续画，前景仍按居中坐标绘制。"""
+        self.canvas = bytearray(WIDTH * HEIGHT * 3)
+        self.sprite(path, 0)
+        _, frame = resolve(self.images['sprite/' + path][1], 0)
+        left = frame['trim_x']
+        for anchor in (left, left + frame['width']):
+            self.sprite(path, 0, mirror=True, anchor=anchor)
+
     def selection(self,elapsed=0,actor=False,*,equipment=None):
         """组合选择页背景、光束、公共动画、面板和光圈；可添加完整鬼剑士。"""
-        self.canvas=bytearray(640*480*3)
         path='interface/newselectcharacter.img'
-        self.sprite(path,0)
+        self.page_background(path)
         phase=elapsed%6000
         phase=min(phase,6000-phase)
         self.sprite('interface/selectcharactereffect.img',0,((270*3000+13*phase)//3000,0),2,128+54*phase//3000)
@@ -140,9 +149,8 @@ class Reference:
 
     def creation(self):
         """组合原始立绘、徽标、六张职业头像，保留来源像素。"""
-        self.canvas=bytearray(640*480*3)
         path='interface/newcreatecharacter.img'
-        self.sprite(path,0)
+        self.page_background(path)
         self.sprite(path,1)
         self.sprite(path,7,effect=2)
         for column,frame in enumerate([13,17,21,33,25,29]):
@@ -151,6 +159,9 @@ class Reference:
 
 
 def region(canvas,rect):
-    """从独立 RGB 画布裁出指定验证区域。"""
-    x,y,w,h=rect
-    return b''.join(canvas[(yy*640+x)*3:(yy*640+x+w)*3] for yy in range(y,y+h))
+    """将逻辑矩形移至宽屏 RGB 画布，按完整行宽取样。"""
+    assert len(canvas) == WIDTH * HEIGHT * 3
+    x, y, w, h = rect
+    x += INSET
+    assert 0 <= x <= x + w <= WIDTH and 0 <= y <= y + h <= HEIGHT, rect
+    return b''.join(canvas[(yy*WIDTH+x)*3:(yy*WIDTH+x+w)*3] for yy in range(y,y+h))

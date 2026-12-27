@@ -1,4 +1,5 @@
 """系统菜单和 60 号设置窗口。只用正式离屏输入、临时配置和本地测试服务。"""
+from viewport import INSET, SIZE
 from contextlib import closing
 import os
 import sqlite3
@@ -149,8 +150,7 @@ class Options(unittest.TestCase):
             events += point(*project(323, 457, scale)) + [save('contents'+str(scale))]
             events += point(*project(356, 457, scale)) + [save('menu'+str(scale))]
             events += point(*project(319, 281, scale)) + [save('game'+str(scale)), MENU]
-        with patch.dict(os.environ, DNF_WIDE_DESKTOP='1'):
-            report, _ = self.ui(events)
+        report, _ = self.ui(events)
         for scale in (50, 125, 100):
             cp = report['checkpoints']
             self.assertEqual(sealed(cp['sealed'+str(scale)]), {46}, scale)
@@ -173,8 +173,7 @@ class Options(unittest.TestCase):
                 events += [pointer(*project(x, y, scale)), save(name+str(scale))]
             events += [dict(type='mouse', down=True), dict(type='mouse', down=False),
                        save('clicked'+str(scale)), click('stamina:no')]
-        with patch.dict(os.environ, DNF_WIDE_DESKTOP='1'):
-            cp = self.ui(events)[0]['checkpoints']
+        cp = self.ui(events)[0]['checkpoints']
         for scale in (50, 100, 125):
             for name, owner in [('buff', 'status:0:1'), ('fatigue', 'fatigue'), ('weak', 'stamina')]:
                 frame = cp[name+str(scale)]
@@ -200,12 +199,12 @@ class Options(unittest.TestCase):
             events += [pointer(x, y), snapshot('idle'+str(scale))]
             slot = project(422, 455, scale)
             events += drag(slot, slot, [pointer(x, y), snapshot('drag'+str(scale))])
-        with patch.dict(os.environ, DNF_WIDE_DESKTOP='1'):
-            self.ui(events)
+        self.ui(events)
         for scale in (50, 100, 125):
-            w, _, idle = png(self.root/f'idle{scale}.png')
+            w, h, idle = png(self.root/f'idle{scale}.png')
             moving = png(self.root/f'drag{scale}.png')[2]
-            cx = x + (w-640)//2
+            self.assertEqual((w, h), SIZE)
+            cx = x + INSET
             # 指针自身在按下时也会换帧，去掉右下象限，只比较图标无指针遮挡的三边。
             different = [(dx, dy) for dy in range(-22, 22) for dx in range(-22, 22)
                          if (dx < 0 or dy < 0)

@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tests"))
 import test_characters as characters
 from test_ui_runtime import png
+from viewport import INSET, SIZE
 
 
 def process_memory(pid):
@@ -194,7 +195,7 @@ def main():
                     database.execute('INSERT INTO character_items(character_id,space,slot,item_id,durability) '
                         'SELECT character_id,0,9,11307,40 FROM characters')
         commands = [dict(type='wait_server'), dict(type='key', key='Enter'),
-                    dict(type='wait_server'), dict(type='pointer', x=590, y=10)]
+                    dict(type='wait_server'), dict(type='pointer', x=590+INSET, y=10)]
         if args.scenario == 'login':
             commands = []
         elif args.scenario == 'select':
@@ -222,7 +223,7 @@ def main():
         elif args.scenario in ('game-settings', 'keyboard-settings'):
             page = args.scenario.split('-')[0]
             commands += [dict(type='key', key='Escape'), dict(type='click', control='system:' + page),
-                         dict(type='pointer', x=590, y=10)]
+                         dict(type='pointer', x=590+INSET, y=10)]
         elif args.scenario == 'skills':
             commands += [dict(type='pointer', x=420, y=451)]
         elif args.scenario == 'town-moving':
@@ -272,7 +273,7 @@ def main():
                 raise RuntimeError(run.stderr.decode('utf-8', errors='replace'))
             report = json.loads(profile.read_bytes())
             assert report['completed'] and report['presented_frames'] == args.frames
-            assert all(frame['surface'] == [640, 480] and frame['controls'] > 0
+            assert all(tuple(frame['surface']) == SIZE and frame['controls'] > 0
                        for frame in report['frames'])
             results.append(summarize(report, args.warmup))
             add_memory_summary(results[-1], report, memory, args.warmup)
@@ -307,6 +308,7 @@ def main():
             assert json.loads(run.stdout)['ui'].get('skill_info'), 'expected an actual skill tooltip'
             assert all(r['skill_info_frames'] > 0 for r in results), 'skill tooltip was not rendered in the actual window'
         width, height, rows = png(snapshot)
+        assert (width, height) == SIZE, (width, height)
         output = dict(metric='successful_window_present_calls_per_wall_second',
                       scenario=args.scenario,
                       surface=[width, height], hidden_window=not args.visible, display_scanout_measured=False,
@@ -319,6 +321,7 @@ def main():
             output['reference_process_memory'] = process_memory(args.reference_pid)
         if args.compare:
             before = json.loads(args.compare.read_bytes())
+            assert tuple(before['surface']) == SIZE, "参考画面必须使用相同的桌面宽屏尺寸"
             output['pixels_identical'] = output['pixel_sha256'] == before['pixel_sha256']
             output['present_speedup'] = output['median_present_fps'] / before['median_present_fps']
             assert output['pixels_identical'], 'fixed-time town pixels changed'

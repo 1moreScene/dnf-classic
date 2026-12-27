@@ -6,6 +6,7 @@ import unittest
 
 import test_characters as characters
 from test_ui_runtime import png
+from viewport import HEIGHT, INSET, SIZE, WIDTH, check_frame
 
 
 @unittest.skipUnless(os.name == 'nt', '当前隐藏窗口验证使用 Windows')
@@ -35,6 +36,8 @@ class WindowMetrics(unittest.TestCase):
         report = json.loads(profile.read_bytes())
         self.assertTrue(report['completed'])
         self.assertEqual(report['presented_frames'], frames)
+        self.assertEqual({tuple(frame['surface']) for frame in report['frames']}, {SIZE})
+        check_frame(image)
         self.assertEqual(report['frames'][-1]['elapsed_wall_ns'], report['elapsed_wall_ns'])
         return report['frames'], image
 
@@ -46,7 +49,7 @@ class WindowMetrics(unittest.TestCase):
         peer.close()
         wait = dict(type='wait_server')
         frames, image = self.capture('town', frames=2400, events=[
-            wait, dict(type='key', key='Enter'), wait, dict(type='pointer', x=590, y=10)])
+            wait, dict(type='key', key='Enter'), wait, dict(type='pointer', x=590+INSET, y=10)])
         times = [frame['elapsed_wall_ns'] for frame in frames]
         checks = []
         last = 0
@@ -68,7 +71,7 @@ class WindowMetrics(unittest.TestCase):
                 previous = i
         self.assertNotIn('--', frames[-1]['overlay'])
         width, height, rows = png(image)
-        self.assertEqual((width, height), (640, 480))
+        self.assertEqual((width, height), SIZE)
         for y in (49, 63):
             white = [x for row in rows[y:y+14] for x in range(width - 90, width)
                      if row[3*x:3*x+3] == b'\xff' * 3]
@@ -127,7 +130,7 @@ class WindowMetrics(unittest.TestCase):
                 owner=wintypes.DWORD()
                 user.GetWindowThreadProcessId(handle,ctypes.byref(owner))
                 rectangle=wintypes.RECT()
-                if owner.value==process.pid and user.GetClientRect(handle,ctypes.byref(rectangle)) and rectangle.right==640 and rectangle.bottom==480:
+                if owner.value==process.pid and user.GetClientRect(handle,ctypes.byref(rectangle)) and (rectangle.right, rectangle.bottom)==SIZE:
                     found.append(handle)
                     return False
                 return True
@@ -160,14 +163,16 @@ class WindowMetrics(unittest.TestCase):
 
             time.sleep(.15)
             initial = origin()
+            center = WIDTH // 2
             for y in (23, 22):
-                mouse(0x200, 0, 320, y)
-                mouse(0x201, 1, 320, y)
-                mouse(0x200, 1, 352, y+16)
-                mouse(0x202, 0, 320, y)
-                mouse(0x200, 0, 400, y+16)
+                mouse(0x200, 0, center, y)
+                mouse(0x201, 1, center, y)
+                mouse(0x200, 1, center+32, y+16)
+                mouse(0x202, 0, center, y)
+                mouse(0x200, 0, center+80, y+16)
                 self.assertEqual(origin(), initial if y==23 else (initial[0]+32,initial[1]+16))
-            for width,height in [(800,600),(1280,960),(640,480)]:
+            sizes = [(1280, 720), (WIDTH * 2, HEIGHT * 2), SIZE]
+            for width, height in sizes:
                 self.assertIsNone(process.poll())
                 self.assertTrue(user.SetWindowPos(handle,None,0,0,width+border[0],height+border[1],0x16))
                 self.assertTrue(user.InvalidateRect(handle,None,False))
@@ -180,7 +185,7 @@ class WindowMetrics(unittest.TestCase):
             self.assertEqual(process.returncode,0,stderr.decode('utf-8',errors='replace'))
             report=json.loads(profile.read_bytes())
             frames=report['frames']
-            for width,height in [(640,480),(800,600),(1280,960)]:
+            for width, height in sizes:
                 matching=[f for f in frames if f['surface']==[width,height]]
                 self.assertTrue(matching,(width,height))
                 self.assertTrue(any(f['present_damage'][1]>=width*height for f in matching))

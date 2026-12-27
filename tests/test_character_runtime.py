@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 import unittest
 from test_ui_runtime import png
+from viewport import check_frame
 
 ROOT = Path(__file__).resolve().parents[1]
 CLIENT = Path(os.environ.get('DNF_TEST_CLIENT', ROOT/'target/debug/dnf-client.exe'))
@@ -36,6 +37,12 @@ class Replay:
             event.update(screenshot=str(image), actor_only=True)
         self.events.append(event)
 
+    def check_screenshots(self):
+        """回放必须写出每一张完整的桌面宽屏截图。"""
+        for event in self.events:
+            if image := event.get('screenshot'):
+                check_frame(image)
+
     def run(self, folder):
         """执行生产客户端的同一控制器，非零退出及缺失资源均视为失败。"""
         path = folder/'events.json'
@@ -43,6 +50,7 @@ class Replay:
         result = subprocess.run([str(CLIENT), '--action-test', '--events', str(path), '--inspect'], cwd=ROOT, capture_output=True, timeout=90)
         if result.returncode:
             raise RuntimeError(result.stderr.decode('utf-8'))
+        self.check_screenshots()
         return json.loads(result.stdout)
 
 

@@ -10,6 +10,8 @@ import sys
 import time
 
 ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT/'tests'))
+from viewport import check_frame
 
 
 def main():
@@ -44,14 +46,16 @@ def main():
         run('Room pixels, scripts and TCP',[sys.executable,'-X','utf8','-m','unittest','discover','-s','tests','-p','test_town.py','-v'])
         run('Town right-click movement',[sys.executable,'-X','utf8','-m','unittest','discover','-s','tests','-p','test_town_move.py','-v'])
         run('Character flow regressions',[sys.executable,'-X','utf8','-m','unittest','discover','-s','tests','-p','test_characters.py','-v'])
+        check_frame(folder/'player-0.png')
         report['screenshots']['player']=str((folder/'player-0.png').relative_to(ROOT))
         for elapsed in [0,500,1000]:
             output=folder/f'room-{elapsed}.png'
             raw=run(f'Room screenshot {elapsed} ms',[str(client),'--town','--elapsed',str(elapsed),'--screenshot',str(output)])
+            check_frame(output)
             output.with_suffix('.json').write_bytes(raw)
             report['screenshots'][str(elapsed)]=str(output.relative_to(ROOT))
         report['passed']=True
-    except (OSError,RuntimeError,subprocess.SubprocessError) as error:
+    except (OSError,RuntimeError,AssertionError,subprocess.SubprocessError) as error:
         report['error']=str(error)
     report['scope']='城镇房间、角色外观、右键落点、移动与过门的离屏回放和本地 TCP 验证。原指令对照覆盖坐标换算、落点搜索和首次追赶。音效核对到播放请求，未在原客户端运行。'
     output=ROOT/'artifacts/town-verification.json'

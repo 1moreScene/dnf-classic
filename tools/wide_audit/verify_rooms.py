@@ -19,7 +19,7 @@ def verify(root, later):
     count = 0
     vertical = guarded = samples = separated = 0
     snapshots = {}
-    for rows, widths in ((base, {640, 844, 854, 1067}), (delayed, {1067})):
+    for rows, widths in ((base, {844, 854, 1067}), (delayed, {1067})):
         render = {r['key']: r['render'] for r in rows if 'render' in r}
         assert set(render) == keys
         for key, meta in render.items():

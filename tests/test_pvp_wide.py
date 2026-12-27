@@ -1,4 +1,4 @@
-"""决斗房间目录和等待室的桌面宽屏回环。独立频道、临时配置与角色库，不操作桌面。"""
+"""决斗房间目录、等待室和对战地图的桌面宽屏回环。独立频道、临时配置与角色库，不操作桌面。"""
 import os
 from pathlib import Path
 import unittest
@@ -43,7 +43,7 @@ class WidePanel(unittest.TestCase):
         (self.root / 'DNF.cfg').write_text(f'[LOCAL WINDOW]\nHUD PERCENT={scale}\n', encoding='utf-16')
         self.folder = Path(os.environ.get('DNF_PVP_SCREENSHOTS', self.root)) / f'wide-{scale}'
         self.folder.mkdir(parents=True, exist_ok=True)
-        self.enterContext(patch.dict(os.environ, DNF_WIDE_DESKTOP='1', DNF_PVP_SCREENSHOTS=str(self.folder)))
+        self.enterContext(patch.dict(os.environ, DNF_PVP_SCREENSHOTS=str(self.folder)))
 
     def verify(self, frame, name, left, bottom):
         """854 列画面逻辑区为 [-107,747)，面板的可视和可点击区域均止于 HUD 底图上沿。"""
@@ -112,6 +112,18 @@ class WidePanel(unittest.TestCase):
         self.verify(cp['browse'], 'pvp-header', 473, 392)
         self.verify(cp['guest'], 'pvp-room', 476, 392)
         self.assertIn('pvp:accept', cp['confirmation']['control_names'])
+
+    def test_maps(self):
+        """逐图检查开战后原 640 列以外的场景，避开顶部计时和底部快捷栏。"""
+        self.set_scale(100)
+        for map_id in pvp.Pvp.play_maps(self):
+            with self.subTest(map_id=map_id):
+                w, h, rows = png(self.folder / f'{map_id}.png')
+                self.assertEqual((w, h), (854, 480))
+                inset = (w - 640) // 2
+                for x in (*range(inset), *range(w - inset, w)):
+                    column = {row[3*x:3*x+3] for row in rows[120:350]}
+                    self.assertGreater(len(column), 1, f'{map_id} 侧边无场景 x={x}')
 
 
 if __name__ == '__main__':

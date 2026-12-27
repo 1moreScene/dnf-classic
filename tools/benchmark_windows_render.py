@@ -13,6 +13,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tests'))
 sys.path.insert(0, str(ROOT / 'tools'))
+from viewport import SIZE, check_frame
+
 pdh = c.WinDLL('pdh')
 kernel = c.WinDLL('kernel32')
 ptr = c.c_void_p
@@ -75,7 +77,7 @@ def summarize(profile, meter, warmup, mode, log):
     assert data['completed'] and 'renderer=' + mode in log.lower(), log[-1000:]
     rows = data['frames']
     assert len(rows) > warmup + 100
-    assert all(row['surface'] == [640, 480] for row in rows)
+    assert all(tuple(row['surface']) == SIZE for row in rows)
     start = data['first_start_unix_ns']
     begin = start + rows[warmup-1]['elapsed_wall_ns']
     end = start + rows[-1]['elapsed_wall_ns']
@@ -364,6 +366,7 @@ def fixed_summary(path, mode):
     log = path.with_suffix('.log').read_text(encoding='utf8', errors='replace')
     assert '1 passed' in log and frames[-1]['elapsed_wall_ns'] >= 8_000_000_000, log[-1500:]
     assert log.count('renderer=') == 1 and 'renderer=' + mode in log.lower(), log[-1500:]
+    assert all(tuple(f['surface']) == SIZE for f in frames), path
     assert all(('gpu' in f) == (mode != 'software') for f in frames), path
     periods = [[], []]
     last_ns = 0
@@ -402,6 +405,7 @@ def compare_fixed(exe, folder, trials, backends):
                     subprocess.run([exe, 'render_workload', '--ignored', '--nocapture'],
                                    cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT,
                                    check=True, timeout=150)
+                check_frame(path.with_suffix('.png'))
                 image = path.with_suffix('.png').read_bytes()
                 assert reference is None or image == reference, f'{path} 各后端的末帧不一致'
                 reference = image

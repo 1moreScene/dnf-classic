@@ -8,8 +8,8 @@ import test_dungeon_session as session
 
 
 # 按移动端 16:9 默认布局独立取样，不从被测技能环回读命中结果。
-FIRST = (640 + mobile.INSET - 214, 308)
-THIRD = (640 + mobile.INSET - 279, 188)
+FIRST = (mobile.RIGHT - 214, 308)
+THIRD = (mobile.RIGHT - 279, 188)
 
 
 def finger(phase, center, offset=(0, 0), number=12):

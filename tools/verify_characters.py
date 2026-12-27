@@ -13,6 +13,7 @@ import time
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'tests'))
 from test_characters import FIXTURE_PASSWORD, SERVER, CLIENT, register_fixture
+from viewport import check_frame
 
 
 def capture(folder):
@@ -27,6 +28,7 @@ def capture(folder):
         (folder/(name+'.stderr.txt')).write_bytes(result.stderr)
         if result.returncode:
             raise RuntimeError(result.stderr.decode('utf-8',errors='replace'))
+        check_frame(output)
         report=json.loads(result.stdout)
         (folder/(name+'.json')).write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
         outputs[name]=str(output.relative_to(ROOT))
@@ -86,7 +88,7 @@ def main():
             run('Hidden role window',[str(CLIENT),'--characters','--offline','--window-smoke'])
         report['screenshots']=capture(folder)
         report['passed']=True
-    except (OSError,RuntimeError,subprocess.SubprocessError) as error:
+    except (OSError,RuntimeError,AssertionError,subprocess.SubprocessError) as error:
         report['error']=str(error)
         print(str(error),file=sys.stderr)
     report['scope']='Ghost Knight character pages, original asset regions, nine-layer four-frame Rest animation, caret and modal input, local Rust character service. Channel selection is disabled; scene-only town entry is verified separately by verify_town.py; tutorial gameplay is not implemented; no running original-client equivalence claim.'

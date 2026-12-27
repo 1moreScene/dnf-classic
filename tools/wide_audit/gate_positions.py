@@ -1,7 +1,7 @@
 """按全部房间的原脚本、门层移除记录与同帧开关 PNG 核对四向门坐标。
 
 python tools/wide_audit/gate_positions.py artifacts/gate-verified -o artifacts/all-gate-locations
-需要 Pillow、NumPy、cryptography。宽度 640 为原始对照，844、854、1067 为宽屏。
+需要 Pillow、NumPy、cryptography。宽屏取 844、854、1067 三档。
 包围盒是移除整组门层后的像素范围，包含墙和装饰。开关差异也可能含其他门。
 仅将未对齐的观测列作复核线索，不能据此认定门位错误或实际过门成功。
 """
@@ -25,7 +25,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tests'))
 from reference_pvf import Archive
 
-WIDTHS = (640, 844, 854, 1067)
+WIDTHS = (844, 854, 1067)
 DIRECTIONS = dict(Left='左', Right='右', Up='上', Down='下')
 
 
@@ -214,8 +214,8 @@ def publish(dst, rows, views, summary, sha):
     for k, views_by_width in catalog.items():
         r = active.get(k, views_by_width[1067])
         is_gate = k in active
-        clip = [w for w in WIDTHS[1:] if views_by_width[w]['屏外像素']]
-        cut = [w for w in WIDTHS[1:] if not views_by_width[w]['包围盒含中心']]
+        clip = [w for w in WIDTHS if views_by_width[w]['屏外像素']]
+        cut = [w for w in WIDTHS if not views_by_width[w]['包围盒含中心']]
         lateral = r['方向'] in ('左', '右')
         gap = None
         if lateral and r['门层像素']:
@@ -306,7 +306,7 @@ img{display:block;width:100%;height:auto}i{position:absolute;box-sizing:border-b
 30% 和 16 像素只用于筛选，门层贴边或脚底区留白本身不代表定位错误。区间右端和下端不计入触发区。<pre>@@SUMMARY@@</pre></details>
 <header><select id="filter"><option>优先复核</option><option>全部出口</option><option>全部门墙</option></select>
 <select id="width"><option value="open">1067 开门一秒</option><option value="closed">1067 关门一秒</option>
-<option>1067</option><option>854</option><option>844</option><option>640</option></select>
+<option>1067</option><option>854</option><option>844</option></select>
 <input id="q" placeholder="副本、MAP、门或组合" size="18"><label><input type="checkbox" checked id="show">标记</label>
 <button id="prev">上页</button><button id="next">下页</button><span id="status"></span></header>
 <main id="cards"></main>

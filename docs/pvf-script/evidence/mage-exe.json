@@ -1,0 +1,1002 @@
+{
+  "exe_sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "pvf_sha256": "a3c310fac8d741d1dea7a06ef6a33c356efc51901b0a4bb40ed2c7767ec54697",
+  "version": 50325,
+  "skills": {
+    "2": {
+      "name": "魔法秀",
+      "limit": 10,
+      "path": "skill/mage/magicaltempoup.skl",
+      "sha256": "b9b6fd8f22117100eafe3e6a4dc837a384996abc2defe4e469e8ac01f2afefbb",
+      "weapon_effect_type": null
+    },
+    "3": {
+      "name": "替身草人",
+      "limit": 10,
+      "path": "skill/mage/warpondamage.skl",
+      "sha256": "115e44e5c866fd17e204eda6910824bf165415ba7c66d7a085f0928e96d1e2d8",
+      "weapon_effect_type": null
+    },
+    "4": {
+      "name": "龙牙",
+      "limit": 20,
+      "path": "skill/mage/thrust.skl",
+      "sha256": "46398e6e8660bf4fdbb64d9a24a63c194dfc7d187806abde5a28b3fdf01cd7d5",
+      "weapon_effect_type": "physical"
+    },
+    "11": {
+      "name": "魔法星弹",
+      "limit": 20,
+      "path": "skill/mage/magicmissile.skl",
+      "sha256": "a09adfdfa5ca6b285b1306eeb9922957dcf276c2f91ded53d91f7d002836cc4a",
+      "weapon_effect_type": "magical"
+    },
+    "12": {
+      "name": "天击",
+      "limit": 10,
+      "path": "skill/mage/upperswing.skl",
+      "sha256": "b08d45b92a85361fd6f302eee060bec97b26eafa08e336bb089ac52eac16a92c",
+      "weapon_effect_type": "physical"
+    },
+    "14": {
+      "name": "落花掌",
+      "limit": 20,
+      "path": "skill/mage/handstrike.skl",
+      "sha256": "a6b209bf710b591f3d1f56e804c7ccfda028050c8bbc51df141a9531795c5daa",
+      "weapon_effect_type": "physical"
+    },
+    "15": {
+      "name": "杰克爆弹",
+      "limit": 20,
+      "path": "skill/mage/launchjol.skl",
+      "sha256": "abf74713f42020b0bd80401ee92885857e4649c69da1fc6791e813a705dff040",
+      "weapon_effect_type": "magical"
+    },
+    "16": {
+      "name": "冰霜雪人",
+      "limit": 20,
+      "path": "skill/mage/launchfrosthead.skl",
+      "sha256": "7f38864f95d15d5390c163a31d088cf51393266479bf7c42c8b0cc7e653b134e",
+      "weapon_effect_type": "magical"
+    },
+    "17": {
+      "name": "光电鳗",
+      "limit": 20,
+      "path": "skill/mage/launchfluorescent.skl",
+      "sha256": "79c2349de57dac1a06f856bae1cb64d668db2bad2c34609b93fffdc653ab1b27",
+      "weapon_effect_type": "magical"
+    },
+    "18": {
+      "name": "暗影夜猫",
+      "limit": 20,
+      "path": "skill/mage/launchblackcat.skl",
+      "sha256": "e87d9f2bb917c95985f0356cac0f67fb8e6aef17d955f7725b3a94bdf4d1c8a0",
+      "weapon_effect_type": "magical"
+    },
+    "20": {
+      "name": "鞭挞",
+      "limit": 20,
+      "path": "skill/mage/whip.skl",
+      "sha256": "3842c0c6711cbc30c03fa99558898d83dfd7bd44cf1c2bc56bc6a18806a5317e",
+      "weapon_effect_type": null
+    },
+    "25": {
+      "name": "契约召唤 : 赫德尔",
+      "limit": 20,
+      "path": "skill/mage/summonhodor.skl",
+      "sha256": "2d25914f71eb5efde342c7dc9f67e271ca57f5a66e8dc33be83d03f6f26ea120",
+      "weapon_effect_type": null
+    },
+    "28": {
+      "name": "驱散魔法",
+      "limit": 10,
+      "path": "skill/mage/disenchant.skl",
+      "sha256": "ad1ae1a584e6c04ca84754857708dca25f81cf4c96d1615e2837b080de03c1d3",
+      "weapon_effect_type": null
+    },
+    "29": {
+      "name": "元素点燃",
+      "limit": 10,
+      "path": "skill/mage/elementalchain.skl",
+      "sha256": "1cee0575d32435d284ce09c71526a4727932f3573eec67cfd731eed322e1fd36",
+      "weapon_effect_type": null
+    },
+    "32": {
+      "name": "强制 - 魔法星弹",
+      "limit": 1,
+      "path": "skill/mage/cancelmagicmissile.skl",
+      "sha256": "5eb5e785ac5420d089d50b599d829990436c866741a5ea2e7854db72c4ed01f5",
+      "weapon_effect_type": null
+    },
+    "34": {
+      "name": "强制 - 天击",
+      "limit": 1,
+      "path": "skill/mage/cancelupperswing.skl",
+      "sha256": "0cbb23c3a6abb0509f69707eed6189db8ae312ffcb2da117318f3468acffc2b2",
+      "weapon_effect_type": null
+    },
+    "37": {
+      "name": "魔法护盾",
+      "limit": 10,
+      "path": "skill/mage/aurashield.skl",
+      "sha256": "e39ae7bfb1087917b2a8f85cff6a84e09b380c39c0925688d96e754819f04cb0",
+      "weapon_effect_type": null
+    },
+    "41": {
+      "name": "远古魔法书",
+      "limit": 10,
+      "path": "skill/mage/mpregenrateup.skl",
+      "sha256": "f129caba18a35ca4c8626c79aad78accf9b7746f15e23ee39e2d7fca8cb2b2d7",
+      "weapon_effect_type": null
+    },
+    "42": {
+      "name": "空中施放 : 杰克爆弹",
+      "limit": 1,
+      "path": "skill/mage/launchjolonjump.skl",
+      "sha256": "1c9f0f0094116ea0aeb00c92373159392b5f6e4797a338797794321b76a465f7",
+      "weapon_effect_type": null
+    },
+    "43": {
+      "name": "挑衅人偶 : 舒露露",
+      "limit": 20,
+      "path": "skill/mage/provocationdoll.skl",
+      "sha256": "5a3cbe46b5fbb3e9966248a34bbd0fe1a9aff782509390c6f7de5893308a27b2",
+      "weapon_effect_type": null
+    }
+  },
+  "weapons": {
+    "sha256": "23e7e84202617fc06c47ae2829eb3475112b45e5aa0c5c39afb746a4b1792698",
+    "weapon wav": [
+      "`R_SPEAR` `R_SPEAR_HIT`",
+      "`R_POLE` `R_POLE_HIT`",
+      "`R_ROD` `R_ROD_HIT`",
+      "`R_STAFF` `R_STAFF_HIT`",
+      "`R_BROOM` `R_BROOM_HIT`",
+      ""
+    ],
+    "weapon skill info": [
+      "1.1 1.05 0.95 0.95 1 1 1 1 0.95 0.95 1 1 1 1 1.1 1.1 1 1 1 1 1 1 1 1"
+    ],
+    "weapon hit info": [
+      "`[cut]` `[blood]` 80 1.3 0.2 -0.15 `[blow]` `[no blood]` 100 1 0.1 -0.1 `[blow]` `[no blood]` 60 0.8 -0.2 0.1 `[blow]` `[no blood]` 120 1 -0.1 0.2 `[blow]` `[no blood]` 80 1 0 0.1 `[blow]` `[no blood]` 100 1 0 0"
+    ],
+    "equipment": {
+      "33023": {
+        "path": "equipment/character/mage/weapon/spear/miss_driller.equ",
+        "sha256": "f93b2570c625fcd03c857897cbf1a78f6a1c0f408b3b41c0e11cd33e4a7dc9a7"
+      },
+      "33324": {
+        "path": "equipment/character/mage/weapon/pole/musty_rose.equ",
+        "sha256": "7950343e489921b297ac0514b6b030aa8ea878e5ac815c5adbf0e016c9252dd8"
+      },
+      "33622": {
+        "path": "equipment/character/mage/weapon/rod/sweet_mint.equ",
+        "sha256": "3fdfe63330b1e3d15502a5eefe3325df5db5d1a7f34020954566557ea1737da8"
+      },
+      "33925": {
+        "path": "equipment/character/mage/weapon/staff/oldlace.equ",
+        "sha256": "883432f5beefde0a82e811a2299b4fc58b97f33078c3de026811a10e1a88e328"
+      },
+      "34236": {
+        "path": "equipment/character/mage/weapon/broom/lgcy_broom_haras.equ",
+        "sha256": "d7e4caef3f99fae3d9194724bf17e1d82d3a080f8fff71b2415bc808cf66c325"
+      }
+    }
+  },
+  "ranges": {
+    "availability": [
+      "0x72cfc0",
+      "0x72d74a",
+      "3a6f15d62c4da566e3ef4756e0aeeb6d9ff9fd1675b8e0282d9b7930f1116466"
+    ],
+    "use": [
+      "0x72ca70",
+      "0x72caea",
+      "4b8e82821fcd416211b06c28ad8f390673b9a17798a57fb26063fd84dc2369d3"
+    ],
+    "buff": [
+      "0x737410",
+      "0x737dd5",
+      "028586c7aa978ec2758c649474ec79503aea1a6088a250140b1375a1b39af16b"
+    ],
+    "voice": [
+      "0x7535e0",
+      "0x753668",
+      "fa63c27b233e20b3953195fc2218cce2030538593611832cf3e51490ccf38b76"
+    ],
+    "cast": [
+      "0x7406fa",
+      "0x740f22",
+      "d820ebc1d70eb1b600f3bdce1571111ce5223ec56870a5633883948730c5d66a"
+    ],
+    "charge": [
+      "0x74e29e",
+      "0x74e52a",
+      "60bc27aeffb3be48d6b033ae3bc96a02ee7863b30cd4791ac354092c99b5d054"
+    ],
+    "charge_update": [
+      "0x73abba",
+      "0x73ae36",
+      "6a29cfc27dd3305098538e21fccfae53da13ff08bffbfa77e49907397022f47e"
+    ],
+    "cool": [
+      "0x72bca0",
+      "0x72bf36",
+      "a92fec9bed1710ef26006457cff1b1b4546c46364b0634d94fd8623038c21dd9"
+    ],
+    "element": [
+      "0x72baf0",
+      "0x72bc91",
+      "1d234953e975f36c80da97b63648825c6b292a8c3fd6ff9530d8df71755fcf19"
+    ],
+    "draw": [
+      "0x72d7c0",
+      "0x72d91a",
+      "81bdedcbdc2c35578161f0ff3954551132570a4913ffaaefd56aab3f4b0193b8"
+    ],
+    "shield_hit": [
+      "0x72c8a0",
+      "0x72ca65",
+      "74816942feba9ceb407350b4373bddf6b80eb402d2ba7a425eafeff9397704d7"
+    ],
+    "shield_percent": [
+      "0x72cc42",
+      "0x72cc67",
+      "01c18a76725b1cca83a99915c5b05c0b1ee6c0f8a6003a7bad39fc07786243bd"
+    ],
+    "shield_input": [
+      "0x73ed95",
+      "0x73ee48",
+      "f148844a5365e73f5e94a39331a07778d808af305abce332191d218fac609194"
+    ],
+    "shield_visual": [
+      "0x5d5220",
+      "0x5d5550",
+      "ce67b9f02af91ab127350f20acc709db1b739ba10d6eb87de84a3a64d18d37df"
+    ],
+    "particles": [
+      "0x5b4151",
+      "0x5b4225",
+      "73374d5bed3c637918b7eda823c1fa8fffcb30d151c39d92166c211853b1c12d"
+    ],
+    "book_visual": [
+      "0x5b3f40",
+      "0x5b400b",
+      "cc617d47b8374e5d79fca34dad599195463ecf52f9a43d85ffd049e7a49880b6"
+    ],
+    "book_draw": [
+      "0x5b1fc2",
+      "0x5b2094",
+      "157a6f47d473327db25598c3de9abcda870b8d2d9da6b4795feb8ee057e4dc3e"
+    ],
+    "powder_weapon": [
+      "0x72c2b0",
+      "0x72c345",
+      "464e6bb23ad9ade044f9ea3e016b6845bf023e24732dfda036958318f2e671ca"
+    ],
+    "thrust": [
+      "0x744b7f",
+      "0x744e20",
+      "a3a2d1195baa4bf21d8aebc4a3c86625151e3ea7761f4325e5124f515b0e8dc8"
+    ],
+    "upper_swing": [
+      "0x74740c",
+      "0x7475d1",
+      "74d74b6f0d682cb98ad625d722c95beb8766bdb5786d9eaea3ff65cc56c07251"
+    ],
+    "book": [
+      "0x751ff8",
+      "0x7521fd",
+      "041cdfbcad3caf4badb564744f4133997c16fd76b11fd2bb7d7a3c8a4c9ce470"
+    ],
+    "dispel": [
+      "0x750877",
+      "0x750c59",
+      "515952f58945caa07bfaed8fb81e9413b81a822215c25e6fd268999c7021235e"
+    ],
+    "targets": [
+      "0x4ea230",
+      "0x4ea4eb",
+      "424242889c44fc6eecdfca3a9213bc838a7cf592f02c5cbe19cec09d73855b17"
+    ],
+    "receive": [
+      "0x7397b0",
+      "0x739bf0",
+      "ea1035d79edabb18d003be1fe4e6d99d82b38160b35f8e2b6ed4467ef7cbc8c1"
+    ],
+    "skill_use_receive": [
+      "0x945ba6",
+      "0x945ce0",
+      "775ba09b2206673bbde00035bc6198747c4a006e699b8543b6c031b410ed44ae"
+    ],
+    "effect_receive": [
+      "0x945cfc",
+      "0x945da4",
+      "01386d6bd1038f2b19fa2bb0a3af68441f000a59801a929ccf6b690d1a33ff21"
+    ],
+    "state_receive": [
+      "0x942c54",
+      "0x942e00",
+      "53d2067d7ea354d3efc705f616e78ba7e075c57e192889e6cbb3a29c5a3056cc"
+    ],
+    "peer": [
+      "0x5c37c0",
+      "0x5c3820",
+      "da90bc9151e9179102be324856739fa8bdfc3af2dbf9f492fa9c823df4e3655b"
+    ],
+    "attach": [
+      "0x578f40",
+      "0x5790c6",
+      "d6352b70565a70b5ebd37a10d94f87d4b3d8c53878b4e3ff4a74ce6405b11f13"
+    ],
+    "expire": [
+      "0x578ea0",
+      "0x578f38",
+      "2c5f6daaba71e621ad45aaac0f2ff48e306e63d2090c48a7d05ded01c6ccf4b7"
+    ],
+    "summon": [
+      "0x741270",
+      "0x741780",
+      "5d284388ae2c9f5b50bc317d5c7e4a993c6cf68d44f80b25abda65283dcab26f"
+    ],
+    "summon_cast": [
+      "0x751cad",
+      "0x751f80",
+      "c044c796a4bc3807caabd766b32131ed551dccbacabd4449a2fac13c8dbb97c7"
+    ]
+  },
+  "elements": [
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    0,
+    1,
+    2,
+    3,
+    4,
+    3,
+    4,
+    4,
+    4,
+    0,
+    1,
+    3,
+    2,
+    4,
+    4,
+    0,
+    1,
+    2,
+    3,
+    4,
+    2,
+    0,
+    1,
+    4,
+    4,
+    3,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    3,
+    0,
+    0,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    0,
+    1,
+    2,
+    3,
+    3,
+    1,
+    0,
+    2,
+    1,
+    4,
+    0,
+    1,
+    2,
+    3,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    4,
+    1,
+    2,
+    4,
+    2,
+    0,
+    4,
+    2,
+    4,
+    4,
+    3,
+    1,
+    3,
+    0,
+    4,
+    2,
+    1,
+    3,
+    0,
+    4,
+    4,
+    4,
+    4
+  ],
+  "mark_offsets": [
+    -33,
+    29,
+    -30,
+    23,
+    -8,
+    -8,
+    -33,
+    -29,
+    1,
+    1,
+    0,
+    0
+  ],
+  "shield": [
+    {
+      "level": 1,
+      "damage": 1,
+      "mp": 0,
+      "spent": 0,
+      "remaining": 80
+    },
+    {
+      "level": 1,
+      "damage": 1,
+      "mp": 1,
+      "spent": 0,
+      "remaining": 80
+    },
+    {
+      "level": 1,
+      "damage": 1,
+      "mp": 7,
+      "spent": 0,
+      "remaining": 80
+    },
+    {
+      "level": 1,
+      "damage": 1,
+      "mp": 50,
+      "spent": 0,
+      "remaining": 80
+    },
+    {
+      "level": 1,
+      "damage": 1,
+      "mp": 400,
+      "spent": 0,
+      "remaining": 80
+    },
+    {
+      "level": 1,
+      "damage": 5,
+      "mp": 0,
+      "spent": 0,
+      "remaining": 100
+    },
+    {
+      "level": 1,
+      "damage": 5,
+      "mp": 1,
+      "spent": 1,
+      "remaining": 100
+    },
+    {
+      "level": 1,
+      "damage": 5,
+      "mp": 7,
+      "spent": 3,
+      "remaining": 80
+    },
+    {
+      "level": 1,
+      "damage": 5,
+      "mp": 50,
+      "spent": 3,
+      "remaining": 80
+    },
+    {
+      "level": 1,
+      "damage": 5,
+      "mp": 400,
+      "spent": 3,
+      "remaining": 80
+    },
+    {
+      "level": 1,
+      "damage": 51,
+      "mp": 0,
+      "spent": 0,
+      "remaining": 100
+    },
+    {
+      "level": 1,
+      "damage": 51,
+      "mp": 1,
+      "spent": 1,
+      "remaining": 100
+    },
+    {
+      "level": 1,
+      "damage": 51,
+      "mp": 7,
+      "spent": 7,
+      "remaining": 94
+    },
+    {
+      "level": 1,
+      "damage": 51,
+      "mp": 50,
+      "spent": 25,
+      "remaining": 80
+    },
+    {
+      "level": 1,
+      "damage": 51,
+      "mp": 400,
+      "spent": 25,
+      "remaining": 80
+    },
+    {
+      "level": 1,
+      "damage": 100,
+      "mp": 0,
+      "spent": 0,
+      "remaining": 100
+    },
+    {
+      "level": 1,
+      "damage": 100,
+      "mp": 1,
+      "spent": 1,
+      "remaining": 100
+    },
+    {
+      "level": 1,
+      "damage": 100,
+      "mp": 7,
+      "spent": 7,
+      "remaining": 97
+    },
+    {
+      "level": 1,
+      "damage": 100,
+      "mp": 50,
+      "spent": 50,
+      "remaining": 80
+    },
+    {
+      "level": 1,
+      "damage": 100,
+      "mp": 400,
+      "spent": 50,
+      "remaining": 80
+    },
+    {
+      "level": 1,
+      "damage": 257,
+      "mp": 0,
+      "spent": 0,
+      "remaining": 100
+    },
+    {
+      "level": 1,
+      "damage": 257,
+      "mp": 1,
+      "spent": 1,
+      "remaining": 100
+    },
+    {
+      "level": 1,
+      "damage": 257,
+      "mp": 7,
+      "spent": 7,
+      "remaining": 99
+    },
+    {
+      "level": 1,
+      "damage": 257,
+      "mp": 50,
+      "spent": 50,
+      "remaining": 92
+    },
+    {
+      "level": 1,
+      "damage": 257,
+      "mp": 400,
+      "spent": 128,
+      "remaining": 80
+    },
+    {
+      "level": 4,
+      "damage": 1,
+      "mp": 0,
+      "spent": 0,
+      "remaining": 70
+    },
+    {
+      "level": 4,
+      "damage": 1,
+      "mp": 1,
+      "spent": 0,
+      "remaining": 70
+    },
+    {
+      "level": 4,
+      "damage": 1,
+      "mp": 7,
+      "spent": 0,
+      "remaining": 70
+    },
+    {
+      "level": 4,
+      "damage": 1,
+      "mp": 50,
+      "spent": 0,
+      "remaining": 70
+    },
+    {
+      "level": 4,
+      "damage": 1,
+      "mp": 400,
+      "spent": 0,
+      "remaining": 70
+    },
+    {
+      "level": 4,
+      "damage": 5,
+      "mp": 0,
+      "spent": 0,
+      "remaining": 100
+    },
+    {
+      "level": 4,
+      "damage": 5,
+      "mp": 1,
+      "spent": 1,
+      "remaining": 80
+    },
+    {
+      "level": 4,
+      "damage": 5,
+      "mp": 7,
+      "spent": 3,
+      "remaining": 70
+    },
+    {
+      "level": 4,
+      "damage": 5,
+      "mp": 50,
+      "spent": 3,
+      "remaining": 70
+    },
+    {
+      "level": 4,
+      "damage": 5,
+      "mp": 400,
+      "spent": 3,
+      "remaining": 70
+    },
+    {
+      "level": 4,
+      "damage": 51,
+      "mp": 0,
+      "spent": 0,
+      "remaining": 100
+    },
+    {
+      "level": 4,
+      "damage": 51,
+      "mp": 1,
+      "spent": 1,
+      "remaining": 98
+    },
+    {
+      "level": 4,
+      "damage": 51,
+      "mp": 7,
+      "spent": 7,
+      "remaining": 92
+    },
+    {
+      "level": 4,
+      "damage": 51,
+      "mp": 50,
+      "spent": 25,
+      "remaining": 70
+    },
+    {
+      "level": 4,
+      "damage": 51,
+      "mp": 400,
+      "spent": 25,
+      "remaining": 70
+    },
+    {
+      "level": 4,
+      "damage": 100,
+      "mp": 0,
+      "spent": 0,
+      "remaining": 100
+    },
+    {
+      "level": 4,
+      "damage": 100,
+      "mp": 1,
+      "spent": 1,
+      "remaining": 99
+    },
+    {
+      "level": 4,
+      "damage": 100,
+      "mp": 7,
+      "spent": 7,
+      "remaining": 96
+    },
+    {
+      "level": 4,
+      "damage": 100,
+      "mp": 50,
+      "spent": 50,
+      "remaining": 70
+    },
+    {
+      "level": 4,
+      "damage": 100,
+      "mp": 400,
+      "spent": 50,
+      "remaining": 70
+    },
+    {
+      "level": 4,
+      "damage": 257,
+      "mp": 0,
+      "spent": 0,
+      "remaining": 100
+    },
+    {
+      "level": 4,
+      "damage": 257,
+      "mp": 1,
+      "spent": 1,
+      "remaining": 100
+    },
+    {
+      "level": 4,
+      "damage": 257,
+      "mp": 7,
+      "spent": 7,
+      "remaining": 98
+    },
+    {
+      "level": 4,
+      "damage": 257,
+      "mp": 50,
+      "spent": 50,
+      "remaining": 88
+    },
+    {
+      "level": 4,
+      "damage": 257,
+      "mp": 400,
+      "spent": 129,
+      "remaining": 70
+    },
+    {
+      "level": 10,
+      "damage": 1,
+      "mp": 0,
+      "spent": 0,
+      "remaining": 100
+    },
+    {
+      "level": 10,
+      "damage": 1,
+      "mp": 1,
+      "spent": 1,
+      "remaining": 50
+    },
+    {
+      "level": 10,
+      "damage": 1,
+      "mp": 7,
+      "spent": 1,
+      "remaining": 50
+    },
+    {
+      "level": 10,
+      "damage": 1,
+      "mp": 50,
+      "spent": 1,
+      "remaining": 50
+    },
+    {
+      "level": 10,
+      "damage": 1,
+      "mp": 400,
+      "spent": 1,
+      "remaining": 50
+    },
+    {
+      "level": 10,
+      "damage": 5,
+      "mp": 0,
+      "spent": 0,
+      "remaining": 100
+    },
+    {
+      "level": 10,
+      "damage": 5,
+      "mp": 1,
+      "spent": 1,
+      "remaining": 80
+    },
+    {
+      "level": 10,
+      "damage": 5,
+      "mp": 7,
+      "spent": 3,
+      "remaining": 50
+    },
+    {
+      "level": 10,
+      "damage": 5,
+      "mp": 50,
+      "spent": 3,
+      "remaining": 50
+    },
+    {
+      "level": 10,
+      "damage": 5,
+      "mp": 400,
+      "spent": 3,
+      "remaining": 50
+    },
+    {
+      "level": 10,
+      "damage": 51,
+      "mp": 0,
+      "spent": 0,
+      "remaining": 100
+    },
+    {
+      "level": 10,
+      "damage": 51,
+      "mp": 1,
+      "spent": 1,
+      "remaining": 98
+    },
+    {
+      "level": 10,
+      "damage": 51,
+      "mp": 7,
+      "spent": 7,
+      "remaining": 86
+    },
+    {
+      "level": 10,
+      "damage": 51,
+      "mp": 50,
+      "spent": 26,
+      "remaining": 50
+    },
+    {
+      "level": 10,
+      "damage": 51,
+      "mp": 400,
+      "spent": 26,
+      "remaining": 50
+    },
+    {
+      "level": 10,
+      "damage": 100,
+      "mp": 0,
+      "spent": 0,
+      "remaining": 100
+    },
+    {
+      "level": 10,
+      "damage": 100,
+      "mp": 1,
+      "spent": 1,
+      "remaining": 99
+    },
+    {
+      "level": 10,
+      "damage": 100,
+      "mp": 7,
+      "spent": 7,
+      "remaining": 93
+    },
+    {
+      "level": 10,
+      "damage": 100,
+      "mp": 50,
+      "spent": 50,
+      "remaining": 50
+    },
+    {
+      "level": 10,
+      "damage": 100,
+      "mp": 400,
+      "spent": 50,
+      "remaining": 50
+    },
+    {
+      "level": 10,
+      "damage": 257,
+      "mp": 0,
+      "spent": 0,
+      "remaining": 100
+    },
+    {
+      "level": 10,
+      "damage": 257,
+      "mp": 1,
+      "spent": 1,
+      "remaining": 100
+    },
+    {
+      "level": 10,
+      "damage": 257,
+      "mp": 7,
+      "spent": 7,
+      "remaining": 97
+    },
+    {
+      "level": 10,
+      "damage": 257,
+      "mp": 50,
+      "spent": 50,
+      "remaining": 81
+    },
+    {
+      "level": 10,
+      "damage": 257,
+      "mp": 400,
+      "spent": 129,
+      "remaining": 50
+    }
+  ]
+}

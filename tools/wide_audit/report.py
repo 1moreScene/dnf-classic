@@ -61,11 +61,11 @@ def export(out, full, local):
         width = v.get('width', '')
         if width:
             assert width == len(meta['tiles']) * 224
-            assert all(peak(v, k) for k in [640, *WIDTHS])
+            assert all(peak(v, k) for k in WIDTHS)
             assert all(a[5] <= a[4] <= abs(a[0])*480 for a in v['frames'])
         row = {'范围': scope, '地图编号': idx, '副本编号': dgn, '地图路径': p,
                '实测逻辑宽度': width, '普通图块列数': len(meta['tiles']), '纵向相机上限': v.get('ymax',''),
-               '视角时刻数含试铺': len(v.get('frames', [])), '640最大露底像素': peak(v,640)[5] if width else ''}
+               '视角时刻数含试铺': len(v.get('frames', []))}
         card = [scope, idx, dgn, p, uid, width, v.get('error',''), {}, []]
         for w in WIDTHS:
             status = decision(v, scene, w)
@@ -77,11 +77,11 @@ def export(out, full, local):
                         f'{w}峰值相机XY及毫秒':str(a[1:4]) if a else '',
                         f'{w}新增区域含端点':str(a[7]) if a and a[5] else ''})
             card[7][w] = [status, a, b, c]
-        for k in [640,854,1067,-854,-1067]:
+        for k in [854,1067,-854,-1067]:
             name = f'{uid}.{k}.png'
             if (out / 'img' / name).exists():
                 card[8].append(k)
-            if k>640 and (full / 'img' / name).exists():
+            if k in WIDTHS and (full / 'img' / name).exists():
                 shutil.copyfile(full / 'img' / name, out / 'scene' / name)
                 card[8].append(10000+k)
         row.update({'普通TIL': ' | '.join(meta['tiles']), '扩展TIL': ' | '.join(meta['extended']),

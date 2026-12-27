@@ -112,7 +112,7 @@ cargo test --locked --workspace --features dnf-game/probe
 cargo clippy --locked --workspace --all-targets --features dnf-game/probe -- -D warnings
 ```
 
-- `tests/test_town_cutscene.py` 在 Unicorn 执行 `0xB214E7` 开始的原判断，用离屏换区覆盖 50 个目标，按 8 个城镇独立从原包合成画面并比对 RGB。艾尔文防线另与提供的 640 × 480 截图逐像素核对。真实 TCP 回放检查首次出门、遮罩与标题各阶段、输入及再次出门。跨城样本由测试入口直接安装落点，未改变准入条件。
+- `tests/test_town_cutscene.py` 在 Unicorn 执行 `0xB214E7` 开始的原判断，用离屏换区覆盖 50 个目标。按 8 个城镇从原包读取插图、版本标识和标题，结合项目的 `wide-cutscene.npk` 独立合成 854×480 宽屏画面并逐像素比对。艾尔文防线另校验完整首帧的 RGB 摘要。真实 TCP 回放检查首次出门、遮罩与标题各阶段、输入及再次出门。跨城样本由测试入口直接安装落点，未改变准入条件。
 - `tests/test_town_areas.py` 对照 Python 独立读取的原始登记表、目录、IMG 正文摘要和 Rust 工具结果。用 Unicorn 在隔离内存运行门查询、反向中心、通行与修正函数。对象坐标与容器由夹具提供，覆盖门四侧各一个边界样本，不代表已运行原客户端完整进程。
 - 真实 TCP 验证使用临时账号、隔离数据库和实际 Rust 客户端离屏入口，覆盖往返、点击、等级限制、取消、门内去重和被拒绝的请求。2 级由夹具在登录前设置。没有改动玩家账号。
 - `target/debug/dnf-client --town --town-id 2 --area 1 --screenshot artifacts/hendon.png` 可单独查看指定区域，`--position X,Y` 指定预览坐标。`target/debug/examples/town_area_probe artifacts/routes/verified` 会生成全部场景、选图和说明的截图。只有此验证入口假设通关及任务条件满足，正式角色读取频道的通关记录。

@@ -1,4 +1,5 @@
 """原指令、离屏鼠标、真实 TCP 及持久化库存共同验证普通物品移动。"""
+from viewport import HEIGHT, INSET, WIDTH
 from contextlib import closing
 import json
 import sqlite3
@@ -226,7 +227,7 @@ class ItemMoveSession(unittest.TestCase):
         self.assertEqual(points['Digit6']['game_ui']['data']['details'][0]['equipment'][0]['additional'],123)
         # 首格从有物品到空格，第二格解除绑定。按原底板和键盘帧逐格比较。
         reference = TownReference()
-        reference.canvas = bytearray(640*480*3)
+        reference.canvas = bytearray(WIDTH*HEIGHT*3)
         reference.sprite('interface/mainhud.img',0,(0,392))
         actual = b''.join(png(self.root/'Digit6.png')[2])
         for index, frame in enumerate((51,None,48,49,50,46)):
@@ -369,7 +370,7 @@ class ItemMoveSession(unittest.TestCase):
         wear = [key('Digit1',True),key('Digit1',False),sync]
         done = dict(type='checkpoint',name='done')
         host = gate[:-6] + party.town.walk('Right',970) + [dict(wait,town_player='换装乙'),
-                pointer(8,320),dict(type='mouse',down=True),dict(type='mouse',down=False),
+                party.gate_pointer(8),dict(type='mouse',down=True),dict(type='mouse',down=False),
                 dict(type='click',control='party-request'),sync,dict(wait,party_size=2,connected=True)]
         host += gate[-6:] + [dict(type='click',control='worldmap-start'),sync] + load + wear
         host += [dict(wait,member_durability=22),done,key('ArrowRight',True),
@@ -490,7 +491,7 @@ class ItemMoveSession(unittest.TestCase):
             background = b''.join(png(self.root/'worn.png')[2])
             reference.canvas = bytearray(actual)
             for y in range(28):
-                dst = ((206+y)*640+334)*3
+                dst = ((206+y)*WIDTH+INSET+334)*3
                 reference.canvas[dst:dst+28*3] = background[dst:dst+28*3]
             reference.sprite(path,int(frame),(334,206))
             for x,y,sprite in OriginalItemMove().decoration(3,sealed,0,False):

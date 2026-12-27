@@ -11,6 +11,7 @@ import test_mobile_touch as mobile
 import test_party as party
 from test_touch_hud import RIGHT, tap
 from test_town import TownReference
+from viewport import HEIGHT, INSET, SIZE, WIDTH
 
 
 def wait(**conditions):
@@ -61,10 +62,11 @@ class TouchParty(unittest.TestCase):
 
         with ThreadPoolExecutor(len(accounts)) as pool:
             results = list(pool.map(run, range(len(accounts))))
+        screenshots = mobile.checked_screenshots(event for events in scripts for event in events)
         if os.environ.get('DNF_TOUCH_REPORT') == '1':
             output = mobile.chars.ROOT / 'artifacts' / 'mobile-party' / 'verified'
             output.mkdir(parents=True, exist_ok=True)
-            for path in self.root.glob('*.png'):
+            for path in screenshots:
                 (output / path.name).write_bytes(path.read_bytes())
         return results
 
@@ -109,18 +111,18 @@ class TouchParty(unittest.TestCase):
     def assert_gauges(self, reference, scene, point, widths):
         """独立读取 Base.img，在 854 列画面逐行比较裁剪后的血蓝和未填充背景。"""
         width, height, rows = mobile.png(self.root / (scene+'.png'))
-        self.assertEqual((width, height), (640+2*mobile.INSET, 480))
+        self.assertEqual((width, height), SIZE)
         states = dict(zip(point['control_names'], point['ui']['states']))
         for seat, actor in enumerate(point['party']['own']['members']):
             x, y = states[f'party-bar-{seat}-background']['position']
             x += mobile.INSET
             hp, mp = widths[actor]
-            reference.canvas = bytearray(640*480*3)
+            reference.canvas = bytearray(WIDTH*HEIGHT*3)
             reference.sprite('interface/base.img', 173, (0, 0), clip=(0, 0, 88, 29))
             for frame, dy, count, extent in ((176, 15, 5, hp), (177, 23, 3, mp)):
                 reference.sprite('interface/base.img', frame, (29, dy), clip=(0, 0, 29+extent, 29))
                 for row in range(dy, dy+count):
-                    offset = (row*640+29)*3
+                    offset = (row*WIDTH+INSET+29)*3
                     self.assertEqual(rows[y+row][(x+29)*3:(x+88)*3], reference.canvas[offset:offset+59*3],
                                      (scene, actor, row, extent))
 

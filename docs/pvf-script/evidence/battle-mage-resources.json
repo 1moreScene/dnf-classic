@@ -1,0 +1,1789 @@
+{
+  "exe_sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "pvf_sha256": "a3c310fac8d741d1dea7a06ef6a33c356efc51901b0a4bb40ed2c7767ec54697",
+  "version": 50325,
+  "scope": "固定版本静态指令、表和脚本依赖，不证明命中、层序、可达性或原版播放时序。",
+  "native": [
+    {
+      "entry": "0x560fe4",
+      "pointer": "0xd31f90",
+      "name": "Interface/passive_sealing.img"
+    },
+    {
+      "entry": "0x561002",
+      "pointer": "0xd31f90",
+      "name": "Interface/passive_sealing.img"
+    },
+    {
+      "entry": "0x5b5c4d",
+      "pointer": "0xd43700",
+      "name": "Character/Mage/Effect/Particle/ChaserAuraFire.ptl"
+    },
+    {
+      "entry": "0x5b5c54",
+      "pointer": "0xd43698",
+      "name": "Character/Mage/Effect/Particle/ChaserAuraWater.ptl"
+    },
+    {
+      "entry": "0x5b5c5b",
+      "pointer": "0xd43630",
+      "name": "Character/Mage/Effect/Particle/ChaserAuraDark.ptl"
+    },
+    {
+      "entry": "0x5b5c62",
+      "pointer": "0xd435c8",
+      "name": "Character/Mage/Effect/Particle/ChaserAuraLight.ptl"
+    },
+    {
+      "entry": "0x5b5c69",
+      "pointer": "0xd43558",
+      "name": "Character/Mage/Effect/Particle/ChaserAuraDefault.ptl"
+    },
+    {
+      "entry": "0x5b95b4",
+      "pointer": "0xd46158",
+      "name": "Character/Mage/Effect/Animation/Bellatrix/SwingSpark.ani"
+    },
+    {
+      "entry": "0x5ecc95",
+      "pointer": "0xd4ca94",
+      "name": "CHASERP_CRASH"
+    },
+    {
+      "entry": "0x5fbb74",
+      "pointer": "0xd72ec8",
+      "name": "Animation/ChasersExplosion/Exp.ani"
+    },
+    {
+      "entry": "0x68a71b",
+      "pointer": "0xdc3cf0",
+      "name": "CHASER_LAUNCH"
+    },
+    {
+      "entry": "0x68ba96",
+      "pointer": "0xdc3d8c",
+      "name": "CHASERP_IN"
+    },
+    {
+      "entry": "0x68bdd0",
+      "pointer": "0xdc3e88",
+      "name": "Character/Mage/Effect/Animation/Chaser/StartAttack.ani"
+    },
+    {
+      "entry": "0x68be8d",
+      "pointer": "0xdc3e20",
+      "name": "Character/Mage/Effect/Animation/Chaser/Target.ani"
+    },
+    {
+      "entry": "0x72caaa",
+      "pointer": "0xdc3cf0",
+      "name": "CHASER_LAUNCH"
+    },
+    {
+      "entry": "0x734bfc",
+      "pointer": "0xddd0f8",
+      "name": "WZ_TEANA_CHASER"
+    },
+    {
+      "entry": "0x735f3d",
+      "pointer": "0xddd250",
+      "name": "Effect/Particle/HandHit1.ptl"
+    },
+    {
+      "entry": "0x735f9b",
+      "pointer": "0xddd214",
+      "name": "Effect/Particle/HandHit2.ptl"
+    },
+    {
+      "entry": "0x7370da",
+      "pointer": "0xddd510",
+      "name": "R_THUNDERC_HIT"
+    },
+    {
+      "entry": "0x7370fd",
+      "pointer": "0xddd4f8",
+      "name": "CHASERP_HIT"
+    },
+    {
+      "entry": "0x7372c6",
+      "pointer": "0xddd4b0",
+      "name": "Effect/Animation/Bellatrix/Hit.ani"
+    },
+    {
+      "entry": "0x738a46",
+      "pointer": "0xddd8a8",
+      "name": "TEANA_LIGHT_HIT"
+    },
+    {
+      "entry": "0x739d98",
+      "pointer": "0xddde50",
+      "name": "Effect/Animation/ChasersExplosion/SizeUp.ani"
+    },
+    {
+      "entry": "0x73ab50",
+      "pointer": "0xdde884",
+      "name": "CHASERP_LOOP"
+    },
+    {
+      "entry": "0x73c065",
+      "pointer": "0xdde6d0",
+      "name": "RAIDP_FULL"
+    },
+    {
+      "entry": "0x73c124",
+      "pointer": "0xdde670",
+      "name": "Effect/Animation/StrengthHandStrike/damage.ani"
+    },
+    {
+      "entry": "0x73c2dc",
+      "pointer": "0xdde660",
+      "name": "PRICK"
+    },
+    {
+      "entry": "0x73c349",
+      "pointer": "0xdde648",
+      "name": "MAGE_SWING"
+    },
+    {
+      "entry": "0x73c35e",
+      "pointer": "0xdde634",
+      "name": "WZ_SWING"
+    },
+    {
+      "entry": "0x73c396",
+      "pointer": "0xdde5fc",
+      "name": "Effect/Animation/Swing.ani"
+    },
+    {
+      "entry": "0x73c5bc",
+      "pointer": "0xdde5a0",
+      "name": "HEAVEN_HIT"
+    },
+    {
+      "entry": "0x73c5e4",
+      "pointer": "0xdde584",
+      "name": "WZ_HEAVEN_HIT"
+    },
+    {
+      "entry": "0x73c73b",
+      "pointer": "0xdde564",
+      "name": "R_CIRCLED_PUSH"
+    },
+    {
+      "entry": "0x73c8ab",
+      "pointer": "0xdde54c",
+      "name": "NANK_CRASH"
+    },
+    {
+      "entry": "0x73c8e8",
+      "pointer": "0xdde530",
+      "name": "CIRCLED_ROLL"
+    },
+    {
+      "entry": "0x73cb8f",
+      "pointer": "0xdde4d0",
+      "name": "R_THUNDERC_ATK"
+    },
+    {
+      "entry": "0x73cbc4",
+      "pointer": "0xdde478",
+      "name": "Effect/Animation/RandomPierceStrike/Hit.ani"
+    },
+    {
+      "entry": "0x73ccd6",
+      "pointer": "0xdd30d8",
+      "name": "CHASERP_SWING"
+    },
+    {
+      "entry": "0x73cd0b",
+      "pointer": "0xdde418",
+      "name": "Effect/Animation/RandomPierceStrike/Dust.ani"
+    },
+    {
+      "entry": "0x73cde9",
+      "pointer": "0xdd2ee4",
+      "name": "YELLOWD_ATK"
+    },
+    {
+      "entry": "0x73cdfe",
+      "pointer": "0xdde3fc",
+      "name": "WZ_YELLOWD_02"
+    },
+    {
+      "entry": "0x73d0f6",
+      "pointer": "0xdde3b4",
+      "name": "YELLOWD_BALLIN"
+    },
+    {
+      "entry": "0x73d45e",
+      "pointer": "0xdde318",
+      "name": "Effect/Animation/Bellatrix/ChangeUpFlash1.ani"
+    },
+    {
+      "entry": "0x73d45e",
+      "pointer": "0xdde318",
+      "name": "Effect/Animation/Bellatrix/ChangeUpFlash2.ani"
+    },
+    {
+      "entry": "0x73d5dd",
+      "pointer": "0xdde2c0",
+      "name": "Effect/Animation/Bellatrix/FloorRing.ani"
+    },
+    {
+      "entry": "0x744d29",
+      "pointer": "0xde37c8",
+      "name": "Effect/Animation/ThrustUnder.ani"
+    },
+    {
+      "entry": "0x744d77",
+      "pointer": "0xde3788",
+      "name": "Effect/Animation/ThrustOver.ani"
+    },
+    {
+      "entry": "0x744f00",
+      "pointer": "0xde3770",
+      "name": "R_WZ_PRICK"
+    },
+    {
+      "entry": "0x745132",
+      "pointer": "0xde3710",
+      "name": "Effect/Animation/DragonSpear/SpearAttack1.ani"
+    },
+    {
+      "entry": "0x745132",
+      "pointer": "0xde3710",
+      "name": "Effect/Animation/DragonSpear/SpearAttack2.ani"
+    },
+    {
+      "entry": "0x745132",
+      "pointer": "0xde3710",
+      "name": "Effect/Animation/DragonSpear/SpearAttack3.ani"
+    },
+    {
+      "entry": "0x7451af",
+      "pointer": "0xde36b0",
+      "name": "Effect/Animation/DragonSpear/SpearChaser1.ani"
+    },
+    {
+      "entry": "0x7451af",
+      "pointer": "0xde36b0",
+      "name": "Effect/Animation/DragonSpear/SpearChaser2.ani"
+    },
+    {
+      "entry": "0x7451af",
+      "pointer": "0xde36b0",
+      "name": "Effect/Animation/DragonSpear/SpearChaser3.ani"
+    },
+    {
+      "entry": "0x74522d",
+      "pointer": "0xde3648",
+      "name": "Effect/Animation/DragonSpear/SpearDisappear1.ani"
+    },
+    {
+      "entry": "0x74522d",
+      "pointer": "0xde3648",
+      "name": "Effect/Animation/DragonSpear/SpearDisappear2.ani"
+    },
+    {
+      "entry": "0x74533b",
+      "pointer": "0xde3628",
+      "name": "YELLOWD_CHARGE"
+    },
+    {
+      "entry": "0x74534e",
+      "pointer": "0xde360c",
+      "name": "WZ_YELLOWD_01"
+    },
+    {
+      "entry": "0x745498",
+      "pointer": "0xde35b8",
+      "name": "Effect/Animation/DragonSpear/Chaser1.ani"
+    },
+    {
+      "entry": "0x745498",
+      "pointer": "0xde35b8",
+      "name": "Effect/Animation/DragonSpear/Chaser2.ani"
+    },
+    {
+      "entry": "0x745823",
+      "pointer": "0xde3550",
+      "name": "YELLOWD_BALLOUT"
+    },
+    {
+      "entry": "0x7458c8",
+      "pointer": "0xde352c",
+      "name": "YELLOWD_DISAPPEAR"
+    },
+    {
+      "entry": "0x7459e8",
+      "pointer": "0xde34d8",
+      "name": "Effect/Animation/Bellatrix/ChangeCast.ani"
+    },
+    {
+      "entry": "0x745b25",
+      "pointer": "0xde34c4",
+      "name": "WZ_TEANA"
+    },
+    {
+      "entry": "0x745b3a",
+      "pointer": "0xde34a4",
+      "name": "TEANA_CHANGE_01"
+    },
+    {
+      "entry": "0x745bcf",
+      "pointer": "0xde3450",
+      "name": "Effect/Animation/Bellatrix/ChangeUp1.ani"
+    },
+    {
+      "entry": "0x745c13",
+      "pointer": "0xde33f8",
+      "name": "Effect/Animation/Bellatrix/ChangeUp2.ani"
+    },
+    {
+      "entry": "0x745c54",
+      "pointer": "0xde33b8",
+      "name": "Effect/Particle/Bellatrix.ptl"
+    },
+    {
+      "entry": "0x745c95",
+      "pointer": "0xde3370",
+      "name": "Effect/Particle/BellatrixSpiral.ptl"
+    },
+    {
+      "entry": "0x745cd6",
+      "pointer": "0xde3328",
+      "name": "Effect/Particle/BellatrixExp.ptl"
+    },
+    {
+      "entry": "0x745d17",
+      "pointer": "0xde32e0",
+      "name": "Effect/Particle/BellatrixGlass.ptl"
+    },
+    {
+      "entry": "0x745ef1",
+      "pointer": "0xde3298",
+      "name": "Animation/Bellatrix/ChangeNone.ani"
+    },
+    {
+      "entry": "0x745f35",
+      "pointer": "0xde3250",
+      "name": "Animation/Bellatrix/ChangeDodge.ani"
+    },
+    {
+      "entry": "0x745f89",
+      "pointer": "0xde3208",
+      "name": "Animation/Bellatrix/UpperNone.ani"
+    },
+    {
+      "entry": "0x745fcd",
+      "pointer": "0xde31c0",
+      "name": "Animation/Bellatrix/UpperDodge.ani"
+    },
+    {
+      "entry": "0x746021",
+      "pointer": "0xde3178",
+      "name": "Animation/Bellatrix/SwingNone.ani"
+    },
+    {
+      "entry": "0x746065",
+      "pointer": "0xde3130",
+      "name": "Animation/Bellatrix/SwingDodge.ani"
+    },
+    {
+      "entry": "0x7460b9",
+      "pointer": "0xde30e8",
+      "name": "Animation/Bellatrix/StayNone.ani"
+    },
+    {
+      "entry": "0x7460fd",
+      "pointer": "0xde30a0",
+      "name": "Animation/Bellatrix/StayDodge.ani"
+    },
+    {
+      "entry": "0x746151",
+      "pointer": "0xde3058",
+      "name": "Animation/Bellatrix/MoveNone.ani"
+    },
+    {
+      "entry": "0x746195",
+      "pointer": "0xde3010",
+      "name": "Animation/Bellatrix/MoveDodge.ani"
+    },
+    {
+      "entry": "0x7461e9",
+      "pointer": "0xde2fd0",
+      "name": "Animation/Bellatrix/SitNone.ani"
+    },
+    {
+      "entry": "0x74622d",
+      "pointer": "0xde2f88",
+      "name": "Animation/Bellatrix/SitDodge.ani"
+    },
+    {
+      "entry": "0x746281",
+      "pointer": "0xde2f40",
+      "name": "Animation/Bellatrix/JumpNone.ani"
+    },
+    {
+      "entry": "0x7462c5",
+      "pointer": "0xde2ef8",
+      "name": "Animation/Bellatrix/JumpDodge.ani"
+    },
+    {
+      "entry": "0x746319",
+      "pointer": "0xde2ea8",
+      "name": "Animation/Bellatrix/JumpAttackNone.ani"
+    },
+    {
+      "entry": "0x74635d",
+      "pointer": "0xde2e58",
+      "name": "Animation/Bellatrix/JumpAttackDodge.ani"
+    },
+    {
+      "entry": "0x7463b1",
+      "pointer": "0xde2e00",
+      "name": "Effect/Animation/Bellatrix/JumpAttack.ani"
+    },
+    {
+      "entry": "0x746431",
+      "pointer": "0xde2db0",
+      "name": "Animation/Bellatrix/Attack1None.ani"
+    },
+    {
+      "entry": "0x746431",
+      "pointer": "0xde2db0",
+      "name": "Animation/Bellatrix/Attack2None.ani"
+    },
+    {
+      "entry": "0x746431",
+      "pointer": "0xde2db0",
+      "name": "Animation/Bellatrix/Attack3None.ani"
+    },
+    {
+      "entry": "0x746495",
+      "pointer": "0xde2d60",
+      "name": "Animation/Bellatrix/Attack1Dodge.ani"
+    },
+    {
+      "entry": "0x746495",
+      "pointer": "0xde2d60",
+      "name": "Animation/Bellatrix/Attack2Dodge.ani"
+    },
+    {
+      "entry": "0x746495",
+      "pointer": "0xde2d60",
+      "name": "Animation/Bellatrix/Attack3Dodge.ani"
+    },
+    {
+      "entry": "0x746506",
+      "pointer": "0xde2d10",
+      "name": "Effect/Animation/Bellatrix/Attack1.ani"
+    },
+    {
+      "entry": "0x746506",
+      "pointer": "0xde2d10",
+      "name": "Effect/Animation/Bellatrix/Attack2.ani"
+    },
+    {
+      "entry": "0x746506",
+      "pointer": "0xde2d10",
+      "name": "Effect/Animation/Bellatrix/Attack3.ani"
+    },
+    {
+      "entry": "0x746582",
+      "pointer": "0xde2cc0",
+      "name": "Animation/Bellatrix/DashAttackNone.ani"
+    },
+    {
+      "entry": "0x7465cf",
+      "pointer": "0xde2c70",
+      "name": "Animation/Bellatrix/DashAttackDodge.ani"
+    },
+    {
+      "entry": "0x74662c",
+      "pointer": "0xde2c18",
+      "name": "Effect/Animation/Bellatrix/DashAttack.ani"
+    },
+    {
+      "entry": "0x746679",
+      "pointer": "0xde2bd0",
+      "name": "Animation/Bellatrix/GetItemNone.ani"
+    },
+    {
+      "entry": "0x7466c6",
+      "pointer": "0xde2b80",
+      "name": "Animation/Bellatrix/GetItemDodge.ani"
+    },
+    {
+      "entry": "0x746723",
+      "pointer": "0xde2b38",
+      "name": "Animation/Bellatrix/BuffNone.ani"
+    },
+    {
+      "entry": "0x746770",
+      "pointer": "0xde2af0",
+      "name": "Animation/Bellatrix/BuffDodge.ani"
+    },
+    {
+      "entry": "0x7467e5",
+      "pointer": "0xde2aa0",
+      "name": "Effect/Animation/Bellatrix/Floor1.ani"
+    },
+    {
+      "entry": "0x7467e5",
+      "pointer": "0xde2aa0",
+      "name": "Effect/Animation/Bellatrix/Floor2.ani"
+    },
+    {
+      "entry": "0x7467e5",
+      "pointer": "0xde2aa0",
+      "name": "Effect/Animation/Bellatrix/Floor3.ani"
+    },
+    {
+      "entry": "0x746bbd",
+      "pointer": "0xde2a50",
+      "name": "Character/Mage/Effect/Bellatrix/UI.img"
+    },
+    {
+      "entry": "0x746bda",
+      "pointer": "0xde2a08",
+      "name": "Character/Mage/Effect/SkillIcon.img"
+    },
+    {
+      "entry": "0x746caf",
+      "pointer": "0xde29e8",
+      "name": "WZ_TEANA_FIN"
+    },
+    {
+      "entry": "0x746cc4",
+      "pointer": "0xde29c8",
+      "name": "TEANA_CHANGE_02"
+    },
+    {
+      "entry": "0x746ef1",
+      "pointer": "0xde2950",
+      "name": "Effect/Animation/Bellatrix/ReturnFlash.ani"
+    },
+    {
+      "entry": "0x746f92",
+      "pointer": "0xde292c",
+      "name": "TEANA_CHANGE_MAGE"
+    },
+    {
+      "entry": "0x74713b",
+      "pointer": "0xde28e0",
+      "name": "Effect/Animation/Bellatrix/Upper.ani"
+    },
+    {
+      "entry": "0x7471a1",
+      "pointer": "0xde28b8",
+      "name": "WZ_TEANA_FLY_ATK"
+    },
+    {
+      "entry": "0x7471b6",
+      "pointer": "0xde289c",
+      "name": "TEANA_FLYATK"
+    },
+    {
+      "entry": "0x7472d9",
+      "pointer": "0xde2850",
+      "name": "Effect/Animation/Bellatrix/Swing1.ani"
+    },
+    {
+      "entry": "0x747327",
+      "pointer": "0xde2800",
+      "name": "Effect/Animation/Bellatrix/Swing2.ani"
+    },
+    {
+      "entry": "0x7473a9",
+      "pointer": "0xde27d8",
+      "name": "WZ_TEANA_WIDE_ATK"
+    },
+    {
+      "entry": "0x7473be",
+      "pointer": "0xde27bc",
+      "name": "DRAWING_SWORD"
+    },
+    {
+      "entry": "0x7475df",
+      "pointer": "0xde2798",
+      "name": "WZ_PRE_HEAVENHIT"
+    },
+    {
+      "entry": "0x7475f4",
+      "pointer": "0xde2778",
+      "name": "HEAVEN_HIT_MOVE"
+    },
+    {
+      "entry": "0x747656",
+      "pointer": "0xde2738",
+      "name": "Effect/Animation/UpperSwing.ani"
+    },
+    {
+      "entry": "0x747907",
+      "pointer": "0xde2718",
+      "name": "WZ_SWING_READY"
+    },
+    {
+      "entry": "0x747dcd",
+      "pointer": "0xde2628",
+      "name": "Effect/Animation/StrengthHandStrike/start_back.ani"
+    },
+    {
+      "entry": "0x747e11",
+      "pointer": "0xde25c0",
+      "name": "Effect/Animation/StrengthHandStrike/start_front.ani"
+    },
+    {
+      "entry": "0x747e55",
+      "pointer": "0xde2558",
+      "name": "Effect/Animation/StrengthHandStrike/loop_back.ani"
+    },
+    {
+      "entry": "0x747e99",
+      "pointer": "0xde24f0",
+      "name": "Effect/Animation/StrengthHandStrike/loop_front.ani"
+    },
+    {
+      "entry": "0x747edd",
+      "pointer": "0xde2480",
+      "name": "Effect/Animation/StrengthHandStrike/attack_short.ani"
+    },
+    {
+      "entry": "0x747f21",
+      "pointer": "0xde2410",
+      "name": "Effect/Animation/StrengthHandStrike/fullcharge_back.ani"
+    },
+    {
+      "entry": "0x747f65",
+      "pointer": "0xde2398",
+      "name": "Effect/Animation/StrengthHandStrike/fullcharge_front.ani"
+    },
+    {
+      "entry": "0x747f9f",
+      "pointer": "0xde2370",
+      "name": "RAIDP_CHARGE_LOOP"
+    },
+    {
+      "entry": "0x74808f",
+      "pointer": "0xde2354",
+      "name": "RAIDP_CHARGE"
+    },
+    {
+      "entry": "0x7480a4",
+      "pointer": "0xde233c",
+      "name": "WZ_RAIDP_01"
+    },
+    {
+      "entry": "0x7480d3",
+      "pointer": "0xde2324",
+      "name": "WZ_RAIDP_02"
+    },
+    {
+      "entry": "0x7480e8",
+      "pointer": "0xde2310",
+      "name": "RAIDP_ATK"
+    },
+    {
+      "entry": "0x748113",
+      "pointer": "0xde22a0",
+      "name": "Effect/Animation/StrengthHandStrike/start_body_fade.ani"
+    },
+    {
+      "entry": "0x748354",
+      "pointer": "0xde2238",
+      "name": "Effect/Animation/StrengthHandStrike/attack_long.ani"
+    },
+    {
+      "entry": "0x748467",
+      "pointer": "0xde21c8",
+      "name": "Effect/Animation/StrengthHandStrike/end_body_fade.ani"
+    },
+    {
+      "entry": "0x748576",
+      "pointer": "0xde2188",
+      "name": "Effect/Animation/HandStrike.ani"
+    },
+    {
+      "entry": "0x748756",
+      "pointer": "0xde2140",
+      "name": "Effect/Animation/PokeThrow/Try.ani"
+    },
+    {
+      "entry": "0x74890a",
+      "pointer": "0xde2120",
+      "name": "WZ_CIRCLED_01"
+    },
+    {
+      "entry": "0x748aeb",
+      "pointer": "0xde20d8",
+      "name": "Effect/Animation/PokeThrow/Hit.ani"
+    },
+    {
+      "entry": "0x748be0",
+      "pointer": "0xde2088",
+      "name": "Effect/Animation/PokeThrow/Smash.ani"
+    },
+    {
+      "entry": "0x748cf4",
+      "pointer": "0xde206c",
+      "name": "WZ_CIRCLED_02"
+    },
+    {
+      "entry": "0x748dcc",
+      "pointer": "0xde2050",
+      "name": "WZ_THUNDER_01"
+    },
+    {
+      "entry": "0x748fde",
+      "pointer": "0xde2034",
+      "name": "WZ_THUNDER_02"
+    },
+    {
+      "entry": "0x7491e1",
+      "pointer": "0xde1fd8",
+      "name": "Effect/Animation/RandomPierceStrike/Swing.ani"
+    },
+    {
+      "entry": "0x7492ff",
+      "pointer": "0xde1f78",
+      "name": "Effect/Animation/ChasersExplosion/Charge.ani"
+    },
+    {
+      "entry": "0x74934d",
+      "pointer": "0xde1f20",
+      "name": "Effect/Animation/ChasersExplosion/Smash.ani"
+    },
+    {
+      "entry": "0x74940c",
+      "pointer": "0xde1f04",
+      "name": "WZ_CHASERP_01"
+    },
+    {
+      "entry": "0x749516",
+      "pointer": "0xdd1404",
+      "name": "CHASERP_PRESS"
+    },
+    {
+      "entry": "0x749581",
+      "pointer": "0xdd30d8",
+      "name": "CHASERP_SWING"
+    },
+    {
+      "entry": "0x749596",
+      "pointer": "0xde1ee8",
+      "name": "WZ_CHASERP_02"
+    },
+    {
+      "entry": "0x74d281",
+      "pointer": "0xde0870",
+      "name": "DASH_LOOP"
+    },
+    {
+      "entry": "0x74d332",
+      "pointer": "0xde0850",
+      "name": "R_WZ_TEANA_ATK"
+    },
+    {
+      "entry": "0x74d341",
+      "pointer": "0xde0828",
+      "name": "R_WZ_TEANA_ATK_FIN"
+    },
+    {
+      "entry": "0x74d35b",
+      "pointer": "0xde080c",
+      "name": "TEANA_ATK_01"
+    },
+    {
+      "entry": "0x74d379",
+      "pointer": "0xde07f4",
+      "name": "MOON_ATK_01"
+    },
+    {
+      "entry": "0x74d39a",
+      "pointer": "0xde07dc",
+      "name": "MOON_ATK_02"
+    },
+    {
+      "entry": "0x74d3bb",
+      "pointer": "0xde07c8",
+      "name": "R_WZ_ATK"
+    },
+    {
+      "entry": "0x74d3ca",
+      "pointer": "0xde07ac",
+      "name": "R_WZ_LAST_ATK"
+    },
+    {
+      "entry": "0x74dc7a",
+      "pointer": "0xde078c",
+      "name": "UPPER_SLASH_01"
+    },
+    {
+      "entry": "0x752019",
+      "pointer": "0xddf388",
+      "name": "WZ_TEANA_ANCIENT_LIBRARY"
+    },
+    {
+      "entry": "0x753532",
+      "pointer": "0xddea9c",
+      "name": "WZ_TEANA_ANCIENT_MEMORY"
+    },
+    {
+      "entry": "0x75356c",
+      "pointer": "0xddea4c",
+      "name": "WZ_TEANA_UNYIELD_WILL"
+    },
+    {
+      "entry": "0x753592",
+      "pointer": "0xddea4c",
+      "name": "WZ_TEANA_UNYIELD_WILL"
+    },
+    {
+      "entry": "0x7535fe",
+      "pointer": "0xdde9cc",
+      "name": "WZ_TEANA_ELEMENTAL_BURN"
+    },
+    {
+      "entry": "0x753629",
+      "pointer": "0xdde988",
+      "name": "WZ_TEANA_SHIELD"
+    },
+    {
+      "entry": "0x753654",
+      "pointer": "0xdde950",
+      "name": "WZ_TEANA_SHOWTIME"
+    },
+    {
+      "entry": "0x75367f",
+      "pointer": "0xdde90c",
+      "name": "WZ_TEANA_AUTO_CHASER"
+    },
+    {
+      "entry": "0x75368a",
+      "pointer": "0xdde8e8",
+      "name": "WZ_AUTO_CHASER_01"
+    },
+    {
+      "entry": "0x7aa504",
+      "pointer": "0xdf3848",
+      "name": "R_WZ_TEANA_JUMPATK"
+    },
+    {
+      "entry": "0x7aa6a4",
+      "pointer": "0xdf3870",
+      "name": "R_WZ_TEANA_DASHATK"
+    },
+    {
+      "entry": "0x68ae2d",
+      "table": "0xfe66f4",
+      "index": 0,
+      "pointer": "0xdc3c38",
+      "name": "FIRE_CHASER"
+    },
+    {
+      "entry": "0x68ae2d",
+      "table": "0xfe66f4",
+      "index": 1,
+      "pointer": "0xdc3c1c",
+      "name": "WATER_CHASER"
+    },
+    {
+      "entry": "0x68ae2d",
+      "table": "0xfe66f4",
+      "index": 2,
+      "pointer": "0xdc3c04",
+      "name": "DARK_CHASER"
+    },
+    {
+      "entry": "0x68ae2d",
+      "table": "0xfe66f4",
+      "index": 3,
+      "pointer": "0xdc3be8",
+      "name": "LIGHT_CHASER"
+    },
+    {
+      "entry": "0x68ae2d",
+      "table": "0xfe66f4",
+      "index": 4,
+      "pointer": "0xdc3bc4",
+      "name": "COLORLESS_CHASER"
+    },
+    {
+      "entry": "0x68b383",
+      "table": "0xfe6708",
+      "index": 0,
+      "pointer": "0xdc3bb0",
+      "name": "FIRE_BOMB"
+    },
+    {
+      "entry": "0x68b383",
+      "table": "0xfe6708",
+      "index": 1,
+      "pointer": "0xdc3b98",
+      "name": "WATER_BOMB"
+    },
+    {
+      "entry": "0x68b383",
+      "table": "0xfe6708",
+      "index": 2,
+      "pointer": "0xdc3b84",
+      "name": "DARK_BOMB"
+    },
+    {
+      "entry": "0x68b383",
+      "table": "0xfe6708",
+      "index": 3,
+      "pointer": "0xdc3b6c",
+      "name": "LIGHT_BOMB"
+    },
+    {
+      "entry": "0x68b383",
+      "table": "0xfe6708",
+      "index": 4,
+      "pointer": "0xdc3b4c",
+      "name": "COLORLESS_BOMB"
+    },
+    {
+      "entry": "0x68bfe4",
+      "table": "0xfe671c",
+      "index": 0,
+      "pointer": "0xdc3b34",
+      "name": "LAUNCH_FIRE"
+    },
+    {
+      "entry": "0x68bfe4",
+      "table": "0xfe671c",
+      "index": 1,
+      "pointer": "0xdc3b18",
+      "name": "LAUNCH_WATER"
+    },
+    {
+      "entry": "0x68bfe4",
+      "table": "0xfe671c",
+      "index": 2,
+      "pointer": "0xdc3b00",
+      "name": "LAUNCH_DARK"
+    },
+    {
+      "entry": "0x68bfe4",
+      "table": "0xfe671c",
+      "index": 3,
+      "pointer": "0xdc3ae4",
+      "name": "LAUNCH_LIGHT"
+    },
+    {
+      "entry": "0x68bfe4",
+      "table": "0xfe671c",
+      "index": 4,
+      "pointer": "0xdc3ac4",
+      "name": "LAUNCH_COLORESS"
+    },
+    {
+      "entry": "0x734c13",
+      "table": "0xfe81e4",
+      "index": 0,
+      "pointer": "0xddc234",
+      "name": "WZ_LAUNCH_FIRE"
+    },
+    {
+      "entry": "0x734c13",
+      "table": "0xfe81e4",
+      "index": 1,
+      "pointer": "0xddc214",
+      "name": "WZ_LAUNCH_WATER"
+    },
+    {
+      "entry": "0x734c13",
+      "table": "0xfe81e4",
+      "index": 2,
+      "pointer": "0xddc1f4",
+      "name": "WZ_LAUNCH_DARK"
+    },
+    {
+      "entry": "0x734c13",
+      "table": "0xfe81e4",
+      "index": 3,
+      "pointer": "0xddc1d4",
+      "name": "WZ_LAUNCH_LIGHT"
+    },
+    {
+      "entry": "0x734c13",
+      "table": "0xfe81e4",
+      "index": 4,
+      "pointer": "0xddc1ac",
+      "name": "WZ_LAUNCH_COLORESS"
+    },
+    {
+      "entry": "0x68b42a",
+      "table": "0xfe66e0",
+      "count_table": "0xdc3aa0",
+      "name": "Character/Mage/Effect/Particle/ChaserFire1.ptl"
+    },
+    {
+      "entry": "0x68b42a",
+      "table": "0xfe66e0",
+      "count_table": "0xdc3aa0",
+      "name": "Character/Mage/Effect/Particle/ChaserFire2.ptl"
+    },
+    {
+      "entry": "0x68b42a",
+      "table": "0xfe66e0",
+      "count_table": "0xdc3aa0",
+      "name": "Character/Mage/Effect/Particle/ChaserFire3.ptl"
+    },
+    {
+      "entry": "0x68b42a",
+      "table": "0xfe66e0",
+      "count_table": "0xdc3aa0",
+      "name": "Character/Mage/Effect/Particle/ChaserFire4.ptl"
+    },
+    {
+      "entry": "0x68b42a",
+      "table": "0xfe66e0",
+      "count_table": "0xdc3aa0",
+      "name": "Character/Mage/Effect/Particle/ChaserFire5.ptl"
+    },
+    {
+      "entry": "0x68b42a",
+      "table": "0xfe66e0",
+      "count_table": "0xdc3aa0",
+      "name": "Character/Mage/Effect/Particle/ChaserWater1.ptl"
+    },
+    {
+      "entry": "0x68b42a",
+      "table": "0xfe66e0",
+      "count_table": "0xdc3aa0",
+      "name": "Character/Mage/Effect/Particle/ChaserWater2.ptl"
+    },
+    {
+      "entry": "0x68b42a",
+      "table": "0xfe66e0",
+      "count_table": "0xdc3aa0",
+      "name": "Character/Mage/Effect/Particle/ChaserWater3.ptl"
+    },
+    {
+      "entry": "0x68b42a",
+      "table": "0xfe66e0",
+      "count_table": "0xdc3aa0",
+      "name": "Character/Mage/Effect/Particle/ChaserWater4.ptl"
+    },
+    {
+      "entry": "0x68b42a",
+      "table": "0xfe66e0",
+      "count_table": "0xdc3aa0",
+      "name": "Character/Mage/Effect/Particle/ChaserDark1.ptl"
+    },
+    {
+      "entry": "0x68b42a",
+      "table": "0xfe66e0",
+      "count_table": "0xdc3aa0",
+      "name": "Character/Mage/Effect/Particle/ChaserDark2.ptl"
+    },
+    {
+      "entry": "0x68b42a",
+      "table": "0xfe66e0",
+      "count_table": "0xdc3aa0",
+      "name": "Character/Mage/Effect/Particle/ChaserDark3.ptl"
+    },
+    {
+      "entry": "0x68b42a",
+      "table": "0xfe66e0",
+      "count_table": "0xdc3aa0",
+      "name": "Character/Mage/Effect/Particle/ChaserLight1.ptl"
+    },
+    {
+      "entry": "0x68b42a",
+      "table": "0xfe66e0",
+      "count_table": "0xdc3aa0",
+      "name": "Character/Mage/Effect/Particle/ChaserLight2.ptl"
+    },
+    {
+      "entry": "0x68b42a",
+      "table": "0xfe66e0",
+      "count_table": "0xdc3aa0",
+      "name": "Character/Mage/Effect/Particle/ChaserDefault1.ptl"
+    },
+    {
+      "entry": "0x68b42a",
+      "table": "0xfe66e0",
+      "count_table": "0xdc3aa0",
+      "name": "Character/Mage/Effect/Particle/ChaserDefault2.ptl"
+    },
+    {
+      "entry": "0x68b42a",
+      "table": "0xfe66e0",
+      "count_table": "0xdc3aa0",
+      "name": "Character/Mage/Effect/Particle/ChaserDefault3.ptl"
+    },
+    {
+      "entry": "0x68b42a",
+      "table": "0xfe66e0",
+      "count_table": "0xdc3aa0",
+      "name": "Character/Mage/Effect/Particle/ChaserDefault4.ptl"
+    }
+  ],
+  "direct_calls_4ba080": [
+    {
+      "start": "0x72baf0",
+      "end": "0x754000",
+      "calls": [
+        "0x749a43",
+        "0x749fc0",
+        "0x74b334",
+        "0x74bbc4",
+        "0x74cb29",
+        "0x74dfab",
+        "0x74f7d4",
+        "0x74ffe5",
+        "0x752712",
+        "0x7531cb"
+      ]
+    },
+    {
+      "start": "0x68a000",
+      "end": "0x68cbe0",
+      "calls": [
+        "0x68a1fe"
+      ]
+    },
+    {
+      "start": "0x5b5bf0",
+      "end": "0x5b6010",
+      "calls": []
+    },
+    {
+      "start": "0x5b9280",
+      "end": "0x5b9890",
+      "calls": []
+    },
+    {
+      "start": "0x5fba40",
+      "end": "0x5fbe50",
+      "calls": []
+    }
+  ],
+  "script_references": [
+    [
+      "character/mage/effect/particle/bellatrix.ptl",
+      "character/mage/effect/animation/bellatrix/particle1.ani"
+    ],
+    [
+      "character/mage/effect/particle/bellatrixexp.ptl",
+      "character/mage/effect/animation/bellatrix/particle1.ani"
+    ],
+    [
+      "character/mage/effect/particle/bellatrixexp.ptl",
+      "character/mage/effect/animation/bellatrix/particle2.ani"
+    ],
+    [
+      "character/mage/effect/particle/bellatrixglass.ptl",
+      "character/mage/effect/animation/bellatrix/glass1.ani"
+    ],
+    [
+      "character/mage/effect/particle/bellatrixglass.ptl",
+      "character/mage/effect/animation/bellatrix/glass2.ani"
+    ],
+    [
+      "character/mage/effect/particle/bellatrixglass.ptl",
+      "character/mage/effect/animation/bellatrix/glass3.ani"
+    ],
+    [
+      "character/mage/effect/particle/bellatrixglass.ptl",
+      "character/mage/effect/animation/bellatrix/glass4.ani"
+    ],
+    [
+      "character/mage/effect/particle/bellatrixspiral.ptl",
+      "character/mage/effect/animation/bellatrix/particle1.ani"
+    ],
+    [
+      "character/mage/effect/particle/chaserauradark.ptl",
+      "character/mage/effect/animation/chaserauradark.ani"
+    ],
+    [
+      "character/mage/effect/particle/chaserauradefault.ptl",
+      "character/mage/effect/animation/chaserauradefault.ani"
+    ],
+    [
+      "character/mage/effect/particle/chaseraurafire.ptl",
+      "character/mage/effect/animation/chaseraurafire.ani"
+    ],
+    [
+      "character/mage/effect/particle/chaserauralight.ptl",
+      "character/mage/effect/animation/chaserauralight.ani"
+    ],
+    [
+      "character/mage/effect/particle/chaseraurawater.ptl",
+      "character/mage/effect/animation/chaseraurawater.ani"
+    ],
+    [
+      "character/mage/effect/particle/chaserdark1.ptl",
+      "character/mage/effect/animation/chaser/darkhit1.ani"
+    ],
+    [
+      "character/mage/effect/particle/chaserdark2.ptl",
+      "character/mage/effect/animation/chaser/darkhit2.ani"
+    ],
+    [
+      "character/mage/effect/particle/chaserdark3.ptl",
+      "character/mage/effect/animation/chaser/darkhit3.ani"
+    ],
+    [
+      "character/mage/effect/particle/chaserdefault1.ptl",
+      "character/mage/effect/animation/chaser/defaulthit1.ani"
+    ],
+    [
+      "character/mage/effect/particle/chaserdefault2.ptl",
+      "character/mage/effect/animation/chaser/defaulthit2.ani"
+    ],
+    [
+      "character/mage/effect/particle/chaserdefault3.ptl",
+      "character/mage/effect/animation/chaser/defaulthit3-1.ani"
+    ],
+    [
+      "character/mage/effect/particle/chaserdefault3.ptl",
+      "character/mage/effect/animation/chaser/defaulthit3-2.ani"
+    ],
+    [
+      "character/mage/effect/particle/chaserdefault4.ptl",
+      "character/mage/effect/animation/chaser/defaulthit4.ani"
+    ],
+    [
+      "character/mage/effect/particle/chaserfire1.ptl",
+      "character/mage/effect/animation/chaser/firehit1.ani"
+    ],
+    [
+      "character/mage/effect/particle/chaserfire2.ptl",
+      "character/mage/effect/animation/chaser/firehit2.ani"
+    ],
+    [
+      "character/mage/effect/particle/chaserfire3.ptl",
+      "character/mage/effect/animation/chaser/firehit3.ani"
+    ],
+    [
+      "character/mage/effect/particle/chaserfire4.ptl",
+      "character/mage/effect/animation/chaser/firehit4.ani"
+    ],
+    [
+      "character/mage/effect/particle/chaserfire5.ptl",
+      "character/mage/effect/animation/chaser/firehit5.ani"
+    ],
+    [
+      "character/mage/effect/particle/chaserlight1.ptl",
+      "character/mage/effect/animation/chaser/lighthit1.ani"
+    ],
+    [
+      "character/mage/effect/particle/chaserlight2.ptl",
+      "character/mage/effect/animation/chaser/lighthit2.ani"
+    ],
+    [
+      "character/mage/effect/particle/chaserwater1.ptl",
+      "character/mage/effect/animation/chaser/waterhit1.ani"
+    ],
+    [
+      "character/mage/effect/particle/chaserwater2.ptl",
+      "character/mage/effect/animation/chaser/waterhit2.ani"
+    ],
+    [
+      "character/mage/effect/particle/chaserwater3.ptl",
+      "character/mage/effect/animation/chaser/waterhit3.ani"
+    ],
+    [
+      "character/mage/effect/particle/chaserwater4.ptl",
+      "character/mage/effect/animation/chaser/waterhit4-1.ani"
+    ],
+    [
+      "character/mage/effect/particle/chaserwater4.ptl",
+      "character/mage/effect/animation/chaser/waterhit4-2.ani"
+    ],
+    [
+      "character/mage/effect/particle/handhit1.ptl",
+      "character/mage/effect/animation/handhit1.ani"
+    ],
+    [
+      "character/mage/effect/particle/handhit2.ptl",
+      "character/mage/effect/animation/handhit2.ani"
+    ],
+    [
+      "passiveobject/character/mage/bellatrixswingexplosion.obj",
+      "passiveobject/character/mage/animation/bellatrix/swingexplosion.ani"
+    ],
+    [
+      "passiveobject/character/mage/bellatrixswingexplosion.obj",
+      "passiveobject/character/mage/attackinfo/bellatrixswingexplosion.atk"
+    ],
+    [
+      "passiveobject/character/mage/bellatrixswingexplosion.obj",
+      "passiveobject/common/particle/noneexplosionparticle1.ptl"
+    ],
+    [
+      "passiveobject/character/mage/bellatrixswingexplosion.obj",
+      "passiveobject/common/particle/noneexplosionparticle2.ptl"
+    ],
+    [
+      "passiveobject/character/mage/bellatrixswingexplosion.obj",
+      "passiveobject/common/particle/noneexplosionparticle3.ptl"
+    ],
+    [
+      "passiveobject/character/mage/bellatrixswingexplosion.obj",
+      "passiveobject/common/particle/noneexplosionparticle4.ptl"
+    ],
+    [
+      "passiveobject/character/mage/chaserbellatrix.obj",
+      "passiveobject/character/mage/animation/chaserbellatrixappear1.ani"
+    ],
+    [
+      "passiveobject/character/mage/chaserbellatrix.obj",
+      "passiveobject/character/mage/animation/chaserbellatrixappear2.ani"
+    ],
+    [
+      "passiveobject/character/mage/chaserbellatrix.obj",
+      "passiveobject/character/mage/animation/chaserbellatrixattack1.ani"
+    ],
+    [
+      "passiveobject/character/mage/chaserbellatrix.obj",
+      "passiveobject/character/mage/animation/chaserbellatrixattack2.ani"
+    ],
+    [
+      "passiveobject/character/mage/chaserbellatrix.obj",
+      "passiveobject/character/mage/animation/chaserbellatrixdisappear1.ani"
+    ],
+    [
+      "passiveobject/character/mage/chaserbellatrix.obj",
+      "passiveobject/character/mage/animation/chaserbellatrixdisappear2.ani"
+    ],
+    [
+      "passiveobject/character/mage/chaserbellatrix.obj",
+      "passiveobject/character/mage/animation/chaserbellatrixstay1.ani"
+    ],
+    [
+      "passiveobject/character/mage/chaserbellatrix.obj",
+      "passiveobject/character/mage/animation/chaserbellatrixstay2.ani"
+    ],
+    [
+      "passiveobject/character/mage/chaserbellatrix.obj",
+      "passiveobject/character/mage/animation/chaserbomb.ani"
+    ],
+    [
+      "passiveobject/character/mage/chaserbellatrix.obj",
+      "passiveobject/character/mage/attackinfo/chaserdefault.atk"
+    ],
+    [
+      "passiveobject/character/mage/chaserdark.obj",
+      "passiveobject/character/mage/animation/chaserbomb.ani"
+    ],
+    [
+      "passiveobject/character/mage/chaserdark.obj",
+      "passiveobject/character/mage/animation/chaserdarkappear1.ani"
+    ],
+    [
+      "passiveobject/character/mage/chaserdark.obj",
+      "passiveobject/character/mage/animation/chaserdarkappear2.ani"
+    ],
+    [
+      "passiveobject/character/mage/chaserdark.obj",
+      "passiveobject/character/mage/animation/chaserdarkattack1.ani"
+    ],
+    [
+      "passiveobject/character/mage/chaserdark.obj",
+      "passiveobject/character/mage/animation/chaserdarkattack2.ani"
+    ],
+    [
+      "passiveobject/character/mage/chaserdark.obj",
+      "passiveobject/character/mage/animation/chaserdarkdisappear1.ani"
+    ],
+    [
+      "passiveobject/character/mage/chaserdark.obj",
+      "passiveobject/character/mage/animation/chaserdarkdisappear2.ani"
+    ],
+    [
+      "passiveobject/character/mage/chaserdark.obj",
+      "passiveobject/character/mage/animation/chaserdarkstay1.ani"
+    ],
+    [
+      "passiveobject/character/mage/chaserdark.obj",
+      "passiveobject/character/mage/animation/chaserdarkstay2.ani"
+    ],
+    [
+      "passiveobject/character/mage/chaserdark.obj",
+      "passiveobject/character/mage/attackinfo/chaserdark.atk"
+    ],
+    [
+      "passiveobject/character/mage/chaserdefault.obj",
+      "passiveobject/character/mage/animation/chaserbomb.ani"
+    ],
+    [
+      "passiveobject/character/mage/chaserdefault.obj",
+      "passiveobject/character/mage/animation/chaserdefaultappear.ani"
+    ],
+    [
+      "passiveobject/character/mage/chaserdefault.obj",
+      "passiveobject/character/mage/animation/chaserdefaultattack.ani"
+    ],
+    [
+      "passiveobject/character/mage/chaserdefault.obj",
+      "passiveobject/character/mage/animation/chaserdefaultdisappear.ani"
+    ],
+    [
+      "passiveobject/character/mage/chaserdefault.obj",
+      "passiveobject/character/mage/animation/chaserdefaultstay.ani"
+    ],
+    [
+      "passiveobject/character/mage/chaserdefault.obj",
+      "passiveobject/character/mage/attackinfo/chaserdefault.atk"
+    ],
+    [
+      "passiveobject/character/mage/chaserfire.obj",
+      "passiveobject/character/mage/animation/chaserbomb.ani"
+    ],
+    [
+      "passiveobject/character/mage/chaserfire.obj",
+      "passiveobject/character/mage/animation/chaserfireappear.ani"
+    ],
+    [
+      "passiveobject/character/mage/chaserfire.obj",
+      "passiveobject/character/mage/animation/chaserfireattack.ani"
+    ],
+    [
+      "passiveobject/character/mage/chaserfire.obj",
+      "passiveobject/character/mage/animation/chaserfiredisappear.ani"
+    ],
+    [
+      "passiveobject/character/mage/chaserfire.obj",
+      "passiveobject/character/mage/animation/chaserfirestay.ani"
+    ],
+    [
+      "passiveobject/character/mage/chaserfire.obj",
+      "passiveobject/character/mage/attackinfo/chaserfire.atk"
+    ],
+    [
+      "passiveobject/character/mage/chaserlight.obj",
+      "passiveobject/character/mage/animation/chaserbomb.ani"
+    ],
+    [
+      "passiveobject/character/mage/chaserlight.obj",
+      "passiveobject/character/mage/animation/chaserlightappear.ani"
+    ],
+    [
+      "passiveobject/character/mage/chaserlight.obj",
+      "passiveobject/character/mage/animation/chaserlightattack.ani"
+    ],
+    [
+      "passiveobject/character/mage/chaserlight.obj",
+      "passiveobject/character/mage/animation/chaserlightdisappear.ani"
+    ],
+    [
+      "passiveobject/character/mage/chaserlight.obj",
+      "passiveobject/character/mage/animation/chaserlightstay.ani"
+    ],
+    [
+      "passiveobject/character/mage/chaserlight.obj",
+      "passiveobject/character/mage/attackinfo/chaserlight.atk"
+    ],
+    [
+      "passiveobject/character/mage/chasersexplosion.obj",
+      "passiveobject/character/mage/animation/chasersexplosion/floor.ani"
+    ],
+    [
+      "passiveobject/character/mage/chasersexplosion.obj",
+      "passiveobject/character/mage/attackinfo/chasersexplosion.atk"
+    ],
+    [
+      "passiveobject/character/mage/chaserwater.obj",
+      "passiveobject/character/mage/animation/chaserbomb.ani"
+    ],
+    [
+      "passiveobject/character/mage/chaserwater.obj",
+      "passiveobject/character/mage/animation/chaserwaterappear.ani"
+    ],
+    [
+      "passiveobject/character/mage/chaserwater.obj",
+      "passiveobject/character/mage/animation/chaserwaterattack.ani"
+    ],
+    [
+      "passiveobject/character/mage/chaserwater.obj",
+      "passiveobject/character/mage/animation/chaserwaterdisappear.ani"
+    ],
+    [
+      "passiveobject/character/mage/chaserwater.obj",
+      "passiveobject/character/mage/animation/chaserwaterstay.ani"
+    ],
+    [
+      "passiveobject/character/mage/chaserwater.obj",
+      "passiveobject/character/mage/attackinfo/chaserwater.atk"
+    ],
+    [
+      "passiveobject/character/mage/dragonspearexplosion.obj",
+      "passiveobject/character/mage/animation/dragonspearexplosion.ani"
+    ],
+    [
+      "passiveobject/character/mage/dragonspearexplosion.obj",
+      "passiveobject/character/mage/attackinfo/dragonspearexplosion.atk"
+    ],
+    [
+      "passiveobject/character/mage/dragonspearfinal.obj",
+      "passiveobject/character/mage/animation/dragonspearfinal.ani"
+    ],
+    [
+      "passiveobject/character/mage/dragonspearfinal.obj",
+      "passiveobject/character/mage/animation/dragonspearfinalnone.ani"
+    ],
+    [
+      "passiveobject/character/mage/dragonspearfinal.obj",
+      "passiveobject/character/mage/animation/dragonspearfinalxor.ani"
+    ],
+    [
+      "passiveobject/character/mage/dragonspearfinal.obj",
+      "passiveobject/character/mage/attackinfo/dragonspearfinal.atk"
+    ],
+    [
+      "passiveobject/character/mage/handstrike.obj",
+      "passiveobject/character/mage/animation/handstrikehit.ani"
+    ],
+    [
+      "passiveobject/character/mage/handstrike.obj",
+      "passiveobject/character/mage/attackinfo/handstrikehit.atk"
+    ],
+    [
+      "passiveobject/character/mage/handstrike.obj",
+      "passiveobject/character/mage/attackinfo/handstrikehitfloor.atk"
+    ],
+    [
+      "passiveobject/character/mage/handstrike.obj",
+      "passiveobject/character/mage/attackinfo/handstrikehitwall.atk"
+    ],
+    [
+      "passiveobject/character/mage/pokethrowsub.obj",
+      "passiveobject/character/mage/animation/pokethrowsub1.ani"
+    ],
+    [
+      "passiveobject/character/mage/pokethrowsub.obj",
+      "passiveobject/character/mage/animation/pokethrowsub2.ani"
+    ],
+    [
+      "passiveobject/character/mage/pokethrowsub.obj",
+      "passiveobject/character/mage/attackinfo/pokethrowsub.atk"
+    ],
+    [
+      "passiveobject/common/particle/noneexplosionparticle1.ptl",
+      "passiveobject/common/animation/noneexplosionparticle1.ani"
+    ],
+    [
+      "passiveobject/common/particle/noneexplosionparticle2.ptl",
+      "passiveobject/common/animation/noneexplosionparticle2.ani"
+    ],
+    [
+      "passiveobject/common/particle/noneexplosionparticle3.ptl",
+      "passiveobject/common/animation/noneexplosionparticle3.ani"
+    ],
+    [
+      "passiveobject/common/particle/noneexplosionparticle4.ptl",
+      "passiveobject/common/animation/noneexplosionparticle4.ani"
+    ]
+  ],
+  "images": [
+    "sprite/character/mage/effect/bellatrix/1-dodge.img",
+    "sprite/character/mage/effect/bellatrix/2-dodge.img",
+    "sprite/character/mage/effect/bellatrix/2-normal.img",
+    "sprite/character/mage/effect/bellatrix/effect.img",
+    "sprite/character/mage/effect/bellatrix/spark.img",
+    "sprite/character/mage/effect/bellatrix/supergirl.img",
+    "sprite/character/mage/effect/bellatrix/supergirl_change_cast_ldodge.img",
+    "sprite/character/mage/effect/bellatrix/supergirl_change_glows.img",
+    "sprite/character/mage/effect/bellatrix/supergirl_change_turn_ldodge.img",
+    "sprite/character/mage/effect/bellatrix/supergirl_change_turn_none.img",
+    "sprite/character/mage/effect/bellatrix/supergirl_change_up_ldodge.img",
+    "sprite/character/mage/effect/bellatrix/supergirl_change_up_none.img",
+    "sprite/character/mage/effect/bellatrix/supergirl_floor_ldodge.img",
+    "sprite/character/mage/effect/bellatrix/supergirl_glow.img",
+    "sprite/character/mage/effect/bellatrix/supergirl_part.img",
+    "sprite/character/mage/effect/bellatrix/ui.img",
+    "sprite/character/mage/effect/chaser/cast.img",
+    "sprite/character/mage/effect/chaser/darkhit1.img",
+    "sprite/character/mage/effect/chaser/darkhit2.img",
+    "sprite/character/mage/effect/chaser/darkhit3.img",
+    "sprite/character/mage/effect/chaser/darkstay1.img",
+    "sprite/character/mage/effect/chaser/darkstay2.img",
+    "sprite/character/mage/effect/chaser/defaulthit1.img",
+    "sprite/character/mage/effect/chaser/defaulthit2.img",
+    "sprite/character/mage/effect/chaser/defaulthit3-1.img",
+    "sprite/character/mage/effect/chaser/defaulthit3-2.img",
+    "sprite/character/mage/effect/chaser/defaulthit4.img",
+    "sprite/character/mage/effect/chaser/defaultstay.img",
+    "sprite/character/mage/effect/chaser/firestay.img",
+    "sprite/character/mage/effect/chaser/lighthit1.img",
+    "sprite/character/mage/effect/chaser/lighthit2.img",
+    "sprite/character/mage/effect/chaser/lightstay.img",
+    "sprite/character/mage/effect/chaser/startattack.img",
+    "sprite/character/mage/effect/chaser/waterhit1.img",
+    "sprite/character/mage/effect/chaser/waterhit2.img",
+    "sprite/character/mage/effect/chaser/waterhit3.img",
+    "sprite/character/mage/effect/chaser/waterhit4.img",
+    "sprite/character/mage/effect/chaser/waterstay.img",
+    "sprite/character/mage/effect/chasersexplosion/ch-bottom.img",
+    "sprite/character/mage/effect/chasersexplosion/ch-circle-1.img",
+    "sprite/character/mage/effect/chasersexplosion/ch-circle.img",
+    "sprite/character/mage/effect/chasersexplosion/ch-explode-1.img",
+    "sprite/character/mage/effect/chasersexplosion/ch-explode-2.img",
+    "sprite/character/mage/effect/dragonspear/appear_ldodge.img",
+    "sprite/character/mage/effect/dragonspear/appear_none.img",
+    "sprite/character/mage/effect/dragonspear/attack_ldodge.img",
+    "sprite/character/mage/effect/dragonspear/attack_none.img",
+    "sprite/character/mage/effect/dragonspear/boom.img",
+    "sprite/character/mage/effect/dragonspear/chaser_ldodge.img",
+    "sprite/character/mage/effect/dragonspear/chaser_none.img",
+    "sprite/character/mage/effect/dragonspear/disappear_ldodge.img",
+    "sprite/character/mage/effect/dragonspear/disappear_none.img",
+    "sprite/character/mage/effect/dragonspear/spear_ldodge.img",
+    "sprite/character/mage/effect/dragonspear/spear_none.img",
+    "sprite/character/mage/effect/dragonspear/splash_ldodge.img",
+    "sprite/character/mage/effect/dragonspear/splash_none.img",
+    "sprite/character/mage/effect/dragonspear/splash_xor.img",
+    "sprite/character/mage/effect/handhit1.img",
+    "sprite/character/mage/effect/handhit2.img",
+    "sprite/character/mage/effect/handstrike.img",
+    "sprite/character/mage/effect/pokethrow/attack.img",
+    "sprite/character/mage/effect/pokethrow/target.img",
+    "sprite/character/mage/effect/pokethrow/throw.img",
+    "sprite/character/mage/effect/randompiercestrike/dust.img",
+    "sprite/character/mage/effect/randompiercestrike/shooting.img",
+    "sprite/character/mage/effect/randompiercestrike/swing.img",
+    "sprite/character/mage/effect/skillicon.img",
+    "sprite/character/mage/effect/strengthhandstrike/attack.img",
+    "sprite/character/mage/effect/strengthhandstrike/back.img",
+    "sprite/character/mage/effect/strengthhandstrike/damage.img",
+    "sprite/character/mage/effect/strengthhandstrike/front.img",
+    "sprite/character/mage/effect/strengthhandstrike/mg_body_blue.img",
+    "sprite/character/mage/effect/swing.img",
+    "sprite/character/mage/effect/thrustover.img",
+    "sprite/character/mage/effect/thrustunder.img",
+    "sprite/character/mage/effect/upperswing.img",
+    "sprite/character/swordman/effect/illusionslash/damage.img",
+    "sprite/common/commoneffect/earthquake.img",
+    "sprite/common/commoneffect/earthquakering.img",
+    "sprite/common/commoneffect/fireexplosion.img",
+    "sprite/common/commoneffect/statup.img",
+    "sprite/common/commoneffect/targetmark.img",
+    "sprite/interface/passive_sealing.img",
+    "sprite/monster/casillas/appear/p-01.img",
+    "sprite/monster/casillas/appear/p-02.img",
+    "sprite/monster/casillas/appear/p-03.img",
+    "sprite/monster/casillas/appear/p-04.img"
+  ],
+  "sound_tags": [
+    "BLUNT_HIT",
+    "CHASERP_CRASH",
+    "CHASERP_HIT",
+    "CHASERP_IN",
+    "CHASERP_LOOP",
+    "CHASERP_PRESS",
+    "CHASERP_SWING",
+    "CHASER_DARK_HIT",
+    "CHASER_FIRE_HIT",
+    "CHASER_HIT",
+    "CHASER_LAUNCH",
+    "CHASER_LIGHT_HIT",
+    "CHASER_WATER_HIT",
+    "CIRCLED_ROLL",
+    "COLORLESS_BOMB",
+    "COLORLESS_CHASER",
+    "DARK_BOMB",
+    "DARK_CHASER",
+    "DASH_LOOP",
+    "DRAWING_SWORD",
+    "FIRE_BOMB",
+    "FIRE_CHASER",
+    "FIRE_EXPLOSION_CREATE",
+    "HEAVEN_HIT",
+    "HEAVEN_HIT_MOVE",
+    "LAUNCH_COLORESS",
+    "LAUNCH_DARK",
+    "LAUNCH_FIRE",
+    "LAUNCH_LIGHT",
+    "LAUNCH_WATER",
+    "LIGHT_BOMB",
+    "LIGHT_CHASER",
+    "MAGE_SWING",
+    "MOON_ATK_01",
+    "MOON_ATK_02",
+    "NANK_CRASH",
+    "PRICK",
+    "RAIDP_ATK",
+    "RAIDP_CHARGE",
+    "RAIDP_CHARGE_LOOP",
+    "RAIDP_FULL",
+    "R_BROOM",
+    "R_BROOM_HIT",
+    "R_CIRCLED_PUSH",
+    "R_DRAWING_SWORD_HIT",
+    "R_POLE",
+    "R_POLE_HIT",
+    "R_ROD",
+    "R_ROD_HIT",
+    "R_SHOCKWAVE_HIT",
+    "R_SPEAR",
+    "R_SPEAR_HIT",
+    "R_STAFF",
+    "R_STAFF_HIT",
+    "R_THUNDERC_ATK",
+    "R_THUNDERC_HIT",
+    "R_WZ_ATK",
+    "R_WZ_LAST_ATK",
+    "R_WZ_PRICK",
+    "R_WZ_TEANA_ATK",
+    "R_WZ_TEANA_ATK_FIN",
+    "R_WZ_TEANA_DASHATK",
+    "R_WZ_TEANA_JUMPATK",
+    "R_YELLOWD_HIT",
+    "SLASH_HIT_04",
+    "SLIDING_HIT_02",
+    "SUPLEX_CRASH",
+    "SUPLEX_HIT",
+    "TEANA_ATK_01",
+    "TEANA_CHANGE_01",
+    "TEANA_CHANGE_02",
+    "TEANA_CHANGE_MAGE",
+    "TEANA_FLYATK",
+    "TEANA_LIGHT_HIT",
+    "UPPER_SLASH_01",
+    "WATER_BOMB",
+    "WATER_CHASER",
+    "WZ_AUTO_CHASER_01",
+    "WZ_CHASERP_01",
+    "WZ_CHASERP_02",
+    "WZ_CIRCLED_01",
+    "WZ_CIRCLED_02",
+    "WZ_HEAVEN_HIT",
+    "WZ_LAUNCH_COLORESS",
+    "WZ_LAUNCH_DARK",
+    "WZ_LAUNCH_FIRE",
+    "WZ_LAUNCH_LIGHT",
+    "WZ_LAUNCH_WATER",
+    "WZ_PRE_HEAVENHIT",
+    "WZ_RAIDP_01",
+    "WZ_RAIDP_02",
+    "WZ_SWING",
+    "WZ_SWING_READY",
+    "WZ_TEANA",
+    "WZ_TEANA_ANCIENT_LIBRARY",
+    "WZ_TEANA_ANCIENT_MEMORY",
+    "WZ_TEANA_AUTO_CHASER",
+    "WZ_TEANA_CHASER",
+    "WZ_TEANA_ELEMENTAL_BURN",
+    "WZ_TEANA_FIN",
+    "WZ_TEANA_FLY_ATK",
+    "WZ_TEANA_SHIELD",
+    "WZ_TEANA_SHOWTIME",
+    "WZ_TEANA_UNYIELD_WILL",
+    "WZ_TEANA_WIDE_ATK",
+    "WZ_THUNDER_01",
+    "WZ_THUNDER_02",
+    "WZ_YELLOWD_01",
+    "WZ_YELLOWD_02",
+    "YELLOWD_ATK",
+    "YELLOWD_BALLIN",
+    "YELLOWD_BALLOUT",
+    "YELLOWD_CHARGE",
+    "YELLOWD_DISAPPEAR"
+  ]
+}

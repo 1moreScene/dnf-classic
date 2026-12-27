@@ -9,6 +9,7 @@ import tempfile
 import unittest
 
 from test_ui_runtime import CLIENT, ROOT, png
+from viewport import check_frame
 
 
 @unittest.skipUnless(sys.platform == "win32", "只验证 Windows 默认策略")
@@ -209,6 +210,7 @@ class GpuRenderer(unittest.TestCase):
                         self.assertGreater(f["gpu"]["swap_ns"], 0)
                         self.assertEqual(f["frame_work_ns"], f["update_ns"] + f["render_ns"]
                                          + f["previous_wait_ns"] + f["present_ns"])
+                check_frame(path)
                 images.append(png(path))
             self.assertTrue(all(image == images[0] for image in images), "窗口画布逐像素对照失败")
 

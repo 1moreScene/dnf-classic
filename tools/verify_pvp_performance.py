@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tests"))
 from test_options import click
 from test_pvp import Pvp, request, until, chars
+from viewport import SIZE
 
 STAGES = ("early", "late", "score", "reward")
 
@@ -122,7 +123,7 @@ def profile(case, folder, stage, frames):
     case.assertTrue(report["completed"])
     rows = report["frames"]
     case.assertEqual(len(rows), frames)
-    case.assertEqual(set(tuple(r["surface"]) for r in rows), {(640, 480)})
+    case.assertEqual(set(tuple(r["surface"]) for r in rows), {SIZE})
     case.assertTrue(all(a["scene_elapsed_ms"] <= b["scene_elapsed_ms"] for a, b in zip(rows, rows[1:])))
     # 不把下一阶段混入成绩表、奖励或比赛的统计。
     window_ms = rows[-1]["scene_elapsed_ms"] - rows[0]["scene_elapsed_ms"]

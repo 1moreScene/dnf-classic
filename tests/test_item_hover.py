@@ -1,4 +1,5 @@
 """以真实物品实例、原始脚本和离屏像素检查 42、119 号说明及公共格子命中。"""
+from viewport import INSET, WIDTH
 import json
 import sqlite3
 from contextlib import closing
@@ -251,7 +252,7 @@ class ItemHover(unittest.TestCase):
                 x, y = left + index % 3 * 33, top + index // 3 * 34
                 # 仅替换原格框范围，保留来自原图的每一个间隔像素。
                 for row in range(y, y + side):
-                    start = (row * 640 + x) * 3
+                    start = (row * WIDTH + INSET + x) * 3
                     end = start + side * 3
                     ref.canvas[start:end] = bare[start:end].translate(shade)
                 ref.sprite('interface/windowcommon.img', 57, (x + side//2 - 15, y + side//2 - 15))
@@ -406,7 +407,7 @@ class ItemHover(unittest.TestCase):
             _, path = self.ui(OPEN + [pointer(x, 233)], f'empty{x}')
             rows.append(png(path)[2])
         for ch in range(3):
-            delta = [rows[0][y][x*3+ch]-rows[1][y][x*3+ch]
+            delta = [rows[0][y][(INSET+x)*3+ch]-rows[1][y][(INSET+x)*3+ch]
                      for y in range(206, 226) for x in range(334, 354)]
             self.assertGreaterEqual(min(delta), 0)
             self.assertEqual(max(delta) > 0, ch != 0)

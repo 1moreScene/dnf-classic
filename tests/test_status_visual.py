@@ -9,6 +9,8 @@ from reference_ani import parse
 from reference_npk import parse_img, resolve
 from reference_pvf import Archive
 from reference_status_visual_exe import OriginalStatusVisual
+from test_town import ENTRY_X
+from viewport import INSET, WIDTH, UI_WIDTH, camera_x
 from test_active_status import Replay, apply, capture, click, pixels, play, png, select, tap
 
 CLIENT = Path(__file__).resolve().parents[1] / 'dnf-client'
@@ -173,8 +175,11 @@ class StatusVisual(unittest.TestCase):
         """锚点跨过阈值的两侧、横向两端及持续期间的位置锁定均采用原 A422E0 输出。"""
         exe = OriginalStatusVisual()
         r = Replay()
-        cases = [(474, 234, 370), (474, 271, 370), (474, 272, 370), (40, 234, 40), (830, 234, 830)]
-        for i, (x, y, _) in enumerate(cases):
+        # 原执行入口将摇杆限制在界面两端。右端样本先换算到原右缘，执行后再移回宽屏。
+        right = 830 - camera_x(830 - 370, 4 * 224)
+        cases = [(474, y, ENTRY_X + INSET, 0) for y in (234, 271, 272)]
+        cases += [(40, 234, 40, 0), (830, 234, right, WIDTH - UI_WIDTH)]
+        for i, (x, y, _, _) in enumerate(cases):
             tap(r, 'F2')
             r.events.append(dict(type='place', position=[x, y, 0]))
             select(r, 1, 345)
@@ -192,12 +197,13 @@ class StatusVisual(unittest.TestCase):
         r.tick(30)
         r.checkpoint('broken')
         s = play(0, r, True, 1)
-        for i, (_, y, projected) in enumerate(cases):
+        for i, (_, y, projected, shift) in enumerate(cases):
             with self.subTest(i=i):
-                for name, expected in [(str(i), exe.shake([projected, y, 0])),
-                                       ('moved'+str(i), exe.shake([370, 234, 0], reset=False))]:
+                for name, expected in [(str(i), exe.shake([projected - shift, y, 0])),
+                                       ('moved'+str(i), exe.shake([ENTRY_X + INSET - shift, 234, 0], reset=False))]:
                     actual = [a['position'] for a in s[name]['status_draw'] if '/shake' in a['path']]
-                    self.assertEqual(actual, [expected, expected])
+                    point = [expected[0] + shift - INSET, expected[1]]
+                    self.assertEqual(actual, [point, point])
         fragments = s['broken']['status_draw']
         self.assertTrue(fragments and all('/freezeparticle' in a['path'] for a in fragments))
 
@@ -251,11 +257,11 @@ class StatusVisual(unittest.TestCase):
             for k in ('0', '1', '2', 'air'):
                 s = states[k]
                 power = s['statuses']['[blind]'][0]['parameters'][0]
-                position = [370, 234, round(s['position'][2])]
+                position = [ENTRY_X + INSET, 234, round(s['position'][2])]
                 for front in (0, 1):
                     frame, x, y, scale = exe.blind(position, power, front)[0]
                     self.assertEqual(frame, front)
-                    self.assertEqual(s['blind_projection'][front], [[x, y], scale])
+                    self.assertEqual(s['blind_projection'][front], [[x - INSET, y], scale])
                 # 血球内部与道具格图案应保持清晰，透明区域仍可露出变暗的场景。
                 self.assertTrue(pixels(img[k], 21, 420, 26, 22) == pixels(img['idle'], 21, 420, 26, 22))
                 self.assertTrue(pixels(img[k], 285, 451, 64, 12) == pixels(img['idle'], 285, 451, 64, 12))

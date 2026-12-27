@@ -137,6 +137,7 @@ class OriginalParticle(OriginalGameWindows):
 
     def burst(self, grade, score, low, count, x, local, *, medium=80, life=1000):
         """映射无卷动地图，直接执行 93B3A0 与 93DCE0 的单批数量分支。"""
+        from unicorn import UC_HOOK_CODE
         from unicorn.x86_const import UC_X86_REG_EAX, UC_X86_REG_ECX, UC_X86_REG_ESP, UC_X86_REG_EIP
         cpu,obj = self.cpu,self.manager
         self.write(0x108c6e8,0x2020000)
@@ -166,7 +167,15 @@ class OriginalParticle(OriginalGameWindows):
             return 0
         cpu.reg_write(UC_X86_REG_ECX,obj)
         cpu.reg_write(UC_X86_REG_ESP,self.stack)
-        cpu.emu_start(0x93dce0,0x93debe,count=2000)
+        # 93DD81 的档位为零时直接清空返回列表，不经过 93DEBE 的非零批次数量路径。
+        hook = cpu.hook_add(UC_HOOK_CODE, lambda uc, *_: uc.emu_stop(), begin=0x93dd8a, end=0x93dd8a)
+        try:
+            cpu.emu_start(0x93dce0,0x93debe,count=2000)
+        finally:
+            cpu.hook_del(hook)
+        if cpu.reg_read(UC_X86_REG_EIP) == 0x93dd8a:
+            assert not self.read(obj + 0x118) & 255
+            return 0
         assert cpu.reg_read(UC_X86_REG_EIP)==0x93debe
         return cpu.reg_read(UC_X86_REG_EAX)
 

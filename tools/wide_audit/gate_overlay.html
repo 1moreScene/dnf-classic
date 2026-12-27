@@ -2,7 +2,7 @@
 <style>body{font:16px system-ui;background:#151a25;color:#e5ecfa;margin:4vh auto;padding:0 2vw;max-width:1140px}select,input,button{margin:6px;padding:6px 9px;font:inherit;background:#222c3d;color:inherit;border:1px solid #455a79;border-radius:5px}input[type=search]{width:135px}svg{display:block;width:100%;background:#000;margin:20px auto}p{line-height:1.9}label{white-space:nowrap}b{font-weight:500}</style>
 <h2>副本门位与通行边界</h2>
 <input type="search" placeholder="地图编号" id="filter"><select id="room"></select><select id="door"></select>
-<select id="width"><option>1067</option><option>854</option><option>844</option><option>640</option></select>
+<select id="width"><option>1067</option><option>854</option><option>844</option></select>
 <label><input id="closed" type="checkbox">关门</label><label><input type="checkbox" id="overlay" checked>显示标记</label>
 <p><select id="mask"><option value="initial">初始可达</option><option value="terrain">移除物件后</option></select> 绿色为 40 × 10 足迹的脚底中心可达范围，黄色为触发区，蓝点为回程采样。</p>
 <svg id="view"></svg><p id="legend"></p>

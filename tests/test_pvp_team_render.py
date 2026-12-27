@@ -68,8 +68,36 @@ class PvpTeamRender(unittest.TestCase):
                     _, frame = resolve(image, index)
                     self.assertEqual((frame["width"], frame["height"]), size)
 
+    def test_90cn_images(self):
+        """核对保护文字与对战槽的两个目录项、原帧映射及全部像素，避免夹带人偶赛图像。"""
+        name = "pvp-90cn-resources.json"
+        manifest = json.loads((ROOT / "dnf-client" / name).read_bytes())
+        package, = manifest["packages"]
+        expected = {
+            "pvp02/revision/revision.img": (
+                list(range(10)), "375be7e41b2993332dedecc85c0cd5b62085d4593049eb6d2422453d729555b9"),
+            "pvp/pvp_tournament02/pvp_tournament02.img": (
+                [0, 1, 6, 7, 10, 11, 12, 13, 14, 17, 18, 19, 28, 29, 30, 31,
+                 44, 45, 46, 47, 48, 49, 50, 51, 53, 54],
+                "19376474f7cec1b315b439ae67d85eb4b05404b2c584ac11cb67aa5c4181eac6"),
+        }
+        path = ROOT / "dnf-client" / package["output"]
+        with path.open("rb") as stream:
+            entries = read_index(stream, path.stat().st_size, filename_key(ROOT / "raw-exe/DNF.exe"))
+        self.assertEqual([e["path"] for e in entries], ["sprite/interface2/" + p for p in expected])
+        for suffix, (frames, digest) in expected.items():
+            with self.subTest(suffix=suffix):
+                key = "sprite/interface2/" + suffix
+                source, = manifest["image_candidates"][key]
+                self.assertEqual(source["source_frames"], frames)
+                data = self.image_entry(name, key)
+                image = parse_img(data)
+                self.assertEqual(len(image["frames"]), len(frames))
+                pixels = b"".join(decode_pixels(data, image, i)[1] for i in range(len(frames)))
+                self.assertEqual(sha256(pixels).hexdigest(), digest)
+
     def test_frame(self):
-        """正式绘制路径下核对光圈、姓名、五种模式的血条、慢动作与最后一击。"""
+        """正式绘制路径下核对全部战场画幅、光圈、姓名、五种模式的血条、慢动作与最后一击。"""
         prefix = "dungeon::pvp::team_render::"
         result = subprocess.run(
             ["cargo", "test", "--locked", "--offline", "-p", "dnf-client", "--lib", "--",
@@ -79,7 +107,7 @@ class PvpTeamRender(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout)
         for name in ("final_clock", "repeated_final_clock"):
             self.assertIn(f"test dungeon::finale::tests::{name} ... ok", result.stdout)
-        for name in ("team_circles_and_names", "battle_bars_by_mode", "final_strike_by_mode",
+        for name in ("wide_battle_maps", "team_circles_and_names", "battle_bars_by_mode", "final_strike_by_mode",
                      "protection_gauges"):
             self.assertIn(f"test {prefix}{name} ... ok", result.stdout)
 

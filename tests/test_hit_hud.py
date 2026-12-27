@@ -1,4 +1,5 @@
 """打击测试使用与地下城相同的 HUD，在真实离屏窗口坐标回放键鼠事件。"""
+from viewport import INSET, SIZE
 from pathlib import Path
 import tempfile
 import unittest
@@ -21,7 +22,7 @@ def capture(replay, folder, name):
 
 def pixels(rows, x, y, width, height):
     """独立读取 RGB 图像中的控件矩形。"""
-    return [row[3*x:3*(x+width)] for row in rows[y:y+height]]
+    return [row[3*(INSET+x):3*(INSET+x+width)] for row in rows[y:y+height]]
 
 
 class HitHud(unittest.TestCase):
@@ -38,7 +39,7 @@ class HitHud(unittest.TestCase):
                                  [*range(6), *range(216, 222)])
                 self.assertEqual({slot: icon['id'] for slot, icon in icons(entry).items()},
                                  {0: first[0], 1: first[1], 2: 169})
-                self.assertEqual(png(path)[:2], (640, 480))
+                self.assertEqual(png(path)[:2], SIZE)
         r = Replay()
         r.checkpoint('entry')
         self.assertNotIn('skill_slots', play(3, r)['entry'])

@@ -11,6 +11,7 @@ import test_town_presence as town
 from reference_pvf import Archive
 from test_account import ENTER, WAIT, TAB, click, mark, text
 from test_peer_services import exact, packet, relay_endpoint
+from viewport import INSET, WIDTH
 
 
 def directory(p):
@@ -170,7 +171,7 @@ class Channels(unittest.TestCase):
             self.assertIn(dungeon, help_box['text'])
             x,y,w,h = help_box['rect']
             self.assertEqual((x+w//2,y+h), (center,121))
-            self.assertTrue(x>=0 and x+w<=640)
+            self.assertTrue(-INSET <= x and x+w <= WIDTH-INSET)
 
     @unittest.skipUnless(sys.platform == 'win32', 'Win32')
     def test_window_banner(self):
@@ -183,7 +184,7 @@ class Channels(unittest.TestCase):
         before, after = characters.png(plain)[2], characters.png(banner)[2]
         for y in range(24):
             color, alpha = ((229, 204, 154), 191) if y in (0, 22) else ((0, 0, 0), 201 if y < 22 else 0)
-            for x in (0, 320, 639):
+            for x in (0, WIDTH//2, WIDTH-1):
                 for offset, value in enumerate(color, x * 3):
                     expected = (value * alpha + before[y][offset] * (255 - alpha) + 127) // 255
                     self.assertEqual(after[y][offset], expected, (x, y))
@@ -211,7 +212,7 @@ class Channels(unittest.TestCase):
             for y in (23, 7):
                 name = f'{page}{y}'
                 self.assertEqual(points[name]['flow']['page'], page)
-                rows.append([row[:320 * 3] for row in characters.png(self.root / f'{name}.png')[2][:24]])
+                rows.append([row[:WIDTH//2 * 3] for row in characters.png(self.root / f'{name}.png')[2][:24]])
             changed = [y for y in range(24) if rows[0][y] != rows[1][y]]
             self.assertEqual(changed, [] if page == 'dungeon' else list(range(23)), page)
 

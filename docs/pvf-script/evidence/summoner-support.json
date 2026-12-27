@@ -1,0 +1,1411 @@
+{
+  "exe": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "pvf": "a3c310fac8d741d1dea7a06ef6a33c356efc51901b0a4bb40ed2c7767ec54697",
+  "skills": {
+    "30": {
+      "file": "skill/mage/followme.skl",
+      "static": [],
+      "level_1": [
+        20000,
+        12000,
+        100,
+        100,
+        10,
+        30,
+        100,
+        160,
+        160,
+        3,
+        120,
+        120,
+        3
+      ],
+      "level_10": [
+        60000,
+        24000,
+        300,
+        300,
+        53,
+        158,
+        526,
+        1600,
+        1600,
+        30,
+        1200,
+        1200,
+        30
+      ]
+    },
+    "49": {
+      "file": "skill/mage/sacrificespirit.skl",
+      "static": [
+        200,
+        2,
+        700
+      ],
+      "level_1": [
+        400,
+        20000,
+        2,
+        2,
+        2,
+        2
+      ],
+      "level_10": [
+        600,
+        29000,
+        20,
+        20,
+        20,
+        20
+      ]
+    },
+    "50": {
+      "file": "skill/mage/targetit.skl",
+      "static": [
+        500,
+        3
+      ],
+      "level_1": [
+        5000,
+        1000,
+        30,
+        30,
+        400,
+        450,
+        0,
+        0
+      ],
+      "level_10": [
+        5000,
+        1000,
+        44,
+        44,
+        462,
+        663,
+        0,
+        0
+      ]
+    },
+    "51": {
+      "file": "skill/mage/sacrificespiritattackfire.skl",
+      "static": [],
+      "level_1": [
+        150,
+        350,
+        100,
+        40,
+        2000,
+        664,
+        249,
+        1,
+        1000
+      ],
+      "level_10": [
+        173,
+        516,
+        131,
+        58,
+        2000,
+        1403,
+        526,
+        1,
+        1000
+      ]
+    },
+    "52": {
+      "file": "skill/mage/sacrificespiritattackwater.skl",
+      "static": [],
+      "level_1": [
+        500,
+        140,
+        100,
+        40,
+        2500
+      ],
+      "level_10": [
+        655,
+        206,
+        131,
+        58,
+        3211
+      ]
+    },
+    "53": {
+      "file": "skill/mage/sacrificespiritattackdark.skl",
+      "static": [],
+      "level_1": [
+        125,
+        385,
+        150,
+        40,
+        20000,
+        10
+      ],
+      "level_10": [
+        145,
+        567,
+        197,
+        58,
+        20000,
+        55
+      ]
+    },
+    "54": {
+      "file": "skill/mage/sacrificespiritattacklight.skl",
+      "static": [],
+      "level_1": [
+        150,
+        245,
+        100,
+        40,
+        3000,
+        125
+      ],
+      "level_10": [
+        197,
+        361,
+        131,
+        58,
+        3000,
+        263
+      ]
+    },
+    "81": {
+      "file": "skill/mage/summonmonsterreckless.skl",
+      "static": [
+        1000,
+        10,
+        20000,
+        10,
+        2000000
+      ],
+      "level_1": [
+        30000,
+        100,
+        100,
+        120,
+        120
+      ],
+      "level_10": [
+        39000,
+        280,
+        280,
+        300,
+        300
+      ]
+    }
+  },
+  "selection": [
+    [
+      900,
+      0,
+      4294967295
+    ],
+    [
+      60005,
+      0,
+      4294967295
+    ],
+    [
+      60006,
+      1,
+      52
+    ],
+    [
+      60007,
+      1,
+      51
+    ],
+    [
+      60008,
+      1,
+      53
+    ],
+    [
+      60009,
+      1,
+      54
+    ],
+    [
+      60010,
+      0,
+      4294967295
+    ],
+    [
+      60020,
+      0,
+      4294967295
+    ],
+    [
+      60021,
+      0,
+      4294967295
+    ],
+    [
+      60022,
+      0,
+      4294967295
+    ],
+    [
+      60023,
+      0,
+      4294967295
+    ],
+    [
+      60024,
+      0,
+      4294967295
+    ],
+    [
+      60030,
+      0,
+      4294967295
+    ]
+  ],
+  "periods": [
+    [
+      100,
+      200,
+      1
+    ],
+    [
+      300,
+      166,
+      1
+    ],
+    [
+      550,
+      125,
+      1
+    ],
+    [
+      1000,
+      50,
+      4
+    ]
+  ],
+  "casts": [
+    {
+      "skill": 49,
+      "level": 1,
+      "prepare": 0,
+      "state": 0,
+      "static": [
+        200,
+        2,
+        700
+      ],
+      "output": {
+        "state": 10,
+        "arguments": [
+          0,
+          0,
+          49,
+          0,
+          700,
+          3,
+          4,
+          4
+        ],
+        "priority": 1,
+        "force": 0,
+        "diagnostic": 0
+      }
+    },
+    {
+      "skill": 49,
+      "level": 1,
+      "prepare": 0,
+      "state": 6,
+      "static": [
+        200,
+        2,
+        700
+      ],
+      "output": {
+        "state": 10,
+        "arguments": [
+          0,
+          0,
+          49,
+          0,
+          700,
+          3,
+          4,
+          4,
+          1000,
+          1000,
+          -1,
+          0,
+          1
+        ],
+        "priority": 1,
+        "force": 0,
+        "diagnostic": 0
+      }
+    },
+    {
+      "skill": 49,
+      "level": 1,
+      "prepare": 431,
+      "state": 0,
+      "static": [
+        200,
+        2,
+        700
+      ],
+      "output": {
+        "state": 10,
+        "arguments": [
+          0,
+          0,
+          49,
+          431,
+          700,
+          3,
+          4,
+          4
+        ],
+        "priority": 1,
+        "force": 0,
+        "diagnostic": 0
+      }
+    },
+    {
+      "skill": 49,
+      "level": 1,
+      "prepare": 431,
+      "state": 6,
+      "static": [
+        200,
+        2,
+        700
+      ],
+      "output": {
+        "state": 10,
+        "arguments": [
+          0,
+          0,
+          49,
+          431,
+          700,
+          3,
+          4,
+          4,
+          1000,
+          1000,
+          -1,
+          0,
+          1
+        ],
+        "priority": 1,
+        "force": 0,
+        "diagnostic": 0
+      }
+    },
+    {
+      "skill": 49,
+      "level": 10,
+      "prepare": 0,
+      "state": 0,
+      "static": [
+        200,
+        2,
+        700
+      ],
+      "output": {
+        "state": 10,
+        "arguments": [
+          0,
+          0,
+          49,
+          0,
+          700,
+          3,
+          4,
+          4
+        ],
+        "priority": 1,
+        "force": 0,
+        "diagnostic": 0
+      }
+    },
+    {
+      "skill": 49,
+      "level": 10,
+      "prepare": 0,
+      "state": 6,
+      "static": [
+        200,
+        2,
+        700
+      ],
+      "output": {
+        "state": 10,
+        "arguments": [
+          0,
+          0,
+          49,
+          0,
+          700,
+          3,
+          4,
+          4,
+          1000,
+          1000,
+          -1,
+          0,
+          1
+        ],
+        "priority": 1,
+        "force": 0,
+        "diagnostic": 0
+      }
+    },
+    {
+      "skill": 49,
+      "level": 10,
+      "prepare": 431,
+      "state": 0,
+      "static": [
+        200,
+        2,
+        700
+      ],
+      "output": {
+        "state": 10,
+        "arguments": [
+          0,
+          0,
+          49,
+          431,
+          700,
+          3,
+          4,
+          4
+        ],
+        "priority": 1,
+        "force": 0,
+        "diagnostic": 0
+      }
+    },
+    {
+      "skill": 49,
+      "level": 10,
+      "prepare": 431,
+      "state": 6,
+      "static": [
+        200,
+        2,
+        700
+      ],
+      "output": {
+        "state": 10,
+        "arguments": [
+          0,
+          0,
+          49,
+          431,
+          700,
+          3,
+          4,
+          4,
+          1000,
+          1000,
+          -1,
+          0,
+          1
+        ],
+        "priority": 1,
+        "force": 0,
+        "diagnostic": 0
+      }
+    },
+    {
+      "skill": 50,
+      "level": 1,
+      "prepare": 0,
+      "state": 0,
+      "static": [
+        500,
+        3
+      ],
+      "output": {
+        "state": 10,
+        "arguments": [
+          0,
+          0,
+          50,
+          0,
+          500,
+          0,
+          4,
+          4
+        ],
+        "priority": 1,
+        "force": 0,
+        "diagnostic": 0
+      }
+    },
+    {
+      "skill": 50,
+      "level": 1,
+      "prepare": 0,
+      "state": 6,
+      "static": [
+        500,
+        3
+      ],
+      "output": {
+        "state": 10,
+        "arguments": [
+          0,
+          0,
+          50,
+          0,
+          500,
+          0,
+          4,
+          4,
+          1000,
+          1000,
+          -1,
+          0,
+          1
+        ],
+        "priority": 1,
+        "force": 0,
+        "diagnostic": 0
+      }
+    },
+    {
+      "skill": 50,
+      "level": 1,
+      "prepare": 431,
+      "state": 0,
+      "static": [
+        500,
+        3
+      ],
+      "output": {
+        "state": 10,
+        "arguments": [
+          0,
+          0,
+          50,
+          431,
+          500,
+          0,
+          4,
+          4
+        ],
+        "priority": 1,
+        "force": 0,
+        "diagnostic": 0
+      }
+    },
+    {
+      "skill": 50,
+      "level": 1,
+      "prepare": 431,
+      "state": 6,
+      "static": [
+        500,
+        3
+      ],
+      "output": {
+        "state": 10,
+        "arguments": [
+          0,
+          0,
+          50,
+          431,
+          500,
+          0,
+          4,
+          4,
+          1000,
+          1000,
+          -1,
+          0,
+          1
+        ],
+        "priority": 1,
+        "force": 0,
+        "diagnostic": 0
+      }
+    },
+    {
+      "skill": 50,
+      "level": 10,
+      "prepare": 0,
+      "state": 0,
+      "static": [
+        500,
+        3
+      ],
+      "output": {
+        "state": 10,
+        "arguments": [
+          0,
+          0,
+          50,
+          0,
+          500,
+          0,
+          4,
+          4
+        ],
+        "priority": 1,
+        "force": 0,
+        "diagnostic": 0
+      }
+    },
+    {
+      "skill": 50,
+      "level": 10,
+      "prepare": 0,
+      "state": 6,
+      "static": [
+        500,
+        3
+      ],
+      "output": {
+        "state": 10,
+        "arguments": [
+          0,
+          0,
+          50,
+          0,
+          500,
+          0,
+          4,
+          4,
+          1000,
+          1000,
+          -1,
+          0,
+          1
+        ],
+        "priority": 1,
+        "force": 0,
+        "diagnostic": 0
+      }
+    },
+    {
+      "skill": 50,
+      "level": 10,
+      "prepare": 431,
+      "state": 0,
+      "static": [
+        500,
+        3
+      ],
+      "output": {
+        "state": 10,
+        "arguments": [
+          0,
+          0,
+          50,
+          431,
+          500,
+          0,
+          4,
+          4
+        ],
+        "priority": 1,
+        "force": 0,
+        "diagnostic": 0
+      }
+    },
+    {
+      "skill": 50,
+      "level": 10,
+      "prepare": 431,
+      "state": 6,
+      "static": [
+        500,
+        3
+      ],
+      "output": {
+        "state": 10,
+        "arguments": [
+          0,
+          0,
+          50,
+          431,
+          500,
+          0,
+          4,
+          4,
+          1000,
+          1000,
+          -1,
+          0,
+          1
+        ],
+        "priority": 1,
+        "force": 0,
+        "diagnostic": 0
+      }
+    },
+    {
+      "skill": 81,
+      "level": 1,
+      "prepare": 0,
+      "state": 0,
+      "static": [
+        1000,
+        10,
+        20000,
+        10,
+        2000000
+      ],
+      "output": {
+        "state": 10,
+        "arguments": [
+          0,
+          0,
+          81,
+          0,
+          1000,
+          2,
+          4,
+          4
+        ],
+        "priority": 1,
+        "force": 0,
+        "diagnostic": 0
+      }
+    },
+    {
+      "skill": 81,
+      "level": 1,
+      "prepare": 0,
+      "state": 6,
+      "static": [
+        1000,
+        10,
+        20000,
+        10,
+        2000000
+      ],
+      "output": {
+        "state": 10,
+        "arguments": [
+          0,
+          0,
+          81,
+          0,
+          1000,
+          2,
+          4,
+          4,
+          1000,
+          1000,
+          -1,
+          0,
+          1
+        ],
+        "priority": 1,
+        "force": 0,
+        "diagnostic": 0
+      }
+    },
+    {
+      "skill": 81,
+      "level": 1,
+      "prepare": 431,
+      "state": 0,
+      "static": [
+        1000,
+        10,
+        20000,
+        10,
+        2000000
+      ],
+      "output": {
+        "state": 10,
+        "arguments": [
+          0,
+          0,
+          81,
+          431,
+          1000,
+          2,
+          4,
+          4
+        ],
+        "priority": 1,
+        "force": 0,
+        "diagnostic": 0
+      }
+    },
+    {
+      "skill": 81,
+      "level": 1,
+      "prepare": 431,
+      "state": 6,
+      "static": [
+        1000,
+        10,
+        20000,
+        10,
+        2000000
+      ],
+      "output": {
+        "state": 10,
+        "arguments": [
+          0,
+          0,
+          81,
+          431,
+          1000,
+          2,
+          4,
+          4,
+          1000,
+          1000,
+          -1,
+          0,
+          1
+        ],
+        "priority": 1,
+        "force": 0,
+        "diagnostic": 0
+      }
+    },
+    {
+      "skill": 81,
+      "level": 10,
+      "prepare": 0,
+      "state": 0,
+      "static": [
+        1000,
+        10,
+        20000,
+        10,
+        2000000
+      ],
+      "output": {
+        "state": 10,
+        "arguments": [
+          0,
+          0,
+          81,
+          0,
+          1000,
+          2,
+          4,
+          4
+        ],
+        "priority": 1,
+        "force": 0,
+        "diagnostic": 0
+      }
+    },
+    {
+      "skill": 81,
+      "level": 10,
+      "prepare": 0,
+      "state": 6,
+      "static": [
+        1000,
+        10,
+        20000,
+        10,
+        2000000
+      ],
+      "output": {
+        "state": 10,
+        "arguments": [
+          0,
+          0,
+          81,
+          0,
+          1000,
+          2,
+          4,
+          4,
+          1000,
+          1000,
+          -1,
+          0,
+          1
+        ],
+        "priority": 1,
+        "force": 0,
+        "diagnostic": 0
+      }
+    },
+    {
+      "skill": 81,
+      "level": 10,
+      "prepare": 431,
+      "state": 0,
+      "static": [
+        1000,
+        10,
+        20000,
+        10,
+        2000000
+      ],
+      "output": {
+        "state": 10,
+        "arguments": [
+          0,
+          0,
+          81,
+          431,
+          1000,
+          2,
+          4,
+          4
+        ],
+        "priority": 1,
+        "force": 0,
+        "diagnostic": 0
+      }
+    },
+    {
+      "skill": 81,
+      "level": 10,
+      "prepare": 431,
+      "state": 6,
+      "static": [
+        1000,
+        10,
+        20000,
+        10,
+        2000000
+      ],
+      "output": {
+        "state": 10,
+        "arguments": [
+          0,
+          0,
+          81,
+          431,
+          1000,
+          2,
+          4,
+          4,
+          1000,
+          1000,
+          -1,
+          0,
+          1
+        ],
+        "priority": 1,
+        "force": 0,
+        "diagnostic": 0
+      }
+    }
+  ],
+  "mark": {
+    "flags": [
+      0,
+      1,
+      0
+    ],
+    "samples": [
+      [
+        [
+          0,
+          1
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          999,
+          0
+        ],
+        [
+          1000,
+          1
+        ],
+        [
+          1000,
+          0
+        ],
+        [
+          3300,
+          1
+        ],
+        [
+          3300,
+          1
+        ],
+        [
+          3300,
+          0
+        ]
+      ],
+      [
+        [
+          3400,
+          1
+        ],
+        [
+          4399,
+          0
+        ],
+        [
+          4400,
+          1
+        ]
+      ]
+    ]
+  },
+  "sacrifice": {
+    "gates": [
+      [
+        52,
+        false,
+        true,
+        0
+      ],
+      [
+        52,
+        true,
+        false,
+        0
+      ],
+      [
+        52,
+        true,
+        true,
+        1
+      ],
+      [
+        51,
+        false,
+        true,
+        0
+      ],
+      [
+        51,
+        true,
+        false,
+        0
+      ],
+      [
+        51,
+        true,
+        true,
+        1
+      ],
+      [
+        53,
+        false,
+        true,
+        0
+      ],
+      [
+        53,
+        true,
+        false,
+        0
+      ],
+      [
+        53,
+        true,
+        true,
+        1
+      ],
+      [
+        54,
+        false,
+        true,
+        0
+      ],
+      [
+        54,
+        true,
+        false,
+        0
+      ],
+      [
+        54,
+        true,
+        true,
+        1
+      ]
+    ],
+    "fire": [
+      "owner",
+      30550
+    ]
+  },
+  "follow": {
+    "toggles": [
+      1,
+      0
+    ],
+    "mode": [
+      [
+        0,
+        4,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        4,
+        0,
+        1,
+        24
+      ],
+      [
+        0,
+        4,
+        1,
+        0,
+        0
+      ],
+      [
+        0,
+        4,
+        1,
+        1,
+        0
+      ],
+      [
+        0,
+        24,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        24,
+        0,
+        1,
+        0
+      ],
+      [
+        0,
+        24,
+        1,
+        0,
+        0
+      ],
+      [
+        0,
+        24,
+        1,
+        1,
+        0
+      ],
+      [
+        400,
+        4,
+        0,
+        200,
+        0
+      ],
+      [
+        400,
+        4,
+        0,
+        201,
+        24
+      ],
+      [
+        400,
+        4,
+        1,
+        200,
+        0
+      ],
+      [
+        400,
+        4,
+        1,
+        201,
+        0
+      ],
+      [
+        400,
+        24,
+        0,
+        200,
+        0
+      ],
+      [
+        400,
+        24,
+        0,
+        201,
+        0
+      ],
+      [
+        400,
+        24,
+        1,
+        200,
+        0
+      ],
+      [
+        400,
+        24,
+        1,
+        201,
+        0
+      ],
+      [
+        401,
+        4,
+        0,
+        200,
+        0
+      ],
+      [
+        401,
+        4,
+        0,
+        201,
+        24
+      ],
+      [
+        401,
+        4,
+        1,
+        200,
+        0
+      ],
+      [
+        401,
+        4,
+        1,
+        201,
+        0
+      ],
+      [
+        401,
+        24,
+        0,
+        200,
+        0
+      ],
+      [
+        401,
+        24,
+        0,
+        201,
+        0
+      ],
+      [
+        401,
+        24,
+        1,
+        200,
+        0
+      ],
+      [
+        401,
+        24,
+        1,
+        201,
+        0
+      ]
+    ],
+    "defense": [
+      [
+        false,
+        true,
+        null,
+        false
+      ],
+      [
+        false,
+        true,
+        28,
+        false
+      ],
+      [
+        false,
+        true,
+        0,
+        false
+      ],
+      [
+        false,
+        true,
+        8,
+        false
+      ],
+      [
+        false,
+        true,
+        236,
+        false
+      ],
+      [
+        true,
+        false,
+        null,
+        false
+      ],
+      [
+        true,
+        false,
+        28,
+        false
+      ],
+      [
+        true,
+        false,
+        0,
+        false
+      ],
+      [
+        true,
+        false,
+        8,
+        false
+      ],
+      [
+        true,
+        false,
+        236,
+        false
+      ],
+      [
+        true,
+        true,
+        null,
+        false
+      ],
+      [
+        true,
+        true,
+        28,
+        true
+      ],
+      [
+        true,
+        true,
+        0,
+        true
+      ],
+      [
+        true,
+        true,
+        8,
+        true
+      ],
+      [
+        true,
+        true,
+        236,
+        true
+      ]
+    ]
+  }
+}

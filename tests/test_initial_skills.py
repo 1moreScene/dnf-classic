@@ -1,4 +1,5 @@
 """六职业初始快捷栏中新增的六个施放入口，使用原 PVF 与实际离屏客户端。"""
+from viewport import SIZE
 import json
 from pathlib import Path
 import shutil
@@ -110,7 +111,7 @@ class InitialSkills(unittest.TestCase):
                 self.assertEqual(s['press']['state'], state)
                 self.assertEqual(set(s['press']['cooldowns']), {str(skill)})
                 self.assertLess(s['press']['mp'], s['start']['mp'])
-                self.assertEqual(png(picture)[:2], (640, 480))
+                self.assertEqual(png(picture)[:2], SIZE)
                 attack = s['attack']
                 if gunner:
                     self.assertEqual(s['press']['frame'], 2)
@@ -328,7 +329,7 @@ class InitialSkills(unittest.TestCase):
             tap(r, 'KeyA')
             r.checkpoint('again')
             s = play(3, r, True)
-            self.assertEqual(png(image)[:2], (640, 480))
+            self.assertEqual(png(image)[:2], SIZE)
         self.assertEqual(s['prepare']['state'], 10)
         self.assertTrue(s['prepare']['motion'].endswith('/onehandthrow1.ani'))
         self.assertEqual(set(s['prepare']['cooldowns']), {'11'})
@@ -431,7 +432,7 @@ class InitialSkills(unittest.TestCase):
                 r.tick(2400)
                 r.checkpoint('end')
                 s = play(4, r, True)
-                self.assertEqual(png(image)[:2], (640, 480))
+                self.assertEqual(png(image)[:2], SIZE)
                 self.assertEqual(s['catch']['state'], 25)
                 self.assertEqual(s['catch']['target']['state'], 9)
                 self.assertEqual(set(s['catch']['cooldowns']), {'8'})

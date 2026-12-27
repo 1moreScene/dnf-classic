@@ -10,6 +10,7 @@ import unittest
 from unicorn import UC_HOOK_CODE
 from unicorn.x86_const import UC_X86_REG_EBP, UC_X86_REG_EDI, UC_X86_REG_ESI, UC_X86_REG_ESP
 from reference_characters import Reference
+from reference_cutscene import extend_picture
 from reference_npk import filename_key, parse_img, read_index
 from reference_physics_exe import OriginalPhysics
 from reference_pvf import Archive
@@ -17,17 +18,18 @@ from test_characters import CLIENT, ROOT
 import test_town_presence as presence
 from test_ui_runtime import png
 from version_manifest import load_sources
+from viewport import HEIGHT, INSET, SIZE, WIDTH
 
 
-# 用户提供的艾尔文防线截图，按行读取 640×480 RGB，不依赖临时附件路径。
-ELVENGARD = 'f0ab40ad6b0b99c072ec5577b221c94d107ee09e826677573f5dd3bcdf8da695'
+# 由原版插图、项目扩绘层和标题动画独立合成的桌面宽屏首帧 RGB 摘要。
+ELVENGARD = '81e63ba98cd0af70ec5761db7849af15b8112d906c2de8cd2a5676266e2fbca3'
 OUTPUT = ROOT / 'artifacts/town-cutscene'
 
 
 def pixels(path):
     """从离屏 PNG 重新解码全部像素，忽略编码器的压缩差异。"""
     width, height, rows = png(path)
-    assert (width, height) == (640, 480)
+    assert (width, height) == SIZE
     return b''.join(rows)
 
 
@@ -72,7 +74,7 @@ class EntryBranch(OriginalPhysics):
 
 
 class OriginalPictures(Reference):
-    """独立按来源目录和原始正文合成过场，不读取派生包中的像素。"""
+    """用原始 NPK 合成画芯与标题，宽屏新增部分使用项目的扩绘层。"""
     def __init__(self):
         """以固定 EXE 的帧号和透明度为准，只读取插图、版本标识和标题的来源包。"""
         self.images = {}
@@ -94,9 +96,16 @@ class OriginalPictures(Reference):
 
     def compose(self, image, title):
         """B1EC90 按原点绘制两张图片，再将标题动画放在逻辑屏幕中心。"""
-        self.canvas = bytearray(640 * 480 * 3)
+        self.canvas = bytearray(WIDTH * HEIGHT * 3)
         if image:
             self.sprite(*image)
+            extend_picture(self.canvas, *image)
+        else:
+            # 没有对应插图时只显示版本标识，两侧是保留页的遮罩。
+            for y in range(HEIGHT):
+                for x in (0, WIDTH-INSET):
+                    start = (y*WIDTH + x)*3
+                    self.canvas[start:start+INSET*3] = bytes([16]) * (INSET*3)
         self.sprite('sprite/nowloading.img', self.frame)
         if title:
             self.animation(title, (320, 240))

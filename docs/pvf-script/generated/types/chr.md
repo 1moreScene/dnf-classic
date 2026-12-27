@@ -87,7 +87,7 @@
 | [overturn motion] | 7 | 7 | character/gunner/gunner.chr:498 | 词法识别；语义待验证 |
 | [physical attack] | 90 | 7 | character/gunner/gunner.chr:17 | 词法识别；语义待验证 |
 | [physical defense] | 90 | 7 | character/gunner/gunner.chr:19 | 词法识别；语义待验证 |
-| [piercing resistance] | 6 | 1 | sample/charactersample.chr:34 | 词法识别；语义待验证 |
+| [piercing resistance] | 6 | 1 | sample/charactersample.chr:34 | 角色受击时的贯穿抗性。4F97C0 的活动物件分支从攻击方贯穿力中扣除后与随机值比较 |
 | [poison resistance] | 6 | 1 | sample/charactersample.chr:24 | 词法识别；语义待验证 |
 | [rest motion] | 7 | 7 | character/gunner/gunner.chr:504 | 词法识别；语义待验证 |
 | [simple move motion] | 6 | 6 | character/gunner/gunner.chr:532 | 词法识别；语义待验证 |

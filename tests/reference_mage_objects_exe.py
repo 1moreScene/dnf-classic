@@ -4,46 +4,74 @@ from pathlib import Path
 from unicorn import UC_HOOK_CODE
 from unicorn.x86_const import UC_X86_REG_EAX,UC_X86_REG_ECX,UC_X86_REG_ESP
 from reference_skill_exe import OriginalSkills
-from reference_mage_exe import level_columns
+from reference_mage_exe import level_columns,static_columns
 from reference_pvf import Archive
 
 
 def fluorescent_parameters():
     """5F4AA0保留原BC7400、C5C294、固定值归一化与主体/附层ADDAC0消费者实参。"""
+    return elemental_parameters('launchfluorescent',0x5F4AA0)
+
+
+def elemental_parameters(name,entry,statuses=None):
+    """执行同一组 +374 消费者。提供列表时给雪人三个空槽，并采集原异常写入。"""
     m=OriginalSkills();obj,table,data=m.actor+0x1000,m.actor_table+0x1000,m.actor+0x6000
-    for offset,stub,code in ((0x198,0x1200,'c3'),(0x1DC,0x1240,'33c0c3'),(0x1A4,0x1280,'c20400')):
+    for offset,stub,code in ((0x198,0x1200,'c3'),(0x2B8,0x1200,'c3'),(0x1DC,0x1240,'33c0c3'),(0x1A4,0x1280,'c20400')):
         m.write_i(table+offset,m.code+stub);m.cpu.mem_write(m.code+stub,bytes.fromhex(code))
     for address,code in ((0x4A9D80,'c20800'),(0xC5BA03,'c3'),(0x5658E0,'c3'),(0x562760,'c21800'),
-            (0x562690,'c22000'),(0xADDAC0,'c20400'),(0x72DA60,'c20c00')):
+            (0x562690,'c22000'),(0x562570,'c20800'),(0xADDAC0,'c20400'),(0x72DA60,'c20c00')):
         m.cpu.mem_write(address,bytes.fromhex(code))
     # 438B60的保护float读取按已执行的两份池写入结果读出，不替换原伤害计算。
     floating=m.actor+0x7000
     m.cpu.mem_write(0x438B60,b'\xD9\x05'+struct.pack('<I',floating)+b'\xC3')
     scales=[]
+    parameters=[]
+    if statuses is not None:
+        # 只替换保护整数临时对象与其向量的分配和释放，原选槽、算术与字段写入均保留。
+        for address,code in ((0x402320,'c20400'),(0x476490,'c20400'),(0xBD4970,'c20400'),(0xBD4FC0,'c3')):
+            m.cpu.mem_write(address,bytes.fromhex(code))
 
     def boundary(cpu,address,size,user):
         """仅提供原资源查询及对象接口，浮点读回使用原写入的保护字段。"""
         sp=cpu.reg_read(UC_X86_REG_ESP)
         if address==0xC5BA03:cpu.reg_write(UC_X86_REG_EAX,m.actor)
         elif address==0x5658E0:cpu.reg_write(UC_X86_REG_EAX,m.skill)
+        elif address==0x562570:cpu.reg_write(UC_X86_REG_EAX,static[m.read_i(sp+4)])
         elif address in (0x562760,0x562690):cpu.reg_write(UC_X86_REG_EAX,values[m.read_i(sp+4)])
         elif address==0x438B60:
             index=m.read_i(cpu.reg_read(UC_X86_REG_ECX)+4);at=m.pool[0]+4*index
             value=m.read_i(at)^at^m.key;m.cpu.mem_write(floating,struct.pack('<I',value&0xFFFFFFFF))
         elif address==0x72DA60:cpu.reg_write(UC_X86_REG_EAX,m.read_i(sp+12))
         elif address==0xADDAC0:scales.append(struct.unpack('<f',cpu.mem_read(sp+4,4))[0])
+        elif address==0x402320:parameters.append(m.read_i(m.read_i(sp+4)))
 
     m.cpu.hook_add(UC_HOOK_CODE,boundary)
     pvf=Archive.open(Path(__file__).resolve().parents[1]/'dnf-client/Script.pvf');rows=[]
+    path=f'skill/mage/{name}.skl'
+    static=static_columns(pvf,path)
     for rank in (1,10,20):
-        values=level_columns(pvf,'skill/mage/launchfluorescent.skl',rank)
+        values=level_columns(pvf,path,rank)
         for fraction in (0,1,499,500,999,1000):
             m.reset();scales.clear();m.write_i(obj,table);m.write_i(obj+0x53C,rank)
             m.write_i(obj+0xF4,m.actor+0x7100);m.write_i(obj+0xF8,m.actor+0x7104)
             m.write_i(m.actor+0x7100,m.actor+0x7200)
             m.protect(obj+0x5D8,0);m.protect(obj+0x5E8,0)
+            if statuses is not None:
+                parameters.clear()
+                for i in range(3):
+                    m.write_i(obj+0x620+i*4,18)
+                    for offset in (0x62C,0x644,0x674):
+                        m.protect(obj+offset+i*8,0)
             m.cpu.mem_write(data,struct.pack('<H',fraction))
-            m.call(0x5F4AA0,[data,2],receiver=obj)
+            m.call(entry,[data,2],receiver=obj)
+            if statuses is not None:
+                active=[]
+                for i in range(3):
+                    slot=m.read_i(obj+0x620+i*4)
+                    if slot!=18:
+                        prob,level,duration=[m.call(0x402180,[],receiver=obj+offset+i*8) for offset in (0x62C,0x644,0x674)]
+                        active.append([slot,struct.unpack('<f',struct.pack('<I',prob))[0],level,duration])
+                statuses.append((rank,fraction,active,list(parameters)))
             bonus=m.call(0x402180,[],receiver=obj+0x5E8)
             fixed=m.call(0x402180,[],receiver=obj+0x5D8)&0xFFFFFFFF
             rows.append(dict(rank=rank,fraction=fraction,bonus=bonus,fixed=struct.unpack('<f',struct.pack('<I',fixed))[0],scales=list(scales)))

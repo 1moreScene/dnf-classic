@@ -71,6 +71,18 @@ class Particle(unittest.TestCase):
                 self.assertEqual(moved, [x, y, z])
                 self.assertAlmostEqual(alpha, percent / 100, places=6)
 
+    def test_suppressed_landing(self):
+        """93DD7B 的零档不产生运动块，93D435 检查真实高度，不能按固定秒数回收。"""
+        original = OriginalParticle()
+        for grade in (0, 1):
+            self.assertEqual(original.burst(grade, 0x3f800000, 0, 2, 350, False, medium=0, life=0), 0)
+        # FrostSpinObjectDestroy 的两根直线轴取随机上限，角度取原中心。
+        for height, expected in [(135, (139, -2788, -17886)), (6000, (6004, 3077, -12021))]:
+            block = struct.pack('<3i3H12iiH4iBiH2i', 350, 230, height, 1, 0, 1,
+                                240, 240, 0, 0, 0, 0, 0, 0, 120, 120, 0, 0,
+                                0, 0, 800, 0, 70, 0, 0, 0, 3, 100, 100)
+            self.assertEqual(tuple(original.motion(block, t)[2] for t in (20, 3000, 7000)), expected)
+
     def test_mixed(self):
         """两份场景共用序列，缺帧对象按 PTL 寿命回收，后面的有效槽位不会前移。"""
         original = OriginalParticle()

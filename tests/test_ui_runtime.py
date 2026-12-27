@@ -15,6 +15,8 @@ from pathlib import Path
 from reference_npk import ROOT, read_index, filename_key, parse_img, decode_pixels
 from reference_pvf import Archive as PvfArchive, fixture, scene_revisions
 from test_ui import record
+from test_pvf import BINARY as PVF_TOOL
+from viewport import SIZE, WIDTH
 
 sys.path.insert(0, str(ROOT / "tools"))
 from exe_disasm import load_pe
@@ -63,12 +65,25 @@ def png(path):
         mode = data[y*(stride+1)]
         assert mode <= 4
         row = bytearray(data[y*(stride+1)+1:(y+1)*(stride+1)])
-        for x in range(stride):
-            left, above, corner = row[x-3] if x >= 3 else 0, previous[x], previous[x-3] if x >= 3 else 0
-            prediction = left + above - corner
-            distances = [abs(prediction-v) for v in (left, above, corner)]
-            paeth = (left, above, corner)[distances.index(min(distances))]
-            row[x] = (row[x] + (0, left, above, (left+above)//2, paeth)[mode]) & 255
+        # 宽屏每帧解码超过百万个通道。按行选择过滤器，避免为每个字节创建距离数组。
+        if mode == 1:
+            for x in range(3, stride):
+                row[x] = (row[x] + row[x-3]) & 255
+        elif mode == 2:
+            for x in range(stride):
+                row[x] = (row[x] + previous[x]) & 255
+        elif mode == 3:
+            for x in range(stride):
+                left = row[x-3] if x >= 3 else 0
+                row[x] = (row[x] + (left + previous[x]) // 2) & 255
+        elif mode == 4:
+            for x in range(stride):
+                left, above = row[x-3] if x >= 3 else 0, previous[x]
+                corner = previous[x-3] if x >= 3 else 0
+                da, db = above - corner, left - corner
+                a, b, c = abs(da), abs(db), abs(da + db)
+                paeth = left if a <= b and a <= c else above if b <= c else corner
+                row[x] = (row[x] + paeth) & 255
         rows.append(bytes(row))
         previous = row
     return width, height, rows
@@ -118,7 +133,9 @@ class UiRuntimeTests(unittest.TestCase):
         commands = output.with_suffix(".json")
         commands.write_text(json.dumps(events), encoding="utf-8")
         result = call(CLIENT, "--assets", root, "--ui", "test.ui", "--events", commands, "--screenshot", output)
-        return json.loads(result.stdout), png(output)
+        frame = png(output)
+        self.assertEqual(frame[:2], SIZE)
+        return json.loads(result.stdout), frame
 
     def test_source_copy_and_selected_npk_bodies_and_all_pixels(self):
         """逐包比对来源正文、名称与不解释区域，全部 1176 帧独立解压一致。"""
@@ -166,8 +183,8 @@ class UiRuntimeTests(unittest.TestCase):
         self.assertEqual((sum(r["drawn"] for r in reports), sum(len(r["pending"]) for r in reports)), (120, 0))
         for i, report in enumerate(reports):
             width, height, rows = png(output / f"{i:02}.png")
-            self.assertEqual((width, height), (640, 480))
-            self.assertTrue(any(row != bytes([39, 35, 43])*640 for row in rows))
+            self.assertEqual((width, height), SIZE)
+            self.assertTrue(any(row != bytes([39, 35, 43])*WIDTH for row in rows))
             self.assertEqual(report["drawn"] + len(report["pending"]), report["controls"])
 
     def test_checkbox_radio_disabled_and_release_outside(self):
@@ -195,9 +212,8 @@ class UiRuntimeTests(unittest.TestCase):
         before, (_, _, old_rows) = self.render(root)
         changed = self.folder / "edited.ui"
         changed.write_bytes(placed("image", ["interface/windowcommon.img"], [49], 200, 200).encode("cp949"))
-        tool = ROOT / "target/debug" / ("pvf-tool.exe" if os.name == "nt" else "pvf-tool")
         output = root / "new.pvf"
-        call(tool, "replace", root / "Script.pvf", "test.ui", changed, output)
+        call(PVF_TOOL, "replace", root / "Script.pvf", "test.ui", changed, output)
         os.replace(output, root / "Script.pvf")
         after, (_, _, rows) = self.render(root)
         self.assertEqual((before["drawn"], after["drawn"]), (1, 1))
@@ -208,7 +224,8 @@ class UiRuntimeTests(unittest.TestCase):
         """四种样式共用字体，描边增加暗像素，加粗扩大正文像素。"""
         output = self.folder / "font.png"
         call(CLIENT, "--font-sample", output)
-        _, _, rows = png(output)
+        width, height, rows = png(output)
+        self.assertEqual((width, height), SIZE)
         samples = [b"".join(rows[25+i*50:65+i*50]) for i in range(4)]
         self.assertEqual(len(set(samples)), 4)
         counts = [sum(row[i:i+3] == b"\xff\xff\xff" for i in range(0, len(row), 3)) for row in samples]

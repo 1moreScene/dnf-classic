@@ -1,4 +1,5 @@
 """按本地角色输入回放滑铲、跳射和地形接触，并用同版原指令校验速度和积分。"""
+from viewport import INSET
 from pathlib import Path
 import re
 import tempfile
@@ -151,7 +152,7 @@ class GunnerMotion(unittest.TestCase):
                 self.assertFalse(states['after']['world_effects'])
                 for key in ('contact','after'):
                     width, _, rows = png(Path(folder)/(key+'.png'))
-                    pixels = range(500,width) if floor else range(0,250)
+                    pixels = range(INSET + 500, width) if floor else range(0, INSET + 250)
                     background = rows[0][:3]
                     count = sum(row[i*3:i*3+3] != background for row in rows for i in pixels)
                     self.assertEqual(count > 0, key == 'contact')

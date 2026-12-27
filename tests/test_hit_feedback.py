@@ -9,6 +9,7 @@ import tempfile
 import unittest
 from test_character_runtime import Replay
 from test_ui_runtime import png
+from viewport import SIZE
 
 ROOT=Path(__file__).resolve().parents[1]
 CLIENT=Path(os.environ.get('DNF_TEST_CLIENT',ROOT/'target/debug/dnf-client.exe'))
@@ -37,9 +38,11 @@ class HitReplay(Replay):
             events=folder/'events.json';events.write_text(json.dumps(self.events),encoding='utf-8')
             p=subprocess.run([str(CLIENT),'--hit-test','--deterministic','--events',str(events),'--inspect'],cwd=ROOT,capture_output=True,timeout=90)
             if p.returncode:raise AssertionError(p.stderr.decode('utf-8'))
+            self.check_screenshots()
             result=json.loads(p.stdout)
             (OUTPUT/(name+'.json')).write_bytes(p.stdout)
-            for image in folder.glob('*.png'):shutil.copyfile(image,OUTPUT/(name+'-'+image.name))
+            for image in folder.glob('*.png'):
+                shutil.copyfile(image,OUTPUT/(name+'-'+image.name))
             return result
 
 
@@ -125,7 +128,7 @@ class HitFeedbackTests(unittest.TestCase):
         self.assertEqual(result['actor']['target']['state'],0)
         self.assertLess(abs(result['actor']['target']['position'][2]),1)
         image=OUTPUT/'upper-air.png';width,height,rows=png(image)
-        self.assertEqual((width,height),(640,480))
+        self.assertEqual((width,height),SIZE)
         self.assertNotEqual(image.read_bytes(),(OUTPUT/'upper-down.png').read_bytes())
 
     def test_miss_behind_and_separate_y(self):

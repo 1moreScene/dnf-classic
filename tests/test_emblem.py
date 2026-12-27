@@ -1,4 +1,5 @@
 """以同版原指令、真实鼠标沿、TCP 与临时 SQLite 核对徽章的完整提交边界。"""
+from viewport import INSET, WIDTH
 from contextlib import closing
 import hashlib
 import json
@@ -96,7 +97,7 @@ def check_icon_pixels(case, rows, position, pairs):
                 expected[x, y] = bytes((n << 3) | (n >> 2) for n in rgb)
     case.assertTrue(expected)
     for (x, y), rgb in expected.items():
-        case.assertEqual(rows[y][3*x:3*x+3], rgb, (x, y, pairs))
+        case.assertEqual(rows[y][3*(INSET+x):3*(INSET+x+1)], rgb, (x, y, pairs))
 
 
 class NativeEmblem(unittest.TestCase):
@@ -373,7 +374,7 @@ class EmblemSession(unittest.TestCase):
             ref.sprite(path, digit, (x, y))
             actual = b''.join(equipment.png(self.root/f'count{count}.png')[2])
             for line in range(y, y + frame['canvas_height']):
-                start = (640 * line + x) * 3
+                start = (WIDTH * line + INSET + x) * 3
                 end = start + 3 * frame['canvas_width']
                 self.assertEqual(actual[start:end], ref.canvas[start:end], (count, line))
 

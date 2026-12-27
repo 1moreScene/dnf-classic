@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>__JOB__ · 五类武器宽屏对比</title>
+<style>
+:root{color-scheme:dark;--bg:#0d131b;--line:#2c3948;--fg:#f1f5f9;--dim:#a3b6cb;--gold:#ffcd82;--bg2:#151f2b}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);font:15px/1.6 "Microsoft YaHei",system-ui,sans-serif;color:var(--fg)}
+main{width:min(1760px,96%);margin:auto;padding-bottom:60px}
+header,.bar,.head,.row,nav,.stat{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,.row,.head,.bar{justify-content:space-between}
+header{padding:27px 0 20px;border-bottom:1px solid var(--line)}
+h1,h2,p,h3{margin:0}
+h1{font-size:clamp(24px,2vw,36px);letter-spacing:.035em}
+h2{font-size:22px}h3{font-size:18px}
+p,small,.dim,summary{color:var(--dim)}
+small,.code,.stat,.tick{font-family:Consolas,monospace;font-variant-numeric:tabular-nums}
+small{font-size:14px;margin-left:8px}
+a{color:#92cbff;text-underline-offset:4px}
+b,.tick,.code{color:var(--gold)}
+.stat{font-size:16px;gap:18px}
+.stat strong{font-size:23px;color:#83e2c5;margin-right:5px}
+.bar{padding:12px 0;background:var(--bg);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:1}
+select,button,.save{font:inherit;background:var(--bg2);border:1px solid #3b4c60;color:var(--fg);border-radius:7px;cursor:pointer;padding:7px 14px;text-decoration:none}
+select{min-width:min(18em,100%);color:var(--gold);font-weight:bold}
+button[aria-pressed="true"]{background:var(--gold);border-color:var(--gold);color:#231a0f;font-weight:bold}
+button:hover,.save:hover,select:hover{border-color:var(--gold)}
+nav{gap:7px}
+.head{padding:18px 0 12px}
+.head p{font-size:14px}
+article{margin-top:16px}
+.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+figure{background:var(--bg2);margin:8px 0 14px;border-radius:9px;overflow:hidden;border:1px solid var(--line)}
+img{display:block;width:100%;height:auto;aspect-ratio:854/480}
+figcaption,.strip{padding:9px 14px}
+.strip{border-bottom:1px solid var(--line)}
+.scrub{display:grid;grid-template-columns:5em 1fr 5em;gap:8px;align-items:center;padding:0 0 6px}
+input{accent-color:var(--gold);margin:0;width:100%}
+.tick{text-align:right}
+details{padding:12px 0;border-bottom:1px solid var(--line)}
+summary{cursor:pointer}
+details p{max-width:86em;margin:10px 0}
+.hint{color:#83e2c5}
+@media(max-width:860px){.pair{grid-template-columns:1fr;gap:0}.bar{position:static}nav{gap:4px}select,button,.save{padding:6px 10px}body{font-size:14px}main{width:94%}.stat{gap:10px;font-size:14px}}
+</style>
+<main>
+<header>
+<div><p class="code">DNF CLASSIC　 /　854 × 480　 /　桌面离屏回放</p><h1>__JOB__ · 五类武器对比</h1></div>
+<div class="stat" id="stats"></div>
+</header>
+<div class="bar">
+<select aria-label="技能及弹种" id="skill"></select>
+<nav aria-label="统一切换阶段">
+<button data-mode="start">首帧</button><button data-mode="focus">关键帧</button>
+<button data-mode="flight" hidden>飞行</button><button data-mode="impact" hidden>弹体退场</button><button data-mode="peak">粒子峰值</button><button data-mode="end">退场</button>
+</nav>
+<a class="save" id="sheet" target="_blank" rel="noopener">查看整张对比图 ↗</a>
+</div>
+<section class="head">
+<div><h2 id="title"></h2><p id="caption"></p></div>
+<div class="hint" id="result"></div>
+</section>
+<details><summary>测试范围、取帧和计数方式</summary>
+<p>覆盖__JOB__未转职可学的 13 个主动技能和__RISE__。另有 7 个强制技能通过五种武器的学习与未学习输入测试验证，动作沿用主动技能。__RISE__从受击开始，通过恢复窗口输入__KICK__。银弹、空中射击、浮空铲会继续操作到实际射击或滑铲。</p>
+<p>60 级角色实装对应武器。RX-78 在洛兰空房召唤，等待它行走、自爆及碎片退场。其余动作使用西海岸地图。__GRAB__和 BBQ 有受击目标。每 20 毫秒推进一次，选取阶段画面，比较完整画布与局部重绘。时间从每组回放开始计算，预装银弹时在 1,201 毫秒按攻击技能。图中两侧均为本项目渲染，未与原版运行画面逐帧比对。</p>
+<p>OBJ 为场景中独立物件，图形粒子单独计算。枪口、箭尾、持续火焰等可能属于动画或 OBJ，粒子计数为零时仍可见。峰值取各计数全程最大值，可能出现在不同帧。新旧粒子在同一帧交替时，更新中的峰值可能高于画面上的数量。“粒子峰值”显示更新后场景粒子最多的一帧，包括已经飞出画面的粒子。银弹追射遇到 STUCK 时不会创建该发的附加攻击。__SHELL__手炮不发射银弹拖尾，显示关键帧。选择“飞行”可以对照五种枪的银弹轨迹。下射与跳射还可查看原弹退场时的箭尾。离场检查范围为本次动作的物件、粒子、发射器、物件特效、跟随动画、动作附层及召唤物，已生效的角色增益可继续保留。</p>
+<p>拖动每张图下的滑块查看保存的其他帧。点图片打开原始 PNG，点“记录”查看该组的计数和时刻。整张对比图内嵌十张原始截图，可单独保存。</p>
+</details>
+<section id="grid"></section>
+</main>
+<script>
+const data=__REPORT__;
+// 按报告页面的固定标识查找控件。
+const byId=id=>document.getElementById(id);
+const skill=byId('skill'), grid=byId('grid');
+let mode='focus';
+const buttons=Array.from(document.querySelectorAll('[data-mode]'));
+byId('stats').innerHTML='<span><strong>'+data.cases.length+'</strong>场景</span><span><strong>'+Object.keys(data.rows).length+'</strong>组</span><span><strong>'+data.frames+'</strong>帧</span>';
+data.cases.forEach((item,i)=>skill.add(new Option(item[2],i)));
+// 计数取当前帧，峰值从全程统计读取。单独查看某一帧时保留其他格子的选择。
+function renderCard(key,name,right){
+ const row=data.rows[key], frames=row.frames, base=data.folder+'/'+key;
+ const card=document.createElement('figure');
+ const dir=right?'朝右 →':'← 朝左';
+ const misses=row.silver_hits?.filter(([,stuck])=>stuck).length??0;
+ const silver=row.silver_hits?.length?'银弹命中 '+(row.silver_hits.length-misses)+' / '+row.silver_hits.length+'　':'';
+ const detail=silver+'峰值　OBJ '+row.peak[0]+'　粒子 '+row.peak[1]+'　更新后 '+(row.visible_peak??row.peak[1])+'　发射器 '+row.generators;
+ card.innerHTML='<div class="row strip"><b>'+dir+'</b><span>'+detail+'</span></div>'+
+ '<a class="frame" target="_blank" rel="noopener"><img width="854" height="480" alt="'+name+' '+dir+'"></a>'+
+ '<figcaption><div class="scrub"><span class="number dim"></span><input type="range" min="0" max="'+(frames.length-1)+'" aria-label="'+name+' '+dir+' 采样帧"><span class="tick"></span></div>'+
+ '<div class="row"><span class="counts"></span><a target="_blank" rel="noopener" href="'+base+'.json">记录 ↗</a></div></figcaption>';
+ const q=s=>card.querySelector(s), slider=q('input');
+ // 打开原帧的链接与滑块选择同步。
+ function move(){
+    const index=Number(slider.value),f=frames[index],url=base+'-'+f.t+'.png';
+    q('img').src=url;
+    q('.frame').href=url;
+    q('.tick').textContent=f.t+' ms';
+    q('.number').textContent=(index+1)+' / '+frames.length;
+    const [o,p,e,v]=f.counts;
+    q('.counts').textContent='OBJ '+o+'　粒子 '+p+'　发射器 '+f.generators+'　特效 '+e+'　跟随 '+v+'　附层 '+f.layers+(f.summons===undefined?'':'　召唤 '+f.summons);
+ }
+ slider.oninput=move;
+ const maxParticles=Math.max(...frames.map(f=>f.counts[1]));
+ const peak=mode==='peak'&&maxParticles>0;
+ const target=mode==='impact'||mode==='flight'?row[mode]:row.focus;
+ slider.value=mode==='start'?0:mode==='end'?frames.length-1:frames.findIndex(f=>peak?f.counts[1]===maxParticles:f.t===target);
+ move();
+ return card;
+}
+// 按动作事件对齐各把枪的画面，保留每把枪实际的拔枪时间。
+function refresh(){
+ const [s,v,name,event,path,aim]=data.cases[Number(skill.value)];
+ if(!path[mode]&&mode!=='start'&&mode!=='end')mode='focus';
+ byId('sheet').href=path[mode]??path.focus;
+ byId('sheet').textContent=({peak:'粒子峰值',impact:'弹体退场',flight:'飞行'}[mode]??'关键帧')+'对比图 ↗';
+ byId('title').textContent=name;
+ byId('caption').textContent='关键帧取自'+event+'。两列按武器与朝向排列，点击截图可查看 854 × 480 原图。';
+ buttons.forEach(b=>{
+    b.hidden=['impact','peak','flight'].includes(b.dataset.mode)&&!path[b.dataset.mode];
+    b.setAttribute('aria-pressed',String(b.dataset.mode===mode));
+ });
+ grid.replaceChildren();
+ let clean=0;
+ data.weapons.forEach(([id,label],k)=>{
+    const article=document.createElement('article');
+    const stem=[s,k,v].join('-')+'-';
+    const row=data.rows[stem+'1'+aim];
+    const both=[data.rows[stem+'0'+aim],row];
+    const info=s===27?'60002（召唤物）　22214（爆炸物）':[...new Set(both.flatMap(r=>Object.keys(r.objects)))].map(t=>{
+        const [left,right]=both.map(r=>r.objects[t]?.length??0);
+        return t+' × '+(left===right?left:'左 '+left+' / 右 '+right);
+    }).join('　');
+    article.innerHTML='<div class="row"><h3>'+label+'<small>'+id+'</small></h3><span class="dim">'+(info?'OBJ　'+info:'无独立物件')+'</span></div><div class="pair"></div>';
+    for(const right of [0,1]){
+        const key=stem+right+aim, r=data.rows[key];
+        if([...r.end,r.generators_end,r.layers_end,r.summons_end??0].every(n=>n===0))clean++;
+        article.querySelector('.pair').append(renderCard(key,name+' '+label,right));
+    }
+    grid.append(article);
+ });
+ byId('result').textContent=clean+' / '+(data.weapons.length*2)+' 组完成回收';
+}
+buttons.forEach(b=>b.onclick=()=>{mode=b.dataset.mode;refresh()});
+skill.onchange=refresh;
+refresh();
+</script>
+</html>

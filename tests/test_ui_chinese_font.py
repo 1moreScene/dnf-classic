@@ -9,6 +9,7 @@ import unittest
 import test_ui_controls as controls
 import test_ui_runtime as runtime
 from reference_font import BitmapFont, outline_cache
+from viewport import HEIGHT, INSET, WIDTH
 
 
 class ChineseFontTests(unittest.TestCase):
@@ -47,14 +48,14 @@ class ChineseFontTests(unittest.TestCase):
 
     def draw_reference(self,expected,value,position,rgba=(255,255,255),outline=False):
         """先重建原版十六位缓存，再将每个缓存像素合成一次。"""
-        pen=position[0]
+        pen=INSET+position[0]
         for char in value:
             glyph=(self.latin if char.isascii() else self.font).glyph(char);width=glyph['ink_width']
             cache=outline_cache(glyph) if outline else [[0xFFFF if v else 0 for v in row[glyph['ink_left']:glyph['ink_left']+width]] for row in glyph['mask']]
             for y,row in enumerate(cache):
                 for x,word in enumerate(row):
                     xx,yy=pen+x-int(outline),position[1]+self.font.baseline-glyph['top']+y-int(outline)
-                    if word and 0<=xx<640 and 0<=yy<480:
+                    if word and 0<=xx<WIDTH and 0<=yy<HEIGHT:
                         alpha=((word>>12)*17*(rgba[3] if len(rgba)==4 else 255)+127)//255
                         color=rgba[:3] if word==0xFFFF else (0,0,0)
                         at=xx*3;old=expected[yy][at:at+3]
@@ -65,14 +66,14 @@ class ChineseFontTests(unittest.TestCase):
         """从原始字体位图独立构造整张期望画面，比较笔画、位置和字距。"""
         text = controls.control('text', [], [0, 600, 0, int(outline), 0, 1, 255, 255, 255], x=30, y=40)
         report = controls.UiControlTests.run_ui(self, text, [dict(type='set_text', control=0, text=value)], png=True)
-        expected = [bytearray(bytes([39, 35, 43]) * 640) for _ in range(480)]
+        expected = [bytearray(bytes([39, 35, 43]) * WIDTH) for _ in range(HEIGHT)]
         self.draw_reference(expected,value,(30,40),outline=outline)
         self.assertEqual(report['_pixels'], [bytes(row) for row in expected])
 
     def test_cached_outline_and_plain_controls_do_not_share_style(self):
         """相邻控件分别开启和关闭描边；普通文字不能继承前一控件的黑边。"""
         value='中文Ab1 Lv.5';text='';events=[]
-        expected=[bytearray(bytes([39,35,43])*640) for _ in range(480)]
+        expected=[bytearray(bytes([39,35,43])*WIDTH) for _ in range(HEIGHT)]
         for index,outline in enumerate([True,False,True]):
             position=(30,40+index*40)
             text+=controls.control('text',[],[0,600,0,int(outline),0,1,255,255,255],x=position[0],y=position[1],name=f'text-{index}')
@@ -101,7 +102,7 @@ class ChineseFontTests(unittest.TestCase):
         executable=runtime.CLIENT.parent/'examples'/('font_cache.exe' if os.name=='nt' else 'font_cache')
         output=self.folder/'font-cache.png'
         runtime.call(executable,output)
-        expected=[bytearray(bytes.fromhex('51434d')*640) for _ in range(480)]
+        expected=[bytearray(bytes.fromhex('51434d')*WIDTH) for _ in range(HEIGHT)]
         for index,(alpha,bold) in enumerate([(0,False),(64,False),(128,False),(255,False),(128,True),(255,True),(255,False),(255,True)]):
             for dx in range(2 if bold else 1):
                 self.draw_reference(expected,'国田目ABC 123',(30+dx,40+index*40),(211,151,77,alpha),outline=True)

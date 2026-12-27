@@ -1,4 +1,5 @@
 """在临时频道和数据库中验证自助领取，不操作用户窗口或账号。"""
+from viewport import INSET
 from contextlib import closing
 import sqlite3
 import struct
@@ -288,7 +289,7 @@ class ItemClaimTests(unittest.TestCase):
         entry = cp["control_names"].index("claim:open")
         self.assertEqual(cp["ui"]["parameters"][entry]["type"], "basic_button")
         rect = next(hit["rect"] for hit in cp["ui"]["hits"] if hit["control"] == entry)
-        self.assertEqual(rect[0] + rect[2], 630)
+        self.assertEqual(rect[0] + rect[2], 630 + INSET)
         self.assertEqual(opened["game-window:claim:title"]["text"], "物品自助领取")
         self.assertEqual([opened[f"claim:tab:{i}"]["text"] for i in range(6)],
                          ["装备", "消耗品", "材料", "副职材料", "装扮", "徽章"])
@@ -315,7 +316,7 @@ class ItemClaimTests(unittest.TestCase):
         hover = png(self.root / "rarity.png")[2]
         left, y, _, h = hits[5]
         for dy in range(-3, h + 3):
-            line = slice((left + 6) * 3, 320 * 3)  # 避开指针本身。
+            line = slice((INSET + left + 6) * 3, (INSET + 320) * 3)  # 避开指针本身。
             different = normal[y + dy][line] != hover[y + dy][line]
             self.assertEqual(different, dy in (0, 1, 2, 3, 36, 37, 38, 39), dy)
 
@@ -334,7 +335,7 @@ class ItemClaimTests(unittest.TestCase):
                 self.assertEqual(rows["list_layout"]["colors"][index], list(rgba))
                 y = hits[index][1] + 15
                 self.assertTrue(any(line[x:x+3] == rgba[:3] for line in image[y:y + 14]
-                                    for x in range((left + 41) * 3, 320 * 3, 3)), item)
+                                    for x in range((INSET + left + 41) * 3, (INSET + 320) * 3, 3)), item)
 
         verify_names("colors", "rarity.png", 9, [(28200, 0), (28201, 1), (28207, 2)])
         verify_names("caps", "caps.png", 0, [(42600, 0), (42601, 2)])

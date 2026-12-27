@@ -18,6 +18,7 @@ def play(job, replay, hit=False, target_job=None):
                                 cwd=ROOT, capture_output=True, timeout=90)
         if result.returncode:
             raise RuntimeError(result.stderr.decode())
+        replay.check_screenshots()
         return json.loads(result.stdout)['checkpoints']
 
 

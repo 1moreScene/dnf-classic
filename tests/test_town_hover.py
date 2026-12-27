@@ -1,4 +1,5 @@
 """隔离执行固定版 EXE 的拾取和单色绘图，并逐像素检查离屏城镇角色。"""
+from viewport import INSET, WIDTH
 import os
 from pathlib import Path
 import unittest
@@ -207,7 +208,7 @@ class OutlineReference(TownReference):
                 for u, v in layers:
                     if (u + dx, v + dy) in opaque:
                         continue
-                    at = ((v + dy) * 640 + u + dx) * 3
+                    at = ((v + dy) * WIDTH + INSET + u + dx) * 3
                     for i, channel in enumerate((155, 255, 0)):
                         old = self.canvas[at + i]
                         self.canvas[at + i] = (channel * alpha + old * (255 - alpha) + 127) // 255

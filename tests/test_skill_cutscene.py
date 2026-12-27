@@ -18,6 +18,7 @@ from reference_ani import parse
 from reference_npk import decode_pixels, filename_key, parse_img, read_index
 from reference_pvf import Archive
 from version_manifest import load_sources
+from viewport import WIDTH, HEIGHT, SIZE
 
 ROOT = characters.ROOT
 OUTPUT = ROOT / "artifacts/skill-cutscene"
@@ -79,22 +80,22 @@ def entries(raw):
 
 
 def reference(body, offset, x, mirror):
-    """按首帧裁剪宽整除二的旋转中心合成完整 640 × 480 画面，独立处理 BGRA 和屏幕裁剪。"""
+    """按首帧裁剪宽整除二的旋转中心合成完整桌面宽屏画面，独立处理 BGRA 和屏幕裁剪。"""
     image = parse_img(body)
     frame = image["frames"][0]
     _, pixels = decode_pixels(body, image, 0)
     width = frame["width"]
     background = (39, 35, 43)
-    rgb = bytearray(background * (640 * 480))
+    rgb = bytearray(bytes(background) * (WIDTH * HEIGHT))
     for i in range(width * frame["height"]):
         sy, sx = divmod(i, width)
         dx = x + offset[0] + frame["trim_x"] + sx
         if mirror:
-            dx = 640 - width - x + offset[0] + 2 * (width // 2) - sx - 1
-        dy = 480 + offset[1] + frame["trim_y"] + sy
-        if 0 <= dx < 640 and 0 <= dy < 480:
+            dx = WIDTH - width - x + offset[0] + 2 * (width // 2) - sx - 1
+        dy = HEIGHT + offset[1] + frame["trim_y"] + sy
+        if 0 <= dx < WIDTH and 0 <= dy < HEIGHT:
             b, g, r, a = pixels[4*i:4*i+4]
-            at = 3 * (dy * 640 + dx)
+            at = 3 * (dy * WIDTH + dx)
             for j, c in enumerate((r, g, b)):
                 rgb[at+j] = (c*a + background[j]*(255-a) + 127) // 255
     return bytes(rgb)
@@ -124,6 +125,6 @@ class SkillCutSceneResources(unittest.TestCase):
             for facing in ("Left", "Right"):
                 for ms, x in [(40, -200), (144, -5), (1009, -193), (1501, -400)]:
                     width, height, rows = png(Path(folder)/f"{facing}-{ms}.png")
-                    self.assertEqual((width, height), (640, 480))
+                    self.assertEqual((width, height), SIZE)
                     expected = reference(body, offset, x, facing == "Left")
                     self.assertTrue(b"".join(rows) == expected, (ms, facing))

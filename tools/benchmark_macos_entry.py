@@ -8,6 +8,7 @@ import subprocess
 
 from benchmark_macos_tutorial import ROOT, characters, summarize
 from test_account import WAIT, click
+from viewport import check_frame
 
 
 def measure(fixture, client, out, page, actions, frames, visible, sync=False, background=False):
@@ -37,6 +38,7 @@ def measure(fixture, client, out, page, actions, frames, visible, sync=False, ba
     data = json.loads(profile.read_bytes())
     if not data['completed'] or data['presented_frames'] != frames:
         raise RuntimeError(f'{name} 提交不完整')
+    check_frame(out / (name + '.png'))
     result = summarize(data, 0)
     result.update(visible=visible, frames=frames, verified='IOSurface verified=' in log)
     expect_sync = sync or background

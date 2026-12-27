@@ -1,4 +1,5 @@
 """全量核对 EQU，独立注入脚本、归档及穿戴错误，实测选角与城镇外观。"""
+from viewport import HEIGHT, INSET, WIDTH
 from contextlib import closing
 import json
 from pathlib import Path
@@ -399,7 +400,7 @@ class EquipmentSession(unittest.TestCase):
             for data in [slot['icon'], point['ui']['skill_info']]:
                 self.assertEqual((data['learned_level'], data['level']), (1, expected), name)
             label, value = native.level_label(1, expected)
-            ref.canvas = bytearray(640 * 480 * 3)
+            ref.canvas = bytearray(WIDTH * HEIGHT * 3)
             ref.sprite('character/swordman/effect/skillicon.img', 94, (408, 441))
             ref.sprite('interface/skillbuywindow.img', label, (417, 441))
             from reference_npk import resolve
@@ -410,7 +411,7 @@ class EquipmentSession(unittest.TestCase):
             ref.sprite('interface/option/shortcut.img', slot['key'], (408, 441))
             actual = b''.join(png(self.root/(name+'.png'))[2])
             for y in range(441, 450):
-                start = (640*y + 417)*3
+                start = (WIDTH*y + INSET + 417)*3
                 self.assertEqual(actual[start:start+54], ref.canvas[start:start+54], (name, y))
         with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
             self.assertEqual(db.execute('SELECT level FROM character_skills WHERE skill_id=46').fetchall(), [(1,)])

@@ -1,4 +1,5 @@
 """用两个临时角色互寄，直接核对频道的附件段、信件段和物品实例。"""
+from viewport import INSET
 from contextlib import closing
 import sqlite3
 import struct
@@ -346,7 +347,7 @@ class Mailbox(unittest.TestCase):
         pts=self.ui(events,"mailbox")[0]["checkpoints"]
         def band(name):
             """只比较第一格左半边，排除光标精灵。"""
-            return [line[78*3:160*3] for line in png(self.root/(name+'.png'))[2][199:239]]
+            return [line[(78+INSET)*3:(160+INSET)*3] for line in png(self.root/(name+'.png'))[2][199:239]]
         initial=band('first')
         self.assertNotEqual(initial,band('hover'))
         self.assertEqual(initial,band('out'))

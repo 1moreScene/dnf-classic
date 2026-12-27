@@ -10,7 +10,7 @@ from unicorn import UC_HOOK_CODE
 from unicorn.x86_const import UC_X86_REG_EBP, UC_X86_REG_EIP, UC_X86_REG_ESP, UC_X86_REG_FPCW
 
 import test_characters as characters
-from test_town_presence import enter_street
+from test_town_presence import camera, enter_street
 from reference_virtual_character_exe import OriginalVirtualCharacter
 from reference_ani import parse
 from reference_npk import filename_key, read_index, parse_img, resolve
@@ -43,9 +43,10 @@ class OriginalClick(OriginalVirtualCharacter):
         self.write_i(0x108c6bc, self.owner)
         self.write_i(self.owner + 0x2c, self.owner + 0x100)
         self.write_i(0x1091f94, 0)
+        origin = camera(town)
         for axis in range(2):
             self.write_i(0x12907c4 + 4 * axis, point[axis])
-            self.write_i(0x20b227c + 4 * axis, town['camera'][axis])
+            self.write_i(0x20b227c + 4 * axis, origin[axis])
         self.cpu.reg_write(UC_X86_REG_EBP, 0x200e000)
         self.cpu.reg_write(UC_X86_REG_ESP, 0x200dc00)
         self.cpu.reg_write(UC_X86_REG_FPCW, 0x27f)
@@ -120,9 +121,9 @@ class TownMove(unittest.TestCase):
         self.assertEqual(mark(states['release'])['position'], [490, 324])
         self.check_pixels([490, 324])
         self.assertEqual(mark(states['walking'])['animation']['frame'], 1)
-        camera = states['walking']['town']['camera']
-        self.assertGreater(camera[0], initial['camera'][0])
-        self.assertEqual(mark(states['walking'])['position'], [actual['target'][0] - camera[0], 324])
+        cx, _ = camera(states['walking']['town'])
+        self.assertGreater(cx, camera(initial)[0])
+        self.assertEqual(mark(states['walking'])['position'], [actual['target'][0] - cx, 324])
         self.assertEqual(states['straight']['town']['player']['directions'], ['Right', 'Stopped'])
         self.assertIsNone(mark(states['hidden']))
         self.assertEqual(sounds(states['rest']), 1)

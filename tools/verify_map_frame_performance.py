@@ -9,6 +9,7 @@ from pathlib import Path
 import subprocess
 
 from verify_frame_performance import ROOT, capture_process, summarize, add_memory_summary, meets_target
+from viewport import SIZE
 
 EXAMPLE=ROOT/'target/debug/examples/map_frame_performance.exe'
 
@@ -58,7 +59,7 @@ def main():
                 break
             report=json.loads(profile.read_bytes())
             assert report['completed'] and report['presented_frames']==args.frames
-            assert all(frame['controls']>0 and frame['surface']==[640,480] for frame in report['frames'])
+            assert all(frame['controls']>0 and tuple(frame['surface']) == SIZE for frame in report['frames'])
             measured=summarize(report,100)
             add_memory_summary(measured,report,memory,100)
             runs.append(measured)

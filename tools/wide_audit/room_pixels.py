@@ -65,7 +65,7 @@ def audit(item):
             if background.is_file():
                 result['terrain']=measure(background,view['origin'][0],meta['span'])
                 result['files']+=1
-        if w==640 and view['center']:
+        if w==854 and view['center']:
             result['base']=measure(folder/(stem+'.png'),view['origin'][0],meta['span'])['clear']
         if w==1067:
             result.setdefault('changed',{})[stem]=(

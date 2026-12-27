@@ -1,0 +1,957 @@
+{
+  "exe": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "pvf": "a3c310fac8d741d1dea7a06ef6a33c356efc51901b0a4bb40ed2c7767ec54697",
+  "version": 50325,
+  "ranges": {
+    "experiment_input": [
+      "0x740b43",
+      "0x740c80",
+      "76026770ebe93bea922f3cb3cc0cc71d5435e3663cd01cbc7ee3aa19bf0935fb"
+    ],
+    "drill_cast": [
+      "0x740f21",
+      "0x740f4f",
+      "602b23e9558340ffd403f899d70ab5fd2a340e7293328fbe0385d9f514ac330d"
+    ],
+    "drill_create": [
+      "0x753312",
+      "0x75345f",
+      "914ca99715bfe54ea00466e1b6518dbd869743c55b2c64f17a99686b49d627a6"
+    ],
+    "drill_control": [
+      "0x73f4e8",
+      "0x73f842",
+      "5c15ab5bdf195ccb21394bdb0de185d53e5bb4c7501019c4b5001423c72ae2de"
+    ],
+    "drill_speed": [
+      "0x73a252",
+      "0x73a58b",
+      "3e1b0f1221dafbf7cb541ae66f391bb0bc51755a36aa155c1ce002fd956e35bf"
+    ],
+    "drill_physics": [
+      "0x69d699",
+      "0x69d8bb",
+      "ae51f8b48cba1d1132b87da9357bf769010aa3059b05f87b64336f2a81a485b3"
+    ],
+    "drill_hit_timer": [
+      "0x73e260",
+      "0x73e300",
+      "17cd5603e9b8d2d62cfaa5075f655f9bbcf7e793cc0dd3361a103e0574d86198"
+    ],
+    "drill_ready": [
+      "0x69db30",
+      "0x69eaa0",
+      "2f560806453aa0718518b540d6e855223db19463aa388193a2cbb6e1c26b0799"
+    ],
+    "drill_ride": [
+      "0x74a1ec",
+      "0x74adfc",
+      "3fee57466bfecffa5d538b8ffed701de5b0493cb18bc376c3b5a02373102b473"
+    ],
+    "drill_exit": [
+      "0x73a58b",
+      "0x73a810",
+      "e0ac1c9b9037fa5139458ab81fbc0d5e12a31e1002731c8221abc55abdd70563"
+    ],
+    "input": [
+      "0x742520",
+      "0x7430bf",
+      "35dd6cea475035ca1c78ec32c9e0d411bfcd4b7d807d906e2fb360ea532ad983"
+    ],
+    "speed_reader": [
+      "0x73a8c9",
+      "0x73aac3",
+      "3798781dd298951045eb2205733b7dd4aac023c442c12d3ca863261b9e883b39"
+    ],
+    "collider_targets": [
+      "0x690850",
+      "0x690f00",
+      "48cbcc666718216b797802d6d80f3a351d35929a7f81d297d3ed8739672f3ed4"
+    ],
+    "collider_effects": [
+      "0x692480",
+      "0x6927d0",
+      "c1416846fd79ee02d436a2643a4e77f5594cf72c345db8a059065f14302103bf"
+    ],
+    "collider_draw": [
+      "0x68f800",
+      "0x68fe40",
+      "703350a9978e3ef3463693f7a2211ba9e797e008ac15d3d90b81ea417377335b"
+    ],
+    "collider_audio_stop": [
+      "0x690027",
+      "0x690045",
+      "ca6f88ec202b0d3ee5d77edae1b010a7b5477176a56a9a7e70c31231a3cfeb23"
+    ],
+    "collider_audio_unregister": [
+      "0x6927ff",
+      "0x692828",
+      "2b2164b96183f4d558de403a85b9acb132b64f4a76cc4daecf056adb7ab23805"
+    ],
+    "collider_audio_start": [
+      "0x6904fe",
+      "0x69052c",
+      "32a50173ce287555705bdcdd921b171e90462399532b6b32daa54bef056e8f59"
+    ],
+    "collider_warning": [
+      "0x6921c7",
+      "0x69235e",
+      "60b73d1ef20b1ea5673212f8192c37d1444d0356169890d5186cda2f6b7dce8f"
+    ],
+    "collider_arcs": [
+      "0x5d6cb0",
+      "0x5d7469",
+      "e914b20abcf82669233d06ab8fe1e297861af96034db8f2c3bcac348eed34767"
+    ],
+    "pull_filters": [
+      "0x5ac3d0",
+      "0x5ac54f",
+      "48b5a20d6795833c7991cfa275dfcf6349b445722e80623d9bab3774cac59fed"
+    ],
+    "collider_boxes": [
+      "0x6914f7",
+      "0x69189f",
+      "c2e7b1cd9657cb307d4e8d888a5c18ba6fcad54de6a5a489b6409f719c2d1968"
+    ],
+    "volley_limit": [
+      "0x696450",
+      "0x69650d",
+      "31f2dc19ddf4500601d3db302b9413af9f52f3e86300866f8745d4a91b578424"
+    ],
+    "volley_attack": [
+      "0x696f70",
+      "0x697290",
+      "38765f83336dffda6b06f7e17dc96a6242ccfcf068219e1f07220a2207c75beb"
+    ],
+    "control": [
+      "0x73e7db",
+      "0x73ea9a",
+      "6e06bbb87ed5f272c540817a97865f1aeb57d13754202b8e8dc7f4551c4dde67"
+    ],
+    "exit": [
+      "0x74444b",
+      "0x74469a",
+      "226a3e447de8dd1e7abde24810c3665a4d522a2d75211551a81a3f3a9b7ec896"
+    ],
+    "anti_gravity": [
+      "0x74b76a",
+      "0x74bc90",
+      "6149241b84c7404b7ac914bac2787342b194476f3572a8a428f0080314a88798"
+    ],
+    "anti_gravity_object": [
+      "0x687fb0",
+      "0x689140",
+      "48c53b0917d41c2b3fff610723198f8d986474242f6ccd50e535cddb87d95af5"
+    ],
+    "anti_gravity_landing": [
+      "0x5d5040",
+      "0x5d51b0",
+      "4c1ddfacbbd9bc2bbf5047ca46c476bc35c6db547d0ec22ebdcf0cfb37a4b44d"
+    ],
+    "grab_gate": [
+      "0x72db30",
+      "0x72dbbb",
+      "dfe57fe4e217bd488d461494700a1ba2891f6dfdf57cc11ce2c4e24acf39cf53"
+    ],
+    "collider": [
+      "0x74bc90",
+      "0x74c517",
+      "5f2aea011929a052b6efbe599ed3a5eed691c14addf98d6beacdc1b180d5d382"
+    ],
+    "collider_object": [
+      "0x6900e0",
+      "0x692480",
+      "94751d031535cba3ed8479184ee62cdf750a3d778cc4d4e33f12d6e0dddc20bf"
+    ],
+    "furnace": [
+      "0x74c517",
+      "0x74ce10",
+      "0da970e694be9134c00f830c7f5b696968d3a0e9d5d75843f30d8b5605578896"
+    ],
+    "furnace_object": [
+      "0x6956f0",
+      "0x697d00",
+      "4bf89aa73b16eac06c593344702e5c72d9becca3fc8a1dac98bd388889edb823"
+    ],
+    "fusion_cast": [
+      "0x74ce10",
+      "0x74d24b",
+      "70fc2179af3090eb36508b2815699f93f71ac560007afe5431b75d9a3baaab16"
+    ],
+    "fusion_stages": [
+      "0x72e900",
+      "0x72f010",
+      "677046c959c488e066ea773cf7f81956ec6034fce8489c4005f577d8ad7c1a7c"
+    ],
+    "fluore_rasa": [
+      "0x693340",
+      "0x693e50",
+      "73d101e2681efd833c69bbd2d93c7d927042baf04701aafcc253c32b59caffd6"
+    ],
+    "lantern_factory": [
+      "0x698dd0",
+      "0x699400",
+      "940c73f033cc1af52c34eab2671fcba4d1301279b29f1d683059a707b806328b"
+    ],
+    "lantern_runner": [
+      "0x7d3970",
+      "0x7d3b90",
+      "056b6eb606b701d3f83d2b8d33378c3d221c30969a3add792699f9392adc816e"
+    ],
+    "frost_spin": [
+      "0x694380",
+      "0x694f70",
+      "2263d0f0d42ac98b76e811fc581a4ea03e0a4149c642acbb6154cf50d191d1fe"
+    ],
+    "pluto_punch": [
+      "0x69eb00",
+      "0x69f3c0",
+      "a9f53b5423a71b9b49035a6dae186294462b005303f69785fd80b32da9f2c175"
+    ],
+    "stationary": [
+      "0x4fa3a0",
+      "0x4fa610",
+      "0c606333f8b6e3d263b5f1be55c53ab9290b34cbd55cbb34dd89139bd63306c0"
+    ],
+    "receive": [
+      "0x944f0d",
+      "0x94500b",
+      "dd9baf5f766fd476308c418af95718c37dffe5a519f9508d753fff06b9df2229"
+    ]
+  },
+  "tables": {
+    "0xddc104": [
+      1500,
+      3000,
+      3600,
+      4500,
+      5100,
+      5700,
+      6300,
+      6900,
+      7500,
+      8100,
+      8700,
+      9300,
+      15000
+    ],
+    "0xddc138": [
+      3,
+      1,
+      2,
+      3,
+      1,
+      2,
+      0,
+      1,
+      2,
+      0,
+      1,
+      2,
+      0
+    ],
+    "0xddc16c": [
+      0,
+      1,
+      2,
+      4
+    ],
+    "0xddc17c": [
+      150,
+      0,
+      0,
+      -50,
+      150,
+      0,
+      -100,
+      0
+    ],
+    "0xddbf88": [
+      35,
+      -80,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      35,
+      -80,
+      40,
+      -80,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      35,
+      -80,
+      40,
+      -80,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "0xdc4a1c": [
+      25,
+      -109,
+      29,
+      -24,
+      -29,
+      -9,
+      -39,
+      -53,
+      -15,
+      -103
+    ]
+  },
+  "motions": {
+    "40": "Animation/AntiGravityStarter.ani",
+    "41": "Animation/MegaDrillSuccess.ani",
+    "42": "Animation/MegaDrillGreat.ani",
+    "43": "Animation/FluoreColliderCast.ani",
+    "44": "Animation/FluoreColliderAppear.ani",
+    "45": "Animation/FluoreColliderRun.ani",
+    "46": "Animation/FluoreColliderShock.ani",
+    "47": "Animation/HeatingFurnaceCast.ani",
+    "48": "Animation/HeatingFurnaceJump.ani",
+    "49": "Animation/FusionCraftCast.ani",
+    "50": "Animation/FusionCraftMake1.ani",
+    "51": "Animation/FusionCraftMake2.ani",
+    "52": "Animation/FusionCraftMake3.ani",
+    "53": "Animation/FusionCraftMake4.ani"
+  },
+  "control": [
+    {
+      "rate": 0.0,
+      "directions": [
+        4,
+        4
+      ],
+      "bytes": "01000000000000c04050009600bc0278050404",
+      "speed": 80,
+      "interval": 1400
+    },
+    {
+      "rate": 0.0,
+      "directions": [
+        0,
+        2
+      ],
+      "bytes": "01000000000000c04050009600bc0278050002",
+      "speed": 80,
+      "interval": 1400
+    },
+    {
+      "rate": 0.0,
+      "directions": [
+        1,
+        3
+      ],
+      "bytes": "01000000000000c04050009600bc0278050103",
+      "speed": 80,
+      "interval": 1400
+    },
+    {
+      "rate": 1.0,
+      "directions": [
+        4,
+        4
+      ],
+      "bytes": "010000803f0000c04050009600bc0278050404",
+      "speed": 91,
+      "interval": 1283
+    },
+    {
+      "rate": 1.0,
+      "directions": [
+        0,
+        2
+      ],
+      "bytes": "010000803f0000c04050009600bc0278050002",
+      "speed": 91,
+      "interval": 1283
+    },
+    {
+      "rate": 1.0,
+      "directions": [
+        1,
+        3
+      ],
+      "bytes": "010000803f0000c04050009600bc0278050103",
+      "speed": 91,
+      "interval": 1283
+    },
+    {
+      "rate": 2.75,
+      "directions": [
+        4,
+        4
+      ],
+      "bytes": "01000030400000c04050009600bc0278050404",
+      "speed": 112,
+      "interval": 1079
+    },
+    {
+      "rate": 2.75,
+      "directions": [
+        0,
+        2
+      ],
+      "bytes": "01000030400000c04050009600bc0278050002",
+      "speed": 112,
+      "interval": 1079
+    },
+    {
+      "rate": 2.75,
+      "directions": [
+        1,
+        3
+      ],
+      "bytes": "01000030400000c04050009600bc0278050103",
+      "speed": 112,
+      "interval": 1079
+    },
+    {
+      "rate": 3.0,
+      "directions": [
+        4,
+        4
+      ],
+      "bytes": "01000040400000c04050009600bc0278050404",
+      "speed": 115,
+      "interval": 1050
+    },
+    {
+      "rate": 3.0,
+      "directions": [
+        0,
+        2
+      ],
+      "bytes": "01000040400000c04050009600bc0278050002",
+      "speed": 115,
+      "interval": 1050
+    },
+    {
+      "rate": 3.0,
+      "directions": [
+        1,
+        3
+      ],
+      "bytes": "01000040400000c04050009600bc0278050103",
+      "speed": 115,
+      "interval": 1050
+    },
+    {
+      "rate": 5.9999,
+      "directions": [
+        4,
+        4
+      ],
+      "bytes": "012effbf400000c04050009600bc0278050404",
+      "speed": 149,
+      "interval": 700
+    },
+    {
+      "rate": 5.9999,
+      "directions": [
+        0,
+        2
+      ],
+      "bytes": "012effbf400000c04050009600bc0278050002",
+      "speed": 149,
+      "interval": 700
+    },
+    {
+      "rate": 5.9999,
+      "directions": [
+        1,
+        3
+      ],
+      "bytes": "012effbf400000c04050009600bc0278050103",
+      "speed": 149,
+      "interval": 700
+    },
+    {
+      "rate": 6.0,
+      "directions": [
+        4,
+        4
+      ],
+      "bytes": "010000c0400000c04050009600bc0278050404",
+      "speed": 150,
+      "interval": 700
+    },
+    {
+      "rate": 6.0,
+      "directions": [
+        0,
+        2
+      ],
+      "bytes": "010000c0400000c04050009600bc0278050002",
+      "speed": 150,
+      "interval": 700
+    },
+    {
+      "rate": 6.0,
+      "directions": [
+        1,
+        3
+      ],
+      "bytes": "010000c0400000c04050009600bc0278050103",
+      "speed": 150,
+      "interval": 700
+    },
+    {
+      "rate": 8.25,
+      "directions": [
+        4,
+        4
+      ],
+      "bytes": "01000004410000c04050009600bc0278050404",
+      "speed": 150,
+      "interval": 700
+    },
+    {
+      "rate": 8.25,
+      "directions": [
+        0,
+        2
+      ],
+      "bytes": "01000004410000c04050009600bc0278050002",
+      "speed": 150,
+      "interval": 700
+    },
+    {
+      "rate": 8.25,
+      "directions": [
+        1,
+        3
+      ],
+      "bytes": "01000004410000c04050009600bc0278050103",
+      "speed": 150,
+      "interval": 700
+    }
+  ],
+  "drill": [
+    {
+      "grade": 1,
+      "rate": 0.0,
+      "speed": 100.0,
+      "pull": [],
+      "interval": 300
+    },
+    {
+      "grade": 1,
+      "rate": 1.0,
+      "speed": 111.11111450195312,
+      "pull": [],
+      "interval": 270
+    },
+    {
+      "grade": 1,
+      "rate": 2.9999,
+      "speed": 142.85714721679688,
+      "pull": [],
+      "interval": 210
+    },
+    {
+      "grade": 1,
+      "rate": 3.0,
+      "speed": 142.85714721679688,
+      "pull": [
+        50,
+        50,
+        20
+      ],
+      "interval": 210
+    },
+    {
+      "grade": 1,
+      "rate": 3.125,
+      "speed": 145.63107299804688,
+      "pull": [
+        50,
+        53,
+        21
+      ],
+      "interval": 206
+    },
+    {
+      "grade": 1,
+      "rate": 4.75,
+      "speed": 191.0828094482422,
+      "pull": [
+        50,
+        93,
+        37
+      ],
+      "interval": 157
+    },
+    {
+      "grade": 1,
+      "rate": 5.0,
+      "speed": 200.0,
+      "pull": [
+        50,
+        100,
+        40
+      ],
+      "interval": 150
+    },
+    {
+      "grade": 1,
+      "rate": 7.5,
+      "speed": 200.0,
+      "pull": [
+        50,
+        100,
+        40
+      ],
+      "interval": 150
+    },
+    {
+      "grade": 2,
+      "rate": 0.0,
+      "speed": 100.0,
+      "pull": [],
+      "interval": 300
+    },
+    {
+      "grade": 2,
+      "rate": 1.0,
+      "speed": 111.11111450195312,
+      "pull": [],
+      "interval": 270
+    },
+    {
+      "grade": 2,
+      "rate": 2.9999,
+      "speed": 142.85714721679688,
+      "pull": [],
+      "interval": 210
+    },
+    {
+      "grade": 2,
+      "rate": 3.0,
+      "speed": 142.85714721679688,
+      "pull": [
+        75,
+        75,
+        30
+      ],
+      "interval": 210
+    },
+    {
+      "grade": 2,
+      "rate": 3.125,
+      "speed": 145.63107299804688,
+      "pull": [
+        75,
+        79,
+        31
+      ],
+      "interval": 206
+    },
+    {
+      "grade": 2,
+      "rate": 4.75,
+      "speed": 191.0828094482422,
+      "pull": [
+        75,
+        140,
+        56
+      ],
+      "interval": 157
+    },
+    {
+      "grade": 2,
+      "rate": 5.0,
+      "speed": 200.0,
+      "pull": [
+        75,
+        150,
+        60
+      ],
+      "interval": 150
+    },
+    {
+      "grade": 2,
+      "rate": 7.5,
+      "speed": 200.0,
+      "pull": [
+        75,
+        150,
+        60
+      ],
+      "interval": 150
+    }
+  ],
+  "stones": {
+    "samples": [
+      5,
+      76,
+      147,
+      218,
+      289,
+      360,
+      431,
+      502,
+      573,
+      644,
+      715,
+      786,
+      857,
+      928,
+      999,
+      46,
+      117,
+      188,
+      259,
+      330,
+      401,
+      472,
+      543,
+      614,
+      685,
+      756,
+      827,
+      898,
+      969,
+      16,
+      87,
+      158,
+      229,
+      300,
+      371,
+      442,
+      513,
+      584,
+      655,
+      726,
+      797,
+      868,
+      939,
+      1010,
+      57,
+      128,
+      199,
+      270,
+      341,
+      412,
+      483,
+      554,
+      625,
+      696,
+      767,
+      838
+    ],
+    "rows": [
+      {
+        "grade": 0,
+        "directions": [
+          4,
+          4
+        ],
+        "data": [
+          "00be0101040200000201000000000000500085eb894007",
+          "00be0100ce010000180100000000000061000000404007",
+          "00be01016901000039010000000000005000eb51804007",
+          "00be0100cf00000018010000000000006100cdcc2c4007",
+          "00be0101ce000000ee000000000000005000a3706d4007",
+          "00be0100ca000000a00000000000000061009999194007",
+          "00be01017c010000a3000000000000005000703d5a4007",
+          "00be0100bf010000a00000000000000061006666064007"
+        ]
+      },
+      {
+        "grade": 0,
+        "directions": [
+          0,
+          2
+        ],
+        "data": [
+          "00be010155010000d300000000000000500085eb894007",
+          "00be01002b010000db0000000000000061000000404007",
+          "00be0101f1000000f7000000000000005000eb51804007",
+          "00be010082000000db000000000000006100cdcc2c4007",
+          "00be01018d000000c6000000000000005000a3706d4007",
+          "00be01007d0000008d0000000000000061009999194007",
+          "00be01010401000095000000000000005000703d5a4007",
+          "00be01001c0100008d0000000000000061006666064007"
+        ]
+      },
+      {
+        "grade": 0,
+        "directions": [
+          1,
+          3
+        ],
+        "data": [
+          "00be0101450200002301000000000000500085eb894007",
+          "00be01001b0200002b0100000000000061000000404007",
+          "00be0101e101000047010000000000005000eb51804007",
+          "00be0100720100002b010000000000006100cdcc2c4007",
+          "00be01017d01000016010000000000005000a3706d4007",
+          "00be01006d010000dd0000000000000061009999194007",
+          "00be0101f4010000e5000000000000005000703d5a4007",
+          "00be01000c020000dd0000000000000061006666064007"
+        ]
+      },
+      {
+        "grade": 1,
+        "directions": [
+          4,
+          4
+        ],
+        "data": [
+          "0101040200000201000000000000500085eb894007",
+          "0100ce010000180100000000000061000000404007",
+          "01016901000039010000000000005000eb51804007",
+          "0100cf00000018010000000000006100cdcc2c4007",
+          "0101ce000000ee000000000000005000a3706d4007",
+          "0100ca000000a00000000000000061009999194007",
+          "01017c010000a3000000000000005000703d5a4007",
+          "0100bf010000a00000000000000061006666064007"
+        ]
+      },
+      {
+        "grade": 1,
+        "directions": [
+          0,
+          2
+        ],
+        "data": [
+          "010155010000d300000000000000500085eb894007",
+          "01002b010000db0000000000000061000000404007",
+          "0101f1000000f7000000000000005000eb51804007",
+          "010082000000db000000000000006100cdcc2c4007",
+          "01018d000000c6000000000000005000a3706d4007",
+          "01007d0000008d0000000000000061009999194007",
+          "01010401000095000000000000005000703d5a4007",
+          "01001c0100008d0000000000000061006666064007"
+        ]
+      },
+      {
+        "grade": 1,
+        "directions": [
+          1,
+          3
+        ],
+        "data": [
+          "0101450200002301000000000000500085eb894007",
+          "01001b0200002b0100000000000061000000404007",
+          "0101e101000047010000000000005000eb51804007",
+          "0100720100002b010000000000006100cdcc2c4007",
+          "01017d01000016010000000000005000a3706d4007",
+          "01006d010000dd0000000000000061009999194007",
+          "0101f4010000e5000000000000005000703d5a4007",
+          "01000c020000dd0000000000000061006666064007"
+        ]
+      },
+      {
+        "grade": 2,
+        "directions": [
+          4,
+          4
+        ],
+        "data": [
+          "0201040200000201000000000000500085eb894007",
+          "0200ce010000180100000000000061000000404007",
+          "02016901000039010000000000005000eb51804007",
+          "0200cf00000018010000000000006100cdcc2c4007",
+          "0201ce000000ee000000000000005000a3706d4007",
+          "0200ca000000a00000000000000061009999194007",
+          "02017c010000a3000000000000005000703d5a4007",
+          "0200bf010000a00000000000000061006666064007"
+        ]
+      },
+      {
+        "grade": 2,
+        "directions": [
+          0,
+          2
+        ],
+        "data": [
+          "020155010000d300000000000000500085eb894007",
+          "02002b010000db0000000000000061000000404007",
+          "0201f1000000f7000000000000005000eb51804007",
+          "020082000000db000000000000006100cdcc2c4007",
+          "02018d000000c6000000000000005000a3706d4007",
+          "02007d0000008d0000000000000061009999194007",
+          "02010401000095000000000000005000703d5a4007",
+          "02001c0100008d0000000000000061006666064007"
+        ]
+      },
+      {
+        "grade": 2,
+        "directions": [
+          1,
+          3
+        ],
+        "data": [
+          "0201450200002301000000000000500085eb894007",
+          "02001b0200002b0100000000000061000000404007",
+          "0201e101000047010000000000005000eb51804007",
+          "0200720100002b010000000000006100cdcc2c4007",
+          "02017d01000016010000000000005000a3706d4007",
+          "02006d010000dd0000000000000061009999194007",
+          "0201f4010000e5000000000000005000703d5a4007",
+          "02000c020000dd0000000000000061006666064007"
+        ]
+      }
+    ]
+  },
+  "sources": {
+    "data/skill/mage.sd": "707d2f034a012fcefc4cbb3db79f362907f59fcd8765a93463f3e72f790e2ae6",
+    "character/mage/mage.chr": "23e7e84202617fc06c47ae2829eb3475112b45e5aa0c5c39afb746a4b1792698",
+    "character/mage/particle/frostspin.ptl": "96d9ae373808c83647e15f9ada5f9db5aa12b8c9af544c4816b180ceb5bef675",
+    "character/mage/effect/particle/megadrilldestroy.ptl": "cb31b2f6d28177e2ced90704095d937165995a37bb51922efbab48f3211b87cf",
+    "passiveobject/character/mage/particle/heatingfurnacedestroy.ptl": "0cf3822a31438e5b65395e98efd672459ed4ef65d3966cec92fe98464a118fa1",
+    "passiveobject/character/mage/particle/fluorecolliderdestroy.ptl": "c7fa3a266dcbcbbeee3911f5f6800581a8a1234488a24b87d32b545e1fdc755b",
+    "skill/mage/antigravitystarter.skl": "cda98f422670ea3ed6ac58aab692fc50eb3acbddc59e54bbd6aa37810149adc7",
+    "skill/mage/megadrill.skl": "35987075da65782b0aa8028a52d2de0df552d2066d67f9f7cf4b9e0b105ad745",
+    "skill/mage/fluorecollider.skl": "1f15ac21cee4f47efe7a166e4d721e817b7b2444346e3ff64d7c36e0e6a6b70c",
+    "skill/mage/heatingfurnace.skl": "bea0037890af232f1c98f98d3e81e17afc9140c33534136c21a5d6386d21f529",
+    "skill/mage/fusioncraft.skl": "8c6418086824ea83f55ad35c2ccccbd9f1e2adb6dead87d8d5248e2b16120924",
+    "passiveobject/character/mage/antigravitystarter.obj": "3ba47222367bfde5c8f70c07d465553bbca214841663fec09636a122f7998924",
+    "passiveobject/character/mage/antigravitybodyhitnone.obj": "83d549890cc9ee43ba0e5f8a145d79039f4b51a1c7b880bc4ff051301fed7013",
+    "passiveobject/character/mage/antigravitystartersub.obj": "beac26b3eb181c72aec22833879e1c083207df1c6c1f52838a861589546e83ea",
+    "passiveobject/character/mage/antigravitynoneexplosion.obj": "3e0d5a27637cacaf1b6b4cb5024825a903a7e23d2264a246d322ba997ac30481",
+    "passiveobject/character/mage/megadrillnoneexplosion.obj": "ccf17ac15ab4ea6aeca151a911a05a22b892252fce1e1ecce045ce3cef303618",
+    "passiveobject/character/mage/megadrillready.obj": "ebf975904b4b0a90249aaf8b4866b470d6a3823680b8412010f28dba249d7cc4",
+    "passiveobject/character/mage/megadrillcrash.obj": "d9644d8ea8aabf6973c9037dfa9dfd586cd26e8de56fbd4de8f102e0db01a15c",
+    "passiveobject/character/mage/fluorecollider.obj": "76ac2a872b8489eaad5e07be79574461602b8bb6e273b6452f00e5c3cefe687e",
+    "passiveobject/character/mage/fluorecollidernoneexplosion.obj": "ddb66ee06b48464e4d9c71f3a31048482cd323dab00f50d98a1d12274ca70ffc",
+    "passiveobject/character/mage/heatingfurnace.obj": "2ac1881d7fb7547556b5f55dee4343dde8fea4562b62bc32c8015b637697d0c3",
+    "passiveobject/character/mage/heatingfurnacenoneexplosion.obj": "0ecc739eb189b329491d46bf3d028ea2880cc9e2a9e9964f8250fd7b953a1131",
+    "passiveobject/character/mage/heatingfurnacestone.obj": "c76100b3d0344c4f6b34a00b3db0cb38f8c93ffb0ea815f5be9371218de363fa",
+    "passiveobject/character/mage/heatingfurnacestonenoneexplosion.obj": "ca2b93a98bcb9277228bc7f5c612c43100d2e0e49deb10ea18909f1208697992",
+    "passiveobject/character/mage/heatingfurnacestonefireexplosion.obj": "bb08e925b024415e60f3c4ead65bc3562f6c790c374f93e8b6a88c36252fdc3f",
+    "passiveobject/character/mage/heatingfurnacefireexplosiongreat.obj": "6730bf0f270648ee2ed6b83e2fa8310806de3ea49e7bb8ebb794d56ce296c20e",
+    "passiveobject/character/mage/fluorerasa.obj": "0950b94aa6dbc3982f7517d3d6ce1abfa2090f0ca59fdb88ab9af72ec00076af",
+    "passiveobject/character/mage/lanternfactory.obj": "8d988d72c7eb6f9be8e62eadab9f64955927e2c5e233b1346f7d88d359b31c95",
+    "passiveobject/character/mage/lanternrunnerfireexplosion.obj": "6d7d6daa953d3b31aae7d9fe0c452a904226b12cb3c4ece61ca2e1066ba1837f",
+    "passiveobject/character/mage/frostspin.obj": "d815a60fa36a762dbe32acb0c4af9ddaae8d842672f7f468c83b58ad92d3d460",
+    "passiveobject/character/mage/frostspinobject.obj": "19f6948857e0bffc0ce1f703f2f30f76ea989cb979fb122b8ae4585ed076a822",
+    "passiveobject/character/mage/plutopunch.obj": "5be4adb4276df36f22a380fd39e37f19fccb10acbe6f88a0606798ee906c8a2d"
+  }
+}

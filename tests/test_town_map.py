@@ -1,4 +1,5 @@
 """城镇地图使用正式离屏输入、临时账号库和真实频道通知。"""
+from viewport import INSET
 from contextlib import closing
 from pathlib import Path
 import sqlite3
@@ -71,7 +72,7 @@ class MapTests(unittest.TestCase):
                             state(cp['pulse'], 'town-map:target:world:1:0')['animation'])
         images = [png(Path(frame['screenshot']))[2] for frame in frames]
         for x, y, changed in [(519,285,True), (87,216,False)]:
-            a,b = [[row[(x-23)*3:(x+23)*3] for row in rows[y-23:y+23]] for rows in images]
+            a,b = [[row[(INSET+x-23)*3:(INSET+x+23)*3] for row in rows[y-23:y+23]] for rows in images]
             self.assertEqual(a != b, changed)
 
     def test_held_key_and_worldmap(self):

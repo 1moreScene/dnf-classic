@@ -20,6 +20,7 @@ from test_chat_input import key, text
 from test_dungeon_battle import walk as steer
 from test_dungeon_session import DungeonSession
 from test_town_presence import enter_street, walk
+from viewport import check_frame
 
 
 def prepare(session):
@@ -150,6 +151,7 @@ def run(args):
                     proc.kill()
     finally:
         session.tearDown()
+    check_frame(folder / 'frame.png')
     data = json.loads(profile.read_bytes())
     rows = data['frames']
     log = (folder / 'run.log').read_text(encoding='utf8')

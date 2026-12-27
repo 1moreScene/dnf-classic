@@ -1,4 +1,5 @@
 """Citris 技能快捷栏。仅使用隔离 x86、离屏事件和临时回环会话。"""
+from viewport import HEIGHT, INSET, WIDTH
 from contextlib import closing
 import json
 import os
@@ -420,7 +421,7 @@ class SkillSlots(unittest.TestCase):
 
             def composite(background):
                 """在黑白底各绘制一次，以排除能透出副本地图的透明角点。"""
-                ref.canvas = bytearray([background])*(640*480*3)
+                ref.canvas = bytearray([background])*(WIDTH*HEIGHT*3)
                 if y == 405:
                     ref.sprite('interface/exskillquickslot.img', 0, (x, y))
                 ref.sprite('character/swordman/effect/skillicon.img', 94, (x, y))
@@ -441,7 +442,7 @@ class SkillSlots(unittest.TestCase):
             checked = 0
             for row in range(y, y+28):
                 for col in range(x, x+28):
-                    start = (row*640+col)*3
+                    start = (row*WIDTH+INSET+col)*3
                     pixel = slice(start, start+3)
                     if black[pixel] == white[pixel]:
                         self.assertEqual(actual[pixel], black[pixel], (name, row, col))

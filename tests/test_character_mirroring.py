@@ -1,5 +1,6 @@
 """用真实入场、方向输入和原角色素材验证锚点镜像，不能只检查坐标或图层记录存在。"""
 from __future__ import annotations
+from viewport import INSET
 import unittest
 import test_town as town_tests
 from test_ui_runtime import png
@@ -40,19 +41,35 @@ class CharacterMirroringTests(unittest.TestCase):
         hide=[dict(type='visible',control=name,value=False) for name in report['control_names'] if not name.startswith('appearance-')]
         anchor=report['town']['player']['axes'][0]['position']-report['town']['camera'][0]
         self.assertEqual(anchor,int(anchor));anchor=int(anchor)
-        events=base.copy()
-        for moving in (True,False):
-            right=None
-            for index,key in enumerate(('ArrowRight','ArrowLeft','ArrowRight','ArrowLeft')):
-                events += [dict(type='key_state',key='ArrowRight',down=False),dict(type='key_state',key='ArrowLeft',down=False),
-                           dict(type='key_state',key=key,down=True),dict(type='tick',milliseconds=0),dict(type='tick',milliseconds=0)]
+        # 在同一次入场里连续转向，截取每次重建后的九层外观。
+        events = base.copy()
+        turns = ('ArrowRight', 'ArrowLeft', 'ArrowRight', 'ArrowLeft')
+        for moving in (True, False):
+            for index, key in enumerate(turns):
+                events += [dict(type='key_state', key='ArrowRight', down=False),
+                           dict(type='key_state', key='ArrowLeft', down=False),
+                           dict(type='key_state', key=key, down=True),
+                           dict(type='tick', milliseconds=0), dict(type='tick', milliseconds=0)]
                 if not moving:
-                    events += [dict(type='key_state',key=key,down=False),dict(type='tick',milliseconds=0),dict(type='tick',milliseconds=0)]
-                state,path=self.ui(events+hide,f'mirror-{moving}-{index}')
-                width,height,actual=actor_pixels(path)
-                self.assertEqual(state['town']['motion'],dict(facing='Right' if key=='ArrowRight' else 'Left',moving=moving))
-                self.assertEqual(state['town']['player']['axes'][0]['position']-state['town']['camera'][0],anchor)
-                self.assertTrue(any(actual[at:at+3]!=actual[:3] for at in range(0,len(actual),3)),f'{key}: all actor pixels disappeared')
-                if right is None:right=actual
-                expected=right if key=='ArrowRight' else reflect_pixels(right,width,height,anchor)
-                self.assertEqual(actual,expected,f'{key}, moving={moving}, turn={index}: actor must mirror around its world anchor')
+                    events += [dict(type='key_state', key=key, down=False),
+                               dict(type='tick', milliseconds=0), dict(type='tick', milliseconds=0)]
+                name = f'mirror-{moving}-{index}'
+                events.extend(hide)
+                events.append(dict(type='checkpoint', name=name, screenshot=str(self.root / (name+'.png'))))
+        report, _ = self.ui(events, 'mirror-turns')
+        for moving in (True, False):
+            right = None
+            for index, key in enumerate(turns):
+                name = f'mirror-{moving}-{index}'
+                state = report['checkpoints'][name]
+                width, height, actual = actor_pixels(self.root / (name+'.png'))
+                self.assertEqual(state['town']['motion'], dict(facing='Right' if key=='ArrowRight' else 'Left', moving=moving))
+                self.assertEqual(state['town']['player']['axes'][0]['position'] - state['town']['camera'][0], anchor)
+                positions = [control['position'][0] for label, control in zip(state['control_names'], state['ui']['states'])
+                             if label.startswith('appearance-')]
+                self.assertEqual(positions, [town_tests.ENTRY_X] * 9)
+                self.assertTrue(any(actual[at:at+3] != actual[:3] for at in range(0, len(actual), 3)), name)
+                if right is None:
+                    right = actual
+                expected = right if key == 'ArrowRight' else reflect_pixels(right, width, height, town_tests.ENTRY_X + INSET)
+                self.assertTrue(actual == expected, f'{name} 的角色未围绕宽屏锚点镜像')

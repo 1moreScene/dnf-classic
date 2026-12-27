@@ -43,7 +43,7 @@ def render(folder, archive, original, previous):
             n = LABELS.index(g['方向'])
             rect = json.loads(g['世界触发区XYWH'])
             views = {}
-            for width in ('640', '844', '854', '1067'):
+            for width in ('844', '854', '1067'):
                 cx, cy = json.loads(g['中心'+width])
                 file = g['截图'+width]
                 assert (folder/file).is_file()

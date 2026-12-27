@@ -11,6 +11,11 @@ from reference_physics_exe import OriginalPhysics
 from unicorn import UC_HOOK_CODE
 from unicorn.x86_const import UC_X86_REG_ESP, UC_X86_REG_EAX, UC_X86_REG_EIP, UC_X86_REG_ECX
 from version_manifest import load_sources
+from viewport import HEIGHT, INSET, WIDTH
+
+
+# 展开图靠在圆图左侧，预留一格和 MiniMap.img 第 30 帧的边框宽度。
+MAP_SHIFT = 546 + INSET - 18 - 6 - 627
 
 
 class MinimapEvidence(unittest.TestCase):
@@ -72,8 +77,8 @@ class MinimapEvidence(unittest.TestCase):
         popup, control, layer = 0x2020000, 0x2020400, 0x2020800
         active, pool, queue = 0x2020c00, 0x2020c20, 0x2020c40
         exe.write(popup, 0xeb6284, 92, control)
-        exe.control(control, [573, 30, 54, 72])
-        exe.control(layer, [0, 0, 640, 480], [control])
+        exe.control(control, [573 + MAP_SHIFT, 30, 54, 72])
+        exe.control(layer, [-INSET, 0, WIDTH, HEIGHT], [control])
         exe.write(manager+0x100, layer)
         exe.write(active, popup)
         exe.write(manager+0x108+92*16, active, active+4, active+4)
@@ -92,7 +97,7 @@ class MinimapEvidence(unittest.TestCase):
             bag, panel, root = 0x2060000, 0x2060400, 0x2060800
             exe.write(bag, 0xeacd2c, panel, manager, 1)
             exe.control(panel, [0, 0, 1, 1])
-            exe.control(root, [0, 0, 640, 480], [panel])
+            exe.control(root, [-INSET, 0, WIDTH, HEIGHT], [panel])
             exe.write(manager+0x6c, root, bag)
             exe.write(manager+0xd4, 0, 1)
             # 物品栏关闭回调附带的 +F4 界面未活动，隔离其焦点、显隐和外部通知。
@@ -237,16 +242,16 @@ class MinimapSession(unittest.TestCase):
         for name in ('hud', 'full', 'closed', 'mouse', 'chat'):
             state = states[name]
             controls = dict(zip(state['control_names'], state['ui']['states']))
-            self.assertEqual(controls['minimap-room-578-60']['position'], [578, 60])
-            self.assertEqual(controls['minimap-player']['position'], [580, 63])
-            self.assertEqual(controls['dungeon-map-toggle']['position'], [605, 23])
+            self.assertEqual(controls['minimap-room-578-60']['position'], [578 + INSET, 60])
+            self.assertEqual(controls['minimap-player']['position'], [580 + INSET, 63])
+            self.assertEqual(controls['dungeon-map-toggle']['position'], [605 + INSET, 23])
             self.assertEqual('dungeon-map-player' in controls, name in ('full', 'mouse'))
             if name in ('full', 'mouse'):
                 x, y = state['dungeon']['start']['position']
                 bx, by = state['dungeon']['boss']
-                self.assertEqual(controls['dungeon-map-player']['position'], [597+18*x, 52+18*y])
-                self.assertEqual(controls['dungeon-map-boss']['position'], [592+18*bx, 50+18*by])
-                self.assertEqual(controls['game-window:dungeon-map:close']['position'], [611, 32])
+                self.assertEqual(controls['dungeon-map-player']['position'], [597+MAP_SHIFT+18*x, 52+18*y])
+                self.assertEqual(controls['dungeon-map-boss']['position'], [592+MAP_SHIFT+18*bx, 50+18*by])
+                self.assertEqual(controls['game-window:dungeon-map:close']['position'], [611 + MAP_SHIFT, 32])
                 self.assertEqual(sum(c.startswith('dungeon-map-room-') for c in controls), 2)
         for name in ('before-esc', 'after-esc', 'both', 'after-both', 'menu'):
             names = states[name]['control_names']

@@ -126,7 +126,7 @@ class LifecycleOracle:
         return [dict(app=app, source=self.m.read(app + 0x38), start=self.starts[app + 8]) for app in self.instances()]
 
 
-def evidence():
+def execution_evidence():
     """涵盖无限期限、零时钟、相邻期限、同时过期、同类替换与来源注销。"""
     results = []
     for ends in ((0, 200), (100, 200), (200, 100), (100, 100)):
@@ -181,10 +181,39 @@ def evidence():
             for name,table in (('IRDAppendage',0xD1FDAC),('CNChangeStatus',0xD20144),
                                ('CNSuperArmor',0xD1FF8C),('CNSuperArmorForFighter',0xDCF334))},
         common_buff_factories={'175':'4770B0 -> D20144','176':'4F5920 -> D20144','180':'4725A0 -> D1FDAC'},
-        room_function_sources={name:hashlib.sha256((ROOT/'artifacts/noirpera/native/c'/f'{name}.c').read_bytes()).hexdigest()
-            for name in ('005504b0','0051daa0','0051f090','006d8a80','004d3ce0','004bdb60','004fc320',
-                         '004083e0','006e17f0','004db0d0','004a5fe0','006f89a0','004d2000','004e5f70','004c2700','00579780','00578da0')},
         scenarios=results)
+
+
+def evidence():
+    """在原指令执行结果之外按历史次序计算全部反编译文本摘要。"""
+    result = execution_evidence()
+    scenarios = result.pop('scenarios')
+    result['room_function_sources'] = {
+        name:hashlib.sha256((ROOT/'artifacts/noirpera/native/c'/f'{name}.c').read_bytes()).hexdigest()
+        for name in ('005504b0','0051daa0','0051f090','006d8a80','004d3ce0','004bdb60','004fc320',
+                     '004083e0','006e17f0','004db0d0','004a5fe0','006f89a0','004d2000','004e5f70','004c2700','00579780','00578da0')
+    }
+    result['scenarios'] = scenarios
+    return result
+
+
+def split_room_evidence():
+    """读取 4D3D17 尾跳两侧的机器码与 18 个入口的独立导出。绝不从期待摘要填充实测结果。"""
+    from exe_disasm import load_pe
+    pe, _, _, off = load_pe(ROOT / 'raw-exe/DNF.exe')
+    if pe[off(0x4d3d17)] != 0xe9 or 0x4d3d1c + struct.unpack_from('<i', pe, off(0x4d3d18))[0] != 0x4e5c50:
+        raise ValueError('4D3D17 不再尾跳到 4E5C50')
+    code = {}
+    for start, end in ((0x4d3ce0, 0x4d3d1c), (0x4e5c50, 0x4e5f63)):
+        code[f'{start:08x}'] = dict(end_exclusive=f'{end:08x}',
+            code_sha256=hashlib.sha256(pe[off(start):off(end)]).hexdigest())
+    folder = ROOT / 'artifacts/noirpera/native/room'
+    if not folder.is_dir():
+        raise FileNotFoundError('请先运行 tools/export_super_armor_room.py 导出同版的 18 个入口')
+    sources = {p.stem: hashlib.sha256(p.read_bytes()).hexdigest() for p in folder.glob('*.c')}
+    for key, item in code.items():
+        item['decompiled_lf_sha256'] = sources.pop(key)
+    return code, sources
 
 
 if __name__ == '__main__':

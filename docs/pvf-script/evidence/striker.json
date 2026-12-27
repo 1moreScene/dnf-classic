@@ -1,0 +1,4790 @@
+{
+  "exe": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "original": "5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230",
+  "runtime": "a3c310fac8d741d1dea7a06ef6a33c356efc51901b0a4bb40ed2c7767ec54697",
+  "skills": [
+    {
+      "id": 1,
+      "name": "铁山靠",
+      "path": "skill/fighter/shouldercharge.skl",
+      "group": "散打",
+      "type": "主动",
+      "level": [
+        25
+      ],
+      "requires": [
+        20,
+        3
+      ],
+      "maximum": [
+        0,
+        0,
+        20,
+        0,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        2
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 2,
+      "name": "蹲伏",
+      "path": "skill/fighter/crouch.skl",
+      "group": "转职前",
+      "type": "主动",
+      "level": [
+        15
+      ],
+      "requires": [],
+      "maximum": [
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 3,
+      "name": "擒月炎",
+      "path": "skill/fighter/grabexplosion.skl",
+      "group": "上限为零",
+      "type": "主动",
+      "level": [
+        18
+      ],
+      "requires": [],
+      "maximum": [
+        0,
+        0,
+        0,
+        20,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        3
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 4,
+      "name": "碎骨",
+      "path": "skill/fighter/crashlowkick.skl",
+      "group": "散打",
+      "type": "主动",
+      "level": [
+        25
+      ],
+      "requires": [
+        6,
+        10
+      ],
+      "maximum": [
+        0,
+        0,
+        20,
+        0,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        2
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 5,
+      "name": "上勾拳",
+      "path": "skill/fighter/liftupper.skl",
+      "group": "转职前",
+      "type": "主动",
+      "level": [
+        1
+      ],
+      "requires": [],
+      "maximum": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 6,
+      "name": "下段踢",
+      "path": "skill/fighter/damagelowkick.skl",
+      "group": "转职前",
+      "type": "主动",
+      "level": [
+        5
+      ],
+      "requires": [],
+      "maximum": [
+        20,
+        20,
+        20,
+        20,
+        20
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 7,
+      "name": "钢筋铁骨",
+      "path": "skill/fighter/physicaldefenseup.skl",
+      "group": "转职前",
+      "type": "被动",
+      "level": [
+        10
+      ],
+      "requires": [],
+      "maximum": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 8,
+      "name": "分身",
+      "path": "skill/fighter/kensin.skl",
+      "group": "转职前",
+      "type": "主动",
+      "level": [
+        5
+      ],
+      "requires": [],
+      "maximum": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 9,
+      "name": "背摔",
+      "path": "skill/fighter/suplex.skl",
+      "group": "转职前",
+      "type": "主动",
+      "level": [
+        5
+      ],
+      "requires": [],
+      "maximum": [
+        20,
+        20,
+        20,
+        20,
+        20
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 10,
+      "name": "背摔强化",
+      "path": "skill/fighter/backsuplex.skl",
+      "group": "上限为零",
+      "type": "被动",
+      "level": [
+        25
+      ],
+      "requires": [
+        9,
+        10
+      ],
+      "maximum": [
+        0,
+        0,
+        0,
+        0,
+        1
+      ],
+      "second": [],
+      "fitness": [
+        4
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 11,
+      "name": "雷霆背摔",
+      "path": "skill/fighter/thundersuplex.skl",
+      "group": "偷师",
+      "type": "被动",
+      "level": [
+        20
+      ],
+      "requires": [
+        9,
+        1
+      ],
+      "maximum": [
+        0,
+        20,
+        10,
+        10,
+        10
+      ],
+      "second": [],
+      "fitness": [
+        1
+      ],
+      "second_fitness": [],
+      "steel": [
+        1,
+        50,
+        200,
+        4
+      ]
+    },
+    {
+      "id": 12,
+      "name": "念气波",
+      "path": "skill/fighter/energyball.skl",
+      "group": "转职前",
+      "type": "主动",
+      "level": [
+        10
+      ],
+      "requires": [],
+      "maximum": [
+        20,
+        20,
+        20,
+        20,
+        20
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 13,
+      "name": "抛沙",
+      "path": "skill/fighter/throwsand.skl",
+      "group": "转职前",
+      "type": "主动",
+      "level": [
+        10
+      ],
+      "requires": [],
+      "maximum": [
+        20,
+        20,
+        20,
+        20,
+        20
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 14,
+      "name": "伏虎霸王拳",
+      "path": "skill/fighter/mount.skl",
+      "group": "上限为零",
+      "type": "主动",
+      "level": [
+        30
+      ],
+      "requires": [
+        2,
+        1
+      ],
+      "maximum": [
+        0,
+        0,
+        0,
+        20,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        3
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 15,
+      "name": "狮子吼",
+      "path": "skill/fighter/sajahu.skl",
+      "group": "上限为零",
+      "type": "主动",
+      "level": [
+        35
+      ],
+      "requires": [
+        36,
+        5
+      ],
+      "maximum": [
+        0,
+        20,
+        0,
+        0,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        1
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 16,
+      "name": "螺旋念气场",
+      "path": "skill/fighter/kikouken.skl",
+      "group": "上限为零",
+      "type": "主动",
+      "level": [
+        40
+      ],
+      "requires": [
+        12,
+        5,
+        40,
+        5
+      ],
+      "maximum": [
+        0,
+        20,
+        0,
+        0,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        1
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 17,
+      "name": "鹰踏",
+      "path": "skill/fighter/stomp.skl",
+      "group": "转职前",
+      "type": "主动",
+      "level": [
+        15
+      ],
+      "requires": [],
+      "maximum": [
+        20,
+        20,
+        20,
+        20,
+        20
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 18,
+      "name": "螺旋彗星落",
+      "path": "skill/fighter/spire.skl",
+      "group": "上限为零",
+      "type": "主动",
+      "level": [
+        35
+      ],
+      "requires": [
+        86,
+        5,
+        9,
+        5
+      ],
+      "maximum": [
+        0,
+        0,
+        0,
+        0,
+        20
+      ],
+      "second": [],
+      "fitness": [
+        4
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 19,
+      "name": "寸拳",
+      "path": "skill/fighter/closepunch.skl",
+      "group": "散打",
+      "type": "主动",
+      "level": [
+        35
+      ],
+      "requires": [
+        80,
+        5
+      ],
+      "maximum": [
+        0,
+        0,
+        20,
+        0,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        2
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 20,
+      "name": "霸体护甲",
+      "path": "skill/fighter/superarmor.skl",
+      "group": "散打",
+      "type": "主动",
+      "level": [
+        18
+      ],
+      "requires": [],
+      "maximum": [
+        0,
+        0,
+        10,
+        0,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        2
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 21,
+      "name": "强制 - 念气波",
+      "path": "skill/fighter/cancelenergyball.skl",
+      "group": "上限为零",
+      "type": "被动",
+      "level": [
+        18
+      ],
+      "requires": [
+        12,
+        5
+      ],
+      "maximum": [
+        0,
+        1,
+        0,
+        0,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        1
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 22,
+      "name": "摔技强化",
+      "path": "skill/fighter/suplexsubpowerup.skl",
+      "group": "上限为零",
+      "type": "被动",
+      "level": [
+        18
+      ],
+      "requires": [
+        9,
+        5
+      ],
+      "maximum": [
+        0,
+        0,
+        0,
+        0,
+        10
+      ],
+      "second": [],
+      "fitness": [
+        4
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 23,
+      "name": "强制 - 上勾拳",
+      "path": "skill/fighter/cancelliftupper.skl",
+      "group": "转职前",
+      "type": "被动",
+      "level": [
+        1
+      ],
+      "requires": [
+        5,
+        1
+      ],
+      "maximum": [
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 24,
+      "name": "强制 - 下段踢",
+      "path": "skill/fighter/cancellowkick.skl",
+      "group": "散打",
+      "type": "被动",
+      "level": [
+        18
+      ],
+      "requires": [
+        6,
+        5
+      ],
+      "maximum": [
+        0,
+        0,
+        1,
+        0,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        2
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 25,
+      "name": "强制 - 抛沙",
+      "path": "skill/fighter/cancelthrowsand.skl",
+      "group": "上限为零",
+      "type": "被动",
+      "level": [
+        18
+      ],
+      "requires": [
+        13,
+        5
+      ],
+      "maximum": [
+        0,
+        0,
+        0,
+        1,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        3
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 26,
+      "name": "强制 - 寸拳",
+      "path": "skill/fighter/cancelclosepunch.skl",
+      "group": "散打",
+      "type": "被动",
+      "level": [
+        45
+      ],
+      "requires": [
+        19,
+        5
+      ],
+      "maximum": [
+        0,
+        0,
+        1,
+        0,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        2
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 27,
+      "name": "强制 - 背摔",
+      "path": "skill/fighter/cancelsuplex.skl",
+      "group": "转职前",
+      "type": "被动",
+      "level": [
+        15
+      ],
+      "requires": [
+        9,
+        5
+      ],
+      "maximum": [
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 28,
+      "name": "强制 - 螺旋彗星落",
+      "path": "skill/fighter/canceljumpsuplex.skl",
+      "group": "上限为零",
+      "type": "被动",
+      "level": [
+        45
+      ],
+      "requires": [
+        18,
+        5
+      ],
+      "maximum": [
+        0,
+        0,
+        0,
+        0,
+        1
+      ],
+      "second": [],
+      "fitness": [
+        4
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 29,
+      "name": "光之亲和",
+      "path": "skill/fighter/lightfriendship.skl",
+      "group": "上限为零",
+      "type": "被动",
+      "level": [
+        18
+      ],
+      "requires": [],
+      "maximum": [
+        0,
+        1,
+        0,
+        0,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        1
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 30,
+      "name": "光之兵刃",
+      "path": "skill/fighter/lightenchantweapon.skl",
+      "group": "上限为零",
+      "type": "主动",
+      "level": [
+        20
+      ],
+      "requires": [],
+      "maximum": [
+        0,
+        10,
+        0,
+        0,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        1
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 31,
+      "name": "风之气息",
+      "path": "skill/fighter/attackspeedup.skl",
+      "group": "上限为零",
+      "type": "主动",
+      "level": [
+        25
+      ],
+      "requires": [],
+      "maximum": [
+        0,
+        10,
+        0,
+        0,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        1
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 32,
+      "name": "剧毒抵抗",
+      "path": "skill/fighter/poisontoleranceup.skl",
+      "group": "上限为零",
+      "type": "被动",
+      "level": [],
+      "requires": [],
+      "maximum": [
+        0,
+        0,
+        0,
+        1,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        3
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 33,
+      "name": "走火入魔",
+      "path": "skill/fighter/stunonuseskill.skl",
+      "group": "上限为零",
+      "type": "被动",
+      "level": [],
+      "requires": [],
+      "maximum": [
+        0,
+        0,
+        0,
+        1,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        3
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 34,
+      "name": "拳套掌握",
+      "path": "skill/fighter/equipboxingglove.skl",
+      "group": "散打",
+      "type": "被动",
+      "level": [],
+      "requires": [],
+      "maximum": [
+        0,
+        0,
+        1,
+        0,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        2
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 35,
+      "name": "念气感知",
+      "path": "skill/fighter/blindtoleranceup.skl",
+      "group": "上限为零",
+      "type": "被动",
+      "level": [],
+      "requires": [],
+      "maximum": [
+        0,
+        1,
+        0,
+        0,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        1
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 36,
+      "name": "烈日光辉",
+      "path": "skill/fighter/lighttoleranceup.skl",
+      "group": "上限为零",
+      "type": "主动",
+      "level": [
+        18
+      ],
+      "requires": [],
+      "maximum": [
+        0,
+        10,
+        0,
+        0,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        1
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 37,
+      "name": "强拳",
+      "path": "skill/fighter/slowdownpowerup.skl",
+      "group": "散打",
+      "type": "主动",
+      "level": [
+        20
+      ],
+      "requires": [],
+      "maximum": [
+        0,
+        0,
+        10,
+        0,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        2
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 38,
+      "name": "涂毒",
+      "path": "skill/fighter/enchantpoison.skl",
+      "group": "偷师",
+      "type": "主动",
+      "level": [
+        20
+      ],
+      "requires": [],
+      "maximum": [
+        0,
+        5,
+        5,
+        10,
+        5
+      ],
+      "second": [],
+      "fitness": [
+        3
+      ],
+      "second_fitness": [],
+      "steel": [
+        1,
+        50,
+        200,
+        4
+      ]
+    },
+    {
+      "id": 39,
+      "name": "弱点感知",
+      "path": "skill/fighter/aimvitalpoint.skl",
+      "group": "散打",
+      "type": "主动",
+      "level": [
+        30
+      ],
+      "requires": [
+        37,
+        4
+      ],
+      "maximum": [
+        0,
+        0,
+        10,
+        0,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        2
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 40,
+      "name": "念气环绕",
+      "path": "skill/fighter/spiralnen.skl",
+      "group": "上限为零",
+      "type": "主动",
+      "level": [
+        30
+      ],
+      "requires": [
+        12,
+        5
+      ],
+      "maximum": [
+        0,
+        20,
+        0,
+        0,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        1
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 41,
+      "name": "念气分解",
+      "path": "skill/fighter/disjointitemlight.skl",
+      "group": "上限为零",
+      "type": "被动",
+      "level": [
+        22
+      ],
+      "requires": [],
+      "maximum": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        1
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 42,
+      "name": "念气罩",
+      "path": "skill/fighter/nenguard.skl",
+      "group": "上限为零",
+      "type": "主动",
+      "level": [
+        25
+      ],
+      "requires": [
+        8,
+        5
+      ],
+      "maximum": [
+        0,
+        20,
+        0,
+        0,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        1
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 43,
+      "name": "双重投掷",
+      "path": "skill/fighter/doublethrow.skl",
+      "group": "上限为零",
+      "type": "主动",
+      "level": [
+        20
+      ],
+      "requires": [],
+      "maximum": [
+        0,
+        0,
+        0,
+        10,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        3
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 44,
+      "name": "挑衅",
+      "path": "skill/fighter/provocation.skl",
+      "group": "上限为零",
+      "type": "主动",
+      "level": [
+        35
+      ],
+      "requires": [],
+      "maximum": [
+        0,
+        0,
+        0,
+        10,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        3
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 45,
+      "name": "爪精通",
+      "path": "skill/fighter/clawmastery.skl",
+      "group": "上限为零",
+      "type": "被动",
+      "level": [
+        25
+      ],
+      "requires": [],
+      "maximum": [
+        0,
+        0,
+        0,
+        10,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        3
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 46,
+      "name": "前踢",
+      "path": "skill/fighter/singlekick.skl",
+      "group": "转职前",
+      "type": "主动",
+      "level": [
+        1
+      ],
+      "requires": [],
+      "maximum": [
+        20,
+        20,
+        20,
+        20,
+        20
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 47,
+      "name": "强制 - 前踢",
+      "path": "skill/fighter/cancelsinglekick.skl",
+      "group": "转职前",
+      "type": "被动",
+      "level": [
+        2
+      ],
+      "requires": [
+        46,
+        1
+      ],
+      "maximum": [
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 48,
+      "name": "强制 - 擒月炎",
+      "path": "skill/fighter/cancelgrabexplosion.skl",
+      "group": "上限为零",
+      "type": "被动",
+      "level": [
+        30
+      ],
+      "requires": [
+        3,
+        5
+      ],
+      "maximum": [
+        0,
+        0,
+        0,
+        1,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        3
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 49,
+      "name": "抛投",
+      "path": "skill/fighter/throwenemy.skl",
+      "group": "上限为零",
+      "type": "主动",
+      "level": [
+        20
+      ],
+      "requires": [],
+      "maximum": [
+        0,
+        0,
+        0,
+        0,
+        20
+      ],
+      "second": [],
+      "fitness": [
+        4
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 50,
+      "name": "暴力抓取",
+      "path": "skill/fighter/definitegrab.skl",
+      "group": "上限为零",
+      "type": "主动",
+      "level": [
+        18
+      ],
+      "requires": [
+        9,
+        5
+      ],
+      "maximum": [
+        0,
+        0,
+        0,
+        0,
+        10
+      ],
+      "second": [],
+      "fitness": [
+        4
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 51,
+      "name": "滑行抓取",
+      "path": "skill/fighter/slidegrab.skl",
+      "group": "上限为零",
+      "type": "被动",
+      "level": [
+        20
+      ],
+      "requires": [
+        9,
+        5
+      ],
+      "maximum": [
+        0,
+        0,
+        0,
+        0,
+        10
+      ],
+      "second": [],
+      "fitness": [
+        4
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 52,
+      "name": "天罗地网",
+      "path": "skill/fighter/throwweb.skl",
+      "group": "上限为零",
+      "type": "主动",
+      "level": [
+        35
+      ],
+      "requires": [
+        13,
+        5
+      ],
+      "maximum": [
+        0,
+        0,
+        0,
+        20,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        3
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 53,
+      "name": "强制 - 抛投",
+      "path": "skill/fighter/cancelthrowenemy.skl",
+      "group": "上限为零",
+      "type": "被动",
+      "level": [
+        30
+      ],
+      "requires": [
+        49,
+        5
+      ],
+      "maximum": [
+        0,
+        0,
+        0,
+        0,
+        1
+      ],
+      "second": [],
+      "fitness": [
+        4
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 54,
+      "name": "野蛮冲撞",
+      "path": "skill/fighter/shouldertackle.skl",
+      "group": "上限为零",
+      "type": "主动",
+      "level": [
+        25
+      ],
+      "requires": [
+        7,
+        5
+      ],
+      "maximum": [
+        0,
+        0,
+        0,
+        0,
+        20
+      ],
+      "second": [],
+      "fitness": [
+        4
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 55,
+      "name": "抓轰炮",
+      "path": "skill/fighter/grabcannon.skl",
+      "group": "上限为零",
+      "type": "被动",
+      "level": [
+        18
+      ],
+      "requires": [],
+      "maximum": [
+        0,
+        0,
+        0,
+        0,
+        1
+      ],
+      "second": [],
+      "fitness": [
+        4
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 56,
+      "name": "散打轻甲专精",
+      "path": "skill/fighter/armormasterylightsk.skl",
+      "group": "散打",
+      "type": "被动",
+      "level": [
+        1
+      ],
+      "requires": [],
+      "maximum": [
+        0,
+        0,
+        1,
+        0,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        2
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 57,
+      "name": "柔道家轻甲专精",
+      "path": "skill/fighter/armormasterylightgp.skl",
+      "group": "上限为零",
+      "type": "被动",
+      "level": [
+        1
+      ],
+      "requires": [],
+      "maximum": [
+        0,
+        0,
+        0,
+        0,
+        1
+      ],
+      "second": [],
+      "fitness": [
+        4
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 58,
+      "name": "旋风腿",
+      "path": "skill/fighter/whirlwindkick.skl",
+      "group": "共享",
+      "type": "主动",
+      "level": [
+        30
+      ],
+      "requires": [
+        17,
+        5
+      ],
+      "maximum": [
+        0,
+        20,
+        20,
+        20,
+        20
+      ],
+      "second": [],
+      "fitness": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 59,
+      "name": "强制 - 旋风腿",
+      "path": "skill/fighter/cancelwhirlwindkick.skl",
+      "group": "散打",
+      "type": "被动",
+      "level": [
+        40
+      ],
+      "requires": [
+        58,
+        5
+      ],
+      "maximum": [
+        0,
+        0,
+        1,
+        0,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        2
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 60,
+      "name": "砖袭",
+      "path": "skill/fighter/blockbuster.skl",
+      "group": "上限为零",
+      "type": "主动",
+      "level": [
+        30
+      ],
+      "requires": [],
+      "maximum": [
+        0,
+        0,
+        0,
+        20,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        3
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 61,
+      "name": "强制 - 砖袭",
+      "path": "skill/fighter/cancelblockbuster.skl",
+      "group": "上限为零",
+      "type": "被动",
+      "level": [
+        38
+      ],
+      "requires": [
+        60,
+        5
+      ],
+      "maximum": [
+        0,
+        0,
+        0,
+        1,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        3
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 62,
+      "name": "空绞锤",
+      "path": "skill/fighter/legsuplex.skl",
+      "group": "上限为零",
+      "type": "主动",
+      "level": [
+        30
+      ],
+      "requires": [
+        86,
+        5
+      ],
+      "maximum": [
+        0,
+        0,
+        0,
+        0,
+        20
+      ],
+      "second": [],
+      "fitness": [
+        4
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 63,
+      "name": "末日风暴",
+      "path": "skill/fighter/typhoon.skl",
+      "group": "上限为零",
+      "type": "主动",
+      "level": [
+        48
+      ],
+      "requires": [
+        18,
+        5,
+        49,
+        5
+      ],
+      "maximum": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "second": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        20,
+        0
+      ],
+      "fitness": [],
+      "second_fitness": [
+        1
+      ],
+      "steel": []
+    },
+    {
+      "id": 64,
+      "name": "死亡毒雾",
+      "path": "skill/fighter/poisonmist.skl",
+      "group": "上限为零",
+      "type": "主动",
+      "level": [
+        48
+      ],
+      "requires": [
+        3,
+        5,
+        38,
+        5
+      ],
+      "maximum": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "second": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        20,
+        0,
+        0,
+        0
+      ],
+      "fitness": [],
+      "second_fitness": [
+        1
+      ],
+      "steel": []
+    },
+    {
+      "id": 65,
+      "name": "猛毒之血",
+      "path": "skill/fighter/poisonmastery.skl",
+      "group": "上限为零",
+      "type": "被动",
+      "level": [
+        45
+      ],
+      "requires": [],
+      "maximum": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "second": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        10,
+        0,
+        0,
+        0
+      ],
+      "fitness": [],
+      "second_fitness": [
+        1
+      ],
+      "steel": []
+    },
+    {
+      "id": 66,
+      "name": "抓取奥义",
+      "path": "skill/fighter/grabmastery.skl",
+      "group": "上限为零",
+      "type": "被动",
+      "level": [
+        45
+      ],
+      "requires": [],
+      "maximum": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "second": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        10,
+        0
+      ],
+      "fitness": [],
+      "second_fitness": [
+        1
+      ],
+      "steel": []
+    },
+    {
+      "id": 67,
+      "name": "千莲怒放",
+      "path": "skill/fighter/nenflower.skl",
+      "group": "上限为零",
+      "type": "主动",
+      "level": [
+        48
+      ],
+      "requires": [
+        42,
+        5,
+        12,
+        5
+      ],
+      "maximum": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "second": [
+        0,
+        0,
+        20,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "fitness": [],
+      "second_fitness": [
+        1
+      ],
+      "steel": []
+    },
+    {
+      "id": 68,
+      "name": "闪电之舞",
+      "path": "skill/fighter/lightningdance.skl",
+      "group": "散打",
+      "type": "主动",
+      "level": [
+        40
+      ],
+      "requires": [
+        6,
+        5,
+        46,
+        5
+      ],
+      "maximum": [
+        0,
+        0,
+        20,
+        0,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        2
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 69,
+      "name": "幻影爆碎",
+      "path": "skill/fighter/illusionbomb.skl",
+      "group": "上限为零",
+      "type": "主动",
+      "level": [
+        30
+      ],
+      "requires": [
+        8,
+        9
+      ],
+      "maximum": [
+        0,
+        20,
+        0,
+        0,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        1
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 70,
+      "name": "武神步",
+      "path": "skill/fighter/powerupondash.skl",
+      "group": "觉醒",
+      "type": "被动",
+      "level": [
+        45
+      ],
+      "requires": [],
+      "maximum": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "second": [
+        0,
+        0,
+        0,
+        0,
+        10,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "fitness": [],
+      "second_fitness": [
+        1
+      ],
+      "steel": []
+    },
+    {
+      "id": 71,
+      "name": "武神强踢",
+      "path": "skill/fighter/strongestlowkick.skl",
+      "group": "觉醒",
+      "type": "主动",
+      "level": [
+        48
+      ],
+      "requires": [
+        4,
+        10
+      ],
+      "maximum": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "second": [
+        0,
+        0,
+        0,
+        0,
+        20,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "fitness": [],
+      "second_fitness": [
+        1
+      ],
+      "steel": []
+    },
+    {
+      "id": 72,
+      "name": "乱舞 · 千叶花",
+      "path": "skill/fighter/nenshield.skl",
+      "group": "上限为零",
+      "type": "被动",
+      "level": [
+        45
+      ],
+      "requires": [],
+      "maximum": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "second": [
+        0,
+        0,
+        10,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "fitness": [],
+      "second_fitness": [
+        1
+      ],
+      "steel": []
+    },
+    {
+      "id": 73,
+      "name": "街霸重甲专精",
+      "path": "skill/fighter/armormasteryheavysp.skl",
+      "group": "上限为零",
+      "type": "被动",
+      "level": [
+        1
+      ],
+      "requires": [],
+      "maximum": [
+        0,
+        0,
+        0,
+        1,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        3
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 74,
+      "name": "狂 · 霸王拳",
+      "path": "skill/fighter/crazymount.skl",
+      "group": "上限为零",
+      "type": "被动",
+      "level": [
+        40
+      ],
+      "requires": [
+        14,
+        5
+      ],
+      "maximum": [
+        0,
+        0,
+        0,
+        10,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        3
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 75,
+      "name": "毒影针",
+      "path": "skill/fighter/hiddensting.skl",
+      "group": "上限为零",
+      "type": "主动",
+      "level": [
+        25
+      ],
+      "requires": [],
+      "maximum": [
+        0,
+        0,
+        0,
+        10,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        3
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 76,
+      "name": "毒雷引爆",
+      "path": "skill/fighter/venommine.skl",
+      "group": "上限为零",
+      "type": "主动",
+      "level": [
+        40
+      ],
+      "requires": [
+        14,
+        5,
+        38,
+        5
+      ],
+      "maximum": [
+        0,
+        0,
+        0,
+        20,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        3
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 77,
+      "name": "街头风暴",
+      "path": "skill/fighter/junkspin.skl",
+      "group": "上限为零",
+      "type": "主动",
+      "level": [
+        45
+      ],
+      "requires": [
+        75,
+        5,
+        60,
+        5
+      ],
+      "maximum": [
+        0,
+        0,
+        0,
+        20,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        3
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 78,
+      "name": "蓄念炮",
+      "path": "skill/fighter/energyballcharge.skl",
+      "group": "上限为零",
+      "type": "被动",
+      "level": [
+        20
+      ],
+      "requires": [
+        12,
+        5
+      ],
+      "maximum": [
+        0,
+        1,
+        0,
+        0,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        1
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 79,
+      "name": "念兽 : 龙虎啸",
+      "path": "skill/fighter/nenmonsterwhitetiger.skl",
+      "group": "上限为零",
+      "type": "主动",
+      "level": [
+        40
+      ],
+      "requires": [
+        30,
+        5,
+        31,
+        5
+      ],
+      "maximum": [
+        0,
+        20,
+        0,
+        0,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        1
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 80,
+      "name": "崩拳",
+      "path": "skill/fighter/dashpunch.skl",
+      "group": "散打",
+      "type": "主动",
+      "level": [
+        20
+      ],
+      "requires": [],
+      "maximum": [
+        0,
+        10,
+        20,
+        10,
+        10
+      ],
+      "second": [],
+      "fitness": [
+        2
+      ],
+      "second_fitness": [],
+      "steel": [
+        1,
+        50,
+        200,
+        4
+      ]
+    },
+    {
+      "id": 81,
+      "name": "折颈",
+      "path": "skill/fighter/punchafterreturn.skl",
+      "group": "偷师",
+      "type": "主动",
+      "level": [
+        25
+      ],
+      "requires": [],
+      "maximum": [
+        0,
+        10,
+        10,
+        10,
+        20
+      ],
+      "second": [],
+      "fitness": [
+        4
+      ],
+      "second_fitness": [],
+      "steel": [
+        1,
+        50,
+        200,
+        4
+      ]
+    },
+    {
+      "id": 82,
+      "name": "纷影连环踢",
+      "path": "skill/fighter/randomkick.skl",
+      "group": "散打",
+      "type": "主动",
+      "level": [
+        45
+      ],
+      "requires": [
+        84,
+        5,
+        80,
+        5
+      ],
+      "maximum": [
+        0,
+        0,
+        20,
+        0,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        2
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 83,
+      "name": "升龙拳",
+      "path": "skill/fighter/risingupper.skl",
+      "group": "散打",
+      "type": "主动",
+      "level": [
+        35
+      ],
+      "requires": [
+        5,
+        5
+      ],
+      "maximum": [
+        0,
+        0,
+        20,
+        0,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        2
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 84,
+      "name": "疾风追击",
+      "path": "skill/fighter/dashafterdash.skl",
+      "group": "转职前",
+      "type": "主动",
+      "level": [
+        10
+      ],
+      "requires": [],
+      "maximum": [
+        20,
+        20,
+        20,
+        20,
+        20
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 85,
+      "name": "疾风连击",
+      "path": "skill/fighter/dashafterdashextension.skl",
+      "group": "散打",
+      "type": "被动",
+      "level": [
+        18
+      ],
+      "requires": [],
+      "maximum": [
+        0,
+        0,
+        1,
+        0,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        2
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 86,
+      "name": "金刚碎",
+      "path": "skill/fighter/earthbreak.skl",
+      "group": "转职前",
+      "type": "主动",
+      "level": [
+        15
+      ],
+      "requires": [],
+      "maximum": [
+        20,
+        20,
+        20,
+        20,
+        20
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 87,
+      "name": "霹雳肘击",
+      "path": "skill/fighter/holdup.skl",
+      "group": "上限为零",
+      "type": "主动",
+      "level": [
+        30
+      ],
+      "requires": [
+        49,
+        5
+      ],
+      "maximum": [
+        0,
+        0,
+        0,
+        0,
+        20
+      ],
+      "second": [],
+      "fitness": [
+        4
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 88,
+      "name": "裂石破天",
+      "path": "skill/fighter/wildcannonspike.skl",
+      "group": "上限为零",
+      "type": "主动",
+      "level": [
+        45
+      ],
+      "requires": [
+        62,
+        5
+      ],
+      "maximum": [
+        0,
+        0,
+        0,
+        0,
+        20
+      ],
+      "second": [],
+      "fitness": [
+        4
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 89,
+      "name": "地狱摇篮",
+      "path": "skill/fighter/suplexcyclone.skl",
+      "group": "上限为零",
+      "type": "主动",
+      "level": [
+        40
+      ],
+      "requires": [
+        10,
+        1
+      ],
+      "maximum": [
+        0,
+        0,
+        0,
+        0,
+        20
+      ],
+      "second": [],
+      "fitness": [
+        4
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 90,
+      "name": "念兽 : 雷龙出海",
+      "path": "skill/fighter/lightningdragon.skl",
+      "group": "上限为零",
+      "type": "主动",
+      "level": [
+        45
+      ],
+      "requires": [
+        12,
+        10,
+        78,
+        1
+      ],
+      "maximum": [
+        0,
+        20,
+        0,
+        0,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        1
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 91,
+      "name": "柔化肌肉",
+      "path": "skill/fighter/muscleshift.skl",
+      "group": "散打",
+      "type": "主动",
+      "level": [
+        30
+      ],
+      "requires": [],
+      "maximum": [
+        0,
+        0,
+        5,
+        0,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        2
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 92,
+      "name": "强制 - 金刚碎",
+      "path": "skill/fighter/cancelearthbreak.skl",
+      "group": "上限为零",
+      "type": "被动",
+      "level": [
+        25
+      ],
+      "requires": [
+        86,
+        5
+      ],
+      "maximum": [
+        0,
+        0,
+        0,
+        0,
+        1
+      ],
+      "second": [],
+      "fitness": [
+        4
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 93,
+      "name": "强制 - 崩拳",
+      "path": "skill/fighter/canceldashpunch.skl",
+      "group": "散打",
+      "type": "被动",
+      "level": [
+        30
+      ],
+      "requires": [
+        80,
+        5
+      ],
+      "maximum": [
+        0,
+        0,
+        1,
+        0,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        2
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 94,
+      "name": "强制 - 铁山靠",
+      "path": "skill/fighter/cancelshouldercharge.skl",
+      "group": "散打",
+      "type": "被动",
+      "level": [
+        35
+      ],
+      "requires": [
+        1,
+        5
+      ],
+      "maximum": [
+        0,
+        0,
+        1,
+        0,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        2
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 95,
+      "name": "强制 - 折颈",
+      "path": "skill/fighter/cancelpunchafterreturn.skl",
+      "group": "上限为零",
+      "type": "被动",
+      "level": [
+        35
+      ],
+      "requires": [
+        81,
+        5
+      ],
+      "maximum": [
+        0,
+        0,
+        0,
+        0,
+        1
+      ],
+      "second": [],
+      "fitness": [
+        4
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 96,
+      "name": "强制 - 毒影针",
+      "path": "skill/fighter/cancelhiddensting.skl",
+      "group": "上限为零",
+      "type": "被动",
+      "level": [
+        40
+      ],
+      "requires": [
+        75,
+        5
+      ],
+      "maximum": [
+        0,
+        0,
+        0,
+        1,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        3
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 97,
+      "name": "气功师布甲专精",
+      "path": "skill/fighter/armormasteryclothnm.skl",
+      "group": "上限为零",
+      "type": "被动",
+      "level": [
+        1
+      ],
+      "requires": [],
+      "maximum": [
+        0,
+        1,
+        0,
+        0,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        1
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 169,
+      "name": "后跳",
+      "path": "skill/fighter/backstep.skl",
+      "group": "通用",
+      "type": "主动",
+      "level": [
+        5
+      ],
+      "requires": [],
+      "maximum": [
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 170,
+      "name": "强制 - 后跳",
+      "path": "skill/fighter/cancelbackstep.skl",
+      "group": "通用",
+      "type": "被动",
+      "level": [
+        10
+      ],
+      "requires": [
+        169,
+        1
+      ],
+      "maximum": [
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 171,
+      "name": "强制 - 投掷",
+      "path": "skill/fighter/cancelthrowitem.skl",
+      "group": "通用",
+      "type": "被动",
+      "level": [
+        20
+      ],
+      "requires": [],
+      "maximum": [
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 172,
+      "name": "轻甲精通",
+      "path": "skill/fighter/armormasterylight.skl",
+      "group": "通用",
+      "type": "被动",
+      "level": [
+        1
+      ],
+      "requires": [],
+      "maximum": [
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 173,
+      "name": "重甲精通",
+      "path": "skill/fighter/armormasteryheavy.skl",
+      "group": "上限为零",
+      "type": "被动",
+      "level": [
+        1
+      ],
+      "requires": [],
+      "maximum": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        3
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 174,
+      "name": "板甲精通",
+      "path": "skill/fighter/armormasteryplate.skl",
+      "group": "上限为零",
+      "type": "被动",
+      "level": [
+        1
+      ],
+      "requires": [],
+      "maximum": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 175,
+      "name": "跃翔",
+      "path": "skill/fighter/jumppowerup.skl",
+      "group": "通用",
+      "type": "主动",
+      "level": [
+        10
+      ],
+      "requires": [],
+      "maximum": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 176,
+      "name": "远古记忆",
+      "path": "skill/fighter/magicalattackup.skl",
+      "group": "通用",
+      "type": "主动",
+      "level": [
+        15
+      ],
+      "requires": [],
+      "maximum": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 177,
+      "name": "投掷精通",
+      "path": "skill/fighter/throwmastery.skl",
+      "group": "通用",
+      "type": "被动",
+      "level": [
+        10
+      ],
+      "requires": [],
+      "maximum": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 178,
+      "name": "物理背击",
+      "path": "skill/fighter/physicalbackattackcritical.skl",
+      "group": "通用",
+      "type": "被动",
+      "level": [
+        20
+      ],
+      "requires": [],
+      "maximum": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 179,
+      "name": "物品分解",
+      "path": "skill/fighter/disjointitem.skl",
+      "group": "通用",
+      "type": "被动",
+      "level": [
+        1
+      ],
+      "requires": [],
+      "maximum": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 180,
+      "name": "不屈意志",
+      "path": "skill/fighter/superarmoroncast.skl",
+      "group": "通用",
+      "type": "主动",
+      "level": [
+        15
+      ],
+      "requires": [],
+      "maximum": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 181,
+      "name": "精工",
+      "path": "skill/fighter/compoundcraft.skl",
+      "group": "通用",
+      "type": "被动",
+      "level": [
+        1
+      ],
+      "requires": [],
+      "maximum": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 182,
+      "name": "纺织",
+      "path": "skill/fighter/compoundweaving.skl",
+      "group": "通用",
+      "type": "被动",
+      "level": [
+        1
+      ],
+      "requires": [],
+      "maximum": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 183,
+      "name": "机械",
+      "path": "skill/fighter/compoundmachine.skl",
+      "group": "上限为零",
+      "type": "被动",
+      "level": [
+        1
+      ],
+      "requires": [],
+      "maximum": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 184,
+      "name": "炼金",
+      "path": "skill/fighter/compoundchemistry.skl",
+      "group": "通用",
+      "type": "被动",
+      "level": [
+        1
+      ],
+      "requires": [],
+      "maximum": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 185,
+      "name": "皮甲精通",
+      "path": "skill/fighter/armormasteryleather.skl",
+      "group": "上限为零",
+      "type": "被动",
+      "level": [
+        1
+      ],
+      "requires": [],
+      "maximum": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 186,
+      "name": "物理暴击",
+      "path": "skill/fighter/physicalcriticalhitup.skl",
+      "group": "通用",
+      "type": "被动",
+      "level": [
+        20
+      ],
+      "requires": [],
+      "maximum": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 187,
+      "name": "布甲精通",
+      "path": "skill/fighter/armormasterycloth.skl",
+      "group": "上限为零",
+      "type": "被动",
+      "level": [
+        1
+      ],
+      "requires": [],
+      "maximum": [
+        0,
+        1,
+        0,
+        0,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        1
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 188,
+      "name": "魔法暴击",
+      "path": "skill/fighter/magicalcriticalhitup.skl",
+      "group": "通用",
+      "type": "被动",
+      "level": [
+        20
+      ],
+      "requires": [],
+      "maximum": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 189,
+      "name": "魔法背击",
+      "path": "skill/fighter/magicalbackattackcritical.skl",
+      "group": "通用",
+      "type": "被动",
+      "level": [
+        20
+      ],
+      "requires": [],
+      "maximum": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 190,
+      "name": "受身蹲伏",
+      "path": "skill/fighter/quickstanding.skl",
+      "group": "通用",
+      "type": "主动",
+      "level": [
+        1
+      ],
+      "requires": [],
+      "maximum": [
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 191,
+      "name": "附魔",
+      "path": "skill/fighter/enchant.skl",
+      "group": "通用",
+      "type": "被动",
+      "level": [
+        60
+      ],
+      "requires": [],
+      "maximum": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 192,
+      "name": "制作召唤人偶",
+      "path": "skill/fighter/dollmaking.skl",
+      "group": "通用",
+      "type": "被动",
+      "level": [
+        60
+      ],
+      "requires": [],
+      "maximum": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 193,
+      "name": "炼金术",
+      "path": "skill/fighter/alchemy.skl",
+      "group": "通用",
+      "type": "被动",
+      "level": [
+        60
+      ],
+      "requires": [],
+      "maximum": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 194,
+      "name": "开启分解商店",
+      "path": "skill/fighter/opendisjointshop.skl",
+      "group": "通用",
+      "type": "被动",
+      "level": [
+        60
+      ],
+      "requires": [],
+      "maximum": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 200,
+      "name": "公会 : 增加角色属性",
+      "path": "skill/fighter/statusup.skl",
+      "group": "通用",
+      "type": "被动",
+      "level": [
+        2
+      ],
+      "requires": [],
+      "maximum": [
+        8,
+        8,
+        8,
+        8,
+        8
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steel": []
+    },
+    {
+      "id": 201,
+      "name": "公会 : 极速成长",
+      "path": "skill/fighter/experienceup.skl",
+      "group": "通用",
+      "type": "被动",
+      "level": [
+        1
+      ],
+      "requires": [],
+      "maximum": [
+        8,
+        8,
+        8,
+        8,
+        8
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steel": []
+    }
+  ],
+  "granted": [
+    34,
+    1,
+    56,
+    1,
+    12,
+    1,
+    13,
+    1,
+    17,
+    1,
+    9,
+    1
+  ],
+  "awakening": [
+    70,
+    1
+  ],
+  "cancel": [
+    [
+      12,
+      21
+    ],
+    [
+      5,
+      23
+    ],
+    [
+      6,
+      24
+    ],
+    [
+      4,
+      24
+    ],
+    [
+      13,
+      25
+    ],
+    [
+      19,
+      26
+    ],
+    [
+      9,
+      27
+    ],
+    [
+      18,
+      28
+    ],
+    [
+      46,
+      47
+    ],
+    [
+      3,
+      48
+    ],
+    [
+      49,
+      53
+    ],
+    [
+      58,
+      59
+    ],
+    [
+      60,
+      61
+    ],
+    [
+      86,
+      92
+    ],
+    [
+      80,
+      93
+    ],
+    [
+      1,
+      94
+    ],
+    [
+      81,
+      95
+    ],
+    [
+      75,
+      96
+    ]
+  ],
+  "entries": {
+    "21": "0x6ede72",
+    "29": "0x6f0022",
+    "47": "0x6f2319",
+    "42": "0x6f1d67",
+    "53": "0x6f2c3e",
+    "54": "0x6f34b0",
+    "61": "0x6f5883"
+  },
+  "levels": {
+    "1": {
+      "dungeon": [
+        [
+          430,
+          473,
+          50,
+          800,
+          -2500
+        ],
+        [
+          453,
+          498,
+          50,
+          800,
+          -2500
+        ],
+        [
+          475,
+          522,
+          50,
+          800,
+          -2500
+        ],
+        [
+          498,
+          547,
+          50,
+          800,
+          -2500
+        ],
+        [
+          521,
+          573,
+          50,
+          800,
+          -2500
+        ],
+        [
+          543,
+          597,
+          50,
+          800,
+          -2500
+        ],
+        [
+          566,
+          622,
+          50,
+          800,
+          -2500
+        ],
+        [
+          588,
+          646,
+          50,
+          800,
+          -2500
+        ],
+        [
+          611,
+          672,
+          50,
+          800,
+          -2500
+        ],
+        [
+          634,
+          697,
+          50,
+          800,
+          -2500
+        ],
+        [
+          656,
+          721,
+          50,
+          800,
+          -2500
+        ],
+        [
+          679,
+          746,
+          50,
+          800,
+          -2500
+        ],
+        [
+          702,
+          772,
+          50,
+          800,
+          -2500
+        ],
+        [
+          724,
+          796,
+          50,
+          800,
+          -2500
+        ],
+        [
+          747,
+          821,
+          50,
+          800,
+          -2500
+        ],
+        [
+          769,
+          845,
+          50,
+          800,
+          -2500
+        ],
+        [
+          792,
+          871,
+          50,
+          800,
+          -2500
+        ],
+        [
+          815,
+          896,
+          50,
+          800,
+          -2500
+        ],
+        [
+          837,
+          920,
+          50,
+          800,
+          -2500
+        ],
+        [
+          860,
+          946,
+          50,
+          800,
+          -2500
+        ]
+      ],
+      "pvp": [
+        [
+          200,
+          220,
+          50,
+          800,
+          -2500
+        ],
+        [
+          211,
+          232,
+          50,
+          800,
+          -2500
+        ],
+        [
+          221,
+          243,
+          50,
+          800,
+          -2500
+        ],
+        [
+          232,
+          255,
+          50,
+          800,
+          -2500
+        ],
+        [
+          242,
+          266,
+          50,
+          800,
+          -2500
+        ],
+        [
+          253,
+          278,
+          50,
+          800,
+          -2500
+        ],
+        [
+          263,
+          289,
+          50,
+          800,
+          -2500
+        ],
+        [
+          274,
+          301,
+          50,
+          800,
+          -2500
+        ],
+        [
+          284,
+          312,
+          50,
+          800,
+          -2500
+        ],
+        [
+          295,
+          324,
+          50,
+          800,
+          -2500
+        ],
+        [
+          305,
+          335,
+          50,
+          800,
+          -2500
+        ],
+        [
+          316,
+          347,
+          50,
+          800,
+          -2500
+        ],
+        [
+          326,
+          358,
+          50,
+          800,
+          -2500
+        ],
+        [
+          337,
+          370,
+          50,
+          800,
+          -2500
+        ],
+        [
+          347,
+          381,
+          50,
+          800,
+          -2500
+        ],
+        [
+          358,
+          393,
+          50,
+          800,
+          -2500
+        ],
+        [
+          368,
+          404,
+          50,
+          800,
+          -2500
+        ],
+        [
+          379,
+          416,
+          50,
+          800,
+          -2500
+        ],
+        [
+          389,
+          427,
+          50,
+          800,
+          -2500
+        ],
+        [
+          400,
+          440,
+          50,
+          800,
+          -2500
+        ]
+      ]
+    },
+    "4": {
+      "dungeon": [
+        [
+          380,
+          1112014848,
+          26,
+          10000,
+          30,
+          10,
+          1065353216
+        ],
+        [
+          400,
+          1112696423,
+          28,
+          10000,
+          31,
+          10,
+          1065520988
+        ],
+        [
+          420,
+          1113404211,
+          30,
+          10000,
+          33,
+          11,
+          1065604874
+        ],
+        [
+          440,
+          1114085786,
+          32,
+          10000,
+          34,
+          11,
+          1065772646
+        ],
+        [
+          460,
+          1114767360,
+          34,
+          10000,
+          36,
+          12,
+          1065856532
+        ],
+        [
+          480,
+          1115475149,
+          36,
+          10000,
+          37,
+          12,
+          1066024305
+        ],
+        [
+          500,
+          1115920794,
+          38,
+          10000,
+          39,
+          13,
+          1066108191
+        ],
+        [
+          520,
+          1116261581,
+          40,
+          10000,
+          41,
+          13,
+          1066275963
+        ],
+        [
+          540,
+          1116615475,
+          42,
+          10000,
+          42,
+          14,
+          1066443735
+        ],
+        [
+          560,
+          1116956263,
+          44,
+          10000,
+          44,
+          14,
+          1066527621
+        ],
+        [
+          580,
+          1117297050,
+          46,
+          10000,
+          45,
+          15,
+          1066695393
+        ],
+        [
+          600,
+          1117637837,
+          48,
+          10000,
+          47,
+          15,
+          1066779279
+        ],
+        [
+          620,
+          1117991731,
+          50,
+          10000,
+          48,
+          16,
+          1066947051
+        ],
+        [
+          640,
+          1118332519,
+          52,
+          10000,
+          50,
+          16,
+          1067114824
+        ],
+        [
+          660,
+          1118673306,
+          54,
+          10000,
+          52,
+          17,
+          1067198710
+        ],
+        [
+          680,
+          1119027200,
+          56,
+          10000,
+          53,
+          17,
+          1067366482
+        ],
+        [
+          700,
+          1119367987,
+          58,
+          10000,
+          55,
+          18,
+          1067450368
+        ],
+        [
+          720,
+          1119708775,
+          60,
+          10000,
+          56,
+          18,
+          1067618140
+        ],
+        [
+          740,
+          1120062669,
+          62,
+          10000,
+          58,
+          19,
+          1067702026
+        ],
+        [
+          760,
+          1120403456,
+          64,
+          10000,
+          60,
+          20,
+          1067869798
+        ]
+      ],
+      "pvp": [
+        [
+          180,
+          1112014848,
+          26,
+          5000,
+          10,
+          3,
+          1065353216
+        ],
+        [
+          189,
+          1112696423,
+          28,
+          5000,
+          10,
+          3,
+          1065520988
+        ],
+        [
+          199,
+          1113404211,
+          30,
+          5000,
+          11,
+          3,
+          1065604874
+        ],
+        [
+          208,
+          1114085786,
+          32,
+          5000,
+          11,
+          3,
+          1065772646
+        ],
+        [
+          218,
+          1114767360,
+          34,
+          5000,
+          12,
+          3,
+          1065856532
+        ],
+        [
+          227,
+          1115475149,
+          36,
+          5000,
+          12,
+          3,
+          1066024305
+        ],
+        [
+          237,
+          1115920794,
+          38,
+          5000,
+          13,
+          3,
+          1066108191
+        ],
+        [
+          246,
+          1116261581,
+          40,
+          5000,
+          13,
+          4,
+          1066275963
+        ],
+        [
+          256,
+          1116615475,
+          42,
+          5000,
+          14,
+          4,
+          1066443735
+        ],
+        [
+          265,
+          1116956263,
+          44,
+          5000,
+          14,
+          4,
+          1066527621
+        ],
+        [
+          275,
+          1117297050,
+          46,
+          5000,
+          15,
+          4,
+          1066695393
+        ],
+        [
+          284,
+          1117637837,
+          48,
+          5000,
+          15,
+          4,
+          1066779279
+        ],
+        [
+          294,
+          1117991731,
+          50,
+          5000,
+          16,
+          4,
+          1066947051
+        ],
+        [
+          303,
+          1118332519,
+          52,
+          5000,
+          16,
+          5,
+          1067114824
+        ],
+        [
+          313,
+          1118673306,
+          54,
+          5000,
+          17,
+          5,
+          1067198710
+        ],
+        [
+          322,
+          1119027200,
+          56,
+          5000,
+          17,
+          5,
+          1067366482
+        ],
+        [
+          332,
+          1119367987,
+          58,
+          5000,
+          18,
+          5,
+          1067450368
+        ],
+        [
+          341,
+          1119708775,
+          60,
+          5000,
+          18,
+          5,
+          1067618140
+        ],
+        [
+          351,
+          1120062669,
+          62,
+          5000,
+          19,
+          5,
+          1067702026
+        ],
+        [
+          360,
+          1120403456,
+          64,
+          5000,
+          20,
+          6,
+          1067869798
+        ]
+      ]
+    },
+    "19": {
+      "dungeon": [
+        [
+          850,
+          1111
+        ],
+        [
+          895,
+          1133
+        ],
+        [
+          939,
+          1144
+        ],
+        [
+          984,
+          1166
+        ],
+        [
+          1029,
+          1177
+        ],
+        [
+          1074,
+          1199
+        ],
+        [
+          1118,
+          1210
+        ],
+        [
+          1163,
+          1233
+        ],
+        [
+          1208,
+          1255
+        ],
+        [
+          1253,
+          1266
+        ],
+        [
+          1297,
+          1288
+        ],
+        [
+          1342,
+          1299
+        ],
+        [
+          1387,
+          1322
+        ],
+        [
+          1432,
+          1344
+        ],
+        [
+          1476,
+          1355
+        ],
+        [
+          1521,
+          1377
+        ],
+        [
+          1566,
+          1388
+        ],
+        [
+          1611,
+          1410
+        ],
+        [
+          1655,
+          1422
+        ],
+        [
+          1700,
+          1444
+        ]
+      ],
+      "pvp": [
+        [
+          400,
+          1111
+        ],
+        [
+          421,
+          1133
+        ],
+        [
+          442,
+          1144
+        ],
+        [
+          463,
+          1166
+        ],
+        [
+          484,
+          1177
+        ],
+        [
+          505,
+          1199
+        ],
+        [
+          526,
+          1210
+        ],
+        [
+          547,
+          1233
+        ],
+        [
+          568,
+          1255
+        ],
+        [
+          589,
+          1266
+        ],
+        [
+          611,
+          1288
+        ],
+        [
+          632,
+          1299
+        ],
+        [
+          653,
+          1322
+        ],
+        [
+          674,
+          1344
+        ],
+        [
+          695,
+          1355
+        ],
+        [
+          716,
+          1377
+        ],
+        [
+          737,
+          1388
+        ],
+        [
+          758,
+          1410
+        ],
+        [
+          779,
+          1422
+        ],
+        [
+          800,
+          1444
+        ]
+      ]
+    }
+  },
+  "pvp60": {
+    "1": [
+      166
+    ],
+    "4": [
+      149
+    ],
+    "19": [
+      410,
+      206
+    ]
+  },
+  "zoom": [
+    [
+      1069547520,
+      100,
+      600,
+      433,
+      230,
+      60,
+      257,
+      1
+    ],
+    [
+      1069547520,
+      100,
+      600,
+      433,
+      230,
+      60,
+      257,
+      1
+    ],
+    [
+      1069547520,
+      100,
+      800,
+      433,
+      230,
+      60,
+      257,
+      1
+    ]
+  ],
+  "weapons": {
+    "gloves": [
+      30200,
+      30201,
+      30202,
+      30203,
+      30204,
+      30205,
+      30206,
+      30207,
+      30208,
+      30209,
+      30210,
+      30211,
+      30212,
+      30213,
+      30214,
+      30215,
+      30216,
+      30217,
+      30218,
+      30219,
+      30220,
+      30221,
+      30222,
+      30223,
+      30224,
+      30225,
+      30226,
+      30227,
+      30228,
+      30229,
+      30230,
+      30231,
+      30232,
+      30233,
+      30234,
+      30235,
+      30236,
+      30237,
+      30238,
+      30239,
+      30240,
+      30241,
+      30242,
+      30243,
+      30244,
+      30245,
+      30246,
+      30247,
+      30248,
+      30249,
+      30250,
+      30251,
+      30252,
+      30253,
+      30254,
+      30255,
+      30256,
+      30257,
+      30258,
+      30259,
+      30260,
+      30261,
+      30264,
+      30265,
+      30266,
+      30267,
+      30268,
+      30269,
+      30270,
+      30271,
+      30272,
+      30273,
+      30274,
+      30275,
+      30276,
+      30277,
+      30278,
+      30279,
+      30280,
+      600000,
+      600001,
+      600002,
+      600003,
+      600004,
+      600005,
+      600006,
+      600007,
+      600008,
+      600009,
+      600010,
+      600011,
+      600012,
+      600013,
+      600014,
+      600015,
+      600016,
+      600017,
+      600018,
+      600019,
+      600020,
+      600021,
+      600022,
+      600023,
+      600024,
+      600025,
+      600026,
+      600027,
+      600028,
+      600029
+    ],
+    "samples": [
+      {
+        "id": 29000,
+        "kind": 0,
+        "layers": {
+          "glovec": {
+            "1": 5,
+            "15": 4,
+            "41": 5
+          },
+          "gloveb": {
+            "1": 5,
+            "15": 4,
+            "41": 5
+          }
+        },
+        "extents": {
+          "1": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "15": [
+            0,
+            45,
+            0,
+            0
+          ],
+          "41": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        "speed": [
+          100
+        ],
+        "requires": []
+      },
+      {
+        "id": 29018,
+        "kind": 0,
+        "layers": {
+          "knucklec": {
+            "1": 5,
+            "15": 4,
+            "41": 5
+          },
+          "knuckleb": {
+            "1": 5,
+            "15": 4,
+            "41": 5
+          }
+        },
+        "extents": {
+          "1": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "15": [
+            0,
+            45,
+            0,
+            0
+          ],
+          "41": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        "speed": [
+          100
+        ],
+        "requires": []
+      },
+      {
+        "id": 29320,
+        "kind": 1,
+        "layers": {
+          "gauntletc": {
+            "1": 5,
+            "15": 4,
+            "41": 5
+          },
+          "gauntletb": {
+            "1": 5,
+            "15": 4,
+            "41": 5
+          }
+        },
+        "extents": {
+          "1": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "15": [
+            0,
+            45,
+            0,
+            0
+          ],
+          "41": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        "speed": [
+          -80
+        ],
+        "requires": []
+      },
+      {
+        "id": 29640,
+        "kind": 2,
+        "layers": {
+          "clawc": {
+            "1": 5,
+            "15": 4,
+            "41": 5
+          },
+          "clawb": {
+            "1": 5,
+            "15": 4,
+            "41": 5
+          }
+        },
+        "extents": {
+          "1": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "15": [
+            0,
+            45,
+            0,
+            0
+          ],
+          "41": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        "speed": [],
+        "requires": []
+      },
+      {
+        "id": 29938,
+        "kind": 5,
+        "layers": {
+          "tonfac": {
+            "1": 5,
+            "15": 4,
+            "41": 5
+          },
+          "tonfab": {
+            "1": 5,
+            "15": 4,
+            "41": 5
+          }
+        },
+        "extents": {
+          "1": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "15": [
+            0,
+            45,
+            0,
+            0
+          ],
+          "41": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        "speed": [
+          50
+        ],
+        "requires": []
+      },
+      {
+        "id": 30212,
+        "kind": 3,
+        "layers": {
+          "bglovec": {
+            "1": 5,
+            "15": 4,
+            "41": 5
+          },
+          "bgloveb": {
+            "1": 5,
+            "15": 4,
+            "41": 5
+          }
+        },
+        "extents": {
+          "1": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "15": [
+            0,
+            40,
+            0,
+            0
+          ],
+          "41": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        "speed": [
+          100
+        ],
+        "requires": [
+          34
+        ]
+      }
+    ]
+  }
+}

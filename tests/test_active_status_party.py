@@ -69,7 +69,7 @@ class ActiveStatusParty(unittest.TestCase):
         gate=gate_events()
         load=[wait(room=True),dict(type='tick',milliseconds=1000),sync,dict(type='tick',milliseconds=2400)]
         host=gate[:-6]+town.walk('Right',970)+[wait(town_player='城镇队员'),
-            dict(type='pointer',x=224,y=320),dict(type='pointer',x=8,y=320),
+            party.gate_pointer(224),party.gate_pointer(8),
             dict(type='mouse',down=True),dict(type='mouse',down=False),
             dict(type='click',control='party-request'),sync,wait(party_size=2,connected=True)]
         host+=gate[-6:]+[dict(type='click',control='worldmap-start'),sync]+load

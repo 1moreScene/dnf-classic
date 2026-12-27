@@ -15,6 +15,7 @@ import unittest
 import test_characters as characters
 import test_dungeon_session as session
 import test_town_presence as town
+from viewport import INSET, SIZE, check_frame
 
 
 @cache
@@ -431,9 +432,10 @@ class DungeonBattle(unittest.TestCase):
                 self.assertEqual(m['frame'], elapsed // 333 % 6)
                 if capture:
                     x, y, z = m['position']
-                    cx, cy = snapshot['camera']
-                    x, y = x - cx, y - z + 120 - cy
+                    cx, cy = session.camera(snapshot)
+                    x, y = x - cx + INSET, y - z + 120 - cy
                     width, height, before = session.png(self.root / f'walk-{interval}.png')
+                    self.assertEqual((width, height), SIZE)
                     _, _, after = session.png(self.root / 'walk-0.png')
                     self.assertTrue(0 <= x < width and 0 <= y < height)
                     left, right = max(0, x - 20) * 3, min(width, x + 20) * 3
@@ -691,6 +693,8 @@ class DungeonBattle(unittest.TestCase):
                 line = client.stdout.readline()
                 self.assertTrue(line, trace[-5:])
                 r = json.loads(line)
+                if 'screenshot' in step:
+                    check_frame(step['screenshot'])
             else:
                 r = pair(step)
             b = r['battle']

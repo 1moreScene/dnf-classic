@@ -1,0 +1,16 @@
+{
+  "exe_sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "exporter": "Ghidra 12.2 / tools/NoirperaDecompile.java / -noanalysis",
+  "functions": {
+    "004d3ce0": {
+      "end_exclusive": "004d3d1c",
+      "code_sha256": "78862f50fc487eb094f73efdb91befdbd95b065c992757087703b1181441eb88",
+      "decompiled_lf_sha256": "ce1300c99cd2d0b49c14905b97b73c5713bace5a303a01f0c3bc7900ec62c088"
+    },
+    "004e5c50": {
+      "end_exclusive": "004e5f63",
+      "code_sha256": "0be01ebfcc89fcbee89f5bdc5bf9ed556a7fb30aee1f8b61266c5f5b8a5ae17d",
+      "decompiled_lf_sha256": "1472d2fd520b4552bed05e52886b73d2cc3c833771336e707f16f4a6f93d1ac6"
+    }
+  }
+}

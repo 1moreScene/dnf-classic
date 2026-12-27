@@ -1,8 +1,10 @@
 """用移动端实际触点入口回放。仅验证非战斗页面时可运行本脚本并附加 MobileMenu。"""
+from contextlib import closing
 import json
 import math
 import os
 from pathlib import Path
+import sqlite3
 import subprocess
 import tempfile
 import unittest
@@ -10,14 +12,18 @@ import unittest
 import test_characters as chars
 import test_dungeon_session as session
 from test_ui_runtime import png
+from viewport import INSET, SIZE, WIDTH, check_frame
 
 
 # 16:9 的 854 列画布沿用中间 640 列的原点，左侧摇杆按左下锚点对齐。
-INSET = (math.ceil(480 * 16 / 9) - 640) // 2
+RIGHT = WIDTH - INSET
 STICK = (112 - INSET, 348)
 ATTACK = (564 + INSET, 385)
+# 普攻与下滑后跳共用 145 毫秒的选择时间，长按检查点留到确认后的下一帧。
+HELD_ATTACK_MS = 192
 JUMP = (580 + INSET, 274)
 SKILL = (453 + INSET, 424)
+BUFF = (580 + INSET, 187)
 WAIT = dict(type='wait_server')
 MENU = dict(type='key', key='Escape')
 ENTER = [WAIT, dict(type='key', key='Enter'), WAIT]
@@ -57,6 +63,14 @@ def save(name, folder=None):
     return event
 
 
+def checked_screenshots(events):
+    """逐一检查触控回放要求的截图，缺帧或尺寸错误时在导出报告前失败。"""
+    paths = [chars.ROOT / event['screenshot'] for event in events if 'screenshot' in event]
+    for path in paths:
+        check_frame(path)
+    return paths
+
+
 def play(folder, events, address=None):
     """仅显式启用触屏的离屏客户端接收触点，使用独立配置和临时测试频道。"""
     script = folder / 'touch.json'
@@ -71,13 +85,12 @@ def play(folder, events, address=None):
     result = subprocess.run(args, cwd=chars.ROOT, env=env, capture_output=True, timeout=120)
     if result.returncode:
         raise AssertionError(result.stderr.decode('utf-8', 'replace'))
+    screenshots = checked_screenshots(events)
     if os.environ.get('DNF_TOUCH_REPORT') == '1':
         output = chars.ROOT / 'artifacts' / 'mobile-touch'
         output.mkdir(parents=True, exist_ok=True)
-        for event in events:
-            if 'screenshot' in event:
-                source = Path(event['screenshot'])
-                (output / source.name).write_bytes(source.read_bytes())
+        for source in screenshots:
+            (output / source.name).write_bytes(source.read_bytes())
     return json.loads(result.stdout)['checkpoints']
 
 
@@ -202,7 +215,7 @@ class MobileWorld(unittest.TestCase):
     def attack_pixels(self, name):
         """提取普攻图案中心的红通道，避开透明边缘、摆放位置和其余战场的影响。"""
         w, h, rows = png(self.root / (name + '.png'))
-        self.assertEqual((w, h), (640 + 2 * INSET, 480))
+        self.assertEqual((w, h), SIZE)
         x, y = ATTACK[0] + INSET, ATTACK[1]
         return b''.join(row[(x-14)*3:(x+14)*3:3] for row in rows[y-14:y+14])
 
@@ -213,12 +226,12 @@ class MobileWorld(unittest.TestCase):
             save('before-map', self.root), stick('start'), stick('move', 16, 72), *advance(96),
             dict(type='click', control='dungeon-map-toggle'), save('expanded', self.root),
             *advance(96), save('map-walk'), stick('end'),
-            touch(2, 'start', ATTACK), *advance(64), save('map-hit', self.root),
+            touch(2, 'start', ATTACK), *advance(HELD_ATTACK_MS), save('map-hit', self.root),
             touch(2, 'end', ATTACK), *advance(900),
             dict(type='click', control='game-window:dungeon-map:close'), save('closed'),
             MENU, save('battle-menu', self.root),
             touch(4, 'start', ATTACK), touch(4, 'end', ATTACK), *advance(96), save('outside-tap'),
-            touch(5, 'start', ATTACK), *advance(64), save('new-attack'), touch(5, 'end', ATTACK),
+            touch(5, 'start', ATTACK), *advance(HELD_ATTACK_MS), save('new-attack'), touch(5, 'end', ATTACK),
         ]
         states = play(self.root, events, self.address)
         for name in ['expanded', 'map-walk', 'map-hit']:
@@ -257,7 +270,7 @@ class MobileWorld(unittest.TestCase):
             events += [
                 dict(type='click', control=f'character-{job}'), *session.gate_events()[1:],
                 *LORIEN, save(f'job-{job}', self.root),
-                touch(1, 'start', ATTACK), *advance(70), save(f'attack-{job}'),
+                touch(1, 'start', ATTACK), *advance(HELD_ATTACK_MS), save(f'attack-{job}'),
                 touch(1, 'end', ATTACK), *advance(1250),
                 touch(2, 'start', JUMP), *advance(224), save(f'jump-{job}'), touch(2, 'end', JUMP),
             ]
@@ -282,7 +295,7 @@ class MobileWorld(unittest.TestCase):
         events = session.gate_events() + LORIEN + [
             save('ready', self.root),
             stick('start'), stick('move', 16, 38), *advance(160), save('walk'),
-            touch(2, 'start', ATTACK), *advance(70), save('hit', self.root),
+            touch(2, 'start', ATTACK), *advance(HELD_ATTACK_MS), save('hit', self.root),
             touch(6, 'start', ATTACK), touch(6, 'end', ATTACK),
             touch(2, 'move', JUMP), save('drag'), touch(2, 'end', JUMP),
             save('one'), stick('end'), tick(1100),
@@ -319,6 +332,45 @@ class MobileWorld(unittest.TestCase):
         self.assertLess(dungeon['skill']['mp'], dungeon['jump']['mp'])
         # 只看不透明度接近满值的按钮内部，按下图案的高光应比抬起时亮。
         self.assertGreater(sum(self.attack_pixels('hit')), sum(self.attack_pixels('ready')))
+
+    def test_buff_command(self):
+        """跃翔只放技能页。用摇杆上、技能指令 2 发动，检查两键各自捕获和原 Z 技能。"""
+        self.create()
+        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+            db.execute('UPDATE characters SET level=10')
+            db.execute('INSERT INTO character_skills SELECT character_id,175,1 FROM characters')
+            db.execute('INSERT INTO character_skill_slots SELECT character_id,175,194 FROM characters')
+        events = session.gate_events() + LORIEN + [
+            save('ready'),
+            # JumpPowerUp.skl 的指令为 (UP), (BUFF)，单独按第二键不应发动跃翔或上挑。
+            touch(2, 'start', BUFF), tick(32), save('alone'), touch(2, 'end', BUFF), tick(32),
+            stick('start'), stick('move', 24, 40), tick(32), save('up'), stick('end'), tick(32),
+            touch(2, 'start', BUFF), tick(32), save('cast', self.root),
+            touch(3, 'start', SKILL), save('both'), touch(2, 'end', BUFF), save('z-only'),
+            touch(3, 'cancel', SKILL), *advance(800), save('active'),
+            touch(4, 'start', SKILL), *advance(70), save('z'), touch(4, 'end', SKILL),
+        ]
+        states = play(self.root, events, self.address)
+        pad = states['ready']['touch_pad']
+        self.assertEqual(pad['skill'], list(SKILL))
+        self.assertEqual(pad['buff'], list(BUFF))
+        self.assertNotIn(175, [slot['id'] for group in pad['rings'] + pad['singles']
+                               for slot in group['slots'] if slot is not None])
+        for name in ('ready', 'alone', 'cast', 'both', 'z-only', 'active', 'z'):
+            pad = states[name]['touch_pad']
+            self.assertEqual(pad['pressed'], [False, False, name in ('both', 'z-only', 'z')], name)
+            self.assertEqual(pad['buff_pressed'], name in ('alone', 'cast', 'both'), name)
+        self.assertEqual(states['up']['touch_pad']['index'], 24)
+        self.assertEqual(states['alone']['dungeon']['state'], 'Standing')
+        self.assertEqual(states['alone']['dungeon']['mp'], states['ready']['dungeon']['mp'])
+        cast = states['cast']['dungeon']
+        self.assertEqual(cast['state'], 'Buff')
+        self.assertLess(cast['mp'], states['up']['dungeon']['mp'])
+        # 跳跃力增加在施放完成后才进入状态栏，对应 status_icon.img 的 0x38 帧。
+        self.assertNotIn('hud:status-select:56', states['ready']['control_names'])
+        self.assertIn('hud:status-select:56', states['active']['control_names'])
+        self.assertFalse(states['active']['dungeon']['z_cooling'])
+        self.assertTrue(states['z']['dungeon']['z_cooling'])
 
 
 if __name__ == '__main__':

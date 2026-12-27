@@ -49,7 +49,7 @@
 
 `map/commonanimation/` 下的 `fog.ani`、`pfog.ani`、`fogmild.ani` 和 `fogsub.ani` 在 40 秒内从 0 插值到 −640。只按首帧决定列数会在动画左移时漏画右边的下一列。`python tests/test_map_background.py` 读取 PVF 并在决斗场和地下城地图上对比局部重绘与独立平铺的整帧像素，未运行原版客户端逐帧比对。
 
-同一 PVF 的 `fogmove70.ani` 在 100 秒内从 0 移到 −600，也使用 640 宽的 `Fog.img`。每列共用同一插值位置，保留脚本指定的循环终点。另有上下移动的海面渐变和改变缩放的远景，均用首帧周期。`tests/test_map_background.py` 扫描 1,908 份 MAP 的 2,970 条背景声明，按 ANI、图层、上下位置和滚动率合并为 161 组可加载配置，选取本机 Citris-60 的 80 个 IMG 在临时包离屏验证。29 份未登记 MAP 的 57 条声明缺失 ANI，涉及 `map/odesa`、`map/deadtower/sample`、`map/hendonmyre/jap_replace` 和两份 `mapsample.map`。测试检查这些缺失引用未进入当前 MAP、TWN 登记范围。
+同一 PVF 的 `fogmove70.ani` 在 100 秒内从 0 移到 −600，也使用 640 宽的 `Fog.img`。每列共用同一插值位置，保留脚本指定的循环终点。另有上下移动的海面渐变和改变缩放的远景，均用首帧周期。`tests/test_map_background.py` 扫描项目宽屏 PVF 中 1,908 份 MAP 的 2,966 条背景声明，按 ANI、图层、上下位置和滚动率合并为 159 组可加载配置，选取本机 Citris-60 的 79 个 IMG 在临时包离屏验证。29 份未登记 MAP 的 57 条声明缺失 ANI，涉及 `map/odesa`、`map/deadtower/sample`、`map/hendonmyre/jap_replace` 和两份 `mapsample.map`。测试检查这些缺失引用未进入当前 MAP、TWN 登记范围。
 
 ### 逐块摆放的远景和中景
 

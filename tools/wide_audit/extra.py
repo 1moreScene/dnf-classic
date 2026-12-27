@@ -68,7 +68,7 @@ def validate(record):
             run = max((s[1] for s in pixels['seams']), default=0)
             pics.append(dict(src=Path(os.path.relpath(path,out)).as_posix(), width=width,
                              cam=view['camera'], center=view['center'], suffix=suffix, line=run, **pixels))
-    assert {p['width'] for p in pics}=={640,844,854,1067}
+    assert {p['width'] for p in pics}=={844,854,1067}
     entry['pics'] = pics
     entry['line'] = max(p['line'] for p in pics)
     entry['edge'] = max(p['missing'] for p in pics)

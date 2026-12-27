@@ -52,7 +52,7 @@
 | `[is blocking obj]`、`[trap]`、`[apply physics]` | 分别保存独立开关。普通角色遇到 `[do not pass]` 物件不要求额外声明 `[is blocking obj]`。地下城按过滤前的 MAP 行号创建机关，由房主控制，子对象使用控制角色的席位分配编号 |
 | `[layer]`、`[layer level]`、`[add object effect]` | 图层、数量及成对的 ANI 与绘制顺序。该版分派不写入独立的同层排序值。局部场景绘制独立动画，完整地图层间穿插未验收 |
 | `[under gravity]`、`[vanish on move collision]` | 普通对象按公共轴积分，逐坐标检查地面、地图和房间足迹。缺省开启碰撞销毁，显式 0 关闭。见[碰撞回调](passive-effects.md) |
-| `[piercing power]`、`[piercing tolerance]` | 贯穿力与抵抗。初始子弹使用父角色的发射参数，目标角色读取贯穿抗性。独立对象作受击目标的完整链尚未接通 |
+| `[piercing power]`、`[piercing tolerance]` | 攻击物件的贯穿力与受击物件的贯穿抗性。神枪手子弹使用发射时的武器和技能参数。角色和怪物读取 `[piercing resistance]`，耐久物件读取 `[piercing tolerance]`。见[子弹贯穿与最后接触目标](gunner-ammo.md#子弹贯穿与最后接触目标) |
 | `[hp max]`、`[hp destroy]`、`[following immortal]`、`[die when parent die]` | 每实例耐久及归零销毁。后两项在该版 OBJ 分派未写入，仅保留原始声明。复杂多级归属仍待场景提供 |
 | `[object destroy condition]`、`[time limite]`、`[destroy particle]` | 反引号内是子指令。解析销毁条件、计时、动画结束、Z 坐标、命中行为、数量及对象索引和粒子路径。生成及销毁事件独立处理 |
 | `[add particles]`、`[particle]`、`[file]`、`[create delay]`、`[create sound]`、`[follow parent]` | 多组相对路径、毫秒延迟、声音名和跟随发射器的坐标偏移，按实例记录各项是否发出 |

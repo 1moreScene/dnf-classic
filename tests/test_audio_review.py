@@ -1,4 +1,5 @@
 """使用临时服务端、完整角色输入和原包正文检查声音边界。"""
+from viewport import INSET
 import json
 import os
 import re
@@ -140,7 +141,7 @@ class Review(unittest.TestCase):
             rgba = bytes(cpu.mem_read(address + 1, 4))
             self.assertEqual(rgba[3], 255)
             self.assertTrue(any(row[i:i + 3] == rgba[:3] for row in rows[y:y + height]
-                                for i in range(x * 3, (x + width) * 3, 3)))
+                                for i in range((INSET + x) * 3, (INSET + x + width) * 3, 3)))
         points = result['checkpoints']
         self.assertFalse(points['partial']['game_ui']['npc_dialog']['complete'])
         self.assertTrue(points['expanded']['game_ui']['npc_dialog']['complete'])

@@ -170,6 +170,81 @@ class TouchContext(unittest.TestCase):
         for name in ('cancel', 'context-back-step-air', 'rest', 'context-tap'):
             self.assertEqual(states[name]['touch_pad']['pressed'], [False] * 3, name)
 
+    def test_attack_or_back_step(self):
+        """保留新角色的强制后跳，首个移动较晚也只能出一招，换一次触点才允许取消普攻。"""
+        self.create()
+        down = (mobile.ATTACK[0], mobile.ATTACK[1] + 60)
+        states = self.play([
+            mobile.touch(1, 'start', mobile.ATTACK), *mobile.advance(96), mobile.save('waiting'),
+            mobile.touch(1, 'end', down), mobile.tick(16), mobile.save('swipe'),
+            *mobile.advance(1280),
+            mobile.touch(2, 'start', mobile.ATTACK), *mobile.advance(mobile.HELD_ATTACK_MS), mobile.save('hold'),
+            mobile.touch(2, 'move', down), mobile.tick(16), mobile.save('late-move'),
+            mobile.touch(2, 'end', down), mobile.tick(16), mobile.save('late-end'),
+            mobile.touch(3, 'start', mobile.ATTACK), mobile.touch(3, 'move', down),
+            mobile.touch(3, 'end', down), mobile.tick(16), mobile.save('cancel-attack'),
+        ])
+        self.assertEqual(states['waiting']['dungeon']['state'], 'Standing')
+        for name in ('swipe', 'cancel-attack'):
+            actor = states[name]['dungeon']
+            self.assertEqual((actor['state'], actor['jump_mode']), ('Jump', 1), name)
+        for name in ('hold', 'late-move', 'late-end'):
+            self.assertEqual(states[name]['dungeon']['state'], 'NormalAttack', name)
+            self.assertIsNotNone(states[name]['touch_pad']['context']['back_step'], name)
+
+    def test_gunner_down(self):
+        """男神枪手的摇杆射击、滑铲和下滑后跳。"""
+        self.check_gunner_attack(2)
+
+    def test_female_gunner_down(self):
+        """女神枪手也用同一组摇杆和按键输入核对实际弹种。"""
+        self.check_gunner_attack(5)
+
+    def check_gunner_attack(self, job):
+        """先确认走跑状态，再检查初始武器的下射、平射、左右滑铲和跑动后跳。"""
+        peer = self.peer()
+        peer.roster()
+        self.assertEqual(peer.create('下射验证', job)[0], b'\x01')
+        peer.close()
+        down = (mobile.ATTACK[0], mobile.ATTACK[1] + 60)
+        tap = [mobile.touch(2, 'start', mobile.ATTACK), mobile.touch(2, 'end', mobile.ATTACK)]
+        # 正下为第 8 档，正上为第 24 档。两侧第 2 档仍射击，第 3 档已经是斜跑滑铲。
+        low = [('walk', 8, 38), ('down', 8, 72), ('down-right', 6, 72), ('down-left', 10, 72)]
+        level = [('up', 24, 72), ('up-left', 22, 72), ('up-right', 26, 72)]
+        slides = [('left', 16, 72), ('right', 0, 72), ('diagonal', 12, 72),
+                  ('slide-right', 5, 72), ('slide-left', 11, 72),
+                  ('slide-up-left', 21, 72), ('slide-up-right', 27, 72)]
+        moves = low + level + slides
+        steps = []
+        for name, direction, radius in moves:
+            steps.extend([
+                mobile.stick('start'), mobile.stick('move', direction, radius), *mobile.advance(96),
+                mobile.save(name + '-move'), *tap, *mobile.advance(320), mobile.save(name),
+                mobile.stick('end'), *mobile.advance(1280),
+            ])
+        states = self.play(steps + [
+            mobile.stick('start'), mobile.stick('move', 0, 72), *mobile.advance(96),
+            mobile.touch(2, 'start', mobile.ATTACK), *mobile.advance(96), mobile.save('pending'),
+            mobile.touch(2, 'move', down), mobile.tick(16), mobile.save('swipe'),
+            mobile.touch(2, 'end', down), mobile.stick('end'),
+        ])
+        for name, direction, _ in moves:
+            before = states[name + '-move']
+            self.assertEqual(before['touch_pad']['index'], direction, name)
+            self.assertEqual(before['dungeon']['state'], 'Standing' if name == 'walk' else 'Running', name)
+        for shots, bullet in [(low, 22005), (level, 22004)]:
+            for name, _, _ in shots:
+                actor = states[name]['dungeon']
+                self.assertEqual(actor['state'], 'NormalAttack', name)
+                self.assertIn(bullet, actor['passive_objects'], name)
+        for name, _, _ in slides:
+            actor = states[name]['dungeon']
+            self.assertEqual(actor['state'], 'DashAttack', name)
+            self.assertTrue(actor['motion'].endswith('/dashattack.ani'), name)
+        self.assertEqual(states['pending']['dungeon']['state'], 'Running')
+        actor = states['swipe']['dungeon']
+        self.assertEqual((actor['state'], actor['jump_mode']), ('Jump', 1))
+
 
 if __name__ == '__main__':
     unittest.main()

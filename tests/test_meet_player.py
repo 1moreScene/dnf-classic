@@ -9,6 +9,7 @@ import unittest
 
 from reference_meet_player import MeetPlayer, creation_trace, factory_ids
 from reference_pvf import Archive
+from viewport import check_frame
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -81,6 +82,7 @@ class ObjectVisibility(unittest.TestCase):
             names = ['barrels.png', 'totem.png', 'off.png', 'missing.png']
             names.extend(f'tree-{t}.png' for t in range(0, 501, 100))
             for name in names:
+                check_frame(Path(directory) / name)
                 (folder / name).write_bytes((Path(directory) / name).read_bytes())
 
             self.assertEqual((folder / 'off.png').read_bytes(), (folder / 'missing.png').read_bytes())

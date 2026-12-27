@@ -1,7 +1,7 @@
 {
   "exe_sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
   "base": "0x400000",
-  "pvf_sha256": "5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230",
+  "pvf_sha256": "a3c310fac8d741d1dea7a06ef6a33c356efc51901b0a4bb40ed2c7767ec54697",
   "ranges": {
     "AttackInfo": [
       [
@@ -242,6 +242,68 @@
         "0x51be50",
         "0x51be99",
         "4ee896d1c59fc1388547d6458150cd16f5f5f9f703f0ec72fa0e3759cebf96d4"
+      ]
+    ],
+    "status_projection": [
+      [
+        "0x4a6fb1",
+        "0x4a6fd0",
+        "e8fa2aca9b28bdd8b2118d016439124910730bc043de2a012224c654df5da342"
+      ],
+      [
+        "0x4a724a",
+        "0x4a72c4",
+        "766f482fd96c679eaa386dc4f0a649aeebd776700da642c6b17bd33887271048"
+      ],
+      [
+        "0x4e6b9c",
+        "0x4e6bbc",
+        "54422338fb68086660b1226500dedf5895f3e459da5fdc478b47f832758540c8"
+      ],
+      [
+        "0x5052ed",
+        "0x50530b",
+        "7308437916ffcd4b5f39e03ab59f9988e8181d649155027b588fcaf15d710100"
+      ],
+      [
+        "0x4c9f20",
+        "0x4ca04a",
+        "6a2d52e67a45028cdb3e04b49bf9e57e92f6eee46a4bc83262d085a234c42bdd"
+      ],
+      [
+        "0x4bbd80",
+        "0x4bbdf8",
+        "682000bed060f3f3694a4d16340087f8ddfc77fd392648356b63fc72b77835ef"
+      ],
+      [
+        "0x4a8c30",
+        "0x4a8cde",
+        "5dabfd2ad55b5542123cc59a1b255d99efdf93fa8cbe9ef0a2139afb84f54c1a"
+      ],
+      [
+        "0x4083a0",
+        "0x4083a7",
+        "b26137ce17a8386215bb1fde2b53f227d965b04ec16598700dc9cd28de01928f"
+      ],
+      [
+        "0xd248f4",
+        "0xd249c0",
+        "2bed58b235839eb0d4b62876fa75e38f71b137c4a0ed39c52c375854349e2bb0"
+      ],
+      [
+        "0xd2ca38",
+        "0xd2ca44",
+        "73a0f1c7f379cf5fc1c5556a2526fb3d6dcd75ea22aca2d8c47412c22e92a304"
+      ],
+      [
+        "0xfd1768",
+        "0xfd176c",
+        "e00e5eb9444182f352323374ef4e08ebcb784725fdd4fd612d7730540b3e0c8c"
+      ],
+      [
+        "0xd2cc7c",
+        "0xd2cd00",
+        "5d2d21f29ab98a87c75d082656f87846b3bba5389b07714be52e8c4ede5fd69c"
       ]
     ],
     "freeze_visual": [

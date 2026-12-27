@@ -10,7 +10,7 @@
 
 ## 依据
 
-Citris-60 的 `raw-exe/DNF.exe`，SHA-256 为 `93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a`，PE32 映像基址 `00400000`。本地 Script.pvf 的 SHA-256 为 `5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230`。下表均为原虚拟地址。[复核文件](evidence/active-status-exe.json)记录原半开区间的 SHA-256、名称指针内容、20 个虚表入口、状态分派和参考服务端源文件指纹。Rust 方法以职责命名，沿用可以从二进制识别的 `CNRDActiveStatus` 和报文名。地址指纹不能单独证明数值、时序或画面一致。
+Citris-60 的 `raw-exe/DNF.exe`，SHA-256 为 `93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a`，PE32 映像基址 `00400000`。初次复核的 Script.pvf 的 SHA-256 为 `5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230`。本轮收发及绘制回归使用的 `dnf-client/Script.pvf` 为 `a3c310fac8d741d1dea7a06ef6a33c356efc51901b0a4bb40ed2c7767ec54697`。下表均为原虚拟地址。[复核文件](evidence/active-status-exe.json)记录原半开区间的 SHA-256、名称指针内容、20 个虚表入口、状态分派和参考服务端源文件指纹。Rust 方法以职责命名，沿用可以从二进制识别的 `CNRDActiveStatus` 和报文名。地址指纹不能单独证明数值、时序或画面一致。
 
 | 原入口 | 读取与消费 |
 |---|---|
@@ -26,6 +26,13 @@ Citris-60 的 `raw-exe/DNF.exe`，SHA-256 为 `93280600129a94780ed5b186aa5133d35
 | `00525F40`、`00526410` | 减速和加速修正移动及攻击速度，诅咒和祝福修正四项属性，冰冻改变火抗，石化追加物理防御。倍率与抗性由同一属性 getter 消费，不写回装备 |
 | `004C8B50`、`00525E40`、`0102A100` | 冰冻、眩晕、石化每三次有效输入尝试缩短一次计时，剩余时间大于 500 毫秒时缩短 500 毫秒，累计限制为初始时长的 80%。睡眠阻止输入。混乱交给方向与敌我关系，束缚限制移动 |
 | `00525BE0`、`00526460`、`0054EDC1..0054EF7E`、`00523A20` | 共享 ANI 前后层、PTL 发射器、主体暂停、视野遮罩。角色独立管理循环声组，结束时回收。失明取第一参数的最小值 |
+
+### 同一受体的前后层与场景动画
+
+- `004A6FB1..004A6FCA` 与 `004A72AF..004A72BE` 调用 +18C，分别传入 0 和 1、屏幕坐标与朝向。角色的 `004E6B9C`、`004E6BB7` 和怪物的 `005052ED`、`00505306` 汇入 `004C9F20`。后层 `004C9F4C..004C9F8D` 从槽 17 到 0，前层 `004CA001..004CA044` 从 0 到 17。状态虚表 `00D25FE4` 的 +38 指向 `00526460`。
+- `00525D40`、`00525AF0`、`00526B27`、`00526BB3` 把镜像传到 `00AD9230`。出血由 `005266DB` 重新取 +CC，`005267D7` 在本机分级为 2 时跳过这张 ANI。离线打击测试以 Citris 启动年龄选择分级，连接频道时仍走频道分级。减速、加速由 `00526ABF`、`00526C62`、`00526C9A` 加回离地 Z。出血与三条束缚按浮点比例从屏幕 Y 减去高度后才截断，分别取 0.8 和 0.85、0.55、0.25。
+- 破武器和破甲由 `0052A95B..0052A9B0`、`0052AABA..0052AB0F` 各挂接普通层 1 和加色层 2。+104 经 `004BBD80 → 004A8C30` 按层号插入，纵向偏移为负的受体高度再减 35，第五个参数为零。正层在 `004A727E..004A72A0` 保留朝向，先于前层 +18C。
+- 中毒的地面图另走场景登记。每次附加时 `0052A284` 将 +68 写为 -300。`00528F38..00528F64` 以第一条中毒的 +14(0) 经过时间比较 +68 加 300，达到后只抽一次 `0092B830(0) % 5`。余数为零且场景存在时，`00528FAB..00528FE9` 再抽低位选择 PoisonFloor1 或 PoisonFloor2。`00529035..005290C0` 通过 `004A1690 → 0051F090` 创建独立 ANI，虚表 `00D248F4` 的 +28 返回对象 +B8，层号设为 2（[bottom]），+C8 取宿主方向，+8C 设宿主 X、Y 和零 Z。无论是否生成，`005290ED` 都更新 +68。后续移动或解除不拖走地面图。场景与战斗共用抽样序列，修正抽取次数会影响后续随机结果。
 
 ### 祝福与状态粒子的跟随
 
@@ -111,6 +118,8 @@ Citris-60 的 `raw-exe/DNF.exe`，SHA-256 为 `93280600129a94780ed5b186aa5133d35
 
 ## 伤害与组队
 
+普通攻击以 `004BA9B0` 进入 +424。`00523F4B`、`00523F5B` 依次取来源和目标的 +1DC，`00523F70..00523F9C` 与时长换算 `0052447F` 共用同一模式分派。模式 4、6、7、9 和 10 对有等级的来源使用状态等级减来源等级。怪物接管前已接收过 0E 时，控制端也须用当前房间的模式。`004BFAE7..004BFB12` 将零时长请求的等级归零，再调用 +42C。`004BFB20` 发送 0E，解除保留显式槽号。普通怪物的 0E 仅由其控制者发送，接收端经 `00943F99` 对应入口安装，不再抽取或转发。
+
 中毒、灼伤按已累计值的增量扣 HP。出血按严格超过的 500 毫秒边界结算，移动时另有倍率。只有目标控制端计算 HP。受击回调 `004C2328 → 00526D10` 处理睡眠、石化命中音和感电计数。原 `005F0A94 → 006BE8C0` 传入攻击力，`006BE920 → 006BE9D0 → 006BEAA7 → 004FAF50` 带目标身份和六个接触框分量，走即时命中。
 
 出血图层与扣血分开计时。`00524FE7 → 00ADE260 → 00524AAE` 将 `common/activestatus/animation/bleeding.ani` 保存在槽 +8。原 PVF 有七帧和 `[LOOP] 1`。`005264AE` 按 00526CC4 表的第 11 号分支进入 005266CB，005267E4…00526824 推进并绘制同一实例，位置按角色高度乘 00D156D4 的 0.8 调整。`005284B9` 检查结算节拍，00528A9A 播放血滴声。每次结算新建无归属的循环 ANI 会导致状态结束后仍有残留。游戏按槽创建，最后一条出血到期或主动解除时统一移除。[离屏回放](../../tests/test_active_status.py)覆盖两条出血分别到期及提前移除。[原版证据](../pvf-script/evidence/pvp-exe.json)包含上述地址。
@@ -122,6 +131,8 @@ Citris-60 的 `raw-exe/DNF.exe`，SHA-256 为 `93280600129a94780ed5b186aa5133d35
 | 灼伤间隔到达 | 48039 | `commonabsolutefiredamage.obj` 与对应 ATK。排除自身，检查队伍开关、命中资格、灼伤抗性及平面距离小于 200 |
 
 石化与守护骑士的无属性反伤都能使用 48011。527FDF 的石化创建坐标为零，接触框仅写中心，812550 的反伤使用受击者的坐标。15h 和 13h 共用[区分条件与控制权检查](../pvf-script/charnak-slots.md#石化到期和骑士反伤)。
+
+这三类即时攻击走 `CNTemporaryHit`。原 `006BE920` 的十八字节包含两项目标标识、六个短整数接触分量、反应开关和保留字节。本地直接创建和回放 15h 时，`StatusAttack::create` 都通过 `StatusObjectPacket::contact_data` 绑定这份数据，再核对 13h 的实际受体与量化接触框。仅写攻击力会让未绑定实例在接收校验处被拒绝，表现为已经显示物件编号，受体 HP 却没有变化。
 
 现有房间使用 NUDP 传输。`references/Citris60-Server` 的 PeerRelayServer、PeerNetworkHandlers、CombatHandler 用于核对转发与频道分工，正文依据为 EXE 的 `0102B2B0` 及收发指令。客户端按发送者、席位和对象身份核对归属。
 
@@ -153,10 +164,11 @@ cargo test --locked --offline -p dnf-protocol --lib peer::combat
 cargo test --locked --offline -p dnf-client --lib canvas::tests::vignette_replay
 cargo test --locked --offline -p dnf-game --lib character::active_status
 $env:PYTHONPATH = 'tests;tools'
-python -X utf8 -m unittest -v test_status_visual test_status_hit test_active_status test_active_status_party test_dungeon_session.DungeonSession.test_status_durability test_hit_feedback test_hit_hud
+python -X utf8 -m unittest -v test_status_projection test_status_visual test_status_hit test_active_status test_active_status_party test_dungeon_session.DungeonSession.test_status_durability test_hit_feedback test_hit_hud
 python -X utf8 -m unittest -v test_initial_skills.InitialSkills.test_smasher test_initial_skills.InitialSkills.test_smasher_wall test_initial_skills.InitialSkills.test_smasher_miss_and_command
 ```
 
+- [收发与投影回归](../../tests/test_status_projection.py)单独执行 7 个模式的原等级分派，检查零时长清级、怪物 0E 收发与错误发送席、三种 15h/13h 的本地和接收端扣血及接触偏移拒绝。11 类状态 × 两个朝向 × 前后层 × 两种分级共 88 组原 `00AD9230` 实参与同一批 ANI 的投影对照。另核对两组 +104 参数、中毒地面图的时间与抽样边界、洛兰怪物左右朝向三张冰层的受击首帧缩放及宽屏可见像素。原机夹具替换外部虚调用，未执行原图形设备、主体颜色覆盖或真实网络。
 - 离屏回放逐行点选 18 项，用普通按钮附加和移除，检查强度、叠加、冻结画面、属性恢复、睡眠唤醒、三类攻击物件和 F2。给自身逐项施加时，依据原表检查是否绘制图标和摇杆，并对照中毒悬停、血球换帧、失明空帧与头顶动画。
 - `tests/reference_active_status_exe.py` 用 Unicorn 执行原 `00938670`、`009388C0`、`004BFA50..004BFAC6` 和 `00524430`，对照 1、5、150 级的 54 组时长和参数。使用实际 PVF 数值，外部浮点读取、内存分配与对象等级由夹具提供，普通模式的来源和目标均为 1 级。角色请求即使装备加值为零也要先执行原单精度系数乘法和截断。该样本中祝福由 20000 毫秒变为 19999 毫秒，5 级冰冻经请求和等级差换算后为 2456 毫秒。元素先核实原默认值为零，再单独检查测试窗口。
 - `tests/reference_status_visual_exe.py` 使用原 `00523D10`、`00AD8030`、`00AD7B20`、`00A422E0`、`00523A20` 和 `00B967B0`。夹具提供坐标、无滚动地图、动画分配及帧表，截取最终调用，不执行原图形设备。离屏测六职业三层缩放、解除碎片、摇杆位置锁定、失明三档与浮空投影、界面和解除恢复。软件画布另核对缓存回放与直接绘制的像素。

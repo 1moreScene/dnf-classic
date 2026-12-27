@@ -23,7 +23,7 @@ def verify(out):
             for w in (1067,854):
                 assert ratios[str(w)][3]
                 if size < w:
-                    assert {640,w,10000+w} <= set(files), (p, files)
+                    assert {w,10000+w} <= set(files), (p, files)
                     if ratios[str(w)][2]:
                         assert -w in files
     expected = []

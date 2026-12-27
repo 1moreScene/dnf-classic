@@ -1,8 +1,10 @@
 # Windows 客户端性能验证
 
+桌面性能脚本统一检查 854×480 宽屏窗口。对比固定时刻的像素时，请使用同尺寸的参考报告。下方保留原采样条件和数据，旧窗口的帧率与内存数值不能用于宽屏验收。
+
 本次目标是现有客户端场景的连续一秒最低提交帧率不低于 600 FPS、95% 帧间隔不超过 1.667 ms，并将客户端稳态总工作集和私有工作集分别控制在 200,000,000 字节以内。内存采用同一个 Windows `PROCESS_MEMORY_COUNTERS_EX2` 接口采样，保存总工作集、私有工作集、私有提交及进程存活期峰值，不能用私有工作集代替总工作集。稳态样本严格落在预热结束至最后一次实际提交之间，进程峰值还包含结束后的诊断 JSON 写出。尚未证明官方 `//monitor` 的 `memory usage` 采用哪个计数范围。
 
-帧率使用正常可见的 640×480 窗口、实际音频与隔离回环服务器，从成功返回的 `surface.present()` 次数和单调墙钟复算，包含游戏更新、输入事件循环等待、绘制和窗口提交。此指标对应客户端提交吞吐，不代表显示器扫描刷新率；固定 `tick` 的离屏截图只用于像素检查。预热帧、逐帧原始计时和完整内存采样均保留。
+原有帧率记录使用正常可见的 640×480 窗口、实际音频与隔离回环服务器，从成功返回的 `surface.present()` 次数和单调墙钟复算，包含游戏更新、输入事件循环等待、绘制和窗口提交。此指标对应客户端提交吞吐，不代表显示器扫描刷新率；固定 `tick` 的离屏截图只用于像素检查。预热帧、逐帧原始计时和完整内存采样均保留。
 
 ## Windows 固定绘制后端
 
@@ -51,7 +53,7 @@ cargo build --workspace --all-targets --locked --offline
 
 `DNF_VERIFY_DRAW_CACHE=1` 会在每一帧额外执行完整重绘，逐像素比较区域缓存结果；这属于正确性检查，耗时不用于性能验收。`DNF_DISABLE_DRAW_CACHE=1` 可关闭区域缓存作诊断。`DNF_ASSET_MEMORY_PROFILE=1` 在测试窗口退出时报告实际资源缓冲容量，`memory_probe` 示例另记录存活 Rust 堆；两者均不替代操作系统进程内存计数，也不向游戏界面添加文字。
 
-`DNF_VERIFY_PRESENT_DAMAGE=1` 额外维护物理画布，仅复制本次向窗口后端提交的矩形，并逐帧与完整物理缓冲区核对。Python 验证只控制本次启动进程的窗口，覆盖 800×600、1280×960、恢复 640×480、系统全区失效和最小化恢复。`DNF_DISABLE_PRESENT_DAMAGE=1` 保留完整提交以便复查。该优化不限制游戏时间、动画速度或提交次数；未变化的像素无需再次传给 Windows。
+`DNF_VERIFY_PRESENT_DAMAGE=1` 额外维护物理画布，仅复制本次向窗口后端提交的矩形，并逐帧与完整物理缓冲区核对。Python 验证只控制本次启动进程的窗口，覆盖 1280×720、1708×960、恢复 854×480、系统全区失效和最小化恢复。`DNF_DISABLE_PRESENT_DAMAGE=1` 保留完整提交以便复查。该优化不限制游戏时间、动画速度或提交次数；未变化的像素无需再次传给 Windows。
 
 像素公式由独立标量路径核对全部 Alpha 组合、透明留边、裁剪、镜像、缩放、旋转和描边；多帧比较包含指令插入、移除和不透明遮挡。PVF 检查包括固定 EXE 原指令证据、并发偏移读取、不可变快照、完整装备注册表及真实 140175 条目写回后的逐项比较。原素材、动画频率、显示尺寸及游戏规则不因本次性能优化而缩减。
 
@@ -133,7 +135,7 @@ Windows 工作区全部目标构建、格式检查和 Clippy 均通过。Rust �
 
 [最终 Windows 验证汇总](../../artifacts/performance-checks/final-verification.json)、[装备与属性回归](../../artifacts/performance-checks/equipment-regression.json)、[经验与 SP 回归](../../artifacts/performance-checks/experience-regression.json)、[旧 HUD 参考结果](../../artifacts/performance-checks/game-regression-before-sp-reference.log)。
 
-Apple 两个目标的完整工作区离线检查在依赖获取处因缺少已锁定的 coreaudio-rs 0.11.3 缓存而退出；单独检查公共核心包又被缺少跨目标 C 编译器 cc 阻塞。这里没有将这些环境受阻检查表述为 Apple 平台编译通过。本次性能验收范围是上述 Windows 机器与正常可见的 640×480 窗口。
+Apple 两个目标的完整工作区离线检查在依赖获取处因缺少已锁定的 coreaudio-rs 0.11.3 缓存而退出；单独检查公共核心包又被缺少跨目标 C 编译器 cc 阻塞。这里没有将这些环境受阻检查表述为 Apple 平台编译通过。原性能验收范围是上述 Windows 机器与正常可见的 640×480 窗口。
 
 [Apple 完整工作区检查](../../artifacts/performance-checks/after-aarch64-apple-darwin.log)、[公共核心包检查](../../artifacts/performance-checks/finish-aarch64-apple-darwin-core.log)。
 

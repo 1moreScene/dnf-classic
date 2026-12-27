@@ -1,4 +1,5 @@
 """以真实 Rust TCP 会话、SQLite 及公共 CharacterFlow 验证城镇 HUD 和 I/M 窗口。"""
+from viewport import INSET, WIDTH
 from contextlib import closing,contextmanager
 import json
 from pathlib import Path
@@ -124,7 +125,7 @@ class GameUiSession(unittest.TestCase):
         before=b''.join(characters.png(self.root/'both.png')[2]);after=b''.join(characters.png(self.root/'without-preview.png')[2])
         changed=[index//3 for index in range(0,len(before),3) if before[index:index+3]!=after[index:index+3]]
         self.assertGreater(len(changed),100)
-        self.assertTrue(all(129<=pixel%640<229 and 129<=pixel//640<210 for pixel in changed),'preview escaped its native rectangle')
+        self.assertTrue(all(129<=pixel%WIDTH-INSET<229 and 129<=pixel//WIDTH<210 for pixel in changed),'preview escaped its native rectangle')
         self.assertEqual(states["inventory:currency:0"]["text"],"1,234,567 金币")
         self.assertEqual(states["inventory:currency:1"]["text"],"4 个")
         self.assertEqual(states["inventory:currency:2"]["text"],"17 点")
@@ -178,7 +179,7 @@ class GameUiSession(unittest.TestCase):
             town_frames.append(tuple(state['animation']['frame'] for control,state in states.items() if control.startswith('appearance-')))
             filename='portrait-'+name+'.png'
             pixels=characters.png(self.root/filename)[2]
-            samples.append(b''.join(row[129*3:229*3] for row in pixels[129:210]))
+            samples.append(b''.join(row[(INSET+129)*3:(INSET+229)*3] for row in pixels[129:210]))
         self.assertTrue(all(pixels==samples[0] for pixels in samples[1:]))
         self.assertGreater(len(set(town_frames)),1,'town character was incorrectly frozen with its portrait')
 

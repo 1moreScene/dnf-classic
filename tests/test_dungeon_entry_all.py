@@ -8,6 +8,7 @@ import tempfile
 import unittest
 
 from reference_pvf import Archive
+from viewport import HEIGHT, WIDTH, check_frame
 
 ROOT = Path(__file__).resolve().parents[1]
 PVF = ROOT / "dnf-client/Script.pvf"
@@ -29,7 +30,7 @@ def write_report(pvf, rows, out):
         f"{len(grouped)} 个副本编号，{len({r['map'] for r in rows})} 张不同首图，"
         f"{len(rows)} 组入口全部完成加载确认和绘制。其中 {tickets} 个副本声明入场材料，测试中不扣除。",
         "",
-        "60 级鬼剑士，普通难度。点击地图编号可查看 32 毫秒时的离屏截图。"
+        f"60 级鬼剑士，普通难度。点击地图编号可查看 32 毫秒时的 {WIDTH} × {HEIGHT} 宽屏离屏截图。"
         "完整路径、材料原值和怪物数量见 [逐项记录](results.json)。", "",
         "离线重放不验证频道、解锁条件、组队或通关。特殊副本直接装入声明。"
         "战场及塔只装入战场地图或第一层。未登记在世界地图的独立版本只验证起始格，未验证完整迷宫。",
@@ -72,6 +73,7 @@ class DungeonEntryTests(unittest.TestCase):
             "all_dungeon_entries", "--", "--ignored", "--nocapture"],
             cwd=ROOT, env={**os.environ, "DNF_ENTRY_OUT": str(out)})
         rows = []
+        verified = 0
         for key, starts in targets.items():
             for index in starts:
                 with self.subTest(dungeon=key, map=index):
@@ -80,11 +82,12 @@ class DungeonEntryTests(unittest.TestCase):
                     rows.append(row)
                     self.assertEqual((row["id"], row["map"]), (int(key), index))
                     self.assertIsNone(row["error"])
-                    self.assertTrue(file.with_suffix(".png").read_bytes().startswith(b"\x89PNG\r\n\x1a\n"))
+                    check_frame(file.with_suffix(".png"))
+                    verified += 1
         (out / "results.json").write_text(json.dumps(rows, indent=2, ensure_ascii=False), encoding="utf-8")
         self.assertEqual(len(rows), sum(map(len, targets.values())))
         self.assertEqual(result.returncode, 0)
-        if all(row["error"] is None for row in rows):
+        if verified == len(rows):
             write_report(pvf, rows, out)
 
 

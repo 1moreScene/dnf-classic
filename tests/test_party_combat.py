@@ -13,6 +13,7 @@ import test_party as party
 import test_entry_review as entry
 import test_dungeon_battle as battle
 import test_characters as characters
+from viewport import INSET, SIZE
 
 
 class GateFollower:
@@ -185,10 +186,11 @@ class PartyCombat(unittest.TestCase):
                 self.assertEqual(held['position'], state['position'])
                 self.assertEqual(held['screen_fade'], 255)
                 # 公共绘制器在 MonoLayer 之后画手形光标，位置来自点击 party-yes。
-                pixels = characters.png(image)[2]
+                width, height, pixels = characters.png(image)
+                self.assertEqual((width, height), SIZE)
                 for y, row in enumerate(pixels):
                     if 280 <= y < 312:
-                        row = row[:289 * 3] + row[321 * 3:]
+                        row = row[:(INSET + 289) * 3] + row[(INSET + 321) * 3:]
                     self.assertFalse(any(row), y)
                 host.send(40, mask)
                 self.read(host, 30)

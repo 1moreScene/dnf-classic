@@ -13,6 +13,7 @@ from test_characters import FIXTURE_PASSWORD, CLIENT,SERVER,ROOT,Peer,register_f
 from test_character_notice import diagnostic_png
 from test_ui_runtime import png
 from reference_characters import Reference,region
+from viewport import INSET, SIZE, WIDTH, check_frame
 
 
 class CharacterComparisonTests(unittest.TestCase):
@@ -30,6 +31,7 @@ class CharacterComparisonTests(unittest.TestCase):
         output=self.folder/(name+'.png')
         result=subprocess.run([str(CLIENT),'--characters',*(extra or ['--offline']),'--events',str(path),'--screenshot',str(output)],cwd=ROOT,capture_output=True,timeout=30,env=dict(os.environ,DNF_PASSWORD=FIXTURE_PASSWORD))
         self.assertEqual(result.returncode,0,result.stderr.decode('utf-8',errors='replace'))
+        check_frame(output)
         return json.loads(result.stdout),b''.join(png(output)[2])
 
     def test_enabled_swordman_and_modal_input_scope(self):
@@ -60,7 +62,7 @@ class CharacterComparisonTests(unittest.TestCase):
         setup=[dict(type='click',control='create-character'),dict(type='click',control='confirm-job')]
         on,visible=self.render('caret-on',setup)
         _,unfocused=self.render('caret-unfocused',setup+[dict(type='focus',control=None)])
-        positions=[(at//3%640,at//3//640) for at,(a,b) in enumerate(zip(visible,unfocused)) if a!=b]
+        positions=[(at//3%WIDTH-INSET,at//3//WIDTH) for at,(a,b) in enumerate(zip(visible,unfocused)) if a!=b]
         self.assertTrue(positions,'empty focused field must have visible caret pixels')
         self.assertEqual({x for x,y in positions},{234})
         self.assertTrue(all(322<=y<334 for x,y in positions))
@@ -105,7 +107,7 @@ class CharacterComparisonTests(unittest.TestCase):
             expected=reference.selection(actor=True)
             self.assertEqual(region(pixels,(56,54,129,147)),region(expected,(56,54,129,147)))
             for y,height in [(202,13),(215,13)]:
-                gold=[x for yy in range(y,y+height) for x in range(62,178) if pixels[(yy*640+x)*3:(yy*640+x)*3+3]==bytes([209,185,148])]
+                gold=[x for yy in range(y,y+height) for x in range(62,178) if pixels[(yy*WIDTH+INSET+x)*3:(yy*WIDTH+INSET+x)*3+3]==bytes([209,185,148])]
                 self.assertTrue(gold)
                 self.assertLess(abs((min(gold)+max(gold))/2-119),3)
         finally:
@@ -134,7 +136,7 @@ class CharacterComparisonTests(unittest.TestCase):
                 while b'controls drawn;' not in log_path.read_bytes():
                     self.assertLess(time.monotonic(),deadline)
                     time.sleep(.01)
-                x,y=398,343
+                x,y=INSET+398,343
                 cursor=w.POINT();origin=w.POINT();outer=w.RECT()
                 probe.user.GetCursorPos(ctypes.byref(cursor))
                 probe.user.ClientToScreen(hwnd,ctypes.byref(origin))
@@ -148,8 +150,9 @@ class CharacterComparisonTests(unittest.TestCase):
                 bright=None
                 deadline=time.monotonic()+2
                 while time.monotonic()<deadline:
-                    _,_,pixels=probe.capture(hwnd)
-                    state=any(pixels[(yy*640+234)*3:(yy*640+234)*3+3]==bytes([221,197,147]) for yy in range(322,334))
+                    width,height,pixels=probe.capture(hwnd)
+                    self.assertEqual((width,height),SIZE)
+                    state=any(pixels[(yy*WIDTH+INSET+234)*3:(yy*WIDTH+INSET+234)*3+3]==bytes([221,197,147]) for yy in range(322,334))
                     seen.add(state)
                     if state:
                         bright=pixels

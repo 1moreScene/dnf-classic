@@ -10,6 +10,7 @@ import sys
 import tempfile
 import unittest
 
+from viewport import WIDTH, check_frame
 from reference_ani import parse
 from reference_pvf import Archive
 
@@ -43,7 +44,10 @@ class MapBackgroundTests(unittest.TestCase):
             subprocess.run(["cargo", "test", "--locked", "--offline", "-p", "dnf-client",
                             "--lib", "town::background_test::"], cwd=ROOT, check=True,
                            env=dict(os.environ, DNF_BACKGROUND_DIR=output))
-            self.assertEqual(len(list(Path(output).glob("*.png"))), 5 * 7)
+            frames = list(Path(output).glob("*.png"))
+            self.assertEqual(len(frames), 5 * 7)
+            for frame in frames:
+                check_frame(frame)
 
     def test_horizontal_strips(self):
         """独立检查逐行摆放的横移背景，首尾要覆盖镜头全程，间距应与 ANI 位移一致。"""
@@ -71,7 +75,7 @@ class MapBackgroundTests(unittest.TestCase):
                 tag = "far" if layer == "distantback" else "middle"
                 rate = re.search(r"\[" + tag + r" sight scroll\]\s+(\d+)", text)
                 tiles = re.search(r"\[tile\](.*?)\[/tile\]", text, re.S)[1].count("`") // 2
-                right = 640 + max(0, tiles * 224 - 640) * (int(rate[1]) if rate else 100) // 100
+                right = WIDTH + max(0, tiles * 224 - WIDTH) * (int(rate[1]) if rate else 100) // 100
                 points.sort()
                 x, y, z = points[0]
                 self.assertLessEqual(x, 0, owner)
@@ -127,8 +131,9 @@ class MapBackgroundTests(unittest.TestCase):
             for frame in ani["frames"]:
                 image = ani["image_paths"][frame["image_path_index"]]["text"]
                 images.add("sprite/" + image.lower().replace("\\", "/"))
+        # 项目的宽屏 PVF 已改写西海岸的两份天空地图，以当前实际登记的背景层为准。
         self.assertEqual((len(owners), total, len(missing), len(cases), len(images)),
-                         (1908, 2970, 29, 161, 80))
+                         (1908, 2966, 29, 159, 79))
         # 未开放地图所需的图像只打入临时测试包，不修改任何客户端清单。
         with tempfile.TemporaryDirectory(dir=root) as folder:
             directory = Path(folder)

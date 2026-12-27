@@ -10,6 +10,7 @@ import unittest
 from pathlib import Path
 import test_ui_runtime as runtime
 from test_ui import record, reference
+from viewport import INSET, SIZE, WIDTH
 from reference_pvf import Archive, fixture
 from test_pvf import call as pvf_call
 from test_ani import pack, parameter, parameters, string
@@ -58,7 +59,9 @@ class UiControlTests(unittest.TestCase):
         result=runtime.call(CLIENT,*args,ok=ok)
         if not ok:return result
         report=json.loads(result.stdout)
-        if png:report['_pixels']=runtime.png(output)[2]
+        if png:
+            width, height, report['_pixels'] = runtime.png(output)
+            self.assertEqual((width, height), SIZE)
         return report
 
     def test_public_example_creates_all_fifteen_types(self):
@@ -89,6 +92,20 @@ class UiControlTests(unittest.TestCase):
         for name in ('all_controls','native_tabs'):
             executable=EXAMPLE.with_name(name+'.exe')
             self.assertIn(b'example_window_smoke: presented 1 frame(s)',runtime.call(executable,'--window-smoke').stdout)
+
+    def test_preview_wide_edges(self):
+        """左右新增区域各放一个勾选框，验证负坐标和右侧坐标的点击、图像变化。"""
+        positions = (-INSET + 20, WIDTH - INSET - 40)
+        text = ''.join(control('basic check box', [], [0], x=x, y=20, name=str(i))
+                       for i, x in enumerate(positions))
+        before = self.run_ui(text, png=True)
+        events = [event for x in positions for event in click(x+1, 21)]
+        after = self.run_ui(text, events+[dict(type='pointer_leave')], png=True)
+        self.assertEqual([s['checked'] for s in after['states']], [True, True])
+        for x in positions:
+            start = (x + INSET) * 3
+            self.assertTrue(any(a[start:start+60] != b[start:start+60] for a, b in
+                                zip(before['_pixels'][20:40], after['_pixels'][20:40])), x)
 
     def test_typed_parameters_and_exact_defaults(self):
         """所有可选参数按 EXE 默认值处理，文字对齐和选择序号保持不同语义。"""
@@ -166,7 +183,7 @@ class UiControlTests(unittest.TestCase):
                     value=[(s*a+d*(255-a)+127)//255,(s*d+d*a+127)//255,(s*a+127)//255+d,
                            (s*(255-s)+d*(255-a)+127)//255,(s*(255-d)+127)//255,(d*(255-a)+127)//255][mode]
                     expected.append(min(255,value))
-                x=20+frame['trim_x']+index%frame['width'];y=20+frame['trim_y']+index//frame['width']
+                x=INSET+20+frame['trim_x']+index%frame['width'];y=20+frame['trim_y']+index//frame['width']
                 self.assertEqual(tuple(report['_pixels'][y][x*3:x*3+3]),tuple(expected),(mode,index))
 
     def test_animation_local_repeat_flags_finish_and_hidden_clock(self):
@@ -243,10 +260,10 @@ class UiControlTests(unittest.TestCase):
         for report,origin,highlight in ((normal,23,False),(selected,23,True),(hovered,23,True),(combo,39,False)):
             for y in range(16):
                 for x in range(150):
-                    self.assertEqual(tuple(report['_pixels'][origin+y][(21+x)*3:(22+x)*3]),expected(highlight,x,y),(origin,highlight,x,y))
+                    self.assertEqual(tuple(report['_pixels'][origin+y][(INSET+21+x)*3:(INSET+22+x)*3]),expected(highlight,x,y),(origin,highlight,x,y))
         self.assertEqual(normal['hits'][0]['rect'],[21,23,150,16])
         empty=self.run_ui(list_ui,png=True)
-        self.assertTrue(all(row==bytes([39,35,43])*640 for row in empty['_pixels']))
+        self.assertTrue(all(row==bytes([39,35,43])*WIDTH for row in empty['_pixels']))
 
     def test_combo_popup_capture_and_editable_text(self):
         """弹出列表在其他控件上方命中，选择不误触后面的按钮。"""
@@ -269,8 +286,8 @@ class UiControlTests(unittest.TestCase):
         # B92070 的完整边框覆盖按钮所在右端；旧实现这里没有边框。
         background=bytes([39,35,43])
         pixels=report['_pixels']
-        self.assertNotEqual(pixels[51][189*3:190*3],background)
-        self.assertNotEqual(pixels[68][189*3:190*3],background)
+        self.assertNotEqual(pixels[51][(INSET+189)*3:(INSET+190)*3],background)
+        self.assertNotEqual(pixels[68][(INSET+189)*3:(INSET+190)*3],background)
         # B9316C按箭头画布高定位下拉对象，B946A0再把首行向下偏移3；不是沿用箭头y+2。
         opened=self.run_ui(text,setup+click(180,55))
         self.assertEqual(min(h['rect'][1] for h in opened['hits'] if h['action']['type']=='list_row'),69)

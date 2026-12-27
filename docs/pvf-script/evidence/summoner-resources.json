@@ -1,0 +1,2081 @@
+{
+  "exe": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "pvf": "a3c310fac8d741d1dea7a06ef6a33c356efc51901b0a4bb40ed2c7767ec54697",
+  "door": {
+    "times": [
+      0,
+      80,
+      160,
+      240,
+      320,
+      400,
+      480,
+      560,
+      640,
+      720,
+      800,
+      880,
+      960,
+      2560,
+      2640,
+      2720,
+      2800,
+      2880,
+      2960,
+      3040,
+      3120,
+      3200
+    ],
+    "cases": [
+      {
+        "right": 0,
+        "effect": 0,
+        "front": 1,
+        "elapsed": 960,
+        "frame": 12,
+        "delivered": 0,
+        "finished": 0,
+        "trace": [
+          [
+            "base",
+            1,
+            320,
+            340,
+            1
+          ]
+        ]
+      },
+      {
+        "right": 0,
+        "effect": 6,
+        "front": 0,
+        "elapsed": 960,
+        "frame": 12,
+        "delivered": 0,
+        "finished": 0,
+        "trace": [
+          [
+            "base",
+            0,
+            320,
+            340,
+            1
+          ]
+        ]
+      },
+      {
+        "right": 0,
+        "effect": 6,
+        "front": 1,
+        "elapsed": 959,
+        "frame": 11,
+        "delivered": 0,
+        "finished": 0,
+        "trace": [
+          [
+            2,
+            320,
+            340,
+            1
+          ],
+          [
+            "base",
+            1,
+            320,
+            340,
+            1
+          ]
+        ]
+      },
+      {
+        "right": 0,
+        "effect": 6,
+        "front": 1,
+        "elapsed": 960,
+        "frame": 12,
+        "delivered": 0,
+        "finished": 0,
+        "trace": [
+          [
+            "clip",
+            0,
+            0,
+            330,
+            480
+          ],
+          [
+            3,
+            355,
+            340,
+            1
+          ],
+          [
+            4,
+            355,
+            340,
+            1
+          ],
+          [
+            "end"
+          ],
+          [
+            2,
+            320,
+            340,
+            1
+          ],
+          [
+            "base",
+            1,
+            320,
+            340,
+            1
+          ]
+        ]
+      },
+      {
+        "right": 0,
+        "effect": 6,
+        "front": 1,
+        "elapsed": 1800,
+        "frame": 12,
+        "delivered": 0,
+        "finished": 0,
+        "trace": [
+          [
+            "clip",
+            0,
+            0,
+            330,
+            480
+          ],
+          [
+            3,
+            287,
+            340,
+            1
+          ],
+          [
+            4,
+            287,
+            340,
+            1
+          ],
+          [
+            "end"
+          ],
+          [
+            2,
+            320,
+            340,
+            1
+          ],
+          [
+            "base",
+            1,
+            320,
+            340,
+            1
+          ]
+        ]
+      },
+      {
+        "right": 0,
+        "effect": 6,
+        "front": 1,
+        "elapsed": 2639,
+        "frame": 13,
+        "delivered": 0,
+        "finished": 0,
+        "trace": [
+          [
+            "clip",
+            0,
+            0,
+            330,
+            480
+          ],
+          [
+            3,
+            220,
+            340,
+            1
+          ],
+          [
+            4,
+            220,
+            340,
+            1
+          ],
+          [
+            "end"
+          ],
+          [
+            2,
+            320,
+            340,
+            1
+          ],
+          [
+            "base",
+            1,
+            320,
+            340,
+            1
+          ]
+        ]
+      },
+      {
+        "right": 0,
+        "effect": 6,
+        "front": 1,
+        "elapsed": 2640,
+        "frame": 14,
+        "delivered": 0,
+        "finished": 0,
+        "trace": [
+          [
+            "clip",
+            0,
+            0,
+            330,
+            480
+          ],
+          [
+            3,
+            220,
+            340,
+            1
+          ],
+          [
+            4,
+            220,
+            340,
+            1
+          ],
+          [
+            "end"
+          ],
+          [
+            2,
+            320,
+            340,
+            1
+          ],
+          [
+            "base",
+            1,
+            320,
+            340,
+            1
+          ]
+        ]
+      },
+      {
+        "right": 0,
+        "effect": 6,
+        "front": 1,
+        "elapsed": 2640,
+        "frame": 14,
+        "delivered": 1,
+        "finished": 0,
+        "trace": [
+          [
+            2,
+            320,
+            340,
+            1
+          ],
+          [
+            "base",
+            1,
+            320,
+            340,
+            1
+          ]
+        ]
+      },
+      {
+        "right": 0,
+        "effect": 6,
+        "front": 1,
+        "elapsed": 2720,
+        "frame": 15,
+        "delivered": 1,
+        "finished": 1,
+        "trace": [
+          [
+            "base",
+            1,
+            320,
+            340,
+            1
+          ]
+        ]
+      },
+      {
+        "right": 1,
+        "effect": 0,
+        "front": 1,
+        "elapsed": 960,
+        "frame": 12,
+        "delivered": 0,
+        "finished": 0,
+        "trace": [
+          [
+            "base",
+            1,
+            320,
+            340,
+            0
+          ]
+        ]
+      },
+      {
+        "right": 1,
+        "effect": 6,
+        "front": 0,
+        "elapsed": 960,
+        "frame": 12,
+        "delivered": 0,
+        "finished": 0,
+        "trace": [
+          [
+            "base",
+            0,
+            320,
+            340,
+            0
+          ]
+        ]
+      },
+      {
+        "right": 1,
+        "effect": 6,
+        "front": 1,
+        "elapsed": 959,
+        "frame": 11,
+        "delivered": 0,
+        "finished": 0,
+        "trace": [
+          [
+            2,
+            320,
+            340,
+            0
+          ],
+          [
+            "base",
+            1,
+            320,
+            340,
+            0
+          ]
+        ]
+      },
+      {
+        "right": 1,
+        "effect": 6,
+        "front": 1,
+        "elapsed": 960,
+        "frame": 12,
+        "delivered": 0,
+        "finished": 0,
+        "trace": [
+          [
+            "clip",
+            310,
+            0,
+            640,
+            480
+          ],
+          [
+            3,
+            285,
+            340,
+            0
+          ],
+          [
+            4,
+            285,
+            340,
+            0
+          ],
+          [
+            "end"
+          ],
+          [
+            2,
+            320,
+            340,
+            0
+          ],
+          [
+            "base",
+            1,
+            320,
+            340,
+            0
+          ]
+        ]
+      },
+      {
+        "right": 1,
+        "effect": 6,
+        "front": 1,
+        "elapsed": 1800,
+        "frame": 12,
+        "delivered": 0,
+        "finished": 0,
+        "trace": [
+          [
+            "clip",
+            310,
+            0,
+            640,
+            480
+          ],
+          [
+            3,
+            352,
+            340,
+            0
+          ],
+          [
+            4,
+            352,
+            340,
+            0
+          ],
+          [
+            "end"
+          ],
+          [
+            2,
+            320,
+            340,
+            0
+          ],
+          [
+            "base",
+            1,
+            320,
+            340,
+            0
+          ]
+        ]
+      },
+      {
+        "right": 1,
+        "effect": 6,
+        "front": 1,
+        "elapsed": 2639,
+        "frame": 13,
+        "delivered": 0,
+        "finished": 0,
+        "trace": [
+          [
+            "clip",
+            310,
+            0,
+            640,
+            480
+          ],
+          [
+            3,
+            419,
+            340,
+            0
+          ],
+          [
+            4,
+            419,
+            340,
+            0
+          ],
+          [
+            "end"
+          ],
+          [
+            2,
+            320,
+            340,
+            0
+          ],
+          [
+            "base",
+            1,
+            320,
+            340,
+            0
+          ]
+        ]
+      },
+      {
+        "right": 1,
+        "effect": 6,
+        "front": 1,
+        "elapsed": 2640,
+        "frame": 14,
+        "delivered": 0,
+        "finished": 0,
+        "trace": [
+          [
+            "clip",
+            310,
+            0,
+            640,
+            480
+          ],
+          [
+            3,
+            420,
+            340,
+            0
+          ],
+          [
+            4,
+            420,
+            340,
+            0
+          ],
+          [
+            "end"
+          ],
+          [
+            2,
+            320,
+            340,
+            0
+          ],
+          [
+            "base",
+            1,
+            320,
+            340,
+            0
+          ]
+        ]
+      },
+      {
+        "right": 1,
+        "effect": 6,
+        "front": 1,
+        "elapsed": 2640,
+        "frame": 14,
+        "delivered": 1,
+        "finished": 0,
+        "trace": [
+          [
+            2,
+            320,
+            340,
+            0
+          ],
+          [
+            "base",
+            1,
+            320,
+            340,
+            0
+          ]
+        ]
+      },
+      {
+        "right": 1,
+        "effect": 6,
+        "front": 1,
+        "elapsed": 2720,
+        "frame": 15,
+        "delivered": 1,
+        "finished": 1,
+        "trace": [
+          [
+            "base",
+            1,
+            320,
+            340,
+            0
+          ]
+        ]
+      }
+    ]
+  },
+  "events": [
+    [
+      0,
+      "play",
+      "CASILLAS_DOOR_FLASH",
+      -1,
+      0,
+      0
+    ],
+    [
+      8,
+      "position",
+      310,
+      340,
+      109
+    ],
+    [
+      8,
+      "flash",
+      1,
+      310,
+      340,
+      9,
+      150,
+      200,
+      150,
+      0,
+      150,
+      130,
+      -1,
+      2,
+      6
+    ],
+    [
+      8,
+      "shake",
+      3,
+      160
+    ],
+    [
+      8,
+      "play",
+      "CASILLAS_DOOR_OPEN",
+      -1,
+      0,
+      0
+    ],
+    [
+      8,
+      "play",
+      "BOODONG_CIRCLE_LOOP",
+      10000,
+      0,
+      0
+    ],
+    [
+      15,
+      "stop",
+      10000
+    ],
+    [
+      15,
+      "play",
+      "CASILLAS_DOOR_CLOSE",
+      -1,
+      0,
+      0
+    ]
+  ],
+  "marks": [
+    {
+      "front": 0,
+      "arguments": 1,
+      "visible": 1,
+      "team": 4,
+      "own": 1,
+      "trace": [
+        [
+          285,
+          328,
+          1
+        ]
+      ]
+    },
+    {
+      "front": 0,
+      "arguments": 1,
+      "visible": 1,
+      "team": 4,
+      "own": 0,
+      "trace": []
+    },
+    {
+      "front": 0,
+      "arguments": 1,
+      "visible": 1,
+      "team": 7,
+      "own": 0,
+      "trace": [
+        [
+          285,
+          328,
+          0
+        ]
+      ]
+    },
+    {
+      "front": 1,
+      "arguments": 1,
+      "visible": 1,
+      "team": 4,
+      "own": 1,
+      "trace": []
+    },
+    {
+      "front": 0,
+      "arguments": 0,
+      "visible": 1,
+      "team": 4,
+      "own": 1,
+      "trace": []
+    },
+    {
+      "front": 0,
+      "arguments": 1,
+      "visible": 0,
+      "team": 7,
+      "own": 0,
+      "trace": []
+    }
+  ],
+  "aura": [
+    {
+      "active": 0,
+      "mirror": 0,
+      "front": 1,
+      "finished": 0,
+      "trace": []
+    },
+    {
+      "active": 1,
+      "mirror": 0,
+      "front": 0,
+      "finished": 0,
+      "trace": []
+    },
+    {
+      "active": 1,
+      "mirror": 0,
+      "front": 1,
+      "finished": 0,
+      "trace": [
+        [
+          "advance"
+        ],
+        [
+          "draw",
+          320,
+          340,
+          0
+        ]
+      ]
+    },
+    {
+      "active": 1,
+      "mirror": 0,
+      "front": 1,
+      "finished": 1,
+      "trace": [
+        [
+          "advance"
+        ],
+        [
+          "draw",
+          320,
+          340,
+          0
+        ]
+      ]
+    },
+    {
+      "active": 1,
+      "mirror": 0,
+      "front": 0,
+      "finished": 1,
+      "trace": []
+    },
+    {
+      "active": 0,
+      "mirror": 1,
+      "front": 1,
+      "finished": 0,
+      "trace": []
+    },
+    {
+      "active": 1,
+      "mirror": 1,
+      "front": 0,
+      "finished": 0,
+      "trace": []
+    },
+    {
+      "active": 1,
+      "mirror": 1,
+      "front": 1,
+      "finished": 0,
+      "trace": [
+        [
+          "advance"
+        ],
+        [
+          "draw",
+          320,
+          340,
+          0
+        ]
+      ]
+    },
+    {
+      "active": 1,
+      "mirror": 1,
+      "front": 1,
+      "finished": 1,
+      "trace": [
+        [
+          "advance"
+        ],
+        [
+          "draw",
+          320,
+          340,
+          0
+        ]
+      ]
+    },
+    {
+      "active": 1,
+      "mirror": 1,
+      "front": 0,
+      "finished": 1,
+      "trace": []
+    }
+  ],
+  "direct_4BA080": {
+    "6BD638..6BE4EA": [],
+    "738170..738928": [],
+    "7510E4..751BA0": [],
+    "7D2100..7D3050": [],
+    "6D0E00..6D1160": []
+  },
+  "ani_flip_type": [],
+  "native_resources": [
+    {
+      "entry": "44ED97",
+      "file": "passiveobject/character/swordman/particle/icewaveparticlesmoke.ptl"
+    },
+    {
+      "entry": "44EDC8",
+      "file": "passiveobject/character/swordman/particle/icewaveparticle.ptl"
+    },
+    {
+      "entry": "44EDF9",
+      "file": "passiveobject/character/swordman/particle/icewaveparticlestar.ptl"
+    },
+    {
+      "entry": "44EF50",
+      "file": "passiveobject/common/particle/shootingstarpath.ptl"
+    },
+    {
+      "entry": "5B4354",
+      "file": "character/mage/effect/animation/summonmonsteraura1.ani"
+    },
+    {
+      "entry": "5B4397",
+      "file": "character/mage/effect/animation/summonmonsteraura2.ani"
+    },
+    {
+      "entry": "5D8E8C",
+      "file": "character/mage/effect/animation/summonmonsterauraarea.ani"
+    },
+    {
+      "entry": "5D96EC",
+      "file": "character/mage/effect/animation/targetit.ani"
+    },
+    {
+      "entry": "5DBB79",
+      "file": "character/mage/effect/animation/followmeflag1.ani"
+    },
+    {
+      "entry": "5DBBB5",
+      "file": "character/mage/effect/animation/followmeflag2.ani"
+    },
+    {
+      "entry": "5DBBFC",
+      "file": "character/mage/effect/animation/followmeflag3.ani"
+    },
+    {
+      "entry": "6BD9FF",
+      "file": "common/commoneffect/animation/summoncircleback.ani"
+    },
+    {
+      "entry": "6BDA48",
+      "file": "common/commoneffect/animation/summoncircle.ani"
+    },
+    {
+      "entry": "6BDA88",
+      "file": "common/commoneffect/animation/summoncirclefront.ani"
+    },
+    {
+      "entry": "6BDB55",
+      "file": "monster/spirit/magefireanimation/summon.ani"
+    },
+    {
+      "entry": "6BDB9B",
+      "file": "monster/spirit/magefirehigheranimation/summon.ani"
+    },
+    {
+      "entry": "6BDC1C",
+      "file": "monster/spirit/magewateranimation/summon.ani"
+    },
+    {
+      "entry": "6BDC62",
+      "file": "monster/spirit/magewaterhigheranimation/summon.ani"
+    },
+    {
+      "entry": "6BDCE7",
+      "file": "monster/spirit/magedarkanimation/summon.ani"
+    },
+    {
+      "entry": "6BDD20",
+      "file": "monster/spirit/magedarkhigheranimation/summon.ani"
+    },
+    {
+      "entry": "6BDDCE",
+      "file": "monster/spirit/magelightanimation/summon.ani"
+    },
+    {
+      "entry": "6BDE07",
+      "file": "monster/spirit/magelighthigheranimation/summon.ani"
+    },
+    {
+      "entry": "6BDF85",
+      "file": "monster/casillas/animation/appear/dodge.ani"
+    },
+    {
+      "entry": "6BDFCE",
+      "file": "monster/casillas/animation/appear/normal1.ani"
+    },
+    {
+      "entry": "6BE00E",
+      "file": "monster/casillas/animation/appear/normal2.ani"
+    },
+    {
+      "entry": "6BE04E",
+      "file": "monster/casillas/animation/move.ani"
+    },
+    {
+      "entry": "6BE08E",
+      "file": "equipment/monster/casillas/casillasanimation/move.ani"
+    },
+    {
+      "entry": "6BE126",
+      "file": "monster/casillas/particle/appear.ptl"
+    },
+    {
+      "entry": "82B485",
+      "file": "monster/spirit/magewateranimation/die.ani"
+    },
+    {
+      "entry": "82B5BF",
+      "file": "monster/spirit/magefireanimation/die.ani"
+    },
+    {
+      "entry": "82B5FA",
+      "file": "monster/spirit/magelightanimation/die.ani"
+    },
+    {
+      "entry": "82B626",
+      "file": "monster/spirit/magedarkanimation/die.ani"
+    },
+    {
+      "entry": "82BDD1",
+      "file": "monster/spirit/magewaterhigheranimation/die.ani"
+    },
+    {
+      "entry": "82BE02",
+      "file": "equipment/monster/spirit/magewaterhigheranimation/die.ani"
+    },
+    {
+      "entry": "82BE49",
+      "file": "monster/spirit/magedarkhigheranimation/die.ani"
+    },
+    {
+      "entry": "82BE75",
+      "file": "monster/spirit/magelighthigheranimation/die.ani"
+    },
+    {
+      "entry": "82BEA6",
+      "file": "equipment/monster/spirit/magelighthigherupanimation/die.ani"
+    },
+    {
+      "entry": "82BEE4",
+      "file": "equipment/monster/spirit/magelighthigherdownanimation/die.ani"
+    },
+    {
+      "entry": "82BF24",
+      "file": "monster/spirit/magefirehigheranimation/die.ani"
+    },
+    {
+      "entry": "6CFA27",
+      "file": "passiveobject/monster/spikeking/animation/fire.ani"
+    },
+    {
+      "entry": "6CFA2E",
+      "file": "passiveobject/monster/spikeking/animation/water.ani"
+    },
+    {
+      "entry": "6CFA35",
+      "file": "passiveobject/monster/spikeking/animation/light.ani"
+    },
+    {
+      "entry": "6CFA3C",
+      "file": "passiveobject/monster/spikeking/animation/dark_normal.ani"
+    },
+    {
+      "entry": "6CFA8D",
+      "file": "passiveobject/monster/spikeking/animation/firetile.ani"
+    },
+    {
+      "entry": "6CFA94",
+      "file": "passiveobject/monster/spikeking/animation/watertile.ani"
+    },
+    {
+      "entry": "6CFA9B",
+      "file": "passiveobject/monster/spikeking/animation/lighttile.ani"
+    },
+    {
+      "entry": "6CFAA2",
+      "file": "passiveobject/monster/spikeking/animation/dark_normal_tile.ani"
+    },
+    {
+      "entry": "6CFFF3",
+      "file": "passiveobject/monster/spikeking/particle/laser.ptl"
+    },
+    {
+      "entry": "6D09BE",
+      "file": "passiveobject/monster/spirit/animation/magelighthigherspiritthundersplash.ani"
+    },
+    {
+      "entry": "860D22",
+      "file": "monster/babydragon/particle/flamethrower.ptl"
+    },
+    {
+      "entry": "FE2458",
+      "file": "character/mage/effect/animation/summonmonsterreckless/h_m_up_d.ani"
+    },
+    {
+      "entry": "FE245C",
+      "file": "character/mage/effect/animation/summonmonsterreckless/h_m_up_n.ani"
+    },
+    {
+      "entry": "73BA53",
+      "file": "character/mage/effect/animation/followmecast.ani"
+    },
+    {
+      "entry": "75112B",
+      "file": "character/mage/effect/animation/sacrificespirit1.ani"
+    },
+    {
+      "entry": "75116E",
+      "file": "character/mage/effect/animation/sacrificespirit2.ani"
+    },
+    {
+      "entry": "7515C2",
+      "file": "character/mage/particle/targetitball.ptl"
+    },
+    {
+      "entry": "75169A",
+      "file": "character/mage/effect/animation/summonmonsterreckless/h_down_d1.ani"
+    },
+    {
+      "entry": "7516DA",
+      "file": "character/mage/effect/animation/summonmonsterreckless/h_down_n1.ani"
+    },
+    {
+      "entry": "75171E",
+      "file": "character/mage/effect/animation/summonmonsterreckless/h_up_d1.ani"
+    },
+    {
+      "entry": "751762",
+      "file": "character/mage/effect/animation/summonmonsterreckless/h_up_n1.ani"
+    },
+    {
+      "entry": "7517A6",
+      "file": "character/mage/effect/animation/summonmonsterreckless/h_down_d2.ani"
+    },
+    {
+      "entry": "7517EA",
+      "file": "character/mage/effect/animation/summonmonsterreckless/h_down_n2.ani"
+    },
+    {
+      "entry": "75182E",
+      "file": "character/mage/effect/animation/summonmonsterreckless/h_up_d2.ani"
+    },
+    {
+      "entry": "751872",
+      "file": "character/mage/effect/animation/summonmonsterreckless/h_up_n2.ani"
+    },
+    {
+      "entry": "7D355A",
+      "file": "equipment/monster/casillas/casillas.equ"
+    },
+    {
+      "entry": "7F5312",
+      "file": "equipment/monster/spikeking/spikeking_acc.equ"
+    },
+    {
+      "entry": "7F5319",
+      "file": "equipment/monster/spikeking/spikeking_clothes.equ"
+    },
+    {
+      "entry": "7F5320",
+      "file": "equipment/monster/spikeking/spikeking_glow.equ"
+    },
+    {
+      "entry": "7F5327",
+      "file": "equipment/monster/spikeking/spikeking_hair.equ"
+    },
+    {
+      "entry": "814930",
+      "file": "equipment/monster/soldier/sandorexpeller/sandorexpellerleg.equ"
+    },
+    {
+      "entry": "814937",
+      "file": "equipment/monster/soldier/sandorexpeller/sandorexpellerhead.equ"
+    },
+    {
+      "entry": "81493E",
+      "file": "equipment/monster/soldier/sandorexpeller/sandorexpellerrightarm.equ"
+    },
+    {
+      "entry": "814945",
+      "file": "equipment/monster/soldier/sandorexpeller/sandorexpellerleftarm.equ"
+    },
+    {
+      "entry": "81494C",
+      "file": "equipment/monster/soldier/sandorexpeller/sandorexpellerheadend.equ"
+    },
+    {
+      "entry": "814953",
+      "file": "equipment/monster/soldier/sandorexpeller/sandorexpellerglow.equ"
+    },
+    {
+      "entry": "82C285",
+      "file": "equipment/monster/spirit/magewaterglow.equ"
+    },
+    {
+      "entry": "82C3E5",
+      "file": "equipment/monster/spirit/magefireglow.equ"
+    },
+    {
+      "entry": "82C53A",
+      "file": "equipment/monster/spirit/magedarkglow.equ"
+    },
+    {
+      "entry": "82C6FB",
+      "file": "equipment/monster/spirit/magelightglow.equ"
+    },
+    {
+      "entry": "82C77A",
+      "file": "equipment/monster/spirit/magewaterhigherglow.equ"
+    },
+    {
+      "entry": "82C7FA",
+      "file": "equipment/monster/spirit/magedarkhigherglow.equ"
+    },
+    {
+      "entry": "82C848",
+      "file": "equipment/monster/spirit/magedarkhigherweapon.equ"
+    },
+    {
+      "entry": "82C8CA",
+      "file": "equipment/monster/spirit/magelighthigherglowdown.equ"
+    },
+    {
+      "entry": "82C918",
+      "file": "equipment/monster/spirit/magelighthigherglowup.equ"
+    },
+    {
+      "entry": "82C99A",
+      "file": "equipment/monster/spirit/magefirehigherglow.equ"
+    },
+    {
+      "entry": "83D492",
+      "file": "equipment/monster/soceress/luis_hair01.equ"
+    },
+    {
+      "entry": "83D499",
+      "file": "equipment/monster/soceress/luis_cloth01.equ"
+    },
+    {
+      "entry": "83D4A0",
+      "file": "equipment/monster/soceress/luis_weapon01.equ"
+    },
+    {
+      "entry": "83D4A7",
+      "file": "equipment/monster/soceress/luis_acc01.equ"
+    },
+    {
+      "entry": "83D4AE",
+      "file": "equipment/monster/soceress/luis_weapon02.equ"
+    },
+    {
+      "entry": "860F21",
+      "file": "equipment/monster/babydragon/babydragon.equ"
+    },
+    {
+      "entry": "826646",
+      "file": "monster/spirit/particle/firewave.ptl"
+    },
+    {
+      "entry": "82937C",
+      "file": "monster/spirit/particle/naiassacrificeattack.ptl"
+    },
+    {
+      "entry": "814A1A",
+      "file": "monster/soldier/particle/expellerbrokenparts.ptl"
+    },
+    {
+      "entry": "83BDF8",
+      "file": "monster/soceress/particle/energyball.ptl"
+    },
+    {
+      "entry": "7D419A",
+      "file": "monster/monsterflower/particle/poisonbug.ptl"
+    },
+    {
+      "entry": "7F3F5E",
+      "file": "monster/spikeking/particle/grandwave.ptl"
+    },
+    {
+      "entry": "7F4D36",
+      "file": "monster/spikeking/animation_spikeking/aura.ani"
+    },
+    {
+      "entry": "860896",
+      "file": "monster/babydragon/particle/fireball.ptl"
+    },
+    {
+      "entry": "8609D8",
+      "file": "monster/babydragon/particle/niddle.ptl"
+    },
+    {
+      "entry": "7D23C6",
+      "file": "monster/casillas/animation/moveslash/ready.ani"
+    },
+    {
+      "entry": "7D2459",
+      "file": "monster/casillas/animation/moveslash/line.ani"
+    },
+    {
+      "entry": "7D29E7",
+      "file": "monster/casillas/animation/moveslash/bladein.ani"
+    },
+    {
+      "entry": "7D2C44",
+      "file": "monster/casillas/animation/slash/slash1-1.ani"
+    },
+    {
+      "entry": "7D2C8F",
+      "file": "monster/casillas/animation/slash/slash1-2.ani"
+    },
+    {
+      "entry": "7D2D5A",
+      "file": "monster/casillas/animation/slash/slash2-1.ani"
+    },
+    {
+      "entry": "7D2DA9",
+      "file": "monster/casillas/animation/slash/slash2-2.ani"
+    },
+    {
+      "entry": "7D2DF8",
+      "file": "monster/casillas/animation/slash/slash2-3.ani"
+    },
+    {
+      "entry": "7D2EE2",
+      "file": "monster/casillas/animation/slash/slash3-1.ani"
+    },
+    {
+      "entry": "7D2F32",
+      "file": "monster/casillas/animation/slash/slash3-2.ani"
+    },
+    {
+      "entry": "69F473",
+      "file": "passiveobject/character/mage/particle/targetitballpaint.ptl"
+    },
+    {
+      "entry": "6D0FC0",
+      "file": "passiveobject/monster/casillas/animation/swordrain/slash.ani"
+    },
+    {
+      "entry": "6D0798",
+      "file": "passiveobject/monster/spirit/particle/water_spirit_higher_ice_move.ptl"
+    },
+    {
+      "entry": "6D0846",
+      "file": "passiveobject/monster/spirit/animation/element_water_ice_break_ldodge.ani"
+    },
+    {
+      "entry": "6D084D",
+      "file": "passiveobject/monster/spirit/animation/element_water_ice_break_none.ani"
+    },
+    {
+      "entry": "738813",
+      "file": "character/mage/effect/animation/summonspirit1.ani"
+    },
+    {
+      "entry": "738813",
+      "file": "character/mage/effect/animation/summonspirit2.ani"
+    },
+    {
+      "entry": "738813",
+      "file": "character/mage/effect/animation/summonspirit3.ani"
+    },
+    {
+      "entry": "738813",
+      "file": "character/mage/effect/animation/summonspirit4.ani"
+    },
+    {
+      "entry": "7D27F7",
+      "file": "monster/casillas/animation/moveslash/slash1.ani"
+    },
+    {
+      "entry": "7D27F7",
+      "file": "monster/casillas/animation/moveslash/slash2.ani"
+    },
+    {
+      "entry": "7D27F7",
+      "file": "monster/casillas/animation/moveslash/slash3.ani"
+    },
+    {
+      "entry": "7D27F7",
+      "file": "monster/casillas/animation/moveslash/slash4.ani"
+    },
+    {
+      "entry": "6D0E90",
+      "file": "passiveobject/monster/casillas/animation/swordrain/slantdodge1.ani"
+    },
+    {
+      "entry": "6D0E90",
+      "file": "passiveobject/monster/casillas/animation/swordrain/slantdodge2.ani"
+    },
+    {
+      "entry": "6D0E90",
+      "file": "passiveobject/monster/casillas/animation/swordrain/slantdodge3.ani"
+    },
+    {
+      "entry": "6D0E90",
+      "file": "passiveobject/monster/casillas/animation/swordrain/verticaldodge1.ani"
+    },
+    {
+      "entry": "6D0E90",
+      "file": "passiveobject/monster/casillas/animation/swordrain/verticaldodge2.ani"
+    },
+    {
+      "entry": "6D0E90",
+      "file": "passiveobject/monster/casillas/animation/swordrain/verticaldodge3.ani"
+    },
+    {
+      "entry": "6D0EF7",
+      "file": "passiveobject/monster/casillas/animation/swordrain/slantnormal1.ani"
+    },
+    {
+      "entry": "6D0EF7",
+      "file": "passiveobject/monster/casillas/animation/swordrain/slantnormal2.ani"
+    },
+    {
+      "entry": "6D0EF7",
+      "file": "passiveobject/monster/casillas/animation/swordrain/slantnormal3.ani"
+    },
+    {
+      "entry": "6D0EF7",
+      "file": "passiveobject/monster/casillas/animation/swordrain/verticalnormal1.ani"
+    },
+    {
+      "entry": "6D0EF7",
+      "file": "passiveobject/monster/casillas/animation/swordrain/verticalnormal2.ani"
+    },
+    {
+      "entry": "6D0EF7",
+      "file": "passiveobject/monster/casillas/animation/swordrain/verticalnormal3.ani"
+    },
+    {
+      "entry": "6D0F60",
+      "file": "passiveobject/monster/casillas/animation/swordrain/slanthall.ani"
+    },
+    {
+      "entry": "6D0F60",
+      "file": "passiveobject/monster/casillas/animation/swordrain/verticalhall.ani"
+    },
+    {
+      "skill": 21,
+      "file": "skill/mage/summonspiritfire.skl"
+    },
+    {
+      "skill": 21,
+      "index": 60007,
+      "file": "monster/spirit/magefirespirit.mob"
+    },
+    {
+      "skill": 22,
+      "file": "skill/mage/summonspiritwater.skl"
+    },
+    {
+      "skill": 22,
+      "index": 60006,
+      "file": "monster/spirit/magewaterspirit.mob"
+    },
+    {
+      "skill": 23,
+      "file": "skill/mage/summonspiritdark.skl"
+    },
+    {
+      "skill": 23,
+      "index": 60008,
+      "file": "monster/spirit/magedarkspirit.mob"
+    },
+    {
+      "skill": 24,
+      "file": "skill/mage/summonspiritlight.skl"
+    },
+    {
+      "skill": 24,
+      "index": 60009,
+      "file": "monster/spirit/magelightspirit.mob"
+    },
+    {
+      "skill": 25,
+      "file": "skill/mage/summonhodor.skl"
+    },
+    {
+      "skill": 25,
+      "index": 900,
+      "file": "monster/goblin/goblinhodor.mob"
+    },
+    {
+      "skill": 30,
+      "file": "skill/mage/followme.skl"
+    },
+    {
+      "skill": 44,
+      "file": "skill/mage/summonsandor.skl"
+    },
+    {
+      "skill": 44,
+      "index": 901,
+      "file": "monster/soldier/sandorexpeller.mob"
+    },
+    {
+      "skill": 45,
+      "file": "skill/mage/summonauxo.skl"
+    },
+    {
+      "skill": 45,
+      "index": 903,
+      "file": "monster/monsterflower/auxo.mob"
+    },
+    {
+      "skill": 46,
+      "file": "skill/mage/summonluis.skl"
+    },
+    {
+      "skill": 46,
+      "index": 902,
+      "file": "monster/soceress/luis.mob"
+    },
+    {
+      "skill": 47,
+      "file": "skill/mage/summonecheverra.skl"
+    },
+    {
+      "skill": 47,
+      "index": 904,
+      "file": "monster/spikeking/spikeking.mob"
+    },
+    {
+      "skill": 48,
+      "file": "skill/mage/summonmonsteraura.skl"
+    },
+    {
+      "skill": 49,
+      "file": "skill/mage/sacrificespirit.skl"
+    },
+    {
+      "skill": 50,
+      "file": "skill/mage/targetit.skl"
+    },
+    {
+      "skill": 51,
+      "file": "skill/mage/sacrificespiritattackfire.skl"
+    },
+    {
+      "skill": 52,
+      "file": "skill/mage/sacrificespiritattackwater.skl"
+    },
+    {
+      "skill": 53,
+      "file": "skill/mage/sacrificespiritattackdark.skl"
+    },
+    {
+      "skill": 54,
+      "file": "skill/mage/sacrificespiritattacklight.skl"
+    },
+    {
+      "skill": 75,
+      "file": "skill/mage/upgradesummonskill.skl"
+    },
+    {
+      "skill": 76,
+      "file": "skill/mage/summonspiritdarkhigher.skl"
+    },
+    {
+      "skill": 76,
+      "index": 60021,
+      "file": "monster/spirit/magedarkhigherspirit.mob"
+    },
+    {
+      "skill": 77,
+      "file": "skill/mage/summonspiritlighthigher.skl"
+    },
+    {
+      "skill": 77,
+      "index": 60022,
+      "file": "monster/spirit/magelighthigherspirit.mob"
+    },
+    {
+      "skill": 78,
+      "file": "skill/mage/summonspiritwaterhigher.skl"
+    },
+    {
+      "skill": 78,
+      "index": 60020,
+      "file": "monster/spirit/magewaterhigherspirit.mob"
+    },
+    {
+      "skill": 79,
+      "file": "skill/mage/summonspiritfirehigher.skl"
+    },
+    {
+      "skill": 79,
+      "index": 60023,
+      "file": "monster/spirit/magefirehigherspirit.mob"
+    },
+    {
+      "skill": 80,
+      "file": "skill/mage/summonbabydragon.skl"
+    },
+    {
+      "skill": 80,
+      "index": 60030,
+      "file": "monster/babydragon/babydragon.mob"
+    },
+    {
+      "skill": 81,
+      "file": "skill/mage/summonmonsterreckless.skl"
+    },
+    {
+      "skill": 82,
+      "file": "skill/mage/summoncasillas.skl"
+    },
+    {
+      "skill": 82,
+      "index": 60024,
+      "file": "monster/casillas/casillas.mob"
+    },
+    {
+      "skill": 108,
+      "file": "skill/mage/armormasteryclothsm.skl"
+    },
+    {
+      "index": 48024,
+      "file": "passiveobject/common/summonmonster.obj"
+    },
+    {
+      "index": 23018,
+      "file": "passiveobject/character/mage/targetitball.obj"
+    },
+    {
+      "index": 23019,
+      "file": "passiveobject/character/mage/wispthunderbolt.obj"
+    },
+    {
+      "index": 44001,
+      "file": "passiveobject/common/darkexplosion.obj"
+    },
+    {
+      "index": 48011,
+      "file": "passiveobject/common/commonmagicalnonedamage.obj"
+    },
+    {
+      "index": 48012,
+      "file": "passiveobject/common/magictargetwarning.obj"
+    },
+    {
+      "index": 48021,
+      "file": "passiveobject/common/confusegas.obj"
+    },
+    {
+      "index": 30350,
+      "file": "passiveobject/monster/monsterflower/poisonbug.obj"
+    },
+    {
+      "index": 30351,
+      "file": "passiveobject/monster/monsterflower/auxoroot.obj"
+    },
+    {
+      "index": 30360,
+      "file": "passiveobject/monster/soceress/fireball.obj"
+    },
+    {
+      "index": 30361,
+      "file": "passiveobject/monster/soceress/fireballexplosion.obj"
+    },
+    {
+      "index": 30362,
+      "file": "passiveobject/monster/soceress/luis_shootingstar.obj"
+    },
+    {
+      "index": 30363,
+      "file": "passiveobject/monster/soceress/luis_shootingstarexp.obj"
+    },
+    {
+      "index": 30364,
+      "file": "passiveobject/monster/soceress/luis_iceniddlegroup.obj"
+    },
+    {
+      "index": 30365,
+      "file": "passiveobject/monster/soceress/luis_iceniddle1.obj"
+    },
+    {
+      "index": 30366,
+      "file": "passiveobject/monster/soceress/luis_iceniddle2.obj"
+    },
+    {
+      "index": 30367,
+      "file": "passiveobject/monster/soceress/luis_iceniddle3.obj"
+    },
+    {
+      "index": 30368,
+      "file": "passiveobject/monster/soceress/luis_iceniddle4.obj"
+    },
+    {
+      "index": 30498,
+      "file": "passiveobject/monster/cosmofiend/darksteellightning.obj"
+    },
+    {
+      "index": 30550,
+      "file": "passiveobject/monster/spirit/fireexplosion.obj"
+    },
+    {
+      "index": 30551,
+      "file": "passiveobject/monster/spirit/darkexplosion.obj"
+    },
+    {
+      "index": 30552,
+      "file": "passiveobject/monster/spirit/singleicewave.obj"
+    },
+    {
+      "index": 30553,
+      "file": "passiveobject/monster/spikeking/grandwave.obj"
+    },
+    {
+      "index": 30554,
+      "file": "passiveobject/monster/soceress/luis_icepillar.obj"
+    },
+    {
+      "index": 30555,
+      "file": "passiveobject/monster/spikeking/laser.obj"
+    },
+    {
+      "index": 30560,
+      "file": "passiveobject/monster/spirit/magelighthigherspiritthunder1.obj"
+    },
+    {
+      "index": 30561,
+      "file": "passiveobject/monster/spirit/magewaterhigherspiritice.obj"
+    },
+    {
+      "index": 30562,
+      "file": "passiveobject/monster/spirit/magelighthigherspiritthunder2.obj"
+    },
+    {
+      "index": 30563,
+      "file": "passiveobject/monster/spirit/magefirehigherspiritexplosion.obj"
+    },
+    {
+      "index": 30564,
+      "file": "passiveobject/monster/spirit/magefirehigherspiritfirewave.obj"
+    },
+    {
+      "index": 30565,
+      "file": "passiveobject/monster/babydragon/fireball.obj"
+    },
+    {
+      "index": 30566,
+      "file": "passiveobject/monster/babydragon/niddle.obj"
+    },
+    {
+      "index": 30567,
+      "file": "passiveobject/monster/casillas/swordrain.obj"
+    }
+  ],
+  "native_sounds": [
+    {
+      "entry": "7535D7",
+      "tag": "R_WZ_FOLLOW_ME"
+    },
+    {
+      "entry": "75122A",
+      "tag": "R_WZ_SACRIFICE_SPIRIT"
+    },
+    {
+      "entry": "75153C",
+      "tag": "SPIRIT_SACRIFICE"
+    },
+    {
+      "entry": "75158F",
+      "tag": "WZ_CATCH_HIM"
+    },
+    {
+      "entry": "75165B",
+      "tag": "R_WZ_HWANSU"
+    },
+    {
+      "entry": "749777",
+      "tag": "WZ_CASILLAS_SWORD"
+    },
+    {
+      "entry": "751C16",
+      "tag": "WZ_SUMMON_ADOR"
+    },
+    {
+      "entry": "751C3C",
+      "tag": "WZ_SUMMON_NIAS"
+    },
+    {
+      "entry": "751C62",
+      "tag": "WZ_SUMMON_STALKER"
+    },
+    {
+      "entry": "751C88",
+      "tag": "WZ_SUMMON_WISP"
+    },
+    {
+      "entry": "751CAE",
+      "tag": "WZ_INVOKE"
+    },
+    {
+      "entry": "751CD4",
+      "tag": "WZ_INVOKE_SANDOR"
+    },
+    {
+      "entry": "751CFA",
+      "tag": "WZ_INVOKE_AUXO"
+    },
+    {
+      "entry": "751D20",
+      "tag": "WZ_INVOKE_LUIS"
+    },
+    {
+      "entry": "751D46",
+      "tag": "WZ_INVOKE_ECHEVERRA"
+    },
+    {
+      "entry": "751D6C",
+      "tag": "WZ_INVOKE_FREET"
+    },
+    {
+      "entry": "751D92",
+      "tag": "WZ_SUMMON_DMURKER"
+    },
+    {
+      "entry": "751DB8",
+      "tag": "WZ_SUMMON_GLARINE"
+    },
+    {
+      "entry": "751DDE",
+      "tag": "WZ_SUMMON_AQUARESS"
+    },
+    {
+      "entry": "751E04",
+      "tag": "WZ_SUMMON_FHULK"
+    },
+    {
+      "entry": "751E2E",
+      "tag": "WZ_CASILLAS"
+    },
+    {
+      "entry": "751EA8",
+      "tag": "SUMMON_ADOR"
+    },
+    {
+      "entry": "751ECE",
+      "tag": "SUMMON_NIAS"
+    },
+    {
+      "entry": "751EF4",
+      "tag": "SUMMON_STALKER"
+    },
+    {
+      "entry": "751F1A",
+      "tag": "SUMMON_WISP"
+    },
+    {
+      "entry": "751F40",
+      "tag": "GBLN_INVOKE"
+    },
+    {
+      "entry": "751F66",
+      "tag": "SANDOR_INVOKE"
+    },
+    {
+      "entry": "751F8C",
+      "tag": "AUXO_INVOKE"
+    },
+    {
+      "entry": "751FB2",
+      "tag": "LUIS_INVOKE"
+    },
+    {
+      "entry": "751FDC",
+      "tag": "ECHEVERRA_INVOKE"
+    },
+    {
+      "entry": "6BE404",
+      "tag": "CASILLAS_DOOR_FLASH"
+    },
+    {
+      "entry": "6BE437",
+      "tag": "CASILLAS_DOOR_OPEN"
+    },
+    {
+      "entry": "6BE44F",
+      "tag": "BOODONG_CIRCLE_LOOP"
+    },
+    {
+      "entry": "6BE493",
+      "tag": "CASILLAS_DOOR_CLOSE"
+    },
+    {
+      "entry": "6C9ABD",
+      "tag": "NEN_BEGIN"
+    },
+    {
+      "entry": "6CFE47",
+      "tag": "AIR_SWORD"
+    },
+    {
+      "entry": "6CAF8F",
+      "tag": "ARCTICF_ICE_IN"
+    },
+    {
+      "entry": "6BC852",
+      "tag": "ICEWAVE_CREATE"
+    },
+    {
+      "entry": "7D4237",
+      "tag": "TRAP_GRASS_UP"
+    },
+    {
+      "entry": "7F3D4C",
+      "tag": "R_ECHEVERRA_DMG"
+    },
+    {
+      "entry": "7F3D7C",
+      "tag": "ECHEVERRA_DIE"
+    },
+    {
+      "entry": "7F3E5D",
+      "tag": "ECHEVERRA_ARM_ATK"
+    },
+    {
+      "entry": "7F4B68",
+      "tag": "ECHEVERRA_INTENSE_AURA"
+    },
+    {
+      "entry": "83C5E7",
+      "tag": "R_LUIS_ATK"
+    },
+    {
+      "entry": "83C607",
+      "tag": "R_LUIS_DMG"
+    },
+    {
+      "entry": "83C625",
+      "tag": "R_LUIS_DIE"
+    },
+    {
+      "entry": "83C643",
+      "tag": "SOR_APPEAR"
+    },
+    {
+      "entry": "83C913",
+      "tag": "AURA_FURY"
+    },
+    {
+      "entry": "83C9CC",
+      "tag": "SOR_SPIN"
+    },
+    {
+      "entry": "8606E1",
+      "tag": "BECK_HIT"
+    },
+    {
+      "entry": "8606F6",
+      "tag": "FLAMETHROWER_FIRE"
+    },
+    {
+      "entry": "86070B",
+      "tag": "FLAMETHROWER_LOOP"
+    },
+    {
+      "entry": "860AB7",
+      "tag": "R_BIRD_CRY_E"
+    },
+    {
+      "entry": "860AED",
+      "tag": "R_BIRD_CRY_F"
+    },
+    {
+      "entry": "82A60E..82B178",
+      "tag": "WATERSOUL_DIE"
+    },
+    {
+      "entry": "82A60E..82B178",
+      "tag": "WATERSOUL_DMG"
+    },
+    {
+      "entry": "82A60E..82B178",
+      "tag": "WATERSOUL_01_LOOP"
+    },
+    {
+      "entry": "82A60E..82B178",
+      "tag": "WATERSOUL_CREATE"
+    },
+    {
+      "entry": "82A60E..82B178",
+      "tag": "WATERSOUL_CAST"
+    },
+    {
+      "entry": "82A60E..82B178",
+      "tag": "WATERSOUL_ATK_1_READY"
+    },
+    {
+      "entry": "82A60E..82B178",
+      "tag": "WATERSOUL_ATK_2_READY"
+    },
+    {
+      "entry": "82A60E..82B178",
+      "tag": "WATERSOUL_ATK_1"
+    },
+    {
+      "entry": "82A60E..82B178",
+      "tag": "WATERSOUL_ATK_2"
+    },
+    {
+      "entry": "82A60E..82B178",
+      "tag": "FIRESOUL_DIE"
+    },
+    {
+      "entry": "82A60E..82B178",
+      "tag": "FIRESOUL_DMG"
+    },
+    {
+      "entry": "82A60E..82B178",
+      "tag": "FIRESOUL_01_LOOP"
+    },
+    {
+      "entry": "82A60E..82B178",
+      "tag": "FIRESOUL_CREATE"
+    },
+    {
+      "entry": "82A60E..82B178",
+      "tag": "FIRESOUL_CAST"
+    },
+    {
+      "entry": "82A60E..82B178",
+      "tag": "FIRESOUL_ATK_1_READY"
+    },
+    {
+      "entry": "82A60E..82B178",
+      "tag": "FIRESOUL_ATK_2_READY"
+    },
+    {
+      "entry": "82A60E..82B178",
+      "tag": "FIRESOUL_ATK_1"
+    },
+    {
+      "entry": "82A60E..82B178",
+      "tag": "FIRESOUL_ATK_2"
+    },
+    {
+      "entry": "82A60E..82B178",
+      "tag": "DARKSOUL_DIE"
+    },
+    {
+      "entry": "82A60E..82B178",
+      "tag": "DARKSOUL_DMG"
+    },
+    {
+      "entry": "82A60E..82B178",
+      "tag": "DARKSOUL_01_LOOP"
+    },
+    {
+      "entry": "82A60E..82B178",
+      "tag": "DARKSOUL_CREATE"
+    },
+    {
+      "entry": "82A60E..82B178",
+      "tag": "DARKSOUL_CAST"
+    },
+    {
+      "entry": "82A60E..82B178",
+      "tag": "DARKSOUL_ATK_1_READY"
+    },
+    {
+      "entry": "82A60E..82B178",
+      "tag": "DARKSOUL_ATK_2_READY"
+    },
+    {
+      "entry": "82A60E..82B178",
+      "tag": "DARKSOUL_ATK_1"
+    },
+    {
+      "entry": "82A60E..82B178",
+      "tag": "DARKSOUL_ATK_2"
+    },
+    {
+      "entry": "82A60E..82B178",
+      "tag": "LIGHTSOUL_DIE"
+    },
+    {
+      "entry": "82A60E..82B178",
+      "tag": "LIGHTSOUL_DMG"
+    },
+    {
+      "entry": "82A60E..82B178",
+      "tag": "LIGHTSOUL_01_LOOP"
+    },
+    {
+      "entry": "82A60E..82B178",
+      "tag": "LIGHTSOUL_CREATE"
+    },
+    {
+      "entry": "82A60E..82B178",
+      "tag": "LIGHTSOUL_CAST"
+    },
+    {
+      "entry": "82A60E..82B178",
+      "tag": "LIGHTSOUL_ATK_1_READY"
+    },
+    {
+      "entry": "82A60E..82B178",
+      "tag": "LIGHTSOUL_ATK_2_READY"
+    },
+    {
+      "entry": "82A60E..82B178",
+      "tag": "LIGHTSOUL_ATK_1"
+    },
+    {
+      "entry": "82A60E..82B178",
+      "tag": "LIGHTSOUL_ATK_2"
+    }
+  ],
+  "scripts": 811,
+  "images": 172,
+  "tags": 136
+}

@@ -1,6 +1,7 @@
 """独立执行原指针入口并核对基础状态，不连接用户桌面。"""
 import unittest
 from reference_game_cursor_exe import OriginalGameCursor
+from viewport import INSET, SIZE
 
 
 class GameCursor(unittest.TestCase):
@@ -47,7 +48,7 @@ class GameCursor(unittest.TestCase):
         root, back, front = 0x2040000, 0x2041000, 0x2042000
         original.control(back, (10, 10, 20, 20), kind=0)
         original.control(front, (20, 20, 20, 20), kind=0)
-        original.control(root, (0, 0, 640, 480), [back, front])
+        original.control(root, (-INSET, 0, *SIZE), [back, front])
         none = 0xFFFFFFFF
 
         def hit(point, left, right):

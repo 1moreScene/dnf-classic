@@ -1,4 +1,5 @@
 """用独立频道收发和两个离屏正式客户端验证城镇组队、选图、加载与对等动作。"""
+from viewport import INSET, WIDTH, camera_x, check_frame
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 import json
@@ -12,9 +13,15 @@ import unittest
 
 import test_characters as characters
 from reference_dungeon_exe import DungeonMachine, loading_data
-from test_dungeon_session import gate_events
+from test_dungeon_session import gate_events, map_span
 import test_town_presence as town
 from test_town_presence import position
+
+
+def gate_pointer(x):
+    """将洛兰门口两位角色的躯干位置从世界坐标换到居中街道的指针坐标。"""
+    left = camera_x(0, map_span('map/elvengard/d_elvengard.map'))
+    return dict(type='pointer', x=x-left-INSET, y=320)
 
 
 def seats(leader, *members):
@@ -267,6 +274,7 @@ class PartyTests(unittest.TestCase):
             tasks = [pool.submit(run, i, events) for i, events in enumerate(scripts)]
             results = [task.result() for task in tasks]
         for path in self.root.glob('*.png'):
+            check_frame(path)
             (folder/path.name).write_bytes(path.read_bytes())
         self.assertEqual([r[0] for r in results], [0]*len(accounts), [r[1] for r in results])
         return [json.loads(r[2])['checkpoints'] for r in results]
@@ -338,7 +346,7 @@ class PartyTests(unittest.TestCase):
             for frame, y, height, extent in ((176, 19, 5, hp), (177, 27, 3, mp)):
                 reference.sprite('interface/base.img', frame, (x+29, y), clip=(0, 0, x+29+extent, 480))
                 for row in range(y, y+height):
-                    off = (row*640+x+29)*3
+                    off = (row*WIDTH+INSET+x+29)*3
                     self.assertEqual(actual[off:off+59*3], reference.canvas[off:off+59*3], (name, index, row))
 
     def test_dungeon_member_level(self):
@@ -415,8 +423,8 @@ class PartyTests(unittest.TestCase):
         gate = gate_events()
         loading = [wait(room=True), dict(type='tick', milliseconds=1000), sync, dict(type='tick', milliseconds=2400)]
         host = gate[:-6] + town.walk('Right', 970) + [wait(town_player='城镇队员'), shot('street'),
-                            dict(type='pointer', x=224, y=320), shot('self'),
-                            dict(type='pointer', x=8, y=320), dict(type='right_mouse', down=True),
+                            gate_pointer(224), shot('self'),
+                            gate_pointer(8), dict(type='right_mouse', down=True),
                             dict(type='right_mouse', down=False), shot('hover'),
                             dict(type='tick', milliseconds=180), shot('animated'),
                             dict(type='mouse', down=True), shot('pressed'), dict(type='mouse', down=False), shot('menu'),
@@ -424,7 +432,7 @@ class PartyTests(unittest.TestCase):
                             shot('party'), dict(type='pointer', x=102, y=5),
                             dict(type='mouse', down=True), dict(type='tick', milliseconds=100),
                             dict(type='mouse', down=False), shot('bar-menu'),
-                            dict(type='pointer', x=8, y=320), dict(type='mouse', down=True),
+                            gate_pointer(8), dict(type='mouse', down=True),
                             dict(type='mouse', down=False), shot('dismissed'),
                             dict(type='key', key=']'), shot('list'), dict(type='click', control='party-edit'), shot('edit'),
                             dict(type='click', control='party-title-toggle'), shot('preset'), dict(type='click', control='party-preset-4'),
@@ -438,7 +446,7 @@ class PartyTests(unittest.TestCase):
                 dict(type='pointer', x=345, y=223), dict(type='wheel', lines=-100), shot('inspect-scroll'),
                 dict(type='click', control='another:page:1'), shot('inspect-avatar'),
                 dict(type='click', control='game-window:another:close'), shot('inspect-close'),
-                dict(type='key', key='M'), dict(type='pointer', x=8, y=320),
+                dict(type='key', key='M'), gate_pointer(8),
                 dict(type='mouse', down=True), dict(type='mouse', down=False)]
         host += gate[-6:] + [dict(type='click', control='worldmap-start'), sync] + loading + [shot('host')]
         if awakened:
@@ -536,7 +544,7 @@ class PartyTests(unittest.TestCase):
         self.assertNotEqual(a['animated']['ui']['cursor']['frame'], a['hover']['ui']['cursor']['frame'])
         self.assertEqual(a['menu']['ui']['cursor']['frame'], 62)
         header = a['menu']['control_names'].index('party-target')
-        self.assertEqual(a['menu']['ui']['states'][header]['position'], [28, 326])
+        self.assertEqual(a['menu']['ui']['states'][header]['position'], [max(0, gate_pointer(8)['x']) + 20, 326])
         self.assertTrue(any(c.startswith('party-target-face:') for c in a['menu']['control_names']))
         for state in (a['bar-menu'], b['member-menu']):
             self.assertIn('party-menu-leave', state['control_names'])
@@ -662,7 +670,7 @@ class PartyTests(unittest.TestCase):
                        dict(type='mouse', down=True), dict(type='mouse', down=False), click('menu-leave'), sync,
                        dict(type='wait_status', party_count=0), dict(type='wait_status', invitation=True),
                        click('no'), dict(type='checkpoint', name='declined'), dict(type='key', key='Escape'), dict(type='click', control='system:character'), sync]
-        menu = [dict(type='pointer', x=8, y=320), dict(type='mouse', down=True), dict(type='mouse', down=False)]
+        menu = [gate_pointer(8), dict(type='mouse', down=True), dict(type='mouse', down=False)]
         guest = gate + town.walk('Right', 970) + [dict(type='wait_status', party_count=1)] + menu
         guest += [dict(type='checkpoint', name='apply', screenshot=str(self.root/'apply.png')), click('request'), sync,
                   dict(type='wait_status', party_size=1),
@@ -681,7 +689,7 @@ class PartyTests(unittest.TestCase):
 
         def context(x, name):
             """按城镇画面上角色躯干像素打开菜单，保存点击前的控件和图像。"""
-            return [dict(type='pointer', x=x, y=320), dict(type='mouse', down=True),
+            return [gate_pointer(x), dict(type='mouse', down=True),
                     dict(type='mouse', down=False),
                     dict(type='checkpoint', name=name, screenshot=str(self.root/(name+'.png')))]
 

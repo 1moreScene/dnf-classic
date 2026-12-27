@@ -15,6 +15,7 @@ from reference_pvf import fixture
 from test_ui import record
 import test_ui_runtime as runtime
 from reference_font import BitmapFont
+from viewport import INSET, SIZE
 
 
 class EditSkinTests(unittest.TestCase):
@@ -50,6 +51,7 @@ class EditSkinTests(unittest.TestCase):
 
     def background(self, x, y, width, font_height, canvas_size):
         """按固定 EXE 三段坐标逐张合成，保留原图高度和 IMG 裁剪偏移。"""
+        self.assertEqual(canvas_size, SIZE)
         cw, ch = canvas_size
         pixels = [tuple([39, 35, 43])] * (cw * ch)
         left, middle, right = [self.sprite(frame) for frame in (63, 64, 65)]
@@ -75,7 +77,7 @@ class EditSkinTests(unittest.TestCase):
 
     def test_all_controls_edit_has_native_three_part_border(self):
         """示例为普通编辑框显式启用原三帧，外围全部像素与独立合成完全一致。"""
-        example = runtime.ROOT / 'target/debug/examples' / ('all_controls.exe' if os.name == 'nt' else 'all_controls')
+        example = runtime.CLIENT.parent / 'examples' / ('all_controls.exe' if os.name == 'nt' else 'all_controls')
         output = self.folder / 'all.png'
         report = json.loads(runtime.call(example, output).stdout)
         # 独立读取已登记 TTC 字面的行高度量，不把旧默认字体或固定字号作为期望。
@@ -85,10 +87,10 @@ class EditSkinTests(unittest.TestCase):
         self.assertEqual(report['states'][5]['edit_skin'], dict(path='interface/windowcommon.img', frames=[63, 64, 65]))
         self.assertIsNone(report['parameters'][5]['parameters']['background'])
         width, height, rows = runtime.png(output)
-        expected = self.background(200, 130, 140, report['edit_font_height'], (width, height))
+        expected = self.background(INSET + 200, 130, 140, report['edit_font_height'], (width, height))
         for yy in range(123, 155):
-            for xx in range(190, 350):
-                if 200 <= xx < 340 and 130 <= yy < 147:
+            for xx in range(INSET + 190, INSET + 350):
+                if 200 <= xx - INSET < 340 and 130 <= yy < 147:
                     continue  # 正文字形和光标由其他检查覆盖，这里独立核对背景边界。
                 self.assertEqual(tuple(rows[yy][xx * 3:xx * 3 + 3]), expected[yy * width + xx], (xx, yy))
 
@@ -97,11 +99,11 @@ class EditSkinTests(unittest.TestCase):
         text = record('basic combo box', ['with edit'], [140, 3, 30, -1]).replace('-19\n25', '200\n130')
         root = runtime.UiRuntimeTests.fixture_assets(self, text)
         _, (width, height, rows) = runtime.UiRuntimeTests.render(self, root)
-        example = runtime.ROOT / 'target/debug/examples' / ('all_controls.exe' if os.name == 'nt' else 'all_controls')
+        example = runtime.CLIENT.parent / 'examples' / ('all_controls.exe' if os.name == 'nt' else 'all_controls')
         font_height = json.loads(runtime.call(example).stdout)['edit_font_height']
-        expected = self.background(200, 130, 140, font_height, (width, height))
+        expected = self.background(INSET + 200, 130, 140, font_height, (width, height))
         for yy in range(123, 155):
-            for xx in range(190, 350):
+            for xx in range(INSET + 190, INSET + 350):
                 self.assertEqual(tuple(rows[yy][xx * 3:xx * 3 + 3]), expected[yy * width + xx], (xx, yy))
 
     def test_pvf_single_image_background_remains_single_image(self):
@@ -111,7 +113,8 @@ class EditSkinTests(unittest.TestCase):
         edit, (_, _, edit_rows) = runtime.UiRuntimeTests.render(self, root, [dict(type='set_text', control=0, text='')])
         self.assertIsNone(edit['states'][0]['edit_skin'])
         image = record('image', ['interface/windowcommon.img'], [63]).replace('-19\n25', '200\n130')
-        (root / 'Script.pvf').write_bytes(fixture([('test.ui', image.encode('cp949'))], True))
+        tables = runtime.ui_tables(runtime.PvfArchive.open(root / 'Script.pvf'))
+        (root / 'Script.pvf').write_bytes(fixture([('test.ui', image.encode('cp949')), *tables], True))
         _, (_, _, image_rows) = runtime.UiRuntimeTests.render(self, root)
         self.assertEqual(edit_rows, image_rows)
 
@@ -140,7 +143,7 @@ class EditSkinTests(unittest.TestCase):
                                              ('selection', focused_rows, selected_rows),
                                              ('preedit', focused_rows, preedit_rows)]:
                     changed = [yy for yy in range(115, 170)
-                               if before[yy][190 * 3:350 * 3] != after[yy][190 * 3:350 * 3]]
+                               if before[yy][(INSET+190)*3:(INSET+350)*3] != after[yy][(INSET+190)*3:(INSET+350)*3]]
                     self.assertTrue(changed, mode)
                     self.assertGreaterEqual(min(changed), 130, mode)
                     self.assertLessEqual(max(changed), 141, mode)

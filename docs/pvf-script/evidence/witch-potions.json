@@ -1,0 +1,750 @@
+{
+  "exe": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "pvf": "a3c310fac8d741d1dea7a06ef6a33c356efc51901b0a4bb40ed2c7767ec54697",
+  "dolls": [
+    {
+      "grade": 0,
+      "objects": []
+    },
+    {
+      "grade": 1,
+      "objects": [
+        {
+          "index": 23039,
+          "parameter": 1883,
+          "xyz": [
+            400,
+            230,
+            40
+          ],
+          "direction": 4,
+          "additional": "9600"
+        }
+      ]
+    },
+    {
+      "grade": 2,
+      "objects": [
+        {
+          "index": 23038,
+          "parameter": 2637,
+          "xyz": [
+            400,
+            230,
+            40
+          ],
+          "direction": 4,
+          "additional": "c800"
+        }
+      ]
+    },
+    {
+      "grade": 3,
+      "objects": []
+    }
+  ],
+  "clouds": [
+    {
+      "grade": 0,
+      "friend": 0,
+      "objects": [
+        {
+          "index": 23041,
+          "parameter": 0,
+          "xyz": [
+            100,
+            0,
+            200
+          ],
+          "direction": 4,
+          "additional": "401f18014a0164001405d2008a020010270a00f8010500"
+        }
+      ]
+    },
+    {
+      "grade": 0,
+      "friend": 1,
+      "objects": [
+        {
+          "index": 23041,
+          "parameter": 0,
+          "xyz": [
+            100,
+            0,
+            200
+          ],
+          "direction": 4,
+          "additional": "082018014a0164001405d2008a020010270a00f8010500"
+        }
+      ]
+    },
+    {
+      "grade": 1,
+      "friend": 0,
+      "objects": [
+        {
+          "index": 23041,
+          "parameter": 0,
+          "xyz": [
+            100,
+            0,
+            200
+          ],
+          "direction": 4,
+          "additional": "401f18014a0164001405ea008a020110270a00f8010500"
+        }
+      ]
+    },
+    {
+      "grade": 1,
+      "friend": 1,
+      "objects": [
+        {
+          "index": 23041,
+          "parameter": 0,
+          "xyz": [
+            100,
+            0,
+            200
+          ],
+          "direction": 4,
+          "additional": "082018014a0164001405ea008a020110270a00f8010500"
+        }
+      ]
+    },
+    {
+      "grade": 2,
+      "friend": 0,
+      "objects": [
+        {
+          "index": 23041,
+          "parameter": 0,
+          "xyz": [
+            100,
+            0,
+            200
+          ],
+          "direction": 4,
+          "additional": "401f18014a016400140501018a020210270a00f8010500"
+        }
+      ]
+    },
+    {
+      "grade": 2,
+      "friend": 1,
+      "objects": [
+        {
+          "index": 23041,
+          "parameter": 0,
+          "xyz": [
+            100,
+            0,
+            200
+          ],
+          "direction": 4,
+          "additional": "082018014a016400140501018a020210270a00f8010500"
+        }
+      ]
+    }
+  ],
+  "lava": [
+    {
+      "grade": 0,
+      "friend": 0,
+      "controller": 0,
+      "throw": {
+        "index": 23046,
+        "parameter": 0,
+        "xyz": [
+          0,
+          0,
+          0
+        ],
+        "direction": 4,
+        "additional": "e70600"
+      },
+      "objects": []
+    },
+    {
+      "grade": 0,
+      "friend": 0,
+      "controller": 1,
+      "throw": {
+        "index": 23046,
+        "parameter": 0,
+        "xyz": [
+          0,
+          0,
+          0
+        ],
+        "direction": 4,
+        "additional": "e70600"
+      },
+      "objects": [
+        {
+          "index": 23045,
+          "parameter": 1767,
+          "xyz": [
+            160,
+            15,
+            30
+          ],
+          "direction": 4,
+          "additional": "b400"
+        },
+        {
+          "index": 23045,
+          "parameter": 0,
+          "xyz": [
+            160,
+            15,
+            30
+          ],
+          "direction": 4,
+          "additional": "7800"
+        }
+      ]
+    },
+    {
+      "grade": 0,
+      "friend": 1,
+      "controller": 0,
+      "throw": {
+        "index": 23046,
+        "parameter": 0,
+        "xyz": [
+          0,
+          0,
+          0
+        ],
+        "direction": 4,
+        "additional": "e70600"
+      },
+      "objects": []
+    },
+    {
+      "grade": 0,
+      "friend": 1,
+      "controller": 1,
+      "throw": {
+        "index": 23046,
+        "parameter": 0,
+        "xyz": [
+          0,
+          0,
+          0
+        ],
+        "direction": 4,
+        "additional": "e70600"
+      },
+      "objects": [
+        {
+          "index": 23045,
+          "parameter": 1767,
+          "xyz": [
+            160,
+            15,
+            30
+          ],
+          "direction": 4,
+          "additional": "b400"
+        },
+        {
+          "index": 23045,
+          "parameter": 0,
+          "xyz": [
+            160,
+            15,
+            30
+          ],
+          "direction": 4,
+          "additional": "7800"
+        }
+      ]
+    },
+    {
+      "grade": 1,
+      "friend": 0,
+      "controller": 0,
+      "throw": {
+        "index": 23046,
+        "parameter": 0,
+        "xyz": [
+          0,
+          0,
+          0
+        ],
+        "direction": 4,
+        "additional": "e70601"
+      },
+      "objects": []
+    },
+    {
+      "grade": 1,
+      "friend": 0,
+      "controller": 1,
+      "throw": {
+        "index": 23046,
+        "parameter": 0,
+        "xyz": [
+          0,
+          0,
+          0
+        ],
+        "direction": 4,
+        "additional": "e70601"
+      },
+      "objects": [
+        {
+          "index": 23044,
+          "parameter": 0,
+          "xyz": [
+            160,
+            15,
+            0
+          ],
+          "direction": 4,
+          "additional": "401fe803410101c800fa0064000500"
+        }
+      ]
+    },
+    {
+      "grade": 1,
+      "friend": 1,
+      "controller": 0,
+      "throw": {
+        "index": 23046,
+        "parameter": 0,
+        "xyz": [
+          0,
+          0,
+          0
+        ],
+        "direction": 4,
+        "additional": "e70601"
+      },
+      "objects": []
+    },
+    {
+      "grade": 1,
+      "friend": 1,
+      "controller": 1,
+      "throw": {
+        "index": 23046,
+        "parameter": 0,
+        "xyz": [
+          0,
+          0,
+          0
+        ],
+        "direction": 4,
+        "additional": "e70601"
+      },
+      "objects": [
+        {
+          "index": 23044,
+          "parameter": 0,
+          "xyz": [
+            160,
+            15,
+            0
+          ],
+          "direction": 4,
+          "additional": "0820e803410101c800fa0064000500"
+        }
+      ]
+    },
+    {
+      "grade": 2,
+      "friend": 0,
+      "controller": 0,
+      "throw": {
+        "index": 23046,
+        "parameter": 0,
+        "xyz": [
+          0,
+          0,
+          0
+        ],
+        "direction": 4,
+        "additional": "e70602"
+      },
+      "objects": []
+    },
+    {
+      "grade": 2,
+      "friend": 0,
+      "controller": 1,
+      "throw": {
+        "index": 23046,
+        "parameter": 0,
+        "xyz": [
+          0,
+          0,
+          0
+        ],
+        "direction": 4,
+        "additional": "e70602"
+      },
+      "objects": [
+        {
+          "index": 23044,
+          "parameter": 0,
+          "xyz": [
+            160,
+            15,
+            0
+          ],
+          "direction": 4,
+          "additional": "401fe803410102fa000000704200000442d00740000d000100e803fa0064000500"
+        }
+      ]
+    },
+    {
+      "grade": 2,
+      "friend": 1,
+      "controller": 0,
+      "throw": {
+        "index": 23046,
+        "parameter": 0,
+        "xyz": [
+          0,
+          0,
+          0
+        ],
+        "direction": 4,
+        "additional": "e70602"
+      },
+      "objects": []
+    },
+    {
+      "grade": 2,
+      "friend": 1,
+      "controller": 1,
+      "throw": {
+        "index": 23046,
+        "parameter": 0,
+        "xyz": [
+          0,
+          0,
+          0
+        ],
+        "direction": 4,
+        "additional": "e70602"
+      },
+      "objects": [
+        {
+          "index": 23044,
+          "parameter": 0,
+          "xyz": [
+            160,
+            15,
+            0
+          ],
+          "direction": 4,
+          "additional": "0820e803410102fa000000704200000442d00740000d000100e803fa0064000500"
+        }
+      ]
+    }
+  ],
+  "recalls": [
+    [
+      42,
+      10250
+    ],
+    [
+      43,
+      0
+    ],
+    [
+      44,
+      10250
+    ]
+  ],
+  "monsters": [
+    [
+      49999,
+      0
+    ],
+    [
+      50000,
+      1
+    ],
+    [
+      51000,
+      1
+    ],
+    [
+      51001,
+      0
+    ],
+    [
+      55999,
+      0
+    ],
+    [
+      56000,
+      1
+    ],
+    [
+      60000,
+      1
+    ],
+    [
+      60001,
+      0
+    ]
+  ],
+  "champions": [
+    [
+      0,
+      0
+    ],
+    [
+      1,
+      1
+    ],
+    [
+      2,
+      1
+    ],
+    [
+      3,
+      0
+    ],
+    [
+      4,
+      0
+    ],
+    [
+      5,
+      0
+    ],
+    [
+      6,
+      1
+    ],
+    [
+      7,
+      1
+    ],
+    [
+      8,
+      0
+    ],
+    [
+      9,
+      0
+    ]
+  ],
+  "offsets": [
+    [
+      {
+        "index": 23041,
+        "parameter": 0,
+        "xyz": [
+          300,
+          230,
+          210
+        ],
+        "direction": 0,
+        "additional": "401f18014a0164001405d2008a020010270a00f8010500"
+      },
+      {
+        "index": 23045,
+        "parameter": 1767,
+        "xyz": [
+          240,
+          245,
+          40
+        ],
+        "direction": 0,
+        "additional": "b400"
+      },
+      {
+        "index": 23044,
+        "parameter": 0,
+        "xyz": [
+          240,
+          245,
+          10
+        ],
+        "direction": 0,
+        "additional": "401fe803410101c800fa0064000500"
+      }
+    ],
+    [
+      {
+        "index": 23041,
+        "parameter": 0,
+        "xyz": [
+          500,
+          230,
+          210
+        ],
+        "direction": 1,
+        "additional": "401f18014a0164001405d2008a020010270a00f8010500"
+      },
+      {
+        "index": 23045,
+        "parameter": 1767,
+        "xyz": [
+          560,
+          245,
+          40
+        ],
+        "direction": 1,
+        "additional": "b400"
+      },
+      {
+        "index": 23044,
+        "parameter": 0,
+        "xyz": [
+          560,
+          245,
+          10
+        ],
+        "direction": 1,
+        "additional": "401fe803410101c800fa0064000500"
+      }
+    ]
+  ],
+  "travel": [
+    {
+      "grade": 0,
+      "direction": 0,
+      "calls": [
+        "501C80"
+      ]
+    },
+    {
+      "grade": 0,
+      "direction": 1,
+      "calls": [
+        "501C80"
+      ]
+    },
+    {
+      "grade": 1,
+      "direction": 0,
+      "calls": [
+        [
+          0,
+          10,
+          10,
+          0,
+          0,
+          1
+        ],
+        [
+          1,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          4,
+          0
+        ]
+      ]
+    },
+    {
+      "grade": 1,
+      "direction": 1,
+      "calls": [
+        [
+          0,
+          10,
+          10,
+          0,
+          0,
+          1
+        ],
+        [
+          1,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          1,
+          4,
+          0
+        ]
+      ]
+    },
+    {
+      "grade": 2,
+      "direction": 0,
+      "calls": [
+        [
+          0,
+          10,
+          10,
+          0,
+          0,
+          1
+        ],
+        [
+          1,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          4,
+          0
+        ]
+      ]
+    },
+    {
+      "grade": 2,
+      "direction": 1,
+      "calls": [
+        [
+          0,
+          10,
+          10,
+          0,
+          0,
+          1
+        ],
+        [
+          1,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          1,
+          4,
+          0
+        ]
+      ]
+    },
+    {
+      "grade": 3,
+      "direction": 0,
+      "calls": []
+    },
+    {
+      "grade": 3,
+      "direction": 1,
+      "calls": []
+    }
+  ],
+  "caps": [
+    3,
+    1
+  ]
+}
