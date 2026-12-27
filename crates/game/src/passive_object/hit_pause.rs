@@ -13,6 +13,7 @@ impl Class {
                 | Self::FireWaveBig(_)   // 5F3290、5F3370
                 | Self::GuardWave        // 5FD430
                 | Self::ReflectGuardBead(_) // 5FCD60
+                | Self::Void // 5F51A0 → 5EC810 保留 +214，5F5513 仍转 4AA6D0
         )
     }
 }

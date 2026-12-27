@@ -44,14 +44,16 @@ impl CharacterFlow {
                     return None;
                 }
                 let job = self.state.characters.get(self.state.selected?)?.job;
-                (job < 6).then_some(Mode::Battle(job))
+                (job < 6).then(|| {
+                    if room.pvp_waiting() { Mode::Reserve(job) } else { Mode::Battle(job) }
+                })
             }
             _ => None,
         }
     }
 
     /// 共用角色的业务输入门。普通窗口只拦截自身命中区，模态对话仍保留教学实操许可。
-    fn touch_blocked(&self, scene: &Scene) -> bool {
+    pub(super) fn touch_blocked(&self, scene: &Scene) -> bool {
         let ui = &self.game_ui;
         if scene.is_editing()
             || scene.open_combo.is_some()

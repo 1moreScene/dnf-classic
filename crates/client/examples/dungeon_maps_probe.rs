@@ -137,7 +137,7 @@ fn draw_projectiles(mut assets: Assets) -> Result<()> {
         assets.mount(&format!("{name}-resources.json"))?;
     }
     let mut font = Font::new(assets.font()?)?;
-    let mut canvas = Canvas::new(640, 480)?;
+    let mut canvas = Canvas::desktop()?;
     let mut result = std::collections::BTreeMap::new();
     for id in ids {
         let mut world = ObjectWorld::default();
@@ -157,6 +157,7 @@ fn draw_projectiles(mut assets: Assets) -> Result<()> {
                 )?],
             };
             let mut scene = Scene::from_document(path, document, &mut assets)?;
+            scene.enable_wide_preview();
             let layer = scene.find("layer")?;
             let mut clock = clock.clone();
             let frames = assets.animation(path)?;
@@ -194,7 +195,7 @@ fn main() -> Result<()> {
         assets.mount(&format!("{name}-resources.json"))?;
     }
     let mut audio = AudioProcessor::open(root)?;
-    let canvas = Canvas::new(640, 480)?;
+    let canvas = Canvas::desktop()?;
     let font = Font::new(assets.font()?)?;
     let maps = MapCatalog::load(&assets.pvf)?;
     // 覆盖不经普通选图的首房。按实际 MAP 切换音轨并解码，禁止通过静音设备绕过检查。

@@ -251,6 +251,9 @@ pub struct MapScene {
     #[serde(skip)]
     pub(crate) particle_start: Option<u64>,
     pub camera: [i32; 2],
+    // 54C7B2 的绘制视点只持续本帧，下次跟随继续使用未经缩放的死区。
+    camera_before_zoom:Option<[i32;2]>,
+    pub(crate) camera_zoom:Option<crate::canvas::CameraZoom>,
     pub objects: Vec<crate::map_objects::MapObject>,
     #[serde(skip)]
     pub(crate) collision_map: CNRDMap,
@@ -345,6 +348,8 @@ impl MapScene {
             objects,
             particle_start: None,
             camera: [0, 0],
+            camera_before_zoom:None,
+            camera_zoom:None,
         })
     }
 }
@@ -638,6 +643,8 @@ impl MapScene {
     }
     /// 摄像机使用原整数世界坐标，不能先按网络 u16 截断而把负坐标移到地图另一端。
     pub(crate) fn follow_world(&mut self, position: [i32; 2]) {
+        if let Some(base)=self.camera_before_zoom.take(){self.camera=base;}
+        self.camera_zoom=None;
         let x = position[0] - self.camera[0];
         if x < 270 {
             self.camera[0] += x - 270;
@@ -653,8 +660,33 @@ impl MapScene {
         self.camera[1] = (self.camera[1] + y - y.clamp(160, 240))
             .clamp(0, self.collision_map.extension_rows() as i32 * 120);
     }
+    /// 54C3AB..54C8DB 先求跟随视点，再限幅到地图，越界的差值用于修正放大中心。
+    pub(crate) fn apply_zoom(&mut self,frame:dnf_game::jobs::player::ZoomFrame,actor:[i32;3]){
+        if frame.scale==1. {return;}
+        let [x,y,z]=frame.center;
+        let [px,py,pz]=actor;
+        let point=[if x == -1 {px}else{x}, if y == -1 || z == -1 {py}else{y}, if y == -1 || z == -1 {pz}else{z}];
+        let base=self.camera;
+        self.camera_before_zoom=Some(base);
+        let mut desired=base;
+        if frame.follow {
+            let to=[point[0]-VIEW_WIDTH/2,point[1]-point[2]-WORLD_Y_OFFSET];
+            let limits=[(self.tiles.len() as i32 * TILE_WIDTH - VIEW_WIDTH).max(0),self.collision_map.extension_rows() as i32*WORLD_Y_OFFSET];
+            for i in 0..2 {
+                desired[i]=(f64::from(base[i])+f64::from(to[i]-base[i])*frame.progress) as i32;
+                self.camera[i]=desired[i].clamp(0,limits[i]);
+            }
+        }
+        let mut center=self.screen_position(point,Layer::Normal);
+        let inset=if self.mobile_wide {mobile::inset()} else {0};
+        center[0]=(center[0]+desired[0]-self.camera[0]).clamp(-inset,VIEW_WIDTH+inset);
+        center[1]=(center[1]+desired[1]-self.camera[1]).clamp(0,455);
+        self.camera_zoom=Some(crate::canvas::CameraZoom{center,scale:frame.scale});
+    }
     /// 51BEA0、51BEE0：反向使用普通层零高度原点，镜头移动后仍保留点击时的世界坐标。
     pub fn ground_position(&self, [x, y]: [i32; 2]) -> [i32; 2] {
+        let [x,y]=self.camera_zoom.map_or([x,y],|zoom|crate::canvas::CameraZoom{
+            center:zoom.center,scale:zoom.scale.recip()}.point([x,y]));
         let origin = self.screen_position([0; 3], Layer::Normal);
         [x - origin[0], y - origin[1]]
     }
@@ -688,16 +720,19 @@ impl MapScene {
     }
     /// 4A6E70将独立图形的负层、主体和非负层作为同一节点绘制，深度偏移不移动贴图。
     pub(crate) fn draw_world_animation(&self,scene:&mut Scene,assets:&mut Assets,fx:&dnf_game::passive_object::WorldAnimation,name:&str)->Result<()> {
-        let screen=self.screen_position(fx.position,Layer::Normal);
+        let screen=self.screen_position(fx.position,fx.map_layer());
         let mut layers:Vec<_>=fx.attached.iter().collect();layers.sort_by_key(|a|a.layer);
         for (index,layer) in layers.iter().enumerate().filter(|(_,a)|a.layer<0) {
             let [dx,dy]=layer.offset;
             let id=scene.add_control(Control::new(format!("{name}-layer-{index}"),[screen[0]+if fx.right{dx}else{-dx},screen[1]+dy],Parameters::Animation{path:layer.path.clone()})?,assets)?;
             scene.sync_game_animation(id,&layer.clock,!fx.right,fx.scale*layer.scale)?;scene.states[id.index()].animation_alpha=fx.alpha;
         }
-        let id=scene.add_control(Control::new(name.to_owned(),screen,Parameters::Animation{path:fx.path.to_owned()})?,assets)?;
-        scene.sync_game_animation(id,&fx.animation,!fx.right,fx.scale)?;scene.states[id.index()].animation_alpha=fx.alpha;
-        scene.states[id.index()].draw_gate=fx.draw_gate.clone();
+        // ADDDB0(1) 的空主体只参与时钟和排序，负层、非负层仍分别绘制。
+        if !fx.path.is_empty() {
+            let id=scene.add_control(Control::new(name.to_owned(),screen,Parameters::Animation{path:fx.path.to_owned()})?,assets)?;
+            scene.sync_game_animation(id,&fx.animation,!fx.right,fx.scale)?;scene.states[id.index()].animation_alpha=fx.alpha;
+            scene.states[id.index()].draw_gate=fx.draw_gate.clone();
+        }
         for (index,layer) in layers.iter().enumerate().filter(|(_,a)|a.layer>=0) {
             let [dx,dy]=layer.offset;
             let id=scene.add_control(Control::new(format!("{name}-layer-{index}"),[screen[0]+if fx.right{dx}else{-dx},screen[1]+dy],Parameters::Animation{path:layer.path.clone()})?,assets)?;
@@ -1055,6 +1090,19 @@ impl MapScene {
             p.motion.position.map(dnf_game::physics::round_coordinate),
             layer,
         );
+        // 6428CC、64DC54 只创建一份运动实例。负层在主体前提交，旋转与透明度仍取该粒子。
+        let draw_overlay=|scene:&mut Scene,assets:&mut Assets|->Result<()>{
+            if let Some((path,clock,image))=p.overlay.as_deref(){
+                let layer=scene.add_control(Control::new(format!("{name}-layer"),pos,Parameters::Animation{path:path.clone()})?,assets)?;
+                scene.sync_game_animation(layer,clock,!p.motion.right,p.scale)?;
+                if let Some((_, frame)) = &p.image {
+                    scene.players[layer.0].as_mut().context("missing particle layer")?.image_override=Some((image.clone(),*frame));
+                }
+                scene.set_alpha(layer,p.motion.opacity())?;
+            }
+            Ok(())
+        };
+        if p.overlay_order<0 {draw_overlay(scene,assets)?;}
         let id = match &p.visual {
             Visual::Empty => return Ok(()),
             Visual::Image(path, frame) => layout::image(scene, assets, &name, path, *frame, pos)?,
@@ -1073,15 +1121,7 @@ impl MapScene {
                 id
             }
         };
-        // 6428CC 的附层复用主粒子的坐标、透明度和随机帧，不复制运动或碰撞。
-        if let Some((path,clock,image))=p.overlay.as_deref() {
-            let layer=scene.add_control(Control::new(format!("{name}-layer"),pos,Parameters::Animation{path:path.clone()})?,assets)?;
-            scene.sync_game_animation(layer,clock,!p.motion.right,p.scale)?;
-            if let Some((_, frame)) = &p.image {
-                scene.players[layer.0].as_mut().context("missing particle layer")?.image_override=Some((image.clone(),*frame));
-            }
-            scene.set_alpha(layer,p.motion.opacity())?;
-        }
+        if p.overlay_order>=0 {draw_overlay(scene,assets)?;}
         scene.set_alpha(id, p.motion.opacity())
     }
 
@@ -1151,13 +1191,18 @@ impl MapScene {
         let mut flying = Vec::new();
         let mut viewer=None;
         let mut screen_layers=Vec::new();
+        let mut screen_animations=Vec::new();
+        let mut contact_overlays=Vec::new();
         for (view, actor) in actors {
+            contact_overlays.extend(actor.body_contact_overlays());
             if viewer.is_none() && actor.runtime.controlling {
                 viewer=Some(actor.runtime.network_identity.unwrap_or_default());
             }
             for layer in actor.skill_map_layers() {
                 screen_layers.push((layer,actor.runtime.resources.now_ms));
             }
+            screen_animations.extend(actor.effects.screen_animations.iter()
+                .filter(|a| *a.visible.get_or_init(||self.in_view(a.origin))));
             independent.extend(actor.objects.effects.iter().filter(|a| a.independent));
             for range in &actor.effects.flying_objects {
                 flying.push(&actor.effects.flying[range.clone()]);
@@ -1185,7 +1230,7 @@ impl MapScene {
         // 51F090 的纯图形对象按各自的 Y 排序，独立于创建者和攻击物件。
         let first = world_y.len() + passive.len();
         for (i, effect) in independent.iter().enumerate() {
-            submit(first + i, Layer::Normal, effect.position[1].wrapping_add(effect.depth_offset),Some(DrawKey::Object(dnf_game::passive_object::GraphicObject::Animation(effect.registration))),effect.registration,effect.reference);
+            submit(first + i, effect.map_layer(), effect.position[1].wrapping_add(effect.depth_offset),Some(DrawKey::Object(dnf_game::passive_object::GraphicObject::Animation(effect.registration))),effect.registration,effect.reference);
         }
         // 786DA0、63A370 只登记头部，尾层保留组内绘制顺序和自己的坐标。
         let first_flying = first + independent.len();
@@ -1224,6 +1269,7 @@ impl MapScene {
             },
             assets,
         )?;
+        scene.contact_overlays=contact_overlays;
         scene.mobile_wide = self.mobile_wide;
         self.install_terrain(&mut scene);
         scene.audio.map.path.clone_from(&self.map_path);
@@ -1431,6 +1477,16 @@ impl MapScene {
                 draw(&mut scene, assets, index)?;
                 next_object += 1;
             }
+            // 655190 在指定地图层直接提交屏幕锚点。实例携带翻转、帧率与本次命中时间。
+            for (i,a) in screen_animations.iter().enumerate().filter(|(_,a)|a.layer.draw_order()==order) {
+                let id=scene.add_control(Control::new(format!("screen-animation-{i}"),a.anchor,
+                    Parameters::Animation{path:a.path.to_owned()})?,assets)?;
+                // 655246 只在最前层临时把 FD1768 设为 1，其余层在同一锚点继承缩放。
+                let scale=if a.inherit_zoom {self.camera_zoom.map_or(1.,|zoom|zoom.scale)}else{1.};
+                scene.sync_game_animation(id,&a.clock,false,scale)?;
+                scene.states[id.index()].screen_placement =
+                    Some(dnf_game::character::action_effects::ScreenPlacement::Point);
+            }
             // 5C9B30 复用同层实例，649BB8 使用屏幕原点。同层多个施法者只显示一层。
             if let Some(viewer)=viewer
                 && let Some((layer,alpha))=screen_layers.iter()
@@ -1536,7 +1592,7 @@ impl TownScene {
         let party = self.party.filter(|p| p.seat(actor).is_some());
         if let Some(fighter) = self.waiting.get(&actor) {
             let runtime = &fighter.active.player.runtime;
-            let body = fighter.view.draw_in_map_body(scene, assets, &self.world, &fighter.active.player, other.is_none())?;
+            let body = fighter.view.draw_in_map_body(scene, assets, &self.world, &fighter.active.player, other.is_none(), false)?;
             scene.town_bodies.push(body);
             let [sx, sy] = self.screen_position(runtime.position(), Layer::Normal);
             let head = [sx, sy - runtime.height];
@@ -1670,6 +1726,7 @@ pub fn run_cli(args: &[String]) -> Result<()> {
         assets.mount("town-area-resources.json")?;
     }
     let town = town.unwrap_or(1);
+    let mut canvas = crate::canvas::Canvas::desktop()?;
     let mut world = if let Some(area) = area {
         let declaration = Town::load(&assets.pvf, town)?;
         let (_, map) = Map::load(&assets.pvf, declaration.area(area)?)?;
@@ -1698,7 +1755,6 @@ pub fn run_cli(args: &[String]) -> Result<()> {
     };
     world.advance_particles(&assets, elapsed)?;
     let mut scene = world.scene(&mut assets)?;
-    let mut canvas = crate::canvas::Canvas::new(640, 480)?;
     scene.render(&mut assets, &mut font, &mut canvas)?;
     scene.advance(elapsed);
     if inspect || screenshot.is_some() {

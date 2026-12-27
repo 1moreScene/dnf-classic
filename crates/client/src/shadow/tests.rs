@@ -159,7 +159,7 @@ fn pub_floor() -> Result<()> {
             .register(start..scene.states.len(), motion.body_layer, point, xyz);
         Ok(())
     })?;
-    let mut retained = Canvas::new(640, 480)?;
+    let mut retained = Canvas::mobile()?;
     let mut images = Vec::new();
     for (name, on, grade, space) in [
         ("off", 0, 2, 2),
@@ -176,7 +176,7 @@ fn pub_floor() -> Result<()> {
         retained.begin_frame();
         scene.render_frame(&mut assets, &mut font, &mut retained)?;
         retained.finish_frame();
-        let mut direct = Canvas::new(640, 480)?;
+        let mut direct = Canvas::mobile()?;
         scene.render_frame(&mut assets, &mut font, &mut direct)?;
         assert!(direct.pixels == retained.pixels, "{name}");
         if let Some(dir) = std::env::var_os("DNF_SHADOW_SCREENSHOTS") {
@@ -205,9 +205,11 @@ fn pub_floor() -> Result<()> {
     let (&before, group) = scene.shadows.batches.first_key_value().unwrap();
     let body = group[0].body;
     let floor = |scene: &Scene, assets: &mut Assets| -> Result<Vec<u32>> {
-        let mut canvas = Canvas::new(640, 480)?;
+        let mut canvas = Canvas::mobile()?;
+        canvas.begin_frame();
         canvas.clear(0);
         scene.shadows.draw(before, scene, assets, &mut canvas)?;
+        canvas.finish_frame();
         Ok(canvas.pixels)
     };
     let original = floor(&scene, &mut assets)?;
@@ -216,13 +218,17 @@ fn pub_floor() -> Result<()> {
     scene.players[body].as_mut().unwrap().shadow_override = Some(false);
     let hidden = floor(&scene, &mut assets)?;
     assert!(original != hidden);
-    assert!((310..425).all(|y| hidden[y * 640..y * 640 + 95].iter().all(|&p| p == 0)));
+    let inset = retained.ime_origin_x() as usize;
+    assert!((310..425).all(|y| {
+        let start = y * retained.width + inset;
+        hidden[start..start + 95].iter().all(|&p| p == 0)
+    }));
     for job in 0..6 {
-        let center = 55 + job * 106;
+        let center = inset + 55 + job * 106;
         for (kind, rows) in [(1, 265..325), (3, 338..430)] {
             assert!(
                 rows.clone().any(|y| (center - 45..center + 45)
-                    .any(|x| images[kind][640 * y + x] != images[0][640 * y + x])),
+                    .any(|x| images[kind][retained.width * y + x] != images[0][retained.width * y + x])),
                 "job {job} image {kind}"
             );
         }

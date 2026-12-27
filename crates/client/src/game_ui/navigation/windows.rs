@@ -23,6 +23,8 @@ const ACTIVE_POSITION: [i32; 2] = [370, 139];
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Windows {
     pub(crate) pvp_channels: Vec<(u8, String)>,
+    /// 由本机入座和离房通知更新。仅浏览决斗场目录时仍使用城镇菜单。
+    pub(crate) in_pvp_room: bool,
     pub(crate) shortcut: Option<(super::Menu, &'static str)>,
     pub(crate) map: Option<TownMap>,
     pub(super) regions: Vec<Arc<super::town_map::Region>>,

@@ -15,6 +15,9 @@ pub struct MonoLayer {
     pub origin: [i32; 3],
     pub layer: Layer,
     pub frame: i32,
+    /// 75000D 的额外可见范围，原地全屏层保持零。
+    pub margin: [i32; 2],
+    fade_in: Option<(i32,i32)>,
     maximum: u8,
     visible: std::cell::OnceCell<bool>,
     fade: Option<(i32, i32, bool)>,
@@ -27,10 +30,18 @@ impl MonoLayer {
             origin,
             layer,
             frame,
+            margin:[0;2],
+            fade_in:None,
             maximum,
             visible: Default::default(),
             fade: None,
         }
+    }
+
+    /// 7562AE 的淡入与结束时淡出分别起算，固定最大值由创建者传入。
+    pub(crate) fn fade_in(&mut self,now:i32,duration:i32,margin:[i32;2]) {
+        self.margin=margin;
+        self.fade_in=Some((now,duration));
     }
 
     /// 77CEF0 切换图层和帧，从当前时刻重新淡出。后续还要换帧时允许透明对象继续存在。
@@ -61,6 +72,11 @@ impl MonoLayer {
             return 0;
         }
         let Some((start, duration, _)) = self.fade else {
+            if let Some((start,duration))=self.fade_in {
+                return crate::numeric::truncate_i32(crate::random::interpolate_range(
+                    0., self.maximum.into(), now.wrapping_sub(start), duration,
+                )) as u8;
+            }
             return self.maximum;
         };
         crate::numeric::truncate_i32(crate::random::interpolate_range(

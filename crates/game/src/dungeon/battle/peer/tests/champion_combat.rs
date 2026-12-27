@@ -268,6 +268,40 @@ fn champion_combat_resurrection_peer() -> Result<()> {
     Ok(())
 }
 
+/// 试探 ATK 即使不扣血，4BC2DD 仍须拒绝免疫该攻击的精英；未免疫的同模板可确认。
+#[test]
+fn fighter_suplex_champion_defense() -> Result<()> {
+    use crate::{character::StateRequest, jobs::fighter::FighterState};
+    let (pvf, mut room, _, party) = map_fixture(3, 60)?;
+    let mut maps = MapCatalog::load(&pvf)?;
+    for (property, immune) in [(1, true), (0, false)] {
+        let mut b = spawn(&pvf, &mut maps, &mut room, &[property])?;
+        b.install_control(11, Some(party.clone()), 0);
+        let owner = [0x111, 11];
+        let mut p = PlayerCharacter::load_job(&pvf, 1, [320., 100., 0.], 0, 0, 60, 0)?;
+        p.runtime.network_identity = Some(owner);
+        p.install_skills(&pvf, &[[9, 1]])?;
+        p.update(0, &Default::default(), None)?;
+        p.receive_state(&StateRequest {
+            state: CharacterState::for_job(FighterState::TryGrab),
+            arguments: vec![9],
+            priority: 1,
+            sent: true,
+        })?;
+        let m = &mut b.monsters[0];
+        m.animation.advance(0)?;
+        assert!(m.eligible_for_grab());
+        assert_eq!(m.monster_defense(&p.runtime.resources.motions.attack, false).damage_percent == 0, immune);
+        let [x, y, z] = m.position();
+        let packet = hit::contact_packet(&mut p, owner, m.identity(),
+            CollisionBox::from_bounds([x, y, z, 1, 1, 1]), false);
+        assert!(m.receive_attack(&mut p, &packet, true, &b.rules, &mut b.effects, None)?);
+        p.apply_local_notifications()?;
+        assert_eq!(p.grab_target().is_some(), !immune);
+    }
+    Ok(())
+}
+
 /// 实际 +314 预估与控制端提交必须都为零，0x14 标记防御响应 2。其它属性仍可扣血。
 #[test]
 fn champion_combat_immune_hit() -> Result<()> {

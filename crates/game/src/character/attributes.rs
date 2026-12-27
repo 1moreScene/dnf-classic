@@ -52,10 +52,15 @@ pub struct CharacterAttributes {
     #[serde(skip)]
     pub(crate) element_tolerances: Vec<dnf_pvf::equipment::ChangeStatus>,
     #[serde(skip)]
+    pub(crate) elemental_weak: Vec<crate::action::appendage::elemental_weak::Reduction>,
+    #[serde(skip)]
     pub(super) hp_changes: Vec<(dnf_pvf::equipment::HpChange, f32)>,
     #[serde(skip)]
     pub status_control: super::active_status::StatusControl,
     pub jump_speed: i32,
+    /// 4BCFA0 读取当前武器 +FC 返回的装备资料，不包括其他部位、强化和临时增益。
+    #[serde(skip)]
+    pub(super) weapon_attack_speed: i32,
     pub weapon_attack: [AttributeValue; 2],
     /// 5B07B8、5B08BE 写属性组 +360/+370。面板与独立攻击对象分别取值。
     pub attack_bonus_percent: [i32; 2],
@@ -228,12 +233,14 @@ impl CharacterAttributes {
             stamina,
             status_modifiers: Default::default(),
             element_tolerances: Vec::new(),
+            elemental_weak: Vec::new(),
             hp_changes: Vec::new(),
             status_control: Default::default(),
             level,
             grow_type,
             values,
             jump_speed: document.jump_speed.context("CHR jump speed missing")?,
+            weapon_attack_speed: 0,
             // 原 7A3330 重置 +A8..E0、+268、+2A8..350；这些不是 CHR 四维字段。
             weapon_attack: Default::default(),
             attack_bonus_percent: [0; 2],
@@ -282,6 +289,7 @@ impl CharacterAttributes {
                     else {value.add_base(crate::numeric::truncate_i32(f64::from(change.value)));}
                 }
             }
+            for change in &self.elemental_weak {change.apply(element,&mut value);}
         }
         Ok(value)
     }
@@ -301,6 +309,13 @@ impl CharacterAttributes {
     /// 原 4C94B0/4C4570/4C9520 的动作速度下限一，面板百分比另读同一倍率字段。
     pub fn action_speed(&self, tag: &str) -> Result<i32> {
         Ok(self.integer(tag)?.max(1))
+    }
+    /// 4C8EEA → +4C8(3) → 4BCFA0。只扣除武器自身攻速，原倍率先写回单精度再乘基值。
+    pub(crate) fn attack_speed_without_weapon(&self) -> Result<i32> {
+        let speed = self.get("[attack speed]")?;
+        let multiplier = (f64::from(speed.multiplier)
+            - f64::from(self.weapon_attack_speed) * f64::from(0.001_f32)) as f32;
+        Ok(truncate_i32(f64::from(speed.base) * f64::from(multiplier)).max(1))
     }
     /// 原 4BCCC0 的普通面板攻击与 +2E8/+300 无视防御追加分别消费，禁止重复乘四维。
     pub fn panel_attack(
@@ -422,6 +437,8 @@ impl CharacterAttributes {
         self.status_control = Default::default();
         self.status_modifiers = Default::default();
         self.element_tolerances.clear();
+        self.elemental_weak.clear();
+        self.weapon_attack_speed = 0;
         self.weapon_attack = Default::default();
         self.attack_bonus_percent = [0; 2];
         self.equipment_defense = Default::default();

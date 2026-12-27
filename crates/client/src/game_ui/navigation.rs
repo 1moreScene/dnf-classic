@@ -1,7 +1,7 @@
 //! 95681F、A4E810、954010。底部按钮和子菜单共用一次命中、模式检查与动作映射。
 use super::{
     GameUi, WindowKind,
-    mobile_hud::{Emblem, GOLD, Skin},
+    mobile_hud::{EMBLEM_STEP, Emblem, GOLD, MENU_INSET, Skin},
     window,
 };
 use crate::{assets::Assets, font::Font, layout, scene::Scene};
@@ -120,9 +120,10 @@ impl Menu {
         })
     }
 
-    /// 9503EB、9505DF、950A02。仅允许当前组内、当前模式下有消费者的命令。
+    /// 9505F1、950690..9506D9 在场景 4 禁用社区九行，A47FDA 同样限制快捷键。
     pub(crate) fn enabled(self, name: &str, ui: &GameUi, dungeon: bool) -> bool {
         self.rows().1.iter().any(|r| r.0 == name)
+            && !(self == Self::Community && ui.navigation.in_pvp_room)
             && match name {
                 "service:record" => false,
                 "myinfo:expert" => {
@@ -144,12 +145,14 @@ impl Menu {
         if scene.touch_controls {
             let view = scene.screen_view();
             let right = view.left + view.width - scene.hud_right_reserve;
+            let [menu_x, center_y] = scene.touch_pvp_menu
+                .unwrap_or([right - MENU_INSET, scene.touch_pvp_toolbar_y.unwrap_or(40)]);
             for (name, emblem, offset) in [
-                ("hud:touch-settings", Emblem::Gear, 224),
-                ("hud:inventory", Emblem::Bag, 178),
-                ("hud:menu", Emblem::Menu, 132),
+                ("hud:touch-settings", Emblem::Gear, 2 * EMBLEM_STEP),
+                ("hud:inventory", Emblem::Bag, EMBLEM_STEP),
+                ("hud:menu", Emblem::Menu, 0),
             ] {
-                scene.touch_emblem(assets, name, [right - offset, 40], emblem)?;
+                scene.touch_emblem(assets, name, [menu_x - offset, center_y], emblem)?;
             }
             return Ok(());
         }
@@ -196,7 +199,11 @@ impl Menu {
         if scene.touch_controls {
             let view = scene.screen_view();
             let rows = self.rows().1.len().div_ceil(3) as i32;
-            return [view.left + view.width - 524, 67, 416, 60 + 40 * rows];
+            // 跟随触控入口下移，沿用原菜单中心到弹窗上沿的间距，点击检测也读取同一矩形。
+            let [x, y] = scene.touch_pvp_menu
+                .unwrap_or([view.left + view.width - MENU_INSET, scene.touch_pvp_toolbar_y.unwrap_or(40)]);
+            let top = (y + (67 - 40)).max(scene.touch_pvp_bottom);
+            return [x - (524 - MENU_INSET), top, 416, 60 + 40 * rows];
         }
         scene.hud_layout.rect(self.rect())
     }

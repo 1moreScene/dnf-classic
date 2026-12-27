@@ -18,7 +18,7 @@ fn wide_banner_and_metrics() -> Result<()> {
     )?;
     scene.windowed = true;
     scene.mobile_wide = true;
-    for width in [640, 854, 1067] {
+    for width in [844, 854, 1067] {
         mobile::configure(width, mobile::HEIGHT as u32);
         let mut canvas = Canvas::mobile()?;
         let w = canvas.width;

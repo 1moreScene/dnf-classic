@@ -4,13 +4,13 @@ use dnf_protocol::peer::StationaryObjectPacket;
 
 #[derive(Clone)]
 pub(super) struct Creation {
-    pub definition:Arc<ObjectDefinition>,pub level:i32,pub position:[i32;3],pub right:bool,
+    pub definition:Arc<ObjectDefinition>,pub level:i32,pub position:[i32;3],pub direction:dnf_protocol::peer::ObjectDirection,
     pub owner:Option<Identity>,pub master:Option<Key>,pub controller:Option<Identity>,
     pub data:Vec<u8>,pub fixed_axes:[bool;3],pub character_parameters:bool,
 }
 #[derive(Default)]
 pub(super) struct Sources {
-    declared:BTreeMap<Identity,Creation>,received:std::collections::BTreeSet<Identity>,
+    declared:BTreeMap<Identity,Creation>,pub(super) received:std::collections::BTreeSet<Identity>,
     consumed:BTreeMap<Identity,u16>,
 }
 impl Sources {
@@ -23,9 +23,9 @@ impl Sources {
 }
 impl Creation {
     /// 15的属性及附加区必须来自已登记生产者；相对轴使用控制端实际坐标，固定轴继续逐项校验。
-    fn accepts<const N:usize>(&self,p:&StationaryObjectPacket<N>)->bool {
+    pub(super) fn accepts<const N:usize>(&self,p:&StationaryObjectPacket<N>)->bool {
         self.owner==p.owner && self.definition.index==u32::from(p.index) && self.level==p.parameter
-            && p.direction==self.right.into() && self.data.as_slice()==p.data.as_slice()
+            && p.direction==self.direction && self.data.as_slice()==p.data.as_slice()
             && self.fixed_axes.iter().enumerate().all(|(i,fixed)|!*fixed || self.position[i]==i32::from(p.position[i]))
     }
 }
@@ -54,18 +54,18 @@ impl ObjectWorld {
         }
     }
     /// 与普通ACT共用正式对象工厂；构造首帧完成后、参与下一轮碰撞前再安装角色来源参数。
-    fn spawn_source_creation(&mut self,c:Creation,now:i32,peer:Option<Identity>)->Result<()> {
+    pub(super) fn spawn_source_creation(&mut self,c:Creation,now:i32,peer:Option<Identity>)->Result<()> {
         if !self.permits_creation(c.master,c.definition.index) {return Ok(());}
         let binding=peer.map(|[network,id]|(network,Some(id)))
             .or_else(||c.controller.map(|id|(id[0],None)));
         let id=self.stationary_with_binding(ObjectSpawn{definition:c.definition.clone(),level:c.level,master:c.master},
-            c.position,c.right,now,binding)?;
+            c.position,c.direction.initial_right(),now,binding)?;
         let object=self.instances.iter_mut().find(|o|o.id==id).context("missing native source child")?;
         if c.character_parameters {object.pending_source_parameters=Some(c.data.clone());}
         else {object.apply_creation_data(&c.data)?;}
         if peer.is_none() && let Some(identity)=object.peer_id {
             self.messages.push(StationaryObjectPacket{owner:c.owner,identity,index:c.definition.index.try_into()?,parameter:c.level,
-                position:c.position.map(|v|v as i16),direction:c.right.into(),data:[]}.message_with_additional_data(&c.data));
+                position:c.position.map(|v|v as i16),direction:c.direction,data:[]}.message_with_additional_data(&c.data));
         }
         Ok(())
     }

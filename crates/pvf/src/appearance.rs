@@ -4,6 +4,32 @@ use anyhow::{Context, Result, bail, ensure};
 use serde::Serialize;
 use std::collections::BTreeMap;
 
+/// 只解释来源 ANI 使用的十进制变化占位符，按顺序代入 variation 的两个参数。
+pub fn image_path(path: &str, variation: [u32; 2]) -> Result<String> {
+    let mut rest = path;
+    let mut result = String::new();
+    let mut at = 0;
+    while let Some(index) = rest.find('%') {
+        result.push_str(&rest[..index]);
+        rest = &rest[index..];
+        ensure!(at < 2, "too many IMG path parameters");
+        let (length, width) = if rest.starts_with("%04d") {
+            (4, 4)
+        } else if rest.starts_with("%02d") {
+            (4, 2)
+        } else if rest.starts_with("%d") {
+            (2, 0)
+        } else {
+            anyhow::bail!("unsupported IMG path format")
+        };
+        result.push_str(&format!("{:0width$}", variation[at]));
+        at += 1;
+        rest = &rest[length..];
+    }
+    result.push_str(rest);
+    Ok(result)
+}
+
 /// 去除已验证反引号字符串的两端分隔符，保留正文路径拼写。
 fn quoted(token: &Token) -> Result<&str> {
     ensure!(

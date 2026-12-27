@@ -389,10 +389,11 @@ fn soul_chaser() -> Result<()> {
         },
         &mut assets,
     )?;
+    hud.enable_wide_preview();
     ui.chatting.build(&mut hud, &mut assets, &mut font)?;
     let line = hud.state(hud.find("chat:line:0")?)?;
     // 这里传入的是副本状态。与聊天布局测试一致，正文位于副本聊天区顶端下方 8 像素。
-    assert_eq!(line.position, [21, 85 + 8]);
+    assert_eq!(line.position, [hud.screen_view().left + 21, 85 + 8]);
     assert!(line.visible);
     fire(&mut scene, &mut actor, &assets, hit, 60_000)?;
     assert_eq!(scene.materials.notices, [3187]);

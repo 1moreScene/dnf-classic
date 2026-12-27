@@ -87,7 +87,7 @@ fn charnak_totem_room() -> Result<()> {
     let mut assets = Assets::open(&root)?;
     let maps = MapCatalog::load(&assets.pvf)?;
     let mut font = Font::new(assets.font()?)?;
-    let mut canvas = Canvas::new(640, 480)?;
+    let mut canvas = Canvas::mobile()?;
     for (map, id) in [(16013, 8440), (16010, 8442)] {
         let (mut scene, mut active) =
             benchmark_room::setup_level(&mut assets, 0, 0, (6, 141), 27675, 60)?;

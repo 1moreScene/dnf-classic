@@ -1,5 +1,5 @@
 //! 普通直接攻击的公共受击消费者；六个接收通知调用到此处时才计算伤害和请求扣血。
-use super::{movement::MovementDirection, runtime::CharacterRuntime};
+use super::{movement::MovementDirection, runtime::CharacterRuntime, state::CharacterState};
 use crate::{
     attack::AttackInfo,
     combat::{defense_response::DefenseResponse, hit_direction::HitDirectionContext},
@@ -27,17 +27,20 @@ impl CharacterRuntime {
     }
     /// 原本体的运行时类别与当前 ANI 帧共用查询，控制端扣血和反应分别在使用时读取。
     pub fn hit_damage_type(&self) -> i16 {
-        if self.suspension_protected() { 1 } else { self.resources.motions.damage_type() }
+        if self.common_skills.nen_guard { 2 } else if self.suspension_protected() { 1 } else { self.resources.motions.damage_type() }
     }
     /// 4BE267 → 4C4A50 的保护与 ANI 受击类别分别读取，撤销一个来源不覆盖另一来源。
     pub fn protected(&self) -> bool {
         self.defense.protected || self.common_skills.phased
     }
-    /// 4F91C0 的 +308 先检查受击形体和帧类别。存在攻击源时 4F926E 再查 +32C 保护响应。
-    pub fn can_receive_checked_hit(&self) -> bool {
-        self.hit_enabled && self.damage_box_active() && !self.hp.dead && !self.protected()
-            && self.hit_damage_type() != 2
+    /// 4F91C0..4F9255 检查受击开关、主体原始框和生效类别，不包含攻击来源的防御响应。
+    pub(super) fn has_damage_box(&self) -> bool {
+        self.hit_enabled && self.damage_box_active() && self.hit_damage_type() != 2
             && self.resources.motions.current_frame().is_some_and(|f| !f.damage_boxes.is_empty())
+    }
+    /// 7A6FB0 调用 4F91C0 后还检查 +211C。存在攻击源时 4F926E 再查 +32C 保护响应。
+    pub fn can_receive_checked_hit(&self) -> bool {
+        !self.hp.dead && !self.protected() && self.has_damage_box()
     }
     /// 788B15 只在已登记目标的收招期间才需要场景提供各主体本帧的高度。
     pub fn has_delayed_hits(&self) -> bool {
@@ -51,11 +54,18 @@ impl CharacterRuntime {
     }
     /// 4C1CB4 先分流 burn 和 mana burn，直接扣血分支才复位同步计时。
     pub fn apply_hit_damage(&mut self, attack: &AttackInfo, damage: i32) -> Result<()> {
+        self.apply_hit_damage_value(attack,damage).map(drop)
+    }
+    /// 4C1C82、4C1E02 使用同一份经过附加对象调整的数值执行 HP 请求和 14 通知。
+    pub(crate) fn apply_hit_damage_value(&mut self,attack:&AttackInfo,damage:i32)->Result<i32>{
+        let damage=if self.damage.has_ordered_damage(){
+            self.damage.adjust_damage(damage,self.common_skills.damage_reductions())
+        }else{self.common_skills.adjust_damage(damage)};
         if let Some(row) =
             super::equipment_effects::Restore::from_hit(attack, damage, self.resources.now_ms)
         {
             self.damage.delayed.push(row);
-            return Ok(());
+            return Ok(damage);
         }
         let first = self.hp_outputs.len();
         self.request_hp(self.hp.value.wrapping_sub(damage), false)?;
@@ -64,7 +74,7 @@ impl CharacterRuntime {
         }
         // 原 4C1D7C..4C1DBD 复位的是 +1E78 保护值，其索引位于 +1E7C。
         self.hp.synchronization_started_ms = -1;
-        Ok(())
+        Ok(damage)
     }
     /// 5AEF57 和 5AFC7E 读取当前值，逐实例交给原有的控制端 HP、MP 请求。
     pub(crate) fn advance_hit_damage(
@@ -102,13 +112,13 @@ impl CharacterRuntime {
         direction: MovementDirection,
         attacker_rigidity: i32,
         counter: bool,
-    ) -> Result<()> {
+    ) -> Result<Option<CharacterState>> {
         if !attack.reacts_to_hit(true) {
-            return Ok(());
+            return Ok(None);
         }
         // 4BE65B..4BE709 在存活分支禁止重新击退和浮空，扣血与命中回调仍照常。
         if !self.hp.dead && self.resources.statuses.frozen() {
-            return Ok(());
+            return Ok(None);
         }
         let mut reaction_type = self.hit_damage_type();
         if reaction_type == 0 && self.casting_gauge_width().is_some()
@@ -122,9 +132,9 @@ impl CharacterRuntime {
         }
         reaction_type = response.reaction_type(reaction_type, attack.ignore_super_armor);
         if reaction_type == 0 || self.hp.dead {
-            self.request_hit_reaction(attack, direction, attacker_rigidity, counter)?;
+            return self.request_hit_reaction(attack, direction, attacker_rigidity, counter);
         }
-        Ok(())
+        Ok(None)
     }
     /// 原死亡标记在反应选择之前已经改变；致死普通攻击走倒地，随后进入死亡动作。
     fn request_hit_reaction(
@@ -133,7 +143,7 @@ impl CharacterRuntime {
         direction: MovementDirection,
         attacker_rigidity: i32,
         counter: bool,
-    ) -> Result<()> {
+    ) -> Result<Option<CharacterState>> {
         if self.hp.dead && attack.damage_reaction != 0 {
             let mut fatal = attack.clone();
             fatal.damage_reaction = 2;

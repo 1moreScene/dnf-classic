@@ -33,6 +33,13 @@ impl Canvas {
         }
     }
 
+    /// 桌面窗口、预览、测试回放共用 16∶9 视口。真机保留平台设置的物理比例。
+    pub fn desktop() -> anyhow::Result<Self> {
+        #[cfg(not(mobile_platform))]
+        crate::town::mobile::configure_desktop();
+        Self::mobile()
+    }
+
     /// 固定一块画布，切换普通页面和地图时无需重新分配显存或重建表面。
     pub(crate) fn mobile() -> anyhow::Result<Self> {
         let mut canvas = Self::new(width() as usize, HEIGHT as usize)?;

@@ -256,13 +256,31 @@ impl HitTest {
             attacker.apply_local_notifications()?;
             attacker.sync_target(&mut self.target, 2, map)?;
         }
-        let mut instances = std::mem::take(&mut attacker.objects.instances);
-        let result = instances
-            .iter_mut()
-            .filter(|o| !o.dead && o.attack_enabled && o.attack.is_some())
-            .try_for_each(|o| self.check_source(attacker, Some(o), None));
-        attacker.objects.instances = instances;
-        result
+        // 67846B、6769F1 同一帧消费指定接触和派生的银弹。不能让直击等普通框或下一帧。
+        let mut index = 0;
+        let now = attacker.runtime.resources.now_ms;
+        while index < attacker.objects.instances.len() {
+            let i = index;
+            index += 1;
+            let o = &attacker.objects.instances[i];
+            if o.dead || !o.attack_enabled || o.attack.is_none() {
+                continue;
+            }
+            let single = o.is_single_contact();
+            let silver = o.silver_bullet();
+            let before = self.notifications.len();
+            let mut instances = std::mem::take(&mut attacker.objects.instances);
+            let result = self.check_source(attacker, Some(&mut instances[i]), None);
+            attacker.objects.instances = instances;
+            result?;
+            if single {
+                attacker.objects.instances[i].finish_native_contact_attempt()?;
+            }
+            if silver && let Some(packet) = self.notifications.get(before).filter(|p| !p.stuck) {
+                attacker.objects.shoot_silver_contact(i, packet.target, now, &mut Vec::new())?;
+            }
+        }
+        Ok(())
     }
     /// 身份、命中历史、当前帧和攻击资料统一取自本次碰撞源。
     fn check_source(

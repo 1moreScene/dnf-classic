@@ -158,6 +158,10 @@ impl StatusAttack {
         obj.peer_id = Some(packet.identity);
         let attack = obj.attack.as_mut().context("status attack without ATK")?;
         Self::configure_attack(packet, attack);
+        // 6BE920 → 6BE9D0 明确指定目标与接触框。主动施加和收到 15 后回放 13 走同一接触校验。
+        if obj.temporary_hit() {
+            obj.bind_temporary_contact(&packet.contact_data())?;
+        }
         Ok(obj)
     }
 }

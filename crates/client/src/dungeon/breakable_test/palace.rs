@@ -130,8 +130,8 @@ fn palace_object_rows() -> Result<()> {
             // 比较同一帧的实际绘制，确保重打包图像和 PTL 层次已交给地图绘制器。
             scene.world.follow_world([x, y]);
             let mut font = Font::new(assets.font()?)?;
-            let mut with = Canvas::new(640, 480)?;
-            let mut without = Canvas::new(640, 480)?;
+            let mut with = Canvas::mobile()?;
+            let mut without = Canvas::mobile()?;
             scene
                 .world
                 .scene_with_objects(&mut assets, &[], |_, _, _| Ok(()))?

@@ -187,12 +187,14 @@ impl CNRDBaseInterface {
                     Stamina => Emblem::Shield,
                     Quest => Emblem::Quest,
                 };
-                scene.touch_emblem(
-                    assets,
-                    name,
-                    [scene.screen_view().left + 266 + i * 39, 35],
-                    emblem,
-                )?
+                // 顶部已由血条占用时，通知放在计时器左侧，与右侧菜单对称排列。
+                let left = scene.screen_view().left;
+                let center = if let Some(y) = scene.touch_pvp_toolbar_y {
+                    [left + 132 + i * 46, y]
+                } else {
+                    [left + 266 + i * 39, 35]
+                };
+                scene.touch_emblem(assets, name, center, emblem)?
             } else {
                 scene.add_control(
                     Control::new(
@@ -413,6 +415,11 @@ impl CNRDBaseInterface {
         if self.sp_bright { 72 } else { 25 }
     }
 
+    /// 触屏决斗已由参战席位显示角色状态。房间目录、等待室及普通副本仍使用个人面板。
+    fn show_personal_status(scene: &Scene) -> bool {
+        !scene.touch_controls || scene.touch_pvp_bottom == 0
+    }
+
     /// A54076..A5412C 每 200 毫秒切换一次数字组，结束后回到普通帧。切换本身不重建整张图。
     pub(crate) fn update_sp(&mut self, now: u64, scene: Option<&mut Scene>) -> Result<()> {
         let Some(start) = self.sp_flash_start else {
@@ -425,6 +432,7 @@ impl CNRDBaseInterface {
         let bright = elapsed < 1000 && (elapsed / 200).is_multiple_of(2);
         if std::mem::replace(&mut self.sp_bright, bright) != bright
             && let Some(scene) = scene
+            && Self::show_personal_status(scene)
         {
             let id = scene.find("hud:sp")?;
             if let Parameters::NumberSet(numbers) = &mut scene.specs[id.index()] {
@@ -476,10 +484,13 @@ impl CNRDBaseInterface {
         configure_skills: bool,
     ) -> Result<()> {
         let touch = scene.touch_controls;
+        let personal = Self::show_personal_status(scene);
         let view = scene.screen_view();
         let left = view.left;
         let background = if touch {
-            scene.touch_panel(assets, "hud:status-panel", [left + 44, 13, 193, 61])?;
+            if personal {
+                scene.touch_panel(assets, "hud:status-panel", [left + 44, 13, 193, 61])?;
+            }
             let rect = if configure_skills && self.extended_skill_slots {
                 [ITEM_STRIP[0], 370, ITEM_STRIP[2], 91]
             } else {
@@ -573,7 +584,8 @@ impl CNRDBaseInterface {
                 text,
             )?;
         }
-        if let Some(fatigue) = &data.fatigue
+        if personal
+            && let Some(fatigue) = &data.fatigue
             && fatigue.maximum > 0
         {
             // A47E3C、A489A0：普通帧与低疲劳帧共用 81 像素，剩余 15 点也用低值帧。
@@ -626,11 +638,12 @@ impl CNRDBaseInterface {
                 )?,
             )?;
         }
-        if let Some(sp) = data
-            .skill_info
-            .as_ref()
-            .map(|info| info.sp)
-            .or_else(|| data.progress.as_ref().map(|progress| progress.skill_points))
+        if personal
+            && let Some(sp) = data
+                .skill_info
+                .as_ref()
+                .map(|info| info.sp)
+                .or_else(|| data.progress.as_ref().map(|progress| progress.skill_points))
         {
             // A4C129、A5420B 在 x=588 起的 30 像素内居中，Base.img 两套数字共用同一余额。
             if touch {
@@ -676,7 +689,7 @@ impl CNRDBaseInterface {
             )?;
         }
         // A5517C..A552FA 先检查 HP、MP，公共提示逆序命中，故两个球最后登记。
-        if let Some(status) = status {
+        if personal && let Some(status) = status {
             if touch {
                 self.touch_gauges(scene, assets, font, status)?;
             } else {
@@ -728,6 +741,10 @@ impl CNRDBaseInterface {
         }
         if !touch || !configure_skills {
             scene.item_route(background, 0, None, assets.equipped_catalog()?);
+        }
+        // 等级按钮和数字属于左上面板；不建立按钮就不会在原位置留下透明的切换热区。
+        if !personal {
+            return Ok(());
         }
         // A4C7DE..A4C82B 建立 7×11 按钮，A42450 依模式重设普通、悬停和按下帧。
         let first = if self.duel_level { 33 } else { 30 };
@@ -841,7 +858,7 @@ mod tests {
         let mut assets = Assets::open(&root)?;
         assets.mount("game-ui-resources.json")?;
         let mut font = Font::new(assets.font()?)?;
-        let mut canvas = crate::canvas::Canvas::new(640, 480)?;
+        let mut canvas = crate::canvas::Canvas::mobile()?;
         let mut hud = CNRDBaseInterface::default();
         let mut scene = None;
         let mut last_poison = false;

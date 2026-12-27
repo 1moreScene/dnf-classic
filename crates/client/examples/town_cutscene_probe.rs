@@ -21,7 +21,7 @@ fn main() -> Result<()> {
     for name in ["town", "town-object", "town-area"] {
         assets.mount(&format!("{name}-resources.json"))?;
     }
-    let mut canvas = Canvas::new(640, 480)?;
+    let mut canvas = Canvas::desktop()?;
     let mut font = Font::new(assets.font()?)?;
     let mut entries = Vec::new();
     for number in numbered_paths(&assets.pvf.read("town/town.lst")?)?.into_keys() {

@@ -59,10 +59,15 @@ impl Rain {
         Ok(())
     }
     /// 6490E0、649420 在三角数表中取首个不小于随机值的半径，Y 轴使用 102A120 的 29%。
-    fn offset(&self, mut random: impl FnMut() -> u32) -> [i32; 2] {
+    fn offset(&self, random: impl FnMut() -> u32) -> [i32; 2] {
+        Self::area_offset(self.radius,random)
+    }
+
+    /// 6490E0 同时供墓碑和 693D18 的电圈闪光使用，两个随机数依次决定半径和角度。
+    pub(super) fn area_offset(radius:i32,mut random: impl FnMut() -> u32) -> [i32; 2] {
         let sum = |i: i32| i * (i + 1) / 2;
-        let v = (random() % (sum(self.radius) + 1) as u32) as i32;
-        let (mut l, mut h) = (0, self.radius);
+        let v = (random() % (sum(radius) + 1) as u32) as i32;
+        let (mut l, mut h) = (0, radius);
         while l < h {
             let mid = (l + h) / 2;
             if sum(mid) < v {

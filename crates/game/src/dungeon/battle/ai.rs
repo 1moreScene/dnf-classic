@@ -106,7 +106,7 @@ impl Monster {
     /// 501ED0 还检查 +25FC 的近端距离。7AB290 独立读取脚本视野和后方开关。
     pub(super) fn sees(&self, target: [i32; 3]) -> bool {
         let Some(action) = &self.data.action else {
-            let Some(sight) = self.sight.filter(|&v| v != 0) else {
+            let Some(sight) = self.current_sight().filter(|&v| v != 0) else {
                 return true;
             };
             // 501F90 的直接成功分支，保持距离超过视野时同样允许选中。
@@ -169,8 +169,9 @@ impl Monster {
 
     /// 50E5BF…50E685 的计时器供事件、周期思考共用。
     fn refresh_cooltimes(&mut self, now: i32) {
+        let reduction=self.summoner_cooldown(now);
         for (timer, skill) in self.attack_timers.iter_mut().zip(&self.data.skills) {
-            timer.ready(skill.cooltime, now);
+            timer.ready(super::summoner_support::cooltime(skill.cooltime,reduction), now);
         }
         for i in 0..self.data.skills.len() {
             if let Some(enabled)=self.knight_attack_enabled(self.data.skills[i].index,now){

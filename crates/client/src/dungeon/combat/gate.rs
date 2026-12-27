@@ -290,7 +290,7 @@ mod tests {
                 .scene_with_objects(&mut assets, &[], |_, _, _| Ok(()))?;
             combat.draw_gate_direction(&mut scene, &mut assets, 1, [100, 130], now - 1)?;
             combat.draw_gate_countdown(&mut scene, &mut assets, now)?;
-            let mut canvas = Canvas::new(640, 480)?;
+            let mut canvas = Canvas::mobile()?;
             scene.render(&mut assets, &mut font, &mut canvas)?;
             for (name, frame, pos, w, h) in [
                 ("gate-countdown", digit, [285, 220], 66, 62),
@@ -302,11 +302,11 @@ mod tests {
                     matches!(&scene.specs[id.index()], Parameters::Image(img) if img.sprite.frame == frame)
                 );
                 scene.set_visible(id, false)?;
-                let mut without = Canvas::new(640, 480)?;
+                let mut without = Canvas::mobile()?;
                 scene.render(&mut assets, &mut font, &mut without)?;
                 let [x, y] = pos.map(|v| v as usize);
                 assert!((y..y + h).any(|row| {
-                    let a = row * 640 + x;
+                    let a = row * canvas.width + x + canvas.ime_origin_x() as usize;
                     canvas.pixels[a..a + w] != without.pixels[a..a + w]
                 }));
                 scene.set_visible(id, true)?;

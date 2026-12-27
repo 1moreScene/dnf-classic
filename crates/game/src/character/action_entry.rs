@@ -72,6 +72,9 @@ pub struct CommonActionState {
     /// 原 +1F0C/+1F10，伤害引起的重力调整累计值。
     pub gravity_damage_tracking: bool,
     pub gravity_damage_total: i32,
+    /// 90cn 站立保护是按房间模式开启的扩展，不属于 60 版动作字段或报文。
+    #[cfg_attr(feature = "probe", serde(skip))]
+    pub(super) standing_protection: Option<super::damage::StandingProtection>,
     /// 原 +1F19/+1F1A/+1F1C/+1F20，首次进入恢复阶段后独立累计受伤量。
     pub damage_state_tracking: bool,
     pub damage_state_marked: bool,
@@ -597,6 +600,10 @@ impl CommonActionState {
             environment.restart_body_motion()?;
         }
         self.state = request.state;
+        // 硬直到期只在 05h 真正提交时断连，同帧尚可被新命中覆盖的起身请求不能提前清空。
+        if self.state != CharacterState::Knockback {
+            self.clear_standing_protection();
+        }
         for slot in 0..23 {
             environment.state_entered(slot, request.state, self);
         }

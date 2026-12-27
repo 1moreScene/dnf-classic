@@ -133,9 +133,8 @@ impl Monster {
             } else {
                 slot
             };
-            let delta = slot
-                .level
-                .saturating_sub(i32::from(target_level));
+            // 523F70..523F9C 与 52447F 使用同一模式分派。召唤怪物与施加者等级可能不同。
+            let delta = r.resources.statuses.level_delta(slot.level, source, target_level);
             let chance = kind.probability_for(
                 table,
                 slot.probability,
@@ -313,10 +312,27 @@ impl Battle {
         &mut self,
         pvf: &Archive,
         player: &mut PlayerCharacter,
-        mut p: StatusObjectPacket,
+        p: StatusObjectPacket,
         received: Option<HitPacket>,
         viewer: Option<&PlayerCharacter>,
     ) -> Result<Option<(StatusObjectPacket, HitPacket)>> {
+        self.immediate_parameters(pvf,player,p,received,viewer,None)
+    }
+
+    /// 5D9BDB 由受体席取号和确定闪避，攻击资料仍来自 +38 的法师。尾部按本次 48011 解析。
+    pub fn immediate_mark(&mut self,pvf:&Archive,player:&mut PlayerCharacter,
+        mark:&crate::jobs::mage::MarkContact,received:Option<HitPacket>,viewer:Option<&PlayerCharacter>)->Result<Option<HitPacket>>{
+        let packet=mark.status();
+        if player.runtime.network_identity!=packet.owner || received.as_ref().is_some_and(|p|!mark.matches(p)){
+            return Ok(None);
+        }
+        Ok(self.immediate_parameters(pvf,player,packet,received,viewer,Some(mark))?.map(|(_,p)|p))
+    }
+
+    /// 统一读取原始攻击表、绑定创建者和受体，创建者已分配身份时保留其席位域。
+    fn immediate_parameters(&mut self,pvf:&Archive,player:&mut PlayerCharacter,mut p:StatusObjectPacket,
+        received:Option<HitPacket>,viewer:Option<&PlayerCharacter>,mark:Option<&crate::jobs::mage::MarkContact>)
+        ->Result<Option<(StatusObjectPacket,HitPacket)>>{
         // 6BE8A9 → 4AA6D0。异常由目标控制端发送，归属仍沿创建者查询，不能取发送席。
         let local = viewer.unwrap_or(player);
         let now = local.runtime.resources.now_ms;
@@ -353,7 +369,8 @@ impl Battle {
         }
         let mut attack = self.immediate_attacks[&p.index].clone();
         StatusAttack::configure_attack(&p, &mut attack);
-        if received.is_none() {
+        if let Some(mark)=mark {mark.configure(&mut attack);}
+        if received.is_none() && mark.is_none() {
             let seat = self
                 .roster
                 .members
@@ -419,7 +436,11 @@ impl Battle {
             &mut self.effects,
         )?;
         if accepted && let Some(scoring) = scoring {
+            let start=self.score.pending.len();
             self.score.attack(self.roster.local, now, scoring, packet.stuck);
+            if player.mage_chasers_enabled(){
+                player.chaser_score(self.score.combo_counts()[0],&self.score.pending[start..])?;
+            }
         }
         Ok(accepted.then_some((p, packet)))
     }

@@ -80,6 +80,7 @@ impl CharacterRuntime {
 }
 
 pub struct CharacterRuntime {
+    pub(super) target_cursor: super::target_cursor::TargetCursor,
     defense_events: crate::object_events::TimedEvents<DefenseEvent>,
     pub common_skills: crate::jobs::common::CommonSkills,
     /// 43FB80 写入本机分级。接收端按本机环境选资源，不从来源角色的网络数据读取。
@@ -217,6 +218,9 @@ impl CharacterRuntime {
             if update.damage != 0 {
                 self.request_hp(self.hp.value.saturating_sub(update.damage), false)?;
             }
+        }
+        if !self.attributes.elemental_weak.is_empty() {
+            self.appendages.elemental_weak.project(&mut self.attributes.elemental_weak);
         }
         Ok(update.spread)
     }
@@ -383,6 +387,7 @@ impl CharacterRuntime {
         self.resources.class_hit_scale=1.;
         self.resources.motions.temporary_equipment.clear();
         self.resources.enchantments.clear();
+        self.resources.status_enchantment = None;
         self.resources.weapon_colors.clear();
         Ok(())
     }
@@ -402,6 +407,7 @@ impl CharacterRuntime {
 
     /// 角色仍存活时不重置武器附魔、技能和附加属性的期限。
     pub fn leave_room_objects(&mut self, now: i32) -> Result<()> {
+        self.drop_target_cursor();
         if self.resources.attributes.gravity.map_adjustment.is_some() {
             self.set_map_gravity(0)?;
         }
@@ -412,6 +418,7 @@ impl CharacterRuntime {
             self.resources.stop_sound_group(0);
         }
         self.appendages.change_room(now);
+        self.attributes.elemental_weak.clear();
         self.kalla_contacts.clear();
         self.common_skills.delayed_hits=Default::default();
         self.common_skills.preparing_item=None;
@@ -469,6 +476,7 @@ impl CharacterRuntime {
             damage_box_enabled: true,
             appendages: Default::default(),
             common_skills: Default::default(),
+            target_cursor: Default::default(),
             age_type: Default::default(),
             kalla_contacts: Vec::new(),
             skill_effects: Default::default(),
@@ -517,6 +525,7 @@ impl CharacterRuntime {
                 gravity_mode: GravityMode::Explicit,
                 gravity_damage_tracking: false,
                 gravity_damage_total: 0,
+                standing_protection: None,
                 damage_state_tracking: false,
                 damage_state_marked: false,
                 down_damage_total: 0,
@@ -599,6 +608,9 @@ impl CharacterRuntime {
     }
     /// 4C3FAA 的装备通知和 4EF6E2 的决斗场死亡判定共用本机请求、0C 和伤害同步的实际赋值。
     fn after_hp_assignment(&mut self, before: i32) {
+        if self.hp.dead {
+            self.action.clear_standing_protection();
+        }
         if self.hp.pvp_decrease.is_some() && before > 0 && self.hp.value == 0 {
             // 43E430 的 +1F0 与职业的身高字段不同，起跳的 Z 已由 +A0 计入。
             let [x, y, z] = self.position();
@@ -613,6 +625,19 @@ impl CharacterRuntime {
         let identity = self
             .network_identity
             .context("HP request actor is not registered in scene")?;
+        // 755FF0 在 HP 请求进入死亡和过量伤害检查之前改写下降值，治疗仍交给本人。
+        let value = if self.controlling && !self.hp.dead && value < self.hp.value
+            && let Some(pool) = &mut self.common_skills.substitute_hp
+        {
+            *pool = pool.saturating_sub(self.hp.value.saturating_sub(value)).max(0);
+            self.hp.value
+        } else {
+            value
+        };
+        let value = if self.controlling && !self.hp.dead
+            && let Some(delay) = &mut self.common_skills.deferred_death {
+            delay.intercept(value)
+        } else { value };
         let elapsed_ms = self.elapsed_ms();
         let mut environment = super::hp::CharacterHpRequestEnvironment {
             base: super::hp::CharacterHpEnvironment {
@@ -663,14 +688,15 @@ impl CharacterRuntime {
         // 原 4C8EB0 的四种速度来源消费最终 getter；原始属性及面板倍率仍保留未钳制值。
         attributes.movement_speed = self.attributes.action_speed("[move speed]")?;
         attributes.attack_speed = self.attributes.action_speed("[attack speed]")?;
-        // 原 4BCFA0 在无装备上下文回到同一个攻击速度 getter。
-        attributes.jump_attack_speed = self.attributes.action_speed("[attack speed]")?;
+        // 4C8EEA 的来源三还用于背摔等职业动作，区别于来源二的完整攻速。
+        attributes.jump_attack_speed = self.attributes.attack_speed_without_weapon()?;
         attributes.cast_speed = self.attributes.action_speed("[cast speed]")?;
         Ok(())
     }
     /// 应用同一属性所有者的求值结果；重算只钳制 HP，不自动治疗或清除死亡标记。
     pub fn refresh_base_attributes(&mut self) -> Result<()> {
         self.attributes.element_tolerances=self.appendages.element_tolerances().cloned().collect();
+        self.appendages.elemental_weak.project(&mut self.attributes.elemental_weak);
         self.attributes.status_modifiers =
             self.resources.statuses.modifiers(self.queue.object_flags);
         let value = |tag| self.attributes.integer(tag);
@@ -715,15 +741,20 @@ impl CharacterRuntime {
     }
     /// 4F8320 只求可达位置。状态通知提交前保留原坐标，创建起点物件后再写入结果。
     pub(crate) fn reachable_horizontal(&self,target:i32,map:Option<&CNRDMap>,objects:&[PassiveObjectCollision])->i32{
+        self.reachable_axis(0,target,map,objects)
+    }
+    /// 6E4808、6E484B 共用 4F8320。先把横向结果写回，再从更新后的占地检查纵深。
+    pub(crate) fn reachable_axis(&self,axis:usize,target:i32,map:Option<&CNRDMap>,objects:&[PassiveObjectCollision])->i32{
+        let Some(map)=map else{return target};
         let mut foot=self.collision_footprint();
-        let mut x=foot.position[0];
-        let step=target.cmp(&x) as i32;
-        while x!=target {
-            foot.position[0]=x+step;
-            if map.is_some_and(|m|!m.can_place_character(&foot,self.floating_height,objects)){break;}
-            x+=step;
+        let mut coordinate=foot.position[axis];
+        let step=target.cmp(&coordinate) as i32;
+        while coordinate!=target {
+            foot.position[axis]=coordinate+step;
+            if !map.can_place_character(&foot,self.floating_height,objects){break;}
+            coordinate+=step;
         }
-        x
+        coordinate
     }
     /// AEC3E1 先校验目标占地及高度，失败时以三像素间隔搜索半径二百的可通行位置。
     pub fn teleport(&mut self, map: &CNRDMap, [x, y, z]: [i32; 3]) -> bool {
@@ -986,6 +1017,10 @@ impl CharacterRuntime {
         );
         self.resources.now_ms = now_ms;
         self.resources.advance_enchantments(now_ms);
+        // 角色和 APC 也能在没有地图牵引更新的帧中收到 13h，按受体时间独立解除 39h。
+        if !self.appendages.elemental_weak.is_empty() && self.appendages.elemental_weak.expire(now_ms) {
+            self.appendages.elemental_weak.project(&mut self.attributes.elemental_weak);
+        }
         self.resources.statuses.mode = mp_environment.modifier.mode;
         self.advance_hit_damage(mp, mp_environment)?;
         self.update_active_statuses()?;
@@ -1037,6 +1072,7 @@ impl CharacterRuntime {
         held: &BTreeSet<i32>,
         combo_accept_frame: Option<i32>,
         job_handles_jump_end: bool,
+        stick_dash_attack_requires_horizontal: bool,
     ) -> Result<CommonActionControl> {
         let now_ms = self.resources.now_ms;
         self.checker.update(now_ms, held)?;
@@ -1059,6 +1095,8 @@ impl CharacterRuntime {
             &mut self.physics,
             &mut self.resources,
         )?;
+        // 松开摇杆当帧仍可能处于奔跑，停跑请求的优先级低于同帧攻击。
+        let using_stick = self.stick.is_some() || self.stick_applied;
         self.apply_stick_velocity()?;
         let stick = self.movement_stick();
         if self.action.state == CharacterState::Standing
@@ -1143,7 +1181,10 @@ impl CharacterRuntime {
                 false,
             ];
         }
-        control.process_commands(commands, &mut self.queue);
+        let allow_dash_attack = !stick_dash_attack_requires_horizontal
+            || !using_stick
+            || stick.is_some_and(|s| s.running && !s.in_vertical_sector());
+        control.process_commands_with_dash_attack(commands, &mut self.queue, allow_dash_attack);
         self.attack_buffer = control.attack_buffer;
         Ok(control)
     }

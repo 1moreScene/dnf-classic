@@ -111,7 +111,10 @@ impl CharacterRuntime {
     ) -> Option<CollisionBox> {
         let hits = &self.common_skills.delayed_hits;
         (self.controlling && hits.striking && hits.targets.contains_key(&id))
-            .then(|| CollisionBox::from_bounds([p[0], p[1], p[2] + height / 2, 0, 0, 0]))
+            .then(|| {
+                let (x,z)=hits.direct_offset.map_or((p[0],p[2]+height/2),|[dx,dz]|(p[0]+dx,self.position()[2]+dz));
+                CollisionBox::from_bounds([x,p[1],z,0,0,0])
+            })
     }
 }
 

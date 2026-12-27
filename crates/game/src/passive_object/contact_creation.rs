@@ -9,7 +9,139 @@ pub(super) struct ContactChild {
     packet: StationaryObjectPacket<4>,
 }
 
+/// 角色主体的 +268 创建，没有附加字节，另保存命中时的排除表。13h 与 15h 之间允许角色换状态。
+pub(super) struct BodyChild {
+    controller: u16,
+    definition: Arc<ObjectDefinition>,
+    packet: StationaryObjectPacket<0>,
+    excluded: Arc<[Identity]>,
+}
+
+/// 13h 回调到 15h 绑定前的同一次创建。相同坐标、参数的不同次施放不能互改名单。
+pub(crate) enum BodyContact {
+    Local(u32),
+    Pending(Arc<[Identity]>),
+}
+
 impl ObjectWorld {
+    /// 6E0675 → 4A8E70。只有同席创建能立即分配编号，异席共用 51E7F0 受击者的分配器。
+    pub(crate) fn body_contact_creation(
+        &mut self,
+        definition: Arc<ObjectDefinition>,
+        packet: StationaryObjectPacket<0>,
+        excluded: &[Identity],
+        controller: Option<u16>,
+        local: bool,
+        now: i32,
+    ) -> Result<Option<BodyContact>> {
+        if !self.permits_creation(packet.owner.map(Key::Character), definition.index) {
+            return Ok(None);
+        }
+        let child = BodyChild {
+            controller: controller.unwrap_or_default(),
+            definition,
+            packet,
+            excluded: excluded.into(),
+        };
+        if local && !self.remote {
+            let id = self.install_body_contact(&child, now, false)?;
+            return Ok(Some(BodyContact::Local(id)));
+        }
+        if controller.is_some() {
+            let registration = BodyContact::Pending(child.excluded.clone());
+            self.body_children.push(child);
+            return Ok(Some(registration));
+        }
+        Ok(None)
+    }
+
+    /// 6E0813 在请求创建后继续登记。异席只更新尚未出队的同一份名单，同席只补本批次未发布的实例。
+    pub(crate) fn extend_body_contact(
+        &mut self,
+        registration: &mut BodyContact,
+        targets: &[Identity],
+    ) {
+        match registration {
+            BodyContact::Local(id) => {
+                if let Some(o) = self
+                    .instances
+                    .iter_mut()
+                    .find(|o| o.id == *id && !o.dead && o.peer_id.is_none())
+                {
+                    o.exclude_targets(targets);
+                }
+            }
+            BodyContact::Pending(snapshot) => {
+                if let Some(child) = self
+                    .body_children
+                    .iter_mut()
+                    .find(|c| Arc::ptr_eq(&c.excluded, snapshot))
+                {
+                    child.excluded = targets.into();
+                    *snapshot = child.excluded.clone();
+                }
+            }
+        }
+    }
+
+    /// 64DDF0、64DEE0 在对象首次参与碰撞之前复制创建参数和直击名单。
+    fn install_body_contact(&mut self, child: &BodyChild, now: i32, bound: bool) -> Result<u32> {
+        let p = &child.packet;
+        let id = self.stationary_with_binding(
+            ObjectSpawn {
+                definition: child.definition.clone(),
+                level: p.parameter,
+                master: p.owner.map(Key::Character),
+            },
+            p.position.map(i32::from),
+            p.direction.initial_right(),
+            now,
+            bound.then_some((p.identity[0], Some(p.identity[1]))),
+        )?;
+        let o = self
+            .instances
+            .iter_mut()
+            .find(|o| o.id == id)
+            .context("missing contact object")?;
+        o.exclude_targets(&child.excluded);
+        if !bound && p.owner.is_some() {
+            o.stationary_creation = Some(Box::new(StationaryCreation::Additional(
+                p.clone(),
+                Vec::new(),
+            )));
+        }
+        Ok(id)
+    }
+
+    /// 944CEE 只消费已登记的第一击，核对 13h 当时的控制者及 15h 的全部创建字段。
+    pub fn receive_body_contact(
+        &mut self,
+        sender: u16,
+        p: &StationaryObjectPacket<0>,
+        now: i32,
+    ) -> Result<bool> {
+        if p.identity[1] == u16::MAX
+            || p.owner == Some(p.identity)
+            || p.owner != self.owner
+            || self.instances.iter().any(|o| o.peer_id == Some(p.identity))
+        {
+            return Ok(false);
+        }
+        let Some(i) = self.body_children.iter().position(|c| {
+            c.controller == sender
+                && c.packet
+                    == StationaryObjectPacket {
+                        identity: [u16::MAX, 0],
+                        ..p.clone()
+                    }
+        }) else {
+            return Ok(false);
+        };
+        let mut child = self.body_children.remove(i);
+        child.packet.identity = p.identity;
+        self.install_body_contact(&child, now, true)?;
+        Ok(true)
+    }
     /// 角色目标在 13h 确认后登记实际交集，允许贯穿检查刚刚将父弹标记为死亡。
     pub fn mage_projectile_contact(
         &mut self,
@@ -193,6 +325,16 @@ impl ObjectWorld {
         out: &mut Vec<PeerMessage>,
     ) -> Result<()> {
         while let Some(i) = self
+            .body_children
+            .iter()
+            .position(|c| c.controller == actor)
+        {
+            let mut child = self.body_children.remove(i);
+            child.packet.identity = [network, allocator.allocate_id()?];
+            self.install_body_contact(&child, now, true)?;
+            out.push(child.packet.message());
+        }
+        while let Some(i) = self
             .contact_children
             .iter()
             .position(|c| c.controller == actor)
@@ -236,6 +378,28 @@ impl ObjectWorld {
 }
 
 impl PassiveObject {
+    /// 4FA528、4FA54C 创建端只决定控制权，4AA360 的直接来源仍保留原角色。
+    pub(crate) fn bind_separate_controller(&mut self, local: bool) {
+        self.separate_control = Some(local);
+        self.remote = !local;
+    }
+
+    /// 9459A1 跨席注销只查经过 15 创建验证、当前由远端控制的对象。
+    pub fn created_by_peer_for(&self, owner: Identity) -> bool {
+        self.separate_control == Some(false) && self.master == Some(Key::Character(owner))
+    }
+    /// 普通角色归属的受击物件沿用场景所有者的控制席，地图对象没有角色席。
+    pub(crate) fn body_controller(&self) -> Option<u16> {
+        self.owner.filter(|id| id[0] == 0x111).map(|id| id[1])
+    }
+
+    /// 736B01、69B030 的创建请求都由受击席分配身份，归属仍是原攻击者。
+    pub fn created_on_target_of(&self, owner: [u16; 2]) -> bool {
+        self.is_contact_explosion_of(owner)
+            || self.separate_control.is_some() && self.master == Some(Key::Character(owner))
+            || matches!(self.definition.index, 23029 | 21009)
+                && self.master == Some(Key::Character(owner))
+    }
     /// 受击席分配的爆炸仍由原攻击者结算，必须核对实例的直接创建者。
     pub fn is_contact_explosion_of(&self, owner: [u16; 2]) -> bool {
         self.definition.index == 23016 && self.master == Some(Key::Character(owner))

@@ -107,7 +107,7 @@ pub(super) struct Reaction {
     pub(super) arguments: Vec<i32>,
     pub(super) axes: Option<[MotionAxis; 3]>,
     pub(super) phase: DamagePhase,
-    bounced: bool,
+
     started: i32,
     paused_until: Option<i32>,
 }
@@ -122,7 +122,7 @@ impl Reaction {
             arguments: Vec::new(),
             axes: None,
             phase: DamagePhase::Impact,
-            bounced: false,
+
             started: 0,
             paused_until: None,
         }
@@ -165,9 +165,7 @@ impl Monster {
 
     /// 77D4A0 只接受弹起后落地且处于首段的受击对象。
     pub(super) fn landed_after_bounce(&self) -> bool {
-        self.state == State::Damage && self.reaction.bounced
-            && self.reaction.phase == DamagePhase::Impact
-            && !matches!(self.reaction.runtime.kind, 2 | 3)
+        self.state == State::Damage && self.reaction.runtime.landed_after_bounce(self.reaction.phase)
     }
     /// 46E6A6..46E882 读取目标自己的 ATK 和朝向，固定传第六项 1，走原状态 3 的控制与同步。
     pub fn equipment_knockback(
@@ -226,7 +224,7 @@ impl Monster {
             return Ok(());
         }
         let armor = self.other_armor() || self.script_protects(character);
-        let mut defense = self.monster_defense(attack, false);
+        let mut defense = self.monster_defense(attack, false).with_ice_wall(self.ice_wall,character);
         if self.tree.is_some() {self.tree_defense(attack,!character,&mut defense);}
         if defense.reaction_type(i16::from(armor), attack.ignore_super_armor) != 0 {
             if defense.kind == 1 {
@@ -343,7 +341,7 @@ impl Monster {
         if matches!(next,State::Knockback(_)) && let Some(fall)=self.toy_fall() {
             return self.enter_reaction(State::Damage,fall,now);
         }
-        if next == State::Damage {self.enter_body_fall(&args);}
+        if next == State::Damage {self.reaction.runtime.brawler.fall();self.enter_body_fall(&args);}
         // 每次受击从模板和仍有效的光环取硬直恢复，不能沿用上一次受击的值。
         self.reaction.runtime.recovery = self.equipment_value(34, self.data.reaction.recovery);
         let mut direction = match args.first() {
@@ -372,7 +370,7 @@ impl Monster {
                         && args[2] == i as i32,
                     "invalid monster knockback"
                 );
-                let motion = self.reaction.runtime.knockback(&args)?;
+                let motion = self.reaction.runtime.knockback(&args,self.reaction.runtime.recovery)?;
                 self.right = self.data.direction(direction == MovementDirection::Right);
                 (motion.speed, motion.acceleration)
             }
@@ -387,9 +385,7 @@ impl Monster {
                     self.data.weight,
                     BASE_GRAVITY + self.reaction.map_adjustment,
                 )?;
-                // 4CA73F 的 +1FE0 在弹起时设置，在连续落地分段间保留。
-                self.reaction.bounced = matches!(self.reaction.runtime.kind, 2 | 3)
-                    || (fall.landed && self.reaction.bounced);
+
                 self.reaction.phase = fall.phase;
                 direction = fall.direction;
                 if !fall.landed {

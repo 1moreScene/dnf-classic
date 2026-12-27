@@ -121,3 +121,51 @@ fn swipe_before_sample() -> Result<()> {
     }
     Ok(())
 }
+
+/// 逐毫秒检查普攻的确认边界。后跳许可改变时，已经捕获的下滑也不能变成普攻。
+#[test]
+fn attack_choice() -> Result<()> {
+    let a = Archive::open(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
+        &KeyMaterial::default(),
+    )?;
+    let mut p = PlayerCharacter::load_job(&a, 0, [0.; 3], 0, 0, 60, 0)?;
+    p.install_skills(&a, &[[169, 1]])?;
+    let mut pad = Pad::default();
+    pad.layout(Some(Layout::placed(Mode::Battle(0), &pad.geo)));
+    let skills = p.context_skills(true);
+    assert_eq!(skills.back_step, Some(169));
+    let [x, y, d] = pad.geo.circles[1];
+    let at = Some([x, y]);
+    let down = Some([x, y + d / 2]);
+    pad.context.sync(&p, skills, &pad.geo, [310, 260], 0);
+    assert!(pad.event(7, Started, at));
+    for now in 0..ring::HOLD_MS {
+        pad.context
+            .sync(&p, skills, &pad.geo, [310, 260], now as u64);
+        let input = pad.sample();
+        assert!(!input.buttons[0], "t={now}");
+        assert_eq!(input.context, (None, false));
+    }
+    let now = ring::HOLD_MS as u64;
+    pad.context.sync(&p, skills, &pad.geo, [310, 260], now);
+    assert!(pad.sample().buttons[0]);
+    for phase in [Moved, Ended] {
+        assert!(pad.event(7, phase, down));
+        let input = pad.sample();
+        assert_eq!(input.buttons[0], phase == Moved);
+        assert_eq!(input.context, (None, false));
+    }
+
+    // 落指后才失去后跳许可，吞掉这次下滑。下一次落指按普通攻击立即交付。
+    assert!(pad.event(8, Started, at));
+    pad.context
+        .sync(&p, Default::default(), &pad.geo, [310, 260], now);
+    assert!(pad.event(8, Ended, down));
+    let input = pad.sample();
+    assert!(!input.buttons[0]);
+    assert_eq!(input.context, (None, false));
+    assert!(pad.event(9, Started, at));
+    assert!(pad.sample().buttons[0]);
+    Ok(())
+}

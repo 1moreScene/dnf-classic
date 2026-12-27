@@ -356,7 +356,7 @@ impl TownScene {
             // 待机酒馆直接换图，绕过城镇装图入口。复用城镇投影，让地砖、角色和倒影共用同一相机。
             if super::mobile::active() {
                 world.enable_mobile_town(assets)?;
-                world.prepare_waiting_backdrop(assets)?;
+                world.prepare_trimmed_backdrop(assets)?;
             }
             self.world = world;
             if entering {
@@ -512,9 +512,9 @@ fn waiting_pub_projection() -> Result<()> {
     let span = world.tiles.len() as i32 * TILE_WIDTH;
     let last = span - VIEW_WIDTH;
     let mut reference = Vec::new();
-    for width in [VIEW_WIDTH, 854, mobile::WIDTH] {
+    for width in [844, 854, mobile::WIDTH] {
         mobile::configure(width as u32, mobile::HEIGHT as u32);
-        let visible = if width == VIEW_WIDTH { width } else { width - panel };
+        let visible = width - panel;
         for camera in [0, last / 2, last] {
             world.camera = [camera, 0];
             let left = (camera * (span - visible) + last / 2) / last;
@@ -529,13 +529,13 @@ fn waiting_pub_projection() -> Result<()> {
             for x in [0, canvas.width - 1] {
                 assert!(canvas.pixels.chunks_exact(canvas.width).any(|row| row[x] != canvas.pixels[x]));
             }
-            // 左尽头各层相机均为零，宽屏左侧原有的 640 列必须逐像素一致。
+            // 左尽头各层相机均为零，各档宽屏共同覆盖的列必须逐像素一致。
             if camera == 0 {
                 if reference.is_empty() {
                     reference = canvas.pixels.clone();
                 } else {
                     for (row, old) in canvas.pixels.chunks_exact(canvas.width)
-                        .zip(reference.chunks_exact(VIEW_WIDTH as usize))
+                        .zip(reference.chunks_exact(reference.len() / canvas.height))
                     {
                         assert_eq!(&row[..old.len()], old);
                     }

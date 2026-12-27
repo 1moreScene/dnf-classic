@@ -288,16 +288,16 @@ impl Drop for SharedLayer {
 /// 完整整数倍交给 Core Animation，其余视口必须按物理尺寸绘制并保留边界。
 #[test]
 fn metal_texture_extent() {
-    let canvas = super::Canvas::new(640, 480).unwrap();
-    for size in [[640, 480], [1280, 960], [1920, 1440]] {
-        assert_eq!(texture_size(&canvas, size), [640, 480]);
+    let canvas = super::Canvas::desktop().unwrap();
+    for size in [[854, 480], [1708, 960], [2562, 1440]] {
+        assert_eq!(texture_size(&canvas, size), [854, 480]);
     }
     for size in [
-        [800, 600],
-        [1280, 961],
+        [1280, 720],
+        [1708, 961],
         [2560, 1664],
         [1280, 480],
-        [320, 240],
+        [427, 240],
     ] {
         assert_eq!(texture_size(&canvas, size), size);
     }

@@ -56,7 +56,8 @@ impl ThrowItem{
         };
         let values:[i32;6]=fields.args("[int data]").iter().map(|v|v.parse()).collect::<Result<Vec<_>,_>>()?
             .try_into().map_err(|_|anyhow::anyhow!("invalid throw data"))?;
-        ensure!(values[0]>=0 && values[4]==0,"invalid throw object");
+        // 58B605 为一时改用施放速度，其他原表行均为零，仍取 +4C8(3)。
+        ensure!(values[0]>=0 && matches!(values[4], 0 | 1),"invalid throw object");
         let particle=fields.value("[string data]").to_ascii_lowercase().replace('\\',"/");
         Ok(Some(Box::new(Self{style,values,particle})))
     }

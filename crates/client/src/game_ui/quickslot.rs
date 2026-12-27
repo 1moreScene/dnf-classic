@@ -15,6 +15,13 @@ use dnf_protocol::skill::QUICK_SLOTS;
 use dnf_pvf::ui::parameters::SpriteRef;
 use serde::Serialize;
 
+#[cfg(test)]
+#[path = "battle_mage_slot_test.rs"]
+mod battle_mage_slot_test;
+#[cfg(test)]
+#[path = "battle_mage_teana_slot_test.rs"]
+mod battle_mage_teana_slot_test;
+
 const EXTENDED: &str = "interface/exskillquickslot.img";
 pub(super) const SIZE: i32 = 28;
 
@@ -23,6 +30,33 @@ pub(crate) struct SkillSlot {
     pub slot: u8,
     key: i32,
     icon: Option<SkillIcon>,
+}
+
+/// 72DEF0 在公共底栏之后画变身派生图标。两项由指令历史驱动，均没有快捷槽和鼠标命中。
+pub(crate) struct BellatrixCommands {
+    pub(crate) before: usize,
+    y: i32,
+    icons: Option<[[i32; 3]; 2]>,
+}
+
+impl BellatrixCommands {
+    /// 95490E 切换界面显示时，[108C6F0]+4 非零在 72DF2D 取 445，否则取 389。
+    pub(super) fn new(before: usize, hidden: bool) -> Self {
+        Self { before, y: if hidden { 445 } else { 389 }, icons: None }
+    }
+
+    /// 72DF32…72DFC2 画底板和两项独立冷却，复用 483A20 的高度截断与冷却结束帧。
+    pub(crate) fn draw(&self, assets: &mut Assets, canvas: &mut Canvas) -> Result<()> {
+        let Some(icons) = self.icons else { return Ok(()) };
+        canvas.sprite(&assets.sprite("character/mage/effect/bellatrix/ui.img", 0)?, 404, self.y);
+        for (i, [frame, duration, remaining]) in icons.into_iter().enumerate() {
+            let point = [412 + i as i32 * 31, self.y + 5];
+            let image = assets.sprite("character/mage/effect/skillicon.img", frame)?;
+            canvas.sprite(&image, point[0], point[1]);
+            draw_cool_time(assets, canvas, point, [duration, remaining])?;
+        }
+        Ok(())
+    }
 }
 
 #[derive(Serialize)]
@@ -39,6 +73,8 @@ pub(super) struct SkillIcon {
     normal: SpriteRef,
     disabled: Option<SpriteRef>,
     pub(super) command_blocked: bool,
+    #[serde(skip)]
+    function_seal: Option<bool>,
     duration_ms: i32,
     remaining_ms: i32,
 }
@@ -58,6 +94,10 @@ impl SkillIcon {
         )?;
         if self.command_blocked {
             canvas.sprite(&assets.sprite("interface/base.img", 0x9c)?, x, y);
+        }
+        // 560FE4、561D49 仅允许封印的技能叠画原有两帧，开启和封印顺序为 0、1。
+        if let Some(sealed) = self.function_seal {
+            canvas.sprite(&assets.sprite("interface/passive_sealing.img", i32::from(sealed))?, x, y);
         }
         draw_cool_time(
             assets,
@@ -150,7 +190,7 @@ impl Scene {
     pub(crate) fn apply_command_mode(&mut self, index: usize, blocked: bool) {
         if let Some(s) = self.skill_slots.get(&index)
             && let Some(icon) = &s.icon
-            && icon.command_blocked != blocked
+            && icon.function_seal.unwrap_or(icon.command_blocked) != blocked
         {
             self.emit(
                 index,
@@ -189,7 +229,7 @@ impl Scene {
         Ok(())
     }
 
-    /// 封印只影响技能指令。配置写入由有账号的会话处理。
+    /// 指令和被动功能分别检验封印资格，配置写入由有账号的会话处理。
     pub(crate) fn toggle_skill_command(
         &mut self,
         player: &mut PlayerCharacter,
@@ -269,6 +309,9 @@ impl Scene {
         }
         let runtime = &player.runtime;
         self.items.bind_actor(runtime);
+        if let Some(c) = &mut self.bellatrix_commands {
+            c.icons = player.bellatrix_commands();
+        }
         for slot in self.skill_slots.values_mut() {
             let Some(id) = runtime
                 .skill_input
@@ -304,6 +347,7 @@ impl Scene {
                 normal: sprite(normal),
                 disabled: insufficient.then(|| sprite(disabled)),
                 command_blocked: skill.command_blocked,
+                function_seal: (skill.data.seal_enable == Some(true)).then_some(skill.sealed),
                 duration_ms: skill.cool_time_duration_ms,
                 remaining_ms: skill.remaining_cool_time(runtime.resources.now_ms),
             });

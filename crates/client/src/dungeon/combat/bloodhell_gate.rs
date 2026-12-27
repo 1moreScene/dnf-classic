@@ -266,8 +266,8 @@ fn compare_fumes(
     d: &mut DungeonScene,
     pair: bool,
 ) -> Result<()> {
-    let mut cached = Canvas::new(640, 480)?;
-    let mut direct = Canvas::new(640, 480)?;
+    let mut cached = Canvas::mobile()?;
+    let mut direct = Canvas::mobile()?;
     let mut peak = 0;
     for now in (0..=3700).step_by(if pair { 1 } else { 10 }) {
         d.world
@@ -316,18 +316,12 @@ fn compare_fumes(
         } else {
             [215, 110, 120, 310]
         };
-        for clip in [None, Some(crop)] {
-            cached.begin_frame();
-            cached.clip(clip);
-            direct.clip(clip);
-            batched.render_frame(assets, font, &mut cached)?;
-            cached.finish_frame();
-            individual.render_frame(assets, font, &mut direct)?;
-            assert!(
-                cached.pixels == direct.pixels,
-                "pair={pair} t={now} clip={clip:?}"
-            );
-        }
+        cached.begin_frame();
+        batched.render_frame(assets, font, &mut cached)?;
+        cached.finish_frame();
+        individual.render_frame(assets, font, &mut direct)?;
+        assert!(cached.pixels == direct.pixels, "pair={pair} t={now}");
+        crate::dungeon::wide_effects_test::check_region(&mut batched, assets, font, &direct, crop)?;
     }
     assert!(peak > 0);
     if pair {
@@ -360,7 +354,7 @@ fn bloodhell_profile() -> Result<()> {
     }
     let mut ui = GameUi::default();
     let mut view = d.scene(&mut assets, &mut font, &a)?;
-    let mut canvas = Canvas::new(640, 480)?;
+    let mut canvas = Canvas::mobile()?;
     let mut samples = Vec::new();
     let mut hashes = Vec::new();
     let mut counts = Vec::new();

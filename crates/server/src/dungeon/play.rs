@@ -7,6 +7,7 @@ use dnf_protocol::{Reader, dungeon::*};
 use std::{collections::BTreeMap, time::Instant};
 
 mod discard;
+mod fighter_brawler;
 mod hell;
 pub(super) mod event_monsters;
 pub(super) mod room_random;
@@ -68,6 +69,8 @@ pub(crate) struct Combat {
     dead: std::collections::BTreeSet<u16>,
     /// 每次挑战按使用者独立保存。换房、换格或其他成员使用同组道具不重置。
     recovery: BTreeMap<u16, (Instant, dnf_game::character::item_cool_time::StackableCoolTimes)>,
+    /// 4EF0DC 的角色技能报告只用于校验 6E2E2F 的同物品第二次使用。
+    double_throw: BTreeMap<u16, fighter_brawler::DoubleThrow>,
     /// 进入当前房间时的角色身份。最后一击和角色离线可能由不同连接交错抵达。
     pub(crate) room_members: Option<[Option<u16>; 4]>,
     cards: BTreeMap<u16, super::rewards::ClearCards>,
@@ -779,10 +782,13 @@ impl Session {
         {
             return Ok(denied);
         }
+        let accepted_at = Instant::now();
+        let repeat = combat.double_throw.get(&actor)
+            .is_some_and(|cast| cast.permits(stk.projectile.as_deref(), accepted_at));
         let (origin, times) = combat.recovery.entry(actor)
-            .or_insert_with(|| (Instant::now(), Default::default()));
-        let now = origin.elapsed().as_millis() as i32;
-        if times.cooling(id, stk.cool_time, now) {
+            .or_insert_with(|| (accepted_at, Default::default()));
+        let now = accepted_at.duration_since(*origin).as_millis() as i32;
+        if !times.accepts_use(id, stk.cool_time, now, repeat) {
             return Ok(denied);
         }
         let Some(costs) = dnf_game::inventory::use_costs(&data.inventory, req.slot, stk) else {return Ok(denied)};
@@ -823,7 +829,7 @@ impl Session {
         }
         tx.commit()?;
         data.inventory = inventory;
-        times.start(id, stk.cool_time, now, true, false);
+        times.confirm_use(id, stk.cool_time, now, repeat);
         if let Some(summon) = stk.consumable.as_ref().and_then(|v|v.summon).filter(|v|v.apc) {
             combat.item_apcs.entry(actor).or_default().push(summon);
         }
@@ -1236,6 +1242,9 @@ impl Session {
                 reader.take(4)?;
                 reader.padding()?;
                 if state.clear.is_none() && state.dead.insert(actor) {
+                    if let Some((_, times)) = state.recovery.get_mut(&actor) {
+                        times.cancel_repeat();
+                    }
                     let mut body = actor.to_le_bytes().to_vec();
                     state.death_timeout(entry, seats);
                     body.push(0);

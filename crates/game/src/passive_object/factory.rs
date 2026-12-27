@@ -3,6 +3,15 @@ use super::*;
 use crate::character::active_status::ActiveStatus;
 use warning::Falling;
 
+type IceWaveParticles = Box<[Arc<crate::particle_scene::GraphicSource>; 3]>;
+
+/// 44ED96…44EE10 在 108C430、108C434、108C438 登记全局发射器，鬼剑士与精灵献祭共用。
+fn ice_wave_particles(pvf: &Archive) -> Result<IceWaveParticles> {
+    let particle = |suffix: &str| crate::particle_scene::GraphicSource::load(
+        pvf, &format!("passiveobject/character/swordman/particle/icewaveparticle{suffix}.ptl"));
+    Ok(Box::new([particle("smoke")?, particle("")?, particle("star")?]))
+}
+
 impl PassiveObject {
     /// 6C1C10、6C1C60 在 4AAE90 前检查已由 4A8980/AD8290 推进的主体帧。
     pub(super) fn before_class_update(&mut self) -> Result<()> {
@@ -146,7 +155,8 @@ impl PassiveObject {
 
     /// 944700 在攻击和受击回调前抽一次 92B830(0)，只改这份对象 ATK 的 +3A8。
     pub(crate) fn before_contact(&mut self, random: impl FnOnce() -> u32) {
-        if self.illusion_contact() && let Some(attack) = &mut self.attack {
+        if (self.illusion_contact() || matches!(self.definition.class,Class::CNSwordRain(_)))
+            && let Some(attack) = &mut self.attack {
             attack.attack_direction = (random() % 3) as i32;
         }
     }
@@ -186,6 +196,17 @@ impl PassiveObject {
     }
 }
 pub(super) enum Class {
+    CNNenFlowerBlast(Box<super::nen_flower::Clips>),
+    CNSuplexSub(Box<[EffectClip]>),
+    CNPokeThrowSub,
+    CNDragonSpearExplosion,
+    CNHoldUpSub,
+    CNTyphoonSub(Box<super::grappler::Typhoon>),
+    CNSuplexCyclonSub,
+    CNGrabCannonSub,
+    CNWildCannonSpikeSub,
+    CNWildCannonSpikeExp(Box<super::grappler::Spike>),
+    CNTreadShootSub,
     CNMantis(Box<super::mantis::Mantis>),
     WillDriver(Vec<AttachedClip>),
     KallaShadow(Box<[EffectClip; 2]>),
@@ -196,6 +217,9 @@ pub(super) enum Class {
     Generic,
     CNRDPassiveObject,
     CNEarthBreak,
+    CNBlockBusterSub(EffectClip, Arc<crate::particle_scene::GraphicSource>),
+    CNStrongestLowKickSub,
+    CNClosePunchSub,
     CNSacrificeOfDrakeSlower,
     CNDrakeChain,
     Blast(Vec<AttachedClip>),
@@ -219,7 +243,7 @@ pub(super) enum Class {
     WaveSpinArea(Box<wave_area::Resources>),
     WaveEye(Box<wave_eye::Sources>),
     ReflectGuardBead(Box<[EffectClip;2]>),
-    IceWave(Box<[Arc<crate::particle_scene::GraphicSource>; 3]>),
+    IceWave(IceWaveParticles),
     FireWaveBig(AttachedClip),
     VaneSlash(Box<(AttachedClip,AttackInfo)>),
     CNGhostHardAttackCharge(Box<ghost_drive::Resources>),
@@ -235,6 +259,7 @@ pub(super) enum Class {
     CNBronzeGolemBullets(AttachedClip, Arc<ObjectDefinition>),
     CNKagelBomb(AttachedClip, Arc<ObjectDefinition>),
     CNNugolBall(Box<super::nugol_ball::Resources>),
+    CNGrenade(Box<super::grenade::Resources>),
     TombStone(Box<crate::skill::CNRDSkill>),
     StandaloneWarning,
     CNKagelBombSub(Vec<Arc<crate::particle_scene::GraphicSource>>, std::ops::Range<usize>),
@@ -262,14 +287,34 @@ pub(super) enum Class {
         fire: AttachedClip,
         explosion: Arc<ObjectDefinition>,
     },
+    LaunchFrostHead(Arc<mage::FrostDefinition>),
     LaunchFluorescent,
-    ProvocationDollCreater,
+    CNEnergyBall(Box<super::fighter::EnergyBall>),
+    CNEnergyField,
+    CNThrowSand,
+    CNPoisonMistArea,
+    CNPoisonMistExplosion,
+    CNVenomExplosion,
+    CNPoisonMasteryBlood,
+    CNJunkSpinObject,
+    LaunchBlackCat(Arc<mage::BlackCatDefinition>),
+    SunBurst(Arc<mage::SunBurstDefinition>),
+    BlackHole(Arc<mage::BlackHoleDefinition>),
+    ProvocationDollCreater(Arc<Vec<AttachedClip>>),
+    CNTargetItBall,
+    CNSingleIceWave(Vec<AttachedClip>, IceWaveParticles),
+    Potion(Arc<mage::PotionDefinition>),
     Decoy(Box<crate::skill::CNRDSkill>),
     BroomSpinCrash(Arc<super::broom_spin::Resources>),
     FlameStrike(Arc<mage::FlameDefinition>),
+    Device(Arc<mage::DeviceDefinition>),
+    Storm(Arc<mage::StormDefinition>),
+    CNElementalShower(Arc<mage::ShowerDefinition>),
     HalloweenBuster(Arc<mage::HalloweenDefinition>),
     HalloweenBusterSub(Arc<mage::HalloweenSubDefinition>),
     EnhancedMagicMissile(Arc<mage::EnhancedDefinition>),
+    CNChaser(Arc<mage::ChaserDefinition>),
+    CNChasersExplosion(EffectClip),
     CNDollMasterBubble(EffectClip),
     CNForceField(Box<[EffectClip;4]>),
     CNGhoulSkull(EffectClip),
@@ -317,10 +362,20 @@ pub(super) enum Class {
     CNCosmoFiendFireBall(AttachedClip),
     CNBubbleBullet(Arc<super::vapor::Bubble>),
     CNVehomosNenGuard(Box<super::nen_guard::Guard>),
+    CNNenGuard(Box<[AttachedClip; 2]>),
+    CNSpiralNen(Box<[EffectClip;4]>),
     CNSteamChaser(Arc<super::vapor::Steam>),
     CNFlyBombSub(Vec<AttachedClip>),
     CNSpriitHigherLightThunder(Box<super::higher_spirit::Thunder>),
     CNSpiritHigherWaterIce(Box<super::higher_spirit::Ice>),
+    CNSpriitHigherFireWave,
+    CNBabyDragonNiddle,
+    CNBabyDragonFireball,
+    CNIcePillar,
+    CNSpikeKingGrandWave,
+    CNSpikeKingLaserManager(Box<super::spike_king::Clips>),
+    CNFireBallCommon(EffectClip,Arc<ObjectDefinition>),
+    CNSwordRain(Box<super::sword_rain::Clips>),
     /// 5F0E80 切换主体，60D690 则只切换附层。两类的子对象均取自 OBJ 整数表。
     Mine(Option<AttachedClip>, Arc<ObjectDefinition>, i32),
     DangerousGas {
@@ -349,8 +404,40 @@ impl Class {
         d: &PassiveObjectDocument,
     ) -> Result<Self> {
         Ok(match index {
+            // 613646 → 5F27E0，6136BC → 5F28C0。
+            21002 => Self::CNEnergyBall(super::fighter::EnergyBall::load(pvf,owner,d)?),
+            21004 => Self::CNThrowSand,
+            21018 => Self::CNPoisonMistArea,
+            21019 => Self::CNPoisonMistExplosion,
+            21028 => Self::CNVenomExplosion,
+            21020 => Self::CNPoisonMasteryBlood,
+            21029 => Self::CNJunkSpinObject,
+            21006 => Self::CNEnergyField,
+            21007 => Self::CNSpiralNen(super::nen_guard::SpiralTail::load(pvf)?),
+            21021 => Self::CNNenFlowerBlast(super::nen_flower::Clips::load(pvf,owner,d)?),
+            // 613A3E → 5F7870，D6942C 继承 4AAE90。未声明销毁条件，透明末帧保留身份。
+            21022 => Self::CNStrongestLowKickSub,
+            // 61377E → 5F3560，D5FC9C 的独立命中历史。
+            21009 => Self::CNClosePunchSub,
+            21010 => Self::CNNenGuard(Box::new(super::nen_guard::Guard::layers(pvf, owner, d)?)),
+            // 613382 → 5F23F0。原类的首帧尘土独立登记，不能与冲击波共享寿命。
+            21001 | 21003 | 21008 | 21016 => Self::CNSuplexSub(super::grappler::clips(pvf,index)?),
+            21012 => Self::CNGrabCannonSub,
+            21017 => Self::CNTyphoonSub(super::grappler::Typhoon::load(pvf)?),
+            21033 => Self::CNHoldUpSub,
+            21034 => Self::CNWildCannonSpikeSub,
+            21038 => Self::CNWildCannonSpikeExp(super::grappler::Spike::load(pvf,owner,d)?),
+            21039 | 21040 => Self::CNSuplexCyclonSub,
             // 613524、61355E 都调 5FDDB0，构造后由 64E050 按 ETC 表决定表现。
             21031 | 21032 => Self::CNEarthBreak,
+            // 64DC54 逐粒子挂 -1 层。D48D70 是附加旋转角的原单精度常量。
+            21013 => {
+                let dust=EffectClip::load(pvf,"passiveobject/character/fighter/animation/blockbusterdust.ani")?;
+                let glow=EffectClip::load(pvf,"passiveobject/character/fighter/animation/blockbusterpieceglow.ani")?;
+                let mut pieces=crate::particle_scene::GraphicSource::load(pvf,"passiveobject/character/fighter/particle/blockbusterpiece.ptl")?;
+                Arc::make_mut(&mut pieces).oriented_layer(glow.path,glow.clip,-1,f32::from_bits(0x4048f5c3));
+                Self::CNBlockBusterSub(dust,pieces)
+            }
             // 610710 → 6046B0、604750 分别创建 6D21C0 与 6D2250。
             30004 => Self::CNZombieEye,
             30005 => Self::CNZombieEyeExplode,
@@ -361,6 +448,18 @@ impl Class {
             // 608A30、608950 两种不同的精灵攻击，保留原 RTTI 中的拼写。
             30560 => Self::CNSpriitHigherLightThunder(super::higher_spirit::Thunder::load(pvf, owner, d)?),
             30561 => Self::CNSpiritHigherWaterIce(super::higher_spirit::Ice::load(pvf, owner, d)?),
+            // 608B10…608D14 保留原工厂 RTTI 名称与对应的附加数据入口。
+            30564 => Self::CNSpriitHigherFireWave,
+            30565 => Self::CNBabyDragonFireball,
+            30566 => Self::CNBabyDragonNiddle,
+            30554 => Self::CNIcePillar,
+            30553 => Self::CNSpikeKingGrandWave,
+            30555 => Self::CNSpikeKingLaserManager(super::spike_king::Clips::load(pvf,owner,d)?),
+            // 60FFE0 → 6C9A50，6C99BF 的爆炸定义取自 OBJ 的第三项整数。
+            30360 => Self::CNFireBallCommon(
+                EffectClip::load(pvf,"passiveobject/monster/soceress/animation/fireballstart.ani")?,
+                Arc::new(ObjectDefinition::load(pvf,d.int_data[2].try_into()?)?)),
+            30567 => Self::CNSwordRain(super::sword_rain::Clips::load(pvf,owner,d)?),
             // 606F40、607A90 的两类爆炸共用 6C6730/6C6AC0 的三个发射器和主体结束消费者。
             30506 => Self::CNCosmoFiendAdorGeneratorExp,
             60002 => Self::CNMantis(super::mantis::Mantis::load(pvf, owner, d)?),
@@ -379,6 +478,8 @@ impl Class {
             ),
             30499 => Self::CNDarkSteelShockWave,
             8663 | 30544 => Self::CNNugolBall(Box::new(super::nugol_ball::Resources::load(pvf,owner,d)?)),
+            // 5F7950 → 6753E0，本次只安装已核对参数的无属性手雷。
+            22219 => Self::CNGrenade(Box::new(super::grenade::Resources::load(pvf,owner,d)?)),
             30351 => Self::CNAuxoRoot,
             30516 => Self::CNSuccubusTrident(super::moving::load_motion(pvf,"passiveobject/monster/succubus/particle/trident.ptl")?),
             30520 => Self::CNMonsterFlowerSummoner(super::overgrowth::Resources::load(pvf,owner,d,super::overgrowth::Kind::CNMonsterFlowerSummoner)?),
@@ -394,6 +495,7 @@ impl Class {
             30513 => Self::CNBubbleBullet(super::vapor::Bubble::load(pvf,owner,d)?),
             30517 => Self::CNVehomosNenGuard(super::nen_guard::Guard::load(pvf, owner, d)?),
             30514 => Self::CNSteamChaser(super::vapor::Steam::load(pvf,owner,d)?),
+            22207 => Self::CNTreadShootSub,
             8172 | 22205 | 30423 => Self::CNDropBomb(super::drop_bomb::Resources::load(pvf,owner,index,d)?),
             30068 | 30069 | 48009 => Self::CNSunkenRock(super::sunken::Resources::load(pvf,owner,d)?),
             // 60FD60、6CCE00：同类两份 OBJ 共用原 PoisonBug.ptl，创建参数传给发射器方向。
@@ -494,12 +596,7 @@ impl Class {
             20001 => Self::NormalWave,
             20021 => Self::ShockWaveArea(wave_area::Resources::load(pvf,owner,d,false)?),
             20038 => Self::WaveSpinArea(wave_area::Resources::load(pvf,owner,d,true)?),
-            // 44ED96..44EE10 注册的三个发射器，与追踪冰柱共用资源来源。
-            20002..=20007 => {
-                let particle = |suffix: &str| crate::particle_scene::GraphicSource::load(pvf,
-                    &relative(owner, &format!("Particle/IceWaveParticle{suffix}.ptl"))?.to_ascii_lowercase());
-                Self::IceWave(Box::new([particle("Smoke")?, particle("")?, particle("Star")?]))
-            }
+            20002..=20007 => Self::IceWave(ice_wave_particles(pvf)?),
             // 6401D5、6402F5 把第零附层装在主体之前，两个对象各自使用 OBJ 的独立 ATK。
             20024 | 20025 => Self::FireWaveBig(AttachedClip::load(
                 pvf,
@@ -525,7 +622,7 @@ impl Class {
                 AttachedClip::load(pvf,owner,"Animation/IllusionSlashWaveBottom2.ani",0,1)?,
             ], EffectClip::load(pvf, "passiveobject/character/swordman/animation/illusionslashwavehit.ani")?),
             // 616485、616622、6168E8、616A63 均构造 604860。6CB990 从 +544 读取两条绝对路径。
-            30008 | 30024 | 30032 | 30035 | 30064 | 30078 | 30548 => {
+            30008 | 30024 | 30032 | 30035 | 30064 | 30078 | 30371 | 30548 => {
                 let paths = d.string_data.get(..2).context("missing bomb particles")?;
                 Self::CNKagelBombSub(
                     paths
@@ -562,11 +659,12 @@ impl Class {
             30009 => Self::CNBronzeGolemBullets(
                 AttachedClip::load(pvf,owner,d.motions.first().context("missing ExBullet")?,0,0)?,
                 ObjectDefinition::load(pvf,30045)?.into()),
-            30006 | 30023 | 30077 | 30303 => {
+            30006 | 30023 | 30077 | 30303 | 30370 => {
                 let motion = AttachedClip::load(pvf, owner, d.motions.first().context("missing end motion")?, 0, 0)?;
                 if index != 30303 {
                     // 616189、616443、616A21 向 6047F0 传入各自的 CNKagelBombSub 编号。
-                    let child = match index {30006 => 30008, 30023 => 30024, _ => 30078};
+                    // 617C48 同一构造器接收 30371，617C8A 使用原 CNKagelBombSub 构造器。
+                    let child = match index {30006 => 30008, 30023 => 30024, 30370 => 30371, _ => 30078};
                     Self::CNKagelBomb(motion, ObjectDefinition::load(pvf,child)?.into())
                 } else {
                     let child = *d.int_data.first().context("missing small laser")?;
@@ -622,13 +720,29 @@ impl Class {
                     explosion: ObjectDefinition::load(pvf, 0x59e8)?.into(),
                 }
             }
+            23009 => Self::LaunchFrostHead(mage::FrostDefinition::load(pvf,owner,&d.motions)?),
             23010 => Self::LaunchFluorescent,
+            23011 => Self::LaunchBlackCat(mage::BlackCatDefinition::load(pvf,owner,&d.motions)?),
             23013 => Self::HalloweenBuster(mage::HalloweenDefinition::load(pvf,owner,&d.motions)?),
             23014 => Self::HalloweenBusterSub(mage::HalloweenSubDefinition::load(pvf)?),
-            23017 => Self::ProvocationDollCreater,
+            23015 => Self::SunBurst(mage::SunBurstDefinition::load(pvf,owner)?),
+            23025 => Self::BlackHole(mage::BlackHoleDefinition::load(pvf,owner,d)?),
+            23017 => Self::ProvocationDollCreater(Arc::new(d.motions.iter().map(|name|AttachedClip::load(pvf,owner,name,0,1)).collect::<Result<Vec<_>>>()?)),
+            23018 => Self::CNTargetItBall,
+            30552 => Self::CNSingleIceWave(
+                d.motions.iter().map(|name|AttachedClip::load(pvf,owner,name,0,1)).collect::<Result<Vec<_>>>()?,
+                ice_wave_particles(pvf)?),
+            23041|23042|23044|23046 => Self::Potion(mage::PotionDefinition::load(pvf,index,owner,&d.motions)?),
             23040 => Self::BroomSpinCrash(super::broom_spin::Resources::load(pvf)?),
+            23028 => Self::CNPokeThrowSub,
+            23031 | 23032 => Self::CNDragonSpearExplosion,
             23043 => Self::EnhancedMagicMissile(mage::EnhancedDefinition::load(pvf,owner,&d.motions)?),
+            23002..=23006|23037=>Self::CNChaser(mage::ChaserDefinition::load(pvf,owner,&d.motions,index)?),
+            23030=>Self::CNChasersExplosion(EffectClip::load(pvf,"passiveobject/character/mage/animation/chasersexplosion/exp.ani")?),
             23023 => Self::FlameStrike(mage::FlameDefinition::load(pvf,owner,&d.motions)?),
+            23047..=23049|23052..=23054|23056|23058|23062|23063|23065..=23067=>Self::Device(mage::DeviceDefinition::load(pvf,index,owner,&d.motions)?),
+            23020..=23022|23027=>Self::Storm(mage::StormDefinition::load(pvf,index,owner,&d.motions)?),
+            23033..=23036 => Self::CNElementalShower(mage::ShowerDefinition::load(pvf,owner,d)?),
             21024..=21027 => Self::MountSub(EffectClip::load(
                 pvf,
                 match index {
@@ -778,6 +892,8 @@ impl Class {
             | 23051
             | 23055
             | 23057
+            | 23059
+            | 23060
             | 23061
             | 23064
             | 30044
@@ -869,9 +985,23 @@ impl Class {
     ) -> Result<()> {
         let clip = match self {
             // 6D21C0、6D2250 和 6BAD6D 都把第一份 ETC 动作挂在主体前一层。
+            Self::CNPokeThrowSub | Self::CNVenomExplosion |
+            // 6C0740、6C0770 两枚幼龙投射物在基础图层上追加首个 ETC。
+            Self::CNBabyDragonFireball | Self::CNBabyDragonNiddle |
             Self::CNZombieEye | Self::CNZombieEyeExplode | Self::CNIceMissile(_) => AttachedClip::load(
                 pvf, owner, doc.motions.first().context("missing first ETC motion")?, 0, 1,
             )?,
+            // 5EBC0A 将首个附层置于主体后方。实例在最低画质撤下此层。
+            Self::CNPoisonMistExplosion | Self::CNSpikeKingGrandWave => AttachedClip::load(
+                pvf, owner, doc.motions.first().context("missing PoisonMist layer")?, 0, -1,
+            )?,
+            // 655544…65558B 的下层和上层属于同一个攻击体。
+            Self::CNSuplexCyclonSub | Self::CNWildCannonSpikeExp(_) | Self::CNIcePillar => {
+                for (i,name) in doc.motions.iter().enumerate() {
+                    basic.attached.push(AttachedClip::load(pvf,owner,name,0,i as i32+1)?);
+                }
+                return Ok(());
+            }
             // 639D40 和 64E07B…64E0C2 将前两个 ETC 动画分别挂到第 1、2 层。
             Self::AshenForkSub | Self::CNEarthBreak => {
                 for (i, name) in doc.motions.iter().take(2).enumerate() {
@@ -979,13 +1109,16 @@ impl PassiveObject {
     pub(super) fn class_sound(&mut self, name: &str) {
         self.outputs.push((
             self.id,
-            self.position(),
+            self.sound_position(),
             self.motion.right,
             Command::Sound(name.into()),
         ));
     }
     /// 646610 非 STUCK 时在接触框的 X、Z 中点和目标 Y 上创建独立命中动画。
     pub(crate) fn contact_effect(&mut self,contact:crate::collision::CollisionBox,target:super::ContactTarget,now:i32)->Result<()>{
+        if matches!(self.definition.class,Class::CNEnergyBall(_)) {
+            self.energy_contact(contact,target.position[1],now)?;
+        }
         let [x, y, z]=target.position;
         if let Some(clips)=&self.gunner_headshot {
             // 679440 的两份 ANI 独立登记在目标前后，位置读取目标原身高。
@@ -1019,6 +1152,12 @@ impl PassiveObject {
     }
     /// 6B7620 在转入 4AA6D0 前播放破裂动画和声音，接触时的 STUCK 不跳过这一步。
     pub(super) fn class_contact(&mut self, now: i32) -> Result<()> {
+        // 6C99A7 先登记后继，再将包括 STUCK 在内的本次接触交回公共 4AA6D0。
+        if matches!(self.definition.class,Class::CNFireBallCommon(..)) {self.contact_created=true;}
+        if matches!(self.definition.class, Class::CNSpiralNen(_)) {
+            self.spiral_contact()?;
+        }
+        self.grenade_contact(now)?;
         // 6C92E3 先放命中音，再走 4AA6D0。
         if matches!(self.definition.class, Class::CNFallingBone(_)) {
             self.class_sound("BONE_HIT_02");
@@ -1151,6 +1290,7 @@ impl PassiveObject {
     pub(super) fn start_class(&mut self) -> Result<()> {
         self.start_bone();
         self.start_nugol_ball()?;
+        self.start_grenade();
         self.start_sunken()?;
         self.start_overgrowth()?;
         self.start_temporary();
@@ -1160,16 +1300,57 @@ impl PassiveObject {
         self.start_nen_guard()?;
         self.start_steam()?;
         self.start_flame()?;
+        self.start_storm()?;
+        self.start_potion()?;
         self.start_halloween()?;
         self.start_enhanced()?;
         self.start_decoy()?;
         if let Some(max)=self.darksteel_max_durability(){self.hp=Some(max);}
 
-        if matches!(self.definition.class,Class::BroomSpinCrash(_)) {self.apply_native_damage_parameter();}
+        // 6553F0 与 5EB930 均写固定攻击、关闭攻击停顿并对主体调用 4BA080(3)。
+        if matches!(self.definition.class,Class::BroomSpinCrash(_) | Class::CNSuplexSub(_)) {self.apply_native_damage_parameter();}
+        // 5EC350 和 5EBA90 只设置构造攻击力及 +214，保留主体和附层各自的翻转属性。
+        if matches!(self.definition.class,Class::CNPokeThrowSub|Class::CNDragonSpearExplosion) {
+            self.native_hit_pause=Some(false);
+            if let Some(attack)=&mut self.attack {attack.damage=self.level as f32;}
+        }
         match &self.definition.class {
+            // 6C9A7B 调 BC7400 截断百分比再安装主体和独立起手时钟。
+            Class::CNFireBallCommon(..) => {
+                let ints=&self.definition.document.int_data;
+                let scale=crate::numeric::truncate_i32(crate::random::interpolate_range(
+                    ints[0] as f32,ints[1] as f32,self.level,25)) as f32*0.01;
+                self.scale_motion(scale)?;
+                self.class_sound("NEN_BEGIN");
+            }
+            Class::CNSpikeKingGrandWave=>self.class_sound("AIR_SWORD"),
+            // 65553B、65557F 通过 4BA080 分别覆盖主动画和两个附层，碰撞仍属于一个物件。
+            Class::CNSuplexCyclonSub => {
+                self.animation.as_mut().context("missing SuplexCyclonSub motion")?.set_flip_type(3);
+
+            }
+            // 65A194 主体双轴展开。65A808 只把第四附层的运行时枚举写成 4。
+            Class::CNWildCannonSpikeSub => {
+                self.animation.as_mut().context("missing WildCannonSpikeSub motion")?.set_flip_type(3);
+            }
+
+            Class::CNIcePillar=>self.class_sound("ARCTICF_ICE_IN"),
+            // 655160 的创建参数是半径，不能写入固定伤害。双轴翻转只作用于显示。
+            Class::CNStrongestLowKickSub => {
+                self.animation.as_mut().context("missing StrongestLowKickSub motion")?.set_flip_type(3);
+                self.scale_motion((f64::from(self.level) * f64::from(0.004032258_f32)) as f32)?;
+            }
             // 64E06C → 4BA080 仅在没有 ETC 时覆盖主体全部帧。两种对象各自只保留一套命中记录。
             Class::CNEarthBreak if self.definition.document.motions.is_empty() => {
                 self.animation.as_mut().context("missing earth break motion")?.set_flip_type(3);
+            }
+            // 64D970 只把定点创建参数写入 +5DC，不覆盖动作翻转。
+            Class::CNBlockBusterSub(..) => {
+                self.attack.as_mut().context("missing BlockBusterSub ATK")?.damage=self.level as f32;
+            }
+            // 64DDF0 只设置 +5EC，原主动画未调用 4BA080。
+            Class::CNClosePunchSub => {
+                self.attack.as_mut().context("missing ClosePunchSub ATK")?.damage_bonus=self.level;
             }
             // 6333E0 安装第零个附层；6331C0 只在首槽为一时覆盖创建方向。
             Class::SweepingLegOfLotus(layer) => {
@@ -1299,6 +1480,13 @@ impl PassiveObject {
                 self.class_sound("THROW_FIRELOCK");
             }
             Class::LaunchJol { .. } => self.class_sound("LANTURN_FIRE"),
+            Class::CNEnergyBall(_) => {
+                self.received_state=Some(2);
+                self.class_sound("NEN_BEGIN");
+            }
+            Class::CNThrowSand => self.class_sound("SAND_SPREAD"),
+            Class::CNVenomExplosion => self.class_sound("VM_CRASH"),
+            Class::CNSpiralNen(_) => self.attack.as_mut().context("missing SpiralNen attack")?.damage_bonus=self.level,
             Class::MountSub(_) => {
                 // 651019..65105C 将整数创建参数写入两份受保护的攻击力。
                 self.attack.get_or_insert_with(AttackInfo::default).damage = self.level as f32;
@@ -1362,6 +1550,8 @@ impl PassiveObject {
                 self.z_acceleration = Some(-3000);
                 self.class_sound("LOTUS_THRUST");
             }
+            Class::SunBurst(_) => self.class_sound("SUN_BURST"),
+            Class::BlackHole(_) => self.start_black_hole()?,
             Class::Void => {
                 self.attack
                     .get_or_insert_with(AttackInfo::default)
@@ -1551,7 +1741,7 @@ impl PassiveObject {
             return Ok(());
         };
         let end = doc.life.unwrap_or_default().wrapping_sub(300);
-        let target = if now.wrapping_sub(self.motion.spawn.at) >= end {
+        let target = if self.motion.elapsed_ms(now) >= end {
             if frame >= 8 {
                 return Ok(());
             }
@@ -1561,9 +1751,10 @@ impl PassiveObject {
         } else {
             return Ok(());
         };
-        clock.seek_to_frame(target, now)?;
+        // 4F87CC 和 4A6EB1 在判交及绘制前经 ADABE0 取当帧，定位后不可留下帧号 −1。
+        clock.sample_elapsed(clock.frame_time_ms(target), now)?;
         if let Some(sub) = self.attached.iter_mut().find(|a| a.layer == 1) {
-            sub.clock.seek_to_frame(target, now)?;
+            sub.clock.sample_elapsed(sub.clock.frame_time_ms(target), now)?;
         }
         Ok(())
     }
@@ -1578,12 +1769,59 @@ impl PassiveObject {
         let frame = self.animation.as_ref().and_then(|a| a.frame);
         let finished = self.animation.as_ref().is_some_and(|a| a.finished);
         let controls = !self.remote || self.peer_id.is_none();
+        if matches!(self.definition.class,Class::CNSingleIceWave(..)) {
+            return self.advance_summoner_water(now);
+        }
+        if matches!(self.definition.class,Class::CNWildCannonSpikeExp(_)){
+            return self.advance_spike(now,finished);
+        }
+        if matches!(self.definition.class,Class::CNTyphoonSub(_)) {
+            return self.advance_typhoon(now,finished);
+        }
+        if matches!(self.definition.class,Class::CNNenFlowerBlast(_)) {
+            return self.update_nen_blast(now,map,finished);
+        }
+        if matches!(self.definition.class,Class::CNThrowSand | Class::CNEnergyBall(_)) {
+            return self.advance_fighter_projectile(finished, now);
+        }
+        // 652530 只由控制端在主体结束时注销，接收端等待同一物件号的销毁通知。
+        if controls && finished && matches!(self.definition.class, Class::CNPoisonMasteryBlood) {
+            return self.destroy();
+        }
+        // 659D10 的 21028 没有 OBJ 销毁标签，主体动画结束由派生类回收。
+        if matches!(self.definition.class,Class::CNVenomExplosion) && finished {
+            return self.destroy();
+        }
+        if matches!(self.definition.class,Class::CNEnergyField){
+            return self.advance_energy_field(now,finished,frame);
+        }
+        // D61D0C+194 → 684CE0 以出生时启动的 300 毫秒计时器为准。
+        if matches!(self.definition.class, Class::CNTreadShootSub) && now.wrapping_sub(self.motion.spawn.at) >= 300 {
+            return self.destroy();
+        }
         if self.advance_nugol_ball(now,finished)? {return Ok(());}
+        if self.advance_grenade(now,finished)? {return Ok(());}
         self.advance_sunken()?;
         // 663434…663453 仅在首次更新时调用 +118。
         if matches!(self.definition.class, Class::CNDropBomb(_)) && !self.class_emitted {
             self.class_sound("BOMB_DROP");
             self.class_emitted = true;
+        }
+        // 6D0290 控制端在火焰波动画结束后注销。
+        if matches!(self.definition.class, Class::CNSpriitHigherFireWave) && finished && self.native_controls(){return self.destroy();}
+        if matches!(self.definition.class,Class::CNSwordRain(_)){return self.advance_sword_rain(now,effects);}
+        if matches!(self.definition.class,Class::CNSpikeKingLaserManager(_)){return self.advance_king_laser(now,effects,map);}
+        if let Class::CNFireBallCommon(clip,_) = &self.definition.class && self.visual_index==0 {
+            let mut burst=clip.independent(now,self.position(),self.motion.right)?;
+            burst.scale=self.body_scale();
+            effects.push(burst);
+            self.visual_index=1;
+        }
+        if matches!(self.definition.class,Class::CNIcePillar) && finished && self.native_controls() {return self.destroy()}
+        if matches!(self.definition.class,Class::CNSpikeKingGrandWave)
+            && let Some((next,interval,_))=&mut self.hit_reset && now.wrapping_sub(*next)>=0 {
+            self.history.reset_for_attack();
+            *next=now.wrapping_add(*interval);
         }
         if matches!(self.definition.class, Class::CNSpiritHigherWaterIce(_) | Class::CNSpriitHigherLightThunder(_)) {
             return self.advance_higher_spirit(now, effects, finished);
@@ -1592,16 +1830,45 @@ impl PassiveObject {
         self.advance_meteor(now)?;
         self.advance_bubble(now)?;
         self.advance_nen_guard(now)?;
+        if matches!(self.definition.class, Class::CNSpiralNen(_)) && self.additional.reset_due(now) {
+            self.history.reset_for_attack();
+        }
         self.advance_steam(now)?;
         self.advance_flame(now,effects)?;
+        self.advance_storm(now,effects)?;
+        if self.mage_device.is_some() {self.advance_device(now,effects)?;}
         self.advance_halloween()?;
         self.advance_enhanced(now,effects)?;
+        self.advance_chaser(now,effects)?;
         self.advance_broom_crash(now,effects)?;
         self.advance_darksteel_steel(now,effects,map,bodies)?;
         self.advance_mantis(now, effects, map, bodies)?;
         if self.dead { return Ok(()) }
         self.emit_independent(now, effects)?;
         match &self.definition.class {
+            // 655850 取所有帧攻击框的最大宽度，655F2A 仅对新建的尘土实例应用其百分数。
+            Class::CNSuplexSub(dust) => {
+                if !self.class_emitted {
+                    let body = self.animation.as_ref().context("missing SuplexSub motion")?;
+                    let width = body.clip.frames.iter().flat_map(|f| &f.attack_boxes)
+                        .map(|b| b[3]).max().unwrap_or_default();
+                    super::grappler::emit(self,&dust[2..],width,now,effects)?;
+                    // 656608→655BB0。只有第二个强化附层由 655D09 运行时指定双轴翻转。
+                    if self.body_scale() > 1. {
+                        for (i, clip) in dust[..2].iter().enumerate() {
+                            let mut effect = clip.independent(now, self.position(), self.motion.right)?;
+                            effect.scale = width as f32 / 348.;
+                            if i == 1 { effect.animation.set_flip_type(3); }
+                            effects.push(effect);
+                        }
+                    }
+                    self.class_emitted = true;
+                }
+                // 656628…656644 在两端根据本地主体结束位回收，独立图形留在场景中。
+                if finished { self.destroy()?; }
+            }
+            // 64F250、6554D0、655500 和 655E90 均在当前动作结束时注销。
+            Class::CNHoldUpSub | Class::CNSuplexCyclonSub | Class::CNGrabCannonSub if finished => self.destroy()?,
             // 6BCA8D 把 DCAC54 写入 +7C8，4AAE9F 在每个实例的首次更新中播放一次。
             Class::SnowFall if !self.class_emitted => {
                 self.class_sound("R_SNOW_SLIDE");
@@ -1652,6 +1919,17 @@ impl PassiveObject {
             Class::AshenForkSub if self.class_emitted => self.destroy()?,
             // 64E020 在 4AAE90 返回后只看主体 +168 的结束位，两端各自执行 +170(0)。
             Class::CNEarthBreak if finished => self.destroy()?,
+            // 64DA50 在首个帧一触发，主体结束后独立尘土与已发射的碎片由各自时钟回收。
+            Class::CNBlockBusterSub(dust,pieces)=>{
+                if !self.class_emitted && frame.is_some_and(|i|i>=1){
+                    self.class_emitted=true;
+                    effects.push(dust.independent(now,self.position(),self.motion.right)?);
+                    self.motion_emitters.push(crate::particle_scene::MotionEmitter::new(pieces,self.position(),1.,now));
+                    self.class_sound("BRICK_BREAK");
+                }
+                if finished{self.destroy()?;}
+            }
+            Class::CNClosePunchSub if finished => self.destroy()?,
             Class::TombStone(_) => {
                 // 648B40、648B9B 两个独立的首次过帧标志，跳帧时按顺序补齐。
                 if !self.class_emitted && frame.is_some_and(|i| i >= 2) {
@@ -1866,10 +2144,13 @@ impl PassiveObject {
                 }
             }
             Class::GhoulSkullBombSub(_) if finished => self.destroy()?,
+            Class::SunBurst(_) => self.advance_sunburst(now)?,
+            Class::BlackHole(_) => self.advance_black_hole(now)?,
             Class::Void => {
                 self.advance_void(now)?;
                 if self.additional.reset_due(now) {
                     self.history.reset_for_attack();
+                    if let Some(hits)=&mut self.additional.void_hits {hits.clear();}
                 }
             }
             Class::IceWaveUp if !self.class_emitted => {

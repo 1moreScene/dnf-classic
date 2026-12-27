@@ -298,9 +298,16 @@ impl Monster {
     pub(super) fn visible_enemies_by_flags(
         &self, player: &PlayerCharacter, party: &PartyFrame<'_>, apcs: &[Apc], flags:u32,
     ) -> Vec<([u16; 2], [i32; 3])> {
+        self.ordered_enemies(Self::active_targets(player,party,apcs),flags,None)
+    }
+
+    /// 83BC62 的半径由调用者指定。与 50C3F0 的视野分支保持相同的活动表过滤和登记顺序。
+    fn ordered_enemies<'a>(&self, actors:impl Iterator<Item=Target<'a>>, flags:u32, radius:Option<i32>)
+        -> Vec<([u16;2],[i32;3])>
+    {
         let confused = self.confused();
-        let mut targets: Vec<_> = Self::active_targets(player, party, apcs)
-            .filter(|t| t.enemy_in_range(self, flags, None, confused))
+        let mut targets: Vec<_> = actors
+            .filter(|t| t.enemy_in_range(self, flags, radius, confused))
             .filter_map(|t| Some((t.key()?, t.position())))
             .collect();
         targets.sort_by_key(|(key, _)| self.target_order.get(key).copied().unwrap_or(usize::MAX));
@@ -341,6 +348,12 @@ impl Monster {
             self.clear_platany_focus(now)?;
         }
         if !party.controller {return Ok(())}
+        // 5D9A20 的标记半径由附加对象检查。仍需从本次活动表重查身份、阵营和伪装。
+        if let Some(key) = self.summoner_mark(now)
+            && actors.clone().any(|t| t.key()==Some(key) && t.enemy_in_range(self,0,Some(i32::MAX),self.confused())) {
+            if self.control.target!=Some(key) {self.assign_ai_target(Some(key),now,true);}
+            return Ok(());
+        }
         // 未到重选时只需查找两个已有身份。按登记顺序排序仅影响实际评分和同值取舍。
         let old = self.control.target.and_then(|key| actors.clone().find(|t| t.key() == Some(key)));
         self.control.recent_attacker = self.control.recent_attacker.filter(|key| actors.clone().any(|t|t.key() == Some(*key)));
@@ -381,7 +394,7 @@ impl Monster {
             let damage_from_target = key.map_or(0, |key| match key {Key::Character(id) | Key::Monster(id) =>
                 self.damage_contribution(id), _=>0});
             let input = TargetingInput {
-                distance: object_distance(from, to), sight: self.sight.unwrap_or(0), source_x: from[0],
+                distance: object_distance(from, to), sight: self.current_sight().unwrap_or(0), source_x: from[0],
                 target_x: to[0], right: self.right, y_distance: from[1].wrapping_sub(to[1]).wrapping_abs(),
                 last_attacker: key.is_some() && self.control.recent_attacker == key,
                 damage_from_target, extrema: std::array::from_fn(|i| extrema[i/2][i%2] == Some(index)),
@@ -401,6 +414,36 @@ impl Monster {
             (same && candidates[i].participates() && !candidates[i].excluded && !candidates[i].out_of_targetting).then_some(i)
         }) {selected.index=Some(index); selected.changed=current!=Some(index);}
         if selected.assigned {self.assign_ai_target(selected.index.and_then(|i|actors[i].key()), now, selected.changed);}
+        Ok(())
+    }
+}
+
+impl Battle {
+    /// 83BBB0 发生在进入 5 或 13 时。包括本帧后续攻击造成的死亡，优先级早于本体 17h。
+    pub(super) fn luis_departures(&mut self, player:&mut PlayerCharacter, others:&[&PlayerCharacter], seat:u8, now:i32)->Result<()> {
+        for i in 0..self.monsters.len() {
+            let m=&self.monsters[i];
+            if m.info.monster_index!=902 || m.acknowledged || m.master()!=Some(self.roster.local)
+                || m.native.departure_markers!=0 {continue}
+            let Some(limit)=m.luis_departure_limit() else {continue};
+            let actors=std::iter::once(&*player).chain(others.iter().copied())
+                .map(|p|Target::Actor(p,p.runtime.pvp_group.unwrap_or(0)))
+                .chain(self.apcs.iter().filter(|a| !a.acknowledged && !a.unsummoning()).map(|a|Target::Actor(&a.player,a.team)))
+                .chain(self.monsters.iter().filter(|m| !m.acknowledged).map(Target::Monster));
+            let targets=m.ordered_enemies(actors,0x11,Some(300));
+            let m=&mut self.monsters[i];
+            // +3012 在空场也会关闭，后来的目标不能补领本次陨石。
+            m.native.departure_markers=limit;
+            for (_,[x,y,_]) in targets.into_iter().take(limit) {
+                let id=[dnf_protocol::peer::passive_network(seat),summon::allocate(player,&Default::default())?];
+                let message=m.install_meteor_warning(id,[x,y],m.position()[0]<x,m.right,now,None)?
+                    .context("missing Luis meteor marker")?;
+                m.objects.published.insert(id);
+                self.summons.shots.insert(id);
+                player.objects.summon_ids.insert(id[1]);
+                if !others.is_empty() {self.summons.created.push(message);}
+            }
+        }
         Ok(())
     }
 }

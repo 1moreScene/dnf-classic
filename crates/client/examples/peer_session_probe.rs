@@ -193,6 +193,7 @@ fn main() -> Result<()> {
     ui.bind(clients[0].player_data.clone());
     ui.key("M")?;
     let mut font = Font::new(assets.font()?)?;
+    let mut canvas = Canvas::desktop()?;
     let mut scene = Scene::from_document(
         "peer/session-probe",
         dnf_pvf::ui::Document {
@@ -208,7 +209,7 @@ fn main() -> Result<()> {
         &characters[0],
         Some(&replica.status()),
     )?;
-    let mut canvas = Canvas::new(640, 480)?;
+    scene.enable_wide_preview();
     let report = scene.render(&mut assets, &mut font, &mut canvas)?;
     println!(
         "{}",

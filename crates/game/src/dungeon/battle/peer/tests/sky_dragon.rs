@@ -85,7 +85,7 @@ fn sky_dragon_palace_heart() -> Result<()> {
         let (actual, _) = Monster::strike_packet(
             (&data, MONSTER, 0.),
             &m.attack_values(),
-            m.identity(),
+            (m.identity(), m.identity()),
             m.position(),
             &mut vec![],
             &mut player,
@@ -159,7 +159,7 @@ fn sky_dragon_palace_heart_peer() -> Result<()> {
     Monster::strike_packet(
         (&data, MONSTER, 0.),
         &m.attack_values(),
-        m.identity(),
+        (m.identity(), m.identity()),
         m.position(),
         &mut vec![],
         &mut player,

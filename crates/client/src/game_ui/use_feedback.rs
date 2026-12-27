@@ -100,6 +100,9 @@ fn skill_message(assets: &Assets, reason: SkillUseFailure) -> Result<String> {
         SkillUseFailure::CoolTime => 0x355,
         SkillUseFailure::Mp => 0x356,
         SkillUseFailure::MissingItem(_) => 0x357,
+        SkillUseFailure::MissingChasers(count) => {
+            return Ok(assets.strings.getStr(0xdf5)?.replacen("%d",&count.to_string(),1));
+        }
         SkillUseFailure::InventoryTransaction => 0xe0c,
     };
     let template = assets.strings.getStr(id)?;

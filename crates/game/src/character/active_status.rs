@@ -218,10 +218,15 @@ pub struct ActiveStatuses {
 impl ActiveStatusSource {
     /// 4BFB20 的控制端和攻击端请求共用 0E 正文，短整数只在封包时截取。
     pub(crate) fn packet(self, target:[u16;2], slot:&AttackActiveStatus)->ActiveStatusPacket {
+        self.packet_for(target, slot.status as u8, slot)
+    }
+
+    /// 4BFAE7..4BFB12 在时长为零时先清等级。解除请求可只有显式槽号，不能读取空 ATK 的编号 18。
+    fn packet_for(self, target: [u16; 2], status: u8, slot: &AttackActiveStatus) -> ActiveStatusPacket {
         ActiveStatusPacket {
             target,
-            status: slot.status as u8,
-            level: slot.level as u16,
+            status,
+            level: if slot.duration == 0 { 0 } else { slot.level as u16 },
             duration: slot.duration as u16,
             source: self.identity,
             parent: self.parent,
@@ -231,6 +236,11 @@ impl ActiveStatusSource {
 }
 
 impl ActiveStatuses {
+    /// 6D8DC0 只累计 523C10 能映射到异常抗性的活动槽。同槽的多个来源只贡献一次。
+    pub(crate) fn abnormal_count(&self) -> i32 {
+        self.active().filter(|(kind, _)| kind.resistance_tag().is_some()).count() as i32
+    }
+
     /// 只读当前归档的参数，计时、渲染和待发通知各自独立。
     pub fn load(pvf: &dnf_pvf::Archive) -> Result<Self> {
         let parameters =
@@ -296,8 +306,8 @@ impl ActiveStatuses {
         }
         let entry = StatusInstance::new(kind, slot.level, slot.duration, source, now, &slot.parameters);
         let changed = self.slots[kind as usize].start(kind, entry);
-        if first && changed {
-            self.visuals.start(kind, now);
+        if changed {
+            self.visuals.start(kind, now, first);
         }
         Ok(changed)
     }
@@ -311,15 +321,7 @@ impl ActiveStatuses {
         now: i32,
     ) -> Result<bool> {
         let changed=self.set_monster(kind, slot, source, now)?;
-        self.outgoing.push(ActiveStatusPacket {
-            target,
-            status: kind as u8,
-            level: slot.level as u16,
-            duration: slot.duration as u16,
-            source: source.identity,
-            parent: source.parent,
-            parameters: slot.parameters.iter().map(|&v| v as i16).collect(),
-        });
+        self.outgoing.push(source.packet_for(target, kind as u8, slot));
         Ok(changed)
     }
 
@@ -626,6 +628,9 @@ impl CharacterRuntime {
             let entry = StatusInstance::new(kind, level, duration, source, now, parameters);
             let first = !states.has(kind);
             let added = states.slots[kind as usize].start(kind, entry);
+            if added {
+                states.visuals.start(kind, now, first);
+            }
             if first && added {
                 if matches!(kind, Freeze | Stone | Stun) {
                     states.shake_inputs = 0;
@@ -633,7 +638,6 @@ impl CharacterRuntime {
                 if matches!(kind, Stun | Sleep) {
                     states.slots[kind as usize].waiting_at = Some(now);
                 }
-                states.visuals.start(kind, now);
                 if let Some(tag) = kind.sound() {
                     self.resources.play(tag);
                 }

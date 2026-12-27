@@ -26,6 +26,8 @@ use dnf_pvf::{
 };
 use std::collections::BTreeMap;
 
+pub(crate) mod status;
+
 impl Scene {
     /// 579160、579400 的头顶图标跟随持有者。仅主图逐帧替换，光晕与附层保留原 ANI。
     pub(crate) fn add_common_visual(
@@ -46,6 +48,7 @@ impl Scene {
             assets,
         )?;
         self.sync_game_animation(id, &visual.animation, false, 1.)?;
+        if let Some(alpha)=visual.alpha {self.set_alpha(id,alpha)?;}
         if let Some(frame) = visual.icon {
             self.players[id.index()].as_mut().context("missing buff animation")?
                 .image_override = Some(("Common/CommonEffect/BuffIcon.img".into(), frame));
@@ -54,9 +57,12 @@ impl Scene {
     }
 }
 
-/// 绘制顺序为霸体、取消帧、当前外观。每个对象只记录一次层范围，不复制角色控件。
+/// 霸体、取消帧、无敌和显式描边都在当前外观之前，复用同一组已同步的主体和穿戴层。
 pub(crate) struct BodyEffects {
+    /// 6D9D66 选择 AD8BD0 整套穿戴层或 AD5DA0 主体帧。
+    radial_dodge: Option<(i32, u8, bool)>,
     armor: Option<ArmorFrame>,
+    invincible: Option<u8>,
     outline: Option<[u8;4]>,
     cancel: Option<(Frame, CancelFrame)>,
     redraw: Option<(usize, [u8; 4])>,
@@ -65,8 +71,15 @@ pub(crate) struct BodyEffects {
 }
 impl BodyEffects {
     /// 4087E0 的普通八向描边保留装备层，与霸体的加法剪影分开。
-    pub(crate) fn monster(armor: Option<ArmorFrame>, outline: Option<[u8;4]>, layers: usize, body: usize) -> Option<Self> {
-        (armor.is_some() || outline.is_some()).then_some(Self { armor, outline, cancel: None, redraw: None, layers, body })
+    pub(crate) fn monster(
+        monster: &dnf_game::dungeon::battle::Monster, layers: usize, body: usize,
+    ) -> Option<Self> {
+        let armor = monster.armor;
+        let invincible = monster.invincible_brightness();
+        let outline = monster.hit_outline();
+        (armor.is_some() || invincible.is_some() || outline.is_some()).then_some(Self {
+            armor, invincible, outline, cancel: None, redraw: None, radial_dodge: None, layers, body,
+        })
     }
 
     /// 原 AD8760 从负层遍历到主体、非负层。开启过滤时负层首帧为 LINEARDODGE
@@ -79,43 +92,39 @@ impl BodyEffects {
         canvas: &mut Canvas,
     ) -> Result<()> {
         if let Some((start, rgba)) = self.redraw {
+            if !scene.states[first].visible {
+                return Ok(());
+            }
             return draw_body_pass(scene, start..start + self.layers, assets, canvas, rgba, [0; 2]);
         }
-        if let Some(rgba)=self.outline {
-            draw_body_outline(scene,first..first+self.layers,assets,canvas,rgba)?;
-        }
-        let mirrored = scene.mirrored_animations.contains(&first);
-        let position = scene.states[first].position;
-        if let Some(armor) = self.armor {
-            let mut skip_negative = false;
-            let offset = armor.hit_offset.unwrap_or_default();
-            let at = std::array::from_fn(|k| position[k].saturating_add(offset[k]));
-            for layer in 0..self.layers {
-                if !scene.states[first+layer].visible {continue;}
-                let player = scene.players[first + layer]
-                    .as_ref()
-                    .context("missing armor layer")?;
-                if layer != self.body && player.clip.frames[0].effect == 2 {
-                    skip_negative |= layer < self.body;
-                    continue;
+        let body = first + self.body;
+        let mirrored = scene.mirrored_animations.contains(&body);
+        let position = scene.states[body].position;
+        if let Some((radius, alpha, complete)) = self.radial_dodge && alpha != 0 {
+            // 6D9C70..6D9DFD 只改变屏幕偏移，所有副本共享当前帧、方向、裁剪和装备层时钟。
+            let layers = if complete { first..first + self.layers } else { body..body + 1 };
+            for i in layers {
+                let state = &scene.states[i];
+                if !state.alive || !state.visible { continue; }
+                let player = scene.players[i].as_ref().context("missing radial dodge layer")?;
+                let (frame, image) = player.drawing_frame(scene.mirrored_animations.contains(&i));
+                for dx in -1..=1 {
+                    for dy in -1..=1 {
+                        if dx == 0 && dy == 0 { continue; }
+                        let at = [state.position[0] + radius * dx, state.position[1] + radius * dy];
+                        draw_silhouette(&frame, image, assets, canvas, at, false,
+                            Silhouette::Spectrum([255, 255, 255, alpha]))?;
+                    }
                 }
-                if layer < self.body && skip_negative {
-                    continue;
-                }
-                let delta = if layer == self.body { armor.scale_delta } else { 0. };
-                draw_silhouette(
-                    &player.silhouette_frame(delta),
-                    assets,
-                    canvas,
-                    at,
-                    mirrored,
-                    Silhouette::Armor(armor),
-                )?;
             }
+        }
+        if let Some(armor) = self.armor {
+            self.draw_protection(scene, first, assets, canvas, Silhouette::Armor(armor))?;
         }
         if let Some((frame, cancel)) = &self.cancel {
             draw_silhouette(
                 frame,
+                frame.image.as_ref(),
                 assets,
                 canvas,
                 position,
@@ -123,12 +132,56 @@ impl BodyEffects {
                 Silhouette::Cancel(*cancel),
             )?;
         }
+        if let Some(gray) = self.invincible {
+            self.draw_protection(scene, first, assets, canvas, Silhouette::Invincible(gray))?;
+        }
+        if let Some(rgba) = self.outline {
+            draw_body_outline(scene, first..first + self.layers, assets, canvas, rgba)?;
+        }
+        Ok(())
+    }
+
+    /// 取正常绘制同一帧的 IMG、插值、IMAGE RATE、体型和裁剪。仅霸体入场给主体追加倍率。
+    fn draw_protection(
+        &self, scene: &Scene, first: usize, assets: &mut Assets, canvas: &mut Canvas, mode: Silhouette,
+    ) -> Result<()> {
+        let mut skip_negative = false;
+        for layer in 0..self.layers {
+            let index = first + layer;
+            let state = &scene.states[index];
+            if !state.alive || !state.visible || state.alpha == 0 || (layer < self.body && skip_negative) {
+                continue;
+            }
+            let player = scene.players[index].as_ref().context("missing protection layer")?;
+            if layer != self.body && player.clip.frames[0].effect == 2 {
+                skip_negative |= layer < self.body;
+                continue;
+            }
+            let mirrored = scene.mirrored_animations.contains(&index);
+            let (mut frame, image) = player.drawing_frame(mirrored);
+            let mut at = state.position;
+            if let Silhouette::Armor(armor) = mode {
+                if layer == self.body {
+                    frame.scale[0] += if mirrored { -armor.scale_delta } else { armor.scale_delta };
+                    frame.scale[1] += armor.scale_delta;
+                }
+                if let Some(offset) = armor.hit_offset {
+                    at = std::array::from_fn(|i| at[i].saturating_add(offset[i]));
+                }
+            } else if frame.effect == 2 {
+                // ARA 单色无敌层不把当前帧的 LINEARDODGE 光效当成实体。
+                continue;
+            }
+            draw_silhouette(&frame, image, assets, canvas, at, false, mode)?;
+        }
         Ok(())
     }
 }
 
+#[derive(Clone, Copy)]
 enum Silhouette {
     Armor(ArmorFrame),
+    Invincible(u8),
     Cancel(CancelFrame),
     Monochrome([u8; 4]),
     Spectrum([u8; 4]),
@@ -173,8 +226,10 @@ fn draw_body_pass(
         }
         let player = scene.players[i].as_ref().context("missing body layer")?;
         let [x, y] = state.position;
+        let frame = player.silhouette_frame(0.);
         draw_silhouette(
-            &player.silhouette_frame(0.),
+            &frame,
+            frame.image.as_ref(),
             assets,
             canvas,
             [x.saturating_add(dx), y.saturating_add(dy)],
@@ -188,16 +243,16 @@ fn draw_body_pass(
 /// AD5DA0 叠加颜色和混合模式。取消使用原帧记录，只有 AD8760 的当前主体路径设置帧裁剪。
 fn draw_silhouette(
     frame: &Frame,
+    image: Option<&(String, i32)>,
     assets: &mut Assets,
     canvas: &mut Canvas,
     at: [i32; 2],
     mirrored: bool,
     mode: Silhouette,
 ) -> Result<()> {
-    let Some((path, index)) = &frame.image else {
+    let Some((path, index)) = image else {
         return Ok(());
     };
-    let sprite = assets.sprite(path, *index)?;
     let mut scale = frame.scale;
     if mirrored {
         scale[0] = -scale[0];
@@ -207,11 +262,13 @@ fn draw_silhouette(
             a.color,
             150,
             if a.hit_offset.is_some() { 5 } else { 2 },
-            a.hit_offset.is_none(),
+            u8::from(a.hit_offset.is_none()),
         ),
-        Silhouette::Cancel(c) => ([c.brightness; 3], c.alpha, 2, false),
-        Silhouette::Monochrome([r, g, b, a]) => ([r, g, b], a, 5, false),
-        Silhouette::Spectrum([r, g, b, a]) => ([r, g, b], a, 2, false),
+        // ARA 0246ECD0 的常态八向加法副本，间距是变换后的屏幕像素。
+        Silhouette::Invincible(gray) => ([gray; 3], 150, 2, 2),
+        Silhouette::Cancel(c) => ([c.brightness; 3], c.alpha, 2, 0),
+        Silhouette::Monochrome([r, g, b, a]) => ([r, g, b], a, 5, 0),
+        Silhouette::Spectrum([r, g, b, a]) => ([r, g, b], a, 2, 0),
     };
     let style = SpriteStyle {
         rgba: [255, 255, 255, alpha],
@@ -221,6 +278,11 @@ fn draw_silhouette(
         effect,
         effect_rgb: Some(color),
         alpha_ref: 0,
+    };
+    let Some(sprite) = assets.sprite_if_visible(path, *index, |trim, size| {
+        canvas.frame_visible_with_outline(trim, size, at, frame.position, style, outline)
+    })? else {
+        return Ok(());
     };
     let clip = frame
         .clip
@@ -238,8 +300,8 @@ fn draw_silhouette(
                 h.into(),
             ])
         });
-    if outline {
-        canvas.sprite_outline(&sprite, at, frame.position, style);
+    if outline != 0 {
+        canvas.sprite_outline_at_distance(&sprite, at, frame.position, style, outline);
     } else {
         canvas.sprite_anchored(&sprite, at, frame.position, style);
     }
@@ -346,6 +408,10 @@ impl ActorView {
         actor.runtime.age_type = assets.age_type;
         let mut appearances = BTreeMap::new();
         for (key, _) in actor.runtime.resources.motions.body_motions() {
+            if let Some(layers) = actor.runtime.resources.motions.independent_layers(key) {
+                appearances.insert(key, AppearanceMotion::independent(layers));
+                continue;
+            }
             let tag = match key.action {
                 ActionMotion::Waiting => "[waiting motion]",
                 ActionMotion::Rest => "[rest motion]",
@@ -387,6 +453,11 @@ impl ActorView {
             let weapon_clips=appearance.weapon_layers.iter().map(|&i|assets.game_animation(&appearance.layers[i]))
                 .collect::<Result<Vec<_>>>()?;
             actor.runtime.resources.motions.install_weapon_bodies(motion,weapon_clips)?;
+            actor.runtime.resources.motions.measure_weapon_layers(motion, |layer, index| {
+                let path = &appearance.layers[appearance.weapon_layers[layer]];
+                let clip = assets.animation(path)?;
+                clip.frames.get(index).context("missing weapon frame")?.bounds(assets, 1.)
+            })?;
             if motion.action == ActionMotion::Extra && motion.index == 12 {
                 actor.install_driver_layers(appearance.weapon_layers.iter().zip(&appearance.weapon_priorities)
                     .map(|(&i,&priority)| {
@@ -404,21 +475,23 @@ impl ActorView {
                 .motions
                 .install_additional_bodies(motion, clips)?;
         }
+        // 6EFAC8 仅取 +39C 主体倒地末帧。换装重新绑定时一并刷新原宽和左边距。
+        actor.runtime.resources.motions.down_width_left = None;
+        if let Some(down)=appearances.get(&BodyMotion {action:ActionMotion::DamageDown,index:0}) {
+            let clip=assets.animation(&down.layers[down.body_layer])?;
+            if let Some(frame)=clip.frames.last() && let Some((path,number))=&frame.image {
+                let width=assets.sprite(path,*number)?.width.try_into()?;
+                actor.runtime.resources.motions.down_width_left=Some([width,frame.bounds(assets,1.)?.left]);
+            }
+        }
         // 523DDB 调用 +398(0)，AD8030 再取该受击动作的第零帧，装备层不参与。
         if let Some(damage) = appearances.get(&BodyMotion {
             action: ActionMotion::Damage1,
             index: 0,
         }) {
-            let clip = assets.animation(&damage.layers[damage.body_layer])?;
-            if let Some(frame) = clip.frames.first()
-                && let Some((path, number)) = &frame.image
-            {
-                let sprite = assets.sprite(path, *number)?;
-                actor.runtime.resources.statuses.set_freeze_frame(
-                    [sprite.width.try_into()?, sprite.height.try_into()?],
-                    frame.scale,
-                );
-            }
+            status::install_freeze_frame(
+                assets, &mut actor.runtime.resources.statuses, &damage.layers[damage.body_layer], 1.,
+            )?;
         }
         let waiting = &appearances[&BodyMotion {
             action: ActionMotion::Waiting,
@@ -428,9 +501,8 @@ impl ActorView {
             .animation(&waiting.layers[waiting.body_layer])?
             .frames[0]
             .bounds(assets, 1.)?;
-        let height = bounds.top;
-        actor.runtime.height = height;
-        actor.runtime.idle_half_width = Some(bounds.half_width());
+        actor.runtime.install_waiting_bounds(bounds);
+        let height = actor.runtime.height;
         actor
             .effects
             .body
@@ -552,6 +624,21 @@ impl ActorView {
         let start = scene.document().controls.len();
         let mut primary = None;
         let [x, y] = world.screen_position(object.position(), layer);
+        // 5F92B0 的两遍虚影各以地面原点投影，使用普通 IMG 的锚点、加色与水平朝向。
+        let trails=|scene:&mut Scene,assets:&mut Assets,front:bool|->Result<()> {
+            use dnf_pvf::ui::parameters::{Image,SpriteRef};
+            for (n,(image,[dx,dy])) in object.shower_images(actor.runtime.resources.now_ms,front).enumerate() {
+                let [x,y,_]=object.position();
+                let [x,y]=world.screen_position([x,y,0],layer);
+                let sprite=SpriteRef{path:"character/mage/effect/elementalshower/dummy.img".into(),frame:image as i32};
+                let id=scene.add_control(Control::new(format!("elemental-shower-{}-{}-{front}-{n}",character.slot,object.id),
+                    [x+dx,y+dy],Parameters::Image(Image{sprite,effect:2}))?,assets)?;
+                scene.sprite_styles.insert(id.index(),SpriteStyle{scale:[if object.motion.right{1.}else{-1.},1.],
+                    effect:2,..Default::default()});
+            }
+            Ok(())
+        };
+        if !ground {trails(scene,assets,false)?;}
         for (n, (order, path, clock, main, [dx, dy], scale)) in layers.into_iter().enumerate() {
             let id = scene.add_control(
                 Control::new(
@@ -595,14 +682,22 @@ impl ActorView {
                     scale * object.layer_scale(order)
                 },
             )?;
-            if object.particle.is_some() {
+            // 64F6D0、64F7D0 直接改主体 ANI 的透明度，定点登记的物件也能有独立消失阶段。
+            if object.particle.is_some() || (main && object.motion.alpha != 1.) {
                 scene.set_alpha(id, object.motion.opacity())?;
             }
             if main {
-                scene.states[id.index()].animation_color = object.action_color();
+                scene.states[id.index()].animation_color = object.layer_color(true);
+                scene.states[id.index()].animation_overlay = object.cloud_flash();
                 primary = Some(id);
+            } else if let Some(color)=object.layer_color(false) {
+                scene.states[id.index()].animation_color = Some(color);
+            }
+            if let Some(overlay)=scene.contact_overlay(object.local_identity()){
+                scene.states[id.index()].animation_overlay=Some(overlay);
             }
         }
+        if !ground {trails(scene,assets,true)?;}
         // 6BE4F0 的前景纯色重绘仍使用同一 ANI、朝向、锚点和比例，不创建第二份命中对象。
         if !ground && let Some(color) = object.native_overlay() && let Some(clock) = &object.animation {
             let id = scene.add_control(Control::new(
@@ -614,13 +709,17 @@ impl ActorView {
             if object.particle.is_some() { scene.set_alpha(id,object.motion.opacity())?; }
         }
         if !ground {
-            object.draw_native_tail(actor.particles.quality,actor.runtime.resources.now_ms,|n,frame| {
+            let mut draw_tail=|n:usize,frame:&dnf_game::passive_object::WorldAnimation| {
                 let id=scene.add_control(Control::new(
                     format!("native-tail-{}-{}-{n}",character.slot,object.id),world.screen_position(frame.position,layer),
                     Parameters::Animation{path:frame.path.to_owned()},
                 )?,assets)?;
-                scene.sync_game_animation(id,&frame.animation,false,frame.scale)?;Ok(())
-            })?;
+                scene.sync_game_animation(id,&frame.animation,false,frame.scale)?;
+                if let Some(alpha)=frame.alpha {scene.set_alpha(id,alpha)?;}
+                Ok(())
+            };
+            object.draw_native_tail(actor.particles.quality,actor.runtime.resources.now_ms,&mut draw_tail)?;
+            object.draw_spiral_tail(actor.runtime.position(),actor.particles.quality,actor.runtime.resources.now_ms,draw_tail)?;
         }
         let definition = &object.definition;
         if let Some(alpha) = world
@@ -674,7 +773,7 @@ impl ActorView {
         actor: &PlayerCharacter,
         local: bool,
     ) -> Result<()> {
-        self.draw_in_map_body(scene, assets, world, actor, local).map(|_| ())
+        self.draw_in_map_body(scene, assets, world, actor, local, false).map(|_| ())
     }
 
     /// 返回实际提交的主体与穿戴层范围，酒馆用它参与公共角色拾取和描边。
@@ -685,19 +784,26 @@ impl ActorView {
         world: &MapScene,
         actor: &PlayerCharacter,
         local: bool,
+        unsummoning: bool,
     ) -> Result<crate::town::TownBody> {
         let character = &self.character;
         let temporary=&actor.runtime.resources.motions.temporary_equipment;
         if self.temporary_appearances.borrow().as_ref().is_none_or(|(revision,_)|*revision!=temporary.revision()) {
-            let appearances=self.appearances.iter().map(|(&key,appearance)|
-                Ok((key,appearance.with_temporary_equipment(assets,temporary,key)?))).collect::<Result<_>>()?;
+            let appearances=self.appearances.iter().map(|(&key,appearance)| {
+                let current = if actor.runtime.resources.motions.independent_layers(key).is_some() {
+                    appearance.clone()
+                } else {
+                    appearance.with_temporary_equipment(assets,temporary,key)?
+                };
+                Ok((key, current))
+            }).collect::<Result<_>>()?;
             *self.temporary_appearances.borrow_mut()=Some((temporary.revision(),appearances));
         }
         let cache=self.temporary_appearances.borrow();
         let appearances=&cache.as_ref().context("missing temporary equipment composition")?.1;
         let screen = world.screen_position(actor.runtime.position(), Layer::Normal);
         if let Some(layer) = &actor.effects.mono_layer {
-            let alpha = layer.alpha(|| world.in_view(layer.origin), actor.runtime.resources.now_ms);
+            let alpha = layer.alpha(|| world.in_view_with_margin(layer.origin,layer.margin), actor.runtime.resources.now_ms);
             if alpha != 0 {
                 scene.mono_layers.push((layer.layer.draw_order(), layer.frame, alpha));
             }
@@ -720,6 +826,18 @@ impl ActorView {
         let appearance = appearances
             .get(&motion)
             .context("actor appearance missing")?;
+        let luminous=actor.runtime.resources.motions.independent_layers(motion)
+            .and_then(|_|actor.bellatrix_alpha());
+        let combo_overlay=actor.combo_mastery_overlay();
+        let bellatrix_warning=actor.bellatrix_warning();
+        // 706391、7063B7 的两件附层与当前 EQU 共用排序，保留各自的暂停和淡出时钟。
+        let equipment_slots = actor.equipment_animation_slots();
+        let inserted = equipment_slots.clone().filter(|&i| actor.effects.animations[i].attached).collect::<Vec<_>>();
+        let composed = (!inserted.is_empty()).then(|| appearance.merge_layers(inserted.iter().map(|&i| {
+            let layer = &actor.effects.animations[i];
+            (layer.layer, layer.path.clone(), false)
+        }).collect()));
+        let appearance = composed.as_ref().map_or(appearance, |(a,_)|a);
         // 880430、5BA150 定帧残影使用角色自身的装备动作和独立旋转，不占本体的控件索引。
         if actor.particles.quality >= 1 {
             for (n, trail) in actor.effects.afterimages.iter()
@@ -755,7 +873,15 @@ impl ActorView {
             }
         }
         // 状态的后层和前层不能插入装备与主体的连续层索引。
-        let draw_status = |scene: &mut Scene, assets: &mut Assets, back: bool| -> Result<()> {
+        let draw_status = |scene: &mut Scene, assets: &mut Assets, body: Option<usize>| -> Result<()> {
+            let projection = status::Projection {
+                screen,
+                height: actor.runtime.height,
+                z: actor.runtime.position()[2],
+                mirrored,
+                damage: actor.runtime.action.state == dnf_game::character::state::CharacterState::Damage,
+                alpha: 255,
+            };
             let layers = actor
                 .runtime
                 .resources
@@ -763,54 +889,17 @@ impl ActorView {
                 .layers()
                 .chain(actor.runtime.appendages.layers());
             for (index, layer) in layers.enumerate() {
-                if layer.back != back {
+                if layer.back != body.is_none() {
                     continue;
                 }
-                let mut point = [screen[0], screen[1] - layer.z];
-                if layer.owner == Some(dnf_game::character::active_status::ActiveStatus::Sleep) {
-                    // 52697B..526A88 的睡眠气泡只在状态四显示，依据当前受击帧而非站立身高。
-                    if actor.runtime.action.state
-                        != dnf_game::character::state::CharacterState::Damage
-                    {
-                        continue;
-                    }
-                    let Some(frame) = clock.frame else { continue };
-                    let clip = assets.animation(&appearance.layers[appearance.body_layer])?;
-                    let bounds = clip
-                        .frames
-                        .get(frame)
-                        .context("missing sleep body frame")?
-                        .bounds(assets, 1.)?;
-                    let side = if mirrored { 0.75 } else { -0.75 };
-                    point = [
-                        dnf_game::numeric::truncate_i32(
-                            f64::from(screen[0]) + side * f64::from(bounds.right),
-                        ),
-                        dnf_game::numeric::truncate_i32(
-                            f64::from(screen[1]) - 0.5 * f64::from(bounds.top),
-                        ),
-                    ];
-                }
-                let id = scene.add_control(
-                    Control::new(
-                        format!("actor-status-{}-{index}", character.slot),
-                        point,
-                        Parameters::Animation {
-                            path: layer.path.clone(),
-                        },
-                    )?,
-                    assets,
-                )?;
-                // 5266DB..5266E9 将 +CC 的左向传到 5267FA。出血循环随角色实时转向。
-                let flip = mirrored
-                    && layer.owner == Some(dnf_game::character::active_status::ActiveStatus::Bleeding);
-                scene.sync_game_animation(id, &layer.animation, flip, 1.)?;
+                projection.draw(scene, assets, format!("actor-status-{}-{index}", character.slot),
+                    layer, body.filter(|_| clock.frame.is_some()))?;
             }
             Ok(())
         };
         // +104 的负层在角色背后，同层保持原挂接顺序。
         let mut attached = actor.effects.animations.iter().enumerate()
-            .filter(|(_, effect)| effect.attached && !effect.ground).collect::<Vec<_>>();
+            .filter(|(i, effect)| effect.attached && !effect.ground && !equipment_slots.contains(i)).collect::<Vec<_>>();
         attached.sort_by_key(|(_, effect)| effect.layer);
         let draw_attached = |scene: &mut Scene, assets: &mut Assets, body_start: Option<usize>| -> Result<()> {
             let back = body_start.is_none();
@@ -835,7 +924,9 @@ impl ActorView {
                     && slot == index
                 {
                     scene.actor_effects.insert(scene.states.len(), BodyEffects {
+                        radial_dodge: None,
                         armor: None,
+                        invincible: None,
                         outline: None,
                         cancel: None,
                         redraw: Some((start, rgba)),
@@ -849,8 +940,9 @@ impl ActorView {
         };
         // 4A6FCA、4A72BE 在主体前后各绘制一次对应的层，保留相同的对象索引和时钟。
         let draw_stationary = |scene: &mut Scene, assets: &mut Assets, back: bool| -> Result<()> {
-            for (index,(effect,alpha)) in actor.effects.stationary.iter().map(|e|(e,None))
-                .chain(actor.effects.attached_flying()).enumerate() {
+            for (index,(effect,alpha,scale)) in actor.effects.stationary.iter().map(|e|(e,None))
+                .chain(actor.effects.attached_flying()).map(|(e,alpha)|(e,alpha,1.))
+                .chain(actor.runtime.cursor_effects().map(|e|(e,None,actor.runtime.cursor_scale()))).enumerate() {
                 if effect.behind_body != back { continue; }
                 let at=world.screen_position(effect.position,Layer::Normal);
                 let path = assets.varied_animation(&effect.path, effect.variation, &effect.path)?;
@@ -859,7 +951,7 @@ impl ActorView {
                     at,
                     Parameters::Animation {path},
                 )?,assets)?;
-                scene.sync_game_animation(id, &effect.animation, effect.mirrored, 1.)?;
+                scene.sync_game_animation(id, &effect.animation, effect.mirrored, scale)?;
                 if let Some(alpha)=alpha {scene.states[id.index()].animation_alpha=Some(alpha);}
                 if effect.clip_ground {
                     // 643C21..643C99 只画地面线以上的两个剑身图层。
@@ -870,7 +962,7 @@ impl ActorView {
             Ok(())
         };
         draw_stationary(scene, assets, true)?;
-        draw_status(scene, assets, true)?;
+        draw_status(scene, assets, None)?;
         draw_attached(scene, assets, None)?;
         let prefix = format!("actor-{}", character.slot);
         self.career.draw(scene, assets, &prefix, screen, mirrored, true)?;
@@ -893,10 +985,14 @@ impl ActorView {
                 .effects
                 .action_color
                 .and_then(|v| v.sample(actor.skill_environment.now_ms));
-            if number==appearance.body_layer {
+            if let Some((_,indices))=&composed && let Some(i)=indices.iter().position(|&n|n==number) {
+                let layer = &actor.effects.animations[inserted[i]];
+                scene.sync_game_animation(id,&layer.animation,mirrored,layer.scale)?;
+                scene.states[id.index()].animation_alpha = layer.alpha;
+            } else if number==appearance.body_layer {
                 scene.sync_game_animation(id,clock,mirrored,color.map_or(1.,|v|v.1))?;
             } else {
-                scene.sync_game_layer(id,clock,mirrored,color.map_or(1.,|v|v.1))?;
+                scene.sync_equipment_layer(id,assets,clock,mirrored,color.map_or(1.,|v|v.1))?;
             }
             if actor.runtime.skill_effects.priest_13 && appearance.weapon_layers.contains(&number) {
                 scene.set_visible(id, false)?;
@@ -912,10 +1008,21 @@ impl ActorView {
             let weapon = if color.is_none() && appearance.weapon_layers.contains(&number) {
                 weapon_color
             } else { None };
+            // 7309F1 仅排除首帧图形效果为 2 的附层。755FDE 的到期预警只提交当前主体。
+            let combo = if combo_overlay.is_some() && number != appearance.body_layer {
+                let layer=assets.animation(&appearance.layers[number])?;
+                combo_overlay.filter(|_| layer.frames.first().is_some_and(|frame|frame.effect!=2))
+            } else { combo_overlay };
             scene.states[id.index()].animation_overlay_monochrome=weapon.is_none_or(|(_,_,monochrome)|monochrome);
-            scene.states[id.index()].animation_overlay = weapon.map(|(mode,color,_)|(mode,color)).or(actor.effects.body_overlay)
+            scene.states[id.index()].animation_overlay = actor.runtime.network_identity.and_then(|target|scene.contact_overlay(target))
+                .or_else(||weapon.map(|(mode,color,_)|(mode,color))).or(actor.effects.body_overlay)
+                .or(combo)
+                .or_else(||(number==appearance.body_layer).then_some(bellatrix_warning).flatten())
+                .or_else(||(number==appearance.body_layer).then(||actor.white_tiger_overlay()).flatten())
                 .or_else(||(number==appearance.body_layer).then(||actor.fire_bomb.as_ref().and_then(|b|b.body_overlay())).flatten());
-            if let Some(alpha) = actor.effects.equipment_alpha {
+            if number!=appearance.body_layer && let Some(alpha)=luminous {
+                scene.states[id.index()].animation_alpha=Some(alpha);
+            } else if let Some(alpha) = actor.effects.equipment_alpha {
                 scene.set_alpha(id, alpha)?;
             } else if let Some(alpha) = actor.runtime.common_skills.protection_alpha() {
                 // 4BE277 → 4A4B30 → AD79D0 递归覆盖主体和穿戴层，保留原颜色及图形效果。
@@ -935,12 +1042,14 @@ impl ActorView {
                 .insert(first + appearance.layers.len() - 1, trail);
         }
         self.career.draw(scene, assets, &prefix, screen, mirrored, false)?;
-        draw_status(scene, assets, false)?;
+        draw_status(scene, assets, Some(first + appearance.body_layer))?;
         let effects = &actor.effects.body;
         let cancel = effects
             .cancel_frame(actor.runtime.elapsed_ms())
             .filter(|c| c.alpha != 0);
-        if effects.armor.is_some() || cancel.is_some() {
+        // APC 解除召唤也会关闭交互开关，此时只保留原退场渐隐。
+        let invincible = if unsummoning { None } else { actor.runtime.invincible_brightness() };
+        if effects.armor.is_some() || invincible.is_some() || cancel.is_some() || effects.radial_dodge.is_some() {
             let cancel = if let Some(c) = cancel {
                 let previous = appearances.get(&c.motion).context("cancel body missing")?;
                 let clip = assets.animation(&previous.layers[previous.body_layer])?;
@@ -958,6 +1067,8 @@ impl ActorView {
                 first,
                 BodyEffects {
                     armor: effects.armor,
+                    radial_dodge: effects.radial_dodge.map(|(d, a)| (d, a, actor.particles.quality >= 2)),
+                    invincible,
                     outline: None,
                     cancel,
                     redraw: None,
@@ -1172,6 +1283,7 @@ impl Spectrum {
             let [ox, oy, oz] = old.position;
             draw_silhouette(
                 &old.visual,
+                old.visual.image.as_ref(),
                 assets,
                 canvas,
                 [x + ox - cx, y + oy - cy - oz + cz],

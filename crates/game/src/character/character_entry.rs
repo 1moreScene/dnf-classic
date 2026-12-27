@@ -69,6 +69,43 @@ pub struct MovementSurface {
     pub map_index: i32,
     pub shadow_type: ShadowType,
 }
+
+impl MovementSurface {
+    /// 4BAB70(2) 按当前地下城选取 108C3F8 表中的移动粒子 13、39、46。
+    pub(crate) fn movement_particle(self) -> &'static str {
+        let dungeon = u16::try_from(self.dungeon_index).ok();
+        if crate::dungeon::water_bubbles(dungeon) {
+            "common/commoneffect/particle/waterbubblemove.ptl"
+        } else if dungeon == Some(40) {
+            "common/commoneffect/particle/snowmove.ptl"
+        } else {
+            "common/commoneffect/particle/dustmove.ptl"
+        }
+    }
+
+    /// 4BA8D0 按副本编号写入地形，4BAB70(0/1) 选择落地的大、小粒子。地形值并非副本编号。
+    pub(crate) fn landing_particle(self, large: bool) -> &'static str {
+        let dungeon = u16::try_from(self.dungeon_index).ok();
+        if crate::dungeon::water_bubbles(dungeon) {
+            if large {
+                "common/commoneffect/particle/waterbubblelarge.ptl"
+            } else {
+                "common/commoneffect/particle/waterbubblesmall.ptl"
+            }
+        } else if dungeon == Some(40) {
+            if large {
+                "common/commoneffect/particle/snowdownlarge.ptl"
+            } else {
+                "common/commoneffect/particle/snowdownsmall.ptl"
+            }
+        } else if large {
+            "common/commoneffect/particle/dustdownlarge.ptl"
+        } else {
+            "common/commoneffect/particle/dustdownsmall.ptl"
+        }
+    }
+}
+
 pub trait CharacterEntryEnvironment: ActionEntryEnvironment {
     /// 原全局本地角色比较，不能用控制端标志替代。
     fn is_local_actor(&self) -> bool;
@@ -96,6 +133,65 @@ pub trait CharacterEntryEnvironment: ActionEntryEnvironment {
     fn recalculate_skill_levels(&mut self) -> Result<()>;
 }
 impl CharacterActionState {
+    /// 4E88D0、6EDD4E 共用冲刺攻击的声音、攻击资料、主体与按实际帧时长减速的运动。
+    pub(crate) fn install_dash_attack(
+        movement: &mut MovementControlState,
+        physics: &mut PhysicsControlState,
+        environment: &mut impl CharacterEntryEnvironment,
+    ) -> Result<()> {
+        environment.play_dash_attack_sound();
+        let attack = environment.attack_info(ActionMotion::DashAttack, 0);
+        environment.install_attack_info(attack)?;
+        let body = environment.body_motion(ActionMotion::DashAttack, 0);
+        environment.install_body_motion(body)?;
+        movement.set_rates([1, 2], [1000, 1000], [1., 1.], physics, environment)?;
+        ensure!(
+            environment.has_body_motion(),
+            "native dash attack body missing"
+        );
+        let duration = environment.dash_attack_deceleration_time()?;
+        // 原先对物理速度取绝对值再截断，负方向不能产生负的基础速度。
+        let speed = truncate_i32(f64::from(physics.axes[0].velocity).abs());
+        let acceleration = speed
+            .wrapping_mul(-1000)
+            .checked_div(duration)
+            .ok_or_else(|| anyhow::anyhow!("native dash attack division fault"))?;
+        movement.set_axis_parameters(
+            0,
+            MovementAxisControl {
+                parameters: MovementAxisParameters {
+                    straight_speed: speed,
+                    diagonal_speed: speed,
+                    acceleration,
+                },
+                accept_direction_input: false,
+                stop_at_zero_velocity: true,
+            },
+            physics,
+        )?;
+        movement.set_axis_parameters(
+            1,
+            MovementAxisControl {
+                parameters: MovementAxisParameters {
+                    straight_speed: 0,
+                    diagonal_speed: 0,
+                    acceleration: 0,
+                },
+                accept_direction_input: false,
+                stop_at_zero_velocity: false,
+            },
+            physics,
+        )?;
+        let facing = environment.facing();
+        movement.set_directions(
+            [facing, MovementDirection::Stopped],
+            false,
+            physics,
+            environment,
+        )?;
+        Ok(())
+    }
+
     /// 原 4E88D0 在公共入口之前停止旧奔跑声音；受击等公共状态也必须经过此处。
     pub(crate) fn begin_common_entry(
         &mut self,
@@ -212,56 +308,7 @@ impl CharacterActionState {
             actor.set_gravity(GravityMode::WeightAdjusted, 0, physics, environment)?;
         }
         if requested == CharacterState::DashAttack {
-            environment.play_dash_attack_sound();
-            let attack = environment.attack_info(ActionMotion::DashAttack, 0);
-            environment.install_attack_info(attack)?;
-            let body = environment.body_motion(ActionMotion::DashAttack, 0);
-            environment.install_body_motion(body)?;
-            movement.set_rates([1, 2], [1000, 1000], [1., 1.], physics, environment)?;
-            ensure!(
-                environment.has_body_motion(),
-                "native dash attack body missing"
-            );
-            let duration = environment.dash_attack_deceleration_time()?;
-            // 原先对物理速度取绝对值再截断，负方向不能产生负的基础速度。
-            let speed = truncate_i32(f64::from(physics.axes[0].velocity).abs());
-            let acceleration = speed
-                .wrapping_mul(-1000)
-                .checked_div(duration)
-                .ok_or_else(|| anyhow::anyhow!("native dash attack division fault"))?;
-            movement.set_axis_parameters(
-                0,
-                MovementAxisControl {
-                    parameters: MovementAxisParameters {
-                        straight_speed: speed,
-                        diagonal_speed: speed,
-                        acceleration,
-                    },
-                    accept_direction_input: false,
-                    stop_at_zero_velocity: true,
-                },
-                physics,
-            )?;
-            movement.set_axis_parameters(
-                1,
-                MovementAxisControl {
-                    parameters: MovementAxisParameters {
-                        straight_speed: 0,
-                        diagonal_speed: 0,
-                        acceleration: 0,
-                    },
-                    accept_direction_input: false,
-                    stop_at_zero_velocity: false,
-                },
-                physics,
-            )?;
-            let facing = environment.facing();
-            movement.set_directions(
-                [facing, MovementDirection::Stopped],
-                false,
-                physics,
-                environment,
-            )?;
+            Self::install_dash_attack(movement, physics, environment)?;
         }
         let accepted = actor.enter_action(request, movement, physics, environment)?;
         match requested {

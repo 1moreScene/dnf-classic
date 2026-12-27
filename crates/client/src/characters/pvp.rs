@@ -266,6 +266,17 @@ impl Lobby {
 }
 
 impl CharacterFlow {
+    /// 实体空格、待战普攻和出战提示共用输入限制，聊天与模态窗口优先。
+    pub(super) fn request_fight(&mut self, scene: &Scene) -> Result<bool> {
+        if self.state.pending || self.pad.editing() || self.touch_blocked(scene) {
+            return Ok(false);
+        }
+        match &mut self.dungeon {
+            Some(dungeon) => dungeon.request_fight(),
+            None => Ok(false),
+        }
+    }
+
     /// 与地下城战斗命令共用有序发送队列，回执在通知分派时消费。
     pub(super) fn send_pvp(&self, cmd: Command) -> Result<()> {
         let (op, body) = cmd.body()?;
@@ -325,6 +336,10 @@ impl CharacterFlow {
             self.pvp.team_menu = false;
             self.pvp.ready = [false; 8];
             self.pvp.room = number;
+            self.game_ui.navigation.in_pvp_room = number.is_some();
+            if number.is_some() {
+                self.party.close_town_windows();
+            }
         }
         self.party.sync_pvp_invites(&self.pvp);
         if let Some(room) = own {
@@ -399,6 +414,9 @@ impl CharacterFlow {
                     *ready = flag != 0;
                 }
             } else if let [0, code] = f.body[..] {
+                if f.opcode == PVP_REQUEST_FIGHT && let Some(d) = &mut self.dungeon {
+                    d.request_fight_failed();
+                }
                 let message = match (f.opcode, code) {
                     (54, 6) => Some(154),
                     (101, 17) => Some(25024),
@@ -530,7 +548,11 @@ impl CharacterFlow {
                 let now = self.session_elapsed.wrapping_add(scene.elapsed_ms) as i32;
                 if let Some(d) = &mut self.dungeon {
                     match f.opcode {
-                        TURN_PLAYER => d.pvp_turn(&f.body, now)?,
+                        TURN_PLAYER => {
+                            d.pvp_turn(&f.body, now)?;
+                            // 换轮后即使仍是替补，也不能用上一轮尚未抬起的手指报名。
+                            self.pad.layout(None);
+                        }
                         REQUEST_FIGHT => {
                             let n = r.u8()?;
                             r.finish()?;
@@ -656,6 +678,10 @@ impl CharacterFlow {
             if e.name == "pvp:survival-info" && matches!(e.kind, EventKind::Clicked) {
                 self.key_state("End", true);
                 self.key_state("End", false);
+                return Ok(true);
+            }
+            if e.name == "pvp:request-fight" && matches!(e.kind, EventKind::Clicked) {
+                self.request_fight(scene)?;
                 return Ok(true);
             }
             if !self.pvp.showing_panel() {
@@ -984,7 +1010,8 @@ impl CharacterFlow {
             let d = self.dungeon.as_ref().context("missing PVP battle")?;
             let room = d.pvp_room().context("missing PVP seats")?;
             if room.state.mode == 4 && d.pvp_started() {
-                let [left, top] = scene.touch_pvp_counter.map_or([418, 71], |[x, y, ..]| [x, y]);
+                let [left, top] = scene.touch_pvp_counter
+                    .map_or([418 + scene.right_offset(), 71], |[x, y, ..]| [x, y]);
                 layout::image(scene, assets, "pvp-teams", DEATHMATCH, 0, [left, top])?;
                 for group in [0, 1] {
                     let Some(seat) = room
@@ -1018,11 +1045,13 @@ impl CharacterFlow {
                 && (!scene.touch_controls || scene.touch_pvp_info.is_some())
             {
                 let folded = x == 614 || scene.touch_pvp_revival.is_some();
-                let [x, top] = scene.touch_pvp_info.unwrap_or([x, 111]);
+                // 保留 A414C0 的开合行程，收起时只在实际右边缘露出页签。
+                let [x, top] = scene.touch_pvp_info.unwrap_or([x + scene.right_offset(), 111]);
                 layout::image(scene, assets, "pvp-info", DEATHMATCH, 3, [x, top])?;
                 // 仅 Info 页签接收触点，复用 End 的防连按和开合动画，不穿透模态窗口。
                 if scene.touch_pvp_info.is_some() && scene.modal_start == 0 {
-                    scene.touch_button(assets, "pvp:survival-info", [x, top, 26, 34])?;
+                    let [w, h] = crate::dungeon::pvp::SURVIVAL_TAB;
+                    scene.touch_button(assets, "pvp:survival-info", [x, top, w, h])?;
                 }
                 if !folded {
                     let label = assets
@@ -1094,18 +1123,28 @@ impl CharacterFlow {
             if d.pvp_waiting() {
                 let seat = room.seat(local).context("missing PVP reserve")? as u8;
                 let registered = d.pvp_registered(seat);
-                let prompt = assets
-                    .strings
-                    .getStr(if registered { 4114 } else { 4113 })?
-                    .to_owned();
+                let prompt = assets.strings.getStr(if registered { 4114 } else { 4113 })?;
+                // 沿用原申请和取消词条，触屏只把键名换成 6010「普通攻击」。
+                let prompt = if scene.touch_controls {
+                    prompt.replace("空格", assets.strings.getStr(6010)?)
+                } else {
+                    prompt.to_owned()
+                };
+                let [x, y, width, line] = [0, 355, 640, 16];
                 crate::dialog::centered(
                     scene,
                     assets,
                     font,
                     "pvp-volunteer",
                     &prompt,
-                    [0, 355, 640, 16],
+                    [x, y, width, line],
                 )?;
+                if scene.touch_controls && scene.modal_start == 0 {
+                    // 申请图和说明两行共用点击区，不覆盖下面的五秒警告和快捷物品栏。
+                    let w = font.width(&prompt)?;
+                    scene.touch_button(assets, "pvp:request-fight",
+                        [x + (width - w) / 2, y - line, w, line * 2])?;
+                }
                 if registered {
                     let cancel = assets.strings.getStr(4115)?.to_owned();
                     crate::dialog::centered(
@@ -1135,7 +1174,7 @@ impl CharacterFlow {
                     let [tx, ty] = assets.sprite(TIME, 12)?.trim;
                     [x - tx, y - ty]
                 } else {
-                    [0, 0]
+                    [scene.right_offset(), 0]
                 };
                 layout::image(scene, assets, "pvp-clock", TIME, 12, [dx, dy])?;
                 for (slot, frame) in time_digits(ms).into_iter().enumerate() {
@@ -1695,14 +1734,20 @@ fn draw_banner(
     let team = matches!(mode, 1 | 2);
     let survival = mode == 4;
     if !team {
+        // 第 86 帧是通栏底色。只有底色随视口展开，胜负字样仍按原尺寸居中。
+        let mut scale = [1.; 2];
+        let [left, _] = scene.screen_view().fill(&mut scale);
         let strip = layout::image(
             scene,
             assets,
             "pvp-strip",
             RESULT_IMG,
             86,
-            [0, if survival { -42 } else { 0 }],
+            [left, if survival { -42 } else { 0 }],
         )?;
+        if scale[0] != 1. {
+            scene.set_image_scale(strip, [0; 2], scale)?;
+        }
         scene.set_alpha(strip, alpha.min(90) as u8)?;
     }
     if survival && banner != 106 {

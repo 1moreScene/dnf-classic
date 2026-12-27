@@ -20,14 +20,14 @@ fn mami(assets:&Assets,position:[i32;3],right:bool)->Result<Apc> {
 /// 在同一Scene隐藏实际物件及其独立图形作差分，不用另一次绘制改变尾迹采样。
 fn capture(room:&mut DungeonScene,assets:&mut Assets,font:&mut Font,local:&ActiveCharacter,out:&std::path::Path,
     right:bool,phase:&str)->Result<usize> {
-    let mut scene=room.scene(assets,font,local)?;let mut full=Canvas::new(640,480)?;
-    scene.render(assets,font,&mut full)?;let mut repeated=Canvas::new(640,480)?;scene.render(assets,font,&mut repeated)?;
+    let mut scene=room.scene(assets,font,local)?;let mut full=Canvas::desktop()?;
+    scene.render(assets,font,&mut full)?;let mut repeated=Canvas::desktop()?;scene.render(assets,font,&mut repeated)?;
     assert_eq!(full.pixels,repeated.pixels,"same enhanced Scene {right} {phase}");
     for (i,control) in scene.document.controls.iter().enumerate() {
         if matches!(control.parameters(),Ok(dnf_pvf::ui::Parameters::Animation{path}) if path.to_ascii_lowercase().contains("enhancedmagicmissile"))
             || control.name.starts_with("native-tail-") {scene.states[i].visible=false;}
     }
-    let mut hidden=Canvas::new(640,480)?;scene.render(assets,font,&mut hidden)?;
+    let mut hidden=Canvas::desktop()?;scene.render(assets,font,&mut hidden)?;
     let pixels=full.pixels.iter().zip(&hidden.pixels).filter(|(a,b)|a!=b).count();
     let path=out.join(format!("{right}-{phase}.png"));if path.exists(){std::fs::remove_file(&path)?;}full.save(&path)?;Ok(pixels)
 }
@@ -35,7 +35,9 @@ fn capture(room:&mut DungeonScene,assets:&mut Assets,font:&mut Font,local:&Activ
 /// 正式快捷键与15/05/13/14/17在两端运行；受击框由Game库存提供，尾迹仅绘制不复制命中。
 #[test]
 fn noirpera_enhanced_actual_peer_canvas()->Result<()> {
-    let root=std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");let out=root.join("artifacts/noirpera/render/enhanced");
+    let root=std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let out=std::env::var_os("DNF_ENHANCED_RENDER_DIR").map(std::path::PathBuf::from)
+        .unwrap_or_else(||root.join("artifacts/noirpera/render/enhanced"));
     std::fs::create_dir_all(&out)?;let mut assets=Assets::open(&root.join("dnf-client"))?;let mut rows=vec![];
     for right in [false,true] {
         let (mut host,mut owner)=equipment::tests::party_room(&mut assets,9,0)?;

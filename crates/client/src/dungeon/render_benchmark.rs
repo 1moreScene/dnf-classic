@@ -322,7 +322,7 @@ fn render_workload() -> Result<()> {
         assets,
         font,
         first,
-        Canvas::new(640, 480)?,
+        Canvas::mobile()?,
         true,
         mask.then_some(vignette as crate::window::Decoration),
         Some(Box::new(Frames {

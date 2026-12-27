@@ -91,7 +91,7 @@ impl PassiveObject {
             position,
             ..self.footprint()
         };
-        let floating = self.definition.document.floating_height.unwrap_or_default();
+        let floating = self.floating_height;
         let moving = PassiveObjectCollision {
             footprint: foot,
             pass_type: PassType::from_script(self.pass_type.as_deref()),
@@ -168,6 +168,9 @@ impl PassiveObject {
         if !self.vanish_on_collision() {
             return Ok(false);
         }
+        // D60034 +288 → 675F10。原 4AB330 提交注销后才记录碰撞点，Rust 的 destroy
+        // 会当场消费 +168，故先在同一次碰撞内写入，不以是否安装通用撞墙 ANI 作门。
+        self.arrow_terrain();
         // 接收端保留接触点供 13 核对，take_append_hits 不会把它送入本地结算。
         if let Some((id, contact)) = self.collision_hit(other) {
             if !self.pending_contact {

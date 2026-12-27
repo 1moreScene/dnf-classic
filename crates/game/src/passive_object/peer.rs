@@ -165,7 +165,7 @@ impl ObjectEmitter {
         };
         self.spawn_objects(world, vec![spawn], m.right)?;
         let created = world.instances.last_mut().context("missing PTL object")?;
-        created.peer_id = Some(p.identity);
+        created.receive_projectile(p.identity);
         Ok(created)
     }
 }

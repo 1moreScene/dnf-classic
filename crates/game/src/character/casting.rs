@@ -49,7 +49,7 @@ impl CharacterRuntime {
 pub struct Casting {
     pub skill: i32,
     pub(crate) target_range: Option<i32>,
-    motion: usize,
+    pub(crate) motion: usize,
     /// +2CF8 区分普通施法、投掷和放置，后两者的 +2CFC 是物品编号。
     pub item_style: i32,
     fixed: [i32; 2],
@@ -123,9 +123,41 @@ impl Casting {
     /// 公共入口只由所属职业声明扩展向量，其他职业继续使用其已核实的字段数。
     fn enter_qualified(r:&mut CharacterRuntime,request:ActionEntryRequest,release_rate:i32,motion:i32,native_mage:bool)->Result<Self>{
         let mut cast = match request.arguments.as_slice() {
+            // 73539B、735529 连续施法阶段。准备项 -1 由输入或超时触发，不再重复计算施放速度。
+            &[0,0,55,-1,release,3,0,4] if native_mage && release>=0
+                && r.casting.is_some_and(|v|v.skill==55 && v.phase==CastingPhase::Casting) =>
+                Self{skill:55,motion:3,item_style:0,phase:CastingPhase::Preparing,completion:None,
+                    times:[-1,release],rates:[0,4],fixed:[1000;2],target_range:None,gauge_ms:None},
+            &[0,0,59,prepare,release,1,0,0,1000,1000,-1,0,0,speed] if native_mage && prepare>=0 && release>=0
+                && (1..=i32::MAX/10).contains(&speed)
+                && r.casting.is_some_and(|v|v.skill==59 && v.phase==CastingPhase::Casting) =>
+                Self{skill:59,motion:1,item_style:0,phase:CastingPhase::Preparing,completion:None,
+                    times:[prepare,release],rates:[0;2],fixed:[speed*10,1000],target_range:None,gauge_ms:None},
+            // 74FEFD 出手端的速度来自本次请求第三项，两端应用相同的百分比。
+            &[1,0,speed] if native_mage && r.action.state==CharacterState::Casting && (1..=i32::MAX/10).contains(&speed) => {
+                let mut cast=r.casting.context("casting without preparation")?;
+                ensure!(cast.skill==59 && cast.phase==CastingPhase::Preparing && cast.rates==[0;2],"invalid ice field release");
+                cast.phase=CastingPhase::Casting;
+                cast.fixed[1]=speed*10;
+                cast
+            }
+            // 740F21..740F47 等待钻孔车落地，最后一项是控制席已抽取的实验档位。
+            &[0,0,104,prepare,-1,1,4,0,1000,1000,-1,0,0,0..=2] if native_mage && prepare>=0 =>
+                Self{skill:104,motion:1,item_style:0,phase:CastingPhase::Preparing,completion:None,
+                    times:[prepare,-1],rates:[4,0],fixed:[1000;2],target_range:None,gauge_ms:None},
+            // 74 的出手时间由落点队列决定，公共时钟保留 -1 哨兵。
+            &[0,0,74,prepare,-1,2,4,0] if native_mage && prepare>=0 =>
+                Self{skill:74,motion:2,item_style:0,phase:CastingPhase::Preparing,completion:None,
+                    times:[prepare,-1],rates:[4,0],fixed:[1000;2],target_range:None,gauge_ms:None},
+            // 726B56 发送显式两段速率，未开启弹药支援时没有第十一项选择范围。
+            &[0,0,skill,prepare,release,index,4,4,a,b]
+                if index==motion && release_rate==4 && prepare>=0 && release>=0 && a>0 && b>0 =>
+                Self{skill,motion:motion as usize,item_style:0,phase:CastingPhase::Preparing,completion:None,
+                    times:[prepare,release],rates:[4,4],fixed:[a,b],target_range:None,gauge_ms:None},
             // 78CE1E 和 790FF0 两阶段都用攻速，其他入口沿用施放速度。
-            &[0, 0, skill, prepare, release, index, first @ (3 | 4), rate]
-                if index == motion && rate == release_rate && (first == 4 || rate == 3)
+            // 6EA1C1..6EA1DC 的抛沙两段均取来源二，调用者也必须明确选择二。
+            &[0, 0, skill, prepare, release, index, first @ (2 | 3 | 4), rate]
+                if index == motion && rate == release_rate && (first == 4 || first == rate)
                     && prepare >= 0 && release >= 0 => Self {
                 skill,
                 target_range: None,
@@ -160,12 +192,13 @@ impl Casting {
                 if index==motion && rate==release_rate && prepare>=0 && release>=0 && radius>=0 && a>0 && b>0 =>
                 Self{skill,motion:motion as usize,item_style:0,phase:CastingPhase::Preparing,completion:None,
                     times:[prepare,release],rates:[first,rate],fixed:[a,b],target_range:Some(radius),gauge_ms:None},
-            [0,0,skill,prepare,release,index,4,4,a,b,radius,charge,extra @ ..]
+            [0,0,skill,prepare,release,index,4,rate,a,b,radius,charge,extra @ ..]
                 if native_mage && extra.len()<=2 && *index==motion && *prepare>=0 && *release>=0
+                    && *rate==if matches!(*skill,58|59) {0}else{4}
                     && *a>0 && *b>0 && *radius>=-1 && *charge>=0
                     && extra.first().is_none_or(|v|matches!(v,0|1)) =>
                 Self{skill:*skill,motion:motion as usize,item_style:0,phase:CastingPhase::Preparing,completion:None,
-                    times:[*prepare,*release],rates:[4;2],fixed:[*a,*b],target_range:(*radius>=0).then_some(*radius),gauge_ms:None},
+                    times:[*prepare,*release],rates:[4,*rate],fixed:[*a,*b],target_range:(*radius>=0).then_some(*radius),gauge_ms:None},
             [2] if r.action.state==CharacterState::Casting => {
                 let mut cast=r.casting.context("target selection without preparation")?;
                 ensure!(cast.phase==CastingPhase::Preparing && cast.target_range.is_some(),"invalid target selection");
@@ -176,10 +209,15 @@ impl Casting {
                 r.casting=Some(cast);
                 return Ok(cast);
             }
-            [1]|[1,_] if r.action.state == CharacterState::Casting => {
+            [1]|[1,_] if r.action.state == CharacterState::Casting
+                || native_mage && request.arguments.len()==2
+                    && matches!(r.action.state,CharacterState::Standing|CharacterState::Running)
+                    && r.casting.is_some() => {
                 let mut cast = r.casting.context("casting without preparation")?;
                 ensure!(
-                    (cast.phase == CastingPhase::Preparing || cast.phase==CastingPhase::Recovery)
+                    (cast.phase == CastingPhase::Preparing || cast.phase==CastingPhase::Recovery
+                        // 740D27 只查雷击间隔。首次准星出现后的出手动作尚未播完时也允许首次落雷。
+                        || native_mage && cast.skill==55 && request.arguments==[1])
                     && (request.arguments.len()==1 || cast.target_range.is_some() || native_mage),
                     "duplicate cast release"
                 );
@@ -219,10 +257,12 @@ impl Casting {
         )?;
         r.movement
             .set_directions([MovementDirection::Stopped; 2], false, &mut r.physics, res)?;
-        cast.times[index] = cast.times[index]
-            .wrapping_mul(1000)
-            .checked_div(r.movement.animation_rate)
-            .context("zero casting rate")?;
+        if cast.times[index]>=0 {
+            cast.times[index] = cast.times[index]
+                .wrapping_mul(1000)
+                .checked_div(r.movement.animation_rate)
+                .context("zero casting rate")?;
+        }
         r.action.finish_common_entry(request, res)?;
         // 4E8C7C..4E8CC9 在瞬发动作补时之前登记进度，倍率已在上面应用一次。
         cast.gauge_ms = (index == 0 && cast.rates[0] == 4).then_some(cast.times[0]);
@@ -237,8 +277,18 @@ impl Casting {
         r.casting = Some(cast);
         Ok(cast)
     }
+    /// 6F65F1 在公共入口完成后再次写入速度。仅准备段同时折半已换算的准备时间和原出手时间。
+    pub(crate) fn double_throw(r:&mut CharacterRuntime)->Result<()> {
+        let Some(cast)=r.casting.as_mut().filter(|c|c.item_style==1) else {return Ok(())};
+        let rates=[r.movement.movement_rate.wrapping_mul(2),r.movement.animation_rate.wrapping_mul(2)];
+        r.movement.set_rates([0;2],rates,[1.;2],&mut r.physics,&mut r.resources)?;
+        if cast.phase==CastingPhase::Preparing {cast.times=cast.times.map(|v|v/2);}
+        Ok(())
+    }
     /// 74E354 在普通施法已经按施放速度换算后读取准备时长，作为额外蓄力的起点。
     pub(crate) fn preparation_ms(self)->i32 {self.times[0]}
+    /// 6E32B9 取已按来源速度修正的出手时长，供动作同步的屏幕震动共用。
+    pub(crate) fn release_ms(self)->i32 {self.times[1]}
     /// 74E37C 写入 -1 关闭公共自动出手，派生蓄力仍共用同一状态时钟与读条。
     pub(crate) fn hold_preparation(&mut self) {self.times[0]=-1;}
     /// 4C2948..4C2A33。两端各自消费一次完成效果，等待对端出手通知时也不能重复创建。

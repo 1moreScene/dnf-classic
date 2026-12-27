@@ -9,14 +9,16 @@ use std::time::Instant;
 
 /// 单独画战斗层，消除地图和界面本身的像素干扰。
 fn empty(assets: &mut Assets) -> Result<Scene> {
-    Scene::from_document(
+    let mut scene = Scene::from_document(
         "impact",
         Document {
             encoding: "utf-8-bom",
             controls: vec![],
         },
         assets,
-    )
+    )?;
+    scene.enable_wide_preview();
+    Ok(scene)
 }
 
 /// 由攻击资料和接触框生成一次命中，使用非整数中心检验截断。
@@ -153,7 +155,7 @@ fn elemental_hit_layers() -> Result<()> {
         let mut scene = empty(&mut assets)?;
         hits.draw(&mut scene, &world);
         assert!(scene.states.is_empty());
-        let mut actual = Canvas::new(640, 480)?;
+        let mut actual = Canvas::mobile()?;
         scene.render(&mut assets, &mut font, &mut actual)?;
         let mut old = empty(&mut assets)?;
         for (i, r) in reference.iter_mut().enumerate() {
@@ -165,13 +167,14 @@ fn elemental_hit_layers() -> Result<()> {
             }
         }
         assert_eq!(old.states.len(), hits.len());
-        let mut expected = Canvas::new(640, 480)?;
+        let mut expected = Canvas::mobile()?;
         old.render(&mut assets, &mut font, &mut expected)?;
         assert!(actual.pixels == expected.pixels, "pixel mismatch at {t}");
         if t == 40 {
             for [x, y] in places {
                 assert!(((y - 45)..(y + 25)).any(|row| {
-                    actual.pixels[(row * 640 + x - 40) as usize..(row * 640 + x + 40) as usize]
+                    let center = row as usize * actual.width + (x + actual.ime_origin_x()) as usize;
+                    actual.pixels[center - 40..center + 40]
                         .iter()
                         .any(|p| *p != actual.pixels[0])
                 }));
@@ -202,7 +205,7 @@ fn elemental_hit_layers() -> Result<()> {
     assert_eq!(hits.batches[0].tracks.len(), 12);
     assert_eq!(scene.hit_draws[0].frames.len(), 12);
     assert!(scene.states.is_empty());
-    let mut frame = Canvas::new(640, 480)?;
+    let mut frame = Canvas::mobile()?;
     scene.render(&mut assets, &mut font, &mut frame)?;
     eprintln!(
         "{TARGETS} targets, {} layers, 12 clocks, prepare {:?}, including draw {:?}",
@@ -228,7 +231,7 @@ fn elemental_hit_layers() -> Result<()> {
         }
     }
     let prepared = start.elapsed();
-    let mut expected = Canvas::new(640, 480)?;
+    let mut expected = Canvas::mobile()?;
     old.render(&mut assets, &mut font, &mut expected)?;
     eprintln!(
         "{TARGETS} targets, individual controls prepare {prepared:?}, including draw {:?}",

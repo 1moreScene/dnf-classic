@@ -13,7 +13,12 @@ from version_manifest import DEFAULT_MANIFEST, ROOT, sha256
 sys.path.insert(0, str(ROOT / "tests"))
 
 # 旧安装目录可以逐个生成这些副本的补充图包，最终校验仍要求全部存在。
-DUNGEON_IMAGE_SUPPLEMENTS = ('dungeon-fortress', 'dungeon-charnak', 'dungeon-antberr', 'dungeon-gbl')
+MAGE_IMAGES = ('mage', 'elementalist', 'summoner', 'battle-mage', 'witch')
+DUNGEON_IMAGE_SUPPLEMENTS = ('dungeon-fortress', 'dungeon-charnak', 'dungeon-antberr', 'dungeon-gbl',
+                              *MAGE_IMAGES)
+# 这些清单在选角、战斗和界面入口直接加载。独立校验，不改变旧地图生成器的去重范围。
+SKILL_GROUPS = ('gunner-skill', 'fighter-skill', 'nen-skill', 'striker-skill', 'grappler', 'brawler-skill')
+EXTRA_IMAGES = (*SKILL_GROUPS, 'grappler-storm', 'counted-gauge', 'pvp-90cn')
 # 只复用进入房间时实际挂载的清单。其他场景的同名 IMG 不能代替这里的依赖。
 DUNGEON_IMAGES = ('town', 'town-area', 'town-object', 'town-player', 'game-ui', 'ui', 'job',
                   'dungeon', 'dungeon-maps', 'dungeon-room-edges', 'dungeon-monsters', 'dungeon-monster-actions', 'dungeon-monster-objects',
@@ -23,8 +28,11 @@ DUNGEON_IMAGES = ('town', 'town-area', 'town-object', 'town-player', 'game-ui', 
                   'dungeon-tombstone', 'dungeon-deaths', 'dungeon-underfoot', *DUNGEON_IMAGE_SUPPLEMENTS, 'dungeon-screaming-cave',
                   'dungeon-event', 'dungeon-noirpera-apc', 'equipment-buff', 'appendage',
                   'dungeon-monster-attacks', 'dungeon-monster-height', 'dungeon-zealot', 'dungeon-jungle', 'equipment-apc', 'mastery',
-                  'illusion', 'hundredsword', 'reflectguard')
-DUNGEON_AUDIO = ('audio-resources', 'dungeon-audio', 'dungeon-maps-audio', 'monster-action-audio', 'noirpera-audio', 'noirpera-native-audio', 'naias-audio', 'underfoot-audio', 'fortress-audio', 'charnak-audio', 'antberr-audio', 'gbl-audio', 'vilmark-audio', 'screaming-cave-audio', 'spine-lotus-audio', 'appendage-audio')
+                  'illusion', 'hundredsword', 'reflectguard', 'asurawave')
+DUNGEON_AUDIO = ('audio-resources', 'dungeon-audio', 'dungeon-maps-audio', 'monster-action-audio', 'noirpera-audio', 'noirpera-native-audio', 'mage-audio', 'elementalist-audio', 'summoner-audio', 'battle-mage-audio', 'naias-audio', 'underfoot-audio', 'fortress-audio', 'charnak-audio', 'antberr-audio', 'gbl-audio', 'vilmark-audio', 'screaming-cave-audio', 'spine-lotus-audio', 'appendage-audio')
+
+
+DUNGEON_AUDIO += ('witch-audio',)
 
 
 def check_audio(root, manifests, errors):
@@ -92,6 +100,15 @@ def check_dungeon_dependencies(root, manifests, audio, errors):
     unavailable = {node.attrib['ID'] for node in nodes
                    if node.tag in ('EFFECT', 'AMBIENT') and node.get('FILE')
                    and declared[node.attrib['ID']] == 1 and node.attrib['ID'] in absent}
+
+    # MOB 和 ATK 没有写入原生回调直接启动的声组。旧包内部摘要一致也可能少了整个声组。
+    from audio_resources import native_monster_tags, resolve
+    requested = native_monster_tags()
+    native = resolve((root / 'audio.xml').read_bytes(), requested.intersection(declared),
+                     missing_children=set())
+    for tag in sorted((set(native) | requested) - tags - unavailable):
+        if tag in declared or tag not in absent:
+            errors.append(f'怪物原生动作 未挂载 {tag}')
 
     def registry(folder):
         """读取本版 LST 的编号，保持 PVF 相对路径。"""
@@ -264,9 +281,11 @@ def verify(root, *, windows=False):
         if old != digest:
             errors.append(f'{path} 摘要冲突 {previous} / {owner}')
 
-    required = {'ui-font.json', 'dungeon-entry-audio.json', 'dungeon-entry-resources.json',
+    required = {'ui-font.json', 'monster-hit-audio.json', 'dungeon-entry-audio.json', 'dungeon-entry-resources.json',
                 'Script.pvf', 'ChannelScript.pvf', 'native/ui-numbered-override.str'}
     required.update(f'{name}-resources.json' for name in DUNGEON_IMAGES)
+    required.update(f'{name}-resources.json' for name in EXTRA_IMAGES)
+    required.update(f'{name}-audio.json' for name in SKILL_GROUPS)
     required.update(f'{name}.json' for name in DUNGEON_AUDIO)
     if windows:
         required.add('npc-dialog-font.json')

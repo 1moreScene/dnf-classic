@@ -559,6 +559,11 @@ impl Apc {
         p.change_weapon(pvf, &doc, bonuses.weapon_index()?)?;
         bonuses.install_modifiers(&mut p.skill_environment.modifier);
         p.install_skills_with_equipment(pvf, &self.learned, &bonuses.common.skills)?;
+        if slot == 9 {
+            // 同一武器子类也会更换十列参数及 LAY 中的主体，change_weapon 只负责切换职业表。
+            EquipmentRules::install_worn_weapon_data(catalog, &worn, p)?;
+            bonuses.install_motion_layers(pvf, catalog, &mut p.runtime.resources)?;
+        }
         bonuses.refresh_mastery(p)?;
         bonuses.apply(&mut attributes)?;
         bonuses.install_attacks(&mut p.runtime.resources);

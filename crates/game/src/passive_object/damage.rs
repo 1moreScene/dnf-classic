@@ -121,6 +121,7 @@ impl PassiveObject {
         if self.local_grass() {
             return Ok(());
         }
+        if self.wall_hp().is_some() {self.class_sound("CHILLINGF_ICEWALL_HIT");}
         if !stuck && self.max_durability().is_some_and(|max| max > 0) {
             if !self.remote
                 && let Some(hp) = self.hp

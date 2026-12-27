@@ -334,8 +334,23 @@ fn noirpera_overgrowth_bug_two_seats()->Result<()> {
             }
             if message.opcode==HIT {
                 let p=HitPacket::decode_body(&message.body)?;
-                if Some(p.attacker)==temporary {periodic+=1;assert_eq!(p.target,[0x111,22]);}
-                assert_eq!(peer.receive_native_contact(11,&p,&mut remote,&room.collision,now)?,Some(true));continue;
+                if Some(p.attacker)==temporary {
+                    periodic+=1;assert_eq!(p.target,[0x111,22]);
+                    let mut wrong=p.clone();wrong.contact_remaining[0]+=1;
+                    assert_eq!(peer.receive_native_contact(11,&wrong,&mut remote,&room.collision,now)?,Some(false));
+                }
+                assert_eq!(peer.receive_native_contact(11,&p,&mut remote,&room.collision,now)?,Some(true));
+                if Some(p.attacker)==temporary {
+                    // 15 只授权一次定点接触。在 17 到达前重放相同正文或更换种子均不能再次结算。
+                    let hp=remote.runtime.hp.value;
+                    let mut repeated=p.clone();
+                    for seed in [p.random_seed,p.random_seed.wrapping_add(1)] {
+                        repeated.random_seed=seed;
+                        let accepted=peer.receive_native_contact(11,&repeated,&mut remote,&room.collision,now)?;
+                        assert_eq!((accepted,remote.runtime.hp.value),(Some(false),hp));
+                    }
+                }
+                continue;
             }
             if message.opcode==HP_DAMAGE {continue;}
             if let Some(event)=ObjectMessage::decode(&message,[0;2],[0x111,11],|id|peer.motion(id))? {

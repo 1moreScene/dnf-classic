@@ -67,7 +67,8 @@ fn main() -> Result<()> {
         scene.set_image_tiling(cover, [100, 100])?;
         scene.register_window(cover, 2, [250, 190, 100, 100], [250, 170, 100, 20], false)?;
     }
-    let mut canvas = Canvas::new(640, 480)?;
+    let mut canvas = Canvas::desktop()?;
+    scene.enable_wide_preview();
     if let Some(events) = input["events"].as_array() {
         dnf_client::replay::execute(&mut scene, &mut assets, &mut font, &mut canvas, events)?;
     }

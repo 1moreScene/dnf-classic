@@ -28,7 +28,7 @@ fn swordman_render_stand_alone_wave() -> Result<()> {
         p.objects
             .install_scene([0x111, 22], true, Default::default());
         room.view = ActorView::prepare(&mut assets, p, room.view.character.clone())?;
-        let mut retained = Canvas::new(640, 480)?;
+        let mut retained = Canvas::mobile()?;
         room.world.follow_world([x, y]);
         let mut saw_eye = false;
         let mut saw_wave = false;
@@ -150,7 +150,7 @@ fn swordman_render_stand_alone_wave() -> Result<()> {
                 let rate = clock.image_rate.context("missing floor scale")?;
                 assert!(rate[0] > 1. && (rate[1] - rate[0] * 0.86).abs() < 1e-5);
             }
-            let mut full = Canvas::new(640, 480)?;
+            let mut full = Canvas::mobile()?;
             scene.render(&mut assets, &mut font, &mut full)?;
             retained.begin_frame();
             scene.render_frame(&mut assets, &mut font, &mut retained)?;
@@ -159,7 +159,7 @@ fn swordman_render_stand_alone_wave() -> Result<()> {
             if now == 200 {
                 let slot = floor.unwrap();
                 active.player.effects.animations[slot].attached = false;
-                let mut hidden = Canvas::new(640, 480)?;
+                let mut hidden = Canvas::mobile()?;
                 room.scene(&mut assets, &mut font, &active)?.render(
                     &mut assets,
                     &mut font,

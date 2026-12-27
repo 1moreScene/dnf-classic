@@ -67,7 +67,8 @@ fn main() -> Result<()> {
             controls: vec![page_b],
         },
     ])?;
-    let mut canvas = Canvas::new(400, 180)?;
+    let mut canvas = Canvas::desktop()?;
+    scene.enable_wide_preview();
     let mode = std::env::args().nth(1);
     if matches!(mode.as_deref(), Some("--interactive" | "--window-smoke")) {
         let smoke = mode.as_deref() == Some("--window-smoke");
@@ -85,8 +86,10 @@ fn main() -> Result<()> {
     scene.pointer_move(Some([second_tab_x + 10, 60]), &mut font)?;
     scene.mouse(true, &mut font)?;
     scene.mouse(false, &mut font)?;
+    canvas.begin_frame();
     let after = scene.render(&mut assets, &mut font, &mut canvas)?;
     decorate(&scene, &mut font, &mut canvas)?;
+    canvas.finish_frame();
     if let Some(path) = std::env::args().nth(1) {
         canvas.save(Path::new(&path))?;
     }

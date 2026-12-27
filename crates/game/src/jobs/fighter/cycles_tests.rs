@@ -45,7 +45,10 @@ fn noirpera_fighter_whirl_native_cycles() -> Result<()> {
             p.fighter.as_mut().unwrap().advance_periodic(
                 r,
                 &mut p.effects,
-                sample["jump"].as_bool().unwrap(),
+                crate::character::actions::CommonCommandMatches {
+                    attack: false, skill:false, dash: [false; 2], jump: sample["jump"].as_bool().unwrap(),
+                },
+                &mut p.skill_environment.modifier,
             )?;
             assert_eq!(
                 r.resources.motions.hit_history.objects.is_empty(),

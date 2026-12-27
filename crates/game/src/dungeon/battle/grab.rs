@@ -1,11 +1,34 @@
 //! 4BC280 的可抓取门和 785410 的释放。持续期间仅停止目标自身动作，已投出的物件保持独立。
 use super::*;
+use crate::character::grab::{GrabCheck, GrabFrame};
 #[derive(Clone, Copy)]
 pub(super) struct Held {
     pub(super) owner: [u16; 2],
     origin: [i32; 3],
     height: i32,
-    speed: [i32; 2],
+    release: [i32; 3],
+    mode:i32,
+    pose: Option<crate::character::grab::GrabPose>,
+    frame: Option<GrabFrame>,
+    impact: Option<i32>,
+    pub(super) deferred_death: Option<crate::character::hp::DeferredDeath>,
+}
+
+impl Held {
+    /// 在附着时记录原点和归属。枪击可能在受体提交首个状态九前扣除 HP。
+    fn bind(monster: &Monster, player: &PlayerCharacter, owner: [u16; 2]) -> Self {
+        Self {
+            owner,
+            origin: monster.position(),
+            height: monster.hit_height(),
+            release: player.grab_release(),
+            mode: player.grab_release_mode(),
+            pose: None,
+            frame: None,
+            impact: None,
+            deferred_death: player.holds_until_release().then(Default::default),
+        }
+    }
 }
 /// CNHellbenterFinishHit 的附加时间与 +70 标志。刷新颜色不一定改变抓取状态。
 #[derive(Clone, Copy)]
@@ -23,11 +46,37 @@ impl ColumnHit {
 }
 
 impl Monster {
+    /// 9447B5 在受体尾回调记录当前拘束的最后接触时间，不按攻击者或 STUCK 过滤。
+    pub(super) fn held_contact(&mut self, now: i32) {
+        if let Some(g) = self.held.as_mut() {
+            g.impact = Some(now);
+        }
+    }
+
+    /// 5CD80B 只有状态九实际生效后才应用附加对象指定的动作与旋转。
+    pub(super) fn grab_pose(&self) -> Option<crate::character::grab::GrabPose> {
+        if self.state == State::Held { self.held?.pose } else { None }
+    }
+
+    /// 同步端以收到状态九为准，不能把拘束帧套在先前的攻击上。
+    pub(super) fn grab_frame(&self) -> Option<GrabFrame> {
+        if self.state == State::Held { self.held?.frame } else { None }
+    }
+
     /// 7A6FB0 → 4F91C0 在没有传入攻击信息时检查当前受击框与受击类别。
-    fn has_damage_box(&self) -> bool {
+    pub(super) fn has_damage_box(&self) -> bool {
         !self.damage_protected() && self.animation.current_frame().is_some_and(|f| {
             !f.damage_boxes.is_empty() && f.damage_type != Some(2)
         })
+    }
+
+    /// 与普通受击共用怪物的动作保护和主体框。死亡、无帧及已注销的实例没有无敌轮廓。
+    pub fn invincible_brightness(&self) -> Option<u8> {
+        if self.hp <= 0 || self.acknowledged || self.animation.current_frame().is_none() || self.has_damage_box() {
+            return None;
+        }
+        let elapsed = self.last.unwrap_or(self.created).wrapping_sub(self.created);
+        Some(crate::character::action_effects::invincible_brightness(elapsed))
     }
 
     /// 642C10 由已通过攻击、防御和受击框检查的命中回调调用。STUCK 只能刷新已有附加对象。
@@ -43,15 +92,55 @@ impl Monster {
         self.column_hit = Some(ColumnHit { start: now, hold });
     }
 
-    /// 5B93B0、5C72F0 在控制端请求同一个状态九，两种效果都失效后才解除。
+    /// 5D06E2 用受体本身的 MAP 通行表检查候选点，牵引被阻挡时不再继续试移。
+    pub(super) fn advance_brawler_target(&mut self, now:i32, map:&CNRDMap) {
+        if !self.reaction.runtime.brawler.active(){return;}
+        let bound=self.statuses.as_ref().is_some_and(|s|s.has(crate::character::active_status::ActiveStatus::Hold));
+        let position=self.position();
+        let mut point=self.footprint();
+        if let Some([x,y])=self.reaction.runtime.brawler.advance_checked(now,position,self.hp>0 && !self.acknowledged,self.state==State::Damage,self.state==State::Held,bound,|[x,y]|{
+            point.position=[x,y,0];
+            map.can_place_instance(&point,self.data.floating_height,&[],&self.passage)
+        }){
+            self.position[0]=x as f32;
+            self.position[1]=y as f32;
+        }
+    }
+
+    /// 5B93B0、5C72F0 共用状态九。5D0500 的定时恢复独立于其他拘束来源。
     pub(super) fn sync_hold(&mut self, now: i32, controller: bool) -> Result<()> {
-        let hold = self.starfish.captor.is_some() || self.white_resting(now) || self.wave_held.is_some() || self.suction.is_some() || self.column_hit.is_some_and(|hit| hit.age(now).is_some() && hit.hold);
+        // 5C5110 的抓取没有额外姿态或帧覆盖，仍由受体控制端提交状态九。
+        let hold = self.held.is_some() || self.starfish.captor.is_some() || self.white_resting(now) || self.wave_held.is_some() || self.suction.is_some() || self.column_hit.is_some_and(|hit| hit.age(now).is_some() && hit.hold);
+        let hold = hold || self.reaction.runtime.brawler.held();
+        let release = self.reaction.runtime.brawler.take_release_request();
         if controller && self.hp > 0 && !self.acknowledged && self.state != State::Down {
             if hold && self.state != State::Held {
                 self.switch(State::Held, now)?;
-            } else if !hold && self.state == State::Held {
+            } else if (!hold || release) && self.state == State::Held {
                 self.switch(State::Waiting, now)?;
             }
+        }
+        let pose = self.grab_pose();
+        let frame = self.grab_frame();
+        if (frame.is_some() || pose.is_some_and(|p| p.down))
+            && !Arc::ptr_eq(&self.animation.clip, &self.attack_body().clip)
+        {
+            self.animation = CNRDAnimation::from_action(self.attack_body().clip.clone(), now)?;
+            self.retain_action_layers();
+        }
+        if let Some(frame) = frame {
+            let at = frame.index(self.animation.clip.frames.len(), self.reaction.runtime.frames.landing_start);
+            if self.animation.frame != Some(at as usize) {
+                self.animation.seek_to_frame(at, now)?;
+                self.animation.advance(now)?;
+            }
+        }
+        if let Some(pose) = pose {
+            // 夹持期间不会推进通常的主体动画，翻转换到倒地动作后也要安装首帧供绘制与受击读取。
+            if self.animation.current_frame().is_none() {
+                self.animation.advance(now)?;
+            }
+            self.animation.rotation = pose.rotation;
         }
         self.column_hit = self.column_hit.filter(|hit| hit.age(now).is_some());
         Ok(())
@@ -64,9 +153,17 @@ impl Monster {
     }
     /// 与普通角色相同，必须有受击和倒地动作。冻结、死亡和已被抓取的目标不可重复绑定。
     pub(super) fn eligible_for_grab(&self) -> bool {
-        !self.grab_disabled && self.knight_grabbable() && self.held.is_none()
-            && self.hp > 0
-            && !self.acknowledged
+        self.eligible_for_grab_with(GrabCheck::Standard)
+    }
+    /// 4BC295 的第二参数只决定是否检查 +1F58。+310 单独走受击框。
+    fn eligible_for_grab_with(&self, check: GrabCheck) -> bool {
+        if self.hp <= 0 || self.acknowledged || self.held.is_some() {
+            return false;
+        }
+        if check == GrabCheck::Hittable {
+            return self.has_damage_box();
+        }
+        (check == GrabCheck::IgnoreGrabFlag || (!self.grab_disabled && self.knight_grabbable()))
             && self.data.down.is_some()
             && self.data.damage[0].is_some()
             && self
@@ -75,14 +172,50 @@ impl Monster {
                 .is_some_and(|f| matches!(f.damage_type, None | Some(0 | 1)))
             && !self.statuses.as_ref().is_some_and(|s| s.frozen())
     }
+
+    /// 4BC2DD 和 4F926E 都向受体传攻击者并复查 +32C，即使试探本身没有伤害。
+    pub(super) fn grab_contact(
+        &mut self,
+        player: &mut PlayerCharacter,
+        attack: &AttackInfo,
+        contact: crate::collision::CollisionBox,
+        controller: bool,
+    ) -> Result<()> {
+        let check = player.grab_check();
+        let armor = check == GrabCheck::Unarmored && (self.super_armor()
+            || self.animation.current_frame().is_some_and(|f| f.damage_type.unwrap_or(0) != 0));
+        if !check.accepts(self.monster_defense(attack, false), armor) {
+            return Ok(());
+        }
+        let fixture = self.display().categories.contains(&24);
+        // 6DFBB4 把固定物交给风暴的对应类别，6E1740、737222 排除固定物。
+        // 5D7F30 的枪尖在绑定后才停止移动，仍需登记这一次受体。
+        let fixed = check == GrabCheck::Hittable && fixture && !player.holds_until_release();
+        if self.eligible_for_grab_with(check) && !fixed {
+            player.grab_contact_with_state(self.identity(), contact, self.state == State::Damage,
+                self.statuses.as_ref().map_or(0, |s| s.abnormal_count()), self.position(),
+                facing(self.right), self.data.body.mount_offset())?;
+            player.observe_grab_status(self.identity(),
+                self.statuses.as_ref().is_some_and(|s| s.has(crate::character::active_status::ActiveStatus::Bleeding)));
+            // 7370A8 → 578F40 在 +268 内即挂入受体的附加对象表，同一次 +274 已可调用 5D7EA0。
+            if controller && player.holds_until_release() && let Some(owner) = player.runtime.network_identity {
+                self.held = Some(Held::bind(self, player, owner));
+            }
+        } else if self.eligible_for_grab_with(GrabCheck::Hittable) {
+            player.grab_resisted(self.identity(), self.position(), facing(self.right), fixture);
+        }
+        Ok(())
+    }
     /// 4EA230 使用战斗对象的抓取门，不参与移动碰撞。
     pub fn hold_target(&self)->Option<crate::passive_object::HoldTarget>{
         let c = self.object_candidate()?;
+        let grabbable_without_flag = self.eligible_for_grab_with(GrabCheck::IgnoreGrabFlag);
         Some(crate::passive_object::HoldTarget {
             key: c.key,
             height: self.hit_height(),
             hittable: self.has_damage_box(),
-            grabbable: self.eligible_for_grab(),
+            grabbable: grabbable_without_flag && !self.grab_disabled && self.knight_grabbable(),
+            grabbable_without_flag,
         })
     }
     /// 5C5650 维持位置和方向，5C5850 → 5B96A0 仅控制端回退并从状态九释放。
@@ -128,7 +261,9 @@ impl Monster {
         now: i32,
         controller: bool,
     ) -> Result<bool> {
-        if self.hp <= 0 || self.acknowledged {
+        // 5C519B、5CD80B、5CE36B、5D4EF6 均先查受体状态九，再写入位置和朝向。
+        // 跨席的 05 可先于施放者收招到达。已收到解抓时保留受体自身的移动和受击动作。
+        if self.hp <= 0 || self.acknowledged || (!controller && self.state != State::Held) {
             self.held = None;
             return Ok(false);
         }
@@ -147,32 +282,77 @@ impl Monster {
             if held.is_some_and(|g| g.owner != id) {
                 continue;
             }
-            if held.is_none() && (p.grab_target() != Some(target) || !self.eligible_for_grab()) {
+            if held.is_none() && (!p.holds_target(target) || !self.eligible_for_grab_with(p.grab_check())) {
                 continue;
             }
-            let g = held.unwrap_or_else(|| Held {
-                owner: id,
-                origin: self.position(),
-                height: self.hit_height(),
-                speed: p.grab_release_speed(),
-            });
+            if held.is_none() {
+                p.check_grab_wall(target, map, self.footprint(), self.data.floating_height);
+            }
+            let mut g = held.unwrap_or_else(|| Held::bind(self, p, id));
+            if let Some(at) = g.impact.take() {
+                p.grab_impact(target, at);
+            }
             if held.is_some() {
-                facing = p.runtime.resources.facing.opposite();
+                if g.pose.is_none() { facing=p.runtime.resources.facing.opposite(); }
+                if let Some(release)=p.fighter_release() {
+                    g.release=release;
+                    g.mode=p.grab_release_mode();
+                    self.held=Some(g);
+                }
             }
             if let Some(pos) = p.grab_position(self.identity(), g.origin, g.height) {
+                g.pose = p.grab_pose(pos[1], g.height);
+                if held.is_none() && let Some(kind)=g.pose.and_then(|pose|pose.clear_status)
+                    && let Some(statuses)=self.statuses.as_mut() && statuses.has(kind) {
+                    statuses.set_monster(kind,&Default::default(),Default::default(),now)?;
+                }
+                let frame = p.grab_frame();
+                if p.tread_step_sounds()
+                    && g.pose.is_none()
+                    && frame.is_some_and(GrabFrame::down)
+                    && !g.frame.is_some_and(GrabFrame::down)
+                {
+                    for tag in GrabFrame::step_sounds(self.data.weight) {
+                        self.objects.outputs.push((0, pos, self.right, crate::action::Command::Sound(tag.into())));
+                    }
+                }
+                g.frame = frame;
                 self.held = Some(g);
-                self.position = pos.map(|v| v as f32);
-                self.right = p.runtime.resources.facing == MovementDirection::Left;
+                // 5D7F30 对 [fixture] 停止枪尖位移，仍保留 5D7EA0 的致死延迟。
+                if g.deferred_death.is_none() || !self.display().categories.contains(&24) {
+                    self.position = pos.map(|v| v as f32);
+                    self.right = p.held_facing() == MovementDirection::Right;
+                }
                 return Ok(true);
             }
         }
         if let Some(g) = self.held.take() {
-            self.position = map
-                .release_position(self.footprint(), 0, g.origin, 200)
-                .map(|v| v as f32);
-            if controller {
-                self.enter_reaction(State::Damage, vec![facing as i32, 0, 1, g.speed[0], g.speed[1]], now)?;
+            if !controller {
+                return Ok(false);
             }
+            if let Some(delay)=g.deferred_death {
+                if delay.pending {
+                    self.assign_act_hp(0,now)?;
+                    return Ok(false);
+                }
+                // 5D822B 解绑时以空攻击者和第二参数一重新查询 +30C，失败走待机。
+                if !self.eligible_for_grab() {
+                    self.switch(State::Waiting, now)?;
+                    return Ok(false);
+                }
+                facing=MovementDirection::Stopped;
+            }
+            let mut foot = self.footprint();
+            if let Some(pose) = g.pose {
+                self.animation.rotation = 0.;
+                foot.position = pose.landing;
+                facing = pose.release_facing.unwrap_or(facing);
+            }
+            self.position = map
+                .release_position(foot, 0, g.origin, 200)
+                .map(|v| v as f32);
+            let [phase, push, lift] = g.release;
+            self.enter_reaction(State::Damage, vec![facing as i32, phase, g.mode, push, lift], now)?;
         }
         Ok(false)
     }

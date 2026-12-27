@@ -51,12 +51,24 @@ impl SkillSource<'_> {
             .map_or(0, |s| s.level_data(column, s.level, Some(self.modifier)))
     }
 
-    /// 72DA60 由FE81F8取元素精通，只修正[skill class]为零且已学习的来源技能。
+    /// 72D990、72DA60 均由 FE81F8 取精通，只有已学习的 0 类技能能应用伤害加成。
+    fn mastery_damage_rate(&mut self, group: usize, skill: i32) -> Option<i32> {
+        let passive=[61,62,63,64].get(group)?;
+        self.skills.skills.get(&skill).filter(|s|s.level>0 && s.data.skill_class==Some(0))?;
+        let mastery=self.skills.skills.get(passive).filter(|s|s.level>0)?;
+        Some(mastery.level_data(1,mastery.level,Some(self.modifier)))
+    }
+
+    /// 72D990 固定攻击力用 D15FF4 的单精度常数求增量并截断，再与原值相加。
+    pub(crate) fn element_mastery_fixed(&mut self,group:usize,skill:i32,fixed:i32)->i32 {
+        let Some(rate)=self.mastery_damage_rate(group,skill) else {return fixed};
+        fixed.wrapping_add(truncate_i32(f64::from(rate)*f64::from(fixed)*f64::from(0.01_f32)))
+    }
+
+    /// 72DA60 百分比修正输入为扣除 100 之后的相对倍率。
     pub(crate) fn element_mastery(&mut self,group:usize,skill:i32,bonus:i32)->i32 {
-        let Some(&passive)=[61,62,63,64].get(group) else {return bonus};
-        if !self.skills.skills.get(&skill).is_some_and(|s|s.level>0 && s.data.skill_class==Some(0)) {return bonus;}
-        let Some(mastery)=self.skills.skills.get(&passive).filter(|s|s.level>0) else {return bonus};
-        (mastery.level_data(1,mastery.level,Some(self.modifier)).wrapping_add(100)
+        let Some(rate)=self.mastery_damage_rate(group,skill) else {return bonus};
+        (rate.wrapping_add(100)
             .wrapping_mul(bonus.wrapping_add(100))/100).wrapping_sub(100)
     }
 
@@ -94,6 +106,12 @@ impl SkillModifierChain {
     }
 }
 impl SkillValueModifier for SkillModifierChain {
+    /// 与只读角色快照共用 562450，避免每次读取召唤者的技能列都复制全部装备记录。
+    fn modify(&mut self, value:i32, index:i32, source:SkillDataSource, skill:i32)->i32 {
+        (&*self).modify(value,index,source,skill)
+    }
+}
+impl SkillValueModifier for &SkillModifierChain {
     /// 原 562450 完整数值顺序；AI 的参数修正在全部 23 个槽位之后。
     fn modify(&mut self, mut value: i32, index: i32, source: SkillDataSource, skill: i32) -> i32 {
         for slot in &self.slots {
@@ -486,10 +504,14 @@ pub struct CNRDSkill {
     pub data: SkillDataTables,
     /// 原 +3C8，影响 MP/冷却优惠；不是 SKL [auto cooltime apply]。
     pub command_advantage: bool,
+    /// 754200 经技能 +6D4 登记的 MP 消耗倍率，重算职业被动时替换。
+    pub(crate) mp_cost_rate: f32,
     /// 原 +328，状态入口控制是否允许查询本技能输入；使用入口本身不重复检查此标记。
     pub enabled_for_state: bool,
     /// 原 +330，禁止指令匹配时保持既有指令优惠标记，不擅自清零。
     pub command_blocked: bool,
+    /// 原 +338，允许封印的被动技能单独使用，不等同于 +330 的指令锁定。
+    pub sealed: bool,
     /// 只引用公共检查器中的实际指令记录，技能不另存匹配状态副本。
     pub command_bindings: SkillCommandBindings,
     pub cool_time_duration_ms: i32,
@@ -694,8 +716,10 @@ impl CNRDSkill {
             level: 0,
             data,
             command_advantage: false,
+            mp_cost_rate: 1.,
             enabled_for_state: true,
             command_blocked: false,
+            sealed: false,
             command_bindings: SkillCommandBindings::default(),
             cool_time_duration_ms: 0,
             cool_time_end_ms: 0,
@@ -778,11 +802,11 @@ impl CNRDSkill {
     /// 5631F0 和 563340 都先将技能倍率与武器 MP 倍率的乘积写回单精度。
     fn mp_multiplier(&self, owner: &SkillOwner<'_>) -> f32 {
         let weapon = match self.data.weapon_effect_type {
-            WeaponEffectType::None => return owner.skill_mp_multiplier,
+            WeaponEffectType::None => 1.,
             WeaponEffectType::Physical => owner.weapon_multipliers[0],
             WeaponEffectType::Magical => owner.weapon_multipliers[2],
         };
-        owner.skill_mp_multiplier * weapon
+        owner.skill_mp_multiplier * self.mp_cost_rate * weapon
     }
     /// 原 5631F0：技能自身 MP 倍率、武器倍率、指令优惠、整数截断、所有者修正依次执行。
     pub fn mp_cost(&self, level: i32, owner: Option<&mut SkillOwner<'_>>) -> Result<i32> {

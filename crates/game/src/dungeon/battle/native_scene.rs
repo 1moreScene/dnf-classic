@@ -6,6 +6,21 @@ use crate::passive_object::NativeTarget;
 use crate::passive_object::{NativeTargetAction, NativeTargetCommand};
 use dnf_protocol::peer::{ObjectMessage, SetStatePacket};
 
+impl summon::Registry {
+    /// 4FC5B0 → 4FD040。来源已核实强制改态资格后，将受体的 05 排在同批创建之后。
+    pub(super) fn queue_target_state(
+        &mut self,
+        [network_id, object_id]: [u16; 2],
+        state: u8,
+        arguments: Vec<i32>,
+    ) -> Result<()> {
+        self.created.push(ObjectMessage::State(SetStatePacket {
+            network_id, object_id, state, arguments,
+        }).message()?);
+        Ok(())
+    }
+}
+
 /// 同帧多个原生回调按实际受体当前生命串行求值，避免共享快照让后一次覆盖前一次扣减。
 fn hp_request(current: i32, value: i32, damage: i32) -> i32 {
     if value.wrapping_add(damage) == current || value == 0 && current <= damage {
@@ -104,10 +119,13 @@ pub(super) fn character(p: &PlayerCharacter, kind: Kind, team: u16) -> Option<Na
 }
 
 /// 原活动表按帧共享的三个接口域；角色与物件复制Arc而不逐弹重新扫描。
-struct ActorInventory {targets:Arc<[NativeTarget]>,holds:Arc<[crate::passive_object::HoldTarget]>,scene:Arc<[Candidate]>}
+struct ActorInventory {targets:Arc<[NativeTarget]>,holds:Arc<[crate::passive_object::HoldTarget]>,scene:Arc<[Candidate]>,
+    camouflaged:Option<Arc<[Key]>>}
 impl ActorInventory {
     /// 安装身份与引用库存不改变该角色及其既有物件的控制标志。
     fn install(&self,player:&mut PlayerCharacter) {
+        player.check_grab_target(&self.scene);
+        player.objects.camouflaged_targets=self.camouflaged.clone();
         player.objects.hold_targets=self.holds.clone();player.objects.install_native_targets(self.targets.clone());
         if let Some(id)=player.runtime.network_identity {player.objects.install_native_scene(id,self.scene.clone());}
     }
@@ -314,15 +332,7 @@ impl Battle {
                     _ => None,
                 }
             {
-                self.summons.created.push(
-                    ObjectMessage::State(SetStatePacket {
-                        network_id: id[0],
-                        object_id: id[1],
-                        state: *state,
-                        arguments: arguments.clone(),
-                    })
-                    .message()?,
-                );
+                self.summons.queue_target_state(id, *state, arguments.clone())?;
             }
             if let NativeTargetAction::Hp {
                 value,
@@ -656,6 +666,7 @@ impl Battle {
     ) -> Result<ActorInventory> {
         self.refresh_target_order();
         let mut targets = Vec::with_capacity(1 + others.len() + self.apcs.len() + self.monsters.len());
+        let mut camouflaged=Vec::new();
         for p in std::iter::once(player).chain(others.iter().copied()) {
             let Some([_, id]) = p.runtime.network_identity else {
                 continue;
@@ -667,6 +678,7 @@ impl Battle {
                 .position(|a| *a == Some(id))
                 .unwrap_or(0) as u8;
             if let Some(t) = character(p, Kind::Character(seat), p.runtime.pvp_group.unwrap_or(0)) {
+                if p.effects.camouflaged {camouflaged.push(t.candidate.key);}
                 targets.push(t);
             }
         }
@@ -676,11 +688,13 @@ impl Battle {
                 && let Some(mut t) = character(&a.player, Kind::Apc, a.team)
             {
                 t.candidate = a.candidate()?;
+                if a.player.effects.camouflaged {camouflaged.push(t.candidate.key);}
                 targets.push(t);
             }
         }
         for m in &self.monsters {
             if !m.acknowledged {
+                if m.camouflaged(){camouflaged.push(Key::Monster(m.identity()));}
                 targets.push(NativeTarget {
                     candidate: m.instance_candidate(),
                     state: i32::from(m.state_packet().state),
@@ -764,22 +778,28 @@ impl Battle {
             m.vapor.basis = self.summon_basis;
         }
         // 4AAF80 读取所属APC的当前目标，游戏层创建也使用同一完整库存，不依赖客户端装备绘制入口。
+        let camouflaged:Option<Arc<[Key]>>=(!camouflaged.is_empty()).then(||camouflaged.into());
         for a in &mut self.apcs {
+            a.player.objects.camouflaged_targets=camouflaged.clone();
             a.player.objects.hold_targets=holds.clone();
             a.player.objects.install_native_targets(targets.clone());
+            a.player.check_grab_target(&inventory);
             a.player.objects.install_native_scene(a.identity(),inventory.clone());
         }
-        Ok(ActorInventory{targets,holds,scene:inventory})
+        Ok(ActorInventory{targets,holds,scene:inventory,camouflaged})
     }
 
     /// Game正式更新同样给本机角色安装完整活动库存，不能依赖Client装备前置来完成技能选敌。
     pub(super) fn install_native_targets(&mut self,player:&mut PlayerCharacter,others:&[&PlayerCharacter])->Result<()> {
+        for a in &mut self.apcs {player.objects.share_shower_shake(&mut a.player.objects);}
         self.build_native_targets(player,others)?.install(player);Ok(())
     }
 
     /// Client输入和远端回放之前一次构建全部成员的库存，沿用世界登记顺序及同一Arc。
     pub fn install_player_native_targets(&mut self,players:&mut [&mut PlayerCharacter])->Result<()> {
         let Some((player,others))=players.split_first_mut() else{return Ok(())};
+        for a in &mut self.apcs {player.objects.share_shower_shake(&mut a.player.objects);}
+        for other in others.iter_mut() {player.objects.share_shower_shake(&mut other.objects);}
         let refs=others.iter().map(|p|&**p).collect::<Vec<_>>();
         let inventory=self.build_native_targets(player,&refs)?;
         for player in players {inventory.install(player);}

@@ -211,6 +211,8 @@ pub struct Report {
 }
 
 pub struct Scene {
+    pub(crate) contact_overlays:Vec<([u16;2],[u8;4])>,
+    pub(crate) camera_zoom:Option<(usize,crate::canvas::CameraZoom)>,
     pub(crate) gesture: crate::touch_pad::Gesture,
     pub(crate) touch_controls: bool,
     pub(crate) touch_pad: Option<crate::touch_pad::Overlay>,
@@ -249,6 +251,7 @@ pub struct Scene {
         std::collections::BTreeMap<usize, dnf_pvf::ui::parameters::SpriteRef>,
     pub(crate) pressed: Option<(usize, usize)>,
     pub(crate) skill_slots: std::collections::BTreeMap<usize, crate::game_ui::quickslot::SkillSlot>,
+    pub(crate) bellatrix_commands: Option<crate::game_ui::quickslot::BellatrixCommands>,
     pub(crate) cursor_action: crate::cursor::CursorAction,
     pub(crate) cancelled_action: Option<crate::cursor::CursorAction>,
     pub(crate) store_position: Option<[i32; 2]>,
@@ -324,6 +327,10 @@ pub struct Scene {
     /// 决斗场血条的实际下沿，触控键与倒计时都不能进入已用席位。
     pub(crate) touch_pvp_bottom: i32,
     pub(crate) touch_pvp_counter: Option<[i32; 4]>,
+    /// 血条下方通知的垂直中心。顶部放不下时，菜单也排在这一行。
+    pub(crate) touch_pvp_toolbar_y: Option<i32>,
+    /// 经典席位靠左后，右上角足够放下三个完整触控区才使用这个菜单中心。
+    pub(crate) touch_pvp_menu: Option<[i32; 2]>,
     /// 本机参战角色的姓名锚点，包含镜头、保护条避让和震屏偏移。
     pub(crate) touch_head: Option<[i32; 2]>,
     /// 个人生存战的信息页签与正文沿用相同动画位置，公告在它左边折行。
@@ -332,8 +339,8 @@ pub struct Scene {
     pub(crate) touch_chat_top: i32,
     pub(crate) hit_draws: Vec<crate::hit_layers::HitDraw>,
     pub(crate) map_particles: Vec<crate::town::ParticleDraw>,
-    /// 按姓名绘制顺序登记的决斗场保护条，仅在有受击额度时分配。
-    pub(crate) protection_bars: Vec<crate::dungeon::pvp::ProtectionBars>,
+    /// 只有可见且存活的参战者登记。三类保护各自触发还需的实际 HP，无对应阶段时留空。
+    pub(crate) pvp_protection: std::collections::BTreeMap<u16, [Option<i32>; 3]>,
     pub(crate) shadows: crate::shadow::GroundShadows,
     pub(crate) actor_effects: std::collections::BTreeMap<usize, crate::actor_view::BodyEffects>,
     pub(crate) tab_groups: Vec<crate::tabs::TabGroup>,
@@ -352,6 +359,11 @@ pub struct Scene {
 }
 
 impl Scene {
+    /// AD7F30 的末参为 1 时同步到各个附层，当前帧结束后随场景释放。
+    pub(crate) fn contact_overlay(&self, target: [u16;2]) -> Option<(i16,[u8;4])> {
+        self.contact_overlays.iter().rev().find(|(id,_)| *id == target).map(|(_,color)| (2,*color))
+    }
+
     /// 控件构建阶段还没有画布，按当前窗口和场景是否留边取得屏幕效果的可见范围。
     pub(crate) fn screen_view(&self) -> crate::town::mobile::ScreenView {
         use crate::town::mobile;
@@ -559,6 +571,11 @@ impl Scene {
         self.states[id.0].alpha = alpha;
         Ok(())
     }
+    /// 独立 UI 预览允许使用整幅宽屏，游戏内页面仍按各自背景和地图决定可见范围。
+    pub fn enable_wide_preview(&mut self) {
+        self.mobile_wide = true;
+    }
+
     /// 直接从完整 PVF 读取 UI，创建全部控件及其各自拥有的播放、编辑和选择状态。
     pub fn new(path: &str, assets: &mut Assets) -> Result<Self> {
         Self::from_document(
@@ -606,6 +623,7 @@ impl Scene {
             scroll_thumb_hover: Default::default(),
             pressed: None,
             skill_slots: Default::default(),
+            bellatrix_commands: None,
             cursor_action: Default::default(),
             cancelled_action: None,
             store_position: None,
@@ -650,14 +668,18 @@ impl Scene {
             touch_status_top: 79,
             touch_pvp_bottom: 0,
             touch_pvp_counter: None,
+            touch_pvp_toolbar_y: None,
+            touch_pvp_menu: None,
             touch_head: None,
             touch_pvp_info: None,
             touch_pvp_revival: None,
             touch_chat_top: 98,
             sprite_outlines: Default::default(),
             hit_draws: Vec::new(),
+            contact_overlays:Vec::new(),
+            camera_zoom:None,
             map_particles: Vec::new(),
-            protection_bars: Vec::new(),
+            pvp_protection: Default::default(),
             shadows: Default::default(),
             actor_effects: Default::default(),
             game_players: Default::default(),
@@ -1185,6 +1207,29 @@ impl Scene {
         self.apply_game_animation(id.0, entered, false)
     }
 
+    /// 4A7231 → AD9230 递归读取常驻层的当前缓存。4DBD90 仅同步共有帧的延迟，
+    /// 超出短层的部分由其自身时钟处理，非循环动画停在末帧。定帧残影仍走 AD8BD0。
+    pub(crate) fn sync_equipment_layer(
+        &mut self,
+        id: ControlId,
+        assets: &mut Assets,
+        clock: &dnf_game::animation::CNRDAnimation,
+        mirrored: bool,
+        scale: f32,
+    ) -> Result<()> {
+        self.id(id.0)?;
+        let player = self.players[id.0].as_ref().context("control is not animation")?;
+        let count = player.clip.frames.len();
+        if count == 0 || count == clock.clip.frames.len() {
+            return self.sync_game_layer(id, clock, mirrored, scale);
+        }
+        let Parameters::Animation { path } = &self.specs[id.0] else {
+            anyhow::bail!("control is not animation");
+        };
+        let layer = clock.sample_equipment_layer(assets.game_animation(path)?)?;
+        self.sync_game_animation(id, &layer, mirrored, scale)
+    }
+
     /// AD8030/AD8BD0 的定帧附层越界时不画本层，其余层仍消费同一个主体帧号。
     pub(crate) fn sync_game_layer(
         &mut self,
@@ -1219,6 +1264,9 @@ impl Scene {
             .context("control is not animation")?;
         ensure!(scale.is_finite(), "nonfinite animation scale");
         player.apply_game_frame(clock)?;
+        if let Some(rgb)=clock.rgb_override {
+            self.states[id.0].animation_rgb=Some(rgb.map(Some));
+        }
         if let Some(visible)=self.empty_game_layers.remove(&id.0) {
             self.states[id.0].visible=visible;
         }
@@ -1471,13 +1519,7 @@ impl Scene {
         font: &mut Font,
         canvas: &mut Canvas,
     ) -> Result<Report> {
-        font.begin_frame();
-        self.advance_game_animations()?;
-        let record = canvas.mobile_surface && !canvas.recording;
-        if record {canvas.begin_frame();}
-        let report = self.draw_controls(assets, font, canvas, true);
-        if record {canvas.finish_frame();}
-        report
+        self.render_scene(assets, font, canvas, true)
     }
 
     /// 实时窗口沿用完整绘制与命中登记，仅省略导出报告所需的整页状态快照。
@@ -1487,9 +1529,35 @@ impl Scene {
         font: &mut Font,
         canvas: &mut Canvas,
     ) -> Result<Report> {
+        self.render_scene(assets, font, canvas, false)
+    }
+
+    /// 离屏整帧与已有外层帧共用宽屏原点，避免省略报告时漏掉坐标平移或嵌套录制。
+    fn render_scene(
+        &mut self,
+        assets: &mut Assets,
+        font: &mut Font,
+        canvas: &mut Canvas,
+        snapshot: bool,
+    ) -> Result<Report> {
+        // 完整游戏场景统一使用宽屏。独立小图块和控件纹理不受此限制。
+        #[cfg(test)]
+        assert!(
+            canvas.height < crate::town::mobile::HEIGHT as usize || canvas.width * 3 > canvas.height * 4,
+            "场景测试必须使用宽屏，当前为 {}×{}", canvas.width, canvas.height
+        );
         font.begin_frame();
         self.advance_game_animations()?;
-        self.draw_controls(assets, font, canvas, false)
+        let record = canvas.mobile_surface && !canvas.recording;
+        if record {
+            canvas.begin_frame();
+        }
+        let report = self.draw_controls(assets, font, canvas, snapshot);
+        canvas.camera_zoom=None;
+        if record {
+            canvas.finish_frame();
+        }
+        report
     }
 }
 

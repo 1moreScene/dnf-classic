@@ -22,7 +22,7 @@ fn antberr_gent_south_earth_break_pixels() -> Result<()> {
                 0,
             )?;
             let name = format!("mob-{owner}-{uid}-object-{id}");
-            let mut cached = Canvas::new(640, 480)?;
+            let mut cached = Canvas::mobile()?;
             let mut visible = vec![false; layers + 1];
             let mut flipped = false;
             for now in [0, 80, 160, end - 1, end] {
@@ -55,20 +55,22 @@ fn antberr_gent_south_earth_break_pixels() -> Result<()> {
                         let node = scene.find(&key)?;
                         scene.states[node.index()].visible = true;
                         if now == 160 {
-                            scene.set_position(node, [if right { 628 } else { 12 }, 240])?;
+                            let view = scene.screen_view();
+                            let edge = if right { view.left + view.width - 12 } else { view.left + 12 };
+                            scene.set_position(node, [edge, 240])?;
                             scene.sync_game_animation(node, &clock, !right, 1.25)?;
                         }
                         controls.push((node, clock));
                     }
                 }
-                let mut full = Canvas::new(640, 480)?;
+                let mut full = Canvas::mobile()?;
                 scene.render_frame(&mut assets, &mut font, &mut full)?;
                 cached.begin_frame();
                 scene.render_frame(&mut assets, &mut font, &mut cached)?;
                 cached.finish_frame();
                 assert!(cached.pixels == full.pixels, "{index} {right} {now}");
                 for (i, (node, mut clock)) in controls.into_iter().enumerate() {
-                    let mut without = Canvas::new(640, 480)?;
+                    let mut without = Canvas::mobile()?;
                     scene.states[node.index()].visible = false;
                     scene.render_frame(&mut assets, &mut font, &mut without)?;
                     visible[i] |= without.pixels != full.pixels;
@@ -76,7 +78,7 @@ fn antberr_gent_south_earth_break_pixels() -> Result<()> {
                     if index == 21032 && now <= 80 {
                         clock.flip_type = None;
                         scene.sync_game_animation(node, &clock, !right, 1.)?;
-                        let mut original = Canvas::new(640, 480)?;
+                        let mut original = Canvas::mobile()?;
                         scene.render_frame(&mut assets, &mut font, &mut original)?;
                         flipped |= original.pixels != full.pixels;
                     }

@@ -136,7 +136,7 @@ fn render(
     font: &mut Font,
     index: u32,
 ) -> Result<(Canvas, usize, usize, usize)> {
-    let mut canvas = Canvas::new(640, 480)?;
+    let mut canvas = Canvas::mobile()?;
     scene
         .scene(assets, font, active)?
         .render(assets, font, &mut canvas)?;
@@ -159,7 +159,7 @@ fn render(
     } else {
         Vec::new()
     };
-    let mut base = Canvas::new(640, 480)?;
+    let mut base = Canvas::mobile()?;
     scene
         .scene(assets, font, active)?
         .render(assets, font, &mut base)?;
@@ -185,7 +185,7 @@ fn render(
         .filter(|o| o.definition.index == index)
         .map(|o| std::mem::take(&mut o.attached))
         .collect::<Vec<_>>();
-    let mut body = Canvas::new(640, 480)?;
+    let mut body = Canvas::mobile()?;
     scene
         .scene(assets, font, active)?
         .render(assets, font, &mut body)?;

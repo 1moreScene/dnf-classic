@@ -7,13 +7,36 @@ use dnf_protocol::peer::{
 };
 
 pub(super) struct Parameters {
-    star: Arc<crate::passive_object::ObjectDefinition>,
-    path: Arc<dnf_pvf::particle::ParticleDocument>,
-    warning: crate::passive_object::MonsterWarning,
+    meteor: Meteor,
     fireball: Projectile,
     casting: EffectClip,
     layers: [Motion; 4],
     limit: i32,
+}
+
+pub(super) struct Meteor {
+    star: Arc<crate::passive_object::ObjectDefinition>,
+    path: Arc<dnf_pvf::particle::ParticleDocument>,
+    warning: crate::passive_object::MonsterWarning,
+    level: i32,
+}
+
+impl Meteor {
+    /// 83BCDE、87256E 取同一个全局 +1C 的路径。目标坐标与飞行偏移分别交给 4FAA40。
+    pub(super) fn load(pvf:&Archive,index:u32,level:i32)->Result<Self> {
+        Ok(Self {
+            star: Arc::new(crate::passive_object::ObjectDefinition::load(pvf,index)?),
+            path: crate::passive_object::moving::load_motion(
+                pvf,
+                "passiveobject/common/particle/shootingstarpath.ptl",
+            )?,
+            warning: crate::passive_object::MonsterWarning::load(
+                pvf,
+                &[-500, 0, 100, 2].map(crate::action::Number::Fixed),
+            )?,
+            level,
+        })
+    }
 }
 
 #[derive(Default)]
@@ -186,15 +209,7 @@ impl Parameters {
         Ok(Some(Arc::new(Self {
             layers,
             limit: mob.field("[int data]")?.integer(1)?,
-            star: Arc::new(crate::passive_object::ObjectDefinition::load(pvf, 30500)?),
-            path: crate::passive_object::moving::load_motion(
-                pvf,
-                "passiveobject/common/particle/shootingstarpath.ptl",
-            )?,
-            warning: crate::passive_object::MonsterWarning::load(
-                pvf,
-                &[-500, 0, 100, 2].map(crate::action::Number::Fixed),
-            )?,
+            meteor: Meteor::load(pvf,30500,1)?,
             fireball: Projectile::load(pvf, 30502, "monster/cosmofiend/particle/fireball.ptl")?,
             casting: EffectClip::load(
                 pvf,
@@ -397,7 +412,7 @@ impl Monster {
 
 impl Monster {
     /// 87256E 和 46DCDD 取同一个全局 +1C 的 ShootingStarPath，内层飞行方向与外层朝向分开。
-    fn install_meteor_warning(
+    pub(super) fn install_meteor_warning(
         &mut self,
         id: [u16; 2],
         target: [i32; 2],
@@ -410,6 +425,8 @@ impl Monster {
             .data
             .braze
             .as_ref()
+            .map(|b| &b.meteor)
+            .or_else(||self.data.summon_skill.as_ref()?.meteor.as_deref())
             .context("missing shooting star parameters")?;
         let mut me = self.instance_candidate();
         me.right = source_right;
@@ -420,7 +437,7 @@ impl Monster {
             master: Some(me.key),
             target_team: false,
             index: p.star.index,
-            level: 1,
+            level: p.level,
             position: pos,
             coordinates: None,
             particle: String::new(),
@@ -463,15 +480,21 @@ impl Monster {
         let Ok(data) = WarningData::header(&p.data) else {
             return Ok(false);
         };
+        let limit = self.luis_departure_limit();
         if self.acknowledged
             || !p.direction.horizontal()
-            || data.index != 30500
+            || match limit {
+                Some(n) => self.native.departure_markers >= n || data.index!=30362
+                    || p.direction!=self.right.into()
+                    || data.direction!=u8::from(self.position()[0]<i32::from(p.position[0])),
+                None => data.index!=30500 || self.data.braze.is_none(),
+            }
             || data.direction > 1
         {
             return Ok(false);
         }
         let [x, y, _] = p.position;
-        Ok(self
+        let accepted=self
             .install_meteor_warning(
                 id,
                 [x.into(), y.into()],
@@ -480,7 +503,9 @@ impl Monster {
                 now,
                 Some(message),
             )?
-            .is_some())
+            .is_some();
+        if accepted && limit.is_some() {self.native.departure_markers+=1;}
+        Ok(accepted)
     }
 }
 

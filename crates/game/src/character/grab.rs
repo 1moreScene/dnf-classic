@@ -60,7 +60,82 @@ pub struct Grab {
     pub target: u32,
     pub origin: [i32; 3],
 }
+
+/// 4BC280 的第二参数控制是否检查 +1F58。6E0288 对擒月炎再检查实际受击与防御类别。
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum GrabCheck {
+    Standard,
+    IgnoreGrabFlag,
+    Unarmored,
+    /// +310 → 43E4F0 → +308 检查可受击性，不要求受体能被抛起。
+    Hittable,
+}
+
+impl GrabCheck {
+    /// 4BC2DD 拒绝百分比为零或种类为三的防御。额外检查受击类型的技能也拒绝霸体。
+    pub(crate) fn accepts(self, response:crate::combat::defense_response::DefenseResponse, armor:bool)->bool {
+        response.damage_percent != 0 && response.kind != 3
+            && (self != Self::Unarmored || (!armor && response.kind == 0))
+    }
+
+    /// 本机试探与 APC 副本均从当前受体重新查询防御。
+    pub(crate) fn contact(self, target:&mut dyn crate::combat::character_hit::HitCharacter, attacker:u32)->Result<bool> {
+        let response = target.defense_response(attacker)?;
+        let r = target.runtime();
+        Ok(self.accepts(response,r.hit_damage_type()!=0) && Grab::eligible_with(r,self))
+    }
+}
+
+/// 拘束中由施放者指定受击动作，帧号取受体自身的动作和落地数据。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum GrabFrame {
+    Damage1,
+    Damage2,
+    DownLast,
+    LandingStart,
+}
+
+impl GrabFrame {
+    /// 5D4C1E 只有后两种姿势查询倒地动作。
+    pub(crate) fn down(self) -> bool {
+        matches!(self, Self::DownLast | Self::LandingStart)
+    }
+
+    /// 5D4C6D…5D4CA8 共用 ACT 和 ANI 的定位规则。
+    pub(crate) fn index(self, count: usize, landing: i32) -> i32 {
+        match self {
+            Self::Damage1 | Self::Damage2 => 0,
+            Self::DownLast => count.saturating_sub(1) as i32,
+            Self::LandingStart => landing,
+        }
+    }
+
+    /// 5D4CA8…5D4D16 首次踩下时在受体位置播放两声。
+    pub(crate) fn step_sounds(weight: i32) -> [&'static str; 2] {
+        let sound = match weight {
+            ..=60000 => "DOWN_LIGHT",
+            60001..=100000 => "DOWN_MIDDLE",
+            _ => "DOWN_HEAVY",
+        };
+        [sound, "STEP_ON"]
+    }
+}
+
+/// 5CD7E0 跟随时只替换受体姿态，6DD990 在拘束撤销后另行查询落点。
+#[derive(Clone, Copy)]
+pub(crate) struct GrabPose {
+    pub rotation: f32,
+    pub down: bool,
+    pub landing: [i32; 3],
+    pub release_facing: Option<MovementDirection>,
+    pub clear_status: Option<super::active_status::ActiveStatus>,
+}
+
 impl Grab {
+    /// 6EFAD7…6EFAF7 使用倒地末帧的原始纹理宽度。AD61F0 的边距已包含实例缩放。
+    pub(crate) fn mount_offset([width,left]:[i32;2])->i32 {
+        (width / 4 + 40).max(80) - left
+    }
     /// 78565E、785750、75E805 在成功命中回调中要求施放者没有待发状态。
     pub fn can_confirm(
         owner: &CharacterRuntime,
@@ -77,6 +152,17 @@ impl Grab {
         id: u32,
         out: Option<&mut Vec<dnf_protocol::nudp::PeerMessage>>,
     ) -> Result<()> {
+        Self::maintain_with(held, target, id, &[], out)
+    }
+
+    /// 5D8151、5D8160 为煌龙偃月各追加一个零，5C5151 等普通抓取则传空参数。
+    pub(crate) fn maintain_with(
+        held: &mut Option<Self>,
+        target: &mut crate::jobs::player::PlayerCharacter,
+        id: u32,
+        arguments: &[i32],
+        out: Option<&mut Vec<dnf_protocol::nudp::PeerMessage>>,
+    ) -> Result<()> {
         let r = &mut target.runtime;
         if r.hp.dead || r.action.state == CharacterState::Dead {
             return Ok(());
@@ -87,7 +173,7 @@ impl Grab {
         });
         if grab.target == id && r.controlling && r.action.state != CharacterState::Down {
             // +2A0 按公共优先级判定，+2A4 立即提交胜出的请求。已成立的关系不重新求交。
-            r.queue.request(CharacterState::Down, vec![], 3, true, false);
+            r.queue.request(CharacterState::Down, arguments.to_vec(), 3, true, false);
             target.apply_state_notification(out)?;
         }
         Ok(())
@@ -97,14 +183,21 @@ impl Grab {
         target: &mut dyn crate::combat::character_hit::HitCharacter,
         attacker: u32,
     ) -> Result<bool> {
-        let response = target.defense_response(attacker)?;
-        Ok(response.damage_percent != 0 && response.kind != 3 && Self::eligible(target.runtime()))
+        GrabCheck::Standard.contact(target,attacker)
     }
     /// 4BC280 普通角色的受击类别、动作和状态门，眩晕与被抓取共用的姿态九本身不排除抓取。
     pub fn eligible(target: &CharacterRuntime) -> bool {
+        Self::eligible_with(target,GrabCheck::Standard)
+    }
+    /// 4BC295 只影响 +1F58。6DA070、72DB30 等职业虚表先于公共函数拒绝自身保护中的抓取。
+    fn eligible_with(target:&CharacterRuntime, check:GrabCheck)->bool {
+        if check == GrabCheck::Hittable {
+            return target.can_receive_checked_hit();
+        }
         target.queue.enabled
             && !target.suspension_protected()
             && !target.skill_effects.ungrabbable
+            && target.skill_effects.grab_guard.strong_count() == 0
             && target.hit_enabled
             && !target.hp.dead
             && matches!(target.hit_damage_type(), 0 | 1)
@@ -202,14 +295,32 @@ impl Grab {
         push: i32,
         lift: i32,
     ) -> Result<()> {
+        self.release_phase(map, owner, target, [0, push, lift])
+    }
+
+    /// 706C3D 踩踏以倒地阶段二解抓，其他抛掷沿用阶段零。通行搜索和撤销受击覆盖共用。
+    pub(crate) fn release_phase(
+        self, map: &crate::world::CNRDMap, owner: &CharacterRuntime, target: &mut CharacterRuntime,
+        release: [i32; 3],
+    ) -> Result<()> {
+        self.release_at(map, owner.resources.facing.opposite(), target, release, 1, None)
+    }
+
+    /// 6DDA34 指定落点再搜索通行位置。未指定时，沿用抓取结束当帧的受体坐标。
+    pub(crate) fn release_at(
+        self, map: &crate::world::CNRDMap, facing: MovementDirection, target: &mut CharacterRuntime,
+        [phase, push, lift]: [i32; 3], mode:i32, point: Option<[i32; 3]>,
+    ) -> Result<()> {
         target
             .resources
             .motions
             .set_damage_type_override(None, target.resources.now_ms)?;
         // 78543F 只要求目标控制权。致死时同样要离开状态九，4CBEF6 不会替它请求倒地。
         if target.controlling && target.action.state == CharacterState::Down {
+            let mut foot = target.collision_footprint();
+            if let Some(position) = point { foot.position = position; }
             let position = map.release_position(
-                target.collision_footprint(),
+                foot,
                 target.floating_height,
                 self.origin,
                 200,
@@ -219,7 +330,7 @@ impl Grab {
             }
             target.queue.request(
                 CharacterState::Damage,
-                vec![owner.resources.facing.opposite() as i32, 0, 1, push, lift],
+                vec![facing as i32, phase, mode, push, lift],
                 3,
                 target.controlling,
                 false,

@@ -71,7 +71,7 @@ fn party_touch_bounds() -> anyhow::Result<()> {
     scene.mobile_wide = true;
     assert_eq!(name_width(&scene, 92 - 31), 56);
     assert_eq!(name_width(&scene, 100 - 20), 75);
-    for width in crate::town::VIEW_WIDTH..=mobile::WIDTH {
+    for width in 844..=mobile::WIDTH {
         mobile::configure(width as u32, mobile::HEIGHT as u32);
         let view = scene.screen_view();
         for reserve in [0, 271, 274] {

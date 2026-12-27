@@ -740,6 +740,7 @@ fn common_skill_dialog_windows() -> Result<()> {
             },
             assets,
         )?;
+        scene.enable_wide_preview();
         scene.elapsed_ms = ms;
         for w in ui.manager.visible() {
             ui.build_dialog_window(&mut scene, assets, font, w)?;
@@ -778,10 +779,9 @@ fn common_skill_dialog_windows() -> Result<()> {
         assert_eq!(scene.state(bg)?.position[0], left);
         if ms == 0 {
             crate::town::mobile::configure(1067, 480);
-            scene.mobile_wide = true;
             ui.update_dialog(&mut scene, &mut font)?;
-            assert_eq!(scene.state(bg)?.position[0], left + 214);
-            scene.mobile_wide = false;
+            assert_eq!(scene.state(bg)?.position[0], left + 214 - 107);
+            crate::town::mobile::configure(16, 9);
             ui.update_dialog(&mut scene, &mut font)?;
             assert_eq!(scene.state(bg)?.position[0], left);
         }

@@ -38,7 +38,8 @@ fn sample_sprite(c:Command,p:vec2i)->vec4u {
     if !sprites_only && c.image.x==2u {
         uv=vec2i(vec2u(p-c.origin.xy)%c.transform.xy)-c.origin.zw;
     } else if c.image.x>=5u {
-        let index=c.transform.xy+vec2u(p-c.bounds.xy+vec2i(1));
+        let margin=i32(c.style.w>>16u);
+        let index=c.transform.xy+vec2u(p-c.bounds.xy+vec2i(margin));
         uv=vec2i(i32(tiles[index.x]),i32(tiles[index.y]));
     } else if sprites_only || (c.transform.z & 0x7fffffffu)==0u {
         // Batch::axes 已将缩放和展开改为查表。原尺寸镜像只需围绕像素中心作整数反向。
@@ -50,7 +51,7 @@ fn sample_sprite(c:Command,p:vec2i)->vec4u {
         let xy=vec2f(d.x*tr.w+d.y*tr.z,-d.x*tr.z+d.y*tr.w)/tr.xy;
         let offset=vec2f(c.origin.zw);
         var src=xy-offset;
-        let flip=c.style.w>>8u;
+        let flip=(c.style.w>>8u)&255u;
         if (flip & 1u)!=0u {
             let r=abs(offset.x);
             if r==0.0 {return vec4u(0);}
@@ -75,9 +76,10 @@ fn sample_sprite(c:Command,p:vec2i)->vec4u {
 // 裁剪作用于描边的源中心。八个方向各自取整后相加。
 fn outline(c:Command,p:vec2i,dst:vec3u)->vec3u {
     var rgb=dst;
+    let radius_px=i32(c.style.w>>16u);
     for(var y=-1;y<=1;y++){
         for(var x=-1;x<=1;x++){
-            let q=p+vec2i(x,y);
+            let q=p+vec2i(x,y)*radius_px;
             if (x!=0 || y!=0) && all(q>=c.clip.xy) && all(q<c.clip.zw) {
                 rgb=blend(rgb,sample_sprite(c,q),2u);
             }

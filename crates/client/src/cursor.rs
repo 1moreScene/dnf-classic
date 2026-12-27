@@ -398,7 +398,7 @@ fn cursor_waiting_dispatch() -> Result<()> {
     assets.load_chinese_numbered_strings()?;
     GameUi::mount(&mut assets)?;
     let mut font = Font::new(assets.font()?)?;
-    let mut canvas = Canvas::new(640, 480)?;
+    let mut canvas = Canvas::mobile()?;
     let make = |assets: &mut Assets, font: &mut Font, name: &str| -> Result<Scene> {
         let mut scene = Scene::from_document(
             "cursor",

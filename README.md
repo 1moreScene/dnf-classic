@@ -100,6 +100,18 @@ python tools/audit_gbl.py --pack
 python tools/audit_charnak.py --pack
 ```
 
+已有基础角色、怪物和诺伊佩拉 APC 素材的旧目录，还需补齐职业技能清单及怪物原生动作的声音。公共脚本会生成神枪手、格斗家及其转职和次数显示所需的增量包。魔法师各组依次复用已挂载的素材。保留仓库自带的决斗场清单与 `ImagePacks2/pvp_90cn.npk`。
+
+```text
+python tools/common_skill_resources.py
+python tools/mage_resources.py
+python tools/elementalist_resources.py
+python tools/battle_mage_resources.py
+python tools/summoner_resources.py
+python tools/witch_resources.py
+python tools/audio_resources.py --monster-hits
+```
+
 再重建[地下城任务地图、怪物和声音](docs/resources/dungeon-entry.md#任务开放的地下城资源)。`--check` 会在临时空目录里重新生成同一批增量文件并比对。完成后重新编译并重启客户端和服务端。
 
 ```text
@@ -196,7 +208,7 @@ Windows 上的 NPC 对话使用 MSungPRC-Xbold。首次准备时执行 `python t
 | 跳到文本首尾、按单词移动 | ⌘← / →、⌥← / →，按住 ⇧ 可扩展选区 |
 | 使用功能键 | 顶排默认控制亮度和音量时按住 Fn 再按对应键，例如 Fn + F2 |
 
-游戏按原物理键位操作，Option 对应 Alt。Command 组合键先交给窗口和编辑框处理。触控板按点累计滚动距离。640×480 的画布在 2 倍 Retina 屏上默认显示为 1280×960 物理像素。前台客户端从登录、注册、选频道、选角、建角到城镇和副本统一使用当前的垂直同步设置。首次登录前使用默认值，连接后载入账号设置。关闭垂直同步时，Metal 在支持的设备上直接绘制到 IOSurface 共享纹理，由 Core Animation 呈现，日志显示 `present=IOSurface`。开启垂直同步、单独预览 UI 或窗口失焦时使用常规 Metal 交换链。
+游戏按原物理键位操作，Option 对应 Alt。Command 组合键先交给窗口和编辑框处理。触控板按点累计滚动距离。854×480 的宽屏画布在 2 倍 Retina 屏上默认显示为 1708×960 物理像素。前台客户端从登录、注册、选频道、选角、建角到城镇和副本统一使用当前的垂直同步设置。首次登录前使用默认值，连接后载入账号设置。关闭垂直同步时，Metal 在支持的设备上直接绘制到 IOSurface 共享纹理，由 Core Animation 呈现，日志显示 `present=IOSurface`。开启垂直同步、单独预览 UI 或窗口失焦时使用常规 Metal 交换链。
 
 构建后可用以下命令验证离屏渲染、隐藏窗口及显式启用 Metal 的行为。隐藏窗口只加载指定 UI。由于 wgpu 跳过被遮挡的 macOS 窗口，测试用独立的 `CAMetalLayer` 按隐藏窗口实际像素尺寸逐帧提交，比较读回的逻辑画布。入口页面、教学副本和 40 怪四属性实时战斗的独立测试及性能记录见 [macOS 的 Metal 验证](Render.md#macos-的-metal-验证)。
 

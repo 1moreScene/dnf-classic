@@ -32,9 +32,9 @@ fn compare(
     let [net, id] = m.identity();
     let mut scene = room.scene(assets, font, active)?;
     let [x, y] = room.world.screen_position(m.position(), Layer::Normal);
-    // 原 4037 的 X 为 1127，五块 224 宽的图块使最右端镜头下的屏幕锚点为 647。
-    // 原左向照常绘制。额外右向须将同一锚点镜像至左侧，否则整幅图像都会被右边界裁去。
-    let anchor = if m.right { 640 - x } else { x };
+    // 4037 的 X 为 1127，在五块地砖的右侧。右向镜像沿可见画幅中线翻到左侧。
+    let view = room.world.screen_view();
+    let anchor = if m.right { 2 * view.left + view.width - x } else { x };
     let mut controls = vec![];
     for (n, (sub, _)) in m.attached.iter().enumerate() {
         let i = scene.find(&format!("mob-sub-{net}-{id}-{n}"))?.index();
@@ -50,26 +50,19 @@ fn compare(
         assert_eq!(scene.states[i].position, [x, y]);
         scene.states[i].position[0] = anchor;
     }
-    let mut full = Canvas::new(640, 480)?;
+    let mut full = Canvas::mobile()?;
     scene.render(assets, font, &mut full)?;
     canvas.begin_frame();
     scene.render_frame(assets, font, canvas)?;
     canvas.finish_frame();
     assert!(full.pixels == canvas.pixels);
-    let mut clip = Canvas::new(640, 480)?;
-    clip.clip(Some([0, 0, 320, 480]));
-    scene.render(assets, font, &mut clip)?;
-    for (a, b) in clip
-        .pixels
-        .chunks_exact(640)
-        .zip(full.pixels.chunks_exact(640))
-    {
-        assert!(a[..320] == b[..320]);
-    }
+    wide_effects_test::check_region(
+        &mut scene, assets, font, &full, [view.left, 0, (full.width / 2) as i32, full.height as i32],
+    )?;
     for &i in &controls {
         scene.states[i].visible = false;
     }
-    let mut hidden = Canvas::new(640, 480)?;
+    let mut hidden = Canvas::mobile()?;
     scene.render(assets, font, &mut hidden)?;
     assert!(
         hidden.pixels != full.pixels,
@@ -81,7 +74,7 @@ fn compare(
         scene.states[i].visible = true;
         scene.players[i].as_mut().unwrap().visual_scale *= 0.75;
     }
-    let mut scaled = Canvas::new(640, 480)?;
+    let mut scaled = Canvas::mobile()?;
     scene.render(assets, font, &mut scaled)?;
     assert!(
         scaled.pixels != full.pixels && scaled.pixels != hidden.pixels,
@@ -100,7 +93,7 @@ fn spine_lotus_pixels() -> Result<()> {
     let maps = MapCatalog::load(&assets.pvf)?;
     let mut font = Font::new(assets.font()?)?;
     let (mut room, mut active) = expeller_test::setup(&mut assets, &maps, 4037, 0, 3002)?;
-    let mut canvas = Canvas::new(640, 480)?;
+    let mut canvas = Canvas::mobile()?;
     let mut hit = false;
     for now in (0..=8000).step_by(10) {
         if now == 10 {

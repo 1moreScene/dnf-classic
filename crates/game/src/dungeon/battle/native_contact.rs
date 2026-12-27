@@ -116,6 +116,7 @@ impl Monster {
             }
         }
         let mut feedback = Vec::new();
+        let root = self.identity();
         for (i, id, bounds, chance, target) in contacts {
             // 零贯穿弹可能在同帧第一次判交后已经销毁。
             if self.objects.instances[i].dead { continue; }
@@ -151,7 +152,7 @@ impl Monster {
                 Self::strike_packet(
                     (&self.data, o.object_flags(), penalty),
                     &stats,
-                    source,
+                    (source, root),
                     o.position(),
                     party.equipment_hits,
                     player,
@@ -163,13 +164,17 @@ impl Monster {
                     Some(&packet),
                     None,
                 )?;
+                if !stuck && !o.temporary_hit() && player.runtime.controlling
+                    && let Some(order) = &mut self.summoner_support {
+                    order.record_mark_contact(id, bounds);
+                }
                 feedback.push((id, before, stuck));
             } else if let Some(a) = apcs.iter_mut().find(|a| a.identity() == id) {
                 let before = a.player.runtime.hp.value;
                 Self::strike_packet(
                     (&self.data, o.object_flags(), 0.),
                     &stats,
-                    source,
+                    (source, root),
                     o.position(),
                     party.equipment_hits,
                     &mut a.player,
@@ -290,7 +295,7 @@ impl Battle {
         }
         // 51D914 查受体控制权。异席的 +268 在 13h 到达时执行，+274 已由受体处理。
         if let Some(source) = self.monsters.iter_mut().find(|m| {
-            m.identity() == p.attacker && m.dragon_body_callback()
+            m.identity() == p.attacker && (m.dragon_body_callback() || m.spirit_body_callback())
         }) {
             let (target, owner, team) = if let Some(i) = apc {
                 let a = &mut self.apcs[i];
@@ -304,10 +309,15 @@ impl Battle {
                 || source.acknowledged || source.hp <= 0 || !source.enemy_of_character(target, team)
                 || !f32::from_bits(p.contact_x_bits).is_finite()
                 || p.contact_remaining[2..].iter().any(|&v| v < 0)
-                || !source.note_dragon_body_contact(p)
             {
                 return Ok(Some(false));
             }
+            if source.spirit_body_callback() {
+                let r=&mut target.runtime;
+                return Ok(Some(source.spirit_contact(p.target,r.position(),r.height,p.stuck,
+                    source.master()==Some(self.roster.local),||r.damage.random_value())));
+            }
+            if !source.note_dragon_body_contact(p){return Ok(Some(false));}
             source.sius_contact(target)?;
             if source.master() == Some(self.roster.local) && !p.stuck {
                 source.report_remote_heart(p, target.runtime.hp.value, target.runtime.position(), &mut self.summons);
@@ -393,6 +403,7 @@ impl Battle {
             &mut self.apcs[apc.unwrap()].player
         };
         let before = victim.runtime.hp.value;
+        let root = m.identity();
         let o = &mut m.objects.instances[i];
         let Some(target) = native_scene::character(
             victim,
@@ -424,7 +435,7 @@ impl Battle {
         Monster::strike_packet(
             (&m.data, o.object_flags(), 0.),
             &stats.monster_projectile(o),
-            p.attacker,
+            (p.attacker, root),
             o.position(),
             &mut self.equipment_hits,
             victim,
@@ -436,6 +447,10 @@ impl Battle {
             Some(p),
             None,
         )?;
+        if !p.stuck && !o.temporary_hit() && victim.runtime.controlling
+            && let Some(order) = &mut m.summoner_support {
+            order.record_mark_contact(p.target, crate::combat::hit_receive::hit_contact(p));
+        }
         o.finish_temporary_contact();
         if m.master() == Some(self.roster.local) {
             m.actor_event(victim, ai::Event::Attack(p.stuck), now)?;
@@ -499,7 +514,7 @@ impl Monster {
         Monster::strike_packet(
             (&self.data, MONSTER, self.attack_stuck_penalty()),
             &self.attack_values(),
-            self.identity(),
+            (self.identity(), self.identity()),
             self.position(),
             equipment,
             victim,

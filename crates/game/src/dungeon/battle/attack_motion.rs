@@ -28,11 +28,19 @@ pub(super) fn attack_layers(
         motion.resets.insert(5);
     }
     let layers: &[(usize, i32, i32)] = match (id, index) {
+        // 849DEC..849E22 在投弹动作开始时将第零条 ETC 挂到 100 层。
+        (900, 6) => &[(0, 100, 0)],
+        // 7F4AAB、7F4AE1、7F4B1F 的末参一使附层随动作速度推进。
+        (904,0) => &[(3,1,0),(4,2,0)],
+        (904,1) => &[(5,2,0)],
+        (904,5) => &[(7,1,0)],
         (84, 0) => &[(1, 20, 0), (2, 30, 0)],
         // 828BBD 用 ETC 0，82670F、8265BF 分别在主体第三、第六帧挂上对应斩光。
         (604 | 60020, 1) => &[(0, 1, 0)],
         (605 | 60023, 0) => &[(0, 1, 3)],
         (605 | 60023, 1) => &[(1, 1, 6)],
+        // 860804、86082B、86088B 在蓄火和发射时分别挂上两个及一个 ETC 层。
+        (60030, 2) => &[(0, 1, 1),(1, 2, 1),(2, 3, 8)],
         _ => return Ok(()),
     };
     let extra = mob.field("[etc motion]")?;
@@ -41,7 +49,7 @@ pub(super) fn attack_layers(
             path: extra.values.get(slot).context("missing [etc motion] slot")?.clone(),
             frame,
             layer,
-            offset: [0; 2],
+            offset: if (id,index)==(904,5) {[30,-85]} else {[0; 2]},
         };
         if let Some(clip) = crate::passive_object::AttachedClip::for_motion(pvf, path, &sub)? {
             motion.attached.push((clip, sub.offset));
@@ -115,6 +123,7 @@ pub(super) struct AttackMotion {
     shots: usize,
     pub(super) emitted: usize,
     pub(super) spirit: Option<Box<higher_spirit::Cast>>,
+    pub(super) spirit_contacts: Vec<summoner::explosion::ContactExplosion>,
     pub(super) line: Option<i32>,
     pub(super) eye_seed: Option<u32>,
     pub(super) dash_end: Option<i32>,
@@ -219,6 +228,7 @@ impl Parameters {
     ) -> Result<Self> {
         let id = info.monster_index;
         let slots: &[usize] = match id {
+            904=>&[0,1,2,6],
             500 | 502 => &[0,1,2,3,4,5,6,7],
             501 => &[0,1,2,3,4,5,6,7,8],
             1038 => &[0,1,2],
@@ -775,6 +785,20 @@ impl Monster {
 
     /// 主体、附层和实际攻击框必须同时切到当前阶段的 ANI。
     pub(super) fn attack_body(&self) -> &Motion {
+        if let Some(frame) = self.grab_frame() {
+            if frame.down() {
+                return self.data.motion(State::Damage);
+            }
+            if frame == crate::character::grab::GrabFrame::Damage2
+                && let Some(motion) = &self.data.damage[1]
+            {
+                return motion;
+            }
+            return self.data.motion(State::Held);
+        }
+        if self.grab_pose().is_some_and(|pose| pose.down) {
+            return self.data.motion(State::Damage);
+        }
         self.changed_motion
             .as_deref()
             .unwrap_or_else(|| self.attack_motion.body(&self.data, self.spirit_body_state(self.state)))
@@ -854,7 +878,7 @@ impl Monster {
         let State::Attack(i) = self.state else {
             return Ok(false);
         };
-        Ok(self.rx78.is_some() || self.land_rolling() || self.data.darksteel.is_some() && self.data.skills[i].index==2 || self.act_movement.as_ref().is_some_and(|act| act.can_change_height)
+        Ok(self.rx78.is_some() || self.lantern_runner.is_some() || self.land_rolling() || self.data.darksteel.is_some() && self.data.skills[i].index==2 || self.act_movement.as_ref().is_some_and(|act| act.can_change_height)
             || self.bite_packet().is_some()
             || self
                 .leap(self.data.skills[i].index, self.position())?
@@ -863,7 +887,8 @@ impl Monster {
 
     /// 远端以 04 的速度与高度恢复同一跳跃，不重复选择目标或重置攻击时钟。
     pub(super) fn receive_flight(&mut self, p: &dnf_protocol::peer::MotionPacket) -> Result<()> {
-        if sky_dragon::lakius(self.info.monster_index) && self.state==State::Custom(0)
+        if self.moving_doll() && self.state==State::Waiting
+            || sky_dragon::lakius(self.info.monster_index) && self.state==State::Custom(0)
             || self.golem_sliding() || self.legion_sliding() || self.knight_defending() || matches!(self.state,State::Jump(crate::character::state::JumpPhase::Airborne)) {
             self.attack_motion.axes=Some(std::array::from_fn(|i|MotionAxis{position:p.position[i],velocity:p.velocity[i],acceleration:p.acceleration[i],acceleration_remaining_ms:p.remaining[i]}));
             return Ok(());
@@ -875,7 +900,7 @@ impl Monster {
             return Ok(());
         }
         if (self.avalanche.is_some() || self.elite_counter().is_some()) && self.data.skills[i].index==3 && p.velocity[0]!=0.
-            || self.rx78.is_some() || self.land_rolling() || self.cannon_shot() && (p.velocity[0] != 0. || self.attack_motion.axes.is_some())
+            || self.rx78.is_some() || self.lantern_runner.is_some() || self.land_rolling() || self.cannon_shot() && (p.velocity[0] != 0. || self.attack_motion.axes.is_some())
             || get_up::hunter_master(self.info.monster_index) && self.data.skills[i].index == 0
             || self.info.monster_index==50 && self.data.skills[i].index==1 && p.velocity[0]!=0.
             || self.knight.is_some() && self.data.skills[i].index <= 1

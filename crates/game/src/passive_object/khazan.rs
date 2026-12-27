@@ -312,19 +312,25 @@ impl PassiveObject {
     }
     /// 6408DE 指定由目标控制端生成 13。普通攻击框不参与这次判定。
     pub fn target_controlled_area(&self) -> bool {
-        self.khazan
+        self.fluore_circle() || self.khazan
             .as_ref()
             .is_some_and(|field| field.attack.is_some())
     }
 
     /// 非触发帧不遍历目标列表。
     pub(crate) fn area_due(&self) -> bool {
+        if self.fluore_circle(){return !self.dead && self.fluore_due();}
         !self.dead
             && self
                 .khazan
                 .as_ref()
                 .and_then(|f| f.attack.as_ref())
                 .is_some_and(|a| a.due)
+    }
+
+    /// 5D77B7 的绑定场地逐受体计时，其余场地沿用原有的范围判定及场地时钟。
+    pub fn area_contact_for(&self,id:[u16;2],at:[i32;3],height:i32,received:bool)->Option<crate::collision::CollisionBox>{
+        if self.fluore_circle(){self.fluore_contact(id,at,height,received)}else{self.area_contact(at,received)}
     }
 
     /// 本机发起时检查计时器，接收端只复核目标范围和本轮的命中历史。

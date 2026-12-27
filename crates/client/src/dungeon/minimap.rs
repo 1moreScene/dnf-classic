@@ -474,6 +474,7 @@ fn minimap_room_history() -> Result<()> {
                 },
                 assets,
             )?;
+            scene.enable_wide_preview();
             room.draw_minimap(&mut scene, assets, active, 50)?;
             room.draw_dungeon_map(&mut scene, assets, 50, ui.manager.window(handle)?, true)?;
             Ok(scene)
@@ -538,9 +539,10 @@ fn minimap_room_history() -> Result<()> {
                 .len()
         );
         let [x, y] = position.map(i32::from);
+        let [left, top, _, _] = lit.control_windows.last().unwrap().rect;
         assert_eq!(
             lit.state(lit.find("dungeon-map-player")?)?.position,
-            [597 + x * 18, 52 + y * 18]
+            [left + 24 + x * 18, top + 22 + y * 18]
         );
         for control in &lit.document().controls {
             if !control.name.starts_with("minimap-room-") {
@@ -584,26 +586,23 @@ pub(crate) fn mobile_hud() -> Result<()> {
     ui.toggle_dungeon_map(&room)?;
     let handle = ui.manager.find(WINDOW).unwrap();
     let mut reference = Vec::new();
-    for (w,h) in [(640,480),(1600,900),(2400,1080)] {
+    for (w,h) in [(2560,1456),(1600,900),(2400,1080)] {
         let width = mobile::configure(w,h);
         let mut scene = Scene::from_document("minimap", dnf_pvf::ui::Document {
             encoding: "utf-8-bom", controls: vec![],
         }, &mut assets)?;
-        scene.mobile_wide = width > 640;
+        scene.enable_wide_preview();
         room.draw_minimap(&mut scene, &mut assets, &active, 50)?;
         room.draw_score(&mut scene, &mut assets, &font, 100)?;
         let y = scene.state(scene.find("combo-digit-0")?)?.position[1];
-        if width > 640 {
-            assert!(y>=crate::window::metrics::bottom(scene.hud_title_height,&font));
-        } else {assert_eq!(y,123);}
+        assert!(y>=crate::window::metrics::bottom(scene.hud_title_height,&font));
         room.draw_dungeon_map(&mut scene, &mut assets, 50, ui.manager.window(handle)?, true)?;
-        let shift = width - 640 - mobile::inset();
+        let shift = width - crate::town::VIEW_WIDTH - mobile::inset();
         let controls = ["minimap-background","minimap-player","dungeon-map-toggle","dungeon-map-player",
             "game-window:dungeon-map:close","score-panel","score-grade","score-hits-0"];
         let [left,_,size,_] = scene.control_windows.last().unwrap().rect;
         let map_shift = left + size - 627;
-        if width > 640 { assert!(left + size < VIEW[0] + shift); }
-        else { assert_eq!(map_shift,0); }
+        assert!(left + size < VIEW[0] + shift);
         let mut coords = Vec::new();
         for name in controls {
             let [x,y] = scene.state(scene.find(name)?)?.position;
@@ -624,12 +623,10 @@ pub(crate) fn mobile_hud() -> Result<()> {
         let [x,y]=scene.state(close)?.position;
         scene.pointer_move(Some([x+5,y+5]), &mut font)?;
         assert_eq!(scene.hit().map(|h| h.0),Some(close.index()));
-        if width > 640 {
-            let toggle=scene.find("dungeon-map-toggle")?;
-            let [x,y]=scene.state(toggle)?.position;
-            scene.pointer_move(Some([x+5,y+5]), &mut font)?;
-            assert_eq!(scene.hit().map(|h| h.0),Some(toggle.index()));
-        }
+        let toggle=scene.find("dungeon-map-toggle")?;
+        let [x,y]=scene.state(toggle)?.position;
+        scene.pointer_move(Some([x+5,y+5]), &mut font)?;
+        assert_eq!(scene.hit().map(|h| h.0),Some(toggle.index()));
     }
     // 与截图对应的赫顿玛尔 6 号区域。使用原入口和测试角色组合完整城镇 HUD。
     if let Some(dir) = std::env::var_os("DNF_WIDE_CASES") {

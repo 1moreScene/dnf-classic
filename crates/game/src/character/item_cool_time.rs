@@ -25,7 +25,7 @@ enum Key {
 
 /// 108E360 和 108E388 互不覆盖。使用当时的维持标志随记录保存。
 #[derive(Clone, Debug, Default)]
-pub struct StackableCoolTimes(BTreeMap<Key, (ItemCoolTime, [bool; 3])>);
+pub struct StackableCoolTimes(BTreeMap<Key, (ItemCoolTime, [bool; 3])>, Option<u32>);
 
 impl StackableCoolTimes {
     /// 47E550、47E5B0 与 47FC20 共用相同键，换格、分堆不重新计时。
@@ -54,6 +54,7 @@ impl StackableCoolTimes {
 
     /// 写入原始使用时长及截止点，组内另一物品查询时不重算总时长。
     fn set(&mut self, id: u32, rule: StackableCoolTime, remaining: i32, now: i32) {
+        self.1 = None;
         let key = Self::key(id, rule);
         let mut time = ItemCoolTime::start(remaining, now);
         time.0 = time.0.max(rule.duration_ms);
@@ -66,6 +67,9 @@ impl StackableCoolTimes {
 
     /// 484CF0 只检查前两项；原因四清空两表，其余原因不改 STK。
     pub fn reset(&mut self, reason: i32) {
+        if matches!(reason, 1 | 2 | 4) {
+            self.1 = None;
+        }
         match reason {
             1 | 2 => self.0.retain(|_, (_, flags)| flags[(reason - 1) as usize]),
             4 => self.0.clear(),
@@ -81,5 +85,24 @@ impl StackableCoolTimes {
     /// 48BEC0 严格大于零时才拦截使用。
     pub fn cooling(&self, id: u32, rule: StackableCoolTime, now: i32) -> bool {
         self.time(id, rule, now).is_some_and(|[_, left]| left > 0)
+    }
+
+    /// 6E2E2F 清冷却前仍查有效位。仅刚才成功的同一物品可以复投，不连带同组或第三件。
+    pub fn accepts_use(&self, id: u32, rule: StackableCoolTime, now: i32, repeat: bool) -> bool {
+        !self.cooling(id, rule, now) || (repeat && self.1 == Some(id))
+    }
+
+    /// 中断已在进行的投掷，保留原物品及组冷却，不删除仍然存续的角色增益。
+    pub fn cancel_repeat(&mut self) {
+        self.1 = None;
+    }
+
+    /// 频道实际扣量或观察端接受 18 后才消耗复投资格。4E8D23 每次进入投掷动作都重启原冷却。
+    pub fn confirm_use(&mut self, id: u32, rule: StackableCoolTime, now: i32, repeat: bool) {
+        let first = !self.cooling(id, rule, now);
+        self.start(id, rule, now, true, false);
+        if repeat && first {
+            self.1 = Some(id);
+        }
     }
 }

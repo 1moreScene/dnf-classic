@@ -7,6 +7,7 @@ pub(crate) struct AreaChange {
     pub skill: i32,
     pub kind: i32,
     pub change: ChangeStatus,
+    pub reduction: Option<i32>,
     pub start: i32,
     pub duration: i32,
     pub icon: i32,
@@ -16,8 +17,13 @@ pub(crate) struct AreaChange {
 impl CommonSkills {
     /// 场景只在已经收到范围效果时收集可投递的玩家和 APC。
     pub fn has_area_changes(&self) -> bool {
-        !self.area_changes.is_empty()
+        self.dispel.is_some() || self.taunt.is_some() || self.sacrifice.is_some() || !self.area_changes.is_empty()
     }
+}
+
+/// 5CC270 先按有符号整数算出本次扣除份额，再从原始伤害减去该份额。
+pub(crate) fn reduce_damage(damage:i32,percent:i32)->i32 {
+    damage.wrapping_sub(damage.wrapping_mul(percent)/100)
 }
 
 impl AreaChange {
@@ -27,6 +33,11 @@ impl AreaChange {
             return Ok(());
         }
         let c = &mut target.common_skills;
+        if let Some(reduction)=self.reduction {
+            c.replace_foreign(self.kind,self.skill,self.start,self.duration,vec![self.change]);
+            c.active.last_mut().unwrap().reduction=Some(reduction);
+            return Ok(());
+        }
         c.timed_change(self.skill, self.start, self.duration, self.change);
         c.show_timed_icon(self.skill, self.icon, self.start, target.height)?;
         target.resources.play(ICON_SOUND);
@@ -48,6 +59,7 @@ pub(super) fn icon_layers(
     for layer in range {
         let clip = clips.get(layer).context("missing buff icon clip")?;
         visuals.push(Visual {
+            alpha:None,
             path: clip.path,
             animation: clip.start(now)?,
             offset: [0, 0, z],
@@ -72,18 +84,22 @@ impl TimedIcon {
         height: i32,
         slot: i32,
     ) -> Result<Self> {
+        Self::start(source,effect.icon,effect.start,height,slot)
+    }
+    /// 5790D0 恢复类附加对象同样在目标头顶播放，图标时钟独立于能力变化。
+    pub(crate) fn start(source:&CommonSkills,icon:i32,now:i32,height:i32,slot:i32)->Result<Self>{
         let mut value = Self {
             clips: source.clips.clone(),
             visuals: vec![],
-            icon: effect.icon,
+            icon,
             ending: false,
         };
         icon_layers(
             &value.clips,
             &mut value.visuals,
-            effect.start,
+            now,
             height + (slot + 1) * ICON_SPACING,
-            effect.icon,
+            icon,
             false,
         )?;
         Ok(value)

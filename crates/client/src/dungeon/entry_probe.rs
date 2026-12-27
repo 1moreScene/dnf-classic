@@ -135,7 +135,7 @@ fn enter(
     ensure!(room.ready(), "not ready");
     room.start_actor_clocks(&mut active, 0)?;
     let mut font = Font::new(assets.font()?)?;
-    let mut canvas = Canvas::new(640, 480)?;
+    let mut canvas = Canvas::mobile()?;
     let mut audio = Default::default();
     let mut ui = GameUi::default();
     for now in [0, 16, 32] {

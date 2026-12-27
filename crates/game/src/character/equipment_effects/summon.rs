@@ -15,7 +15,13 @@ use dnf_pvf::{
 };
 
 mod peer;
+mod skill_circle;
 pub struct Summon {
+    /// 交付时读取当前 L4…L20。装备和地图召唤没有职业参数。
+    pub(crate) skill_parameters: Option<[i32; 17]>,
+    pub(crate) skill_id: Option<i32>,
+    pub circle_effect: u8,
+    door: skill_circle::Door,
     /// 已登记的装备召唤在 16 之后只保留阵和数量占位。主体完全交给 Battle。
     pub(crate) equipment: bool,
     pub in_battle: bool,
@@ -81,6 +87,18 @@ pub struct SummonRequest {
     pub duration: i32,
 }
 
+/// 4FAB70 方式二在物件 48024 内携带的召唤参数。实际怪物尚未取号。
+pub(crate) struct SkillCircle {
+    pub skill: i32,
+    pub effect: u8,
+    pub count: i32,
+    pub diameter: i32,
+    pub costs: [i32; 2],
+    pub request: SummonRequest,
+    pub options: dnf_protocol::peer::SummonOptions,
+    pub attack: [i32; 17],
+}
+
 #[derive(Default)]
 pub struct Summons(pub Vec<Summon>, u32);
 
@@ -123,6 +141,10 @@ impl Summons {
         };
         self.1 = self.1.wrapping_add(1);
         let mut summon = Summon {
+            skill_parameters: None,
+            skill_id: None,
+            circle_effect: 0,
+            door: Default::default(),
             equipment: false,
             in_battle: false,
             id: self.1,
@@ -176,9 +198,7 @@ impl Summons {
         });
         for s in &mut self.0 {
             if s.in_battle {
-                for (_, clock) in &mut s.circle {
-                    clock.advance(now)?;
-                }
+                s.advance_circle(now)?;
                 continue;
             }
             s.advance_motion(now, map)?;
@@ -212,18 +232,13 @@ impl Summon {
     /// 6BE1D5 检查中层 ANI 帧号，帧跳过阈值也只创建一次。4F8420 的 APC 直接创建。
     fn advance(&mut self, now: i32) -> Result<()> {
         self.last = now;
-        for (_, clock) in &mut self.circle {
-            clock.advance(now)?;
-        }
+        self.advance_circle(now)?;
         if self.waiting.is_none() {
             if self.link.is_some_and(|l| l.remote) {
                 return Ok(());
             }
-            if !self.circle.is_empty() {
-                let middle = &self.circle.get(1).context("missing summon circle")?.1;
-                if !circle_ready(middle) {
-                    return Ok(());
-                }
+            if !self.circle.is_empty() && !self.ready_to_deliver() {
+                return Ok(());
             }
             self.waiting = Some(CNRDAnimation::new(self.clip.clone(), now)?);
             self.expires = (self.duration > 0).then_some(now.wrapping_add(self.duration));

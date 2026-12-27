@@ -223,10 +223,10 @@ fn consumable_summons_enemy_gauge() -> Result<()> {
     draw.find("monster_hp_back")?;
     let slot = scene.combat.apc_views[0].character.slot;
     draw.find(&format!("monster_hp_face:{slot}-0"))?;
-    let mut canvas = crate::canvas::Canvas::new(640, 480)?;
+    let mut canvas = crate::canvas::Canvas::mobile()?;
     draw.render(&mut assets, &mut font, &mut canvas)?;
     // 头像中部应出现实际装扮像素，不能只有底图和边缘。
-    let center = (47..59).flat_map(|y| (12..24).map(move |x| y * 640 + x))
+    let center = (47..59).flat_map(|y| (12..24).map(move |x| y * canvas.width + x))
         .map(|i| canvas.pixels[i]).collect::<BTreeSet<_>>();
     assert!(center.len() > 1, "empty APC portrait");
     if let Some(path) = std::env::var_os("DNF_APC_OUTPUT") {

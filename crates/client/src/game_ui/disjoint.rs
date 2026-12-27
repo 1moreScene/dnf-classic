@@ -893,7 +893,8 @@ fn common_skill_disjoint_booth() -> Result<()> {
         Some(0),
     )?;
     let id = scene.find("disjoint:machine:42")?;
-    let mut canvas = crate::canvas::Canvas::new(640, 480)?;
+    scene.enable_wide_preview();
+    let mut canvas = crate::canvas::Canvas::mobile()?;
     scene.render(&mut assets, &mut font, &mut canvas)?;
     assert_eq!(
         scene.states[id.index()].animation.as_ref().unwrap().frame,

@@ -64,9 +64,9 @@ fn capture(
     phase: &str,
 ) -> Result<usize> {
     let mut scene = room.scene(assets, font, active)?;
-    let mut full = Canvas::new(640, 480)?;
+    let mut full = Canvas::mobile()?;
     scene.render(assets, font, &mut full)?;
-    let mut repeated = Canvas::new(640, 480)?;
+    let mut repeated = Canvas::mobile()?;
     scene.render(assets, font, &mut repeated)?;
     assert_eq!(full.pixels, repeated.pixels);
     let mut count = 0;
@@ -82,7 +82,7 @@ fn capture(
             count += 1;
         }
     }
-    let mut hidden = Canvas::new(640, 480)?;
+    let mut hidden = Canvas::mobile()?;
     scene.render(assets, font, &mut hidden)?;
     let pixels = full
         .pixels

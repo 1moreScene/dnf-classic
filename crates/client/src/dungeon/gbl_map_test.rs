@@ -66,7 +66,7 @@ fn fallen_map_rooms() -> Result<()> {
     let (mut scene, active) = benchmark_room::setup_monsters(&mut assets, 0, 0, (9, 110))?;
     let maps = MapCatalog::load(&assets.pvf)?;
     let mut font = Font::new(assets.font()?)?;
-    let mut canvas = Canvas::new(640, 480)?;
+    let mut canvas = Canvas::mobile()?;
     let mut loaded = BTreeSet::new();
     for (dungeon, maze, mode) in [
         (110, 0, 0),

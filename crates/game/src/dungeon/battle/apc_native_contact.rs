@@ -23,7 +23,13 @@ impl Battle {
                         let object=&mut actor.player.objects.instances[source];object.take_native_contact_for(key);object.finish_native_contact_attempt()?;continue;
                     }
                     let previous=actor.player.runtime.hp.value;
-                    if monster.attacked_by(&mut actor.player,&self.rules,now,&mut self.effects,&mut party,Some(source))? {
+                    let cursor=actor.player.objects.instances[source].contact_message_cursor();
+                    let hits=party.hits.len();
+                    let struck=monster.attacked_by(&mut actor.player,&self.rules,now,&mut self.effects,&mut party,Some(source))?;
+                    if party.hits.len()>hits {
+                        actor.player.objects.defer_contact_notifications(source,cursor);
+                    }
+                    if struck {
                         actor.monster_event(monster,previous,false,now)?;
                     }
                 }

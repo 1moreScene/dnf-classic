@@ -114,6 +114,9 @@ impl Techniques {
                 let now = r.resources.now_ms;
                 let own = target == r.network_identity;
                 let effect = PartyEffect {
+                    nen: None,
+                    recovery_visual: None,
+                    bullets: None,
                     target: target.unwrap_or_default(),
                     skill: 23,
                     duration,

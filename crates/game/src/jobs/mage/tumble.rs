@@ -10,6 +10,7 @@ use crate::character::{
 use anyhow::{Context, Result};
 /// 73B088、73EC24：未命中时冲刺攻击从第三帧摔倒，翻滚结束才请求起身。
 pub fn update_mage(r: &mut CharacterRuntime, hit: bool) -> Result<()> {
+    if super::battle_mage::teana::active(r) {return Ok(());}
     let Some(m) = r.resources.motions.motion_snapshot() else {
         return Ok(());
     };

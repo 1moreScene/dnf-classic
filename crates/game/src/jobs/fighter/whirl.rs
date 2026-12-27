@@ -26,6 +26,7 @@ pub(super) struct WhirlwindKick {
     attack: u32,
     layers: usize,
     timer: Option<IntervalTimer>,
+    pub(super) from_ground: bool,
 }
 impl WhirlwindKick {
     /// 6F099F 取 CHR 额外动作十八，6F0B92 取额外 ATK 十六；隐式附层只取原两条路径。
@@ -65,6 +66,7 @@ impl WhirlwindKick {
             attack,
             layers,
             timer: None,
+            from_ground: false,
         })
     }
     /// 6EAD6C 的六个普通入口保留职业边界，柔化肌肉额外入口由其自身机制负责开放。
@@ -75,7 +77,7 @@ impl WhirlwindKick {
     ) -> Result<bool> {
         if !c.controlling
             || c.pause_kind == PauseKind::Full
-            || !matches!(
+            || !super::striker_status::shift_state(c.state) && !matches!(
                 c.state,
                 CharacterState::Standing
                     | CharacterState::Running
@@ -139,6 +141,8 @@ impl WhirlwindKick {
         basic::directions(r, [r.resources.facing, MovementDirection::Stopped])?;
         r.movement
             .set_rates([2; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
+        // 6F0B38 在设置最低高度之前记录 +36A0，供柔化肌肉的地面分支读取。
+        self.from_ground = r.position()[2] == 0;
         r.physics.axes[2].position = r.physics.axes[2].position.max(30.);
         r.physics.set_velocity(2, 0.)?;
         r.action
@@ -215,7 +219,11 @@ impl WhirlwindKick {
         }
     }
     /// 6ECD66 撤下两层并停止对象二十一声组；原缓存留给下一次发动。
-    pub(super) fn leave(&mut self, r: &mut CharacterRuntime) {
+    pub(super) fn leave(&mut self, r: &mut CharacterRuntime, next: CharacterState) {
+        // 6ED665 的 6FB6A0 实参为下一状态；最后一次用尽后不满足剩余次数检查。
+        if self.from_ground && super::striker_status::can_shift(r, next) {
+            r.physics.axes[2].position = 0.;
+        }
         self.timer = None;
         r.resources.outputs.push(ActionOutput::StopSoundGroup(21));
     }

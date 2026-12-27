@@ -25,9 +25,9 @@ fn check_pixels(
     let icon = assets.sprite(ICON, 1)?;
     let glow = assets.sprite(ICON, 0)?;
     assert_eq!((icon.width, icon.height, icon.trim), (23, 32, [19, 14]));
-    let mut partial = Canvas::new(640, 480)?;
+    let mut partial = Canvas::mobile()?;
     for x in [320, clipped_x] {
-        let mut reference = Canvas::new(640, 480)?;
+        let mut reference = Canvas::mobile()?;
         let at = [x, 240];
         let rgba = [255, 255, 255, alpha];
         for &i in layers {
@@ -36,6 +36,7 @@ fn check_pixels(
             scene.set_position(id, at)?;
         }
         scene.render(assets, font, &mut reference)?;
+        let at = [x + reference.ime_origin_x(), at[1]];
         reference.sprite_anchored(
             &icon,
             at,
@@ -131,7 +132,7 @@ fn dark_moon_icons() -> Result<()> {
         room.world.follow_world([x - 60, y]);
         active.player = p;
         let mut input = BindingInputContext::default();
-        let mut canvas = Canvas::new(640, 480)?;
+        let mut canvas = Canvas::mobile()?;
         let mut released = None;
         let mut checked = vec![];
         for now in (10..=11000).step_by(10) {
@@ -162,7 +163,7 @@ fn dark_moon_icons() -> Result<()> {
                 ("mob-buff-", m.position(), m.hit_height()),
             ];
             let mut scene = room.scene(&mut assets, &mut font, &active)?;
-            let mut full = Canvas::new(640, 480)?;
+            let mut full = Canvas::mobile()?;
             scene.render(&mut assets, &mut font, &mut full)?;
             canvas.begin_frame();
             scene.render_frame(&mut assets, &mut font, &mut canvas)?;
@@ -184,14 +185,14 @@ fn dark_moon_icons() -> Result<()> {
                         .unwrap()
                         .image_override
                         .replace((ICON.into(), 6));
-                    let mut wrong = Canvas::new(640, 480)?;
+                    let mut wrong = Canvas::mobile()?;
                     scene.render(&mut assets, &mut font, &mut wrong)?;
                     scene.players[i].as_mut().unwrap().image_override = previous;
                     let mut changed = 0;
                     for (n, (a, b)) in full.pixels.iter().zip(&wrong.pixels).enumerate() {
                         if a != b {
-                            assert!((n as i32 % 640 - cx).abs() <= 30);
-                            assert!((n as i32 / 640 - cy).abs() <= 30);
+                            assert!(((n % full.width) as i32 - full.ime_origin_x() - cx).abs() <= 30);
+                            assert!(((n / full.width) as i32 - cy).abs() <= 30);
                             changed += 1;
                         }
                     }
@@ -232,10 +233,11 @@ fn dark_moon_icons() -> Result<()> {
                         9100 => 128,
                         _ => 255,
                     };
+                    let view = scene.screen_view();
                     let edge = if facing == MovementDirection::Right {
-                        639
+                        view.left + view.width - 1
                     } else {
-                        0
+                        view.left
                     };
                     check_pixels(&mut scene, &mut assets, &mut font, &layers, alpha, edge)?;
                 }

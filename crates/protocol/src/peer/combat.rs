@@ -126,6 +126,27 @@ pub struct SkillTargetPacket {
 }
 
 impl SkillTargetPacket {
+    /// 690AD5、690D1C 通过同一 4F8E50 发出，内层数量只有一字节。
+    pub fn byte_count_message(&self) -> Result<PeerMessage> {
+        let count = u8::try_from(self.targets.len())?;
+        let mut body = ids(&[self.identity]);
+        body.push(self.skill);
+        body.extend((1 + u32::from(count) * 4).to_le_bytes());
+        body.push(count);
+        body.extend(ids(&self.targets));
+        Ok(PeerMessage { kind: 2, opcode: CHANGE_SKILL_EFFECT, body })
+    }
+    /// 692730 依次解析 BYTE 与 DWORD，必须先验证完整附加区，拒绝截断或块后多余标识。
+    pub fn decode_byte_count(body: &[u8]) -> Result<Self> {
+        let mut r = Reader::new(body);
+        let identity = identity(&mut r)?;
+        let skill = r.u8()?;
+        let length = r.u32()? as usize;
+        let count = usize::from(r.u8()?);
+        ensure!(length == 1 + count * 4 && body.len() == length + 9, "invalid object target count");
+        let targets = (0..count).map(|_| self::identity(&mut r)).collect::<Result<_>>()?;
+        Ok(Self { identity, skill, targets })
+    }
     /// 5C37C0 只发送施法者、技能号和目标表，属性值由两端各自查表。
     pub fn message(&self) -> Result<PeerMessage> {
         let mut body = ids(&[self.identity]);
@@ -309,12 +330,23 @@ impl PassiveObjectHeader {
     pub fn decode(body: &[u8]) -> Result<Self> {
         Self::read(&mut Reader::new(body))
     }
+    /// 93BAD1 发出同一发射器本批保留的物件数量。单件接收入口仍要求恰为一件。
+    pub fn count(body: &[u8]) -> Result<u16> {
+        let mut r=Reader::new(body);
+        ensure!(r.u8()?==0, "unexpected object source");
+        r.take(8)?;
+        r.u16()
+    }
     /// 读取创建者、固定的空标识、对象数量、编号、参数、身份和运动标记。
     pub(super) fn read(r: &mut Reader<'_>) -> Result<Self> {
         ensure!(r.u8()? == 0, "unexpected object source");
         let owner = optional(r)?;
         let secondary = identity(r)?;
         ensure!(r.u16()? == 1, "invalid object count");
+        Self::entry(r, owner, secondary)
+    }
+    /// 944CEE 之后每项复用同一份来源和第二归属，物件号与运动标志仍独立读取。
+    pub(super) fn entry(r: &mut Reader<'_>, owner:Option<[u16;2]>,secondary:[u16;2])->Result<Self>{
         let index = r.u16()?;
         let parameter = r.u32()? as i32;
         let id = identity(r)?;
@@ -643,7 +675,14 @@ impl<const N: usize> StationaryObjectPacket<N> {
         let direction = match r.u8()? {
             0 => ObjectDirection::Left,
             1 => ObjectDirection::Right,
-            4 if N == 0 || matches!((index,N),(20059,4) | (30250,4) | (20052,12) | (20038,14)) => ObjectDirection::Neutral,
+            // 7D4710 的人偶爆炸和 6874E0 的落雷经 +2C8 以绝对坐标、方向四和一个 WORD 创建。
+            4 if N == 2 && matches!(index, 23038 | 23039 | 23042) => ObjectDirection::Neutral,
+            // 695890、696510、696FD0 炉体与抛出的石块按绝对位置、方向四声明三种附加数据。
+            4 if matches!((index,N),(23057|23061,2)|(23058,21|23)|(23059|23060,3)) => ObjectDirection::Neutral,
+            // 736CCA 以方向 4 创建 23029，736C82 决定是否附加最后两个墙壁伤害字节。
+            // 69AA05..69AA47 的冰霜雪人爆炸固定传方向 4，附加数据含首次命中目标。
+            // 6E0C1D..6E0C8A 以方向 4 创建 21013，正文为眩晕概率、等级、时间。
+            4 if N == 0 || index==21008 && N>=2 && N%2==0 || matches!((index,N),(20059,4) | (30250,4) | (20052,12) | (20038,14) | (21013,12) | (21003|21016,2|4|6|8) | (21012,6) | (21017,21) | (21039|21040,10) | (48028,4) | (23026,22) | (23029,25 | 27)) => ObjectDirection::Neutral,
             5 if N == 0 => ObjectDirection::Random,
             _ => anyhow::bail!("invalid stationary direction"),
         };
@@ -667,13 +706,29 @@ impl<const N: usize> StationaryObjectPacket<N> {
         })
     }
 }
+impl StationaryObjectPacket<0> {
+    /// 944CEE 与定长对象使用同一个头。6E66FE 的排除表随受体数变化，借用原消息避免按网络长度分配。
+    pub fn decode_stationary_data(body:&[u8])->Result<(Self,&[u8])>{
+        let mut r=Reader::new(body);
+        let PassiveObjectHeader{owner,secondary,index,parameter,identity,moving}=PassiveObjectHeader::read(&mut r)?;
+        ensure!(!moving && secondary==[u16::MAX,0],"invalid stationary object");
+        let direction=match r.u8()?{0=>ObjectDirection::Left,1=>ObjectDirection::Right,4=>ObjectDirection::Neutral,_=>anyhow::bail!("invalid stationary direction")};
+        let mut position=[0;3];
+        for v in &mut position {*v=r.u16()? as i16;}
+        let n=r.u32()? as usize;
+        let data=r.take(n)?;
+        ensure!(r.u16()?==0 && r.u8()?==0,"unexpected object options");
+        r.finish()?;
+        Ok((Self{owner,index,parameter,identity,direction,position,data:[]},data))
+    }
+}
 impl StatusObjectPacket {
     /// 立即命中数据包含目标、接触区域、标志和对齐字节。
     pub fn message(&self) -> PeerMessage {
         self.directed_message(ObjectDirection::Right)
     }
-    /// 4FA578 写入调用者提供的朝向，6BE920 的十八字节正文与朝向无关。
-    pub fn directed_message(&self, direction: ObjectDirection) -> PeerMessage {
+    /// 6BE920 的十八字节指定目标和接触框在发包前已经用于本地命中。
+    pub fn contact_data(&self) -> [u8; 18] {
         let mut data = [0; 18];
         data[..4].copy_from_slice(&ids(&[self.target]));
         data[16] = u8::from(self.keep_damage_reaction);
@@ -684,6 +739,10 @@ impl StatusObjectPacket {
         {
             dest.copy_from_slice(&v.to_le_bytes());
         }
+        data
+    }
+    /// 4FA578 写入调用者提供的朝向，6BE920 的十八字节正文与朝向无关。
+    pub fn directed_message(&self, direction: ObjectDirection) -> PeerMessage {
         StationaryObjectPacket {
             owner: self.owner,
             identity: self.identity,
@@ -691,7 +750,7 @@ impl StatusObjectPacket {
             parameter: self.parameter,
             direction,
             position: self.position,
-            data,
+            data: self.contact_data(),
         }
         .message()
     }

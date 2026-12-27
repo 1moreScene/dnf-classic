@@ -427,7 +427,7 @@ fn dungeon_loot_scene() -> Result<()> {
         Ok(())
     };
     let mut font = Font::new(assets.font()?)?;
-    let mut canvas = Canvas::new(640, 480)?;
+    let mut canvas = Canvas::mobile()?;
     let origin = active.player.runtime.position();
     room.world.follow_world([origin[0], origin[1]]);
     for (uid, index) in [(1, 0), (2, 1199), (3, 3037), (4, 27675), (5, 10114)] {

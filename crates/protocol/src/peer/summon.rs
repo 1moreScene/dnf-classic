@@ -158,11 +158,16 @@ impl SummonCircleData {
 
     /// 4FABF3..4FAC23 先写固定十字节再复制七字节的召唤信息。
     pub fn encode(self) -> [u8; 17] {
+        self.encode_with_effect(0)
+    }
+    /// 4FAC35 首字节是法阵的表现编号。6BD9C8 先按此编号分派，再用模板区分上、下级。
+    pub fn encode_with_effect(self, effect: u8) -> [u8; 17] {
         let mut b = Self::base(self.index, self.team, self.level).to_vec();
+        b[0] = effect;
         self.options.write(&mut b);
         b.try_into().expect("fixed summon circle data")
     }
-    /// 只接收上游已有装备或 ACT 声明的普通召唤阵。
+    /// 7386D5 的四种精灵及 7385CB 的觉醒保留原字节。调用方还须与来源的出手声明核对。
     pub fn decode(body: &[u8]) -> Result<(StationaryObjectPacket<17>, Self)> {
         let p = StationaryObjectPacket::<17>::decode_body(body)?;
         ensure!(
@@ -170,8 +175,12 @@ impl SummonCircleData {
             "invalid circle"
         );
         let mut r = Reader::new(&p.data);
-        ensure!(r.u8()? == 0, "unknown circle mode");
+        let effect = r.u8()?;
         let (index, team, level) = (r.u16()?, r.u16()?, r.u8()?);
+        ensure!(matches!((effect, index),
+            (0, _) | (1, 60007 | 60023) | (2, 60006 | 60020)
+            | (3, 60008 | 60021) | (4, 60009 | 60022) | (6, 60024)),
+            "invalid summon circle effect");
         ensure!(
             r.u16()? == u16::MAX && r.u16()? == 0,
             "unexpected circle binding"

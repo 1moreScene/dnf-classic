@@ -22,6 +22,8 @@ fn jungle_effect_pixels() -> Result<()> {
         },
         &mut assets,
     )?;
+    scene.enable_wide_preview();
+    let view = scene.screen_view();
     let mut nodes = Vec::new();
     let mut states = Vec::new();
     for path in [
@@ -111,7 +113,7 @@ fn jungle_effect_pixels() -> Result<()> {
         });
     }
     let base = assets.cache_memory();
-    let mut actual = Canvas::new(640, 480)?;
+    let mut actual = Canvas::mobile()?;
     let mut gpu = std::env::var_os("DNF_TEST_GPU")
         .map(|_| crate::canvas::gpu::ProfileDevice::new(&actual))
         .transpose()?;
@@ -135,14 +137,15 @@ fn jungle_effect_pixels() -> Result<()> {
     }
     let mut max_pixels = 0;
     for shift in [0, 1, -1, -10000, 0] {
-        let mut expected = Canvas::new(640, 480)?;
+        let mut expected = Canvas::mobile()?;
         expected.clear(0x27232b);
         for (i, (&id, f)) in nodes.iter().zip(&states).enumerate() {
             let [x, y] = [
-                shift + (i % 7) as i32 * 108,
+                view.left + shift + (i % 7) as i32 * (view.width - 1) / 6,
                 130 + ((i / 7) % 4) as i32 * 100,
             ];
             scene.set_position(id, [x, y])?;
+            let x = x + expected.ime_origin_x();
             let (path, index) = f.image.as_ref().unwrap();
             let sprite = assets.sprite(path, *index)?;
             if let Some([l, t, w, h]) = f.clip {
@@ -157,17 +160,18 @@ fn jungle_effect_pixels() -> Result<()> {
             expected.clip(None);
         }
         for (i, p) in scene.map_particles.iter_mut().enumerate() {
-            p.position = [shift + (i % 16) as i32 * 43, (i / 16) as i32 * 65];
+            let x = shift + (i % 16) as i32 * (view.width - 1) / 15;
+            p.position = [view.left + x, (i / 16) as i32 * 65];
             let (path, frame) = pulse.image.as_ref().context("sonic image")?;
             let sprite = assets.sprite(path, *frame)?;
-            expected.sprite_anchored(&sprite, p.position, p.offset, p.style);
+            expected.sprite_anchored(&sprite, [x, p.position[1]], p.offset, p.style);
         }
         let pos = [shift + 188, 95];
         scene.set_position(raw_id, pos)?;
         let sprite = assets.sprite(raw_path, *raw_index)?;
         expected.sprite_styled(
             &sprite,
-            pos,
+            [pos[0] + expected.ime_origin_x(), pos[1]],
             crate::canvas::SpriteStyle {
                 rgba: [255, 255, 255, 173],
                 ..Default::default()

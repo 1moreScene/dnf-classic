@@ -98,6 +98,9 @@ impl Assignments {
         };
         // 944CEE、945597 分别注册物件或逐行登记召唤怪。9459A1 查新标识，不再携带创建者。
         let created: Vec<_> = match (p.kind, p.opcode) {
+            (2,CREATE_PASSIVE_OBJECT) if PassiveObjectHeader::count(&p.body).is_ok_and(|n|n>1) =>
+                PassiveObjectPacket::<ParticleMovement>::decode_burst(&p.body).into_iter()
+                    .flatten().map(|o|wire_id(o.identity)).collect(),
             (2, CREATE_PASSIVE_OBJECT) => PassiveObjectHeader::decode(&p.body)
                 .ok()
                 .map(|h| wire_id(h.identity))

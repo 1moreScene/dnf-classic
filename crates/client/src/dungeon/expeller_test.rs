@@ -51,7 +51,7 @@ fn capture(
     phase: &str,
     hp: i32,
 ) -> Result<()> {
-    let mut reused = Canvas::new(640, 480)?;
+    let mut reused = Canvas::mobile()?;
     for right in [true, false] {
         room.combat.battle.monsters[0].right = right;
         let m = &room.combat.battle.monsters[0];
@@ -86,7 +86,7 @@ fn capture(
                 controls.push(id);
             }
         }
-        let mut full = Canvas::new(640, 480)?;
+        let mut full = Canvas::mobile()?;
         view.render(assets, font, &mut full)?;
         reused.begin_frame();
         view.render_frame(assets, font, &mut reused)?;
@@ -94,17 +94,11 @@ fn capture(
         assert!(full.pixels == reused.pixels);
         // 对照裁剪边界，比较穿过主体中心的左半幅与全画布。
         let x = room.world.screen_position(m.position(), Layer::Normal)[0];
-        assert!((1..640).contains(&x));
-        let mut clipped = Canvas::new(640, 480)?;
-        clipped.clip(Some([0, 0, x, 480]));
-        view.render(assets, font, &mut clipped)?;
-        for (a, b) in clipped
-            .pixels
-            .chunks_exact(640)
-            .zip(full.pixels.chunks_exact(640))
-        {
-            assert!(a[..x as usize] == b[..x as usize]);
-        }
+        let column = x + full.ime_origin_x();
+        assert!((1..full.width as i32).contains(&column));
+        wide_effects_test::check_region(
+            &mut view, assets, font, &full, [-full.ime_origin_x(), 0, column, full.height as i32],
+        )?;
         let file = out.join(format!(
             "{index}-{phase}-{}.png",
             if right { "right" } else { "left" }
@@ -114,7 +108,7 @@ fn capture(
         }
         full.save(&file)?;
         if hp < 100 || phase == "hit" {
-            let mut hidden = Canvas::new(640, 480)?;
+            let mut hidden = Canvas::mobile()?;
             let mut fragments = vec![];
             for (n, p) in active.player.particles.particles.iter().enumerate() {
                 if let dnf_game::particle_scene::Visual::Animation(path, _) = &p.visual
@@ -143,7 +137,7 @@ fn capture(
         for id in controls {
             view.states[id.index()].visible = false;
         }
-        let mut hidden = Canvas::new(640, 480)?;
+        let mut hidden = Canvas::mobile()?;
         view.render(assets, font, &mut hidden)?;
         assert!(
             full.pixels != hidden.pixels,

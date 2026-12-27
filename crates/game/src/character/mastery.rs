@@ -456,6 +456,11 @@ impl EquipmentMastery {
         let guild = [0,1,2,3].map(|column| level_data(200,column));
         let defense = match job {
             0 => crate::jobs::swordman::passive_defense(skills, modifier),
+            1 => {
+                let mut defense = crate::jobs::fighter::nen_buff::passive_defense(skills, modifier);
+                crate::jobs::fighter::brawler::passive_defense(skills, modifier, &mut defense);
+                defense
+            }
             _ => PassiveDefense::default(),
         };
         let changed = weapon != self.weapon || armor != self.armor

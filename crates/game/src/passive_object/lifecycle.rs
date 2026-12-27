@@ -57,10 +57,11 @@ impl RemovalChild {
 }
 impl PassiveObject {
     /// 93D453 清除存活位后，4AAEF5、4AB360 只允许创建席注销。保留首次终点，避免观察席在
-    /// 等待 17h 时继续按累计年龄积分，导致 6B7000 的后继位置与原物件脱节。
+    /// 等待 17h 时继续按累计年龄积分。64E432 若先收到爆炸状态，复用该实例并解除等待。
     pub(super) fn hold_for_removal(&mut self) -> bool {
         self.awaiting_removal = !self.native_controls()
-            && matches!(self.definition.class, factory::Class::CNCreateOnDestroyObject(Some(_), _));
+            && matches!(self.definition.class, factory::Class::CNCreateOnDestroyObject(Some(_), _)
+                | factory::Class::CNEnergyBall(_));
         self.awaiting_removal
     }
 
@@ -553,7 +554,7 @@ impl ObjectWorld {
             self.remote = previous;
             return result.map(Some);
         }
-        if self.expected_child(p).is_none() {
+        if self.expected_child(p).is_none() && self.shooting_star_parent(p).is_none() {
             return Ok(None);
         }
         let previous = std::mem::replace(&mut self.remote, true);
@@ -562,7 +563,19 @@ impl ObjectWorld {
         result.map(Some)
     }
 
-    /// 只接受已回放的 ACT 声明或同一片雪的单次递减创建；不凭外部编号直接加载任意 OBJ。
+    /// 6BBD66 只承接已登记且仍在飞行的星体，接收和预筛共用相同的真实父对象校验。
+    fn shooting_star_parent(&self,p:&StationaryObjectPacket<0>)->Option<usize> {
+        let parent=p.owner?;
+        self.instances.iter().position(|o| {
+            o.peer_id==Some(parent) && !o.dead && o.remote
+                && matches!(o.falling,Some(warning::Falling::ShootingStar(_)))
+                && o.definition.index+1==u32::from(p.index)
+                && p.parameter==o.impact_level() && p.identity[0]==parent[0]
+                && p.direction==dnf_protocol::peer::ObjectDirection::Neutral && p.position[2]==0
+        })
+    }
+
+    /// 只接受已回放的 ACT 声明或已登记的雪片、陨石派生；不凭外部编号直接加载任意 OBJ。
     pub fn receive_child(
         &mut self,
         pvf: &Archive,
@@ -600,16 +613,7 @@ impl ObjectWorld {
             self.instances[i].snow_emitted = true;
             return Ok(true);
         }
-        if let Some(i) = self.instances.iter().position(|o| {
-            o.peer_id == Some(parent)
-                && !o.dead
-                && matches!(o.falling, Some(warning::Falling::ShootingStar(_)))
-                && o.definition.index + 1 == u32::from(p.index)
-                && p.parameter == o.impact_level()
-                && p.identity[0] == parent[0]
-                && p.direction == dnf_protocol::peer::ObjectDirection::Neutral
-                && p.position[2] == 0
-        }) {
+        if let Some(i) = self.shooting_star_parent(p) {
             let Some(warning::Falling::ShootingStar(def)) = &self.instances[i].falling else {
                 unreachable!()
             };
@@ -753,17 +757,25 @@ impl ObjectWorld {
                         && !present.contains(&c.key)
                 }));
         }
+        let track_removals = self.owner == owner && !self.scene.is_empty();
         self.shared_triggers = None;
         self.owner = owner;
         self.remote = remote;
         self.source_last = None;
-        self.scene = scene.into();
+        let previous = std::mem::replace(&mut self.scene, scene.into());
+        if track_removals {
+            self.owner_hit_table.retire(&previous, &self.scene);
+        }
         for object in &mut self.instances {
+            // 64DE80 在接收席也注销被排除的直击身份，不影响 64DFA0 的普通历史重置。
+            if track_removals {
+                object.retire_exclusions(&previous, &self.scene);
+            }
             object.owner = self.owner;
             if object.master.is_none() {
                 object.master = owner.map(Key::Character);
             }
-            object.remote = remote;
+            object.remote = object.separate_control.map_or(remote, |local| !local);
         }
         if self.instances.is_empty() { return; }
         let current = self.snapshot();
@@ -830,6 +842,16 @@ impl ObjectWorld {
     pub(crate) fn queue_throw_mastery(&mut self,p:dnf_protocol::peer::ThrowMasteryPacket){
         self.messages.push(p.message());
     }
+    /// 在创建来源执行前记录世界队列位置，不接触实例命中、行为和退场队列。
+    pub fn creation_message_cursor(&self) -> usize {
+        self.messages.len()
+    }
+
+    /// 仅取出该来源刚刚追加的创建与附加通知。此前的消息仍由原战斗流程按命中顺序发布。
+    pub fn append_creation_messages(&mut self, cursor: usize, out: &mut Vec<PeerMessage>) {
+        out.extend(self.messages.drain(cursor..));
+    }
+
     /// 单人房不会调用 take_messages。释放本帧的对等消息，保留继续执行所需的角色和场景输出。
     pub(crate) fn discard_peer_messages(&mut self) {
         self.contact_messages.clear();
@@ -946,10 +968,23 @@ impl ObjectWorld {
         }
         let o = self.received([p.network_id, p.object_id])?;
         if o.mage_enhanced.is_some() {return o.enhanced_state(p.state,&p.arguments,now);}
+        if o.mage_chaser.is_some() {return o.chaser_state(p.state,&p.arguments,now);}
+        if o.accepts_typhoon_finish(p.state,&p.arguments) {
+            let [direct,area,size]=<[i32;3]>::try_from(p.arguments.as_slice())?;
+            if let Some(floor)=o.end_typhoon(now,[direct,area],size)? {self.effects.push(floor);}
+            return Ok(());
+        }
+        if o.accepts_dragon_turn(p.state,&p.arguments){
+            return o.dragon_turn(p.arguments[0] as u8);
+        }
+        if o.accepts_energy_burst(p.state,&p.arguments) {
+            return o.energy_burst(p.arguments.as_slice().try_into()?,now);
+        }
         if o.rasa.is_some() && p.state==2 {
             return o.rasa_state(&p.arguments,now,source.as_mut());
         }
         ensure!(p.arguments.is_empty(), "unsupported object state arguments");
+        if o.black_hole.is_some() {return o.receive_action_state(p.state,now);}
         if o.will_driver.is_some() {
             ensure!(matches!(p.state, 3 | 4), "invalid WillDriver object state");
             return o.receive_action_state(p.state, now);
@@ -959,6 +994,7 @@ impl ObjectWorld {
                 || (p.state == 3 && o.received_state == Some(2)
                     && matches!(o.definition.class, factory::Class::CNNugolBall(_)))
                 || o.overgrowth_state_allowed(p.state)
+                || o.grenade_transition(p.state)
                 || p.state.checked_sub(o.definition.first_custom_state())
                     .and_then(|i| o.definition.action(ActionTarget::Custom(usize::from(i))))
                     .is_some(),

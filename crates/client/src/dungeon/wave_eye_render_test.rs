@@ -55,7 +55,7 @@ fn swordman_render_wave_eye() -> Result<()> {
         room.view = ActorView::prepare(&mut assets, p, room.view.character.clone())?;
         let mut input = dnf_game::input::BindingInputContext::default();
         let mut objects = BTreeSet::new();
-        let mut canvas = Canvas::new(640, 480)?;
+        let mut canvas = Canvas::mobile()?;
         for now in (10..=13800).step_by(10) {
             let p = &mut active.player;
             let b = &mut p.skill_environment.bindings;
@@ -142,7 +142,7 @@ fn swordman_render_wave_eye() -> Result<()> {
             if now == 13800 {
                 assert_eq!(screens, 0);
             }
-            let mut full = Canvas::new(640, 480)?;
+            let mut full = Canvas::mobile()?;
             scene.render(&mut assets, &mut font, &mut full)?;
             canvas.begin_frame();
             scene.render_frame(&mut assets, &mut font, &mut canvas)?;
@@ -165,7 +165,7 @@ fn swordman_render_wave_eye() -> Result<()> {
                 for i in slots {
                     scene.states[i].visible = false;
                 }
-                let mut hidden = Canvas::new(640, 480)?;
+                let mut hidden = Canvas::mobile()?;
                 scene.render(&mut assets, &mut font, &mut hidden)?;
                 assert!(hidden.pixels != full.pixels, "TN eye was invisible");
             }

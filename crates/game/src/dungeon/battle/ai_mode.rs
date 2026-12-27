@@ -251,6 +251,30 @@ impl Monster {
             && matches!(c.kind,crate::action::Kind::Character(_)|crate::action::Kind::Apc|crate::action::Kind::Monster(_))).copied()
     }
 
+    /// 5DA180 主动跟随即使已经锁敌也检查半视野。模式 24 继续用公共 5086C0 走向活动来源。
+    pub(super) fn mage_summon_mode(&mut self,now:i32)->Result<()> {
+        let id=self.info.monster_index;
+        if self.summon.is_none() || !summoner::mage_monster(id) {return Ok(())}
+        if let Some(owner)=self.summoner_follow(now)
+            && self.native_ai_mode.mode!=24 && self.state_packet().state==0
+            && self.native_active_source().is_some_and(|c|c.network==Some(owner) && self.outside_source_distance(c.position)) {
+            self.change_native_ai_mode(24,now)?;
+        }
+        // 825060 的火精灵已经有独立狂暴、诱饵分派，不能再跑一次公共基础转移。
+        if !self.native_ai_mode_due(now) || self.data.ador.is_some() || id==903 {return Ok(())}
+        let target=self.control.target.is_some();
+        self.advance_native_ai_mode_base(target,now)?;
+        let pursue=matches!(id,901|902|904);
+        // 80B700、83AFD0、7F3420 用 5；普通精灵、7D1DA0 及 860280 用 4。
+        match self.native_ai_mode.mode {
+            0=>self.initialize_native_ai_mode(now),
+            4|5 if !target=>self.change_native_ai_mode(13,now),
+            4 if pursue=>self.change_native_ai_mode(5,now),
+            13..=15 if target=>self.change_native_ai_mode(if pursue {5}else{4},now),
+            _=>Ok(()),
+        }
+    }
+
     /// 50B1D3/508F23 以原视野的一半和对象公共平面距离作严格比较。
     fn outside_source_distance(&self,source:[i32;3])->bool {
         f64::from(self.sight.unwrap_or(0))*0.5<f64::from(object_distance(self.position(),source))
@@ -266,7 +290,7 @@ impl Monster {
         let flags = if matches!(target.kind, crate::action::Kind::Character(_) | crate::action::Kind::Apc) { 0x111 } else { 0 };
         if crate::combat::relation::EnemyRelationContext::dungeon(
             self.team().into(), team, self.confused(), false, flags)
-            && (roll() % 100) as i32 >= self.warlike.wrapping_add(self.condition_warlike) {
+            && (roll() % 100) as i32 >= self.warlike.wrapping_add(self.condition_warlike).wrapping_add(self.behavior_bonus().0) {
             step.map(|axis| -axis)
         } else { step }
     }

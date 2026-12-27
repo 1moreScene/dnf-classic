@@ -132,6 +132,7 @@ fn main() -> Result<()> {
         assets.mount(name)?;
     }
     GameUi::mount(&mut assets)?;
+    let mut canvas = Canvas::desktop()?;
     let mut font = Font::new(assets.font()?)?;
     let mut world = TownScene::enter(
         &mut assets,
@@ -178,7 +179,6 @@ fn main() -> Result<()> {
         scene.advance(1400);
     }
     controller.update(&mut scene, &mut assets, &mut font)?;
-    let mut canvas = Canvas::new(640, 480)?;
     scene.render(&mut assets, &mut font, &mut canvas)?;
     dnf_client::window::open_controlled(
         assets,

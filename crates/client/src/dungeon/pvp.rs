@@ -1,7 +1,6 @@
 //! 通知 45 到 47 所有的决斗地图、控制角色及比赛时钟。
 use super::*;
 mod protection;
-pub(crate) use protection::ProtectionBars;
 #[cfg(test)]
 mod team_render;
 use dnf_game::animation::CNRDAnimation;
@@ -12,12 +11,19 @@ use dnf_protocol::{
 };
 use std::collections::BTreeMap;
 
+/// 90cn 决斗场保护条与血槽上的保护指示共用这份精简图集。
+pub(crate) const REVISION: &str = "interface2/pvp02/revision/revision.img";
+
+/// A414C0 将个人生存战面板收至横坐标 614，原图第 3 帧仅在顶部露出可点的 Info 页签。
+pub(crate) const SURVIVAL_TAB: [i32; 2] = [crate::town::VIEW_WIDTH - 614, 34];
+
 /// 只收集当前可见且存活的参战角色，头顶坐标已包括跳跃和摄像机位移。
 pub(super) struct Overhead<'a> {
     pub head: [i32; 2],
     pub view: &'a ActorView,
     pub owner: &'a ActiveCharacter,
     pub label: crate::appearance::PlayerLabel,
+    pub progress: [f64; 3],
 }
 
 /// 项目扩展。按投影从下向上排，重叠时连同姓名整体上移，保持两端相同的角色排序。
@@ -30,29 +36,39 @@ pub(super) fn draw_protection(
     if rows.is_empty() {
         return Ok(());
     }
+    let active = |row: &Overhead<'_>| row.progress.iter().any(|&used| used > 0.);
+    let revision = rows.iter().any(active)
+        .then(|| assets.sprite(REVISION, 3))
+        .transpose()?;
+    let width = |row: &Overhead<'_>| {
+        if let Some(base) = &revision && active(row) {
+            protection::width(base)
+        } else {
+            // 未进入保护时仍使用原来姓名组的避让宽度。
+            71
+        }
+    };
     rows.sort_unstable_by_key(|r| (std::cmp::Reverse(r.head[1]), r.owner.actor_id));
     for i in 0..rows.len() {
         let (placed, pending) = rows.split_at_mut(i);
         let row = &mut pending[0];
         // 已放好的姓名上方继续排，只有实际显示的条才占用空间。
         for other in placed {
-            if (row.head[0] - other.head[0]).abs() < ProtectionBars::WIDTH {
+            if (row.head[0] - other.head[0]).abs() < (width(row) + width(other)) / 2 {
                 row.head[1] = row.head[1].min(other.head[1] - 16);
             }
         }
         let id = row.owner.actor_id;
-        let progress = row.owner.player.runtime.pvp_protection_progress()?;
-        let before = scene.states.len();
-        let bars = ProtectionBars::new(before, progress);
-        row.head[1] -= bars.height();
+        if let Some(base) = &revision && active(row) {
+            let remaining = row.owner.player.runtime.pvp_protection_remaining(row.progress)?;
+            scene.pvp_protection.insert(id, remaining);
+            protection::draw_revision(scene, assets, base, row)?;
+        }
         let anchor = row.head;
         crate::appearance::draw_player_name(
             scene, assets, font, &format!("actor-{id}"), anchor,
             &row.view.character.name, row.label, true,
         )?;
-        if bars.height() > 0 {
-            bars.attach(scene, anchor);
-        }
         row.view.balloon.draw(scene, assets, font, id, anchor)?;
     }
     Ok(())
@@ -137,6 +153,7 @@ pub(super) struct Battle {
     dead: [bool; 8],
     turn: [u8; 2],
     candidate: [bool; 8],
+    request_pending: bool,
     /// 5497DE 的镜头目标，供场景跟随和 A53148 的头像高亮共用。
     focus: Option<u8>,
     lives: [u8; 8],
@@ -254,6 +271,7 @@ impl Battle {
         now: i32,
     ) -> Result<()> {
         actor.player.enter_pvp(&assets.pvf)?;
+        actor.player.runtime.set_pvp_standing_protection(true);
         let area = Self::area(&self.info, map, actor.actor_id)?;
         let point = room.spawn_at(actor.actor_id, actor.player.runtime.footprint, area)?;
         actor.enter_equipment(room.start.map_random_seed, now)?;
@@ -301,8 +319,32 @@ impl DungeonScene {
             "pvp-ui-resources.json",
             "pvp-match-resources.json",
             "pvp-bar-resources.json",
+            "pvp-90cn-resources.json",
         ] {
             assets.mount(bundle)?;
+        }
+        // 直接进入决斗场也要能解析战斗法师的 IMG。复用已打包的炫纹、流星闪影击和公共特效。
+        if characters.values().any(|c| c.job==3 && c.grow_type()==3) {
+            for bundle in [
+                "battle-mage-resources.json", "mage-resources.json", "skill-quickslot-resources.json",
+                "dungeon-noirpera-apc-resources.json", "dungeon-monster-objects-resources.json",
+                "dungeon-event-resources.json", "equipment-effect-resources.json",
+                "hundredsword-resources.json", "illusion-resources.json",
+            ] {
+                assets.mount(bundle)?;
+            }
+        }
+        // 直接进场也会出现使魔、粉末、变异召唤及觉醒工厂。挂载 IMG 原来所在的清单，不在魔道包重复存放。
+        if characters.values().any(|c| c.job==3 && c.grow_type()==4) {
+            for bundle in [
+                "witch-resources.json", "mage-resources.json", "elementalist-resources.json",
+                "common-skill-resources.json", "counted-gauge-resources.json",
+                "dungeon-noirpera-apc-resources.json", "dungeon-event-resources.json",
+                "dungeon-monster-actions-resources.json", "dungeon-monster-equipment-resources.json",
+                "dungeon-monster-objects-resources.json", "dungeon-monsters-resources.json",
+            ] {
+                assets.mount(bundle)?;
+            }
         }
         let local = active.actor_id;
         let index = info.seat(local).context("not seated")?;
@@ -316,7 +358,7 @@ impl DungeonScene {
         let area = Battle::area(&info, map, local)?;
         let mut context = dnf_game::passive_object::visibility::ObjectScene::default();
         context.receive_rooms(local, std::slice::from_ref(&info));
-        let world = MapScene::load_in_scene(
+        let mut world = MapScene::load_in_scene(
             assets,
             registered.path.clone(),
             map.clone(),
@@ -324,6 +366,11 @@ impl DungeonScene {
             None,
             context,
         )?;
+        // 通知 45 直接装入对战 MAP，绕过地下城的装图入口。只展开视野，不预留等待室面板。
+        if crate::town::mobile::active() {
+            world.enable_mobile_view(assets)?;
+            world.prepare_trimmed_backdrop(assets)?;
+        }
         let entry = DungeonEntry::pvp(
             map_id, world.collision_map().clone(), area, info.state.room, world.shadow_type,
         );
@@ -350,6 +397,7 @@ impl DungeonScene {
             info_at: -120,
             turn: [dnf_protocol::pvp::OPEN; 2],
             candidate: [false; 8],
+            request_pending: false,
             focus: None,
             protected_until: [None; 8],
             heartbeat: now,
@@ -371,6 +419,7 @@ impl DungeonScene {
         };
         active.install_pvp(&assets.pvf, &character, data.local_details().context("missing PVP details")?, data.stats_outdated)?;
         active.player.enter_pvp(&assets.pvf)?;
+        active.player.runtime.set_pvp_standing_protection(true);
         let mut scene = Self::load_battle(
             assets,
             entry,
@@ -529,6 +578,7 @@ impl DungeonScene {
         p.turn = turn.active;
         // 435013 → B1CF00 在新轮次清空 +108 的八个标志，包括未被选中的报名者。
         p.candidate.fill(false);
+        p.request_pending = false;
         p.opening = Opening::new(
             CNRDAnimation::new(p.opening.clock.clip.clone(), 0)?,
             TURN_MS,
@@ -548,9 +598,32 @@ impl DungeonScene {
             .get_mut(seat as usize)
             .context("invalid PVP candidate")?;
         *flag = !*flag;
+        if self.local_seat == Some(seat) {
+            p.request_pending = false;
+        }
         Ok(())
     }
-    /// 等待中的擂台角色用空格切换出战意愿，当前参战者继续用原来的技能键。
+    /// 122 为翻转命令，收到本席 125 之前不能因长按或第二根手指重复提交。
+    pub(crate) fn request_fight(&mut self) -> Result<bool> {
+        if !self.pvp_waiting() {
+            return Ok(false);
+        }
+        let p = self.pvp.as_mut().context("missing PVP battle")?;
+        if !p.request_pending {
+            self.commands.push(Command::RequestFight.body()?);
+            p.request_pending = true;
+        }
+        Ok(true)
+    }
+
+    /// 取消后五秒内重报只收到失败应答，没有席位广播可解除等待。
+    pub(crate) fn request_fight_failed(&mut self) {
+        if let Some(p) = &mut self.pvp {
+            p.request_pending = false;
+        }
+    }
+
+    /// 只有擂台待战且存活的队员可以报名，当前参战者继续用原来的技能键。
     pub(crate) fn pvp_waiting(&self) -> bool {
         self.pvp.as_ref().is_some_and(|p| {
             p.info.state.mode == 2
@@ -623,38 +696,6 @@ impl DungeonScene {
             .is_some_and(|p| p.info.state.mode == 2 && p.turn.contains(&seat))
     }
 
-    /// B1C600 按原席顺序入队，B1D15F…B1D1A9 移出已上场者。B1AD30 取剩余队首。
-    pub(crate) fn pvp_next_seats(&self) -> [Option<u8>; 2] {
-        let mut next = [None; 2];
-        let Some(p) = self
-            .pvp
-            .as_ref()
-            .filter(|p| p.info.state.mode == 2 && !p.finished)
-        else {
-            return next;
-        };
-        let mut registered = [false; 2];
-        for s in &p.info.seats.changes {
-            if s.actor == EMPTY || s.observer() {
-                continue;
-            }
-            let Some(group @ (0 | 1)) = s.group() else {
-                continue;
-            };
-            let side = usize::from(group);
-            let i = usize::from(s.seat);
-            registered[side] |= p.candidate[i];
-            if !p.dead[i] && !p.turn.contains(&s.seat) && next[side].is_none() {
-                next[side] = Some(s.seat);
-            }
-        }
-        for (slot, busy) in next.iter_mut().zip(registered) {
-            if busy {
-                *slot = None;
-            }
-        }
-        next
-    }
     /// 擂台 HUD 与空格操作共用通知 125 确认过的报名状态。
     pub(crate) fn pvp_registered(&self, seat: u8) -> bool {
         self.pvp
@@ -765,6 +806,13 @@ impl DungeonScene {
             .as_ref()
             .is_some_and(|p| !p.finished && p.opening.age >= START_MS)
     }
+    /// 粗血条每轮开场先列角色名。沿用 A0D1C0 的两秒切换间隔，两侧共用本轮比赛时钟。
+    pub(crate) fn pvp_show_job_title(&self) -> bool {
+        self.pvp.as_ref().is_some_and(|p| {
+            let age = p.opening.age.saturating_sub(START_MS).max(0);
+            age / 2_000 % 2 == 1
+        })
+    }
     /// A48C60 的计时器以毫秒为输入，普通模式显示至百分之一秒。
     pub(crate) fn pvp_remaining(&self) -> Option<u32> {
         let p = self.pvp.as_ref()?;
@@ -821,6 +869,10 @@ impl DungeonScene {
             "protection": std::iter::once(active).chain(self.others.iter().map(|m| &m.active))
                 .filter(|a| !p.observes(a.actor_id))
                 .map(|a| (a.actor_id, a.player.runtime.pvp_protection_progress().ok()))
+                .collect::<BTreeMap<_, _>>(),
+            "standing_protection": std::iter::once(active).chain(self.others.iter().map(|m| &m.active))
+                .filter(|a| !p.observes(a.actor_id))
+                .map(|a| (a.actor_id, a.player.runtime.pvp_standing_protection_progress().ok()))
                 .collect::<BTreeMap<_, _>>(),
             "fields":std::iter::once(active).chain(self.others.iter().map(|m|&m.active))
                 .flat_map(|m|&m.player.objects.instances)

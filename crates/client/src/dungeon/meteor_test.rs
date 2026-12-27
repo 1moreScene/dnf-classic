@@ -21,7 +21,7 @@ fn visible(
     font: &mut Font,
     index: usize,
 ) -> Result<usize> {
-    let mut canvas = Canvas::new(640, 480)?;
+    let mut canvas = Canvas::mobile()?;
     scene
         .scene(assets, font, active)?
         .render(assets, font, &mut canvas)?;
@@ -53,7 +53,7 @@ fn visible(
             }
         }
     }
-    let mut other = Canvas::new(640, 480)?;
+    let mut other = Canvas::mobile()?;
     scene
         .scene(assets, font, active)?
         .render(assets, font, &mut other)?;
@@ -230,8 +230,8 @@ fn elemental_hit_contact() -> Result<()> {
         .impacts
         .advance(battle.effects.drain(..), &mut assets, 0)?;
     let mut font = Font::new(assets.font()?)?;
-    let mut frame = Canvas::new(640, 480)?;
-    let mut other = Canvas::new(640, 480)?;
+    let mut frame = Canvas::mobile()?;
+    let mut other = Canvas::mobile()?;
     scene
         .scene(&mut assets, &mut font, &mut active)?
         .render(&mut assets, &mut font, &mut frame)?;

@@ -119,11 +119,10 @@ fn noirpera_generator_aura_actual_targets() -> Result<()> {
             "+42C direct install sent 0E"
         );
         let position = r.position();
-        let height = r.height;
         let mut particles = crate::particle_scene::ParticleScene::default();
         r.resources
             .statuses
-            .advance_visuals(&pvf, &mut particles, position, height, 1)?;
+            .advance_visuals(&pvf, &mut particles, position, true, 1)?;
         assert!(
             r.resources
                 .statuses

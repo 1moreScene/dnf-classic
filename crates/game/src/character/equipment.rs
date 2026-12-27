@@ -77,6 +77,8 @@ pub struct EquipmentBonuses {
     pub common: Bonuses,
     /// 4DCBD0 读当前槽位。尚未装入任何实例时保留空值，子类型零是有效值。
     current_weapon_sub_type: Option<i32>,
+    /// 4BCFB3、4BCFE1 按当前第九槽读取，独立于损坏后的属性替身。
+    weapon_attack_speed: i32,
     /// 46B7D0 属性计算使用的武器及其子类型。动作和技能请调用 weapon。
     pub weapon_kind: usize,
     pub weapon_id: u32,
@@ -97,6 +99,22 @@ pub struct EquipmentBonuses {
 }
 
 impl EquipmentRules {
+    /// 706660 读取 +1DD4 的第九槽原件，损坏回退只涉及攻击来源，不替换 +18 整数表和 +F8 声表。
+    pub fn install_worn_weapon_data<'a>(
+        catalog: &'a Catalog,
+        worn: &[EquippedItem],
+        player: &mut crate::jobs::player::PlayerCharacter,
+    ) -> Result<Option<&'a dnf_pvf::equipment::EquipmentParameters>> {
+        let weapon = worn
+            .iter()
+            .find(|item| item.slot == 9)
+            .map(|item| catalog.get(item.id))
+            .transpose()?
+            .and_then(|equ| equ.parameters.as_deref());
+        player.install_weapon_data(weapon.map_or(&[], |p| p.int_data.as_slice()));
+        Ok(weapon)
+    }
+
     /// 469CF7 的常规强化表和 485470 的增幅资料各自装载。
     pub fn load(archive: &Archive) -> Result<Self> {
         Ok(Self {
@@ -227,6 +245,9 @@ impl EquipmentRules {
                 result.weapon_kind = kind.try_into()?;
                 // 4DC3D0 只给空槽装入职业默认件。
                 result.current_weapon_sub_type.get_or_insert(kind);
+                result.weapon_attack_speed = catalog.get(item.map_or(id, |i| i.id))?
+                    .parameters.as_ref().and_then(|p| p.ability.values.get("[attack speed]"))
+                    .copied().unwrap_or_default();
             }
             if (11..=15).contains(&slot) && let Some(piece) = instance {
                 let kind = usize::try_from(fields.number("[sub type]").context("missing armor type")?)?;
@@ -486,16 +507,27 @@ impl EquipmentBonuses {
         let sources=appearance.layers.iter().map(|layer|Ok((layer.folder.as_str(),LayerDocument::parse(&archive.read(&layer.include)?)?)))
             .collect::<Result<Vec<_>>>()?;
         let motions=resources.motions.body_motions().map(|(key,_)|key).collect::<Vec<_>>();
+        let frames = crate::animation::bounds::BodyFrames::default();
         for key in motions {
+            if resources.motions.independent_layers(key).is_some() {continue;}
             let (tag,index)=key.declaration();
             let mut clips=Vec::new();
+            let measure = resources.motions.needs_weapon_frame(key);
+            let mut layers=Vec::new();
             for (folder,layer) in &sources {
                 let motion=layer.motion_at(tag,folder,index)?;
                 let path=dnf_pvf::character::resolve_path(&weapon.path,&motion)?.context("empty weapon motion")?;
-                let clip=crate::animation::AnimationClip::from_animation(&dnf_pvf::ani::Animation::parse(&archive.read(&path)?)?)?;
+                let source = dnf_pvf::ani::Animation::parse(&archive.read(&path)?)?;
+                let clip=crate::animation::AnimationClip::from_animation(&source)?;
                 clips.push(Arc::new(clip));
+                if measure { layers.push(source); }
             }
             resources.motions.install_weapon_bodies(key,clips)?;
+            if !measure { continue; }
+            resources.motions.measure_weapon_layers(key, |layer, index| {
+                let variation = appearance.variation.context("missing weapon variation")?;
+                frames.weapon(archive, &layers[layer], variation, index)
+            })?;
         }
         Ok(())
     }
@@ -545,6 +577,7 @@ impl EquipmentBonuses {
     /// 45B8B5..45B964 的独立追加量不随四维二次放大。
     pub fn apply(&self, attributes: &mut CharacterAttributes) -> Result<()> {
         self.common.apply(attributes)?;
+        attributes.weapon_attack_speed = self.weapon_attack_speed;
         attributes.hp_changes = self.hp_changes.iter().cloned().map(|r| (r, 0.)).collect();
         for i in 0..2 {
             attributes.armor_ignore_attack[i] += self.ignore_attack[i];

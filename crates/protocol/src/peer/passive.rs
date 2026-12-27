@@ -206,20 +206,61 @@ impl<M> PassiveObjectPacket<M> {
         ] {
             body.extend(v.to_le_bytes());
         }
+        self.append_entry(&mut body,motion,elapsed)?;
+        Ok(body)
+    }
+    /// 从工厂参数起写单项，压缩运动和附加数据均不跨物件共用。
+    fn append_entry(&self,body:&mut Vec<u8>,motion:&ParticleMovement,elapsed:i32)->Result<()> {
         body.extend(self.parameter.to_le_bytes());
         for v in self.identity {
             body.extend(v.to_le_bytes());
         }
         body.push(1);
-        motion.encode(&mut body)?;
+        motion.encode(body)?;
         body.extend(elapsed.to_le_bytes());
         body.extend(u32::try_from(self.data.len())?.to_le_bytes());
         body.extend_from_slice(&self.data);
         body.extend([0; 3]);
-        Ok(body)
+        Ok(())
     }
 }
 impl PassiveObjectPacket<ParticleMovement> {
+    /// 93BA69..93BC1E 共用来源、第二归属和数量。突发发射时各运动块年龄均为零。
+    pub fn encode_burst(batch:&[Self])->Result<Vec<u8>>{
+        let Some(first)=batch.first() else{anyhow::bail!("empty particle burst")};
+        let mut body=vec![0];
+        for v in first.owner.into_iter().chain(first.secondary).chain([u16::try_from(batch.len())?]){
+            body.extend(v.to_le_bytes());
+        }
+        let mut ids=std::collections::BTreeSet::new();
+        for p in batch{
+            ensure!(p.owner==first.owner && p.secondary==first.secondary && p.identity[1]!=u16::MAX
+                && ids.insert(p.identity),"invalid particle burst");
+            body.extend(p.index.to_le_bytes());
+            p.append_entry(&mut body,&p.motion,0)?;
+        }
+        Ok(body)
+    }
+
+    /// 944CEE 对照发射器的批量布局，完整消费后再向场景提交，拒绝截断、重号和额外尾部。
+    pub fn decode_burst(bytes:&[u8])->Result<Vec<Self>>{
+        let mut r=Reader::new(bytes);
+        ensure!(r.u8()?==0,"unexpected object source");
+        let owner=[r.u16()?,r.u16()?];
+        let secondary=[r.u16()?,r.u16()?];
+        let n=r.u16()?;
+        ensure!(n>0 && owner[0]!=u16::MAX,"invalid particle source or count");
+        let mut ids=std::collections::BTreeSet::new();
+        let mut out=Vec::new();
+        for _ in 0..n{
+            let header=super::PassiveObjectHeader::entry(&mut r,Some(owner),secondary)?;
+            let (p,elapsed)=Self::read_entry(&mut r,header)?;
+            ensure!(elapsed==0 && ids.insert(p.identity),"invalid burst age or identity");
+            out.push(p);
+        }
+        r.finish()?;
+        Ok(out)
+    }
     /// 4FA610 有比例的 PTL 分支。普通投掷仍然没有这四个字节。
     pub fn encode_scaled_particle(&self, scale: f32) -> Result<Vec<u8>> {
         let mut body = self.encode_particle()?;
@@ -249,6 +290,13 @@ impl PassiveObjectPacket<ParticleMovement> {
     /// 944F4A 读取已过时间，交给对应物件校验并恢复三轴位置。
     pub fn decode_particle_at(bytes:&[u8])->Result<(Self,i32)> {
         let mut r = Reader::new(bytes);
+        let header=super::PassiveObjectHeader::read(&mut r)?;
+        let packet=Self::read_entry(&mut r,header)?;
+        r.finish()?;
+        Ok(packet)
+    }
+    /// 单对象和批量发射共用 944F4A 的运动、已过时间与尾部选项。
+    fn read_entry(r:&mut Reader<'_>,header:super::PassiveObjectHeader)->Result<(Self,i32)> {
         let super::PassiveObjectHeader {
             owner,
             secondary,
@@ -256,16 +304,15 @@ impl PassiveObjectPacket<ParticleMovement> {
             parameter,
             identity,
             moving,
-        } = super::PassiveObjectHeader::read(&mut r)?;
+        } = header;
         ensure!(moving, "invalid passive motion");
         let owner = owner.ok_or_else(|| anyhow::anyhow!("missing passive owner"))?;
-        let motion = ParticleMovement::decode(&mut r)?;
+        let motion = ParticleMovement::decode(r)?;
         let elapsed=r.u32()? as i32;
         ensure!(elapsed>=0,"negative passive elapsed");
         let len = r.u32()? as usize;
         let data = r.take(len)?.to_vec();
         ensure!(r.u16()? == 0 && r.u8()? == 0, "unexpected passive options");
-        r.finish()?;
         Ok((Self {
             owner,
             secondary,

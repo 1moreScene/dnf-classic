@@ -54,12 +54,12 @@ fn fighter_apc(
 /// 只撤下该 APC 的公共霸体绘制与粒子作同帧差分，主体、装备和地图保持同一场景状态。
 fn armor_canvas(room:&mut DungeonScene,assets:&mut Assets,font:&mut Font,local:&ActiveCharacter,
     out:&std::path::Path,right:bool,stuck:bool,phase:&str)->Result<usize> {
-    let mut full=Canvas::new(640,480)?;
+    let mut full=Canvas::mobile()?;
     room.scene(assets,font,local)?.render(assets,font,&mut full)?;
     let source=&mut room.combat.battle.apcs[0].player;
     let armor=source.effects.body.armor.take();let light=source.effects.body.light.take();
     let particles=std::mem::take(&mut source.particles);
-    let mut base=Canvas::new(640,480)?;
+    let mut base=Canvas::mobile()?;
     room.scene(assets,font,local)?.render(assets,font,&mut base)?;
     let source=&mut room.combat.battle.apcs[0].player;
     source.effects.body.armor=armor;source.effects.body.light=light;source.particles=particles;
@@ -316,7 +316,7 @@ fn noirpera_fighter_dash_actual_contacts_canvas() -> Result<()> {
                     None
                 };
                 if let Some(phase) = phase {
-                    let mut canvas = Canvas::new(640, 480)?;
+                    let mut canvas = Canvas::mobile()?;
                     room.scene(&mut assets, &mut font, &active)?.render(
                         &mut assets,
                         &mut font,
@@ -334,7 +334,7 @@ fn noirpera_fighter_dash_actual_contacts_canvas() -> Result<()> {
                             effect.attached = false;
                         }
                     }
-                    let mut base = Canvas::new(640, 480)?;
+                    let mut base = Canvas::mobile()?;
                     room.scene(&mut assets, &mut font, &active)?.render(
                         &mut assets,
                         &mut font,
@@ -621,7 +621,7 @@ fn noirpera_fighter_temporary_equipment_canvas() -> Result<()> {
         )?;
         room.combat.prepare_apc_views(&mut assets)?;
         let mut font = Font::new(assets.font()?)?;
-        let mut base = Canvas::new(640, 480)?;
+        let mut base = Canvas::mobile()?;
         room.scene(&mut assets, &mut font, &active)?
             .render(&mut assets, &mut font, &mut base)?;
         for phase in ["active", "hidden", "restored", "end"] {
@@ -638,7 +638,7 @@ fn noirpera_fighter_temporary_equipment_canvas() -> Result<()> {
                 "end" => cache.activate(&key, false)?,
                 _ => unreachable!(),
             }
-            let mut canvas = Canvas::new(640, 480)?;
+            let mut canvas = Canvas::mobile()?;
             room.scene(&mut assets, &mut font, &active)?.render(
                 &mut assets,
                 &mut font,
@@ -912,11 +912,11 @@ fn noirpera_fighter_whirl_actual_peer_canvas()->Result<()> {
             let phase=if now==1 {Some("start")}else if source.runtime.action.state==CharacterState::Jump {Some("end")}
                 else if source.runtime.resources.motions.attack.damage_reaction==2 && !captured.contains(&"last") {Some("last")}else{None};
             if let Some(phase)=phase {
-                let mut canvas=Canvas::new(640,480)?;
+                let mut canvas=Canvas::mobile()?;
                 host.scene(&mut assets,&mut font,&owner)?.render(&mut assets,&mut font,&mut canvas)?;
                 let flags=host.combat.battle.apcs[0].player.effects.animations.iter().map(|e|e.attached).collect::<Vec<_>>();
                 for e in &mut host.combat.battle.apcs[0].player.effects.animations {if e.path.contains("whirlwindkick"){e.attached=false;}}
-                let mut base=Canvas::new(640,480)?;
+                let mut base=Canvas::mobile()?;
                 host.scene(&mut assets,&mut font,&owner)?.render(&mut assets,&mut font,&mut base)?;
                 let pixels=canvas.pixels.iter().zip(&base.pixels).filter(|(a,b)|a!=b).count();
                 for (e,attached) in host.combat.battle.apcs[0].player.effects.animations.iter_mut().zip(flags){e.attached=attached;}

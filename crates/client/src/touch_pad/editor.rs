@@ -24,9 +24,17 @@ const DEFAULT: [[i32; 3]; 7] = [
     [279, 188, 86],
 ];
 pub(super) const BASE: usize = DEFAULT.len();
-const COUNT: usize = 4 + ring::GROUPS;
+// 旧布局的七个控件和十二个独立键保持原编号，第二技能键单独排在末尾。
+pub(super) const BUFF: usize = 4 + ring::GROUPS;
+const COUNT: usize = BUFF + 1;
+const BUFF_DEFAULT: [i32; 3] = [DEFAULT[2][0], 187, DEFAULT[3][2]];
 const TOP: i32 = 134;
 pub(super) const BOTTOM: i32 = 469;
+
+/// 旧版角色配置未写入第二技能键时，使用与第一技能键相同的尺寸和透明度。
+fn default_buff() -> [i32; 4] {
+    [0, 0, 100, 98]
+}
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 pub(crate) struct Settings {
@@ -36,6 +44,10 @@ pub(crate) struct Settings {
     /// 每个方向可拆成独立按键，保存距右边缘的偏移、纵坐标、缩放和透明度。
     #[serde(default)]
     pub(super) detached: [Option<[i32; 4]>; 12],
+    #[serde(default = "default_buff")]
+    pub(super) buff: [i32; 4],
+    #[serde(default)]
+    pub(super) buff_hidden: bool,
     pub(super) buzz: bool,
 }
 impl Default for Settings {
@@ -44,11 +56,13 @@ impl Default for Settings {
         let mut controls = [[0, 0, 100, 100]; 7];
         controls[0][3] = 89;
         controls[2][3] = 98;
-        controls[3][3] = 98;
+        controls[3] = default_buff();
         Self {
             controls,
             order: std::array::from_fn(|i| i as u8),
             detached: [None; 12],
+            buff: default_buff(),
+            buff_hidden: false,
             buzz: true,
         }
     }
@@ -79,6 +93,7 @@ impl Settings {
             && self
                 .controls
                 .iter()
+                .chain(std::iter::once(&self.buff))
                 .chain(self.detached.iter().flatten())
                 .all(|[x, y, s, a]| {
                     (-1067..=1067).contains(x)
@@ -91,6 +106,8 @@ impl Settings {
     fn control(&self, i: usize) -> Option<[i32; 4]> {
         if i < BASE {
             Some(self.controls[i])
+        } else if i == BUFF {
+            Some(self.buff)
         } else {
             self.detached[i - BASE]
         }
@@ -100,6 +117,8 @@ impl Settings {
     fn control_mut(&mut self, i: usize) -> &mut [i32; 4] {
         if i < BASE {
             &mut self.controls[i]
+        } else if i == BUFF {
+            &mut self.buff
         } else {
             self.detached[i - BASE].as_mut().unwrap()
         }
@@ -115,11 +134,18 @@ impl Settings {
         let factor = (((right - left) - 296) as f32 / (854. - 296.)).clamp(0.6, 1.);
         let mut alpha = [0; COUNT];
         let circles = std::array::from_fn(|i| {
+            if i == BUFF && self.buff_hidden {
+                return [0; 3];
+            }
             let Some([dx, dy, s, a]) = self.control(i) else {
                 return [0; 3];
             };
             alpha[i] = ((a * 255 + 50) / 100) as u8;
-            let [x, y, d] = DEFAULT.get(i).copied().unwrap_or([0, 0, DEFAULT[3][2]]);
+            let [x, y, d] = if i == BUFF {
+                BUFF_DEFAULT
+            } else {
+                DEFAULT.get(i).copied().unwrap_or([0, 0, DEFAULT[3][2]])
+            };
             let size = ((d * s) as f32 / 100. * factor).round() as i32;
             let edge = (x as f32 * factor).round() as i32;
             let cx = if i == 0 {
@@ -128,18 +154,22 @@ impl Settings {
                 right - edge + dx
             };
             let (l, r) = (left + size / 2 + 4, right - size / 2 - 4);
-            let cx = cx.clamp(l, r.max(l));
+            let mut cx = cx.clamp(l, r.max(l));
+            let target_y = y + dy;
             let radius = (size + 1) / 2;
             let mut min_y = top + radius;
-            // 仅抬高与计时区域实际相交的圆弧，角落的按键不必下移整个半径。
+            // 右缘的 Info 页签优先向左避让，中央计时区只下移实际相交的圆弧。
             if let Some([x, y, w, h]) = counter {
+                if x + w == right && target_y.max(min_y) - radius < y + h {
+                    cx = cx.min(x - radius);
+                }
                 let dx = cx - cx.clamp(x, x + w);
                 let square = radius * radius - dx * dx;
                 if square > 0 {
                     min_y = min_y.max(y + h + (square as f32).sqrt().ceil() as i32);
                 }
             }
-            [cx, (y + dy).clamp(min_y, BOTTOM - size / 2), size]
+            [cx, target_y.clamp(min_y, BOTTOM - size / 2), size]
         });
         Geometry {
             circles,
@@ -153,12 +183,26 @@ impl Settings {
     /// 使用可见视口，决斗房间列表的保留区不参与控件摆放。
     pub(super) fn project(&self, scene: &Scene) -> Geometry {
         let v = scene.screen_view();
-        self.place(
-            v.left,
-            v.left + v.width - scene.hud_right_reserve,
-            TOP.max(scene.touch_pvp_bottom),
-            scene.touch_pvp_counter,
-        )
+        let right = v.left + v.width - scene.hud_right_reserve;
+        // 生存战没有比赛时钟。展开和收回时始终预留原页签，按住的战斗键不会随面板滑动。
+        let header = scene.touch_pvp_counter.or_else(|| {
+            let [_, y] = scene.touch_pvp_info?;
+            let [w, h] = crate::dungeon::pvp::SURVIVAL_TAB;
+            Some([right - w, y, w, h])
+        });
+        self.place(v.left, right, TOP.max(scene.touch_pvp_bottom), header)
+    }
+
+    /// 打开旧布局或再次显示第二技能时，只在草稿中为新键找空位，不挪动已保存的控件。
+    fn place_buff(&mut self, viewport: Geometry) {
+        let g = viewport.project(self);
+        if g.invalid(BUFF)
+            && let Some([x, y]) = g.free_center(BUFF)
+        {
+            let origin = viewport.project(&Self::default()).at(BUFF);
+            self.buff[0] = x - origin[0];
+            self.buff[1] = y - BUFF_DEFAULT[1];
+        }
     }
 }
 impl Geometry {
@@ -174,7 +218,8 @@ impl Geometry {
         let [ox, oy, d] = self.circles[i];
         let mut candidate = *self;
         let r = d / 2 + 4;
-        let step = (r / 2).max(1) as usize;
+        // 两个技能键和十二个独立技能同时摆放时，要能找到相邻控制圆之间的空隙。
+        let step = (r / 3).max(1) as usize;
         let mut best = None;
         let mut distance = i32::MAX;
         for y in (self.top + r..=BOTTOM - r).step_by(step) {
@@ -202,14 +247,34 @@ impl Geometry {
         if !self.conflicts() {
             return;
         }
+        let buff = self.circles[BUFF];
+        let alpha = self.alpha[BUFF];
+        self.circles[BUFF] = [0; 3];
+        if self.conflicts() {
+            self.fit_controls();
+        }
+        self.circles[BUFF] = buff;
+        self.alpha[BUFF] = alpha;
+        if self.invalid(BUFF) {
+            self.circles[BUFF] = self
+                .free_center(BUFF)
+                .map_or([0; 3], |[x, y]| [x, y, buff[2]]);
+        }
+    }
+
+    /// 先按原有优先级安置摇杆、动作、技能环和独立键，最后再处理第二技能键。
+    fn fit_controls(&mut self) {
         let mut base = *self;
-        base.circles[BASE..].fill([0; 3]);
+        base.circles[BASE..BUFF].fill([0; 3]);
         if base.conflicts() {
-            base = self.project(&Settings::default());
+            base = self.project(&Settings {
+                buff_hidden: true,
+                ..Settings::default()
+            });
         }
         // 优先利用四个方向都已拆出的空环位置。若画幅仍无法容纳，则保留原环供对应方向回退。
         let mut compact = base;
-        for (i, keys) in self.circles[BASE..].chunks_exact(4).enumerate() {
+        for (i, keys) in self.circles[BASE..BUFF].chunks_exact(4).enumerate() {
             if keys.iter().all(|key| key[2] > 0) {
                 compact.circles[4 + i] = [0; 3];
             }
@@ -225,7 +290,7 @@ impl Geometry {
     /// 保留无冲突的按键和各自透明度，放不下的按键交还原环，返回是否保住全部独立键。
     fn arrange_buttons(&mut self, source: &Self) -> bool {
         let mut complete = true;
-        for i in BASE..COUNT {
+        for i in BASE..BUFF {
             let [_, _, d] = source.circles[i];
             if d == 0 {
                 continue;
@@ -317,6 +382,7 @@ pub(super) enum Target {
     Drag(usize),
     Skill(usize),
     Toggle,
+    ToggleBuff,
     Alpha,
     Size,
     Buzz,
@@ -347,9 +413,13 @@ pub(super) const TOOLS: [(Target, [i32; 4], &str); 9] = [
 pub(super) fn slot_rect(i: usize) -> [i32; 4] {
     [67 + (i % 4) as i32 * 127, 88 + (i / 4) as i32 * 88, 119, 79]
 }
-/// 顶部第一行有七个可直接选择的控件。
+/// 缩短三枚技能环标签，末尾保留第二技能键图标，隐藏后仍能从这里重新选择。
 pub(super) fn tab_rect(i: usize) -> [i32; 4] {
-    [14 + 64 * i as i32, 12, 61, 31]
+    match i {
+        BUFF => [432, 12, 31, 31],
+        4..BASE => [270 + 54 * (i - 4) as i32, 12, 51, 31],
+        _ => [14 + 64 * i as i32, 12, 61, 31],
+    }
 }
 pub(super) const TOGGLE: [i32; 4] = [250, 373, 140, 38];
 pub(super) const RETURN: [i32; 4] = [538, 86, 88, 34];
@@ -453,7 +523,7 @@ impl Editor {
         let circle = if let Some(to) = g.sector_at(p) {
             g.icon_circle(to)
         } else if let Some(i) =
-            (BASE..COUNT).find(|&i| i != BASE + pos && g.size(i) > 0 && hit(p, g.at(i), g.size(i)))
+            (BASE..BUFF).find(|&i| i != BASE + pos && g.size(i) > 0 && hit(p, g.at(i), g.size(i)))
         {
             g.circles[i]
         } else if let Some(next) = next {
@@ -485,15 +555,17 @@ impl Editor {
                 return Some(Target::Slot(i));
             }
         } else {
-            if let Some(i) = (0..7).find(|&i| contains(tab_rect(i), p)) {
+            if let Some(i) = (0..BASE).chain([BUFF]).find(|&i| contains(tab_rect(i), p)) {
                 return Some(Target::Tab(i));
+            }
+            if self.selected == BUFF && contains(RETURN, p) {
+                return Some(Target::ToggleBuff);
             }
             if self.skill.is_some() && contains(RETURN, p) {
                 return Some(Target::Toggle);
             }
             if !contains(BAR, p) {
-                if let Some(i) =
-                    (BASE..COUNT).find(|&i| g.size(i) > 0 && hit(p, g.at(i), g.size(i)))
+                if let Some(i) = (BASE..BUFF).find(|&i| g.size(i) > 0 && hit(p, g.at(i), g.size(i)))
                 {
                     return Some(Target::Skill(i - BASE));
                 }
@@ -502,7 +574,10 @@ impl Editor {
                 {
                     return Some(Target::Skill(pos));
                 }
-                if let Some(i) = (0..BASE).find(|&i| hit(p, g.at(i), g.size(i))) {
+                if let Some(i) = (0..BASE)
+                    .chain([BUFF])
+                    .find(|&i| g.size(i) > 0 && hit(p, g.at(i), g.size(i)))
+                {
                     return Some(Target::Drag(i));
                 }
             }
@@ -594,8 +669,10 @@ impl Pad {
     /// 启动预览时撤销已有战斗触点，保留原布局到保存成功为止。
     pub(crate) fn open_editor(&mut self) {
         self.restrict(true, |_| true);
+        let mut draft = self.settings;
+        draft.place_buff(self.geo);
         self.editor = Some(Editor {
-            draft: self.settings,
+            draft,
             selected: 4,
             assigning: false,
             from: None,
@@ -702,6 +779,15 @@ impl Pad {
                     vibrate(false)
                 }
             }
+            Target::ToggleBuff => {
+                e.draft.buff_hidden = !e.draft.buff_hidden;
+                e.draft.place_buff(g);
+            }
+            Target::Reset if e.selected == BUFF => {
+                e.draft.buff = default_buff();
+                e.draft.buff_hidden = false;
+                e.draft.place_buff(g);
+            }
             Target::Reset if e.selected >= BASE => {
                 let key = e.draft.control_mut(e.selected);
                 key[2..].copy_from_slice(&Settings::default().controls[3][2..]);
@@ -758,11 +844,30 @@ mod tests {
     /// 常用宽度的各个控制圆均能在屏内操作，且不触及物品栏和相邻按键。
     #[test]
     fn safe_defaults() {
-        for w in 640..=1067 {
+        for w in 844..=1067 {
             let left = -(w - 640) / 2;
             let g = Settings::default().positions(left, left + w);
-            for i in 0..7 {
+            for i in (0..BASE).chain([BUFF]) {
+                assert!(g.size(i) > 0);
                 assert!(!g.invalid(i), "{w} {i} {:?}", g.circles)
+            }
+        }
+    }
+    /// 个人生存战血条下方右缘的 Info 页签不能与任意战斗键共用触摸区。
+    #[test]
+    fn survival_tab_clearance() {
+        let [w, h] = crate::dungeon::pvp::SURVIVAL_TAB;
+        for width in 640..=1067 {
+            let left = -(width - 640) / 2;
+            let right = left + width;
+            let tab = [right - w, 149, w, h];
+            let mut g = Settings::default().place(left, right, tab[1], Some(tab));
+            g.fit();
+            assert!(!g.conflicts() && g.size(BUFF) > 0, "{width} {:?}", g.circles);
+            for [x, y, d] in g.circles {
+                let dx = (tab[0] - x).max(0);
+                let dy = (y - tab[1] - h).max(0);
+                assert!(4 * (dx * dx + dy * dy) >= d * d, "{width} {x} {y} {d}");
             }
         }
     }
@@ -776,6 +881,67 @@ mod tests {
         s = Settings::default();
         s.controls[0][2] = 999;
         assert!(!s.valid());
+        s = Settings::default();
+        s.buff[3] = 0;
+        assert!(!s.valid());
+    }
+    /// 旧角色已把独立技能放在新键的默认位置，运行时与编辑草稿都只移动新键。
+    #[test]
+    fn legacy_buff_position() {
+        let mut original = Settings::default();
+        original.detached[11] = Some([-60, 187, 100, 100]);
+        let mut legacy = serde_json::to_value(original).unwrap();
+        let fields = legacy.as_object_mut().unwrap();
+        fields.remove("buff");
+        fields.remove("buff_hidden");
+        let loaded = serde_json::from_value::<Settings>(legacy).unwrap();
+        assert_eq!(loaded, original);
+        let before = loaded.positions(-107, 747);
+        assert_eq!(before.circles[BUFF], [687, 187, 76]);
+        assert!(before.invalid(BUFF));
+        let mut fitted = before;
+        fitted.fit();
+        assert!(!fitted.conflicts());
+        assert_eq!(fitted.circles[..BUFF], before.circles[..BUFF]);
+        assert_eq!(fitted.size(BUFF), before.size(BUFF));
+        let mut pad = Pad::default();
+        pad.settings = loaded;
+        pad.geo = fitted;
+        pad.open_editor();
+        assert_eq!(pad.profile().positions(-107, 747).circles, fitted.circles);
+        pad.back();
+        assert_eq!(pad.settings, original);
+    }
+    /// 第二技能键独立拖放、缩放、调透明度与隐藏，隐藏后可再次选中，单项还原不改快捷槽。
+    #[test]
+    fn edit_buff() {
+        let mut pad = Pad::default();
+        pad.open_editor();
+        let tap = |pad: &mut Pad, point| {
+            for phase in [TouchPhase::Started, TouchPhase::Ended] {
+                pad.edit_touch(1, phase, Some(point));
+                pad.geo = pad.geo.project(&pad.profile());
+            }
+        };
+        pad.edit_touch(1, TouchPhase::Started, Some([687, 187]));
+        pad.edit_touch(1, TouchPhase::Ended, Some([697, 183]));
+        assert_eq!(pad.editor.unwrap().selected, BUFF);
+        tap(&mut pad, [165, 65]);
+        tap(&mut pad, [455, 65]);
+        assert_eq!(pad.profile().buff, [10, -4, 96, 60]);
+        assert_eq!(pad.geo.at(BUFF), [697, 183]);
+        tap(&mut pad, [582, 103]);
+        assert_eq!(pad.geo.size(BUFF), 0);
+        tap(&mut pad, [603, 28]);
+        assert!(pad.settings.buff_hidden);
+        assert_eq!(pad.settings.controls, Settings::default().controls);
+        pad.open_editor();
+        tap(&mut pad, [447, 27]);
+        tap(&mut pad, [582, 103]);
+        assert_eq!(pad.profile().buff, [10, -4, 96, 60]);
+        assert_eq!(pad.geo.at(BUFF), [697, 183]);
+        tap(&mut pad, [400, 103]);
+        assert_eq!(pad.profile(), Settings::default());
     }
     /// 触感即时落盘只包含已确认的布局，未保存的位移与技能换位均不能一起提交。
     #[test]
@@ -813,7 +979,7 @@ mod tests {
             assert!(e.draft.valid());
         }
         assert!(!e.draft.positions(-107, 747).conflicts());
-        for w in 640..=1067 {
+        for w in 844..=1067 {
             let left = -(w - 640) / 2;
             let counter = (w - 364 - 250 < 222).then_some([209, 149, 222, 37]);
             let mut g = e.draft.place(left, left + w, 149, counter);

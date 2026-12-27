@@ -14,7 +14,7 @@ from version_manifest import load_sources
 IMAGES = {f'sprite/interface/{name}.img' for name in ('newselectcharacter','newcreatecharacter','selectcharacter')}
 
 
-def build(client, output, images=None, manifest_name='character-resources.json', scripts=None, prefix='appearance', refresh_manifest=False, string_tables=None):
+def build(client, output, images=None, manifest_name='character-resources.json', scripts=None, prefix='appearance', refresh_manifest=False, string_tables=None, extend_packages=False):
     """逐包闭合所需 IMG，通过维护技能重建新包；完整 PVF 保持现有可编辑副本。"""
     exe = ROOT/'raw-exe/DNF.exe'
     if sha(exe.read_bytes()) != EXE_HASH:
@@ -42,12 +42,30 @@ def build(client, output, images=None, manifest_name='character-resources.json',
     if scripts is not None:
         report['scripts']=scripts
     pending=[]
+    # 已经发布的增量包只允许按同源 IMG 扩充。原清单、当前文件和同一原包重建三者都须一致。
+    previous = {}
+    manifest = output / manifest_name
+    if extend_packages and refresh_manifest and manifest.is_file():
+        previous = {p['output']: p for p in json.loads(manifest.read_bytes())['packages']}
+    expandable = {}
     for pack,names in sorted(groups.items()):
         raw=pack.read_bytes()
         packed,plan=maintenance.rebuild(raw,key,include=names)
         path='ImagePacks2/'+(prefix+'_' if images is not None else 'characters_')+pack.name.lower()
+        if path in previous:
+            old = previous.pop(path)
+            old_names = {e['path'].lower() for e in old['entries']}
+            if not old_names <= set(names) or sha(raw) != old['source_sha256']:
+                raise ValueError(f'not an expansion of original package: {path}')
+            if old_names != set(names):
+                before, _ = maintenance.rebuild(raw, key, include=old_names)
+                if sha(before) != old['sha256'] or (output/path).read_bytes() != before:
+                    raise ValueError(f'changed package: {path}')
+                expandable[output/path] = before
         pending.append((output/path,packed))
         report['packages'].append(dict(source='ImagePacks2/'+pack.name,output=path,source_sha256=sha(raw),sha256=sha(packed),entries=[v['after'] for v in plan['retained']]))
+    if previous:
+        raise ValueError(f'missing original packages: {sorted(previous)}')
     for name,owners in sorted(candidates.items()):
         report['image_candidates'][name]=[]
         for pack,entry in owners:
@@ -64,12 +82,14 @@ def build(client, output, images=None, manifest_name='character-resources.json',
     pending.append((output/manifest_name,(json.dumps(report,ensure_ascii=False,indent=2)+'\n').encode('utf-8')))
     for path,raw in pending:
         if path.exists() and path.read_bytes()!=raw:
-            if refresh_manifest and path==output/manifest_name:
+            if path in expandable or (refresh_manifest and path==output/manifest_name):
                 continue
             raise ValueError(f'existing output differs: {path}')
     for path,raw in pending:
-        if refresh_manifest and path==output/manifest_name and path.exists() and path.read_bytes()!=raw:
-            # 仅原子更新派生清单；所有 NPK、IMG 和词条正文仍禁止覆盖不同内容。
+        if path in expandable or (refresh_manifest and path==output/manifest_name and path.exists() and path.read_bytes()!=raw):
+            # 只原子更新派生清单和已逐字节校验过的增量包。
+            if path in expandable and path.read_bytes() != expandable[path]:
+                raise ValueError(f'package changed during expansion: {path}')
             with tempfile.NamedTemporaryFile(dir=path.parent,prefix=path.name+'.',delete=False) as temporary:
                 temporary.write(raw)
                 replacement=Path(temporary.name)

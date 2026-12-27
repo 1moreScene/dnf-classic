@@ -186,7 +186,7 @@ fn monster_walk_render() -> Result<()> {
     let mut assets = Assets::open(&root)?;
     let (mut room, mut active) = setup_monsters(&mut assets, 0, 1, LORIEN)?;
     let mut font = Font::new(assets.font()?)?;
-    let mut canvas = Canvas::new(640, 480)?;
+    let mut canvas = Canvas::mobile()?;
     let battle = &mut room.combat.battle;
     battle.install_control(active.actor_id, None, 0);
     let [x, y, _] = battle.monsters[0].position();

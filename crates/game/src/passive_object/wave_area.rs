@@ -10,6 +10,8 @@ pub struct HoldTarget {
     pub height: i32,
     pub hittable: bool,
     pub grabbable: bool,
+    /// 6DFC14 的 +30C(0) 忽略怪物 +1F58，不改变其他技能的标准资格。
+    pub grabbable_without_flag: bool,
 }
 impl HoldTarget {
     /// 7A6FB0 → 4F91C0 以当前帧检查受击资格，+F0 始终读主体保存的高度。
@@ -18,11 +20,13 @@ impl HoldTarget {
             return None;
         }
         let hittable = r.can_receive_checked_hit();
+        let grabbable = crate::character::grab::Grab::eligible(r);
         Some(Self {
             key: Key::Character(r.network_identity?),
             height: r.height,
             hittable,
-            grabbable: crate::character::grab::Grab::eligible(r),
+            grabbable,
+            grabbable_without_flag: grabbable,
         })
     }
 }
@@ -371,6 +375,12 @@ impl PassiveObject {
         at: [i32; 3],
         height: i32,
     ) -> Option<crate::collision::CollisionBox> {
+        if self.gravity_direct() {
+            return (self.attack_enabled && self.device_contact(at)).then(||self.gravity_point(at[0]));
+        }
+        if self.attack_enabled && self.typhoon_direct(id) {
+            return Some(crate::collision::CollisionBox::from_bounds([at[0],at[1],at[2]+height/2,0,0,0]));
+        }
         let Some(Instance::Shock { target, .. }) = self.wave_area.as_deref() else {
             return None;
         };
@@ -381,6 +391,22 @@ impl PassiveObject {
 
     /// 6486D0 对绑定目标沿用第一组武器百分比，其他目标取第二组固定伤害。
     pub(crate) fn shock_attack(&self, id: Identity) -> Option<AttackInfo> {
+        // 653720 → 652B80、697180 → 697200 只在当前受体回调期间清零固伤和反应。
+        // 使用单次 ATK 副本，保留 13h、声音、STUCK 及原始武器和绝对伤害字段。
+        if self.additional.fighter_hits.as_ref().is_some_and(|g| g.at_damage_limit(id)) {
+            let mut attack=self.attack.clone()?;
+            attack.damage=0.;
+            attack.damage_reaction=0;
+            return Some(attack)
+        }
+        if self.fluore_first(id) {
+            let mut attack=self.attack.clone()?;
+            attack.active_status[0].probability=100.;
+            return Some(attack);
+        }
+        if self.mage_device.is_some() {return self.attack.clone();}
+        if self.additional.typhoon.is_some() {return self.typhoon_attack(id);}
+        if self.additional.spike.is_some() {return self.spike_attack(id);}
         let Some(Instance::Shock { target, .. }) = self.wave_area.as_deref() else {
             return None;
         };

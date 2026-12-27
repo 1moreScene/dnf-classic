@@ -153,8 +153,8 @@ fn jungle_tree_pixels() -> Result<()> {
                     format!("mob-{}-{}-{}", object[0], object[1], m.body_layer())
                 };
                 let mut frame = scene.scene(&mut assets, &mut font, &active)?;
-                let mut visible = Canvas::new(640, 480)?;
-                let mut hidden = Canvas::new(640, 480)?;
+                let mut visible = Canvas::mobile()?;
+                let mut hidden = Canvas::mobile()?;
                 frame.render(&mut assets, &mut font, &mut visible)?;
                 let handle = frame.find(&name)?;
                 frame.set_alpha(handle, 0)?;

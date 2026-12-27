@@ -210,7 +210,7 @@ fn noirpera_fire_resistance_aura_canvas() -> Result<()> {
                 .native_appendage_layers()
                 .map(|(a, _)| a.path.clone())
                 .collect::<Vec<_>>();
-            let mut full = Canvas::new(640, 480)?;
+            let mut full = Canvas::mobile()?;
             room.scene(&mut assets, &mut font, &active)?.render(
                 &mut assets,
                 &mut font,
@@ -219,7 +219,7 @@ fn noirpera_fire_resistance_aura_canvas() -> Result<()> {
             let particles = std::mem::take(&mut active.player.particles);
             let mut hidden_scene = room.scene(&mut assets, &mut font, &active)?;
             // 单独量化受体粒子，避免仅有来源 ETC4 仍通过整组差分。
-            let mut body = Canvas::new(640, 480)?;
+            let mut body = Canvas::mobile()?;
             hidden_scene.render(&mut assets, &mut font, &mut body)?;
             let particle_pixels = full
                 .pixels
@@ -233,7 +233,7 @@ fn noirpera_fire_resistance_aura_canvas() -> Result<()> {
                     hidden_scene.states[i].visible = false;
                 }
             }
-            let mut hidden = Canvas::new(640, 480)?;
+            let mut hidden = Canvas::mobile()?;
             hidden_scene.render(&mut assets, &mut font, &mut hidden)?;
             active.player.particles = particles;
             let pixels = full

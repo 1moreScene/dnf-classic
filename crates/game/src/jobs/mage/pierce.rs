@@ -24,6 +24,14 @@ pub(in crate::jobs) struct Pierce {
     pub notifications:Vec<SkillEffectPacket<2>>,
 }
 impl Pierce {
+    /// 7370B7 按连刺和终结的实际接触播放命中声，与起手挥动音分离。
+    pub(super) fn contact(&self,r:&mut CharacterRuntime) {
+        match self.current.as_ref().map(|v|v.stage) {
+            Some(1)=>r.resources.play("R_THUNDERC_HIT"),
+            Some(2)=>r.resources.play("CHASERP_HIT"),
+            _=>{}
+        }
+    }
     /// 73FA08 只在连续刺击阶段统计按下次数，准备和终结阶段不能追加输入。
     pub(in crate::jobs) fn accepting_presses(&self) -> bool {
         self.current.as_ref().is_some_and(|current| current.stage == 1)
@@ -41,6 +49,8 @@ impl Pierce {
         let swing=effects.animations.len();
         effects.animations.push(EffectAnimation{variation:None,ground:false,alpha:None,layer:1,path:path.into(),
             animation:crate::animation::CNRDAnimation::new(std::sync::Arc::new(clip),r.resources.now_ms)?,attached:false,offset:[0;2],scale:1.});
+        // 749219 的第七参为零，刀光由 743DB2 的状态退出卸除。
+        effects.animations[swing].animation.detach_on_finish=false;
         self.resources=Some(Resources{attacks,swing,hit:EffectClip::load(a,"character/mage/effect/animation/randompiercestrike/hit.ani")?,
             dust:EffectClip::load(a,"character/mage/effect/animation/randompiercestrike/dust.ani")?});
         Ok(())
@@ -131,7 +141,8 @@ impl Pierce {
             || r.action.state.job::<super::MageState>()!=Some(super::MageState::RandomPierceStrike)
             || !self.accepting_presses() {return Ok(false);}
         let speed=u16::from_le_bytes(p.data);let s=r.skills.skills.get(&66).context("missing pierce skill")?;
-        if i32::from(speed)<100 || i32::from(speed)>s.static_data(2,Some(modifier)){return Ok(false);}
+        if i32::from(speed)<100 || i32::from(speed)>s.static_data(2,Some(modifier))
+            || self.current.as_ref().is_some_and(|c|c.count>=s.static_data(4,Some(modifier))){return Ok(false);}
         self.effect(r,speed)?;Ok(true)
     }
     /// 原帧一和帧三图形均独立登记；受击或换动作只撤掉仍依附本体的刀光和覆盖。
@@ -154,6 +165,7 @@ impl Pierce {
     /// 743DB2 在离开二十七号状态时立即撤销 +2FC 覆盖、声音组和依附刀光。
     pub fn clear_if_left(&mut self,r:&mut CharacterRuntime,effects:&mut PlayerEffects)->Result<()> {
         if r.action.state.job::<super::MageState>()!=Some(super::MageState::RandomPierceStrike) && self.current.take().is_some() {
+            self.pending=None;
             r.resources.motions.set_damage_type_override(None,r.resources.now_ms)?;r.resources.stop_sound_group(23);
             if let Some(v)=&self.resources{effects.animations[v.swing].attached=false;}
         }

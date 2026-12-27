@@ -2053,7 +2053,7 @@ fn monster_salvo_spider_guide() -> Result<()> {
 fn monster_salvo_bomb_sub() -> Result<()> {
     use crate::passive_object::ObjectDefinition;
     let (pvf, _, _, _) = placement_fixture(4605, 3, 28)?;
-    for id in [30024, 30035, 30064, 30078] {
+    for id in [30024, 30035, 30064, 30078, 30371] {
         for z in [0, 30] {
             let mut objects = ObjectWorld::default();
             let mut player = actor(&pvf, 11, [400, 200, 0])?;

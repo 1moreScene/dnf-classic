@@ -20,9 +20,11 @@ pub(crate) struct AuraSource {
     pub(crate) object: Option<(u32, i32)>,
 }
 
-struct InstalledPair {
+struct InstalledGroup {
     source: AuraSource,
     changes: [ChangeStatus; 2],
+    third: Option<ChangeStatus>,
+    fourth: Option<ChangeStatus>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -50,9 +52,9 @@ pub(crate) struct AuraChanges {
         std::collections::BTreeMap<[u16; 2], (crate::combat::target_kind::TargetKind, bool)>,
     singles: std::collections::BTreeMap<([u16; 2], i32), ChangeStatus>,
     groups: std::collections::BTreeMap<([u16; 2], i32), [ChangeStatus; 2]>,
-    installed: std::collections::BTreeMap<(Id, i32), InstalledPair>,
+    installed: std::collections::BTreeMap<(Id, i32), InstalledGroup>,
     /// 首次扫描先于旧来源的更新时，暂存旧来源已销毁这一情形下的候选。
-    alternatives: std::collections::BTreeMap<(Id, i32), InstalledPair>,
+    alternatives: std::collections::BTreeMap<(Id, i32), InstalledGroup>,
     live: Vec<(AuraSource, i32)>,
     active: Option<std::collections::HashSet<Id>>,
     characters: std::collections::BTreeMap<Id, Option<[f32; 13]>>,
@@ -118,9 +120,26 @@ impl AuraChanges {
         keep: impl Fn(f32) -> bool,
         make: impl FnOnce(&Self) -> [ChangeStatus; 2],
     ) {
-        if !scanned {
-            return;
-        }
+        self.maintain_group(source,target,kind,scanned,keep,|scene|(make(scene),None));
+    }
+
+    /// 69CE70 的第三项与前两项同时挂接或移除，不能与第二个来源的变化相混。
+    pub(crate) fn maintain_group(
+        &mut self, source:AuraSource, target:Id, kind:i32, scanned:bool,
+        keep:impl Fn(f32)->bool, make:impl FnOnce(&Self)->([ChangeStatus;2],Option<ChangeStatus>),
+    ) {
+        if !scanned {return;}
+        self.maintain_changes(source,target,kind,keep,|scene| {
+            let (first,third)=make(scene);
+            (first,third,None)
+        });
+    }
+
+    /// 5D9070 与 69CE70 共享来源替换、扫描周期和退出逻辑，四项增益始终同时生效。
+    pub(crate) fn maintain_changes(
+        &mut self, source:AuraSource, target:Id, kind:i32, keep:impl Fn(f32)->bool,
+        make:impl FnOnce(&Self)->([ChangeStatus;2],Option<ChangeStatus>,Option<ChangeStatus>),
+    ) {
         let key = (target, kind);
         if let Some(old) = self.installed.get(&key) {
             if old.source == source {
@@ -134,16 +153,16 @@ impl AuraChanges {
                         .get(&key)
                         .is_none_or(|a| !keep(a.changes[0].value))
                 {
-                    let changes = make(self);
+                    let (changes,third,fourth) = make(self);
                     self.alternatives
-                        .insert(key, InstalledPair { source, changes });
+                        .insert(key, InstalledGroup { source, changes,third,fourth });
                 }
                 return;
             }
         }
-        let changes = make(self);
+        let (changes,third,fourth) = make(self);
         self.installed
-            .insert(key, InstalledPair { source, changes });
+            .insert(key, InstalledGroup { source, changes,third,fourth });
     }
 
     /// 578260 离开范围时只撤销本来源。后续同帧扫描的其他来源可以立即接管。
@@ -225,6 +244,8 @@ impl AuraChanges {
                 *old = next;
             }
             result.extend(old.changes.clone().map(|change| (id, change)));
+            if let Some(change)=&old.third {result.push((id,change.clone()));}
+            if let Some(change)=&old.fourth {result.push((id,change.clone()));}
             true
         });
     }
@@ -232,7 +253,7 @@ impl AuraChanges {
 
 impl CNRDAuraModule {
     /// 旧房间的对象编号可以复用，新房首帧必须重新计算范围。
-    pub(super) fn reset_members(&mut self) {
+    pub(crate) fn reset_members(&mut self) {
         self.members.clear();
         self.last_scan = None;
     }
@@ -286,12 +307,28 @@ impl CNRDAuraModule {
         source: AuraSource,
         changes: &mut AuraChanges,
     ) -> bool {
+        self.scan_field_with(now,interval,point,actors,enemy,kind,source,changes,|_|true)
+    }
+
+    /// 578320 在扫描帧才调用范围类的目标条件，例如 69BEF0 要求敌人高度不大于零。
+    pub(crate) fn scan_field_with(
+        &mut self, now:i32, interval:i32, point:AuraActor, actors:&[AuraActor], enemy:bool,
+        kind:i32, source:AuraSource, changes:&mut AuraChanges, accepts:impl Fn(AuraActor)->bool,
+    )->bool {
+        self.scan_field_iter(now,interval,point,actors.iter().copied().filter(|a|accepts(*a)),enemy,kind,source,changes)
+    }
+
+    /// 578320 允许 +0C 直接遍历满足对象类型的候选，未到扫描时间时不创建临时表。
+    pub(crate) fn scan_field_iter(
+        &mut self, now:i32, interval:i32, point:AuraActor, actors:impl Iterator<Item=AuraActor>, enemy:bool,
+        kind:i32, source:AuraSource, changes:&mut AuraChanges,
+    )->bool {
         changes.live.push((source, kind));
         if !scan_due(&mut self.last_scan, now, interval) {
             return false;
         }
         let mut remaining = std::mem::take(&mut self.members);
-        for &target in actors {
+        for target in actors {
             if target.excluded
                 || !object_in_range(point.position, target.position, self.aura.radius)
                 || if enemy {
@@ -366,20 +403,26 @@ pub(crate) fn scan_due(last: &mut Option<i32>, now: i32, interval: i32) -> bool 
 
 /// 408580、4A6CE0 的对象距离。AFF6DE 与范围扫描都调用对象虚表 +8，第二参数为零。
 pub fn object_distance(from: [i32; 3], to: [i32; 3]) -> i32 {
-    truncate_i32(f64::from(distance_squared(from, to)).sqrt())
+    truncate_i32(f64::from(distance_squared(from, to, false)).sqrt())
+}
+
+/// 408580 的末参为一时 4A6CEA 取 D16E78 的 1.0，不使用场景纵深倍率。
+pub(crate) fn planar_distance(from:[i32;3], to:[i32;3])->i32 {
+    truncate_i32(f64::from(distance_squared(from,to,true)).sqrt())
 }
 
 /// 原距离向零截断后才比较上限，等价于平方小于下一整数的平方。保留 32 位回绕。
 pub fn object_in_range(from: [i32; 3], to: [i32; 3], radius: i32) -> bool {
-    let square = distance_squared(from, to);
+    let square = distance_squared(from, to, false);
     // 负平方的平方根是 NaN，经 C5C294 取低 32 位为 0。因此非负半径也包含该分支。
     radius >= 0 && i64::from(square) < (i64::from(radius) + 1).pow(2)
 }
 
 /// 4A6CE0 先修正纵轴，Z 高度由各技能单独判断。
-fn distance_squared(from: [i32; 3], to: [i32; 3]) -> i32 {
+fn distance_squared(from: [i32; 3], to: [i32; 3], planar:bool) -> i32 {
     let x = to[0].wrapping_sub(from[0]);
-    let y = truncate_i32(f64::from(to[1].wrapping_sub(from[1])) / (29. * f64::from(0.01f32)));
+    let dy=to[1].wrapping_sub(from[1]);
+    let y = if planar {dy} else {truncate_i32(f64::from(dy) / (29. * f64::from(0.01f32)))};
     x.wrapping_mul(x).wrapping_add(y.wrapping_mul(y))
 }
 
@@ -539,6 +582,7 @@ impl StatusProjection {
             .clone();
         next.status_modifiers = attributes.status_modifiers.clone();
         next.element_tolerances = attributes.element_tolerances.clone();
+        next.elemental_weak.clone_from(&attributes.elemental_weak);
         self.apply(&mut next)?;
         *attributes = next;
         if self.installed.is_empty() && self.timed.is_empty() && self.items.is_empty() {

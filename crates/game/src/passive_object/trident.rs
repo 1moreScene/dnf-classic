@@ -141,14 +141,13 @@ impl ObjectWorld {
         self.instances.iter().any(|o| {
             !o.dead
                 && o.native_controls()
-                && o.particle.is_none()
-                && o.jol.as_ref().is_some_and(|s| s.mage)
+                && (o.frost_target_scan() || o.particle.is_none() && o.jol.as_ref().is_some_and(|s| s.mage))
         })
     }
     /// 有运动器的物件不会重复扫描目标或再次发送 09。
     pub(crate) fn has_pending_aim(&self) -> bool {
         self.instances.iter().any(|o| {
-            !o.dead
+            o.frost_relaunch_pending() || !o.dead
                 && o.particle.is_none()
                 && (!o.remote || o.peer_id.is_none())
                 && o.aimed_template().is_some()
@@ -164,6 +163,7 @@ impl ObjectWorld {
         now: i32,
     ) -> Result<()> {
         for o in &mut self.instances {
+            if o.frost_relaunch_pending() {o.frost_relaunch(targets,now)?;}
             o.initialize_aimed_projectile(targets, source_right, source_present, now)?;
         }
         Ok(())

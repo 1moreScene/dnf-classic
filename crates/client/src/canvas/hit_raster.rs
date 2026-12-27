@@ -582,12 +582,12 @@ fn elemental_hit_raster_matches_sprite() -> anyhow::Result<()> {
             }
         }
     }
-    // 同一张放大到 836 列的命中图，原画幅走回退，宽屏命中缓存。两侧裁剪和镜像须逐像素一致。
+    // 同一张放大到 855 列的命中图，桌面走回退，更宽画幅命中缓存。两侧裁剪和镜像须逐像素一致。
     use crate::town::mobile;
-    let style = SpriteStyle { effect: 2, scale: [44., 1.], ..Default::default() };
-    mobile::configure(640, 480);
+    let style = SpriteStyle { effect: 2, scale: [45., 1.], ..Default::default() };
+    mobile::configure(16, 9);
     assert!(HitRaster::prepare(&sprite, anchor, style).is_none());
-    for width in [854, 1067] {
+    for width in [960, 1067] {
         mobile::configure(width, 480);
         let stamp = Arc::new(HitRaster::prepare(&sprite, anchor, style).unwrap());
         let mut actual = Canvas::mobile()?;

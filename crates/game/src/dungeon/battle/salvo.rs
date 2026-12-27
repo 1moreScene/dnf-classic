@@ -33,6 +33,25 @@ pub(super) fn projectiles(pvf: &Archive, id: u16, slot: usize, out: &mut Vec<Thr
             });
             Ok(())
         };
+    // 84A7A0 表中 3、4、5、6 对应单发、分帧三发、同帧五发和投弹。after_frame 采用严格大于。
+    if id == 900 {
+        match slot {
+            3 | 4 => {
+                let stone=Projectile::load(pvf,30372,"monster/goblin/particle/throwstone.ptl")?;
+                for &after in if slot==4 {&[1,5,9][..]} else {&[1][..]} {
+                    add(stone.clone(),[20,0,60],after,0)?;
+                }
+            }
+            5 => {
+                for suffix in ["up1","up2","","down1","down2"] {
+                    let path=format!("monster/goblin/particle/throwstone{suffix}.ptl");
+                    add(Projectile::load(pvf,30372,&path)?,[20,0,60],1,0)?;
+                }
+            }
+            6 => add(Projectile::load(pvf,30370,"monster/goblin/particle/aimingbomb.ptl")?,[20,0,60],1,0)?,
+            _=>{}
+        }
+    }
     // 81BF50、7EF070、7EF140、7DA295、7EA431 都经 +2CC 复制粒子。
     // 同一帧各自有独立的实例号和发射标志，保留原 PTL 轴和俯仰。
     let group: Option<(u32, &str, &[&str], [i32; 3], usize)> = match (id, slot) {
@@ -203,6 +222,10 @@ pub(super) fn stationary(pvf: &Archive, id: u16) -> Result<BTreeMap<u16, Arc<Obj
         3000 => &[48029,46003][..],
         50073 => &[30401][..],
         50096 => &[340][..],
+        904 => &[30555][..],
+        60021 => &[44001][..],
+        60023 => &[30563][..],
+        60024 => &[30567][..],
         _ => &[],
     } {
         result.insert(index, ObjectDefinition::load(pvf, index.into())?.into());
@@ -360,9 +383,18 @@ impl Monster {
         party: &mut PartyFrame<'_>,
         now: i32,
     ) -> Result<()> {
+        self.publish_followup_range(player, party.summons, party.seat, !party.others.is_empty(), now, false)
+    }
+
+    /// 6C9970 的命中派生紧随 13h，先于原投射物 17h。计时派生保持逐帧发布。
+    pub(super) fn publish_followup_range(
+        &mut self, player: &mut PlayerCharacter, summons: &mut summon::Registry,
+        seat:u8, networked:bool, now:i32, after_contact:bool,
+    )->Result<()> {
         let master = self.identity();
         for i in 0..self.objects.instances.len() {
             let o = &mut self.objects.instances[i];
+            if (o.definition.index==30360)!=after_contact {continue;}
             let Some(parent) = o.peer_id.filter(|id| self.objects.published.contains(id)) else {
                 continue;
             };
@@ -372,7 +404,9 @@ impl Monster {
             let (owner, direction) = followup_source(def.index, o.motion.right, (!self.acknowledged).then_some(master), parent);
             let pos = o.position();
             o.finish_followup()?;
-            self.native_stationary(player, party, now, owner, def, pos, direction, level, false)?;
+            let start=summons.created.len();
+            self.publish_stationary(player,summons,seat,networked,now,owner,def,pos,direction,level,false)?;
+            if after_contact {summons.contact_creations.extend(summons.created.drain(start..));}
         }
         Ok(())
     }
@@ -454,7 +488,7 @@ fn followup_source(
 ) -> ([u16; 2], dnf_protocol::peer::ObjectDirection) {
     match index {
         40002 => (parent, dnf_protocol::peer::ObjectDirection::Neutral),
-        30008 | 30024 | 30078 | 30044 | 30045 => (master.unwrap_or(parent), right.into()),
+        30008 | 30024 | 30078 | 30371 | 30044 | 30045 | 30361 => (master.unwrap_or(parent), right.into()),
         _ => (parent, true.into()),
     }
 }
@@ -484,6 +518,10 @@ impl Monster {
         let [tx, ty, _] = target;
         let dir = if self.right { 1 } else { -1 };
         let n = self.attack_motion.emitted;
+        if (id,slot)==(900,1) && n==0 && frame>=2 {
+            self.hodor_boost(now);
+            self.attack_motion.emitted+=1;
+        }
         // 8398F0 和 839A10。冰针按目标当前位置铺开，第二组同帧四个预警。
         match (id, slot) {
             (_, 1) if native_rtti::keraha(id) && n < 4 && frame == 3 + n * 2 => {

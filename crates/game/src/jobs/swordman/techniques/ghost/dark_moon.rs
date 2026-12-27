@@ -28,6 +28,7 @@ impl Moon {
         let [duration, bonus, penalty] = self.values;
         let amount = if ally { bonus } else { -penalty };
         let effect = AreaChange {
+            reduction: None,
             target,
             skill: SKILL,
             kind: 6,

@@ -17,6 +17,8 @@ use serde_json::{Value, json};
 use std::{collections::BTreeMap, fs, path::PathBuf};
 
 pub(crate) use crate::actor_view::ActorView as TestAppearance;
+#[cfg(test)]
+mod gunner;
 impl TestAppearance {
     /// 创建、重置、双方受击全部复用相同的主体与装备碰撞安装过程。
     fn load(
@@ -91,14 +93,14 @@ fn noirpera_apc_melee_render()->Result<()> {
                     game.actor.receive_state(&StateRequest {state:CharacterState::for_job(state),
                         arguments,priority:0,sent:false})?;
                 }
-                let mut retained=Canvas::new(640,480)?;
+                let mut retained=Canvas::mobile()?;
                 let mut drawn=false;
                 for now in (1..801).step_by(16) {
                     game.actor.update(now,&Default::default(),None)?;game.actor.apply_local_notifications()?;
                     let mut scene=game.scene(&mut assets,&mut font)?;
                     drawn|=scene.document.controls.iter().any(|c|c.name.starts_with("actor-afterimage-"));
                     retained.begin_frame();scene.render_frame(&mut assets,&mut font,&mut retained)?;retained.finish_frame();
-                    let mut full=Canvas::new(640,480)?;scene.render(&mut assets,&mut font,&mut full)?;
+                    let mut full=Canvas::mobile()?;scene.render(&mut assets,&mut font,&mut full)?;
                     assert!(full.pixels==retained.pixels,"job {job} quality {quality} {direction:?} at {now}");
                 }
                 assert!(drawn,"residual frames never reached renderer");
@@ -132,7 +134,7 @@ fn noirpera_apc_headshot_render()->Result<()> {
         hit.target.runtime.hp.value=100000;
         game.actor.update(0,&Default::default(),None)?;
         game.actor.receive_state(&StateRequest{state:CharacterState::for_job(dnf_game::jobs::gunner::GunnerState::NormalAttackSkill),arguments:vec![1,5],priority:0,sent:false})?;
-        let mut retained=Canvas::new(640,480)?;
+        let mut retained=Canvas::mobile()?;
         let mut drawn=false;let mut ended=false;
         for now in (1..801).step_by(16) {
             game.actor.update(now,&Default::default(),None)?;game.actor.apply_local_notifications()?;
@@ -152,7 +154,7 @@ fn noirpera_apc_headshot_render()->Result<()> {
                 assert!(!target_layers.is_empty());assert!(down<target_layers[0]);assert!(up>*target_layers.last().unwrap());drawn=true;
             }else if drawn {ended=true;}
             retained.begin_frame();scene.render_frame(&mut assets,&mut font,&mut retained)?;retained.finish_frame();
-            let mut full=Canvas::new(640,480)?;scene.render(&mut assets,&mut font,&mut full)?;
+            let mut full=Canvas::mobile()?;scene.render(&mut assets,&mut font,&mut full)?;
             assert!(full.pixels==retained.pixels,"HeadShot job{job} right{right} t{now}");
             if drawn && !ended && now%64==1 {
                 let path=root.join(format!("artifacts/noirpera/headshot-{job}-{right}-{now}.png"));
@@ -176,6 +178,13 @@ impl ActionTest {
             "appearance-resources.json",
             "job-resources.json",
             "initial-skill-resources.json",
+            "gunner-skill-resources.json",
+            "fighter-skill-resources.json",
+            "nen-skill-resources.json",
+            "striker-skill-resources.json",
+            "brawler-skill-resources.json",
+            "grappler-resources.json",
+            "grappler-storm-resources.json",
             "throw-resources.json",
             "common-skill-resources.json",
             "town-resources.json",
@@ -184,6 +193,13 @@ impl ActionTest {
             "character-action-resources.json",
         ] {
             assets.mount(manifest)?;
+        }
+        if matches!(job, 2 | 5) {
+            // 火焰、手雷、机器人共用正式房间已挂载的动作和怪物资源，不在职业包重复收录。
+            for manifest in ["dungeon-monster-actions-resources.json","dungeon-monster-objects-resources.json",
+                "dungeon-monsters-resources.json","dungeon-death-actions-resources.json","equipment-effect-resources.json"] {
+                assets.mount(manifest)?;
+            }
         }
         if job==0 {
             assets.mount_swordman()?;
@@ -349,7 +365,7 @@ impl ActionTest {
         result
     }
     /// 地图排序复用正式绘制器，两个角色与地图物件分别按地面纵坐标插入。
-    fn scene(&mut self, assets: &mut Assets, font: &mut Font) -> Result<Scene> {
+    fn map_scene(&mut self, assets: &mut Assets) -> Result<Scene> {
         let position = self.actor.runtime.position();
         self.world
             .follow([position[0].max(0) as u16, position[1].max(0) as u16]);
@@ -388,6 +404,12 @@ impl ActionTest {
         }
         scene.advance(self.actor.runtime.resources.now_ms as u64);
         self.world.update_object_alpha(&mut scene, assets)?;
+        Ok(scene)
+    }
+    /// 角色、场地与独立物件绘制完成后，再叠加状态栏和操作控件。
+    fn scene(&mut self, assets: &mut Assets, font: &mut Font) -> Result<Scene> {
+        let position = self.actor.runtime.position();
+        let mut scene = self.map_scene(assets)?;
         if let Some(hit) = &mut self.hit {
             hit.status_hud
                 .draw(&mut scene, assets, &self.world, &self.actor.runtime, std::iter::empty())?;
@@ -581,7 +603,13 @@ pub fn run_cli(args: &[String]) -> Result<()> {
         at += 1;
     }
     let mut assets = Assets::open(&root)?;
+    if hit_test {
+        // 本地打击回放不接收 CHANNELINFO，按 Citris 启动器的年龄验证普通频道的状态绘制。
+        use dnf_game::age_type::AgeType;
+        assets.age_type = AgeType::from_user_age(AgeType::CITRIS_USER_AGE);
+    }
     let mut font = Font::new(assets.font()?)?;
+    let mut canvas = Canvas::desktop()?;
     let mut flow = ActionTest::load(&mut assets, job)?;
     anyhow::ensure!(
         hit_test || target_job.is_none(),
@@ -593,7 +621,6 @@ pub fn run_cli(args: &[String]) -> Result<()> {
         flow.enable_hit_target(&mut assets, 0, deterministic, target_job.unwrap_or(job))?;
     }
     let mut scene = flow.scene(&mut assets, &mut font)?;
-    let mut canvas = Canvas::new(640, 480)?;
     let mut checkpoints = BTreeMap::new();
     if let Some(path) = events {
         let commands: Vec<Value> = serde_json::from_slice(&fs::read(path)?)?;
@@ -725,6 +752,10 @@ mod visibility;
 #[path = "action_effects_test.rs"]
 mod action_effects_test;
 
+#[cfg(test)]
+#[path = "invincible_benchmark.rs"]
+mod invincible_benchmark;
+
 /// 用实际 X 输入、当前攻击框和目标回调分别检查挥剑声与命中声的首个非静音采样。
 #[test]
 fn light_sword_audio() -> Result<()> {
@@ -789,7 +820,7 @@ fn swordman_render() -> Result<()> {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
     let mut assets = Assets::open(&root)?;
     let mut font = Font::new(assets.font()?)?;
-    let mut canvas = Canvas::new(640, 480)?;
+    let mut canvas = Canvas::mobile()?;
     let mut game = ActionTest::load(&mut assets, 0)?;
     let mut c = game.appearance.character.clone();
     c.level = 60;
@@ -851,7 +882,7 @@ fn swordman_render() -> Result<()> {
                             let field = game.actor.objects.instances.iter().find(|o|
                                 o.definition.index == 20051 && !o.dead).unwrap();
                             let attached = &field.attached[0];
-                            let mut circle = Canvas::new(640, 480)?;
+                            let mut circle = Canvas::mobile()?;
                             for (path, clock) in [
                                 (field.animation_path(), field.animation.as_ref().unwrap()),
                                 (attached.path.as_str(), &attached.clock),
@@ -863,7 +894,7 @@ fn swordman_render() -> Result<()> {
                                 assert_eq!(f.flip, 3);
                                 let (image, index) = f.image.unwrap();
                                 circle.sprite_anchored(
-                                    &assets.sprite(&image, index)?, [320, 240], f.position,
+                                    &assets.sprite(&image, index)?, [circle.width as i32 / 2, 240], f.position,
                                     crate::canvas::SpriteStyle {
                                         scale: f.scale, rgba: f.rgba, flip: f.flip, effect: f.effect,
                                         ..Default::default()
@@ -871,7 +902,7 @@ fn swordman_render() -> Result<()> {
                                 );
                             }
                             assert!(circle.pixels.iter().any(|&pixel| pixel != 0));
-                            for row in circle.pixels.chunks_exact(640) {
+                            for row in circle.pixels.chunks_exact(circle.width) {
                                 assert!(row.iter().eq(row.iter().rev()));
                             }
                             assert!(circle.pixels.iter().eq(circle.pixels.iter().rev()));
@@ -932,7 +963,7 @@ fn berserker_render_actions() -> Result<()> {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
     let mut assets = Assets::open(&root)?;
     let mut font = Font::new(assets.font()?)?;
-    let mut canvas = Canvas::new(640, 480)?;
+    let mut canvas = Canvas::mobile()?;
     for facing in [MovementDirection::Right, MovementDirection::Left] {
         let mut game = ActionTest::load(&mut assets, 0)?;
         let mut c = game.appearance.character.clone();

@@ -27,7 +27,7 @@ fn antberr_gent_outer_pixels() -> Result<()> {
                 o.object_layers()[0].clock.clip.duration_ms()
             };
             let mut visible = vec![false; layer_count];
-            let mut cached = Canvas::new(640, 480)?;
+            let mut cached = Canvas::mobile()?;
             let mut times = [0, 40, 80, end / 2, end - 1, end + 1];
             times.sort();
             let mut earlier = 0;
@@ -51,12 +51,14 @@ fn antberr_gent_outer_pixels() -> Result<()> {
                     let node = scene.find(&key)?;
                     scene.states[node.index()].visible = true;
                     if now == 80 {
-                        scene.set_position(node, [if right { 628 } else { 12 }, 240])?;
+                        let view = scene.screen_view();
+                        let edge = if right { view.left + view.width - 12 } else { view.left + 12 };
+                        scene.set_position(node, [edge, 240])?;
                         scene.sync_game_animation(node, clock, !right, 1.25)?;
                     }
                     nodes.push((node, path));
                 }
-                let mut full = Canvas::new(640, 480)?;
+                let mut full = Canvas::mobile()?;
                 scene.render_frame(&mut assets, &mut font, &mut full)?;
                 cached.begin_frame();
                 scene.render_frame(&mut assets, &mut font, &mut cached)?;
@@ -68,7 +70,7 @@ fn antberr_gent_outer_pixels() -> Result<()> {
                 earlier = now;
                 if now == 0 || now == 40 {
                     for (i, (node, path)) in nodes.into_iter().enumerate() {
-                        let mut without = Canvas::new(640, 480)?;
+                        let mut without = Canvas::mobile()?;
                         scene.states[node.index()].visible = false;
                         scene.render_frame(&mut assets, &mut font, &mut without)?;
                         scene.states[node.index()].visible = true;

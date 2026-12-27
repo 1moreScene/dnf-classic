@@ -21,6 +21,33 @@ pub(super) struct Link {
 }
 
 impl Summon {
+    /// 4FAD0B 在原技能没有召唤攻击参数时也取角色两项主属性的较大值。
+    pub(crate) fn refresh_inherited(&mut self,stats:[i32;4]){
+        if let Some(l)=&mut self.link{l.stat=stats[0].max(stats[1]) as i16;}
+    }
+    /// 6BE24C 在阵真正交付时才由当前角色读取属性。保留阵内的原技能等级及持续时间。
+    pub(crate) fn refresh_skill_delivery(&mut self, stats: [i32;4], parameters: [i32;17]) {
+        self.refresh_inherited(stats);
+        if self.link.is_some() {
+            self.skill_parameters = Some(parameters);
+        }
+    }
+
+    /// 550C45 移交的是已入战的主体。旧阵、等待指令和原房目标在原世界注销。
+    pub(crate) fn enter_room(&mut self, id: Identity, position: [i32; 3]) {
+        self.network = Some(id);
+        self.position = position;
+        self.circle.clear();
+        self.door = Default::default();
+        self.circle_effect = 0;
+        self.pending_commands.clear();
+        self.ai_target = None;
+        if let Some(l) = &mut self.link {
+            l.circle = None;
+            l.has_circle = false;
+        }
+    }
+
     /// 46DF55 的来源是角色本体。单人也保留属性、阵和实际编号，只有组队时才转发。
     pub fn bind_equipment(
         &mut self, net: u16, remote: bool, options: SummonOptions, stats: [i32; 2],
@@ -91,6 +118,10 @@ impl Summon {
     pub fn visible_circle(&self) -> bool {
         self.link.is_none_or(|l| !l.remote || l.circle.is_some())
     }
+    /// 15h 独立于怪物的网络编号，同一扇门的声音按此身份分组。
+    pub fn circle_identity(&self) -> Option<Identity> {
+        self.link.and_then(|l| l.circle)
+    }
     /// 43ED20 的直接创建者与控制角色可以属于不同的对象种类。
     pub fn summoner(&self) -> Identity {
         self.link.map_or(self.owner, |l| l.source)
@@ -104,7 +135,7 @@ impl Summon {
             team: self.team as u16,
             level: self.level as u8,
             right: l.right,
-            position: l.start,
+            position: self.delivery_position(l.start),
             stat: l.stat,
             options: l.options,
             actor: match self.kind {
@@ -215,7 +246,7 @@ impl Summons {
                 continue;
             }
             if l.has_circle && l.circle.is_none() && s.network.is_none() {
-                let data = s.circle_data(l)?.encode();
+                let data = s.circle_data(l)?.encode_with_effect(s.circle_effect);
                 let identity = world.allocate_summon(l.net, now)?;
                 out.push(
                     StationaryObjectPacket {
@@ -244,10 +275,12 @@ impl Summons {
             }
             if let Some(id) = l.circle
                 && s.network.is_some()
-                && s.circle.get(1).is_some_and(|(_, clock)| clock.finished)
+                && s.circle_finished()
             {
                 out.push(DestroyObjectPacket(id).message());
                 l.circle = None;
+                // 6BE4D3 阵的三个实例一起注销，不能跟随已入战的召唤物持续到寿命结束。
+                s.circle.clear();
                 s.link = Some(l);
             }
         }
@@ -269,6 +302,7 @@ impl Summons {
         if !pending.create_at(pvf, req, now, team.into(), true)? {
             return Ok(false);
         }
+        pending.0[0].set_circle_effect(pvf, p.data[0], now)?;
         pending.0[0].bind_equipment(p.identity[0], true, options, stats)?;
         if !pending.receive_circle(owner, p, data)? {
             return Ok(false);
@@ -300,7 +334,7 @@ impl Summons {
                 && p.owner == Some(l.source)
                 && p.index == SUMMON_CIRCLE
                 && p.parameter == 0
-                && p.data == data.encode()
+                && p.data == data.encode_with_effect(s.circle_effect)
                 && (l.item_levels.is_some() || p.direction == l.right.into())
                 && p.identity != l.source
             {
@@ -358,8 +392,10 @@ impl Summons {
                 continue;
             }
             // 战斗安装会从 Link 重建通知，须保留控制端送来的原始生成点。
-            s.link = Some(Link { start: p.position, ..l });
-            s.position = p.position.map(i32::from);
+            if !l.has_circle {
+                s.link = Some(Link { start: p.position, ..l });
+                s.position = p.position.map(i32::from);
+            }
             s.last = now;
             s.stand(now)?;
             if let SummonActor::Monster(Some(bytes)) = p.actor {

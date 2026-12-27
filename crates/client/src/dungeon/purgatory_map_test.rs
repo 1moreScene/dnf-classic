@@ -36,7 +36,7 @@ fn purgatory_rooms() -> Result<()> {
     let mut loaded = BTreeSet::new();
     let mut counts = BTreeMap::new();
     let mut font = Font::new(assets.font()?)?;
-    let mut canvas = Canvas::new(640, 480)?;
+    let mut canvas = Canvas::mobile()?;
     for (boss, index, alternate, other) in
         [([0, 2], 3424, [4, 3], 3422), ([4, 3], 3423, [0, 2], 3416)]
     {

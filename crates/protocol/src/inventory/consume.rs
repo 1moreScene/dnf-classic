@@ -85,7 +85,8 @@ impl Material {
                     && !items.iter().any(|i: &Item| i.slot == row.slot),
                 "material mismatch"
             );
-            items.push(if item.additional == row.amount {
+            // 4118E1 的主空间零号金币槽即便余额归零也必须保留。
+            items.push(if item.additional == row.amount && !(item.slot == 0 && item.id == 0) {
                 Item {
                     slot: row.slot,
                     id: u32::MAX,

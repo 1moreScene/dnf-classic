@@ -30,28 +30,22 @@ fn compare(
     visible: bool,
     x: i32,
 ) -> Result<()> {
-    let mut full = Canvas::new(640, 480)?;
+    let mut full = Canvas::mobile()?;
     view.render(assets, font, &mut full)?;
     canvas.begin_frame();
     view.render_frame(assets, font, canvas)?;
     canvas.finish_frame();
     assert!(canvas.pixels == full.pixels);
-    assert!((1..640).contains(&x));
-    let mut clipped = Canvas::new(640, 480)?;
-    clipped.clip(Some([0, 0, x, 480]));
-    view.render(assets, font, &mut clipped)?;
-    for (a, b) in clipped
-        .pixels
-        .chunks_exact(640)
-        .zip(full.pixels.chunks_exact(640))
-    {
-        assert!(a[..x as usize] == b[..x as usize]);
-    }
+    let column = x + full.ime_origin_x();
+    assert!((1..full.width as i32).contains(&column));
+    wide_effects_test::check_region(
+        view, assets, font, &full, [-full.ime_origin_x(), 0, column, full.height as i32],
+    )?;
     for name in names {
         let i = view.find(name)?.index();
         assert_eq!(view.mirrored_animations.contains(&i), !right);
         view.states[i].visible = false;
-        let mut hidden = Canvas::new(640, 480)?;
+        let mut hidden = Canvas::mobile()?;
         view.render(assets, font, &mut hidden)?;
         view.states[i].visible = true;
         assert_eq!(
@@ -63,7 +57,7 @@ fn compare(
             let player = view.players[i].as_mut().unwrap();
             let scale = player.visual_scale;
             player.visual_scale = scale * 0.75;
-            let mut scaled = Canvas::new(640, 480)?;
+            let mut scaled = Canvas::mobile()?;
             view.render(assets, font, &mut scaled)?;
             assert!(scaled.pixels != full.pixels && scaled.pixels != hidden.pixels);
             view.players[i].as_mut().unwrap().visual_scale = scale;
@@ -88,7 +82,7 @@ fn character_statue_pixels() -> Result<()> {
             }
             room.combat.battle.monsters[0].right = right;
             change(&mut room, 8)?;
-            let mut canvas = Canvas::new(640, 480)?;
+            let mut canvas = Canvas::mobile()?;
             let mut phases = vec![];
             let mut shot = None;
             let mut moved = false;
@@ -203,7 +197,7 @@ fn doll_master_pixels() -> Result<()> {
                     .or_default()
                     .show("测试发言");
             }
-            let mut canvas = Canvas::new(640, 480)?;
+            let mut canvas = Canvas::mobile()?;
             for _ in 0..5 {
                 now += 40;
                 expeller_test::step(&mut room, &mut active, &assets, now)?;
@@ -243,7 +237,7 @@ fn doll_master_pixels() -> Result<()> {
                     }
                 }
                 view.states[i].visible = false;
-                let mut base = Canvas::new(640, 480)?;
+                let mut base = Canvas::mobile()?;
                 view.render(&mut assets, &mut font, &mut base)?;
                 assert!(base.pixels != canvas.pixels);
                 use dnf_game::character::active_status::ActiveStatus;
@@ -349,7 +343,7 @@ fn bloodhell_pixels() -> Result<()> {
             network_id, object_id, state: 8, arguments: vec![5],
         }), room.world.collision_map())?);
         room.combat.battle.install_control(active.actor_id, None, 5000);
-        let mut canvas = Canvas::new(640,480)?;
+        let mut canvas = Canvas::mobile()?;
         let mut born = None;
         let mut phases = Vec::new();
         for now in (5000..=12000).step_by(20) {
@@ -425,7 +419,7 @@ fn palace_pixels() -> Result<()> {
             room.combat
                 .battle
                 .install_control(active.actor_id, None, 500);
-            let mut canvas = Canvas::new(640, 480)?;
+            let mut canvas = Canvas::mobile()?;
             let mut phases = std::collections::BTreeSet::new();
             for now in (500..=3000).step_by(20) {
                 expeller_test::step(&mut room, &mut active, &assets, now)?;
@@ -464,7 +458,7 @@ fn palace_pixels() -> Result<()> {
                         .position(|o| o.definition.index == 46003)
                         .unwrap();
                     let laser = objects.remove(i);
-                    let mut hidden = Canvas::new(640, 480)?;
+                    let mut hidden = Canvas::mobile()?;
                     room.scene(&mut assets, &mut font, &active)?.render(
                         &mut assets,
                         &mut font,
@@ -577,7 +571,7 @@ fn palace_jol_pixels() -> Result<()> {
         room.combat
             .battle
             .install_control(active.actor_id, None, 5000);
-        let mut canvas = Canvas::new(640, 480)?;
+        let mut canvas = Canvas::mobile()?;
         let mut phases = std::collections::BTreeSet::new();
         for now in (5000..=8500).step_by(20) {
             expeller_test::step(&mut room, &mut active, &assets, now)?;

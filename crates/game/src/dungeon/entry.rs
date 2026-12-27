@@ -86,6 +86,7 @@ impl crate::jobs::player::PlayerCharacter {
     pub fn place_in_scene(&mut self, seed: u32, now: i32, point: [i32; 2]) -> Result<()> {
         self.runtime.resources.statuses.room_seed = seed;
         self.objects.reset_for_room();
+        self.particles.reset_for_room();
         self.refresh_object_source()?;
         self.objects.install_scene(
             self

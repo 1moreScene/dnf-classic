@@ -65,11 +65,11 @@ fn temple_spirit_outline_pixels() -> Result<()> {
             assert_eq!(m.hit_outline(), Some([12, 104, 255, 255]));
             assert!(m.armor.is_none());
             let mut frame = scene.scene(&mut assets, &mut font, &mut active)?;
-            let mut with = Canvas::new(640, 480)?;
+            let mut with = Canvas::mobile()?;
             frame.render(&mut assets, &mut font, &mut with)?;
             assert_eq!(frame.actor_effects.len(), 1);
             frame.actor_effects.clear();
-            let mut without = Canvas::new(640, 480)?;
+            let mut without = Canvas::mobile()?;
             frame.render(&mut assets, &mut font, &mut without)?;
             assert!(with.pixels != without.pixels, "{index} {d}");
             assert!(scene.combat.battle.receive_object(

@@ -72,6 +72,10 @@ impl Parameters {
 }
 
 impl PassiveObject {
+    /// 5D97B0 排除 CNTemporaryHit 及其派生，防止追加伤害再次触发印记。
+    pub(crate) fn temporary_hit(&self) -> bool {
+        matches!(self.definition.class, factory::Class::TemporaryHit)
+    }
     /// 6BE8C0 把创建参数写固定伤害；空图对象仍持有普通攻击资料，不制造可见动画。
     pub(super) fn start_temporary(&mut self) {
         if matches!(self.definition.class,factory::Class::TemporaryHit) {
@@ -85,6 +89,19 @@ impl PassiveObject {
         self.temporary=Some(Instance {data:p.data,tail:Some(p.tail),issued:false});
         if self.remote && self.peer_id.is_some() {self.apply_temporary_tail();}
         else {self.advance_temporary()?;}
+        Ok(())
+    }
+
+    /// 角色物件表在 13 回放时才消费直接接触，6BE9D0 的尾部已随 15 安装。
+    pub(crate) fn bind_temporary_contact(&mut self,bytes:&[u8])->Result<()> {
+        ensure!(matches!(self.definition.class,factory::Class::TemporaryHit),"expected CNTemporaryHit");
+        let mut reader=dnf_protocol::Reader::new(bytes);
+        let p=Parameters::read(&mut reader)?;
+        reader.finish()?;
+        if !p.data.reaction {self.attack.get_or_insert_with(AttackInfo::default).damage_reaction=0;}
+        self.bind_single_contact(p.data.target,p.data.contact,[1,1]);
+        self.temporary=Some(Instance {data:p.data,tail:Some(p.tail),issued:true});
+        self.apply_temporary_tail();
         Ok(())
     }
 
@@ -111,7 +128,13 @@ impl PassiveObject {
     }
 
     /// 整条 4FAF50 返回之后才能改可选尾部，不能在攻击者 +268 回调时更改这次伤害资料。
-    pub(crate) fn finish_temporary_contact(&mut self) { self.apply_temporary_tail(); }
+    pub(crate) fn finish_temporary_contact(&mut self) {
+        self.apply_temporary_tail();
+        // 6BE880 的接触只执行一次。远端保留物件身份等待 17，但 13 已消费原生定点数据，STUCK 也相同。
+        if self.remote && self.peer_id.is_some() && self.single_contact.is_none() {
+            self.temporary = None;
+        }
+    }
 
     /// 指定目标的 13 只能重放原十八字节里保存的身份和接触点。
     pub(crate) fn accepts_temporary_hit(&self,p:&dnf_protocol::peer::HitPacket)->bool {
@@ -119,6 +142,18 @@ impl PassiveObject {
         let Some(s)=&self.temporary else {return false};
         let (x,rest)=crate::combat::hit_dispatch::quantize_hit_contact(s.data.contact);
         p.target==s.data.target && p.contact_x_bits==x && p.contact_remaining==rest
+    }
+
+    /// 在决定由角色还是护罩接收前核对定点 15，查询本身不消耗 13。
+    pub fn matches_temporary_contact(&self,p:&dnf_protocol::peer::HitPacket)->bool {
+        self.remote && !self.dead && self.peer_id==Some(p.attacker) && self.single_contact.is_some()
+            && self.temporary.as_ref().is_some_and(|s|s.issued) && self.accepts_temporary_hit(p)
+    }
+
+    /// 角色表中的远端定点物件只能回放一次已绑定的直接接触，不允许其进入普通攻击框扫描。
+    pub fn accept_temporary_contact(&mut self,p:&dnf_protocol::peer::HitPacket)->bool {
+        if !self.matches_temporary_contact(p){return false;}
+        std::mem::take(&mut self.temporary.as_mut().unwrap().issued)
     }
 
     /// 未提供某一字段时保留原 ATK；非 stone/burn 的参数向量也保持原表，不擅自清空。

@@ -97,7 +97,7 @@ fn noirpera_resident_hit_feedback_canvas() -> Result<()> {
                     )?;
                     active.player.advance_particles(&assets.pvf)?;
                 }
-                let mut full = Canvas::new(640, 480)?;
+                let mut full = Canvas::mobile()?;
                 room.scene(&mut assets, &mut font, &active)?.render(
                     &mut assets,
                     &mut font,
@@ -105,7 +105,7 @@ fn noirpera_resident_hit_feedback_canvas() -> Result<()> {
                 )?;
                 let light = active.player.effects.body.light.take();
                 let particles = std::mem::take(&mut active.player.particles);
-                let mut base = Canvas::new(640, 480)?;
+                let mut base = Canvas::mobile()?;
                 room.scene(&mut assets, &mut font, &active)?.render(
                     &mut assets,
                     &mut font,
@@ -201,14 +201,14 @@ fn noirpera_captain_summon_canvas() -> Result<()> {
             for (n, (prefix, [x, y, _])) in items.iter().enumerate() {
                 room.world.follow_world([*x, *y]);
                 let mut view = room.scene(&mut assets, &mut font, &active)?;
-                let mut full = Canvas::new(640, 480)?;
+                let mut full = Canvas::mobile()?;
                 view.render(&mut assets, &mut font, &mut full)?;
                 for (i, c) in view.document.controls.iter().enumerate() {
                     if c.name.starts_with(prefix) {
                         view.states[i].visible = false;
                     }
                 }
-                let mut without = Canvas::new(640, 480)?;
+                let mut without = Canvas::mobile()?;
                 view.render(&mut assets, &mut font, &mut without)?;
                 let pixels = full
                     .pixels
@@ -279,7 +279,7 @@ fn noirpera_naias_wave_canvas() -> Result<()> {
             {
                 continue;
             }
-            let mut full = Canvas::new(640, 480)?;
+            let mut full = Canvas::mobile()?;
             room.scene(&mut assets, &mut font, &active)?.render(
                 &mut assets,
                 &mut font,
@@ -287,7 +287,7 @@ fn noirpera_naias_wave_canvas() -> Result<()> {
             )?;
             let wave = room.combat.battle.monsters[0].objects.instances.remove(0);
             assert_eq!(wave.definition.index, 30094);
-            let mut base = Canvas::new(640, 480)?;
+            let mut base = Canvas::mobile()?;
             room.scene(&mut assets, &mut font, &active)?.render(
                 &mut assets,
                 &mut font,
@@ -420,14 +420,14 @@ fn underfoot_young_spider_canvas() -> Result<()> {
                 room.combat.battle.monsters[0].position(),
                 [x, y + 1, z + 20]
             );
-            let mut full = Canvas::new(640, 480)?;
+            let mut full = Canvas::mobile()?;
             room.scene(&mut assets, &mut font, &active)?.render(
                 &mut assets,
                 &mut font,
                 &mut full,
             )?;
             let spider = room.combat.battle.monsters.remove(0);
-            let mut base = Canvas::new(640, 480)?;
+            let mut base = Canvas::mobile()?;
             room.scene(&mut assets, &mut font, &active)?.render(
                 &mut assets,
                 &mut font,

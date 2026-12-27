@@ -1,7 +1,7 @@
 //! CNGunner 的滑铲先保留跑步帧，再按起招时的物理速度进入减速阶段。
 use super::super::{
     basic::{decelerate, directions},
-    player::FollowingEffect,
+    player::{FollowingEffect,PlayerEffects},
 };
 use crate::{
     character::{
@@ -99,7 +99,11 @@ impl Slide {
     }
 
     /// 7178F2..717929。公共入口已安装攻击资料，准备期间主体仍停在原来的跑步帧。
-    pub fn hold(&self, r: &mut CharacterRuntime) -> Result<()> {
+    pub fn hold(&self, r: &mut CharacterRuntime, modifier:&mut crate::skill::SkillModifierChain) -> Result<()> {
+        // 7178A0..7178F2 只覆盖本次 DashAttack 的浮空力。
+        if r.common_skills.active(super::ammo::SLIDE) && let Some(s)=r.skills.skills.get(&super::ammo::SLIDE) {
+            r.resources.motions.attack.lift_up=s.level_data(1,s.level,Some(modifier));
+        }
         let res = &mut r.resources;
         let dash = res.body_motion(ActionMotion::Dash, 0);
         res.install_body_motion(dash)?;
@@ -113,7 +117,7 @@ impl Slide {
         resources: &SlideResources,
         r: &mut CharacterRuntime,
         world: &mut ObjectWorld,
-        following: &mut Vec<FollowingEffect>,
+        fx: &mut PlayerEffects,
         elapsed: i32,
     ) -> Result<()> {
         let now = r.resources.now_ms;
@@ -146,13 +150,14 @@ impl Slide {
                 .effects
                 .push(resources.start.place(now, r.position(), right)?);
             r.resources.play("SLIDING");
+            if r.common_skills.active(super::ammo::SLIDE) { super::ammo::attach(r,fx,true)?; }
         }
         // 71C8F6 的初值为 -400，第一次切换主体的同一帧就有跟随尘土。
         if self
             .last_dust
             .is_none_or(|last| elapsed.wrapping_sub(last) >= 400)
         {
-            following.push(FollowingEffect {
+            fx.following.push(FollowingEffect {
                 variation: [0, 0],
                 path: resources.trail.path.into(),
                 animation: resources.trail.start(now)?,

@@ -3,6 +3,27 @@ use crate::attack::AttackInfo;
 use dnf_pvf::equipment::Ability;
 use serde::{Deserialize, Serialize};
 
+/// 4C5BD0 逐个调有效附加的 +8。异常附加和元素附魔的武器条件、槽位规则不同。
+pub(crate) struct StatusEnchantment {
+    pub order: u64,
+    pub skill: i32,
+    pub start: i32,
+    pub duration: i32,
+    pub status: crate::attack::AttackActiveStatus,
+}
+
+impl StatusEnchantment {
+    /// 5B7510 找到第一个空槽，否则覆盖最后一槽。直接复制参数向量，不累加同名异常。
+    pub(super) fn install(&self, attack: &mut AttackInfo, now: i32) {
+        if !(0..self.duration).contains(&now.wrapping_sub(self.start)) {
+            return;
+        }
+        let slots = &mut attack.active_status;
+        let i = slots.iter().position(|s| s.status == 18).unwrap_or(slots.len() - 1);
+        slots[i].clone_from(&self.status);
+    }
+}
+
 /// 原 D201EC 的 CNEnchantWeapon。装备分支使用模式 2，寿命和延迟都从挂接时起算。
 #[derive(Debug, Clone, Copy)]
 pub struct CNEnchantWeapon {
@@ -14,6 +35,7 @@ pub struct CNEnchantWeapon {
     delay: i32,
     category: i32,
     damage_bonus: i32,
+    light_visual: bool,
 }
 
 impl CNEnchantWeapon {
@@ -22,6 +44,7 @@ impl CNEnchantWeapon {
         Self {
             element,
             dispel_order: Some(crate::character::appendage_order()),
+            light_visual: false,
             category: 0,
             start: now,
             duration: 10_000,
@@ -30,6 +53,18 @@ impl CNEnchantWeapon {
                 2., 200., level - 1, max_level - 1,
             )),
         }
+    }
+
+    /// 5B7C64 的模式一由技能附加持有，与装备和怪物附魔分别回收。
+    pub(crate) fn skill_order(&self)->Option<u64> {
+        self.dispel_order.filter(|_|self.category==1)
+    }
+
+    /// 5B8574 光效只在 +98 从零变为一的这一帧创建。
+    pub(crate) fn begin_light_visual(&mut self,now:i32)->bool {
+        if !self.light_visual || !self.active(now) {return false;}
+        self.light_visual=false;
+        true
     }
 
     /// 578EA0 的到期检查也用于仍处在启动延迟中的对象。
@@ -74,6 +109,15 @@ impl CNEnchantWeapon {
 }
 
 impl super::runtime::CharacterRuntime {
+    /// 6F7628 → 4773C0(等级,光,1)。+7C 的物攻倍率由同序号的能力附加提供。
+    pub(crate) fn enchant_light(&mut self,duration:i32,now:i32,order:u64) {
+        self.resources.enchantments.retain(|e|e.skill_order().is_none());
+        self.resources.enchantments.push(CNEnchantWeapon{
+            element:3,category:1,dispel_order:Some(order),start:now,duration,
+            delay:(self.damage.random_value()%100) as i32,damage_bonus:0,light_visual:true,
+        });
+    }
+
     /// 46E979 → 4773C0 → 5B7BC0。每个有效效果独立调用 92B830(0)，不消耗房间概率序号。
     pub fn enchant_weapon(&mut self, element: i32, duration: i32, now: i32) {
         self.enchant_weapon_category(element, duration, now, 0);
@@ -89,6 +133,7 @@ impl super::runtime::CharacterRuntime {
         }
         self.resources.enchantments.push(CNEnchantWeapon {
             dispel_order: None,
+            light_visual: false,
             category,
             damage_bonus: 0,
             element,

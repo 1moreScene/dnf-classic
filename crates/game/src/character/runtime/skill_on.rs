@@ -28,6 +28,10 @@ impl PartyBuffs {
 pub struct SkillEffects {
     /// 77EA20 被技能保护时不能再成为抓取目标。
     pub(crate) ungrabbable: bool,
+    /// 5CBBD0 写入 +150 的抓取阶段增量，离开试探后不再参与回避。
+    pub(crate) grab_evasion: i32,
+    /// 5CDB62 → +52C(0) 由拘束的生命周期管理。施放者离场时，受体不持有对方的强引用。
+    pub(crate) grab_guard: Weak<()>,
     active: Vec<(i32, i32, Weak<()>)>,
     party: Vec<(u8, Weak<()>)>,
     /// 703D3A 读取 +3414，拔枪和发射阶段共用同一个技能号。
@@ -95,19 +99,10 @@ impl SkillEffects {
 impl crate::jobs::player::PlayerCharacter {
     /// 6DB380、703C60 和 75BCF0 的对象检查都要求 +198 指向自身。场景中已销毁的实例不参与查询。
     fn owned_skill_objects(&self, index: u32) -> impl Iterator<Item = [i32; 3]> + '_ {
-        let owner = self
-            .runtime
-            .network_identity
-            .map(crate::action::Key::Character);
+        let owner = self.runtime.network_identity;
         self.objects
-            .instances
-            .iter()
-            .filter(move |o| {
-                !o.dead
-                    && o.definition.index == index
-                    && owner.is_some()
-                    && o.candidate().master == owner
-            })
+            .owned_skill_objects(index, owner)
+            .filter(move |_| owner.is_some())
             .map(|o| o.position())
     }
 
@@ -116,6 +111,11 @@ impl crate::jobs::player::PlayerCharacter {
         let job = self.skill_environment.job;
         if matches!((job, id), (2 | 5, 70)) {
             return self.owned_skill_objects(22229).next().is_some();
+        }
+        // 7358E0 → 734220 只计指定属性且在状态二的本人物件，发射或收拢即不可用。
+        if job==3 && (5..=9).contains(&id) {
+            return self.objects.instances.iter().any(|o|!o.dead && o.mage_chaser.as_ref().is_some_and(|c|
+                c.phase==2 && crate::passive_object::CNChaser::SKILLS[c.group]==id));
         }
         if job == 0 && matches!(id, 47 | 52) && self.runtime.common_skills.active(id) {
             return true;

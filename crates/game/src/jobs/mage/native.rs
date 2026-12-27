@@ -14,12 +14,38 @@ use std::{collections::BTreeSet,ops::Range,sync::Arc};
 
 /// 72CFC0 的站立、奔跑与跳跃入口；取消及逐帧窗口由其所属动作另外登记。
 pub(super) fn availability(s:&SkillAvailabilityState,access:&mut impl SkillAvailabilityAccess)->Result<()> {
+    // 72D025 移动施法保留地面方向和冲刺，禁用其它技能及攻击动作。
+    if matches!(s.state,CharacterState::Standing|CharacterState::Running) && s.casting_skill>0 {
+        access.disable_collection()?;
+        for command in [BasicCommand::Attack,BasicCommand::Jump,BasicCommand::Buff,BasicCommand::Skill] {
+            access.set_basic_enabled(command,false)?;
+        }
+        return Ok(());
+    }
+    if s.state==CharacterState::Casting && matches!(s.casting_skill,55|59) {
+        access.set_basic_enabled(BasicCommand::Jump,true)?;
+        access.set_basic_enabled(BasicCommand::Attack,true)?;
+        access.set_optional_skill_enabled(s.casting_skill,true)?;
+    }
     // 72D4CB → 72D744：状态 27 开放跳跃、攻击和技能 66，实际消费时机由连刺阶段决定。
     if s.state.job::<MageState>() == Some(MageState::RandomPierceStrike) {
         access.set_basic_enabled(BasicCommand::Jump, true)?;
         access.set_basic_enabled(BasicCommand::Attack, true)?;
         access.set_optional_skill_enabled(66, true)?;
     }
+    // 72D699…72D744 操纵中的连续攻击仅开放当前技能。
+    if let Some(state)=s.state.job::<MageState>() {
+        let id=match state {
+            MageState::MegaDrill=>104,MageState::FluoreCollider=>105,
+            MageState::HeatingFurnace=>106,MageState::FusionCraft=>109,_=>0
+        };
+        if id!=0 {
+            access.set_basic_enabled(BasicCommand::Attack,true)?;
+            if id==106 {access.set_basic_enabled(BasicCommand::Jump,true)?;access.set_basic_enabled(BasicCommand::Skill,true)?;}
+            access.set_optional_skill_enabled(id,true)?;
+        }
+    }
+    super::witch::broom::availability(s,access)?;
     if matches!(s.state,CharacterState::Damage|CharacterState::Knockback) {access.set_optional_skill_enabled(3,true)?;}
     // 72CFC0 状态 6：普通法师学会 42 后开放 15，空中准备时间和蓄力分支仍由 Caster 读取。
     if s.state == CharacterState::Jump
@@ -28,7 +54,13 @@ pub(super) fn availability(s:&SkillAvailabilityState,access:&mut impl SkillAvail
         access.set_optional_skill_enabled(15, true)?;
     }
     if matches!(s.state,CharacterState::Standing|CharacterState::Running) {
-        for skill in [4,15,17,27,43,57,66,89,90,100] {access.set_optional_skill_enabled(skill,true)?;}
+        for skill in super::summoner::SKILLS {access.set_optional_skill_enabled(skill,true)?;}
+        access.set_optional_skill_enabled(97,true)?;
+        for skill in [103,104,105,106,109] {access.set_optional_skill_enabled(skill,true)?;}
+        access.set_optional_skill_enabled(99,true)?;
+        access.set_optional_skill_enabled(101,true)?;
+        for skill in [10,40,65,68,69,83] {access.set_optional_skill_enabled(skill,true)?;}
+        for skill in [2,4,14,15,16,17,18,20,26,27,28,29,30,31,37,41,43,49,50,55,56,57,58,59,66,74,81,89,90,100] {access.set_optional_skill_enabled(skill,true)?;}
     }
     Ok(())
 }
@@ -44,10 +76,22 @@ pub(super) fn thrust_parameters(info:&mut crate::attack::AttackInfo,skill:&crate
 
 #[derive(Default)]
 pub(in crate::jobs) struct Mage {
+    pub battle:super::battle_mage::BattleMage,
+    pub teana:super::battle_mage::teana::Teana,
+    pub chaser:super::battle_mage::chaser::Chasers,
     pub caster:Caster,
+    pub support:super::summoner_support::Support,
+    pub summoning:super::summoner::Summoning,
+    pub devices:super::witch::devices::Devices,
+    pub dark:super::dark::Dark,
+    pub storm:super::storm::Storm,
+    pub awakening:super::awakening::Awakening,
+    pub buffs:super::buffs::Buffs,
     pub spells:super::spells::Spells,
     pub pierce:super::pierce::Pierce,
+    pub broom:super::witch::broom::Broom,
     pub warp:super::warp::Warp,
+    pub melee:super::melee::Melee,
     powder:Powder,
     thrust:Option<(u32,Range<usize>)>,
     thrust_sound:bool,
@@ -56,13 +100,27 @@ impl Mage {
     /// 各技能只装入同一法师 CHR 的原槽位；装备层随后由共享 EQU/LAY 装载器补齐。
     pub fn load(&mut self,a:&Archive,r:&mut CharacterRuntime,effects:&mut PlayerEffects)->Result<()> {
         self.caster.load(a,r,effects)?;
+        self.support.load(a,r,effects)?;
+        super::summoner::load(a,r)?;
+        self.summoning.load(a,r,effects)?;
+        self.buffs.load(a,r,effects)?;
         self.powder.load(a,r,effects)?;
         self.spells.load(a,r)?;
+        self.spells.potions.load(a,r,effects)?;
+        self.dark.load(a,r,effects)?;
+        self.storm.load(a,r,effects)?;
+        self.awakening.load(a,r,effects)?;
+        self.devices.load(a,r,effects)?;
         self.pierce.load(a,r,effects)?;
+        self.broom.load(a,r,effects)?;
+        self.battle.load(a,r,effects)?;
+        self.teana.load(a,r,effects)?;
+        self.chaser.load(a,r,effects)?;
         self.warp.load(a,r)?;
+        self.melee.load(a,r,effects,&mut self.caster)?;
         for skill in super::caster::SPELLS {
             if r.skills.skills.get(&skill).is_some_and(|s|s.level>0) {
-                let motion=match skill {15|27|57=>1,17=>2,_=>0};
+                let motion=super::caster::spell_motion(skill)?;
                 crate::character::casting::Casting::load_pair(a,r,motion)?;
             }
         }
@@ -82,22 +140,44 @@ impl Mage {
     /// 73AAE0 原增益表先于独立近战和施法表；所有请求仍经过同一个技能使用和状态队列。
     pub fn process(&mut self,control:&CommonActionControl,input:&mut PlayerSkillControl<'_,PlayerSkillEnvironment>,
         queue:&mut StateRequestQueue,held:&BTreeSet<i32>,res:&crate::character::runtime_resources::CharacterResources,
-        commands:crate::character::actions::CommonCommandMatches,elapsed:i32)->Result<bool> {
+        commands:crate::character::actions::CommonCommandMatches,elapsed:i32,shield:bool,follow:bool)->Result<bool> {
+        if self.caster.charge.is_some() {
+            self.caster.process(control,input,queue,held,res)?;
+            return Ok(true);
+        }
+        if self.awakening.process(control,res,queue,held) {return Ok(true);}
+        if self.devices.process(control,input,queue,commands,res)? {return Ok(true);}
+        if self.storm.process(control,input,queue,commands,res)? {return Ok(true);}
         if self.warp.process(control,input,queue)? {return Ok(true);}
+        if self.teana.process(control,input,queue,commands,res,&self.chaser)? {return Ok(true);}
+        if self.battle.process(control,input,queue,held,res)? {return Ok(true);}
         if self.pierce.process(control,input,queue,commands,elapsed,res)? {return Ok(true);}
+        if self.broom.process(control,input,queue,commands,elapsed)? {return Ok(true);}
         if basic::ground_skill_allowed(control) {
             if matches!(control.state,CharacterState::Standing|CharacterState::Running) {
-                for skill in [89,90] {if basic::request_skill(input,queue,skill,CharacterState::Buff,&[skill])? {return Ok(true);}}
+                if self.chaser.process(input,queue)? {return Ok(true);}
+                if super::buffs::request(input,queue,shield,follow)? {return Ok(true);}
             }
             if basic::request_skill(input,queue,4,CharacterState::for_job(MageState::Thrust),&[4])? {return Ok(true);}
         }
+        if self.melee.process(control,input,queue,held,res)? {return Ok(true);}
         self.caster.process(control,input,queue,held,res)
     }
     /// 743170 状态二十二安装普通/粉末主体，刀光横偏移取每个武器层与主体固定第五帧的真实攻击框。
     pub fn enter(&mut self,r:&mut CharacterRuntime,entry:ActionEntryRequest,weapon:WeaponSubType,
         modifier:&mut SkillModifierChain,effects:&mut PlayerEffects,world:&mut crate::passive_object::ObjectWorld)->Result<bool> {
         if self.warp.enter(r,entry.clone(),modifier,world)? {return Ok(true);}
+        if self.broom.enter(r,entry.clone(),weapon,modifier,effects,world)? {return Ok(true);}
+        if entry.state.job::<MageState>()==Some(MageState::CasillasSword) {
+            super::summoner::enter_command(r,entry,world)?;
+            return Ok(true);
+        }
+        if self.devices.enter(r,entry.clone(),modifier,effects,world)? {return Ok(true);}
         if self.pierce.enter(r,entry.clone(),modifier,effects)? {return Ok(true);}
+        if self.chaser.enter(r,entry.clone(),modifier,effects,world)? {return Ok(true);}
+        if self.teana.enter(r,entry.clone(),modifier,effects,&mut self.chaser)? {return Ok(true);}
+        if self.battle.enter(r,entry.clone(),modifier,effects,world)? {return Ok(true);}
+        if self.melee.enter(r,entry.clone(),modifier,effects,&self.caster)? {return Ok(true);}
         if entry.state.job::<MageState>()!=Some(MageState::Thrust) {return Ok(false);}
         ensure!(entry.arguments==[4],"invalid Thrust arguments");
         let (attack,layers)=self.thrust.as_ref().context("Thrust not loaded")?;
@@ -121,20 +201,39 @@ impl Mage {
     }
     /// 原所有攻击动作都在基础入口结束后调用同一个粉末修改器。
     pub fn after_entry(&mut self,r:&mut CharacterRuntime,weapon:WeaponSubType,modifier:&mut SkillModifierChain,effects:&mut PlayerEffects)->Result<()> {
+        self.mobile_rates(r,modifier)?;
+        self.chaser.after_entry(r,effects);
         self.pierce.clear_if_left(r,effects)?;
+        self.devices.clear_if_left(r,effects)?;
+        self.battle.after_entry(r,effects)?;
+        self.teana.after_entry(r,modifier,effects,&mut self.chaser)?;
+        self.melee.clear_if_left(r,effects,&self.caster)?;
         if r.action.state.job::<MageState>()!=Some(MageState::Thrust) && let Some((_,range))=&self.thrust {
             for effect in &mut effects.animations[range.clone()] {effect.attached=false;}
         }
         if r.action.state==CharacterState::Buff {
             if let Some(skill)=r.common_skills.preparing_skill().filter(|s|matches!(s,89|90)) {self.powder.begin(r,skill);}
         }
+        if super::battle_mage::teana::active(r){return Ok(());}
         self.powder.enter_attack(r,weapon,modifier,effects)
     }
     /// 独立动作的完成、原第四帧声音和充能层全部读取正式主体时钟。
-    pub fn advance(&mut self,r:&mut CharacterRuntime,weapon:WeaponSubType,effects:&mut PlayerEffects,world:&mut crate::passive_object::ObjectWorld)->Result<()> {
+    pub fn advance(&mut self,r:&mut CharacterRuntime,weapon:WeaponSubType,effects:&mut PlayerEffects,world:&mut crate::passive_object::ObjectWorld,modifier:&mut SkillModifierChain)->Result<()> {
+        self.mobile_rates(r,modifier)?;
         self.caster.advance(r,effects)?;
+        self.support.advance(r,effects,world)?;
+        self.summoning.advance(effects,r.resources.now_ms)?;
+        self.dark.advance(r,modifier,effects,world)?;
+        self.storm.advance(r,modifier,effects,world,&self.spells)?;
+        self.awakening.advance(r,modifier,effects,world)?;
+        self.devices.advance(r,modifier,effects,world)?;
+        if !self.battle.exclusive() {self.melee.advance(r,effects,&self.caster)?;}
         self.powder.advance(r,r.common_skills.preparing_skill(),world)?;
+        self.broom.advance(r,weapon,effects,world,modifier)?;
         self.pierce.advance(r,effects,world)?;
+        self.battle.advance(r,modifier,effects,world)?;
+        self.chaser.advance(r,effects,world,modifier)?;
+        self.teana.advance(r,modifier,effects,world,&mut self.chaser)?;
         self.warp.advance(r);
         if r.action.state.job::<MageState>()==Some(MageState::Thrust) {
             if let Some(m)=r.resources.motions.motion_snapshot() {

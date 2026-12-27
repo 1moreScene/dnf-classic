@@ -44,6 +44,12 @@ impl SkillInventory {
         });
     }
 
+    /// 4ED602 和 6E2DF6 均执行 486370。每次只按当前主背包和物品编号选最小槽，忽略起手选择的槽。
+    pub(crate) fn throw_slot(&self, id: u32) -> Option<(dnf_protocol::avatar::Cell, u32)> {
+        self.slots.iter().filter(|s| s.id == id && s.amount > 0)
+            .min_by_key(|s| s.slot).map(|s| (dnf_protocol::avatar::Cell { slot: s.slot, id }, s.amount))
+    }
+
     /// 487D50 在提交前再次校验整批槽位，重号行不能构造频道拒绝的重复槽。
     fn consume(&mut self, stacks: &[(i32, u32)]) -> bool {
         if self.blocked || self.request.is_some() || stacks.is_empty() {
@@ -115,6 +121,7 @@ pub enum PlayerSkillOutput {
     ResourceFailure,
     MpGuide,
     OutOfRange([u16; 2]),
+    SummonNotice(i32),
     Channel(dnf_protocol::skill::UseSkill),
 }
 pub struct PlayerSkillEnvironment {
@@ -135,6 +142,9 @@ pub struct PlayerSkillEnvironment {
     pub skill_mp_multiplier: f32,
     pub cool_time_multiplier: f32,
     pub skill_maximum_levels: std::collections::BTreeMap<i32, i32>,
+    /// 7350B0 按直接来源和模板计数，包含已登记但尚未交付怪物的召唤阵。
+    pub summon_counts: std::collections::BTreeMap<i32, i32>,
+    pub(crate) summoner: crate::jobs::mage::summoner::Conditions,
     pub consumed_mp: i32,
     pub inventory: SkillInventory,
     pub failure_motion: SkillFailureMotion,
@@ -270,7 +280,7 @@ impl SkillUseEnvironment for PlayerSkillEnvironment {
         self.inventory
             .slots
             .iter()
-            .filter(|v| v.id == item as u32)
+            .filter(|v| v.id == item as u32 && (item != 0 || v.slot == 0))
             .min_by_key(|v| v.slot)
             .map(|v| SkillItemStack {
                 slot: v.slot.into(),

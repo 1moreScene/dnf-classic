@@ -76,7 +76,7 @@ impl PassiveObject {
     pub(in crate::passive_object) fn halloween_creation(&self)->Option<source_creation::Creation> {
         let factory::Class::HalloweenBuster(definition)=&self.definition.class else{return None};
         let state=self.mage_halloween.as_ref()?;let [x,y,_]=self.position();
-        Some(source_creation::Creation{definition:definition.child.clone(),level:self.level,position:[x,y,0],right:self.motion.right,
+        Some(source_creation::Creation{definition:definition.child.clone(),level:self.level,position:[x,y,0],direction:self.motion.right.into(),
             owner:self.peer_id,master:Some(self.candidate().key),controller:self.creation_controller.or(self.peer_id),
             data:state.fraction.map(|value| value.to_le_bytes().to_vec()).unwrap_or_default(),
             fixed_axes:[false,false,true],character_parameters:state.fraction.is_some()})

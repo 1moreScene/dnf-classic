@@ -15,7 +15,7 @@ from version_manifest import load_sources
 
 
 def collect_maps(client, root, images, scripts, group='maps', refresh_manifest=False, *, package_name=None,
-                 non_img_references=()):
+                 non_img_references=(), manifest_name=None):
     """按实际引用合并跨来源 IMG，避免将只含通道或单个场景图集的整个原包带入目录。"""
     key = npk.filename_key(ROOT / 'raw-exe/DNF.exe')
     unresolved = set(non_img_references)
@@ -56,7 +56,7 @@ def collect_maps(client, root, images, scripts, group='maps', refresh_manifest=F
     if unresolved:
         report['missing_ani_images'] = sorted(unresolved)
     write_exact(root / target, packed)
-    manifest = root / f'dungeon-{group}-resources.json'
+    manifest = root / (manifest_name or f'dungeon-{group}-resources.json')
     raw = (json.dumps(report, indent=2, sort_keys=True) + '\n').encode()
     if refresh_manifest and manifest.exists() and manifest.read_bytes() != raw:
         # 新包已写入或与现有包逐字节一致，再原子刷新派生清单。

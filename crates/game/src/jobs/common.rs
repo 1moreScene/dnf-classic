@@ -22,7 +22,7 @@ use anyhow::{Context, Result, ensure};
 use dnf_pvf::{Archive, equipment::ChangeStatus};
 use std::collections::BTreeSet;
 mod area;
-pub(crate) use area::{AreaChange, TimedIcon};
+pub(crate) use area::{AreaChange, TimedIcon, reduce_damage};
 
 // FCD974 的实际查询顺序，受身蹲伏由倒地状态另行查询。
 const BUFFS: [i32; 3] = [176, 175, 180];
@@ -31,15 +31,67 @@ const ICON_SPACING: i32 = 30;
 /// 5793D9 在三层开始动画入场之后播放，结束阶段不重播。
 pub(crate) const ICON_SOUND: &str = "BUFF_ICON_SET";
 
+/// 4DB8E0 读取施放端的计时、期限和剩余次数。仅保存本次绘制需要的字段。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CountedGauge {
+    pub slot: i32,
+    pub icon: i32,
+    pub elapsed: i32,
+    pub duration: i32,
+    /// 4DB921 的 −1 省略次数底框及数字，0 与正数照常绘制。
+    pub stock: i32,
+    /// 4DBB86 的负值选择灰色图标和数字，否则表示亮框已过毫秒。
+    pub highlight_ms: i32,
+    /// 4DBC35 为真时亮框只淡出一次，否则按 4A2510 往返闪烁。
+    pub fade: bool,
+    pub red: bool,
+}
+
+impl PlayerCharacter {
+    /// 各职业按 +6AC 的调用顺序提交零至多个槽。角色持有装填和次数，界面只在本帧读取。
+    pub fn counted_gauges(&self) -> impl Iterator<Item = CountedGauge> + '_ {
+        self.muscle_shift_gauge().into_iter().chain(self.candy_gauge())
+    }
+}
+
 pub struct Visual {
+    pub alpha: Option<u8>,
     pub path: &'static str,
     pub animation: CNRDAnimation,
     pub icon: Option<i32>,
     pub offset: [i32; 3],
 }
 
+/// 5B1FC2 持有起始和循环两份独立时钟，恢复结束时一同释放。
+pub(crate) struct RecoveryVisual {
+    pub icon: i32,
+    pub layers: Option<TimedIcon>,
+    pub initial: Visual,
+    pub repeat: Visual,
+    pub end: i32,
+}
+
+impl RecoveryVisual {
+    /// 起始动画完成后的下一帧才推进循环层。
+    fn current(&self) -> &Visual {
+        if self.initial.animation.finished { &self.repeat } else { &self.initial }
+    }
+
+    /// 5B2022..5B2063 剩余不足五百毫秒时只覆盖实例透明度。
+    fn advance(&mut self, now: i32) -> Result<()> {
+        let remaining = self.end.wrapping_sub(now);
+        let layer = if self.initial.animation.finished { &mut self.repeat } else { &mut self.initial };
+        layer.animation.advance(now)?;
+        layer.alpha = (remaining < 500).then(|| (remaining.max(0) * 255 / 500) as u8);
+        Ok(())
+    }
+}
+
 pub(super) struct TimedEffect {
     order: u64,
+    /// 578F40 指定类别和上限的外来附加按类别累计，不能与受益者同号职业技能互斥。
+    category: Option<i32>,
+    particle: Option<Box<(std::sync::Arc<crate::particle_scene::GraphicSource>,Option<crate::particle::Emitter>)>>,
     /// 4CD500 的派生 +40 回调策略；已证空回调的 CNChangeStatus 不因死亡失效。
     pub(super) clear_on_death: bool,
     dispellable: bool,
@@ -48,10 +100,16 @@ pub(super) struct TimedEffect {
     pub(super) duration: i32,
     pub(super) icon: i32,
     slot: Option<i32>,
-    ending: bool,
+    /// 未注册图标或已经进入图标结束阶段时，不再发起结束闪烁。
+    pub(super) ending: bool,
     pub(super) changes: Vec<ChangeStatus>,
     pub(super) weapon_wear_percent: Option<i32>,
     armor_percent: f32,
+    reduction: Option<i32>,
+    /// 5D1540 的零期限只按余量结束，5CC110 的非零期限同时限制余量和时间。
+    pub(super) stock: Option<i32>,
+    /// 施放时由技能列算出的实参，读取消费者不再受换装或重新学技能影响。
+    pub(super) parameters: [i32; 2],
 }
 
 /// 原 5C39D0 以每秒消耗和上次结算时间累计不足一整点的余数。
@@ -93,6 +151,8 @@ pub(crate) struct DamageBarrier {
 /// 78709D、788AB9。多目标的初次判交记录与本体直击分离。键由网络号和对象号组成。
 #[derive(Default)]
 pub(crate) struct DelayedHits {
+    /// 73DD26 以受体 X、Y 和施放者 Z 为基准指定偏移，空值沿用 788B08 的半高中心。
+    pub direct_offset:Option<[i32;2]>,
     pub received:std::collections::BTreeSet<[u16;2]>,
     pub collecting:bool,
     pub started:bool,
@@ -102,6 +162,14 @@ pub(crate) struct DelayedHits {
 
 #[derive(Default)]
 pub struct CommonSkills {
+    /// 4F8E50 的次数同步，正文是本次消耗后的绝对余量。
+    pub(crate) stock_notifications: Vec<dnf_protocol::peer::SkillEffectPacket<1>>,
+    /// 756090 建立独立生命值，755FF0 拦截减少请求，解除时丢弃余量。
+    pub(crate) substitute_hp: Option<i32>,
+    /// 5D7EA0 在受体控制端保留解附时要重新提交的致死请求。
+    pub(crate) deferred_death: Option<crate::character::hp::DeferredDeath>,
+    /// 父附加状态或网络分段变化直接控制的属性，不用虚构持续时间。
+    pub(crate) linked_changes: std::collections::BTreeMap<i32, Vec<ChangeStatus>>,
     pub(crate) super_armor: crate::character::super_armor::SuperArmorAppendages,
     pub(crate) delayed_hits:DelayedHits,
     pub(crate) barrier:Option<DamageBarrier>,
@@ -109,16 +177,32 @@ pub struct CommonSkills {
     /// 578EA0 清除有效位后，附加对象可以在当前动作内通过 +64 恢复有效位，不重置原始起点。
     pub(crate) held_effect:Option<i32>,
     pub(crate) phased:bool,
+    /// 来源物件销毁即卸载的 CNChangeStatus，按来源角色汇总同类物件。
+    pub(crate) object_defense:Option<ChangeStatus>,
+    /// 652347 的帧级保护独立于霸体和受击框定时事件。
+    pub(crate) nen_guard:bool,
+    pub(crate) ice_wall:bool,
     clips: std::sync::Arc<[EffectClip]>,
     pub(crate) area_changes: Vec<AreaChange>,
+    pub(super) awaiting_tiger: bool,
+    pub(super) pending_taunt: Option<super::fighter::brawler::Taunt>,
+    pub(crate) taunt: Option<super::fighter::brawler::Taunt>,
+    pub(crate) dispel: Option<super::mage::buffs::Dispel>,
+    pub(crate) sacrifice: Option<super::mage::summoner_support::Sacrifice>,
+    /// 5DB6D0 受击回调给跟随中的召唤物指定实际攻击者，命中与掉血是两个时点。
+    pub(crate) follow_contact: Option<(i32, crate::action::Key)>,
+    close_follow: bool,
     pub(crate) area_packet: Option<dnf_protocol::peer::SkillTargetPacket>,
     active: Vec<TimedEffect>,
     /// 场景内自动生效的被动能力，刷新时和限时效果分别重建。
     pub(crate) passive: Vec<ChangeStatus>,
+    /// 5CCA90 根据移动起点和当前坐标动态投影，不与重算的固定被动属性互相覆盖。
+    pub(super) movement_bonus: Option<ChangeStatus>,
     pub(crate) status_scan: Option<(i32, usize)>,
     pub(crate) party_targets:Vec<([u16;2],[i32;3])>,
     pub(crate) cast_targets: [Option<[u16;2]>;4],
     pub(crate) party_effect:Option<PartyEffect>,
+    pub(crate) recovery_visual: Option<Box<RecoveryVisual>>,
     sustain: Option<Sustain>,
     maintain: MaintainMp,
     pub(crate) waves: super::swordman::techniques::asura::WaveEffects,
@@ -129,6 +213,12 @@ pub struct CommonSkills {
     pub(crate) gauge_ms: Option<i32>,
     pub(crate) cancel_requested: bool,
     pub(crate) preparing_item: Option<dnf_protocol::avatar::Cell>,
+    /// 首次投掷出手后才能再次交给投掷入口。第二次准备不再登记下一次。
+    repeat_throw: Option<(u32, dnf_pvf::equipment::ThrowItem)>,
+    repeated_cooldown: Option<u32>,
+    /// 4E8D69 限制未决次数。4891BE 的类型 8 只在频道收到结果后依次出队。
+    throw_limit: usize,
+    pending_throws: std::collections::VecDeque<(dnf_protocol::avatar::Cell, i32)>,
     pub(crate) released_item: Option<dnf_pvf::equipment::ThrowItem>,
     pub(crate) mastery_target: Option<[u16; 2]>,
     pub(crate) armor_hits: Vec<(i32, [i32; 3], bool, i32)>,
@@ -160,10 +250,11 @@ impl PlayerCharacter {
             || !self.runtime.controlling
             || self.runtime.hp.dead
             || self.runtime.common_skills.preparing_item.is_some()
+            || self.throw_pending()
         {
             return Ok(false);
         }
-        let [index, _, prepare, release, _, percent] = item.values;
+        let index = item.values[0];
         if index != 0
             && crate::passive_object::ObjectDefinition::load(pvf, index.try_into()?).is_err()
             || (!item.particle.is_empty()
@@ -171,36 +262,87 @@ impl PlayerCharacter {
         {
             return Ok(false);
         }
-        let rate = self
-            .runtime
-            .attributes
-            .action_speed("[attack speed]")?
-            .wrapping_mul(percent)
-            / 100;
-        if rate <= 0
-            || !self.runtime.queue.request(
-                CharacterState::Casting,
-                vec![
-                    0,
-                    item.style,
-                    cell.id as i32,
-                    prepare,
-                    release,
-                    0,
-                    0,
-                    0,
-                    rate,
-                    rate,
-                ],
-                0,
-                true,
-                false,
-            )
-        {
+        if !self.request_throw(cell, item) {
             return Ok(false);
         }
-        self.runtime.common_skills.preparing_item = Some(cell);
+        self.runtime.common_skills.repeat_throw = self.double_throw_active(item).then(|| (cell.id, item.clone()));
         Ok(true)
+    }
+
+    /// 58B5DD…58B766 两次进入都重新取速。默认 +4C8(3) 扣除武器攻速，STK 第五项为一才走 4C9520 施放速度。
+    fn request_throw(&mut self, cell: dnf_protocol::avatar::Cell, item: &dnf_pvf::equipment::ThrowItem) -> bool {
+        let [_, _, prepare, release, casting, percent] = item.values;
+        let stats = &self.runtime.resources.attributes;
+        let speed = if casting == 1 { stats.cast_speed } else { stats.jump_attack_speed };
+        let rate = speed.wrapping_mul(percent) / 100;
+        let args = vec![0, item.style, cell.id as i32, prepare, release, 0, 0, 0, rate, rate];
+        if rate <= 0 || !self.runtime.queue.request(CharacterState::Casting, args, 0, true, false) {
+            return false;
+        }
+        self.runtime.common_skills.preparing_item = Some(cell);
+        self.runtime.common_skills.throw_limit = 1 + usize::from(self.runtime.action.state == CharacterState::Casting);
+        true
+    }
+
+    /// 频道拒绝首投后该次动作没有交付物品，清掉与本次确认关联的复投。
+    fn reject_throw(&mut self, id: u32) {
+        let repeat = &mut self.runtime.common_skills.repeat_throw;
+        if repeat.as_ref().is_some_and(|(first, _)| *first == id) {
+            *repeat = None;
+        }
+    }
+
+    /// 背包在途的类型 8 允许同一动作复投，其他手动背包命令须等待余量。
+    pub fn throw_pending(&self) -> bool {
+        !self.runtime.common_skills.pending_throws.is_empty()
+    }
+
+    /// 4891BE 只在命令交给频道后登记。保留出手时刻，防止两条回复同帧返回时第二条 18 被误判重放。
+    pub fn sent_throw(&mut self, cell: dnf_protocol::avatar::Cell, at: i32) {
+        self.runtime.common_skills.pending_throws.push_back((cell, at));
+    }
+
+    /// 417AA0 后按顺序核销。换房前的回复仍更新背包，不能在新房补发物件。
+    pub fn finish_throw(&mut self, cell: dnf_protocol::avatar::Cell, at: i32, ok: bool) -> bool {
+        let pending = &mut self.runtime.common_skills.pending_throws;
+        if pending.front() != Some(&(cell, at)) {
+            return false;
+        }
+        pending.pop_front();
+        if !ok {
+            self.reject_throw(cell.id);
+        }
+        ok
+    }
+
+    /// 6F65F1 仅格斗家样式一的物品允许重复，技能和放置式投掷不参与。
+    pub fn double_throw_active(&self, item: &dnf_pvf::equipment::ThrowItem) -> bool {
+        item.style == 1 && self.fighter.is_some()
+            && self.runtime.common_skills.active(super::fighter::DOUBLE_THROW)
+    }
+
+    /// 6E2E2F 清旧冷却，4E8D23 由下一次准备动作重启本机背包时钟。
+    pub fn take_repeated_cooldown(&mut self) -> Option<u32> {
+        self.runtime.common_skills.repeated_cooldown.take()
+    }
+
+    /// 6E2D45..6E2E44 出手阶段结束时再次使用同一投掷物，下一次出手仍须通过频道库存检查。
+    pub(super) fn repeat_throw(&mut self) {
+        let r=&mut self.runtime;
+        if r.common_skills.repeat_throw.is_none() || !r.controlling {return;}
+        let Some(cast)=r.casting.filter(|c| r.action.state==CharacterState::Casting && c.item_style==1 && !r.hp.dead
+            && r.common_skills.active(super::fighter::brawler::DOUBLE_THROW)) else {
+            r.common_skills.repeat_throw=None;
+            return;
+        };
+        if cast.phase!=crate::character::state::CastingPhase::Casting || r.movement.pause_kind==PauseKind::Full
+            || r.resources.now_ms.wrapping_sub(r.resources.state_started_ms)<cast.release_ms() {return;}
+        if let Some((id, item)) = r.common_skills.repeat_throw.take()
+            && cast.skill == id as i32 && r.common_skills.preparing_item.is_none()
+            && let Some((cell, _)) = self.skill_environment.inventory.throw_slot(id)
+            && self.request_throw(cell, &item) {
+            self.runtime.common_skills.repeated_cooldown = Some(id);
+        }
     }
 
     /// 4E231B 出手帧只允许一次频道使用，受击取消时撤销等待。
@@ -222,7 +364,16 @@ impl PlayerCharacter {
             {
                 return None;
             }
-            return r.common_skills.preparing_item.take();
+            r.common_skills.preparing_item = None;
+            // 4ED61E 对已找到的第一堆比较未决数，不跳到另一堆。4890BD 还检查本次动作上限。
+            let count = r.common_skills.pending_throws.len();
+            if let Some((slot, amount)) = self.skill_environment.inventory.throw_slot(cell.id)
+                && amount as usize > count && count < r.common_skills.throw_limit {
+                return Some(slot);
+            }
+            r.common_skills.repeat_throw = None;
+            r.queue.request(CharacterState::Standing, vec![], 0, true, false);
+            return None;
         }
         r.common_skills.preparing_item = None;
         None
@@ -439,6 +590,7 @@ pub(super) fn load(a: &Archive, r: &mut CharacterRuntime) -> Result<()> {
         "common/commoneffect/animation/buffendiconglow.ani",
         "common/commoneffect/animation/quickstandingeffect.ani",
         "common/commoneffect/animation/superarmoreffect.ani",
+        "common/commoneffect/animation/lightweapon.ani",
     ]
     .into_iter()
     .map(|path| EffectClip::load(a, path))
@@ -462,6 +614,24 @@ pub(super) fn stop_sustain(r:&mut CharacterRuntime, env:&mut PlayerSkillEnvironm
 impl CommonSkills {
     /// 4D3CE0 对仍在状态十四的准备技能调用 +7B8 并清 +2DB8，换房站立不补发成功回调。
     pub(crate) fn leave_room(&mut self) {
+        self.deferred_death=None;
+        self.object_defense = None;
+        self.nen_guard = false;
+        self.ice_wall = false;
+        self.dispel = None;
+        self.sacrifice = None;
+        self.area_packet = None;
+        self.area_changes.clear();
+        self.awaiting_tiger=false;
+        self.pending_taunt=None;
+        self.repeat_throw=None;
+        self.repeated_cooldown=None;
+        self.preparing_item=None;
+        self.pending_throws.clear();
+        self.released_item=None;
+        self.mastery_target=None;
+        self.taunt=None;
+        self.party_effect = None;
         self.preparing = None;
         self.attached = None;
         self.gauge_ms = None;
@@ -484,7 +654,7 @@ impl CommonSkills {
 
     /// 同一附加对象的多个属性同时安装或替换。
     pub(crate) fn timed_changes(&mut self, skill:i32, now:i32, duration:i32, changes:Vec<ChangeStatus>) {
-        self.active.retain(|effect| effect.skill != skill);
+        self.active.retain(|effect| effect.category.is_some() || effect.skill != skill);
         self.append_timed_changes(skill, now, duration, changes);
     }
 
@@ -492,6 +662,8 @@ impl CommonSkills {
     pub(crate) fn append_timed_changes(&mut self, skill:i32, now:i32, duration:i32, changes:Vec<ChangeStatus>) {
         self.active.push(TimedEffect {
             order: crate::character::appendage_order(),
+            category:None,particle:None,reduction:None,
+            stock: None, parameters: [0; 2],
             clear_on_death: false,
             dispellable: false,
             skill, start: now, duration, changes,
@@ -499,11 +671,159 @@ impl CommonSkills {
         });
     }
 
+    /// 7399C9、75214F 外来属性附加使用原类别，避免与受体相同编号的本职业增益互相覆盖。
+    pub(crate) fn foreign_changes(&mut self,category:i32,skill:i32,now:i32,duration:i32,changes:Vec<ChangeStatus>) {
+        self.append_timed_changes(skill,now,duration,changes);
+        self.active.last_mut().unwrap().category=Some(category);
+    }
+
+    /// 578F40 第三个参数为一时，附加允许 739A40 的驱散查询。
+    pub(crate) fn capped_foreign_changes(&mut self,category:i32,limit:usize,skill:i32,now:i32,duration:i32,changes:Vec<ChangeStatus>) {
+        self.limited_foreign_changes(category,limit,skill,now,duration,changes);
+        self.active.last_mut().unwrap().dispellable=true;
+    }
+
+    /// 578F40 对同类附加按挂接顺序淘汰，零上限不淘汰旧项。默认保留 +52 为零。
+    pub(crate) fn limited_foreign_changes(&mut self,category:i32,limit:usize,skill:i32,now:i32,duration:i32,changes:Vec<ChangeStatus>) {
+        let mut same=self.active.iter().enumerate().filter(|(_,e)|e.category==Some(category) && now.wrapping_sub(e.start)<e.duration);
+        if limit>0 && let Some((first,_))=same.next() && same.count()+1>=limit {self.active.remove(first);}
+        self.foreign_changes(category,skill,now,duration,changes);
+    }
+
+    /// 578D60 的未分类外来附加使用 -1。578F40 的可解除标志不要求同类效果互斥。
+    pub(crate) fn dispellable_foreign_changes(&mut self,skill:i32,now:i32,duration:i32,changes:Vec<ChangeStatus>){
+        self.foreign_changes(-1,skill,now,duration,changes);
+        self.active.last_mut().unwrap().dispellable=true;
+    }
+
+    /// 578F40 的单份外来附加以类别互斥，附加序号同时标识武器着色与能力变化。
+    pub(super) fn replace_foreign(&mut self, category:i32, skill:i32, now:i32, duration:i32, changes:Vec<ChangeStatus>)->u64 {
+        self.active.retain(|e|e.category!=Some(category));
+        self.foreign_changes(category,skill,now,duration,changes);
+        let e=self.active.last_mut().unwrap();
+        e.dispellable=true;
+        e.order
+    }
+
+    /// 4C1C82 在写入延时伤害或直接请求 HP 前按附加次序逐项调整伤害。
+    pub(crate) fn adjust_damage(&self, damage:i32)->i32 {
+        self.active.iter().filter_map(|s|s.reduction).fold(damage,area::reduce_damage)
+    }
+    /// 5B5C4D 粒子跟随实际属性附加，驱散、死亡和替换都通过同一容器释放发射器。
+    pub(super) fn attach_foreign_particle(&mut self,order:u64,source:std::sync::Arc<crate::particle_scene::GraphicSource>){
+        if let Some(effect)=self.active.iter_mut().find(|e|e.order==order){
+            effect.particle=Some(Box::new((source,None)));
+            effect.clear_on_death=true;
+        }
+    }
+    /// 4C5DB0 的其他伤害附加存在时提供相同顺序的 5CC270 记录。
+    pub(crate) fn damage_reductions(&self)->impl Iterator<Item=(u64,i32)> + '_ {
+        self.active.iter().filter_map(|s|s.reduction.map(|p|(s.order,p)))
+    }
+
+    /// 7369C9 → 578F40，满层时只移除最早的一份，粒子发射器同其所属状态一起回收。
+    pub(super) fn attach_whip(&mut self,effect:super::mage::melee::WhipEffect,now:i32) {
+        if effect.duration<=0 {return;}
+        let mut same=self.active.iter().enumerate().filter(|(_,v)|v.category==Some(11));
+        if effect.limit>0 && let Some((i,_))=same.next() && same.count()+1>=effect.limit { self.active.remove(i); }
+        self.append_timed_changes(20,now,effect.duration,effect.changes);
+        let state=self.active.last_mut().unwrap();
+        state.category=Some(11);
+        state.dispellable=true;
+        state.clear_on_death=true;
+        state.particle=Some(Box::new((effect.power,None)));
+    }
     /// 579160 将已经安装的状态交给公共图标时钟，过期前由 tick 播放消失动画。
     pub(crate) fn show_timed_icon(&mut self, skill:i32, icon:i32, now:i32, height:i32)->Result<()> {
         let i=self.active.iter().rposition(|e|e.skill==skill).context("missing timed effect")?;
         self.active[i].icon=icon;
         self.icon(i, now, height, false)
+    }
+
+    /// 578F40 开始按次消耗的附加对象，重新施放只保留新的余量和图标。
+    pub(super) fn counted_effect(&mut self, skill:i32, count:i32, parameters:[i32;2],
+        icon:i32, now:i32, height:i32)->Result<()> {
+        ensure!(count>0, "invalid appendage count");
+        self.timed_changes(skill,now,0,Vec::new());
+        let effect=self.active.last_mut().unwrap();
+        effect.stock=Some(count);
+        effect.parameters=parameters;
+        effect.dispellable=true;
+        self.show_timed_icon(skill,icon,now,height)
+    }
+
+    /// 72BC37 更新属性不重新计时，不改变原来登记的驱散顺序。
+    pub(super) fn replace_changes(&mut self,skill:i32,changes:Vec<ChangeStatus>) {
+        if let Some(e)=self.active.iter_mut().find(|e|e.skill==skill) {e.changes=changes;}
+    }
+
+    /// 6FD910 只有附加仍在且次数大于零才允许读取，普通按时结束的附加没有次数限制。
+    pub(super) fn parameters(&self,skill:i32)->Option<[i32;2]> {
+        self.active.iter().find(|v|v.skill==skill && v.stock!=Some(0)).map(|v|v.parameters)
+    }
+
+    /// +6AC 使用附加本身的时间和余量，换装不重新查询新等级的原始期限。
+    pub(super) fn counted_gauge(&self, skill: i32, slot: i32, icon: i32, now: i32) -> Option<CountedGauge> {
+        let effect = self.active.iter().find(|v| v.skill == skill && v.category.is_none())?;
+        let elapsed = now.wrapping_sub(effect.start);
+        let stock = effect.stock?;
+        (stock > 0 && (effect.duration == 0 || elapsed < effect.duration)).then_some(CountedGauge {
+            slot, icon, elapsed, duration: effect.duration, stock,
+            // 6DA062、72E01E 的附加效果都使用无亮框的正常表盘。
+            highlight_ms: 10000, fade: true, red: false,
+        })
+    }
+
+    /// 5CC190 的期限和次数都有效时才允许扣除，不依赖本帧是否已推进附加表。
+    pub(super) fn remaining_stock(&self, skill: i32, now: i32) -> i32 {
+        self.active.iter().find(|v| v.skill == skill && v.category.is_none()
+            && (v.duration == 0 || now.wrapping_sub(v.start) < v.duration))
+            .and_then(|v| v.stock).unwrap_or_default()
+    }
+
+    /// 578F40 对同一来源的自身附加重置时钟。持续时间和可用次数由不同列控制。
+    pub(super) fn timed_stock(&mut self,skill:i32,now:i32,duration:i32,stock:i32,dispellable:bool) {
+        self.timed_changes(skill,now,duration,Vec::new());
+        let v=self.active.last_mut().unwrap();
+        v.stock=Some(stock);
+        v.dispellable=dispellable;
+    }
+
+    /// 同时核对到期与剩余次数，允许归零后图形在独立的收尾期内继续绘制。
+    pub(super) fn stock_clock(&self,skill:i32,now:i32)->Option<(i32,i32,i32)> {
+        let v=self.active.iter().find(|v|v.skill==skill && v.category.is_none())?;
+        let age=now.wrapping_sub(v.start);
+        (age<v.duration).then_some((age,v.duration,v.stock?))
+    }
+
+    /// 有效的本体附加才向动画和概率消费者提供已过时间、总时长。
+    pub(crate) fn effect_clock(&self,skill:i32,now:i32)->Option<(i32,i32)> {
+        let v=self.active.iter().find(|v|v.skill==skill && v.category.is_none())?;
+        let age=now.wrapping_sub(v.start);
+        (age<v.duration).then_some((age,v.duration))
+    }
+
+    /// 5D9590 直接写剩余次数，最后一次把结束时间改成当前时间加退场长度。
+    pub(super) fn set_stock(&mut self,skill:i32,now:i32,left:i32,ending_ms:i32)->bool {
+        let Some(v)=self.active.iter_mut().find(|v|v.skill==skill && v.category.is_none()
+            && now.wrapping_sub(v.start)<v.duration && v.stock.is_some_and(|n|n>left))
+        else {return false};
+        v.stock=Some(left);
+        if left==0 {v.duration=now.wrapping_sub(v.start).wrapping_add(ending_ms);}
+        true
+    }
+
+    /// 5D1630、5CC190 归零后图标至多收尾 1200 毫秒，不延长已有的期限。
+    pub(super) fn consume(&mut self,skill:i32,now:i32)->Option<[i32;2]> {
+        let v=self.active.iter_mut().find(|v|v.skill==skill && v.category.is_none()
+            && (v.duration == 0 || now.wrapping_sub(v.start) < v.duration))?;
+        let count=v.stock.as_mut().filter(|n|**n>0)?;
+        *count-=1;
+        if *count==0 {
+            let end = now.wrapping_sub(v.start).wrapping_add(1200);
+            v.duration = if v.duration == 0 { end } else { v.duration.min(end) };
+        }
+        Some(v.parameters)
     }
 
     /// 827DB0 按正在生效的附加判断，不把已学技能当作已施放。
@@ -524,6 +844,7 @@ impl CommonSkills {
         }
         if let Some((i, _)) = spell.filter(|(_, order)| *order == first) {
             enchantments.remove(i);
+            self.active.retain(|e|e.order!=first);
         } else if let Some((i, _)) = skill {
             self.active.remove(i);
         }
@@ -537,7 +858,7 @@ impl CommonSkills {
     }
     /// 撤销指定附加对象和它提供的能力，不影响同一角色的其他限时效果。
     pub(crate) fn remove_effect(&mut self, skill:i32) {
-        self.active.retain(|effect| effect.skill != skill);
+        self.active.retain(|effect| effect.category.is_some() || effect.skill != skill);
         self.super_armor.remove_cached(skill);
         if self.barrier.as_ref().is_some_and(|b|b.skill==skill) { self.barrier=None; }
     }
@@ -609,9 +930,11 @@ impl CommonSkills {
 
     /// 5B0470 与 5B6005 共用同一份能力变化，普通附加对象没有属性行。
     pub fn changes(&self) -> impl Iterator<Item = &ChangeStatus> {
-        self.active.iter().flat_map(|v| &v.changes).chain(&self.passive).chain(self.meter.iter().flat_map(|m|&m.changes))
+        self.active.iter().flat_map(|v| &v.changes).chain(&self.passive).chain(&self.movement_bonus).chain(self.meter.iter().flat_map(|m|&m.changes))
             .chain(self.sustain.iter().flat_map(|s| &s.changes))
             .chain(self.waves.changes())
+            .chain(&self.object_defense)
+            .chain(self.linked_changes.values().flatten())
             .chain(self.super_armor.changes())
     }
 
@@ -626,7 +949,7 @@ impl CommonSkills {
 
     /// 角色持有的施法效果由统一时钟移除，受击时只查询仍在生效的实例。
     pub(crate) fn active(&self, skill: i32) -> bool {
-        self.active.iter().any(|effect| effect.skill == skill)
+        self.active.iter().any(|effect| effect.category.is_none() && effect.skill == skill)
             || self.super_armor.active(skill)
             || self.sustain.as_ref().is_some_and(|s| s.skill == skill)
             || self.maintain.active.iter().any(|&(id, _)| id == skill)
@@ -640,6 +963,8 @@ impl CommonSkills {
     /// 主体附加层被打断时撤下，独立场景动画继续播放。
     pub fn visuals(&self) -> impl Iterator<Item = &Visual> {
         self.attached.iter().chain(&self.visuals)
+            .chain(self.recovery_visual.iter().map(|v|v.current()))
+            .chain(self.recovery_visual.iter().filter_map(|v|v.layers.as_ref()).flat_map(|i|&i.visuals))
     }
 
     /// 4DAAA0 按受击次数判定，4DAB25 保留类别 3，霸体只对本次受击生效。
@@ -655,6 +980,7 @@ impl CommonSkills {
     fn visual(&self, index: usize, now: i32, z: i32, icon: Option<i32>) -> Result<Visual> {
         let clip = &self.clips[index];
         Ok(Visual {
+            alpha:None,
             path: clip.path,
             animation: clip.start(now)?,
             icon,
@@ -663,11 +989,22 @@ impl CommonSkills {
     }
 
     /// 5790D0 选最小空闲位置，579160/579400 分别创建三层和两层动画。
-    fn icon(&mut self, index: usize, now: i32, height: i32, ending: bool) -> Result<()> {
+    fn free_icon_slot(&self) -> i32 {
         let mut slot = 0;
         while self.active.iter().any(|v| v.slot == Some(slot)) {
             slot += 1;
         }
+        slot
+    }
+    /// 7520C8 将图标交给恢复对象，退场取恢复结束时间。
+    pub(crate) fn begin_recovery(&mut self,mut visual:Box<RecoveryVisual>,now:i32,height:i32)->Result<()> {
+        visual.layers=Some(TimedIcon::start(self,visual.icon,now,height,self.free_icon_slot())?);
+        self.recovery_visual=Some(visual);
+        Ok(())
+    }
+    /// 共享图标按附加对象顺序占用头顶空位。
+    fn icon(&mut self, index: usize, now: i32, height: i32, ending: bool) -> Result<()> {
+        let slot=self.free_icon_slot();
         let z = height + (slot + 1) * ICON_SPACING;
         self.active[index].slot = Some(slot);
         self.active[index].ending = ending;
@@ -677,6 +1014,15 @@ impl CommonSkills {
 
     /// 578EA0 在剩余 1200 毫秒开始退出动画，能力仍保留到实际期限。
     fn tick(&mut self, now: i32, height: i32, dead: bool) -> Result<()> {
+        let slot=if self.recovery_visual.is_some(){self.free_icon_slot()}else{0};
+        if let Some(recovery)=&mut self.recovery_visual {
+            if dead || now.wrapping_sub(recovery.end)>=0 {
+                self.recovery_visual=None;
+            } else {
+                recovery.advance(now)?;
+                if let Some(icon)=&mut recovery.layers {icon.advance(now,recovery.end,height,slot)?;}
+            }
+        }
         for v in &mut self.visuals {
             v.animation.advance(now)?;
         }
@@ -696,8 +1042,24 @@ impl CommonSkills {
             }
         }
         self.active
-            .retain(|v| Some(v.skill) == self.held_effect || now.wrapping_sub(v.start) < v.duration);
+            .retain(|v| v.duration == 0 && v.stock.is_some_and(|n|n>0) || Some(v.skill) == self.held_effect || now.wrapping_sub(v.start) < v.duration);
         if self.barrier.as_ref().is_some_and(|b|!self.active(b.skill)) {self.barrier=None;}
+        Ok(())
+    }
+}
+
+impl CharacterRuntime {
+    /// 5DB390 用受益者实际身高的一半作发射位置，已经发出的粒子由场景继续推进。
+    pub(super) fn emit_appendage_particles(&mut self, scene:&mut crate::particle_scene::ParticleScene)->Result<()> {
+        let now=self.resources.now_ms;
+        let [x,y,z]=self.position();
+        self.appendages.elemental_weak.emit(scene,[x,y,z],self.height,now)?;
+        for state in &mut self.common_skills.active {
+            if let Some((graphic,clock))=state.particle.as_deref_mut() && now.wrapping_sub(state.start)<state.duration {
+                let emitter=clock.get_or_insert_with(||scene.emitter(now));
+                scene.emit_following(graphic,emitter,[x,y,z+self.height/2],now,None)?;
+            }
+        }
         Ok(())
     }
 }
@@ -749,13 +1111,17 @@ pub(super) fn process(
 
 /// 4E937E 和 4E940B 在接收端验证技能与等级，再切换主体并安装动作速率。
 pub(super) fn enter(player: &mut PlayerCharacter, request: &StateRequest) -> Result<()> {
-    let &[id] = request.arguments.as_slice() else {
-        anyhow::bail!("invalid common skill state")
-    };
     let buff = request.state == CharacterState::Buff;
+    // 7535A5 取向量第二项；中断或换动作不能在准备阶段提前解除跟随。
+    let (id, close_follow) = match request.arguments.as_slice() {
+        [30, flag @ (0 | 1)] if buff && player.skill_environment.job==3 => (30,*flag==0),
+        &[id] if id!=30 || player.skill_environment.job!=3 => (id,false),
+        _ => anyhow::bail!("invalid common skill state"),
+    };
     ensure!(
         if buff {
-            BUFFS.contains(&id) || player.skill_environment.job==3 && matches!(id,89|90)
+            BUFFS.contains(&id) || player.skill_environment.job==3 && matches!(id,2|29|30|37|40|89|90)
+                || matches!(player.skill_environment.job, 2 | 5) && super::gunner::ammo::accepts(id)
                 || player.skill_environment.job==1 && super::fighter::buff::accepts(id) || (player.skill_environment.job == 0
                 && super::swordman::buff::accepts(id))
         } else {
@@ -809,12 +1175,17 @@ pub(super) fn enter(player: &mut PlayerCharacter, request: &StateRequest) -> Res
         )?;
         c.gauge_ms = Some(duration);
         c.preparing = Some(id);
+        c.close_follow=close_follow;
         c.attached = Some(c.visual(0, now, r.height + ICON_SPACING, None)?);
         res.play("MOON_CURTAIN_LIGHT");
         if env.job == 0 {
             super::swordman::buff::start(id, res);
         }
+        if env.job==3 && !close_follow && let Some(voice)=super::mage::buffs::voice(id,c.substitute_hp.is_some()) {
+            res.play(voice);
+        }
         if env.job==1 {super::fighter::buff::start(id,res);}
+        if matches!(env.job, 2 | 5) {super::gunner::ammo::start(id, res, env.job == 5);}
     } else {
         c.hold = [
             s.static_data(0, Some(env)),
@@ -883,6 +1254,13 @@ pub(super) fn exit(player: &mut PlayerCharacter, request: &StateRequest) -> Resu
     if env.job == 0 && id == super::swordman::buff::DOT_AREA {
         return super::swordman::techniques::asura::start_dot_area(r, env);
     }
+    if env.job==3 && id==30 {
+        c.follow_contact = None;
+        if c.close_follow {
+            c.remove_effect(30);
+            return Ok(());
+        }
+    }
     if env.job==3 && matches!(id,89|90) {
         return super::mage::powder::finish_buff(r,id,&mut env.modifier);
     }
@@ -892,8 +1270,13 @@ pub(super) fn exit(player: &mut PlayerCharacter, request: &StateRequest) -> Resu
         super::fighter::buff::armor_sounds(&mut player.runtime.resources);
         return Ok(());
     }
+    if env.job == 1 && id == super::fighter::brawler::TAUNT {
+        return super::fighter::brawler::begin_taunt(player);
+    }
     let mut effect = TimedEffect {
         order: crate::character::appendage_order(),
+        category:None,particle:None,reduction:None,
+        stock:None, parameters:[0;2],
         // 4E7290 的 175/176 为 D20144，180 为 D1FDAC；两张表的 +40 均为 9A00B0。
         clear_on_death: !matches!(id,175|176|180),
         dispellable: true,
@@ -930,13 +1313,28 @@ pub(super) fn exit(player: &mut PlayerCharacter, request: &StateRequest) -> Resu
         }
         _ if env.job == 0 => super::swordman::buff::finish(s, env, &mut effect, &mut r.resources)?,
         _ if env.job == 1 => super::fighter::buff::finish(s,env,&mut effect,&mut r.resources)?,
+        _ if matches!(env.job, 2 | 5) => super::gunner::ammo::finish(s,env,&mut effect)?,
+        _ if env.job==3 => {
+            super::mage::buffs::finish(s,env,&mut effect)?;
+            if id==37 {c.held_effect=Some(id);}
+        }
         _ => anyhow::bail!("unknown buff skill"),
     }
-    c.active.retain(|v| v.skill != id && !(id==super::swordman::buff::RECKLESS && v.skill==23));
+    c.active.retain(|v| v.category.is_some() || v.skill != id && !(id==super::swordman::buff::RECKLESS && v.skill==23));
+    let show_icon = !effect.ending;
+    if env.job == 1 && id == super::fighter::brawler::POISON {
+        super::fighter::brawler::enchant(r, &mut env.modifier, effect.order, effect.duration);
+    }
+    let c = &mut r.common_skills;
     c.active.push(effect);
-    c.icon(c.active.len() - 1, now, r.height, false)?;
-    r.resources.play(ICON_SOUND);
-    if env.job==1 {player.finish_fighter_buff(id)?;}
+    if show_icon {
+        c.icon(c.active.len() - 1, now, r.height, false)?;
+        r.resources.play(ICON_SOUND);
+    }
+    if env.job==3 {player.finish_mage_buff(id)?;} else if env.job==1 {
+        player.finish_fighter_buff(id)?;
+        if id==79 { super::fighter::nen_buff::begin_tiger(player)?; }
+    }
     Ok(())
 }
 
@@ -998,6 +1396,17 @@ pub(super) fn advance(player: &mut PlayerCharacter, held: &BTreeSet<i32>) -> Res
     let c = &mut r.common_skills;
     let now = r.resources.now_ms;
     c.tick(now, r.height, r.hp.dead)?;
+    if let Some(status) = &r.resources.status_enchantment
+        && !c.active.iter().any(|effect| effect.order == status.order)
+    {
+        r.resources.weapon_colors.retain(|color| color.skill != status.skill);
+        r.resources.status_enchantment = None;
+    }
+    // 5B84F0 仅跨越启动延迟时创建一次跟随光效，5B7D80 另在每次安装 ATK 时加属性。
+    r.resources.enchantments.retain(|v|v.skill_order().is_none_or(|order|c.active.iter().any(|e|e.order==order)));
+    for v in &mut r.resources.enchantments {
+        if v.begin_light_visual(now) { c.visuals.push(c.visual(9,now,r.height/2,None)?); }
+    }
     // 4EF2A4..4EF3A6 与头顶附加动画不同，霸体光效创建后留在命中地点。
     for (start, position, right, height) in c.armor_hits.drain(..) {
         let mut effect = c.clips[8].place(start, position, right)?;
@@ -1093,6 +1502,9 @@ fn common_skill_passives_and_throw() -> Result<()> {
     assert!(!p.can_throw_item());
     p.runtime.common_skills.cancel_requested = true;
     assert!(p.can_throw_item());
+    p.skill_environment.inventory.observe(&dnf_protocol::inventory::Item {
+        slot: cell.slot, id: cell.id, additional: 1, ..Default::default()
+    });
     assert!(p.prepare_throw(&a, cell, item)?);
     p.apply_local_notifications()?;
     assert!(p.release_throw().is_none());
@@ -1134,6 +1546,8 @@ fn common_skill_passives_and_throw() -> Result<()> {
 
 /// 4E7CC0 的候选表由所在房间提供，角色间只传目标身份及本次施放的效果。
 pub struct PartyEffect {
+    pub(super) nen:Option<super::fighter::nen_buff::Personal>,
+    pub(crate) recovery_visual: Option<Box<RecoveryVisual>>,
     pub target:[u16;2],
     pub(crate) skill:i32,
     pub(crate) changes:Vec<ChangeStatus>,
@@ -1141,6 +1555,7 @@ pub struct PartyEffect {
     pub(crate) restore:Option<crate::character::equipment_effects::Restore>,
     pub(crate) sound:&'static str,
     pub(crate) excludes:Option<i32>,
+    pub(super) bullets:Option<super::gunner::ammo::BulletBuff>,
 }
 
 impl CharacterRuntime {
@@ -1159,11 +1574,18 @@ impl CharacterRuntime {
     /// 由目标自身的能力链和回血队列结算，死亡及已离场角色不承接效果。
     pub fn apply_party_effect(&mut self,mut effect:PartyEffect,now:i32)->bool{
         if self.hp.dead || self.network_identity!=Some(effect.target){return false;}
+        if let Some(buff)=effect.nen {return buff.apply(self,now).is_ok();}
+        if let Some(buff)=effect.bullets {return buff.apply(self,now).is_ok();}
         let c=&mut self.common_skills;
-        c.active.retain(|e|Some(e.skill)!=effect.excludes);
-        c.timed_changes(effect.skill,now,effect.duration,effect.changes);
+        c.active.retain(|e|e.category.is_some() || Some(e.skill)!=effect.excludes);
+        if let Some(visual)=effect.recovery_visual {
+            if c.begin_recovery(visual,now,self.height).is_err(){return false}
+            c.foreign_changes(0xb1,effect.skill,now,effect.duration,effect.changes);
+        } else {
+            c.timed_changes(effect.skill,now,effect.duration,effect.changes);
+        }
         if let Some(restore)=effect.restore.take(){self.damage.delayed.push(restore);}
-        self.resources.play(effect.sound);
+        if !effect.sound.is_empty(){self.resources.play(effect.sound);}
         true
     }
 }

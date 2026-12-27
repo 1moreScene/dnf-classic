@@ -11,16 +11,38 @@ use crate::{
 use anyhow::{Context, Result, ensure};
 use dnf_protocol::{nudp::PeerMessage, peer::*};
 
+/// 4FA3A0 立即创建，+2A0 的站立请求后提交。跨帧时仅对当前批次之前、同一创建者的退出恢复原顺序。
+fn owner_returns_to_standing(out: &[PeerMessage], owner: Option<[u16; 2]>) -> bool {
+    out.last()
+        .filter(|msg| msg.opcode == SET_STATE)
+        .and_then(|msg| SetStatePacket::decode_body(&msg.body).ok())
+        .is_some_and(|s| {
+            Some([s.network_id, s.object_id]) == owner
+                && CharacterState::from_native(s.state.into()) == CharacterState::Standing
+        })
+}
+
 impl ObjectWorld {
     /// 4FA610 把角色原座位分给新实例。只在控制端实际发送时登记一次。
     pub fn publish_creations(&mut self, seat: u8, out: &mut Vec<PeerMessage>) -> Result<()> {
+        self.publish_from(seat, out, 0, None)
+    }
+
+    /// 4FA528、51E7F0 在跨席创建时从发射席取号，登记与后续 17 仍在原来源物件表。
+    pub(crate) fn publish_from(&mut self, seat: u8, out: &mut Vec<PeerMessage>,
+        start: usize, mut allocator: Option<&mut ObjectWorld>) -> Result<()> {
         let first = out.len();
         let mut precedes_exit = false;
-        for i in 0..self.instances.len() {
+        let mut burst=Vec::new();
+        for i in start..self.instances.len() {
+            if self.instances[i].definition.index==23022 {self.publish_wall_piece(i);}
             let o = &self.instances[i];
             let mut uid = o.id as u16;
             // 物件已经进入动作表，改动本地编号会让待发命令找不到来源。只为冲突的网络号另行分配。
-            if (o.stationary_creation.is_some() || o.creation.is_some() || o.particle_creation.is_some())
+            if let Some(pool) = allocator.as_deref_mut() {
+                uid = pool.allocate_id()?;
+                self.instances[i].bind_separate_controller(true);
+            } else if (o.stationary_creation.is_some() || o.creation.is_some() || o.particle_creation.is_some())
                 && (self.summon_ids.contains(&uid) || self.reserved_summons.contains(&uid)) {
                 uid = self.allocate_id()?;
             }
@@ -40,11 +62,13 @@ impl ObjectWorld {
                     StationaryCreation::WaveSpinArea(mut p) => { p.identity=id; p.message() }
                     StationaryCreation::WillDriver(mut p) => {
                         // 一次更新跨过第 3、5 帧时，76281F 的创建仍须早于 767D3A 的退出。
-                        if p.data[0]==0 && let Some(msg)=out.last()
-                            && msg.opcode==SET_STATE && let Ok(s)=SetStatePacket::decode_body(&msg.body)
-                            && Some([s.network_id,s.object_id])==p.owner && s.state==0 {
-                            precedes_exit=true;
-                        }
+                        precedes_exit |= p.data[0] == 0 && owner_returns_to_standing(&out[..first], p.owner);
+                        p.identity = id;
+                        p.message()
+                    }
+                    StationaryCreation::EarthBreak(mut p) => {
+                        // 6E49C6 和 6E4A7F 的两次定点创建都在 6EB79B 申请站立前完成。
+                        precedes_exit |= owner_returns_to_standing(&out[..first], p.owner);
                         p.identity = id;
                         p.message()
                     }
@@ -53,7 +77,17 @@ impl ObjectWorld {
                         p.message_with_secondary(secondary)
                     }
                     StationaryCreation::KallaFire(mut p) => { p.identity = id; p.message() }
-                    StationaryCreation::Additional(mut p,data) => { p.identity=id; p.message_with_additional_data(&data) }
+                    StationaryCreation::Additional(mut p,data) => {
+                        // 6E0D24、6E3895、6E3FA9 的创建先于该角色随后提交的退出或阶段切换。
+                        if matches!(p.index,21013|21018|21028){
+                            precedes_exit |= out[..first].last().filter(|msg|msg.opcode==SET_STATE)
+                                .and_then(|msg|SetStatePacket::decode_body(&msg.body).ok())
+                                .is_some_and(|s|Some([s.network_id,s.object_id])==p.owner);
+                        }
+                        p.identity=id;
+                        p.message_with_additional_data(&data)
+                    }
+                    StationaryCreation::SunBurst(mut p,owner) => { p.identity=id; p.message_with_secondary(owner) }
                     StationaryCreation::Vane(mut p, owner) => {
                         p.identity = id;
                         p.message_with_secondary(owner)
@@ -93,10 +127,22 @@ impl ObjectWorld {
             }
             o.publish_dual_hits(out);
             if let Some(mut p)=o.particle_creation.take(){
+                // 6E2E4F 的出手层和施法时钟可能在一次更新内同时结束，先登记念气波再退出施法。
+                precedes_exit |= p.index == 21002 && owner_returns_to_standing(&out[..first], Some(p.owner));
                 p.identity=[passive_network(seat),uid];
                 ensure!(self.published.insert(p.identity),"duplicate moving object");
                 o.peer_id=Some(p.identity);
                 o.action_requests.get_or_insert_with(Vec::new);
+                if let Some(group)=o.particle_batch.take(){
+                    burst.push(*p);
+                    if self.instances.get(i+1).is_some_and(|next|next.particle_batch==Some(group)){
+                        continue;
+                    }
+                    out.push(PeerMessage{kind:2,opcode:CREATE_PASSIVE_OBJECT,
+                        body:PassiveObjectPacket::encode_burst(&burst)?});
+                    burst.clear();
+                    continue;
+                }
                 out.push(PeerMessage{kind:2,opcode:CREATE_PASSIVE_OBJECT,body:p.encode_particle()?});
             }
             if let Some(p)=&mut o.creation {p.identity[1]=uid;}
@@ -121,7 +167,7 @@ impl ObjectWorld {
                 out.push(message);
             }
         }
-        self.publish_actions(out)?;
+        if allocator.is_none() { self.publish_actions(out)?; }
         if precedes_exit && first>0 {
             out[first-1..].rotate_left(1);
         }
@@ -153,6 +199,9 @@ impl ObjectWorld {
     /// 4A5DD0 的已发送标志随实例生命周期清除。先发命中，再回收本帧消亡或已从场景移除的对象。
     pub fn publish_removals(&mut self, out: &mut Vec<PeerMessage>) -> Result<()> {
         self.publish_actions(out)?;
+        if !self.remote && !self.published.is_empty() {
+            self.publish_frost_contacts(out)?;
+        }
         self.retire_published(Some(out))
     }
 
@@ -205,9 +254,12 @@ impl ObjectWorld {
                 self.receive_state_with_source(&p,now,source)?;
             }
             ObjectMessage::State(p) if self.instances.iter().any(|o|o.peer_id==Some(id)
-                && o.accepts_enhanced_state(p.state,&p.arguments))=>{
+                && (o.accepts_chaser_state(p.state,&p.arguments) || o.accepts_enhanced_state(p.state,&p.arguments) || o.accepts_energy_burst(p.state,&p.arguments)
+                    || o.accepts_typhoon_finish(p.state,&p.arguments)
+                    || o.accepts_dragon_turn(p.state,&p.arguments)))=>{
                 self.receive_object_state(&p,now)?;
             }
+            ObjectMessage::State(_) if self.instances.iter().any(|o|o.peer_id==Some(id)&&o.mage_chaser.is_some())=>return Ok(false),
             ObjectMessage::State(p) if (p.arguments.is_empty() && p.state != 1) || (p.state == 1 && p.arguments.len() == 7) => {
                 self.receive_object_state(&p, now)?;
             }
@@ -261,7 +313,22 @@ impl PlayerCharacter {
         for p in self.take_absorptions() {
             if let Some(queue)=out.as_deref_mut(){queue.push(p.message());}
         }
+        if let Some(p)=self.take_nen_effect() && let Some(queue)=out.as_deref_mut(){queue.push(p.message());}
+        for p in self.take_venom_effects(){if let Some(queue)=out.as_deref_mut(){queue.push(p);}}
+        if let Some(p)=self.take_random_kick() && let Some(queue)=out.as_deref_mut(){queue.push(p.message());}
         for p in self.take_mage_effects(){if let Some(queue)=out.as_deref_mut(){queue.push(p.message());}}
+        for p in self.take_chaser_effects(){if let Some(queue)=out.as_deref_mut(){queue.push(p.message());}}
+        for p in self.take_teana_effects(){if let Some(queue)=out.as_deref_mut(){queue.push(p);}}
+        for p in self.take_broom_effects(){if let Some(queue)=out.as_deref_mut(){queue.push(p);}}
+        for p in self.take_device_effects(){if let Some(queue)=out.as_deref_mut(){queue.push(p);}}
+        for p in self.runtime.common_skills.stock_notifications.drain(..) {
+            if let Some(queue)=out.as_deref_mut(){queue.push(p.message());}
+        }
+        let nen=self.take_nen_notifications();
+        if let Some(queue)=out.as_deref_mut(){queue.extend(nen);}
+        for p in self.take_strongest_speeds() {
+            if let Some(queue) = out.as_deref_mut() { queue.push(p.message()); }
+        }
         if let Some(p) = self.take_swordman_effect()
             && let Some(queue) = out.as_deref_mut()
         {

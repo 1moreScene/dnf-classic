@@ -210,8 +210,9 @@ impl PassiveObject {
     /// 原生构造写入耐久或自带受击回调的实例参与普通被动对象受击。
     pub(crate) fn native_damageable(&self) -> bool {
         if self.disarms_on_hit() { return true; }
+        if self.device_hp().is_some_and(|hp|hp>0){return true;}
         if self.plant_device() {return true;}
-        if self.nen_guard_durability().is_some() { return true; }
+        if self.player_guard() && self.max_durability().is_some() { return true; }
         if self.definition.index==267 {return self.cage_target().is_some();}
         // 6CA8D0 与 6CB310 均在 4AC520 之后处理击打，原 OBJ 没有耐久也能被角色击飞。
         if self.is_skeleton_head() || self.is_kagel_bomb() {return true;}

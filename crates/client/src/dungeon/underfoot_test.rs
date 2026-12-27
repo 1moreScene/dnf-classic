@@ -17,7 +17,7 @@ fn underfoot_knights_scene() -> Result<()> {
     let mut assets = Assets::open(&root)?;
     let maps = MapCatalog::load(&assets.pvf)?;
     let mut font = Font::new(assets.font()?)?;
-    let mut canvas = Canvas::new(640, 480)?;
+    let mut canvas = Canvas::mobile()?;
     for (map, index, commands) in [
         (4801, 50065, &[(29, vec![]), (30, vec![])][..]),
         (4802, 50066, &[(27, vec![0])][..]),
@@ -213,7 +213,7 @@ fn underfoot_knights_scene() -> Result<()> {
                         view.set_alpha(overlay, 0)?;
                     }
                 }
-                let mut torso = Canvas::new(640, 480)?;
+                let mut torso = Canvas::mobile()?;
                 view.render(&mut assets, &mut font, &mut torso)?;
                 assert!(torso.pixels != canvas.pixels, "MOB {index} face {face} blue {blue}");
             }

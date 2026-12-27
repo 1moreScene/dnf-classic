@@ -17,6 +17,7 @@ const QUEST_GUIDE: [&str; crate::game_ui::quest::TRACK_LIMIT] = [
     "ESCALADE QUEST GUIDE 3",
 ];
 const KEY: &str = "SKILL COMMAND SEAL";
+const FUNCTION_SEAL: &str = "SKILL FUNCTION SEAL";
 // 仅桌面客户端在 [LOCAL WINDOW] 中保存，与账号选项和角色键位分开。
 #[cfg(not(mobile_platform))]
 const HUD_PERCENT: &str = "HUD PERCENT";
@@ -336,19 +337,25 @@ impl CNRDConfigFile {
         self.save_struct(FILTER, flags)
     }
 
-    /// 428CF8 在技能安装后静默恢复，沿用 561DE0 的空指令与重复值检查。
+    /// B2C610、B2C680 在技能安装后分别静默恢复指令和功能封印，不要求两份配置同时存在。
     pub(super) fn restore(&self, runtime: &mut CharacterRuntime) -> Result<()> {
-        let seals = match self.load_flags::<COUNT>(KEY) {
-            Ok(Some(seals)) => seals,
-            Ok(None) => return Ok(()),
-            Err(error) => {
-                eprintln!("{}: {error}", self.path.display());
-                return Ok(());
-            }
-        };
-        for (id, flag) in seals.into_iter().enumerate() {
-            if let Some(skill) = runtime.skills.skills.get_mut(&(id as i32)) {
-                skill.set_command_blocked(flag != 0, &mut runtime.checker)?;
+        for key in [KEY, FUNCTION_SEAL] {
+            let seals = match self.load_flags::<COUNT>(key) {
+                Ok(Some(seals)) => seals,
+                Ok(None) => continue,
+                Err(error) => {
+                    eprintln!("{}: {error}", self.path.display());
+                    continue;
+                }
+            };
+            for (id, flag) in seals.into_iter().enumerate() {
+                if let Some(skill) = runtime.skills.skills.get_mut(&(id as i32)) {
+                    if key == KEY {
+                        skill.set_command_blocked(flag != 0, &mut runtime.checker)?;
+                    } else {
+                        skill.set_function_sealed(flag != 0);
+                    }
+                }
             }
         }
         Ok(())
@@ -365,7 +372,15 @@ impl CNRDConfigFile {
                     .is_some_and(|skill| skill.command_blocked),
             )
         });
-        self.save_struct(KEY, &seals)
+        let mut entries = vec![Self::encode_struct(KEY, &seals)?];
+        // B2DE30 单独遍历 0xDE 个技能编号。仅有普通指令的角色无须写第二份配置。
+        if runtime.skills.skills.values().any(|s| s.data.seal_enable == Some(true)) {
+            let functions: [u8; COUNT] = std::array::from_fn(|id| {
+                u8::from(runtime.skills.skills.get(&(id as i32)).is_some_and(|s| s.sealed))
+            });
+            entries.push(Self::encode_struct(FUNCTION_SEAL, &functions)?);
+        }
+        self.save_entries(&entries)
     }
 
     /// 缺少角色记录默认关闭。物理键的选择独立于账号键位表。
@@ -393,11 +408,16 @@ impl CNRDConfigFile {
 
     /// 定长结构共用原有校验、文件锁和原子写回流程。
     fn save_struct(&self, name: &str, flags: &[u8]) -> Result<()> {
+        self.save_entries(&[Self::encode_struct(name, flags)?])
+    }
+
+    /// 先编码同次提交的所有结构，两组封印只持有一次文件锁。
+    fn encode_struct(name: &str, flags: &[u8]) -> Result<String> {
         let mut entry = format!("{name}=");
         for byte in flags.iter().copied().chain([checksum(flags)]) {
             std::fmt::Write::write_fmt(&mut entry, format_args!("{byte:02X}"))?;
         }
-        self.save_entries(&[entry])
+        Ok(entry)
     }
     /// B2D7C0 的字段次序与 1076BF0 表。跳过协议常量和保留字段。
     pub(super) fn save_game(&self, game: dnf_protocol::options::GameSettings) -> Result<()> {
@@ -500,4 +520,33 @@ impl CNRDConfigFile {
 /// WritePrivateProfileStructW 在十六进制正文之后追加所有字节之和的低八位。
 fn checksum(bytes: &[u8]) -> u8 {
     bytes.iter().copied().fold(0, u8::wrapping_add)
+}
+
+/// B2C680 独立还原被动封印，不借指令键假装被动拥有指令。
+#[test]
+fn battle_mage_chaser_seal_config() -> Result<()> {
+    let archive = dnf_pvf::Archive::open(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
+        &dnf_pvf::KeyMaterial::default(),
+    )?;
+    let mut p = dnf_game::jobs::player::PlayerCharacter::load_job(
+        &archive, 3, [350., 230., 0.], 0, 0, 60, 3,
+    )?;
+    p.install_skills(&archive, &[[5, 1], [6, 1]])?;
+    let root = std::env::temp_dir().join(format!("battle-mage-chaser-seal-{}", std::process::id()));
+    fs::create_dir_all(&root)?;
+    let cfg = CNRDConfigFile { path: root.join("DNF.cfg"), section: "[battle_mage]".into() };
+    let s = &mut p.runtime.skills.skills;
+    assert!(s.get_mut(&5).unwrap().set_function_sealed(true));
+    cfg.save(&p.runtime)?;
+    assert_eq!(cfg.load_flags::<COUNT>(FUNCTION_SEAL)?.unwrap()[5], 1);
+    assert_eq!(cfg.load_flags::<COUNT>(KEY)?.unwrap()[5], 0);
+    p.runtime.skills.skills.get_mut(&5).unwrap().set_function_sealed(false);
+    cfg.restore(&mut p.runtime)?;
+    assert!(p.runtime.skills.skills[&5].sealed);
+    assert!(!p.runtime.skills.skills[&6].sealed);
+    fs::remove_file(&cfg.path)?;
+    fs::remove_file(cfg.path.with_extension("cfg.lock"))?;
+    fs::remove_dir(root)?;
+    Ok(())
 }

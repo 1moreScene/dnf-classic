@@ -774,8 +774,11 @@ impl ObjectWorld {
                 _ => continue,
             }
             // 预警和子物件由同一席位控制。所属怪物可能已经换主，不能继承 World 本帧的本地标志。
-            self.instances.iter_mut().find(|child|child.peer_id==Some(identity))
-                .context("missing warning child identity")?.receive_projectile(identity);
+            let separate = self.instances[i].separate_control;
+            let child = self.instances.iter_mut().find(|child|child.peer_id==Some(identity))
+                .context("missing warning child identity")?;
+            child.receive_projectile(identity);
+            if separate.is_some() { child.bind_separate_controller(false); }
             self.instances[i].warning = None;
             return Ok(true);
         }
@@ -1017,9 +1020,15 @@ impl MonsterWarning {
     pub(crate) fn install_parameters(&self,world:&mut ObjectWorld,owner:Option<Identity>,master:Option<Key>,
         target:[i32;2],position:[i32;3],right:bool,definition:Arc<ObjectDefinition>,particle:Option<Arc<ParticleDocument>>,
         level:i32,additional:Vec<u8>,now:i32,peer:Option<Identity>)->Result<u32> {
-        let [_,_,speed,mode]=self.params;
+        self.install_directed(world,owner,master,target,position,right,definition,particle,level,additional,now,peer,u8::from(right),self.params[2])
+    }
+    /// 4FAA40 将标记朝向和子对象方向分开编码，子对象方向四在发射时继承标记的朝向。
+    pub(crate) fn install_directed(&self,world:&mut ObjectWorld,owner:Option<Identity>,master:Option<Key>,
+        target:[i32;2],position:[i32;3],right:bool,definition:Arc<ObjectDefinition>,particle:Option<Arc<ParticleDocument>>,
+        level:i32,additional:Vec<u8>,now:i32,peer:Option<Identity>,direction:u8,speed:i32)->Result<u32> {
+        let mode=self.params[3];
         let header=WarningData{index:definition.index.try_into()?,level,position:position.map(|v|v as i16),
-            direction:u8::from(right),speed:speed.try_into()?};
+            direction,speed:speed.try_into()?};
         let motion=particle.as_deref().map(|doc|moving::movement(doc,doc.creation_pos,true)).transpose()?;
         let data=header.with_additional_data(motion.as_ref(),&additional);
         let id=world.install_warning_motion(self.marker.clone(),Warning{additional,rasa:None,tracking:None,definition,

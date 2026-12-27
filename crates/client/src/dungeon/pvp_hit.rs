@@ -8,6 +8,51 @@ use dnf_game::{
 };
 use dnf_protocol::peer::{HitPacket, ObjectMessage, SetStatePacket, passive_network};
 
+/// 678454、67B7DA 和 6769F1 由物件控制席针对已绑定的受体提交 13。
+/// 创建出的银弹附加攻击仍在本次遍历内完成，命中失败也结束对应的单发物件。
+fn direct_projectiles(
+    actor: &mut PlayerCharacter,
+    target: &mut PlayerCharacter,
+    rules: &dnf_game::combat::damage::DamageRules,
+    teams: [i32;2],
+    mut i: usize,
+    last_hit: &mut Option<i32>,
+    last_stuck: &mut i32,
+    outgoing: &mut Vec<dnf_protocol::nudp::PeerMessage>,
+    impacts: &mut crate::actor_hit::Impacts,
+) -> Result<()> {
+    let Some(id) = target.runtime.network_identity else {return Ok(())};
+    let now = actor.runtime.resources.now_ms;
+    let mut clock = actor.runtime.damage.clock;
+    while i < actor.objects.instances.len() {
+        let index = i;
+        i += 1;
+        let single=actor.objects.instances[index].pending_single_contact(id);
+        if !single && !actor.objects.instances[index].pending_gravity_contact(target.runtime.position()){continue;}
+        let mut objects = std::mem::take(&mut actor.objects.instances);
+        let o = &mut objects[index];
+        let result = (|| -> Result<bool> {
+            let Some(contact) = attempt_player_hit(actor,target,Some(o),None,teams,
+                HitTiming {last_hit:*last_hit,last_stuck,clock:&mut clock})? else {return Ok(false)};
+            let hit = receive_attack_hit(&contact,actor,target,rules,Some(o))?;
+            if !hit.received {return Ok(false);}
+            let stuck = contact.stuck;
+            outgoing.push(ObjectMessage::Hit(contact).message()?);
+            impacts.pending.extend(hit.effect);
+            *last_hit = Some(now);
+            Ok(!stuck && o.silver_bullet())
+        })();
+        let finish = if single {o.finish_native_contact_attempt()}else{Ok(())};
+        actor.objects.instances = objects;
+        let silver = result?;
+        finish?;
+        if silver {
+            actor.objects.shoot_silver_contact(index,id,now,outgoing)?;
+        }
+    }
+    Ok(())
+}
+
 /// 状态参数中的身份是 +48 返回的组合整数，不能拿命中历史下标或席位替代。
 fn key(id: [u16; 2]) -> u32 {
     u32::from(id[0]) << 16 | u32::from(id[1])
@@ -21,6 +66,11 @@ struct Defense {
 }
 
 impl pvp::Battle {
+    /// 688CA0、6B636D 的身体物件由施术者维护。两席按相同的敌我关系取当帧受体。
+    pub(super) fn gravity_enemies<'a>(&self,actor:u16,others:impl Iterator<Item=&'a ActiveCharacter>)->Vec<&'a PlayerCharacter>{
+        others.filter(|t|self.info.enemies(actor,t.actor_id)).map(|t|&t.player).collect()
+    }
+
     /// 79740A、796170、76DB6F 从已知房间查找目标。扯技的接触可能发生在前一个动作。
     pub(super) fn prepare_grab(
         &mut self,
@@ -45,6 +95,9 @@ impl pvp::Battle {
         if !source.player.bind_peer_grab(target, packet.state) {
             return false;
         }
+        if id == local.actor_id {
+            source.player.bind_peer_grab_pose(&local.player.runtime);
+        }
         self.contacts.remove(&(sender, id));
         true
     }
@@ -68,6 +121,21 @@ impl DungeonScene {
         let mut defense = Vec::new();
         let mut attacks = Vec::new();
         let mut clock = local.player.runtime.damage.clock;
+        if local.player.has_gravity_hits() {
+            let actors=p.gravity_enemies(local.actor_id,self.others.iter().map(|m|&m.active));
+            self.combat.battle.sync_gravity_hits(&mut local.player,&actors,now)?;
+        }
+        for i in 0..self.others.len() {
+            if !self.others[i].active.player.has_gravity_hits(){continue;}
+            let (before,rest)=self.others.split_at_mut(i);
+            let (owner,after)=rest.split_first_mut().unwrap();
+            let actors=p.gravity_enemies(owner.active.actor_id,std::iter::once(&*local)
+                .chain(before.iter().chain(after.iter()).map(|m|&m.active)));
+            self.combat.battle.sync_gravity_hits(&mut owner.active.player,&actors,now)?;
+            if let Some(seat)=self.local_seat{
+                owner.active.player.publish_gravity_landings(&mut local.player.objects,seat,&mut self.outgoing)?;
+            }
+        }
         for member in &mut self.others {
             let remote = &mut member.active;
             let id = remote.actor_id;
@@ -79,7 +147,10 @@ impl DungeonScene {
             let enemy = p.info.enemies(id, local.actor_id);
             let teams = [i32::from(p.team(id)?), i32::from(p.team(local.actor_id)?)];
             let mut direct = None;
+            let mut wall=None;
             if enemy {
+                local.player.sync_palm_body(&mut remote.player)?;
+                wall=remote.player.sync_palm_body(&mut local.player)?;
                 let outgoing =
                     local
                         .player
@@ -90,6 +161,12 @@ impl DungeonScene {
                     map,
                     Some(&mut self.outgoing),
                 )?;
+                if p.live(local.actor_id) && !local.player.runtime.hp.dead && !remote.player.runtime.hp.dead
+                    && p.hittable(id,now) && let Some(first)=local.player.objects.instances.iter()
+                        .position(|o|o.pending_single_contact(peer)||o.pending_gravity_contact(remote.player.runtime.position())) {
+                    direct_projectiles(&mut local.player,&mut remote.player,&local.rules,[teams[1],teams[0]],first,
+                        &mut member.last_hit,&mut member.last_stuck,&mut self.outgoing,&mut self.impacts)?;
+                }
                 // 7978CD、7893B5、78ACB6 由施放端指定接触点，不能再对全场扫一次攻击框。
                 if let Some(bounds) = outgoing
                     && p.live(local.actor_id)
@@ -127,6 +204,13 @@ impl DungeonScene {
             if !p.live(id) || !p.hittable(local.actor_id, now) || local.player.runtime.hp.dead {
                 continue;
             }
+            if enemy && !local.player.objects.instances.is_empty() {
+                let mut packets=Vec::new();
+                self.combat.battle.attack_duel_guards(&mut remote.player,&mut local.player,&mut packets)?;
+                for packet in packets {
+                    self.outgoing.push(ObjectMessage::Hit(packet).message()?);
+                }
+            }
             let mut objects = std::mem::take(&mut remote.player.objects.instances);
             let mut projectiles = Vec::new();
             let result = (|| -> Result<()> {
@@ -137,9 +221,10 @@ impl DungeonScene {
                     let contact = if let Some(o) = object.as_deref() {
                         if o.dead
                             || !o.attack_enabled
+                            || o.gravity_direct()
                             // 69B030 的爆炸仍属于施法者，但 51E7F0 从受击控制席分配身份。
                             || (o.local_identity()[0] != passive_network(member.seat)
-                                && !(o.is_contact_explosion_of(peer)
+                                && !(o.created_on_target_of(peer)
                                     && o.network_identity().is_some_and(|[net, _]| {
                                         p.info.seats.changes.iter().enumerate().any(|(i, s)| {
                                             passive_network(i as u8) == net
@@ -151,7 +236,7 @@ impl DungeonScene {
                         {
                             continue;
                         }
-                        None
+                        wall.filter(|(identity,_)|Some(*identity)==o.network_identity()).map(|(_,point)|point)
                     } else {
                         direct
                     };
@@ -233,6 +318,11 @@ impl DungeonScene {
             })();
             remote.player.objects.instances = objects;
             result?;
+            if enemy && let Some(seat)=self.local_seat {
+                remote.player.publish_palm_body(&mut local.player,passive_network(seat),now,&mut self.outgoing)?;
+                remote.player.objects.send_contact_children(local.actor_id,passive_network(seat),
+                    &mut local.player.objects,now,&mut self.outgoing)?;
+            }
             // 恢复实例集合后才允许追加子物件，先发命中 13h，再发子物件 15h。
             if !projectiles.is_empty() {
                 for (projectile, contact) in projectiles {
@@ -302,15 +392,36 @@ impl DungeonScene {
         }
         let enemy = p.info.enemies(source.actor_id, id);
         let actor = &mut source.player;
+        if target.player.owns_guard(packet.target) {
+            if !enemy {return Ok(false)}
+            return self.combat.battle.receive_duel_guard_hit(actor,&mut target.player,packet);
+        }
         let body = actor.runtime.network_identity == Some(packet.attacker);
+        let wall=enemy && !body && actor.receive_palm_wall(packet,&target.player);
         #[cfg(debug_assertions)]
         let trace = (body && actor.runtime.controlling)
             .then(|| crate::characters::pvp_delay::contact(actor, packet))
             .flatten();
-        let mut objects = std::mem::take(&mut actor.objects.instances);
-        let object = objects
+        // 本体 +268 会查询待机炫纹并创建新物件。只在物件本身接触时移出持有表。
+        let mut objects = if body {Vec::new()} else {std::mem::take(&mut actor.objects.instances)};
+        let mut object = objects
             .iter_mut()
             .find(|o| o.local_identity() == packet.attacker);
+        // 5D77B7 的发起权在受体，不能用普通的受击席通知伪造一次未曾挂接的命中。
+        if let Some(o)=object.as_deref_mut().filter(|o|o.fluore_circle()){
+            let t=&target.player.runtime;
+            let key=dnf_game::combat::hit_history::HitHistory::party_target(packet.target);
+            if !enemy || o.area_contact_for(packet.target,t.position(),t.height,true).is_none()
+                || !o.with_collision_history_mut(|h|h.objects.insert(key)){
+                actor.objects.instances=objects;
+                return Ok(false);
+            }
+        }
+        // 施放端指定的 13 不能再从受击方反向提交。
+        if !wall && object.as_deref().is_some_and(|o|o.native_contact_only()||o.gravity_direct()) {
+            actor.objects.instances = objects;
+            return Ok(false);
+        }
         let attack = object
             .as_deref()
             .and_then(|o| o.attack.as_ref())
@@ -331,7 +442,7 @@ impl DungeonScene {
         } else {
             None
         };
-        actor.objects.instances = objects;
+        if !body {actor.objects.instances = objects;}
         let Some(hit) = result.transpose()? else {
             return Ok(false);
         };
@@ -342,6 +453,14 @@ impl DungeonScene {
         party_hit::projectile_contacts(actor, std::slice::from_ref(packet), Some(id), false, now)?;
         self.impacts.pending.extend(hit.effect);
         member.last_hit = Some(now);
+        // 6769F1 由弹体控制席创建光属性临时命中。目标席只回放随后携带真实接触点的 13。
+        if enemy && actor.runtime.controlling && !packet.stuck && !body
+            && let Some(parent)=actor.objects.instances.iter().position(|o|o.local_identity()==packet.attacker && o.silver_bullet())
+            && let Some(child)=actor.objects.shoot_silver_contact(parent,packet.target,now,&mut self.outgoing)? {
+            let teams=[i32::from(p.team(source.actor_id)?),i32::from(p.team(id)?)];
+            direct_projectiles(actor,&mut target.player,&source.rules,teams,child,
+                &mut member.last_hit,&mut member.last_stuck,&mut self.outgoing,&mut self.impacts)?;
+        }
         #[cfg(debug_assertions)]
         if let Some(trace) = trace {
             trace.report(actor, packet);

@@ -8,7 +8,8 @@ use crate::{
         movement::{MovementAxisParameters, MovementDirection},
         movement_control::MovementAxisControl,
         runtime::CharacterRuntime,
-        skill_control::PlayerSkillInput,
+        skill_control::PlayerSkillControl,
+        player_skill_environment::PlayerSkillEnvironment,
         state::{CharacterState, PauseKind},
     },
     jobs::{
@@ -22,10 +23,27 @@ use anyhow::{Context, Result, ensure};
 use dnf_pvf::Archive;
 
 pub(in crate::jobs) struct Fighter {
+    pub(in crate::jobs) strikes: super::strikes::Strikes,
+    pub(in crate::jobs) brawler_strikes: super::brawler_strikes::BrawlerStrikes,
+    pub(in crate::jobs) provocation: super::brawler::Provocation,
+    pub(in crate::jobs) blood: super::brawler::Blood,
+    pub(in crate::jobs) venom: super::brawler_venom::Venom,
+    pub(in crate::jobs) striker: super::striker::Striker,
+    pub(in crate::jobs) combo: super::striker_combo::StrikerCombo,
+    pub(in crate::jobs) strongest: super::strongest::StrongestLowKick,
+    pub(in crate::jobs) status: super::striker_status::StrikerStatus,
+    pub(in crate::jobs) grappler: super::grappler::strikes::Strikes,
+    pub(in crate::jobs) suplex: super::throw::Suplex,
+    pub(in crate::jobs) projectiles: super::projectiles::Projectiles,
+    pub(in crate::jobs) flower: super::nen_flower::NenFlower,
+    pub(in crate::jobs) aura: super::nen_aura::NenAura,
+    crouch: super::crouch::Crouch,
     dash_attack: u32,
     dash_layers: usize,
     moved: bool,
     contacted: bool,
+    definite_equipment: String,
+    definite_active: bool,
     strong_equipment: String,
     gang_layer: usize,
     strong_active: bool,
@@ -40,6 +58,7 @@ impl Fighter {
         effects: &mut Vec<EffectAnimation>,
         melee_start: usize,
     ) -> Result<Self> {
+        crate::character::casting::Casting::load_pair(pvf, r, 2)?;
         let now = r.resources.now_ms;
         r.resources.motions.load_extra(pvf, 54, now)?;
         let dash_attack = r
@@ -85,10 +104,29 @@ impl Fighter {
             scale: 1.,
         });
         Ok(Self {
+            flower: super::nen_flower::NenFlower::load(pvf, r, effects, melee_start)?,
+            aura: super::nen_aura::NenAura::load(pvf, r, effects, melee_start)?,
+            crouch: super::crouch::Crouch::load(pvf, r)?,
+            strikes: super::strikes::Strikes::load(pvf, r, effects, melee_start)?,
+            brawler_strikes: super::brawler_strikes::BrawlerStrikes::load(pvf, r, effects, melee_start)?,
+            provocation: super::brawler::Provocation::load(pvf)?,
+            blood: super::brawler::Blood::load(pvf)?,
+            venom: super::brawler_venom::Venom::load(pvf, r, effects, melee_start)?,
+            striker: super::striker::Striker::load(pvf, r, effects, melee_start)?,
+            combo: super::striker_combo::StrikerCombo::load(pvf, r, effects, melee_start)?,
+            strongest: super::strongest::StrongestLowKick::load(pvf, r, effects, melee_start)?,
+            status: super::striker_status::StrikerStatus::load(pvf, effects, melee_start, now)?,
+            grappler: super::grappler::strikes::Strikes::load(pvf, r, effects, melee_start)?,
+            suplex: super::throw::Suplex::load(pvf, r, effects, melee_start)?,
+            projectiles: super::projectiles::Projectiles::load(pvf, r, effects, melee_start)?,
             dash_attack,
             dash_layers,
             moved: false,
             contacted: false,
+            definite_equipment: r.resources.motions.temporary_equipment.cache(
+                pvf, "equipment/character/fighter/custom/definitegrab.equ", 1,
+            )?,
+            definite_active: false,
             strong_equipment,
             gang_layer,
             strong_active: false,
@@ -96,24 +134,75 @@ impl Fighter {
         })
     }
 
+    /// 6E9489 按 FE800C 的顺序匹配第三组投掷动作，6E9679 再检查念气环绕。
+    fn request_casting(
+        &self,
+        input: &mut (impl crate::character::skill_control::PlayerSkillInput
+            + crate::character::skill_control::CastingSkillValues),
+        queue: &mut crate::character::StateRequestQueue,
+    ) -> Result<bool> {
+        use crate::character::{casting::Casting, skill_use::SkillUseOptions};
+        for id in [super::illusion::SKILL, 69, 15, 42, 36, 30, 31, 40] {
+            if input.match_skill(id)?.is_none()
+                || id == 40 && self.aura.full(input.static_skill_data(id, 2)?)
+                || !input.use_skill(id, SkillUseOptions::STANDARD)?
+            {
+                continue;
+            }
+            let column = i32::from(matches!(id, 69 | 40));
+            let mut args = Casting::arguments(
+                id, input.casting_time(id)?, input.static_skill_data(id, column)?, 2,
+            ).to_vec();
+            if matches!(id, 36 | 30 | 31) {
+                args.extend([1000, 1000, input.static_skill_data(id, 1)? / 2]);
+            }
+            return Ok(queue.request(CharacterState::Casting, args, 1, true, false));
+        }
+        Ok(false)
+    }
+
     /// 6EAF33 经共同输入、扣费和状态队列；强制崩拳仍由 DCEC58 中的九十三控制允许位。
     pub(in crate::jobs) fn process(
+        &mut self,
         control: &CommonActionControl,
-        input: &mut impl PlayerSkillInput,
+        vertical: MovementDirection,
+        input: &mut PlayerSkillControl<'_, PlayerSkillEnvironment>,
         queue: &mut crate::character::StateRequestQueue,
     ) -> Result<bool> {
         if !control.controlling || control.pause_kind == PauseKind::Full {
             return Ok(false);
         }
+        if super::striker::Striker::shoulder_input(control, input, queue)? {
+            return Ok(true);
+        }
         if matches!(control.state,CharacterState::Standing|CharacterState::Running) {
-            for skill in [super::buff::STRONG_FIST,super::buff::SUPER_ARMOR] {
+            if basic::request_skill(input, queue, super::crouch::SKILL,
+                CharacterState::for_job(FighterState::Crouch), &[])? || self.request_casting(input, queue)?
+                || self.flower.request(input, queue)? {
+                return Ok(true);
+            }
+            // 6EAB96 的 FE7FD4 表，弱点感知位于涂毒和双重投掷之间。
+            for skill in [super::buff::SUPER_ARMOR, super::buff::STRONG_FIST, super::brawler::POISON, super::striker_status::AIM]
+                .into_iter().chain(super::brawler::BUFFS.into_iter().filter(|&s| s != super::brawler::POISON))
+                .chain([super::grappler::DEFINITE, 79, super::striker_status::SHIFT]) {
                 if basic::request_skill(input,queue,skill,CharacterState::Buff,&[skill])? {
                     return Ok(true);
                 }
             }
         }
+        if self.strongest.process(control, input, queue)?
+            || self.strikes.process(control, input, queue, vertical)?
+            || super::brawler_strikes::BrawlerStrikes::process(control, input, queue)?
+            || self.venom.process(control, input, queue)?
+            || super::striker::Striker::close_input(control, input, queue)?
+            || super::throw::Suplex::process(control, input, queue)?
+            || self.projectiles.process(control, input, queue)? {
+            return Ok(true);
+        }
         if super::whirl::WhirlwindKick::process(control,input,queue)? {return Ok(true);}
-        if !matches!(control.state, CharacterState::Standing|CharacterState::Running|
+        if self.combo.process(control, input, queue)? {return Ok(true);}
+        if !super::striker_status::shift_state(control.state)
+            && !matches!(control.state, CharacterState::Standing|CharacterState::Running|
             CharacterState::NormalAttack|CharacterState::DashAttack) {return Ok(false);}
         basic::request_skill(
             input,
@@ -123,6 +212,16 @@ impl Fighter {
             &[],
         )
     }
+    /// 6DC670 从旋风腿起跳点、升龙拳阶段或实际高度得到地空条件。
+    pub(in crate::jobs) fn prepare_shift(&self, r: &mut CharacterRuntime) -> Result<()> {
+        let ground = match r.action.state.job::<FighterState>() {
+            Some(FighterState::WhirlwindKick) => self.whirl.from_ground,
+            Some(FighterState::RisingUpper) => self.combo.rising_start(),
+            _ => r.position()[2] <= 0,
+        };
+        self.status.prepare_shift(r, ground)
+    }
+
     /// 6F8F10 正常成功后启用缓存；原 +104 的 GangCast 不在回到站立时立即撤下。
     pub(in crate::jobs) fn finish_buff(
         &mut self,
@@ -130,6 +229,11 @@ impl Fighter {
         r: &mut CharacterRuntime,
         effects: &mut PlayerEffects,
     ) -> Result<()> {
+        if id == super::grappler::DEFINITE {
+            r.resources.motions.temporary_equipment.activate(&self.definite_equipment, true)?;
+            self.definite_active = true;
+            return effects.attach_persistent_melee(r, self.gang_layer);
+        }
         if id != super::buff::STRONG_FIST {
             return Ok(());
         }
@@ -142,6 +246,11 @@ impl Fighter {
     }
     /// 6E2BB0 在输入前检查原附加对象有效位，期限或驱散失效后同步撤下两套动画列表。
     pub(in crate::jobs) fn advance_lifecycle(&mut self, r: &mut CharacterRuntime) -> Result<()> {
+        // 6E2BE6 由附加对象有效位卸下手部装备。解除时不改强拳自己的倍率。
+        if self.definite_active && !r.common_skills.active(super::grappler::DEFINITE) {
+            r.resources.motions.temporary_equipment.activate(&self.definite_equipment, false)?;
+            self.definite_active = false;
+        }
         self.refresh_attack_scale(r);
         if self.strong_active && !r.common_skills.active(super::buff::STRONG_FIST) {
             r.resources
@@ -163,13 +272,26 @@ impl Fighter {
 
     /// 按职业枚举识别，其他职业同号状态不得进入 CNFighter。
     pub(in crate::jobs) fn handles(state: CharacterState) -> bool {
-        state.job::<FighterState>() == Some(FighterState::DashPunch)
+        matches!(state.job::<FighterState>(), Some(FighterState::DashPunch | FighterState::NenFlower))
             || super::whirl::WhirlwindKick::handles(state)
+            || super::crouch::Crouch::handles(state)
+            || super::strikes::Strikes::handles(state)
+            || super::brawler_strikes::BrawlerStrikes::handles(state)
+            || super::brawler_venom::Venom::handles(state)
+            || super::striker::Striker::handles(state)
+            || super::striker_combo::StrikerCombo::handles(state)
+            || super::strongest::StrongestLowKick::handles(state)
+            || super::grappler::strikes::Strikes::handles(state)
+            || super::throw::Suplex::handles(state)
     }
 
     /// 旋风腿原更新位于职业输入之前，不能放到崩拳首帧移动的输入后位置。
-    pub(in crate::jobs) fn advance_periodic(&mut self,r:&mut CharacterRuntime,effects:&mut PlayerEffects,jump:bool)->Result<()> {
-        self.whirl.advance(r,effects,jump)
+    pub(in crate::jobs) fn advance_periodic(&mut self,r:&mut CharacterRuntime,effects:&mut PlayerEffects,commands:crate::character::actions::CommonCommandMatches,modifier:&mut SkillModifierChain)->Result<()> {
+        self.brawler_strikes.refresh_bonus(r,modifier);
+        self.combo.advance(r, effects, commands, modifier)?;
+        self.venom.press_attack(commands.attack);
+        self.crouch.advance(r, commands);
+        self.whirl.advance(r,effects,commands.jump)
     }
 
     /// 6F27EC…6F2AFA 保留原 [2,2] 速率来源；其 fixed 参数虽预乘列六，仍会被公共来源覆盖。
@@ -179,7 +301,38 @@ impl Fighter {
         request: ActionEntryRequest,
         modifier: &mut SkillModifierChain,
         effects: &mut PlayerEffects,
+        quality: usize,
     ) -> Result<()> {
+        if request.state.job::<FighterState>() == Some(FighterState::NenFlower) {
+            return self.flower.enter(r, request, modifier, effects, quality);
+        }
+        if super::crouch::Crouch::handles(request.state) {
+            return self.crouch.enter(r, request, modifier);
+        }
+        if super::strikes::Strikes::handles(request.state) {
+            return self.strikes.enter(r, request, modifier, effects);
+        }
+        if super::brawler_strikes::BrawlerStrikes::handles(request.state) {
+            return self.brawler_strikes.enter(r, request, modifier, effects);
+        }
+        if super::brawler_venom::Venom::handles(request.state) {
+            return self.venom.enter(r, request, modifier, effects, quality);
+        }
+        if super::striker::Striker::handles(request.state) {
+            return self.striker.enter(r, request, modifier, effects);
+        }
+        if super::striker_combo::StrikerCombo::handles(request.state) {
+            return self.combo.enter(r, request, modifier, effects, quality);
+        }
+        if super::strongest::StrongestLowKick::handles(request.state) {
+            return self.strongest.enter(r, request, modifier, effects, quality);
+        }
+        if super::grappler::strikes::Strikes::handles(request.state) {
+            return self.grappler.enter(r, request, modifier, effects);
+        }
+        if super::throw::Suplex::handles(request.state) {
+            return self.suplex.enter(r, request, modifier, effects, quality);
+        }
         if super::whirl::WhirlwindKick::handles(request.state) {
             return self.whirl.enter(r,request,modifier,effects);
         }
@@ -231,6 +384,10 @@ impl Fighter {
         r: &mut CharacterRuntime,
         modifier: &mut SkillModifierChain,
     ) -> Result<()> {
+        self.grappler.advance(r)?;
+        if super::brawler_strikes::BrawlerStrikes::handles(r.action.state) {
+            return self.brawler_strikes.advance(r, modifier);
+        }
         if r.action.state.job::<FighterState>() != Some(FighterState::DashPunch) {
             return Ok(());
         }
@@ -293,12 +450,23 @@ impl Fighter {
         r: &mut CharacterRuntime,
         effects: &mut PlayerEffects,
         stuck: bool,
+        world: &mut crate::passive_object::ObjectWorld,
     ) -> Result<()> {
+        self.grappler.hit(r, stuck)?;
         if super::whirl::WhirlwindKick::handles(r.action.state) {
             super::whirl::WhirlwindKick::hit(r);
             return Ok(());
         }
-        if !Self::handles(r.action.state) || stuck || self.contacted {
+        if super::strikes::Strikes::handles(r.action.state) {
+            return self.strikes.hit(r, stuck, world);
+        }
+        if super::striker_combo::StrikerCombo::handles(r.action.state) {
+            return self.combo.hit(r, effects, stuck);
+        }
+        if super::strongest::StrongestLowKick::handles(r.action.state) {
+            return self.strongest.hit(r, effects, stuck, world);
+        }
+        if r.action.state.job::<FighterState>() != Some(FighterState::DashPunch) || stuck || self.contacted {
             return Ok(());
         }
         self.contacted = true;
@@ -312,11 +480,38 @@ impl Fighter {
     }
 
     /// 6ED82B 的三个原缓存层在离开状态时全部撤下，缓存本身保留供下次发动。
-    pub(in crate::jobs) fn leave(&mut self, r: &mut CharacterRuntime, effects: &mut PlayerEffects) {
-        if super::whirl::WhirlwindKick::handles(r.action.state) {self.whirl.leave(r);}
-        if Self::handles(r.action.state) {
+    pub(in crate::jobs) fn leave(&mut self, r: &mut CharacterRuntime, effects: &mut PlayerEffects,
+        state: CharacterState, env: &mut crate::character::player_skill_environment::PlayerSkillEnvironment) -> Result<()> {
+        if super::throw::Suplex::handles(r.action.state) {
+            if r.action.state.job::<FighterState>() == Some(FighterState::TryGrab)
+                && let Some(images) = &mut effects.frame_afterimages { images.stop(); }
+            self.suplex.holds.throw_cooldown(r,env,state)?;
+            self.suplex.leave(r,state)?;
+        }
+        if super::grappler::strikes::Strikes::handles(r.action.state) { self.grappler.leave(r,state,effects)?; }
+        self.strikes.leave(r, state, env)?;
+        self.brawler_strikes.leave(r, &mut env.modifier);
+        self.venom.leave(r, state, &mut env.modifier)?;
+        if super::striker_combo::StrikerCombo::handles(r.action.state) {
+            self.combo.leave(r, effects, state, &mut env.modifier)?;
+        }
+        if super::strongest::StrongestLowKick::handles(r.action.state) {
+            self.strongest.leave(r, effects, state)?;
+        }
+        self.striker.leave();
+        self.crouch.leave(r, &mut env.modifier)?;
+        self.status.leave(r, effects, state, env)?;
+        if super::whirl::WhirlwindKick::handles(r.action.state) {self.whirl.leave(r, state);}
+        // 6EDA89 只有整套追击结束才统一撤下四段缓存。
+        // 6ED6B9→6ED7BB 仅在实际离开 42 时卸下闪电之舞的首踢层。
+        // 6ED87B 纷影连环踢从转身到末拳保留 +3714..371C。
+        let continuing = state == r.action.state
+            && (matches!(state.job::<FighterState>(), Some(FighterState::DashAfterDash | FighterState::LightningDance))
+                || self.combo.keeping_turn(r.action.state));
+        if !continuing && (Self::handles(r.action.state) || r.action.state == CharacterState::Casting) {
             effects.clear_phase();
         }
+        Ok(())
     }
 }
 

@@ -4,7 +4,7 @@ use crate::{
     particle_quality::EffectFrame,
     random::{SeededRandom, interpolate_range},
 };
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use dnf_pvf::particle::{Axis, ParticleDocument};
 use std::sync::LazyLock;
 
@@ -35,6 +35,43 @@ pub struct Spawn {
     pub position: [f32; 3],
     pub rotation: [f32; 3],
     pub variation: Variation,
+}
+
+impl Spawn {
+    /// 93D950 在发送前将直线轴两端按同一个随机数缩放。观察端不重复抽取。
+    pub(crate) fn straight_document(&self, base:&ParticleDocument)->Result<ParticleDocument>{
+        let mut doc=base.clone();
+        for (axis,delta) in doc.axes.iter_mut().zip(self.variation.amplitude) {
+            ensure!(axis.kind=="[straight line]", "not a straight burst");
+            axis.first=axis.first.map(|x|scaled(x,delta));
+        }
+        doc.rotation=self.rotation.map(|x|x as i32);
+        doc.changing_term=scaled(doc.changing_term,self.variation.term);
+        doc.life=doc.life.map(|x|if x==0{0}else{scaled(x,self.variation.life).max(1)});
+        Ok(doc)
+    }
+}
+
+/// 93D950..93DAB0 核对同一次取样可能产生的直线运动块，不能仅验证两个端点各自的范围。
+pub(crate) fn accepts_straight(base:&ParticleDocument,m:&dnf_protocol::peer::ParticleMovement)->Result<Option<ParticleDocument>>{
+    if !valid_rotation(base,m.rotation){return Ok(None);}
+    let width=base.random_range.checked_mul(10).context("particle random range overflow")?;
+    let range=-width/2..=width-width/2;
+    let mut doc=base.clone();
+    for (axis,first) in doc.axes.iter_mut().zip(m.first){
+        if axis.kind!="[straight line]" || !range.clone().any(|d|axis.first.map(|x|scaled(x,d))==first){
+            return Ok(None);
+        }
+        axis.first=first;
+    }
+    if !range.clone().any(|d|scaled(base.changing_term,d)==m.changing_term)
+        || !range.clone().any(|d|match base.life{
+            Some(x) if x!=0=>scaled(x,d).max(1)==m.life,_=>m.life==0
+        }) {return Ok(None);}
+    doc.changing_term=m.changing_term;
+    doc.life=base.life.map(|_|m.life);
+    doc.rotation=m.rotation.map(i32::from);
+    Ok((crate::passive_object::moving::movement(&doc,m.position,m.right)?==*m).then_some(doc))
 }
 
 pub struct Emitter {
@@ -404,9 +441,13 @@ fn rotate_vectors<const N: usize>(mut points: [[f32; 3]; N], angles: [f32; 3]) -
     points
 }
 /// 676060 用本次 PTL 运动块的两轴角度投影到画面，6765E0 只在枪弹首次更新时安装。
-pub(crate) fn screen_rotation([yaw,pitch]:[f32;2])->f32 {
+pub(crate) fn screen_rotation(angles:[f32;2])->f32 {
+    screen_rotation_offset(angles,0.)
+}
+/// 64DC88 在 676060 的返回值尚未写回单精度前追加弧度。
+pub(crate) fn screen_rotation_offset([yaw,pitch]:[f32;2],offset:f32)->f32 {
     let [x,y,z]=rotate([100.,0.,0.],[yaw,pitch,0.]);
-    (f64::from(z)-f64::from(SCALE[1])*f64::from(y)*f64::from(0.01_f32)).atan2(f64::from(x)) as f32
+    ((f64::from(z)-f64::from(SCALE[1])*f64::from(y)*f64::from(0.01_f32)).atan2(f64::from(x))+f64::from(offset)) as f32
 }
 
 /// 93C910 将变化区间拆成完整段和当前段。直线按平均速度，振荡按平均周期累计相位。

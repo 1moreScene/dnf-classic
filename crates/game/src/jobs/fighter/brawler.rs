@@ -1,0 +1,279 @@
+//! CNFighter 的异常附加与挑衅。职业代码只负责选列、创建参数和目标，公共消费者持有计时与命中。
+use crate::{
+    action::Kind,
+    attack::AttackActiveStatus,
+    character::{
+        active_status::ActiveStatus,
+        change_weapon_color::{CNChangeWeaponColor, WeaponColorPhase},
+        equipment_attack::StatusEnchantment,
+        mastery::PassiveDefense,
+        movement::MovementDirection,
+        runtime::CharacterRuntime,
+    },
+    jobs::player::PlayerCharacter,
+    passive_object::EffectClip,
+    skill::{SkillCollection, SkillModifierChain},
+};
+use anyhow::{Context, Result};
+use dnf_protocol::peer::SkillTargetPacket;
+use dnf_pvf::{Archive, equipment::ChangeStatus};
+use std::{collections::BTreeSet, sync::Arc};
+
+mod blood;
+#[cfg(test)]
+mod tests;
+pub(in crate::jobs) use blood::{Blood, on_hit, receive_blood};
+
+pub(in crate::jobs) const POISON: i32 = 38;
+pub const DOUBLE_THROW: i32 = 43;
+pub(crate) const TAUNT: i32 = 44;
+pub(super) const BUFFS: [i32; 3] = [POISON, DOUBLE_THROW, TAUNT];
+
+/// 6D9240 先完成技能的公共使用，再只为念气类投一次千分数。命中分支不请求原动作。
+pub(in crate::jobs) fn overstrain(
+    skills: &SkillCollection,
+    id: i32,
+    env: &mut crate::character::player_skill_environment::PlayerSkillEnvironment,
+    damage: &mut crate::character::damage::DamageRuntime,
+) -> Option<i32> {
+    let s = skills.skills.get(&33).filter(|s| s.level > 0)?;
+    if skills.skills.get(&id)?.data.skill_class != Some(1) {
+        return None;
+    }
+    let chance = s.static_data(0, Some(env));
+    (((damage.random_value() % 1000) as i32) < chance).then(|| s.static_data(1, Some(env)))
+}
+
+/// 6D92DD 经 +428 请求自身眩晕，随后经公共使用入口通知被动技能，观察端只消费 0E。
+pub(in crate::jobs) fn stun(p: &mut PlayerCharacter, level: i32) -> Result<()> {
+    let r = &mut p.runtime;
+    let slot =
+        ActiveStatus::Stun.parameters(&r.resources.statuses.table, level, r.queue.object_flags);
+    let source = crate::character::active_status::ActiveStatusSource::character(r)?;
+    r.request_active_status(&slot, source)?;
+    p.usage.try_use_skill(
+        33,
+        r.skills.skills.get(&33),
+        crate::character::skill_use::SkillUseOptions::STANDARD,
+        &mut p.skill_environment,
+    )?;
+    Ok(())
+}
+
+/// 6DD3EA、6DD668 → 5CC2D0、5CC4A0。剧毒抵抗取角色修正，猛毒之血从职业表无所有者读取。
+pub(crate) fn passive_defense(
+    skills: &SkillCollection,
+    modifier: &mut SkillModifierChain,
+    defense: &mut PassiveDefense,
+) {
+    for id in [32, 65] {
+        if let Some(s) = skills.skills.get(&id).filter(|s| s.level > 0) {
+            let value = if id == 32 {
+                s.static_data(0, Some(modifier))
+            } else {
+                s.static_data(0, None)
+            };
+            defense.resistances.push(("[poison resistance]", value));
+        }
+    }
+}
+
+/// 6F9937..6F9996 的 562760 末参为十三，用有符号乘法和整除保留小额伤害的截断。
+pub(crate) fn poison_damage(
+    r: &CharacterRuntime,
+    modifier: &mut SkillModifierChain,
+    damage: i32,
+) -> i32 {
+    let Some(mastery) = r.skills.skills.get(&65).filter(|s| s.level > 0) else {
+        return damage;
+    };
+    damage.wrapping_add(damage.wrapping_mul(mastery.attack_percent(5, Some(modifier))) / 100)
+}
+
+/// 6F98AB..6F9A68。整次涂毒只有一个附加，强度在成功时结算，后续换武器只重建着色层。
+pub(in crate::jobs) fn enchant(
+    r: &mut CharacterRuntime,
+    modifier: &mut SkillModifierChain,
+    order: u64,
+    duration: i32,
+) {
+    let s = &r.skills.skills[&POISON];
+    let mut col = |i| s.level_data(i, s.level, Some(modifier));
+    let [probability, level, period, damage] = [1, 2, 3, 4].map(&mut col);
+    let status = AttackActiveStatus {
+        status: ActiveStatus::Poison as i32,
+        probability: crate::numeric::truncate_i32(f64::from(probability) * f64::from(0.1f32))
+            as f32,
+        level,
+        duration: period,
+        parameters: vec![poison_damage(r, modifier, damage)],
+    };
+    let res = &mut r.resources;
+    let start = res.now_ms;
+    res.status_enchantment = Some(StatusEnchantment {
+        skill: POISON,
+        order,
+        start,
+        duration,
+        status,
+    });
+    // 5B7400 按五百毫秒半周期在透明度五十和一百七十之间往返。
+    let phase = WeaponColorPhase {
+        effect: 0,
+        blend: true,
+        colors: [0x32bc197d, 0xaabc197d],
+        duration: 500,
+        triangle: true,
+    };
+    res.weapon_colors.retain(|c| c.skill != POISON);
+    res.weapon_colors.push(CNChangeWeaponColor {
+        skill: POISON,
+        start,
+        duration,
+        weapon_types: vec![],
+        first: phase,
+        second: phase,
+        change_at: -1,
+    });
+    res.play("BUFF_POISON_SPREAD");
+}
+
+pub(in crate::jobs) struct Provocation {
+    waves: Vec<EffectClip>,
+    marker: Arc<EffectClip>,
+}
+
+impl Provocation {
+    /// 6F90E5 按一至三创建独立波纹，5CD367 另载目标头顶的动画。
+    pub(super) fn load(pvf: &Archive) -> Result<Self> {
+        let waves = [
+            "character/fighter/effect/animation/provocation1.ani",
+            "character/fighter/effect/animation/provocation2.ani",
+            "character/fighter/effect/animation/provocation3.ani",
+        ]
+        .into_iter()
+        .map(|path| EffectClip::load(pvf, path))
+        .collect::<Result<_>>()?;
+        Ok(Self {
+            waves,
+            marker: Arc::new(EffectClip::load(
+                pvf,
+                "character/fighter/effect/animation/provocationed.ani",
+            )?),
+        })
+    }
+}
+
+pub(crate) struct Taunt {
+    pub source: [u16; 2],
+    pub targets: Vec<[u16; 2]>,
+    pub start: i32,
+    pub duration: i32,
+    pub penalty: ChangeStatus,
+    pub resistance: ChangeStatus,
+    pub resistance_duration: i32,
+    pub marker: Arc<EffectClip>,
+}
+
+/// 6F9057..6F9202 只有控制者按半径选敌，双方均按施放时的直径播放独立图形。
+pub(in crate::jobs) fn begin_taunt(p: &mut PlayerCharacter) -> Result<()> {
+    let r = &mut p.runtime;
+    let skill = &r.skills.skills[&TAUNT];
+    let m = &mut p.skill_environment.modifier;
+    let diameter = skill.level_data(1, skill.level, Some(m));
+    let visuals = &p.fighter.as_ref().context("missing CNFighter")?.provocation;
+    let now = r.resources.now_ms;
+    for clip in &visuals.waves {
+        let mut wave = clip.independent(
+            now,
+            r.position(),
+            r.resources.facing == MovementDirection::Right,
+        )?;
+        wave.scale = diameter as f32 * f32::from_bits(0x3af74e40);
+        p.objects.effects.push(wave);
+    }
+    let Some(source) = r.network_identity else {
+        return Ok(());
+    };
+    let mut effect = Taunt {
+        source,
+        targets: Vec::new(),
+        start: now,
+        duration: skill.level_data(0, skill.level, Some(m)),
+        penalty: ChangeStatus {
+            kind: 33,
+            percent: false,
+            value: skill.level_data(2, skill.level, Some(m)) as f32 * 0.1,
+        },
+        resistance: ChangeStatus {
+            kind: 26,
+            percent: false,
+            value: -skill.level_data(8, skill.level, None) as f32,
+        },
+        resistance_duration: skill.level_data(0, skill.level, None),
+        marker: visuals.marker.clone(),
+    };
+    if r.controlling {
+        effect.targets = p.objects.collect_area(
+            source,
+            r.position(),
+            diameter / 2,
+            false,
+            |candidate, ally| {
+                if ally { None } else { candidate.network }
+            },
+        );
+        r.common_skills.area_packet = Some(SkillTargetPacket {
+            identity: source,
+            skill: TAUNT as u8,
+            targets: effect.targets.clone(),
+        });
+        r.common_skills.taunt = Some(effect);
+    } else {
+        r.common_skills.pending_taunt = Some(effect);
+    }
+    Ok(())
+}
+
+/// 4EA520 按双标识消费一次原目标表。拒绝重复、同队及物件，已注销目标不恢复也不重新圈选。
+pub(in crate::jobs) fn receive_taunt(
+    p: &mut PlayerCharacter,
+    packet: SkillTargetPacket,
+) -> Result<bool> {
+    let r = &mut p.runtime;
+    if r.controlling
+        || r.network_identity != Some(packet.identity)
+        || r.common_skills
+            .pending_taunt
+            .as_ref()
+            .is_none_or(|t| t.source != packet.identity)
+    {
+        return Ok(false);
+    }
+    let scene = p.objects.action_scene();
+    let team = scene
+        .iter()
+        .find(|c| c.network == Some(packet.identity))
+        .and_then(|c| c.team);
+    let mut seen = BTreeSet::new();
+    let mut targets = vec![];
+    for target in packet.targets {
+        if !seen.insert(target) || target == packet.identity {
+            return Ok(false);
+        }
+        let Some(other) = scene.iter().find(|c| c.network == Some(target)) else {
+            continue;
+        };
+        if matches!(other.kind, Kind::Passive(_)) || team.is_some() && other.team == team {
+            return Ok(false);
+        }
+        if other.alive {
+            targets.push(target);
+        }
+    }
+    let mut effect = r.common_skills.pending_taunt.take().unwrap();
+    effect.targets = targets;
+    effect.start = r.resources.now_ms;
+    r.common_skills.taunt = Some(effect);
+    Ok(true)
+}

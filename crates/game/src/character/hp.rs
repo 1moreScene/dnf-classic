@@ -24,6 +24,20 @@ pub trait HpEnvironment {
     fn hp_changed(&mut self, old: i32, new: i32);
 }
 
+/// 5D7EA0 和 5D81FC。附着期间首次致死后锁在一点，解附时由目标的控制席重提零值。
+#[derive(Clone, Copy, Default)]
+pub(crate) struct DeferredDeath {
+    pub(crate) pending: bool,
+}
+
+impl DeferredDeath {
+    /// 已锁定时连恢复请求也保持一点，未到致死值的请求原样通过。
+    pub(crate) fn intercept(&mut self, value: i32) -> i32 {
+        self.pending |= value <= 0;
+        if self.pending { 1 } else { value }
+    }
+}
+
 /// 4BE099…4BE0D5 在钳制前同时比较负请求值与最大生命的 30%，普通角色与怪物共用。
 pub fn fatal_overkill(previous: i32, requested: i32, maximum: i32) -> bool {
     requested < 0

@@ -31,6 +31,7 @@ impl crate::character::runtime::CharacterRuntime {
     /// 7A0C70、4BD0E0。角色和怪物攻击共用目标的动作、受击保护和背击回避。
     pub fn stuck_defense(&self, back: bool) -> Result<f64> {
         let mut value = self.attributes.get("[stuck resistance]")?;
+        value.add_base(self.skill_effects.grab_evasion);
         if super::character_damage::character_counter_state(self.action.state) {
             value.add_base(self.attributes.counter_stuck);
         }

@@ -56,16 +56,16 @@ fn noirpera_apc_firewitch_contacts_canvas()->Result<()> {
             room.combat.battle.create_apc_objects(&assets.pvf,&room.world.collision_map,&mut active.player,&[],now)?;
             let phase=if now==1 {Some("start")}else if now==101 {Some("active")}else if now==2101 {Some("end")}else{None};
             if let Some(phase)=phase {
-                let mut canvas=Canvas::new(640,480)?;let mut full_scene=room.scene(&mut assets,&mut font,&active)?;
+                let mut canvas=Canvas::mobile()?;let mut full_scene=room.scene(&mut assets,&mut font,&active)?;
                 full_scene.render(&mut assets,&mut font,&mut canvas)?;
-                let mut repeated=Canvas::new(640,480)?;full_scene.render(&mut assets,&mut font,&mut repeated)?;
+                let mut repeated=Canvas::mobile()?;full_scene.render(&mut assets,&mut font,&mut repeated)?;
                 assert_eq!(canvas.pixels,repeated.pixels,"same Scene index{index} right{right} {phase}");
                 if index==8090 && phase=="end" {
                     let glow=full_scene.document.controls.iter().enumerate().filter_map(|(i,c)|
                         matches!(c.parameters(),Ok(dnf_pvf::ui::Parameters::Animation{path}) if path.to_lowercase().contains("magefireglow")).then_some(i)).collect::<Vec<_>>();
                     assert!(!glow.is_empty(),"real 601 lacks MageFireGlow control");
                     for &i in &glow {full_scene.states[i].visible=false;}
-                    let mut hidden=Canvas::new(640,480)?;full_scene.render(&mut assets,&mut font,&mut hidden)?;
+                    let mut hidden=Canvas::mobile()?;full_scene.render(&mut assets,&mut font,&mut hidden)?;
                     assert!(canvas.pixels.iter().zip(&hidden.pixels).any(|(a,b)|a!=b),"MageFireGlow has no visible pixels facing{right}");
                     let path=out.join(format!("601-{right}-glow-hidden.png"));if path.exists(){std::fs::remove_file(&path)?;}hidden.save(&path)?;
                     for &i in &glow {full_scene.states[i].visible=true;}
@@ -73,7 +73,7 @@ fn noirpera_apc_firewitch_contacts_canvas()->Result<()> {
                 let actor=&mut room.combat.battle.apcs[0];
                 let instances=std::mem::take(&mut actor.player.objects.instances);let effects=std::mem::take(&mut actor.player.objects.effects);
                 let particles=std::mem::take(&mut actor.player.particles.particles);
-                let mut base=Canvas::new(640,480)?;let mut base_scene=room.scene(&mut assets,&mut font,&active)?;
+                let mut base=Canvas::mobile()?;let mut base_scene=room.scene(&mut assets,&mut font,&active)?;
                 base_scene.render(&mut assets,&mut font,&mut base)?;
                 let actor=&mut room.combat.battle.apcs[0];actor.player.objects.instances=instances;actor.player.objects.effects=effects;actor.player.particles.particles=particles;
                 let pixels=canvas.pixels.iter().zip(&base.pixels).filter(|(a,b)|a!=b).count();

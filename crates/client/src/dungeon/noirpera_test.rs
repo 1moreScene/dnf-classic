@@ -85,9 +85,9 @@ fn noirpera_ador_command_scene()->Result<()> {
             let controls=scene.document.controls.iter().enumerate().filter_map(|(i,c)|
                 matches!(c.parameters(),Ok(dnf_pvf::ui::Parameters::Animation{path}) if path.to_ascii_lowercase().contains("commoneffect/animation/command")).then_some(i)).collect::<Vec<_>>();
             if phase=="end" {assert!(controls.is_empty());}else{assert_eq!(controls.len(),2);}
-            let mut full=Canvas::new(640,480)?;scene.render(&mut assets,&mut font,&mut full)?;
+            let mut full=Canvas::mobile()?;scene.render(&mut assets,&mut font,&mut full)?;
             for &i in &controls {scene.states[i].visible=false;}
-            let mut hidden=Canvas::new(640,480)?;scene.render(&mut assets,&mut font,&mut hidden)?;
+            let mut hidden=Canvas::mobile()?;scene.render(&mut assets,&mut font,&mut hidden)?;
             let pixels=full.pixels.iter().zip(&hidden.pixels).filter(|(a,b)|a!=b).count();
             if phase=="active" || phase=="retired" {assert!(pixels>0,"{phase} right{right}");}
             if phase=="end" {assert_eq!(pixels,0);}
@@ -136,14 +136,14 @@ fn noirpera_native_objects_scene() -> Result<()> {
             let mut visible = 0;
             for (phase, now) in [("start", 0), ("active", mid), ("end", end + 1)] {
                 active.player.update(now, &Default::default(), None)?;
-                let mut canvas = Canvas::new(640, 480)?;
+                let mut canvas = Canvas::mobile()?;
                 room.scene(&mut assets, &mut font, &active)?.render(
                     &mut assets,
                     &mut font,
                     &mut canvas,
                 )?;
                 let objects = std::mem::take(&mut active.player.objects.instances);
-                let mut base = Canvas::new(640, 480)?;
+                let mut base = Canvas::mobile()?;
                 room.scene(&mut assets, &mut font, &active)?.render(
                     &mut assets,
                     &mut font,

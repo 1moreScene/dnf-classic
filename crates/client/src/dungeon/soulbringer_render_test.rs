@@ -47,7 +47,7 @@ fn soulbringer_render_skills() -> Result<()> {
         let mut recovered_tail = false;
         let mut spread = 0;
         let mut waves = std::collections::BTreeSet::new();
-        let mut canvas = Canvas::new(640, 480)?;
+        let mut canvas = Canvas::mobile()?;
         let mut device = BindingInputContext::default();
         let mut now = 0;
         let mut seen = std::collections::BTreeSet::new();
@@ -216,7 +216,7 @@ fn soulbringer_render_skills() -> Result<()> {
                         assert!(controls.windows(2).all(|pair| pair[1] == pair[0] + 1));
                     }
                 }
-                let mut full = Canvas::new(640, 480)?;
+                let mut full = Canvas::mobile()?;
                 scene.render(&mut assets, &mut font, &mut full)?;
                 canvas.begin_frame();
                 scene.render_frame(&mut assets, &mut font, &mut canvas)?;

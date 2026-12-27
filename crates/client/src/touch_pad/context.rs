@@ -23,8 +23,8 @@ struct Press {
 
 #[derive(Clone, Copy)]
 enum Attack {
-    // 后跳不一定已学强制取消。先在短按与下滑之间仲裁，再把其中一个交给角色。
-    Choosing { start: u64, sliding: bool },
+    // 一次落指只选择一种动作，已提交的普攻不能再由同一手指触发强制后跳。
+    Choosing { start: u64 },
     Normal,
     Swiped,
 }
@@ -238,14 +238,14 @@ impl Context {
 
     /// 没有可用后跳时，普攻仍在落指当帧送出。
     pub(super) fn start_attack(&mut self) -> bool {
-        self.attack = self.back_step.as_ref().map(|_| Attack::Choosing {
-            start: self.now,
-            sliding: false,
-        });
+        self.attack = self
+            .back_step
+            .as_ref()
+            .map(|_| Attack::Choosing { start: self.now });
         self.attack.is_none()
     }
 
-    /// 一次滑动只提交一次后跳。原地按住尽快出拳，只有已向下移动才等待完整选技时长。
+    /// 移动和抬手都能确认下滑。只有尚未出招的触点可以选择后跳。
     pub(super) fn attack_event(
         &mut self,
         id: u64,
@@ -264,22 +264,20 @@ impl Context {
             self.attack = None;
             return false;
         }
-        if !matches!(attack, Attack::Swiped)
-            && let Some(prompt) = &self.back_step
+        if matches!(attack, Attack::Choosing { .. })
             && point.is_some_and(|p| ring::sector(start, p, size, None) == Some(2))
         {
-            self.press = Some(Press {
-                finger: id,
-                start,
-                skill: prompt.id,
-                fresh: true,
-                released: true,
-            });
+            // 若等待期间后跳失效，也不能把已识别的下滑补发成普攻。
             self.attack = Some(Attack::Swiped);
-        } else if let Some(Attack::Choosing { sliding, .. }) = &mut self.attack
-            && let Some([x, y]) = point
-        {
-            *sliding = y - start[1] > (x - start[0]).abs();
+            if let Some(prompt) = &self.back_step {
+                self.press = Some(Press {
+                    finger: id,
+                    start,
+                    skill: prompt.id,
+                    fresh: true,
+                    released: true,
+                });
+            }
         }
         phase == TouchPhase::Ended && matches!(self.attack.take(), Some(Attack::Choosing { .. }))
     }
@@ -291,9 +289,9 @@ impl Context {
 
     /// 保留原有技能优先顺序。后跳和普攻互斥，取消后不把滑动变成普通点按。
     pub(super) fn sample(&mut self, attack: &mut bool) -> (Option<i32>, bool) {
-        // 移动端副本回放按 32 ms 分帧，原地长按在第二次采样必须已发出普攻。
-        if let Some(Attack::Choosing { start, sliding }) = self.attack
-            && self.now.saturating_sub(start) >= if sliding { ring::HOLD_MS as u64 } else { 32 }
+        // 首次移动可能晚于数次采样。沿用技能环的选择时间，轻点则在抬手时立即确认。
+        if let Some(Attack::Choosing { start }) = self.attack
+            && self.now.saturating_sub(start) >= ring::HOLD_MS as u64
         {
             self.attack = Some(Attack::Normal);
         }

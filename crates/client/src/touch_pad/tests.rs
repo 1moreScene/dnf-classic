@@ -203,12 +203,13 @@ fn native_touch_pixels() -> Result<()> {
     Ok(())
 }
 
-/// 构建同一个画面上的摇杆和三枚动作键，坐标允许落在宽屏负半轴。
+/// 构建同一个画面上的摇杆和四枚动作键，坐标允许落在宽屏负半轴。
 fn layout(mode: Mode) -> Layout {
     Layout {
         mode,
         center: [-7, 318],
-        buttons: [[659, 351], [687, 260], [567, 323]],
+        buttons: [[659, 351], [687, 260], [567, 323], [687, 170]],
+        buff_visible: true,
     }
 }
 
@@ -223,21 +224,21 @@ fn independent_fingers() {
         assert!(p.event(i as u64 + 2, Started, Some(b)));
     }
     assert!(!p.event(7, Started, Some([320, 250])));
-    assert!(p.event(5, Started, Some(l.center)));
-    assert!(!p.event(5, Ended, Some(l.center)));
+    assert!(p.event(6, Started, Some(l.center)));
+    assert!(!p.event(6, Ended, Some(l.center)));
     assert!(p.event(1, Moved, Some([-7, 4])));
     let v = p.sample();
     assert_eq!(v.stick, Some(StickDirection::new(24, true)));
-    assert_eq!(v.buttons, [true; 3]);
+    assert_eq!(v.buttons, [true; ACTIONS.len()]);
     assert!(p.event(2, Ended, None));
     assert!(p.event(1, Cancelled, None));
     let v = p.sample();
     assert!(v.stick.is_none());
-    assert_eq!(v.buttons, [false, true, true]);
+    assert_eq!(v.buttons, [false, true, true, true]);
     p.layout(None);
     p.layout(Some(l));
     assert!(!p.event(3, Moved, Some(l.buttons[1])));
-    assert_eq!(p.sample().buttons, [false; 3]);
+    assert_eq!(p.sample().buttons, [false; ACTIONS.len()]);
 }
 
 /// 非模态地图不打断摇杆和攻击，遮挡只撤销对应触点，菜单关闭后旧手指不能复活。
@@ -254,24 +255,24 @@ fn window_capture() -> Result<()> {
     p.restrict(false, |at| crate::input::contains([400, 30, 100, 100], at));
     let input = p.sample();
     assert_eq!(input.stick, Some(StickDirection::new(0, true)));
-    assert_eq!(input.buttons, [true; 3]);
+    assert_eq!(input.buttons, [true; ACTIONS.len()]);
     p.restrict(false, |at| at == l.buttons[0]);
-    assert_eq!(p.sample().buttons, [false, true, true]);
+    assert_eq!(p.sample().buttons, [false, true, true, true]);
     assert!(!p.event(2, Moved, Some(l.buttons[0])));
     // 同帧刚结束的轻触在弹窗出现后也不能提交到角色。
-    assert!(p.event(5, Started, Some(l.buttons[0])));
-    assert!(p.event(5, Ended, None));
+    assert!(p.event(8, Started, Some(l.buttons[0])));
+    assert!(p.event(8, Ended, None));
     p.restrict(true, |_| false);
     let overlay = p.overlay()?.unwrap();
     assert!(overlay.motion.is_none());
-    assert_eq!(overlay.pressed, [false; 3]);
+    assert_eq!(overlay.pressed, [false; ACTIONS.len()]);
     assert!(!p.event(6, Started, stick));
     p.restrict(false, |_| false);
     assert!(!p.event(1, Moved, stick));
     assert!(!p.event(3, Ended, None));
     let input = p.sample();
     assert!(input.stick.is_none());
-    assert_eq!(input.buttons, [false; 3]);
+    assert_eq!(input.buttons, [false; ACTIONS.len()]);
     assert!(p.event(7, Started, stick));
     Ok(())
 }
@@ -292,8 +293,8 @@ fn window_render_and_input() -> Result<()> {
         },
         &mut assets,
     )?;
-    let mut canvas = Canvas::new(640, 480)?;
-    canvas.mobile_surface = true;
+    scene.enable_wide_preview();
+    let mut canvas = Canvas::mobile()?;
     let mut p = Pad::default();
     let l = Layout::new(&scene, Mode::Battle(1));
     p.sync(&scene, Some(l), false);
@@ -317,7 +318,7 @@ fn window_render_and_input() -> Result<()> {
     layout::panel(&mut scene, &mut assets, "frame", rect, layout::COMMON, 0)?;
     scene.register_window(first, 1, rect, [x - 52, y - 72, 104, 20], true)?;
     p.sync(&scene, Some(l), false);
-    assert_eq!(p.sample().buttons, [false; 3]);
+    assert_eq!(p.sample().buttons, [false; ACTIONS.len()]);
     assert!(!p.dispatch(&mut scene, &mut font, true, 2, Started, Some([x, y]))?);
     assert!(scene.covers_touch_pad([x, y - 60]));
     paint(&mut scene, &mut assets, &mut font, &mut canvas)?;
@@ -338,7 +339,7 @@ fn window_render_and_input() -> Result<()> {
     assert!(p.dispatch(&mut scene, &mut font, true, 3, Started, Some([x, y]))?);
     scene.path = "next".into();
     p.sync(&scene, Some(l), false);
-    assert_eq!(p.sample().buttons, [false; 3]);
+    assert_eq!(p.sample().buttons, [false; ACTIONS.len()]);
     Ok(())
 }
 
@@ -384,14 +385,40 @@ fn rebound_tap() {
     p.layout(Some(l));
     keys.keys.get_mut(&attack).unwrap().key = dnf_game::input::keyboard_index("KeyB").unwrap();
     context.primary.set_key(keys.keys[&jump].key, true);
-    for (i, phase) in [(0, Ended), (2, Cancelled)] {
+    let buff = LogicalKey::Buff as i32;
+    keys.keys.get_mut(&buff).unwrap().key = dnf_game::input::keyboard_index("KeyT").unwrap();
+    for (i, phase) in [(0, Ended), (2, Cancelled), (3, Ended)] {
         let point = Some(l.buttons[i]);
         assert!(p.event(10, Started, point));
         assert!(p.event(10, phase, point));
     }
     p.sample().bind(&mut context, &keys);
-    assert_eq!(keys.pressed_keys(&context), [attack, jump].into());
+    assert_eq!(keys.pressed_keys(&context), [attack, jump, buff].into());
     p.sample().bind(&mut context, &keys);
     assert_eq!(keys.pressed_keys(&context), [jump].into());
     assert!(context.secondary.is_none());
+}
+
+/// 擂台待战的普攻只在圆内抬起后产生一次报名，换人和滑出不向战斗交付输入。
+#[test]
+fn relay_touch_release() {
+    let mut pad = Pad::default();
+    let reserve = layout(Mode::Reserve(0));
+    let attack = Some(reserve.buttons[0]);
+    pad.layout(Some(reserve));
+    assert!(pad.event(1, Started, attack));
+    assert!(!pad.take_request_fight());
+    assert_eq!(pad.sample().buttons, [false; ACTIONS.len()]);
+    assert!(pad.event(1, Moved, Some(reserve.center)));
+    assert!(!pad.event(1, Ended, attack));
+    assert!(!pad.take_request_fight());
+    assert!(pad.event(2, Started, attack));
+    assert!(pad.event(2, Ended, attack));
+    assert!(pad.take_request_fight());
+    assert!(!pad.take_request_fight());
+    assert!(pad.event(3, Started, attack));
+    pad.layout(Some(layout(Mode::Battle(0))));
+    assert!(!pad.event(3, Ended, attack));
+    assert!(!pad.take_request_fight());
+    assert_eq!(pad.sample().buttons, [false; ACTIONS.len()]);
 }

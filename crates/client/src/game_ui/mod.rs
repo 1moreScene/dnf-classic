@@ -267,6 +267,9 @@ impl GameUi {
             return self.draw_cash_shop(scene, assets, font, character);
         }
         if self.options.hidden {
+            if character.job == 3 && !scene.touch_controls {
+                scene.bellatrix_commands = Some(quickslot::BellatrixCommands::new(scene.states.len(), true));
+            }
             self.clear_info_input();
             return Ok(());
         }
@@ -304,6 +307,9 @@ impl GameUi {
         )?;
         // 桌面以此结束底栏缩放，移动端在这里画触控，之后的面板和弹窗保持在上层。
         scene.hud_layout.end = scene.states.len();
+        if character.job == 3 && !scene.touch_controls {
+            scene.bellatrix_commands = Some(quickslot::BellatrixCommands::new(scene.hud_layout.end, false));
+        }
         if result {
             self.clear_info_input();
             return Ok(());

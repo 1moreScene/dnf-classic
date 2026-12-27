@@ -98,6 +98,7 @@ fn setup(
             height: 100,
             hittable: true,
             grabbable: true,
+            grabbable_without_flag: true,
         })
         .collect();
     p.objects.install_scene(HERO, remote, scene.into());

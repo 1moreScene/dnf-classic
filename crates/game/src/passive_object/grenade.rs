@@ -1,0 +1,238 @@
+//! CNGrenade 5F7950。2 飞行、3 滚动、4 爆炸均保留同一个物件和创建时钟。
+use super::*;
+
+pub(super) struct Resources {
+    layers: [AttachedClip; 5],
+    explosion: AttackInfo,
+    sound: String,
+}
+
+impl Resources {
+    /// 67552C 按原 ETC 下标选择空中或地面两层；仅主层参与攻击。
+    pub(super) fn load(pvf: &Archive, owner: &str, d: &PassiveObjectDocument) -> Result<Self> {
+        let layer = |slot: usize, n| {
+            AttachedClip::load(
+                pvf,
+                owner,
+                d.motions.get(slot).context("missing CNGrenade ANI")?,
+                0,
+                n,
+            )
+        };
+        let path = relative(owner, d.attacks.first().context("missing CNGrenade ATK")?)?;
+        Ok(Self {
+            layers: [
+                layer(0, 0)?,
+                layer(1, -1)?,
+                layer(2, 0)?,
+                layer(3, -1)?,
+                layer(4, 0)?,
+            ],
+            explosion: ResourceCheck::default()
+                .attack(pvf, &path)?
+                .context("missing grenade explosion")?,
+            sound: d
+                .string_data
+                .first()
+                .context("missing CNGrenade sound")?
+                .clone(),
+        })
+    }
+}
+impl PassiveObject {
+    /// 675468 初始化飞行状态，675062 只播放一次循环；换动作、销毁都取消同组声音。
+    pub(super) fn start_grenade(&mut self) {
+        if matches!(self.definition.class, factory::Class::CNGrenade(_)) {
+            self.received_state = Some(2);
+            self.vanish_on_collision = false;
+            self.play_motion_sound(10000, "THROW_GRENADE_LOOP");
+        }
+    }
+
+    /// 6754C0 飞行可直接爆炸，着地后只能从滚动进入爆炸。
+    pub(super) fn grenade_transition(&self, state: u8) -> bool {
+        matches!(self.definition.class, factory::Class::CNGrenade(_))
+            && matches!(
+                (self.received_state, state),
+                (Some(2), 3 | 4) | (Some(3), 4)
+            )
+    }
+
+    /// 675120 在 STUCK 检查之前处理短引信的直接接触，爆炸二次命中不再进入此分支。
+    pub(super) fn grenade_contact(&mut self, now: i32) -> Result<()> {
+        if self.native_controls()
+            && self.received_state == Some(2)
+            && self.additional.grenade.is_some_and(|(fuse, _)| fuse < 1000)
+        {
+            self.request_action(ActionTarget::Custom(2), now)?;
+        }
+        Ok(())
+    }
+
+    /// 675642 首次弹跳由 05 两端各自重置 PTL；674B20 后续落地通过 09 同步。
+    fn rebound(&mut self, now: i32, initial: bool, received: Option<&[u8; 103]>) -> Result<bool> {
+        let Some(mut doc) = self.particle.clone() else {
+            return Ok(false);
+        };
+        let axes = &mut Arc::make_mut(&mut doc).axes;
+        if !initial && axes[0].first[0] < 10 {
+            // 停滚分支不生成 09h，重放旧包不能提前把接收席的运动时钟截断。
+            if received.is_some() {
+                return Ok(false);
+            }
+            self.particle = None;
+            self.motion.velocity = [0.; 3];
+            if let Some(clock) = &mut self.animation {
+                clock.set_paused(true, now)?;
+            }
+            return Ok(false);
+        }
+        axes[0].first[0] /= 2;
+        let z = axes[2].first[0];
+        axes[2].first[0] = if initial || z <= 0 { 100 } else { z / 2 };
+        let [x, y, _] = self.position();
+        let pos = [x, y, 1];
+        if initial {
+            let m = moving::movement(&doc, pos, self.motion.right)?;
+            self.motion = moving::initial_motion(&m, now);
+            self.particle = Some(doc);
+            Ok(true)
+        } else {
+            self.restart_particle(doc, pos, self.motion.right, now, received)
+        }
+    }
+
+    /// 674C80 障碍只消去首段 X、Z，保留 PTL 重力。674B20 接收端以原运动块核验每次衰减。
+    pub(super) fn grenade_particle(&mut self, bytes: &[u8; 103], now: i32) -> Result<bool> {
+        if self.received_state == Some(3) {
+            return self.rebound(now, false, Some(bytes));
+        }
+        if self.received_state != Some(2) {
+            return Ok(false);
+        }
+        let Some(mut doc) = self.particle.clone() else {
+            return Ok(false);
+        };
+        let doc_mut = Arc::make_mut(&mut doc);
+        if doc_mut.axes[0].first[0] == 0 && doc_mut.axes[2].first[0] == 0 {
+            return Ok(false);
+        }
+        doc_mut.axes[0].first[0] = 0;
+        doc_mut.axes[2].first[0] = 0;
+        let pos = std::array::from_fn(|i| {
+            i32::from_le_bytes(bytes[i * 4..i * 4 + 4].try_into().unwrap())
+        });
+        let [x, y, z] = self.position();
+        if pos[2] != z || x.abs_diff(pos[0]) > 100 || y.abs_diff(pos[1]) > 100 {
+            return Ok(false);
+        }
+        self.restart_particle(doc, pos, self.motion.right, now, Some(bytes))
+    }
+
+    /// 674D1E 使用 +B8、+BC 原点检查。限飞行阶段，滚动不再重复碰撞修正。
+    pub(super) fn grenade_blocked(
+        &mut self,
+        map: Option<&crate::world::CNRDMap>,
+        bodies: &[MovementBody],
+        now: i32,
+    ) -> Result<()> {
+        if self.received_state != Some(2) || !self.native_controls() {
+            return Ok(());
+        }
+        let Some(mut doc) = self.particle.clone() else {
+            return Ok(());
+        };
+        let Some(pos) = self.particle_origin(map, bodies) else {
+            return Ok(());
+        };
+        let axes = &mut Arc::make_mut(&mut doc).axes;
+        if axes[0].first[0] == 0 && axes[2].first[0] == 0 {
+            return Ok(());
+        }
+        axes[0].first[0] = 0;
+        axes[2].first[0] = 0;
+        self.restart_particle(doc, pos, self.motion.right, now, None)?;
+        Ok(())
+    }
+
+    /// 67551D 以 Z 严格大于三十切到空中图层。675628 安装 ETC ATK 0，清飞行命中记录。
+    pub(super) fn grenade_state(&mut self, state: u8, now: i32) -> Result<bool> {
+        if !matches!(self.definition.class, factory::Class::CNGrenade(_)) {
+            return Ok(false);
+        }
+        ensure!(self.grenade_transition(state), "invalid CNGrenade state");
+        let def = self.definition.clone();
+        let factory::Class::CNGrenade(data) = &def.class else {
+            unreachable!()
+        };
+        let scale = self
+            .additional
+            .grenade
+            .map_or(1., |(_, size)| f32::from(size) * (1. / 300.));
+        self.received_state = Some(state);
+        if state == 3 {
+            self.rebound(now, true, None)?;
+            let body = &data.layers[0];
+            self.install_motion(body.path.clone(), Some(body.clip.clone()), now)?;
+        } else {
+            let i = if self.position()[2] > 30 { 2 } else { 4 };
+            self.particle = None;
+            self.motion.velocity = [0.; 3];
+            let body = &data.layers[i];
+            self.install_motion(body.path.clone(), Some(body.clip.clone()), now)?;
+            let mut layer = data.layers[i - 1].start(now, 0.)?;
+            layer.scale = scale;
+            self.attached.push(layer);
+            self.scale_motion(scale)?;
+            self.class_sound(&data.sound);
+            let mut attack = data.explosion.clone();
+            attack.damage = self.level as f32 * self.fixed_damage_scale;
+            self.attack = Some(attack);
+            self.attack_enabled = true;
+            self.history.reset_for_attack();
+        }
+        Ok(true)
+    }
+
+    /// 674A90 长引信的末五百毫秒改变着色，不修改动画模板。
+    pub(super) fn grenade_color(&self) -> Option<[u8; 4]> {
+        let (fuse, _) = self.additional.grenade?;
+        let remaining = i32::from(fuse) - self.last.wrapping_sub(self.last_class_reset);
+        if fuse < 1000 || remaining >= 500 {
+            return None;
+        }
+        let alpha = crate::random::interpolate_range(255., 0., remaining, 500);
+        Some([255, 0, 0, crate::numeric::truncate_i32(alpha) as u8])
+    }
+
+    /// 675081 先检查落地，再检查物件总年龄。改轴不能重置引信。副本等待 05、17。
+    pub(super) fn advance_grenade(&mut self, now: i32, finished: bool) -> Result<bool> {
+        if !matches!(self.definition.class, factory::Class::CNGrenade(_)) {
+            return Ok(false);
+        }
+        if self.received_state == Some(4) {
+            if finished && self.native_controls() {
+                self.destroy()?;
+            }
+            return Ok(true);
+        }
+        let fuse = self.additional.grenade.map_or(0, |(ms, _)| ms);
+        if self.position()[2] <= 0 {
+            if self.received_state == Some(2) && self.native_controls() {
+                self.request_action(ActionTarget::Custom(1), now)?;
+            } else if self.received_state == Some(3)
+                && (self.native_controls()
+                    || self
+                        .particle
+                        .as_ref()
+                        .is_some_and(|d| d.axes[0].first[0] < 10))
+            {
+                self.rebound(now, false, None)?;
+            }
+        }
+        if self.native_controls() && now.wrapping_sub(self.last_class_reset) >= i32::from(fuse) {
+            self.request_action(ActionTarget::Custom(2), now)?;
+        }
+        Ok(true)
+    }
+}

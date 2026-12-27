@@ -1,0 +1,443 @@
+//! 5C37C0 → 4F8E50 → 945CFC。同一次操纵可以分别通知施术者与装置。
+use super::*;
+use crate::{
+    character::movement_control::MovementEnvironment, interval_timer::IntervalTimer,
+    jobs::player::PlayerCharacter, numeric::truncate_i32, random::interpolate_range,
+};
+use dnf_protocol::{nudp::PeerMessage, peer::SkillEffectPacket};
+
+/// 4E4970 的速率经发送缓冲单精度存储再乘一千，两个端点按照 43F720 截断。
+fn blend(first: i32, last: i32, rate: f32, limit: f32) -> i32 {
+    let scale = |x: f32| truncate_i32(f64::from(x) * 1000.);
+    truncate_i32(interpolate_range(
+        first as f32,
+        last as f32,
+        scale(rate),
+        scale(limit),
+    ))
+}
+
+/// 73E927…73EA26。在施术者和炉体上各自使用完整的十九字节附加区。
+pub(super) fn furnace_data(
+    r: &CharacterRuntime,
+    m: &mut SkillModifierChain,
+    rate: f32,
+    dirs: [u8; 2],
+) -> [u8; 19] {
+    let s = &r.skills.skills[&106];
+    let mut data = [0; 19];
+    data[0] = 1;
+    data[1..5].copy_from_slice(&rate.to_le_bytes());
+    data[5..9].copy_from_slice(&(s.static_data(7, Some(m)) as f32).to_le_bytes());
+    for (col, word) in (8..=11).zip(data[9..17].chunks_exact_mut(2)) {
+        word.copy_from_slice(&(s.static_data(col, Some(m)) as u16).to_le_bytes());
+    }
+    data[17..].copy_from_slice(&dirs);
+    data
+}
+
+impl Devices {
+    /// 公共发送队列与技能通知同时消费。没有联机身份时仍执行本机动作。
+    pub(super) fn notify<const N: usize>(
+        &mut self,
+        identity: Option<[u16; 2]>,
+        skill: u8,
+        data: [u8; N],
+    ) {
+        if let Some(identity) = identity {
+            self.notifications.push(
+                SkillEffectPacket {
+                    identity,
+                    skill,
+                    data,
+                }
+                .message(),
+            );
+        }
+    }
+
+    /// 73A252…73A529 的连按只影响重复攻击间隔、钻头和两组风，而不改主体速度。
+    pub(super) fn drill_speed(
+        &mut self,
+        r: &CharacterRuntime,
+        m: &mut SkillModifierChain,
+        e: &mut PlayerEffects,
+        rate: f32,
+    ) -> Result<()> {
+        use crate::character::pull::PullField;
+        let s = &r.skills.skills[&104];
+        let mut col = |i| s.static_data(i, Some(m));
+        let base = col(6);
+        let limit = col(8);
+        let interval = blend(base, col(7), rate, limit as f32);
+        ensure!(interval > 0, "invalid drill attack interval");
+        if let Some(t) = &mut self.drill_hits {
+            t.configure(interval, -1, false, false);
+        }
+        let scaled = truncate_i32(f64::from(rate) * 1000.);
+        let start = col(14) * 1000;
+        if scaled >= start {
+            let great = self.grade == 2;
+            let first = if great { 19 } else { 15 };
+            let radius = col(if great { 24 } else { 23 }) / 2;
+            let speed = std::array::from_fn(|i| {
+                truncate_i32(interpolate_range(
+                    col(first + i as i32) as f32,
+                    col(first + i as i32 + 2) as f32,
+                    scaled - start,
+                    limit * 1000 - start,
+                ))
+            });
+            let field = self
+                .pull
+                .get_or_insert_with(|| PullField::new(radius, speed, 100));
+            field.radius = radius;
+            field.speed = speed;
+        } else {
+            self.pull = None;
+        }
+        self.layers.drill(
+            e,
+            r.resources.now_ms,
+            self.pull.is_some(),
+            (f64::from(base) * 100. / f64::from(interval)) as f32,
+        )
+    }
+
+    /// 73E298 每次到期重开主体命中历史。73F4E8 的独立五百毫秒计时只在控制端写包。
+    pub(super) fn drill_work(
+        &mut self,
+        r: &mut CharacterRuntime,
+        m: &mut SkillModifierChain,
+        e: &mut PlayerEffects,
+    ) -> Result<()> {
+        let now = r.resources.now_ms;
+        if self.drill_hits.as_mut().is_some_and(|t| t.check(now)) {
+            r.resources.motions.hit_history.reset_for_attack();
+        }
+        if r.controlling && self.refresh.as_mut().is_some_and(|t| t.check(now)) {
+            let rate = self.repeat.rate(now) as f32;
+            let mut data = [0; 5];
+            data[1..].copy_from_slice(&rate.to_le_bytes());
+            self.notify(r.network_identity, 104, data);
+            self.drill_speed(r, m, e, rate)?;
+        }
+        Ok(())
+    }
+
+    /// 73A461 使用 5AC4A0 的随身中心，位于角色面向前方七十，离地上限一百。
+    pub(in crate::jobs) fn pull(
+        &mut self,
+        now: i32,
+        r: &CharacterRuntime,
+        actors: &[crate::character::pull::PullActor],
+        out: &mut Vec<([u16; 2], [i32; 2])>,
+    ) {
+        if let Some(field) = &mut self.pull
+            && !r.hp.dead
+            && r.action.state.job::<MageState>() == Some(MegaDrill)
+            && let Some(a) = actors
+                .iter()
+                .find(|a| Some(a.point.identity) == r.network_identity)
+        {
+            let mut center = a.point;
+            center.position[0] += if r.resources.facing == MovementDirection::Right {
+                70
+            } else {
+                -70
+            };
+            field.advance(now, center, actors, out);
+        }
+    }
+
+    /// 73A8C9 的目标数量从 S15 插值到 S16 或 S17，轮盘速度另取 100…200。
+    pub(super) fn collider_speed(
+        &self,
+        r: &mut CharacterRuntime,
+        m: &mut SkillModifierChain,
+        w: &mut ObjectWorld,
+        rate: f32,
+    ) -> Result<()> {
+        let skill = &r.skills.skills[&105];
+        let limit = skill.static_data(14, Some(m)) as f32;
+        let n = blend(
+            skill.static_data(15, Some(m)),
+            skill.static_data(if self.grade == 2 { 17 } else { 16 }, Some(m)),
+            rate,
+            limit,
+        );
+        let speed = blend(100, 200, rate, limit);
+        r.movement.set_rates(
+            [0; 2],
+            [1000, speed * 10],
+            [1.; 2],
+            &mut r.physics,
+            &mut r.resources,
+        )?;
+        if let Some(o) = w
+            .instances
+            .iter_mut()
+            .find(|o| !o.dead && o.definition.index == 23054)
+        {
+            o.collider_speed(n, speed as f32, r.resources.now_ms)?;
+        }
+        Ok(())
+    }
+
+    /// 742BB5 失败档不接受加速。每次只给角色发四字节，角色接收时再找到机器。
+    pub(super) fn collider_work(
+        &mut self,
+        r: &mut CharacterRuntime,
+        m: &mut SkillModifierChain,
+        w: &mut ObjectWorld,
+    ) -> Result<()> {
+        let now = r.resources.now_ms;
+        if self.grade != 0 && self.refresh.as_mut().is_some_and(|t| t.check(now)) {
+            let rate = self.repeat.rate(now) as f32;
+            self.notify(r.network_identity, 105, rate.to_le_bytes());
+            self.collider_speed(r, m, w, rate)?;
+        }
+        Ok(())
+    }
+
+    /// 73AA33、696510 前者只更新主体，后者还要改变所有附层及炉体独立时钟。
+    pub(super) fn furnace_speed(
+        &mut self,
+        r: &mut CharacterRuntime,
+        w: &mut ObjectWorld,
+        data: &[u8; 19],
+        object: Option<u32>,
+    ) -> Result<()> {
+        let now = r.resources.now_ms;
+        let rate = f32::from_le_bytes(data[1..5].try_into()?);
+        let limit = f32::from_le_bytes(data[5..9].try_into()?);
+        let word = |i: usize| i32::from(u16::from_le_bytes([data[i], data[i + 1]]));
+        let speed = blend(word(9), word(11), rate, limit) as f32;
+        let Some(id) = object else {
+            return r.resources.set_animation_speed(speed);
+        };
+        let interval = blend(word(15), word(13), rate, limit);
+        if let Some(t) = self.furnace.volley.as_mut() {
+            t.configure(interval, -1, false, false);
+        } else {
+            self.furnace.volley = Some(IntervalTimer::new(interval, -1, false, false));
+        }
+        use MovementDirection::*;
+        self.furnace.directions = [
+            Some(match data[17] {
+                0 => Left,
+                1 => Right,
+                _ => Stopped,
+            }),
+            Some(match data[18] {
+                2 => Up,
+                3 => Down,
+                _ => Stopped,
+            }),
+        ];
+        let o = w
+            .instances
+            .iter_mut()
+            .find(|o| o.id == id)
+            .context("furnace missing")?;
+        if let Some(a) = &mut o.animation {
+            a.change_speed(speed, now)?;
+        }
+        for a in &mut o.attached {
+            a.clock.change_speed(speed, now)?;
+        }
+        Ok(())
+    }
+
+    /// 73F735 与 69DF 段的失败分支均由角色按有符号三坐标播放拆解。
+    pub(super) fn drill_end(
+        &mut self,
+        r: &mut CharacterRuntime,
+        m: &mut SkillModifierChain,
+        w: &mut ObjectWorld,
+        at: [i32; 3],
+    ) -> Result<()> {
+        let mut data = [0; 7];
+        data[0] = 1;
+        for (part, value) in data[1..].chunks_exact_mut(2).zip(at) {
+            part.copy_from_slice(&(value as i16).to_le_bytes());
+        }
+        self.notify(r.network_identity, 104, data);
+        if let Some(o) = w
+            .instances
+            .iter_mut()
+            .rev()
+            .find(|o| o.definition.index == 23052)
+        {
+            o.device_pieces(at, r.resources.now_ms);
+        }
+        self.explode(r, m, w, 23051, at)
+    }
+}
+
+impl PlayerCharacter {
+    /// 客户端按当前装置的实际牵引状态决定是否构造全场候选表。
+    pub fn has_device_pull(&self) -> bool {
+        self.mage
+            .as_ref()
+            .is_some_and(|m| m.devices.pull.is_some() || m.devices.active == Some(105))
+    }
+
+    /// 05h 状态请求与 1Ah 变更共用角色发布器。
+    pub(crate) fn take_device_effects(&mut self) -> Vec<PeerMessage> {
+        self.mage.as_mut().map_or_else(Vec::new, |mage| {
+            std::mem::take(&mut mage.devices.notifications)
+        })
+    }
+
+    /// 同一席位先核对对象来源，再检查技能和动作，观察席不会在此入口重发 15h。
+    pub fn receive_device_effect(&mut self, body: &[u8]) -> Result<bool> {
+        let Some(mage) = self.mage.as_mut() else {
+            return Ok(false);
+        };
+        let d = &mut mage.devices;
+        let r = &mut self.runtime;
+        let m = &mut self.skill_environment.modifier;
+        if r.controlling || r.hp.dead || r.network_identity.is_none() {
+            return Ok(false);
+        }
+        let w = &mut self.objects;
+        match body.get(4) {
+            Some(0) if body.len() == 9 => {
+                let Ok(p) = SkillEffectPacket::<0>::decode_body(body) else {
+                    return Ok(false);
+                };
+                return Ok(w
+                    .instances
+                    .iter_mut()
+                    .find(|o| o.network_identity() == Some(p.identity))
+                    .is_some_and(|o| o.receive_gravity_end()));
+            }
+            Some(0) if d.active == Some(109) && body.len() == 10 => {
+                let Ok(p) = SkillEffectPacket::<1>::decode_body(body) else {
+                    return Ok(false);
+                };
+                let Some(o) = w.instances.iter_mut().find(|o| {
+                    !o.dead
+                        && !o.locally_controlled()
+                        && matches!(o.definition.index, 23063 | 23065)
+                        && o.network_identity() == Some(p.identity)
+                }) else {
+                    return Ok(false);
+                };
+                return o.device_rate(p.data[0], r.resources.now_ms);
+            }
+            Some(0) if d.active == Some(109) => {
+                let Ok(p) = dnf_protocol::peer::SkillTargetPacket::decode_body(body) else {
+                    return Ok(false);
+                };
+                return Ok(w.receive_fluore_targets(p, r.resources.now_ms));
+            }
+            Some(0 | 1) if d.active == Some(105) => {
+                let Ok(p) = dnf_protocol::peer::SkillTargetPacket::decode_byte_count(body) else {
+                    return Ok(false);
+                };
+                return Ok(w.receive_collider_targets(p));
+            }
+            Some(104) if d.active == Some(104) && !d.ended => {
+                if let Ok(p) = SkillEffectPacket::<5>::decode_body(body) {
+                    let rate = f32::from_le_bytes(p.data[1..].try_into()?);
+                    if p.data[0] != 0
+                        || r.action.state.job::<MageState>() != Some(MegaDrill)
+                        || Some(p.identity) != r.network_identity
+                        || !rate.is_finite()
+                        || rate < 0.
+                    {
+                        return Ok(false);
+                    }
+                    d.drill_speed(r, m, &mut self.effects, rate)?;
+                    return Ok(true);
+                }
+                let Ok(p) = SkillEffectPacket::<7>::decode_body(body) else {
+                    return Ok(false);
+                };
+                if p.data[0] != 1 || Some(p.identity) != r.network_identity {
+                    return Ok(false);
+                }
+                let Some(o) = w
+                    .instances
+                    .iter_mut()
+                    .rev()
+                    .find(|o| !o.dead && o.definition.index == 23052)
+                else {
+                    return Ok(false);
+                };
+                let at = std::array::from_fn(|i| {
+                    i32::from(i16::from_le_bytes([p.data[1 + i * 2], p.data[2 + i * 2]]))
+                });
+                o.device_pieces(at, r.resources.now_ms);
+                d.ended = true;
+            }
+            Some(105)
+                if d.grade != 0 && r.action.state.job::<MageState>() == Some(FluoreCollider) =>
+            {
+                let Ok(p) = SkillEffectPacket::<4>::decode_body(body) else {
+                    return Ok(false);
+                };
+                let rate = f32::from_le_bytes(p.data);
+                if Some(p.identity) != r.network_identity || !rate.is_finite() || rate < 0. {
+                    return Ok(false);
+                }
+                d.collider_speed(r, m, w, rate)?;
+            }
+            Some(106)
+                if d.active == Some(106)
+                    && r.action.state.job::<MageState>() == Some(HeatingFurnace) =>
+            {
+                if let Ok(p) = SkillEffectPacket::<5>::decode_body(body) {
+                    let Some(o) = w.instances.iter_mut().find(|o| {
+                        o.network_identity() == Some(p.identity)
+                            && !o.dead
+                            && o.definition.index == 23056
+                    }) else {
+                        return Ok(false);
+                    };
+                    let Some((grade, _)) = o.furnace_data() else {
+                        return Ok(false);
+                    };
+                    let index = if grade == 2 { 23061 } else { 23057 };
+                    let mut valid = false;
+                    for jump in [false, true] {
+                        let (damage, size) = Devices::blast_data(r, m, index, 0, jump)?;
+                        valid |= p.data[0] == 0
+                            && p.data[1..3] == (damage as u16).to_le_bytes()
+                            && p.data[3..] == size;
+                    }
+                    return Ok(valid && o.furnace_finish(r.resources.now_ms));
+                }
+                let Ok(p) = SkillEffectPacket::<19>::decode_body(body) else {
+                    return Ok(false);
+                };
+                let rate = f32::from_le_bytes(p.data[1..5].try_into()?);
+                let dirs = [p.data[17], p.data[18]];
+                if !rate.is_finite()
+                    || rate < 0.
+                    || !matches!(dirs, [0 | 1 | 4, 2 | 3 | 4])
+                    || furnace_data(r, m, rate, dirs) != p.data
+                {
+                    return Ok(false);
+                }
+                let object = if Some(p.identity) == r.network_identity {
+                    None
+                } else {
+                    let Some(o) = w.instances.iter().find(|o| {
+                        o.network_identity() == Some(p.identity)
+                            && !o.dead
+                            && o.definition.index == 23056
+                    }) else {
+                        return Ok(false);
+                    };
+                    Some(o.id)
+                };
+                d.furnace_speed(r, w, &p.data, object)?;
+            }
+            _ => return Ok(false),
+        }
+        Ok(true)
+    }
+}

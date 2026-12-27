@@ -46,7 +46,7 @@ fn underfoot_magma_scene() -> Result<()> {
     }
     scene.world.follow_world([point[0], point[1]]);
     let mut font = Font::new(assets.font()?)?;
-    let mut canvas = Canvas::new(640, 480)?;
+    let mut canvas = Canvas::mobile()?;
     scene.scene(&mut assets, &mut font, &active)?.render(&mut assets, &mut font, &mut canvas)?;
     Ok(())
 }
@@ -159,7 +159,7 @@ fn breakable_starfish_room() -> Result<()> {
     let [x, y, _] = traps.world.instances[i].position();
     world.follow_world([x, y]);
     let mut font = Font::new(assets.font()?)?;
-    let mut canvas = Canvas::new(640, 480)?;
+    let mut canvas = Canvas::mobile()?;
     world.scene_with_objects(&mut assets, &[], |_, _, _| Ok(()))?
         .render(&mut assets, &mut font, &mut canvas)?;
     let traps = world.traps.as_mut().unwrap();
@@ -203,7 +203,7 @@ fn breakable_scasa_egg_fluid() -> Result<()> {
     egg.damage(egg.hp.unwrap(), true, 0)?;
     scene.world.follow_world([x, y]);
     let mut font = Font::new(assets.font()?)?;
-    let mut canvas = Canvas::new(640, 480)?;
+    let mut canvas = Canvas::mobile()?;
     let mut seen = std::collections::BTreeSet::new();
     for now in (0..=13000).step_by(50) {
         let player = &mut active.player;
@@ -272,7 +272,7 @@ fn breakable_ice_column() -> Result<()> {
     let mut font = Font::new(assets.font()?)?;
     world
         .scene_with_objects(&mut assets, &[], |_, _, _| Ok(()))?
-        .render(&mut assets, &mut font, &mut Canvas::new(640, 480)?)?;
+        .render(&mut assets, &mut font, &mut Canvas::mobile()?)?;
     Ok(())
 }
 
@@ -360,7 +360,7 @@ fn breakable_room() -> Result<()> {
     scene.scene(&mut assets, &mut font, &mut active)?.render(
         &mut assets,
         &mut font,
-        &mut Canvas::new(640, 480)?,
+        &mut Canvas::mobile()?,
     )?;
     Ok(())
 }
@@ -879,6 +879,7 @@ fn breakable_fairy_effects() -> Result<()> {
                 24 => {
                     assert!(r.defense.protected);
                     assert_eq!(a.player.effects.equipment_alpha, Some(0x64));
+                    assert!(r.invincible_brightness().is_some());
                 }
                 25 => assert!(r.has_active_status(ActiveStatus::Bless)),
                 26 => assert!(r.has_active_status(ActiveStatus::Haste)),
@@ -888,6 +889,7 @@ fn breakable_fairy_effects() -> Result<()> {
                 .buffs
                 .sync(&mut a.player, &assets.pvf, now + 30001)?;
             assert!(!a.player.runtime.defense.protected);
+            assert!(a.player.runtime.invincible_brightness().is_none());
         }
     }
     Ok(())
@@ -982,6 +984,7 @@ fn breakable_fairy_change_room() -> Result<()> {
     assert_eq!(r.attributes.integer("[physical attack]")?, initial + 10);
     assert!(r.defense.protected);
     assert_eq!(r.resources.motions.damage_type(), 1);
+    assert!(r.invincible_brightness().is_some());
     for kind in [ActiveStatus::Bless, ActiveStatus::Haste] {
         let instance = &r.resources.statuses.get(kind).instances[0];
         assert_eq!(instance.started, 0);
@@ -994,7 +997,7 @@ fn breakable_fairy_change_room() -> Result<()> {
             .any(|l| l.owner == Some(ActiveStatus::Haste))
     );
     let mut after = scene.scene(&mut assets, &mut font, &active)?;
-    let mut canvas = Canvas::new(640, 480)?;
+    let mut canvas = Canvas::mobile()?;
     for (index, expected) in [1, 0x3c].into_iter().enumerate() {
         let id = after.find(&format!("hud:status:{index}:1"))?;
         let Parameters::Image(img) = after.parameters(id)? else {
@@ -1083,7 +1086,7 @@ fn breakable_fairy_hint() -> Result<()> {
             scene.scene(&mut assets, &mut font, &mut active)?.render(
                 &mut assets,
                 &mut font,
-                &mut Canvas::new(640, 480)?,
+                &mut Canvas::mobile()?,
             )?;
         }
     }
@@ -1162,9 +1165,9 @@ fn floating_castle_eye_pixels() -> Result<()> {
             scene.world.follow_world([x, y]);
             let mut view = scene.scene(&mut assets, &mut font, &active)?;
             let c = view.find(&format!("mob-{owner}-{uid}-{layer}"))?;
-            let mut with = Canvas::new(640, 480)?;
-            let mut base = Canvas::new(640, 480)?;
-            let mut hidden = Canvas::new(640, 480)?;
+            let mut with = Canvas::mobile()?;
+            let mut base = Canvas::mobile()?;
+            let mut hidden = Canvas::mobile()?;
             view.render(&mut assets, &mut font, &mut with)?;
             view.states[c.index()].animation_overlay = None;
             view.render(&mut assets, &mut font, &mut base)?;
@@ -1190,7 +1193,7 @@ fn breakable_ice_field() -> Result<()> {
     let (mut scene, mut active) = meteor_test::setup_monsters(&mut assets, 0, 1, (6, 43))?;
     let maps = MapCatalog::load(&assets.pvf)?;
     let mut font = Font::new(assets.font()?)?;
-    let mut canvas = Canvas::new(640, 480)?;
+    let mut canvas = Canvas::mobile()?;
     let mut count = 0;
     for map in [9202, 9204, 9207] {
         load_object_room(&mut scene, &active, &mut assets, &maps, map)?;
@@ -1458,7 +1461,7 @@ fn breakable_rolling_stone() -> Result<()> {
         }), "MAP {map}, OBJ {index}");
         world.follow_world([pos[0], y]);
         world.scene_with_objects(&mut assets, &[], |_, _, _| Ok(()))?
-            .render(&mut assets, &mut font, &mut Canvas::new(640, 480)?)?;
+            .render(&mut assets, &mut font, &mut Canvas::mobile()?)?;
         world.refresh_map_collision();
         assert!(
             world.collision_map().can_place_character(&foot, 0, &[]),
@@ -1494,10 +1497,10 @@ fn stone_frame(
     }).context("stone not drawn at its world position")?;
     let frame = view.state(control)?.animation.as_ref().unwrap().frame;
     assert_eq!(stone.animation.as_ref().unwrap().frame, Some(frame));
-    let mut with = Canvas::new(640, 480)?;
+    let mut with = Canvas::mobile()?;
     view.render(assets, font, &mut with)?;
     view.set_alpha(control, 0)?;
-    let mut without = Canvas::new(640, 480)?;
+    let mut without = Canvas::mobile()?;
     view.render(assets, font, &mut without)?;
     assert!(with.pixels != without.pixels);
     Ok((expected[0], frame))
@@ -1633,7 +1636,7 @@ fn hellparty_room_views() -> Result<()> {
     let maps = MapCatalog::load(&assets.pvf)?;
     let rules = HellParty::load(&assets.pvf)?;
     let mut font = Font::new(assets.font()?)?;
-    let mut canvas = Canvas::new(640, 480)?;
+    let mut canvas = Canvas::mobile()?;
     let mut seen = std::collections::BTreeSet::new();
     for (&id, map) in &maps.maps {
         let Some(gate) = map.map.dungeon.special_passive_objects.first() else {
@@ -1773,8 +1776,8 @@ fn hellparty_magic_stick_pixels() -> Result<()> {
     let (mut scene, active) = setup(&mut assets, 0)?;
     let mut font = Font::new(assets.font()?)?;
     let definition = std::sync::Arc::new(ObjectDefinition::load(&assets.pvf, 30504)?);
-    let mut reference = Canvas::new(640, 480)?;
-    let mut absent = Canvas::new(640, 480)?;
+    let mut reference = Canvas::mobile()?;
+    let mut absent = Canvas::mobile()?;
     for right in [false, true] {
         let mob = &mut scene.combat.battle.monsters[0];
         let [owner, uid] = mob.identity();
@@ -1882,8 +1885,8 @@ fn vilmark_room_views() -> Result<()> {
     let (mut scene, mut active) = setup(&mut assets, 0)?;
     let maps = MapCatalog::load(&assets.pvf)?;
     let mut font = Font::new(assets.font()?)?;
-    let mut canvas = Canvas::new(640, 480)?;
-    let mut without = Canvas::new(640, 480)?;
+    let mut canvas = Canvas::mobile()?;
+    let mut without = Canvas::mobile()?;
     for (id, delay, index, scale) in [
         (5202, 0, 50070, 1.),
         (5202, 2000, 5006, 1.),
@@ -2111,7 +2114,7 @@ fn underfoot_skeleton_pile_contact() -> Result<()> {
     let id = pile.local_identity();
     scene.world.follow_world([x, y]);
     let mut font = Font::new(assets.font()?)?;
-    let mut canvas = Canvas::new(640, 480)?;
+    let mut canvas = Canvas::mobile()?;
     super::meteor_test::place_attack(&assets, &mut active, [x, y])?;
     let mut now = active.player.runtime.resources.now_ms;
     for n in 1..=6 {
@@ -2189,7 +2192,7 @@ fn underfoot_skeleton_pile_contact() -> Result<()> {
                 &mut font,
                 &mut canvas,
             )?;
-            let mut base = Canvas::new(640, 480)?;
+            let mut base = Canvas::mobile()?;
             let moving = std::mem::take(&mut active.player.objects.instances);
             scene.scene(&mut assets, &mut font, &active)?.render(
                 &mut assets,
@@ -2221,7 +2224,7 @@ fn underfoot_skeleton_pile_contact() -> Result<()> {
         .render(&mut assets, &mut font, &mut canvas)?;
     let parts = std::mem::take(&mut scene.world.traps.as_mut().unwrap().particles.particles);
     assert!(!parts.is_empty(), "missing skeleton pile PTL");
-    let mut base = Canvas::new(640, 480)?;
+    let mut base = Canvas::mobile()?;
     scene
         .scene(&mut assets, &mut font, &active)?
         .render(&mut assets, &mut font, &mut base)?;
@@ -2386,7 +2389,7 @@ fn chandelier_frame(
         ids.push(id);
     }
     assert_eq!(ids.len(), if map == 2203 { 6 } else { 7 });
-    let mut with = Canvas::new(640, 480)?;
+    let mut with = Canvas::mobile()?;
     view.render(assets, font, &mut with)?;
     if let Some(dir) = std::env::var_os("DNF_CHANDELIER_FRAMES") {
         let path = std::path::PathBuf::from(dir).join(format!("{map}-{stage}.png"));
@@ -2398,7 +2401,7 @@ fn chandelier_frame(
     for id in ids {
         view.set_alpha(id, 0)?;
     }
-    let mut without = Canvas::new(640, 480)?;
+    let mut without = Canvas::mobile()?;
     view.render(assets, font, &mut without)?;
     let changed = with
         .pixels

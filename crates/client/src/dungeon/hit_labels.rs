@@ -154,14 +154,15 @@ mod tests {
             if t == 250 {
                 for frame in 85..=87 {
                     let [left, top] = scene.states[scene.find(&key(mob, frame))?.index()].position;
-                    assert!((0..640).contains(&left) && (0..480).contains(&top));
+                    let view = scene.screen_view();
+                    assert!((view.left..view.left + view.width).contains(&left) && (0..480).contains(&top));
                 }
                 let state = &scene.states[scene.find(&key(id, 85))?.index()];
                 assert_eq!((state.position, state.alpha), ([x - 36, top], 255));
                 let back = &scene.states[scene.find(&key(id, 86))?.index()];
                 assert_eq!(back.position, [x - 56, top - 15]);
             }
-            let mut canvas = Canvas::new(640, 480)?;
+            let mut canvas = Canvas::mobile()?;
             scene.render(&mut assets, &mut font, &mut canvas)?;
             if let Some(out) = std::env::var_os("DNF_HIT_LABEL_OUTPUT") {
                 canvas.save(&std::path::Path::new(&out).join(format!("labels-{t}.png")))?;

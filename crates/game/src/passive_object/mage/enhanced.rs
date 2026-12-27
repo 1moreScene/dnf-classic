@@ -43,7 +43,7 @@ pub(in crate::passive_object) struct EnhancedDefinition {
 }
 pub(in crate::passive_object) struct Enhanced {
     parameters:Option<EnhancedParameters>,base:Option<AttackInfo>,grade:usize,phase:u8,started:i32,first:bool,
-    count:i32,target:Option<Key>,origin:[i32;3],destination:[i32;3],goal:[i32;3],duration:i32,hit:bool,
+    count:i32,target:Option<Key>,origin:[i32;3],destination:[i32;3],goal:[i32;3],duration:i32,hit:bool,after_contact:Option<i32>,
     visited:std::collections::VecDeque<Key>,heading:Option<usize>,tail:std::cell::RefCell<Option<EnhancedTail>>,
 }
 struct EnhancedTail {shape:crate::character::action_effects::CNDrawTail,frames:Vec<WorldAnimation>}
@@ -77,7 +77,7 @@ impl PassiveObject {
         let definition=definition.clone();let grade=usize::try_from(self.level)?;ensure!(grade<3,"invalid enhanced grade");
         let position=self.position();let now=self.motion.spawn.at;
         self.mage_enhanced=Some(Enhanced{parameters:None,base:None,grade,phase:2,started:now,first:true,count:0,target:None,
-            origin:position,destination:position,goal:position,duration:0,hit:false,visited:Default::default(),heading:None,tail:Default::default()});
+            origin:position,destination:position,goal:position,duration:0,hit:false,after_contact:None,visited:Default::default(),heading:None,tail:Default::default()});
         let clips=&definition.familiar[grade];let body=clips[0].as_ref().context("missing Familiar body")?;
         self.install_motion(body.path.clone(),Some(body.clip.clone()),now)?;
         for clip in clips[1..].iter().flatten() {let mut layer=clip.start(now,0.)?;if layer.layer==4{layer.clock.set_flip_type(3);}self.attached.push(layer);}
@@ -208,7 +208,18 @@ impl PassiveObject {
     }
     /// 68E780按不变时长插值三轴，目标移动超出原追踪半径才断开；命中和下一跳分别受控制端门约束。
     pub(in crate::passive_object) fn advance_enhanced(&mut self,now:i32,effects:&mut Vec<WorldAnimation>)->Result<()> {
-        if !self.class_updates || self.dead || self.pending_contact || self.mage_enhanced.is_none() {return Ok(());}
+        if !self.class_updates || self.dead || self.mage_enhanced.is_none() {return Ok(());}
+        // +168 → 68D840 清出已经退场的目标。命中入队后目标可能先被另一来源移除。
+        if !self.native_hits.is_empty() && self.native_hits.iter().all(|h|!self.native_targets.iter()
+            .any(|t|t.candidate.key==h.target && t.candidate.alive)) {
+            self.native_hits.clear();
+            if let Some(s)=&mut self.mage_enhanced && let Some(key)=s.target.take() {
+                s.visited.retain(|old|*old!=key);
+                s.after_contact=None;
+            }
+            if self.pending_contact {return self.finish_native_contact_attempt();}
+        }
+        if self.pending_contact {return Ok(());}
         let factory::Class::EnhancedMagicMissile(definition)=&self.definition.class else{return Ok(())};let definition=definition.clone();
         let controls=!self.remote || self.peer_id.is_none();let s=self.mage_enhanced.as_mut().unwrap();
         if s.phase==2 {
@@ -244,16 +255,37 @@ impl PassiveObject {
             }
         }
         self.enhanced_heading(now)?;
-        let s=self.mage_enhanced.as_ref().unwrap();
+        let s=self.mage_enhanced.as_mut().unwrap();
         if controls && elapsed>=s.duration.wrapping_add(definition.hit_delay) {
-            if let Some(target)=self.enhanced_next_target() {self.request_enhanced_state(Self::enhanced_arguments(Some(target),[0;3]),now)?;}
-            else {self.destroy()?;}
+            // 68E780 先完整执行 4FAF50，再用 68D8E0 换目标。慢帧可同时越过命中与换跳两个时刻。
+            // 在 13 使用本跳 ATK 和目标之前不能发下一份 05，也不能因没有下个目标提前销毁。
+            if !self.native_hits.is_empty() {s.after_contact=Some(now);}
+            else {self.advance_enhanced_target(now)?;}
+        }
+        Ok(())
+    }
+
+    /// 68ED21 的换跳和 68EDE9 没有候选时的销毁共用同一出口，保留原检查时刻。
+    fn advance_enhanced_target(&mut self,now:i32)->Result<()> {
+        if let Some(target)=self.enhanced_next_target() {
+            self.request_enhanced_state(Self::enhanced_arguments(Some(target),[0;3]),now)
+        }else{self.destroy()}
+    }
+
+    /// 同帧 4FAF50 的返回包括 STUCK 和防御拒绝。公共接触回调可能多次进入，只核销一次。
+    pub(in crate::passive_object) fn finish_enhanced_contact(&mut self)->Result<()> {
+        if !self.dead && self.native_hits.is_empty() && let Some(now)=self.mage_enhanced.as_mut().and_then(|s|s.after_contact.take()) {
+            self.advance_enhanced_target(now)?;
         }
         Ok(())
     }
 }
 
 impl PassiveObject {
+    /// 68E780 只接受状态三中已确认的目标。
+    pub(in crate::passive_object) fn enhanced_accepts_contact(&self, target: Key) -> bool {
+        self.mage_enhanced.as_ref().is_none_or(|s| s.phase == 3 && s.target == Some(target))
+    }
     /// 原68D100只接受状态三及三坐标/附完整身份两种向量，05公共入口按实例能力放行。
     pub(crate) fn accepts_enhanced_state(&self,state:u8,arguments:&[i32])->bool {
         self.mage_enhanced.is_some() && state==3 && matches!(arguments.len(),3|4)
@@ -261,27 +293,5 @@ impl PassiveObject {
     /// 原虚接口+A4的68CC40在飞行期返回起点与当前终点的较大Y，尾迹随同一节点排序。
     pub fn drawing_y(&self)->i32 {
         self.mage_enhanced.as_ref().filter(|s|s.phase==3).map_or_else(||self.position()[1],|s|s.origin[1].max(s.goal[1]))
-    }
-    /// 原68E780只调用4FAF50，不以Head动画的任何偶然攻击框重复发起命中。
-    pub fn native_contact_only(&self)->bool {self.mage_enhanced.is_some()}
-    /// 同步消费者只读取已由原生更新器排队的接触，不把普通ANI碰撞当作手动调用。
-    pub fn has_native_contact_for(&self,target:Key)->bool {self.native_hits.iter().any(|h|h.target==target)}
-    /// 完整Key库存供离场回调丢弃已不存在的受体，保留其他目标的调用顺序。
-    pub fn native_contact_targets(&self)->impl Iterator<Item=Key>+'_ {self.native_hits.iter().map(|h|h.target)}
-    /// 手动接触按完整目标Key取出一次；来源控制权已经由原生产调用门判断。
-    pub fn take_native_contact_for(&mut self,target:Key)->Option<(crate::collision::CollisionBox,[i32;2])> {
-        if self.remote {return None;}
-        let index=self.native_hits.iter().position(|h|h.target==target)?;let hit=self.native_hits.remove(index);Some((hit.contact,hit.flags))
-    }
-    /// 直接4FAF50返回后才执行原同帧销毁，失败或STUCK的调用也不留下终跳来源。
-    pub fn finish_native_contact_attempt(&mut self)->Result<()> {
-        if self.mage_enhanced.is_some() && self.pending_contact && !self.remote {
-            self.pending_contact=false;self.destroy()?;
-        }
-        Ok(())
-    }
-    /// 05已指定的目标才可消费随后13；同一OBJ不能借另一目标绕过原逐跳生产者。
-    pub fn accepts_native_contact(&self,target:Key)->bool {
-        self.mage_enhanced.as_ref().is_none_or(|s|s.phase==3 && s.target==Some(target))
     }
 }

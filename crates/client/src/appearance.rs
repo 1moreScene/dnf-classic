@@ -11,31 +11,7 @@ use dnf_pvf::{
     ui::{Control, Parameters},
 };
 
-/// 只解释来源 ANI 使用的十进制变化占位符，按顺序代入 variation 的两个参数。
-pub fn image_path(path: &str, variation: [u32; 2]) -> Result<String> {
-    let mut rest = path;
-    let mut result = String::new();
-    let mut at = 0;
-    while let Some(index) = rest.find('%') {
-        result.push_str(&rest[..index]);
-        rest = &rest[index..];
-        ensure!(at < 2, "too many IMG path parameters");
-        let (length, width) = if rest.starts_with("%04d") {
-            (4, 4)
-        } else if rest.starts_with("%02d") {
-            (4, 2)
-        } else if rest.starts_with("%d") {
-            (2, 0)
-        } else {
-            anyhow::bail!("unsupported IMG path format")
-        };
-        result.push_str(&format!("{:0width$}", variation[at]));
-        at += 1;
-        rest = &rest[length..];
-    }
-    result.push_str(rest);
-    Ok(result)
-}
+pub use dnf_pvf::appearance::image_path;
 
 /// 选角预览复用公共休息动作组合，保持既有页面接口和动画实例名称。
 pub fn add_preview(
@@ -276,6 +252,22 @@ pub struct AppearanceMotion {
     timing_path: String,
 }
 impl AppearanceMotion {
+    /// 7460DE 直接绑定的变身主体和发光层共用第一层的帧号，不叠加角色穿戴。
+    pub(crate) fn independent(layers: &[String]) -> Self {
+        Self {
+            career: None,
+            caption_height: 0,
+            layers: layers.to_vec(),
+            priorities: (0..layers.len() as i32).collect(),
+            body_layer: 0,
+            weapon_attribute: 0,
+            weapon_layers: Vec::new(),
+            weapon_priorities: Vec::new(),
+            spectra: Vec::new(),
+            title: None,
+            timing_path: layers[0].clone(),
+        }
+    }
     /// 466400、45E540 和 4C6E60 按称号目录取第一项。首图不可用时不影响角色其他层。
     fn title_clip(
         assets: &mut Assets,
@@ -381,14 +373,35 @@ impl AppearanceMotion {
         name: &str,
         rect: [i32; 4],
     ) -> Result<()> {
+        Self::add_facing_preview(scene, assets, character, name, rect, false)
+    }
+
+    /// 以裁剪窗口中线镜像所有穿戴层，锚点与职业偏移一起翻转，奇数宽时补足半像素取整差。
+    pub(crate) fn add_facing_preview(
+        scene: &mut Scene,
+        assets: &mut Assets,
+        character: &Character,
+        name: &str,
+        rect: [i32; 4],
+        mirrored: bool,
+    ) -> Result<()> {
         // 原 4B4212..4B429D 的职业顺序；位置属于预览消费者，不是城镇或动作的通用身高。
         const OFFSETS: [[i32; 2]; 6] =
             [[-10, 92], [2, 91], [-3, 120], [0, 76], [-11, 102], [0, 109]];
-        let offset = OFFSETS
+        let mut offset = *OFFSETS
             .get(usize::from(character.job))
             .context("preview job outside native offset table")?;
         let motion = assets.portrait_motion(character)?;
-        motion.draw_preview_rect(scene, assets, character.slot, name, rect, *offset)
+        if mirrored {
+            offset[0] = rect[2] % 2 - offset[0];
+        }
+        let first = scene.document().controls.len();
+        motion.draw_preview_rect(scene, assets, character.slot, name, rect, offset)?;
+        if mirrored {
+            let end = scene.document().controls.len();
+            scene.mirrored_animations.extend(first..end);
+        }
+        Ok(())
     }
 
     /// 角色预览和 4CE250 使用各自的职业偏移，复用首帧绘制和矩形裁剪。
@@ -692,23 +705,32 @@ impl AppearanceMotion {
     /// 4C6F50/4DBE80 的临时 EQU 复用同一资源选择与 4DBD90 缓存，ADE670 同层号后插。
     pub(crate) fn with_temporary_equipment(&self,assets:&mut Assets,equipment:&dnf_game::character::temporary_equipment::TemporaryEquipment,
         motion:dnf_game::character::motion_player::BodyMotion)->Result<Self> {
-        let mut entries=self.layers.iter().enumerate().map(|(i,path)|(self.priorities[i],i,path.clone(),self.weapon_layers.contains(&i))).collect::<Vec<_>>();
+        let mut extra=Vec::new();
         for (priority,part,variation,path,_) in equipment.layers(motion) {
             let path=assets.varied_animation(path,variation,&self.timing_path)?;
-            entries.push((priority,entries.len(),path,part==9));
+            extra.push((priority,path,part==9));
         }
-        if entries.len()==self.layers.len() {return Ok(self.clone());}
+        Ok(self.merge_layers(extra).0)
+    }
+
+    /// ADE670 按层号稳定插入。返回新插入项下标供调用者绑定各自时钟，同时同步主体、武器和残影索引。
+    pub(crate) fn merge_layers(&self, extra:Vec<(i32,String,bool)>)->(Self,Vec<usize>) {
+        if extra.is_empty() {return (self.clone(),Vec::new());}
+        let mut entries=self.layers.iter().enumerate().map(|(i,path)|
+            (self.priorities[i],i,path.clone(),self.weapon_layers.contains(&i))).collect::<Vec<_>>();
+        for (priority,path,weapon) in extra {entries.push((priority,entries.len(),path,weapon));}
         entries.sort_by_key(|entry|entry.0);
-        let mut result=self.clone();let mut remap=vec![0;self.layers.len()];
+        let mut result=self.clone();
+        let mut remap=vec![0;entries.len()];
         result.layers.clear();result.priorities.clear();result.weapon_layers.clear();result.weapon_priorities.clear();
         for (index,(priority,old,path,weapon)) in entries.into_iter().enumerate() {
-            if old<remap.len() {remap[old]=index;}
+            remap[old]=index;
             result.layers.push(path);result.priorities.push(priority);
             if weapon {result.weapon_layers.push(index);result.weapon_priorities.push(priority);}
         }
         result.body_layer=remap[self.body_layer];
         for spectrum in &mut result.spectra {spectrum.index=remap[spectrum.index];}
-        Ok(result)
+        (result,remap.split_off(self.layers.len()))
     }
     /// 以原负层、主体、非负层顺序建立独立实例；角色播放由游戏公共时间轴驱动。
     pub fn add(
@@ -879,14 +901,14 @@ fn equipment_title_spectrum() -> Result<()> {
         a.caption_height,
         Some(100),
     )?;
-    let mut canvas = Canvas::new(640, 480)?;
+    let mut canvas = Canvas::mobile()?;
     scene.render(&mut assets, &mut font, &mut canvas)?;
     scene.spectra.insert(
         a.layers.len() - 1,
         Spectrum::new(&a, 0, [320, 320, 0], Some(1)).unwrap(),
     );
     let mut sample = |at| -> Result<_> {
-        let mut canvas = Canvas::new(640, 480)?;
+        let mut canvas = Canvas::mobile()?;
         scene.elapsed_ms = at;
         scene
             .spectra
@@ -941,7 +963,7 @@ fn enchant_weapon_layers() -> Result<()> {
         for &index in &appearance.weapon_layers {
             scene.states[index].animation_overlay = overlay;
         }
-        let mut canvas = Canvas::new(640, 480)?;
+        let mut canvas = Canvas::mobile()?;
         scene.render(&mut assets, &mut font, &mut canvas)?;
         Ok(canvas.pixels)
     };
@@ -977,7 +999,7 @@ fn upgrade_weapon_layers() -> Result<()> {
     };
     let motion = AppearanceMotion::load(&mut assets, &actor, "[waiting motion]")?;
     assert!(!motion.weapon_layers.is_empty());
-    let mut retained = Canvas::new(640, 480)?;
+    let mut retained = Canvas::mobile()?;
     for left in [false, true] {
         let mut scene = Scene::from_document(
             "equipment",
@@ -995,7 +1017,7 @@ fn upgrade_weapon_layers() -> Result<()> {
             retained.begin_frame();
             scene.render_frame(&mut assets, &mut font, &mut retained)?;
             retained.finish_frame();
-            let mut direct = Canvas::new(640, 480)?;
+            let mut direct = Canvas::mobile()?;
             scene.render_frame(&mut assets, &mut font, &mut direct)?;
             assert!(direct.pixels == retained.pixels);
             Ok(direct.pixels)
@@ -1033,20 +1055,21 @@ fn monster_overhead_gauge_canvas() -> Result<()> {
     let mut font = Font::new(assets.font()?)?;
     let base = assets.sprite(HEAD_GAUGE, 0)?;
     let fill = assets.sprite(HEAD_GAUGE, 1)?;
-    for (x, hp, width) in [(100, 0, 1), (100, 50, 35), (100, 100, 70), (0, 80, 56), (639, 20, 14)] {
+    for (x, hp, width) in [(100, 0, 1), (100, 50, 35), (100, 100, 70), (-107, 80, 56), (746, 20, 14)] {
         let mut scene = Scene::from_document("monster", dnf_pvf::ui::Document {
             encoding: "utf-8-bom", controls: vec![],
         }, &mut assets)?;
-        let mut expected = Canvas::new(640, 480)?;
+        scene.mobile_wide = true;
+        let mut expected = Canvas::mobile()?;
         scene.render(&mut assets, &mut font, &mut expected)?;
         draw_monster_gauge(&mut scene, &mut assets, "mob", [x, 100],
             GaugeValue { current: hp, maximum: 100 })?;
         assert!(scene.find_all("mob-gauge-2").is_empty());
-        let left = x - base.width as i32 / 2;
+        let left = expected.ime_origin_x() + x - base.width as i32 / 2;
         expected.sprite(&base, left, 87);
         expected.clip(Some([left, 0, width, 480]));
         expected.sprite(&fill, left, 87);
-        let mut actual = Canvas::new(640, 480)?;
+        let mut actual = Canvas::mobile()?;
         scene.render(&mut assets, &mut font, &mut actual)?;
         assert!(actual.pixels == expected.pixels, "x={x} hp={hp}");
     }

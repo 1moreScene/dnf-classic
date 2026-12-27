@@ -335,6 +335,8 @@ pub struct Assets {
     // 正文淘汰后仍保留装扮包已占用的虚拟路径。
     loaded_avatar_images: std::collections::BTreeSet<String>,
     localized_tables: std::cell::RefCell<BTreeMap<u32, BTreeMap<String, String>>>,
+    /// 同一套 PVF 的转职与觉醒名称不会随帧改变，战场轮换显示时避免反复解析 CHR。
+    job_titles: std::cell::RefCell<BTreeMap<(u8, u8, u8), String>>,
     mounted_manifests: BTreeMap<String, MountedManifest>,
     pub pvf: dnf_pvf::Archive,
     pub(crate) experience_levels: dnf_game::character::experience::ExperienceLevels,
@@ -734,6 +736,10 @@ impl Assets {
 
     /// 4E4EA0 → 4E4BE0 组队与公会成员共用转职、觉醒名称。
     pub(crate) fn growth_title(&self, job: u8, growth: u8, awakening: u8) -> Result<String> {
+        let key = (job, growth, awakening);
+        if let Some(title) = self.job_titles.borrow().get(&key) {
+            return Ok(title.clone());
+        }
         let (_, declaration) = dnf_pvf::character::Document::for_job(&self.pvf, job)?;
         let title = match awakening {
             0 => declaration.growtype_names.get(usize::from(growth)),
@@ -745,7 +751,9 @@ impl Assets {
             _ => None,
         }
         .context("job name outside native table")?;
-        self.script_text(title)
+        let title = self.script_text(title)?;
+        self.job_titles.borrow_mut().insert(key, title.clone());
+        Ok(title)
     }
 
     /// 按原 string.lst 的表编号与 Citris StringPack 同名词条包解析脚本文本引用，不把键当作显示名。
@@ -1239,6 +1247,7 @@ impl Assets {
             avatar_images: None,
             loaded_avatar_images: Default::default(),
             localized_tables: Default::default(),
+            job_titles: Default::default(),
             mounted_manifests: [(
                 "ui-resources.json".into(),
                 MountedManifest::read(Sha256::digest(&manifest_raw).into(), &manifest)?,

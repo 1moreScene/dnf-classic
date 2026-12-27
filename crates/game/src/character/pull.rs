@@ -22,6 +22,10 @@ pub(crate) struct PullField {
     pub radius: i32,
     pub speed: [i32; 2],
     pub maximum_z: i32,
+    /// 5ACA46、5ACA5A 写入位移终点偏移，扫描中心仍为物件脚点。
+    pub offset: [i32; 2],
+    /// 5AC4A0 的 +95 与 +98。只取同队其他成员时可同时指定高度下界。
+    allied_minimum_z: Option<i32>,
     last_scan: Option<i32>,
     members: BTreeMap<[u16; 2], PullClock>,
 }
@@ -37,7 +41,17 @@ impl PullField {
         }
     }
 
-    /// 692F60、5AC3D0、5AC0F0 只为高度和距离均符合的存活敌人安装牵引，排除固定物件。
+    /// 692550 的 +94、+95、+96 依次为 0、1、0，以受体为中心且只牵引其余友方。
+    pub(crate) fn allies(radius: i32, speed: [i32; 2], minimum_z:i32, maximum_z:i32) -> Self {
+        Self { allied_minimum_z:Some(minimum_z), ..Self::new(radius,speed,maximum_z) }
+    }
+
+    /// 5D71E0 的逐成员绘制读取已扫描的集合，不单独再作一次范围判定。
+    pub(crate) fn identities(&self)->impl Iterator<Item=[u16;2]> + '_ {
+        self.members.keys().copied()
+    }
+
+    /// 692F60、5AC3D0、5AC0F0 只为高度和距离均符合的存活对象安装牵引，排除固定物件。
     pub(crate) fn advance(
         &mut self,
         now: i32,
@@ -45,13 +59,16 @@ impl PullField {
         actors: &[PullActor],
         output: &mut Vec<([u16; 2], [i32; 2])>,
     ) {
+        let allied=self.allied_minimum_z.is_some();
+        let accepts=|p:AuraActor| p.identity!=owner.identity && (p.team==owner.team)==allied;
         if scan_due(&mut self.last_scan, now, 250) {
             let mut previous = std::mem::take(&mut self.members);
             for actor in actors {
                 let target = actor.point;
                 if !actor.fixture
                     && !target.excluded
-                    && target.team != owner.team
+                    && accepts(target)
+                    && self.allied_minimum_z.is_none_or(|z|z == -1 || target.position[2]>=z)
                     && (self.maximum_z == -1 || target.position[2] <= self.maximum_z)
                     && object_distance(owner.position, target.position) <= self.radius
                 {
@@ -70,7 +87,7 @@ impl PullField {
             let Some(clock) = self.members.get_mut(&p.identity) else {
                 continue;
             };
-            if p.excluded || actor.fixture || p.team == owner.team {
+            if p.excluded || actor.fixture || !accepts(p) {
                 self.members.remove(&p.identity);
                 continue;
             }
@@ -81,7 +98,8 @@ impl PullField {
             }
             clock.last = now;
             let [x, y, _] = owner.position;
-            let shift = displacement(p.position, [x, y], self.speed, dt, &mut clock.fraction);
+            let target = [x.wrapping_add(self.offset[0]), y.wrapping_add(self.offset[1])];
+            let shift = displacement(p.position, target, self.speed, dt, &mut clock.fraction);
             if shift != [0; 2] {
                 output.push((p.identity, shift));
             }

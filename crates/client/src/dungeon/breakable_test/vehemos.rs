@@ -126,8 +126,8 @@ fn vehemos_rooms() -> Result<()> {
     assert_eq!(traps.particles.particles.len(), 6);
     scene.world.follow_world([point[0], point[1]]);
     let mut font = Font::new(assets.font()?)?;
-    let mut with = Canvas::new(640, 480)?;
-    let mut without = Canvas::new(640, 480)?;
+    let mut with = Canvas::mobile()?;
+    let mut without = Canvas::mobile()?;
     scene
         .world
         .scene_with_objects(&mut assets, &[], |_, _, _| Ok(()))?

@@ -3,6 +3,7 @@ mod maze;
 mod tickets;
 mod play;
 mod rewards;
+mod skill_gold;
 pub(crate) use rewards::RewardRules;
 use crate::{Session, Store};
 use anyhow::{Context, Result, ensure};
@@ -153,6 +154,12 @@ impl Session {
             return Ok(denied);
         };
         for item in &rows {
+            if item.slot == 0 && item.id == 0 {
+                if !skill_gold::accepts(store, &row.character, data, item.amount)? {
+                    return Ok(denied);
+                }
+                continue;
+            }
             // InventoryHandlers.cs 238..243 的普通副本耗材范围。持有材料不等于可以任意删除。
             let Some(stk) = store.equipment.1.stackables.get(&item.id) else {
                 return Ok(denied);
@@ -172,7 +179,7 @@ impl Session {
         let mut inventory = data.inventory.clone();
         inventory.apply(&update.body, false)?;
         let tx = store.database.transaction()?;
-        if !consume_stacks(&tx, row.id, data, &rows)? {
+        if !skill_gold::consume(&tx, row.id, data, &rows)? {
             return Ok(denied);
         }
         tx.commit()?;

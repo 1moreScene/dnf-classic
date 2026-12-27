@@ -46,10 +46,10 @@ fn setup(assets:&mut Assets,slot:i32,right:bool)->Result<(DungeonScene,ActiveCha
 /// 同一Scene只隐藏所选真实OBJ及其附层，重复渲染不改变动作或额外制造攻击。
 fn capture(room:&DungeonScene,active:&ActiveCharacter,assets:&mut Assets,font:&mut Font,prefix:&str,
     out:&std::path::Path,right:bool,index:u32,phase:&str)->Result<usize> {
-    let mut scene=room.scene(assets,font,active)?;let mut full=Canvas::new(640,480)?;scene.render(assets,font,&mut full)?;
-    let mut repeated=Canvas::new(640,480)?;scene.render(assets,font,&mut repeated)?;assert_eq!(full.pixels,repeated.pixels);
+    let mut scene=room.scene(assets,font,active)?;let mut full=Canvas::mobile()?;scene.render(assets,font,&mut full)?;
+    let mut repeated=Canvas::mobile()?;scene.render(assets,font,&mut repeated)?;assert_eq!(full.pixels,repeated.pixels);
     for (i,c) in scene.document.controls.iter().enumerate() {if c.name==prefix || c.name.starts_with(&format!("{prefix}-")) {scene.states[i].visible=false;}}
-    let mut hidden=Canvas::new(640,480)?;scene.render(assets,font,&mut hidden)?;
+    let mut hidden=Canvas::mobile()?;scene.render(assets,font,&mut hidden)?;
     let pixels=full.pixels.iter().zip(&hidden.pixels).filter(|(a,b)|a!=b).count();
     let path=out.join(format!("{index}-{right}-{phase}.png"));if path.exists(){std::fs::remove_file(&path)?;}full.save(&path)?;Ok(pixels)
 }
@@ -60,9 +60,9 @@ fn feedback(room:&mut DungeonScene,active:&mut ActiveCharacter,assets:&mut Asset
     let tag=if index==30505 {"BLUNT_HIT"}else{"R_STAFF_HIT"};
     assert!(active.player.runtime.resources.outputs.iter().any(|o|matches!(o,
         dnf_game::character::runtime_resources::ActionOutput::SoundResource(sound) if sound==tag)));
-    let mut full=Canvas::new(640,480)?;room.scene(assets,font,active)?.render(assets,font,&mut full)?;
+    let mut full=Canvas::mobile()?;room.scene(assets,font,active)?.render(assets,font,&mut full)?;
     let impacts=std::mem::take(&mut room.combat.impacts);
-    let mut hidden=Canvas::new(640,480)?;room.scene(assets,font,active)?.render(assets,font,&mut hidden)?;
+    let mut hidden=Canvas::mobile()?;room.scene(assets,font,active)?.render(assets,font,&mut hidden)?;
     room.combat.impacts=impacts;
     let pixels=full.pixels.iter().zip(&hidden.pixels).filter(|(a,b)|a!=b).count();
     let path=out.join(format!("{index}-{right}-feedback.png"));if path.exists(){std::fs::remove_file(&path)?;}full.save(&path)?;Ok(pixels)

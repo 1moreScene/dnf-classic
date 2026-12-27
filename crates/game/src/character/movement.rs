@@ -89,6 +89,12 @@ impl StickDirection {
         ]
     }
 
+    /// 按八方向划分扇区。32 档中每个纵轴两侧各含两档，恰在斜向分界时优先纵向。
+    /// 上下由角色仲裁后的方向区分，不改变移动速度、朝向或指令历史。
+    pub(super) fn in_vertical_sector(self) -> bool {
+        (self.index % 16).abs_diff(8) <= 2
+    }
+
     /// 以两轴直向速度和斜向速度为边界，求摇杆射线与最近一段的交点。
     /// 这是移动端插值，直接归一化乘 X 速度会使 Y 超速，分别缩放则会扭曲输入角度。
     pub(crate) fn velocity(self, straight: [f32; 2], diagonal: [f32; 2]) -> [f32; 2] {

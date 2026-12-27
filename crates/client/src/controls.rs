@@ -704,10 +704,16 @@ impl Scene {
         // 即使覆盖层后没有其他控件，也提交第二次绘制。
         let mut next_hit = 0;
         let mut next_particle = 0;
-        let mut bars = 0;
         #[cfg(not(mobile_platform))]
         let mut hud = canvas.take_hud(self.hud_layout, false)?;
         for index in 0..=self.states.len() {
+            canvas.camera_zoom=None;
+            // 72DEF0 在底栏绘制后、窗口绘制前提交派生技能，缩放时进入底栏的同一合成层。
+            if let Some(c) = &self.bellatrix_commands && c.before == index {
+                #[cfg(not(mobile_platform))]
+                let canvas = hud.as_mut().map_or(&mut *canvas, |layer| &mut layer.canvas);
+                c.draw(assets, canvas)?;
+            }
             #[cfg(not(mobile_platform))]
             {
                 let layout = self.hud_layout;
@@ -725,6 +731,8 @@ impl Scene {
                 }
             }
             // 上一控件后登记的同源粒子须先于本层结束处的遮罩、阴影和命中批次。
+            let camera=self.camera_zoom.filter(|(end,_)|index<=*end).map(|(_,zoom)|zoom);
+            canvas.camera_zoom=camera;
             while let Some(p) = self.map_particles.get(next_particle)
                 && p.before == index
             {
@@ -737,6 +745,7 @@ impl Scene {
                     canvas.sprite_anchored(sprite, p.position, p.offset, p.style);
                 }
             }
+            canvas.camera_zoom=None;
             for &(order, frame, alpha) in &self.mono_layers {
                 if self.map_layer_end[usize::from(order)] == index {
                     Self::draw_mono_layer(assets, canvas, frame, alpha)?;
@@ -761,6 +770,7 @@ impl Scene {
                 if index == self.tile_controls.end { view.sides(canvas); }
                 if index == self.foreground.start { view.shade(canvas); }
             }
+            canvas.camera_zoom=camera;
             self.shadows.draw(index, self, assets, canvas)?;
             // 在后续控件和前景遮罩之前提交同一位置登记的命中批次。
             while let Some(batch) = self.hit_draws.get(next_hit)
@@ -769,6 +779,7 @@ impl Scene {
                 drawn += batch.render(canvas);
                 next_hit += 1;
             }
+            canvas.camera_zoom=None;
             if let Some([back, front]) = self.blind {
                 if index == self.foreground.start {
                     back.draw(canvas);
@@ -811,16 +822,14 @@ impl Scene {
                 target.draw_hover(self, assets, canvas)?;
             }
             let [x, y] = self.states[index].position;
-            // 跟随姓名的最终坐标，复用窗口的裁剪和局部重绘，不登记鼠标命中。
-            if let Some(row) = self.protection_bars.get(bars)
-                && row.before == index
-            {
-                if self.states[index].alive && self.states[index].visible {
-                    row.draw(canvas, [x, y]);
-                }
-                bars += 1;
-            }
+            // 655246 的固定屏幕动画及后续 HUD 保持原倍率。
+            if self.states[index].screen_placement.is_none() &&
+                self.camera_zoom.is_some_and(|(end,_)|index<end) {canvas.camera_zoom=camera;}
             if !self.states[index].alive || !self.states[index].visible {
+                // 整套外观登记在首层。短装备层缺帧或卸下时，剩余可见层仍须在主体之前描边。
+                if self.states[index].alive && let Some(effects) = self.actor_effects.get(&index) {
+                    effects.draw(self, index, assets, canvas)?;
+                }
                 continue;
             }
             #[cfg(not(mobile_platform))]

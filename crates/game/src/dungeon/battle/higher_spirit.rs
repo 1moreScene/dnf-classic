@@ -138,7 +138,9 @@ impl Monster {
         };
         Some(WarningData {
             index,
-            level: 0,
+            // 82600B 把 L7−100 写入传给 4FAA40 的参数，同一光系的单发则写入附加浮点。
+            level: self.data.summon_skill.as_ref().filter(|_|index==30562)
+                .map_or(0, |s|s.columns[3]-100),
             position: [x as i16, y as i16, z as i16],
             direction: 1,
             speed,
@@ -185,7 +187,22 @@ impl Monster {
 
     /// 4FAA40 的附加区跟随对象编号，接收端使用本地 MOB 复算字节。
     pub(super) fn higher_spirit_data(&self, index: u16) -> Option<Vec<u8>> {
-        self.data.higher_spirit.as_deref()?.extra(index)
+        if let Some(extra)=self.contract_warning_data(index) {return Some(extra)}
+        let mut data=self.data.higher_spirit.as_deref()?.extra(index)?;
+        if let Some(skill)=&self.data.summon_skill {
+            let cols=&skill.columns;
+            // 825596、826145：水、光普通攻击使用 L6−100。连续落雷首字节仍为零。
+            if index!=30562 {data[..4].copy_from_slice(&((cols[2]-100) as f32).to_le_bytes());}
+            if index!=30561 {
+                let (header,first)=if index==30562 {(1,8)}else{(4,4)};
+                data.truncate(header);
+                for (i,&value) in cols[first..first+4].iter().enumerate() {
+                    let v=value as f32*if i==0 {0.1}else{1.};
+                    data.extend(v.to_le_bytes());
+                }
+            }
+        }
+        Some(data)
     }
 }
 
@@ -209,6 +226,10 @@ impl Battle {
             (p.owner, p.identity, p.position)
         } else if let Ok(p) = StationaryObjectPacket::<41>::decode_body(body) {
             (p.owner, p.identity, p.position)
+        } else if let Ok(p) = StationaryObjectPacket::<26>::decode_body(body) {
+            (p.owner, p.identity, p.position)
+        } else if let Ok(p) = StationaryObjectPacket::<29>::decode_body(body) {
+            (p.owner, p.identity, p.position)
         } else {
             return Ok(false);
         };
@@ -226,6 +247,7 @@ impl Battle {
             return Ok(false);
         };
         let target = [i32::from(x), i32::from(y)];
+        if matches!(m.info.monster_index,902|904) {return m.receive_contract_marker(pvf,id,target,body,map,now)}
         let Some(cast) = m.attack_motion.spirit.as_ref() else {
             return Ok(false);
         };

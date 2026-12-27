@@ -116,7 +116,7 @@ impl ActiveCharacter {
         self.player.runtime.defense.protected = false;
         self.player.effects.equipment_alpha = None;
         self.player.effects.recovery.clear();
-        self.player.runtime.clear_object_effects()?;
+        self.player.clear_object_effects()?;
         self.effects.enter(seed, now, &self.bonuses.effects);
         Ok(())
     }
@@ -357,16 +357,9 @@ impl ActiveCharacter {
                 source = Some(a);
             }
         }
-        // +1DD4 指向已穿戴武器。+F8 的声表和 +18 的整数表不通过攻击伤害回退路径。
-        let weapon = details
-            .equipment
-            .iter()
-            .find(|v| v.slot == 9)
-            .map(|v| self.catalog.get(v.id))
-            .transpose()?
-            .and_then(|equ| equ.parameters.as_deref());
-        self.player
-            .install_weapon_data(weapon.map_or(&[], |p| p.int_data.as_slice()));
+        let weapon = EquipmentRules::install_worn_weapon_data(
+            &self.catalog, &details.equipment, &mut self.player,
+        )?;
         self.player.avatar_effect.install_with_weapon(
             archive,
             &mut self.player.runtime,

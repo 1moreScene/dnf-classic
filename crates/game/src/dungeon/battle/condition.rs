@@ -77,7 +77,7 @@ impl Monster {
 
     /// 505800 和普通怪物共用首列。空目标和陷阱的另两列不受 +8 的乘除影响。
     pub(super) fn condition_chance(&self, slot: usize, initial: f32) -> f32 {
-        self.condition_rates.get(slot).copied().unwrap_or(initial)
+        self.condition_rates.get(slot).copied().unwrap_or(initial)*self.behavior_bonus().2
     }
 
     /// 507B68、50BEBB 在进出模式 9、10 时共用条件回调修改的首列，不能重载原表或叠乘其他列。

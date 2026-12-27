@@ -25,6 +25,8 @@ pub trait PlayerSkillValues {
 
 /// 同一角色实际持有的输入、技能和 MP 状态；没有 JSON 状态副本或探针依赖。
 pub struct PlayerSkillControl<'a, E> {
+    /// 职业 +78C 可在公共消耗与通知已经提交后取消本次动作。
+    pub(crate) after_use: Option<&'a mut dyn FnMut(&SkillCollection, i32, &mut E) -> bool>,
     pub input: &'a mut SkillInputCollection,
     pub skills: &'a mut SkillCollection,
     pub checker: &'a CNCommandChecker,
@@ -74,11 +76,13 @@ impl<E: SkillInputEnvironment + SkillUseEnvironment> PlayerSkillInput
     }
     /// 执行真正的公共使用函数；此入口不提前启动由接收方负责的冷却时钟。
     fn use_skill(&mut self, index: i32, options: SkillUseOptions) -> Result<bool> {
-        self.usage.try_use_skill(
+        let used = self.usage.try_use_skill(
             index,
             self.skills.skills.get(&index),
             options,
             self.environment,
-        )
+        )?;
+        Ok(used && self.after_use.as_mut().is_none_or(|callback|
+            callback(self.skills, index, self.environment)))
     }
 }

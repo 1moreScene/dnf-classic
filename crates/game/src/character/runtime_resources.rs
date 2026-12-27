@@ -67,6 +67,7 @@ pub struct CharacterResources {
     pub(crate) worn_ids: [u32; 23],
     pub equipment_attacks: Vec<super::equipment_attack::EquipmentAttackAbility>,
     pub enchantments: Vec<super::equipment_attack::CNEnchantWeapon>,
+    pub(crate) status_enchantment: Option<super::equipment_attack::StatusEnchantment>,
     pub weapon_colors:Vec<super::change_weapon_color::CNChangeWeaponColor>,
     pub death_sound: String,
     pub sounds: CharacterSounds,
@@ -114,6 +115,9 @@ impl CharacterResources {
         self.weapon_mastery.install(&mut self.motions.attack);
         for enchantment in &self.enchantments {
             enchantment.install(&mut self.motions.attack, self.now_ms);
+        }
+        if attack.is_some() && let Some(status) = &self.status_enchantment {
+            status.install(&mut self.motions.attack, self.now_ms);
         }
         // 4DEE82..4DEF06 在 4BEBD0 复制、补 CHR 缺省与装备追加之后，只修正正数停顿。
         // 原 FSUBR 后先写回 f32，再以 x87 的整数乘法和 CRT 向零截断求值。
@@ -173,6 +177,7 @@ impl CharacterResources {
             equipment_attacks: Vec::new(),
             equipment_damage: Default::default(),
             enchantments: Vec::new(),
+            status_enchantment: None,
             weapon_colors:Vec::new(),
             death_sound: String::new(),
             sounds: CharacterSounds::default(),

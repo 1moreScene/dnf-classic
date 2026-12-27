@@ -49,7 +49,7 @@ fn soulbringer_ghost_step_render() -> Result<()> {
         ch.level = 60;
         let prefix = format!("appearance-{}-{}-", ch.slot, ch.name);
         room.view = ActorView::prepare(&mut assets, &mut active.player, ch)?;
-        let mut canvas = Canvas::new(640, 480)?;
+        let mut canvas = Canvas::mobile()?;
         let mut device = BindingInputContext::default();
         let mut entered = None;
         let mut checks = [false; 8];
@@ -149,6 +149,8 @@ fn soulbringer_ghost_step_render() -> Result<()> {
                 let response = side.defense_response(1)?;
                 if alpha.is_some() {
                     assert_eq!((response.kind, response.damage_percent), (3, 0));
+                    // 单独的鬼影步免疫由原主体重绘和鬼影层表现，不再叠一套通用白边。
+                    assert!(side.runtime.invincible_brightness().is_none(), "ghost step {now}");
                     assert_eq!(
                         side.runtime.hit_damage_type(),
                         side.runtime.resources.motions.damage_type()
@@ -272,7 +274,7 @@ fn soulbringer_ghost_step_render() -> Result<()> {
                 }
             }
             assert!(count > 1);
-            let mut full = Canvas::new(640, 480)?;
+            let mut full = Canvas::mobile()?;
             scene.render(&mut assets, &mut font, &mut full)?;
             canvas.begin_frame();
             scene.render_frame(&mut assets, &mut font, &mut canvas)?;
@@ -290,20 +292,20 @@ fn soulbringer_ghost_step_render() -> Result<()> {
                         scene.states[i].animation_alpha = None;
                     }
                 }
-                let mut opaque = Canvas::new(640, 480)?;
+                let mut opaque = Canvas::mobile()?;
                 scene.render(&mut assets, &mut font, &mut opaque)?;
                 assert!(opaque.pixels != full.pixels, "invisible alpha change");
             }
             if now == 4050 {
                 // 图层消费者独立检查两个 IMG 帧。真正的阶段 3 由怪物命中回归触发。
                 scene.mono_layers.clear();
-                let mut uncovered = Canvas::new(640, 480)?;
+                let mut uncovered = Canvas::mobile()?;
                 scene.render(&mut assets, &mut font, &mut uncovered)?;
                 assert!(uncovered.pixels != full.pixels, "black layer missing");
                 scene
                     .mono_layers
                     .push((dnf_pvf::town::Layer::Close.draw_order(), 1, 255));
-                let mut white = Canvas::new(640, 480)?;
+                let mut white = Canvas::mobile()?;
                 scene.render(&mut assets, &mut font, &mut white)?;
                 assert!(white.pixels != uncovered.pixels && white.pixels != full.pixels);
                 canvas.begin_frame();

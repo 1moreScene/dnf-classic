@@ -57,7 +57,11 @@ enum Graphic {
 pub struct GraphicSource {
     /// 原 881831…88191F 将本次抽到的同一张图写入粒子的每一帧。
     image: Option<(String, i32)>,
+    /// 只由声明按批次顺序写帧的有限发射器提供，不能额外消耗随机数。
+    indexed_image:Option<String>,
     overlay: Option<(String,Arc<AnimationClip>,String)>,
+    overlay_order: i32,
+    angle_offset: Option<f32>,
     scale: f32,
     document: Arc<ParticleDocument>,
     graphics: Vec<Graphic>,
@@ -88,6 +92,13 @@ impl GraphicSource {
     /// 626D5B、626E8F 按 ANI 自身的帧表绘制附加层，不覆盖为主粒子抽取的 IMG。
     pub(crate) fn animation_layer(&mut self, path: &str, clip: Arc<AnimationClip>) {
         self.overlay = Some((path.into(), clip, String::new()));
+    }
+
+    /// 64DC54、64DC88 按层号附加 ANI，并把运动轴投影角及偏移同步给主图和附层。
+    pub(crate) fn oriented_layer(&mut self, path:&str, clip:Arc<AnimationClip>, order:i32, offset:f32){
+        self.animation_layer(path,clip);
+        self.overlay_order=order;
+        self.angle_offset=Some(offset);
     }
 
     /// 6428A0 将附层和主图绑定到同一粒子、同一张随机下标，保留独立的 ANI 时钟。
@@ -138,7 +149,10 @@ impl GraphicSource {
         }
         Ok(Arc::new(Self {
             image: None,
+            indexed_image:None,
             overlay: None,
+            overlay_order: 0,
+            angle_offset: None,
             scale: 1.,
             document: Arc::new(d),
             graphics,
@@ -162,6 +176,7 @@ pub struct Particle {
     attachment: Option<Attachment>,
     pub image: Option<(String, i32)>,
     pub overlay: Option<Box<(String,CNRDAnimation,String)>>,
+    pub overlay_order: i32,
     pub scale: f32,
     pub motion: ParticleMotion,
     pub visual: Visual,
@@ -363,7 +378,8 @@ impl GraphicSource {
         rng: &mut ParticleRandom,
     ) -> Result<()> {
         let g = self;
-        for &spawn in spawns {
+        for (ordinal,&spawn) in spawns.iter().enumerate() {
+            let rotation=g.angle_offset.map_or(0.,|offset|crate::particle::screen_rotation_offset([spawn.rotation[0],spawn.rotation[1]],offset));
             let visual = match &g.graphics[spawn.object] {
                 // ADABA7..ADABCD 无帧时动画结束。有独立寿命的运动块仍继续推进。
                 Graphic::Missing(_) if g.document.life.unwrap_or_default() == 0 => continue,
@@ -371,22 +387,22 @@ impl GraphicSource {
                 Graphic::Animation(path, clip) => {
                     let mut animation = CNRDAnimation::new(clip.clone(), spawn.at)?;
                     animation.image_rate = image_rate;
+                    animation.rotation=rotation;
                     Visual::Animation(path.clone(), animation)
                 }
                 Graphic::Image(path, frame) => Visual::Image(path.clone(), *frame),
             };
             particles.push(Particle {
                 attachment: None,
-                image: g
-                    .image
-                    .as_ref()
-                    .map(|(name, count)| (name.clone(), (rng.next_value() % *count as u32) as i32)),
+                image:g.indexed_image.as_ref().map(|name|(name.clone(),ordinal as i32)).or_else(||g.image.as_ref()
+                    .map(|(name,count)|(name.clone(),(rng.next_value()%*count as u32) as i32))),
+                overlay_order:g.overlay_order,
                 overlay: match &g.overlay {
-                    Some((path, clip, img)) => Some(Box::new((
-                        path.clone(),
-                        CNRDAnimation::new(clip.clone(), spawn.at)?,
-                        img.clone(),
-                    ))),
+                    Some((path, clip, img)) => {
+                        let mut layer=CNRDAnimation::new(clip.clone(),spawn.at)?;
+                        layer.rotation=rotation;
+                        Some(Box::new((path.clone(),layer,img.clone())))
+                    }
                     None => None,
                 },
                 scale: g.scale,
@@ -536,6 +552,14 @@ impl Default for ParticleScene {
     }
 }
 impl ParticleScene {
+    /// 520160 将 PTL 产生的实例逐个登记在当前场景。5504B0 换房仅移交选中的实体。
+    /// 保留模板、画质和随机状态，角色或附加状态持有的连续发射时钟仍由原持有者推进。
+    pub(crate) fn reset_for_room(&mut self) {
+        self.generators = Vec::new();
+        self.particles = Vec::new();
+        self.batch = Vec::new();
+    }
+
     /// 92B830 取场景当前的公共随机数，独立动画的朝向和角度不改变运动块的抽样。
     pub(crate) fn random_value(&mut self) -> u32 {
         self.random.next_value()
@@ -562,6 +586,7 @@ impl ParticleScene {
             attachment: None,
             image: None,
             overlay: None,
+            overlay_order: 0,
             scale: 1.,
             motion: ParticleMotion::new(spawn, true),
             visual: Visual::Animation(path.into(), CNRDAnimation::new(clip.clone(), at)?),
@@ -706,9 +731,20 @@ impl ParticleScene {
         Ok(())
     }
 
+    /// 按路径共享图形 PTL 与 ANI。调用者改写图像或发射参数时只复制本次使用的声明。
+    fn graphic_source(&mut self, a: &Archive, path: &str) -> Result<Arc<GraphicSource>> {
+        if let Some(source) = self.graphics.get(path) {
+            return Ok(source.clone());
+        }
+        let source = GraphicSource::load(a, path)?;
+        self.graphics.insert(path.to_owned(), source.clone());
+        Ok(source)
+    }
+
     /// 地图显示粒子随地图释放，不查找同号的战斗对象。
     pub fn emit_map(&mut self, a: &Archive, path: &str, position: [i32; 3]) -> Result<()> {
-        self.emit_graphics(GraphicSource::load(a, path)?, position, 0);
+        let source = self.graphic_source(a, path)?;
+        self.emit_graphics(source, position, 0);
         Ok(())
     }
 
@@ -729,17 +765,10 @@ impl ParticleScene {
         }
         // 6220BC、621AF8 把 +880 交给 +0C。93DD21 将它加到发射时钟，不改变地图时钟。
         let elapsed = if factory { data.first().copied().unwrap_or_default() } else { 0 };
-        let mut source = if let Some(g) = self.graphics.get(path) {
-            g.clone()
-        } else {
-            let g = GraphicSource::load(a, path)?;
-            self.graphics.insert(path.to_owned(), g.clone());
-            g
-        };
+        let mut source = self.graphic_source(a, path)?;
         if !factory {
             // 62D400 只在入图执行一次 +5C，62D3F0 不继续发射。留下场景粒子，释放发射器。
-            let mut clock = self.emitter(0);
-            self.emit_directed(&source, &mut clock, position, true, 0, None)?;
+            self.emit_once(&source, position, true, 0)?;
             return Ok(());
         }
         if data.get(2) == Some(&1) {
@@ -779,7 +808,10 @@ impl ParticleScene {
     /// 6951D0、695340 等原生实例在自己的运动更新后发射。角色、地图和怪物只在所属表推进一次。
     pub(crate) fn advance_motion_emitters(&mut self, obj: &mut crate::passive_object::PassiveObject, now:i32) -> Result<()> {
         if obj.dead || obj.motion_emitters.is_empty() {return Ok(());}
+        // 678E3A..678EEA 弹体运动之后才把发射点交给粒子流，已经发出的粒子不再跟随。
+        let shot=obj.gunner_bullet.then(||obj.position());
         for stream in &mut obj.motion_emitters {
+            if let Some(point)=shot {stream.point=point;}
             if !stream.enabled {continue;}
             let point = stream.emission_point(self.frame());
             let clock=stream.clock.get_or_insert_with(||self.emitter(stream.start));
@@ -792,6 +824,20 @@ impl ParticleScene {
         obj.motion_emitters.retain(|e|e.clock.as_ref().is_none_or(|c|!c.complete()));
         Ok(())
     }
+    /// 656CFD、688215、694A4F 只执行一次 +5C，520160 接收该批实例。
+    /// +28 已写入世界坐标。宿主同帧注销不撤回本批，零档也不排队等待下一帧。
+    fn emit_once(
+        &mut self,
+        source: &Arc<GraphicSource>,
+        point: [i32; 3],
+        right: bool,
+        now: i32,
+    ) -> Result<()> {
+        let mut clock = self.emitter(now);
+        self.emit_directed(source, &mut clock, point, right, now, None)?;
+        Ok(())
+    }
+
     /// 消费发射请求。新对象的行为在下一轮收集，避免相互引用的脚本递归创建。
     pub fn advance(&mut self, a: &Archive, world: &mut ObjectWorld, now: i32) -> Result<()> {
         world.resolve_directed(now)?;
@@ -800,6 +846,7 @@ impl ParticleScene {
             if obj.target_controlled_field() {
                 obj.native_particles(self,now)?;
             }
+            obj.emit_nen_blast(self,&mut world.effects,now)?;
             self.advance_motion_emitters(obj,now)?;
         }
         world.collect_outputs();
@@ -808,6 +855,8 @@ impl ParticleScene {
             matches!(
                 v.3,
                 Command::GasParticle(_)
+                    | Command::ParticleAt(_)
+                    | Command::IndexedParticle(..)
                     | Command::AttachedParticle(_)
                     | Command::FollowingParticle(..)
                     | Command::Particle(..)
@@ -819,6 +868,16 @@ impl ParticleScene {
         let mut commands = std::mem::take(&mut world.outputs);
         for (owner, pos, right, cmd) in commands.drain(..) {
             match cmd {
+                Command::IndexedParticle(ref path, _) | Command::ParticleAt(ref path) => {
+                    let mut source = self.graphic_source(a, path)?;
+                    if let Command::IndexedParticle(_, image) = cmd {
+                        Arc::make_mut(&mut source).indexed_image = Some(image);
+                    }
+                    self.emit_once(&source, pos, right, now)?;
+                    if let Some(sound) = &source.document.sound {
+                        world.outputs.push((owner, pos, right, Command::Sound(sound.clone())));
+                    }
+                }
                 Command::GasParticle(path) => {
                     // 6B7511 只在开始时写一次位置。6B756D 读取发射器的完成位，不等待末粒消失。
                     let mut g =
@@ -958,6 +1017,17 @@ impl ParticleScene {
         };
     }
 
+    /// 延迟发射期间粒子列表可以为空，检查退场时还要确认没有等待发射的生成器。
+    pub fn generator_count(&self) -> usize {
+        self.generators.len()
+    }
+
+    /// 场景发射器和运动物件持有的轨迹发射器分开管理，统计时各计一次。
+    pub fn generator_count_with_objects(&self, world: &ObjectWorld) -> usize {
+        self.generator_count()
+            + world.instances.iter().map(|o| o.motion_emitters.len()).sum::<usize>()
+    }
+
     /// 保留独立播放时的手动档入口。
     pub fn set_effect_rate(&mut self, value: u32) {
         if value <= 3 {
@@ -982,9 +1052,7 @@ impl ParticleScene {
     pub(crate) fn advance_instances(&mut self, world: &mut ObjectWorld, now: i32) -> Result<()> {
         if self.generators.is_empty() && self.particles.is_empty() {
             // 连续发射期间复用峰值容量。完整空闲帧归还批量死亡特效占用的空间。
-            self.generators = Vec::new();
-            self.particles = Vec::new();
-            self.batch = Vec::new();
+            self.reset_for_room();
             return Ok(());
         }
         let frame = self.frame();

@@ -12,18 +12,24 @@ use crate::jobs::common::{AreaChange, CommonSkills, ICON_SOUND, TimedIcon};
 
 /// 578F40 为附加效果各自保存结束时间与 +52 可解除标志。
 pub(super) struct TimedChange {
-    order: u64,
+    pub(super) order: u64,
     source: Option<[u16;2]>,
     change: ChangeStatus,
     extra: Vec<ChangeStatus>,
     icon: Option<Box<TimedIcon>>,
     particle: Option<Box<(Arc<crate::particle_scene::GraphicSource>,Option<crate::particle::Emitter>)>>,
     appendage_kind: Option<i32>,
+    pub(super) reduction: Option<i32>,
+    /// 5DB910：好战性、视野、攻击概率倍率和属性在同一附加实例上生灭。
+    pub(super) behavior: Option<(i32,i32,f32)>,
     end: i32,
+    until_removed:bool,
     dispellable: bool,
 }
 
 impl TimedChange {
+    /// 5B02F8 的时限 0 可由来源显式解除。普通定时效果仍在结束帧立即失效。
+    fn active_at(&self,now:i32)->bool {self.until_removed || self.end.wrapping_sub(now)>0}
     /// 4F5920的一份CNChangeStatus可持有多项能力，共用期限、解除位和附加类别。
     fn values(&self)->impl Iterator<Item=&ChangeStatus> {std::iter::once(&self.change).chain(&self.extra)}
 }
@@ -34,6 +40,61 @@ impl Battle {
         let mut updates = Vec::new();
         let apcs=self.apcs.iter_mut().filter(|a| !a.acknowledged && !a.unsummoning()).map(|a|&mut a.player);
         let mut characters=players.chain(apcs).collect::<Vec<_>>();
+        let seat = self.roster.members.iter().position(|a| *a == Some(self.roster.local)).map(|i| i as u8);
+        super::summoner_support::deliver(&mut self.monsters,&mut characters,self.roster.local,seat,&mut self.summons.created)?;
+        // 6E2AD7 → 5CD2E0。所有目标增加攻击时的 STUCK，只有 IRDMonster 追加异常抗性变化。
+        for i in 0..characters.len() {
+            let Some(effect)=characters[i].runtime.common_skills.taunt.take() else {continue};
+            if effect.duration<=0 {continue;}
+            for &id in &effect.targets {
+                if let Some(m)=self.monsters.iter_mut().find(|m| m.identity()==id && m.active() && !m.acknowledged && m.hp>0) {
+                    let slot=m.changes.iter().filter(|v| v.icon.is_some()).count() as i32;
+                    let icon=TimedIcon::start(&characters[i].runtime.common_skills,0x17,effect.start,m.hit_height(),slot)?;
+                    m.attach_stat(&effect.penalty,effect.duration,effect.start,true);
+                    let parent=m.changes.last_mut().context("missing CNProvocationed")?;
+                    parent.icon=Some(Box::new(icon));
+                    let order=parent.order;
+                    m.provoke_until(&effect,order)?;
+                    // 5CD597 将抗性附加交给 +7C，5CD251 父对象退出时同步销毁。子效果可先到期。
+                    if effect.resistance_duration>0 {
+                        m.attach_stat(&effect.resistance,effect.resistance_duration.min(effect.duration),effect.start,true);
+                        m.changes.last_mut().context("missing resistance")?.order=order;
+                    }
+                    m.native.sounds.push(ICON_SOUND);
+                } else if let Some(p)=characters.iter_mut().find(|p|p.runtime.network_identity==Some(id) && !p.runtime.hp.dead) {
+                    let r=&mut p.runtime;
+                    let skill=crate::jobs::fighter::brawler::TAUNT;
+                    r.common_skills.dispellable_foreign_changes(skill,effect.start,effect.duration,vec![effect.penalty.clone()]);
+                    r.common_skills.show_timed_icon(skill,0x17,effect.start,r.height)?;
+                    r.resources.play(ICON_SOUND);
+                    p.objects.effects.push(effect.marker.following(effect.start,r.position(),[0,0,r.height+30],true)?);
+                }
+            }
+        }
+        // 7397B0 按这次收到的目标表解除附加，目标可以是怪物、APC 或决斗对手。
+        for i in 0..characters.len() {
+            let Some(dispel)=characters[i].runtime.common_skills.dispel.take() else {continue};
+            let now=characters[i].runtime.resources.now_ms;
+            let mut count=0;
+            for &id in &dispel.targets {
+                if let Some(m)=self.monsters.iter_mut().find(|m|m.identity()==id && m.active() && !m.acknowledged && m.hp>0) {
+                    m.attach_stat_group(dispel.slow.clone(),dispel.duration,now,false,None);
+                    for _ in 0..dispel.limit {
+                        if !m.remove_one_dispellable(){break}
+                        count+=1;
+                    }
+                } else if let Some(p)=characters.iter_mut().find(|p|p.runtime.network_identity==Some(id) && !p.runtime.hp.dead) {
+                    let r=&mut p.runtime;
+                    r.common_skills.foreign_changes(0xd,28,now,dispel.duration,dispel.slow.clone());
+                    for _ in 0..dispel.limit {
+                        if !r.common_skills.remove_one_dispellable(&mut r.resources.enchantments){break}
+                        count+=1;
+                    }
+                    p.flush_super_armor()?;
+                }
+            }
+            dispel.finish(&mut characters[i].runtime,count);
+        }
         for caster in &mut characters {
             let common=&mut caster.runtime.common_skills;
             for change in std::mem::take(&mut common.area_changes) {
@@ -121,7 +182,7 @@ impl Battle {
     /// 怪物附加同样需要 578320 成员表，不能依赖房间内是否有角色正在使用光环。
     pub fn has_monster_auras(&self) -> bool {
         self.monsters.iter().any(|m| !m.acknowledged && m.hp > 0
-            && (m.native_appendages.is_some() || m.has_bishop_aura() || m.has_leader_aura() || m.has_beast_aura()))
+            && (m.native_appendages.is_some() || m.contract_support.is_some() || m.has_bishop_aura() || m.has_leader_aura() || m.has_beast_aura()))
     }
 
     /// 先扫描角色和 APC 各自拥有的范围物件，再按实际在场成员收集变化。
@@ -149,6 +210,8 @@ impl Battle {
             skills.source(&player.runtime, player.skill_environment.modifier.mode);
             if let Some(&point) = owner {
                 player.advance_skill_auras(now, point, actors, skills);
+                player.advance_summon_aura(now,point,self.monsters.iter().filter(|m|m.active() && !m.acknowledged)
+                    .map(|m|AuraActor {identity:m.identity(),team:m.team(),position:m.position(),excluded:m.hp<=0}),skills);
             }
             let team = owner.map_or(team, |a| a.team);
             let world = &mut player.objects;
@@ -164,6 +227,7 @@ impl Battle {
             monster.collect_beast_aura(&mut result);
         }
         skills.append_to(&mut result);
+        self.collect_contract_auras(now,actors,&mut result);
         result
     }
 
@@ -321,6 +385,8 @@ impl Monster {
     pub(super) fn monster_statuses(&mut self, template: &ActiveStatuses) -> &mut ActiveStatuses {
         let blocked = self.blocks_status_install() || self.status_immune();
         let states = self.statuses.get_or_insert_with(|| Box::new(template.empty_like()));
+        // 523F70、52447F 查询房间模式。怪物可能先通过 0E 分配槽，随后才由本机接管受击。
+        states.mode = template.mode;
         states.reject_install = blocked;
         states
     }
@@ -367,15 +433,7 @@ impl Monster {
         if !states.set_monster(kind, &slot, source, now)? {
             return Ok(None);
         }
-        Ok(Some(ActiveStatusPacket {
-            target,
-            status: kind as u8,
-            level: slot.level as u16,
-            duration: slot.duration as u16,
-            source: source.identity,
-            parent: source.parent,
-            parameters: slot.parameters.into_iter().map(|v| v as i16).collect(),
-        }))
+        Ok(Some(source.packet(target, &slot)))
     }
     /// 目标条件查询所有未过期的槽。
     pub(super) fn status_kinds(&self) -> Vec<ActiveStatus> {
@@ -394,6 +452,11 @@ impl Monster {
     fn apply_area_change(&mut self,source:&CommonSkills,effect:AreaChange)->Result<()> {
         if self.hp<=0 || effect.duration<=0 {return Ok(())}
         self.changes.retain(|v|v.appendage_kind!=Some(effect.kind));
+        if let Some(reduction)=effect.reduction {
+            self.attach_stat_group(vec![effect.change],effect.duration,effect.start,true,Some((effect.kind,1)));
+            self.changes.last_mut().context("missing damage appendage")?.reduction=Some(reduction);
+            return Ok(());
+        }
         let slot=self.changes.iter().filter_map(|v|v.icon.as_ref()).filter(|i|!i.visuals.is_empty()).count() as i32;
         let icon=TimedIcon::new(source,&effect,self.hit_height(),slot)?;
         self.attach_stat(&effect.change,effect.duration,effect.start,true);
@@ -420,8 +483,22 @@ impl Monster {
     }
     /// 68C830的四次+98写入同一CNChangeStatus，不能拆成四份可独立解除的附加。
     pub(crate) fn attach_stat_group(&mut self,mut changes:Vec<ChangeStatus>,duration:i32,now:i32,dispellable:bool,category:Option<(i32,usize)>) {
+        if duration>0 {self.install_stat_group(&mut changes,duration,now,dispellable,category);}
+    }
+
+    /// 7F48B2、7F4E32 仅移除直接来源为自己的 CNChangeStatus，外来的光环和增益保留。
+    pub(super) fn replace_self_change(&mut self,mut changes:Vec<ChangeStatus>,duration:i32,now:i32) {
+        let source=self.identity();
+        if let Some(i)=self.changes.iter().position(|v|v.source==Some(source)){self.changes.remove(i);}
+        let n=self.changes.len();
+        self.install_stat_group(&mut changes,duration,now,true,None);
+        if let Some(v)=self.changes.get_mut(n){v.source=Some(source);}
+    }
+
+    /// 477160 为一组多项能力保留同一个顺序与时限，主动撤下和计时结束各自独立。
+    fn install_stat_group(&mut self,changes:&mut Vec<ChangeStatus>,duration:i32,now:i32,dispellable:bool,category:Option<(i32,usize)>) {
         changes.retain(|c|c.kind!=50);
-        if self.hp > 0 && duration > 0 && !changes.is_empty() {
+        if self.hp > 0 && !changes.is_empty() {
             if let Some((kind,limit))=category {
                 let mut same=self.changes.iter().enumerate().filter(|(_,v)|v.appendage_kind==Some(kind));
                 if limit!=0 && let Some((first,_))=same.next() && same.count()+1>=limit {self.changes.remove(first);}
@@ -431,18 +508,20 @@ impl Monster {
                 order: crate::character::appendage_order(),
                 source: None,
                 change,
-                extra: changes,
+                extra: std::mem::take(changes),
                 icon: None,
                 particle:None,
                 appendage_kind: category.map(|(kind,_)|kind),
+                behavior:None, reduction:None,
                 end: now.wrapping_add(duration),
+                until_removed:duration==0,
                 dispellable,
             });
         }
     }
     /// 5B1820 先检查整组长度，再依序比较编号、百分号和单精度数值。
     pub(super) fn has_source_change(&self,source:[u16;2],changes:&[ChangeStatus],now:i32)->bool {
-        self.changes.iter().any(|v| v.source==Some(source) && v.end.wrapping_sub(now)>0 && v.values().eq(changes))
+        self.changes.iter().any(|v| v.source==Some(source) && v.active_at(now) && v.values().eq(changes))
     }
     /// 8634B5、8635D7 以实际来源区分多位施放者。同源且内容相同就保留原期限，否则撤下旧组。
     pub(super) fn attach_source_change(&mut self,source:[u16;2],changes:&[ChangeStatus],duration:i32,now:i32) {
@@ -460,7 +539,7 @@ impl Monster {
         let Some(effect) = source.critical_change().filter(|v| v.duration > 0) else {
             return;
         };
-        self.changes.retain(|v| v.end.wrapping_sub(now) > 0);
+        self.changes.retain(|v| v.active_at(now));
         if effect.limit > 0 {
             let mut indices = self.changes.iter().enumerate()
                 .filter(|(_, v)| v.appendage_kind == Some(effect.kind));
@@ -478,9 +557,30 @@ impl Monster {
             icon: None,
             particle:None,
             appendage_kind: Some(effect.kind),
+            behavior:None, reduction:None,
             end: now.wrapping_add(effect.duration),
+            until_removed:false,
             dispellable: effect.dispellable,
         });
+    }
+
+    /// 7369E8 → 578F40 按类别 11 的静态上限叠加，每次命中独立计时。
+    pub(super) fn attach_whip(&mut self, effect:crate::jobs::mage::melee::WhipEffect,now:i32) {
+        if self.hp<=0 || effect.duration<=0 {return;}
+        self.attach_stat_group(effect.changes,effect.duration,now,true,Some((11,effect.limit)));
+        let state=self.changes.last_mut().unwrap();
+        state.behavior=Some((effect.warlike,effect.sight,effect.chance));
+        state.particle=Some(Box::new((effect.power,None)));
+    }
+
+    /// 5DB96C、5DB993、5DBA34 只改变活动实例，零视野不被开启，攻击几率逐层相乘。
+    pub(super) fn behavior_bonus(&self)->(i32,i32,f32) {
+        self.changes.iter().filter_map(|c|c.behavior).fold((0,0,1.),|(a,b,c),(x,y,z)|(a+x,b+y,c*z))
+    }
+
+    /// 5DB98D 原非零视野才加附加值。
+    pub(super) fn current_sight(&self)->Option<i32> {
+        self.sight.map(|s| if s==0 {s} else {s.wrapping_add(self.behavior_bonus().1)})
     }
 
     /// 5AD4F0 的物理、魔法攻击加成共享附加对象，5AD580 的发射器随附加一起卸下。
@@ -494,10 +594,16 @@ impl Monster {
     /// 5AD658 使用受益者当前坐标，发射高度为脚底上方 50。
     pub(super) fn advance_attack_power(&mut self,scene:&mut crate::particle_scene::ParticleScene,now:i32)->Result<()> {
         let [x,y,z]=self.position();
+        if self.act_attributes.as_ref().is_some_and(|v|!v.elemental_weak.is_empty()) {
+            let height=self.hit_height();
+            self.act_attributes.as_mut().unwrap().elemental_weak.emit(scene,[x,y,z],height,now)?;
+        }
+        let height=self.changes.iter().any(|s|s.behavior.is_some()).then(||self.hit_height()/2);
         for state in &mut self.changes {
             if let Some((graphic,clock))=state.particle.as_deref_mut() {
                 let emitter=clock.get_or_insert_with(||scene.emitter(now));
-                scene.emit_following(graphic,emitter,[x,y,z+50],now,None)?;
+                let offset=if state.behavior.is_some(){height.unwrap()}else{50};
+                scene.emit_following(graphic,emitter,[x,y,z+offset],now,None)?;
             }
         }
         Ok(())
@@ -513,7 +619,9 @@ impl Monster {
         {
             self.enchantments.remove(0);
         } else if let Some(i) = change {
-            self.changes.remove(i);
+            // 同一附加持有的子效果只计一次解除。
+            let order=self.changes[i].order;
+            self.changes.retain(|v|v.order!=order);
         } else {
             return false;
         }
@@ -525,6 +633,10 @@ impl Monster {
         // 83C7A3、83A504 经 578F40 将附魔标为可驱散。已安装的 ATK 副本保留。
         self.enchantments.clear();
         self.changes.retain(|c| !c.dispellable);
+    }
+    /// 只有原附加仍在且未到期时继续维持其强制目标。
+    pub(super) fn has_timed_change(&self,order:u64,now:i32)->bool{
+        self.changes.iter().any(|c|c.order==order && c.active_at(now))
     }
     /// 5B0470 的 33 号固定变化使用浮点命中惩罚，保留小数直到攻击方判定。
     pub(super) fn attack_stuck_penalty(&self) -> f32 {
@@ -543,12 +655,14 @@ impl Monster {
         let movement_bonus = if kind == 11 { self.native_ai_mode.movement_bonus
             + if matches!(self.state,State::Jump(_)){self.warrior_jump().map_or(0.,|j|j.1)}else{0.}
         } else { 0. };
-        if movement_bonus == 0. && !self.has_attribute_changes() {
+        let recovery_bonus=if kind==34 {self.reaction.runtime.brawler.recovery_bonus()} else {0.};
+        if movement_bonus == 0. && recovery_bonus==0. && !self.has_attribute_changes() {
             return base;
         }
         let mut value = AttributeValue { base, multiplier:self.native_multipliers.get(&kind).copied().unwrap_or(1.) };
         // 5BB34C 将模式增量加到 +230，和装备共用 4C94B0 的最终取整。
         value.multiplier += movement_bonus;
+        value.multiplier += recovery_bonus;
         // 826BB0 同时调整两项攻击与移动倍率，倍率存在于 native_multipliers。
         if matches!(kind,0|1) {value.add_base(self.spirit_bonus(lower_spirit::Class::Wisp));}
         // 804840、8047F0 对 +40 分别调用 46F410、46F2F0。5B1668 第三号分支为物防。
@@ -573,6 +687,9 @@ impl Monster {
             } else {
                 value.add_base(crate::numeric::truncate_i32(f64::from(c.value)));
             }
+        }
+        if (20..=23).contains(&kind) && let Some(appendages)=&self.act_attributes {
+            appendages.elemental_weak.apply((kind-20) as usize,&mut value);
         }
         value.integer()
     }
@@ -643,7 +760,7 @@ impl Monster {
             attributes.expire_modifiers(now);
             let hp = attributes.advance_hell_of_heal(now, self.hp);
             if self.hp <= 0 || !attributes.checks_healing() && !attributes.pulling() && attributes.changes().next().is_none()
-                && attributes.element_tolerances().next().is_none() {
+                && attributes.element_tolerances().next().is_none() && attributes.elemental_weak.is_empty() {
                 self.act_attributes = None;
             }
             if controller && hp != self.hp {
@@ -651,7 +768,7 @@ impl Monster {
                 if self.hp == 0 { self.switch(State::Down, now)?; }
             }
         }
-        self.changes.retain(|row| row.end.wrapping_sub(now) > 0);
+        self.changes.retain(|row| row.active_at(now));
         if self.changes.iter().any(|c|c.icon.is_some()) {
             let height=self.hit_height();
             let mut slot=0;

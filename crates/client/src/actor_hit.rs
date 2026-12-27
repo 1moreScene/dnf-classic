@@ -111,12 +111,17 @@ pub(crate) fn attempt_player_hit(
     }: HitTiming<'_>,
 ) -> Result<Option<HitPacket>> {
     // 68E780的手动4FAF50已选定受体；两flags属于+308/STUCK，不得借用队伍参数或ANI判交。
-    let native=if let Some(o)=object.as_deref_mut() && o.native_contact_only() {
-        let Some(id)=target.runtime.network_identity else{return Ok(None)};
-        let Some(hit)=o.take_native_contact_for(dnf_game::action::Key::Character(id)) else{return Ok(None)};
-        Some(hit)
+    let native=if direct.is_none() && let Some(o)=object.as_deref_mut()
+        && (o.native_contact_only() || target.runtime.network_identity.is_some_and(|id|o.pending_single_contact(id))) {
+        // 6BF1CA 的指定接触只取一次，落雷仍可用原 ANI 接触周围的其他角色。
+        let hit=target.runtime.network_identity
+            .and_then(|id|o.take_native_contact_for(dnf_game::action::Key::Character(id)));
+        if hit.is_none() && o.native_contact_only(){return Ok(None)}
+        hit
     }else{None};
-    let source = &mut attacker.runtime;
+    use dnf_game::combat::character_hit::HitCharacter;
+    let checked = direct.is_some() && object.is_none() && attacker.checked_direct_hit();
+    let source = &attacker.runtime;
     if let (Some(o),Some(id)) = (object.as_deref(),target.runtime.network_identity)
         && o.excludes_target(id) {
         return Ok(None);
@@ -142,13 +147,13 @@ pub(crate) fn attempt_player_hit(
         .expect("registered attacker")
         .history = object
         .as_deref()
-        .map_or(&source.resources.motions.hit_history, |o| &o.history)
-        .clone();
+        .map_or_else(||source.resources.motions.hit_history.clone(), |o|o.with_collision_history(Clone::clone));
     let history_count = histories.objects[&1].history.objects.len() as i32;
     let shared = source.damage.random.clone();
     let mut random = shared.borrow_mut();
     let mut environment = Environment {
         object: object.as_deref(),
+        friendly: if object.is_none() && teams[0]==teams[1] {attacker.friendly_attack()}else{None},
         source: Some(source),
         target,
         teams,
@@ -175,7 +180,7 @@ pub(crate) fn attempt_player_hit(
         let id=t.network_identity?;
         o.kalla_contact_point(id).or_else(||{
             if o.definition.index==20042{return o.rasa_contact(id,t.position(),t.height);}
-            if o.definition.index!=20021{return None;}
+            if o.definition.index!=20021 && !o.gravity_direct(){return None;}
             // 647EF9 直接攻击的碰撞中心取目标 Z 加主体高度的一半。
             o.shock_contact(id,t.position(),t.height)
         })
@@ -189,7 +194,8 @@ pub(crate) fn attempt_player_hit(
             return Ok(None);
         }
         // 788B08、788B50 鬼影闪由施法者发起，+308 仍检查，但不再次抽取 STUCK。
-        environment.dispatch_hit(1, target_id, contact, true, slash.is_none())?;
+        let check_stuck=slash.is_none() && !environment.object.is_some_and(|o|o.gravity_direct());
+        environment.dispatch_hit(1, target_id, contact, true, check_stuck)?;
         true
     } else if let Some(area) = environment.object.filter(|o| o.target_controlled_area()) {
         if !environment.is_enemy(1, target_id)? {
@@ -203,7 +209,8 @@ pub(crate) fn attempt_player_hit(
         {
             return Ok(None);
         }
-        let Some(contact) = area.area_contact(target.position(), false) else {
+        let Some(id)=target.network_identity else{return Ok(None)};
+        let Some(contact) = area.area_contact_for(id, target.position(), target.height, false) else {
             return Ok(None);
         };
         histories
@@ -216,7 +223,7 @@ pub(crate) fn attempt_player_hit(
         environment.dispatch_hit(1, target_id, contact, true, true)?;
         true
     } else if let Some(contact) = direct {
-        environment.dispatch_hit(1, target_id, contact, false, false)?;
+        environment.dispatch_hit(1, target_id, contact, checked, checked)?;
         true
     } else {
         attempt_hit(
@@ -236,13 +243,13 @@ pub(crate) fn attempt_player_hit(
     };
     let packet = environment.packet;
     drop(random);
-    *object.as_deref_mut().map_or(&mut source.resources.motions.hit_history, |o| {
-        &mut o.history
-    }) = histories
+    let history = histories
         .objects
         .remove(&1)
         .expect("registered attacker")
         .history;
+    if let Some(o)=object.as_deref_mut(){o.with_collision_history_mut(|h|*h=history);}
+    else{attacker.runtime.resources.motions.hit_history=history;}
 
     if native.is_some() && packet.is_none() && let Some(o)=object {o.finish_native_contact_attempt()?;}
 
@@ -263,6 +270,7 @@ pub(crate) fn checked_object_hit(
     let mut random = shared.borrow_mut();
     let mut env = Environment {
         object: Some(object),
+        friendly: None,
         source: source.map(|s| &s.runtime),
         now: actor.resources.now_ms,
         target,
@@ -289,6 +297,8 @@ pub(crate) fn checked_object_hit(
 }
 struct Environment<'a> {
     teams: [i32; 2],
+    /// 739698 在计算 STUCK 和防御前选定本次友军攻击，不影响对象的独立攻击表。
+    friendly: Option<&'a dnf_game::attack::AttackInfo>,
     object: Option<&'a PassiveObject>,
     source: Option<&'a CharacterRuntime>,
     target: &'a mut PlayerCharacter,
@@ -310,6 +320,7 @@ impl Environment<'_> {
     fn attack(&self) -> &dnf_game::attack::AttackInfo {
         self.object
             .and_then(|o| o.attack.as_ref())
+            .or(self.friendly)
             .unwrap_or(&self.source().resources.motions.attack)
     }
 }
@@ -418,7 +429,7 @@ impl HitDispatchEnvironment for Environment<'_> {
         if !self.target.runtime.can_receive_checked_hit() {
             return Ok(false);
         }
-        let attack = self.object.and_then(|o|o.attack.as_ref())
+        let attack = self.object.and_then(|o|o.attack.as_ref()).or(self.friendly)
             .or_else(||self.source.map(|r|&r.resources.motions.attack));
         let Some(attack) = attack else { return Ok(true); };
         let response = self.target.defense_against(attacker, attack)?;
@@ -552,6 +563,7 @@ pub(crate) struct Impacts {
 }
 /// 本机根据网络号创建并发送命中，受控端只消费已收到的命中。
 pub(crate) enum StatusHit {
+    Mark(dnf_game::jobs::mage::MarkContact, Option<HitPacket>),
     Local(dnf_protocol::peer::StatusObjectPacket, u16),
     Received(dnf_protocol::peer::StatusObjectPacket, HitPacket),
     Native(dnf_protocol::peer::StatusObjectPacket, dnf_game::combat::damage::AttackerDamageProperties, Option<HitPacket>, bool),
@@ -574,13 +586,23 @@ impl Impacts {
         };
         use dnf_protocol::{nudp::PeerMessage, peer::HIT};
         let now = target.runtime.resources.now_ms;
+        let mut mark = None;
         let (mut packet, network, received, native, right) = match event {
+            StatusHit::Mark(m, hit) => {
+                if hit.as_ref().is_some_and(|p| !m.matches(p)) { return Ok(None); }
+                let packet = m.status();
+                mark = Some(m);
+                (packet, None, hit, None, true)
+            }
             StatusHit::Local(packet, network) => (packet, Some(network), None, None, true),
             StatusHit::Received(packet, hit) => (packet, None, Some(hit), None, true),
             StatusHit::Native(packet, stats, hit, right) => (packet, None, hit, Some(stats), right),
         };
         let mut object = StatusAttack::create(pvf, &mut target.objects, &mut packet, network, now)?;
         object.motion.right = right;
+        if let Some(m) = &mark {
+            m.bind_character(&mut object)?;
+        }
         if let Some(stats)=native && packet.owner.is_some() { object.inherit_monster(&stats); }
         let hit = if let Some(p) = received {
             p
@@ -591,6 +613,7 @@ impl Impacts {
             let mut random = shared.borrow_mut();
             let mut env = Environment {
                 object: Some(&object),
+                friendly: None,
                 source: source.as_deref().map(|s| &s.runtime),
                 target,
                 contact: None,
@@ -615,7 +638,7 @@ impl Impacts {
                 true,
             )?;
             let Some(p) = env.packet else { return Ok(None) };
-            outgoing.push(packet.directed_message(right.into()));
+            outgoing.push(mark.as_ref().map_or_else(|| packet.directed_message(right.into()), |m| m.message()));
             outgoing.push(PeerMessage {
                 kind: 2,
                 opcode: HIT,

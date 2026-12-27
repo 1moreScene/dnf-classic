@@ -30,6 +30,12 @@ struct Resources {cloud:EffectClip,decoy:Arc<ObjectDefinition>}
 #[derive(Default)]
 pub(in crate::jobs) struct Warp {resources:Option<Resources>,target:Option<[i32;2]>,expected:Option<(i32,bool)>,duration:Option<i32>}
 impl Warp {
+    /// 状态 21 留下的等待标记和落点只对应原场景的 15h 创建，不能在新房间重用。
+    pub(in crate::jobs) fn leave_room(&mut self) {
+        self.target = None;
+        self.expected = None;
+        self.duration = None;
+    }
     /// 原常量只由技能三装入，独立云与Decoy各自走公共对象/图形生命周期。
     pub fn load(&mut self,a:&Archive,r:&CharacterRuntime)->Result<()> {
         if r.skills.skills.get(&3).is_some_and(|s|s.level>0) {
@@ -68,9 +74,11 @@ impl Warp {
         let resources=self.resources.as_ref().context("WarpOnDamage not loaded")?;
         let now=r.resources.now_ms;let position=r.position();let right=r.resources.facing==MovementDirection::Right;
         world.effects.push(resources.cloud.independent(now,[position[0],position[1]+1,position[2]],right)?);
-        if r.controlling && world.permits_creation(r.network_identity.map(crate::action::Key::Character),resources.decoy.index) {
+        let allowed=world.permits_creation(r.network_identity.map(crate::action::Key::Character),resources.decoy.index);
+        self.expected=(!r.controlling && allowed).then_some((*level,right));
+        if r.controlling && allowed {
             self.spawn(r,modifier,world,*level,[position[0],position[1],position[2]+50],right,None)?;
-        } else {self.expected=Some((*level,right));}
+        }
         r.physics.axes[0].position=*x as f32;r.physics.axes[1].position=*y as f32;r.physics.axes[2].position=0.;
         r.action.set_gravity(GravityMode::WeightAdjusted,0,&mut r.physics,&mut r.resources)?;r.physics.set_velocity(2,0.)?;
         world.effects.push(resources.cloud.following(now,r.position(),[0;3],right)?);
@@ -95,7 +103,8 @@ impl Warp {
     /// 94500B只能核销本次状态入口保存的原构造等级与朝向，早包和重复UID不产生第二个诱饵。
     pub fn receive<const N:usize>(&mut self,r:&CharacterRuntime,modifier:&mut SkillModifierChain,world:&mut ObjectWorld,p:&StationaryObjectPacket<N>,seat:u8)->Result<bool> {
         let Some((level,right))=self.expected else{return Ok(false)};
-        if r.controlling || N!=0 || p.index!=23001 || p.owner!=r.network_identity || p.parameter!=level || p.direction!=right.into()
+        if r.controlling || N!=0 || p.index!=23001 || p.owner.is_none() || p.owner!=r.network_identity || p.parameter!=level || p.direction!=right.into()
+            || p.owner==Some(p.identity) || !world.permits_creation(p.owner.map(crate::action::Key::Character),u32::from(p.index))
             || p.identity[0]!=passive_network(seat) || p.identity[1]==u16::MAX || p.position[2]<50 || world.instances.iter().any(|o|o.network_identity()==Some(p.identity)) {return Ok(false)}
         self.spawn(r,modifier,world,level,p.position.map(i32::from),right,Some(p.identity))?;self.expected=None;Ok(true)
     }

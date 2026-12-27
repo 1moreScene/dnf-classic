@@ -1189,7 +1189,7 @@ impl Battle {
         else {
             return Ok(false);
         };
-        if m.data.braze.is_some() {
+        if m.data.braze.is_some() || m.luis_departure_limit().is_some() {
             return m.receive_meteor_warning(id, packet, now);
         }
         let offset = if let State::Attack(i) = m.state {

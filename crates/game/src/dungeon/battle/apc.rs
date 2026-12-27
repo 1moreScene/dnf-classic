@@ -560,6 +560,48 @@ mod tests {
         Ok(())
     }
 
+    /// 用原 10901 的角色和操作表，测试中替换初装与快捷格，检查同类手弩和不同枪械的重新装配。
+    #[test]
+    fn gunner_ammo_apc_equipment() -> Result<()> {
+        let pvf = Archive::open(
+            concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
+            &dnf_pvf::KeyMaterial::default(),
+        )?;
+        let catalog = Catalog::load_runtime(&pvf)?;
+        let rules = EquipmentRules::load(&pvf)?;
+        let values = dnf_pvf::monster::ai::OperatingValues::load(&pvf)?;
+        let list = "aicharacter/aicharacter.lst";
+        let paths = dnf_pvf::appearance::numbered_paths(&pvf.read(list)?)?;
+        let path = relative(list, &paths[&10901])?;
+        let mut scripts = Scripts::load(&pvf, &values, &path, 0)?;
+        scripts.character.profile.equipment.push([31708, 1, 0]);
+        scripts.character.profile.quick_items = vec![[31709, 1], [31337, 1]];
+        let info = MapMonster {
+            prefix: 0,
+            list_index: 0,
+            monster_unique_id: 10000,
+            monster_index: 10901,
+            monster_level: scripts.character.profile.identity.level,
+            monster_type: 5,
+            is_box_monster: 0,
+            box_index: 0,
+        };
+        let mut apc = Apc::from_scripts(
+            &pvf, &catalog, &rules, Arc::new(scripts), info, [300, 200, 0], 100, 0,
+        )?;
+        apc.control(22, 22);
+        assert_eq!(apc.player.weapon_sub_type(), 4);
+        assert_eq!(apc.player.gun_parameters().unwrap()[8], 65);
+        for (now, key, kind, expected) in [(0, 1, 4, [8, 9, 15]), (10000, 2, 1, [8, 6, 25])] {
+            apc.party.items.input(key, &mut apc.player, now)?;
+            assert!(apc.apply_pending_equipment(&pvf, &catalog, &rules, now)?);
+            assert_eq!(apc.player.weapon_sub_type(), kind);
+            let columns = apc.player.gun_parameters().unwrap();
+            assert_eq!([columns[0], columns[1], columns[8]], expected);
+        }
+        Ok(())
+    }
+
     /// 以归档内的静态地图行建立实际职业对象，验证装备、技能和动作加载。
     #[test]
     fn ai_map_actors() -> Result<()> {
@@ -899,6 +941,7 @@ impl Apc {
         player.runtime.skill_input.entries =
             profile.quick_skills.iter().map(|[i, _]| Some(*i)).collect();
         player.install_skills_with_equipment(pvf, &levels, &equipment.common.skills)?;
+        EquipmentRules::install_worn_weapon_data(catalog, &worn, &mut player)?;
         equipment.install_motion_layers(pvf,catalog,&mut player.runtime.resources)?;
         equipment.refresh_mastery(&mut player)?;
         equipment.install_attacks(&mut player.runtime.resources);

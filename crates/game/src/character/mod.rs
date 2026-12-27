@@ -19,6 +19,7 @@ pub mod casting;
 pub mod change_weapon_color;
 pub mod temporary_equipment;
 pub(crate) mod repeat_input;
+mod target_cursor;
 pub(crate) mod charge;
 pub mod character_entry;
 pub mod damage;

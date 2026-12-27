@@ -8,7 +8,7 @@ use dnf_game::character::{
 use dnf_pvf::ui::Document;
 
 /// 复用同一宽度的绘制缓存；按地图验收开关选择软件回放或 GPU 离屏读回。
-fn renderer(
+pub(super) fn renderer(
     canvas: &Canvas,
 ) -> Result<impl FnMut(&mut Scene, &mut Assets, &mut Font, &mut Canvas) -> Result<()> + use<>> {
     let mut gpu = std::env::var_os("DNF_WIDE_GPU")
@@ -29,8 +29,37 @@ fn renderer(
     )
 }
 
+/// 用单独的宽屏画布回放裁剪区。区内逐像素比对完整帧，区外不得残留上次绘制的内容。
+pub(crate) fn check_region(
+    scene: &mut Scene,
+    assets: &mut Assets,
+    font: &mut Font,
+    full: &Canvas,
+    rect: [i32; 4],
+) -> Result<()> {
+    let mut clipped = Canvas::mobile()?;
+    scene.render(assets, font, &mut clipped)?;
+    assert_eq!((clipped.width, clipped.height), (full.width, full.height));
+    let [x, y, w, h] = rect;
+    let left = (x + full.ime_origin_x()) as usize;
+    let right = left + w as usize;
+    assert!(w > 0 && h > 0 && right <= full.width && y >= 0 && y + h <= full.height as i32);
+    clipped.replay_region(rect);
+    for (row, (actual, expected)) in clipped.pixels.chunks_exact(clipped.width)
+        .zip(full.pixels.chunks_exact(full.width)).enumerate()
+    {
+        if (y..y + h).contains(&(row as i32)) {
+            assert!(actual[left..right] == expected[left..right], "{rect:?} row={row}");
+            assert!(actual[..left].iter().chain(&actual[right..]).all(|&p| p == 0));
+        } else {
+            assert!(actual.iter().all(|&p| p == 0));
+        }
+    }
+    Ok(())
+}
+
 /// 空底仍使用正式读帧、层次、混色和画布录制入口。
-fn empty(assets: &mut Assets, wide: bool) -> Result<Scene> {
+fn empty(assets: &mut Assets) -> Result<Scene> {
     let mut scene = Scene::from_document(
         "screen-effects",
         Document {
@@ -39,7 +68,7 @@ fn empty(assets: &mut Assets, wide: bool) -> Result<Scene> {
         },
         assets,
     )?;
-    scene.mobile_wide = wide;
+    scene.enable_wide_preview();
     Ok(scene)
 }
 
@@ -50,14 +79,13 @@ fn flash_pixels() -> Result<()> {
         Assets::open(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client"))?;
     assets.mount("town-area-resources.json")?;
     let mut font = Font::new(assets.font()?)?;
-    let mut scene = empty(&mut assets, true)?;
-    let mut original = Canvas::new(640, 480)?;
+    let mut scene = empty(&mut assets)?;
     let order = Layer::Cover.draw_order();
-    for width in [640, 844, 854, 1067] {
+    for width in [844, 854, 1067] {
         mobile::configure(width, 480);
         let mut canvas = Canvas::mobile()?;
         let mut draw = renderer(&canvas)?;
-        scene.mobile_wide = true;
+        let mut original = Canvas::mobile()?;
         for (effect, rgba) in [(0, [255; 4]), (2, [160, 120, 80, 128]), (0, [0, 0, 0, 195])] {
             scene.flashes = vec![(order, effect, rgba)];
             scene.render(&mut assets, &mut font, &mut original)?;
@@ -76,19 +104,13 @@ fn flash_pixels() -> Result<()> {
         draw(&mut scene, &mut assets, &mut font, &mut canvas)?;
         assert!(canvas.pixels.iter().all(|&p| p == 0));
         scene.screen_fade = 0;
-        scene.mobile_wide = false;
+        // 黑场切回闪屏时，两侧首尾列都应刷新，不应留下遮罩或灰边。
         scene.flashes = vec![(order, 0, [255; 4])];
         draw(&mut scene, &mut assets, &mut font, &mut canvas)?;
-        let start = mobile::inset() as usize;
-        for row in canvas.pixels.chunks_exact(canvas.width) {
-            assert!(row[start..start + 640].iter().all(|&p| p == 0xffffff));
-            assert!(
-                row[..start]
-                    .iter()
-                    .chain(&row[start + 640..])
-                    .all(|&p| p == 0x101010)
-            );
-        }
+        assert!(canvas.pixels.iter().all(|&p| p == 0xffffff));
+        scene.flashes.clear();
+        draw(&mut scene, &mut assets, &mut font, &mut canvas)?;
+        assert!(canvas.pixels.iter().all(|&p| p == 0x27232b));
     }
     Ok(())
 }
@@ -99,10 +121,9 @@ fn flash_origin() -> Result<()> {
     let mut assets =
         Assets::open(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client"))?;
     let mut font = Font::new(assets.font()?)?;
-    let (mut room, mut active) = meteor_test::setup(&mut assets, 0)?;
-    room.world.enable_mobile_view(&mut assets)?;
+    let (room, mut active) = meteor_test::setup(&mut assets, 0)?;
     assert!(room.world.mobile_wide);
-    for width in [640, 854, 1067] {
+    for width in [844, 854, 1067] {
         mobile::configure(width, 480);
         let left = -mobile::inset();
         let right = left + width as i32;
@@ -139,7 +160,7 @@ fn side_effects() -> Result<()> {
     assets.mount_swordman()?;
     let mut font = Font::new(assets.font()?)?;
     let (mut room, mut active) = meteor_test::setup(&mut assets, 0)?;
-    room.world.enable_mobile_view(&mut assets)?;
+    assert!(room.world.mobile_wide);
     let actor = &mut active.player.runtime;
     let source = ActiveStatusSource::character(actor)?;
     assert!(actor.set_active_status(ActiveStatus::Stun, 1, 5000, &[], source)?);
@@ -185,16 +206,16 @@ fn blind_projection() -> Result<()> {
         Assets::open(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client"))?;
     let mut font = Font::new(assets.font()?)?;
     let (mut room, mut active) = meteor_test::setup(&mut assets, 0)?;
-    room.world.enable_mobile_view(&mut assets)?;
+    assert!(room.world.mobile_wide);
     let actor = &mut active.player.runtime;
     let source = ActiveStatusSource::character(actor)?;
     assert!(actor.set_active_status(ActiveStatus::Blind, 1, 5000, &[50, 0], source)?);
-    for width in [640, 854, 1067] {
+    for width in [844, 854, 1067] {
         mobile::configure(width, 480);
         let mut canvas = Canvas::mobile()?;
         let mut draw = renderer(&canvas)?;
         let mut reference = Canvas::new(width as usize, 480)?;
-        let mut plain = empty(&mut assets, true)?;
+        let mut plain = empty(&mut assets)?;
         for (x, z, offset) in [
             (360, 0, [0, 0]),
             (70, 65, [3, -4]),
@@ -253,7 +274,7 @@ pub(super) fn wave_eye(
     now: i32,
 ) -> Result<()> {
     use dnf_game::character::action_effects::ScreenPlacement;
-    let mut layers = empty(assets, true)?;
+    let mut layers = empty(assets)?;
     for (i, control) in source.document().controls.iter().enumerate() {
         if control.name.starts_with("map-skill-layer-") || control.name.starts_with("wave-eye-") {
             let id = layers.add_control(control.clone(), assets)?.index();
@@ -277,6 +298,7 @@ pub(super) fn wave_eye(
     } else {
         assert!(fills >= 2, "玻璃层未按整幅画面定位");
     }
+    let previous = mobile::width();
     for width in [854, 1067] {
         mobile::configure(width, 480);
         let mut actual = Canvas::mobile()?;
@@ -294,10 +316,10 @@ pub(super) fn wave_eye(
                     .name
                     .starts_with("map-skill-layer-")
             {
-                frame.scale[0] *= width as f32 / 640.;
+                frame.scale[0] *= width as f32 / crate::town::VIEW_WIDTH as f32;
                 [0, 0]
             } else {
-                [(x as f64 * f64::from(width) / 640.).round() as i32, y]
+                [(x as f64 * f64::from(width) / f64::from(crate::town::VIEW_WIDTH)).round() as i32, y]
             };
             expected.sprite_anchored(
                 &assets.sprite(path, *index)?,
@@ -309,5 +331,6 @@ pub(super) fn wave_eye(
         layers.render(assets, font, &mut actual)?;
         assert!(actual.pixels == expected.pixels, "波动眼 {width} {now}");
     }
+    mobile::configure(previous as u32, mobile::HEIGHT as u32);
     Ok(())
 }

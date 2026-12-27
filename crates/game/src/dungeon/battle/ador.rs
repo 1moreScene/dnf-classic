@@ -406,6 +406,7 @@ impl Monster {
         if self.acknowledged || self.hp <= 0 {
             self.stop_robot_clock();
             self.stop_rx78_sound();
+            self.stop_lantern_sound();
             self.stop_chilling();
         }
         if self.acknowledged && self.native.spirit_loop {

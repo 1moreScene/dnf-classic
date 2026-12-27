@@ -133,13 +133,24 @@ impl PartyUi {
     pub fn blocked(&self) -> bool {
         self.visible || self.asking() || self.menu.is_some()
     }
-    /// 9542F2 与队伍信息键共用同一个列表和子窗口状态。
-    pub(super) fn toggle_list(&mut self) {
+    /// 9542F2、队伍信息键和切换场景共用同一组名单子窗口。
+    fn set_list_visible(&mut self, visible: bool) {
         self.dropdown = None;
-        self.visible = !self.visible;
+        self.visible = visible;
         self.details = None;
         self.menu = None;
         self.edit = None;
+        self.draft = None;
+    }
+    /// 导航和快捷键均可再次关闭队伍信息。
+    pub(super) fn toggle_list(&mut self) {
+        self.set_list_visible(!self.visible);
+    }
+    /// 离开城镇时撤销名单、编辑稿和未答复的请求，保留频道名册与角色资料。
+    pub(super) fn close_town_windows(&mut self) {
+        self.set_list_visible(false);
+        self.keep = false;
+        self.invitations.clear();
     }
     /// 组队创建、成员增删、改名、解散分别处理，非本队的广播不切换本地网络座位。
     fn apply(&mut self, actor: u16, update: Update) -> Result<()> {
@@ -813,15 +824,27 @@ impl PartyUi {
         visible: bool,
     ) -> Result<()> {
         if visible {
-            let mut character = who.clone();
-            crate::town::presence::town_appearance(&mut character)?;
-            crate::appearance::AppearanceMotion::add_preview_rect(
-                scene, assets, &character, key, rect,
-            )
+            Self::character_face(scene, assets, who, key, rect, false)
         } else {
             assets.mount("party-resources.json")?;
             layout::default_face(scene, assets, who.job, key, rect)
         }
+    }
+
+    /// 头像使用同一套城镇外观。只翻转角色预览，外部头像框及标记仍按各自的原图排版。
+    pub(super) fn character_face(
+        scene: &mut Scene,
+        assets: &mut Assets,
+        who: &Character,
+        key: &str,
+        rect: [i32; 4],
+        mirrored: bool,
+    ) -> Result<()> {
+        let mut character = who.clone();
+        crate::town::presence::town_appearance(&mut character)?;
+        crate::appearance::AppearanceMotion::add_facing_preview(
+            scene, assets, &character, key, rect, mirrored,
+        )
     }
 
     /// A54633 按模式分派到城镇 A43BF0 和副本 A46EE0。空位跳过绘制但保留其控件坐标。
@@ -904,7 +927,7 @@ impl PartyUi {
         bar.gauges(scene, assets, values)?;
         let [width, height] = bar_layout::SIZE;
         let name_width = bar_layout::name_width(scene, width - 31);
-        let label = bar.name(scene, assets, font, who, id, 31, name_width, 0)?;
+        let label = bar.name(scene, assets, font, &who.name, id, 31, name_width, 0)?;
         if interactive {
             // A52167 的命中覆盖头像、文字和两槽。控件名称保留身份以防按住期间换人。
             scene.activation_rects.insert(label.index(), [x, y, width, height]);
@@ -1312,6 +1335,7 @@ impl CharacterFlow {
         if crate::game_ui::options::index(key)
             .and_then(|k| self.game_ui.options.current.keys.action(k))
             == Some(51)
+            && crate::game_ui::navigation::Menu::Community.enabled("community:party", &self.game_ui, false)
         {
             ui.toggle_list();
         } else if key == "Escape" && ui.blocked() {
@@ -1332,6 +1356,10 @@ impl CharacterFlow {
     /// 9B6A0B..9B6B87 先回退当前标题、比较六个预设，再决定是否发送命令 12 的字符串。
     pub(super) fn save_party(&mut self, assets: &Assets) -> Result<()> {
         let ui = &mut self.party;
+        // 点击和回车都可能在名单关闭后才到达。
+        if !ui.visible {
+            return Ok(());
+        }
         let Some((preset, capacity)) = ui.edit else {
             return Ok(());
         };
@@ -1713,14 +1741,8 @@ impl CharacterFlow {
                     self.game_ui.navigation.map = None;
                     self.game_ui.options.capture = None;
                     self.game_ui.options.menu = None;
-                    self.party.keep = false;
-                    self.party.visible = false;
+                    self.party.close_town_windows();
                     self.clear_inspection()?;
-                    self.party.edit = None;
-                    self.party.details = None;
-                    self.party.draft = None;
-                    self.party.dropdown = None;
-                    self.party.invitations.clear();
                     self.game_ui.advance_dialog(true)?;
                     // 214、219 只在城镇受理，进图时撤销物品选择、预留和装扮栏修饰键。
                     if self.game_ui.drilling() {

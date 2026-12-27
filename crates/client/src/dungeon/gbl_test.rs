@@ -65,7 +65,7 @@ fn gbl_entrance_pixels() -> Result<()> {
             assert!(voices.is_empty());
         }
         let mut scene = dungeon.scene(&mut assets, &mut font, &mut active)?;
-        let mut with = Canvas::new(640, 480)?;
+        let mut with = Canvas::mobile()?;
         scene.render(&mut assets, &mut font, &mut with)?;
         for m in &dungeon.combat.battle.monsters {
             assert_eq!(m.info.monster_index, 61101);
@@ -77,7 +77,7 @@ fn gbl_entrance_pixels() -> Result<()> {
             let [owner, id] = m.identity();
             let body = scene.find(&format!("mob-{owner}-{id}-{}", m.body_layer()))?;
             scene.set_alpha(body, 0)?;
-            let mut without = Canvas::new(640, 480)?;
+            let mut without = Canvas::mobile()?;
             scene.render(&mut assets, &mut font, &mut without)?;
             assert!(
                 with.pixels != without.pixels,

@@ -266,6 +266,7 @@ impl DungeonScene {
         if !self.summons.0.is_empty() || members.len() > 1 {
             // 0x2E 在角色域分配编号，避开房间内现有的 APC。
             identities.extend(self.combat.battle.apcs.iter().map(|a| a.identity()));
+            members[0].player.refresh_skill_delivery(&mut self.summons)?;
             let messages = self.summons.publish(
                 &mut members[0].player.objects,
                 &identities,
@@ -297,8 +298,8 @@ impl DungeonScene {
         }
         // 5AC180 的牵引先落到角色和怪物，再为同帧判交、场地与 ACT 建立坐标快照。
         let collision = super::objects::blockers(members.iter().map(|m| &**m));
-        if members.iter().any(|m| m.player.charging_stand_alone())
-            || self.combat.battle.apcs.iter().any(|a| a.player.charging_stand_alone())
+        if members.iter().any(|m| m.player.charging_stand_alone() || m.player.objects.has_black_hole_pull() || m.player.charging_strongest() || m.player.has_device_pull())
+            || self.combat.battle.apcs.iter().any(|a| a.player.charging_stand_alone() || a.player.objects.has_black_hole_pull() || a.player.charging_strongest() || a.player.has_device_pull())
         {
             self.combat.battle.append_aura_actors(&mut actors);
             self.combat.battle.advance_pull_fields(now, &actors,
@@ -556,7 +557,7 @@ impl DungeonScene {
         let characters=members.iter().map(|a|&a.player).chain(self.combat.battle.apcs.iter().map(|a|&a.player));
         let hold_targets: std::sync::Arc<[_]> = if characters.clone().any(|p|
             p.runtime.has_delayed_hits() ||
-            [57,74,88].iter().any(|k|p.runtime.skills.skills.get(k).is_some_and(|s|s.level>0))) {
+            [57,74,88,105].iter().any(|k|p.runtime.skills.skills.get(k).is_some_and(|s|s.level>0))) {
             characters.filter_map(|a|HoldTarget::character(&a.runtime))
                 .chain(self.combat.battle.monsters.iter().filter_map(|m|m.hold_target())).collect()
         }else{std::sync::Arc::default()};
@@ -565,7 +566,7 @@ impl DungeonScene {
             a.player.objects.install_scene(a.identity(),!a.player.runtime.controlling,scene.clone());
             a.player.objects.install_bodies(bodies.clone());
         }
-        if members.iter().any(|a|a.player.runtime.common_skills.has_area_changes())
+        if self.combat.battle.has_pending_sacrifice() || members.iter().any(|a|a.player.runtime.common_skills.has_area_changes())
             || self.combat.battle.apcs.iter().any(|a|a.player.runtime.common_skills.has_area_changes()) {
             self.combat.battle.deliver_area_changes(members.iter_mut().map(|a| &mut a.player))?;
         }
@@ -625,13 +626,15 @@ impl DungeonScene {
         // 4E7CC0 依据席位排列，接收端和控制端使用同一套在场成员，排除召唤物和 APC。
         let mut party=members.iter().zip(&seats).zip(&actors).filter_map(|((m,seat),actor)| {
             let r=&m.player.runtime;
-            (!r.hp.dead && !actor.excluded).then_some((*seat,r.network_identity?,r.position(),actor.team,m.player.absorbing_blood()))
+            (!r.hp.dead && !actor.excluded).then_some((*seat,r.network_identity?,r.position(),actor.team,m.player.absorbing_blood(),m.player.skill_environment.job))
         }).collect::<Vec<_>>();
         party.sort_by_key(|row|row.0);
         let casters=party.iter().filter(|row|row.4).map(|row|(row.1,row.2)).collect::<Vec<_>>();
         for i in 0..members.len(){
+            // 4E7D64 → 6FDFE0 在方向分配前检查目标职业。
+            let bullets=members[i].player.casting_bullets();
             let r=&mut members[i].player.runtime;
-            r.set_party_targets(party.iter().filter(|row|row.3==actors[i].team).map(|row|(row.1,row.2)));
+            r.set_party_targets(party.iter().filter(|row|row.3==actors[i].team && (!bullets || matches!(row.5,2|5))).map(|row|(row.1,row.2)));
             if let Some(effect)=r.take_party_effect()
                 && let Some(target)=members.iter_mut().find(|m|m.player.runtime.network_identity==Some(effect.target)) {
                 target.player.runtime.apply_party_effect(effect,now);
@@ -1495,6 +1498,9 @@ impl DungeonScene {
             return Ok(());
         }
         let position = self.world.screen_position(s.position, Layer::Normal);
+        if s.circle_effect == 6 && !s.circle.is_empty() {
+            return super::summoner::draw_door(s, scene, assets, position);
+        }
         let draw = |scene: &mut Scene,
                     assets: &mut Assets,
                     layer: usize,

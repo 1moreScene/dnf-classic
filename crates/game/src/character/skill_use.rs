@@ -40,6 +40,8 @@ pub enum SkillUseFailure {
     CoolTime,
     Mp,
     MissingItem(i32),
+    /// 740125 附带所缺待机炫纹数量。
+    MissingChasers(i32),
     InventoryTransaction,
 }
 #[derive(Clone, Copy, Debug)]

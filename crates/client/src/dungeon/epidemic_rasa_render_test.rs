@@ -27,17 +27,19 @@ fn check_mark(
     )?;
     let id = scene.id(0)?;
     assert_eq!(scene.state(id)?.position, [x - 252, y - 260]);
-    let mut canvas = Canvas::new(640, 480)?;
-    for sx in [0, 639, x] {
+    let mut canvas = Canvas::mobile()?;
+    scene.enable_wide_preview();
+    let view = scene.screen_view();
+    for sx in [view.left, view.left + view.width - 1, x] {
         let position = [sx - 252, y - 260];
         scene.set_position(id, position)?;
-        let mut expected = Canvas::new(640, 480)?;
+        let mut expected = Canvas::mobile()?;
         scene.set_visible(id, false)?;
         scene.render(assets, font, &mut expected)?;
         scene.set_visible(id, true)?;
         expected.sprite_styled(
             &sprite,
-            position,
+            [position[0] + expected.ime_origin_x(), position[1]],
             SpriteStyle {
                 effect: 2,
                 ..Default::default()
@@ -99,7 +101,7 @@ fn epidemic_rasa_mark() -> Result<()> {
         p.objects.install_scene(owner, false, Arc::from([target]));
         active.player = p;
         let mut device = BindingInputContext::default();
-        let mut canvas = Canvas::new(640, 480)?;
+        let mut canvas = Canvas::mobile()?;
         let mut seen = [false; 4];
         for now in (20..=20000).step_by(20) {
             let p = &mut active.player;
@@ -168,7 +170,7 @@ fn epidemic_rasa_mark() -> Result<()> {
                     assert!(previous.as_ref().unwrap() == &other);
                 }
             }
-            let mut full = Canvas::new(640, 480)?;
+            let mut full = Canvas::mobile()?;
             scene.render(&mut assets, &mut font, &mut full)?;
             canvas.begin_frame();
             scene.render_frame(&mut assets, &mut font, &mut canvas)?;

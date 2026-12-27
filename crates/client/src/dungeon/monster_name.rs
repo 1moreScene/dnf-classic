@@ -220,7 +220,7 @@ mod tests {
             let mut scene = world.scene_with_objects(&mut assets, &ys, |scene, assets, i| {
                 combat.draw(scene, assets, &world, &mut font, i, 0, &[])
             })?;
-            let mut canvas = crate::canvas::Canvas::new(640, 480)?;
+            let mut canvas = crate::canvas::Canvas::mobile()?;
             scene.render(&mut assets, &mut font, &mut canvas)?;
             if let Some(dir) = std::env::var_os("DNF_MONSTER_HUD_OUTPUT") {
                 let path = Path::new(&dir).join(format!("monster-overhead-{seed}.png"));
@@ -252,14 +252,15 @@ mod tests {
                     name.text.as_deref(),
                     Some(display_name(&assets, m)?.as_str())
                 );
+                let left = (pos[0] + canvas.ime_origin_x()) as usize;
                 let color = if i == 0 { 0x96ff1e } else { 0xb36bff };
                 assert!(
                     canvas
                         .pixels
-                        .chunks_exact(640)
+                        .chunks_exact(canvas.width)
                         .skip(pos[1] as usize)
                         .take(font.height as usize)
-                        .any(|row| row[pos[0] as usize..(pos[0] + 180) as usize].contains(&color))
+                        .any(|row| row[left..left + 180].contains(&color))
                 );
                 let ids: &[i32] = if i == 0 { &[] } else { &expected };
                 assert_eq!(m.display().properties.len(), ids.len());

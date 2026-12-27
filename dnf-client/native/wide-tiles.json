@@ -266,6 +266,36 @@
           "tile/sp16.til",
           "tile/sp16.til"
         ]
+      },
+      {
+        "boundary": [
+          "tile/sp18.til",
+          "tile/sp16.til",
+          "tile/sp10.til",
+          "tile/sp16.til",
+          "tile/sp08.til",
+          "tile/sp03_1.til",
+          "tile/sp03.til",
+          "tile/sp03.til",
+          "tile/sp16.til",
+          "tile/sp16.til",
+          "tile/sp17.til",
+          "tile/sp17.til"
+        ],
+        "adjacent": [
+          "tile/sp18.til",
+          "tile/sp16.til",
+          "tile/sp16.til",
+          "tile/sp16.til",
+          "tile/sp21.til",
+          "tile/sp16.til",
+          "tile/sp16.til",
+          "tile/sp16.til",
+          "tile/sp16.til",
+          "tile/sp16.til",
+          "tile/sp17.til",
+          "tile/sp17.til"
+        ]
       }
     ]
   },

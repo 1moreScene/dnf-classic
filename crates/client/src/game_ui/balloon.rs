@@ -170,11 +170,12 @@ fn monster_guard_balloon_canvas() -> Result<()> {
     let mut scene = Scene::from_document("monster", dnf_pvf::ui::Document {
         encoding: "utf-8-bom", controls: vec![],
     }, &mut assets)?;
-    let mut blank = Canvas::new(640, 480)?;
+    scene.enable_wide_preview();
+    let mut blank = Canvas::mobile()?;
     scene.render(&mut assets, &mut font, &mut blank)?;
     balloon.draw_object(&mut scene, &mut assets, &mut font, [0x211, 7], [310, 230])?;
     assert!(!scene.find_all("balloon:529:7:text:0").is_empty());
-    let mut shown = Canvas::new(640, 480)?;
+    let mut shown = Canvas::mobile()?;
     scene.render(&mut assets, &mut font, &mut shown)?;
     assert!(blank.pixels != shown.pixels);
     balloon.update(3099);

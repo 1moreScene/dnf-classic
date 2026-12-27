@@ -212,10 +212,11 @@ fn render(
     let mut world = if let Some(r) = room.as_mut() {
         MapScene::load_dungeon(assets, maps, r)?
     } else {
-        MapScene::load(assets, reg.path.clone(), reg.map.clone(), vec![], None)?
+        let mut world = MapScene::load(assets, reg.path.clone(), reg.map.clone(), vec![], None)?;
+        world.enable_mobile_view(assets)?;
+        world
     };
     let gates: &[PathGate] = room.as_ref().map_or(&[], |r| &r.gates);
-    world.enable_mobile_view(assets)?;
     let wide = world.mobile_wide;
     let span = world.tiles.len() as i32 * TILE_WIDTH;
     let depth = world.collision_map().extension_rows() as i32 * 120;
@@ -262,14 +263,9 @@ fn render(
         return Ok(json!({"span":span, "wide":wide, "doors":exit_data}));
     }
     let mut views = vec![];
-    for width in [640, 844, 854, 1067] {
+    for width in [844, 854, 1067] {
         mobile::configure(width, 480);
-        world.mobile_wide = width != 640 && wide;
-        let mut c = if width == 640 {
-            Canvas::new(640, 480)?
-        } else {
-            Canvas::mobile()?
-        };
+        let mut c = Canvas::mobile()?;
         for (number, (&cam, targets)) in cameras.iter().enumerate() {
             if elapsed != 0
                 && (width != 1067 || !targets.iter().any(|&i| gates[i].destination.is_some()))
@@ -358,7 +354,7 @@ fn render(
                 );
             }
             data["checks"] = json!(rows);
-            if width != 640 && !wide && elapsed == 0 {
+            if !wide && elapsed == 0 {
                 // 只在诊断图上强制尝试首尾图块，原包和白名单不变。
                 world.audit_edges(assets, false)?;
                 let o = world.screen_position([0; 3], Layer::Normal);

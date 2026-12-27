@@ -64,7 +64,7 @@ fn skill_cutscene_hundred() -> Result<()> {
     let peer = &mut room.others[0].active.player;
     peer.install_skills(&assets.pvf, &[[86, 1]])?;
     let identity = peer.runtime.network_identity;
-    let mut retained = Canvas::new(640, 480)?;
+    let mut retained = Canvas::mobile()?;
     for (amount, facing) in [
         (4, MovementDirection::Right),
         (5, MovementDirection::Right),
@@ -153,6 +153,7 @@ fn skill_cutscene_hundred() -> Result<()> {
                 },
                 &mut assets,
             )?;
+            scene.enable_wide_preview();
             room.draw_skill_cutscene(&mut scene, &mut assets)?;
             if now < 1500 {
                 let p = room.skill_cutscene.current.as_ref().unwrap();
@@ -162,7 +163,7 @@ fn skill_cutscene_hundred() -> Result<()> {
             } else {
                 assert!(room.skill_cutscene.current.is_none());
             }
-            let mut full = Canvas::new(640, 480)?;
+            let mut full = Canvas::mobile()?;
             scene.render(&mut assets, &mut font, &mut full)?;
             retained.begin_frame();
             scene.render_frame(&mut assets, &mut font, &mut retained)?;
@@ -170,7 +171,7 @@ fn skill_cutscene_hundred() -> Result<()> {
             assert!(full.pixels == retained.pixels, "{facing:?} at {now}");
             assert_eq!(full.pixels.iter().any(|&c| c != 0x27232b), x != -400);
             // 左右入场均贴实际画幅边缘。进出途中只平移轨迹，逐行比较整张插图。
-            for width in [854, 1067] {
+            for width in [844, 1067] {
                 crate::town::mobile::configure(width, 480);
                 let mut wide = Canvas::mobile()?;
                 let mut shot = Scene::from_document(
@@ -181,33 +182,38 @@ fn skill_cutscene_hundred() -> Result<()> {
                     },
                     &mut assets,
                 )?;
-                shot.mobile_wide = true;
+                shot.enable_wide_preview();
                 room.draw_skill_cutscene(&mut shot, &mut assets)?;
                 shot.render(&mut assets, &mut font, &mut wide)?;
-                let left = if facing == MovementDirection::Left {
-                    wide.width - 640
-                } else {
-                    0
-                };
+                let common = wide.width.min(full.width);
+                let edge = |w: usize| if facing == MovementDirection::Left { w - common } else { 0 };
+                let left = edge(wide.width);
+                let base = edge(full.width);
                 for (row, original) in wide
                     .pixels
                     .chunks_exact(wide.width)
-                    .zip(full.pixels.chunks_exact(640))
+                    .zip(full.pixels.chunks_exact(full.width))
                 {
-                    assert_eq!(&row[left..left + 640], original, "{width} {facing:?} {now}");
-                    assert!(
-                        row[..left]
-                            .iter()
-                            .chain(&row[left + 640..])
-                            .all(|&p| p == 0x27232b)
+                    assert_eq!(
+                        &row[left..left + common],
+                        &original[base..base + common],
+                        "{width} {facing:?} {now}"
                     );
+                    for (line, start) in [(row, left), (original, base)] {
+                        assert!(line[..start]
+                            .iter()
+                            .chain(&line[start + common..])
+                            .all(|&p| p == 0x27232b));
+                    }
                 }
             }
+            crate::town::mobile::configure(retained.width as u32, retained.height as u32);
             if now == 104 {
-                let mut scaled = vec![0; 1280 * 960];
-                full.present(&mut scaled, 1280, 960);
+                let (w, h) = (full.width * 2, full.height * 2);
+                let mut scaled = vec![0; w * h];
+                full.present(&mut scaled, w, h);
                 for (i, &v) in scaled.iter().enumerate() {
-                    assert_eq!(v, full.pixels[(i / 1280 / 2) * 640 + i % 1280 / 2]);
+                    assert_eq!(v, full.pixels[(i / w / 2) * full.width + i % w / 2]);
                 }
             }
             if let Some(dir) = std::env::var_os("DNF_SKILL_CUTSCENE_FRAMES") {

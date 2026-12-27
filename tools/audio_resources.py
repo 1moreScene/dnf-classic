@@ -136,6 +136,53 @@ def hit_wav_tags(archive, attacks):
             for tag in re.findall(rb'\[hit wav\]\s+\x60([^\x60]+)\x60', archive.read(path))}
 
 
+def native_monster_tags():
+    """收集原生怪物与物件直接使用的音效标签，供打包和安装校验共同使用。"""
+    requested = set()
+    # 5E3E55、833572、833599 的光环和护盾。
+    requested.update(('AURA_POWER_SET','SHIELD_ICE','WINDSHIELD_LOOP'))
+    # 82ACD0、82AFA0 登记的精灵出生、待机、攻击及受击声音。
+    requested.update(f'{element}SOUL_{key}' for element in ('DARK','LIGHT')
+                     for key in ('01_LOOP','CREATE','DMG','DIE','ATK_1_READY','ATK_1',
+                                 'ATK_2_READY','ATK_2'))
+    # 809130 覆盖受击声。8084D0、808930、808E70、809B30、816CB0、8179D0、69B240 处理入场、换招和对象音效。
+    requested.update(('R_ZIEG_DMG ZIEG_FLOAT_LOOP SHIELD_FLASH ZIEG_LASER_READY_LOOP ZIEG_CAST_LASER ZIEG_NOVA_READY_LOOP '
+                      'ZIEG_CAST_NOVA ZIEG_LAUGH ZIEG_DIE_VOICE ZIEG_DIE_EFFECT LEVEL_UP ZIEG_NOVA_FIRE ZIEG_LASER_FIRE '
+                      'G_WALK_FLOOR_LOOP R_EXPELLER_ALIVE LANTURN_FIRE').split())
+    # 809FB3 的移动、810059 → 80B76F 的追击和 5BBBC7 的附加霸体。
+    requested.update(('AMOR_AMB_LOOP', 'R_EXPELLER_AMB_LOOP', 'SUPERARMOR'))
+    # 7FCE00、7FE190、623620、801EC0 直接引用的声音组。
+    requested.update('DRGM_ATK1 DRGM_ATK2 DRGM_SHIELD_LOOP DRAGONMAN_ILLUSION_LOOP DRAGONMAN_STATIC DRAGONMAN_DMG DRAGONMAN_DIE DRAGONMAN_FIND DRAGONMAN_STATIC_READY_LOOP DRAGONMAN_ATK DRAGONMAN_ATK_SHORT DRAGONMAN_ATK_LONG DRAGONMAN_CAST DRAGONMAN_JAIL DRAGONMAN_SPARK_LOOP SWD_GUARDED JAIL_BREAK JAIL_CRASH FLYDRAGON_FLAP FLYDRAGON_BITE FLYDRAGON_CRY FLYDRAGON_DMG FLYDRAGON_DIE FLYDRAGON_HIT'.split())
+    # 控偶师施法、指令和物件回调 7F9E20、7FBCB0、6B7620、6B9E60。
+    requested.update('GOLEM_DMG GOLEM_DIE GOLEM_WALK GOLEM_02 GOLEM_DOWN GOLEM_SOUL STONE_DIE SWING_LONG STONE_LASER_READY STONE_LASER_FIRE RAIZO_01 BIGGOLEM_ATK_02 C_BERSERK'.split())
+    requested.update('DOLL_CAST DOLL_FLOAT_LOOP DOLL_COMMAND DOLL_SUMMON STONE_SET STONE_DMG SWING_SHORT JEWEL_HIT CLAY_SHOOT CLAY_HIT FORCE_FIELD_CIRCLE FORCE_FIELD_FIRE DOLL_STONE TRAP_STONE_BREAK'.split())
+    # 7D8BAA、7DAD43、852D14。派生状态发声，ANI 和 ATK 中没有引用。
+    # 80D7F3、7FF737、7FFA53、7FFB0E 和 800498…80052F 的怪物音效。
+    requested.update('VINO_CAST VINO_COMMAND KERA_CAST KERA_COMMAND SOR_SPIN AURA_FURY SIZZLE_HIT'.split())
+    requested.update('LEGION_SHOUT EYE_APPEAR EYE_SHOT EVIL_SHOUT EVIL_DMG EYE_WRIGGLE AMOR_HIT'.split())
+    requested.update(('BORROW_DOWN', 'BORROW_UP', 'BEFORE_THUNDER'))
+    # 8442C7 和 8440DF 后由抛出者和受体分别发声。
+    requested.update(('RISE_UP', 'FALL_DOWN'))
+    # 82ED20 设定死亡声。82E46F、82EFBC、82F359、82DE96、830B5F 直接请求其余声组。
+    requested.update('ZGM_DIE R_ZGM_HIT ZGM_ATTACK HOLD ZGM_ATTACH ZGM_ATK ZGM_SPRING'.split())
+    # 81D457 在检查夜叉系的跳跃开关前发声。
+    requested.add('HUNT_JUMP')
+    # 837B6D 拔眼和 6D20BA 爆炸分别发声，保留原版 EXPLOTION 的拼写。
+    requested.update(('ZOMBIE_EYEPULL', 'ZOMBIE_EYEEXPLOTION', 'ZOMBIE_BITE', 'TAU_EQUAKE'))
+    # 838BAB…838C20 设置发现、受击、死亡和攻击声。
+    requested.update(('ZOMBIE_FIND', 'ZOMBIE_DMG', 'ZOMBIE_DIE', 'ZOMBIE_ATK'))
+    # 树精丛林原生状态、受击、移动循环及机关。仍按 XML 声组解析随机子项。
+    requested.update(('DENDROID_ATK DENDROID_DRIVE_01 DENDROID_SWISH_01 DENDROID_SWISH_02 '
+                      'DENDROID_01_LOOP DENDROID_SPIT R_DENDROID_DMG DENDROID_DIE '
+                      'HUNTER_READY HUNTER_SPIT HUNT_BREATH_LOOP HUNTER_ATK HUNTER_DIE HUNTER_DMG '
+                      'HUNTER_FIND HUNT_HARD_BREATH_LOOP HUNTER_SCREAM ROLLING_HUNTER_LOOP '
+                      'FOX_ATK FOX_CURE GDRAL_01 B_KUROGARU_01 FOX_BITE_LOOP R_FOX_TALK R_FOX_DMG '
+                      'FOX_DIE WALK_VINE_LOOP AUPPER_HIT R_STICKC_HIT EARTHFIRE_LOOP').split())
+    # 6CA525、6C9FEC、6CA2FE。
+    requested.update(('TRAP_OCTOPUS_SWING', 'TRAP_OCTOPUS_CATCH', 'TRAP_OCTOPUS_TIGHTEN'))
+    return requested
+
+
 def build(client: Path, output: Path, check: bool, dungeon_sounds=None, *, shared_root=None, refresh_manifest=False, content_addressed=False, combat=False, initial_skills=False, throws=False, quickslot=False, party=False, town_move=False, experience=False, experience_book=False, permanent=False, stamina=False, avatar=None, emblem=False, item_drag=False, channel=False, default_weapon=None, dungeon_maps=None, monster_hits=False, passive_hits=False, finale=False, active_status=None, appendage=None, passive_object=False, equipment_weapon=None, use_feedback=False, breakables=None, breakable_group='breakable', quest=False, tutorial=False):
     """重新构建选中的 NPK，只创建新文件或核对已有内容，永不写入来源。"""
     def install(path, data, *, previous=None):
@@ -182,47 +229,7 @@ def build(client: Path, output: Path, check: bool, dungeon_sounds=None, *, share
             requested = attack_hit_tags(output, MONSTER_GROUPS, ('.mob', '.obj'),
                                         attack_groups=MONSTER_ATTACK_GROUPS)
             requested.update(monster_damage_tags(output))
-            # 5E3E55、833572、833599 的光环和护盾。
-            requested.update(('AURA_POWER_SET','SHIELD_ICE','WINDSHIELD_LOOP'))
-            # 82ACD0、82AFA0 登记的精灵出生、待机、攻击及受击声音。
-            requested.update(f'{element}SOUL_{key}' for element in ('DARK','LIGHT')
-                             for key in ('01_LOOP','CREATE','DMG','DIE','ATK_1_READY','ATK_1',
-                                         'ATK_2_READY','ATK_2'))
-            # 809130 覆盖受击声。8084D0、808930、808E70、809B30、816CB0、8179D0、69B240 处理入场、换招和对象音效。
-            requested.update(('R_ZIEG_DMG ZIEG_FLOAT_LOOP SHIELD_FLASH ZIEG_LASER_READY_LOOP ZIEG_CAST_LASER ZIEG_NOVA_READY_LOOP '
-                              'ZIEG_CAST_NOVA ZIEG_LAUGH ZIEG_DIE_VOICE ZIEG_DIE_EFFECT LEVEL_UP ZIEG_NOVA_FIRE ZIEG_LASER_FIRE '
-                              'G_WALK_FLOOR_LOOP R_EXPELLER_ALIVE LANTURN_FIRE').split())
-            # 809FB3 的移动、810059 → 80B76F 的追击和 5BBBC7 的附加霸体。
-            requested.update(('AMOR_AMB_LOOP', 'R_EXPELLER_AMB_LOOP', 'SUPERARMOR'))
-            # 7FCE00、7FE190、623620、801EC0 直接引用的声音组。
-            requested.update('DRGM_ATK1 DRGM_ATK2 DRGM_SHIELD_LOOP DRAGONMAN_ILLUSION_LOOP DRAGONMAN_STATIC DRAGONMAN_DMG DRAGONMAN_DIE DRAGONMAN_FIND DRAGONMAN_STATIC_READY_LOOP DRAGONMAN_ATK DRAGONMAN_ATK_SHORT DRAGONMAN_ATK_LONG DRAGONMAN_CAST DRAGONMAN_JAIL DRAGONMAN_SPARK_LOOP SWD_GUARDED JAIL_BREAK JAIL_CRASH FLYDRAGON_FLAP FLYDRAGON_BITE FLYDRAGON_CRY FLYDRAGON_DMG FLYDRAGON_DIE FLYDRAGON_HIT'.split())
-            # 控偶师施法、指令和物件回调 7F9E20、7FBCB0、6B7620、6B9E60。
-            requested.update('GOLEM_DMG GOLEM_DIE GOLEM_WALK GOLEM_02 GOLEM_DOWN GOLEM_SOUL STONE_DIE SWING_LONG STONE_LASER_READY STONE_LASER_FIRE RAIZO_01 BIGGOLEM_ATK_02 C_BERSERK'.split())
-            requested.update('DOLL_CAST DOLL_FLOAT_LOOP DOLL_COMMAND DOLL_SUMMON STONE_SET STONE_DMG SWING_SHORT JEWEL_HIT CLAY_SHOOT CLAY_HIT FORCE_FIELD_CIRCLE FORCE_FIELD_FIRE DOLL_STONE TRAP_STONE_BREAK'.split())
-            # 7D8BAA、7DAD43、852D14。派生状态发声，ANI 和 ATK 中没有引用。
-            # 80D7F3、7FF737、7FFA53、7FFB0E 和 800498…80052F 的怪物音效。
-            requested.update('VINO_CAST VINO_COMMAND KERA_CAST KERA_COMMAND SOR_SPIN AURA_FURY SIZZLE_HIT'.split())
-            requested.update('LEGION_SHOUT EYE_APPEAR EYE_SHOT EVIL_SHOUT EVIL_DMG EYE_WRIGGLE AMOR_HIT'.split())
-            requested.update(('BORROW_DOWN', 'BORROW_UP', 'BEFORE_THUNDER'))
-            # 8442C7 和 8440DF 后由抛出者和受体分别发声。
-            requested.update(('RISE_UP', 'FALL_DOWN'))
-            # 82ED20 设定死亡声。82E46F、82EFBC、82F359、82DE96、830B5F 直接请求其余声组。
-            requested.update('ZGM_DIE R_ZGM_HIT ZGM_ATTACK HOLD ZGM_ATTACH ZGM_ATK ZGM_SPRING'.split())
-            # 81D457 在检查夜叉系的跳跃开关前发声。
-            requested.add('HUNT_JUMP')
-            # 837B6D 拔眼和 6D20BA 爆炸分别发声，保留原版 EXPLOTION 的拼写。
-            requested.update(('ZOMBIE_EYEPULL', 'ZOMBIE_EYEEXPLOTION', 'ZOMBIE_BITE', 'TAU_EQUAKE'))
-            # 838BAB…838C20 设置发现、受击、死亡和攻击声。
-            requested.update(('ZOMBIE_FIND', 'ZOMBIE_DMG', 'ZOMBIE_DIE', 'ZOMBIE_ATK'))
-            # 树精丛林原生状态、受击、移动循环及机关。仍按 XML 声组解析随机子项。
-            requested.update(('DENDROID_ATK DENDROID_DRIVE_01 DENDROID_SWISH_01 DENDROID_SWISH_02 '
-                              'DENDROID_01_LOOP DENDROID_SPIT R_DENDROID_DMG DENDROID_DIE '
-                              'HUNTER_READY HUNTER_SPIT HUNT_BREATH_LOOP HUNTER_ATK HUNTER_DIE HUNTER_DMG '
-                              'HUNTER_FIND HUNT_HARD_BREATH_LOOP HUNTER_SCREAM ROLLING_HUNTER_LOOP '
-                              'FOX_ATK FOX_CURE GDRAL_01 B_KUROGARU_01 FOX_BITE_LOOP R_FOX_TALK R_FOX_DMG '
-                              'FOX_DIE WALK_VINE_LOOP AUPPER_HIT R_STICKC_HIT EARTHFIRE_LOOP').split())
-            # 6CA525、6C9FEC、6CA2FE。
-            requested.update(('TRAP_OCTOPUS_SWING', 'TRAP_OCTOPUS_CATCH', 'TRAP_OCTOPUS_TIGHTEN'))
+            requested.update(native_monster_tags())
             prefix, manifest = 'monster_hit_', 'monster-hit-audio.json'
         elif passive_hits:
             requested = attack_hit_tags(output, PASSIVE_GROUPS, ('.obj',))
@@ -458,8 +465,14 @@ def main():
     """使用本机已配置的 Citris-60 并输出本次选择数量。"""
     parser = argparse.ArgumentParser()
     parser.add_argument('--check', action='store_true')
+    parser.add_argument('--monster-hits', action='store_true', help='仅核对或增补怪物、攻击物件及其原生动作的声音')
+    args = parser.parse_args()
     source = load_sources()['client']
-    check = parser.parse_args().check
+    check = args.check
+    if args.monster_hits:
+        result = build(source, ROOT / 'dnf-client', check, monster_hits=True, refresh_manifest=not check)
+        print({k: len(result[k]) for k in ('packages', 'music', 'tags')})
+        return
     options_list = [{}, {'combat': True}, {'initial_skills': True}, {'throws': True}, {'quickslot': True}, {'party': True}, {'town_move': True}, {'quest': True}, {'experience': True}, {'experience_book': True}, {'permanent': True}, {'breakables': {'SHOUTING', 'CHARM_FIRE_USE', 'USE_DEBUFF'}, 'breakable_group': 'combat_items'}, {'stamina': True}, {'item_drag': True}, {'passive_object': True}, {'use_feedback': True}]
     if all((ROOT / 'dnf-client' / f'{group}-resources.json').is_file() for group in MONSTER_GROUPS):
         if all((ROOT / 'dnf-client' / f'{group}-resources.json').is_file() for group in MONSTER_ATTACK_GROUPS):

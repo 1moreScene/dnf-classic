@@ -1,0 +1,596 @@
+//! 742520…7430BF 的职业状态与 740F21 的普通施法共用原装置创建和退场入口。
+use crate::{
+    character::{
+        StateRequestQueue,
+        action_entry::{
+            ActionEntryEnvironment, ActionEntryRequest, ActionMotion, CommonActionState,
+        },
+        actions::{CommonActionControl, CommonCommandMatches},
+        casting::Casting,
+        charge::ChargeTime,
+        motion_player::AttackSelection,
+        movement::MovementDirection,
+        player_skill_environment::PlayerSkillEnvironment,
+        repeat_input::RepeatInput,
+        runtime::CharacterRuntime,
+        runtime_resources::{ActionOutput, CharacterResources},
+        skill_control::{PlayerSkillControl, PlayerSkillInput},
+        state::{CastingPhase, CharacterState, GravityMode, PauseKind},
+    },
+    jobs::{
+        basic,
+        mage::{MageState, spells::Template},
+        player::PlayerEffects,
+    },
+    passive_object::{ObjectDefinition, ObjectWorld, moving},
+    skill::SkillModifierChain,
+};
+use MageState::*;
+use anyhow::{Context, Result, ensure};
+use dnf_pvf::Archive;
+use std::collections::BTreeMap;
+mod control;
+mod furnace;
+mod fusion;
+mod gravity;
+mod layers;
+mod operation;
+mod payload;
+#[cfg(test)]
+mod tests;
+
+/// 740F42、742582、742A5B、742DDC。只补尚无实验参数的首次请求，状态重发不再消耗糖果。
+pub(crate) fn prepare(r: &mut CharacterRuntime, m: &mut SkillModifierChain) -> Result<()> {
+    let Some(q) = r.queue.unsent().filter(|_| r.controlling) else {
+        return Ok(());
+    };
+    let id = match (q.state.job::<MageState>(), q.arguments.as_slice()) {
+        (Some(AntiGravityStarter), [0]) => 103,
+        (Some(FluoreColliderCast), [0]) => 105,
+        (Some(HeatingFurnaceCast), [0]) => 106,
+        (None, [0, 0, 104, _, -1, 1, 4, 0]) if q.state == CharacterState::Casting => 104,
+        _ => return Ok(()),
+    };
+    let grade = super::experiment(r, id, m)?;
+    let args = &mut r
+        .queue
+        .pending
+        .as_mut()
+        .context("missing device request")?
+        .arguments;
+    if id == 104 {
+        args.extend([1000, 1000, -1, 0, 0]);
+    }
+    args.push(grade);
+    Ok(())
+}
+
+/// 73EA4A、72E955 的累计时间与制作动作，按阶段索引，不按渲染帧数计时。
+const FUSION_ENDS: [i32; 13] = [
+    1500, 3000, 3600, 4500, 5100, 5700, 6300, 6900, 7500, 8100, 8700, 9300, 15000,
+];
+const FUSION_POSES: [usize; 13] = [3, 1, 2, 3, 1, 2, 0, 1, 2, 0, 1, 2, 0];
+const FUSION_MACHINES: [(usize, u16, i32, i32); 4] = [
+    (0, 23062, 150, 0),
+    (1, 23063, 0, -50),
+    (2, 23065, 150, 0),
+    (4, 23067, -100, 0),
+];
+
+/// 将成对的安装、操纵状态映回同一技能，供打断和消耗检查共用。
+fn device_skill(state: CharacterState) -> Option<i32> {
+    Some(match state.job::<MageState>()? {
+        AntiGravityStarter => 103,
+        MegaDrill => 104,
+        FluoreColliderCast | FluoreCollider => 105,
+        HeatingFurnaceCast | HeatingFurnace => 106,
+        FusionCraft => 109,
+        _ => return None,
+    })
+}
+
+#[derive(Default)]
+pub(in crate::jobs) struct Devices {
+    templates: BTreeMap<u16, Template>,
+    sd: BTreeMap<String, i32>,
+    layers: layers::Layers,
+    drill_attack: Option<u32>,
+    active: Option<i32>,
+    stage: i32,
+    grade: i32,
+    duration: i32,
+    origin: [i32; 3],
+    right: bool,
+    repeat: RepeatInput,
+    drill_hits: Option<crate::interval_timer::IntervalTimer>,
+    pull: Option<crate::character::pull::PullField>,
+    jump: bool,
+    looping: bool,
+    fusion: usize,
+    spin_time: i32,
+    spin_start: Option<i32>,
+    runners: Vec<([i32; 3], bool, Option<dnf_protocol::nudp::PeerMessage>)>,
+    falls: BTreeMap<[u16; 2], (bool, Vec<[u16; 2]>)>,
+    restoring: bool,
+    ended: bool,
+    pending_exit: bool,
+    furnace: furnace::Control,
+    refresh: Option<crate::interval_timer::IntervalTimer>,
+    notifications: Vec<dnf_protocol::nudp::PeerMessage>,
+    drive_direction: Option<MovementDirection>,
+}
+
+impl Devices {
+    /// 只加载已学装置的 CHR 槽、OBJ 和 SD，刷新技能时保留已经运行的对象。
+    pub(in crate::jobs) fn load(
+        &mut self,
+        a: &Archive,
+        r: &mut CharacterRuntime,
+        e: &mut PlayerEffects,
+    ) -> Result<()> {
+        for (id, body, objects) in [
+            (103, 40..=40, 23047..=23050),
+            (104, 41..=42, 23051..=23053),
+            (105, 43..=46, 23054..=23055),
+            (106, 47..=48, 23056..=23061),
+            (109, 49..=53, 23062..=23067),
+        ] {
+            if !r.skills.skills.get(&id).is_some_and(|s| s.level > 0) {
+                continue;
+            }
+            if self.sd.is_empty() {
+                self.sd = dnf_pvf::sd::Document::parse(&a.read("data/skill/mage.sd")?)?
+                    .integers
+                    .into_iter()
+                    .collect();
+            }
+            for motion in body {
+                r.resources
+                    .motions
+                    .load_extra(a, motion, r.resources.now_ms)?;
+            }
+            if id == 104 {
+                self.drill_attack = r.resources.load_attack(a, AttackSelection::Extra(28))?;
+            }
+            // 5E2E8B 共用圣职者的 hr spin time，并非技艺融合 SKL 的制作时长。
+            if id == 109 {
+                self.spin_time = dnf_pvf::sd::Document::parse(&a.read("data/skill/priest.sd")?)?
+                    .integers
+                    .into_iter()
+                    .find_map(|(key, ms)| (key == "hr spin time").then_some(ms))
+                    .filter(|&ms| ms > 0)
+                    .context("missing hr spin time")?;
+            }
+            self.layers.load(a, e, id, r.resources.now_ms)?;
+            for index in objects {
+                if self.templates.contains_key(&index) {
+                    continue;
+                }
+                let definition = ObjectDefinition::load(a, u32::from(index))?.into();
+                let particle = if index == 23066 {
+                    Some(moving::load_motion(
+                        a,
+                        "character/mage/particle/frostspin.ptl",
+                    )?)
+                } else {
+                    None
+                };
+                self.templates.insert(
+                    index,
+                    Template {
+                        definition,
+                        particle,
+                    },
+                );
+            }
+        }
+        Ok(())
+    }
+
+    /// 72D699…72D744 允许当前活动装置的连按命令使用本次发动入口。
+    pub(in crate::jobs) fn accepts(&self, id: i32) -> bool {
+        self.active == Some(id) && self.stage == 1 && matches!(id, 104 | 105 | 106 | 109)
+    }
+
+    /// 742520、74283D、7429F9、742D7A 独立状态的常规扣费；104 由 FE8428 处理。
+    pub(in crate::jobs) fn process(
+        &mut self,
+        c: &CommonActionControl,
+        input: &mut PlayerSkillControl<'_, PlayerSkillEnvironment>,
+        queue: &mut StateRequestQueue,
+        commands: CommonCommandMatches,
+        res: &CharacterResources,
+    ) -> Result<bool> {
+        if !c.controlling || c.pause_kind == PauseKind::Full {
+            return Ok(false);
+        }
+        if let Some(id) = device_skill(c.state) {
+            if self.accepts(id) {
+                if commands.attack
+                    || if id == 106 {
+                        commands.skill
+                    } else {
+                        input.match_skill(id)?.is_some()
+                    }
+                {
+                    self.repeat.press(res.now_ms);
+                }
+                self.jump |= id == 106 && commands.jump;
+            }
+            return Ok(true);
+        }
+        if matches!(c.state, CharacterState::Standing | CharacterState::Running) {
+            for (id, state) in [
+                (103, AntiGravityStarter),
+                (109, FusionCraft),
+                (105, FluoreColliderCast),
+                (106, HeatingFurnaceCast),
+            ] {
+                if basic::request_skill(input, queue, id, CharacterState::for_job(state), &[0])? {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
+    }
+
+    /// 每次首次发动只保存一次面向、原点和档位，装置阶段不重复请求技能。
+    fn start(&mut self, r: &CharacterRuntime, id: i32, grade: i32) {
+        self.active = Some(id);
+        self.grade = grade;
+        self.stage = 0;
+        self.origin = r.position();
+        self.right = r.resources.facing == MovementDirection::Right;
+        self.duration = 0;
+        self.jump = false;
+        self.ended = false;
+        self.fusion = 0;
+        self.spin_start = None;
+        self.pending_exit = false;
+        self.drill_hits = None;
+        self.pull = None;
+        self.drive_direction = None;
+        self.looping = false;
+    }
+
+    /// 753312…75345F，准备语音和创建分属两次施法通知。740F42 确定的档位保留到状态 40。
+    pub(in crate::jobs) fn drill_cast(
+        &mut self,
+        r: &mut CharacterRuntime,
+        cast: Casting,
+        args: &[i32],
+        m: &mut SkillModifierChain,
+        w: &mut ObjectWorld,
+    ) -> Result<()> {
+        if cast.phase == CastingPhase::Preparing {
+            self.start(r, 104, *args.get(13).context("missing MegaDrill grade")?);
+            r.resources.play("WZ_MEGA_DRILL");
+        } else if cast.phase == CastingPhase::Casting {
+            ensure!(self.active == Some(104), "missing MegaDrill preparation");
+            let mut at = r.position();
+            at[2] += self.sd["md object z offset"];
+            self.create(r, m, w, 23052, at, self.right)?;
+        }
+        Ok(())
+    }
+
+    /// 74B76A、74BD22、74C59A 和 74CE57 依次进入各段。103 和 106 的结果动画不重启主体。
+    pub(in crate::jobs) fn enter(
+        &mut self,
+        r: &mut CharacterRuntime,
+        q: ActionEntryRequest,
+        m: &mut SkillModifierChain,
+        e: &mut PlayerEffects,
+        w: &mut ObjectWorld,
+    ) -> Result<bool> {
+        let Some(id) = device_skill(q.state) else {
+            return Ok(false);
+        };
+        let state = q
+            .state
+            .job::<MageState>()
+            .context("invalid machine state")?;
+        let args = q.arguments.as_slice();
+        let now = r.resources.now_ms;
+        let first = matches!(
+            (state, args),
+            (
+                AntiGravityStarter | FluoreColliderCast | HeatingFurnaceCast,
+                [0, 0..=2]
+            ) | (FusionCraft, [0])
+        );
+        if first {
+            ensure!(
+                r.skills.skills.get(&id).is_some_and(|s| s.level > 0),
+                "unlearned device"
+            );
+            self.start(r, id, args.get(1).copied().unwrap_or(0));
+        } else {
+            ensure!(self.active == Some(id), "device without preparation");
+        }
+        let stage = match (state, args) {
+            (MegaDrill, [_, _]) if self.grade > 0 => 1,
+            (FluoreCollider | HeatingFurnace, []) => 1,
+            (_, _) if first => 0,
+            (AntiGravityStarter | HeatingFurnaceCast, [n @ 1..=2]) => *n,
+            (AntiGravityStarter, [3, ms]) if *ms >= 0 => 3,
+            (FusionCraft | FluoreColliderCast, [1]) => 1,
+            _ => anyhow::bail!("invalid device stage"),
+        };
+        self.stage = stage;
+        r.common_skills.gauge_ms = None;
+        if stage > 0 && matches!(state, AntiGravityStarter | HeatingFurnaceCast) {
+            if stage == 1 {
+                self.layers.switch(e, id, self.grade, now)?;
+                // 74B84C 写入的是 +3BF4，反重力阶段一仍读取 +3B50 的首次时长。
+                if id == 106 {
+                    self.duration = 240;
+                    r.resources.motions.set_damage_type_override(Some(1), now)?;
+                }
+            } else if stage == 2 {
+                let (index, x, y) = if id == 103 {
+                    (23047, 70, 0)
+                } else {
+                    (23056, 100, -1)
+                };
+                let mut pos = r.position();
+                pos[0] += if self.right { x } else { -x };
+                pos[1] += y;
+                self.create(r, m, w, index, pos, self.right)?;
+                if id == 106 {
+                    r.resources.play("HFURNACE_CRATE");
+                }
+            } else {
+                self.duration = args[1];
+            }
+            let mut same = q;
+            same.reset_body_motion = false;
+            basic::finish_motion(r, same)?;
+            return Ok(true);
+        }
+        let (motion, rate) = match state {
+            AntiGravityStarter => (40, 4),
+            MegaDrill => (if self.grade == 2 { 42 } else { 41 }, 0),
+            FluoreColliderCast => {
+                if first {
+                    (43, 4)
+                } else {
+                    (44, 0)
+                }
+            }
+            FluoreCollider => (if self.grade == 0 { 46 } else { 45 }, 0),
+            HeatingFurnaceCast => (47, 4),
+            HeatingFurnace => (48, 3),
+            FusionCraft => {
+                if first {
+                    (49, 4)
+                } else {
+                    (50 + FUSION_POSES[0], 0)
+                }
+            }
+            _ => unreachable!(),
+        };
+        basic::begin_extra(
+            r,
+            motion,
+            if state == MegaDrill {
+                self.drill_attack
+            } else {
+                None
+            },
+        )?;
+        CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
+        let mut factor = 1.;
+        if first {
+            let raw = r.skills.skills[&id].casting_time(m);
+            ensure!(raw >= 0, "negative device casting time");
+            self.duration = raw;
+            r.common_skills.gauge_ms = Some(raw);
+            if id == 109 && raw > 0 {
+                factor = r
+                    .resources
+                    .motions
+                    .body_duration(ActionMotion::Extra, motion)? as f32
+                    / raw as f32;
+            }
+        }
+        r.movement.set_rates(
+            [rate; 2],
+            [1000; 2],
+            [factor; 2],
+            &mut r.physics,
+            &mut r.resources,
+        )?;
+        basic::directions(r, [MovementDirection::Stopped; 2])?;
+        if first {
+            self.duration = self
+                .duration
+                .wrapping_mul(1000)
+                .checked_div(r.movement.animation_rate)
+                .context("invalid device cast rate")?;
+            if id == 103 {
+                r.resources.play("WZ_ANTIGRAVITY_STARTER");
+            }
+            if id == 106 {
+                r.resources.play("WZ_FH_FURNACE");
+            }
+        } else {
+            // 72DB30 的 +30C 抓取门只在 42、44 和阶段一的 45 关闭。
+            if matches!(state, FluoreCollider | HeatingFurnace | FusionCraft) {
+                r.skill_effects.ungrabbable = true;
+            }
+            if state == HeatingFurnace {
+                r.resources.motions.set_damage_type_override(None, now)?;
+            }
+            self.repeat.reset(now);
+            self.refresh = Some(crate::interval_timer::IntervalTimer::new(
+                500, -1, true, false,
+            ));
+            match state {
+                MegaDrill => {
+                    r.physics.axes[0].position = args[0] as f32;
+                    r.physics.axes[1].position = args[1] as f32;
+                    r.physics.axes[2].position = 0.;
+                    let s = &r.skills.skills[&104];
+                    self.drill_hits = Some(crate::interval_timer::IntervalTimer::new(
+                        s.static_data(6, Some(m)),
+                        -1,
+                        false,
+                        false,
+                    ));
+                    self.duration = s
+                        .level_data(1, s.level, Some(m))
+                        .wrapping_add(payload::affinity(r, m, 87, 9, 0));
+                    let atk = &mut r.resources.motions.attack;
+                    atk.damage =
+                        s.fixed_damage(if self.grade == 2 { 4 } else { 3 }, Some(m)) as f32;
+                    if self.grade == 2 {
+                        atk.elemental_properties.clear();
+                        atk.elemental_properties.insert(1);
+                    }
+                    self.layers.switch(e, id, self.grade, now)?;
+                    r.resources
+                        .outputs
+                        .push(ActionOutput::StatusLoop("MEGA_DRILL_STARTING".into(), 28));
+                }
+                FluoreColliderCast => {
+                    let mut at = r.position();
+                    at[0] += self.sd["fc x offset"] * if self.right { 1 } else { -1 };
+                    self.create(r, m, w, 23054, at, self.right)?;
+                }
+                FluoreCollider => {
+                    if let Some(o) = w
+                        .instances
+                        .iter()
+                        .rev()
+                        .find(|o| o.definition.index == 23054 && !o.dead)
+                    {
+                        let [x, y, z] = o.position();
+                        r.physics.axes[0].position = (x + if self.right { -67 } else { 67 }) as f32;
+                        r.physics.axes[1].position = y as f32;
+                        r.physics.axes[2].position = (z + 31) as f32;
+                    }
+                    r.action.set_gravity(
+                        GravityMode::Explicit,
+                        0,
+                        &mut r.physics,
+                        &mut r.resources,
+                    )?;
+                    r.physics.set_velocity(2, 0.)?;
+                    self.restoring = true;
+                    if self.grade == 0 {
+                        r.resources.play("WZ_BROOM_SPIN_DIZZY");
+                    }
+                }
+                HeatingFurnace => {
+                    self.layers.clear(e);
+                    self.furnace.reset(now);
+                }
+                FusionCraft => self.fusion_stage(r, m, e, w, 0)?,
+                _ => {}
+            }
+        }
+        basic::finish_motion(r, q)?;
+        Ok(true)
+    }
+
+    /// 72E900 复用同一主动画和装置原点，星弹、电鳗、雪人、暗影猫各自只创建一次。
+    fn fusion_stage(
+        &mut self,
+        r: &mut CharacterRuntime,
+        m: &mut SkillModifierChain,
+        e: &mut PlayerEffects,
+        w: &mut ObjectWorld,
+        n: usize,
+    ) -> Result<()> {
+        let pose = FUSION_POSES[n];
+        self.fusion = n;
+        if n == 2 {
+            r.resources
+                .motions
+                .set_damage_type_override(None, r.resources.now_ms)?;
+        }
+        if n > 0 {
+            basic::select_extra_motion(r, 50 + pose)?;
+        }
+        self.layers
+            .switch(e, 109, pose as i32, r.resources.now_ms)?;
+        if let Some(&(_, index, x, y)) = FUSION_MACHINES.iter().find(|row| row.0 == n) {
+            let [a, b, _] = self.origin;
+            self.create(
+                r,
+                m,
+                w,
+                index,
+                [a + if self.right { x } else { -x }, b + y, 0],
+                self.right,
+            )?;
+        }
+        Ok(())
+    }
+
+    /// 74444B…744695 保留相邻职业状态的数据，受击、死亡或换房统一释放操作权和附层。
+    pub(in crate::jobs) fn clear_if_left(
+        &mut self,
+        r: &mut CharacterRuntime,
+        e: &mut PlayerEffects,
+    ) -> Result<()> {
+        if self.active.is_some()
+            && device_skill(r.action.state) != self.active
+            && !(self.active == Some(104)
+                && r.action.state == CharacterState::Casting
+                && r.casting.is_some_and(|c| c.skill == 104))
+        {
+            self.end_control(r, e)?;
+        }
+        Ok(())
+    }
+
+    /// 离开原场景后不得继续使用原装置的回调和落点。
+    pub(in crate::jobs) fn leave_room(
+        &mut self,
+        r: &mut CharacterRuntime,
+        e: &mut PlayerEffects,
+    ) -> Result<()> {
+        self.falls.clear();
+        self.spin_start = None;
+        self.end_control(r, e)
+    }
+
+    /// 退出操作姿势不会解除已附在其他活动对象上的 A8。
+    fn end_control(&mut self, r: &mut CharacterRuntime, e: &mut PlayerEffects) -> Result<()> {
+        self.runners.clear();
+        self.notifications.clear();
+        if self.active.is_none() {
+            return Ok(());
+        }
+        if self.active == Some(106) {
+            r.resources
+                .motions
+                .set_damage_type_override(None, r.resources.now_ms)?;
+        }
+        if matches!(self.active, Some(105 | 106 | 109)) {
+            r.skill_effects.ungrabbable = false;
+        }
+        if self.active == Some(104) {
+            r.resources.stop_sound_group(28);
+        }
+        if self.restoring {
+            for (axis, value) in r.physics.axes.iter_mut().zip(self.origin) {
+                axis.position = value as f32;
+            }
+        }
+        if r.action.state != CharacterState::Buff {
+            r.common_skills.gauge_ms = None;
+        }
+        self.pending_exit = self.active != Some(103);
+        self.active = None;
+        self.pull = None;
+        self.refresh = None;
+        self.drill_hits = None;
+        self.restoring = false;
+        self.looping = false;
+        self.layers.clear(e);
+        Ok(())
+    }
+}

@@ -97,6 +97,11 @@ pub struct Player {
     rotation: f32,
     image_rate: Option<[f32; 2]>,
     flip_type: Option<i16>,
+    /// AD79D0 对当前实例的颜色缓存使用 FF000000 掩码，帧间插值不再写回原透明度。
+    alpha_override: Option<u8>,
+    /// 649965 保持原帧及插值结果，按实例的消隐比例相乘。
+    alpha_rate: Option<u8>,
+    graphic_effect: Option<i16>,
     image_position_offset: [i32; 2],
     /// 8818E7 每个实例共用自己的替换图，不能修改共享的 ANI。
     pub(crate) image_override: Option<(String, i32)>,
@@ -228,6 +233,9 @@ impl Player {
         self.shadow_override = Some(clock.shadow_override.unwrap_or(self.clip.global_shadow));
         self.image_rate = clock.image_rate;
         self.flip_type = clock.flip_type;
+        self.alpha_override = clock.alpha_override;
+        self.alpha_rate = clock.alpha_rate;
+        self.graphic_effect = clock.graphic_effect;
         self.image_position_offset = clock.image_position_offset;
         self.rotation = clock.rotation;
         self.state.frame = frame;
@@ -246,6 +254,9 @@ impl Player {
             rotation: 0.,
             image_rate: None,
             flip_type: None,
+            alpha_override: None,
+            alpha_rate: None,
+            graphic_effect: None,
             image_override: None,
             image_position_offset: [0; 2],
             clip,
@@ -377,6 +388,7 @@ impl Player {
         if !raw.interpolate && self.visual_scale == 1. && delta == 0.
             && self.rotation == 0. && self.image_position_offset == [0; 2]
             && self.image_override.is_none() && self.image_rate.is_none() && self.flip_type.is_none()
+            && self.alpha_override.is_none() && self.alpha_rate.is_none() && self.graphic_effect.is_none()
         {
             return std::borrow::Cow::Borrowed(raw);
         }
@@ -394,12 +406,27 @@ impl Player {
         self.transformed(current)
     }
 
+    /// 649900 在 ADABE0 得出本帧插值颜色后按整数比例调节透明度。
+    fn transformed(&self, current: Frame) -> Frame {
+        let mut frame = self.interpolated(current);
+        if let Some(effect) = self.graphic_effect {
+            frame.effect = effect;
+        }
+        if let Some(rate) = self.alpha_rate {
+            frame.rgba[3] = (u16::from(frame.rgba[3]) * u16::from(rate) / 255) as u8;
+        }
+        frame
+    }
+
     /// 普通动画、单色层和借用 IMG 的动态特效共用同一插值顺序。
-    fn transformed(&self, mut current: Frame) -> Frame {
+    fn interpolated(&self, mut current: Frame) -> Frame {
         current.position=std::array::from_fn(|i|current.position[i]+self.image_position_offset[i]);
         current.rotation += self.rotation;
         if let Some(flip) = self.flip_type {
             current.flip = flip;
+        }
+        if let Some(alpha) = self.alpha_override {
+            current.rgba[3] = alpha;
         }
         if let Some(rate) = self.image_rate {
             current.scale = rate;
@@ -425,7 +452,8 @@ impl Player {
             }
         }
         current.rotation += (next.rotation + self.rotation - current.rotation) * t;
-        for i in 0..4 {
+        let channels = if self.alpha_override.is_some() { 3 } else { 4 };
+        for i in 0..channels {
             current.rgba[i] = (f32::from(current.rgba[i])
                 + (f32::from(next.rgba[i]) - f32::from(current.rgba[i])) * t)
                 as u8;
@@ -440,4 +468,66 @@ impl Player {
         self.state.finished = false;
         Ok(())
     }
+}
+
+/// 同一份 PVF 主体绘制两个实例，AD79D0 只覆盖当前实例，重用绘制器时恢复脚本颜色。
+#[test]
+fn fighter_nen_flower_instance_alpha() -> Result<()> {
+    use dnf_game::animation::{AnimationClip, CNRDAnimation};
+    let pvf = dnf_pvf::Archive::open(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
+        &dnf_pvf::KeyMaterial::default(),
+    )?;
+    let data = pvf.read("passiveobject/character/fighter/animation/nenflower/blast.ani")?;
+    let clip = Arc::new(Clip::parse(&data)?);
+    let mut renderer = Player::new(clip.clone());
+    let mut clock = CNRDAnimation::new(
+        Arc::new(AnimationClip::from_animation(&Animation::parse_for_playback(&data)?)?),
+        0,
+    )?;
+    clock.advance(300)?;
+    let other = clock.clone();
+    clock.alpha_override = Some(152);
+    renderer.apply_game_frame(&clock)?;
+    assert_eq!(renderer.visual().rgba[3], 152);
+    for mirrored in [false, true] {
+        assert_eq!(renderer.drawing_frame(mirrored).0.rgba[3], 152);
+    }
+    assert_eq!(renderer.silhouette_frame(0.).rgba[3], 152);
+    renderer.apply_game_frame(&other)?;
+    assert_eq!(renderer.visual().rgba, clip.frames[0].rgba);
+    assert_eq!(renderer.visual().rgba[3], 255);
+    Ok(())
+}
+
+/// 654856、654888 复用 649900。雾层两种朝向和轮廓的消隐都要保留 ANI 自身插值。
+#[test]
+fn fighter_brawler_render_stages_venom_alpha() -> Result<()> {
+    use dnf_game::animation::{AnimationClip, CNRDAnimation};
+    let pvf = dnf_pvf::Archive::open(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
+        &dnf_pvf::KeyMaterial::default(),
+    )?;
+    let data = pvf.read("passiveobject/character/fighter/animation/poisonmist/bigsmokeair1.ani")?;
+    let mut renderer = Player::new(Arc::new(Clip::parse(&data)?));
+    let mut clock = CNRDAnimation::new(
+        Arc::new(AnimationClip::from_animation(&Animation::parse_for_playback(&data)?)?),
+        0,
+    )?;
+    clock.advance(500)?;
+    renderer.apply_game_frame(&clock)?;
+    assert_eq!(renderer.visual().rgba[3], 127);
+    assert_eq!(renderer.visual().effect, 2);
+    clock.alpha_rate = Some(127);
+    clock.graphic_effect = Some(0);
+    renderer.apply_game_frame(&clock)?;
+    for mirrored in [false, true] {
+        assert_eq!(renderer.drawing_frame(mirrored).0.rgba[3], 63);
+        assert_eq!(renderer.drawing_frame(mirrored).0.effect, 0);
+    }
+    assert_eq!(renderer.silhouette_frame(0.).rgba[3], 63);
+    clock.graphic_effect = None;
+    renderer.apply_game_frame(&clock)?;
+    assert_eq!(renderer.visual().effect, 2);
+    Ok(())
 }

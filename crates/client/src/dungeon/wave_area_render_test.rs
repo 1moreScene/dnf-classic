@@ -58,7 +58,7 @@ fn wave_area_render() -> Result<()> {
             ch.level = 60;
             room.view = ActorView::prepare(&mut assets, &mut p, ch)?;
             active.player = p;
-            let mut canvas = Canvas::new(640, 480)?;
+            let mut canvas = Canvas::mobile()?;
             let mut input = BindingInputContext::default();
             let mut now = 0;
             let mut seen = std::collections::BTreeSet::new();
@@ -248,7 +248,7 @@ fn wave_area_render() -> Result<()> {
                             ordered = true;
                         }
                     }
-                    let mut full = Canvas::new(640, 480)?;
+                    let mut full = Canvas::mobile()?;
                     scene.render(&mut assets, &mut font, &mut full)?;
                     canvas.begin_frame();
                     scene.render_frame(&mut assets, &mut font, &mut canvas)?;

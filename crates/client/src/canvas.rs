@@ -17,6 +17,7 @@ use anyhow::{Result, ensure};
 use std::{fs::OpenOptions, io::BufWriter, path::Path};
 
 pub struct Canvas {
+    pub(crate) camera_zoom:Option<CameraZoom>,
     pub(crate) mobile_surface: bool,
     mobile_content: bool,
     #[cfg(any(test, mobile_platform))]
@@ -39,6 +40,26 @@ pub struct Canvas {
     pub(crate) frame_damage: [usize; 3],
 }
 
+/// 548FAA 与 54A842 以同一锚点变换逻辑像素，保留帧自身的镜像、旋转和裁剪。
+#[derive(Clone, Copy, Debug, serde::Serialize)]
+pub(crate) struct CameraZoom {
+    pub center:[i32;2],
+    pub scale:f32,
+}
+impl CameraZoom {
+    /// 原 x87 相对锚点向零截断，画布的宽屏边距在提交后统一加一次。
+    pub fn point(self,point:[i32;2])->[i32;2]{
+        std::array::from_fn(|i|self.center[i].saturating_add(
+            (f64::from(point[i].saturating_sub(self.center[i]))*f64::from(self.scale)) as i32))
+    }
+    /// 以两个端点计算整数边界，避免相邻矩形按独立宽度舍入产生空隙。
+    fn rect(self,[x,y,w,h]:[i32;4])->[i32;4]{
+        let [l,t]=self.point([x,y]);
+        let [r,b]=self.point([x.saturating_add(w),y.saturating_add(h)]);
+        [l,t,r.saturating_sub(l),b.saturating_sub(t)]
+    }
+}
+
 /// 按字节独立饱和加法，避免红绿蓝之间进位，保持画布最高字节为零。
 #[inline]
 fn add_rgb(pixel: &mut u32, [r, g, b]: [u8; 3]) {
@@ -58,8 +79,8 @@ mod tests {
     /// 局部重绘、移动视野和解除时不得重复压暗上一帧，裁剪外与上方 UI 保持原色。
     #[test]
     fn vignette_replay() -> anyhow::Result<()> {
-        let mut cached = Canvas::new(160, 120)?;
-        let mut direct = Canvas::new(160, 120)?;
+        let mut cached = Canvas::new(214, 120)?;
+        let mut direct = Canvas::new(214, 120)?;
         for (step, center) in [Some([80, 60]), Some([80, 60]), Some([63, 75]), None]
             .into_iter()
             .enumerate()
@@ -70,11 +91,11 @@ mod tests {
                 if let Some(point) = center {
                     canvas.vignette(point, [16, 60]);
                     canvas.rect(42 + step as i32, 40, 12, 42, [0, 128, 255, 255]);
-                    canvas.clip(Some([0, 0, 160, 90]));
+                    canvas.clip(Some([0, 0, 214, 90]));
                     canvas.vignette(point, [16, 60]);
                     canvas.clip(None);
                 }
-                canvas.rect(0, 100, 160, 20, [32, 64, 96, 255]);
+                canvas.rect(0, 100, 214, 20, [32, 64, 96, 255]);
             }
             cached.finish_frame();
             assert!(cached.pixels == direct.pixels);
@@ -82,9 +103,9 @@ mod tests {
                 cached.pixels[0],
                 if center.is_some() { 0 } else { 0xffffff }
             );
-            assert_eq!(cached.pixels[110 * 160], 0x204060);
+            assert_eq!(cached.pixels[110 * cached.width], 0x204060);
             if let Some([x, y]) = center {
-                assert_eq!(cached.pixels[(y * 160 + x) as usize], 0xffffff);
+                assert_eq!(cached.pixels[(y * cached.width as i32 + x) as usize], 0xffffff);
             }
         }
         Ok(())
@@ -416,6 +437,65 @@ mod tests {
         Ok(())
     }
 
+    /// 用 54A6C0 递归的角度顺序作参照，覆盖离屏原图、左右、裁剪、镜头和局部撤除。
+    #[test]
+    fn fighter_striker_combo_flip_copies() -> anyhow::Result<()> {
+        let sprite = Sprite {
+            width: 12,
+            height: 8,
+            trim: [3, 4],
+            canvas: [15, 12],
+            pixels: std::sync::Arc::new((0..96).map(|n| [100, n, 220, 170]).collect()),
+            additive: Default::default(),
+            raster: Default::default(),
+        };
+        let mut cached = Canvas::desktop()?;
+        let mut direct = Canvas::desktop()?;
+        let offscreen = [-direct.origin_x() - 2, 150];
+        let visible = |flip| direct.sprite_submission_visible(&sprite, offscreen, [-21, -8],
+            SpriteStyle { flip, ..Default::default() });
+        assert!(!visible(0));
+        assert!(visible(4) && visible(5));
+        let camera = super::CameraZoom { center: [250, 140], scale: 1.25 };
+        for (flip, turns) in [(4, &[2, 0][..]), (5, &[1, 2, 3, 0][..])] {
+            for sx in [-1.5, 1.5] {
+                for x in [Some(230), Some(244), Some(270), None] {
+                    cached.begin_frame();
+                    // 桌面宽屏的记录器会在投影后平移一次。直接光栅化需显式平移锚点和裁剪框。
+                    let origin = cached.origin_x();
+                    cached.clear(0x112233);
+                    direct.clear(0x112233);
+                    if let Some(x) = x {
+                        let clip = Some([223, 126, 63, 46]);
+                        let style = SpriteStyle {
+                            flip, scale: [sx, 1.], rotation: 0.25, ..Default::default()
+                        };
+                        cached.clip(clip);
+                        cached.camera_zoom = Some(camera);
+                        cached.sprite_anchored(&sprite, [x, 150], [-15, -12], style);
+                        cached.camera_zoom = None;
+                        cached.clip(None);
+                        direct.clip(clip.map(|[x, y, w, h]| [x + origin, y, w, h]));
+                        let [px, py] = camera.point([x, 150]);
+                        for &turn in turns {
+                            direct.sprite_anchored(&sprite, [px + origin, py], [-15, -12], SpriteStyle {
+                                flip: 0,
+                                scale: [sx * camera.scale, camera.scale],
+                                rotation: style.rotation + turn as f32 * std::f32::consts::FRAC_PI_2,
+                                ..style
+                            });
+                        }
+                        direct.clip(None);
+                        assert!(direct.pixels.iter().any(|&v| v != 0x112233));
+                    }
+                    cached.finish_frame();
+                    assert!(cached.pixels == direct.pixels, "flip={flip} sx={sx} x={x:?}");
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// 镜像一侧超出原始 IMG，局部重绘在移动、裁剪和移除后仍须与整帧相同。
     #[test]
     fn flip_type_replay() -> anyhow::Result<()> {
@@ -428,8 +508,8 @@ mod tests {
             additive: Default::default(),
             raster: Default::default(),
         };
-        let mut cached = Canvas::new(160, 120)?;
-        let mut direct = Canvas::new(160, 120)?;
+        let mut cached = Canvas::new(214, 120)?;
+        let mut direct = Canvas::new(214, 120)?;
         for x in [Some(45), Some(56), Some(75), None] {
             cached.begin_frame();
             for canvas in [&mut cached, &mut direct] {
@@ -451,9 +531,20 @@ mod tests {
         Ok(())
     }
 
-    /// 逐次平移绘制与一次采样的八邻域合成必须完全一致，包含镜像、画布边缘、旋转和帧裁剪。
+    /// 霸体按一像素平移，八方向分别叠加。
     #[test]
     fn armor_outline_pixels() {
+        check_outline_pixels(1);
+    }
+
+    /// 无敌只向相距两像素的八个目标贡献颜色，不在中间补点。
+    #[test]
+    fn invincible_outline_pixels() {
+        check_outline_pixels(2);
+    }
+
+    /// 逐次平移绘制与一次采样的合成必须完全一致，包含镜像、画布边缘、旋转和帧裁剪。
+    fn check_outline_pixels(distance: u8) {
         let sprite = Sprite {
             width: 4,
             height: 3,
@@ -490,9 +581,10 @@ mod tests {
                     expected.clear(0x123456);
                     actual.clear(0x123456);
                     actual.clip(clip);
-                    actual.sprite_outline(&sprite, pos, [-4, -4], style);
-                    for dx in -1..=1 {
-                        for dy in -1..=1 {
+                    actual.sprite_outline_at_distance(&sprite, pos, [-4, -4], style, distance);
+                    let d = i32::from(distance);
+                    for dx in [-d, 0, d] {
+                        for dy in [-d, 0, d] {
                             if (dx, dy) == (0, 0) {
                                 continue;
                             }
@@ -562,16 +654,16 @@ mod tests {
     #[test]
     /// 最小化、极窄表面和非数鼠标坐标不会产生越界或错误命中。
     fn empty_surface_and_invalid_pointer_are_ignored() {
-        let canvas = Canvas::new(640, 480).unwrap();
-        for (width, height) in [(0, 0), (0, 480), (640, 0), (1, 480)] {
+        let canvas = Canvas::desktop().unwrap();
+        for (width, height) in [(0, 0), (0, 480), (canvas.width, 0), (1, 480)] {
             assert_eq!(canvas.viewport(width, height), None);
             assert_eq!(canvas.pointer(0.0, 0.0, width, height), None);
             let mut pixels = vec![0; width * height];
             canvas.present(&mut pixels, width, height);
             assert!(pixels.iter().all(|p| *p == 0x101010));
         }
-        assert_eq!(canvas.pointer(f64::NAN, 0.0, 640, 480), None);
-        assert_eq!(canvas.pointer(0.0, f64::INFINITY, 640, 480), None);
+        assert_eq!(canvas.pointer(f64::NAN, 0.0, canvas.width, canvas.height), None);
+        assert_eq!(canvas.pointer(0.0, f64::INFINITY, canvas.width, canvas.height), None);
     }
 }
 
@@ -620,6 +712,22 @@ impl TouchImage {
 }
 
 impl SpriteStyle {
+    /// 54A6C0..54A780 对 4、5 先按顺序递归绘制旋转副本，最后以原角度绘制。
+    /// 54A8FC、54AA1A 将这两类的原图也交给普通贴图路径，不再按轴镜像。
+    fn rotation_passes(self) -> Option<impl Iterator<Item = Self>> {
+        use std::f32::consts::{FRAC_PI_2, PI};
+        let offsets: &'static [f32] = match self.flip {
+            4 => &[PI, 0.],
+            5 => &[FRAC_PI_2, PI, 3. * FRAC_PI_2, 0.],
+            _ => return None,
+        };
+        Some(offsets.iter().map(move |&angle| Self {
+            flip: 0,
+            rotation: self.rotation + angle,
+            ..self
+        }))
+    }
+
     /// 未缩放且没有展开的帧按整数合并锚点，镜像时连同动画自身的偏移一起反向。
     fn integer_anchor(self, position: [i32; 2], offset: [i32; 2]) -> Option<[i32; 2]> {
         if self.scale[0].abs() != 1. || self.scale[1] != 1. || self.rotation != 0. || self.flip != 0 {
@@ -677,6 +785,7 @@ impl Canvas {
             height,
             pixels: vec![0; width * height],
             mobile_surface: false,
+            camera_zoom:None,
             mobile_content: false,
             #[cfg(any(test, mobile_platform))]
             text_layer: Default::default(),
@@ -696,7 +805,7 @@ impl Canvas {
         })
     }
 
-    /// 返回中心 UI 原点。桌面、离屏旧画布和已换算过的回放指令保持原坐标。
+    /// 返回中心 UI 原点。独立图层和已换算过的回放指令保持原坐标。
     #[inline]
     pub(crate) fn origin_x(&self) -> i32 {
         if self.mobile_surface && self.recording { return (self.width as i32 - crate::town::VIEW_WIDTH) / 2; }
@@ -704,7 +813,7 @@ impl Canvas {
     }
 
     /// 实时窗口在完整帧边界收集绘制指令；游戏更新和命中登记不经过缓存。
-    pub(crate) fn begin_frame(&mut self) {
+    pub fn begin_frame(&mut self) {
         let enabled = std::env::var_os("DNF_DISABLE_DRAW_CACHE").is_none();
         let enabled = enabled || self.mobile_surface;
         if enabled {
@@ -720,7 +829,7 @@ impl Canvas {
     }
 
     /// 将变化区域按原指令顺序重新合成，相同指令覆盖的像素沿用上一帧。
-    pub(crate) fn finish_frame(&mut self) {
+    pub fn finish_frame(&mut self) {
         self.recording = false;
         if let Some(mut retained) = self.retained.take() {
             retained.finish(self);
@@ -832,6 +941,7 @@ impl Canvas {
 
     /// 将新裁剪与当前消费者边界取交集，保留旧值供调用方恢复，防止 ANI 内部裁剪越过窗口。
     pub fn intersect_clip(&mut self, rect: [i32; 4]) -> Option<[i32; 4]> {
+        let rect=self.camera_zoom.map_or(rect,|z|z.rect(rect));
         let clipped = if let Some([x, y, w, h]) = self.clip {
             let left = x.max(rect[0]);
             let top = y.max(rect[1]);
@@ -882,6 +992,12 @@ impl Canvas {
         self.blend(x, y, result);
     }
 
+    /// 在记录绘制指令之前完成变换，软件回放、GPU 和局部重绘消费相同的已投影命令。
+    fn project_sprite(&self,position:[i32;2],mut style:SpriteStyle)->([i32;2],SpriteStyle){
+        let Some(z)=self.camera_zoom else{return (position,style)};
+        style.scale=style.scale.map(|v|v*z.scale);
+        (z.point(position),style)
+    }
     /// 按逻辑画布原点缩放、翻转及旋转裁剪图像，迭代范围限制在目标画布内。
     pub fn sprite_styled(&mut self, sprite: &Sprite, position: [i32; 2], style: SpriteStyle) {
         self.sprite_anchored(sprite, position, [0; 2], style);
@@ -924,6 +1040,13 @@ impl Canvas {
         offset: [i32; 2],
         style: SpriteStyle,
     ) {
+        if let Some(passes) = style.rotation_passes() {
+            for pass in passes {
+                self.sprite_anchored(sprite, position, offset, pass);
+            }
+            return;
+        }
+        let (position,style)=self.project_sprite(position,style);
         if self.recording && !self.gpu_recording
             && let Some(image) = sprite.tinted_frame(offset, style)
         {
@@ -936,12 +1059,12 @@ impl Canvas {
                 position,
                 offset,
                 style,
-                outline: false,
+                outline: 0,
             })
         {
             return;
         }
-        self.draw_sprite::<false>(sprite, position, offset, style);
+        self.draw_sprite::<false>(sprite, position, offset, style, 0);
     }
 
     /// 4BC743..4BC818 八个整数平移采用相同的单色加法。一次采样后分发到相邻像素，
@@ -953,18 +1076,38 @@ impl Canvas {
         offset: [i32; 2],
         style: SpriteStyle,
     ) {
+        self.sprite_outline_at_distance(sprite, position, offset, style, 1);
+    }
+
+    /// 偏移以变换后的画布像素为单位，八方向共用源图与取样，不填充偏移之间的空隙。
+    pub(crate) fn sprite_outline_at_distance(
+        &mut self,
+        sprite: &Sprite,
+        position: [i32; 2],
+        offset: [i32; 2],
+        style: SpriteStyle,
+        distance: u8,
+    ) {
+        assert!(distance > 0);
+        if let Some(passes) = style.rotation_passes() {
+            for pass in passes {
+                self.sprite_outline_at_distance(sprite, position, offset, pass, distance);
+            }
+            return;
+        }
+        let (position,style)=self.project_sprite(position,style);
         if self.recording
             && self.record(retained::Operation::Sprite {
                 sprite: sprite.clone(),
                 position,
                 offset,
                 style,
-                outline: true,
+                outline: distance,
             })
         {
             return;
         }
-        self.draw_sprite::<true>(sprite, position, offset, style);
+        self.draw_sprite::<true>(sprite, position, offset, style, distance);
     }
 
     /// 绘制提交回调与取样共用旋转四角和当前裁剪。离屏节点不能提前激活逻辑附加。
@@ -982,11 +1125,30 @@ impl Canvas {
         offset: [i32; 2],
         style: SpriteStyle,
     ) -> bool {
+        self.frame_visible_with_outline(trim, size, position, offset, style, 0)
+    }
+
+    /// 解码前按当前帧的真实变换判断可见性，保留能向屏幕内贡献描边的外侧源像素。
+    pub(crate) fn frame_visible_with_outline(
+        &self,
+        trim: [i32; 2],
+        size: [usize; 2],
+        position: [i32; 2],
+        offset: [i32; 2],
+        style: SpriteStyle,
+        distance: u8,
+    ) -> bool {
+        if let Some(mut passes) = style.rotation_passes() {
+            return passes.any(|pass| {
+                self.frame_visible_with_outline(trim, size, position, offset, pass, distance)
+            });
+        }
+        let (position,style)=self.project_sprite(position,style);
         if style.rgba[3] <= style.alpha_ref || style.scale.contains(&0.) {
             return false;
         }
         if let Some(anchor) = style.integer_anchor(position, offset) {
-            let (_, [l, t, r, b]) = self.integer_bounds(trim, size, anchor, style.scale[0] < 0., false);
+            let (_, [l, t, r, b]) = self.integer_bounds(trim, size, anchor, style.scale[0] < 0., distance);
             return l < r && t < b;
         }
         let [sx, sy] = style.scale.map(f64::from);
@@ -995,13 +1157,13 @@ impl Canvas {
             f64::from(position[0]) + x * sx * cos - y * sy * sin,
             f64::from(position[1]) + x * sx * sin + y * sy * cos,
         ));
-        let [l, t, r, b] = self.transformed_bounds(corners, false);
+        let [l, t, r, b] = self.transformed_bounds(corners, distance);
         l < r && t < b
     }
 
-    /// 旋转与翻面的外接矩形与画布、当前裁剪取交集。描边保留一像素的邻域。
-    fn transformed_bounds(&self, corners: [(f64, f64); 4], outline: bool) -> [i32; 4] {
-        let margin = if outline { 1. } else { 0. };
+    /// 旋转与翻面的外接矩形与画布、当前裁剪取交集。描边保留能平移到画布内的源像素。
+    fn transformed_bounds(&self, corners: [(f64, f64); 4], outline: u8) -> [i32; 4] {
+        let margin = f64::from(outline);
         let mut left = corners
             .iter()
             .map(|p| p.0)
@@ -1043,7 +1205,7 @@ impl Canvas {
         [width, height]: [usize; 2],
         position: [i32; 2],
         mirror: bool,
-        outline: bool,
+        outline: u8,
     ) -> ([i64; 2], [i64; 4]) {
         let x = i64::from(position[0])
             + if mirror {
@@ -1075,6 +1237,7 @@ impl Canvas {
         position: [i32; 2],
         offset: [i32; 2],
         style: SpriteStyle,
+        distance: u8,
     ) {
         if sprite.pixels.is_empty()
             || style.rgba[3] <= style.alpha_ref
@@ -1085,7 +1248,7 @@ impl Canvas {
             return;
         }
         if let Some(anchor) = style.integer_anchor(position, offset) {
-            self.sprite_untransformed::<OUTLINE>(sprite, anchor, style);
+            self.sprite_untransformed::<OUTLINE>(sprite, anchor, style, distance);
             return;
         }
         let [x, y] = position;
@@ -1102,7 +1265,7 @@ impl Canvas {
                 f64::from(y) + px * sx * sin + py * sy * cos,
             )
         });
-        let [left, top, right, bottom] = self.transformed_bounds(corners, OUTLINE);
+        let [left, top, right, bottom] = self.transformed_bounds(corners, distance);
         if left >= right || top >= bottom {
             return;
         }
@@ -1117,6 +1280,26 @@ impl Canvas {
                 } else if self.columns.is_empty() {
                     start += 1;
                 }
+            }
+            if OUTLINE && style.effect == 2 && let Some(color) = style.effect_rgb {
+                // IMAGE RATE 可逐帧改变两个轴。列号已按本帧的投影产生，负倍率也已反向取样。
+                let end = i64::from(start) + self.columns.len() as i64;
+                self.composite_outline_rows(
+                    [i64::from(start), i64::from(top), end, i64::from(bottom)],
+                    false, style, color, distance,
+                    |yy, columns, colors, dst| {
+                        let py = ((yy as f64 + 0.5 - f64::from(y)) / sy - oy - t).floor();
+                        if py < 0. || py >= sprite.height as f64 {
+                            return false;
+                        }
+                        let row = py as usize * sprite.width;
+                        for (out, &column) in dst.iter_mut().zip(columns) {
+                            *out = colors[sprite.pixels[row + column][3] as usize];
+                        }
+                        true
+                    },
+                );
+                return;
             }
             for yy in top..bottom {
                 let py = ((yy as f64 + 0.5 - f64::from(y)) / sy - oy - t).floor();
@@ -1147,7 +1330,7 @@ impl Canvas {
                 }
                 for i in 0..self.columns.len() {
                     let source = sprite.pixels[row + self.columns[i]];
-                    self.sprite_pixel::<OUTLINE>(start + i as i32, yy, source, style);
+                    self.sprite_pixel::<OUTLINE>(start + i as i32, yy, source, style, distance);
                 }
             }
             return;
@@ -1176,7 +1359,7 @@ impl Canvas {
                     continue;
                 }
                 let source = sprite.pixels[py as usize * sprite.width + px as usize];
-                self.sprite_pixel::<OUTLINE>(xx, yy, source, style);
+                self.sprite_pixel::<OUTLINE>(xx, yy, source, style, distance);
             }
         }
     }
@@ -1187,10 +1370,11 @@ impl Canvas {
         sprite: &Sprite,
         position: [i32; 2],
         style: SpriteStyle,
+        distance: u8,
     ) {
         let mirror = style.scale[0] < 0.;
         let ([x, y], bounds) = self.integer_bounds(
-            sprite.trim, [sprite.width, sprite.height], position, mirror, OUTLINE,
+            sprite.trim, [sprite.width, sprite.height], position, mirror, distance,
         );
         if bounds[0] >= bounds[2] || bounds[1] >= bounds[3] {
             return;
@@ -1199,7 +1383,7 @@ impl Canvas {
             && style.effect == 2
             && let Some(color) = style.effect_rgb
         {
-            self.outline_rows((&sprite.pixels, sprite.width), [x, y], bounds, mirror, style, color);
+            self.outline_rows((&sprite.pixels, sprite.width), [x, y], bounds, mirror, style, color, distance);
             return;
         }
         // 不透明区段的 Alpha 只由样式决定，入口已经检验过；半透明帧须逐像素比较。
@@ -1354,28 +1538,59 @@ impl Canvas {
                         [r, g, b, alpha],
                     );
                 } else {
-                    self.sprite_pixel::<OUTLINE>(xx as i32, yy as i32, source, style);
+                    self.sprite_pixel::<OUTLINE>(xx as i32, yy as i32, source, style, distance);
                 }
             }
         }
     }
 
-    /// 原尺寸单色描边按源行调制一次。饱和加法可交换，八个偏移仍分别累加，不能先合并 Alpha。
+    /// 原尺寸和已投影的图像直接按源行调色，镜像由行混合器反向读取。
     fn outline_rows(
         &mut self,
         (pixels, width): (&[[u8; 4]], usize),
         [x, y]: [i64; 2],
+        bounds: [i64; 4],
+        mirror: bool,
+        style: SpriteStyle,
+        color: [u8; 3],
+        distance: u8,
+    ) {
+        let [left, _, right, _] = bounds;
+        let first = if mirror {
+            width - (right - x) as usize
+        } else {
+            (left - x) as usize
+        };
+        self.composite_outline_rows(bounds, mirror, style, color, distance, |yy, _, colors, dst| {
+            let src = (yy - y) as usize * width + first;
+            let row = &pixels[src..src + dst.len()];
+            for (out, p) in dst.iter_mut().zip(row) {
+                *out = colors[p[3] as usize];
+            }
+            true
+        });
+    }
+
+    /// 缩放和原尺寸共用调色表及分行饱和加法。八个偏移独立舍入，不能先合并 Alpha。
+    fn composite_outline_rows(
+        &mut self,
         [left, top, right, bottom]: [i64; 4],
         mirror: bool,
         style: SpriteStyle,
         color: [u8; 3],
+        distance: u8,
+        sample: impl Fn(i64, &[usize], &[u32; 256], &mut [u32]) -> bool,
     ) {
-        // 源中心允许位于画布外一像素，目标只写入本次重绘区域。
+        if right <= left {
+            return;
+        }
+        // 源中心允许位于画布外，目标只写入本次重绘区域。
+        let d = i64::from(distance);
         let [l, t, w, h] = self
             .outline_clip
             .unwrap_or([0, 0, self.width as i32, self.height as i32])
             .map(i64::from);
-        let ranges = [-1, 0, 1].map(|dx| {
+        let ranges = [-d, 0, d].map(|dx| {
             let start = (left + dx).max(l);
             let end = (right + dx).min(l + w);
             (
@@ -1393,18 +1608,15 @@ impl Canvas {
             u32::from_le_bytes([b, g, r, 0])
         });
         let len = (right - left) as usize;
-        let first = if mirror {
-            width - (right - x) as usize
-        } else {
-            (left - x) as usize
-        };
         self.tile_rgb.resize(len, 0);
         for yy in top..bottom {
-            let src = (yy - y) as usize * width + first;
-            for (out, p) in self.tile_rgb.iter_mut().zip(&pixels[src..src + len]) {
-                *out = colors[p[3] as usize];
+            if !sample(yy, &self.columns, &colors, &mut self.tile_rgb) {
+                continue;
             }
-            for row in (yy - 1).max(t)..=(yy + 1).min(t + h - 1) {
+            for row in [yy - d, yy, yy + d] {
+                if row < t || row >= t + h {
+                    continue;
+                }
                 for (i, &(dst, offset, count)) in ranges.iter().enumerate() {
                     if count == 0 || (i == 1 && row == yy) {
                         continue;
@@ -1429,6 +1641,7 @@ impl Canvas {
         y: i32,
         source: [u8; 4],
         style: SpriteStyle,
+        distance: u8,
     ) {
         if source[3] == 0 {
             return;
@@ -1464,29 +1677,34 @@ impl Canvas {
             return;
         }
         // 画布内部的八邻域无需逐点裁剪。帧裁剪随描边一起平移，故在源中心检查一次。
-        if x > 0
-            && y > 0
-            && x + 1 < self.width as i32
-            && y + 1 < self.height as i32
+        let d = i32::from(distance);
+        if x >= d
+            && y >= d
+            && x + d < self.width as i32
+            && y + d < self.height as i32
             && self
                 .outline_clip
-                .is_none_or(|[l, t, w, h]| x > l && y > t && x + 1 < l + w && y + 1 < t + h)
+                .is_none_or(|[l, t, w, h]| x - d >= l && y - d >= t && x + d < l + w && y + d < t + h)
         {
             let mid = y as usize * self.width + x as usize;
-            for row in [mid - self.width, mid + self.width] {
-                let dst = &mut self.pixels[row - 1..=row + 1];
+            let d = usize::from(distance);
+            for row in [mid - d * self.width, mid + d * self.width] {
+                let dst = &mut self.pixels[row - d..=row + d];
                 add_rgb(&mut dst[0], rgb);
-                add_rgb(&mut dst[1], rgb);
-                add_rgb(&mut dst[2], rgb);
+                add_rgb(&mut dst[d], rgb);
+                add_rgb(&mut dst[2 * d], rgb);
             }
-            add_rgb(&mut self.pixels[mid - 1], rgb);
-            add_rgb(&mut self.pixels[mid + 1], rgb);
+            add_rgb(&mut self.pixels[mid - d], rgb);
+            add_rgb(&mut self.pixels[mid + d], rgb);
             return;
         }
-        for yy in (y - 1).max(0)..=(y + 1).min(self.height as i32 - 1) {
+        for yy in [y - d, y, y + d] {
+            if yy < 0 || yy >= self.height as i32 {
+                continue;
+            }
             let row = yy as usize * self.width;
-            for xx in (x - 1).max(0)..=(x + 1).min(self.width as i32 - 1) {
-                if xx == x && yy == y {
+            for xx in [x - d, x, x + d] {
+                if xx < 0 || xx >= self.width as i32 || (xx == x && yy == y) {
                     continue;
                 }
                 if self
@@ -1615,6 +1833,8 @@ impl Canvas {
 
     /// 绘制矩形，边界被裁剪后再迭代，避免越界坐标造成巨量循环。
     pub fn rect(&mut self, x: i32, y: i32, w: i32, h: i32, color: [u8; 4]) {
+        let rect=[x,y,w,h];
+        let [x,y,w,h]=self.camera_zoom.map_or(rect,|z|z.rect(rect));
         if self.record(retained::Operation::Rect([x, y, w, h], color)) {
             return;
         }
@@ -1648,7 +1868,7 @@ impl Canvas {
 
     /// 保留屏幕坐标供遮挡、变化区域和软件回放使用。未裁剪的地图原图可共用显卡镜头。
     pub(crate) fn map_tile(&mut self, sprite: &Sprite, position: [i32; 2], camera: [i32; 2]) {
-        if !self.recording || self.clip.is_some() {
+        if self.camera_zoom.is_some() || !self.recording || self.clip.is_some() {
             self.sprite_styled(sprite, position, SpriteStyle::default());
             return;
         }
@@ -1657,7 +1877,7 @@ impl Canvas {
             position,
             offset: [0; 2],
             style: SpriteStyle::default(),
-            outline: false,
+            outline: 0,
         };
         let operation = {
             let mut operation = operation;

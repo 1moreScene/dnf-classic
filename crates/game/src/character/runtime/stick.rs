@@ -155,6 +155,50 @@ mod tests {
             .collect()
     }
 
+    /// 前一帧向右跑，本帧换向、收回内圈或松手的同时攻击，不能沿用上帧的滑铲条件。
+    #[test]
+    fn player_stick_attack_turn() -> Result<()> {
+        use CharacterState::{DashAttack, NormalAttack, Running};
+        let pvf = Archive::open(
+            concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
+            &dnf_pvf::KeyMaterial::default(),
+        )?;
+        let right = StickDirection::new(0, true);
+        let down = StickDirection::new(8, true);
+        for (job, stick, expected) in [
+            (2, Some(down), NormalAttack),
+            (2, Some(StickDirection::new(7, true)), NormalAttack),
+            (5, Some(StickDirection::new(9, true)), NormalAttack),
+            (2, Some(StickDirection::new(6, true)), NormalAttack),
+            (5, Some(StickDirection::new(10, true)), NormalAttack),
+            (2, Some(StickDirection::new(5, true)), DashAttack),
+            (5, Some(StickDirection::new(11, true)), DashAttack),
+            (2, Some(StickDirection::new(23, true)), NormalAttack),
+            (5, Some(StickDirection::new(25, true)), NormalAttack),
+            (2, Some(StickDirection::new(22, true)), NormalAttack),
+            (5, Some(StickDirection::new(26, true)), NormalAttack),
+            (2, Some(StickDirection::new(21, true)), DashAttack),
+            (5, Some(StickDirection::new(27, true)), DashAttack),
+            (5, Some(StickDirection::new(0, false)), NormalAttack),
+            (2, None, NormalAttack),
+            (5, Some(StickDirection::new(4, true)), DashAttack),
+            (0, Some(down), DashAttack),
+        ] {
+            let mut player = PlayerCharacter::load_job(&pvf, job, [180., 60., 0.], 0, 0, 1, 0)?;
+            player.runtime.set_stick(Some(right));
+            player.update(16, &held(right), None)?;
+            player.apply_state_notification(None)?;
+            assert_eq!(player.runtime.action.state, Running);
+            player.runtime.set_stick(stick);
+            let mut keys = stick.map(held).unwrap_or_default();
+            keys.insert(LogicalKey::Attack as i32);
+            player.update(32, &keys, None)?;
+            player.apply_state_notification(None)?;
+            assert_eq!(player.runtime.action.state, expected, "job={job} {stick:?}");
+        }
+        Ok(())
+    }
+
     /// 六职业实装帧验证圆环切换、纵向跑、同象限细分、松手与键盘接管。
     #[test]
     fn player_stick_walk_run() -> Result<()> {

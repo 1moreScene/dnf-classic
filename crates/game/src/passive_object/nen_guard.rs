@@ -1,5 +1,70 @@
 //! 607DC0、6D1BB0、6D1CE0 的 CNVehomosNenGuard。主体、地面和光效各有自己的动画时钟。
 use super::*;
+use crate::character::action_effects::CNDrawTail;
+use std::cell::RefCell;
+
+/// 654E03、65211D 同一来源的不同实例分别持有原创建参数，释放时一并回收。
+pub(super) enum Instance {
+    Spiral {
+        remaining: u8,
+        defense: u16,
+        tail: RefCell<Option<SpiralTail>>,
+    },
+    Guard {
+        duration: i32,
+        hp: i32,
+        diameter: i32,
+        protection: i32,
+        glow: bool,
+    },
+}
+
+pub(super) struct SpiralTail {
+    shape: CNDrawTail,
+    frames: Vec<WorldAnimation>,
+}
+
+impl SpiralTail {
+    /// 655060 以 OBJ 目录为基准取 SpiralNenTail1 至 4，资源共享、时钟独立。
+    pub(super) fn load(pvf: &Archive) -> Result<Box<[EffectClip; 4]>> {
+        Ok(Box::new([
+            EffectClip::load(
+                pvf,
+                "passiveobject/character/fighter/animation/spiralnentail1.ani",
+            )?,
+            EffectClip::load(
+                pvf,
+                "passiveobject/character/fighter/animation/spiralnentail2.ani",
+            )?,
+            EffectClip::load(
+                pvf,
+                "passiveobject/character/fighter/animation/spiralnentail3.ani",
+            )?,
+            EffectClip::load(
+                pvf,
+                "passiveobject/character/fighter/animation/spiralnentail4.ani",
+            )?,
+        ]))
+    }
+
+    /// 654F81..655103 根据画质注册 0/4/8 层。资源列及透明度分别以层数、层数减一作分母。
+    fn start(clips: &[EffectClip; 4], quality: usize, now: i32) -> Result<Self> {
+        use crate::{numeric::truncate_i32, random::interpolate_range};
+        let count = *[0, 4, 8]
+            .get(quality)
+            .context("invalid CNSpiralNen quality")?;
+        let mut frames = Vec::with_capacity(count as usize);
+        for i in 0..count {
+            let index = truncate_i32(interpolate_range(1., 5., i, count)).min(4) - 1;
+            let mut frame = clips[index as usize].place(now, [0; 3], true)?;
+            frame.alpha = Some(truncate_i32(interpolate_range(255., 50., i, count - 1)) as u8);
+            frames.push(frame);
+        }
+        let shape =
+            CNDrawTail::distance_records((0..frames.len()).map(|i| (i, 10)).collect(), false);
+        Ok(Self { shape, frames })
+    }
+}
 
 pub(super) struct Guard {
     duration: i32,
@@ -18,65 +83,198 @@ impl Guard {
         let &[duration, hp, diameter, ..] = doc.int_data.as_slice() else {
             anyhow::bail!("missing CNVehomosNenGuard data")
         };
-        let [floor, effect, ..] = doc.motions.as_slice() else {
-            anyhow::bail!("missing CNVehomosNenGuard layers")
-        };
         Ok(Box::new(Self {
             duration,
             hp,
             diameter,
-            layers: [
-                AttachedClip::load(pvf, owner, floor, 0, 0)?,
-                AttachedClip::load(pvf, owner, effect, 0, 0)?,
-            ],
+            layers: Self::layers(pvf, owner, doc)?,
         }))
+    }
+
+    /// 652057、6D1C0A 使用同一对地面与光效槽，各自保持自己的时钟。
+    pub(super) fn layers(
+        pvf: &Archive,
+        owner: &str,
+        doc: &PassiveObjectDocument,
+    ) -> Result<[AttachedClip; 2]> {
+        let [floor, effect, ..] = doc.motions.as_slice() else {
+            anyhow::bail!("missing NenGuard layers")
+        };
+        Ok([
+            AttachedClip::load(pvf, owner, floor, 0, 0)?,
+            AttachedClip::load(pvf, owner, effect, 0, 0)?,
+        ])
     }
 }
 
 impl PassiveObject {
-    /// 6D1BF1、6D1C04 写的是物件本身的最大与当前生命。
-    pub(super) fn nen_guard_durability(&self) -> Option<i32> {
-        match &self.definition.class {
-            factory::Class::CNVehomosNenGuard(g) => Some(g.hp),
+    /// 654C10..654D5B 先画本体，再传入相对施放者的三轴位置，在绘制尾迹时叠加实时施放者坐标。
+    pub fn draw_spiral_tail(
+        &self,
+        parent: [i32; 3],
+        quality: usize,
+        now: i32,
+        mut draw: impl FnMut(usize, &WorldAnimation) -> Result<()>,
+    ) -> Result<()> {
+        let (Some(Instance::Spiral { tail, .. }), factory::Class::CNSpiralNen(clips)) =
+            (self.additional.nen.as_deref(), &self.definition.class)
+        else {
+            return Ok(());
+        };
+        let mut storage = tail.borrow_mut();
+        if storage.is_none() {
+            *storage = Some(SpiralTail::start(clips, quality, self.motion.spawn.at)?);
+        }
+        let tail = storage.as_mut().unwrap();
+        if tail.frames.is_empty() {
+            return Ok(());
+        }
+        let here = self.position();
+        tail.shape
+            .advance(std::array::from_fn(|i| here[i] - parent[i]));
+        for (slot, _, point, rotation) in tail.shape.rotated_samples() {
+            let frame = &mut tail.frames[slot];
+            frame.position = std::array::from_fn(|i| point[i] + parent[i]);
+            frame.animation.advance(now)?;
+            frame.animation.rotation = rotation;
+            draw(slot, frame)?;
+        }
+        Ok(())
+    }
+    /// 654E4C 物防的有效期与物件生命一致，忽略已经注销但尚待清表的实例。
+    pub(crate) fn spiral_defense(&self) -> Option<i32> {
+        match self.additional.nen.as_deref()? {
+            Instance::Spiral { defense, .. } if !self.dead => Some(i32::from(*defense)),
             _ => None,
         }
     }
 
+    /// 654D70 的 +268 在公共 STUCK 分支之前累计活动受体的命中次数。
+    pub(super) fn spiral_contact(&mut self) -> Result<()> {
+        if matches!(self.hit_target, Some(Key::Passive(..))) {
+            return Ok(());
+        }
+        if let Some(Instance::Spiral { remaining, .. }) = self.additional.nen.as_deref_mut() {
+            *remaining = remaining.wrapping_sub(1);
+            if *remaining == 0 {
+                self.destroy()?;
+            }
+        }
+        Ok(())
+    }
+
+    /// 651F90 用原来源等级计算各层及受击框，参数不写回共享声明。
+    pub(crate) fn install_nen_guard(
+        &mut self,
+        s: &crate::skill::CNRDSkill,
+        m: &mut crate::skill::SkillModifierChain,
+        quality: usize,
+    ) -> Result<()> {
+        ensure!(
+            matches!(self.definition.class, factory::Class::CNNenGuard(_))
+                && self.additional.nen.is_none(),
+            "invalid NenGuard instance"
+        );
+        self.additional.nen = Some(Box::new(Instance::Guard {
+            duration: s.level_data(0, self.level, Some(m)),
+            hp: s.level_data(2, self.level, Some(m)),
+            diameter: s.level_data(1, self.level, Some(m)),
+            protection: s.static_data(1, Some(m)),
+            glow: quality > 0,
+        }));
+        self.start_nen_guard()
+    }
+
+    /// 时长、生命、直径与两份缓存由派生类提供，后续消费与怪物的念气罩共用。
+    fn guard(&self) -> Option<(i32, i32, i32, &[AttachedClip; 2])> {
+        match &self.definition.class {
+            factory::Class::CNVehomosNenGuard(g) => Some((g.duration, g.hp, g.diameter, &g.layers)),
+            factory::Class::CNNenGuard(layers) => {
+                let Instance::Guard {
+                    duration,
+                    hp,
+                    diameter,
+                    ..
+                } = self.additional.nen.as_deref()?
+                else {
+                    return None;
+                };
+                Some((*duration, *hp, *diameter, layers))
+            }
+            _ => None,
+        }
+    }
+
+    /// 652464 仅破罩瞬间的保护者触发受击框延时恢复。自然到期和自行走出均不触发。
+    pub(crate) fn nen_guard_break(&self) -> Option<([i32; 3], i32, i32)> {
+        let Instance::Guard {
+            diameter,
+            protection,
+            ..
+        } = self.additional.nen.as_deref()?
+        else {
+            return None;
+        };
+        (self.visual_index == 2 && self.hp.is_some_and(|v| v <= 0))
+            .then(|| (self.position(), diameter / 2, *protection))
+    }
+
+    /// 6522DA 与 69F750 的角色防护物件共用耐久入口，保护效果另按各自范围判定。
+    pub(crate) fn player_guard(&self) -> bool {
+        // 69DB30、690F00、695750 写入实际装置耐久，按所属角色的受体席判交。
+        self.device_hp().is_some_and(|hp|hp>0) || self.wall_hp().is_some() || matches!(self.definition.class, factory::Class::CNNenGuard(_))
+    }
+
+    /// 6D1BF1、6D1C04 写的是物件本身的最大与当前生命。
+    pub(super) fn nen_guard_durability(&self) -> Option<i32> {
+        self.guard().map(|(_, hp, _, _)| hp)
+    }
+
     /// DBCF10 为 1/240 的单精度值。主体受击框和三个绘制层使用同一倍率。
     pub(super) fn start_nen_guard(&mut self) -> Result<()> {
-        let factory::Class::CNVehomosNenGuard(g) = &self.definition.class else {
+        let Some((_, hp, diameter, layers)) = self.guard() else {
             return Ok(());
         };
-        self.hp = Some(g.hp);
-        let scale = g.diameter as f32 * (1. / 240.);
-        for (i, layer) in g.layers.iter().enumerate() {
+        let layers = layers.clone();
+        self.hp = Some(hp);
+        let scale = diameter as f32 * (1. / 240.);
+        for (i, layer) in layers.iter().enumerate() {
+            // 65207C 低画质仍建立地面层，省去第二个光效。
+            if i == 1
+                && matches!(
+                    self.additional.nen.as_deref(),
+                    Some(Instance::Guard { glow: false, .. })
+                )
+            {
+                continue;
+            }
             let mut sub = layer.start(self.last, 0.)?;
             sub.scale = scale;
             sub.ground = i == 0;
             self.attached.push(sub);
         }
+        let instance = self.additional.nen.take();
         self.scale_motion(scale)?;
+        self.additional.nen = instance;
         self.class_sound("NEN_GUARD");
         Ok(())
     }
 
     /// 6D18E0 只保护同队活动对象。先按高度排除，再用 408580 对象距离。
     pub(crate) fn nen_guard_area(&self) -> Option<([i32; 3], i32)> {
-        let factory::Class::CNVehomosNenGuard(g) = &self.definition.class else {
-            return None;
-        };
-        (!self.dead && self.visual_index < 2).then(|| (self.position(), g.diameter / 2))
+        let (_, _, diameter, _) = self.guard()?;
+        (!self.dead && self.visual_index < 2).then(|| (self.position(), diameter / 2))
     }
 
     /// 6D1CF0 耐久耗尽切到剩余 400 毫秒。6D1E58 在维持状态循环，退出时解保护并跳转主层和地面。
     pub(super) fn advance_nen_guard(&mut self, now: i32) -> Result<()> {
-        let factory::Class::CNVehomosNenGuard(g) = &self.definition.class else {
+        let Some((duration, _, _, _)) = self.guard() else {
             return Ok(());
         };
         let mut elapsed = now.wrapping_sub(self.last_class_reset);
-        if self.hp.is_some_and(|hp| hp <= 0) && elapsed < g.duration {
-            self.last_class_reset = now.wrapping_sub(g.duration);
-            elapsed = g.duration;
+        if self.hp.is_some_and(|hp| hp <= 0) && elapsed < duration {
+            self.last_class_reset = now.wrapping_sub(duration);
+            elapsed = duration;
         }
         let body = self
             .animation
@@ -88,7 +286,7 @@ impl PassiveObject {
             1 if frame >= 9 => {
                 body.seek_to_frame(4, now)?;
             }
-            1 if elapsed > g.duration => {
+            1 if elapsed > duration => {
                 self.visual_index = 2;
                 body.seek_to_frame(10, now)?;
                 if let Some(floor) = self.attached.iter_mut().find(|a| a.ground) {
@@ -97,7 +295,7 @@ impl PassiveObject {
             }
             _ => {}
         }
-        if elapsed >= g.duration.wrapping_add(400) {
+        if elapsed >= duration.wrapping_add(400) {
             self.destroy()?;
         }
         Ok(())

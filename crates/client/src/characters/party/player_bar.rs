@@ -98,7 +98,7 @@ impl PlayerBar {
         scene: &mut Scene,
         assets: &mut Assets,
         font: &mut Font,
-        who: &Character,
+        text: &str,
         id: u16,
         dx: i32,
         width: u16,
@@ -110,7 +110,7 @@ impl PlayerBar {
             assets,
             font,
             &format!("{}-name-{id}", self.key),
-            &who.name,
+            text,
             [x + dx, y],
             TextStyle {
                 string_id: 0,

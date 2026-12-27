@@ -23,6 +23,7 @@ impl PassiveObject {
         if !self.damage_box_enabled || self.dead {
             return &[];
         }
+        if self.wall_hp().is_some() {return &self.body_boxes;}
         self.animation
             .as_ref()
             .and_then(|a| a.current_frame())

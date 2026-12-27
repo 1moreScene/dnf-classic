@@ -7,6 +7,9 @@ use crate::{
     passive_object::{ObjectDefinition, ObjectSpawn, PassiveObject, ResourceCheck},
 };
 use dnf_protocol::peer::{StationaryObjectPacket, passive_network};
+mod palm;
+mod anti_gravity;
+pub(super) use palm::PalmFlight;
 
 pub(super) struct Parameters {
     definition: Arc<ObjectDefinition>,
@@ -71,7 +74,7 @@ struct Flight {
 
 impl PassiveObject {
     /// 6B5C9C 和 6B5FF6 依据被抛对象自重修正攻击力。自身免于本次身体接触。
-    pub(super) fn install_body_hit(
+    pub(crate) fn install_body_hit(
         &mut self,
         target: u32,
         key: u32,
@@ -110,6 +113,7 @@ impl Monster {
     }
     /// 6B5A7C 用参数高位、低位依次查找目标。状态回放和控制席从同一次受击提取绑定。
     pub(super) fn enter_body_fall(&mut self, args: &[i32]) {
+        self.observe_palm_rebound(args);
         let Some(p) = self.body_parameters() else {
             return;
         };
@@ -139,7 +143,12 @@ impl Monster {
         }
     }
     /// 6B65B9 的物理状态 4 是横轴受阻。初高 -1 使用第一次跟随时的高度，低于初高且下降时不反弹。
-    pub(super) fn body_rebound(&self, vertical: f32) -> Option<Vec<i32>> {
+    pub(super) fn body_rebound(&mut self, vertical: f32) -> Option<Vec<i32>> {
+        if let Some((origin,[x,z]))=self.throw_rebound.take() {
+            self.throw_wall=true;
+            return (self.position()[2]>=origin || vertical>=0.).then(||vec![i32::from(!self.right),0,1,x,z]);
+        }
+        if self.palm_flight.is_some() {return self.palm_rebound(vertical);}
         let f = self.body_flight()?;
         if f.wall.is_some() || (self.position()[2] < f.origin[2] && vertical < 0.) {
             return None;
@@ -234,6 +243,12 @@ impl Battle {
         let Some(actor) = player.runtime.network_identity else {
             return Ok(());
         };
+        if player.runtime.regeneration_scene.pvp_elapsed_ms.is_none() && player.has_gravity_hits() {
+            self.sync_gravity_hits(player,&[],now)?;
+        }
+        if player.palm_loaded() {
+            self.sync_palm_hits(player,actor,online,now)?;
+        }
         if player.runtime.controlling {
             for m in &mut self.monsters {
                 if m.body_flight()
@@ -259,6 +274,26 @@ impl Battle {
             .iter_mut()
             .filter(|o| o.definition.index == 48028 && !o.dead)
         {
+            // 6B62F0 被抛出的角色由 sync_target_with 同步，怪物只在持有同一组合身份时接管。
+            if o.thrown_by_skill() {
+                let Some(key)=o.body_target else{continue;};
+                if let Some(m)=self.monsters.iter_mut().find(|m|m.body_parameter() as u32==key) {
+                    if m.hp<=0 || m.acknowledged || m.reaction.phase==DamagePhase::Recovery && m.state==State::Damage {
+                        m.throw_rebound=None;
+                        m.throw_wall=false;
+                        o.destroy()?;
+                    }else if m.state==State::Damage {
+                        o.copy_body_boxes(m.position(),m.right,m.animation.current_frame());
+                        let wall=std::mem::take(&mut m.throw_wall);
+                        o.follow_throw(m.identity(),m.hit_key(),m.position(),m.right,m.hit_height(),m.data.weight,wall,now,&mut player.objects.effects)?;
+                        m.throw_rebound=o.throw_rebound();
+                    }else if m.held.is_none() && !o.body_boxes.is_empty() {
+                        m.throw_rebound=None;
+                        o.destroy()?;
+                    }
+                }
+                continue;
+            }
             let Some(m) = self.monsters.iter_mut().find(|m| {
                 m.body_flight().is_some_and(|f| {
                     f.identity == o.network_identity()

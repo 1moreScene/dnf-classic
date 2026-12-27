@@ -4,6 +4,9 @@ use dnf_game::character::action_entry::ActionMotion;
 use dnf_pvf::town::Layer;
 use std::time::Instant;
 
+#[path = "invincible_test.rs"]
+mod invincible_test;
+
 /// 用不同等级端点、装备施法修正和 CHR 速度验证准备时间只换算一次，受击暂停不推进蓝条。
 #[test]
 fn casting_gauge_timing() -> Result<()> {
@@ -229,7 +232,7 @@ fn armor_receiver() -> Result<()> {
                 assert_eq!(particle.motion.spawn.at, 16);
             }
             if job == 4 && controlling && !stuck && !ignore {
-                let mut canvas = Canvas::new(640, 480)?;
+                let mut canvas = Canvas::mobile()?;
                 target.runtime.resources.now_ms = 16 + 48;
                 target.advance_particles(&assets.pvf)?;
                 let mut sample = empty_scene(&mut assets)?;
@@ -292,8 +295,10 @@ fn armor_override() -> Result<()> {
     assert_eq!(actor.hit_damage_type(), 2);
     assert!(!actor.can_calculate_hit_damage());
     assert!(actor.shows_super_armor());
+    assert!(actor.invincible_brightness().is_some());
     actor.resources.motions.set_damage_type_override(None, 16)?;
     assert_eq!(actor.hit_damage_type(), 1);
+    assert!(actor.invincible_brightness().is_none());
     actor
         .resources
         .motions
@@ -352,7 +357,7 @@ fn cancel_pixels() -> Result<()> {
     let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client"));
     let mut assets = Assets::open(root)?;
     let mut font = Font::new(assets.font()?)?;
-    let mut canvas = Canvas::new(640, 480)?;
+    let mut canvas = Canvas::mobile()?;
     for facing in [MovementDirection::Left, MovementDirection::Right] {
         let mut test = ActionTest::load(&mut assets, 3)?;
         test.actor.runtime.resources.facing = facing;
@@ -403,14 +408,16 @@ fn cancel_pixels() -> Result<()> {
 
 /// 只创建角色控件，剥离地图、字体、窗口和文件读写的干扰。
 fn empty_scene(assets: &mut Assets) -> Result<Scene> {
-    Scene::from_document(
+    let mut scene = Scene::from_document(
         "actors",
         dnf_pvf::ui::Document {
             encoding: "utf-8-bom",
             controls: vec![],
         },
         assets,
-    )
+    )?;
+    scene.enable_wide_preview();
+    Ok(scene)
 }
 
 /// 输出各阶段耗时分位数，单位为微秒，测试不将本机的帧预算写入运行时。
@@ -429,7 +436,7 @@ fn armor_crowd() -> Result<()> {
     let mut assets = Assets::open(root)?;
     let mut test = ActionTest::load(&mut assets, 0)?;
     let mut font = Font::new(assets.font()?)?;
-    let mut canvas = Canvas::new(640, 480)?;
+    let mut canvas = Canvas::mobile()?;
     let mut initial = empty_scene(&mut assets)?;
     test.physical_key_state("KeyX", true);
     test.update(&mut initial, &mut assets, &mut font)?;
@@ -585,7 +592,7 @@ fn common_skill_effects() -> Result<()> {
     let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client"));
     let mut assets = Assets::open(root)?;
     let mut font = Font::new(assets.font()?)?;
-    let mut canvas = Canvas::new(640, 480)?;
+    let mut canvas = Canvas::mobile()?;
     assets.mount("active-status-hud-resources.json")?;
     assets.load_chinese_numbered_strings()?;
     for job in 0..6 {
@@ -707,11 +714,15 @@ fn common_skill_effects() -> Result<()> {
         assert_eq!(t.actor.runtime.common_skills.changes().count(), 0);
         assert!(!t.actor.runtime.damage_box_enabled);
         assert!(t.actor.runtime.casting_gauge_width().is_none());
+        let now = t.actor.runtime.resources.now_ms;
+        t.actor.runtime.resources.motions.advance(now)?;
+        assert!(t.actor.runtime.invincible_brightness().is_some(), "job {job}");
         t.actor
             .receive_state(&request(CharacterState::Standing, vec![]))?;
         assert!(t.actor.runtime.damage_box_enabled);
         assert_eq!(t.actor.runtime.hit_damage_type(), 1);
         assert!(t.actor.runtime.shows_super_armor());
+        assert!(t.actor.runtime.invincible_brightness().is_none(), "job {job}");
         scene.advance(299);
         t.update(&mut scene, &mut assets, &mut font)?;
         assert_eq!(t.actor.runtime.hit_damage_type(), 1);

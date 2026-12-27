@@ -134,8 +134,8 @@ fn ridge_monster_pixels() -> Result<()> {
         leader: 0,
         members: [Some(host), Some(active.actor_id), None, None],
     };
-    let mut full = Canvas::new(640, 480)?;
-    let mut base = Canvas::new(640, 480)?;
+    let mut full = Canvas::mobile()?;
+    let mut base = Canvas::mobile()?;
     for (id, row) in [(5604, 0), (5609, 0), (5609, 1), (5610, 1), (5611, 1)] {
         let index = maps.maps[&id].map.dungeon.placement(row).unwrap().index;
         scene.entry.loading_room()?.start.info = MapInfo::Create(MapCreateInfo {

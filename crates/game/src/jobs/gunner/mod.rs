@@ -11,8 +11,15 @@ pub enum GunnerState {
     NormalAttackSkill,
     FastKnee,
     Windmill,
+    TryTread,
+    TreadShoot,
+    SubWeapon,
+    Robot,
+    ReloadGrenade,
+    GrenadeAir,
 }
-super::basic::job_state!(GunnerState, Windmill, 19, AerialKnee, 20, FastKnee, 23, NormalAttackSkill, 28);
+super::basic::job_state!(GunnerState, Windmill, 19, AerialKnee, 20, TryTread, 21, TreadShoot, 22,
+    FastKnee, 23, SubWeapon, 26, NormalAttackSkill, 28, Robot, 29, ReloadGrenade, 32, GrenadeAir, 42);
 pub(super) const LIFT_SHOT: i32 = 47;
 pub(super) const HEAD_SHOT: i32 = 5;
 pub(super) const FAST_KNEE: i32 = 7;
@@ -39,12 +46,19 @@ pub(super) const TABLE: ActionTable = ActionTable {
     release: [0, 0],
     forward: [0, 0],
 };
-initial_job!(
-    CNGunner,
-    GunnerState,
-    [super::gunner::LIFT_SHOT, 85],
-    super::gunner::enable_shooting
-);
+// 6FD550 两个职业共用同一组取消关系。每次向本职业的技能管理器查询实际等级。
+macro_rules! gunner_job {
+    ($name:ident, $enable:path) => {
+        initial_job!(
+            $name, GunnerState,
+            [super::gunner::LIFT_SHOT, 85],
+            [3, 86], [7, 18], [6, 19], [12, 16], [13, 17], [14, 25], [56, 87],
+            $enable
+        );
+    };
+}
+pub(super) use gunner_job;
+gunner_job!(CNGunner, super::gunner::enable_common);
 /// 原职业入口的技能下标、参数与 CHR 资源索引。
 pub(super) fn launch() -> Launch {
     Launch {
@@ -57,6 +71,10 @@ pub(super) fn launch() -> Launch {
         effects: &["character/gunner/effect/animation/aerialkneekick.ani"],
     }
 }
+pub(in crate::jobs) mod ammo;
+pub(in crate::jobs) mod heavy;
+pub(crate) mod ordnance;
+pub(in crate::jobs) mod punisher;
 mod shooting;
 mod slide;
 pub(in crate::jobs) mod windmill;
@@ -93,6 +111,16 @@ pub(super) fn kick(r: &mut CharacterRuntime, frame: i32) -> Result<bool> {
     }
     super::basic::decelerate(r, 0, 600, -8000)?;
     Ok(true)
+}
+
+/// 6FD550 的强制关系由 initial_job 同时更新普通攻击开关和站立允许表。
+pub(super) fn enable_common(
+    state: &crate::character::skill_availability::SkillAvailabilityState,
+    access: &mut impl crate::character::skill_availability::SkillAvailabilityAccess,
+) -> Result<()> {
+    enable_shooting(state, access)?;
+    access.set_optional_skill_enabled(27, matches!(state.state, CharacterState::Standing | CharacterState::Running))?;
+    ammo::enable(state, access)
 }
 
 /// 72130E..721394 在跳射次数未用完时仍查询攻击键，时间门和实际请求由射击阶段处理。

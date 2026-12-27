@@ -107,8 +107,9 @@ fn dispatch(args: Vec<String>) -> Result<()> {
     );
     let mut assets = Assets::open(&root)?;
     let mut font = Font::new(assets.font()?)?;
-    let mut canvas = Canvas::new(640, 480)?;
+    let mut canvas = Canvas::desktop()?;
     if let Some(output) = font_sample {
+        canvas.begin_frame();
         canvas.clear(0x51434d);
         for (i, (bold, outline)) in [(false, false), (true, false), (false, true), (true, true)]
             .into_iter()
@@ -130,6 +131,7 @@ fn dispatch(args: Vec<String>) -> Result<()> {
                 },
             )?;
         }
+        canvas.finish_frame();
         canvas.save(&output)?;
         return Ok(());
     }
@@ -146,6 +148,7 @@ fn dispatch(args: Vec<String>) -> Result<()> {
         let mut reports = Vec::new();
         for (i, path) in paths.iter().enumerate() {
             let mut scene = Scene::new(path, &mut assets)?;
+            scene.enable_wide_preview();
             reports.push(scene.render(&mut assets, &mut font, &mut canvas)?);
             canvas.save(&output.join(format!("{i:02}.png")))?;
         }
@@ -155,6 +158,7 @@ fn dispatch(args: Vec<String>) -> Result<()> {
         return Ok(());
     }
     let mut scene = Scene::new(&path, &mut assets)?;
+    scene.enable_wide_preview();
     let mut clipboard = None;
     if let Some(input) = events {
         ensure!(

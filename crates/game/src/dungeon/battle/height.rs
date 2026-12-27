@@ -31,6 +31,7 @@ const MANIFESTS: &[&str] = &[
 ];
 
 pub(super) struct Body {
+    pub(super) down_width_left: Option<[i32;2]>,
     size: BodySize,
     guard: Option<Guard>,
 }
@@ -92,6 +93,10 @@ impl Guard {
 }
 
 impl Body {
+    /// 6EFAD7 用受体本身的倒地末帧计算抓取双方的位置差。
+    pub(super) fn mount_offset(&self)->Option<i32> {
+        self.down_width_left.map(crate::character::grab::Grab::mount_offset)
+    }
     /// 7A6900 优先 ACT 主体的正高度。4BB450 则先取 ANI，没有 ANI 时才返回 ACT 主体。
     pub(super) fn load(
         pvf: &Archive,
@@ -120,6 +125,7 @@ impl Body {
             top = body.top;
         }
         Ok(Self {
+            down_width_left:None,
             size: BodySize {
                 height: top,
                 idle_half_width: bounds.map(|b| b.half_width()),
@@ -144,6 +150,11 @@ impl Body {
 }
 
 impl Monster {
+    /// 4BB3E0 的 +398(0) 选择第一受击 ANI 或对应 ACT 主体。缺失时不回退待机。
+    pub fn first_damage_body(&self) -> Option<&str> {
+        self.data.damage[0].as_ref().map(|motion| motion.body.as_str())
+    }
+
     /// 4086E0 的 +15C 是对象高度。离地 Z、受击框和装备层都不计入。
     pub fn hit_height(&self) -> i32 {
         self.body_height

@@ -247,14 +247,17 @@ impl MapScene {
         Ok(())
     }
 
-    /// 待机房面板下方仍能看到地图。按远景定帧的实际裁剪宽度续画底层，不改动原动画画布的循环。
-    pub(super) fn prepare_waiting_backdrop(&mut self, assets: &mut Assets) -> Result<()> {
+    /// 等待室和战场共用。按远景定帧的实际裁剪宽度续画底层，保留原动画的画布周期和滚动率。
+    pub(crate) fn prepare_trimmed_backdrop(&mut self, assets: &mut Assets) -> Result<()> {
         for bg in &self.map.background_animations {
             if bg.layer != Layer::Distantback || !bg.below {
                 continue;
             }
             let clip = assets.animation(&super::resolve(&self.map_path, &bg.path)?)?;
             let [frame] = clip.frames.as_slice() else { continue };
+            if frame.scale != [1.; 2] || frame.rotation != 0. || frame.flip != 0 || frame.clip.is_some() {
+                continue;
+            }
             let Some((path, index)) = &frame.image else { continue };
             let mut image = assets.sprite(path, *index)?;
             if image.width == 0 || image.width as i32 >= image.canvas[0] {
@@ -529,14 +532,14 @@ impl MapScene {
         }
     }
 
-    /// 对照试验只在相同位置放置底图，禁用补列、门外减光和宽屏投影。
+    /// 对照试验沿用宽屏的投影与底图，只移除画面两侧的补列、门外减光。
     #[cfg(test)]
     pub(super) fn install_reference_backing(&self, scene: &mut Scene) {
-        if let Some(data) = &self.mobile_town.terrain {
+        if self.mobile_wide && let Some(data) = &self.mobile_town.terrain {
             let backdrop_x = data
                 .backdrop
                 .iter()
-                .map(|(layer, _)| self.logical_position([0; 3], *layer)[0]).collect();
+                .map(|(layer, _)| self.screen_position([0; 3], *layer)[0]).collect();
             scene.terrain = Some(View {
                 data: Terrain {
                     backing: data.backing.clone(),
@@ -544,7 +547,7 @@ impl MapScene {
                     backdrop: data.backdrop.clone(),
                     ..Default::default()
                 },
-                origin: [-self.camera[0], -self.camera[1]],
+                origin: [-self.mobile_camera_x() - mobile::inset(), -self.camera[1]],
                 span: self.tiles.len() as i32 * TILE_WIDTH,
                 backdrop_x,
             });

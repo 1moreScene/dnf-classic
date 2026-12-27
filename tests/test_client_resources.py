@@ -20,7 +20,7 @@ class ClientResources(unittest.TestCase):
     def test_first_dungeon_supplement(self):
         """旧目录允许逐组补包。重复构建排除自身，不能忽略缺失的基础图包。"""
         from noirpera_apc_resources import mounted_images
-        from verify_client_resources import DUNGEON_IMAGE_SUPPLEMENTS
+        from verify_client_resources import DUNGEON_IMAGE_SUPPLEMENTS, MAGE_IMAGES
         with tempfile.TemporaryDirectory() as folder:
             target = Path(folder)
             missing = {f'{name}-resources.json' for name in DUNGEON_IMAGE_SUPPLEMENTS}
@@ -29,6 +29,9 @@ class ClientResources(unittest.TestCase):
                     (target / source.name).write_bytes(source.read_bytes())
             base = mounted_images(target, exclude='dungeon-antberr')
             self.assertTrue(base)
+            for group in MAGE_IMAGES:
+                with self.subTest(first=group):
+                    self.assertEqual(mounted_images(target, exclude=group), base)
             name = 'dungeon-antberr-resources.json'
             raw = (ROOT / 'dnf-client' / name).read_bytes()
             (target / name).write_bytes(raw)
@@ -65,6 +68,9 @@ class ClientResources(unittest.TestCase):
             self.assertIn('缺少 ' + entry['packages'][0]['output'], str(result.exception))
             self.assertIn('摘要不一致 Music/hameln.ogg', str(result.exception))
             self.assertIn('缺少 dungeon-antberr-resources.json', str(result.exception))
+            for name in ('grappler-storm-resources', 'counted-gauge-resources', 'witch-resources',
+                         'pvp-90cn-resources', 'striker-skill-audio', 'gunner-skill-audio'):
+                self.assertIn(f'缺少 {name}.json', str(result.exception))
 
     def test_omitted_dependencies(self):
         """模拟抽取阶段整条引用消失，缺失的附层和声音都必须由 PVF 独立查出。"""
@@ -85,7 +91,8 @@ class ClientResources(unittest.TestCase):
                               '/mothstraight_light.ani')):
                 del scripts[path]
         for manifest in audio:
-            manifest['tags'] = [tag for tag in manifest['tags'] if tag not in ('M_HAMELN', 'MOTH_ATK_LOOP')]
+            manifest['tags'] = [tag for tag in manifest['tags']
+                                if tag not in ('M_HAMELN', 'MOTH_ATK_LOOP', 'ZIEG_FLOAT_LOOP', 'ZIEG_DMG_01')]
         errors = []
         check_dungeon_dependencies(root, images, audio, errors)
         self.assertIn('monster/thief/mouseheadsueanimation/stay.ani 未打包 ' + body, errors)
@@ -93,6 +100,8 @@ class ClientResources(unittest.TestCase):
             self.assertIn(f'passiveobject/monster/peterthepiper/ani/{name}.ani 未打包 {image}', errors)
         self.assertTrue(any(row.endswith(' 未挂载 M_HAMELN') for row in errors))
         self.assertTrue(any(row.endswith(' 未挂载 MOTH_ATK_LOOP') for row in errors))
+        self.assertIn('怪物原生动作 未挂载 ZIEG_FLOAT_LOOP', errors)
+        self.assertIn('怪物原生动作 未挂载 ZIEG_DMG_01', errors)
 
     def test_missing_ice_appendage(self):
         """删除冰光环受体的图集和声音，直接从怪物脚本发现缺失。"""

@@ -1,5 +1,7 @@
 //! 原函数数值与公共命中临时字段的回归，实际技能生产者另由CNMage回放覆盖。
 mod jol;
+mod projectiles;
+mod dark;
 use super::*;
 
 /// 固定原映像的期待值不由当前Rust公式重建，原PVF负责工厂和技能等级列。
@@ -203,7 +205,7 @@ fn noirpera_enhanced_first_targets()->Result<()> {
                 team:Some(if raw[3]==1 {0}else{100}),position:std::array::from_fn(|n|raw[n].as_i64().unwrap() as i32),right:true,
                 level:60,hp:Some(if alive{100}else{0}),max:Some(100),mp:None,alive,confused:false,master:None,ai_target:None,attack:None,velocity:None};
             targets.push(NativeTarget{candidate:c,state:0,height:80,sleeping:false,grabbable:true});
-            holds.push(HoldTarget{key:c.key,height:80,hittable:raw[4]==1,grabbable:true});
+            holds.push(HoldTarget{key:c.key,height:80,hittable:raw[4]==1,grabbable:true,grabbable_without_flag:true});
         }
         o.scene=targets.iter().map(|t|t.candidate).collect();o.native_targets=targets.into();o.hold_targets=holds.into();
         let selected=o.enhanced_first_target().map(|t|t.candidate.network.unwrap()[1]-10);

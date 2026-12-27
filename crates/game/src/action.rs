@@ -219,6 +219,10 @@ pub enum Command {
     Teleport(Placement),
     MoveTo([i32; 3]),
     Particle(String, [i32; 3]),
+    /// 450D40 覆盖创建中心，调用一次 +5C 后由 520160 登记这批粒子。
+    ParticleAt(String),
+    /// 6906B6、696510、73A786 按本批发射序号将图集子图写入粒子的所有帧。
+    IndexedParticle(String,String),
     AttachedParticle(String),
     /// OBJ 4ABEE3 从所属对象取三轴位置，原偏移不随朝向翻转。
     FollowingParticle(String, [i32; 3]),

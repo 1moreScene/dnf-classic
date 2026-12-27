@@ -21,38 +21,37 @@ use std::{
     path::{Path, PathBuf},
 };
 
-// 17 张补画的共同透明区为 [324,740)，换算到旧画布 x = 24 + (324 - 214)。
+// 17 张补画的共同透明区为 [324,740)，换算到原始 IMG 的 x = 24 + (324 - 214)。
+const IMAGE_WIDTH: usize = crate::town::VIEW_WIDTH as usize;
 const RIM: usize = 24;
 const ORIGINAL: std::ops::Range<usize> = 134..550;
-const WIDTHS: [u32; 4] = [640, 1067, 854, 844];
+const WIDTHS: [u32; 3] = [1067, 854, 844];
 
-/// 基准画面使用旧画布。宽屏按正式窗口的原点平移和保留绘制回放。
+/// 所有画幅都按正式窗口的原点平移和保留绘制回放。
 fn surface(width: u32) -> Result<Canvas> {
     mobile::configure(width, 480);
-    if width == 640 {
-        Canvas::new(640, 480)
-    } else {
-        Canvas::mobile()
-    }
+    Canvas::mobile()
 }
 
-/// 完整画幅与 640 原图逐行比对。单色竖条会暴露遮边、漏列或错误切片。
+/// 在同一宽屏上取原始 IMG 的边框与画芯逐行比对。单色竖条会暴露遮边、漏列或错误切片。
 fn compare(original: &Canvas, wide: &Canvas, name: &str, largest: &mut Vec<u32>) -> Result<()> {
     let w = wide.width;
-    let inset = (w - 640) / 2;
+    assert_eq!((original.width, original.height), (w, wide.height));
+    let inset = (w - IMAGE_WIDTH) / 2;
     // 先取得 20:9 的完整补画。缩窄时只能裁去外侧，不能重新拉伸或反转左右。
     let max_width = mobile::WIDTH as usize;
     if w == max_width {
         largest.clone_from(&wide.pixels);
     }
-    let start = (max_width - 640) / 2 - inset;
+    let start = (max_width - IMAGE_WIDTH) / 2 - inset;
     let rows = wide
         .pixels
         .chunks_exact(w)
-        .zip(original.pixels.chunks_exact(640));
+        .zip(original.pixels.chunks_exact(w));
     for (y, (row, old)) in rows.enumerate() {
+        let old = &old[inset..inset + IMAGE_WIDTH];
         ensure!(
-            row[..RIM] == old[..RIM] && row[w - RIM..] == old[640 - RIM..],
+            row[..RIM] == old[..RIM] && row[w - RIM..] == old[IMAGE_WIDTH - RIM..],
             "{name} {w} 第 {y} 行左右画框或四角改变"
         );
         if (RIM..480 - RIM).contains(&y) {
@@ -67,7 +66,7 @@ fn compare(original: &Canvas, wide: &Canvas, name: &str, largest: &mut Vec<u32>)
             );
         }
     }
-    for x in (RIM..inset + RIM).chain(inset + 640 - RIM..w - RIM) {
+    for x in (RIM..inset + RIM).chain(inset + IMAGE_WIDTH - RIM..w - RIM) {
         let first = wide.pixels[RIM * w + x];
         ensure!(
             (RIM + 1..480 - RIM).any(|y| wide.pixels[y * w + x] != first),
@@ -112,9 +111,9 @@ fn check_gpu(
     scene.render_frame(assets, font, &mut canvas)?;
     read(&mut canvas)?;
     let width = expected.width;
-    let start = (width - 640) / 2;
+    let start = (width - IMAGE_WIDTH) / 2;
     for y in RIM..480 - RIM {
-        for x in (RIM..start + RIM).chain(start + 640 - RIM..width - RIM) {
+        for x in (RIM..start + RIM).chain(start + IMAGE_WIDTH - RIM..width - RIM) {
             let i = y * width + x;
             ensure!(
                 expected.pixels[i] == canvas.pixels[i],
@@ -184,7 +183,6 @@ fn towns(
             .0;
         let mut town = TownScene::enter(assets, from.clone())?;
         town.change_area(assets, target.clone())?;
-        let mut original = None;
         let mut largest = Vec::new();
         for width in WIDTHS {
             let mut canvas = surface(width)?;
@@ -203,11 +201,13 @@ fn towns(
             let name = format!("town-{}", path.rsplit('/').next().unwrap());
             check_gpu(&mut scene, assets, font, &canvas)?;
             save(dir, &canvas, &name)?;
-            if let Some(base) = &original {
-                compare(base, &canvas, &name, &mut largest)?;
-            } else {
-                original = Some(canvas);
-            }
+            // 只取消扩图替换，让原始 IMG、加载标记和城镇标题按同一宽屏原点绘制。
+            scene.area_cutscene = None;
+            scene.fullscreen_cutscene = false;
+            scene.enable_wide_preview();
+            let mut base = Canvas::mobile()?;
+            scene.render(assets, font, &mut base)?;
+            compare(&base, &canvas, &name, &mut largest)?;
         }
         if image.is_some() {
             let mut canvas = surface(1067)?;
@@ -246,7 +246,7 @@ fn dungeon_page(
         assets,
     )?;
     scene.fullscreen_cutscene = room.tutorial();
-    scene.mobile_wide = !room.tutorial() && mobile::width() > 640;
+    scene.mobile_wide = !room.tutorial();
     scene.elapsed_ms = 2000;
     if lorien {
         let mut page = Selection::load(assets, benchmark_room::LORIEN.0, 60, 0, |_| false)?;
@@ -266,7 +266,6 @@ fn dungeon_picture(
     name: &str,
     dir: Option<&Path>,
 ) -> Result<()> {
-    let mut original = None;
     let mut largest = Vec::new();
     for width in WIDTHS {
         let mut canvas = surface(width)?;
@@ -309,16 +308,11 @@ fn dungeon_picture(
                     check_gpu(&mut scene, assets, font, &canvas)?;
                     check_fade(&canvas.pixels, &snapshot, canvas.width, 127)?;
                     save(dir, &canvas, name)?;
-                    if let Some(base) = &original {
-                        compare(base, &canvas, name, &mut largest)?;
-                    } else {
-                        let mut base = Canvas::new(640, 480)?;
-                        base.pixels.copy_from_slice(&before);
-                        let (path, frame) = room.entry.script().cutscene_image.as_ref().unwrap();
-                        base.sprite(&assets.sprite(path, *frame)?, 0, 0);
-                        ensure!(base.pixels == canvas.pixels, "{name} 原始插图改变");
-                        original = Some(base);
-                    }
+                    let mut base = Canvas::mobile()?;
+                    base.pixels.copy_from_slice(&before);
+                    let (path, frame) = room.entry.script().cutscene_image.as_ref().unwrap();
+                    base.sprite(&assets.sprite(path, *frame)?, base.ime_origin_x(), 0);
+                    compare(&base, &canvas, name, &mut largest)?;
                     snapshot.clone_from(&canvas.pixels);
                 }
                 2100 | 2250 => check_fade(&snapshot, &canvas.pixels, canvas.width, fade)?,

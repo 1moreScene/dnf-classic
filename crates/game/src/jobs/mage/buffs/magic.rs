@@ -1,0 +1,247 @@
+//! 750877、751FF8。目标施法的恢复队列和范围施法的双标识表。
+use super::*;
+use crate::character::{
+    casting::Casting,
+    equipment_effects::{Restore, object_distance},
+    movement::MovementDirection,
+    state::CastingPhase,
+};
+use crate::jobs::common::PartyEffect;
+use anyhow::ensure;
+use dnf_protocol::peer::SkillTargetPacket;
+
+/// 7397F4 收到的名单只消费一次，接收时取当前等级，场景随后按原顺序解除附加。
+pub(crate) struct Dispel {
+    pub targets: Vec<[u16; 2]>,
+    pub limit: i32,
+    pub slow: Vec<ChangeStatus>,
+    pub duration: i32,
+    boost: [i32; 3],
+}
+
+impl Dispel {
+    /// 7398C7..739979 三项速度共同计时，每个目标独立拥有解除上限。
+    fn new(targets: Vec<[u16; 2]>, r: &CharacterRuntime, m: &mut SkillModifierChain) -> Self {
+        let s = &r.skills.skills[&28];
+        let mut value = |i| s.level_data(i, s.level, Some(m));
+        Self {
+            targets,
+            limit: value(1),
+            boost: [2, 3, 4].map(&mut value),
+            slow: (5..=7)
+                .map(|i| ChangeStatus {
+                    kind: i + 5,
+                    value: -value(i) as f32,
+                    percent: false,
+                })
+                .collect(),
+            duration: value(8),
+        }
+    }
+    /// 739A93 统计实际成功解除的总数，再按等级列 1 截顶，给施放者一次性增加力智。
+    pub(crate) fn finish(&self, r: &mut CharacterRuntime, count: i32) {
+        if count <= 0 || r.hp.dead {
+            return;
+        }
+        let count = count.min(self.limit);
+        let changes = (0..2)
+            .map(|i| ChangeStatus {
+                kind: i as i32,
+                value: self.boost[i].wrapping_mul(count) as f32,
+                percent: false,
+            })
+            .collect();
+        r.common_skills
+            .timed_changes(28, r.resources.now_ms, self.boost[2], changes);
+    }
+}
+impl Buffs {
+    /// 过图后旧目标表失效，连续发射器留在旧场景的实例由场景统一释放。
+    pub fn leave_room(&mut self) {
+        self.awaiting = false;
+        for (_, timer) in &mut self.particles {
+            *timer = None;
+        }
+    }
+    /// 75209D 第一份恢复指向所选目标。智力增益始终有施法者一份，选中队友再给队友一份。
+    fn book(
+        &self,
+        r: &mut CharacterRuntime,
+        m: &mut SkillModifierChain,
+        args: &[i32],
+    ) -> Result<()> {
+        let target = if let [1, object] = args {
+            let (id, pos) = r
+                .common_skills
+                .party_targets
+                .iter()
+                .find(|(id, _)| i32::from(id[1]) == *object)
+                .context("missing book target")?;
+            let s = &r.skills.skills[&41];
+            let need = s.static_data(1, Some(m));
+            ensure!(
+                r.skills.skills.get(&86).is_some_and(|v| v.level >= need)
+                    && object_distance(r.position(), *pos) < s.static_data(2, Some(m)) / 2,
+                "invalid book target"
+            );
+            Some(*id)
+        } else {
+            r.network_identity
+        };
+        let now = r.resources.now_ms;
+        let s = &r.skills.skills[&41];
+        let [time, mp, duration, intelligence] =
+            [0, 1, 2, 3].map(|i| s.level_data(i, s.level, Some(m)));
+        let changes = vec![ChangeStatus {
+            kind: 1,
+            value: intelligence as f32,
+            percent: false,
+        }];
+        let restore = Restore::new(false, false, mp, 0, time, now);
+        let clips = self.book_clips.as_ref().context("missing book layers")?;
+        let layer = |clip: &EffectClip| -> Result<_> {
+            Ok(crate::jobs::common::Visual {
+                path: clip.path,
+                animation: clip.start(now)?,
+                icon: None,
+                alpha: None,
+                offset: [0; 3],
+            })
+        };
+        let recovery_visual = Box::new(crate::jobs::common::RecoveryVisual {
+            initial: layer(&clips[0])?,
+            repeat: layer(&clips[1])?,
+            end: now.wrapping_add(time),
+            icon: 29,
+            layers: None,
+        });
+        r.common_skills
+            .timed_changes(41, now, duration, changes.clone());
+        if let Some(target) = target.filter(|id| Some(*id) != r.network_identity) {
+            r.common_skills.party_effect = Some(PartyEffect {
+                nen: None,
+                target,
+                skill: 41,
+                changes,
+                duration,
+                restore: Some(restore),
+                sound: "",
+                excludes: None,
+                bullets: None,
+                recovery_visual: Some(recovery_visual),
+            });
+        } else {
+            r.common_skills
+                .begin_recovery(recovery_visual, now, r.height)?;
+            r.damage.delayed.push(restore);
+        }
+        Ok(())
+    }
+    /// 750BF3 仅控制端按 4EA230 取敌对目标。施放后独立图形不再跟随角色。
+    pub fn cast(
+        &mut self,
+        r: &mut CharacterRuntime,
+        m: &mut SkillModifierChain,
+        cast: Casting,
+        args: &[i32],
+        fx: &mut PlayerEffects,
+        world: &mut ObjectWorld,
+    ) -> Result<()> {
+        let now = r.resources.now_ms;
+        match (cast.skill, cast.phase) {
+            (97, CastingPhase::Preparing) => {}
+            (97, CastingPhase::Casting) => self.candy.begin(r, m, fx)?,
+            (41, CastingPhase::Preparing) => {
+                r.resources
+                    .play(if r.common_skills.substitute_hp.is_some() {
+                        "WZ_TEANA_ANCIENT_LIBRARY"
+                    } else {
+                        "WZ_ANCIENT_LIBRARY"
+                    })
+            }
+            (41, CastingPhase::Casting) => self.book(r, m, args)?,
+            (28, CastingPhase::Preparing) => {
+                self.play(fx, "disenchantcast1", [0; 2], now)?;
+                r.resources.play("WZ_DISENCHANT");
+                r.resources.play("DISENCHANT");
+            }
+            (28, CastingPhase::Casting) => {
+                self.hide(fx, "disenchantcast1");
+                let s = &r.skills.skills[&28];
+                let diameter = s.level_data(0, s.level, Some(m));
+                let (cast, areas) = self
+                    .dispel_clips
+                    .as_ref()
+                    .context("missing disenchant layers")?;
+                let right = r.resources.facing == MovementDirection::Right;
+                world
+                    .effects
+                    .push(cast.independent(now, r.position(), right)?);
+                for clip in areas {
+                    let mut e = clip.independent(now, r.position(), right)?;
+                    e.animation.image_rate = Some([diameter as f32 * (1. / 530.); 2]);
+                    world.effects.push(e);
+                }
+                self.awaiting = !r.controlling;
+                if r.controlling
+                    && let Some(identity) = r.network_identity
+                {
+                    let targets = world.collect_area(
+                        identity,
+                        r.position(),
+                        diameter / 2,
+                        false,
+                        |c, ally| if ally { None } else { c.network },
+                    );
+                    r.common_skills.dispel = Some(Dispel::new(targets.clone(), r, m));
+                    r.common_skills.area_packet = Some(SkillTargetPacket {
+                        identity,
+                        skill: 28,
+                        targets,
+                    });
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+    /// 945CFC → 7397B0，名单不会因飞行时间重新按距离采样。离场项忽略，重复、自己和队友拒收。
+    pub fn receive(
+        &mut self,
+        r: &mut CharacterRuntime,
+        m: &mut SkillModifierChain,
+        world: &ObjectWorld,
+        p: SkillTargetPacket,
+    ) -> Result<bool> {
+        if !self.awaiting
+            || r.controlling
+            || r.network_identity != Some(p.identity)
+            || p.skill != 28
+        {
+            return Ok(false);
+        }
+        let mut ids = std::collections::BTreeSet::new();
+        if p.targets
+            .iter()
+            .any(|&id| id == p.identity || !ids.insert(id))
+        {
+            return Ok(false);
+        }
+        let team = world
+            .action_scene()
+            .iter()
+            .find(|x| x.network == Some(p.identity))
+            .and_then(|x| x.team);
+        for c in world.action_scene() {
+            if c.network.is_some_and(|id| ids.contains(&id))
+                && (matches!(c.kind, crate::action::Kind::Passive(_))
+                    || team.is_some() && c.team == team)
+            {
+                return Ok(false);
+            }
+        }
+        self.awaiting = false;
+        r.common_skills.dispel = Some(Dispel::new(p.targets, r, m));
+        Ok(true)
+    }
+}

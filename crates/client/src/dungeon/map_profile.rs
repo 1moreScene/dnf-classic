@@ -15,8 +15,9 @@ fn map_layers() -> Result<()> {
     let dungeon = meteor_test::ASTRAY_THIEF;
     let (mut room, active) = meteor_test::setup_monsters(&mut assets, 0, 1, dungeon)?;
     let width = room.world.tiles.len() as i32 * crate::town::TILE_WIDTH;
-    ensure!(width > 640, "地图宽度不足 {width}");
-    let mut canvas = Canvas::new(640, 480)?;
+    let view = room.world.screen_view();
+    ensure!(width > view.width, "地图宽度不足 {width}");
+    let mut canvas = Canvas::mobile()?;
     if std::env::var_os("DNF_DRAW_PROFILE").is_some() {
         for (i, tile) in room.world.tiles.iter().enumerate() {
             for (path, index) in &tile.images {
@@ -60,7 +61,7 @@ fn map_layers() -> Result<()> {
             }
             if case == "pan" {
                 let x = (i % period) as i32;
-                room.world.camera[0] = x.min(period as i32 - x) * (width - 640).min(320) / 64;
+                room.world.camera[0] = -view.left + x.min(period as i32 - x) * (width - view.width).min(320) / 64;
                 snapshots[0] = room.scene(&mut assets, &mut font, &active)?;
             }
             let t1 = Instant::now();
@@ -135,7 +136,7 @@ fn battle_cycles() -> Result<()> {
     assets.mount_swordman()?;
     let mut font = Font::new(assets.font()?)?;
     let mut frames = crowd(&mut assets, &mut font, meteor_test::ASTRAY_THIEF, false)?;
-    let mut canvas = Canvas::new(640, 480)?;
+    let mut canvas = Canvas::mobile()?;
     let mut gpu = (std::env::var("DNF_RENDERER")? != "software")
         .then(|| ProfileDevice::new(&canvas))
         .transpose()?;

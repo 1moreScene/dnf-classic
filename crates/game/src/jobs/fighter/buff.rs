@@ -8,6 +8,24 @@ use crate::{
 };
 use anyhow::Result;
 use dnf_pvf::equipment::ChangeStatus;
+use super::striker_status::{AIM, SHIFT, POWER};
+
+/// 6DD1CA…6DD2E2 的 CNChangeStatus 只保存当前等级两列，失去技能时卸下。
+pub(in crate::jobs) fn refresh_passive(r: &mut crate::character::runtime::CharacterRuntime, modifier: &mut crate::skill::SkillModifierChain) {
+    if !r.skills.skills.get(&POWER).is_some_and(|s| s.level > 0) {
+        r.common_skills.movement_bonus = None;
+    }
+    let changes = &mut r.common_skills.passive;
+    changes.clear();
+    if let Some(skill) = r.skills.skills.get(&7).filter(|skill| skill.level > 0) {
+        for (column, kind) in [(0, 5), (1, 3)] {
+            changes.push(ChangeStatus {
+                kind, percent: false,
+                value: skill.level_data(column, skill.level, Some(modifier)) as f32,
+            });
+        }
+    }
+}
 
 pub(super) const STRONG_FIST: i32 = 37;
 pub(in crate::jobs) const SUPER_ARMOR: i32 = 20;
@@ -15,7 +33,8 @@ pub(super) const STRONG_EQUIPMENT: &str = "equipment/character/fighter/custom/sl
 
 /// 只开放已经闭合成功回调的原状态十四入口，其他 Fighter 增益继续拒绝收状态。
 pub(in crate::jobs) fn accepts(id: i32) -> bool {
-    matches!(id, STRONG_FIST | SUPER_ARMOR)
+    if super::brawler::BUFFS.contains(&id) {return true;}
+    matches!(id, STRONG_FIST | SUPER_ARMOR | AIM | SHIFT | super::nen_aura::WHITE_TIGER | super::grappler::DEFINITE)
 }
 
 /// 6F8F10/5BBC40 的期限、装备防御、体力与移速分别走公共 CNSuperArmor 属性投影。
@@ -42,8 +61,14 @@ pub(in crate::jobs) fn armor_sounds(resources:&mut CharacterResources) {
 
 /// 6F854F 在公共 Buff 入口之后追加职业语音，成功效果音由 +7B4 另行播放。
 pub(in crate::jobs) fn start(id: i32, resources: &mut CharacterResources) {
-    if id == STRONG_FIST {
-        resources.play("FT_STRONG_FIST");
+    if id == super::brawler::POISON {
+        resources.play("R_FT_POISON_SPREAD");
+    }
+    match id {
+        STRONG_FIST => resources.play("FT_STRONG_FIST"),
+        AIM => resources.play("FT_FATAL_SPOT"),
+        SHIFT => resources.play("FT_SHIFT_MODE"),
+        _ => {}
     }
 }
 
@@ -54,6 +79,51 @@ pub(in crate::jobs) fn finish(
     effect: &mut TimedEffect,
     resources: &mut CharacterResources,
 ) -> Result<()> {
+    if skill.index == AIM {
+        // 6F9269..6F935B 的物理暴击和攻击时 STUCK 分别取第零列和第二列的负值。
+        effect.clear_on_death = false;
+        effect.duration = skill.level_data(1, skill.level, Some(env));
+        effect.icon = 10;
+        for (column, kind, sign) in [(0, 15, 1.), (2, 33, -1.)] {
+            let value = skill.level_data(column, skill.level, Some(env));
+            effect.changes.push(ChangeStatus {
+                kind, percent: false,
+                value: (f64::from(value) * sign * f64::from(0.1_f32)) as f32,
+            });
+        }
+        resources.play("BUFF_FATAL_POINT");
+        return Ok(());
+    }
+    if skill.index == SHIFT {
+        // 6F93FE → 5CC110。+40 为 9A00B0，死亡不单独清掉次数。
+        effect.clear_on_death = false;
+        effect.duration = skill.level_data(1, skill.level, Some(env));
+        effect.stock = Some(skill.level_data(0, skill.level, Some(env)));
+        effect.icon = 49;
+        return Ok(());
+    }
+    if skill.index == super::grappler::DEFINITE {
+        // 6F9B78…6F9C59。期限、图标与施放成功时的临时装备分开管理。
+        effect.duration = skill.level_data(0, skill.level, Some(env));
+        effect.icon = 0x19;
+        effect.clear_on_death = false;
+        return Ok(());
+    }
+    if skill.index == super::nen_aura::WHITE_TIGER {
+        // 6F9DA2…6F9F99 自身的 CNChangeStatus 负责变身期限；队友属性由范围消息单独挂接。
+        // 6F9DA2 的 34h 是 4F5920 的构造参数，+50 挂接时没有传入图标。
+        effect.ending = true;
+        effect.clear_on_death = false;
+        effect.duration = skill.level_data(7,skill.level,Some(env));
+        resources.play("FT_NEN_TIGER");
+        return Ok(());
+    }
+    if matches!(skill.index, super::brawler::POISON | super::brawler::DOUBLE_THROW) {
+        effect.clear_on_death = false;
+        effect.duration = skill.level_data(0, skill.level, Some(env));
+        effect.icon = if skill.index == super::brawler::POISON { 8 } else { 0x16 };
+        return Ok(());
+    }
     anyhow::ensure!(skill.index==STRONG_FIST, "unsupported Fighter buff");
     // 4F5920 安装 D20144，死亡入口 4CD500 调用的 +40 为 9A00B0 空返回。
     effect.clear_on_death=false;

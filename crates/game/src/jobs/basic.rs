@@ -154,6 +154,15 @@ pub(super) fn finish_motion(r: &mut CharacterRuntime, request: ActionEntryReques
 macro_rules! initial_job {
     ($name:ident,$state:ident $(, [$skill:expr,$passive:expr])* $(,$extra:path)?) => {
         pub struct $name;
+        impl $name {
+            /// 按与 +798 完全相同的职业配对表查询强制被动，供组合技区分普通强制与额外取消。
+            pub fn cancel_passive(index: i32) -> Option<i32> {
+                let z = launch();
+                if index == z.skill { return Some(z.passive); }
+                $(if index == $skill { return Some($passive); })*
+                None
+            }
+        }
         impl super::CharacterJob for $name {
             type State = $state;
             type AttackContext = ();
@@ -235,6 +244,7 @@ impl BasicJob {
     pub fn normal_attack(self, r: &CharacterRuntime, index: i32) -> ActionTable {
         match self {
             Self::Mage => mage::normal_attack(r, index),
+            Self::Fighter => fighter::nen_aura::normal_attack(r),
             _ => self.table(),
         }
     }
@@ -258,43 +268,62 @@ impl BasicJob {
         control: &crate::character::actions::CommonActionControl,
         input: &mut (impl PlayerSkillInput + CastingSkillValues),
         queue: &mut crate::character::StateRequestQueue,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         // 7218DF 保留回旋状态十九的查询，实际允许位由 702420 的三重控制等级门提供。
         if self.gunner() && control.controlling && control.pause_kind!=PauseKind::Full
             && control.state.job::<gunner::GunnerState>()==Some(gunner::GunnerState::Windmill)
             && request_skill(input,queue,gunner::FAST_KNEE,
                 CharacterState::for_job(gunner::GunnerState::FastKnee),&[])? {
-            return Ok(());
+            return Ok(true);
         }
         if self.gunner() && control.controlling && control.pause_kind!=PauseKind::Full
             && control.state.job::<gunner::GunnerState>()==Some(gunner::GunnerState::FastKnee)
             && request_skill(input,queue,gunner::LIFT_SHOT,
                 CharacterState::for_job(gunner::GunnerState::NormalAttackSkill),&[1,gunner::LIFT_SHOT])? {
-            return Ok(());
+            return Ok(true);
         }
-        if ground_skill_allowed(control) {
+        // 6DCCBE 为已学疾风追击的冲刺攻击和状态 55 打开职业强制表，具体仍查 23、47。
+        let fighter_cancel = self == Self::Fighter
+            && control.controlling && control.pause_kind != PauseKind::Full
+            && (control.state == CharacterState::DashAttack
+                || fighter::striker_status::shift_state(control.state)
+                || control.state.job::<fighter::FighterState>() == Some(fighter::FighterState::DashAfterDash));
+        // 736DB8 的龙牙命中开放天击，未命中时由技能的允许位阻止消费。
+        let thrust = self == Self::Mage && control.controlling && control.pause_kind != PauseKind::Full
+            && control.state.job::<mage::MageState>()==Some(mage::MageState::Thrust);
+        if ground_skill_allowed(control) || fighter_cancel || thrust {
             if self.gunner() && request_skill(input,queue,3,
                 CharacterState::for_job(gunner::GunnerState::Windmill),&[3])? {
-                return Ok(());
-            }
-            // 72193F…721999 先于膝撞/浮空弹查询公共 FastKnee，普通形态请求状态二十三且不携带参数。
-            if self.gunner() && request_skill(input, queue, gunner::FAST_KNEE,
-                CharacterState::for_job(gunner::GunnerState::FastKnee), &[])? {
-                return Ok(());
+                return Ok(true);
             }
             let z = self.launch();
             if request_skill(input, queue, z.skill, z.state, z.arguments)? {
-                return Ok(());
+                return Ok(true);
+            }
+            // 721739 的 BBQ 也使用膝撞状态，确认抓取后才会进入重火器阶段。
+            if self.gunner() && request_skill(input, queue, 14,
+                CharacterState::for_job(gunner::GunnerState::AerialKnee), &[14])? {
+                return Ok(true);
+            }
+            // 72193F…721999 先于踏射/浮空弹查询公共 FastKnee，普通形态请求状态二十三且不携带参数。
+            if self.gunner() && request_skill(input, queue, gunner::FAST_KNEE,
+                CharacterState::for_job(gunner::GunnerState::FastKnee), &[])? {
+                return Ok(true);
+            }
+            // 721A1B 的普通踏射试探不携带目标，命中回调再发送组合身份。
+            if self.gunner() && request_skill(input, queue, 6,
+                CharacterState::for_job(gunner::GunnerState::TryTread), &[])? {
+                return Ok(true);
             }
             match self {
                 Self::Priest => {
-                    request_skill(
+                    return request_skill(
                         input,
                         queue,
                         priest::SMASHER,
                         priest::smasher::state(),
                         &[0],
-                    )?;
+                    );
                 }
                 Self::Mage => {
                     let id = mage::MAGIC_MISSILE;
@@ -314,34 +343,34 @@ impl BasicJob {
                             input.static_skill_data(id, 0)?,
                             0,
                         );
-                        queue.request(CharacterState::Casting, args.to_vec(), 1, true, false);
+                        return Ok(queue.request(CharacterState::Casting, args.to_vec(), 1, true, false));
                     }
                 }
                 Self::Fighter => {
-                    request_skill(
+                    return request_skill(
                         input,
                         queue,
                         fighter::SINGLE_KICK,
                         CharacterState::for_job(fighter::FighterState::SingleKick),
                         &[],
-                    )?;
+                    );
                 }
                 Self::Gunner | Self::AtGunner => {
                     if request_skill(input,queue,gunner::HEAD_SHOT,
                         CharacterState::for_job(gunner::GunnerState::NormalAttackSkill),&[1,gunner::HEAD_SHOT])? {
-                        return Ok(());
+                        return Ok(true);
                     }
-                    request_skill(
+                    return request_skill(
                         input,
                         queue,
                         gunner::LIFT_SHOT,
                         CharacterState::for_job(gunner::GunnerState::NormalAttackSkill),
                         &[1, gunner::LIFT_SHOT],
-                    )?;
+                    );
                 }
             }
         }
-        Ok(())
+        Ok(false)
     }
     /// 装载职业声明引用的 ANI 和 ATK，保留原 etc 下标。
     pub fn load(self, runtime: &mut CharacterRuntime, archive: &Archive) -> Result<u32> {
@@ -408,7 +437,10 @@ impl BasicJob {
         match self {
             Self::Fighter => r.refresh_availability(&fighter::CNFighter),
             Self::Gunner => r.refresh_availability(&gunner::CNGunner),
-            Self::Mage => r.refresh_availability(&mage::CNMage),
+            Self::Mage => {
+                r.refresh_availability(&mage::CNMage)?;
+                mage::battle_mage::teana::refresh_skills(r)
+            }
             Self::Priest => r.refresh_availability(&priest::CNPriest),
             Self::AtGunner => r.refresh_availability(&at_gunner::CNAtGunner),
         }

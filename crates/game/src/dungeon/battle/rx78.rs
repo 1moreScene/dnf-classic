@@ -1,11 +1,12 @@
 //! CNRobotRX78 7BAAA0，怪物来源的 60002 沿用 7CC150 初值，碰撞和伤害由 22214 独立处理。
 use super::*;
 use crate::{
+    jobs::gunner::ordnance::Robot,
     particle_scene::{GraphicSource, ParticleScene},
     passive_object::{EffectClip, ObjectDefinition},
     physics::BASE_GRAVITY,
 };
-use dnf_protocol::peer::{ObjectMessage, StationaryObjectPacket};
+use dnf_protocol::peer::{ObjectMessage, StationaryObjectPacket, SummonMonster, SummonPacket};
 
 const EXPLOSION: u16 = 22214;
 const CREATION: [u8; 4] = [100, 0, 0, 0];
@@ -29,6 +30,7 @@ impl Parameters {
 
 pub(super) struct Instance {
     data: Arc<Parameters>,
+    skill: Option<Robot>,
     child: Option<[u16; 2]>,
     loops: bool,
     moving: bool,
@@ -39,14 +41,36 @@ impl Instance {
     pub(super) fn new(data: Arc<Parameters>) -> Box<Self> {
         Box::new(Self {
             data,
+            skill: None,
             child: None,
             loops: false,
             moving: false,
         })
     }
+
+    /// 7CD13A 读取创建者留下的爆炸等级、半径和百分比，非神枪手来源使用基础值。
+    fn creation(&self) -> (i32, [u8; 4]) {
+        self.skill.map_or((0, CREATION), |s| (s.fixed, s.data))
+    }
 }
 
 impl Monster {
+    /// 7CDE58 按创建时钟计算，追击、攻击和受创切换不重置寿命。
+    fn rx78_remaining(&self, now: i32) -> Option<i32> {
+        let lifetime = self.rx78.as_ref()?.skill?.lifetime;
+        (lifetime > 0).then(|| lifetime.saturating_sub(now.wrapping_sub(self.created)))
+    }
+
+    /// 7CDEF4 的最后一千五百毫秒，复用 4A2510 的往复计时。
+    pub(super) fn rx78_tint(&self, now: i32) -> Option<[u8; 4]> {
+        let ms = self.rx78_remaining(now)?;
+        if ms > 1500 {
+            return None;
+        }
+        let phase =
+            crate::animation::triangle_phase(now.wrapping_sub(self.created) as u64, 250).ok()?;
+        Some([255, 0, 0, (50 + 205 * phase / 250) as u8])
+    }
     /// 7CBCF0 在普通模式更新后选择前进或追击。7CBCD0 清除跟随来源，不改变召唤归属。
     pub(super) fn rx78_mode(&mut self, now: i32) -> Result<()> {
         if self.rx78_detonated() {
@@ -85,6 +109,13 @@ impl Monster {
         }
         if matches!(self.state, State::Attack(_)) {
             self.native_layer(0, 1000, [0; 2], now)?;
+            self.start_robot_jump()?;
+        }
+        Ok(())
+    }
+
+    /// 7D382A 与 7CD71A 按相同初速度、重力和帧时长开始起跳。
+    pub(super) fn start_robot_jump(&mut self)->Result<()> {
             self.native
                 .sounds
                 .extend(["ROBOT_EX_SET", "ROBOT_EX_READY"]);
@@ -100,7 +131,6 @@ impl Monster {
                 motion.set_velocity(2, v)?;
             }
             self.attack_motion.axes = Some(motion.axes);
-        }
         Ok(())
     }
 
@@ -150,10 +180,27 @@ impl Monster {
         now: i32,
         dt: i32,
     ) -> Result<()> {
-        if !matches!(self.state, State::Attack(_)) || self.rx78_detonated() {
+        let attacking = matches!(self.state, State::Attack(_));
+        let expired = self.rx78_remaining(now).is_some_and(|ms| ms <= 0);
+        if (!attacking && !expired) || self.rx78_detonated() {
             return Ok(());
         }
-        if party.controller {
+        if party.controller && attacking {
+            self.advance_robot_jump(map,now,dt)?;
+        }
+        if !expired && !self.animation.finished || !party.controller {
+            return Ok(());
+        }
+        let pos = self.robot_explosion_position(attacking);
+        let r = self.rx78.as_ref().unwrap();
+        let def = r.data.explosion.clone();
+        let (parameter, data) = r.creation();
+        let id=self.publish_robot_explosion(player,party,now,def,pos,parameter,data)?;
+        self.rx78_effect(&mut player.particles, id, pos, now)
+    }
+
+    /// 7D3CCA 和 7CDB90 以第三帧为界停止横向运动。
+    pub(super) fn advance_robot_jump(&mut self,map:&CNRDMap,now:i32,dt:i32)->Result<()> {
             // 大帧跨越第 3 帧时只让前一段保持平移，后半段继续积分高度。
             let elapsed = now.wrapping_sub(self.attack_motion.started).max(0);
             let dt = dt.min(elapsed);
@@ -170,13 +217,19 @@ impl Monster {
             if dt > moving {
                 self.fly(map, dt - moving)?;
             }
-        }
-        if !self.animation.finished || !party.controller {
-            return Ok(());
-        }
-        let [x, y, z] = self.position();
-        let pos = [x + if self.right { 38 } else { -38 }, y, z + 20];
-        let def = self.rx78.as_ref().unwrap().data.explosion.clone();
+        Ok(())
+    }
+
+    /// 7CCF10、7D3A50 的攻击自爆和非攻击退场共用同一组位移。
+    pub(super) fn robot_explosion_position(&self, attacking:bool)->[i32;3] {
+        let [x,y,z]=self.position();
+        if attacking {[x+if self.right{38}else{-38},y,z+20]}else{[x,y,z+30]}
+    }
+
+    /// 怪物自爆都以本体为 15h 来源。各自的 WORD 附加区直接交给 CNFireExplosion。
+    pub(super) fn publish_robot_explosion<const N:usize>(&mut self,player:&mut PlayerCharacter,party:&mut PartyFrame<'_>,
+        now:i32,def:Arc<ObjectDefinition>,pos:[i32;3],parameter:i32,data:[u8;N])->Result<[u16;2]> {
+        let index=def.index.try_into()?;
         let direction = self.right.into();
         let (_, id) = self.bind_stationary(
             player,
@@ -186,33 +239,38 @@ impl Monster {
             def,
             pos,
             direction,
-            0,
+            parameter,
         )?;
         self.objects
             .instances
             .last_mut()
             .unwrap()
-            .apply_creation_data(&CREATION)?;
+            .apply_creation_data(&data)?;
         if !party.others.is_empty() {
             party.summons.created.push(
                 StationaryObjectPacket {
                     owner: Some(self.identity()),
                     identity: id,
-                    index: EXPLOSION,
-                    parameter: 0,
+                    index,
+                    parameter,
                     position: pos.map(|v| v as i16),
                     direction,
-                    data: CREATION,
+                    data,
                 }
                 .message(),
             );
         }
-        self.rx78_effect(&mut player.particles, id, pos, now)
+        Ok(id)
     }
 
     /// 7CC7FE 只响应本体所建 CNFireExplosion 的移除，沿用召唤物独立的 17 通知。
     pub(super) fn finish_rx78(&mut self, party: &mut PartyFrame<'_>, now: i32) -> Result<()> {
         let child = self.rx78.as_ref().unwrap().child;
+        self.finish_robot_explosion(party,now,child)
+    }
+
+    /// 房间持有者等子物件完成命中和移除后再注销召唤源，避免提前丢弃最后一段伤害。
+    pub(super) fn finish_robot_explosion(&mut self,party:&mut PartyFrame<'_>,now:i32,child:Option<[u16;2]>)->Result<()>{
         if !self.acknowledged
             && !self
                 .objects
@@ -232,7 +290,104 @@ impl Monster {
     }
 }
 
+impl Robot {
+    /// 723104…723279 每次都由 +2DC 创建一行 16h。附加爆炸参数留在怪物自身，不放进 16h。
+    fn packet(self, source: [u16; 2], team: u16, id: [u16; 2], dy: i32) -> SummonPacket {
+        let [x, y] = self.origin;
+        SummonPacket {
+            channel: false,
+            source,
+            inherited: 0,
+            team,
+            monsters: vec![SummonMonster {
+                index: 60002,
+                level: self.level,
+                identity: id,
+                direction: self.right.into(),
+                position: [x as i16, (y + dy) as i16, 0],
+                action: 0,
+                data: vec![],
+                parameters: None,
+                factory_argument: 0,
+                field_2d50: 0,
+            }],
+        }
+    }
+
+    /// 72312D 的双召判定只在角色控制端抽取。观察端只验证技能资格、模板和两次坐标次序。
+    pub(super) fn accepts(mut self, p: &SummonPacket) -> Option<Option<Self>> {
+        let row = p.monsters.first()?;
+        let dy = i32::from(row.position[1]) - self.origin[1];
+        if self.packet(p.source, p.team, row.identity, dy) != *p {
+            return None;
+        }
+        match (dy, self.second, self.double) {
+            (0, false, _) | (20, true, true) => Some(None),
+            (-20, false, true) => {
+                self.second = true;
+                Some(Some(self))
+            }
+            _ => None,
+        }
+    }
+}
+
 impl Battle {
+    /// 7CC38C 构造完成、第一次推进前安装所有者快照。怪物来源不读角色技能。
+    pub(super) fn set_robot_skill(&mut self, id: [u16; 2], skill: Robot) -> Result<()> {
+        let r = self
+            .monsters
+            .iter_mut()
+            .find(|m| m.identity() == id)
+            .and_then(|m| m.rx78.as_mut())
+            .context("missing CNRobotRX78 instance")?;
+        r.skill = Some(skill);
+        Ok(())
+    }
+
+    /// 723104 在设置动作完成后交给 4FAB70。控制席、席位域编号和目标登记共用召唤工厂。
+    pub(super) fn resolve_gunner_robot(
+        &mut self,
+        pvf: &Archive,
+        map: &CNRDMap,
+        player: &mut PlayerCharacter,
+        now: i32,
+    ) -> Result<()> {
+        let Some(o) = player.ordnance.as_ref() else {
+            return Ok(());
+        };
+        let source = [0x111, self.local_actor()];
+        if let Some(robot) = o.pending.take() {
+            let team = self
+                .roster
+                .group(source[1])
+                .context("missing RobotRX78 team")?;
+            let [x, y] = robot.origin;
+            let offsets: &[i32] = if robot.double { &[-20, 20] } else { &[0] };
+            for &dy in offsets {
+                if !(0..map.columns() as i32 * 16).contains(&x)
+                    || !(0..map.rows() as i32 * 12).contains(&(y + dy))
+                {
+                    continue;
+                }
+                let p = robot.packet(source, team, [u16::MAX; 2], dy);
+                let ids = self.summon(pvf, map, player, p, now)?;
+                self.set_robot_skill(ids[0], robot)?;
+            }
+        }
+        // 703920 的 DD4D28 表与直接来源共同确定三十只的上限。
+        player.ordnance.as_mut().unwrap().robots = self
+            .monsters
+            .iter()
+            .filter(|m| {
+                !m.acknowledged
+                    && m.source() == Some(source)
+                    && matches!(m.info.monster_index,60002..=60004|60013..=60018|60025|60041)
+            })
+            .count();
+        Ok(())
+    }
+
     /// 944F0D 同时核对来源、实际控制席、攻击方向和两字附加数据，观察端不派发第二个伤害物件。
     pub fn receive_rx78_explosion(
         &mut self,
@@ -241,34 +396,33 @@ impl Battle {
         particles: &mut ParticleScene,
         now: i32,
     ) -> Result<bool> {
-        if p.index != EXPLOSION
-            || p.parameter != 0
-            || p.data != CREATION
-            || !self.accepts_stationary(sender, p)
-        {
+        if p.index != EXPLOSION || !self.accepts_stationary(sender, p) {
             return Ok(false);
         }
         let Some(m) = self.monsters.iter_mut().find(|m| {
             Some(m.identity()) == p.owner
                 && m.master() == Some(sender)
-                && m.rx78.is_some()
+                && m.rx78
+                    .as_ref()
+                    .is_some_and(|r| r.creation() == (p.parameter, p.data))
                 && !m.rx78_detonated()
                 && m.hp > 0
                 && !m.acknowledged
-                && matches!(m.state, State::Attack(_))
+                && (matches!(m.state, State::Attack(_)) || m.rx78_remaining(now).is_some())
         }) else {
             return Ok(false);
         };
         let pos = p.position.map(i32::from);
-        let [x, y, _] = m.position();
+        let [x, y, z] = m.position();
         // 04 可能仍在起跳位置，横向差额至多为本次起跳至第三帧的行程。
         let offset = pos[0] - if m.right { 38 } else { -38 };
         let travel = (225 * m.animation.frame_time_ms(3) + 999) / 1000;
-        if p.direction != m.right.into()
-            || pos[1] != y
-            || pos[2] != 20
-            || (offset - x).abs() > travel
-        {
+        let valid = if matches!(m.state, State::Attack(_)) {
+            pos[1] == y && (pos[2] == 20 || pos[2] == z + 20) && (offset - x).abs() <= travel
+        } else {
+            pos == [x, y, z + 30]
+        };
+        if p.direction != m.right.into() || !valid {
             return Ok(false);
         }
         let def = m.rx78.as_ref().unwrap().data.explosion.clone();

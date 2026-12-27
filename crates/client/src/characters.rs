@@ -123,7 +123,7 @@ enum Request {
     Repair(dnf_game::character::equipment::RepairQuote),
     Discard(dnf_protocol::inventory::Discard),
     Consume(Vec<dnf_protocol::inventory::Material>),
-    UseStackable(dnf_protocol::avatar::Cell, Vec<dnf_protocol::inventory::Material>),
+    UseStackable(dnf_protocol::avatar::Cell, Vec<dnf_protocol::inventory::Material>, Option<i32>),
     ClaimItem(dnf_protocol::inventory::ClaimItem),
     Booster(dnf_protocol::avatar::Cell),
     IncreaseStatus(dnf_protocol::avatar::Cell, bool),
@@ -209,7 +209,7 @@ enum Response {
     Discarded(Vec<Frame>),
     IncreasedStatus(Vec<Frame>),
     Consumed(bool, Vec<Frame>),
-    UsedStackable(dnf_protocol::avatar::Cell, bool, Vec<Frame>),
+    UsedStackable(dnf_protocol::avatar::Cell, bool, Vec<Frame>, Option<i32>),
     SkillSlotChanged(usize, Vec<Frame>),
     PeerReady(bool),
     Peer(Vec<(u16, dnf_protocol::nudp::PeerMessage)>),
@@ -476,10 +476,10 @@ impl Network {
                             Response::AvatarChanged(command, reply, frames)
                         })
                     }
-                    Request::UseStackable(cell, costs) => client.use_stackable(cell.slot, cell.id, &costs, loading_mask).map(|ok| {
+                    Request::UseStackable(cell, costs, thrown) => client.use_stackable(cell.slot, cell.id, &costs, loading_mask).map(|ok| {
                         let frames = client.take_notifications();
                         Self::update_peers(&mut peers, &frames);
-                        Response::UsedStackable(cell, ok, frames)
+                        Response::UsedStackable(cell, ok, frames, thrown)
                     }),
                     Request::Discard(req) => client.discard(&req, loading_mask).map(|_| {
                         let frames = client.take_notifications();
@@ -767,6 +767,15 @@ impl Network {
                 };
                 let response = match result {
                     Ok(value) => value,
+                    // 411FAD..411FF9 对命令 12 的错误 19 只记日志。入房通知可能先于拒绝抵达。
+                    Err(error) if matches!(error.downcast_ref::<dnf_protocol::Rejected>(),
+                        Some(dnf_protocol::Rejected { opcode: dnf_protocol::party::SET_PARTY_INFO, code: 19 })
+                    ) => {
+                        eprintln!("角色请求失败：{error:#}");
+                        let frames = client.take_notifications();
+                        Self::update_peers(&mut peers, &frames);
+                        Response::Party(None, frames)
+                    }
                     Err(error) => {
                         eprintln!("角色请求失败：{error:#}");
                         if let Some(rejected) = error.downcast_ref::<dnf_protocol::Rejected>() {
@@ -950,7 +959,19 @@ impl CharacterFlow {
         assets.mount("appearance-resources.json")?;
         assets.mount("job-resources.json")?;
         assets.mount("initial-skill-resources.json")?;
+        assets.mount("gunner-skill-resources.json")?;
+        assets.mount("fighter-skill-resources.json")?;
+        assets.mount("nen-skill-resources.json")?;
+        assets.mount("striker-skill-resources.json")?;
+        assets.mount("brawler-skill-resources.json")?;
+        assets.mount("grappler-resources.json")?;
+        assets.mount("grappler-storm-resources.json")?;
         assets.mount("dungeon-noirpera-apc-resources.json")?;
+        assets.mount("mage-resources.json")?;
+        assets.mount("elementalist-resources.json")?;
+        assets.mount("witch-resources.json")?;
+        assets.mount("battle-mage-resources.json")?;
+        assets.mount("summoner-resources.json")?;
         assets.mount_swordman()?;
         assets.mount("throw-resources.json")?;
         assets.mount("common-skill-resources.json")?;
@@ -1650,7 +1671,8 @@ impl CharacterFlow {
                 self.game_ui.build_with_dungeon(
                     &mut scene, assets, font, character, status.as_ref(), self.dungeon.as_ref(),
                     |scene, assets, font| {
-                        if self.pvp.showing_panel() && !self.pvp.blocked() {
+                        // 比赛时钟、出战提示和房间列表都在常驻层，不能压到物品栏或导航弹窗上。
+                        if (self.pvp.showing_panel() || self.pvp.in_battle()) && !self.pvp.blocked() {
                             self.draw_pvp(scene, assets, font)?;
                         }
                         Ok(())
@@ -1713,7 +1735,7 @@ impl CharacterFlow {
         scene.windowed = cfg!(windows) && assets.options.game.0[18] == 0;
         scene.allow_window_drag = self.state.page != Page::Dungeon;
         // 暂存被结算遮住的提示，翻牌结束再交还焦点。
-        if self.pvp.blocked() || self.pvp.in_battle() {
+        if self.pvp.blocked() {
             self.draw_pvp(&mut scene, assets, font)?;
             self.pvp.focus_new_form(&mut scene)?;
         }
@@ -2736,6 +2758,7 @@ impl CharacterFlow {
                 } else if (town || self.dungeon.as_ref().is_some_and(DungeonScene::ready))
                     && !self.state.pending
                     && let Some(active) = &mut self.active
+                    && !active.player.throw_pending()
                     && let Some(command) = self.game_ui.inventory_events(
                         assets,
                         &events,
@@ -2761,7 +2784,7 @@ impl CharacterFlow {
                                     self.game_ui.stackable_cool_times.start(cell.id,stk.cool_time,now,true,false);
                                 }
                             } else if let Some(costs) = dnf_game::inventory::use_costs(&self.game_ui.data.inventory, cell.slot, stk) {
-                                self.send(Request::UseStackable(cell, costs))?;
+                                self.send(Request::UseStackable(cell, costs, None))?;
                             }
                         }
                         _ => {}
@@ -3478,6 +3501,9 @@ impl Controller for CharacterFlow {
         // 一帧内其他触点也可能打开菜单或拖动窗口，必须按事件到达时的遮挡重新检查。
         self.sync_touch_layout(scene);
         let captured = self.pad.dispatch(scene, font, mouse_free, id, phase, point)?;
+        if self.pad.take_request_fight() {
+            self.request_fight(scene)?;
+        }
         self.pad.feedback();
         Ok(captured)
     }
@@ -3606,6 +3632,10 @@ impl Controller for CharacterFlow {
                         && room.key_state(&active.player.skill_environment.bindings, key, down)
                 });
         }
+        // 替补空格优先于可改绑的物品、技能键。按下交给页面申请，松开仍清理原按键。
+        if down && key == "Space" && self.dungeon.as_ref().is_some_and(DungeonScene::pvp_waiting) {
+            return false;
+        }
         if down && self.item_keyboard() && self.game_ui.item_key(key, true) {
             return true;
         }
@@ -3690,10 +3720,7 @@ impl Controller for CharacterFlow {
             return Ok(true);
         }
         // 等待房编辑聊天或命令参数时，空格只交给编辑框。
-        if key == "Space" && !scene.is_editing() && self.state.modal.is_none()
-            && self.dungeon.as_ref().is_some_and(DungeonScene::pvp_waiting)
-        {
-            self.send_pvp(dnf_protocol::pvp::Command::RequestFight)?;
+        if key == "Space" && !scene.is_editing() && self.request_fight(scene)? {
             return Ok(true);
         }
         if self.pvp.blocked() && self.state.modal.is_none() {
@@ -4164,6 +4191,7 @@ impl CharacterFlow {
                     | Response::Peer(..)
                     | Response::PeerReady(..)
                     | Response::Ping(_)
+                    | Response::UsedStackable(_, _, _, Some(_))
                     | Response::SkillSlotChanged(..)
             ) {
                 self.state.pending = false;
@@ -4284,10 +4312,14 @@ impl CharacterFlow {
                     self.game_ui.enchant_reply(assets, reply)?;
                     self.dirty = true;
                 }
-                Response::UsedStackable(cell, ok, frames) => {
+                Response::UsedStackable(cell, ok, frames, thrown) => {
                     self.channel_frames(assets, scene, frames)?;
-                    if ok && let (Some(room), Some(active)) = (&mut self.dungeon, &mut self.active) {
-                        let now = self.session_elapsed.wrapping_add(scene.elapsed_ms) as i32;
+                    let accepted = match thrown {
+                        Some(at) => self.active.as_mut().is_some_and(|a| a.player.finish_throw(cell, at, ok)),
+                        None => ok,
+                    };
+                    if accepted && let (Some(room), Some(active)) = (&mut self.dungeon, &mut self.active) {
+                        let now = thrown.unwrap_or_else(|| self.session_elapsed.wrapping_add(scene.elapsed_ms) as i32);
                         room.used_stackable(active, &assets.pvf, cell.id, now, &mut self.game_ui.stackable_cool_times)?;
                         if let Some(duration) = active.catalog.1.stackables[&cell.id].consumable.as_ref().and_then(|c| c.persistent_duration()) {
                             self.game_ui.item_effects.insert(cell.id, now.wrapping_add(duration));
@@ -5010,12 +5042,24 @@ impl CharacterFlow {
             }
             self.dirty = true;
         }
+        if self.state.page == Page::Dungeon
+            && let Some(active) = &mut self.active
+            && let Some(id) = active.player.take_repeated_cooldown()
+        {
+            let now = self.session_elapsed.wrapping_add(scene.elapsed_ms) as i32;
+            self.game_ui.stackable_cool_times.start(id, active.catalog.1.stackables[&id].cool_time, now, true, false);
+        }
         if self.state.page==Page::Dungeon && !self.state.pending
+            && let Some(network)=&self.network
             && let Some(active)=&mut self.active
             && let Some(cell)=active.player.release_throw()
             && self.game_ui.data.inventory.item(0,cell.slot).is_some_and(|m|m.id==cell.id)
             && let Some(costs)=dnf_game::inventory::use_costs(&self.game_ui.data.inventory,cell.slot,&active.catalog.1.stackables[&cell.id]){
-            self.send(Request::UseStackable(cell,costs))?;
+            // 4E8D69 允许状态十内再次出手。频道工作线程仍依次应用 14，再按更新后的快照计算下一笔校验。
+            let at = self.session_elapsed.wrapping_add(scene.elapsed_ms) as i32;
+            network.requests.send(Request::UseStackable(cell, costs, Some(at)))
+                .context("network worker stopped")?;
+            active.player.sent_throw(cell, at);
         }
         let rolling = self.state.page == Page::Dungeon
             && self.dungeon.as_ref().is_some_and(|d| d.rolling_score());
@@ -5482,17 +5526,7 @@ pub fn run_cli(args: &[String]) -> Result<()> {
     let mut assets = Assets::open(&root)?;
     assets.touch_controls = touch_pad;
     let mut font = Font::new(assets.font()?)?;
-    // 桌面窗口默认 16∶9。脚本仍可按旧的 640 坐标回放，显式宽屏检查使用相同窗口布局。
-    let wide = touch_pad
-        || (events.is_none() && !inspect)
-        || std::env::var_os("DNF_WIDE_DESKTOP").is_some();
-    let mut canvas = if wide {
-        #[cfg(not(mobile_platform))]
-        crate::town::mobile::configure_desktop();
-        Canvas::mobile()?
-    } else {
-        Canvas::new(640,480)?
-    };
+    let mut canvas = Canvas::desktop()?;
     let target = (!offline)
         .then(|| dnf_protocol::tls::ChannelTarget::load(&root, server))
         .transpose()?;

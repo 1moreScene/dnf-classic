@@ -11,6 +11,7 @@ use crate::{
     passive_object::PassiveObject,
 };
 mod device;
+mod nen_guard;
 #[cfg(test)]
 mod tests;
 
@@ -70,6 +71,7 @@ impl Pair<'_> {
                     || o.fairy().is_some()
                     || o.excludes_target(self.target.local_identity())
                     || matches!(self.origin, Origin::Device(..)) != device::is_device(o)
+                        && !self.target.player_guard()
                 {
                     return None;
                 }
@@ -87,12 +89,9 @@ impl Pair<'_> {
         let Some(attack) = self.attack() else {
             return Ok(None);
         };
-        let previous = self
-            .source()
-            .map_or(&self.runtime().resources.motions.hit_history, |o| {
-                &o.history
-            });
-        if previous.objects.contains(&self.history_key()) {
+        let key=self.history_key();
+        if self.source().map_or_else(||self.runtime().resources.motions.hit_history.objects.contains(&key),
+            |o|o.with_collision_history(|h|h.objects.contains(&key))) {
             return Ok(None);
         }
         let request = HitAttempt {
@@ -152,18 +151,34 @@ impl Pair<'_> {
         let Some(attack) = self.attack() else {
             return Ok(false);
         };
+        // 6BE9D0 的定点接触已在 15 中绑定受体和坐标。角色直击不能改投其他物件。
+        if let Origin::Player(player, Some(i)) = &self.origin {
+            let o = &player.objects.instances[*i];
+            if packet.stuck && o.piercing_power.is_some()
+                || o.native_contact_only()
+                    && (!o.temporary_hit() || packet.stuck || !o.accepts_temporary_hit(packet))
+            {
+                return Ok(false);
+            }
+        }
         if self.target.native_defense_response(attack).kind == 3
             || !permits_target(AttackPermissions::from(attack), 1, 2, self)?
         {
             return Ok(false);
         }
         let key = self.history_key();
-        let history = match &mut self.origin {
-            Origin::Player(player, None) => &mut player.runtime.resources.motions.hit_history,
-            Origin::Player(player, Some(i)) => &mut player.objects.instances[*i].history,
-            Origin::Device(o, _) => &mut o.history,
+        let recorded = match &mut self.origin {
+            Origin::Player(player, None) => player.runtime.resources.motions.hit_history.objects.insert(key),
+            Origin::Player(player, Some(i)) => {
+                let o = &mut player.objects.instances[*i];
+                if o.native_contact_only() && !o.native_controls() && !o.accept_temporary_contact(packet) {
+                    return Ok(false);
+                }
+                o.with_collision_history_mut(|h|h.objects.insert(key))
+            }
+            Origin::Device(o, _) => o.history.objects.insert(key),
         };
-        if !history.objects.insert(key) {
+        if !recorded {
             return Ok(false);
         }
         if let Origin::Device(o, _) = &mut self.origin { o.rock_contact(None); }
@@ -181,8 +196,43 @@ impl Pair<'_> {
             };
             o.hit_target = Some(self.target.candidate().key);
             o.complete_notified_hit(packet, self.stop, now)?;
+            if o.silver_bullet() && o.native_controls()
+                && let Origin::Player(player, Some(i)) = &mut self.origin
+            {
+                Self::silver_hit(player, *i, self.target, self.rules, now)?;
+            }
         }
         Ok(hit)
+    }
+
+    /// 6769D0 → 6BE9D0 的受体也可以是耐久物件。仍用同一份 15 和 13，子弹首次尝试后回收。
+    fn silver_hit(
+        player: &mut PlayerCharacter,
+        parent: usize,
+        target: &mut PassiveObject,
+        rules: &DamageRules,
+        now: i32,
+    ) -> Result<()> {
+        let id = target.local_identity();
+        let mut messages = Vec::new();
+        let Some(child) = player.objects.shoot_silver_contact(parent, id, now, &mut messages)? else {
+            return Ok(());
+        };
+        let o = &mut player.objects.instances[child];
+        if !target.dead && let Some((point, _)) = o.take_single_contact(id) {
+            // 非活动目标不抽取 STUCK，原接触框和本次种子交给两席相同的六个回调。
+            let packet = hit::collision_packet(&mut player.runtime.damage, o.local_identity(), id, point, false);
+            let mut pair = Pair {
+                origin: Origin::Player(player, Some(child)),
+                target, rules, seed: 0, stop: false,
+            };
+            if pair.accept(&packet)? && !messages.is_empty() {
+                messages.push(dnf_protocol::peer::ObjectMessage::Hit(packet).message()?);
+            }
+        }
+        player.objects.instances[child].finish_native_contact_attempt()?;
+        player.objects.contact_messages.extend(messages);
+        Ok(())
     }
     /// 4AC588 的普通物件防御接口 43E550 返回 100。无父对象不继承角色装备防御。
     fn damage(&self, attack: &AttackInfo) -> Result<i32> {
@@ -249,7 +299,7 @@ impl PassiveObject {
             *resist = resist.wrapping_sub(reinforce);
         }
         let mut event = DamageEvent::initial_character(
-            seed, 100,
+            seed, self.wall_damage_percent(attack),
             HitDirectionContext::back_attack(attack, direction, facing(self.motion.right)), false,
         );
         event.hp_damage_addition = attack.weakness_damage(room_seed, self.hp.unwrap_or_default(), None);
@@ -327,13 +377,23 @@ impl HitReceiveEnvironment for Pair<'_> {
         if receiver == 1
             && let Origin::Player(player, None) = &mut self.origin
         {
+            let blocked = callback == HitCallback::Attacker && player.body_checks_defense()
+                && self.target.native_defense_response(&player.runtime.resources.motions.attack).damage_percent <= 0;
+            player.body_hit_callback(callback,self.target.local_identity(),self.target.position(),*contact,stuck || blocked,self.target.body_controller(),self.target.locally_controlled())?;
             player.hit_notification(callback, stuck)?;
+            if callback == HitCallback::Attacker {
+                player.attack_contact_point(*contact, self.target.position()[1])?;
+                if player.brawler_striking(){
+                    let accepts=self.target.accepts_object_damage_callback(&player.runtime.resources.motions.attack);
+                    player.brawler_contact(*contact,stuck,i32::from(accepts),None)?;
+                }
+            }
         }
         match callback {
             HitCallback::Attacker => {
-                // 6D1340 先对受体 +170(1)，再在发射席按 4AA706 处理贯穿。
+                // 6D1340 先对受体 +170(1)。击中耐久罩的投射物也由发射席按 4AA706 处理贯穿。
                 if let Origin::Device(o, runtime) = &mut self.origin
-                    && o.erases_objects()
+                    && (o.erases_objects() || self.target.player_guard())
                 {
                     let tolerance = self.target.definition.document.piercing_tolerance.unwrap_or_default();
                     let damage = &mut runtime.damage;
@@ -346,6 +406,19 @@ impl HitReceiveEnvironment for Pair<'_> {
                     return Ok(());
                 };
                 if let Some(i) = *projectile {
+                    if player.objects.instances[i].gunner_bullet {
+                        let r = &mut player.runtime;
+                        let bullet = &mut player.objects.instances[i];
+                        let silver = !stuck && bullet.silver_bullet()
+                            && bullet.attack.as_ref().is_some_and(|a| self.target.native_defense_response(a).damage_percent > 0);
+                        let categories = silver.then(|| self.target.definition.document.categories.iter()
+                            .filter_map(|tag| Doc::CATEGORIES.iter().position(|name| *name == tag))
+                            .collect::<Vec<_>>());
+                        bullet.bullet_contact(
+                            self.target.local_identity(), self.target.position(), *contact,
+                            categories.as_deref(), r.resources.now_ms, || r.damage.random_value(),
+                        )?;
+                    }
                     let tolerance = self
                         .target
                         .definition
@@ -460,6 +533,8 @@ impl HitEnvironment for Pair<'_> {
     fn is_enemy(&mut self, _: u32, _: u32) -> Result<bool> {
         let default_team = if matches!(self.origin, Origin::Device(..)) {
             200
+        } else if self.target.player_guard() {
+            i32::from(self.runtime().pvp_group.unwrap_or(0))
         } else {
             0
         };
@@ -468,7 +543,7 @@ impl HitEnvironment for Pair<'_> {
                 .and_then(|o| o.candidate().team)
                 .unwrap_or(default_team),
             self.target.candidate().team.unwrap_or_else(|| {
-                if self.source().is_some_and(PassiveObject::erases_objects)
+                if self.target.player_guard() || self.source().is_some_and(PassiveObject::erases_objects)
                     && self.target.peer_id.is_some_and(|id| id[0] != dnf_protocol::peer::MAP_OBJECT_NETWORK)
                 { self.runtime().pvp_group.unwrap_or(0).into() } else { 200 }
             }),

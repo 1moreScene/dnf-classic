@@ -40,7 +40,7 @@ fn ghost_revision_render() -> Result<()> {
         room.view = ActorView::prepare(&mut assets, &mut p, ch)?;
         active.player = p;
         let mut device = BindingInputContext::default();
-        let mut canvas = Canvas::new(640, 480)?;
+        let mut canvas = Canvas::mobile()?;
         let mut stages = [false; 4];
         for now in (20..=8400).step_by(20) {
             let p = &mut active.player;
@@ -83,7 +83,7 @@ fn ghost_revision_render() -> Result<()> {
             room.world
                 .follow_world([p.runtime.position()[0] + offset, y]);
             let mut scene = room.scene(&mut assets, &mut font, &active)?;
-            let mut full_frame = Canvas::new(640, 480)?;
+            let mut full_frame = Canvas::mobile()?;
             scene.render(&mut assets, &mut font, &mut full_frame)?;
             canvas.begin_frame();
             scene.render_frame(&mut assets, &mut font, &mut canvas)?;
@@ -92,7 +92,7 @@ fn ghost_revision_render() -> Result<()> {
             if red {
                 let color = active.player.effects.motion_color.take();
                 let mut normal = room.scene(&mut assets, &mut font, &active)?;
-                let mut normal_frame = Canvas::new(640, 480)?;
+                let mut normal_frame = Canvas::mobile()?;
                 normal.render(&mut assets, &mut font, &mut normal_frame)?;
                 assert!(normal_frame.pixels != full_frame.pixels, "{facing:?} {now}");
                 active.player.effects.motion_color = color;

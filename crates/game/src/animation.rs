@@ -157,6 +157,16 @@ pub struct CNRDAnimation {
     size_source: Option<Arc<AnimationClip>>,
     /// 4BA080 覆盖本实例所有帧的 FLIP TYPE，与角色朝向无关。
     pub flip_type: Option<i16>,
+    /// AD79D0 取掩码 FF000000 时只替换当前动画实例的透明度，原 ANI 与其他实例不变。
+    pub alpha_override: Option<u8>,
+    /// 649965 对当前帧已经插值的透明度乘以实例比例，保留原 ANI 的淡入淡出。
+    pub alpha_rate: Option<u8>,
+    /// AD8140 同时覆盖每帧 +24 和当前缓存 +90 的 GRAPHIC EFFECT，实例间互不影响。
+    pub graphic_effect: Option<i16>,
+    /// AD8030 按帧覆写颜色时，若各帧值相同则只在实例中保留这一份。
+    pub rgb_override: Option<[u8;3]>,
+    /// +104 第七参只控制附层是否在动画结束后卸下。为零时保持末帧，等待 +108 显式解除。
+    pub(crate) detach_on_finish:bool,
     /// 80D320 修改各帧 IMAGE POS 的纵向分量，实例偏移不得污染共享 ANI。
     pub image_position_offset: [i32; 2],
     /// ADA3AF 只有实际进入过的帧能改写 +168 的阴影位。
@@ -258,6 +268,11 @@ impl CNRDAnimation {
             size_source: None,
             flip_type: None,
             image_position_offset: [0; 2],
+            alpha_override: None,
+            alpha_rate: None,
+            graphic_effect: None,
+            rgb_override: None,
+            detach_on_finish:true,
             shadow_override: None,
             rotation: 0.,
             loop_remaining: -1,
@@ -339,11 +354,13 @@ impl CNRDAnimation {
     pub fn restart(&mut self, now_ms: i32) -> Result<()> {
         let speed = self.speed_percent;
         let flip_type = self.flip_type;
+        let detach_on_finish=self.detach_on_finish;
         // AD9BF1..AD9C1B 重启不清除动画当前的阴影位。
         let shadow = self.shadow_override;
         *self = Self::new(self.clip.clone(), now_ms)?;
         self.shadow_override = shadow;
         self.flip_type = flip_type;
+        self.detach_on_finish=detach_on_finish;
         self.speed_percent = speed;
         Ok(())
     }
@@ -522,6 +539,22 @@ impl CNRDAnimation {
         }
         Ok(())
     }
+    /// ADAD90 让常驻穿戴层在同一时刻独立检查当前帧。只采样视觉缓存，不把装备事件回送给主体。
+    pub fn sample_equipment_layer(&self, clip: Arc<AnimationClip>) -> Result<Self> {
+        let mut layer = Self::new(clip, self.start_ms)?;
+        layer.set_speed(self.speed_percent)?;
+        layer.advance_visual(self.last_ms)?;
+        layer.image_rate = self.image_rate;
+        layer.flip_type = self.flip_type;
+        layer.alpha_override = self.alpha_override;
+        layer.alpha_rate = self.alpha_rate;
+        layer.graphic_effect = self.graphic_effect;
+        layer.rgb_override = self.rgb_override;
+        layer.image_position_offset = self.image_position_offset;
+        layer.rotation = self.rotation;
+        Ok(layer)
+    }
+
     /// 当前帧的逻辑信息由动作、命中与绘制共同读取。
     pub fn current_frame(&self) -> Option<&AnimationFrame> {
         self.frame.map(|index| &self.clip.frames[index])

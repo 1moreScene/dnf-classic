@@ -20,25 +20,98 @@ pub(crate) const EFFECTS: &[&str] = &[
 
 struct MissileAttack {
     level: i32,
+    life: i32,
     percent: i32,
     fixed: i32,
     piercing: u8,
+    size: Option<u16>,
+}
+struct MissileColumns {
+    level: i32,
+    life: [i32; 2],
+    percent: [i32; 2],
+    fixed: [i32; 2],
+    piercing: [i32; 2],
+    size: Option<u16>,
+}
+impl MissileColumns {
+    /// 74E81E、74E9B9 与 74EA95 分别读取寿命、两组伤害和贯穿力。装备可独立修改各列。
+    fn read(r: &CharacterRuntime, skill: &CNRDSkill, modifier: &mut SkillModifierChain) -> Self {
+        let level = skill.level;
+        Self {
+            level,
+            life: [2, 3].map(|i| skill.level_data(i, level, Some(modifier))),
+            percent: [0, 1].map(|i| skill.attack_percent(i, Some(modifier))),
+            fixed: [4, 5].map(|i| skill.fixed_damage(i, Some(modifier))),
+            piercing: [4, 5].map(|i| skill.static_data(i, Some(modifier))),
+            size: r.skills.skills.get(&86).filter(|s|s.level>0)
+                .map(|s|s.level_data(8,s.level,Some(modifier)) as u16),
+        }
+    }
+    /// 74E871、74EA0E、74EA73 共享同一个 WORD，唯独贯穿力只在满蓄时换列。
+    fn sample(&self, fraction: i32) -> MissileAttack {
+        let sample = |[a, b]: [i32; 2]| {
+            crate::numeric::truncate_i32(crate::random::interpolate_range(
+                a as f32, b as f32, fraction, 1000,
+            ))
+        };
+        MissileAttack {
+            level: self.level,
+            life: sample(self.life),
+            percent: sample(self.percent),
+            fixed: sample(self.fixed),
+            piercing: self.piercing[usize::from(fraction >= 1000)] as u8,
+            size: self.size,
+        }
+    }
+    /// 15h 未另传蓄力 WORD。按各列端点方向比较整行，只接受同一比例可同时产生的值。
+    fn received(&self, p: &PassiveObjectPacket, charge: bool) -> Option<MissileAttack> {
+        let [a, b, c, d, piercing, extra @ ..] = p.data.as_slice() else {
+            return None;
+        };
+        if self.size.map(u16::to_le_bytes).as_ref().map_or(&[][..],|b|b.as_slice()) != extra {
+            return None;
+        }
+        let fixed = i32::from_le_bytes([*a, *b, *c, *d]);
+        let mut low = 0;
+        let mut high = if charge { 1000 } else { 0 };
+        while low <= high {
+            let mid = (low + high) / 2;
+            let row = self.sample(mid);
+            let order = |[first, last]: [i32; 2], v: i32, target: i32| {
+                if first <= last {
+                    v.cmp(&target)
+                } else {
+                    target.cmp(&v)
+                }
+            };
+            let cmp = order(self.life, row.life, p.motion.life)
+                .then(order(
+                    self.percent,
+                    row.percent,
+                    p.parameter.wrapping_add(100),
+                ))
+                .then(order(self.fixed, row.fixed, fixed))
+                .then(order(
+                    self.piercing.map(|v| i32::from(v as u8)),
+                    row.piercing.into(),
+                    (*piercing).into(),
+                ));
+            match cmp {
+                std::cmp::Ordering::Less => low = mid + 1,
+                std::cmp::Ordering::Greater => high = mid - 1,
+                std::cmp::Ordering::Equal => return Some(row),
+            }
+        }
+        None
+    }
 }
 impl MissileAttack {
-    /// 发射与接收共用同一组 SKL 等级列和静态列，按当前技能等级应用修正。
-    fn read(skill: &CNRDSkill, modifier: &mut SkillModifierChain) -> Result<Self> {
-        let level = skill.level;
-        Ok(Self {
-            level,
-            percent: skill.attack_percent(0, Some(modifier)),
-            fixed: skill.fixed_damage(4, Some(modifier)),
-            piercing: skill.static_data(4, Some(modifier)).try_into()?,
-        })
-    }
-    /// 69D0E0 的附加数据依次为四字节固定伤害和一字节贯穿力。
+    /// 74EAB6、69D1AA 在固定伤害与贯穿力之后按是否掌握亲和光电鳗追加 WORD。
     fn data(&self) -> Vec<u8> {
         let mut data = self.fixed.to_le_bytes().to_vec();
         data.push(self.piercing);
+        if let Some(size) = self.size { data.extend(size.to_le_bytes()); }
         data
     }
 }
@@ -91,18 +164,36 @@ impl MagicMissile {
             "unknown mage spell"
         );
         let cast = Casting::enter_mage(r, request)?;
-        self.entered(r,cast,modifier,effects,world,true)
+        self.entered(r, cast, modifier, effects, world, true, 0)
     }
     /// 74E29E 的公共入口已提交动作后，星弹仍由本技能自己的创建器读取参数并发射。
-    pub(in crate::jobs) fn entered(&self,r:&mut CharacterRuntime,cast:Casting,modifier:&mut SkillModifierChain,
-        effects:&mut PlayerEffects,world:&mut ObjectWorld,voice:bool)->Result<()> {
-        ensure!(cast.skill==MAGIC_MISSILE,"invalid missile casting identity");
+    pub(in crate::jobs) fn entered(
+        &self,
+        r: &mut CharacterRuntime,
+        cast: Casting,
+        modifier: &mut SkillModifierChain,
+        effects: &mut PlayerEffects,
+        world: &mut ObjectWorld,
+        voice: bool,
+        fraction: i32,
+    ) -> Result<()> {
+        ensure!(
+            cast.skill == MAGIC_MISSILE,
+            "invalid missile casting identity"
+        );
         effects.phase(r, cast.phase.native_code() as usize)?;
         if cast.phase == CastingPhase::Preparing {
-            if voice {r.resources.play("R_WZ_MAGIC_MISSILE_READY");}
+            if voice {
+                r.resources.play("R_WZ_MAGIC_MISSILE_READY");
+            }
             return Ok(());
         }
-        if r.controlling {
+        if r.controlling
+            && world.permits_creation(
+                r.network_identity.map(crate::action::Key::Character),
+                self.projectile.definition.index,
+            )
+        {
             let skill = r
                 .skills
                 .skills
@@ -125,10 +216,10 @@ impl MagicMissile {
                 MovementDirection::Down => angle,
                 _ => 0,
             };
-            let life = skill.level_data(2, skill.level, Some(modifier));
+            let attack = MissileColumns::read(r, skill, modifier).sample(fraction);
+            let life = attack.life;
             let range = self.projectile.range(life);
             let yaw = aim_horizontal(&self.targets, position, right, yaw, 15, range, [30; 3]);
-            let attack = MissileAttack::read(skill, modifier)?;
             let motion = StraightParticle {
                 position,
                 right,
@@ -142,7 +233,9 @@ impl MagicMissile {
             };
             self.spawn(r, world, motion, attack, None)?;
         }
-        if voice {r.resources.play("R_WZ_MAGIC_MISSILE");}
+        if voice {
+            r.resources.play("R_WZ_MAGIC_MISSILE");
+        }
         Ok(())
     }
     /// 69D0E0 从创建参数取得固定伤害和贯穿力，只有控制方产生待发送正文。
@@ -162,7 +255,12 @@ impl MagicMissile {
             motion.life,
             [motion.yaw.into(), 0],
         )?;
-        obj.tail = Some(DrawTail::new(self.layers.clone(), obj.motion.position));
+        let mut tail = DrawTail::new(self.layers.clone(), obj.motion.position);
+        if let Some(size) = attack.size {
+            obj.scale_motion(f32::from(size) * 0.01)?;
+            tail.resize(size);
+        }
+        obj.tail = Some(tail);
         obj.level = attack.level;
         obj.piercing_power = Some(attack.piercing.into());
         basic::set_skill_damage(
@@ -209,13 +307,18 @@ impl crate::passive_object::ObjectFactory for MagicMissile {
             !r.controlling
                 && p.owner == r.network_identity.context("missing identity")?
                 && u32::from(p.index) == self.projectile.definition.index
+                && world.permits_creation(
+                    Some(crate::action::Key::Character(p.owner)),
+                    self.projectile.definition.index
+                )
+                && p.identity != p.owner
+                && p.identity[1] != u16::MAX
+                && !world
+                    .instances
+                    .iter()
+                    .any(|o| o.peer_id == Some(p.identity))
                 && skill.level > 0,
             "invalid missile owner or level"
-        );
-        let attack = MissileAttack::read(skill, modifier)?;
-        ensure!(
-            p.parameter == attack.percent - 100,
-            "invalid missile attack percentage"
         );
         ensure!(
             p.secondary == [u16::MAX, 0]
@@ -223,12 +326,19 @@ impl crate::passive_object::ObjectFactory for MagicMissile {
                 && p.motion.roll == 0
                 && p.motion.straight_x
                 && p.motion.speed == self.projectile.speed()
-                && p.motion.life == skill.level_data(2, skill.level, Some(modifier))
                 && p.motion.alpha == self.projectile.alpha()
-                && i32::from(p.motion.yaw).abs() <= skill.static_data(2, Some(modifier)) + 15,
+                && i32::from(p.motion.yaw).abs()
+                    <= skill
+                        .static_data(2, Some(modifier))
+                        .abs()
+                        .max(skill.static_data(1, Some(modifier)).abs())
+                        + 15,
             "invalid missile motion"
         );
-        ensure!(p.data == attack.data(), "invalid missile parameters");
+        let columns = MissileColumns::read(r, skill, modifier);
+        let attack = columns
+            .received(&p, skill.static_data(3, Some(modifier)) > 0)
+            .context("invalid missile parameters")?;
         self.spawn(r, world, p.motion, attack, Some(p.identity))
     }
 }

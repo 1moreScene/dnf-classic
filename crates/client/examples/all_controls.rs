@@ -158,7 +158,7 @@ fn main() -> Result<()> {
         ("basic list box", [220, 340], P::BasicListBox(list)),
         (
             "text button",
-            [20, 450],
+            [20, 440],
             P::TextButton {
                 button,
                 string_id: 5420,
@@ -166,7 +166,7 @@ fn main() -> Result<()> {
         ),
         (
             "time",
-            [780, 450],
+            [700, 420],
             P::Time(Time {
                 numbers: numbers.clone(),
                 separator: SpriteRef {
@@ -222,7 +222,8 @@ fn main() -> Result<()> {
     scene.set_value(scene.find("vscroll")?, 5)?;
     scene.set_checked(scene.find("checkbox")?, true)?;
     scene.set_time(scene.find("time")?, [1, 2, 3])?;
-    let mut canvas = Canvas::new(800, 540)?;
+    let mut canvas = Canvas::desktop()?;
+    scene.enable_wide_preview();
     let mode = std::env::args().nth(1);
     if matches!(mode.as_deref(), Some("--interactive" | "--window-smoke")) {
         let smoke = mode.as_deref() == Some("--window-smoke");
@@ -238,8 +239,10 @@ fn main() -> Result<()> {
     if let Some(selection) = std::env::args().nth(2) {
         scene.set_selection(scene.find("radiobutton")?, selection.parse()?)?;
     }
+    canvas.begin_frame();
     let report = scene.render(&mut assets, &mut font, &mut canvas)?;
     decorate(&scene, &mut font, &mut canvas)?;
+    canvas.finish_frame();
     if let Some(output) = std::env::args().nth(1) {
         canvas.save(Path::new(&output))?;
     }

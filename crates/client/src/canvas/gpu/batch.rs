@@ -76,7 +76,9 @@ impl Batch {
             if c[1][0] == 7 || c[1][0] < 3 || f32::from_bits(c[3][2]) != 0. {
                 continue;
             }
-            let flip = c[4][3] >> 8;
+            let flip = (c[4][3] >> 8) & 255;
+            // 描边采样会越过当前输出范围。与 WGSL 的查表起点保持相同的留边。
+            let margin = (c[4][3] >> 16) as i32;
             if flip == 0 && c[3][..2].iter().all(|&s| f32::from_bits(s).abs() == 1.) {
                 continue;
             }
@@ -86,8 +88,8 @@ impl Batch {
                 let position = f64::from(c[2][axis] as i32);
                 let radius = offset.abs();
                 let size = f64::from(c[1][axis + 2]);
-                let start = c[0][axis] as i32 - 1;
-                let end = c[0][axis + 2] as i32 + 1;
+                let start = c[0][axis] as i32 - margin;
+                let end = c[0][axis + 2] as i32 + margin;
                 // 同一变换平移到不同落点时，裁剪后的小段可以直接引用已有列号或行号。
                 // 用 i64 相减，保留窗口外极端锚点的精确像素中心。
                 let origin = i64::from(c[2][axis] as i32);
@@ -168,7 +170,7 @@ impl Batch {
                 outline,
             } => {
                 data[1] = [
-                    if *outline { 4 } else { 3 },
+                    if *outline != 0 { 4 } else { 3 },
                     self.image(s),
                     s.width as u32,
                     s.height as u32,
@@ -196,8 +198,8 @@ impl Batch {
                 data[4] = [
                     u32::from_le_bytes(style.rgba),
                     tint.map_or(0, |[r, g, b]| u32::from_le_bytes([r, g, b, 255])),
-                    if *outline { 2 } else { style.effect as u32 },
-                    (flip << 8) | u32::from(style.alpha_ref),
+                    if *outline != 0 { 2 } else { style.effect as u32 },
+                    (u32::from(*outline) << 16) | (flip << 8) | u32::from(style.alpha_ref),
                 ];
                 data[5] = cmd.clip.map_or(
                     [
@@ -449,9 +451,16 @@ fn clipped_sampling_tables() {
     batch.commands.push(command);
     command[1][3] = 24;
     batch.commands.push(command);
+    // 两像素描边沿用相同几何，但取样范围更宽，不能复用缺少上下留边的表。
+    command[1][0] = 4;
+    command[4][3] |= 2 << 16;
+    batch.commands.push(command);
     batch.axes();
     assert_eq!(batch.commands[1][3][0], batch.commands[0][3][0] + 5);
     assert_eq!(batch.commands[1][3][1], batch.commands[0][3][1]);
     assert_ne!(batch.commands[2][3][1], batch.commands[0][3][1]);
-    assert_eq!(batch.indices.len(), 3 * 22);
+    assert_eq!(batch.commands[3][1][0], 6);
+    assert_eq!(batch.commands[3][3][0], 3 * 20);
+    assert_eq!(batch.commands[3][3][1], 3 * 20 + 19);
+    assert_eq!(batch.indices.len(), 3 * 20 + 19 + 24);
 }

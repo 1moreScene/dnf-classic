@@ -1,6 +1,7 @@
 //! ACT 的 CNChangeStatus、CNPullSimulationAddTimeLimit 和 CNDiseaseHost。
 //! 附加对象由受体持有，来源只保存实例身份。动作切换不改变它们的时钟。
 mod revenge;
+pub(crate) mod elemental_weak;
 use super::*;
 use crate::{
     character::equipment_effects::object_distance, numeric::truncate_i32, random::interpolate_range,
@@ -195,6 +196,7 @@ pub struct Appendages {
     modifiers: Vec<Modifier>,
     native_changes: Vec<(Key, Vec<ChangeStatus>)>,
     element_tolerances: Vec<ChangeStatus>,
+    pub(crate) elemental_weak: elemental_weak::Targets,
     draw_changes: Vec<(u32, Key, crate::action::DrawGate, Vec<ChangeStatus>)>,
     pulls: Vec<Pull>,
     diseases: Vec<Disease>,
@@ -239,6 +241,7 @@ impl Appendages {
     pub(crate) fn pulling(&self)->bool{!self.pulls.is_empty()}
     /// 到期属性与仍有效的牵引分别清理。
     pub(crate) fn expire_modifiers(&mut self, now: i32) {
+        self.elemental_weak.expire(now);
         self.modifiers
             .retain(|m| m.duration == 0 || now.wrapping_sub(m.start) < m.duration);
     }
@@ -338,7 +341,8 @@ impl Appendages {
                     path: path.to_owned(),
                     animation: CNRDAnimation::new(clip.into(), record.start)?,
                     owner: None,
-                    z: 0,
+                    height_rate: None,
+                    attachment_layer: None,
                     back: false,
                 });
             }
@@ -389,6 +393,7 @@ impl Appendages {
     /// 过门只保留自身计时的能力变化，旧地图的牵引、传染和控制关系解除。
     pub(crate) fn change_room(&mut self, now: i32) {
         self.revenge = Default::default();
+        self.elemental_weak=Default::default();
         self.native_changes.clear();
         self.draw_changes.clear();
         self.modifiers.retain(|m| m.duration > 0 && now.wrapping_sub(m.start) < m.duration);

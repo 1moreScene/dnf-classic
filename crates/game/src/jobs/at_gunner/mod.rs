@@ -29,12 +29,25 @@ pub(super) const TABLE: ActionTable = ActionTable {
     release: [0, 0],
     forward: [0, 0],
 };
-initial_job!(
-    CNAtGunner,
-    GunnerState,
-    [super::gunner::LIFT_SHOT, 85],
-    super::gunner::enable_shooting
-);
+super::gunner::gunner_job!(CNAtGunner, super::at_gunner::enable);
+
+/// 7029B3…702A01 空中投掷的允许表还要检查技能 82。剩余次数及库存由投掷入口核对。
+fn enable(
+    state: &crate::character::skill_availability::SkillAvailabilityState,
+    access: &mut impl crate::character::skill_availability::SkillAvailabilityAccess,
+) -> Result<()> {
+    super::gunner::enable_common(state, access)?;
+    if matches!(
+        state.state,
+        CharacterState::Jump | CharacterState::JumpAttack
+    ) && state.jump_phase == crate::character::state::JumpPhase::Airborne
+        && access.skill_level(82)? > 0
+    {
+        access.set_optional_skill_enabled(56, true)?;
+    }
+    Ok(())
+}
+
 /// 原职业入口的技能下标、参数与 CHR 资源索引。
 pub(super) fn launch() -> Launch {
     Launch {

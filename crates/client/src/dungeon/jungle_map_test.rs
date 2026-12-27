@@ -34,7 +34,7 @@ fn jungle_map_rooms() -> Result<()> {
     let mut loaded = BTreeSet::new();
     let mut counts = [0; 3];
     let mut font = Font::new(assets.font()?)?;
-    let mut canvas = Canvas::new(640, 480)?;
+    let mut canvas = Canvas::mobile()?;
     for (boss, index) in [([3, 0], 3251), ([0, 6], 3252)] {
         for mode in [0, 1] {
             let mut entry = DungeonEntry::select(

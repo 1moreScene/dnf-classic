@@ -16,6 +16,7 @@ fn main() -> Result<()> {
     GameUi::mount(&mut assets)?;
     assets.equipment()?;
     let mut font = Font::new(assets.font()?)?;
+    let mut canvas = Canvas::desktop()?;
     let mut ui = GameUi::default();
     ui.options.install(&assets)?;
     if !source["player_data"].is_null() {
@@ -27,7 +28,6 @@ fn main() -> Result<()> {
         }
     }
     let mut scene = build(&ui, &mut assets, &mut font, &character)?;
-    let mut canvas = Canvas::new(640, 480)?;
     scene.render(&mut assets, &mut font, &mut canvas)?;
     let mut steps = Vec::new();
     if let Some(actions) = source["actions"].as_array() {
@@ -109,6 +109,7 @@ fn build(
         },
         assets,
     )?;
+    scene.enable_wide_preview();
     ui.build(&mut scene, assets, font, character, None)?;
     scene.drain_events();
     Ok(scene)

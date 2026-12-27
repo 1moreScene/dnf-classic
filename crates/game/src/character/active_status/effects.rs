@@ -7,6 +7,7 @@ use crate::{
     animation::{AnimationClip, CNRDAnimation},
     particle::Emitter,
     particle_scene::{GraphicSource, ParticleParent, ParticleScene},
+    passive_object::EffectClip,
 };
 use anyhow::Result;
 use dnf_pvf::{Archive, ani::Animation};
@@ -16,7 +17,9 @@ pub struct StatusLayer {
     pub owner: Option<ActiveStatus>,
     pub path: String,
     pub animation: CNRDAnimation,
-    pub z: i32,
+    /// 526807、5268EF 等先从屏幕纵坐标减去当前高度的比例，最后才截断。
+    pub height_rate: Option<f32>,
+    pub(crate) attachment_layer: Option<i32>,
     pub back: bool,
 }
 struct Stream {
@@ -27,8 +30,48 @@ struct Stream {
     z: i32,
 }
 #[derive(Default)]
+struct PoisonFloor {
+    next: i32,
+    clips: [Option<EffectClip>; 2],
+}
+impl PoisonFloor {
+    /// 528F38..5290F5 在一次 PTL 更新后最多抽一次。命中时登记独立的地面 ANI，脱离宿主后继续播放。
+    fn advance(
+        &mut self,
+        a: &Archive,
+        scene: &mut ParticleScene,
+        elapsed: i32,
+        [x, y, _]: [i32; 3],
+        right: bool,
+        now: i32,
+    ) -> Result<()> {
+        if elapsed < self.next {
+            return Ok(());
+        }
+        self.next = elapsed.saturating_add(300);
+        if !scene.random_value().is_multiple_of(5) {
+            return Ok(());
+        }
+        let index = (scene.random_value() & 1) as usize;
+        let path = [
+            "common/activestatus/animation/poisonfloor1.ani",
+            "common/activestatus/animation/poisonfloor2.ani",
+        ][index];
+        let cached = &mut self.clips[index];
+        if cached.is_none() {
+            *cached = Some(EffectClip::load(a, path)?);
+        }
+        cached
+            .as_ref()
+            .unwrap()
+            .emit(scene, [x, y, 0], right, Some("[bottom]"), now)
+    }
+}
+
+#[derive(Default)]
 pub(super) struct Visuals {
     particle_parent: Option<ParticleParent>,
+    poison_floor: Option<Box<PoisonFloor>>,
     freeze_rate: Option<[f32; 2]>,
     pending: Vec<(Option<ActiveStatus>, i32, &'static str)>,
     layers: Vec<StatusLayer>,
@@ -36,11 +79,18 @@ pub(super) struct Visuals {
 }
 impl Visuals {
     /// 按原资源目录登记，首次实际绘制时才打开对应 PVF 文件。
-    pub(super) fn start(&mut self, k: ActiveStatus, now: i32) {
+    pub(super) fn start(&mut self, k: ActiveStatus, now: i32, first: bool) {
+        // 52A284 每次附加都将上一次检查时间写为 -300。叠加不再创建一套挂件。
+        if k == Poison {
+            self.poison_floor.get_or_insert_with(Default::default).next = 0;
+        }
+        if !first {
+            return;
+        }
         let names: &[&str] = match k {
             Slow => &["slow"],
             Freeze => &["freeze1", "freeze2", "freeze3"],
-            Poison => &["poisonfloor1", "poisonfloor2", "poisonparticle.ptl"],
+            Poison => &["poisonparticle.ptl"],
             Stun => &["stun1", "stun2"],
             Curse => &["curseparticle.ptl"],
             Blind => &["blind1", "blind2"],
@@ -127,21 +177,32 @@ impl ActiveStatuses {
     pub fn layers(&self) -> impl Iterator<Item = &StatusLayer> {
         self.visuals.layers.iter()
     }
-    /// 角色坐标已包含离地高度，控件只补加状态自身的偏移。
+    /// 只在新一组冰层即将创建时测量受击帧。解除同帧也可能直接登记碎冰。
+    pub fn needs_freeze_frame(&self) -> bool {
+        self.visuals.pending.iter().any(|&(owner, _, name)| {
+            owner == Some(Freeze)
+                || name == "freezeparticle.ptl" && self.visuals.freeze_rate.is_none()
+        })
+    }
+    /// ANI 只更新各自时钟，绘制时再查询受体的当前高度、方向和离地坐标。
     pub fn advance_visuals(
         &mut self,
         a: &Archive,
         scene: &mut ParticleScene,
         position: [i32; 3],
-        height: i32,
+        right: bool,
         now: i32,
     ) -> Result<()> {
+        let poison = self.get(Poison);
+        let poison_elapsed =
+            (poison.is_active() && !poison.is_paused()).then(|| poison.elapsed(Some(0)));
         let v = &mut self.visuals;
         // 状态结束只停发，已经交给场景的粒子仍要跟随宿主直到各自寿命结束。
         if let Some(parent) = &v.particle_parent {
             parent.set(position);
         }
-        let mut hold = [85, 55, 25].into_iter();
+        let mut hold = [0.85_f32, 0.55, 0.25].into_iter();
+        let previous_count = v.layers.len();
         for (owner, at, name) in v.pending.drain(..) {
             let common = matches!(owner, Some(Haste | Bless));
             let root = if common {
@@ -178,33 +239,41 @@ impl ActiveStatuses {
                 if owner == Some(Freeze) || name == "freezedie" {
                     animation.image_rate = v.freeze_rate;
                 }
-                let z = match owner {
-                    // 5267FB..526810 取角色高度乘 D156D4，再从屏幕纵坐标减去。
-                    Some(Bleeding) => {
-                        crate::numeric::truncate_i32(f64::from(height) * f64::from(0.8_f32))
-                    }
-                    Some(Stun | Blind) => height + 5,
-                    Some(Confuse) => height + 50,
-                    Some(Hold) => height * hold.next().unwrap() / 100,
-                    _ => 0,
+                let height_rate = match owner {
+                    Some(Bleeding) => Some(0.8),
+                    Some(Hold) => hold.next(),
+                    _ => None,
+                };
+                // 52A993、52AAF2 先挂普通层 1，再挂加色层 2。与贴图名称及帧效果无关。
+                let attachment_layer = if matches!(owner, Some(WeaponBreak | ArmorBreak)) {
+                    Some(1 + v.layers.iter().filter(|l| l.owner == owner).count() as i32)
+                } else {
+                    None
                 };
                 v.layers.push(StatusLayer {
                     path,
                     owner,
                     animation,
-                    z,
+                    height_rate,
+                    attachment_layer,
                     // 525D40、526B27、526BB3 和 526C3F 按前后层参数选择不同 ANI。
                     back: matches!(
                         name,
-                        "freeze1"
-                            | "stun1"
-                            | "blind1"
-                            | "attack_speed_up_back"
-                            | "poisonfloor1"
-                            | "poisonfloor2"
+                        "freeze1" | "stun1" | "blind1" | "attack_speed_up_back"
                     ),
                 });
             }
+        }
+        if v.layers.len() != previous_count {
+            // 4C9F4C 倒序检查后层，4CA001 顺序检查前层。同槽的三张冰层和三条束缚保留构造次序。
+            v.layers
+                .sort_by_key(|layer| match (layer.owner, layer.attachment_layer) {
+                    (Some(kind), _) if layer.back => (0, -(kind as i32)),
+                    // 4A72A0 的正层挂接先于前层 +18C。
+                    (_, Some(order)) => (1, order),
+                    (Some(kind), _) => (2, kind as i32),
+                    (None, _) => (3, 0),
+                });
         }
         for layer in &mut v.layers {
             layer.animation.advance(now)?;
@@ -251,6 +320,69 @@ impl ActiveStatuses {
                 v.streams.remove(i);
             }
         }
+        if let (Some(floor), Some(elapsed)) = (&mut v.poison_floor, poison_elapsed) {
+            floor.advance(a, scene, elapsed, position, right, now)?;
+        }
         Ok(())
     }
+}
+
+/// 528F38 只在达到下一次检查时抽取，成功时才消耗第二个数。释放状态后地面图仍按自身 ANI 到期。
+#[test]
+fn status_projection_poison_floor() -> Result<()> {
+    use crate::{
+        particle_scene::{ParticleRandom, Visual},
+        passive_object::ObjectWorld,
+        random::SeededRandom,
+    };
+    let archive = Archive::open(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
+        &Default::default(),
+    )?;
+    let random = ParticleRandom {
+        clock: || 0,
+        ..Default::default()
+    };
+    let mut scene = ParticleScene::default();
+    scene.configure(Default::default(), &random);
+    let mut floor = PoisonFloor::default();
+    let mut objects = ObjectWorld::default();
+    for (time, right, expected) in [
+        (0, false, None),
+        (300, false, Some(0)),
+        (600, true, Some(1)),
+    ] {
+        let seed = (0..)
+            .find(|&seed| {
+                let mut r = SeededRandom { seed };
+                (r.next_value() % 5 == 0).then(|| r.next_value() % 2) == expected
+            })
+            .unwrap();
+        random.state.borrow_mut().seed = seed;
+        let point = [100 + time, 123, 70];
+        let count = scene.particles.len();
+        floor.advance(&archive, &mut scene, time, point, right, time)?;
+        assert_eq!(
+            scene.particles.len(),
+            count + usize::from(expected.is_some())
+        );
+        let after = random.state.borrow().seed;
+        floor.advance(&archive, &mut scene, time + 299, [0; 3], !right, time + 299)?;
+        assert_eq!(random.state.borrow().seed, after);
+        let Some(index) = expected else { continue };
+        let p = scene.particles.last().unwrap();
+        let Visual::Animation(path, _) = &p.visual else {
+            unreachable!()
+        };
+        assert!(path.ends_with(&format!("poisonfloor{}.ani", index + 1)));
+        assert_eq!(p.layer()?, dnf_pvf::town::Layer::Bottom);
+        assert_eq!(p.motion.position, [point[0] as f32, 123., 0.]);
+        assert_eq!(p.motion.right, right);
+    }
+    drop(floor);
+    scene.advance_instances(&mut objects, 1000)?;
+    assert_eq!(scene.particles.len(), 2);
+    scene.advance_instances(&mut objects, 10000)?;
+    assert!(scene.particles.is_empty());
+    Ok(())
 }

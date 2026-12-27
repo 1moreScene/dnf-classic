@@ -11,7 +11,7 @@ fn consumable_summons() -> Result<()> {
     let mut assets = Assets::open(&root)?;
     let (mut scene, mut actor) = meteor_test::setup(&mut assets, 0)?;
     let mut font = crate::font::Font::new(assets.font()?)?;
-    let mut canvas = crate::canvas::Canvas::new(640, 480)?;
+    let mut canvas = crate::canvas::Canvas::mobile()?;
     let pvf = &assets.pvf;
     scene.await_finish()?;
     scene.confirm(
@@ -318,7 +318,7 @@ fn consumable_summons_rooms() -> Result<()> {
                 1 + 69 * value / r.attributes.integer(key)?
             );
         }
-        let mut canvas = crate::canvas::Canvas::new(640, 480)?;
+        let mut canvas = crate::canvas::Canvas::mobile()?;
         draw.render(&mut assets, &mut font, &mut canvas)?;
         if let Some(path) = std::env::var_os("DNF_APC_OUTPUT") {
             canvas.save(&std::path::Path::new(&path).join(format!("apc-{now}.png")))?;
@@ -382,7 +382,7 @@ fn consumable_weapon_pixels() -> Result<()> {
         .integer("[dark resistance]")?;
     let mut render =
         |scene: &DungeonScene, actor: &ActiveCharacter, assets: &mut Assets| -> Result<_> {
-            let mut canvas = crate::canvas::Canvas::new(640, 480)?;
+            let mut canvas = crate::canvas::Canvas::mobile()?;
             scene
                 .scene(assets, &mut font, actor)?
                 .render(assets, &mut font, &mut canvas)?;

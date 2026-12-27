@@ -72,6 +72,14 @@ impl Ice {
 }
 
 impl PassiveObject {
+    /// 6CFC20 的浮点加成和 S9 周期；6CF930 立即首发，长帧按实际检查时刻重置。
+    pub(crate) fn spike_king_wave(&mut self,bonus:i32,interval:u16,now:i32)->Result<()> {
+        ensure!(self.definition.index==30553 && interval>0,"invalid SpikeKing wave");
+        self.attack.as_mut().context("missing SpikeKing wave attack")?.damage_bonus=bonus;
+        self.hit_reset=Some((now,i32::from(interval),0));
+        Ok(())
+    }
+
     /// 6D08EF、6D0A1D 只复制登记时的位置和方向，后续由场景推进，原攻击体可随即注销。
     fn spirit_effect(&self, clip: &EffectClip, now: i32) -> Result<WorldAnimation> {
         let [x, y, _] = self.position();
@@ -141,6 +149,15 @@ impl ObjectWorld {
             .context("missing warning child")?;
         let scalar = |b: &[u8]| f32::from_le_bytes(b.try_into().unwrap());
         let params = match (&child.definition.class, data.len()) {
+            // 6CADF0 写定额，6C2170 写伤害加成。精灵王 7F407C 的扩展标记为零。
+            (Class::CNIcePillar,2)=>{
+                child.attack.get_or_insert_default().damage=f32::from(u16::from_le_bytes(data.try_into()?));
+                return Ok(())
+            }
+            (Class::CNDarkSteelLightning(_),5) if data[4]==0=>{
+                child.attack.get_or_insert_default().damage_bonus=scalar(&data[..4]) as i32;
+                return Ok(())
+            }
             // D9A0C4 +374 → 6D0380、D9A45C +374 → 6D0470，首 DWORD 转为伤害加成。
             (Class::CNSpiritHigherWaterIce(_), 4) | (Class::CNSpriitHigherLightThunder(_), 20) => {
                 child

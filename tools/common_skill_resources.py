@@ -106,6 +106,18 @@ def prepare(client, output):
     audio(client, output, False, breakables={'MOON_CURTAIN_LIGHT', 'BUFF_ICON_SET',
           'BUFF_LEAP', 'BUFF_INTUP'}, breakable_group='common-skill')
     swordman_audio(client, output)
+    from gunner_skill_resources import prepare as gunner_skills
+    gunner_skills(client, output)
+    from fighter_skill_resources import prepare as fighter_skills
+    fighter_skills(client, output)
+    from nen_skill_resources import prepare as nen_skills
+    nen_skills(client, output)
+    from brawler_skill_resources import prepare as brawler_skills
+    brawler_skills(client, output)
+    from striker_skill_resources import prepare as striker_skills
+    striker_skills(client, output)
+    from grappler_resources import prepare as grappler_skills
+    grappler_skills(client, output)
     # A18353、A1837A 首次创建与复用另一对白窗的不同翻页声音。
     audio(client, output, False, breakables={'OTHER_PAGE', 'NEXT_PAGE_BUTTON'}, breakable_group='npc-dialog')
     audio(client, output, False, breakables={'POTION_PRODUCTION','DOLL_PRODUCTION'}, breakable_group='expert-production')

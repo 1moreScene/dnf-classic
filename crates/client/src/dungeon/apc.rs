@@ -68,10 +68,14 @@ pub(super) fn contacts(
     effects: &mut Vec<dnf_game::combat::hit_effect::HitEffect>,
 ) -> Result<Vec<HitPacket>> {
     let mut clock = source.runtime.damage.clock;
-    let mut objects = std::mem::take(&mut source.objects.instances);
+    let original = source.objects.instances.len();
+    let mut objects = None;
     let result = (|| {
         let mut packets = vec![];
-        for mut object in std::iter::once(None).chain(objects.iter_mut().map(Some)) {
+        // 本体 +268 必须看见已有炫纹，也不能把本次命中新产生的物件加入当前攻击遍历。
+        for i in 0..=original {
+            if i==1 {objects=Some(std::mem::take(&mut source.objects.instances));}
+            let mut object=objects.as_mut().map(|list|&mut list[i-1]);
             if target.runtime.hp.dead {
                 break;
             }
@@ -90,17 +94,29 @@ pub(super) fn contacts(
                 if Some(packet.attacker) != id {
                     continue;
                 }
-                if let Some(o)=object.as_deref() && o.native_contact_only()
-                    && target.runtime.network_identity.is_none_or(|id|!o.accepts_native_contact(dnf_game::action::Key::Character(id))) {continue;}
-                // 抓取确认后主体只接收当前目标各段的一次直击，物件仍保留自己的命中历史。
-                if object.is_none() && source.grab_target().is_some()
-                    && (packet.stuck || !source.receive_direct(packet.target))
-                {
-                    break;
+                if let Some(o) = object.as_deref_mut() && o.native_contact_only() {
+                    // 角色和 APC 共用 13 的单次消费，身份不符不得耗掉真正受体的命中。
+                    if target.runtime.network_identity != Some(packet.target)
+                        || !o.accepts_native_contact(dnf_game::action::Key::Character(packet.target))
+                        || o.is_single_contact() && !o.accept_single_contact(packet)
+                    {
+                        continue;
+                    }
+                }
+                // 6F21F5、6EFD24 仍检查 STUCK。绑定受体一次只消费一拳，物件保留独立的命中历史。
+                if object.is_none() {
+                    let checked=source.checked_direct_hit();
+                    if (checked || source.grab_target().is_some())
+                        && (target.runtime.network_identity!=Some(packet.target)
+                            || (packet.stuck && !checked) || !source.receive_direct(packet.target)) {
+                        break;
+                    }
                 }
                 packet.clone()
             } else {
                 native=object.as_deref().is_some_and(|o|o.native_contact_only());
+                if native && target.runtime.network_identity.is_some_and(|id|
+                    !object.as_deref().unwrap().accepts_native_contact(dnf_game::action::Key::Character(id))) {continue;}
                 let contact=if object.is_none(){direct}else{None};
                 let Some(p) = attempt_player_hit(
                     source,
@@ -136,7 +152,15 @@ pub(super) fn contacts(
         }
         Ok(packets)
     })();
-    source.objects.instances = objects;
+    if let Some(mut objects)=objects {
+        objects.append(&mut source.objects.instances);
+        source.objects.instances = objects;
+    }
+    if received.is_none() && let Ok(packets)=&result {
+        for packet in packets.iter().filter(|p|!p.stuck && Some(p.attacker)!=source.runtime.network_identity) {
+            source.objects.queue_silver_contact(packet,now)?;
+        }
+    }
     result
 }
 

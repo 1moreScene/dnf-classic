@@ -1,4 +1,4 @@
-//! 活动角色的取消残影和霸体绘制。时间取所属对象，绘制参数不回写主体 ANI。
+//! 活动角色的取消残影、霸体与无敌绘制。时间取所属对象，绘制参数不回写主体 ANI。
 use super::{
     action_entry::ActionMotion, motion_player::BodyMotion, runtime::CharacterRuntime,
     state::CharacterState,
@@ -17,6 +17,17 @@ mod map_layer;
 mod frame_afterimages;
 pub use map_layer::{MapLayerFade, MonoLayer, ScreenPlacement};
 pub use frame_afterimages::{FrameAfterimages, FrameAfterimageParameters};
+
+/// 655190 以固定屏幕锚点绘制 ANI，首次提交时按命中点判断是否可见，后续随时钟自然结束。
+pub struct ScreenAnimation {
+    pub path: &'static str,
+    pub layer: dnf_pvf::town::Layer,
+    pub clock: CNRDAnimation,
+    pub anchor: [i32; 2],
+    pub inherit_zoom: bool,
+    pub origin: [i32; 3],
+    pub visible: std::cell::OnceCell<bool>,
+}
 
 /// 601090 只改实例的前三个 DELAY 和中间两帧透明度。屏幕层不跟随镜头平移。
 #[derive(Clone, Copy)]
@@ -125,6 +136,8 @@ pub struct ArmorFrame {
 
 #[derive(Default)]
 pub struct ActionEffects {
+    /// 6D9C3D 的八方向加法绘制共用当前外观，参数为屏幕距离和透明度。
+    pub radial_dodge: Option<(i32, u8)>,
     cancel: Option<CancelEffect>,
     cancel_draw_started: Option<i32>,
     outline: ArmorOutline,
@@ -137,6 +150,14 @@ pub struct ActionEffects {
 }
 
 impl CharacterRuntime {
+    /// ARA 的无敌显示需要当前主体帧。装备、精灵的 +211C 独立生效，鬼影步自身已有整身重绘。
+    pub fn invincible_brightness(&self) -> Option<u8> {
+        if self.hp.dead || self.resources.motions.current_frame().is_none() {
+            return None;
+        }
+        (self.defense.protected || !self.has_damage_box()).then(|| invincible_brightness(self.elapsed_ms()))
+    }
+
     /// 4BAF30 的普通主体门。防御查询返回一并不触发描边，受击、倒地及翻身动画也不画持续描边。
     pub fn shows_super_armor(&self) -> bool {
         let motions = &self.resources.motions;
@@ -167,15 +188,20 @@ impl ActionEffects {
 
     /// 4E9E79 → 4DD2F0。仅接收成功的主动技能，状态切换之前保存原主体帧号。
     pub fn receive_skill(&mut self, actor: &CharacterRuntime, kind: SkillType) {
-        if actor.action.state != CharacterState::NormalAttack || kind != SkillType::Active {
-            return;
+        if actor.action.state == CharacterState::NormalAttack {
+            self.begin_cancel(actor, kind);
         }
+    }
+
+    /// 4DD2F0 的重入保护和主体快照也用于 6DC31A 在职业状态中触发的取消。
+    pub(crate) fn begin_cancel(&mut self, actor: &CharacterRuntime, kind: SkillType) -> bool {
+        if kind != SkillType::Active { return false; }
         let now = actor.elapsed_ms();
         if self
             .cancel
             .is_some_and(|e| now.wrapping_sub(e.started) < CANCEL_MS)
         {
-            return;
+            return false;
         }
         self.cancel = Some(CancelEffect {
             started: now,
@@ -185,6 +211,7 @@ impl ActionEffects {
                 .current()
                 .and_then(|(key, clock)| Some((key, clock.frame?))),
         });
+        true
     }
 
     /// 4DCF60 模式一。原帧缩放被临时替换，透明度比重入门更早归零。
@@ -323,22 +350,29 @@ impl ArmorOutline {
                 self.armor_entry = None;
             }
         }
-        let color = {
-            // 4A2510 在两个半周期上分别插值，4BC78C 将负绿色分量钳至零。
-            let phase = now % 500;
-            let green = if phase < 250 {
-                interpolate_range(-100., 200., phase, 250)
-            } else {
-                interpolate_range(200., -100., phase - 250, 250)
-            };
-            [255, truncate_i32(green).max(0) as u8, 0]
-        };
+        let color = [255, protection_wave(now), 0];
         Some(ArmorFrame {
             scale_delta,
             color,
             hit_offset: None,
         })
     }
+}
+
+/// 4A2510 在两个半周期上分别插值，4BC78C 将负绿色分量钳至零。
+fn protection_wave(now: i32) -> u8 {
+    let phase = now % 500;
+    let value = if phase < 250 {
+        interpolate_range(-100., 200., phase, 250)
+    } else {
+        interpolate_range(200., -100., phase - 250, 250)
+    };
+    truncate_i32(value).max(0) as u8
+}
+
+/// ARA 的 90CN 0246ED59..0246ED6C 将灰度下限设为 50，持续无敌在波谷仍有轮廓。
+pub(crate) fn invincible_brightness(now: i32) -> u8 {
+    protection_wave(now).max(50)
 }
 
 /// 63C860、87E660、87EDC0 的 CNDrawTail 距离模式。保存世界坐标，绘制时才投影。

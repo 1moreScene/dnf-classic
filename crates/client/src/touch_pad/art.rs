@@ -12,7 +12,25 @@ pub(super) struct Art {
     thumb: Sprite,
     pub(super) wheels: [Sprite; 3],
     indicator: [Sprite; 2],
-    buttons: [[Sprite; 2]; 8],
+    buttons: [[Sprite; 2]; 9],
+}
+
+/// 第二技能以无图案的摇球为底。按下时提亮金边，保留深色中心供实际键名排版。
+fn pressed_key(source: &Sprite) -> Sprite {
+    let mut pixels = source.pixels.as_ref().clone();
+    for [r, g, b, _] in &mut pixels {
+        // 金边的红、蓝色差大，石纹底色接近中性，让高光优先落在金边。
+        let gold = r.saturating_sub(*b);
+        *r = r.saturating_add(gold.saturating_mul(2));
+        *g = g.saturating_add(gold);
+        *b = b.saturating_add(gold / 3);
+    }
+    Sprite {
+        pixels: Arc::new(pixels),
+        additive: Default::default(),
+        raster: Default::default(),
+        ..source.clone()
+    }
 }
 
 /// 透明边裁到实际像素，保留原画布及偏移，避免指示层旋转时逐点遍历整个摇杆。
@@ -101,11 +119,13 @@ impl Art {
                 ]
             };
         }
+        let thumb = layer!("thumb");
+        let second = [thumb.clone(), pressed_key(&thumb)];
         Ok(Self {
             hints: super::hints::Hints::new(),
             base: layer!("base"),
             wheels: [layer!("ring_empty"), layer!("ring_up"), layer!("ring_full")],
-            thumb: layer!("thumb"),
+            thumb,
             indicator: [layer!("indicator-walk"), layer!("indicator-run")],
             buttons: [
                 button!("swordman"),
@@ -116,6 +136,7 @@ impl Art {
                 button!("at_gunner"),
                 button!("jump"),
                 button!("slash"),
+                second,
             ],
         })
     }
@@ -211,12 +232,12 @@ mod tests {
         Ok(())
     }
 
-    /// 八个按键的抬起、按下状态逐个通过实际绘制检查，防止职业或状态重复引用同一图层。
+    /// 所有按键的抬起、按下状态逐个通过实际绘制检查，防止职业或状态重复引用同一图层。
     #[test]
     fn distinct_button_states() -> Result<()> {
         let art = Art::load()?;
         let mut frames = std::collections::HashSet::new();
-        for icon in 0..8 {
+        for icon in 0..9 {
             for pressed in [false, true] {
                 let mut canvas = Canvas::new(92, 92)?;
                 art.button(&mut canvas, [46, 46], 92, icon, pressed, 255);

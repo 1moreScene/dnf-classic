@@ -110,6 +110,37 @@ fn noirpera_audio_original_missing_samples()->Result<()> {
     Ok(())
 }
 
+/// 对照 artifacts/nen-master/audio/verification.json 的原包和原 EXE 记录，分验缺样本、缺标签及可播语音。
+#[test]
+fn fighter_nen_audio_availability() -> Result<()> {
+    let mut audio = AudioProcessor::open(root())?;
+    let group = Group::Object(11, -1);
+    for id in ["BUFF_FASTFIST", "BUFF_SUNCURTAIN", "BUFF_SPIRAL_NEN"] {
+        assert!(matches!(audio.tags[id].kind, Kind::Unavailable), "{id}");
+        assert!(!audio.undefined.contains(id), "{id}");
+        audio.play(id, group, Some(200))?;
+    }
+    // 6F60E0 传的是 R；XML 只有 T 项，查找失败不能回退到 T 或随机普通段。
+    let finish = "NEN_RIGERATK_FIN";
+    assert!(audio.undefined.contains(finish) && !audio.tags.contains_key(finish));
+    audio.play(finish, group, Some(200))?;
+    assert!(audio.voices.is_empty() && audio.pending.is_empty());
+    assert!(samples(&mut audio, RATE as usize)?.iter().flatten().all(|s| *s == 0.));
+
+    // 每项单独解码，排除上一项残音；龙虎啸同时核验两个子项和随机入口。
+    for id in [
+        "FT_FAST_FIST_BUFF", "FT_SUN_CURTAIN", "FT_SPIRAL_NEN", "FT_NEN_TIGER",
+        "NEN_TIGERATK_01", "NEN_TIGERATK_02", "R_NEN_TIGERATK",
+    ] {
+        audio.play(id, group, Some(200))?;
+        let mixed = samples(&mut audio, RATE as usize * 2)?;
+        assert!(mixed.iter().flatten().any(|s| s.abs() > 0.001), "{id}");
+        audio.stop(group);
+        assert!(audio.voices.is_empty() && audio.pending.is_empty(), "{id}");
+    }
+    Ok(())
+}
+
 /// 60010 的重名 SHU_DIE 必须实际解码首条 Wizard 样本，并进入正式混音器。
 #[test]
 fn noirpera_audio_doll_duplicate_sample()->Result<()> {
@@ -249,7 +280,7 @@ fn review_dialog() -> Result<()> {
     let mut assets = Assets::open(root())?;
     assets.load_chinese_numbered_strings()?;
     let mut font = Font::new(assets.font()?)?;
-    let mut canvas = Canvas::new(640, 480)?;
+    let mut canvas = Canvas::mobile()?;
     let mut mixer = AudioProcessor::open(root())?;
     let group = Group::Object(0xffff, 5);
     for (town, level, id) in [(2, 1, 19), (4, 30, 21), (4, 31, 22)] {
@@ -286,7 +317,7 @@ fn review_dialog() -> Result<()> {
         let Parameters::Text(style) = scene.parameters(body)? else {
             unreachable!()
         };
-        let mut text = Canvas::new(640, 480)?;
+        let mut text = Canvas::mobile()?;
         let [x, y] = scene.state(body)?.position;
         fonts
             .body
@@ -812,6 +843,42 @@ fn check_manifest_audio(name: &str) -> Result<()> {
     Ok(())
 }
 
+/// 男女神枪手通用技能的声音使用实际客户端清单和混音器验证。
+#[test]
+fn gunner_skill_audio() -> Result<()> {
+    check_manifest_audio("gunner-skill-audio.json")
+}
+
+/// 魔法师增量包中的施放、循环、命中与召唤音均用正式混音入口解码和播放。
+#[test]
+fn mage_skill_audio() -> Result<()> {
+    check_manifest_audio("mage-audio.json")
+}
+
+/// 元素师的独立语音、持续音及命中声通过正式音频入口验证。
+#[test]
+fn elementalist_skill_audio() -> Result<()> {
+    check_manifest_audio("elementalist-audio.json")
+}
+
+/// 魔道学者独立增量包中有样本的原声音组经过实际混音器。
+#[test]
+fn witch_skill_audio() -> Result<()> {
+    check_manifest_audio("witch-audio.json")
+}
+
+/// 战斗法师和贝亚娜形态共用正式数据库，逐组核对增量声音可解码且能混出样本。
+#[test]
+fn battle_mage_skill_audio() -> Result<()> {
+    check_manifest_audio("battle-mage-audio.json")
+}
+
+/// 召唤师语音、精灵和契约召唤物的音效组均由正式混音器解码。
+#[test]
+fn summoner_skill_audio() -> Result<()> {
+    check_manifest_audio("summoner-audio.json")
+}
+
 /// 鬼剑士技能的语音、挥砍和随机组都必须产生非静音样本。
 #[test]
 fn swordman_skill_audio() -> Result<()> {
@@ -1152,7 +1219,7 @@ fn loops_groups_and_overlap() -> Result<()> {
 fn controls_once() -> Result<()> {
     let mut assets = Assets::open(root())?;
     let mut font = Font::new(assets.font()?)?;
-    let mut canvas = Canvas::new(640, 480)?;
+    let mut canvas = Canvas::mobile()?;
     let mut scene = Scene::from_document(
         "audio",
         Document {

@@ -79,6 +79,9 @@ pub(super) struct Native {
 }
 #[derive(Default)]
 pub(super) struct Instance {
+    pub(super) king:Option<Box<summoner::King>>,
+    /// 83C3C2 的 +3012 属于怪物生命周期，不能随动作的发射记录清空。
+    pub departure_markers:usize,
     pub fire_pending: Vec<[u16;2]>,
     pub fire_notify: Vec<[u16;2]>,
     pub aura: Option<Box<aura::Instance>>,
@@ -508,6 +511,8 @@ impl Battle {
                         ridge::falling_warning(owner, id, data, m.right)
                     } else if let Some(data) = data.filter(|_|m.cold.is_some()) {
                         m.cold_warning(data,m.right,owner,id)
+                    } else if let Some(data)=data.filter(|_|matches!(m.info.monster_index,902|904)) {
+                        m.contract_marker(id,data)
                     } else if let Some(data) = data {
                         if data.direction == 4 {
                             thunder_warning((data.index,data.level,data.speed),owner,id,data.position,m.right)
@@ -779,13 +784,16 @@ impl Battle {
         let members = self.roster.members.iter().flatten().count();
         let Some(m) = self.monsters.iter_mut().find(|m| {
             Some(m.identity()) == p.owner
-                && (m.cold.is_some() || m.avalanche.is_some() || m.tree.is_some() || m.warning_template().is_some() || m.info.monster_index == 3002 || m.data.flower.is_some())
+                && (m.cold.is_some() || m.avalanche.is_some() || m.tree.is_some() || m.warning_template().is_some() || m.info.monster_index == 3002 || m.data.flower.is_some() || m.info.monster_index==902)
                 && m.master() == Some(sender)
                 && m.hp > 0
                 && !m.acknowledged
         }) else {
             return Ok(false);
         };
+        if m.info.monster_index==902 {
+            return m.receive_contract_marker(pvf,p.identity,[x,y],&p.message().body,map,now)
+        }
         if m.cold.is_some() {
             let Ok(data)=WarningData::header(&p.data) else {return Ok(false)};
             if !m.warning_in_bounds(map,x,y)

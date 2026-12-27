@@ -4,6 +4,7 @@ use crate::{
     animation::{AnimationClip, AnimationFrame, CNRDAnimation},
     attack::AttackInfo,
     combat::hit_history::HitHistory,
+    passive_object::visibility::{BodySize, FrameBounds},
 };
 use anyhow::{Context, Result};
 use dnf_pvf::{
@@ -82,9 +83,17 @@ struct BodyInstance {
 /// 每个角色分别持有实例，原声明可共享；切换主体选择本身不重置被选中的时间轴。
 #[derive(Debug)]
 pub struct CharacterMotionPlayer {
+    /// 6EFAC8 取穿戴后实际皮肤的倒地末帧，装备附层不参与定位。
+    pub down_width_left:Option<[i32;2]>,
     character_path: String,
     declaration: Document,
     bodies: BTreeMap<BodyMotion, BodyInstance>,
+    /// ADE330 直接建立的主体及同步附层，与装备表索引分开登记。
+    independent_layers: BTreeMap<BodyMotion, Vec<String>>,
+    /// 职业虚函数对等待、行走、攻击等动作的替换，选择实例时查询。
+    replacements: BTreeMap<BodyMotion, BodyMotion>,
+    /// +394 待机主体首帧的测量结果。身体切换不沿用前一种外观的高度或发射范围。
+    waiting_sizes: BTreeMap<BodyMotion, BodySize>,
     selected: Option<BodyMotion>,
     /// 原 +49E/+4A0，运行时覆盖不修改帧声明，也不属于一次性防御响应。
     damage_type_override: Option<i16>,
@@ -93,11 +102,51 @@ pub struct CharacterMotionPlayer {
     attack_resources: BTreeMap<AttackSelection, AttackInfo>,
     additional_bodies: BTreeMap<BodyMotion, Vec<Arc<AnimationClip>>>,
     weapon_bodies: BTreeMap<BodyMotion, Vec<Arc<AnimationClip>>>,
+    /// 登记需要读图的帧，值只保留本次装入武器的最大右边距。
+    weapon_right: BTreeMap<(BodyMotion, usize), i32>,
     pub temporary_equipment:super::temporary_equipment::TemporaryEquipment,
     pub attack: AttackInfo,
     pub hit_history: HitHistory,
     pub(crate) sounds: Vec<String>,
 }
+
+impl super::runtime::CharacterRuntime {
+    const WAITING_BODY: BodyMotion = BodyMotion { action: ActionMotion::Waiting, index: 0 };
+
+    /// 4CBDCB 重查 +394 主体。身高走 +15C，5AF5DC 的粒子半宽来自同一主体的左右边距。
+    fn refresh_waiting_size(&mut self) {
+        let motions = &self.resources.motions;
+        let key = motions.replacements.get(&Self::WAITING_BODY).copied().unwrap_or(Self::WAITING_BODY);
+        if let Some(size) = motions.waiting_sizes.get(&key) {
+            self.height = size.height;
+            self.idle_half_width = size.idle_half_width;
+        }
+    }
+
+    /// 换装刷新原待机主体时仍按当前映射选取身高。变身期间更新的原外观在解除时生效。
+    pub fn install_waiting_bounds(&mut self, bounds: FrameBounds) {
+        self.resources.motions.waiting_sizes.insert(Self::WAITING_BODY, BodySize {
+            height: bounds.top,
+            idle_half_width: Some(bounds.half_width()),
+        });
+        self.refresh_waiting_size();
+    }
+
+    /// 7560A5、755F0B 清除 +15C 后重选待机主体，不回拨已经开始的收招动画。
+    pub(crate) fn replace_bodies(&mut self, mappings: impl IntoIterator<Item = (BodyMotion, BodyMotion)>) {
+        let motions = &mut self.resources.motions;
+        if !motions.replacements.contains_key(&Self::WAITING_BODY) {
+            motions.waiting_sizes.insert(Self::WAITING_BODY, BodySize {
+                height: self.height,
+                idle_half_width: self.idle_half_width,
+            });
+        }
+        motions.replacements.clear();
+        motions.replacements.extend(mappings);
+        self.refresh_waiting_size();
+    }
+}
+
 impl CharacterMotionPlayer {
     /// 从所属职业 CHR 装入所需主体 ANI；不把鬼剑士三段普攻或跳跃帧写进公共装载器。
     pub fn load(archive: &Archive, character_path: &str, now_ms: i32) -> Result<Self> {
@@ -147,9 +196,13 @@ impl CharacterMotionPlayer {
             }
         }
         Ok(Self {
+            down_width_left:None,
             character_path: character_path.into(),
             declaration,
             bodies,
+            independent_layers: BTreeMap::new(),
+            replacements: BTreeMap::new(),
+            waiting_sizes: BTreeMap::new(),
             selected: None,
             damage_type_override: None,
             equipment_super_armor: None,
@@ -157,11 +210,16 @@ impl CharacterMotionPlayer {
             attack_resources: BTreeMap::new(),
             additional_bodies: BTreeMap::new(),
             weapon_bodies: BTreeMap::new(),
+            weapon_right: BTreeMap::new(),
             temporary_equipment:Default::default(),
             attack: AttackInfo::default(),
             hit_history: HitHistory::default(),
             sounds: Vec::new(),
         })
+    }
+    /// 6EFAEB 与怪物共用锚点投影，未装入末帧时不伪造图片尺寸。
+    pub(crate) fn mount_offset(&self)->Option<i32> {
+        self.down_width_left.map(super::grab::Grab::mount_offset)
     }
     /// 按职业入口引用的 etc motion 下标延迟建立主体，保留原空槽与编号。
     pub fn load_extra(
@@ -203,6 +261,49 @@ impl CharacterMotionPlayer {
             });
         }
         Ok(key)
+    }
+    /// 7460DE 等直接构造主体和附加 ANI。内部句柄排在全部 CHR 声明之后，不占脚本空槽。
+    pub(crate) fn load_independent_body(
+        &mut self, archive: &Archive, layers: Vec<String>, now_ms: i32,
+    ) -> Result<BodyMotion> {
+        let path = layers.first().context("empty independent body")?.clone();
+        if let Some((&key, _)) = self.independent_layers.iter().find(|(_, existing)| **existing == layers) {
+            return Ok(key);
+        }
+        let start = match self.declaration.motions.get("[etc motion]") {
+            Some(Paths::List { paths }) => paths.len(),
+            Some(Paths::Single { .. }) => 1,
+            None => 0,
+        };
+        let key = BodyMotion { action: ActionMotion::Extra, index: start + self.independent_layers.len() };
+        let load = |name: &str| -> Result<_> {
+            Ok(Arc::new(AnimationClip::from_animation(&Animation::parse(&archive.read(name)?)?)?))
+        };
+        let animation = CNRDAnimation::new(load(&path)?, now_ms)?;
+        let additional = layers.iter().skip(1).map(|name| load(name)).collect::<Result<_>>()?;
+        self.bodies.insert(key, BodyInstance { path, animation });
+        self.install_additional_bodies(key, additional)?;
+        self.independent_layers.insert(key, layers);
+        Ok(key)
+    }
+    /// 变身主体只用自己绑定的层，换装重新建图时同样走这个入口。
+    pub fn independent_layers(&self, key: BodyMotion) -> Option<&[String]> {
+        self.independent_layers.get(&key).map(Vec::as_slice)
+    }
+    /// 7AA210 直接选取独立待机主体，排除发光层、武器层和受击框。纯内存归档不打开磁盘资源。
+    pub(crate) fn measure_waiting_body(
+        &mut self, archive: &Archive, key: BodyMotion, manifests: &[&str],
+    ) -> Result<()> {
+        if archive.source_directory().is_none() {
+            return Ok(());
+        }
+        let path = &self.bodies.get(&key).context("missing waiting body")?.path;
+        let frame = crate::animation::bounds::BodyFrames::default().first(archive, manifests, path, 1.)?;
+        self.waiting_sizes.insert(key, BodySize {
+            height: frame.map_or(0, |bounds| bounds.top),
+            idle_half_width: frame.map(|bounds| bounds.half_width()),
+        });
+        Ok(())
     }
     /// 资源查询不创建临时动画；未声明的路径按原可空资源接口返回 None。
     pub fn body_motion(&self, action: ActionMotion, index: usize) -> Option<BodyMotion> {
@@ -262,7 +363,7 @@ impl CharacterMotionPlayer {
                 "unloaded character body motion"
             );
         }
-        self.selected = motion;
+        self.selected = motion.map(|key| self.replacements.get(&key).copied().unwrap_or(key));
         Ok(())
     }
     /// 当前选择及时间轴供动作、绘制和碰撞共同借用，避免 UI 另起一份角色时钟。
@@ -344,7 +445,8 @@ impl CharacterMotionPlayer {
         self.current().map(|(key, animation)| MotionSnapshot {
             frame: animation.frame.map_or(-1, |frame| frame as i32),
             finished: animation.finished,
-            is_jump_motion: key.action == ActionMotion::Jump,
+            is_jump_motion: key.action == ActionMotion::Jump || self.replacements
+                .get(&BodyMotion {action: ActionMotion::Jump, index: 0}) == Some(&key),
         })
     }
     /// 命中几何与绘制使用此处相同的当前帧，不能为攻击独立推进帧号。
@@ -429,8 +531,42 @@ impl CharacterMotionPlayer {
         for clip in &mut clips {
             Arc::make_mut(clip).copy_frame_delays_from(&body.animation.clip);
         }
+        for ((key, _), value) in &mut self.weapon_right {
+            if *key == motion { *value = 0; }
+        }
         self.weapon_bodies.insert(motion,clips);
         Ok(())
+    }
+    /// 登记原技能用 AD61F0 读取的装备帧。没有登记的动作不触发额外的图像读取。
+    pub(crate) fn request_weapon_right(&mut self, motion: BodyMotion, frame: usize) {
+        self.weapon_right.entry((motion, frame)).or_default();
+    }
+    /// 无边距读取者时让逻辑端逐层释放已解析的 ANI，不额外保存所有原帧。
+    pub(super) fn needs_weapon_frame(&self, motion: BodyMotion) -> bool {
+        self.weapon_right.keys().any(|(key, _)| *key == motion)
+    }
+    /// 748843…7488D1 从零开始依次比较每份 EquipmentAniSet。帧数不足的层不参与。
+    pub fn measure_weapon_layers(
+        &mut self, motion: BodyMotion,
+        mut measure: impl FnMut(usize, usize) -> Result<crate::passive_object::visibility::FrameBounds>,
+    ) -> Result<()> {
+        if self.weapon_right.is_empty() { return Ok(()); }
+        let Some(clips) = self.weapon_bodies.get(&motion) else { return Ok(()) };
+        for (&(key, frame), value) in &mut self.weapon_right {
+            if key != motion { continue; }
+            let mut maximum = 0;
+            for (layer, clip) in clips.iter().enumerate() {
+                if frame < clip.frames.len() {
+                    maximum = maximum.max(measure(layer, frame)?.right);
+                }
+            }
+            *value = maximum;
+        }
+        Ok(())
+    }
+    /// 7488D3 直接读取装备图像最右边距，不将攻击框、主体或技能附层纳入。
+    pub(crate) fn weapon_image_right(&self, motion: BodyMotion, frame: usize) -> i32 {
+        self.weapon_right.get(&(motion, frame)).copied().unwrap_or_default()
     }
     /// 744DA7→46EDF0 遍历武器层，45E2F0 取同号动作，AD8030 按指定帧号读取攻击框。
     pub(crate) fn weapon_attack_extent(&self,motion:BodyMotion,frame:usize,include_body:bool)->i32 {

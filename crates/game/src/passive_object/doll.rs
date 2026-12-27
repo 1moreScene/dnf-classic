@@ -3,7 +3,7 @@ use super::*;
 use crate::{character::runtime::CharacterRuntime,skill::SkillModifierChain};
 use dnf_protocol::peer::{SummonPacket,SummonParameters};
 
-pub(super) struct State {pub grade:u8,source:Option<Identity>,delivered:bool}
+pub(super) struct State {pub grade:u8,source:Option<Identity>,delivered:std::cell::Cell<bool>}
 #[derive(Clone)]
 pub(super) struct Declaration {id:u32,packet:SummonPacket}
 impl Declaration {
@@ -56,12 +56,21 @@ impl PassiveObject {
     /// 原追加区是一个 BYTE；三表示普通舒露露，零至二由改良技能自己的动画分支处理。
     pub(super) fn install_doll_parameters(&mut self,source:&CharacterRuntime,_modifier:&mut SkillModifierChain,data:&[u8])->Result<()> {
         ensure!(data.len()==1 && data[0]<=3,"invalid ProvocationDollCreater data");
-        ensure!(data[0]==3,"improved ProvocationDollCreater not loaded");
-        self.doll=Some(State{grade:data[0],source:source.network_identity,delivered:false});Ok(())
+        if data[0]!=3 {
+            ensure!(source.skills.skills.get(&93).is_some_and(|s|s.level>0),"missing improved doll");
+            let super::factory::Class::ProvocationDollCreater(layers)=&self.definition.class else{unreachable!()};
+            let index=usize::from(data[0])*2;
+            let [body,light]=layers.get(index..index+2).context("missing pumpkin pair")? else{unreachable!()};
+            let now=self.motion.spawn.at;
+            let glow=light.start(now,0.)?;
+            self.install_motion(body.path.clone(),Some(body.clip.clone()),now)?;
+            self.attached.push(glow);
+        }
+        self.doll=Some(State{grade:data[0],source:source.network_identity,delivered:false.into()});Ok(())
     }
     /// 5F5F60 从物件读取队伍、构造等级和方向，+2DC 的实际调用对象仍为角色来源。
     fn doll_declaration(&self)->Result<Option<Declaration>> {
-        let Some(state)=self.doll.as_ref().filter(|s|!s.delivered) else{return Ok(None)};
+        let Some(state)=self.doll.as_ref().filter(|s|!s.delivered.get()) else{return Ok(None)};
         let Some(source)=state.source else{return Ok(None)};
         let Some(team)=self.candidate().team else{return Ok(None)};
         let mut position=self.position();position[2]=0;
@@ -71,7 +80,7 @@ impl PassiveObject {
     }
     /// 完整原更新只在控制端且高度等于零时召唤，原角色已离场时两个席位都移除投掷物。
     pub(super) fn advance_doll(&mut self)->Result<Option<Declaration>> {
-        if self.dead || self.doll.as_ref().is_none_or(|s|s.delivered){return Ok(None);}
+        if self.dead || self.doll.as_ref().is_none_or(|s|s.delivered.get()){return Ok(None);}
         let Some(source)=self.doll.as_ref().unwrap().source else{return Ok(None)};
         if !self.scene.iter().any(|c|c.network==Some(source) && c.alive) {self.destroy()?;return Ok(None);}
         if self.remote || self.position()[2]!=0{return Ok(None);}
@@ -100,7 +109,13 @@ impl ObjectWorld {
             .or_else(||self.instances.iter().find(|o|o.doll_declaration().ok().flatten().is_some_and(|d|d.accepts(p))).map(|o|o.id));
         if let Some(id)=id {
             self.doll_declarations.retain(|d|d.id!=id);
-            if let Some(state)=self.instances.iter_mut().find(|o|o.id==id).and_then(|o|o.doll.as_mut()){state.delivered=true;}
+            if let Some(state)=self.instances.iter().find(|o|o.id==id).and_then(|o|o.doll.as_ref()){state.delivered.set(true);}
         }
+    }
+
+    /// 远端只能消费当前 15h 投掷实例的声明。核销发生在独立怪物号及参数通过工厂校验之后。
+    pub(crate) fn remote_doll_delivery(&self,p:&SummonPacket)->Option<&std::cell::Cell<bool>> {
+        self.instances.iter().find(|o|o.remote && !o.dead &&
+            o.doll_declaration().ok().flatten().is_some_and(|d|d.accepts(p)))?.doll.as_ref().map(|s|&s.delivered)
     }
 }

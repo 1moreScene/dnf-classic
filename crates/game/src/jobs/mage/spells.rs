@@ -7,7 +7,7 @@ use dnf_protocol::peer::{ObjectDirection,ParticleMovement,PassiveObjectPacket,St
 use dnf_pvf::{Archive,particle::ParticleDocument};
 use std::{collections::BTreeMap,sync::Arc};
 
-struct Template {definition:Arc<ObjectDefinition>,particle:Option<Arc<ParticleDocument>>}
+pub(super) struct Template {pub(super) definition:Arc<ObjectDefinition>,pub(super) particle:Option<Arc<ParticleDocument>>}
 
 /// 733030 的两次严格比较，输入随机数已经经过原千分位取模。
 pub(super) fn grade_from_draw(success:i32,great:i32,draw:i32)->i32 {
@@ -20,8 +20,8 @@ fn friendly<'a>(r:&'a CharacterRuntime,selected:i32,modifier:&mut SkillModifierC
         .find(|s|(0..s.data.static_data.len()).any(|i|s.static_data(i as i32,Some(modifier))==selected))
 }
 
-/// 完整 733030 原执行已覆盖无亲和及本次 APC 的亲和等级；糖果两条 appendage 由其技能所有者安装。
-fn experiment(r:&mut CharacterRuntime,selected:i32,modifier:&mut SkillModifierChain)->Result<i32> {
+/// 733030 先读取主技能与亲和映射，随后才查询本次有效的糖果和成功预感。
+pub(super) fn thresholds(r:&CharacterRuntime,selected:i32,modifier:&mut SkillModifierChain)->Result<(i32,i32)> {
     let skill=r.skills.skills.get(&selected).context("missing experiment skill")?;
     let mut success=skill.static_data(1,Some(modifier));
     let mut great=skill.static_data(2,Some(modifier));
@@ -29,8 +29,7 @@ fn experiment(r:&mut CharacterRuntime,selected:i32,modifier:&mut SkillModifierCh
         success=success.wrapping_add(friend.level_data(skill.static_data(4,Some(modifier)),friend.level,Some(modifier)));
         great=great.wrapping_add(friend.level_data(skill.static_data(5,Some(modifier)),friend.level,Some(modifier)));
     }
-    ensure!(!r.common_skills.active(97) && !r.common_skills.active(110),"experiment appendage not loaded");
-    Ok(grade_from_draw(success,great,(r.damage.random_value()%1000) as i32))
+    Ok((success,great))
 }
 
 /// 752A02 的 WORD、DWORD、BYTE 宽度和静态十六至二十五列必须保持原样。
@@ -69,12 +68,18 @@ pub(super) fn jol_data(r:&CharacterRuntime,fraction:i32,air:bool,modifier:&mut S
 }
 
 #[derive(Default)]
-pub(in crate::jobs) struct Spells {templates:BTreeMap<i32,Template>,halloween_warning:Option<MonsterWarning>}
+pub(in crate::jobs) struct Spells {
+    pub(super) templates:BTreeMap<i32,Template>,
+    pub(in crate::jobs) potions:super::witch::potions::Potions,
+    halloween_warning:Option<MonsterWarning>
+}
 impl Spells {
     /// 对象、PTL 均来自当前已学技能的原创建入口，远端不能自行指定资源路径。
     pub fn load(&mut self,pvf:&Archive,r:&CharacterRuntime)->Result<()> {
-        for (skill,index,path) in [(15,23008,None),(17,23010,Some("character/mage/particle/launchfluorescent.ptl")),
-            (27,23013,Some("character/mage/particle/halloweenbuster.ptl")),(43,23017,Some("character/mage/particle/provocationdoll.ptl")),(57,23023,None),(100,23043,None)] {
+        for (skill,index,path) in [(15,23008,None),(16,23009,Some("character/mage/particle/launchfrosthead.ptl")),
+            (99,23041,None),(101,23046,None),
+            (17,23010,Some("character/mage/particle/launchfluorescent.ptl")),(18,23011,None),
+            (27,23013,Some("character/mage/particle/halloweenbuster.ptl")),(43,23017,Some("character/mage/particle/provocationdoll.ptl")),(55,23020,None),(56,23021,None),(57,23023,None),(59,23027,None),(100,23043,None)] {
             if !r.skills.skills.get(&skill).is_some_and(|s|s.level>0) {continue;}
             self.templates.insert(skill,Template{definition:ObjectDefinition::load(pvf,index)?.into(),
                 particle:path.map(|p|moving::load_motion(pvf,p)).transpose()?});
@@ -85,8 +90,21 @@ impl Spells {
     }
     /// 743170 将准备语音与释放创建分开，附加数据只在控制端采样一次。
     pub fn entered(&self,r:&mut CharacterRuntime,cast:Casting,fraction:i32,air:bool,modifier:&mut SkillModifierChain,world:&mut ObjectWorld)->Result<()> {
+        if super::summoner::SKILLS.contains(&cast.skill) {return super::summoner::entered(r,cast,modifier,world);}
+        if matches!(cast.skill,99|101) {
+            return self.potions.cast(r,cast,modifier,world,&self.templates[&cast.skill]);
+        }
         if cast.phase==CastingPhase::Preparing {
-            if matches!(cast.skill,15|17|27|43){return Ok(());}
+            if matches!(cast.skill,15..=18|27|43){return Ok(());}
+            // 74F524 光标只在控制席生成，APC 仍按本次 AI 目标选点。
+            if cast.skill==57 && r.controlling && !world.action_scene().iter().any(|c|c.network==r.network_identity && c.kind==crate::action::Kind::Apc) {
+                let s=&r.skills.skills[&57];
+                let [x,y,_]=r.position();
+                let distance=s.static_data(1,Some(modifier));
+                let sx=s.static_data(2,Some(modifier)).wrapping_mul(r.movement.animation_rate)/1000;
+                let sy=s.static_data(3,Some(modifier)).wrapping_mul(r.movement.animation_rate)/1000;
+                r.start_target_cursor(x.wrapping_add(if r.resources.facing==MovementDirection::Right {distance}else{-distance}),y,sx,sy,0)?;
+            }
             r.resources.play(match cast.skill {57=>"WZ_FLAMES",100=>"WZ_ENHANCED_MISSILE",_=>anyhow::bail!("mage spell producer not loaded")});
             return Ok(());
         }
@@ -97,7 +115,7 @@ impl Spells {
             position[0]=position[0].wrapping_add(if right {if air {73}else{68}}else{if air {-73}else{-68}});
             if !air {position[2]=position[2].wrapping_add(53);}
             let data=jol_data(r,fraction,air,modifier)?;
-            if r.controlling {self.stationary(t,r,world,r.skills.skills[&15].level,position,right.into(),&data,modifier,None)?;}
+            if r.controlling {Self::stationary(t,r,world,r.skills.skills[&15].level,position,right.into(),&data,modifier,None)?;}
             if air {
                 let mastery=r.skills.skills.get(&42).context("air LaunchJOL passive missing")?;
                 let speed=mastery.static_data(0,Some(modifier));let lift=mastery.static_data(1,Some(modifier));
@@ -107,6 +125,27 @@ impl Spells {
                 r.action.set_gravity(crate::character::state::GravityMode::WeightAdjusted,0,&mut r.physics,&mut r.resources)?;
                 r.physics.set_velocity(2,lift as f32)?;
             }
+        } else if cast.skill==16 && r.controlling {
+            let skill=&r.skills.skills[&16];
+            let column=match r.resources.input_directions[1] {
+                MovementDirection::Up=>1,
+                MovementDirection::Down=>3,
+                _=>2,
+            };
+            position[0]=position[0].wrapping_add(if right {42}else{-42});
+            position[2]=position[2].wrapping_add(100);
+            let doc=Self::frost_motion(t,skill,modifier,fraction,column)?;
+            let packet=PassiveObjectPacket{
+                owner:r.network_identity.unwrap_or([u16::MAX,0]),identity:[u16::MAX,0],secondary:[u16::MAX,0],
+                index:t.definition.index as u16,parameter:skill.level,motion:moving::movement(&doc,position,right)?,
+                data:(fraction as u16).to_le_bytes().to_vec(),
+            };
+            Self::moving(t,r,world,doc,packet,modifier,false)?;
+        } else if cast.skill==18 && r.controlling {
+            position[0]=position[0].wrapping_add(if right {44}else{-44});
+            position[2]=position[2].wrapping_add(60);
+            Self::stationary(t,r,world,r.skills.skills[&18].level,position,right.into(),
+                &(fraction as u16).to_le_bytes(),modifier,None)?;
         } else if cast.skill==27 {
             if r.controlling {
                 let skill=&r.skills.skills[&27];
@@ -121,16 +160,16 @@ impl Spells {
                     skill.level,(fraction as u16).to_le_bytes().to_vec(),r.resources.now_ms,None)?;
             }
         } else if cast.skill==43 {
-            ensure!(!r.skills.skills.get(&93).is_some_and(|s|s.level>0),"improved ProvocationDoll casting not loaded");
+            let grade=self.potions.doll_grade(r)?;
             if r.controlling {
                 position[0]=position[0].wrapping_add(if right {50}else{-50});position[2]=position[2].wrapping_add(33);
                 let doc=t.particle.as_ref().context("missing ProvocationDoll particle")?.clone();
                 let packet=PassiveObjectPacket{owner:r.network_identity.unwrap_or([u16::MAX,0]),identity:[u16::MAX,0],secondary:[u16::MAX,0],
                     index:t.definition.index as u16,parameter:r.skills.skills[&43].level_data(3,r.skills.skills[&43].level,Some(modifier)),
-                    motion:moving::movement(&doc,position,right)?,data:vec![3]};
-                self.moving(t,r,world,doc,packet,modifier,false)?;
+                    motion:moving::movement(&doc,position,right)?,data:vec![grade]};
+                Self::moving(t,r,world,doc,packet,modifier,false)?;
             }
-            r.resources.play("WZ_SHURR");
+            r.resources.play(if grade==3 {"WZ_SHURR"}else{"WZ_IMPROVED_SHURURU"});
         } else if cast.skill==57 {
             if r.controlling {
                 let skill=&r.skills.skills[&57];let distance=skill.static_data(1,Some(modifier));
@@ -138,16 +177,19 @@ impl Spells {
                 let target=world.action_scene().iter().find(|c|c.network==r.network_identity && c.kind==crate::action::Kind::Apc)
                     .and_then(|c|c.ai_target).and_then(|key|world.action_scene().iter().find(|c|c.key==key && c.alive))
                     .map_or(fallback,|c|[c.position[0],c.position[1]]);
+                let target=r.cursor_position().unwrap_or(target);
+                let level=skill.level;
+                r.clear_target_cursor();
                 // 74F6B7 直接调用 4FA3A0，原方向四不经 4FA8F0 转为本体左右方向。
-                self.stationary(t,r,world,skill.level,[target[0],target[1],0],ObjectDirection::Neutral,&[],modifier,None)?;
+                Self::stationary(t,r,world,level,[target[0],target[1],0],ObjectDirection::Neutral,&[],modifier,None)?;
             }
         } else if cast.skill==100 {
             if !r.controlling{return Ok(());}
             position[0]=position[0].wrapping_add(if right {44}else {-44});position[2]=position[2].wrapping_add(60);
-            let grade=experiment(r,100,modifier)?;
+            let grade=super::witch::experiment(r,100,modifier)?;
             let data=enhanced_data(r,grade,modifier)?;
-            self.stationary(t,r,world,grade,position,right.into(),&data,modifier,None)?;
-        } else {
+            Self::stationary(t,r,world,grade,position,right.into(),&data,modifier,None)?;
+        } else if cast.skill==17 {
             if !r.controlling{return Ok(());}
             position[2]=position[2].wrapping_add(60);
             let skill=&r.skills.skills[&17];
@@ -160,13 +202,13 @@ impl Spells {
                 let motion=moving::movement(&doc,position,right)?;
                 let packet=PassiveObjectPacket{owner:r.network_identity.unwrap_or([u16::MAX,0]),identity:[u16::MAX,0],secondary:[u16::MAX,0],
                     index:t.definition.index as u16,parameter:skill.level,motion,data:(fraction as u16).to_le_bytes().to_vec()};
-                self.moving(t,r,world,doc.into(),packet,modifier,false)?;
+                Self::moving(t,r,world,doc.into(),packet,modifier,false)?;
             }
         }
         Ok(())
     }
     /// 4FA3A0 的实例先分配身份，再向同一派生消费者安装来源和字节，创建包随实例发布。
-    fn stationary(&self,t:&Template,r:&CharacterRuntime,world:&mut ObjectWorld,parameter:i32,position:[i32;3],direction:ObjectDirection,
+    pub(super) fn stationary(t:&Template,r:&CharacterRuntime,world:&mut ObjectWorld,parameter:i32,position:[i32;3],direction:ObjectDirection,
         data:&[u8],modifier:&mut SkillModifierChain,peer:Option<[u16;2]>)->Result<()> {
         if !world.permits_creation(r.network_identity.map(crate::action::Key::Character),t.definition.index) {return Ok(());}
         let id=world.stationary_with_binding(ObjectSpawn{definition:t.definition.clone(),level:parameter,master:r.network_identity.map(crate::action::Key::Character)},
@@ -180,7 +222,7 @@ impl Spells {
         Ok(())
     }
     /// 4FA610 与完整 PTL 保持同一初始时钟，接收端不会再次生成角度或随机成功档位。
-    fn moving(&self,t:&Template,r:&CharacterRuntime,world:&mut ObjectWorld,doc:Arc<ParticleDocument>,packet:PassiveObjectPacket<ParticleMovement>,
+    pub(super) fn moving(t:&Template,r:&CharacterRuntime,world:&mut ObjectWorld,doc:Arc<ParticleDocument>,packet:PassiveObjectPacket<ParticleMovement>,
         modifier:&mut SkillModifierChain,peer:bool)->Result<()> {
         if !world.permits_creation(r.network_identity.map(crate::action::Key::Character),t.definition.index) {return Ok(());}
         let id=world.spawn_registered(ObjectSpawn{definition:t.definition.clone(),level:packet.parameter,master:r.network_identity.map(crate::action::Key::Character)},
@@ -195,20 +237,46 @@ impl Spells {
         p:PassiveObjectPacket<ParticleMovement>,seat:u8)->Result<bool> {
         let Some((&selected,t))=self.templates.iter().find(|(_,t)|t.definition.index==u32::from(p.index) && t.particle.is_some()) else{return Ok(false)};
         if r.controlling || Some(p.owner)!=r.network_identity || p.secondary!=[u16::MAX,0]
+            || !r.skills.skills.get(&selected).is_some_and(|s|s.level>0)
+            || !world.permits_creation(Some(crate::action::Key::Character(p.owner)),t.definition.index)
             || p.identity[0]!=passive_network(seat) || p.identity[1]==u16::MAX || p.identity==p.owner
             || world.instances.iter().any(|o|o.peer_id==Some(p.identity)) {return Ok(false);}
         if selected==43 {
             let skill=&r.skills.skills[&43];
-            if p.data!=[3] || p.parameter!=skill.level_data(3,skill.level,Some(modifier))
-                || r.skills.skills.get(&93).is_some_and(|s|s.level>0) {return Ok(false);}
+            let Ok(grade)=self.potions.doll_grade(r) else{return Ok(false)};
+            if grade!=3 && !self.potions.can_receive(43) || p.data!=[grade] || p.parameter!=skill.level_data(3,skill.level,Some(modifier)) {return Ok(false);}
             let doc=t.particle.as_ref().context("missing Doll particle")?.clone();
             if moving::movement(&doc,p.motion.position,p.motion.right)?!=p.motion {return Ok(false);}
-            self.moving(t,r,world,doc,p,modifier,true)?;return Ok(true);
+            Self::moving(t,r,world,doc,p,modifier,true)?;
+            if grade!=3 {self.potions.received();}
+            return Ok(true);
         }
-        if selected!=17 || p.data.len()!=2 {return Ok(false);}
+        if !matches!(selected,16|17) || p.data.len()!=2 {return Ok(false);}
         let fraction=u16::from_le_bytes(p.data.as_slice().try_into()?);if fraction>1000{return Ok(false);}
+        if selected==16 {
+            let Some(skill)=r.skills.skills.get(&16).filter(|s|s.level>0 && s.level==p.parameter) else {return Ok(false)};
+            for column in 1..=3 {
+                let doc=Self::frost_motion(t,skill,modifier,i32::from(fraction),column)?;
+                if moving::movement(&doc,p.motion.position,p.motion.right)?==p.motion {
+                    Self::moving(t,r,world,doc,p,modifier,true)?;
+                    return Ok(true);
+                }
+            }
+            return Ok(false);
+        }
         let Some(doc)=Self::fluorescent_motion(t,r,modifier,&p,Some(fraction))? else{return Ok(false)};
-        self.moving(t,r,world,doc,p,modifier,true)?;Ok(true)
+        Self::moving(t,r,world,doc,p,modifier,true)?;Ok(true)
+    }
+
+    /// 74EDCB..74EEB4 出手取上下键，只覆写 PTL 的寿命和 Z 轴第一速度。接收端复用同一模板。
+    fn frost_motion(t:&Template,skill:&CNRDSkill,modifier:&mut SkillModifierChain,
+        fraction:i32,column:i32)->Result<Arc<ParticleDocument>> {
+        let mut doc=t.particle.as_ref().context("missing frost head particle")?.as_ref().clone();
+        doc.life=Some(crate::numeric::truncate_i32(crate::random::interpolate_range(
+            skill.level_data(2,skill.level,Some(modifier)) as f32,
+            skill.level_data(3,skill.level,Some(modifier)) as f32,fraction,1000)));
+        doc.axes[2].first[0]=skill.static_data(column,Some(modifier));
+        Ok(Arc::new(doc))
     }
 
     /// 743170 的施法包可精确复算蓄力。82823C 的复制包没有蓄力 WORD，寿命须能由该技能插值得到。
@@ -217,7 +285,7 @@ impl Spells {
         p: &PassiveObjectPacket<ParticleMovement>, fraction: Option<u16>,
     ) -> Result<Option<Arc<ParticleDocument>>> {
         let Some(skill) = r.skills.skills.get(&17) else {return Ok(None)};
-        if p.parameter != skill.level || u32::from(p.index) != t.definition.index {return Ok(None);}
+        if skill.level <= 0 || p.parameter != skill.level || u32::from(p.index) != t.definition.index {return Ok(None);}
         let count = skill.static_data(1, Some(modifier));
         if count <= 0 || !(0..count).any(|i| i*360/count == i32::from(p.motion.rotation[0])) {
             return Ok(None);
@@ -249,15 +317,25 @@ impl Spells {
     pub fn receive_stationary<const N:usize>(&self,r:&CharacterRuntime,world:&mut ObjectWorld,modifier:&mut SkillModifierChain,
         p:StationaryObjectPacket<N>,seat:u8)->Result<bool> {
         let Some((&skill,t))=self.templates.iter().find(|(_,t)|t.definition.index==u32::from(p.index) && t.particle.is_none()) else{return Ok(false)};
+        if p.owner.is_none() || !r.skills.skills.get(&skill).is_some_and(|s|s.level>0)
+            || !world.permits_creation(p.owner.map(crate::action::Key::Character), t.definition.index) {return Ok(false);}
+        if matches!(skill,55|56|59) {return self.receive_storm(skill,r,world,modifier,p,seat);}
         if r.controlling || p.owner!=r.network_identity || p.identity[0]!=passive_network(seat) || p.identity[1]==u16::MAX
             || p.owner==Some(p.identity) || !(p.direction.horizontal() || skill==57 && p.direction==ObjectDirection::Neutral)
             || world.instances.iter().any(|o|o.peer_id==Some(p.identity)) {return Ok(false);}
-        let expected=if skill==100 {
+        let expected=if matches!(skill,99|101) {
+            if p.parameter!=0 || !self.potions.can_receive(skill) {return Ok(false);}
+            self.potions.payload(r,skill,modifier)?
+        } else if skill==100 {
             if !(0..=2).contains(&p.parameter){return Ok(false);}
             enhanced_data(r,p.parameter,modifier)?
         } else if skill==57 {
             if N!=0 || p.parameter!=r.skills.skills[&57].level || p.direction!=ObjectDirection::Neutral || p.position[2]!=0 {return Ok(false);}
             vec![]
+        } else if skill==18 {
+            if N!=2 || p.parameter<=0 || p.parameter!=r.skills.skills[&18].level
+                || u16::from_le_bytes(p.data[..].try_into()?)>1000 {return Ok(false);}
+            p.data.to_vec()
         } else {
             if p.parameter!=r.skills.skills[&skill].level || !matches!(N,6|10) {return Ok(false);}
             let fraction=u16::from_le_bytes(p.data[..2].try_into()?);if fraction>1000{return Ok(false);}
@@ -265,14 +343,17 @@ impl Spells {
             jol_data(r,i32::from(fraction),N==10,modifier)?
         };
         if p.data.as_slice()!=expected {return Ok(false);}
-        self.stationary(t,r,world,p.parameter,p.position.map(i32::from),p.direction,&p.data,modifier,Some(p.identity))?;Ok(true)
+        Self::stationary(t,r,world,p.parameter,p.position.map(i32::from),p.direction,&p.data,modifier,Some(p.identity))?;
+        if matches!(skill,99|101) {self.potions.received();}
+        Ok(true)
     }
 
     /// 原 4FAA40 的一百二十九字节声明必须包含本技能 PTL 和原蓄力 WORD，后继由预警实例验收。
     pub fn receive_warning(&self,r:&CharacterRuntime,world:&mut ObjectWorld,p:StationaryObjectPacket<129>,seat:u8)->Result<bool> {
         let Some(t)=self.templates.get(&27) else{return Ok(false)};
         let Some(warning)=&self.halloween_warning else{return Ok(false)};
-        if r.controlling || p.owner!=r.network_identity || p.index!=48012 || p.parameter!=4 || !p.direction.horizontal()
+        if r.controlling || p.owner.is_none() || p.owner!=r.network_identity || p.index!=48012 || p.parameter!=4 || !p.direction.horizontal()
+            || !r.skills.skills.get(&27).is_some_and(|s|s.level>0)
             || p.identity[0]!=passive_network(seat) || p.identity[1]==u16::MAX || p.owner==Some(p.identity)
             || world.instances.iter().any(|o|o.peer_id==Some(p.identity)) || p.position[2]!=0 {return Ok(false);}
         let doc=t.particle.as_ref().context("missing Halloween particle")?;

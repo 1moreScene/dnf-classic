@@ -745,8 +745,8 @@ impl Battle {
             || p.secondary != [u16::MAX, 0]
             || if p.index == 30200 {
                 !(0..=map.rows() as i32 * 12).contains(&p.parameter)
-            } else if matches!(p.index,30004|30058|30110|30321|30070) {false} else { p.parameter != 0 }
-            || !p.data.is_empty()
+            } else if matches!(p.index,30004|30058|30110|30321|30070|30360) {false} else { p.parameter != 0 }
+            || p.data.len()!=match p.index {30564..=30566=>2,30553=>6,_=>0}
             || self.summons.impacts.contains_key(&p.identity)
         {
             return Ok(false);
@@ -782,6 +782,9 @@ impl Battle {
         let [x, y, z] = m.position();
         let attack = m.attack_values();
         let skill = &m.data.skills[i];
+        // 6D02E0、6C0600、6C06A0 在 +374 消费同一份两个字节；按已登记的来源重算。
+        if p.index==30360 && !m.data.summon_skill.as_ref().is_some_and(|s|p.parameter==s.fire_level()) {return Ok(false)}
+        if !p.data.is_empty() && !m.data.summon_skill.as_ref().is_some_and(|s|s.shot_data(p.index.into(),m.summon.as_ref().and_then(|v|v.attack))==p.data){return Ok(false)}
         let aimed = (m.info.monster_index, skill.index) == (50062, 2)
             || (m.info.monster_index, skill.index) == (50004, 3) && p.motion.right;
         for (n, t) in skill.throws.iter().enumerate() {
@@ -793,6 +796,13 @@ impl Battle {
                 let speed=p.motion.first[0][0];
                 if !(-35..=35).contains(&p.motion.rotation[0]) || !(81..=100).any(|k|golem::bullet_speed(&t.object,k)==speed){return Ok(false)}
                 shot=t.object.with_speed(speed);
+                (&shot,p.motion.rotation[0])
+            }else if p.index==30370 {
+                let speed=p.motion.first[0][0];
+                let lift=p.motion.first[2][0];
+                if !p.motion.right || !(0..360).contains(&p.motion.rotation[0]) || !(0..=180).contains(&speed)
+                    || !matches!(lift,200|400) {return Ok(false);}
+                shot=t.object.hodor_bomb(speed,lift);
                 (&shot,p.motion.rotation[0])
             }else if aimed {
                 // 84FE40 在控制端锁定目标。用本房最大平面距离限制接收速度，其他字段仍须逐项一致。
@@ -831,10 +841,13 @@ impl Battle {
                 p.motion.right,
                 t.life,
                 [i32::from(yaw), object.pitch()],
-                if matches!(p.index,30004|30058|30070) { p.parameter } else { 0 },
+                if matches!(p.index,30004|30058|30070|30360) { p.parameter } else { 0 },
             )?;
             if p.index == 30004 { m.native.sounds.push("ZOMBIE_EYEPULL"); }
+            if p.index==30372 && (skill.index!=5 || !m.thrown.iter().any(|v|*v)) {m.native.sounds.push("THROW_STONE");}
+            if p.index==30370 {m.attached.retain(|(a,_)| a.layer != 100);}
             if matches!(p.index,30200|30110|30321) { o.set_factory_parameter(p.parameter); }
+            if let Some(data)=&m.data.summon_skill {data.apply_shot(o,m.summon.as_ref().and_then(|v|v.attack),now)?;}
             o.inherit_monster(&attack);
             o.set_monster_creator(p.owner);
             o.receive_projectile(p.identity);
@@ -877,6 +890,8 @@ impl Battle {
     ) -> Result<bool> {
         if p.index == 30005 { return self.receive_eye_explosion(sender, p, now); }
         if p.index == 30523 { return self.receive_rebirth_blast(sender, p, now); }
+        if p.index == 30567 { return self.receive_sword_rain(sender,p,now); }
+        if matches!(p.index,44001|30563) {return self.receive_spirit_explosion(sender,p,now);}
         let Some(seat) = self.roster.members.iter().position(|v| *v == Some(sender)) else {
             return Ok(false);
         };

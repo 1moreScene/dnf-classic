@@ -4,7 +4,7 @@ use dnf_protocol::peer::{MAP_OBJECT_NETWORK, SET_STATE, SetStatePacket};
 
 /// 绘制地图层，避开角色和怪物自己的待机动画。
 pub(super) fn map_pixels(scene: &DungeonScene, assets: &mut Assets) -> Result<Vec<u32>> {
-    let mut canvas = Canvas::new(640, 480)?;
+    let mut canvas = Canvas::mobile()?;
     let mut font = Font::new(assets.font()?)?;
     scene
         .world

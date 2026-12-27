@@ -374,7 +374,8 @@ pub(super) fn snapshot(
     font: &mut Font,
     name: &str,
 ) -> Result<Vec<u32>> {
-    let mut canvas = crate::canvas::Canvas::new(640, 480)?;
+    scene.enable_wide_preview();
+    let mut canvas = crate::canvas::Canvas::mobile()?;
     scene.render(assets, font, &mut canvas)?;
     if let Some(directory) = std::env::var_os("DNF_WINDOW_FRAMES") {
         canvas.save(&std::path::Path::new(&directory).join(format!("{name}.png")))?;

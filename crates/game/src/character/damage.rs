@@ -1,5 +1,6 @@
 //! 存活角色的普通受击与浮空生命周期；入口和阶段转换分别对应 4CA481/4CA65E、4CC623..4CCC39。
 mod protection;
+pub(super) use protection::StandingProtection;
 use super::{
     action_entry::{ActionEntryEnvironment, ActionEntryRequest, ActionMotion},
     movement::{MovementAxisParameters, MovementDirection},
@@ -29,7 +30,46 @@ pub struct DamageFrames {
     pub landing_end: i32,
     pub recovery_start: i32,
 }
+/// 5E60A0 保存分担比例和来源。源附加一旦注销，所有旧受体的弱引用即刻失效。
+struct CNDamageDealFromSlowAura {
+    order:u64,
+    percent:i32,
+    source:std::sync::Weak<std::sync::atomic::AtomicI32>,
+}
+
+impl DamageRuntime {
+    /// 5E6100 按来源保持原顺序；500 毫秒扫描未出圈时不重置相对其他附加的先后。
+    pub(crate) fn damage_deal(&mut self, source:&std::sync::Arc<std::sync::atomic::AtomicI32>, percent:i32, enter:bool) {
+        let weak=std::sync::Arc::downgrade(source);
+        self.deals.retain(|a|a.source.strong_count()!=0 && (enter || !a.source.ptr_eq(&weak)));
+        if enter && !self.deals.iter().any(|a|a.source.ptr_eq(&weak)) {
+            self.deals.push(CNDamageDealFromSlowAura{order:super::appendage_order(),percent,source:weak});
+        }
+    }
+    /// 4C1C82 → 4C5DB0 → 5E5F30。每次以当时的整数伤害分担，+40C 的请求不再触发受击。
+    pub(crate) fn adjust_damage(&self, damage:i32, reductions:impl Iterator<Item=(u64,i32)>)->i32 {
+        if self.deals.is_empty() {return self.brawler.adjust_damage(damage,reductions);}
+        let mut shares=self.deals.iter().peekable();
+        self.brawler.adjust_damage_with(damage,reductions,|order,mut value|{
+            while let Some(a)=shares.next_if(|a|a.order<order) {
+                if let Some(source)=a.source.upgrade() {
+                    let amount=value.wrapping_mul(a.percent)/100;
+                    value=value.wrapping_sub(amount);
+                    source.fetch_add(amount,std::sync::atomic::Ordering::Relaxed);
+                }
+            }
+            value
+        })
+    }
+    /// 没有次序相关的受击附加时仍走原来的快速路径。
+    pub(crate) fn has_ordered_damage(&self)->bool { !self.deals.is_empty() || self.brawler.active() }
+}
+
 pub struct DamageRuntime {
+    deals:Vec<CNDamageDealFromSlowAura>,
+    /// 6E2886 的临时物理暴击修正，由附加效果持有，过期、换房或注销立即失效。
+    pub(crate) critical_vulnerability:std::sync::Weak<std::sync::OnceLock<f32>>,
+    pub(crate) brawler: crate::jobs::fighter::brawler_strikes::Target,
     /// 4C9459 只在离开浮空跟踪的首帧清零。
     gravity_was_active: bool,
     pub last_collision: Option<[u16; 2]>,
@@ -48,6 +88,8 @@ pub struct DamageRuntime {
     pub horizontal_speed: i32,
     /// 4CA6BB 记录本次倒地入口横坐标，首次有效撞墙后清除。
     pub impact_start_x: Option<i32>,
+    /// 4CA73F 的 +1FE0 在弹起时设置，后续连续落地段保留。
+    pub(crate) bounced: bool,
     pub saved_lift: i32,
     pub saved_push: i32,
     pub knockback_motion: i32,
@@ -56,6 +98,11 @@ pub struct DamageRuntime {
     pub clock: fn() -> u32,
 }
 impl DamageRuntime {
+    /// 936843 防御方的暴击抗性先于随机数检查。折颈只改变物理攻击。
+    pub(crate) fn physical_vulnerability(&self,attack_type:i32)->f32 {
+        if attack_type!=0 {return 0.;}
+        self.critical_vulnerability.upgrade().and_then(|v|v.get().copied()).unwrap_or_default()
+    }
     /// 44C358 和 44D202 使用同一份 ETC 的决斗场硬直参数和两组受击动作权重。
     pub(crate) fn enter_pvp(&mut self, archive: &Archive) -> Result<()> {
         self.rule = HitRecoveryRule::load(archive, true)?;
@@ -96,7 +143,10 @@ impl DamageRuntime {
     /// 公共受击记录。角色和 MOB 分别提供自身的阶段帧、模式及硬直恢复值。
     pub(crate) fn new(frames: DamageFrames, rule: HitRecoveryRule, recovery: i32) -> Self {
         Self {
+            deals:Vec::new(),
             gravity_was_active: false,
+            critical_vulnerability:Default::default(),
+            brawler: Default::default(),
             frames,
             last_collision: None,
             protection: None,
@@ -112,6 +162,7 @@ impl DamageRuntime {
             delayed: vec![],
             disease_numbers: vec![],
             impact_start_x: None,
+            bounced: false,
             saved_lift: 0,
             saved_push: 0,
             knockback_motion: 0,
@@ -230,18 +281,18 @@ impl CharacterRuntime {
         }
         Ok(())
     }
-    /// 原无异常、无防御/霸体的存活角色分支；只请求状态，仍由既有发送/接收边界应用。
+    /// 返回本击实际选中的反应。远端只识别反应，状态仍由受击控制端的 05h 提交。
     pub fn request_living_hit(
         &mut self,
         attack: &AttackInfo,
         direction: MovementDirection,
         attacker_rigidity: i32,
         counter: bool,
-    ) -> Result<()> {
+    ) -> Result<Option<CharacterState>> {
         // 4BE683…4BE6E2 普通反应只强制保留状态四。贴地的状态九仍能转为站立硬直。
         let airborne = self.airborne_for_hit() || self.action.state == CharacterState::Damage;
         let Some(down) = living_character_reaction(attack, airborne)? else {
-            return Ok(());
+            return Ok(None);
         };
         // 4C1E2B..4C1E82，初始活动角色有有效受击反应时播放 +504。
         self.resources.play(self.resources.sounds.damage);
@@ -263,9 +314,8 @@ impl CharacterRuntime {
                 DamageRuntime::knockback_arguments(attack, direction, index, attacker_rigidity),
             )
         };
-        self.queue
-            .request(state, arguments, 3, self.controlling, false);
-        Ok(())
+        let accepted = self.queue.request(state, arguments, 3, self.controlling, false);
+        Ok((accepted || !self.controlling).then_some(state))
     }
     /// 原 4A7960 的部分暂停：主体、物理和状态计时器暂停，延长时不缩短已有剩余时间。
     pub fn pause_for_hit(&mut self, duration_ms: i32) -> Result<()> {
@@ -340,6 +390,7 @@ impl CharacterRuntime {
     }
     /// 原 4CA481/4CA65E 的存活角色受击入口；复合 ANI、异常状态与死亡仍由各自机制接入。
     pub(crate) fn enter_damage(&mut self, mut request: ActionEntryRequest) -> Result<bool> {
+        if request.state == CharacterState::Damage {self.damage.brawler.fall();}
         let args = &request.arguments;
         ensure!(
             args.len()
@@ -365,7 +416,13 @@ impl CharacterRuntime {
         };
         let mut seek = None;
         if request.state == CharacterState::Knockback {
-            let motion = self.damage.knockback(args)?;
+            let bonus = self.damage.brawler.recovery_bonus();
+            let recovery = if bonus != 0. {
+                let mut value = self.attributes.get("[hit recovery]")?;
+                value.multiplier += bonus;
+                value.integer()
+            } else { self.damage.recovery };
+            let motion = self.damage.knockback(args, recovery)?;
             self.resources.facing = direction;
             self.set_damage_movement(motion.speed, motion.acceleration, true, direction)?;
             self.physics.set_velocity(2, 0.)?;
@@ -606,6 +663,7 @@ impl DamageRuntime {
     pub(crate) fn knockback(
         &mut self,
         args: &[i32],
+        recovery: i32,
     ) -> Result<crate::combat::hit_reaction::KnockbackMotion> {
         ensure!(args.len() >= 3, "missing knockback arguments");
         self.knockback_motion = args[2];
@@ -613,7 +671,7 @@ impl DamageRuntime {
             kind: args.get(5).copied().unwrap_or(0),
             no_push: args.get(3) == Some(&2),
             hit_scale: (f64::from(args[1]) * f64::from(0.01_f32)) as f32,
-            recovery: self.recovery,
+            recovery,
             recovery_multiplier: 1.,
             damage_motion_bonus: self.protection.as_ref().map_or(0, |(rules, state)| {
                 state.hit_recovery_bonus(DamageMotionContext::PVP, &rules.hit_recovery)
@@ -650,6 +708,7 @@ impl DamageRuntime {
         let landed = previous.is_some()
             && position[2] == 0
             && (matches!(old_kind, 2 | 3) || args[1] > old_phase.native_code());
+        self.bounced = matches!(self.kind, 2 | 3) || (landed && self.bounced);
         let mut speed;
         let mut distance;
         if self.kind == 0 {
@@ -714,6 +773,11 @@ impl DamageRuntime {
             frame,
         })
     }
+    /// 6E6B96 要求状态四已结束强制下砸，不能在刚被投出时生成落地冲击波。
+    pub(crate) fn landed_after_bounce(&self, phase: DamagePhase) -> bool {
+        self.bounced && phase == DamagePhase::Impact && !matches!(self.kind, 2 | 3)
+    }
+
     /// 4CC862…4CCB9C 着地后按阶段进入反弹、再浮空或恢复，保留受击水平速度的符号。
     pub(crate) fn landing_arguments(&self, phase: DamagePhase) -> Vec<i32> {
         if phase == DamagePhase::Motion {

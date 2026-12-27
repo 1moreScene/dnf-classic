@@ -178,6 +178,8 @@ pub fn run_battle_benchmark() -> Result<()> {
         "须指定帧统计文件"
     );
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    // 独立的 probe 可执行文件不带 cfg(test)，装入战场前先启用桌面宽屏投影。
+    let canvas = Canvas::desktop()?;
     let mut assets = Assets::open(&root)?;
     assets.mount_swordman()?;
     GameUi::mount(&mut assets)?;
@@ -233,7 +235,7 @@ pub fn run_battle_benchmark() -> Result<()> {
         assets,
         font,
         first,
-        Canvas::new(640, 480)?,
+        canvas,
         hidden,
         None,
         Some(Box::new(flow)),

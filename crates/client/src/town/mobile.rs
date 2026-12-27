@@ -6,12 +6,12 @@ pub(crate) const WIDTH: i32 = (HEIGHT * 20 + 8) / 9;
 thread_local! {
     // 每个窗口线程独立构建场景、投影与命中，测试线程也不共享尺寸。
     static CURRENT: std::cell::Cell<i32> = const { std::cell::Cell::new(
-        if cfg!(any(test,mobile_platform)) {WIDTH} else {VIEW_WIDTH}
+        if cfg!(mobile_platform) { WIDTH } else { (HEIGHT * 16 + 8) / 9 }
     ) };
-    static ACTIVE: std::cell::Cell<bool> = const { std::cell::Cell::new(cfg!(mobile_platform)) };
+    static ACTIVE: std::cell::Cell<bool> = const { std::cell::Cell::new(cfg!(any(test, mobile_platform))) };
 }
 
-/// 只有正式游戏窗口和明确的宽屏回放才切换投影，保留独立素材检查的旧画布。
+/// 游戏窗口、离屏回放和测试场景使用相同的宽屏投影。
 pub(crate) fn active() -> bool { ACTIVE.get() }
 
 /// 480 行换算到 16∶9 时向上取整，最终按窗口物理像素等比例呈现。
@@ -105,9 +105,13 @@ impl MapScene {
 
     /// 601090、79693A 和 63C3B1 共用普通层投影，只有当前可见的来源才提交屏幕效果。
     pub(crate) fn in_view(&self, position: [i32; 3]) -> bool {
+        self.in_view_with_margin(position,[0;2])
+    }
+    /// 75000D..75009A 屏幕覆盖效果按实际画幅与技能给定的水平、纵向半径判断交集。
+    pub(crate) fn in_view_with_margin(&self, position: [i32; 3], [dx,dy]:[i32;2]) -> bool {
         let [x, y] = self.screen_position(position, dnf_pvf::town::Layer::Normal);
         let view = self.screen_view();
-        (view.left..view.left + view.width).contains(&x) && (0..HEIGHT).contains(&y)
+        (view.left-dx..view.left + view.width+dx).contains(&x) && (-dy..HEIGHT+dy).contains(&y)
     }
 
     /// 仅用于离屏诊断保留地图，不在正式客户端启用探测性的补列。
@@ -331,6 +335,7 @@ mod tests {
     /// 物理像素、负坐标、左右裁剪和 UI 中心都走窗口使用的实际代码。
     #[test]
     fn viewport_and_clip() -> Result<()> {
+        configure(20, 9);
         let mut c = Canvas::mobile()?;
         for [w, h] in [[2400, 1080], [2800, 1260], [1600, 720]] {
             assert_eq!(c.viewport(w, h), Some([0, 0, w, h]));
@@ -355,8 +360,8 @@ mod tests {
         assert_eq!(c.pointer(2399., 1079., 2400, 1080), Some([853, 479]));
         assert_eq!(c.pointer(0., 0., 1920, 1080), None);
         assert_eq!(
-            Canvas::new(640, 480)?.viewport(2400, 1080),
-            Some([560, 60, 1280, 960])
+            Canvas::desktop()?.viewport(2400, 1080),
+            Some([239, 0, 1921, 1080])
         );
         Ok(())
     }
@@ -541,6 +546,7 @@ mod tests {
     /// 对比同一文字连续提交、移动、窗口覆盖、再显示和改变视口时的合成结果。
     #[test]
     fn text_cache() -> Result<()> {
+        configure(20, 9);
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
         let assets = Assets::open(&root)?;
         let mut font = Font::new(assets.font()?)?;
@@ -646,7 +652,7 @@ mod tests {
         Ok(())
     }
 
-    /// 逐行比较相同地图投影的 640 个原始像素，验证较宽场景与保留场景均可切换。
+    /// 两幅宽屏使用相同的世界投影，逐行核对补列前后原地图范围内的全部像素。
     #[test]
     fn map_pixels() -> Result<()> {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
@@ -661,7 +667,8 @@ mod tests {
             assets.mount(&format!("{name}-resources.json"))?;
         }
         let mut font = Font::new(assets.font()?)?;
-        let mut plain = Canvas::new(640, 480)?;
+        configure(20, 9);
+        let mut plain = Canvas::mobile()?;
         let mut wide = Canvas::mobile()?;
         let gpu = std::env::var_os("DNF_WIDE_GPU").is_some();
         let mut wide_read = gpu.then(|| wide.map_readback()).transpose()?;
@@ -714,11 +721,9 @@ mod tests {
                     let pos = world.screen_position([point[0], point[1], 0], Layer::Normal);
                     assert_eq!(world.ground_position(pos), point);
                 }
-                // 对照时只变换测试相机，不改变实际地图图块或可行走范围。
-                world.mobile_wide = false;
-                world.camera = [cam, 0];
+                // 保留同一宽屏相机和背景滚动，仅移除补列、边缘减光。
                 let mut original = world.scene(&mut assets)?;
-                // 同一层下方的补底只填原先透明的位置，640 对照也应使用相同的世界底图。
+                original.mobile_edges.clear();
                 world.install_reference_backing(&mut original);
                 original.advance(ms);
                 plain.begin_frame();
@@ -726,7 +731,7 @@ mod tests {
                     plain.gpu_recording = true;
                 }
                 if std::env::var_os("DNF_WIDE_TRACE").is_some() {
-                    eprintln!("640 {path} {ms}");
+                    eprintln!("{} {path} {ms}", plain.width);
                 }
                 original.render_frame(&mut assets, &mut font, &mut plain)?;
                 if let Some(draw) = &mut base_read {
@@ -734,8 +739,6 @@ mod tests {
                 } else {
                     plain.finish_frame();
                 }
-                world.camera = [x, 0];
-                world.enable_mobile_view(&mut assets)?;
                 let mut scene = world.scene(&mut assets)?;
                 scene.advance(ms);
                 wide.begin_frame();
@@ -752,9 +755,13 @@ mod tests {
                     wide.finish_frame();
                 }
                 assert_eq!(world.camera, [x, 0]);
-                let start = if enabled { 0 } else { inset() as usize };
+                let (start, end) = if enabled {
+                    (0, (width - cam).min(WIDTH) as usize)
+                } else {
+                    (inset() as usize, (inset() + VIEW_WIDTH) as usize)
+                };
                 // 以墙面原锚点为界。第一列实际起于世界 x=1 时，补列还覆盖 x=0 的背景缝。
-                let mut skip = (-cam).max(0) as usize;
+                let mut skip = if enabled { (-cam).max(0) as usize } else { 0 };
                 if enabled && cam < 0 {
                     for (&i, offsets) in &world.mobile_edges {
                         if offsets.contains(&-TILE_WIDTH) {
@@ -772,12 +779,12 @@ mod tests {
                 for (y, (row, old)) in wide
                     .pixels
                     .chunks_exact(WIDTH as usize)
-                    .zip(plain.pixels.chunks_exact(640))
+                    .zip(plain.pixels.chunks_exact(plain.width))
                     .enumerate()
                 {
-                    if let Some(i) = row[start + skip..start + 640]
+                    if let Some(i) = row[start + skip..end]
                         .iter()
-                        .zip(&old[skip..])
+                        .zip(&old[start + skip..end])
                         .position(|(a, b)| a != b)
                     {
                         anyhow::bail!("像素差异 {path} x={} y={y} cam={cam} ms={ms}", i + skip);
@@ -786,7 +793,7 @@ mod tests {
                         assert!(
                             row[..start]
                                 .iter()
-                                .chain(&row[start + 640..])
+                                .chain(&row[end..])
                                 .all(|p| *p == 0x101010)
                         );
                     }

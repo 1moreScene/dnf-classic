@@ -689,6 +689,8 @@ impl PassiveObject {
 
     /// 629930 以副本等级在两个端点之间插值，耐久写回和收包校验共用上限。
     pub(super) fn max_durability(&self) -> Option<i32> {
+        if let Some(max) = self.device_hp() {return Some(max);}
+        if let Some(max) = self.wall_hp() { return Some(max); }
         if let Some(max) = self.nen_guard_durability() { return Some(max); }
         if self.definition.index==267 {return self.cage_max();}
         if let Some(max)=self.generator_durability().or_else(||self.vapor_max_durability()).or_else(||self.overgrowth_max_durability()).or_else(||self.darksteel_max_durability()) {return Some(max);}

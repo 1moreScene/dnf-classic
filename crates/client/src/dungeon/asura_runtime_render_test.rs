@@ -31,7 +31,7 @@ fn swordman_render_asura_runtime() -> Result<()> {
         room.view = ActorView::prepare(&mut assets, p, room.view.character.clone())?;
         p.runtime.resources.facing = facing;
         let mut input = dnf_game::input::BindingInputContext::default();
-        let mut canvas = Canvas::new(640, 480)?;
+        let mut canvas = Canvas::mobile()?;
         let (mut bright, mut dim, mut marks, mut layers, mut bead) =
             (false, false, false, false, false);
         for now in (10..=6800).step_by(10) {
@@ -113,7 +113,7 @@ fn swordman_render_asura_runtime() -> Result<()> {
             bead |= flight;
             room.world.follow_world([x, y]);
             let mut scene = room.scene(&mut assets, &mut font, &active)?;
-            let mut full = Canvas::new(640, 480)?;
+            let mut full = Canvas::mobile()?;
             scene.render(&mut assets, &mut font, &mut full)?;
             canvas.begin_frame();
             scene.render_frame(&mut assets, &mut font, &mut canvas)?;
@@ -140,7 +140,7 @@ fn swordman_render_asura_runtime() -> Result<()> {
                 }
                 active.player.effects.motion_color = None;
                 let mut before = room.scene(&mut assets, &mut font, &active)?;
-                let mut baseline = Canvas::new(640, 480)?;
+                let mut baseline = Canvas::mobile()?;
                 before.render(&mut assets, &mut font, &mut baseline)?;
                 assert_eq!(full.pixels == baseline.pixels, white, "texture tint {now}");
                 active.player.effects.motion_color = color;
@@ -186,7 +186,7 @@ fn asura_runtime_aura_cost() -> Result<()> {
         player.particles.set_effect_rate(2);
         active.player = player;
         room.world.follow_world([x, y]);
-        let mut canvas = Canvas::new(640, 480)?;
+        let mut canvas = Canvas::mobile()?;
         let mut samples = Vec::new();
         let step = if measure { 8 } else { 20 };
         let end = if measure { 5000 } else { 3000 };
@@ -220,7 +220,7 @@ fn asura_runtime_aura_cost() -> Result<()> {
             canvas.finish_frame();
             let rendered = draw.elapsed().as_micros();
             if now % 1000 == 0 {
-                let mut full = Canvas::new(640,480)?;
+                let mut full = Canvas::mobile()?;
                 scene.render(&mut assets, &mut font, &mut full)?;
                 assert!(full.pixels == canvas.pixels, "aura redraw {enabled} {now}");
             }

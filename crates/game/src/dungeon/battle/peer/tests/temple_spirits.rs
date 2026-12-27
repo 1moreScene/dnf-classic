@@ -184,7 +184,7 @@ fn temple_spirit_contact() -> Result<()> {
             Monster::strike_packet(
                 (&m.data, MONSTER, 0.),
                 &m.attack_values(),
-                m.identity(),
+                (m.identity(), m.identity()),
                 m.position(),
                 &mut vec![],
                 &mut player,

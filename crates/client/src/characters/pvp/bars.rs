@@ -1,4 +1,5 @@
 //! A54433 → A529B0。普通决斗频道的八席条位与角色头顶姓名各自绘制。
+pub(super) mod tournament;
 use super::*;
 use crate::game_ui::PlayerStatus;
 use party::{BASE, PlayerBar};
@@ -13,6 +14,8 @@ struct Positions {
 
 impl Positions {
     const FIRST_Y: i32 = 4;
+    const ROW: i32 = 35;
+    const COLUMN: i32 = 160;
     /// A52E68 观察者和擂台待战者固定红队在上，参战者自己所在队在上。
     fn new(room: &PvpRoomInfo, local: u16, observer: bool) -> Result<Self> {
         let first_group = if room.team_battle() {
@@ -35,12 +38,12 @@ impl Positions {
         let row = usize::from(self.first_group.is_some_and(|first| first != group));
         let index = self.used[row] + 4 * row as i32;
         self.used[row] += 1;
-        [4 + 160 * (index % 4), Self::FIRST_Y + 35 * (index / 4)]
+        [4 + Self::COLUMN * (index % 4), Self::FIRST_Y + Self::ROW * (index / 4)]
     }
 }
 
 impl DungeonScene {
-    /// 读取本局战斗角色的数值，保留擂台替补和死亡席。返回实际排开的额外行高供聊天栏避让。
+    /// 按模式选取当轮出战者或全体队员，返回血条、计时器占用的额外行高供聊天栏避让。
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn draw_pvp_bars(
         &self,
@@ -53,13 +56,64 @@ impl DungeonScene {
         now: u64,
     ) -> Result<i32> {
         let room = self.pvp_room().context("missing PVP battle roster")?;
+        if matches!(room.state.mode, 1 | 2) {
+            return self.draw_tournament_bars(scene, assets, font, local, characters, record, now);
+        }
+        let [right_edge, extra_height] = self.draw_classic_bars(scene, assets, font, local, characters, record)?;
+        // 时钟与团队余命共用一个位置。先登记占位，随后状态图标和聊天命中区都按实际下沿排列。
+        if scene.touch_controls {
+            let image = match room.state.mode {
+                4 if self.pvp_started() => Some((DEATHMATCH, 0)),
+                3 | 4 => None,
+                _ if self.pvp_remaining().is_some() => Some((TIME, 12)),
+                _ => None,
+            };
+            let counter = if let Some((path, frame)) = image {
+                let sprite = assets.sprite(path, frame)?;
+                Some([sprite.width as i32, sprite.height as i32])
+            } else {
+                None
+            };
+            let bottom = Positions::FIRST_Y + extra_height + Positions::ROW;
+            scene.place_classic_duel_toolbar(right_edge, bottom, counter)?;
+            if let Some((x, _)) = self.survival_panel() {
+                // 沿用 A414C0 的滑动进度。收起只露 Info 页签，展开位于两手之间，复活数字暂时优先。
+                let right = crate::town::VIEW_WIDTH + scene.right_offset();
+                let width = assets.sprite(DEATHMATCH, 3)?.width as i32;
+                let closed = right - crate::dungeon::pvp::SURVIVAL_TAB[0];
+                let open = (crate::town::VIEW_WIDTH - width) / 2;
+                let left = if self.pvp_revive_digit().is_some() {
+                    closed
+                } else {
+                    closed - (614 - x) * (closed - open) / (614 - 444)
+                };
+                scene.touch_pvp_info = Some([left, scene.touch_pvp_bottom.max(111)]);
+            }
+            // A48E59 的复活数字与聊天同时出现，预留其左缘并避开团队余命。
+            if self.pvp_revive_digit().is_some() {
+                scene.touch_pvp_revival = Some([282, scene.touch_status_top.max(116)]);
+            }
+        }
+        Ok(extra_height)
+    }
+
+    /// A529B0 的八席从可见画幅左上角排列，返回实际占用的列右缘和额外行高。
+    fn draw_classic_bars(
+        &self,
+        scene: &mut Scene,
+        assets: &mut Assets,
+        font: &mut Font,
+        local: &PlayerStatus<'_>,
+        characters: &BTreeMap<u16, Character>,
+        record: Option<&PvpRecord>,
+    ) -> Result<[i32; 2]> {
+        let room = self.pvp_room().context("missing PVP battle roster")?;
         let observer = self.pvp_bar_observer(local.actor_id);
         let focus = self.pvp_camera_target().map(|target| target.actor_id);
         let mut positions = Positions::new(room, local.actor_id, observer)?;
-        let next = self.pvp_next_seats();
-        let mut defaults = [None; 2];
         let mut extra_height = 0;
-        let first_y = scene.touch_status_top;
+        let left = scene.screen_view().left;
+        let mut right_edge = left;
         for &s in &room.seats.changes {
             if s.actor == EMPTY || s.observer() {
                 continue;
@@ -79,15 +133,9 @@ impl DungeonScene {
             };
             let group = s.group().context("invalid PVP group")?;
             let [x, y] = positions.take(group);
+            let x = left + x;
+            right_edge = right_edge.max(x + Positions::COLUMN - 4);
             extra_height = extra_height.max(y - Positions::FIRST_Y);
-            let y = if scene.touch_controls {
-                let top = first_y + y - Positions::FIRST_Y;
-                scene.touch_pvp_bottom = scene.touch_pvp_bottom.max(top + 35);
-                scene.touch_status_top = scene.touch_pvp_bottom;
-                top
-            } else {
-                y
-            };
             let bar = PlayerBar::new(usize::from(s.seat), [x, y], 121);
             let team = positions.first_group.is_some() && group < 2;
             let frame = 22 + 2 * i32::from(group);
@@ -135,41 +183,7 @@ impl DungeonScene {
                     [x + 2, y + 2],
                 )?;
             }
-            if self.pvp_turn_mark(s.seat) {
-                layout::image(
-                    scene,
-                    assets,
-                    &format!("{}-turn", bar.key),
-                    IMG,
-                    122,
-                    [x + 16, y + 1],
-                )?;
-                layout::additive_image(
-                    scene,
-                    assets,
-                    &format!("{}-active", bar.key),
-                    TEAM,
-                    frame + 1,
-                    [x - 3, y - 3],
-                )?;
-            }
             bar.gauges(scene, assets, status.gauges()?)?;
-            // A5335B 报名条压在两槽上方，A535F0 等全部席位完成后再画各队默认下一人。
-            if self.pvp_registered(s.seat) {
-                let id = layout::image(
-                    scene,
-                    assets,
-                    &format!("pvp-candidate-{}", s.seat),
-                    IMG,
-                    117,
-                    [x + 28, y + 14],
-                )?;
-                let phase = crate::animation::triangle_phase(now, 400)?;
-                scene.set_alpha(id, (150 + 105 * phase / 400) as u8)?;
-            }
-            if team && next[usize::from(group)] == Some(s.seat) {
-                defaults[usize::from(group)] = Some((s.seat, [x + 28, y + 14]));
-            }
             // A533DF 观察时用真实席号图。普通视角由 56D680、56D6D0 分别按像素宽度居中。
             let dx = if observer {
                 layout::image(
@@ -185,72 +199,36 @@ impl DungeonScene {
                 let rank = record
                     .filter(|_| s.actor == local.actor_id)
                     .map_or(i32::from(who.pvp_grade), PvpRecord::sprite_index);
-                for (suffix, path) in [
-                    ("rank", "interface/pvp_ranksmall.img"),
-                    ("glow", "interface/pvp_ranksmallglow.img"),
-                ] {
-                    let width = assets.sprite(path, rank)?.width as i32;
-                    layout::image(
-                        scene,
-                        assets,
-                        &format!("{}-{suffix}", bar.key),
-                        path,
-                        rank,
-                        [x + 43 - width / 2, y - 2],
-                    )?;
-                }
+                draw_rank(scene, assets, &bar.key, rank, [x + 43, y - 2])?;
                 49
             };
-            bar.name(scene, assets, font, who, s.actor, dx, 88, 1)?;
+            bar.name(scene, assets, font, &who.name, s.actor, dx, 88, 1)?;
         }
-        for (seat, position) in defaults.into_iter().flatten() {
-            layout::image(
-                scene,
-                assets,
-                &format!("pvp-next-{seat}"),
-                IMG,
-                116,
-                position,
-            )?;
-        }
-        // 时钟与团队余命共用一个位置。先登记占位，随后状态图标和聊天命中区都按实际下沿排列。
-        if scene.touch_controls {
-            if let Some((x, _)) = self.survival_panel() {
-                // 沿用 A414C0 的滑动进度。收起只露 Info 页签，展开位于两手之间，复活数字暂时优先。
-                let right = crate::town::VIEW_WIDTH + scene.right_offset();
-                let width = assets.sprite(DEATHMATCH, 3)?.width as i32;
-                let closed = right - (crate::town::VIEW_WIDTH - 614);
-                let open = (crate::town::VIEW_WIDTH - width) / 2;
-                let left = if self.pvp_revive_digit().is_some() {
-                    closed
-                } else {
-                    closed - (614 - x) * (closed - open) / (614 - 444)
-                };
-                scene.touch_pvp_info = Some([left, scene.touch_pvp_bottom.max(111)]);
-            }
-            let image = match room.state.mode {
-                4 if self.pvp_started() => Some((DEATHMATCH, 0)),
-                3 | 4 => None,
-                _ if self.pvp_remaining().is_some() => Some((TIME, 12)),
-                _ => None,
-            };
-            if let Some((path, frame)) = image {
-                let sprite = assets.sprite(path, frame)?;
-                let [w, h] = [sprite.width as i32, sprite.height as i32];
-                let [left, right] = scene.touch_header_space();
-                let (x, y) = if right - left >= w {
-                    ((left + right - w) / 2, 40 - h / 2)
-                } else {
-                    ((crate::town::VIEW_WIDTH - w) / 2, scene.touch_status_top)
-                };
-                scene.touch_pvp_counter = Some([x, y, w, h]);
-                scene.touch_status_top = scene.touch_status_top.max(y + h);
-            }
-            // A48E59 的复活数字与聊天同时出现，预留其左缘并避开团队余命。
-            if self.pvp_revive_digit().is_some() {
-                scene.touch_pvp_revival = Some([282, scene.touch_status_top.max(116)]);
-            }
-        }
-        Ok(extra_height)
+        Ok([right_edge, extra_height])
     }
+}
+
+/// 56D680、56D6D0 分别依据段位图和外发光的像素宽度居中。
+fn draw_rank(
+    scene: &mut Scene,
+    assets: &mut Assets,
+    key: &str,
+    rank: i32,
+    [x, y]: [i32; 2],
+) -> Result<()> {
+    for (suffix, path) in [
+        ("rank", "interface/pvp_ranksmall.img"),
+        ("glow", "interface/pvp_ranksmallglow.img"),
+    ] {
+        let width = assets.sprite(path, rank)?.width as i32;
+        layout::image(
+            scene,
+            assets,
+            &format!("{key}-{suffix}"),
+            path,
+            rank,
+            [x - width / 2, y],
+        )?;
+    }
+    Ok(())
 }

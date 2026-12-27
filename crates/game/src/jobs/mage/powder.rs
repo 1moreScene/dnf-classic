@@ -92,6 +92,8 @@ impl Powder {
         let state=r.action.state.native_code();
         if !matches!(state,7|8|12|22|23) {return Ok(())};
         let index=if matches!(state,7|8){r.action.attack_index}else{0};
+        // 74D4AD 的龙花霸第二段直接跳往 7536D1，不经过 7342B0。
+        if super::battle_mage::teana::active(r) || state==8 && index==1 && super::finish_attack_enabled(r) {return Ok(());}
         let s=r.skills.skills.get(&skill).context("powder skill missing")?;
         apply_attack(&mut r.resources.motions.attack,s,state,index,modifier)?;
         let range=self.layers.get(&(skill,state,index)).context("missing powder layers")?;

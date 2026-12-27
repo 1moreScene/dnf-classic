@@ -605,7 +605,7 @@ fn touch_status_overflow() -> Result<()> {
     assets.mount("game-ui-resources.json")?;
     assets.mount("active-status-hud-resources.json")?;
     let mut font = Font::new(assets.font()?)?;
-    let mut canvas = Canvas::new(640, 480)?;
+    let mut canvas = Canvas::mobile()?;
     let mut hud = CNRDBaseInterface::default();
     let icons: Vec<_> = ActiveStatus::ALL
         .iter()
@@ -628,6 +628,7 @@ fn touch_status_overflow() -> Result<()> {
             },
             &mut assets,
         )?;
+        scene.enable_wide_preview();
         scene.touch_controls = true;
         ActiveStatusHud::draw_icons(
             &mut scene,

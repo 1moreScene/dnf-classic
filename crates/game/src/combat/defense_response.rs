@@ -10,6 +10,10 @@ pub struct DefenseResponse {
 }
 
 impl DefenseResponse {
+    /// 69FDC0 查实际攻击者 +1C4（43E3D0），物件即使有角色归属也不继承角色类型位。
+    pub(crate) fn with_ice_wall(self, protected:bool, active_source:bool)->Self {
+        if protected && !active_source && self.kind!=3 { Self{kind:2,damage_percent:0} }else{self}
+    }
     /// 4BE4D2…4BE505 只修改本击的反应类别，不改主体帧、持续覆盖和伤害比例。
     pub(crate) fn reaction_type(self, mut damage_type: i16, ignore_super_armor: i32) -> i16 {
         if damage_type != 2 && matches!(self.kind, 1 | 2) {

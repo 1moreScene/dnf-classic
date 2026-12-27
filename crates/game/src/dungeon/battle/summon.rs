@@ -1,4 +1,5 @@
 //! 4FAB70 直接召唤分支。地图行、席位域对象、直接来源和 +4C8 控制角色分别登记。
+mod room;
 use super::*;
 use crate::passive_object::PassiveObject;
 use dnf_protocol::peer::MAP_OBJECT_NETWORK;
@@ -23,6 +24,7 @@ struct TemplateKey {
     inherited: i16,
     skill_level: u8,
     owner_rate_bits: Option<u32>,
+    skill_parameters: Option<[i32; 17]>,
 }
 
 #[derive(Default)]
@@ -32,6 +34,7 @@ pub(super) struct Registry {
     pub(super) registered_lords: bool,
     templates: BTreeMap<TemplateKey, Arc<Template>>,
     rx78: Option<Arc<rx78::Parameters>>,
+    pub(super) lantern: Option<Arc<lantern_runner::Parameters>>,
     pub(super) growth_rates: Option<[f32; 4]>,
     pub(super) status_mirrors: Vec<(dnf_protocol::peer::ActiveStatusPacket,crate::character::active_status::ActiveStatusSource)>,
     pub(super) native_targets: Vec<(crate::action::Candidate,crate::passive_object::NativeTargetCommand)>,
@@ -67,6 +70,7 @@ pub(super) struct Registry {
 }
 
 pub(super) struct Summon {
+    pub(super) attack:Option<summoner::ContractAttack>,
     pub(super) row: SummonMonster,
     pub(super) source: Option<[u16; 2]>,
     pub(super) inherited: i16,
@@ -105,6 +109,7 @@ impl Monster {
         copy.set_initial_team(team);
         copy.right = self.right;
         copy.summon = Some(Summon {
+            attack:None,
             row: SummonMonster {
                 index: self.info.monster_index,
                 level: self.info.monster_level,
@@ -145,6 +150,13 @@ impl Monster {
     pub(super) fn active(&self) -> bool {
         (self.hostile || self.summon.is_some() || nonblocking_monster(self.info.monster_index)
             || self.in_player_team() && self.data.action.is_some()) && !self.lord_copy()
+    }
+    /// 5013A0…501460 脚标取七字节召唤参数和当前控制角色；敌方伪装时不显示。
+    pub fn summon_mark(&self,local_actor:u16,local_team:u16)->Option<i32> {
+        self.summon.as_ref()?.row.parameters.as_ref()?;
+        if !self.visible() {return None;}
+        if self.team()!=local_team {return (!self.camouflaged()).then_some(0);}
+        (self.master()==Some(local_actor)).then_some(1)
     }
     /// 43E3F0 从对象 +47C 取当前队伍，地图出生与 16h 召唤共用。
     pub fn team(&self) -> u16 {
@@ -193,18 +205,95 @@ impl Monster {
             && now.wrapping_sub(s.born) >= p.lifetime
             && matches!(self.state_packet().state, 0..=3 | 9);
         if self.hp > 0 && (expired || (s.source.is_none() && p.on_source_lost == 2)) {
-            if let Some(s) = &mut self.summon {
-                s.exiting = true;
-                s.launch = None;
-            }
-            self.hp = 0;
-            self.switch(State::Down, now)?;
+            self.exit_summon(now)?;
+        }
+        Ok(())
+    }
+    /// 50E0CE 到期与 7383AE、738494 消耗精灵共同进入状态十三，保留控制端状态通知。
+    pub(super) fn exit_summon(&mut self,now:i32)->Result<()> {
+        if let Some(s)=&mut self.summon && !s.exiting {
+            s.exiting=true;
+            s.launch=None;
+            self.hp=0;
+            self.switch(State::Down,now)?;
         }
         Ok(())
     }
 }
 
 impl Battle {
+    /// 735171…7352E3 区分直接来源，状态五和十三不占上限，尚未交付的 48024 也占一个名额。
+    pub fn refresh_summon_counts(&self,player:&mut PlayerCharacter,summons:&crate::character::equipment_effects::summon::Summons) {
+        let env=&mut player.skill_environment;
+        if env.job!=3 {return;}
+        env.summon_counts.clear();
+        env.summoner.casillas=None;
+        env.summoner.camera=None;
+        env.summoner.spirits.clear();
+        let Some(owner)=player.runtime.network_identity else{return};
+        env.summoner.casillas=self.casillas_stage(owner);
+        for m in &self.monsters {
+            // 只读取 05 的状态来源，不为每个召唤者在每帧分配攻击、投掷或受击包的参数向量。
+            if !m.acknowledged && m.source()==Some(owner)
+                && !matches!(m.state,State::Down|State::Spirit(5|EXIT_STATE))
+                && !m.summon.as_ref().is_some_and(|s|s.exiting) {
+                *env.summon_counts.entry(i32::from(m.info.monster_index)).or_default()+=1;
+                if m.info.monster_index==60024 && matches!(env.summoner.casillas,Some((_,1..=3))) {
+                    env.summoner.camera=Some(m.position());
+                }
+                if matches!(m.info.monster_index,60006..=60009|60020..=60023) {
+                    env.summoner.spirits.push((m.identity(),i32::from(m.info.monster_index)));
+                }
+            }
+        }
+        for s in &summons.0 {
+            if !s.dead && s.network.is_none() && !s.circle.is_empty() && s.summoner()==owner && s.kind==dnf_pvf::summon::Kind::Monster {
+                *env.summon_counts.entry(s.index as i32).or_default()+=1;
+            }
+        }
+    }
+
+    /// 751E88 让角色控制端遍历本次地图内的所有 ATK，成功交付后再解除对应的下级或上级精灵。
+    pub fn deliver_skill_circles<'a>(&mut self,pvf:&Archive,player:&mut PlayerCharacter,
+        summons:&mut crate::character::equipment_effects::summon::Summons,seat:u8,team:u16,now:i32,
+        objects:impl Iterator<Item=&'a ObjectWorld>)->Result<()> {
+        if let Some(args)=player.objects.casillas_command.take()
+            && let Some(owner)=player.runtime.network_identity && !player.runtime.hp.dead {
+            self.command_casillas(owner,args,now)?;
+        }
+        player.deliver_transformations(pvf,summons,seat,team,now)?;
+        if player.objects.skill_circle.is_none() || !player.runtime.controlling {return Ok(());}
+        self.refresh_summon_counts(player,summons);
+        let mut others=Vec::new();
+        if player.objects.skill_circle.as_ref().is_some_and(|c|c.diameter>0) {
+            for world in objects {others.push(world);}
+            for m in &self.monsters {if !m.objects.instances.is_empty() {others.push(&m.objects);}}
+            for a in &self.apcs {if !a.player.objects.instances.is_empty() {others.push(&a.player.objects);}}
+        }
+        let consumed=player.create_circles(pvf,summons,seat,team,now,&others)?;
+        for id in consumed {
+            if let Some(m)=self.monsters.iter_mut().find(|m|m.identity()==id) {m.exit_summon(now)?;}
+        }
+        Ok(())
+    }
+
+    /// 5F5F60 在角色自己的物件表落地，沿用 4FAB70 的席位取号、16h 创建和 17h 销毁顺序。
+    pub fn deliver_player_dolls(&mut self,pvf:&Archive,map:&CNRDMap,player:&mut PlayerCharacter,now:i32,out:&mut Vec<PeerMessage>)->Result<()> {
+        for p in player.objects.take_doll_summons() {
+            if player.runtime.network_identity!=Some(p.source) || player.runtime.hp.dead || !player.objects.accepts_doll_summon(&p) {
+                player.objects.delivered_doll_summon(&p);
+                continue;
+            }
+            let ids=self.summon(pvf,map,player,p.clone(),now)?;
+            player.objects.delivered_doll_summon(&p);
+            for m in self.monsters.iter_mut().filter(|m|ids.contains(&m.identity())) {
+                m.initialize_doll(&player.runtime,&mut player.skill_environment.modifier,now)?;
+            }
+            self.publish_map_creations_before_removal(p.source,out)?;
+        }
+        Ok(())
+    }
+
     /// 62D540 先交付 16 再注销来源。只提前发布相同来源的创建，保留其它状态及创建的相对次序。
     pub fn publish_map_creations_before_removal(&mut self,source:[u16;2],out:&mut Vec<dnf_protocol::nudp::PeerMessage>)->Result<()> {
         let mut pending=Vec::new();
@@ -280,7 +369,13 @@ impl Battle {
                     s.dead = true;
                     continue;
                 }
-            } else if domain != 0x111 || self.roster.group(sender) != Some(packet.team) {
+            } else if domain != 0x111 || self.roster.group(sender).and_then(|team| {
+                if s.skill_id==Some(95) {
+                    PlayerCharacter::transformed_team(packet.index,team)
+                } else {
+                    Some(team)
+                }
+            }) != Some(packet.team) {
                 if !s.equipment {
                     continue;
                 }
@@ -292,7 +387,11 @@ impl Battle {
                     // 地图行为已由本机 ACT 或对端 33h 及 16h 核对。持续动作的多次创建各有独立身份。
                     let batch = packet.monster_packet()?;
                     let installed = if let Some(seat) = map_seat {
-                        self.install_summon_batch(pvf, map, seat, batch, now, None)?
+                        self.install_summon_batch(pvf, map, seat, batch, now, None, None)?
+                    } else if s.skill_id==Some(95) || s.skill_parameters.is_some() {
+                        // 该 15h 已经核对施法者，16h 已按原法阵逐字段重建，沿用同一取号与工厂。
+                        let Some(seat)=self.roster.members.iter().position(|m|*m==Some(sender)) else {s.dead=true;continue};
+                        self.install_summon_batch(pvf,map,seat,batch,now,None,s.skill_parameters)?
                     } else {
                         self.create_summons(pvf, map, sender, batch, now, None)?
                     };
@@ -358,6 +457,15 @@ impl Battle {
             || !self.apcs.is_empty()
             || !self.summons.created.is_empty()
             || !self.summons.removed.is_empty()
+    }
+
+    /// 角色出手后的第一份 16h 尚未进入场景对象表，空决斗场也要驱动本帧的召唤工厂。
+    pub fn has_summon_work_for(&self, player: &PlayerCharacter) -> bool {
+        self.has_summon_work()
+            || player.runtime.controlling
+                && (player.has_nen_flowers() || player.fighter_illusions.cast.get().is_some()
+                    || player.pending_lantern_runners()
+                    || player.ordnance.as_ref().is_some_and(|o| o.pending.get().is_some()))
     }
 
     /// 单人房不收集战斗广播，仍要把角色域的退场交给频道注销。
@@ -565,6 +673,63 @@ impl Battle {
         {
             return Ok(false);
         }
+        // 5F5F60 普通人偶的 16h 由角色发出，依据尚未核销的 23017 实例核对来源、等级和参数。
+        if packet.source==[0x111,sender] && packet.monsters.iter().any(|m|m.index==60010) {
+            let Some(delivery)=player.objects.remote_doll_delivery(&packet) else{return Ok(false)};
+            let id=packet.monsters[0].identity;
+            if !self.create_summons(pvf,map,sender,packet,now,None)? {return Ok(false);}
+            let m=self.monsters.iter_mut().find(|m|m.identity()==id).context("missing summoned doll")?;
+            m.initialize_doll(&player.runtime,&mut player.skill_environment.modifier.clone(),now)?;
+            player.declare_doll_explosion(m.doll.grade);
+            delivery.set(true);
+            return Ok(true);
+        }
+        // 7385AE 的方式二必须先登记法阵，72C7D0 的方式一必须先登记命中，均不能裸发角色 16h。
+        if packet.source==[0x111,sender] && packet.monsters.iter().any(|m|{
+            (summoner::mage_monster(m.index) || PlayerCharacter::transformed_team(m.index,0).is_some())
+                && m.parameters.is_some_and(|p|p.skill_level!=0)
+        }) {
+            return Ok(false);
+        }
+        if packet.monsters.iter().any(|m|m.index==crate::jobs::fighter::nen_flower::MONSTER) {
+            let Some(slot)=player.nen_cast() else{return Ok(false)};
+            let Some(mut cast)=slot.get() else{return Ok(false)};
+            let row=&packet.monsters[0];
+            let Some(team)=self.roster.group(sender) else{return Ok(false)};
+            if cast.next_packet([0x111,sender],team,row.identity,map,true).as_ref()!=Some(&packet){return Ok(false)}
+            let id=row.identity;
+            if !self.create_summons(pvf,map,sender,packet,now,None)? {return Ok(false)}
+            self.install_nen_flower(id,cast,now)?;
+            slot.set(Some(cast));
+            return Ok(true);
+        }
+        if packet.monsters.iter().any(|m| matches!(m.index,crate::jobs::fighter::illusion::MONSTER | crate::jobs::fighter::illusion::BOMB)) {
+            let Some(cast) = self.check_illusion(player, &packet, sender, map) else {return Ok(false)};
+            let id = packet.monsters[0].identity;
+            if !self.create_summons(pvf, map, sender, packet, now, None)? {return Ok(false)}
+            self.install_illusion(id, cast.duration, now)?;
+            player.fighter_illusions.cast.set(cast.remaining());
+            return Ok(true);
+        }
+        // 72C400 的 16h 由施术者发出，23063 是计算出生点的实际工厂。
+        if packet.monsters.iter().any(|row|row.index==60042) {
+            let Some((id,runner))=self.check_lantern_runner(pvf,player,&packet)? else{return Ok(false)};
+            if !self.create_summons(pvf,map,sender,packet,now,None)?{return Ok(false)}
+            self.install_lantern_runner(id,runner)?;
+            return Ok(true)
+        }
+        // 723279 每只一包，观察席须先有状态 29 的技能快照。只有安装成功才消费资格。
+        if packet.source == [0x111, sender] && packet.monsters.iter().any(|m|m.index == 60002) {
+            let Some(o) = player.ordnance.as_ref() else {return Ok(false);};
+            let Some(robot) = o.pending.get() else {return Ok(false);};
+            let [row] = packet.monsters.as_slice() else {return Ok(false);};
+            let id = row.identity;
+            let Some(next) = robot.accepts(&packet) else {return Ok(false);};
+            if !self.create_summons(pvf, map, sender, packet, now, None)? {return Ok(false);}
+            self.set_robot_skill(id, robot)?;
+            o.pending.set(next);
+            return Ok(true);
+        }
         self.create_summons(pvf, map, sender, packet, now, None)
     }
 
@@ -675,12 +840,12 @@ impl Battle {
         }) {
             return Ok(false);
         }
-        self.install_summon_batch(pvf, map, seat, p, now, source)
+        self.install_summon_batch(pvf, map, seat, p, now, source, None)
     }
 
     /// 945796 → 7C22C0 与 945852 → 51F090。调用方已核验来源，分配、模板、队伍、
     /// 目标登记和领主死亡清理共用一条路径。已由召唤表发布的 16h 不再重取编号或转发。
-    fn install_summon_batch(
+    pub(super) fn install_summon_batch(
         &mut self,
         pvf: &Archive,
         map: &CNRDMap,
@@ -688,6 +853,7 @@ impl Battle {
         p: SummonPacket,
         now: i32,
         mut source: Option<&mut PassiveObject>,
+        skill_parameters: Option<[i32; 17]>,
     ) -> Result<bool> {
         let doll=self.apcs.iter().any(|a|a.identity()==p.source && a.player.objects.accepts_doll_summon(&p)).then(||p.clone());
         let action_source = self.summons.last_sources.get(&p.source);
@@ -739,6 +905,7 @@ impl Battle {
                 inherited: p.inherited,
                 skill_level: level,
                 owner_rate_bits: owner_rate.map(f32::to_bits),
+                skill_parameters,
             };
             if let std::collections::btree_map::Entry::Vacant(slot) = self.summons.templates.entry(key) {
                 let mut template = Template::load(
@@ -755,6 +922,10 @@ impl Battle {
                 )?;
                 if let Some(rate) = owner_rate {
                     template.attacker.final_damage_multiplier = rate;
+                }
+                if let Some(parameters)=skill_parameters {
+                    let (_,mob)=Doc::load(pvf,&self.monster_resources.paths,info.monster_index)?;
+                    template.install_summon_skill(pvf,&mob,info.monster_index,level,parameters)?;
                 }
                 slot.insert(Arc::new(template));
             }
@@ -773,7 +944,7 @@ impl Battle {
             m.set_initial_team(p.team);
             m.reaction.map_adjustment = self.summons.map_adjustment;
             // 7CC38C 对 CNGunner 的转换失败时保留 7CC150 的初始化参数。
-            if row.index == 60002 && self.monsters.iter().any(|m| m.identity() == p.source) {
+            if row.index == 60002 && (p.source[0] == 0x111 || self.monsters.iter().any(|m| m.identity() == p.source)) {
                 let data = if let Some(data) = &self.summons.rx78 {
                     data.clone()
                 } else {
@@ -782,6 +953,7 @@ impl Battle {
                 m.rx78 = Some(rx78::Instance::new(data));
             }
             m.summon = Some(Summon {
+                attack:None,
                 launch: launch(&row, m.data.floating_height, m.reaction.map_adjustment)?,
                 exiting: false,
                 row,
@@ -792,6 +964,7 @@ impl Battle {
             if let Some(a)=self.apcs.iter_mut().find(|a|a.identity()==p.source) {
                 m.initialize_doll(&a.player.runtime,&mut a.player.skill_environment.modifier,now)?;
             }
+            if m.data.casillas.is_some() {m.enter_casillas(now)?;}
             // 82C2D0 只在自身创建通知且 +37C 非空时挂接。地图同类没有这件临时装备。
             if crate::passive_object::native_rtti::ador2(m.info.monster_index.into()) {
                 m.activate_temporary_equipment(pvf,"equipment/monster/spirit/magefireglow.equ",0)?;
@@ -809,6 +982,7 @@ impl Battle {
             for m in &mut self.monsters { m.objects.delivered_native_summon(p.source); }
         }
         if let Some(packet)=doll && let Some(a)=self.apcs.iter_mut().find(|a|a.identity()==packet.source) {
+            a.player.declare_doll_explosion(packet.monsters[0].factory_argument);
             a.player.objects.delivered_doll_summon(&packet);
         }
         if let Some(source) = self.monsters.iter_mut().find(|m| m.identity() == p.source) {
@@ -964,10 +1138,16 @@ impl Battle {
             {
                 if self.roster.members.iter().flatten().count() > 1 {
                     // 首帧已经发布的死亡状态不在淡出结束时重复发送。跨帧跳过时仍先发 05。
+                    if let Some(p)=m.take_sacrifice_state(){self.summons.removed.push(ObjectMessage::State(p).message()?);}
                     if m.state_changed {
-                        self.summons
-                            .removed
-                            .push(ObjectMessage::State(m.state_packet()).message()?);
+                        let state=ObjectMessage::State(m.state_packet()).message()?;
+                        // 13 号状态可与 17h 同帧完成。此时 collect_peer 已跳过本体，
+                        // 必须先发死亡状态，才能让观察席核对 7D2BBF、83BD1A 的退场 15h。
+                        if (m.casillas.is_some() || m.luis_departure_limit().is_some()) && let Some(i)=self.summons.created.iter().position(|q|
+                            q.opcode==dnf_protocol::peer::CREATE_PASSIVE_OBJECT &&
+                            dnf_protocol::peer::PassiveObjectHeader::decode(&q.body).is_ok_and(|p|p.owner==Some(m.identity()))) {
+                            self.summons.created.insert(i,state);
+                        } else {self.summons.removed.push(state);}
                     }
                     if let Some(hp) = m.hp_change() {
                         self.summons.removed.push(hp.message());
@@ -1093,14 +1273,16 @@ impl Monster {
             Some(shot)
         } else {None};
         let icicle = self.data.attack_motion.icicle_level;
-        let parameter = if let Some(level) = icicle {level} else if let Some((_,level))=lightning {level} else if eye {
+        let parameter = if (template,slot)==(902,2) && let Some(data)=&self.data.summon_skill {data.fire_level()}
+        else if let Some(level) = icicle {level} else if let Some((_,level))=lightning {level} else if eye {
             self.data.attack_motion.eye_level.context("missing zombie eye parameter")?
         } else if missile {
             player.objects.action_scene().iter().find(|a| Some(a.key) == self.control.target)
                 .map_or(0, |a| a.position[1])
         } else if native_rtti::atlas(template) && slot == 2{self.data.magma.as_ref().unwrap().ints[1]} else if (template,slot)==(50034,0){self.data.magma.as_ref().unwrap().ints[0]} else { 0 };
         // 7EF140 的导弹使用动作首帧，其他记录延续 MOB 的严格大于帧号。
-        let ready = |t: &Throw| missile || frame > t.after_frame;
+        let wave_ready=self.attack_motion.emitted!=0;
+        let ready = |t: &Throw| if (template,slot)==(904,1){wave_ready}else{missile || frame > t.after_frame};
         if !self.data.skills[i].throws.iter().zip(&self.thrown)
             .any(|(t, used)| !used && ready(t)) {
             return Ok(());
@@ -1138,6 +1320,17 @@ impl Monster {
                 _ => {}
             }
         }
+        if template==900 && slot==6 {
+            // 84A765..84A780 即使目标已失效也撤掉手中炸弹。
+            self.attached.retain(|(a,_)| a.layer != 100);
+            // 8486F0…8487F7 在触发帧重新确认目标，失效时同样消耗这次动作的触发位。
+            let Some(t)=player.objects.action_scene().iter().find(|a|Some(a.key)==self.control.target && a.alive) else {
+                self.thrown.fill(true);
+                return Ok(());
+            };
+            let bomb=&self.data.skills[i].throws[0].object;
+            aim=Some(bomb.aimed(origin,t.position,control::distance(origin,t.position))?);
+        }
         if template==50004 && slot==3 {
             if let Some(t)=player.objects.action_scene().iter().find(|a|Some(a.key)==self.control.target && a.alive) {
                 let bomb=&self.data.skills[i].throws[0].object;
@@ -1149,6 +1342,7 @@ impl Monster {
             .zip(&self.thrown).any(|(t, used)| !*used && ready(t)) {
             self.native.sounds.push("EYE_SHOT");
         }
+        if template==900 && matches!(slot,3..=5) {self.native.sounds.push("THROW_STONE");}
         let attack = self.attack_values();
         for (t, used) in self.data.skills[i].throws.iter().zip(&mut self.thrown) {
             if *used || !ready(t) {
@@ -1183,9 +1377,10 @@ impl Monster {
                 right,
                 t.life,
                 [i32::from(yaw), object.pitch()],
-                if eye || lightning.is_some() || icicle.is_some() { parameter } else { 0 },
+                if eye || lightning.is_some() || icicle.is_some() || t.object.definition.index==30360 { parameter } else { 0 },
             )?;
             if matches!(t.object.definition.index,30200|30110|30321) { o.set_factory_parameter(parameter); }
+            let data=if let Some(skill)=&self.data.summon_skill {skill.apply_shot(o,self.summon.as_ref().and_then(|s|s.attack),now)?} else {vec![]};
             if eye { self.native.sounds.push("ZOMBIE_EYEPULL"); }
             o.inherit_monster(&attack);
             o.set_monster_creator(owner);
@@ -1205,7 +1400,7 @@ impl Monster {
                             secondary: [u16::MAX, 0],
                             index: t.object.definition.index.try_into()?,
                             parameter,
-                            data: vec![],
+                            data,
                             motion: object.movement(p, right, yaw)?,
                         };
                         PeerMessage {
@@ -1221,6 +1416,8 @@ impl Monster {
                 }
             }
             *used = true;
+            // 84A633…84A6A0 即使越过多帧，每次只派发一个已到期的三连投槽。
+            if (template,slot)==(900,4) {break;}
         }
         if (template,slot)==(1094,4) && self.thrown.first()==Some(&true) {self.remove_equipment(&[9]);}
         Ok(())
@@ -1469,6 +1666,10 @@ impl Battle {
         scene: &mut crate::particle_scene::ParticleScene,
         now: i32,
     ) -> Result<()> {
+        self.resolve_gunner_robot(pvf, map, player, now)?;
+        self.resolve_lantern_runners(pvf,map,player,now)?;
+        self.resolve_fighter_illusions(pvf, map, player, now)?;
+        self.resolve_nen_flowers(pvf,map,player,now)?;
         self.resolve_rebirth_summons(pvf, map, player, now)?;
         self.resolve_act_summons(pvf, map, player, now)?;
         self.advance_revival_actors(now)?;

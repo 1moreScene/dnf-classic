@@ -78,6 +78,11 @@ pub(crate) struct ChargeTime {
 }
 
 impl ChargeTime {
+    /// 6F07A8 保存未经攻速换算的上限。起手帧另按 AD6F00 的实际速度扣除。
+    pub fn fixed(ms: i32) -> Result<Self> {
+        ensure!(ms > 0, "invalid charge duration");
+        Ok(Self { base_ms: ms, limit_ms: ms })
+    }
     /// 使用进入本段时按攻速结算的上限，和本帧松键判定读同一个时间。
     pub(crate) fn progress(self, res: &CharacterResources) -> SkillHold {
         SkillHold::active(Self::elapsed(res), self.limit_ms)

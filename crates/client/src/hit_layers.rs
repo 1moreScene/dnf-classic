@@ -270,7 +270,7 @@ impl HitDraw {
                     h.into(),
                 ])
             });
-            if !canvas.gpu_recording
+            if !canvas.gpu_recording && canvas.camera_zoom.is_none()
                 && let Some(cache) = &frame.raster
                 && let Some(image) = cache.get_or_init(|| {
                     HitRaster::prepare(&frame.sprite, frame.anchor, frame.style).map(Arc::new)

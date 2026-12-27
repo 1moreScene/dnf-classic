@@ -127,13 +127,14 @@ mod tests {
         active.player.install_skills(&assets.pvf, &[[23, 1]])?;
         let skill = &active.player.runtime.skills.skills[&23];
         let icon = &skill.data.icons.as_ref().unwrap()[0];
-        let mut retained = Canvas::new(640, 480)?;
+        let mut retained = Canvas::mobile()?;
         let mut last = None;
+        let view = room.world.screen_view();
         for (point, d) in [
-            ([0, 0], 350),
-            ([0, 0], 351),
-            ([640, 480], 349),
-            ([640, 480], -1),
+            ([view.left, 0], 350),
+            ([view.left, 0], 351),
+            ([view.left + view.width, crate::town::mobile::HEIGHT], 349),
+            ([view.left + view.width, crate::town::mobile::HEIGHT], -1),
         ] {
             let mut scene = room.scene(&mut assets, &mut font, &active)?;
             let cast = PersonalCast {
@@ -146,7 +147,7 @@ mod tests {
                     Some(&room.view.character)
                 })?;
             }
-            let mut canvas = Canvas::new(640, 480)?;
+            let mut canvas = Canvas::mobile()?;
             scene.render(&mut assets, &mut font, &mut canvas)?;
             retained.begin_frame();
             scene.render_frame(&mut assets, &mut font, &mut retained)?;

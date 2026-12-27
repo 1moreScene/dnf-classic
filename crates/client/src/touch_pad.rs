@@ -29,12 +29,20 @@ const WALK: f32 = 148.;
 const RIM: f32 = 236.;
 const TRAVEL: f32 = 165.;
 
-const ACTIONS: [LogicalKey; 3] = [LogicalKey::Attack, LogicalKey::Jump, LogicalKey::Skill];
+const ACTIONS: [LogicalKey; 4] = [
+    LogicalKey::Attack, LogicalKey::Jump, LogicalKey::Skill, LogicalKey::Buff,
+];
+
+/// 第二技能键追加在旧布局末尾，避免改变三组技能环和已拆出快捷键的位置编号。
+fn button_index(i: usize) -> usize {
+    if ACTIONS[i] == LogicalKey::Buff { editor::BUFF } else { i + 1 }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Mode {
     Town,
     Waiting,
+    Reserve(u8),
     Battle(u8),
 }
 
@@ -42,7 +50,8 @@ pub(crate) enum Mode {
 pub(crate) struct Layout {
     mode: Mode,
     center: [i32; 2],
-    buttons: [[i32; 2]; 3],
+    buttons: [[i32; 2]; ACTIONS.len()],
+    buff_visible: bool,
 }
 
 impl Layout {
@@ -51,7 +60,8 @@ impl Layout {
         Self {
             mode,
             center: geometry.at(0),
-            buttons: std::array::from_fn(|i| geometry.at(i + 1)),
+            buttons: std::array::from_fn(|i| geometry.at(button_index(i))),
+            buff_visible: geometry.size(editor::BUFF) > 0,
         }
     }
 
@@ -61,10 +71,12 @@ impl Layout {
         Self::placed(mode, &Settings::default().project(scene))
     }
 
-    /// 城镇不接受战斗动作，决斗等待室只允许跳跃。
+    /// 等待室只允许跳跃，擂台替补只保留报名用的职业普攻键。
     fn icon(self, i: usize) -> Option<u8> {
         match self.mode {
-            Mode::Battle(job) => Some([job, 6, 7][i]),
+            Mode::Battle(_) if !self.buff_visible && ACTIONS[i] == LogicalKey::Buff => None,
+            Mode::Battle(job) => Some([job, 6, 7, 8][i]),
+            Mode::Reserve(job) if i == 0 => Some(job),
             Mode::Waiting if i == 1 => Some(6),
             _ => None,
         }
@@ -103,9 +115,9 @@ pub(crate) struct Pad {
     stick_start: [i32; 2],
     town_tap: Option<([i32; 2], crate::town::TownTarget)>,
     motion: Option<(u8, bool, f32)>,
-    buttons: [Option<u64>; 3],
-    button_starts: [[i32; 2]; 3],
-    taps: [bool; 3],
+    buttons: [Option<u64>; ACTIONS.len()],
+    button_starts: [[i32; 2]; ACTIONS.len()],
+    taps: [bool; ACTIONS.len()],
     art: Option<Rc<art::Art>>,
 }
 
@@ -120,8 +132,8 @@ impl Pad {
             self.stick = None;
             self.town_tap = None;
             self.motion = None;
-            self.buttons = [None; 3];
-            self.taps = [false; 3];
+            self.buttons.fill(None);
+            self.taps.fill(false);
         }
     }
 
@@ -260,6 +272,25 @@ impl Pad {
         let Some(layout) = self.layout else {
             return false;
         };
+        if matches!(layout.mode, Mode::Reserve(_)) {
+            // 预约由松开触发。拖出、系统取消及换人均作废，不能进入普攻连按或后跳手势。
+            let inside = point.is_some_and(|p| hit(p, layout.buttons[0], self.geo.size(1)));
+            if self.buttons[0] == Some(id) {
+                if !inside || matches!(phase, TouchPhase::Ended | TouchPhase::Cancelled) {
+                    self.buttons[0] = None;
+                    self.taps[0] = inside && phase == TouchPhase::Ended;
+                }
+                return true;
+            }
+            if phase == TouchPhase::Started && inside {
+                if self.buttons[0].is_none() {
+                    self.buttons[0] = Some(id);
+                    self.button_starts[0] = point.unwrap();
+                }
+                return true;
+            }
+            return false;
+        }
         if matches!(layout.mode, Mode::Battle(_))
             && (self.context.event(id, phase, point) || self.rings.event(id, phase, point)) {
             return true;
@@ -303,8 +334,8 @@ impl Pad {
             }
             return true;
         }
-        for i in 0..3 {
-            let size = self.geo.size(i + 1);
+        for i in 0..ACTIONS.len() {
+            let size = self.geo.size(button_index(i));
             if layout.icon(i).is_some() && hit(p, layout.buttons[i], size) {
                 if self.buttons[i].is_none() {
                     self.buttons[i] = Some(id);
@@ -318,8 +349,17 @@ impl Pad {
         false
     }
 
+    /// 预约走独立的单次命令，采样设备不能把待战触点当成按住普攻。
+    pub(crate) fn take_request_fight(&mut self) -> bool {
+        self.layout.is_some_and(|l| matches!(l.mode, Mode::Reserve(_)))
+            && std::mem::take(&mut self.taps[0])
+    }
+
     /// 同时保留长按和一帧内的短按；取消事件不产生按下沿。
     pub fn sample(&mut self) -> Input {
+        if self.layout.is_some_and(|l| matches!(l.mode, Mode::Reserve(_))) {
+            return Input::default();
+        }
         let pending = std::mem::take(&mut self.taps);
         let (shortcuts, pressed_shortcuts) = self.rings.sample();
         let mut buttons = std::array::from_fn(|i| self.buttons[i].is_some() || pending[i]);
@@ -369,11 +409,11 @@ impl Pad {
         let button = |i| l.icon(i).map(|_| l.buttons[i]);
         Some(serde_json::json!({
             "center":l.center,"attack":button(0),"jump":button(1),"skill":button(2),
-            "blocked":self.blocked,
+            "buff":button(3),"buff_pressed":self.buttons[3].is_some(),"blocked":self.blocked,
             "context":self.context.inspect(),
             "rings":self.rings.inspect(false),"singles":self.rings.inspect(true),"haptic":self.pulses,
             "settings":self.profile(),"editing":self.edit_report(),"circles":self.geo.circles,
-            "pressed":self.buttons.map(|o|o.is_some()),"job":l.icon(0),
+            "pressed":&self.buttons.map(|o|o.is_some())[..3],"job":l.icon(0),
             "index":self.motion.map(|m|m.0),
             "mode":match self.motion {None=>"idle",Some((_,true,_))=>"run",_=>"walk"},
         }))
@@ -388,7 +428,7 @@ pub(crate) struct Overlay {
     editor: Option<Editor>,
     groups: Vec<ring::Group>,
     motion: Option<(u8, bool, f32)>,
-    pressed: [bool; 3],
+    pressed: [bool; ACTIONS.len()],
 }
 
 #[derive(Default)]
@@ -398,7 +438,7 @@ pub(crate) struct Input {
     pub(crate) shortcuts: u16,
     // 同一份快照可以持续提供按住状态，首次绑定才交付新触点的按下沿。
     pressed_shortcuts: u16,
-    buttons: [bool; 3],
+    buttons: [bool; ACTIONS.len()],
 }
 impl Input {
     /// 借用既有第二输入设备及玩家当前键位，触屏松开不改动真实键盘的扫描码。

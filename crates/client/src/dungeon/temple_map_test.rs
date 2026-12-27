@@ -41,9 +41,10 @@ fn background_pixels(assets: &mut Assets, maps: &MapCatalog, font: &mut Font) ->
     map.passive_objects
         .retain(|row| (319..=323).contains(&row[0]));
     let mut world = MapScene::load(assets, entry.path.clone(), map.clone(), vec![], None)?;
+    world.enable_mobile_view(assets)?;
     let mut view = world.scene(assets)?;
-    let mut actual = Canvas::new(640, 480)?;
-    let mut expected = Canvas::new(640, 480)?;
+    let mut actual = Canvas::mobile()?;
+    let mut expected = Canvas::mobile()?;
     let mut previous = 0;
     // tests/test_temple_map.py 执行两种高度的原版 +14，下面为扣除原始 Z 后的值。
     for (time, camera, sky, clouds) in [
@@ -68,6 +69,7 @@ fn background_pixels(assets: &mut Assets, maps: &MapCatalog, font: &mut Font) ->
         actual.finish_frame();
         let reference = reference_map(assets, &map, sky, clouds)?;
         let mut independent = MapScene::load(assets, entry.path.clone(), reference, vec![], None)?;
+        independent.enable_mobile_view(assets)?;
         independent.camera[0] = camera;
         let mut controls = independent.scene(assets)?;
         assert!(controls.background_periods.is_empty());
@@ -82,8 +84,8 @@ fn background_pixels(assets: &mut Assets, maps: &MapCatalog, font: &mut Font) ->
         {
             anyhow::bail!(
                 "CNGravityChangeBack t={time} camera={camera} pixel=({}, {})",
-                pixel % 640,
-                pixel / 640
+                pixel % actual.width,
+                pixel / actual.width
             );
         }
     }
@@ -277,7 +279,7 @@ fn aura_pixels(
             assert!(m.act_layers().next().is_some(), "{}", m.info.monster_index);
         }
         let mut frame = scene.scene(assets, font, &active)?;
-        let mut original = Canvas::new(640, 480)?;
+        let mut original = Canvas::mobile()?;
         frame.render(assets, font, &mut original)?;
         for id in &ids {
             let prefix = format!("mob-act-{}-", id[1]);
@@ -289,7 +291,7 @@ fn aura_pixels(
                 }
             }
             assert!(!visible.is_empty(), "{index} {prefix}");
-            let mut hidden = Canvas::new(640, 480)?;
+            let mut hidden = Canvas::mobile()?;
             frame.render(assets, font, &mut hidden)?;
             assert!(hidden.pixels != original.pixels, "{index} {prefix} {now}");
             for n in visible {
@@ -309,7 +311,7 @@ fn temple_map_rooms() -> Result<()> {
     let maps = MapCatalog::load(&assets.pvf)?;
     let world = WorldMap::load(&assets.pvf, 4)?;
     let mut font = Font::new(assets.font()?)?;
-    let mut canvas = Canvas::new(640, 480)?;
+    let mut canvas = Canvas::mobile()?;
     let mut loaded = BTreeSet::new();
     for (boss, boss_map, quest) in [
         ([2, 0], 3023, [5, 2]),

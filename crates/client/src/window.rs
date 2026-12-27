@@ -361,7 +361,7 @@ impl App {
 
     /// 同步桌面显示模式并开始录制，移动端将实际表面尺寸传给文字层。
     fn begin_canvas(&mut self) -> Result<Option<Instant>> {
-        // 保持 640×480 游戏坐标和同一套指针换算，切换时只改变平台窗口。
+        // 保持宽屏逻辑坐标和同一套指针换算，切换时只改变平台窗口。
         let mode = self.assets.options.game.0[18];
         if mode != self.display_mode && self.display_mode == 0 {
             self.remember_position();

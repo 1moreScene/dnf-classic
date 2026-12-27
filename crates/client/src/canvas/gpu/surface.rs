@@ -321,7 +321,7 @@ impl WgpuWindow {
         };
         let acquired = start.map(|_| Instant::now());
         let mut encoder = r.encoder();
-        // 整数倍 Retina 已由图层放大，640×480 不必再运行全屏片元着色器。
+        // 整数倍 Retina 已由图层放大，逻辑画布不必再运行全屏片元着色器。
         let copy = texture.usage().contains(wgpu::TextureUsages::COPY_DST)
             && texture.format() == wgpu::TextureFormat::Bgra8Unorm
             && cfg!(target_endian = "little")

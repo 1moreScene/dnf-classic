@@ -24,7 +24,7 @@ fn lorien_object_alpha() -> Result<()> {
     let first = map.animations.len();
     let mut world = MapScene::load(&mut assets, path.into(), map, vec![], None)?;
     let mut font = Font::new(assets.font()?)?;
-    let mut canvas = Canvas::new(640, 480)?;
+    let mut canvas = Canvas::mobile()?;
     let output = std::env::var_os("DNF_MEET_PLAYER_DIR").map(PathBuf::from);
     let mut opaque = vec![];
     for (now, x, expected) in [
@@ -77,7 +77,7 @@ fn declared_object_alpha() -> Result<()> {
     map.passive_objects.clear();
     let first = map.animations.len();
     let mut font = Font::new(assets.font()?)?;
-    let mut canvas = Canvas::new(640, 480)?;
+    let mut canvas = Canvas::mobile()?;
     let (barrel, _) = PassiveObjectDocument::load(&assets.pvf, 5000)?;
     let source = String::from_utf8(assets.pvf.read(&barrel)?)?.replace('\r', "");
     let pos = [669, 260, 0];

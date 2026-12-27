@@ -11,6 +11,9 @@ pub struct CommonCommandMatches {
     pub dash: [bool; 2],
     pub attack: bool,
     pub jump: bool,
+    /// 4E8472 的 +23E4 是公共技能键，不要求重新完成技能指令。
+    #[cfg_attr(feature = "probe", serde(default))]
+    pub skill: bool,
 }
 impl CommonCommandMatches {
     /// 原 B472E0 对已注册的公共指令查询状态 1；查询本身不会消费或再次求匹配。
@@ -25,6 +28,7 @@ impl CommonCommandMatches {
             dash: bindings.dash.map(matched),
             attack: matched(bindings.attack),
             jump: matched(bindings.jump),
+            skill: matched(bindings.skill),
         }
     }
 }
@@ -95,6 +99,16 @@ impl CommonActionControl {
         commands: CommonCommandMatches,
         queue: &mut StateRequestQueue,
     ) {
+        self.process_commands_with_dash_attack(commands, queue, true);
+    }
+
+    /// 摇杆可以限制前冲攻击，仍按真实奔跑状态处理起跳和技能，普通攻击共用拾取与暂停检查。
+    pub(super) fn process_commands_with_dash_attack(
+        &mut self,
+        commands: CommonCommandMatches,
+        queue: &mut StateRequestQueue,
+        allow_dash_attack: bool,
+    ) {
         if !self.controlling || self.pause_kind == PauseKind::Full {
             return;
         }
@@ -102,14 +116,20 @@ impl CommonActionControl {
             queue.request(state, arguments, 1, self.controlling, false);
         };
         match self.state {
-            CharacterState::Standing => {
-                if commands.dash.into_iter().any(|matched| matched) && self.dash_motion_available {
+            CharacterState::Standing | CharacterState::Running => {
+                let running = self.state == CharacterState::Running;
+                if !running
+                    && commands.dash.into_iter().any(|matched| matched)
+                    && self.dash_motion_available
+                {
                     request(CharacterState::Running, Vec::new());
                 } else if commands.jump {
                     request(
                         CharacterState::Jump,
                         JumpPhase::Preparing.arguments(JumpMode::Normal, 0),
                     );
+                } else if running && commands.attack && allow_dash_attack {
+                    request(CharacterState::DashAttack, Vec::new());
                 } else if commands.attack && self.pause_kind == PauseKind::None {
                     if self.pick_up_instead_of_attack {
                         request(CharacterState::PickUp, Vec::new());
@@ -142,16 +162,6 @@ impl CommonActionControl {
                     if self.attack_buffer > 0 {
                         self.attack_buffer -= 1;
                     }
-                }
-            }
-            CharacterState::Running => {
-                if commands.jump {
-                    request(
-                        CharacterState::Jump,
-                        JumpPhase::Preparing.arguments(JumpMode::Normal, 0),
-                    );
-                } else if commands.attack {
-                    request(CharacterState::DashAttack, Vec::new());
                 }
             }
             _ => {}

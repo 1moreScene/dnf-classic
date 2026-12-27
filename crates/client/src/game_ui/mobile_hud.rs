@@ -13,6 +13,10 @@ pub(super) const GOLD: [u8; 4] = [255, 218, 145, 255];
 pub(super) const BAR_WIDTH: i32 = 160;
 pub(super) const BAR_HEIGHT: i32 = 14;
 pub(super) const ITEM_STRIP: [i32; 4] = [180, 409, 280, 52];
+/// 触屏导航三个图章的中心间隔，设置和背包从菜单向左排列。
+pub(super) const EMBLEM_STEP: i32 = 46;
+/// 常规导航以菜单中心距右缘 132 为基准，与左侧通知对称。
+pub(super) const MENU_INSET: i32 = 132;
 
 #[derive(Clone, Copy, Hash, PartialEq, Eq)]
 pub(super) enum Skin {
@@ -266,6 +270,51 @@ impl Scene {
         Ok(id)
     }
 
+    /// 经典席位与右上角的三个入口共用顶部空间，时钟和团队余命始终在血条下方。
+    pub(crate) fn place_classic_duel_toolbar(
+        &mut self,
+        right_edge: i32,
+        bottom: i32,
+        counter: Option<[i32; 2]>,
+    ) -> Result<()> {
+        let view = self.screen_view();
+        let right = view.left + view.width - self.hud_right_reserve;
+        let menu = right - 4 - Emblem::Menu.sprite()?.canvas[0] / 2;
+        let start = menu - 2 * EMBLEM_STEP - Emblem::Gear.sprite()?.canvas[0] / 2;
+        let fits = right_edge <= start;
+        self.touch_pvp_menu = fits.then_some([menu, 40]);
+        let [w, h] = counter.unwrap_or_default();
+        let center_top = self.place_duel_toolbar(bottom, h)?;
+        if counter.is_some() {
+            let x = (crate::town::VIEW_WIDTH - w) / 2;
+            // 窄屏下时钟或余命过宽时，整行移到通知和导航下，保留图章的完整点击范围。
+            let gap = right - MENU_INSET - 2 * EMBLEM_STEP - Emblem::Gear.sprite()?.canvas[0] / 2;
+            let y = if x + w > gap {
+                self.touch_status_top
+            } else if fits {
+                bottom
+            } else {
+                center_top
+            };
+            self.touch_pvp_counter = Some([x, y, w, h]);
+            self.touch_status_top = self.touch_status_top.max(y + h);
+        }
+        Ok(())
+    }
+
+    /// 计时器和右侧三个入口共用一行，按完整按钮画布预留高度，透明点击区也不能压住血条。
+    pub(crate) fn place_duel_toolbar(&mut self, bottom: i32, clock_height: i32) -> Result<i32> {
+        let mut height = clock_height;
+        for button in [Emblem::Gear, Emblem::Bag, Emblem::Menu] {
+            height = height.max(button.sprite()?.canvas[1]);
+        }
+        let center = bottom + height / 2;
+        self.touch_pvp_toolbar_y = Some(center);
+        self.touch_pvp_bottom = bottom;
+        self.touch_status_top = bottom + height;
+        Ok(center - clock_height / 2)
+    }
+
     /// 以图章的画布中心定位圆按钮，金边之外的透明留白也属于触控区。
     pub(super) fn touch_emblem(
         &mut self,
@@ -309,4 +358,39 @@ impl Scene {
             },
         )
     }
+}
+
+/// 同一组满员小血条在不同画幅下，右上角要么容纳完整三键，要么整组退到下一行。
+#[cfg(test)]
+#[test]
+fn duel_toolbar_widths() -> Result<()> {
+    use crate::town::mobile;
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    let mut scene = Scene::from_document("pvp", dnf_pvf::ui::Document {
+        encoding: "utf-8-bom",
+        controls: Vec::new(),
+    }, &mut assets)?;
+    scene.mobile_wide = true;
+    let old = mobile::width();
+    for width in 640..=mobile::WIDTH {
+        mobile::configure(width as u32, mobile::HEIGHT as u32);
+        let view = scene.screen_view();
+        let right = view.left + width;
+        let bars = view.left + 640;
+        scene.place_classic_duel_toolbar(bars, 74, Some([222, 37]))?;
+        assert_eq!(scene.touch_pvp_menu.is_some(), width >= 640 + 4 + 40 + 2 * 46);
+        let [x, y, w, h] = scene.touch_pvp_counter.unwrap();
+        assert!(y >= 74 && scene.touch_status_top >= y + h);
+        if let Some([menu, center]) = scene.touch_pvp_menu {
+            assert!(menu - 2 * 46 - 20 >= bars && menu + 20 <= right);
+            assert_eq!(center, 40);
+        } else {
+            let center = scene.touch_pvp_toolbar_y.unwrap();
+            assert!(center - 20 >= 74);
+            assert!(x + w <= right - 224 - 20 || y >= center + 20);
+        }
+    }
+    mobile::configure(old as u32, mobile::HEIGHT as u32);
+    Ok(())
 }

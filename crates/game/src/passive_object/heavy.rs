@@ -1,0 +1,187 @@
+//! CNGunnerSubWeaponBullet 的 +194 生命周期。火焰使用主体的碰撞帧，光晕仅绘制。
+use super::{AttachedAnimation, EffectClip, PassiveObject};
+use anyhow::{Result, ensure};
+use dnf_pvf::Archive;
+use std::sync::Arc;
+
+pub(crate) struct FireClips {
+    body: [EffectClip; 3],
+    glow: [EffectClip; 3],
+}
+impl FireClips {
+    /// 67BC03…67BD75，普通喷火器和聚焦喷火器并不共用路径。
+    pub(crate) fn load(a: &Archive) -> Result<Arc<Self>> {
+        Ok(Arc::new(Self {
+            body: [
+                EffectClip::load(
+                    a,
+                    "character/gunner/effect/animation/subweapon/flamethrower/fire_start.ani",
+                )?,
+                EffectClip::load(
+                    a,
+                    "character/gunner/effect/animation/subweapon/flamethrower/fire_loop.ani",
+                )?,
+                EffectClip::load(
+                    a,
+                    "character/gunner/effect/animation/subweapon/flamethrower/fire_end.ani",
+                )?,
+            ],
+            glow: [
+                EffectClip::load(
+                    a,
+                    "character/gunner/effect/animation/subweapon/flamethrower/fire_glow_start.ani",
+                )?,
+                EffectClip::load(
+                    a,
+                    "character/gunner/effect/animation/subweapon/flamethrower/fire_glow_loop.ani",
+                )?,
+                EffectClip::load(
+                    a,
+                    "character/gunner/effect/animation/subweapon/flamethrower/fire_glow_end.ani",
+                )?,
+            ],
+        }))
+    }
+    /// 67BEE6、67B969、67BA67，每次仅替换本实例的动画，附层横向偏移由绘制器随朝向展开。
+    fn select(&self, object: &mut PassiveObject, phase: usize, now: i32) -> Result<()> {
+        object.play_effect_motion(&self.body[phase], now)?;
+        let g = &self.glow[phase];
+        object.attached.push(AttachedAnimation {
+            path: g.path.into(),
+            clock: g.start(now)?,
+            offset: [150, 0],
+            layer: 1,
+            scale: 1.,
+            ground: false,
+        });
+        Ok(())
+    }
+}
+
+pub(super) enum Bullet {
+    Flame {
+        clips: Arc<FireClips>,
+        phase: usize,
+        interval: i32,
+        next: i32,
+        limit: i32,
+        firing: bool,
+    },
+    Aerial {
+        target: [u16; 2],
+        delay: i32,
+    },
+}
+impl PassiveObject {
+    /// 67AFDE 的 B2FA40 指定重开攻击历史的时间，切换主体时不另开一次。
+    pub(crate) fn start_subweapon_flame(
+        &mut self,
+        clips: Arc<FireClips>,
+        interval: i32,
+        limit: i32,
+        now: i32,
+    ) -> Result<()> {
+        ensure!(interval > 0 && limit > 0, "invalid flame interval");
+        clips.select(self, 0, now)?;
+        self.sub_weapon = Some(Box::new(Bullet::Flame {
+            clips,
+            phase: 0,
+            interval,
+            next: interval,
+            limit,
+            firing: true,
+        }));
+        Ok(())
+    }
+    /// 67C210 的来源动作门只在退出时关闭，之后由火焰自身的末段负责注销。
+    pub(crate) fn detach_flame(&mut self) {
+        if let Some(Bullet::Flame { firing, .. }) = self.sub_weapon.as_deref_mut() {
+            *firing = false;
+        }
+    }
+    /// 67B6A3 关闭普通判交，命中只由 4FAF50 发起。接收端预先绑定来源，不等待本地经过发射延迟。
+    pub(crate) fn start_aerial(&mut self, target: [u16; 2], close: bool, receive: bool) {
+        // 15 和 13 可以同帧到达。副本只接受已经绑定的直接命中，控制端等弹体飞到再判定。
+        self.attack_enabled = receive;
+        self.sub_weapon = Some(Box::new(Bullet::Aerial {
+            target,
+            delay: if close { 0 } else { 50 },
+        }));
+        if receive {
+            // 远端的 13 可能先于本地 50ms 到达，先登记身份，子弹仍按本机运动时钟飞行。
+            self.bind_aerial(target);
+        }
+    }
+    /// 67B73A…67B7DA，点坐标来自此刻的实际运动位置。接收方只核验，不能再发起命中。
+    fn bind_aerial(&mut self, target: [u16; 2]) {
+        let [x, y, z] = self.position();
+        let position = [x + if self.motion.right { 20 } else { -20 }, y, z + 20];
+        self.bind_single_contact(
+            target,
+            crate::collision::CollisionBox {
+                origin: position.map(|x| x as f32),
+                size: [0.; 3],
+            },
+            [1, 1],
+        );
+    }
+    /// 67B630、67B866…67BAC9，发射者被打断时停发，起手结束才进末段，末段播完才清理。
+    pub(super) fn advance_sub_weapon(&mut self, now: i32, alive: bool) -> Result<()> {
+        let age = now.wrapping_sub(self.motion.spawn.at);
+        let controlling = self.native_controls();
+        let Some(state) = self.sub_weapon.as_deref_mut() else {
+            return Ok(());
+        };
+        match state {
+            Bullet::Aerial { target, delay } => {
+                if age >= *delay {
+                    let target = *target;
+                    self.sub_weapon = None;
+                    self.animation = None;
+                    self.motion_path = None;
+                    self.attack_enabled = true;
+                    if !self.remote {
+                        self.bind_aerial(target);
+                    }
+                }
+            }
+            Bullet::Flame {
+                phase,
+                clips,
+                interval,
+                next,
+                limit,
+                firing,
+            } => {
+                if age >= *next {
+                    self.history.reset_for_attack();
+                    *next = next.wrapping_add(*interval);
+                }
+                *firing &= alive;
+                let finished = self.animation.as_ref().is_some_and(|a| a.finished);
+                let new_phase = match *phase {
+                    0 if finished => {
+                        if *firing {
+                            1
+                        } else {
+                            2
+                        }
+                    }
+                    1 if !*firing
+                        || age.saturating_add(clips.body[2].clip.duration_ms()) >= *limit =>
+                    {
+                        2
+                    }
+                    // 67B8D6…67B927 的 +170 还要求来源已停发且本席有控制权。
+                    // 命中停顿可使主体晚于末段结束，接收方则继续等控制席的 17。
+                    2 if finished && !*firing && controlling => return self.destroy(),
+                    _ => return Ok(()),
+                };
+                *phase = new_phase;
+                let clips = clips.clone();
+                clips.select(self, new_phase, now)?;
+            }
+        }
+        Ok(())
+    }
+}

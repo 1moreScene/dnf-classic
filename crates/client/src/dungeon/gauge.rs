@@ -500,6 +500,7 @@ mod tests {
             if g.kind == 3 {
                 assert!(g.layers() > 1);
             }
+            crate::town::mobile::configure(16, 9);
             let mut scene = Scene::from_document(
                 "monster_hp",
                 Document {
@@ -508,6 +509,7 @@ mod tests {
                 },
                 &mut assets,
             )?;
+            scene.enable_wide_preview();
             // 同一 MOB 的四个实例在首次命中之前就按通知类型决定头顶姓名。
             let [x, y] = world.screen_position(m.position(), dnf_pvf::town::Layer::Normal);
             world.camera[0] += x - 320;
@@ -519,7 +521,8 @@ mod tests {
             if let Some(&id) = names.first() {
                 let state = scene.state(id)?;
                 let height = assets.animation(m.idle_body())?.frames[0].bounds(&mut assets, 1.)?.top;
-                assert_eq!(state.position, [245, 290 - height]);
+                let [x, _] = world.screen_position(m.position(), dnf_pvf::town::Layer::Normal);
+                assert_eq!(state.position, [x - 75, 290 - height]);
                 let name = state.text.as_deref().unwrap();
                 if g.kind == 3 {
                     assert_eq!(name, assets.strings.getStr(873)?.replace("%s", &assets.script_text(&m.display().name)?));
@@ -527,24 +530,26 @@ mod tests {
                 assert_eq!(g.label, format!("Lv{} {name}", m.info.monster_level));
             }
             g.draw(&mut scene, &mut assets, &mut font, None)?;
-            let mut canvas = crate::canvas::Canvas::new(640, 480)?;
+            let mut canvas = crate::canvas::Canvas::mobile()?;
             scene.render(&mut assets, &mut font, &mut canvas)?;
             if let Some(&id) = names.first() {
-                let [x, y] = scene.state(id)?.position.map(|n| n as usize);
+                let [x, y] = scene.state(id)?.position;
+                let left = (x + canvas.ime_origin_x()) as usize;
+                let y = y as usize;
                 let color = if g.kind == 1 { 0xb36bff } else { 0xff00f0 };
-                assert!(canvas.pixels.chunks_exact(640).skip(y).take(font.height as usize)
-                    .any(|row| row[x..x + 180].contains(&color)));
+                assert!(canvas.pixels.chunks_exact(canvas.width).skip(y).take(font.height as usize)
+                    .any(|row| row[left..left + 180].contains(&color)));
                 let properties = scene.find_all(&format!("mob-{kind}-{uid}-name-property-0"));
                 assert_eq!(properties.len(), usize::from(matches!(g.kind, 1 | 2)));
                 if let Some(&line) = properties.first() {
                     let state = scene.state(line)?;
                     assert_eq!(state.text.as_deref(), Some(assets.strings.getStr(1590)?));
-                    assert_eq!(state.position, [x as i32, y as i32 - 15]);
-                    assert!(canvas.pixels.chunks_exact(640).skip(y - 15).take(font.height as usize)
-                        .any(|row| row[x..x + 180].contains(&0xffffff)));
+                    assert_eq!(state.position, [x, y as i32 - 15]);
+                    assert!(canvas.pixels.chunks_exact(canvas.width).skip(y - 15).take(font.height as usize)
+                        .any(|row| row[left..left + 180].contains(&0xffffff)));
                 }
             }
-            assert_ne!(canvas.pixels[57 * 640 + 50], canvas.pixels[0]);
+            assert_ne!(canvas.pixels[57 * canvas.width + 50], canvas.pixels[0]);
             if let Some(output) = std::env::var_os("DNF_MONSTER_HUD_OUTPUT") {
                 let path = Path::new(&output).join(format!("gauge-{}.png", g.kind));
                 if !path.exists() {
@@ -558,12 +563,15 @@ mod tests {
                 let mut wide=Scene::from_document("monster_hp", Document {
                     encoding:"utf-8-bom",controls:vec![],
                 }, &mut assets)?;
-                wide.mobile_wide=true;
+                wide.enable_wide_preview();
                 g.draw(&mut wide,&mut assets,&mut font,None)?;
                 let first=scene.find("monster_hp_back")?.index();
                 assert_eq!(wide.states.len(), scene.states.len()-first);
                 for (a,b) in wide.states.iter().zip(&scene.states[first..]) {
-                    assert_eq!([a.position[0]+mobile::inset(),a.position[1]],b.position);
+                    assert_eq!(
+                        [a.position[0]+mobile::inset(),a.position[1]],
+                        [b.position[0]+canvas.ime_origin_x(),b.position[1]]
+                    );
                 }
                 let mut c=crate::canvas::Canvas::mobile()?;
                 c.begin_frame();

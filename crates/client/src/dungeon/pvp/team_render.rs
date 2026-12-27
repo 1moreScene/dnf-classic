@@ -7,12 +7,44 @@ use dnf_protocol::{
     pvp::{CLOSED, OPEN, PvpRoomState, PvpSeatInfo, PvpSeats},
 };
 use dnf_pvf::ui::Parameters;
+#[path="battle_mage.rs"]
+mod battle_mage;
+#[path="battle_mage_grab.rs"]
+mod battle_mage_grab;
+mod witch;
 
 /// 每个席位使用独立的真实职业对象和属性。
 fn setup(
     assets: &mut Assets,
     roster: [(u16, u8); 8],
 ) -> Result<(DungeonScene, ActiveCharacter, BTreeMap<u16, Character>)> {
+    let maps = MapCatalog::load(&assets.pvf)?;
+    setup_map(assets, roster, &maps, 50025)
+}
+
+/// 走通知 45 对应的装图路径，逐图复用同一份地图目录。
+fn setup_map(
+    assets: &mut Assets,
+    roster: [(u16, u8); 8],
+    maps: &MapCatalog,
+    map_id: u16,
+) -> Result<(DungeonScene, ActiveCharacter, BTreeMap<u16, Character>)> {
+    setup_players(assets,roster,maps,map_id,11,None)
+}
+
+/// 复用同一套决斗场通知和角色安装入口，可从两个席位装入各自的战斗副本。
+fn setup_players(
+    assets: &mut Assets, roster: [(u16,u8);8], maps: &MapCatalog, map_id:u16,
+    local:u16, skill_owner:Option<(u16,u8,u8,Vec<[u8;2]>)>,
+) -> Result<(DungeonScene, ActiveCharacter, BTreeMap<u16, Character>)> {
+    equipped_players(assets,roster,maps,map_id,local,skill_owner,None)
+}
+
+/// 仍从对手明细安装武器，保证本地与接收席使用同一件物品的层和命中框。
+fn equipped_players(
+    assets:&mut Assets,roster:[(u16,u8);8],maps:&MapCatalog,map_id:u16,local:u16,
+    skill_owner:Option<(u16,u8,u8,Vec<[u8;2]>)>,weapon:Option<dnf_protocol::player::EquippedItem>,
+) -> Result<(DungeonScene,ActiveCharacter,BTreeMap<u16,Character>)>{
     for manifest in [
         "character",
         "appearance",
@@ -28,10 +60,8 @@ fn setup(
     ] {
         assets.mount(&format!("{manifest}-resources.json"))?;
     }
-    let maps = MapCatalog::load(&assets.pvf)?;
-    let (_, doc) = dnf_pvf::character::Document::for_job(&assets.pvf, 0)?;
     let mut data = PlayerData {
-        actor_id: Some(11),
+        actor_id: Some(local),
         ..Default::default()
     };
     let mut characters = BTreeMap::new();
@@ -45,13 +75,16 @@ fn setup(
         if actor == EMPTY {
             continue;
         }
+        let (job,growth,skills)=skill_owner.as_ref().filter(|v|v.0==actor)
+            .map(|v|(v.1,v.2,v.3.clone())).unwrap_or_default();
+        let (_,doc)=dnf_pvf::character::Document::for_job(&assets.pvf,job)?;
         characters.insert(
             actor,
             Character {
                 slot: actor,
                 name: format!("角色{actor}"),
-                job: 0,
-                growth: 0,
+                job,
+                growth,
                 level: 50,
                 pvp_grade: 0,
                 appearance: vec![],
@@ -60,16 +93,17 @@ fn setup(
         data.details.push(CharacterDetails {
             actor_id: actor,
             experience: 0,
-            stats: CharacterStats::new(AttributeRecord::for_level(&doc, 50, 0)?.wire(100))?,
-            equipment: vec![],
-            skills: vec![],
+            // CHR 只取转职编号。觉醒位保留在 Character，不能带入基础属性表下标。
+            stats: CharacterStats::new(AttributeRecord::for_level(&doc, 50, characters[&actor].grow_type())?.wire(100))?,
+            equipment: weapon.iter().filter(|_|skill_owner.as_ref().is_some_and(|s|s.0==actor)).cloned().collect(),
+            skills,
             creature_level: 0,
             extensions: [0; 3],
         });
     }
     let mut active = ActiveCharacter::from_assets(
         assets,
-        &characters[&11],
+        &characters[&local],
         data.local_details().unwrap(),
         false,
         0,
@@ -82,7 +116,7 @@ fn setup(
             room: 1,
             state: 2,
             host: 1,
-            map: 50025,
+            map: map_id,
             mode: 1,
             extra: 0,
         },
@@ -94,16 +128,111 @@ fn setup(
     };
     let room = DungeonScene::load_pvp(
         assets,
-        &maps,
+        maps,
         &mut active,
         &characters,
         &data,
         info,
-        50025,
+        map_id,
         0,
         0,
     )?;
     Ok((room, active, characters))
+}
+
+/// 从 PVF 枚举实际战场，检查切换画幅时的镜头边界、反投影和扩展地砖下沿。
+#[test]
+fn wide_battle_maps() -> Result<()> {
+    use crate::town::{TILE_WIDTH, VIEW_WIDTH, WORLD_Y_OFFSET, mobile};
+    use std::path::Path;
+
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    // 只固定离屏场景生成雪花时读取的毫秒数，便于软件绘制与 GPU 逐帧对照。
+    assets.particle_random.clock = || 0;
+    let mut font = Font::new(assets.font()?)?;
+    let maps = MapCatalog::load(&assets.pvf)?;
+    let rules = dnf_pvf::pvp::Rules::load(&assets.pvf)?;
+    let mut roster = [(EMPTY, OPEN); 8];
+    roster[0] = (21, 2);
+    roster[1] = (11, 1);
+    let dir = std::env::var_os("DNF_WIDE_CASES");
+    #[cfg(not(mobile_platform))]
+    mobile::configure_desktop();
+    // 顺序表首项为随机选图，通知 45 实际只会交付之后的索引。
+    for &id in &rules.order[1..] {
+        assets.begin_frame();
+        let (mut room, local, _) = setup_map(&mut assets, roster, &maps, id)?;
+        let span = room.world.tiles.len() as i32 * TILE_WIDTH;
+        let last = span - VIEW_WIDTH;
+        let bottom = room.world.collision_map().extension_rows() as i32 * WORLD_Y_OFFSET;
+        let mut heights = vec![0, bottom / 2, bottom];
+        heights.dedup();
+        let mut reference = BTreeMap::new();
+        const NARROWEST: i32 = 844;
+        for width in [NARROWEST, 854, mobile::WIDTH] {
+            mobile::configure(width as u32, mobile::HEIGHT as u32);
+            let mut canvas = Canvas::mobile()?;
+            let mut draw = crate::dungeon::wide_effects_test::renderer(&canvas)?;
+            let view = room.world.screen_view();
+            assert_eq!(view.width, width, "战场 {id} 未启用宽屏");
+            for &y in &heights {
+                for x in [0, last / 2, last] {
+                    room.world.camera = [x, y];
+                    let left = (x + view.left).clamp(0, span - width);
+                    for dx in [0, width / 2, width - 1] {
+                        let pos = [left + dx, y, 0];
+                        let point = room.world.screen_position(pos, Layer::Normal);
+                        assert_eq!(point, [view.left + dx, WORLD_Y_OFFSET]);
+                        assert_eq!(room.world.ground_position(point), [left + dx, y]);
+                    }
+                    let mut scene = room.scene(&mut assets, &mut font, &local)?;
+                    for ms in [0, 1000] {
+                        scene.advance(ms);
+                        draw(&mut scene, &mut assets, &mut font, &mut canvas)?;
+                        let name = format!("{id}-{width}-{x}-{y}-{ms}");
+                        if let Some(folder) = &dir {
+                            canvas.save(&Path::new(folder).join(format!("{name}.png")))?;
+                        }
+                        assert_eq!(room.world.camera, [x, y]);
+                        for edge in [0, canvas.width - 1] {
+                            let mut column = canvas.pixels[edge..].iter().step_by(canvas.width);
+                            ensure!(
+                                column.any(|&c| c != canvas.pixels[edge]),
+                                "未绘制边列 {name}"
+                            );
+                        }
+                        let clear = canvas.pixels.iter().filter(|&&p| p == 0x27232b).count();
+                        ensure!(clear < canvas.width, "战场露底 {name} 共 {clear} 像素");
+                        // 左端的视差层共用零原点。逐行核对各宽屏共有区域，避免把整幅地图横向拉伸。
+                        if x == 0 {
+                            let original = reference
+                                .entry((y, ms))
+                                .or_insert_with(|| canvas.pixels.clone());
+                            for (row, old) in canvas
+                                .pixels
+                                .chunks_exact(canvas.width)
+                                .zip(original.chunks_exact(NARROWEST as usize))
+                            {
+                                ensure!(row.starts_with(old), "宽屏共有像素变化 {name}");
+                            }
+                        }
+                        // 雪地最右列的 SP17 为整块岩壁，接续行须与上方同列一致，不能透出远山。
+                        if id == 50019 && y == bottom && x == last {
+                            let rows = canvas.pixels.rchunks_exact(canvas.width);
+                            let band = WORLD_Y_OFFSET as usize;
+                            for (a, b) in rows.clone().zip(rows.skip(band)).take(band) {
+                                let start = canvas.width - TILE_WIDTH as usize;
+                                ensure!(a[start..] == b[start..], "雪地崖壁截断 {name}");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assets.finish_frame();
+    }
+    Ok(())
 }
 
 /// 读正式绘制器提交的颜色和像素，不使用席位快照代替画面。
@@ -135,7 +264,7 @@ fn team_circles_and_names() -> Result<()> {
             axis.position = n as f32;
         }
     }
-    let mut retained = Canvas::new(640, 480)?;
+    let mut retained = Canvas::mobile()?;
     for (group, frame, enemy_color, ally_color) in [
         (2, 40, [0, 175, 255, 255], [255, 20, 0, 255]),
         (1, 39, [255, 20, 0, 255], [0, 175, 255, 255]),
@@ -149,7 +278,7 @@ fn team_circles_and_names() -> Result<()> {
         for (x, z, hidden) in [
             (345, 0, false),
             (345, 75, false),
-            (5, 75, false),
+            (room.world.screen_view().left + 5, 75, false),
             (345, 0, true),
         ] {
             let [wx, wy] = room.world.ground_position([x, 310]);
@@ -165,7 +294,7 @@ fn team_circles_and_names() -> Result<()> {
             }
             actor.effects.camouflaged = hidden;
             let mut scene = room.scene(&mut assets, &mut font, &local)?;
-            assert!(scene.protection_bars.is_empty());
+            assert!(scene.pvp_protection.is_empty());
             for id in [11, 12, 13, 21, 22] {
                 let visible = id != 13 && !(id == 21 && hidden);
                 let circle = scene.find(&format!("pvp-team-circle-{id}")).ok();
@@ -195,7 +324,7 @@ fn team_circles_and_names() -> Result<()> {
                     }
                 }
             }
-            let mut full = Canvas::new(640, 480)?;
+            let mut full = Canvas::mobile()?;
             scene.render(&mut assets, &mut font, &mut full)?;
             retained.begin_frame();
             scene.render_frame(&mut assets, &mut font, &mut retained)?;
@@ -213,7 +342,7 @@ fn team_circles_and_names() -> Result<()> {
             }
             let key = scene.find("pvp-team-circle-21")?;
             scene.set_visible(key, false)?;
-            let mut without = Canvas::new(640, 480)?;
+            let mut without = Canvas::mobile()?;
             scene.render(&mut assets, &mut font, &mut without)?;
             let mut changed = 0;
             for (i, (&a, &b)) in full.pixels.iter().zip(&without.pixels).enumerate() {
@@ -222,7 +351,8 @@ fn team_circles_and_names() -> Result<()> {
                 }
                 changed += 1;
                 assert!(
-                    (x - 63..x + 63).contains(&(i as i32 % 640)) && (289..331).contains(&(i / 640))
+                    (x - 63..x + 63).contains(&((i % full.width) as i32 - full.ime_origin_x()))
+                        && (289..331).contains(&(i / full.width))
                 );
                 assert_eq!((a ^ b) & if group == 1 { 0xffff } else { 0xff0000 }, 0);
             }
@@ -250,17 +380,68 @@ fn team_circles_and_names() -> Result<()> {
 /// 从 14h 回报驱动两名角色，核对消耗条像素、姓名避让、伪装和局部重绘。
 #[test]
 fn protection_gauges() -> Result<()> {
+    for mode in 0..=4 {
+        protection_gauge_mode(mode)?;
+    }
+    Ok(())
+}
+
+/// 各模式都核对 90cn 头顶图像，只有组队和擂台额外核对血槽指示点。
+fn protection_gauge_mode(mode: u8) -> Result<()> {
     use dnf_game::character::{StateRequest, state::CharacterState};
     use dnf_protocol::peer::HpDamagePacket;
+
+    /// 以原图非透明边界检查字图紧贴底槽，检查 1:1 绘制出的中文笔画及其颜色。
+    fn check_label(
+        scene: &Scene, assets: &mut Assets, full: &Canvas, key: &str, frame: i32,
+    ) -> Result<()> {
+        let (_, _, [left, top]) = image_frame(scene, key);
+        let (actual, effect, [x, y]) = image_frame(scene, &format!("{key}-label"));
+        assert_eq!((actual, effect), (frame, 0));
+        let label = assets.sprite(REVISION, actual)?;
+        let [x, y] = [x + label.trim[0], y + label.trim[1]];
+        assert_eq!(x + label.width as i32, left + 16 - 2);
+        assert_eq!(y + label.height as i32 / 2, top + 4);
+        let mut count = 0;
+        for (i, &[r, g, b, a]) in label.pixels.iter().enumerate() {
+            if a == 255 && (r | g | b) != 0 {
+                let offset = (y as usize + i / label.width) * full.width
+                    + (x + full.ime_origin_x()) as usize + i % label.width;
+                assert_eq!(full.pixels[offset], u32::from_be_bytes([0, r, g, b]), "{key} {i}");
+                count += 1;
+            }
+        }
+        assert!(count > 0);
+        Ok(())
+    }
+
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
     let mut assets = Assets::open(&root)?;
+    assets.mount("option-resources.json")?;
     let mut font = Font::new(assets.font()?)?;
     let mut roster = [(EMPTY, OPEN); 8];
     roster[1] = (11, 1);
     roster[2] = (21, 2);
-    let (mut room, mut local, _) = setup(&mut assets, roster)?;
+    let (mut room, mut local, characters) = setup(&mut assets, roster)?;
+    let info = &mut room.pvp.as_mut().unwrap().info;
+    info.state.mode = mode;
+    info.seats.mode = mode;
+    if matches!(mode, 0 | 3) {
+        for seat in &mut info.seats.changes {
+            if seat.actor != EMPTY { seat.team = 0; }
+        }
+    }
+    if mode == 2 {
+        room.pvp_turn(&[2, 1, 0, 2, 0], 0)?;
+    }
+    let large = matches!(mode, 1 | 2);
     room.world.follow_world([650, 250]);
-    let mut retained = Canvas::new(640, 480)?;
+    let mut retained = Canvas::mobile()?;
+    let view = room.world.screen_view();
+    let end = view.left + view.width;
+    let center = view.left + view.width / 2;
+    // 宽屏可显示完整的 800 列原框、292 列血槽和 122 × 53 的 VS 图像。
+    assert!(view.width >= 800);
     for stage in 0..7 {
         for (i, actor) in std::iter::once(&mut local)
             .chain(room.others.iter_mut().map(|m| &mut m.active))
@@ -284,8 +465,10 @@ fn protection_gauges() -> Result<()> {
             player.effects.camouflaged = stage == 4 && i == 1;
             if matches!(stage, 1 | 2 | 5) {
                 let r = &mut player.runtime;
+                // 左侧先损失约 5%，右侧先损失约 10%，落地后的保护点应分别同列和分开。
                 let divisor = match (stage, i) {
-                    (2, 1) => 9,
+                    (1, 1) => 10,
+                    (2, 1) => 25,
                     (5, _) => 6,
                     _ => 20,
                 };
@@ -302,52 +485,187 @@ fn protection_gauges() -> Result<()> {
                     state: CharacterState::Standing, arguments: vec![], priority: 0, sent: true,
                 })?;
             }
-            let [x, y] = room.world.ground_position([if i == 0 || stage == 3 { 215 } else { 425 }, 315]);
+            // 相隔 120 像素时仅底槽不会相交，算上左侧中文字图则应触发避让。
+            let x = match (i, stage) {
+                (0, _) => 215,
+                (_, 3) => 335,
+                _ => 425,
+            };
+            let [x, y] = room.world.ground_position([x, 315]);
             let z = if stage <= 2 && i == 1 { 75 } else { 0 };
             for (axis, n) in player.runtime.physics.axes.iter_mut().zip([x, y, z]) {
                 axis.position = n as f32;
             }
         }
+        room.shake.offset = if stage == 3 { [3, -4] } else { [0, 0] };
         let mut scene = room.scene(&mut assets, &mut font, &local)?;
-        assert_eq!(scene.protection_bars.len(), [0, 2, 2, 2, 1, 2, 0][stage]);
-        let mut full = Canvas::new(640, 480)?;
+        let actors = [0, 2, 2, 2, 1, 2, 0][stage];
+        assert_eq!(scene.pvp_protection.len(), actors);
+        let images = scene.specs.iter()
+            .filter(|spec| matches!(spec, Parameters::Image(i) if i.sprite.path == REVISION))
+            .count();
+        let rows = if stage == 1 { 1 } else { 2 };
+        assert_eq!(images, actors * rows * 3);
+        room.draw_pvp_bars(&mut scene, &mut assets, &mut font, &local.status(), &characters, None, 0)?;
+        if large && stage == 0 {
+            assert_eq!(image_frame(&scene, "party-bar-1-team"), (5, 0, [view.left, 4]));
+            assert_eq!(image_frame(&scene, "party-bar-2-team"), (6, 0, [end - 276, 4]));
+            assert_eq!(image_frame(&scene, "pvp-vs"), (1, 2, [center - 61, 0]));
+            let [left, top, width, _] = scene.touch_pvp_counter.unwrap();
+            assert_eq!((left, top), (center - (width + 1) / 2, 53));
+            for seat in [1, 2] {
+                let mut layers = 0;
+                for (i, ctrl) in scene.document().controls.iter().enumerate() {
+                    if ctrl.name.starts_with(&format!("party-bar-{seat}-face:")) {
+                        assert_eq!(scene.mirrored_animations.contains(&i), seat == 2);
+                        layers += 1;
+                    }
+                }
+                assert!(layers > 0);
+            }
+        }
+        // 左边和右边的剩余生命相向展开，保护点与角色共用可见性，震屏不能移动 HUD。
+        for (seat, actor, right) in [(1, 11, false), (2, 21, true)] {
+            let visible = large && !matches!(stage, 0 | 6) && !(stage == 4 && right);
+            let key = format!("party-bar-{seat}");
+            assert_eq!(scene.find(&format!("{key}-damage")).is_ok(), visible);
+            let target = if right { &room.others[0].active } else { &local };
+            let max_hp = target.player.runtime.attributes.integer("[hp max]")?;
+            for (kind, index) in [("air", 9), ("down", 8)] {
+                let name = format!("{key}-protection-{kind}");
+                let show = visible && (index == 9 || stage >= 2);
+                assert_eq!(scene.find(&name).is_ok(), show);
+                if !show { continue; }
+                let (frame, _, [x, _]) = image_frame(&scene, &name);
+                assert_eq!(frame, index);
+                let hp = scene.find(&format!("{key}-hp"))?.index();
+                let anchor = scene.states[hp].position[0];
+                let px = if right { anchor + 292 - x - 4 } else { x + 4 - anchor };
+                let hp_width = scene.visual_clips[&hp][2];
+                assert!((0..=hp_width).contains(&px));
+                if stage == 5 {
+                    assert_eq!(px, hp_width);
+                } else {
+                    // 两条按各自起始血量减去首次严格越线所需的整数实扣，独立核对两侧镜像和取整。
+                    let threshold = if index == 9 {
+                        max_hp - max_hp / 5 - 1
+                    } else {
+                        max_hp - max_hp / if right { 10 } else { 20 } - max_hp * 15 / 100 - 1
+                    };
+                    assert_eq!(px, threshold * 292 / max_hp, "{actor} {kind}");
+                }
+            }
+        }
+        let mut full = Canvas::mobile()?;
         scene.render(&mut assets, &mut font, &mut full)?;
         let mut tops = Vec::new();
-        for (id, x, widths) in [(11, 215, [35, 46]), (21, 425, [14, 18])] {
+        for (id, x) in [(11, 215), (21, 425)] {
             if matches!(stage, 0 | 6) || (stage == 4 && id == 21) {
                 continue;
             }
             let name = scene.find(&format!("actor-{id}-name"))?.index();
-            let top = scene.states[name].position[1] + 14;
+            let top = scene.states[name].position[1] + 16;
             tops.push(top);
-            let left = if stage == 3 { 215 } else { x } - 35;
-            for (slot, color) in [0x00afff, 0xffe700].into_iter().enumerate() {
-                if stage == 1 && slot == 1 {
-                    continue;
-                }
-                let start = (top as usize + 1 + slot * 4) * 640 + left;
-                let line = &full.pixels[start..start + 71];
-                assert_eq!((line[0], line[70]), (0, 0));
-                let line = &line[1..70];
-                let actual = line.iter().take_while(|&&p| p == color).count();
-                assert!(line[actual..].iter().all(|&p| p == 0x1c2028));
-                match stage {
-                    1 => assert_eq!(actual, 52),
-                    5 => assert_eq!(actual, 0),
-                    _ => assert!(actual.abs_diff(widths[slot]) <= 1),
+            let x = if id == 21 && stage == 3 { 335 } else { x };
+            let left = x + room.shake.offset[0] - 134 / 2 + 134 - 109;
+            for (slot, (kind, frame)) in [("air", 6), ("down", 5)].into_iter().take(rows).enumerate() {
+                let key = format!("actor-{id}-protection-{kind}");
+                let y = top + slot as i32 * 21 + 6;
+                assert_eq!(image_frame(&scene, &format!("{key}-base")), (3, 0, [left, y]));
+                assert_eq!(image_frame(&scene, &key), (frame, 0, [left, y]));
+                check_label(&scene, &mut assets, &full, &key, frame - 4)?;
+                let clip = scene.visual_clips[&scene.find(&key)?.index()];
+                let width = clip[2];
+                assert_eq!(clip, [16, 2, width, 5]);
+                let expected = match stage {
+                    1 if id == 11 => 69,
+                    1 => 46,
+                    5 => 0,
+                    _ if id == 11 => [46, 61][slot],
+                    _ => [28, 67][slot],
+                };
+                assert!(
+                    width.abs_diff(expected) <= u32::from(matches!(stage, 2..=4)),
+                    "{mode} {stage} {key} {width} ≠ {expected}"
+                );
+                // 按源图中线逐像素比较填充终点和剩余底槽，包括越线后的整段空槽。
+                let base = assets.sprite(REVISION, 3)?;
+                let fill = assets.sprite(REVISION, frame)?;
+                let start = (y + 4) as usize * full.width + (left + full.ime_origin_x() + 16) as usize;
+                for (i, &pixel) in full.pixels[start..start + 91].iter().enumerate() {
+                    let [r, g, b, a] = if i < width as usize {
+                        fill.pixels[2 * fill.width + i]
+                    } else {
+                        base.pixels[4 * base.width + 16 + i]
+                    };
+                    assert_eq!(a, 255);
+                    assert_eq!(pixel, u32::from_be_bytes([0, r, g, b]), "{mode} {stage} {key} {i}");
                 }
             }
         }
         if stage == 3 {
-            assert_eq!(tops[0] - tops[1], 24);
+            assert!(tops[0] - tops[1] >= 16 + 2 * 21);
         }
         retained.begin_frame();
         scene.render_frame(&mut assets, &mut font, &mut retained)?;
         retained.finish_frame();
         assert!(full.pixels == retained.pixels);
         if let Some(dir) = std::env::var_os("DNF_PVP_SCREENSHOTS") {
-            full.save(&std::path::PathBuf::from(dir).join(format!("protection-{stage}.png")))?;
+            let prefix = match mode {
+                0 => "protection-individual",
+                1 => "protection",
+                2 => "protection-relay",
+                3 => "protection-survival",
+                _ => "protection-team-survival",
+            };
+            full.save(&std::path::PathBuf::from(dir).join(format!("{prefix}-{stage}.png")))?;
         }
+    }
+    // 从真实地面普攻进入硬直。各模式只在头顶使用相同的橙色量表，粗槽另有触发点。
+    let attacker = &mut room.others[0].active.player;
+    attacker.receive_state(&StateRequest {
+        state: CharacterState::NormalAttack, arguments: vec![0], priority: 0, sent: true,
+    })?;
+    let [x,y,_] = local.player.runtime.position();
+    let contact = dnf_protocol::peer::HitPacket {
+        attacker: attacker.runtime.network_identity.unwrap(),
+        target: local.player.runtime.network_identity.unwrap(),
+        contact_x_bits: (x as f32).to_bits(),
+        contact_remaining: [y.try_into()?, 0, 10, 10, 10],
+        stuck: false, random_seed: 1,
+    };
+    let hit = dnf_game::combat::character_hit::receive_attack_hit(
+        &contact, attacker, &mut local.player, &local.rules, None,
+    )?;
+    assert!(hit.report.is_some_and(|report| report.applied > 0));
+    local.player.apply_state_notification(None)?;
+    assert_eq!(local.player.runtime.action.state, CharacterState::Knockback);
+    let mut scene = room.scene(&mut assets, &mut font, &local)?;
+    room.draw_pvp_bars(&mut scene, &mut assets, &mut font, &local.status(), &characters, None, 0)?;
+    let key = "actor-11-protection-standing";
+    assert_eq!(image_frame(&scene, key).0, 4);
+    let width = scene.visual_clips[&scene.find(key)?.index()][2];
+    assert!((1..=91).contains(&width));
+    let point = "party-bar-1-protection-standing";
+    assert_eq!(scene.find(point).is_ok(), large);
+    if large {
+        let (frame, _, [x, _]) = image_frame(&scene, point);
+        assert_eq!(frame, 7);
+        let r = &local.player.runtime;
+        let max_hp = r.attributes.integer("[hp max]")?;
+        let total = r.damage.reports.last().unwrap().applied;
+        let target = r.hp.value - ((max_hp + 3) / 4 - total);
+        assert_eq!(x + 4 - (view.left + 57), target * 292 / max_hp);
+    }
+    let mut full = Canvas::mobile()?;
+    scene.render(&mut assets, &mut font, &mut full)?;
+    check_label(&scene, &mut assets, &full, key, 0)?;
+    retained.begin_frame();
+    scene.render_frame(&mut assets, &mut font, &mut retained)?;
+    retained.finish_frame();
+    assert!(full.pixels == retained.pixels);
+    if let Some(dir) = std::env::var_os("DNF_PVP_SCREENSHOTS") {
+        full.save(&std::path::PathBuf::from(dir).join(format!("standing-{mode}.png")))?;
     }
     Ok(())
 }
@@ -439,7 +757,7 @@ fn final_strike_by_mode() -> Result<()> {
             assert_eq!(room.combat.finale.update(2200), (2200, 0));
             continue;
         }
-        let mut retained = Canvas::new(640, 480)?;
+        let mut retained = Canvas::mobile()?;
         for (ms, age) in [
             (0, 0),
             (800, 40),
@@ -461,7 +779,7 @@ fn final_strike_by_mode() -> Result<()> {
             }
             if mode == 1 {
                 let mut scene = room.scene(&mut assets, &mut font, &local)?;
-                let mut full = Canvas::new(640, 480)?;
+                let mut full = Canvas::mobile()?;
                 scene.render(&mut assets, &mut font, &mut full)?;
                 retained.begin_frame();
                 scene.render_frame(&mut assets, &mut font, &mut retained)?;
@@ -523,7 +841,12 @@ fn battle_bars_by_mode() -> Result<()> {
         (15, 1),
     ];
     let (mut room, mut local, characters) = setup(&mut assets, roster)?;
-    let mut retained = Canvas::new(640, 480)?;
+    let title = assets.job_title(&characters[&11])?;
+    let view = room.world.screen_view();
+    let end = view.left + view.width;
+    let center = view.left + view.width / 2;
+    assert!(view.width >= 800);
+    let mut retained = Canvas::mobile()?;
     let mut frame =
         |room: &DungeonScene, local: &ActiveCharacter, now, name: &str| -> Result<Scene> {
             let mut scene = room.scene(&mut assets, &mut font, local)?;
@@ -536,7 +859,7 @@ fn battle_bars_by_mode() -> Result<()> {
                 None,
                 now,
             )?;
-            let mut full = Canvas::new(640, 480)?;
+            let mut full = Canvas::mobile()?;
             scene.render(&mut assets, &mut font, &mut full)?;
             retained.begin_frame();
             scene.render_frame(&mut assets, &mut font, &mut retained)?;
@@ -559,6 +882,11 @@ fn battle_bars_by_mode() -> Result<()> {
             room.pvp_turn(&[2, 1, 0, 0, 0], 0)?;
         }
         let scene = frame(&room, &local, 0, &format!("mode-{mode}"))?;
+        if mode == 2 {
+            assert_eq!(image_frame(&scene, "pvp-vs"), (1, 2, [center - 61, 0]));
+        } else {
+            assert!(scene.find("pvp-vs").is_err());
+        }
         for (i, (actor, side)) in roster.into_iter().enumerate() {
             let key = format!("party-bar-{i}");
             let (col, row) = if team {
@@ -566,11 +894,50 @@ fn battle_bars_by_mode() -> Result<()> {
             } else {
                 (i % 4, i / 4)
             };
-            let (x, y) = (4 + 160 * col as i32, 4 + 35 * row as i32);
+            let (x, y) = (view.left + 4 + 160 * col as i32, 4 + 35 * row as i32);
             let image = |field: &str| image_frame(&scene, &format!("{key}-{field}"));
             let clip = |field: &str| {
                 scene.visual_clips[&scene.find(&format!("{key}-{field}")).unwrap().index()]
             };
+            if matches!(mode, 1 | 2) {
+                let right = side == 2;
+                assert!(scene.find(&format!("pvp-next-{i}")).is_err());
+                if mode == 2 && i >= 2 {
+                    assert!(scene.find(&format!("{key}-background")).is_err());
+                    assert!(scene.find(&format!("{key}-name-{actor}")).is_err());
+                    continue;
+                }
+                if mode == 2 {
+                    assert_eq!(image("background"), (0, 0, [if right { end - 800 } else { view.left }, 4]));
+                    assert_eq!(clip("background"), [if right {400} else {0}, 0, 400, 43]);
+                    let x = if right { end - 349 } else { view.left + 57 };
+                    assert_eq!(image("team"), if right {(6, 0, [end - 276, 4])} else {(5, 0, [view.left, 4])});
+                    assert_eq!(image("hp"), (if right {10} else {9}, 0, [x, 15]));
+                    assert_eq!(clip("hp"), [0, 0, 292, 17]);
+                    assert_eq!(image("mp"), (11, 0, [x, 36]));
+                    assert_eq!(clip("mp"), [0, 0, 292, 7]);
+                    for field in ["rank", "glow", "seat"] {
+                        assert!(scene.find(&format!("{key}-{field}")).is_err());
+                    }
+                    let name = scene.find(&format!("{key}-name-{actor}"))?.index();
+                    let Parameters::Text(t) = &scene.specs[name] else { panic!() };
+                    assert_eq!((t.width, t.alignment), (284, if right {2} else {0}));
+                    assert_eq!(scene.states[name].text.as_deref(), Some(characters[&actor].name.as_str()));
+                } else {
+                    let offset = 6 + (col as i32 % 2) * 184;
+                    let small_x = if right { end - offset - 184 } else { view.left + offset };
+                    let row_y = 4 + (col as i32 / 2) * 35;
+                    assert!(scene.find(&format!("{key}-team")).is_err());
+                    assert_eq!(image("background"), (if right {23} else {16}, 0, [small_x, row_y]));
+                    assert_eq!(image("hp").0, if right {21} else {19});
+                    assert_eq!(image("mp").0, if right {22} else {20});
+                    assert_eq!(image("rank").0, 0);
+                    assert_eq!(clip("hp"), [0, 0, 139, 9]);
+                    assert_eq!(clip("mp"), [0, 0, 139, 7]);
+                }
+                assert!(scene.find(&format!("{key}-name-{actor}")).is_ok());
+                continue;
+            }
             assert_eq!(image("background"), (173, 0, [x, y]));
             assert_eq!(clip("background"), [0, 0, 150, 29]);
             assert_eq!(image("end"), (174, 0, [x + 150, y + 13]));
@@ -597,42 +964,36 @@ fn battle_bars_by_mode() -> Result<()> {
                     image("portrait"),
                     (177 + i32::from(side), 0, [x + 1, y + 1])
                 );
-                if mode == 2 && i < 2 {
-                    assert_eq!(image("active"), (base + 1, 2, [x - 3, y - 3]));
-                    assert_eq!(image("turn"), (122, 0, [x + 16, y + 1]));
-                }
             }
-            assert_eq!(
-                scene.find(&format!("pvp-next-{i}")).is_ok(),
-                mode == 2 && matches!(i, 2 | 3)
-            );
+            assert!(scene.find(&format!("pvp-next-{i}")).is_err());
+        }
+    }
+    for age in [1999, 2000, 3999, 4000] {
+        room.pvp.as_mut().unwrap().opening.age = START_MS + age;
+        let scene = frame(&room, &local, age as u64, &format!("title-{age}"))?;
+        for (i, actor) in [(0,21), (1,11)] {
+            let label = scene.find(&format!("party-bar-{i}-name-{actor}"))?.index();
+            let expected = if (2000..4000).contains(&age) { &title } else { &characters[&actor].name };
+            assert_eq!(scene.states[label].text.as_ref(), Some(expected));
         }
     }
     room.pvp_candidate(5)?;
     room.pvp_candidate(7)?;
-    for (ms, alpha) in [(0, 150), (400, 255), (800, 150)] {
-        let scene = frame(&room, &local, ms, &format!("request-{ms}"))?;
-        assert!(scene.find("pvp-next-3").is_err());
-        assert!(scene.find("pvp-next-2").is_ok());
-        let image = scene.find("pvp-candidate-5")?.index();
-        assert_eq!(scene.states[image].alpha, alpha);
-        assert_eq!(image_frame(&scene, "pvp-candidate-5"), (117, 0, [352, 18]));
+    // 当前出战者不会因队友报名看见额外一排血条。轮次通知后报名标志全部清除。
+    let scene = frame(&room, &local, 400, "request-400")?;
+    for seat in [5, 7] {
+        assert!(room.pvp_registered(seat));
+        assert!(scene.find(&format!("pvp-candidate-{seat}")).is_err());
+        assert!(scene.find(&format!("party-bar-{seat}-hp")).is_err());
     }
     room.pvp_death(&mut local, 0, 1, 500)?;
     room.pvp_turn(&[2, 1, 0, 2, 0], 600)?;
     let scene = frame(&room, &local, 600, "turn")?;
-    assert_eq!(image_frame(&scene, "party-bar-0-dead"), (91, 0, [6, 41]));
-    assert_eq!(
-        scene.visual_clips[&scene.find("party-bar-0-hp")?.index()][2],
-        0
-    );
-    assert!(scene.find("party-bar-0-active").is_err());
-    assert!(scene.find("party-bar-2-active").is_ok());
-    for seat in [5, 7] {
-        assert!(scene.find(&format!("pvp-candidate-{seat}")).is_err());
-    }
-    for seat in [3, 4] {
-        assert!(scene.find(&format!("pvp-next-{seat}")).is_ok());
+    assert_eq!(image_frame(&scene, "party-bar-2-team").0, 6);
+    for seat in 0..8 {
+        assert!(!room.pvp_registered(seat));
+        assert_eq!(scene.find(&format!("party-bar-{seat}-hp")).is_ok(), matches!(seat, 1 | 2));
+        assert!(scene.find(&format!("pvp-next-{seat}")).is_err());
     }
     // 蓝方参战时本队在上。按实际属性改为半血和空蓝，再经通知 46、132 验证复活。
     let battle = room.pvp.as_mut().unwrap();
@@ -652,7 +1013,7 @@ fn battle_bars_by_mode() -> Result<()> {
         scene.visual_clips[&scene.find("party-bar-0-hp")?.index()][2],
         121
     );
-    assert_eq!(image_frame(&scene, "party-bar-1-team"), (24, 0, [1, 1]));
+    assert_eq!(image_frame(&scene, "party-bar-1-team"), (24, 0, [view.left + 1, 1]));
     assert_eq!(
         scene.visual_clips[&scene.find("party-bar-1-hp")?.index()][2],
         60
@@ -667,15 +1028,15 @@ fn battle_bars_by_mode() -> Result<()> {
     let scene = frame(&room, &local, 810, "dead")?;
     assert_eq!(
         image_frame(&scene, "party-bar-3-focus"),
-        (175, 2, [165, 40])
+        (175, 2, [view.left + 165, 40])
     );
-    assert_eq!(image_frame(&scene, "party-bar-1-dead"), (91, 0, [6, 41]));
+    assert_eq!(image_frame(&scene, "party-bar-1-dead"), (91, 0, [view.left + 6, 41]));
     assert!(scene.find("party-bar-1-seat").is_ok());
     room.pvp_revive(&mut local, 1, 1, 850)?;
     let scene = frame(&room, &local, 850, "revived")?;
     assert!(scene.find("party-bar-1-dead").is_err());
     assert!(scene.find("party-bar-3-focus").is_err());
-    assert_eq!(image_frame(&scene, "party-bar-1-team"), (24, 0, [1, 1]));
+    assert_eq!(image_frame(&scene, "party-bar-1-team"), (24, 0, [view.left + 1, 1]));
     assert!(scene.find("party-bar-1-rank").is_ok());
     // 本人转入观察席，空位不占列，原第八席的编号不随显示位置改变。
     let battle = room.pvp.as_mut().unwrap();
@@ -688,17 +1049,17 @@ fn battle_bars_by_mode() -> Result<()> {
     for seat in [1, 3] {
         assert!(scene.find(&format!("party-bar-{seat}-background")).is_err());
     }
-    assert_eq!(image_frame(&scene, "party-bar-2-focus"), (175, 2, [165, 5]));
-    assert_eq!(image_frame(&scene, "party-bar-7-seat"), (7, 0, [190, 36]));
+    assert_eq!(image_frame(&scene, "party-bar-2-focus"), (175, 2, [view.left + 165, 5]));
+    assert_eq!(image_frame(&scene, "party-bar-7-seat"), (7, 0, [view.left + 190, 36]));
     assert!(scene.find("party-bar-7-rank").is_err());
     // 跟随目标阵亡，54A250 按组号和席号重新选择。原目标复活后不夺回镜头。
     room.pvp_death(&mut local, 2, 4, 950)?;
     let scene = frame(&room, &local, 950, "observer-switch")?;
-    assert_eq!(image_frame(&scene, "party-bar-0-focus"), (175, 2, [5, 5]));
+    assert_eq!(image_frame(&scene, "party-bar-0-focus"), (175, 2, [view.left + 5, 5]));
     assert!(scene.find("party-bar-2-focus").is_err());
     room.pvp_revive(&mut local, 2, 1, 1000)?;
     let scene = frame(&room, &local, 1000, "observer-hold")?;
-    assert_eq!(image_frame(&scene, "party-bar-0-focus"), (175, 2, [5, 5]));
+    assert_eq!(image_frame(&scene, "party-bar-0-focus"), (175, 2, [view.left + 5, 5]));
     assert!(scene.find("party-bar-2-dead").is_err());
     Ok(())
 }

@@ -103,8 +103,13 @@ impl Battle {
             self.target_registry.register(crate::action::Key::Character(a.identity()));
             self.apcs.push(a);
         }
-        // 召唤登记继续参与数量上限和销毁判定，不能再发布 2E 或保留旧房间的阵。
+        let linked = self.transfer_linked_monsters(previous,room,gate,living,&ids,now)?;
+        // 召唤登记继续参与数量上限和销毁判定，不能再发布 16、2E 或保留旧房间的阵。
         summons.0.retain_mut(|s| {
+            if let Some(&(id,position)) = s.network.as_ref().and_then(|old|linked.get(old)) {
+                s.enter_room(id,position);
+                return s.in_battle;
+            }
             let Some([APC_NETWORK, old]) = s.network else {
                 return false;
             };
@@ -112,9 +117,7 @@ impl Battle {
                 return false;
             };
             let [x, y] = positions[&old];
-            s.network = Some([APC_NETWORK, uid]);
-            s.position = [x, y, 0];
-            s.circle.clear();
+            s.enter_room([APC_NETWORK, uid], [x,y,0]);
             s.in_battle
         });
         Ok(ids)

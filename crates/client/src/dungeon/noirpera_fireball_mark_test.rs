@@ -11,11 +11,13 @@ fn check(assets:&mut Assets,font:&mut Font,control:&dnf_pvf::ui::Control,point:[
     assert_eq!((sprite.width,sprite.height,sprite.trim),(33,13,[236,254]));
     let mut scene=Scene::from_document("fireball-mark",Document{encoding:"utf-8-bom",controls:vec![control.clone()]},assets)?;
     let id=scene.id(0)?;assert_eq!(scene.state(id)?.position,[point[0]-252,point[1]-260]);
-    for x in [0,639,point[0]] {
+    scene.enable_wide_preview();
+    let view = scene.screen_view();
+    for x in [view.left, view.left + view.width - 1, point[0]] {
         let at=[x-252,point[1]-260];scene.set_position(id,at)?;
-        let mut expected=Canvas::new(640,480)?;scene.set_visible(id,false)?;scene.render(assets,font,&mut expected)?;
-        scene.set_visible(id,true)?;expected.sprite_styled(&sprite,at,SpriteStyle{effect:2,..Default::default()});
-        let mut actual=Canvas::new(640,480)?;actual.begin_frame();scene.render_frame(assets,font,&mut actual)?;actual.finish_frame();
+        let mut expected=Canvas::mobile()?;scene.set_visible(id,false)?;scene.render(assets,font,&mut expected)?;
+        scene.set_visible(id,true)?;expected.sprite_styled(&sprite,[at[0]+expected.ime_origin_x(),at[1]],SpriteStyle{effect:2,..Default::default()});
+        let mut actual=Canvas::mobile()?;actual.begin_frame();scene.render_frame(assets,font,&mut actual)?;actual.finish_frame();
         assert_eq!(expected.pixels,actual.pixels,"mark screen x={x}");
         assert!(actual.pixels.iter().any(|&p|p!=actual.pixels[0]));
     }
@@ -58,7 +60,7 @@ fn noirpera_braze_fireball_ground_mark_canvas()->Result<()> {
                 assert_eq!((image.sprite.frame,image.effect),(0,2));
                 let at=room.world.screen_position([x,y,0],Layer::Normal);check(&mut assets,&mut font,control,at)?;
             }
-            let mut full=Canvas::new(640,480)?;scene.render(&mut assets,&mut font,&mut full)?;
+            let mut full=Canvas::mobile()?;scene.render(&mut assets,&mut font,&mut full)?;
             let path=out.join(format!("{right}-{phase}.png"));if path.exists(){std::fs::remove_file(&path)?;}full.save(&path)?;
             rows.push(serde_json::json!({"right":right,"phase":phase,"now":now,"object":id,"position":position,"marks":controls.len()}));
             if phase==2 {break;}

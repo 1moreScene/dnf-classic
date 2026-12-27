@@ -5,7 +5,7 @@ use std::sync::LazyLock;
 /// 4E43F0 的活动、敌我和死亡门在调用者读取；几何只保留对象足迹和静态身高。
 #[derive(Clone, Copy)]
 pub struct AimTarget {
-    position: [i32; 3],
+    pub(super) position: [i32; 3],
     footprint: [i32; 2],
     height: i32,
 }

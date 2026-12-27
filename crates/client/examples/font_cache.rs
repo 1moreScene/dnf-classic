@@ -9,7 +9,8 @@ fn main() -> Result<()> {
     let output = std::env::args().nth(1).context("missing PNG output path")?;
     let assets = Assets::open(Path::new("dnf-client"))?;
     let mut font = Font::new(assets.font()?)?;
-    let mut canvas = Canvas::new(640, 480)?;
+    let mut canvas = Canvas::desktop()?;
+    canvas.begin_frame();
     canvas.clear(0x51434d);
     for (index, (alpha, bold)) in [
         (0, false),
@@ -40,5 +41,6 @@ fn main() -> Result<()> {
             },
         )?;
     }
+    canvas.finish_frame();
     canvas.save(Path::new(&output))
 }

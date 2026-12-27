@@ -40,9 +40,15 @@ impl DungeonScene {
             time: session_now as u32,
         };
         let before = self.outgoing.len();
+        let projectile = stk.projectile.is_some();
+        let cursor = local.player.objects.creation_message_cursor();
         self.apply_item(local, pvf, packet, None)?;
         if !self.others.is_empty() {
             self.outgoing.insert(before, packet.message());
+            // 4E2382…4E2407 一次使用对应自己的 15 和可选 11，不让同帧下一条 18 覆盖接收许可。
+            if projectile {
+                local.player.objects.append_creation_messages(cursor, &mut self.outgoing);
+            }
         }
         Ok(())
     }
@@ -63,6 +69,7 @@ impl DungeonScene {
         let Some(stk) = local.catalog.1.stackables.get(&packet.item) else {
             return Ok(false);
         };
+        let repeat = stk.projectile.as_deref().is_some_and(|item| source.active.player.double_throw_active(item));
         if r.network_identity != Some(packet.identity)
             || r.hp.dead
             || !stk.usable_in_dungeon(
@@ -73,16 +80,14 @@ impl DungeonScene {
             || source
                 .last_item
                 .is_some_and(|last| packet.time.wrapping_sub(last) as i32 <= 0)
-            || source
+            || !source
                 .item_times
-                .cooling(packet.item, stk.cool_time, packet.time as i32)
+                .accepts_use(packet.item, stk.cool_time, packet.time as i32, repeat)
         {
             return Ok(false);
         }
         source.last_item = Some(packet.time);
-        source
-            .item_times
-            .start(packet.item, stk.cool_time, packet.time as i32, true, false);
+        source.item_times.confirm_use(packet.item, stk.cool_time, packet.time as i32, repeat);
         self.apply_item(local, pvf, packet, Some(index))?;
         Ok(true)
     }

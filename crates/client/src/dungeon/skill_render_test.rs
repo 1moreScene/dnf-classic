@@ -52,7 +52,7 @@ fn ghost_field_performance() -> Result<()> {
         }
         assert_eq!(p.objects.instances.len(), (mask as u32).count_ones() as usize);
         active.player = p;
-        let mut retained = Canvas::new(640, 480)?;
+        let mut retained = Canvas::mobile()?;
         let mut times = [Vec::new(), Vec::new(), Vec::new()];
         let mut comparison = [Vec::new(), Vec::new()];
         for frame in 0..200 {
@@ -78,7 +78,7 @@ fn ghost_field_performance() -> Result<()> {
                 times[0].push((ready - start).as_micros());
             }
             if matches!(frame, 1 | 41 | 65 | 110 | 199) {
-                let mut full = Canvas::new(640, 480)?;
+                let mut full = Canvas::mobile()?;
                 scene.render(&mut assets, &mut font, &mut full)?;
                 assert!(full.pixels == retained.pixels, "mask={mask} frame={frame}");
             }
@@ -101,6 +101,24 @@ fn ghost_field_performance() -> Result<()> {
 mod ghost_step;
 #[path = "dark_moon_render_test.rs"]
 mod dark_moon;
+#[path = "elementalist_render_test.rs"]
+mod elementalist;
+#[path = "witch_render_test.rs"]
+mod witch;
+#[path = "witch_broom_render_test.rs"]
+mod witch_broom;
+#[path = "mage_storm_render_test.rs"]
+mod mage_storm;
+#[path = "mage_awakening_render_test.rs"]
+mod mage_awakening;
+#[path = "mage_dark_render_test.rs"]
+mod mage_dark;
+#[path = "mage_render_test.rs"]
+mod mage;
+#[path = "battle_mage_render_test.rs"]
+pub(super) mod battle_mage;
+#[path = "summoner_render_test.rs"]
+mod summoner;
 #[path = "epidemic_rasa_render_test.rs"]
 mod epidemic_rasa;
 #[path = "wave_area_render_test.rs"]
@@ -149,7 +167,7 @@ fn swordman_render_ghost_fields() -> Result<()> {
         let [x, y, _] = field.position();
         let duration = actor.runtime.skills.skills[&i32::from(skill)].level_data(1, 1, None);
         room.world.follow_world([x, y]);
-        let mut retained = Canvas::new(640, 480)?;
+        let mut retained = Canvas::mobile()?;
         // 两份出现动画仅在第 8、9 帧同时有图。跨过帧边界，覆盖合成及失效。
         for (now, dy, ground) in [
             (400, -8, 2),
@@ -198,15 +216,16 @@ fn swordman_render_ghost_fields() -> Result<()> {
                 [ground, if ground == 0 { 0 } else { 2 }],
                 "skill {skill} at {now}"
             );
-            let mut full = Canvas::new(640, 480)?;
+            let mut full = Canvas::mobile()?;
             scene.render(&mut assets, &mut font, &mut full)?;
             retained.begin_frame();
             scene.render_frame(&mut assets, &mut font, &mut retained)?;
             retained.finish_frame();
             assert!(full.pixels == retained.pixels, "skill {skill} at {now}");
             if now == 660 {
-                retained
-                    .check_additive_layers(room.world.screen_position([x, y, 0], Layer::Normal));
+                // 录制后的附层锚点已从地图逻辑坐标移到宽屏画布坐标。
+                let [sx, sy] = room.world.screen_position([x, y, 0], Layer::Normal);
+                retained.check_additive_layers([sx + retained.ime_origin_x(), sy]);
             }
             if let Some(dir) = std::env::var_os("DNF_SWORDMAN_FRAMES") {
                 full.save(&std::path::PathBuf::from(dir).join(format!("ghost-{skill}-{now}.png")))?;
@@ -245,7 +264,7 @@ fn swordman_render_asura_waves() -> Result<()> {
                 priority: 1,
                 sent: true,
             })?;
-            let mut canvas = Canvas::new(640, 480)?;
+            let mut canvas = Canvas::mobile()?;
             let mut seen = std::collections::BTreeSet::new();
             for now in (10..=2200).step_by(10) {
                 let actor = &mut active.player;
@@ -267,7 +286,7 @@ fn swordman_render_asura_waves() -> Result<()> {
                 room.world
                     .follow_world([x + if now >= 790 { sign * 200 } else { 0 }, y]);
                 let mut scene = room.scene(&mut assets, &mut font, &active)?;
-                let mut full = Canvas::new(640, 480)?;
+                let mut full = Canvas::mobile()?;
                 scene.render(&mut assets, &mut font, &mut full)?;
                 canvas.begin_frame();
                 scene.render_frame(&mut assets, &mut font, &mut canvas)?;
@@ -353,7 +372,7 @@ fn swordman_render_ashen_fork() -> Result<()> {
         assert!(samples.iter().flatten().any(|v| v.abs() > 0.001));
         room.world.follow_world([x, y]);
         let landed = actor.runtime.resources.now_ms;
-        let mut retained = Canvas::new(640, 480)?;
+        let mut retained = Canvas::mobile()?;
         for elapsed in [0, 80, 1000] {
             if elapsed > 0 {
                 active
@@ -362,7 +381,7 @@ fn swordman_render_ashen_fork() -> Result<()> {
                 active.player.apply_local_notifications()?;
             }
             let mut scene = room.scene(&mut assets, &mut font, &active)?;
-            let mut canvas = Canvas::new(640, 480)?;
+            let mut canvas = Canvas::mobile()?;
             scene.render(&mut assets, &mut font, &mut canvas)?;
             // 连续保留三帧，核对冲击波扩展和消失时局部重绘与完整画面相同。
             retained.begin_frame();
@@ -398,7 +417,7 @@ fn swordman_render_ashen_fork() -> Result<()> {
                 );
                 scene.set_visible(scene.id(i)?, false)?;
             }
-            let mut without_wave = Canvas::new(640, 480)?;
+            let mut without_wave = Canvas::mobile()?;
             scene.render(&mut assets, &mut font, &mut without_wave)?;
             assert!(canvas.pixels != without_wave.pixels);
         }
@@ -435,7 +454,7 @@ fn berserker_render_hellbenter() -> Result<()> {
                 sent: true,
             })?;
         }
-        let mut retained = Canvas::new(640, 480)?;
+        let mut retained = Canvas::mobile()?;
         let mut seen = [false; 3];
         let mut ground_seen = false;
         let mut audio = crate::audio::SceneAudio::default();
@@ -467,7 +486,7 @@ fn berserker_render_hellbenter() -> Result<()> {
                 }
             }
             let mut scene = room.scene(&mut assets, &mut font, &active)?;
-            let mut canvas = Canvas::new(640, 480)?;
+            let mut canvas = Canvas::mobile()?;
             scene.render(&mut assets, &mut font, &mut canvas)?;
             retained.begin_frame();
             scene.render_frame(&mut assets, &mut font, &mut retained)?;
@@ -545,7 +564,7 @@ fn berserker_render_hellbenter() -> Result<()> {
                 for index in layers {
                     scene.set_visible(scene.id(index)?, false)?;
                 }
-                let mut without = Canvas::new(640, 480)?;
+                let mut without = Canvas::mobile()?;
                 scene.render(&mut assets, &mut font, &mut without)?;
                 assert!(canvas.pixels != without.pixels, "{facing:?} {now}");
             }
@@ -581,7 +600,7 @@ fn berserker_render_blood() -> Result<()> {
         active.player = actor;
         let mut now = 0;
         let mut device = BindingInputContext::default();
-        let mut retained = Canvas::new(640, 480)?;
+        let mut retained = Canvas::mobile()?;
         for (skill, duration) in [(65, 1800), (76, 2000), (24, 2700), (79, 4800), (81, 5000)] {
             let p = &mut active.player;
             assert!(p.runtime.teleport(room.world.collision_map(), [x, y, 0]));
@@ -642,7 +661,7 @@ fn berserker_render_blood() -> Result<()> {
                     assert!(p.effects.body.armor.is_none());
                 }
                 let mut scene = room.scene(&mut assets, &mut font, &active)?;
-                let mut full = Canvas::new(640, 480)?;
+                let mut full = Canvas::mobile()?;
                 scene.render(&mut assets, &mut font, &mut full)?;
                 retained.begin_frame();
                 scene.render_frame(&mut assets, &mut font, &mut retained)?;
@@ -656,7 +675,7 @@ fn berserker_render_blood() -> Result<()> {
                         &std::path::PathBuf::from(dir).join(format!("{skill}-{facing:?}.png")),
                     )?;
                 }
-                let mut hidden = Canvas::new(640, 480)?;
+                let mut hidden = Canvas::mobile()?;
                 if skill == 76 {
                     for state in &mut scene.states {
                         state.animation_overlay = None;
@@ -707,16 +726,16 @@ fn berserker_render_blood() -> Result<()> {
                             scene.set_visible(scene.id(n)?, false)?;
                         }
                     }
-                    let mut empty = Canvas::new(640, 480)?;
+                    let mut empty = Canvas::mobile()?;
                     scene.render(&mut assets, &mut font, &mut empty)?;
                     for n in ground {
                         scene.set_visible(scene.id(n)?, true)?;
                     }
-                    let mut ring = Canvas::new(640, 480)?;
+                    let mut ring = Canvas::mobile()?;
                     scene.render(&mut assets, &mut font, &mut ring)?;
                     assert!(
                         (0..full.pixels.len()).any(|i| {
-                            (i / 640) as i32 > feet
+                            (i / full.width) as i32 > feet
                                 && ring.pixels[i] != empty.pixels[i]
                                 && hidden.pixels[i] != empty.pixels[i]
                                 && full.pixels[i] == hidden.pixels[i]
@@ -763,7 +782,7 @@ fn berserker_column_frames() -> Result<()> {
             sent: true,
         })?;
     }
-    let mut canvas = Canvas::new(640, 480)?;
+    let mut canvas = Canvas::mobile()?;
     let mut audio = crate::audio::SceneAudio::default();
     let mut loop_group = None;
     let mut stopped = false;
@@ -818,7 +837,7 @@ fn berserker_column_frames() -> Result<()> {
             canvas.save(&std::path::PathBuf::from(dir).join(format!("column-{now}.png")))?;
         }
         if !trace && stopped && count == peak && count > 0 && now % 100 == 0 {
-            let mut direct = Canvas::new(640, 480)?;
+            let mut direct = Canvas::mobile()?;
             scene.render(&mut assets, &mut font, &mut direct)?;
             assert!(canvas.pixels == direct.pixels, "explosion pixels {now}");
         }
@@ -851,7 +870,7 @@ fn swordman_render_jump_chain() -> Result<()> {
             ch.growth = 0x11;
             room.view = ActorView::prepare(&mut assets, &mut p, ch)?;
             active.player = p;
-            let mut retained = Canvas::new(640, 480)?;
+            let mut retained = Canvas::mobile()?;
             for (state, arguments) in [
                 (CharacterState::JumpAttack, vec![]),
                 (CharacterState::JumpAttack, vec![17, 0]),
@@ -868,7 +887,7 @@ fn swordman_render_jump_chain() -> Result<()> {
                 retained.begin_frame();
                 scene.render_frame(&mut assets, &mut font, &mut retained)?;
                 retained.finish_frame();
-                let mut full = Canvas::new(640, 480)?;
+                let mut full = Canvas::mobile()?;
                 scene.render(&mut assets, &mut font, &mut full)?;
                 assert!(full.pixels == retained.pixels, "redraw {kind} {facing:?}");
                 if chain {
@@ -877,7 +896,7 @@ fn swordman_render_jump_chain() -> Result<()> {
                             e.attached = false;
                         }
                     }
-                    let mut base = Canvas::new(640, 480)?;
+                    let mut base = Canvas::mobile()?;
                     room.scene(&mut assets, &mut font, &active)?.render(&mut assets, &mut font, &mut base)?;
                     assert!(base.pixels != full.pixels, "missing blade light {kind} {facing:?}");
                 }

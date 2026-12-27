@@ -139,6 +139,9 @@ impl WarningChild {
                 return Ok(Self::Tracking(p));
             }
             if let Ok(p) = Self::additional::<4>(&original)
+                .or_else(|_| Self::additional::<2>(&original))
+                .or_else(|_| Self::additional::<5>(&original))
+                .or_else(|_| Self::additional::<10>(&original))
                 .or_else(|_| Self::additional::<17>(&original))
                 .or_else(|_| Self::additional::<20>(&original))
             {

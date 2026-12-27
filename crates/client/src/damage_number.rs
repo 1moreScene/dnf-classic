@@ -371,8 +371,9 @@ mod tests {
                 },
                 &mut assets,
             )?;
+            scene.enable_wide_preview();
             numbers.draw(&mut scene, &mut assets, &world)?;
-            let mut canvas = Canvas::new(640, 480)?;
+            let mut canvas = Canvas::mobile()?;
             scene.render(&mut assets, &mut font, &mut canvas)?;
             assert_eq!(
                 canvas.pixels.iter().any(|p| *p != canvas.pixels[0]),

@@ -69,6 +69,10 @@ impl IntervalTimer {
     pub(crate) fn count(&self) -> i32 {
         self.count
     }
+    /// 73B961 从 +C 取最后一次触发的时间。使用计划周期的计时器不会被迟到帧推迟。
+    pub(crate) fn previous(&self) -> Option<i32> {
+        self.previous
+    }
     /// 原 +4 的次数上限保留 -1 无限语义，供动作末轮判断。
     pub(crate) fn limit(&self) -> i32 {
         self.limit

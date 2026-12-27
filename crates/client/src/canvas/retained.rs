@@ -18,7 +18,8 @@ pub(super) enum Operation {
         position: [i32; 2],
         offset: [i32; 2],
         style: SpriteStyle,
-        outline: bool,
+        /// 0 为正常贴图，非零为八向单色描边的像素距离。
+        outline: u8,
     },
 }
 
@@ -85,6 +86,20 @@ fn contains(outer: Rect, inner: Rect) -> bool {
 }
 
 impl Operation {
+    /// 帧裁剪随各副本移动。输出范围和局部回放所需的源范围都按同一距离向外扩展。
+    fn outline_bounds(&self, [x, y, w, h]: Rect) -> Rect {
+        let Self::Sprite { outline, .. } = self else {
+            return [x, y, w, h];
+        };
+        let d = i32::from(*outline);
+        [
+            x.saturating_sub(d),
+            y.saturating_sub(d),
+            w.saturating_add(2 * d),
+            h.saturating_add(2 * d),
+        ]
+    }
+
     /// 求保守覆盖范围；旋转与镜像使用原绘制器相同的四角变换。
     fn bounds(&self, screen: Rect) -> Rect {
         match self {
@@ -148,7 +163,7 @@ impl Operation {
                         f64::from(position[1]) + x * sx * sin + y * sy * cos,
                     )
                 });
-                let margin = if *outline { 1. } else { 0. };
+                let margin = f64::from(*outline);
                 let left = (corners
                     .iter()
                     .map(|v| v.0)
@@ -205,7 +220,7 @@ impl Operation {
                 style,
                 outline,
             } => {
-                if *outline
+                if *outline != 0
                     || style.rgba[3] != 255
                     || !matches!(style.effect, 0 | 5)
                     || style.scale[0].abs() != 1.
@@ -258,8 +273,8 @@ impl Operation {
                 style,
                 outline,
             } => {
-                if *outline {
-                    canvas.sprite_outline(sprite, *position, *offset, *style);
+                if *outline != 0 {
+                    canvas.sprite_outline_at_distance(sprite, *position, *offset, *style, *outline);
                 } else {
                     canvas.sprite_anchored(sprite, *position, *offset, *style);
                 }
@@ -311,16 +326,11 @@ struct AdditiveLayers {
 impl Command {
     /// 局部回放时描边需要读取相邻源像素，但输出不得越过重绘区域。
     fn clip_region(&self, canvas: &mut Canvas, region: Rect) -> Rect {
-        let outline = matches!(self.operation, Operation::Sprite { outline: true, .. });
-        let source = if outline {
-            [region[0] - 1, region[1] - 1, region[2] + 2, region[3] + 2]
-        } else {
-            region
-        };
+        let source = self.operation.outline_bounds(region);
         let clip = self.clip.map_or(source, |c| intersection(c, source));
         let full = region == [0, 0, canvas.width as i32, canvas.height as i32];
         canvas.clip(if full { self.clip } else { Some(clip) });
-        canvas.outline_clip = (outline && !full).then_some(region);
+        canvas.outline_clip = (source != region && !full).then_some(region);
         clip
     }
 
@@ -337,7 +347,7 @@ impl Command {
             Operation::Sprite {
                 position,
                 style,
-                outline: false,
+                outline: 0,
                 ..
             } if style.effect == 2 && style.rotation == 0. && style.flip == 0 => Some(*position),
             _ => None,
@@ -490,6 +500,26 @@ pub(super) struct Frame {
     used: Vec<bool>,
 }
 
+#[cfg(test)]
+impl Canvas {
+    /// 按居中界面坐标回放最近一次提交的局部画面，其余像素清零，用于检查裁剪是否越界。
+    pub(crate) fn replay_region(&mut self, [x, y, w, h]: [i32; 4]) {
+        assert!(!self.recording);
+        let frame = self.retained.take().expect("没有可回放的帧");
+        let region = intersection(
+            [x + self.ime_origin_x(), y, w, h],
+            [0, 0, self.width as i32, self.height as i32],
+        );
+        let saved = (self.clip, self.outline_clip);
+        self.pixels.fill(0);
+        for command in &frame.previous {
+            command.draw_region(self, region);
+        }
+        (self.clip, self.outline_clip) = saved;
+        self.retained = Some(frame);
+    }
+}
+
 impl Frame {
     /// 后端丢失时完整重放当前画面，避免再次推进动画、音频和命中登记。
     pub(super) fn replay(&self, canvas: &mut Canvas, committed: bool) {
@@ -559,18 +589,7 @@ impl Frame {
 
     /// 登记屏幕内指令，将被完全不透明上层遮住的旧指令从相应块中排除。
     pub(super) fn push(&mut self, operation: Operation, clip: Option<Rect>) {
-        let output_clip = if matches!(operation, Operation::Sprite { outline: true, .. }) {
-            clip.map(|[x, y, w, h]| {
-                [
-                    x.saturating_sub(1),
-                    y.saturating_sub(1),
-                    w.saturating_add(2),
-                    h.saturating_add(2),
-                ]
-            })
-        } else {
-            clip
-        };
+        let output_clip = clip.map(|rect| operation.outline_bounds(rect));
         let bounds = intersection(
             operation.bounds(self.screen),
             output_clip.map_or(self.screen, |c| intersection(c, self.screen)),
@@ -595,7 +614,7 @@ impl Frame {
             position,
             offset,
             style,
-            outline: false,
+            outline: 0,
         } = op
             && style.effect == 2
             && style.effect_rgb.is_none()
@@ -686,7 +705,7 @@ impl Frame {
             // 旋转的单色描边只取源 Alpha，和同一几何的原色本体共用一张取样图。
             // 描边颜色及透明度仍由各自的绘制指令在原层次调制。
             let mut style = *style;
-            if *outline {
+            if *outline != 0 {
                 if style.rotation == 0. || style.effect != 2 || style.effect_rgb.is_none() {
                     continue;
                 }
@@ -745,14 +764,14 @@ impl Frame {
                 // 镜头改变投影的落点，原图、局部偏移和样式相同时仍可共用局部坐标取样。
                 let moved = self.previous.get(ids[0]).is_some_and(|old| {
                     matches!(&old.operation, Operation::Sprite {
-                        sprite: source, offset, style: old_style, outline: false, ..
+                        sprite: source, offset, style: old_style, outline: 0, ..
                     } if same_sprite(sprite, source) && *offset == key.offset && old_style == style)
                 });
                 // 连续发射的同图粒子各自插值，下一帧通常由后一个粒子走到这个角度。
                 // 邻接只决定是否值得取样。跨位置复用仍需完整 SampleKey 和裁剪范围匹配。
                 let rotating = |index| matches!(self.current.get(index),
                     Some(Command { operation: Operation::Sprite {
-                        sprite: other, style: adjacent, outline: false, ..
+                        sprite: other, style: adjacent, outline: 0, ..
                     }, .. }) if adjacent.rotation != 0. && same_sprite(sprite, other));
                 if !moved && !(ids[0] > 0 && rotating(ids[0] - 1)) && !rotating(ids[0] + 1) {
                     continue;
@@ -780,7 +799,7 @@ impl Frame {
                 let [x, y, w, h] = cmd.bounds.map(i64::from);
                 let x = x - i64::from(position[0]);
                 let y = y - i64::from(position[1]);
-                // 画布边缘外的一圈源中心仍可向画布内贡献描边。
+                // 画布外处于描边距离内的源中心仍可向画布内贡献颜色。
                 let margin = i64::from(*outline);
                 left = left.min(x - margin);
                 top = top.min(y - margin);
@@ -1174,7 +1193,7 @@ impl Frame {
                 }
                 // 粒子和命中均按原次序合成。其他指令须等此前所有落点完成。
                 if let Some(Some(image)) = repeated.get(index)
-                    && let Operation::Sprite { position, outline: false, .. } = &command.operation
+                    && let Operation::Sprite { position, outline: 0, .. } = &command.operation
                 {
                     hits.push(super::hit_raster::HitBlit {
                         image,
@@ -1225,7 +1244,8 @@ impl Frame {
                 }
                 let clip = command.clip_region(canvas, region);
                 if let Some(Some(image)) = repeated.get(index)
-                    && let Operation::Sprite { position, style, outline: true, .. } = &command.operation
+                    && let Operation::Sprite { position, style, outline, .. } = &command.operation
+                    && *outline != 0
                     && let Some(color) = style.effect_rgb
                     && let Some(pixels) = image.alpha_rows()
                 {
@@ -1239,6 +1259,7 @@ impl Frame {
                             false,
                             *style,
                             color,
+                            *outline,
                         );
                     }
                     continue;
@@ -1339,9 +1360,61 @@ impl Canvas {
 mod tests {
     use super::*;
 
-    /// 大幅单色描边与八次独立平移比较，覆盖行尾、镜像、源裁剪、跨块重绘和反复提交。
+    /// 一像素霸体描边跨重绘块和画布边缘。
     #[test]
     fn armor_outline_pixels_partial_repaint() {
+        check_outline_partial_repaint(1);
+    }
+
+    /// 两像素无敌描边跨重绘块和画布边缘。
+    #[test]
+    fn invincible_outline_pixels_partial_repaint() {
+        check_outline_partial_repaint(2);
+    }
+
+    /// 单个源像素固定在块边缘，只有无敌的两像素偏移会跨块。切换距离与撤销时不能残留旧轮廓。
+    #[test]
+    fn invincible_outline_pixels_distance_change() {
+        let sprite = Sprite {
+            width: 1,
+            height: 1,
+            trim: [0; 2],
+            canvas: [1; 2],
+            pixels: Arc::new(vec![[255; 4]]),
+            additive: Default::default(),
+            raster: Default::default(),
+        };
+        let style = SpriteStyle {
+            effect: 2,
+            effect_rgb: Some([127; 3]),
+            ..Default::default()
+        };
+        let mut canvas = Canvas::new(TILE * 3, TILE * 3).unwrap();
+        let center = TILE as i32 - 2;
+        for d in [1, 2, 2, 1, 2, 0] {
+            canvas.begin_frame();
+            canvas.clear(0);
+            if d != 0 {
+                canvas.clip(Some([center, center, 1, 1]));
+                canvas.sprite_outline_at_distance(&sprite, [center; 2], [0; 2], style, d);
+                canvas.clip(None);
+            }
+            canvas.finish_frame();
+            let d = i32::from(d);
+            let mut expected = vec![0; canvas.pixels.len()];
+            for x in [center - d, center, center + d] {
+                for y in [center - d, center, center + d] {
+                    if x != center || y != center {
+                        expected[y as usize * canvas.width + x as usize] = 0x7f7f7f;
+                    }
+                }
+            }
+            assert!(canvas.pixels == expected, "distance={d}");
+        }
+    }
+
+    /// 大幅单色描边与八次独立平移比较，覆盖行尾、镜像、源裁剪、跨块重绘和反复提交。
+    fn check_outline_partial_repaint(distance: u8) {
         let sprite = Sprite {
             width: 113,
             height: 71,
@@ -1377,7 +1450,7 @@ mod tests {
                         canvas.rect(35, 36, 13, 17, [51, step as u8 * 25, 17, 255]);
                     }
                     cached.clip(clip);
-                    cached.sprite_outline(&sprite, [x, y], [-54, -33], style);
+                    cached.sprite_outline_at_distance(&sprite, [x, y], [-54, -33], style, distance);
                     let body = SpriteStyle {
                         scale: style.scale,
                         rotation,
@@ -1390,8 +1463,9 @@ mod tests {
                     {
                         assert_eq!(frame.samples.len(), 1);
                     }
-                    for dx in -1..=1 {
-                        for dy in -1..=1 {
+                    let d = i32::from(distance);
+                    for dx in [-d, 0, d] {
+                        for dy in [-d, 0, d] {
                             if (dx, dy) != (0, 0) {
                                 direct.clip(clip.map(|[l, t, w, h]| [l + dx, t + dy, w, h]));
                                 direct.sprite_anchored(
@@ -1423,8 +1497,8 @@ mod tests {
             additive: Default::default(),
             raster: Default::default(),
         };
-        let mut cached = Canvas::new(128, 96).unwrap();
-        let mut direct = Canvas::new(128, 96).unwrap();
+        let mut cached = Canvas::new(171, 96).unwrap();
+        let mut direct = Canvas::new(171, 96).unwrap();
         let mut sample = None;
         for step in [0, 1, 1, 2, 3] {
             cached.begin_frame();
@@ -1485,8 +1559,8 @@ mod tests {
             additive: Default::default(),
             raster: Default::default(),
         };
-        let mut cached = Canvas::new(128, 96).unwrap();
-        let mut full = Canvas::new(128, 96).unwrap();
+        let mut cached = Canvas::new(171, 96).unwrap();
+        let mut full = Canvas::new(171, 96).unwrap();
         let mut previous = None;
         for step in 0..3 {
             cached.begin_frame();
@@ -1537,8 +1611,8 @@ mod tests {
             additive: Default::default(),
             raster: Default::default(),
         };
-        let mut cached = Canvas::new(128, 96).unwrap();
-        let mut full = Canvas::new(128, 96).unwrap();
+        let mut cached = Canvas::new(171, 96).unwrap();
+        let mut full = Canvas::new(171, 96).unwrap();
         let mut old = None;
         for step in 0..3 {
             cached.begin_frame();
@@ -1578,8 +1652,8 @@ mod tests {
             additive: Default::default(),
             raster: Default::default(),
         };
-        let mut cached = Canvas::new(128, 96).unwrap();
-        let mut direct = Canvas::new(128, 96).unwrap();
+        let mut cached = Canvas::new(171, 96).unwrap();
+        let mut direct = Canvas::new(171, 96).unwrap();
         let mut first = None;
         for step in 0..4 {
             cached.begin_frame();
@@ -1777,8 +1851,8 @@ mod tests {
             additive: Default::default(),
             raster: Default::default(),
         };
-        let mut direct = Canvas::new(128, 96).unwrap();
-        let mut cached = Canvas::new(128, 96).unwrap();
+        let mut direct = Canvas::new(171, 96).unwrap();
+        let mut cached = Canvas::new(171, 96).unwrap();
         for n in 0..12 {
             cached.begin_frame();
             for canvas in [&mut direct, &mut cached] {
@@ -1897,8 +1971,8 @@ mod tests {
         };
         for mirror in [false, true] {
             for effect in [0, 5] {
-                let mut actual = Canvas::new(128, 96).unwrap();
-                let mut expected = Canvas::new(128, 96).unwrap();
+                let mut actual = Canvas::new(171, 96).unwrap();
+                let mut expected = Canvas::new(171, 96).unwrap();
                 for frame in 0..4 {
                     actual.begin_frame();
                     for canvas in [&mut actual, &mut expected] {
@@ -1919,7 +1993,7 @@ mod tests {
                     actual.finish_frame();
                     assert_eq!(actual.pixels, expected.pixels, "{mirror} {effect} {frame}");
                     if frame > 0 {
-                        assert!(actual.frame_damage[1] < 128 * 96);
+                        assert!(actual.frame_damage[1] < actual.width * actual.height);
                         assert!(actual.frame_damage[1] > 0);
                     }
                 }

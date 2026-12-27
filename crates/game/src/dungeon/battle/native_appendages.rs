@@ -87,11 +87,12 @@ impl Monster {
             Motion::advance_layers(&mut instance.layers, now)?;
         }
         self.advance_doll_layers(now)?;
+        self.advance_contract_layers(now)?;
         Ok(())
     }
 
     /// 绘制仍消费公共 AttachedAnimation 的锚点、朝向、比例和图层。
     pub fn native_appendage_layers(&self) -> impl Iterator<Item = &(crate::passive_object::AttachedAnimation, [i32; 2])> {
-        self.native_appendages.iter().flat_map(|i| &i.layers).chain(self.doll_layers())
+        self.native_appendages.iter().flat_map(|i| &i.layers).chain(self.doll_layers()).chain(self.contract_layers())
     }
 }

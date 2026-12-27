@@ -65,6 +65,33 @@ pub(crate) fn initial_motion(m: &ParticleMovement, now: i32) -> ParticleMotion {
     )
 }
 
+/// 93D2D2 在采样到地面的下一帧才停住，帧率不同可使同一条直线的落点不同。
+/// 用原 PTL 积分器二分最后一个未越过指定 XY 的采样时刻，核对该点确实可达地面。
+pub(super) fn straight_landing(
+    motion: &ParticleMotion,
+    doc: &ParticleDocument,
+    xy: [i32; 2],
+    elapsed: i32,
+) -> Result<bool> {
+    let sample = |age| -> Result<[i32; 3]> {
+        let mut m = ParticleMotion::new(motion.spawn, motion.right);
+        m.step(doc, m.spawn.at.wrapping_add(age))?;
+        Ok(m.position.map(round_coordinate))
+    };
+    let mut lo = 0;
+    let mut hi = elapsed;
+    let end = sample(hi)?;
+    let start = motion.spawn.position.map(round_coordinate);
+    let sign = [0,1].map(|i| if end[i] < start[i] {-1_i64} else {1});
+    let ordered = |x:i32,y:i32| [i64::from(x)*sign[0],i64::from(y)*sign[1]];
+    while lo < hi {
+        let mid = lo + (hi - lo + 1) / 2;
+        let [x,y,_] = sample(mid)?;
+        if ordered(x,y) <= ordered(xy[0],xy[1]) {lo=mid;} else {hi=mid-1;}
+    }
+    Ok(sample(lo)? == [xy[0],xy[1],0])
+}
+
 /// 仅从已获准的本地声明解析路径，报文不携带资源文件名。
 pub(crate) fn load_motion(pvf: &Archive, path: &str) -> Result<Arc<ParticleDocument>> {
     let doc = ParticleDocument::parse_for_playback(&pvf.read(path)?)?;
@@ -422,7 +449,7 @@ impl ObjectWorld {
         map:&crate::world::CNRDMap,now:i32)->Result<bool>{
         let Some(o)=self.instances.iter_mut().find(|o|!o.dead && o.remote && o.peer_id==Some(p.identity)) else{return Ok(false)};
         if o.is_skeleton_head() {return o.receive_head_motion(p,map,&self.bodies,now);}
-        if matches!(o.definition.class,factory::Class::ProvocationDollCreater) {return o.receive_doll_motion(p,map,&self.bodies,now);}
+        if matches!(o.definition.class,factory::Class::ProvocationDollCreater(_)) {return o.receive_doll_motion(p,map,&self.bodies,now);}
         let Some((bytes,0))=&p.motion else{return Ok(false)};
         if o.jol.is_some() || matches!(o.definition.class,factory::Class::CNSuccubusTrident(_)) {
             return o.receive_aimed_particle(p,now);
@@ -455,12 +482,20 @@ impl ObjectWorld {
             return o.receive_aimed_particle(p, now);
         }
         if let Some(o)=self.instances.iter_mut().find(|o|!o.dead && o.remote && o.peer_id==Some(p.identity)
-            && matches!(o.definition.class,factory::Class::ProvocationDollCreater)) {
+            && matches!(o.definition.class,factory::Class::ProvocationDollCreater(_))) {
             return o.receive_doll_motion_without_map(p,now);
         }
         let Some((bytes, 0)) = p.motion else {
             return Ok(false);
         };
+        if let Some(o)=self.instances.iter_mut().find(|o|!o.dead && o.remote && o.peer_id==Some(p.identity)
+            && matches!(o.definition.class,factory::Class::LaunchFrostHead(_))) {
+            return o.receive_frost_motion(&bytes,now);
+        }
+        if let Some(o)=self.instances.iter_mut().find(|o|!o.dead && o.remote && o.peer_id==Some(p.identity)
+            && matches!(o.definition.class,factory::Class::CNGrenade(_))) {
+            return o.grenade_particle(&bytes,now);
+        }
         if let Some(o)=self.instances.iter_mut().find(|o| !o.dead && o.remote && o.peer_id==Some(p.identity)
             && matches!(o.definition.class,factory::Class::CNGhoulSkull(_))) {
             return o.receive_ghoul_skull(bytes, now);

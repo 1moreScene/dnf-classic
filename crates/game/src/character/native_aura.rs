@@ -65,6 +65,11 @@ impl CNAuraChangeStatusMaster {
         self.module.scan_selected(now,source,actors,500,entered);
     }
 
+    /// 550997 过门只清除旧世界的目标编号，不重建来源的技能参数或持续时间。
+    pub(crate) fn reset_members(&mut self) {
+        self.module.reset_members();
+    }
+
     /// 5E5399 和 863509 共享整组内容比较，已进入范围的目标不另挂同一组。
     pub(crate) fn supplies(&self,target:[u16;2],changes:&[ChangeStatus])->bool {
         self.module.members.contains(&target) && self.changes==changes

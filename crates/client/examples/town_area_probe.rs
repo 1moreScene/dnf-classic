@@ -29,7 +29,7 @@ fn main() -> Result<()> {
         assets.mount(name)?;
     }
     assets.load_chinese_numbered_strings()?;
-    let mut canvas = Canvas::new(640, 480)?;
+    let mut canvas = Canvas::desktop()?;
     let mut font = Font::new(assets.font()?)?;
     let mut areas = Vec::new();
     let mut worldmaps = Vec::new();

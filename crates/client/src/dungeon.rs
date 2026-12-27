@@ -53,17 +53,24 @@ mod monster_name;
 pub(crate) mod minimap;
 mod score;
 mod skill_cutscene;
+mod summoner;
+mod summoner_support;
 #[cfg(test)]
 mod meteor_test;
 #[cfg(test)]
 mod skill_render_test;
 #[cfg(test)]
-mod wide_effects_test;
+mod fighter_skill_render_test;
+#[cfg(test)]
+mod gunner_robot_test;
+#[cfg(test)]
+pub(crate) mod wide_effects_test;
 #[cfg(test)]
 mod render_benchmark;
 mod objects;
 mod party;
 mod personal_cast;
+mod counted_gauge;
 mod recovery;
 mod npc;
 #[cfg(test)]
@@ -133,6 +140,7 @@ pub(crate) struct DungeonScene {
     equipment_dead: bool,
     npcs: Vec<npc::FieldNpc>,
     summons: dnf_game::character::equipment_effects::summon::Summons,
+    summon_effects: summoner::CircleEffects,
     last_object_hit: Option<i32>,
     last_object_stuck: i32,
     local_seat: Option<u8>,
@@ -288,8 +296,16 @@ impl MapScene {
         // MAP 的静态物件与怪物动作共用图集，建场景早于 RoomCombat 装载。
         assets.mount("dungeon-monster-objects-resources.json")?;
         assets.mount("dungeon-entry-resources.json")?;
+        assets.mount("counted-gauge-resources.json")?;
         assets.mount("dungeon-event-resources.json")?;
         assets.mount("dungeon-noirpera-apc-resources.json")?;
+        assets.mount("mage-resources.json")?;
+        assets.mount("elementalist-resources.json")?;
+        assets.mount("witch-resources.json")?;
+        assets.mount("battle-mage-resources.json")?;
+        assets.mount("summoner-resources.json")?;
+        // 水属性献祭的 6BC673 使用鬼剑士冰刃的三个公共 PTL，直接复用其 IMG。
+        assets.mount("asurawave-resources.json")?;
         assets.mount("dungeon-breakable-resources.json")?;
         assets.mount("dungeon-death-actions-resources.json")?;
         assets.mount("dungeon-mechanism-resources.json")?;
@@ -564,6 +580,7 @@ impl DungeonScene {
             equipment_dead: false,
             npcs,
             summons: Default::default(),
+            summon_effects: Default::default(),
             local_seat: None,
             death_sent: false,
             revivals: 0,
@@ -951,6 +968,7 @@ impl DungeonScene {
         } else {
             actor.set_projectile_targets(&self.combat.battle);
         }
+        self.combat.battle.refresh_summon_counts(actor, &self.summons);
         actor.update(now, &held, Some(self.world.collision_map()))?;
         actor.runtime.pickup_target = None;
         self.materials.reserve_skill(&mut actor.skill_environment.inventory)?;
@@ -959,6 +977,8 @@ impl DungeonScene {
             use dnf_game::character::player_skill_environment::PlayerSkillOutput;
             if let PlayerSkillOutput::Channel(report) = *output {
                 self.commands.push((dnf_protocol::skill::USE_SKILL, report.body()));
+            } else if let PlayerSkillOutput::SummonNotice(key) = *output {
+                ui.chatting.system_notice_color(16, assets.strings.getStr(key)?.to_owned(), Some(0xff9bc8e6_u32.to_le_bytes()));
             } else if let PlayerSkillOutput::OutOfRange(id) = *output
                 && let Some(member) = self.others.iter()
                     .find(|m| m.active.player.runtime.network_identity == Some(id))
@@ -984,13 +1004,22 @@ impl DungeonScene {
         {
             self.combat.begin_pickup(uid, active.player.runtime.position(), &mut self.commands)?;
         }
+        // 05 回放后交付契约召唤。投掷人偶落地的 16h 必须排在物件自身的 17h 前面。
+        let team = self.pvp.as_ref().map(|p|p.team(active.actor_id)).transpose()?.unwrap_or(0);
+        self.combat.battle.deliver_skill_circles(&assets.pvf,&mut active.player,&mut self.summons,
+            self.local_seat.unwrap_or_default(),team,now,self.others.iter().map(|m|&m.active.player.objects)
+                .chain(self.world.traps.iter().map(|t|&t.world)))?;
+        self.combat.battle.deliver_player_dolls(&assets.pvf,self.world.collision_map(),&mut active.player,now,&mut self.outgoing)?;
         self.collect_objects(active)?;
         self.collect_motion(active, now)?;
         for member in &mut self.others {
             let player = &mut member.active.player;
             player.runtime.damage.random = random.state.clone();
             player.particles.configure(frame, random);
+            self.combat.battle.refresh_summon_counts(player,&self.summons);
             player.update(now, &Default::default(), Some(self.world.collision_map()))?;
+            self.combat.battle.deliver_skill_circles(&assets.pvf,player,&mut self.summons,
+                member.seat,team,now,std::iter::empty())?;
             member.view.advance_career(player, now)?;
             player.advance_particles(&assets.pvf)?;
         }
@@ -998,6 +1027,7 @@ impl DungeonScene {
         self.attack_map_objects(active, now)?;
         self.release_map_contents(assets,now)?;
         self.attack_members(active, &assets.pvf)?;
+        self.controlled_marks(active, &assets.pvf)?;
         self.status_attacks(active, &assets.pvf)?;
         if self.pvp.is_some() {
             // 51E1CF 碰撞后，51E1F9 在本帧发出受击状态。不要重复消费技能和 MP。
@@ -1029,7 +1059,7 @@ impl DungeonScene {
         // 教学窗口显示期间继续更新角色、技能和场景，关闭教学后再驱动敌人和双方命中。
         if let Some(pvp) = &self.pvp {
             // 复用同一战斗对象表与 04、05、06、0E、13、14、17。无召唤物时沿用角色更新。
-            if !pvp.finished && self.combat.battle.has_summon_work() {
+            if !pvp.finished && self.combat.battle.has_summon_work_for(&active.player) {
                 self.advance_battle(active, now, assets)?;
             }
             self.pvp_reports(active, wall)?;
@@ -1122,6 +1152,7 @@ impl DungeonScene {
         }
         actor.objects.publish_removals(&mut self.outgoing)?;
         self.view.advance_career(actor, now)?;
+        self.summon_effects.update(&mut self.summons, &self.world, actor, &assets.pvf, audio, now)?;
         actor.advance_particles(&assets.pvf)?;
         let in_view = |p| self.world.in_view(p);
         self.shake.consume_world(&mut actor.objects, now, in_view);
@@ -1166,12 +1197,15 @@ impl DungeonScene {
         }
         self.shake.advance(now);
         self.world.advance_particles(assets, elapsed)?;
-        let [x, y, _] = actor.runtime.position();
+        let [x, y, _] = actor.camera_position();
         let camera = self.pvp_camera_target().map(|target| {
-            let [x, y, _] = target.player.runtime.position();
+            let [x, y, _] = target.player.camera_position();
             [x, y]
         });
         self.world.follow_world(camera.unwrap_or([x,y]));
+        if camera.is_none() && let Some(frame)=actor.effects.zoom_frame(now) {
+            self.world.apply_zoom(frame,actor.runtime.position());
+        }
         Ok(())
     }
 
@@ -1248,13 +1282,21 @@ impl DungeonScene {
         let circles = self.others.iter().filter_map(|m| {
             sides[usize::from(m.seat)].and_then(|side| side.circle(&m.active.player))
         }).chain(self.combat.battle.monsters.iter().flat_map(|m| {
+            // 5013A0 在背面批次使用召唤参数和控制席区分脚标，与悬浮标志的开关相互独立。
+            let summon = m.summon_mark(active.actor_id, actor.runtime.pvp_group.unwrap_or(0)).map(|frame| {
+                let [x,y,_] = m.position();
+                crate::town::GroundImage {
+                    name: format!("summon-mark-{}-{}",m.identity()[0],m.identity()[1]),
+                    path: "Monster/SummonMonsterMark.img", frame, position: [x,y], offset: [-35,-12], alpha: 255,
+                }
+            });
             // 5014C7 与 6C11D0 共用地面批次，投影只取 XY，物件与主体分别判定。
             let body = m.shows_flying_monster_mark().then(|| {
                 let [x,y,_] = m.position();
                 crate::town::GroundImage::flying_monster_mark(
                     format!("flying-monster-mark-body-{}-{}",m.identity()[0],m.identity()[1]),[x,y])
             });
-            body.into_iter().chain(m.objects.instances.iter().filter(|o|o.shows_flying_monster_mark()).map(move |o| {
+            summon.into_iter().chain(body).chain(m.objects.instances.iter().filter(|o|o.shows_flying_monster_mark()).map(move |o| {
                 let [x,y,_]=o.position();
                 crate::town::GroundImage::flying_monster_mark(
                     format!("flying-monster-mark-mob-{}-{}-{}",m.identity()[0],m.identity()[1],o.id),[x,y])
@@ -1351,7 +1393,11 @@ impl DungeonScene {
                     if let Some(label) = label {
                         // 决斗场扩展。与昵称共用可见性和投影，按本机与远端各自消费的 14h 绘制。
                         if self.pvp.is_some() && !runtime.hp.dead {
-                            overhead.push(pvp::Overhead { head, view, owner, label });
+                            let [air, down] = runtime.pvp_protection_progress()?;
+                            overhead.push(pvp::Overhead {
+                                head, view, owner, label,
+                                progress: [air, down, runtime.pvp_standing_protection_progress()?],
+                            });
                             return self.draw_pickups(scene, assets, owner, seat);
                         }
                         crate::appearance::draw_player_name(
@@ -1369,6 +1415,7 @@ impl DungeonScene {
             self.draw_object_hint(&mut scene, assets, font, o.local_identity()[0], o)?;
         }
         scene.audio.select_bgm(7,self.combat.battle.darksteel_music_active().then_some("M_HELLMONSTER"));
+        self.summon_effects.draw_flashes(&mut scene, actor.runtime.resources.now_ms);
         for apc in self.combat.battle.apcs.iter().filter(|a| !a.acknowledged) {
             scene.audio.fighter(crate::audio::SceneAudio::apc_owner(apc.identity()));
         }
@@ -1390,7 +1437,8 @@ impl DungeonScene {
                     let [x, y] = self.world.screen_position(actor.runtime.position(), Layer::Normal);
                     [x, y - actor.runtime.height]
                 });
-            scene.touch_head = Some([x + dx, y + dy]);
+            let head=[x+dx,y+dy];
+            scene.touch_head = Some(self.world.camera_zoom.map_or(head,|zoom|zoom.point(head)));
         }
         for batch in &mut scene.hit_draws {
             batch.offset = [dx, dy];
@@ -1410,6 +1458,7 @@ impl DungeonScene {
         let changes = active.effects.changes.iter()
             .filter(|(_, end)| actor.runtime.resources.now_ms.wrapping_sub(*end) < 0)
             .map(|(change, end)| (change, end.wrapping_sub(actor.runtime.resources.now_ms)));
+        scene.camera_zoom=self.world.camera_zoom.map(|zoom|(scene.states.len(),zoom));
         self.status_hud.draw(&mut scene, assets, &self.world, &actor.runtime, changes)?;
         // 两次失明投影附着于地面与角色，随地图震动。固定屏幕层和状态栏不受影响。
         if let Some(masks) = &mut scene.blind {
@@ -1419,6 +1468,7 @@ impl DungeonScene {
             }
         }
         self.draw_personal_cast(&mut scene,assets,active)?;
+        counted_gauge::draw(&mut scene, assets, actor.counted_gauges())?;
         #[cfg(not(mobile_platform))]
         {
             // 只在迷宫有去向的下门附近改变桌面底栏的合成，不修改房间与相机。
