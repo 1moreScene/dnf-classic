@@ -36,7 +36,7 @@
 | `[map specification]`、`[boss map specification]` | 每段先读 X、Y，再读地图编号列表。两类分别保存，同类同坐标以后一次声明为准，见 `0x8AC0C1`、`0x8AC149` |
 | `[start map]`、`[boss map]` | 起始房间与首领房间的坐标对列表，见 `0x8AC1CE`、`0x8AC245` |
 | `[quest connection]` | 状态 `-1/0/1`、任务编号，仅状态 0 追加难度，见 `0x8ABD25` |
-| `[clear condition]` | 子标签 `[destroy object]`、`[clear map]`、`[hunt monster]`、`[hunt apc]`、`[hunt boss]` 各跟两个整数，直到 `[/clear condition]` |
+| `[clear condition]` | 子标签 `[destroy object]`、`[clear map]`、`[hunt monster]`、`[hunt apc]`、`[hunt boss]` 各跟两个整数，直到 `[/clear condition]`。物件的模板号与剩余数量见[堕落之殿](gbl.md) |
 | `[escape hell]` | 一个整数 |
 | `[seal door map index]`、`[seal door pos]` | 分别为地图编号和一对坐标，见 `0x8AC2F1`、`0x8AC31A` |
 

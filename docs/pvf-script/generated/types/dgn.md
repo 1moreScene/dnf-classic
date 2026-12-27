@@ -1,5 +1,7 @@
 # .dgn 文件与文本标签
 
+[第一脊椎和第二脊椎](../../spine.md)的 `[quest connection]`、`[escape hell]` 决定护送迷宫的可用条件。第一脊椎可在活动 36 开启时使用 `[event monster]`。第二脊椎原值 20000 超过参考服概率字段的上限 10000，保留原文并在活动开启时按参考服校验。`[event monster2]` 是独立声明。
+
 来源：同目录上级 `inventory.json` 的归档 SHA-256。
 
 文件数：78；解密后总字节数：210181；带词法诊断文件：0。
@@ -17,7 +19,7 @@
 | [/boss item drop list] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:146 | 词法识别；语义待验证 |
 | [/boss map specification] | 44 | 13 | dungeon/village/grim_low/grim01.dgn:84 | 词法识别；语义待验证 |
 | [/boss map] | 117 | 75 | dungeon/act1/lorien.dgn:53 | 词法识别；语义待验证 |
-| [/clear condition] | 2 | 2 | dungeon/village/gbl/gbl_branchofarad.dgn:140 | 词法识别；语义待验证 |
+| [/clear condition] | 2 | 2 | dungeon/village/gbl/gbl_branchofarad.dgn:140 | 8ABDA6 结束当前迷宫的通关条件表。 |
 | [/common champion item drop list] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:142 | 词法识别；语义待验证 |
 | [/common monster item drop list] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:140 | 词法识别；语义待验证 |
 | [/death tower map indexes] | 3 | 3 | dungeon/towers/towerofillusion.dgn:80 | 词法识别；语义待验证 |
@@ -49,7 +51,7 @@
 | [boss map] | 117 | 75 | dungeon/act1/lorien.dgn:48 | 词法识别；语义待验证 |
 | [boss room entrance condition] | 3 | 3 | dungeon/act4/shadowmaze.dgn:211 | 词法识别；语义待验证 |
 | [champion] | 75 | 75 | dungeon/act1/lorien.dgn:18 | 8AB91E 读取普通、冒险、勇士、王者四列。参考服 ApplyDungeonChampions 依次乘 100%、150%、250%、500% 取整，乘百再除以首组迷宫面积取整。0 至 99 抽值小于该阈值时，将一个合格普通实例提升为精英。见 bloodhell-events.md。 |
-| [clear condition] | 2 | 2 | dungeon/village/gbl/gbl_branchofarad.dgn:136 | 词法识别；语义待验证 |
+| [clear condition] | 2 | 2 | dungeon/village/gbl/gbl_branchofarad.dgn:136 | 8ABD45 开始当前迷宫的通关条件表。子项依序读取类型及两个整数，通关进度跨房间保留。见 gbl.md。 |
 | [clear map] | 1 | 1 | dungeon/village/moonlightpub/aganzo.dgn:42 | 词法识别；语义待验证 |
 | [coin limit] | 14 | 14 | dungeon/warroom/grenselos20-30.dgn:12 | 本次地下城全队成功使用复活币的上限。负数或缺省不限，重名取最后值。 |
 | [common champion exp const] | 5 | 5 | dungeon/village/grim_low/grim02.dgn:146 | 词法识别；语义待验证 |
@@ -60,7 +62,7 @@
 | [common monster item drop prob] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:123 | 词法识别；语义待验证 |
 | [cutscene image] | 78 | 78 | dungeon/act1/lorien.dgn:3 | 词法识别；语义待验证 |
 | [death tower map indexes] | 3 | 3 | dungeon/towers/towerofillusion.dgn:28 | 词法识别；语义待验证 |
-| [destroy object] | 1 | 1 | dungeon/village/gbl/gbl_branchofarad.dgn:137 | 词法识别；语义待验证 |
+| [destroy object] | 1 | 1 | dungeon/village/gbl/gbl_branchofarad.dgn:137 | 8ABDC2 将类型设为 0。两个整数为被动对象模板号和要求破坏的数量。4ABB47 逐行匹配模板，剩余数大于零才扣一次，控制端通过命令 42 上报。 |
 | [dimension dungeon] | 3 | 3 | dungeon/impossible/goblinkingdom.dgn:38 | 两个整数。Citris60-Server 依次读取异界分组和每日入场次数上限，分组非零免离图虚弱，本项不免疲劳。 |
 | [dummy appear count] | 1 | 1 | dungeon/act6/villageoftemptation.dgn:89 | 词法识别；语义待验证 |
 | [dungeon type] | 4 | 4 | dungeon/towers/towerofillusion.dgn:10 | 字符串。Citris60-Server 中 tower of death 免疲劳和离图虚弱，power dungeon 未据此豁免。 |

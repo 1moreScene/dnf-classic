@@ -9,8 +9,8 @@
 | `[active status power 1]` | 18 对浮点数 | 首级与上限级的第一组值，部分状态用作秒数 |
 | `[active status power 2]` | 18 对浮点数 | 第二组首尾值，经同一插值接口读取 |
 | `[active status etc parameters]` | 每种状态 4 对浮点数，共 18 组 | 先按状态取行，再逐参数在两个端点间插值 |
-| `[active status level rate]` | 1 个整数 | 乘 0.01 的相对等级差系数 |
-| `[active status level absolute rate]` | 1 个整数 | 乘 0.01 的绝对等级差系数 |
+| `[active status level rate]` | 1 个整数 | 8B3078 乘 D15FF4 的单精度 0.01，再按单精度保存相对等级差系数 |
+| `[active status level absolute rate]` | 1 个整数 | 8B30B1 同样换算绝对等级差系数，两条分支都在 8B314B 写回 |
 | `[lightning time per number]` | 1 个整数 | 感电命中次数计算所用的毫秒间隔 |
 | `[active status user to user damage rate]` | 1 个浮点数 | 角色来源对角色的持续伤害倍率 |
 | `[dead tower active status user to user damage rate]` | 1 个浮点数 | 单独保留，当前没有死亡之塔运行环境 |

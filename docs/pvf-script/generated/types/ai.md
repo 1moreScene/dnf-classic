@@ -36,7 +36,7 @@
 | [import ai] | 553 | 238 | aicharacter/swordman/gsd_awaken/ai/action.ai:13 | 文件名没有目录时从所属对象的 ai/ 读取，已有分隔符时使用原归档路径。执行选中的子树。 |
 | [last result] | 1098 | 411 | aicharacter/fighter/die_fighter/ai/action.ai:16 | 变量 7。后续分支可以比较随机结果、范围内对象数或队伍人数，直至下一次写入。 |
 | [mp] | 47 | 45 | aicharacter/_weresist/gunner/4gen1ghost_meca/ai/action.ai:3 | 变量 3。读取当前 MP，带百分号时按当前值与上限计算比例。 |
-| [my active status] | 14 | 4 | monster/newmonsters/bantu/_rabbitbird/ai/event2.ai:38 | 读取自身异常状态编号或 OperatingValue.lst 名称。实际状态由调用方查询。 |
+| [my active status] | 14 | 4 | monster/newmonsters/bantu/_rabbitbird/ai/event2.ai:38 | 按编号或 OperatingValue.lst 名称检查自身的活动异常。53A600 对 18 排除加速和祝福，对 19 遍历全部，其余只检查指定槽。 |
 | [my attack] | 166 | 80 | aicharacter/fighter/myre_striker/ai/event.ai:7 | 变量 39。在技能使用事件比较技能编号，在攻击事件比较角色 +22B4 的当前攻击技能。 |
 | [my hp down] | 47 | 33 | aicharacter/magician/limlim2/ai/event.ai:3 | 检查变更前的 HP 大于指定值，变更后的 HP 小于或等于指定值。% 按上限换算，+ 使用原值。 |
 | [my level] | 57 | 22 | aicharacter/priest/santa/ai/event.ai:18 | 变量 49。当前对象等级。is in range() 包含两个端点。 |
@@ -55,7 +55,7 @@
 | [skill cooltime correction] | 15 | 12 | aicharacter/magician/limlim2/ai/event.ai:8 | 技能编号、倍率。角色以原始冷却表重算各级时长，普通 AI 怪物直接返回真。 |
 | [stat change] | 3 | 1 | aicharacter/gunner/gost/ai/event.ai:23 | 变量 15。53C306 遇到它后再读取一次变量，按后一个变量执行比较。 |
 | [state] | 10 | 5 | aicharacter/gunner/hesus/ai/jumpcannon.ai:3 | 变量 4。545841 取所属对象当前状态，545855 写入条件变量。 |
-| [target active status] | 4 | 4 | monster/newmonsters/realsky/mirkius/ai/event.ai:6 | 读取目标异常状态编号或名称。实际状态由调用方查询。 |
+| [target active status] | 4 | 4 | monster/newmonsters/realsky/mirkius/ai/event.ai:6 | 按编号或 OperatingValue.lst 名称检查目标的活动异常。53A600 对 18 排除加速和祝福，对 19 遍历全部，其余只检查指定槽。 |
 | [target distance] | 178 | 178 | aicharacter/swordman/sajin/ai/movemethod.ai:3 | 变量 10。调用 408580 和 4A6CE0 计算到目标的对象距离，地图 AI 角色按当前目标查询。 |
 | [target state] | 395 | 220 | monster/act8/wooden_doll/ai/action.ai:42 | 变量 11。所选对象的状态编号。 |
 | [think] | 8741 | 1645 | aicharacter/_weresist/swordman/tombstone/ai/fight.ai:2 | 按真假标记分别登记子树，先后顺序不限。缺少的结果槽初始化为 −1。直接嵌套使用真分支。 |

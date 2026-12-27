@@ -2,14 +2,18 @@
 
 证据取自本地 `raw-exe/DNF.exe`，SHA-256 为 `93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a`。归档为 Citris-60 的 Script.pvf 50325，SHA-256 为 `5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230`。以十六进制标出原虚地址。[指令区间、调用、工厂与中继文件散列](evidence/passive-lifecycle-exe.json)由 [Python 脚本](../../tools/passive_lifecycle_evidence.py)生成。运行 `python tools/passive_lifecycle_evidence.py --check` 可复核静态样本。原版比较的范围另见[原指令测试](../../tests/reference_passive_action.py)。
 
+`version_manifest.load_sources()['client']` 指向原始 Citris-60。证据脚本从同一份归档计算 SHA-256 并读取 `passiveobject/passiveobject.lst`，将 2,254 行逐条送到 `610710`，拒绝修改过的归档。Rust 运行探针单独读取 `dnf-client/Script.pvf`。当前项目的宽屏归档与原档的注册表内容一致，整档散列不同。
+
 [附加状态、牵引、强制位移与特殊碰撞](passive-effects.md)列出受体、控制权、到期清理和测试范围。
 
 ## ACT 的目标如何传到行为
 
 1. `AE7840 → AE4FA0` 读取控制权、触发次数、时间、开关。初始列表包含自身。每个 `[WHICH]` 经 `AE526C → AFDFE0` 重新选择。`[CHECKUP]` 内的条件在 `AFED70` 按顺序移除不符合者。候选对象按实例区分，同编号的两个实例互不覆盖。
-2. `[CHECKED NO]` 在 `AE509E..AE50FA` 比较当前列表长度。显式比较通过时，即使候选为零也可以对 `[ME]` 执行行为。空列表不能给 `[CHECKUP OBJECT]` 提供目标。同一触发器可以继续选下一组。例见 `namgyu_purple/action/09_tile.act`，先看席位 2 的角色，再检查 9700 的数量。
+2. `[CHECKED NO]` 在 `AE509E..AE50FA` 比较当前列表长度。显式比较通过时，即使候选为零也可以对 `[ME]` 执行行为。空列表不能给 `[CHECKUP OBJECT]` 提供目标。同一触发器可以继续选下一组。探针单独提取 `namgyu_purple/action/09_tile.act` 中的选择条件，在内存中移除 `[CHECK TIME]` 后才会先看席位 2 的角色，再检查 9700 的数量。
 3. `[DO BEHAVIOR]` 在 `AFA744..AFA8D7` 读目标和行为号，`AFDB50` 解析最终目标。普通行为的数组下标属于源 ACT。`[SEND DO BEHAVIOR]` 在 `AED095..AED0BC` 改取接收对象当前 ACT，触发器号为 FFFF。Rust 对该请求分批处理，避免在一个调用栈中递归执行。没有验证其与原客户端收包间隔逐帧相同。
 4. `4AA360` 安装直接父对象，`43ED20` 从 +528 读取。房间保留角色网络标识、召唤实例号和被动对象归属及实例号。移除后的保存引用按失效处理。当前实现以房间快照选择跨对象目标，未复现原版房间向量在一帧中每一步的插入和删除顺序。
+
+原档 `09_tile.act` 的前两组均在 [CHECK TIME 处停止读取](act-strict.md)。`AE78CB` 补帧和 `AE78E1 → AE4FA0` 检查当前帧都可以首次执行第三组。探针分别从第零帧的 `Frame(0)`、`Tick` 起步，只收到一份触发器 2、行为 2 的通知并创建一个 9716。执行行为后若帧号未变，`AE516C` 写入 `+19`，同帧及后续留帧都不会重复创建。只有 `[SAVE TARGET OBJECT]` 而没有执行行为的组不写该标志，留帧可以重选。验证保存引用失效时须离开选择帧，再单独执行 `[LOAD TARGET]`。
 
 | 声明 | 读取和消费 |
 |---|---|

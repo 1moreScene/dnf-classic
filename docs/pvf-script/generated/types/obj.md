@@ -1,5 +1,9 @@
 # .obj 文件与文本标签
 
+[两座脊椎的地图物件](../../spine-objects.md)中，1032 的 `[int data]` 依次是触发百分比和创建的 OBJ 编号。1025、1072 的第 0 项控制是否强制向左，横扫粒子读取 `[etc motion]` 槽 0。1027 的五项整数依次为重力插值起止值、持续时间插值起止值和触发百分比，共用同一次插值抽样。[激光龙头炮](../../spine.md)的 48029、30036 按第 0 项设置命中历史的重置间隔，段数来自创建参数。
+
+[炼狱落石](../../purgatory-map.md)中，1028 的 `[int data]` 槽 0 是命中抽样的百分比阈值。1029 的创建参数从 0 起，同时选取 `[string data]` 的 ANI 绝对路径和 `[int data]` 的攻击值。626C5F 仅让前四种保留 `[destroy particle]`，前五种 ANI 有攻击框。
+
 [树精丛林](../../jungle-map.md)的 1006、1007 以 `[int data]` 槽 0 确定花的方向。槽 1 为扫描等待毫秒数，槽 2 为燃烧后 40006 的等级，槽 3 是 1070 的创建倍率百分比，槽 4 是 1070 的创建参数。`[string data]` 在 CNFireExplosion 中按声明顺序安装附属粒子。1023 的槽 0 是触发 1030 前的等待毫秒数，槽 1 是燃烧地火 40006 的等级。`[width]` 两项是藤蔓触发时比较的完整范围。[爆裂种子的爆炸](../../jungle.md) 30033 缺少 `[object destroy condition]` 时默认条件为 −1，透明末帧没有攻击框，动画结束不产生注销。
 
 [神殿外围](../../temple-map.md)中的 CNGravityChangeBack 以 `[basic motion]` 为第 0 层，按 `[etc motion]` 原序登记第 1 至 N 层。`[int data]` 第 0 项是横向重复步距，第 1 项是常态重力时的高度偏移，也是上下浮动的振幅基数。各列沿用对应层的同一份动画。
@@ -55,7 +59,7 @@
 | [category] | 3 | 3 | passiveobject/actionobject/breakableobject/waterway.obj:16 | 顺序读取类别列表，专用类别判断待核对 |
 | [create delay] | 43 | 20 | passiveobject/creature/belzebuite/hell_breath.obj:25 | 超过所声明的毫秒数后启动该粒子 |
 | [create sound] | 7 | 6 | passiveobject/creature/belzebuite/hell_breath.obj:27 | 当前粒子启动时播放一次的声音 |
-| [destroy particle] | 332 | 332 | passiveobject/actionobject/map/haze/drum_map1.obj:12 | 销毁时的 PTL 相对路径，空值不发射 |
+| [destroy particle] | 332 | 332 | passiveobject/actionobject/map/haze/drum_map1.obj:12 | 销毁时的 PTL 相对路径。4ACF86 经 4B07E0 装配到 +7A0，指针为空时 4ADBC9 跳过发射，继续销毁。见[根特夜间果袋](../../antberr.md)。 |
 | [die when parent die] | 2 | 2 | passiveobject/actionobject/monster/magneus/lightning_item1.obj:9 | 父对象死亡时销毁的声明。该版 OBJ 分派未安装，保留原文 |
 | [diff rotation] | 74 | 74 | passiveobject/actionobject/spc/airsword/airsword00.obj:39 | 允许转向的角差上限，达到时维持原整数角度 |
 | [etc action] | 493 | 482 | passiveobject/actionobject/monster/dimensiongate/cosmofiend/gaunis/namgyu_blue/start_tile_red02.obj:24 | 额外 ACT 表，CUSTOM 使用零起下标，保留空槽 |

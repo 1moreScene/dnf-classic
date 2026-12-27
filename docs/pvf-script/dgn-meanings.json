@@ -1,4 +1,7 @@
 {
+  "[clear condition]": "8ABD45 开始当前迷宫的通关条件表。子项依序读取类型及两个整数，通关进度跨房间保留。见 gbl.md。",
+  "[/clear condition]": "8ABDA6 结束当前迷宫的通关条件表。",
+  "[destroy object]": "8ABDC2 将类型设为 0。两个整数为被动对象模板号和要求破坏的数量。4ABB47 逐行匹配模板，剩余数大于零才扣一次，控制端通过命令 42 上报。",
   "[champion]": "8AB91E 读取普通、冒险、勇士、王者四列。参考服 ApplyDungeonChampions 依次乘 100%、150%、250%、500% 取整，乘百再除以首组迷宫面积取整。0 至 99 抽值小于该阈值时，将一个合格普通实例提升为精英。见 bloodhell-events.md。",
   "[/special passive object item]": "结束 special passive object item 表",
   "[special passive object item]": "每组为编号、等级、条目数和各道具编号与权重。等级为 -1 时取 basis level。MAP 的 item 分别指定组、指定表抽取次数及普通表抽取次数",

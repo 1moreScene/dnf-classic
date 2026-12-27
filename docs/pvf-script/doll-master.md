@@ -1,6 +1,6 @@
 # 人偶玄关的控偶师和多格里
 
-依据为本机 Citris-60 的 raw-exe/DNF.exe 和 dnf-client/Script.pvf。下文为映像虚拟地址。五个登记号的构造及虚表可查 [monster-behavior.tsv](evidence/monster-behavior.tsv)。
+依据为本机 Citris-60 的 raw-exe/DNF.exe 和原版 Script.pvf。城主宫殿回放的项目宽屏 PVF 见[同版核对](skycastle-expeller.md)。下文为映像虚拟地址。五个登记号的构造及虚表可查 [monster-behavior.tsv](evidence/monster-behavior.tsv)。
 
 | 文件 | SHA-256 |
 | --- | --- |
@@ -62,6 +62,8 @@
 539BC2 至 539BE4 计算气泡高度，4A72D5 调用 539860。505745 经 +574 调到 503EF0，姓名从头顶上方 30 像素起排，精英属性每行向上 15 像素。项目按用户要求对所有怪物和同路径召唤物做排版修正，用实际最高文字行作为气泡基准。未画出姓名时保留原头顶基准。这项避让是项目调整，未证实原版有同样的避让逻辑。
 
 ## 联机和验证范围
+
+[城主宫殿的自然选招回放](../../crates/game/src/dungeon/battle/peer/tests/palace.rs)使用 MAP 2413 第 0、1、2、5 行，分别为 37、38、50006、39。以 28 级、四分之一生命和远、中两档目标距离触发原决策。检查状态 17 的帧 6 是否执行了各参数，并确认本房登记了对应的 31、32、34、33。50094 的原 `+6F0` 不施放这组技能，它的退场通知见[石巨人](golem.md)。
 
 本机参考服 references/Citris60-Server/src/Citris60.Server/Net/PeerRelayServer.cs 转发 NUDP 块。项目由怪物控制席选招，05 同步状态，15h 同步固定和运动物件，16h 登记召唤，17h 回收，1Dh 同步命令。各端用同一施法状态选取本房角色，仅由本机控制的角色写 HP 和 0Eh 异常状态。项目用本次操控的角色身份集合表示 CNDummy 的生存期。原版控制者和各个角色席位在真实网络下的通知先后未做抓包比对。
 

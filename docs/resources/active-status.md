@@ -121,6 +121,8 @@ Citris-60 的 `raw-exe/DNF.exe`，SHA-256 为 `93280600129a94780ed5b186aa5133d35
 | 石化到期 | 48011 | `commonmagicalnonedamage.obj` 与对应 ATK |
 | 灼伤间隔到达 | 48039 | `commonabsolutefiredamage.obj` 与对应 ATK。排除自身，检查队伍开关、命中资格、灼伤抗性及平面距离小于 200 |
 
+石化与守护骑士的无属性反伤都能使用 48011。527FDF 的石化创建坐标为零，接触框仅写中心，812550 的反伤使用受击者的坐标。15h 和 13h 共用[区分条件与控制权检查](../pvf-script/charnak-slots.md#石化到期和骑士反伤)。
+
 现有房间使用 NUDP 传输。`references/Citris60-Server` 的 PeerRelayServer、PeerNetworkHandlers、CombatHandler 用于核对转发与频道分工，正文依据为 EXE 的 `0102B2B0` 及收发指令。客户端按发送者、席位和对象身份核对归属。
 
 | 操作码 | 报文 | 行为 |

@@ -229,8 +229,8 @@
 | [abuser ban time] | 1 | 1 | etc/power.etc:39 | power.etc 中违规禁入时间。已解析，战斗或结算用途待核。 |
 | [active status duration] | 2 | 2 | etc/activestatustable.etc:3 | 词法识别；语义待验证 |
 | [active status etc parameters] | 1 | 1 | etc/activestatustable_ex.etc:96 | 词法识别；语义待验证 |
-| [active status level absolute rate] | 1 | 1 | etc/activestatustable_ex.etc:243 | 词法识别；语义待验证 |
-| [active status level rate] | 1 | 1 | etc/activestatustable_ex.etc:241 | 词法识别；语义待验证 |
+| [active status level absolute rate] | 1 | 1 | etc/activestatustable_ex.etc:243 | 8B30B1 整数乘 D15FF4 的单精度 0.01，等级差乘此系数后加到相对修正结果 |
+| [active status level rate] | 1 | 1 | etc/activestatustable_ex.etc:241 | 8B3078 整数乘 D15FF4 的单精度 0.01，等级差乘此系数再加 1 得到相对倍率 |
 | [active status max level] | 2 | 2 | etc/activestatustable.etc:1 | 词法识别；语义待验证 |
 | [active status power 1] | 2 | 2 | etc/activestatustable.etc:21 | 词法识别；语义待验证 |
 | [active status power 2] | 2 | 2 | etc/activestatustable.etc:56 | 词法识别；语义待验证 |

@@ -1,6 +1,6 @@
 # 天空之城的夜视镜卡格与吊灯开关
 
-仅核对 Citris-60 的 `raw-exe/DNF.exe`（SHA-256 `93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a`）和 `dnf-client/Script.pvf`（SHA-256 `5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230`）。`7C22C0 → 7B4FE0` 构造 `CNNightVisionKagel`，主虚表 `DFEA5C`。原名“夜视镜卡格”来自 `monster/goblin/nightvisionkagel.mob` 的 `<7::name_665>`。它与[驱逐者](skycastle-expeller.md)属于不同的类。
+依据为 Citris-60 的 `raw-exe/DNF.exe`（SHA-256 `93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a`）和原版 `Script.pvf`（SHA-256 `5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230`）。`7C22C0 → 7B4FE0` 构造 `CNNightVisionKagel`，主虚表 `DFEA5C`。原名“夜视镜卡格”来自 `monster/goblin/nightvisionkagel.mob` 的 `<7::name_665>`。它与[驱逐者](skycastle-expeller.md)属于不同的类。
 
 | DGN | 同时放置 MOB 1100 和 OBJ 889 的 MAP |
 |---|---|
@@ -19,7 +19,9 @@
 
 ## 复核范围
 
-`chandelier_kagel_walk` 在各图原始出生点保留一只 1100，使用原地图碰撞和[吊灯开关](skycastle-chandelier.md)。起始时触发开关亮灯，之后每 16 ms 推进场景、怪物 AI 和攻击判定，不再手工移动、下达攻击或扣减耐久。两图第 9 击后开关耐久仍高于 8000，第 10 击达到次数条件，复位后扣除当次伤害。下一次同步观察到熄灯，卡格移速恢复。下表为项目隔离回放的实测时间，单位为毫秒，不能作为原版固定时序。
+城主宫殿三图回放取项目宽屏 `dnf-client/Script.pvf`（SHA-256 `a3c310fac8d741d1dea7a06ef6a33c356efc51901b0a4bb40ed2c7767ec54697`），以等级 28 使用 MAP 2402、2410、2417 的第 2、0、1 行和开关坐标 (1613, 222)、(618, 215)、(952, 214)。保留地图碰撞，隔离同房其他怪物及可破坏物。
+
+`chandelier_kagel_walk` 在各图原始出生点保留一只 1100，使用原地图碰撞和[吊灯开关](skycastle-chandelier.md)。起始时触发开关亮灯，之后每 16 ms 推进场景、怪物 AI 和攻击判定，不再手工移动、下达攻击或扣减耐久。此前 2203（25 级）与 2402（27 级）两图第 9 击后开关耐久仍高于 8000，第 10 击达到次数条件，复位后扣除当次伤害。下一次同步观察到熄灯，卡格移速恢复。下表仅为这两次历史回放的实测时间，单位为毫秒，不作为原版固定时序或城主宫殿三图回放的预期值。
 
 | MAP | 首次起手 | 首次命中 | 第 10 次命中 | 同步熄灯 |
 |---|---:|---:|---:|---:|

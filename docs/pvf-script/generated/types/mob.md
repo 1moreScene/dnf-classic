@@ -1,5 +1,7 @@
 # .mob 文件与文本标签
 
+[第一脊椎和第二脊椎](../../spine.md)保留 `[attack motion]` 的空槽与 `[attack kind]` 的初始开关。[巨型黑章鱼](../../spine-starfish.md)的 7、8 由派生回调启动，蓝章鱼追击教徒时从 3 换到 2。[长脚罗特斯](../../spine-lotus.md)的 `[int data]` 前四项对应攻击 12 至 15 的独立抽取阈值，`[etc motion]` 0 至 9 是两组巢穴，10 至 13 是待机臂，20 至 35 是单臂攻击的特效和画面，判交仍用主体。
+
 [树精丛林](../../jungle.md)中，500、501、502 的 `[int data]` 从槽 0 计数。槽 2 是吐出种子的 OBJ 编号，树魔另以槽 3 指定施法毫秒数、槽 4 指定可用次数。`[attack motion]` 的原槽 1、2 共用起手，抓取类型决定后续 `[etc motion]` 的槽 4 或 5。扎根施法和恢复附层分别用槽 0、8。夜叉一系的条件和反击参数见[夜叉](../../jungle-hunter.md)，猫妖一系和黄昏传道师见[猫妖与神官](../../jungle-lugaru.md)。
 
 [龙人之塔](../../sky-dragon.md) 70 和 72 的 `[int data]` 是受击后呼叫蓝翼龙的间隔毫秒数和百分比。51 的 `[attack info]` 比 `[attack motion]` 短，6FA3B0 越界时不覆盖实例已装入的攻击资料。
@@ -73,15 +75,15 @@
 | [action list] | 108 | 108 | monster/newmonsters/silverspoon/silverclown/runsilverclown.mob:84 | 相对 MOB 的 ACT，读取主体 ANI。攻击动作支持部分按帧切换 ATK 的行为。 |
 | [add gravity in aerial] | 12 | 12 | monster/act8/botticelli/botticelli_event.mob:146 | 保留源声明及参数。未在本版 MOB 根分派中确认独立读取或运行时效果。 |
 | [ai pattern] | 440 | 440 | monster/newmonsters/ancient/infected_ghoulc/infected_ghoulc.mob:172 | 按四档难度登记有序路径。地图控制者使用第 3 槽的动作返回值。事件、目的地和移动方式的消费尚不完整。 |
-| [ambient sound] | 144 | 142 | monster/newmonsters/ancient/infected_ghoulc/infected_ghoulc.mob:120 | 对应环境、攻击、出现、受击或死亡的声音名。 已解析，完整运行时效果待核对。 |
-| [appear sound] | 207 | 203 | monster/newmonsters/ancient/infected_ghoulc/infected_ghoulc.mob:122 | 对应环境、攻击、出现、受击或死亡的声音名。 已解析，完整运行时效果待核对。 |
+| [ambient sound] | 144 | 142 | monster/newmonsters/ancient/infected_ghoulc/infected_ghoulc.mob:120 | CNAIMonster 首次更新按对象播放组 16，自身注销时停止。903F80、7AD9B1、7AB440。详见[斯顿雪域](../../charnak.md)。 |
+| [appear sound] | 207 | 203 | monster/newmonsters/ancient/infected_ghoulc/infected_ghoulc.mob:122 | CNAIMonster 首次取得目标后播放一次，怪物类型 3、8 走全局，其余走对象。903FFA、7ADA55。 |
 | [atk super on scr] | 69 | 34 | monster/newmonsters/gbl/invader/invader.mob:128 | 按原攻击槽建立独立霸体对象，计算耐久、恢复及破甲，退出攻击时解除。 |
 | [attack action] | 332 | 332 | monster/newmonsters/ancient/infected_ghoulc/infected_ghoulc.mob:140 | 按 MOB 的原下标装载 ACT 和主体 ANI。有主体的槽可独立于 ATK 存在。执行行为后按当前实例切换攻击资料和碰撞判定。 |
 | [attack delay] | 441 | 440 | monster/new_flydragon/summon_serimalion.mob:58 | 旧式怪物攻击检查的基础间隔。50B722 取浮动值，50B766 在筛选候选前更新下次检查时间。逐招冷却另计。 |
 | [attack info] | 845 | 842 | monster/new_flydragon/summon_serimalion.mob:122 | ATK 按原下标配对，512F11 对显式空路径构造缺省攻击资料，保留命中回调。512ED3 对非空异常槽加怪物等级。512E8D 未命中 ATK 缓存时保留该槽的默认资料。ACT 可按帧改变当前资料。 |
 | [attack kind] | 407 | 407 | monster/new_flydragon/summon_serimalion.mob:71 | 三个概率依次用于普通活动对象、未命中候选时的独立抽取、221h 对象。初始开关后为前后上下的外内边界，50A1A0、50A1F4 经 503460 按主体和武器各层攻击框扩展外沿。 500DD0 经 +6E0、+6E4 按原槽改变实例开关和首列概率，保留冷却。 |
 | [attack motion] | 408 | 408 | monster/new_flydragon/summon_serimalion.mob:118 | 相对 MOB 的 ANI。缺失主体时保留原槽编号。部分派生类在动作帧或退出时发射物件，见 monster-attacks.md。 |
-| [attack sound] | 143 | 140 | monster/newmonsters/ranjerus/tempester/tempester.mob:67 | 对应环境、攻击、出现、受击或死亡的声音名。 已解析，完整运行时效果待核对。 |
+| [attack sound] | 143 | 140 | monster/newmonsters/ranjerus/tempester/tempester.mob:67 | CNAIMonster 进入攻击状态 8 时由对象播放，独立于 ANI 帧音效。903FBD、4CB7EE。 |
 | [attack speed] | 856 | 854 | monster/new_flydragon/summon_serimalion.mob:42 | 两端攻击速度。插值和能力修正后应用难度第 5 行乘数（从零计），影响状态 8 动画。 |
 | [back vision] | 6 | 6 | monster/newmonsters/ancient/noir_dimension_gate/noir_dimension_gate.mob:90 | AI 后方视野参数，已读取，尚未用于选敌。 |
 | [basic action] | 2 | 2 | monster/newmonsters/ancient/noir_dimension_gate/noir_dimension_gate.mob:119 | 对应的 ACT 引用，保留相对文件名。 已解析，完整运行时效果待核对。 |
@@ -116,7 +118,7 @@
 | [destroy count damage] | 2 | 2 | monster/newmonsters/slime/slime_firm/slime_firm.mob:58 | 非零时作为命中伤害返回值，并参与初始当前 HP 计算。 |
 | [destroy count] | 2 | 2 | monster/newmonsters/slime/slime_firm/slime_firm.mob:56 | 与 destroy count damage 均非零时，两者乘积写初始当前 HP，能力上限单独保留。 |
 | [die effect] | 749 | 749 | monster/new_flydragon/summon_serimalion.mob:97 | 三个有符号整数，依次为模式条件、尸块编号与禁用掩码。 |
-| [die sound] | 323 | 314 | monster/newmonsters/ancient/infected_ghoulc/infected_ghoulc.mob:126 | 对应环境、攻击、出现、受击或死亡的声音名。 已解析，完整运行时效果待核对。 |
+| [die sound] | 323 | 314 | monster/newmonsters/ancient/infected_ghoulc/infected_ghoulc.mob:126 | CNAIMonster 进入死亡状态 5 时由对象播放。904074、4CAE0F。 |
 | [diving sight] | 3 | 3 | monster/thief/tower_mouseheadsue.mob:57 | 9047DB 和 9047E2 连续读取两项整数，均未保存，不改变实际视野。 |
 | [down action] | 314 | 314 | monster/newmonsters/ancient/infected_ghoulc/infected_ghoulc.mob:136 | 相对 MOB 的 ACT，读取主体 ANI。攻击动作支持部分按帧切换 ATK 的行为。 |
 | [down motion] | 373 | 373 | monster/new_flydragon/summon_serimalion.mob:114 | 相对 MOB 的 ANI，按对应动作播放。 |

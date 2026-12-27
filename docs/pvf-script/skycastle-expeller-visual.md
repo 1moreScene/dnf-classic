@@ -30,6 +30,8 @@
 
 `R_EXPELLER_ALIVE` 在原版 audio.xml 中指向 `EXPELLER_ALIVE_01`、`EXPELLER_ALIVE_02`。检查本机原版 46 个 SoundPacks 归档，未见 XML 指定的 `sounds/mon/act2/expelleramb_alive_01.wav` 和 `expelleramb_alive_02.wav`。保留原始标签和缺失记录。路径不同的 `expeller_alive_01.wav`、`expeller_alive_02.wav` 没有用作替代。
 
+`80B715` 所用 `R_EXPELLER_AMB_LOOP` 同样指向未找到的 `expelleramb_01.wav` 至 `expelleramb_04.wav`。包内另有 `expeller_amb_01.wav` 至 `expeller_amb_04.wav`，保留 XML 声明，未自动替换。步行声 `AMOR_AMB_LOOP` 与斧击附加音 `SUPERARMOR` 的声明路径可解析。
+
 ## 验证
 
 运行 `.venv/bin/python tests/test_expeller_visual.py -v`。Python 从原 MOB 和 PTL 引用逐帧解码七张 IMG。客户端在 MAP 2203、4605、4607 分别取原始行，保留单个怪物测试接收端时钟。对照左右朝向、起身第 0、8、11 帧及完成后的装备层，逐层检查可见性、图像位置和局部重绘。700、701 通过设置实例 HP 检查三个阶段，705 经一次实际 13h 命中回调检查粒子。单独隐藏目标层或粒子后比较像素。输出在 `artifacts/expeller-visual/render/`。这些画面用于隔离怪物表现，未开启同房动态机关，未与原客户端逐帧比对或在不同设备上联机验收。
