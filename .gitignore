@@ -16,6 +16,10 @@
 __pycache__/
 *.pyc
 /dnf-client/*
+!/dnf-client/pvp-90cn-resources.json
+!/dnf-client/ImagePacks2/
+/dnf-client/ImagePacks2/*
+!/dnf-client/ImagePacks2/pvp_90cn.npk
 !/dnf-client/native/
 /dnf-client/native/*
 !/dnf-client/native/ui-numbered-override.str

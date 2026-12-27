@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "exe_sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "source_exe_sha256": "02bac039e3ed8e4a78ffce86b26a13b4e85e21d321a4862a9344156f6fe54b68",
+  "packages": [
+    {
+      "output": "ImagePacks2/pvp_90cn.npk",
+      "sha256": "6fbeadde96fbb9639608cc15ab656088f297f8f0ebb3b2ca3f4f79e727e38398",
+      "entries": [
+        {
+          "index": 0,
+          "path": "sprite/interface2/pvp02/revision/revision.img",
+          "offset": 580,
+          "bytes": 3676,
+          "sha256": "c5b0c7e6ff1d878da395bea404fab030235f63c5e0cb572b651cd66492071d1c"
+        },
+        {
+          "index": 1,
+          "path": "sprite/interface2/pvp/pvp_tournament02/pvp_tournament02.img",
+          "offset": 4256,
+          "bytes": 52264,
+          "sha256": "206d4faf4281fb50b8e97ede1119da3cc3bd6f21baa7a14a295106a96b7ab88f"
+        }
+      ]
+    }
+  ],
+  "files": [],
+  "image_candidates": {
+    "sprite/interface2/pvp02/revision/revision.img": [
+      {
+        "source": "ImagePacks2/sprite_interface2_pvp02_revision.NPK",
+        "source_sha256": "8ac3e10b55e32446ffa7e47473e742c70c14cee8c259e2ca49e7ae1beacb003e",
+        "sha256": "214c1dcd11933159d9a2671a2eef86cfda332376cbed61bcf58dcd5bde5e853c",
+        "source_frames": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9
+        ]
+      }
+    ],
+    "sprite/interface2/pvp/pvp_tournament02/pvp_tournament02.img": [
+      {
+        "source": "ImagePacks2/sprite_interface2_pvp_pvp_tournament02.NPK",
+        "source_sha256": "57941a50b1e85d8692c4bf35a76d7a6c8da1067d5f383379489f512077b7df05",
+        "sha256": "f12f63d693aa4b409fb4b5a37cb5147003184a73a393ba4aa75533dfcb00e292",
+        "source_frames": [
+          0,
+          1,
+          6,
+          7,
+          10,
+          11,
+          12,
+          13,
+          14,
+          17,
+          18,
+          19,
+          28,
+          29,
+          30,
+          31,
+          44,
+          45,
+          46,
+          47,
+          48,
+          49,
+          50,
+          51,
+          53,
+          54
+        ]
+      }
+    ]
+  }
+}
