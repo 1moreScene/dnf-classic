@@ -5497,6 +5497,8 @@ pub fn run_cli(args: &[String]) -> Result<()> {
         .then(|| dnf_protocol::tls::ChannelTarget::load(&root, server))
         .transpose()?;
     let mut flow = CharacterFlow::new(&mut assets, &mut font, target)?;
+    #[cfg(mobile_install)]
+    assets.pvf.release_scanned_pages();
     // 仅在真机部署时显式开启。使用随包证书和当前 PVF，不阻塞 UIKit 本地网络授权。
     #[cfg(target_os = "ios")]
     if std::env::var_os("DNF_CHECK_CHANNEL").is_some()

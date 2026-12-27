@@ -119,11 +119,14 @@ pub struct FileBytes {
     storage: FileStorage,
 }
 
+#[cfg(any(target_os = "android", target_env = "ohos"))]
+static MOBILE_ASSETS: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+
 #[derive(Debug)]
 enum FileStorage {
     Owned(Vec<u8>),
     Static(&'static [u8]),
-    #[cfg(all(target_os = "ios", not(target_abi = "sim")))]
+    #[cfg(any(target_os = "android", target_env = "ohos", all(target_os = "ios", not(target_abi = "sim"))))]
     Bundle(memmap2::Mmap),
     #[cfg(windows)]
     Mapped {
@@ -142,8 +145,56 @@ impl From<Vec<u8>> for FileBytes {
 }
 
 impl FileBytes {
-    /// Windows 依赖共享锁，iOS 只映射本进程的签名资源。可写文件仍保留独立快照。
+    /// 注册由移动端启动器维护的私有安装目录，活动重建只能复用同一目录。
+    ///
+    /// # Safety
+    /// 调用者须保证只有本应用可写，归档更新只能原子替换，不能就地改写或截断。
+    #[cfg(any(target_os = "android", target_env = "ohos"))]
+    pub unsafe fn register_mobile_assets(root: &Path) -> Result<()> {
+        let root = root.canonicalize()?;
+        ensure!(root.is_dir(), "移动端资源目录不存在");
+        ensure!(MOBILE_ASSETS.get_or_init(|| root.clone()) == &root, "移动端资源目录已改变");
+        Ok(())
+    }
+
+    /// 仅接受安装器管理的归档和只读系统分区中的字体，其他文件仍使用独立快照。
+    #[cfg(any(target_os = "android", target_env = "ohos"))]
+    fn mobile_mapping(path: &Path) -> Result<Option<Self>> {
+        let path = path.canonicalize()?;
+        let extension = path.extension().and_then(|s| s.to_str()).unwrap_or_default();
+        let installed = MOBILE_ASSETS.get().is_some_and(|root| path.starts_with(root))
+            && matches!(extension, "npk" | "pvf" | "ogg");
+        let system_font = path.starts_with("/system/fonts")
+            && matches!(extension, "ttf" | "ttc" | "otf");
+        if !installed && !system_font {
+            return Ok(None);
+        }
+        let file = fs::File::open(&path)?;
+        if file.metadata()?.len() == 0 {
+            return Ok(None);
+        }
+        // SAFETY: 私有归档由 register_mobile_assets 的调用契约保证不可变。
+        // 系统字体所在分区对应用只读。映射持有原文件引用，不依赖路径和描述符的寿命。
+        let mapping = unsafe { memmap2::Mmap::map(&file)? };
+        Ok(Some(Self { storage: FileStorage::Bundle(mapping) }))
+    }
+
+    /// 摘要和目录扫描结束后允许系统回收已触及的文件页，后续读取仍按原偏移缺页调入。
+    #[cfg(any(target_os = "android", target_env = "ohos"))]
+    pub fn release_scanned_pages(&mut self) {
+        if let FileStorage::Bundle(mapping) = &mut self.storage {
+            // SAFETY: 独占访问排除了仍被借用的切片，映射只读且原文件不能就地改变。
+            // 提示不支持时仅影响回收时机，不能改变读取和校验结果。
+            let _ = unsafe { mapping.unchecked_advise(memmap2::UncheckedAdvice::DontNeed) };
+        }
+    }
+
+    /// 只映射具有不可变保障的文件，其余路径继续保留独立快照。
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
+        #[cfg(any(target_os = "android", target_env = "ohos"))]
+        if let Some(mapped) = Self::mobile_mapping(path.as_ref())? {
+            return Ok(mapped);
+        }
         #[cfg(all(target_os = "ios", not(target_abi = "sim")))]
         {
             // 用真实路径判定归属，不能只根据 .app 后缀信任一个可写目录。
@@ -227,7 +278,7 @@ impl std::ops::Deref for FileBytes {
         match &self.storage {
             FileStorage::Owned(bytes) => bytes,
             FileStorage::Static(bytes) => bytes,
-            #[cfg(all(target_os = "ios", not(target_abi = "sim")))]
+            #[cfg(any(target_os = "android", target_env = "ohos", all(target_os = "ios", not(target_abi = "sim"))))]
             FileStorage::Bundle(mapping) => mapping,
             #[cfg(windows)]
             FileStorage::Mapped { mapping, .. } => mapping,
@@ -296,7 +347,7 @@ fn path_bytes(path: &str) -> impl Iterator<Item = u8> + '_ {
 }
 
 impl Archive {
-    /// Windows 只读映射原归档并持有禁止写入及删除的句柄，其他平台沿用独立快照。
+    /// 按平台的文件保护条件选择映射或快照，目录与正文使用同一份字节。
     pub fn open(path: impl AsRef<Path>, key: &KeyMaterial) -> Result<Self> {
         let path = std::path::absolute(path)?;
         let mut archive = Self::from_storage(FileBytes::open(&path)?, key)?;
@@ -504,6 +555,12 @@ impl Archive {
     /// 返回与目录和正文使用的相同原始归档快照。
     pub fn raw_bytes(&self) -> &[u8] {
         &self.bytes
+    }
+
+    /// 目录索引和登录校验都已得到独立结果，无需继续驻留整份 PVF。
+    #[cfg(any(target_os = "android", target_env = "ohos"))]
+    pub fn release_scanned_pages(&mut self) {
+        self.bytes.release_scanned_pages();
     }
 
     /// 按规范化虚拟路径查找条目，缺失时返回错误。

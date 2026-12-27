@@ -2,6 +2,15 @@
 use crate::assets::{checked, checked_file, normalize};
 use anyhow::{Context, Result, bail, ensure};
 use bytes::Bytes;
+#[cfg(any(mobile_install, test))]
+#[path = "streaming.rs"]
+pub(super) mod streaming;
+#[cfg(mobile_install)]
+pub(super) use streaming::{Sample, Track};
+#[cfg(not(mobile_install))]
+type Sample = Pcm;
+#[cfg(not(mobile_install))]
+pub(super) type Track = dnf_pvf::FileBytes;
 use quick_xml::{
     Reader,
     events::{BytesStart, Event},
@@ -26,9 +35,9 @@ pub(super) struct Item {
 pub(super) enum Kind {
     /// BEC410 保留标签，BEAD70 取不到原样本时由 BEA000 结束请求，不建立播放槽。
     Unavailable,
-    Effect(Pcm),
-    Ambient(Pcm, f32, f32),
-    Music(Arc<dnf_pvf::FileBytes>),
+    Effect(Sample),
+    Ambient(Sample, f32, f32),
+    Music(Arc<Track>),
     Group(Vec<Item>),
     Random(Vec<Item>),
 }
@@ -99,7 +108,7 @@ pub(super) struct Tag {
 pub(super) type Database = HashMap<String, Arc<Tag>>;
 
 /// 独立样本只保留 PCM 正文，释放不再需要的归档和元数据。
-#[cfg(any(test, not(target_os = "ios")))]
+#[cfg(any(test, not(mobile_platform)))]
 pub(super) fn wave(raw: &[u8]) -> Result<Pcm> {
     wave_from(raw, Bytes::copy_from_slice)
 }
@@ -176,7 +185,7 @@ fn millis(node: &BytesStart<'_>, key: &str) -> Result<i32> {
     Ok((number(node, key)? * 1000.) as i32)
 }
 
-/// 按需解码短样本。音乐仅保存压缩正文，同一个 FILE 可由多个标签引用。
+/// 同一 FILE 可由多个标签引用。Android 只常驻原包的样本位置和音乐索引。
 pub(super) fn load(root: &Path) -> Result<(Database, HashSet<String>)> {
     let mut manifest: serde_json::Value =
         serde_json::from_slice(&fs::read(root.join("audio-resources.json"))?)?;
@@ -302,7 +311,11 @@ pub(super) fn load(root: &Path) -> Result<(Database, HashSet<String>)> {
         // iOS 直接持有已校验的包映射，混音时只访问原 PCM，不重新解包或转换。
         #[cfg(target_os = "ios")]
         let data = Bytes::from_owner(checked_file(root, record, "path")?);
-        #[cfg(not(target_os = "ios"))]
+        #[cfg(mobile_install)]
+        let data = checked_file(root, record, "path")?;
+        #[cfg(mobile_install)]
+        let source = Arc::new(root.join(record["path"].as_str().context("audio path")?));
+        #[cfg(not(mobile_platform))]
         let data = checked(root, record, "path")?;
         let pack = dnf_npk::Archive::new(
             Cursor::new(&data[..]),
@@ -314,7 +327,9 @@ pub(super) fn load(root: &Path) -> Result<(Database, HashSet<String>)> {
             let raw = pack.entry_bytes(entry.index)?;
             #[cfg(target_os = "ios")]
             let sample = wave_from(raw, |pcm| data.slice_ref(pcm));
-            #[cfg(not(target_os = "ios"))]
+            #[cfg(mobile_install)]
+            let sample = Sample::index(source.clone(), entry.offset, raw);
+            #[cfg(not(mobile_platform))]
             let sample = wave(raw);
             let sample = sample.with_context(|| format!("invalid WAV {path}"))?;
             ensure!(samples.insert(path, sample).is_none(), "duplicate WAV");
@@ -339,6 +354,9 @@ pub(super) fn load(root: &Path) -> Result<(Database, HashSet<String>)> {
         .as_array()
         .context("audio music missing")?
     {
+        #[cfg(mobile_install)]
+        let data = Track::index(root, record)?;
+        #[cfg(not(mobile_install))]
         let data = checked_file(root, record, "path")?;
         music.insert(
             normalize(record["path"].as_str().context("music path")?),
@@ -357,7 +375,7 @@ pub(super) fn load(root: &Path) -> Result<(Database, HashSet<String>)> {
 
 /// 按顶层登记顺序解析所选原记录；重名对象及其 ITEM 不修改已有声明。
 fn parse_tags(xml:&[u8],selected:&HashSet<String>,absent:&HashSet<String>,weapon_roots:&HashSet<String>,
-    samples:&HashMap<String,Pcm>,music:&HashMap<String,Arc<dnf_pvf::FileBytes>>)
+    samples:&HashMap<String,Sample>,music:&HashMap<String,Arc<Track>>)
     ->Result<(HashMap<String,Tag>,HashSet<String>)> {
     let mut reader = Reader::from_reader(xml);
     let mut tags = HashMap::new();
@@ -483,12 +501,24 @@ fn noirpera_audio_source_absence_gate()->Result<()> {
 fn noirpera_audio_duplicate_registration()->Result<()> {
     let xml=br#"<AudioTagDatabase><GROUP ID="G"><ITEM TAG="A"/></GROUP><GROUP ID="G"><ITEM TAG="B"/></GROUP><EFFECT ID="A" FILE="a.wav"/><EFFECT ID="A" FILE="missing.wav"/></AudioTagDatabase>"#;
     let selected=["G".to_owned(),"A".to_owned()].into_iter().collect();
-    let samples=[("a.wav".to_owned(),Pcm::Unsigned8(bytes::Bytes::from_static(&[128,255,128])))].into_iter().collect();
+    #[cfg(not(mobile_install))]
+    let sample = Pcm::Unsigned8(bytes::Bytes::from_static(&[128,255,128]));
+    #[cfg(mobile_install)]
+    let sample = {
+        // 设备上的声明存储归档位置，不需要为 XML 重名测试构造临时文件。
+        let (tags, _) = load(Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client")))?;
+        let Kind::Effect(source) = &tags["SHU_DIE"].kind else { panic!("SHU_DIE") };
+        source.clone()
+    };
+    let samples=[("a.wav".to_owned(),sample)].into_iter().collect();
     let (tags,_)=parse_tags(xml,&selected,&HashSet::new(),&HashSet::new(),&samples,&HashMap::new())?;
     let Kind::Group(items)=&tags["G"].kind else {panic!("original first GROUP")};
     assert_eq!(items.len(),1);assert_eq!(items[0].tag,"A");
     let Kind::Effect(pcm)=&tags["A"].kind else {panic!("original first EFFECT")};
-    assert_eq!(pcm.len(),3);assert_eq!(pcm.sample(1),127./128.);
+    #[cfg(not(mobile_install))]
+    { assert_eq!(pcm.len(),3);assert_eq!(pcm.sample(1),127./128.); }
+    #[cfg(mobile_install)]
+    assert!(pcm.read()?.len() > 0);
     Ok(())
 }
 

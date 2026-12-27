@@ -171,6 +171,7 @@ impl StereoClock {
 
 struct Music {
     tag: Arc<Tag>,
+    source: Arc<dnf_pvf::FileBytes>,
     reader: OggStreamReader<Cursor<MusicBytes>>,
     packet: Vec<i16>,
     clock: StereoClock,
@@ -188,8 +189,10 @@ impl AsRef<[u8]> for MusicBytes {
 
 impl Music {
     /// 原音乐使用独立流，保留压缩数据并逐包解码，不把整首音乐扩展为常驻 PCM。
-    fn new(tag: Arc<Tag>, data: Arc<dnf_pvf::FileBytes>) -> Result<Self> {
-        let reader = OggStreamReader::new(Cursor::new(MusicBytes(data)))?;
+    fn new(tag: Arc<Tag>, data: Arc<database::Track>) -> Result<Self> {
+        #[cfg(mobile_install)]
+        let data = Arc::new(data.open()?);
+        let reader = OggStreamReader::new(Cursor::new(MusicBytes(data.clone())))?;
         let rate = reader.ident_hdr.audio_sample_rate;
         ensure!(
             reader.ident_hdr.audio_channels == 2 && matches!(rate, RATE | 48_000),
@@ -197,6 +200,7 @@ impl Music {
         );
         Ok(Self {
             tag,
+            source: data,
             reader,
             packet: vec![],
             clock: StereoClock::new(2 * u64::from(RATE)),
@@ -223,10 +227,7 @@ impl Music {
                     return Ok(None);
                 }
                 ensure!(!restarted, "empty looping music");
-                let Kind::Music(bytes) = &self.tag.kind else {
-                    unreachable!()
-                };
-                self.reader = OggStreamReader::new(Cursor::new(MusicBytes(bytes.clone())))?;
+                self.reader = OggStreamReader::new(Cursor::new(MusicBytes(self.source.clone())))?;
                 restarted = true;
             }
         }
@@ -310,6 +311,8 @@ impl Voice {
 /// 同一实例跨界面重建存在，保留音乐流位置、各对象的组和延迟队列。
 pub struct AudioProcessor {
     tags: Database,
+    #[cfg(mobile_install)]
+    samples: database::streaming::Cache,
     undefined: HashSet<String>,
     stage: Vec<String>,
     music: Option<Music>,
@@ -327,6 +330,8 @@ impl AudioProcessor {
         let (tags, undefined) = database::load(root)?;
         Ok(Self {
             tags,
+            #[cfg(mobile_install)]
+            samples: database::streaming::Cache::default(),
             undefined,
             stage: vec![],
             music: None,
@@ -515,6 +520,11 @@ impl AudioProcessor {
                     }
                     _ => None,
                 };
+                // 只有实际启动的叶子声音才从原包取样，设备回调不接触文件。
+                #[cfg(mobile_install)]
+                let pcm = self.samples.get(pcm)?;
+                #[cfg(not(mobile_install))]
+                let pcm = pcm.clone();
                 // 武器的单次音效从第一个有效采样开始，不改变 ITEM 定时、环境声及循环周期。
                 let cursor = if r.skip_silence && matches!(r.tag.kind, Kind::Effect(_)) {
                     pcm.onset()
@@ -522,7 +532,7 @@ impl AudioProcessor {
                     0
                 };
                 let mut voice = Voice {
-                    pcm: pcm.clone(),
+                    pcm,
                     request: r,
                     cursor,
                     x,

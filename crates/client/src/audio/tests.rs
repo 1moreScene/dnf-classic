@@ -115,6 +115,8 @@ fn noirpera_audio_original_missing_samples()->Result<()> {
 fn noirpera_audio_doll_duplicate_sample()->Result<()> {
     let mut audio=AudioProcessor::open(root())?;
     let Kind::Effect(pcm)=&audio.tags["SHU_DIE"].kind else {panic!("original EFFECT")};
+    #[cfg(mobile_install)]
+    let pcm = pcm.read()?;
     let manifest:serde_json::Value=serde_json::from_slice(&std::fs::read(root().join("noirpera-apc-audio.json"))?)?;
     let path="sounds/char/wizard/effect/shu_die.wav";
     let record=manifest["packages"].as_array().unwrap().iter().find(|record|
@@ -1087,6 +1089,8 @@ fn mounted_music_and_effects() -> Result<()> {
                 assert!(data.iter().flatten().any(|s| s.abs() > 0.00001), "{id}");
             }
             Kind::Effect(pcm) | Kind::Ambient(pcm, ..) => {
+                #[cfg(mobile_install)]
+                let pcm = &pcm.read()?;
                 // Citris-60 的 sounds/npc/coke_button.wav 原件为 128 个无符号静音样本。
                 // WAV SHA-256 f543d5d2f406b08b9fc91a620ac8c69b4b4b0be4c93625dcf89312d66847e9b4。
                 if id == "COKE_BUTTON" {
@@ -1481,7 +1485,11 @@ fn fallen_gbl_audio() -> Result<()> {
         let tag = audio.tags.get(&id).with_context(|| format!("未挂载 {id}"))?;
         let frames = match &tag.kind {
             Kind::Random(_) | Kind::Group(_) => continue,
-            Kind::Effect(pcm) | Kind::Ambient(pcm, ..) => pcm.len(),
+            Kind::Effect(pcm) | Kind::Ambient(pcm, ..) => {
+                #[cfg(mobile_install)]
+                let pcm = pcm.read()?;
+                pcm.len()
+            }
             _ => anyhow::bail!("无效的堕落之殿音效 {id}"),
         };
         audio.play(&id, owner, None)?;

@@ -479,7 +479,7 @@ fn package_images(
         file.seek(SeekFrom::Start(0))?;
         Archive::new(file, &dnf_npk::FILENAME_KEY, Default::default())?
     };
-    // iOS 使用签名包内的只读映射，其余无强制共享锁的平台保留不可变快照。
+    // 移动端使用受保护资源的只读映射，目录和条目与快照共用相同验证。
     #[cfg(not(windows))]
     let archive = Archive::new(
         std::io::Cursor::new(checked_file(root, record, "output")?),
@@ -511,6 +511,12 @@ fn package_images(
             "ambiguous mounted IMG {name}"
         );
     }
+    #[cfg(mobile_install)]
+    let archive = {
+        let mut archive = archive;
+        archive.storage_mut().release_scanned_pages();
+        archive
+    };
     Ok((path, archive, images))
 }
 

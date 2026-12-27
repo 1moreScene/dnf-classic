@@ -178,6 +178,11 @@ impl<R: Read + Seek> Archive<R> {
 }
 
 impl<R: AsRef<[u8]>> Archive<std::io::Cursor<R>> {
+    /// 独占访问归档存储以回收校验用的映射页。调用者须保持目录及正文不变。
+    pub fn storage_mut(&mut self) -> &mut R {
+        self.reader.get_mut()
+    }
+
     /// 从不可变正文直接借用条目，使用与流式读取相同的边界校验。
     pub fn entry_bytes(&self, index: usize) -> Result<&[u8]> {
         self.reader

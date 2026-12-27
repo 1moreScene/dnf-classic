@@ -12,6 +12,6 @@ encoding_rs.workspace = true
 md-5.workspace = true
 serde.workspace = true
 
-[target.'cfg(any(windows, target_os = "ios"))'.dependencies]
+[target.'cfg(any(windows, target_env = "ohos", target_os = "ios", target_os = "android"))'.dependencies]
 memmap2 = "=0.9.12"
 

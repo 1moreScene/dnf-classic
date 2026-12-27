@@ -21,6 +21,9 @@ fn run(app: AndroidApp) -> Result<()> {
         .internal_data_path()
         .context("Android 私有目录不可用")?
         .join("dnf-client");
+    // SAFETY: Launcher.install 只向私有目录的 install.tmp 写入，校验后原子替换。
+    // 运行时只改设置和存档，不就地写入已发布的 PVF、NPK 或 OGG。
+    unsafe { dnf_pvf::FileBytes::register_mobile_assets(&root)? };
     ACTIVITY.set(Some(app));
     let result = crate::characters::run_cli(&[
         "--characters".into(),
