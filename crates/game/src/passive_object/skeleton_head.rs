@@ -45,25 +45,11 @@ impl PassiveObject {
         received: Option<&[u8; 103]>,
     ) -> Result<bool> {
         let (doc, right) = self.head_trajectory(angle, wall)?;
-        let motion = super::moving::movement(&doc, position, right)?;
-        let bytes = motion.raw_block();
-        if received.is_some_and(|p| *p != bytes) {
+        if !self.restart_particle(Arc::new(doc), position, right, now, received)? {
             return Ok(false);
-        }
-        if received.is_none()
-            && let Some(identity) = self.peer_id
-        {
-            self.messages.push(
-                SetParticlePacket {
-                    identity,
-                    motion: Some((bytes, 0)),
-                }
-                .message(),
-            );
         }
         self.attack_enabled = true;
         self.head_impacts = self.head_impacts.saturating_add(1);
-        self.install_particle_motion(Arc::new(doc), &motion, 0, now)?;
         Ok(true)
     }
 
@@ -83,7 +69,7 @@ impl PassiveObject {
             0
         };
         crate::random::next_time_random(None, &mut self.random, &mut || now as u32);
-        let Some([x, y]) = self.head_origin.unwrap_or(Some([x, y])) else {
+        let Some([x, y]) = self.rebound_origin.unwrap_or(Some([x, y])) else {
             self.head_impacts += 1;
             return Ok(());
         };
@@ -91,8 +77,8 @@ impl PassiveObject {
         Ok(())
     }
 
-    /// 6CA7F6、6CAA42 均以地面足迹搜索起点。13 回调不带地图，保留本次物理更新的合法起点。
-    pub(super) fn head_origin(
+    /// 6CA7F6、6CAA42、6CB455 均以地面足迹搜索起点。13 回调不带地图，保留本次物理更新的合法起点。
+    pub(super) fn rebound_origin(
         &self,
         map: &crate::world::CNRDMap,
         bodies: &[MovementBody],
@@ -111,7 +97,7 @@ impl PassiveObject {
         now: i32,
     ) -> Result<()> {
         let z = self.position()[2];
-        let Some([x, y]) = self.head_origin(map, bodies) else {
+        let Some([x, y]) = self.rebound_origin(map, bodies) else {
             return Ok(());
         };
         let angle = 175
@@ -136,7 +122,7 @@ impl PassiveObject {
         let angle = value(80);
         let [x, y, z] = self.position();
         let pos = [value(0), value(4), value(8)];
-        let origin = self.head_origin.unwrap_or(Some([x, y]));
+        let origin = self.rebound_origin.unwrap_or(Some([x, y]));
         if pos[2] == z + 1
             && origin == Some([pos[0], pos[1]])
             && self.head_impacts < 3
@@ -152,7 +138,7 @@ impl PassiveObject {
         if !(175..=204).contains(&angle)
             || pos[2] != z
             || self.can_move_to(self.position(), Some(map), bodies, &mut None)
-            || self.head_origin(map, bodies) != Some([pos[0], pos[1]])
+            || self.rebound_origin(map, bodies) != Some([pos[0], pos[1]])
         {
             return Ok(false);
         }

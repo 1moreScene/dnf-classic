@@ -506,6 +506,12 @@ impl Controller {
         self.current.is_some()
     }
 
+    /// 测试从冷却表读取每条 KEY 的实际启动时间，包含 select 和导入，不干预脚本选择。
+    #[cfg(test)]
+    pub(crate) fn key_use_times(&self) -> &[Option<i32>] {
+        &self.started
+    }
+
     /// 消费端结束当前按键流，旧动作的延迟结束不能取消其他按键。
     pub fn finish(&mut self, key: usize) {
         if self.current == Some(key) {

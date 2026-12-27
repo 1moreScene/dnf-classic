@@ -68,6 +68,34 @@ fn noirpera_ador_object_audio()->Result<()> {
     Ok(())
 }
 
+/// 城主三组循环音按 +118 和 +11C 开停。实际解码原 NPK，检查停止后不会留下待播的循环。
+#[test]
+fn palace_object_audio() -> Result<()> {
+    let mut audio = AudioProcessor::open(root())?;
+    let mut scene = SceneAudio::default();
+    let identity = [0x211, 11];
+    for (number, tag) in [
+        (0xb1fe, "ZIEG_FLOAT_LOOP"),
+        (0xb1ff, "ZIEG_LASER_READY_LOOP"),
+        (0xb200, "ZIEG_NOVA_READY_LOOP"),
+    ] {
+        let group = Group::Object(SceneAudio::apc_owner(identity), number);
+        scene.object_sound_group(identity, 200, number, Some(tag));
+        for command in scene.drain() {
+            audio.apply(command)?;
+        }
+        assert!(samples(&mut audio, RATE as usize)?.iter().flatten().any(|s| s.abs() > 0.001), "{tag}");
+        assert!(audio.voices.iter().any(|v| v.request.group == group)
+            || audio.pending.iter().any(|(_, request)| request.group == group), "{tag}");
+        scene.object_sound_group(identity, 200, number, None);
+        for command in scene.drain() {
+            audio.apply(command)?;
+        }
+        assert!(audio.voices.is_empty() && audio.pending.is_empty(), "{tag}");
+    }
+    Ok(())
+}
+
 /// 原样本不存在时标签与权重仍保留，失败请求没有声音槽、重抽或循环，正常标签仍能混音。
 #[test]
 fn noirpera_audio_original_missing_samples()->Result<()> {
@@ -1441,6 +1469,31 @@ fn monster_hit_audio() -> Result<()> {
     Ok(())
 }
 
+/// 堕落之殿的原始样本逐个交给混音器，随机组中的每个已定义子项均单独验证。
+#[test]
+fn fallen_gbl_audio() -> Result<()> {
+    let manifest: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(root().join("gbl-audio.json"))?)?;
+    let mut audio = AudioProcessor::open(root())?;
+    let owner = Group::Object(1, -1);
+    let mut count = 0;
+    for id in serde_json::from_value::<Vec<String>>(manifest["tags"].clone())? {
+        let tag = audio.tags.get(&id).with_context(|| format!("未挂载 {id}"))?;
+        let frames = match &tag.kind {
+            Kind::Random(_) | Kind::Group(_) => continue,
+            Kind::Effect(pcm) | Kind::Ambient(pcm, ..) => pcm.len(),
+            _ => anyhow::bail!("无效的堕落之殿音效 {id}"),
+        };
+        audio.play(&id, owner, None)?;
+        let pcm = samples(&mut audio, frames)?;
+        assert!(pcm.iter().flatten().any(|s| *s != 0.), "{id}");
+        audio.stop(owner);
+        count += 1;
+    }
+    assert!(count > 0);
+    Ok(())
+}
+
 /// 读取 BloodLink 动作中的原始标签，逐个核对混音，并验证整组动作声音均能挂载。
 #[test]
 fn monster_action_audio() -> Result<()> {
@@ -1565,6 +1618,70 @@ fn screaming_cave_sword_damage_mix() -> Result<()> {
     for command in scene.drain() {
         audio.apply(command)?;
     }
+    assert!(
+        samples(&mut audio, RATE as usize)?
+            .iter()
+            .flatten()
+            .any(|v| v.abs() > 0.001)
+    );
+    Ok(())
+}
+
+/// 8116 风暴和雪域其他资源中没有定义的名称应走查表失败，未挂载的有效声音仍须报错。
+#[test]
+fn charnak_missing_audio() -> Result<()> {
+    let assets = Assets::open(root())?;
+    let raw = assets
+        .pvf
+        .read("passiveobject/actionobject/monster/action/storm.act")?;
+    let doc = dnf_game::action::playback_document(&raw)?;
+    let motion = dnf_game::action::Motion::playback(&doc)?;
+    assert!(motion.sound_tags().any(|s| s == "WINDSHIELD"));
+    let mut audio = AudioProcessor::open(root())?;
+    let group = Group::Object(11, -1);
+    for name in motion.sound_tags().chain([
+        "TREBUCHET",
+        "R_BOMB_HITT",
+        "R_STICK_HIT",
+        "ESIL_DIE",
+        "R_RIKU_ATK",
+        "SKASA_MEET",
+    ]) {
+        audio.play(name, group, None)?;
+        assert!(
+            audio.voices.is_empty() && audio.pending.is_empty(),
+            "{name}"
+        );
+    }
+    assert!(audio.play("CHARNAK_UNKNOWN_TEST", group, None).is_err());
+    // BEB950 先抽签后查子项。保持 XML 的 34、33、33，最后一段不能重抽前两个 WAV。
+    for roll in [1, 34, 35, 67, 68, 100] {
+        let seed = (0..10000)
+            .find(|&s| AudioRandom(s).next() % 100 + 1 == roll)
+            .unwrap();
+        audio.random = AudioRandom(seed);
+        audio.play("R_SLOTUR_DIE", group, None)?;
+        if roll <= 67 {
+            let name = if roll <= 34 {
+                "SLOTUR_DIE_01"
+            } else {
+                "SLOTUR_DIE_02"
+            };
+            assert_eq!(audio.voices.len(), 1);
+            assert!(Arc::ptr_eq(&audio.voices[0].request.tag, &audio.tags[name]));
+            assert!(
+                samples(&mut audio, RATE as usize)?
+                    .iter()
+                    .flatten()
+                    .any(|v| v.abs() > 0.001)
+            );
+        } else {
+            assert!(audio.voices.is_empty() && audio.pending.is_empty());
+        }
+        audio.stop(group);
+    }
+    // 48053 的落雪有独立有效声音，缺失的其他名称不能干扰该对象的混音。
+    audio.play("R_SNOW_SLIDE", group, None)?;
     assert!(
         samples(&mut audio, RATE as usize)?
             .iter()

@@ -295,6 +295,7 @@ impl Monster {
         if self.info.monster_index == 1039 {
             return (self.data.skills[i].index == 0 && self.bite_packet().is_none()).then_some(i);
         }
+        if self.data.attack_motion.bantu.is_some() {return self.bantu_grab_slot();}
         let h = self.data.attack_motion.hold_warp.as_ref()?.hold?;
         (self.data.skills[i].index == h.slot && self.hold_packet().is_none()).then_some(i)
     }
@@ -314,6 +315,7 @@ impl Monster {
         if self.info.monster_index == 1039 {
             return self.sister_contact(player, eligible, now);
         }
+        if self.bantu_grab_slot().is_some() {return self.bantu_contact(player,eligible,now);}
         if !eligible {
             self.switch(State::Waiting, now)?;
         } else if self.enter_hold(target, now)? {
@@ -368,6 +370,7 @@ impl Monster {
             facing: r.resources.facing,
             impulse: Some([200, 200]),
             shakeable: true,
+            protect_target: false,
             attached_at: None,
         };
         b.held = Some((hold, HoldShake::new(r)));

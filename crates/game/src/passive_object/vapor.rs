@@ -181,7 +181,17 @@ impl PassiveObject {
         &self,
         attack: &AttackInfo,
     ) -> crate::combat::defense_response::DefenseResponse {
+        // 6B83A0 对非火属性返回 3，不写入初始百分比。只有火属性通过后清零。
+        if self.is_explosive_oil() {
+            let fire = attack.elemental_properties.contains(&0);
+            return crate::combat::defense_response::DefenseResponse {
+                kind: if fire { 0 } else { 3 },
+                damage_percent: if fire { 0 } else { 100 },
+            };
+        }
         let accepted = match self.definition.class {
+            // DA3CCC +32C → 62EBC0 检查攻击信息的 +17C，未声明血液效果的攻击不切断海草。
+            _ if self.definition.index == 258 => attack.blood,
             // DA4064 +32C → 627570 仅火属性通过地面藤蔓的防御判定。
             _ if self.definition.index == 1023 => attack.elemental_properties.contains(&0),
             factory::Class::CNBubbleBullet(_) => attack.attack_type == 1,
@@ -197,12 +207,14 @@ impl PassiveObject {
         }
     }
 
-    /// 原生构造明确写过 +37C/+380 的实例参与普通被动对象受击，不借用地图或召唤者编号。
+    /// 原生构造写入耐久或自带受击回调的实例参与普通被动对象受击。
     pub(crate) fn native_damageable(&self) -> bool {
+        if self.disarms_on_hit() { return true; }
         if self.plant_device() {return true;}
         if self.nen_guard_durability().is_some() { return true; }
         if self.definition.index==267 {return self.cage_target().is_some();}
-        if self.is_skeleton_head() {return true;}
+        // 6CA8D0 与 6CB310 均在 4AC520 之后处理击打，原 OBJ 没有耐久也能被角色击飞。
+        if self.is_skeleton_head() || self.is_kagel_bomb() {return true;}
         if self.stick_attack_object() {return self.max_durability().is_some_and(|hp|hp>0);}
         self.generator_durability().or_else(||self.vapor_max_durability())
             .or_else(|| self.overgrowth_max_durability()).or_else(||self.darksteel_max_durability())
@@ -214,7 +226,8 @@ impl PassiveObject {
         self.monster_plant_attack() || (matches!(self.master, Some(Key::Monster(_)))
             && self.peer_id.is_some()
             && matches!(self.definition.class, factory::Class::DangerousGas { .. }
-                | factory::Class::FireExplosion(_) | factory::Class::EarthFire(_)))
+                | factory::Class::FireExplosion(_) | factory::Class::EarthFire(_)
+                | factory::Class::CNDroppingRockTrigger(_)))
     }
 
     /// 原生 +268 回调和手动接触共用能力门；不依赖副本号或某次是否恰好有动画攻击框。
@@ -225,6 +238,7 @@ impl PassiveObject {
             || matches!(self.definition.class,factory::Class::CNCosmoFiendFireBall(_)) || self.bubble.is_some()
             || self.steam.is_some()
             || self.overgrowth.is_some()
+            || matches!(self.definition.class, factory::Class::CNZombieEye | factory::Class::CNZombieEyeExplode)
             || matches!(self.definition.class, factory::Class::TemporaryHit)
     }
 
@@ -687,7 +701,17 @@ impl PassiveObject {
         stuck: bool,
         now: i32,
     ) -> Result<()> {
-        let Some(id) = player.runtime.network_identity else {
+        self.native_actor_contact(&player.runtime, stuck, now)
+    }
+
+    /// 6C1A90 使用实际受击角色的 +40、+44。角色命中适配器和怪物投射物共用当前受体快照。
+    pub(crate) fn native_actor_contact(
+        &mut self,
+        actor: &crate::character::runtime::CharacterRuntime,
+        stuck: bool,
+        now: i32,
+    ) -> Result<()> {
+        let Some(id) = actor.network_identity else {
             return Ok(());
         };
         let key = Key::Character(id);
@@ -699,13 +723,13 @@ impl PassiveObject {
         else {
             return Ok(());
         };
-        target.candidate.position = player.runtime.position();
-        target.candidate.hp = Some(player.runtime.hp.value);
-        target.candidate.max = Some(player.runtime.attributes.integer("[hp max]")?);
-        target.candidate.alive = !player.runtime.hp.dead;
-        target.state = player.runtime.action.state.native_code();
-        target.height = player.runtime.height;
-        target.grabbable = crate::character::grab::Grab::eligible(&player.runtime);
+        target.candidate.position = actor.position();
+        target.candidate.hp = Some(actor.hp.value);
+        target.candidate.max = Some(actor.attributes.integer("[hp max]")?);
+        target.candidate.alive = !actor.hp.dead;
+        target.state = actor.action.state.native_code();
+        target.height = actor.height;
+        target.grabbable = crate::character::grab::Grab::eligible(&actor);
         self.native_contact_target(target, stuck, now)
     }
 

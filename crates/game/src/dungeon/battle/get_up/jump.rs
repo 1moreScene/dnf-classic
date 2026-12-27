@@ -9,6 +9,15 @@ use crate::character::{
 use crate::physics::{AxisMotionState, BASE_GRAVITY, GravityParameters, compute_lift_velocity};
 
 impl Monster {
+    /// 8658D3…8658E3 为 0、1、2，81D2DE…81D2F2 为 1、3、5。
+    fn monster_jump_frames(&self) -> [i32; 3] {
+        if self.warrior_jump().is_some() {
+            [0, 1, 2]
+        } else {
+            [1, 3, 5]
+        }
+    }
+
     /// 81D457 先发声，81DD32、81DE69 的 +301D 开关只允许两类进入状态六。
     pub(in crate::dungeon::battle) fn start_hunter_jump(&mut self, now: i32) -> Result<()> {
         self.native.sounds.push("HUNT_JUMP");
@@ -29,7 +38,13 @@ impl Monster {
 
     /// 05 的三个参数由角色与怪物共用的阶段编码器生成。
     pub(in crate::dungeon::battle) fn jump_arguments(&self, phase: JumpPhase) -> Vec<i32> {
-        phase.arguments(JumpMode::Normal, self.jump_power(phase))
+        // 8671B7、8671C6、8671D5 首包三个零，4CCD0E 在转入腾空时才读取实际跳跃力。
+        let power = if phase == JumpPhase::Preparing && self.warrior_jump().is_some() {
+            0
+        } else {
+            self.jump_power(phase)
+        };
+        phase.arguments(JumpMode::Normal, power)
     }
 
     /// 05 安装当前阶段，位置和三轴由随后的 04 校正，不在接收端重抽方向或产生爆炸。
@@ -48,7 +63,11 @@ impl Monster {
         self.sync.resuming = false;
         if self.state != State::Jump(phase) {
             if phase == JumpPhase::Preparing {
-                self.start_hunter_jump(now)?;
+                if self.warrior_jump().is_some() {
+                    self.switch(State::Jump(phase), now)?;
+                } else {
+                    self.start_hunter_jump(now)?;
+                }
             } else {
                 self.install_jump_phase(phase, now, &mut vec![])?;
             }
@@ -66,13 +85,22 @@ impl Monster {
         if !matches!(self.state, State::Jump(_)) {
             self.switch(State::Jump(phase), now)?;
         }
+        let previous = self.state;
         self.state = State::Jump(phase);
+        if self.info.monster_index == 50089 && self.state != previous {
+            self.request_speech_with_chance(24, Some(5), Some(5));
+        }
         self.state_changed = true;
         if phase == JumpPhase::Landing {
             self.attack_motion.axes = None;
         }
+        let [start, _, landing] = self.monster_jump_frames();
         self.seek_attack_frame(
-            if phase == JumpPhase::Landing { 5 } else { 1 },
+            if phase == JumpPhase::Landing {
+                landing
+            } else {
+                start
+            },
             now,
             entered,
         )
@@ -100,6 +128,7 @@ impl Monster {
             AxisMotionState::Accelerating
         };
         let power = self.jump_power(phase);
+        let [start, fall, _] = self.monster_jump_frames();
         let mut queue = StateRequestQueue::new(MONSTER);
         let lifecycle = CommonActionLifecycle {
             state: CharacterState::Jump,
@@ -114,8 +143,8 @@ impl Monster {
             jump_mode: JumpMode::Normal,
             jump_end_ms: 0,
             now_ms: now,
-            jump_start_frame: 1,
-            jump_fall_frame: 3,
+            jump_start_frame: start,
+            jump_fall_frame: fall,
             jump_power: power,
             vertical_velocity: vz,
             vertical_motion_state: motion_state,
@@ -134,14 +163,18 @@ impl Monster {
         if !party.controller {
             return Ok(());
         }
-        if phase == JumpPhase::Preparing && self.control.target.is_none() {
+        if phase == JumpPhase::Preparing
+            && self.control.target.is_none()
+            && self.warrior_jump().is_none()
+        {
             return self.switch(State::Waiting, now);
         }
         let Some(req) = queue.pending else {
             return Ok(());
         };
         if req.state == CharacterState::Standing {
-            return self.switch(State::Waiting, now);
+            self.switch(State::Waiting, now)?;
+            return self.warrior_landing(player, party, apcs, now);
         }
         let next = JumpPhase::from_native(req.arguments[0]);
         let key = self.control.target;
@@ -164,9 +197,9 @@ impl Monster {
                     .find(|m| Some(crate::action::Key::Monster(m.identity())) == key && m.hp > 0)
                     .map(|m| m.position())
             });
-        let Some(target) = target else {
+        if target.is_none() && self.warrior_jump().is_none() {
             return self.switch(State::Waiting, now);
-        };
+        }
         self.install_jump_phase(next, now, entered)?;
         if next == JumpPhase::Airborne {
             let (_, speed) = self.data.attack_motion.jump.unwrap();
@@ -175,7 +208,7 @@ impl Monster {
             let gravity = GravityParameters {
                 base_gravity: BASE_GRAVITY,
                 actor_adjustment: 0,
-                map_adjustment: Some(0),
+                map_adjustment: Some(self.reaction.map_adjustment),
                 jump_speed: speed,
                 jump_speed_multiplier: 1.,
             };
@@ -184,19 +217,26 @@ impl Monster {
                 2,
                 compute_lift_velocity(req.arguments[2], self.data.weight, speed)?,
             )?;
-            let [x, y, _] = self.position();
-            self.right = target[0] > x;
-            let directions = [
-                facing(self.right),
-                if target[1] > y {
-                    MovementDirection::Down
-                } else {
-                    MovementDirection::Up
-                },
-            ];
+            let directions = if self.warrior_jump().is_some() {
+                self.warrior_jump_axes()
+                    .unwrap_or([MovementDirection::Stopped; 2])
+            } else {
+                let [x, y, _] = self.position();
+                let target = target.context("missing jump target")?;
+                self.right = target[0] > x;
+                [
+                    facing(self.right),
+                    if target[1] > y {
+                        MovementDirection::Down
+                    } else {
+                        MovementDirection::Up
+                    },
+                ]
+            };
             let rate = self.movement_rate();
+            let diagonal = !directions.contains(&MovementDirection::Stopped);
             for (i, params) in jumping_parameters(false, [1., 1.])?.into_iter().enumerate() {
-                physics.set_velocity(i, params.resolve(directions[i], true, rate).velocity)?;
+                physics.set_velocity(i, params.resolve(directions[i], diagonal, rate).velocity)?;
             }
             self.attack_motion.axes = Some(physics.axes);
         }

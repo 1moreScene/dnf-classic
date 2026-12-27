@@ -8,6 +8,7 @@ struct Wind {
     speed: [f32; 2],
     start: i32,
     duration: i32,
+    blizzard:Option<i32>,
     last: i32,
 }
 
@@ -15,6 +16,13 @@ struct Wind {
 pub(super) struct Winds(BTreeMap<Identity, Wind>);
 
 impl Winds {
+    /// 8683C0 以本次攻击和目标去重。6358F0 → 5BBF00 与 5BBFD0 同样以三十毫秒计算一次位移。
+    pub(super) fn push_actor(&mut self,source:Identity,cast:i32,target:Identity,speed:[f32;2],now:i32)->bool {
+        if self.0.get(&target).is_some_and(|w|w.source==source && w.blizzard==Some(cast)) {return false;}
+        self.0.insert(target,Wind{source,speed,start:now,last:now,duration:0,blizzard:Some(cast)});
+        true
+    }
+
     /// AF0274、5BBE00 先转换方向再取反。AF0350 使目标已有的同类附加状态失效。
     pub(super) fn install(
         &mut self,
@@ -35,6 +43,7 @@ impl Winds {
                     start: now,
                     last: now,
                     duration,
+                    blizzard:None,
                 },
             );
         }
@@ -110,7 +119,7 @@ impl Battle {
         if !exec
             .state
             .accepts_targets(program, usize::from(p.trigger), behavior, &subject, &keys)
-            || !exec.behaviors_received.insert((p.trigger, p.behavior))
+            || !exec.behaviors_received.insert((p.trigger, p.behavior, 0))
         {
             return false;
         }
@@ -130,7 +139,9 @@ impl Battle {
             if !self
                 .monsters
                 .iter()
-                .any(|m| m.identity() == wind.source && m.object_candidate().is_some())
+                .any(|m| m.identity() == wind.source && m.object_candidate().is_some()
+                    && wind.blizzard.is_none_or(|cast| m.attack_motion.started==cast &&
+                        matches!(m.state,State::Attack(i) if m.data.skills[i].index==5)))
             {
                 return false;
             }

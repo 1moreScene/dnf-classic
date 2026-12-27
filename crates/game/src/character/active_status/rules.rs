@@ -158,6 +158,14 @@ impl ActiveStatus {
         Hold,
         ArmorBreak,
     ];
+    /// 53A600 供 AI 自身和目标共用。18 跳过加速和祝福，19 检查全部，普通编号只查一个槽。
+    pub(crate) fn ai_matches(id: i32, mut active: impl FnMut(Self) -> bool) -> Option<bool> {
+        Some(match id {
+            18 => Self::ALL.into_iter().any(|s| !matches!(s, Haste | Bless) && active(s)),
+            19 => Self::ALL.into_iter().any(active),
+            _ => active(*Self::ALL.get(usize::try_from(id).ok()?)?),
+        })
+    }
     /// 18 为空 ATK 槽，不作为可附加的对象。
     pub fn from_id(id: i32) -> Result<Self> {
         Self::ALL

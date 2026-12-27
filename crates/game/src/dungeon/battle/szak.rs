@@ -28,6 +28,17 @@ impl Monster {
         party: &PartyFrame<'_>,
         apcs: &[Apc],
     ) -> Option<([i32; 3], i32, bool)> {
+        self.guard_target_facing(player, party, apcs)
+            .map(|(position, state, character, _)| (position, state, character))
+    }
+
+    /// 80D44B、7D7E50 共用 +2430 目标，位置、状态和朝向必须取自相同的在场对象。
+    pub(super) fn guard_target_facing(
+        &self,
+        player: &PlayerCharacter,
+        party: &PartyFrame<'_>,
+        apcs: &[Apc],
+    ) -> Option<([i32; 3], i32, bool, bool)> {
         match self.control.target? {
             Key::Character(id) => std::iter::once(player)
                 .chain(party.others.iter().copied())
@@ -42,6 +53,7 @@ impl Monster {
                         p.runtime.position(),
                         p.runtime.action.state.native_code(),
                         true,
+                        p.runtime.resources.facing == MovementDirection::Right,
                     )
                 }),
             Key::Monster(id) => party
@@ -49,7 +61,7 @@ impl Monster {
                 .iter()
                 .chain(party.after)
                 .find(|m| m.identity() == id && m.hp > 0 && !m.acknowledged)
-                .map(|m| (m.position(), m.state_packet().state.into(), false)),
+                .map(|m| (m.position(), m.state_packet().state.into(), false, m.right)),
             _ => None,
         }
     }

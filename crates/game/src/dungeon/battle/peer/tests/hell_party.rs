@@ -22,6 +22,12 @@ fn bloodhell_hell_party_seal() -> Result<()> {
     replay_seal(Some((27, 8)))
 }
 
+/// 炼狱 60010 的八组共用 30518，守护者取最低等级 29，频道预留队员取基准等级 32。
+#[test]
+fn purgatory_hell_party_seal() -> Result<()> {
+    replay_seal(Some((23, 8)))
+}
+
 /// 同一套地图封印接收、死亡确认和开门断言覆盖单波和多波队伍。
 fn replay_seal(single_wave: Option<(u32, usize)>) -> Result<()> {
     let (pvf, mut room, _, party) = fixture()?;

@@ -119,6 +119,11 @@ impl PassiveObject {
         Ok(())
     }
 
+    /// DAD09C 与 D969CC 的 +274 同为 5EFBE0，不要求 OBJ 声明耐久。
+    pub(crate) fn disarms_on_hit(&self) -> bool {
+        self.kind() == Some(MinePressure) || self.erases_objects()
+    }
+
     /// 62DB30 读取攻击元素和 +178 的攻击类型，判交与接收 13h 共用。
     pub(crate) fn trigger_contact(
         &mut self,
@@ -130,6 +135,16 @@ impl PassiveObject {
         if self.dead || !self.damage_box_enabled {
             return Ok(true);
         }
+        // 5EFBFB 在基类的耐久处理之后检查来袭 ATK，不依赖实际扣血、STUCK 或受体控制权。
+        if self.disarms_on_hit() {
+            if positive {
+                self.attack_enabled = false;
+                self.damage_box_enabled = false;
+                self.deactivate();
+                self.remove_eraser(now)?;
+            }
+            return Ok(true);
+        }
         // 6D1AA0 在 4AC520 前按 ATK 的三种伤害来源判断，观察席也播放，不依赖结算值。
         if positive && self.nen_guard_durability().is_some() {
             self.class_sound("CONDTION_LIGHT");
@@ -137,13 +152,6 @@ impl PassiveObject {
         match self.kind() {
             Some(MineTrap | EntangleVineTrigger | HallucinationFlower) => {
                 self.contact_plant(fire, cut, now)?;
-            }
-            Some(MinePressure) => {
-                if positive {
-                    self.attack_enabled = false;
-                    self.damage_box_enabled = false;
-                    self.destroy()?;
-                }
             }
             Some(Chandelier | ChandelierWithAction) => {
                 if self.kind() != Some(ChandelierWithAction) {

@@ -22,7 +22,7 @@ impl Effects {
             |name: &str| GraphicSource::load(pvf, &format!("monster/vehicle/particle/{name}.ptl"));
         // 4BA8C6 → 4BAB70(2)，44ED64、44F25E、44F3B5 对应全局表 13、39、46。
         let trail = match dungeon {
-            Some(15 | 16) => "waterbubblemove",
+            _ if crate::dungeon::water_bubbles(dungeon) => "waterbubblemove",
             Some(40) => "snowmove",
             _ => "dustmove",
         };
@@ -261,21 +261,32 @@ impl Monster {
         }
         candidates
     }
-    /// 831650、831900 的准备动作与主体同时开始，取消攻击时回收预瞄对象。
+    /// 8321F0 在 +274 直接发出受损粒子。STUCK、连续接触和受击后未换动作也会进入。
+    pub(super) fn vehicle_hit(
+        &self,
+        scene: &mut crate::particle_scene::ParticleScene,
+        now: i32,
+    ) -> Result<()> {
+        if let Some(source) = self
+            .data
+            .native
+            .as_ref()
+            .and_then(|n| n.vehicle.as_ref())
+            .and_then(|v| v.damage.as_ref())
+        {
+            let [x, y, z] = self.position();
+            scene.emit_at(source, [x - 20, y, z + 20], self.right, now)?;
+        }
+        Ok(())
+    }
+
+    /// 831650、831900 的准备动作与主体同时开始。独立的 48029 按自己的 ANI 结束。
     pub(super) fn vehicle_state(&mut self, previous: State, now: i32) -> Result<()> {
         if self.native.flame.take().is_some() || previous == State::Moving {
             self.native.audio.push(None);
         }
         if self.state == State::Moving {
             self.native.audio.push(Some("DRGCANNON_MOVE_LOOP"));
-        }
-        if matches!(self.state, State::Knockback(_) | State::Damage) {
-            self.native.damage = true;
-        }
-        if let Some(uid) = self.native.guide.take()
-            && let Some(o) = self.objects.instances.iter_mut().find(|o| o.id == uid)
-        {
-            o.destroy()?;
         }
         if self.state == State::Down {
             self.native.sounds.push("DRGCANNON_BREAK");
@@ -293,8 +304,47 @@ impl Monster {
         };
         self.native.sounds.push(tag);
         // 831ADA、831B0E 只把 +3010、+3014 加到第二层。第一层的偏移已在 ANI 帧内。
-        self.native_layer(0, 100, [0; 2], now)?;
-        self.native_layer(1, 200, offset, now)
+        let native = self
+            .data
+            .native
+            .as_ref()
+            .context("missing vehicle motions")?;
+        for (slot, layer, origin) in [(0, 100, [0; 2]), (1, 200, offset)] {
+            if let Some(motion) = native.extra.get(&slot) {
+                Self::attach_layer_at_speed(
+                    &mut self.attached,
+                    motion,
+                    layer,
+                    origin,
+                    now,
+                    self.animation.speed_percent,
+                )?;
+            }
+        }
+        Ok(())
+    }
+
+    /// 8319E7 在状态八选定主体时提交瞄准线。控制权交接保留已创建的段组。
+    pub(super) fn aim_vehicle(
+        &mut self,
+        map: &CNRDMap,
+        now: i32,
+        player: &mut PlayerCharacter,
+        party: &mut PartyFrame<'_>,
+    ) -> Result<()> {
+        if party.controller
+            && !self.native.fired
+            && self.native.received_laser & 1 == 0
+            && matches!(self.state, State::Attack(i) if matches!(self.data.skills[i].index, 3 | 4))
+            && self
+                .data
+                .native
+                .as_ref()
+                .is_some_and(|n| !n.lasers.is_empty())
+        {
+            self.fire_laser(map, 0, now, player, party)?;
+        }
+        Ok(())
     }
     /// 831430 从车辆中心量到地图边缘，首段起点另加方向相关的炮口偏移。
     fn fire_laser(
@@ -304,8 +354,11 @@ impl Monster {
         now: i32,
         player: &mut PlayerCharacter,
         party: &mut PartyFrame<'_>,
-    ) -> Result<u32> {
-        let (pos,segments)=salvo::laser_placement(self.position(),self.right,map,[85,50]);
+    ) -> Result<()> {
+        if self.native.received_laser & (1 << slot) != 0 {
+            return Ok(());
+        }
+        let (pos, segments) = salvo::laser_placement(self.position(), self.right, map, [85, 50]);
         let definition = self
             .data
             .native
@@ -322,7 +375,9 @@ impl Monster {
             self.right.into(),
             segments,
             false,
-        )
+        )?;
+        self.native.received_laser |= 1 << slot;
+        Ok(())
     }
     /// 对端也从 05 的原始动作号播放，发射门槛每次入态仅通过一次。
     pub(super) fn native_frames(
@@ -355,13 +410,6 @@ impl Monster {
                     }
                     _ => {}
                 }
-            }
-            if std::mem::take(&mut self.native.damage)
-                && let Some(d) = &v.damage
-            {
-                player
-                    .particles
-                    .emit_at(d, [x - 20, y, z + 20], self.right, now)?;
             }
             if let Some(g) = &v.flame
                 && let Some(clock) = &mut self.native.flame
@@ -443,20 +491,19 @@ impl Monster {
                 }
                 (273, 3 | 4) => {
                     // 8319B4 在公共主体选好之后把 +20DC 的 3 改写为 4，保留原槽动画。
-                    let slot = 4;
-                    if party.controller && self.native.guide.is_none() {
-                        self.native.guide = Some(self.fire_laser(map, 0, now, player, party)?);
-                    }
+                    self.aim_vehicle(map, now, player, party)?;
                     if frame < 2 {
                         return Ok(());
                     }
-                    if let Some(uid) = self.native.guide.take()
-                        && let Some(o) = self.objects.instances.iter_mut().find(|o| o.id == uid)
-                    {
-                        o.destroy()?;
-                    }
                     if party.controller {
-                        self.fire_laser(map, slot, now, player, party)?;
+                        self.fire_laser(map, 4, now, player, party)?;
+                    }
+                    // 8329BF…8329E7 两席都按 ETC 实例卸下蓄力层，保留同层的其他效果。
+                    if let Some(native) = &self.data.native {
+                        self.attached.retain(|(a, _)| {
+                            !native.extra.range(0..=1)
+                                .any(|(_, m)| Arc::ptr_eq(&a.clock.clip, &m.clip))
+                        });
                     }
                     "LASERCANNON_SHOOT"
                 }
@@ -565,20 +612,33 @@ impl Monster {
         self.publish_stationary(player,party.summons,party.seat,!party.others.is_empty(),now,parent,def,position,direction,level,warning)
     }
 
+    /// 6CBEB9 使用预警 +528 的创建者。944E75 先安装父对象，944FDA 再由 522CD3 选取追踪目标。
+    /// 直接由怪物创建的定点物件在第一次更新前即需看见该怪物，事后只补攻击属性会漏掉锁定。
+    fn stationary_spawn(&self, definition: Arc<ObjectDefinition>, level: i32) -> crate::passive_object::ObjectSpawn {
+        crate::passive_object::ObjectSpawn {
+            definition,
+            level,
+            master: Some(crate::action::Key::Monster(self.identity())),
+        }
+    }
+
     /// 定点创建由已验证的来源继承攻击数据和身份，观察席不再创建第二份发包记录。
-    pub(super) fn install_stationary<const N:usize>(&mut self, p:&StationaryObjectPacket<N>, def:Arc<ObjectDefinition>, now:i32)->Result<()> {
+    pub(super) fn install_stationary<const N:usize>(&mut self, p:&StationaryObjectPacket<N>, def:Arc<ObjectDefinition>, now:i32)->Result<u32> {
         let attack=self.attack_values();
         let creator=self.identity();
         // 接收的 15h 固定由发送席控制，不能沿用本地创建队列的默认权限。
         let previous=std::mem::replace(&mut self.objects.remote,true);
-        let result=self.objects.create_at_level(def,p.position.map(f32::from),p.direction.initial_right(),now,p.parameter);
+        let result = self.objects.stationary_with_binding(
+            self.stationary_spawn(def, p.parameter), p.position.map(i32::from),
+            p.direction.initial_right(), now, None,
+        );
         self.objects.remote=previous;
-        result?;
+        let handle = result?;
         let o=self.objects.instances.last_mut().context("missing stationary object")?;
         o.peer_id=Some(p.identity);
         o.inherit_monster(&attack);
         o.set_monster_creator(creator);
-        Ok(())
+        Ok(handle)
     }
 
     /// 4FA3A0 的创建与发包也可来自全局延时通知，不依赖当前是否在推进怪物动作。
@@ -614,12 +674,8 @@ impl Monster {
             self.native.disenchant = Some(position);
         }
         let remote = std::mem::replace(&mut self.objects.remote,false);
-        let handle = self.objects.create_at_level(
-            def,
-            position.map(|x| x as f32),
-            direction.initial_right(),
-            now,
-            level,
+        let handle = self.objects.stationary_with_binding(
+            self.stationary_spawn(def, level), position, direction.initial_right(), now, None,
         );
         self.objects.remote = remote;
         let handle = handle?;
@@ -689,7 +745,7 @@ impl Battle {
             || p.secondary != [u16::MAX, 0]
             || if p.index == 30200 {
                 !(0..=map.rows() as i32 * 12).contains(&p.parameter)
-            } else if matches!(p.index,30110|30321) {false} else { p.parameter != 0 }
+            } else if matches!(p.index,30004|30058|30110|30321|30070) {false} else { p.parameter != 0 }
             || !p.data.is_empty()
             || self.summons.impacts.contains_key(&p.identity)
         {
@@ -709,6 +765,17 @@ impl Battle {
         let State::Attack(i) = m.state else {
             return Ok(false);
         };
+        let lightning=if p.index==30070 {
+            if m.info.monster_index!=50081 || m.data.skills[i].index!=2 {return Ok(false);}
+            let Some((pos,level))=m.hidden_b_shot() else {return Ok(false)};
+            if level!=p.parameter{return Ok(false)}
+            Some(pos)
+        } else {None};
+        // 84E7A6 的参数来自当前实例 +301C，接收端按同一 MOB 数值和朝向验证。
+        if p.index == 30058 && (m.data.attack_motion.icicle_level != Some(p.parameter)
+            || p.motion.right != m.right) {return Ok(false);}
+        if p.index == 30004 && (m.data.attack_motion.eye_level != Some(p.parameter)
+            || p.motion.right != m.right || m.attack_motion.eye_seed.is_none()) { return Ok(false); }
         if p.index==30540 && (m.removed_equipment.contains(&9) || p.motion.right!=m.right) {return Ok(false);}
         if p.index==30110 && m.data.magma.as_ref().is_none_or(|v|v.ints[1]!=p.parameter){return Ok(false);}
         if p.index==30321 && m.data.magma.as_ref().is_none_or(|v|v.ints[0]!=p.parameter){return Ok(false);}
@@ -746,29 +813,34 @@ impl Battle {
                 (&t.object, t.yaw)
             };
             let [dx, dy, dz] = t.offset;
-            let dx = if p.index == 30003 && p.motion.right {
+            let dx = if p.index == 30004 && p.motion.right {
+                40
+            } else if p.index == 30003 && p.motion.right {
                 80
             } else {
                 dx
             };
-            let pos = [x + if p.motion.right { dx } else { -dx }, y + dy, z + dz];
+            let pos = lightning.unwrap_or([x + if p.motion.right { dx } else { -dx }, y + dy, z + dz]);
             if object.movement(pos, p.motion.right, yaw)? != p.motion {
                 continue;
             }
-            let o = object.fire(
+            let o = object.fire_at_level(
                 &mut m.objects,
                 now,
                 pos,
                 p.motion.right,
                 t.life,
                 [i32::from(yaw), object.pitch()],
+                if matches!(p.index,30004|30058|30070) { p.parameter } else { 0 },
             )?;
+            if p.index == 30004 { m.native.sounds.push("ZOMBIE_EYEPULL"); }
             if matches!(p.index,30200|30110|30321) { o.set_factory_parameter(p.parameter); }
             o.inherit_monster(&attack);
             o.set_monster_creator(p.owner);
             o.receive_projectile(p.identity);
             // 激光由控制端按时钟重发，不同弹体仍须各自通过身份去重。
             m.thrown[n] = p.index!=30027;
+            if m.info.monster_index==1032 && skill.index==2 {m.thrown.fill(true);}
             if m.info.monster_index == 50062 && skill.index == 0 {
                 for (j, flag) in m.thrown.iter_mut().take(12).enumerate() {
                     *flag |= n / 4 != j / 4;
@@ -803,6 +875,7 @@ impl Battle {
         map: &CNRDMap,
         now: i32,
     ) -> Result<bool> {
+        if p.index == 30005 { return self.receive_eye_explosion(sender, p, now); }
         if p.index == 30523 { return self.receive_rebirth_blast(sender, p, now); }
         let Some(seat) = self.roster.members.iter().position(|v| *v == Some(sender)) else {
             return Ok(false);
@@ -815,6 +888,8 @@ impl Battle {
         {
             return Ok(false);
         }
+        // 820C8E 以 11h 选取活动对象，1025 同轮也可能对 APC 或召唤物创建。
+        let other_monsters = self.monsters.len().saturating_sub(1);
         let Some(m) = self.monsters.iter_mut().find(|m| {
             Some(m.identity()) == p.owner
                 && m.master() == Some(sender)
@@ -871,7 +946,7 @@ impl Battle {
                         && (0..map.rows() as i32 * 12).contains(&pos[1]) =>
                 {
                     (
-                        self.roster.members.iter().flatten().count(),
+                        self.roster.members.iter().flatten().count() + self.apcs.len() + other_monsters,
                         i32::from(m.identity()[1]),
                     )
                 }
@@ -941,35 +1016,20 @@ impl Battle {
         if m.native.received_laser & (1 << slot) != 0 {
             return Ok(false);
         }
-        let [x, y, z] = m.position();
-        let right = p.direction.initial_right();
-        let pos = [x + if right { 85 } else { -85 }, y, z + 50];
-        let distance = if right {
-            map.columns() as i32 * 16 - x
-        } else {
-            x
-        };
-        if pos != p.position.map(i32::from) || p.parameter != distance.max(0) / 100 {
+        let (pos, segments) =
+            salvo::laser_placement(m.position(), p.direction.initial_right(), map, [85, 50]);
+        if pos != p.position.map(i32::from) || p.parameter != segments {
             return Ok(false);
         }
-        let definition = m
+        let Some(definition) = m
             .data
             .native
             .as_ref()
             .and_then(|n| n.lasers.get(&slot))
-            .context("missing laser")?;
-        m.objects.create_at_level(
-            definition.clone(),
-            pos.map(|v| v as f32),
-            right,
-            now,
-            p.parameter,
-        )?;
-        m.objects
-            .instances
-            .last_mut()
-            .context("missing remote laser")?
-            .peer_id = Some(p.identity);
+        else {
+            return Ok(false);
+        };
+        m.install_stationary(p, definition.clone(), now)?;
         m.native.received_laser |= 1 << slot;
         Ok(true)
     }

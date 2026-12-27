@@ -325,3 +325,48 @@ fn particle_scene_flower_explosion() -> Result<()> {
     assert_eq!(scene.batch.capacity(), 0);
     Ok(())
 }
+
+/// 621BA0 按 MAP 坐标和已过时长生成首批鱼群、水泡，灯在 62D400 后不再发射。
+#[test]
+fn palace_object_particle_factory() -> Result<()> {
+    use dnf_pvf::passive_object::{PassiveObjectDocument, relative};
+    let (archive, mut scene, mut world) = fixture()?;
+    let point = [314, 276, 182];
+    for (id, count) in [(14, 15), (15, 1), (16, 10), (17, 1), (18, 1), (1053, 1)] {
+        let (path, doc) = PassiveObjectDocument::load(&archive, id)?;
+        let particle = if id == 1053 {
+            "Particle/Light.ptl"
+        } else {
+            &doc.string_data[0]
+        };
+        scene.emit_map_object(
+            &archive,
+            &relative(&path, particle)?,
+            point,
+            id,
+            &doc.int_data,
+            1792,
+        )?;
+        scene.advance(&archive, &mut world, 0)?;
+        assert_eq!(scene.particles.len(), count, "OBJ {id}");
+        assert!(scene.generators.is_empty(), "OBJ {id}");
+        for p in &scene.particles {
+            for axis in 0..3 {
+                let radius = p.document.area[axis] / 2;
+                assert!(
+                    (p.motion.spawn.position[axis] as i32 - point[axis]).abs() <= radius,
+                    "OBJ {id} {:?}",
+                    p.motion.spawn
+                );
+            }
+        }
+        assert_eq!(
+            scene.particles.iter().any(|p| p.motion.spawn.at < 0),
+            count > 1
+        );
+        scene.advance(&archive, &mut world, 500)?;
+        assert_eq!(scene.particles.len(), count, "OBJ {id}");
+        scene.particles.clear();
+    }
+    Ok(())
+}

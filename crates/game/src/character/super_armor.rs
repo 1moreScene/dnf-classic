@@ -1,12 +1,29 @@
 //! CNSuperArmor 的独立期限、原类别替换和 579E40 两遍更新，技能及装备共用消费者。
 use crate::{
-    jobs::player::PlayerCharacter, particle_scene::GraphicSource, random::interpolate_range,
+    jobs::player::PlayerCharacter,
+    particle_scene::{GraphicSource, ParticleParent, ParticleScene},
+    random::interpolate_range,
 };
 use anyhow::{Context, Result};
 use dnf_pvf::{Archive, equipment::ChangeStatus};
 use std::sync::Arc;
 
-const BREAK_PARTICLE: &str = "common/commoneffect/particle/superarmor_damage_break.ptl";
+pub(crate) const BREAK_PARTICLE: &str = "common/commoneffect/particle/superarmor_damage_break.ptl";
+
+/// 5BBAF4…5BBB73 在受体半身高发射一次。角色和怪物各自维护跟随点，已发出的粒子保持独立寿命。
+pub(crate) fn emit_break(
+    scene: &mut ParticleScene,
+    source: &Arc<GraphicSource>,
+    parent: &ParticleParent,
+    height: i32,
+    now: i32,
+) -> Result<()> {
+    let mut anchor = parent.get();
+    anchor[2] = anchor[2].wrapping_add(height / 2);
+    let mut clock = scene.emitter(now);
+    scene.emit_attached(source, &mut clock, anchor, now, parent)?;
+    Ok(())
+}
 
 /// 4729C0/6FA8D0 的实例状态；来源标识只用于缓存重用，不伪装成一个装备截止时间。
 struct CNSuperArmor {
@@ -165,6 +182,15 @@ impl SuperArmorAppendages {
         self.enabled = false;
     }
 
+    /// 怪物沿用同一附加列表和 +21D4 脉冲，音效及跟随粒子交给本房场景消费。
+    pub(crate) fn advance_monster(&mut self, now: i32) -> (usize, usize, f32) {
+        self.advance(now);
+        let attached = std::mem::take(&mut self.attached);
+        let removed = std::mem::take(&mut self.removed);
+        let scale = if self.active.is_empty() { 0. } else { (self.scale - 1.).max(0.) };
+        (attached, removed, scale)
+    }
+
     /// 578EA0 的零期限永不失效；5BB7B0 在失效帧仍先写覆盖，再由第二遍解除清掉。
     fn advance(&mut self, now: i32) {
         if self.last_update == Some(now) {
@@ -225,13 +251,9 @@ impl PlayerCharacter {
                     .context("CNSuperArmor particle not loaded")?
                     .clone();
                 let position = r.position();
-                let mut anchor = position;
-                anchor[2] = anchor[2].wrapping_add(r.height / 2);
                 let parent = r.resources.statuses.particle_parent(position);
                 for _ in 0..removed {
-                    let mut clock = self.particles.emitter(now);
-                    self.particles
-                        .emit_attached(&source, &mut clock, anchor, now, parent)?;
+                    emit_break(&mut self.particles, &source, parent, r.height, now)?;
                 }
             }
         }

@@ -16,6 +16,8 @@ pub(super) struct Master {
     pub(super) recent_attacker: Option<crate::action::Key>,
     /// 506B54 在受击回调中捕获原归属，遍历同队时不能改用刚写入的下一次攻击者。
     pub(super) alerts: Vec<targeting::Alert>,
+    /// 84737F 的 +300C，只有未能通知任何哥布林且通过退避抽签时才置位。
+    pub(super) goblin_retry: bool,
     pub(super) attacker: Option<u16>,
     pub(super) changed: bool,
     pub(super) check_position: bool,

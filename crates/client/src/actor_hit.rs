@@ -349,7 +349,7 @@ impl HitEnvironment for Environment<'_> {
     }
     /// 每次资格查询读取当前主体帧，不合并所有帧，也不把距离阈值作为命中框。
     fn intersect_hit(&mut self, _attacker: u32, _target: u32) -> Result<Option<CollisionBox>> {
-        if !self.target.runtime.hit_enabled || !self.target.runtime.damage_box_enabled {
+        if !self.target.runtime.hit_enabled || !self.target.runtime.damage_box_active() {
             return Ok(None);
         }
         let source = if let Some(o) = self.object {

@@ -239,6 +239,10 @@ impl CNRDAnimation {
     /// 创建尚未选帧的实例；原首次检查在相对时间零处选择首帧。
     pub fn new(clip: Arc<AnimationClip>, now_ms: i32) -> Result<Self> {
         ensure!(!clip.frames.is_empty(), "animation has no frames");
+        Self::from_action(clip, now_ms)
+    }
+    /// AE4D40 → AD9BC0 重置 ACT 主体。即使 ADE024 没有装入帧，也先清除结束位。
+    pub(crate) fn from_action(clip: Arc<AnimationClip>, now_ms: i32) -> Result<Self> {
         ensure!(
             clip.frames.iter().all(|frame| frame
                 .loop_target
@@ -436,6 +440,11 @@ impl CNRDAnimation {
         }
         self.last_ms = now_ms;
         if self.paused || self.finished {
+            return Ok(());
+        }
+        // ADAA15 / ADAA36 → ADABA7…ADABCD 保持帧号 −1，不能触发第零帧。
+        if self.clip.frames.is_empty() {
+            self.finished = true;
             return Ok(());
         }
         let elapsed = now_ms.wrapping_sub(self.start_ms).max(0);

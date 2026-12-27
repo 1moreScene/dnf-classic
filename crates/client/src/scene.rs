@@ -303,6 +303,8 @@ pub struct Scene {
     pub(crate) mobile_backgrounds: std::collections::BTreeSet<usize>,
     // 地图按层及 Y 排序绘制，按原始动画序号保存句柄，供主体和附件直接定位。
     pub(crate) map_animations: Vec<Option<ControlId>>,
+    /// 61D8C0 取同帧的场景重力，供各列和附层定位。
+    pub(crate) map_gravity: dnf_game::passive_object::MapGravity,
     /// MAP 背景与物件附层各自登记一次。重复列沿用同一 ANI 的时间和裁剪。
     pub(crate) background_periods: std::collections::BTreeMap<usize, crate::map_objects::BackgroundRepeat>,
     pub(crate) actor_objects:
@@ -666,6 +668,7 @@ impl Scene {
             tab_groups: Vec::new(),
             tiled_images: Default::default(),
             background_periods: Default::default(),
+            map_gravity: Default::default(),
             activation_rects: Default::default(),
             activation_hover: Default::default(),
             visual_clips: Default::default(),

@@ -73,26 +73,38 @@ pub(crate) fn permits_target(
     target: u32,
     environment: &mut impl HitEnvironment,
 ) -> Result<bool> {
-    if !permissions.attack_myself {
-        // 原先取目标 +2B4，再取攻击方；不要缓存到跨附加效果调用的快照里。
-        let target_owner = environment.attack_owner(target)?;
-        if environment.attack_owner(attacker)? == target_owner {
+    permissions.permits_relation(|check| match check {
+        RelationQuery::SameOwner => {
+            // 原先取目标 +2B4，再取攻击方；不要缓存到跨附加效果调用的快照里。
+            let target_owner = environment.attack_owner(target)?;
+            Ok(environment.attack_owner(attacker)? == target_owner)
+        }
+        RelationQuery::BypassFriend => environment.bypass_friend_filter(target),
+        RelationQuery::Enemy => environment.is_enemy(attacker, target),
+    })
+}
+
+pub(crate) enum RelationQuery {
+    SameOwner,
+    BypassFriend,
+    Enemy,
+}
+
+impl AttackPermissions {
+    /// 4FEDBC…4FEE44。物件间接触与完整 4FED50 共用开关顺序，敌我判定可在附加效果后再次查询。
+    pub(crate) fn permits_relation(
+        self,
+        mut query: impl FnMut(RelationQuery) -> Result<bool>,
+    ) -> Result<bool> {
+        use RelationQuery::*;
+        if !self.attack_myself && query(SameOwner)? {
             return Ok(false);
         }
-    }
-    if !permissions.attack_friend
-        && !environment.bypass_friend_filter(target)?
-        && !environment.is_enemy(attacker, target)?
-    {
-        let target_owner = environment.attack_owner(target)?;
-        if environment.attack_owner(attacker)? != target_owner {
+        if !self.attack_friend && !query(BypassFriend)? && !query(Enemy)? && !query(SameOwner)? {
             return Ok(false);
         }
+        Ok(self.attack_enemy || !query(Enemy)?)
     }
-    if !permissions.attack_enemy && environment.is_enemy(attacker, target)? {
-        return Ok(false);
-    }
-    Ok(true)
 }
 
 /// 完整原资格顺序；查询、冷却时钟、几何输出与实际通知不是同一个开关。

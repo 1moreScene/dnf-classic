@@ -244,6 +244,35 @@ impl Battle {
             .filter(|m| m.objects.needs_native_target_collection())
             .flat_map(|m| m.objects.take_native_target_commands())
             .collect::<Vec<_>>();
+        self.dispatch_native_commands(requests, player, map, now)
+    }
+
+    /// 角色表在所有怪物之后更新，含只有 APC 的任务房。逐帧收取一次，保留销毁回调的释放请求。
+    pub(super) fn resolve_apc_target_commands(
+        &mut self,
+        player: &mut PlayerCharacter,
+        map: &CNRDMap,
+        now: i32,
+    ) -> Result<()> {
+        let requests = self.apcs.iter_mut()
+            .map(|a| &mut a.player.objects)
+            .filter(|world| world.needs_native_target_collection())
+            .flat_map(|world| world.take_native_target_commands())
+            .collect::<Vec<_>>();
+        if requests.is_empty() {
+            return Ok(());
+        }
+        self.dispatch_native_commands(requests, player, map, now)
+    }
+
+    /// 共用控制席位、身份、状态优先级和延后交给其他队员的请求列表。
+    fn dispatch_native_commands(
+        &mut self,
+        requests: Vec<(Candidate, NativeTargetCommand)>,
+        player: &mut PlayerCharacter,
+        map: &CNRDMap,
+        now: i32,
+    ) -> Result<()> {
         // 每只怪物动作后都要检查，同帧前一次尚未交给受体的指令不能丢。
         if requests.is_empty() && self.summons.native_targets.is_empty() {
             return Ok(());
@@ -540,12 +569,26 @@ impl Battle {
         let Some(seat) = self.roster.members.iter().position(|a| *a == Some(sender)) else {
             return Ok(Some(false));
         };
-        if sender == self.local_actor()
-            || p.attacker[0] != dnf_protocol::peer::passive_network(seat as u8)
-        {
+        if sender == self.local_actor() {
             return Ok(None);
         }
-        if !self
+        if p.attacker[0] != dnf_protocol::peer::passive_network(seat as u8) {
+            // 944B2E 在角色、APC 及怪物控制端只显示。先找到受体再消费本次 13 的记录。
+            if !p.critical || p.hp <= 0 || p.damage != p.hp - p.hp / 3 {
+                return Ok(None);
+            }
+            if actor.runtime.network_identity != Some(p.target)
+                && !self.apcs.iter().any(|a| a.identity() == p.target && !a.acknowledged)
+                && !self.monsters.iter().any(|m| m.identity() == p.target && !m.acknowledged)
+            {
+                return Ok(None);
+            }
+            if !self.monsters.iter_mut().any(|m| m.identity() == p.attacker
+                && m.master() == Some(sender) && !m.acknowledged && m.take_heart_report(p))
+            {
+                return Ok(None);
+            }
+        } else if !self
             .monsters
             .iter()
             .flat_map(|m| &m.objects.instances)

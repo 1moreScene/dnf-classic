@@ -78,9 +78,31 @@ impl DestroyObjectPacket {
     }
 }
 
+/// 4FA5CA、4FA89E 写入比例存在标志和单精度数。普通创建包末字节已经预留零标志。
+pub(super) fn append_scale(body: &mut Vec<u8>, scale: f32) -> Result<()> {
+    ensure!(scale.is_finite() && body.last() == Some(&0), "invalid creation scale");
+    body.pop();
+    body.push(1);
+    body.extend(scale.to_le_bytes());
+    Ok(())
+}
+
+/// 945030..94505D。只剥去调用者已核对的比例，正文仍需完整检查运动、附加数据和末尾选项。
+pub(super) fn without_scale(body: &[u8], expected: f32) -> Result<Vec<u8>> {
+    ensure!(expected.is_finite(), "invalid creation scale");
+    let mut original = body
+        .strip_suffix(&expected.to_le_bytes())
+        .and_then(|b| b.strip_suffix(&[1]))
+        .ok_or_else(|| anyhow::anyhow!("unexpected creation scale"))?
+        .to_vec();
+    original.push(0);
+    Ok(original)
+}
+
 /// 6CBE41、6CBE89 总是将 +890 作为最后一个参数交给 4FA610 或 4FA3A0。
 pub enum WarningChild {
     Stationary(super::StationaryObjectPacket<0>),
+    Additional(super::StationaryObjectPacket<0>, Vec<u8>),
     Rasa(super::StationaryObjectPacket<12>),
     Tracking(super::StationaryObjectPacket<28>),
     Moving(super::PassiveObjectPacket<super::ParticleMovement>),
@@ -90,6 +112,7 @@ impl WarningChild {
     pub fn message(&self) -> Result<PeerMessage> {
         let mut msg = match self {
             Self::Stationary(p) => p.message(),
+            Self::Additional(p, data) => p.message_with_additional_data(data),
             Self::Rasa(p) => p.message(),
             Self::Tracking(p) => p.message(),
             Self::Moving(p) => {
@@ -100,19 +123,12 @@ impl WarningChild {
                 }
             }
         };
-        let flag = msg.body.last_mut().unwrap();
-        *flag = 1;
-        msg.body.extend(1f32.to_le_bytes());
+        append_scale(&mut msg.body, 1.)?;
         Ok(msg)
     }
     /// 945030..94505D。只允许已验证预警的单位比例，其他创建仍使用原有严格读取。
     pub fn decode(body: &[u8]) -> Result<Self> {
-        let mut original = body
-            .strip_suffix(&1f32.to_le_bytes())
-            .and_then(|b| b.strip_suffix(&[1]))
-            .ok_or_else(|| anyhow::anyhow!("missing warning child scale"))?
-            .to_vec();
-        original.push(0);
+        let original = without_scale(body, 1.)?;
         if super::StatusObjectPacket::stationary(&original) {
             if let Ok(p) = super::StationaryObjectPacket::<12>::decode_body(&original)
                 && p.index == 20042
@@ -122,6 +138,12 @@ impl WarningChild {
             if let Ok(p) = super::StationaryObjectPacket::<28>::decode_body(&original) {
                 return Ok(Self::Tracking(p));
             }
+            if let Ok(p) = Self::additional::<4>(&original)
+                .or_else(|_| Self::additional::<17>(&original))
+                .or_else(|_| Self::additional::<20>(&original))
+            {
+                return Ok(p);
+            }
             Ok(Self::Stationary(
                 super::StationaryObjectPacket::decode_body(&original)?,
             ))
@@ -129,6 +151,20 @@ impl WarningChild {
             let p = super::PassiveObjectPacket::decode_particle(&original)?;
             Ok(Self::Moving(p))
         }
+    }
+
+    /// 6CBE89 原样转交 4FAA40 的附加区。只接受已登记的长度，具体内容交由预警实例核对。
+    fn additional<const N: usize>(body: &[u8]) -> Result<Self> {
+        let p = super::StationaryObjectPacket::<N>::decode_body(body)?;
+        Ok(Self::Additional(super::StationaryObjectPacket {
+            owner: p.owner,
+            identity: p.identity,
+            index: p.index,
+            parameter: p.parameter,
+            position: p.position,
+            direction: p.direction,
+            data: [],
+        }, p.data.to_vec()))
     }
 }
 

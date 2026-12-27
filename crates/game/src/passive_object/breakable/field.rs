@@ -2,9 +2,15 @@
 use super::*;
 use dnf_protocol::peer::{ObjectDirection, StationaryObjectPacket, WarningData};
 
+/// 606AB0 给两份声明安装同一张 D916C4 虚表，单轮上限由各自的整数槽三提供。
+fn snow_manager(index: u32) -> bool {
+    matches!(index, 48046 | 48047)
+}
+
 /// 同版工厂分派，不按地图编号、脚本路径或显示名称猜测类型。
 pub fn field_object(index: u32) -> bool {
-    matches!(index, 1014 | 48047 | 4650..=4652 | 4613)
+    matches!(index, 1014 | 8107 | 4650..=4652 | 4613)
+        || snow_manager(index)
         || movement_field(index)
         || index
             .checked_sub(2000)
@@ -43,17 +49,41 @@ pub struct FieldContact {
     walking: bool,
 }
 
+/// 6BCAC0 和 862FD0 都经 6BCD50 打乱 11h 列表，后者额外排除来源队伍。
+pub(crate) fn choose_snow_targets(
+    scene: &[Candidate], exclude: Option<i32>, count: usize, seed: &mut u32,
+) -> Vec<[i32; 3]> {
+    let mut positions: Vec<_> = scene.iter().filter(|c| {
+        c.alive && !matches!(c.key, Key::Summon(_))
+            && matches!(c.kind, Kind::Character(_) | Kind::Monster(_) | Kind::Apc)
+            && exclude.is_none_or(|team| c.team.is_some_and(|other| other != team))
+    }).map(|c| c.position).collect();
+    for i in 1..positions.len() {
+        let other = crate::random::next_15_bits(seed) as usize % (i + 1);
+        positions.swap(i, other);
+    }
+    positions.truncate(count);
+    positions
+}
+
 impl PassiveObject {
     /// 51D914 在目标所在端检查 MAP 机关。61FD66 创建的气体和爆炸仍以 MAP 为直接来源，
     /// +248 均为 4FED50，持有 15h 身份的席位只负责创建和回收，不能代替受体判交。
     pub fn target_controlled_field(&self) -> bool {
         let Some([network, _]) = self.peer_id else { return false };
         if network == dnf_protocol::peer::MAP_OBJECT_NETWORK {
-            return matches!(self.definition.index, 1057..=1060) || self.kind()==Some(Breakable::MineTrap);
+            // DA31CC、DA7F2C、DA0C9C 的 +248 同样为 4FED50。05 和 09 的发送者仍是机关控制席。
+            return (!self.definition.map_fallback && matches!(self.definition.index, 1027 | 1032))
+                || matches!(self.definition.index, 1014 | 1028 | 1037 | 1041 | 1045 | 1057..=1060 | 8107)
+                || matches!(self.kind(), Some(Breakable::MineTrap | Breakable::Spiner));
         }
         matches!(self.master, Some(Key::Passive(None, _)))
-            && matches!(self.definition.class, factory::Class::DangerousGas { .. } | factory::Class::FireExplosion(_)
-                | factory::Class::EntangleVine(_) | factory::Class::EarthFire(_))
+            && (matches!(self.definition.class, factory::Class::DangerousGas { .. } | factory::Class::FireExplosion(_)
+                | factory::Class::EntangleVine(_) | factory::Class::EarthFire(_) | factory::Class::DroppingRock(_)
+                | factory::Class::SweepingLegOfLotus(_))
+                // 610BEA 的普通 ACT 子物件也走 4FED50。仅限直接由地图行发出的攻击。
+                || (self.map_source_level.is_some() && matches!(self.definition.class, factory::Class::Generic)
+                    && self.definition.basic.program.is_some() && self.attack.is_some()))
     }
 
     /// 629270、632950 在框相交后改用受体持有的计时表，重叠物件不能各自命中一次。
@@ -120,7 +150,12 @@ impl PassiveObject {
                     "invalid deathmatch fairy"
                 );
             }
-            48047 => ensure!(data.len() >= 4, "missing snowfall settings"),
+            index if snow_manager(index) => {
+                ensure!(data.len() >= 4, "missing snowfall settings");
+                // 606AF4 → 6BC8F0 清除碰撞销毁和边界限制，管理者自身没有动作。
+                self.vanish_on_collision = false;
+                self.bounded = false;
+            }
             4650..=4652 => {
                 ensure!(
                     data.len() >= 3 && data[1] > 0 && data[1] as usize <= data.len() - 2,
@@ -267,15 +302,15 @@ impl PassiveObject {
     }
 
     /// 638D30 和 638E00 在子对象离场时重新计时。场上存活者阻止下一次创建。
-    pub(super) fn update_field(&mut self, actor: &ObjectWorld, now: i32) -> Result<()> {
+    pub(super) fn update_field(&mut self, actor: &ObjectWorld, now: i32, room_clear: bool) -> Result<()> {
         if self.kind() == Some(Breakable::WindShaker) {
             return self.wind_scan(now);
         }
-        if self.remote || swamp_object(self.definition.index) || self.definition.index == 1014 {
+        if self.remote || swamp_object(self.definition.index) || matches!(self.definition.index, 1014 | 8107) {
             return Ok(());
         }
-        if self.definition.index == 48047 {
-            return self.snowfall(now);
+        if snow_manager(self.definition.index) {
+            return self.snowfall(now, room_clear);
         }
         if self.stage.field.occupied {
             let parent = Some(self.candidate().key);
@@ -333,41 +368,24 @@ impl PassiveObject {
         Ok(())
     }
 
-    /// 6BCAC0 取 11 类型。未交付 16 或 2E 的阵与预备动作不是活动对象。
-    fn snow_targets(&self) -> impl Iterator<Item = [i32; 3]> + '_ {
-        self.scene
-            .iter()
-            .filter(|c| {
-                c.alive
-                    && !matches!(c.key, Key::Summon(_))
-                    && matches!(c.kind, Kind::Character(_) | Kind::Monster(_) | Kind::Apc)
-            })
-            .map(|c| c.position)
-    }
-
     /// 6BCCC0、6BCC20 只取在场活动对象，每轮无放回抽取，预警和落雪使用原两次创建。
-    fn snowfall(&mut self, now: i32) -> Result<()> {
+    fn snowfall(&mut self, now: i32, room_clear: bool) -> Result<()> {
         let data = &self.definition.document.int_data;
         if now.wrapping_sub(self.stage.field.last) <= data[0] {
             return Ok(());
         }
         self.stage.field.last = now;
-        if self.stage.hits >= data[2]
-            || (crate::random::next_time_random(
-                None,
-                &mut self.random,
-                &mut crate::character::damage::system_milliseconds,
-            ) % 10000) as i32
-                >= data[1]
-        {
+        // 6BCD09…6BCD3C 先抽取，再检查累计数与世界 +12C。清场也重置本轮计时。
+        let roll = crate::random::next_time_random(
+            None,
+            &mut self.random,
+            &mut crate::character::damage::system_milliseconds,
+        ) % 10000;
+        if roll as i32 >= data[1] || self.stage.hits >= data[2] || room_clear {
             return Ok(());
         }
-        let mut positions: Vec<_> = self.snow_targets().collect();
-        for i in 1..positions.len() {
-            let other = crate::random::next_15_bits(&mut self.random.seed) as usize % (i + 1);
-            positions.swap(i, other);
-        }
-        for [x, y, _] in positions.into_iter().take(data[3].max(0) as usize) {
+        let positions = choose_snow_targets(&self.scene, None, data[3].max(0) as usize, &mut self.random.seed);
+        for [x, y, _] in positions {
             self.drop_snow([x, y, 400]);
             self.stage.hits += 1;
         }
@@ -419,6 +437,9 @@ impl ObjectWorld {
         actor: &mut Self,
         now: i32,
     ) -> Result<Option<bool>> {
+        if let Some(ok) = self.receive_sweep(pvf, p, actor, now)? {
+            return Ok(Some(ok));
+        }
         let Some(o) = self.instances.iter_mut().find(|o| {
             o.remote
                 && !o.dead
@@ -472,7 +493,7 @@ impl ObjectWorld {
         let Some(o) = self
             .instances
             .iter()
-            .find(|o| o.remote && !o.dead && o.peer_id == p.owner && o.definition.index == 48047)
+            .find(|o| o.remote && !o.dead && o.peer_id == p.owner && snow_manager(o.definition.index))
         else {
             return Ok(false);
         };

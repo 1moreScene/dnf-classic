@@ -301,8 +301,7 @@ fn champion_combat_immune_hit() -> Result<()> {
                     &b.rules,
                     MonsterHit {
                         object: None,
-                        immediate_owner: None,
-                        immediate_index: None,
+                        immediate: None,
                         attacker: [0x111, 11],
                         attack,
                         now: 0,

@@ -570,6 +570,7 @@ impl DungeonScene {
         } else {
             self.attack_fairies(local, pvf)?;
             self.attack_dungeon_fields(local)?;
+            self.finish_device_contacts(local, pvf)?;
         }
         let player = &mut local.player;
         let mut equipment_hits = Vec::new();

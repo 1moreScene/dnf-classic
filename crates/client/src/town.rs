@@ -1074,10 +1074,12 @@ impl MapScene {
             }
         };
         // 6428CC 的附层复用主粒子的坐标、透明度和随机帧，不复制运动或碰撞。
-        if let (Some((path,clock,image)),Some((_,frame)))=(p.overlay.as_deref(),p.image.as_ref()) {
+        if let Some((path,clock,image))=p.overlay.as_deref() {
             let layer=scene.add_control(Control::new(format!("{name}-layer"),pos,Parameters::Animation{path:path.clone()})?,assets)?;
             scene.sync_game_animation(layer,clock,!p.motion.right,p.scale)?;
-            scene.players[layer.0].as_mut().context("missing particle layer")?.image_override=Some((image.clone(),*frame));
+            if let Some((_, frame)) = &p.image {
+                scene.players[layer.0].as_mut().context("missing particle layer")?.image_override=Some((image.clone(),*frame));
+            }
             scene.set_alpha(layer,p.motion.opacity())?;
         }
         scene.set_alpha(id, p.motion.opacity())

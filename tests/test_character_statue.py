@@ -76,6 +76,38 @@ class CharacterStatue(unittest.TestCase):
                              for layer, ani in [(20, first), (30, second)]]
             self.assertEqual(calls, expected)
 
+    def test_repeat(self):
+        """运行 80 的计时器、攻击更新与接触回调，区分写入配置和重置时钟。"""
+        m = OriginalGameWindows()
+        obj, table = m.manager, 0xe75914
+        m.write(obj, table)
+        m.call(0xb2fa10, obj + 0x3104)
+        m.call(0xb2fb10, obj + 0x3104)
+        calls = []
+        stub = test_expeller.Expeller.record_stubs(m, calls)
+        clear = m.read(table + 0x1ac)
+        slot = m.read(table + 0x1d8)
+        self.assertEqual((clear, m.read(table + 0x194), m.read(table + 0x268)),
+                         (0x43e6f0, 0x8170c0, 0x817170))
+        m.cpu.mem_write(m.read(table + 0x23c), bytes.fromhex('8b4104 c3'))
+        m.cpu.mem_write(0xbc3b90, bytes.fromhex('8b01 c3'))
+        stub(slot, 1, 1000)
+        stub(0x507fa0, 3)
+        stub(0x816cb0)
+        stub(clear)
+        for now, state, contact, count in [
+            (100, 8, None, 0), (290, 8, 1, 0), (400, 8, 0, 0),
+            (1099, 8, None, 0), (1100, 8, None, 1), (2350, 8, None, 2),
+            (2350, 8, None, 2), (4000, 0, None, 2), (4001, 8, None, 3),
+        ]:
+            m.write(obj + 4, state)
+            m.write(obj + 0x80, now)
+            m.call(0x8170c0, obj)
+            self.assertEqual(calls.count((clear,)), count, now)
+            if contact is not None:
+                m.call(0x817170, obj, 0, 0, contact)
+        self.assertEqual([c for c in calls if c[0] == slot], [(slot, 1)] * 2)
+
     def test_render(self):
         """运行真实房间的接收、动作推进、子弹及绘制差分。"""
         subprocess.run(['cargo', '--config', 'profile.dev.package.dnf-game.opt-level=0',

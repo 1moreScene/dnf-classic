@@ -30,16 +30,22 @@ pub(crate) struct Combat {
     /// PartyDungeonRun.LastLootSlot 在房间之间保持，只在物品分配提交后推进。
     last_loot_slot: usize,
     alive: BTreeMap<u16, MapMonster>,
+    /// DungeonWorldState.RemoveNonBlockingActor。只保留本房已实现的可受击友方 MOB，和必杀表分开。
+    nonblocking: std::collections::BTreeSet<u16>,
     /// 同房已结算的来源仍能在注销时触发其他对象的死亡。只记录实际收到并结算的行。
     retired: Vec<MapMonster>,
     /// DungeonWorldState 按房间保留当前仍未击杀的条件怪物，不能在相邻房间接收其死亡。
     dormant: BTreeMap<[u8; 2], BTreeMap<u16, MapMonster>>,
     bosses: BTreeMap<u16, bool>,
+    /// 命令 42 的被动物件只有模板号。按迷宫格及模板限制次数，折返不恢复已消耗的行。
+    destroyed_objects: BTreeMap<([u8; 2], u16), usize>,
     boss_clear: Option<Instant>,
     /// 只按本次房间的地图 UID 记录委派。未委派的对象属于当前房主。
     masters: BTreeMap<u16, u16>,
     /// 50B9CF 的击杀角色可为装备召唤的 APC。随召唤者过门，绝不作为 06、42 或 127 的提交资格。
     summoned_apcs: BTreeMap<u16, u16>,
+    /// AF1874 产生的一次性 MAP 行与本房的角色编号。17 注销角色后行号仍不能重用。
+    action_apcs: BTreeMap<u16, (u16, bool)>,
     /// DungeonWorldState 在换房时保留地图 APC 的运行编号和模板。
     pub(crate) map_apcs: BTreeMap<u16, u16>,
     companions: std::collections::BTreeSet<u16>,
@@ -139,6 +145,26 @@ impl Combat {
         self.summoned_apcs.retain(|_, owner| *owner != actor);
     }
 
+    /// 频道按当前地图的 ACT 核验房主提交的 2E。保留原来源行，禁止旧号覆盖房间中的角色。
+    fn register_action_apc(
+        &mut self, pvf: &dnf_pvf::Archive, map: &dnf_pvf::town::Map,
+        gates: usize, actor: u16, host: u16, packet: &dnf_protocol::peer::SummonActorPacket,
+    ) -> Result<bool> {
+        let row = packet.source[1];
+        let uid = packet.identity[1];
+        let seats = self.room_members.unwrap_or([Some(host), None, None, None]);
+        if actor != host || self.clear.is_some() || !seats.contains(&Some(actor))
+            || seats.contains(&Some(uid)) || self.map_apcs.contains_key(&uid)
+            || self.summoned_apcs.contains_key(&uid) || self.action_apcs.contains_key(&row)
+            || self.action_apcs.values().any(|&(id, _)| id == uid)
+            || !dnf_game::passive_object::ObjectDefinition::declares_map_apc(pvf, map, gates, packet)?
+        {
+            return Ok(false);
+        }
+        self.action_apcs.insert(row, (uid, true));
+        Ok(true)
+    }
+
     /// 地图行由 495634 的初始房主控制，已确认的 06 委派优先。
     fn controls(&self, uid: u16, actor: u16, host: u16) -> bool {
         self.masters.get(&uid).copied().unwrap_or(host) == actor
@@ -157,13 +183,16 @@ impl Combat {
     ) -> Result<bool> {
         let members = self.room_members.unwrap_or(seats);
         if !members.contains(&Some(actor)) || !self.controls(cmd.uid, actor, host)
-            || !self.alive.contains_key(&cmd.uid)
+            || !(self.alive.contains_key(&cmd.uid) || self.nonblocking.contains(&cmd.uid))
         {
             return Ok(false);
         }
         if cmd.killer != u16::MAX {
             return Ok(members.contains(&Some(cmd.killer))
                 || self.companions.contains(&cmd.killer)
+                // 50B9CF 的击杀者在致死时确定，42 要等死亡动作结束。17 可先到，
+                // 50BB30 又只统计仍在场的贡献者。本房已登记的 MAP 行保留击杀归属至换房。
+                || self.action_apcs.values().any(|&(uid, _)| uid == cmd.killer)
                 || self.summoned_apcs.contains_key(&cmd.killer));
         }
         // 50BB85 仅统计活动对象。场地机关和它创建的被动对象都不会占一行贡献。
@@ -332,6 +361,12 @@ impl Combat {
                 .map(|m| (m.monster_unique_id, m.monster_index)),
         );
         self.retired.clear();
+        let dungeon = &maps.maps[&map].map.dungeon;
+        self.nonblocking = monsters.iter()
+            .filter(|m| !m.is_apc() && !dungeon.hostile(m.list_index)
+                && dnf_game::dungeon::battle::nonblocking_monster(m.monster_index))
+            .map(|m| m.monster_unique_id)
+            .collect();
         self.alive = monsters
             .iter()
             .filter(|m| maps.maps[&map].map.dungeon.hostile_row(m.list_index,m.is_apc()))
@@ -399,6 +434,7 @@ impl Combat {
     /// 门校验通过后只剩条件怪物。交换两个房间的存活表，已经击杀的 UID 不再恢复。
     fn switch_cleared_room(&mut self, from:[u8;2], to:[u8;2]) {
         debug_assert!(!self.has_required_monsters());
+        self.nonblocking.clear();
         self.retired.clear();
         let restored = self.dormant.remove(&to).unwrap_or_default();
         let left = std::mem::replace(&mut self.alive, restored);
@@ -481,6 +517,8 @@ impl Combat {
             (seed, MapInfo::Create(data))
         };
         // 地图 APC 使用频道分配的唯一编号，召唤 APC 过门时避开这些编号。
+        // 550997 仅转交带随行标记且有存活角色来源的 APC。地图行在此处结束。
+        next.action_apcs.clear();
         next.summoned_apcs.retain(|_, owner| !next.dead.contains(owner));
         let ids = dnf_game::dungeon::battle::Battle::apc_room_ids(
             seats,
@@ -509,15 +547,35 @@ impl Combat {
                 .saturating_add(start.elapsed().as_millis().min(u32::MAX.into()) as u32);
         }
     }
-    /// 领主检查与死亡通知允许两种到达顺序，只有所有检查和本房全部击杀满足才发送一次 31。
+    /// CombatHandler.processPassiveObjectDestruction 按当前 MAP 校验模板，独立于怪物存活表。
+    fn destroyed_object(
+        &mut self, entry: &mut DungeonEntry, maps: &MapCatalog, index: u16,
+    ) -> Result<bool> {
+        if self.cleared() || entry.destruction_clear() != Some(false) {
+            return Ok(false);
+        }
+        let room = entry.room().context("missing destruction room")?;
+        let map = &maps.maps.get(&room.map_index).context("missing destruction MAP")?.map;
+        let count = map.passive_objects.iter().filter(|r| r[0] == i32::from(index)).count()
+            + map.dungeon.special_passive_objects.iter().filter(|r| r.index == i32::from(index)).count();
+        let key = (room.start.position, index);
+        let consumed = self.destroyed_objects.get(&key).copied().unwrap_or(0);
+        if consumed >= count || !entry.record_destruction(index) {
+            return Ok(false);
+        }
+        self.destroyed_objects.insert(key, consumed + 1);
+        Ok(true)
+    }
+
+    /// 参考服 finishBossRoom 在有破坏目标时改由目标达成通关。两条路径共用一次计时与通知 31。
     fn finish(&mut self, entry: &DungeonEntry, frames: &mut Vec<Frame>, members: usize) {
-        if self.clear.is_none()
-            && !self.has_required_monsters()
+        if self.clear.is_none() && entry.destruction_clear().unwrap_or_else(|| {
+            !self.has_required_monsters()
             && !self.bosses.is_empty()
             && self.bosses.values().all(|v| *v)
             && entry.layout().map(|l| l.info.boss_position)
                 == entry.room().map(|r| r.start.position)
-        {
+        }) {
             self.boss_clear = None;
             self.stop_clock();
             self.clear = Some((self.elapsed, members));
@@ -778,8 +836,8 @@ impl Session {
         Ok(req.success())
     }
 
-    /// 94524C..945324 建立的角色可经 501600 写入 +22D8。以本席装备和原 2E 核对来源。
-    pub(crate) fn register_equipment_apc(
+    /// 94524C..945324 建立的角色可经 501600 写入 +22D8。按原 2E 的来源区分角色与 MAP。
+    pub(crate) fn register_summoned_apc(
         &mut self,
         store: &mut Store,
         packet: &dnf_protocol::nudp::PeerMessage,
@@ -788,15 +846,20 @@ impl Session {
         use dnf_protocol::peer::{APC_NETWORK, CREATE_APC, SummonActorPacket, SummonOptions};
         use dnf_pvf::equipment::EquipmentEffect;
         let actor = self.actor_id;
-        // 消费同一个 17h，只有原召唤者可撤销自己的角色域登记。
+        // 消费同一个 17h，装备召唤按本人注销，MAP 召唤按当前房主注销。
         if (packet.kind, packet.opcode) == (2, dnf_protocol::peer::DESTROY_OBJECT) {
             let Some(uid) = packet.destroyed_apc() else { return Ok(false) };
-            let state = if let Some(p) = store.parties.find(actor) {
+            let party = store.parties.find(actor);
+            let host = party.map_or(actor, |p| p.host());
+            let state = if let Some(p) = party {
                 store.parties.battle(p).map(|(_, state)| state)
             } else {
                 self.dungeon.as_mut().map(|i| &mut i.combat)
             };
             let Some(state) = state else { return Ok(false) };
+            if let Some((_, active)) = state.action_apcs.values_mut().find(|v| v.0 == uid) {
+                return Ok(actor == host && std::mem::take(active));
+            }
             if state.summoned_apcs.get(&uid) != Some(&actor) { return Ok(false); }
             state.summoned_apcs.remove(&uid);
             return Ok(true);
@@ -807,6 +870,19 @@ impl Session {
         let Ok(apc) = SummonActorPacket::decode(packet.opcode, &packet.body) else {
             return Ok(false);
         };
+        if apc.source[0] == dnf_protocol::peer::MAP_OBJECT_NETWORK {
+            let party = store.parties.find(actor);
+            let host = party.map_or(actor, |p| p.host());
+            let Some((entry, state)) = (if let Some(p) = party {
+                store.parties.battle(p)
+            } else {
+                self.dungeon.as_mut().map(|i| (&mut i.entry, &mut i.combat))
+            }) else { return Ok(false) };
+            if entry.phase() != EntryPhase::Ready { return Ok(false); }
+            let Some(room) = entry.room() else { return Ok(false) };
+            let maps = store.maps.as_ref().context("missing map catalog")?;
+            return state.register_action_apc(&store.archive, &maps.maps[&room.map_index].map, room.gates.len(), actor, host, &apc);
+        }
         if apc.source != [APC_NETWORK, actor] || apc.team != 0
             || apc.options != SummonOptions::equipment(apc.options.duration)
         {
@@ -838,6 +914,7 @@ impl Session {
         if entry.phase() != EntryPhase::Ready || state.clear.is_some()
             || !seats.contains(&Some(actor)) || seats.contains(&Some(uid))
             || state.summoned_apcs.contains_key(&uid)
+            || state.action_apcs.values().any(|&(id, _)| id == uid)
             || matches!(&room.start.info, MapInfo::Create(data) | MapInfo::Recreate(data)
                 if data.monsters.iter().any(|m| m.is_apc() && m.monster_unique_id == uid))
         {
@@ -898,7 +975,9 @@ impl Session {
                     .enumerate()
                     .any(|(i, a)| a.is_some() && domain == passive_network(i as u8)));
         }
-        if !state.alive.get(&uid).is_some_and(|m|m.is_apc()==(domain==0x111)) || state.bosses.get(&uid) == Some(&true) {
+        let tracked = state.alive.get(&uid).is_some_and(|m|m.is_apc()==(domain==0x111))
+            || domain == 0x211 && state.nonblocking.contains(&uid);
+        if !tracked || state.bosses.get(&uid) == Some(&true) {
             return Ok(false);
         }
         state.masters.insert(uid, actor);
@@ -1189,7 +1268,12 @@ impl Session {
                 reply = Some(vec![1, lo, hi]);
                 updates.push(balance);
             }
-            DIE_MONSTER => {
+            DIE_MONSTER if let Some(cmd) = DestroyPassiveObject::parse(body)? => {
+                if is_host && state.destroyed_object(entry, maps, cmd.index)? {
+                    state.finish(entry, &mut frames, members);
+                }
+            }
+            DIE_MONSTER => 'report: {
                 // 50B9C2 由控制者确认死亡。清场时 51D46B 触发的是无攻击者死亡。
                 let uid = match event {
                     #[cfg(all(debug_assertions, not(feature = "packaged")))]
@@ -1203,6 +1287,13 @@ impl Session {
                     cmd.uid
                     }
                 };
+                // CombatHandler.processMonsterDeath 只发无掉落、无勋章的 38，不进入奖励与清场路径。
+                if state.nonblocking.remove(&uid) {
+                    state.masters.remove(&uid);
+                    let died = MonsterDied {uid, drops: Vec::new(), marks: u8::MAX, boss: None};
+                    frames.push(notification(MONSTER_DIED, died.body()?));
+                    break 'report;
+                }
                 let Some(monster) = state.alive.get(&uid) else {
                     return Ok(None);
                 };

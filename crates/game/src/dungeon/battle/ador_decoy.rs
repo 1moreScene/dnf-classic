@@ -51,11 +51,10 @@ impl Monster {
         }
         self.switch(State::Spirit(state),now)?;self.state_changed=false;Ok(Some(true))
     }
-    /// 82B270状态18先换原ETC0和关闭两攻击，再由世界层消费目标，控制端才恢复模式13。
+    /// 82B847、82B858 的 +4B0 清平面两轴，已由 switch_at 停步和重置运动。保留攻击开关与冷却。
     pub(super) fn enter_ador_decoy(&mut self) {
         if self.state==State::Spirit(18) && self.ador.decoy.target.is_some() {
             self.ador.decoy.consume=true;
-            for i in 0..2 {if let Some(slot)=self.data.attack_slot(i){self.attack_timers[slot].set_enabled(false);}}
         }
     }
     /// 8241A0清离场引用；8272D0只在状态18动画结束且本机控制时回到状态零。

@@ -16,6 +16,19 @@ fn bloodhell_event_last_action() -> Result<()> {
     Ok(())
 }
 
+/// 斯顿雪域只检验 29 已含事件行时的客户端行为。等级取自各 DGN 的 [basis level]。
+#[test]
+fn charnak_event_rows() -> Result<()> {
+    for (dgn, map, basis) in [
+        (40, 5601, 43), (41, 5801, 43), (42, 9001, 45), (43, 9201, 47),
+        (44, 9102, 50), (45, 9304, 57), (141, 16010, 49),
+    ] {
+        replay_events(dgn, map, basis, 61728, None)
+            .with_context(|| format!("DGN {dgn} MAP {map}"))?;
+    }
+    Ok(())
+}
+
 /// 复用同一套事件等级、类型、位置与最后动作验证，附加坐标只供第二类事件的有效行使用。
 fn replay_events(
     dungeon: u16,

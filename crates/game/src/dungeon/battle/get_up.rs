@@ -45,6 +45,11 @@ pub(super) fn can_jump(index: u16) -> bool {
     hunter_master(index) || native_rtti::alex(index)
 }
 
+/// 8658D3 的班图短跳和 81D2DE 的猎人跳跃共享三阶段，附带攻击只在后者上存在。
+pub(super) fn has_jump_motion(index:u16)->bool {
+    can_jump(index) || matches!(index,50079|50089)
+}
+
 /// +6F0 的 81C340 与 CNHunterMaster 原工厂同域，选敌、吐毒、台词和起身复用。
 pub(super) fn hunter_master(index: u16) -> bool {
     factory::route(index) == Route::Master
@@ -110,13 +115,6 @@ impl Monster {
         });
     }
 
-    /// 505BE2、505BF0 的通知 8/9 分别进入模式 16、13。计时和复活共用原通知队列。
-    fn hunter_delay(&mut self, now: i32, delay: i32) -> Result<()> {
-        self.change_native_ai_mode(16, now)?;
-        self.notification_events.schedule(now, delay, 9);
-        Ok(())
-    }
-
     /// 只有当前控制者抽取。843800 在 50EF20 之前的直接创建与后续领主抽取都有独立身份。
     pub(super) fn flush_get_up(
         &mut self,
@@ -128,6 +126,7 @@ impl Monster {
             // 81D906 在没有 +2430 时立即转回站立，同一轮仍要消费 6 → 0。
             if party.controller
                 && self.control.target.is_none()
+                && self.warrior_jump().is_none()
                 && matches!(
                     self.state,
                     State::Jump(crate::character::state::JumpPhase::Preparing)
@@ -139,6 +138,9 @@ impl Monster {
                 return Ok(());
             };
             self.apply_get_up(p, player, party, now)?;
+            if p.transition == Transition::Sit && party.controller && self.data.attack_motion.bantu.is_some() {
+                self.bantu_get_up(now,|| player.runtime.damage.random_value())?;
+            }
         }
     }
 
@@ -152,6 +154,11 @@ impl Monster {
     ) -> Result<()> {
         if self.hp <= 0 || self.acknowledged {
             return Ok(());
+        }
+        // 861840 覆盖 +5F4，控制端保留除以 100 的抽取，再以同一除数作为严格上界。
+        if p.transition == Transition::Sit && self.data.amazones_voice.is_some() && party.controller {
+            let _ = player.runtime.damage.random_value();
+            return self.start_native_slot(3, now);
         }
         let Some(d) = self.data.get_up.as_ref() else {
             return Ok(());
@@ -168,7 +175,7 @@ impl Monster {
                 p.right,
                 crate::action::Command::Shake([3, 100]),
             ));
-            self.hunter_delay(now, 400)?;
+            self.enter_timed_mode_16(now, 400)?;
             if party.controller {
                 self.emit_get_up(p, def, 0, player, party, now)?;
             }
@@ -197,7 +204,7 @@ impl Monster {
                 && player.runtime.damage.random_value() % 100 < 50
             {
                 self.emit_get_up(p, def, 2, player, party, now)?;
-                self.hunter_delay(now, 1000)?;
+                self.enter_timed_mode_16(now, 1000)?;
             }
             return Ok(());
         }
@@ -281,6 +288,12 @@ impl Battle {
         };
         // 806377 的 30022 由铁锤武器第五帧创建，继续交给原攻击槽验收。
         if p.index==30022 && matches!(m.info.monster_index,76|78) {return Ok(None);}
+        // 战斗动作也能创建同号波。不得把 ACT 的方向、连续落点及重复检查降为起身资格检查。
+        if m.changed_motion.as_deref().unwrap_or_else(|| m.attack_motion.body(&m.data, m.state))
+            .creations.iter().any(|c| c.stationary_index(p.index))
+        {
+            return Ok(None);
+        }
         if !accepted
             || m.master() != Some(sender)
             || m.acknowledged

@@ -41,9 +41,10 @@ impl Monster {
     }
 
     /// 7FD610 先结束首个可驱散附加，再按 523C10 返回 17 的顺序解除一个状态。
-    pub(super) fn sius_contact(&mut self, target: &mut PlayerCharacter) -> Result<()> {
+    /// 返回真时，7FD941 转入基类前已完成力量调整，同一帧后续受体都必须重读攻击属性。
+    pub(super) fn sius_contact(&mut self, target: &mut PlayerCharacter) -> Result<bool> {
         if self.info.monster_index != 50007 {
-            return Ok(());
+            return Ok(false);
         }
         let runtime = &mut target.runtime;
         let buff = runtime
@@ -60,18 +61,19 @@ impl Monster {
             target.runtime.remove_active_status(kind, notify)?;
         }
         self.sius_absorb(buff, status.is_some());
-        Ok(())
+        Ok(true)
     }
 
     /// 混乱和召唤物可使怪物成为受体。只有受体控制席发布 0E 解除。
+    /// 返回真时，本体攻击不能沿用派发前缓存的力量。
     pub(super) fn sius_monster(
         &mut self,
         target: &mut Monster,
         controller: bool,
         now: i32,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         if self.info.monster_index != 50007 {
-            return Ok(());
+            return Ok(false);
         }
         let buff = target.remove_one_dispellable();
         let id = target.identity();
@@ -87,6 +89,6 @@ impl Monster {
             };
         }
         self.sius_absorb(buff, status);
-        Ok(())
+        Ok(true)
     }
 }

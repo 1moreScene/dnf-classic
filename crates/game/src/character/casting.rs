@@ -17,6 +17,11 @@ pub const GAUGE_WIDTH: i32 = 50;
 pub const GAUGE_HEIGHT_OFFSET: i32 = 10;
 pub(crate) const END_OF_CASTING:&str="common/etc/animation/endofcasting.ani";
 
+/// 4C2948 → 51F090 给角色和怪物的施法完成动画设置相同的跟随偏移。
+pub(crate) fn completion_offset(height: i32) -> [i32; 3] {
+    [0, 1, height + GAUGE_HEIGHT_OFFSET]
+}
+
 /// 4BAD20 角色和怪物均在累计到施法时长时填满相同宽度。
 pub(crate) fn gauge_width(elapsed:i32,duration:i32)->i32 {
     truncate_i32(interpolate_range(0.,GAUGE_WIDTH as f32,elapsed,duration))
@@ -252,7 +257,7 @@ impl Casting {
                 path: clip.path.into(),
                 animation: clip.start(r.resources.now_ms)?,
                 mirrored: false,
-                offset: [0, 1, r.height + GAUGE_HEIGHT_OFFSET],
+                offset: completion_offset(r.height),
             });
             if matches!(r.action.state,CharacterState::Buff | CharacterState::JobSpecific(_)) {
                 r.common_skills.gauge_ms = None;

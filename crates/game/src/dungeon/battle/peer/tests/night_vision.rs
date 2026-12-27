@@ -122,10 +122,15 @@ fn chandelier_kagel_change_speed_while_moving() -> Result<()> {
     Ok(())
 }
 
-/// 黑暗玄廊、城主宫殿分别从开关两侧起步，后者起点在普通视野以外。
+/// 黑暗玄廊、城主宫殿分别从开关两侧起步，保留宫殿三张 MAP 的原始出生点和开关位置。
 #[test]
 fn chandelier_kagel_walk() -> Result<()> {
-    for (map, row, level, pos) in [(2203, 5, 25, [1092, 214, 0]), (2402, 2, 27, [1613, 222, 0])] {
+    for (map, row, level, pos) in [
+        (2203, 5, 25, [1092, 214, 0]),
+        (2402, 2, 28, [1613, 222, 0]),
+        (2410, 0, 28, [618, 215, 0]),
+        (2417, 1, 28, [952, 214, 0]),
+    ] {
         let (pvf, room, mut battle, _) = placement_fixture(map, row, level)?;
         battle.install_control(11, None, 0);
         let mut world = ObjectWorld::default();

@@ -311,7 +311,7 @@ fn monster_act_targeting() -> Result<()> {
     Ok(())
 }
 
-/// 范围 INDEX 按 AF4189 包含两个端点，不能把上限丢掉或改成抽取两个值。
+/// AEB760 运行时调用 AE34A0，区别于 AF4189 包含两端的静态枚举。
 #[test]
 fn monster_act_index_range() -> Result<()> {
     let pvf = Archive::open(
@@ -327,7 +327,7 @@ fn monster_act_index_range() -> Result<()> {
         )?;
         let program = crate::action::Program::compile_for_playback(&doc)?;
         assert!(program.declarations().any(
-            |cmd| matches!(cmd,Command::Create(c) if c.choices==[8000,8001,8002,8003,8004,8005])
+            |cmd| matches!(cmd,Command::Create(c) if c.choices==[8000,8001,8002,8003,8004])
         ));
     }
     Ok(())

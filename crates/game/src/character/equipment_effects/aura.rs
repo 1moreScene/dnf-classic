@@ -261,6 +261,19 @@ impl CNRDAuraModule {
         object_in_range(owner.position, target.position, self.aura.radius)
     }
 
+    /// 578320 的 +0C 允许派生类按类别筛选，+10 仍使用原平面距离；只对本轮新成员发进入事件。
+    pub(crate) fn scan_selected(&mut self, now:i32, source:[i32;3], actors:impl Iterator<Item=AuraActor>,
+        interval:i32, mut entered:impl FnMut(AuraActor)) {
+        if !scan_due(&mut self.last_scan,now,interval) {return}
+        let old=std::mem::take(&mut self.members);
+        for actor in actors {
+            if !actor.excluded && object_in_range(source,actor.position,self.aura.radius)
+                && self.members.insert(actor.identity) && !old.contains(&actor.identity) {
+                entered(actor);
+            }
+        }
+    }
+
     /// 578320 的进入、退出与同类比较共用一次扫描。间隔内只按房间身份集合清除退场对象。
     pub(crate) fn scan_field(
         &mut self,

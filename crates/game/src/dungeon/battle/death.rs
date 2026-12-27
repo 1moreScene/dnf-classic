@@ -247,6 +247,10 @@ impl Monster {
         let removed=death.finished && !std::mem::replace(&mut death.removed, true);
         if removed {
             self.doll_removed();
+            // 824B90 仅在通知参数等于自身时额外发声，重复的 38 不得重放。
+            if crate::passive_object::native_rtti::naias_shisuke(self.info.monster_index.into()) {
+                self.native.sound_groups.push((-1, Some("WATERSOUL_DIE")));
+            }
             if self.golem.is_some(){self.native.sounds.push("STONE_DIE");}
         }
         removed

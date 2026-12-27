@@ -15,6 +15,26 @@ pub(super) fn awaken_knight(m:&mut Monster)->Result<i32> {
     Ok(now)
 }
 
+impl Monster {
+    /// 单槽主体与完整房间回放共用发动前置，出生后的等待时间不计入动作时长。
+    pub(in crate::dungeon::battle) fn prepare_attack_replay(&mut self, slot: usize) -> Result<i32> {
+        let mut start = awaken_knight(self)?;
+        // 81FFEA 拒绝计时器小于或等于五秒的精神攻击。
+        if self.lotus.is_some() && self.data.skills[slot].index == 16 {
+            start = 5001;
+        }
+        // 823D20 的念气罩在出生后第一次间隔内会被取消。
+        if let Some(params) = &self.data.leader && self.data.skills[slot].index == 5 {
+            start = params.guard_interval;
+        }
+        // 从闭眼冷却期间开始，避免到期的状态 20 在下一帧中断被测动作。
+        if native_rtti::evil_eye(self.info.monster_index) {
+            self.native.eye_cycle = Some(start);
+        }
+        Ok(start)
+    }
+}
+
 /// 保留实际出生点、地形和怪物等级。测试目标依次位于远处、近处和背后，关闭受击以免提前死亡。
 fn simulate(
     pvf: &Archive,
@@ -23,6 +43,19 @@ fn simulate(
     player: &mut PlayerCharacter,
     forced: Option<(usize, bool)>,
     probe: Option<(u32, i32, i32)>,
+) -> Result<Value> {
+    simulate_room(pvf, room, battle, player, forced, probe, false)
+}
+
+/// 受击组独立建房，允许目标正常受到攻击，主怪在指定时刻跨过各生命比例。保留 AI 自行选招。
+fn simulate_room(
+    pvf: &Archive,
+    room: &Room,
+    battle: &mut Battle,
+    player: &mut PlayerCharacter,
+    forced: Option<(usize, bool)>,
+    probe: Option<(u32, i32, i32)>,
+    reactions: bool,
 ) -> Result<Value> {
     battle.install_control(11, None, 0);
     let origin = battle.monsters.first().map_or_else(
@@ -37,6 +70,9 @@ fn simulate(
     let mut circles = BTreeSet::new();
     let mut moved = BTreeSet::new();
     let mut throw_slots = BTreeSet::new();
+    // 完整房间回放还要执行 15 的子对象链，粒子推进本身只消费 PARTICLE。
+    let mut room_effects = std::env::var_os("MONSTER_ROOM_REPLAY")
+        .map(|_| crate::particle_scene::ParticleScene::default());
     let mut graphics = 0;
     let mut boxes = false;
     let mut displacement = [0; 3];
@@ -45,15 +81,7 @@ fn simulate(
     let mut start=0;
     if let Some((slot, right)) = forced {
         let m = &mut battle.monsters[0];
-        start=awaken_knight(m)?;
-        // 823D20 的念气罩在出生后第一次间隔内会被取消。指定槽回放等到允许发动的首帧。
-        if let Some(params) = &m.data.leader && m.data.skills[slot].index == 5 {
-            start = params.guard_interval;
-        }
-        // 单槽回放从闭眼冷却期间开始，避免到期的状态 20 在下一帧中断被测动作。
-        if native_rtti::evil_eye(m.info.monster_index) {
-            m.native.eye_cycle = Some(start);
-        }
+        start = m.prepare_attack_replay(slot)?;
         m.right = right;
         m.control.target = Some(crate::action::Key::Character([0x111, 11]));
         m.switch(State::Attack(slot), start)?;
@@ -62,7 +90,12 @@ fn simulate(
     let bounded = palace || std::env::var_os("UNDERFOOT_PROBES").is_some() || std::env::var_os("BLOODHELL_PROBES").is_some();
     if bounded {player.runtime.damage.clock=||0;}
     player.runtime.damage.random.borrow_mut().seed = probe.map_or(123, |p| p.0);
-    player.runtime.hit_enabled = false;
+    player.runtime.hit_enabled = reactions;
+    if reactions {
+        player.runtime.attributes.set_base("[hp max]", 1_000_000)?;
+        player.runtime.assign_hp(1_000_000, true);
+    }
+    let initial_hp = player.runtime.hp.value;
     player.runtime.attack_enabled = false;
     player.particles = Default::default();
     player.objects = Default::default();
@@ -83,6 +116,17 @@ fn simulate(
     let end = 20000 + entrance + duration.min(120000);
     for now in (start..=start+end).step_by(20) {
         elapsed = now;
+        if reactions {
+            player.update(now, &Default::default(), Some(&room.collision))?;
+            // 依次测试高、中、低生命分支。直接调整生命不冒充 DAMAGE 或人工指定攻击。
+            if now > entrance && (now - entrance) % 5000 < 20
+                && let Some(&percent) = [100, 65, 40, 15].get(((now - entrance) / 5000) as usize)
+                && let Some(m) = battle.monsters.first_mut()
+                && m.hp > 0
+            {
+                m.hp = m.hp.min(((i64::from(m.max_hp()) * percent / 100) as i32).max(1));
+            }
+        }
         for m in &mut battle.monsters {
             m.state_changed = false;
         }
@@ -141,9 +185,15 @@ fn simulate(
             };
             m.advance_projectiles(player, &mut party, &room.collision, now)?;
         }
-        battle.resolve_zealots(pvf, &room.collision, player, now)?;
-        battle.resolve_act_summons(pvf, &room.collision, player, now)?;
-        battle.advance_revival_actors(now)?;
+        if let Some(scene) = &mut room_effects {
+            battle.resolve_monster_summons(pvf, &room.collision, player, scene, now)?;
+            battle.resolve_zealots(pvf, &room.collision, player, now)?;
+            battle.create_apc_objects(pvf, &room.collision, player, &[], now)?;
+        } else {
+            battle.resolve_zealots(pvf, &room.collision, player, now)?;
+            battle.resolve_act_summons(pvf, &room.collision, player, now)?;
+            battle.advance_revival_actors(now)?;
+        }
         for c in battle.monster_circles() {
             circles.insert(c.id);
         }
@@ -217,21 +267,22 @@ fn simulate(
     }
     Ok(
         json!({"exited":exit.is_some(),"states":states,"delta":displacement,"ms":exit.unwrap_or(elapsed),"observed_ms":elapsed,"attack_boxes":boxes,
+        "player_hp_loss":initial_hp.saturating_sub(player.runtime.hp.value),
         "objects":objects.into_values().collect::<Vec<_>>(),"last_actions":last_actions.into_values().collect::<Vec<_>>(),"throw_slots":throw_slots,"emitted":battle.summons.emitted,"moving":moved,"graphics":graphics,"summoned":summoned.into_values().collect::<Vec<_>>(),"circles":circles.len()}),
     )
 }
 
-/// 同一模板复用只读资源。每次指定动作重新建立独立实例，避免上一个动作的物件残留。
-pub(super) fn inspect(
+/// 复用通知 29 的单行摆放、原图碰撞和对应档位的地下城参数，保留模板原始攻击序号。
+pub(super) fn audit_room(
     pvf: &Archive,
     maps: &MapCatalog,
-    player: &mut PlayerCharacter,
     case: [u16; 6],
-) -> Result<Value> {
+    rank: u8,
+) -> Result<(Room, MapMonster)> {
     let [dungeon, map_index, row, id, level, kind] = case;
     let entry = &maps.maps[&map_index];
     let script = dnf_pvf::town::dungeon::DungeonScript::load(pvf, dungeon.into())?;
-    let mut difficulty = MonsterDifficulty::new(&script, 0)?;
+    let mut difficulty = MonsterDifficulty::new(&script, rank)?;
     difficulty.dungeon_index = Some(dungeon);
     let info = MapMonster {
         prefix: 0,
@@ -262,6 +313,17 @@ pub(super) fn inspect(
             }),
         },
     };
+    Ok((room, info))
+}
+
+/// 同一模板复用只读资源。每次指定动作重新建立独立实例，避免上一个动作的物件残留。
+pub(super) fn inspect(
+    pvf: &Archive,
+    maps: &MapCatalog,
+    player: &mut PlayerCharacter,
+    case: [u16; 6],
+) -> Result<Value> {
+    let (room, info) = audit_room(pvf, maps, case, 0)?;
     let mut battle = Battle::load(pvf, maps, &room, false, 0)?;
     let mut slots = vec![];
     if let Some(m) = battle.monsters.first() {
@@ -282,6 +344,7 @@ pub(super) fn inspect(
     }
     let natural = simulate(pvf, &room, &mut battle, player, None, None)?;
     let mut probes = Vec::new();
+    let mut reactions = Vec::new();
     // 旧式 MOB 的发动率和前后外框分别判定。保留第一轮结果，另测不同距离和种子。
     let expanded=std::env::var_os("UNDERFOOT_PROBES").is_some() && !battle.monsters.is_empty();
     // 领主按原槽统计，满血的固定距离只走真实 update，已观察到的槽无需重试。
@@ -299,6 +362,19 @@ pub(super) fn inspect(
     if (expanded || (palace && !missing.is_empty()) || natural["states"] == json!([])) && !slots.is_empty() {
         let mut samples=vec![(17,40,0),(79,120,0),(219,10,0),(321,60,0)];
         if expanded {samples.extend([(53,160,45),(149,140,-45)]);}
+        if std::env::var_os("CHARNAK_REACTIONS").is_some() {
+            for &(seed, distance, dy) in &samples {
+                let mut copy = Battle::load(pvf, maps, &room, false, 0)?;
+                let mut target = actor(pvf, 11, [0; 3])?;
+                let mut play = simulate_room(pvf, &room, &mut copy, &mut target, None,
+                    Some((seed, distance, dy)), true)
+                    .with_context(|| format!("距离 {distance} 纵向 {dy} 种子 {seed}"))?;
+                play["seed"] = json!(seed);
+                play["distance"] = json!(distance);
+                play["dy"] = json!(dy);
+                reactions.push(play);
+            }
+        }
         if palace {
             samples.extend([(7,210,0),(31,260,0),(181,195,0),(43,90,0),(411,75,0),(8,60,0),(9,70,0)]);
             samples.extend((1..=24).flat_map(|seed| [(seed, 100, 0), (seed, 220, 0)]));
@@ -321,7 +397,7 @@ pub(super) fn inspect(
             }
         }
     }
-    Ok(json!({"case":case,"natural":natural,"probes":probes,"slots":slots}))
+    Ok(json!({"case":case,"natural":natural,"probes":probes,"reactions":reactions,"slots":slots}))
 }
 
 /// 每行独立输出，单个模板失败时仍继续检查后续地图。
@@ -384,6 +460,8 @@ fn monster_salvo_peer() -> Result<()> {
         (4609, 8, 27, 1, vec![48029, 30301]),
         (4609, 9, 27, 2, vec![30302; 5]),
         (4609, 8, 27, 3, vec![48012, 30303, 30304]),
+        (5605, 0, 43, 0, vec![30058]),
+        (9001, 4, 45, 0, vec![30058]),
         (4605, 3, 28, 1, vec![30079; 24]),
         (4605, 3, 28, 2, vec![30077, 30078]),
         (13018, 2, 49, 0, vec![48012, 8546]),
@@ -493,6 +571,16 @@ fn monster_salvo_peer() -> Result<()> {
                 } else {
                     let mut p =
                         PassiveObjectPacket::<ParticleMovement>::decode_particle(&msg.body)?;
+                    if p.index == 30058 {
+                        // 850B9F 在等级区间之外取右端点。改变参数或翻转朝向都不能占用弹体身份。
+                        assert_eq!(p.parameter, 16);
+                        p.parameter = 15;
+                        assert!(!peer.receive_native_throw(11, &p, &room.collision, now)?);
+                        p.parameter = 16;
+                        p.motion.right = !p.motion.right;
+                        assert!(!peer.receive_native_throw(11, &p, &room.collision, now)?);
+                        p.motion.right = !p.motion.right;
+                    }
                     if p.index == 30200 {
                         assert_eq!(p.parameter, pos[1]);
                         p.parameter = -1;
@@ -1218,26 +1306,30 @@ fn monster_salvo_mind() -> Result<()> {
     let slot = m.data.attack_slot(16).unwrap();
     let args = vec![0x111, 11, 15, 0xffff];
     assert!(!m.receive_lotus_mind(args.clone()));
-    m.switch(State::Attack(slot), 0)?;
+    m.switch(State::Attack(slot), 5000)?;
+    assert!(!m.receive_lotus_mind(args.clone()));
+    m.switch(State::Attack(slot), 5001)?;
     assert_eq!(
         m.attached.iter().map(|(a, _)| a.layer).collect::<Vec<_>>(),
-        [-200, 400]
+        [-500, -400, -300, -200, -100, -100, 400]
     );
     assert!(!m.receive_lotus_mind(vec![0x111, 11, 15]));
     assert!(!m.receive_lotus_mind(vec![0x111, 11, 1, 0xffff]));
     assert!(m.receive_lotus_mind(args.clone()));
     assert!(!m.receive_lotus_mind(args.clone()));
     player.runtime.resources.worn_ids[17] = 22053;
-    m.apply_lotus_mind(&mut player)?;
+    m.apply_lotus_mind(&mut player, true)?;
     assert!(!player.runtime.has_active_status(ActiveStatus::Confuse));
     player.runtime.resources.worn_ids[17] = 0;
-    m.switch(State::Attack(slot), 20)?;
+    m.switch(State::Waiting, 5020)?;
+    m.switch(State::Attack(slot), 10021)?;
     assert!(m.receive_lotus_mind(args));
-    m.apply_lotus_mind(&mut player)?;
+    m.apply_lotus_mind(&mut player, true)?;
     assert!(player.runtime.has_active_status(ActiveStatus::Confuse));
-    m.switch(State::Attack(slot), 40)?;
+    m.switch(State::Waiting, 10040)?;
+    m.switch(State::Attack(slot), 15041)?;
     assert!(m.receive_lotus_mind(vec![0x111, 11, 3, 0xffff]));
-    m.apply_lotus_mind(&mut player)?;
+    m.apply_lotus_mind(&mut player, true)?;
     assert!(!player.runtime.has_active_status(ActiveStatus::Stun));
     Ok(())
 }

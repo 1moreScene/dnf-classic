@@ -22,6 +22,7 @@ impl RemovalChild {
     fn from_removed(o: &PassiveObject) -> Option<Self> {
         let (definition,level,clamp_z)=match &o.definition.class {
             factory::Class::GhoulSkullBomb(d)=>(d,0,false),
+            factory::Class::CNFallingBone(d)=>(d,0,true),
             factory::Class::CNCreateOnDestroyObject(Some(d),level)=>(d,*level,true),
             _=>return None,
         };
@@ -36,14 +37,16 @@ impl RemovalChild {
             master,
             parent,
             network: o.peer_id.map(|id| id[0]),
-            position: {let mut p=o.position();if clamp_z{p[2]=p[2].max(0);}p},
+            position: {let mut p=o.position();
+                if matches!(o.definition.class, factory::Class::CNFallingBone(_)) {p[2]=0;}
+                else if clamp_z{p[2]=p[2].max(0);}p},
             right: o.motion.right,
             definition: definition.clone(),
             level,
         })
     }
     /// 同一名角色可以同时有多个未落地的炸弹，按移除位置和方向区分。
-    fn accepts(&self, p: &StationaryObjectPacket<0>) -> bool {
+    pub(super) fn accepts(&self, p: &StationaryObjectPacket<0>) -> bool {
         self.parent == p.owner
             && self.network == Some(p.identity[0])
             && self.definition.index == u32::from(p.index)
@@ -53,6 +56,14 @@ impl RemovalChild {
     }
 }
 impl PassiveObject {
+    /// 93D453 清除存活位后，4AAEF5、4AB360 只允许创建席注销。保留首次终点，避免观察席在
+    /// 等待 17h 时继续按累计年龄积分，导致 6B7000 的后继位置与原物件脱节。
+    pub(super) fn hold_for_removal(&mut self) -> bool {
+        self.awaiting_removal = !self.native_controls()
+            && matches!(self.definition.class, factory::Class::CNCreateOnDestroyObject(Some(_), _));
+        self.awaiting_removal
+    }
+
     /// 只向存活、装有对应 ACT 的本地对象派发别的对象离场的事件。
     fn observes_removal(&self) -> bool {
         !self.dead
@@ -391,6 +402,14 @@ impl ObjectWorld {
             binding,
         )
     }
+    /// 4FA3A0 的父身份和控制席不同。即使 MAP 行已在本帧注销，15h 仍带有它的原始网络域。
+    pub(super) fn bind_child_source(&mut self, parent: Identity) {
+        if parent[0] == dnf_protocol::peer::MAP_OBJECT_NETWORK {
+            let child = self.instances.last_mut().expect("已创建子物件");
+            child.map_source_level = Some(child.source_level);
+        }
+    }
+
     /// 4FA3A0 以发出请求的对象为归属，网络号沿用其控制端。创建消息先于首帧行为。
     pub(crate) fn send_child(
         &mut self,
@@ -402,6 +421,7 @@ impl ObjectWorld {
         now: i32,
     ) -> Result<u32> {
         ensure!(!self.remote, "remote child creation");
+        let from_monster = matches!(spawn.master, Some(Key::Monster(_)));
         let index = spawn.definition.index.try_into()?;
         let level = spawn.level;
         let id = self.stationary(
@@ -412,6 +432,11 @@ impl ObjectWorld {
             network,
             None,
         )?;
+        self.bind_child_source(parent);
+        // 与怪物 ACT 的 15 相同，首帧即有攻击权。单人模式没有 collect_peer，不能等网络发包才登记。
+        if from_monster {
+            self.published.insert([network, id as u16]);
+        }
         self.messages.push(
             StationaryObjectPacket {
                 owner: Some(parent),
@@ -435,7 +460,13 @@ impl ObjectWorld {
             .instances
             .iter()
             .filter(|o| o.dead &&!o.remote)
-            .filter_map(RemovalChild::from_removed)
+            .filter_map(|o| {
+                let child = RemovalChild::from_removed(o)?;
+                if let Some(id) = o.peer_id {
+                    self.removal_parents.push(id);
+                }
+                Some(child)
+            })
             .collect();
         if children.is_empty() {
             return Ok(());
@@ -471,8 +502,30 @@ impl ObjectWorld {
                 && c.particle.is_empty()
                 && c.controller.is_some_and(|who| who[0] == p.identity[0])
                 && c.level == p.parameter
-                && c.direction.is_none_or(|dir| dir == p.direction)
+                && c.direction.map_or_else(|| p.direction.horizontal(), |dir| dir == p.direction)
                 && (c.index == u32::from(p.index) || c.choices.contains(&u32::from(p.index)))
+        })
+    }
+
+    /// 6BC9DD 的递减创建没有 ACT 记录。分发与安装使用同一个父对象及其一次性标志。
+    fn snow_parent(&self, p: &StationaryObjectPacket<0>) -> Option<usize> {
+        let parent = p.owner?;
+        if !matches!(p.index, 48045 | 48049 | 48053)
+            || p.identity == parent || p.identity[0] != parent[0] || p.identity[1] == u16::MAX
+        {
+            return None;
+        }
+        self.instances.iter().position(|o| {
+            o.peer_id == Some(parent)
+                && !o.dead
+                && !o.snow_emitted
+                && matches!(o.definition.class, factory::Class::SnowFall)
+                && o.definition.index == u32::from(p.index)
+                && o.level > 0
+                && p.parameter == o.level - 1
+                && p.direction == o.motion.right.into()
+                && o.position()[..2] == p.position.map(i32::from)[..2]
+                && (5..400).contains(&p.position[2])
         })
     }
 
@@ -480,6 +533,7 @@ impl ObjectWorld {
     pub fn awaits_child(&self, p: &StationaryObjectPacket<0>) -> bool {
         self.remote
             && (self.expected_child(p).is_some()
+                || self.snow_parent(p).is_some()
                 || self.expected_removals.iter().any(|c| c.accepts(p)))
     }
 
@@ -490,6 +544,15 @@ impl ObjectWorld {
         p: &StationaryObjectPacket<0>,
         now: i32,
     ) -> Result<Option<bool>> {
+        // 695317 从前一枚物件的 +81C/+820 转交参数。怪物 ACT 没有角色蓄力字节。
+        if let Some([network, _]) = p.owner
+            && self.owns_source_child(p)
+        {
+            let previous = std::mem::replace(&mut self.remote, true);
+            let result = self.receive_source_child(p, network, now);
+            self.remote = previous;
+            return result.map(Some);
+        }
         if self.expected_child(p).is_none() {
             return Ok(None);
         }
@@ -520,17 +583,7 @@ impl ObjectWorld {
             .iter()
             .find(|o| o.peer_id == Some(parent))
             .map(|o| o.candidate().key);
-        if let Some(i) = self.instances.iter().position(|o| {
-            o.peer_id == Some(parent)
-                && !o.snow_emitted
-                && matches!(o.definition.class, factory::Class::SnowFall)
-                && o.definition.index == u32::from(p.index)
-                && o.level > 0
-                && p.parameter == o.level - 1
-                && p.direction == o.motion.right.into()
-                && o.position()[..2] == p.position.map(i32::from)[..2]
-                && (5..400).contains(&p.position[2])
-        }) {
+        if let Some(i) = self.snow_parent(p) {
             let def = self.instances[i].definition.clone();
             self.stationary(
                 ObjectSpawn {
@@ -615,6 +668,7 @@ impl ObjectWorld {
             self.expected_children.insert(i, pending);
             return Err(error);
         }
+        self.bind_child_source(pending.0);
         Ok(true)
     }
     /// 当前对象世界的本地编号和其他角色的相同编号属于不同实例。
@@ -779,6 +833,7 @@ impl ObjectWorld {
     /// 单人房不会调用 take_messages。释放本帧的对等消息，保留继续执行所需的角色和场景输出。
     pub(crate) fn discard_peer_messages(&mut self) {
         self.contact_messages.clear();
+        self.removal_parents.clear();
         self.messages.clear();
         for o in &mut self.instances {
             o.messages.clear();
@@ -790,6 +845,7 @@ impl ObjectWorld {
 
     /// 取出尚未发送的请求，包含已在本帧被回收的实例。
     pub fn take_messages(&mut self) -> Vec<PeerMessage> {
+        self.removal_parents.clear();
         for o in &mut self.instances {
             self.messages.append(&mut o.messages);
         }
@@ -851,6 +907,11 @@ impl ObjectWorld {
     }
     /// 63F3A4 从当前状态的来源取技能，不把预警时刻的等级当成异常等级。
     pub(crate) fn receive_state_with_source(&mut self, p: &SetStatePacket, now: i32, mut source: Option<crate::skill::SkillSource<'_>>) -> Result<()> {
+        if p.network_id == dnf_protocol::peer::MAP_OBJECT_NETWORK
+            && self.receive_gravity(p, now)?
+        {
+            return Ok(());
+        }
         // 62CE30、62DA40 也接收由怪物 15h 创建的实例。所属席位仍由外层按网络域核对。
         if p.network_id != dnf_protocol::peer::MAP_OBJECT_NETWORK
             && self.instances.iter().any(|o| o.peer_id == Some([p.network_id, p.object_id]) && o.plant_device()) {
@@ -898,10 +959,8 @@ impl ObjectWorld {
                 || (p.state == 3 && o.received_state == Some(2)
                     && matches!(o.definition.class, factory::Class::CNNugolBall(_)))
                 || o.overgrowth_state_allowed(p.state)
-                || o.definition
-                    .action(ActionTarget::Custom(usize::from(
-                        p.state - FIRST_CUSTOM_STATE
-                    )))
+                || p.state.checked_sub(o.definition.first_custom_state())
+                    .and_then(|i| o.definition.action(ActionTarget::Custom(usize::from(i))))
                     .is_some(),
             "unknown object state"
         );
@@ -922,17 +981,23 @@ impl ObjectWorld {
         o.destroy()?;Ok(true)
     }
 
-    /// 强制销毁只接受经过 13、方向和拦截窗口校验的那位角色，不回送 17。
-    pub fn receive_interception(&mut self, id: Identity, target: Identity) -> Result<bool> {
-        let Some(o) = self.instances.iter_mut().find(|o| {
-            !o.dead && o.peer_id == Some(id) && o.interceptor == Some(target) && o.permits_forced_removal()
-        }) else { return Ok(false) };
+    /// 已经核对发起席和目标的 4A5DD0(1)，同一登记号不能重复触发后继或再次发布。
+    pub(crate) fn receive_forced_removal(
+        &mut self, id: Identity, permitted: impl Fn(&PassiveObject) -> bool,
+    ) -> Result<bool> {
+        let Some(o) = self.instances.iter_mut().find(|o| !o.dead && o.peer_id == Some(id) && permitted(o))
+        else { return Ok(false); };
         self.published.remove(&id);
-        o.destroy()?;
+        o.destroy_with_request(false)?;
         if let Some(child) = RemovalChild::from_removed(o) {
             self.expected_removals.push(child);
         }
         Ok(true)
+    }
+
+    /// 强制销毁只接受经过 13、方向和拦截窗口校验的那位角色，不回送 17。
+    pub fn receive_interception(&mut self, id: Identity, target: Identity) -> Result<bool> {
+        self.receive_forced_removal(id, |o| o.interceptor == Some(target) && o.permits_forced_removal())
     }
 
     /// 51D332…51D39B 只由控制端销毁指定队伍的必毁物件，保留普通物件的触发器和计时。
@@ -951,18 +1016,21 @@ impl ObjectWorld {
     pub fn receive_destroy(&mut self, id: Identity) -> Result<()> {
         ensure!(self.remote, "local object cannot receive peer command");
         self.expect_sunken_children();
-        if let Some(o) = self
-            .instances
-            .iter_mut()
-            .find(|o| o.peer_id == Some(id) && !o.dead)
-        {
-            o.egg_pool();
-            o.destroy()?;
-            if let Some(child) = RemovalChild::from_removed(o) {
-                self.expected_removals.push(child);
-            }
-        }
+        self.receive_registered_removal(id)?;
         Ok(())
+    }
+
+    /// 9459A1 在发射席和对象号核对后调用。怪物表可同时包含换主之前和之后的投掷物。
+    pub(crate) fn receive_registered_removal(&mut self, id: Identity) -> Result<bool> {
+        let Some(o) = self.instances.iter_mut().find(|o| o.peer_id == Some(id) && !o.dead) else {
+            return Ok(false);
+        };
+        o.egg_pool();
+        o.destroy()?;
+        if let Some(child) = RemovalChild::from_removed(o) {
+            self.expected_removals.push(child);
+        }
+        Ok(true)
     }
     /// 4AA360 的父对象读取在原创建调用内完成。这里 ACT、PTL 和收包分批处理，跨批次只保留属性。
     pub(super) fn preserve_creation_sources(&mut self) {
@@ -975,6 +1043,8 @@ impl ObjectWorld {
                 Some(c.master.unwrap_or_else(|| self.local_key(*id)))
             } else { None }
         }).chain(self.expected_children.iter().filter_map(|(_,c)| c.master))
+            // 6CBE6D 在预警结束才创建子对象；发出预警的短命 OBJ 可能已经销毁。
+            .chain(self.instances.iter().filter(|o| o.warning.is_some()).filter_map(|o| o.master))
             .chain(self.expected_removals.iter().map(|c| c.master))
             .filter_map(|key| match key {
                 Key::Passive(owner, id) if owner == self.owner => Some(id),

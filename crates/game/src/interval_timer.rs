@@ -21,6 +21,20 @@ impl IntervalTimer {
             count: 0,
         }
     }
+    /// B2FA40 更新已构造的实例时不改 +A 的启动标记、+C 的上次时刻和 +10 的次数。
+    pub(crate) fn configure(
+        &mut self,
+        interval: i32,
+        limit: i32,
+        reset_from_check: bool,
+        immediate: bool,
+    ) {
+        self.interval = interval;
+        self.limit = limit;
+        self.reset_from_check = reset_from_check;
+        self.immediate = immediate;
+    }
+
     /// B2FA60 清启动位与已触发次数，保留原间隔、上限和两个计时标志。
     pub(crate) fn reset(&mut self) {
         self.previous = None;

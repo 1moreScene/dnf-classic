@@ -605,7 +605,10 @@ impl Client {
             peer::MapApcPacket::decode(&p.body)?;
         } else if (p.kind, p.opcode) == (2, peer::CREATE_APC) {
             let actor = peer::SummonActorPacket::decode(p.opcode, &p.body)?;
-            if actor.options == peer::SummonOptions::equipment(actor.options.duration) {
+            if actor.options == peer::SummonOptions::equipment(actor.options.duration)
+                || (actor.source[0] == peer::MAP_OBJECT_NETWORK
+                    && actor.options == peer::SummonOptions::action(actor.options.duration, false))
+            {
                 self.stream.write_all(&p.encode())?;
             }
         }

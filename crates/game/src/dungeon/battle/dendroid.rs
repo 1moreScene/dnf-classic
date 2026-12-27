@@ -455,11 +455,7 @@ impl Monster {
             self.objects.effects.push(clip.following(
                 now,
                 position,
-                [
-                    0,
-                    1,
-                    height + crate::character::casting::GAUGE_HEIGHT_OFFSET,
-                ],
+                crate::character::casting::completion_offset(height),
                 true,
             )?);
             t.gauge_start = None;

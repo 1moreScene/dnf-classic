@@ -94,6 +94,7 @@ impl PassiveObject {
                 facing: player.runtime.resources.facing,
                 impulse: Some([200, 200]),
                 shakeable: true,
+                protect_target: false,
                 attached_at: None,
             },
         }));

@@ -656,6 +656,12 @@ impl Decision {
                 Self::Import(tree) => node = tree,
                 Self::Think(test, yes, no) => {
                     let result = match test {
+                        // 5458E9 的目标状态 −1 表示两个目标指针都为空。53A6F6、53A887、
+                        // 53AA56、53BEDE 仅让本次几何判断为假，仍执行脚本的假分支。
+                        Condition::TargetDirection
+                        | Condition::InAttackArea(_)
+                        | Condition::BoxArea(..)
+                        | Condition::Surround(_) if env.target_state == -1 => false,
                         Condition::External(op) => external(*op)? != 0.,
                         Condition::HpDown(mode, threshold) => Condition::hp_down(
                             *mode, *threshold, external(Operation::PreviousHp)?, env.hp,
@@ -719,6 +725,8 @@ impl Decision {
                             Variable::CurrentHp => env.hp[0] as f32,
                             Variable::MyState => env.state as f32,
                             Variable::TargetState => env.target_state as f32,
+                            // 5458A5 无目标仍写入距离零，不用占位坐标计算距离。
+                            Variable::TargetDistance if env.target_state == -1 => 0.,
                             Variable::TargetDistance => query(Query::TargetDistance)? as f32,
                             Variable::Random => env.random as f32,
                             Variable::Command => env.command as f32,

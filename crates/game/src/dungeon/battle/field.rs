@@ -9,6 +9,39 @@ use dnf_pvf::equipment::ChangeStatus;
 use crate::passive_object::breakable::plants::Target as PlantTarget;
 
 impl Battle {
+    /// 54D240 在场 APC 和怪物共用房间重力，正在浮空的轴保留原速度。
+    pub fn set_map_gravity(&mut self, adjustment: i32) -> Result<()> {
+        use crate::physics::{BASE_GRAVITY, GravityParameters};
+        self.summons.map_adjustment = adjustment;
+        for apc in &mut self.apcs {
+            apc.player.runtime.set_map_gravity(adjustment)?;
+        }
+        for m in &mut self.monsters {
+            let previous = m.reaction.map_adjustment;
+            if previous == adjustment {
+                continue;
+            }
+            m.reaction.map_adjustment = adjustment;
+            if let Some(axes) = m.summon.as_mut().and_then(|s| s.launch.as_mut()) {
+                axes[2].acceleration = BASE_GRAVITY + adjustment;
+            }
+            if m.state == State::Damage && let Some(axes) = &mut m.reaction.axes {
+                axes[2].acceleration = BASE_GRAVITY + adjustment;
+            }
+            if let Some(axes) = &mut m.attack_motion.axes {
+                if matches!(m.state, State::Jump(_)) && let Some((_, speed)) = m.data.attack_motion.jump {
+                    axes[2].acceleration = GravityParameters {
+                        base_gravity: BASE_GRAVITY, actor_adjustment: 0,
+                        map_adjustment: Some(adjustment), jump_speed: speed, jump_speed_multiplier: 1.,
+                    }.acceleration(false)?;
+                } else if axes[2].acceleration == BASE_GRAVITY + previous {
+                    axes[2].acceleration = BASE_GRAVITY + adjustment;
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// 与 ACT 场景共用双标识，额外保存植物使用的伪装、束缚及足迹。无植物的房间无需建立。
     pub(super) fn plant_targets<'a>(
         &self,
@@ -53,8 +86,8 @@ impl Battle {
             world.plant_targets = self.plant_targets(players);
         }
     }
-    /// 944CEE 用来源标识定位 MAP 或动态植物，席位和新对象身份仍按 4FA519 检查。
-    pub fn receive_plant_creation<const N: usize>(
+    /// 944CEE 用来源标识定位 MAP 机关或动态植物，席位和新对象身份仍按 4FA519 检查。
+    pub fn receive_device_creation<const N: usize>(
         &mut self,
         sender: u16,
         world: Option<&mut ObjectWorld>,
@@ -65,12 +98,12 @@ impl Battle {
         let Some(owner) = p.owner else {
             return Ok(None);
         };
-        let plant = |o: &PassiveObject| o.network_identity() == Some(owner) && o.plant_device();
+        let device = |o: &PassiveObject| o.network_identity() == Some(owner) && (o.plant_device() || o.definition.index == 1028);
         let map = owner[0] == dnf_protocol::peer::MAP_OBJECT_NETWORK;
         let monster = if map {
             if !world
                 .as_ref()
-                .is_some_and(|w| w.instances.iter().any(plant))
+                .is_some_and(|w| w.instances.iter().any(device))
             {
                 return Ok(None);
             }
@@ -79,7 +112,7 @@ impl Battle {
             let Some(i) = self
                 .monsters
                 .iter()
-                .position(|m| m.objects.instances.iter().any(plant))
+                .position(|m| m.objects.instances.iter().any(device))
             else {
                 return Ok(None);
             };
@@ -104,14 +137,20 @@ impl Battle {
             if owner[0] != p.identity[0] {
                 return Ok(Some(false));
             }
+            if let Some(accepted) = self.monsters[i].objects.receive_monster_rock(p, now)? {
+                if accepted { self.summons.shots.insert(p.identity); }
+                return Ok(Some(accepted));
+            }
             self.monsters[i].objects.receive_plant_child(p, None, now)
         } else {
             if sender != self.host_actor() {
                 return Ok(Some(false));
             }
-            world
-                .context("missing MAP object table")?
-                .receive_plant_child(p, Some(actor), now)
+            let world = world.context("missing MAP object table")?;
+            if let Some(o) = world.instances.iter_mut().find(|o| o.network_identity() == Some(owner) && o.definition.index == 1028) {
+                return o.receive_rock_child(p, actor, now).map(Some);
+            }
+            world.receive_plant_child(p, Some(actor), now)
         }
     }
     /// 61E9E0 按房间对象顺序选首个 3/8 领主，已死亡但未回收的本体仍保留身份。

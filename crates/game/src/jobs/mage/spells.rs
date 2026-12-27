@@ -207,15 +207,43 @@ impl Spells {
         }
         if selected!=17 || p.data.len()!=2 {return Ok(false);}
         let fraction=u16::from_le_bytes(p.data.as_slice().try_into()?);if fraction>1000{return Ok(false);}
-        let skill=&r.skills.skills[&17];if p.parameter!=skill.level{return Ok(false);}
-        let count=skill.static_data(1,Some(modifier));
-        if count<=0 || !(0..count).any(|i|i*360/count==i32::from(p.motion.rotation[0])) {return Ok(false);}
-        let mut doc=t.particle.as_ref().context("missing fluorescent particle")?.as_ref().clone();
-        doc.life=Some(crate::numeric::truncate_i32(crate::random::interpolate_range(skill.level_data(2,skill.level,Some(modifier)) as f32,
-            skill.level_data(3,skill.level,Some(modifier)) as f32,i32::from(fraction),1000)));
-        doc.rotation[0]=i32::from(p.motion.rotation[0]);
-        if moving::movement(&doc,p.motion.position,p.motion.right)?!=p.motion{return Ok(false);}
-        self.moving(t,r,world,doc.into(),p,modifier,true)?;Ok(true)
+        let Some(doc)=Self::fluorescent_motion(t,r,modifier,&p,Some(fraction))? else{return Ok(false)};
+        self.moving(t,r,world,doc,p,modifier,true)?;Ok(true)
+    }
+
+    /// 743170 的施法包可精确复算蓄力。82823C 的复制包没有蓄力 WORD，寿命须能由该技能插值得到。
+    fn fluorescent_motion(
+        t: &Template, r: &CharacterRuntime, modifier: &mut SkillModifierChain,
+        p: &PassiveObjectPacket<ParticleMovement>, fraction: Option<u16>,
+    ) -> Result<Option<Arc<ParticleDocument>>> {
+        let Some(skill) = r.skills.skills.get(&17) else {return Ok(None)};
+        if p.parameter != skill.level || u32::from(p.index) != t.definition.index {return Ok(None);}
+        let count = skill.static_data(1, Some(modifier));
+        if count <= 0 || !(0..count).any(|i| i*360/count == i32::from(p.motion.rotation[0])) {
+            return Ok(None);
+        }
+        let min = skill.level_data(2, skill.level, Some(modifier)) as f32;
+        let max = skill.level_data(3, skill.level, Some(modifier)) as f32;
+        let matches_life = |n| crate::numeric::truncate_i32(crate::random::interpolate_range(min,max,n,1000)) == p.motion.life;
+        let possible = match fraction {
+            Some(n) => matches_life(i32::from(n)),
+            None => (0..=1000).any(matches_life),
+        };
+        if !possible {return Ok(None);}
+        let mut doc = t.particle.as_ref().context("missing fluorescent particle")?.as_ref().clone();
+        doc.life = Some(p.motion.life);
+        doc.rotation[0] = i32::from(p.motion.rotation[0]);
+        if moving::movement(&doc,p.motion.position,p.motion.right)? != p.motion {return Ok(None);}
+        Ok(Some(doc.into()))
+    }
+
+    /// 多席互发的 15h 可以先收到复制物。只复用已加载的技能声明，不为复制物执行角色的 +374。
+    pub(in crate::jobs) fn copied_light(
+        &self, r: &CharacterRuntime, modifier: &SkillModifierChain, p: &PassiveObjectPacket<ParticleMovement>,
+    ) -> Result<Option<crate::passive_object::reflection::ProjectileSnapshot>> {
+        let Some(t) = self.templates.get(&17) else {return Ok(None)};
+        let Some(doc) = Self::fluorescent_motion(t, r, &mut modifier.clone(), p, None)? else {return Ok(None)};
+        Ok(Some(crate::passive_object::reflection::ProjectileSnapshot::from_motion(t.definition.clone(),doc,p)))
     }
     /// 强化星弹的档位已经在报文参数中给出，接收端仅复算对应的完整附加数据。
     pub fn receive_stationary<const N:usize>(&self,r:&CharacterRuntime,world:&mut ObjectWorld,modifier:&mut SkillModifierChain,

@@ -1,4 +1,5 @@
 """龙人之塔。枚举地图，隔离执行 Citris-60 工厂、格挡、暴击、心脏攻击和分身请求。"""
+import os
 import subprocess
 import unittest
 from collections import Counter
@@ -23,7 +24,9 @@ class SkyDragon(unittest.TestCase):
 
     def test_rooms(self):
         """普通、指定、封印图去重。三个领主摆放行保留 MAP 下标。"""
-        example = ROOT / 'target/debug/examples/dungeon_object_audit.exe'
+        example = ROOT / os.environ.get('CARGO_TARGET_DIR', 'target') / 'debug/examples/dungeon_object_audit'
+        if os.name == 'nt':
+            example = example.with_suffix('.exe')
         pvf, census = load_inputs(example if example.exists() else None)
         layout = census['dungeons']['11']
         self.assertFalse(layout['errors'])
@@ -52,6 +55,125 @@ class SkyDragon(unittest.TestCase):
         ]:
             label, _, *addresses = dispatch(image, index)
             self.assertEqual([label, *addresses], [name, vt, update, switch, ai])
+
+    def test_initial_mode(self):
+        """原版 +60C 在模式零只发出一次 +618，下一轮才分派新模式。"""
+        for vt, role in [(0xe14104, 0), (0xe1489c, 0), (0xe1b11c, 0),
+                         (0xe1bf0c, 0), (0xe1b814, 3)]:
+            m, obj, _, calls, stub = scene()
+            m.write(obj, vt)
+            m.write(obj + 0x22dc, 0)
+            m.write(obj + 0x2268, role)
+            m.write(obj + 0x2430, 0x2020000)
+            m.write(0x108c6e8, 0x2030000)
+            m.write(0x2030000, 0x2040000)
+            m.write(0x204008c, 0x2050000)
+            stub(0x2050000, 0, 0x2060000)
+            self.assertEqual(m.read(vt + 0x6dc), 0x500d20)
+            for offset in [0x98, 0x9c, 0x44]:
+                stub(m.read(vt + offset))
+            for addr in [0x50b180, 0x92b830, 0x7fdbe0, 0x4a8e70]:
+                stub(addr)
+            stub(0x40ecb0, 1)
+            change = m.read(vt + 0x618)
+            stub(change, 1)
+            m.call(m.read(vt + 0x60c), obj)
+            self.assertEqual([c for c in calls if c[0] == change], [(change, 15 if role else 13)])
+
+    def test_alert_projectile(self):
+        """执行 7FECC0，仅通过 +1C0 的来源继续查角色，STUCK 不拦截通知。"""
+        for passive, particle in [(0, 0), (0, 1), (1, 0), (1, 1)]:
+            m, obj, _, calls, stub = scene()
+            vt, source = 0xe1b11c, 0x2020000
+            m.write(obj, vt)
+            m.write(source, vt)
+            m.write(obj + 0x3030, 5000, 60)
+            stub(0x4a8e70, 0, 1)
+            stub(0x92b830)
+            stub(0xbc3b90, 0, 5001)
+            stub(0x7fe970, 3)
+            self.assertEqual(m.read(vt + 0x1c0), 0x4f8d30)
+            stub(m.read(vt + 0x2c), 1, passive)
+            m.write(source + 0xc8, 0x2030000)
+            m.write(0x2030078, particle)
+            owner = m.read(vt + 0x2bc)
+            stub(owner)
+            for stuck in [0, 1]:
+                calls.clear()
+                m.call(0x7fecc0, obj, source, 0, stuck)
+                self.assertIn((m.read(vt + 0x2c), 0x21), calls)
+                self.assertEqual(calls.count((owner,)), passive and particle)
+                self.assertEqual(calls[-1], (0x7fe970, source, 0, stuck))
+
+    def test_heart_assignment(self):
+        """贯通 7FD070、4BE060 和 4C3A30，核对实写 HP 与 14h 的差额。"""
+        from reference_hp_request_exe import OriginalHpRequest
+        from unicorn import UC_HOOK_CODE
+        from unicorn.x86_const import UC_X86_REG_EAX, UC_X86_REG_ECX, UC_X86_REG_ESP
+
+        class HeartRequest(OriginalHpRequest):
+            """控制权按调用对象区分，攻击者在本席，受体允许位于另一席。"""
+
+            def __init__(self):
+                """保留 4BBE00 的原写入顺序，只拦截网络发送器的外部接口。"""
+                super().__init__()
+                self.reports = []
+                for offset, name, pop in [(0x20, 'byte', 4), (0x34, 'block', 8)]:
+                    address = self.code + 0x7600 + offset
+                    self.cpu.mem_write(address, bytes([0xc2, pop, 0]))
+                    self.write_i(self.writer_table + offset, address)
+                    self.request_callbacks[address] = name
+                    self.cpu.hook_add(UC_HOOK_CODE, self.send, begin=address, end=address)
+
+            def send(self, cpu, address, size, data):
+                """0Ch 仍由原夹具校验。另记录 14h 的身份、接触、差值和实际 HP。"""
+                stack = cpu.reg_read(UC_X86_REG_ESP)
+                value = self.read_i(stack + 4)
+                kind = self.request_callbacks[address]
+                if kind == 'begin':
+                    self.report = value == 0x14 and self.read_i(stack + 8) == 2
+                if not self.report:
+                    return super().send(cpu, address, size, data)
+                if kind == 'begin':
+                    self.fields = []
+                elif kind == 'send':
+                    self.reports.append(self.fields)
+                elif kind == 'block':
+                    self.fields.append(int.from_bytes(cpu.mem_read(value, self.read_i(stack + 8)), 'little'))
+                else:
+                    self.fields.append(value & 0xff if kind == 'byte' else value)
+                cpu.reg_write(UC_X86_REG_EAX, 0)
+
+            def controlled(self, cpu, address, size, data):
+                """对应 7FD0BA 和 4BE060 的两次独立 4A8E70 查询。"""
+                local = cpu.reg_read(UC_X86_REG_ECX) != self.actor or self.environment['controlling']
+                cpu.reg_write(UC_X86_REG_EAX, int(local))
+
+        m = HeartRequest()
+        m.write_i(m.actor_table + 0x40c, 0x4be060)
+        m.cpu.mem_write(0x507fa0, bytes.fromhex('c20c00'))
+        m.cpu.mem_write(m.read_i(0xe1b814 + 0x40), bytes.fromhex('b811020000 c3'))
+        m.cpu.mem_write(m.read_i(0xe1b814 + 0x44), bytes.fromhex('b810270000 c3'))
+        m.cpu.mem_write(m.read_i(0xe1b814 + 0x23c), bytes.fromhex('b808000000 c3'))
+        for hp, controlling in [(1, True), (2, True), (3, True), (101, True), (101, False)]:
+            m.reports.clear()
+            m.request(dict(environment=dict(maximum=[1000], controlling=controlling, overkill_eligible=False,
+                                            now_ms=17),
+                           state=dict(value=hp, dead=False, synchronization_started_ms=-1), operations=[]))
+            m.calls = []
+            source = m.allocate(0x3100)
+            m.write_i(source, 0xe1b814)
+            m.protect(source + 0x20dc, 1)
+            contact = m.allocate(48)
+            # OriginalSkills 的 438B60 从测试槽直接读取单精度坐标。
+            for i, bits in enumerate([0x3fc00000, 0x40000000, 0x40400000, 0x40800000, 0x40a00000, 0x40c00000]):
+                m.write_i(contact + 8 * i, bits)
+            m.call(0x7fd070, [m.actor, contact, 0], receiver=source)
+            remaining = hp // 3 if controlling else hp
+            self.assertEqual(m.call(0x402180, [], receiver=m.actor + 0x1ae4), remaining)
+            delta = hp - hp // 3
+            self.assertEqual(m.reports, [[0x211, 10000, 37, 501, 0x3fc00000, 2, 3, 4, 5, 6,
+                                          delta, delta, remaining, 1, 0, 0]])
 
     def test_wing_reaction(self):
         """801610 只覆盖非 STUCK、非霸体命中的 +118，8A2657 对应 knuck back。"""
@@ -196,14 +318,15 @@ class SkyDragon(unittest.TestCase):
         m, obj, vt, _, stub = scene()
         src, atk, out = 0x2020000, 0x2030000, 0x2040000
         m.write(src, vt)
-        stub(0x5067a0, 2, 2)
+        stub(0x5067a0, 2, 0)
         stub(m.read(vt + 0x1a8), 0, atk)
         for enabled, kind, expected in [(0,0,100),(1,0,34),(1,1,25),(1,2,100)]:
             m.write(obj+0x3008, enabled)
             m.write(atk+0x18, 0)
             m.write(atk+0x178, kind)
             m.write(out, 100)
-            m.call(m.read(vt+0x32c), obj, out, src)
+            response = m.call(m.read(vt+0x32c), obj, out, src)
+            self.assertEqual(response, 2 if enabled else 0)
             self.assertEqual(m.read(out), expected)
 
     def test_critical(self):
@@ -225,14 +348,14 @@ class SkyDragon(unittest.TestCase):
         stub(0x4a8e70,0,1)
         stub(m.read(vt+0x2c),1,1)
         stub(m.read(vt+0x240),0,101)
-        deduct = m.read(vt+0x40c)
-        stub(deduct,3)
+        request = m.read(vt+0x40c)
+        stub(request,3)
         stub(0x4bbe00)
         for stuck in (1,0):
             calls.clear()
             result = m.call(0x7fd070,obj,src,0,stuck)
             self.assertEqual(result,0 if stuck else 68)
-            self.assertEqual([c for c in calls if c[0]==deduct],[] if stuck else [(deduct,33,0,obj)])
+            self.assertEqual([c for c in calls if c[0]==request],[] if stuck else [(request,33,0,obj)])
 
     def test_get_up(self):
         """隔离执行原版 7FDD70，核对普通怪物不发请求，领主直接取攻击槽三。"""

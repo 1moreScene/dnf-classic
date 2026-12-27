@@ -32,8 +32,14 @@ pub(super) struct Split {
     duration: i32,
     installed: bool,
 }
+/// 4FEF15 按受体记本次接触，异席的心脏攻击还要用原接触框核对 4BBE00。
+struct BodyContact {
+    target: [u16; 2],
+    pending: Option<(u32, [i16; 5])>,
+}
 #[derive(Default)]
 pub(super) struct Instance {
+    body_contacts: Vec<BodyContact>,
     pub(super) split: Option<Split>,
     divided: bool,
     hidden: bool,
@@ -119,16 +125,128 @@ impl Parameters {
     }
 }
 
-/// 7FD0E3…7FD10A 压栈的是商，+40C 根据当前生命扣减，余量只用于随后显示。
-pub(super) fn heart(p: &mut PlayerCharacter) -> Result<()> {
-    let hp = p.runtime.hp.value;
-    if hp >= 3 && !p.runtime.hp.dead && p.runtime.controlling {
-        p.runtime.request_hp(hp - hp / 3, true)?;
-    }
-    Ok(())
-}
-
 impl Monster {
+    /// 944736 在攻击者控制席仍需执行的本体回调。只转发具有这些回调的原动作。
+    pub(super) fn dragon_body_callback(&self) -> bool {
+        matches!(self.state, State::Attack(i) if self.info.monster_index == 50007
+            || (matches!(self.info.monster_index, 50 | 71) && self.data.skills[i].index == 1))
+    }
+
+    /// 同一攻击对每个受体只登记一次。STUCK 也占用本轮命中，但不会产生额外 14h。
+    pub(super) fn note_dragon_body_contact(&mut self, p: &HitPacket) -> bool {
+        let pending =
+            (self.dragon_heart() && !p.stuck).then_some((p.contact_x_bits, p.contact_remaining));
+        let contacts = &mut self.dragon.as_mut().unwrap().body_contacts;
+        if contacts.iter().any(|c| c.target == p.target) {
+            return false;
+        }
+        contacts.push(BodyContact {
+            target: p.target,
+            pending,
+        });
+        true
+    }
+
+    /// 4BE060 在异席不写 HP，4BBF74 因而读回原值。只接收相同对象、接触框和原差额的一次回报。
+    pub(super) fn take_heart_report(&mut self, p: &dnf_protocol::peer::HpDamagePacket) -> bool {
+        if !p.critical
+            || p.hp <= 0
+            || p.damage != p.hp - p.hp / 3
+            || p.applied != p.damage
+            || p.additional != 0
+            || p.response != 0
+        {
+            return false;
+        }
+        let Some(c) = self.dragon.as_mut().and_then(|d| {
+            d.body_contacts.iter_mut().find(|c| {
+                c.target == p.target && c.pending == Some((p.contact_x_bits, p.contact_remaining))
+            })
+        }) else {
+            return false;
+        };
+        c.pending = None;
+        true
+    }
+
+    /// 7FD110…7FD125 以原 HP 减商同时写入两个伤害字段，4BBF74 单独取受体实际 HP。
+    fn heart_report(
+        &self,
+        target: [u16; 2],
+        contact: CollisionBox,
+        before: i32,
+        hp: i32,
+    ) -> dnf_protocol::peer::HpDamagePacket {
+        let damage = before - before / 3;
+        let mut report = crate::combat::damage_number::report(
+            self.identity(),
+            target,
+            contact,
+            crate::combat::damage::DamageCalculationResult {
+                damage,
+                critical: true,
+                recorded_additional_damage: 0,
+            },
+            before,
+            hp,
+            0,
+        );
+        report.applied = damage;
+        report
+    }
+
+    /// 7FD110 不检查 +40C 的返回值，异席向显示层和对等端发送原生命，不能代受体减血。
+    pub(super) fn report_remote_heart(
+        &self,
+        p: &HitPacket,
+        hp: i32,
+        position: [i32; 3],
+        registry: &mut summon::Registry,
+    ) {
+        if hp > 0 && self.dragon_heart() && !p.stuck {
+            let contact = crate::combat::hit_receive::hit_contact(p);
+            let report = self.heart_report(p.target, contact, hp, hp);
+            registry.native_reports.push((report, position));
+            registry.contact_creations.push(report.message());
+        }
+    }
+
+    /// 7FD070 位于受体 +274 之前。+40C(当前 HP / 3, 0, 来源) 请求剩余生命，正值延迟同步。
+    pub(super) fn heart_character(
+        &self,
+        p: &mut PlayerCharacter,
+        contact: CollisionBox,
+    ) -> Result<()> {
+        let r = &mut p.runtime;
+        let before = r.hp.value;
+        if before > 0 && r.request_hp(before / 3, false)? {
+            let target = r.network_identity.context("missing heart target")?;
+            r.record_damage_report(self.heart_report(target, contact, before, r.hp.value))?;
+        }
+        Ok(())
+    }
+
+    /// 7FD0C9 的活动对象包含召唤怪物，复用 +410 赋值、复活和死亡流程，不再触发一次受击。
+    pub(super) fn heart_monster(
+        &self,
+        target: &mut Monster,
+        contact: CollisionBox,
+        now: i32,
+    ) -> Result<()> {
+        let before = target.hp;
+        if before > 0 {
+            target.assign_act_hp(before / 3, now)?;
+            target.record_damage(self.identity(), before - before / 3);
+            target.sync.reports.push(self.heart_report(
+                target.identity(),
+                contact,
+                before,
+                target.hp,
+            ));
+        }
+        Ok(())
+    }
+
     /// E1B814 +314（7FCCA0）在 5074E0 返回后检查首个输出字节。4BBF84 按暴击标记写入 14h。
     pub(super) fn lakius_critical(
         &self,
@@ -197,6 +315,9 @@ impl Monster {
     pub(super) fn enter_dragon(&mut self, previous: State, now: i32) -> Result<()> {
         let p = self.data.dragon.as_ref().unwrap();
         let d = self.dragon.as_mut().unwrap();
+        if matches!(self.state, State::Attack(_)) {
+            d.body_contacts.clear();
+        }
         d.sound = false;
         d.backward = false;
         d.biting = false;
@@ -350,7 +471,8 @@ impl Monster {
     ) -> Result<()> {
         self.advance_native_ai_mode_base(target, now)?;
         if self.native_ai_mode.mode == 0 {
-            self.initialize_native_ai_mode(now)?;
+            // 800695、7FCD35、7FDF75 的 +6DC 初始化后不在同次分派再次读取新模式。
+            return self.initialize_native_ai_mode(now);
         }
         let mode = self.native_ai_mode.mode;
         let id = self.info.monster_index;
@@ -378,36 +500,46 @@ impl Monster {
                 4 | 5 if !target => 13,
                 4 if roll() % 100 < if lakius(id) { 20 } else { 10 } => 5,
                 5 if roll() % 100 < 30 => 4,
+                // 7FE085 发现状态十七已被打断时，先退出格挡模式。
+                22 if lakius(id) && self.state != State::Custom(0) => 13,
                 _ => return Ok(()),
             }
         };
         self.change_native_ai_mode(next, now)
     }
-    /// 7FE970、7FCAC0 先核对物理来源和正反面，倍率只属于这一击。
-    pub(super) fn dragon_contact(
+    /// 7FECC0 在 7FE970 之前检查 +1C0 的投射物与 +2BC 的角色归属，STUCK 也进入本回调。
+    pub(super) fn dragon_alert(
         &mut self,
-        attack: &AttackInfo,
-        x: i32,
-        damage: &mut i32,
-        controller: bool,
+        projectile: bool,
         source: Option<[u16; 2]>,
         now: i32,
         mut roll: impl FnMut() -> u32,
-    ) -> Result<()> {
-        let p = self.data.dragon.as_ref().unwrap();
-        let pos = self.position();
-        let d = self.dragon.as_mut().unwrap();
-        if controller
-            && let Some([delay, chance]) = p.call
+    ) {
+        if let Some([delay, chance]) = self.data.dragon.as_ref().and_then(|p| p.call)
             && ((roll() % 100) as i32) < chance
+            && projectile
+            && let Some(d) = &mut self.dragon
             && now.wrapping_sub(self.created).wrapping_sub(d.last_call) > delay
             && source.is_some()
         {
             d.alert = source;
         }
+    }
+
+    /// 7FE970 在 50A220 内只对这次碰撞开启 +3008，7FCAC0 修正的是 +314 的输入百分比。
+    pub(super) fn dragon_guard(
+        &mut self,
+        attack: &AttackInfo,
+        x: i32,
+        contact: CollisionBox,
+        defense: &mut crate::combat::defense_response::DefenseResponse,
+        controller: bool,
+        now: i32,
+    ) -> Result<()> {
         if !lakius(self.info.monster_index) || self.state != State::Custom(0) {
             return Ok(());
         }
+        let pos = self.position();
         if attack.attack_type != 0 || (x != pos[0] && (x > pos[0]) != self.right) {
             if controller {
                 self.change_native_ai_mode(13, now)?;
@@ -415,11 +547,15 @@ impl Monster {
             }
             return Ok(());
         }
-        *damage = guard_damage(*damage, attack.hit_attack_type);
-        let effects = p.guard.as_ref().unwrap();
+        if defense.kind != 3 {
+            defense.kind = 2;
+            defense.damage_percent = guard_percent(defense.damage_percent, attack.hit_attack_type);
+        }
+        let effects = self.data.dragon.as_ref().unwrap().guard.as_ref().unwrap();
+        let [x, _, z] = contact.center();
         self.objects.effects.push(effects[0].independent(
             now,
-            self.contact.unwrap_or(pos),
+            [x, pos[1], z],
             self.right,
         )?);
         self.objects
@@ -432,7 +568,7 @@ impl Monster {
 }
 
 /// 7FCB30、7FCB51 保留单精度常量，在乘法后向零截断。
-fn guard_damage(value: i32, kind: i32) -> i32 {
+fn guard_percent(value: i32, kind: i32) -> i32 {
     (f64::from(value)
         * f64::from(match kind {
             0 => 0.35f32,
@@ -559,6 +695,7 @@ impl Monster {
                 self.switch(State::Attack(i), now)?;
             }
         } else if matches!(self.state, State::Waiting | State::Moving)
+            && self.native_ai_mode.mode != 22
             && let Some((p, state, character)) = target
             && (matches!(state, 7 | 8) || (character && state == 12))
             && object_distance(pos, p) < 100
@@ -873,6 +1010,10 @@ impl Battle {
             if count > 0 {
                 let m = &mut self.monsters[i];
                 m.dragon.as_mut().unwrap().last_call = now.wrapping_sub(m.created);
+                // 7FEE81 在每次实际发出 1Dh/14h 后请求 [on etc] 第零项。
+                for _ in 0..count {
+                    m.request_speech(24, Some(0), false);
+                }
             }
         }
         Ok(())

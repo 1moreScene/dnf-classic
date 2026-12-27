@@ -540,16 +540,19 @@ impl ParticleMotion {
             Some(n) if n != 0 => scaled(n, v.life).max(1),
             _ => 0,
         };
-        if life > 0 && age >= life {
-            return Ok(ParticleStep::Expired);
-        }
+        // 93D2B0 清除存活位后继续采样各轴。ACT 末帧仍需读取本次运动后的坐标。
+        let state = if life > 0 && age >= life {
+            ParticleStep::Expired
+        } else {
+            ParticleStep::Moving
+        };
         // 93D2D2：停止型在上一帧高度已经为零时不再写入坐标和透明度。
         if d.landing == "[stop]" && self.position[2] == 0. {
             if !self.landed {
                 self.alpha = d.transparency.unwrap_or([100; 2])[0] as f32 / 100.;
                 self.landed = true;
             }
-            return Ok(ParticleStep::Moving);
+            return Ok(state);
         }
         let term = scaled(d.changing_term, v.term);
         let (mut point, mut speed) = ([0.; 3], [0.; 3]);
@@ -599,6 +602,7 @@ impl ParticleMotion {
         self.velocity[2] -= d.gravity as f32 * (age as f32 - step as f32 * 0.5) / 1000.;
         if self.position[2] < 0. {
             match d.landing.as_str() {
+                "[vanish]" if state == ParticleStep::Expired => return Ok(state),
                 "[vanish]" => return Ok(ParticleStep::Landed),
                 "[slide]" | "[stop]" => {
                     self.position[2] = 0.;
@@ -620,6 +624,6 @@ impl ParticleMotion {
         } else {
             start as f32
         } / 100.;
-        Ok(ParticleStep::Moving)
+        Ok(state)
     }
 }

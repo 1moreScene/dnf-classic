@@ -405,19 +405,8 @@ impl Monster {
         if ranged {
             self.advance_native_ai_mode_base(has, now)?;
         }
-        if self.native_ai_mode.mode == 2
-            && has
-            && let Some((goal, dir)) = self.native_ai_mode.alignment
-            && self.walking_velocity[1].signum() == dir as f32
-            && self.walking_velocity[1] != 0.
-            && (self.position()[1] - goal) * dir >= 0
-        {
-            self.native_ai_mode.alignment = None;
-            self.change_native_ai_mode(1, now)?;
-            if let Some(slot) = self.data.attack_slot(0) {
-                self.switch(State::Attack(slot), now)?;
-                return Ok(true);
-            }
+        if self.alignment_attack(has, now)? {
+            return Ok(true);
         }
         if self.native_ai_mode.mode != 25
             && (id == 50096 && (self.hp as f32) < self.max_hp() as f32 * 0.5
@@ -783,7 +772,16 @@ impl Monster {
         if object.is_chandelier_switch() {
             return self.hit_durable_trap(object, packet, rules, room_seed, now);
         }
-        if self.info.monster_index == 50096 {
+        let State::Attack(i) = self.state else { return Ok(false) };
+        let Some(attack) = self.attack_skill(&self.data.skills, i).active_attack(
+            self.attack_body(), self.act_movement.as_deref(), self.animation.frame.unwrap_or_default(),
+        ) else { return Ok(false) };
+        // 62EBC0 只让可切断攻击通过。命中历史跟随攻击者，不能在同一动作内连续切断三段。
+        let key = (u32::from(packet.target[0]) << 16) | u32::from(packet.target[1]);
+        if object.native_defense_response(attack).kind == 3 || !self.grass_history.objects.insert(key) {
+            return Ok(false);
+        }
+        if self.info.monster_index == 50096 && object.definition.index == 799 {
             let data = self.data.clone();
             self.start_healing(data.heal.as_deref().context("missing HP recovery")?, self.max_hp() / 4, 250, now)?;
             object.consume_flower();

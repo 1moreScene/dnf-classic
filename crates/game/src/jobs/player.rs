@@ -903,6 +903,14 @@ impl PlayerCharacter {
         let Some(mage)=&self.mage else{return Ok(false)};
         mage.spells.receive_moving(&self.runtime,&mut self.objects,&mut self.skill_environment.modifier,p,seat)
     }
+    /// 观察席用已登记物件或当前职业的真实模板校验运动。两条发送连接的先后顺序彼此独立。
+    pub(crate) fn copied_light(
+        &self, packet: &dnf_protocol::peer::PassiveObjectPacket<dnf_protocol::peer::ParticleMovement>,
+    ) -> Result<Option<crate::passive_object::reflection::ProjectileSnapshot>> {
+        if let Some(shot) = self.objects.light_motion(packet) { return Ok(Some(shot)); }
+        let Some(mage) = &self.mage else {return Ok(None)};
+        mage.spells.copied_light(&self.runtime, &self.skill_environment.modifier, packet)
+    }
     /// 27 号施法先接收预警，带缩放选项的真实后继必须匹配这份声明。
     pub fn receive_mage_warning(&mut self,p:dnf_protocol::peer::StationaryObjectPacket<129>,seat:u8,_now:i32)->Result<bool> {
         let Some(mage)=&self.mage else{return Ok(false)};
@@ -3062,15 +3070,11 @@ impl crate::passive_object::PassiveObject {
         {
             self.destroy()?;
         } else {
-            self.motion.position = t.position().map(|v| v as f32);
-            self.motion.right =
-                t.resources.facing == crate::character::movement::MovementDirection::Right;
-            self.body_boxes = t
-                .resources
-                .motions
-                .current_frame()
-                .map(|f| f.damage_boxes.clone())
-                .unwrap_or_default();
+            self.copy_body_boxes(
+                t.position(),
+                t.resources.facing == crate::character::movement::MovementDirection::Right,
+                t.resources.motions.current_frame(),
+            );
         }
         Ok(())
     }

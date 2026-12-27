@@ -109,19 +109,23 @@ impl Monster {
         true
     }
 
-    /// 80C9F3 → 80B700，行进模式由 509062 停止，随后有目标的待机者恢复追击。
-    pub(in crate::dungeon::battle) fn advance_formation_mode(
+    /// 80C370、80C4C0 与 80C9F3 共用 80B700。侍剑骑兵的行进模式仍由 509062 停止。
+    pub(in crate::dungeon::battle) fn advance_soldier_mode(
         &mut self,
         target: bool,
         now: i32,
     ) -> Result<()> {
-        if self.info.monster_index != 705 || !self.has_native_ai_mode() {
+        let id = self.info.monster_index;
+        if !(id == 701 || native_rtti::expeller(id) || id == 705 && self.has_native_ai_mode()) {
             return Ok(());
         }
         self.advance_native_ai_mode_base(target, now)?;
+        self.soldier_pursuit_sound();
         match (self.native_ai_mode.mode, target) {
+            (0, _) => self.initialize_native_ai_mode(now)?,
+            (22, _) if native_rtti::expeller(id) => self.change_native_ai_mode(13, now)?,
             (13..=15 | 4, true) => self.change_native_ai_mode(5, now)?,
-            (5, false) => self.change_native_ai_mode(13, now)?,
+            (4 | 5, false) => self.change_native_ai_mode(13, now)?,
             _ => {}
         }
         Ok(())

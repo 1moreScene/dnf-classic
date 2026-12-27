@@ -72,16 +72,29 @@ impl ObjectWorld {
         remote: bool,
         now: i32,
     ) -> Result<()> {
+        self.monster_warning_with_data(pvf, owner, p, Vec::new(), remote, now)
+    }
+
+    /// 4FAA40、6CBE89 预警标记朝向与内层对象朝向分开保存，附加区延迟至真正创建时消费。
+    pub(crate) fn monster_warning_with_data(
+        &mut self,
+        pvf: &Archive,
+        owner: Identity,
+        p: &StationaryObjectPacket<24>,
+        additional: Vec<u8>,
+        remote: bool,
+        now: i32,
+    ) -> Result<()> {
         let data = WarningData::header(&p.data)?;
         let right = p.direction.initial_right();
         let [x, y, z] = data.position.map(i32::from);
         self.install_warning(
             pvf,
-            Warning { additional:Vec::new(), rasa: None,
+            Warning { additional, rasa: None,
                 tracking: None,
                 definition: Arc::new(ObjectDefinition::load(pvf, data.index.into())?),
                 position: [x, y, z],
-                right,
+                right: match data.direction { 0 => false, 1 => true, _ => right },
                 particle: None,
                 level: data.level,
                 master: Some(Key::Monster(owner)),
@@ -444,18 +457,20 @@ impl ObjectWorld {
         p: &StationaryObjectPacket<N>,
         now: i32,
     ) -> Result<bool> {
-        let data = WarningData::header(&p.data)?;
         let Some(owner) = p.owner else {
             return Ok(false);
         };
         if !self.remote
             || p.index != MAGIC_TARGET_WARNING as u16
+            || self.expected_children.is_empty()
+            || !p.direction.horizontal()
             || p.position[2] != 0
             || p.identity == owner
             || self.instances.iter().any(|o| o.peer_id == Some(p.identity))
         {
             return Ok(false);
         }
+        let data = WarningData::header(&p.data)?;
         for (i, (parent, c)) in self.expected_children.iter().enumerate() {
             let Some(params) = &c.warning_parameters else {
                 continue;
@@ -607,6 +622,13 @@ impl ObjectWorld {
         marker.warning.as_mut().context("missing payload")?.network = Some((owner, identity[0]));
         Ok(())
     }
+    /// 原始创建者可早于预警消失。按登记时保留的网络来源分派后续 15。
+    pub fn has_warning_owner(&self, owner: Identity) -> bool {
+        self.instances.iter().any(|o| {
+            !o.dead && o.warning.as_ref().and_then(|w| w.network).is_some_and(|(id, _)| id == owner)
+        })
+    }
+
     /// 6CBE6D、6CBEB9 子对象必须对应同一创建者、标记、运动和单位比例。
     pub fn receive_warning_child(&mut self, p: &WarningChild, now: i32) -> Result<bool> {
         let (owner, identity, index, level, position, right) = match p {
@@ -626,7 +648,7 @@ impl ObjectWorld {
                 p.position.map(i32::from),
                 p.direction.initial_right(),
             ),
-            WarningChild::Stationary(p) => (
+            WarningChild::Stationary(p) | WarningChild::Additional(p, _) => (
                 p.owner,
                 p.identity,
                 p.index,
@@ -725,12 +747,17 @@ impl ObjectWorld {
                     )?;
                     if !data.is_empty(){self.instances.iter_mut().find(|o|o.id==id).context("missing warning child")?.pending_source_parameters=Some(data);}
                 }
-                (WarningChild::Stationary(packet), None)
+                (WarningChild::Stationary(packet) | WarningChild::Additional(packet, _), None)
                     if packet.direction.horizontal()
                         && w.tracking.is_none()
                         && w.rasa.is_none() =>
                 {
-                    self.stationary(
+                    let data = match p {
+                        WarningChild::Additional(_, data) => data.as_slice(),
+                        _ => &[],
+                    };
+                    if data != w.additional { continue; }
+                    let id = self.stationary(
                         ObjectSpawn {
                             definition: w.definition.clone(),
                             level,
@@ -742,6 +769,7 @@ impl ObjectWorld {
                         identity[0],
                         Some(identity[1]),
                     )?;
+                    if !data.is_empty() { self.install_warning_data(id, data)?; }
                 }
                 _ => continue,
             }
@@ -763,6 +791,7 @@ impl ObjectWorld {
             if warning.master == Some(Key::Monster(owner))
                 && warning.tracking.is_none()
                 && warning.particle.is_none()
+                && warning.additional.is_empty()
             {
                 self.landed.push((
                     owner,
@@ -773,7 +802,7 @@ impl ObjectWorld {
                 ));
                 return Ok(());
             }
-            if warning.master == Some(Key::Monster(owner)) && warning.particle.is_some() {
+            if warning.master == Some(Key::Monster(owner)) && (warning.particle.is_some() || !warning.additional.is_empty()) {
                 self.warning_shots.push(warning);
                 return Ok(());
             }
@@ -841,7 +870,7 @@ impl ObjectWorld {
                         data: tracking_bytes(words),
                     })
                 } else {
-                    WarningChild::Stationary(StationaryObjectPacket {
+                    let packet = StationaryObjectPacket {
                         owner: Some(owner),
                         identity: [network, id as u16],
                         index,
@@ -849,7 +878,13 @@ impl ObjectWorld {
                         position: position.map(|v| v as i16),
                         direction: right.into(),
                         data: [],
-                    })
+                    };
+                    if additional.is_empty() {
+                        WarningChild::Stationary(packet)
+                    } else {
+                        self.install_warning_data(id, &additional)?;
+                        WarningChild::Additional(packet, additional)
+                    }
                 }
             };
             self.messages.push(packet.message()?);
@@ -874,7 +909,7 @@ impl ObjectWorld {
             false,
             None,
         )?;
-        if !additional.is_empty(){self.instances.iter_mut().find(|o|o.id==id).context("missing warning child")?.pending_source_parameters=Some(additional);}
+        if !additional.is_empty() { self.install_warning_data(id, &additional)?; }
         if let Some(words) = warning.tracking {
             self.start_ice_wave(id, words, now)?;
         }
@@ -931,6 +966,8 @@ impl PassiveObject {
                 self.motion.position[2] = 0.;
                 if let Some(clock) = &mut self.animation {
                     clock.seek_to_frame(1, now)?;
+                    // 6BC9CE 定位后帧号为 −1。4F87CC → ADABE0 在判交时立刻采样，绘制同样使用该帧。
+                    clock.advance(now)?;
                 }
                 self.falling = Some(Falling::Explosion);
             }
@@ -1026,10 +1063,26 @@ impl MonsterWarning {
 }
 
 impl ObjectWorld {
-    /// 6CBE6D 让延迟发射的子弹复用怪物控制席位的编号池，避免和同帧其他发射物撞号。
+    /// 6CBE6D、6CBEB9 让延迟发射的子对象复用怪物控制席位编号池，完整保留附加区。
     pub(crate) fn fire_warning(&mut self,w:Warning,id:Identity,now:i32)->Result<PeerMessage>{
         let (owner,_)=w.network.context("missing warning source")?;
-        let doc=w.particle.context("missing warning particle")?;
+        let Some(doc) = w.particle else {
+            let packet = StationaryObjectPacket {
+                owner: Some(owner),
+                identity: id,
+                index: w.definition.index.try_into()?,
+                parameter: w.level,
+                position: w.position.map(|v| v as i16),
+                direction: w.right.into(),
+                data: [],
+            };
+            let handle = self.stationary(
+                ObjectSpawn { definition: w.definition, level: w.level, master: w.master },
+                w.position, w.right, now, id[0], Some(id[1]),
+            )?;
+            self.install_warning_data(handle, &w.additional)?;
+            return WarningChild::Additional(packet, w.additional).message();
+        };
         let motion=moving::movement(&doc,w.position,w.right)?;
         let index=w.definition.index.try_into()?;
         self.spawn_registered(ObjectSpawn{definition:w.definition,level:w.level,master:w.master},Some(doc),

@@ -261,6 +261,31 @@ impl DungeonScene {
         })
     }
 
+    /// 633420 和 62B0F0 在受击端 13h 交付后运行，须先把临时取走的物件表归还给控制席。
+    pub(super) fn finish_device_contacts(
+        &mut self,
+        local: &mut ActiveCharacter,
+        pvf: &dnf_pvf::Archive,
+    ) -> Result<()> {
+        let Some(traps) = &mut self.world.traps else { return Ok(()) };
+        let now = local.player.runtime.resources.now_ms;
+        if self.combat.battle.is_host() && traps.world.finish_device_contacts(
+            pvf, self.local_seat.unwrap_or_default(), &mut local.player.objects, now,
+        )? {
+            if traps.world.gravity_changed() {
+                let adjustment = traps.world.map_gravity().adjustment;
+                local.player.runtime.set_map_gravity(adjustment)?;
+                for member in &mut self.others {
+                    member.active.player.runtime.set_map_gravity(adjustment)?;
+                }
+                self.combat.battle.set_map_gravity(adjustment)?;
+            }
+            // 13h 已入队。这里紧跟 05h 或 15h 和来源的 17h，避免跨帧后再查已移除的来源。
+            self.collect_objects(local)?;
+        }
+        Ok(())
+    }
+
     /// 只允许消息发送者报告自己接触的场地对象。旁观者回放 13，实际扣血等目标的 14。
     pub(super) fn receive_field_hit(
         &mut self,
@@ -273,7 +298,7 @@ impl DungeonScene {
             return Ok(None);
         }
         let now = local.player.runtime.resources.now_ms;
-        self.with_field_objects(local, |scene, local, children| {
+        let result = self.with_field_objects(local, |scene, local, children| {
             let sources = if p.attacker[0] == MAP_OBJECT_NETWORK {
                 &mut scene.world.traps.as_mut().unwrap().world.instances[..]
             } else {
@@ -351,6 +376,10 @@ impl DungeonScene {
                 member.last_hit = Some(now);
             }
             Ok(Some(hit.received))
-        })
+        })?;
+        if result == Some(true) && p.attacker[0] == MAP_OBJECT_NETWORK {
+            self.finish_device_contacts(local, pvf)?;
+        }
+        Ok(result)
     }
 }

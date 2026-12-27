@@ -2,6 +2,8 @@
 use super::*;
 mod attached;
 mod tree_grab;
+mod bantu;
+pub(super) mod ice_tiger;
 use crate::physics::{AxisMotionState, BASE_GRAVITY, MotionAxis, control::PhysicsControlState};
 
 /// 8174F0 的 CNSwordStatue 按原攻击槽取附加动作。4BBD80 末参为一，附层随主体攻速播放。
@@ -17,15 +19,27 @@ pub(super) fn attack_layers(
     if matches!(id, 5001..=5003 | 50000) && index == 0 {
         motion.resets.insert(3);
     }
-    let layers: &[(usize, i32)] = match (id, index) {
-        (84, 0) => &[(1, 20), (2, 30)],
+    // 861B03…861B75 在 6…9、10…14、15…18 各执行一次 +1AC。
+    if matches!(id,50085|50088|50089|50503) && index==3 {
+        motion.resets.extend([6,10,15]);
+    }
+    // 8678D7 首次到第 5 帧清命中，攻击零的派生类同样走 867880。
+    if index==0 && matches!(id,1012|1014|50079|50085|50088|50089|50503|55009) {
+        motion.resets.insert(5);
+    }
+    let layers: &[(usize, i32, i32)] = match (id, index) {
+        (84, 0) => &[(1, 20, 0), (2, 30, 0)],
+        // 828BBD 用 ETC 0，82670F、8265BF 分别在主体第三、第六帧挂上对应斩光。
+        (604 | 60020, 1) => &[(0, 1, 0)],
+        (605 | 60023, 0) => &[(0, 1, 3)],
+        (605 | 60023, 1) => &[(1, 1, 6)],
         _ => return Ok(()),
     };
     let extra = mob.field("[etc motion]")?;
-    for &(slot, layer) in layers {
+    for &(slot, layer, frame) in layers {
         let sub = crate::action::SubAnimation {
             path: extra.values.get(slot).context("missing [etc motion] slot")?.clone(),
-            frame: 0,
+            frame,
             layer,
             offset: [0; 2],
         };
@@ -60,7 +74,7 @@ pub(super) fn projectiles(
         ),
         _ => return Ok(()),
     };
-    let object = Projectile::load(pvf, object, path)?;
+    let object = Projectile::load_with_attack(pvf, object, path, native_rtti::hollow_eye(id).then_some(0))?;
     let life = object.lifetime().context("missing projectile lifetime")?;
     throws.push(Throw {
         reverse: None,
@@ -100,11 +114,12 @@ pub(super) struct AttackMotion {
     pub(super) started: i32,
     shots: usize,
     pub(super) emitted: usize,
+    pub(super) spirit: Option<Box<higher_spirit::Cast>>,
     pub(super) line: Option<i32>,
+    pub(super) eye_seed: Option<u32>,
     pub(super) dash_end: Option<i32>,
-    pub(super) repeat_at:Option<i32>,
     bite: Option<([u16; 2], i32)>,
-    bite_hits: i32,
+    pub(super) bite_hits: i32,
     tree_limit: i32,
     last_bite_hit: Option<Box<dnf_protocol::peer::HitPacket>>,
     attachment: Option<Box<attached::Binding>>,
@@ -133,7 +148,7 @@ struct Dash {
 
 impl Template {
     /// +3B0 读取单一附加动作表，原生控制器已装载时不再重复装载。
-    fn extra_motion(&self, index:usize)->Option<&Motion>{
+    pub(super) fn extra_motion(&self, index:usize)->Option<&Motion>{
         self.attack_motion.extra.get(&index).or_else(|| self.native.as_ref()?.extra.get(&index))
     }
 }
@@ -147,20 +162,26 @@ impl AttackMotion {
 }
 
 pub(super) struct Parameters {
+    pub(super) bantu: Option<Box<bantu::Parameters>>,
+    pub(super) king: Option<Box<starfish::KingData>>,
+    pub(super) devourer_heal: Option<Box<underfoot::Heal>>,
     pub(super) hold_warp: Option<Box<hold_warp::Parameters>>,
     ready: BTreeMap<usize, Vec<crate::passive_object::AttachedClip>>,
     jumps: BTreeMap<usize, JumpAttack>,
     dashes: BTreeMap<usize, Dash>,
     pub(super) extra: BTreeMap<usize, Motion>,
     pub(super) jump: Option<(i32, i32)>,
+    tiger: Option<Box<ice_tiger::Parameters>>,
     bites: i32,
     bite_attacks: BTreeMap<usize, AttackInfo>,
     pub(super) eye_smoke: Option<Arc<crate::particle_scene::GraphicSource>>,
     pub(super) eye_level: Option<i32>,
+    pub(super) icicle_level: Option<i32>,
     pub(super) skeleton: Option<[i32; 2]>,
     glaia: Option<[i32; 4]>,
     pub(super) effects: Vec<(String, Arc<AnimationClip>)>,
     pub(super) lotus: Option<[i32; 4]>,
+    pub(super) lotus_smoke: Option<Arc<crate::particle_scene::GraphicSource>>,
     pub(super) kinol: Option<(i32, i16)>,
     pub(super) mine_level: i32,
     pub(super) stationary: BTreeMap<u16, Arc<crate::passive_object::ObjectDefinition>>,
@@ -171,6 +192,7 @@ fn bite_slot(id: u16, index: usize) -> bool {
     match id {
         500..=502 => matches!(index,1|2),
         1039 => index == 0,
+        _ if ice_tiger::family(id) => index == 1,
         _ if crate::passive_object::native_rtti::attached_contact(id.into()) => index == 0,
         17 => index == 4,
         _ if native_rtti::zombie(id) => index == 1,
@@ -184,7 +206,7 @@ fn bite_slot(id: u16, index: usize) -> bool {
 impl Parameters {
     /// 接收 17 前先区分有抓咬能力的派生类与其他状态表。
     pub(super) fn can_bite(&self) -> bool {
-        self.bites > 0
+        self.bites > 0 || self.bantu.is_some()
     }
 
     /// 按 +194 和 +238 使用的附加槽装入主体，缺失的空槽保持原下标。
@@ -201,13 +223,16 @@ impl Parameters {
             501 => &[0,1,2,3,4,5,6,7,8],
             1038 => &[0,1,2],
             1039 => &[0],
+            50079 => &[1],
+            _ if ice_tiger::family(id) => &[0],
             _ if crate::passive_object::native_rtti::attached_contact(id.into()) => &[1],
             _ if crime_buffalo::normal(id) => &[0, 4],
             _ if knights::expeller_start(id).is_some() => &[0, 4],
-            80..=84 => &[0],
+            80..=84 | 60002 => &[0],
             711 => &[0, 1],
             _ if matches!(id, 50064 | 50065 | 50067) || native_rtti::guard_block(id) => &[0, 1, 2, 3, 4],
             50068 => &[0, 1, 2, 3, 4, 5],
+            _ if native_rtti::hollow_eye(id) => &[0, 1, 2, 3],
             _ if native_rtti::zombie(id) || native_rtti::devourer(id) => &[0, 1],
             _ if get_up::can_jump(id) => &[0], // 81BEF0 的吐毒附层
             5003 => &[0, 1, 2],
@@ -215,11 +240,11 @@ impl Parameters {
             5007 => &[0, 1, 2, 3, 4, 5, 6, 7, 8],
             60011 => &[0, 1, 2],
             250 | 252 => &[0, 1, 2, 3],
-            251 => &[0, 1, 2, 3, 6],
+            251 => &[0, 1, 2, 3, 4, 5, 6],
             _ if native_rtti::rolling_spider(id) || native_rtti::araclotho(id) => &[1, 2],
             _ if native_rtti::evil_eye(id) => &[0, 1, 2, 3, 5],
             1006 | 50073..=50076 => &[0, 1],
-            3002 => &[14, 16, 17],
+            3002 => lotus::MOTIONS,
             _ => &[],
         };
         let mut extra = BTreeMap::new();
@@ -230,7 +255,7 @@ impl Parameters {
         }
         let level = info.monster_level.into();
         // 82DEAB 和 81CDF3 在滚动前切换 ETC ATK，换到落地 ETC 时未改写。
-        if let Some((start, info)) = match id {250 | 252=>Some((2,1)),50095=>Some((0,0)),_=>None} {
+        if let Some((start, info)) = match id {250..=252=>Some((2,1)),50095=>Some((0,0)),_=>None} {
             let rolling = mob.resource(path, "[etc attack info]", info)?
                 .context("missing rolling attack info")?;
             let attack = Arc::new(AttackInfo::from_monster_script(&pvf.read(&rolling)?, level)?);
@@ -358,7 +383,7 @@ impl Parameters {
                 }
             }
         }
-        let jump = if get_up::can_jump(id) {
+        let jump = if get_up::has_jump_motion(id) {
             Some((
                 mob.scaled("[jump power]", level)?,
                 mob.scaled("[jump speed]", level)?,
@@ -391,7 +416,7 @@ impl Parameters {
                 {
                     let attack = AttackInfo::from_monster_script(&pvf.read(&owner)?, level)?;
                     // 82F0FD…82F12F 给主体安装附加 ATK。13 回放和本机都只取这一份。
-                    if matches!(id,250 | 5001..=5003 | 50000) || dendroid::family(id) {
+                    if matches!(id,250 | 251 | 5001..=5003 | 50000) || dendroid::family(id) || native_rtti::zombie(id) || ice_tiger::family(id) {
                         extra.get_mut(&slot).unwrap().frame_attacks.insert(0, Arc::new(attack));
                     } else {
                         bite_attacks.insert(slot, attack);
@@ -403,11 +428,17 @@ impl Parameters {
             0
         };
         Ok(Self {
+            bantu: bantu::Parameters::load(pvf,mob,path,level,id)?,
+            king: (id == 251).then(||starfish::KingData::load(pvf, mob)).transpose()?,
+            devourer_heal: native_rtti::devourer(id).then(||underfoot::Heal::load(pvf)).transpose()?,
             extra,
             jump,
+            tiger: ice_tiger::Parameters::load(pvf, mob, id)?,
             bites,
             bite_attacks,
             eye_level,
+            // 850B48…850BB2 按当前等级和 MOB 等级上下限在整数 0、1 间插值。
+            icicle_level: native_rtti::sharedo(id).then(|| scaled(0)).transpose()?,
             eye_smoke: native_rtti::evil_eye(id)
                 .then(|| crate::particle_scene::GraphicSource::load(pvf, death::SMOKE))
                 .transpose()?,
@@ -424,6 +455,8 @@ impl Parameters {
             },
             effects: salvo::effects(pvf, id)?,
             // 820960…82099C 从 +1D8 依次读取四个整数。
+            lotus_smoke: (id == 3002).then(|| crate::particle_scene::GraphicSource::load(
+                pvf, "monster/lotus/particle/diesmoke.ptl")).transpose()?,
             lotus: if id == 3002 {
                 Some(mob.field("[int data]")?.numbers()?)
             } else {
@@ -484,7 +517,7 @@ impl Monster {
             start: 1,
             horizontal: [0.; 2],
             vertical: 0.,
-            gravity: BASE_GRAVITY,
+            gravity: BASE_GRAVITY + self.reaction.map_adjustment,
             landing: Landing::Frame(0),
         };
         match (id, index) {
@@ -526,8 +559,9 @@ impl Monster {
                     if time > 0. {
                         jump.horizontal = [dx, dy].map(|n| (n * 1000. / time).trunc());
                     }
-                    jump.vertical =
-                        (-BASE_GRAVITY * (time.trunc().max(300.) * 0.5) as i32) as f32 * 0.001;
+                    jump.vertical = crate::physics::control::vertical_time_velocity(
+                        jump.gravity, (time.trunc().max(300.) * 0.5) as i32,
+                    ).unwrap_or_default();
                 } else {
                     jump.horizontal = [dx.trunc(), dy.trunc()];
                     height = if index == 1 { 120 } else { 90 };
@@ -595,7 +629,7 @@ impl Monster {
         }
         if height > 0 {
             let mut physics = self.attack_physics();
-            physics.set_acceleration(2, BASE_GRAVITY)?;
+            physics.set_acceleration(2, jump.gravity)?;
             physics.set_vertical_distance_velocity(height)?;
             jump.vertical = physics.axes[2].velocity;
         }
@@ -760,8 +794,13 @@ impl Monster {
         self.attack_motion.extra = Some(slot);
         self.pending_body_frames.clear();
         self.animation = CNRDAnimation::new(clip, now)?;
+        if slot == 0 && native_rtti::zombie(self.info.monster_index) {
+            // 838532 的 +4BC 以攻击速度播放啃咬，松口仍用原速。
+            self.animation.set_speed(crate::character::movement_control::animation_speed_percent(self.attack_rate()))?;
+        }
         self.refresh_instance_clip();
-        self.attached.clear();
+        // 81E6E0 只换主体，巢穴的 +104 结点保留原时钟。
+        if self.lotus.is_some() { self.retain_action_layers(); } else { self.attached.clear(); }
         self.next_attachment = 0;
         *entered = self.animation.advance(now)?;
         self.enter_triggers(entered, now, true)
@@ -815,7 +854,7 @@ impl Monster {
         let State::Attack(i) = self.state else {
             return Ok(false);
         };
-        Ok(self.data.darksteel.is_some() && self.data.skills[i].index==2 || self.act_movement.as_ref().is_some_and(|act| act.can_change_height)
+        Ok(self.rx78.is_some() || self.land_rolling() || self.data.darksteel.is_some() && self.data.skills[i].index==2 || self.act_movement.as_ref().is_some_and(|act| act.can_change_height)
             || self.bite_packet().is_some()
             || self
                 .leap(self.data.skills[i].index, self.position())?
@@ -835,7 +874,9 @@ impl Monster {
         if self.attack_motion.bite.is_some() {
             return Ok(());
         }
-        if self.cannon_shot() && (p.velocity[0] != 0. || self.attack_motion.axes.is_some())
+        if (self.avalanche.is_some() || self.elite_counter().is_some()) && self.data.skills[i].index==3 && p.velocity[0]!=0.
+            || self.rx78.is_some() || self.land_rolling() || self.cannon_shot() && (p.velocity[0] != 0. || self.attack_motion.axes.is_some())
+            || get_up::hunter_master(self.info.monster_index) && self.data.skills[i].index == 0
             || self.info.monster_index==50 && self.data.skills[i].index==1 && p.velocity[0]!=0.
             || self.knight.is_some() && self.data.skills[i].index <= 1
             && (p.velocity[0] != 0. || self.attack_motion.axes.is_some())
@@ -906,6 +947,51 @@ impl Monster {
         let index = self.data.skills[i].index;
         let id = self.info.monster_index;
         let elapsed = now.wrapping_sub(self.attack_motion.started);
+        // 867920、86798A 两种抓取各有挥空截止帧；先前已经逐帧结算过接触。
+        if controller && self.bantu_grab_slot().is_some()
+            && self.animation.frame.is_some_and(|f|f>usize::from(index==1)) {
+            self.switch(State::Waiting,now)?;
+            return Ok(true);
+        }
+        if index == 3 && self.elite_counter().is_some() {
+            return self.advance_elite(map,now,dt.min(elapsed),entered,controller,target);
+        }
+        if index==3 && let Some(a)=&self.data.avalanche {
+            // 8627D0…8628BB 每次主体结束后才清命中、重设向前初速，按奇偶换原拳或附加上勾拳。
+            let punches=a.punches;
+            if self.attack_motion.axes.is_some(){self.fly(map,dt.min(elapsed))?;}
+            if self.animation.finished && self.attack_motion.emitted<punches{
+                self.consumed=false;
+                self.champion_contacts.clear();
+                self.grass_history.reset_for_attack();
+                self.start_horizontal_slide(self.right,150,300)?;
+                if random.next_value()%2==0 {
+                    self.set_extra(1,now,entered)?;
+                }else{
+                    self.attack_motion.extra=None;
+                    self.pending_body_frames.clear();
+                    self.animation=CNRDAnimation::new(self.data.skills[i].motion.clip.clone(),now)?;
+                    self.refresh_instance_clip();
+                    self.attached.clear();
+                    self.next_attachment=0;
+                    *entered=self.animation.advance(now)?;
+                    self.enter_triggers(entered,now,true)?;
+                }
+                self.attack_motion.emitted+=1;
+            }
+            return Ok(false);
+        }
+        // 86DA00 帧号大于一时仅发起一次冲撞。两个速度读取同一项，反向加速度按 521A60 截止。
+        if (id,index)==(1031,0) {
+            if self.attack_motion.axes.is_some(){self.fly(map,dt.min(elapsed))?;}
+            else if self.animation.frame.is_some_and(|frame|frame>1) {self.start_toy_slide()?;}
+            return Ok(false);
+        }
+        // 81D990 在换态时安装两轴，当帧只推进换态后的时段。
+        if index == 0 && get_up::hunter_master(id) {
+            self.fly(map, dt.min(elapsed))?;
+            return Ok(false);
+        }
         if (id,index)==(50,1) {
             self.serimalion_dash(map,elapsed,dt)?;
             return Ok(false)
@@ -1020,10 +1106,11 @@ impl Monster {
         if id == 281 && index <= 1 {
             self.attack_motion.shots += entered.iter().filter(|&&f| f == 1).count();
         }
+        if self.land_rolling() {
+            return self.advance_land_roll(map, now, dt, entered, controller, random);
+        }
         let stop = match (id, index) {
             (281, 0 | 1) => self.attack_motion.shots > 20,
-            (id, 3) if native_rtti::devourer(id) => elapsed > 1000,   // 82D05E
-            (251, 5) => elapsed >= 10000, // 8306EB
             (50084 | 50505, 4) => true,           // 879785 召唤分支返回站立
             _ => false,
         };
@@ -1056,7 +1143,7 @@ impl Monster {
         }
         // 7D8D83 两端都检查上升速度。04 比本地动画先到时，接收端直接跟到第 2 帧。
         if !controller && ((index == 2 && self.data.attack_motion.skeleton.is_some())
-            || (index == 0 && self.starfish_actor()))
+            || (matches!(index,0|2|6) && self.starfish_actor()))
             && self.attack_motion.axes.is_some_and(|a| a[2].velocity > 0.)
             && self.animation.frame.is_some_and(|f| f < jump.start)
         {
@@ -1111,7 +1198,7 @@ impl Monster {
             return Ok(false);
         };
         let id = self.info.monster_index;
-        if !bite_slot(id, self.data.skills[i].index)
+        if native_rtti::devourer(id) || !bite_slot(id, self.data.skills[i].index)
             || self.attack_motion.bite.is_some()
             || self.attack_motion.releasing
         {
@@ -1171,10 +1258,13 @@ impl Monster {
             },
             _ => return self.position,
         };
+        // 82DA15 仅在第六槽将头部总高度再加一半。
+        let mut height = (z + dz) as f32;
+        if self.starfish_slot(6) {height += height * 0.5;}
         [
             (x + if self.right { -dx } else { dx }) as f32,
             (y + 1) as f32,
-            (z + dz) as f32,
+            height,
         ]
     }
 
@@ -1220,9 +1310,9 @@ impl Monster {
             if self.tree.is_some() && let State::Attack(i)=self.state {
                 args.push(self.data.skills[i].index as i32);
             }
-            Some((17,args))
+            Some((if self.bantu_throw() {19} else {17},args))
         } else if self.attack_motion.releasing {
-            Some((18, vec![]))
+            Some((if self.bantu_throw() {20} else {18}, vec![]))
         } else {
             None
         }
@@ -1231,6 +1321,8 @@ impl Monster {
     /// 接管同一次动作时不重置已走完的撕咬次数；其他派生类不能借用此状态。
     pub(super) fn receive_bite(&mut self, state: u8, args: &[i32], now: i32) -> Result<bool> {
         let id = self.info.monster_index;
+        if native_rtti::devourer(id) && state==17 {return Ok(false);}
+        if self.data.attack_motion.bantu.is_some() {return self.receive_bantu(state,args)}
         if self.tree.is_some() {return self.receive_tree_grab(state,args,now)}
         let Some(slot) = self.data.skills.iter().position(|s| bite_slot(id, s.index)) else {
             return Ok(false);
@@ -1240,7 +1332,7 @@ impl Monster {
                 let (Ok(a), Ok(b)) = (u16::try_from(a), u16::try_from(b)) else {
                     return Ok(false);
                 };
-                if a != 0x111 {
+                if a != 0x111 || ice_tiger::family(id) && (b == u16::MAX || self.ice_tiger_slot().is_none()) {
                     return Ok(false);
                 }
                 if (matches!(id,17|1039) || self.attaches_on_contact() || self.direct_bite_actor()) && self.attack_motion.bite.is_some() {
@@ -1261,7 +1353,7 @@ impl Monster {
     }
 
     /// 8383E0、85C090 安装附加动作零，停止扑击，不沿用旧受击框和速度。
-    fn start_bite(&mut self, target: [u16; 2], now: i32) -> Result<()> {
+    pub(super) fn start_bite(&mut self, target: [u16; 2], now: i32) -> Result<()> {
         self.act_vertical = None;
         self.start_attack_motion(now);
         self.attack_motion.bite = Some((target, 0));
@@ -1288,7 +1380,7 @@ impl Monster {
     }
 
     /// 8395DD 直接播放松口。85B722 和 82D19A 的后退跳落地才定位到第 1 帧。
-    fn release_bite(&mut self, now: i32) -> Result<()> {
+    pub(super) fn release_bite(&mut self, now: i32) -> Result<()> {
         if self.tree.is_some() {return self.release_tree(now)}
         if self.info.monster_index == 5005 && self.bite_target_bleeding() {
             self.request_speech(24, Some(1), false);
@@ -1313,12 +1405,15 @@ impl Monster {
             return Ok(());
         }
         self.state_changed = true;
-        self.set_extra(1, now, &mut vec![])?;
+        // 86B6DA、86B759 与 85C090 共用后退和起跳距离，冰虎的 ETC 1 属于附层。
+        if !ice_tiger::family(self.info.monster_index) {
+            self.set_extra(1, now, &mut vec![])?;
+        }
         if native_rtti::zombie(self.info.monster_index) && self.position[2] > 0. {
             self.act_vertical = Some(0.);
         } else if !native_rtti::zombie(self.info.monster_index) {
             let mut physics = self.attack_physics();
-            physics.set_acceleration(2, BASE_GRAVITY)?;
+            physics.set_acceleration(2, BASE_GRAVITY + self.reaction.map_adjustment)?;
             physics.set_vertical_distance_velocity(10)?;
             physics.set_velocity(0, if self.right { -200. } else { 200. })?;
             self.attack_motion.axes = Some(physics.axes);
@@ -1342,6 +1437,9 @@ impl Monster {
         if self.info.monster_index == 17 {
             return Ok(false);
         }
+        if native_rtti::devourer(self.info.monster_index) {
+            return self.devourer_bite(party,now,target);
+        }
         let local = Some(target) == player.runtime.network_identity;
         if party.controller
             && (if local {
@@ -1358,6 +1456,9 @@ impl Monster {
         }
         if self.direct_bite_actor() {
             return self.direct_bite(player,party,map,rules,effects,now,target,count);
+        }
+        if self.tiger_bound() {
+            return self.tiger_hit(player, party, rules, effects, now, target, count);
         }
         if !self.animation.finished {
             return Ok(false);
@@ -1378,7 +1479,6 @@ impl Monster {
         let attack = enchant.as_ref().unwrap_or(attack);
         let sign = if self.right { 1 } else { -1 };
         let center = match self.info.monster_index {
-            id if native_rtti::zombie(id) => [x + sign * 40, y, z + player.runtime.height / 2],
             5001..=5005 | 5007 | 50000 | 50072 => [x + sign * 15, y, z + 45],
             _ => self
                 .bite_position(player.runtime.position(), player.skill_environment.job)
@@ -1422,6 +1522,11 @@ impl Monster {
         if self.direct_bite_actor() && let Some(binding)=&self.attack_motion.attachment {
             return binding.limit;
         }
+        self.initial_bite_count()
+    }
+
+    /// 82F0CB 的初始上限独立于被抓方随后送来的挣脱次数。
+    fn initial_bite_count(&self) -> i32 {
         self.data.attack_motion.bites
             * if self.attack_motion.extra == Some(6) {
                 3
@@ -1450,6 +1555,10 @@ impl Monster {
                         self.attack_motion.bite = Some((target, times));
                     }
                 } else {
+                    if native_rtti::zombie(self.info.monster_index) {
+                        self.native.sounds.push("ZOMBIE_BITE");
+                    }
+                    self.replay_tiger_bite(now)?;
                     self.attack_motion.bite = Some((target, count + 1));
                     self.set_extra(slot, now, entered)?;
                 }
@@ -1462,7 +1571,12 @@ impl Monster {
             }
             if self.position[2] <= 0. && self.attack_motion.axes.unwrap()[2].velocity <= 0. {
                 self.attack_motion.axes = None;
-                self.seek_attack_frame(1, now, entered)?;
+                // 86B890 的 18 等当前动画结束，ETC 1 并非松口主体。
+                if !ice_tiger::family(self.info.monster_index) {
+                    self.seek_attack_frame(1, now, entered)?;
+                }
+            } else if ice_tiger::family(self.info.monster_index) {
+                return Ok(true);
             }
         }
         Ok(false)

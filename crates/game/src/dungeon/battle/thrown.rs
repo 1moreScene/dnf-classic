@@ -16,7 +16,7 @@ enum Phase {
 }
 
 /// 6B5A7C 将创建参数拆为网络号和对象号。
-fn packed(id: [u16; 2]) -> i32 {
+pub(super) fn packed(id: [u16; 2]) -> i32 {
     i32::from(id[0]) << 16 | i32::from(id[1])
 }
 
@@ -42,11 +42,8 @@ fn bind_body(player: &mut PlayerCharacter, target: [u16; 2], value: u32) -> Resu
         .last_mut()
         .context("missing thrown body")?;
     let r = &player.runtime;
-    o.body_target = Some(packed(target) as u32);
-    o.history.objects.insert(packed(target) as u32);
-    let weight = r.resources.attributes.weight;
-    let factor = 1. + (weight - 100000).max(0) as f32 * 5. * 0.000001;
-    o.attack.as_mut().context("missing thrown attack")?.damage = value as f32 * factor;
+    let key = packed(target) as u32;
+    o.install_body_hit(key, key, value, r.resources.attributes.weight)?;
     o.follow_thrown_body(r)
 }
 

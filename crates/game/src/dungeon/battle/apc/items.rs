@@ -481,13 +481,7 @@ impl Apc {
                 r.resources.now_ms,
                 previous,
                 [r.hp.value, r.attributes.integer("[hp max]")?],
-                |id| {
-                    Some(
-                        r.resources
-                            .statuses
-                            .has(*ActiveStatus::ALL.get(usize::try_from(id).ok()?)?),
-                    )
-                },
+                |id| ActiveStatus::ai_matches(id, |s| r.resources.statuses.has(s)),
                 |slot| items.gear.contains_key(&slot),
             );
         }

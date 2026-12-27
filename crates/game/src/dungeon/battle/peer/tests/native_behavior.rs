@@ -1047,7 +1047,7 @@ fn native_behavior_revenge_modes() -> Result<()> {
         m.finish_alert(1, || panic!())?;
         m.apply_condition([0, 1]);
         m.finish_alert(2, || 49)?;
-        assert_eq!(m.control.alerts, [targeting::Alert { attacker:[0x111, 22], friendship:false }], "{id}");
+        assert_eq!(m.control.alerts, [targeting::Alert::Revenge([0x111, 22])], "{id}");
     }
     Ok(())
 }
@@ -1310,10 +1310,7 @@ fn native_behavior_revenge_friendship() -> Result<()> {
         }
         assert_eq!(
             m.control.alerts,
-            [targeting::Alert {
-                attacker: [0x111, 11],
-                friendship: true
-            }],
+            [targeting::Alert::Friendship([0x111, 11])],
             "{id}"
         );
     }

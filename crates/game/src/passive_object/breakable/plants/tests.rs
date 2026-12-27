@@ -150,7 +150,7 @@ fn jungle_burn() -> Result<()> {
         if index != 1023 {
             replica.instances[0].receive_device_state(6, &[], 10)?;
             w.advance(509, [0; 3], true)?;
-            assert!(!w.instances.is_empty() && w.map_plant_children.is_empty());
+            assert!(!w.instances.is_empty() && w.map_device_children.is_empty());
         }
         w.advance(510, [0; 3], true)?;
         w.update_devices(&a, 1, &mut actor, 510)?;

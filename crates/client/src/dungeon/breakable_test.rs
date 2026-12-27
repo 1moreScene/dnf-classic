@@ -3,6 +3,7 @@ use super::{meteor_test::setup, *};
 use crate::{canvas::Canvas, font::Font};
 use dnf_protocol::dungeon::{MapInfo, MapMonster};
 
+mod palace;
 mod vehemos;
 
 /// 熔岩穴的原 MAP 行必须转为动态池，正式每帧属性入口施加低跳与灼伤，离屏绘制仍可见。
@@ -750,11 +751,12 @@ fn breakable_flame_contact() -> Result<()> {
         r.position()
     );
     let hp = r.hp.value;
-    scene.attack_devices_objects(player, &mut world.instances, &active.rules)?;
-    let after = player.runtime.hp.value;
+    scene.world.traps.get_or_insert_with(Default::default).world = world;
+    scene.attack_dungeon_fields(&mut active)?;
+    let after = active.player.runtime.hp.value;
     assert!(after < hp, "HP {hp} -> {after}");
-    scene.attack_devices_objects(player, &mut world.instances, &active.rules)?;
-    assert_eq!(player.runtime.hp.value, after);
+    scene.attack_dungeon_fields(&mut active)?;
+    assert_eq!(active.player.runtime.hp.value, after);
     Ok(())
 }
 

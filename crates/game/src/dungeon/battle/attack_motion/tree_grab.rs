@@ -80,6 +80,7 @@ impl Monster {
                     facing: r.resources.facing,
                     impulse: Some([200, 200]),
                     shakeable,
+                    protect_target: false,
                     attached_at: Some([x, y, 0]),
                 },
                 limit: self.attack_motion.tree_limit,

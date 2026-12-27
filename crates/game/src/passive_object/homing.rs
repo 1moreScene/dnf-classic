@@ -116,19 +116,30 @@ impl Tracking {
 }
 
 impl PassiveObject {
+    /// 520B50 只积分独立运动轴，523217 按截断后的物理原点叠加 PTL，不改写发射参数。
+    pub(super) fn step_particle_axis(
+        &mut self, now: i32, delta: i32, index: usize, y_offset: f32,
+    ) -> Result<crate::particle::ParticleStep> {
+        let mut origin = self.motion.spawn.position;
+        let axis = self.particle_axis.get_or_insert_with(|| Box::new(crate::physics::MotionAxis {
+            position: origin[index], velocity: 0., acceleration: 0, acceleration_remaining_ms: -1,
+        }));
+        axis.advance(delta, None)?;
+        origin[index] = truncate_i32(f64::from(axis.position)) as f32;
+        origin[1] += y_offset;
+        let doc = self.particle.as_ref().context("missing particle motion")?;
+        let step = self.motion.step_from(doc, now, origin)?;
+        self.motion.velocity[index] = axis.velocity;
+        Ok(step)
+    }
+
     /// 60596B 保存创建参数。6C0BA0 先推进物理和 PTL，6C0AB0 每隔至少 100ms
     /// 按显示坐标的纵向差更新物理速度。副本用创建包中的 Y 预测，不重新选敌。
     pub(super) fn advance_guided_particle(
         &mut self, now: i32, delta: i32,
     ) -> Result<crate::particle::ParticleStep> {
-        let mut origin = self.motion.spawn.position;
-        let axis = self.guide_y.get_or_insert_with(|| Box::new(crate::physics::MotionAxis {
-            position: origin[1], velocity: 0., acceleration: 0, acceleration_remaining_ms: -1,
-        }));
-        axis.advance(delta, None)?;
-        origin[1] = truncate_i32(f64::from(axis.position)) as f32;
-        let doc = self.particle.as_ref().context("missing missile particle")?;
-        let step = self.motion.step_from(doc, now, origin)?;
+        let step = self.step_particle_axis(now, delta, 1, 0.)?;
+        let axis = self.particle_axis.as_mut().unwrap();
         if now.wrapping_sub(self.last_class_reset) >= 100 {
             self.last_class_reset = now;
             let dy = self.level - crate::physics::round_coordinate(self.motion.position[1]);

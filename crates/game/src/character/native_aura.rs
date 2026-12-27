@@ -12,6 +12,11 @@ pub struct CNAuraChangeStatusMaster {
 impl CNAuraChangeStatusMaster {
     /// 5E5770 保存原半径和完整属性组；5E4E90(0,0) 指定不同队伍的活动对象。
     pub fn enemies(radius: i32, changes: Vec<ChangeStatus>) -> Self {
+        Self::new(radius, changes)
+    }
+
+    /// 5E5770 的通用构造器。类别、队伍和来源筛选由各自的虚表处理。
+    pub(crate) fn new(radius: i32, changes: Vec<ChangeStatus>) -> Self {
         Self {
             module: CNRDAuraModule::new(
                 ItemAura {
@@ -52,6 +57,21 @@ impl CNAuraChangeStatusMaster {
         } else {
             self.module.scan_relation(now, owner, actors, 500, true);
         }
+        self.collect(out);
+    }
+
+    /// 5E4C10 按目标的类别筛选；目标特效由原进入事件触发，不对持续中的成员重复发射。
+    pub(crate) fn advance_selected(&mut self, now:i32, source:[i32;3], actors:impl Iterator<Item=AuraActor>, entered:impl FnMut(AuraActor)) {
+        self.module.scan_selected(now,source,actors,500,entered);
+    }
+
+    /// 5E5399 和 863509 共享整组内容比较，已进入范围的目标不另挂同一组。
+    pub(crate) fn supplies(&self,target:[u16;2],changes:&[ChangeStatus])->bool {
+        self.module.members.contains(&target) && self.changes==changes
+    }
+
+    /// 5E5260 将同一份属性组交给每位受体的 CNChangeStatus。
+    pub(crate) fn collect(&self,out:&mut Vec<([u16;2],ChangeStatus)>) {
         out.extend(self.module.members.iter().flat_map(|&id| {
             self.changes.iter().cloned().map(move |change| (id, change))
         }));

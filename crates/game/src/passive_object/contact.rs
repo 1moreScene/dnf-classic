@@ -151,6 +151,13 @@ impl PassiveObject {
 
     /// 4AB330 先通知 ACT。+538 和 4A8E70 同时约束碰撞直达命中和销毁，接收端等 17h。
     pub(super) fn blocked(&mut self, other: Option<&MovementBody>, now: i32) -> Result<bool> {
+        // 6D13A0 先于 4AB330 处理墙面，不把已经销毁的物件再交给直达命中。
+        if self.erases_objects() {
+            if self.native_controls() && !self.dead {
+                self.destroy()?;
+            }
+            return Ok(true);
+        }
         if self.stop_on_map_collision(now)? {
             return Ok(false);
         }

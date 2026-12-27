@@ -97,7 +97,7 @@ impl TriggerSlot {
         self,
         enabled: bool,
         flags: &TriggerFlags,
-        timers: &[(bool, usize)],
+        timers: &[(bool, TriggerProgress)],
         me: Key,
         group: &mut Vec<&Candidate>,
     ) -> bool {
@@ -182,6 +182,7 @@ impl State {
         program: Option<&Program>,
         now: i32,
     ) {
+        self.frame_check = FrameCheck::default();
         self.timers = program
             .map(|p| Self::new(p, now).timers)
             .unwrap_or_default();
@@ -215,7 +216,7 @@ impl State {
         {
             match enabled {
                 Some(value) => t.0 = value,
-                None => t.1 = 0,
+                None => t.1 = TriggerProgress::default(),
             }
         }
     }
@@ -236,12 +237,44 @@ enum FrameWrite {
     Assign(String, Expression),
 }
 
+/// AEF2CF 以动作实例寻址。预先更新朝向与开关时，不得把预读结果再次交给实际行为做运算。
+#[derive(Default)]
+struct Variables {
+    projection: BTreeMap<String, i32>,
+    execution: BTreeMap<String, i32>,
+}
+
 /// 动作间保留开关与变量。进入新动作只清空执行次数。
 #[derive(Default)]
 pub(crate) struct TriggerOverrides {
     switches: BTreeMap<(TriggerAction, usize), bool>,
-    vars: BTreeMap<String, i32>,
-    counters: BTreeMap<usize, usize>,
+    variables: BTreeMap<TriggerAction, Variables>,
+    current: Option<TriggerAction>,
+    counters: BTreeMap<usize, TriggerProgress>,
+    frame_check: FrameCheck,
+}
+impl TriggerOverrides {
+    /// AE6C70 退出时保留 +2E4 表，原槽下次安装仍能读取之前的 DIM。
+    pub(crate) fn leave(&mut self, slot: TriggerAction, vars: &mut BTreeMap<String, i32>) {
+        if !vars.is_empty() {
+            self.variables.entry(slot).or_default().execution = std::mem::take(vars);
+        }
+    }
+
+    /// AE6C30 重新进入同一动作，仅交还该实例的变量。空动作不分配。
+    pub(crate) fn resume(&mut self, slot: TriggerAction) -> BTreeMap<String, i32> {
+        self.variables.get_mut(&slot)
+            .map(|vars| std::mem::take(&mut vars.execution))
+            .unwrap_or_default()
+    }
+
+    /// AE45E0 的显式跳帧与动画循环经过同一个 AE3400，不清 LIMIT。
+    pub(crate) fn restart_frames(&mut self) {
+        self.frame_check.restart();
+        for progress in self.counters.values_mut() {
+            progress.completed = false;
+        }
+    }
 }
 
 impl FrameTriggers {
@@ -322,16 +355,26 @@ impl FrameTriggers {
         vz: f32,
     ) -> Option<i32> {
         use selection::Check;
-        if event == Event::Enter {
+        // 从非零帧接管另一个动作时，也不能复用上一个动作相同下标的执行标志。
+        if event == Event::Enter || changes.current != Some(current) {
+            changes.current = Some(current);
             changes.counters.clear();
+            changes.frame_check = FrameCheck::default();
         }
+        if changes.frame_check.new_cycle(event) {
+            changes.restart_frames();
+        }
+        let entered = changes.frame_check.entered(event, frame, now);
         let mut damage_check = None;
+        let empty = BTreeMap::new();
         for (index, t, commands) in &self.rules {
-            let count = changes.counters.get(index).copied().unwrap_or_default();
-            if !t.matches(event, frame)
+            let progress = changes.counters.get(index).copied().unwrap_or_default();
+            if !t.matches_progress(event, frame, progress, entered)
                 || !self.enabled(changes, current, *index)
-                || t.limit.is_some_and(|n| n > 0 && n <= count)
-                || !t.tests.iter().all(|v| v.matches(&changes.vars, now))
+                || t.limit.is_some_and(|n| n > 0 && n <= progress.count)
+                || !t.tests.iter().all(|v| {
+                    v.matches(changes.variables.get(&current).map_or(&empty, |m| &m.projection), now)
+                })
                 || !t
                     .steps
                     .iter()
@@ -344,12 +387,13 @@ impl FrameTriggers {
             {
                 continue;
             }
-            changes.counters.insert(*index, count + 1);
+            changes.counters.entry(*index).or_default().count += 1;
             for command in commands {
                 match command {
                     FrameWrite::Assign(name, expr) => {
-                        if let Some(v) = expr.value(&changes.vars, now) {
-                            changes.vars.insert(name.clone(), v);
+                        let vars = &mut changes.variables.entry(current).or_default().projection;
+                        if let Some(v) = expr.value(vars, now) {
+                            vars.insert(name.clone(), v);
                         }
                     }
                     FrameWrite::DamageCheck(ms) => damage_check = Some(*ms),
@@ -368,6 +412,9 @@ impl FrameTriggers {
                         }
                     }
                 }
+            }
+            if t.frames.is_some() && t.event.is_none() {
+                changes.counters.entry(*index).or_default().completed = true;
             }
         }
         damage_check

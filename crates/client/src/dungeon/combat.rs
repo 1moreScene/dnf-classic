@@ -361,7 +361,11 @@ impl RoomCombat {
                 let scale = if m.animation.image_rate.is_some() { 1. } else { m.motion_scale() };
                 // AD8760 的末参为零，按负层、主体、非负层重画当前外观。只给常规绘制登记影子和霸体。
                 let appearance = |scene: &mut Scene, assets: &mut Assets, name: &str, pos, alpha,
-                                  tint: Option<[u8; 4]>| -> Result<usize> {
+                                  tint: Option<[u8; 4]>| -> Result<Option<usize>> {
+                    // ADABCD 的 ACT 空主体没有可绘制的帧和影子。独立附层和异常仍照常绘制。
+                    if m.animation.clip.frames.is_empty() {
+                        return Ok(None);
+                    }
                     let first = scene.states.len();
                     let screen = world.screen_position(pos, Layer::Normal);
                     for (n, path) in layers.iter().enumerate() {
@@ -393,7 +397,7 @@ impl RoomCombat {
                             scene.sync_game_layer(id, m.layer_animation(n), !m.right, scale)?;
                         }
                     }
-                    Ok(first)
+                    Ok(Some(first))
                 };
                 // 7AD5E3 登记的临时 ACT 独立于入场主体，共用地图投影和动画绘制。
                 if let Some((right, layers)) = m.entrance_layers() {
@@ -421,8 +425,8 @@ impl RoomCombat {
                 ivan(scene, assets, false)?;
                 for back in [true, false] {
                     if !back {
-                        first = Some(appearance(scene, assets, &format!("mob-{owner}-{uid}"),
-                            m.position(), m.alpha(), None)?);
+                        first = appearance(scene, assets, &format!("mob-{owner}-{uid}"),
+                            m.position(), m.alpha(), None)?;
                     }
                     // AE3AC0…AE3B73 负层在主体后面。翻面只对 X 偏移取反。
                     for (n, (sub, [dx, dy])) in m.attached.iter().chain(m.native_appendage_layers()).chain(m.script_armor_layers()).enumerate() {
@@ -467,7 +471,15 @@ impl RoomCombat {
                     scene.sync_game_animation(id,clock,!m.right,scale)?;
                 }
                 ivan(scene, assets, true)?;
-                if let Some(([dx, dy], rgba)) = m.knight_overlay() {
+                // 861310 在 5052D0 之后再走 AD8760，只按历史坐标重画当前动作。
+                for (n, (position, alpha)) in m.elite_traces().into_iter().enumerate() {
+                    appearance(scene, assets, &format!("mob-trace-{uid}-{n}"), position, alpha, None)?;
+                }
+                if let Some((path, clock, alpha)) = m.heart_light() {
+                    draw(scene, assets, format!("mob-heart-light-{owner}-{uid}"), path, m.position(), m.right, clock, alpha)?;
+                }
+                // 86252A、86261D 与 80AA20 都向 AD8760 提交单色加色叠画。
+                if let Some(([dx, dy], rgba)) = m.knight_overlay().or_else(||m.ridge_overlay(rand::random)) {
                     let [x, y, z] = m.position();
                     appearance(scene, assets, &format!("mob-tint-{uid}"),
                         [x + dx, y + dy, z], 255, Some(rgba))?;
@@ -696,9 +708,10 @@ impl DungeonScene {
         for m in &self.others {
             seats[usize::from(m.seat)] = Some(m.active.actor_id);
         }
-        let cell = self.entry.script().mazes
-            [usize::from(self.entry.layout().context("missing maze")?.info.maze_index)]
-        .cell(start.position.map(i32::from))?;
+        let layout = self.entry.layout().context("missing maze")?;
+        traps.dungeon_index = Some(layout.info.dungeon_index);
+        let cell = self.entry.script().mazes[usize::from(layout.info.maze_index)]
+            .cell(start.position.map(i32::from))?;
         let seed = start
             .map_random_seed
             .wrapping_add(u32::from(room.map_index))
@@ -724,6 +737,7 @@ impl DungeonScene {
         traps.minimum_required_level = self.entry.script().minimum_required_level;
         traps.basis_level = self.entry.script().basis_level;
         traps.reference_hp = self.combat.battle.gauge_reference_hp;
+        traps.world.map_random_seed = start.map_random_seed;
         traps.bound = true;
         Ok(())
     }
@@ -882,6 +896,7 @@ impl DungeonScene {
             // 550C45 → 51DB91 撤下离场受体。631820 清池子的受体计时，4FEAF0 删除普通命中历史。
             // 回访保留机关实例、动作和掉落绑定，离场的玩家、APC 与怪物均不留在场地接触表中。
             previous.egg_fields.clear();
+            previous.world.clear_map_gravity();
             for o in previous.world.instances.iter_mut().filter(|o| o.target_controlled_field()) {
                 o.history.reset_for_attack();
             }
@@ -966,14 +981,16 @@ impl DungeonScene {
         }
         c.battle.include_static_objects(self.world.objects.iter()
             .filter(|o|o.map_row.is_some() && !o.dynamic()).map(|o|(o.id,o.position,o.team)));
-        let deaths = c
-            .battle
-            .update(player, self.world.collision_map(), now, &targets)?;
+        let deaths = c.battle.update_with_objects(
+            player, &self.world.collision_map, now, &targets,
+            self.world.traps.as_mut().map(|t| &mut t.world),
+        )?;
         drop(targets);
         c.battle.apply_status_mirrors(self.others.iter_mut().map(|m|&mut m.active.player))?;
         c.battle.apply_consumed_objects(self.others.iter_mut().map(|m|&mut m.active.player))?;
         for member in &mut self.others {
             c.battle.apply_native_actor_commands(&mut member.active.player,self.world.collision_map())?;
+            c.battle.sync_body_hits(&mut member.active.player,true,now)?;
         }
         // 501510 由怪物自己的文字对象显示。05 回放与本地切换复用同一词条和气泡。
         for m in c.battle.monsters.iter_mut().filter(|m| !m.acknowledged) {
@@ -1264,14 +1281,14 @@ impl DungeonScene {
                     let m=c.battle.monsters.iter_mut().find(|m|m.is_map_monster()&&m.info.monster_unique_id==death.uid)
                         .context("unknown dead monster")?;
                     if m.acknowledged{return Ok(None)}
-                    if !self.death_sent {
+                    if m.hostile && !self.death_sent {
                         quest=Some(QuestEvent::Killed{
                             dungeon:self.entry.layout().context("missing dungeon layout")?.info.dungeon_index,
                             difficulty:self.entry.difficulty(),enemy:u32::from(m.info.monster_index),enemy_type:1,
                         });
                     }
                     m.confirm_death()?;
-                    *self.gate_kills.entry(i32::from(m.info.monster_index)).or_default() += 1;
+                    if m.hostile { *self.gate_kills.entry(i32::from(m.info.monster_index)).or_default() += 1; }
                     m.drop_origin()
                 };
                 if let Some(n) = std::num::NonZeroU32::new(death.drops.len().try_into()?) {

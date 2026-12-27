@@ -12,18 +12,18 @@ pub struct MonsterMessagePacket {
 }
 
 impl MonsterMessagePacket {
-    /// 81BE29…81BE38 使用一次 DWORD 写入种子。0Eh 同长度正文暂存为两个 WORD，交由派生类解释。
-    pub fn hunter_spit(object: [u16; 2], controller: u16, command: u16, seed: u32) -> Result<Self> {
+    /// 837A70、81BE29…81BE38 使用一次 DWORD 写入种子。0Eh 同长度正文暂存为两个 WORD，交由派生类解释。
+    pub fn with_seed(object: [u16; 2], controller: u16, command: u16, seed: u32) -> Result<Self> {
         let arguments = match command {
             0x0e => vec![(seed & 0xffff) as i32, (seed >> 16) as i32],
             0x0f => vec![seed as i32],
-            _ => anyhow::bail!("invalid hunter command"),
+            _ => anyhow::bail!("invalid seed command"),
         };
         Ok(Self {object, controller, command, arguments})
     }
 
-    /// 81D958 的一次 DWORD 读取不把高位误作来源对象号。
-    pub fn hunter_seed(&self) -> Option<u32> {
+    /// 838090、81D958 的一次 DWORD 读取不把高位误作来源对象号。
+    pub fn seed(&self) -> Option<u32> {
         match (self.command, &self.arguments[..]) {
             (0x0e, [lo, hi]) => Some(u32::from(u16::try_from(*lo).ok()?) | (u32::from(u16::try_from(*hi).ok()?) << 16)),
             (0x0f, [value]) => Some(*value as u32),

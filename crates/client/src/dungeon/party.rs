@@ -470,6 +470,13 @@ impl DungeonScene {
                 .and_then(|m| m.active.player.runtime.network_identity)
         {
             let id = DestroyObjectPacket::decode_body(&message.body)?.0;
+            if self.combat.battle.receive_eraser_removal(
+                sender, id,
+                std::iter::once(&mut local.player).chain(self.others.iter_mut().map(|m| &mut m.active.player)),
+                self.world.traps.as_mut().map(|t| &mut t.world),
+            )? {
+                return Ok(true);
+            }
             if self.combat.battle.remove_monster_circle(sender, id) {
                 return Ok(true);
             }
@@ -924,6 +931,27 @@ impl DungeonScene {
             if self.character_uses_identity(local, p.identity) {
                 return Ok(false);
             }
+            if message.opcode == CREATE_APC && p.source[0] == MAP_OBJECT_NETWORK {
+                use dnf_game::character::equipment_effects::summon::SummonRequest;
+                if sender != self.combat.battle.host_actor() || !self.combat.battle.accepts_map_apc(&p)
+                    || self.summons.occupied(p.identity)
+                    || !dnf_game::passive_object::ObjectDefinition::declares_map_apc(
+                        pvf, &self.world.map, self.entry.room().context("missing MAP APC room")?.gates.len(), &p,
+                    )?
+                {
+                    return Ok(false);
+                }
+                let req = SummonRequest {
+                    owner, target: p.position.map(i32::from), right: p.right, kind: dnf_pvf::summon::Kind::Apc,
+                    index: p.index.into(), level: p.level.into(), limit: 0, duration: p.options.duration,
+                };
+                if !self.summons.create_at(pvf, req, now, p.team.into(), false)? {
+                    return Ok(false);
+                }
+                let s = self.summons.0.last_mut().context("missing MAP APC")?;
+                s.map_source = true;
+                s.bind_summon(passive_network(member.seat), true, p.source, p.options, [0; 2], None)?;
+            }
             if !self.summons.receive_creation(pvf, owner, p, now)? {
                 return Ok(false);
             }
@@ -956,12 +984,19 @@ impl DungeonScene {
                         return self.combat.battle.receive_apc_source_warning_child(sender, &packet, now);
                     }
                     if self.combat.battle.monsters.iter().any(|m| {
-                        m.identity() == owner || m.objects.instances.iter().any(|o| o.local_identity() == owner)
+                        m.identity() == owner || m.objects.has_warning_owner(owner)
                     }) {
                         return self.combat.battle.receive_monster_warning_child(sender, &packet, now);
                     }
                 }
                 return player.receive_source_warning_child(&packet, now);
+            }
+            // 82823C 的 15h 有固定伤害比例，先按创建者和本房登记过的 PTL 核对，不能当成施法者本人的职业物件。
+            if header.moving && let Some(owner) = header.owner
+                && let Some(result) = self.combat.battle.receive_wisp_light(sender, owner, &message.body, now,
+                    std::iter::once(&local.player).chain(self.others.iter().map(|m| &m.active.player)),
+                    self.world.traps.as_ref().map(|t| &t.world))? {
+                return Ok(result);
             }
             if header.moving && header.owner.is_some_and(|owner| self.combat.battle.expects_reflection(owner))
                 && self.combat.battle.receive_reflection(sender, &message.body, now)? {
@@ -990,6 +1025,13 @@ impl DungeonScene {
             }
             if let Some(member)=self.others.iter_mut().find(|m|m.active.actor_id==sender)
                 && member.active.player.receive_throw(pvf,&message.body,member.seat,now)? {return Ok(true);}
+            // 7CD21F 的来源是召唤的机器人自身。
+            if !header.moving && header.index == 22214
+                && let Ok(p) = StationaryObjectPacket::<4>::decode_body(&message.body)
+                && self.combat.battle.receive_rx78_explosion(sender,&p,&mut local.player.particles,now)?
+            {
+                return Ok(true);
+            }
             // 69B030 的发送端是目标控制者，15 的归属仍可指向另一个队员。
             if !header.moving && let Ok(p) = StationaryObjectPacket::<4>::decode_body(&message.body)
                 && let Some(owner) = p.owner
@@ -1002,11 +1044,14 @@ impl DungeonScene {
             {
                 return Ok(true);
             }
+            // 4FA610 的职业物件允许附加参数。光电鳗的蓄力 WORD 和人偶的创建参数
+            // 应交由原施法者按技能表复核，不能落到只读直线运动的 ObjectMessage::Create。
             !header.moving
                 || (header.secondary == [u16::MAX, 0]
-                    && PassiveObjectPacket::<ParticleMovement>::decode_particle(&message.body)?
-                        .data
-                        .is_empty())
+                    && (header.owner.is_some_and(|id| id[0] == APC_NETWORK)
+                        && dnf_game::jobs::mage::moving_spell_object(header.index)
+                        || PassiveObjectPacket::<ParticleMovement>::decode_particle(&message.body)?
+                            .data.is_empty()))
         } else {
             false
         };
@@ -1201,12 +1246,12 @@ impl DungeonScene {
                     "invalid ACT delivery type"
                 );
                 if p.source[0] == 0x211 {
-                    if self.combat.battle.receive_monster_behavior(sender, &p, local.player.runtime.resources.now_ms)? {
+                    if self.combat.battle.receive_monster_behavior_in_room(sender, &p, local.player.runtime.resources.now_ms, &local.player.objects)? {
                         return Ok(true);
                     }
                     return Ok(self.combat.battle.receive_wind(sender, &p, &local.player, local.player.runtime.resources.now_ms));
                 }
-                if self.combat.battle.receive_monster_behavior(sender, &p, local.player.runtime.resources.now_ms)? {
+                if self.combat.battle.receive_monster_behavior_in_room(sender, &p, local.player.runtime.resources.now_ms, &local.player.objects)? {
                     return Ok(true);
                 }
                 if let Some(accepted)=self.combat.battle.receive_apc_behavior(sender,&p,local.player.runtime.resources.now_ms)? {return Ok(accepted);}
@@ -1269,10 +1314,10 @@ impl DungeonScene {
             (2, CREATE_PASSIVE_OBJECT) if StatusObjectPacket::stationary(&message.body) => {
                 let header = PassiveObjectHeader::decode(&message.body)?;
                 if let Ok(p)=StationaryObjectPacket::<0>::decode_body(&message.body)
-                    && let Some(ok)=self.combat.battle.receive_plant_creation(sender,
+                    && let Some(ok)=self.combat.battle.receive_device_creation(sender,
                         self.world.traps.as_mut().map(|t|&mut t.world),&mut player.objects,&p,now)? {return Ok(ok);}
                 if let Ok(p)=StationaryObjectPacket::<2>::decode_body(&message.body) {
-                    if let Some(ok)=self.combat.battle.receive_plant_creation(sender,
+                    if let Some(ok)=self.combat.battle.receive_device_creation(sender,
                         self.world.traps.as_mut().map(|t|&mut t.world),&mut player.objects,&p,now)? {return Ok(ok);}
                     if let Some(ok)=player.receive_source_child(&p,member.seat,now)? {return Ok(ok);}
                     if let Some(ok)=self.combat.battle.receive_apc_source_child(sender,&p,now)? {return Ok(ok);}
@@ -1305,6 +1350,17 @@ impl DungeonScene {
                 if header.index==30311 {
                     let p=StationaryObjectPacket::<0>::decode_body(&message.body)?;
                     return self.combat.battle.receive_knight_thunder(sender,&p,now);
+                }
+                // 4FAA40 上位精灵的附加区在 24 字节预警头之后，接收席按当前原始攻击槽验算。
+                if header.index == 48012
+                    && header.owner.is_some_and(|owner| self.combat.battle.monsters.iter().any(|m| m.identity() == owner))
+                    && self.combat.battle.receive_spirit_warning(pvf, sender, &message.body, self.world.collision_map(), now)?
+                {
+                    return Ok(true);
+                }
+                if header.index==48028 {
+                    let p=StationaryObjectPacket::<23>::decode_body(&message.body)?;
+                    return self.combat.battle.receive_body_hit(player,member.seat,&p,self.world.collision_map(),now);
                 }
                 if header.owner == Some(identity) && (header.index == 30250 ||
                     header.index == 48012 && StationaryObjectPacket::<0>::decode_body(&message.body).is_ok()) {
@@ -1381,6 +1437,9 @@ impl DungeonScene {
                     );
                 }
                 if let Ok(p) = StationaryObjectPacket::<127>::decode_body(&message.body) {
+                    if self.combat.battle.receive_monster_act_warning(pvf, sender, &p, now)? {
+                        return Ok(true);
+                    }
                     if let Some(owner)=p.owner && self.combat.battle.monsters.iter().any(|m|m.identity()==owner){
                         return self.combat.battle.receive_monster_creation(sender, owner, p.identity, &message, now, &local.player.objects);
                     }
@@ -1395,6 +1454,18 @@ impl DungeonScene {
                     );
                 }
                 if let Ok(p) = StationaryObjectPacket::<24>::decode_body(&message.body) {
+                    if self.combat.battle.receive_monster_act_warning(pvf, sender, &p, now)? {
+                        return Ok(true);
+                    }
+                    // 4FAA40 未携带 PTL 的怪物 ACT 预警只有 24 字节。按 33h 和本地声明核对后再分流原生预警。
+                    if let Some(owner) = p.owner
+                        && self.combat.battle.monsters.iter().any(|m| m.identity() == owner)
+                        && self.combat.battle.receive_monster_creation(
+                            sender, owner, p.identity, &message, now, &local.player.objects,
+                        )?
+                    {
+                        return Ok(true);
+                    }
                     if p.owner.is_some_and(|id| id[0] == MAP_OBJECT_NETWORK) {
                         if sender != self.combat.battle.host_actor() || p.identity[0] != passive_network(member.seat) {
                             return Ok(false);
@@ -1526,7 +1597,8 @@ impl DungeonScene {
                 }
                 ensure!(direction.initial_right() || self.combat.battle.timed_fire_contact(&p), "invalid status direction");
                 use dnf_game::character::active_status::StatusAttack;
-                if StatusAttack::native(p.index) {
+                // 527FDF 的 48011 仍由受体控制席报告，继续检查席位、反应位及目标身份。
+                if StatusAttack::native(p.index) && !StatusAttack::stone_expiration(&p) {
                     if p.identity[0]!=passive_network(member.seat) || self.combat.battle.native_contact_source(sender,&p).is_none(){return Ok(false);}
                     member.pending_native_right=direction.initial_right();
                     member.pending_attack=Some(p);
@@ -1645,8 +1717,8 @@ impl DungeonScene {
                     "particle ownership mismatch"
                 );
                 let now = local.player.runtime.resources.now_ms;
-                if moving.owner==identity && matches!(moving.index,23008|23010|23013|23017) {
-                    return player.receive_mage_moving(moving,member.seat,now);
+                if moving.owner == identity && dnf_game::jobs::mage::moving_spell_object(moving.index) {
+                    return player.receive_mage_moving(moving, member.seat, now);
                 }
                 if self.combat.battle.apcs.iter().any(|a|a.identity()==moving.owner){
                     return self.combat.battle.receive_apc_object(pvf,sender,now,Some(&moving),None);
@@ -1669,7 +1741,8 @@ impl DungeonScene {
                     && traps.world.receive_device_motion(pvf,&moving,&mut player.objects,now)?{
                     return Ok(true);
                 }
-                if player.objects.receive_moving_child(pvf, &moving, now)? {
+                if self.combat.battle.receive_monster_moving_child(pvf, sender, &moving, now)?
+                    || player.objects.receive_moving_child(pvf, &moving, now)? {
                     return Ok(true);
                 }
                 if moving.data.is_empty() {

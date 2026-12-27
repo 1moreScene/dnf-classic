@@ -125,6 +125,7 @@ impl ObjectWorld {
             sender.map(|(_, net)| (net, None)),
         )?;
         if let Some((owner, net)) = sender {
+            self.bind_child_source(owner);
             let packet = Packet {
                 secondary: [u16::MAX, 0],
                 owner,
@@ -231,6 +232,7 @@ impl ObjectWorld {
             false,
             Some((p.identity[0], Some(p.identity[1]))),
         )?;
+        self.bind_child_source(p.owner);
         self.instances
             .last_mut()
             .context("missing created object")?
@@ -248,6 +250,8 @@ impl ObjectWorld {
                 && !c.particle.is_empty()
                 && c.controller.is_some_and(|s| s[0] == p.identity[0])
                 && c.level == p.parameter
+                && (!c.map_position || c.position == p.motion.position)
+                && (c.object_z || c.position[2] == p.motion.position[2])
                 // 15h 的 PTL 只传初始化后的左右值，方向 4 也按 52265A 的初始朝向编码。
                 && c.direction.is_some_and(|direction|direction.initial_right()==p.motion.right)
                 && (c.index == u32::from(p.index) || c.choices.contains(&u32::from(p.index)))
@@ -313,14 +317,79 @@ impl PassiveObject {
         let Some([x,y,z]) = self.particle_origin(Some(map), bodies) else {return Ok(false)};
         let mut doc=doc.clone();
         for axis in &mut Arc::make_mut(&mut doc).axes {axis.first=[0;2];axis.second=[0;2];}
-        let motion=movement(&doc,[x,y,z],self.motion.right)?;
-        let bytes=motion.raw_block();
-        if received.is_some_and(|b|b!=&bytes){return Ok(false);}
-        if received.is_none() && let Some(identity)=self.peer_id {
-            self.messages.push(dnf_protocol::peer::SetParticlePacket{identity,motion:Some((bytes,0))}.message());
+        self.restart_particle(doc, [x,y,z], self.motion.right, now, received)
+    }
+
+    /// 6CB310、6CB5A0、6CA730、6CA8D0 共用 09h，原始块和经过时间须同时匹配。
+    pub(super) fn restart_particle(
+        &mut self,
+        doc: Arc<ParticleDocument>,
+        position: [i32; 3],
+        right: bool,
+        now: i32,
+        received: Option<&[u8; 103]>,
+    ) -> Result<bool> {
+        let motion = movement(&doc, position, right)?;
+        let bytes = motion.raw_block();
+        if received.is_some_and(|b| *b != bytes) {
+            return Ok(false);
         }
-        self.install_particle_motion(doc,&motion,0,now)?;
+        if received.is_none() && let Some(identity) = self.peer_id {
+            self.messages.push(
+                dnf_protocol::peer::SetParticlePacket { identity, motion: Some((bytes, 0)) }.message(),
+            );
+        }
+        self.install_particle_motion(doc, &motion, 0, now)?;
         Ok(true)
+    }
+
+    /// D8880C 的 +274 接受角色的击打。没有运动块时 +68 不满足，保留原静止状态。
+    pub(crate) fn is_kagel_bomb(&self) -> bool {
+        matches!(self.definition.class, factory::Class::CNKagelBomb(..)) && self.particle.is_some()
+    }
+
+    /// 6CB3AB 复制整块，只覆写首段 X、Z 与前两个角度。保留 PTL 的重力、变速和落地方式。
+    fn bounce_bomb(
+        &mut self,
+        pitch: i32,
+        now: i32,
+        received: Option<&[u8; 103]>,
+    ) -> Result<bool> {
+        if !matches!(pitch, 45..=64 | 116..=135) {
+            return Ok(false);
+        }
+        let [x, y, z] = self.position();
+        let Some([x, y]) = self.rebound_origin.unwrap_or(Some([x, y])) else {
+            return Ok(false);
+        };
+        let Some(mut doc) = self.particle.clone() else { return Ok(false) };
+        let block = Arc::make_mut(&mut doc);
+        block.axes[0].first = [300; 2];
+        block.axes[2].first = [0; 2];
+        block.rotation[0] = 0;
+        block.rotation[1] = pitch;
+        self.restart_particle(doc, [x, y, z + 1], self.motion.right, now, received)
+    }
+
+    /// 6CB35A 检查角色属性来源，方向取角色位置，击打者可以是该角色的飞行物。
+    pub(crate) fn strike_bomb(&mut self, source_x: i32, now: i32) -> Result<()> {
+        if self.remote || self.dead || !self.is_kagel_bomb() {
+            return Ok(());
+        }
+        let n = (crate::random::next_time_random(None, &mut self.random, &mut || now as u32) % 20) as i32;
+        let pitch = if self.position()[0] < source_x { 135 - n } else { 45 + n };
+        self.bounce_bomb(pitch, now, None)?;
+        Ok(())
+    }
+
+    /// 6CB750、6CB7A0 命中 211h 目标时，先以 4AE1F0 乘当前 ATK 的伤害，再回到父类。
+    pub(crate) fn bomb_monster_contact(&mut self, attack: &mut AttackInfo) {
+        if matches!(self.definition.class, factory::Class::CNKagelBomb(..) | factory::Class::CNKagelBombSub(..))
+            && let Some(current) = &mut self.attack
+        {
+            current.damage *= 0.3;
+            attack.damage = current.damage;
+        }
     }
 
     /// 6BB974..6BB9FC 将原点设为当前坐标，首个角度清零，以经过时间零重启同一运动。
@@ -358,11 +427,17 @@ impl ObjectWorld {
         if o.jol.is_some() || matches!(o.definition.class,factory::Class::CNSuccubusTrident(_)) {
             return o.receive_aimed_particle(p,now);
         }
+        if o.is_kagel_bomb() {
+            let pitch = i32::from_le_bytes(bytes[80..84].try_into()?);
+            if o.bounce_bomb(pitch, now, Some(bytes))? {
+                return Ok(true);
+            }
+        }
         // 6CC2B0 在请求爆炸后才校正坐标，禁止用 09 提前停止飞行中的红球。
         if matches!(o.definition.class, factory::Class::CNNugolBall(_)) && o.received_state != Some(3) {
             return Ok(false);
         }
-        if matches!(o.definition.class, factory::Class::AimingBomb(..) | factory::Class::CNNugolBall(_)) {
+        if matches!(o.definition.class, factory::Class::CNKagelBomb(..) | factory::Class::CNNugolBall(_)) {
             if o.can_move_to(o.position(),Some(map),&self.bodies,&mut None) {return Ok(false)}
             return o.stop_bomb(map,&self.bodies,now,Some(bytes));
         }

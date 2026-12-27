@@ -206,17 +206,16 @@ fn monster_attack_catalog() -> Result<()> {
                 &maps.monster_resources,
                 Origin::Map(difficulty, 0),
             )?);
-            let mut m = Monster::spawn(data.clone(), info, row.position, true, 0)?;
+            let prototype = Monster::spawn(data.clone(), info, row.position, true, 0)?;
             let collision = CNRDMap::load(&pvf, &entry.path, &entry.map)?;
-            let mut target = m.object_candidate().unwrap();
+            let mut target = prototype.object_candidate().unwrap();
             target.key = crate::action::Key::Character([0x111, 11]);
             target.kind = crate::action::Kind::Character(0);
             target.team = Some(0);
             target.position[2] = 0;
-            m.control.target = Some(target.key);
             for (i, s) in data.skills.iter().enumerate() {
                 // 市政厅用攻击动作释放盗匪。显式空路径保留 512F11 的缺省资料，主体没有近战框。
-                if m.hall().is_some() {
+                if prototype.hall().is_some() {
                     let attack = s.attack.as_ref().expect("市政厅缺省攻击资料");
                     assert!(attack.attack_enemy && !attack.weapon_damage_apply);
                     assert_eq!((attack.damage, attack.absolute_damage), (0., 0));
@@ -230,17 +229,24 @@ fn monster_attack_catalog() -> Result<()> {
                     dark_slots += 1;
                 }
                 for right in [false, true] {
+                    // 每次从出生开始。不得沿用上一槽的冷却和动画，再把时钟归零。
+                    let mut m = Monster::spawn(data.clone(), prototype.info.clone(), row.position, true, 0)?;
+                    let start = m.prepare_attack_replay(i)?;
                     let mut rng = crate::random::SeededRandom { seed: 123 };
+                    m.control.target = Some(target.key);
                     m.right = right;
                     m.position = target.position.map(|x| x as f32);
-                    m.switch(State::Attack(i), 0)?;
+                    m.switch(State::Attack(i), start)?;
                     let mut end = 0;
                     let mut high = 0;
                     let mut landed = None;
                     let mut changed = false;
-                    for now in (16..=20000).step_by(16) {
+                    for elapsed in (16..=20000).step_by(16) {
+                        let now = start + elapsed;
                         m.advance_act_height(16, true)?;
-                        let mut entered = m.advance_body(now)?;
+                        let mut entered = m.advance_body(now).with_context(|| {
+                            format!("MAP {map} MOB {index} 槽 {} 朝右 {right} 时刻 {now} 状态 {:?}", s.index, m.state)
+                        })?;
                         m.enter_triggers(&entered, now, false)?;
                         let exit = m.advance_attack_motion(
                             &collision,
@@ -281,7 +287,7 @@ fn monster_attack_catalog() -> Result<()> {
                                 .is_none_or(|f| f < m.animation.clip.frames.len())
                         );
                         if exit || m.animation.finished {
-                            end = now;
+                            end = elapsed;
                             break;
                         }
                     }
@@ -300,7 +306,7 @@ fn monster_attack_catalog() -> Result<()> {
                     }
                     // 跳跃和空中投弹可在离地时切招。主体退出不能取消重力。
                     if m.position()[2] != 0 {
-                        m.switch(State::Waiting, end)?;
+                        m.switch(State::Waiting, start + end)?;
                         // 自定义动作起跳后仍保留 Z 速度，沿用目录的完整观察时长检查落地。
                         for _ in (0..20000).step_by(16) {
                             if m.position()[2] == 0 {

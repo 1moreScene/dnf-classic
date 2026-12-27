@@ -13,6 +13,7 @@ use crate::jobs::common::{AreaChange, CommonSkills, ICON_SOUND, TimedIcon};
 /// 578F40 为附加效果各自保存结束时间与 +52 可解除标志。
 pub(super) struct TimedChange {
     order: u64,
+    source: Option<[u16;2]>,
     change: ChangeStatus,
     extra: Vec<ChangeStatus>,
     icon: Option<Box<TimedIcon>>,
@@ -120,7 +121,7 @@ impl Battle {
     /// 怪物附加同样需要 578320 成员表，不能依赖房间内是否有角色正在使用光环。
     pub fn has_monster_auras(&self) -> bool {
         self.monsters.iter().any(|m| !m.acknowledged && m.hp > 0
-            && (m.native_appendages.is_some() || m.has_bishop_aura() || m.has_leader_aura()))
+            && (m.native_appendages.is_some() || m.has_bishop_aura() || m.has_leader_aura() || m.has_beast_aura()))
     }
 
     /// 先扫描角色和 APC 各自拥有的范围物件，再按实际在场成员收集变化。
@@ -160,6 +161,7 @@ impl Battle {
         for monster in &mut self.monsters {
             monster.advance_native_appendages(now, actors, &mut result);
             monster.collect_leader_aura(now, actors, &mut result);
+            monster.collect_beast_aura(&mut result);
         }
         skills.append_to(&mut result);
         result
@@ -427,6 +429,7 @@ impl Monster {
             let change=changes.remove(0);
             self.changes.push(TimedChange {
                 order: crate::character::appendage_order(),
+                source: None,
                 change,
                 extra: changes,
                 icon: None,
@@ -436,6 +439,18 @@ impl Monster {
                 dispellable,
             });
         }
+    }
+    /// 5B1820 先检查整组长度，再依序比较编号、百分号和单精度数值。
+    pub(super) fn has_source_change(&self,source:[u16;2],changes:&[ChangeStatus],now:i32)->bool {
+        self.changes.iter().any(|v| v.source==Some(source) && v.end.wrapping_sub(now)>0 && v.values().eq(changes))
+    }
+    /// 8634B5、8635D7 以实际来源区分多位施放者。同源且内容相同就保留原期限，否则撤下旧组。
+    pub(super) fn attach_source_change(&mut self,source:[u16;2],changes:&[ChangeStatus],duration:i32,now:i32) {
+        if self.hp<=0 || duration<=0 || changes.is_empty() || self.has_source_change(source,changes,now) {return}
+        self.changes.retain(|v|v.source!=Some(source));
+        let prior=self.changes.len();
+        self.attach_stat_group(changes.to_vec(),duration,now,true,None);
+        if let Some(v)=self.changes.get_mut(prior){v.source=Some(source);}
     }
     /// 578FAE..579059 只统计仍有效的同类附加对象。达到上限时按挂接顺序撤下第一份。
     pub(super) fn critical_change(&mut self, source: &mut PlayerCharacter, now: i32) {
@@ -457,6 +472,7 @@ impl Monster {
         }
         self.changes.push(TimedChange {
             order: crate::character::appendage_order(),
+            source: None,
             change: effect.change,
             extra: Vec::new(),
             icon: None,
@@ -523,7 +539,10 @@ impl Monster {
 
     /// 5B0470 按能力编号合并装备、范围和当前实例的 ACT 附加，保留公共取整顺序。
     pub(super) fn equipment_value(&self, kind: i32, base: i32) -> i32 {
-        let movement_bonus = if kind == 11 { self.native_ai_mode.movement_bonus } else { 0. };
+        // 867831 给 +230 临时加 +3074；86761B 在退出六时撤回。
+        let movement_bonus = if kind == 11 { self.native_ai_mode.movement_bonus
+            + if matches!(self.state,State::Jump(_)){self.warrior_jump().map_or(0.,|j|j.1)}else{0.}
+        } else { 0. };
         if movement_bonus == 0. && !self.has_attribute_changes() {
             return base;
         }
@@ -585,6 +604,7 @@ impl Monster {
     /// 属性增减先按当前实例组合，伤害计算再扣除攻击者强化。
     pub(super) fn defense_values(&self) -> DefenderDamageProperties {
         let mut values = self.data.defender.clone();
+        if self.info.monster_index == 50080 { self.hidden_a_defense(&mut values); }
         values.vitality = self.modified("[physical defense]", values.vitality as i32) as f32;
         values.spirit = self.modified("[magical defense]", values.spirit as i32) as f32;
         // 8332C0、833E80 修改 +40 和 +60 的倍率，不写回共享模板。
@@ -692,7 +712,7 @@ impl Battle {
         let mut sizes = std::collections::BTreeMap::new();
         for p in &players {
             let r=&p.runtime;
-            if r.hit_enabled && r.damage_box_enabled && !r.hp.dead && let Some(id)=r.network_identity {
+            if r.hit_enabled && r.damage_box_active() && !r.hp.dead && let Some(id)=r.network_identity {
                 sizes.insert(id, BodySize {
                     height: r.height,
                     idle_half_width: r.idle_half_width,

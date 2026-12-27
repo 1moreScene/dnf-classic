@@ -113,6 +113,7 @@ impl Battle {
                     std::mem::take(&mut monster.reaction.pending_sounds),
                 ));
             }
+            output.extend(monster.ai_sound.drain(monster.data.ai_sound.as_deref()).map(|(group, tag)| (identity, x, group, Some(tag))));
         }
         output
     }
@@ -401,8 +402,11 @@ impl Monster {
 
     /// 8241A0 在自身注销通知移除十六组，双字身份保留各火焰精灵各自的循环声。
     pub fn object_audio(&mut self) -> impl Iterator<Item = (i32, Option<&'static str>)> {
+        self.stop_ai_sound();
         if self.acknowledged || self.hp <= 0 {
             self.stop_robot_clock();
+            self.stop_rx78_sound();
+            self.stop_chilling();
         }
         if self.acknowledged && self.native.spirit_loop {
             self.native.sound_groups.push((16, None));

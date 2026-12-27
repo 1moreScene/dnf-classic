@@ -1259,3 +1259,71 @@ fn screaming_cave_swarm_profile() -> Result<()> {
     }
     Ok(())
 }
+
+
+/// 寒冰潜伏者的 Sit.act 有主体对象但无可见帧。由接收端 05 切换，实测装图与待机恢复。
+#[test]
+fn charnak_empty_sit_pixels() -> Result<()> {
+    use dnf_protocol::peer::{ObjectMessage, SetStatePacket};
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    let mut font = Font::new(assets.font()?)?;
+    let (mut d, mut a) = room_fixture(&mut assets, 9307, 57)?;
+    let other = a.actor_id + 1;
+    d.combat.battle.install_control(
+        a.actor_id,
+        Some(dnf_protocol::party::Party {
+            id: 1,
+            title: 0,
+            capacity: 4,
+            members: [Some(other), Some(a.actor_id), None, None],
+            leader: 0,
+        }),
+        0,
+    );
+    let m = &d.combat.battle.monsters[2];
+    assert_eq!(m.info.monster_index, 56452);
+    let [network_id, object_id] = m.identity();
+    let [x, y, _] = m.position();
+    d.world.follow_world([x, y]);
+    // 新建实例的首轮待机由战斗时钟选帧，重复收到 0 不会重置本轮待机。
+    d.combat
+        .battle
+        .update(&mut a.player, d.world.collision_map(), 0, &[])?;
+    for state in [0, 4, 1, 0] {
+        assert!(d.combat.battle.receive_object(
+            other,
+            ObjectMessage::State(SetStatePacket {
+                network_id,
+                object_id,
+                state,
+                arguments: if state == 4 {
+                    vec![4, 0, 0, 0, 100]
+                } else {
+                    vec![]
+                },
+            }),
+            d.world.collision_map()
+        )?);
+        let m = &d.combat.battle.monsters[2];
+        let name = format!("mob-{network_id}-{object_id}-{}", m.body_layer());
+        assert_eq!(
+            m.animation.current_frame().is_some(),
+            state != 1,
+            "state {state}"
+        );
+        let mut scene = d.scene(&mut assets, &mut font, &mut a)?;
+        let mut canvas = Canvas::new(640, 480)?;
+        scene.render(&mut assets, &mut font, &mut canvas)?;
+        if state == 1 {
+            assert!(scene.find(&name).is_err());
+        } else {
+            let id = scene.find(&name)?;
+            scene.set_alpha(id, 0)?;
+            let mut without = Canvas::new(640, 480)?;
+            scene.render(&mut assets, &mut font, &mut without)?;
+            assert!(canvas.pixels != without.pixels, "state {state}");
+        }
+    }
+    Ok(())
+}

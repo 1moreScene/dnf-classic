@@ -8,6 +8,7 @@ mod seal;
 mod contact_devices;
 pub(crate) mod plants;
 mod field;
+pub(crate) use field::choose_snow_targets;
 pub use field::{FieldContact, field_object, movement_field};
 pub use devices::gate_keeper;
 pub(crate) use contact_devices::ChandelierSwitches;
@@ -141,6 +142,7 @@ pub(super) struct Definition {
     heart: Option<AttachedClip>,
     transition: Option<String>,
     movement: Option<Arc<ParticleDocument>>,
+    motion_particle: Option<Arc<crate::particle_scene::GraphicSource>>,
 }
 
 impl Definition {
@@ -218,6 +220,15 @@ impl Definition {
         Ok(Some(Self {
             kind,
             plants: plants::Resources::load(a, path, d, kind)?,
+            // 6309DF、62616A 的发射器跟随机关动作。运动轨迹与销毁粒子各自独立。
+            motion_particle: match id {
+                270 => Some("Particle/SpinerBubble.ptl"),
+                1037 | 1041 => Some("Particle/FlameThrower.ptl"),
+                1045 => Some("Particle/FlameThrowerVertical.ptl"),
+                _ => None,
+            }
+            .map(|file| crate::particle_scene::GraphicSource::load(a, &relative(path, file)?))
+            .transpose()?,
             // 6308F8 直接从 PVF 根目录加载，独立于销毁粒子。
             movement: if kind == Breakable::Spiner {
                 Some(load_motion(a, "passiveobject/mapobject/trap/particle/spinermovepath.ptl")?)
@@ -272,6 +283,8 @@ pub(super) struct Stage {
     pub(super) warning: Option<([i32; 3], AttachedAnimation)>,
     pub(super) expected: Option<crate::action::Create>,
     pub(super) pending: bool,
+    /// 6207B3 的 +945 必须保留到实例回收，不能随本帧待领事件一起清空。
+    pub(super) released: bool,
     pub(super) last: Option<AttachedAnimation>,
     pub(super) heart: Option<AttachedAnimation>,
     pub(super) looping: bool,
@@ -281,6 +294,24 @@ pub(super) struct Stage {
 }
 
 impl ObjectDefinition {
+    /// 493BCE 转换失败时 493BFA 用同一 OBJ 构造 CNMapObject，保留原 ACT、HP 与销毁声明。
+    pub fn load_map(archive: &Archive, index: u32, special: bool) -> Result<Self> {
+        let mut definition = Self::load(archive, index)?;
+        // 特殊行里的 CNSwamp 走 60ABD0，已经派生自 CNMapObject。
+        definition.map_fallback =
+            special && definition.breakable.is_none() && !field::swamp_object(index);
+        Ok(definition)
+    }
+
+    /// 43EEC0 读 +7F8。4AC22D 初始化为 2，49C213 → 61F31A 将 CNMapObject 改成 3。
+    pub(super) fn first_custom_state(&self) -> u8 {
+        if self.map_fallback || self.breakable.as_ref().is_some_and(|d| d.kind == Breakable::MapObject) {
+            3
+        } else {
+            2
+        }
+    }
+
     /// 61F816 同时写入当前值和上限，保持脚本原始 [hp max] 独立可查。
     pub fn durability(&self) -> Option<i32> {
         use Breakable::*;
@@ -302,6 +333,28 @@ impl ObjectDefinition {
 }
 
 impl PassiveObject {
+    /// 630C9A 只取所属地下城，不能由 MAP 编号、机关种类或主机身份推断。
+    pub fn bind_map_dungeon(&mut self, dungeon: Option<u16>) {
+        self.stage.mechanism.water_bubbles = crate::dungeon::water_bubbles(dungeon);
+    }
+
+    /// +0C 重启本次动作的发射器。换动作时统一停止后续发射，场景内的粒子各自运动至结束。
+    fn start_map_emitter(&mut self, point: [i32; 3], now: i32) -> Result<()> {
+        let source = self.definition.breakable.as_ref()
+            .and_then(|d| d.motion_particle.as_ref()).context("missing MAP emitter")?;
+        self.motion_emitters.push(crate::particle_scene::MotionEmitter::new(source, point, 1., now));
+        Ok(())
+    }
+
+    /// 625FE0 取 +F0 的物体高度乘以 D156D4，叠加到物体的当前 Z 后取整。
+    pub(super) fn destroy_particle_offset(&self) -> [i32; 3] {
+        if self.kind() == Some(Breakable::DragonHead) {
+            [0, 0, (self.stage.initial_height as f32 * 0.8) as i32]
+        } else {
+            [0; 3]
+        }
+    }
+
     /// 61BDB0 用主体初始高度判交，62A19C 只在 +91C 有绑定怪物时追加惊叫声。
     pub fn bind_map_geometry(
         &mut self,
@@ -593,10 +646,11 @@ impl PassiveObject {
         Ok(false)
     }
 
-    /// 61CDC5、623E00 初始化 +B4 为 221h。只有暗花在第一次接触后退回 21h。
+    /// 61CDC5、623E00、62EF30 初始化 +B4 为 221h。暗花和海草在最后一次切断后退回 21h。
     pub(crate) fn active_trap(&self) -> bool {
         self.is_chandelier_switch()
             || self.kind() == Some(Breakable::DarkFlower) && self.stage.hits == 0
+            || self.kind() == Some(Breakable::SeaGrass) && self.stage.hits < 3
     }
 
     /// 849970 和 6244E0 都按原类匹配开关，不以 [trap] 或动作名推断。
@@ -616,7 +670,7 @@ impl PassiveObject {
     /// 独立计次机关没有常规 HP 的下限门。
     pub(crate) fn map_target(&self) -> bool {
         self.damage_box_enabled
-            && (matches!(self.definition.class,factory::Class::CNOlreksExplosiveOil(_)) || self.hp.is_some_and(|v| v > 0)
+            && (self.is_explosive_oil() || self.hp.is_some_and(|v| v > 0)
                 || self.kind() == Some(Breakable::SealedGateOfHellDungeon)
                     && self.stage.mechanism.cycle == 1
                 || self.contact_only())
@@ -799,6 +853,7 @@ impl PassiveObject {
         }
         let slots: &[(usize, i32)] = match self.definition.index {
             240 => &[(2, 100), (3, 200)],
+            258 => &[(3, 100)],
             // 629750 经 +108 移除旧的第零槽，再经 +104 挂到第 100 层。
             817 => &[(0, 100)],
             818 => &[(0, 100)],
@@ -970,6 +1025,7 @@ impl PassiveObject {
 
     /// 6207B0 在同一段只提交一次绑定。返回真时宿主需等预警完毕再移除。
     pub(super) fn release_map(&mut self, now: i32) -> Result<bool> {
+        self.stage.released = true;
         self.stage.pending = true;
         if !self.stage.trap.as_ref().is_some_and(|t| t.2.is_some()) {
             self.spawn_trap();
@@ -1008,11 +1064,16 @@ impl PassiveObject {
                 return Ok(());
             }
             Some(Breakable::DragonHead) => {
+                // 626398 即使尚未达到破损阈值，受击也会让控制端结束正在喷火的状态 3。
+                if self.stage.device.active && !self.remote {
+                    self.device_state(0, vec![], now)?;
+                }
                 if !self.stage.damaged && hp <= self.definition.document.int_data[8] {
                     self.stage.damaged = true;
                     self.attack_enabled = false;
                     self.stage.device.active = false;
                     self.switch_map_motion(Some(0), now)?;
+                    self.emit_destroy_particle()?;
                     self.map_feedback(2);
                 }
                 if hp <= 0 {

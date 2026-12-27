@@ -1,12 +1,18 @@
 //! CNHunter 的选敌、声波、吐毒与 CNRollingHunter 的投射物反击。保留原 MOB 空槽。
 use super::*;
 use crate::{
-    character::movement::jumping_parameters, particle::Emitter, particle_scene::GraphicSource,
+    character::{movement::jumping_parameters, state::JumpPhase, super_armor},
+    particle::Emitter,
+    particle_scene::{GraphicSource, ParticleParent},
 };
 use dnf_protocol::peer::{MonsterMessagePacket, ObjectDirection};
 
+// 81C5A0 在自身登记回调中构造唯一一份可重用的 CNSuperArmor。
+const ARMOR: i32 = 0x303c;
+
 pub(super) struct Definition {
     speed: f32,
+    armor_break: Arc<GraphicSource>,
     sonic: Option<[Arc<GraphicSource>; 2]>,
     counter: Option<[i32; 2]>,
 }
@@ -28,6 +34,7 @@ impl Definition {
         };
         Ok(Some(Arc::new(Self {
             speed: ints.integer(0)? as f32 * 0.01,
+            armor_break: GraphicSource::load(pvf, super_armor::BREAK_PARTICLE)?,
             sonic,
             counter: if id == 50095 {
                 Some([ints.integer(1)?, ints.integer(2)?])
@@ -46,7 +53,12 @@ pub(super) struct Instance {
     sonic_at: i32,
     sonic: Option<Box<[Emitter; 2]>>,
     seed: Option<u32>,
-    spit_frame: Option<usize>,
+    spit_index: usize,
+    spit: Option<(usize, bool)>,
+    attack_jump: bool,
+    armor: super_armor::SuperArmorAppendages,
+    armor_parent: Option<ParticleParent>,
+    pub(super) armor_scale: f32,
     last_roll: i32,
     rolling: bool,
 }
@@ -68,15 +80,7 @@ impl Monster {
             return;
         }
         let speed = self.data.hunter.as_ref().unwrap().speed;
-        let value = self.native_multipliers.get(&11).copied().unwrap_or(1.);
-        self.set_native_attribute_multiplier(
-            11,
-            if new[0] == 0 {
-                value + speed
-            } else {
-                value - speed
-            },
-        );
+        self.condition_multiplier(11, speed, old[0], new[0]);
         if new[0] == 0 {
             let row = usize::from(!get_up::hunter_master(self.info.monster_index));
             self.request_speech(24, Some(row), false);
@@ -121,10 +125,22 @@ impl Monster {
     }
 
     /// 81D610 对所有普通攻击安装音效。退招时清空本次声波发射器和吐毒帧标记。
-    pub(super) fn enter_hunter(&mut self, previous: State, now: i32) {
+    pub(super) fn enter_hunter(&mut self, previous: State, now: i32) -> Result<()> {
         let h = self.hunter.as_mut().unwrap();
         h.seed = None;
-        h.spit_frame = None;
+        h.spit_index = 0;
+        h.spit = None;
+        // 81D694 只在离开状态八时清 +303C。81D6E8 先嵌套进入六，再由 81D701 挂接。
+        h.attack_jump = self.state == State::Jump(JumpPhase::Preparing)
+            && matches!(previous, State::Attack(i) if self.data.skills[i].index == 1);
+        if matches!(previous, State::Attack(_)) {
+            h.armor.remove_cached(ARMOR);
+        }
+        if h.attack_jump
+            || matches!(self.state, State::Attack(i) if matches!(self.data.skills[i].index, 0 | 2 | 3))
+        {
+            h.armor.attach(Some(ARMOR), 0, 0, false, now, 0, vec![]);
+        }
         h.sonic = None;
         if h.breathing || h.rolling {
             self.native.sound_groups.push((16, None));
@@ -134,12 +150,24 @@ impl Monster {
         if self.state == State::Down && previous != State::Down {
             self.native.sounds.push("HUNTER_DIE");
         }
-        let State::Attack(i) = self.state else { return };
+        let State::Attack(i) = self.state else {
+            return Ok(());
+        };
         let rolling = self.info.monster_index == 50095;
         self.native
             .sounds
             .push(if rolling { "AUPPER_HIT" } else { "HUNTER_ATK" });
         match self.data.skills[i].index {
+            // 81D990 在换态时读取当前移速和朝向，先整除二，再按攻击速度同时缩放两项。
+            0 if get_up::hunter_master(self.info.monster_index) => {
+                let speed = self.movement_rate() / 2;
+                self.start_horizontal_slide_at_rate(
+                    self.right,
+                    speed,
+                    speed * 2,
+                    self.attack_rate(),
+                )?;
+            }
             2 if native_rtti::alex(self.info.monster_index) => {
                 self.request_speech(24, Some(0), false)
             }
@@ -157,6 +185,47 @@ impl Monster {
             }
             _ => {}
         }
+        Ok(())
+    }
+
+    /// 4FD040 发布原始攻击请求，81D430 的嵌套 +238 不单独排队。起身 1D/10 没有槽一。
+    pub(super) fn hunter_attack_jump(&self) -> bool {
+        self.state == State::Jump(JumpPhase::Preparing)
+            && self.hunter.as_ref().is_some_and(|h| h.attack_jump)
+    }
+
+    /// 5BB7EB 的受击覆盖与 MOB 的 STUCK 加点独立。吼叫、滚动没有自己的挂接入口。
+    pub(super) fn hunter_armor(&self) -> bool {
+        self.hunter.as_ref().is_some_and(|h| h.armor.active(ARMOR))
+    }
+
+    /// 5BBBA0 在挂接时播放声音，5BBA50 在存活且画质允许时按半身高发射破碎粒子。
+    pub(super) fn sync_hunter_armor(
+        &mut self,
+        player: &mut PlayerCharacter,
+        now: i32,
+    ) -> Result<()> {
+        let position = self.position();
+        let height = self.hit_height();
+        let h = self.hunter.as_mut().unwrap();
+        if let Some(parent) = &h.armor_parent {
+            parent.set(position);
+        }
+        let (attached, removed, scale) = h.armor.advance_monster(now);
+        h.armor_scale = scale;
+        self.native
+            .sounds
+            .extend(std::iter::repeat_n("SUPERARMOR", attached));
+        if removed > 0 && self.hp > 0 && !self.acknowledged && player.particles.quality != 2 {
+            let source = &self.data.hunter.as_ref().unwrap().armor_break;
+            let parent = h
+                .armor_parent
+                .get_or_insert_with(|| ParticleParent::new(position.into()));
+            for _ in 0..removed {
+                super_armor::emit_break(&mut player.particles, source, parent, height, now)?;
+            }
+        }
+        Ok(())
     }
 
     /// 81D717、81D761 以原攻击槽发 1Dh。05 必须先建立同一次攻击。
@@ -180,7 +249,7 @@ impl Monster {
         self.native.sounds.push("HUNTER_READY");
     }
 
-    /// 81CEB0 按实际 +F8 判等，81C120 的三连发须先见到前一枚的下一帧。
+    /// 81CEB0 按实际 +F8 判等。81C200 只检查当前序号的解锁帧，不要求上一枚已发射。
     fn hunter_spit(
         &mut self,
         player: &mut PlayerCharacter,
@@ -194,7 +263,7 @@ impl Monster {
             self.begin_spit(seed);
             if !party.others.is_empty() {
                 party.summons.created.push(
-                    MonsterMessagePacket::hunter_spit(
+                    MonsterMessagePacket::with_seed(
                         self.identity(),
                         self.master().context("missing hunter controller")?,
                         cmd,
@@ -211,38 +280,36 @@ impl Monster {
         let Some(frame) = self.animation.frame else {
             return Ok(());
         };
-        let first = if cmd == 0xe { 6 } else { 8 };
+        let State::Attack(i) = self.state else {
+            return Ok(());
+        };
+        let next = self.data.skills[i]
+            .throws
+            .get(h.spit_index)
+            .map(|t| t.after_frame + 1);
+        let fire = next == Some(frame) && h.spit.is_none_or(|(f, _)| f != frame);
+        if fire {
+            // 81C1D8 先按发射前的朝向调用 +2CC，81C212 才跟随目标转身。
+            h.spit = Some((frame, self.right));
+            if h.spit_index == 0 {
+                self.native_layer(0, 1000, [0, 0], now)?;
+            }
+            self.native.sounds.push("HUNTER_SPIT");
+        } else if cmd == 0xf && next.is_some_and(|f| frame == f + 1) {
+            h.spit_index += 1;
+        }
         if cmd == 0xf
             && let Some((_, goal)) = self.live_target(player, party, apcs)
         {
             self.right = self.position()[0] < goal[0];
         }
-        let h = self.hunter.as_mut().unwrap();
-        let ready = match h.spit_frame {
-            None => frame == first,
-            Some(prev) if cmd == 0xf && prev < 12 && frame == prev + 1 => true,
-            _ => false,
-        };
-        if !ready {
-            return Ok(());
-        }
-        h.spit_frame = Some(frame);
-        if frame % 2 == 0 {
-            if frame == first {
-                self.native_layer(0, 1000, [0, 0], now)?;
-            }
-            self.native.sounds.push("HUNTER_SPIT");
-        }
         Ok(())
     }
 
     /// 81CF06、81CF0D 没有有效目标、错过判等帧或尚未接到起手时不能投掷。
-    pub(super) fn hunter_shot_ready(&self, frame: usize) -> bool {
-        self.control.target.is_some()
-            && self
-                .hunter
-                .as_ref()
-                .is_some_and(|h| h.spit_frame == Some(frame))
+    pub(super) fn hunter_shot_direction(&self, frame: usize) -> Option<bool> {
+        let (f, right) = self.hunter.as_ref()?.spit?;
+        (self.control.target.is_some() && f == frame).then_some(right)
     }
 
     /// 81C620 覆写攻击表第二行。81D00F 每三十毫秒至多调用一次两个 PTL，旧粒子由场景回收。
@@ -442,7 +509,7 @@ impl Battle {
             .monsters
             .iter_mut()
             .find(|m| m.identity() == p.object && m.hunter.is_some())?;
-        let Some(seed) = p.hunter_seed() else {
+        let Some(seed) = p.seed() else {
             return Some(false);
         };
         if p.controller != sender

@@ -3,6 +3,15 @@ use super::*;
 use crate::action::{self, Command, Event, Key, Message, Subject};
 use dnf_protocol::peer::{SummonCommand, SummonCommandPacket};
 
+impl Motion {
+    /// 一个 ACT 同时切换受体的动作并发攻击命令时，两项必须沿同一触发序列执行。
+    pub(super) fn ordered_attack_commands(&self) -> bool {
+        self.messages.is_some() && self.movement.as_ref().is_some_and(|p| {
+            p.declarations().any(|c| matches!(c, Command::SetAction(action::ActionTarget::Stand)))
+        })
+    }
+}
+
 pub(super) struct Order {
     pub command: i32,
     focus: Option<[u16; 2]>,
@@ -84,6 +93,7 @@ impl Monster {
                 Key::Monster(id)
             }
         });
+        let ordered = self.attack_body().ordered_attack_commands();
         let Some(exec) = &mut self.commands else {
             return;
         };
@@ -114,7 +124,9 @@ impl Monster {
                 if let (Some(identity), Command::Message(Message::Attack(slot))) =
                     (target.network, &command)
                 {
-                    out.push((identity, SummonCommand::Attack(*slot)));
+                    if !ordered {
+                        out.push((identity, SummonCommand::Attack(*slot)));
+                    }
                     continue;
                 }
                 let (
@@ -180,20 +192,27 @@ impl Battle {
             }
         }
         for (target, command) in out {
-            let Some(controller) = self
-                .monsters
-                .iter()
-                .find(|m| m.identity() == target)
-                .and_then(Monster::master)
-            else {
-                continue;
-            };
-            let packet = SummonCommandPacket {
-                target,
-                controller,
-                command,
-            };
-            if self.apply_ai_command(packet, now) {
+            self.publish_ai_command(None, target, command, now);
+        }
+    }
+    /// AEDBE8 由来源发命令，按受体实际控制席切换动作、发布 34h。
+    pub(super) fn publish_ai_command(
+        &mut self,
+        passive: Option<[u16; 2]>,
+        target: [u16; 2],
+        command: SummonCommand,
+        now: i32,
+    ) {
+        let Some(controller) = self.monsters.iter()
+            .find(|m| m.identity() == target)
+            .and_then(Monster::master) else {
+            return;
+        };
+        let packet = SummonCommandPacket { target, controller, command };
+        if self.apply_ai_command(packet, now) {
+            if let Some(source) = passive {
+                self.summons.passive_attacks.push((source, packet));
+            } else {
                 self.summons.created.push(packet.message());
             }
         }
@@ -216,8 +235,10 @@ impl Battle {
             else {
                 return false;
             };
-            // AEDBE8 的请求交给目标控制者，动作再由该席的 05 发布。
+            // 7AC579、7AC586 只允许受体控制席在状态 0 立即请求攻击。忙碌时消费消息，
+            // 不排队，也不抢占尚在执行的动作。7AC5BB、7AC5C5 从控制席提交 05。
             return p.controller != self.roster.local
+                || target.state_packet().state != 0
                 || target.switch(State::Attack(slot), now).is_ok();
         }
         let SummonCommand::Etc {
@@ -243,19 +264,39 @@ impl Battle {
     /// 只接受本房间其他控制者从带有同一命令的已登记 ACT 发来的请求。
     pub fn receive_ai_command(&mut self, sender: u16, p: SummonCommandPacket, now: i32) -> bool {
         if let SummonCommand::Attack(n) = p.command {
+            let Some(seat) = self.roster.members.iter().position(|v| *v == Some(sender)) else {
+                return false;
+            };
             if sender == self.local_actor()
-                || !self.roster.members.contains(&Some(sender))
-                || !self.monsters.iter().any(|m| {
-                    m.master() == Some(sender)
-                        && m.active()
-                        && !m.acknowledged
-                        && m.attack_body().messages.as_ref().is_some_and(|program| {
-                            program.declarations().any(
-                                |c| matches!(c,Command::Message(Message::Attack(id)) if *id==n),
-                            )
-                        })
-                })
+                || !self.monsters.iter().any(|m| m.identity() == p.target && m.master() == Some(p.controller))
             {
+                return false;
+            }
+            // 946A52 在远端执行物件的 33h。它只证明该来源选中了这个受体和槽，
+            // 34h 才是攻击请求。消费一次，不能据此请求同房其他实例或槽。
+            let network = dnf_protocol::peer::passive_network(seat as u8);
+            let from_passive = self.monsters.iter_mut().any(|m| {
+                let Some(i) = m.objects.directed.iter().position(|(source, target, command)| {
+                    matches!(source.key, Key::Passive(..))
+                        && source.network.is_some_and(|id| id[0] == network)
+                        && target.key == Key::Monster(p.target)
+                        && matches!(command, Command::Message(Message::Attack(slot)) if *slot == n)
+                }) else {
+                    return false;
+                };
+                m.objects.directed.remove(i);
+                true
+            });
+            if !from_passive && !self.monsters.iter().any(|m| {
+                m.master() == Some(sender)
+                    && m.active()
+                    && !m.acknowledged
+                    && m.attack_body().messages.as_ref().is_some_and(|program| {
+                        program.declarations().any(
+                            |c| matches!(c, Command::Message(Message::Attack(id)) if *id == n),
+                        )
+                    })
+            }) {
                 return false;
             }
             return self.apply_ai_command(p, now);
@@ -302,6 +343,7 @@ impl Battle {
     /// 被动对象与其 33h 回放共用受体判定，攻击请求仍由目标控制者切换动作并发布 05h。
     pub fn passive_monster_action(
         &mut self,
+        source: action::Candidate,
         id: [u16; 2],
         command: Command,
         map: &CNRDMap,
@@ -314,6 +356,14 @@ impl Battle {
         else {
             return Ok(());
         };
+        // AEF420、AF0B54 对活动对象逐项处理。33h 已选定受体，保留实际来源供删除时比对。
+        // 即使控制席发生移交，仍按收到的行为时刻维护本实例的能力与期限。
+        if let Command::Appendage(effect @ (action::Appendage::Change { .. }
+            | action::Appendage::Delete { .. })) = command
+        {
+            m.act_attributes.get_or_insert_with(Default::default).attach(source, effect, now);
+            return Ok(());
+        }
         let Some(controller) = m.master() else {
             return Ok(());
         };

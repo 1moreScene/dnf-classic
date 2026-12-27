@@ -102,6 +102,7 @@ impl Template {
     /// 7E2B40 和 7E2B60 调用 +C8、+C4 写零。固定类别只约束位移。
     pub(super) fn direction(&self, requested: bool) -> bool {
         requested
+            && self.attack_motion.lotus.is_none() // 81E710 的 +C4 总是调用 4A5D70(0)。
             && !matches!(
                 self.native.as_ref().and_then(|n| n.drake.as_deref()),
                 Some(Parameters::Head(_))

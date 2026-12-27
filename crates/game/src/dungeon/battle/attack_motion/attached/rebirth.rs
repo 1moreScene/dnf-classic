@@ -34,6 +34,7 @@ impl Monster {
                 facing: actor.resources.facing,
                 impulse: None,
                 shakeable: true,
+                protect_target: false,
                 attached_at: None,
             },
             shake: HoldShake::new(actor),

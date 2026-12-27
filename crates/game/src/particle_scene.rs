@@ -85,6 +85,11 @@ impl GraphicSource {
         self.scale = scale;
     }
 
+    /// 626D5B、626E8F 按 ANI 自身的帧表绘制附加层，不覆盖为主粒子抽取的 IMG。
+    pub(crate) fn animation_layer(&mut self, path: &str, clip: Arc<AnimationClip>) {
+        self.overlay = Some((path.into(), clip, String::new()));
+    }
+
     /// 6428A0 将附层和主图绑定到同一粒子、同一张随机下标，保留独立的 ANI 时钟。
     pub(crate) fn image_layer(&mut self, a:&Archive, path:&str, image:&str)->Result<()> {
         let clip=AnimationClip::from_animation(&Animation::parse_for_playback(&a.read(path)?)?)?;
@@ -718,21 +723,38 @@ impl ParticleScene {
         data: &[i32],
         map_width: i32,
     ) -> Result<()> {
-        if !matches!(index, 1..=9 | 13..=21 | 51 | 52) || data.get(2) != Some(&1) {
+        let factory = matches!(index, 1..=9 | 13..=21 | 51 | 52);
+        if !factory && index != 1053 {
             return self.emit_map(a, path, position);
         }
-        let mut source = GraphicSource::load(a, path)?;
-        let doc = Arc::make_mut(&mut source).parameters();
-        ensure!(doc.area[0] > 0 && map_width > 0, "invalid CNParticleFactory width");
-        let copies = map_width / doc.area[0];
-        if let Some(freq) = &mut doc.frequency && *freq != -1. {
-            *freq *= copies as f32;
+        // 6220BC、621AF8 把 +880 交给 +0C。93DD21 将它加到发射时钟，不改变地图时钟。
+        let elapsed = if factory { data.first().copied().unwrap_or_default() } else { 0 };
+        let mut source = if let Some(g) = self.graphics.get(path) {
+            g.clone()
+        } else {
+            let g = GraphicSource::load(a, path)?;
+            self.graphics.insert(path.to_owned(), g.clone());
+            g
+        };
+        if !factory {
+            // 62D400 只在入图执行一次 +5C，62D3F0 不继续发射。留下场景粒子，释放发射器。
+            let mut clock = self.emitter(0);
+            self.emit_directed(&source, &mut clock, position, true, 0, None)?;
+            return Ok(());
         }
-        doc.max_count = doc.max_count.wrapping_mul(copies);
-        doc.area[0] = map_width;
-        position[0] = map_width / 2;
-        // 621CA9..621CCC 经 +28 覆盖三轴，MAP 的高度不能再次累加 PTL 的 creation pos。
-        self.emit_at_position(&source, position, true, 0);
+        if data.get(2) == Some(&1) {
+            let doc = Arc::make_mut(&mut source).parameters();
+            ensure!(doc.area[0] > 0 && map_width > 0, "invalid CNParticleFactory width");
+            let copies = map_width / doc.area[0];
+            if let Some(freq) = &mut doc.frequency && *freq != -1. {
+                *freq *= copies as f32;
+            }
+            doc.max_count = doc.max_count.wrapping_mul(copies);
+            doc.area[0] = map_width;
+            position[0] = map_width / 2;
+        }
+        // 621CCC 和 62D45D 都经 +28 覆盖三轴，局部鱼群、气泡和灯光同样不叠加 creation pos。
+        self.emit_at_position(&source, position, true, elapsed.wrapping_neg());
         Ok(())
     }
 
@@ -754,6 +776,22 @@ impl ParticleScene {
             right: true,
         });
     }
+    /// 6951D0、695340 等原生实例在自己的运动更新后发射。角色、地图和怪物只在所属表推进一次。
+    pub(crate) fn advance_motion_emitters(&mut self, obj: &mut crate::passive_object::PassiveObject, now:i32) -> Result<()> {
+        if obj.dead || obj.motion_emitters.is_empty() {return Ok(());}
+        for stream in &mut obj.motion_emitters {
+            if !stream.enabled {continue;}
+            let point = stream.emission_point(self.frame());
+            let clock=stream.clock.get_or_insert_with(||self.emitter(stream.start));
+            let first=self.particles.len();
+            self.emit_directed(&stream.source,clock,point,obj.motion.right,now,None)?;
+            for particle in &mut self.particles[first..] {
+                particle.scale*=stream.scale;
+            }
+        }
+        obj.motion_emitters.retain(|e|e.clock.as_ref().is_none_or(|c|!c.complete()));
+        Ok(())
+    }
     /// 消费发射请求。新对象的行为在下一轮收集，避免相互引用的脚本递归创建。
     pub fn advance(&mut self, a: &Archive, world: &mut ObjectWorld, now: i32) -> Result<()> {
         world.resolve_directed(now)?;
@@ -762,18 +800,7 @@ impl ParticleScene {
             if obj.target_controlled_field() {
                 obj.native_particles(self,now)?;
             }
-            if obj.motion_emitters.is_empty() {continue;}
-            for stream in &mut obj.motion_emitters {
-                if !stream.enabled {continue;}
-                let point = stream.emission_point(self.frame());
-                let clock=stream.clock.get_or_insert_with(||self.emitter(stream.start));
-                let first=self.particles.len();
-                self.emit_directed(&stream.source,clock,point,obj.motion.right,now,None)?;
-                for particle in &mut self.particles[first..] {
-                    particle.scale*=stream.scale;
-                }
-            }
-            obj.motion_emitters.retain(|e|e.clock.as_ref().is_none_or(|c|!c.complete()));
+            self.advance_motion_emitters(obj,now)?;
         }
         world.collect_outputs();
         // 没有创建命令时保留原有输出，避免把每条声音、震屏通知搬到一个新向量。

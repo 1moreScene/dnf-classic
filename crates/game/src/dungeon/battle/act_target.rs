@@ -5,6 +5,8 @@ use crate::action::{Candidate, Command, Identity, Key, PositionBinding};
 #[derive(Default)]
 pub(super) struct Targets {
     holds: BTreeMap<Identity, Target>,
+    /// AE40E6 的 +2B8 与 +2AC 的 HOLD 独立。来源可跟随参照对象，不改变其姿态。
+    source_bindings: Vec<(i32, PositionBinding)>,
     hits: Vec<(Identity, usize, CollisionBox)>,
     pub(super) packets: Vec<dnf_protocol::peer::BehaviorPacket>,
 }
@@ -26,10 +28,58 @@ pub struct ActControl {
 impl Targets {
     /// AEF97B 新一批位置覆盖上一批，不解除 HOLD。
     pub(super) fn clear_force(&mut self) {
+        self.source_bindings.clear();
         for t in self.holds.values_mut() {
             t.binding = None;
         }
     }
+
+    /// AEFB8F…AEFC4C 仅在绑定时检查活动对象的 +30C，坐标和朝向则由每次更新重新读取。
+    pub(super) fn bind_source(
+        &mut self,
+        frame: i32,
+        target: Candidate,
+        spec: &crate::action::ForcePosition,
+        actors: &[crate::passive_object::HoldTarget],
+        random: &mut crate::random::SeededRandom,
+    ) {
+        if target.alive && actors.iter().any(|a| a.key == target.key && a.grabbable) {
+            self.source_bindings.push((frame, spec.bind(target.key, random)));
+        }
+    }
+
+    /// AE4467…AE44AE 按原登记次序改写来源。不可通行时只更新高度，失效参照和旧帧不再生效。
+    pub(super) fn source_position(
+        &mut self,
+        mut me: Candidate,
+        scene: &[Candidate],
+        animation: &CNRDAnimation,
+        mut can_place: impl FnMut([i32; 3]) -> bool,
+    ) -> Option<[i32; 3]> {
+        let mut updated = None;
+        self.source_bindings.retain(|(frame, binding)| {
+            if animation.frame != Some(*frame as usize) {
+                return false;
+            }
+            let Some(&target) = scene.iter().find(|t| t.key == binding.target && t.alive) else {
+                return false;
+            };
+            let mut dest = binding.position(
+                me,
+                target,
+                animation.frame_elapsed_ms(),
+                animation.frame_end_ms.wrapping_sub(animation.frame_start_ms),
+            );
+            if !can_place(dest) {
+                dest[..2].copy_from_slice(&me.position[..2]);
+            }
+            me.position = dest;
+            updated = Some(dest);
+            true
+        });
+        updated
+    }
+
     /// AF19D0 只改变已抓取目标的姿态，强制位置和抛出各自读取 ACT 参数。
     pub(super) fn command(
         &mut self,

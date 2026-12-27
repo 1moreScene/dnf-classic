@@ -29,7 +29,7 @@ impl ObjectWorld {
 impl PassiveObject {
     /// 4083B0 读类型标志，和 4083C0 的网络域分开。
     pub(crate) fn object_flags(&self) -> u32 {
-        if self.stick_attack_object() {
+        if self.stick_attack_object() || self.definition.map_fallback {
             0x421
         } else if self.definition.document.trap || self.active_trap() {
             0x221
@@ -77,21 +77,24 @@ impl PassiveObject {
         None
     }
 
+    /// +2B4 返回攻击或受击物件的根身份，当前创建者已注销时回到物件自身。
+    pub(crate) fn attack_root(&self) -> Identity {
+        self.master
+            .and_then(|key| self.root_identity(key))
+            .unwrap_or_else(|| self.local_identity())
+    }
+
     /// 43EE00 先检查直接父对象，再沿同一场景的创建链核对根身份。
     /// 新创建的攻击物可能还没进入快照，父物件仍可在当前 MAP 表中直接匹配。
     pub(crate) fn same_attack_root(&self, source: &PassiveObject) -> bool {
         if self.master.is_none() && source.master == Some(Key::Passive(self.owner, self.id)) {
             return true;
         }
-        let root = self
-            .master
-            .and_then(|key| self.root_identity(key))
-            .unwrap_or_else(|| self.local_identity());
         source
             .master
             .and_then(|key| self.root_identity(key))
             .unwrap_or_else(|| source.local_identity())
-            == root
+            == self.attack_root()
     }
 
     /// ACT 保留直接的攻击者。状态一发送 +2B4 的根对象，支持尚未进入场景快照的发射物。

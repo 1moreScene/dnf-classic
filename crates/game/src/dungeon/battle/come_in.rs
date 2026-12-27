@@ -60,19 +60,21 @@ impl Entry {
         mob: &Doc,
         owner: &str,
         mut load: impl FnMut(&str) -> Result<Option<Motion>>,
-    ) -> Result<Self> {
+    ) -> Result<Option<Self>> {
         let mut entry = None;
         for row in mob.additional() {
             if let (_, Field::Entry(files, area)) = row? {
                 entry = Some((files, area));
             }
         }
-        let (files, area) = entry.with_context(|| format!("missing come in action: {owner}"))?;
+        // 5117C2、7ACFED…7ACFF5 都检查空入口。事件怪可借用带标记的 MAP 行，
+        // 该行仍由 495346 清 Z，不能要求它具有原摆放怪物的入场 ACT。
+        let Some((files, area)) = entry else { return Ok(None) };
         let mut read = |name: &str| {
             let path = relative(owner, name)?;
             load(&path)?.with_context(|| format!("missing come in animation: {path}"))
         };
-        Ok(Self {
+        Ok(Some(Self {
             rise: None,
             motion: read(&files[0])?,
             area,
@@ -81,7 +83,7 @@ impl Entry {
                 .filter(|f| !f.is_empty())
                 .map(|f| read(f))
                 .transpose()?,
-        })
+        }))
     }
 }
 

@@ -93,10 +93,11 @@ impl Monster {
         controller: bool,
         draw: impl FnOnce() -> u32,
     ) {
-        let Some((rate, def)) = self.data.naias.as_ref().and_then(|p| p.gas.as_ref()) else {
-            return;
-        };
-        if (draw() % 100) as i32 >= *rate || !controller || right != self.right {
+        let Some(params) = &self.data.naias else { return };
+        // 824B77 同样进入 824350。43E66E 对缺项返回零，仍须保留 82436D 的随机抽样。
+        let roll = (draw() % 100) as i32;
+        let Some((rate, def)) = params.gas.as_ref() else { return };
+        if roll >= *rate || !controller || right != self.right {
             return;
         }
         let mut position = self.position();

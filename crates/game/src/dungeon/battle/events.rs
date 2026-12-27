@@ -30,6 +30,9 @@ pub(super) struct Events {
     pub members: usize,
     pub attack_skill: i32,
     pub window: DamageWindow,
+    /// 只记录周期思考已经提交的原始攻击槽，供回归区分事件、ACT 转招和强制回放。
+    #[cfg(test)]
+    pub periodic_attack: Option<usize>,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -155,6 +158,10 @@ impl Battle {
             )
         };
         for m in monsters {
+            // 4EA05B、4EA071 在所有席位调用 +678。862AA0 在 509FB0 后独立处理首次使用。
+            if m.info.monster_index == 50089 && !m.acknowledged {
+                m.emre_cube();
+            }
             if m.master() != Some(local)
                 || !enemy(m.team(), MONSTER)
                 || m.acknowledged

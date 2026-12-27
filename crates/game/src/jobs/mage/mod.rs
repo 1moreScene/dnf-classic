@@ -73,6 +73,11 @@ pub(super) mod warp;
 #[cfg(test)]
 mod tests;
 pub(super) const MAGIC_MISSILE: i32 = 11;
+
+/// 4FA610 的魔法师运动物件由同一职业入口复核轨迹和附加参数，角色与 APC 共用。
+pub fn moving_spell_object(index: u16) -> bool {
+    matches!(index, 23008 | 23010 | 23013 | 23017)
+}
 initial_job!(CNMage, MageState, [MAGIC_MISSILE, 32], native::availability);
 /// 原职业入口的技能下标、参数与 CHR 资源索引。
 pub(super) fn launch() -> Launch {

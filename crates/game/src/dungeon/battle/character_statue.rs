@@ -1,5 +1,6 @@
 //! 8185A0 的职业雕像与 CNSoldier 共用接近、受击、等待和起身时钟。
 use super::*;
+use crate::interval_timer::IntervalTimer;
 use crate::passive_object::{ObjectDefinition, launch_jol};
 use dnf_protocol::peer::StationaryObjectPacket;
 struct Jol {
@@ -16,6 +17,12 @@ pub(super) struct Parameters {
 }
 
 impl Parameters {
+    /// 81830F → B2FA10、B2FB10 只在格斗家构造时建立一次，初始次数上限为零。
+    pub(super) fn repeat_timer(&self) -> Option<Box<IntervalTimer>> {
+        self.repeat
+            .map(|_| Box::new(IntervalTimer::new(0, 0, true, true)))
+    }
+
     /// 8179D0 读取第零项，817170 的第二项只属于格斗家。
     pub(super) fn load(pvf: &Archive, id: u16, mob: &Doc) -> Result<Option<Box<Self>>> {
         if !(80..=84).contains(&id) {
@@ -98,10 +105,24 @@ impl Monster {
         Ok(())
     }
 
-    /// 817170 命中后重新计时，只有本次攻击尚未退出才能再清命中历史。
-    pub(super) fn statue_contact(&mut self, now: i32) {
-        if let Some(delay) = self.data.statue.as_ref().and_then(|p| p.repeat) {
-            self.attack_motion.repeat_at = Some(now.wrapping_add(delay));
+    /// 817170 通过 B2FA40 写入间隔与次数，STUCK 也执行，后续接触不推迟已经启动的期限。
+    pub(super) fn statue_contact(&mut self) {
+        if let Some(timer) = &mut self.statue_repeat
+            && let Some(delay) = self.data.statue.as_ref().and_then(|p| p.repeat)
+        {
+            timer.configure(delay, -1, true, false);
+        }
+    }
+
+    /// 8170C0 在状态八查询实例计时器，+1AC 在每次到期时清空本轮命中，换招保留时钟。
+    pub(super) fn advance_statue_repeat(&mut self, now: i32) {
+        if matches!(self.state, State::Attack(_))
+            && let Some(timer) = &mut self.statue_repeat
+            && timer.check(now.wrapping_sub(self.created))
+        {
+            self.consumed = false;
+            self.champion_contacts.clear();
+            self.grass_history.reset_for_attack();
         }
     }
 
@@ -150,17 +171,7 @@ impl Monster {
                 );
             }
         }
-        if let State::Attack(_) = self.state
-            && self
-                .attack_motion
-                .repeat_at
-                .is_some_and(|at| now.wrapping_sub(at) >= 0)
-        {
-            self.attack_motion.repeat_at = None;
-            self.consumed = false;
-            self.champion_contacts.clear();
-            self.grass_history.reset_for_attack();
-        }
+        self.advance_statue_repeat(now);
         Ok(())
     }
 }

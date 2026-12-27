@@ -325,6 +325,7 @@ impl Battle {
         };
         if sender == self.local_actor()
             || p.identity[0] != dnf_protocol::peer::passive_network(seat as u8)
+            || p.identity[1] == u16::MAX
             || self.has_object(p.identity)
         {
             return Ok(false);
@@ -333,6 +334,11 @@ impl Battle {
             let remote = m.objects.remote;
             m.objects.remote = true;
             m.objects.expect_sunken_children();
+            m.objects.expect_drop_bomb_child(p);
+            if p.index == 30417 && m.bones.is_some() && p.owner == Some(m.identity()) {
+                m.objects.remote = remote;
+                return m.receive_rising_bone(sender,p,now);
+            }
             let result = if let Some(accepted)=m.objects.receive_meteor_child(p,now).transpose() {
                 accepted
             } else if m.objects.awaits_child(p) {
@@ -347,7 +353,10 @@ impl Battle {
                     let attack = m.attack_values();
                     let o = m.objects.instances.last_mut().context("missing native child")?;
                     o.inherit_monster(&attack);
-                    o.set_monster_creator(owner);
+                    // 6B8480 保留投放者，6B8540 已主动清空当前创建者。
+                    if !o.is_explosive_oil() {
+                        o.set_monster_creator(owner);
+                    }
                 }
                 return Ok(true);
             }
@@ -388,15 +397,84 @@ pub(super) fn projectiles(
     Ok(())
 }
 
+use crate::combat::hit_attempt::{AttackPermissions, RelationQuery};
+use crate::passive_object::PassiveObject;
+
+struct FireContact {
+    attacker: [u16; 2],
+    root: [u16; 2],
+    team: i32,
+    confused: bool,
+    permissions: AttackPermissions,
+}
+impl FireContact {
+    /// +2B4 与队伍分别筛选。6B8480 的油迹仍属投放者，6B8540 的油迹已脱离投放者。
+    fn permits(&self, oil: &PassiveObject) -> bool {
+        self.attacker != oil.local_identity()
+            && self
+                .permissions
+                .permits_relation(|q| {
+                    Ok(match q {
+                        RelationQuery::SameOwner => self.root == oil.attack_root(),
+                        RelationQuery::BypassFriend => oil.definition.document.allow_friend_hit,
+                        RelationQuery::Enemy => {
+                            crate::combat::relation::EnemyRelationContext::dungeon(
+                                self.team,
+                                oil.candidate().team.unwrap_or(200),
+                                self.confused,
+                                self.root == oil.local_identity(),
+                                oil.object_flags(),
+                            )
+                        }
+                    })
+                })
+                .unwrap_or(false)
+    }
+
+    /// 投掷物按自身 ATK 和当前队伍判断，独立机关没有怪物父对象。
+    fn object(o: &PassiveObject, network: u16, owner: Option<&Monster>) -> Option<Self> {
+        let attacker = o.peer_id?;
+        if attacker[0] != network || o.dead || !o.attack_enabled {
+            return None;
+        }
+        let attack = o.attack.as_ref()?;
+        attack.elemental_properties.contains(&0).then(|| Self {
+            attacker,
+            root: o.attack_root(),
+            team: o
+                .candidate()
+                .team
+                .unwrap_or_else(|| owner.map_or(200, |m| m.team().into())),
+            confused: owner.is_some_and(Monster::confused),
+            permissions: attack.into(),
+        })
+    }
+}
+
 impl Monster {
     /// 当前原攻击槽和主体帧共同决定火属性；接收端不以槽名或怪物名称代替 ATK。
-    fn fire_body(&self) -> bool {
-        let (State::Attack(i), Some(frame)) = (self.state, self.animation.frame) else {
-            return false;
+    fn fire_body(&self, sender: u16) -> Option<FireContact> {
+        if self.hp <= 0 || self.acknowledged || self.master() != Some(sender) {
+            return None;
+        }
+        let State::Attack(i) = self.state else {
+            return None;
         };
-        self.data.skills[i]
-            .active_attack(self.attack_body(),self.act_movement.as_deref(), frame)
-            .is_some_and(|a| a.attack_enemy && a.elemental_properties.contains(&0))
+        let attack = self.attack_skill(&self.data.skills, i).active_attack(
+            self.attack_body(),
+            self.act_movement.as_deref(),
+            self.animation.frame?,
+        )?;
+        attack
+            .elemental_properties
+            .contains(&0)
+            .then(|| FireContact {
+                attacker: self.identity(),
+                root: self.identity(),
+                team: self.team().into(),
+                confused: self.confused(),
+                permissions: attack.into(),
+            })
     }
 }
 impl Battle {
@@ -404,7 +482,7 @@ impl Battle {
     pub(super) fn attack_explosive_oils(
         &mut self,
         player: &mut PlayerCharacter,
-        now: i32,
+        _now: i32,
         online: bool,
     ) -> Result<()> {
         if !self.monsters.iter().any(|m| {
@@ -422,80 +500,67 @@ impl Battle {
         let network = dnf_protocol::peer::passive_network(seat as u8);
         let mut sources = vec![];
         for m in &self.monsters {
-            if m.hp > 0 && !m.acknowledged && m.master() == Some(local) && m.fire_body() {
+            if let Some(source) = m.fire_body(local) {
                 sources.push((
-                    m.identity(),
+                    source,
                     m.animation
                         .current_frame()
-                        .map_or_else(Vec::new, |f| f.attack_boxes.clone()),
+                        .map(|f| f.attack_boxes.as_slice())
+                        .unwrap_or_default(),
                     m.position(),
                     m.right,
                 ));
             }
             for o in &m.objects.instances {
-                if !o.dead
-                    && o.attack_enabled
-                    && o.peer_id.is_some_and(|id| id[0] == network)
-                    && o.attack
-                        .as_ref()
-                        .is_some_and(|a| a.attack_enemy && a.elemental_properties.contains(&0))
-                {
-                    sources.push((
-                        o.local_identity(),
-                        o.attack_boxes(),
-                        o.position(),
-                        o.motion.right,
-                    ));
+                if let Some(source) = FireContact::object(o, network, Some(m)) {
+                    sources.push((source, o.attack_box_slice(), o.position(), o.motion.right));
                 }
             }
         }
         for o in &player.objects.instances {
-            if !o.dead
-                && o.attack_enabled
-                && o.device_attack()
-                && o.peer_id.is_some_and(|id| id[0] == network)
-                && o.attack
-                    .as_ref()
-                    .is_some_and(|a| a.attack_enemy && a.elemental_properties.contains(&0))
+            if o.device_attack()
+                && let Some(source) = FireContact::object(o, network, None)
             {
-                sources.push((
-                    o.local_identity(),
-                    o.attack_boxes(),
-                    o.position(),
-                    o.motion.right,
-                ));
+                sources.push((source, o.attack_box_slice(), o.position(), o.motion.right));
             }
         }
-        for oil in self
-            .monsters
-            .iter_mut()
-            .flat_map(|m| &mut m.objects.instances)
-            .filter(|o| !o.dead && o.is_explosive_oil() && !o.oil_ignited())
-        {
-            for (source, boxes, position, right) in &sources {
-                if *source == oil.local_identity() {
+        if sources.is_empty() {
+            return Ok(());
+        }
+        // 同一帧只借用一次攻击框。逐个油迹确定首个有效接触后再写入，避免复制全部 ANI 攻击框。
+        let mut pending = vec![];
+        for (m, monster) in self.monsters.iter().enumerate() {
+            for (index, oil) in monster.objects.instances.iter().enumerate() {
+                if oil.dead || !oil.is_explosive_oil() || oil.oil_ignited() {
                     continue;
                 }
-                let Some(bounds) = crate::collision::intersect_animation_boxes(
-                    boxes,
-                    *position,
-                    *right,
-                    oil.damage_boxes(),
-                    oil.position(),
-                    oil.motion.right,
-                ) else {
-                    continue;
-                };
-                oil.explosive_oil_contact(true);
-                let packet =
-                    hit::contact_packet(player, *source, oil.local_identity(), bounds, false);
-                if online {
-                    self.hits.push(packet);
+                for (source, boxes, position, right) in &sources {
+                    if !source.permits(oil) {
+                        continue;
+                    }
+                    let Some(bounds) = crate::collision::intersect_animation_boxes(
+                        boxes,
+                        *position,
+                        *right,
+                        oil.damage_boxes(),
+                        oil.position(),
+                        oil.motion.right,
+                    ) else {
+                        continue;
+                    };
+                    pending.push((m, index, source.attacker, bounds));
+                    break;
                 }
-                break;
             }
         }
-        let _ = now;
+        for (m, index, attacker, bounds) in pending {
+            let oil = &mut self.monsters[m].objects.instances[index];
+            oil.explosive_oil_contact(true);
+            let packet = hit::contact_packet(player, attacker, oil.local_identity(), bounds, false);
+            if online {
+                self.hits.push(packet);
+            }
+        }
         Ok(())
     }
     /// 怪物本体或已创建物件的火属性 13 只更新油迹，后续创建仍由油迹原控制端执行。
@@ -515,30 +580,28 @@ impl Battle {
             return Some(false);
         };
         let network = dnf_protocol::peer::passive_network(seat as u8);
+        let target = self.monsters[at]
+            .objects
+            .instances
+            .iter()
+            .find(|o| o.peer_id == Some(p.target))?;
         let fire = self.monsters.iter().any(|m| {
-            m.identity() == p.attacker && m.master() == Some(sender) && m.fire_body()
+            m.identity() == p.attacker && m.fire_body(sender).is_some_and(|v| v.permits(target))
                 || m.objects.instances.iter().any(|o| {
                     o.peer_id == Some(p.attacker)
-                        && p.attacker[0] == network
-                        && !o.dead
-                        && o.attack_enabled
-                        && o.attack
-                            .as_ref()
-                            .is_some_and(|a| a.attack_enemy && a.elemental_properties.contains(&0))
+                        && FireContact::object(o, network, Some(m))
+                            .is_some_and(|v| v.permits(target))
                 })
+        }) || player.objects.instances.iter().any(|o| {
+            o.peer_id == Some(p.attacker)
+                && o.device_attack()
+                && FireContact::object(o, network, None).is_some_and(|v| v.permits(target))
         });
-        let fire = fire
-            || player.objects.instances.iter().any(|o| {
-                o.peer_id == Some(p.attacker)
-                    && p.attacker[0] == network
-                    && o.device_attack()
-                    && !o.dead
-                    && o.attack_enabled
-                    && o.attack
-                        .as_ref()
-                        .is_some_and(|a| a.attack_enemy && a.elemental_properties.contains(&0))
-            });
-        if !fire || sender == self.roster.local || !f32::from_bits(p.contact_x_bits).is_finite() {
+        if !fire
+            || sender == self.roster.local
+            || p.stuck
+            || !f32::from_bits(p.contact_x_bits).is_finite()
+        {
             return Some(false);
         }
         let oil = self.monsters[at]

@@ -92,6 +92,7 @@ pub(crate) struct Shower {
     pub(crate) position: [i32; 3],
     start: i32,
     next: i32,
+    received: i32,
 }
 impl Shower {
     /// 6490B6 将上次生成时刻设为负间隔。
@@ -101,6 +102,7 @@ impl Shower {
             position,
             start: now,
             next: 0,
+            received: 0,
         }
     }
     /// 649280 每次更新最多生成一块。无效地形消耗本次机会，过期检查在生成之后。
@@ -135,12 +137,20 @@ impl Shower {
         }
         (result, elapsed >= def.duration)
     }
-    /// 649388 含结束帧的最后一次生成。每个合法创建只消费一次远端名额。
+    /// 6492B4 观察席跳到 649374，仍逐帧推进生成时刻和结束检查，不抽落点。
+    pub(crate) fn advance_remote(&mut self, def: &Rain, now: i32) -> bool {
+        let elapsed = now.wrapping_sub(self.start);
+        if elapsed >= self.next {
+            self.next += def.interval;
+        }
+        elapsed >= def.duration
+    }
+    /// 649388 含结束帧的最后一次生成。到包次数与本地计时分开，地形失败不产生消息。
     pub(crate) fn accept(&mut self, def: &Rain, p: [i32; 3]) -> bool {
-        if self.next > def.duration || !def.contains(self.position, p) {
+        if self.received > def.duration || !def.contains(self.position, p) {
             return false;
         }
-        self.next += def.interval;
+        self.received += def.interval;
         true
     }
 }

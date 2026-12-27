@@ -1,7 +1,12 @@
 //! 80A2E0、80D5C0、80AA20 与 812B20 的显示消费者，共用原 ANI、PTL 和场景绘制器。
 use super::*;
+use crate::character::super_armor;
+use crate::particle_scene::ParticleParent;
 use crate::{particle::Emitter, particle_scene::GraphicSource, passive_object::EffectClip};
-use std::collections::VecDeque;
+use crate::dungeon::battle::trace::History;
+
+// 813C94 独立清空斧兵的缓存槽，80E3EF 仅在首个使用该槽的动作分配。
+const ATTACK_ARMOR: i32 = 0x3104;
 
 pub(super) struct Resources {
     title: Option<EffectClip>,
@@ -12,19 +17,24 @@ pub(super) struct Resources {
     quake: Option<[EffectClip; 2]>,
     camouflage: [EffectClip; 2],
     pub broken: Arc<GraphicSource>,
+    attack_armor: Option<(usize, Arc<GraphicSource>)>,
 }
 #[derive(Default)]
 pub(super) struct Instance {
     title: Option<CNRDAnimation>,
     haste: Option<CNRDAnimation>,
     ground: Option<Emitter>,
-    traces: VecDeque<[i32; 3]>,
-    next_trace: i32,
+    traces: History,
     tint_offset: [i32; 2],
     hidden: bool,
     transition: Option<(usize, CNRDAnimation)>,
     next_dust: i32,
     attack_dust: bool,
+    armor: super_armor::SuperArmorAppendages,
+    armor_scale: f32,
+    armor_parent: Option<ParticleParent>,
+    walking: bool,
+    pursuing: bool,
 }
 
 impl Resources {
@@ -49,6 +59,10 @@ impl Resources {
                 .then(|| GraphicSource::load(pvf, "monster/soldier/particle/trackingfire.ptl"))
                 .transpose()?,
             dust: GraphicSource::load(pvf, "common/commoneffect/particle/dustmove.ptl")?,
+            // 813C94 清空 +3104，80E3EF 按需构造的 CNSuperArmor 使用 5BBC07 的原资源。
+            attack_armor: (id == 701)
+                .then(|| GraphicSource::load(pvf, super_armor::BREAK_PARTICLE).map(|source| (2, source)))
+                .transpose()?,
             spark: EffectClip::load(pvf, "character/swordman/effect/animation/guard/spark.ani")?,
             quake: if id == 711 {
                 Some([
@@ -77,12 +91,116 @@ impl Instance {
         Ok(Self {
             title: r.title.as_ref().map(|a| a.start(now)).transpose()?,
             haste: r.haste.as_ref().map(|a| a.start(now)).transpose()?,
-            next_trace: now,
+            traces: History::new(now),
             ..Default::default()
         })
     }
 }
 impl Monster {
+    /// 80E3C6 与 80E45D 用同一个原始攻击槽挂接、解除 CNSuperArmor，未修改 [stuck resistance]。
+    pub(in crate::dungeon::battle) fn knight_attack_armor(&self) -> bool {
+        let State::Attack(i) = self.state else {
+            return false;
+        };
+        self.data
+            .knight
+            .as_ref()
+            .and_then(|k| k.visual.attack_armor.as_ref())
+            .is_some_and(|(slot, _)| self.data.skills[i].index == *slot)
+    }
+
+    /// 5BB7B0 的 +21D4 脉冲独立于 ANI 自身声明的霸体帧。
+    pub(in crate::dungeon::battle) fn knight_armor_scale(&self) -> Option<f32> {
+        self.knight_attack_armor()
+            .then(|| self.knight.as_ref().unwrap().visual.armor_scale)
+    }
+
+    /// 809F75、80B715 和 80E370 只在状态边沿更换声组或附加。两端各自由同一个动作实例驱动。
+    pub(in crate::dungeon::battle) fn sync_soldier_effects(
+        &mut self,
+        player: &mut PlayerCharacter,
+        now: i32,
+    ) -> Result<()> {
+        let active = self.hp > 0 && !self.acknowledged && !self.soldier_sleeping();
+        let walking = active
+            && matches!(self.state, State::Moving | State::Waiting)
+            && !self.knight_defending()
+            && State::ground(self.walking_velocity) == State::Moving;
+        let armor = active && self.knight_attack_armor();
+        let v = &mut self.knight.as_mut().unwrap().visual;
+        if walking != v.walking {
+            self.native
+                .sound_groups
+                .push((16, walking.then_some("AMOR_AMB_LOOP")));
+            v.walking = walking;
+        }
+        if !active {
+            self.stop_soldier_audio();
+        }
+        let Some((_, source)) = self
+            .data
+            .knight
+            .as_ref()
+            .unwrap()
+            .visual
+            .attack_armor
+            .as_ref()
+        else {
+            return Ok(());
+        };
+        let position = self.position();
+        let height = self.hit_height();
+        let v = &mut self.knight.as_mut().unwrap().visual;
+        if let Some(parent) = &v.armor_parent {
+            parent.set(position);
+        }
+        if armor != v.armor.active(ATTACK_ARMOR) {
+            if armor {
+                v.armor
+                    .attach(Some(ATTACK_ARMOR), 0, 0, false, now, 0, vec![]);
+            } else {
+                v.armor.remove_cached(ATTACK_ARMOR);
+            }
+        }
+        let (attached, removed, scale) = v.armor.advance_monster(now);
+        v.armor_scale = scale;
+        self.native
+            .sounds
+            .extend(std::iter::repeat_n("SUPERARMOR", attached));
+        if removed != 0 && active && player.particles.quality != 2 {
+            let parent = v
+                .armor_parent
+                .get_or_insert_with(|| ParticleParent::new(position.into()));
+            for _ in 0..removed {
+                super_armor::emit_break(&mut player.particles, source, parent, height, now)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// 80B715…80B775 在基础 AI 后、派生模式跳表之前检查模式 5。重复检查不重启同组声音。
+    pub(in crate::dungeon::battle) fn soldier_pursuit_sound(&mut self) {
+        let pursuing = self.native_ai_mode.mode == 5;
+        let v = &mut self.knight.as_mut().unwrap().visual;
+        if pursuing != v.pursuing {
+            self.native
+                .sound_groups
+                .push((17, pursuing.then_some("R_EXPELLER_AMB_LOOP")));
+            v.pursuing = pursuing;
+        }
+    }
+
+    /// 退出战斗对象时也停止 809FB3 与 80B76F 已开启的组，未启用的组无通知。
+    pub(super) fn stop_soldier_audio(&mut self) {
+        let v = &mut self.knight.as_mut().unwrap().visual;
+        if std::mem::take(&mut v.walking) {
+            self.native.sound_groups.push((16, None));
+        }
+        if std::mem::take(&mut v.pursuing) {
+            self.native.sound_groups.push((17, None));
+        }
+    }
+
     /// 80F1D0 每次更新检查当前帧。+3044 只控制扬尘，不能用它限制第 1 帧的连续速度写入。
     pub(in crate::dungeon::battle) fn knight_attack_frame(
         &mut self,
@@ -138,7 +256,7 @@ impl Monster {
         Ok(())
     }
     /// 810CC0 只保存三轴坐标；80D5C0 在绘制时取当前主体帧，不冻结历史帧。
-    pub(super) fn advance_knight_visual(
+    pub(in crate::dungeon::battle) fn advance_knight_visual(
         &mut self,
         player: &mut PlayerCharacter,
         now: i32,
@@ -161,12 +279,8 @@ impl Monster {
         for clock in v.title.iter_mut().chain(v.haste.iter_mut()) {
             clock.advance(now)?;
         }
-        if self.info.monster_index == 50065 && now.wrapping_sub(v.next_trace) >= 0 {
-            v.next_trace = now.wrapping_add(p.ints[2]);
-            if v.traces.len() == p.ints[1] as usize {
-                v.traces.pop_front();
-            }
-            v.traces.push_back(position);
+        if self.info.monster_index == 50065 {
+            v.traces.sample(now, position, p.ints[2], p.ints[1] as usize);
         }
         // 4BAB70 的默认材质槽二返回公共索引 13，44ED65 装入 DustMove；不另造尘土动画。
         if self.info.monster_index == 50065 && k.camouflaged && now.wrapping_sub(v.next_dust) >= 0 {
@@ -177,7 +291,11 @@ impl Monster {
                 p.ints[7] + (player.runtime.damage.random_value() % p.ints[8] as u32) as i32,
             );
         }
-        if matches!(self.state, State::Attack(_)) {
+        // 80E438 只有前两槽进入 +704，80E3CB 的霸体分支不产生滑步尘土。
+        if matches!(self.state, State::Attack(i) if expeller_start(self.info.monster_index).is_none()
+            || self.data.skills[i].index == 1
+            || self.data.skills[i].index == 0 && self.info.monster_index != 702)
+        {
             if self.animation.frame == Some(0) {
                 v.attack_dust = true;
             }
@@ -276,16 +394,7 @@ impl Monster {
         } else {
             1.
         };
-        let max = p.ints[1] as usize;
-        k.visual
-            .traces
-            .iter()
-            .enumerate()
-            .filter_map(|(n, &pos)| {
-                let alpha = (150. * (max - n) as f32 / max as f32 * fade) as u8;
-                (alpha > 0).then_some((pos, alpha))
-            })
-            .collect()
+        k.visual.traces.layers(p.ints[1] as usize, fade)
     }
 
     /// 80A880 与 80AA20 给出整套穿戴层共用的抖动偏移和红蓝颜色，交给 AD8760 叠画。
@@ -374,6 +483,41 @@ impl Monster {
         Ok(())
     }
 
+    /// 80ABC0 和 812900 对已破甲、不可命中的主体不触发 +708。
+    pub(in crate::dungeon::battle) fn knight_guard_hit(
+        &mut self,
+        player: &mut PlayerCharacter,
+        attack: &AttackInfo,
+        source_x: i32,
+        controller: bool,
+        contact: CollisionBox,
+        now: i32,
+    ) -> Result<()> {
+        if !self.knight_defending()
+            || !self.soldier_can_defend()
+            || !matches!(
+                self.animation.current_frame().and_then(|f| f.damage_type),
+                None | Some(0 | 1)
+            )
+        {
+            return Ok(());
+        }
+        // 408680 检查实际命中物的横坐标。4FC5B0 只在控制席排队，本次 +32C 仍读状态 17。
+        let behind = if self.right {
+            source_x < self.position()[0]
+        } else {
+            source_x > self.position()[0]
+        };
+        if controller
+            && native_rtti::expeller(self.info.monster_index)
+            && (attack.attack_type != 0 || behind)
+        {
+            self.change_native_ai_mode(13, now)?;
+            self.knight.as_mut().unwrap().release_defense = true;
+        }
+        self.knight_defense_contact(player, contact, now)
+    }
+
     /// 812900 在有效防御接触时后滑 300，以 3000 减速；火花使用接触盒的 X/Z 中心。
     pub(in crate::dungeon::battle) fn knight_defense_contact(
         &mut self,
@@ -381,10 +525,6 @@ impl Monster {
         contact: CollisionBox,
         now: i32,
     ) -> Result<()> {
-        if !self.knight_defending() {
-            return Ok(());
-        }
-        self.native.sounds.push("STAFF_HIT");
         self.start_horizontal_slide(!self.right, 300, 3000)?;
         let point = [
             (contact.origin[0] + contact.size[0] * 0.5) as i32,

@@ -8,6 +8,8 @@ pub(super) struct Instance {
     pub(super) movement_bonus: f32,
     pub(super) entered:i32,
     pub(super) pattern:i32,
+    /// 495824、495834 写入的 MAP 固定坐标。与 501050 的临时移动起点独立。
+    defence:[i32;2],
     origin:[i32;2],
     destination:[i32;2],
     active:bool,
@@ -15,6 +17,7 @@ pub(super) struct Instance {
     pub(super) due:Option<i32>,
     pub(super) alignment:Option<(i32,i32)>,
     pub(super) crossing_x: i32,
+    pub(super) island_command: Option<i32>,
     pub(super) pending_goal:Option<[i32;2]>,
     pub(super) object_goal:Option<crate::action::Key>,
     pub(super) night_vision_lit:bool,
@@ -22,6 +25,12 @@ pub(super) struct Instance {
 }
 
 impl Instance {
+    /// 8EED96、49580C…495834 按实际摆放行写入 +25C4、+25C8、+25CC，(0,0) 也是有效值。
+    pub(super) fn install_defence(&mut self, position:[i32;2]) {
+        self.pattern = 1;
+        self.defence = position;
+    }
+
     /// 509062…5090B4 根据接令起点和终点裁掉两轴时触发 +5FC。
     pub(super) fn destination_stopped(&self) -> bool {
         destination_axes(self.origin, self.destination, self.origin) == [0; 2]
@@ -85,6 +94,52 @@ pub(super) fn destination_axes(origin:[i32;2],goal:[i32;2],here:[i32;2])->[i32;2
 }
 
 impl Monster {
+    /// 505BE2、505BF0 分派通知 8 和 9。延时从本次通知起算，不能覆盖先前已登记的回调。
+    pub(super) fn enter_timed_mode_16(&mut self, now: i32, delay: i32) -> Result<()> {
+        self.change_native_ai_mode(16, now)?;
+        self.notification_events.schedule(now, delay, 9);
+        Ok(())
+    }
+
+    /// 500F50 的 (-1,-1) 分支按当前目标保存退避终点与起点。死亡入口的请求不得把状态 5 改回待机。
+    pub(super) fn retreat_from(&mut self, goal: [i32; 3], now: i32) -> Result<()> {
+        let [x, y, _] = self.position();
+        self.native_ai_mode.destination = [
+            x + if x < goal[0] { -300 } else { 300 },
+            y + if y < goal[1] { 50 } else { -50 },
+        ];
+        self.native_ai_mode.origin = [x, y];
+        if self.state == State::Down {
+            self.set_mode_clock(6, now);
+            Ok(())
+        } else {
+            self.change_native_ai_mode(6, now)
+        }
+    }
+
+    /// 5089ED 到 508AE5 逐轴判断是否越过终点。目标消失或者两轴都停止，进入模式 13。
+    pub(super) fn retreat_axes(&mut self, now: i32) -> Result<[i32; 2]> {
+        let point = self.position();
+        let step = std::array::from_fn(|axis| {
+            if self.control.target.is_none() {
+                return 0;
+            }
+            let goal = self.native_ai_mode.destination[axis];
+            let origin = self.native_ai_mode.origin[axis];
+            if origin < goal && point[axis] < goal {
+                1
+            } else if origin > goal && point[axis] > goal {
+                -1
+            } else {
+                0
+            }
+        });
+        if step == [0; 2] {
+            self.change_native_ai_mode(13, now)?;
+        }
+        Ok(step)
+    }
+
     /// 501050 (+648) 同时保存目标与当前起点，再通过公共模式切换进入25。
     pub(super) fn set_native_ai_destination(&mut self,goal:[i32;2],now:i32)->Result<()> {
         self.native_ai_mode.destination=goal;
@@ -118,6 +173,7 @@ impl Monster {
 
     /// 5009D0 的模式字段和 507A68 时钟在收包、派生动作以及常规思考时共用。
     pub(super) fn set_mode_clock(&mut self,mode:i32,now:i32) {
+        self.retry_goblin_alert();
         let old=self.native_ai_mode.mode;
         if matches!(old,9|10) {self.alert_rates(false);}
         self.native_ai_mode.mode=mode;
@@ -139,7 +195,6 @@ impl Monster {
         if previous==2 {self.native_ai_mode.alignment=None;}
         self.set_mode_clock(mode,now);
         self.frenzy_mode_changed(previous,mode);
-        if matches!(mode,27|28) {let [x,y,_]=self.position();self.native_ai_mode.origin=[x,y];}
         if mode==14 {self.switch(State::Sitting,now)?;}
         if mode==15 {self.switch(State::Waiting,now)?;}
         self.control.heading=None;
@@ -150,7 +205,7 @@ impl Monster {
     pub(super) fn advance_native_ai_mode_base(&mut self,target:bool,now:i32)->Result<()> {
         self.native_ai_mode.active=true;
         let distance=self.native_active_source().map(|s|object_distance(self.position(),s.position));
-        if source_follow(self.native_ai_mode.mode,self.state_packet().state,target,self.sight.unwrap_or(0),distance) {
+        if self.rx78.is_none() && source_follow(self.native_ai_mode.mode,self.state_packet().state,target,self.sight.unwrap_or(0),distance) {
             return self.change_native_ai_mode(24,now)
         }
         if let Some(mode)=base(self.native_ai_mode.mode,target,self.native_ai_mode.pattern,
@@ -221,6 +276,22 @@ impl Monster {
         mut roll:impl FnMut()->u32)->Result<Walk> {
         // 80A070 的 +300C 切断 +6B8 → 501C80 的新方向命令，不清除原有物理轴。
         if self.soldier_legs_broken() || now.wrapping_sub(self.created)<=0 {return Ok(Walk::Direction([0;2]))}
+        // 50DF12…50DFB8 即使 +2440 还未到期，已到达的轴也必须停下。
+        // 5016A0 和 5091BA 使用两轴相等，不检查距离阈值。
+        if self.native_ai_mode.mode == 27 && self.native_ai_mode.pattern == 1 {
+            let [x,y,_] = self.position();
+            let goal = self.native_ai_mode.defence;
+            if [x,y] == goal {
+                self.change_native_ai_mode(15, now)?;
+                return Ok(Walk::Direction([0;2]));
+            }
+            if let Some(Walk::Direction(mut step)) = self.pending_walk(now) {
+                if x == goal[0] {step[0] = 0;}
+                if y == goal[1] {step[1] = 0;}
+                self.redirect_walk(step);
+                return Ok(Walk::Direction(step));
+            }
+        }
         if let Some(walk)=self.pending_walk(now) {return Ok(walk)}
         let mode=self.native_ai_mode.mode;
         let eye=native_rtti::evil_eye(self.info.monster_index);
@@ -232,10 +303,23 @@ impl Monster {
                 None=>[0;2],
             },
             2|10 if target.is_some()=>self.alignment_step(target.unwrap()),
+            3 if target.is_some() => self.ranged_retreat(target.unwrap()[0],map.columns() as i32*16),
+            6=>self.retreat_axes(now)?,
             8 if self.dragon.is_some()=>target.map_or([0;2],|p|self.approach_direction(map,p)),
             9 if eye => target.map_or([0;2],|p| {approached = true; self.approach_direction(map,p)}),
             9=>target.map_or([0;2],|p| self.approach_direction(map,p)),
             11=>target.map_or([0;2],|p| [if self.position()[0]<p[0] {1} else {-1},0]),
+            23 if self.rx78.is_some()=>[if self.right {1} else {-1},0],
+            // 7CBE37 反转的是 +E8 当前运动方向，原地受阻时仍为 4。
+            21 if self.rx78.is_some()=>{
+                let [x,_]=crate::character::ground_motion::ground_velocity_directions(self.walking_velocity);
+                let dx=match x.opposite() {
+                    MovementDirection::Right=>{self.right=true;1},
+                    MovementDirection::Left=>{self.right=false;-1},
+                    _=>0,
+                };
+                [dx,if roll()%2==0 {1} else {-1}]
+            },
 
             25=>{
                 let here=self.position();
@@ -248,13 +332,16 @@ impl Monster {
                     self.data.attack_kinds.first().map_or([0;2],|k|source_axes(self.position(),source.position,k.ranges))
                 } else {self.change_native_ai_mode(13,now)?;[0;2]}
             },
-            13 if self.native_ai_mode.pattern==1 && self.position()[..2]==self.native_ai_mode.origin=>{
-                self.change_native_ai_mode(15,now)?;[0;2]
+            // 86D710 的模式 13 只把心脏交给 5065B0，不改攻击目标或召唤归属。
+            13 if self.cold.as_ref().is_some_and(|s|s.goal.is_some())=>{
+                let point=self.cold.as_ref().unwrap().goal.unwrap();
+                self.data.attack_kinds.first().map_or([0;2],|k|source_axes(self.position(),point,k.ranges))
             },
-            27=>{
-                let here=self.position();let goal=self.native_ai_mode.origin;
-                if here[..2]==goal {self.change_native_ai_mode(15,now)?;[0;2]}
-                else {std::array::from_fn(|i|(goal[i]-here[i]).signum())}
+            // 5091E2…509226 以脚本坐标比较运动方向，50DF25、50DF4D 逐轴停步。
+            27 => {
+                let here = self.position();
+                let goal = self.native_ai_mode.defence;
+                std::array::from_fn(|i| goal[i].wrapping_sub(here[i]).signum())
             },
             _=>axes(mode,self.native_ai_mode.pattern,self.native_boundary_direction(map),
                 ||target.map_or([0;2],|goal| {approached = true; self.approach_direction(map,goal)}),&mut roll),

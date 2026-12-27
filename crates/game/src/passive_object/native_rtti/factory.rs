@@ -43,10 +43,16 @@ pub(crate) fn naias(index: u32) -> bool {
     matches!(index, 600 | 1022 | 50078 | 50502 | 55018 | 60006 | 60103)
 }
 
-/// 824350 的冰冻气体只在原目标回调仍为该实现时使用。
+/// 824350 的冰冻气体概率来自 MOB 第一项整数。
 #[rustfmt::skip]
 pub(crate) fn naias_counter(index: u32) -> bool {
     matches!(index, 600 | 1022 | 55018 | 60006 | 60103)
+}
+
+/// 824B50、824B90 先播放对象声音，再调父类的受击和移除回调。
+#[rustfmt::skip]
+pub(crate) fn naias_shisuke(index: u32) -> bool {
+    matches!(index, 50078 | 50502)
 }
 
 /// 7BBB40 的 CNAdor2 登记域；出生、模式和临时装备共用同一派生实现。
@@ -281,6 +287,18 @@ pub(crate) fn zombie(index: u16) -> bool {
 #[rustfmt::skip]
 pub(crate) fn hollow_eye(index: u16) -> bool {
     matches!(index, 211 | 60114)
+}
+
+/// 84F93A 检查 CNGoblinIslandGab，84B720 处理发给同队的第七号通知。
+#[rustfmt::skip]
+pub(crate) fn island_gab(index: u16) -> bool {
+    matches!(index, 3)
+}
+
+/// 84EE10 在第 2 帧之后交给 84E770 投射 30058，84EED0 另管冰盾周期。
+#[rustfmt::skip]
+pub(crate) fn sharedo(index: u16) -> bool {
+    matches!(index, 8 | 1021)
 }
 
 /// 849F60 为哥布林及其派生类写入各 AI 模式的移动速度增量。

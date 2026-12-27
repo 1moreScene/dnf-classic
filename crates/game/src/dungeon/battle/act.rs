@@ -34,13 +34,24 @@ pub(super) fn teleport_position(
 }
 
 /// AE79B7…AE79F9 以 +484 返回值为自定义动作基址，动作槽由 SET ACTION 参数提供。
-pub(super) fn custom_slots(motion: &super::Motion, work: &mut std::collections::BTreeSet<usize>) {
+pub(super) fn custom_slots(
+    motion: &super::Motion,
+    work: &mut std::collections::BTreeSet<usize>,
+    count: usize,
+) {
     if let Some(program) = &motion.movement {
         for cmd in program.declarations() {
-            if let Command::SetAction(ActionTarget::Custom(n))
-            | Command::AtEnd(ActionTarget::Custom(n)) = cmd
-            {
-                work.insert(*n);
+            match cmd {
+                Command::SetAction(ActionTarget::Custom(n))
+                | Command::AtEnd(ActionTarget::Custom(n)) => {
+                    work.insert(*n);
+                }
+                Command::SelectCustom(options) => work.extend(options.iter().copied()),
+                // 只展开 MOB 实际存在的槽，抽签仍发生在动作实例的行为执行时。
+                Command::RandomCustom([lo, hi]) => {
+                    work.extend(*lo as usize..(*hi as usize + 1).min(count));
+                }
+                _ => {}
             }
         }
     }
@@ -90,6 +101,7 @@ pub(super) struct AttackState {
     pub(super) disabled: bool,
 }
 
+#[derive(Default)]
 pub(super) struct Movement {
     pub(super) can_change_height: bool,
     pub(super) attack: AttackState,
@@ -100,11 +112,13 @@ pub(super) struct Movement {
     pub(super) winds: Vec<(dnf_protocol::peer::BehaviorPacket, [i32; 5], i32)>,
     // 13h 成功命中的受体用于核对同一攻击的 33h。一次攻击可以有多个目标，未命中不登记。
     pub(super) confirmed_hits: std::collections::BTreeSet<Identity>,
-    pub(super) behaviors_received: std::collections::BTreeSet<(u16, u16)>,
-    vars: BTreeMap<String, i32>,
+    pub(super) behaviors_received: std::collections::BTreeSet<(u16, u16, usize)>,
+    pub(super) vars: BTreeMap<String, i32>,
     start: i32,
     pub(super) initial: Vec<usize>,
     pub(super) velocity: [f32; 3],
+    /// AED9F9 之后同一组 SET SPEED 对新状态生效，前一帧残余速度不沿用。
+    pub(super) next_velocity: Option<(State, [Option<f32>; 3])>,
     entering: bool,
     pub(super) damage: usize,
     pub(super) creations: Vec<(usize, Candidate, Candidate)>,
@@ -128,6 +142,7 @@ impl Movement {
             // 仅有震屏、创建或切换攻击资料的 ACT 不授予 04 改变高度的能力。
             can_change_height: program.declarations().any(|cmd| {
                 matches!(cmd, Command::Speed([_, _, Some(_)], _) | Command::Teleport(_))
+                    || matches!(cmd, Command::Force(spec) if spec.moves_source())
             }),
             attack: Default::default(),
             frames: Vec::new(),
@@ -141,6 +156,7 @@ impl Movement {
             start,
             initial: Vec::new(),
             velocity: [0.; 3],
+            next_velocity: None,
             entering: true,
             damage: 0,
             creations: Vec::new(),
@@ -158,9 +174,24 @@ impl Movement {
 }
 
 impl Monster {
+    /// 即使 STAND 只有 ANI，也须由公共轴积分速度。换招或落地后释放没有指令的执行状态。
+    pub(super) fn install_act_velocity(&mut self, state: State, next: Option<(State, [Option<f32>; 3])>) {
+        let Some((expected, speed)) = next else { return };
+        if expected != state { return; }
+        let exec = self.act_movement.get_or_insert_with(Default::default);
+        for (axis, value) in speed.into_iter().enumerate() {
+            if let Some(value) = value {
+                exec.velocity[axis] = value;
+                if axis == 2 {
+                    self.act_vertical = Some(value);
+                }
+            }
+        }
+    }
+
     /// 4BACF0、4BAD20 使用活动对象时钟，切换动作时 AE6C90 清除未完成的读条。
     pub fn casting_gauge_width(&self) -> Option<i32> {
-        if let Some(width) = self.tree_gauge().or_else(||self.knight_gauge_width()) {
+        if let Some(width) = self.tree_gauge().or_else(||self.knight_gauge_width()).or_else(|| self.ritual_gauge()) {
             return Some(width);
         }
         let (start, duration) = self.act_movement.as_ref()?.casting?;
@@ -177,7 +208,7 @@ impl Monster {
             let mut z = crate::physics::MotionAxis {
                 position: self.position[2],
                 velocity,
-                acceleration: crate::physics::BASE_GRAVITY,
+                acceleration: crate::physics::BASE_GRAVITY + self.reaction.map_adjustment,
                 acceleration_remaining_ms: -1,
             };
             z.advance(dt, None)?;
@@ -205,15 +236,6 @@ impl Monster {
         let mut footprint = self.footprint();
         let action = self.action_slot(self.state);
         let Some(exec) = &mut self.act_movement else {
-            return Ok(false);
-        };
-        let Some(program) = self
-            .changed_motion
-            .as_deref()
-            .unwrap_or_else(|| self.data.motion(self.state))
-            .movement
-            .as_deref()
-        else {
             return Ok(false);
         };
         // 先走完上一帧的速度，再处理本次刚进入的帧，不把新速度追溯到前一段时间。
@@ -249,6 +271,16 @@ impl Monster {
                 *v = 0.;
             }
         }
+        let motion = self
+            .changed_motion
+            .as_deref()
+            .unwrap_or_else(|| self.data.motion(self.state));
+        let Some(program) = motion.movement.as_deref() else {
+            if self.act_vertical.is_none() {
+                self.act_movement = None;
+            }
+            return Ok(self.act_vertical.is_some());
+        };
         // 06 不重启动作。副本同样需要第零帧的 DIM 和触发开关，但不能推进控制端的随机序列。
         let mut replica_random = *random;
         let random = if controller {
@@ -308,6 +340,7 @@ impl Monster {
                         .map_or(-1, |f| f as i32),
                 },
             };
+            let mut received_appendage = false;
             for command in exec.state.dispatch_with_triggers(
                 program,
                 event,
@@ -319,7 +352,51 @@ impl Monster {
                 },
                 Some((action, &mut self.trigger_overrides)),
             ) {
+                // AEC319…AEC3CB 先由行为的参照对象换算坐标，再决定移动谁。
+                // [TARGET] 和 [MOVE ME] 同时存在时，参照目标也不改变受控怪物的身份。
+                let teleport = match &command {
+                    Command::Teleport(t) => Some((t, me)),
+                    Command::Directed(target, cmd) => match cmd.as_ref() {
+                        Command::Teleport(t) if t.move_me => Some((t, *target)),
+                        _ => None,
+                    },
+                    _ => None,
+                };
+                if let Some((t, reference)) = teleport {
+                    if controller {
+                        let (dest, _) = t.resolve(me, reference, random, None);
+                        if let Some(position) = teleport_position(
+                            map, footprint, self.data.floating_height, &self.passage, dest,
+                        ) {
+                            me.position = position;
+                            self.position = position.map(|v| v as f32);
+                            exec.teleported = true;
+                        }
+                    }
+                    continue;
+                }
                 match command {
+                    // 控制席选出的受体同时接收同一行为的附加和创建。观察席的距离快照可能已改变。
+                    Command::Notify(trigger, behavior, _) if !controller => {
+                        received_appendage = matches!(self.state, State::Attack(_))
+                            && self.changed_motion.is_none()
+                            && program.behavior_appendages(behavior).next().is_some()
+                            && !program.monster_target_creations(trigger, behavior).is_empty();
+                    }
+                    Command::Directed(_, ref cmd)
+                        if received_appendage && matches!(**cmd, Command::Appendage(_)) => {}
+                    // 相邻帧可落在同一次更新中。保留先站立、再攻击及相反顺序，不另由消息表重复执行。
+                    Command::Directed(target, command)
+                        if controller && matches!(*command, Command::Message(crate::action::Message::Attack(_)))
+                            && motion.ordered_attack_commands() =>
+                    {
+                        self.objects.directed.push((me, target, *command));
+                    }
+                    command @ Command::Message(crate::action::Message::Attack(_))
+                        if controller && motion.ordered_attack_commands() =>
+                    {
+                        self.objects.directed.push((me, me, command));
+                    }
                     // AED095 取接收者当前 ACT。发送者与接收者可以属于不同控制席。
                     Command::Directed(target, command)
                         if matches!(
@@ -331,6 +408,7 @@ impl Monster {
                                 | Command::Restore(..)
                                 | Command::RestoreMp(..)
                                 | Command::ActiveStatus(_)
+                                | Command::Speech(_)
                                 | Command::Flash(_)
                                 | Command::Direction(_)
                                 | Command::DirectionFromSource(_)
@@ -401,6 +479,11 @@ impl Monster {
                     }
                     Command::ClearForce => exec.targets.clear_force(),
                     Command::Directed(target, command) => match *command {
+                        Command::Force(spec) if spec.moves_source() => {
+                            exec.targets.bind_source(
+                                subject.frame, target, &spec, &self.objects.hold_targets, random,
+                            );
+                        }
                         Command::Summon(s)
                             if controller && target.key == me.key && s.is_monster() =>
                         {
@@ -426,6 +509,7 @@ impl Monster {
                         }
                         cmd => exec.targets.command(me, target, cmd, subject.frame, random),
                     },
+                    Command::Speech(text) => self.speech.push(speech::Request::Action(text)),
                     Command::Particle(..) | Command::Shake(_) | Command::Flash(_) => {
                         self.objects
                             .outputs
@@ -495,27 +579,22 @@ impl Monster {
                             self.right = me.right;
                         }
                     }
-                    Command::Teleport(t) if controller => {
-                        let ([x, y, z], _) = t.resolve(me, me, random, None);
-                        if let Some(position) = teleport_position(
-                            map, footprint, self.data.floating_height, &self.passage, [x, y, z],
-                        ) {
-                            me.position = position;
-                            self.position = me.position.map(|v| v as f32);
-                            exec.teleported = true;
-                        }
-                    }
                     Command::Speed(values, _) if controller => {
                         for (axis, n) in values.iter().enumerate() {
                             if let Some(n) = n {
                                 let speed = n.draw(random);
-                                exec.velocity[axis] = if axis == 0 && !me.right {
+                                let value = if axis == 0 && !me.right {
                                     speed.wrapping_neg()
                                 } else {
                                     speed
                                 } as f32;
-                                if axis == 2 {
-                                    self.act_vertical = Some(exec.velocity[axis]);
+                                if let Some(state) = next {
+                                    exec.next_velocity.get_or_insert((state, [None; 3])).1[axis] = Some(value);
+                                } else {
+                                    exec.velocity[axis] = value;
+                                    if axis == 2 {
+                                        self.act_vertical = Some(value);
+                                    }
                                 }
                             }
                         }
@@ -578,6 +657,16 @@ impl Monster {
                 exec.frames.push((f, exec.attack.clone()));
             } else if let Some((_, state)) = exec.frames.last_mut() {
                 *state = exec.attack.clone();
+            }
+        }
+        // AE78F2 在本次触发器之后处理强制位置。只写本体，不给参照角色设置零重力或 HOLD。
+        if let Some(dest) = exec.targets.source_position(me, scene, &self.animation, |pos| {
+            footprint.position = pos;
+            map.can_place_instance(&footprint, self.data.floating_height, &[], &self.passage)
+        }) {
+            self.position = dest.map(|v| v as f32);
+            if dest[2] > 0 {
+                self.act_vertical.get_or_insert(0.);
             }
         }
         // AE78F7..AE799D 仅非循环主动画结束才提交 END。立即换动作不受此限制。
@@ -653,6 +742,10 @@ impl Monster {
         self.animation.seek_to_frame(frame, now)?;
         let mut frames = self.animation.advance(now)?;
         frames.retain(|&f| f >= frame as usize);
+        self.trigger_overrides.restart_frames();
+        if let Some(exec) = &mut self.act_movement {
+            exec.state.restart_frames();
+        }
         self.enter_triggers(&frames, now, false)?;
         *entered = frames;
         Ok(())
@@ -668,6 +761,14 @@ pub(super) struct Creation {
 }
 
 impl Creation {
+    /// 同一 OBJ 也可能由起身等原生入口创建。当前 ACT 声明的定点 15h 须交回本动作逐项校验。
+    pub(super) fn stationary_index(&self, index: u16) -> bool {
+        self.warning.is_none()
+            && self.particle.is_none()
+            && (self.definition.index == u32::from(index)
+                || self.alternatives.iter().any(|d| d.index == u32::from(index)))
+    }
+
     /// 动作和独立处理动作按各自文件目录绑定同一套创建声明。
     pub(super) fn bind(
         pvf: &Archive,
@@ -762,6 +863,27 @@ impl Creation {
         Ok(false)
     }
 
+    /// 4FAA40 写入 24 字节预警头，只有实际携带 PTL 才附加 103 字节。坐标和索引须读取子对象。
+    fn received_creation(&self, packet: &PeerMessage) -> Option<(u32, [i32; 3])> {
+        if self.warning.is_some() {
+            use dnf_protocol::peer::WarningData;
+            let header = if self.particle.is_some() {
+                let p = StationaryObjectPacket::<127>::decode_body(&packet.body).ok()?;
+                WarningData::header(&p.data).ok()?
+            } else {
+                let p = StationaryObjectPacket::<24>::decode_body(&packet.body).ok()?;
+                WarningData::header(&p.data).ok()?
+            };
+            Some((header.index.into(), header.position.map(i32::from)))
+        } else if self.particle.is_some() {
+            let p = PassiveObjectPacket::<ParticleMovement>::decode_particle(&packet.body).ok()?;
+            Some((p.index.into(), p.motion.position))
+        } else {
+            let p = StationaryObjectPacket::<0>::decode_body(&packet.body).ok()?;
+            Some((p.index.into(), p.position.map(i32::from)))
+        }
+    }
+
     /// 4FA3A0、4FA610。双方根据当前动作还原同一份位置和运动块，核对成功后才登记实例。
     fn install(
         &self,
@@ -776,30 +898,15 @@ impl Creation {
     ) -> Result<Option<PeerMessage>> {
         let owner = me.network.context("missing monster identity")?;
         let mut data = self.data.clone();
+        let from_peer = received.and_then(|packet| self.received_creation(packet));
         // 发送端抽一次，接收端只核对声明范围，随后还须逐字节核对位置、运动块和等级。
         let definition = if self.alternatives.is_empty() {
             self.definition.clone()
         } else if let Some(rng) = random.as_deref_mut() {
             self.alternatives[rng.next_value() as usize % self.alternatives.len()].clone()
         } else {
-            let packet = received.context("missing creation packet")?;
-            let id = if self.warning.is_some() {
-                StationaryObjectPacket::<127>::decode_body(&packet.body)
-                    .ok()
-                    .map(|p| p.index)
-            } else if self.particle.is_some() {
-                PassiveObjectPacket::<ParticleMovement>::decode_particle(&packet.body)
-                    .ok()
-                    .map(|p| p.index)
-            } else {
-                StationaryObjectPacket::<0>::decode_body(&packet.body)
-                    .ok()
-                    .map(|p| p.index)
-            };
-            let Some(found) = self
-                .alternatives
-                .iter()
-                .find(|a| Some(a.index) == id.map(u32::from))
+            let Some((index, _)) = from_peer else { return Ok(None) };
+            let Some(found) = self.alternatives.iter().find(|a| a.index == index)
             else {
                 return Ok(None);
             };
@@ -811,48 +918,10 @@ impl Creation {
             if let Some(random) = random {
                 data.position = coords.map(|n| n.draw(random));
             } else {
-                let packet = received.context("missing creation packet")?;
-                let pos = if self.warning.is_some() {
-                    use dnf_protocol::peer::WarningData;
-                    let Ok(p) = StationaryObjectPacket::<127>::decode_body(&packet.body) else {
-                        return Ok(None);
-                    };
-                    WarningData::header(&p.data)?.position.map(i32::from)
-                } else if self.particle.is_some() {
-                    let Ok(p) =
-                        PassiveObjectPacket::<ParticleMovement>::decode_particle(&packet.body)
-                    else {
-                        return Ok(None);
-                    };
-                    p.motion.position
-                } else {
-                    let Ok(p) = StationaryObjectPacket::<0>::decode_body(&packet.body) else {
-                        return Ok(None);
-                    };
-                    p.position.map(i32::from)
-                };
-                // 以零偏移求原点，按原方向还原区间参数，随后仍逐字节校验完整 15。
-                let mut base = data.clone();
-                base.place(me, target, me);
-                let mut delta: [i32; 3] =
-                    std::array::from_fn(|k| pos[k].wrapping_sub(base.position[k]));
-                let right = if self.particle.is_some() {
-                    if data.base_position {
-                        me.right
-                    } else {
-                        target.right
-                    }
-                } else {
-                    base.direction
-                        .context("missing ACT direction")?
-                        .offset_right()
-                };
-                if !data.map_position && !right {
-                    delta[0] = delta[0].wrapping_neg();
-                }
-                if !coords.iter().zip(delta).all(|(n, v)| n.contains(v)) {
+                let Some((_, pos)) = from_peer else { return Ok(None) };
+                let Some(delta) = data.received_offset(&coords, me, target, pos) else {
                     return Ok(None);
-                }
+                };
                 data.position = delta;
             }
         }
@@ -932,11 +1001,15 @@ impl Creation {
         };
         world.remote = previous;
         result?;
-        world
+        let object = world
             .instances
             .last_mut()
-            .context("missing ACT projectile")?
-            .inherit_monster(attack);
+            .context("missing ACT projectile")?;
+        object.inherit_monster(attack);
+        // 4AA444 用直接父怪物的等级修正基础 ATK 异常槽，ACT 的 LEVEL 仍为工厂参数。
+        if let crate::action::Key::Monster(creator) = me.key {
+            object.set_monster_creator(creator);
+        }
         Ok(Some(message))
     }
 }
@@ -1000,10 +1073,32 @@ impl Battle {
         p: &dnf_protocol::peer::BehaviorPacket,
         now: i32,
     ) -> Result<bool> {
+        self.receive_behavior_in_scene(sender, p, now, &[])
+    }
+
+    /// 946928 依房间中实际对象身份还原受体，不能从 15h 提供的坐标反推 33h 的选择结果。
+    pub fn receive_monster_behavior_in_room(
+        &mut self,
+        sender: u16,
+        p: &dnf_protocol::peer::BehaviorPacket,
+        now: i32,
+        world: &ObjectWorld,
+    ) -> Result<bool> {
+        self.receive_behavior_in_scene(sender, p, now, world.action_scene())
+    }
+
+    /// 处理动作、攻击动作和独立被动对象按原动作号与控制席分流。
+    fn receive_behavior_in_scene(
+        &mut self,
+        sender: u16,
+        p: &dnf_protocol::peer::BehaviorPacket,
+        now: i32,
+        scene: &[Candidate],
+    ) -> Result<bool> {
         if p.action == [13, 0] {
             return self.receive_proc_behavior(sender, p, now);
         }
-        if self.receive_act_destruction(sender, p, now)? {
+        if self.receive_act_destruction(sender, p, scene)? {
             return Ok(true);
         }
         let Some(seat) = self.roster.members.iter().position(|v| *v == Some(sender)) else {
@@ -1020,6 +1115,10 @@ impl Battle {
         }) else {
             return Ok(false);
         };
+        // 33h 可以早于本帧 advance_projectiles。按房间最新物件快照核对跨表行为。
+        if !scene.is_empty() && p.targets.iter().any(|id| *id != p.source) {
+            m.objects.install_monster_source(m.instance_candidate(), scene);
+        }
         let previous = std::mem::replace(&mut m.objects.remote, true);
         let result = m.objects.receive_behavior(p, now);
         m.objects.remote = previous;
@@ -1138,15 +1237,12 @@ impl Battle {
             }
         }
         let used = &mut m.thrown[offset..];
-        for (c, done) in m
+        let motion = m
             .changed_motion
             .as_deref()
-            .unwrap_or_else(|| m.attack_motion.body(&m.data, m.state))
-            .creations
-            .iter()
-            .zip(used)
-        {
-            if *done {
+            .unwrap_or_else(|| m.attack_motion.body(&m.data, m.state));
+        for (index, (c, done)) in motion.creations.iter().zip(used).enumerate() {
+            if *done || motion.movement.as_ref().is_some_and(|p| p.needs_creation_dispatch(index)) {
                 continue;
             }
             let targets = std::iter::once(me).chain(scene.iter().copied().filter(|a| {
@@ -1267,9 +1363,28 @@ impl Battle {
         now: i32,
     ) -> Result<()> {
         let local = self.local_actor();
+        let network = self.roster.members.iter().position(|v| *v == Some(local))
+            .map(|seat| passive_network(seat as u8));
         let mut requests = Vec::new();
         for m in &mut self.monsters {
-            requests.extend(m.objects.directed.extract_if(.., |(_, _, c)| {
+            if m.objects.directed.is_empty() {
+                continue;
+            }
+            let instances = &m.objects.instances;
+            requests.extend(m.objects.directed.extract_if(.., |(source, target, c)| {
+                if let Command::Message(crate::action::Message::Attack(_)) = c {
+                    if !matches!(target.key, crate::action::Key::Monster(_)) {
+                        return false;
+                    }
+                    if matches!(source.key, crate::action::Key::Passive(..)) {
+                        // AEDB4D 由来源控制端发出。33h 接收席保留已核对的指令供 34h
+                        // 消费，来源退场仍未收到则清理。无网络号的单机来源直接处理。
+                        return source.network.is_none_or(|id| {
+                            Some(id[0]) == network || !instances.iter().any(|o| !o.dead && o.peer_id == Some(id))
+                        });
+                    }
+                    return matches!(source.key, crate::action::Key::Monster(_));
+                }
                 matches!(
                     c,
                     Command::CurseAura(_) | Command::IceAura(_)
@@ -1280,6 +1395,7 @@ impl Battle {
                         | Command::RestoreMp(..)
                         | Command::Appendage(_)
                         | Command::ActiveStatus(_)
+                        | Command::Speech(_)
                         | Command::Flash(_)
                         | Command::Direction(_)
                         | Command::DirectionFromSource(_)
@@ -1293,6 +1409,23 @@ impl Battle {
             let Some(id) = recipient.network else {
                 continue;
             };
+            if let Command::Message(crate::action::Message::Attack(slot)) = command {
+                let passive = match source.key {
+                    crate::action::Key::Passive(..) => source.network,
+                    _ => None,
+                };
+                if passive.is_none_or(|source| Some(source[0]) == network) {
+                    self.publish_ai_command(passive, id, dnf_protocol::peer::SummonCommand::Attack(slot), now);
+                }
+                continue;
+            }
+            // AF0D13 按实际受体逐个调用 +568。显示由各客户端处理，不经 HP 控制席。
+            if let Command::Speech(text) = command {
+                if let Some(m) = self.monsters.iter_mut().find(|m| m.identity() == id && !m.acknowledged) {
+                    m.speech.push(speech::Request::Action(text));
+                }
+                continue;
+            }
             // 处理动作也能销毁 MAP 实例。由其控制者经公共 17h 注销，下一帧不再选中。
             if id[0] == dnf_protocol::peer::MAP_OBJECT_NETWORK && matches!(command, Command::Destroy) {
                 self.summons.map_behaviors.push((id, command));

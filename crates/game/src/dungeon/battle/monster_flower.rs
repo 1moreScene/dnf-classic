@@ -60,6 +60,11 @@ impl Parameters {
 impl Monster {
     /// 945796 把 16 的 factory_argument 交原工厂；7D3E10 只在有符号正值时启动独立变换时钟。
     pub(super) fn install_native_factory_argument(&mut self,argument:u32,now:i32)->bool {
+        if matches!(self.info.monster_index,50080..=50083) {
+            if argument>=6{return false;}
+            self.cold.as_mut().unwrap().trait_index=Some(argument);
+            return true;
+        }
         if self.data.doll.is_some() {
             self.doll.grade=argument;
             return argument==3;

@@ -13,6 +13,7 @@ pub(in crate::passive_object) struct Mechanism {
     pub(in crate::passive_object) amount: i32,
     pub(super) started: bool,
     pub(super) occupied: bool,
+    pub(super) water_bubbles: bool,
     pub(super) cycle: usize,
     pub(super) timer: Option<i32>,
     pub(super) switch: Option<bool>,
@@ -192,6 +193,17 @@ impl PassiveObject {
         Ok(())
     }
 
+    /// 62EE1D、630C9A 使用 DB97C0 的同一份粒子，在物体正下方的地面发射。
+    fn sea_grass_bubbles(&mut self) {
+        let [x, y, _] = self.position();
+        self.outputs.push((
+            self.id,
+            [x, y, 0],
+            true,
+            Command::Particle("passiveobject/mapobject/breakableobject/particle/seagrassbubble.ptl".into(), [0; 3]),
+        ));
+    }
+
     /// 62ED77 和 61CCC9 的计次动作与 61EB00 的耐久段数独立。
     pub(super) fn mechanism_contact(
         &mut self,
@@ -212,14 +224,20 @@ impl PassiveObject {
                 if kind == SeaGrass {
                     self.switch_map_motion(Some(slot), now)?;
                     self.stage.returning = false;
+                    // 62EDC5 先卸掉旧附层，再挂上与剩余海草对应的 ETC 槽。石座没有光效。
+                    if self.stage.hits < limit {
+                        self.attach_slots(now, &[(4 + slot, 100)])?;
+                    }
                 } else {
                     self.attached.clear();
                 }
                 if self.stage.hits == limit {
                     self.damage_box_enabled = false;
                 }
-                let height = if kind == DarkFlower {60} else {self.definition.document.int_data[0]};
-                self.script_effect(0, 1, [0, 0, height])?;
+                self.script_effect(0, 1, [0, 0, 60])?;
+                if kind == SeaGrass && self.master.is_none() {
+                    self.sea_grass_bubbles();
+                }
                 Ok(true)
             }
             EventBarrier if !stuck => {
@@ -410,12 +428,16 @@ impl PassiveObject {
                     self.stage.device.last = now;
                 }
                 self.stage.mechanism.cycle = usize::from(state);
-                self.attack_enabled = state == 4;
+                // 630250 只切换动作，三份 ANI 都保留攻击框。+1AC 的 750ms 计时独立于状态。
                 self.stop_object_loop();
                 self.switch_map_motion(usize::from(state).checked_sub(3), now)?;
                 self.stage.returning = false;
                 if state == 4 {
                     self.stage.mechanism.impact = angle;
+                    if self.stage.mechanism.water_bubbles {
+                        let [x, y, _] = self.position();
+                        self.start_map_emitter([x, y, 0], now)?;
+                    }
                     self.class_sound("SPINNER_ON");
                     self.start_object_loop("SPINNER_LOOP");
                     self.attach_slots(
@@ -519,24 +541,36 @@ impl PassiveObject {
                     self.history.reset_for_attack();
                     self.stage.device.reset = now;
                 }
-                if !self.remote {
-                    let turn = match self.stage.mechanism.cycle {
-                        2 if self.stage.mechanism.timer.is_some_and(|t| now.wrapping_sub(t) > 500) => {
-                            self.stage.mechanism.timer = Some(now);
-                            self.device_targets(200, 200).next().is_some()
-                                || self.hp.is_some_and(|hp| {
-                                    (hp as f32) < self.definition.document.int_data[0] as f32 * 0.3
-                                })
+                match self.stage.mechanism.cycle {
+                    2 if self.stage.mechanism.timer.is_some_and(|t| now.wrapping_sub(t) > 500) => {
+                        self.stage.mechanism.timer = Some(now);
+                        if self.device_targets(200, 200).next().is_some() {
+                            if !self.remote {
+                                self.turn_spiner(self.position(), now)?;
+                            }
+                            if self.stage.mechanism.water_bubbles {
+                                self.sea_grass_bubbles();
+                            }
                         }
-                        3 => self.animation.as_ref().is_some_and(|a| a.finished),
-                        4 if elapsed > 5000 => {
-                            self.stop_spiner(now)?;
-                            false
+                        // 630D19 用扩展精度的 HP 比值和单精度常量比较，低耐久分支独立于范围触发。
+                        if !self.remote && self.hp.is_some_and(|hp| {
+                            f64::from(hp) / f64::from(self.definition.document.int_data[0]) < f64::from(0.3f32)
+                        }) {
+                            self.turn_spiner(self.position(), now)?;
                         }
-                        _ => false,
-                    };
-                    if turn {
+                    }
+                    3 if !self.remote && self.animation.as_ref().is_some_and(|a| a.finished) => {
                         self.turn_spiner(self.position(), now)?;
+                    }
+                    4 if !self.remote && elapsed > 5000 => self.stop_spiner(now)?,
+                    _ => {}
+                }
+                // 630DF4 仅在旋转动作的当前帧为零时重启发射器，原点跟随移动中的机关。
+                let [x, y, _] = self.position();
+                if let Some(stream) = self.motion_emitters.first_mut() {
+                    stream.enabled = self.animation.as_ref().is_some_and(|a| a.frame == Some(0));
+                    if stream.enabled {
+                        stream.restart_at([x, y, 0], now);
                     }
                 }
             }
@@ -817,5 +851,100 @@ fn breakable_pressure() -> Result<()> {
     let o = &mut other.instances[0];
     assert!(o.trigger_contact(true, false, false, 1)?);
     assert!(o.dead && !o.stage.mechanism.started);
+    Ok(())
+}
+
+/// 海草的受击许可和分段附层必须使用同一物件。三次生效后只保留底座。
+#[test]
+fn palace_object_grass() -> Result<()> {
+    let pvf = Archive::open(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
+        &dnf_pvf::KeyMaterial::default(),
+    )?;
+    let mut world = device_fixture(&pvf, 258)?;
+    let o = &mut world.instances[0];
+    let mut attack =
+        crate::attack::AttackInfo::from_script(b"[hit info] `[blow]` `[no blood]` 0 1")?;
+    assert_eq!(o.native_defense_response(&attack).kind, 3);
+    attack.blood = true;
+    assert_eq!(o.native_defense_response(&attack).kind, 0);
+    for hit in 1..=3 {
+        assert_eq!(o.object_flags(), 0x221);
+        assert_eq!(o.attached.len(), 1);
+        assert_eq!(o.attached[0].layer, 100);
+        assert!(
+            o.attached[0]
+                .path
+                .ends_with(&format!("seagrassmagic{hit}.ani"))
+        );
+        o.outputs.clear();
+        assert!(o.map_contact(false, true, 200, hit)?);
+        assert!(o.outputs.iter().any(|(_, _, _, cmd)| matches!(cmd,
+            Command::Particle(path, [0, 0, 60]) if path.ends_with("seagrassdestroy.ptl"))));
+        assert!(
+            o.outputs
+                .iter()
+                .any(|(_, pos, _, cmd)| *pos == [300, 180, 0]
+                    && matches!(cmd,
+            Command::Particle(path, [0, 0, 0]) if path.ends_with("seagrassbubble.ptl")))
+        );
+    }
+    assert_eq!(o.object_flags(), 0x21);
+    assert!(o.animation_path().ends_with("seagrassbasestone.ani"));
+    assert!(o.attached.is_empty() && o.damage_boxes().is_empty() && !o.dead);
+    Ok(())
+}
+
+/// 对三种喷火方向验证发射原点、受击中断、已经产生的粒子及两次破损回调。
+#[test]
+fn palace_object_flame() -> Result<()> {
+    use crate::particle_scene::ParticleScene;
+    use dnf_protocol::peer::SET_STATE;
+    let pvf = Archive::open(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
+        &dnf_pvf::KeyMaterial::default(),
+    )?;
+    for id in [1037, 1041, 1045] {
+        let mut world = device_fixture(&pvf, id)?;
+        let o = &mut world.instances[0];
+        o.bind_map_geometry(150, None);
+        assert!(o.target_controlled_field());
+        assert!(o.receive_device_state(3, &[], 0)?);
+        let sign = if o.motion.right { 1 } else { -1 };
+        let point = if id == 1045 {
+            [300 + 42 * sign, 181, 55]
+        } else {
+            [300 + 80 * sign, 181, 50]
+        };
+        assert_eq!(o.motion_emitters[0].point, point);
+        let mut particles = ParticleScene::default();
+        particles.advance(&pvf, &mut world, 0)?;
+        particles.advance(&pvf, &mut world, 100)?;
+        let emitted = particles.particles.len();
+        assert_ne!(emitted, 0);
+        let o = &mut world.instances[0];
+        o.damage(1, true, 101)?;
+        assert!(!o.stage.damaged && !o.device_attack() && o.motion_emitters.is_empty());
+        assert!(world.take_messages().iter().any(|m| m.opcode == SET_STATE
+            && SetStatePacket::decode_body(&m.body).is_ok_and(|p| p.state == 0)));
+        particles.advance(&pvf, &mut world, 200)?;
+        assert_eq!(particles.particles.len(), emitted);
+        let o = &mut world.instances[0];
+        let threshold = o.definition.document.int_data[8];
+        for amount in [o.hp.unwrap() - threshold, threshold] {
+            o.outputs.clear();
+            o.damage(amount, true, 201)?;
+            assert_eq!(
+                o.outputs
+                    .iter()
+                    .filter(|(_, _, _, cmd)| matches!(cmd,
+                Command::Particle(path, [0,0,120]) if path.ends_with("flamedragonheaddestroy.ptl")))
+                    .count(),
+                1
+            );
+            assert!(o.stage.damaged && !o.device_attack());
+        }
+        assert!(o.dead);
+    }
     Ok(())
 }

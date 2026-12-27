@@ -262,6 +262,18 @@ impl CharacterRuntime {
         Ok(())
     }
 
+    /// 838247…83827F 每轮只维护状态九受体的覆盖。839170、死亡和过图解除约束时立即失效，
+    /// 各自独立的装备、技能与防御事件不需要保存或恢复旧值。
+    pub(crate) fn suspension_protected(&self) -> bool {
+        self.action.state == CharacterState::Down && !self.hp.dead
+            && self.suspension.is_some_and(|s| s.protect_target)
+    }
+
+    /// +2F4 的受击框开关与指定受体的直接伤害检查分开。
+    pub fn damage_box_active(&self) -> bool {
+        self.damage_box_enabled && !self.suspension_protected()
+    }
+
     /// 5C57F1 对两端的状态九目标都写入坐标，5C580A 随后校正朝向。已收状态四的副本不再跟随。
     pub fn follow_suspension(&mut self, hold: Option<super::grab::Suspension>) {
         self.suspension = hold.filter(|_| {
@@ -375,8 +387,24 @@ impl CharacterRuntime {
         Ok(())
     }
 
+    /// 54D240 → 4C9380 仅对当前普通或固定重力重新计算，显式加速度保留至状态切换。
+    pub fn set_map_gravity(&mut self, adjustment: i32) -> Result<()> {
+        let gravity = &mut self.resources.attributes.gravity;
+        if gravity.map_adjustment != Some(adjustment) {
+            gravity.map_adjustment = Some(adjustment);
+            let mode = self.action.gravity_mode;
+            if matches!(mode, GravityMode::Fixed | GravityMode::WeightAdjusted) {
+                self.action.set_gravity(mode, 0, &mut self.physics, &mut self.resources)?;
+            }
+        }
+        Ok(())
+    }
+
     /// 角色仍存活时不重置武器附魔、技能和附加属性的期限。
     pub fn leave_room_objects(&mut self, now: i32) -> Result<()> {
+        if self.resources.attributes.gravity.map_adjustment.is_some() {
+            self.set_map_gravity(0)?;
+        }
         self.common_skills.super_armor.leave_room();
         self.resources.motions.set_equipment_super_armor(false,now)?;
         self.damage.labels = Default::default();

@@ -45,7 +45,7 @@ impl Monster {
 
     /// 5B93B0、5C72F0 在控制端请求同一个状态九，两种效果都失效后才解除。
     pub(super) fn sync_hold(&mut self, now: i32, controller: bool) -> Result<()> {
-        let hold = self.white_resting(now) || self.wave_held.is_some() || self.suction.is_some() || self.column_hit.is_some_and(|hit| hit.age(now).is_some() && hit.hold);
+        let hold = self.starfish.captor.is_some() || self.white_resting(now) || self.wave_held.is_some() || self.suction.is_some() || self.column_hit.is_some_and(|hit| hit.age(now).is_some() && hit.hold);
         if controller && self.hp > 0 && !self.acknowledged && self.state != State::Down {
             if hold && self.state != State::Held {
                 self.switch(State::Held, now)?;

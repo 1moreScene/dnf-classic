@@ -18,6 +18,12 @@ pub(crate) fn velocity_changed(old: f32, value: f32) -> bool {
     f64::from(old).abs() * f64::from(f32::EPSILON) < (f64::from(old) - f64::from(value)).abs()
 }
 
+/// 522BB0 在 Z 加速度为负且到达顶点的时长非负时才调用 522130。乘积先按整数截断。
+pub(crate) fn vertical_time_velocity(gravity: i32, milliseconds: i32) -> Option<f32> {
+    (gravity < 0 && milliseconds >= 0)
+        .then(|| gravity.wrapping_mul(milliseconds).wrapping_neg() as f32 * 0.001)
+}
+
 impl PhysicsControlState {
     /// 按真实三轴范围检查边界，避免把原越界内存访问当成另一根轴。
     fn axis_mut(&mut self, axis: usize) -> Result<&mut MotionAxis> {

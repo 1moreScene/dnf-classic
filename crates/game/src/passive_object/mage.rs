@@ -28,7 +28,7 @@ impl PassiveObject {
             factory::Class::HalloweenBuster(_)|factory::Class::HalloweenBusterSub(_)=>self.install_halloween(source,modifier,data),
             factory::Class::EnhancedMagicMissile(_)=>self.install_enhanced(data),
             factory::Class::ProvocationDollCreater=>self.install_doll_parameters(source,modifier,data),
-            factory::Class::Decoy=>self.install_decoy_parameters(source,modifier,data),
+            factory::Class::Decoy(_)=>self.install_decoy_parameters(source,modifier,data),
             _=>anyhow::bail!("CNMage object {} native parameters are not implemented",self.definition.index),
         }
     }

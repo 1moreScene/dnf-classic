@@ -45,6 +45,26 @@ fn monster(i: u32, x: i32) -> Candidate {
         ..member(0, x)
     }
 }
+
+/// AE78CB 补帧和 AE78E1 当前帧都能首次处理 FRAME。AE516C 写回 +19 后留帧不能重复创建。
+fn tile_frame(program: &Program, subject: &Subject<'_>) -> Result<()> {
+    for first in [Event::Frame(0), Event::Tick] {
+        let mut state = State::new(program, 0);
+        let mut vars = Default::default();
+        let mut random = SeededRandom { seed: 0 };
+        let mut run = |event, now| state.dispatch(program, event, now, &mut vars, &mut random, subject);
+        let commands = run(first, 100);
+        ensure!(
+            matches!(commands.as_slice(), [Command::Notify(2, 2, ids), Command::Create(v)]
+                if ids.as_slice() == [[0xf000, 1]] && v.index == 9716),
+            "09_tile 第零帧只能由第三组创建 9716"
+        );
+        ensure!(run(Event::Tick, 100).is_empty());
+        ensure!(run(Event::Tick, 200).is_empty());
+    }
+    Ok(())
+}
+
 /// 真实分组、空计数、席位回退、存取引用与无效选择器。
 fn selectors(pvf: &Archive) -> Result<Value> {
     let me = Candidate {
@@ -80,11 +100,18 @@ fn selectors(pvf: &Archive) -> Result<Value> {
     let mut group = vec![member(2, 60)];
     // 原档两组都在 CHECK TIME 终止。第三组第零帧仍可创建物件。
     ensure!(Program::compile(&ActionDocument::parse(&raw)?).is_err());
-    ensure!(dispatch(&actual, &group, Event::Tick)?.is_empty());
-    ensure!(dispatch(&actual, &group, Event::Frame(0))?.iter()
-        .any(|cmd| matches!(cmd, Command::Create(v) if v.index == 9716)));
-    // 独立验证两段 WHICH 的距离、人数和回退行为。此处仅构造选择器用例。
+    tile_frame(&Program::compile_for_playback(&actual)?, &Subject {
+        me,
+        objects: &group,
+        frame: 0,
+        master: Some(Key::Character(OWNER)),
+        attacker: None,
+        removed: None,
+        hit: None,
+    })?;
+    // 独立验证前两组 WHICH 的距离、人数和回退。只在合成用例中移除第三组和 CHECK TIME。
     let mut doc = ActionDocument::parse(&raw)?;
+    doc.triggers.truncate(2);
     for row in &mut doc.triggers {
         row.retain(|d| d.tag != "[CHECK TIME]");
     }
@@ -139,17 +166,17 @@ fn selectors(pvf: &Archive) -> Result<Value> {
     let save=ActionDocument::parse(b"[TRIGGER] [FRAME] 0 0 [WHICH] [PASSIVE] [CHECKUP] [IS INDEX] 9700 [/IS INDEX] [/CHECKUP] [SAVE TARGET OBJECT] [CHECKUP OBJECT] 10 [/TRIGGER] [TRIGGER] [DO BEHAVIOR] [LOAD TARGET] 10 0 [/TRIGGER] [BEHAVIOR] [DESTROY] [/BEHAVIOR]")?;
     let p = Program::compile(&save)?;
     let mut state = State::new(&p, 0);
-    let mut run = |objects: &[Candidate], event| {
+    let mut run = |objects: &[Candidate], event, frame, now| {
         state.dispatch(
             &p,
             event,
-            100,
+            now,
             &mut Default::default(),
             &mut SeededRandom { seed: 0 },
             &Subject {
                 me,
                 objects,
-                frame: 0,
+                frame,
                 master: None,
                 attacker: None,
                 removed: None,
@@ -157,9 +184,13 @@ fn selectors(pvf: &Archive) -> Result<Value> {
             },
         )
     };
-    run(&group, Event::Frame(0));
-    ensure!(matches!(&run(&group,Event::Tick)[..],[Command::Directed(o,_)] if o.key==group[1].key));
-    ensure!(run(&group[2..], Event::Tick).is_empty());
+    run(&group, Event::Frame(0), 0, 100);
+    ensure!(matches!(&run(&group, Event::Tick, 0, 100)[..],
+        [Command::Directed(o, _)] if o.key == group[1].key));
+    // 单独 SAVE 没有执行行为，不写 +19。留帧可重选，离开第零帧后 LOAD 才能独立检查旧目标失效。
+    ensure!(matches!(&run(&group[2..], Event::Tick, 0, 120)[..],
+        [Command::Directed(o, _)] if o.key == group[2].key));
+    ensure!(run(&group[3..], Event::Tick, 1, 140).is_empty());
     Ok(json!({"wrap":wrap,"direct":direct,"empty":empty.len(),"full":full.len()}))
 }
 /// 用同一个归档里的 8082 选择两个召唤物，确认销毁的来源仍交付已发出的远程命令。

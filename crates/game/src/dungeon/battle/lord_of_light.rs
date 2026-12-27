@@ -36,6 +36,13 @@ pub(super) struct Instance {
 }
 
 impl Monster {
+    /// 8084D0 在登记时启动悬浮音并设模式 15，首个思考周期之前就应使用原生移动模式。
+    pub(super) fn init_lord(&mut self, now: i32) -> Result<()> {
+        self.lord_float(self.data.floating_height)?;
+        self.native.sound_groups.push((0xb1fe, Some("ZIEG_FLOAT_LOOP")));
+        self.change_native_ai_mode(15, now)
+    }
+
     /// 808876 的哨兵阻止分身再次请求 0Eh。分身独立于地图击杀表，关闭自身攻击和受击。
     pub(super) fn lord_copy(&self) -> bool {
         self.lord.as_ref().is_some_and(|s| s.copy)
@@ -286,7 +293,7 @@ impl Monster {
         self.lord.as_ref().is_some_and(|s| s.shield)
     }
 
-    /// 8098D0 在目标 Y+1 处创建跟随的防御效果。
+    /// +274 → 8098D0 在 50A220 之前只检查护盾，含 STUCK 和观察席，在目标 Y+1 处创建跟随效果。
     pub(super) fn lord_contact(&mut self, now: i32) -> Result<()> {
         if self.lord_shield() {
             let effect = self.data.lord.as_ref().unwrap().guard.following(
@@ -324,49 +331,11 @@ impl Monster {
             return Ok(());
         }
         let target = self.control.target.is_some();
-        self.advance_native_ai_mode_base(target, now)?;
-        if self.native_ai_mode.mode == 0 {
-            self.initialize_native_ai_mode(now)?;
-        }
-        let mut draw = || player.runtime.damage.random_value() % 100;
-        let next = match self.native_ai_mode.mode {
-            13..=15 if target => Some(4),
-            4 | 5 if !target => Some(13),
-            4 if draw() < 10 => Some(5),
-            5 if draw() < 30 => Some(4),
-            _ => None,
-        };
-        if let Some(mode) = next {
-            self.change_native_ai_mode(mode, now)?;
-        }
+        self.advance_pursuit_mode(target, now, 30, || player.runtime.damage.random_value())?;
         if target && matches!(self.state, State::Waiting | State::Moving) {
             let r = self.data.attack_kinds[2].ranges;
             let limit = ((r[0][0] + r[2][0]) as f32 * 1.5) as i32;
-            let near = |p: &PlayerCharacter| {
-                !p.runtime.hp.dead
-                    && !p.effects.camouflaged
-                    && object_distance(self.position(), p.runtime.position()) <= limit
-            };
-            let count = std::iter::once(&*player)
-                .chain(party.others.iter().copied())
-                .filter(|p| near(p))
-                .count()
-                + apcs
-                    .iter()
-                    .filter(|a| a.team != self.team() && !a.acknowledged && near(&a.player))
-                    .count()
-                + party
-                    .before
-                    .iter()
-                    .chain(party.after)
-                    .filter(|m| {
-                        m.team() != self.team()
-                            && m.hp > 0
-                            && m.active()
-                            && object_distance(self.position(), m.position()) <= limit
-                    })
-                    .count();
-            if count >= 2
+            if self.has_nearby_enemies(player, party, apcs, 0x11, Some(limit), 2)
                 && player.runtime.damage.random_value() % 100
                     < self.data.lord.as_ref().unwrap().chance
             {
@@ -385,7 +354,10 @@ impl Monster {
         let s = self.lord.as_mut().unwrap();
         s.fired = 0;
         s.returning = previous == State::Custom(0) && self.state == State::Waiting;
-        if let State::Attack(i) = previous {
+        if self.state == State::Down {
+            // 8090F5 对三个组分别发出 +11C，受击中断蓄力致死时也清掉准备声。
+            self.native.sound_groups.extend([(0xb1fe, None), (0xb1ff, None), (0xb200, None)]);
+        } else if let State::Attack(i) = previous {
             match self.data.skills[i].index {
                 1 => self.native.sound_groups.push((0xb1ff, None)),
                 2 => self.native.sound_groups.push((0xb200, None)),

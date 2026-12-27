@@ -65,6 +65,148 @@ class Expeller(unittest.TestCase):
             text = f'Particle/{path}BrokenParts.ptl\0'.encode('utf-16le')
             self.assertEqual(image.cpu.mem_read(code, len(text)), text)
 
+    def test_axe_armor(self):
+        """80E370 保留槽门、原构造、缓存及撤销，只隔离读槽、分配、附加登记和父类更新。"""
+        m = OriginalGameWindows()
+        obj, vt, armor = m.manager, 0xe7017c, 0x2030000
+        m.write(obj, vt)
+        calls = []
+        stub = self.record_stubs(m, calls)
+        stub(0x401e80, 0, armor)
+        stub(0x4725a0)
+        stub(0x809eb0)
+        stub(0x578f40, 7)
+        stub(0x80f1d0)
+        m.cpu.mem_write(0x402180, bytes.fromhex('8b01 c3'))
+        # 状态读取与槽读取分开，离开状态 8 时保留上次的原槽 2。
+        m.cpu.mem_write(m.read(vt+0x23c), bytes.fromhex('8b8100100000 c3'))
+        m.write(armor+0x3c, 1)
+        for state, slot, active, attach, slide in [
+                (8, 0, 0, 0, 1), (8, 1, 0, 0, 1), (8, 2, 0, 1, 0),
+                (8, 2, 1, 0, 0), (0, 2, 1, 0, 0), (8, 2, 0, 1, 0), (8, 1, 1, 0, 1)]:
+            calls.clear()
+            m.write(obj + 0x1000, state)
+            m.write(obj + 0x20dc, slot)
+            m.write(armor + 0x50, active)
+            m.call(m.read(vt+0x194), obj)
+            self.assertEqual(calls.count((0x80f1d0,)), slide)
+            self.assertEqual([c[1:] for c in calls if c[0] == 0x578f40],
+                             [(obj, obj, 0, 0, 0, 0xffffffff, 0)] * attach)
+            if slot == 2 or active:
+                self.assertEqual((m.read(obj+0x3104), m.read(armor), m.read(armor+0x3c)),
+                                 (armor, 0xd1ff8c, 0))
+            self.assertEqual(m.read(armor+0x50), int(bool(active) and state == 8 and slot == 2))
+        self.assertEqual([m.read(0xd1ff8c+s) for s in (4, 0x1c, 0x20)], [0x5bb7b0, 0x5bbba0, 0x5bba50])
+
+    def test_original_pursuit_and_defense(self):
+        """80B700 的模式跳表和原 80D3F0 的目标、方向、距离、概率边界。"""
+        m = OriginalGameWindows()
+        obj, vt, target, other = m.manager, 0xe7331c, 0x2030000, 0x2040000
+        m.write(obj, vt)
+        m.write(target, other)
+        m.write(obj+0x304d, 1)
+        m.write(obj+0x3090, 3)
+        calls = []
+        stub = self.record_stubs(m, calls)
+        for addr, n in [(0x50b180, 0), (m.read(vt+0x118), 4), (m.read(vt+0x11c), 1),
+                        (0x5009d0, 1), (0xbc3c70, 0), (0xbc3bf0, 2)]:
+            stub(addr, n)
+        for mode, has_target, expected in [(4, 0, 13), (4, 1, 5), (5, 0, 13), (5, 1, None),
+                                           (13, 1, 5), (14, 1, 5), (15, 1, 5), (13, 0, None)]:
+            calls.clear()
+            m.write(obj + 0x2430, target if has_target else 0)
+            m.write(obj + 0x22dc, mode)
+            m.call(0x80b700, obj)
+            self.assertEqual([c[1] for c in calls if c[0] == 0x5009d0], [] if expected is None else [expected])
+        stub(0x402180, 0, 100)
+        stub(0xbc3b90, 0, 100)
+        stub(0x4a8e70, 0, 1)
+        stub(m.read(vt+0x23c))
+        stub(m.read(vt+0xcc))
+        m.write(other+0x2c, 0x2050000)
+        m.write(other+0xcc, 0x2051000)
+        m.write(other+0x23c, 0x2052000)
+        stub(0x2050000, 1, 1)
+        m.write(obj+0x2430, target)
+        for i, (addr, n) in enumerate([(0x2051000, 0), (0x2052000, 0),
+                                       (m.read(vt+8), 2), (0x92b830, 0)]):
+            m.cpu.mem_write(addr, b'\xa1' + struct.pack('<I', 0x2060000 + i*4) + bytes([0xc2, 4*n, 0]))
+        for state, facing, distance, roll, expected in [
+                (7, 1, 149, 2, True), (8, 1, 149, 2, True), (12, 1, 149, 2, True),
+                (8, 0, 149, 2, False), (8, 1, 150, 2, False), (8, 1, 149, 3, False),
+                (0, 1, 149, 2, False)]:
+            calls.clear()
+            m.write(0x2060000, facing, state, distance, roll)
+            m.call(m.read(vt+0x710), obj)
+            self.assertEqual((0x5009d0, 22) in calls, expected)
+
+    def test_soldier_motion_audio_and_guard_end(self):
+        """809EB0 以状态与实际两轴控制声组 16，80C370 在状态 17 只读取动画结束位。"""
+        m = OriginalGameWindows()
+        obj, vt, ani = m.manager, 0xe7331c, 0x2030000
+        m.write(obj, vt)
+        m.write(obj + 0x304d, 1)
+        calls = []
+        stub = self.record_stubs(m, calls)
+        for offset in (0x23c, 0xe8, 0xec):
+            m.cpu.mem_write(m.read(vt + offset), b'\x8b\x81' + struct.pack('<I', 0x1000 + offset) + b'\xc3')
+        play, stop = m.read(vt + 0x118), m.read(vt + 0x11c)
+        stub(play, 4)
+        stub(stop, 1)
+        stub(0x50d200)
+        for state, x, y, expected in [(0, 4, 4, []), (0, 4, 3, [(play, 0xe6c1ac, 16, 0, 0)]),
+                                      (0, 1, 4, []), (17, 1, 4, [(stop, 16)]), (8, 1, 4, [])]:
+            calls.clear()
+            m.write(obj + 0x123c, state)
+            m.write(obj + 0x10e8, x, y)
+            m.call(0x809eb0, obj)
+            self.assertEqual(calls, [*expected, (0x50d200,)])
+        stub(m.read(vt + 0x100), 0, ani)
+        stub(0x4fc5b0, 5)
+        m.write(obj + 0x123c, 17)
+        for flag in [0, 0x10, 0x20]:
+            calls.clear()
+            m.write(ani + 0x168, flag)
+            m.call(m.read(vt + 0x60c), obj)
+            self.assertEqual((0x4fc5b0, 0, 0, 0, 0, 0) in calls, flag == 0x20)
+
+    def test_original_guard_contact(self):
+        """80A090 的返回值和剩余伤害分开读。812900 运行至滑动轴写入前，保留原 408680。"""
+        m = OriginalGameWindows()
+        obj, vt, source, other = m.manager, 0xe7331c, 0x2030000, 0x2040000
+        attack, percent = 0x2050000, 0x2060000
+        m.write(obj, vt)
+        m.write(obj + 0x304d, 1)
+        m.write(source, other)
+        m.write(other + 0x1a8, 0x2070000)
+        m.write(other + 0x98, 0x2070100)
+        calls = []
+        stub = self.record_stubs(m, calls)
+        stub(0x5067a0, 2, 0)
+        stub(m.read(vt + 0x23c), 0, 17)
+        stub(0x2070000, 0, attack)
+        for kind, hit, expected in [(0, 0, 34), (0, 1, 25), (0, 2, 100), (1, 0, 50)]:
+            m.write(attack + 0x18, kind)
+            m.write(attack + 0x178, hit)
+            m.write(percent, 100)
+            self.assertEqual(m.call(m.read(vt + 0x32c), obj, percent, source), 2)
+            self.assertEqual(m.read(percent), expected)
+        self.assertEqual(m.read(vt + 0x708), 0x812900)
+        stub(0x4a6c80, 0, 0)
+        stub(0x5009d0, 1)
+        stub(m.read(vt + 0x98), 0, 400)
+        m.cpu.mem_write(m.read(vt + 0xcc), bytes.fromhex('8b8100100000 c3'))
+        m.cpu.mem_write(0x2070100, bytes.fromhex('8b4104 c3'))
+        m.cpu.mem_write(0x81297f, bytes.fromhex('e9') + struct.pack('<i', 0x812b04 - 0x812984))
+        for right, x, kind, release in [(1, 399, 0, True), (1, 400, 0, False),
+                                         (0, 401, 0, True), (0, 399, 0, False), (1, 401, 1, True)]:
+            m.write(obj + 0x1000, right)
+            m.write(source + 4, x)
+            m.write(attack + 0x18, kind)
+            calls.clear()
+            m.call(m.read(vt + 0x708), obj, source, 0, 0)
+            self.assertEqual((0x5009d0, 13) in calls, release)
+
     def test_original_slide(self):
         """原 80F1D0 连续两次读取第 1 帧，保留怪物方向、倍率、物理写入和截止时间计算。"""
         p = OriginalMovementControl()
@@ -209,7 +351,7 @@ class Expeller(unittest.TestCase):
         args = ['cargo', '--config', 'profile.dev.package.dnf-game.opt-level=0',
                 '--config', 'profile.dev.package.dnf-pvf.opt-level=0', 'test', '--locked', '--offline',
                 '-p', 'dnf-game', '-p', 'dnf-protocol', '--lib', '--',
-                'expeller_', 'underfoot_knights_awake', 'monster_message_words']
+                'expeller_', 'underfoot_knight', 'monster_message_words']
         subprocess.run(args, check=True, cwd=ROOT)
 
 

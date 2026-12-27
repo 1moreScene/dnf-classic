@@ -65,6 +65,7 @@ impl Pair<'_> {
             _ => {
                 let o = self.source()?;
                 if !o.attack_enabled
+                    || o.field_timer().is_some()
                     || o.dead
                     || o.fairy().is_some()
                     || o.excludes_target(self.target.local_identity())
@@ -143,8 +144,8 @@ impl Pair<'_> {
             || bounds.size.iter().any(|v| *v < 0.)
             || Some(packet.attacker) != self.identity()
             || packet.target != self.target.local_identity()
-            || (matches!(self.origin, Origin::Device(..))
-                && (packet.stuck || !self.target.map_target()))
+            || (matches!(&self.origin, Origin::Device(o, _) if packet.stuck
+                || (!self.target.map_target() && !o.erases_objects())))
         {
             return Ok(false);
         }
@@ -165,15 +166,21 @@ impl Pair<'_> {
         if !history.objects.insert(key) {
             return Ok(false);
         }
+        if let Origin::Device(o, _) = &mut self.origin { o.rock_contact(None); }
         let hit = receive_hit(packet, self)?;
         if hit {
+            // 4A5DD0 只提交请求，不能在目标 +274 前提前注销。
+            if matches!(&self.origin, Origin::Device(o, _) if o.erases_objects()) {
+                self.target.destroy()?;
+            }
+            let now = self.runtime().resources.now_ms;
             let o = match &mut self.origin {
                 Origin::Player(_, None) => return Ok(true),
                 Origin::Player(player, Some(i)) => &mut player.objects.instances[*i],
                 Origin::Device(o, _) => o,
             };
             o.hit_target = Some(self.target.candidate().key);
-            o.complete_hit(packet.stuck, self.stop)?;
+            o.complete_notified_hit(packet, self.stop, now)?;
         }
         Ok(hit)
     }
@@ -216,6 +223,14 @@ impl Pair<'_> {
 }
 
 impl PassiveObject {
+    /// 4AC520 对正耐久的 OBJ 使用同一受击入口。怪物 ACT 发出的实例也可声明 HP。
+    fn monster_object_target(&self) -> bool {
+        self.leg_target().is_some()
+            || self.is_explosive_oil()
+            || self.native_damageable()
+            || self.definition.document.hp_max.is_some_and(|hp| hp > 0) && self.map_target()
+    }
+
     /// 4AC588…4AC5AB 的防御和伤害计算由角色与怪物共用。命中种子和房间种子各自独立。
     fn map_hit_damage(
         &self,
@@ -316,6 +331,17 @@ impl HitReceiveEnvironment for Pair<'_> {
         }
         match callback {
             HitCallback::Attacker => {
+                // 6D1340 先对受体 +170(1)，再在发射席按 4AA706 处理贯穿。
+                if let Origin::Device(o, runtime) = &mut self.origin
+                    && o.erases_objects()
+                {
+                    let tolerance = self.target.definition.document.piercing_tolerance.unwrap_or_default();
+                    let damage = &mut runtime.damage;
+                    self.stop = o.native_controls() && o.stops_on_hit(tolerance, || {
+                        crate::random::next_time_random(None, &mut damage.random.borrow_mut(), &mut damage.clock)
+                    });
+                    return Ok(());
+                }
                 let Origin::Player(player, projectile) = &mut self.origin else {
                     return Ok(());
                 };
@@ -385,6 +411,8 @@ impl HitReceiveEnvironment for Pair<'_> {
                 )?;
                 if self.target.is_skeleton_head() {
                     self.target.strike_head(owner_x, now)?;
+                } else if matches!(self.origin, Origin::Player(..)) {
+                    self.target.strike_bomb(owner_x, now)?;
                 }
             }
             _ => {}
@@ -439,7 +467,11 @@ impl HitEnvironment for Pair<'_> {
             self.source()
                 .and_then(|o| o.candidate().team)
                 .unwrap_or(default_team),
-            self.target.candidate().team.unwrap_or(200),
+            self.target.candidate().team.unwrap_or_else(|| {
+                if self.source().is_some_and(PassiveObject::erases_objects)
+                    && self.target.peer_id.is_some_and(|id| id[0] != dnf_protocol::peer::MAP_OBJECT_NETWORK)
+                { self.runtime().pvp_group.unwrap_or(0).into() } else { 200 }
+            }),
             false,
             false,
             self.target.object_flags(),
@@ -663,24 +695,73 @@ impl Battle {
         Ok(())
     }
 
-    /// 6CA5E0 只在抓中动作的 DAMAGE BOX 上判交。没有登记中的目标时跳过角色攻击查询。
-    pub(super) fn attack_grabbing_legs(&mut self,player:&mut PlayerCharacter,network:bool) -> Result<()> {
-        if !player.runtime.controlling || player.runtime.hp.dead { return Ok(()); }
+    /// 51D914 由受体席判交。6D1340 的 +2C(21h) 不要求受体有 PTL 或耐久。
+    pub(super) fn attack_eraser_targets(&mut self, player: &mut PlayerCharacter, network: bool) -> Result<()> {
         let start = self.hits.len();
-        for m in &mut self.monsters {
-            if !m.objects.instances.is_empty() {
-                Self::attack_objects(&self.rules,player,m.objects.instances.iter_mut()
-                    .filter(|o|o.leg_target().is_some() ||o.is_explosive_oil() ||o.native_damageable()),&mut self.hits)?;
+        for source in self.monsters.iter_mut().flat_map(|m| &mut m.objects.instances)
+            .filter(|o| !o.dead && o.erases_objects() && !o.attack_box_slice().is_empty())
+        {
+            let mut histories = CollisionHitHistories::from_owners(BTreeMap::from([(1, 1), (2, 2)]))?;
+            for owner in std::iter::once(&mut *player).chain(self.apcs.iter_mut()
+                .filter(|a| !a.acknowledged && !a.unsummoning()).map(|a| &mut a.player))
+            {
+                for target in &mut owner.objects.instances {
+                    if source.dead { break; }
+                    if !target.locally_controlled() || target.damage_boxes().is_empty()
+                        || (network && target.peer_id.is_none()) { continue; }
+                    Pair {
+                        origin: Origin::Device(source, &mut owner.runtime),
+                        target, rules: &self.rules, seed: 0, stop: false,
+                    }.strike(&mut histories, &mut self.hits)?;
+                }
             }
         }
         if !network { self.hits.truncate(start); }
         Ok(())
     }
 
-    /// 13 指向已抓中的触手时按原物件身份处理。重放仍需通过实际攻击物与历史复核。
+    /// 收到 13h 按目标实际归属核对发送席，双方都必须仍有这个实例。
+    pub(super) fn receive_eraser_hit(&mut self, player: &mut PlayerCharacter, sender: u16, p: &HitPacket) -> Result<Option<bool>> {
+        if !self.roster.members.iter().position(|u| *u == Some(sender))
+            .is_some_and(|seat| dnf_protocol::peer::passive_network(seat as u8) == p.target[0])
+        { return Ok(None); }
+        let Some(source) = self.monsters.iter_mut().flat_map(|m| &mut m.objects.instances)
+            .find(|o| o.peer_id == Some(p.attacker) && o.erases_objects())
+        else { return Ok(None); };
+        for owner in std::iter::once(player).chain(self.apcs.iter_mut()
+            .filter(|a| a.master == Some(sender) && !a.acknowledged).map(|a| &mut a.player))
+        {
+            if let Some(target) = owner.objects.instances.iter_mut()
+                .find(|o| o.peer_id == Some(p.target) && !o.locally_controlled())
+            {
+                return Pair {
+                    origin: Origin::Device(source, &mut owner.runtime),
+                    target, rules: &self.rules, seed: 0, stop: false,
+                }.accept(p).map(Some);
+            }
+        }
+        Ok(Some(false))
+    }
+
+    /// 6CA5E0 抓取触手与有耐久的怪物物件共用当前帧的 DAMAGE BOX 和命中历史。
+    pub(super) fn attack_grabbing_legs(&mut self,player:&mut PlayerCharacter,network:bool) -> Result<()> {
+        if !player.runtime.controlling || player.runtime.hp.dead { return Ok(()); }
+        let start = self.hits.len();
+        for m in &mut self.monsters {
+            if !m.objects.instances.is_empty() {
+                Self::attack_objects(&self.rules,player,m.objects.instances.iter_mut()
+                    .filter(|o| o.monster_object_target()), &mut self.hits)?;
+            }
+        }
+        if !network { self.hits.truncate(start); }
+        Ok(())
+    }
+
+    /// 13 按怪物物件的完整身份处理，接收方沿用本机判交的目标资格并复核攻击物和历史。
     pub(super) fn receive_leg_hit(&mut self,player:&mut PlayerCharacter,p:&HitPacket)->Result<Option<bool>> {
         let Some(target) = self.monsters.iter_mut()
-            .flat_map(|m|&mut m.objects.instances).find(|o|o.peer_id==Some(p.target)&&(o.leg_target().is_some() ||o.is_explosive_oil() ||o.native_damageable()))
+            .flat_map(|m| &mut m.objects.instances)
+            .find(|o| o.peer_id == Some(p.target) && o.monster_object_target())
         else {return Ok(None)};
         Self::accept_object_hit(&self.rules,player,target,p).map(Some)
     }

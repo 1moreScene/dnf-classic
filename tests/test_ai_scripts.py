@@ -706,12 +706,12 @@ class AiScripts(unittest.TestCase):
             u.call(0x5464c0, u.obj)
             self.assertEqual(u.read(u.obj + 0x348), 2 if elapsed == 1499 else 0)
 
-    def test_ai_attack_area(self):
-        """505800 调用 504E30。替换对象属性和随机来源，保留范围、朝向及三列比较。"""
-        u = OriginalMaster()
+    @staticmethod
+    def attack_area(u, rows=1):
+        """为 505800 提供普通目标、属性、敌我关系与随机输入，保留 504E30 的范围和朝向检查。"""
         c = u.cpu
         row, target, random = 0x2060000, 0x2061000, 0x2062000
-        u.write(u.obj + 0x2610, row, row + 96)
+        u.write(u.obj + 0x2610, row, row + 96 * rows)
         u.write(u.obj + 0x1b1c, u.arr, u.arr + 4)
         u.write(u.obj + 0x25fc, -1)
         u.write(u.world + 0x90, u.arr, u.arr + 4)
@@ -731,6 +731,13 @@ class AiScripts(unittest.TestCase):
         c.mem_write(0x4fb700, bytes.fromhex("b001 c20400"))
         c.mem_write(0x4f8df0, bytes.fromhex("31c0 c3"))
         c.mem_write(0x92b830, struct.pack("<BIB", 0xa1, random, 0xc3))
+        return row, target, random
+
+    def test_ai_attack_area(self):
+        """505800 调用 504E30。替换对象属性和随机来源，保留范围、朝向及三列比较。"""
+        u = OriginalMaster()
+        c = u.cpu
+        row, target, random = self.attack_area(u)
         for i, value in enumerate((15., 1., 4.)):
             c.mem_write(row + 8 + i * 8, struct.pack("<f", value))
         for i, value in enumerate((200, 30, 40, 40)):

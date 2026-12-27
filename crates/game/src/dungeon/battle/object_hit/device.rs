@@ -7,6 +7,7 @@ pub(super) fn is_device(o: &PassiveObject) -> bool {
     o.peer_id.is_some_and(|id| id[0] == MAP_OBJECT_NETWORK)
         || o.map_source_level.is_some()
         || o.device_attack()
+        || o.erases_objects()
         || o.monster_field_attack()
 }
 
@@ -23,6 +24,8 @@ fn target_active(o: &PassiveObject) -> bool {
 fn attacking(o: &PassiveObject) -> bool {
     !o.dead
         && o.attack_enabled
+        // 629270、632950 的 +2C(11h) 不接受被动对象，重叠的整排地刺也不必再两两判交。
+        && o.field_timer().is_none()
         && o.peer_id.is_some()
         && o.attack.is_some()
         && !o.attack_box_slice().is_empty()

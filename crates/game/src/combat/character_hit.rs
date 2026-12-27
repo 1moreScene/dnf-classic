@@ -217,7 +217,12 @@ fn receive_character_hit(
             }
             object.bind_vine(pair.target.runtime_mut())?;
         }
-        object.complete_hit(packet.stuck, pair.stop_object)?;
+        // 6C1A90 在 4AA6D0 之前执行。物件属于 APC 时也要在本机和 13 回放交付 STUCK。
+        if object.has_native_contact() {
+            let target = pair.target.runtime();
+            object.native_actor_contact(target, packet.stuck, target.resources.now_ms)?;
+        }
+        object.complete_notified_hit(packet, pair.stop_object, pair.target.runtime().resources.now_ms)?;
         if !packet.stuck { object.finish_native_contact(pair.target.runtime().queue.object_flags)?; }
         // 只交付行为明确选中的命中对象，不能把普通 OBJ 的空 AI 目标替换成受击者。
         let requests = object.take_hit_statuses();
@@ -443,7 +448,11 @@ impl Pair<'_, '_> {
         if self.target.runtime().can_calculate_hit_damage() {
             let mut owner = if field { ActiveStatusSource::default() }
                 else { ActiveStatusSource::character(self.source())? };
-            if let Some(object) = self.object.as_deref() {
+            // 4C034B 的 +2B8 经 43EE30 回溯到实际角色才以角色本身请求 ATK 异常。
+            // 没有该归属的场地物件仍保留自身标识。13h、14h 的攻击者始终是碰撞物。
+            if let Some(object) = self.object.as_deref()
+                && (self.attacker.is_none() || owner.identity != Some(object.attack_root()))
+            {
                 owner.parent = owner.identity;
                 owner.identity = Some(object.local_identity());
             }

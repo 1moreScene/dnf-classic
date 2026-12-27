@@ -292,6 +292,10 @@ impl MapScene {
         assets.mount("dungeon-devices-resources.json")?;
         assets.mount("dungeon-screaming-cave-resources.json")?;
         assets.mount("dungeon-underfoot-resources.json")?;
+        assets.mount("dungeon-fortress-resources.json")?;
+        assets.mount("dungeon-charnak-resources.json")?;
+        assets.mount("dungeon-antberr-resources.json")?;
+        assets.mount("dungeon-gbl-resources.json")?;
         assets.mount("dungeon-sealed-resources.json")?;
         assets.mount("dungeon-special-rooms-resources.json")?;
         assets.mount("dungeon-vehicle-resources.json")?;
@@ -325,10 +329,8 @@ impl MapScene {
                     continue;
                 }
                 let (path, doc) = PassiveObjectDocument::load_indexed(&assets.pvf, id, &paths)?;
-                if !dnf_game::passive_object::visibility::ObjectScene::default().admits(&doc)
-                    || (dnf_game::passive_object::breakable::breakable(id).is_none()
-                        && !doc.hp_max.is_some_and(|hp| hp > 0))
-                {
+                // 493BFA…493C4A 先登记物件、设置坐标，再检查内容表。静态障碍物不需要耐久。
+                if !dnf_game::passive_object::visibility::ObjectScene::default().admits(&doc) {
                     continue;
                 }
                 let [x, y, z] = row.position;
@@ -668,12 +670,26 @@ impl DungeonScene {
             && matches!(self.transition, None | Some(RoomTransition::FadeIn(_)))
     }
 
-    /// 945A54 在本房间取地图物件模板号、地下城编号及实际难度，控制端与接收端共用销毁入口。
+    /// 945A54 的任务计数各端都需要。4ABBB4 另由控制端上报当前迷宫要求破坏的物件。
     pub(crate) fn destroyed_buildings(&mut self) -> Option<(u16,u8,Vec<u32>)> {
-        let objects=&mut self.world.traps.as_mut()?.world.destroyed_map_objects;
-        if objects.is_empty(){return None}
-        let objects=std::mem::take(objects);
-        Some((self.entry.layout()?.info.dungeon_index,self.entry.difficulty(),objects))
+        use dnf_protocol::dungeon::{DIE_MONSTER, DestroyPassiveObject, MOVE_MAP};
+        let objects = &mut self.world.traps.as_mut()?.world.destroyed_map_objects;
+        if objects.is_empty() { return None }
+        let objects = std::mem::take(objects);
+        let dungeon = self.entry.layout()?.info.dungeon_index;
+        if self.entry.destruction_clear() == Some(false) {
+            // 同帧碰到房门时必须先交付本房的销毁，避免频道用下一房的 MAP 核验。
+            let mut at = self.commands.iter().position(|(op, _)| *op == MOVE_MAP)
+                .unwrap_or(self.commands.len());
+            for index in objects.iter().filter_map(|&i| u16::try_from(i).ok()) {
+                if self.entry.record_destruction(index) && self.combat.battle.is_host() {
+                    let cmd = DestroyPassiveObject { index, random: dnf_game::random::next_15_bits(&mut rand::random()) as u16 };
+                    self.commands.insert(at, (DIE_MONSTER, cmd.body()));
+                    at += 1;
+                }
+            }
+        }
+        Some((dungeon, self.entry.difficulty(), objects))
     }
 
     /// 554736 读取本房间的地图编号。清场只依据已确认的存活表，不能用地下城编号代替。
@@ -1081,6 +1097,17 @@ impl DungeonScene {
         for (kind, id, color) in actor.runtime.resources.local_notices.drain(..) {
             let text = assets.strings.getStr(id)?.to_owned();
             ui.chatting.system_notice_color(kind, text, Some(color.to_le_bytes()));
+        }
+        // 86A3B6、86A4B6、86A54F 与 869E04 均经 A5D3F0，只有 1054h 带百分比。
+        for (id,percent) in self.combat.battle.take_cold_notices() {
+            match id {
+                0x1055 => ui.open_mission_alarm(elapsed,0)?,
+                0x1056 => ui.open_mission_alarm(elapsed,1)?,
+                _=>{}
+            }
+            let template=assets.strings.getStr(id)?;
+            let text=if let Some(value)=percent {template.replacen("%d%%",&format!("{value}%"),1)}else{template.to_owned()};
+            ui.chatting.announce(text,0xff00fafa_u32.to_le_bytes());
         }
         // 8235CF、8236CF 按怪物原名替换编号 879 的参数，颜色与类别由 A5BD20 的调用者提供。
         for name in self.combat.battle.take_power_down_notices() {

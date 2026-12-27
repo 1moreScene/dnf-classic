@@ -235,8 +235,9 @@ fn spiner_map_edge() -> Result<()> {
                 let other = &peer.instances[0];
                 assert_eq!(o.position(), other.position());
                 assert_eq!(o.motion.velocity, other.motion.velocity);
+                assert!(o.device_attack() && !o.attack_boxes().is_empty());
                 assert_eq!(
-                    o.device_attack(),
+                    o.stage.mechanism.cycle == 4,
                     (501..=5501).contains(&now),
                     "{id} @ {now}"
                 );

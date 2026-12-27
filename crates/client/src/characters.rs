@@ -5251,6 +5251,7 @@ impl CharacterFlow {
                     self.dirty = true;
                 }
             }
+            self.dirty |= self.game_ui.update_mission_alarm(now,self.state.page==Page::Dungeon)?;
             self.dirty |= self.game_ui.chatting.update(
                 font,
                 now,

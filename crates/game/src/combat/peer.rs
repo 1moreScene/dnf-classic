@@ -163,7 +163,16 @@ impl ObjectWorld {
         }
         let live = &mut self.live_peer_ids;
         live.clear();
-        live.extend(self.instances.iter().filter(|o| !o.dead).filter_map(|o| o.peer_id));
+        for o in &self.instances {
+            if let Some(id) = o.peer_id {
+                if !o.dead {
+                    live.push(id);
+                } else if o.disarmed() {
+                    // 13h 可能晚于本帧场景更新。5EFBE0 在两席各自停用，不经 +170。
+                    self.published.remove(&id);
+                }
+            }
+        }
         live.sort_unstable();
         for id in self.published.extract_if(.., |id| live.binary_search(id).is_err()) {
             if let Some(messages) = out.as_deref_mut() {

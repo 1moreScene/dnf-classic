@@ -121,11 +121,11 @@ fn jungle_hunter_conditions() -> Result<()> {
 #[test]
 fn jungle_hunter_spit_peer() -> Result<()> {
     for command in [0xe, 0xf] {
-        let packet = MonsterMessagePacket::hunter_spit([0x211, 10000], 11, command, 0x89abcdef)?;
+        let packet = MonsterMessagePacket::with_seed([0x211, 10000], 11, command, 0x89abcdef)?;
         let body = packet.message()?.body;
         assert_eq!(&body[8..], &0x89abcdef_u32.to_le_bytes());
         assert_eq!(
-            MonsterMessagePacket::decode_body(&body)?.hunter_seed(),
+            MonsterMessagePacket::decode_body(&body)?.seed(),
             Some(0x89abcdef)
         );
     }

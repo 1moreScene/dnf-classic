@@ -194,6 +194,7 @@ impl WaveArea {
         };
         Some(crate::character::grab::Suspension {
             shakeable: false,
+            protect_target: false,
             attached_at: None,
             origin: h.origin,
             position,

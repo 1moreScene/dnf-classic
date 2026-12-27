@@ -10,6 +10,7 @@ impl DungeonEntry {
         }
         Ok(Self {
             dungeon: Some((selection, script)),
+            destroy_remaining: Vec::new(),
             phase: EntryPhase::Selecting,
             layout: None,
             room: None,
@@ -31,6 +32,7 @@ impl DungeonEntry {
             .context("missing maze")?;
         let choices = maps.initial_maps(&info, maze, pos.map(i32::from))?;
         ensure!(!choices.is_empty(), "missing initial MAP");
+        self.destroy_remaining = Self::destruction_targets(maze)?;
         self.layout = Some(DungeonLayout {
             info,
             starts: vec![(pos, choices.clone())],

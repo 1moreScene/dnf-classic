@@ -36,6 +36,11 @@ pub struct RegisteredMap {
     pub map: Map,
 }
 
+/// 4BA8C6、630C9A、630E84 读取当前地下城编号，判定移动时是否产生水下气泡。
+pub(crate) fn water_bubbles(dungeon: Option<u16>) -> bool {
+    matches!(dungeon, Some(15 | 16))
+}
+
 /// map.lst 的编号索引供各副本共用，不按目录前缀推断房间归属。
 pub struct MapCatalog {
     pub maps: BTreeMap<u16, RegisteredMap>,
@@ -254,6 +259,8 @@ pub enum EntryPhase {
 /// 普通单人和组队共用的选图、首次进图和相邻房间加载。
 pub struct DungeonEntry {
     dungeon: Option<(SelectDungeon,DungeonScript)>,
+    /// 4ABB28 的剩余量属于所选迷宫，离开房间时不重置。
+    destroy_remaining: Vec<(u16, u32)>,
     phase: EntryPhase,
     layout: Option<DungeonLayout>,
     room: Option<Room>,
@@ -276,7 +283,7 @@ impl DungeonEntry {
             start:StartMap{position:room_id.to_le_bytes(),map_random_seed:u32::from(map_index),
                 dungeon_flags:0,info:MapInfo::Reuse},
         };
-        Self{dungeon:None,phase:EntryPhase::Ready,layout:None,room:Some(room),visited:BTreeMap::new()}
+        Self{dungeon:None,destroy_remaining:Vec::new(),phase:EntryPhase::Ready,layout:None,room:Some(room),visited:BTreeMap::new()}
     }
     /// 无 DGN 的房间不进入通关、疲劳和迷宫分支。
     pub fn is_pvp(&self)->bool{self.dungeon.is_none()}
@@ -284,6 +291,34 @@ impl DungeonEntry {
     /// 仅向本次迷宫开放已通过通知 28 验证的候选和领主坐标。
     pub fn layout(&self) -> Option<&DungeonLayout> {
         self.layout.as_ref()
+    }
+
+    /// 8ABDC2、8ABE60 按本次选择的迷宫装入破坏条件，离屏直达入口使用同一张表。
+    fn destruction_targets(maze: &MazeInfo) -> Result<Vec<(u16, u32)>> {
+        maze.clear_condition.iter()
+            .filter(|(kind, _)| kind == "[destroy object]")
+            .map(|(_, [id, count])| Ok((u16::try_from(*id)?, u32::try_from(*count)?)))
+            .collect()
+    }
+
+    /// 4ABB47…4ABBBF 仅消耗当前迷宫内模板匹配且尚未完成的破坏目标。
+    pub fn record_destruction(&mut self, index: u16) -> bool {
+        let mut changed = false;
+        for (id, left) in &mut self.destroy_remaining {
+            if *id == index && *left != 0 {
+                *left -= 1;
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    /// 4ABC14 汇总每行剩余数。只有破坏目标的迷宫才按该表替代普通领主通关。
+    pub fn destruction_clear(&self) -> Option<bool> {
+        if self.destroy_remaining.is_empty() {
+            return None;
+        }
+        Some(self.destroy_remaining.iter().all(|&(_, left)| left == 0))
     }
 
     /// 客户端切换本房通道附件时复用当前通行表。
@@ -348,6 +383,7 @@ impl DungeonEntry {
         );
         Ok(Self {
             dungeon: Some((selection,script)),
+            destroy_remaining: Vec::new(),
             phase: EntryPhase::Selecting,
             layout: None,
             room: None,
@@ -423,6 +459,8 @@ impl DungeonEntry {
                 if selection.mode == 1 {
                     layout.install_seal(script, catalog)?;
                 }
+                let maze = &script.mazes[usize::from(layout.info.maze_index)];
+                self.destroy_remaining = Self::destruction_targets(maze)?;
                 self.layout = Some(layout);
                 self.phase = EntryPhase::AwaitingMap;
             }

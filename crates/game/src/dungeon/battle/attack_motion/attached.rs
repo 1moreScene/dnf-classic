@@ -32,21 +32,24 @@ impl Monster {
 
     /// 7EF430 附着期间和 816AC0 雕像起身之前均拒绝 +42C。
     pub(in crate::dungeon::battle) fn blocks_status_install(&self) -> bool {
-        self.data.statue.is_some() && self.soldier_sleeping()
+        self.cold_protected() || self.lotus.is_some() // CNLotus 的 +42C → 81EA30 直接返回。
+            || self.data.statue.is_some() && self.soldier_sleeping()
             || self.info.monster_index == 501 && (self.rooted() || self.bite_target().is_some())
-            || (self.attaches_on_contact() || self.direct_bite_actor())
+            || (self.attaches_on_contact() || self.direct_bite_actor() || native_rtti::devourer(self.info.monster_index))
                 && self.attack_motion.bite.is_some()
     }
 
-    /// 85C090、853E50、85ECA0、82EDFC 都使用双标识、状态九和 4FAF50 指定命中。
+    /// 8380E0、85C090、853E50、85ECA0、82EDFC 都使用双标识、状态九和 4FAF50 指定命中。
     pub(in crate::dungeon::battle) fn direct_bite_actor(&self) -> bool {
-        self.starfish_actor() || self.jungle_lugaru()
+        (self.starfish_actor() && !native_rtti::devourer(self.info.monster_index)) || self.jungle_lugaru()
+            || native_rtti::zombie(self.info.monster_index)
     }
 
-    /// 82D440 按职业校正章鱼位置，85C12A 按猫妖朝向校正。两类受体均保留原点。
+    /// 82D440 按职业校正章鱼位置，85C12A 按猫妖朝向校正。838480 以原点对齐僵尸。
     pub(super) fn bind_pounce(&mut self, target: &PlayerCharacter, map: &CNRDMap) {
         let actor = &target.runtime;
         let cat = self.jungle_lugaru();
+        let zombie = native_rtti::zombie(self.info.monster_index);
         if self.attack_motion.attachment.is_none() {
             if cat {
                 let mut clock=actor.damage.clock;
@@ -59,18 +62,19 @@ impl Monster {
                 hold: Suspension {
                     origin,
                     position: origin,
-                    facing: if cat {actor.resources.facing} else {facing(!self.right)},
+                    facing: if cat || zombie {actor.resources.facing} else {facing(!self.right)},
                     impulse: Some([200, 200]),
                     shakeable: true,
+                    protect_target: zombie,
                     attached_at: Some(self.position()),
                 },
                 shake: HoldShake::new(actor),
-                limit: self.data.attack_motion.bites,
+                limit: self.initial_bite_count(),
             }));
         }
         let binding = self.attack_motion.attachment.as_mut().unwrap();
-        // 85B5F5、853405 按当前咬击动作时长累计挣脱。章鱼每次输入均缩短一次。
-        let delta = if cat {
+        // 837C40、85B5F5、853405 按当前咬击动作时长累计挣脱。章鱼每次输入均缩短一次。
+        let delta = if cat || zombie {
             binding.shake.advance(actor, &self.animation, map, &mut binding.hold, &mut binding.limit)
         } else {
             binding
@@ -78,7 +82,7 @@ impl Monster {
                 .advance_group(actor, map, &mut binding.hold, &mut binding.limit, 1)
         };
         self.position[0] += delta as f32;
-        if !cat {binding.hold.position[1] = crate::physics::round_coordinate(self.position[1]) - 1;}
+        if !cat && !zombie {binding.hold.position[1] = crate::physics::round_coordinate(self.position[1]) - 1;}
         binding.hold.attached_at = Some(self.position.map(crate::physics::round_coordinate));
     }
 
@@ -124,7 +128,7 @@ impl Monster {
         }
         if self.jungle_lugaru() {
             if count==0 {self.native.sound_groups.push((0x21,Some("FOX_BITE_LOOP")));}
-        } else {
+        } else if self.starfish_actor() {
             self.native.sounds.push("ZGM_ATTACH");
         }
         if !party.controller {
@@ -133,8 +137,18 @@ impl Monster {
         let origin = if self.jungle_lugaru() {
             let [x,y,z]=self.position();
             [(x+if self.right{15}else{-15}) as f32,y as f32,(z+45) as f32]
+        } else if native_rtti::zombie(self.info.monster_index) {
+            // 8381BE 用受体高度的一半定位，挣脱导致的 X 位移沿用抓取者当前坐标。
+            let [x, y, z] = self.position();
+            [(x + if self.right { 40 } else { -40 }) as f32, y as f32, (z + actor.runtime.height / 2) as f32]
         } else {self.bite_position(actor.runtime.position(), actor.skill_environment.job)};
+        if count==0 { self.king_first_bite(||player.runtime.damage.random_value()); }
         self.bound_target_hit(player,party,rules,effects,now,target,count,origin)?;
+        // 8381F0…838207 在本轮 4FAF50 返回后立即读受体 HP。致死一击不再播放续咬声。
+        if self.zombie.is_some() && player.runtime.network_identity == Some(target) && player.runtime.hp.value <= 0 {
+            self.release_bite(now)?;
+            return Ok(true);
+        }
         Ok(false)
     }
 
@@ -143,12 +157,8 @@ impl Monster {
         rules:&DamageRules,effects:&mut Vec<HitEffect>,now:i32,target:[u16;2],count:i32,origin:[f32;3])->Result<()> {
         let Some(actor)=std::iter::once(&*player).chain(party.others.iter().copied())
             .find(|v|v.runtime.network_identity==Some(target)) else {return Ok(())};
-        let attack = self
-            .attack_body()
-            .frame_attacks
-            .get(&0)
-            .map(AsRef::as_ref)
-            .context("missing bite ATK")?;
+        let State::Attack(i)=self.state else {return Ok(())};
+        let attack = self.contact_attack(i).context("missing bite ATK")?;
         let r = &actor.runtime;
         let direction = HitDirectionContext {
             hit_direction: attack.hit_direction,
@@ -179,6 +189,7 @@ impl Monster {
         if player.runtime.network_identity == Some(target) {
             self.apply_body_hit(&packet, player, party.equipment_hits, rules, effects)?;
             self.record_bite_hit(&packet);
+            self.king_bite_status(player)?;
         }
         if !party.others.is_empty() {
             party.hits.push(packet);
@@ -191,12 +202,14 @@ impl Monster {
         &self,
         p: &dnf_protocol::peer::HitPacket,
     ) -> bool {
-        let limit = if self.tree.is_some() {
+        let limit = if self.tiger_bound() {
+            self.tiger_limit()
+        } else if self.tree.is_some() || self.bantu_bound() {
             self.attack_motion.tree_limit
         } else {
-            self.data.attack_motion.bites
+            self.initial_bite_count()
         };
-        (self.direct_bite_actor() || self.tree.is_some())
+        (self.direct_bite_actor() || self.tree.is_some() || self.tiger_bound() || self.bantu_bound())
             && self.biting(p.target)
             && p.contact_remaining[2..] == [0; 3]
             && self.attack_motion.bite_hits < limit
@@ -214,7 +227,7 @@ impl Monster {
         } else {
             self.attack_motion.last_bite_hit = Some(Box::new(p.clone()));
         }
-        if self.starfish_actor() && self.attack_motion.bite_hits >= self.data.attack_motion.bites {
+        if self.starfish_actor() && self.starfish_slot(0) && self.attack_motion.bite_hits >= self.data.attack_motion.bites {
             self.starfish_completed();
         }
     }
@@ -230,6 +243,7 @@ impl Monster {
                     facing: actor.resources.facing,
                     impulse: Some([200, 200]),
                     shakeable: true,
+                    protect_target: false,
                     attached_at: None,
                 },
                 shake: HoldShake::new(actor),
@@ -279,7 +293,8 @@ impl Monster {
         frame: usize,
     ) -> Result<()> {
         let tree = self.tree_grab_slot();
-        let hold = self.hold_slot().or(tree);
+        let tiger = self.ice_tiger_slot();
+        let hold = self.hold_slot().or(tree).or(tiger);
         let pounce = self.pounce_contact();
         if !party.controller
             || !self.hostile
@@ -347,7 +362,7 @@ impl Monster {
                 id,
                 bounds,
                 chance,
-                r.position()[2] <= if tree.is_some() {50} else {0},
+                tiger.is_some() || r.position()[2] <= if tree.is_some() {50} else {0},
                 r.action.state != CharacterState::Down && Grab::eligible(r),
             ));
             break;
@@ -375,6 +390,14 @@ impl Monster {
                 .chain(party.others.iter().copied()).find(|v|v.runtime.network_identity==Some(id)) {
                 self.start_tree_grab(id,now)?;
                 self.bind_tree(actor,map);
+            }
+            return Ok(());
+        }
+        // 86C750 入 17 前排除 STUCK 和状态九，离地受体由 17 自己转入 18。
+        if tiger.is_some() {
+            if !stuck && eligible && let Some(actor) = std::iter::once(&*player)
+                .chain(party.others.iter().copied()).find(|v|v.runtime.network_identity==Some(id)) {
+                self.receive_tiger_contact(actor, now)?;
             }
             return Ok(());
         }

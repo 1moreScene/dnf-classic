@@ -94,6 +94,12 @@ impl DungeonScene {
                     Some(dnf_protocol::peer::passive_network(seat)))
             };
             if let Command::SpawnSummon(s) = cmd {
+                // 33 和 2E 不保证同批送达。固定 MAP 来源由房主抽取 APC，接收端仅按 2E 登记一次。
+                if source.is_none() && s.kind == dnf_pvf::summon::Kind::Apc
+                    && target.network == origin.network && local.player.runtime.network_identity != Some(owner)
+                {
+                    continue;
+                }
                 let request = SummonRequest {
                     owner,
                     target: s.position,
@@ -137,7 +143,11 @@ impl DungeonScene {
                             .0
                             .last_mut()
                             .context("missing created summon")?;
-                        summon.map_source = source.is_none();
+                        // 4AA360 的直接父对象仍是 MAP 行。子 OBJ 只借控制席的网络域，
+                        // 同一子 OBJ 可以在多个动画帧各自执行一次召唤。
+                        summon.map_source = source.is_none()
+                            || (origin.key == target.key
+                                && matches!(origin.master, Some(Key::Passive(None, _))));
                         if let Some((source, net, options, stats)) = binding {
                             summon.bind_summon(
                                 net,
@@ -178,7 +188,7 @@ impl DungeonScene {
                         a.player.objects.apply_to_object(target.key, cmd, now)?;
                     }
                 }
-                Key::Monster(id) => self.combat.battle.passive_monster_action(id, cmd, map, now)?,
+                Key::Monster(id) => self.combat.battle.passive_monster_action(origin, id, cmd, map, now)?,
                 Key::Summon(id) => {
                     let Some(i) = self.summons.0.iter().position(|s| s.id == id) else {
                         continue;
@@ -251,6 +261,26 @@ impl DungeonScene {
                             s.position = pos
                         }
                         _ => {}
+                    }
+                }
+                // APC 以角色双标识进入 WHICH，但不在队员表中。属性附加记录与普通角色共用。
+                Key::Character(id) if target.kind == dnf_game::action::Kind::Apc => {
+                    if let Some(a) = self.combat.battle.apcs.iter_mut().find(|a|
+                        a.identity() == id && !a.acknowledged && !a.player.runtime.hp.dead)
+                    {
+                        let r = &mut a.player.runtime;
+                        match cmd {
+                            Command::Appendage(effect @ (dnf_game::action::Appendage::Change { .. }
+                                | dnf_game::action::Appendage::Delete { .. })) => {
+                                r.appendages.attach(origin, effect, now);
+                            }
+                            Command::ActiveStatus(slot) if source.is_none() && r.controlling => {
+                                r.try_active_status(&slot, ActiveStatusSource {
+                                    identity: origin.network, level: origin.level, ..Default::default()
+                                })?;
+                            }
+                            _ => {}
+                        }
                     }
                 }
                 // AED173 与 943C57 都调用 +410(value, 0, 1)。两端直接赋值，不能再回发 0C。

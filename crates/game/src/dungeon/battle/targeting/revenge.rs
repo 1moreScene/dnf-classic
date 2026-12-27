@@ -4,9 +4,53 @@ use crate::passive_object::native_rtti;
 use dnf_protocol::peer::MonsterMessagePacket;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::dungeon::battle) struct Alert {
-    pub(in crate::dungeon::battle) attacker: [u16; 2],
-    pub(in crate::dungeon::battle) friendship: bool,
+pub(in crate::dungeon::battle) enum Alert {
+    Revenge([u16; 2]),
+    Friendship([u16; 2]),
+    Goblin { attacker: [u16; 2], retreat: bool, observer_death: bool },
+}
+impl Alert {
+    /// 506B54、8472E6 和 7B15E6 分别取发送当时的 +2434，不能读取下一次受击的归属。
+    fn attacker(self) -> [u16; 2] {
+        match self {
+            Self::Revenge(id) | Self::Friendship(id) | Self::Goblin { attacker: id, .. } => id,
+        }
+    }
+    /// 8472DB 与普通复仇都是 0Bh，只有 7B1380 的同族通知使用 0Eh。
+    fn friendship(self) -> bool {
+        matches!(self, Self::Friendship(_))
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Range {
+    radius: i32,
+    limit: usize,
+}
+impl Range {
+    /// 7B13FB、8470EA 同用 800 和 1200 的等级端点。两个循环都在发送后严格大于计数上限才停。
+    fn load(doc: &Doc, info: &MapMonster, counts: [f32; 2]) -> Result<Self> {
+        let [low, high] = doc.field("[level]")?.numbers()?;
+        let scale = |a, b| {
+            crate::random::interpolate_range(a, b, i32::from(info.monster_level) - low, high - low)
+        };
+        Ok(Self {
+            radius: scale(800., 1200.) as i32,
+            limit: scale(counts[0], counts[1]) as usize + 1,
+        })
+    }
+    /// 7B5B85 与 7B5EC4 打开 +300D。847158 对编号至少 5 且不是 63 的对象覆盖上限。
+    pub(super) fn goblin(doc: &Doc, info: &MapMonster) -> Result<Option<Self>> {
+        let id = info.monster_index;
+        if !native_rtti::sharedo(id) && !native_rtti::island_gab(id) {
+            return Ok(None);
+        }
+        let mut r = Self::load(doc, info, [3., 6.])?;
+        if id >= 5 && id != 63 {
+            r.limit = 6 + 1;
+        }
+        Ok(Some(r))
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -19,8 +63,7 @@ enum Family {
 #[derive(Clone, Copy)]
 pub(super) struct Friendship {
     family: Family,
-    radius: i32,
-    limit: usize,
+    range: Range,
     chance: u32,
 }
 
@@ -47,16 +90,10 @@ impl Friendship {
         } else {
             return Ok(None);
         };
-        let [low, high] = doc.field("[level]")?.numbers()?;
-        let scale = |a, b| {
-            crate::random::interpolate_range(a, b, i32::from(info.monster_level) - low, high - low)
-        };
         Ok(Some(Self {
             family,
             chance,
-            radius: scale(800., 1200.) as i32,
-            // 7B161D 发送后递增，严格大于上限才结束。
-            limit: scale(4., 8.) as usize + 1,
+            range: Range::load(doc, info, [4., 8.])?,
         }))
     }
 
@@ -67,7 +104,7 @@ impl Friendship {
             Family::StarFish => native_rtti::starfish(receiver.info.monster_index),
             Family::Zealot => native_rtti::zealot_friendship(receiver.info.monster_index),
         };
-        family && object_distance(source.position(), receiver.position()) <= self.radius
+        family && object_distance(source.position(), receiver.position()) <= self.range.radius
     }
 }
 
@@ -91,11 +128,63 @@ impl Monster {
             && let Some(Key::Character(attacker) | Key::Monster(attacker)) =
                 self.control.recent_attacker
         {
-            self.control.alerts.push(Alert {
-                attacker,
-                friendship: true,
-            });
+            self.control.alerts.push(Alert::Friendship(attacker));
         }
+    }
+
+    /// 50A9D9 在 84B1DE 检查控制权之前记录来袭者。84B481 进入死亡时仍需观察席的这份归属。
+    pub(in crate::dungeon::battle) fn observe_goblin_attacker(&mut self, source: Option<[u16;2]>, attack: &AttackInfo) {
+        if native_rtti::island_gab(self.info.monster_index)
+            && self.hp > 0 && self.state != State::Down && attack.has_damage()
+        {
+            self.record_active_attacker(source);
+        }
+    }
+
+    /// 847074 清退避标志，再由 501600 登记的活动攻击归属提供双标识。
+    fn call_goblins(&mut self, observer_death: bool) {
+        self.control.goblin_retry = false;
+        if let Some(Key::Character(attacker) | Key::Monster(attacker)) =
+            self.control.recent_attacker
+        {
+            let retreat =
+                self.native_ai_mode.mode != 6 && !matches!(self.ai_condition(), Some([_, 0]));
+            self.control
+                .alerts
+                .push(Alert::Goblin { attacker, retreat, observer_death });
+        }
+    }
+
+    /// 84F084、84B46A 进入死亡动作前以余数小于 50 请求同伴帮助，状态重发不再次取样。
+    pub(in crate::dungeon::battle) fn goblin_death_alert(&mut self) {
+        if self.data.targeting.goblin.is_some() && self.reaction.runtime.random_value() % 100 < 50 {
+            // 84B46A 没有 84F09D 的本机控制检查。只允许这一条死亡路径在观察席发令。
+            self.call_goblins(native_rtti::island_gab(self.info.monster_index));
+        }
+    }
+
+    /// 84E610、84B220 接收旧模式。在离开 6 的回调里再次通知时仍为 6，不会递归进入退避。
+    pub(in crate::dungeon::battle) fn retry_goblin_alert(&mut self) {
+        if self.native_ai_mode.mode == 6 && self.control.goblin_retry {
+            self.call_goblins(false);
+        }
+    }
+
+    /// 84733B 的条件与模式在发令时取样。无人收到时 500F50 尝试退避，随后 501530 取 ETC 台词之一。
+    pub(in crate::dungeon::battle) fn goblin_unanswered(
+        &mut self,
+        target: Option<[i32; 3]>,
+        now: i32,
+        mut roll: impl FnMut() -> u32,
+    ) -> Result<()> {
+        if roll() % 100 < 50 {
+            if let Some(goal) = target {
+                self.retreat_from(goal, now)?;
+            }
+            self.control.goblin_retry = true;
+            self.request_speech(24, Some((roll() & 1) as usize), false);
+        }
+        Ok(())
     }
 
     /// 500990 的 +61C 同时控制 503C70 的换目标和 50634B 的好战性检查。
@@ -113,10 +202,7 @@ impl Monster {
         if roll() % 100 < 50
             && let Some(Key::Character(id) | Key::Monster(id)) = self.control.recent_attacker
         {
-            self.control.alerts.push(Alert {
-                attacker: id,
-                friendship: false,
-            });
+            self.control.alerts.push(Alert::Revenge(id));
         }
     }
 
@@ -146,6 +232,10 @@ impl Monster {
             self.change_native_ai_mode(4, now)?;
         }
         self.roll_friendship(false, &mut roll);
+        // 84E5C5、84B1D5 在控制端执行父受击回调后，另取一次 10% 的样本。
+        if self.data.targeting.goblin.is_some() && roll() % 100 < 10 {
+            self.call_goblins(false);
+        }
         if self.doll_master.is_some(){self.doll_master_hit(now)?;}
         let id = self.info.monster_index;
         if matches!(self.ai_condition(), Some([0, 1 | 2]))
@@ -266,9 +356,10 @@ impl Battle {
         };
         self.apply_alert(
             i,
-            Alert {
-                attacker: [a, b],
-                friendship: p.command == 0x0e,
+            if p.command == 0x0e {
+                Alert::Friendship([a, b])
+            } else {
+                Alert::Revenge([a, b])
             },
             player,
             others,
@@ -286,7 +377,7 @@ impl Battle {
         now: i32,
     ) -> Result<bool> {
         let m = &self.monsters[i];
-        let reject = if alert.friendship {
+        let reject = if alert.friendship() {
             m.data.targeting.friendship.is_none()
         } else {
             m.uses_script_ai()
@@ -296,7 +387,7 @@ impl Battle {
         }
         let old = m.control.target;
         let (changed, x) = if !Monster::target_mode_exempt(m.native_ai_mode.mode)
-            && let Some(target) = self.alert_target(alert.attacker, player, others)
+            && let Some(target) = self.alert_target(alert.attacker(), player, others)
         {
             let current = match old {
                 Some(Key::Monster(id) | Key::Character(id)) => {
@@ -328,9 +419,9 @@ impl Battle {
                 x,
                 now,
                 player.runtime.damage.random_value(),
-                alert.friendship,
+                alert.friendship(),
             )?;
-        } else if alert.friendship {
+        } else if alert.friendship() {
             // 7B1254 和 7B128E 在发言前返回。
             return Ok(true);
         }
@@ -374,14 +465,17 @@ impl Battle {
                 if self.roster.members.iter().flatten().count()>1 {
                     self.summons.created.push(MonsterMessagePacket{object,controller,command:0x0b,arguments:attacker.map(i32::from).to_vec()}.message()?);
                 }
-                self.apply_alert(j,Alert{attacker,friendship:false},player,others,now)?;
+                self.apply_alert(j,Alert::Revenge(attacker),player,others,now)?;
             }
             if self.monsters[i].control.alerts.is_empty() {
                 continue;
             }
-            let requests = std::mem::take(&mut self.monsters[i].control.alerts);
+            let mut requests = std::mem::take(&mut self.monsters[i].control.alerts);
             let source = &self.monsters[i];
-            if source.acknowledged || source.master() != Some(self.roster.local) {
+            if source.master() != Some(self.roster.local) {
+                requests.retain(|a| matches!(a, Alert::Goblin { observer_death: true, .. }));
+            }
+            if source.acknowledged || requests.is_empty() {
                 continue;
             }
             let boss = crate::combat::is_boss(source.info.monster_type);
@@ -408,8 +502,8 @@ impl Battle {
             receivers.sort_by_key(|row| row.0);
             let multiplayer = self.roster.members.iter().flatten().count() > 1;
             for alert in requests {
-                let [a, b] = alert.attacker;
-                let f = if alert.friendship {
+                let [a, b] = alert.attacker();
+                let f = if alert.friendship() {
                     self.monsters[i].data.targeting.friendship
                 } else {
                     None
@@ -420,10 +514,23 @@ impl Battle {
                     let source = &self.monsters[i];
                     let receiver = &self.monsters[j];
                     if let Some(f) = f {
-                        if count >= f.limit {
+                        if count >= f.range.limit {
                             break;
                         }
                         if !f.accepts(source, receiver) {
+                            continue;
+                        }
+                    } else if matches!(alert, Alert::Goblin { .. }) {
+                        // 84723B、847253：按类别 21 和平面距离判断，复仇的可见性检查不适用于这一发送器。
+                        let Some(r) = source.data.targeting.goblin else {
+                            continue;
+                        };
+                        if count >= r.limit {
+                            break;
+                        }
+                        if !receiver.display().categories.contains(&21)
+                            || object_distance(source.position(), receiver.position()) > r.radius
+                        {
                             continue;
                         }
                     } else if !boss && !Target::Monster(receiver).visible_to(source) {
@@ -434,14 +541,28 @@ impl Battle {
                         let packet = MonsterMessagePacket {
                             object,
                             controller,
-                            command: if alert.friendship { 0x0e } else { 0x0b },
+                            command: if alert.friendship() { 0x0e } else { 0x0b },
                             arguments: vec![a.into(), b.into()],
                         };
                         self.summons.created.push(packet.message()?);
                     }
                     self.apply_alert(j, alert, player, others, now)?;
                 }
-                if alert.friendship {
+                if let Alert::Goblin { retreat, .. } = alert {
+                    if count == 0 && retreat {
+                        let goal = match self.monsters[i].control.target {
+                            Some(Key::Character(id) | Key::Monster(id)) => {
+                                self.alert_target(id, player, others).map(|t| t.position())
+                            }
+                            _ => None,
+                        };
+                        self.monsters[i].goblin_unanswered(goal, now, || {
+                            player.runtime.damage.random_value()
+                        })?;
+                    }
+                    continue;
+                }
+                if alert.friendship() {
                     continue;
                 }
                 let m = &mut self.monsters[i];

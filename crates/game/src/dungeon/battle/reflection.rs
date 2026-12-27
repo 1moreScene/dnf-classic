@@ -2,7 +2,7 @@
 use super::*;
 use crate::{
     action::Key,
-    passive_object::{PassiveObject, reflection::ReflectedProjectile},
+    passive_object::{PassiveObject, reflection::ProjectileSnapshot},
 };
 use dnf_protocol::{
     nudp::PeerMessage,
@@ -31,7 +31,7 @@ pub(super) fn load(mob: &Doc) -> Result<Vec<[i32; 2]>> {
 
 pub(super) struct Pending {
     incoming: Option<[u16; 2]>,
-    shot: ReflectedProjectile,
+    shot: ProjectileSnapshot,
     controller: bool,
     removed: bool,
     unowned: bool,
@@ -39,28 +39,41 @@ pub(super) struct Pending {
 impl Pending {
     /// 944F0D、944F61 从原运动年龄恢复，派生对象、首帧和队伍均交给正常创建流程。
     fn install(&self, m: &mut Monster, packet: &Packet, elapsed: i32, now: i32) -> Result<()> {
-        let attack = m.attack_values();
-        let team = i32::from(m.team());
-        let o = self.shot.install(
-            &mut m.objects,
+        m.install_projectile_snapshot(&self.shot, packet, elapsed, now, !self.controller)?;
+        Ok(())
+    }
+}
+
+impl Monster {
+    /// 944E75 为反射物和精灵复制的物件重新指定来源，保留对象等级和实际 PTL，不继承旧角色的攻击属性。
+    pub(super) fn install_projectile_snapshot(
+        &mut self,
+        shot: &ProjectileSnapshot,
+        packet: &Packet,
+        elapsed: i32,
+        now: i32,
+        remote: bool,
+    ) -> Result<&mut PassiveObject> {
+        let attack = self.attack_values();
+        let team = i32::from(self.team());
+        let o = shot.install(
+            &mut self.objects,
             Key::Monster(packet.owner),
             packet,
             elapsed,
             now,
-            !self.controller,
+            remote,
         )?;
         o.inherit_monster(&attack);
         o.team = Some(team);
-        Ok(())
+        Ok(o)
     }
 }
 
 impl Monster {
     /// 50A581 的原生 +6E8 与 7ACE0E 的脚本反射共用 PTL 销毁及重建。
     pub(super) fn can_reflect_projectile(&self) -> bool {
-        !self.data.reflection.is_empty() || (self.starfish_actor()
-            && matches!(self.state,State::Attack(i) if self.data.skills[i].index==1)
-            && self.attack_motion.extra==Some(2))
+        !self.data.reflection.is_empty() || self.starfish_reflects()
     }
 
     /// 7ACE0E 先核对原槽和状态八。7ACE38 先抽概率再检查 +1C0，观察端按命中留存校验材料。
@@ -77,15 +90,21 @@ impl Monster {
         let probability = if self.starfish_actor() {
             // 82D330 只反射物理攻击。50A585 在抽取前先排除了非 PTL 来源。
             if !self.can_reflect_projectile()
-                || !object.as_ref().is_some_and(|o|o.is_projectile() && o.attack.as_ref().is_some_and(|a|a.attack_type==0))
-            {return Ok(false);}
+                || !object.as_ref().is_some_and(|o| {
+                    o.is_projectile() && o.attack.as_ref().is_some_and(|a| a.attack_type == 0)
+                })
+            {
+                return Ok(false);
+            }
             30
         } else if let Some(&[_, p]) = self
             .data
             .reflection
             .iter()
             .find(|r| r[0] == self.data.skills[i].index as i32)
-        { p } else {
+        {
+            p
+        } else {
             return Ok(false);
         };
         if controller && random() % 100 >= probability.max(0) as u32 || probability <= 0 {
@@ -98,7 +117,7 @@ impl Monster {
         if !controller && incoming.is_none() {
             return Ok(false);
         }
-        let shot = o.reflection(now)?;
+        let shot = o.projectile_snapshot(now)?;
         let entry = Pending {
             incoming,
             shot,

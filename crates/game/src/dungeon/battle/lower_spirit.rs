@@ -1,4 +1,4 @@
-//! 82C430、82C5C0：CNStalker 和 CNWisp 的装备、命中通知和声音时钟。
+//! 82C170、82C430、82C5C0 的精灵装备、命中通知和声音时钟。
 use super::*;
 use crate::character::{
     active_status::{ActiveStatus, ActiveStatusSource},
@@ -8,14 +8,16 @@ use crate::passive_object::{AttachedAnimation, EffectClip};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Class {
+    Naias,
     Stalker,
     Wisp,
 }
 
 impl Class {
-    /// 7C22C0 走 7BBD30、7BBE30 的两个虚表；不把高级精灵或脚本怪物并入。
+    /// 7C22C0 走 7BBA10、7BBD30、7BBE30。CNNaias 保留独立的水波、反击和声音入口。
     pub(super) fn select(id: u16) -> Option<Self> {
         match id {
+            id if native_rtti::naias(id.into()) => Some(Self::Naias),
             602 | 55019 | 60008 | 60113 => Some(Self::Stalker),
             603 | 55017 | 60009 | 60115 => Some(Self::Wisp),
             _ => None,
@@ -55,7 +57,7 @@ impl Class {
 }
 
 pub(super) struct Parameters {
-    class: Class,
+    pub(super) class: Class,
     equipment: TemporaryEquipment,
     pub(super) feedback: crate::object_feedback::CommandFeedback,
     pub(super) eat: Motion,
@@ -76,14 +78,21 @@ impl Parameters {
             return Ok(None);
         };
         let path = match class {
-            Class::Stalker => "equipment/monster/spirit/magedarkglow.equ",
-            Class::Wisp if source => "equipment/monster/spirit/magelightglow.equ",
-            Class::Wisp => "equipment/monster/spirit/light1glow.equ",
+            // 82C25D…82C2B2 只在有创建者时安装装备，取 E78C08，职业参数为零。
+            Class::Naias => source.then_some("equipment/monster/spirit/magewaterglow.equ"),
+            Class::Stalker => Some("equipment/monster/spirit/magedarkglow.equ"),
+            Class::Wisp if source => Some("equipment/monster/spirit/magelightglow.equ"),
+            Class::Wisp => Some("equipment/monster/spirit/light1glow.equ"),
         };
         let mut equipment = TemporaryEquipment::default();
-        let key = equipment.cache(pvf, path, 0)?;
-        equipment.activate(&key, true)?;
+        if let Some(path) = path {
+            let key = equipment.cache(pvf, path, 0)?;
+            equipment.activate(&key, true)?;
+        }
         let death = match id {
+            // 82B41A 先检查 CNNaias 的 RTTI，再比较模板 60006。
+            60006 => Some("monster/spirit/magewateranimation/die.ani"),
+            _ if class == Class::Naias => Some("monster/spirit/wateranimation/die.ani"),
             602 => Some("monster/spirit/darkanimation/die.ani"),
             603 => Some("monster/spirit/lightanimation/die.ani"),
             60008 => Some("monster/spirit/magedarkanimation/die.ani"),
@@ -160,13 +169,12 @@ pub(super) fn notify(registered: &mut [Monster], index: u16, entered: bool) {
             continue;
         }
         // 82C430 先执行 824140 再重复一次 +6F8(1)，8241A0 只执行一次 +6F8(0)。
-        match class {
-            Class::Stalker => m.native.spirit_bonus += if entered { 2 * 5 } else { -5 },
-            Class::Wisp => {
-                let sign = if entered { 1 } else { -1 };
-                m.native.spirit_bonus += 10 * sign;
-                *m.native_multipliers.entry(11).or_insert(1.) += (20 * sign) as f32 * 0.001;
-            }
+        if class == Class::Stalker {
+            m.native.spirit_bonus += if entered { 2 * 5 } else { -5 };
+        } else {
+            let sign = if entered { 1 } else { -1 };
+            m.native.spirit_bonus += 10 * sign;
+            *m.native_multipliers.entry(11).or_insert(1.) += (20 * sign) as f32 * 0.001;
         }
     }
 }
@@ -214,19 +222,19 @@ impl Monster {
             }
             State::Spirit(18) => {
                 self.enter_ador_decoy();
-                let tag = if p.class == Class::Stalker {
-                    "DARKSOUL_CAST"
-                } else {
-                    "LIGHTSOUL_CAST"
+                let tag = match p.class {
+                    Class::Naias => "WATERSOUL_CAST",
+                    Class::Stalker => "DARKSOUL_CAST",
+                    Class::Wisp => "LIGHTSOUL_CAST",
                 };
                 self.native.sound_groups.push((-1, Some(tag)));
             }
             State::Down => {
                 // 82AFCE 写入 +1FF4 的原字符串就是 LIGHTSOUL_DMG，+1F7C 则是 LIGHTSOUL_DIE。
-                let tag = if p.class == Class::Stalker {
-                    "DARKSOUL_DIE"
-                } else {
-                    "LIGHTSOUL_DMG"
+                let tag = match p.class {
+                    Class::Naias => "WATERSOUL_DIE",
+                    Class::Stalker => "DARKSOUL_DIE",
+                    Class::Wisp => "LIGHTSOUL_DMG",
                 };
                 self.native.sound_groups.push((-1, Some(tag)));
                 if let Some(clip) = &p.death {
@@ -255,6 +263,8 @@ impl Monster {
             return;
         };
         match class {
+            // 82A5F0 只登记准备声和攻击声，未写 +3080 的帧号表。由 advance_naias 推进入场声和冰波。
+            Class::Naias => return,
             Class::Stalker => self.start_spirit_audio("DARKSOUL_01_LOOP", "DARKSOUL_CREATE"),
             Class::Wisp => self.start_spirit_audio("LIGHTSOUL_01_LOOP", "LIGHTSOUL_CREATE"),
         }

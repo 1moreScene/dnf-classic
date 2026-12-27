@@ -27,8 +27,11 @@ struct TemplateKey {
 
 #[derive(Default)]
 pub(super) struct Registry {
+    /// 500CC8 起跳须读取本房间已生效的重力，包含创建首帧。
+    pub(super) map_adjustment: i32,
     pub(super) registered_lords: bool,
     templates: BTreeMap<TemplateKey, Arc<Template>>,
+    rx78: Option<Arc<rx78::Parameters>>,
     pub(super) growth_rates: Option<[f32; 4]>,
     pub(super) status_mirrors: Vec<(dnf_protocol::peer::ActiveStatusPacket,crate::character::active_status::ActiveStatusSource)>,
     pub(super) native_targets: Vec<(crate::action::Candidate,crate::passive_object::NativeTargetCommand)>,
@@ -40,13 +43,18 @@ pub(super) struct Registry {
     pub(super) map_behaviors: Vec<([u16; 2], crate::action::Command)>,
     pub(super) last_sources: BTreeMap<[u16; 2], last_action::Source>,
     pub(super) delivered_actions: BTreeSet<[u16; 2]>,
-    pub(super) last_children: BTreeSet<([u16; 2], u16)>,
+    /// 同一末动作可重复创建同模板。保留实际网络号，物件移除后仍能拒绝重放。
+    pub(super) last_children: BTreeMap<([u16; 2], u16), BTreeSet<[u16; 2]>>,
     pub(super) last_creations: Vec<PeerMessage>,
     /// 同一席控制接触双方时，+268 创建的 15 须排在触发它的 13 之后。
     pub(super) contact_creations: Vec<PeerMessage>,
     pub(super) last_messages: Vec<PeerMessage>,
+    /// AFD705 发出物件 33h 后，AEDBE8 才经同一来源发送 34h。
+    pub(super) passive_attacks: Vec<([u16; 2], dnf_protocol::peer::SummonCommandPacket)>,
     pub(super) created: Vec<PeerMessage>,
     pub(super) removed: Vec<PeerMessage>,
+    /// 6D1632 的观察席仅在注销扫描找到的实例上接受橡皮擦控制者发来的 17h。
+    pub(super) eraser_targets: BTreeSet<(u16, [u16; 2], u32)>,
     pub(super) retired: BTreeSet<[u16; 2]>,
     pending: BTreeMap<[u16; 2], u16>,
     pub(super) shots: BTreeSet<[u16; 2]>,
@@ -132,9 +140,11 @@ impl Monster {
     pub fn is_map_monster(&self) -> bool {
         self.summon.is_none()
     }
-    /// 友方召唤物仍需推进 AI，地图装饰物继续仅播放动画。
+    /// 495579 写入队伍后仍登记控制者。7ADA13 的 +38 检查 AI 类型，队伍 0 至 11
+    /// 的脚本怪物也参与更新。房间开门和频道击杀名单仍独立按地图阵营判断。
     pub(super) fn active(&self) -> bool {
-        (self.hostile || self.summon.is_some()) && !self.lord_copy()
+        (self.hostile || self.summon.is_some() || nonblocking_monster(self.info.monster_index)
+            || self.in_player_team() && self.data.action.is_some()) && !self.lord_copy()
     }
     /// 43E3F0 从对象 +47C 取当前队伍，地图出生与 16h 召唤共用。
     pub fn team(&self) -> u16 {
@@ -244,12 +254,33 @@ impl Battle {
         });
         for s in &mut summons.0 {
             // AEBD44、AF1874 由角色直接召唤时也经同一工厂。地图和 OBJ 来源不能冒用控制席。
-            if !s.equipment && (self.roster.groups.is_none() || s.map_source || s.summoner() != s.owner) {
+            if !s.equipment && !s.map_source && (self.roster.groups.is_none() || s.summoner() != s.owner) {
                 continue;
             }
             let Some(packet) = s.battle_creation()? else { continue };
-            let [domain, sender] = packet.source;
-            if domain != 0x111 || self.roster.group(sender) != Some(packet.team) {
+            // 945796、945324 保留直接来源。地图行由房主管理，子 OBJ 仅借创建席位的网络域。
+            let [domain, sender] = if s.map_source { s.owner } else { packet.source };
+            let mut map_seat = None;
+            if s.map_source {
+                let Some(seat) = self.roster.members.iter().position(|a| *a == Some(sender)) else {
+                    s.dead = true;
+                    continue;
+                };
+                let monster = s.kind == dnf_pvf::summon::Kind::Monster;
+                let owns_source = if packet.source[0] == MAP_OBJECT_NETWORK {
+                    sender == self.host_actor()
+                } else {
+                    monster && packet.source[0] == passive_network(seat as u8)
+                };
+                map_seat = Some(seat);
+                if domain != dnf_protocol::peer::APC_NETWORK || !owns_source
+                    || self.summons.delivered_actions.contains(&packet.source)
+                    || (monster && self.summons.last_sources.contains_key(&packet.source))
+                {
+                    s.dead = true;
+                    continue;
+                }
+            } else if domain != 0x111 || self.roster.group(sender) != Some(packet.team) {
                 if !s.equipment {
                     continue;
                 }
@@ -258,7 +289,14 @@ impl Battle {
             }
             match packet.actor {
                 dnf_protocol::peer::SummonActor::Monster(_) => {
-                    if !self.create_summons(pvf, map, sender, packet.monster_packet()?, now, None)? {
+                    // 地图行为已由本机 ACT 或对端 33h 及 16h 核对。持续动作的多次创建各有独立身份。
+                    let batch = packet.monster_packet()?;
+                    let installed = if let Some(seat) = map_seat {
+                        self.install_summon_batch(pvf, map, seat, batch, now, None)?
+                    } else {
+                        self.create_summons(pvf, map, sender, batch, now, None)?
+                    };
+                    if !installed {
                         s.dead = true;
                         continue;
                     }
@@ -288,6 +326,9 @@ impl Battle {
                         r.physics.axes[1].position = y as f32;
                     }
                     s.position = r.position();
+                    if s.map_source {
+                        self.summons.delivered_actions.insert(packet.source);
+                    }
                     a.control(sender, self.local_actor());
                     self.target_registry.register(crate::action::Key::Character(a.identity()));
                     self.apcs.push(a);
@@ -298,8 +339,16 @@ impl Battle {
             }
             s.in_battle = true;
         }
-        summons.0.retain(|s| !s.equipment || !s.dead);
+        summons.0.retain(|s| !(s.equipment || s.map_source) || !s.dead);
         Ok(())
+    }
+
+    /// 拒绝同一地图行二次生成角色，包含先前已淡出或被注销的角色编号。
+    pub fn accepts_map_apc(&self, packet: &dnf_protocol::peer::SummonActorPacket) -> bool {
+        !self.summons.delivered_actions.contains(&packet.source)
+            && !self.summons.retired.contains(&packet.identity)
+            && !self.roster.members.contains(&Some(packet.identity[1]))
+            && !self.has_object(packet.identity)
     }
 
     /// 最后一名 APC 的淡出先移除本体再发送 17。对象表已空时仍须交付本帧的创建和回收。
@@ -578,7 +627,7 @@ impl Battle {
         sender: u16,
         p: SummonPacket,
         now: i32,
-        mut source: Option<&mut PassiveObject>,
+        source: Option<&mut PassiveObject>,
     ) -> Result<bool> {
         let Some(seat) = self.roster.members.iter().position(|a| *a == Some(sender)) else {
             return Ok(false);
@@ -595,10 +644,8 @@ impl Battle {
         }
         self.register_native_summoner(sender,p.source)?;
         self.register_apc_object_summoner(sender,p.source)?;
-        let doll=self.apcs.iter().any(|a|a.identity()==p.source && a.player.objects.accepts_doll_summon(&p)).then(||p.clone());
         if self.summons.delivered_actions.contains(&p.source) {return Ok(false);}
         let action_source = self.summons.last_sources.get(&p.source);
-        let native_source=action_source.is_some_and(last_action::Source::is_native);
         if let Some(last) = action_source {
             if !last.accepts(sender, &p) {
                 return Ok(false);
@@ -628,6 +675,23 @@ impl Battle {
         }) {
             return Ok(false);
         }
+        self.install_summon_batch(pvf, map, seat, p, now, source)
+    }
+
+    /// 945796 → 7C22C0 与 945852 → 51F090。调用方已核验来源，分配、模板、队伍、
+    /// 目标登记和领主死亡清理共用一条路径。已由召唤表发布的 16h 不再重取编号或转发。
+    fn install_summon_batch(
+        &mut self,
+        pvf: &Archive,
+        map: &CNRDMap,
+        seat: usize,
+        p: SummonPacket,
+        now: i32,
+        mut source: Option<&mut PassiveObject>,
+    ) -> Result<bool> {
+        let doll=self.apcs.iter().any(|a|a.identity()==p.source && a.player.objects.accepts_doll_summon(&p)).then(||p.clone());
+        let action_source = self.summons.last_sources.get(&p.source);
+        let native_source=action_source.is_some_and(last_action::Source::is_native);
         let mut seen = BTreeSet::new();
         for m in &p.monsters {
             let [x, y, _] = m.position.map(i32::from);
@@ -707,8 +771,18 @@ impl Battle {
             m.apply_summon_height();
             // 945822 在构造完成后用 16h 的队伍覆盖实例，不能套用地图默认队伍。
             m.set_initial_team(p.team);
+            m.reaction.map_adjustment = self.summons.map_adjustment;
+            // 7CC38C 对 CNGunner 的转换失败时保留 7CC150 的初始化参数。
+            if row.index == 60002 && self.monsters.iter().any(|m| m.identity() == p.source) {
+                let data = if let Some(data) = &self.summons.rx78 {
+                    data.clone()
+                } else {
+                    self.summons.rx78.insert(Arc::new(rx78::Parameters::load(pvf)?)).clone()
+                };
+                m.rx78 = Some(rx78::Instance::new(data));
+            }
             m.summon = Some(Summon {
-                launch: launch(&row, m.data.floating_height)?,
+                launch: launch(&row, m.data.floating_height, m.reaction.map_adjustment)?,
                 exiting: false,
                 row,
                 source: Some(p.source),
@@ -740,6 +814,10 @@ impl Battle {
         if let Some(source) = self.monsters.iter_mut().find(|m| m.identity() == p.source) {
             if zealot::believer(source.info.monster_index) {
                 source.register_zealot_summon();
+            }
+            if source.bones.is_some() && source.master()!=Some(self.roster.local)
+                && let Some(tiger)=batch.first() {
+                source.tiger_effects(tiger.position(),now)?;
             }
             source.register_monster_summon();
         }
@@ -986,12 +1064,15 @@ impl Monster {
         if summon && !party.controller {
             return Ok(());
         }
-        if self.hunter_command().is_some() && !self.hunter_shot_ready(frame) {
-            return Ok(());
-        }
+        let shot_right = if self.hunter_command().is_some() {
+            let Some(right) = self.hunter_shot_direction(frame) else { return Ok(()) };
+            right
+        } else {
+            self.right
+        };
         // 83832C 只比较当前帧，跨过第六帧不会补发。
         let eye = native_rtti::hollow_eye(self.info.monster_index) && self.data.skills[i].index == 2;
-        if eye && frame != 6 {
+        if eye && (frame != 6 || self.attack_motion.eye_seed.is_none()) {
             return Ok(());
         }
         // 8336A0 只在帧号等于 1 的首次回调抽取一次。833A50 低于 30 时追加两个角度。
@@ -1007,7 +1088,14 @@ impl Monster {
         }
         // 7EF16E…7EF1C3 取 AI 目标当前 Y，空指针传零。两个 PTL 共享同一份取样。
         let missile = native_rtti::araclotho(template) && slot == 1;
-        let parameter = if missile {
+        let lightning = if (template,slot)==(50081,2) {
+            let Some(shot)=self.hidden_b_shot() else {return Ok(())};
+            Some(shot)
+        } else {None};
+        let icicle = self.data.attack_motion.icicle_level;
+        let parameter = if let Some(level) = icicle {level} else if let Some((_,level))=lightning {level} else if eye {
+            self.data.attack_motion.eye_level.context("missing zombie eye parameter")?
+        } else if missile {
             player.objects.action_scene().iter().find(|a| Some(a.key) == self.control.target)
                 .map_or(0, |a| a.position[1])
         } else if native_rtti::atlas(template) && slot == 2{self.data.magma.as_ref().unwrap().ints[1]} else if (template,slot)==(50034,0){self.data.magma.as_ref().unwrap().ints[0]} else { 0 };
@@ -1016,6 +1104,10 @@ impl Monster {
         if !self.data.skills[i].throws.iter().zip(&self.thrown)
             .any(|(t, used)| !used && ready(t)) {
             return Ok(());
+        }
+        if (template,slot)==(1032,2) {
+            let chosen=player.runtime.damage.random_value() as usize%3;
+            for (i,used) in self.thrown.iter_mut().enumerate() {*used=i!=chosen;}
         }
         let origin = self.position();
         let mut aim = None;
@@ -1075,27 +1167,26 @@ impl Monster {
                     (&steel,(player.runtime.damage.random_value()%71) as i16-35,self.right)
                 }
                 Some((obj, angle)) => (obj, *angle, true),
-                None => (&t.object, t.yaw, t.direction(self.right)),
+                None => (&t.object, t.yaw, t.direction(shot_right)),
             };
             let [x, y, z] = t.offset;
-            let x = if eye && self.right { 40 } else if t.object.definition.index==30003 && self.right {80} else { x };
-            let p = [
+            let x = if eye && self.right { 40 } else if t.object.definition.index==30003 && shot_right {80} else { x };
+            let p = lightning.map(|(pos,_)|pos).unwrap_or([
                 origin[0] + if right { x } else { -x },
                 origin[1] + y,
                 origin[2] + z,
-            ];
-            let o = object.fire(
+            ]);
+            let o = object.fire_at_level(
                 &mut self.objects,
                 now,
                 p,
                 right,
                 t.life,
                 [i32::from(yaw), object.pitch()],
+                if eye || lightning.is_some() || icicle.is_some() { parameter } else { 0 },
             )?;
             if matches!(t.object.definition.index,30200|30110|30321) { o.set_factory_parameter(parameter); }
-            if let Some(level)=self.data.attack_motion.eye_level.filter(|_|eye) {
-                o.level=level;
-            }
+            if eye { self.native.sounds.push("ZOMBIE_EYEPULL"); }
             o.inherit_monster(&attack);
             o.set_monster_creator(owner);
             if summon {
@@ -1164,7 +1255,7 @@ pub(super) fn valid_starfish_launch(m: &SummonMonster) -> bool {
 }
 
 /// 9458F0、500BB0 和 500C50。缓存的三轴只有首个控制者推进，换主使用收到的运动基准。
-fn launch(row: &SummonMonster, floating_height: i32) -> Result<Option<[MotionAxis; 3]>> {
+fn launch(row: &SummonMonster, floating_height: i32, map_adjustment: i32) -> Result<Option<[MotionAxis; 3]>> {
     // 9458E8 查 +210 的浮空类型。地面怪物即使出生 Z 非零，也应消费跳跃参数。
     let requested = floating_height <= 0 && row.action == 1 && row.data.len() == 8;
     if floating_height > 0 || (row.position[2] <= 0 && !requested) {
@@ -1181,7 +1272,8 @@ fn launch(row: &SummonMonster, floating_height: i32) -> Result<Option<[MotionAxi
         locally_controlled: true,
         synchronization_needed: 0,
     };
-    physics.set_acceleration(2, BASE_GRAVITY)?;
+    // 500CC8 先通过 4C9380 取普通重力，500CE4 再按该加速度和出生高度计算初速。
+    physics.set_acceleration(2, BASE_GRAVITY + map_adjustment)?;
     if requested {
         let read = |n: usize| i32::from(i16::from_le_bytes([row.data[n], row.data[n + 1]]));
         for axis in 0..2 {
@@ -1301,11 +1393,14 @@ impl Monster {
 
     /// 4FAB79 不以 HP 阻断已发生的回调；实例须尚未离场，派生类另查其声明和阶段。
     fn permits_monster_summon(&self, packet: &SummonPacket,basis:i32) -> bool {
+        if self.bones.is_some() {return self.permits_tiger(packet,basis);}
+        if self.cold.is_some() {return self.permits_toy(packet,basis);}
         if self.rebirth.is_some() {
             return self.permits_rebirth_summon(packet,basis);
         }
         if zealot::believer(self.info.monster_index) {return self.permits_zealot_summon(packet);}
         if self.info.monster_index == 252 { return self.permits_rukuku(packet,basis); }
+        if self.data.attack_motion.king.is_some() { return self.permits_king_spawn(packet, basis); }
         if self.golem.is_some(){return self.permits_soul(packet);}
         if self.doll_master.is_some(){return self.permits_doll_golem(packet);}
         if native_rtti::goliath(self.info.monster_index) || native_rtti::dingo(self.info.monster_index) || matches!(self.info.monster_index, 17 | 60011 | 711 | 50068 | 50091 | 1010) {
@@ -1382,6 +1477,7 @@ impl Battle {
         self.resolve_flower_transformations(pvf,map,player,now)?;
         let local = self.local_actor();
         let mut requests = Vec::new();
+        let mut defeated_teams=std::collections::BTreeSet::new();
         let mut removed_masters=Vec::new();
         let mut removed_spirits=Vec::new();
         let mut divisions = Vec::new();
@@ -1394,8 +1490,12 @@ impl Battle {
                 && let Some(p)=m.take_rukuku(map,self.summon_basis,|n|(player.runtime.damage.random_value()%n) as i32)? {
                 divisions.push(p);
             }
+            if m.data.attack_motion.king.is_some() {
+                m.take_king_spawns(map, self.summon_basis, player, m.master()==Some(local), &mut requests)?;
+            }
             m.take_attack_summon(player, local, &mut requests)?;
             if m.take_removal() {
+                if m.info.monster_index==1034 {m.remove_heart(scene,now);defeated_teams.insert(m.team());}
                 if matches!(m.info.monster_index,602|603) {removed_spirits.push(m.info.monster_index);}
                 if matches!(m.info.monster_index,50094|56109) {
                     removed_masters.push((m.info.monster_index,m.source()));
@@ -1414,6 +1514,7 @@ impl Battle {
                 }
             }
         }
+        for team in defeated_teams {self.team_defeat(team,player)?;}
         for id in removed_spirits {lower_spirit::notify(&mut self.monsters,id,false);}
         for (id, position, right) in reveal {
             self.reveal_lord_copy(id, position, right, player, now)?;

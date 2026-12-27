@@ -10,6 +10,12 @@ mod targeting;
 mod objects;
 #[cfg(test)]
 mod noirpera;
+#[cfg(test)]
+mod fortress;
+#[cfg(test)]
+mod antberr;
+#[cfg(test)]
+mod charnak;
 use crate::ai_character::{Controller, Environment, Scripts};
 use crate::character::{active_status::ActiveStatus, equipment::EquipmentRules, hp::initial_hp};
 use dnf_protocol::{
@@ -1531,12 +1537,11 @@ impl Environment for Scene<'_> {
         if self.party.route.parameter(op) {
             return Some(1.);
         }
-        let status = |id: i32| ActiveStatus::ALL.get(usize::try_from(id).ok()?).copied();
         let r = &self.actor.runtime;
         let pass = match op {
             Operation::CheckItemSlotCooltime(n) => self.party.items.cooling(n, self.now),
-            Operation::MyActiveStatus(id) => r.resources.statuses.has(status(id)?),
-            Operation::TargetActiveStatus(id) => self.target.has(status(id)?),
+            Operation::MyActiveStatus(id) => ActiveStatus::ai_matches(id, |s| r.resources.statuses.has(s))?,
+            Operation::TargetActiveStatus(id) => ActiveStatus::ai_matches(id, |s| self.target.has(s))?,
             Operation::SetPartyMember(i) => {
                 self.party.select(i);
                 true

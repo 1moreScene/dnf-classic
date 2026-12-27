@@ -140,18 +140,11 @@ impl PassiveObject {
                 // 槽 1 是喷火，动画结束要由房主发出状态 0，不能先走普通物件受击恢复。
                 self.stage.returning = false;
                 if state == 3 {
-                    let (name, x, z) = if self.definition.index == 1045 {
-                        ("FlameThrowerVertical", 42, 55)
-                    } else {
-                        ("FlameThrower", 80, 50)
-                    };
-                    let path = relative(&self.definition.owner, &format!("Particle/{name}.ptl"))?;
-                    self.outputs.push((
-                        self.id,
-                        self.position(),
-                        self.motion.right,
-                        Command::Particle(path, [x, 0, z]),
-                    ));
+                    // 62616A 在物体前一行发射。+5C 仅由喷火动作推进，受击时和动作同时停止。
+                    let (dx, dz) = if self.definition.index == 1045 { (42, 55) } else { (80, 50) };
+                    let [x, y, z] = self.position();
+                    let x = if self.motion.right { x + dx } else { x - dx };
+                    self.start_map_emitter([x, y + 1, z + dz], now)?;
                     self.stage.device.reset = now;
                 }
             }
@@ -190,8 +183,11 @@ impl PassiveObject {
                 self.history.reset_for_attack();
                 self.stage.device.reset = now;
             }
-            if !self.remote && self.animation.as_ref().is_some_and(|a| a.finished) {
-                self.device_state(0, vec![], now)?;
+            if self.animation.as_ref().is_some_and(|a| a.finished) {
+                self.motion_emitters.clear();
+                if !self.remote {
+                    self.device_state(0, vec![], now)?;
+                }
             }
             return Ok(());
         }
@@ -362,9 +358,11 @@ impl PassiveObject {
             && self.attack.is_some()
             && (self.independent || self.definition.index == 1014 || self.target_controlled_field()
                 || matches!(self.definition.index, 866 | 881..=883 | 1063 | 344)
-                // 只接管 MAP 自身的命中触发器。角色或怪物创建的同类 ACT 仍走原攻击者的结算。
+                // 51EF52 取当前动作的攻击框。MAP 上的附加 ACT 也可在换动作时启用攻击，
+                // 例如倒下的书柜从未声明 ON ATTACKSUCCESS，待机时由 ATTACKRECT OFF 关闭。
                 || (self.peer_id.is_some_and(|id| id[0] == dnf_protocol::peer::MAP_OBJECT_NETWORK)
-                    && self.definition.basic.attack_trigger(&self.definition.document)
+                    && (self.definition.basic.attack_trigger(&self.definition.document)
+                        || self.custom_program().is_some())
                     && !self.attack_box_slice().is_empty())
                 || matches!(
                     self.kind(),
@@ -432,8 +430,9 @@ impl ObjectWorld {
         actor: &mut ObjectWorld,
         now: i32,
     ) -> Result<()> {
+        self.update_backbone(pvf, seat, actor, now, crate::character::damage::system_milliseconds)?;
         self.switch_chandeliers();
-        self.publish_map_plants(seat, actor, now)?;
+        self.publish_map_devices(seat, actor, now)?;
         for o in self.instances.iter_mut().filter(|o| !o.dead) {
             o.advance_tripwire(now)?;
             o.advance_mechanism(now)?;
@@ -445,7 +444,7 @@ impl ObjectWorld {
                 Some(Breakable::DragonHead) => {
                     o.dragon(pvf, dnf_protocol::peer::passive_network(seat), actor, now)?
                 }
-                _ if field_object(o.definition.index) => o.update_field(actor, now)?,
+                _ if field_object(o.definition.index) => o.update_field(actor, now, self.map_cleared)?,
                 _ => {}
             }
         }

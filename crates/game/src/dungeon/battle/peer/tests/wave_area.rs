@@ -247,6 +247,7 @@ fn wave_area_character_release() -> Result<()> {
         peer.runtime.controlling = false;
         let binding = crate::character::grab::Suspension {
             shakeable: false,
+            protect_target: false,
             attached_at: None,
             origin: p.runtime.position(),
             position: [280, 60, 75],

@@ -19,26 +19,33 @@ impl PartyFrame<'_> {
         original: &'a [Candidate],
         me: &Monster,
     ) -> Cow<'a, [Candidate]> {
-        let mut scene = Cow::Borrowed(original);
+        let scene = Cow::Borrowed(original);
         if !me.attack_body().queries_passive {
             return scene;
         }
-        for m in self
+        with_passive_objects(scene, self
             .before
             .iter()
             .chain(std::iter::once(me))
-            .chain(self.after)
-        {
-            for o in &m.objects.instances {
-                if o.dead || o.peer_id.is_none() || original.iter().any(|a| a.network == o.peer_id)
-                {
-                    continue;
-                }
-                scene.to_mut().push(o.candidate_in(m.identity()));
-            }
-        }
-        scene
+            .chain(self.after))
     }
+}
+
+/// AFE35E 的 PASSIVE 选择与 946928 接收行为共用房间中在场的怪物物件，按网络身份去重。
+pub(super) fn with_passive_objects<'a, 'b>(
+    mut scene: Cow<'a, [Candidate]>,
+    monsters: impl IntoIterator<Item = &'b Monster>,
+) -> Cow<'a, [Candidate]> {
+    let original = scene.len();
+    for m in monsters {
+        for o in &m.objects.instances {
+            if o.dead || o.peer_id.is_none() || scene[..original].iter().any(|a| a.network == o.peer_id) {
+                continue;
+            }
+            scene.to_mut().push(o.candidate_in(m.identity()));
+        }
+    }
+    scene
 }
 
 impl Battle {
@@ -47,13 +54,18 @@ impl Battle {
         let mut requests = vec![];
         for m in &mut self.monsters {
             m.objects.directed.retain(|(origin, target, cmd)| {
-                if matches!(origin.key, Key::Monster(_))
+                if matches!(origin.key, Key::Monster(_) | Key::Passive(..))
                     && matches!(target.key, Key::Passive(..))
                     && matches!(cmd, Command::SendBehavior(_))
                     && let Some(id) = target.network
                 {
                     if id[0] == dnf_protocol::peer::MAP_OBJECT_NETWORK {
                         self.summons.map_behaviors.push((id, cmd.clone()));
+                    } else if !matches!(target.key, Key::Passive(Some([0x111, _]), _))
+                        && matches!(origin.key, Key::Passive(..))
+                    {
+                        // 本地表内转发由 ObjectWorld 处理，其他表的来源不能借用怪物身份。
+                        return true;
                     } else {
                         requests.push((id, cmd.clone()));
                     }
@@ -63,6 +75,15 @@ impl Battle {
             });
         }
         for (id, command) in requests {
+            // 角色所属物件（含 APC 的 KEY 创建）沿所属表执行，核对实例和控制者后由该物件发 33。
+            if let Some((world, key)) = self.apcs.iter_mut().find_map(|a| {
+                let world = &mut a.player.objects;
+                let key = world.instances.iter().find(|o| !o.dead && o.peer_id == Some(id))?.candidate().key;
+                Some((world, key))
+            }) {
+                world.apply_to_object(key, command, now)?;
+                continue;
+            }
             for target in &mut self.monsters {
                 let world = &mut target.objects;
                 if let Some(obj) = world

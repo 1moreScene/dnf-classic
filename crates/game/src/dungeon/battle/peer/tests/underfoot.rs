@@ -507,6 +507,20 @@ fn underfoot_block_reflect_and_restore() -> Result<()> {
     assert_eq!(contacts.len(), 1);
     let packet = &contacts[0].0;
     assert_eq!((packet.index, packet.parameter), (48011, 200));
+    // 角色被同一骑士石化时保留原来源。仅到期报文走状态，反伤仍须查骑士和控制席。
+    use crate::character::active_status::StatusAttack;
+    let expired = StatusAttack::Stone { damage: packet.parameter, owner: packet.owner }
+        .packet(&p.runtime)?;
+    assert_eq!(expired.target, packet.target);
+    assert!(StatusAttack::stone_expiration(&expired));
+    assert!(!StatusAttack::stone_expiration(packet));
+    assert!(battle.native_contact_source(11, &expired).is_none());
+    let mut partial = packet.clone();
+    partial.position = [0; 3];
+    assert!(!StatusAttack::stone_expiration(&partial));
+    partial.position = packet.position;
+    partial.contact[3..].fill(0);
+    assert!(!StatusAttack::stone_expiration(&partial));
     assert!(battle.native_contact_source(11, packet).is_some());
     assert!(battle.native_contact_source(22, packet).is_none());
     let row = &mut battle.monsters[0].sync.delayed[0].0;

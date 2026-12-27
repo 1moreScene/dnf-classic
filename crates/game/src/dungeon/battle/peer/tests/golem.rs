@@ -38,7 +38,11 @@ fn tower_golem_placements() -> Result<()> {
 
 /// 按原房间行重新分配频道 UID，两席各自载入模板。保留同房全部操控师。
 fn tower_room(map: u16, rows: &[u8]) -> Result<(Archive, Room, Battle, Battle)> {
-    let (pvf, mut room, _, group) = map_fixture(map, 25)?;
+    let palace = (2401..=2421).contains(&map);
+    let (pvf, mut room, _, group) = map_fixture(map, if palace { 28 } else { 25 })?;
+    if palace {
+        room.monster_difficulty.dungeon_index = Some(15);
+    }
     let maps = MapCatalog::load(&pvf)?;
     let MapInfo::Create(data) = &mut room.start.info else {
         unreachable!()
@@ -67,6 +71,58 @@ fn tower_room(map: u16, rows: &[u8]) -> Result<(Archive, Room, Battle, Battle)> 
         }
     }
     Ok((pvf, room, a, b))
+}
+
+/// 2403、2411、2418 原房间的全部摆放，检验操控师移除后两端只登记一轮 77，包含浮游和铁锤。
+#[test]
+fn palace_tower_golem_conversion() -> Result<()> {
+    for (map, master, count) in [(2403, 3, 8), (2411, 4, 7), (2418, 2, 5)] {
+        let rows: Vec<u8> = (0..count).collect();
+        let (pvf, room, mut host, mut peer) = tower_room(map, &rows)?;
+        let mut player = actor(&pvf, 11, [420, 280, 0])?;
+        let mut guest = actor(&pvf, 22, [420, 280, 0])?;
+        let mut scene = death::DeathScene::load(&pvf)?;
+        for b in [&mut host, &mut peer] {
+            assert_eq!(b.monsters[master].info.monster_index, 50094);
+            b.monsters[master].confirm_death()?;
+            b.monsters[master].advance_death(400, &mut vec![]);
+        }
+        peer.resolve_monster_summons(&pvf, &room.collision, &mut guest, &mut scene.scene, 400)?;
+        assert_eq!(peer.monsters.len(), rows.len());
+        host.resolve_monster_summons(&pvf, &room.collision, &mut player, &mut scene.scene, 400)?;
+        let mut sources = std::collections::BTreeSet::new();
+        for msg in host
+            .summons
+            .created
+            .iter()
+            .filter(|msg| msg.opcode == SUMMON_MONSTER)
+        {
+            let packet = SummonPacket::decode_body(&msg.body)?;
+            assert!(sources.insert(packet.source));
+            let original = host
+                .monsters
+                .iter()
+                .find(|m| m.identity() == packet.source)
+                .unwrap();
+            assert!(original.act_destroyed);
+            assert_eq!(packet.monsters[0].index, 77);
+            assert_eq!(
+                packet.monsters[0].position.map(i32::from),
+                original.position()
+            );
+            assert_eq!(packet.monsters[0].level, 28);
+            // 16h 的角色参数是发包人。接收席 22 拒绝自身回送，随后只接受源控制席 11 一次。
+            assert!(!peer.receive_summon(&pvf, &room.collision, &guest, packet.clone(), 400)?);
+            assert!(peer.receive_summon(&pvf, &room.collision, &player, packet.clone(), 400)?);
+            assert!(!peer.receive_summon(&pvf, &room.collision, &player, packet, 400)?);
+        }
+        assert_eq!(sources.len(), rows.len() - 1);
+        for b in [&host, &peer] {
+            assert_eq!(b.monsters.len(), rows.len() + sources.len());
+            assert!(!b.open());
+        }
+    }
+    Ok(())
 }
 
 /// 2005 原八行，先杀操控师，再对比两端六个原位灵魂、未替换的领主和原频道销毁资格。

@@ -129,7 +129,7 @@ impl Placement {
     }
     /// AEC051 的地图坐标不叠加基准点。召唤怪物仅在显式指定时叠加 Z。
     pub(crate) fn resolve(
-        self,
+        &self,
         me: Candidate,
         target: Candidate,
         rng: &mut SeededRandom,
@@ -141,7 +141,7 @@ impl Placement {
         } else {
             self.ignore_direction || target.right
         };
-        let mut p = self.offsets.map(|n| n.draw(rng));
+        let mut p = self.offsets.each_ref().map(|n| n.draw(rng));
         if !self.absolute {
             if !right {
                 p[0] = p[0].wrapping_neg()
@@ -180,6 +180,28 @@ impl Summon {
     /// 4FAB70 只接收怪物，APC 另走 4F8420。
     pub(crate) fn is_monster(&self) -> bool {
         self.kind == SummonKind::Monster
+    }
+
+    /// 创建与收包共用队伍选择。没有 TEAM 声明时继承来源，地图上没有来源队伍时才用 200。
+    fn summon_team(&self, source: Option<i32>, target: Option<i32>) -> i32 {
+        (if self.target_team { target } else { self.team.or(source) }).unwrap_or(200)
+    }
+
+    /// AF186D 地图行以自身为目标。2E 提交抽样结果，不在接收端重新消费 RANDOM SELECT。
+    pub(crate) fn declares_map_apc(&self, at: [i32; 3], team: Option<i32>, p: &dnf_protocol::peer::SummonActorPacket) -> bool {
+        let mut offsets = p.position.map(i32::from);
+        if !self.pos.absolute {
+            offsets[0] -= at[0];
+            if self.pos.inherit_z {
+                offsets[2] -= at[2];
+            }
+        }
+        offsets[1] -= at[1];
+        self.kind == SummonKind::Apc && !self.circle && !self.target_team
+            && self.summon_team(team, team) == i32::from(p.team) && self.index.contains(i32::from(p.index))
+            && self.level.max(1) == i32::from(p.level)
+            && p.options == dnf_protocol::peer::SummonOptions::action(self.duration, false)
+            && self.pos.offsets.iter().zip(offsets).all(|(n, v)| n.contains(v))
     }
 
     /// 召唤阵到达时只检查声明，不重新抽取随机参数。
@@ -290,12 +312,7 @@ impl Summon {
             SummonKind::Monster => self.level.wrapping_add(delta).max(1),
             SummonKind::Apc => self.level.max(1).wrapping_add(delta),
         };
-        let team = if self.target_team {
-            target.team
-        } else {
-            self.team.or(me.team)
-        }
-        .unwrap_or(200);
+        let team = self.summon_team(me.team, target.team);
         let (position, right) = self.pos.resolve(me, target, rng, Some(self.kind));
         Ok(SpawnSummon {
             index,

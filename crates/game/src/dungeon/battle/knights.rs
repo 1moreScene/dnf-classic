@@ -41,6 +41,7 @@ pub(super) struct Knight {
     duration: i32,
     next: i32,
     next_defense: i32,
+    release_defense: bool,
     camouflaged: bool,
     camouflage_at: i32,
     next_teleport: i32,
@@ -122,6 +123,37 @@ impl Monster {
     /// 80B950 在状态 17 的主体结束之前拒绝普通 AI 改态，受击、运动校正仍照常消费。
     pub(super) fn knight_defending(&self) -> bool {
         self.knight.as_ref().is_some_and(|k| k.mode == Some(17))
+    }
+
+    /// 80C48D…80C4B5 在主体完成后由控制席请求状态零，接收端用同一入口卸下防御动作。
+    fn end_knight_defense(&mut self, now: i32) -> Result<()> {
+        let k = self.knight.as_mut().unwrap();
+        k.mode = None;
+        k.release_defense = false;
+        self.attack_motion.extra = None;
+        self.attack_motion.axes = None;
+        self.walking_velocity = [0.; 2];
+        self.animation = CNRDAnimation::new(self.data.idle.clip.clone(), now)?;
+        self.animation.advance(now)?;
+        self.refresh_instance_clip();
+        Ok(())
+    }
+
+    /// 80C47E 只在 +60C 的检查帧读结束位，812973 也能经 80AC40 排队状态零。
+    pub(super) fn finish_soldier_defense(&mut self, now: i32) -> Result<()> {
+        if !self.knight_defending()
+            || self.hp <= 0
+            || !native_rtti::expeller(self.info.monster_index)
+        {
+            return Ok(());
+        }
+        if self.knight.as_ref().unwrap().release_defense
+            || self.native_ai_mode_due(now) && self.animation.finished
+        {
+            self.end_knight_defense(now)?;
+            self.state_changed = true;
+        }
+        Ok(())
     }
 
     /// 8107C0 将守护模式剩余时间交给 4BACF0，与 ACT 施法共用原五十像素读条。
@@ -283,6 +315,10 @@ impl Monster {
     /// 80FA2E 和 80F130 共用 +3048，坐标取对象的 Z 加 65；侍剑骑兵受击不卸 EQU。
     pub(super) fn soldier_hit(&mut self, player: &mut PlayerCharacter, stuck: bool, now: i32) {
         self.trigger_soldier(now);
+        // 809D87…809DA5 的声音只要求状态 17，STUCK 省略的是 +708 的滑动与火花。
+        if self.knight_defending() {
+            self.native.sounds.push("STAFF_HIT");
+        }
         if let Some(p)=&self.data.statue {
             let [x,y,z]=self.position();
             player.particles.emit_at_position(&p.broken,[x-20,y,z+20],self.right,now);
@@ -306,10 +342,16 @@ impl Monster {
 
     /// 80DAC0、80BB40 只在进入原攻击槽时启动独立计时，攻击速度读取公共最终值。
     pub(super) fn enter_knight_attack(&mut self, now: i32) -> Result<()> {
-        let Some(k) = self.knight.as_ref().filter(|k| k.awake) else {
+        let Some(k) = self.knight.as_mut().filter(|k| k.awake) else {
             return Ok(());
         };
-        let _ = k;
+        if k.mode == Some(17) && self.state != State::Waiting {
+            k.mode = None;
+            k.release_defense = false;
+        }
+        if self.state == State::Down {
+            self.stop_soldier_audio();
+        }
         let slot = if let State::Attack(i) = self.state {
             Some(self.data.skills[i].index)
         } else {
@@ -537,8 +579,19 @@ impl Monster {
             (50064, 34, []) => {
                 self.native.sounds.push("FIRE_GUARD_LAUGH");
             }
+            (_, 0, []) if k.mode == Some(17) => {
+                self.end_knight_defense(now)?;
+            }
             (_, 17, []) if k.awake && !matches!(id, 701 | 704) => {
-                k.mode = Some(17);
+                if k.mode == Some(17) {
+                    return Ok(true);
+                }
+                // 80ACDB…80AD01 清两根轴。移动、待机在原版同属状态零。
+                self.switch(State::Waiting, now)?;
+                self.walking_velocity = [0.; 2];
+                self.attack_motion.axes = None;
+                self.control.heading = None;
+                self.knight.as_mut().unwrap().mode = Some(17);
                 self.set_extra(0, now, &mut vec![])?;
             }
             _ => return Ok(false),
@@ -816,6 +869,7 @@ impl Monster {
         &mut self,
         player: &mut PlayerCharacter,
         party: &mut PartyFrame<'_>,
+        apcs: &[Apc],
         map: &CNRDMap,
         dt: i32,
         now: i32,
@@ -830,15 +884,9 @@ impl Monster {
             self.fly(map, dt)?;
         }
         if self.knight.as_ref().unwrap().mode == Some(17) {
-            if self.animation.finished {
-                self.knight.as_mut().unwrap().mode = None;
-                self.attack_motion.extra = None;
-                self.animation = CNRDAnimation::new(self.data.idle.clip.clone(), now)?;
-                self.attack_motion.axes = None;
-                self.refresh_instance_clip();
-                if party.controller {
-                    self.state_changed = true;
-                }
+            if self.animation.finished && party.controller && !native_rtti::expeller(self.info.monster_index) {
+                self.end_knight_defense(now)?;
+                self.state_changed = true;
             } else {
                 self.fly(map, dt)?;
             }
@@ -882,7 +930,9 @@ impl Monster {
                 }
             }
         }
-        let can_defend = self.soldier_can_defend() && self.state == State::Waiting
+        let can_defend = self.soldier_can_defend()
+            && matches!(self.state, State::Waiting | State::Moving)
+            && self.native_ai_mode.mode != 22
             && self
                 .knight
                 .as_ref()
@@ -895,17 +945,19 @@ impl Monster {
             } else {
                 3
             };
-            if self.right != (player.runtime.resources.facing == MovementDirection::Right)
-                && matches!(
-                    player.runtime.action.state,
-                    crate::character::state::CharacterState::NormalAttack
-                        | crate::character::state::CharacterState::DashAttack
-                        | crate::character::state::CharacterState::JumpAttack
-                )
-                && object_distance(self.position(), player.runtime.position()) < 150
+            // 80D3F0 先判断当前目标的攻击状态，再核对相反朝向及严格小于 150 的平面距离。
+            if let Some((position, state, character, right)) = self.guard_target_facing(player, party, apcs)
+                && self.right != right
+                && (matches!(state, 7 | 8) || character && state == 12)
+                && object_distance(self.position(), position) < 150
                 && player.runtime.damage.random_value() % 100 < chance as u32
             {
-                self.knight_request(17, vec![], now)?;
+                // 80AC10 进入模式 22 后请求 17。由公共 05 发布当前动作，换主补发也保留 17。
+                if native_rtti::expeller(self.info.monster_index) {
+                    self.change_native_ai_mode(22, now)?;
+                }
+                self.receive_knight_state(17, &[], now)?;
+                self.state_changed = true;
                 return Ok(());
             }
         }
@@ -1069,6 +1121,9 @@ impl Battle {
         others: &[&PlayerCharacter],
         now: i32,
     ) -> Result<bool> {
+        if p.command == 0x0e && let Some(accepted) = self.receive_zombie_eye(sender, p, now)? {
+            return Ok(accepted);
+        }
         if matches!(p.command,0x0e|0x0f) && let Some(accepted)=self.receive_hunter_spit(sender,p) {
             return Ok(accepted);
         }
@@ -1391,6 +1446,10 @@ impl Battle {
         sender: u16,
         p: &dnf_protocol::peer::StatusObjectPacket,
     ) -> Option<AttackerDamageProperties> {
+        // 15h 与随后的 13h 必须一致。石化来源恰好是骑士时也不能将原到期伤害当成反伤。
+        if crate::character::active_status::StatusAttack::stone_expiration(p) {
+            return None;
+        }
         if self.timed_fire_contact(p) {
             return self.controls_aura_target(sender,p.target).then(||self.fire_timers[&p.target].stats.clone());
         }

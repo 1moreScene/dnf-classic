@@ -100,7 +100,7 @@ impl Battle {
                 expected[0]=element;
                 m.accepts_spirit_circle() && p.data==expected
             }
-            (None,None) => m.native_circle_child(self.summon_basis).is_some_and(|(id, level)| p.data == SummonCircleData::base(id, m.team(), level)),
+            (None,None) => m.toy_circle(&p.data,self.summon_basis) || m.native_circle_child(self.summon_basis).is_some_and(|(id, level)| p.data == SummonCircleData::base(id, m.team(), level)),
         };
         if sender==self.local_actor() || m.master()!=Some(sender) || m.acknowledged
             || p.identity[0]!=passive_network(seat as u8) || p.identity[1]==u16::MAX
@@ -386,6 +386,7 @@ impl Battle {
                 // 48024 的十字节正文没有继承值。交付时由 4FAD0B 从当前来源读取。
                 if let Some(source) = self.monsters.iter().find(|m| m.identity() == p.source)
                     && (source.native_circle_child(self.summon_basis).is_some()
+                        || source.info.monster_index==1030
                         || source.rebirth_child(p.monsters[0].index,self.summon_basis))
                 {
                     p.inherited = source.inheritance();

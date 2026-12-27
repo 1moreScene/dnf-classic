@@ -117,12 +117,25 @@ impl Monster {
         }
         let mut feedback = Vec::new();
         for (i, id, bounds, chance, target) in contacts {
+            // 零贯穿弹可能在同帧第一次判交后已经销毁。
+            if self.objects.instances[i].dead { continue; }
             let stuck = StuckAttackValues::roll(chance, || player.runtime.damage.random_value());
             let source = self.objects.instances[i].local_identity();
             let packet = hit::contact_packet(player, source, id, bounds, stuck);
             let o = &mut self.objects.instances[i];
+            if o.definition.index == 30004 && let Some(zombie) = &mut self.zombie {
+                if player.runtime.network_identity == Some(id) {
+                    zombie.eye_contact(o, stuck, id[1], Some(player))?;
+                } else if let Some(a) = apcs.iter_mut().find(|a| a.identity() == id) {
+                    let controller = a.master.unwrap_or(id[1]);
+                    let local = player.runtime.network_identity.is_some_and(|p| p[1] == controller);
+                    zombie.eye_contact(o, stuck, controller, local.then_some(&mut a.player))?;
+                } else {
+                    zombie.eye_contact(o, stuck, id[1], None)?;
+                }
+            }
             o.jol_hit(stuck,bounds);
-            o.hit_result(now, stuck)?;
+            o.native_notified_hit(&packet, now)?;
             o.native_contact_target(target, stuck, now)?;
             o.history.objects.insert(key(id));
             let attack = o.attack.clone().context("missing native contact ATK")?;
@@ -148,6 +161,7 @@ impl Monster {
                     contact,
                     effects,
                     Some(&packet),
+                    None,
                 )?;
                 feedback.push((id, before, stuck));
             } else if let Some(a) = apcs.iter_mut().find(|a| a.identity() == id) {
@@ -165,13 +179,20 @@ impl Monster {
                     contact,
                     effects,
                     Some(&packet),
+                    None,
                 )?;
                 feedback.push((id, before, stuck));
             }
             o.finish_temporary_contact();
+            if o.definition.index == 30004 {
+                o.resolve_piercing(0, || player.runtime.damage.random_value())?;
+            }
             if !party.others.is_empty() {
                 party.hits.push(packet);
             }
+        }
+        if self.zombie.is_some() {
+            self.publish_eye_explosion(player, party, now)?;
         }
         for (id, before, stuck) in feedback {
             if player.runtime.network_identity == Some(id) {
@@ -267,17 +288,44 @@ impl Battle {
         if actor.runtime.network_identity != Some(p.target) && apc.is_none() {
             return Ok(None);
         }
+        // 51D914 查受体控制权。异席的 +268 在 13h 到达时执行，+274 已由受体处理。
+        if let Some(source) = self.monsters.iter_mut().find(|m| {
+            m.identity() == p.attacker && m.dragon_body_callback()
+        }) {
+            let (target, owner, team) = if let Some(i) = apc {
+                let a = &mut self.apcs[i];
+                (&mut a.player, a.master, a.team)
+            } else {
+                let owner = actor.runtime.network_identity.filter(|id| id[0] == 0x111).map(|id| id[1]);
+                let team = actor.runtime.pvp_group.unwrap_or(0);
+                (actor, owner, team)
+            };
+            if sender == self.roster.local || owner != Some(sender) || source.master() == Some(sender)
+                || source.acknowledged || source.hp <= 0 || !source.enemy_of_character(target, team)
+                || !f32::from_bits(p.contact_x_bits).is_finite()
+                || p.contact_remaining[2..].iter().any(|&v| v < 0)
+                || !source.note_dragon_body_contact(p)
+            {
+                return Ok(Some(false));
+            }
+            source.sius_contact(target)?;
+            if source.master() == Some(self.roster.local) && !p.stuck {
+                source.report_remote_heart(p, target.runtime.hp.value, target.runtime.position(), &mut self.summons);
+                source.wing_impact(now)?;
+            }
+            return Ok(Some(true));
+        }
         // 7F32D0 的常驻攻击槽在待机或行走时同样参与 13。接收者不再次申请附着。
-        if let Some(m) = self.monsters.iter_mut().find(|m| m.identity()==p.attacker && (m.attaches_on_contact() || m.hold_slot().is_some() || m.direct_bite_actor() || m.tree_grab_slot().is_some() || m.tree.is_some() && m.biting(p.target))) {
+        if let Some(m) = self.monsters.iter_mut().find(|m| m.identity()==p.attacker && (m.attaches_on_contact() || m.hold_slot().is_some() || m.direct_bite_actor() || m.tree_grab_slot().is_some() || m.ice_tiger_slot().is_some() || (m.tree.is_some() || m.tiger_bound() || m.bantu_bound()) && m.biting(p.target))) {
             let bite=m.accepts_bite_hit(p);
             if sender == self.roster.local || m.master()!=Some(sender) || m.acknowledged || m.hp <= 0
                 || actor.runtime.network_identity != Some(p.target) || (m.consumed && !bite)
-                || !(bite || m.tree_grab_slot().is_some() || m.pounce_contact() || m.hold_slot().is_some() || m.attaches_on_contact() && matches!(m.state, State::Waiting | State::Moving))
+                || !(bite || m.ice_tiger_slot().is_some() || m.tree_grab_slot().is_some() || m.pounce_contact() || m.hold_slot().is_some() || m.attaches_on_contact() && matches!(m.state, State::Waiting | State::Moving))
                 || !crate::combat::hit_receive::hit_contact(p).origin[0].is_finite() {
                 return Ok(Some(false));
             }
             m.apply_body_hit(p, actor, &mut self.equipment_hits, &self.rules, &mut self.effects)?;
-            if bite {m.record_bite_hit(p);}
+            if bite {m.record_bite_hit(p); m.king_bite_status(actor)?;}
             m.consumed=true;
             return Ok(Some(true));
         }
@@ -338,6 +386,7 @@ impl Battle {
             return Ok(Some(false));
         }
         let stats = m.attack_values();
+        let controller = apc.and_then(|i| self.apcs[i].master).unwrap_or(p.target[1]);
         let victim = if actor.runtime.network_identity == Some(p.target) {
             &mut *actor
         } else {
@@ -352,7 +401,16 @@ impl Battle {
         ) else {
             return Ok(Some(false));
         };
-        o.hit_result(now, p.stuck)?;
+        if matches!(o.definition.index, 30004 | 30005) {
+            if !o.attack_enabled || !o.history.objects.insert(key(p.target)) {
+                return Ok(Some(false));
+            }
+            if o.definition.index == 30004 && let Some(zombie) = &mut m.zombie {
+                zombie.eye_contact(o, p.stuck, controller, (controller == self.roster.local).then_some(&mut *victim))?;
+                o.attack_enabled = false;
+            }
+        }
+        o.native_notified_hit(p, now)?;
         o.native_contact_target(target, p.stuck, now)?;
         let Some(attack) = o.attack.clone() else {
             return Ok(Some(false));
@@ -376,6 +434,7 @@ impl Battle {
             contact,
             &mut self.effects,
             Some(p),
+            None,
         )?;
         o.finish_temporary_contact();
         if m.master() == Some(self.roster.local) {
@@ -423,9 +482,7 @@ impl Monster {
                 self.data.attack_slot(0).context("missing contact ATK")?,
             _ => return Ok(()),
         };
-        let Some(attack) = self.data.skills[i]
-            .active_attack(self.attack_body(),self.act_movement.as_deref(), self.animation.frame.unwrap_or_default())
-        else {
+        let Some(attack) = self.contact_attack(i) else {
             return Ok(());
         };
         let enchant=self.enchanted_attack(attack);
@@ -457,6 +514,7 @@ impl Monster {
             },
             effects,
             Some(p),
+            None,
         )?;
         Ok(())
     }

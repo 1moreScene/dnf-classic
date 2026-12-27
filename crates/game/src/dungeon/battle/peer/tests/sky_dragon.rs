@@ -1,6 +1,234 @@
 //! 龙人之塔原房间回归。
 use super::*;
 
+/// 对应 8170C0 和 817170 的原指令序列。连续接触、延迟检查和换招各自保留实例基准。
+#[test]
+fn sky_dragon_palace_statue_repeat() -> Result<()> {
+    let (_, _, mut b, _) = placement_fixture(2412, 0, 28)?;
+    let m = &mut b.monsters[0];
+    assert_eq!(m.info.monster_index, 80);
+    m.wake = None;
+    m.probe_attack(0, 0)?;
+    for (now, contact, due) in [
+        (100, false, false),
+        (290, true, false),
+        (400, true, false),
+        (1099, false, false),
+        (1100, false, true),
+        (2350, false, true),
+        (2350, false, false),
+        (4000, false, false),
+        (4001, false, true),
+    ] {
+        match now {
+            4000 => m.switch(State::Waiting, now)?,
+            4001 => m.probe_attack(0, now)?,
+            _ => {}
+        }
+        m.consumed = true;
+        m.champion_contacts.insert([0x111, 11]);
+        m.advance_statue_repeat(now);
+        assert_eq!(!m.consumed, due, "{now}");
+        assert_eq!(m.champion_contacts.is_empty(), due);
+        if contact {
+            m.statue_contact();
+        }
+    }
+    Ok(())
+}
+
+/// 500D20 首次分派只初始化模式。已有目标的翼龙和龙人在下一次 +60C 分流。
+#[test]
+fn sky_dragon_palace_initial_mode() -> Result<()> {
+    for (map, row, level, first, second) in [
+        (1601, 0, 21, 13, 17),
+        (1601, 3, 21, 13, 17),
+        (1601, 4, 21, 13, 4),
+        (1601, 7, 21, 13, 4),
+        (1601, 15, 21, 15, 4),
+        (2409, 2, 28, 13, 4),
+    ] {
+        let (_, _, mut b, _) = placement_fixture(map, row, level)?;
+        let m = &mut b.monsters[0];
+        if m.info.monster_index == 71 {
+            m.info.monster_type = 3;
+        }
+        m.native_ai_mode.mode = 0;
+        m.native_ai_mode.pattern = 0;
+        m.dragon_mode(true, 334, || unreachable!())?;
+        assert_eq!(m.native_ai_mode.mode, first, "{map}/{row}");
+        m.dragon_mode(true, 668, || unreachable!())?;
+        assert_eq!(m.native_ai_mode.mode, second, "{map}/{row}");
+    }
+    Ok(())
+}
+
+/// 休斯的原槽一经攻击者回调先写剩余 HP，再由受体处理 ATK。STUCK 不触发额外请求。
+#[test]
+fn sky_dragon_palace_heart() -> Result<()> {
+    let (pvf, _, mut b, _) = placement_fixture(2409, 2, 28)?;
+    let m = &mut b.monsters[0];
+    let [x, y, _] = m.position();
+    m.probe_attack(1, 0)?;
+    let data = m.data.clone();
+    let attack = data.skills[1].attack.as_ref().unwrap();
+    let bounds = CollisionBox::from_bounds([x + 10, y - 4, 35, 20, 12, 19]);
+    for (hp, stuck, control) in [
+        (101, false, true),
+        (101, true, true),
+        (101, false, false),
+        (2, false, true),
+    ] {
+        let mut player = actor(&pvf, 11, [x + 50, y, 0])?;
+        player.runtime.hp.value = hp;
+        let packet = hit::contact_packet(&mut player, m.identity(), [0x111, 11], bounds, stuck);
+        let (actual, _) = Monster::strike_packet(
+            (&data, MONSTER, 0.),
+            &m.attack_values(),
+            m.identity(),
+            m.position(),
+            &mut vec![],
+            &mut player,
+            &b.rules,
+            attack,
+            1,
+            Contact {
+                bounds,
+                direction: facing(true),
+                facing: facing(true),
+                custom: None,
+            },
+            &mut b.effects,
+            Some(&packet),
+            Some((m, control, &mut b.hits)),
+        )?;
+        assert_eq!(actual, stuck);
+        let reports = &player.runtime.damage.reports;
+        if stuck {
+            assert!(reports.is_empty());
+            assert_eq!(player.runtime.hp.value, hp);
+        } else if control {
+            assert_eq!(reports.len(), 2);
+            let report = &reports[0];
+            let delta = hp - hp / 3;
+            assert_eq!(
+                (report.damage, report.applied, report.hp),
+                (delta, delta, hp / 3)
+            );
+            assert!(report.critical);
+            assert_eq!(
+                (report.attacker, report.target),
+                (m.identity(), [0x111, 11])
+            );
+            assert_eq!(reports[1].applied, hp / 3 - player.runtime.hp.value);
+        } else {
+            assert_eq!(reports.len(), 1);
+        }
+    }
+    let (_, _, mut other, _) = placement_fixture(1601, 4, 21)?;
+    let target = &mut other.monsters[0];
+    target.info.monster_unique_id += 1;
+    target.hp = 101;
+    m.heart_monster(target, bounds, 5)?;
+    assert_eq!(target.hp, 33);
+    assert_eq!(target.sync.reports[0].damage, 68);
+    Ok(())
+}
+
+/// 受体 22 发送 13，休斯控制席 11 的 +40C 不得写远端角色，14 仍携带完整差额。
+#[test]
+fn sky_dragon_palace_heart_peer() -> Result<()> {
+    let (pvf, room, mut host, group) = placement_fixture(2409, 2, 28)?;
+    let (_, _, mut peer, _) = placement_fixture(2409, 2, 28)?;
+    host.install_control(11, Some(group), 0);
+    peer.install_control(22, Some(group), 0);
+    for b in [&mut host, &mut peer] {
+        b.monsters[0].set_master(Some(11), 0);
+        b.monsters[0].probe_attack(1, 0)?;
+    }
+    let m = &mut peer.monsters[0];
+    let [x, y, _] = m.position();
+    let data = m.data.clone();
+    let attack = data.skills[1].attack.as_ref().unwrap();
+    let mut player = actor(&pvf, 22, [x + 50, y, 0])?;
+    let mut remote = actor(&pvf, 22, [x + 50, y, 0])?;
+    remote.runtime.controlling = false;
+    remote.runtime.hp.value = 101;
+    let bounds = CollisionBox::from_bounds([x + 10, y - 4, 35, 20, 12, 19]);
+    let packet = hit::contact_packet(&mut player, m.identity(), [0x111, 22], bounds, false);
+    Monster::strike_packet(
+        (&data, MONSTER, 0.),
+        &m.attack_values(),
+        m.identity(),
+        m.position(),
+        &mut vec![],
+        &mut player,
+        &peer.rules,
+        attack,
+        1,
+        Contact {
+            bounds,
+            direction: facing(true),
+            facing: facing(true),
+            custom: None,
+        },
+        &mut peer.effects,
+        Some(&packet),
+        Some((m, false, &mut peer.hits)),
+    )?;
+    assert_eq!(peer.hits.len(), 1);
+    let remaining = player.runtime.hp.value;
+    let mut messages = Vec::new();
+    peer.collect_peer([0x111, 22], [0; 2], 50, &mut messages)?;
+    let payload = transfer(1, messages)?
+        .into_iter()
+        .find(|p| p.opcode == HIT)
+        .unwrap();
+    let hit = HitPacket::decode_body(&payload.body)?;
+    let map = &room.collision;
+    assert_eq!(
+        host.receive_native_contact(11, &hit, &mut remote, map, 50)?,
+        Some(false)
+    );
+    assert_eq!(
+        host.receive_native_contact(22, &hit, &mut remote, map, 50)?,
+        Some(true)
+    );
+    assert_eq!(
+        host.receive_native_contact(22, &hit, &mut remote, map, 50)?,
+        Some(false)
+    );
+    assert_eq!(remote.runtime.hp.value, 101);
+    let reports = host.take_native_damage_reports();
+    assert_eq!(reports.len(), 1);
+    let mut messages = Vec::new();
+    host.collect_peer([0x111, 11], [0; 2], 51, &mut messages)?;
+    let payload = transfer(0, messages)?
+        .into_iter()
+        .find(|p| p.opcode == HP_DAMAGE)
+        .unwrap();
+    let p = HpDamagePacket::decode_body(&payload.body)?;
+    assert_eq!(p, reports[0].0);
+    assert_eq!((p.hp, p.damage, p.applied, p.critical), (101, 68, 68, true));
+    let mut bad = p;
+    bad.contact_remaining[1] += 1;
+    assert_ne!(
+        peer.receive_native_damage(11, &bad, &mut player, map)?,
+        Some(true)
+    );
+    assert_eq!(
+        peer.receive_native_damage(11, &p, &mut player, map)?,
+        Some(true)
+    );
+    assert_ne!(
+        peer.receive_native_damage(11, &p, &mut player, map)?,
+        Some(true)
+    );
+    assert_eq!(player.runtime.hp.value, remaining);
+    assert_eq!(player.runtime.damage.reports.len(), 1);
+    Ok(())
+}
+
 /// 五种常驻模板保留攻击表的空洞、原始下标和实际 ANI。
 #[test]
 fn sky_dragon_slots() -> Result<()> {
@@ -75,8 +303,9 @@ fn sky_dragon_guard_and_spark() -> Result<()> {
     m.probe_attack(1, 0)?;
     assert!(m.dragon_heart());
     assert_eq!(m.attached.len(), 2);
-    super::super::super::sky_dragon::heart(&mut player)?;
-    assert_eq!(player.runtime.hp.value, hp - hp / 3);
+    let contact = CollisionBox::from_bounds([x + 10, y - 4, 35, 20, 12, 19]);
+    m.heart_character(&mut player, contact)?;
+    assert_eq!(player.runtime.hp.value, hp / 3);
     assert!(m.dragon_rise(100)?);
     assert_eq!(m.state_packet().arguments, vec![3]);
     assert_eq!(m.attached.len(), 1);
@@ -90,9 +319,11 @@ fn sky_dragon_guard_and_spark() -> Result<()> {
     atk.attack_type = 0;
     for (kind, expected) in [(0, 34), (1, 25), (2, 100)] {
         atk.hit_attack_type = kind;
-        let mut amount = 100;
-        m.dragon_contact(&atk, x + 40, &mut amount, true, None, 210, || 0)?;
-        assert_eq!(amount, expected);
+        let mut response = m.monster_defense(&atk, false);
+        m.dragon_guard(&atk, x + 40, contact, &mut response, true, 210)?;
+        assert_eq!((response.kind, response.damage_percent), (2, expected));
+        let effects = &m.objects.effects;
+        assert_eq!(effects[effects.len() - 2].position, [x + 20, y, 44]);
     }
     let axis = m.attack_motion.axes.unwrap()[0];
     assert_eq!(
@@ -103,9 +334,33 @@ fn sky_dragon_guard_and_spark() -> Result<()> {
         ),
         (-300., 3000, 100)
     );
-    let mut amount = 100;
-    m.dragon_contact(&atk, x - 40, &mut amount, true, None, 220, || 0)?;
-    assert_eq!(amount, 100);
+    atk.absolute_damage = 100;
+    atk.hit_attack_type = 0;
+    let before = m.hp;
+    let hit = MonsterHit {
+        object: None,
+        immediate: None,
+        attacker: [0x111, 11],
+        attack: atk.clone(),
+        hit: Contact {
+            bounds: contact,
+            direction: facing(false),
+            facing: facing(false),
+            custom: None,
+        },
+        now: 215,
+        controller: true,
+        seed: 0,
+    };
+    m.apply_hit(&mut player, &b.rules, hit, &mut b.effects, false)?;
+    let report = m.sync.reports.last().unwrap();
+    assert_eq!(report.response, 2);
+    assert_eq!(report.applied, before - m.hp);
+    assert!(report.applied > 0 && b.effects.is_empty());
+    assert_eq!(m.state, State::Custom(0));
+    let mut response = m.monster_defense(&atk, false);
+    m.dragon_guard(&atk, x - 40, contact, &mut response, true, 220)?;
+    assert_eq!((response.kind, response.damage_percent), (0, 100));
     assert_eq!(m.state, State::Waiting);
     Ok(())
 }
@@ -431,20 +686,13 @@ fn sky_dragon_alert() -> Result<()> {
         m.set_master(Some(11), 0);
     }
     let target = [0x111, 22];
-    for (i, t, r) in [(2, 5000, 0), (2, 5001, 60), (3, 10001, 0), (2, 5001, 59)] {
-        let m = &mut b.monsters[i];
-        let mut damage = 1;
-        m.dragon_contact(
-            &Default::default(),
-            0,
-            &mut damage,
-            true,
-            Some(target),
-            t,
-            || r,
-        )?;
+    for (i, t, r, projectile) in [
+        (2, 5000, 0, true), (2, 5001, 60, true), (3, 10001, 0, true),
+        (2, 5001, 59, false), (2, 5001, 59, true),
+    ] {
+        b.monsters[i].dragon_alert(projectile, Some(target), t, || r);
         b.finish_dragons(t)?;
-        assert_eq!(b.summons.created.len(), usize::from(r == 59));
+        assert_eq!(b.summons.created.len(), usize::from(r == 59 && projectile));
     }
     let msg = MonsterMessagePacket::decode_body(&b.summons.created[0].body)?;
     assert_eq!(msg.arguments, [22, 0x111]);

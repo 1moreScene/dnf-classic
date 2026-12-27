@@ -187,6 +187,40 @@ impl DieMonster {
     }
 }
 
+/// 4AA090 的命令 42。第一项是被动对象模板号，不能用怪物运行编号查表。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DestroyPassiveObject {
+    pub index: u16,
+    pub random: u16,
+}
+
+impl DestroyPassiveObject {
+    /// 4AA10F…4AA214 写 FFFF、空统计、空贡献、零坐标和被动对象标志。
+    pub fn body(self) -> Vec<u8> {
+        let mut bytes = vec![0; 29];
+        bytes[..2].copy_from_slice(&self.index.to_le_bytes());
+        bytes[2..4].copy_from_slice(&u16::MAX.to_le_bytes());
+        bytes[26] = 1;
+        bytes[27..].copy_from_slice(&self.random.to_le_bytes());
+        bytes
+    }
+
+    /// 先按贡献行数定位标志。普通怪物保留原解析入口，被动对象只接受本版实际写出的字段。
+    pub fn parse(b: &[u8]) -> Result<Option<Self>> {
+        let Some(&count) = b.get(20) else { return Ok(None) };
+        if b.get(26 + 10 * usize::from(count)) != Some(&1) {
+            return Ok(None);
+        }
+        let mut r = Reader::new(b);
+        let index = r.u16()?;
+        ensure!(r.u16()? == u16::MAX && r.take(22)? == [0; 22] && r.u8()? == 1,
+            "invalid passive object destruction");
+        let random = r.u16()?;
+        r.padding()?;
+        Ok(Some(Self { index, random }))
+    }
+}
+
 #[derive(Debug, Copy, Clone, Serialize, PartialEq, Eq)]
 pub struct GroundItem {
     pub uid: u16,

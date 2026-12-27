@@ -153,3 +153,27 @@ fn wide_chat_layout() -> Result<()> {
     mobile::configure(previous as u32, mobile::HEIGHT as u32);
     Ok(())
 }
+
+/// A5D3F0 的最后一条覆盖限时正文，两条正文均写入系统消息。核对原图与重绘。
+#[test]
+fn cold_boy_system_announcement() -> Result<()> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    assets.mount("game-ui-resources.json")?;
+    assets.mount("skill-quickslot-resources.json")?;
+    assets.load_chinese_numbered_strings()?;
+    assets.equipment()?;
+    let mut font = Font::new(assets.font()?)?;
+    let mut chat = CNRDChatting::default();
+    chat.update(&mut font, 0, true, false)?;
+    for id in [0x1055, 0x128e] {
+        chat.announce(assets.strings.getStr(id)?.to_owned(), 0xff00fafa_u32.to_le_bytes());
+    }
+    assert_eq!(chat.pending.len(), 2);
+    for (age, alpha) in [(0, Some(255)), (3000, Some(255)), (3500, Some(127)), (4000, None)] {
+        chat.update(&mut font, age, true, false)?;
+        assert_eq!(chat.announcement_alpha(), alpha);
+        frame(&mut assets, &mut font, &chat, 100, 0, &format!("cold-heart-{age}"))?;
+    }
+    Ok(())
+}

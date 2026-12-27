@@ -18,6 +18,7 @@ enum Change {
     Status(usize, bool),
     Element(usize, bool),
     Enable(usize, bool),
+    Add(usize, f32),
     Multiply(usize, f32),
     Divide(usize, f32),
 }
@@ -34,7 +35,7 @@ impl Monster {
     }
 
     /// 50C3F0 先筛除自身、异队和死亡对象。501ED0 用对象距离和视野的 1.4 倍。
-    fn sees_ally(&self, other: &Monster) -> bool {
+    pub(super) fn sees_ally(&self, other: &Monster) -> bool {
         if std::ptr::eq(self, other) || self.team() != other.team() {
             return false;
         }
@@ -88,6 +89,16 @@ impl Monster {
         }
     }
 
+    /// 8386F0 只在血腥反应切换时改变原始攻击槽一的概率。
+    pub(super) fn zombie_bite_rate(&mut self, bleeding: bool) {
+        self.change_condition(&[if bleeding { Change::Multiply(1, 1.3) } else { Change::Divide(1, 1.3) }]);
+    }
+
+    /// 46F2F0 对 +2610 同一原始攻击槽的首列作单精度加法，实例间不共享修改。
+    pub(super) fn add_attack_chance(&mut self, slot:usize, amount:f32) {
+        self.change_condition(&[Change::Add(slot,amount)]);
+    }
+
     /// 4AE1F0、5151A0 依次乘除单精度值。每只怪物首次修改概率时才复制模板的首列。
     fn change_condition(&mut self, changes: &[Change]) {
         use Change::*;
@@ -112,13 +123,15 @@ impl Monster {
                         self.attack_timers[i].set_enabled(value);
                     }
                 }
-                Multiply(slot, factor) | Divide(slot, factor) => {
+                Multiply(slot, factor) | Divide(slot, factor) | Add(slot,factor) => {
                     if self.condition_rates.is_empty() {
                         self.condition_rates = self.data.attack_kinds.iter()
                             .map(|kind| kind.parameters[0]).collect();
                     }
                     if let Some(p) = self.condition_rates.get_mut(slot) {
-                        if matches!(change, Multiply(..)) {
+                        if matches!(change,Add(..)) {
+                            *p += factor;
+                        } else if matches!(change, Multiply(..)) {
                             *p *= factor;
                         } else {
                             *p /= factor;
@@ -126,6 +139,14 @@ impl Monster {
                     }
                 }
             }
+        }
+    }
+
+    /// 46F2F0、46F410 仅在同一条件列进出零时加减该项。另一列的变化不能叠乘或重置装备倍率。
+    pub(super) fn condition_multiplier(&mut self, kind: i32, delta: f32, old: i32, new: i32) {
+        if (old == 0) != (new == 0) {
+            let rate = self.native_multipliers.get(&kind).copied().unwrap_or(1.);
+            self.set_native_attribute_multiplier(kind, if new == 0 { rate + delta } else { rate - delta });
         }
     }
 
@@ -148,12 +169,39 @@ impl Monster {
         self.lord_condition(old,new);
         if self.hunter.is_some() {self.hunter_condition(old,new);}
         self.zealot_condition(new);
+        // 81A719、81A606 在树精的低生命回调读写 +230。树魔的 81AD72、81AC8A 只改原槽一概率。
+        if mob == 500 {
+            self.condition_multiplier(11, 1., old[0], new[0]);
+        }
+        // 84FA37 和 84FB8D 撤销和进入同伴列零时分别减、加 +240，不改变移动倍率。
+        if native_rtti::sharedo(mob) {
+            self.condition_multiplier(10, 0.2, old[1], new[1]);
+        }
         self.condition = Some(value);
         true
     }
 }
 
+impl Monster {
+    /// 84FB9D 只在第二列切入零时检查房间实例数，不能用视野内同伴数替换。
+    fn apply_room_condition(&mut self, value: [u8; 2], instances: usize, now: i32) -> bool {
+        let entering = value[1] == 0 && self.condition.is_none_or(|old| old[1] != 0);
+        if !self.apply_condition(value) {
+            return false;
+        }
+        if entering && instances <= 2 && native_rtti::sharedo(self.info.monster_index) {
+            self.start_sharedo_chilling(now, false);
+        }
+        true
+    }
+}
+
 impl Battle {
+    /// 510BB4 构造计入，504688 在析构时移出。倒地或死亡演出仍占用这个位置。
+    fn condition_instances(&self) -> usize {
+        self.monsters.iter().filter(|m| !m.acknowledged).count()
+    }
+
     /// 51E202、51D039 每秒在对象更新后检查本机控制且处于站立状态的怪物。单人同样生效。
     pub(super) fn update_conditions(&mut self, now: i32) {
         if now.wrapping_sub(self.condition_clock) < 1000 {
@@ -181,9 +229,10 @@ impl Battle {
                 changes.push((i, next));
             }
         }
+        let instances = self.condition_instances();
         for (i, next) in changes {
             let m = &mut self.monsters[i];
-            m.apply_condition(next);
+            m.apply_room_condition(next, instances, now);
             m.publish_condition = members > 1;
         }
     }
@@ -217,6 +266,7 @@ impl Battle {
         if sender == self.roster.local || !self.roster.members.contains(&Some(sender)) {
             return false;
         }
+        let instances = self.condition_instances();
         let mut changed = false;
         for row in rows {
             if matches!(row.hp, 0 | 2)
@@ -229,7 +279,7 @@ impl Battle {
                         && m.master() == Some(sender)
                 })
             {
-                changed |= m.apply_condition([row.hp, row.allies]);
+                changed |= m.apply_room_condition([row.hp, row.allies], instances, m.last.unwrap_or(m.created));
             }
         }
         changed

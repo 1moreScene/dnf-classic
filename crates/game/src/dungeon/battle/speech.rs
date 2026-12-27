@@ -47,15 +47,58 @@ impl Lines {
     }
 }
 
-pub(super) struct Request {
-    group: i32,
-    index: usize,
-    random_gate: bool,
+pub(super) enum Request {
+    Situation {
+        group: i32,
+        index: usize,
+        chance: Option<u32>,
+    },
+    Frame(Arc<crate::action::FrameWeights>, usize),
+    Action(String),
+    Restart,
+}
+
+/// AE4BB3 和 AE4CF5 的帧发言标志随 ACT 实例重置。保留同一更新中旧动作和新动作的先后关系。
+#[derive(Default)]
+pub(super) struct Queue {
+    pending: Vec<Request>,
+    played: Vec<usize>,
+    last: Option<TextValue>,
+}
+
+impl Queue {
+    /// 没有未取发言时立即清空已播放帧，避免空动作排入请求。
+    pub(super) fn restart(&mut self) {
+        if self.pending.is_empty() {
+            self.played.clear();
+        } else if !matches!(self.pending.last(), Some(Request::Restart)) {
+            self.pending.push(Request::Restart);
+        }
+    }
+
+    /// 帧和行为发言均按进入动作的先后顺序交给同一气泡。
+    pub(super) fn push(&mut self, request: Request) {
+        self.pending.push(request);
+    }
+}
+
+/// 501510 接受原文字或脚本引用。发言对象保留脚本表号，由客户端装载当前语言。
+fn action_text(text: &str) -> Option<TextValue> {
+    if text.starts_with('<') && text.contains("::") {
+        TextValue::reference(text).ok()
+    } else {
+        Some(TextValue::Literal { text: text.into() })
+    }
 }
 
 impl Monster {
     /// 5041D0 固定下标越界时不发言，-1 用 X、Y 和对象号的和构造局部种子。
     pub(super) fn request_speech(&mut self, group: i32, index: Option<usize>, random_gate: bool) {
+        self.request_speech_with_chance(group,index,random_gate.then_some(15));
+    }
+
+    /// 862B63 与 864EB3 在请求固定台词前各有独立概率，不能再叠加 15%。
+    pub(super) fn request_speech_with_chance(&mut self, group:i32,index:Option<usize>,chance:Option<u32>) {
         if self.hp <= 0 && group != 22 {
             return;
         }
@@ -70,10 +113,10 @@ impl Monster {
             crate::random::SeededRandom { seed }.next_value() as usize % lines.len()
         });
         if index < lines.len() {
-            self.speech.push(Request {
+            self.speech.push(Request::Situation {
                 group,
                 index,
-                random_gate,
+                chance,
             });
         }
     }
@@ -88,27 +131,7 @@ impl Monster {
         if self.hp <= 0 || self.acknowledged {
             return;
         }
-        let seen = std::iter::once(player)
-            .chain(party.others.iter().copied())
-            .map(|p| (p, p.runtime.pvp_group.unwrap_or(0)))
-            .chain(
-                apcs.iter()
-                    .filter(|a| !a.acknowledged && !a.unsummoning())
-                    .map(|a| (&a.player, a.team)),
-            )
-            .any(|(p, team)| {
-                !p.runtime.hp.dead
-                    && !p.effects.camouflaged
-                    && !(200..=204).contains(&team)
-                    && crate::combat::relation::EnemyRelationContext::dungeon(
-                        self.team().into(),
-                        team.into(),
-                        self.confused(),
-                        false,
-                        0x111,
-                    )
-                    && self.sees(p.runtime.position())
-            });
+        let seen = self.has_nearby_enemies(player, party, apcs, 0x111, None, 1);
         self.observe_speech_visibility(seen);
     }
 
@@ -137,12 +160,40 @@ impl Monster {
 
     /// 539ADB 在同帧用最后一次成功的台词替换正文，文本解析和气泡寿命交给客户端。
     pub fn take_speech(&mut self, mut roll: impl FnMut() -> u32) -> Option<&TextValue> {
-        let mut shown = None;
-        for request in self.speech.drain(..) {
-            if !request.random_gate || roll() % 100 < 15 {
-                shown = self.data.speech.0[&request.group].get(request.index);
+        self.speech.last = None;
+        for request in self.speech.pending.drain(..) {
+            let line = match request {
+                Request::Restart => {
+                    self.speech.played.clear();
+                    continue;
+                }
+                Request::Situation {
+                    group,
+                    index,
+                    chance,
+                } => {
+                    if chance.is_some_and(|limit|roll()%100>=limit) {
+                        continue;
+                    }
+                    self.data.speech.0[&group].get(index).cloned()
+                }
+                // AE4CEF 和 AF0D7C 都直接调用 +568，不再叠加 MOB 的 15%。
+                Request::Frame(lines, frame) => {
+                    if self.speech.played.contains(&frame) {
+                        continue;
+                    }
+                    let Some(text) = lines.choose_with(frame as i32, &mut roll) else {
+                        continue;
+                    };
+                    self.speech.played.push(frame);
+                    action_text(text)
+                }
+                Request::Action(text) => action_text(&text),
+            };
+            if line.is_some() {
+                self.speech.last = line;
             }
         }
-        shown
+        self.speech.last.as_ref()
     }
 }

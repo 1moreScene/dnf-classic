@@ -194,6 +194,7 @@ fn temple_spirit_contact() -> Result<()> {
                 contact,
                 &mut host.effects,
                 Some(&packet),
+                None,
             )?;
             let statuses = &player.runtime.resources.statuses;
             assert_eq!(

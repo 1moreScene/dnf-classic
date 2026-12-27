@@ -4,7 +4,7 @@ use crate::particle_scene::{GraphicSource,MotionEmitter};
 
 pub(in crate::passive_object) struct HalloweenDefinition {layers:[AttachedClip;2],fire:Arc<GraphicSource>,child:Arc<ObjectDefinition>}
 pub(in crate::passive_object) struct HalloweenSubDefinition {particles:[Arc<GraphicSource>;3]}
-pub(in crate::passive_object) struct Halloween {fraction:u16,pub(in crate::passive_object) scale:f32,emitted:bool}
+pub(in crate::passive_object) struct Halloween {fraction:Option<u16>,pub(in crate::passive_object) scale:f32,emitted:bool}
 impl HalloweenDefinition {
     /// 695460装ETC0/1到负一/正一层，并以500ms偏移启动原ShootingStarFire发射器。
     pub(in crate::passive_object) fn load(pvf:&Archive,owner:&str,names:&[String])->Result<Arc<Self>> {
@@ -39,7 +39,7 @@ impl PassiveObject {
             }
             _=>return Ok(()),
         }
-        self.mage_halloween=Some(Halloween{fraction:0,scale:1.,emitted:false});Ok(())
+        self.mage_halloween=Some(Halloween{fraction:None,scale:1.,emitted:false});Ok(())
     }
     /// 694D70/694F70共用原WORD蓄力比例；主体、爆炸分别读取0/1与2/3伤害列。
     pub(in crate::passive_object) fn install_halloween(&mut self,source:&CharacterRuntime,modifier:&mut SkillModifierChain,data:&[u8])->Result<()> {
@@ -70,15 +70,16 @@ impl PassiveObject {
         }else {
             self.scale_motion(scale)?;for layer in &mut self.attached {layer.scale=scale;}
         }
-        self.mage_halloween=Some(Halloween{fraction,scale,emitted:false});Ok(())
+        self.mage_halloween=Some(Halloween{fraction:Some(fraction),scale,emitted:false});Ok(())
     }
-    /// 原+2CC以当前父OBJ为创建者，后继保留技能等级及相同WORD，Z明确落在地面。
+    /// 6952E5…695317 的 +2CC 转交 +81C/+820。怪物 ACT 没有附加数据，角色的零蓄力仍是两个字节。
     pub(in crate::passive_object) fn halloween_creation(&self)->Option<source_creation::Creation> {
         let factory::Class::HalloweenBuster(definition)=&self.definition.class else{return None};
         let state=self.mage_halloween.as_ref()?;let [x,y,_]=self.position();
         Some(source_creation::Creation{definition:definition.child.clone(),level:self.level,position:[x,y,0],right:self.motion.right,
             owner:self.peer_id,master:Some(self.candidate().key),controller:self.creation_controller.or(self.peer_id),
-            data:state.fraction.to_le_bytes().to_vec(),fixed_axes:[false,false,true],character_parameters:true})
+            data:state.fraction.map(|value| value.to_le_bytes().to_vec()).unwrap_or_default(),
+            fixed_axes:[false,false,true],character_parameters:state.fraction.is_some()})
     }
     /// 6951D0只在Z大于30时推进火焰；落地先创建23014后注销。695340按主体结束位注销爆炸。
     pub(in crate::passive_object) fn advance_halloween(&mut self)->Result<()> {

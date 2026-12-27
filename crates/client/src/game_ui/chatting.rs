@@ -76,6 +76,8 @@ pub struct CNRDChatting {
     #[serde(skip)]
     now_ms: u64,
     #[serde(skip)]
+    announcement:Option<(u64,String,[u8;4])>,
+    #[serde(skip)]
     dungeon: bool,
 }
 
@@ -98,6 +100,7 @@ impl Default for CNRDChatting {
             top: 53,
             party_enabled: false,
             now_ms: 0,
+            announcement:None,
             dungeon: false,
         }
     }
@@ -200,6 +203,18 @@ impl CNRDChatting {
     /// 本地提示复用系统消息页的筛选和配色，不通过玩家发言协议发送。
     pub(crate) fn system_notice(&mut self, kind: u8, text: String) {
         self.system_notice_color(kind, text, None);
+    }
+
+    /// A5D3F0 覆盖限时正文并重启四秒计时，A5D4D1 仍把每条原文写入系统页。
+    pub(crate) fn announce(&mut self,text:String,rgba:[u8;4]) {
+        self.announcement=Some((self.now_ms,text.clone(),rgba));
+        self.system_notice_color(31,text,Some(rgba));
+    }
+
+    /// A59FB0 前三秒全亮，最后一秒由 BC7400 插值。背景透明度另限制在 200。
+    fn announcement_alpha(&self)->Option<u8> {
+        let elapsed=self.now_ms.saturating_sub(self.announcement.as_ref()?.0);
+        (elapsed<4000).then(|| (255*(4000-elapsed).min(1000)/1000) as u8)
     }
 
     /// A5BD20 接受调用处指定的颜色，未指定时沿用该消息类别的默认色。
@@ -345,6 +360,12 @@ impl CNRDChatting {
         }
         self.party_enabled = enabled;
         changed |= self.flush(font)?;
+        if self.announcement.is_some() {
+            match self.announcement_alpha() {
+                None => {self.announcement=None;changed=true;}
+                Some(alpha) => changed|=alpha!=255,
+            }
+        }
         Ok(changed || scene_changed)
     }
 
@@ -675,6 +696,15 @@ impl CNRDChatting {
             for state in &mut scene.states[first..] {
                 state.position[1] += dy;
             }
+        }
+        // A5A055…A5A0CA 用 A5A9E6 装入的 Chatting2.img，提示本身不随聊天记录滚动。
+        if let Some((_,text,rgba))=&self.announcement && let Some(alpha)=self.announcement_alpha() {
+            let bg=layout::image(scene,assets,"chat:announcement",IMAGE,68,[71,352])?;
+            scene.set_alpha(bg,alpha.min(200))?;
+            let width=font.width(text)?;
+            let mut color=*rgba;
+            color[3]=alpha;
+            layout::text(scene,assets,font,"chat:announcement:text",text,[71,361,width,0],color)?;
         }
         self.input.build(scene, assets, font, self.party_enabled)
     }

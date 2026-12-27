@@ -1514,7 +1514,7 @@ fn serve(socket: TcpStream, shared: Arc<Shared>, mut permit: admission::Permit) 
                 let accepted = {
                     let mut store = shared.actor_store(session.channel,actor_id)?;
                     if matches!(packet.opcode, wire::peer::CREATE_APC | wire::peer::DESTROY_OBJECT) {
-                        session.register_equipment_apc(&mut store, &packet)?;
+                        session.register_summoned_apc(&mut store, &packet)?;
                         false
                     } else {
                         session.register_master(&mut store, &packet)?

@@ -1,7 +1,11 @@
-//! 7B94C0、7B95F0 构造的 CNStarFish、CNStarFishRukuku。分裂标志属于实例，不能随攻击重置。
+//! CNStarFish 及其派生类。分裂标志、吞噬目标与墨汁时钟属于实例，不随攻击重置。
+mod devourer;
+mod king;
 use super::*;
 use crate::character::active_status::ActiveStatus;
+pub(super) use devourer::edible;
 use dnf_protocol::peer::{ObjectMessage, SetStatePacket, SummonMonster, SummonPacket};
+pub(super) use king::KingData;
 
 #[derive(Default, PartialEq)]
 enum Division {
@@ -14,6 +18,10 @@ enum Division {
 
 #[derive(Default)]
 pub(super) struct Instance {
+    king: Option<Box<king::King>>,
+    devourer: Option<Box<devourer::Devourer>>,
+    pub(super) captor: Option<[u16; 2]>,
+    pub(super) devoured: bool,
     division: Division,
     blind: bool,
     completed: bool,
@@ -24,9 +32,10 @@ impl Monster {
     /// 次数满足时 82F622 另取等级十五的表值，通过 +424 尝试等级为施放者等级加十五的状态。
     pub(super) fn starfish_blind(&mut self, player: &mut PlayerCharacter) -> Result<()> {
         let r = &mut player.runtime;
-        let local = self
-            .bite_target()
-            .is_some_and(|id| Some(id) == r.network_identity && self.biting(id));
+        let local = self.starfish_slot(0)
+            && self
+                .bite_target()
+                .is_some_and(|id| Some(id) == r.network_identity && self.biting(id));
         let blind = ActiveStatus::Blind;
         if self.starfish.blind == local {
             return Ok(());
@@ -60,9 +69,40 @@ impl Monster {
         self.starfish.completed = true;
     }
 
-    /// 这两张虚表的 +194、+238、+60C 相同。吞噬者与王另有派生覆盖。
+    /// 82D2E0、8304A0、82D2B0 在注册和进入首个待机时初始化各自的独立字段。
+    pub(super) fn init_starfish(&mut self, now: i32) -> Result<()> {
+        if self.data.attack_motion.king.is_some() {
+            self.starfish.king = Some(Box::new(king::King::new(now)));
+        }
+        if native_rtti::devourer(self.info.monster_index) {
+            self.starfish.devourer = Some(Box::default());
+            self.initialize_native_ai_mode(now)?;
+        }
+        Ok(())
+    }
+
+    /// 82FAA0 和各派生类沿同一原始槽派发。
+    pub(super) fn starfish_slot(&self, slot: usize) -> bool {
+        matches!(self.state,State::Attack(i) if self.data.skills[i].index==slot)
+    }
+
+    /// 82D330 的反射开关比较的是当前动作实例，已经松口或进入状态十七均不再判定。
+    pub(super) fn starfish_reflects(&self) -> bool {
+        if !self.starfish_actor() || self.bite_packet().is_some() {
+            return false;
+        }
+        let State::Attack(i) = self.state else {
+            return false;
+        };
+        matches!(
+            (self.data.skills[i].index, self.attack_motion.extra),
+            (1 | 4, Some(2)) | (3, None) | (5, Some(5)) | (6, Some(6))
+        )
+    }
+
+    /// 工厂给王、吞噬者以及同族召唤物安装同一基类回调。
     pub(super) fn starfish_actor(&self) -> bool {
-        matches!(self.info.monster_index, 250 | 252)
+        native_rtti::starfish(self.info.monster_index)
     }
 
     /// 82CD70 先让 50B180 更新公共模式。模式零只执行 +6DC，下次检查才进入追击。
@@ -77,14 +117,34 @@ impl Monster {
     }
 
     /// 830B5F 和 82ED20 → 4CAE0F 都从 +118 播放，在两端随换动作触发。
-    pub(super) fn enter_starfish(&mut self) {
+    pub(super) fn enter_starfish(&mut self, previous: State, now: i32) -> Result<()> {
         match self.state {
-            State::Attack(i) if matches!(self.data.skills[i].index, 0 | 1) => {
+            State::Attack(i) if matches!(self.data.skills[i].index, 0 | 1 | 2 | 6) => {
                 self.native.sounds.push("ZGM_SPRING");
             }
             State::Down => self.native.sounds.push("ZGM_DIE"),
             _ => {}
         }
+        if self.starfish.king.is_some() {
+            self.enter_king(previous, now)?;
+        }
+        if let Some(dev) = self.starfish.devourer.as_mut() {
+            dev.contact = None;
+        }
+        if self.land_rolling() {
+            self.position[2] = if self.starfish_slot(3) {
+                self.position[2].max(30.)
+            } else {
+                30.
+            };
+            if self.starfish_slot(3) {
+                self.start_horizontal_slide(self.right, 400, 200)?;
+            } else {
+                // 第一个 04 已有高度，和短冲一样要求 05 先于运动，蓄力阶段速度为零。
+                self.attack_motion.axes = Some(self.attack_physics().axes);
+            }
+        }
+        Ok(())
     }
 
     /// 82E3DF…82E47C 在父受击结束后检查剩余生命和 ATK +17C，只有 Rukuku 会创建同模板的子代。
@@ -119,10 +179,21 @@ impl Monster {
         if self.starfish.division != Division::Pending || self.hp <= 0 || self.acknowledged {
             return Ok(None);
         }
-        let [x, y, z] = self.position();
-        let mut foot = self.footprint();
         // 82DF89 对 [1,1] 仍取一次随机数。
         draw(1);
+        Ok(Some(self.launch_starfish(map, basis, Some(252), draw)?))
+    }
+
+    /// 82DF70 先取位置和初速度，来源传入 -1 时才从三种章鱼中抽取。
+    fn launch_starfish(
+        &self,
+        map: &CNRDMap,
+        basis: i32,
+        index: Option<u16>,
+        mut draw: impl FnMut(u32) -> i32,
+    ) -> Result<SummonPacket> {
+        let [x, y, z] = self.position();
+        let mut foot = self.footprint();
         for _ in 0..=100 {
             foot.position = [x + draw(40) - 20, y + draw(20) - 10, 0];
             if map.can_place_instance(&foot, self.data.floating_height, &[], &self.passage) {
@@ -131,13 +202,13 @@ impl Monster {
         }
         let data = summon::starfish_launch(|n| draw(n) as u32);
         foot.position[2] = z + 10;
-        Ok(Some(SummonPacket {
+        Ok(SummonPacket {
             channel: false,
             source: self.identity(),
             inherited: self.inheritance(),
             team: self.team(),
             monsters: vec![SummonMonster {
-                index: self.info.monster_index,
+                index: index.unwrap_or_else(|| [250, 252, 253][draw(3) as usize]),
                 level: basis.try_into()?,
                 identity: [u16::MAX; 2],
                 direction: self.right.into(),
@@ -148,7 +219,7 @@ impl Monster {
                 factory_argument: 0,
                 field_2d50: 0,
             }],
-        }))
+        })
     }
 
     /// 先核对 82E05E…82E15A 的速度、方向和出生方式，再交给通用 945597 校验控制者和身份。
@@ -162,8 +233,13 @@ impl Monster {
                 self.starfish.division,
                 Division::Available | Division::Pending
             )
-            && p.inherited == self.inheritance()
             && m.index == 252
+            && self.valid_starfish_child(p, m, basis)
+    }
+
+    /// 82DF70 的两种调用共用 16h 的继承字段和物理参数约束。
+    fn valid_starfish_child(&self, p: &SummonPacket, m: &SummonMonster, basis: i32) -> bool {
+        p.inherited == self.inheritance()
             && i32::from(m.level) == basis
             && summon::valid_starfish_launch(m)
             && m.parameters.is_none()
@@ -174,6 +250,23 @@ impl Monster {
 }
 
 impl Battle {
+    /// 遍历对象时收集命中意图，脱离本体借用后再处理其余对象。
+    pub(super) fn resolve_starfish(
+        &mut self,
+        i: usize,
+        player: &mut PlayerCharacter,
+        now: i32,
+        controller: bool,
+    ) -> Result<()> {
+        if self.monsters[i].starfish.king.is_some() {
+            self.resolve_king(i, player, now, controller)?;
+        }
+        if self.monsters[i].starfish.devourer.is_some() {
+            self.resolve_devourer(i, now, controller)?;
+        }
+        Ok(())
+    }
+
     /// 82FE00 在 +164 的新对象回调核对 UID。16h 已登记后才广播 05 的状态二十。
     pub(super) fn register_rukuku(&mut self, parent: [u16; 2], child: &Monster) {
         if child.info.monster_index == 252

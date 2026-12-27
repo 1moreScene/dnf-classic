@@ -501,12 +501,20 @@ impl DungeonScene {
         }
         let mut scene: std::sync::Arc<[_]> = scene.into();
         if let Some(traps) = &mut self.world.traps {
+            traps.world.map_cleared = self.combat.room_clear == Some(true);
             traps.world.install_bodies(bodies.clone().into());
             self.combat.battle.install_map_plant_targets(&mut traps.world,members.iter().map(|a|&a.player));
             let host = members.iter().position(|a| a.actor_id == self.combat.battle.host_actor())
                 .context("missing MAP controller")?;
             self.world.advance_traps(pvf, now, scene.clone(), host != 0,
                 Some((seats[host], &mut members[host].player.objects)))?;
+            if let Some(traps) = &self.world.traps && traps.world.gravity_changed() {
+                let adjustment = traps.world.map_gravity().adjustment;
+                for member in &mut members {
+                    member.player.runtime.set_map_gravity(adjustment)?;
+                }
+                self.combat.battle.set_map_gravity(adjustment)?;
+            }
             if let Some(traps) = &mut self.world.traps
                 && self.combat.battle.update_map_summons(
                     pvf, &self.world.collision_map, &mut members[host].player, &mut traps.world, now,

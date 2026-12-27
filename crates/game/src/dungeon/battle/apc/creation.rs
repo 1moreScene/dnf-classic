@@ -10,6 +10,15 @@ use dnf_protocol::peer::{
 };
 use dnf_pvf::monster::ai::key::{Coordinate, Creation, Spawn};
 
+/// 543360 经 BD8030 查 AIC 所在目录。54410A 根据返回指针选分支，已有 PTL 仍严格解析。
+fn key_particle(pvf: &Archive, owner: &str, name: &str) -> Result<String> {
+    if name.is_empty() {
+        return Ok(String::new());
+    }
+    let path = relative(owner, name)?;
+    Ok(if pvf.find(&path).is_ok() { path } else { String::new() })
+}
+
 impl Apc {
     /// 角色本体和已经登记的物件都通过实际双标识定位。
     pub fn owns(&self, id: [u16; 2]) -> bool {
@@ -37,16 +46,18 @@ impl Apc {
             mp: Some(self.player.usage.mp.value),
             alive: !r.hp.dead && !self.acknowledged && !self.unsummoning(),
             confused: r.has_active_status(ActiveStatus::Confuse),
-            master: self.summoned.map(|(p, _)| Key::Character(p.source)),
+            master: self.summoned.and_then(|(p, _)| {
+                (p.source[0] == dnf_protocol::peer::APC_NETWORK).then_some(Key::Character(p.source))
+            }),
             ai_target: self.ai_target,
             attack: Some((&r.resources.motions.attack).into()),
             velocity: Some(r.physics.axes.map(|x| x.velocity)),
         })
     }
-    /// 5440A6 的等级 -1 取目标等级，5442A2 的水平偏移按基准角色的方向镜像。
-    fn resolve(&self, s: &Spawn, t: Target<'_>) -> ([i32; 3], bool, i32) {
+    /// 544118 无 PTL 时按所选朝向从目标起算。5442A2 有 PTL 时才读物件的 USE MY BASEPOS。
+    fn resolve(&self, s: &Spawn, t: Target<'_>, stationary: bool) -> ([i32; 3], bool, i32) {
         let me = &self.player.runtime;
-        let base = if s.my_base {
+        let base = if s.my_base && !stationary {
             Target::Actor(&self.player)
         } else {
             t
@@ -66,7 +77,7 @@ impl Apc {
         let [bx, by, bz] = base.position();
         let [_, ty, _] = t.position();
         let summon = matches!(s.kind, Creation::Monster { .. });
-        let sign = if summon { right } else { base.right() };
+        let sign = if summon || stationary { right } else { base.right() };
         let x = bx.wrapping_add(if sign { x } else { x.wrapping_neg() });
         let pos = if summon {
             [x, ty.wrapping_add(y), z]
@@ -132,9 +143,9 @@ impl Apc {
         s: &Spawn,
         t: Target<'_>,
     ) -> Result<Option<SummonPacket>> {
-        let (position, right, level) = self.resolve(s, t);
         let owner = self.identity();
         let Creation::PassiveObject(path) = &s.kind else {
+            let (position, right, level) = self.resolve(s, t, false);
             return Ok(Some(SummonPacket {
                 source: owner,
                 team: self.team,
@@ -143,11 +154,8 @@ impl Apc {
                 monsters: vec![self.summon_row(s, position, right, level)?],
             }));
         };
-        let path = if path.is_empty() {
-            String::new()
-        } else {
-            relative(&self.ai.scripts.path, path)?
-        };
+        let path = key_particle(pvf, &self.ai.scripts.path, path)?;
+        let (position, right, level) = self.resolve(s, t, path.is_empty());
         self.create_object(pvf, net, now, s.index, level, &path, position, right)?;
         Ok(None)
     }
@@ -451,7 +459,7 @@ impl Battle {
         let Some(seat)=self.roster.members.iter().position(|s|*s==Some(sender)) else{return Ok(false)};
         let Some(a) = self.remote_apc(sender, owner) else { return Ok(false) };
         if let Some(p)=moving {
-            if matches!(p.index,23008|23010|23013|23017) {
+            if crate::jobs::mage::moving_spell_object(p.index) {
                 return a.player.receive_mage_moving(p.clone(),seat as u8,now);
             }
             if !p.data.is_empty(){return Ok(false);}
@@ -491,26 +499,31 @@ impl Battle {
             let Creation::PassiveObject(name) = &s.kind else {
                 continue;
             };
-            if s.index != u32::from(index)
-                || s.level != level
-                || name.is_empty() != stationary.is_some()
-            {
+            if s.index != u32::from(index) || s.level != level {
+                continue;
+            }
+            let path = key_particle(pvf, &a.ai.scripts.path, name)?;
+            if path.is_empty() != stationary.is_some() {
                 continue;
             }
             let world = &mut a.player.objects;
             if let Some(p) = moving {
-                let path = relative(&a.ai.scripts.path, name)?;
                 if world.accept_moving(pvf, p, &path, Some(Key::Character(owner)), now)? {
                     return Ok(true);
                 }
             } else if let Some(p) = stationary {
-                world.create_stationary(
-                    ObjectDefinition::load(pvf, s.index)?.into(),
+                // 944CEE 已核对 KEY 的 15h 创建者。首次场景快照前到达也要保留 +528，
+                // 否则 4C034B 的 +2B8 在受击控制席无法追溯到这名 APC。
+                world.stationary_with_binding(
+                    ObjectSpawn {
+                        definition: ObjectDefinition::load(pvf, s.index)?.into(),
+                        level,
+                        master: Some(Key::Character(owner)),
+                    },
                     p.position.map(i32::from),
                     p.direction.initial_right(),
-                    level,
                     now,
-                    (id[0], Some(id[1])),
+                    Some((id[0], Some(id[1]))),
                 )?;
                 return Ok(true);
             }

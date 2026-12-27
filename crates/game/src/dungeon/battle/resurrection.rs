@@ -24,9 +24,7 @@ impl Monster {
         // 6B5961 的通知 0 带参数 1，4BE24D 反转后关闭 +49D。6B596E 延迟恢复。
         self.resurrection_protected = true;
         self.notification_events.schedule(now, 2000, 0);
-        self.change_native_ai_mode(16, now)?;
-        self.notification_events.schedule(now, 2000, 9);
-        Ok(())
+        self.enter_timed_mode_16(now, 2000)
     }
 
     /// 50725D 记录致死时的位置和朝向，在本轮取得房间物件分配器后只创建一次。

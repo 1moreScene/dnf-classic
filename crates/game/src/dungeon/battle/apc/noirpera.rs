@@ -373,6 +373,17 @@ fn bloodhell_apc_natural_diehard() -> Result<()> {
 /// 天帷禁地按 60025 队伍表实际下发的 39 级回放 Action.ai、Event.ai 及其导入所选的十四个 KEY。
 #[test]
 fn bloodhell_apc_programs() -> Result<()> {
+    behemoth_apc_programs(39)
+}
+
+/// 炼狱 60010 的三个 AIC 使用通知 29 实际下发的 32 级。
+#[test]
+fn purgatory_apc_programs() -> Result<()> {
+    behemoth_apc_programs(32)
+}
+
+/// 相同 AIC 在天帷巨兽的不同深渊房按频道等级装配再执行各自的 KEY。
+fn behemoth_apc_programs(level: u8) -> Result<()> {
     let report = json!({"apcs": {
         "617": {
             "path": "aicharacter/_weresist/swordman/gladiator/body.aic",
@@ -388,7 +399,7 @@ fn bloodhell_apc_programs() -> Result<()> {
             "selected_keys": ["count","corona","x","sliding"]
         }
     }});
-    let rows = replay_programs(&report, Some(39))?;
+    let rows = replay_programs(&report, Some(level))?;
     assert_eq!(rows.len(), 14);
     for row in rows {
         eprintln!("{row}");
@@ -405,7 +416,7 @@ fn bloodhell_apc_programs() -> Result<()> {
 }
 
 /// 由同一套角色装配、状态接收和 USE_SKILL 消费器回放，按频道等级覆盖 AIC 自带等级。
-fn replay_programs(report: &Value, level: Option<u8>) -> Result<Vec<Value>> {
+pub(super) fn replay_programs(report: &Value, level: Option<u8>) -> Result<Vec<Value>> {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let pvf = Archive::open(root.join("dnf-client/Script.pvf"), &dnf_pvf::KeyMaterial::default())?;
     let catalog = Catalog::load_runtime(&pvf)?;

@@ -27,7 +27,7 @@ impl CharacterRuntime {
     }
     /// 原本体的运行时类别与当前 ANI 帧共用查询，控制端扣血和反应分别在使用时读取。
     pub fn hit_damage_type(&self) -> i16 {
-        self.resources.motions.damage_type()
+        if self.suspension_protected() { 1 } else { self.resources.motions.damage_type() }
     }
     /// 4BE267 → 4C4A50 的保护与 ANI 受击类别分别读取，撤销一个来源不覆盖另一来源。
     pub fn protected(&self) -> bool {
@@ -35,7 +35,7 @@ impl CharacterRuntime {
     }
     /// 4F91C0 的 +308 先检查受击形体和帧类别。存在攻击源时 4F926E 再查 +32C 保护响应。
     pub fn can_receive_checked_hit(&self) -> bool {
-        self.hit_enabled && self.damage_box_enabled && !self.hp.dead && !self.protected()
+        self.hit_enabled && self.damage_box_active() && !self.hp.dead && !self.protected()
             && self.hit_damage_type() != 2
             && self.resources.motions.current_frame().is_some_and(|f| !f.damage_boxes.is_empty())
     }

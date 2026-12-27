@@ -220,6 +220,18 @@ impl<M> PassiveObjectPacket<M> {
     }
 }
 impl PassiveObjectPacket<ParticleMovement> {
+    /// 4FA610 有比例的 PTL 分支。普通投掷仍然没有这四个字节。
+    pub fn encode_scaled_particle(&self, scale: f32) -> Result<Vec<u8>> {
+        let mut body = self.encode_particle()?;
+        super::object_action::append_scale(&mut body, scale)?;
+        Ok(body)
+    }
+
+    /// 94503B 由已确认的创建者给出预期比例，不能由发送者自行指定伤害。
+    pub fn decode_scaled_particle(bytes: &[u8], expected: f32) -> Result<Self> {
+        Self::decode_particle(&super::object_action::without_scale(bytes, expected)?)
+    }
+
     /// 4FA848 写入运动块，外层仍是 0x15 单对象创建。
     pub fn encode_particle(&self) -> Result<Vec<u8>> {
         self.encode_movement(&self.motion)

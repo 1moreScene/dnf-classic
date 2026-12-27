@@ -15,6 +15,8 @@ pub fn declared_destruction(
     if !target.is_apc()
         && (native_rtti::krazy_ivan(index)
             || zealot::can_sacrifice(index)
+            // 82F44E 直接置教徒 HP 为零，需要房内有吞噬者和该受体。
+            || starfish::edible(index) && sources.iter().any(|s|!s.is_apc() && native_rtti::devourer(s.monster_index))
             || golem::spirit(index)
             || rebirth_zealot::explosion_column(index).is_some())
         && sources.contains(target)
@@ -176,7 +178,7 @@ impl Battle {
         &mut self,
         sender: u16,
         p: &BehaviorPacket,
-        _now: i32,
+        room: &[Candidate],
     ) -> Result<bool> {
         if sender == self.local_actor()
             || !self.roster.members.contains(&Some(sender))
@@ -184,11 +186,6 @@ impl Battle {
         {
             return Ok(false);
         }
-        let scene = self
-            .monsters
-            .iter()
-            .map(Monster::instance_candidate)
-            .collect::<Vec<_>>();
         let Some(source) = self
             .monsters
             .iter()
@@ -208,6 +205,25 @@ impl Battle {
         let Some(program) = motion.movement.as_deref() else {
             return Ok(false);
         };
+        let creates = program.monster_target_creations(p.trigger.into(), p.behavior.into());
+        let destroys = program.destroys(p.behavior.into());
+        if !destroys && creates.is_empty() {
+            return Ok(false);
+        }
+        let mut scene = self.monsters.iter().map(Monster::instance_candidate).collect::<Vec<_>>();
+        // 仅为创建引入有网络身份的在场角色、APC 和脚本查询到的 OBJ。销毁仍只在怪物域内核对。
+        if !destroys {
+            let actors = if room.is_empty() { source.objects.action_scene() } else { room };
+            scene.extend(actors.iter().filter(|c| {
+                c.alive && c.network.is_some() && (matches!(c.kind, Kind::Character(_) | Kind::Apc)
+                    || motion.queries_passive && matches!(c.kind, Kind::Passive(_)))
+            }).copied());
+            if motion.queries_passive {
+                scene = revival_actors::with_passive_objects(
+                    std::borrow::Cow::Owned(scene), &self.monsters,
+                ).into_owned();
+            }
+        }
         let Some(keys) = p
             .targets
             .iter()
@@ -229,10 +245,7 @@ impl Battle {
             attacker: None,
             removed: None,
         };
-        let creates = program.monster_target_creations(p.trigger.into(), p.behavior.into());
-        let destroys = program.destroys(p.behavior.into());
-        if (!destroys && creates.is_empty())
-            || !crate::action::State::new(program, 0).accepts_targets(
+        if !crate::action::State::new(program, 0).accepts_targets(
                 program,
                 p.trigger.into(),
                 p.behavior.into(),
@@ -253,16 +266,23 @@ impl Battle {
             .position(|m| m.identity() == p.source)
             .unwrap();
         let mut accepted = false;
-        // 每条创建指令对每个筛选出的怪物各执行一次，不能把第一只的 15h 当成整组已经交付。
+        // 每条创建指令对每个筛选出的实例各执行一次，不能把第一份 15h 当成整组已经交付。
         if !creates.is_empty()
             && source.state == State::Attack(slot)
             && source.changed_motion.is_none()
         {
             let offset = source.data.skills[slot].throws.len();
+            let count = program.creation_dispatches(p.trigger.into(), p.behavior.into());
+            let effects = program.behavior_appendages(p.behavior.into()).cloned().collect::<Vec<_>>();
             let m = &mut self.monsters[source_index];
             if let Some(exec) = &mut m.act_movement
-                && exec.behaviors_received.insert((p.trigger, p.behavior))
+                && (0..count).any(|n| exec.behaviors_received.insert((p.trigger, p.behavior, n)))
             {
+                for &target in targets.iter().filter(|t| t.key != me.key) {
+                    m.objects.directed.extend(effects.iter().cloned().map(|effect| {
+                        (me, target, Command::Appendage(effect))
+                    }));
+                }
                 for index in creates {
                     m.thrown[offset + index] = true;
                     exec.received_creations

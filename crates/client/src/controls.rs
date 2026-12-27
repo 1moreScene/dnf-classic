@@ -1116,7 +1116,7 @@ impl Scene {
                         };
                         let elapsed = self.players[index].as_ref().expect("animation created").state.elapsed_ms;
                         use crate::map_objects::BackgroundRepeat;
-                        let y = y - repeat.map_or(Ok(0), |r| r.height(elapsed))?;
+                        let y = y - repeat.map_or(Ok(0), |r| r.height(elapsed, self.map_gravity))?;
                         // 每列共用本帧的图像、颜色和时间，裁剪区域仍跟随各自的锚点。
                         let mut draw_at = |x: i32| {
                             let old = if let Some(c) = frame.clip {

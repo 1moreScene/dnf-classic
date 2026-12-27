@@ -70,7 +70,7 @@ def state_callbacks():
     m=OriginalGameWindows();obj=m.manager+0x1000;table=m.manager;decoy=m.manager+0x8000;vector=m.manager+0xa000;args=vector+0x100
     m.write(obj,table);m.write(decoy,table);m.write(vector+4,args,args+8);m.write(args,0xf000,100)
     inputs={};events=[];ports={}
-    for i,(slot,name,pop) in enumerate([(0x60,'world',0),(0x118,'sound',16),(0x4b0,'attack',24),
+    for i,(slot,name,pop) in enumerate([(0x60,'world',0),(0x118,'sound',16),(0x4b0,'axis',24),
         (0x3b0,'motion',4),(0xfc,'body',4),(0x170,'destroy',4),(0x618,'mode',4)]):
         address=m.stop+0x100+i*0x40;m.write(table+slot,address);m.cpu.mem_write(address,b'\xc2'+struct.pack('<H',pop) if pop else b'\xc3');ports[address]=(name,pop//4)
     for address,name,pop in [(0x402180,'value',0),(0x4a8e70,'control',0),(0x51cc50,'lookup',8),
@@ -97,6 +97,8 @@ def state_callbacks():
                 if state==19:assert m.read(obj+0x3090)==0
                 effect=[r for r in events if r[0]=='effect'];destroy=[r for r in events if r[0]=='destroy']
                 assert bool(effect)==(state==18 and present);assert bool(destroy)==bool(effect)
+                axes=[r[2:] for r in events if r[0]=='axis']
+                assert axes==([[i,0,0,0,0,0] for i in (0,1)] if effect else [])
                 if destroy:assert destroy==[['destroy','decoy',0]]
                 assert bool([r for r in events if r[0]=='mode'])==(state==18 and present and controls)
                 rows.append(dict(state=state,controls=controls,present=present,bound=bool(m.read(obj+0x3090)),events=events.copy()))

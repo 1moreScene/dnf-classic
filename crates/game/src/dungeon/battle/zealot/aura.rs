@@ -22,6 +22,11 @@ impl Definition {
                 clip("common/etc/animation/aura/battleauraminion.ani")?,
                 clip("common/etc/animation/aura/battleauraminione.ani")?,
             ])
+        } else if native_rtti::sharedo(id) {
+            Self::Chilling([
+                clip("monster/goblin/animation_islandgoblin/chillingaura.ani")?,
+                clip("monster/goblin/animation_islandgoblin/chillingauradamage.ani")?,
+            ])
         } else if matches!(id, 50009 | 56414) {
             Self::Chilling([
                 clip("monster/soceress/animation_keraha/chillingaura.ani")?,
@@ -41,6 +46,14 @@ pub(in crate::dungeon::battle) struct Instance {
     damage: Option<(&'static str, CNRDAnimation)>,
     stage: usize,
     chilling: bool,
+    sharedo: Option<Sharedo>,
+}
+
+/// +3020 与 +3054 是独立计时器。冰盾被再次施加时保留首次开启的周期。
+struct Sharedo {
+    cycle: i32,
+    attached: i32,
+    looping: bool,
 }
 impl Instance {
     /// 577CF0 以起手、持续、结束三支 ANI 轮换，只有退出动画结束才使附加失效。
@@ -76,15 +89,55 @@ impl Monster {
             chilling: true,
             ..Default::default()
         }));
+        self.chilling_sound(0xaa);
+    }
+
+    /// 8334E0 与 84FC9F 同样先播放开启声，再停止并重启自身音组。
+    fn chilling_sound(&mut self, group: i32) {
         self.native.sounds.push("SHIELD_ICE");
-        self.native
-            .sound_groups
-            .extend([(0xaa, None), (0xaa, Some("WINDSHIELD_LOOP"))]);
+        self.native.sound_groups.extend([(group, None), (group, Some("WINDSHIELD_LOOP"))]);
+    }
+
+    /// 84FBB0 只首次启动周期。84EFD5 定时重开时，两个时钟一起从本次更新时间起算。
+    pub(in crate::dungeon::battle) fn start_sharedo_chilling(&mut self, now: i32, renew: bool) {
+        let aura = self.native.aura.get_or_insert_with(Default::default);
+        let cycle = aura.sharedo.as_ref().filter(|_| !renew).map_or(now, |s| s.cycle);
+        aura.sharedo = Some(Sharedo { cycle, attached: now, looping: true });
+        aura.chilling = true;
+        aura.body = None;
+        aura.damage = None;
+        self.request_speech(24, Some(2), false);
+        self.chilling_sound(0xdbd);
+    }
+
+    /// 84EF09、84F00C 严格超过周期才重挂或停声。+3C 的 10000 毫秒只限制附加本身。
+    fn advance_sharedo_chilling(&mut self, now: i32) {
+        let Some(aura) = self.native.aura.as_mut() else { return };
+        let Some(timer) = &mut aura.sharedo else { return };
+        if now.wrapping_sub(timer.cycle) > 15000 {
+            self.start_sharedo_chilling(now, true);
+            return;
+        }
+        let age = now.wrapping_sub(timer.attached);
+        if age >= 10000 {
+            aura.chilling = false;
+            aura.body = None;
+            aura.damage = None;
+        }
+        if timer.looping && age > 5000 {
+            timer.looping = false;
+            self.request_speech(24, Some(3), false);
+            self.native.sound_groups.push((0xdbd, None));
+        }
     }
 
     /// 834B48、83329B 在死亡和自身移除两条路径停止第 170 组。
     pub(in crate::dungeon::battle) fn stop_chilling(&mut self) {
-        if self.chilling() {
+        if self.native.aura.as_ref().is_some_and(|a| a.sharedo.is_some()) {
+            // 84F50F、84E7F6 在死亡和自身注销时停止同一音组。
+            self.native.sound_groups.push((0xdbd, None));
+            self.native.aura = None;
+        } else if self.chilling() {
             self.native.sound_groups.push((0xaa, None));
             self.native.aura = None;
         }
@@ -107,7 +160,7 @@ impl Monster {
             return Ok(None);
         }
         let Some(Definition::Chilling(clips)) =
-            self.data.native.as_ref().and_then(|n| n.aura.as_deref())
+            self.data.native_aura.as_deref()
         else {
             return Ok(None);
         };
@@ -199,8 +252,10 @@ impl Battle {
             let active = m.active() && !m.acknowledged && m.hp > 0;
             if !active {
                 m.stop_chilling();
+            } else if m.native.aura.is_some() {
+                m.advance_sharedo_chilling(now);
             }
-            let Some(def) = m.data.native.as_ref().and_then(|n| n.aura.as_deref()) else {
+            let Some(def) = m.data.native_aura.as_deref() else {
                 continue;
             };
             if let Definition::Father(clip) = def {
@@ -236,7 +291,7 @@ impl Battle {
                 continue;
             };
             if let Definition::Chilling(clips) = def
-                && s.body.is_none()
+                && s.chilling && s.body.is_none()
             {
                 s.start(&clips[0], 0, now)?;
             }
@@ -259,7 +314,7 @@ impl Battle {
                 continue;
             };
             let Some(Definition::Minion(clips)) =
-                m.data.native.as_ref().and_then(|n| n.aura.as_deref())
+                m.data.native_aura.as_deref()
             else {
                 continue;
             };

@@ -33,10 +33,11 @@ impl BackgroundRepeat {
     }
 
     /// 61D7C0 → 4A2510、BD2E80。先截断两个振幅端点，再对整数度数查单精度余弦。
-    pub(crate) fn height(self, elapsed: u64) -> Result<i32> {
+    pub(crate) fn height(self, elapsed: u64, gravity: dnf_game::passive_object::MapGravity) -> Result<i32> {
         let Self::GravityChangeBack { height, .. } = self else {
             return Ok(0);
         };
+        let elapsed = gravity.wave_time(elapsed);
         let lower = (f64::from(height) * f64::from(0.01f32)) as i32;
         let upper = (f64::from(height) * f64::from(0.08f32)) as i32;
         let phase = crate::animation::triangle_phase(elapsed, 20_000)?;
@@ -45,8 +46,8 @@ impl BackgroundRepeat {
         ) as i32;
         let degrees = (elapsed % 5000) * 360 / 5000;
         let cosine = (degrees as f64).to_radians().cos() as f32;
-        // 549C3B、54A037 清零前次和当前重力。61DA2D 的常态分支从原始 Z 加上第二槽。
-        Ok(height - ((1. - f64::from(cosine)) * f64::from(amplitude) * 0.5) as i32)
+        let wave = ((1. - f64::from(cosine)) * f64::from(amplitude) * 0.5) as i32;
+        Ok(gravity.offset(height, wave))
     }
 }
 
@@ -234,7 +235,7 @@ impl MapObject {
             || doc.basic_motion.as_ref().is_some_and(|s| !s.is_empty())
         {
             let layers = ObjectAction::map_layers(&assets.pvf, &path, &doc)?;
-            trap |= layers.attack_trigger || layers.external_summon || layers.custom_summon
+            trap |= layers.attack_trigger || layers.external_behavior || layers.custom_summon
                 || layers.character_creation || layers.observes_removal;
             primary = layers.primary;
             for path in layers.paths {
@@ -350,6 +351,8 @@ impl MapScene {
         scene: &mut Scene,
         assets: &mut Assets,
     ) -> Result<()> {
+        // 61D8C0 每帧读取房间重力，同一层上的各列和所有附层共用本帧高度。
+        scene.map_gravity = self.traps.as_ref().map(|t| t.world.map_gravity()).unwrap_or_default();
         // 观察者可以没有可见的本地角色。先对声明覆盖的整组 ANI 应用低字节。
         if self.object_scene.observer {
             let mut offset = self.map.animations.len();
@@ -430,6 +433,7 @@ pub(crate) struct MapTraps {
     /// 回访只发 29 的公共头，未挑战的特殊物件仍保留之前的预留行。
     pub hell_waves: dnf_game::dungeon::battle::HellWaves,
     pub bound:bool,
+    pub dungeon_index: Option<u16>,
     pub minimum_required_level: Option<i32>,
     pub basis_level: Option<i32>,
     pub reference_hp: i32,
@@ -461,16 +465,18 @@ impl MapScene {
         if traps.static_collisions.is_none() {
             let mut definitions = std::collections::BTreeMap::new();
             for o in self.objects.iter().filter(|o| o.dynamic()) {
-                let d = match definitions.entry(o.id) {
+                let row = o.map_row.context("missing MAP object ordinal")?;
+                // 493BFA 的特殊行回退和 51FC50 的普通行即使编号相同，也不能共享状态基数。
+                let special = usize::from(row) >= self.map.passive_objects.len();
+                let d = match definitions.entry((o.id, special)) {
                     std::collections::btree_map::Entry::Occupied(e) => e.into_mut(),
                     std::collections::btree_map::Entry::Vacant(e) => {
-                        e.insert(std::sync::Arc::new(ObjectDefinition::load(pvf, o.id)?))
+                        e.insert(std::sync::Arc::new(ObjectDefinition::load_map(pvf, o.id, special)?))
                     }
                 };
                 traps.field_movement |= dnf_game::passive_object::breakable::movement_field(o.id);
                 traps.has_eggs |= dnf_game::passive_object::breakable::breakable(o.id)
                     == Some(dnf_game::passive_object::breakable::Breakable::StarfishEgg);
-                let row = o.map_row.context("missing MAP object ordinal")?;
                 traps.world.create_stationary(
                     d.clone(),
                     o.position,
@@ -494,6 +500,7 @@ impl MapScene {
                     .last_mut()
                     .context("missing MAP instance")?;
                 instance.bind_map_geometry(o.initial_height, traps.contents.get(&row));
+                instance.bind_map_dungeon(traps.dungeon_index);
                 instance.bind_seal(traps.reference_hp)?;
                 if let Some(binding) = traps.contents.get_mut(&row) {
                     binding.height = o.initial_height;

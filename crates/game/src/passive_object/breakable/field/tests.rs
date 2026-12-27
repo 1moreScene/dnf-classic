@@ -257,8 +257,16 @@ fn generators() -> Result<()> {
 #[test]
 fn snow_warning() -> Result<()> {
     let a = archive()?;
-    let mut host = field(&a, 48047, false)?;
-    let guest = field(&a, 48047, true)?;
+    for index in [48046, 48047] {
+        snow_warning_pair(&a, index)?;
+    }
+    Ok(())
+}
+
+/// 6BCC30 两份管理者的参数和双端回放相同，差异只在每轮抽取的位置数量。
+fn snow_warning_pair(a: &Archive, index: u32) -> Result<()> {
+    let mut host = field(a, index, false)?;
+    let guest = field(a, index, true)?;
     let mut actor = ObjectWorld::default();
     let mut other = ObjectWorld::default();
     actor.install_scene([0x111, 11], false, Arc::from([]));
@@ -278,13 +286,12 @@ fn snow_warning() -> Result<()> {
     let mut marker = apc;
     marker.key = Key::Summon(2);
     o.scene = Arc::from([mob, marker, apc, dead]);
-    assert_eq!(
-        o.snow_targets().collect::<Vec<_>>(),
-        [mob.position, apc.position]
-    );
+    let mut targets = choose_snow_targets(&o.scene, None, 4, &mut 0);
+    targets.sort();
+    assert_eq!(targets, [mob.position, apc.position]);
     o.drop_snow([300, 190, 400]);
     host.route_map_children(0, &mut actor);
-    crate::particle_scene::ParticleScene::default().advance(&a, &mut actor, 1)?;
+    crate::particle_scene::ParticleScene::default().advance(a, &mut actor, 1)?;
     let msg = actor
         .take_messages()
         .into_iter()
@@ -292,10 +299,10 @@ fn snow_warning() -> Result<()> {
         .context("missing marker")?;
     let mut p = StationaryObjectPacket::<24>::decode_body(&msg.body)?;
     p.parameter = 1;
-    assert!(!guest.receive_snow_warning(&a, &p, &mut other, 1)?);
+    assert!(!guest.receive_snow_warning(a, &p, &mut other, 1)?);
     p.parameter = 2;
-    assert!(guest.receive_snow_warning(&a, &p, &mut other, 1)?);
-    assert!(!guest.receive_snow_warning(&a, &p, &mut other, 1)?);
+    assert!(guest.receive_snow_warning(a, &p, &mut other, 1)?);
+    assert!(!guest.receive_snow_warning(a, &p, &mut other, 1)?);
     for now in (41..5000).step_by(40) {
         actor.advance(now, [0; 3], true)?;
         other.advance(now, [0; 3], true)?;
@@ -439,6 +446,41 @@ fn deathmatch_fairies() -> Result<()> {
         assert!(o.dead && !o.attack_enabled);
         assert!(o.claim_fairy(Kind::Character(1), &other, 1)?.is_none());
         assert!(f.accepts(&effects, effects.fairy_changes[0].1));
+    }
+    Ok(())
+}
+
+/// 只在测试声明中将触发率置为必出，核对严格间隔、战斗开关、去重和每轮限额。
+#[test]
+fn ridge_snow_limits() -> Result<()> {
+    let pvf = archive()?;
+    for (index, maximum) in [(48046, 3), (48047, 4)] {
+        let mut w = field(&pvf, index, false)?;
+        let o = &mut w.instances[0];
+        assert_eq!(o.definition.document.int_data, [1000, 300, 100, maximum]);
+        Arc::get_mut(&mut o.definition).unwrap().document.int_data[1] = 10000;
+        let scene = (0..5).map(|n| {
+            let mut c = o.candidate();
+            c.key = Key::Monster([0xf007, n]);
+            c.kind = Kind::Monster(1);
+            c.position = [100 + 20 * i32::from(n), 200, 0];
+            c.alive = true;
+            c
+        }).collect::<Vec<_>>();
+        w.install_map_control(scene.into(), false);
+        let mut actor = ObjectWorld::default();
+        for (time, clear, count) in [(1000, false, 0), (1001, true, 0),
+                                       (2001, false, 0), (2002, false, maximum)] {
+            w.map_cleared = clear;
+            w.advance(time, [0; 3], true)?;
+            w.update_devices(&pvf, 0, &mut actor, time)?;
+            w.route_map_children(0, &mut actor);
+            assert_eq!(w.instances[0].stage.hits, count);
+        }
+        assert_eq!(actor.outputs.len(), maximum as usize);
+        w.instances[0].stage.hits = 100;
+        w.update_devices(&pvf, 0, &mut actor, 3003)?;
+        assert_eq!(w.instances[0].stage.hits, 100);
     }
     Ok(())
 }

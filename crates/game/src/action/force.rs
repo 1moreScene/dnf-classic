@@ -33,6 +33,11 @@ pub struct ForcePosition {
     move_me: bool,
 }
 impl ForcePosition {
+    /// AE4374 的移动方由最后一个 MOVE ME 或 MOVE TARGET 决定，与参照坐标独立。
+    pub(crate) fn moves_source(&self) -> bool {
+        self.move_me
+    }
+
     /// AF783C..AF7B88。修饰符按出现顺序覆盖，坐标的随机参数沿用 AF3E80。
     pub(super) fn parse(fields: &[Declaration], i: &mut usize) -> Result<Self> {
         let mut f = Self::default();

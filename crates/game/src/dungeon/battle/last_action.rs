@@ -184,6 +184,11 @@ impl Monster {
                 Command::Direction(dir) => me.right = dir.unwrap_or(!me.right),
                 Command::Create(c) if c.particle.is_empty() && c.index == u32::from(p.index) => {
                     let mut creation = c.clone();
+                    if let Some(coords) = creation.coordinates.take() {
+                        let Some(offset) = creation.received_offset(&coords, me, me, p.position.map(i32::from))
+                        else { continue };
+                        creation.position = offset;
+                    }
                     creation.place(me, me, me);
                     if creation.level == p.parameter
                         && creation.direction == Some(p.direction)
@@ -292,6 +297,7 @@ impl Battle {
             return Ok(None);
         };
         let m = &self.monsters[i];
+        let key = (m.identity(), p.index);
         if sender == self.local_actor()
             || m.master() != Some(sender)
             || self
@@ -304,16 +310,87 @@ impl Battle {
             || p.identity[1] == u16::MAX
             || self.has_object(p.identity)
             || self.summons.retired.contains(&p.identity)
-            || self
-                .summons
-                .last_children
-                .contains(&(m.identity(), p.index))
+            || self.summons.last_children.get(&key).is_some_and(|children| {
+                children.contains(&p.identity) || children.len() >= m.data.last_action.as_ref()
+                    .and_then(|def| def.basic_program())
+                    .map_or(1, |act| act.frame_creations(p.index.into()).max(1))
+            })
         {
             return Ok(Some(false));
         }
-        self.summons.last_children.insert((m.identity(), p.index));
         self.install_last_child(pvf, i, sender, p, now)?;
+        self.summons.last_children.entry(key).or_default().insert(p.identity);
         Ok(Some(true))
+    }
+
+    /// 944F0D 按父物件创建时的席位验收怪物和 APC 的移动子物件，父物件的 17h 可以先到。
+    pub fn receive_monster_moving_child(
+        &mut self,
+        pvf: &Archive,
+        sender: u16,
+        p: &dnf_protocol::peer::PassiveObjectPacket<dnf_protocol::peer::ParticleMovement>,
+        now: i32,
+    ) -> Result<bool> {
+        let Some(seat) = self.roster.members.iter().position(|v| *v == Some(sender)) else {
+            return Ok(false);
+        };
+        if sender == self.local_actor()
+            || p.owner[0] != passive_network(seat as u8)
+            || p.identity[0] != p.owner[0]
+            || p.identity[1] == u16::MAX
+            || p.identity == p.owner
+            || p.secondary != [u16::MAX, 0]
+            || !p.data.is_empty()
+            || self.has_object(p.identity)
+        {
+            return Ok(false);
+        }
+        for m in &mut self.monsters {
+            let previous = std::mem::replace(&mut m.objects.remote, true);
+            let received = m.objects.receive_moving_child(pvf, p, now);
+            m.objects.remote = previous;
+            if received? {
+                self.summons.shots.insert(p.identity);
+                return Ok(true);
+            }
+        }
+        // 33h 在 APC 自己的物件表登记后继。来源可以在同组行为内销毁，按未消费的声明核对 15h。
+        for a in &mut self.apcs {
+            if a.master == Some(sender) && a.player.objects.receive_moving_child(pvf, p, now)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// 946928 已登记被动对象的 [WARNING]。只接受同席发来的 48012，仍以原 OBJ 为创建者。
+    pub fn receive_monster_act_warning<const N: usize>(
+        &mut self,
+        pvf: &Archive,
+        sender: u16,
+        p: &StationaryObjectPacket<N>,
+        now: i32,
+    ) -> Result<bool> {
+        let Some(seat) = self.roster.members.iter().position(|v| *v == Some(sender)) else {
+            return Ok(false);
+        };
+        if sender == self.local_actor()
+            || p.owner.is_none_or(|id| id[0] != passive_network(seat as u8) || id[0] != p.identity[0])
+            || p.identity[1] == u16::MAX
+            || self.has_object(p.identity)
+        {
+            return Ok(false);
+        }
+        for m in &mut self.monsters {
+            let previous = std::mem::replace(&mut m.objects.remote, true);
+            let received = m.objects.receive_act_warning(pvf, p, now);
+            m.objects.remote = previous;
+            if received? {
+                self.summons.shots.insert(p.identity);
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// 仅动作真正发出的 CREATE 才能创建物件。新物件首帧也可以立即发出召唤。
@@ -335,21 +412,36 @@ impl Battle {
         for i in 0..self.monsters.len() {
             let (before, rest) = self.monsters.split_at_mut(i);
             let (m, after) = rest.split_first_mut().unwrap();
-            // AEBA74 的创建者可为仍在运行的被动对象。它的静止子对象沿用 4FA3A0，
-            // 但不能套用末动作 21h 的身份，也不能等父怪物死亡才处理。
+            // AEBA74 的创建者可为仍在运行的被动对象。按 PTL 分流到 4FA3A0 或 4FA610，
+            // 保留该实例的身份和控制席，不能等父怪物死亡才处理。
             let network = passive_network(seat as u8);
             if !m.objects.outputs.is_empty() {
                 let children: Vec<_> = m.objects.outputs.extract_if(.., |(_, _, _, cmd)| {
                     matches!(cmd, Command::Create(c) if c.parent.is_some_and(|id|id[0]==network)
-                        && c.controller.is_some_and(|id|id[0]==network) && c.particle.is_empty() && c.warning.is_none())
+                        && c.controller.is_some_and(|id|id[0]==network))
                 }).collect();
                 for (_, _, _, cmd) in children {
                     let Command::Create(c) = cmd else { unreachable!() };
                     m.objects.reserved_summons.extend(player.objects.summon_ids.iter().copied());
-                    let uid = m.objects.send_child(c.parent.unwrap(), network,
-                        crate::passive_object::ObjectSpawn {
-                            definition: ObjectDefinition::load(pvf,c.index)?.into(), level:c.level, master:c.master,
-                        },c.position,c.direction.context("missing child direction")?,now)? as u16;
+                    let spawn = crate::passive_object::ObjectSpawn {
+                        definition: ObjectDefinition::load(pvf, c.index)?.into(),
+                        level: c.level,
+                        master: c.master,
+                    };
+                    let parent = c.parent.context("missing ACT child owner")?;
+                    let direction = c.direction.context("missing child direction")?;
+                    let uid = if c.warning.is_some() {
+                        let particle = (!c.particle.is_empty())
+                            .then(|| crate::passive_object::load_motion(pvf, &c.particle))
+                            .transpose()?;
+                        m.objects.act_warning(pvf, spawn.definition, particle, &c, direction, now)?
+                    } else if c.particle.is_empty() {
+                        m.objects.send_child(parent, network, spawn, c.position, direction, now)?
+                    } else {
+                        let motion = crate::passive_object::load_motion(pvf, &c.particle)?;
+                        m.objects.create_moving(spawn, motion, c.position, direction.initial_right(),
+                            now, Some((parent, network)))?
+                    } as u16;
                     let id = [network,uid];
                     player.objects.summon_ids.insert(uid);
                     m.objects.published.insert(id);

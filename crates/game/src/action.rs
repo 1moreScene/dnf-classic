@@ -62,6 +62,30 @@ pub struct Create {
     pub direction: Option<dnf_protocol::peer::ObjectDirection>,
 }
 impl Create {
+    /// 按 AEB9B3、AEBB18 的原点和横向符号还原 15h 的 POS 参数。控制席已取样，接收端只验范围。
+    pub(crate) fn received_offset(
+        &self,
+        coords: &[Number; 3],
+        me: Candidate,
+        target: Candidate,
+        position: [i32; 3],
+    ) -> Option<[i32; 3]> {
+        let mut base = self.clone();
+        base.place(me, target, me);
+        let mut delta = std::array::from_fn(|k| position[k].wrapping_sub(base.position[k]));
+        let right = if self.particle.is_empty() {
+            base.direction?.offset_right()
+        } else if self.base_position {
+            me.right
+        } else {
+            target.right
+        };
+        if !self.map_position && !right {
+            delta[0] = delta[0].wrapping_neg();
+        }
+        coords.iter().zip(delta).all(|(n, v)| n.contains(v)).then_some(delta)
+    }
+
     /// AE3840 → BD7B40 查询失败返回空指针，AEB9B3 在放置和发包前选择无运动分支。
     /// 只处理归档目录未命中，存在的 PTL 仍由后续消费者读取和校验。
     pub(crate) fn check_particle(&mut self, pvf: &dnf_pvf::Archive, owner: &str) -> Result<()> {
@@ -441,7 +465,14 @@ impl Trigger {
         );
         Ok(t)
     }
-    /// 不带事件的帧触发器只在进入目标帧时执行，命中触发器则检查命中当时的帧。
+    /// AE4FA0 每次处理当前帧，未通过检查的 FRAME 在留帧时仍能触发。命中触发器只看命中当时的帧。
+    fn matches_progress(&self, event: Event, frame: i32, progress: TriggerProgress, entered: bool) -> bool {
+        if self.frames.is_some() && self.event.is_none() && (progress.completed || entered) {
+            return false;
+        }
+        self.matches(event, frame)
+    }
+    /// 供执行器与网络创建来源校验共用事件及帧范围。
     fn matches(&self, event: Event, frame: i32) -> bool {
         if let Some([lo, hi]) = self.frames
             && (frame < lo || frame > hi)
@@ -452,7 +483,7 @@ impl Trigger {
             // AE73FD 默认允许 X 和 Y。普通 OBJ 未细分平面阻挡轴时保留原平面事件。
             Some(Event::MoveCollision(None)) => matches!(event, Event::MoveCollision(None | Some(0 | 1))),
             Some(expected) => expected == event,
-            None if self.frames.is_some() => matches!(event, Event::Frame(_)),
+            None if self.frames.is_some() => matches!(event, Event::Frame(_) | Event::Tick),
             // AE5320、AE5B70 允许没有 ON 标签的独立处理动作参与，AE5820 则要求显式命中标签。
             None => event == Event::Tick || self.implicit_proc && matches!(event, Event::Damage | Event::Destroy),
         }
@@ -465,6 +496,13 @@ pub enum Number {
     Range(i32, i32),
     Choice(Vec<i32>),
 }
+
+/// AF3F26 保存原两端，AE351C…AE3542 按较小值加随机数对两端距离的余数。
+/// 转成现有取值和校验共用的闭区间。等端点时保留该值，避免对零取余。
+fn act_range(a: i32, b: i32) -> [i32; 2] {
+    [a.min(b), a.max(b) - i32::from(a != b)]
+}
+
 impl Number {
     /// 对端核对创建参数的取值范围，不因本地随机序列不同而重新决定控制端的选择。
     pub(crate) fn contains(&self, value: i32) -> bool {
@@ -506,7 +544,8 @@ fn vector<const N: usize>(
         let field = next(fields, i)?;
         match field.tag.as_str() {
             "[RANDOM]" => {
-                out.push(Number::Range(field.integer(0)?, field.integer(1)?));
+                let [lo, hi] = act_range(field.integer(0)?, field.integer(1)?);
+                out.push(Number::Range(lo, hi));
                 current = field;
                 start = 2;
             }
@@ -546,10 +585,11 @@ fn create(fields: &[Declaration], i: &mut usize, reader: Reader) -> Result<Creat
         match d.tag.as_str() {
             "[INDEX]" if d.values.is_empty() => {
                 let list = next(fields, i)?;
-                // AF506A → AF3E80 按数值操作数读取 INDEX，AF4189…AF41B1 包含区间两端。
+                // AF4189 的枚举包含两端，实际创建时 AEB760 和位置参数共用 AE34A0。
                 if list.tag == "[RANDOM]" {
                     let [a,b] = list.numbers()?;
-                    let (lo, hi) = (u16::try_from(a.min(b))?, u16::try_from(a.max(b))?);
+                    let [lo, hi] = act_range(a, b);
+                    let (lo, hi) = (u16::try_from(lo)?, u16::try_from(hi)?);
                     choices.extend((lo..=hi).map(u32::from));
                     index = Some(choices[0]);
                     continue;
@@ -821,12 +861,9 @@ fn read_behavior(fields: &[Declaration], reader: Reader) -> Result<(Vec<Command>
                             )
                         } else {
                             ensure!(range.tag == "[RANDOM]", "unknown ACT action selector");
-                            let bounds = range.numbers()?;
-                            ensure!(
-                                bounds[0] >= 0 && bounds[0] <= bounds[1],
-                                "invalid random action"
-                            );
-                            Command::RandomCustom(bounds)
+                            let [a, b] = range.numbers()?;
+                            ensure!(a.min(b) >= 0, "invalid random action");
+                            Command::RandomCustom(act_range(a, b))
                         }
                     }
                     "[CUSTOM]" => {
@@ -963,19 +1000,24 @@ pub struct Motion {
     sounds: BTreeMap<i32, Vec<(String, i32)>>,
 }
 
-/// AE4A14…AE4B1F 同一帧只抽一次。不足 100 的余量静音，不存在的帧不推进随机状态。
-pub(crate) struct FrameSounds(BTreeMap<i32, Vec<(String, i32)>>);
-impl FrameSounds {
-    /// 怪物动作和被动对象共用同一张按帧登记的权重表。
+/// AE4A14…AE4B1F 的音效和 AE4BC8…AE4C40 的发言同一帧各抽一次。权重不足 100 的余量留空。
+pub(crate) struct FrameWeights(BTreeMap<i32, Vec<(String, i32)>>);
+impl FrameWeights {
+    /// 怪物动作和被动对象共用按帧登记的权重表。
     pub(crate) fn contains(&self, frame: usize) -> bool {
         self.0.contains_key(&(frame as i32))
     }
 
-    /// 累加到首次超过抽样值的项为止。
+    /// 没有本帧条目时不推进随机状态。
     pub(crate) fn choose(&self, frame: i32, random: &mut SeededRandom) -> Option<&str> {
+        self.choose_with(frame, || random.next_value())
+    }
+
+    /// 累加到首次超过抽样值的项为止。
+    pub(crate) fn choose_with(&self, frame: i32, roll: impl FnOnce() -> u32) -> Option<&str> {
         let options = self.0.get(&frame)?;
         let total = options.iter().map(|(_, weight)| *weight).fold(0i32, i32::saturating_add);
-        let draw = (random.next_value() % total.max(100) as u32) as i32;
+        let draw = (roll() % total.max(100) as u32) as i32;
         let mut sum = 0i32;
         for (sound, weight) in options {
             sum = sum.saturating_add(*weight);
@@ -999,8 +1041,18 @@ impl Motion {
     }
 
     /// 从演出段移出按帧音效，空表不为动作分配存储。
-    pub(crate) fn into_sounds(self) -> Option<Box<FrameSounds>> {
-        (!self.sounds.is_empty()).then(|| Box::new(FrameSounds(self.sounds)))
+    pub(crate) fn into_sounds(self) -> Option<Box<FrameWeights>> {
+        (!self.sounds.is_empty()).then(|| Box::new(FrameWeights(self.sounds)))
+    }
+
+    /// AF4C3E 按帧号归组发言，每帧保留原顺序和权重。无触发器的 ACT 也可发言。
+    pub(crate) fn take_speech(&mut self) -> Option<std::sync::Arc<FrameWeights>> {
+        if self.speech.is_empty() { return None; }
+        let mut frames = BTreeMap::<_, Vec<_>>::new();
+        for (text, frame, weight) in self.speech.drain(..) {
+            frames.entry(frame).or_default().push((text, weight));
+        }
+        Some(std::sync::Arc::new(FrameWeights(frames)))
     }
     /// 通用动作执行器和场景预载共用同一个附件、声音和台词读取器。
     pub fn parse(doc: &ActionDocument) -> Result<Self> {
@@ -1077,7 +1129,7 @@ pub struct Program {
     pub sub: Vec<SubAnimation>,
     triggers: Vec<Trigger>,
     behaviors: Vec<Vec<Command>>,
-    sounds: FrameSounds,
+    sounds: FrameWeights,
 }
 /// 由同一触发器读取器提取的攻击命令，重复进入同一帧时由实例决定是否重新触发。
 #[derive(Default)]
@@ -1263,6 +1315,15 @@ impl Program {
         self.triggers.is_empty()
     }
 
+    /// AE6C5A 在安装时派发 ON SET ACTION，无须等待 AE7864 检查主动画。
+    pub(crate) fn enters_custom_action(&self) -> bool {
+        self.triggers.iter().any(|t| t.event == Some(Event::Enter) && t.steps.iter().any(|step| {
+            let Step::Behavior(Selector::Me, slots) = step else { return false };
+            slots.iter().filter_map(|&i| self.behaviors.get(i)).flatten().any(|c| matches!(c,
+                Command::SetAction(ActionTarget::Custom(_)) | Command::SelectCustom(_) | Command::RandomCustom(_)))
+        }))
+    }
+
     /// 装载 ACT 时一次核对创建指令，控制端和接收端共享同一个运动选择。
     pub(crate) fn creations_mut(&mut self) -> impl Iterator<Item = &mut Create> {
         self.behaviors.iter_mut().flatten().filter_map(|cmd| match cmd {
@@ -1294,22 +1355,87 @@ impl Program {
         })
     }
 
-    /// 33h 只携带行为号和受体。按该次 WHICH MONSTER → CHECKUP OBJECT 展开每个受体的 15h 声明。
-    pub(crate) fn monster_target_creations(&self, trigger:usize, behavior:usize) -> Vec<usize> {
-        let Some(t)=self.triggers.get(trigger) else {return vec![]};
-        let mut monsters=false;
+    /// 末动作的同一创建声明可以被多帧引用。按独立的自身行为累计上限，互斥选项只计一次。
+    pub(crate) fn frame_creations(&self, index: u32) -> usize {
+        self.triggers.iter().filter(|t| t.frames.is_some())
+            .flat_map(|t| &t.steps)
+            .filter_map(|step| {
+                let Step::Behavior(Selector::Me, choices) = step else { return None };
+                choices.iter().filter_map(|&i| self.behaviors.get(i)).map(|commands| {
+                    commands.iter().filter(|c| {
+                        matches!(c, Command::Create(v) if v.index == index && v.particle.is_empty())
+                    }).count()
+                }).max()
+            })
+            .sum()
+    }
+
+    /// AFDB50 逐条派发 DO BEHAVIOR。多次调用同一个自身行为也有独立的 33h、15h。
+    /// 单次自身创建仍走原有 15h 路径。多目标额外保留控制席选出的接收者。
+    pub(crate) fn creation_dispatches(&self, trigger: usize, behavior: usize) -> usize {
+        let Some(t) = self.triggers.get(trigger) else { return 0 };
+        let mut checked = false;
+        let mut targets = 0;
+        let mut own = 0;
         for step in &t.steps {
             match step {
-                Step::Which(sel)=>monsters=*sel==Selector::Monsters,
-                Step::Behavior(Selector::Checked, choices) if monsters && choices.contains(&behavior)=>{
-                    return self.behaviors.get(behavior).into_iter().flatten().filter_map(|c|match c {
-                        Command::MonsterCreation(i)=>Some(*i), _=>None,
-                    }).collect();
-                }
-                _=>{}
+                Step::Which(sel) => checked = matches!(sel,
+                    Selector::Monsters | Selector::Passive | Selector::Team(false) | Selector::Party(..)),
+                Step::Behavior(dst, choices) if choices.contains(&behavior) => match dst {
+                    Selector::Checked if checked => targets += 1,
+                    Selector::Me if t.frames.is_some() => own += 1,
+                    _ => {}
+                },
+                _ => {}
             }
         }
-        vec![]
+        // 不同触发器复用一个行为时，同步一帧可能收到多组 15h。用原 33h 区分声明。
+        let repeated = own > 1 || own == 1 && self.triggers.iter().enumerate().any(|(i, other)| {
+            i != trigger && other.frames.is_some() && other.steps.iter().any(|s| {
+                matches!(s, Step::Behavior(Selector::Me, choices) if choices.contains(&behavior))
+            })
+        });
+        targets + if repeated { own } else { 0 }
+    }
+
+    /// 33h 不合并同编号受体或同编号物件。AEB939…AEBCBB 按目标逐个执行创建指令。
+    pub(crate) fn monster_target_creations(&self, trigger: usize, behavior: usize) -> Vec<usize> {
+        let Some(commands) = self.behaviors.get(behavior) else { return Vec::new() };
+        if !commands.iter().any(|c| matches!(c, Command::MonsterCreation(_)))
+            || self.creation_dispatches(trigger, behavior) == 0
+        {
+            return Vec::new();
+        }
+        commands.iter().filter_map(|c| match c {
+            Command::MonsterCreation(i) => Some(*i),
+            _ => None,
+        }).collect()
+    }
+
+    /// 946928 的受体列表同时适用于同一行为中的 APPENDAGE，属性和时长只读本地 ACT。
+    pub(crate) fn behavior_appendages(&self, index: usize) -> impl Iterator<Item = &Appendage> {
+        self.behaviors.get(index).into_iter().flatten().filter_map(|c| match c {
+            Command::Appendage(effect) => Some(effect),
+            _ => None,
+        })
+    }
+
+    /// 只由 33h 明确指定受体或重复次数的指令，不能以施术者自身或 AI 目标代收额外的 15h。
+    pub(crate) fn needs_creation_dispatch(&self, creation: usize) -> bool {
+        let Some(behavior) = self.behaviors.iter().position(|commands| {
+            commands.iter().any(|c| matches!(c, Command::MonsterCreation(i) if *i == creation))
+        }) else { return false };
+        let mut required = false;
+        for (index, t) in self.triggers.iter().enumerate() {
+            let count = t.steps.iter().filter(|step| {
+                matches!(step, Step::Behavior(_, choices) if choices.contains(&behavior))
+            }).count();
+            if count > 0 {
+                if self.creation_dispatches(index, behavior) != count { return false; }
+                required = true;
+            }
+        }
+        required
     }
 
     /// 33 传递的是触发器、行为与目标，风速和时长必须取本地原行为表。
@@ -1360,23 +1486,9 @@ impl Program {
             }
         })
     }
-    /// 怪物的 ZPOS、ZSPEED 在同一帧内随物理变化。按更新重新检查，保留原 FRAME 上下界及 LIMIT。
+    /// 怪物的 ZPOS、ZSPEED 与陷阱的 DISTANCE 共用 AE4FA0 帧内检查。
     pub(crate) fn monster_movement(doc: &ActionDocument, proc_available: bool) -> Result<Self> {
-        let mut program = Self::read_with_proc(doc, Reader::Playback, proc_available)?;
-        for t in &mut program.triggers {
-            if t.frames.is_some()
-                && t.event.is_none()
-                && t.steps.iter().any(|s| {
-                    matches!(
-                        s,
-                        Step::Filter(selection::Check::Z(..) | selection::Check::Speed(..))
-                    )
-                })
-            {
-                t.event = Some(Event::Tick);
-            }
-        }
-        Ok(program)
+        Self::read_with_proc(doc, Reader::Playback, proc_available)
     }
 
     /// AF1DB3…AF1E63 相对当前 ACT 解析新文件，空字符串用于清除原槽。
@@ -1489,16 +1601,65 @@ impl Program {
             sub,
             triggers,
             behaviors,
-            sounds: FrameSounds(sounds),
+            sounds: FrameWeights(sounds),
         })
     }
 }
+/// AE5018 检查 +10 次数，AE5289 独立检查 +19。AE36C0 同时复位这两项，保留 +18 开关。
+#[derive(Clone, Copy, Default)]
+struct TriggerProgress {
+    count: usize,
+    completed: bool,
+}
+impl TriggerProgress {
+    /// AE5155 调完行为后才在 AE516C 写 +19。行为内 RESET 可以清次数，不能重发自身。
+    fn finish(&mut self, trigger: &Trigger, frame: i32, commands: &[Command]) {
+        if trigger.frames.is_some() && trigger.event.is_none()
+            && !commands.iter().any(|cmd| matches!(cmd, Command::Frame(n) if *n != frame))
+        {
+            self.completed = true;
+        }
+    }
+}
+
+/// 时间轴先补发经过的帧，再处理同一时刻的 Tick，当前帧的检查只做一次。
+#[derive(Default)]
+struct FrameCheck {
+    entered_at: Option<(i32, i32)>,
+    zero: bool,
+}
+impl FrameCheck {
+    /// AE7886 只查当前停留帧。跨过末尾零延迟帧又停在零帧时，+AC 仍为 1。
+    fn new_cycle(&self, event: Event) -> bool {
+        event == Event::Frame(0) && !self.zero
+    }
+
+    /// AE348E 的写入也适用于显式跳帧。必须等 AE789D 观察到非零帧才重新允许复位。
+    fn restart(&mut self) {
+        // SET FRAME 在行为结束后才提交。保留本次已处理的帧，避免旧帧的 Tick 再扣一次 LIMIT。
+        self.zero = true;
+    }
+
+    /// AE78CB 补帧与 AE78E1 当前帧检查不能在一次更新内重复抽签。
+    fn entered(&mut self, event: Event, frame: i32, now: i32) -> bool {
+        if matches!(event, Event::Frame(_)) {
+            self.entered_at = Some((frame, now));
+        }
+        if event != Event::Tick {
+            return false;
+        }
+        self.zero = frame == 0;
+        self.entered_at.take() == Some((frame, now))
+    }
+}
+
 #[derive(Default)]
 pub struct State {
     pub(crate) grabbable: std::collections::HashMap<Key,bool>,
     pub(crate) saved: BTreeMap<i32, Key>,
     pub(crate) flags: trigger::TriggerFlags,
-    timers: Vec<(bool, usize)>,
+    timers: Vec<(bool, TriggerProgress)>,
+    frame_check: FrameCheck,
 }
 /// 一次行为的执行环境，接收端和本地分派共用同一份变量、随机序列和时钟。
 pub(crate) struct BehaviorContext<'a, 'scene> {
@@ -1509,16 +1670,25 @@ pub(crate) struct BehaviorContext<'a, 'scene> {
 }
 
 impl State {
+    /// AE3400 进入新一轮动画时只复位 +19。AE4618 显式跳到非零帧也经过这里。
+    pub(crate) fn restart_frames(&mut self) {
+        self.frame_check.restart();
+        for (_, progress) in &mut self.timers {
+            progress.completed = false;
+        }
+    }
+
     /// 切换动作时逐条恢复初始开关并清空次数。
     pub fn new(program: &Program, _now: i32) -> Self {
         Self {
             grabbable: Default::default(),
             saved: BTreeMap::new(),
             flags: Default::default(),
+            frame_check: Default::default(),
             timers: program
                 .triggers
                 .iter()
-                .map(|v| (!v.disabled, 0))
+                .map(|v| (!v.disabled, TriggerProgress::default()))
                 .collect(),
         }
     }
@@ -1545,13 +1715,18 @@ impl State {
     ) -> Vec<Command> {
         let frame = subject.frame;
         let mut out = p.frame_commands(event, frame, random);
+        // AE7886 → AE3400 仅在进入第零帧时恢复本轮帧触发器。普通逐次受击、定时行为不受影响。
+        if self.frame_check.new_cycle(event) {
+            self.restart_frames();
+        }
+        let entered = self.frame_check.entered(event, frame, now);
         for (i, t) in p.triggers.iter().enumerate() {
-            let (enabled, count) = self.timers[i];
+            let (enabled, progress) = self.timers[i];
             if !enabled
+                || !t.matches_progress(event, frame, progress, entered)
                 || !t.tests.iter().all(|v| v.matches(vars, now))
-                || !t.matches(event, frame)
                 || t.self_destroy && subject.removed.is_some()
-                || t.limit.is_some_and(|n| n > 0 && n <= count)
+                || t.limit.is_some_and(|n| n > 0 && n <= progress.count)
             {
                 continue;
             }
@@ -1570,7 +1745,7 @@ impl State {
                 if selection.group.is_empty() && !selection.allow_empty {
                     continue;
                 }
-                self.timers[i].1 += 1;
+                self.timers[i].1.count += 1;
                 let targets = dst.destinations(subject, &selection.group, self);
                 if targets.is_empty() {
                     continue;
@@ -1591,7 +1766,8 @@ impl State {
                 {
                     out.push(Command::Notify(i, index, ids));
                 }
-                if self.run(
+                let begin = out.len();
+                let stop = self.run(
                     p,
                     index,
                     &targets,
@@ -1604,7 +1780,9 @@ impl State {
                     event == Event::AttackSuccess,
                     &mut out,
                     &mut monster,
-                ) {
+                );
+                self.timers[i].1.finish(t, frame, &out[begin..]);
+                if stop {
                     // AE59E9 跳至 AE5B00，继续同一命中触发器的后续接收者。
                     // 在派发完它们的行为和 33 之后再回收源对象。
                     if event == Event::AttackSuccess && matches!(out.last(), Some(Command::Destroy))
@@ -1665,8 +1843,10 @@ impl State {
             "invalid ACT behavior destination"
         );
         let mut out = vec![];
-        self.timers[trigger].1 += 1;
+        self.timers[trigger].1.count += 1;
+        let frame = context.subject.frame;
         self.run(p, index, targets, context, false, &mut out, &mut None);
+        self.timers[trigger].1.finish(&p.triggers[trigger], frame, &out);
         Ok(out)
     }
     /// 只校验来源 ACT 和选择域，不重复执行副本已推进过的计时和变量写入。
@@ -1782,7 +1962,7 @@ impl State {
                 }
                 continue;
             }
-            for command in commands {
+            for (offset, command) in commands.iter().enumerate() {
                 if let Command::Assign(key, value) = command {
                     if let Some(n) = value.value(vars, now) {
                         vars.insert(key.clone(), n);
@@ -1801,8 +1981,17 @@ impl State {
                 } else if let Command::Trigger(slot, enabled) = *command {
                     self.apply_trigger(slot, enabled, monster);
                 } else {
+                    if matches!(command, Command::Frame(n) if *n > 0) {
+                        self.restart_frames();
+                    }
                     out.push(command.clone());
-                    // 立即换动作或销毁后，不再改写旧触发器、共享变量和随机序列。
+                    // AED9F9 切换状态后写 +290，AEDB3F → AF2DC9 仍按 34h 步长继续本组。
+                    // 紧跟在 STAND 后的速度写入新状态，不能等同于旧动作消失时丢弃的速度。
+                    if monster.is_some() && matches!(command, Command::SetAction(ActionTarget::Stand)) {
+                        out.extend(commands[offset + 1..].iter()
+                            .take_while(|c| matches!(c, Command::Speed(..))).cloned());
+                    }
+                    // 不再向后分派旧动作的其他触发器。
                     if matches!(command, Command::Destroy | Command::SetAction(_)) {
                         return true;
                     }

@@ -38,8 +38,18 @@ fn palace_laser() -> Result<()> {
             m.probe_attack(1, 0)?;
         }
         let mut packets = vec![];
-        for now in (0..=1250).step_by(10) {
+        for now in (0..=1300).step_by(10) {
             host.update(&mut a, map, now, &[&other])?;
+            // Cast 第 6 帧开始两层，LaserRing 持续 320 ms，LaserWind 持续 480 ms。
+            if matches!(now, 790 | 800 | 1110 | 1250 | 1300) {
+                let layers = host.monsters[0].attached.iter().map(|(a, _)| a.layer).collect::<Vec<_>>();
+                let expected: &[i32] = match now {
+                    800 | 1110 => &[100, 200],
+                    1250 => &[100],
+                    _ => &[],
+                };
+                assert_eq!(layers, expected, "Cast {now} ms");
+            }
             for msg in std::mem::take(&mut host.summons.created) {
                 if msg.opcode != dnf_protocol::peer::CREATE_PASSIVE_OBJECT {
                     continue;
@@ -52,12 +62,113 @@ fn palace_laser() -> Result<()> {
                 assert!(!peer.receive_laser(11, &p, map, now)?);
                 let o = peer.monsters[0].objects.instances.last().unwrap();
                 assert_eq!(o.laser_segments().count(), p.parameter as usize);
-                packets.push((p.index, host.monsters[0].animation.frame));
+                packets.push((now, p.index, host.monsters[0].animation.frame));
             }
         }
-        assert_eq!(packets, [(48029, Some(2)), (46003, Some(5))]);
-        assert_eq!(host.monsters[0].attached.len(), 2);
+        assert_eq!(packets, [(200, 48029, Some(2)), (650, 46003, Some(5))]);
     }
+    Ok(())
+}
+
+/// 8084D0 的模式、声音都在首拍前建立。808FAD 在 50EF20 之后固定倍率，观察端也按原延时推进。
+#[test]
+fn palace_lord_clocks() -> Result<()> {
+    let (_, room, mut host, mut peer) = pair(2408, 4)?;
+    let m = &mut host.monsters[0];
+    let observer = &mut peer.monsters[0];
+    for actor in [&mut *m, &mut *observer] {
+        assert_eq!(actor.native_ai_mode.mode, 15);
+        assert!(actor.has_native_ai_mode());
+        assert_eq!(actor.object_audio().collect::<Vec<_>>(), [(0xb1fe, Some("ZIEG_FLOAT_LOOP"))]);
+        assert_eq!(actor.attack_rate(), 800);
+    }
+    for (start, slot, at, frame) in [(0, 0, 760, 3), (2000, 2, 1000, 3), (4000, 1, 650, 5)] {
+        m.probe_attack(slot, start)?;
+        observer.last = Some(start);
+        assert!(observer.receive(&room.collision, ObjectMessage::State(m.state_packet()))?);
+        for actor in [&mut *m, &mut *observer] {
+            assert_eq!(actor.animation.speed_percent, 100.);
+            actor.advance_body(start + at - 1)?;
+            assert_eq!(actor.animation.frame, Some(frame - 1));
+            actor.advance_body(start + at)?;
+            assert_eq!(actor.animation.frame, Some(frame));
+            actor.last = Some(start + at);
+            actor.object_audio().for_each(drop);
+        }
+    }
+    for actor in [m, observer] {
+        actor.confirm_death()?;
+        assert_eq!(actor.object_audio().collect::<Vec<_>>(), [(0xb1fe,None), (0xb1ff,None), (0xb200,None)]);
+        actor.confirm_death()?;
+        assert!(actor.object_audio().next().is_none());
+    }
+    Ok(())
+}
+
+/// 8098D0 在基类处理 STUCK 之前创建跟随效果，控制席和观察席各一次，重复的 13 不再触发。
+#[test]
+fn palace_shield_contact() -> Result<()> {
+    let (pvf, room, mut host, mut peer) = pair(2408, 4)?;
+    for (battle, control) in [(&mut host, true), (&mut peer, false)] {
+        let m = &mut battle.monsters[0];
+        let pos = m.position();
+        m.apply_condition([2, 2]);
+        for (shield, stuck) in [(false, true), (true, true), (true, false)] {
+            if shield && !m.lord_shield() {
+                m.apply_condition([0, 2]);
+            }
+            let mut p = actor(&pvf, 11, pos)?;
+            p.update(0, &Default::default(), Some(&room.collision))?;
+            let attack = &mut p.runtime.resources.motions.attack;
+            attack.attack_enemy = true;
+            attack.weapon_damage_apply = false;
+            attack.damage = 0.;
+            attack.absolute_damage = 0;
+            let packet = crate::dungeon::battle::hit::contact_packet(
+                &mut p, [0x111, 11], m.identity(),
+                crate::collision::CollisionBox { origin: pos.map(|v| v as f32), size: [1.; 3] },
+                stuck,
+            );
+            let before = (m.objects.effects.len(), m.hp);
+            for first in [true, false] {
+                assert_eq!(m.receive_attack(&mut p, &packet, control, &battle.rules, &mut battle.effects, None)?, first);
+                assert_eq!(m.objects.effects.len(), before.0 + usize::from(shield));
+                assert_eq!(m.hp, before.1);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// 809260 的两名敌人须同时在圆内。视野外的显式半径仍生效，伪装、非战斗队和死亡均排除。
+#[test]
+fn palace_nova_targets() -> Result<()> {
+    let (pvf, _, mut b, _) = pair(2408, 4)?;
+    let m = &b.monsters[0];
+    let [x, y, _] = m.position();
+    let ranges = m.data.attack_kinds[2].ranges;
+    let radius = ((ranges[0][0] + ranges[2][0]) as f32 * 1.5) as i32;
+    let local = actor(&pvf, 11, [x, y, 0])?;
+    let mut other = actor(&pvf, 22, [x + radius, y, 0])?;
+    let mut count_two = |p: &PlayerCharacter, r| {
+        let party = PartyFrame {
+            map_targets: &[], controller: true, others: &[p], before: &[], after: &[], seat: 0,
+            winds: &mut b.winds, summons: &mut b.summons, monster_hit: None, player_object_count: 0,
+            projectile_count: 0, target_hit: &mut b.target_hit, equipment_hits: &mut b.equipment_hits,
+            hits: &mut b.hits, score: &mut b.score,
+        };
+        m.has_nearby_enemies(&local, &party, &[], 0x11, Some(r), 2)
+    };
+    assert!(count_two(&other, radius));
+    assert!(!count_two(&other, radius - 1));
+    other.effects.camouflaged = true;
+    assert!(!count_two(&other, radius));
+    other.effects.camouflaged = false;
+    other.runtime.pvp_group = Some(200);
+    assert!(!count_two(&other, radius));
+    other.runtime.pvp_group = None;
+    other.runtime.hp.dead = true;
+    assert!(!count_two(&other, radius));
     Ok(())
 }
 

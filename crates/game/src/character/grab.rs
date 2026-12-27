@@ -17,6 +17,8 @@ pub struct Suspension {
     pub(crate) impulse: Option<[i32; 2]>,
     /// +494 控制是否接受挣脱输入。普通悬空拘束不消耗按键。
     pub(crate) shakeable: bool,
+    /// 838247 同时关闭抓取、普通受击框并声明霸体。指定受体的 4FAF50 仍能命中。
+    pub(crate) protect_target: bool,
     /// 7F12C0 优先恢复原点，堵塞时从附着者的当前位置搜索。
     pub(crate) attached_at: Option<[i32; 3]>,
 }
@@ -101,6 +103,7 @@ impl Grab {
     /// 4BC280 普通角色的受击类别、动作和状态门，眩晕与被抓取共用的姿态九本身不排除抓取。
     pub fn eligible(target: &CharacterRuntime) -> bool {
         target.queue.enabled
+            && !target.suspension_protected()
             && !target.skill_effects.ungrabbable
             && target.hit_enabled
             && !target.hp.dead

@@ -3,7 +3,7 @@ use super::*;
 
 /// 610710 的明确派生分派，不以 OBJ 文件名或 HP 标签推断动态资格。
 pub fn native_map_object(index: u32) -> bool {
-    matches!(index, 342 | 344 | 866 | 881..=883 | 1058..=1060 | 1062 | 1063)
+    matches!(index, 342 | 344 | 814 | 866 | 881..=883 | 1027 | 1028 | 1032 | 1058..=1060 | 1062 | 1063)
 }
 
 pub(super) struct Definition {
@@ -15,10 +15,12 @@ pub(super) struct Definition {
 
 #[derive(Default)]
 pub(super) struct State {
+    pub(super) trigger: Option<Box<dropping_rock::Trigger>>,
     pub(super) clone: Option<dnf_protocol::peer::SummonPacket>,
     initialized: bool,
     since: i32,
-    map_width: i32,
+    pub(super) map_width: i32,
+    pub(super) contacted: bool,
     boss: Option<Identity>,
     pub(super) opened: bool,
     next: Option<i32>,
@@ -133,6 +135,7 @@ impl PassiveObject {
     }
     /// 62D1A9、62D1BB 在每个角色成功接触回调前取当前 HP 的一半，不能借用受击者武器。
     pub fn prepare_native_contact(&mut self, hp: i32, flags: u32) {
+        self.rock_contact(None);
         if matches!(self.definition.index, 866 | 881..=883)
             && flags & 0x111 == 0x111
             && let Some(attack) = &mut self.attack
@@ -143,6 +146,9 @@ impl PassiveObject {
 
     /// 62D634 对角色命中后回收萤火幽灵，怪物命中在 Battle 中先交付原怪物创建。
     pub(crate) fn finish_native_contact(&mut self, flags: u32) -> Result<()> {
+        if self.definition.index == 1027 && !self.definition.map_fallback && !self.remote && flags & 0x111 == 0x111 {
+            self.stage.native.contacted = true;
+        }
         if self.definition.index == 1063 && !self.remote && flags & 0x111 == 0x111 {
             self.destroy()?;
         }
@@ -161,6 +167,8 @@ impl PassiveObject {
             self.motion_emitters.push(stream);
         }
         match self.definition.index {
+            // 60C660 → 634C60 首次等待和其后的重播使用相同的抽取区间。
+            814 => self.schedule_water_drop(now),
             866 | 881..=883 => {
                 self.team = Some(100);
                 self.motion.right = false;
@@ -179,6 +187,7 @@ impl PassiveObject {
                 closed.layer = 100;
                 self.attached.push(closed);
             }
+            1032 if !self.definition.map_fallback => self.team = Some(100),
             1063 => self.team = Some(200),
             344 => {
                 self.particle = def.falling.clone();
@@ -186,6 +195,25 @@ impl PassiveObject {
                 self.bounded = false;
             }
             _ => {}
+        }
+        Ok(())
+    }
+
+    /// 634C65、634D2F 各抽一次。只有一滴的主体被重新启动时才重新安排下一次。
+    fn schedule_water_drop(&mut self, now: i32) {
+        let draw = crate::random::next_time_random(None, &mut self.random, &mut || now as u32);
+        self.stage.native.next = Some(now.wrapping_add((draw as i32 % 30 + 5) * 200));
+    }
+
+    /// 634CF0 先查主体结束位，再严格比较本实例的时钟。两端各自重播，不发换状态包。
+    pub(super) fn update_water_drop(&mut self) -> Result<()> {
+        let now = self.last;
+        if self.stage.native.next.is_some_and(|end| now.wrapping_sub(end) > 0)
+            && let Some(clock) = self.animation.as_mut().filter(|a| a.finished)
+        {
+            clock.restart(now)?;
+            self.pending_frames.extend(clock.advance(now)?);
+            self.schedule_water_drop(now);
         }
         Ok(())
     }
@@ -212,6 +240,16 @@ impl PassiveObject {
         now: i32,
         map: Option<&crate::world::CNRDMap>,
     ) -> Result<()> {
+        // 6330E0 只有超过三秒才重置命中表，宽度用于 63351C 的方向判断。
+        if self.definition.index == 1032 && !self.definition.map_fallback {
+            if let Some(map) = map {
+                self.stage.native.map_width = map.columns() as i32 * 16;
+            }
+            if now.wrapping_sub(self.stage.native.since) > 3000 {
+                self.stage.native.since = now;
+                self.history.reset_for_attack();
+            }
+        }
         if self.definition.index == 344 {
             // 6CE3F0 在下降到 31 之前创建火花；不等 Z=0 的 PTL 消失分支。
             if !self.remote && self.position()[2] < 31 && !self.stage.native.opened {
@@ -252,6 +290,10 @@ impl PassiveObject {
 
     /// 62D320 的状态 2 重新放到右边界并开始下一轮攻击，速度和 MAP 的 Y/Z 保持不变。
     pub(super) fn native_map_state(&mut self, state: u8, args: &[i32], now: i32) -> Result<bool> {
+        if self.definition.index == 1027 && !self.definition.map_fallback {
+            self.gravity_state(state, args)?;
+            return Ok(true);
+        }
         if !matches!(self.definition.index, 866 | 881..=883) {
             return Ok(false);
         }
