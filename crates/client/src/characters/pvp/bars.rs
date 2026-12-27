@@ -59,6 +59,7 @@ impl DungeonScene {
         let next = self.pvp_next_seats();
         let mut defaults = [None; 2];
         let mut extra_height = 0;
+        let first_y = scene.touch_status_top;
         for &s in &room.seats.changes {
             if s.actor == EMPTY || s.observer() {
                 continue;
@@ -80,8 +81,9 @@ impl DungeonScene {
             let [x, y] = positions.take(group);
             extra_height = extra_height.max(y - Positions::FIRST_Y);
             let y = if scene.touch_controls {
-                let top = y + 75;
-                scene.touch_status_top = scene.touch_status_top.max(top + 35);
+                let top = first_y + y - Positions::FIRST_Y;
+                scene.touch_pvp_bottom = scene.touch_pvp_bottom.max(top + 35);
+                scene.touch_status_top = scene.touch_pvp_bottom;
                 top
             } else {
                 y
@@ -210,6 +212,44 @@ impl DungeonScene {
                 116,
                 position,
             )?;
+        }
+        // 时钟与团队余命共用一个位置。先登记占位，随后状态图标和聊天命中区都按实际下沿排列。
+        if scene.touch_controls {
+            if let Some((x, _)) = self.survival_panel() {
+                // 沿用 A414C0 的滑动进度。收起只露 Info 页签，展开位于两手之间，复活数字暂时优先。
+                let right = crate::town::VIEW_WIDTH + scene.right_offset();
+                let width = assets.sprite(DEATHMATCH, 3)?.width as i32;
+                let closed = right - (crate::town::VIEW_WIDTH - 614);
+                let open = (crate::town::VIEW_WIDTH - width) / 2;
+                let left = if self.pvp_revive_digit().is_some() {
+                    closed
+                } else {
+                    closed - (614 - x) * (closed - open) / (614 - 444)
+                };
+                scene.touch_pvp_info = Some([left, scene.touch_pvp_bottom.max(111)]);
+            }
+            let image = match room.state.mode {
+                4 if self.pvp_started() => Some((DEATHMATCH, 0)),
+                3 | 4 => None,
+                _ if self.pvp_remaining().is_some() => Some((TIME, 12)),
+                _ => None,
+            };
+            if let Some((path, frame)) = image {
+                let sprite = assets.sprite(path, frame)?;
+                let [w, h] = [sprite.width as i32, sprite.height as i32];
+                let [left, right] = scene.touch_header_space();
+                let (x, y) = if right - left >= w {
+                    ((left + right - w) / 2, 40 - h / 2)
+                } else {
+                    ((crate::town::VIEW_WIDTH - w) / 2, scene.touch_status_top)
+                };
+                scene.touch_pvp_counter = Some([x, y, w, h]);
+                scene.touch_status_top = scene.touch_status_top.max(y + h);
+            }
+            // A48E59 的复活数字与聊天同时出现，预留其左缘并避开团队余命。
+            if self.pvp_revive_digit().is_some() {
+                scene.touch_pvp_revival = Some([282, scene.touch_status_top.max(116)]);
+            }
         }
         Ok(extra_height)
     }

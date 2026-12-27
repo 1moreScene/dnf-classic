@@ -245,7 +245,7 @@ impl Scene {
     }
 
     /// 独立登记触屏按钮，按下态与禁用态沿用公共按钮消费者。
-    pub(super) fn touch_button(
+    pub(crate) fn touch_button(
         &mut self,
         assets: &mut Assets,
         name: &str,

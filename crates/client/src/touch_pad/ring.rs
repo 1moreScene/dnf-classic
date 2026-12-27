@@ -1,4 +1,4 @@
-//! 四向技能环只持有触点和快捷槽编号。角色端负责按键仲裁、施放、消耗、蓄力和中断。
+//! 四向技能环和独立技能键只持有触点和快捷槽编号。角色端负责按键仲裁、施放、消耗、蓄力和中断。
 use dnf_game::{
     character::{
         input::CharacterInputBindings,
@@ -16,6 +16,9 @@ use std::rc::Rc;
 use winit::event::TouchPhase;
 
 // 移动端触控与布局.md 中确认的选择距离、回中距离、换向夹角和可换向时间。
+pub(super) const WHEELS: usize = 3;
+pub(super) const GROUPS: usize = WHEELS + QUICK_SLOTS.len();
+
 const ENTER: f32 = 0.155;
 const LEAVE: f32 = 0.115;
 const HALF_ANGLE: f32 = 52.;
@@ -61,10 +64,10 @@ struct Capture {
 
 #[derive(Clone, Default)]
 pub(crate) struct Rings {
-    groups: [Group; 3],
-    owners: [Option<Capture>; 3],
+    groups: [Group; GROUPS],
+    owners: [Option<Capture>; GROUPS],
     /// 松手后仍保留一帧轻点，窗口遮挡和技能换位时可以按组撤回。
-    taps: [Option<(usize, [i32; 2])>; 3],
+    taps: [Option<(usize, [i32; 2])>; GROUPS],
     count: usize,
     now: i32,
     feedback: Option<bool>,
@@ -80,7 +83,12 @@ pub(crate) fn bind(bits: u16, device: &mut KeyboardState, bindings: &CharacterIn
 }
 
 /// 初次按下位置是原点。已选方向有额外容差，手指越过原圆周后仍允许换向。
-fn sector(start: [i32; 2], point: [i32; 2], size: i32, old: Option<usize>) -> Option<usize> {
+pub(super) fn sector(
+    start: [i32; 2],
+    point: [i32; 2],
+    size: i32,
+    old: Option<usize>,
+) -> Option<usize> {
     let dx = point[0] as f32 - start[0] as f32;
     let dy = point[1] as f32 - start[1] as f32;
     let radius = dx.hypot(dy);
@@ -236,13 +244,13 @@ impl Group {
 }
 
 impl Rings {
-    /// 战斗界面只绘制已启用的环。
+    /// 战斗界面只遍历到最后一项已启用的环或独立键。
     pub(crate) fn groups(&self) -> &[Group] {
         &self.groups[..self.count]
     }
 
-    /// 编辑界面始终可以把快捷槽拖到三个环的任一方向。
-    pub(crate) fn all_groups(&self) -> &[Group; 3] {
+    /// 编排面板需要访问所有位置，包括空槽。
+    pub(crate) fn all_groups(&self) -> &[Group; GROUPS] {
         &self.groups
     }
 
@@ -253,7 +261,7 @@ impl Rings {
 
     /// 窗口只抢占自身覆盖的触点起点。被盖住的短按也不得在关闭窗口后重新发出。
     pub(crate) fn restrict(&mut self, blocked: bool, covered: &impl Fn([i32; 2]) -> bool) {
-        for i in 0..3 {
+        for i in 0..GROUPS {
             if self.owners[i].is_some_and(|o| blocked || covered(o.start)) {
                 self.owners[i] = None;
                 self.groups[i].release();
@@ -274,7 +282,7 @@ impl Rings {
         player: &mut PlayerCharacter,
         extended: bool,
         order: [u8; 12],
-        geometry: [[i32; 3]; 3],
+        geometry: [[i32; 3]; GROUPS],
     ) {
         let r = &player.runtime;
         let enabled = r.controlling
@@ -286,10 +294,23 @@ impl Rings {
             let mut changed = group.geometry != geometry[i];
             group.geometry = geometry[i];
             for (d, slot) in group.slots.iter_mut().enumerate() {
-                let index = order[i * 4 + d];
+                // 同一个快捷槽只归一处所有。独立键沿用第一个方向的按压、冷却和蓄力状态。
+                let pos = if i < WHEELS {
+                    let pos = i * 4 + d;
+                    if geometry[WHEELS + pos][2] > 0 {
+                        changed |= slot.take().is_some();
+                        continue;
+                    }
+                    pos
+                } else if d == 0 && group.geometry[2] > 0 {
+                    i - WHEELS
+                } else {
+                    changed |= slot.take().is_some();
+                    continue;
+                };
+                let index = order[pos];
                 let id = skill_id(player, extended, index);
                 changed |= refresh(slot, player, index, id, enabled);
-                // 最后一个有效位置决定环数，关闭扩展栏仍然保留移动到第三环的普通槽。
                 if slot.is_some() {
                     self.count = i + 1;
                 }
@@ -345,7 +366,8 @@ impl Rings {
         {
             let group = &mut self.groups[i];
             let owner = self.owners[i].as_mut().unwrap();
-            if !group.locked
+            if i < WHEELS
+                && !group.locked
                 && phase != TouchPhase::Cancelled
                 && let Some(p) = point
             {
@@ -386,11 +408,20 @@ impl Rings {
             let [x, y, size] = group.geometry;
             if size > 0 && super::hit(p, [x, y], size) {
                 if self.owners[i].is_none() {
+                    // 独立键按下即提交，冷却中的按压不能在转好时自动发动。
+                    let direct = i >= WHEELS;
+                    let eligible =
+                        direct && group.slots[0].as_ref().is_some_and(|s| s.reason.is_none());
+                    group.selected = direct.then_some(0);
+                    group.locked = eligible;
+                    if eligible {
+                        self.feedback.get_or_insert(false);
+                    }
                     self.owners[i] = Some(Capture {
                         id,
                         start: p,
                         selected_at: self.now,
-                        eligible: false,
+                        eligible,
                         sent: false,
                         active: false,
                     });
@@ -431,12 +462,18 @@ impl Rings {
     }
 
     /// 离屏回放以逻辑坐标和实际快捷槽为准，不暴露平台触点编号。
-    pub(crate) fn inspect(&self) -> serde_json::Value {
+    pub(crate) fn inspect(&self, direct: bool) -> serde_json::Value {
         use serde_json::json;
         json!(
             self.groups()
                 .iter()
-                .map(|g| json!({
+                .enumerate()
+                .filter(|(i, g)| if direct {
+                    *i >= WHEELS && g.slots[0].is_some()
+                } else {
+                    *i < WHEELS
+                })
+                .map(|(_, g)| json!({
                     "geometry":g.geometry,"pressed":g.pressed,"selected":g.selected,
                     "locked":g.locked,"progress":g.progress,"full":g.full,
                     "slots":g.slots.each_ref().map(|s|s.as_ref().map(|s|json!({
@@ -574,5 +611,37 @@ mod tests {
         assert!(r.event(2, Started, Some([500, 100])));
         assert!(r.event(2, Ended, Some([500, 60])));
         assert_eq!(r.sample(), 1 << 8);
+    }
+    /// 独立按键与环可以同时捕获，采样前的轻点、取消、冷却和中途遮挡不得重复出招。
+    #[test]
+    fn direct_and_wheel() {
+        let mut r = setup();
+        r.count = WHEELS + 1;
+        r.groups[WHEELS].geometry = [100, 300, 76];
+        r.groups[WHEELS].slots[0] = r.groups[0].slots[1].take();
+        let point = Some([100, 300]);
+        assert!(r.event(1, Started, point));
+        assert!(r.event(1, Ended, point));
+        assert_eq!(r.sample(), 2);
+        assert_eq!(r.sample(), 0);
+        assert!(r.event(1, Started, point));
+        assert!(r.event(1, Cancelled, point));
+        assert_eq!(r.sample(), 0);
+        assert!(r.event(1, Started, point));
+        assert!(r.event(2, Started, Some([100, 100])));
+        assert!(r.event(2, Moved, Some([100, 60])));
+        r.advance(145);
+        assert_eq!(r.sample(), 3);
+        r.restrict(false, &|p| p[1] == 300);
+        assert_eq!(r.sample(), 1);
+        r.restrict(true, &|_| false);
+        assert_eq!(r.sample(), 0);
+        r.groups[WHEELS].slots[0].as_mut().unwrap().reason = Some("cooldown");
+        assert!(r.event(1, Started, point));
+        r.groups[WHEELS].slots[0].as_mut().unwrap().reason = None;
+        r.advance(400);
+        assert_eq!(r.sample(), 0);
+        assert!(r.event(1, Ended, point));
+        assert_eq!(r.sample(), 0);
     }
 }

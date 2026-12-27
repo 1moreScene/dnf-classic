@@ -6,6 +6,8 @@ mod bars;
 mod confirmation;
 mod invitation;
 use confirmation::Confirmation;
+const DEATHMATCH: &str = "interface/pvp_deathmatch.img";
+const TIME: &str = "interface/pvptimecount.img";
 const IMG: &str = "interface/pvp.img";
 const COMMUNITY: &str = "interface/community.img";
 const ROW: &str = "interface/pvp/newpvproomlist.img";
@@ -651,6 +653,11 @@ impl CharacterFlow {
                 self.send(Request::Return)?;
                 return Ok(true);
             }
+            if e.name == "pvp:survival-info" && matches!(e.kind, EventKind::Clicked) {
+                self.key_state("End", true);
+                self.key_state("End", false);
+                return Ok(true);
+            }
             if !self.pvp.showing_panel() {
                 continue;
             }
@@ -976,9 +983,9 @@ impl CharacterFlow {
         if self.pvp.in_battle() && self.pvp.result.is_none() {
             let d = self.dungeon.as_ref().context("missing PVP battle")?;
             let room = d.pvp_room().context("missing PVP seats")?;
-            const DEATHMATCH: &str = "interface/pvp_deathmatch.img";
             if room.state.mode == 4 && d.pvp_started() {
-                layout::image(scene, assets, "pvp-teams", DEATHMATCH, 0, [418, 71])?;
+                let [left, top] = scene.touch_pvp_counter.map_or([418, 71], |[x, y, ..]| [x, y]);
+                layout::image(scene, assets, "pvp-teams", DEATHMATCH, 0, [left, top])?;
                 for group in [0, 1] {
                     let Some(seat) = room
                         .seats
@@ -1002,14 +1009,22 @@ impl CharacterFlow {
                             &format!("pvp-team-count-{group}-{index}"),
                             DEATHMATCH,
                             frame,
-                            [x, 89],
+                            [left + x - 418, top + (89 - 71)],
                         )?;
                     }
                 }
             }
-            if let Some((x, limit)) = d.survival_panel() {
-                layout::image(scene, assets, "pvp-info", DEATHMATCH, 3, [x, 111])?;
-                if x != 614 {
+            if let Some((x, limit)) = d.survival_panel()
+                && (!scene.touch_controls || scene.touch_pvp_info.is_some())
+            {
+                let folded = x == 614 || scene.touch_pvp_revival.is_some();
+                let [x, top] = scene.touch_pvp_info.unwrap_or([x, 111]);
+                layout::image(scene, assets, "pvp-info", DEATHMATCH, 3, [x, top])?;
+                // 仅 Info 页签接收触点，复用 End 的防连按和开合动画，不穿透模态窗口。
+                if scene.touch_pvp_info.is_some() && scene.modal_start == 0 {
+                    scene.touch_button(assets, "pvp:survival-info", [x, top, 26, 34])?;
+                }
+                if !folded {
                     let label = assets
                         .strings
                         .getStr(6540)?
@@ -1020,7 +1035,7 @@ impl CharacterFlow {
                         font,
                         "pvp-limit",
                         &label,
-                        [x + 37, 284, 159, 16],
+                        [x + 37, top + (284 - 111), 159, 16],
                         [255; 4],
                     )?;
                     for s in room
@@ -1035,7 +1050,7 @@ impl CharacterFlow {
                         let n = s.seat;
                         let (kills, deaths) =
                             d.survival_record(n).context("invalid survival seat")?;
-                        let y = 124 + 19 * i32::from(n);
+                        let y = top + (124 - 111) + 19 * i32::from(n);
                         party::PartyUi::face(
                             scene,
                             assets,
@@ -1111,12 +1126,18 @@ impl CharacterFlow {
                         "pvp-revival",
                         "interface/countdown.img",
                         digit + 2,
-                        [282, 116],
+                        scene.touch_pvp_revival.unwrap_or([282, 116]),
                     )?;
                 }
             } else if let Some(ms) = d.pvp_remaining() {
-                const TIME: &str = "interface/pvptimecount.img";
-                layout::image(scene, assets, "pvp-clock", TIME, 12, [0, 0])?;
+                // 时钟背景使用 640 × 480 原画布，按可见图像的裁剪偏移平移整组数字。
+                let [dx, dy] = if let Some([x, y, ..]) = scene.touch_pvp_counter {
+                    let [tx, ty] = assets.sprite(TIME, 12)?.trim;
+                    [x - tx, y - ty]
+                } else {
+                    [0, 0]
+                };
+                layout::image(scene, assets, "pvp-clock", TIME, 12, [dx, dy])?;
                 for (slot, frame) in time_digits(ms).into_iter().enumerate() {
                     if let Some(frame) = frame {
                         layout::image(
@@ -1125,7 +1146,7 @@ impl CharacterFlow {
                             &format!("pvp-time-{slot}"),
                             TIME,
                             frame,
-                            [506 + slot as i32 * 16, 366],
+                            [dx + 506 + slot as i32 * 16, dy + 366],
                         )?;
                     }
                 }

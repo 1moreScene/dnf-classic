@@ -319,6 +319,12 @@ pub struct Scene {
     pub(crate) touch_statuses: Vec<crate::game_ui::TouchStatus>,
     /// 窄屏队伍条、怪物血量和决斗席位按实际占用向下推移状态栏和聊天页签。
     pub(crate) touch_status_top: i32,
+    /// 决斗场血条的实际下沿，触控键与倒计时都不能进入已用席位。
+    pub(crate) touch_pvp_bottom: i32,
+    pub(crate) touch_pvp_counter: Option<[i32; 4]>,
+    /// 个人生存战的信息页签与正文沿用相同动画位置，公告在它左边折行。
+    pub(crate) touch_pvp_info: Option<[i32; 2]>,
+    pub(crate) touch_pvp_revival: Option<[i32; 2]>,
     pub(crate) touch_chat_top: i32,
     pub(crate) hit_draws: Vec<crate::hit_layers::HitDraw>,
     pub(crate) map_particles: Vec<crate::town::ParticleDraw>,
@@ -346,6 +352,12 @@ impl Scene {
     pub(crate) fn screen_view(&self) -> crate::town::mobile::ScreenView {
         use crate::town::mobile;
         mobile::ScreenView::new(self.mobile_wide && !self.fullscreen_cutscene, mobile::width())
+    }
+
+    /// 左侧预留三枚通知，右侧在触控设置按钮前留出间隔。窄屏可能没有空档。
+    pub(crate) fn touch_header_space(&self) -> [i32; 2] {
+        let view = self.screen_view();
+        [view.left + 364, view.left + view.width - self.hud_right_reserve - 250]
     }
 
     /// 从旧坐标的右边界到当前可交互区域右边界的距离。
@@ -632,6 +644,10 @@ impl Scene {
             touch_sprites: Default::default(),
             touch_statuses: Default::default(),
             touch_status_top: 79,
+            touch_pvp_bottom: 0,
+            touch_pvp_counter: None,
+            touch_pvp_info: None,
+            touch_pvp_revival: None,
             touch_chat_top: 98,
             sprite_outlines: Default::default(),
             hit_draws: Vec::new(),

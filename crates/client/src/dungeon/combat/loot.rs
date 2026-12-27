@@ -262,6 +262,10 @@ impl DungeonScene {
         local: u16,
         ui: &mut crate::game_ui::GameUi,
     ) -> Result<()> {
+        // 四人副本的分配通知不适用于决斗场，不能用八席的编号索引队伍。
+        if self.pvp.is_some() || self.combat.loot.notices.is_empty() {
+            return Ok(());
+        }
         let mut names = [None; 4];
         let seat = usize::from(self.local_seat.unwrap_or_default());
         names[seat] = Some(self.view.character.name.as_str());

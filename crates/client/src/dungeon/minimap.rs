@@ -271,10 +271,14 @@ impl DungeonScene {
             // 展开地图放到圆形地图左侧，留出一格容纳圆框和属性图标。
             rect[0] = VIEW[0] - STEP - border + scene.right_offset() - rect[2];
         }
+        let cap = assets.sprite(UI, 28)?.canvas[1];
+        if scene.touch_controls {
+            // 图框、关闭按钮及窗口命中一起避开导航、组队条和正在显示的怪物血量。
+            rect[1] = scene.touch_status_top + cap;
+        }
         let [left, top, w, h] = rect;
         let [columns, rows] = maze.size;
         let first = ControlId(scene.document().controls.len());
-        let cap = assets.sprite(UI, 28)?.canvas[1];
         layout::panel(
             scene,
             assets,

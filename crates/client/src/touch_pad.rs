@@ -89,6 +89,8 @@ pub(crate) struct Pad {
     pub(crate) rings: ring::Rings,
     editor: Option<Editor>,
     geo: Geometry,
+    // 跨画幅自动避让只在布局变化时求解，战斗采样和叠层绘制复用结果。
+    fitted: Option<(Geometry, Geometry)>,
     save: bool,
     pulses: [u32; 2],
     layout: Option<Layout>,
@@ -126,8 +128,14 @@ impl Pad {
         }
         let profile = self.profile();
         self.geo = profile.project(scene);
-        if !self.editing() && self.geo.conflicts() {
-            self.geo = Settings::default().project(scene);
+        if !self.editing() {
+            if let Some((_, after)) = self.fitted.as_ref().filter(|(before, _)| *before == self.geo) {
+                self.geo = *after;
+            } else {
+                let before = self.geo;
+                self.geo.fit();
+                self.fitted = Some((before, self.geo));
+            }
         }
         let next = mode.map(|m| {
             Layout::placed(
@@ -139,7 +147,7 @@ impl Pad {
     }
 
     /// 角色技能数据与绘制共享的位置和槽位映射。
-    pub(crate) fn ring_layout(&self) -> ([u8; 12], [[i32; 3]; 3]) {
+    pub(crate) fn ring_layout(&self) -> ([u8; 12], [[i32; 3]; ring::GROUPS]) {
         (
             self.profile().order,
             std::array::from_fn(|i| self.geo.circles[4 + i]),
@@ -344,7 +352,7 @@ impl Pad {
         Some(serde_json::json!({
             "center":l.center,"attack":button(0),"jump":button(1),"skill":button(2),
             "blocked":self.blocked,
-            "rings":self.rings.inspect(),"haptic":self.pulses,
+            "rings":self.rings.inspect(false),"singles":self.rings.inspect(true),"haptic":self.pulses,
             "settings":self.profile(),"editing":self.edit_report(),"circles":self.geo.circles,
             "pressed":self.buttons.map(|o|o.is_some()),"job":l.icon(0),
             "index":self.motion.map(|m|m.0),

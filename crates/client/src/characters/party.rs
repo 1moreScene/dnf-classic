@@ -9,6 +9,7 @@ use dnf_protocol::{
 };
 use std::collections::{BTreeSet, VecDeque};
 
+mod bar_layout;
 mod player_bar;
 pub(super) use player_bar::{BASE, PlayerBar};
 
@@ -601,8 +602,8 @@ impl PartyUi {
         if waiting {
             rows.retain(|row| row.0 != "party-request");
         }
-        // A730FB 和 A7433C 按 92 像素限制横坐标，标题图与行控件的逻辑宽度仍为 100。
-        let [x,y,_,height]=layout::command_rect(pos,rows.len());
+        let rect @ [x, y, width, _] = bar_layout::menu_rect(scene, pos, rows.len());
+        let title_width = bar_layout::name_width(scene, width - 20);
         scene.begin_modal();
         layout::image(scene, assets, "party-menu", popup, 103, [x, y])?;
         // A6D973、A6D9F0 在同一个 18×18 矩形内取头像，标题使用 A70DE6 的普通白字。
@@ -620,7 +621,7 @@ impl PartyUi {
             font,
             "party-target",
             &user.name,
-            [x + 20, y + 6, i32::from(u16::MAX), 13],
+            [x + 20, y + 6, i32::from(title_width), 13],
             [255; 4],
         )?;
         for (i, (name, path, frames)) in rows.into_iter().enumerate() {
@@ -641,7 +642,7 @@ impl PartyUi {
         scene.register_window(
             scene.id(scene.modal_start)?,
             u64::from(target),
-            [x, y, 100, height],
+            rect,
             [0; 4],
             true,
         )
@@ -860,23 +861,8 @@ impl PartyUi {
                 }; 2]
             };
 
-            let [x, y] = if scene.touch_controls {
-                // 顶部中央在通知组和菜单之间。横向不足两列时移到血蓝与小地图下方。
-                let view = scene.screen_view();
-                let available = view.width - scene.hud_right_reserve - 364 - 250;
-                let index = seat as i32;
-                if available >= 190 {
-                    let columns = if available >= 380 { 4 } else { 2 };
-                    let x = view.left + 364 + (available - 95 * columns) / 2;
-                    [x + 95 * (index % columns), 4 + 35 * (index / columns)]
-                } else {
-                    scene.touch_status_top = 111;
-                    [view.left + 4 + index * 95, 77]
-                }
-            } else {
-                [4 + 95 * seat as i32, 4]
-            };
-            Self::player_bar(scene, assets, font, who, id, [x,y], [hp,mp], seat,
+            let position = bar_layout::position(scene, seat);
+            Self::player_bar(scene, assets, font, who, id, position, [hp,mp], seat,
                 dungeon.is_some(), party.host() == id, dungeon.is_none() || id != local.actor_id)?;
         }
         Ok(())
@@ -916,10 +902,12 @@ impl PartyUi {
             )?;
         }
         bar.gauges(scene, assets, values)?;
-        let label = bar.name(scene, assets, font, who, id, 31, u16::MAX, 0)?;
+        let [width, height] = bar_layout::SIZE;
+        let name_width = bar_layout::name_width(scene, width - 31);
+        let label = bar.name(scene, assets, font, who, id, 31, name_width, 0)?;
         if interactive {
             // A52167 的命中覆盖头像、文字和两槽。控件名称保留身份以防按住期间换人。
-            scene.activation_rects.insert(label.index(), [x, y, 92, 29]);
+            scene.activation_rects.insert(label.index(), [x, y, width, height]);
             scene.set_button_audio(label, "COMMAND_SHOW", None)?;
         }
         Ok(())

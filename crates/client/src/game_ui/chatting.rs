@@ -638,7 +638,12 @@ impl CNRDChatting {
             self.panel(scene, assets)?;
         }
         let offset = self.scroll[usize::from(self.expanded)];
-        for (i, line) in self.pages[self.selected]
+        // 生存战的战绩和复活数字只挤占当前可见行，不改动聊天历史、筛选或滚动位置。
+        let width = scene.touch_pvp_revival.or(scene.touch_pvp_info)
+            .map_or(WIDTH, |[x, _]| (x - scene.screen_view().left - 21 - 5).min(WIDTH));
+        let mut row = 0;
+        let limit = if self.expanded { 19 } else { 8 };
+        for line in self.pages[self.selected]
             .iter()
             .skip(offset)
             // 951B95、A67663 仅副本收起背景时跳过超过十秒的记录，展开仍可回看。
@@ -647,10 +652,18 @@ impl CNRDChatting {
                     || self.visible
                     || self.now_ms.saturating_sub(line.received_ms) <= 10_000
             })
-            .take(if self.expanded { 19 } else { 8 })
-            .enumerate()
+            .take(limit)
         {
-            self.draw_line(scene, assets, font, "chat", i, &line.text, line.rgba)?;
+            if row == limit { break; }
+            if width < WIDTH {
+                for part in layout::lines(font, &line.text, width)?.iter().take(limit - row) {
+                    self.draw_line(scene, assets, font, "chat", row, part, line.rgba)?;
+                    row += 1;
+                }
+            } else {
+                self.draw_line(scene, assets, font, "chat", row, &line.text, line.rgba)?;
+                row += 1;
+            }
         }
         if let Some(tab) = self.filter_tab {
             self.menu(scene, assets, tab)?;

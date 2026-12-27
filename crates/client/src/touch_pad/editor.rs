@@ -1,5 +1,5 @@
 //! 横屏触控编辑。所有位置、尺寸、透明度及扇区均由同一份角色配置投影到当前画幅。
-use super::{Pad, SIZE, Scene, TouchPhase, hit};
+use super::{Pad, SIZE, Scene, TouchPhase, hit, ring};
 use crate::input::contains;
 use serde::{Deserialize, Serialize};
 
@@ -23,11 +23,19 @@ const DEFAULT: [[i32; 3]; 7] = [
     [155, 199, 86],
     [279, 188, 86],
 ];
+pub(super) const BASE: usize = DEFAULT.len();
+const COUNT: usize = 4 + ring::GROUPS;
+const TOP: i32 = 134;
+const BOTTOM: i32 = 469;
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 pub(crate) struct Settings {
     // 离默认位置的偏移、缩放百分比、不透明度百分比。
     pub(super) controls: [[i32; 4]; 7],
     pub(super) order: [u8; 12],
+    /// 每个方向可拆成独立按键，保存距右边缘的偏移、纵坐标、缩放和透明度。
+    #[serde(default)]
+    pub(super) detached: [Option<[i32; 4]>; 12],
     pub(super) buzz: bool,
 }
 impl Default for Settings {
@@ -40,15 +48,18 @@ impl Default for Settings {
         Self {
             controls,
             order: std::array::from_fn(|i| i as u8),
+            detached: [None; 12],
             buzz: true,
         }
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct Geometry {
-    pub circles: [[i32; 3]; 7],
-    pub alpha: [u8; 7],
+    pub circles: [[i32; 3]; COUNT],
+    pub alpha: [u8; COUNT],
+    top: i32,
+    counter: Option<[i32; 4]>,
     pub left: i32,
     pub right: i32,
 }
@@ -65,48 +76,196 @@ impl Settings {
         let mut order = self.order;
         order.sort_unstable();
         order == Self::default().order
-            && self.controls.iter().all(|[x, y, s, a]| {
-                (-1067..=1067).contains(x)
-                    && (-480..=480).contains(y)
-                    && (70..=135).contains(s)
-                    && (20..=100).contains(a)
-            })
+            && self
+                .controls
+                .iter()
+                .chain(self.detached.iter().flatten())
+                .all(|[x, y, s, a]| {
+                    (-1067..=1067).contains(x)
+                        && (-480..=480).contains(y)
+                        && (70..=135).contains(s)
+                        && (20..=100).contains(a)
+                })
     }
-    /// 左手以左边缘为锚，右手以右边缘为锚。窄屏为中央物品栏保留操作范围。
+    /// 基础按键及已拆出的快捷槽共用尺寸、透明度滑轨。
+    fn control(&self, i: usize) -> Option<[i32; 4]> {
+        if i < BASE {
+            Some(self.controls[i])
+        } else {
+            self.detached[i - BASE]
+        }
+    }
+
+    /// 仅命中可见按键后才允许修改布局。
+    fn control_mut(&mut self, i: usize) -> &mut [i32; 4] {
+        if i < BASE {
+            &mut self.controls[i]
+        } else {
+            self.detached[i - BASE].as_mut().unwrap()
+        }
+    }
+
+    /// 左手以左边缘为锚，右手以右边缘为锚。独立技能与技能指令共用参考直径。
     fn positions(&self, left: i32, right: i32) -> Geometry {
-        let width = right - left;
-        let factor = ((width - 296) as f32 / (854. - 296.)).clamp(0.6, 1.);
+        self.place(left, right, TOP, None)
+    }
+
+    /// 预览和触摸共用同一可用区域，决斗场按当帧血条与计时器边界避让。
+    fn place(&self, left: i32, right: i32, top: i32, counter: Option<[i32; 4]>) -> Geometry {
+        let factor = (((right - left) - 296) as f32 / (854. - 296.)).clamp(0.6, 1.);
+        let mut alpha = [0; COUNT];
         let circles = std::array::from_fn(|i| {
-            let [x, y, d] = DEFAULT[i];
-            let [dx, dy, s, _] = self.controls[i];
+            let Some([dx, dy, s, a]) = self.control(i) else {
+                return [0; 3];
+            };
+            alpha[i] = ((a * 255 + 50) / 100) as u8;
+            let [x, y, d] = DEFAULT.get(i).copied().unwrap_or([0, 0, DEFAULT[3][2]]);
             let size = ((d * s) as f32 / 100. * factor).round() as i32;
             let edge = (x as f32 * factor).round() as i32;
-            let (l, r) = (left + size / 2 + 4, right - size / 2 - 4);
             let cx = if i == 0 {
                 left + edge + dx
             } else {
                 right - edge + dx
             };
-            [
-                cx.clamp(l, r.max(l)),
-                (y + dy).clamp(134 + size / 2, 469 - size / 2),
-                size,
-            ]
+            let (l, r) = (left + size / 2 + 4, right - size / 2 - 4);
+            let cx = cx.clamp(l, r.max(l));
+            let radius = (size + 1) / 2;
+            let mut min_y = top + radius;
+            // 仅抬高与计时区域实际相交的圆弧，角落的按键不必下移整个半径。
+            if let Some([x, y, w, h]) = counter {
+                let dx = cx - cx.clamp(x, x + w);
+                let square = radius * radius - dx * dx;
+                if square > 0 {
+                    min_y = min_y.max(y + h + (square as f32).sqrt().ceil() as i32);
+                }
+            }
+            [cx, (y + dy).clamp(min_y, BOTTOM - size / 2), size]
         });
         Geometry {
             circles,
-            alpha: self.controls.map(|p| ((p[3] * 255 + 50) / 100) as u8),
+            alpha,
             left,
             right,
+            top,
+            counter,
         }
     }
     /// 使用可见视口，决斗房间列表的保留区不参与控件摆放。
     pub(super) fn project(&self, scene: &Scene) -> Geometry {
         let v = scene.screen_view();
-        self.positions(v.left, v.left + v.width - scene.hud_right_reserve)
+        self.place(
+            v.left,
+            v.left + v.width - scene.hud_right_reserve,
+            TOP.max(scene.touch_pvp_bottom),
+            scene.touch_pvp_counter,
+        )
     }
 }
 impl Geometry {
+    /// 图标位置由底盘直径折算，绘制透明度、拖放指示和实际扇区共用同一圆心。
+    pub(super) fn icon_circle(&self, pos: usize) -> [i32; 3] {
+        let [x, y, d] = self.circles[4 + pos / 4];
+        let [dx, dy] = [[0, -1], [1, 0], [0, 1], [-1, 0]][pos % 4];
+        [x + dx * d * 26 / 100, y + dy * d * 26 / 100, d * 23 / 100]
+    }
+
+    /// 从当前按键附近选最近的完整空位，避开物品栏、其他键以及决斗场计时区域。
+    fn free_center(&self, i: usize) -> Option<[i32; 2]> {
+        let [ox, oy, d] = self.circles[i];
+        let mut candidate = *self;
+        let r = d / 2 + 4;
+        let step = (r / 2).max(1) as usize;
+        let mut best = None;
+        let mut distance = i32::MAX;
+        for y in (self.top + r..=BOTTOM - r).step_by(step) {
+            for x in (self.left + r..=self.right - r).step_by(step) {
+                let delta = (x - ox).pow(2) + (y - oy).pow(2);
+                if delta >= distance
+                    || self
+                        .counter
+                        .is_some_and(|[u, v, w, h]| x + r > u && x - r < u + w && y - r < v + h)
+                {
+                    continue;
+                }
+                candidate.circles[i] = [x, y, d];
+                if !candidate.invalid(i) {
+                    best = Some([x, y]);
+                    distance = delta;
+                }
+            }
+        }
+        best
+    }
+
+    /// 跨设备使用保存的布局时独立技能仍保留为按键，只临时避开占用区域，不改角色存档。
+    pub(super) fn fit(&mut self) {
+        if !self.conflicts() {
+            return;
+        }
+        let mut base = *self;
+        base.circles[BASE..].fill([0; 3]);
+        if base.conflicts() {
+            base = self.project(&Settings::default());
+        }
+        // 优先利用四个方向都已拆出的空环位置。若画幅仍无法容纳，则保留原环供对应方向回退。
+        let mut compact = base;
+        for (i, keys) in self.circles[BASE..].chunks_exact(4).enumerate() {
+            if keys.iter().all(|key| key[2] > 0) {
+                compact.circles[4 + i] = [0; 3];
+            }
+        }
+        if compact != base && compact.arrange_buttons(self) {
+            *self = compact;
+        } else {
+            base.arrange_buttons(self);
+            *self = base;
+        }
+    }
+
+    /// 保留无冲突的按键和各自透明度，放不下的按键交还原环，返回是否保住全部独立键。
+    fn arrange_buttons(&mut self, source: &Self) -> bool {
+        let mut complete = true;
+        for i in BASE..COUNT {
+            let [_, _, d] = source.circles[i];
+            if d == 0 {
+                continue;
+            }
+            self.circles[i] = source.circles[i];
+            self.alpha[i] = source.alpha[i];
+            if self.invalid(i) {
+                if let Some([x, y]) = self.free_center(i) {
+                    self.circles[i] = [x, y, d];
+                } else {
+                    self.circles[i] = [0; 3];
+                    complete = false;
+                }
+            }
+        }
+        complete
+    }
+
+    /// 拖动全程沿用本次布局边界，避免重新从默认视口计算。
+    fn project(&self, settings: &Settings) -> Self {
+        settings.place(self.left, self.right, self.top, self.counter)
+    }
+
+    /// 环心拖动整个环，其他方向沿用战斗的四向扇区判定。
+    pub(super) fn sector_at(&self, point: [i32; 2]) -> Option<usize> {
+        (4..BASE).find_map(|i| {
+            let center = self.at(i);
+            if !hit(point, center, self.size(i)) {
+                return None;
+            }
+            ring::sector(center, point, self.size(i), None).map(|d| (i - 4) * 4 + d)
+        })
+    }
+
+    /// 临时的技能名和蓄力条也应避开决斗血条及计时器。
+    pub(super) fn label_top(&self) -> i32 {
+        self.counter
+            .map_or(self.top, |[_, y, _, h]| self.top.max(y + h))
+    }
+
     /// 控件圆心。
     pub fn at(&self, i: usize) -> [i32; 2] {
         let [x, y, _] = self.circles[i];
@@ -119,17 +278,20 @@ impl Geometry {
     /// 每组按钮均预留编辑空间，尚未学到的技能不会在后续升级时盖住其他控件。
     pub fn invalid(&self, i: usize) -> bool {
         let [x, y, d] = self.circles[i];
+        if d == 0 {
+            return false;
+        }
         let near = |u: i32, v: i32, r: i32| (x - u).pow(2) + (y - v).pow(2) < r * r;
         near(x.clamp(172, 468), y.clamp(403, 469), d / 2 + 1)
             || self
                 .circles
                 .iter()
                 .enumerate()
-                .any(|(j, &[u, v, w])| j != i && near(u, v, (w + d) / 2 + 3))
+                .any(|(j, &[u, v, w])| j != i && w > 0 && near(u, v, (w + d) / 2 + 3))
     }
     /// 角色更换设备导致原布局冲突时，暂时使用默认布局，保留磁盘原配置。
     pub fn conflicts(&self) -> bool {
-        (0..7).any(|i| self.invalid(i))
+        (0..COUNT).any(|i| self.invalid(i))
     }
 }
 #[derive(Clone, Copy)]
@@ -138,6 +300,8 @@ pub(super) struct Editor {
     pub selected: usize,
     pub assigning: bool,
     pub from: Option<usize>,
+    pub preview: Option<(usize, [i32; 2])>,
+    pub skill: Option<usize>,
     grab: Option<Grab>,
 }
 #[derive(Clone, Copy)]
@@ -151,9 +315,10 @@ struct Grab {
 pub(super) enum Target {
     Tab(usize),
     Drag(usize),
+    Skill(usize),
+    Toggle,
     Alpha,
     Size,
-    Nudge(i32, i32),
     Buzz,
     Reset,
     ResetAll,
@@ -167,16 +332,12 @@ pub(super) enum Target {
 /// 与渲染共用的按钮区域，处于原有居中 640 列范围内。
 pub(super) const BAR: [i32; 4] = [6, 5, 628, 123];
 pub(super) const PICKER: [i32; 4] = [47, 45, 546, 382];
-pub(super) const TOOLS: [(Target, [i32; 4], &str); 13] = [
+pub(super) const TOOLS: [(Target, [i32; 4], &str); 9] = [
     (Target::ResetAll, [467, 12, 60, 31], "重置全部"),
     (Target::Cancel, [531, 12, 45, 31], "取消"),
     (Target::Save, [580, 12, 46, 31], "保存"),
     (Target::Alpha, [15, 47, 294, 34], "透明度"),
     (Target::Size, [320, 47, 305, 34], "大小"),
-    (Target::Nudge(-2, 0), [110, 86, 37, 34], "←"),
-    (Target::Nudge(0, -2), [151, 86, 37, 34], "↑"),
-    (Target::Nudge(0, 2), [192, 86, 37, 34], "↓"),
-    (Target::Nudge(2, 0), [233, 86, 37, 34], "→"),
     (Target::Buzz, [276, 86, 82, 34], "振动"),
     (Target::Reset, [363, 86, 76, 34], "还原单项"),
     (Target::Bind, [444, 86, 88, 34], "编排技能"),
@@ -190,20 +351,133 @@ pub(super) fn slot_rect(i: usize) -> [i32; 4] {
 pub(super) fn tab_rect(i: usize) -> [i32; 4] {
     [14 + 64 * i as i32, 12, 61, 31]
 }
+pub(super) const TOGGLE: [i32; 4] = [250, 373, 140, 38];
+pub(super) const RETURN: [i32; 4] = [538, 86, 88, 34];
 pub(super) const RESET_ORDER: [i32; 4] = [67, 373, 106, 38];
 
 impl Editor {
+    /// 方向格与独立键始终引用同一项快捷槽编排。
+    pub(super) fn control_index(&self, pos: usize) -> usize {
+        if self.draft.detached[pos].is_some() {
+            BASE + pos
+        } else {
+            4 + pos / 4
+        }
+    }
+
+    /// 点选拆出时就近找一处完整空位。直接拖放则严格遵从松手位置。
+    fn toggle(&mut self, pos: usize, g: Geometry) {
+        if self.draft.detached[pos].is_some() {
+            self.draft.detached[pos] = None;
+        } else {
+            let [x, y] = g.at(4 + pos / 4);
+            let mut next = self.draft;
+            next.detached[pos] = Some([x - g.right, y, 100, 100]);
+            let Some([cx, cy]) = g.project(&next).free_center(BASE + pos) else {
+                return;
+            };
+            self.draft.detached[pos] = Some([cx - g.right, cy, 100, 100]);
+        }
+        self.selected = self.control_index(pos);
+        self.skill = Some(pos);
+        self.assigning = false;
+        self.from = None;
+    }
+
+    /// 松手前只预览。拖到空出的方向时保留另一枚独立键的坐标，拖到已有图标时交换快捷槽。
+    fn placement(
+        &self,
+        pos: usize,
+        point: [i32; 2],
+        g: Geometry,
+        start: [i32; 2],
+    ) -> Option<Settings> {
+        let mut next = self.draft;
+        if self.assigning {
+            let to = (0..12).find(|&i| contains(slot_rect(i), point))?;
+            next.order.swap(pos, to);
+        } else if let Some(to) = g.sector_at(point) {
+            next.order.swap(pos, to);
+            if let Some(button) = next.detached[to].take()
+                && pos != to
+            {
+                next.detached[pos] = Some(button);
+            }
+        } else if let Some(to) = (0..12).find(|&i| {
+            let key = BASE + i;
+            i != pos && g.size(key) > 0 && hit(point, g.at(key), g.size(key))
+        }) {
+            next.order.swap(pos, to);
+        } else {
+            if point[1] < g.top || point[0] < g.left || point[0] >= g.right || point[1] >= BOTTOM {
+                return None;
+            }
+            let key = BASE + pos;
+            let [mut x, mut y] = point;
+            if g.size(key) > 0 {
+                let [ox, oy] = g.at(key);
+                x += ox - start[0];
+                y += oy - start[1];
+            }
+            let button = next.detached[pos].get_or_insert([0, 0, 100, 100]);
+            button[0] = x - g.right;
+            button[1] = y;
+            let candidate = g.project(&next);
+            if candidate.invalid(key) {
+                return None;
+            }
+            let [cx, cy] = candidate.at(key);
+            next.detached[pos].as_mut().unwrap()[..2].copy_from_slice(&[cx - g.right, cy]);
+        }
+        Some(next)
+    }
+
+    /// 直接拖放与编排页面使用同一套换位逻辑，单次操作只能提交一次。
+    fn drop_skill(&mut self, pos: usize, point: [i32; 2], g: Geometry, start: [i32; 2]) {
+        if let Some(next) = self.placement(pos, point, g, start) {
+            self.draft = next;
+            self.from = None;
+            let to = g
+                .sector_at(point)
+                .filter(|_| !self.assigning)
+                .unwrap_or(pos);
+            self.selected = self.control_index(to);
+            self.skill = Some(to);
+        }
+    }
+
+    /// 取当前预览的有效落点和目标方向，空地上按独立按钮的直径绘制。
+    pub(super) fn preview_circle(&self, g: Geometry) -> Option<([i32; 3], bool)> {
+        let (pos, p) = self.preview?;
+        let next = self.placement(pos, p, g, self.grab?.start);
+        let circle = if let Some(to) = g.sector_at(p) {
+            g.icon_circle(to)
+        } else if let Some(i) =
+            (BASE..COUNT).find(|&i| i != BASE + pos && g.size(i) > 0 && hit(p, g.at(i), g.size(i)))
+        {
+            g.circles[i]
+        } else if let Some(next) = next {
+            g.project(&next).circles[BASE + pos]
+        } else {
+            [p[0], p[1], g.size(3)]
+        };
+        Some((circle, next.is_some()))
+    }
+
     /// 范围滑块按轨道实际内宽取值。
     pub(super) fn range(&self, which: Target) -> (i32, i32, i32) {
         if which == Target::Size {
-            (70, 135, self.draft.controls[self.selected][2])
+            (70, 135, self.draft.control(self.selected).unwrap()[2])
         } else {
-            (20, 100, self.draft.controls[self.selected][3])
+            (20, 100, self.draft.control(self.selected).unwrap()[3])
         }
     }
     /// 同一次触点最多只获得一个控件。窗口内空白也由编辑器截获。
     fn target(&self, p: [i32; 2], g: Geometry) -> Option<Target> {
         if self.assigning {
+            if self.from.is_some() && contains(TOGGLE, p) {
+                return Some(Target::Toggle);
+            }
             if contains(RESET_ORDER, p) {
                 return Some(Target::ResetOrder);
             }
@@ -214,10 +488,23 @@ impl Editor {
             if let Some(i) = (0..7).find(|&i| contains(tab_rect(i), p)) {
                 return Some(Target::Tab(i));
             }
-            if !contains(BAR, p)
-                && let Some(i) = (0..7).find(|&i| hit(p, g.at(i), g.size(i)))
-            {
-                return Some(Target::Drag(i));
+            if self.skill.is_some() && contains(RETURN, p) {
+                return Some(Target::Toggle);
+            }
+            if !contains(BAR, p) {
+                if let Some(i) =
+                    (BASE..COUNT).find(|&i| g.size(i) > 0 && hit(p, g.at(i), g.size(i)))
+                {
+                    return Some(Target::Skill(i - BASE));
+                }
+                if let Some(pos) = g.sector_at(p)
+                    && self.draft.detached[pos].is_none()
+                {
+                    return Some(Target::Skill(pos));
+                }
+                if let Some(i) = (0..BASE).find(|&i| hit(p, g.at(i), g.size(i))) {
+                    return Some(Target::Drag(i));
+                }
             }
         }
         TOOLS.iter().find_map(|&(t, r, _)| {
@@ -229,19 +516,25 @@ impl Editor {
         let i = self.selected;
         let [x, y] = g.at(i);
         let mut changed = self.draft;
-        changed.controls[i][0] += dx;
-        changed.controls[i][1] += dy;
-        let [u, v] = changed.positions(g.left, g.right).at(i);
-        self.draft.controls[i][0] += u - x;
-        self.draft.controls[i][1] += v - y;
+        changed.control_mut(i)[0] += dx;
+        changed.control_mut(i)[1] += dy;
+        let [u, v] = g.project(&changed).at(i);
+        self.draft.control_mut(i)[0] += u - x;
+        self.draft.control_mut(i)[1] += v - y;
     }
     /// 拖动按下时保留抓取点相对圆心的偏移，手指离开控件后仍可连续操作。
     fn drag(&mut self, grab: Grab, p: [i32; 2], g: Geometry) {
         match grab.target {
+            Target::Skill(i) | Target::Slot(i) => {
+                // 与滚动手势相同的抖动余量，轻点仍可在编排页连续选两项。
+                if self.preview.is_some() || !hit(p, grab.start, 14) {
+                    self.preview = Some((i, p));
+                }
+            }
             Target::Drag(_) => {
                 self.draft = grab.prior;
                 self.move_by(
-                    grab.prior.positions(g.left, g.right),
+                    g.project(&grab.prior),
                     p[0] - grab.start[0],
                     p[1] - grab.start[1],
                 );
@@ -251,7 +544,7 @@ impl Editor {
                 let (lo, hi, _) = self.range(t);
                 let width = w - 109;
                 let pos = (p[0] - x - 58).clamp(0, width);
-                self.draft.controls[self.selected][if t == Target::Alpha { 3 } else { 2 }] =
+                self.draft.control_mut(self.selected)[if t == Target::Alpha { 3 } else { 2 }] =
                     lo + (pos * (hi - lo) + width / 2) / width;
             }
             _ => {}
@@ -304,6 +597,8 @@ impl Pad {
             selected: 4,
             assigning: false,
             from: None,
+            preview: None,
+            skill: None,
             grab: None,
         })
     }
@@ -313,6 +608,8 @@ impl Pad {
             && e.assigning
         {
             e.assigning = false;
+            e.grab = None;
+            e.preview = None;
             e.from = None
         } else {
             self.editor = None
@@ -344,8 +641,21 @@ impl Pad {
             && let Some(start) = p
             && let Some(target) = e.target(start, g)
         {
-            if let Target::Drag(i) = target {
-                e.selected = i
+            match target {
+                Target::Drag(i) => {
+                    e.selected = i;
+                    e.skill = None;
+                }
+                Target::Skill(i) => {
+                    if e.draft.detached[i].is_none()
+                        && self.rings.all_groups()[i / 4].slots[i % 4].is_none()
+                    {
+                        return;
+                    }
+                    e.selected = e.control_index(i);
+                    e.skill = Some(i);
+                }
+                _ => {}
             }
             e.grab = Some(Grab {
                 owner: id,
@@ -364,16 +674,23 @@ impl Pad {
             return;
         }
         e.grab = None;
+        let preview = e.preview.take();
         if phase == TouchPhase::Cancelled || p.is_none() {
             e.draft = grab.prior;
+            return;
+        }
+        if let Some((i, point)) = preview {
+            e.drop_skill(i, point, g, grab.start);
             return;
         }
         if e.target(p.unwrap(), g) != Some(grab.target) {
             return;
         }
         match grab.target {
-            Target::Tab(i) => e.selected = i,
-            Target::Nudge(x, y) => e.move_by(g, x, y),
+            Target::Tab(i) => {
+                e.selected = i;
+                e.skill = None;
+            }
             Target::Buzz => {
                 e.draft.buzz = !e.draft.buzz;
                 // 触感是独立的即时偏好。取消当前布局时，保留刚才选择的开关。
@@ -383,10 +700,23 @@ impl Pad {
                     vibrate(false)
                 }
             }
+            Target::Reset if e.selected >= BASE => {
+                let key = e.draft.control_mut(e.selected);
+                key[2..].copy_from_slice(&Settings::default().controls[3][2..]);
+            }
             Target::Reset => {
                 e.draft.controls[e.selected] = Settings::default().controls[e.selected]
             }
-            Target::ResetAll => e.draft = Settings::default(),
+            Target::ResetAll => {
+                e.draft = Settings::default();
+                e.selected = 4;
+                e.skill = None;
+            }
+            Target::Toggle => {
+                if let Some(pos) = if e.assigning { e.from } else { e.skill } {
+                    e.toggle(pos, g);
+                }
+            }
             Target::Bind => {
                 e.assigning = true;
                 e.from = None
@@ -404,6 +734,9 @@ impl Pad {
             }
             Target::ResetOrder => {
                 e.draft.order = Settings::default().order;
+                e.draft.detached.fill(None);
+                e.selected = 4;
+                e.skill = None;
                 e.from = None
             }
             Target::Save if !g.conflicts() => {
@@ -462,5 +795,46 @@ mod tests {
                 ..Settings::default()
             }
         );
+    }
+    /// 全部十二格可独立摆放，恢复原方向不会改变快捷栏，较窄决斗场仍保留完整十二键。
+    #[test]
+    fn twelve_buttons_and_legacy_settings() {
+        let mut pad = Pad::default();
+        pad.open_editor();
+        let e = pad.editor.as_mut().unwrap();
+        let mut old = serde_json::to_value(e.draft).unwrap();
+        old.as_object_mut().unwrap().remove("detached");
+        assert_eq!(serde_json::from_value::<Settings>(old).unwrap(), e.draft);
+        for i in 0..12 {
+            e.toggle(i, e.draft.positions(-107, 747));
+            assert!(e.draft.detached[i].is_some(), "slot {i}");
+            assert!(e.draft.valid());
+        }
+        assert!(!e.draft.positions(-107, 747).conflicts());
+        for w in 640..=1067 {
+            let left = -(w - 640) / 2;
+            let counter = (w - 364 - 250 < 222).then_some([209, 149, 222, 37]);
+            let mut g = e.draft.place(left, left + w, 149, counter);
+            g.fit();
+            assert!(!g.conflicts(), "{w} {:?}", g.circles);
+            for (i, [x, y, d]) in g.circles.into_iter().enumerate() {
+                if (4..BASE).contains(&i) && d == 0 {
+                    // 空环让位时，对应的四个独立键必须都能点击。
+                    let start = BASE + (i - 4) * 4;
+                    assert!(g.circles[start..start + 4].iter().all(|key| key[2] > 0));
+                    continue;
+                }
+                assert!(d > 0 && y - d / 2 >= 149, "{w} {:?}", g.circles);
+                let distance = (x - x.clamp(209, 431)).pow(2) + (y - y.clamp(149, 186)).pow(2);
+                assert!(
+                    counter.is_none() || distance >= (d / 2).pow(2),
+                    "{w} {x} {y}"
+                );
+            }
+        }
+        for i in 0..12 {
+            e.toggle(i, e.draft.positions(-107, 747));
+        }
+        assert_eq!(e.draft, Settings::default());
     }
 }
