@@ -50,7 +50,7 @@ def platform(folder):
                     *classes.rglob('*.class')], check=True)
     subprocess.run([TOOLS / 'aapt2.exe', 'link', '-I', jar, '--manifest', SRC / 'AndroidManifest.xml',
                     '--min-sdk-version', '28', '--target-sdk-version', '36',
-                    '--version-code', '2', '--version-name', VERSION,
+                    '--version-code', '4', '--version-name', VERSION,
                     '-o', folder / 'unsigned.apk'], check=True)
 
 

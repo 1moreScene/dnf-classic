@@ -114,12 +114,17 @@ impl App {
                 pos,
             )?
         {
-            #[cfg(target_env = "ohos")]
+            #[cfg(mobile_install)]
             if phase == TouchPhase::Ended
                 && let (Some(point), Some(rect)) = (pos, self.scene.ime_rect())
                 && crate::input::contains(rect, point)
             {
-                self.keyboard.reopen = true;
+                #[cfg(target_os = "android")]
+                self.android_ime.reopen();
+                #[cfg(target_env = "ohos")]
+                {
+                    self.keyboard.reopen = true;
+                }
             }
             // 真机联调仅输出本次命中的控件编号与坐标，不读编辑器或键盘内容。
             #[cfg(target_os = "ios")]

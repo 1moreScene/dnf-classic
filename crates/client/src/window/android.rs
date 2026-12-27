@@ -1,7 +1,12 @@
 //! Android 的 NativeActivity 入口和资源入口。
 use anyhow::{Context, Result};
+use jni::{
+    JNIEnv, JavaVM,
+    objects::{JObject, JValue},
+};
 use std::cell::RefCell;
 use winit::platform::android::{EventLoopBuilderExtAndroid, activity::AndroidApp};
+pub(super) mod ime;
 
 thread_local! {
     static ACTIVITY: RefCell<Option<AndroidApp>> = const { RefCell::new(None) };
@@ -25,6 +30,7 @@ fn run(app: AndroidApp) -> Result<()> {
     // 运行时只改设置和存档，不就地写入已发布的 PVF、NPK 或 OGG。
     unsafe { dnf_pvf::FileBytes::register_mobile_assets(&root)? };
     ACTIVITY.set(Some(app));
+    ime::register()?;
     let result = crate::characters::run_cli(&[
         "--characters".into(),
         "--assets".into(),
@@ -42,33 +48,36 @@ pub(super) fn event_loop() -> Result<super::EventLoop<()>> {
     Ok(super::EventLoop::builder().with_android_app(app).build()?)
 }
 
-/// 借用 AndroidApp 持有的活动全局引用，JNI 局部引用在返回前清理，不跨帧保存。
-pub(crate) fn touch_feedback(full: bool) {
-    use jni::{
-        JavaVM,
-        objects::{JObject, JValue},
-    };
+/// 仅在当前活动的事件线程借用 Java 对象，局部引用不跨帧保存。
+fn with_activity(
+    f: impl FnOnce(&mut JNIEnv<'_>, &JObject<'_>) -> jni::errors::Result<()>,
+) -> Result<()> {
     ACTIVITY.with_borrow(|activity| {
-        let Some(app) = activity else { return };
-        // AndroidApp 的全局引用和 JavaVM 在当前回调期间均有效。
-        let Ok(vm) = (unsafe { JavaVM::from_raw(app.vm_as_ptr().cast()) }) else {
-            return;
-        };
-        let Ok(mut env) = vm.attach_current_thread() else {
-            return;
-        };
+        let app = activity.as_ref().context("缺少 Android 活动")?;
+        // SAFETY: AndroidApp 在整个借用期间保持虚拟机和活动的全局引用有效。
+        let vm = unsafe { JavaVM::from_raw(app.vm_as_ptr().cast()) }?;
+        let mut env = vm.attach_current_thread()?;
         let result = env.with_local_frame(4, |env| -> jni::errors::Result<()> {
+            // SAFETY: 只向回调传递借用，不删除 AndroidApp 管理的全局引用。
             let activity = unsafe { JObject::from_raw(app.activity_as_ptr().cast()) };
-            env.call_method(
-                &activity,
-                "touchFeedback",
-                "(Z)V",
-                &[JValue::Bool(u8::from(full))],
-            )?;
-            Ok(())
+            f(env, &activity)
         });
         if result.is_err() && env.exception_check().unwrap_or(false) {
             let _ = env.exception_clear();
         }
+        Ok(result?)
+    })
+}
+
+/// 保留原触感接口，设备不支持振动时不影响游戏输入。
+pub(crate) fn touch_feedback(full: bool) {
+    let _ = with_activity(|env, activity| {
+        env.call_method(
+            activity,
+            "touchFeedback",
+            "(Z)V",
+            &[JValue::Bool(u8::from(full))],
+        )?;
+        Ok(())
     });
 }

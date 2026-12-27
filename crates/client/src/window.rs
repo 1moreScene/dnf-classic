@@ -221,6 +221,8 @@ struct App {
     cursor_visible: Option<bool>,
     #[cfg(not(target_env = "ohos"))]
     platform_ime: Option<(Option<[i32; 4]>, [u32; 2])>,
+    #[cfg(target_os = "android")]
+    android_ime: android::ime::Keyboard,
     #[cfg(not(target_env = "ohos"))]
     surface_size: Option<[u32; 2]>,
     #[cfg(not(target_env = "ohos"))]
@@ -404,6 +406,8 @@ impl App {
 impl App {
     /// 只处理游戏逻辑和 CPU 侧绘制指令，可与前一帧的硬件绘制或呈现并行。
     fn prepare(&mut self) -> Result<Prepared> {
+        #[cfg(target_os = "android")]
+        self.receive_ime()?;
         let now = Instant::now();
         let elapsed = now
             .duration_since(self.last_tick)
@@ -622,6 +626,9 @@ impl App {
             .ime_rect()
             .map(|[x, y, w, h]| [x, y, w, h.min(self.font.height).max(0)]);
         let ime_state = (ime, [size.width, size.height]);
+        #[cfg(target_os = "android")]
+        self.android_ime.update(&self.scene, &self.canvas, ime, size)?;
+        #[cfg(not(target_os = "android"))]
         if self
             .platform_ime
             .is_none_or(|previous| previous.0.is_some() != ime.is_some())
@@ -1340,6 +1347,8 @@ impl ApplicationHandler for App {
 
     /// 释放暂停期间的平台表面和窗口，让恢复事件重新创建。
     fn suspended(&mut self, _: &ActiveEventLoop) {
+        #[cfg(target_os = "android")]
+        self.android_ime.close();
         #[cfg(target_os = "ios")]
         { self.display_link = None; }
         self.remember_position();
@@ -1502,6 +1511,8 @@ fn run_window(
         profile: crate::frame_profile::FrameProfile::from_environment()?,
         cursor_visible: None,
         platform_ime: None,
+        #[cfg(target_os = "android")]
+        android_ime: Default::default(),
         surface_size: None,
         surface_invalidated: true,
         display_mode: 0,
