@@ -137,14 +137,7 @@ impl WaveEye {
             _ => return Ok(false),
         };
         if input.match_skill(id)?.is_none()
-            || !input.use_skill(
-                id,
-                SkillUseOptions {
-                    show_alerts: true,
-                    consume_mp: false,
-                    consume_items: false,
-                },
-            )?
+            || !input.use_skill(id, SkillUseOptions::NO_COST)?
         {
             return Ok(false);
         }

@@ -175,14 +175,7 @@ impl Techniques {
                 if age < v.fixed(id, 1) {
                     return Ok(false);
                 }
-                return input.use_skill(
-                    id,
-                    SkillUseOptions {
-                        show_alerts: true,
-                        consume_mp: false,
-                        consume_items: false,
-                    },
-                );
+                return input.use_skill(id, SkillUseOptions::NO_COST);
             }
             if hp <= v.level(id, 0) + 1 {
                 return Ok(false);

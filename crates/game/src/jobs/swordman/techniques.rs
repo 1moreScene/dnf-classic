@@ -42,7 +42,7 @@ use crate::{
         runtime::CharacterRuntime,
         runtime_resources::CharacterResources,
         skill_control::{PlayerSkillControl, PlayerSkillInput},
-        skill_use::SkillUseOptions,
+        skill_use::{SkillShortcut, SkillUseOptions},
         state::{CharacterState as Action, GravityMode, PauseKind},
     },
     jobs::{
@@ -213,6 +213,75 @@ pub(crate) struct Techniques {
 }
 
 impl Techniques {
+    /// 78C712、78EDDC 在各段真正进入后计算剩余段数，移动过程中只开放原技能。
+    fn can_continue_triple(&self) -> bool {
+        self.phase + 1 < self.limit
+    }
+
+    /// 78EDDC 只在移动段接受下次准备，不在准备段抢先消耗。
+    fn can_continue_rapid(&self) -> bool {
+        self.phase == 1 && self.rapid_index + 1 < self.limit
+    }
+
+    /// 满月斩只为月光斩第二段增加一次衔接。
+    fn can_continue_moonlight(&self, skills: &SkillCollection) -> bool {
+        self.phase == 0 || self.phase == 1 && skills.skills.get(&80).is_some_and(|s| s.level > 0)
+    }
+
+    /// 只判断动作是否还会读取这个快捷键。输入采样先于动画推进，实际开放帧由 process 判断。
+    pub(crate) fn follow_up(
+        &self,
+        r: &CharacterRuntime,
+        id: i32,
+        attack: SwordmanAttackState,
+        kind: SwordmanWeapon,
+        modifier: &mut SkillModifierChain,
+    ) -> Option<SkillShortcut> {
+        use SkillShortcut::{Disabled, InputOnly, Use};
+        let state = r.action.state;
+        let common = &r.common_skills;
+        let mut v = Values { skills: &r.skills, modifier };
+        // matched 只在相应动作里临时打开技能查询。不能永久改写 782170 的指令允许表。
+        match (state.job::<State>(), id) {
+            (Some(State::TripleSlash), 8) => return Some(if self.can_continue_triple() {
+                Use(SkillUseOptions::STANDARD)
+            } else { Disabled }),
+            (Some(State::RapidMoveSlash), 72) => return Some(if self.can_continue_rapid() {
+                Use(SkillUseOptions::MP_ONLY)
+            } else { Disabled }),
+            (Some(State::MoonlightSlash), 77) => return Some(if self.can_continue_moonlight(&r.skills) {
+                InputOnly
+            } else { Disabled }),
+            (Some(State::MomentarySlash), 9) => return Some(if self.phase == 0
+                && v.unlocked(kind, &[(Katana, 2), (LightSword, 3)]) {
+                InputOnly
+            } else { Disabled }),
+            (Some(State::StandAloneWave), 62) if self.charging_stand_alone(r) => return Some(InputOnly),
+            (Some(State::IllusionSlash), 73) => return Some(if self.illusion.accepting_presses() {
+                InputOnly
+            } else { Disabled }),
+            _ => {}
+        }
+        if state == Action::NormalAttack && attack == SwordmanAttackState::UpperSlash && id == 46 {
+            return Some(if v.unlocked(kind, &[(ShortSword, 2)]) { InputOnly } else { Disabled });
+        }
+        if state == Action::Casting && id == 74 && self.wave_area.spinning() {
+            return Some(InputOnly);
+        }
+        if !r.skills.skills.get(&id)?.enabled_for_state {
+            return None;
+        }
+        // 终结技只查询按键，主动关闭与波动眼替代技仍走使用入口，保留冷却和次数判定。
+        match id {
+            82 | 88 if common.active(id) => Some(InputOnly),
+            85 if common.meter.as_ref().is_some_and(|m| m.skill == id) => Some(InputOnly),
+            47 | 52 | 76 if common.sustained_for(id, r.resources.now_ms).is_some() =>
+                Some(Use(SkillUseOptions::NO_COST)),
+            20..=22 if common.active(88) => Some(Use(SkillUseOptions::NO_COST)),
+            _ => None,
+        }
+    }
+
     /// 查询各持续动作的真实阶段，松键、强制出手、命中停顿和中断仍由各自的状态入口处理。
     pub(crate) fn skill_hold(
         &self,
@@ -1817,14 +1886,7 @@ impl Techniques {
         n: i32,
     ) -> Result<bool> {
         if let Some(dir) = Self::matched(input, 8, n > 0)?
-            && input.use_skill(
-                8,
-                SkillUseOptions {
-                    show_alerts: true,
-                    consume_mp: true,
-                    consume_items: true,
-                },
-            )?
+            && input.use_skill(8, SkillUseOptions::STANDARD)?
         {
             return Ok(queue.request(
                 Action::for_job(State::TripleSlash),
@@ -2019,9 +2081,8 @@ impl Techniques {
                 }
                 State::VaneSlash if self.grab.upper() => return Ok(true),
                 State::MoonlightSlash => {
-                    let next = self.phase == 0 || self.phase == 1
-                        && input.skills.skills.get(&80).is_some_and(|s| s.level > 0);
-                    if next && (Self::matched(input, 77, true)?.is_some() || attack_pressed)
+                    if self.can_continue_moonlight(input.skills)
+                        && (Self::matched(input, 77, true)?.is_some() || attack_pressed)
                         && c.animation_frame >= 3
                     {
                         queue.request(state, vec![self.phase + 1], 1, true, false);
@@ -2043,7 +2104,7 @@ impl Techniques {
                     }
                     return Ok(true);
                 }
-                State::TripleSlash if self.phase + 1 < self.limit && c.animation_frame >= 3 => {
+                State::TripleSlash if self.can_continue_triple() && c.animation_frame >= 3 => {
                     if Self::triple(input, queue, self.phase + 1)? {
                         return Ok(true);
                     }

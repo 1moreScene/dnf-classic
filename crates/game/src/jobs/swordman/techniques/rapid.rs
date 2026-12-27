@@ -155,17 +155,10 @@ impl Techniques {
                     false,
                 );
             }
-        } else if self.rapid_index + 1 < self.limit
+        } else if self.can_continue_rapid()
             && c.animation_frame >= 2
             && let Some(dir) = Self::matched(input, 72, true)?
-            && input.use_skill(
-                72,
-                SkillUseOptions {
-                    show_alerts: true,
-                    consume_mp: true,
-                    consume_items: false,
-                },
-            )?
+            && input.use_skill(72, SkillUseOptions::MP_ONLY)?
         {
             queue.request(c.state, vec![0, dir as i32], 1, true, false);
         } else if finished {

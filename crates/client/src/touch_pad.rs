@@ -309,8 +309,10 @@ impl Pad {
     /// 同时保留长按和一帧内的短按；取消事件不产生按下沿。
     pub fn sample(&mut self) -> Input {
         let pending = std::mem::take(&mut self.taps);
+        let (shortcuts, pressed_shortcuts) = self.rings.sample();
         Input {
-            shortcuts: self.rings.sample(),
+            shortcuts,
+            pressed_shortcuts,
             stick: self
                 .motion
                 .map(|(index, run, _)| StickDirection::new(index, run)),
@@ -371,15 +373,18 @@ pub(crate) struct Overlay {
     pressed: [bool; 3],
 }
 
-#[derive(Default, Clone, Copy)]
+#[derive(Default)]
 pub(crate) struct Input {
     pub stick: Option<StickDirection>,
     pub(crate) shortcuts: u16,
+    // 同一份快照可以持续提供按住状态，首次绑定才交付新触点的按下沿。
+    pressed_shortcuts: u16,
     buttons: [bool; 3],
 }
 impl Input {
     /// 借用既有第二输入设备及玩家当前键位，触屏松开不改动真实键盘的扫描码。
-    pub fn bind(self, ctx: &mut BindingInputContext, bindings: &CharacterInputBindings) {
+    pub fn bind(&mut self, ctx: &mut BindingInputContext, bindings: &CharacterInputBindings) {
+        let pressed = std::mem::take(&mut self.pressed_shortcuts);
         if (self.stick.is_none() && !self.buttons.contains(&true) && self.shortcuts == 0)
             || !ctx.primary.window_active
         {
@@ -388,7 +393,7 @@ impl Input {
         }
         let device = ctx.secondary.get_or_insert_with(Default::default);
         device.current_scan_codes.clear();
-        ring::bind(self.shortcuts, device, bindings);
+        ring::bind(self.shortcuts, pressed, device, bindings);
         let mut press = |logical: LogicalKey| {
             if let Some(binding) = bindings.keys.get(&(logical as i32)) {
                 device.set_key(binding.key, true);

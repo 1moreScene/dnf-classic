@@ -87,15 +87,7 @@ pub(super) fn request_matched_skill(
     queue: &mut crate::character::StateRequestQueue,
     skill: i32, state: CharacterState, arguments: &[i32],
 ) -> Result<bool> {
-    if !input.use_skill(
-            skill,
-            SkillUseOptions {
-                show_alerts: true,
-                consume_mp: true,
-                consume_items: true,
-            },
-        )?
-    {
+    if !input.use_skill(skill, SkillUseOptions::STANDARD)? {
         return Ok(false);
     }
     Ok(queue.request(state, arguments.to_vec(), 1, true, false))

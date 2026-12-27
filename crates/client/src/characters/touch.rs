@@ -103,10 +103,10 @@ impl CharacterFlow {
     /// 在公共指令采样之前缓存本帧触点，同一事件只消费一次。
     pub(super) fn sample_touch(&mut self, scene: &Scene) {
         self.sync_touch_layout(scene);
-        let input = self.pad.sample();
+        let mut input = self.pad.sample();
         if let Some(town) = &mut self.town {
             town.touch_input = if self.state.page == Page::Town {
-                input
+                std::mem::take(&mut input)
             } else {
                 Default::default()
             };

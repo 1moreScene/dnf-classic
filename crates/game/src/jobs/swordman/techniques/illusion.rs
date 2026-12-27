@@ -103,7 +103,7 @@ impl Techniques {
         fx: &mut PlayerEffects,
         attack: bool,
     ) -> Result<bool> {
-        if self.illusion.finish.is_some() {
+        if !self.illusion.accepting_presses() {
             if self.illusion.stage == 0 && c.animation_frame >= 2 {
                 self.attach(res, fx, LAYERS[0], 1, [0; 2])?;
                 fx.animations[self.layers[LAYERS[0]]].scale = self.illusion.scale;
@@ -155,6 +155,11 @@ impl Techniques {
 }
 
 impl Illusion {
+    /// 收尾已经确定威力，不再计入攻击键或幻影剑舞的按下次数。
+    pub(super) fn accepting_presses(&self) -> bool {
+        self.finish.is_none()
+    }
+
     /// 43F720 的整数插值，控制端和回放端使用同一份实时等级列与静态列。
     fn wave_values(v: &mut Values<'_>, power: i32) -> (i32, i32, u8) {
         let value =

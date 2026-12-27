@@ -48,6 +48,57 @@ class SkillRing(unittest.TestCase):
                 db.execute('INSERT OR REPLACE INTO character_skill_slots SELECT character_id,?,? FROM characters',
                            (skill, slot))
 
+    def sword_combo(self, skill, growth=1):
+        """仅在临时数据库设置第一快捷槽，猛龙只带一次用量的无色小晶块。"""
+        self.create()
+        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+            db.execute('UPDATE characters SET level=60,grow_type=?', (growth,))
+            db.execute('DELETE FROM character_skill_slots')
+            for index, slot in [(skill, 0)] + ([(80, 94)] if skill == 77 else []):
+                db.execute('INSERT OR REPLACE INTO character_skills SELECT character_id,?,1 FROM characters',
+                           (index,))
+                db.execute('INSERT INTO character_skill_slots SELECT character_id,?,? FROM characters',
+                           (index, slot))
+            if skill == 72:
+                db.execute('INSERT INTO character_items(character_id,space,slot,item_id,additional,durability) '
+                           'SELECT character_id,0,74,3037,1,0 FROM characters')
+
+    def test_rapid_move_followup(self):
+        """猛龙移动段重新滑动，第二次准备只扣 MP，不因首段已用掉晶块而阻断。"""
+        self.sword_combo(72)
+        swipe = [finger('start', FIRST), finger('move', FIRST, (0, -40)), finger('end', FIRST, (0, -40))]
+        states = self.play([*swipe, *mobile.advance(544), mobile.save('move'),
+                            *swipe, mobile.tick(32), mobile.save('next')])
+        move, after = states['move'], states['next']
+        self.assertTrue(move['dungeon']['motion'].endswith('/rapidmoveslashmove1.ani'))
+        self.assertTrue(after['dungeon']['motion'].endswith('/rapidmoveslashready1.ani'))
+        slot = group(move)['slots'][0]
+        self.assertIsNone(slot['reason'])
+        self.assertGreater(slot['mp'], 0)
+        self.assertEqual(move['dungeon']['mp'] - after['dungeon']['mp'], slot['mp'])
+
+    def test_moonlight_followup(self):
+        """月光斩从独立键进入第二段和满月斩，首段冷却持续递减，后续不再扣蓝。"""
+        import test_touch_settings as ui
+        self.sword_combo(77, growth=2)
+        states = self.play([
+            *ui.tap(ui.GEAR), *ui.drag(ui.RING_UP, ui.SINGLE), *ui.tap(ui.SAVE),
+            *ui.tap(ui.SINGLE), *mobile.advance(416), mobile.save('first'),
+            *ui.tap(ui.SINGLE), *mobile.advance(384), mobile.save('second'),
+            *ui.tap(ui.SINGLE), mobile.tick(32), mobile.save('full'),
+        ])
+        previous = None
+        for name, suffix in [('first', '1'), ('second', '2'), ('full', 'full')]:
+            state = states[name]
+            slot = state['touch_pad']['singles'][0]['slots'][0]
+            self.assertTrue(state['dungeon']['motion'].endswith(f'/moonlightslash{suffix}.ani'))
+            self.assertGreater(slot['remaining_ms'], 0)
+            self.assertEqual(slot['reason'], 'cooldown' if name == 'full' else None)
+            if previous:
+                self.assertLess(slot['remaining_ms'], previous['touch_pad']['singles'][0]['slots'][0]['remaining_ms'])
+                self.assertGreaterEqual(state['dungeon']['mp'], previous['dungeon']['mp'])
+            previous = state
+
     def test_shortcut(self):
         """空槽、回中和系统取消不发动。未学噬灵鬼斩时上滑松手走普通鬼斩，再次尝试受冷却限制。"""
         self.create()

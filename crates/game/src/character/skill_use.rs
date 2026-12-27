@@ -16,6 +16,23 @@ pub struct SkillUseOptions {
     pub consume_mp: bool,
     pub consume_items: bool,
 }
+
+impl SkillUseOptions {
+    /// 普通发动与三段斩每段都经过完整的使用检查。
+    pub const STANDARD: Self = Self { show_alerts: true, consume_mp: true, consume_items: true };
+    /// 猛龙断空斩移动后再发动只重新扣除 MP。
+    pub const MP_ONLY: Self = Self { consume_items: false, ..Self::STANDARD };
+    /// 关闭持续技能、波动眼替代技仍有冷却和次数检查。
+    pub const NO_COST: Self = Self { consume_mp: false, ..Self::MP_ONLY };
+}
+
+/// 快捷栏预判区分 56B360 的按键查询和 4EE9E0 的技能使用，实际处理仍由角色逐帧执行。
+#[derive(Clone, Copy, Debug)]
+pub enum SkillShortcut {
+    Disabled,
+    InputOnly,
+    Use(SkillUseOptions),
+}
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "probe", derive(Deserialize, Serialize))]
 pub enum SkillUseFailure {

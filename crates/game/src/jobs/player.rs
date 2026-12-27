@@ -21,7 +21,7 @@ use crate::{
         runtime_resources::RuntimeAttributes,
         skill_availability::SkillAvailabilityContext,
         skill_control::PlayerSkillControl,
-        skill_use::SkillUseState,
+        skill_use::{SkillShortcut, SkillUseOptions, SkillUseState},
         state::{CharacterState, PauseKind},
     },
     combat::mp::MpState,
@@ -519,6 +519,44 @@ impl PlayerCharacter {
     /// 77E8A0 无双波蓄势期间单独关闭被击计分，目标仍会扣血和触发受击技能。
     pub fn charging_stand_alone(&self) -> bool {
         matches!(&self.profession, Profession::Swordman(s) if s.techniques.charging_stand_alone(&self.runtime))
+    }
+
+    /// 仅预览本次快捷键的用途。动作阶段来自控制者，续按不会提前提交状态或重置冷却。
+    pub fn skill_shortcut(&mut self, id: i32) -> (SkillShortcut, Option<SkillHold>) {
+        let hold = self.skill_hold(id);
+        (self.shortcut_action(id, hold), hold)
+    }
+
+    /// 施放、追加操作和持续按住共用角色实例，同一帧只查询一次蓄力阶段。
+    fn shortcut_action(&mut self, id: i32, hold: Option<SkillHold>) -> SkillShortcut {
+        let r = &self.runtime;
+        let Some(skill) = r.skills.skills.get(&id) else { return SkillShortcut::Disabled };
+        if !r.controlling || r.hp.dead || r.movement.pause_kind == PauseKind::Full
+            || !r.accepts_shortcuts() || skill.level <= 0
+            || skill.data.skill_type != crate::skill::SkillType::Active
+        {
+            return SkillShortcut::Disabled;
+        }
+        // 56B360 已记录发动键。蓄力中重新按住只补回该键的物理状态，B47150 仍核对原绑定组。
+        if hold.is_some_and(|h| h.active)
+            || r.personal_cast().is_some_and(|cast| cast.skill == id)
+        {
+            return SkillShortcut::InputOnly;
+        }
+        if let (Profession::Swordman(s), WeaponSubType::Swordman(kind)) = (&self.profession, self.weapon)
+            && let Some(action) = s.techniques.follow_up(
+                r, id, s.attack_state, kind, &mut self.skill_environment.modifier,
+            )
+        {
+            return action;
+        }
+        if !skill.enabled_for_state {
+            return SkillShortcut::Disabled;
+        }
+        if id == 66 && self.mage.as_ref().is_some_and(|m| m.pierce.accepting_presses()) {
+            return SkillShortcut::InputOnly;
+        }
+        SkillShortcut::Use(SkillUseOptions::STANDARD)
     }
 
     /// 查询当前角色、武器及已学技能对应的持续按键状态。不写入技能参数或发送状态请求。

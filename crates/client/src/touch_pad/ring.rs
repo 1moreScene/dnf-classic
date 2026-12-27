@@ -3,12 +3,11 @@ use dnf_game::{
     character::{
         input::CharacterInputBindings,
         player_skill_environment::PlayerSkillEnvironment,
-        skill_use::{SkillUseEnvironment, SkillUseState},
-        state::PauseKind,
+        skill_use::{SkillShortcut, SkillUseEnvironment, SkillUseState},
     },
     input::{KEYBOARD_SCAN_CODES, KeyboardState},
     jobs::player::PlayerCharacter,
-    skill::{CNRDSkill, SkillType},
+    skill::CNRDSkill,
 };
 use dnf_protocol::skill::QUICK_SLOTS;
 use dnf_pvf::character::TextValue;
@@ -73,10 +72,20 @@ pub(crate) struct Rings {
     feedback: Option<bool>,
 }
 
-/// 只向第二设备写账号绑定。按下沿和持续状态由 CharacterInputBindings 统一采样。
-pub(crate) fn bind(bits: u16, device: &mut KeyboardState, bindings: &CharacterInputBindings) {
+/// 两次采样间松开又重按时，只清除触屏这一键的旧按住记录，保留真实键盘的同键抑制。
+pub(super) fn bind(
+    bits: u16,
+    pressed: u16,
+    device: &mut KeyboardState,
+    bindings: &CharacterInputBindings,
+) {
     for (i, key) in bindings.shortcuts.iter().enumerate() {
         if bits & (1 << i) != 0 {
+            if pressed & (1 << i) != 0
+                && let Some(scan) = KEYBOARD_SCAN_CODES.get(*key as usize)
+            {
+                device.previous_scan_codes.remove(scan);
+            }
             device.set_key(*key, true);
         }
     }
@@ -157,9 +166,10 @@ fn refresh(
     player: &mut PlayerCharacter,
     index: u8,
     id: Option<i32>,
-    enabled: bool,
 ) -> bool {
-    let Some(skill) = id.and_then(|id| player.runtime.skills.skills.get(&id)) else {
+    let Some(id) = id else { return slot.take().is_some() };
+    let (action, hold) = player.skill_shortcut(id);
+    let Some(skill) = player.runtime.skills.skills.get(&id) else {
         return slot.take().is_some();
     };
     let Some([icon, _]) = &skill.data.icons else {
@@ -189,18 +199,18 @@ fn refresh(
     let key = env.bindings.shortcuts[index as usize];
     value.duration_ms = skill.cool_time_duration_ms;
     value.remaining_ms = skill.remaining_cool_time(now).max(0);
-    let cost = env.mp_cost(skill);
+    // 续按只走原来的按键查询，冷却计时仍按首次发动推进。重用技能才看本段实际消耗。
+    let uses_mp = matches!(action, SkillShortcut::Use(options) if options.consume_mp);
+    let uses_items = matches!(action, SkillShortcut::Use(options) if options.consume_items);
+    let cost = if uses_mp { env.mp_cost(skill) } else { Ok(0) };
     value.mp = cost.as_ref().copied().unwrap_or_default();
     value.reason = if KEYBOARD_SCAN_CODES.get(key as usize).is_none() {
         Some("unbound")
+    } else if matches!(action, SkillShortcut::InputOnly) {
+        None
     } else if skill.is_in_cool_time(now) {
         Some("cooldown")
-    } else if !enabled
-        || skill.level <= 0
-        || skill.data.skill_type != SkillType::Active
-        || !skill.enabled_for_state
-        || cost.is_err()
-    {
+    } else if matches!(action, SkillShortcut::Disabled) || cost.is_err() {
         Some("state")
     } else if player.usage.mp.value < value.mp {
         Some("mp")
@@ -215,12 +225,11 @@ fn refresh(
                 >= limit
     }) {
         Some("limit")
-    } else if !materials(env, &player.usage, skill).unwrap_or(false) {
+    } else if uses_items && !materials(env, &player.usage, skill).unwrap_or(false) {
         Some("materials")
     } else {
         None
     };
-    let hold = player.skill_hold(id);
     value.charge = hold.is_some();
     value.active = hold.is_some_and(|h| h.active);
     value.progress = hold.map_or(0., |h| h.progress);
@@ -284,11 +293,6 @@ impl Rings {
         order: [u8; 12],
         geometry: [[i32; 3]; GROUPS],
     ) {
-        let r = &player.runtime;
-        let enabled = r.controlling
-            && !r.hp.dead
-            && r.movement.pause_kind != PauseKind::Full
-            && r.accepts_shortcuts();
         self.count = 1;
         for (i, group) in self.groups.iter_mut().enumerate() {
             let mut changed = group.geometry != geometry[i];
@@ -310,7 +314,7 @@ impl Rings {
                 };
                 let index = order[pos];
                 let id = skill_id(player, extended, index);
-                changed |= refresh(slot, player, index, id, enabled);
+                changed |= refresh(slot, player, index, id);
                 if slot.is_some() {
                     self.count = i + 1;
                 }
@@ -332,16 +336,18 @@ impl Rings {
                 continue;
             };
             let group = &mut self.groups[i];
-            let Some(slot) = group.choice() else { continue };
+            let Some(slot) = group.selected.and_then(|d| group.slots[d].as_ref()) else { continue };
             if !group.locked {
                 if owner.eligible
                     && slot.charge
                     && slot.reason.is_none()
-                    && now.wrapping_sub(owner.selected_at) >= HOLD_MS
+                    // 已进入可蓄力动作时，重新选中原键立即恢复按住，避免等待期间跨过判定帧。
+                    && (slot.active || now.wrapping_sub(owner.selected_at) >= HOLD_MS)
                 {
                     group.locked = true;
+                } else {
+                    continue;
                 }
-                continue;
             }
             if !slot.active && owner.active {
                 group.release();
@@ -433,9 +439,10 @@ impl Rings {
         false
     }
 
-    /// 按键只提供本帧物理状态。快捷栏仍按原顺序处理同一帧的多个按下沿。
-    pub(crate) fn sample(&mut self) -> u16 {
+    /// 分别返回本帧按住和新按下的快捷槽。两排按键仍交给角色按原顺序仲裁。
+    pub(super) fn sample(&mut self) -> (u16, u16) {
         let mut bits = 0;
+        let mut pressed = 0;
         for i in 0..self.count {
             let group = &self.groups[i];
             if group.locked
@@ -443,7 +450,10 @@ impl Rings {
                 && let Some(slot) = group.choice()
                 && (owner.sent || slot.reason.is_none())
             {
-                owner.sent = true;
+                if !owner.sent {
+                    pressed |= 1 << slot.index;
+                    owner.sent = true;
+                }
                 bits |= 1 << slot.index;
             }
             if let Some((d, _)) = self.taps[i].take()
@@ -451,9 +461,10 @@ impl Rings {
                 && slot.reason.is_none()
             {
                 bits |= 1 << slot.index;
+                pressed |= 1 << slot.index;
             }
         }
-        bits
+        (bits, pressed)
     }
 
     /// 选择与满蓄各有一次触感，同帧同时发生时优先满蓄。
@@ -540,7 +551,7 @@ mod tests {
             assert_eq!(rings.feedback(), feedback);
         }
         assert!(rings.event(1, Ended, Some([88, 100])));
-        assert_eq!(rings.sample(), 0);
+        assert_eq!(rings.sample(), (0, 0));
     }
 
     /// 约定等待时间前后立即松手都保留按下沿，空槽、冷却和系统取消均无按下沿。
@@ -560,8 +571,8 @@ mod tests {
             assert!(r.event(10, Moved, Some(point)));
             r.advance(age);
             assert!(r.event(10, phase, Some(point)));
-            assert_eq!(r.sample(), expected);
-            assert_eq!(r.sample(), 0);
+            assert_eq!(r.sample(), (expected, expected));
+            assert_eq!(r.sample(), (0, 0));
         }
     }
 
@@ -575,9 +586,9 @@ mod tests {
             assert_eq!(r.feedback(), Some(false));
         }
         r.advance(144);
-        assert_eq!(r.sample(), 0);
+        assert_eq!(r.sample(), (0, 0));
         r.advance(145);
-        assert_eq!(r.sample(), 0x111);
+        assert_eq!(r.sample(), (0x111, 0x111));
         r.restrict(false, &|p| p[0] == 100);
         assert!(r.event(2, Ended, Some([300, 100])));
         assert!(r.event(3, Moved, Some([50, 120])));
@@ -588,18 +599,18 @@ mod tests {
         slot.progress = 1.;
         r.advance(175);
         assert_eq!(r.feedback(), Some(true));
-        assert_eq!(r.sample(), 0x100);
+        assert_eq!(r.sample(), (0x100, 0));
         r.advance(190);
         assert_eq!(r.feedback(), None);
-        assert_eq!(r.sample(), 0x100);
+        assert_eq!(r.sample(), (0x100, 0));
         r.groups[2].slots[0].as_mut().unwrap().active = false;
         r.advance(205);
-        assert_eq!(r.sample(), 0);
+        assert_eq!(r.sample(), (0, 0));
         assert!(!r.event(3, Moved, Some([500, 65])));
         assert!(r.event(4, Started, Some([100, 100])));
         assert!(r.event(4, Ended, Some([132, 100])));
         r.restrict(true, &|_| false);
-        assert_eq!(r.sample(), 0);
+        assert_eq!(r.sample(), (0, 0));
     }
 
     /// 保留第三环的原键组，中间空环让出命中区。
@@ -610,8 +621,83 @@ mod tests {
         assert!(!r.event(1, Started, Some([300, 100])));
         assert!(r.event(2, Started, Some([500, 100])));
         assert!(r.event(2, Ended, Some([500, 60])));
-        assert_eq!(r.sample(), 1 << 8);
+        assert_eq!(r.sample(), (1 << 8, 1 << 8));
     }
+
+    /// 相邻两帧都有按下时，沿用真实双设备和角色快捷栏仲裁，分别验证松手重按与持续按住。
+    #[test]
+    fn consecutive_shortcut_presses() -> anyhow::Result<()> {
+        use crate::touch_pad::{Input, Pad};
+        use dnf_game::input::BindingInputContext;
+
+        let archive = dnf_pvf::Archive::open(
+            concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
+            &dnf_pvf::KeyMaterial::default(),
+        )?;
+        let mut actor = PlayerCharacter::load_job(&archive, 0, [0.; 3], 0, 0, 60, 0)?;
+        let mut keys = CharacterInputBindings::fixed();
+        keys.shortcuts.swap(1, 9);
+        let mut devices = BindingInputContext::default();
+        let mut check = |input: &mut Input, keyboard: bool, expected: &[usize]| {
+            devices.primary.set_key(keys.shortcuts[1], keyboard);
+            input.bind(&mut devices, &keys);
+            keys.sample(&mut devices, &mut actor.runtime, true);
+            let slots = &actor.runtime.skill_input;
+            let actual: Vec<_> = slots
+                .shortcuts_pressed
+                .iter()
+                .chain(&slots.extended_shortcuts_pressed)
+                .enumerate()
+                .filter_map(|(i, &pressed)| pressed.then_some(i))
+                .collect();
+            assert_eq!(actual, expected);
+        };
+        let mut pad = Pad {
+            rings: setup(),
+            ..Default::default()
+        };
+        pad.rings.count = WHEELS + 1;
+        pad.rings.groups[WHEELS].geometry = [100, 300, 76];
+        pad.rings.groups[WHEELS].slots[0] = pad.rings.groups[0].slots[1].take();
+        let point = Some([100, 300]);
+        assert!(pad.rings.event(1, Started, point));
+        let mut first = pad.sample();
+        check(&mut first, false, &[1]);
+        check(&mut first, false, &[]);
+        check(&mut pad.sample(), false, &[]);
+        // 抬手与下一次落指之间没有空帧，触点编号也可能立即复用。
+        assert!(pad.rings.event(1, Ended, point));
+        assert!(pad.rings.event(1, Started, point));
+        check(&mut pad.sample(), false, &[1]);
+        assert!(pad.rings.event(1, Ended, point));
+        assert!(pad.rings.event(1, Started, point));
+        assert!(pad.rings.event(1, Cancelled, point));
+        check(&mut pad.sample(), false, &[]);
+        // 连续两次轻点、连续两次滑动及同帧多键分别验证两排优先级。
+        for _ in 0..2 {
+            assert!(pad.rings.event(1, Started, point));
+            assert!(pad.rings.event(1, Ended, point));
+            check(&mut pad.sample(), false, &[1]);
+        }
+        for n in 0..3 {
+            assert!(pad.rings.event(2, Started, Some([500, 100])));
+            assert!(pad.rings.event(2, Ended, Some([540, 100])));
+            if n == 2 {
+                assert!(pad.rings.event(1, Started, point));
+                check(&mut pad.sample(), false, &[1]);
+            } else {
+                check(&mut pad.sample(), false, &[9]);
+            }
+        }
+        // 真实键盘接手同一键后，触屏再次按下也不能重复产生按下沿。
+        check(&mut pad.sample(), true, &[]);
+        assert!(pad.rings.event(1, Ended, point));
+        assert!(pad.rings.event(1, Started, point));
+        check(&mut pad.sample(), true, &[]);
+        check(&mut pad.sample(), false, &[]);
+        Ok(())
+    }
+
     /// 独立按键与环可以同时捕获，采样前的轻点、取消、冷却和中途遮挡不得重复出招。
     #[test]
     fn direct_and_wheel() {
@@ -622,26 +708,26 @@ mod tests {
         let point = Some([100, 300]);
         assert!(r.event(1, Started, point));
         assert!(r.event(1, Ended, point));
-        assert_eq!(r.sample(), 2);
-        assert_eq!(r.sample(), 0);
+        assert_eq!(r.sample(), (2, 2));
+        assert_eq!(r.sample(), (0, 0));
         assert!(r.event(1, Started, point));
         assert!(r.event(1, Cancelled, point));
-        assert_eq!(r.sample(), 0);
+        assert_eq!(r.sample(), (0, 0));
         assert!(r.event(1, Started, point));
         assert!(r.event(2, Started, Some([100, 100])));
         assert!(r.event(2, Moved, Some([100, 60])));
         r.advance(145);
-        assert_eq!(r.sample(), 3);
+        assert_eq!(r.sample(), (3, 3));
         r.restrict(false, &|p| p[1] == 300);
-        assert_eq!(r.sample(), 1);
+        assert_eq!(r.sample(), (1, 0));
         r.restrict(true, &|_| false);
-        assert_eq!(r.sample(), 0);
+        assert_eq!(r.sample(), (0, 0));
         r.groups[WHEELS].slots[0].as_mut().unwrap().reason = Some("cooldown");
         assert!(r.event(1, Started, point));
         r.groups[WHEELS].slots[0].as_mut().unwrap().reason = None;
         r.advance(400);
-        assert_eq!(r.sample(), 0);
+        assert_eq!(r.sample(), (0, 0));
         assert!(r.event(1, Ended, point));
-        assert_eq!(r.sample(), 0);
+        assert_eq!(r.sample(), (0, 0));
     }
 }

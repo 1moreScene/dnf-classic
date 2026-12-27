@@ -347,14 +347,7 @@ impl Techniques {
                 if id == WAVE_MARK && age < skill.static_data(3, Some(input.environment)) {
                     return Ok(false);
                 }
-                return input.use_skill(
-                    id,
-                    SkillUseOptions {
-                        show_alerts: true,
-                        consume_mp: false,
-                        consume_items: false,
-                    },
-                );
+                return input.use_skill(id, SkillUseOptions::NO_COST);
             }
             if id == DOT_AREA {
                 return basic::request_matched_skill(input, queue, id, Action::Buff, &[id]);

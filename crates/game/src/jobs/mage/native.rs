@@ -4,7 +4,7 @@ use crate::{
     character::{StateRequestQueue,action_entry::{ActionEntryRequest,ActionMotion,CommonActionState},
         actions::CommonActionControl,motion_player::AttackSelection,movement::MovementDirection,
         player_skill_environment::PlayerSkillEnvironment,runtime::CharacterRuntime,
-        skill_availability::{SkillAvailabilityAccess,SkillAvailabilityState},skill_control::PlayerSkillControl,
+        skill_availability::{BasicCommand,SkillAvailabilityAccess,SkillAvailabilityState},skill_control::PlayerSkillControl,
         state::CharacterState,weapon::WeaponSubType},
     jobs::{basic,player::{EffectAnimation,PlayerEffects}},skill::SkillModifierChain,
 };
@@ -14,6 +14,12 @@ use std::{collections::BTreeSet,ops::Range,sync::Arc};
 
 /// 72CFC0 的站立/奔跑入口；取消、空中及原逐帧窗口由其所属动作另外登记。
 pub(super) fn availability(s:&SkillAvailabilityState,access:&mut impl SkillAvailabilityAccess)->Result<()> {
+    // 72D4CB → 72D744：状态 27 开放跳跃、攻击和技能 66，实际消费时机由连刺阶段决定。
+    if s.state.job::<MageState>() == Some(MageState::RandomPierceStrike) {
+        access.set_basic_enabled(BasicCommand::Jump, true)?;
+        access.set_basic_enabled(BasicCommand::Attack, true)?;
+        access.set_optional_skill_enabled(66, true)?;
+    }
     if matches!(s.state,CharacterState::Damage|CharacterState::Knockback) {access.set_optional_skill_enabled(3,true)?;}
     if matches!(s.state,CharacterState::Standing|CharacterState::Running) {
         for skill in [4,15,17,27,43,57,66,89,90,100] {access.set_optional_skill_enabled(skill,true)?;}

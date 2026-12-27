@@ -2,6 +2,7 @@
 use super::*;
 use crate::canvas::Canvas;
 use winit::event::TouchPhase::{Cancelled, Ended, Moved, Started};
+mod combo;
 
 /// 两张图共用右半屏所有非背景像素的外接范围，按原行复制，不做重采样。
 fn save_touch_pair(dir: &std::path::Path, state: &str, old: &Canvas, new: &Canvas) -> Result<()> {
