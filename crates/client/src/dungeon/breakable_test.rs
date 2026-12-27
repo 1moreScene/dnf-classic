@@ -10,6 +10,7 @@ mod charnak;
 mod ridge;
 mod palace;
 mod vehemos;
+mod spine;
 
 /// 熔岩穴的原 MAP 行必须转为动态池，正式每帧属性入口施加低跳与灼伤，离屏绘制仍可见。
 #[test]

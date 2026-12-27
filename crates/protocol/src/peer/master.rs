@@ -191,6 +191,8 @@ impl Assignments {
 mod tests {
     use super::*;
 
+    mod spine;
+
     /// 多对象 22h 只延后等待频道确认的 06 目标，确认后按原次序恢复。
     #[test]
     fn breakable_monster_condition_order() -> Result<()> {

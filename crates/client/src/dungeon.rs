@@ -15,6 +15,8 @@ mod temple_map_test;
 #[cfg(test)]
 mod jungle_map_test;
 #[cfg(test)]
+mod purgatory_map_test;
+#[cfg(test)]
 mod jungle_tree_test;
 #[cfg(test)]
 mod jungle_effect_test;
@@ -24,6 +26,8 @@ mod underfoot_test;
 mod expeller_test;
 #[cfg(test)]
 mod statue_test;
+#[cfg(test)]
+mod spine_lotus_test;
 #[cfg(test)]
 mod noirpera_test;
 #[cfg(test)]

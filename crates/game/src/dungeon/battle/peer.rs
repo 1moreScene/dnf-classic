@@ -1327,7 +1327,11 @@ mod tests {
     mod charnak;
     mod charnak_slots;
     mod jungle_lugaru;
+    mod purgatory;
     mod temple_catapult;
+    mod spine;
+    mod spine_jungle;
+    mod spine_natural;
     mod temple_spirits;
     mod pvp_field;
     mod device_death;
@@ -1350,6 +1354,7 @@ mod tests {
     mod drake;
     mod native_behavior;
     mod monster_audit;
+    mod spine_lotus;
     mod fortress_ai;
     mod grozni;
     mod odesa;
@@ -1383,7 +1388,10 @@ mod tests {
     mod charnak_goblin_alert;
     mod rebirth_zealot;
     mod temple_starfish;
+    mod spine_starfish;
+    mod purgatory_zombie;
     mod jungle_hunter;
+    mod purgatory_hunter;
     mod revival_actors;
     mod noirpera;
     mod noirpera_vapor_peer;
