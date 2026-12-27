@@ -13,6 +13,8 @@ from capstone import Cs, CS_ARCH_X86, CS_MODE_32
 from exe_disasm import ROOT, load_pe
 from passive_lifecycle_evidence import registered_constructors
 from town_area_resources import Archive, parse
+from reference_pvf import WIDE_SHA256
+from version_manifest import load_sources, sha256
 
 EVIDENCE = ROOT / "docs/pvf-script/evidence"
 PVF = ROOT / "dnf-client/Script.pvf"
@@ -42,8 +44,12 @@ def original():
     """用既有模拟器重跑工厂，在各构造函数中按主虚表的 RTTI 读取类型与继承链。"""
     raw, _, _, offset = load_pe(ROOT / "raw-exe/DNF.exe")
     saved = json.loads((EVIDENCE / "passive-lifecycle-exe.json").read_text(encoding="utf8"))
+    # 与 audit_box_monsters 一致，宽屏安装包只用于运行。工厂证据仍须匹配原档。
+    digest = sha256(PVF)
+    if digest == WIDE_SHA256:
+        digest = sha256(load_sources()["client"] / "Script.pvf")
     if (hashlib.sha256(raw).hexdigest() != saved["exe_sha256"]
-            or hashlib.sha256(PVF.read_bytes()).hexdigest() != saved["pvf_sha256"]):
+            or digest != saved["pvf_sha256"]):
         raise ValueError("EXE 或 PVF 与原版工厂证据不一致")
     allocated = registered_constructors()
     if allocated != saved["allocated_constructors"]:
@@ -232,7 +238,7 @@ def audit(data):
         values = [i, sum(regular.values()), sum(extra.values()), joined(origins),
                   joined(regular), joined(extra), ctor, name, int(derived), f"{table:X}",
                   *(f"{word(table+k):X}" for k in (0x194, 0x274, 0x368)),
-                  gate if regular else "-", (gate if obj["damageable"] else "跳过") if extra else "-",
+                  gate if regular else "-", gate if extra else "-",
                   obj["hp_max"], int(obj["hp_destroy"]), int(obj["must"]), initial.get("hp"),
                   initial.get("boxes"), ",".join(map(str, obj["int"][:9])) or "-", direct, actions,
                   joined(q[0] for q in data["quests"].get(str(i), [])), status, obj["path"]]

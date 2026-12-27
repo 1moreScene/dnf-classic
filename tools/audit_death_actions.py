@@ -25,6 +25,19 @@ def registry(pvf, kind):
     return {int(i): relative(path, p.strip("`")) for i, p in zip(lines[::2], lines[1::2], strict=True)}
 
 
+def original_monster_archive():
+    """工厂证据使用原版归档的摘要。项目 PVF 的地图修订不改变怪物表，逐份核对 MOB 正文。"""
+    from version_manifest import load_sources
+    original = Archive.open(load_sources()['client'] / 'Script.pvf')
+    local = Archive.open(CLIENT / 'Script.pvf')
+    if local.read('monster/monster.lst') != original.read('monster/monster.lst'):
+        raise ValueError('项目 monster.lst 与 Citris-60 不一致')
+    for index, path in registry(original, 'monster').items():
+        if local.read(path) != original.read(path):
+            raise ValueError(f'项目 MOB 与 Citris-60 不一致 {index} {path}')
+    return original
+
+
 def placements(text):
     """依照 dungeon_map.rs 跳过精英属性、箱内记录和地狱派对，只返回实际摆放的主体。"""
     for tag, block in BLOCK.findall(text):

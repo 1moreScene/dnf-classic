@@ -12,17 +12,19 @@ from version_manifest import DEFAULT_MANIFEST, ROOT, sha256
 
 sys.path.insert(0, str(ROOT / "tests"))
 
+# 旧安装目录可以逐个生成这些副本的补充图包，最终校验仍要求全部存在。
+DUNGEON_IMAGE_SUPPLEMENTS = ('dungeon-fortress', 'dungeon-charnak', 'dungeon-antberr', 'dungeon-gbl')
 # 只复用进入房间时实际挂载的清单。其他场景的同名 IMG 不能代替这里的依赖。
 DUNGEON_IMAGES = ('town', 'town-area', 'town-object', 'town-player', 'game-ui', 'ui', 'job',
                   'dungeon', 'dungeon-maps', 'dungeon-room-edges', 'dungeon-monsters', 'dungeon-monster-actions', 'dungeon-monster-objects',
                   'dungeon-monster-equipment', 'dungeon-sealed', 'dungeon-special-rooms',
                   'dungeon-death-actions', 'dungeon-vehicle', 'dungeon-summons', 'dungeon-breakable',
                   'dungeon-mechanism', 'dungeon-monster-sources', 'dungeon-starfish', 'dungeon-devices',
-                  'dungeon-tombstone', 'dungeon-deaths', 'dungeon-underfoot', 'dungeon-screaming-cave',
+                  'dungeon-tombstone', 'dungeon-deaths', 'dungeon-underfoot', *DUNGEON_IMAGE_SUPPLEMENTS, 'dungeon-screaming-cave',
                   'dungeon-event', 'dungeon-noirpera-apc', 'equipment-buff', 'appendage',
                   'dungeon-monster-attacks', 'dungeon-monster-height', 'dungeon-zealot', 'dungeon-jungle', 'equipment-apc', 'mastery',
                   'illusion', 'hundredsword', 'reflectguard')
-DUNGEON_AUDIO = ('audio-resources', 'dungeon-audio', 'dungeon-maps-audio', 'monster-action-audio', 'noirpera-audio', 'noirpera-native-audio', 'naias-audio', 'underfoot-audio', 'vilmark-audio', 'screaming-cave-audio', 'appendage-audio')
+DUNGEON_AUDIO = ('audio-resources', 'dungeon-audio', 'dungeon-maps-audio', 'monster-action-audio', 'noirpera-audio', 'noirpera-native-audio', 'naias-audio', 'underfoot-audio', 'fortress-audio', 'charnak-audio', 'antberr-audio', 'gbl-audio', 'vilmark-audio', 'screaming-cave-audio', 'spine-lotus-audio', 'appendage-audio')
 
 
 def check_audio(root, manifests, errors):

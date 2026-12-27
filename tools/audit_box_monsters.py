@@ -12,21 +12,26 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 CLIENT = ROOT / "dnf-client"
 sys.path.insert(0, str(ROOT / "tests"))
-from reference_pvf import Archive
+from reference_pvf import Archive, WIDE_SHA256
+from version_manifest import load_sources, sha256
 
 
 def load_inputs(example):
     """核对同版指纹，并复用项目的 MAP 解析器、迷宫展开和实际 OBJ 首帧探针。"""
     evidence = json.loads((ROOT / "docs/pvf-script/evidence/breakable-exe.json").read_bytes())
-    for path, field in [(ROOT / "raw-exe/DNF.exe", "exe_sha256"), (CLIENT / "Script.pvf", "pvf_sha256")]:
-        if hashlib.sha256(path.read_bytes()).hexdigest() != evidence[field]:
+    source = CLIENT / "Script.pvf"
+    # 宽屏版改过 MAP 的通道和地砖。Python 用原版生成期望值，Rust 仍读取实际安装的地图和配套清单。
+    if sha256(source) == WIDE_SHA256:
+        source = load_sources()["client"] / "Script.pvf"
+    for path, field in [(ROOT / "raw-exe/DNF.exe", "exe_sha256"), (source, "pvf_sha256")]:
+        if sha256(path) != evidence[field]:
             raise ValueError(f"{path} 与可破坏物件的证据版本不同")
     command = [str(example.resolve())] if example else [
         "cargo", "--config", "profile.dev.package.dnf-game.opt-level=0", "run",
         "--locked", "--offline", "-p", "dnf-game", "--example", "dungeon_object_audit",
     ]
     raw = subprocess.check_output(command, cwd=ROOT)
-    return Archive.open(CLIENT / "Script.pvf"), json.loads(raw)
+    return Archive.open(source), json.loads(raw)
 
 
 def check_monsters(pvf, indices):

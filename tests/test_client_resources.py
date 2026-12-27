@@ -17,6 +17,28 @@ class ClientResources(unittest.TestCase):
         """逐份核对本机已声明的资源及实际文件摘要。"""
         verify(ROOT / 'dnf-client', windows=sys.platform == 'win32')
 
+    def test_first_dungeon_supplement(self):
+        """旧目录允许逐组补包。重复构建排除自身，不能忽略缺失的基础图包。"""
+        from noirpera_apc_resources import mounted_images
+        from verify_client_resources import DUNGEON_IMAGE_SUPPLEMENTS
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder)
+            missing = {f'{name}-resources.json' for name in DUNGEON_IMAGE_SUPPLEMENTS}
+            for source in (ROOT / 'dnf-client').glob('*.json'):
+                if source.name not in missing:
+                    (target / source.name).write_bytes(source.read_bytes())
+            base = mounted_images(target, exclude='dungeon-antberr')
+            self.assertTrue(base)
+            name = 'dungeon-antberr-resources.json'
+            raw = (ROOT / 'dnf-client' / name).read_bytes()
+            (target / name).write_bytes(raw)
+            self.assertEqual(mounted_images(target, exclude='dungeon-antberr'), base)
+            images = {row['path'] for pack in json.loads(raw)['packages'] for row in pack['entries']}
+            self.assertEqual(mounted_images(target, exclude='dungeon-gbl'), base | images)
+            (target / 'dungeon-monsters-resources.json').unlink()
+            with self.assertRaises(FileNotFoundError):
+                mounted_images(target, exclude='dungeon-gbl')
+
     def test_duplicate_audio_id(self):
         """原 XML 重复 ID 只取首条。后登记的同名样本也不能掩盖首条丢失。"""
         with tempfile.TemporaryDirectory() as folder:
@@ -42,6 +64,7 @@ class ClientResources(unittest.TestCase):
                 verify(target)
             self.assertIn('缺少 ' + entry['packages'][0]['output'], str(result.exception))
             self.assertIn('摘要不一致 Music/hameln.ogg', str(result.exception))
+            self.assertIn('缺少 dungeon-antberr-resources.json', str(result.exception))
 
     def test_omitted_dependencies(self):
         """模拟抽取阶段整条引用消失，缺失的附层和声音都必须由 PVF 独立查出。"""

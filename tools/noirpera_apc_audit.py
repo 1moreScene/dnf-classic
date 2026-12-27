@@ -36,12 +36,6 @@ def collect(pvf):
     dungeon = json.loads((ROOT / 'docs/pvf-script/evidence/noirpera-scripts.json').read_text())
     if dungeon['pvf']['sha256'] != hashlib.sha256(pvf.data).hexdigest():
         raise ValueError('诺伊佩拉声明证据的 PVF 摘要不符')
-    tables = {kind: registry(pvf, kind) for kind in ('aicharacter', 'passiveobject', 'monster')}
-    equipment = {r['id']: r['path'] for r in item_registry(pvf, 'equipment/equipment.lst')}
-    skills = {job: {r['id']: r['path'] for r in item_registry(pvf, 'skill/' + name + 'skill.lst')} for job, name in
-              enumerate(('swordman', 'fighter', 'gunner', 'mage', 'priest', 'atgunner'))}
-    scripts, missing, rejected, edges, images, sounds = {}, set(), {}, set(), set(), set()
-    rows = {}
     # 70E828/70E82F 是两性 FastKnee 的运行时附层，不能从 SKL 图标反推出这些依赖。
     native_resources = [dict(entry=entry, file=path) for entry, path in (
         ('70E82F', 'character/gunner/effect/animation/fastknee.ani'),
@@ -67,7 +61,6 @@ def collect(pvf):
     mage_resources,mage_sounds=mage_declarations(pvf)
     native_resources.extend(mage_resources)
     native_sounds.extend(mage_sounds)
-    sounds.update(row['tag'] for row in native_sounds)
     # 原入口按 CHR 表选择主体及 ATK，不把效果 ANI 的引用误作完整攻击资源链。
     for chr_path in ('character/gunner/gunner.chr','character/gunner/atgunner.chr'):
         text=pvf.read(chr_path).decode('cp949')
@@ -80,11 +73,23 @@ def collect(pvf):
             for index,entry in zip(indices,entries):
                 native_resources.append(dict(entry=entry,file=relative(chr_path,paths[index]),
                     declaration=chr_path,tag='['+tag+']',index=index))
+    return collect_apcs(pvf, dungeon['hellparty_apcs'], native_resources, native_sounds)
+
+
+def collect_apcs(pvf, templates, native_resources, native_sounds):
+    """从指定的 AIC 及已核对的原生调用展开装备、AI、KEY 和物件，不混入其他副本入口。"""
+    tables = {kind: registry(pvf, kind) for kind in ('aicharacter', 'passiveobject', 'monster')}
+    equipment = {r['id']: r['path'] for r in item_registry(pvf, 'equipment/equipment.lst')}
+    skills = {job: {r['id']: r['path'] for r in item_registry(pvf, 'skill/' + name + 'skill.lst')} for job, name in
+              enumerate(('swordman', 'fighter', 'gunner', 'mage', 'priest', 'atgunner'))}
+    scripts, missing, rejected, edges, images, sounds = {}, set(), {}, set(), set(), set()
+    rows = {}
+    sounds.update(row['tag'] for row in native_sounds)
     variations_by_path={}
     for row in native_resources:
         if 'variation' in row:variations_by_path.setdefault(row['file'],set()).add(tuple(row['variation']))
     todo, key_owners, worn = [(None, row['file']) for row in native_resources], {}, set()
-    for index, owner in dungeon['hellparty_apcs'].items():
+    for index, owner in templates.items():
         raw = pvf.read(owner)
         text = raw.decode('cp949')
         minimum = re.search(r'\[minimum info\](.*?)(?=\[)', text, re.S)[1].split()

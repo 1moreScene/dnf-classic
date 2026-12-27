@@ -4,20 +4,24 @@ import json
 from audio_resources import build as build_audio
 from dungeon_resources import collect_maps
 from noirpera_apc_audit import Archive, ROOT, collect
-from verify_client_resources import DUNGEON_IMAGES
+from verify_client_resources import DUNGEON_IMAGES, DUNGEON_IMAGE_SUPPLEMENTS
 from version_manifest import load_sources
 
 
-def mounted_images(root):
+def mounted_images(root, exclude='dungeon-noirpera-apc'):
     """仅扣除正式房间、角色和装备懒加载清单，不把磁盘上未挂载的同名条目当成资源。"""
-    names = set(DUNGEON_IMAGES) - {'dungeon-noirpera-apc'}
+    names = set(DUNGEON_IMAGES) - {exclude}
     names.update(('character', 'appearance', 'initial-skill', 'throw', 'common-skill',
                   'character-dialog', 'character-effects', 'equipment-effect', 'equipment-warning',
                   'equipment-attack', 'equipment-buff', 'equipment-object', 'character-action',
                   'passive-special'))
     images = set()
     for name in sorted(names):
-        document = json.loads((root / (name + '-resources.json')).read_text())
+        path = root / (name + '-resources.json')
+        # 首次打包时其他副本的增量清单可能尚未生成，已生成的清单仍参与去重。
+        if name in DUNGEON_IMAGE_SUPPLEMENTS and not path.exists():
+            continue
+        document = json.loads(path.read_bytes())
         for package in document.get('packages', []):
             images.update(row if isinstance(row, str) else row['path'] for row in package['entries'])
     for name in ('avatar-equipment-runtime', 'equipment-runtime'):

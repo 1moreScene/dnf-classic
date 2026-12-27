@@ -188,10 +188,12 @@ def build(client: Path, output: Path, check: bool, dungeon_sounds=None, *, share
             requested.update(f'{element}SOUL_{key}' for element in ('DARK','LIGHT')
                              for key in ('01_LOOP','CREATE','DMG','DIE','ATK_1_READY','ATK_1',
                                          'ATK_2_READY','ATK_2'))
-            # 808930、808E70、809B30、816CB0、8179D0、69B240 的入场、换招和对象音效。
-            requested.update(('SHIELD_FLASH ZIEG_LASER_READY_LOOP ZIEG_CAST_LASER ZIEG_NOVA_READY_LOOP '
+            # 809130 覆盖受击声。8084D0、808930、808E70、809B30、816CB0、8179D0、69B240 处理入场、换招和对象音效。
+            requested.update(('R_ZIEG_DMG ZIEG_FLOAT_LOOP SHIELD_FLASH ZIEG_LASER_READY_LOOP ZIEG_CAST_LASER ZIEG_NOVA_READY_LOOP '
                               'ZIEG_CAST_NOVA ZIEG_LAUGH ZIEG_DIE_VOICE ZIEG_DIE_EFFECT LEVEL_UP ZIEG_NOVA_FIRE ZIEG_LASER_FIRE '
                               'G_WALK_FLOOR_LOOP R_EXPELLER_ALIVE LANTURN_FIRE').split())
+            # 809FB3 的移动、810059 → 80B76F 的追击和 5BBBC7 的附加霸体。
+            requested.update(('AMOR_AMB_LOOP', 'R_EXPELLER_AMB_LOOP', 'SUPERARMOR'))
             # 7FCE00、7FE190、623620、801EC0 直接引用的声音组。
             requested.update('DRGM_ATK1 DRGM_ATK2 DRGM_SHIELD_LOOP DRAGONMAN_ILLUSION_LOOP DRAGONMAN_STATIC DRAGONMAN_DMG DRAGONMAN_DIE DRAGONMAN_FIND DRAGONMAN_STATIC_READY_LOOP DRAGONMAN_ATK DRAGONMAN_ATK_SHORT DRAGONMAN_ATK_LONG DRAGONMAN_CAST DRAGONMAN_JAIL DRAGONMAN_SPARK_LOOP SWD_GUARDED JAIL_BREAK JAIL_CRASH FLYDRAGON_FLAP FLYDRAGON_BITE FLYDRAGON_CRY FLYDRAGON_DMG FLYDRAGON_DIE FLYDRAGON_HIT'.split())
             # 控偶师施法、指令和物件回调 7F9E20、7FBCB0、6B7620、6B9E60。
@@ -208,6 +210,10 @@ def build(client: Path, output: Path, check: bool, dungeon_sounds=None, *, share
             requested.update('ZGM_DIE R_ZGM_HIT ZGM_ATTACK HOLD ZGM_ATTACH ZGM_ATK ZGM_SPRING'.split())
             # 81D457 在检查夜叉系的跳跃开关前发声。
             requested.add('HUNT_JUMP')
+            # 837B6D 拔眼和 6D20BA 爆炸分别发声，保留原版 EXPLOTION 的拼写。
+            requested.update(('ZOMBIE_EYEPULL', 'ZOMBIE_EYEEXPLOTION', 'ZOMBIE_BITE', 'TAU_EQUAKE'))
+            # 838BAB…838C20 设置发现、受击、死亡和攻击声。
+            requested.update(('ZOMBIE_FIND', 'ZOMBIE_DMG', 'ZOMBIE_DIE', 'ZOMBIE_ATK'))
             # 树精丛林原生状态、受击、移动循环及机关。仍按 XML 声组解析随机子项。
             requested.update(('DENDROID_ATK DENDROID_DRIVE_01 DENDROID_SWISH_01 DENDROID_SWISH_02 '
                               'DENDROID_01_LOOP DENDROID_SPIT R_DENDROID_DMG DENDROID_DIE '
@@ -312,7 +318,8 @@ def build(client: Path, output: Path, check: bool, dungeon_sounds=None, *, share
     else:
         roots = set((INTERFACE + ' ' + ACTION).split()) | set(town_tags(output / 'Script.pvf'))
         prefix, manifest = '', 'audio-resources.json'
-    missing_children = set() if dungeon_maps is not None or monster_hits else None
+    # 机关和怪物共用随机音效表。保留原 XML 缺失的子项记录，不用其他样本替换。
+    missing_children = set() if dungeon_maps is not None or monster_hits or breakables is not None else None
     tags = resolve(xml, roots, missing_children=missing_children)
     if prefix:
         base = json.loads((shared_root / 'audio-resources.json').read_text('utf8'))

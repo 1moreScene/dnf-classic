@@ -19,6 +19,13 @@ def map_sounds(raw):
             for name in re.findall(rb"`([^`]+)`", block)}
 
 
+def gate_files(source):
+    """622650 按字符串槽读取同序的模式和变化值。空槽也消耗一对整数。"""
+    files = re.findall(r"`([^`]*)`", re.search(r"\[string data\](.*?)\[/string data\]", source, re.S)[1])
+    values = list(map(int, re.search(r"\[int data\](.*?)\[/int data\]", source, re.S)[1].split()))
+    return zip(files, values[::2], values[1::2], strict=True)
+
+
 def dependencies(pvf, dungeon=None, *, catalog=None):
     """以来源 PVF 的相对路径解析资源，不生成地图脚本副本。"""
     archive = Archive.open(pvf)
@@ -149,11 +156,8 @@ def dependencies(pvf, dungeon=None, *, catalog=None):
             sounds.update(map_sounds(archive.read(path)))
         for index in gate_ids:
             path = objects[index]
-            source = text(path)
-            files = re.findall(r"`([^`]*)`", re.search(r"\[string data\](.*?)\[/string data\]", source, re.S)[1])
-            values = list(map(int, re.search(r"\[int data\](.*?)\[/int data\]", source, re.S)[1].split()))
             # 494CA9 传入关闭状态，622838 用 (0, variation) 载入，622841 仅附加模式 0/1。
-            for name, mode, variant in zip(files, values[::2], values[1::2], strict=True):
+            for name, mode, variant in gate_files(text(path)):
                 if name and (catalog is not None or name.lower().endswith('.til') or mode in (0, 1)):
                     visit(posixpath.join(posixpath.dirname(path), name), (0, variant))
         return images, scripts, sounds

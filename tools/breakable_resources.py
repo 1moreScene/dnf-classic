@@ -154,6 +154,8 @@ def collect(mechanisms=False, vehicles=False, tombstone=False, arena=False, mons
         tags = set("TRANSMISSION_OBJECT TRANSMISSION_SUMMON IRON_HIT SPINNER_BREAK TRAP_STONE_ROLLING_LOOP CROSS_CRASH BISHOP_EYE".split())
         tags.update("SPINNER_ON SPINNER_LOOP BURN_VINE SIZZLE_LOOP CHANDELIER_CUT".split())
         tags.update(("TRAP_GRASS_DIE", "TRAP_GRASS_HIT", "WALK_VINE_LOOP"))
+        # 62AB34…62AB6D 的两组重力变化音效。633341 的触手循环由 spine-lotus 收集。
+        tags.update(("BEHEMOTH_CRY", "ZOOM_UP", "BEHEMOTH_SCREAM", "SUDDEN_DROP"))
         # 62F110 的场景音效、7DF240 的受击和 7DF433 的逃跑标签。缺少的原始声明进入清单。
         tags.update(("R_SIROCO_SCREAM", "R_ROBBER_DMG", "R_ROBBER_RUN"))
         # MAP 已收集主体图像。沿已登记为机关的动作对象读取 ATK 命中声，不重复打包地图图集。
@@ -170,13 +172,19 @@ def collect(mechanisms=False, vehicles=False, tombstone=False, arena=False, mons
             visit(f"passiveobject/mapobject/trap/animation/{name}.ani")
         # 61FA28 从 DB8920 直接读取烟雾发射器，和 OBJ 字符串槽 2 的运动 PTL 分开。
         visit("passiveobject/mapobject/trap/particle/fume.ptl")
+        # 62EF30、6309DF 的气泡直接取自 EXE，不在 SeaGrass 和 Spiner 的 OBJ 中。
+        visit("passiveobject/mapobject/trap/particle/spinerbubble.ptl")
+        visit("passiveobject/mapobject/breakableobject/particle/seagrassbubble.ptl")
+        tags.add("CHANDELIER_BROKEN")
     elif eggs:
         # 6312B0 的两段循环、破裂音及 63146E 创建的沼泽。
         group = "starfish"
         ids = {1024, 1031}
         scripts.clear()
         images.clear()
-        tags = {"WRIGGLE_SLOW_LOOP", "WRIGGLE_FAST_LOOP", "HATCH_EGG"}
+        # 83103F、8306C7 分别创建墨汁发射器、启动滚动声组。
+        visit("monster/starfish/particle/tentacle.ptl")
+        tags = {"WRIGGLE_SLOW_LOOP", "WRIGGLE_FAST_LOOP", "HATCH_EGG", "MOVING_ATTACK_LOOP"}
     elif monster_sources:
         # 629670、62F570 的四项选择表。地图表不包含由 16 运行时生成的怪物。
         group = "monster-sources"
@@ -276,11 +284,11 @@ def collect(mechanisms=False, vehicles=False, tombstone=False, arena=False, mons
     if not audio_only and (images or not vehicles):
         # 保留已有的本地 NPK，清单仅挂载补齐普通行依赖后的新包。
         package = {'breakable': 'dungeon_breakable_v4', 'sealed': 'dungeon_sealed_v3',
-                   'devices': 'dungeon_devices_{sha256}'}
+                   'devices': 'dungeon_devices_{sha256}', 'starfish': 'dungeon_starfish_{sha256}'}
         collect_maps(client, root, images, scripts, group, refresh_manifest=group in package,
                      package_name=package.get(group), non_img_references=non_img_references)
     if not monster_sources and not rooms and (tags or not sealed):
-        audio(client, root, False, breakables=tags, breakable_group=group, refresh_manifest=group in ('breakable', 'devices', 'sealed'))
+        audio(client, root, False, breakables=tags, breakable_group=group, refresh_manifest=group in ('breakable', 'devices', 'sealed', 'starfish'))
 
 
 if __name__ == '__main__':

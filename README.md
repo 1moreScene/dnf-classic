@@ -86,7 +86,19 @@ python -X utf8 tools/package_windows.py
 
 克隆仓库会带上 [中文编号词条覆盖表](dnf-client/native/ui-numbered-override.str)。这是 `dnf-client/` 中由 Git 跟踪的文件。迁移其余资源时请合并目录，保留仓库中的覆盖表。项目文案修改只编辑这份 UTF-8 文件，提交后随代码同步。两份原始 STR 仍按来源校验。[词条格式和验证方法](docs/resources/message-dialog.md#项目中文词条覆盖表)
 
-安装下文的 Python 开发依赖后运行 `python tools/verify_client_resources.py`。除核对图片包、音效包、音乐和字体的文件摘要外，还会从本机 Script.pvf 的地图重新查怪物、投掷物附层和声音。发布工具也会执行这项检查。已迁移旧版基础资源时，配置好本机 Citris-60 后执行下面的命令。第一条补齐[地下城任务地图、怪物和声音](docs/resources/dungeon-entry.md#任务开放的地下城资源)，第二条在临时空目录里重新生成同一批增量文件并比对。完成后重新编译并重启客户端和服务端。
+安装下文的 Python 开发依赖后运行 `python tools/verify_client_resources.py`。除核对图片包、音效包、音乐和字体的文件摘要外，还会从本机 Script.pvf 的地图重新查怪物、投掷物附层和声音。发布工具也会执行这项检查。
+
+如果迁移的旧版资源已有地下城入口清单，但缺少罗特斯音效或下列副本增量包，先配置本机 Citris-60，按顺序补齐。各组会复用已经打包的图像和声音。
+
+```text
+python tools/spine_lotus_resources.py
+python tools/audit_fortress.py --pack
+python tools/audit_antberr.py --pack
+python tools/audit_gbl.py --pack
+python tools/audit_charnak.py --pack
+```
+
+再重建[地下城任务地图、怪物和声音](docs/resources/dungeon-entry.md#任务开放的地下城资源)。`--check` 会在临时空目录里重新生成同一批增量文件并比对。完成后重新编译并重启客户端和服务端。
 
 ```text
 python tools/dungeon_entry_resources.py

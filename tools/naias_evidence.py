@@ -9,16 +9,15 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tests'))
-from audit_death_actions import registry
+from audit_death_actions import original_monster_archive, registry
 from exe_disasm import load_pe
-from reference_pvf import Archive
 from reference_naias_exe import original
 
 
 def collect():
     """登记数量只统计原标签；逐项比对同版 RTTI，不从工厂名判断 AI 实现。"""
     raw, _, _, offset = load_pe(ROOT/'raw-exe/DNF.exe')
-    pvf = Archive.open(ROOT/'dnf-client/Script.pvf')
+    pvf = original_monster_archive()
     registry_rows = registry(pvf,'monster')
     types = json.loads((ROOT/'docs/pvf-script/evidence/monster-native-types.json').read_text())
     assert types['exe_sha256'] == hashlib.sha256(raw).hexdigest()

@@ -6,10 +6,9 @@ import struct
 
 from monster_reaction_evidence import Constructors, ROOT, UC_X86_REG_ESP
 from test_monster_slot_evidence import dispatch
-from audit_death_actions import registry
+from audit_death_actions import original_monster_archive, registry
 from character_actions_evidence import describe_class
 from exe_disasm import load_pe
-from reference_pvf import Archive
 
 CLASSES = ('CNSteelMaster', 'CNClayMaster', 'CNMasterDogri')
 
@@ -18,7 +17,7 @@ def collect():
     """对 6BE570 的三种 dynamic_cast 查询完整继承列表，保留每个登记的原虚表与构造器。"""
     machine=Constructors()
     raw,_,_,offset=load_pe(ROOT/'raw-exe/DNF.exe')
-    pvf=Archive.open(ROOT/'dnf-client/Script.pvf')
+    pvf=original_monster_archive()
     rows={}
     members={name:[] for name in CLASSES}
     for index in sorted(registry(pvf,'monster')):
@@ -67,7 +66,11 @@ def source(report):
          '827450 的冰波创建包含 828250 调用父类更新的派生实现。'),
         ('naias_counter', [int(n) for n, row in report['monsters'].items()
                            if struct.unpack_from('<I', raw, offset(int(row['vtable'], 16)+0x274))[0] == 0x824350],
-         '824350 的冰冻气体只在原目标回调仍为该实现时使用。'),
+         '824350 的冰冻气体概率来自 MOB 第一项整数。'),
+        ('naias_shisuke', [int(n) for n, row in report['monsters'].items()
+                           if struct.unpack_from('<I', raw, offset(int(row['vtable'], 16)+0x274))[0] == 0x824B50
+                           and struct.unpack_from('<I', raw, offset(int(row['vtable'], 16)+0x168))[0] == 0x824B90],
+         '824B50、824B90 先播放对象声音，再调父类的受击和移除回调。'),
         ('ador2', ador2, '7BBB40 的 CNAdor2 登记域；出生、模式和临时装备共用同一派生实现。'),
     ):
         out += ['/// '+comment, '#[rustfmt::skip]', f'pub(crate) fn {name}(index: u32) -> bool {{' if name.startswith('naias') or name == 'attached_contact' else f'pub(super) fn {name}(index: u32) -> bool {{',
@@ -112,6 +115,8 @@ def source(report):
         ('hela', 'CNBurningHela', (0x194, 0x838E80), '838E80 持续灼伤和 8393A0 命中出口。'),
         ('zombie', 'CNZombie', (0x238, 0x8394C0), '8394C0 的撕咬与松开状态。'),
         ('hollow_eye', 'CNZombieHollowEye', (0x194, 0x838310), '838C27 的独立眼球参数和 83832C 的发射。'),
+        ('island_gab', 'CNGoblinIslandGab', (0x4, 0x84B720), '84F93A 检查 CNGoblinIslandGab，84B720 处理发给同队的第七号通知。'),
+        ('sharedo', 'CNGoblinSharedo', (0x6F0, 0x84E770), '84EE10 在第 2 帧之后交给 84E770 投射 30058，84EED0 另管冰盾周期。'),
         ('goblin_goblin', 'CNGoblinGoblin', None, '849F60 为哥布林及其派生类写入各 AI 模式的移动速度增量。'),
         ('krazy_ivan', 'CNGoblinKrazyIvan', (0x4, 0x849060), '849060 接收自爆通知，848E21 创建爆炸物，848E6C 经 +67C 自行销毁。'),
         ('gero', 'CNGoblinGero', (0x238, 0x847710), '84831C 赋初值，CNPrag 的构造器另覆盖投掷物。'),

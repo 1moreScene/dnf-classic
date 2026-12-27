@@ -97,13 +97,15 @@ def dependencies(pvf, sources=()):
         'missilegeroleft', 'missilegeroright', 'vib_rock', 'vib_dust'))
     # 624030 的 CNChandelierWithAction 由普通 MAP 以外的场景复用。
     todo.extend(objects[n] for n in (8566, 8567, 8573))
+    # 837B58 投出 30004，眼球及其派生爆炸的主体、附层和命中资料由两个 OBJ 分别声明。
+    todo.extend(objects[n] for n in (30004, 30005))
     # 地图外的召唤物、原生类、无攻击表的对象也必须按自身声明追踪。
     todo.extend(sorted(set(monsters.values())))
     todo.extend(sorted(set(sources)))
     return script_dependencies(pvf, todo, objects, monsters)
 
 
-def script_dependencies(pvf, sources, objects, monsters):
+def script_dependencies(pvf, sources, objects, monsters, *, include_mob_throws=False):
     """从指定入口展开 OBJ、ACT、附层、粒子和召唤链，按脚本路径去重。"""
     todo = list(sources)
     images, scripts, missing = defaultdict(set), {}, set()
@@ -145,6 +147,11 @@ def script_dependencies(pvf, sources, objects, monsters):
                     todo.append(root_path)
                 else:
                     missing.add((owner, 'PVF', path))
+        # MOB 的投掷表单独登记 OBJ。PTL 文件仅描述轨迹，不能据此推导攻击资料和落地动作。
+        if include_mob_throws and owner.endswith('.mob'):
+            for block in re.findall(r'\[throw attack\](.*?)\[/throw attack\]', text, re.S | re.I):
+                for n in re.findall(r'`\[passive object index\]`\s*(\d+)', block, re.I):
+                    registered(owner, 'passiveobject', int(n))
         # 4FAB70 进入战斗后读取独立 MOB，待机和攻击的 ANI 不一定来自地图摆放表。
         for command, body in re.findall(r'\[(CREATE PASSIVEOBJECT|SUMMON MONSTER)\](.*?)\[/\1\]',
                                         text, re.S | re.I):

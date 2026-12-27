@@ -4,9 +4,14 @@ from pathlib import Path
 import argparse
 import json
 import struct
+import sys
 from capstone import Cs, CS_ARCH_X86, CS_MODE_32
 from exe_disasm import ROOT, load_pe
 from equipment_effect_evidence import EXE_HASH, digest
+from version_manifest import load_sources
+
+sys.path.insert(0, str(ROOT/'tests'))
+from reference_pvf import Archive
 
 OUTPUT = ROOT/'docs/pvf-script/evidence/passive-lifecycle-exe.json'
 RELAY = ROOT/'references/Citris60-Server/src/Citris60.Server/Net/PeerRelayServer.cs'
@@ -399,15 +404,21 @@ RANGES = {
 }
 
 
-def registered_constructors():
+def original_pvf():
+    """工厂证据只使用 Citris-60 原始归档，项目安装的宽屏版由 Rust 运行探针读取。"""
+    return Archive.open(load_sources()['client'] / 'Script.pvf')
+
+
+def registered_constructors(pvf=None):
     """执行 610710 到首个分配后的构造器，保留共用尾跳转和第三实参。"""
-    import sys
     from unicorn import UC_HOOK_CODE
     from unicorn.x86_const import UC_X86_REG_EAX, UC_X86_REG_EIP, UC_X86_REG_ESP
     from item_script_research import registry
-    sys.path.insert(0, str(ROOT/'tests'))
     from reference_passive_action import PassiveActionMachine
-    from reference_pvf import Archive
+    if pvf is None:
+        pvf = original_pvf()
+    if digest(pvf.data) != '5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230':
+        raise ValueError('被动对象工厂需要 Citris-60 原始 Script.pvf，不能使用项目修改版')
     m = PassiveActionMachine()
     records = defaultdict(list)
     index = None
@@ -434,7 +445,6 @@ def registered_constructors():
             cpu.emu_stop()
 
     m.cpu.hook_add(UC_HOOK_CODE, dispatch)
-    pvf = Archive.open(ROOT/'dnf-client/Script.pvf')
     registered = registry(pvf, 'passiveobject/passiveobject.lst')
     for item in registered:
         index = item['id']
@@ -491,9 +501,10 @@ def evidence(relay):
                                          update=hex(word(table+0x194)), hit=hex(word(table+0x268)))
     assert classes['.?AVCNTemporaryHit@@']['48033']['hit'] == '0x6be880'
     assert classes['.?AVCNSnowFall@@']['48049']['update'] == '0x6bc930'
-    return dict(exe_sha256=EXE_HASH, pvf_sha256=digest((ROOT/'dnf-client/Script.pvf').read_bytes()),
+    pvf = original_pvf()
+    return dict(exe_sha256=EXE_HASH, pvf_sha256=digest(pvf.data),
                 relay_sha256=digest(relay.read_bytes()), ranges=ranges, classes=classes,
-                allocated_constructors=registered_constructors())
+                allocated_constructors=registered_constructors(pvf))
 
 
 def main():
