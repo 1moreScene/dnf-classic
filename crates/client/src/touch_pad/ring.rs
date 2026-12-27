@@ -7,7 +7,7 @@ use dnf_game::{
 use dnf_protocol::skill::QUICK_SLOTS;
 use dnf_pvf::character::TextValue;
 use std::rc::Rc;
-use winit::event::TouchPhase;
+use crate::window::TouchPhase;
 
 // 移动端触控与布局.md 中确认的选择距离、回中距离、换向夹角和可换向时间。
 pub(super) const WHEELS: usize = 3;
@@ -438,7 +438,7 @@ impl Rings {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use winit::event::TouchPhase::{Cancelled, Ended, Moved, Started};
+    use crate::window::TouchPhase::{Cancelled, Ended, Moved, Started};
 
     /// 仅用触点坐标和槽状态校验手势，不依赖窗口缩放或默认按键。
     fn setup() -> Rings {

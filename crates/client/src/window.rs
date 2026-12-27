@@ -1,28 +1,47 @@
 //! PVF 窗口和控件示例共用的平台后端，鼠标、IME、剪贴板和计时保持同一实现。
+#[cfg(not(target_env = "ohos"))]
 mod damage;
+#[cfg(target_env = "ohos")]
+pub(crate) mod ohos;
+#[cfg(target_env = "ohos")]
+use ohos::run_window;
+#[cfg(not(target_env = "ohos"))]
+pub use winit::event::TouchPhase;
+
+/// XComponent 与其他平台共用四种触点阶段，不把桌面窗口库链接进鸿蒙应用。
+#[cfg(target_env = "ohos")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TouchPhase {
+    Started,
+    Moved,
+    Ended,
+    Cancelled,
+}
 #[cfg(target_os = "android")]
 pub(crate) mod android;
 #[cfg(target_os = "ios")]
 mod ios;
-#[cfg(any(target_os = "android", target_os = "ios"))]
+#[cfg(mobile_platform)]
 mod mobile;
-#[cfg(target_os = "android")]
+#[cfg(mobile_install)]
 mod gles;
 #[cfg(target_os = "macos")]
 mod macos;
 pub(crate) mod metrics;
 #[cfg(windows)]
 mod popup;
+#[cfg(not(target_env = "ohos"))]
 mod scheduling;
 use crate::{assets::Assets, canvas::Canvas, font::Font, scene::Scene};
-use anyhow::{Context, Result, ensure};
-use std::{
-    num::NonZeroU32,
-    sync::Arc,
-    time::{Duration, Instant},
-};
-#[cfg(not(target_os = "macos"))]
+use anyhow::Result;
+#[cfg(not(target_env = "ohos"))]
+use anyhow::{Context, ensure};
+use std::time::{Duration, Instant};
+#[cfg(not(target_env = "ohos"))]
+use std::{num::NonZeroU32, sync::Arc};
+#[cfg(not(any(target_env = "ohos",target_os = "macos")))]
 use winit::event::MouseScrollDelta;
+#[cfg(not(target_env = "ohos"))]
 use winit::{
     application::ApplicationHandler,
     dpi::{PhysicalPosition, PhysicalSize},
@@ -33,6 +52,7 @@ use winit::{
 };
 
 /// winit 的 iOS inner_size 只含安全区。Metal 图层与 UITouch 都使用整个 UIWindow。
+#[cfg(not(target_env = "ohos"))]
 fn surface_pixels(window: &Window) -> PhysicalSize<u32> {
     #[cfg(target_os = "ios")]
     { window.outer_size() }
@@ -83,7 +103,7 @@ pub type Decoration = fn(&Scene, &mut Font, &mut Canvas) -> Result<()>;
 pub trait Controller {
     /// 先由可见的移动控件捕获触点，其余输入沿用公共窗口的单指鼠标。
     fn game_touch(&mut self, _scene: &mut Scene, _font: &mut Font, _mouse_free: bool,
-        _id: u64, _phase: winit::event::TouchPhase, _point: Option<[i32; 2]>) -> Result<bool> {
+        _id: u64, _phase: TouchPhase, _point: Option<[i32; 2]>) -> Result<bool> {
         Ok(false)
     }
     /// 全屏页面可在保留采样的同时隐藏顶层性能文字。
@@ -132,14 +152,15 @@ struct Prepared {
     now: Instant,
     update_end: Option<Instant>,
     report: crate::scene::Report,
-    #[cfg(any(target_os = "android", target_os = "ios"))]
+    #[cfg(mobile_platform)]
     text_start: Instant,
     ready: Instant,
 }
 
 /// 异步呈现返回前只保存本帧计时和统计，不持有可变的游戏场景。
+#[cfg(not(target_env = "ohos"))]
 struct Submitted {
-    #[cfg(any(target_os = "android", target_os = "ios"))]
+    #[cfg(mobile_platform)]
     stages: [Instant; 4],
     now: Instant,
     render_end: Option<Instant>,
@@ -147,33 +168,46 @@ struct Submitted {
 }
 
 struct App {
+    #[cfg(target_env = "ohos")]
+    pixels: [u32; 2],
+    #[cfg(target_env = "ohos")]
+    keyboard: ohos::Keyboard,
     #[cfg(target_os = "ios")]
     frame_proxy: winit::event_loop::EventLoopProxy<()>,
     #[cfg(target_os = "ios")]
     display_link: Option<ios::DisplayLink>,
+    #[cfg(not(target_env = "ohos"))]
     prepared: Option<Prepared>,
+    #[cfg(not(target_env = "ohos"))]
     submitted: std::collections::VecDeque<Submitted>,
     audio: Option<crate::audio::Output>,
     assets: Assets,
     font: Font,
     scene: Scene,
     canvas: Canvas,
+    #[cfg(not(target_env = "ohos"))]
     window: Option<Arc<Window>>,
+    #[cfg(not(target_env = "ohos"))]
     gpu: Option<Box<crate::canvas::gpu::GpuWindow>>,
+    #[cfg(not(target_env = "ohos"))]
     selection: crate::canvas::gpu::Selection,
+    #[cfg(not(target_env = "ohos"))]
     surface: Option<softbuffer::Surface<Arc<Window>, Arc<Window>>>,
+    #[cfg(not(target_env = "ohos"))]
     error: Option<anyhow::Error>,
+    #[cfg(not(target_env = "ohos"))]
     smoke: bool,
     frames: usize,
     last_tick: Instant,
+    #[cfg(not(target_env = "ohos"))]
     modifiers: ModifiersState,
     #[cfg(target_os = "macos")]
     scroll_remainder: f64,
     #[cfg(target_os = "macos")]
     metal_skipped: bool,
-    #[cfg(not(any(target_os = "android",target_os = "ios")))]
+    #[cfg(not(mobile_platform))]
     clipboard: Option<arboard::Clipboard>,
-    #[cfg(any(target_os = "android", target_os = "ios"))]
+    #[cfg(mobile_platform)]
     mobile: mobile::Mobile,
     #[cfg(target_os = "android")]
     gles: Option<gles::Presenter>,
@@ -181,19 +215,28 @@ struct App {
     controller: Option<Box<dyn Controller>>,
     close_requested: bool,
     metrics: Option<metrics::GameMetrics>,
+    #[cfg(not(target_env = "ohos"))]
     profile: Option<crate::frame_profile::FrameProfile>,
+    #[cfg(not(target_env = "ohos"))]
     cursor_visible: Option<bool>,
+    #[cfg(not(target_env = "ohos"))]
     platform_ime: Option<(Option<[i32; 4]>, [u32; 2])>,
+    #[cfg(not(target_env = "ohos"))]
     surface_size: Option<[u32; 2]>,
+    #[cfg(not(target_env = "ohos"))]
     surface_invalidated: bool,
+    #[cfg(not(target_env = "ohos"))]
     display_mode: u32,
+    #[cfg(not(target_env = "ohos"))]
     window_position: Option<[i32; 2]>,
     #[cfg(windows)]
     window_drag: popup::Drag,
+    #[cfg(not(target_env = "ohos"))]
     presentation: damage::Presentation,
 }
 
 /// 允许窗口跨屏，只要顶部仍有可拖动的部分位于某块显示器上。
+#[cfg(not(target_env = "ohos"))]
 fn reachable(
     [x, y]: [i32; 2],
     width: u32,
@@ -207,6 +250,7 @@ fn reachable(
         && (top..top + i64::from(size.height)).contains(&y)
 }
 
+#[cfg(not(target_env = "ohos"))]
 impl App {
     /// Mac 的原生窗口按点布局，画布继续使用原始游戏坐标。其他平台沿用物理客户区尺寸。
     fn window_size(&self) -> winit::dpi::Size {
@@ -233,7 +277,7 @@ impl App {
     fn clipboard_shortcut(&mut self, text: &str, shift: bool) -> Result<()> {
         match text.to_lowercase().as_str() {
             "a" => self.scene.key("SelectAll", shift, true)?,
-            #[cfg(not(any(target_os = "android",target_os = "ios")))]
+            #[cfg(not(mobile_platform))]
             "c" | "x" => {
                 let cut = text.eq_ignore_ascii_case("x");
                 if let Some(text) = self.scene.copy_selection(false) {
@@ -249,7 +293,7 @@ impl App {
                     }
                 }
             }
-            #[cfg(not(any(target_os = "android",target_os = "ios")))]
+            #[cfg(not(mobile_platform))]
             "v" => {
                 if self.clipboard.is_none() {
                     self.clipboard = Some(arboard::Clipboard::new()?);
@@ -269,7 +313,7 @@ impl App {
     /// 切换应用或暂停后不能沿用上一轮焦点中的修饰键和触控板余量。
     fn reset_input(&mut self) {
         self.modifiers = ModifiersState::default();
-        #[cfg(any(target_os = "android", target_os = "ios"))]
+        #[cfg(mobile_platform)]
         {
             self.mobile = Default::default();
         }
@@ -313,6 +357,51 @@ impl App {
             .then(|| PhysicalPosition::from(point))
     }
 
+    /// 同步桌面显示模式并开始录制，移动端将实际表面尺寸传给文字层。
+    fn begin_canvas(&mut self) -> Result<Option<Instant>> {
+        // 保持 640×480 游戏坐标和同一套指针换算，切换时只改变平台窗口。
+        let mode = self.assets.options.game.0[18];
+        if mode != self.display_mode && self.display_mode == 0 {
+            self.remember_position();
+        }
+        if mode != self.display_mode
+            && let Some(window) = &self.window
+        {
+            if mode == 2 {
+                window.set_fullscreen(Some(winit::window::Fullscreen::Borderless(None)));
+            } else {
+                window.set_fullscreen(None);
+                window.set_maximized(mode == 1);
+                if mode == 0 {
+                    let _ = window.request_inner_size(self.window_size());
+                }
+            }
+            #[cfg(windows)]
+            popup::apply(window)?;
+            self.display_mode = mode;
+            self.surface_invalidated = true;
+        }
+        self.scene.windowed = cfg!(windows) && mode == 0;
+        #[cfg(windows)]
+        self.window_drag.sync_scene(&mut self.scene);
+        let update_end = (self.profile.is_some() || cfg!(mobile_platform)).then(Instant::now);
+        if let Some(gpu) = &self.gpu {
+            gpu.begin(&mut self.canvas);
+        } else {
+            self.canvas.begin_frame();
+        }
+        #[cfg(mobile_platform)]
+        if let Some(window) = &self.window {
+            let size = surface_pixels(window);
+            if self.surface.is_none() {
+                self.canvas.begin_text(size.width as usize, size.height as usize);
+            }
+        }
+        Ok(update_end)
+    }
+}
+
+impl App {
     /// 只处理游戏逻辑和 CPU 侧绘制指令，可与前一帧的硬件绘制或呈现并行。
     fn prepare(&mut self) -> Result<Prepared> {
         let now = Instant::now();
@@ -343,44 +432,7 @@ impl App {
         if let Some(audio) = &mut self.audio {
             audio.submit(&mut self.scene);
         }
-        // 保持 640×480 游戏坐标和同一套指针换算，切换时只改变平台窗口。
-        let mode = self.assets.options.game.0[18];
-        if mode != self.display_mode && self.display_mode == 0 {
-            self.remember_position();
-        }
-        if mode != self.display_mode
-            && let Some(window) = &self.window
-        {
-            if mode == 2 {
-                window.set_fullscreen(Some(winit::window::Fullscreen::Borderless(None)));
-            } else {
-                window.set_fullscreen(None);
-                window.set_maximized(mode == 1);
-                if mode == 0 {
-                    let _ = window.request_inner_size(self.window_size());
-                }
-            }
-            #[cfg(windows)]
-            popup::apply(window)?;
-            self.display_mode = mode;
-            self.surface_invalidated = true;
-        }
-        self.scene.windowed = cfg!(windows) && mode == 0;
-        #[cfg(windows)]
-        self.window_drag.sync_scene(&mut self.scene);
-        let update_end = (self.profile.is_some() || cfg!(any(target_os="android",target_os="ios"))).then(Instant::now);
-        if let Some(gpu) = &self.gpu {
-            gpu.begin(&mut self.canvas);
-        } else {
-            self.canvas.begin_frame();
-        }
-        #[cfg(any(target_os = "android", target_os = "ios"))]
-        if let Some(window) = &self.window {
-            let size = surface_pixels(window);
-            if self.surface.is_none() {
-                self.canvas.begin_text(size.width as usize, size.height as usize);
-            }
-        }
+        let update_end = self.begin_canvas()?;
         self.assets.begin_frame();
         let report = self
             .scene
@@ -409,25 +461,34 @@ impl App {
             )?;
         }
         // 物理文字合成仍计入场景录制，另记耗时以区分场景提交和文字重绘。
-        #[cfg(any(target_os = "android", target_os = "ios"))]
+        #[cfg(mobile_platform)]
         let text_start = Instant::now();
-        #[cfg(any(target_os = "android", target_os = "ios"))]
-        if self.surface.is_none() { self.canvas.finish_text(); }
+        #[cfg(mobile_platform)]
+        if self.physical_text() { self.canvas.finish_text(); }
         let ready = Instant::now();
         Ok(Prepared {
             now,
             update_end,
             report,
-            #[cfg(any(target_os = "android", target_os = "ios"))]
-            text_start: if self.surface.is_none() { text_start } else { ready },
+            #[cfg(mobile_platform)]
+            text_start: if self.physical_text() { text_start } else { ready },
             ready,
         })
+    }
+}
+
+#[cfg(not(target_env = "ohos"))]
+impl App {
+    /// 软件窗口直接缩放逻辑画布，只有独立的 GPU 纹理可以保留物理文字层。
+    #[cfg(mobile_platform)]
+    fn physical_text(&self) -> bool {
+        self.surface.is_none()
     }
 
     /// 计时与 FPS 都以图形 API 实际返回的时间为准，不能把任务入队当作呈现。
     fn presented(&mut self, submitted: Submitted, end: Instant, swap: Option<Duration>) {
         self.frames += 1;
-        #[cfg(any(target_os = "android", target_os = "ios"))]
+        #[cfg(mobile_platform)]
         self.mobile.presented(end, &self.scene.audio.map.path, submitted.now, submitted.stages);
         if let (Some(profile), Some(mut frame)) = (&mut self.profile, submitted.sample) {
             use crate::frame_profile::nanos;
@@ -475,7 +536,7 @@ impl App {
             self.drain_previous()?;
             return Ok(());
         }
-        #[cfg(any(target_os = "android", target_os = "ios"))]
+        #[cfg(mobile_platform)]
         if let Some(window) = self.window.clone()
             && self.canvas.mobile_surface
             && {
@@ -524,7 +585,7 @@ impl App {
             now,
             update_end,
             report,
-            #[cfg(any(target_os = "android", target_os = "ios"))]
+            #[cfg(mobile_platform)]
             text_start,
             ready,
         } = prepared;
@@ -539,7 +600,7 @@ impl App {
             self.canvas.finish_frame();
         }
         self.assets.finish_frame();
-        let render_end = (self.profile.is_some() || cfg!(any(target_os="android",target_os="ios"))).then(Instant::now);
+        let render_end = (self.profile.is_some() || cfg!(mobile_platform)).then(Instant::now);
         if self.frames == 0 {
             eprintln!(
                 "UI {}: {} / {} controls drawn; {} pending consumers",
@@ -659,7 +720,7 @@ impl App {
                 }
             });
             let submitted = Submitted {
-                #[cfg(any(target_os = "android", target_os = "ios"))]
+                #[cfg(mobile_platform)]
                 stages: [update_end.unwrap(), text_start, ready, render_end.unwrap()],
                 now,
                 render_end,
@@ -684,7 +745,7 @@ impl App {
     }
 
     /// 移动端随窗口实际比例配置逻辑宽度，保留游戏会话和渲染器选择。
-    #[cfg(any(target_os = "android", target_os = "ios"))]
+    #[cfg(mobile_platform)]
     fn fit_mobile_surface(&mut self, window: &Window) -> Result<bool> {
         if !self.canvas.mobile_surface { return Ok(false); }
         let size = surface_pixels(window);
@@ -839,7 +900,7 @@ impl App {
                 window.scale_factor()
             );
         }
-        #[cfg(any(target_os = "android", target_os = "ios"))]
+        #[cfg(mobile_platform)]
         self.fit_mobile_surface(&window)?;
         self.open_surface(&window)?;
         #[cfg(target_os = "ios")]
@@ -854,6 +915,7 @@ impl App {
     }
 }
 
+#[cfg(not(target_env = "ohos"))]
 impl ApplicationHandler for App {
     /// 显示回调经主事件循环提交，暂停后忽略残留的帧事件。
     #[cfg(target_os = "ios")]
@@ -1106,7 +1168,7 @@ impl ApplicationHandler for App {
                         window.request_redraw();
                     }
                 }
-                #[cfg(any(target_os = "android", target_os = "ios"))]
+                #[cfg(mobile_platform)]
                 WindowEvent::Touch(touch) => {
                     self.touch(&window, touch)?;
                 }
@@ -1352,6 +1414,7 @@ enum WindowMode {
 }
 
 /// 游戏窗口即使离线也统计帧率，纯控件预览不绘制游戏信息。
+#[cfg(not(target_env = "ohos"))]
 fn run_window(
     assets: Assets,
     font: Font,
@@ -1426,9 +1489,9 @@ fn run_window(
         scroll_remainder: 0.0,
         #[cfg(target_os = "macos")]
         metal_skipped: false,
-        #[cfg(not(any(target_os = "android",target_os = "ios")))]
+        #[cfg(not(mobile_platform))]
         clipboard: None,
-        #[cfg(any(target_os = "android", target_os = "ios"))]
+        #[cfg(mobile_platform)]
         mobile: Default::default(),
         #[cfg(target_os = "android")]
         gles: None,

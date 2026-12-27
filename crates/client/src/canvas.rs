@@ -1,13 +1,14 @@
 //! 窗口 GPU 与软件合成共享绘制指令，逻辑坐标独立于系统 DPI。
 mod blend;
 pub(crate) mod hud;
+#[cfg(not(target_env = "ohos"))]
 pub(crate) mod gpu;
 mod hit_raster;
 pub(crate) use hit_raster::{HitRaster, TintedFrame};
 mod profile;
 mod retained;
 mod mobile;
-#[cfg(any(test, target_os = "android", target_os = "ios"))]
+#[cfg(any(test, mobile_platform))]
 mod native_text;
 #[cfg(test)]
 mod space_distort;
@@ -18,7 +19,7 @@ use std::{fs::OpenOptions, io::BufWriter, path::Path};
 pub struct Canvas {
     pub(crate) mobile_surface: bool,
     mobile_content: bool,
-    #[cfg(any(test, target_os = "android", target_os = "ios"))]
+    #[cfg(any(test, mobile_platform))]
     text_layer: native_text::TextLayer,
     pub width: usize,
     pub height: usize,
@@ -29,7 +30,7 @@ pub struct Canvas {
     tile_pixels: Vec<[u8; 4]>,
     sampled_pixels: Vec<[u8; 4]>,
     profile: Option<profile::Profile>,
-    #[cfg(not(any(target_os="android",target_os="ios")))]
+    #[cfg(not(mobile_platform))]
     hud_layers: [Option<Box<hud::Layer>>; 2],
     retained: Option<retained::Frame>,
     pub(super) recording: bool,
@@ -677,7 +678,7 @@ impl Canvas {
             pixels: vec![0; width * height],
             mobile_surface: false,
             mobile_content: false,
-            #[cfg(any(test, target_os = "android", target_os = "ios"))]
+            #[cfg(any(test, mobile_platform))]
             text_layer: Default::default(),
             clip: None,
             columns: Vec::new(),
@@ -685,7 +686,7 @@ impl Canvas {
             tile_pixels: Vec::new(),
             sampled_pixels: Vec::new(),
             profile: profile::Profile::from_environment(),
-            #[cfg(not(any(target_os="android",target_os="ios")))]
+            #[cfg(not(mobile_platform))]
             hud_layers: [None, None],
             retained: None,
             recording: false,
@@ -896,7 +897,7 @@ impl Canvas {
         image: TouchImage,
         rgba: [u8; 4],
     ) {
-        #[cfg(any(test, target_os = "android", target_os = "ios"))]
+        #[cfg(any(test, mobile_platform))]
         let command = self.command_count();
         self.sprite_anchored(sprite, center, offset, SpriteStyle {
             scale: [scale; 2],
@@ -908,7 +909,7 @@ impl Canvas {
         if self.text_layer.logical_controls {
             return;
         }
-        #[cfg(any(test, target_os = "android", target_os = "ios"))]
+        #[cfg(any(test, mobile_platform))]
         if self.text_scale().is_some() && self.command_count() == command + 1 {
             let (image, origin) = self.physical_control(sprite, offset, scale, image);
             self.text_glyph(command, &image, center, origin, rgba);

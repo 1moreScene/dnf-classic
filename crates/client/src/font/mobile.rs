@@ -1,5 +1,7 @@
 //! 移动端主界面与对话框共享系统字面，字号和字形缓存分别管理。
-use super::{FontFaceSource, FontSource, system_dialog};
+use super::{FontFaceSource, FontSource};
+#[cfg(not(target_env = "ohos"))]
+use super::system_dialog;
 use anyhow::Result;
 #[cfg(target_os = "android")]
 use anyhow::ensure;
@@ -15,7 +17,11 @@ impl FontSource {
                 if let Ok(faces) = android_faces() {
                     return faces;
                 }
-                system_dialog::system_faces().0
+                #[cfg(not(target_env = "ohos"))]
+                { system_dialog::system_faces().0 }
+                // 鸿蒙由随包字面提供中文和拉丁字符，不依赖桌面 Fontconfig。
+                #[cfg(target_env = "ohos")]
+                { Vec::new() }
             })
             .clone();
         #[cfg(target_os = "android")]

@@ -1,7 +1,7 @@
 //! 触点所有权、短按与改键使用和客户端相同的状态快照。
 use super::*;
 use crate::canvas::Canvas;
-use winit::event::TouchPhase::{Cancelled, Ended, Moved, Started};
+use crate::window::TouchPhase::{Cancelled, Ended, Moved, Started};
 mod air;
 mod combo;
 mod context;

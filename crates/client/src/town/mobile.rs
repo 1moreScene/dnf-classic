@@ -6,16 +6,16 @@ pub(crate) const WIDTH: i32 = (HEIGHT * 20 + 8) / 9;
 thread_local! {
     // 每个窗口线程独立构建场景、投影与命中，测试线程也不共享尺寸。
     static CURRENT: std::cell::Cell<i32> = const { std::cell::Cell::new(
-        if cfg!(any(test,target_os="android",target_os="ios")) {WIDTH} else {VIEW_WIDTH}
+        if cfg!(any(test,mobile_platform)) {WIDTH} else {VIEW_WIDTH}
     ) };
-    static ACTIVE: std::cell::Cell<bool> = const { std::cell::Cell::new(cfg!(any(target_os="android",target_os="ios"))) };
+    static ACTIVE: std::cell::Cell<bool> = const { std::cell::Cell::new(cfg!(mobile_platform)) };
 }
 
 /// 只有正式游戏窗口和明确的宽屏回放才切换投影，保留独立素材检查的旧画布。
 pub(crate) fn active() -> bool { ACTIVE.get() }
 
 /// 480 行换算到 16∶9 时向上取整，最终按窗口物理像素等比例呈现。
-#[cfg(not(any(target_os="android",target_os="ios")))]
+#[cfg(not(mobile_platform))]
 pub(crate) fn configure_desktop() {
     ACTIVE.set(true);
     configure(16,9);
@@ -463,7 +463,7 @@ mod tests {
                 scene.pointer_move(Some([x + 8 - shift, y + 8]), &mut font)?;
                 assert_ne!(scene.hit(), Some((id.index(), 0)));
                 // 上一处悬停仍在旧位置，首个触摸事件必须直接命中移动后的控件。
-                use winit::event::TouchPhase;
+                use crate::window::TouchPhase;
                 let mut finger = None;
                 for phase in [TouchPhase::Started, TouchPhase::Ended] {
                     assert!(crate::touch_pad::pointer(&mut finger, &mut scene, &mut font, 1, phase, point)?);

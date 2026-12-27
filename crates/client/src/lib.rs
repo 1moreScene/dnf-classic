@@ -31,6 +31,7 @@ mod dungeon;
 pub use dungeon::live_benchmark::run_battle_benchmark;
 pub mod edit;
 pub mod font;
+#[cfg(not(target_env = "ohos"))]
 mod frame_profile;
 pub mod game_ui;
 pub mod help;

@@ -705,10 +705,10 @@ impl Scene {
         let mut next_hit = 0;
         let mut next_particle = 0;
         let mut bars = 0;
-        #[cfg(not(any(target_os="android",target_os="ios")))]
+        #[cfg(not(mobile_platform))]
         let mut hud = canvas.take_hud(self.hud_layout, false)?;
         for index in 0..=self.states.len() {
-            #[cfg(not(any(target_os="android",target_os="ios")))]
+            #[cfg(not(mobile_platform))]
             {
                 let layout = self.hud_layout;
                 if index == layout.end && let Some(layer) = hud.take() {
@@ -823,7 +823,7 @@ impl Scene {
             if !self.states[index].alive || !self.states[index].visible {
                 continue;
             }
-            #[cfg(not(any(target_os="android",target_os="ios")))]
+            #[cfg(not(mobile_platform))]
             let canvas = match hud.as_mut() {
                 Some(layer) if self.hud_layout.contains(index) => &mut layer.canvas,
                 _ => &mut *canvas,

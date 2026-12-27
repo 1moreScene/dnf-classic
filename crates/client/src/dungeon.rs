@@ -1419,7 +1419,7 @@ impl DungeonScene {
             }
         }
         self.draw_personal_cast(&mut scene,assets,active)?;
-        #[cfg(not(any(target_os="android",target_os="ios")))]
+        #[cfg(not(mobile_platform))]
         {
             // 只在迷宫有去向的下门附近改变桌面底栏的合成，不修改房间与相机。
             scene.hud_layout.near_exit = self.entry.room().is_some_and(|room|

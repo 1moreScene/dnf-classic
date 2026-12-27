@@ -558,7 +558,9 @@ pub(super) fn vibrate(full: bool) {
     crate::window::android::touch_feedback(full);
     #[cfg(target_os = "ios")]
     ios_feedback(full);
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[cfg(target_env = "ohos")]
+    crate::window::ohos::touch_feedback(full);
+    #[cfg(not(mobile_platform))]
     let _ = full;
 }
 

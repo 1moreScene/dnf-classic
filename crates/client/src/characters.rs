@@ -844,7 +844,7 @@ impl CharacterFlow {
     /// 游戏设置在编辑期间预览，键位只在确认之后替换。两条保存命令不等待应答。
     fn sync_options(&mut self, assets: &mut Assets, scene: &mut Scene) -> Result<()> {
         use dnf_protocol::options::{SAVE_GAME_OPTION_1, SAVE_GAME_OPTION_2};
-        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        #[cfg(not(mobile_platform))]
         if let Some(percent) = self.game_ui.options.hud_scale.take_change()
             && let Err(error) = CNRDConfigFile::for_window(&assets.root).save_hud_percent(percent)
         {
@@ -3471,7 +3471,7 @@ impl CharacterFlow {
 impl Controller for CharacterFlow {
     /// 移动平台与离屏触摸回放使用相同的触点所有权。
     fn game_touch(&mut self, scene: &mut Scene, font: &mut Font, mouse_free: bool,
-        id: u64, phase: winit::event::TouchPhase, point: Option<[i32; 2]>) -> Result<bool> {
+        id: u64, phase: crate::window::TouchPhase, point: Option<[i32; 2]>) -> Result<bool> {
         if !self.pad.enabled {
             return Ok(false);
         }
@@ -4684,7 +4684,7 @@ impl CharacterFlow {
                         self.town_assets_mounted = true;
                     }
                     self.game_ui.options.install(assets)?;
-                    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                    #[cfg(not(mobile_platform))]
                     {
                         self.game_ui.options.hud_scale = CNRDConfigFile::for_window(&assets.root)
                             .load_hud_scale()
@@ -5421,7 +5421,7 @@ pub fn run_cli(args: &[String]) -> Result<()> {
     let mut events = None;
     let mut inspect = false;
     let mut smoke = false;
-    let mut touch_pad = cfg!(any(target_os = "android", target_os = "ios"));
+    let mut touch_pad = cfg!(mobile_platform);
     let mut at = 0;
     while at < args.len() {
         match args[at].as_str() {
@@ -5487,7 +5487,7 @@ pub fn run_cli(args: &[String]) -> Result<()> {
         || (events.is_none() && !inspect)
         || std::env::var_os("DNF_WIDE_DESKTOP").is_some();
     let mut canvas = if wide {
-        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        #[cfg(not(mobile_platform))]
         crate::town::mobile::configure_desktop();
         Canvas::mobile()?
     } else {

@@ -2,6 +2,7 @@
 use crate::canvas::Canvas;
 use anyhow::{Context, Result, ensure};
 use glow::HasContext;
+#[cfg(target_os = "android")]
 use glutin::{
     config::{Api, ConfigTemplateBuilder},
     context::{ContextApi, ContextAttributesBuilder, PossiblyCurrentContext, Version},
@@ -9,24 +10,32 @@ use glutin::{
     prelude::*,
     surface::{Surface, SurfaceAttributesBuilder, WindowSurface},
 };
+#[cfg(target_os = "android")]
 use std::sync::Arc;
+#[cfg(target_os = "android")]
 use winit::{
     raw_window_handle::{HasDisplayHandle, HasWindowHandle},
     window::Window,
 };
 
 pub(super) struct Presenter {
+    #[cfg(target_env = "ohos")]
+    egl: super::ohos::Egl,
     gl: glow::Context,
     text_size: glow::UniformLocation,
     text_rows: i32,
     text_revision: Option<u64>,
+    #[cfg(target_os = "android")]
     context: PossiblyCurrentContext,
+    #[cfg(target_os = "android")]
     surface: Surface<WindowSurface>,
+    #[cfg(target_os = "android")]
     _window: Arc<Window>,
 }
 
 impl Presenter {
     /// 持有原生窗口直至 EGL 表面释放，着色器和纹理只在当前窗口线程使用。
+    #[cfg(target_os = "android")]
     pub(super) fn open(window: Arc<Window>, canvas: &Canvas) -> Result<Self> {
         let handle = window.window_handle()?.as_raw();
         let size = window.inner_size();
@@ -52,6 +61,29 @@ impl Presenter {
             let context = context.make_current(&surface)?;
             let gl =
                 glow::Context::from_loader_function_cstr(|name| display.get_proc_address(name));
+            Self::initialize(gl, canvas, context, surface, window)
+        }
+    }
+
+    /// 鸿蒙的 NativeWindow 由 XComponent 提供，和 Android 共用纹理、着色器及呈现路径。
+    #[cfg(target_env = "ohos")]
+    pub(super) fn from_surface(id: u64, canvas: &Canvas) -> Result<Self> {
+        let egl = super::ohos::Egl::open(id)?;
+        let gl = egl.gl();
+        Self::initialize(gl, canvas, egl)
+    }
+
+    /// 当前线程已绑定对应的 EGL 上下文，只在此处创建公共画布和文字资源。
+    fn initialize(
+        gl: glow::Context,
+        canvas: &Canvas,
+        #[cfg(target_os = "android")] context: PossiblyCurrentContext,
+        #[cfg(target_os = "android")] surface: Surface<WindowSurface>,
+        #[cfg(target_os = "android")] window: Arc<Window>,
+        #[cfg(target_env = "ohos")] egl: super::ohos::Egl,
+    ) -> Result<Self> {
+        // SAFETY: 所有 GL 调用均在创建并持有上下文的同一线程执行。
+        unsafe {
             let program = gl.create_program().map_err(anyhow::Error::msg)?;
             for (kind, text) in [
                 (
@@ -142,12 +174,17 @@ impl Presenter {
                 gl.get_parameter_string(glow::RENDERER)
             );
             Ok(Self {
+                #[cfg(target_env = "ohos")]
+                egl,
                 gl,
                 text_size,
                 text_rows: 0,
                 text_revision: None,
+                #[cfg(target_os = "android")]
                 context,
+                #[cfg(target_os = "android")]
                 surface,
+                #[cfg(target_os = "android")]
                 _window: window,
             })
         }
@@ -213,11 +250,15 @@ impl Presenter {
             gl.clear(glow::COLOR_BUFFER_BIT);
             gl.draw_arrays(glow::TRIANGLES, 0, 3);
         }
+        #[cfg(target_os = "android")]
         self.surface.swap_buffers(&self.context)?;
+        #[cfg(target_env = "ohos")]
+        self.egl.swap()?;
         Ok([1, canvas.width * canvas.height])
     }
 }
 
+#[cfg(target_os = "android")]
 impl Drop for Presenter {
     /// 原生窗口销毁前解绑线程上下文，随上下文释放私有纹理和程序。
     fn drop(&mut self) {

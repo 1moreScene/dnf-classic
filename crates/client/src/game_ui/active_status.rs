@@ -2,7 +2,7 @@
 mod change;
 use super::mobile_hud::{GOLD, Skin};
 use crate::{assets::Assets, layout, scene::Scene, town::MapScene};
-#[cfg(all(test, not(any(target_os = "android", target_os = "ios"))))]
+#[cfg(all(test, not(mobile_platform)))]
 use anyhow::Context;
 use anyhow::Result;
 use change::Changes;
@@ -205,7 +205,7 @@ impl ChangeStatusIconInfo {
     /// 桌面按原悬停范围向上换行，过渡动画与常驻图使用相同的列和行偏移。
     fn offset(index: usize) -> [i32; 2] {
         let slot = index as i32;
-        if cfg!(any(target_os = "android", target_os = "ios")) {
+        if cfg!(mobile_platform) {
             return [slot * Self::STEP, 0];
         }
         [
@@ -483,7 +483,7 @@ impl ActiveStatusHud {
         for (index, entry) in icons.iter().enumerate() {
             entry.draw(scene, assets, index, now, experience, changes)?;
         }
-        if !cfg!(any(target_os = "android", target_os = "ios")) && !icons.is_empty() {
+        if !cfg!(mobile_platform) && !icons.is_empty() {
             type Icon = ChangeStatusIconInfo;
             scene.hud_layout.status = [first, scene.states.len()];
             // 动画过渡期间也提前留出最终图标宽度，避免通知按钮来回跳动。
@@ -659,7 +659,7 @@ fn touch_status_overflow() -> Result<()> {
 }
 
 /// 用真实 IMG 覆盖两排状态和三枚通知，并从实际渲染报告核对缩放后的悬停对象。
-#[cfg(all(test, not(any(target_os = "android", target_os = "ios"))))]
+#[cfg(all(test, not(mobile_platform)))]
 #[test]
 fn scaled_status_and_notices() -> Result<()> {
     use crate::{canvas::Canvas, font::Font, game_ui::CNRDBaseInterface};

@@ -1,8 +1,8 @@
 //! CNRDOptionWindow 的两种入口以及 CNKeyMapper 编辑副本。
 mod repeat;
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[cfg(not(mobile_platform))]
 mod hud_scale;
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[cfg(not(mobile_platform))]
 pub(crate) use hud_scale::HudScale;
 pub(crate) use repeat::RepeatSettings;
 use repeat::RepeatEditor;
@@ -50,7 +50,7 @@ pub(crate) enum Page {
 
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct CNRDOptionWindow {
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[cfg(not(mobile_platform))]
     pub(crate) hud_scale: HudScale,
     pub(crate) repeat: RepeatSettings,
     pub(crate) repeat_editor: Option<RepeatEditor>,
@@ -104,7 +104,7 @@ impl CNRDOptionWindow {
     }
     /// 本机快捷栏与账号设置共享提交时机，但不占用协议中的保留字段。
     fn game_changed(&self) -> bool {
-        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        #[cfg(not(mobile_platform))]
         if self.hud_scale.draft != self.hud_scale.current {
             return true;
         }
@@ -113,13 +113,13 @@ impl CNRDOptionWindow {
     /// 保存按钮和离开设置页时的肯定答复走同一个入口。
     fn apply_game(&mut self) {
         self.current.game = self.draft.game;
-        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        #[cfg(not(mobile_platform))]
         self.hud_scale.apply();
     }
     /// 关闭时丢弃未提交的即时预览，保留已确认的本机写入请求。
     fn reset_draft(&mut self) {
         self.draft = self.current;
-        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        #[cfg(not(mobile_platform))]
         {
             self.hud_scale.draft = self.hud_scale.current;
         }
@@ -301,7 +301,7 @@ impl GameUi {
         }
         if let (Some((id, _)), Some([px, _])) = (scene.pressed, scene.pointer) {
             let name = &scene.document().controls[id].name;
-            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            #[cfg(not(mobile_platform))]
             if name == hud_scale::SLIDER && self.options.menu.is_none() {
                 return self.options.hud_scale.sample(px - scene.states[id].position[0], assets);
             }
@@ -462,7 +462,7 @@ impl GameUi {
                     name if name.starts_with("option:key:") => {
                         self.options.capture = Some(name[11..].parse()?)
                     }
-                    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                    #[cfg(not(mobile_platform))]
                     hud_scale::SLIDER if self.options.page == Some(Page::Game) => {
                         if let Some([px, _]) = scene.pointer {
                             let x = self.manager.window(handle)?.position[0];
@@ -832,7 +832,7 @@ impl CNRDOptionWindow {
         }
         let save_y = y + assets.option_sd.int("return menu btn y")?;
         let width = assets.sprite(layout::COMMON, 12)?.canvas[0];
-        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        #[cfg(not(mobile_platform))]
         let save_x = {
             let (start, end) = hud_scale::track(assets)?;
             let button = x + start + end + hud_scale::THUMB_WIDTH;
@@ -841,7 +841,7 @@ impl CNRDOptionWindow {
             self.hud_scale.build(scene, assets, font, x, save_y + (height - hud_scale::THUMB_HEIGHT) / 2)?;
             button + gap
         };
-        #[cfg(any(target_os = "android", target_os = "ios"))]
+        #[cfg(mobile_platform)]
         let save_x = x + (_cells[0] * 12 - width) / 2;
         layout::numbered_button(
             scene,

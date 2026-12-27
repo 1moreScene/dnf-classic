@@ -1260,17 +1260,17 @@ impl Assets {
     }
 
     /// 移动端优先使用系统字面。iOS 上系统查询可能只返回西文字面，按字形回退到随包字体。
-    #[cfg(any(target_os = "android", target_os = "ios"))]
+    #[cfg(mobile_platform)]
     pub fn font(&self) -> Result<crate::font::FontSource> {
         let size = self.font_profile["faces"][0]["pixel_size"].as_f64().context("UI font pixel size missing")?;
         let source = crate::font::FontSource::mobile(size as f32)?;
-        #[cfg(target_os = "ios")]
+        #[cfg(any(target_os = "ios", target_env = "ohos"))]
         let source = source.with_bundled_fallback(self.bundled_font()?, size as f32);
         Ok(source)
     }
 
     /// 桌面按随包配置保留点阵模式和字符优先范围。
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[cfg(not(mobile_platform))]
     pub fn font(&self) -> Result<crate::font::FontSource> {
         self.bundled_font()
     }

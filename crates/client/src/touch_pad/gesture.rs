@@ -6,7 +6,7 @@ use crate::{
     scene::{Action, EventKind, Scene},
 };
 use anyhow::Result;
-use winit::event::TouchPhase;
+use crate::window::TouchPhase;
 
 // 移动端触控设计的逻辑像素、停留时间与连续轻点间隔。
 const SLOP: i64 = 7;

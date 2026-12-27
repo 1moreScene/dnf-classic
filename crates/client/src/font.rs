@@ -5,7 +5,7 @@ mod outline_cache;
 mod pingfang;
 #[cfg(not(windows))]
 mod system_dialog;
-#[cfg(any(target_os = "android", target_os = "ios"))]
+#[cfg(mobile_platform)]
 mod mobile;
 use crate::canvas::Canvas;
 use anyhow::{Context, Result, ensure};
@@ -39,7 +39,7 @@ impl Glyph {
         Some(self.sprites[usize::from(outline)].get_or_init(|| {
             let width = image.placement.width as usize + if outline { 2 } else { 0 };
             let height = image.placement.height as usize + if outline { 2 } else { 0 };
-            let pixels = if outline && cfg!(any(target_os = "android", target_os = "ios")) {
+            let pixels = if outline && cfg!(mobile_platform) {
                 // 移动端将抗锯齿正文覆盖在原黑边上，保留细笔画的灰阶覆盖率。
                 let mut pixels: Vec<_> = self.outline.as_ref().expect("glyph outline cached")
                     .iter().map(|&word| [0, 0, 0, ((word >> 12) * 17) as u8]).collect();
@@ -123,7 +123,7 @@ pub struct FontSource {
     pub monochrome: bool,
 }
 
-#[cfg(any(target_os = "ios", all(test, not(target_os = "android"))))]
+#[cfg(any(target_env = "ohos", target_os = "ios", all(test, not(target_os = "android"))))]
 impl FontSource {
     /// 随包字体只补系统缺失的字形，不让桌面 ASCII 优先范围抢占系统字体。
     pub(crate) fn with_bundled_fallback(mut self, bundled: Self, size: f32) -> Self {
@@ -155,7 +155,7 @@ pub struct Font {
     #[cfg(target_os = "ios")]
     pingfang: Option<pingfang::PingFang>,
     faces: Arc<[FontFaceSource]>,
-    #[cfg(any(test, target_os = "android", target_os = "ios"))]
+    #[cfg(any(test, mobile_platform))]
     physical: Option<(f32, Box<Font>)>,
     monochrome: bool,
     cache: BTreeMap<char, Glyph>,
@@ -382,7 +382,7 @@ impl Font {
     /// 从已校验的字体配置构建共用行框，主字体决定基线，缺字按已声明字体顺序查找。
     pub fn new(source: FontSource) -> Result<Self> {
         let font = Self::with_faces(source.faces.into(), source.monochrome)?;
-        #[cfg(any(target_os = "android", target_os = "ios"))]
+        #[cfg(mobile_platform)]
         let font = {
             // 系统回退字库的最大行距可能超过原界面控件，沿用标题行框并以主字体居中。
             let mut font = font;
@@ -443,7 +443,7 @@ impl Font {
             #[cfg(target_os = "ios")]
             pingfang: pingfang::PingFang::new(faces[0].pixel_size),
             faces,
-            #[cfg(any(test, target_os = "android", target_os = "ios"))]
+            #[cfg(any(test, mobile_platform))]
             physical: None,
             monochrome,
             cache: BTreeMap::new(),
@@ -558,7 +558,7 @@ impl Font {
                     .round() as i32
             };
             // 移动端系统字体的标点、中文、数字使用本字面的字距，编辑框与绘制复用同一度量。
-            let advance = if cfg!(any(target_os = "android", target_os = "ios")) {
+            let advance = if cfg!(mobile_platform) {
                 font.glyph_metrics(&[]).scale(pixel_size).advance_width(id).round() as i32
             } else { advance };
             let outline = image.as_ref().map(cached_outline);
@@ -637,7 +637,7 @@ impl Font {
     }
 
     /// 系统字面直接按屏幕像素字号光栅化。排版仍用逻辑字距，保持换行、光标和按钮命中不变。
-    #[cfg(any(test, target_os = "android", target_os = "ios"))]
+    #[cfg(any(test, mobile_platform))]
     fn physical_line(&mut self, canvas:&mut Canvas, text:&str, [x,y]:[i32;2],
         style:TextStyle, scale:f32) -> Result<()> {
         if self.physical.as_ref().is_none_or(|(s,_)|*s!=scale) {
@@ -681,12 +681,12 @@ impl Font {
         y: i32,
         style: TextStyle,
     ) -> Result<()> {
-        #[cfg(any(test, target_os = "android", target_os = "ios"))]
+        #[cfg(any(test, mobile_platform))]
         if let Some(scale) = canvas.text_scale() {
             return self.physical_line(canvas,text,[x,y],style,scale);
         }
         if style.outline
-            && !cfg!(any(target_os = "android", target_os = "ios"))
+            && !cfg!(mobile_platform)
             && style.rgba[3] == 255
             && self.cached_outline_line(canvas, text, x, y, style)?
         {

@@ -325,7 +325,7 @@ impl Command {
     }
 
     /// 用原始混合和裁剪在字形周围重放前景。
-    #[cfg(any(test, target_os = "android", target_os = "ios"))]
+    #[cfg(any(test, mobile_platform))]
     pub(super) fn draw_region(&self, canvas: &mut Canvas, region: Rect) {
         self.clip_region(canvas, region);
         self.operation.draw(canvas);
@@ -994,6 +994,7 @@ impl Frame {
     }
 
     /// 显存底图只保存从不透明底色开始的连续指令。复用脏块比较中已经核对的结果。
+    #[cfg(not(target_env = "ohos"))]
     pub(super) fn stable_prefix(&self, tile: usize, limit: usize) -> usize {
         // 全屏清除之后，每块起点只能是清除本身或完全遮住该块的不透明指令。
         if !matches!(

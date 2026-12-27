@@ -6,7 +6,7 @@ use crate::{
     touch_pad::{self, Mode},
 };
 use anyhow::{Context, Result};
-use winit::event::TouchPhase;
+use crate::window::TouchPhase;
 
 impl CharacterFlow {
     /// 仅离开游戏画面、隐藏界面或换图时撤下布局，普通窗口和菜单沿用当前职业的控件。

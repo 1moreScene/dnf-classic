@@ -1,12 +1,12 @@
 //! 桌面 MainHUD 先沿用原坐标绘制，再整组缩放和混合。世界与独立窗口不经过此层。
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[cfg(not(mobile_platform))]
 use super::{Canvas, Sprite, SpriteStyle, retained::Frame};
 use crate::{
     game_ui::CNRDBaseInterface,
     scene::Scene,
     town::{VIEW_WIDTH, mobile::HEIGHT},
 };
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[cfg(not(mobile_platform))]
 use anyhow::Result;
 
 #[derive(Clone, Copy, Debug)]
@@ -61,7 +61,7 @@ impl HudLayout {
     }
 
     /// 入口由实际通道矩形给出。向房间内提前留出一条底栏的高度，横向按原门口宽度。
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[cfg(not(mobile_platform))]
     pub(crate) fn approaching(gates: &[dnf_game::dungeon::PathGate], [x, y]: [i32; 2]) -> bool {
         gates.iter().any(|g| {
             if g.destination.is_none() || g.direction != dnf_game::dungeon::Direction::Down {
@@ -99,7 +99,7 @@ impl Scene {
     }
 }
 
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[cfg(not(mobile_platform))]
 mod desktop {
     use super::*;
 
@@ -245,9 +245,9 @@ mod desktop {
     }
 }
 
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[cfg(not(mobile_platform))]
 pub(super) use desktop::Layer;
-#[cfg(all(test, not(any(target_os = "android", target_os = "ios"))))]
+#[cfg(all(test, not(mobile_platform)))]
 mod tests {
     use super::*;
     use dnf_game::dungeon::{Direction, PathGate};

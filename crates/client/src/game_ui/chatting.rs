@@ -1,6 +1,6 @@
 //! CNRDChatting 的输入、收发、分页、筛选与左上角显示。
 mod input;
-#[cfg(all(test, not(any(target_os = "android", target_os = "ios"))))]
+#[cfg(all(test, not(mobile_platform)))]
 mod tests;
 use crate::{
     assets::Assets,

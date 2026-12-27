@@ -1,8 +1,13 @@
 //! 非 Windows 的对话框使用平台 UI 字体和简体中文回退，沿用原窗口的行高。
-use super::{DialogFonts, Font, FontFaceSource, FontSource};
+use super::{DialogFonts, Font, FontSource};
+#[cfg(not(target_env = "ohos"))]
+use super::FontFaceSource;
 use anyhow::Result;
+#[cfg(not(target_env = "ohos"))]
 use fontique::{Collection, GenericFamily, QueryStatus, Script, SourceCache};
+#[cfg(not(target_env = "ohos"))]
 use std::sync::Arc;
+#[cfg(not(target_env = "ohos"))]
 use swash::FontRef;
 
 // 对应 BA7D30 的标题行高和项目指定的正文增量，见 docs/resources/ui-fonts.md。
@@ -10,9 +15,10 @@ pub(super) const TITLE_HEIGHT: i32 = 14;
 const BODY_HEIGHT: i32 = TITLE_HEIGHT + 3;
 
 /// 从平台字体集合选择正文和中文字体，保留 TTC 中实际匹配的字面序号。
+#[cfg(not(target_env = "ohos"))]
 pub(super) fn system_faces() -> (Vec<FontFaceSource>, bool) {
     let mut collection = Collection::new(Default::default());
-    #[cfg(any(target_os = "android", target_os = "ios"))]
+    #[cfg(mobile_platform)]
     let families = collection.family_ids().collect::<Vec<_>>();
     let mut cache = SourceCache::default();
     let mut query = collection.query(&mut cache);
@@ -22,16 +28,16 @@ pub(super) fn system_faces() -> (Vec<FontFaceSource>, bool) {
     let mut need_latin = true;
     let mut need_han = true;
     // 部分旧系统没有登记语言回退，只在正常匹配缺字时继续查询本机字面。
-    #[cfg(any(target_os = "android", target_os = "ios"))]
+    #[cfg(mobile_platform)]
     let passes = [false, true];
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[cfg(not(mobile_platform))]
     let passes = [false];
     for scan in passes {
         if scan {
             if !need_latin && !need_han {
                 break;
             }
-            #[cfg(any(target_os = "android", target_os = "ios"))]
+            #[cfg(mobile_platform)]
             query.set_families(families.iter().copied());
         }
         query.matches_with(|candidate| {
@@ -65,9 +71,9 @@ pub(super) fn system_faces() -> (Vec<FontFaceSource>, bool) {
 impl DialogFonts {
     /// 系统缺少汉字时使用现有界面字库补字，不让 ASCII 优先范围覆盖系统字体。
     pub(crate) fn system(fallback: impl FnOnce() -> Result<FontSource>) -> Result<Self> {
-        #[cfg(any(target_os = "android", target_os = "ios"))]
+        #[cfg(mobile_platform)]
         let faces = fallback()?.faces;
-        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        #[cfg(not(mobile_platform))]
         let faces = {
             let (mut faces, needs_fallback) = system_faces();
             if needs_fallback {

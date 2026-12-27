@@ -20,7 +20,7 @@ use dnf_game::{
     input::BindingInputContext,
 };
 use std::{f32::consts::TAU, rc::Rc};
-use winit::event::TouchPhase;
+use crate::window::TouchPhase;
 
 // 来自本次确认的 512 像素双圈设计及同一套预览的判定半径。
 const SIZE: i32 = 176;

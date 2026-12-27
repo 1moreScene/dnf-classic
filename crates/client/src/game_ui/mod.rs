@@ -274,7 +274,7 @@ impl GameUi {
             scene.items.reserved = self.reserved_mail_item(assets)?;
         }
         scene.hud_layout.first = scene.states.len();
-        #[cfg(not(any(target_os="android",target_os="ios")))]
+        #[cfg(not(mobile_platform))]
         if !scene.touch_controls {
             // 旧的 640 像素离屏画布不裁掉两端，正式桌面窗口按 16:9 留出放大空间。
             let fit = if scene.mobile_wide {

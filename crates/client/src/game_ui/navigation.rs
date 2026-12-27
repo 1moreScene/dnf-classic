@@ -183,7 +183,7 @@ impl Menu {
     /// 956C0A 以 435 为行区下沿。桌面端让外框下沿落在这里，给下面的疲劳条留出空间。
     fn rect(self) -> [i32; 4] {
         let height = self.rows().1.len() as i32 * 26;
-        let bottom = if cfg!(any(target_os = "android", target_os = "ios")) {
+        let bottom = if cfg!(mobile_platform) {
             435
         } else {
             435 - Self::PANEL_EDGE
@@ -313,7 +313,7 @@ impl Menu {
             }
         }
         Self::buttons(scene, assets, false)?;
-        if !cfg!(any(target_os = "android", target_os = "ios")) {
+        if !cfg!(mobile_platform) {
             scene.hud_layout.menu = [first, scene.states.len()];
         }
         Ok(())

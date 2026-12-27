@@ -487,7 +487,7 @@ impl TownScene {
 }
 
 /// 经实际换图入口验证酒馆左右尽头与中间机位，角色脚底和鼠标反算共用同一原点。
-#[cfg(all(test, not(any(target_os = "android", target_os = "ios"))))]
+#[cfg(all(test, not(mobile_platform)))]
 #[test]
 fn waiting_pub_projection() -> Result<()> {
     use super::{TILE_WIDTH, VIEW_WIDTH, mobile};

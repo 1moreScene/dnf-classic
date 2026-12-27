@@ -1,7 +1,15 @@
-//! 独立混音线程和 CPAL 输出。设备回调只重采样和转换格式，不做文件读取或 Vorbis 解码。
+//! 独立混音线程和平台设备输出。设备回调只重采样和转换格式，不做文件读取或 Vorbis 解码。
 use super::{AudioProcessor, Command, RATE};
 use crate::scene::Scene;
-use anyhow::{Context, Result, bail};
+use anyhow::Result;
+#[cfg(target_env = "ohos")]
+#[path = "ohos.rs"]
+mod ohos;
+#[cfg(target_env = "ohos")]
+use ohos::Stream;
+#[cfg(not(target_env = "ohos"))]
+use anyhow::{Context, bail};
+#[cfg(not(target_env = "ohos"))]
 use cpal::{
     FromSample, SampleFormat, SizedSample, Stream,
     traits::{DeviceTrait, HostTrait, StreamTrait},
@@ -19,7 +27,9 @@ use std::{
 // 每块十毫秒。通常预混一块，大回调或欠载时启用第二块。先等空位再混音。
 type Block = [[f32; 2]; RATE as usize / 100];
 // MuMu 的 AudioFlinger 每轮 1024 帧 / 48000 Hz，单次超过两块。留出两轮的调度余量。
+#[cfg(not(target_env = "ohos"))]
 const ANDROID_RATE: u32 = 48_000;
+#[cfg(not(target_env = "ohos"))]
 const ANDROID_BLOCKS: usize = mobile_blocks(1024, ANDROID_RATE);
 
 /// 移动端按设备采样时钟向上取整到完整的混音块，覆盖连续两次回调。
@@ -60,7 +70,7 @@ fn android_config(device: &cpal::Device, default: cpal::SupportedStreamConfig) -
     }).unwrap_or(default)
 }
 
-#[cfg(any(target_os = "android", target_os = "ios"))]
+#[cfg(mobile_platform)]
 #[derive(Default)]
 struct Counters {
     frames: std::sync::atomic::AtomicU64,
@@ -85,38 +95,51 @@ pub(crate) struct Output {
     stage: Vec<String>,
     map: super::AudioMap,
     listener: i32,
-    #[cfg(any(target_os = "android", target_os = "ios"))]
+    #[cfg(mobile_platform)]
     stats: (Arc<Counters>, std::time::Instant),
 }
 
 impl Output {
+    /// 鸿蒙停止设备回调后，混音线程随预混队列自动休眠；设备失效时由窗口重新打开。
+    #[cfg(target_env = "ohos")]
+    pub(crate) fn set_active(&self, active: bool) -> bool {
+        self.stream.as_ref().is_some_and(|stream| stream.set_active(active))
+    }
+
     /// 启动单一设备，移动端在创建输出流之前预混，桌面仍按需补充。
     pub fn open(root: &Path) -> Result<Self> {
-        let device = cpal::default_host()
-            .default_output_device()
-            .context("no audio output device")?;
-        let config = device.default_output_config()?;
-        #[cfg(target_os = "android")]
-        let config = android_config(&device, config);
-        #[cfg(target_os = "ios")]
-        let capacity = ios_blocks(config.sample_rate().0);
-        #[cfg(not(target_os = "ios"))]
-        let capacity = if cfg!(target_os = "android") { ANDROID_BLOCKS } else { 2 };
+        #[cfg(target_env = "ohos")]
+        let (stream, capacity, rate) = Stream::open()?;
+        #[cfg(not(target_env = "ohos"))]
+        let (device, config, capacity, rate) = {
+            let device = cpal::default_host()
+                .default_output_device()
+                .context("no audio output device")?;
+            let config = device.default_output_config()?;
+            #[cfg(target_os = "android")]
+            let config = android_config(&device, config);
+            #[cfg(target_os = "ios")]
+            let capacity = ios_blocks(config.sample_rate().0);
+            #[cfg(not(target_os = "ios"))]
+            let capacity = if cfg!(target_os = "android") { ANDROID_BLOCKS } else { 2 };
+            let rate = config.sample_rate().0;
+            (device, config, capacity, rate)
+        };
         let (blocks, rx) = mpsc::sync_channel(capacity);
         let (refill, slots) = mpsc::sync_channel(capacity);
-        for _ in 0..if cfg!(any(target_os = "android", target_os = "ios")) { capacity } else { 1 } {
+        for _ in 0..if cfg!(mobile_platform) { capacity } else { 1 } {
             refill.try_send(())?;
         }
-        let source = Resampler::new(rx, refill, u64::from(config.sample_rate().0));
-        #[cfg(any(target_os = "android", target_os = "ios"))]
+        let source = Resampler::new(rx, refill, u64::from(rate));
+        #[cfg(mobile_platform)]
         let stats = (source.stats.clone(), std::time::Instant::now());
         let failed = Arc::new(AtomicBool::new(false));
         let mut processor = AudioProcessor::open(root)?;
         let (tx, commands) = mpsc::channel();
-        #[cfg(any(target_os = "android", target_os = "ios"))]
+        #[cfg(mobile_platform)]
         let (ready, primed) = mpsc::channel();
         let worker = thread::Builder::new().name("audio".into()).spawn(move || {
-            #[cfg(any(target_os = "android", target_os = "ios"))]
+            #[cfg(mobile_platform)]
             let mut remaining = capacity;
             while slots.recv().is_ok() {
                 for message in commands.try_iter() {
@@ -140,7 +163,7 @@ impl Output {
                 if blocks.send(block).is_err() {
                     break;
                 }
-                #[cfg(any(target_os = "android", target_os = "ios"))]
+                #[cfg(mobile_platform)]
                 if remaining > 0 {
                     remaining -= 1;
                     if remaining == 0 {
@@ -149,9 +172,12 @@ impl Output {
                 }
             }
         })?;
-        #[cfg(any(target_os = "android", target_os = "ios"))]
+        #[cfg(mobile_platform)]
         primed.recv()?;
         // CPAL 的 iOS 后端在 build_output_stream 内就启动 RemoteIO，等到 play 才预混已经太晚。
+        #[cfg(target_env = "ohos")]
+        let stream = stream.start(source)?;
+        #[cfg(not(target_env = "ohos"))]
         let stream = match config.sample_format() {
             SampleFormat::F32 => stream::<f32>(&device, &config.config(), source, failed.clone())?,
             SampleFormat::I16 => stream::<i16>(&device, &config.config(), source, failed.clone())?,
@@ -160,9 +186,10 @@ impl Output {
             SampleFormat::F64 => stream::<f64>(&device, &config.config(), source, failed.clone())?,
             other => bail!("unsupported audio output format {other}"),
         };
+        #[cfg(not(target_env = "ohos"))]
         stream.play()?;
         Ok(Self {
-            #[cfg(any(target_os = "android", target_os = "ios"))]
+            #[cfg(mobile_platform)]
             stats,
             stream: Some(stream),
             failed,
@@ -176,7 +203,7 @@ impl Output {
 
     /// 仅转交变化的场景和帧内一次性事件，持续重绘不重复启动背景音乐。
     pub fn submit(&mut self, scene: &mut Scene) {
-        #[cfg(any(target_os = "android", target_os = "ios"))]
+        #[cfg(mobile_platform)]
         if self.stats.1.elapsed().as_secs() >= 5 {
             let (stats, start) = &mut self.stats;
             eprintln!("DNF_AUDIO elapsed_ms={} frames={} missing={} max_callback={} peak={}",
@@ -223,9 +250,9 @@ impl Drop for Output {
 }
 
 struct Resampler {
-    #[cfg(any(target_os = "android", target_os = "ios"))]
+    #[cfg(mobile_platform)]
     stats: Arc<Counters>,
-    #[cfg(any(test, target_os = "android", target_os = "ios"))]
+    #[cfg(any(test, mobile_platform))]
     missing: u64,
     rx: Receiver<Block>,
     refill: SyncSender<()>,
@@ -242,15 +269,25 @@ impl Resampler {
         Self {
             rx,
             refill,
-            reserve: cfg!(any(target_os = "android", target_os = "ios")),
-            #[cfg(any(target_os = "android", target_os = "ios"))]
+            reserve: cfg!(mobile_platform),
+            #[cfg(mobile_platform)]
             stats: Default::default(),
-            #[cfg(any(test, target_os = "android", target_os = "ios"))]
+            #[cfg(any(test, mobile_platform))]
             missing: 0,
             block,
             index: block.len(),
             clock: super::StereoClock::new(rate),
         }
+    }
+
+    /// 平台回调只在完成一整块之后提交计数。
+    #[cfg(mobile_platform)]
+    fn record(&mut self, frames: usize, peak: f32) {
+        // 非负浮点峰值的位序与数值序一致，整次回调只提交一次，不记录音频内容。
+        self.stats.peak.fetch_max(peak.to_bits(), Ordering::Relaxed);
+        self.stats.frames.fetch_add(frames as u64, Ordering::Relaxed);
+        self.stats.burst.fetch_max(frames, Ordering::Relaxed);
+        self.stats.missing.fetch_add(std::mem::take(&mut self.missing), Ordering::Relaxed);
     }
 
     /// 回调一次需要多块或混音跟不上时，只额外申请一次，后续每取一块补一块。
@@ -266,7 +303,7 @@ impl Resampler {
             if self.index == self.block.len() {
                 let Ok(block) = self.rx.try_recv() else {
                     self.enable_reserve();
-                    #[cfg(any(test, target_os = "android", target_os = "ios"))]
+                    #[cfg(any(test, mobile_platform))]
                     { self.missing += 1; }
                     return [0.; 2];
                 };
@@ -283,6 +320,7 @@ impl Resampler {
 }
 
 /// 多声道设备使用前置左右声道，其余填静音；单声道设备取两路平均。
+#[cfg(not(target_env = "ohos"))]
 fn stream<T: SizedSample + FromSample<f32>>(
     device: &cpal::Device,
     config: &cpal::StreamConfig,
@@ -299,11 +337,11 @@ fn stream<T: SizedSample + FromSample<f32>>(
             {
                 source.enable_reserve();
             }
-            #[cfg(any(target_os = "android", target_os = "ios"))]
+            #[cfg(mobile_platform)]
             let mut peak = 0.0_f32;
             for frame in samples.chunks_exact_mut(channels) {
                 let [l, r] = source.read(rate);
-                #[cfg(any(target_os = "android", target_os = "ios"))]
+                #[cfg(mobile_platform)]
                 { peak = peak.max(l.abs()).max(r.abs()); }
                 // 本机设备测试在重采样后截取信号，只向真实设备交付静音。
                 #[cfg(test)]
@@ -321,14 +359,10 @@ fn stream<T: SizedSample + FromSample<f32>>(
                     frame[2..].fill(T::EQUILIBRIUM);
                 }
             }
-            #[cfg(any(target_os = "android", target_os = "ios"))]
+            #[cfg(mobile_platform)]
             {
                 let frames = samples.len() / channels;
-                // 非负浮点峰值的位序与数值序一致，整次回调只提交一次，不记录音频内容。
-                source.stats.peak.fetch_max(peak.to_bits(), Ordering::Relaxed);
-                source.stats.frames.fetch_add(frames as u64, Ordering::Relaxed);
-                source.stats.burst.fetch_max(frames, Ordering::Relaxed);
-                source.stats.missing.fetch_add(std::mem::take(&mut source.missing), Ordering::Relaxed);
+                source.record(frames, peak);
             }
         },
         move |err| {
