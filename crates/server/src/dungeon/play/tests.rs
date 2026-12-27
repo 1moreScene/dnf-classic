@@ -6,8 +6,10 @@ use dnf_pvf::{
 use std::{collections::BTreeSet, path::Path};
 
 mod bloodhell_events;
+mod fortress;
 mod vehemos_objects;
 mod jungle_objects;
+mod antberr;
 
 /// 使用与正式服务相同的脚本，不依赖运行中的服务或玩家数据库。
 fn archive() -> Result<Archive> {

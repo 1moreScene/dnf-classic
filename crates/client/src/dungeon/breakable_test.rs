@@ -3,6 +3,8 @@ use super::{meteor_test::setup, *};
 use crate::{canvas::Canvas, font::Font};
 use dnf_protocol::dungeon::{MapInfo, MapMonster};
 
+mod fortress_objects;
+mod antberr;
 mod palace;
 mod vehemos;
 

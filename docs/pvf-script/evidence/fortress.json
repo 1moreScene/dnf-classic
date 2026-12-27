@@ -1,0 +1,350 @@
+{
+  "apcs": {
+    "610": {
+      "creations": {
+        "CastMantis": [
+          60002
+        ],
+        "boneWhip": [
+          8011
+        ],
+        "mantis": [
+          60002
+        ],
+        "moth": [
+          8012
+        ]
+      },
+      "path": "aicharacter/swordman/desyan/desyan.aic",
+      "selected_keys": [
+        "CastMantis",
+        "boneWhip",
+        "mantis",
+        "moth"
+      ]
+    },
+    "5603": {
+      "creations": {
+        "crouch": [
+          8014,
+          8014,
+          8014,
+          8014,
+          8014,
+          8014
+        ],
+        "getup": [
+          8013,
+          8013,
+          8013,
+          8013
+        ],
+        "seed": [
+          8015
+        ],
+        "vine": [
+          30525
+        ]
+      },
+      "path": "aicharacter/fighter/mia/mia.aic",
+      "selected_keys": [
+        "crouch",
+        "getup",
+        "seed",
+        "vine"
+      ]
+    },
+    "10602": {
+      "creations": {
+        "combo": [],
+        "jumpshot": [],
+        "light": [],
+        "rose": [],
+        "sliding": [],
+        "smoke": [
+          8019
+        ],
+        "spike": []
+      },
+      "path": "aicharacter/gunner/smoke/smoke.aic",
+      "selected_keys": [
+        "combo",
+        "jumpshot",
+        "light",
+        "rose",
+        "sliding",
+        "smoke",
+        "spike"
+      ]
+    },
+    "10611": {
+      "creations": {
+        "snipe": []
+      },
+      "path": "aicharacter/gunner/nils/nils.aic",
+      "selected_keys": [
+        "snipe"
+      ]
+    }
+  },
+  "dungeons": {
+    "60": {
+      "apcs": {
+        "10602": "史莫克将军"
+      },
+      "events": {
+        "event monster": {
+          "header": [
+            1,
+            6000
+          ],
+          "rows": [
+            [
+              61728,
+              1,
+              300,
+              80,
+              1
+            ]
+          ]
+        },
+        "event monster2": {
+          "header": [
+            1,
+            5000
+          ],
+          "rows": [
+            [
+              61459,
+              1,
+              300,
+              1,
+              1
+            ]
+          ]
+        }
+      },
+      "gates": [
+        5510,
+        5511,
+        5512,
+        5513,
+        5514,
+        5515,
+        5516,
+        5517,
+        5518,
+        5519
+      ],
+      "layouts": 5,
+      "monsters": {
+        "56301": "漫游者麦吉",
+        "56303": "镜之西切夫",
+        "61300": "热血街护卫队员",
+        "61301": "热血街行动队员",
+        "61303": "垃圾投掷者",
+        "61305": "坦克碉堡",
+        "61306": "火箭炮塔",
+        "61708": "火箭侠"
+      },
+      "name": "热血八番街",
+      "objects": [
+        5510,
+        5511,
+        5512,
+        5513,
+        5514,
+        5515,
+        5516,
+        5517,
+        5518,
+        5519,
+        8055,
+        8056,
+        8058,
+        8331,
+        30528
+      ],
+      "quest": 3901,
+      "rooms": [
+        11100,
+        11101,
+        11102,
+        11103,
+        11104,
+        11105,
+        11106,
+        11107,
+        11108,
+        11109,
+        11110,
+        11111,
+        11112,
+        11113,
+        11114,
+        11115,
+        11116,
+        11117,
+        11118,
+        11119,
+        11120,
+        11121,
+        11122,
+        11123,
+        60044
+      ],
+      "traps": [
+        2000
+      ]
+    },
+    "61": {
+      "apcs": {
+        "610": "虫之狄桑",
+        "5603": "德鲁伊·梅亚",
+        "10611": "阻击手尼尔斯"
+      },
+      "events": {
+        "event monster": {
+          "header": [
+            1,
+            6000
+          ],
+          "rows": [
+            [
+              61728,
+              1,
+              300,
+              80,
+              1
+            ]
+          ]
+        },
+        "event monster2": {
+          "header": [
+            1,
+            5000
+          ],
+          "rows": [
+            [
+              61459,
+              1,
+              300,
+              1,
+              1
+            ]
+          ]
+        }
+      },
+      "gates": [
+        5510,
+        5511,
+        5512,
+        5513,
+        5514,
+        5515,
+        5516,
+        5517,
+        5518,
+        5519
+      ],
+      "layouts": 10,
+      "monsters": {
+        "56034": "诡异的书架",
+        "56302": "黑飓风稻草人",
+        "61202": "诡异的物体",
+        "61304": "树根操纵者",
+        "61307": "垃圾操纵者",
+        "61320": "稻草人",
+        "61321": "狂风稻草人",
+        "61323": "诡异的物体",
+        "61325": "石飞虫",
+        "61328": "魔雷者麦瑟·莫纳亨"
+      },
+      "name": "绿都格罗兹尼",
+      "objects": [
+        800,
+        5510,
+        5511,
+        5512,
+        5513,
+        5514,
+        5515,
+        5516,
+        5517,
+        5518,
+        5519,
+        8049,
+        8050,
+        8051,
+        8052,
+        8053,
+        8058,
+        8324,
+        8326,
+        8328,
+        8329,
+        30528
+      ],
+      "quest": 3907,
+      "rooms": [
+        11201,
+        11202,
+        11203,
+        11204,
+        11205,
+        11206,
+        11207,
+        11208,
+        11209,
+        11210,
+        11211,
+        11212,
+        11213,
+        11214,
+        11215,
+        11216,
+        11217,
+        11218,
+        11219,
+        11220,
+        11221,
+        11222,
+        11223,
+        11224,
+        11225,
+        11226,
+        11227,
+        11228,
+        11229,
+        11230,
+        11231,
+        11232,
+        60043
+      ],
+      "traps": [
+        2000,
+        2010
+      ]
+    }
+  },
+  "exe_sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "missing": [
+    [
+      "monster/newmonsters/cartel/rocketman/rocketman.mob",
+      "PVF",
+      "monster/newmonsters/cartel/rocketman/attackinfo/lshoot1.atk"
+    ],
+    [
+      "passiveobject/actionobject/monster/particle/dropbombtail.ptl",
+      "PVF",
+      "passiveobject/actionobject/monster/particle/dropbombtail.ptl"
+    ],
+    [
+      "passiveobject/monster/cosmofiend/sealedgateofhelldungeon4.obj",
+      "PVF",
+      "passiveobject/monster/cosmofiend/particle/barreldestroy.ptl"
+    ]
+  ],
+  "original_pvf": "5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230",
+  "pvf": "a3c310fac8d741d1dea7a06ef6a33c356efc51901b0a4bb40ed2c7767ec54697"
+}

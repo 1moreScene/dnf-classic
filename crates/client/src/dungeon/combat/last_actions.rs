@@ -1260,6 +1260,8 @@ fn screaming_cave_swarm_profile() -> Result<()> {
     Ok(())
 }
 
+mod gent_outer;
+mod gent_south;
 
 /// 寒冰潜伏者的 Sit.act 有主体对象但无可见帧。由接收端 05 切换，实测装图与待机恢复。
 #[test]

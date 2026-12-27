@@ -1346,7 +1346,28 @@ mod tests {
     mod drake;
     mod native_behavior;
     mod monster_audit;
+    mod fortress_ai;
+    mod grozni;
+    mod odesa;
+    mod antberr;
 
+    /// 天界各入口共用只读的同版 PVF 和 MAP 目录。每次仍重建房间、控制关系及对象。
+    fn antberr_archive() -> &'static (Archive, MapCatalog) {
+        static DATA: std::sync::LazyLock<(Archive, MapCatalog)> = std::sync::LazyLock::new(|| {
+            let pvf = Archive::open(
+                concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
+                &Default::default(),
+            )
+            .unwrap();
+            let maps = MapCatalog::load(&pvf).unwrap();
+            (pvf, maps)
+        });
+        &DATA
+    }
+
+    mod gent_outer;
+    mod gent_east;
+    mod gent_south;
     mod get_up_waves;
     mod act_runtime;
     mod underfoot;
