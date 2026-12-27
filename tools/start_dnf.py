@@ -318,7 +318,7 @@ def main() -> int:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--server-only", "-ServerOnly", action="store_true")
     mode.add_argument("--client-only", action="store_true")
-    parser.add_argument("--gpu", action="store_true", help="本次客户端固定使用 GPU 绘制，默认全程软件绘制")
+    parser.add_argument("--gpu", action="store_true", help="强制使用 GPU 绘制。macOS 默认优先 Metal，可设 DNF_RENDERER=software 使用软件绘制")
     parser.add_argument("--window-smoke", "-WindowSmoke", action="store_true")
     parser.add_argument("client_arguments", nargs=argparse.REMAINDER)
     args = parser.parse_args()

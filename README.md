@@ -192,14 +192,14 @@ DNF_TEST_GPU=1 DNF_RENDERER=metal PYTHONPATH=tests .venv/bin/python -m unittest 
 
 ## 窗口渲染
 
-实时窗口默认全程使用软件绘制。启动时加 `--gpu` 可以为本次运行启用 GPU，直接执行 `dnf-client.exe --gpu` 也有效。切换绘制方式需要重新启动客户端。日志中的 `renderer=` 和 `adapter=` 记录实际后端和硬件设备。
+macOS 窗口默认使用 Metal，首次初始化失败时回退到软件绘制。要手动使用软件模式，可运行 `DNF_RENDERER=software python3 tools/start_dnf.py --client-only`。Windows 和 Linux 窗口默认使用软件绘制。启动时加 `--gpu` 强制使用硬件，优先于软件模式。切换绘制方式需要重新启动客户端。日志中的 `renderer=` 和 `adapter=` 记录实际后端和硬件设备。
 
 ```powershell
 python -X utf8 tools/start_dnf.py --restart-server --console
 python -X utf8 tools/start_dnf.py --restart-server --console --gpu
 ```
 
-Windows 使用 `--gpu` 时在启动阶段依次尝试 DirectX 12、原生 DirectX 11、Vulkan。Apple 平台选择 Metal，Android 和 Linux 选择 Vulkan。调试时可同时设置 `DNF_RENDERER` 为 `dx12`、`dx11`、`vulkan` 或 `metal`，仅尝试指定接口。环境变量单独使用不会让普通客户端开启 GPU。硬件初始化失败或运行时设备丢失会报告错误。离屏导出沿用软件画布。性能对照见 [Render.md](Render.md)。
+Windows 使用 `--gpu` 时在启动阶段依次尝试 DirectX 12、原生 DirectX 11、Vulkan。Apple 平台选择 Metal，Android 和 Linux 选择 Vulkan。调试时可同时设置 `DNF_RENDERER` 为 `dx12`、`dx11`、`vulkan` 或 `metal`，仅尝试指定接口。强制硬件模式初始化失败或运行时设备丢失会报告错误。离屏导出沿用软件画布。性能对照见 [Render.md](Render.md)。
 
 两种后端共用 Canvas 裁剪、图层顺序、遮挡判断和变化区域。CPU 负责指令整理和纹理解码，GPU 按变化块合成像素并呈现到窗口。可见纹理按需上传，扩容时在显存内复制旧纹理，可回收空间足够或达到设备上限时重新整理。系统内存告警释放可重建的缓存。帧计时中的提交耗时包含队列提交与等待，不能直接解释成显卡执行耗时。指定 `DNF_FRAME_PROFILE_PNG` 时在计时结束后读回逻辑画布。
 

@@ -10,6 +10,8 @@ use winit::window::Window;
 #[derive(Clone, Copy, Debug)]
 enum Backend {
     Wgpu(wgpu::Backends),
+    #[cfg(target_os = "macos")]
+    Software,
     #[cfg(windows)]
     Dx11,
 }
@@ -19,7 +21,8 @@ pub(crate) struct Selection {
 }
 
 impl Selection {
-    /// Android 直接使用 Vulkan，iOS 使用 Metal。桌面客户端仍须显式指定 --gpu。
+    /// macOS 默认优先 Metal，允许用 DNF_RENDERER=software 启动软件窗口。
+    /// 显式 --gpu 仍强制使用硬件，独立测试进程保留指定后端的能力。
     pub(crate) fn new() -> Result<Self> {
         let api = std::env::var("DNF_RENDERER").ok();
         let mode = if cfg!(target_os = "android") {
@@ -33,6 +36,8 @@ impl Selection {
             }
         } else if cfg!(test) {
             api.as_deref().unwrap_or("software")
+        } else if cfg!(target_os = "macos") && api.as_deref() != Some("software") {
+            "auto"
         } else {
             "software"
         };
@@ -42,7 +47,11 @@ impl Selection {
     /// Windows 启动时依次尝试 DX12、原生 DX11、Vulkan。指定 API 时只选择该项。
     fn select(mode: &str) -> Result<Self> {
         let choices = match mode {
-            "software" | "auto" => vec![],
+            #[cfg(target_os = "macos")]
+            "auto" => vec![Backend::Wgpu(wgpu::Backends::METAL), Backend::Software],
+            #[cfg(not(target_os = "macos"))]
+            "auto" => vec![],
+            "software" => vec![],
             #[cfg(windows)]
             "gpu" => vec![
                 Backend::Wgpu(wgpu::Backends::DX12),
@@ -73,6 +82,9 @@ impl Selection {
         }
         while let Some(&backend) = self.choices.first() {
             let result = match backend {
+                // 只有首次自动选择失败才走软件路径。成功后 truncate 会移除后续候选。
+                #[cfg(target_os = "macos")]
+                Backend::Software => return Ok(None),
                 Backend::Wgpu(api) if backends().contains(&api) => {
                     let instance = super::instance(api);
                     surface(&instance, window)

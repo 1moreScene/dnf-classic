@@ -15,12 +15,12 @@ def run(args):
     out.mkdir(parents=True)
     profile = out/'window.json'
     build = 'debug' if args.dev else 'release'
-    command = [ROOT/'target'/build/'examples/battle_benchmark', '--gpu']
+    command = [ROOT/'target'/build/'examples/battle_benchmark']
     if args.visible:
         command.append('--visible')
     with tempfile.TemporaryDirectory() as config, (out/'window.log').open('wb') as log:
         env = {k: v for k, v in os.environ.items() if not k.startswith('DNF_')}
-        env.update(DNF_CONFIG_DIR=config, DNF_RENDERER='metal', DNF_FRAME_PROFILE=str(profile),
+        env.update(DNF_CONFIG_DIR=config, DNF_FRAME_PROFILE=str(profile),
                    DNF_FRAME_PROFILE_FRAMES=str(args.frames), DNF_FRAME_PROFILE_PNG=str(out/'frame.png'))
         proc = subprocess.run(command, env=env, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT,
                               timeout=30)
@@ -36,6 +36,8 @@ def report(args, out, log):
     data = json.loads((out/'window.json').read_bytes())
     if not data['completed'] or data['presented_frames'] != args.frames:
         raise RuntimeError('窗口提交未完成')
+    if 'renderer=Metal' not in log:
+        raise RuntimeError(f'默认启动未使用 Metal\n{log[-1200:]}')
     summary = summarize(data, args.warmup)
     summary.update(json.loads(next(s[7:] for s in log.splitlines() if s.startswith('battle='))))
     times = [0] + [f['elapsed_wall_ns'] for f in data['frames']]

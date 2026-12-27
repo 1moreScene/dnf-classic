@@ -127,13 +127,19 @@ class GpuRenderer(unittest.TestCase):
                     self.assertGreaterEqual(frames[-1]["elapsed_wall_ns"], 8_000_000_000, log)
                     self.assertTrue(final == still, "黑暗玄廊静止末帧与软件对照不一致")
 
-    @unittest.skipUnless(sys.platform == "win32", "Windows 启动器")
+    @unittest.skipUnless(sys.platform in ("win32", "darwin"), "Windows 和 macOS 启动器")
     def test_launcher(self):
-        """用独立启动副本验证默认与 --gpu 两种窗口命令。"""
-        env = self.env.copy()
-        env.pop("DNF_RENDERER", None)
-        for options in ([], ["--gpu"]):
-            with self.subTest(options=options):
+        """用独立启动副本核对平台默认值、手动软件模式和 --gpu 的优先级。"""
+        cases = [(None, []), (None, ["--gpu"])]
+        if sys.platform == "darwin":
+            cases.extend([("software", []), ("software", ["--gpu"])])
+        for mode, options in cases:
+            env = self.env.copy()
+            if mode is None:
+                env.pop("DNF_RENDERER", None)
+            else:
+                env["DNF_RENDERER"] = mode
+            with self.subTest(mode=mode, options=options):
                 result = subprocess.run(
                     [sys.executable, "-X", "utf8", "tools/start_dnf.py", "--client-only",
                      *options, "--window-smoke", "--", "--ui", "ui/simpleid/simpleidmylimitpopup.ui"],
@@ -141,7 +147,10 @@ class GpuRenderer(unittest.TestCase):
                 log = result.stderr.decode("utf8", errors="replace")
                 self.assertEqual(result.returncode, 0, log)
                 self.assertEqual(log.count("renderer="), 1, log)
-                if options:
+                if sys.platform == "darwin":
+                    expected = "software" if mode == "software" and not options else "Metal"
+                    self.assertIn("renderer=" + expected, log)
+                elif options:
                     self.assertRegex(log.lower(), r"renderer=(dx12|dx11|vulkan) ")
                 else:
                     self.assertIn("renderer=software", log)
@@ -153,7 +162,7 @@ class GpuRenderer(unittest.TestCase):
             parallel = sys.platform == "win32" and self.backend == "vulkan"
             modes = [("software", False), (self.backend, False)]
             if sys.platform == "darwin":
-                modes.append(("auto", False))
+                modes.extend([("default", False), ("auto", False)])
             if parallel:
                 modes.append((self.backend, True))
             for mode, sync in modes:
@@ -163,8 +172,10 @@ class GpuRenderer(unittest.TestCase):
                            DNF_FRAME_PROFILE_FRAMES="5", DNF_FRAME_PROFILE_PNG=str(path))
                 if sync:
                     env["DNF_VK_SYNC"] = "1"
-                expected = "software" if mode == "auto" else mode
-                options = [] if expected == "software" else ["--gpu"]
+                if mode == "default":
+                    env.pop("DNF_RENDERER")
+                expected = "metal" if mode in ("default", "auto") else mode
+                options = ["--gpu"] if mode == self.backend else []
                 result = subprocess.run([str(CLIENT), *options, "--window-smoke", "--ui",
                                          "ui/simpleid/simpleidmylimitpopup.ui"],
                                         cwd=ROOT, env=env, capture_output=True, timeout=60)
