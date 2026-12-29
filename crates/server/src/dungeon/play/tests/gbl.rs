@@ -5,8 +5,9 @@ use super::*;
 #[test]
 fn fallen_clear_condition() -> Result<()> {
     let pvf = archive()?;
+    let fixture = crate::db::TestDatabase::new()?;
     let mut store = Store::open(
-        &":memory:".into(),
+        &fixture.path,
         &crate::Resources::Files(
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client/Script.pvf"),
         ),
@@ -54,7 +55,7 @@ fn fallen_clear_condition() -> Result<()> {
     };
     for maze_index in [0, 2, 1] {
         let seats = [Some(session.actor_id), None, None, None];
-        // 在内存存档中分别接取两项任务，验证正式频道用于选择迷宫的顺序和难度下限。
+        // 在隔离 MySQL 库中分别接取两项任务，验证正式频道用于选择迷宫的顺序和难度下限。
         store
             .database
             .execute("DELETE FROM character_quests WHERE character_id = 1", [])?;

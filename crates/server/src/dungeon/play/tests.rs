@@ -96,10 +96,10 @@ fn noirpera_event_monsters() -> Result<()> {
         })?;
         assert!(disabled.plan(&[[0, 0]], |_| panic!("无效计划不得抽取")).is_empty());
     }
-    let db = crate::db::Connection::open_in_memory()?;
-    db.execute_batch("CREATE TABLE dnf_event_log(event_type INTEGER PRIMARY KEY,start_time INTEGER,end_time INTEGER);")?;
+    let fixture = crate::db::TestDatabase::new()?;
+    let db = fixture.connect(&[])?;
     assert!(!event_monsters::enabled(&db)?);
-    db.execute("INSERT INTO dnf_event_log VALUES(36,unixepoch()+100,0)", [])?;
+    db.execute("INSERT INTO dnf_event_log(event_type,start_time,end_time) VALUES(36,unixepoch()+100,0)", [])?;
     assert!(!event_monsters::enabled(&db)?);
     db.execute("UPDATE dnf_event_log SET start_time=0,end_time=1", [])?;
     assert!(!event_monsters::enabled(&db)?);
@@ -114,7 +114,8 @@ fn noirpera_event_monsters() -> Result<()> {
     let mut combat = Combat::default();
     combat.plan_event_monsters(&pvf, &entry, &db, |_| 0)?;
     // 本次挑战已经锁定，后续过门不再依赖活动表，空计划同样有效。
-    db.execute("DROP TABLE dnf_event_log", [])?;
+    // 用同名且不含活动字段的临时表遮蔽原表，重读活动会得到 SQL 错误。
+    db.execute_batch("CREATE TEMPORARY TABLE dnf_event_log(unused INT)")?;
     inactive.plan_event_monsters(&pvf, &entry, &db, |_| panic!("空计划不得重抽"))?;
     assert!(inactive.event_monster_plan.is_empty());
     combat.plan_event_monsters(&pvf, &entry, &db, |_| panic!("已锁定计划不得重抽"))?;
@@ -147,8 +148,8 @@ fn floating_castle_event_and_seal() -> Result<()> {
     let world = [3, 4].into_iter().map(|id| WorldMap::load(&pvf, id))
         .collect::<Result<Vec<_>>>()?.into_iter()
         .find(|w| w.dungeons.iter().any(|r| r[0] == 17)).context("missing gate")?;
-    let db = crate::db::Connection::open_in_memory()?;
-    db.execute_batch("CREATE TABLE dnf_event_log(event_type INTEGER PRIMARY KEY,start_time INTEGER,end_time INTEGER);")?;
+    let fixture = crate::db::TestDatabase::new()?;
+    let db = fixture.connect(&[])?;
     for (mode, random) in [(0, false), (0, true), (1, false)] {
         let mut entry = DungeonEntry::select(&pvf, &world, 60, SelectDungeon {
             dungeon_index: 17, dungeon_difficulty: 0, mode,
@@ -170,7 +171,7 @@ fn floating_castle_event_and_seal() -> Result<()> {
         if mode == 0 && !random {
             combat.plan_event_monsters(&pvf, &entry, &db, |_| panic!("未开启活动"))?;
             assert!(combat.event_monster_plan.is_empty());
-            db.execute("INSERT INTO dnf_event_log VALUES(36,0,0)", [])?;
+            db.execute("INSERT INTO dnf_event_log(event_type,start_time,end_time) VALUES(36,0,0)", [])?;
             let mut active = Combat::default();
             active.plan_event_monsters(&pvf, &entry, &db, |_| 0)?;
             assert_eq!(active.event_monster_plan.len(), 1);
@@ -208,8 +209,8 @@ fn palace_layout_and_seal() -> Result<()> {
     let pvf = archive()?;
     let maps = MapCatalog::load(&pvf)?;
     let world = WorldMap::load(&pvf, 3)?;
-    let db = crate::db::Connection::open_in_memory()?;
-    db.execute_batch("CREATE TABLE dnf_event_log(event_type INTEGER PRIMARY KEY,start_time INTEGER,end_time INTEGER);")?;
+    let fixture = crate::db::TestDatabase::new()?;
+    let db = fixture.connect(&[])?;
     for (maze_index, mode, random) in [(0,0,false), (0,1,false), (0,0,true), (1,0,false)] {
         let mut entry = DungeonEntry::select(&pvf, &world, 60, SelectDungeon {
             dungeon_index: 15, dungeon_difficulty: 2, mode,
@@ -234,7 +235,7 @@ fn palace_layout_and_seal() -> Result<()> {
         if maze_index==0 && mode==0 && !random {
             combat.plan_event_monsters(&pvf,&entry,&db,|_|panic!("活动尚未开启"))?;
             assert!(combat.event_monster_plan.is_empty());
-            db.execute("INSERT INTO dnf_event_log VALUES(36,0,0)",[])?;
+            db.execute("INSERT INTO dnf_event_log(event_type,start_time,end_time) VALUES(36,0,0)",[])?;
             let mut active=Combat::default();
             active.plan_event_monsters(&pvf,&entry,&db,|_|0)?;
             assert!(!active.event_monster_plan.is_empty());
@@ -349,8 +350,8 @@ fn temple_bosses_and_events() -> Result<()> {
     let pvf = archive()?;
     let maps = MapCatalog::load(&pvf)?;
     let world = WorldMap::load(&pvf, 4)?;
-    let db = crate::db::Connection::open_in_memory()?;
-    db.execute_batch("CREATE TABLE dnf_event_log(event_type INTEGER PRIMARY KEY,start_time INTEGER,end_time INTEGER);")?;
+    let fixture = crate::db::TestDatabase::new()?;
+    let db = fixture.connect(&[])?;
     let rooms = [([2, 0], 3023), ([5, 2], 3022), ([5, 0], 3024)];
     for (boss_position, boss, mode) in rooms.into_iter()
         .flat_map(|(pos, map)| [0, 1].map(|mode| (pos, map, mode)))
@@ -371,7 +372,7 @@ fn temple_bosses_and_events() -> Result<()> {
         if mode==1 {combat.plan_hell(&pvf,&entry,&maps,0,true,100)?;}
         combat.plan_event_monsters(&pvf,&entry,&db,|_|panic!("未开启活动"))?;
         assert!(combat.event_monster_plan.is_empty());
-        db.execute("INSERT INTO dnf_event_log VALUES(36,0,0)",[])?;
+        db.execute("INSERT INTO dnf_event_log(event_type,start_time,end_time) VALUES(36,0,0)",[])?;
         let mut events=Combat::default();
         events.plan_event_monsters(&pvf,&entry,&db,|_|0)?;
         assert!(!events.event_monster_plan.is_empty());
@@ -435,8 +436,8 @@ fn temple_bosses_and_events() -> Result<()> {
 fn breakable_sealed_maps() -> Result<()> {
     use dnf_pvf::town::{dungeon_map::SpecialObjectContent, hellparty::HellParty};
     let pvf = archive()?;
-    let db = crate::db::Connection::open_in_memory()?;
-    db.execute_batch("CREATE TABLE dnf_event_log(event_type INTEGER PRIMARY KEY,start_time INTEGER,end_time INTEGER);")?;
+    let fixture = crate::db::TestDatabase::new()?;
+    let db = fixture.connect(&[])?;
     let maps = MapCatalog::load(&pvf)?;
     let rules = HellParty::load(&pvf)?;
     assert_eq!(rules.groups.len(), 87);
@@ -749,7 +750,8 @@ fn ordinary_rooms() -> Result<()> {
             }
         }
     }
-    assert_eq!((layouts, checked.len()), (69, 821));
+    // 与 tests/test_dungeon_maps.py 独立从当前 PVF 展开的无任务迷宫和房间数量一致。
+    assert_eq!((layouts, checked.len()), (71, 842));
     assert!(death_rows.iter().all(|&count| count > 0));
     eprintln!("普通布局 {} 张 MAP，房间内可报告 42 的 MOB 和 APC 行数 {death_rows:?}", checked.len());
     assert_eq!(apc_boss, BTreeSet::from([7027, 7028, 7029, 7030, 16009]));
@@ -1030,9 +1032,8 @@ fn escort_mazes() -> Result<()> {
 #[test]
 fn pickup_stack() -> Result<()> {
     let pvf = archive()?;
-    let db = crate::db::Connection::open_in_memory()?;
-    db.execute_batch("CREATE TABLE characters(character_id INTEGER PRIMARY KEY); INSERT INTO characters VALUES(1);")?;
-    crate::player_store::schema(&db)?;
+    let fixture = crate::db::TestDatabase::new()?;
+    let db = fixture.connect(&[1])?;
     let mut rules = RewardRules::load(&pvf)?;
     // 洛兰哥布林 [item] 中的材料。
     let index = 3015;
@@ -1098,12 +1099,8 @@ fn pickup_stack() -> Result<()> {
 /// 第二席空缺，第三席拾取。最后一席余额达到上限时整笔回滚，重试仍能拾取同一地面 UID。
 #[test]
 fn review_party_gold() -> Result<()> {
-    let db = crate::db::Connection::open_in_memory()?;
-    db.execute_batch(
-        "CREATE TABLE characters(character_id INTEGER PRIMARY KEY);
-        INSERT INTO characters VALUES(1),(3),(4);",
-    )?;
-    crate::player_store::schema(&db)?;
+    let fixture = crate::db::TestDatabase::new()?;
+    let db = fixture.connect(&[1, 3, 4])?;
     db.execute_batch(
         "INSERT INTO character_progress(character_id,gold) VALUES(1,100),(3,200),(4,2147483647);",
     )?;
@@ -1273,9 +1270,8 @@ fn breakable_buildings() -> Result<()> {
         assert_eq!(bound[2].monsters[0].box_index, 2);
         assert!(matches!(bound[5].trap, Some((2600 | 2010, 1))));
         let item = bound[1].items[0].ground();
-        let db = crate::db::Connection::open_in_memory()?;
-        db.execute_batch("CREATE TABLE characters(character_id INTEGER PRIMARY KEY); INSERT INTO characters VALUES(1);")?;
-        crate::player_store::schema(&db)?;
+        let fixture = crate::db::TestDatabase::new()?;
+        let db = fixture.connect(&[1])?;
         let mut run = Combat {
             rules: Some(rules),
             ..Default::default()
@@ -1345,9 +1341,8 @@ fn material_items() -> Result<()> {
     let pvf = archive()?;
     let catalog = dnf_pvf::equipment::Catalog::load_runtime(&pvf)?;
     let mut rules = RewardRules::load(&pvf)?;
-    let db = crate::db::Connection::open_in_memory()?;
-    db.execute_batch("CREATE TABLE characters(character_id INTEGER PRIMARY KEY); INSERT INTO characters VALUES(1);")?;
-    crate::player_store::schema(&db)?;
+    let fixture = crate::db::TestDatabase::new()?;
+    let db = fixture.connect(&[1])?;
     let mut totals = [0; 5];
     for (&id, stk) in &catalog.1.stackables {
         let Some(material) = &stk.material else { continue };

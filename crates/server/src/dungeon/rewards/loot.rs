@@ -370,9 +370,8 @@ fn ground_amplification() -> Result<()> {
         &Default::default(),
     )?;
     let mut rules = RewardRules::load(&pvf)?;
-    let db = crate::db::Connection::open_in_memory()?;
-    db.execute_batch("CREATE TABLE characters(character_id INTEGER PRIMARY KEY); INSERT INTO characters VALUES(1);")?;
-    crate::player_store::schema(&db)?;
+    let fixture = crate::db::TestDatabase::new()?;
+    let db = fixture.connect(&[1])?;
     assert!(rules.available(&pvf, 27106)?);
     use rand::{SeedableRng, rngs::StdRng};
     let mut rng = StdRng::seed_from_u64(217);

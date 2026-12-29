@@ -148,10 +148,9 @@ mod tests {
 
     /// 只让 MySQL 解析语句，不插入业务数据；使用 Python 夹具创建的隔离库。
     #[test]
-    #[ignore = "需要 DNF_MYSQL_TEST_CONFIG 指向独立的 MySQL 回归库"]
     fn mysql_prepare() -> Result<()> {
-        let path = std::env::var("DNF_MYSQL_TEST_CONFIG")?;
-        let db = Connection::mysql(Path::new(&path))?;
+        let fixture = crate::db::TestDatabase::new()?;
+        let db = fixture.connect(&[])?;
         let Backend::Server(s) = &db.backend else {
             unreachable!()
         };

@@ -1,5 +1,5 @@
 //! 角色库会话。MySQL 使用二进制预处理，一笔事务只占用一条物理连接。
-//! SQLite 仅供显式指定旧文件的开发回归和历史升级。
+//! SQLite 仅供开发模式显式指定的旧文件和历史升级。
 use anyhow::{Context, bail, ensure};
 use mysql::{
     OptsBuilder, Pool, PoolConstraints, PoolOpts, PooledConn,
@@ -17,6 +17,10 @@ use std::{
 };
 
 mod dialect;
+#[cfg(test)]
+mod fixture;
+#[cfg(test)]
+pub(crate) use fixture::TestDatabase;
 use dialect::Plan;
 
 #[derive(serde::Deserialize)]
@@ -154,7 +158,7 @@ impl Connection {
             }
         }
     }
-    /// SQLite 内存库和旧文件只从原会话访问。
+    /// SQLite 旧文件只从原会话访问。
     pub fn pool(&self) -> Option<Pool> {
         match &self.backend {
             Backend::Server(s) => Some(s.pool.clone()),
@@ -162,7 +166,7 @@ impl Connection {
         }
     }
 
-    /// 房间独立持有事务，回归用旧文件保留外键和原有锁等待。
+    /// 房间独立持有事务，开发模式的旧文件保留外键和原有锁等待。
     pub fn for_room(&self) -> Result<Self> {
         if let Some(pool) = self.pool() {
             let mut worker = Self::from_pool(pool);
@@ -177,11 +181,6 @@ impl Connection {
     /// 打开开发回归用文件。
     pub fn open(path: &Path) -> Result<Self> {
         Ok(Self::new(Backend::Local(rusqlite::Connection::open(path)?)))
-    }
-    #[cfg(test)]
-    /// 单元测试使用独立内存库。
-    pub fn open_in_memory() -> Result<Self> {
-        Self::open(Path::new(":memory:"))
     }
     /// 只允许旧库初始化调用 SQLite 专用接口。
     fn local(&self) -> Result<&rusqlite::Connection> {
@@ -517,8 +516,7 @@ impl Transaction<'_> {
             result
         }
     }
-    #[cfg(test)]
-    /// 测试中显式检查回滚是否成功。
+    /// 确认事务已撤销后才允许向客户端返回拒绝。
     pub fn rollback(mut self) -> Result<()> {
         self.done = true;
         self.undo()

@@ -7,8 +7,8 @@ fn purgatory_rooms() -> Result<()> {
     let pvf = archive()?;
     let maps = MapCatalog::load(&pvf)?;
     let world = WorldMap::load(&pvf, 4)?;
-    let db = crate::db::Connection::open_in_memory()?;
-    db.execute_batch("CREATE TABLE dnf_event_log(event_type INTEGER PRIMARY KEY,start_time INTEGER,end_time INTEGER);")?;
+    let fixture = crate::db::TestDatabase::new()?;
+    let db = fixture.connect(&[])?;
     for (boss_position, boss, opposite, normal) in
         [([0, 2], 3424, [4, 3], 3422), ([4, 3], 3423, [0, 2], 3416)]
     {
@@ -92,7 +92,7 @@ fn purgatory_rooms() -> Result<()> {
             }
             combat.plan_event_monsters(&pvf, &entry, &db, |_| panic!("活动关闭时不抽取"))?;
             assert!(combat.event_monster_plan.is_empty());
-            db.execute("INSERT INTO dnf_event_log VALUES(36,0,0)", [])?;
+            db.execute("INSERT INTO dnf_event_log(event_type,start_time,end_time) VALUES(36,0,0)", [])?;
             let mut events = Combat::default();
             events.plan_event_monsters(&pvf, &entry, &db, |_| 0)?;
             assert!(!events.event_monster_plan.is_empty());

@@ -1,4 +1,4 @@
-"""对照原始脚本、实际窗口控件和内存频道，生成逐任务、逐等级审计表。"""
+"""对照原始脚本、实际窗口控件和隔离 MySQL 频道，生成逐任务、逐等级审计表。"""
 import argparse
 import hashlib
 import json

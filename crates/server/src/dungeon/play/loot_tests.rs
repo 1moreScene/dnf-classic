@@ -43,9 +43,8 @@ fn dungeon_loot_party() -> Result<()> {
     )?;
     assert_eq!(drops.len(), 4);
     assert!(drops[3].is_gold() && drops[3].additional >= 50);
-    let db = crate::db::Connection::open_in_memory()?;
-    db.execute_batch("CREATE TABLE characters(character_id INTEGER PRIMARY KEY); INSERT INTO characters VALUES(1),(2),(3);")?;
-    crate::player_store::schema(&db)?;
+    let fixture = crate::db::TestDatabase::new()?;
+    let db = fixture.connect(&[1, 2, 3])?;
     let mut run = Combat {
         rules: Some(rules),
         ..Default::default()

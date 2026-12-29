@@ -7,8 +7,8 @@ fn antberr_layouts() -> Result<()> {
     let pvf = archive()?;
     let maps = MapCatalog::load(&pvf)?;
     let world = WorldMap::load(&pvf, 12)?;
-    let db = crate::db::Connection::open_in_memory()?;
-    db.execute_batch("CREATE TABLE dnf_event_log(event_type INTEGER PRIMARY KEY,start_time INTEGER,end_time INTEGER);")?;
+    let fixture = crate::db::TestDatabase::new()?;
+    let db = fixture.connect(&[])?;
     let mut seen = BTreeSet::new();
     let mut monsters = BTreeSet::new();
     let mut actors = BTreeSet::new();
@@ -70,7 +70,7 @@ fn antberr_layouts() -> Result<()> {
             let mut inactive = Combat::default();
             inactive.plan_event_monsters(&pvf, &entry, &db, |_| panic!("未开启活动"))?;
             assert!(inactive.event_monster_plan.is_empty());
-            db.execute("INSERT INTO dnf_event_log VALUES(36,0,0)", [])?;
+            db.execute("INSERT INTO dnf_event_log(event_type,start_time,end_time) VALUES(36,0,0)", [])?;
             let mut active = Combat::default();
             active.plan_event_monsters(&pvf, &entry, &db, |_| 0)?;
             db.execute("DELETE FROM dnf_event_log", [])?;

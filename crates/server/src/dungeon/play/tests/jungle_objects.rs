@@ -11,8 +11,9 @@ fn jungle_plant_device_gate() -> Result<()> {
     let pvf = archive()?;
     let world = WorldMap::load(&pvf, 4)?;
     for (index, device, victim) in [(3216, 1006, 5002), (3216, 1007, 5002), (3204, 1023, 500)] {
+        let fixture = crate::db::TestDatabase::new()?;
         let mut store = Store::open(
-            &":memory:".into(),
+            &fixture.path,
             &crate::Resources::Files(
                 Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client/Script.pvf"),
             ),

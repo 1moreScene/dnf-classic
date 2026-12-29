@@ -1,4 +1,4 @@
-//! 每个用例使用全新的内存角色，走选角快照与频道命令，不接触实际存档。
+//! 每个用例使用全新的 MySQL 测试角色，走选角快照与频道命令，不接触实际存档。
 use super::*;
 use dnf_game::character::experience::ExperienceLevels;
 use dnf_pvf::quest::Quest;
@@ -448,8 +448,9 @@ fn quest_catalog_audit() -> Result<()> {
     let root =
         std::path::PathBuf::from(std::env::var_os("DNF_QUEST_AUDIT").context("缺少输出路径")?);
     let cases: Value = serde_json::from_slice(&std::fs::read(root.join("cases.json"))?)?;
+    let fixture = crate::db::TestDatabase::new()?;
     let mut store = Store::open(
-        &":memory:".into(),
+        &fixture.path,
         &crate::Resources::Files(
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client/Script.pvf"),
         ),

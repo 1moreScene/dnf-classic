@@ -401,28 +401,26 @@ fn common_skill_guild_experience() -> Result<()> {
         &dnf_pvf::KeyMaterial::default(),
     )?;
     let rules = dnf_pvf::guild::GuildRules::load(&pvf)?;
-    let db = Connection::open_in_memory()?;
-    db.execute_batch(
-        "CREATE TABLE characters(character_id INTEGER PRIMARY KEY, level INTEGER);
-        INSERT INTO characters VALUES(1,15);",
-    )?;
-    schema(&db)?;
-    db.execute_batch(
-        "INSERT INTO guilds VALUES(1,'Citris','citris');
-        INSERT INTO guild_state(guild_id,master) VALUES(1,1);
-        INSERT INTO guild_members VALUES(1,1,1);",
-    )?;
+    let fixture = crate::db::TestDatabase::new()?;
+    let db = fixture.connect(&[1, 2])?;
+    db.execute("UPDATE characters SET level=15", [])?;
+    db.execute("INSERT INTO guilds VALUES(1,'Citris','citris')", [])?;
+    db.execute("INSERT INTO guild_state(guild_id,master) VALUES(1,1)", [])?;
+    db.execute("INSERT INTO guild_members VALUES(1,1,1)", [])?;
     let rates = ExperienceRates::load(&pvf)?;
     assert_eq!(rates.bonus(&db, 1, 0, 199)?, 0);
-    db.execute_batch("INSERT INTO characters VALUES(2,15);INSERT INTO guild_members VALUES(2,1,0);INSERT INTO guild_skills VALUES(1,201,1);")?;
+    db.execute("INSERT INTO guild_members VALUES(2,1,0)", [])?;
+    db.execute("INSERT INTO guild_skills VALUES(1,201,1)", [])?;
     for job in 0..6 {
         assert_eq!(rates.bonus(&db, 1, job, 199)?, 1);
         assert_eq!(rates.bonus(&db, 2, job, 199)?, 0);
     }
-    db.execute_batch("UPDATE guild_members SET grade=4 WHERE character_id=2; UPDATE guild_skills SET skill_level=20;")?;
+    db.execute("UPDATE guild_members SET grade=4 WHERE character_id=2", [])?;
+    db.execute("UPDATE guild_skills SET skill_level=20", [])?;
     assert_eq!(rates.bonus(&db, 2, 0, 199)?, 39);
     assert_eq!(rates.bonus(&db, 2, 0, u32::MAX)?, u32::MAX / 5);
-    db.execute_batch("DELETE FROM guild_members WHERE character_id=2; DELETE FROM guild_skills;")?;
+    db.execute("DELETE FROM guild_members WHERE character_id=2", [])?;
+    db.execute("DELETE FROM guild_skills", [])?;
     assert_eq!(rates.bonus(&db, 2, 0, 199)?, 0);
     charge(&db, &rules, 1, true)?;
     charge(&db, &rules, 1, false)?;

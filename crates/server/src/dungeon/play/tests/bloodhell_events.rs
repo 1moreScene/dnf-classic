@@ -79,11 +79,11 @@ fn enter(
 fn bloodhell_event_seal() -> Result<()> {
     let pvf = archive()?;
     let maps = MapCatalog::load(&pvf)?;
-    let db = crate::db::Connection::open_in_memory()?;
-    db.execute_batch("CREATE TABLE dnf_event_log(event_type INTEGER PRIMARY KEY,start_time INTEGER,end_time INTEGER);")?;
+    let fixture = crate::db::TestDatabase::new()?;
+    let db = fixture.connect(&[])?;
     for (mode, random) in [(0, false), (1, false), (0, true)] {
         let (entry, mut off) = enter(&pvf, &maps, mode, random, &db, 11)?;
-        db.execute("INSERT INTO dnf_event_log VALUES(36,0,0)", [])?;
+        db.execute("INSERT INTO dnf_event_log(event_type,start_time,end_time) VALUES(36,0,0)", [])?;
         let (active, mut combat) = enter(&pvf, &maps, mode, random, &db, 11)?;
         let script = entry.script();
         let first = script.event_monster.as_ref().unwrap();
@@ -186,9 +186,9 @@ fn bloodhell_event_seal() -> Result<()> {
 fn bloodhell_event_return() -> Result<()> {
     let pvf = archive()?;
     let maps = MapCatalog::load(&pvf)?;
-    let db = crate::db::Connection::open_in_memory()?;
-    db.execute_batch("CREATE TABLE dnf_event_log(event_type INTEGER PRIMARY KEY,start_time INTEGER,end_time INTEGER);
-        INSERT INTO dnf_event_log VALUES(36,0,0);")?;
+    let fixture = crate::db::TestDatabase::new()?;
+    let db = fixture.connect(&[])?;
+    db.execute_batch("INSERT INTO dnf_event_log(event_type,start_time,end_time) VALUES(36,0,0);")?;
     // 种子 2 连续两次抽中起点，去重后只生成一份。位置继续取同一序列的第 0 行。
     let (mut entry, mut combat) = enter(&pvf, &maps, 1, false, &db, 2)?;
     assert_eq!(combat.event_monster_plan.len(), 1);
@@ -323,13 +323,11 @@ fn bloodhell_champions() -> Result<()> {
     Ok(())
 }
 
-/// 在内存库生成真实选角资料和频道成员，避免直接改写存活表或模拟死亡确认。
+/// 在隔离 MySQL 库生成真实选角资料和频道成员，避免直接改写存活表或模拟死亡确认。
 pub(super) fn blast_session(store: &mut Store) -> Result<Session> {
-    store.database.execute_batch(
-        "INSERT INTO accounts(account_id,account_name,password) VALUES(1,'bloodhell','');
-         INSERT INTO characters(character_id,account_id,slot_index,name,job,grow_type,pvp_grade,level)
-         VALUES(1,1,0,'禁地频道测试',0,0,0,39);",
-    )?;
+    store.database.execute("INSERT INTO accounts(account_id,account_name,password) VALUES(1,'bloodhell','')", [])?;
+    store.database.execute("INSERT INTO characters(character_id,account_id,slot_index,name,job,grow_type,pvp_grade,level)
+         VALUES(1,1,0,'禁地频道测试',0,0,0,39)", [])?;
     store.leases.insert(1);
     let mut row = store.list(1)?.pop().context("缺少角色")?;
     let (frames, _, _, _) = store.player_frames(&mut row, 1, crate::stamina::Phase::Login)?;
@@ -445,8 +443,9 @@ fn bloodhell_event_vehemos_device_gate() -> Result<()> {
 
 /// 两种末只死亡共用真实王者级加载、奖励、清场和跨房校验。
 fn run_gate(device_last: bool) -> Result<()> {
+    let fixture = crate::db::TestDatabase::new()?;
     let mut store = Store::open(
-        &":memory:".into(),
+        &fixture.path,
         &crate::Resources::Files(
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client/Script.pvf"),
         ),

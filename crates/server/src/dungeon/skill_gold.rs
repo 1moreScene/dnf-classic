@@ -164,12 +164,8 @@ fn summoner_sandor_gold() -> Result<()> {
 #[test]
 fn summoner_material_transaction() -> Result<()> {
     use dnf_protocol::inventory::{Item, Material};
-    let mut db = crate::db::Connection::open_in_memory()?;
-    db.execute_batch(
-        "CREATE TABLE characters(character_id INTEGER PRIMARY KEY);
-        INSERT INTO characters VALUES(1);",
-    )?;
-    crate::player_store::schema(&db)?;
+    let fixture = crate::db::TestDatabase::new()?;
+    let mut db = fixture.connect(&[1])?;
     db.execute_batch("INSERT INTO character_progress(character_id,gold) VALUES(1,110);")?;
     let mut data = PlayerData::default();
     let gold = Material {

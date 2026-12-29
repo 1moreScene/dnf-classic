@@ -7,8 +7,8 @@ fn spine_layouts_and_spawns() -> Result<()> {
     let pvf = archive()?;
     let maps = MapCatalog::load(&pvf)?;
     let world = WorldMap::load(&pvf, 4)?;
-    let db = crate::db::Connection::open_in_memory()?;
-    db.execute_batch("CREATE TABLE dnf_event_log(event_type INTEGER PRIMARY KEY,start_time INTEGER,end_time INTEGER);")?;
+    let fixture = crate::db::TestDatabase::new()?;
+    let db = fixture.connect(&[])?;
     for (dungeon_index, maze_index, boss_position, mode) in [
         (25, 0u8, [1, 2], 0),
         (25, 0, [1, 2], 1),
@@ -133,7 +133,7 @@ fn spine_layouts_and_spawns() -> Result<()> {
         }
         combat.plan_event_monsters(&pvf, &entry, &db, |_| panic!("活动关闭时不抽取"))?;
         assert!(combat.event_monster_plan.is_empty());
-        db.execute("INSERT INTO dnf_event_log VALUES(36,0,0)", [])?;
+        db.execute("INSERT INTO dnf_event_log(event_type,start_time,end_time) VALUES(36,0,0)", [])?;
         let mut events = Combat::default();
         if first {
             events.plan_event_monsters(&pvf, &entry, &db, |_| 0)?;

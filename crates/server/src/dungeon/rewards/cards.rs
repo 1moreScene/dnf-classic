@@ -182,10 +182,8 @@ fn paid_card_atomic() -> Result<()> {
                 .transpose()
         })
         .context("empty reward table")??;
-    let db = crate::db::Connection::open_in_memory()?;
-    db.execute_batch("CREATE TABLE characters(character_id INTEGER PRIMARY KEY); INSERT INTO characters VALUES(1);")?;
-    crate::player_store::schema(&db)?;
-    crate::mail::schema(&db)?;
+    let fixture = crate::db::TestDatabase::new()?;
+    let db = fixture.connect(&[1])?;
     db.execute_batch("INSERT INTO character_progress(character_id,gold) VALUES(1,99)")?;
     let p = ClearCards {
         cost: 100,
@@ -243,9 +241,8 @@ fn paid_card_atomic() -> Result<()> {
         )?,
         128
     );
-    db.execute_batch(
-        "DELETE FROM character_items WHERE slot=40; UPDATE character_progress SET gold=100;",
-    )?;
+    db.execute("DELETE FROM character_items WHERE slot=40", [])?;
+    db.execute("UPDATE character_progress SET gold=100", [])?;
     let frames = marked
         .claim(&db, 1, &rules, 1)?
         .context("missing marked equipment")?;

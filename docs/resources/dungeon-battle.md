@@ -188,7 +188,7 @@
 
 `tests/test_vehemos_digestive.py` 在隔离映像中以 D4D9C4 和 DA2DF4 执行攻击归属和命令 42 的组装，替换外部对象查询、时钟、控制权及发包接口。Rust 回归覆盖天帷禁地 6003 的消化液、黑暗玄廊 2205 的吊灯、延迟扣血、中毒、确认前后的门和跨房旧 UID。
 
-频道测试 `ordinary_rooms` 从 69 种普通布局展开 821 张候选 MAP。按图去重后，对本次生成时位于图内的 6558 条敌对 MOB 行和 46 条敌对 APC 行，分别核验控制席和其他席位的报告权。这项测试仅使用摆放坐标构造 42，不模拟各图机关。洛兰的 `test_party_combat.PartyCombat.test_unowned_monster_death` 用两条实际频道连接依次检查 06 换主、越界、广播 38、经验 37 及重复报告。
+频道测试 `ordinary_rooms` 从 71 种普通布局展开 842 张候选 MAP。按图去重后，对本次生成时位于图内的 6698 条敌对 MOB 行和 48 条敌对 APC 行，分别核验控制席和其他席位的报告权。这项测试仅使用摆放坐标构造 42，不模拟各图机关。洛兰的 `test_party_combat.PartyCombat.test_unowned_monster_death` 用两条实际频道连接依次检查 06 换主、越界、广播 38、经验 37 及重复报告。
 
 地址以本页所列的 `raw-exe/DNF.exe` 为准。可逐段核对[原映像与脚本摘要](evidence/dungeon-exe.json)内的 `monster_die_effect`、`room_rest` 和[执行取样](evidence/monster-death.json)。这里覆盖普通显示模式和已接入的地下城怪物。
 

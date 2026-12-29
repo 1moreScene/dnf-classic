@@ -131,7 +131,7 @@ impl DimensionEntry {
     }
 }
 
-/// 用实际 DGN、WDM、SQLite 约束核对四席、移交队长、跨日重置及日期回拨。
+/// 用实际 DGN、WDM、MySQL 约束核对四席、移交队长、跨日重置及日期回拨。
 #[test]
 fn dimension_dungeon_daily_and_seats() -> Result<()> {
     let archive = dnf_pvf::Archive::open(
@@ -141,7 +141,8 @@ fn dimension_dungeon_daily_and_seats() -> Result<()> {
         )),
         &Default::default(),
     )?;
-    let db = Store::open_sqlite(&":memory:".into(), &dnf_pvf::pvp::Rules::load(&archive)?)?;
+    let fixture = crate::db::TestDatabase::new()?;
+    let db = fixture.connect(&[1, 2, 3, 4])?;
     let world = WorldMap::load(&archive, 13)?;
     let script = DungeonScript::load(&archive, 64)?;
     let required: Vec<_> = world
@@ -153,12 +154,7 @@ fn dimension_dungeon_daily_and_seats() -> Result<()> {
     assert_eq!(required, [5155]);
     let entry = DimensionEntry::new(&script, true, required).context("missing DGN rule")?;
     assert_eq!((entry.group, entry.limit, entry.necessary), (3, 3, 4));
-    db.execute_batch(
-        "INSERT INTO accounts(account_id,account_name,password) VALUES(1,'test','');
-         INSERT INTO characters(character_id,account_id,slot_index,name,job)
-         VALUES(1,1,0,'甲',0),(2,1,1,'乙',0),(3,1,2,'丙',0),(4,1,3,'丁',0);
-         INSERT INTO character_quests SELECT character_id,5155,0 FROM characters;",
-    )?;
+    db.execute("INSERT INTO character_quests SELECT character_id,5155,0 FROM characters", [])?;
     let seats = [Some((11, 1)), Some((12, 2)), Some((13, 3)), Some((14, 4))];
     let before = crate::stamina::day(86400 - 7201);
     let after = crate::stamina::day(86400 - 7200);
