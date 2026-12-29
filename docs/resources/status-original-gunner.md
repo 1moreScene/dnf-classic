@@ -1,4 +1,4 @@
-# 男女神枪手尚未接入玩家施放流程的九组 BUFF
+# 男女神枪手的装填、武器、机器人和伪装 BUFF
 
 本地 Citris-60 的 [版本指纹和总表](status-icon-audit.md)。原版地址为 raw-exe/DNF.exe 的 PE32 虚拟地址。按职业编号 2、5 各自在 skill/skilllist.lst 下查表，文件分别位于 skill/gunner 和 skill/atgunner。下列等级列 L、静态列 S 从零开始，数值为地下城一级样本。技能和头顶图像编号用十进制，附加分类和界面前景用十六进制。已有玩家入口的 30、33、37 另见[实装核查](status-audit-gunner-priest.md)。
 
@@ -50,4 +50,8 @@
 * 60 在 728936 取 +34CC，728A81…728ABD 以 1 + L1 × 0.01 写 +34D0。6FF1D0…6FF221 检查附加 +68、+644 和 6FDBD0 后再乘入倍率。
 * 62 在 72894D 取 +34F0，728B00…728B29 按性别选择 Character/Gunner/Custom 或 AT_Custom 下的 SubWeaponStuckDown.equ，经 4F7670 装入 +3508。728B8D、728BC0 用 L1 × 0.1、L2 × 0.01 写 +34F4、+34FC，6FF264…6FF27F 检查 +68。另设的装备外观未做逐帧比对。
 
-以上为原版静态证据。未新增九项技能、生成库存、指定移动端占位或以技能图标替代状态帧。未核实的部分还包括原客户端跨房持续、驱散时序及实际联网画面。
+## 项目入口与验收范围
+
+两份枪手表的上述九项都已有玩家入口。1、2、31、38 走 [ammo.rs](../../crates/game/src/jobs/gunner/ammo.rs) 的选择、分配与附加，43、46、50 走 [机械师](../pvf-script/gunner-mechanic.md) 的伪装、机械改良与引爆，60 走[死亡左轮](../pvf-script/gunner-ranger.md)，62 走[潜能爆发](../pvf-script/gunner-launcher.md)。各项保留原版受体与显示方式。头顶图像、机器人光环和下栏能力图分开登记。
+
+`skill_status_command_inventory` 用各职业的实际技能列表检查站立时的允许位。`tests/test_status_skill_audit.py` 独立对照原档、图鉴与原指令。两项检查均不覆盖原客户端的跨房持续、驱散时序和真机联机画面。

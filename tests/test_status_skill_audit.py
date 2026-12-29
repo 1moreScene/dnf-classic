@@ -78,8 +78,8 @@ PRIEST = {
     13: ('状态 3 同队入圈，十字架和念珠共用 01，图腾、镰刀、战斧各取一帧',
          [(15, 1), (0, 1), (10, 1), (11, 1), (33, -1)]),
 }
-# 以下三组只描述同版 EXE。已加载 SKL 的角色仍须通过自己的指令允许表。
-ORIGINAL_GUNNER = {
+# 这九项的原版头顶图像、武器附加与机器人指令另有记录，需同时核对玩家技能允许表。
+GUNNER_EFFECTS = {
     1: ('装填，受体头顶 13，攻击命中另计', []),
     2: ('装填，受体头顶 14，攻击命中另计', []),
     31: ('本人或所选枪手的限时贯穿附加，头顶 51', []),
@@ -90,6 +90,8 @@ ORIGINAL_GUNNER = {
     60: ('完成施放，本人头顶 35', []),
     62: ('完成施放，本人头顶 36', []),
 }
+GUNNER.update(GUNNER_EFFECTS)
+# 以下两组为圣职者原版证据。
 ORIGINAL_BLESS = {
     7: ('选中者的武器物攻，头顶 41', [(4, 1)]),
     19: ('选中者的生命与法力上限附加，头顶 43', []),
@@ -115,8 +117,8 @@ ORIGINAL_FIELD = {
 }
 JOBS = [
     ('swordman', '鬼剑士', 122, SWORD, 0), ('fighter', '格斗家', 125, FIGHTER, 0),
-    ('gunner', '男神枪手', 120, GUNNER, 9), ('mage', '魔法师', 138, MAGE, 0),
-    ('priest', '圣职者', 130, PRIEST, 19), ('atgunner', '女神枪手', 120, GUNNER, 9),
+    ('gunner', '男神枪手', 120, GUNNER, 0), ('mage', '魔法师', 138, MAGE, 0),
+    ('priest', '圣职者', 130, PRIEST, 19), ('atgunner', '女神枪手', 120, GUNNER, 0),
 ]
 
 
@@ -152,11 +154,11 @@ def inventory():
                 state = '通用' if index in COMMON else '职业'
                 doc = 'swordman' if index in COMMON else 'gunner-priest' if job.endswith('gunner') or job == 'priest' else job
                 doc = f'status-audit-{doc}.md'
+                if job.endswith('gunner') and index in GUNNER_EFFECTS:
+                    doc = 'status-original-gunner.md'
             else:
                 state = '未实装'
-                if job.endswith('gunner'):
-                    item, doc = ORIGINAL_GUNNER[index], 'status-original-gunner.md'
-                elif job == 'priest' and index in ORIGINAL_BLESS:
+                if job == 'priest' and index in ORIGINAL_BLESS:
                     item, doc = ORIGINAL_BLESS[index], 'status-original-priest-bless.md'
                 else:
                     assert job == 'priest'
@@ -178,7 +180,7 @@ class SkillAudit(unittest.TestCase):
         """复查六职业命令、通用技能重复数及原始名称。"""
         rows = inventory()
         self.assertEqual(rows, TABLE.read_text())
-        self.assertEqual([rows.count('\t'+key+'\t') for key in ('通用', '职业', '未实装')], [18, 54, 37])
+        self.assertEqual([rows.count('\t'+key+'\t') for key in ('通用', '职业', '未实装')], [18, 72, 19])
 
     def test_original_gunner(self):
         """核对共用表、七种头顶图像和机械改良受益对象，避免把机械属性给持有者。"""
@@ -211,7 +213,7 @@ class SkillAudit(unittest.TestCase):
             links = re.findall(r'href="#frame-([0-9A-F]{2})"', markup)
             self.assertEqual(links, [] if frames == '无' else frames.split('、'))
             self.assertTrue(set(links) <= sources)
-        self.assertEqual(counts, {'有能力帧': 31, '无能力帧': 41, '未实装': 37})
+        self.assertEqual(counts, {'有能力帧': 31, '无能力帧': 59, '未实装': 19})
 
 
 if __name__ == '__main__':

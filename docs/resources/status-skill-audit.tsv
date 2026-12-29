@@ -36,18 +36,18 @@
 格斗家	175	跃翔	通用	38	完成施放，跳跃力	skill/fighter/jumppowerup.skl	status-audit-swordman.md
 格斗家	176	远古记忆	通用	02	完成施放，智力	skill/fighter/magicalattackup.skl	status-audit-swordman.md
 格斗家	180	不屈意志	通用	无	完成施放，施法中按概率判定霸体，独立头顶图像	skill/fighter/superarmoroncast.skl	status-audit-swordman.md
-男神枪手	1	爆炎弹	未实装	无	装填，受体头顶 13，攻击命中另计	skill/gunner/flamebullet.skl	status-original-gunner.md
-男神枪手	2	冰冻弹	未实装	无	装填，受体头顶 14，攻击命中另计	skill/gunner/freezebullet.skl	status-original-gunner.md
+男神枪手	1	爆炎弹	职业	无	装填，受体头顶 13，攻击命中另计	skill/gunner/flamebullet.skl	status-original-gunner.md
+男神枪手	2	冰冻弹	职业	无	装填，受体头顶 14，攻击命中另计	skill/gunner/freezebullet.skl	status-original-gunner.md
 男神枪手	30	银弹	职业	无	装填到本人或支援对象，消耗发数，头顶图像 15	skill/gunner/silverbullet.skl	status-audit-gunner-priest.md
-男神枪手	31	穿甲弹	未实装	无	本人或所选枪手的限时贯穿附加，头顶 51	skill/gunner/improvepiercing.skl	status-original-gunner.md
+男神枪手	31	穿甲弹	职业	无	本人或所选枪手的限时贯穿附加，头顶 51	skill/gunner/improvepiercing.skl	status-original-gunner.md
 男神枪手	33	空中射击	职业	无	完成施放，跳射次数，头顶图像 17	skill/gunner/stayonjumpshoot.skl	status-audit-gunner-priest.md
 男神枪手	37	浮空铲	职业	无	完成施放，滑铲命中，头顶图像 18	skill/gunner/highanglesliding.skl	status-audit-gunner-priest.md
-男神枪手	38	硬直弹	未实装	无	本人或所选枪手的限时硬直附加，头顶 50	skill/gunner/improvehitdelay.skl	status-original-gunner.md
-男神枪手	43	伪装	未实装	无	范围内角色获得伪装附加	skill/gunner/camouflage.skl	status-original-gunner.md
-男神枪手	46	机械改良	未实装	无	本人头顶 19，光环能力仅给限定机器人	skill/gunner/robotics.skl	status-original-gunner.md
-男神枪手	50	机械引爆	未实装	无	向本人所属机器人下达引爆指令	skill/gunner/robotsexplosion.skl	status-original-gunner.md
-男神枪手	60	死亡左轮	未实装	无	完成施放，本人头顶 35	skill/gunner/revolvercriticaldamageup.skl	status-original-gunner.md
-男神枪手	62	潜能爆发	未实装	无	完成施放，本人头顶 36	skill/gunner/subweaponstuckdown.skl	status-original-gunner.md
+男神枪手	38	硬直弹	职业	无	本人或所选枪手的限时硬直附加，头顶 50	skill/gunner/improvehitdelay.skl	status-original-gunner.md
+男神枪手	43	伪装	职业	无	范围内角色获得伪装附加	skill/gunner/camouflage.skl	status-original-gunner.md
+男神枪手	46	机械改良	职业	无	本人头顶 19，光环能力仅给限定机器人	skill/gunner/robotics.skl	status-original-gunner.md
+男神枪手	50	机械引爆	职业	无	向本人所属机器人下达引爆指令	skill/gunner/robotsexplosion.skl	status-original-gunner.md
+男神枪手	60	死亡左轮	职业	无	完成施放，本人头顶 35	skill/gunner/revolvercriticaldamageup.skl	status-original-gunner.md
+男神枪手	62	潜能爆发	职业	无	完成施放，本人头顶 36	skill/gunner/subweaponstuckdown.skl	status-original-gunner.md
 男神枪手	175	跃翔	通用	38	完成施放，跳跃力	skill/gunner/jumppowerup.skl	status-audit-swordman.md
 男神枪手	176	远古记忆	通用	02	完成施放，智力	skill/gunner/magicalattackup.skl	status-audit-swordman.md
 男神枪手	180	不屈意志	通用	无	完成施放，施法中按概率判定霸体，独立头顶图像	skill/gunner/superarmoroncast.skl	status-audit-swordman.md
@@ -93,18 +93,18 @@
 圣职者	175	跃翔	通用	38	完成施放，跳跃力	skill/priest/jumppowerup.skl	status-audit-swordman.md
 圣职者	176	远古记忆	通用	02	完成施放，智力	skill/priest/magicalattackup.skl	status-audit-swordman.md
 圣职者	180	不屈意志	通用	无	完成施放，施法中按概率判定霸体，独立头顶图像	skill/priest/superarmoroncast.skl	status-audit-swordman.md
-女神枪手	1	爆炎弹	未实装	无	装填，受体头顶 13，攻击命中另计	skill/atgunner/flamebullet.skl	status-original-gunner.md
-女神枪手	2	冰冻弹	未实装	无	装填，受体头顶 14，攻击命中另计	skill/atgunner/freezebullet.skl	status-original-gunner.md
+女神枪手	1	爆炎弹	职业	无	装填，受体头顶 13，攻击命中另计	skill/atgunner/flamebullet.skl	status-original-gunner.md
+女神枪手	2	冰冻弹	职业	无	装填，受体头顶 14，攻击命中另计	skill/atgunner/freezebullet.skl	status-original-gunner.md
 女神枪手	30	银弹	职业	无	装填到本人或支援对象，消耗发数，头顶图像 15	skill/atgunner/silverbullet.skl	status-audit-gunner-priest.md
-女神枪手	31	穿甲弹	未实装	无	本人或所选枪手的限时贯穿附加，头顶 51	skill/atgunner/improvepiercing.skl	status-original-gunner.md
+女神枪手	31	穿甲弹	职业	无	本人或所选枪手的限时贯穿附加，头顶 51	skill/atgunner/improvepiercing.skl	status-original-gunner.md
 女神枪手	33	空中射击	职业	无	完成施放，跳射次数，头顶图像 17	skill/atgunner/stayonjumpshoot.skl	status-audit-gunner-priest.md
 女神枪手	37	浮空铲	职业	无	完成施放，滑铲命中，头顶图像 18	skill/atgunner/highanglesliding.skl	status-audit-gunner-priest.md
-女神枪手	38	硬直弹	未实装	无	本人或所选枪手的限时硬直附加，头顶 50	skill/atgunner/improvehitdelay.skl	status-original-gunner.md
-女神枪手	43	伪装	未实装	无	范围内角色获得伪装附加	skill/atgunner/camouflage.skl	status-original-gunner.md
-女神枪手	46	机械改良	未实装	无	本人头顶 19，光环能力仅给限定机器人	skill/atgunner/robotics.skl	status-original-gunner.md
-女神枪手	50	机械引爆	未实装	无	向本人所属机器人下达引爆指令	skill/atgunner/robotsexplosion.skl	status-original-gunner.md
-女神枪手	60	死亡左轮	未实装	无	完成施放，本人头顶 35	skill/atgunner/revolvercriticaldamageup.skl	status-original-gunner.md
-女神枪手	62	潜能爆发	未实装	无	完成施放，本人头顶 36	skill/atgunner/subweaponstuckdown.skl	status-original-gunner.md
+女神枪手	38	硬直弹	职业	无	本人或所选枪手的限时硬直附加，头顶 50	skill/atgunner/improvehitdelay.skl	status-original-gunner.md
+女神枪手	43	伪装	职业	无	范围内角色获得伪装附加	skill/atgunner/camouflage.skl	status-original-gunner.md
+女神枪手	46	机械改良	职业	无	本人头顶 19，光环能力仅给限定机器人	skill/atgunner/robotics.skl	status-original-gunner.md
+女神枪手	50	机械引爆	职业	无	向本人所属机器人下达引爆指令	skill/atgunner/robotsexplosion.skl	status-original-gunner.md
+女神枪手	60	死亡左轮	职业	无	完成施放，本人头顶 35	skill/atgunner/revolvercriticaldamageup.skl	status-original-gunner.md
+女神枪手	62	潜能爆发	职业	无	完成施放，本人头顶 36	skill/atgunner/subweaponstuckdown.skl	status-original-gunner.md
 女神枪手	175	跃翔	通用	38	完成施放，跳跃力	skill/atgunner/jumppowerup.skl	status-audit-swordman.md
 女神枪手	176	远古记忆	通用	02	完成施放，智力	skill/atgunner/magicalattackup.skl	status-audit-swordman.md
 女神枪手	180	不屈意志	通用	无	完成施放，施法中按概率判定霸体，独立头顶图像	skill/atgunner/superarmoroncast.skl	status-audit-swordman.md

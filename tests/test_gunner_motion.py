@@ -160,33 +160,40 @@ class GunnerMotion(unittest.TestCase):
     def test_impacts(self):
         """两性三种初装子弹在地面、左右墙、超时、命中目标时只进入对应的回调。"""
         for job in (2,5):
-            for mode, x, effect in [('down',474,'floor'), ('jump',400,'floor'), ('left',474,'wall'),
-                                    ('right',474,'wall'), ('timeout',338,None), ('hit',474,None)]:
+            # 固定时钟下，X=474 的右射会在碰墙前到期；保留该组，并从更接近右墙处验证碰撞。
+            # 较晚的男枪跳射同样会先耗尽 PTL 寿命，不能把自然到期当成命中地面。
+            cases = [('down',474,'floor'), ('jump',400,'floor'), ('left',474,'wall'),
+                     ('right',614,'wall'), ('right_timeout',474,None), ('timeout',338,None), ('hit',474,None)]
+            if job == 2:
+                cases.append(('jump_timeout',400,None))
+            for mode, x, effect in cases:
                 with self.subTest(job=job, mode=mode):
                     r = Replay()
                     r.events.append(dict(type='place',position=[x,234,0],facing_right=mode!='left'))
                     if mode == 'down':
                         r.key('ArrowDown')
-                    if mode == 'jump':
+                    if mode in ('jump','jump_timeout'):
                         tap(r,'KeyC')
-                        r.tick(160)
-                    if mode in ('hit','right'):
+                        r.tick(112 if mode == 'jump' else 160)
+                    target = mode in ('hit','right','right_timeout')
+                    if target:
                         r.events.append(dict(type='place',target=True,position=[630 if mode=='hit' else 935,234,0]))
                     tap(r,'KeyX')
                     for step in range(68):
                         r.tick(16)
                         r.checkpoint(str(step))
-                    states = play(job, r, mode in ('hit','right'))
+                    states = play(job, r, target)
                     samples = [states[str(i)] for i in range(68)]
                     flying = [i for i,s in enumerate(samples) if s['objects']]
                     self.assertTrue(flying)
                     self.assertFalse(samples[-1]['objects'])
-                    if mode in ('hit','right'):
+                    if target:
                         self.assertEqual(len(samples[-1]['target']['hits']), int(mode=='hit'))
                     visible = [(i,e) for i,s in enumerate(samples) for e in s['world_effects']]
                     if effect is None:
                         self.assertFalse(visible)
                         continue
+                    self.assertTrue(visible, (job, mode, samples[flying[-1]]['objects']))
                     self.assertEqual(visible[0][0], flying[-1]+1)
                     self.assertEqual(len(visible), 15)
                     self.assertEqual({e['frame'] for _,e in visible}, {0,1,2,3})

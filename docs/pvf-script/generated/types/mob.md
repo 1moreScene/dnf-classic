@@ -137,7 +137,7 @@
 | [fire attack] | 1 | 1 | sample/monstersample.mob:94 | 两个整数，按等级排列的属性端点。 已解析，完整运行时效果待核对。 |
 | [fire resistance] | 358 | 357 | monster/magma/goliath.mob:29 | 两端属性抗性，按等级插值后写入受击方属性。 |
 | [fix move direction] | 0 | 0 | 原客户端 E9D228 | 905B89 读取非零整数置位。5017A0 在状态 0 有目标时默认比较双方 X，置位后改用水平移动方向，停止时保留朝向。与 7AB760 的转向参数分开。 |
-| [floating height] | 492 | 492 | monster/new_flydragon/summon_serimalion.mob:4 | 浮空高度，整数。实例 +1F0 参与地图通行；4C3370/4C35D0 的命令图形创建 Y 减此值，Z 另加对象身高。 |
+| [floating height] | 492 | 492 | monster/new_flydragon/summon_serimalion.mob:4 | 浮空高度，整数。903E91 写模板 +10，4AC840 写实例 +1F0。该值参与地图通行。60018 和 60041 经 94590F 调 500BB0，在 500C19 设定初始高度。7D0875 经 4CA263 至 4CA2D3 给出待机悬浮目标。4C3370/4C35D0 的命令图形创建 Y 减此值，Z 另加对象身高。 |
 | [flying mark] | 2 | 2 | monster/newmonsters/cartel/cypher/poltergeistobject/poltergeistobject.mob:9 | 声明时仅 1 开启悬浮标记，0 明确关闭。未声明时按原版悬浮高度、召唤资料与可见性判断。 |
 | [freeze resistance] | 333 | 329 | monster/magma/goliath.mob:44 | 按等级插值写入怪物异常状态抗性表，具体状态的结算覆盖范围各异。 |
 | [hell monster] | 8 | 8 | monster/cosmofiend/braze_grim.mob:47 | 整数非零置位。弱点追加伤害先按怪物类别处理，其他类别置位时整除 6，见[装备攻击](../../equipment-fields.md)。深渊组最后死亡的对象置位时不试抽该组的专属装备，见[深渊派对](../../hellparty-server.md)。 |

@@ -597,7 +597,7 @@ class PartyCombat(unittest.TestCase):
         self.duo(False, leave=True)
 
     @contextmanager
-    def streams(self, accounts, host, guest):
+    def streams(self, accounts, host, guest, *, isolate_config=False, touch_pad=False):
         """为每个独立进程安装同样的进图、加载、键盘输入和进程清理步骤。"""
         sync = dict(type='wait_server')
         host += [dict(type='click', control='worldmap-start'), sync]
@@ -611,10 +611,17 @@ class PartyCombat(unittest.TestCase):
                 path = self.root / f'party-{i}.json'
                 path.write_text(json.dumps(actions), encoding='utf8')
                 logs.append(paths[i].open('w', encoding='utf8'))
-                clients.append(subprocess.Popen([str(characters.CLIENT), '--characters', '--account', accounts[i],
+                env = dict(os.environ, DNF_PASSWORD=characters.FIXTURE_PASSWORD)
+                if isolate_config:
+                    folder = self.root / f'party-config-{i}'
+                    folder.mkdir()
+                    env['DNF_CONFIG_DIR'] = str(folder)
+                # 与 test_touch_party 共用正式移动端输入和 HUD，默认回放沿用键盘。
+                controls = ['--touch-pad'] if touch_pad else []
+                clients.append(subprocess.Popen([str(characters.CLIENT), '--characters', *controls, '--account', accounts[i],
                         '--server', '%s:%d' % self.address, '--events', str(path), '--inspect'],
                         cwd=characters.ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=logs[i],
-                        env=dict(os.environ, DNF_PASSWORD=characters.FIXTURE_PASSWORD), text=True, encoding='utf8'))
+                        env=env, text=True, encoding='utf8'))
             yield clients
         finally:
             for client in clients:
