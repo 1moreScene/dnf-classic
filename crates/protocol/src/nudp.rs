@@ -1,4 +1,6 @@
 //! 固定 Citris 版本 NUDPCore：可靠队列、非可靠队列及确认块；游戏正文与频道帧分离。
+mod dispatch;
+pub use dispatch::LocalMessages;
 use crate::Reader;
 use anyhow::{Result, bail, ensure};
 use serde::{Deserialize, Serialize};
@@ -186,7 +188,8 @@ struct Pending {
 pub struct NUDPCore {
     pub local_slot: u8,
     peers: BTreeMap<u8, NudpPeer>,
-    deliveries: VecDeque<(u8, Vec<u8>)>,
+    singles: VecDeque<(u8, Vec<u8>)>,
+    aggregates: VecDeque<(u8, Vec<u8>)>,
     flushed_ms: u32,
 }
 impl NUDPCore {
@@ -224,7 +227,8 @@ impl NUDPCore {
     /// 原移除连接销毁全部可靠及非可靠队列。
     pub fn remove(&mut self, slot: u8) {
         self.peers.remove(&slot);
-        self.deliveries.retain(|(sender, _)| *sender != slot);
+        self.singles.retain(|(sender, _)| *sender != slot);
+        self.aggregates.retain(|(sender, _)| *sender != slot);
     }
     /// 可靠消息先加入原二字节长度的聚合缓冲；非可靠消息单独发出并使用独立序号。
     pub fn send(
@@ -337,7 +341,7 @@ impl NUDPCore {
                                 consumed += 2 + length;
                             }
                             reader.finish()?;
-                            self.deliveries
+                            self.aggregates
                                 .extend(messages.into_iter().map(|body| (expected_slot, body)));
                         }
                     }
@@ -350,7 +354,7 @@ impl NUDPCore {
                 } => {
                     if !payload.is_empty() && sequence >= peer.receive_unreliable {
                         peer.receive_unreliable = sequence.wrapping_add(1);
-                        self.deliveries.push_back((expected_slot, payload));
+                        self.singles.push_back((expected_slot, payload));
                     }
                 }
             }
@@ -401,7 +405,19 @@ impl NUDPCore {
     }
     /// 场景消费者只领取一次原应用消息；窗口绘制没有接收和回送副作用。
     pub fn drain(&mut self) -> impl Iterator<Item = (u8, Vec<u8>)> + '_ {
-        self.deliveries.drain(..)
+        self.drain_phases().map(|(_, slot, bytes)| (slot, bytes))
+    }
+    /// 后台收件可比一帧快。保留单包与聚合段的来源，直到主线程取完本轮数据。
+    pub(crate) fn drain_phases(&mut self) -> impl Iterator<Item = (bool, u8, Vec<u8>)> + '_ {
+        // BDF0E5…BDF2C4 先取完 BE19A0 的单包，再交付 BE1A90 聚合包内各段。
+        // BE19A0、BE1A90 每次从槽 0 重新查找。稳定排序保留同槽内的数据报及聚合段次序。
+        for phase in [&mut self.singles,&mut self.aggregates] {
+            if !phase.iter().map(|(slot,_)| *slot).is_sorted() {
+                phase.make_contiguous().sort_by_key(|(slot,_)| *slot);
+            }
+        }
+        self.singles.drain(..).map(|(slot, p)| (false, slot, p))
+            .chain(self.aggregates.drain(..).map(|(slot, p)| (true, slot, p)))
     }
     /// 自动化报告真实未确认队列，不能以成功调用 send 作为对端已接收。
     pub fn pending(&self) -> usize {

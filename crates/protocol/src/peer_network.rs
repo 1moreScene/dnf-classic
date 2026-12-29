@@ -11,6 +11,26 @@ use std::{
     net::{Ipv4Addr, SocketAddr, SocketAddrV4, ToSocketAddrs, UdpSocket},
 };
 
+/// 传输阶段和席位来自 NUDPCore 的真实收件队列，不能由应用操作码或 actor_id 推测。
+#[derive(Default)]
+pub struct PeerInbox(Vec<(bool, u8, u16, PeerMessage)>);
+
+impl PeerInbox {
+    /// 空轮询无需唤醒主线程。
+    pub fn is_empty(&self) -> bool { self.0.is_empty() }
+
+    /// 同一场景轮次内可能发生多个套接字轮询，仍然只有一个单包阶段和一个聚合阶段。
+    pub fn append(&mut self, mut more: Self) { self.0.append(&mut more.0); }
+
+    /// BE19A0、BE1A90 均从最低有效席位重新取包，同席多次读取和段内顺序稳定。
+    pub fn ordered(mut self) -> impl Iterator<Item=(u16, PeerMessage)> {
+        if !self.0.iter().map(|r| (r.0, r.1)).is_sorted() {
+            self.0.sort_by_key(|r| (r.0, r.1));
+        }
+        self.0.into_iter().map(|(_, _, sender, message)| (sender, message))
+    }
+}
+
 pub const PARTY_IPINFO: u16 = 11;
 pub const SET_IP: u16 = 2;
 pub const RELAY_CAPACITY: usize = 51199;
@@ -768,6 +788,11 @@ impl PeerNetwork {
 
     /// 实际套接字轮询与可靠重发；所有游戏消息在主线程活动对象中消费。
     pub fn poll(&mut self, now_ms: u32) -> Result<Vec<(u16, PeerMessage)>> {
+        Ok(self.poll_inbox(now_ms)?.ordered().collect())
+    }
+
+    /// 后台线程只从设备中取出本批数据，交付顺序由本轮场景收件决定。
+    pub fn poll_inbox(&mut self, now_ms: u32) -> Result<PeerInbox> {
         self.now_ms = now_ms;
         if self.relay_connecting.is_some()
             || self
@@ -882,10 +907,10 @@ impl PeerNetwork {
         let delivered: Vec<_> = self
             .core
             .as_mut()
-            .map(|core| core.drain().collect())
+            .map(|core| core.drain_phases().collect())
             .unwrap_or_default();
         let mut result = Vec::new();
-        for (slot, bytes) in delivered {
+        for (aggregate, slot, bytes) in delivered {
             let Ok(message) = PeerMessage::decode(&bytes) else {
                 self.rejected_packets += 1;
                 continue;
@@ -924,7 +949,7 @@ impl PeerNetwork {
                     _ => self.rejected_packets += 1,
                 }
             } else if self.connections.get(&slot).is_some_and(|peer| peer.ready) {
-                result.push((self.connections[&slot].address.actor_id, message));
+                result.push((aggregate, slot, self.connections[&slot].address.actor_id, message));
             }
         }
         let checking: Vec<_> = self
@@ -951,7 +976,7 @@ impl PeerNetwork {
         for (slot, bytes) in packets {
             self.transmit(slot, &bytes, None)?;
         }
-        Ok(result)
+        Ok(PeerInbox(result))
     }
 }
 
@@ -1017,4 +1042,18 @@ fn pvp_delay_lifecycle() -> Result<()> {
     network.delay_incoming(265, &mut packets);
     assert!(packets.is_empty());
     Ok(())
+}
+
+/// 原场景一次收件可覆盖多次设备读取，不能将第一批聚合段提前到下一批单包之前。
+#[cfg(test)]
+#[test]
+fn multiple_poll_dispatch() {
+    let row = |group, slot, actor, opcode| (group, slot, actor, PeerMessage {
+        kind: 2, opcode, body: Vec::new(),
+    });
+    let mut inbox = PeerInbox(vec![row(false, 2, 9, 4), row(true, 2, 9, 0x15)]);
+    inbox.append(PeerInbox(vec![row(false, 1, 27, 7), row(true, 1, 27, 5),
+        row(true, 2, 9, 0x13), row(true, 2, 9, 0x14)]));
+    let actual = inbox.ordered().map(|(sender, m)| (sender, m.opcode)).collect::<Vec<_>>();
+    assert_eq!(actual, [(27, 7), (9, 4), (27, 5), (9, 0x15), (9, 0x13), (9, 0x14)]);
 }

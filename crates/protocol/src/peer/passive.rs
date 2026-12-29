@@ -225,6 +225,19 @@ impl<M> PassiveObjectPacket<M> {
     }
 }
 impl PassiveObjectPacket<ParticleMovement> {
+    /// 944F0D → 93CDB0 → 521F20 从 15h 取控制席的发射坐标，04h 的角色位置可以滞后。
+    /// 调用者先校验席位、出手资格和物件编号。此处核对两组归属、模板、参数、其余 PTL 字段及附加区。
+    pub fn matches_creation(&self, expected: &Self) -> bool {
+        let mut motion = expected.motion.clone();
+        motion.position = self.motion.position;
+        self.owner == expected.owner
+            && self.secondary == expected.secondary
+            && self.index == expected.index
+            && self.parameter == expected.parameter
+            && self.motion == motion
+            && self.data == expected.data
+    }
+
     /// 93BA69..93BC1E 共用来源、第二归属和数量。突发发射时各运动块年龄均为零。
     pub fn encode_burst(batch:&[Self])->Result<Vec<u8>>{
         let Some(first)=batch.first() else{anyhow::bail!("empty particle burst")};

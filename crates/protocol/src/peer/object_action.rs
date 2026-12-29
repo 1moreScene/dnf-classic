@@ -141,6 +141,8 @@ impl WarningChild {
             if let Ok(p) = Self::additional::<4>(&original)
                 .or_else(|_| Self::additional::<2>(&original))
                 .or_else(|_| Self::additional::<5>(&original))
+                // 717DEB、6865E0 量子爆弹的方向和三个 WORD。
+                .or_else(|_| Self::additional::<7>(&original))
                 .or_else(|_| Self::additional::<10>(&original))
                 .or_else(|_| Self::additional::<17>(&original))
                 .or_else(|_| Self::additional::<20>(&original))

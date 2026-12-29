@@ -86,19 +86,52 @@ pub struct SkillEffectPacket<const N:usize> {
 impl<const N:usize> SkillEffectPacket<N> {
     /// 写入 1A，不将技能数据混入物件 15 的参数。
     pub fn message(self)->PeerMessage {
+        self.message_with_data(&self.data)
+    }
+
+    /// 4F8E50 的附加区有固定和变长两类，统一用实际字节数书写外层长度。
+    fn message_with_data(&self, data:&[u8])->PeerMessage {
         let mut body=ids(&[self.identity]);
         body.push(self.skill);
-        body.extend((N as u32).to_le_bytes());
-        body.extend(self.data);
+        body.extend((data.len() as u32).to_le_bytes());
+        body.extend(data);
         PeerMessage{kind:2,opcode:CHANGE_SKILL_EFFECT,body}
     }
+
     /// 945CFC 读取外层数据，945D8B 交由指定角色的 +2B0 解读。
     pub fn decode_body(body:&[u8])->Result<Self>{
+        let (header,data)=SkillEffectPacket::<0>::decode_data(body)?;
+        ensure!(data.len()==N,"invalid skill effect length");
+        Ok(Self{identity:header.identity,skill:header.skill,data:data.try_into()?})
+    }
+}
+
+impl SkillEffectPacket<0> {
+    /// 707904 将 69 的一字节数量和一组从 1 开始的射击序号交给 4F8E50。
+    pub fn shot_numbers(&self,numbers:&[u8])->Result<PeerMessage>{
+        let mut data=vec![u8::try_from(numbers.len())?];
+        data.extend(numbers);
+        Ok(self.message_with_data(&data))
+    }
+
+    /// 同时验证 DWORD 长度、内部的 BYTE 数量和原发送顺序。
+    pub fn decode_shot_numbers(body:&[u8])->Result<(Self,&[u8])>{
+        let (header,data)=Self::decode_data(body)?;
+        let Some((&count,numbers))=data.split_first() else{anyhow::bail!("missing shot count")};
+        ensure!(count!=0 && numbers.len()==usize::from(count) && numbers[0]!=0 &&
+            numbers.windows(2).all(|a|a[0]<a[1]),"invalid shot numbers");
+        Ok((header,numbers))
+    }
+
+    /// 945CFC 只接受一个完整的 1A 正文，附加数据不复制。
+    fn decode_data(body:&[u8])->Result<(Self,&[u8])>{
         let mut r=Reader::new(body);
         let identity=identity(&mut r)?;
         let skill=r.u8()?;
-        ensure!(r.u32()? as usize==N && body.len()==N+9, "invalid skill effect length");
-        Ok(Self{identity,skill,data:r.take(N)?.try_into()?})
+        let n=r.u32()? as usize;
+        let data=r.take(n)?;
+        r.finish()?;
+        Ok((Self{identity,skill,data:[]},data))
     }
 }
 
@@ -126,6 +159,28 @@ pub struct SkillTargetPacket {
 }
 
 impl SkillTargetPacket {
+    /// 717FCF…718018 先由 728C60 写目标区字节数及内容，随后 5C42C0 追加两个有符号世界坐标。
+    pub fn detonation_message(&self, point: [i32;2]) -> Result<PeerMessage> {
+        ensure!(self.skill==50,"invalid detonation skill");
+        let mut data=Vec::new();
+        data.extend((2+4*u32::from(u16::try_from(self.targets.len())?)).to_le_bytes());
+        write_skill_targets(&mut data,&self.targets)?;
+        for v in point {data.extend(v.to_le_bytes());}
+        Ok(SkillEffectPacket{identity:self.identity,skill:self.skill,data:[]}.message_with_data(&data))
+    }
+
+    /// 7085C3 在 4EA520 前读出内层块，禁止截断、溢出和尾随数据。
+    pub fn decode_detonation(body:&[u8])->Result<(Self,[i32;2])>{
+        let (header,bytes)=SkillEffectPacket::<0>::decode_data(body)?;
+        ensure!(header.skill==50,"invalid detonation skill");
+        let mut r=Reader::new(bytes);
+        let length=r.u32()? as usize;
+        let targets=read_skill_targets(r.take(length)?)?;
+        let point=[r.u32()? as i32,r.u32()? as i32];
+        r.finish()?;
+        Ok((Self{identity:header.identity,skill:header.skill,targets},point))
+    }
+
     /// 690AD5、690D1C 通过同一 4F8E50 发出，内层数量只有一字节。
     pub fn byte_count_message(&self) -> Result<PeerMessage> {
         let count = u8::try_from(self.targets.len())?;
@@ -351,10 +406,15 @@ impl PassiveObjectHeader {
         let parameter = r.u32()? as i32;
         let id = identity(r)?;
         let motion = r.u8()?;
-        // 783C05 以受击者为第二归属，648350 还要核对 13 字节中的同一双标识。
-        ensure!(secondary == [u16::MAX, 0] || secondary == [u16::MAX; 2] || Some(secondary) == owner
-            || (index == 20021 && motion == 0 && owner.is_some() && secondary[0]!=u16::MAX),
-            "invalid object owner");
+        // 783C05 与 70AA53 以受击者为第二归属。648350 和 661DE0 再核对附加区内的双标识。
+        if index == 22244 {
+            ensure!(motion == 0 && owner.is_some() && Some(secondary) != owner
+                && !secondary.contains(&u16::MAX), "invalid C4 owner");
+        } else {
+            ensure!(secondary == [u16::MAX, 0] || secondary == [u16::MAX; 2] || Some(secondary) == owner
+                || (index == 20021 && motion == 0 && owner.is_some() && secondary[0]!=u16::MAX),
+                "invalid object owner");
+        }
         ensure!(
             id[1] != u16::MAX && motion <= 1,
             "invalid object identity or motion"
@@ -620,6 +680,16 @@ pub struct StationaryObjectPacket<const N: usize> {
     pub data: [u8; N],
 }
 impl<const N: usize> StationaryObjectPacket<N> {
+    /// 944F66…944FC0 从 15h 读取创建位置和物件身份。这里只比较施放者可以复算的定点物件字段。
+    /// 调用方另查席位、编号复用、出手阶段和变长附加区。固定落点或已知父物件的约束仍由各自消费处检查。
+    pub fn matches_creation<const M: usize>(&self, expected: &StationaryObjectPacket<M>) -> bool {
+        self.owner == expected.owner
+            && self.index == expected.index
+            && self.parameter == expected.parameter
+            && self.direction == expected.direction
+            && self.data.as_slice() == expected.data.as_slice()
+    }
+
     /// 原空归属 FFFF、0 与 0E 的空标识约定不同。
     pub fn message(&self) -> PeerMessage {
         self.message_with_secondary([u16::MAX, 0])
@@ -633,7 +703,7 @@ impl<const N: usize> StationaryObjectPacket<N> {
         self.message_with_secondary_and_data([u16::MAX,0],data)
     }
     /// 所有定宽与运行时附加数据共用同一个 15h 正文写入次序。
-    fn message_with_secondary_and_data(&self,secondary:[u16;2],data:&[u8])->PeerMessage {
+    pub fn message_with_secondary_and_data(&self,secondary:[u16;2],data:&[u8])->PeerMessage {
         let mut body = vec![0];
         body.extend(ids(&[
             self.owner.unwrap_or([u16::MAX, 0]),
@@ -675,8 +745,8 @@ impl<const N: usize> StationaryObjectPacket<N> {
         let direction = match r.u8()? {
             0 => ObjectDirection::Left,
             1 => ObjectDirection::Right,
-            // 7D4710 的人偶爆炸和 6874E0 的落雷经 +2C8 以绝对坐标、方向四和一个 WORD 创建。
-            4 if N == 2 && matches!(index, 23038 | 23039 | 23042) => ObjectDirection::Neutral,
+            // 67DB90 的地狱烈炎、光子爆弹与 7D4710 人偶爆炸、6874E0 落雷一样以方向四携带一个 WORD。
+            4 if N == 2 && matches!(index, 22210 | 22259 | 23038 | 23039 | 23042) => ObjectDirection::Neutral,
             // 695890、696510、696FD0 炉体与抛出的石块按绝对位置、方向四声明三种附加数据。
             4 if matches!((index,N),(23057|23061,2)|(23058,21|23)|(23059|23060,3)) => ObjectDirection::Neutral,
             // 736CCA 以方向 4 创建 23029，736C82 决定是否附加最后两个墙壁伤害字节。
@@ -693,6 +763,11 @@ impl<const N: usize> StationaryObjectPacket<N> {
         ensure!(r.u32()? as usize == N, "invalid object data length");
         let mut data = [0; N];
         data.copy_from_slice(r.take(N)?);
+        // 661DE0 读组合标识先取低字对象号，再取高字网络号。
+        if index == 22244 {
+            ensure!(N == 10 && data[..2] == secondary[1].to_le_bytes()
+                && data[2..4] == secondary[0].to_le_bytes(), "mismatched C4 target");
+        }
         ensure!(r.u16()? == 0 && r.u8()? == 0, "unexpected object options");
         r.finish()?;
         Ok(Self {
@@ -798,6 +873,12 @@ impl StatusObjectPacket {
         }, direction))
     }
 }
+
+#[cfg(test)]
+mod spitfire_napalm;
+
+#[cfg(test)]
+mod spitfire_tactical;
 
 #[cfg(test)]
 mod tests {
