@@ -30,6 +30,11 @@ pub(crate) fn gauge_width(elapsed:i32,duration:i32)->i32 {
 impl CharacterRuntime {
     /// 4BC220、7A6B30、4BAD20。普通施法的进度和准备动作一起开始、一起暂停。
     pub fn casting_gauge_width(&self) -> Option<i32> {
+        if self.action.state==CharacterState::NormalAttack
+            && let Some((start, duration))=self.skill_effects.shooting_cast {
+            let elapsed=self.resources.now_ms.wrapping_sub(start);
+            return (elapsed<duration).then(||gauge_width(elapsed,duration));
+        }
         let duration = match self.action.state {
             CharacterState::Casting => self.casting.as_ref()?.gauge_ms?,
             // 4BC249 对登记为速率换算的动作每次取当前播放倍率。
@@ -158,7 +163,9 @@ impl Casting {
             // 6EA1C1..6EA1DC 的抛沙两段均取来源二，调用者也必须明确选择二。
             &[0, 0, skill, prepare, release, index, first @ (2 | 3 | 4), rate]
                 if index == motion && rate == release_rate && (first == 4 || first == rate)
-                    && prepare >= 0 && release >= 0 => Self {
+                    && prepare >= 0 && (release >= 0 ||
+                        // 72582E 指定 -1，狙击结束转为由收枪动画计时。
+                        !native_mage && skill==78 && release==-1 && index==3 && first==3 && rate==3) => Self {
                 skill,
                 target_range: None,
                 item_style: 0,

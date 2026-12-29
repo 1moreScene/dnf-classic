@@ -179,6 +179,11 @@ impl PassiveObject {
             }
             return Ok(true);
         }
+        // 675F10、6793DC 无直达受体的碰撞也会触发爆炎。弩箭没有通用撞墙动画，
+        // 这里与带 CollisionAnimations 的射击共用同一份地形记录和剩余爆炸次数。
+        if self.gunner_bullet {
+            self.flame_terrain(self.position());
+        }
         if !self.remote || self.peer_id.is_none() {
             self.destroy()?;
         }

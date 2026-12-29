@@ -286,3 +286,32 @@ fn noirpera_fighter_armor_attack_pause_attribute()->Result<()> {
     assert_eq!(attributes.attack_hit_pause_attribute,1.);
     Ok(())
 }
+
+/// 漫游皮甲优先于基础皮甲。改变静态列后，经部位权重、品级和强化进入最终角色属性。
+#[test]
+fn gunner_ranger_leather() -> Result<()> {
+    let pvf = Archive::open(concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"), &Default::default())?;
+    for job in [2, 5] {
+        let mut player = PlayerCharacter::load_job(&pvf, job, [0.; 3], 0, 0, 60, 1)?;
+        player.install_skills(&pvf, &[[55, 1], [185, 1]])?;
+        let mut weight = ArmorWeight::default();
+        weight.add(13, 37, 9);
+        for [attack, critical, strength, scale] in [[120, 80, 16, 10], [240, 120, 24, 20]] {
+            let skills = &mut player.runtime.skills;
+            let data = &mut skills.skills.get_mut(&55).unwrap().data.static_data;
+            data[0] = attack;
+            data[1] = critical;
+            data[4] = strength;
+            data[5] = scale;
+            let effect = ArmorChange::read(job, 1, weight, skills)?;
+            let mut actor = player.runtime.attributes.clone();
+            let before = actor.critical_hit[0];
+            let pause = actor.attack_hit_pause_attribute;
+            effect.apply(&mut actor)?;
+            assert_eq!(actor.critical_hit[0], before + critical as f32 / 40.);
+            assert_eq!(actor.attack_hit_pause_attribute, pause + attack as f32 * 0.25 * 0.001);
+            assert_eq!(effect.strength, strength / 4 + scale);
+        }
+    }
+    Ok(())
+}

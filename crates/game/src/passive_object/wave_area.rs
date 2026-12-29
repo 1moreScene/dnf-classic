@@ -378,6 +378,10 @@ impl PassiveObject {
         if self.gravity_direct() {
             return (self.attack_enabled && self.device_contact(at)).then(||self.gravity_point(at[0]));
         }
+        if self.attack_enabled && self.extruder_direct(id) {
+            let z=self.position()[2].clamp(at[2],at[2]+height.max(0));
+            return Some(crate::collision::CollisionBox::from_bounds([at[0],at[1],z,0,0,0]));
+        }
         if self.attack_enabled && self.typhoon_direct(id) {
             return Some(crate::collision::CollisionBox::from_bounds([at[0],at[1],at[2]+height/2,0,0,0]));
         }

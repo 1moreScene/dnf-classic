@@ -3,6 +3,7 @@ mod database;
 mod prefetch;
 mod device;
 mod interaction;
+mod mechanic;
 mod bgm;
 pub(crate) use bgm::CNRDBgmPlayer;
 #[cfg(test)]
@@ -55,6 +56,8 @@ pub enum Command {
     StopObjects,
     StopPassive(u32),
     Volume(Volume),
+    /// 549760 独立于设置页面的当前地图音乐倍率。
+    MusicRate(f32),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
@@ -327,6 +330,7 @@ pub struct AudioProcessor {
     listener: i32,
     frame: u64,
     volume: Volume,
+    music_rate: f32,
     random: AudioRandom,
 }
 
@@ -348,6 +352,7 @@ impl AudioProcessor {
             listener: 0,
             frame: 0,
             volume: Volume::default(),
+            music_rate: 1.,
             random: AudioRandom(rand::random()),
         })
     }
@@ -399,6 +404,7 @@ impl AudioProcessor {
         }
         self.listener = listener;
         self.retain_groups(Group::is_interface);
+        self.music_rate = 1.;
         if !in_map && tags.is_empty() {
             self.next_music = None;
             self.music = None;
@@ -426,7 +432,9 @@ impl AudioProcessor {
             Command::StopPassive(owner) => {
                 self.retain_groups(|g| !matches!(g, Group::Passive(id, _, _) if id == owner))
             }
+            Command::MusicRate(rate) => self.music_rate = rate,
             Command::StopObjects => {
+                self.music_rate = 1.;
                 self.retain_groups(|g| g.is_interface() || matches!(g, Group::Map(_)))
             }
             Command::Volume(volume) => {
@@ -650,7 +658,7 @@ impl AudioProcessor {
             }
             let (block, rest) = out.split_at_mut(n);
             if let Some(m) = &mut self.music {
-                match m.mix(block, self.volume.music) {
+                match m.mix(block, (f32::from(self.volume.music) * self.music_rate) as u8) {
                     Ok(true) => {}
                     Ok(false) => self.music = None,
                     Err(err) => {
@@ -674,9 +682,9 @@ impl AudioProcessor {
                     v.starved = true;
                 }
                 for (i, frame) in block[..available].iter_mut().enumerate() {
-                    let sample = v.pcm.sample(v.cursor + i);
-                    frame[0] += l * sample;
-                    frame[1] += r * sample;
+                    let [left,right] = v.pcm.stereo_frame(v.cursor + i);
+                    frame[0] += l * left;
+                    frame[1] += r * right;
                 }
                 v.cursor += n;
             }

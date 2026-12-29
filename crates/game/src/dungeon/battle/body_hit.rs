@@ -243,6 +243,7 @@ impl Battle {
         let Some(actor) = player.runtime.network_identity else {
             return Ok(());
         };
+        self.display_desperado_character(player,now)?;
         if player.runtime.regeneration_scene.pvp_elapsed_ms.is_none() && player.has_gravity_hits() {
             self.sync_gravity_hits(player,&[],now)?;
         }

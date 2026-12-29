@@ -42,10 +42,15 @@ pub const fn is_mob_champion(kind: u8) -> bool {
 impl TargetKind {
     /// 63B805、5C9A4E 共用地狱怪物、+630、3/8、12h 标签的倍率优先级。
     pub(crate) fn slow_rate(self, armor: bool, rates: [f32; 3]) -> f32 {
+        self.slow_rate_with(armor, |i| rates[i])
+    }
+
+    /// 70A898…70A932 在命中时只向技能实例请求实际命中的一列。
+    pub(crate) fn slow_rate_with(self, armor: bool, mut get: impl FnMut(usize) -> f32) -> f32 {
         match self {
-            Self::Hell | Self::Boss => rates[1],
-            Self::Special => rates[0],
-            _ if armor => rates[2],
+            Self::Hell | Self::Boss => get(1),
+            Self::Special => get(0),
+            _ if armor => get(2),
             _ => 1.,
         }
     }

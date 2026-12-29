@@ -137,8 +137,19 @@ impl CharacterRuntime {
 
     /// 4E9D8F 在技能通知被接受时执行一次，无须等待命中。
     pub(crate) fn skill_wear(&mut self, value: i32, kind: WeaponEffectType) {
-        if !self.hp.dead {
-            self.request_wear(9, self.resources.statuses.wear.skill_rate(value, kind));
+        self.skill_wear_with_percent(value, kind, None);
+    }
+
+    /// 705660 先由 4DEF70 截断基础概率，再乘职业技能的百分比。最终仍只进行一次 45C950 抽样。
+    pub(crate) fn skill_wear_with_percent(
+        &mut self,
+        value: i32,
+        kind: WeaponEffectType,
+        percent: Option<i32>,
+    ) {
+        if self.controlling && !self.hp.dead {
+            let base = self.resources.statuses.wear.skill_rate(value, kind);
+            self.request_wear(9, percent.map_or(base, |v| v.wrapping_mul(base) / 100));
         }
     }
 

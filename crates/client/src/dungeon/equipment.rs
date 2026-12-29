@@ -692,9 +692,9 @@ impl DungeonScene {
         let casters=party.iter().filter(|row|row.4).map(|row|(row.1,row.2)).collect::<Vec<_>>();
         for i in 0..members.len(){
             // 4E7D64 → 6FDFE0 在方向分配前检查目标职业。
-            let bullets=members[i].player.casting_bullets();
+            members[i].player.set_party_members(party.iter()
+                .filter(|row|row.3==actors[i].team).map(|row|(row.1,row.2,row.5)));
             let r=&mut members[i].player.runtime;
-            r.set_party_targets(party.iter().filter(|row|row.3==actors[i].team && (!bullets || matches!(row.5,2|5))).map(|row|(row.1,row.2)));
             if let Some(effect)=r.take_party_effect()
                 && let Some(target)=members.iter_mut().find(|m|m.player.runtime.network_identity==Some(effect.target)) {
                 target.player.runtime.apply_party_effect(effect,now);

@@ -73,6 +73,11 @@ impl IntervalTimer {
     pub(crate) fn previous(&self) -> Option<i32> {
         self.previous
     }
+    /// 70EF3E 仅更新 +4 次数上限，保持间隔、先前的发射时刻与计数。
+    pub(crate) fn set_limit(&mut self, limit: i32) {
+        self.limit = limit;
+    }
+
     /// 原 +4 的次数上限保留 -1 无限语义，供动作末轮判断。
     pub(crate) fn limit(&self) -> i32 {
         self.limit

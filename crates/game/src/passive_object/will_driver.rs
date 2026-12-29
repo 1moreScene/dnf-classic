@@ -226,6 +226,7 @@ impl ObjectWorld {
     pub(crate) fn scan_object_auras(&mut self, now: i32, team: u16, actors: &[AuraActor],
         changes: &mut crate::character::equipment_effects::AuraChanges) {
         for o in &mut self.instances {
+            if !o.dead && o.additional.napalm.is_some() {o.scan_napalm(now,team,actors,changes);}
             if !o.dead && o.mage_storm.is_some() {o.scan_storm(now,team,actors,changes);}
             if !o.dead && o.mage_potion.is_some() {o.scan_lava(now,team,actors,changes);}
             if !o.dead && o.khazan.is_some(){o.scan_khazan(now,team,actors,changes);}
@@ -247,10 +248,10 @@ impl ObjectWorld {
     /// 将存活的范围模块交给与装备共用的属性投影。
     pub fn object_auras(&self) -> impl Iterator<Item = &CNRDAuraModule> {
         self.driver_auras().chain(self.instances.iter().filter(|o|!o.dead)
-            .filter_map(|o|match o.mage_potion.as_deref(){
+            .filter_map(|o|o.napalm_aura().or_else(||match o.mage_potion.as_deref(){
                 Some(mage::Potion::Lava{aura,..})=>Some(aura),
                 _=>Some(&o.khazan.as_ref()?.effects.as_ref()?.aura)
-            }))
+            })))
     }
     /// 武器祝福与需要按组比较属性的场地分别结算。
     pub(crate) fn driver_auras(&self) -> impl Iterator<Item = &CNRDAuraModule> {

@@ -35,9 +35,16 @@ use dnf_protocol::peer::{
 use dnf_pvf::Archive;
 use std::{collections::BTreeSet, sync::Arc};
 
+#[path = "launcher_bomb.rs"]
+mod launcher_bomb;
+use launcher_bomb::{Bombs, STINGER};
 const GATLING: i32 = 12;
 const FLAME: i32 = 13;
 const BBQ: i32 = 14;
+const BOOST: i32 = 36;
+const STEYR: i32 = 40;
+#[path="launcher_steyr.rs"]
+mod launcher_steyr;
 #[cfg(test)]
 mod tests;
 
@@ -52,7 +59,11 @@ enum Stage {
     End,
 }
 pub(in crate::jobs) struct Heavy {
+    bombs: Option<Bombs>,
     female: bool,
+    laser: Option<super::launcher_laser::Laser>,
+    pub(in crate::jobs) draw_atk: super::launcher::DrawAttack,
+    pub(in crate::jobs) steyr: launcher_steyr::Steyr,
     knee: u32,
     layers: Vec<EffectClip>,
     slots: Option<std::ops::Range<usize>>,
@@ -60,6 +71,8 @@ pub(in crate::jobs) struct Heavy {
     shots: [ObjectEmitter; 3],
     shells: Arc<GraphicSource>,
     flame: Arc<ObjectDefinition>,
+    focus: Arc<ObjectDefinition>,
+    focused_fire: Arc<FireClips>,
     fire: Arc<FireClips>,
     fire_object: Option<u32>,
     charge: ChargeInput,
@@ -93,7 +106,7 @@ fn key([network, id]: [u16; 2]) -> u32 {
 }
 
 /// 70F4D6…70F4EB 保留原除法、乘法与截断次序。
-fn draw_rate(duration: i32, draw: i32, speed: i32) -> i32 {
+pub(super) fn draw_rate(duration: i32, draw: i32, speed: i32) -> i32 {
     truncate_i32(f64::from(duration) / f64::from(draw) * f64::from(speed))
 }
 
@@ -146,8 +159,9 @@ impl Heavy {
         r: &mut CharacterRuntime,
         female: bool,
     ) -> Result<Self> {
+        let bombs = Some(Bombs::load(a, r, female)?);
         let res = &mut r.resources;
-        for i in [11, 19, 20, 23, 24] {
+        for i in [11, 17, 18, 19, 20, 23, 24] {
             res.motions.load_extra(a, i, res.now_ms)?;
         }
         let knee = res
@@ -201,12 +215,32 @@ impl Heavy {
                 "character/gunner/effect/animation/subweapon/flamethrower/body_glow_man.ani"
             },
             "character/gunner/effect/animation/subweapon/flamethrower/weapon_glow.ani",
+            rapid!("flamethrowerboost", "frontrapid1a"),
+            rapid!("flamethrowerboost", "frontrapid1b"),
+            rapid!("flamethrowerboost", "frontrapid2a"),
+            rapid!("flamethrowerboost", "frontrapid2b"),
+            rapid!("flamethrowerboost", "weapon_glow"),
+            "character/gunner/effect/animation/subweapon/flamethrowerboost/weapon_glow_manonly.ani",
+            rapid!("steyrheavyrifle", "frontonce1a"),
+            rapid!("steyrheavyrifle", "frontonce1b"),
+            rapid!("steyrheavyrifle", "frontonce2a"),
+            rapid!("steyrheavyrifle", "frontonce2b"),
+            "character/gunner/effect/animation/shooteffect/steyrshoot.ani",
+            if female {
+                "character/gunner/effect/animation/hitonsubweaponat.ani"
+            } else {
+                "character/gunner/effect/animation/hitonsubweapon.ani"
+            },
         ]
         .into_iter()
         .map(|path| EffectClip::load(a, path))
         .collect::<Result<Vec<_>>>()?;
         Ok(Self {
             female,
+            draw_atk: Default::default(),
+            steyr: launcher_steyr::Steyr::load(a, female)?,
+            laser: Some(super::launcher_laser::Laser::load(a, r, female)?),
+            bombs,
             knee,
             layers,
             slots: None,
@@ -230,6 +264,8 @@ impl Heavy {
             shells: GraphicSource::load(a, "character/gunner/effect/particle/gatlingshell.ptl")?,
             flame: ObjectDefinition::load(a, 22201)?.into(),
             fire: FireClips::load(a)?,
+            focus: ObjectDefinition::load(a,22204)?.into(),
+            focused_fire: FireClips::focused(a)?,
             fire_object: None,
             charge: Default::default(),
             repeat: Default::default(),
@@ -259,10 +295,13 @@ impl Heavy {
 
     /// 70D7B0 只有 14 复用膝撞，其余 20 仍用职业初始技能入口。
     pub(in crate::jobs) fn handles(&self, e: &ActionEntryRequest) -> bool {
-        e.state == state()
+        self.laser.is_some() && super::launcher_laser::handles(e)
+            || e.state == state()
             || e.state.job::<GunnerState>() == Some(GunnerState::AerialKnee)
                 && e.arguments.first() == Some(&BBQ)
     }
+    /// 70C6EE 正在持有球或激光的角色需要先退出动作，再清空本房的物件身份。
+    pub(in crate::jobs) fn laser_active(&self)->bool {self.laser.as_ref().is_some_and(|l|l.active())}
     /// 721805 在确认后等待 200ms，不由膝撞最后一帧提前结束。
     pub(in crate::jobs) fn confirmed(&self) -> bool {
         self.stage == Stage::Caught
@@ -281,8 +320,14 @@ impl Heavy {
 
     /// 72297D 只对火焰保留发动键组，格林机枪是重复按键。
     pub(in crate::jobs) fn skill_hold(&self, r: &CharacterRuntime, id: i32) -> Option<SkillHold> {
-        (id == FLAME).then(|| {
-            if self.skill == FLAME && matches!(self.stage, Stage::Draw | Stage::Firing) {
+        if id == STINGER && self.bombs.is_some() {
+            return Some(self.stinger_hold(r));
+        }
+        if let Some(hold) = self.laser.as_ref().and_then(|laser| laser.hold(r, id)) {
+            return Some(hold);
+        }
+        (matches!(id, FLAME | BOOST)).then(|| {
+            if self.skill == id && matches!(self.stage, Stage::Draw | Stage::Firing) {
                 SkillHold::active(
                     if self.stage == Stage::Firing {
                         self.elapsed(r)
@@ -312,17 +357,29 @@ impl Heavy {
         if !c.controlling || c.pause_kind == PauseKind::Full {
             return Ok(false);
         }
+        if let Some(laser) = &mut self.laser
+            && laser.process(&self.charge, input, queue, held, res)?
+        {
+            return Ok(true);
+        }
         if basic::ground_skill_allowed(c) {
-            for id in [GATLING, FLAME] {
+            for id in [GATLING, FLAME, BOOST, 39, STEYR, STINGER] {
+                if id == 39 && self.laser.is_none() || id == STINGER && self.bombs.is_none() {continue;}
+                if id == STINGER && c.state == CharacterState::NormalAttack {continue;}
                 if self.charge.matched(input, id)?
                     && basic::request_matched_skill(input, queue, id, state(), &[id, 0])?
                 {
                     return Ok(true);
                 }
             }
+            if self.laser.is_some() && self.charge.matched(input, 71)?
+                && basic::request_matched_skill(input, queue, 71, CharacterState::for_job(GunnerState::Extruder), &[0])?
+            {
+                return Ok(true);
+            }
         } else if c.state == state() && self.stage == Stage::Firing {
             let release = match self.skill {
-                FLAME => !self.charge.held(input, held, res),
+                FLAME | BOOST => !self.charge.held(input, held, res),
                 GATLING => {
                     let commands = &self.commands;
                     if commands.attack || input.match_skill(GATLING)?.is_some() {
@@ -347,11 +404,17 @@ impl Heavy {
         e: &mut PlayerEffects,
         w: &mut ObjectWorld,
     ) -> Result<()> {
+        if let Some(laser) = &mut self.laser {
+            laser.leave(r, next, e, w)?;
+        }
+        self.clear_layers(e);
         if self.stage == Stage::Idle {
             return Ok(());
         }
-        self.clear_layers(e);
-        if self.skill == FLAME && self.stage == Stage::Firing {
+        if self.skill == STINGER {
+            self.leave_stinger(w, e);
+        }
+        if matches!(self.skill,FLAME | BOOST) && self.stage == Stage::Firing {
             if let Some(id) = self.fire_object.take()
                 && let Some(o) = w.instances.iter_mut().find(|o| o.id == id && !o.dead)
             {
@@ -381,6 +444,19 @@ impl Heavy {
         e: &mut PlayerEffects,
         w: &mut ObjectWorld,
     ) -> Result<()> {
+        if entry.state == state() && entry.arguments.first() == Some(&STINGER) {
+            return self.enter_stinger(r, entry, m, e, w);
+        }
+        if super::launcher_laser::handles(&entry) {
+            let laser = self.laser.as_mut().context("missing launcher resources")?;
+            let draw = entry.state == state() && entry.arguments.as_slice() == [39, 0];
+            laser.enter(r, entry, m, e, w)?;
+            if draw {
+                super::launcher::draw_attack(r, m, &self.draw_atk, 39, laser.draw_layers())?;
+                self.attach_draw(r, e, 39, false, 0)?;
+            }
+            return Ok(());
+        }
         if entry.state != state() {
             return self.knee(r, entry, m);
         }
@@ -388,7 +464,7 @@ impl Heavy {
             anyhow::bail!("invalid SubWeapon state")
         };
         ensure!(
-            matches!(id, GATLING | FLAME | BBQ)
+            matches!(id, GATLING | FLAME | BBQ | BOOST | STEYR)
                 && (phase == 0
                     || phase == 1
                         && self.skill == id
@@ -404,7 +480,7 @@ impl Heavy {
         if phase == 0 {
             self.up = id == BBQ;
         }
-        let motion = if self.up { 23 } else { 19 } + phase as usize;
+        let motion = if id == STEYR {17} else if self.up { 23 } else { 19 } + phase as usize;
         let time = ChargeTime::elapsed(&r.resources);
         basic::begin_extra(r, motion, None)?;
         let s = r
@@ -426,7 +502,8 @@ impl Heavy {
                 .duration_ms();
             let draw = match id {
                 GATLING => s.level_data(1, s.level, Some(m)),
-                FLAME => s.static_data(1, Some(m)),
+                FLAME | BOOST => s.static_data(1, Some(m)),
+                STEYR => s.level_data(2,s.level,Some(m)),
                 _ => duration,
             };
             ensure!(draw > 0, "invalid SubWeapon draw duration");
@@ -443,6 +520,10 @@ impl Heavy {
                 (GATLING, false) => r.resources.play("GN_GATTLING"),
                 (FLAME, true) => r.resources.play("FG_FGUN"),
                 (FLAME, false) => r.resources.play("GN_FLAMETHROWER"),
+                (BOOST,true) => r.resources.play("FG_FIRE"),
+                (STEYR,true) => r.resources.play("FG_STEYR"),
+                (BOOST,false) => r.resources.play("R_GN_FLAMETHROWER_SHOT"),
+                (STEYR,false) => r.resources.play("GN_STEYR"),
                 _ => {}
             }
             r.resources.play("SUBWEAPON_DRAW");
@@ -467,6 +548,7 @@ impl Heavy {
                     self.repeat.reset(now);
                     self.stream = Some(Emitter::new(now));
                 }
+                STEYR => {},
                 BBQ => {
                     self.interval = 100;
                     self.maximum = s.static_data(0, Some(m));
@@ -498,15 +580,27 @@ impl Heavy {
             r.resources.motions.set_paused(true, now)?;
         }
         self.attach_layers(r, e, 0)?;
-        if id == FLAME
+        if self.stage == Stage::Draw {
+            let first = self.weapon_slot();
+            super::launcher::draw_attack(r,m,&self.draw_atk,id,[&self.layers[first], &self.layers[first+1]])?;
+        }
+        if id == STEYR && self.stage == Stage::Firing {
+            return self.launch_steyr(r,m,w);
+        }
+        if matches!(id,FLAME | BOOST)
             && self.stage == Stage::Firing
             && r.controlling
-            && w.permits_creation(r.network_identity.map(crate::action::Key::Character), 22201)
+            && w.permits_creation(r.network_identity.map(crate::action::Key::Character), u32::from(self.flame_index()))
         {
             let [x, y, z] = r.position();
             let right = r.resources.facing == MovementDirection::Right;
-            // 710678…71069E 调 +2CC 之前按角色选择喷口相对坐标。
-            let [dx, dz] = if self.female { [144, 65] } else { [161, 78] };
+            // 710678…7106D0 调 +2CC 之前按职业和武器选择喷口相对坐标。
+            let [dx, dz] = match (id, self.female) {
+                (BOOST, true) => [158, 60],
+                (BOOST, false) => [176, 88],
+                (_, true) => [144, 65],
+                (_, false) => [161, 78],
+            };
             self.spawn_flame(
                 r,
                 m,
@@ -515,6 +609,12 @@ impl Heavy {
                 right,
                 None,
             )?;
+        }
+        // 71074F 在物件创建之后、控制席和接收席共用的移动入口取本次等级列。
+        if id == BOOST && self.stage == Stage::Firing {
+            let skill = &r.skills.skills[&id];
+            let speed = skill.level_data(3, skill.level, Some(m));
+            super::launcher::focus_movement(r, speed)?;
         }
         Ok(())
     }
@@ -686,10 +786,26 @@ impl Heavy {
 
     /// 70633D 前十二项是主动画的有序附层，枪口、过热和发光仍走独立效果。
     pub(in crate::jobs) fn equipment_slots(&self) -> std::ops::Range<usize> {
-        self.slots
-            .as_ref()
-            .map_or(0..0, |slots| slots.start..slots.start + 12)
+        if self.skill == STINGER && self.stage != Stage::Idle {
+            return self.stinger_slots();
+        }
+        if let Some(slots) = self.laser.as_ref().and_then(|laser| laser.equipment_slots()) {
+            return slots;
+        }
+        self.slots.as_ref().map_or(0..0, |slots| {
+            let start=slots.start+self.weapon_slot();
+            start..start+2
+        })
     }
+    /// 7060B0 按武器与方向选出第一层，第二层紧随其后。
+    fn weapon_slot(&self)->usize {
+        (match self.skill {
+            STEYR => 24, BOOST => 18, FLAME => 8,
+            _ if self.up => 4, _ => 0,
+        }) + 2 * usize::from(self.stage != Stage::Draw)
+    }
+    /// 710666 选择静止喷口的对象号。两种火焰均以角色为攻击来源。
+    fn flame_index(&self)->u16 {if self.skill == BOOST {22204} else {22201}}
     /// 附层只使用首次登记的槽，不能按图名清除同伴或其它技能的图形。
     fn clear_layers(&self, e: &mut PlayerEffects) {
         if let Some(range) = self.slots.clone() {
@@ -716,21 +832,8 @@ impl Heavy {
             [x + if right { u } else { -u }, y, z + v]
         }
     }
-    /// 70633D 将两个武器层同步到主体延迟，708376 保留射击方向切换前的已过时间。
-    fn attach_layers(
-        &mut self,
-        r: &CharacterRuntime,
-        e: &mut PlayerEffects,
-        elapsed: i32,
-    ) -> Result<()> {
-        let now = r.resources.now_ms;
-        let first = if self.skill == FLAME {
-            8
-        } else if self.up {
-            4
-        } else {
-            0
-        } + 2 * usize::from(self.stage != Stage::Draw);
+    /// 激光、刺弹与两种喷火器共享同一个拔击附层，允许先从任意入口进入。
+    fn reserve_slots(&mut self, now: i32, e: &mut PlayerEffects) -> Result<()> {
         if self.slots.is_none() {
             let start = e.animations.len();
             for clip in &self.layers {
@@ -748,6 +851,52 @@ impl Heavy {
             }
             self.slots = Some(start..e.animations.len());
         }
+        Ok(())
+    }
+
+    /// 707114…707347 设置拔击附层的局部偏移和角度。方向切换只恢复已过时间。
+    fn attach_draw(&mut self, r: &CharacterRuntime, e: &mut PlayerEffects, id:i32, up:bool, elapsed:i32) -> Result<()> {
+        if id == BBQ || !r.skills.skills.get(&34).is_some_and(|s| s.level > 0) {
+            return Ok(());
+        }
+        let now = r.resources.now_ms;
+        self.reserve_slots(now, e)?;
+        let slot = self.slots.as_ref().unwrap().start + 29;
+        let layer = &mut e.animations[slot];
+        layer.offset = match (id, self.female, up) {
+            (STEYR, true, _) => [3, 22],
+            (STEYR, false, _) => [23, 19],
+            (39, true, _) => [-3, 5],
+            (39, false, _) => [27, -3],
+            (FLAME | BOOST, true, _) => [16, 19],
+            (FLAME | BOOST, false, _) => [22, 0],
+            (GATLING, true, true) => [95, 15],
+            (GATLING, true, false) => [10, 40],
+            (GATLING, false, true) => [105, 0],
+            (GATLING, false, false) => [35, 30],
+            (STINGER, true, _) => [60, 6],
+            (STINGER, false, _) => [70, 0],
+            _ => anyhow::bail!("invalid draw weapon"),
+        };
+        layer.animation = self.layers[29].start(now)?;
+        if id == STINGER || id == GATLING && up {
+            layer.animation.rotation = std::f32::consts::FRAC_PI_4;
+        }
+        layer.animation.seek_elapsed(elapsed, now)?;
+        layer.attached = true;
+        Ok(())
+    }
+
+    /// 70633D 将两个武器层同步到主体延迟，708376 保留射击方向切换前的已过时间。
+    fn attach_layers(
+        &mut self,
+        r: &CharacterRuntime,
+        e: &mut PlayerEffects,
+        elapsed: i32,
+    ) -> Result<()> {
+        let now = r.resources.now_ms;
+        let first = self.weapon_slot();
+        self.reserve_slots(now, e)?;
         self.clear_layers(e);
         let slots = &mut e.animations[self.slots.clone().unwrap()];
         let motion = &r
@@ -765,11 +914,11 @@ impl Heavy {
         };
         for (i, layer) in slots.iter_mut().enumerate() {
             layer.layer = match i {
-                0..=11 if i == first => order[0],
-                0..=11 if i == first + 1 => order[1],
+                _ if i == first => order[0],
+                _ if i == first + 1 => order[1],
                 12 | 13
                     if self.stage == Stage::Firing
-                        && self.skill != FLAME
+                        && matches!(self.skill, GATLING | BBQ)
                         && i == 12 + usize::from(self.up) =>
                 {
                     1
@@ -777,12 +926,16 @@ impl Heavy {
                 14 | 15 if self.stage == Stage::End && self.skill == GATLING && !self.up => {
                     (i - 13) as i32
                 }
+                22 | 23 if self.stage == Stage::Firing && self.skill == BOOST => 1,
+                28 if self.skill == STEYR && self.stage == Stage::Firing => 1,
                 16 | 17 if self.stage == Stage::Firing && self.skill == FLAME => 1,
                 _ => continue,
             };
             layer.offset = match i {
                 // 7103BE 给 BBQ 的常驻枪口层传入零偏移，只有 12 走 710170 和 7102A3。
                 12..=15 if self.skill == GATLING => self.muzzle_offset(),
+                // 70F854…70F881 女枪枪口附层的屏幕偏移，角色方向由 +104 的消费者展开。
+                28 if self.female => [-24, 8],
                 // 703303 直接对绘制坐标加 (13,14)，抵消 draw_attachment 对左向的横轴翻转。
                 17 if self.female => [
                     if r.resources.facing == MovementDirection::Left {
@@ -795,10 +948,12 @@ impl Heavy {
                 _ => [0; 2],
             };
             let mut a = self.layers[i].start(now)?;
-            if i < 12 {
+            if i == first || i == first+1 {
                 let mut clip = (*a.clip).clone();
                 clip.copy_frame_delays_from(motion);
                 a.replace_instance_clip(Arc::new(clip));
+                // ADE670 的两个装备层等 6FD8D0 明确解除，循环射击不能在第一轮末帧脱枪。
+                a.detach_on_finish = false;
                 a.change_speed(r.resources.animation_percent, now)?;
                 a.seek_elapsed(elapsed, now)?;
                 if self.stage == Stage::End {
@@ -807,6 +962,9 @@ impl Heavy {
             }
             layer.animation = a;
             layer.attached = true;
+        }
+        if self.stage == Stage::Draw {
+            self.attach_draw(r, e, self.skill, self.up, elapsed)?;
         }
         Ok(())
     }
@@ -837,6 +995,10 @@ impl Heavy {
             .motions
             .seek_elapsed(elapsed, r.resources.now_ms)?;
         self.attach_layers(r, e, elapsed)?;
+        if self.stage==Stage::Draw {
+            let first=self.weapon_slot();
+            self.draw_atk.rebuild(r, [ &self.layers[first],&self.layers[first+1] ])?;
+        }
         Ok(true)
     }
 
@@ -850,8 +1012,15 @@ impl Heavy {
         _held: &BTreeSet<i32>,
         p: &mut ParticleScene,
     ) -> Result<()> {
+        if let Some(laser) = &mut self.laser {laser.set_view(p.frame());}
+        if let Some(laser) = &mut self.laser && laser.active() {
+            return laser.advance(r, m, e, w);
+        }
         if self.stage == Stage::Idle || r.movement.pause_kind == PauseKind::Full {
             return Ok(());
+        }
+        if self.skill == STINGER {
+            return self.advance_stinger(r, e);
         }
         if self.skill == BBQ && self.stage != Stage::Knee && self.caught.is_none() {
             if r.controlling {
@@ -899,14 +1068,15 @@ impl Heavy {
             }
         }
         if self.stage == Stage::Firing {
-            if self.skill == FLAME {
+            if self.skill == STEYR {return Ok(());}
+            if matches!(self.skill, FLAME | BOOST) {
                 let alpha = if age + 500 >= self.max_time {
                     interpolate_range(255., 0., age + 500 - self.max_time, 500)
                 } else {
                     interpolate_range(0., 255., age, 500)
                 };
                 if let Some(slots) = self.slots.as_ref() {
-                    for i in [16, 17] {
+                    for i in if self.skill==BOOST {[22,23]} else {[16,17]} {
                         e.animations[slots.start + i].alpha = Some(alpha as u8);
                     }
                 }
@@ -1005,13 +1175,17 @@ impl Heavy {
         Ok(())
     }
     /// 67B4B3…67B53D 百分比列来自静态 2，固定伤害取等级列 0，沿用 562760 的决斗场换算。
-    fn damage(o: &mut PassiveObject, s: &CNRDSkill, m: &mut SkillModifierChain) -> Result<()> {
+    fn damage(r:&CharacterRuntime,o: &mut PassiveObject, s: &CNRDSkill, m: &mut SkillModifierChain) -> Result<()> {
         let atk = o.attack.as_mut().context("missing SubWeapon ATK")?;
         basic::set_skill_damage(
             atk,
             s.attack_percent(s.static_data(2, None), Some(m)),
             s.fixed_damage(0, Some(m)),
         )?;
+        let rate=super::launcher::attack_rate(r,m,s.index);
+        atk.damage_bonus=truncate_i32(f64::from(atk.damage_bonus+100)*rate-100.);
+        atk.damage *= rate as f32;
+        atk.stuck -= super::launcher::accuracy(r);
         if s.index == FLAME {
             atk.hit_scale = s.level_data(3, s.level, Some(m)) as f32 * 0.01;
         }
@@ -1031,7 +1205,7 @@ impl Heavy {
             .skills
             .get(&self.skill)
             .context("missing gun skill")?;
-        Self::damage(o, s, m)?;
+        Self::damage(r,o, s, m)?;
         o.hit_effect = Some(if mode == 0 {
             "character/gunner/effect/animation/hiteffect/updefault.ani"
         } else {
@@ -1053,11 +1227,11 @@ impl Heavy {
         right: bool,
         peer: Option<[u16; 2]>,
     ) -> Result<()> {
-        let s = r.skills.skills.get(&FLAME).context("missing flame skill")?;
+        let s = r.skills.skills.get(&self.skill).context("missing flame skill")?;
         let now = r.resources.now_ms;
         let id = w.stationary_with_binding(
             ObjectSpawn {
-                definition: self.flame.clone(),
+                definition: if self.skill == BOOST {self.focus.clone()} else {self.flame.clone()},
                 level: 0,
                 master: r.network_identity.map(crate::action::Key::Character),
             },
@@ -1071,13 +1245,18 @@ impl Heavy {
             .iter_mut()
             .find(|o| o.id == id)
             .context("missing Flamethrower object")?;
-        Self::damage(o, s, m)?;
+        Self::damage(r,o, s, m)?;
         o.start_subweapon_flame(
-            self.fire.clone(),
+            if self.skill == BOOST {self.focused_fire.clone()} else {self.fire.clone()},
             s.level_data(2, s.level, Some(m)),
             self.max_time,
             now,
         )?;
+        // 7106EA…71070B 只把聚焦喷火器绑定在角色上。4FA49B 也把这份引用写入 15。
+        let following = self.skill == BOOST;
+        if following {
+            o.follow_flame(r.position());
+        }
         if peer.is_none()
             && let Some(owner) = r.network_identity
         {
@@ -1085,13 +1264,13 @@ impl Heavy {
                 StationaryObjectPacket {
                     owner: Some(owner),
                     identity: [u16::MAX; 2],
-                    index: 22201,
+                    index: self.flame_index(),
                     parameter: 0,
                     direction: right.into(),
                     position: position.map(|v| v as i16),
                     data: [],
                 },
-                [u16::MAX, 0],
+                if following { owner } else { [u16::MAX, 0] },
             )));
         }
         self.fire_object = Some(id);
@@ -1106,13 +1285,16 @@ impl Heavy {
         p: &StationaryObjectPacket<N>,
         seat: u8,
     ) -> Result<bool> {
+        if matches!(p.index,22017|22237) && let Some(laser) = &mut self.laser {
+            return laser.receive(r, m, w, p, seat);
+        }
         let right = r.resources.facing == MovementDirection::Right;
         if N != 0
             || r.controlling
             || self.stage != Stage::Firing
-            || self.skill != FLAME
+            || !matches!(self.skill,FLAME|BOOST)
             || self.fire_object.is_some()
-            || p.index != 22201
+            || p.index != self.flame_index()
             || p.parameter != 0
             || p.owner.is_none()
             || p.owner != r.network_identity

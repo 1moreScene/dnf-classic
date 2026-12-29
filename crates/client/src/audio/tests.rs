@@ -110,6 +110,49 @@ fn noirpera_audio_original_missing_samples()->Result<()> {
     Ok(())
 }
 
+/// 67B046 已登记但无样本，7288C6 和 5B3F0F 在查表时就结束。均不得占槽或打断别的声音。
+#[test]
+fn gunner_missing_audio() -> Result<()> {
+    let mut audio = AudioProcessor::open(root())?;
+    let mut scene = SceneAudio::default();
+    let missing_file = "DIFFUSION_GUN_EX";
+    let missing_key = "POWER_UP";
+    assert!(matches!(audio.tags[missing_file].kind, Kind::Unavailable));
+    assert!(!audio.undefined.contains(missing_file));
+    assert!(audio.undefined.contains(missing_key) && !audio.tags.contains_key(missing_key));
+    let seed = audio.random.0;
+    for (identity, tag) in [
+        ([0xf000, 1], missing_file),
+        ([0x111, 2], missing_key),
+        ([0x211, 3], missing_key),
+    ] {
+        scene.object_sound_group(identity, 200, -1, Some(tag));
+    }
+    let mut events = 0;
+    for command in scene.drain() {
+        audio.apply(command)?;
+        events += 1;
+    }
+    assert_eq!(events, 3);
+    assert_eq!(audio.random.0, seed);
+    assert!(audio.voices.is_empty() && audio.pending.is_empty());
+    assert!(samples(&mut audio, RATE as usize)?.iter().flatten().all(|v| *v == 0.));
+
+    // 67C119 反坦克炮命中后的蓄能声沿同一个 +118 入口。后续失败请求不能回退、重播或清空原声。
+    let group = Group::Object(1, -1);
+    audio.play("DIFFUSION_GUN_CHARGE", group, Some(200))?;
+    assert_eq!(audio.voices.len(), 1);
+    let seed = audio.random.0;
+    for id in [missing_file, missing_key, missing_file] {
+        audio.play(id, group, Some(200))?;
+    }
+    assert_eq!(audio.random.0, seed);
+    assert_eq!(audio.voices.len(), 1);
+    assert!(audio.pending.is_empty());
+    assert!(samples(&mut audio, RATE as usize)?.iter().flatten().any(|v| v.abs() > 0.001));
+    Ok(())
+}
+
 /// 对照 artifacts/nen-master/audio/verification.json 的原包和原 EXE 记录，分验缺样本、缺标签及可播语音。
 #[test]
 fn fighter_nen_audio_availability() -> Result<()> {
@@ -851,10 +894,47 @@ fn check_manifest_audio(name: &str) -> Result<()> {
     Ok(())
 }
 
+/// 验证觉醒和双鹰发射、回收由正式声音库挂载。
+#[test]
+fn gunner_ranger_awakening_audio() -> Result<()> {
+    check_manifest_audio("gunner-ranger-awakening-audio.json")?;
+    check_manifest_audio("gunner-ranger-hawk-audio.json")
+}
+
+/// 移动射击和多重爆头的动作音效和原生声音都经过正式资源清单。
+#[test]
+fn gunner_ranger_rapid_audio() -> Result<()> {
+    check_manifest_audio("gunner_ranger_rapid-audio.json")
+}
+
+/// 快速拔枪、回头一击、左轮精通与死亡左轮的声音必须经正式音频库解码。
+#[test]
+fn gunner_ranger_shot_audio() -> Result<()> {
+    check_manifest_audio("gunner-ranger-shot-audio.json")
+}
+
+/// 乱射与枪舞的语音、循环音和命中音使用已挂载的原版音频路径。
+#[test]
+fn at_ranger_dance_audio() -> Result<()> {
+    check_manifest_audio("at_ranger_dance-audio.json")
+}
+
 /// 男女神枪手通用技能的声音使用实际客户端清单和混音器验证。
 #[test]
 fn gunner_skill_audio() -> Result<()> {
     check_manifest_audio("gunner-skill-audio.json")
+}
+
+/// 女枪炮师的武器、榴弹、远古粒子炮与施放语音通过正式数据库逐项混音。
+#[test]
+fn at_launcher_audio() -> Result<()> {
+    check_manifest_audio("at_launcher-audio.json")
+}
+
+/// 女机械师人物语音、G-0 机枪循环与爆炸均由正式音频库解码。
+#[test]
+fn at_mechanic_audio() -> Result<()> {
+    check_manifest_audio("at_mechanic-audio.json")
 }
 
 /// 魔法师增量包中的施放、循环、命中与召唤音均用正式混音入口解码和播放。

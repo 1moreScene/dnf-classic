@@ -20,7 +20,7 @@ impl PassiveObject {
     }
     /// 4F91C9 的受击门独立于 4FA04B 的攻击门。
     pub fn damage_boxes(&self) -> &[[i32; 6]] {
-        if !self.damage_box_enabled || self.dead {
+        if !self.damage_box_enabled || self.dead || self.stopping() {
             return &[];
         }
         if self.wall_hp().is_some() {return &self.body_boxes;}
@@ -38,6 +38,7 @@ impl PassiveObject {
     }
     /// 4AB360 先通知动作，再由调用方处理原对象的碰撞销毁。
     pub fn move_collision(&mut self, now: i32) -> Result<()> {
+        if !self.dead && self.additional.extruder.is_some() {return self.stop_extruder(now);}
         if !self.dead && self.has_move_collision() {
             self.event(Event::MoveCollision(None), now)?;
         }

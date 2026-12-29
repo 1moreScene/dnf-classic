@@ -16,8 +16,7 @@ impl SwordmanDefense {
             return base;
         }
         if let Some(percent) = self.guard_damage_percent {
-            base.damage_percent = base.damage_percent.min(percent);
-            base.kind = 2;
+            base = base.with_guard(percent);
         } else if self.super_armor.into_iter().any(|v| v) || native_state == 0x15 {
             base.kind = 1;
         }

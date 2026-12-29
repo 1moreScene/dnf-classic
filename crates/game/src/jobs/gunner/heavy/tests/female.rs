@@ -6,12 +6,17 @@ use dnf_protocol::peer::{
 };
 
 /// 05 与 1A 严格按控制席发送顺序重放，不替接收席预测拔枪、发射和收招。
-fn relay(local: &mut PlayerCharacter, peer: &mut PlayerCharacter) -> Result<Option<u8>> {
+pub(super) fn relay(local: &mut PlayerCharacter, peer: &mut PlayerCharacter) -> Result<Option<u8>> {
     let mut notifications = Vec::new();
     local.apply_notifications(Some(&mut notifications))?;
     let mut direction = None;
     for msg in notifications {
         match msg.opcode {
+            CHANGE_SKILL_EFFECT if SkillEffectPacket::<4>::decode_body(&msg.body).is_ok_and(|packet| packet.skill == 73) => {
+                let release = SkillEffectPacket::<4>::decode_body(&msg.body)?;
+                assert!(peer.receive_cannon_release(release));
+                assert!(!peer.receive_cannon_release(release));
+            }
             CHANGE_SKILL_EFFECT => {
                 let effect = SkillEffectPacket::<1>::decode_body(&msg.body)?;
                 direction = Some(effect.data[0]);
@@ -37,7 +42,7 @@ fn relay(local: &mut PlayerCharacter, peer: &mut PlayerCharacter) -> Result<Opti
 }
 
 /// 控制席只对已发布且已注销的对象发出 17，接收席按同一身份释放。
-fn retire(local: &mut PlayerCharacter, peer: &mut PlayerCharacter, t: i32) -> Result<usize> {
+pub(super) fn retire(local: &mut PlayerCharacter, peer: &mut PlayerCharacter, t: i32) -> Result<usize> {
     let mut messages = Vec::new();
     local.objects.publish_removals(&mut messages)?;
     let owner = local.runtime.network_identity.unwrap();
@@ -89,7 +94,7 @@ fn pair(a: &Archive, skill: i32, right: bool) -> Result<(PlayerCharacter, Player
 }
 
 /// 只检查当前已经挂接的层，避免错误地用预载但没有绘制的 ANI 通过验证。
-fn layer<'a>(p: &'a PlayerCharacter, suffix: &str) -> &'a EffectAnimation {
+pub(super) fn layer<'a>(p: &'a PlayerCharacter, suffix: &str) -> &'a EffectAnimation {
     p.effects
         .animations
         .iter()

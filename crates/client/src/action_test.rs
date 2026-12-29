@@ -18,7 +18,17 @@ use std::{collections::BTreeMap, fs, path::PathBuf};
 
 pub(crate) use crate::actor_view::ActorView as TestAppearance;
 #[cfg(test)]
+mod at_ranger_cut;
+#[cfg(test)]
+mod at_ranger_touch;
+#[cfg(test)]
+mod gunner_launcher_laser_touch;
+#[cfg(test)]
+mod launcher_satellite;
+#[cfg(test)]
 mod gunner;
+#[cfg(test)]
+mod at_ranger_sonic;
 impl TestAppearance {
     /// 创建、重置、双方受击全部复用相同的主体与装备碰撞安装过程。
     fn load(
@@ -179,6 +189,19 @@ impl ActionTest {
             "job-resources.json",
             "initial-skill-resources.json",
             "gunner-skill-resources.json",
+            "gunner-spitfire-resources.json",
+            "gunner-ranger-shot-resources.json",
+            "gunner-ranger-awakening-resources.json",
+            "gunner_ranger_rapid-resources.json",
+            "at_spitfire-resources.json",
+            "gunner-mechanic-resources.json",
+            "at_mechanic-resources.json",
+            "gunner-ranger-hawk-resources.json",
+            "at_ranger_sonic-resources.json",
+            "at_ranger-resources.json",
+            "at_ranger_dance-resources.json",
+            "gunner-launcher-resources.json",
+            "at_launcher-resources.json",
             "fighter-skill-resources.json",
             "nen-skill-resources.json",
             "striker-skill-resources.json",
@@ -195,6 +218,10 @@ impl ActionTest {
             assets.mount(manifest)?;
         }
         if matches!(job, 2 | 5) {
+            // LaserRifleFullCharge 的两套 ANI 复用鬼斩图集。
+            assets.mount("ghost-resources.json")?;
+            // 22204 的火焰图集由正式房间的召唤物清单持有，离屏场景同样挂载。
+            assets.mount("summoner-resources.json")?;
             // 火焰、手雷、机器人共用正式房间已挂载的动作和怪物资源，不在职业包重复收录。
             for manifest in ["dungeon-monster-actions-resources.json","dungeon-monster-objects-resources.json",
                 "dungeon-monsters-resources.json","dungeon-death-actions-resources.json","equipment-effect-resources.json"] {
@@ -369,6 +396,11 @@ impl ActionTest {
         let position = self.actor.runtime.position();
         self.world
             .follow([position[0].max(0) as u16, position[1].max(0) as u16]);
+        self.map_scene_at_camera(assets)
+    }
+    /// 已按副本顺序跟随并缩放的视点直接用于所有图层，不在组帧时清除缩放。
+    fn map_scene_at_camera(&mut self, assets: &mut Assets) -> Result<Scene> {
+        let position = self.actor.runtime.position();
         let mut ys = vec![position[1]];
         if let Some(hit) = &self.hit {
             ys.push(hit.target.runtime.position()[1]);
@@ -469,6 +501,9 @@ impl Controller for ActionTest {
             ];
             (self.actor, self.appearance) =
                 TestAppearance::load(assets, self.appearance.character.job, 0, position, now)?;
+            if self.deterministic {
+                self.actor.runtime.damage.clock = || 0;
+            }
             scene.audio.stop_objects();
             self.reset = false;
             if let Some(job) = target_job {
@@ -611,6 +646,11 @@ pub fn run_cli(args: &[String]) -> Result<()> {
     let mut font = Font::new(assets.font()?)?;
     let mut canvas = Canvas::desktop()?;
     let mut flow = ActionTest::load(&mut assets, job)?;
+    // 92B830(0) 逐次取毫秒。纯动作回放也要遵守显式的 --deterministic，不能仅固定带靶场的射击。
+    if deterministic {
+        flow.deterministic = true;
+        flow.actor.runtime.damage.clock = || 0;
+    }
     anyhow::ensure!(
         hit_test || target_job.is_none(),
         "--target-job requires --hit-test"

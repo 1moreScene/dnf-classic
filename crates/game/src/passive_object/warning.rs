@@ -989,6 +989,8 @@ impl PassiveObject {
 fn warning_motion(mode:i32)->Result<usize>{
     Ok(match mode {
         0..=2 => mode as usize,
+        // 6CBF0F…6CBF82 十位一选择 ETC 3 和 4，个位仍是预警作用模式。
+        10..=14 => 3,
         3 => 1,
         4 => 2,
         _ => anyhow::bail!("unsupported warning mode {mode}"),
@@ -999,6 +1001,7 @@ fn warning_motion(mode:i32)->Result<usize>{
 pub(crate) struct MonsterWarning {
     marker: Arc<ObjectDefinition>,
     motion: AttachedClip,
+    overlay: Option<AttachedClip>,
     pub params: [i32;4],
 }
 impl MonsterWarning {
@@ -1013,7 +1016,11 @@ impl MonsterWarning {
         let slot=warning_motion(values[3])?;
         let name=marker.document.motions.get(slot).context("missing monster warning animation")?;
         let motion=AttachedClip::load(pvf,&marker.owner,name,0,0)?;
-        Ok(Self{marker,motion,params:values})
+        let overlay = if values[3] / 10 == 1 {
+            let name = marker.document.motions.get(4).context("missing warning overlay")?;
+            Some(AttachedClip::load(pvf, &marker.owner, name, 0, 1)?)
+        } else {None};
+        Ok(Self{marker,motion,overlay,params:values})
     }
 
     /// 4FAA40 的预警坐标和子物件坐标各自传入，原附加字节与可选 PTL 保存在同一实例。
@@ -1036,6 +1043,14 @@ impl MonsterWarning {
             WarningMarker{target,right,mode,speed:Some(header.speed)},now,
             |o,_|o.install_motion(self.motion.path.clone(),Some(self.motion.clip.clone()),now))?;
         let marker=world.instances.iter_mut().find(|o|o.id==id).context("missing parameter warning")?;
+        if let Some(clip) = &self.overlay {
+            // 6CBF28、6CBF3B 和 6CC090 对两个实例分别设水平展开和速度。
+            marker.animation.as_mut().context("missing warning motion")?.set_flip_type(1);
+            let mut overlay = clip.start(now, 0.)?;
+            overlay.clock.set_flip_type(1);
+            overlay.clock.change_speed(f32::from(header.speed), now)?;
+            marker.attached.push(overlay);
+        }
         if let Some(identity)=peer {marker.peer_id=Some(identity);marker.remote=true;}
         else if let Some(owner)=owner {
             marker.stationary_creation=Some(Box::new(StationaryCreation::Additional(StationaryObjectPacket{

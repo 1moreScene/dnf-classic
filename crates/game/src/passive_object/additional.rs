@@ -14,7 +14,20 @@ pub(super) fn target_departed(old: &[Candidate], next: &[Candidate], id: Identit
 
 #[derive(Default)]
 pub(super) struct Parameters {
+    pub(super) twin: Option<Box<super::at_ranger::Flight>>,
+    pub(super) rose:Option<Box<super::spitfire_squad_rose::Team>>,
+    pub(super) rose_diameter:Option<u16>,
+    pub(super) g0: Option<Box<super::at_mechanic::Instance>>,
+    pub(super) tempester: Option<Box<super::mechanic_air::missile::ArcFlight>>,
+    pub(super) g0_feedback: Option<super::at_mechanic_feedback::Feedback>,
+    pub(super) emp: Option<Box<at_spitfire_emp::Storm>>,
+    pub(super) emp_timer: Option<Box<crate::interval_timer::IntervalTimer>>,
+    pub(super) emp_origin: Option<[i32;3]>,
+    pub(super) emp_zoom: Option<[i32;3]>,
+    pub(super) gaebolg: Option<Box<super::mechanic_gaebolg::Instance>>,
+    pub(super) cross_shoot:Option<Box<super::spitfire_squad::CrossShoot>>,
     pub(super) fighter_hits: Option<super::fighter::HitGroup>,
+    pub(super) extruder: Option<Box<super::launcher_extruder::State>>,
     pub(super) typhoon: Option<Box<super::grappler::Storm>>,
     pub(super) throw_body:Option<Box<super::grappler::ThrowBody>>,
     pub(super) spike:Option<Box<super::grappler::Blast>>,
@@ -26,10 +39,17 @@ pub(super) struct Parameters {
     pub(super) dragon_heading:Option<u8>,
     pub(super) nen: Option<Box<super::nen_guard::Instance>>,
     pub(super) energy: Option<Box<super::fighter::EnergyParameters>>,
-    pub(super) grenade: Option<(u16,u16)>,
+    pub(super) sniping_female: bool,
+    pub(super) flashed: bool,
+    pub(super) c4:Option<Box<super::spitfire_tactical::c4::Attachment>>,
+    pub(super) aim:Option<Box<super::spitfire_tactical::niel::Aim>>,
+    pub(super) mine:Option<Box<super::spitfire_tactical::Mine>>,
+    pub(super) gseries:Option<Box<super::mechanic_gseries::Instance>>,
+    pub(super) napalm: Option<Box<super::spitfire_napalm::Bomb>>,
+    pub(super) grenade: Option<Box<super::grenade::Parameters>>,
     temporary: Option<super::temporary::Parameters>,
     immediate: Option<Box<(CNTemporaryHitData, bool)>>,
-    scale: Option<f32>,
+    pub(super) scale: Option<f32>,
     fire_percent: Option<u16>,
     excluded: Option<Identity>,
     excluded_targets: Option<Box<[Identity]>>,
@@ -48,10 +68,26 @@ impl Parameters {
     pub(super) fn parse(def: &ObjectDefinition, data: &[u8]) -> Result<Self> {
         let mut p = Self::default();
         if data.is_empty() {
+            ensure!(!matches!(def.class, Class::TwinBlade(_)), "missing TwinGunblade data");
+            ensure!(!matches!(def.class, Class::CNVeiledCut), "missing VeiledCut data");
             return Ok(p);
         }
         let mut r = dnf_protocol::Reader::new(data);
         match &def.class {
+            Class::TwinBlade(b) => p.twin=Some(b.read(&mut r)?),
+            Class::CNExtruder(_) => p.extruder=Some(super::launcher_extruder::State::read(&mut r)?),
+            Class::CNEmp(_) => p.emp=Some(at_spitfire_emp::Storm::read(&mut r)?),
+            Class::CNEmpLightningHit(_) => p.emp_timer=Some(Box::new(
+                crate::interval_timer::IntervalTimer::new(i32::from(r.u16()?),1,true,false))),
+            Class::CNEmpBombExp(_) => {
+                let mut origin=[0;3];
+                for coord in &mut origin {
+                    let v=f32::from_bits(r.u32()?);
+                    ensure!(v.is_finite(),"invalid CNEmpBombExp origin");
+                    *coord=crate::numeric::truncate_i32(f64::from(v));
+                }
+                p.emp_origin=Some(origin);
+            }
             // 64D850 顺序为单精度概率、有符号等级和毫秒数，各四字节。
             Class::CNBlockBusterSub(..) => {
                 let probability=f32::from_bits(r.u32()?);
@@ -90,7 +126,25 @@ impl Parameters {
                 p.lift_up = Some(i32::from(r.u16()?));
             }
             // 67570D、67572E 仅缩放 ETC 1 起的爆炸图层，飞行和滚动保持原尺寸。
-            Class::CNGrenade(_) => p.grenade=Some((r.u16()?,r.u16()?)),
+            Class::CNGaebolgPunch(_) => p.gaebolg=Some(super::mechanic_gaebolg::Instance::read(&mut r)?),
+            Class::GSeries(_) => p.gseries=Some(super::mechanic_gseries::Instance::read(def.index,&mut r)?),
+            Class::CNNapalmBomb(resources) => {
+                let n=super::spitfire_napalm::Bomb::read(&mut r)?;
+                p.scale=Some(n.scale());
+                p.napalm=Some(n);
+                // 67D271…67D3AE 按 +898 选择 FLOAT、WORD、DWORD 的眩晕尾部。
+                if resources.photon {p.status=Some(super::spitfire_tactical::read_stun(&mut r)?);}
+            }
+            Class::CNNapalmBombExplosion(_) => p.scale=Some(f32::from(r.u16()?) * (1./174.)),
+            Class::CNGrenade(_) => p.grenade=Some(super::grenade::Parameters::read(&mut r)?),
+            Class::CNC4Remote(_) => p.c4=Some(super::spitfire_tactical::c4::Attachment::read(&mut r)?),
+            Class::CNNielSnipingScope(_) => p.aim=Some(super::spitfire_tactical::niel::Aim::read(&mut r)?),
+            Class::CNNielSnipingHit(_) => p.status=Some(super::spitfire_tactical::read_stun(&mut r)?),
+            Class::CNFlashMine(_) => p.mine=Some(super::spitfire_tactical::Mine::read(&mut r)?),
+            Class::CNBlackRoseManager(_) => p.rose=Some(super::spitfire_squad_rose::Team::read(&mut r)?),
+            Class::CNBlackRoseBulletShotGun => p.status=Some(super::spitfire_tactical::read_stun(&mut r)?),
+            Class::CNBlackRoseBulletGrenade(_) => p.rose_diameter=Some(r.u16()?),
+            Class::CNCrossShoot => p.cross_shoot=Some(Box::new(super::spitfire_squad::CrossShoot::read(&mut r)?)),
             Class::TemporaryHit => p.temporary=Some(super::temporary::Parameters::read(&mut r)?),
             Class::Void => {
                 p.interval = Some(i32::from(r.u16()?));
@@ -105,12 +159,14 @@ impl Parameters {
             Class::AshenForkSub | Class::StandAloneWave => p.scale = Some(f32::from(r.u16()?) * 0.01),
             // 5FD490 的眩晕参数按 float、WORD、DWORD 顺序写入第一个槽。
             // 5FC2ED、5FC3B3 首字段已在 789523 除过百分比，不能再走 Void 的换算。
-            Class::GoreCross | Class::HopSmashSub(_) => {
+            // 603B60 的 CNVeiledCut 直接读相同的十四字节出血资料，无伤害前缀与缩放尾部。
+            Class::GoreCross | Class::HopSmashSub(_) | Class::CNVeiledCut => {
                 if matches!(def.class,Class::GoreCross){p.damage=Some(r.u32()? as f32);}
                 let probability=f32::from_bits(r.u32()?);
                 ensure!(probability.is_finite(), "invalid bleeding probability");
                 p.status=Some(AttackActiveStatus{
-                    status:11,probability,level:i32::from(r.u16()?),duration:r.u32()? as i32,
+                    status:crate::character::active_status::ActiveStatus::Bleeding as i32,
+                    probability,level:i32::from(r.u16()?),duration:r.u32()? as i32,
                     parameters:vec![r.u32()? as i32],
                 });
                 if matches!(def.class,Class::HopSmashSub(_)){
@@ -352,6 +408,11 @@ impl PassiveObject {
         if let Some(data)=p.energy.as_deref().filter(|v|v.amount==100){
             self.start_charged_ball(data)?;
         }
+        if let Some(n)=&p.napalm {n.install(self)?;}
+        if matches!(self.definition.class,Class::CNNapalmBombExplosion(_)){
+            self.install_napalm_explosion(p.scale.context("missing NapalmBombExplosion size")?)?;
+        }
+        if let Some(s)=p.emp.as_ref(){self.install_emp(s)?;}
         if let Some(damage) = p.damage {
             self.attack.get_or_insert_with(Default::default).damage = damage;
         }
@@ -372,9 +433,15 @@ impl PassiveObject {
                 .damage_bonus = bonus;
         }
         if let Some(status) = p.status.take() {
-            self.attack
-                .get_or_insert_with(Default::default)
-                .active_status[0] = status;
+            let slots = &mut self.attack.get_or_insert_with(Default::default).active_status;
+            // 603BE0、67D2C0 在三个槽里取首个空位，已满时不覆盖前面的异常。
+            if matches!(self.definition.class, Class::CNVeiledCut | Class::CNNapalmBomb(_)) {
+                if let Some(slot) = slots.iter_mut().find(|s| s.status == 18) {
+                    *slot = status;
+                }
+            } else {
+                slots[0] = status;
+            }
         }
         if let Some(delta) = p.stuck {
             self.attack.get_or_insert_with(Default::default).stuck += delta;
@@ -389,7 +456,13 @@ impl PassiveObject {
             self.bind_initial_contact_flags(&pair.0, controlling, [1, i32::from(pair.1)]);
         }
         if let Some(flower)=p.flower.as_ref(){self.start_nen_blast(flower)?;}
+        if matches!(self.definition.class,Class::CNBlackRoseBulletRifle|Class::CNBlackRoseBulletShotGun)
+            && let Some(attack)=&mut self.attack {attack.damage=self.level as f32*self.fixed_damage_scale;}
+        if let Some(c)=p.cross_shoot.as_deref_mut(){c.install(self)?;}
+        if let Some(g)=p.gseries.as_deref_mut(){self.begin_g(g)?;}
+        if let Some(f) = p.twin.as_deref_mut() { f.install(self)?; }
         self.additional = p;
+        self.start_scope(controlling)?;
         Ok(())
     }
 }

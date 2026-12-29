@@ -50,6 +50,22 @@ def window_resources(client, output):
     build(client, output, images, 'common-window-resources.json', [], 'common_window', refresh_manifest=True)
 
 
+def prepare_mechanics(client, output):
+    """22225 与 G 系先登记共用正文，女机械按已挂载图集与音频的实际目录去重。"""
+    from gunner_mechanic_resources import prepare as mechanic
+    mechanic(client, output)
+    from at_mechanic_resources import prepare as at_mechanic
+    at_mechanic(client, output)
+
+
+def prepare_launchers(client, output):
+    """先建立男女共用的重火器资源，再由女枪炮师扣除已经挂载的图像和音频。"""
+    from gunner_launcher_resources import prepare as launcher
+    from at_launcher_resources import prepare as at_launcher
+    launcher(client, output)
+    at_launcher(client, output)
+
+
 def prepare(client, output):
     """只重包公共附加动画，角色的 buff motion 复用已有的装备整图。"""
     quest = (client / 'Strings' / 'quest.txt').read_bytes()
@@ -108,6 +124,15 @@ def prepare(client, output):
     swordman_audio(client, output)
     from gunner_skill_resources import prepare as gunner_skills
     gunner_skills(client, output)
+    # 装填、手雷、狙击和散弹枪为同一套资源，先重包共用条目再补女枪的差异。
+    from gunner_spitfire_resources import collect as spitfire
+    shots, declarations, voices = spitfire(output)
+    build(client, output, shots, 'gunner-spitfire-resources.json', declarations,
+          'gunner_spitfire', refresh_manifest=True, extend_packages=True)
+    audio(client, output, False, refresh_manifest=True, breakables=voices, breakable_group='gunner-spitfire')
+    from at_spitfire_resources import prepare as at_spitfire
+    at_spitfire(client, output)
+    prepare_mechanics(client, output)
     from fighter_skill_resources import prepare as fighter_skills
     fighter_skills(client, output)
     from nen_skill_resources import prepare as nen_skills
@@ -118,6 +143,22 @@ def prepare(client, output):
     striker_skills(client, output)
     from grappler_resources import prepare as grappler_skills
     grappler_skills(client, output)
+    # 女枪炮师复用暴风眼等已挂载的资源，必须在 grappler-storm 清单就绪后收集。
+    prepare_launchers(client, output)
+    from gunner_ranger_resources import prepare as ranger_shot
+    ranger_shot(client, output)
+    from gunner_ranger_rapid_resources import prepare as rapid
+    rapid(client, output)
+    from gunner_ranger_awakening_resources import prepare as desperado
+    desperado(client, output)
+    from gunner_ranger_hawk_resources import prepare as hawk
+    hawk(client, output)
+    from at_ranger_sonic_resources import prepare as air_raid
+    air_raid(client, output)
+    from at_ranger_resources import prepare as twin_gunblade
+    twin_gunblade(client, output)
+    from at_ranger_dance_resources import prepare as random_shoot
+    random_shoot(client, output)
     # A18353、A1837A 首次创建与复用另一对白窗的不同翻页声音。
     audio(client, output, False, breakables={'OTHER_PAGE', 'NEXT_PAGE_BUTTON'}, breakable_group='npc-dialog')
     audio(client, output, False, breakables={'POTION_PRODUCTION','DOLL_PRODUCTION'}, breakable_group='expert-production')

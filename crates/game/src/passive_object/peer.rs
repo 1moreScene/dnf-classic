@@ -144,12 +144,22 @@ impl ObjectEmitter {
         now: i32,
         p: PassiveObjectPacket,
     ) -> Result<&'a mut PassiveObject> {
+        self.receive_aimed_emission(world,now,p,[0;2])
+    }
+
+    /// 4E43F0 返回的逐轴整数修正先加到 PTL 初始旋转，再采样离散分布。观察席不重新选敌。
+    pub(crate) fn receive_aimed_emission<'a>(&self,world:&'a mut ObjectWorld,now:i32,
+        p:PassiveObjectPacket,limits:[i16;2])->Result<&'a mut PassiveObject>{
         let object = self.template(p.index).context("unexpected PTL template")?;
         let m = p.motion;
         let angles = [m.yaw, m.pitch, m.roll];
         let d = &self.particle;
         ensure!(
-            crate::particle::valid_rotation(d, angles)
+            (-limits[0]..=limits[0]).any(|x|(-limits[1]..=limits[1]).any(|y| {
+                let Some(yaw)=angles[0].checked_sub(x) else{return false};
+                let Some(pitch)=angles[1].checked_sub(y) else{return false};
+                crate::particle::valid_rotation(d,[yaw,pitch,angles[2]])
+            }))
                 && m == self.motion(m.position, m.right, angles)?
                 && p.data.is_empty()
                 && p.parameter == 0

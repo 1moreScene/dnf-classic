@@ -1,0 +1,558 @@
+{
+  "exe": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "pvf": "5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230",
+  "relay": {
+    "file": "Citris60-Server-src-20261206.zip",
+    "sha256": "d280e3275d82076e7deb4e568e22e6ff334ba4eadee6a97a8186c24389c35d13"
+  },
+  "calls": {
+    "00602630-006029E7": "f2f645ed474d5418381ac5f63319f3650e78addd8fc1c504d0b8f816e0914297",
+    "006635D0-00665DAF": "491997b882ff4c09108086caeaf7d7d36d9acdf96589056272b7e3855d4240c2",
+    "00719A1D-00719BA7": "bf58f8d800350aa4be6c6c9dd455a3a57fb4db69a4afcdbb704eea941341df41",
+    "004FA3A0-004FA60D": "aec0ba25970cc09ef36b17fedf455a65dac222303e809b2c3b80358ddee362c1",
+    "004FA8F0-004FAA3E": "596791d792f9a0e76961684170d699e64910737ac902b123236e321ad40d9d92",
+    "00944FF1-00945011": "f2ae58b5f2eeaafebeada3b3a4dbaa1b9d2c6eb035866df0573a0d48a902e5f3",
+    "00B2FA10-00B2FB19": "9c542698f318841c9168c28f3454c5e78f3047901b0d2a5edde71bfe4b69ade2",
+    "005D3020-005D32E0": "96104805ab11e8a5d42c69f20035c53cb4e79e4eb592fbda9ac60c2692a76125",
+    "004BA080-004BA100": "427b86da0e9edabbd2745e87af4a9ca5126d7fe545e240ce5c4dbe14e4414788",
+    "004ADB6F-004ADBC1": "47bafac10db2ec04f62ebbb4a87aae4087ad5ebf232c7cece2ec3317bb3159a2",
+    "0043ED20-0043EE57": "fcccf3054a77c989b9adb298633d44cee1f2e5b4357d47255decb1cf917665ee",
+    "004AA360-004AA4F6": "b8bb60573eae0b40d4e50ff890ecd5cccb272e094b730f3e56932e992ccc4fb1"
+  },
+  "methods": {
+    "22278": {
+      "ctor": "0x602630",
+      "vtable": "0xd81f1c",
+      "slots": {
+        "0x164": "0x663760",
+        "0x168": "0x663730",
+        "0x18c": "0x664250",
+        "0x194": "0x664ad0",
+        "0x238": "0x663910",
+        "0x268": "0x664330",
+        "0x2cc": "0x4fa8f0",
+        "0x374": "0x664030"
+      }
+    },
+    "22279": {
+      "ctor": "0x602970",
+      "vtable": "0xd829e4",
+      "slots": {
+        "0x164": "0x4a5fe0",
+        "0x168": "0x4ada00",
+        "0x18c": "0x4a8550",
+        "0x194": "0x665b60",
+        "0x238": "0x4aa9e0",
+        "0x268": "0x665c70",
+        "0x2cc": "0x4fa8f0",
+        "0x374": "0x665bb0"
+      }
+    },
+    "22280": {
+      "ctor": "0x6027b0",
+      "vtable": "0xd822b4",
+      "slots": {
+        "0x164": "0x4a5fe0",
+        "0x168": "0x6637e0",
+        "0x18c": "0x4a8550",
+        "0x194": "0x663d40",
+        "0x238": "0x4aa9e0",
+        "0x268": "0x4aa6d0",
+        "0x2cc": "0x4fa8f0",
+        "0x374": "0x4a9d80"
+      }
+    },
+    "22281": {
+      "ctor": "0x602890",
+      "vtable": "0xd8264c",
+      "slots": {
+        "0x164": "0x4a5fe0",
+        "0x168": "0x4ada00",
+        "0x18c": "0x4a8550",
+        "0x194": "0x664720",
+        "0x238": "0x4aa9e0",
+        "0x268": "0x4aa6d0",
+        "0x2cc": "0x4fa8f0",
+        "0x374": "0x665680"
+      }
+    }
+  },
+  "scripts": {
+    "character/gunner/effect/animation/empstorm/effect_emp_lightning.ani": "552debf9dd09a75ca07b562173ce59f5c4e2843c76aed0eb05da95c6ced97d9e",
+    "character/gunner/effect/animation/empstorm/effect_emp_lightning_hit.ani": "98ed1f776042c948af7d294c17282a04b88b0c853a561fcfca9d25523fa45f9b",
+    "passiveobject/character/gunner/animation/empstorm/appearsmoke1.ani": "eec1edc96fc81686c4e181a50e2a7853df11f79cb403da3e438c8910842c3d45",
+    "passiveobject/character/gunner/animation/empstorm/appearsmoke2.ani": "98119157644f08e8f2913cd7aeac3962132d3552879fd99b9bd0ba72508cfc7e",
+    "passiveobject/character/gunner/animation/empstorm/appearsmoke3.ani": "7fe5796e111c4b135defa2b653634f4a65c7b1eed1411714a1d036ec3fda66e9",
+    "passiveobject/character/gunner/animation/empstorm/appearsmoke4.ani": "9e1434b334948af9fdf83114a66b6db682bb3584897de20987f1a26ba731d295",
+    "passiveobject/character/gunner/animation/empstorm/appearsmoke5.ani": "5da515a0256fecc087cdd1f2529f74c117d062a76e26682e91126609aeb981c5",
+    "passiveobject/character/gunner/animation/empstorm/core_dodge_1.ani": "23d1116716f51d65c327f6e173ff0a594b51c8b2393cbba9267d0c12ea5829df",
+    "passiveobject/character/gunner/animation/empstorm/core_dodge_2.ani": "dd9e72f24bb376d204f495d4a96dcf925745fd57dca64f6161c2c18319117461",
+    "passiveobject/character/gunner/animation/empstorm/core_normal_1.ani": "e473baf7808f2cf5009f9b224ba3f4bb7293a69f8c16d04ae532180185164903",
+    "passiveobject/character/gunner/animation/empstorm/elec_dodge1.ani": "d79e7e889737a05cb27bee87e09b6f51a206f2df20f8ad89321017da4a0e3327",
+    "passiveobject/character/gunner/animation/empstorm/elec_dodge2.ani": "9dc1412986413a7080cf9b77b48cc100101048370c0d5a5e181f2ae3aab2f349",
+    "passiveobject/character/gunner/animation/empstorm/elec_dodge3.ani": "89b2af6b6241471a970ef20bcca264d3613765e55833c94602873b3b5e1077b6",
+    "passiveobject/character/gunner/animation/empstorm/elec_dodge4.ani": "3ef69063cd1ef6e796fa4b984c7a8d1564a9ab1ddc088036c2338ba8c935ba31",
+    "passiveobject/character/gunner/animation/empstorm/elec_dodge5.ani": "a34b16b51eb634c9725a7a5e9c9f5da459155a60d9d619c16dc41d794ad4e2f3",
+    "passiveobject/character/gunner/animation/empstorm/elec_dodge6.ani": "a479b7db9e734c4ab613bfa70020d953083a7683d254167701482c454476f1b2",
+    "passiveobject/character/gunner/animation/empstorm/elec_dodge7.ani": "dcb7217a2bbe4c5c050d5394c8f7b89bc4a391749c2ad51492ee99be0a42d113",
+    "passiveobject/character/gunner/animation/empstorm/elec_dodge8.ani": "a5c178372b708d9a78c32f9460eb3ae1715276d08cdd6e9005e8464c5c0703d4",
+    "passiveobject/character/gunner/animation/empstorm/elec_floor_dodge.ani": "603a64e9e1f4f7c0abf8ec97594c1344f6643c517e24ca3afb4010339e2adc4e",
+    "passiveobject/character/gunner/animation/empstorm/emp_bomb_bottom1.ani": "8a587974f29a8e11aea0c6fb59e34cf4012ea3935dd9c4c226dae644d743308a",
+    "passiveobject/character/gunner/animation/empstorm/emp_bomb_bottom2.ani": "0ee15543c26f0a7011869c446a1bcc15ca14d7ad753e6cdb4215ea77fa4b5a2f",
+    "passiveobject/character/gunner/animation/empstorm/emp_bomb_circle_inner.ani": "dde475244c44dd3bcad0bfbd6d2d98fe2dd0e1cc5258cdb4545eb68f1c387b7a",
+    "passiveobject/character/gunner/animation/empstorm/emp_bomb_first_exp.ani": "563bb59c52b125c50462d82d9bd4d1f0f35634ea5343bf77cf2d283b06f37cd2",
+    "passiveobject/character/gunner/animation/empstorm/emp_bomb_spark.ani": "6f096a9964449c320cbdfe9a4320ad8b9c39f37251b0005584ba0591a00a7b75",
+    "passiveobject/character/gunner/animation/empstorm/emp_bomb_sub.ani": "e2ca3fbae1a7f8a550d7b15fada4f5a9e72086a165608b4136a2219550d217b0",
+    "passiveobject/character/gunner/animation/empstorm/emp_bomb_sub_dodge.ani": "57621c358b7d4635b85f9fab2b494329a9f45309bfa92f8f0df9badda6e90863",
+    "passiveobject/character/gunner/animation/empstorm/emp_bomb_up.ani": "62e12f00217232fbbaf071f38151f549162ebf974f40e2f13407e3cae83415f8",
+    "passiveobject/character/gunner/animation/empstorm/emp_glow.ani": "4475c5f46b8b3698589101dec12c2bbb9d01239b7d8cc8f1f7a7609265350e2a",
+    "passiveobject/character/gunner/animation/empstorm/emp_nova1.ani": "c9885e71b2a87554b398b4c35a7007775c39bda8e464bad6055615b264ba7567",
+    "passiveobject/character/gunner/animation/empstorm/emp_nova2.ani": "0fe09f8f3ad3b00a1b892caa67cdb54b6a9f1269bcf5a99fdaaae4d1d25e9f74",
+    "passiveobject/character/gunner/animation/empstorm/emp_nova3.ani": "82ec6368e920e4a238549fb30da4a6bfd54deacc3acb9af21c5b2686871e0285",
+    "passiveobject/character/gunner/animation/empstorm/emp_nova4.ani": "0c7f9714e70d3c5f04964f965709a179af49c31d56fd274c64c9ec92c21f82f7",
+    "passiveobject/character/gunner/animation/empstorm/emp_spark.ani": "6a7863fba7afc11ea2933c9490a03f408aa63a952d635a71bd91928db2190d5f",
+    "passiveobject/character/gunner/animation/empstorm/emp_thunder1.ani": "47ffd40b1ed29a360d7f763e1553adeedbb759fbde53f3ed8e90c2af78779ef4",
+    "passiveobject/character/gunner/animation/empstorm/emp_thunder2.ani": "26d5aa20ef412723804c74700f0df236c80deae35c9ef38b9a0240ec736f3329",
+    "passiveobject/character/gunner/animation/empstorm/emp_thunder3.ani": "7a22f612737eb197c4e429a34d4d9e68119b32928cffcd45665518301747715d",
+    "passiveobject/character/gunner/animation/empstorm/exp_big_spark_dodge.ani": "d9e01c3343cd4e89f7daa4de343b51a52910ae14e413f8895468a50c9ae8eeb1",
+    "passiveobject/character/gunner/animation/empstorm/exp_dodge1.ani": "3c4750622b85e76abb16b8a1214a4e73a7e9f3b71489a1d37034dfe974dc5bf4",
+    "passiveobject/character/gunner/animation/empstorm/exp_dodge2.ani": "0762c44920f52f5637f58e9ddadb2e47362ed5d02a29c11b5a91ca9b91ed470a",
+    "passiveobject/character/gunner/animation/empstorm/exp_dodge_light.ani": "021920ce01aaefda48aa0d5968cf0ba6fd48cdf2b3acffec482b802133260275",
+    "passiveobject/character/gunner/animation/empstorm/exp_dodge_particle.ani": "68ff68838be926b687cbe3e59677970572467c55b2f60a70a7e4964d668202b9",
+    "passiveobject/character/gunner/animation/empstorm/exp_dodge_particle1.ani": "68ff68838be926b687cbe3e59677970572467c55b2f60a70a7e4964d668202b9",
+    "passiveobject/character/gunner/animation/empstorm/exp_dodge_particle2.ani": "6359ca51a1f459c5a433f6bfe6ff5a87d9327f231ea23cd81f706aac3d6b2568",
+    "passiveobject/character/gunner/animation/empstorm/exp_motionblur_dodge.ani": "4e75912aad5e03f61a327c12d2c3be31f997a0b2af652331a814a7812bd54e6c",
+    "passiveobject/character/gunner/animation/empstorm/exp_normal1.ani": "3e734804ddadd4d942e0469a092c95ef2ede939a8f4889e94e65a6f000c1725a",
+    "passiveobject/character/gunner/animation/empstorm/exp_normal2.ani": "84c9649b9e4ab3df7199dfa63206d52f7dd32fc77b3c057c5906d91f653b18c7",
+    "passiveobject/character/gunner/animation/empstorm/exp_normal3.ani": "a588faac7625ca3ce3a19266182385bd5afc94208a1b64c014d2d8eb8ed553ab",
+    "passiveobject/character/gunner/animation/empstorm/exp_out_normal1.ani": "d26a07bc68f5c54a77dafaf9c61ad1a71b268e8468556b4e1b23efd62328cee3",
+    "passiveobject/character/gunner/animation/empstorm/exp_out_normal2.ani": "cbfde758efe99e83c63fe3605472b1ad9b03a086a8cd6f2201d6c72b8fea5f72",
+    "passiveobject/character/gunner/animation/empstorm/exp_out_normal3.ani": "f23586bd87872befc260da2b00d975e69813b12d6388e1df77f740648b78a96d",
+    "passiveobject/character/gunner/animation/empstorm/exp_small_spark_dodge.ani": "bf04b1bde39ad3b4309e5aba07935ddc09ce3397e932e4b36db419284bd52e8b",
+    "passiveobject/character/gunner/animation/empstorm/particle.ani": "e49e5b475dc57bb2b7772e6667ac30db43351939a34dd6708b127c764b3788b1",
+    "passiveobject/character/gunner/animation/empstorm/pillar_dodge.ani": "fe29f167d1e6adf53cfd786361bf08f16d5cff846abf984298c14b15e0771561",
+    "passiveobject/character/gunner/animation/empstorm/stone1.ani": "e33ba0ebdc40f9d1931fae47a6c798816aeb7e755c7b0033062cc4f39975303c",
+    "passiveobject/character/gunner/animation/empstorm/stone10.ani": "9f44ada9154137c19e29b91a132a13920f2aed47bbebe10a8fde612c87d06e00",
+    "passiveobject/character/gunner/animation/empstorm/stone10dodge.ani": "cecfda13b49bd8815e37353f80b1f4ad8faf68ca4d81acfcdbfcffda253405dd",
+    "passiveobject/character/gunner/animation/empstorm/stone1dodge.ani": "ebae38e53a86bbf84149e0f30edd59a2ddaa0d0588fcb2c9644a706e213c721d",
+    "passiveobject/character/gunner/animation/empstorm/stone2.ani": "58898f017f72cc6e2c09c24c93417dce524da24e2547c88ba00d1a240f247894",
+    "passiveobject/character/gunner/animation/empstorm/stone2dodge.ani": "882f1d043ce744c444558940d339dcea28ac686d7f7633de4ae67228683589b1",
+    "passiveobject/character/gunner/animation/empstorm/stone3.ani": "1bdc9b1f8c986b73b74c300c73b4f25ebf56b0238361a363c1e61365b8760b67",
+    "passiveobject/character/gunner/animation/empstorm/stone3dodge.ani": "042b8d2a3fe13325868fe347fbcb2e7088cc208dc910c441c2b9781f53c8cde3",
+    "passiveobject/character/gunner/animation/empstorm/stone4.ani": "1a2d56f69e37644d4e77d20b687a070fd7708946032efd866f064ea926554cbb",
+    "passiveobject/character/gunner/animation/empstorm/stone4dodge.ani": "be7c8929ea83c1062c70d03d671ed69132e3479d511b3fd83600acce8e34e58a",
+    "passiveobject/character/gunner/animation/empstorm/stone5.ani": "68d00734e2749012afbf1963b700506cb7feaf3056f36c5cc9ef8987fd56c988",
+    "passiveobject/character/gunner/animation/empstorm/stone5dodge.ani": "169474b9e635c25ff7f6441730e943fed3e97426c8e195b2c1605e1253a3e2af",
+    "passiveobject/character/gunner/animation/empstorm/stone6.ani": "fe6da4443c6bf346d78ed8c30c7143c2c4b12f68ca7afb5e8376f7061d2948a9",
+    "passiveobject/character/gunner/animation/empstorm/stone6dodge.ani": "f51de37e608e7c75d01bad927cb67b54b40de621d9092856223834c01811b0ab",
+    "passiveobject/character/gunner/animation/empstorm/stone7.ani": "90f8654d53d60253bce6331046cdb37d44b7bc953223d632b63fbf97004a0199",
+    "passiveobject/character/gunner/animation/empstorm/stone7dodge.ani": "45e06bf2d81224cb07130095395cbbfcdf588413161d771afca4a8c0e0feb2b9",
+    "passiveobject/character/gunner/animation/empstorm/stone8.ani": "8c15d4cf1c881bf32c1bf87d991d32d3a16dac7e1d7d4e7633ebac7cae62a5c9",
+    "passiveobject/character/gunner/animation/empstorm/stone8dodge.ani": "8cfdb46075c49ec073bbb5f44dce010d687ece82dda370d5fdd61b03523cc99c",
+    "passiveobject/character/gunner/animation/empstorm/stone9.ani": "c825465da373378d95fa93132541972bdc13e9d7c07b4c6f8b83a3668547660a",
+    "passiveobject/character/gunner/animation/empstorm/stone9dodge.ani": "6c38e201583a475b6565184c4154f82c326d0d15d6baf09c590dbab78b4dbec9",
+    "passiveobject/character/gunner/animation/empstorm/stone_tail1.ani": "d3b82e8f7597246c766d84edd6e400127c5ea5444b764ebf5fd713c78f98d126",
+    "passiveobject/character/gunner/animation/empstorm/stone_tail2.ani": "d5434757498cc52cf186126c53804ceeeb2955f115b8df5a8a6f36dccc32d4ac",
+    "passiveobject/character/gunner/animation/empstorm/stone_tail3.ani": "25bd4a6445d4e7e19986e32b4b9529731d10f3fd0176206e94a0ef969622d621",
+    "passiveobject/character/gunner/animation/empstorm/stone_tail4.ani": "79de175b1aa19d731526e4e56dda5f3693f1f41e59c28bd74459d45d9d697c8b",
+    "passiveobject/character/gunner/attackinfo/emp_bomb.atk": "219258552da960b5498aa38b6724561827efe3c93e1907fd899e57df70933608",
+    "passiveobject/character/gunner/attackinfo/emp_bomb_exp.atk": "f65d5399ce624686eb3294e1581c5c32bbc166651bd7c4234357603f3ace46e1",
+    "passiveobject/character/gunner/attackinfo/emp_bomb_sub.atk": "0d714ebc59484250cdae058c067d39fa1ce4b732278ce90af669f0d84ad326ea",
+    "passiveobject/character/gunner/attackinfo/emplightninghit.atk": "1bc32c392fc004b095fac4aac8ad695ae7e880edd9e9b61321ce500cff2c4580",
+    "passiveobject/character/gunner/emplightninghit.obj": "628f7f9723d7205f3f1e54ef18e921e6f8a1e1b3a1f19759ab163d18e46892e0",
+    "passiveobject/character/gunner/empstorm.obj": "37494286d33331daceb8f0bc4acc8f64333c9619e1d983aaa7e28fafa76c1860",
+    "passiveobject/character/gunner/empstormexp.obj": "957216c0254684c52edd29d6fbcfecb3465a26b3fb3aa72409ec9cca516e8525",
+    "passiveobject/character/gunner/empstormsub.obj": "883d224534c8d8611b53bba2c2c20850b05480390ee5c1f2c619e21acb02d55d",
+    "passiveobject/character/gunner/particle/empstormexp.ptl": "6a518fafe51f900b81b0824a81a7d4afbcdde1bff0f9670bd0101bf5c1f0bf6c",
+    "skill/atgunner/empstorm.skl": "064409a27099d12d2047bf716a6d0de958a9c9c1c76b27097f5a7b0f6471a160"
+  },
+  "launches": [
+    {
+      "control": false,
+      "right": true,
+      "duration": 20000,
+      "staged": "",
+      "children": []
+    },
+    {
+      "control": true,
+      "right": true,
+      "duration": 20000,
+      "staged": "409c",
+      "children": [
+        {
+          "index": 22279,
+          "parameter": 223,
+          "position": [
+            325,
+            245,
+            600
+          ],
+          "direction": 1,
+          "size": 0,
+          "data": ""
+        },
+        {
+          "index": 22280,
+          "parameter": 449,
+          "position": [
+            325,
+            245,
+            0
+          ],
+          "direction": 1,
+          "size": 0,
+          "data": ""
+        },
+        {
+          "index": 22281,
+          "parameter": 337,
+          "position": [
+            325,
+            245,
+            0
+          ],
+          "direction": 1,
+          "size": 12,
+          "data": "0080a243000075430000d042"
+        }
+      ]
+    },
+    {
+      "control": true,
+      "right": false,
+      "duration": 6123,
+      "staged": "d62f",
+      "children": [
+        {
+          "index": 22279,
+          "parameter": 223,
+          "position": [
+            325,
+            245,
+            600
+          ],
+          "direction": 0,
+          "size": 0,
+          "data": ""
+        },
+        {
+          "index": 22280,
+          "parameter": 449,
+          "position": [
+            325,
+            245,
+            0
+          ],
+          "direction": 0,
+          "size": 0,
+          "data": ""
+        },
+        {
+          "index": 22281,
+          "parameter": 337,
+          "position": [
+            325,
+            245,
+            0
+          ],
+          "direction": 0,
+          "size": 12,
+          "data": "0080a243000075430000d042"
+        }
+      ]
+    }
+  ],
+  "timers": {
+    "no_data": {
+      "0": 0,
+      "1": 0,
+      "39999": 0,
+      "40000": 0,
+      "40001": 0,
+      "70000": 0
+    },
+    "simulated_40000": {
+      "0": 0,
+      "1": 0,
+      "39999": 0,
+      "40000": 1,
+      "40001": 0,
+      "70000": 0
+    }
+  },
+  "discharge": [
+    [
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      200,
+      -71,
+      0,
+      0
+    ],
+    [
+      400,
+      -95,
+      0,
+      0
+    ],
+    [
+      401,
+      -90,
+      0,
+      0
+    ],
+    [
+      580,
+      -90,
+      0,
+      0
+    ],
+    [
+      581,
+      -90,
+      1,
+      0
+    ],
+    [
+      761,
+      -90,
+      2,
+      0
+    ],
+    [
+      941,
+      -90,
+      3,
+      0
+    ],
+    [
+      1121,
+      -90,
+      4,
+      0
+    ],
+    [
+      1301,
+      -90,
+      5,
+      0
+    ],
+    [
+      1481,
+      -90,
+      6,
+      0
+    ],
+    [
+      1661,
+      -90,
+      7,
+      0
+    ],
+    [
+      1841,
+      -90,
+      8,
+      0
+    ],
+    [
+      2021,
+      -90,
+      9,
+      0
+    ],
+    [
+      2201,
+      -90,
+      10,
+      0
+    ],
+    [
+      2381,
+      -90,
+      11,
+      0
+    ],
+    [
+      2561,
+      -90,
+      12,
+      0
+    ],
+    [
+      2741,
+      -90,
+      13,
+      0
+    ],
+    [
+      2921,
+      -90,
+      14,
+      0
+    ],
+    [
+      3101,
+      -90,
+      15,
+      0
+    ],
+    [
+      3281,
+      -90,
+      16,
+      1
+    ]
+  ],
+  "detach": [
+    {
+      "control": true,
+      "index": 22279,
+      "source": "parent",
+      "reparent": true,
+      "destroy": false
+    },
+    {
+      "control": true,
+      "index": 22279,
+      "source": "same",
+      "reparent": false,
+      "destroy": false
+    },
+    {
+      "control": true,
+      "index": 22279,
+      "source": "other",
+      "reparent": false,
+      "destroy": false
+    },
+    {
+      "control": true,
+      "index": 22280,
+      "source": "parent",
+      "reparent": true,
+      "destroy": true
+    },
+    {
+      "control": true,
+      "index": 22280,
+      "source": "same",
+      "reparent": false,
+      "destroy": true
+    },
+    {
+      "control": true,
+      "index": 22280,
+      "source": "other",
+      "reparent": false,
+      "destroy": false
+    },
+    {
+      "control": true,
+      "index": 22281,
+      "source": "parent",
+      "reparent": true,
+      "destroy": false
+    },
+    {
+      "control": true,
+      "index": 22281,
+      "source": "same",
+      "reparent": false,
+      "destroy": false
+    },
+    {
+      "control": true,
+      "index": 22281,
+      "source": "other",
+      "reparent": false,
+      "destroy": false
+    },
+    {
+      "control": false,
+      "index": 22279,
+      "source": "parent",
+      "reparent": true,
+      "destroy": false
+    },
+    {
+      "control": false,
+      "index": 22279,
+      "source": "same",
+      "reparent": false,
+      "destroy": false
+    },
+    {
+      "control": false,
+      "index": 22279,
+      "source": "other",
+      "reparent": false,
+      "destroy": false
+    },
+    {
+      "control": false,
+      "index": 22280,
+      "source": "parent",
+      "reparent": true,
+      "destroy": false
+    },
+    {
+      "control": false,
+      "index": 22280,
+      "source": "same",
+      "reparent": false,
+      "destroy": false
+    },
+    {
+      "control": false,
+      "index": 22280,
+      "source": "other",
+      "reparent": false,
+      "destroy": false
+    },
+    {
+      "control": false,
+      "index": 22281,
+      "source": "parent",
+      "reparent": true,
+      "destroy": false
+    },
+    {
+      "control": false,
+      "index": 22281,
+      "source": "same",
+      "reparent": false,
+      "destroy": false
+    },
+    {
+      "control": false,
+      "index": 22281,
+      "source": "other",
+      "reparent": false,
+      "destroy": false
+    }
+  ],
+  "hits": [
+    {
+      "stuck": false,
+      "position": [
+        427,
+        245,
+        73
+      ],
+      "direction": [
+        0
+      ]
+    },
+    {
+      "stuck": true,
+      "position": null,
+      "direction": null
+    }
+  ]
+}

@@ -1,4 +1,5 @@
 //! 采用独立职业状态、CHR 额外动作和额外攻击资料的地面技能。
+use super::gunner::{GunnerState, at_ranger_sonic::AirRaid};
 use super::{basic, fighter, player::PlayerEffects, swordman};
 use crate::character::{
     action_entry::{ActionEntryRequest, CommonActionState},
@@ -21,6 +22,7 @@ pub(super) struct MeleeMotion {
     motion: usize,
     attack: u32,
     windmill:Option<super::gunner::windmill::Windmill>,
+    pub(super) air_raid: Option<AirRaid>,
     triple_clutch:bool,
 }
 impl Melee {
@@ -38,17 +40,22 @@ impl Melee {
             .context("melee attack missing")?;
         let windmill=match self {Self::FastKnee {female}=>Some(super::gunner::windmill::Windmill::load(archive,r,female)?),_=>None};
         Ok(MeleeMotion {
-            kind: self,
             motion,
             attack,
+            air_raid: match self {
+                Self::FastKnee { female } => Some(AirRaid::load(archive, r, female)?),
+                _ => None,
+            },
             windmill,
+            kind: self,
             triple_clutch:false,
         })
     }
 }
 impl MeleeMotion {
     /// 回旋取消窗口的生产来自普通攻击回调，适用于本机角色与 APC 的共同命中消费者。
-    pub fn hit(&mut self,r:&mut CharacterRuntime,modifier:&mut SkillModifierChain)->Result<()> {
+    pub fn hit(&mut self,r:&mut CharacterRuntime,modifier:&mut SkillModifierChain,stuck:bool)->Result<()> {
+        if self.air_raid.is_some() {AirRaid::contact(r,stuck)?;}
         if let Some(w)=&mut self.windmill {w.hit_window(r,modifier)?;}
         Ok(())
     }
@@ -68,7 +75,8 @@ impl MeleeMotion {
 
     /// 一个职业缓存多项普通近战，按所属枚举选择，不将同号状态套给其他职业。
     pub fn handles(&self,state:CharacterState)->bool {
-        state==self.state() || self.windmill.is_some()&&state.job::<super::gunner::GunnerState>()==Some(super::gunner::GunnerState::Windmill)
+        state == self.state() || self.windmill.is_some()
+            && matches!(state.job::<GunnerState>(), Some(GunnerState::Windmill | GunnerState::AirRaid))
     }
 
     /// 普通单段按主体结束；Windmill 的重复、收尾和历史重置由其原派生更新执行。
@@ -101,10 +109,12 @@ impl MeleeMotion {
             Melee::SingleKick => &["character/fighter/effect/animation/singlekick.ani"],
             Melee::FastKnee { female:false } => &["character/gunner/effect/animation/fastknee.ani",
                 "character/gunner/effect/animation/windmilldust1.ani","character/gunner/effect/animation/windmilldust2.ani",
-                "character/gunner/effect/animation/windmilldodge.ani"],
+                "character/gunner/effect/animation/windmilldodge.ani",
+                "character/gunner/effect/animation/airraid.ani"],
             Melee::FastKnee { female:true } => &["character/gunner/effect/animation/atfastknee.ani",
                 "character/gunner/effect/animation/windmilldust1.ani","character/gunner/effect/animation/windmilldust2.ani",
-                "character/gunner/effect/animation/windmilldodgeat.ani"],
+                "character/gunner/effect/animation/windmilldodgeat.ani",
+                "character/gunner/effect/animation/atairraid.ani"],
         }
     }
     /// 仅接收初始角色可达的无蓄力鬼斩及前踢，参数在切换主体前检查。

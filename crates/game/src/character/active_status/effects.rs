@@ -175,7 +175,7 @@ impl ActiveStatuses {
 
     /// 统一向本地和远端角色提交前后层。
     pub fn layers(&self) -> impl Iterator<Item = &StatusLayer> {
-        self.visuals.layers.iter()
+        self.visuals.layers.iter().chain(self.emp.iter().filter_map(|e|e.layer.as_ref()))
     }
     /// 只在新一组冰层即将创建时测量受击帧。解除同帧也可能直接登记碎冰。
     pub fn needs_freeze_frame(&self) -> bool {
@@ -193,6 +193,7 @@ impl ActiveStatuses {
         right: bool,
         now: i32,
     ) -> Result<()> {
+        for e in &mut self.emp { e.advance(a, now)?; }
         let poison = self.get(Poison);
         let poison_elapsed =
             (poison.is_active() && !poison.is_paused()).then(|| poison.elapsed(Some(0)));

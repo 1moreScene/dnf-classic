@@ -3,8 +3,20 @@ use super::*;
 use crate::canvas::Canvas;
 use crate::window::TouchPhase::{Cancelled, Ended, Moved, Started};
 mod air;
+mod at_launcher_laser;
+mod at_launcher;
+mod at_launcher_roster;
+mod at_mechanic;
+mod mechanic;
+mod at_spitfire;
+pub(crate) mod at_spitfire_support;
 mod combo;
+mod ranger;
+mod ranger_hawk;
+mod ranger_rapid;
+pub(crate) mod spitfire;
 mod context;
+mod ranger_awake;
 
 /// 两张图共用右半屏所有非背景像素的外接范围，按原行复制，不做重采样。
 fn save_touch_pair(dir: &std::path::Path, state: &str, old: &Canvas, new: &Canvas) -> Result<()> {

@@ -1,5 +1,6 @@
 //! 用洛兰实景和原始穿戴快照验证派生装备、库存、聊天和攻击属性。
 mod soldoros;
+mod at_spitfire_support;
 mod native;
 use super::*;
 use crate::{font::Font, game_ui::GameUi};

@@ -1,0 +1,2882 @@
+{
+  "exe_sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "server": {
+    "Citris60-Server/src/Citris60.Server/Rules/World/CharacterGrowthAndSkills.cs": "5658bec232d2cfaa38e8a09d59cd97408ada0313b06f66e69615e556df248412",
+    "Citris60-Server/src/Citris60.Server/Handlers/Items/SkillHandlers.cs": "1c95e8935230cdfc3835c1961709dbf9d63eabe50060ced6c78fbd921d506d39",
+    "Citris60-Server/src/Citris60.Server/Rules/World/WorldAndPvpPackets.cs": "5bc16b1be506533df6fd1cdde6076b81bb5c2b205ca15a73d4e4b5a5b806a944",
+    "Citris60-Server/src/Citris60.Server/Net/PeerRelayServer.cs": "d280e3275d82076e7deb4e568e22e6ff334ba4eadee6a97a8186c24389c35d13"
+  },
+  "job": 5,
+  "grow": 4,
+  "stage": 1,
+  "name": "弹药专家",
+  "awakening": "战争女神",
+  "original_pvf_sha256": "5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230",
+  "client_pvf_sha256": "a3c310fac8d741d1dea7a06ef6a33c356efc51901b0a4bb40ed2c7767ec54697",
+  "grants": {
+    "initial": [
+      [
+        181,
+        2
+      ],
+      [
+        184,
+        1
+      ],
+      [
+        185,
+        1
+      ],
+      [
+        179,
+        7
+      ],
+      [
+        4,
+        1
+      ],
+      [
+        84,
+        1
+      ],
+      [
+        47,
+        1
+      ],
+      [
+        169,
+        1
+      ],
+      [
+        170,
+        1
+      ]
+    ],
+    "career": [
+      [
+        61,
+        1
+      ],
+      [
+        38,
+        1
+      ],
+      [
+        82,
+        1
+      ],
+      [
+        7,
+        1
+      ],
+      [
+        12,
+        1
+      ],
+      [
+        27,
+        1
+      ],
+      [
+        56,
+        1
+      ]
+    ],
+    "awakening": [
+      [
+        99,
+        1
+      ]
+    ]
+  },
+  "teachers": {
+    "17": [
+      4,
+      84,
+      47,
+      85,
+      12,
+      16,
+      27,
+      30,
+      3,
+      86,
+      8,
+      6,
+      19,
+      33,
+      37,
+      7,
+      18,
+      13,
+      17,
+      14,
+      25,
+      56,
+      87,
+      55,
+      22,
+      23,
+      10,
+      11,
+      5,
+      24,
+      20,
+      26,
+      32,
+      35,
+      60,
+      72,
+      15,
+      9,
+      51,
+      94,
+      100,
+      92,
+      44,
+      52,
+      73,
+      74,
+      21,
+      34,
+      40,
+      88,
+      39,
+      89,
+      41,
+      36,
+      62,
+      75,
+      45,
+      71,
+      93,
+      97,
+      91,
+      28,
+      46,
+      79,
+      42,
+      50,
+      80,
+      29,
+      43,
+      81,
+      63,
+      59,
+      83,
+      95,
+      96,
+      61,
+      82,
+      31,
+      38,
+      2,
+      76,
+      48,
+      90,
+      49,
+      57,
+      1,
+      77,
+      58,
+      53,
+      78,
+      99,
+      98
+    ],
+    "27": [
+      2,
+      11,
+      40,
+      42
+    ]
+  },
+  "skills": [
+    {
+      "id": 1,
+      "name": "爆炎弹",
+      "path": "skill/atgunner/flamebullet.skl",
+      "group": "本职",
+      "kind": "active",
+      "cap": 20,
+      "awake": 0,
+      "fitness": [
+        4
+      ],
+      "second_fitness": [],
+      "required": [
+        30
+      ],
+      "interval": [
+        2
+      ],
+      "prerequisites": [],
+      "price": [
+        30
+      ],
+      "discount": [],
+      "steal": [],
+      "seal": []
+    },
+    {
+      "id": 2,
+      "name": "冰冻弹",
+      "path": "skill/atgunner/freezebullet.skl",
+      "group": "本职",
+      "kind": "active",
+      "cap": 20,
+      "awake": 0,
+      "fitness": [
+        4
+      ],
+      "second_fitness": [],
+      "required": [
+        20
+      ],
+      "interval": [
+        2
+      ],
+      "prerequisites": [],
+      "price": [
+        30
+      ],
+      "discount": [],
+      "steal": [
+        1,
+        50,
+        200,
+        4
+      ],
+      "seal": []
+    },
+    {
+      "id": 3,
+      "name": "上旋踢",
+      "path": "skill/atgunner/windmill.skl",
+      "group": "共享",
+      "kind": "active",
+      "cap": 20,
+      "awake": 0,
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "required": [
+        10
+      ],
+      "interval": [
+        2
+      ],
+      "prerequisites": [],
+      "price": [
+        20
+      ],
+      "discount": [],
+      "steal": [],
+      "seal": []
+    },
+    {
+      "id": 4,
+      "name": "后撩踢",
+      "path": "skill/atgunner/aerialknee.skl",
+      "group": "共享",
+      "kind": "active",
+      "cap": 10,
+      "awake": 0,
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "required": [
+        1
+      ],
+      "interval": [
+        3
+      ],
+      "prerequisites": [],
+      "price": [
+        20
+      ],
+      "discount": [],
+      "steal": [],
+      "seal": []
+    },
+    {
+      "id": 6,
+      "name": "钉刺射",
+      "path": "skill/atgunner/punisher.skl",
+      "group": "共享",
+      "kind": "active",
+      "cap": 20,
+      "awake": 0,
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "required": [
+        10
+      ],
+      "interval": [
+        2
+      ],
+      "prerequisites": [],
+      "price": [
+        25
+      ],
+      "discount": [],
+      "steal": [],
+      "seal": []
+    },
+    {
+      "id": 7,
+      "name": "刺踢",
+      "path": "skill/atgunner/fastknee.skl",
+      "group": "共享",
+      "kind": "active",
+      "cap": 20,
+      "awake": 0,
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "required": [
+        15
+      ],
+      "interval": [
+        2
+      ],
+      "prerequisites": [],
+      "price": [
+        25
+      ],
+      "discount": [],
+      "steal": [],
+      "seal": []
+    },
+    {
+      "id": 8,
+      "name": "起身上旋踢",
+      "path": "skill/atgunner/risingwindmill.skl",
+      "group": "共享",
+      "kind": "passive",
+      "cap": 1,
+      "awake": 0,
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "required": [
+        25
+      ],
+      "interval": [],
+      "prerequisites": [
+        [
+          3,
+          5
+        ]
+      ],
+      "price": [
+        50
+      ],
+      "discount": [],
+      "steal": [],
+      "seal": []
+    },
+    {
+      "id": 11,
+      "name": "快速拔枪",
+      "path": "skill/atgunner/fastshoot.skl",
+      "group": "偷学",
+      "kind": "active",
+      "cap": 5,
+      "awake": 0,
+      "fitness": [
+        1
+      ],
+      "second_fitness": [],
+      "required": [
+        20
+      ],
+      "interval": [
+        3
+      ],
+      "prerequisites": [],
+      "price": [
+        20
+      ],
+      "discount": [],
+      "steal": [
+        1,
+        50,
+        200,
+        4
+      ],
+      "seal": []
+    },
+    {
+      "id": 12,
+      "name": "M-137格林机枪",
+      "path": "skill/atgunner/gatling.skl",
+      "group": "共享",
+      "kind": "active",
+      "cap": 20,
+      "awake": 0,
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "required": [
+        5
+      ],
+      "interval": [
+        2
+      ],
+      "prerequisites": [],
+      "price": [
+        20
+      ],
+      "discount": [],
+      "steal": [],
+      "seal": []
+    },
+    {
+      "id": 13,
+      "name": "M-3喷火器",
+      "path": "skill/atgunner/flamethrower.skl",
+      "group": "共享",
+      "kind": "active",
+      "cap": 20,
+      "awake": 0,
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "required": [
+        15
+      ],
+      "interval": [
+        2
+      ],
+      "prerequisites": [],
+      "price": [
+        25
+      ],
+      "discount": [],
+      "steal": [],
+      "seal": []
+    },
+    {
+      "id": 14,
+      "name": "BBQ",
+      "path": "skill/atgunner/aerialgatling.skl",
+      "group": "共享",
+      "kind": "active",
+      "cap": 20,
+      "awake": 0,
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "required": [
+        15
+      ],
+      "interval": [
+        2
+      ],
+      "prerequisites": [
+        [
+          4,
+          5
+        ],
+        [
+          12,
+          1
+        ]
+      ],
+      "price": [
+        25
+      ],
+      "discount": [],
+      "steal": [],
+      "seal": []
+    },
+    {
+      "id": 16,
+      "name": "强制 - 格林机枪",
+      "path": "skill/atgunner/cancelgatling.skl",
+      "group": "共享",
+      "kind": "passive",
+      "cap": 1,
+      "awake": 0,
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "required": [
+        15
+      ],
+      "interval": [],
+      "prerequisites": [
+        [
+          12,
+          5
+        ]
+      ],
+      "price": [
+        50
+      ],
+      "discount": [],
+      "steal": [],
+      "seal": []
+    },
+    {
+      "id": 18,
+      "name": "强制 - 刺踢",
+      "path": "skill/atgunner/cancelfastknee.skl",
+      "group": "共享",
+      "kind": "passive",
+      "cap": 1,
+      "awake": 0,
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "required": [
+        25
+      ],
+      "interval": [],
+      "prerequisites": [
+        [
+          7,
+          5
+        ]
+      ],
+      "price": [
+        50
+      ],
+      "discount": [],
+      "steal": [],
+      "seal": []
+    },
+    {
+      "id": 19,
+      "name": "强制 - 钉刺射",
+      "path": "skill/atgunner/canceltreadshoot.skl",
+      "group": "共享",
+      "kind": "passive",
+      "cap": 1,
+      "awake": 0,
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "required": [
+        20
+      ],
+      "interval": [],
+      "prerequisites": [
+        [
+          6,
+          5
+        ]
+      ],
+      "price": [
+        50
+      ],
+      "discount": [],
+      "steal": [],
+      "seal": []
+    },
+    {
+      "id": 25,
+      "name": "强制 - BBQ",
+      "path": "skill/atgunner/cancelaerialgatling.skl",
+      "group": "共享",
+      "kind": "passive",
+      "cap": 1,
+      "awake": 0,
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "required": [
+        25
+      ],
+      "interval": [],
+      "prerequisites": [
+        [
+          14,
+          5
+        ]
+      ],
+      "price": [
+        50
+      ],
+      "discount": [],
+      "steal": [],
+      "seal": []
+    },
+    {
+      "id": 27,
+      "name": "RX-78追击者",
+      "path": "skill/atgunner/robotrx78.skl",
+      "group": "共享",
+      "kind": "active",
+      "cap": 20,
+      "awake": 0,
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "required": [
+        5
+      ],
+      "interval": [
+        2
+      ],
+      "prerequisites": [],
+      "price": [
+        25
+      ],
+      "discount": [],
+      "steal": [],
+      "seal": []
+    },
+    {
+      "id": 30,
+      "name": "银弹",
+      "path": "skill/atgunner/silverbullet.skl",
+      "group": "共享",
+      "kind": "active",
+      "cap": 20,
+      "awake": 0,
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "required": [
+        5
+      ],
+      "interval": [
+        2
+      ],
+      "prerequisites": [],
+      "price": [
+        25
+      ],
+      "discount": [],
+      "steal": [],
+      "seal": []
+    },
+    {
+      "id": 31,
+      "name": "穿甲弹",
+      "path": "skill/atgunner/improvepiercing.skl",
+      "group": "本职",
+      "kind": "active",
+      "cap": 10,
+      "awake": 0,
+      "fitness": [
+        4
+      ],
+      "second_fitness": [],
+      "required": [
+        18
+      ],
+      "interval": [
+        3
+      ],
+      "prerequisites": [],
+      "price": [
+        15
+      ],
+      "discount": [],
+      "steal": [],
+      "seal": []
+    },
+    {
+      "id": 33,
+      "name": "空中射击",
+      "path": "skill/atgunner/stayonjumpshoot.skl",
+      "group": "共享",
+      "kind": "active",
+      "cap": 10,
+      "awake": 0,
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "required": [
+        10
+      ],
+      "interval": [
+        3
+      ],
+      "prerequisites": [],
+      "price": [
+        25
+      ],
+      "discount": [],
+      "steal": [],
+      "seal": []
+    },
+    {
+      "id": 37,
+      "name": "浮空铲",
+      "path": "skill/atgunner/highanglesliding.skl",
+      "group": "共享",
+      "kind": "active",
+      "cap": 10,
+      "awake": 0,
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "required": [
+        10
+      ],
+      "interval": [
+        3
+      ],
+      "prerequisites": [],
+      "price": [
+        25
+      ],
+      "discount": [],
+      "steal": [],
+      "seal": []
+    },
+    {
+      "id": 38,
+      "name": "硬直弹",
+      "path": "skill/atgunner/improvehitdelay.skl",
+      "group": "本职",
+      "kind": "active",
+      "cap": 10,
+      "awake": 0,
+      "fitness": [
+        4
+      ],
+      "second_fitness": [],
+      "required": [
+        18
+      ],
+      "interval": [
+        3
+      ],
+      "prerequisites": [],
+      "price": [
+        15
+      ],
+      "discount": [],
+      "steal": [],
+      "seal": []
+    },
+    {
+      "id": 40,
+      "name": "反坦克炮",
+      "path": "skill/atgunner/steyrheavyrifle.skl",
+      "group": "偷学",
+      "kind": "active",
+      "cap": 10,
+      "awake": 0,
+      "fitness": [
+        2
+      ],
+      "second_fitness": [],
+      "required": [
+        20
+      ],
+      "interval": [
+        2
+      ],
+      "prerequisites": [],
+      "price": [
+        30
+      ],
+      "discount": [],
+      "steal": [
+        1,
+        50,
+        200,
+        4
+      ],
+      "seal": []
+    },
+    {
+      "id": 42,
+      "name": "危机追击者",
+      "path": "skill/atgunner/rx78ofcrisis.skl",
+      "group": "偷学",
+      "kind": "passive",
+      "cap": 5,
+      "awake": 0,
+      "fitness": [
+        3
+      ],
+      "second_fitness": [],
+      "required": [
+        20
+      ],
+      "interval": [
+        3
+      ],
+      "prerequisites": [
+        [
+          27,
+          5
+        ]
+      ],
+      "price": [
+        15
+      ],
+      "discount": [],
+      "steal": [
+        1,
+        50,
+        200,
+        4
+      ],
+      "seal": []
+    },
+    {
+      "id": 47,
+      "name": "浮空弹",
+      "path": "skill/atgunner/liftshot.skl",
+      "group": "共享",
+      "kind": "active",
+      "cap": 20,
+      "awake": 0,
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "required": [
+        1
+      ],
+      "interval": [
+        2
+      ],
+      "prerequisites": [],
+      "price": [
+        25
+      ],
+      "discount": [],
+      "steal": [],
+      "seal": []
+    },
+    {
+      "id": 48,
+      "name": "散弹枪",
+      "path": "skill/atgunner/crossshoot.skl",
+      "group": "本职",
+      "kind": "active",
+      "cap": 20,
+      "awake": 0,
+      "fitness": [
+        4
+      ],
+      "second_fitness": [],
+      "required": [
+        25
+      ],
+      "interval": [
+        2
+      ],
+      "prerequisites": [],
+      "price": [
+        30
+      ],
+      "discount": [],
+      "steal": [],
+      "seal": []
+    },
+    {
+      "id": 49,
+      "name": "弹匣扩充",
+      "path": "skill/atgunner/increasebulletbuffcount.skl",
+      "group": "本职",
+      "kind": "passive",
+      "cap": 5,
+      "awake": 0,
+      "fitness": [
+        4
+      ],
+      "second_fitness": [],
+      "required": [
+        25
+      ],
+      "interval": [
+        5
+      ],
+      "prerequisites": [],
+      "price": [
+        30
+      ],
+      "discount": [],
+      "steal": [],
+      "seal": []
+    },
+    {
+      "id": 53,
+      "name": "光子爆弹",
+      "path": "skill/atgunner/napalmbomb.skl",
+      "group": "本职",
+      "kind": "active",
+      "cap": 20,
+      "awake": 0,
+      "fitness": [
+        4
+      ],
+      "second_fitness": [],
+      "required": [
+        40
+      ],
+      "interval": [
+        2
+      ],
+      "prerequisites": [
+        [
+          57,
+          5
+        ]
+      ],
+      "price": [
+        35
+      ],
+      "discount": [],
+      "steal": [],
+      "seal": []
+    },
+    {
+      "id": 56,
+      "name": "G-14手雷",
+      "path": "skill/atgunner/grenadenone.skl",
+      "group": "共享",
+      "kind": "active",
+      "cap": 20,
+      "awake": 0,
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "required": [
+        15
+      ],
+      "interval": [
+        2
+      ],
+      "prerequisites": [],
+      "price": [
+        25
+      ],
+      "discount": [],
+      "steal": [],
+      "seal": []
+    },
+    {
+      "id": 57,
+      "name": "G-35L感电手雷",
+      "path": "skill/atgunner/grenadelight.skl",
+      "group": "本职",
+      "kind": "active",
+      "cap": 20,
+      "awake": 0,
+      "fitness": [
+        4
+      ],
+      "second_fitness": [],
+      "required": [
+        25
+      ],
+      "interval": [
+        2
+      ],
+      "prerequisites": [
+        [
+          30,
+          5
+        ],
+        [
+          56,
+          1
+        ]
+      ],
+      "price": [
+        30
+      ],
+      "discount": [],
+      "steal": [],
+      "seal": []
+    },
+    {
+      "id": 58,
+      "name": "G-18C冰冻手雷",
+      "path": "skill/atgunner/grenadewater.skl",
+      "group": "本职",
+      "kind": "active",
+      "cap": 20,
+      "awake": 0,
+      "fitness": [
+        4
+      ],
+      "second_fitness": [],
+      "required": [
+        35
+      ],
+      "interval": [
+        2
+      ],
+      "prerequisites": [
+        [
+          2,
+          5
+        ],
+        [
+          56,
+          1
+        ]
+      ],
+      "price": [
+        30
+      ],
+      "discount": [],
+      "steal": [],
+      "seal": []
+    },
+    {
+      "id": 61,
+      "name": "弹药专家皮甲专精",
+      "path": "skill/atgunner/armormasteryleathersp.skl",
+      "group": "本职",
+      "kind": "passive",
+      "cap": 1,
+      "awake": 0,
+      "fitness": [
+        4
+      ],
+      "second_fitness": [],
+      "required": [
+        0
+      ],
+      "interval": [],
+      "prerequisites": [],
+      "price": [
+        0
+      ],
+      "discount": [],
+      "steal": [],
+      "seal": []
+    },
+    {
+      "id": 76,
+      "name": "闪击地雷",
+      "path": "skill/atgunner/flashmine.skl",
+      "group": "本职",
+      "kind": "active",
+      "cap": 20,
+      "awake": 0,
+      "fitness": [
+        4
+      ],
+      "second_fitness": [],
+      "required": [
+        20
+      ],
+      "interval": [
+        2
+      ],
+      "prerequisites": [
+        [
+          56,
+          3
+        ]
+      ],
+      "price": [
+        30
+      ],
+      "discount": [],
+      "steal": [],
+      "seal": []
+    },
+    {
+      "id": 77,
+      "name": "C4远程炸弹",
+      "path": "skill/atgunner/c4remote.skl",
+      "group": "本职",
+      "kind": "active",
+      "cap": 20,
+      "awake": 0,
+      "fitness": [
+        4
+      ],
+      "second_fitness": [],
+      "required": [
+        35
+      ],
+      "interval": [
+        2
+      ],
+      "prerequisites": [
+        [
+          56,
+          5
+        ],
+        [
+          1,
+          3
+        ]
+      ],
+      "price": [
+        35
+      ],
+      "discount": [],
+      "steal": [],
+      "seal": []
+    },
+    {
+      "id": 78,
+      "name": "尼尔狙击",
+      "path": "skill/atgunner/nielsniping.skl",
+      "group": "本职",
+      "kind": "active",
+      "cap": 20,
+      "awake": 0,
+      "fitness": [
+        4
+      ],
+      "second_fitness": [],
+      "required": [
+        45
+      ],
+      "interval": [
+        2
+      ],
+      "prerequisites": [
+        [
+          48,
+          5
+        ],
+        [
+          77,
+          5
+        ]
+      ],
+      "price": [
+        35
+      ],
+      "discount": [],
+      "steal": [],
+      "seal": []
+    },
+    {
+      "id": 82,
+      "name": "弹药支援",
+      "path": "skill/atgunner/chargingsupply.skl",
+      "group": "本职",
+      "kind": "passive",
+      "cap": 1,
+      "awake": 0,
+      "fitness": [
+        4
+      ],
+      "second_fitness": [],
+      "required": [
+        18
+      ],
+      "interval": [],
+      "prerequisites": [],
+      "price": [
+        0
+      ],
+      "discount": [],
+      "steal": [],
+      "seal": [
+        1
+      ]
+    },
+    {
+      "id": 84,
+      "name": "强制 - 后撩踢",
+      "path": "skill/atgunner/cancelaerialknee.skl",
+      "group": "共享",
+      "kind": "passive",
+      "cap": 1,
+      "awake": 0,
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "required": [
+        1
+      ],
+      "interval": [],
+      "prerequisites": [
+        [
+          4,
+          1
+        ]
+      ],
+      "price": [
+        50
+      ],
+      "discount": [],
+      "steal": [],
+      "seal": []
+    },
+    {
+      "id": 85,
+      "name": "强制 - 浮空弹",
+      "path": "skill/atgunner/cancelliftshot.skl",
+      "group": "共享",
+      "kind": "passive",
+      "cap": 1,
+      "awake": 0,
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "required": [
+        2
+      ],
+      "interval": [],
+      "prerequisites": [
+        [
+          47,
+          1
+        ]
+      ],
+      "price": [
+        10
+      ],
+      "discount": [],
+      "steal": [],
+      "seal": []
+    },
+    {
+      "id": 86,
+      "name": "强制 - 上旋踢",
+      "path": "skill/atgunner/cancelwindmill.skl",
+      "group": "共享",
+      "kind": "passive",
+      "cap": 1,
+      "awake": 0,
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "required": [
+        25
+      ],
+      "interval": [],
+      "prerequisites": [
+        [
+          3,
+          5
+        ]
+      ],
+      "price": [
+        50
+      ],
+      "discount": [],
+      "steal": [],
+      "seal": []
+    },
+    {
+      "id": 87,
+      "name": "强制 - 手雷",
+      "path": "skill/atgunner/cancelgrenade.skl",
+      "group": "本职",
+      "kind": "passive",
+      "cap": 1,
+      "awake": 0,
+      "fitness": [
+        4
+      ],
+      "second_fitness": [],
+      "required": [
+        25
+      ],
+      "interval": [],
+      "prerequisites": [
+        [
+          56,
+          5
+        ]
+      ],
+      "price": [
+        50
+      ],
+      "discount": [],
+      "steal": [],
+      "seal": []
+    },
+    {
+      "id": 90,
+      "name": "强制 - 散弹枪",
+      "path": "skill/atgunner/cancelcrossshot.skl",
+      "group": "本职",
+      "kind": "passive",
+      "cap": 1,
+      "awake": 0,
+      "fitness": [
+        4
+      ],
+      "second_fitness": [],
+      "required": [
+        35
+      ],
+      "interval": [],
+      "prerequisites": [
+        [
+          48,
+          5
+        ]
+      ],
+      "price": [
+        50
+      ],
+      "discount": [],
+      "steal": [],
+      "seal": []
+    },
+    {
+      "id": 98,
+      "name": "EMP磁暴",
+      "path": "skill/atgunner/empstorm.skl",
+      "group": "觉醒",
+      "kind": "active",
+      "cap": 0,
+      "awake": 20,
+      "fitness": [],
+      "second_fitness": [
+        1
+      ],
+      "required": [
+        48
+      ],
+      "interval": [
+        2
+      ],
+      "prerequisites": [
+        [
+          57,
+          5
+        ]
+      ],
+      "price": [
+        50
+      ],
+      "discount": [],
+      "steal": [],
+      "seal": [],
+      "ordinary_limits": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "second_limits": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          20,
+          0
+        ]
+      ]
+    },
+    {
+      "id": 99,
+      "name": "弹药强化",
+      "path": "skill/atgunner/weaponreinforce.skl",
+      "group": "觉醒",
+      "kind": "passive",
+      "cap": 0,
+      "awake": 10,
+      "fitness": [],
+      "second_fitness": [
+        1
+      ],
+      "required": [
+        45
+      ],
+      "interval": [
+        3
+      ],
+      "prerequisites": [],
+      "price": [
+        30
+      ],
+      "discount": [],
+      "steal": [],
+      "seal": [],
+      "ordinary_limits": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "second_limits": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          10,
+          0
+        ]
+      ]
+    },
+    {
+      "id": 169,
+      "name": "后跳",
+      "path": "skill/atgunner/backstep.skl",
+      "group": "公共",
+      "kind": "active",
+      "cap": 1,
+      "awake": 0,
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "required": [
+        5
+      ],
+      "interval": [],
+      "prerequisites": [],
+      "price": [
+        30
+      ],
+      "discount": [],
+      "steal": [],
+      "seal": []
+    },
+    {
+      "id": 170,
+      "name": "强制 - 后跳",
+      "path": "skill/atgunner/cancelbackstep.skl",
+      "group": "公共",
+      "kind": "passive",
+      "cap": 1,
+      "awake": 0,
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "required": [
+        10
+      ],
+      "interval": [],
+      "prerequisites": [
+        [
+          169,
+          1
+        ]
+      ],
+      "price": [
+        70
+      ],
+      "discount": [],
+      "steal": [],
+      "seal": []
+    },
+    {
+      "id": 171,
+      "name": "强制 - 投掷",
+      "path": "skill/atgunner/cancelthrowitem.skl",
+      "group": "公共",
+      "kind": "passive",
+      "cap": 1,
+      "awake": 0,
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "required": [
+        20
+      ],
+      "interval": [],
+      "prerequisites": [],
+      "price": [
+        50
+      ],
+      "discount": [],
+      "steal": [],
+      "seal": []
+    },
+    {
+      "id": 175,
+      "name": "跃翔",
+      "path": "skill/atgunner/jumppowerup.skl",
+      "group": "公共",
+      "kind": "active",
+      "cap": 10,
+      "awake": 0,
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "required": [
+        10
+      ],
+      "interval": [
+        3
+      ],
+      "prerequisites": [],
+      "price": [
+        20
+      ],
+      "discount": [],
+      "steal": [],
+      "seal": []
+    },
+    {
+      "id": 176,
+      "name": "远古记忆",
+      "path": "skill/atgunner/magicalattackup.skl",
+      "group": "公共",
+      "kind": "active",
+      "cap": 10,
+      "awake": 0,
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "required": [
+        15
+      ],
+      "interval": [
+        3
+      ],
+      "prerequisites": [],
+      "price": [
+        25
+      ],
+      "discount": [],
+      "steal": [],
+      "seal": []
+    },
+    {
+      "id": 177,
+      "name": "投掷精通",
+      "path": "skill/atgunner/throwmastery.skl",
+      "group": "公共",
+      "kind": "passive",
+      "cap": 10,
+      "awake": 0,
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "required": [
+        10
+      ],
+      "interval": [
+        3
+      ],
+      "prerequisites": [],
+      "price": [
+        25
+      ],
+      "discount": [],
+      "steal": [],
+      "seal": []
+    },
+    {
+      "id": 178,
+      "name": "物理背击",
+      "path": "skill/atgunner/physicalbackattackcritical.skl",
+      "group": "公共",
+      "kind": "passive",
+      "cap": 10,
+      "awake": 0,
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "required": [
+        20
+      ],
+      "interval": [
+        3
+      ],
+      "prerequisites": [],
+      "price": [
+        20
+      ],
+      "discount": [],
+      "steal": [],
+      "seal": []
+    },
+    {
+      "id": 179,
+      "name": "物品分解",
+      "path": "skill/atgunner/disjointitem.skl",
+      "group": "公共",
+      "kind": "passive",
+      "cap": 10,
+      "awake": 0,
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "required": [
+        1
+      ],
+      "interval": [],
+      "prerequisites": [],
+      "price": [
+        10
+      ],
+      "discount": [],
+      "steal": [],
+      "seal": []
+    },
+    {
+      "id": 180,
+      "name": "不屈意志",
+      "path": "skill/atgunner/superarmoroncast.skl",
+      "group": "公共",
+      "kind": "active",
+      "cap": 10,
+      "awake": 0,
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "required": [
+        15
+      ],
+      "interval": [
+        3
+      ],
+      "prerequisites": [],
+      "price": [
+        25
+      ],
+      "discount": [],
+      "steal": [],
+      "seal": []
+    },
+    {
+      "id": 181,
+      "name": "精工",
+      "path": "skill/atgunner/compoundcraft.skl",
+      "group": "公共",
+      "kind": "passive",
+      "cap": 10,
+      "awake": 0,
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "required": [
+        1
+      ],
+      "interval": [],
+      "prerequisites": [],
+      "price": [
+        10
+      ],
+      "discount": [],
+      "steal": [],
+      "seal": []
+    },
+    {
+      "id": 182,
+      "name": "纺织",
+      "path": "skill/atgunner/compoundweaving.skl",
+      "group": "公共",
+      "kind": "passive",
+      "cap": 10,
+      "awake": 0,
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "required": [
+        1
+      ],
+      "interval": [],
+      "prerequisites": [],
+      "price": [
+        10
+      ],
+      "discount": [],
+      "steal": [],
+      "seal": []
+    },
+    {
+      "id": 184,
+      "name": "炼金",
+      "path": "skill/atgunner/compoundchemistry.skl",
+      "group": "公共",
+      "kind": "passive",
+      "cap": 10,
+      "awake": 0,
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "required": [
+        1
+      ],
+      "interval": [],
+      "prerequisites": [],
+      "price": [
+        10
+      ],
+      "discount": [],
+      "steal": [],
+      "seal": []
+    },
+    {
+      "id": 185,
+      "name": "皮甲精通",
+      "path": "skill/atgunner/armormasteryleather.skl",
+      "group": "公共",
+      "kind": "passive",
+      "cap": 1,
+      "awake": 0,
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "required": [
+        1
+      ],
+      "interval": [],
+      "prerequisites": [],
+      "price": [
+        0
+      ],
+      "discount": [],
+      "steal": [],
+      "seal": []
+    },
+    {
+      "id": 186,
+      "name": "物理暴击",
+      "path": "skill/atgunner/physicalcriticalhitup.skl",
+      "group": "公共",
+      "kind": "passive",
+      "cap": 10,
+      "awake": 0,
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "required": [
+        20
+      ],
+      "interval": [
+        3
+      ],
+      "prerequisites": [],
+      "price": [
+        20
+      ],
+      "discount": [],
+      "steal": [],
+      "seal": []
+    },
+    {
+      "id": 188,
+      "name": "魔法暴击",
+      "path": "skill/atgunner/magicalcriticalhitup.skl",
+      "group": "公共",
+      "kind": "passive",
+      "cap": 10,
+      "awake": 0,
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "required": [
+        20
+      ],
+      "interval": [
+        3
+      ],
+      "prerequisites": [],
+      "price": [
+        20
+      ],
+      "discount": [],
+      "steal": [],
+      "seal": []
+    },
+    {
+      "id": 189,
+      "name": "魔法背击",
+      "path": "skill/atgunner/magicalbackattackcritical.skl",
+      "group": "公共",
+      "kind": "passive",
+      "cap": 10,
+      "awake": 0,
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "required": [
+        20
+      ],
+      "interval": [
+        3
+      ],
+      "prerequisites": [],
+      "price": [
+        20
+      ],
+      "discount": [],
+      "steal": [],
+      "seal": []
+    },
+    {
+      "id": 190,
+      "name": "受身蹲伏",
+      "path": "skill/atgunner/quickstanding.skl",
+      "group": "公共",
+      "kind": "active",
+      "cap": 1,
+      "awake": 0,
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "required": [
+        1
+      ],
+      "interval": [],
+      "prerequisites": [],
+      "price": [
+        10
+      ],
+      "discount": [],
+      "steal": [],
+      "seal": []
+    },
+    {
+      "id": 200,
+      "name": "公会 : 增加角色属性",
+      "path": "skill/atgunner/statusup.skl",
+      "group": "公共",
+      "kind": "passive",
+      "cap": 8,
+      "awake": 0,
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "required": [
+        2
+      ],
+      "interval": [
+        2
+      ],
+      "prerequisites": [],
+      "price": [
+        0
+      ],
+      "discount": [],
+      "steal": [],
+      "seal": []
+    },
+    {
+      "id": 201,
+      "name": "公会 : 极速成长",
+      "path": "skill/atgunner/experienceup.skl",
+      "group": "公共",
+      "kind": "passive",
+      "cap": 8,
+      "awake": 0,
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "required": [
+        1
+      ],
+      "interval": [
+        2
+      ],
+      "prerequisites": [],
+      "price": [
+        0
+      ],
+      "discount": [],
+      "steal": [],
+      "seal": []
+    },
+    {
+      "id": 191,
+      "name": "附魔",
+      "path": "skill/atgunner/enchant.skl",
+      "group": "公共",
+      "kind": "passive",
+      "cap": 10,
+      "awake": 0,
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "required": [
+        60
+      ],
+      "interval": [],
+      "prerequisites": [],
+      "price": [
+        0
+      ],
+      "discount": [],
+      "steal": [],
+      "seal": []
+    },
+    {
+      "id": 192,
+      "name": "制作召唤人偶",
+      "path": "skill/atgunner/dollmaking.skl",
+      "group": "公共",
+      "kind": "passive",
+      "cap": 10,
+      "awake": 0,
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "required": [
+        60
+      ],
+      "interval": [],
+      "prerequisites": [],
+      "price": [
+        0
+      ],
+      "discount": [],
+      "steal": [],
+      "seal": []
+    },
+    {
+      "id": 193,
+      "name": "炼金术",
+      "path": "skill/atgunner/alchemy.skl",
+      "group": "公共",
+      "kind": "passive",
+      "cap": 10,
+      "awake": 0,
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "required": [
+        60
+      ],
+      "interval": [],
+      "prerequisites": [],
+      "price": [
+        0
+      ],
+      "discount": [],
+      "steal": [],
+      "seal": []
+    },
+    {
+      "id": 194,
+      "name": "开启分解商店",
+      "path": "skill/atgunner/opendisjointshop.skl",
+      "group": "公共",
+      "kind": "passive",
+      "cap": 10,
+      "awake": 0,
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "required": [
+        60
+      ],
+      "interval": [],
+      "prerequisites": [],
+      "price": [
+        0
+      ],
+      "discount": [],
+      "steal": [],
+      "seal": []
+    }
+  ],
+  "outside": [
+    5,
+    9,
+    10,
+    15,
+    17,
+    20,
+    21,
+    22,
+    23,
+    24,
+    26,
+    28,
+    29,
+    32,
+    34,
+    35,
+    36,
+    39,
+    41,
+    43,
+    44,
+    45,
+    46,
+    50,
+    51,
+    52,
+    55,
+    59,
+    60,
+    62,
+    63,
+    71,
+    72,
+    73,
+    74,
+    75,
+    79,
+    80,
+    81,
+    83,
+    88,
+    89,
+    91,
+    92,
+    93,
+    94,
+    95,
+    96,
+    97,
+    100,
+    172,
+    173,
+    174,
+    183,
+    187
+  ],
+  "equipment": [
+    {
+      "id": 10465,
+      "path": "equipment/character/common/jacket/leather/n_mail_usuede.equ",
+      "grade": 50,
+      "levels": []
+    },
+    {
+      "id": 31101,
+      "path": "equipment/character/gunner/weapon/revolver/rev_hellkarium.equ",
+      "grade": 50,
+      "levels": [
+        [
+          100,
+          1
+        ],
+        [
+          97,
+          1
+        ],
+        [
+          96,
+          1
+        ],
+        [
+          98,
+          1
+        ]
+      ]
+    },
+    {
+      "id": 31687,
+      "path": "equipment/character/gunner/weapon/bowgun/lgcy_skarp_nitras.equ",
+      "grade": 52,
+      "levels": [
+        [
+          53,
+          1
+        ],
+        [
+          58,
+          2
+        ]
+      ]
+    },
+    {
+      "id": 31972,
+      "path": "equipment/character/gunner/weapon/musket/stealer_ben.equ",
+      "grade": 47,
+      "levels": [
+        [
+          57,
+          1
+        ],
+        [
+          58,
+          1
+        ]
+      ]
+    },
+    {
+      "id": 32006,
+      "path": "equipment/character/gunner/weapon/musket/musk_appalachia.equ",
+      "grade": 55,
+      "levels": [
+        [
+          38,
+          2
+        ],
+        [
+          31,
+          2
+        ]
+      ]
+    }
+  ],
+  "files": {
+    "skill/skilllist.lst": "2a0ab72dc32bda952177bdd9bbeaf97677c681c7d753f649fd5b9ae9a5d475d4",
+    "skill/atgunnerskill.lst": "54cb12ef038b924c87fc6af3555707123b8d78ae05c87e6a8f79f9782037d635",
+    "npc/npc.lst": "194c24236f095ec2520feb140870dcb350b6179930208da44041ac8388b5e4d6",
+    "equipment/equipment.lst": "32303bfa816c9586fd6e037f963fa8d424f7eb60fd45e973550264cbffaa4520",
+    "npc/kiri.npc": "442cc6948878d6b5d298022559421b39b39217ea7e0e10a8d60a4a51544397d0",
+    "npc/albert.npc": "83ec84f46c716f77526421618d8e5421f5d888874c496b134b5e0b29f1e48e2f",
+    "character/gunner/atgunner.chr": "b3f7c09b58f8e6abb88b672592f98b909cfa5bf664ecc5d6c3937d0f4d08390a",
+    "Strings/character.txt": "15b3f98d1efe4eff3f495ea989f2dbcee866c9a60fd8a16c0c2405757d1d8256",
+    "Strings/skill.txt": "2664c824523b73f3993525619eb68f99934b09a5ea2a21413a0a36aeef7aefa6",
+    "skill/atgunner/flamebullet.skl": "191a4ff77fd84410b38e50d914550d3a878de1257e3bff10841ea38174e83684",
+    "skill/atgunner/freezebullet.skl": "c60a241fb002f6e4fbff7c747665c5321fe7551bcf8e66be55805614d78b238b",
+    "skill/atgunner/windmill.skl": "93ce2eafb4b7761a80553fbe3cd39df5713e9794814cfe92b1267498ae79ec13",
+    "skill/atgunner/aerialknee.skl": "1a8de3f9f6530c31c216fca43668e43dd426d25839f18f099072351adebd2f7e",
+    "skill/atgunner/headshot.skl": "5bdb2deca4c5f8c67bf8f3cb117a75b7492dafa28d4f8f31df2bfe57ddd335a4",
+    "skill/atgunner/punisher.skl": "4a557ee7b25faf6f1ddbd145d03b5f36949c57bdd11a36f0b817052780d4dc1e",
+    "skill/atgunner/fastknee.skl": "928ec277a50f1622cf8b477cd1d34b648de1171aff7a27516972a7f1d2d98c61",
+    "skill/atgunner/risingwindmill.skl": "79e9a53f2a7c25218225199ce8cc20444d69ce8a41d711c270bb22865d4785c1",
+    "skill/atgunner/randomshoot.skl": "d272fd61842742a75260dd6d833a1875921bd245892e0df31ee4a203b4b3408f",
+    "skill/atgunner/bulletguard.skl": "ebae953b528fb893f99ceabff219cdcb6ccc2aa24fc6bc041659eabfbf223959",
+    "skill/atgunner/fastshoot.skl": "eb00549407342327352653ba32790350a2b78bef6745a8f30e5dce74cfe179cd",
+    "skill/atgunner/gatling.skl": "a085e8d490d1bbae11c6bb7b9a563811ae2fff0fc26272a2bb715b8f1f694180",
+    "skill/atgunner/flamethrower.skl": "798ef75a5cee7b2cb559c9320a2779e5252cf24f48e02b4463e992b4025f1b3a",
+    "skill/atgunner/aerialgatling.skl": "e4b0dc1e289f5a6d1a05cfdfe74c7439a55a4c638c149df9a0da9adb987bbad3",
+    "skill/atgunner/walkshoot.skl": "9461ed91ed37c0fff3a1da93642f95bb1eaac85dfd840280d14f5005ccc3ef0e",
+    "skill/atgunner/cancelgatling.skl": "491eebfd5754cdfd71aa83a6129ad92c773d5a83fb5b1e3ae67ae3e1a575a91a",
+    "skill/atgunner/cancelflamethrower.skl": "32abfa1d550134d8885cc10c26e4b56551c4072a527057bd4c5df9fa2b3c0cd3",
+    "skill/atgunner/cancelfastknee.skl": "a3a91b59e74542baf8ed48d4262715a1f53af734ace81d788ea376fb56460778",
+    "skill/atgunner/canceltreadshoot.skl": "d83e06a33ce14c3093867628435b5ebfd74e93fd2f7daa6190c49577ac9cf0a6",
+    "skill/atgunner/turningshoot.skl": "60a74c57e3ef7a08bf5b96fe62a429e2d69a5241860604c1d2055cbae061f492",
+    "skill/atgunner/subweaponmastery.skl": "3ed8502e30d01d134b506dbbd7c01a040fc56b293b35a50fb6107076eaae3d1e",
+    "skill/atgunner/reducerevolverdelay.skl": "dd2891bb922ce85fed5eb624e4f9c85e699fba7a12286fcbf914b3c87597c48d",
+    "skill/atgunner/reducerevolverreload.skl": "309c4e48f381091dcd3a1f721c4c5820203a9d5bd165641e302a986bdf7822f9",
+    "skill/atgunner/cancelheadshot.skl": "7f9f35fc1c15d4f406c2c1eb4f5320d5e32aaa5fc86227ba6b1eaae01c7a0f43",
+    "skill/atgunner/cancelaerialgatling.skl": "0c88cc5ba1ed9bf4c821ca9575df7967c013933c6174a8d7e5880451774cd6f5",
+    "skill/atgunner/countershoot.skl": "85c35e94f78d31c79f976b06cac87cb76841181fb7a6c19b16abcdbfb1411991",
+    "skill/atgunner/robotrx78.skl": "4a4eb58be82612ab5978c5b8b753a01be6eff68ca47531c1fb39e4b5f9f85d66",
+    "skill/atgunner/robotez8.skl": "e79b7842e5b243c4019294bbff8fe06d1c74f84e9da95f2f613c667490ad7959",
+    "skill/atgunner/robotexs.skl": "8545f7a707334d06a4867fe69a55ff9c4545799ae72e746f0a5d5cabbb7d087e",
+    "skill/atgunner/silverbullet.skl": "6e6e95076d6c916cdd291bf9644db786c302804f339c65c86f545644bdf745fc",
+    "skill/atgunner/improvepiercing.skl": "242fc3bc4f3971f7010c6def8b1a7ca260698fa4c39ef6b1695e8dd48c5caa8f",
+    "skill/atgunner/tripleclutch.skl": "db777bda9bd5c33532b392ac29d518a14c3f2ceed69a46e571923e81b5c99331",
+    "skill/atgunner/stayonjumpshoot.skl": "0991c04996dfb220bddc0c0a12ff12bb7756bc59491cde006c76785af4671d32",
+    "skill/atgunner/hitonsubweapon.skl": "f597ff2c4ff936de522d049dd25b08a11a8d434d8021ce96b2c0585e129909d8",
+    "skill/atgunner/airraid.skl": "43c8d815b3783eae83db7823b685e7f5d3daafdc9a44cd41c5724cd62633f2d0",
+    "skill/atgunner/flamethrowerboost.skl": "9217f117c2313c0a95f0ab24560913ea2f761739e73bcd462ae68506bd5eaa66",
+    "skill/atgunner/highanglesliding.skl": "0658159709c53da7708c7a92ea42b06ea0559e318ae6e5e6be7038054bd3b875",
+    "skill/atgunner/improvehitdelay.skl": "a98a4c5f14af3dcdf36ae757375a5ac04db495e6cb70ec2c4be70266ccaeeaeb",
+    "skill/atgunner/laserrifle.skl": "49c8d5794ea1cb447aceb44115862521670444e447fc1cca33b849e7e1c0783c",
+    "skill/atgunner/steyrheavyrifle.skl": "4053ac25ce0cd9fbf98de66c6fdabbc3d8e297f275041b617988f0d28be5e806",
+    "skill/atgunner/laserriflecharge.skl": "b6deed5801fa4b62b692844e57226811fc079f7ba37a48aca94d429bdd30e7f1",
+    "skill/atgunner/rx78ofcrisis.skl": "3698ddb55c4646972c977afbdfe169869ac8c0cbe0e5ac6923b5e2fc9329eba4",
+    "skill/atgunner/camouflage.skl": "70d524d7860dc8e6b558db544059bd4142886ee074f4987af18f8d95cbe3df4c",
+    "skill/atgunner/subweaponpowerup.skl": "11aee77b6b4f1ba5ae055a113a2fb7611ace9ade5cb201edf7ccdc48c35a56a7",
+    "skill/atgunner/uraniumbomb.skl": "fa569da87d94f2fad304f65babc33ae9d64f5e6d988b6740b20dbef758f42b5b",
+    "skill/atgunner/robotics.skl": "81f7f3c5e3a7e4d4f035080b773545b4b8711e6870df918d8db77299586dcb20",
+    "skill/atgunner/liftshot.skl": "ac37d484a7cfda1a757e097c51597223287b1bf73a432f816fdede4527dd91c0",
+    "skill/atgunner/crossshoot.skl": "96edc7b9c3da54c90af25b738a7559fbfcfa5dbaa1463d3086c6600e456c1a6e",
+    "skill/atgunner/increasebulletbuffcount.skl": "430b402bdfa7e3a930b1cb89c8939bf3d378120d489bc3f78b19a3a49a2a48b7",
+    "skill/atgunner/robotsexplosion.skl": "2a625e77132035bfd563207a78f189e7073312f641eb5908eb89ea5b0a32d60f",
+    "skill/atgunner/doublegunhawk.skl": "40cfe42067cd31f9954a6aded5deef5571f4b00d384e32f238ad0375bcf882fb",
+    "skill/atgunner/handcannonmastery.skl": "0445c433dfe4132fd23bcf5a340691304879b7a9f2725e87f66d62eb88dc7815",
+    "skill/atgunner/napalmbomb.skl": "c9b8ebc8df9c5026c078f4b25d79f543d1f4e147c1e552cfe203b128d4ff8f6e",
+    "skill/atgunner/armormasteryleatherrg.skl": "8e2fca7f61b238e59cacbefcd941bef1a5d0ddb89d054b56cc017d715f954096",
+    "skill/atgunner/grenadenone.skl": "3a981c3f834ac65bb83a93fe71e1e00324be8d9b69b57fe67aa38e33a7a7ea0f",
+    "skill/atgunner/grenadelight.skl": "fb3b7da9161c80d8a593bdce1082324f895315c1d20cc2f935e13fc76c97b1e6",
+    "skill/atgunner/grenadewater.skl": "a1adb902b6f64b6adae61f1c8421a043279bb06e11daff32339a6bab1863b694",
+    "skill/atgunner/mechadrop.skl": "3f383840463df242d41a943b6f750e66c5b0c0b84116147a618037438081bb5b",
+    "skill/atgunner/revolvercriticaldamageup.skl": "aab541d8375514957e82a09d1e3df7fd621eced3f3179238e878ce6742d5f8db",
+    "skill/atgunner/armormasteryleathersp.skl": "4ab77686f5408a2d401edbc92d67e59124b6c1e9e390e07cf22d7b551a7d51d1",
+    "skill/atgunner/subweaponstuckdown.skl": "e51f8ed527a9e3074f974a5c3b0bb1ab389a35d3d9a9caa15fb435d731b61599",
+    "skill/atgunner/robottempester.skl": "edfc664326c5c43efb3a5def0ac89e6097c56f893e920602f83a1ff60ebd6f5e",
+    "skill/atgunner/extruder.skl": "fd8a7c645942b10b55093e48566a12e4796f361f0d8fa98e034d974985ce9657",
+    "skill/atgunner/multiheadshot.skl": "902832cc041483ea6888532adbc8d5094141f9766acd7f74fe00ddfeacad1c35",
+    "skill/atgunner/cannonball.skl": "31685ddc5f9645f28bb0071a7e762ceb5dacba6960cf0e3f072858ad7c9d7f98",
+    "skill/atgunner/cancelcannonball.skl": "7dfebafb83006debc22ce489e6773defafbe3b2e15f8cb0a50d0440141b73511",
+    "skill/atgunner/stinger.skl": "a01f38938c946e6f82fbafef9e41f309ffbb1ccf9dd571cdc055dc8c4a916cbd",
+    "skill/atgunner/flashmine.skl": "49e73af4f054cd1deb95940afe224cc0d7be84c7cbd7802b8cc2bf302cf56859",
+    "skill/atgunner/c4remote.skl": "67c712d73a3decc023ea3a4a4a31ebda4046266ff7dbcc4a0659e763a86531b4",
+    "skill/atgunner/nielsniping.skl": "3f7e82c3c7c504a39693b12c3f6c5679aef6eef453578cd85f96dff2ac2f7821",
+    "skill/atgunner/g1.skl": "09cbd713c4fd1770a06b5ffd84d82bd15095574e5b7f72c7d7e82e88c3ed7e10",
+    "skill/atgunner/g2.skl": "21e7679cf716c08761e111b8eb6adec6dd0030214adc774871797df3d2d46fa3",
+    "skill/atgunner/g3.skl": "e02b7a580381329d8a807391171bdf0e36649972a8774791800b4933860e78a5",
+    "skill/atgunner/chargingsupply.skl": "a88721f22ef40a09965f12307ce7c9f8f883d85b5d7544f41a292794f18dbbdd",
+    "skill/atgunner/sparrowfactory.skl": "0f85167806fe68b57981c66abaa68a8923f7c33629cef8d3aa54b7166b31372d",
+    "skill/atgunner/cancelaerialknee.skl": "f1eeb7ea5395f796623f04e95b91abf482b242f9239cdc440e25ba84160c2913",
+    "skill/atgunner/cancelliftshot.skl": "70ee49c5c9c24f9f8ba09701ad2c517a1dbce8c654557fa1b167d5794533f929",
+    "skill/atgunner/cancelwindmill.skl": "c98ebc8be73234cca7c2402baeab0ba39b7f4e549c2667607b98cb2d07835ec5",
+    "skill/atgunner/cancelgrenade.skl": "d856a83817b8a702d511fc7cac0105aca28ec24895570e4b320a6d87fab4422e",
+    "skill/atgunner/cancelsteyrheavyrifle.skl": "bfbe5bdc09c1867b73b8c6492fbcdd5eadf03b49bb4774fe37bf5f4203ff7799",
+    "skill/atgunner/cancellaserrifle.skl": "11b4bfbe3c54b8eebf71f1c6807afc93c5f706401c124420f1f079275ba4c150",
+    "skill/atgunner/cancelcrossshot.skl": "ab033b5cbcc3695a0435442c07a93f51990cfdbafdd917e82a297e09fa33cc4d",
+    "skill/atgunner/armormasteryclothmn.skl": "3d43924995af504e94946c9a68aa3b3abdf0cc15f1e54233918dff4e94a0894c",
+    "skill/atgunner/armormasteryheavyru.skl": "d2f0858072449af3bbcb2691905901fd64af728fe37f476d82f7c1d633d16326",
+    "skill/atgunner/overheat.skl": "847d8a47c2ded2e5b9772d76e95818413d62d610d1ac57c7746bcca7ae4ae21f",
+    "skill/atgunner/veiledcut.skl": "9234e1557b30d63f8cfd3d71d0ae242e9a02d49bd55228762f6f7cab4698cf2c",
+    "skill/atgunner/gextension.skl": "2bf2a4a79e1c9605b27fd0ab67bd83a2aad27d528e6a679af6de40df33f72a17",
+    "skill/atgunner/g0.skl": "5caef3273b3c68fbebbd450f1cc6a3dcc365b73003856a934d8ea013e1394162",
+    "skill/atgunner/ancienttrigger.skl": "b762a94203ac9f277c67882d34d0eee77e8a4ab8060827aca174771e93b7fc81",
+    "skill/atgunner/empstorm.skl": "064409a27099d12d2047bf716a6d0de958a9c9c1c76b27097f5a7b0f6471a160",
+    "skill/atgunner/weaponreinforce.skl": "68cca0bcc57c5173446edb7903d2b4f864e4a7250284495cfd908ba444182b34",
+    "skill/atgunner/twingunblade.skl": "4716fb76f7fb9d885179baa80a228a6de1dca3c7613f9d96ed97fe943f151bfc",
+    "skill/atgunner/backstep.skl": "89f44fc048e52e04ce42fed9cf67e79f1d0cea03858087737535be9f0faaf6e3",
+    "skill/atgunner/cancelbackstep.skl": "861b23fb62b2a4251fc58a7cdf229bbfa313fb8c48d7f876f4c72388861d1f69",
+    "skill/atgunner/cancelthrowitem.skl": "5421825463b93a579babe409b4d4fcde1906dda6eb5e1356779980419d878297",
+    "skill/atgunner/armormasterylight.skl": "d5891f8c375782cfb69a2badd03c5c198a695eb4cd67344a05313cb81967c915",
+    "skill/atgunner/armormasteryheavy.skl": "788a814b0a16d89ed129c170fe2f6413093b846fb6da99447aa821dbb3e82742",
+    "skill/atgunner/armormasteryplate.skl": "f599d7d4b59f6052b6768f247bfa8626514f648dd3887bd12ac75f59b97e43af",
+    "skill/atgunner/jumppowerup.skl": "ff26eacb107c43c69a1566ba1c7ff22d552df722b87b7f2d74421860c597663c",
+    "skill/atgunner/magicalattackup.skl": "1b54c0ac8161adc34f3fe6598ff78effef14d4ff8dcb83a529a66ab13dacc38a",
+    "skill/atgunner/throwmastery.skl": "6303ac45e00c50e3379e31f860711a3f8aedc81ea2c26618403fd20ef71d8e84",
+    "skill/atgunner/physicalbackattackcritical.skl": "4d7ffc25dc694c0941e4173f847784781413d1765133ce3be630551c692d059a",
+    "skill/atgunner/disjointitem.skl": "aca3f4c690506896ac366e2dd184db54f4aba895653d6ab6c75467ed23ae76ec",
+    "skill/atgunner/superarmoroncast.skl": "f9c6a4ce965c734bb2be52178c98f529f328b9a52e9407422b606678817ab178",
+    "skill/atgunner/compoundcraft.skl": "e73db5f653884043aa3089f70efa6591e2d7896c8fce2f79021ed42c6c1f8db2",
+    "skill/atgunner/compoundweaving.skl": "d937298730cc40df71b74ce3767419a9889848ef8d09b73f16be14c010fff14d",
+    "skill/atgunner/compoundmachine.skl": "a9a776764158340d2fdf7c17f7e366c1f72c5d4f304be60f42068446b057aac6",
+    "skill/atgunner/compoundchemistry.skl": "39416630cdbb3e2d2e5e92581e4939ccc6a1666d64b85dc5346bbb120081a292",
+    "skill/atgunner/armormasteryleather.skl": "a13dac970cf82fcf4fa81009ca38e17592df97aa01211c7c9a6682d694e6087e",
+    "skill/atgunner/physicalcriticalhitup.skl": "562e6e67405d114a404c7ee93e117526711e4141b156552c77ea200da379165d",
+    "skill/atgunner/armormasterycloth.skl": "0a86b87c5404f2820d95d8c7eba5117f1ef7805cc0e9e0ec44da45766f35f446",
+    "skill/atgunner/magicalcriticalhitup.skl": "07425ba6907465150f88e5240f3c89e480e8b1b2cb8e4df321afaa8726a5ad3e",
+    "skill/atgunner/magicalbackattackcritical.skl": "ba3a0df190cd09b7de102685905252d444c53a3163310e50e5527ef20729832e",
+    "skill/atgunner/quickstanding.skl": "4059652bb7028415bc96f5393ead8e875a22fa5b9db664ebbb88c6f64bb937d2",
+    "skill/atgunner/statusup.skl": "2d5e397b9fe4caf30456697cb1d771b42620bcc94ad613f6ba085742ca401847",
+    "skill/atgunner/experienceup.skl": "e58993e649170b96b6f74d0c4ba3622a7818af3b8de5fc87af67885894a03f6d",
+    "skill/atgunner/enchant.skl": "19e3922ffa5ad05a51e17c0cd83725ac277584f446272febd252e6a753c1890c",
+    "skill/atgunner/dollmaking.skl": "92e4ef66b3cf4e0bd0712170700b2f33ff086643057d73a5c0038afb64578fe7",
+    "skill/atgunner/alchemy.skl": "10feae957e989952eee17c5d2946024b974c7ba68f85dca840cf1bdca25b70e7",
+    "skill/atgunner/opendisjointshop.skl": "40bbe39a66698658edb485a56b590eef031b536ef4300a309dab5b87cb2090b6",
+    "equipment/character/common/jacket/leather/n_mail_usuede.equ": "2366afc391d0bfca3a0256dfb8c81422581a2ca64d2d8375874f54e6255d36d7",
+    "equipment/character/gunner/weapon/revolver/rev_hellkarium.equ": "3072e38a692d2d5d0c4a586d0d6e7f22337f7a12b5774f9926bc757a89166063",
+    "equipment/character/gunner/weapon/bowgun/lgcy_skarp_nitras.equ": "c388a24bf324c16c7c9ea6b0646f6836433942cf4867c7e67f245db0cf4d8590",
+    "equipment/character/gunner/weapon/musket/stealer_ben.equ": "cd74e7b57863982968b1e3f3c9d0782496a6cccc605310aefe311f7d820c6d80",
+    "equipment/character/gunner/weapon/musket/musk_appalachia.equ": "c7282f64ed24aeaaecfd60570758d697a68bf71afe76f51812be48d6c35b1493"
+  },
+  "ranges": {
+    "4DE8E0..4DE94B": "71809a18f74bb2a3424d1754903c24e2e80f3879ad8fc351f83216e48a9b4b99",
+    "4F26A0..4F2796": "44708c7c0320185e6c0f3fcda10f0b04806eaef1a4c3ddff0a481c5ebccc3f5d",
+    "561320..56139C": "7095160c089e5ce5bbba14b6ff43ca051ef7613ab885c2bfb3abb8b9dd76937f",
+    "6FD550..6FD8C5": "71f932cafd6ae80b6faaf29555bdb9f0bbf55a5cae86a156ab47b153541b24f2",
+    "7024D6..702A50": "6a07b09ad4d02bb94eb3e27588e92b6ae60db509e3be352853a08f0258c88f62",
+    "7267DD..726BB3": "2f68e867c9cb055dbfde8402e2ce57cb398694af5feecc7ff71f4d66f3477344",
+    "4E8BD4..4E8C06": "b0cf6422ad525cd8c6e5da5d785b6ab3226ae75a40e7569cc1c3cdfdaa449b5a",
+    "4E8E77..4E8F6D": "e42a9454ac2a849763faadea0a42d62577280dc2e68ab52d8bccf68c64cbd98f",
+    "6FDFE0..6FE02E": "e0544249a6c2a9e5a94ce1c75cb39289588a3e059f3c53d14a15744373e1f005",
+    "718D45..718FB8": "69b22b44b95f36ca073e0fafcfd1af8e362f7ebcf39bff81496b25712faab6be",
+    "719BBA..719E36": "dd4b1511daff6293ef0bd809ffffaaeef5c03f57063bc9bff79c0559f5d09eef",
+    "712D8A..712DDC": "25fe48eb81bfdb08da39c431987d6d1060608bd43dcab55c50ae11be98d5d4c1",
+    "98B55D..98B794": "1d9eb5efef0443bd26ca6b3ffcae28eeb29a634a650665aa4bbcf488e4f9f3e0",
+    "4E24F0..4E298F": "9bdfe3510278bf15916810a8c4ce53003e056dd850ec465ef0bb043353a24e8d",
+    "5BCF30..5BDE50": "172da96baf7c44864532c17b17f8338f945afbfbf27a0226b8552b6b966bcfdf",
+    "7240C6..72447B": "4b8003072472cacb6d94faf99af4cbf9ce079bfe58123472a0479d94d63b0b80",
+    "70376C..7037C9": "b22d9eae199acf2e772004bc8d6ff51323d28102ca5f62e4bdaae4d17e6afb0d",
+    "71818A..718255": "57aaa9da88dd2bb5b3b7a2293d02109377816d85aef7414e2ca78a959ab757b9",
+    "71381A..71396F": "b8023ec514ccc7ddd6caa4d9f8839aa07aefd604e237a702f16e5683e72ed78a",
+    "71A908..71A9A5": "0d76196e2fad8e0ae33bfb852ed9168b92c4645dc437fbdf3fa90bc5230dcc7e"
+  },
+  "supply": [
+    {
+      "level": 0,
+      "sealed": false,
+      "support_parameter": [],
+      "received_ranges": [
+        4294967295,
+        453
+      ],
+      "air": [
+        {
+          "female": 1,
+          "quota": 1,
+          "stock_mask": 0,
+          "enabled": []
+        },
+        {
+          "female": 1,
+          "quota": 1,
+          "stock_mask": 1,
+          "enabled": []
+        },
+        {
+          "female": 1,
+          "quota": 1,
+          "stock_mask": 2,
+          "enabled": []
+        },
+        {
+          "female": 1,
+          "quota": 1,
+          "stock_mask": 3,
+          "enabled": []
+        },
+        {
+          "female": 1,
+          "quota": 1,
+          "stock_mask": 4,
+          "enabled": []
+        },
+        {
+          "female": 1,
+          "quota": 1,
+          "stock_mask": 5,
+          "enabled": []
+        },
+        {
+          "female": 1,
+          "quota": 1,
+          "stock_mask": 6,
+          "enabled": []
+        },
+        {
+          "female": 1,
+          "quota": 1,
+          "stock_mask": 7,
+          "enabled": []
+        },
+        {
+          "female": 1,
+          "quota": 0,
+          "stock_mask": 7,
+          "enabled": []
+        },
+        {
+          "female": 0,
+          "quota": 1,
+          "stock_mask": 7,
+          "enabled": []
+        }
+      ]
+    },
+    {
+      "level": 1,
+      "sealed": false,
+      "support_parameter": [
+        450
+      ],
+      "received_ranges": [
+        4294967295,
+        453
+      ],
+      "air": [
+        {
+          "female": 1,
+          "quota": 1,
+          "stock_mask": 0,
+          "enabled": []
+        },
+        {
+          "female": 1,
+          "quota": 1,
+          "stock_mask": 1,
+          "enabled": [
+            56
+          ]
+        },
+        {
+          "female": 1,
+          "quota": 1,
+          "stock_mask": 2,
+          "enabled": [
+            57
+          ]
+        },
+        {
+          "female": 1,
+          "quota": 1,
+          "stock_mask": 3,
+          "enabled": [
+            56,
+            57
+          ]
+        },
+        {
+          "female": 1,
+          "quota": 1,
+          "stock_mask": 4,
+          "enabled": [
+            58
+          ]
+        },
+        {
+          "female": 1,
+          "quota": 1,
+          "stock_mask": 5,
+          "enabled": [
+            56,
+            58
+          ]
+        },
+        {
+          "female": 1,
+          "quota": 1,
+          "stock_mask": 6,
+          "enabled": [
+            57,
+            58
+          ]
+        },
+        {
+          "female": 1,
+          "quota": 1,
+          "stock_mask": 7,
+          "enabled": [
+            56,
+            57,
+            58
+          ]
+        },
+        {
+          "female": 1,
+          "quota": 0,
+          "stock_mask": 7,
+          "enabled": []
+        },
+        {
+          "female": 0,
+          "quota": 1,
+          "stock_mask": 7,
+          "enabled": []
+        }
+      ]
+    },
+    {
+      "level": 1,
+      "sealed": true,
+      "support_parameter": [],
+      "received_ranges": [
+        4294967295,
+        453
+      ],
+      "air": [
+        {
+          "female": 1,
+          "quota": 1,
+          "stock_mask": 0,
+          "enabled": []
+        },
+        {
+          "female": 1,
+          "quota": 1,
+          "stock_mask": 1,
+          "enabled": [
+            56
+          ]
+        },
+        {
+          "female": 1,
+          "quota": 1,
+          "stock_mask": 2,
+          "enabled": [
+            57
+          ]
+        },
+        {
+          "female": 1,
+          "quota": 1,
+          "stock_mask": 3,
+          "enabled": [
+            56,
+            57
+          ]
+        },
+        {
+          "female": 1,
+          "quota": 1,
+          "stock_mask": 4,
+          "enabled": [
+            58
+          ]
+        },
+        {
+          "female": 1,
+          "quota": 1,
+          "stock_mask": 5,
+          "enabled": [
+            56,
+            58
+          ]
+        },
+        {
+          "female": 1,
+          "quota": 1,
+          "stock_mask": 6,
+          "enabled": [
+            57,
+            58
+          ]
+        },
+        {
+          "female": 1,
+          "quota": 1,
+          "stock_mask": 7,
+          "enabled": [
+            56,
+            57,
+            58
+          ]
+        },
+        {
+          "female": 1,
+          "quota": 0,
+          "stock_mask": 7,
+          "enabled": []
+        },
+        {
+          "female": 0,
+          "quota": 1,
+          "stock_mask": 7,
+          "enabled": []
+        }
+      ]
+    },
+    {
+      "level": 1,
+      "sealed": false,
+      "support_parameter": [
+        450
+      ],
+      "received_ranges": [
+        4294967295,
+        453
+      ],
+      "air": [
+        {
+          "female": 1,
+          "quota": 1,
+          "stock_mask": 0,
+          "enabled": []
+        },
+        {
+          "female": 1,
+          "quota": 1,
+          "stock_mask": 1,
+          "enabled": [
+            56
+          ]
+        },
+        {
+          "female": 1,
+          "quota": 1,
+          "stock_mask": 2,
+          "enabled": [
+            57
+          ]
+        },
+        {
+          "female": 1,
+          "quota": 1,
+          "stock_mask": 3,
+          "enabled": [
+            56,
+            57
+          ]
+        },
+        {
+          "female": 1,
+          "quota": 1,
+          "stock_mask": 4,
+          "enabled": [
+            58
+          ]
+        },
+        {
+          "female": 1,
+          "quota": 1,
+          "stock_mask": 5,
+          "enabled": [
+            56,
+            58
+          ]
+        },
+        {
+          "female": 1,
+          "quota": 1,
+          "stock_mask": 6,
+          "enabled": [
+            57,
+            58
+          ]
+        },
+        {
+          "female": 1,
+          "quota": 1,
+          "stock_mask": 7,
+          "enabled": [
+            56,
+            57,
+            58
+          ]
+        },
+        {
+          "female": 1,
+          "quota": 0,
+          "stock_mask": 7,
+          "enabled": []
+        },
+        {
+          "female": 0,
+          "quota": 1,
+          "stock_mask": 7,
+          "enabled": []
+        }
+      ]
+    }
+  ],
+  "cancel": {
+    "0": [],
+    "16": [
+      12
+    ],
+    "18": [
+      7
+    ],
+    "19": [
+      6
+    ],
+    "25": [
+      14
+    ],
+    "84": [
+      4
+    ],
+    "85": [
+      47
+    ],
+    "86": [
+      3
+    ],
+    "87": [
+      56,
+      58,
+      57
+    ],
+    "90": [
+      48
+    ]
+  }
+}

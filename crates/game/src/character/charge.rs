@@ -63,10 +63,17 @@ impl ChargeInput {
         held: &BTreeSet<i32>,
         res: &CharacterResources,
     ) -> bool {
-        input
-            .environment
-            .bindings
-            .all_down(&self.keys, held, &res.shortcut_down)
+        self.held_by(&input.environment.bindings, held, res)
+    }
+
+    /// 6FFA42 在物件更新期复查角色发动键组，不必重新匹配技能或借用消耗入口。
+    pub(crate) fn held_by(
+        &self,
+        bindings: &super::input::CharacterInputBindings,
+        held: &BTreeSet<i32>,
+        res: &CharacterResources,
+    ) -> bool {
+        bindings.all_down(&self.keys, held, &res.shortcut_down)
     }
 }
 

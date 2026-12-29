@@ -1,0 +1,269 @@
+{
+  "timestamp": "2026-12-29 13:02 CST",
+  "sha256": {
+    "artifacts/at_spitfire/target/debug/dnf-client": "c39285adb0591c4342687b9e297dc92d4e25547828cc3f2f278d83ed547f500c",
+    "artifacts/at_mechanic/recheck/out/dnf-server-devopt": "0750ddbd271141dfcc2d9c16d60d2f7650f04de4a869eb624999a2f9263f5f80",
+    "artifacts/at_mechanic/devopt.py": "845a68069c35bd9173c5dc22af11f5c4b74036fbb1d9c38faaf6a0b08c119385",
+    "artifacts/at_spitfire/bin-source.json": "92c313fa16633f746908a483f2c2a591ea2d3443d513207795cab877e1e7525b",
+    "artifacts/at_spitfire_emp/channel.py": "177be8034636009510b48515add2c24b727bf9437d4ad68cd0ab0772b2e037c1",
+    "artifacts/at_spitfire_emp/wire/probe.rs": "52510ef30b6c1f740ad7481db28ab7760bc677f621a095c3ce449fbe160912d2",
+    "artifacts/at_spitfire_emp/wire/retry-0.log": "bfdd79b36791aa899d15adc35c7259d608684c0e0b4432970218ea327d19f618",
+    "artifacts/at_spitfire_emp/wire/retry-1.log": "3e37e1b098d60b172a8bb09ed99f6dbd987f85e4e6b7b19b6635e46433652abd",
+    "artifacts/at_spitfire_emp/party_devopt.log": "9947ff2b5abd6906e34e0d56974edbaf91a3e776d1562d08447f3d512f9f963d",
+    "tests/test_at_spitfire_party.py": "78eb3d2b3e26fdf018616f77d8bb84442d4d50afe91f7ce74af5467f65e99dbc",
+    "tests/test_party_combat.py": "7b5efc0e79eb1de8e1ea37cb938d1dc0c4fe71c93d8f50197a48f2494520247d",
+    "tests/party_loss.py": "b38c9b46aca23e166a3f1b5dccf5bf40e4c503ddb4e19bc346e5ec8e4bd36db6",
+    "artifacts/at_spitfire/party/emp.json": "b6dc139cc01fe254e0a9c5dcc7a6468a9b6b12ea14acfeff91368652515768ed"
+  },
+  "server_sources_identical": 83,
+  "previous_server_attempts": {
+    "target/debug/dnf-server": {
+      "sha256": "c6b94037e46015c1a1852b72e0a0b94240491b115eea9eacd3c15e22d24dc674",
+      "modified": "2026-12-29T11:29:45.710850",
+      "tags": [
+        "KRDNF60-LOCAL123",
+        "dnf-channel/2",
+        "dnf-relay/1"
+      ],
+      "newer_source_files": [
+        "crates/protocol/src/peer/combat/spitfire_napalm.rs",
+        "crates/protocol/src/peer/combat/spitfire_tactical.rs",
+        "crates/protocol/src/peer/combat.rs",
+        "crates/protocol/src/peer/object_action.rs"
+      ]
+    },
+    "target/teana/debug/dnf-server": {
+      "sha256": "28a47a136e5546128b997051ab58723afaf57a1278e4ecf51d6ed411e3fd0026",
+      "modified": "2026-12-28T21:25:12.659938",
+      "tags": [
+        "KRDNF60-LOCAL123",
+        "dnf-channel/2",
+        "dnf-relay/1"
+      ],
+      "newer_source_files": [
+        "crates/server/src/disguise.rs",
+        "crates/server/src/dungeon.rs",
+        "crates/server/src/fatigue_potion.rs",
+        "crates/server/src/main.rs",
+        "crates/server/src/party.rs",
+        "crates/server/src/player_store.rs",
+        "crates/server/src/timed_items.rs",
+        "crates/protocol/src/peer/combat/spitfire_napalm.rs",
+        "crates/protocol/src/peer/combat/spitfire_tactical.rs",
+        "crates/protocol/src/peer/combat.rs",
+        "crates/protocol/src/peer/equipment.rs",
+        "crates/protocol/src/peer/object_action.rs",
+        "crates/protocol/src/peer.rs",
+        "crates/protocol/src/player.rs",
+        "crates/protocol/src/town.rs"
+      ]
+    },
+    "artifacts/at_mechanic/recheck/out/dnf-server-qos": {
+      "sha256": "bb2a37db05ebd170bbe6eb2402411a57bd0fddff2ab5ebca4f1dfe40404aa1f8"
+    },
+    "artifacts/at_mechanic/recheck/out/dnf-server-o1": {
+      "sha256": "9d7f27c77d0eee570406d3d6fd81b7f9c80fff3cd4a0927a02b485f19b7854e6"
+    }
+  },
+  "pids": [
+    31098,
+    31540,
+    31541
+  ],
+  "duration_s": 59.603,
+  "simulated_ms": 16000,
+  "drop_seat_seq": [
+    1,
+    9
+  ],
+  "repeated": true,
+  "hit_messages": 0,
+  "players": [
+    {
+      "actor": 6,
+      "seat": 0,
+      "rank": 1,
+      "damage": [
+        1766.0,
+        1177.0,
+        9418.0,
+        2354.0
+      ],
+      "births": [
+        {
+          "id": 22278,
+          "seq": 8,
+          "owner": [
+            273,
+            6
+          ],
+          "uid": [
+            61440,
+            1
+          ],
+          "param": 0,
+          "facing": 1,
+          "bytes": 23,
+          "first_ms": [
+            1400,
+            1440
+          ]
+        },
+        {
+          "id": 22279,
+          "seq": 8,
+          "owner": [
+            61440,
+            1
+          ],
+          "uid": [
+            61440,
+            2
+          ],
+          "param": 1177,
+          "facing": 1,
+          "bytes": 0,
+          "first_ms": [
+            1400,
+            1440
+          ]
+        },
+        {
+          "id": 22280,
+          "seq": 13,
+          "owner": [
+            61440,
+            1
+          ],
+          "uid": [
+            61440,
+            3
+          ],
+          "param": 2354,
+          "facing": 1,
+          "bytes": 0,
+          "first_ms": [
+            2240,
+            2320
+          ]
+        },
+        {
+          "id": 22281,
+          "seq": 44,
+          "owner": [
+            61440,
+            1
+          ],
+          "uid": [
+            61440,
+            4
+          ],
+          "param": 9418,
+          "facing": 1,
+          "bytes": 12,
+          "first_ms": [
+            10000,
+            10200
+          ]
+        }
+      ],
+      "remote_removals": 3,
+      "remaining": [
+        22279
+      ]
+    },
+    {
+      "actor": 7,
+      "seat": 1,
+      "rank": 2,
+      "damage": [
+        1927.0,
+        1285.0,
+        10277.0,
+        2569.0
+      ],
+      "births": [
+        {
+          "id": 22278,
+          "seq": 9,
+          "owner": [
+            273,
+            7
+          ],
+          "uid": [
+            61441,
+            1
+          ],
+          "param": 0,
+          "facing": 1,
+          "bytes": 23,
+          "first_ms": [
+            2000,
+            2280
+          ]
+        },
+        {
+          "id": 22279,
+          "seq": 9,
+          "owner": [
+            61441,
+            1
+          ],
+          "uid": [
+            61441,
+            2
+          ],
+          "param": 1285,
+          "facing": 1,
+          "bytes": 0,
+          "first_ms": [
+            2000,
+            2280
+          ]
+        },
+        {
+          "id": 22280,
+          "seq": 15,
+          "owner": [
+            61441,
+            1
+          ],
+          "uid": [
+            61441,
+            3
+          ],
+          "param": 2569,
+          "facing": 1,
+          "bytes": 0,
+          "first_ms": [
+            2840,
+            2920
+          ]
+        },
+        {
+          "id": 22281,
+          "seq": 60,
+          "owner": [
+            61441,
+            1
+          ],
+          "uid": [
+            61441,
+            4
+          ],
+          "param": 10277,
+          "facing": 1,
+          "bytes": 12,
+          "first_ms": [
+            10600,
+            10640
+          ]
+        }
+      ],
+      "remote_removals": 3,
+      "remaining": [
+        22279
+      ]
+    }
+  ]
+}

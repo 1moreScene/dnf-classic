@@ -1,0 +1,1436 @@
+{
+  "exe": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "source": "5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230",
+  "local": "a3c310fac8d741d1dea7a06ef6a33c356efc51901b0a4bb40ed2c7767ec54697",
+  "ranges": {
+    "6FE180..6FE27C": "ab0f3e4655d11a49a6600b5ac6724f7f8a3ab9e4942431abff296753ca454aeb",
+    "702420..702E88": "a45eef3514fdc681e57cc471f5a0f539974b9718d5dfc21d64b865c9fb5a4b92",
+    "70AD2A..70AF40": "24505cfd1598bdadefc23efe9ab3faf73e0c39de6dbb6fc78959a3f0065cc69c",
+    "70CD16..70CD72": "872a85286871dd36841806a1b6429881f606b582a4f58f5c8fb25eea7c4b404d",
+    "713C80..715DC0": "668546a520aa8e5f31912b50520b4ad702ae8a20571febcb60fb07c36804c44c",
+    "71ABF6..71AC95": "fcdad14b77d88e2391e80ca3e1fe0f3dc2db15185d841be5cd1efaa669a55744",
+    "71FE90..720EB0": "2c8ee71743e2ee05b441d34b6f0c0a2e14b355c66dc5d77221d9774367db426a",
+    "7214DC..7215CA": "73d4a8e904506bc2bd09191ae5ac00fe1d2d02b15f886704dea689ba975297c4",
+    "721916..721AA1": "fd7955de38878f75549f3374936962eef4c5a843fb115047693a3dead130c02d",
+    "7271D8..72828B": "8d3eb37976eb3ce876609f6e4ca71f999e69cdab31c69ed522373eccdaa21c03",
+    "684D40..685F38": "a2e46aef233bb90f2ad762638eaa71b76df3b3b46c98c06611145100dac3963d",
+    "DD4D70..DD4DA8": "520c13f867970d1ad49bf8086b7cf2146764a1e3467da6cccd0fde5da48da24d",
+    "602BD0..602C60": "13a2261bced9f4a9c631a7048e628a8a3d60f0e5f6d843a58f2e324e266b052e",
+    "66DA50..66DADB": "030f16887de28d777d53d3e48a1b9201baab9ac4882c364e5895332faa302cb8",
+    "87E0C0..87E3D0": "b7b3b13058ab0a0eedc1ce584908025a7aa279730a8f825a5cb14a866ff5dfe7",
+    "87F570..87F925": "26df31b92b7ecc9ab3b8805e681c98cd8137cbd61a56316fd0332677dc2815ef",
+    "D834AC..D83824": "ea34bd2a53448d65273955f1ae1289b5a45981eb274dddb920c1c48c0aa22538",
+    "708D8F..708E88": "936097eae61c7fe9612398f8bbf4b85e96acad09a1e67373b6176c2022f2b35d",
+    "6FE576..6FE692": "700221f1fb1a4a83d9563d95d7003cc91569f10ba5c37a4d469a4b7b2d0b2bdd",
+    "D22D94..D22DC4": "e37cd09ec1bc363ff76023ac5b35509dc51c663b272a4fd03203450c34f41950",
+    "4A23D0..4A23E0": "0b995cab70b9fd94977b564270d5c963d8b076b91cac04d073380ee98f77f3c1",
+    "703500..70373B": "cca7821cb284b1eff887d1fca2f12716e19e1297b1163a49948a42853d30eb77",
+    "700CD0..700E71": "4f735e08d94ea273bc30823566eedc096a7db8da75accdffc4fe56ff24dbbeec",
+    "70946F..7094E6": "297273f851d827e33540faf3f2a2fa4df5485a30de3a21db6b977633eae2c4fa",
+    "4A69C0..4A6A53": "c829e69706561f0c6538ff24a7f5e1c17cd220a5032ff8279cd7eb6e866dce37",
+    "DF292C..DF2934": "ade77452616fdb6cd608a4de0cb32ae4afb187722b97b133ee34b824e4f99f8b",
+    "D23814..D2381C": "acaffae241e3ff6bdaf8207f93c06fcd23e5c5ea9543888852dc696a2ab3058f",
+    "DD4CC8..DD4D1C": "106e8ddefd37f71054eee4e5c5ad6f4695754b03fb298ab5e09147d74e890ef1",
+    "DD5270..DD5384": "b3398ea2e10248a3e3a1f69f14779e790f2dfe346e52ad5bdf9e5525abbf7619",
+    "93D277..93D288": "40ffd39b50453962916a94d3fece8456933380a9d5700d6cfaa3408795fb723f",
+    "98B55D..98B795": "a6548643dfccf467bcf3d2009ee540db22fb5e676bf32c98808afce59ab70b41",
+    "614897..61493C": "9298443c96733ade52e139dbc81a94e080f21d095c18fdce74b9d3e79385eda0",
+    "5EBA30..5EBA8C": "8cdbc68893bef048db4501ebf16fbd27dc69b12f7d13ab10ba7597d718c0a9a0",
+    "70A120..70A2A2": "5d601922e50b37686fb225b2e91973c6733b956d288ab7050d3be6e2c4c25627",
+    "70AC49..70B099": "fe1ab746304b6ed020db301f6ac532719b7be40f74ec10a2381c4b4f163bdccb",
+    "70B940..70B99B": "03c9b0515c99387c7843b2218231779121bdbc8d007cf3a5aa2f978c4ddd86c8",
+    "D24A40..D24A48": "3ff9e109e62af14344673beb326d37c3e88e0c448d384ec8c9405dc529416102",
+    "4A5EC0..4A5F56": "fb4faa82268123e090785bc9891f0c49a514621c979e93c676171026c66282f4",
+    "408850..408875": "55911ceb283f71c21c723118ecbde0015d1f3a42429acc91dc1dc3c167d086a9",
+    "4A73B9..4A73D9": "2545e2cee82c0e73db01b582996b56b611ab0e5c5f674595f9071ca4d7ac74f5",
+    "AD7AA0..AD7B1F": "c84102cb18449177a278b7cae7bb4afe086f72b9a287e8c72412b642af8062bf",
+    "652870..652893": "ca107fd34cafe6490ef7f71d07a99de7e6622666631e97b83cdd0321c644ec3f",
+    "720CD2..720EBB": "4f03c2011ec61d9138173c716e3b4aa0824c66e8c7f4e8a96cfee9334f2c322a",
+    "5C37C0..5C37F4": "7480c83b97cff976a1f5263f01a914ab7d9695f0b7c9b66df98523cf78c639d3",
+    "4F8E50..4F8EBB": "3361259ff7abbe1812b408d2b78cbd6e688b5949540660f8481b822303485e24",
+    "708D8F..708E9F": "8655ba52ef31e29c9ffd34168107ec332ba6c1abf92a1eacd9277170b1eb60e1"
+  },
+  "factory": {
+    "0x602af0": [
+      22273
+    ],
+    "0x602bd0": [
+      22274
+    ],
+    "0x602a80": [
+      22275,
+      22276,
+      22277
+    ]
+  },
+  "skills": [
+    {
+      "id": 2,
+      "name": "冰冻弹",
+      "path": "skill/atgunner/freezebullet.skl",
+      "sha256": "c60a241fb002f6e4fbff7c747665c5321fe7551bcf8e66be55805614d78b238b",
+      "grow": [
+        0,
+        10,
+        10,
+        10,
+        20
+      ],
+      "second": [],
+      "fitness": [
+        4
+      ],
+      "awakening": []
+    },
+    {
+      "id": 3,
+      "name": "上旋踢",
+      "path": "skill/atgunner/windmill.skl",
+      "sha256": "93ce2eafb4b7761a80553fbe3cd39df5713e9794814cfe92b1267498ae79ec13",
+      "grow": [
+        20,
+        20,
+        20,
+        20,
+        20
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "awakening": []
+    },
+    {
+      "id": 4,
+      "name": "后撩踢",
+      "path": "skill/atgunner/aerialknee.skl",
+      "sha256": "1a8de3f9f6530c31c216fca43668e43dd426d25839f18f099072351adebd2f7e",
+      "grow": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "awakening": []
+    },
+    {
+      "id": 5,
+      "name": "爆头一击",
+      "path": "skill/atgunner/headshot.skl",
+      "sha256": "5bdb2deca4c5f8c67bf8f3cb117a75b7492dafa28d4f8f31df2bfe57ddd335a4",
+      "grow": [
+        0,
+        20,
+        0,
+        0,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        1
+      ],
+      "awakening": []
+    },
+    {
+      "id": 6,
+      "name": "钉刺射",
+      "path": "skill/atgunner/punisher.skl",
+      "sha256": "4a557ee7b25faf6f1ddbd145d03b5f36949c57bdd11a36f0b817052780d4dc1e",
+      "grow": [
+        20,
+        20,
+        20,
+        20,
+        20
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "awakening": []
+    },
+    {
+      "id": 7,
+      "name": "刺踢",
+      "path": "skill/atgunner/fastknee.skl",
+      "sha256": "928ec277a50f1622cf8b477cd1d34b648de1171aff7a27516972a7f1d2d98c61",
+      "grow": [
+        20,
+        20,
+        20,
+        20,
+        20
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "awakening": []
+    },
+    {
+      "id": 8,
+      "name": "起身上旋踢",
+      "path": "skill/atgunner/risingwindmill.skl",
+      "sha256": "79e9a53f2a7c25218225199ce8cc20444d69ce8a41d711c270bb22865d4785c1",
+      "grow": [
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "awakening": []
+    },
+    {
+      "id": 9,
+      "name": "枪舞",
+      "path": "skill/atgunner/randomshoot.skl",
+      "sha256": "d272fd61842742a75260dd6d833a1875921bd245892e0df31ee4a203b4b3408f",
+      "grow": [
+        0,
+        20,
+        0,
+        0,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        1
+      ],
+      "awakening": []
+    },
+    {
+      "id": 10,
+      "name": "远程格挡",
+      "path": "skill/atgunner/bulletguard.skl",
+      "sha256": "ebae953b528fb893f99ceabff219cdcb6ccc2aa24fc6bc041659eabfbf223959",
+      "grow": [
+        0,
+        10,
+        0,
+        0,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        1
+      ],
+      "awakening": []
+    },
+    {
+      "id": 11,
+      "name": "快速拔枪",
+      "path": "skill/atgunner/fastshoot.skl",
+      "sha256": "eb00549407342327352653ba32790350a2b78bef6745a8f30e5dce74cfe179cd",
+      "grow": [
+        0,
+        10,
+        5,
+        5,
+        5
+      ],
+      "second": [],
+      "fitness": [
+        1
+      ],
+      "awakening": []
+    },
+    {
+      "id": 12,
+      "name": "M-137格林机枪",
+      "path": "skill/atgunner/gatling.skl",
+      "sha256": "a085e8d490d1bbae11c6bb7b9a563811ae2fff0fc26272a2bb715b8f1f694180",
+      "grow": [
+        20,
+        20,
+        20,
+        20,
+        20
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "awakening": []
+    },
+    {
+      "id": 13,
+      "name": "M-3喷火器",
+      "path": "skill/atgunner/flamethrower.skl",
+      "sha256": "798ef75a5cee7b2cb559c9320a2779e5252cf24f48e02b4463e992b4025f1b3a",
+      "grow": [
+        20,
+        20,
+        20,
+        20,
+        20
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "awakening": []
+    },
+    {
+      "id": 14,
+      "name": "BBQ",
+      "path": "skill/atgunner/aerialgatling.skl",
+      "sha256": "e4b0dc1e289f5a6d1a05cfdfe74c7439a55a4c638c149df9a0da9adb987bbad3",
+      "grow": [
+        20,
+        20,
+        20,
+        20,
+        20
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "awakening": []
+    },
+    {
+      "id": 15,
+      "name": "移动射击",
+      "path": "skill/atgunner/walkshoot.skl",
+      "sha256": "9461ed91ed37c0fff3a1da93642f95bb1eaac85dfd840280d14f5005ccc3ef0e",
+      "grow": [
+        0,
+        10,
+        0,
+        0,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        1
+      ],
+      "awakening": []
+    },
+    {
+      "id": 16,
+      "name": "强制 - 格林机枪",
+      "path": "skill/atgunner/cancelgatling.skl",
+      "sha256": "491eebfd5754cdfd71aa83a6129ad92c773d5a83fb5b1e3ae67ae3e1a575a91a",
+      "grow": [
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "awakening": []
+    },
+    {
+      "id": 18,
+      "name": "强制 - 刺踢",
+      "path": "skill/atgunner/cancelfastknee.skl",
+      "sha256": "a3a91b59e74542baf8ed48d4262715a1f53af734ace81d788ea376fb56460778",
+      "grow": [
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "awakening": []
+    },
+    {
+      "id": 19,
+      "name": "强制 - 钉刺射",
+      "path": "skill/atgunner/canceltreadshoot.skl",
+      "sha256": "d83e06a33ce14c3093867628435b5ebfd74e93fd2f7daa6190c49577ac9cf0a6",
+      "grow": [
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "awakening": []
+    },
+    {
+      "id": 20,
+      "name": "回头一击",
+      "path": "skill/atgunner/turningshoot.skl",
+      "sha256": "60a74c57e3ef7a08bf5b96fe62a429e2d69a5241860604c1d2055cbae061f492",
+      "grow": [
+        0,
+        1,
+        0,
+        0,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        1
+      ],
+      "awakening": []
+    },
+    {
+      "id": 22,
+      "name": "左轮精通",
+      "path": "skill/atgunner/reducerevolverdelay.skl",
+      "sha256": "dd2891bb922ce85fed5eb624e4f9c85e699fba7a12286fcbf914b3c87597c48d",
+      "grow": [
+        0,
+        10,
+        0,
+        0,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        1
+      ],
+      "awakening": []
+    },
+    {
+      "id": 23,
+      "name": "快速填装",
+      "path": "skill/atgunner/reducerevolverreload.skl",
+      "sha256": "309c4e48f381091dcd3a1f721c4c5820203a9d5bd165641e302a986bdf7822f9",
+      "grow": [
+        0,
+        1,
+        0,
+        0,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        1
+      ],
+      "awakening": []
+    },
+    {
+      "id": 24,
+      "name": "强制 - 爆头一击",
+      "path": "skill/atgunner/cancelheadshot.skl",
+      "sha256": "7f9f35fc1c15d4f406c2c1eb4f5320d5e32aaa5fc86227ba6b1eaae01c7a0f43",
+      "grow": [
+        0,
+        1,
+        0,
+        0,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        1
+      ],
+      "awakening": []
+    },
+    {
+      "id": 25,
+      "name": "强制 - BBQ",
+      "path": "skill/atgunner/cancelaerialgatling.skl",
+      "sha256": "0c88cc5ba1ed9bf4c821ca9575df7967c013933c6174a8d7e5880451774cd6f5",
+      "grow": [
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "awakening": []
+    },
+    {
+      "id": 26,
+      "name": "复仇反击",
+      "path": "skill/atgunner/countershoot.skl",
+      "sha256": "85c35e94f78d31c79f976b06cac87cb76841181fb7a6c19b16abcdbfb1411991",
+      "grow": [
+        0,
+        20,
+        0,
+        0,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        1
+      ],
+      "awakening": []
+    },
+    {
+      "id": 27,
+      "name": "RX-78追击者",
+      "path": "skill/atgunner/robotrx78.skl",
+      "sha256": "4a4eb58be82612ab5978c5b8b753a01be6eff68ca47531c1fb39e4b5f9f85d66",
+      "grow": [
+        20,
+        20,
+        20,
+        20,
+        20
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "awakening": []
+    },
+    {
+      "id": 30,
+      "name": "银弹",
+      "path": "skill/atgunner/silverbullet.skl",
+      "sha256": "6e6e95076d6c916cdd291bf9644db786c302804f339c65c86f545644bdf745fc",
+      "grow": [
+        20,
+        20,
+        20,
+        20,
+        20
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "awakening": []
+    },
+    {
+      "id": 32,
+      "name": "三重控制",
+      "path": "skill/atgunner/tripleclutch.skl",
+      "sha256": "db777bda9bd5c33532b392ac29d518a14c3f2ceed69a46e571923e81b5c99331",
+      "grow": [
+        0,
+        1,
+        0,
+        0,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        1
+      ],
+      "awakening": []
+    },
+    {
+      "id": 33,
+      "name": "空中射击",
+      "path": "skill/atgunner/stayonjumpshoot.skl",
+      "sha256": "0991c04996dfb220bddc0c0a12ff12bb7756bc59491cde006c76785af4671d32",
+      "grow": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "awakening": []
+    },
+    {
+      "id": 35,
+      "name": "音速劫击",
+      "path": "skill/atgunner/airraid.skl",
+      "sha256": "43c8d815b3783eae83db7823b685e7f5d3daafdc9a44cd41c5724cd62633f2d0",
+      "grow": [
+        0,
+        20,
+        0,
+        0,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        1
+      ],
+      "awakening": []
+    },
+    {
+      "id": 37,
+      "name": "浮空铲",
+      "path": "skill/atgunner/highanglesliding.skl",
+      "sha256": "0658159709c53da7708c7a92ea42b06ea0559e318ae6e5e6be7038054bd3b875",
+      "grow": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "awakening": []
+    },
+    {
+      "id": 40,
+      "name": "反坦克炮",
+      "path": "skill/atgunner/steyrheavyrifle.skl",
+      "sha256": "4053ac25ce0cd9fbf98de66c6fdabbc3d8e297f275041b617988f0d28be5e806",
+      "grow": [
+        0,
+        10,
+        20,
+        10,
+        10
+      ],
+      "second": [],
+      "fitness": [
+        2
+      ],
+      "awakening": []
+    },
+    {
+      "id": 42,
+      "name": "危机追击者",
+      "path": "skill/atgunner/rx78ofcrisis.skl",
+      "sha256": "3698ddb55c4646972c977afbdfe169869ac8c0cbe0e5ac6923b5e2fc9329eba4",
+      "grow": [
+        0,
+        5,
+        5,
+        10,
+        5
+      ],
+      "second": [],
+      "fitness": [
+        3
+      ],
+      "awakening": []
+    },
+    {
+      "id": 47,
+      "name": "浮空弹",
+      "path": "skill/atgunner/liftshot.skl",
+      "sha256": "ac37d484a7cfda1a757e097c51597223287b1bf73a432f816fdede4527dd91c0",
+      "grow": [
+        20,
+        20,
+        20,
+        20,
+        20
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "awakening": []
+    },
+    {
+      "id": 51,
+      "name": "双鹰回旋",
+      "path": "skill/atgunner/doublegunhawk.skl",
+      "sha256": "40cfe42067cd31f9954a6aded5deef5571f4b00d384e32f238ad0375bcf882fb",
+      "grow": [
+        0,
+        20,
+        0,
+        0,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        1
+      ],
+      "awakening": []
+    },
+    {
+      "id": 55,
+      "name": "漫游枪手皮甲专精",
+      "path": "skill/atgunner/armormasteryleatherrg.skl",
+      "sha256": "8e2fca7f61b238e59cacbefcd941bef1a5d0ddb89d054b56cc017d715f954096",
+      "grow": [
+        0,
+        1,
+        0,
+        0,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        1
+      ],
+      "awakening": []
+    },
+    {
+      "id": 56,
+      "name": "G-14手雷",
+      "path": "skill/atgunner/grenadenone.skl",
+      "sha256": "3a981c3f834ac65bb83a93fe71e1e00324be8d9b69b57fe67aa38e33a7a7ea0f",
+      "grow": [
+        20,
+        20,
+        20,
+        20,
+        20
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "awakening": []
+    },
+    {
+      "id": 60,
+      "name": "死亡左轮",
+      "path": "skill/atgunner/revolvercriticaldamageup.skl",
+      "sha256": "aab541d8375514957e82a09d1e3df7fd621eced3f3179238e878ce6742d5f8db",
+      "grow": [
+        0,
+        10,
+        0,
+        0,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        1
+      ],
+      "awakening": []
+    },
+    {
+      "id": 72,
+      "name": "多重爆头",
+      "path": "skill/atgunner/multiheadshot.skl",
+      "sha256": "902832cc041483ea6888532adbc8d5094141f9766acd7f74fe00ddfeacad1c35",
+      "grow": [
+        0,
+        20,
+        0,
+        0,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        1
+      ],
+      "awakening": []
+    },
+    {
+      "id": 84,
+      "name": "强制 - 后撩踢",
+      "path": "skill/atgunner/cancelaerialknee.skl",
+      "sha256": "f1eeb7ea5395f796623f04e95b91abf482b242f9239cdc440e25ba84160c2913",
+      "grow": [
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "awakening": []
+    },
+    {
+      "id": 85,
+      "name": "强制 - 浮空弹",
+      "path": "skill/atgunner/cancelliftshot.skl",
+      "sha256": "70ee49c5c9c24f9f8ba09701ad2c517a1dbce8c654557fa1b167d5794533f929",
+      "grow": [
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "awakening": []
+    },
+    {
+      "id": 86,
+      "name": "强制 - 上旋踢",
+      "path": "skill/atgunner/cancelwindmill.skl",
+      "sha256": "c98ebc8be73234cca7c2402baeab0ba39b7f4e549c2667607b98cb2d07835ec5",
+      "grow": [
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "awakening": []
+    },
+    {
+      "id": 94,
+      "name": "隐匿切割",
+      "path": "skill/atgunner/veiledcut.skl",
+      "sha256": "9234e1557b30d63f8cfd3d71d0ae242e9a02d49bd55228762f6f7cab4698cf2c",
+      "grow": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "second": [
+        0,
+        0,
+        10,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "fitness": [],
+      "awakening": [
+        1
+      ]
+    },
+    {
+      "id": 100,
+      "name": "双枪极舞刃",
+      "path": "skill/atgunner/twingunblade.skl",
+      "sha256": "4716fb76f7fb9d885179baa80a228a6de1dca3c7613f9d96ed97fe943f151bfc",
+      "grow": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "second": [
+        0,
+        0,
+        20,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "fitness": [],
+      "awakening": [
+        1
+      ]
+    },
+    {
+      "id": 169,
+      "name": "后跳",
+      "path": "skill/atgunner/backstep.skl",
+      "sha256": "89f44fc048e52e04ce42fed9cf67e79f1d0cea03858087737535be9f0faaf6e3",
+      "grow": [
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "awakening": []
+    },
+    {
+      "id": 170,
+      "name": "强制 - 后跳",
+      "path": "skill/atgunner/cancelbackstep.skl",
+      "sha256": "861b23fb62b2a4251fc58a7cdf229bbfa313fb8c48d7f876f4c72388861d1f69",
+      "grow": [
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "awakening": []
+    },
+    {
+      "id": 171,
+      "name": "强制 - 投掷",
+      "path": "skill/atgunner/cancelthrowitem.skl",
+      "sha256": "5421825463b93a579babe409b4d4fcde1906dda6eb5e1356779980419d878297",
+      "grow": [
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "awakening": []
+    },
+    {
+      "id": 175,
+      "name": "跃翔",
+      "path": "skill/atgunner/jumppowerup.skl",
+      "sha256": "ff26eacb107c43c69a1566ba1c7ff22d552df722b87b7f2d74421860c597663c",
+      "grow": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "awakening": []
+    },
+    {
+      "id": 176,
+      "name": "远古记忆",
+      "path": "skill/atgunner/magicalattackup.skl",
+      "sha256": "1b54c0ac8161adc34f3fe6598ff78effef14d4ff8dcb83a529a66ab13dacc38a",
+      "grow": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "awakening": []
+    },
+    {
+      "id": 177,
+      "name": "投掷精通",
+      "path": "skill/atgunner/throwmastery.skl",
+      "sha256": "6303ac45e00c50e3379e31f860711a3f8aedc81ea2c26618403fd20ef71d8e84",
+      "grow": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "awakening": []
+    },
+    {
+      "id": 178,
+      "name": "物理背击",
+      "path": "skill/atgunner/physicalbackattackcritical.skl",
+      "sha256": "4d7ffc25dc694c0941e4173f847784781413d1765133ce3be630551c692d059a",
+      "grow": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "awakening": []
+    },
+    {
+      "id": 179,
+      "name": "物品分解",
+      "path": "skill/atgunner/disjointitem.skl",
+      "sha256": "aca3f4c690506896ac366e2dd184db54f4aba895653d6ab6c75467ed23ae76ec",
+      "grow": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "awakening": []
+    },
+    {
+      "id": 180,
+      "name": "不屈意志",
+      "path": "skill/atgunner/superarmoroncast.skl",
+      "sha256": "f9c6a4ce965c734bb2be52178c98f529f328b9a52e9407422b606678817ab178",
+      "grow": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "awakening": []
+    },
+    {
+      "id": 181,
+      "name": "精工",
+      "path": "skill/atgunner/compoundcraft.skl",
+      "sha256": "e73db5f653884043aa3089f70efa6591e2d7896c8fce2f79021ed42c6c1f8db2",
+      "grow": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "awakening": []
+    },
+    {
+      "id": 182,
+      "name": "纺织",
+      "path": "skill/atgunner/compoundweaving.skl",
+      "sha256": "d937298730cc40df71b74ce3767419a9889848ef8d09b73f16be14c010fff14d",
+      "grow": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "awakening": []
+    },
+    {
+      "id": 184,
+      "name": "炼金",
+      "path": "skill/atgunner/compoundchemistry.skl",
+      "sha256": "39416630cdbb3e2d2e5e92581e4939ccc6a1666d64b85dc5346bbb120081a292",
+      "grow": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "awakening": []
+    },
+    {
+      "id": 185,
+      "name": "皮甲精通",
+      "path": "skill/atgunner/armormasteryleather.skl",
+      "sha256": "a13dac970cf82fcf4fa81009ca38e17592df97aa01211c7c9a6682d694e6087e",
+      "grow": [
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "awakening": []
+    },
+    {
+      "id": 186,
+      "name": "物理暴击",
+      "path": "skill/atgunner/physicalcriticalhitup.skl",
+      "sha256": "562e6e67405d114a404c7ee93e117526711e4141b156552c77ea200da379165d",
+      "grow": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "awakening": []
+    },
+    {
+      "id": 188,
+      "name": "魔法暴击",
+      "path": "skill/atgunner/magicalcriticalhitup.skl",
+      "sha256": "07425ba6907465150f88e5240f3c89e480e8b1b2cb8e4df321afaa8726a5ad3e",
+      "grow": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "awakening": []
+    },
+    {
+      "id": 189,
+      "name": "魔法背击",
+      "path": "skill/atgunner/magicalbackattackcritical.skl",
+      "sha256": "ba3a0df190cd09b7de102685905252d444c53a3163310e50e5527ef20729832e",
+      "grow": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "awakening": []
+    },
+    {
+      "id": 190,
+      "name": "受身蹲伏",
+      "path": "skill/atgunner/quickstanding.skl",
+      "sha256": "4059652bb7028415bc96f5393ead8e875a22fa5b9db664ebbb88c6f64bb937d2",
+      "grow": [
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "awakening": []
+    },
+    {
+      "id": 200,
+      "name": "公会 : 增加角色属性",
+      "path": "skill/atgunner/statusup.skl",
+      "sha256": "2d5e397b9fe4caf30456697cb1d771b42620bcc94ad613f6ba085742ca401847",
+      "grow": [
+        8,
+        8,
+        8,
+        8,
+        8
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "awakening": []
+    },
+    {
+      "id": 201,
+      "name": "公会 : 极速成长",
+      "path": "skill/atgunner/experienceup.skl",
+      "sha256": "e58993e649170b96b6f74d0c4ba3622a7818af3b8de5fc87af67885894a03f6d",
+      "grow": [
+        8,
+        8,
+        8,
+        8,
+        8
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "awakening": []
+    },
+    {
+      "id": 191,
+      "name": "附魔",
+      "path": "skill/atgunner/enchant.skl",
+      "sha256": "19e3922ffa5ad05a51e17c0cd83725ac277584f446272febd252e6a753c1890c",
+      "grow": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "awakening": []
+    },
+    {
+      "id": 192,
+      "name": "制作召唤人偶",
+      "path": "skill/atgunner/dollmaking.skl",
+      "sha256": "92e4ef66b3cf4e0bd0712170700b2f33ff086643057d73a5c0038afb64578fe7",
+      "grow": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "awakening": []
+    },
+    {
+      "id": 193,
+      "name": "炼金术",
+      "path": "skill/atgunner/alchemy.skl",
+      "sha256": "10feae957e989952eee17c5d2946024b974c7ba68f85dca840cf1bdca25b70e7",
+      "grow": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "awakening": []
+    },
+    {
+      "id": 194,
+      "name": "开启分解商店",
+      "path": "skill/atgunner/opendisjointshop.skl",
+      "sha256": "40bbe39a66698658edb485a56b590eef031b536ef4300a309dab5b87cb2090b6",
+      "grow": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "awakening": []
+    }
+  ]
+}

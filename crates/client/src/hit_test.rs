@@ -277,7 +277,7 @@ impl HitTest {
                 attacker.objects.instances[i].finish_native_contact_attempt()?;
             }
             if silver && let Some(packet) = self.notifications.get(before).filter(|p| !p.stuck) {
-                attacker.objects.shoot_silver_contact(i, packet.target, now, &mut Vec::new())?;
+                attacker.objects.shoot_bullet_impact(i, packet.target, now, &mut Vec::new())?;
             }
         }
         Ok(())

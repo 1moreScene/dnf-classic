@@ -1,7 +1,7 @@
 //! 原公共动作状态入口；物理、移动、攻击信息与动画接口分开，职业入口在公共入口前后接入。
 use super::state::{CharacterState, DamagePhase, GravityMode, JumpArguments, JumpMode, JumpPhase};
 use super::{
-    movement::{MovementDirection, walking_parameters},
+    movement::MovementDirection,
     movement_control::{MovementAxisControl, MovementControlState, MovementEnvironment},
 };
 use crate::{
@@ -57,6 +57,9 @@ pub struct ActionEntryRequest {
 #[cfg_attr(feature = "probe", derive(Deserialize, Serialize))]
 pub struct CommonActionState {
     pub state: CharacterState,
+    /// 05 真正提交时保存首参数。702AC2、702B38 据此区分相同状态的当前技能或阶段。
+    #[cfg_attr(feature = "probe", serde(skip))]
+    pub first_state_argument: Option<i32>,
     pub waiting: bool,
     pub jump_phase: JumpPhase,
     pub jump_mode: JumpMode,
@@ -148,6 +151,11 @@ pub trait ActionEntryEnvironment: MovementEnvironment {
     fn state_entered(&mut self, slot: usize, state: CharacterState, actor: &mut CommonActionState);
 }
 impl CommonActionState {
+    /// 4CA0D0 普通起跳与 712CF0 空中衔接在套用轴修正前写入同一组跳跃基值。
+    pub(crate) fn prepare_normal_jump(&mut self) {
+        self.jump_base_speeds = [[143, 119], [114, 95]];
+        self.air_turn_lock = 0;
+    }
     /// 原零轴参数，各开关也清零，不复用上一动作的输入或减速设置。
     pub(crate) fn zero_axes(
         movement: &mut MovementControlState,
@@ -274,17 +282,7 @@ impl CommonActionState {
                 };
                 environment.install_body_motion(body)?;
                 let modifiers = [environment.axis_modifier(0), environment.axis_modifier(1)];
-                for (axis, parameters) in walking_parameters(modifiers)?.into_iter().enumerate() {
-                    movement.set_axis_parameters(
-                        axis,
-                        MovementAxisControl {
-                            parameters,
-                            accept_direction_input: true,
-                            stop_at_zero_velocity: false,
-                        },
-                        physics,
-                    )?;
-                }
+                movement.set_walking_axes(modifiers, physics)?;
                 movement.set_rates([1, 0], [1000, 1000], [1.0, 1.0], physics, environment)?;
                 movement.set_directions(
                     [MovementDirection::Stopped; 2],
@@ -361,7 +359,7 @@ impl CommonActionState {
                 }
                 match self.jump_phase {
                     JumpPhase::Preparing => {
-                        self.jump_base_speeds = [[143, 119], [114, 95]];
+                        self.prepare_normal_jump();
                         Self::zero_axes(movement, physics)?;
                         movement.set_rates(
                             [1, 0],
@@ -377,7 +375,6 @@ impl CommonActionState {
                             environment,
                         )?;
                         self.set_gravity(GravityMode::WeightAdjusted, 0, physics, environment)?;
-                        self.air_turn_lock = 0;
                     }
                     JumpPhase::Airborne => {
                         let power = arguments.power.expect("validated airborne power");
@@ -600,6 +597,7 @@ impl CommonActionState {
             environment.restart_body_motion()?;
         }
         self.state = request.state;
+        self.first_state_argument = request.arguments.first().copied();
         // 硬直到期只在 05h 真正提交时断连，同帧尚可被新命中覆盖的起身请求不能提前清空。
         if self.state != CharacterState::Knockback {
             self.clear_standing_protection();

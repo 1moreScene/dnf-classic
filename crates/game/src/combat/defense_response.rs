@@ -10,6 +10,14 @@ pub struct DefenseResponse {
 }
 
 impl DefenseResponse {
+    /// 6FD500、77D060 的单次格挡只能降低剩余伤害，不能覆盖类型三。
+    pub(crate) fn with_guard(mut self, percent: i32) -> Self {
+        if self.kind != 3 {
+            self.kind = 2;
+            self.damage_percent = self.damage_percent.min(percent);
+        }
+        self
+    }
     /// 69FDC0 查实际攻击者 +1C4（43E3D0），物件即使有角色归属也不继承角色类型位。
     pub(crate) fn with_ice_wall(self, protected:bool, active_source:bool)->Self {
         if protected && !active_source && self.kind!=3 { Self{kind:2,damage_percent:0} }else{self}

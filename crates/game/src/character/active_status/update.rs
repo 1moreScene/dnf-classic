@@ -187,6 +187,8 @@ impl ActiveStatuses {
 impl CharacterRuntime {
     /// 529810 先消费本帧数值，再移除到期记录。持续伤害以累计值之差结算，帧率不改变总量。
     pub(crate) fn update_active_statuses(&mut self) -> Result<()> {
+        if self.hp.dead { self.resources.statuses.emp.clear(); }
+        else { self.resources.statuses.expire_emp(self.resources.now_ms); }
         if self.resources.statuses.active().next().is_none() {
             return Ok(());
         }

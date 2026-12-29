@@ -119,12 +119,14 @@ pub(super) fn character(p: &PlayerCharacter, kind: Kind, team: u16) -> Option<Na
 }
 
 /// 原活动表按帧共享的三个接口域；角色与物件复制Arc而不逐弹重新扫描。
-struct ActorInventory {targets:Arc<[NativeTarget]>,holds:Arc<[crate::passive_object::HoldTarget]>,scene:Arc<[Candidate]>,
+struct ActorInventory {feet:Vec<crate::character::grab::HoldFoot>,reference_hp:i32,targets:Arc<[NativeTarget]>,holds:Arc<[crate::passive_object::HoldTarget]>,scene:Arc<[Candidate]>,
     camouflaged:Option<Arc<[Key]>>}
 impl ActorInventory {
     /// 安装身份与引用库存不改变该角色及其既有物件的控制标志。
     fn install(&self,player:&mut PlayerCharacter) {
+        player.objects.bind_hold_feet(&self.feet);
         player.check_grab_target(&self.scene);
+        player.objects.reference_hp = Some(self.reference_hp);
         player.objects.camouflaged_targets=self.camouflaged.clone();
         player.objects.hold_targets=self.holds.clone();player.objects.install_native_targets(self.targets.clone());
         if let Some(id)=player.runtime.network_identity {player.objects.install_native_scene(id,self.scene.clone());}
@@ -708,6 +710,15 @@ impl Battle {
             }
         }
         // +308基础资格来自实际当前帧；APC技能也须在无Client前置时得到同一按Key快照。
+        // 5D4820 受体被球带动时需要逐像素核验。仅在有活动抓取时构造此表。
+        let mut feet=Vec::new();
+        let actors=std::iter::once(player).chain(others.iter().copied()).chain(self.apcs.iter().map(|a|&a.player));
+        if actors.clone().any(|p|p.objects.needs_hold_feet()) {
+            for p in actors {
+                if let Some(id)=p.runtime.network_identity {feet.push((id,p.runtime.collision_footprint(),p.runtime.floating_height));}
+            }
+            feet.extend(self.monsters.iter().filter(|m|!m.acknowledged).map(|m|(m.identity(),m.footprint(),m.data.floating_height)));
+        }
         let holds:Arc<[crate::passive_object::HoldTarget]>=std::iter::once(player).chain(others.iter().copied())
             .filter_map(|p|crate::passive_object::HoldTarget::character(&p.runtime))
             .chain(self.apcs.iter().filter(|a|!a.acknowledged && !a.unsummoning())
@@ -779,14 +790,27 @@ impl Battle {
         }
         // 4AAF80 读取所属APC的当前目标，游戏层创建也使用同一完整库存，不依赖客户端装备绘制入口。
         let camouflaged:Option<Arc<[Key]>>=(!camouflaged.is_empty()).then(||camouflaged.into());
+        let reference_hp = self.scene_reference_hp(player)?;
         for a in &mut self.apcs {
+            a.player.objects.reference_hp = Some(reference_hp);
             a.player.objects.camouflaged_targets=camouflaged.clone();
+            a.player.objects.bind_hold_feet(&feet);
             a.player.objects.hold_targets=holds.clone();
             a.player.objects.install_native_targets(targets.clone());
             a.player.check_grab_target(&inventory);
             a.player.objects.install_native_scene(a.identity(),inventory.clone());
         }
-        Ok(ActorInventory{targets,holds,scene:inventory,camouflaged})
+        Ok(ActorInventory{feet,reference_hp,targets,holds,scene:inventory,camouflaged})
+    }
+
+    /// A4ADD0 地下城与塔共享 DGN 基准等级对应的第零张怪物表 HP，决斗等场景查活动角色 +244。
+    pub(crate) fn scene_reference_hp(&self, local: &PlayerCharacter) -> Result<i32> {
+        Ok(match local.skill_environment.modifier.mode {
+            3 | 10 if self.gauge_reference_hp > 0 => self.gauge_reference_hp,
+            4 | 6 | 7 | 9 => local.runtime.attributes.integer("[hp max]")?,
+            // A4AFB0 未登记场景或未进入地下城时的原默认值。
+            _ => 100,
+        })
     }
 
     /// Game正式更新同样给本机角色安装完整活动库存，不能依赖Client装备前置来完成技能选敌。

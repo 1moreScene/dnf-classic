@@ -92,10 +92,24 @@ impl PlayerCharacter {
         id: i32,
         action: SkillShortcut,
     ) -> (Option<&'static str>, i32) {
-        let Some(skill) = self.runtime.skills.skills.get(&id) else {
+        // 回头一击绑定 20，但 721ED4 的消耗入口需要已学的 5。
+        let binding = id;
+        let id = if self.gunner.is_some() {
+            crate::jobs::gunner::ranger::use_index(binding)
+        } else {
+            binding
+        };
+        let Some(skill) = self.runtime.skills.skills.get(&id).filter(|s| id == binding || s.level > 0) else {
             return (Some("state"), 0);
         };
         let env = &mut self.skill_environment;
+        // 725B38 改回 G-1 属于追加输入，但需要另扣 L5，不能让技能环把它显示为免费。
+        if matches!(action, SkillShortcut::InputOnly)
+            && let Some(mp) = self.gseries.as_ref().and_then(|g|
+                g.return_cost(id, &self.runtime.skills, &mut env.modifier))
+        {
+            return ((self.usage.mp.value < mp).then_some("mp"), mp);
+        }
         let uses_mp = matches!(action, SkillShortcut::Use(options) if options.consume_mp);
         let uses_items = matches!(action, SkillShortcut::Use(options) if options.consume_items);
         let cost = if uses_mp { env.mp_cost(skill) } else { Ok(0) };

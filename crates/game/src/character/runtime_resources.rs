@@ -62,6 +62,8 @@ pub struct CharacterResources {
     pub(super) end_of_casting: Option<crate::passive_object::EffectClip>,
     pub character_hit_info: Option<crate::combat::hit_reaction::CharacterHitInfo>,
     pub(crate) equipment_damage: super::equipment_effects::damage::HitConditions,
+    /// 6FF200 当次命中使用当前 +644，脱手弹体不缓存持有者的新武器。
+    pub(crate) gunner_weapon: Option<super::weapon::GunnerWeapon>,
     pub(crate) weapon_mastery: super::mastery::WeaponMastery,
     /// 81FDBC 等检查按部位读取原物品编号，不能从有条件效果的装备反推。
     pub(crate) worn_ids: [u32; 23],
@@ -172,6 +174,7 @@ impl CharacterResources {
             character_hit_info: None,
             attack_hit_pause_attribute: 1.,
             class_hit_scale:1.,
+            gunner_weapon: None,
             weapon_mastery: Default::default(),
             worn_ids: [0; 23],
             equipment_attacks: Vec::new(),

@@ -1,0 +1,5017 @@
+{
+  "exe": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "original": "5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230",
+  "project": "a3c310fac8d741d1dea7a06ef6a33c356efc51901b0a4bb40ed2c7767ec54697",
+  "entries": {
+    "aicharacter/_weresist/gunner/lancer/ai/action.ai": "4dac43d3dabe7c31c88df00ae5bb5a1b5f7defabe108206bf9439fa2c2072b64",
+    "aicharacter/_weresist/gunner/lancer/body.aic": "752945cdf5032b208ddbb54551343510d696ed487d62fda1cc137eeab509a726",
+    "aicharacter/_weresist/gunner/lancer/key/a.key": "83f02948ffa52c0f1e445bbc6c0b748bac289547dd6ad542be9c46a27eb27172",
+    "aicharacter/_weresist/gunner/lancer_engineer/ai/action.ai": "0cabeaca90e75b997307e48f13f80529cf1ba33fed0c45f1d668621d5b4dc8e5",
+    "aicharacter/_weresist/gunner/lancer_engineer/body.aic": "2ca5fada8b48fe3090cfb423eb3ea02255fe9b3736c6d8203b07466855e3522a",
+    "aicharacter/_weresist/gunner/lancer_engineer/key/a.key": "83f02948ffa52c0f1e445bbc6c0b748bac289547dd6ad542be9c46a27eb27172",
+    "aicharacter/_weresist/gunner/lancer_leader/ai/action.ai": "0cabeaca90e75b997307e48f13f80529cf1ba33fed0c45f1d668621d5b4dc8e5",
+    "aicharacter/_weresist/gunner/lancer_leader/ai/bomb.ai": "b4f043a4b2b5d8e029a0d06bda8c23b3a0cea49a0c609748c4643c797fcb9fb0",
+    "aicharacter/_weresist/gunner/lancer_leader/body.aic": "9e2d583bb127ba1b358207117ba04287f1a2c323853c57047f3e59c9fafd2d26",
+    "aicharacter/_weresist/gunner/lancer_leader/key/a.key": "81259552f56eaaaf3975dac15675af0332bd0376ff76f979026faa1202a0a456",
+    "aicharacter/_weresist/gunner/lancer_leader/key/d.key": "ea3f8b0e0ad9be98a5a4410e099f750d5891387b1006c34ad24fcd2513c2eae2",
+    "aicharacter/aicharacter.lst": "c3153f17d09e89d64df9038e9693ba0353d140461343192fa333b8ee7b50b1ca",
+    "character/gunner/effect/animation/subweapon/stinger/atuponce1a.ani": "caa0d65f3f7ba6fc127cc52111edac6a513963bc542d447868200de33a08cb85",
+    "character/gunner/effect/animation/subweapon/stinger/atuponce1b.ani": "3eba7695db7edd8ba258289b6769017ab5903b51c4b7c6b1e5b98c592a820135",
+    "character/gunner/effect/animation/subweapon/stinger/atuponce2a.ani": "40904d132a17c52ace90b2534eea7ff02a909e988046f2235f01676150f87b9b",
+    "character/gunner/effect/animation/subweapon/stinger/atuponce2b.ani": "c362a4d9aa2de522f4b5d1a59287527d2f0fb41f6168b10dd26183a1bac45348",
+    "character/gunner/effect/animation/subweapon/stinger/shoot1.ani": "1285b5bb69ad72cfdb4f15fb676416a511c579f7c130dbf0512bbfb16e85be00",
+    "character/gunner/effect/animation/subweapon/stinger/shoot2dodge.ani": "5624ba0b59e3ca9264e7ff23e874dc13741f694c8f3f390e6bfea0108ecab2fb",
+    "character/gunner/effect/animation/subweapon/stinger/shoot2normal.ani": "31b08783b17f86f6d929071c7d8bd799525b012007ce8494606232e18533e206",
+    "character/gunner/effect/animation/subweapon/stinger/uponce1a.ani": "64b0bc04d69aa2bc862ea9dff5d08412912540fb2bb10c59dba3381f352f5ca0",
+    "character/gunner/effect/animation/subweapon/stinger/uponce1b.ani": "655d5b889196b64b362ce81704db40b6a30bda9a7fa9d961370ff00205cc5cab",
+    "character/gunner/effect/animation/subweapon/stinger/uponce2a.ani": "f999b0579fee60ccc614145c7cef86a50c0c4a9a396e92c0698fb812d73b6410",
+    "character/gunner/effect/animation/subweapon/stinger/uponce2b.ani": "bb0c703e041815ce2150cca51ea6585cbea30169ebb3837e4cf815a8d865a0bc",
+    "character/gunner/particle/subweapon/stinger.ptl": "9f19a6f905c2b6d8820774d62fefe635dd851182de058abdcd0bb4ee69ce2167",
+    "etc/etcparameter.etc": "9c1270b9236f400a9484bb3a3a34bc671f448c93ef0341dc7b62806e9d9c3281",
+    "passiveobject/character/gunner/animation/stinger/atexpdodge.ani": "0e28fa129d0d6584cc35ddc5898ac86a0a4225683b2bcbc11af217cb6044cc7c",
+    "passiveobject/character/gunner/animation/stinger/atexpnormal.ani": "50921f9182db24cefec15e8b8eb69a6b62295888233729745537c8c727eb233b",
+    "passiveobject/character/gunner/animation/stinger/atmaindisjoint.ani": "f5177a4d2ae8f8bddf63c056d4699f18cbf79bf46462de2ada78fa9bcf27db47",
+    "passiveobject/character/gunner/animation/stinger/atmaindisjointeffect.ani": "eda661ae1288ed338881feec33ae06d76f93207e7a8f5bb1827313fff6cf27f4",
+    "passiveobject/character/gunner/animation/stinger/atmainnormal.ani": "cca74fabc8ee8e0a160f41f70fb30f53ddb29b2ada67b2dcce2f3ac1c3da9749",
+    "passiveobject/character/gunner/animation/stinger/atsubnormal.ani": "27e6995c4cb5f4c019763c27b05edd347b620c6753cda03754375d9eaaafe265",
+    "passiveobject/character/gunner/animation/stinger/expdodge.ani": "0c1aca3fa0922f835b905ce570e6b372e35c7757963939b83beee079b198d34f",
+    "passiveobject/character/gunner/animation/stinger/expfloordodge.ani": "eb3b690bed0c2edc798565118edf1ea8301d4575922875d7df22626791aec1e1",
+    "passiveobject/character/gunner/animation/stinger/expfloornormal.ani": "e601870571a6dd4fdcc94c8c7d08eca0e400f1cffc2e6b22bd3866192acc046b",
+    "passiveobject/character/gunner/animation/stinger/expnormal.ani": "ada65d5f369195a95bbabd798bfd81822206911896ae158a96c6a96959014060",
+    "passiveobject/character/gunner/animation/stinger/maindisjoint.ani": "1ab4892996a3fdc6018dd3634771c047d4382647b9501abecf60666b12d3f8e4",
+    "passiveobject/character/gunner/animation/stinger/maindisjointeffect.ani": "4642de30d0aefeb0acdc87b0d611c1a8cbedb59b3b026d789265040e32882b8a",
+    "passiveobject/character/gunner/animation/stinger/maindisjointeffect2.ani": "770269a8bfd0e619090522a039f09d452e3488af1136f9116e4e0f9f423a5f88",
+    "passiveobject/character/gunner/animation/stinger/maindodge.ani": "02f7c27926df8c5986540c8de8ccf5dfae994dc491bd3d110973a67365368066",
+    "passiveobject/character/gunner/animation/stinger/mainnormal.ani": "192d42335f3cc7fbdd70bee09a79985d9d0559c41c0eb431009722ba66835259",
+    "passiveobject/character/gunner/animation/stinger/mainparticle1.ani": "d1105ce87ad7de0209bbcac9316c1c1fd9463847161afd79d314bc5fdbd91c8f",
+    "passiveobject/character/gunner/animation/stinger/mainparticle2.ani": "de2c5e2dd3c9a6544fb3792e68db140f22ba30a77291e1847e77373089bc713b",
+    "passiveobject/character/gunner/animation/stinger/mainparticle3.ani": "921c68410d9896a0ed1dffaf49c415deba7aa99a83c8cfa13ee028d1cec0c0ff",
+    "passiveobject/character/gunner/animation/stinger/smoke1.ani": "63fccacb3aa709e351736599ea48431fe4232731d126782aae26aa92dd58f2fb",
+    "passiveobject/character/gunner/animation/stinger/smoke2.ani": "5ca9fb5577446d693ba4ed3377b2fa94874c84bcee234c83cc1f8abff58049f0",
+    "passiveobject/character/gunner/animation/stinger/smoke3.ani": "758599b4e5bf6dbbfa9d657be2c5f5d1f0435eb8533f0870b83f4f9addf00eac",
+    "passiveobject/character/gunner/animation/stinger/subdodge.ani": "e84681bc344d8e0bf7de23658dd8092d824c507d1bef07ca0ace73d5fa3957f2",
+    "passiveobject/character/gunner/animation/stinger/subnormal.ani": "a520d4d52bfe5b3c217b31173ffcf1848c0056b98206bfaeabe812340c9c6309",
+    "passiveobject/character/gunner/atstinger.obj": "e6fe760d29ce566791156247c27012c62e32e43d1b8e1555a2f1aefd594acf39",
+    "passiveobject/character/gunner/atstingersub.obj": "36faa9124ce543f887c1609c51e4b34d6fdb3e1ab9edd54c3ef1226a07e55594",
+    "passiveobject/character/gunner/attackinfo/atstinger.atk": "d680f9a8fcb1faf6076268fbadf906cbc4af44fbbe5dbae99cfea91db14af54f",
+    "passiveobject/character/gunner/attackinfo/stinger.atk": "d680f9a8fcb1faf6076268fbadf906cbc4af44fbbe5dbae99cfea91db14af54f",
+    "passiveobject/character/gunner/particle/atstingersub.ptl": "d9fe4750c6be11c521e0eb96bb8e19245b684741430ac71008706167f02a19cc",
+    "passiveobject/character/gunner/particle/stingerdisjoint.ptl": "1c068dbd12b59533cff764522092df5998826ee59be18925b1c7a92e67b686b7",
+    "passiveobject/character/gunner/particle/stingersub.ptl": "0f091b083c647b015e86a060cfa70de5ebbbb09bc954fa022815fadf7e673017",
+    "passiveobject/character/gunner/stinger.obj": "e1bdf18086979fd18847512d6cfa7ecef6b6aec12b835f72cc7279d07f6f06ed",
+    "passiveobject/character/gunner/stingersub.obj": "9e3afc4fbd7c12015290a6911fe9a918e259c430c8a696691e1c6cadf5b1e3eb",
+    "passiveobject/passiveobject.lst": "d861ac63a39c4f70e856d68c93f2764a0f2b5804cab799cfb515e1946e93d826",
+    "skill/atgunner/stinger.skl": "a01f38938c946e6f82fbafef9e41f309ffbb1ccf9dd571cdc055dc8c4a916cbd",
+    "skill/atgunner/uraniumbomb.skl": "fa569da87d94f2fad304f65babc33ae9d64f5e6d988b6740b20dbef758f42b5b",
+    "skill/atgunnerskill.lst": "54cb12ef038b924c87fc6af3555707123b8d78ae05c87e6a8f79f9782037d635",
+    "skill/gunner/stinger.skl": "9d35b9956bb7dbc64898ccaba98c60381ceb0d431789c0fe04d4f4342c1755a6",
+    "skill/gunner/uraniumbomb.skl": "fa569da87d94f2fad304f65babc33ae9d64f5e6d988b6740b20dbef758f42b5b",
+    "skill/gunnerskill.lst": "324933d545a5dc1c13c895f87075dde35b2206bd53005d5006040926ecce4506"
+  },
+  "constructors": {
+    "22240": [
+      "0x6141bd",
+      "0x600730",
+      0
+    ],
+    "22241": [
+      "0x6141f9",
+      "0x600820",
+      0
+    ],
+    "22260": [
+      "0x614677",
+      "0x600730",
+      1
+    ],
+    "22261": [
+      "0x6146b3",
+      "0x600820",
+      1
+    ]
+  },
+  "apcs": [
+    {
+      "index": 25619,
+      "skill": 75,
+      "rank": 1,
+      "slot": 0,
+      "stream": "lancer",
+      "key": "a",
+      "hold_ms": 30,
+      "limits": []
+    },
+    {
+      "index": 25620,
+      "skill": 75,
+      "rank": 1,
+      "slot": 0,
+      "stream": "lancer",
+      "key": "a",
+      "hold_ms": 30,
+      "limits": [
+        22219
+      ]
+    },
+    {
+      "index": 25621,
+      "skill": 75,
+      "rank": 1,
+      "slot": 0,
+      "stream": "lancer",
+      "key": "a",
+      "hold_ms": 500,
+      "limits": []
+    },
+    {
+      "index": 25621,
+      "skill": 45,
+      "rank": 1,
+      "slot": 2,
+      "stream": "bomb",
+      "key": "d",
+      "hold_ms": 50,
+      "limits": []
+    }
+  ],
+  "uranium": [
+    {
+      "job": 5,
+      "mode": "dungeon",
+      "rank": 1,
+      "right": true,
+      "level": [
+        3162,
+        300,
+        40,
+        3000,
+        83,
+        360,
+        949
+      ],
+      "static": [
+        600,
+        400,
+        600,
+        0,
+        500,
+        240
+      ],
+      "voice": "R_FG_BIGBOMB",
+      "cursor": [
+        300,
+        300,
+        500,
+        240,
+        0
+      ],
+      "warning": [
+        300,
+        300,
+        400,
+        300,
+        300,
+        22206,
+        1,
+        0,
+        1,
+        200,
+        12
+      ],
+      "data": [
+        1,
+        181,
+        3,
+        90,
+        12,
+        104,
+        1
+      ],
+      "columns": [
+        [
+          "S",
+          4
+        ],
+        [
+          "S",
+          5
+        ],
+        [
+          "S",
+          3
+        ],
+        [
+          "S",
+          3
+        ],
+        [
+          "L",
+          6,
+          0
+        ],
+        [
+          "L",
+          0,
+          0
+        ],
+        [
+          "L",
+          5,
+          13
+        ],
+        [
+          "S",
+          1
+        ]
+      ]
+    },
+    {
+      "job": 5,
+      "mode": "dungeon",
+      "rank": 1,
+      "right": false,
+      "level": [
+        3162,
+        300,
+        40,
+        3000,
+        83,
+        360,
+        949
+      ],
+      "static": [
+        600,
+        400,
+        600,
+        0,
+        500,
+        240
+      ],
+      "voice": "R_FG_BIGBOMB",
+      "cursor": [
+        300,
+        300,
+        500,
+        240,
+        0
+      ],
+      "warning": [
+        300,
+        300,
+        400,
+        300,
+        300,
+        22206,
+        1,
+        0,
+        0,
+        200,
+        12
+      ],
+      "data": [
+        0,
+        181,
+        3,
+        90,
+        12,
+        104,
+        1
+      ],
+      "columns": [
+        [
+          "S",
+          4
+        ],
+        [
+          "S",
+          5
+        ],
+        [
+          "S",
+          3
+        ],
+        [
+          "S",
+          3
+        ],
+        [
+          "L",
+          6,
+          0
+        ],
+        [
+          "L",
+          0,
+          0
+        ],
+        [
+          "L",
+          5,
+          13
+        ],
+        [
+          "S",
+          1
+        ]
+      ]
+    },
+    {
+      "job": 5,
+      "mode": "pvp",
+      "rank": 1,
+      "right": true,
+      "level": [
+        2873,
+        300,
+        40,
+        3000,
+        58,
+        288,
+        862
+      ],
+      "static": [
+        600,
+        400,
+        300,
+        0,
+        800,
+        400
+      ],
+      "voice": "R_FG_BIGBOMB",
+      "cursor": [
+        300,
+        300,
+        800,
+        400,
+        0
+      ],
+      "warning": [
+        300,
+        300,
+        400,
+        300,
+        300,
+        22206,
+        1,
+        0,
+        1,
+        200,
+        12
+      ],
+      "data": [
+        1,
+        94,
+        3,
+        57,
+        11,
+        32,
+        1
+      ],
+      "columns": [
+        [
+          "S",
+          4
+        ],
+        [
+          "S",
+          5
+        ],
+        [
+          "S",
+          3
+        ],
+        [
+          "S",
+          3
+        ],
+        [
+          "L",
+          6,
+          0
+        ],
+        [
+          "L",
+          0,
+          0
+        ],
+        [
+          "L",
+          5,
+          13
+        ],
+        [
+          "S",
+          1
+        ]
+      ]
+    },
+    {
+      "job": 5,
+      "mode": "pvp",
+      "rank": 1,
+      "right": false,
+      "level": [
+        2873,
+        300,
+        40,
+        3000,
+        58,
+        288,
+        862
+      ],
+      "static": [
+        600,
+        400,
+        300,
+        0,
+        800,
+        400
+      ],
+      "voice": "R_FG_BIGBOMB",
+      "cursor": [
+        300,
+        300,
+        800,
+        400,
+        0
+      ],
+      "warning": [
+        300,
+        300,
+        400,
+        300,
+        300,
+        22206,
+        1,
+        0,
+        0,
+        200,
+        12
+      ],
+      "data": [
+        0,
+        94,
+        3,
+        57,
+        11,
+        32,
+        1
+      ],
+      "columns": [
+        [
+          "S",
+          4
+        ],
+        [
+          "S",
+          5
+        ],
+        [
+          "S",
+          3
+        ],
+        [
+          "S",
+          3
+        ],
+        [
+          "L",
+          6,
+          0
+        ],
+        [
+          "L",
+          0,
+          0
+        ],
+        [
+          "L",
+          5,
+          13
+        ],
+        [
+          "S",
+          1
+        ]
+      ]
+    },
+    {
+      "job": 5,
+      "mode": "dungeon",
+      "rank": 5,
+      "right": true,
+      "level": [
+        4486,
+        341,
+        48,
+        3000,
+        120,
+        379,
+        1346
+      ],
+      "static": [
+        600,
+        400,
+        600,
+        0,
+        500,
+        240
+      ],
+      "voice": "R_FG_BIGBOMB",
+      "cursor": [
+        300,
+        300,
+        500,
+        240,
+        0
+      ],
+      "warning": [
+        300,
+        300,
+        400,
+        300,
+        300,
+        22206,
+        5,
+        0,
+        1,
+        200,
+        12
+      ],
+      "data": [
+        1,
+        66,
+        5,
+        134,
+        17,
+        123,
+        1
+      ],
+      "columns": [
+        [
+          "S",
+          4
+        ],
+        [
+          "S",
+          5
+        ],
+        [
+          "S",
+          3
+        ],
+        [
+          "S",
+          3
+        ],
+        [
+          "L",
+          6,
+          0
+        ],
+        [
+          "L",
+          0,
+          0
+        ],
+        [
+          "L",
+          5,
+          13
+        ],
+        [
+          "S",
+          1
+        ]
+      ]
+    },
+    {
+      "job": 5,
+      "mode": "dungeon",
+      "rank": 5,
+      "right": false,
+      "level": [
+        4486,
+        341,
+        48,
+        3000,
+        120,
+        379,
+        1346
+      ],
+      "static": [
+        600,
+        400,
+        600,
+        0,
+        500,
+        240
+      ],
+      "voice": "R_FG_BIGBOMB",
+      "cursor": [
+        300,
+        300,
+        500,
+        240,
+        0
+      ],
+      "warning": [
+        300,
+        300,
+        400,
+        300,
+        300,
+        22206,
+        5,
+        0,
+        0,
+        200,
+        12
+      ],
+      "data": [
+        0,
+        66,
+        5,
+        134,
+        17,
+        123,
+        1
+      ],
+      "columns": [
+        [
+          "S",
+          4
+        ],
+        [
+          "S",
+          5
+        ],
+        [
+          "S",
+          3
+        ],
+        [
+          "S",
+          3
+        ],
+        [
+          "L",
+          6,
+          0
+        ],
+        [
+          "L",
+          0,
+          0
+        ],
+        [
+          "L",
+          5,
+          13
+        ],
+        [
+          "S",
+          1
+        ]
+      ]
+    },
+    {
+      "job": 5,
+      "mode": "pvp",
+      "rank": 5,
+      "right": true,
+      "level": [
+        3582,
+        341,
+        48,
+        3000,
+        84,
+        303,
+        1075
+      ],
+      "static": [
+        600,
+        400,
+        300,
+        0,
+        800,
+        400
+      ],
+      "voice": "R_FG_BIGBOMB",
+      "cursor": [
+        300,
+        300,
+        800,
+        400,
+        0
+      ],
+      "warning": [
+        300,
+        300,
+        400,
+        300,
+        300,
+        22206,
+        5,
+        0,
+        1,
+        200,
+        12
+      ],
+      "data": [
+        1,
+        51,
+        4,
+        254,
+        13,
+        47,
+        1
+      ],
+      "columns": [
+        [
+          "S",
+          4
+        ],
+        [
+          "S",
+          5
+        ],
+        [
+          "S",
+          3
+        ],
+        [
+          "S",
+          3
+        ],
+        [
+          "L",
+          6,
+          0
+        ],
+        [
+          "L",
+          0,
+          0
+        ],
+        [
+          "L",
+          5,
+          13
+        ],
+        [
+          "S",
+          1
+        ]
+      ]
+    },
+    {
+      "job": 5,
+      "mode": "pvp",
+      "rank": 5,
+      "right": false,
+      "level": [
+        3582,
+        341,
+        48,
+        3000,
+        84,
+        303,
+        1075
+      ],
+      "static": [
+        600,
+        400,
+        300,
+        0,
+        800,
+        400
+      ],
+      "voice": "R_FG_BIGBOMB",
+      "cursor": [
+        300,
+        300,
+        800,
+        400,
+        0
+      ],
+      "warning": [
+        300,
+        300,
+        400,
+        300,
+        300,
+        22206,
+        5,
+        0,
+        0,
+        200,
+        12
+      ],
+      "data": [
+        0,
+        51,
+        4,
+        254,
+        13,
+        47,
+        1
+      ],
+      "columns": [
+        [
+          "S",
+          4
+        ],
+        [
+          "S",
+          5
+        ],
+        [
+          "S",
+          3
+        ],
+        [
+          "S",
+          3
+        ],
+        [
+          "L",
+          6,
+          0
+        ],
+        [
+          "L",
+          0,
+          0
+        ],
+        [
+          "L",
+          5,
+          13
+        ],
+        [
+          "S",
+          1
+        ]
+      ]
+    },
+    {
+      "job": 5,
+      "mode": "dungeon",
+      "rank": 11,
+      "right": true,
+      "level": [
+        6902,
+        403,
+        60,
+        3000,
+        188,
+        407,
+        2071
+      ],
+      "static": [
+        600,
+        400,
+        600,
+        0,
+        500,
+        240
+      ],
+      "voice": "R_FG_BIGBOMB",
+      "cursor": [
+        300,
+        300,
+        500,
+        240,
+        0
+      ],
+      "warning": [
+        300,
+        300,
+        400,
+        300,
+        300,
+        22206,
+        11,
+        0,
+        1,
+        200,
+        12
+      ],
+      "data": [
+        1,
+        23,
+        8,
+        246,
+        26,
+        151,
+        1
+      ],
+      "columns": [
+        [
+          "S",
+          4
+        ],
+        [
+          "S",
+          5
+        ],
+        [
+          "S",
+          3
+        ],
+        [
+          "S",
+          3
+        ],
+        [
+          "L",
+          6,
+          0
+        ],
+        [
+          "L",
+          0,
+          0
+        ],
+        [
+          "L",
+          5,
+          13
+        ],
+        [
+          "S",
+          1
+        ]
+      ]
+    },
+    {
+      "job": 5,
+      "mode": "dungeon",
+      "rank": 11,
+      "right": false,
+      "level": [
+        6902,
+        403,
+        60,
+        3000,
+        188,
+        407,
+        2071
+      ],
+      "static": [
+        600,
+        400,
+        600,
+        0,
+        500,
+        240
+      ],
+      "voice": "R_FG_BIGBOMB",
+      "cursor": [
+        300,
+        300,
+        500,
+        240,
+        0
+      ],
+      "warning": [
+        300,
+        300,
+        400,
+        300,
+        300,
+        22206,
+        11,
+        0,
+        0,
+        200,
+        12
+      ],
+      "data": [
+        0,
+        23,
+        8,
+        246,
+        26,
+        151,
+        1
+      ],
+      "columns": [
+        [
+          "S",
+          4
+        ],
+        [
+          "S",
+          5
+        ],
+        [
+          "S",
+          3
+        ],
+        [
+          "S",
+          3
+        ],
+        [
+          "L",
+          6,
+          0
+        ],
+        [
+          "L",
+          0,
+          0
+        ],
+        [
+          "L",
+          5,
+          13
+        ],
+        [
+          "S",
+          1
+        ]
+      ]
+    },
+    {
+      "job": 5,
+      "mode": "pvp",
+      "rank": 11,
+      "right": true,
+      "level": [
+        4645,
+        403,
+        60,
+        3000,
+        132,
+        326,
+        1394
+      ],
+      "static": [
+        600,
+        400,
+        300,
+        0,
+        800,
+        400
+      ],
+      "voice": "R_FG_BIGBOMB",
+      "cursor": [
+        300,
+        300,
+        800,
+        400,
+        0
+      ],
+      "warning": [
+        300,
+        300,
+        400,
+        300,
+        300,
+        22206,
+        11,
+        0,
+        1,
+        200,
+        12
+      ],
+      "data": [
+        1,
+        114,
+        5,
+        37,
+        18,
+        70,
+        1
+      ],
+      "columns": [
+        [
+          "S",
+          4
+        ],
+        [
+          "S",
+          5
+        ],
+        [
+          "S",
+          3
+        ],
+        [
+          "S",
+          3
+        ],
+        [
+          "L",
+          6,
+          0
+        ],
+        [
+          "L",
+          0,
+          0
+        ],
+        [
+          "L",
+          5,
+          13
+        ],
+        [
+          "S",
+          1
+        ]
+      ]
+    },
+    {
+      "job": 5,
+      "mode": "pvp",
+      "rank": 11,
+      "right": false,
+      "level": [
+        4645,
+        403,
+        60,
+        3000,
+        132,
+        326,
+        1394
+      ],
+      "static": [
+        600,
+        400,
+        300,
+        0,
+        800,
+        400
+      ],
+      "voice": "R_FG_BIGBOMB",
+      "cursor": [
+        300,
+        300,
+        800,
+        400,
+        0
+      ],
+      "warning": [
+        300,
+        300,
+        400,
+        300,
+        300,
+        22206,
+        11,
+        0,
+        0,
+        200,
+        12
+      ],
+      "data": [
+        0,
+        114,
+        5,
+        37,
+        18,
+        70,
+        1
+      ],
+      "columns": [
+        [
+          "S",
+          4
+        ],
+        [
+          "S",
+          5
+        ],
+        [
+          "S",
+          3
+        ],
+        [
+          "S",
+          3
+        ],
+        [
+          "L",
+          6,
+          0
+        ],
+        [
+          "L",
+          0,
+          0
+        ],
+        [
+          "L",
+          5,
+          13
+        ],
+        [
+          "S",
+          1
+        ]
+      ]
+    },
+    {
+      "job": 2,
+      "mode": "dungeon",
+      "rank": 1,
+      "right": true,
+      "level": [
+        3162,
+        300,
+        40,
+        3000,
+        83,
+        360,
+        949
+      ],
+      "static": [
+        600,
+        400,
+        600,
+        0,
+        500,
+        240
+      ],
+      "voice": "R_GN_URANIUM",
+      "cursor": [
+        300,
+        300,
+        500,
+        240,
+        0
+      ],
+      "warning": [
+        300,
+        300,
+        400,
+        300,
+        300,
+        22206,
+        1,
+        0,
+        1,
+        200,
+        12
+      ],
+      "data": [
+        1,
+        181,
+        3,
+        90,
+        12,
+        104,
+        1
+      ],
+      "columns": [
+        [
+          "S",
+          4
+        ],
+        [
+          "S",
+          5
+        ],
+        [
+          "S",
+          3
+        ],
+        [
+          "S",
+          3
+        ],
+        [
+          "L",
+          6,
+          0
+        ],
+        [
+          "L",
+          0,
+          0
+        ],
+        [
+          "L",
+          5,
+          13
+        ],
+        [
+          "S",
+          1
+        ]
+      ]
+    },
+    {
+      "job": 2,
+      "mode": "dungeon",
+      "rank": 1,
+      "right": false,
+      "level": [
+        3162,
+        300,
+        40,
+        3000,
+        83,
+        360,
+        949
+      ],
+      "static": [
+        600,
+        400,
+        600,
+        0,
+        500,
+        240
+      ],
+      "voice": "R_GN_URANIUM",
+      "cursor": [
+        300,
+        300,
+        500,
+        240,
+        0
+      ],
+      "warning": [
+        300,
+        300,
+        400,
+        300,
+        300,
+        22206,
+        1,
+        0,
+        0,
+        200,
+        12
+      ],
+      "data": [
+        0,
+        181,
+        3,
+        90,
+        12,
+        104,
+        1
+      ],
+      "columns": [
+        [
+          "S",
+          4
+        ],
+        [
+          "S",
+          5
+        ],
+        [
+          "S",
+          3
+        ],
+        [
+          "S",
+          3
+        ],
+        [
+          "L",
+          6,
+          0
+        ],
+        [
+          "L",
+          0,
+          0
+        ],
+        [
+          "L",
+          5,
+          13
+        ],
+        [
+          "S",
+          1
+        ]
+      ]
+    },
+    {
+      "job": 2,
+      "mode": "pvp",
+      "rank": 1,
+      "right": true,
+      "level": [
+        2873,
+        300,
+        40,
+        3000,
+        58,
+        288,
+        862
+      ],
+      "static": [
+        600,
+        400,
+        300,
+        0,
+        800,
+        400
+      ],
+      "voice": "R_GN_URANIUM",
+      "cursor": [
+        300,
+        300,
+        800,
+        400,
+        0
+      ],
+      "warning": [
+        300,
+        300,
+        400,
+        300,
+        300,
+        22206,
+        1,
+        0,
+        1,
+        200,
+        12
+      ],
+      "data": [
+        1,
+        94,
+        3,
+        57,
+        11,
+        32,
+        1
+      ],
+      "columns": [
+        [
+          "S",
+          4
+        ],
+        [
+          "S",
+          5
+        ],
+        [
+          "S",
+          3
+        ],
+        [
+          "S",
+          3
+        ],
+        [
+          "L",
+          6,
+          0
+        ],
+        [
+          "L",
+          0,
+          0
+        ],
+        [
+          "L",
+          5,
+          13
+        ],
+        [
+          "S",
+          1
+        ]
+      ]
+    },
+    {
+      "job": 2,
+      "mode": "pvp",
+      "rank": 1,
+      "right": false,
+      "level": [
+        2873,
+        300,
+        40,
+        3000,
+        58,
+        288,
+        862
+      ],
+      "static": [
+        600,
+        400,
+        300,
+        0,
+        800,
+        400
+      ],
+      "voice": "R_GN_URANIUM",
+      "cursor": [
+        300,
+        300,
+        800,
+        400,
+        0
+      ],
+      "warning": [
+        300,
+        300,
+        400,
+        300,
+        300,
+        22206,
+        1,
+        0,
+        0,
+        200,
+        12
+      ],
+      "data": [
+        0,
+        94,
+        3,
+        57,
+        11,
+        32,
+        1
+      ],
+      "columns": [
+        [
+          "S",
+          4
+        ],
+        [
+          "S",
+          5
+        ],
+        [
+          "S",
+          3
+        ],
+        [
+          "S",
+          3
+        ],
+        [
+          "L",
+          6,
+          0
+        ],
+        [
+          "L",
+          0,
+          0
+        ],
+        [
+          "L",
+          5,
+          13
+        ],
+        [
+          "S",
+          1
+        ]
+      ]
+    },
+    {
+      "job": 2,
+      "mode": "dungeon",
+      "rank": 5,
+      "right": true,
+      "level": [
+        4486,
+        341,
+        48,
+        3000,
+        120,
+        379,
+        1346
+      ],
+      "static": [
+        600,
+        400,
+        600,
+        0,
+        500,
+        240
+      ],
+      "voice": "R_GN_URANIUM",
+      "cursor": [
+        300,
+        300,
+        500,
+        240,
+        0
+      ],
+      "warning": [
+        300,
+        300,
+        400,
+        300,
+        300,
+        22206,
+        5,
+        0,
+        1,
+        200,
+        12
+      ],
+      "data": [
+        1,
+        66,
+        5,
+        134,
+        17,
+        123,
+        1
+      ],
+      "columns": [
+        [
+          "S",
+          4
+        ],
+        [
+          "S",
+          5
+        ],
+        [
+          "S",
+          3
+        ],
+        [
+          "S",
+          3
+        ],
+        [
+          "L",
+          6,
+          0
+        ],
+        [
+          "L",
+          0,
+          0
+        ],
+        [
+          "L",
+          5,
+          13
+        ],
+        [
+          "S",
+          1
+        ]
+      ]
+    },
+    {
+      "job": 2,
+      "mode": "dungeon",
+      "rank": 5,
+      "right": false,
+      "level": [
+        4486,
+        341,
+        48,
+        3000,
+        120,
+        379,
+        1346
+      ],
+      "static": [
+        600,
+        400,
+        600,
+        0,
+        500,
+        240
+      ],
+      "voice": "R_GN_URANIUM",
+      "cursor": [
+        300,
+        300,
+        500,
+        240,
+        0
+      ],
+      "warning": [
+        300,
+        300,
+        400,
+        300,
+        300,
+        22206,
+        5,
+        0,
+        0,
+        200,
+        12
+      ],
+      "data": [
+        0,
+        66,
+        5,
+        134,
+        17,
+        123,
+        1
+      ],
+      "columns": [
+        [
+          "S",
+          4
+        ],
+        [
+          "S",
+          5
+        ],
+        [
+          "S",
+          3
+        ],
+        [
+          "S",
+          3
+        ],
+        [
+          "L",
+          6,
+          0
+        ],
+        [
+          "L",
+          0,
+          0
+        ],
+        [
+          "L",
+          5,
+          13
+        ],
+        [
+          "S",
+          1
+        ]
+      ]
+    },
+    {
+      "job": 2,
+      "mode": "pvp",
+      "rank": 5,
+      "right": true,
+      "level": [
+        3582,
+        341,
+        48,
+        3000,
+        84,
+        303,
+        1075
+      ],
+      "static": [
+        600,
+        400,
+        300,
+        0,
+        800,
+        400
+      ],
+      "voice": "R_GN_URANIUM",
+      "cursor": [
+        300,
+        300,
+        800,
+        400,
+        0
+      ],
+      "warning": [
+        300,
+        300,
+        400,
+        300,
+        300,
+        22206,
+        5,
+        0,
+        1,
+        200,
+        12
+      ],
+      "data": [
+        1,
+        51,
+        4,
+        254,
+        13,
+        47,
+        1
+      ],
+      "columns": [
+        [
+          "S",
+          4
+        ],
+        [
+          "S",
+          5
+        ],
+        [
+          "S",
+          3
+        ],
+        [
+          "S",
+          3
+        ],
+        [
+          "L",
+          6,
+          0
+        ],
+        [
+          "L",
+          0,
+          0
+        ],
+        [
+          "L",
+          5,
+          13
+        ],
+        [
+          "S",
+          1
+        ]
+      ]
+    },
+    {
+      "job": 2,
+      "mode": "pvp",
+      "rank": 5,
+      "right": false,
+      "level": [
+        3582,
+        341,
+        48,
+        3000,
+        84,
+        303,
+        1075
+      ],
+      "static": [
+        600,
+        400,
+        300,
+        0,
+        800,
+        400
+      ],
+      "voice": "R_GN_URANIUM",
+      "cursor": [
+        300,
+        300,
+        800,
+        400,
+        0
+      ],
+      "warning": [
+        300,
+        300,
+        400,
+        300,
+        300,
+        22206,
+        5,
+        0,
+        0,
+        200,
+        12
+      ],
+      "data": [
+        0,
+        51,
+        4,
+        254,
+        13,
+        47,
+        1
+      ],
+      "columns": [
+        [
+          "S",
+          4
+        ],
+        [
+          "S",
+          5
+        ],
+        [
+          "S",
+          3
+        ],
+        [
+          "S",
+          3
+        ],
+        [
+          "L",
+          6,
+          0
+        ],
+        [
+          "L",
+          0,
+          0
+        ],
+        [
+          "L",
+          5,
+          13
+        ],
+        [
+          "S",
+          1
+        ]
+      ]
+    },
+    {
+      "job": 2,
+      "mode": "dungeon",
+      "rank": 11,
+      "right": true,
+      "level": [
+        6902,
+        403,
+        60,
+        3000,
+        188,
+        407,
+        2071
+      ],
+      "static": [
+        600,
+        400,
+        600,
+        0,
+        500,
+        240
+      ],
+      "voice": "R_GN_URANIUM",
+      "cursor": [
+        300,
+        300,
+        500,
+        240,
+        0
+      ],
+      "warning": [
+        300,
+        300,
+        400,
+        300,
+        300,
+        22206,
+        11,
+        0,
+        1,
+        200,
+        12
+      ],
+      "data": [
+        1,
+        23,
+        8,
+        246,
+        26,
+        151,
+        1
+      ],
+      "columns": [
+        [
+          "S",
+          4
+        ],
+        [
+          "S",
+          5
+        ],
+        [
+          "S",
+          3
+        ],
+        [
+          "S",
+          3
+        ],
+        [
+          "L",
+          6,
+          0
+        ],
+        [
+          "L",
+          0,
+          0
+        ],
+        [
+          "L",
+          5,
+          13
+        ],
+        [
+          "S",
+          1
+        ]
+      ]
+    },
+    {
+      "job": 2,
+      "mode": "dungeon",
+      "rank": 11,
+      "right": false,
+      "level": [
+        6902,
+        403,
+        60,
+        3000,
+        188,
+        407,
+        2071
+      ],
+      "static": [
+        600,
+        400,
+        600,
+        0,
+        500,
+        240
+      ],
+      "voice": "R_GN_URANIUM",
+      "cursor": [
+        300,
+        300,
+        500,
+        240,
+        0
+      ],
+      "warning": [
+        300,
+        300,
+        400,
+        300,
+        300,
+        22206,
+        11,
+        0,
+        0,
+        200,
+        12
+      ],
+      "data": [
+        0,
+        23,
+        8,
+        246,
+        26,
+        151,
+        1
+      ],
+      "columns": [
+        [
+          "S",
+          4
+        ],
+        [
+          "S",
+          5
+        ],
+        [
+          "S",
+          3
+        ],
+        [
+          "S",
+          3
+        ],
+        [
+          "L",
+          6,
+          0
+        ],
+        [
+          "L",
+          0,
+          0
+        ],
+        [
+          "L",
+          5,
+          13
+        ],
+        [
+          "S",
+          1
+        ]
+      ]
+    },
+    {
+      "job": 2,
+      "mode": "pvp",
+      "rank": 11,
+      "right": true,
+      "level": [
+        4645,
+        403,
+        60,
+        3000,
+        132,
+        326,
+        1394
+      ],
+      "static": [
+        600,
+        400,
+        300,
+        0,
+        800,
+        400
+      ],
+      "voice": "R_GN_URANIUM",
+      "cursor": [
+        300,
+        300,
+        800,
+        400,
+        0
+      ],
+      "warning": [
+        300,
+        300,
+        400,
+        300,
+        300,
+        22206,
+        11,
+        0,
+        1,
+        200,
+        12
+      ],
+      "data": [
+        1,
+        114,
+        5,
+        37,
+        18,
+        70,
+        1
+      ],
+      "columns": [
+        [
+          "S",
+          4
+        ],
+        [
+          "S",
+          5
+        ],
+        [
+          "S",
+          3
+        ],
+        [
+          "S",
+          3
+        ],
+        [
+          "L",
+          6,
+          0
+        ],
+        [
+          "L",
+          0,
+          0
+        ],
+        [
+          "L",
+          5,
+          13
+        ],
+        [
+          "S",
+          1
+        ]
+      ]
+    },
+    {
+      "job": 2,
+      "mode": "pvp",
+      "rank": 11,
+      "right": false,
+      "level": [
+        4645,
+        403,
+        60,
+        3000,
+        132,
+        326,
+        1394
+      ],
+      "static": [
+        600,
+        400,
+        300,
+        0,
+        800,
+        400
+      ],
+      "voice": "R_GN_URANIUM",
+      "cursor": [
+        300,
+        300,
+        800,
+        400,
+        0
+      ],
+      "warning": [
+        300,
+        300,
+        400,
+        300,
+        300,
+        22206,
+        11,
+        0,
+        0,
+        200,
+        12
+      ],
+      "data": [
+        0,
+        114,
+        5,
+        37,
+        18,
+        70,
+        1
+      ],
+      "columns": [
+        [
+          "S",
+          4
+        ],
+        [
+          "S",
+          5
+        ],
+        [
+          "S",
+          3
+        ],
+        [
+          "S",
+          3
+        ],
+        [
+          "L",
+          6,
+          0
+        ],
+        [
+          "L",
+          0,
+          0
+        ],
+        [
+          "L",
+          5,
+          13
+        ],
+        [
+          "S",
+          1
+        ]
+      ]
+    }
+  ],
+  "shots": [
+    {
+      "job": 5,
+      "mode": "dungeon",
+      "rank": 1,
+      "right": true,
+      "level": [
+        80,
+        774,
+        200
+      ],
+      "static": [
+        400,
+        1000,
+        100,
+        600,
+        8
+      ],
+      "index": 22260,
+      "parameter": 967,
+      "position": [
+        423,
+        299,
+        152
+      ],
+      "data": [
+        236,
+        255,
+        200,
+        0,
+        8,
+        100,
+        0,
+        88,
+        2
+      ],
+      "layers": [
+        [
+          2,
+          2,
+          11
+        ],
+        [
+          1,
+          2,
+          11
+        ]
+      ],
+      "columns": [
+        [
+          "S",
+          1
+        ],
+        [
+          "L",
+          0,
+          13
+        ],
+        [
+          "L",
+          1,
+          0
+        ],
+        [
+          "L",
+          2,
+          13
+        ],
+        [
+          "S",
+          4
+        ],
+        [
+          "S",
+          2
+        ],
+        [
+          "S",
+          3
+        ]
+      ]
+    },
+    {
+      "job": 5,
+      "mode": "dungeon",
+      "rank": 1,
+      "right": false,
+      "level": [
+        80,
+        774,
+        200
+      ],
+      "static": [
+        400,
+        1000,
+        100,
+        600,
+        8
+      ],
+      "index": 22260,
+      "parameter": 967,
+      "position": [
+        177,
+        299,
+        152
+      ],
+      "data": [
+        236,
+        255,
+        200,
+        0,
+        8,
+        100,
+        0,
+        88,
+        2
+      ],
+      "layers": [
+        [
+          2,
+          2,
+          11
+        ],
+        [
+          1,
+          2,
+          11
+        ]
+      ],
+      "columns": [
+        [
+          "S",
+          1
+        ],
+        [
+          "L",
+          0,
+          13
+        ],
+        [
+          "L",
+          1,
+          0
+        ],
+        [
+          "L",
+          2,
+          13
+        ],
+        [
+          "S",
+          4
+        ],
+        [
+          "S",
+          2
+        ],
+        [
+          "S",
+          3
+        ]
+      ]
+    },
+    {
+      "job": 5,
+      "mode": "pvp",
+      "rank": 1,
+      "right": true,
+      "level": [
+        33,
+        394,
+        200
+      ],
+      "static": [
+        400,
+        1000,
+        100,
+        600,
+        8
+      ],
+      "index": 22260,
+      "parameter": 1193,
+      "position": [
+        423,
+        299,
+        152
+      ],
+      "data": [
+        189,
+        255,
+        200,
+        0,
+        8,
+        100,
+        0,
+        88,
+        2
+      ],
+      "layers": [
+        [
+          2,
+          2,
+          11
+        ],
+        [
+          1,
+          2,
+          11
+        ]
+      ],
+      "columns": [
+        [
+          "S",
+          1
+        ],
+        [
+          "L",
+          0,
+          13
+        ],
+        [
+          "L",
+          1,
+          0
+        ],
+        [
+          "L",
+          2,
+          13
+        ],
+        [
+          "S",
+          4
+        ],
+        [
+          "S",
+          2
+        ],
+        [
+          "S",
+          3
+        ]
+      ]
+    },
+    {
+      "job": 5,
+      "mode": "pvp",
+      "rank": 1,
+      "right": false,
+      "level": [
+        33,
+        394,
+        200
+      ],
+      "static": [
+        400,
+        1000,
+        100,
+        600,
+        8
+      ],
+      "index": 22260,
+      "parameter": 1193,
+      "position": [
+        177,
+        299,
+        152
+      ],
+      "data": [
+        189,
+        255,
+        200,
+        0,
+        8,
+        100,
+        0,
+        88,
+        2
+      ],
+      "layers": [
+        [
+          2,
+          2,
+          11
+        ],
+        [
+          1,
+          2,
+          11
+        ]
+      ],
+      "columns": [
+        [
+          "S",
+          1
+        ],
+        [
+          "L",
+          0,
+          13
+        ],
+        [
+          "L",
+          1,
+          0
+        ],
+        [
+          "L",
+          2,
+          13
+        ],
+        [
+          "S",
+          4
+        ],
+        [
+          "S",
+          2
+        ],
+        [
+          "S",
+          3
+        ]
+      ]
+    },
+    {
+      "job": 5,
+      "mode": "dungeon",
+      "rank": 5,
+      "right": true,
+      "level": [
+        97,
+        1117,
+        200
+      ],
+      "static": [
+        400,
+        1000,
+        100,
+        600,
+        8
+      ],
+      "index": 22260,
+      "parameter": 1151,
+      "position": [
+        423,
+        299,
+        152
+      ],
+      "data": [
+        253,
+        255,
+        200,
+        0,
+        8,
+        100,
+        0,
+        88,
+        2
+      ],
+      "layers": [
+        [
+          2,
+          2,
+          11
+        ],
+        [
+          1,
+          2,
+          11
+        ]
+      ],
+      "columns": [
+        [
+          "S",
+          1
+        ],
+        [
+          "L",
+          0,
+          13
+        ],
+        [
+          "L",
+          1,
+          0
+        ],
+        [
+          "L",
+          2,
+          13
+        ],
+        [
+          "S",
+          4
+        ],
+        [
+          "S",
+          2
+        ],
+        [
+          "S",
+          3
+        ]
+      ]
+    },
+    {
+      "job": 5,
+      "mode": "dungeon",
+      "rank": 5,
+      "right": false,
+      "level": [
+        97,
+        1117,
+        200
+      ],
+      "static": [
+        400,
+        1000,
+        100,
+        600,
+        8
+      ],
+      "index": 22260,
+      "parameter": 1151,
+      "position": [
+        177,
+        299,
+        152
+      ],
+      "data": [
+        253,
+        255,
+        200,
+        0,
+        8,
+        100,
+        0,
+        88,
+        2
+      ],
+      "layers": [
+        [
+          2,
+          2,
+          11
+        ],
+        [
+          1,
+          2,
+          11
+        ]
+      ],
+      "columns": [
+        [
+          "S",
+          1
+        ],
+        [
+          "L",
+          0,
+          13
+        ],
+        [
+          "L",
+          1,
+          0
+        ],
+        [
+          "L",
+          2,
+          13
+        ],
+        [
+          "S",
+          4
+        ],
+        [
+          "S",
+          2
+        ],
+        [
+          "S",
+          3
+        ]
+      ]
+    },
+    {
+      "job": 5,
+      "mode": "pvp",
+      "rank": 5,
+      "right": true,
+      "level": [
+        38,
+        509,
+        200
+      ],
+      "static": [
+        400,
+        1000,
+        100,
+        600,
+        8
+      ],
+      "index": 22260,
+      "parameter": 1339,
+      "position": [
+        423,
+        299,
+        152
+      ],
+      "data": [
+        194,
+        255,
+        200,
+        0,
+        8,
+        100,
+        0,
+        88,
+        2
+      ],
+      "layers": [
+        [
+          2,
+          2,
+          11
+        ],
+        [
+          1,
+          2,
+          11
+        ]
+      ],
+      "columns": [
+        [
+          "S",
+          1
+        ],
+        [
+          "L",
+          0,
+          13
+        ],
+        [
+          "L",
+          1,
+          0
+        ],
+        [
+          "L",
+          2,
+          13
+        ],
+        [
+          "S",
+          4
+        ],
+        [
+          "S",
+          2
+        ],
+        [
+          "S",
+          3
+        ]
+      ]
+    },
+    {
+      "job": 5,
+      "mode": "pvp",
+      "rank": 5,
+      "right": false,
+      "level": [
+        38,
+        509,
+        200
+      ],
+      "static": [
+        400,
+        1000,
+        100,
+        600,
+        8
+      ],
+      "index": 22260,
+      "parameter": 1339,
+      "position": [
+        177,
+        299,
+        152
+      ],
+      "data": [
+        194,
+        255,
+        200,
+        0,
+        8,
+        100,
+        0,
+        88,
+        2
+      ],
+      "layers": [
+        [
+          2,
+          2,
+          11
+        ],
+        [
+          1,
+          2,
+          11
+        ]
+      ],
+      "columns": [
+        [
+          "S",
+          1
+        ],
+        [
+          "L",
+          0,
+          13
+        ],
+        [
+          "L",
+          1,
+          0
+        ],
+        [
+          "L",
+          2,
+          13
+        ],
+        [
+          "S",
+          4
+        ],
+        [
+          "S",
+          2
+        ],
+        [
+          "S",
+          3
+        ]
+      ]
+    },
+    {
+      "job": 5,
+      "mode": "dungeon",
+      "rank": 13,
+      "right": true,
+      "level": [
+        131,
+        1992,
+        200
+      ],
+      "static": [
+        400,
+        1000,
+        100,
+        600,
+        8
+      ],
+      "index": 22260,
+      "parameter": 1520,
+      "position": [
+        423,
+        299,
+        152
+      ],
+      "data": [
+        31,
+        0,
+        200,
+        0,
+        8,
+        100,
+        0,
+        88,
+        2
+      ],
+      "layers": [
+        [
+          2,
+          2,
+          11
+        ],
+        [
+          1,
+          2,
+          11
+        ]
+      ],
+      "columns": [
+        [
+          "S",
+          1
+        ],
+        [
+          "L",
+          0,
+          13
+        ],
+        [
+          "L",
+          1,
+          0
+        ],
+        [
+          "L",
+          2,
+          13
+        ],
+        [
+          "S",
+          4
+        ],
+        [
+          "S",
+          2
+        ],
+        [
+          "S",
+          3
+        ]
+      ]
+    },
+    {
+      "job": 5,
+      "mode": "dungeon",
+      "rank": 13,
+      "right": false,
+      "level": [
+        131,
+        1992,
+        200
+      ],
+      "static": [
+        400,
+        1000,
+        100,
+        600,
+        8
+      ],
+      "index": 22260,
+      "parameter": 1520,
+      "position": [
+        177,
+        299,
+        152
+      ],
+      "data": [
+        31,
+        0,
+        200,
+        0,
+        8,
+        100,
+        0,
+        88,
+        2
+      ],
+      "layers": [
+        [
+          2,
+          2,
+          11
+        ],
+        [
+          1,
+          2,
+          11
+        ]
+      ],
+      "columns": [
+        [
+          "S",
+          1
+        ],
+        [
+          "L",
+          0,
+          13
+        ],
+        [
+          "L",
+          1,
+          0
+        ],
+        [
+          "L",
+          2,
+          13
+        ],
+        [
+          "S",
+          4
+        ],
+        [
+          "S",
+          2
+        ],
+        [
+          "S",
+          3
+        ]
+      ]
+    },
+    {
+      "job": 5,
+      "mode": "pvp",
+      "rank": 13,
+      "right": true,
+      "level": [
+        48,
+        738,
+        200
+      ],
+      "static": [
+        400,
+        1000,
+        100,
+        600,
+        8
+      ],
+      "index": 22260,
+      "parameter": 1537,
+      "position": [
+        423,
+        299,
+        152
+      ],
+      "data": [
+        204,
+        255,
+        200,
+        0,
+        8,
+        100,
+        0,
+        88,
+        2
+      ],
+      "layers": [
+        [
+          2,
+          2,
+          11
+        ],
+        [
+          1,
+          2,
+          11
+        ]
+      ],
+      "columns": [
+        [
+          "S",
+          1
+        ],
+        [
+          "L",
+          0,
+          13
+        ],
+        [
+          "L",
+          1,
+          0
+        ],
+        [
+          "L",
+          2,
+          13
+        ],
+        [
+          "S",
+          4
+        ],
+        [
+          "S",
+          2
+        ],
+        [
+          "S",
+          3
+        ]
+      ]
+    },
+    {
+      "job": 5,
+      "mode": "pvp",
+      "rank": 13,
+      "right": false,
+      "level": [
+        48,
+        738,
+        200
+      ],
+      "static": [
+        400,
+        1000,
+        100,
+        600,
+        8
+      ],
+      "index": 22260,
+      "parameter": 1537,
+      "position": [
+        177,
+        299,
+        152
+      ],
+      "data": [
+        204,
+        255,
+        200,
+        0,
+        8,
+        100,
+        0,
+        88,
+        2
+      ],
+      "layers": [
+        [
+          2,
+          2,
+          11
+        ],
+        [
+          1,
+          2,
+          11
+        ]
+      ],
+      "columns": [
+        [
+          "S",
+          1
+        ],
+        [
+          "L",
+          0,
+          13
+        ],
+        [
+          "L",
+          1,
+          0
+        ],
+        [
+          "L",
+          2,
+          13
+        ],
+        [
+          "S",
+          4
+        ],
+        [
+          "S",
+          2
+        ],
+        [
+          "S",
+          3
+        ]
+      ]
+    },
+    {
+      "job": 2,
+      "mode": "dungeon",
+      "rank": 1,
+      "right": true,
+      "level": [
+        120,
+        1162,
+        400
+      ],
+      "static": [
+        400,
+        1000,
+        100,
+        600,
+        4
+      ],
+      "index": 22240,
+      "parameter": 968,
+      "position": [
+        421,
+        299,
+        163
+      ],
+      "data": [
+        20,
+        0,
+        144,
+        1,
+        4,
+        100,
+        0,
+        88,
+        2
+      ],
+      "layers": [
+        [
+          2,
+          0,
+          0
+        ],
+        [
+          1,
+          0,
+          0
+        ]
+      ],
+      "columns": [
+        [
+          "S",
+          1
+        ],
+        [
+          "L",
+          0,
+          13
+        ],
+        [
+          "L",
+          1,
+          0
+        ],
+        [
+          "L",
+          2,
+          13
+        ],
+        [
+          "S",
+          4
+        ],
+        [
+          "S",
+          2
+        ],
+        [
+          "S",
+          3
+        ]
+      ]
+    },
+    {
+      "job": 2,
+      "mode": "dungeon",
+      "rank": 1,
+      "right": false,
+      "level": [
+        120,
+        1162,
+        400
+      ],
+      "static": [
+        400,
+        1000,
+        100,
+        600,
+        4
+      ],
+      "index": 22240,
+      "parameter": 968,
+      "position": [
+        179,
+        299,
+        163
+      ],
+      "data": [
+        20,
+        0,
+        144,
+        1,
+        4,
+        100,
+        0,
+        88,
+        2
+      ],
+      "layers": [
+        [
+          2,
+          0,
+          0
+        ],
+        [
+          1,
+          0,
+          0
+        ]
+      ],
+      "columns": [
+        [
+          "S",
+          1
+        ],
+        [
+          "L",
+          0,
+          13
+        ],
+        [
+          "L",
+          1,
+          0
+        ],
+        [
+          "L",
+          2,
+          13
+        ],
+        [
+          "S",
+          4
+        ],
+        [
+          "S",
+          2
+        ],
+        [
+          "S",
+          3
+        ]
+      ]
+    },
+    {
+      "job": 2,
+      "mode": "pvp",
+      "rank": 1,
+      "right": true,
+      "level": [
+        50,
+        591,
+        400
+      ],
+      "static": [
+        400,
+        1000,
+        100,
+        600,
+        4
+      ],
+      "index": 22240,
+      "parameter": 1182,
+      "position": [
+        421,
+        299,
+        163
+      ],
+      "data": [
+        206,
+        255,
+        144,
+        1,
+        4,
+        100,
+        0,
+        88,
+        2
+      ],
+      "layers": [
+        [
+          2,
+          0,
+          0
+        ],
+        [
+          1,
+          0,
+          0
+        ]
+      ],
+      "columns": [
+        [
+          "S",
+          1
+        ],
+        [
+          "L",
+          0,
+          13
+        ],
+        [
+          "L",
+          1,
+          0
+        ],
+        [
+          "L",
+          2,
+          13
+        ],
+        [
+          "S",
+          4
+        ],
+        [
+          "S",
+          2
+        ],
+        [
+          "S",
+          3
+        ]
+      ]
+    },
+    {
+      "job": 2,
+      "mode": "pvp",
+      "rank": 1,
+      "right": false,
+      "level": [
+        50,
+        591,
+        400
+      ],
+      "static": [
+        400,
+        1000,
+        100,
+        600,
+        4
+      ],
+      "index": 22240,
+      "parameter": 1182,
+      "position": [
+        179,
+        299,
+        163
+      ],
+      "data": [
+        206,
+        255,
+        144,
+        1,
+        4,
+        100,
+        0,
+        88,
+        2
+      ],
+      "layers": [
+        [
+          2,
+          0,
+          0
+        ],
+        [
+          1,
+          0,
+          0
+        ]
+      ],
+      "columns": [
+        [
+          "S",
+          1
+        ],
+        [
+          "L",
+          0,
+          13
+        ],
+        [
+          "L",
+          1,
+          0
+        ],
+        [
+          "L",
+          2,
+          13
+        ],
+        [
+          "S",
+          4
+        ],
+        [
+          "S",
+          2
+        ],
+        [
+          "S",
+          3
+        ]
+      ]
+    },
+    {
+      "job": 2,
+      "mode": "dungeon",
+      "rank": 5,
+      "right": true,
+      "level": [
+        145,
+        1678,
+        400
+      ],
+      "static": [
+        400,
+        1000,
+        100,
+        600,
+        4
+      ],
+      "index": 22240,
+      "parameter": 1157,
+      "position": [
+        421,
+        299,
+        163
+      ],
+      "data": [
+        45,
+        0,
+        144,
+        1,
+        4,
+        100,
+        0,
+        88,
+        2
+      ],
+      "layers": [
+        [
+          2,
+          0,
+          0
+        ],
+        [
+          1,
+          0,
+          0
+        ]
+      ],
+      "columns": [
+        [
+          "S",
+          1
+        ],
+        [
+          "L",
+          0,
+          13
+        ],
+        [
+          "L",
+          1,
+          0
+        ],
+        [
+          "L",
+          2,
+          13
+        ],
+        [
+          "S",
+          4
+        ],
+        [
+          "S",
+          2
+        ],
+        [
+          "S",
+          3
+        ]
+      ]
+    },
+    {
+      "job": 2,
+      "mode": "dungeon",
+      "rank": 5,
+      "right": false,
+      "level": [
+        145,
+        1678,
+        400
+      ],
+      "static": [
+        400,
+        1000,
+        100,
+        600,
+        4
+      ],
+      "index": 22240,
+      "parameter": 1157,
+      "position": [
+        179,
+        299,
+        163
+      ],
+      "data": [
+        45,
+        0,
+        144,
+        1,
+        4,
+        100,
+        0,
+        88,
+        2
+      ],
+      "layers": [
+        [
+          2,
+          0,
+          0
+        ],
+        [
+          1,
+          0,
+          0
+        ]
+      ],
+      "columns": [
+        [
+          "S",
+          1
+        ],
+        [
+          "L",
+          0,
+          13
+        ],
+        [
+          "L",
+          1,
+          0
+        ],
+        [
+          "L",
+          2,
+          13
+        ],
+        [
+          "S",
+          4
+        ],
+        [
+          "S",
+          2
+        ],
+        [
+          "S",
+          3
+        ]
+      ]
+    },
+    {
+      "job": 2,
+      "mode": "pvp",
+      "rank": 5,
+      "right": true,
+      "level": [
+        57,
+        764,
+        400
+      ],
+      "static": [
+        400,
+        1000,
+        100,
+        600,
+        4
+      ],
+      "index": 22240,
+      "parameter": 1340,
+      "position": [
+        421,
+        299,
+        163
+      ],
+      "data": [
+        213,
+        255,
+        144,
+        1,
+        4,
+        100,
+        0,
+        88,
+        2
+      ],
+      "layers": [
+        [
+          2,
+          0,
+          0
+        ],
+        [
+          1,
+          0,
+          0
+        ]
+      ],
+      "columns": [
+        [
+          "S",
+          1
+        ],
+        [
+          "L",
+          0,
+          13
+        ],
+        [
+          "L",
+          1,
+          0
+        ],
+        [
+          "L",
+          2,
+          13
+        ],
+        [
+          "S",
+          4
+        ],
+        [
+          "S",
+          2
+        ],
+        [
+          "S",
+          3
+        ]
+      ]
+    },
+    {
+      "job": 2,
+      "mode": "pvp",
+      "rank": 5,
+      "right": false,
+      "level": [
+        57,
+        764,
+        400
+      ],
+      "static": [
+        400,
+        1000,
+        100,
+        600,
+        4
+      ],
+      "index": 22240,
+      "parameter": 1340,
+      "position": [
+        179,
+        299,
+        163
+      ],
+      "data": [
+        213,
+        255,
+        144,
+        1,
+        4,
+        100,
+        0,
+        88,
+        2
+      ],
+      "layers": [
+        [
+          2,
+          0,
+          0
+        ],
+        [
+          1,
+          0,
+          0
+        ]
+      ],
+      "columns": [
+        [
+          "S",
+          1
+        ],
+        [
+          "L",
+          0,
+          13
+        ],
+        [
+          "L",
+          1,
+          0
+        ],
+        [
+          "L",
+          2,
+          13
+        ],
+        [
+          "S",
+          4
+        ],
+        [
+          "S",
+          2
+        ],
+        [
+          "S",
+          3
+        ]
+      ]
+    },
+    {
+      "job": 2,
+      "mode": "dungeon",
+      "rank": 13,
+      "right": true,
+      "level": [
+        196,
+        2992,
+        400
+      ],
+      "static": [
+        400,
+        1000,
+        100,
+        600,
+        4
+      ],
+      "index": 22240,
+      "parameter": 1526,
+      "position": [
+        421,
+        299,
+        163
+      ],
+      "data": [
+        96,
+        0,
+        144,
+        1,
+        4,
+        100,
+        0,
+        88,
+        2
+      ],
+      "layers": [
+        [
+          2,
+          0,
+          0
+        ],
+        [
+          1,
+          0,
+          0
+        ]
+      ],
+      "columns": [
+        [
+          "S",
+          1
+        ],
+        [
+          "L",
+          0,
+          13
+        ],
+        [
+          "L",
+          1,
+          0
+        ],
+        [
+          "L",
+          2,
+          13
+        ],
+        [
+          "S",
+          4
+        ],
+        [
+          "S",
+          2
+        ],
+        [
+          "S",
+          3
+        ]
+      ]
+    },
+    {
+      "job": 2,
+      "mode": "dungeon",
+      "rank": 13,
+      "right": false,
+      "level": [
+        196,
+        2992,
+        400
+      ],
+      "static": [
+        400,
+        1000,
+        100,
+        600,
+        4
+      ],
+      "index": 22240,
+      "parameter": 1526,
+      "position": [
+        179,
+        299,
+        163
+      ],
+      "data": [
+        96,
+        0,
+        144,
+        1,
+        4,
+        100,
+        0,
+        88,
+        2
+      ],
+      "layers": [
+        [
+          2,
+          0,
+          0
+        ],
+        [
+          1,
+          0,
+          0
+        ]
+      ],
+      "columns": [
+        [
+          "S",
+          1
+        ],
+        [
+          "L",
+          0,
+          13
+        ],
+        [
+          "L",
+          1,
+          0
+        ],
+        [
+          "L",
+          2,
+          13
+        ],
+        [
+          "S",
+          4
+        ],
+        [
+          "S",
+          2
+        ],
+        [
+          "S",
+          3
+        ]
+      ]
+    },
+    {
+      "job": 2,
+      "mode": "pvp",
+      "rank": 13,
+      "right": true,
+      "level": [
+        72,
+        1109,
+        400
+      ],
+      "static": [
+        400,
+        1000,
+        100,
+        600,
+        4
+      ],
+      "index": 22240,
+      "parameter": 1540,
+      "position": [
+        421,
+        299,
+        163
+      ],
+      "data": [
+        228,
+        255,
+        144,
+        1,
+        4,
+        100,
+        0,
+        88,
+        2
+      ],
+      "layers": [
+        [
+          2,
+          0,
+          0
+        ],
+        [
+          1,
+          0,
+          0
+        ]
+      ],
+      "columns": [
+        [
+          "S",
+          1
+        ],
+        [
+          "L",
+          0,
+          13
+        ],
+        [
+          "L",
+          1,
+          0
+        ],
+        [
+          "L",
+          2,
+          13
+        ],
+        [
+          "S",
+          4
+        ],
+        [
+          "S",
+          2
+        ],
+        [
+          "S",
+          3
+        ]
+      ]
+    },
+    {
+      "job": 2,
+      "mode": "pvp",
+      "rank": 13,
+      "right": false,
+      "level": [
+        72,
+        1109,
+        400
+      ],
+      "static": [
+        400,
+        1000,
+        100,
+        600,
+        4
+      ],
+      "index": 22240,
+      "parameter": 1540,
+      "position": [
+        179,
+        299,
+        163
+      ],
+      "data": [
+        228,
+        255,
+        144,
+        1,
+        4,
+        100,
+        0,
+        88,
+        2
+      ],
+      "layers": [
+        [
+          2,
+          0,
+          0
+        ],
+        [
+          1,
+          0,
+          0
+        ]
+      ],
+      "columns": [
+        [
+          "S",
+          1
+        ],
+        [
+          "L",
+          0,
+          13
+        ],
+        [
+          "L",
+          1,
+          0
+        ],
+        [
+          "L",
+          2,
+          13
+        ],
+        [
+          "S",
+          4
+        ],
+        [
+          "S",
+          2
+        ],
+        [
+          "S",
+          3
+        ]
+      ]
+    }
+  ],
+  "sub": {
+    "5_1": [
+      {
+        "index": 22261,
+        "order": 0,
+        "data": [
+          199,
+          3,
+          0,
+          0,
+          236,
+          255,
+          200,
+          0
+        ],
+        "bomb": true,
+        "speed": 410,
+        "gravity": 1000,
+        "rotation": [
+          105,
+          -30,
+          0
+        ],
+        "at_200": [
+          485,
+          316,
+          147
+        ]
+      },
+      {
+        "index": 22261,
+        "order": 1,
+        "data": [
+          199,
+          3,
+          0,
+          0,
+          236,
+          255,
+          200,
+          0
+        ],
+        "bomb": false,
+        "speed": 570,
+        "gravity": 720,
+        "rotation": [
+          150,
+          -30,
+          0
+        ],
+        "at_200": [
+          429,
+          311,
+          139
+        ]
+      },
+      {
+        "index": 22261,
+        "order": 2,
+        "data": [
+          199,
+          3,
+          0,
+          0,
+          236,
+          255,
+          200,
+          0
+        ],
+        "bomb": false,
+        "speed": 410,
+        "gravity": 930,
+        "rotation": [
+          195,
+          -30,
+          0
+        ],
+        "at_200": [
+          443,
+          296,
+          148
+        ]
+      },
+      {
+        "index": 22261,
+        "order": 3,
+        "data": [
+          199,
+          3,
+          0,
+          0,
+          236,
+          255,
+          200,
+          0
+        ],
+        "bomb": false,
+        "speed": 570,
+        "gravity": 650,
+        "rotation": [
+          240,
+          -30,
+          0
+        ],
+        "at_200": [
+          459,
+          280,
+          141
+        ]
+      },
+      {
+        "index": 22261,
+        "order": 4,
+        "data": [
+          199,
+          3,
+          0,
+          0,
+          236,
+          255,
+          200,
+          0
+        ],
+        "bomb": true,
+        "speed": 410,
+        "gravity": 860,
+        "rotation": [
+          285,
+          -30,
+          0
+        ],
+        "at_200": [
+          515,
+          284,
+          149
+        ]
+      },
+      {
+        "index": 22261,
+        "order": 5,
+        "data": [
+          199,
+          3,
+          0,
+          0,
+          236,
+          255,
+          200,
+          0
+        ],
+        "bomb": false,
+        "speed": 570,
+        "gravity": 580,
+        "rotation": [
+          330,
+          -30,
+          0
+        ],
+        "at_200": [
+          571,
+          289,
+          142
+        ]
+      },
+      {
+        "index": 22261,
+        "order": 6,
+        "data": [
+          199,
+          3,
+          0,
+          0,
+          236,
+          255,
+          200,
+          0
+        ],
+        "bomb": false,
+        "speed": 410,
+        "gravity": 790,
+        "rotation": [
+          375,
+          -30,
+          0
+        ],
+        "at_200": [
+          557,
+          304,
+          151
+        ]
+      },
+      {
+        "index": 22261,
+        "order": 7,
+        "data": [
+          199,
+          3,
+          0,
+          0,
+          236,
+          255,
+          200,
+          0
+        ],
+        "bomb": false,
+        "speed": 570,
+        "gravity": 510,
+        "rotation": [
+          420,
+          -30,
+          0
+        ],
+        "at_200": [
+          541,
+          320,
+          143
+        ]
+      }
+    ],
+    "5_0": [
+      {
+        "index": 22261,
+        "order": 0,
+        "data": [
+          199,
+          3,
+          0,
+          0,
+          236,
+          255,
+          200,
+          0
+        ],
+        "bomb": true,
+        "speed": 410,
+        "gravity": 1000,
+        "rotation": [
+          105,
+          -30,
+          0
+        ],
+        "at_200": [
+          515,
+          316,
+          147
+        ]
+      },
+      {
+        "index": 22261,
+        "order": 1,
+        "data": [
+          199,
+          3,
+          0,
+          0,
+          236,
+          255,
+          200,
+          0
+        ],
+        "bomb": false,
+        "speed": 570,
+        "gravity": 720,
+        "rotation": [
+          150,
+          -30,
+          0
+        ],
+        "at_200": [
+          571,
+          311,
+          139
+        ]
+      },
+      {
+        "index": 22261,
+        "order": 2,
+        "data": [
+          199,
+          3,
+          0,
+          0,
+          236,
+          255,
+          200,
+          0
+        ],
+        "bomb": false,
+        "speed": 410,
+        "gravity": 930,
+        "rotation": [
+          195,
+          -30,
+          0
+        ],
+        "at_200": [
+          557,
+          296,
+          148
+        ]
+      },
+      {
+        "index": 22261,
+        "order": 3,
+        "data": [
+          199,
+          3,
+          0,
+          0,
+          236,
+          255,
+          200,
+          0
+        ],
+        "bomb": false,
+        "speed": 570,
+        "gravity": 650,
+        "rotation": [
+          240,
+          -30,
+          0
+        ],
+        "at_200": [
+          541,
+          280,
+          141
+        ]
+      },
+      {
+        "index": 22261,
+        "order": 4,
+        "data": [
+          199,
+          3,
+          0,
+          0,
+          236,
+          255,
+          200,
+          0
+        ],
+        "bomb": true,
+        "speed": 410,
+        "gravity": 860,
+        "rotation": [
+          285,
+          -30,
+          0
+        ],
+        "at_200": [
+          485,
+          284,
+          149
+        ]
+      },
+      {
+        "index": 22261,
+        "order": 5,
+        "data": [
+          199,
+          3,
+          0,
+          0,
+          236,
+          255,
+          200,
+          0
+        ],
+        "bomb": false,
+        "speed": 570,
+        "gravity": 580,
+        "rotation": [
+          330,
+          -30,
+          0
+        ],
+        "at_200": [
+          429,
+          289,
+          142
+        ]
+      },
+      {
+        "index": 22261,
+        "order": 6,
+        "data": [
+          199,
+          3,
+          0,
+          0,
+          236,
+          255,
+          200,
+          0
+        ],
+        "bomb": false,
+        "speed": 410,
+        "gravity": 790,
+        "rotation": [
+          375,
+          -30,
+          0
+        ],
+        "at_200": [
+          443,
+          304,
+          151
+        ]
+      },
+      {
+        "index": 22261,
+        "order": 7,
+        "data": [
+          199,
+          3,
+          0,
+          0,
+          236,
+          255,
+          200,
+          0
+        ],
+        "bomb": false,
+        "speed": 570,
+        "gravity": 510,
+        "rotation": [
+          420,
+          -30,
+          0
+        ],
+        "at_200": [
+          459,
+          320,
+          143
+        ]
+      }
+    ],
+    "2_1": [
+      {
+        "index": 22241,
+        "order": 0,
+        "data": [
+          200,
+          3,
+          0,
+          0,
+          20,
+          0,
+          144,
+          1
+        ],
+        "bomb": true,
+        "speed": 500,
+        "gravity": 1000,
+        "rotation": [
+          120,
+          -30,
+          0
+        ],
+        "at_200": [
+          464,
+          318,
+          140
+        ]
+      },
+      {
+        "index": 22241,
+        "order": 1,
+        "data": [
+          200,
+          3,
+          0,
+          0,
+          20,
+          0,
+          144,
+          1
+        ],
+        "bomb": false,
+        "speed": 500,
+        "gravity": 850,
+        "rotation": [
+          210,
+          -30,
+          0
+        ],
+        "at_200": [
+          438,
+          290,
+          143
+        ]
+      },
+      {
+        "index": 22241,
+        "order": 2,
+        "data": [
+          200,
+          3,
+          0,
+          0,
+          20,
+          0,
+          144,
+          1
+        ],
+        "bomb": true,
+        "speed": 500,
+        "gravity": 700,
+        "rotation": [
+          300,
+          -30,
+          0
+        ],
+        "at_200": [
+          536,
+          282,
+          146
+        ]
+      },
+      {
+        "index": 22241,
+        "order": 3,
+        "data": [
+          200,
+          3,
+          0,
+          0,
+          20,
+          0,
+          144,
+          1
+        ],
+        "bomb": false,
+        "speed": 500,
+        "gravity": 550,
+        "rotation": [
+          390,
+          -30,
+          0
+        ],
+        "at_200": [
+          562,
+          310,
+          149
+        ]
+      }
+    ],
+    "2_0": [
+      {
+        "index": 22241,
+        "order": 0,
+        "data": [
+          200,
+          3,
+          0,
+          0,
+          20,
+          0,
+          144,
+          1
+        ],
+        "bomb": true,
+        "speed": 500,
+        "gravity": 1000,
+        "rotation": [
+          120,
+          -30,
+          0
+        ],
+        "at_200": [
+          536,
+          318,
+          140
+        ]
+      },
+      {
+        "index": 22241,
+        "order": 1,
+        "data": [
+          200,
+          3,
+          0,
+          0,
+          20,
+          0,
+          144,
+          1
+        ],
+        "bomb": false,
+        "speed": 500,
+        "gravity": 850,
+        "rotation": [
+          210,
+          -30,
+          0
+        ],
+        "at_200": [
+          562,
+          290,
+          143
+        ]
+      },
+      {
+        "index": 22241,
+        "order": 2,
+        "data": [
+          200,
+          3,
+          0,
+          0,
+          20,
+          0,
+          144,
+          1
+        ],
+        "bomb": true,
+        "speed": 500,
+        "gravity": 700,
+        "rotation": [
+          300,
+          -30,
+          0
+        ],
+        "at_200": [
+          464,
+          282,
+          146
+        ]
+      },
+      {
+        "index": 22241,
+        "order": 3,
+        "data": [
+          200,
+          3,
+          0,
+          0,
+          20,
+          0,
+          144,
+          1
+        ],
+        "bomb": false,
+        "speed": 500,
+        "gravity": 550,
+        "rotation": [
+          390,
+          -30,
+          0
+        ],
+        "at_200": [
+          438,
+          310,
+          149
+        ]
+      }
+    ]
+  },
+  "gates": [
+    [
+      false,
+      26,
+      false,
+      99,
+      false
+    ],
+    [
+      false,
+      26,
+      false,
+      100,
+      false
+    ],
+    [
+      false,
+      26,
+      false,
+      599,
+      false
+    ],
+    [
+      false,
+      26,
+      false,
+      600,
+      false
+    ],
+    [
+      true,
+      26,
+      true,
+      99,
+      false
+    ],
+    [
+      true,
+      26,
+      true,
+      100,
+      false
+    ],
+    [
+      true,
+      26,
+      true,
+      599,
+      false
+    ],
+    [
+      true,
+      26,
+      true,
+      600,
+      true
+    ],
+    [
+      true,
+      26,
+      false,
+      99,
+      false
+    ],
+    [
+      true,
+      26,
+      false,
+      100,
+      true
+    ],
+    [
+      true,
+      26,
+      false,
+      599,
+      true
+    ],
+    [
+      true,
+      26,
+      false,
+      600,
+      true
+    ],
+    [
+      true,
+      0,
+      true,
+      99,
+      false
+    ],
+    [
+      true,
+      0,
+      true,
+      100,
+      true
+    ],
+    [
+      true,
+      0,
+      true,
+      599,
+      true
+    ],
+    [
+      true,
+      0,
+      true,
+      600,
+      true
+    ]
+  ]
+}

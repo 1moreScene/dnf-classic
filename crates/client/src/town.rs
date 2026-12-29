@@ -1205,6 +1205,13 @@ impl MapScene {
         let mut contact_overlays=Vec::new();
         for (view, actor) in actors {
             contact_overlays.extend(actor.body_contact_overlays());
+            // 5D34A0 按 Mark3 的原帧插值读取透明度，FF0000FF 的低字节为红。
+            for (target, layer) in actor.g0_mark_flashes() {
+                let mut visual = crate::animation::Player::new(assets.animation(layer.path)?);
+                visual.apply_game_frame(&layer.animation)?;
+                contact_overlays.push((target, [255, 0, 0, visual.visual().rgba[3]]));
+            }
+            independent.extend(actor.g0_mark_layers());
             if viewer.is_none() && actor.runtime.controlling {
                 viewer=Some(actor.runtime.network_identity.unwrap_or_default());
             }

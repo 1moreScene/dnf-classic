@@ -84,11 +84,29 @@ impl PassiveObject {
 
     /// 只有替代动画判交的接触才需要屏蔽碰撞框、其他目标与通常的动画更新。
     pub(super) fn exclusive_contact(&self) -> bool {
-        self.single_contact.as_ref().is_some_and(|s| !s.initial)
+        self.multiple_contacts.is_some() || self.single_contact.as_ref().is_some_and(|s| !s.initial)
+    }
+
+    /// 等待创建和接触两次回送时，已经交给应用链的单次接触不再被场景超时收回。
+    pub(crate) fn hold_single_contact(&mut self) {
+        self.pending_contact=false;
+    }
+    /// 已收 13h 或 15h 未解析到受体时，恢复 6BE880 的单次销毁请求。
+    pub(crate) fn release_single_contact(&mut self)->Result<()> {
+        if self.temporary_hit() && self.single_contact.is_some() && !self.dead {
+            self.pending_contact=true;
+            self.finish_native_contact_attempt()?;
+        }
+        Ok(())
     }
 
     /// 发射帧留给公共碰撞分派。若目标已经离场，下一次更新回收未被消费的控制端对象。
     pub(super) fn advance_single_contact(&mut self) -> Result<()> {
+        if !self.remote && let Some(batch)=self.multiple_contacts.as_mut()
+            && std::mem::replace(&mut batch.updated,true) {
+            self.destroy()?;
+            return Ok(());
+        }
         if !self.remote
             && self
                 .single_contact
@@ -98,6 +116,30 @@ impl PassiveObject {
             self.finish_native_contact_attempt()?;
         }
         Ok(())
+    }
+
+    /// 7079C0、672BE1 与 678454 共用 4FAF50。仅对象的控制席有队列，按目标双标识消费。
+    pub fn pending_character_contact(&self, id: Identity) -> bool {
+        let key = Key::Character(id);
+        !self.dead && !self.remote && self.has_native_contact_for(key)
+            && self.accepts_native_contact(key)
+    }
+
+    /// 944433 只回放物件控制席发出的 13。同一轮多次直击按受体去重，周期攻击重装攻击时清空历史。
+    pub fn accept_character_contact(&mut self, p: &dnf_protocol::peer::HitPacket) -> bool {
+        if self.is_single_contact() {
+            return self.accept_single_contact(p);
+        }
+        if !self.remote || self.dead || self.peer_id != Some(p.attacker)
+            || !self.native_contact_only() || !self.accepts_native_contact(Key::Character(p.target))
+        {
+            return false;
+        }
+        if self.multiple_contacts.is_some() || self.definition.index == 22252 || self.additional.napalm.is_some() {
+            let key = crate::combat::hit_history::HitHistory::party_target(p.target);
+            return self.attack_enabled && self.history.objects.insert(key);
+        }
+        true
     }
 
     /// 只分派当前单发直击，不把场景自动搜索的多次原生命中转给角色控制端。
@@ -128,9 +170,17 @@ impl PassiveObject {
             .is_some_and(|s| s.target == p.target && !std::mem::replace(&mut s.received, true))
     }
 
+    /// 4FEC00 的普通命中历史不能被追击清空。4FAF50 有独立限次时仍归同一来源和受体。
+    pub(crate) fn register_monster_contact(&mut self, key:u32, p:&dnf_protocol::peer::HitPacket)->bool {
+        if self.triggered_contact(){return true}
+        if !self.accepts_blade_phase(){return false}
+        if self.with_collision_history_mut(|h| h.objects.insert(key)){return true}
+        self.consume_direct_repeat(p)
+    }
+
     /// 直接调用和普通 ANI 判交只允许一种来源。
     pub fn native_contact_only(&self) -> bool {
-        self.mage_enhanced.is_some()
+        self.additional.napalm.is_some() || self.definition.index == 22252 || self.mage_enhanced.is_some()
             || self
                 .mage_chaser
                 .as_ref()
@@ -177,15 +227,17 @@ impl PassiveObject {
 
     /// 67846B 和 68E780 在本次直接命中返回后回收，STUCK 或防御拒绝也会执行。
     pub fn finish_native_contact_attempt(&mut self) -> Result<()> {
+        if self.additional.g0.is_some() && self.pending_contact && !self.remote { return self.finish_g0_contact(); }
         if self.mage_enhanced.is_some() {
             self.finish_enhanced_contact()?;
         }
         if self.native_contact_only() && self.pending_contact && !self.remote {
+            if self.multiple_contacts.is_some() && !self.native_hits.is_empty() {return Ok(())}
             self.pending_contact = false;
             if self.mage_chaser.is_some() {
                 return self.return_chaser(self.last);
             }
-            self.destroy()?;
+            if !self.submit_stop() {self.destroy()?;}
         }
         Ok(())
     }
@@ -195,6 +247,8 @@ impl PassiveObject {
         self.single_contact
             .as_ref()
             .is_none_or(|s| s.initial || identity(target) == Some(s.target))
+            && self.napalm_accepts(target)
+            && self.g_accepts(target)
             && self.enhanced_accepts_contact(target)
             && self.chaser_accepts_contact(target)
     }

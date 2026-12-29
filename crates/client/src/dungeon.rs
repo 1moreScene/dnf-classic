@@ -1,5 +1,7 @@
 //! 首房与队友。地图使用公共 MAP 场景，角色继续使用选角时安装的职业执行器。
+mod actor_dispatch;
 mod apc;
+mod dispatch;
 #[cfg(all(test, feature = "probe"))]
 mod area_cutscene_test;
 #[cfg(test)]
@@ -65,17 +67,40 @@ mod fighter_skill_render_test;
 #[cfg(test)]
 mod gunner_robot_test;
 #[cfg(test)]
+mod at_launcher;
+#[cfg(test)]
+mod at_mechanic_test;
+#[cfg(test)]
+mod at_spitfire_test;
+#[cfg(test)]
+mod at_spitfire_photon;
+#[cfg(test)]
+mod mechanic_awakening_test;
+#[cfg(test)]
+mod mechanic_robots_test;
+#[cfg(test)]
+mod gunner_mechanic_air_test;
+#[cfg(test)]
+mod mechanic_party_test;
+#[cfg(test)]
+mod gunner_mechanic_gseries_test;
+#[cfg(test)]
 pub(crate) mod wide_effects_test;
 #[cfg(test)]
 mod render_benchmark;
 mod objects;
 mod party;
 mod personal_cast;
+mod launcher_satellite;
 mod counted_gauge;
 mod recovery;
 mod npc;
 #[cfg(test)]
 mod recovery_test;
+#[cfg(test)]
+mod at_ranger_touch_party;
+#[cfg(test)]
+mod ranger_awakening_weapon;
 #[cfg(test)]
 mod item_test;
 mod party_hit;
@@ -994,6 +1019,23 @@ impl DungeonScene {
                 .sample(&mut self.devices, &mut actor.runtime, input);
         self.touch_input.apply_context(actor, input && self.devices.primary.window_active);
         actor.runtime.set_stick(self.touch_input.stick.filter(|_|input && !held.is_empty()));
+        // 66B91D 两端共用实际主体的当前帧，锁定结束后不再触碰图像缓存。
+        if actor.needs_aim_bounds() {
+            if let Some(p) = &self.pvp {
+                for member in &mut self.others {
+                    let id = member.active.actor_id;
+                    if p.info.enemies(active.actor_id, id) && p.hittable(id, now) {
+                        member.view.measure_current_body(assets, &mut member.active.player)?;
+                    }
+                }
+            } else {
+                for (view, apc) in self.combat.apc_views.iter().zip(&mut self.combat.battle.apcs) {
+                    if !apc.acknowledged {
+                        view.measure_current_body(assets, &mut apc.player)?;
+                    }
+                }
+            }
+        }
         // 74E802 使用本帧可命中的敌对角色，不把观察席、擂台替补和保护中的角色传给索敌。
         if let Some(p) = &self.pvp {
             actor.set_aim_targets(self.others.iter().filter_map(|member| {
@@ -1005,6 +1047,7 @@ impl DungeonScene {
             actor.set_projectile_targets(&self.combat.battle);
         }
         self.combat.battle.refresh_summon_counts(actor, &self.summons);
+        actor.skill_camera_origin(self.world.camera);
         actor.update(now, &held, Some(self.world.collision_map()))?;
         actor.runtime.pickup_target = None;
         self.materials.reserve_skill(&mut actor.skill_environment.inventory)?;
@@ -1032,6 +1075,10 @@ impl DungeonScene {
         {
             self.skill_mp = Some(value);
         }
+        if remote && active.player.casting_bullets() {
+            let sender = active.actor_id;
+            self.deliver_bullets(active, sender);
+        }
         // 05 的本地回放在技能通知之后进入动作，当前帧判交前提交该次装备事件。
         self.equipment_state_changed(active, &assets.pvf, now)?;
         // 公共指令先入队，只有成功安装拾取主体后才发 46。
@@ -1048,6 +1095,8 @@ impl DungeonScene {
         self.combat.battle.deliver_player_dolls(&assets.pvf,self.world.collision_map(),&mut active.player,now,&mut self.outgoing)?;
         self.collect_objects(active)?;
         self.collect_motion(active, now)?;
+        // 角色测量时可能向图像缓存装入帧，测量完成后再取同一个粒子随机源。
+        let random = &assets.particle_random;
         for member in &mut self.others {
             let player = &mut member.active.player;
             player.runtime.damage.random = random.state.clone();
@@ -1159,10 +1208,15 @@ impl DungeonScene {
         }
         let clear = self.pvp.is_none() && self.room_clear(active);
         self.combat.room_clear = Some(clear);
+        let viewer = active.player.runtime.position();
         for actor in std::iter::once(&mut active.player)
             .chain(self.others.iter_mut().map(|m| &mut m.active.player))
         {
             actor.runtime.refresh_room_motion(clear)?;
+            if matches!(actor.skill_environment.job,2|5){
+                self.summon_effects.extend_flashes(actor.objects.instances.iter_mut().filter_map(|o|
+                    o.take_spitfire_flash(viewer,now,|p,margin|self.world.in_view_with_margin(p,margin))));
+            }
         }
         let actor = &mut active.player;
         // 本帧状态与装备回调结束后再取提示，避免同一条消息因局部重绘重复提交。
@@ -1194,10 +1248,16 @@ impl DungeonScene {
         self.shake.consume_world(&mut actor.objects, now, in_view);
         for member in &mut self.others {
             self.shake.consume_world(&mut member.active.player.objects, now, in_view);
+            if member.active.player.skill_environment.job == 2 {
+                actor.effects.receive_gaebolg_zoom(&mut member.active.player.objects, now, in_view);
+            }
         }
         for a in &mut self.combat.battle.apcs {
             if !a.acknowledged && !a.unsummoning() {
                 self.shake.consume_world(&mut a.player.objects, now, in_view);
+                if a.player.skill_environment.job == 2 {
+                    actor.effects.receive_gaebolg_zoom(&mut a.player.objects, now, in_view);
+                }
             }
         }
         if let Some(traps) = &mut self.world.traps {
@@ -1212,7 +1272,12 @@ impl DungeonScene {
                 audio.map_object(id,position[0],command);
             }
         }
+        let mut spirit_count = 0;
+        let spirit_audio = self.combat.battle.take_fighting_spirit_audio();
         for m in &mut self.combat.battle.monsters{
+            if !m.acknowledged && m.info.monster_index == 60019 {
+                spirit_count += 1;
+            }
             let id=m.identity();
             let x=m.position()[0];
             actor.particles.advance_monster_particles(&assets.pvf, &mut m.objects, &mut m.object_particles, now)?;
@@ -1228,6 +1293,8 @@ impl DungeonScene {
             }
         }
         audio.room_loop(19, self.combat.battle.robot_alert());
+        // 7CC8E0 遍历 211h 同模板对象。7CCB60 注销时才摘除，死亡动作期间仍在表中。
+        audio.fighting_spirit(&assets.pvf, spirit_count, &spirit_audio)?;
         for (identity,x,group,sound) in self.combat.battle.take_object_audio() {
             audio.object_sound_group(identity,x,group,sound);
         }
@@ -1457,6 +1524,7 @@ impl DungeonScene {
         }
         self.draw_dice(&mut scene,assets,active)?;
         self.combat.impacts.draw(&mut scene, &self.world);
+        self.draw_radar(&mut scene, assets, font, active, false)?;
         let knight_flash=self.combat.battle.monsters.iter().map(|m|m.knight_flash()).max().unwrap_or(0);
         if knight_flash!=0 {scene.flashes.push((Layer::Cover.draw_order(),0,[255,255,255,knight_flash]));}
         self.impacts.draw(&mut scene, assets, &self.world)?;
@@ -1512,6 +1580,7 @@ impl DungeonScene {
                 mask.origin[1] += dy;
             }
         }
+        self.draw_radar(&mut scene, assets, font, active, true)?;
         self.draw_personal_cast(&mut scene,assets,active)?;
         if !self.status_hud.hidden {
             counted_gauge::draw(&mut scene, assets, actor.counted_gauges())?;
@@ -1524,6 +1593,19 @@ impl DungeonScene {
         }
         scene.audio.listener = x;
         Ok(scene)
+    }
+
+    /// 离屏组队核对使用已经分配的网络号和实际物件状态，不将本机下标作为对端身份。
+    fn passive_object_states(p: &dnf_game::jobs::player::PlayerCharacter) -> Vec<(u32, [u16; 2], Option<u8>, bool)> {
+        p.objects.instances.iter().filter(|o| !o.dead).filter_map(|o| {
+            Some((o.definition.index, o.network_identity()?, o.received_state, o.attack_enabled))
+        }).collect()
+    }
+
+    /// 按本端实际属性弹记录网络号和位置，供两客户端比较同一发的装弹和落点。
+    fn elemental_bullets(p: &dnf_game::jobs::player::PlayerCharacter) -> Vec<([u16; 2], [i32; 3])> {
+        p.objects.instances.iter().filter(|o| !o.dead && o.elemental_bullet())
+            .filter_map(|o| Some((o.network_identity()?, o.position()))).collect()
     }
 
     /// 离屏验证导出实际会话和动作状态，不给游戏窗口添加文字。
@@ -1575,6 +1657,9 @@ impl DungeonScene {
         });
         snapshot["status_layers"] = serde_json::json!(r.resources.statuses.layers().map(|layer|layer.path.as_str()).collect::<Vec<_>>());
         snapshot["field_npcs"] = serde_json::json!(self.npcs.iter().map(|npc| (npc.uid, npc.position, npc.end)).collect::<Vec<_>>());
+        snapshot["passive_object_states"] = serde_json::json!(Self::passive_object_states(&active.player));
+        snapshot["loaded_bullets"] = serde_json::json!(active.player.loaded_bullets());
+        snapshot["elemental_bullets"] = serde_json::json!(Self::elemental_bullets(&active.player));
         snapshot["local_seat"] = serde_json::json!(self.local_seat);
         snapshot["gate_countdown"] = serde_json::json!(self.combat.gate_countdown(r.resources.now_ms));
         snapshot["experience_percent"] = serde_json::json!(self.status_hud.experience);

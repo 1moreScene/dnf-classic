@@ -430,6 +430,8 @@ impl Rings {
 }
 
 #[cfg(test)]
+mod at_launcher_grenade;
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::window::TouchPhase::{Cancelled, Ended, Moved, Started};

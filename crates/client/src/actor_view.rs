@@ -27,6 +27,7 @@ use dnf_pvf::{
 use std::collections::BTreeMap;
 
 pub(crate) mod status;
+mod at_spitfire_hud;
 
 impl Scene {
     /// 579160、579400 的头顶图标跟随持有者。仅主图逐帧替换，光晕与附层保留原 ANI。
@@ -407,6 +408,7 @@ impl ActorView {
     ) -> Result<Self> {
         actor.runtime.age_type = assets.age_type;
         let mut appearances = BTreeMap::new();
+        let mut source = crate::appearance::AppearanceScripts::load(assets, &character)?;
         for (key, _) in actor.runtime.resources.motions.body_motions() {
             if let Some(layers) = actor.runtime.resources.motions.independent_layers(key) {
                 appearances.insert(key, AppearanceMotion::independent(layers));
@@ -440,7 +442,7 @@ impl ActorView {
             };
             appearances.insert(
                 key,
-                AppearanceMotion::load_runtime_at(
+                source.motion(
                     assets,
                     &character,
                     tag,
@@ -449,6 +451,7 @@ impl ActorView {
                 )?,
             );
         }
+        drop(source);
         for (&motion, appearance) in &appearances {
             let weapon_clips=appearance.weapon_layers.iter().map(|&i|assets.game_animation(&appearance.layers[i]))
                 .collect::<Result<Vec<_>>>()?;
@@ -597,6 +600,15 @@ impl ActorView {
         let character = &self.character;
         // 64B220 的天眼位置已经是屏幕坐标，不随施法角色或镜头平移。
         if !ground {
+            // 65BB49…65BBF6 在屏幕两端按相反锚点绘制 96 和 97；炮体仍按世界坐标绘制。
+            for (n, bg) in object.ancient_background().iter().enumerate() {
+                let id = scene.add_control(Control::new(
+                    format!("ancient-trigger-{}-{}-{n}", character.slot, object.id), bg.offset,
+                    Parameters::Animation { path: bg.path.clone() })?, assets)?;
+                scene.sync_game_animation(id, &bg.clock, !object.motion.right, bg.scale)?;
+                scene.states[id.index()].screen_placement =
+                    Some(dnf_game::character::action_effects::ScreenPlacement::Point);
+            }
             for (n, eye) in object.wave_eye_layers().enumerate() {
                 let id = scene.add_control(
                     Control::new(
@@ -624,9 +636,21 @@ impl ActorView {
         let start = scene.document().controls.len();
         let mut primary = None;
         let [x, y] = world.screen_position(object.position(), layer);
+        let [ox,oy]=object.object_draw_offset();
+        let (x,y)=(x+ox,y+oy);
         // 5F92B0 的两遍虚影各以地面原点投影，使用普通 IMG 的锚点、加色与水平朝向。
         let trails=|scene:&mut Scene,assets:&mut Assets,front:bool|->Result<()> {
             use dnf_pvf::ui::parameters::{Image,SpriteRef};
+            let mut count=0;
+            object.visit_frame_afterimages(front,|path,clock,pos,right,tint| {
+                let id=scene.add_control(Control::new(
+                    format!("object-afterimage-{}-{}-{front}-{count}",character.slot,object.id),
+                    world.screen_position(pos,layer),Parameters::Animation{path:path.to_owned()})?,assets)?;
+                scene.sync_game_animation(id,clock,!right,object.body_scale())?;
+                scene.states[id.index()].animation_dodge=Some(tint);
+                count+=1;
+                Ok(())
+            })?;
             for (n,(image,[dx,dy])) in object.shower_images(actor.runtime.resources.now_ms,front).enumerate() {
                 let [x,y,_]=object.position();
                 let [x,y]=world.screen_position([x,y,0],layer);
@@ -640,6 +664,13 @@ impl ActorView {
         };
         if !ground {trails(scene,assets,false)?;}
         for (n, (order, path, clock, main, [dx, dy], scale)) in layers.into_iter().enumerate() {
+            // 6715DC、671620 在屏幕空间裁到目标半身高度，AD9230 的镜像参数为零。
+            let g3=object.g3_layer(clock);
+            if matches!(g3,Some((_,_,false))){continue;}
+            let point=match g3 {
+                Some((aim,false,_))=>world.screen_position(aim,layer),
+                _=>[x+if object.motion.right{dx}else{-dx},y+dy],
+            };
             let id = scene.add_control(
                 Control::new(
                     if ground {
@@ -647,14 +678,37 @@ impl ActorView {
                     } else {
                         format!("action-test-object-{}-{}-{n}", character.slot, object.id)
                     },
-                    [x + if object.motion.right { dx } else { -dx }, y + dy],
+                    point,
                     Parameters::Animation {
                         path: path.to_owned(),
                     },
                 )?,
                 assets,
             )?;
+            // 674024…67408B 拳伸过裂口才能显示。保留原裁剪起点，视口边缘取当前宽屏画布。
+            if let Some(edge) = object.gaebolg_clip(order) {
+                let view = world.screen_view();
+                let right = object.motion.right;
+                let origin = x + if right { dx } else { -dx };
+                let cut = (origin + if right { edge } else { -edge }).clamp(view.left, view.left + view.width);
+                let (left, width) = if right { (cut, view.left + view.width - cut) } else { (view.left, cut - view.left) };
+                scene.set_clip(id, Some([left - origin, -y - dy, width, crate::town::mobile::HEIGHT]))?;
+            }
+            let beam;
+            let clock=if let Some((aim,true,_))=g3{
+                let [tx,ty]=world.screen_position(aim,layer);
+                let view=world.screen_view();
+                scene.set_clip(id,Some([view.left-x,-y,view.width,ty.max(0)]))?;
+                let mut rotated=clock.clone();
+                rotated.rotation=((y-ty) as f32).atan2((tx-x) as f32);
+                beam=rotated;
+                &beam
+            }else{clock};
             let driver = object.driver_visual(path, actor.runtime.resources.now_ms);
+            // 67E49D、667E91 对 AD79D0 只给出 alpha 掩码，动画原色由公共绘制器保留。
+            if let Some(alpha) = object.layer_alpha(main, path) {
+                scene.states[id.index()].animation_alpha = Some(alpha);
+            }
             if let Some(alpha) = object.ghost_alpha(clock, actor.runtime.resources.now_ms) {
                 scene.states[id.index()].animation_alpha = Some(alpha);
             }
@@ -671,7 +725,7 @@ impl ActorView {
             scene.sync_game_animation(
                 id,
                 clock,
-                !object.motion.right,
+                g3.is_none() && !object.motion.right,
                 if let Some((scale, _, _)) = driver {
                     scale
                 } else if main {
@@ -688,7 +742,8 @@ impl ActorView {
             }
             if main {
                 scene.states[id.index()].animation_color = object.layer_color(true);
-                scene.states[id.index()].animation_overlay = object.cloud_flash();
+                scene.states[id.index()].animation_overlay = object.cloud_flash()
+                    .or_else(|| object.g0_assembly_overlay(actor.runtime.resources.now_ms));
                 primary = Some(id);
             } else if let Some(color)=object.layer_color(false) {
                 scene.states[id.index()].animation_color = Some(color);
@@ -719,7 +774,15 @@ impl ActorView {
                 Ok(())
             };
             object.draw_native_tail(actor.particles.quality,actor.runtime.resources.now_ms,&mut draw_tail)?;
+            object.draw_g0_tail(actor.particles.quality,actor.runtime.resources.now_ms,&mut draw_tail)?;
+            object.draw_piercing_trail(actor.particles.quality,actor.runtime.resources.now_ms,&mut draw_tail)?;
+            object.draw_twin_footprint(actor.runtime.resources.now_ms,&mut draw_tail)?;
+            object.draw_stinger_footprint(actor.particles.quality,actor.runtime.resources.now_ms,&mut draw_tail)?;
             object.draw_spiral_tail(actor.runtime.position(),actor.particles.quality,actor.runtime.resources.now_ms,draw_tail)?;
+        }
+        // 67E940 先绘制物件，再仅为当前控制席显示准星外盖与弹药条。
+        if !ground && actor.runtime.controlling && let Some(hud) = object.sniping_hud() {
+            at_spitfire_hud::draw(scene, assets, [x, y], hud)?;
         }
         let definition = &object.definition;
         if let Some(alpha) = world
@@ -764,6 +827,41 @@ impl ActorView {
         Ok(())
     }
 
+    /// 当前临时装备和独立动作的外观按修订号缓存，绘制与测量使用同一份主体。
+    fn prepare_current_appearance(&self, assets: &mut Assets, actor: &PlayerCharacter) -> Result<()> {
+        let temporary=&actor.runtime.resources.motions.temporary_equipment;
+        if self.temporary_appearances.borrow().as_ref().is_none_or(|(revision,_)|*revision!=temporary.revision()) {
+            let appearances=self.appearances.iter().map(|(&key,appearance)| {
+                let current = if actor.runtime.resources.motions.independent_layers(key).is_some() {
+                    appearance.clone()
+                } else {
+                    appearance.with_temporary_equipment(assets,temporary,key)?
+                };
+                Ok((key, current))
+            }).collect::<Result<_>>()?;
+            *self.temporary_appearances.borrow_mut()=Some((temporary.revision(),appearances));
+        }
+        Ok(())
+    }
+
+    /// 66B91D…66BA48 只取主体，排除武器和装备附层。没有图像的动作不参与选敌。
+    pub(crate) fn measure_current_body(&self, assets: &mut Assets, actor: &mut PlayerCharacter) -> Result<()> {
+        self.prepare_current_appearance(assets, actor)?;
+        let cache = self.temporary_appearances.borrow();
+        let motions = &mut actor.runtime.resources.motions;
+        let mut bounds = None;
+        if let Some((motion, clock)) = motions.current()
+            && let Some(i) = clock.frame
+            && let Some(body) = cache.as_ref().and_then(|(_, layers)| layers.get(&motion))
+            && let Some(frame) = assets.animation(&body.layers[body.body_layer])?.frames.get(i)
+            && frame.image.is_some()
+        {
+            bounds = Some(frame.bounds(assets, 1.)?);
+        }
+        motions.install_current_bounds(bounds);
+        Ok(())
+    }
+
     /// 地图场景按角色脚底插入主体和装备，粒子按各自的图层和位置单独排序。
     pub fn draw_in_map(
         &self,
@@ -787,18 +885,7 @@ impl ActorView {
         unsummoning: bool,
     ) -> Result<crate::town::TownBody> {
         let character = &self.character;
-        let temporary=&actor.runtime.resources.motions.temporary_equipment;
-        if self.temporary_appearances.borrow().as_ref().is_none_or(|(revision,_)|*revision!=temporary.revision()) {
-            let appearances=self.appearances.iter().map(|(&key,appearance)| {
-                let current = if actor.runtime.resources.motions.independent_layers(key).is_some() {
-                    appearance.clone()
-                } else {
-                    appearance.with_temporary_equipment(assets,temporary,key)?
-                };
-                Ok((key, current))
-            }).collect::<Result<_>>()?;
-            *self.temporary_appearances.borrow_mut()=Some((temporary.revision(),appearances));
-        }
+        self.prepare_current_appearance(assets, actor)?;
         let cache=self.temporary_appearances.borrow();
         let appearances=&cache.as_ref().context("missing temporary equipment composition")?.1;
         let screen = world.screen_position(actor.runtime.position(), Layer::Normal);
@@ -808,9 +895,8 @@ impl ActorView {
                 scene.mono_layers.push((layer.layer.draw_order(), layer.frame, alpha));
             }
         }
-        for flash in &actor.effects.flashes {
-            if world.in_view(flash.origin)
-                && let Some(rgba) = flash.sample(actor.runtime.resources.now_ms)
+        for flash in actor.effects.visible_flashes(|origin| world.in_view(origin)) {
+            if let Some(rgba) = flash.sample(actor.runtime.resources.now_ms)
                 && rgba[3] != 0
             {
                 scene.flashes.push((flash.layer.draw_order(), flash.effect, rgba));
@@ -940,6 +1026,26 @@ impl ActorView {
         };
         // 4A6FCA、4A72BE 在主体前后各绘制一次对应的层，保留相同的对象索引和时钟。
         let draw_stationary = |scene: &mut Scene, assets: &mut Assets, back: bool| -> Result<()> {
+            // 5D19D0 与 5D1B40 共用角色附加对象的两趟绘制。直接借用装备帧的 IMG，禁止更改共享 ANI。
+            let mut guns = actor.desperado_guns(back).peekable();
+            if guns.peek().is_some()
+                && let Some(layer) = appearances.get(&BodyMotion { action: ActionMotion::Waiting, index: 0 })
+                && let Some((image, attribute)) = layer.weapon_frame(assets, 12)?
+            {
+                for (index, position, path, clock, red) in guns {
+                    let id = scene.add_control(Control::new(
+                        format!("desperado-gun-{}-{index}", character.slot),
+                        world.screen_position(position, Layer::Normal),
+                        Parameters::Animation { path: path.into() },
+                    )?, assets)?;
+                    scene.sync_game_animation(id, &clock, false, 1.)?;
+                    scene.players[id.index()].as_mut().context("missing gun clock")?.image_override = Some(image.clone());
+                    scene.states[id.index()].weapon_attribute = attribute;
+                    if red {
+                        scene.states[id.index()].animation_overlay = Some((2, [255, 0, 0, 255]));
+                    }
+                }
+            }
             for (index,(effect,alpha,scale)) in actor.effects.stationary.iter().map(|e|(e,None))
                 .chain(actor.effects.attached_flying()).map(|(e,alpha)|(e,alpha,1.))
                 .chain(actor.runtime.cursor_effects().map(|e|(e,None,actor.runtime.cursor_scale()))).enumerate() {
@@ -1105,6 +1211,7 @@ impl ActorView {
             .iter()
             .filter(|effect| !effect.independent)
             .chain(actor.wave_visuals())
+            .chain(actor.objects.emp_bomb_tails())
             .chain(
                 actor
                     .objects

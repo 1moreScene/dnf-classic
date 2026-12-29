@@ -2,6 +2,8 @@
 use crate::assets::{checked, checked_file, normalize};
 use anyhow::{Context, Result, bail, ensure};
 use bytes::Bytes;
+#[path = "effect_vorbis.rs"]
+mod effect_vorbis;
 #[path = "streaming.rs"]
 pub(super) mod streaming;
 pub(super) use streaming::{Sample, Track};
@@ -42,6 +44,7 @@ pub(super) enum Pcm {
     Unsigned8(Bytes),
     Unsigned8HalfRate(Bytes),
     Signed16(Bytes),
+    Stereo16(Bytes),
 }
 
 impl Pcm {
@@ -54,6 +57,7 @@ impl Pcm {
                 .iter()
                 .position(|&s| s != 128)
                 .map(|i| (i * 2).saturating_sub(1)),
+            Self::Stereo16(data) => data.chunks_exact(4).position(|s| s != [0; 4]),
             Self::Signed16(data) => data.chunks_exact(2).position(|s| s != [0, 0]),
         }
         .unwrap_or(0)
@@ -65,6 +69,19 @@ impl Pcm {
             Self::Unsigned8(data) => data.len(),
             Self::Unsigned8HalfRate(data) => data.len() * 2,
             Self::Signed16(data) => data.len() / 2,
+            Self::Stereo16(data) => data.len() / 4,
+        }
+    }
+
+    /// 立体声音效保留原左右声道。单声道共用同一采样再交给既有声像与空间衰减。
+    pub fn stereo_frame(&self, i: usize) -> [f32; 2] {
+        if let Self::Stereo16(data) = self {
+            std::array::from_fn(|ch| {
+                let pos = 4*i + 2*ch;
+                f32::from(i16::from_le_bytes([data[pos], data[pos+1]])) / 32768.
+            })
+        } else {
+            [self.sample(i); 2]
         }
     }
 
@@ -79,6 +96,7 @@ impl Pcm {
                 let b = f32::from(data[(index + i % 2).min(data.len() - 1)]);
                 ((a + b) * 0.5 - 128.) / 128.
             }
+            Self::Stereo16(_) => { let [l,r] = self.stereo_frame(i); (l + r) * 0.5 }
             Self::Signed16(data) => {
                 f32::from(i16::from_le_bytes([data[2 * i], data[2 * i + 1]])) / 32768.
             }
@@ -210,6 +228,20 @@ pub(super) fn load(root: &Path) -> Result<(Database, HashSet<String>)> {
         "common-skill-audio.json",
         "swordman-skill-audio.json",
         "gunner-skill-audio.json",
+        "gunner-spitfire-audio.json",
+        "gunner-ranger-shot-audio.json",
+        "gunner-ranger-awakening-audio.json",
+        "gunner_ranger_rapid-audio.json",
+        "at_spitfire-audio.json",
+        "gunner-mechanic-audio.json",
+        "gunner-mechanic-spirit-audio.json",
+        "at_mechanic-audio.json",
+        "gunner-ranger-hawk-audio.json",
+        "at_ranger_sonic-audio.json",
+        "at_ranger-audio.json",
+        "at_ranger_dance-audio.json",
+        "gunner-launcher-audio.json",
+        "at_launcher-audio.json",
         "fighter-skill-audio.json",
         "nen-skill-audio.json",
         "striker-skill-audio.json",
@@ -329,7 +361,7 @@ pub(super) fn load(root: &Path) -> Result<(Database, HashSet<String>)> {
             let path = normalize(&entry.path);
             let raw = pack.entry_bytes(entry.index)?;
             let sample = Sample::index(source.clone(), entry.offset, data.slice_ref(raw));
-            let sample = sample.with_context(|| format!("invalid WAV {path}"))?;
+            let sample = sample.with_context(|| format!("invalid sound sample {path}"))?;
             ensure!(samples.insert(path, sample).is_none(), "duplicate WAV");
         }
     }

@@ -420,13 +420,16 @@ def build(client: Path, output: Path, check: bool, dungeon_sounds=None, *, share
                 record['source'] = 'SoundPacks/' + path.name
             packages.append(record)
         files.difference_update(selected)
+    missing_files = {}
     if files and (breakables is not None or monster_hits):
         # 记录 XML 有声明但原包缺 WAV 的项。保留其他样本，不以近似名称替换。
-        absent = {name for name, t in tags.items() if 'FILE' in t.attrib and npk.normalize(t.attrib['FILE']) in files}
-        missing_roots.update(absent)
-        roots.difference_update(absent)
-        for name in absent:
-            files.discard(npk.normalize(tags.pop(name).attrib['FILE']))
+        missing_files = {name: t.attrib['FILE'] for name, t in tags.items()
+                         if 'FILE' in t.attrib and npk.normalize(t.attrib['FILE']) in files}
+        missing_roots.update(missing_files)
+        roots.difference_update(missing_files)
+        for name, original in missing_files.items():
+            del tags[name]
+            files.discard(npk.normalize(original))
     if files:
         raise ValueError(f'missing audio: {sorted(files)}')
     if move_sources:
@@ -445,7 +448,12 @@ def build(client: Path, output: Path, check: bool, dungeon_sounds=None, *, share
                   roots=sorted(roots), tags=sorted(tags), sample_overrides=overrides)
     if missing_roots:
         result['missing_roots'] = sorted(missing_roots)
-        print(manifest, '原始声明或样本缺失的标签', result['missing_roots'])
+        # BEA420 的精确 ID 未命中与 BEB050 读取不到样本是两个出口。保留原清单格式。
+        unknown = sorted(missing_roots - missing_files.keys())
+        if unknown:
+            print(manifest, '原始 audio.xml 未登记的 ID', unknown)
+        for name in sorted(missing_files):
+            print(manifest, '原包缺少所声明的样本', repr(name), missing_files[name])
     if missing_children:
         result['missing_children'] = sorted(missing_children)
         print('原始 audio.xml 未定义的子项', result['missing_children'])

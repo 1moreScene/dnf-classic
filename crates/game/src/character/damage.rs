@@ -334,6 +334,7 @@ impl CharacterRuntime {
     }
     /// 原 4A7960 的部分暂停：主体、物理和状态计时器暂停，延长时不缩短已有剩余时间。
     pub fn pause_for_hit(&mut self, duration_ms: i32) -> Result<()> {
+        if !self.hit_pause_enabled { return Ok(()); }
         let now = self.resources.now_ms;
         let Some(pause) = HitPause::extend(self.hit_pause, now, duration_ms, || {
             self.resources.motions.current().is_some_and(|(_, clock)| clock.is_paused())

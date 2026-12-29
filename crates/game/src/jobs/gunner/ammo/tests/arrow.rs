@@ -226,12 +226,12 @@ fn gunner_ammo_bowgun_piercing_order() -> Result<()> {
                 assert!(
                     shooter
                         .objects
-                        .shoot_silver_contact(0, [0x111, 22], 0, &mut out)?
+                        .shoot_bullet_impact(0, [0x111, 22], 0, &mut out)?
                         .is_none()
                 );
                 let child = shooter
                     .objects
-                    .shoot_silver_contact(0, [0x111, 21], 0, &mut out)?
+                    .shoot_bullet_impact(0, [0x111, 21], 0, &mut out)?
                     .unwrap();
                 let child_packet = StationaryObjectPacket::<21>::decode_body(&out[0].body)?;
                 assert_eq!(child_packet.position, [204, 301, 77]);
@@ -242,7 +242,7 @@ fn gunner_ammo_bowgun_piercing_order() -> Result<()> {
                 assert_eq!(
                     shooter
                         .objects
-                        .receive_silver(packet, passive_network(0), 0)?,
+                        .receive_bullet_contact(packet, passive_network(0), 0)?,
                     Some(true)
                 );
                 shooter.objects.receive_destroy(packet.identity)?;

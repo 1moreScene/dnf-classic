@@ -372,6 +372,25 @@ impl BodyFrames {
         Ok(bounds)
     }
 
+    /// 706E70…706FF7 用武器层的原图裁剪尺寸与偏移，忽略显示倍率和镜像展开。
+    pub(crate) fn attack_image(&self, pvf: &Archive, manifests: &[&str], source: &Animation, index: usize) -> Result<Option<[i32; 4]>> {
+        let Some(frame) = source.frames.get(index).filter(|f| f.image_path_index >= 0) else {return Ok(None)};
+        let Some(path) = source.image_paths.get(frame.image_path_index as usize)
+            .and_then(|p| p.text.as_deref()).filter(|s| !s.is_empty()) else {return Ok(None)};
+        let mut cache = self.0.lock().map_err(|_| anyhow::anyhow!("body frame cache poisoned"))?;
+        if cache.images.is_empty() {
+            let root = pvf.source_directory().context("attack image directory")?.canonicalize()?;
+            cache.mount(&root, manifests)?;
+        }
+        let key = format!("sprite/{}", normalize_path(path));
+        let sprite = cache.sprite(&key, frame.image_frame.context("missing attack image")?.try_into()?)?;
+        if sprite.size == [1,1] || sprite.empty {return Ok(None)}
+        let [x,y] = frame.image_position;
+        let [u,v] = sprite.trim.map(i32::from);
+        let [w,h] = sprite.size.map(i32::from);
+        Ok(Some([x + u, -(y + v + h), w, h]))
+    }
+
     /// 748895→AD8030→AD61F0。仅当职业动作登记了装备帧时，才读这个变化编号的 IMG 元数据。
     pub(crate) fn weapon(
         &self, pvf: &Archive, source: &Animation, variation: [u32; 2], index: usize,

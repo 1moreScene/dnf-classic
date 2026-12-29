@@ -17,6 +17,13 @@ pub(crate) struct InheritedAttack {
 }
 
 impl InheritedAttack {
+    /// 6739A0…673AB1 将已有的力量和智力增量只写入物件的属性副本。
+    pub(crate) fn add_primary_stats(&mut self, current: Option<Self>, [strength, intelligence]: [i32; 2]) {
+        let source = current.unwrap_or(*self);
+        self.strength = source.strength.wrapping_add(strength);
+        self.intelligence = source.intelligence.wrapping_add(intelligence);
+    }
+
     /// 525254 从实际被动对象的 +1D8/+1F0 读取已复制的等级与智力，来源不替换为当前控制角色。
     pub(crate) fn status_source(self,identity:[u16;2])->crate::character::active_status::ActiveStatusSource {
         crate::character::active_status::ActiveStatusSource {
@@ -84,6 +91,7 @@ impl AttackerDamageProperties {
         if let Some(object) = object {
             result.object_flags = object.object_flags();
         }
+        result.critical_damage_multiplier = crate::jobs::gunner::ranger::critical_rate(owner,object);
         result.final_damage_multiplier = owner.attack_damage_rate;
         Ok(result)
     }

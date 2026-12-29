@@ -5,7 +5,45 @@ use dnf_game::{
     jobs::gunner::GunnerState,
 };
 use std::collections::BTreeSet;
+mod at_ranger_dance;
+
+/// 左右两向检查枪神起手、走射、空射和全部发射物的释放。
+#[test]
+fn gunner_ranger_awakening_render() -> Result<()> {
+    replay(2, &[(64, false)], None)
+}
+
+/// 宽屏两侧检查格挡、反击攻击框、双枪旋转及回收，触点续按另在触控回放中验证。
+#[test]
+fn gunner_ranger_hawk_render() -> Result<()> {
+    for job in [2,5] {
+        replay(job,&[(10,false),(26,false),(51,false)],None)?;
+    }
+    Ok(())
+}
+
+/// 移动射击和多重爆头逐一取两侧的枪口、身体和范围退场，手炮的多重爆头列为零。
+#[test]
+fn gunner_ranger_rapid_render()->Result<()> {
+    for job in [2,5] { replay(job,&[(15,false),(72,false)],None)?; }
+    Ok(())
+}
 mod boost;
+mod spitfire;
+mod launcher;
+mod at_launcher_laser;
+mod at_launcher_grenade;
+mod at_launcher_roster;
+
+/// 两方向、五件实装武器分别经过拔枪、发射、结束及附层退场。回头一击的枪口必须反向。
+#[test]
+fn gunner_ranger_shot_render() -> Result<()> {
+    for job in [2,5] {
+        replay(job,&[(5,false),(11,false),(20,false),(60,false)],None)?;
+        replay(job,&[(11,false),(20,false)],Some(LogicalKey::Down))?;
+    }
+    Ok(())
+}
 
 /// 男女枪手在相同输入、同一套 EQU 和地图下回放，分别写入自己的目录。
 macro_rules! gunner_replays {
@@ -87,7 +125,8 @@ impl Census {
             p.objects.instances.len(),
             p.particles.particles.len(),
             p.objects.effects.len(),
-            p.effects.following.len(),
+            // 主体追随层及留在原位置的附加动画都必须自然退场。
+            p.effects.following.len() + p.effects.stationary.len(),
         ];
         for (v, n) in self.peak.iter_mut().zip(counts) {
             *v = (*v).max(n);
@@ -104,6 +143,11 @@ impl Census {
 
 /// 同一份回放按所选方向发送按键。各类枪械共享计时、对照帧、清场检查。
 fn replay(job_id: u8, cases: &[(i32, bool)], aim: Option<LogicalKey>) -> Result<()> {
+    replay_profile(job_id,cases,aim,false)
+}
+
+/// 枪炮师复用同一角色、地图、动画及实际裁剪对照，只替换转职、技能和手炮装配。
+fn replay_profile(job_id:u8,cases:&[(i32,bool)],aim:Option<LogicalKey>,launcher:bool)->Result<()>{
     let direction = match aim {
         Some(LogicalKey::Down) => "-down",
         Some(LogicalKey::Up) => "-up",
@@ -116,7 +160,7 @@ fn replay(job_id: u8, cases: &[(i32, bool)], aim: Option<LogicalKey>) -> Result<
     let mut font = Font::new(assets.font()?)?;
     let catalog = assets.equipment()?;
     let rules = dnf_game::character::equipment::EquipmentRules::load(&assets.pvf)?;
-    let output = std::env::var_os(if job_id == 5 {
+    let output = std::env::var_os(if launcher && job_id==5 {"DNF_AT_LAUNCHER_FRAMES"} else if launcher {"DNF_LAUNCHER_FRAMES"} else if job_id == 5 {
         "DNF_AT_GUNNER_FRAMES"
     } else {
         "DNF_GUNNER_FRAMES"
@@ -127,6 +171,9 @@ fn replay(job_id: u8, cases: &[(i32, bool)], aim: Option<LogicalKey>) -> Result<
     }
     for &(skill, silver) in cases {
         for kind in 0..5 {
+            if launcher && kind!=3 { continue; }
+            if matches!(skill,10|26|51) && kind!=0 {continue;}
+            if matches!(skill,64|72) && kind==3 {continue;}
             for right in [true, false] {
                 let mut retained = Canvas::desktop()?;
                 assert_eq!([retained.width, retained.height], [854, 480]);
@@ -161,12 +208,16 @@ fn replay(job_id: u8, cases: &[(i32, bool)], aim: Option<LogicalKey>) -> Result<
                 }];
                 let mut bonuses = rules.collect(&assets.pvf, &catalog, job_id, &worn)?;
                 assert_eq!(bonuses.weapon_index()?, kind);
-                let mut actor =
-                    PlayerCharacter::load_job(&assets.pvf, job_id, position, kind, 0, 60, 0)?;
+                let ranger = matches!(skill,5|9|10|11|15|20|26|51|60|64|72);
+                // 觉醒位保留在角色档案，CHR 的五列属性与正式加载一样只取转职编号。
+                let mut ch = game.appearance.character.clone();
+                ch.level = 60;
+                ch.growth = if launcher { 2 } else if skill == 64 { 0x11 } else { u8::from(ranger) };
+                let mut actor = PlayerCharacter::load_job(
+                    &assets.pvf, job_id, position, kind, 0, 60, ch.grow_type(),
+                )?;
                 bonuses.install_modifiers(&mut actor.skill_environment.modifier);
-                actor.install_skills_with_equipment(
-                    &assets.pvf,
-                    &[
+                let mut learned=vec![
                         [3, 5],
                         [4, 5],
                         [7, 5],
@@ -181,7 +232,15 @@ fn replay(job_id: u8, cases: &[(i32, bool)], aim: Option<LogicalKey>) -> Result<
                         [56, 1],
                         [30, 1],
                         [47, 5],
-                    ],
+                    ];
+                if launcher { launcher::setup(&mut actor,&mut learned); } else if matches!(skill,9|10|15|26|51|64|72) {
+                    learned.extend([[skill as u8, 1], [11, 5]]);
+                    actor.skill_environment.inventory.observe(&dnf_protocol::inventory::Item {
+                        slot: 169, id: 3037, additional: 5, ..Default::default()
+                    });
+                } else if ranger {learned.extend([[5,10],[11,4],[20,1],[22,5],[23,1],[60,3]]);}
+                actor.install_skills_with_equipment(
+                    &assets.pvf,&learned,
                     &bonuses.common.skills,
                 )?;
                 bonuses.refresh_mastery(&mut actor)?;
@@ -200,8 +259,6 @@ fn replay(job_id: u8, cases: &[(i32, bool)], aim: Option<LogicalKey>) -> Result<
                 actor.runtime.damage.clock = || 0;
                 actor.runtime.network_identity = Some([0, 1]);
                 actor.objects.install_scene([0, 1], false, [].into());
-                let mut ch = game.appearance.character.clone();
-                ch.level = 60;
                 let weapon = ch
                     .appearance
                     .iter_mut()
@@ -232,9 +289,17 @@ fn replay(job_id: u8, cases: &[(i32, bool)], aim: Option<LogicalKey>) -> Result<
                 } else {
                     skill
                 };
-                game.actor.runtime.skill_input.entries[0] = Some(shortcut);
+                // 不删除原首格的膝撞。受击时允许表仍须关闭与复仇反击共用的 Z 指令。
+                let entries = &mut game.actor.runtime.skill_input.entries;
+                let index = entries.iter().position(|s| *s == Some(shortcut)).context("missing gunner shortcut")?;
+                entries.swap(0, index);
                 game.actor
                     .update(0, &Default::default(), Some(game.world.collision_map()))?;
+                if skill == 26 {
+                    game.actor.receive_state(&StateRequest {
+                        state: CharacterState::Knockback, arguments: vec![4,100,0,2,0], priority: 3, sent: true,
+                    })?;
+                }
                 if skill == 8 {
                     game.actor.receive_state(&StateRequest {
                         state: CharacterState::Damage,
@@ -246,6 +311,9 @@ fn replay(job_id: u8, cases: &[(i32, bool)], aim: Option<LogicalKey>) -> Result<
                 let mut input = BindingInputContext::default();
                 let mut boost = boost::Boost::default();
                 let mut census = Census::default();
+                let mut at_bomb_stages = [false;4];
+                let mut desperado = [false; 3];
+                let mut gun_layers = BTreeSet::new();
                 let mut down_frames = [false; 2];
                 let mut silver_hits = Vec::new();
                 let mut grabbed = false;
@@ -255,6 +323,7 @@ fn replay(job_id: u8, cases: &[(i32, bool)], aim: Option<LogicalKey>) -> Result<
                 let mut focus = None;
                 let mut flash = None;
                 let mut impact = None;
+                let mut drew_weapon = false;
                 let mut visible_peak = 0;
                 let mut settled = None;
                 let mut completed = false;
@@ -266,10 +335,21 @@ fn replay(job_id: u8, cases: &[(i32, bool)], aim: Option<LogicalKey>) -> Result<
                 } else {
                     1
                 };
-                for now in (1..=8001).step_by(20) {
+                let at_launcher = launcher && job_id == 5;
+                let mut laser_stages = at_launcher_laser::Stages::default();
+                let end = if at_launcher && skill == 62 {
+                    let s = &game.actor.runtime.skills.skills[&62];
+                    8001 + s.level_data(0, s.level, Some(&mut game.actor.skill_environment.modifier))
+                } else if skill == 64 {
+                    // 与双端状态回放相同，给两轮满速走射及未续按的整轮空射留足时间。结束仍按实际退场判定。
+                    30001
+                } else if launcher && skill == 54 { 16001 } else { 8001 };
+                for now in (1..=end).step_by(20) {
                     let p = &mut game.actor;
                     if silver && now == start {
-                        p.runtime.skill_input.entries[0] = Some(skill);
+                        let entries = &mut p.runtime.skill_input.entries;
+                        let index = entries.iter().position(|s| *s == Some(skill)).context("missing silver shot")?;
+                        entries.swap(0, index);
                     }
                     if matches!(skill, 30 | 33 | 37) {
                         boost::input(skill, now, p, &mut input)?;
@@ -283,12 +363,24 @@ fn replay(job_id: u8, cases: &[(i32, bool)], aim: Option<LogicalKey>) -> Result<
                         } else {
                             (silver && now == 1)
                                 || now == start
+                                || launcher && if at_launcher && matches!(skill, 39 | 71) {
+                                    laser_stages.holding(skill)
+                                } else { launcher::pressed(skill,now) }
                                 || skill == 13 && now < 1300
                                 || skill == 56 && now == 1601
                         };
                         input
                             .primary
                             .set_key(p.skill_environment.bindings.shortcuts[0], press);
+                    }
+                    if skill == 64 {
+                        let key = p.skill_environment.bindings.keys[&(LogicalKey::Attack as i32)].key;
+                        input.primary.set_key(key, now > start && now % 80 == 1 && !desperado[2]);
+                    }
+                    if skill==15 {
+                        for (key,down) in [(LogicalKey::Attack,now==61 || now==461),(LogicalKey::Jump,now==901)] {
+                            input.primary.set_key(p.skill_environment.bindings.keys[&(key as i32)].key,down);
+                        }
                     }
                     if let Some(key) = aim {
                         let v = &p.skill_environment.bindings.keys[&(key as i32)];
@@ -360,10 +452,18 @@ fn replay(job_id: u8, cases: &[(i32, bool)], aim: Option<LogicalKey>) -> Result<
                     }
                     p.advance_particles(&assets.pvf)?;
 
-                    let ready = boost.observe(skill, now, p)?;
+                    let laser_frame = at_launcher && laser_stages.observe(skill, p);
+                    let ready = boost.observe(skill, now, p)? && !(at_launcher && laser_stages.pending(skill));
                     let counts = census.sample(p);
                     let state = p.runtime.action.state;
                     let job = state.job::<GunnerState>();
+                    let new_phase = if skill == 64 {
+                        let was = desperado;
+                        desperado[0] |= job == Some(GunnerState::Desperado);
+                        desperado[1] |= job == Some(GunnerState::WalkShoot);
+                        desperado[2] |= p.runtime.position()[2] > 0;
+                        was != desperado
+                    } else {false};
                     let attached = p.effects.animations.iter().filter(|a| a.attached).count();
                     let generators = p.particles.generator_count_with_objects(&p.objects);
                     grabbed |= p.grab_target().is_some();
@@ -372,6 +472,7 @@ fn replay(job_id: u8, cases: &[(i32, bool)], aim: Option<LogicalKey>) -> Result<
                             3 | 8 => job == Some(GunnerState::Windmill),
                             4 => job == Some(GunnerState::AerialKnee),
                             7 => job == Some(GunnerState::FastKnee),
+                            9 => job == Some(GunnerState::RandomShoot),
                             6 => job == Some(GunnerState::TreadShoot),
                             12..=14 => job == Some(GunnerState::SubWeapon),
                             47 => state == CharacterState::NormalAttack,
@@ -379,12 +480,22 @@ fn replay(job_id: u8, cases: &[(i32, bool)], aim: Option<LogicalKey>) -> Result<
                             _ => state != CharacterState::Standing,
                         };
                     }
+                    let draw_frame = launcher && !drew_weapon
+                        && if job_id==5 { at_launcher_roster::draw_frame(p) } else {
+                            p.effects.animations.iter().any(|e|e.attached && e.path.ends_with("/hitonsubweapon.ani"))
+                                && !p.runtime.resources.motions.current_attack_boxes().is_empty()
+                        };
+                    drew_weapon |= draw_frame;
                     let first_flash = flash.is_none()
                         && p.effects.following.iter().any(|e| {
                             e.path.contains("/shooteffect/")
                                 && e.variation == [0, if silver || skill == 30 { 3 } else { 4 }]
                         });
                     if first_flash {
+                        if matches!(skill, 5 | 11 | 20) {
+                            assert_eq!(kind==0,p.effects.following.iter().any(|e|e.path.contains("/reducerevolverdelay")),"{prefix}");
+                            assert_eq!(skill!=11,p.effects.following.iter().any(|e|e.path.contains("/headshot")),"{prefix}");
+                        }
                         flash = Some(now);
                     }
                     let has = |index| {
@@ -403,7 +514,15 @@ fn replay(job_id: u8, cases: &[(i32, bool)], aim: Option<LogicalKey>) -> Result<
                                 .motions
                                 .current_attack_boxes()
                                 .is_empty(),
-                            6 | 30 | 33 | 47 => first_flash,
+                            9 => at_ranger_dance::shooting(p),
+                            10 => job==Some(GunnerState::BulletGuard),
+                            26 => !p.runtime.resources.motions.current_attack_boxes().is_empty(),
+                            51 => has(22254),
+                            15 => p.effects.following.iter().any(|e|e.path.contains("walkshoot/shoot") || e.path.contains("/shooteffect/")),
+                            72 => p.objects.effects.iter().any(|e|e.path.ends_with("/multiheadshot/range.ani")) && p.objects.effects.iter().any(|e|e.path.ends_with("/multiheadshot/shoot.ani")),
+                            5 | 6 | 11 | 20 | 30 | 33 | 47 => first_flash,
+                            60 => state == CharacterState::Buff,
+                            64 => desperado[1] && !p.objects.instances.is_empty(),
                             12 => {
                                 has(if aim.is_some() { 22202 } else { 22200 })
                                     && (job_id == 5 || counts[1] > 0)
@@ -413,6 +532,8 @@ fn replay(job_id: u8, cases: &[(i32, bool)], aim: Option<LogicalKey>) -> Result<
                                     && o.animation_path().ends_with("/fire_loop.ani")
                             }),
                             14 => has(22217),
+                            45 | 75 if at_launcher => at_launcher_grenade::focus(skill, p),
+                            _ if launcher => launcher::focus(skill,p),
                             37 => {
                                 state == CharacterState::DashAttack
                                     && p.effects.animations.iter().any(|e| {
@@ -428,7 +549,7 @@ fn replay(job_id: u8, cases: &[(i32, bool)], aim: Option<LogicalKey>) -> Result<
                         focus = Some(now);
                         assert_eq!(
                             p.runtime.resources.facing == MovementDirection::Right,
-                            right,
+                            right ^ (skill==20),
                             "{prefix} changed facing"
                         );
                     }
@@ -476,26 +597,44 @@ fn replay(job_id: u8, cases: &[(i32, bool)], aim: Option<LogicalKey>) -> Result<
                     // 弹壳生成和旧粒子退场可以落在同一 tick，画面只取两者都完成后的峰值。
                     let new_peak = counts[1] > visible_peak;
                     visible_peak = visible_peak.max(counts[1]);
+                    let bomb_point = if launcher && matches!(skill,45|75) {
+                        at_launcher_grenade::capture(skill,p,&mut at_bomb_stages)
+                    } else { None };
                     if key
+                        || new_phase
+                        || bomb_point.is_some()
+                        || draw_frame
+                        || laser_frame
                         || first_flash
                         || impact_frame
                         || new_peak
                         || now == 1
                         || now == start
-                        || now % 240 == 121
+                        || now % 240 == 121 && !(at_launcher && skill == 62 && now > 2200)
                         || ended
                     {
                         let mut scene = game
                             .map_scene(&mut assets)
                             .with_context(|| format!("scene {prefix} t={now}"))?;
                         assert!(scene.mobile_wide);
+                        if skill == 64 {
+                            let slot = game.appearance.character.slot;
+                            for back in [true, false] {
+                                for (index, ..) in game.actor.desperado_guns(back) {
+                                    let handle = scene.find(&format!("desperado-gun-{slot}-{index}"))?;
+                                    assert!(scene.players[handle.index()].as_ref()
+                                        .is_some_and(|clock| clock.image_override.is_some()), "{prefix} t={now}");
+                                    gun_layers.insert(index);
+                                }
+                            }
+                        }
                         retained.begin_frame();
                         scene.render_frame(&mut assets, &mut font, &mut retained)?;
                         retained.finish_frame();
                         let mut full = Canvas::desktop()?;
                         scene.render(&mut assets, &mut font, &mut full)?;
                         assert!(full.pixels == retained.pixels, "{prefix} partial t={now}");
-                        if key || impact_frame || ended || now == 1 {
+                        if key || bomb_point.is_some() || laser_frame || impact_frame || ended || now == 1 {
                             for x in [0, full.width - 1] {
                                 assert!(
                                     full.pixels
@@ -506,7 +645,9 @@ fn replay(job_id: u8, cases: &[(i32, bool)], aim: Option<LogicalKey>) -> Result<
                             }
                             // 弹体、枪口和手雷爆炸离角色较远时，单独验证其所在的裁剪区。
                             let mut point = game.actor.runtime.position();
-                            if key && let Some(o) = game.actor.objects.instances.first() {
+                            if let Some(origin) = bomb_point {
+                                point = origin;
+                            } else if (key || laser_frame) && let Some(o) = game.actor.objects.instances.first() {
                                 point = o.position();
                             } else if impact_frame
                                 && let Some(e) = game.actor.objects.effects.first()
@@ -550,10 +691,27 @@ fn replay(job_id: u8, cases: &[(i32, bool)], aim: Option<LogicalKey>) -> Result<
                     census.peak,
                     frames.last()
                 );
+                if launcher && matches!(skill, 12 | 13 | 36 | 40) {
+                    assert!(drew_weapon, "{prefix} no subweapon draw contact frame");
+                }
+                if launcher && skill == 73 {
+                    // 该回放按住至满蓄。提前丢失发动键也会发射 22238，必须再核对子物件。
+                    for id in [22238, 22239] {
+                        assert_eq!(census.ids.get(&id).map_or(0, BTreeSet::len), 1, "{prefix} object={id}");
+                    }
+                }
+                if skill == 60 {
+                    assert!(game.actor.runtime.common_skills.active(60), "{prefix} buff");
+                }
+                if skill == 64 {
+                    assert_eq!(desperado, [true; 3], "{prefix}");
+                    assert!(gun_layers.contains(&0), "{prefix} no equipped gun layer");
+                }
+                if at_launcher { laser_stages.check(skill); }
                 if skill == 8 {
                     assert!(rising);
                 }
-                if matches!(skill, 6 | 30 | 33 | 47) {
+                if matches!(skill, 5 | 6 | 9 | 11 | 15 | 20 | 30 | 33 | 47 | 72) {
                     let mode = if skill == 33 {
                         2
                     } else {
@@ -590,6 +748,9 @@ fn replay(job_id: u8, cases: &[(i32, bool)], aim: Option<LogicalKey>) -> Result<
                 } {
                     assert_eq!(census.ids[&index].len(), 1, "{prefix}");
                 }
+                if launcher && matches!(skill,45|75) {
+                    at_launcher_grenade::check(skill,&mut game.actor,&census,at_bomb_stages);
+                }
                 if let Some(hit) = game.hit.as_ref() {
                     assert!(
                         grabbed && hit.notifications.len() > 1,
@@ -608,11 +769,14 @@ fn replay(job_id: u8, cases: &[(i32, bool)], aim: Option<LogicalKey>) -> Result<
                     );
                 }
                 if let Some(dir) = &output {
-                    let report = json!({"job":job_id,"skill":skill,"kind":kind,"weapon":id,"right":u8::from(right),"silver":u8::from(silver),
+                    let mut report = json!({"job":job_id,"skill":skill,"kind":kind,"weapon":id,"right":u8::from(right),"silver":u8::from(silver),
                     "direction":direction,"silver_hits":silver_hits,"visible_peak":visible_peak, "peak":census.peak,"end":census.sample(&game.actor),"objects":census.ids,
                     "generators":census.generators,"generators_end":game.actor.particles.generator_count_with_objects(&game.actor.objects),
                     "layers":census.attached,"layers_end":game.actor.effects.animations.iter().filter(|a|a.attached).count(),
                     "focus":focus,"flash":flash,"impact":impact,"frames":frames,"settled":settled});
+                    if !laser_stages.0.is_empty() {
+                        report["launcher_stages"] = json!(&laser_stages.0);
+                    }
                     fs::write(
                         dir.join(format!("{prefix}.json")),
                         serde_json::to_vec_pretty(&report)?,

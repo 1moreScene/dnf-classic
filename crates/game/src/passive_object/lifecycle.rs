@@ -59,9 +59,14 @@ impl PassiveObject {
     /// 93D453 清除存活位后，4AAEF5、4AB360 只允许创建席注销。保留首次终点，避免观察席在
     /// 等待 17h 时继续按累计年龄积分。64E432 若先收到爆炸状态，复用该实例并解除等待。
     pub(super) fn hold_for_removal(&mut self) -> bool {
+        // 67BF50 的附着和 600460 的引爆都可能晚于本席 PTL 终点。
+        // 不在观察席提前丢掉 13、子物件 15 和 17 校验所需的来源身份。
         self.awaiting_removal = !self.native_controls()
-            && matches!(self.definition.class, factory::Class::CNCreateOnDestroyObject(Some(_), _)
-                | factory::Class::CNEnergyBall(_));
+            // 679410 的首次地形爆炸在父弹 17h 之前。PTL 先结束时仍须保留这发弹的来源。
+            && ((self.remote && self.peer_id.is_some() && self.flame_bullet())
+                || matches!(self.definition.class, factory::Class::CNCreateOnDestroyObject(Some(_), _)
+                | factory::Class::CNEnergyBall(_))
+                || matches!(self.sub_weapon.as_deref(), Some(heavy::Bullet::Steyr(_) | heavy::Bullet::Cannon(_))));
         self.awaiting_removal
     }
 
@@ -403,6 +408,53 @@ impl ObjectWorld {
             binding,
         )
     }
+    /// 4FA3A0 与 94500B 的定点技能对象共用附加区读取，控制权由施放席决定。
+    pub(crate) fn spawn_skill_stationary(
+        &mut self,
+        definition: Arc<ObjectDefinition>,
+        packet: StationaryObjectPacket<0>,
+        data: Vec<u8>,
+        now: i32,
+        controlling: bool,
+    ) -> Result<u32> {
+        self.spawn_skill_stationary_with(definition, packet, data, now, controlling, |object, bytes| {
+            object.apply_creator_data(bytes, controlling)
+        })
+    }
+
+    /// 4FA3A0 先登记定点物件，再调用该类的创建参数读取器。仅控制席发布 15h，观察席沿用来包编号。
+    pub(crate) fn spawn_skill_stationary_with(
+        &mut self,
+        definition: Arc<ObjectDefinition>,
+        packet: StationaryObjectPacket<0>,
+        data: Vec<u8>,
+        now: i32,
+        controlling: bool,
+        install: impl FnOnce(&mut PassiveObject, &[u8]) -> Result<()>,
+    ) -> Result<u32> {
+        ensure!(definition.index == u32::from(packet.index), "skill OBJ template mismatch");
+        let [network, uid] = packet.identity;
+        let id = self.stationary_with_binding(
+            ObjectSpawn {
+                definition,
+                level: packet.parameter,
+                master: packet.owner.map(Key::Character),
+            },
+            packet.position.map(i32::from),
+            packet.direction.initial_right(),
+            now,
+            (!controlling).then_some((network, Some(uid))),
+        )?;
+        let object = self.instances.last_mut().filter(|o| o.id == id).context("skill OBJ not registered")?;
+        install(object, &data)?;
+        if !controlling {
+            object.receive_projectile(packet.identity);
+        } else if packet.owner.is_some() {
+            object.stationary_creation = Some(Box::new(StationaryCreation::Additional(packet, data)));
+        }
+        Ok(id)
+    }
+
     /// 4FA3A0 的父身份和控制席不同。即使 MAP 行已在本帧注销，15h 仍带有它的原始网络域。
     pub(super) fn bind_child_source(&mut self, parent: Identity) {
         if parent[0] == dnf_protocol::peer::MAP_OBJECT_NETWORK {
@@ -967,7 +1019,14 @@ impl ObjectWorld {
             return o.receive_damage_state(&p.arguments, now);
         }
         let o = self.received([p.network_id, p.object_id])?;
+        if o.additional.tempester.is_some() {return o.air_missile_state(p.state,&p.arguments,now);}
+        if o.g_actor() {return o.g_state(p.state,&p.arguments,now);}
+        if o.additional.g0.is_some() { return o.g0_state(p.state, &p.arguments, now); }
+        if o.additional.rose.is_some(){return o.black_rose_state(p.state,&p.arguments,now);}
+        if o.additional.c4.is_some(){return o.c4_state(p.state,&p.arguments,now);}
         if o.mage_enhanced.is_some() {return o.enhanced_state(p.state,&p.arguments,now);}
+        if o.gunhawk.is_some() {return o.gunhawk_return(p.state,&p.arguments,now);}
+        if o.additional.extruder.is_some() {return o.extruder_state(p.state,&p.arguments,now);}
         if o.mage_chaser.is_some() {return o.chaser_state(p.state,&p.arguments,now);}
         if o.accepts_typhoon_finish(p.state,&p.arguments) {
             let [direct,area,size]=<[i32;3]>::try_from(p.arguments.as_slice())?;
@@ -984,7 +1043,8 @@ impl ObjectWorld {
             return o.rasa_state(&p.arguments,now,source.as_mut());
         }
         ensure!(p.arguments.is_empty(), "unsupported object state arguments");
-        if o.black_hole.is_some() {return o.receive_action_state(p.state,now);}
+        if o.additional.twin.is_some() { return o.twin_state(p.state,now); }
+        if o.black_hole.is_some() || o.ancient_trigger.is_some() {return o.receive_action_state(p.state,now);}
         if o.will_driver.is_some() {
             ensure!(matches!(p.state, 3 | 4), "invalid WillDriver object state");
             return o.receive_action_state(p.state, now);
@@ -992,8 +1052,13 @@ impl ObjectWorld {
         ensure!(
             p.state == 0
                 || (p.state == 3 && o.received_state == Some(2)
-                    && matches!(o.definition.class, factory::Class::CNNugolBall(_)))
+                    && matches!(o.definition.class, factory::Class::CNNugolBall(_) | factory::Class::CNStinger(_) | factory::Class::CNStingerSub(_)))
                 || o.overgrowth_state_allowed(p.state)
+                || (p.state==3 && o.received_state==Some(2) && o.additional.mine.is_some())
+                || (matches!(p.state,3..=5) && o.additional.emp.is_some())
+                || o.scope_transition(p.state)
+                || (p.state==3 && o.received_state==Some(2) && o.definition.index==22248)
+                || (o.definition.index==22236 && p.state==2 && o.received_state!=Some(2))
                 || o.grenade_transition(p.state)
                 || p.state.checked_sub(o.definition.first_custom_state())
                     .and_then(|i| o.definition.action(ActionTarget::Custom(usize::from(i))))

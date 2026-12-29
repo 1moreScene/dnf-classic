@@ -9,7 +9,7 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "probe", derive(Deserialize, Serialize))]
 pub struct SkillUseOptions {
     pub show_alerts: bool,
@@ -27,7 +27,7 @@ impl SkillUseOptions {
 }
 
 /// 快捷栏预判区分 56B360 的按键查询和 4EE9E0 的技能使用，实际处理仍由角色逐帧执行。
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SkillShortcut {
     Disabled,
     InputOnly,

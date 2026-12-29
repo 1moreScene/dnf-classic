@@ -1,8 +1,56 @@
 //! CNGrenade 5F7950。2 飞行、3 滚动、4 爆炸均保留同一个物件和创建时钟。
 use super::*;
+use crate::{attack::AttackActiveStatus, character::active_status::ActiveStatus};
+
+/// 6756D0 的附加数据只属于这枚手雷。状态写入爆炸 ETC ATK 0，不能污染飞行 ATK。
+pub(super) struct Parameters {
+    fuse: u16,
+    diameter: u16,
+    status: Option<AttackActiveStatus>,
+}
+
+impl Parameters {
+    /// 67578A…675C22 在两个 WORD 后按类型读感电或冰冻，等级在报文中是单精度数。
+    pub(super) fn read(r: &mut dnf_protocol::Reader<'_>) -> Result<Box<Self>> {
+        let fuse = r.u16()?;
+        let diameter = r.u16()?;
+        let status = if r.finish().is_ok() {
+            None
+        } else {
+            let kind = ActiveStatus::from_id(i32::from(r.u8()?))?;
+            ensure!(
+                matches!(kind, ActiveStatus::Freeze | ActiveStatus::Lightning),
+                "invalid grenade status"
+            );
+            let probability = f32::from_bits(r.u32()?);
+            let level = f32::from_bits(r.u32()?);
+            ensure!(
+                probability.is_finite() && level.is_finite(),
+                "invalid grenade parameters"
+            );
+            let duration = r.u32()? as i32;
+            let parameters = (0..kind.parameter_count())
+                .map(|_| Ok(r.u32()? as i32))
+                .collect::<Result<Vec<_>>>()?;
+            Some(AttackActiveStatus {
+                status: kind as i32,
+                probability,
+                level: crate::numeric::truncate_i32(f64::from(level)),
+                duration,
+                parameters,
+            })
+        };
+        Ok(Box::new(Self {
+            fuse,
+            diameter,
+            status,
+        }))
+    }
+}
 
 pub(super) struct Resources {
     layers: [AttachedClip; 5],
+    ice_layers: Option<[AttachedClip; 2]>,
     explosion: AttackInfo,
     sound: String,
 }
@@ -28,6 +76,12 @@ impl Resources {
                 layer(3, -1)?,
                 layer(4, 0)?,
             ],
+            // 67558F…6755D9 仅 22221 另挂 ETC 6 和 5，分别处于 -2 和 -3。
+            ice_layers: if d.motions.len() == 7 {
+                Some([layer(6, -2)?, layer(5, -3)?])
+            } else {
+                None
+            },
             explosion: ResourceCheck::default()
                 .attack(pvf, &path)?
                 .context("missing grenade explosion")?,
@@ -62,7 +116,11 @@ impl PassiveObject {
     pub(super) fn grenade_contact(&mut self, now: i32) -> Result<()> {
         if self.native_controls()
             && self.received_state == Some(2)
-            && self.additional.grenade.is_some_and(|(fuse, _)| fuse < 1000)
+            && self
+                .additional
+                .grenade
+                .as_ref()
+                .is_some_and(|p| p.fuse < 1000)
         {
             self.request_action(ActionTarget::Custom(2), now)?;
         }
@@ -165,10 +223,6 @@ impl PassiveObject {
         let factory::Class::CNGrenade(data) = &def.class else {
             unreachable!()
         };
-        let scale = self
-            .additional
-            .grenade
-            .map_or(1., |(_, size)| f32::from(size) * (1. / 300.));
         self.received_state = Some(state);
         if state == 3 {
             self.rebound(now, true, None)?;
@@ -176,17 +230,29 @@ impl PassiveObject {
             self.install_motion(body.path.clone(), Some(body.clip.clone()), now)?;
         } else {
             let i = if self.position()[2] > 30 { 2 } else { 4 };
+            let params = self
+                .additional
+                .grenade
+                .take()
+                .context("missing grenade parameters")?;
+            let scale = f32::from(params.diameter) * (1. / 300.);
             self.particle = None;
             self.motion.velocity = [0.; 3];
             let body = &data.layers[i];
             self.install_motion(body.path.clone(), Some(body.clip.clone()), now)?;
-            let mut layer = data.layers[i - 1].start(now, 0.)?;
-            layer.scale = scale;
-            self.attached.push(layer);
+            for clip in std::iter::once(&data.layers[i - 1]).chain(data.ice_layers.iter().flatten())
+            {
+                let mut layer = clip.start(now, 0.)?;
+                layer.scale = scale;
+                self.attached.push(layer);
+            }
             self.scale_motion(scale)?;
             self.class_sound(&data.sound);
             let mut attack = data.explosion.clone();
             attack.damage = self.level as f32 * self.fixed_damage_scale;
+            if let Some(status) = params.status {
+                attack.active_status[0] = status;
+            }
             self.attack = Some(attack);
             self.attack_enabled = true;
             self.history.reset_for_attack();
@@ -196,7 +262,7 @@ impl PassiveObject {
 
     /// 674A90 长引信的末五百毫秒改变着色，不修改动画模板。
     pub(super) fn grenade_color(&self) -> Option<[u8; 4]> {
-        let (fuse, _) = self.additional.grenade?;
+        let fuse = self.additional.grenade.as_ref()?.fuse;
         let remaining = i32::from(fuse) - self.last.wrapping_sub(self.last_class_reset);
         if fuse < 1000 || remaining >= 500 {
             return None;
@@ -216,7 +282,7 @@ impl PassiveObject {
             }
             return Ok(true);
         }
-        let fuse = self.additional.grenade.map_or(0, |(ms, _)| ms);
+        let fuse = self.additional.grenade.as_ref().map_or(0, |p| p.fuse);
         if self.position()[2] <= 0 {
             if self.received_state == Some(2) && self.native_controls() {
                 self.request_action(ActionTarget::Custom(1), now)?;

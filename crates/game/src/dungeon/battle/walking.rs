@@ -24,6 +24,8 @@ pub(super) struct Heading {
 pub(super) enum Walk {
     Point([i32; 3]),
     Direction([i32; 2]),
+    /// +B8 已允许本次位移时直接沿指令轴行走，速度取对象当前值的百分比。
+    Unobstructed { step: [i32; 2], percent: i32 },
 }
 
 impl From<[i32; 3]> for Walk {

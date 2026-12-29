@@ -34,6 +34,27 @@ mod native_extent_tests {
         }).collect()}
     }
 
+    /// 拔击换向先移除旧框、再安装新框。主体的受击框始终只缩放一次。
+    #[test]
+    fn gunner_launcher_scaled_draw() -> Result<()> {
+        let a = Archive::open(concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"), &Default::default())?;
+        let (path, _) = Document::for_job(&a, 2)?;
+        let mut motions = CharacterMotionPlayer::load(&a, &path, 0)?;
+        let motion = motions.load_extra(&a, 17, 0)?;
+        motions.select_body(Some(motion))?;
+        let boxes = [vec![[8,-15,6,25,30,40]], vec![[16,-15,14,30,30,20]]];
+        motions.replace_attack_boxes(2, &boxes)?;
+        motions.current_mut().unwrap().set_action_size(Some(1.5));
+        let scaled = motions.current().unwrap().1.clip.clone();
+        motions.replace_attack_boxes(2, &[vec![], vec![]])?;
+        motions.replace_attack_boxes(2, &boxes)?;
+        for (before, after) in scaled.frames.iter().zip(&motions.current().unwrap().1.clip.frames) {
+            assert_eq!(before.damage_boxes, after.damage_boxes);
+            assert_eq!(before.attack_boxes, after.attack_boxes);
+        }
+        Ok(())
+    }
+
     /// 原 24 组带超大非第五帧的记录，验证按武器层读取指定帧，空武器不误用主体范围。
     #[test]
     fn noirpera_mage_thrust_extent()->Result<()> {
@@ -94,6 +115,8 @@ pub struct CharacterMotionPlayer {
     replacements: BTreeMap<BodyMotion, BodyMotion>,
     /// +394 待机主体首帧的测量结果。身体切换不沿用前一种外观的高度或发射范围。
     waiting_sizes: BTreeMap<BodyMotion, BodySize>,
+    /// AD61F0 的实际主体图边。换动作、换帧不能沿用前一个姿势的边距。
+    image_bounds: Option<(BodyMotion, usize, FrameBounds)>,
     selected: Option<BodyMotion>,
     /// 原 +49E/+4A0，运行时覆盖不修改帧声明，也不属于一次性防御响应。
     damage_type_override: Option<i16>,
@@ -125,6 +148,7 @@ impl super::runtime::CharacterRuntime {
 
     /// 换装刷新原待机主体时仍按当前映射选取身高。变身期间更新的原外观在解除时生效。
     pub fn install_waiting_bounds(&mut self, bounds: FrameBounds) {
+        self.resources.motions.image_bounds = Some((Self::WAITING_BODY, 0, bounds));
         self.resources.motions.waiting_sizes.insert(Self::WAITING_BODY, BodySize {
             height: bounds.top,
             idle_half_width: Some(bounds.half_width()),
@@ -203,6 +227,7 @@ impl CharacterMotionPlayer {
             independent_layers: BTreeMap::new(),
             replacements: BTreeMap::new(),
             waiting_sizes: BTreeMap::new(),
+            image_bounds: None,
             selected: None,
             damage_type_override: None,
             equipment_super_armor: None,
@@ -371,6 +396,16 @@ impl CharacterMotionPlayer {
         self.selected
             .and_then(|key| self.bodies.get(&key).map(|body| (key, &body.animation)))
     }
+    /// 66B91D 只在需要测量时绑定当前主体图像，不预先解码角色所有动作。
+    pub fn install_current_bounds(&mut self, bounds: Option<FrameBounds>) {
+        self.image_bounds = self.current().and_then(|(motion, clock)| Some((motion, clock.frame?, bounds?)));
+    }
+    /// 66BA48 当前帧没有图像时没有可供锁定的图边。
+    pub(crate) fn current_bounds(&self) -> Option<FrameBounds> {
+        let (key, frame, bounds) = self.image_bounds?;
+        let (motion, clock) = self.current()?;
+        (motion == key && clock.frame == Some(frame)).then_some(bounds)
+    }
     /// 原路径仅用于资源与绘制绑定，动作判定不通过文件名推断当前状态。
     pub fn current_path(&self) -> Option<&str> {
         self.selected
@@ -380,6 +415,23 @@ impl CharacterMotionPlayer {
     fn current_mut(&mut self) -> Option<&mut CNRDAnimation> {
         self.selected
             .and_then(|key| self.bodies.get_mut(&key).map(|body| &mut body.animation))
+    }
+    /// 706D40 按动作实例重建指定帧的攻击框，不改变原 ANI 或角色其他动作。
+    pub(crate) fn replace_attack_boxes(&mut self, start: usize, frames: &[Vec<[i32; 6]>]) -> Result<()> {
+        let clock = self.current_mut().context("missing attack motion")?;
+        // ADDC40 已经缩放过的动作必须从原始框重建，避免换向时把受击框再缩放一次。
+        let source = clock.source_clip();
+        let range = start..start.saturating_add(frames.len());
+        let current = source.frames.get(range.clone()).context("attack frames outside motion")?;
+        if current.iter().zip(frames).all(|(frame, boxes)| &frame.attack_boxes == boxes) {
+            return Ok(());
+        }
+        let mut clip = (**source).clone();
+        for (frame, boxes) in clip.frames[range].iter_mut().zip(frames) {
+            frame.attack_boxes.clone_from(boxes);
+        }
+        clock.replace_instance_clip(Arc::new(clip));
+        Ok(())
     }
     /// 843F07、8440C7 在受体当前 ANI 上撤销或恢复阴影。
     pub(crate) fn set_shadow(&mut self, visible: bool) {
@@ -465,7 +517,7 @@ impl CharacterMotionPlayer {
         self.object_damage_type().unwrap_or_else(|| self.frame_damage_type())
     }
     /// 43E4C0、43E4D0 检查当前对象覆盖，不能用主体动画声明代替。
-    pub(crate) fn object_damage_type(&self) -> Option<i16> {
+    pub fn object_damage_type(&self) -> Option<i16> {
         self.damage_type_override.or_else(|| self.equipment_super_armor.map(|_| 1))
     }
     /// 5BB7EB 的装备霸体与技能各自持有覆盖，撤销一方不会取消另一方。

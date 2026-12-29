@@ -239,7 +239,10 @@ impl Parameters {
             _ if crate::passive_object::native_rtti::attached_contact(id.into()) => &[1],
             _ if crime_buffalo::normal(id) => &[0, 4],
             _ if knights::expeller_start(id).is_some() => &[0, 4],
-            80..=84 | 60002 => &[0],
+            80..=84 | 60002 | 60019 => &[0],
+            // 7CB1B7、7CBAF8 和 7CA3C0 通过 +3B0 读取各自的 ETC 槽位。
+            60003 => &[0,1],
+            60004 => &[0,1,2,3,4,5,6,7,8,9],
             711 => &[0, 1],
             _ if matches!(id, 50064 | 50065 | 50067) || native_rtti::guard_block(id) => &[0, 1, 2, 3, 4],
             50068 => &[0, 1, 2, 3, 4, 5],
@@ -250,6 +253,12 @@ impl Parameters {
             5001 | 5002 | 5004 | 5005 | 50000 | 50072 | 50095 | 50071 | 17 => &[0, 1],
             5007 => &[0, 1, 2, 3, 4, 5, 6, 7, 8],
             60011 => &[0, 1, 2],
+            60013 => &[0,1,2],
+            60014 | 60015 => &[0,1,2,3],
+            60016 | 60017 => &[0,1,2,3,4],
+            60018 => &[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14],
+            60041 => &[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15],
+            60025 => &[0,1,2,3,4,5,6,7,8,9,10],
             250 | 252 => &[0, 1, 2, 3],
             251 => &[0, 1, 2, 3, 4, 5, 6],
             _ if native_rtti::rolling_spider(id) || native_rtti::araclotho(id) => &[1, 2],
@@ -265,6 +274,12 @@ impl Parameters {
             }
         }
         let level = info.monster_level.into();
+        // 7D05BF…7D06AE 选 ETC 动作 1 和 ETC ATK 0，伤害留给机体从本次技能快照赋值。
+        if matches!(id, 60018 | 60041) {
+            let file = mob.resource(path, "[etc attack info]", 0)?.context("missing Tempester dash ATK")?;
+            let info = AttackInfo::from_monster_script(&pvf.read(&file)?, level)?;
+            extra.get_mut(&1).context("missing Tempester dash ANI")?.frame_attacks.insert(0, Arc::new(info));
+        }
         // 82DEAB 和 81CDF3 在滚动前切换 ETC ATK，换到落地 ETC 时未改写。
         if let Some((start, info)) = match id {250..=252=>Some((2,1)),50095=>Some((0,0)),_=>None} {
             let rolling = mob.resource(path, "[etc attack info]", info)?
@@ -812,6 +827,30 @@ impl Monster {
             .unwrap_or_else(|| self.attack_motion.body(&self.data, self.spirit_body_state(self.state)))
     }
 
+    /// 7CF8BA、7CF972 换同一动作的主体并保留已经过的动画时间。7D185D 的移动主体从头开始。
+    /// 仅更新 +D8，+104 的独立附层、移动控制及命中历史仍属原动作。
+    pub(super) fn replace_motion_body(&mut self, extra: Option<usize>, restart: Option<i32>) -> Result<()> {
+        if self.attack_motion.extra == extra {
+            return Ok(());
+        }
+        let motion = match extra {
+            Some(i) => self.data.extra_motion(i).context("missing motion body")?,
+            None => self.data.motion(self.state),
+        };
+        let animation = if let Some(now) = restart {
+            let mut animation = CNRDAnimation::new(motion.clip.clone(), now)?;
+            animation.set_speed(self.animation.speed_percent)?;
+            animation.advance_visual(now)?;
+            animation
+        } else {
+            self.animation.sample_equipment_layer(motion.clip.clone())?
+        };
+        self.attack_motion.extra = extra;
+        self.animation = animation;
+        self.refresh_instance_clip();
+        Ok(())
+    }
+
     /// +3B0 取得附加动作，+FC 换主体。原招的命中记录、冷却和原序号保持不变。
     pub(super) fn set_extra(
         &mut self,
@@ -895,7 +934,7 @@ impl Monster {
 
     /// 远端以 04 的速度与高度恢复同一跳跃，不重复选择目标或重置攻击时钟。
     pub(super) fn receive_flight(&mut self, p: &dnf_protocol::peer::MotionPacket) -> Result<()> {
-        if self.moving_doll() && self.state==State::Waiting
+        if self.air_drop_falling() || self.moving_doll() && self.state==State::Waiting
             || sky_dragon::lakius(self.info.monster_index) && self.state==State::Custom(0)
             || self.golem_sliding() || self.legion_sliding() || self.knight_defending() || matches!(self.state,State::Jump(crate::character::state::JumpPhase::Airborne)) {
             self.attack_motion.axes=Some(std::array::from_fn(|i|MotionAxis{position:p.position[i],velocity:p.velocity[i],acceleration:p.acceleration[i],acceleration_remaining_ms:p.remaining[i]}));

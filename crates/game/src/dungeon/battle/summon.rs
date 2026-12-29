@@ -29,11 +29,15 @@ struct TemplateKey {
 
 #[derive(Default)]
 pub(super) struct Registry {
+    /// 当前场景的本机收件出口，不跨房间传递。
+    pub(super) local_contacts:Option<Vec<super::SubmittedContact>>,
     /// 500CC8 起跳须读取本房间已生效的重力，包含创建首帧。
     pub(super) map_adjustment: i32,
     pub(super) registered_lords: bool,
     templates: BTreeMap<TemplateKey, Arc<Template>>,
-    rx78: Option<Arc<rx78::Parameters>>,
+    pub(super) rx78: Option<Arc<rx78::Parameters>>,
+    /// 同房间按两种静止模板共享 ANI、PTL、OBJ；技能等级、剩余时间、命中与发射器仍归各实例。
+    pub(super) stationary_robots: [Option<Arc<rx78::Parameters>>;2],
     pub(super) lantern: Option<Arc<lantern_runner::Parameters>>,
     pub(super) growth_rates: Option<[f32; 4]>,
     pub(super) status_mirrors: Vec<(dnf_protocol::peer::ActiveStatusPacket,crate::character::active_status::ActiveStatusSource)>,
@@ -56,6 +60,7 @@ pub(super) struct Registry {
     pub(super) passive_attacks: Vec<([u16; 2], dnf_protocol::peer::SummonCommandPacket)>,
     pub(super) created: Vec<PeerMessage>,
     pub(super) removed: Vec<PeerMessage>,
+    pub(super) spirit_audio: Vec<FightingSpiritAudio>,
     /// 6D1632 的观察席仅在注销扫描找到的实例上接受橡皮擦控制者发来的 17h。
     pub(super) eraser_targets: BTreeSet<(u16, [u16; 2], u32)>,
     pub(super) retired: BTreeSet<[u16; 2]>,
@@ -464,8 +469,10 @@ impl Battle {
         self.has_summon_work()
             || player.runtime.controlling
                 && (player.has_nen_flowers() || player.fighter_illusions.cast.get().is_some()
+                    || player.mechanic_awakening.as_ref().is_some_and(|a|a.summon.get().is_some())
                     || player.pending_lantern_runners()
-                    || player.ordnance.as_ref().is_some_and(|o| o.pending.get().is_some()))
+                    || player.mechanic_air.is_some() && player.objects.instances.iter().any(|o|o.mechanic_air.is_some() && !o.dead)
+                    || player.ordnance.as_ref().is_some_and(|o| o.pending.get().is_some() || o.mechanic.crisis.get().is_some()))
     }
 
     /// 单人房不收集战斗广播，仍要把角色域的退场交给频道注销。
@@ -712,22 +719,43 @@ impl Battle {
             return Ok(true);
         }
         // 72C400 的 16h 由施术者发出，23063 是计算出生点的实际工厂。
+        if packet.source == [0x111,sender] && packet.monsters.iter().any(|r|matches!(r.index,60013..=60017|60025)) {
+            let Some(f) = self.verify_air_unit(player,&packet,false) else {return Ok(false)};
+            let id=packet.monsters[0].identity;
+            if !self.create_summons(pvf,map,sender,packet.clone(),now,None)?{return Ok(false)}
+            self.install_air_unit(pvf,player,id,&f,now)?;
+            self.verify_air_unit(player,&packet,true);
+            return Ok(true);
+        }
         if packet.monsters.iter().any(|row|row.index==60042) {
             let Some((id,runner))=self.check_lantern_runner(pvf,player,&packet)? else{return Ok(false)};
             if !self.create_summons(pvf,map,sender,packet,now,None)?{return Ok(false)}
             self.install_lantern_runner(id,runner)?;
             return Ok(true)
         }
+        // 6FDE1F 仅在斗志之歌通知后接受一次，不能把八字节的弹射参数借给其他技能。
+        if packet.monsters.iter().any(|m|m.index==crate::jobs::gunner::mechanic::awakening::ROBOT) {
+            let Some(a)=&player.mechanic_awakening else{return Ok(false)};
+            let Some(cast)=a.summon.get() else{return Ok(false)};
+            let Some(team)=self.roster.group(sender) else{return Ok(false)};
+            if !cast.accepts(&packet,[0x111,sender],team){return Ok(false)}
+            let id=packet.monsters[0].identity;
+            if !self.create_summons(pvf,map,sender,packet,now,None)? {return Ok(false)}
+            self.install_fighting_spirit(pvf,id,player)?;
+            a.summon.take();
+            return Ok(true)
+        }
         // 723279 每只一包，观察席须先有状态 29 的技能快照。只有安装成功才消费资格。
-        if packet.source == [0x111, sender] && packet.monsters.iter().any(|m|m.index == 60002) {
+        if packet.source == [0x111, sender] && packet.monsters.iter().any(|m|matches!(m.index,60002..=60004|60018|60041)) {
             let Some(o) = player.ordnance.as_ref() else {return Ok(false);};
-            let Some(robot) = o.pending.get() else {return Ok(false);};
             let [row] = packet.monsters.as_slice() else {return Ok(false);};
+            let pending=if row.action==1 {&o.mechanic.crisis}else{&o.pending};
+            let Some(robot) = pending.get() else {return Ok(false);};
             let id = row.identity;
             let Some(next) = robot.accepts(&packet) else {return Ok(false);};
             if !self.create_summons(pvf, map, sender, packet, now, None)? {return Ok(false);}
-            self.set_robot_skill(id, robot)?;
-            o.pending.set(next);
+            self.set_robot_skill(pvf,id, robot)?;
+            pending.set(next);
             return Ok(true);
         }
         self.create_summons(pvf, map, sender, packet, now, None)
@@ -830,7 +858,21 @@ impl Battle {
                 return Ok(false);
             }
         } else if let Some(a)=self.apcs.iter().find(|a|a.identity()==p.source){
+            if let Some(f)=self.verify_apc_air(a,sender,&p) {
+                return self.create_apc_air_unit(pvf,map,seat,p,now,f);
+            }
             if !a.permits_summon(sender,&p){return Ok(false);}
+            // 7CC38C 的职业判断作用于直接施法者。角色与 APC 共用同一份机器人快照。
+            if let Some((robot,next))=a.pending_robot(&p) {
+                let owner=p.source;
+                let id=p.monsters[0].identity;
+                if !self.install_summon_batch(pvf,map,seat,p,now,source,None)? {return Ok(false);}
+                self.set_robot_skill(pvf,id,robot)?;
+                if let Some(o)=self.apcs.iter().find(|a|a.identity()==owner).and_then(|a|a.player.ordnance.as_ref()) {
+                    if robot.launch.is_some() {o.mechanic.crisis.set(next);} else {o.pending.set(next);}
+                }
+                return Ok(true);
+            }
         } else if !self.monsters.iter().any(|m| {
             m.identity() == p.source
                 && m.master() == Some(sender)
@@ -944,13 +986,14 @@ impl Battle {
             m.set_initial_team(p.team);
             m.reaction.map_adjustment = self.summons.map_adjustment;
             // 7CC38C 对 CNGunner 的转换失败时保留 7CC150 的初始化参数。
-            if row.index == 60002 && (p.source[0] == 0x111 || self.monsters.iter().any(|m| m.identity() == p.source)) {
+            if matches!(row.index,60002|60013..=60017) && (p.source[0] == 0x111 || self.monsters.iter().any(|m| m.identity() == p.source)) {
                 let data = if let Some(data) = &self.summons.rx78 {
                     data.clone()
                 } else {
                     self.summons.rx78.insert(Arc::new(rx78::Parameters::load(pvf)?)).clone()
                 };
-                m.rx78 = Some(rx78::Instance::new(data));
+                // 7CCF10 的空投分支共用演出定义，攻击与时钟由各自的 59 技能实例给出。
+                if row.index==60002 {m.rx78 = Some(rx78::Instance::new(data));}
             }
             m.summon = Some(Summon {
                 attack:None,
@@ -1129,6 +1172,7 @@ impl Battle {
 
     /// 50B970 未置 +2CF8 的对象由 50BE20 发送 17，不生成频道击杀或等待通知 38。
     pub(super) fn finish_summons(&mut self) -> Result<()> {
+        let mut spirit_removed = false;
         for m in &mut self.monsters {
             if !m.is_map_monster()
                 && m.hp == 0
@@ -1157,8 +1201,11 @@ impl Battle {
                         .push(ObjectMessage::Destroy(m.identity()).message()?);
                 }
                 m.acknowledged = true;
+                spirit_removed |= m.fighting_spirit.is_some();
             }
         }
+        // 本批只注销，无中途入场。连续的 549760(1) 仅第一次改变实际倍率。
+        if spirit_removed { self.release_fighting_spirit(); }
         Ok(())
     }
 }
@@ -1668,6 +1715,9 @@ impl Battle {
         now: i32,
     ) -> Result<()> {
         self.resolve_gunner_robot(pvf, map, player, now)?;
+        self.resolve_apc_robots(pvf,map,player,now)?;
+        self.resolve_air_units(pvf,map,player,now)?;
+        self.resolve_fighting_spirit(pvf, map, player, now)?;
         self.resolve_lantern_runners(pvf,map,player,now)?;
         self.resolve_fighter_illusions(pvf, map, player, now)?;
         self.resolve_nen_flowers(pvf,map,player,now)?;

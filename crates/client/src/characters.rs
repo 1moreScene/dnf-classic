@@ -231,7 +231,7 @@ enum Response {
     UsedStackable(dnf_protocol::avatar::Cell, bool, Vec<Frame>, Option<i32>),
     SkillSlotChanged(usize, Vec<Frame>),
     PeerReady(bool),
-    Peer(Vec<(u16, dnf_protocol::nudp::PeerMessage)>),
+    Peer(dnf_protocol::peer_network::PeerInbox),
     Failed(i32),
     DeleteRejected(Option<i32>),
     Disconnected(i32),
@@ -424,7 +424,7 @@ impl Network {
                 if let Some(ms) = pvp_delay::current() {
                     peers.set_pvp_delay(ms);
                 }
-                match peers.poll(now_ms) {
+                match peers.poll_inbox(now_ms) {
                     Ok(packets) if !packets.is_empty() => {
                         if sender.send(Response::Peer(packets)).is_err() {
                             break;
@@ -1010,6 +1010,19 @@ impl CharacterFlow {
         assets.mount("job-resources.json")?;
         assets.mount("initial-skill-resources.json")?;
         assets.mount("gunner-skill-resources.json")?;
+        assets.mount("gunner-spitfire-resources.json")?;
+        assets.mount("gunner-ranger-shot-resources.json")?;
+        assets.mount("gunner-ranger-awakening-resources.json")?;
+        assets.mount("gunner_ranger_rapid-resources.json")?;
+        assets.mount("at_spitfire-resources.json")?;
+        assets.mount("gunner-mechanic-resources.json")?;
+        assets.mount("at_mechanic-resources.json")?;
+        assets.mount("gunner-ranger-hawk-resources.json")?;
+        assets.mount("at_ranger_sonic-resources.json")?;
+        assets.mount("at_ranger-resources.json")?;
+        assets.mount("at_ranger_dance-resources.json")?;
+        assets.mount("gunner-launcher-resources.json")?;
+        assets.mount("at_launcher-resources.json")?;
         assets.mount("fighter-skill-resources.json")?;
         assets.mount("nen-skill-resources.json")?;
         assets.mount("striker-skill-resources.json")?;
@@ -4327,12 +4340,17 @@ impl CharacterFlow {
             self.close_worldmap()?;
             scene.audio.play("MAP_DISAPPEAR");
         }
+        // BDF010 只在网络收件前打开一次本机链。收包回调新投递的节点留到下一轮。
+        if let (Some(room), Some(active)) = (&mut self.dungeon, &mut self.active) {
+            room.dispatch_local(active, &assets.pvf)?;
+        }
         let responses: Vec<_> = self
             .network
             .as_ref()
             .map(|n| n.responses.try_iter().collect())
             .unwrap_or_default();
-        for response in responses {
+        let mut responses = responses.into_iter().peekable();
+        while let Some(response) = responses.next() {
             if let Response::Connected(_, options, info) = &response {
                 if self.state.page == Page::Channel {
                     self.save_channel(assets, info.number);
@@ -5050,8 +5068,12 @@ impl CharacterFlow {
                     self.party.connected = ready;
                     continue;
                 }
-                Response::Peer(packets) => {
-                    for (sender, packet) in packets {
+                Response::Peer(mut packets) => {
+                    // 频道换房、席位变更是边界，不能把新房间的包并入上一轮。
+                    while let Some(Response::Peer(next)) = responses.next_if(|r| matches!(r, Response::Peer(_))) {
+                        packets.append(next);
+                    }
+                    for (sender, packet) in packets.ordered() {
                         if (packet.kind, packet.opcode) == (2, dnf_protocol::peer::SET_LEVEL) {
                             if let Ok(change) =
                                 dnf_protocol::peer::LevelPacket::decode_body(&packet.body)
@@ -5228,6 +5250,7 @@ impl CharacterFlow {
             if let Some(session) = &self.practice {
                 dungeon.training_character(&assets.pvf, active, &session.ui, wall)?;
             }
+            dungeon.begin_application_dispatch();
             dungeon.update(
                 assets,
                 active,
@@ -5333,6 +5356,9 @@ impl CharacterFlow {
                         }
                     }
                 }
+            }
+            if let Some(room) = &mut self.dungeon {
+                room.submit_frame(active, &mut packets)?;
             }
             // 4FAF50 的对象接触先于死亡报告。先交付本帧对等通知，避免本机发送队列让 42 抢在 13 之前。
             if !packets.is_empty()
@@ -5915,7 +5941,7 @@ pub fn run_cli(args: &[String]) -> Result<()> {
                 #[cfg(test)]
                 "fixture_status" => status_test::apply(&mut flow, &command)?,
                 "stream_inputs" => {
-                    // 离屏回放可逐帧根据上一帧结果决定下一次键盘输入，不接受任何角色或地图写入。
+                    // 离屏回放可逐帧根据上一帧结果决定下一次键盘或触点输入，不接受任何角色或地图写入。
                     use std::io::{BufRead, Write};
                     let render_frames = command["render_frames"] == true;
                     for line in std::io::stdin().lock().lines() {
@@ -5934,6 +5960,13 @@ pub fn run_cli(args: &[String]) -> Result<()> {
                             } else {
                                 scene.mouse(true, &mut font)?;
                                 scene.mouse(false, &mut font)?;
+                            }
+                        }
+                        // 同一帧可同时变更多个触点。沿用 --events 的真实触控捕获和撤销路径。
+                        if let Some(events) = event.get("touches") {
+                            ensure!(touch_pad, "touch replay requires --touch-pad");
+                            for point in events.as_array().context("expected touch events")? {
+                                touch::replay(&mut flow, &mut touch_mouse, &mut scene, &mut font, point)?;
                             }
                         }
                         if let Some(keys) = event["keys"].as_object() {
@@ -5976,6 +6009,9 @@ pub fn run_cli(args: &[String]) -> Result<()> {
                                             "hit_draws": scene.hit_draws.len(),
                                             "chat_last": flow.game_ui.chatting.last_line(),
                                         });
+                                    }
+                                    if event["inspect_touch_pad"] == true {
+                                        state["touch_pad"] = flow.pad.inspect().unwrap_or_default();
                                     }
                                     if event["inspect_steps"] == true {
                                         state["steps"] = serde_json::json!(scene.audio.inspect_steps());

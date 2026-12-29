@@ -2,6 +2,10 @@
 use super::*;
 use crate::{input::BindingInputContext, jobs::player::PlayerCharacter};
 mod female;
+mod launcher;
+mod launcher_cross;
+mod at_launcher_roster;
+mod at_launcher_grenade;
 
 /// 逐项比较原 5D11C0 和 5D0F18 计算出的两种身高、朝向与受阻分支。
 #[test]

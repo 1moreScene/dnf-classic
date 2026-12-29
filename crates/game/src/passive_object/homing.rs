@@ -54,8 +54,14 @@ impl Subject<'_> {
 
 /// 4085D0 → 4A60D0 以整数场景坐标反算平面角度，先截断有符号角度再取模。
 pub(super) fn direction(from: [i32; 3], to: [i32; 3]) -> i32 {
+    planar_direction(from, to, false)
+}
+
+/// 4085D0 → 4A60D0 末参数为真时保留平面纵距，为假时按投影纵深还原。
+pub(super) fn planar_direction(from:[i32;3],to:[i32;3],flat:bool)->i32 {
     let dx = f64::from(to[0].wrapping_sub(from[0]));
-    let dy = f64::from(to[1].wrapping_sub(from[1])) * 100. / 29.;
+    let dy = f64::from(to[1].wrapping_sub(from[1]));
+    let dy = if flat {dy} else {dy * 100. / 29.};
     (dy.atan2(dx).to_degrees() as i32).rem_euclid(360)
 }
 

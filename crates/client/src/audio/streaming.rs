@@ -51,16 +51,22 @@ impl Sample {
     pub(crate) fn index(path: Arc<PathBuf>, offset: u32, raw: Bytes) -> Result<Self> {
         // 覆盖实测慢读的 79 ms，预留一个以上的 10 ms 混音块。属于缓存策略，不改变播放时间。
         // 先查数字静音再截取，武器跳过静音与普通声音共享同一份前缀。
-        let pcm = wave_from(&raw, |data| raw.slice_ref(data))?;
-        let frames = pcm.len();
-        let onset = pcm.onset();
         // Android 实测音频服务会成批取走约 91 ms，起音另覆盖这次突发，给文件线程留下完整时间。
         let guard = super::super::RATE as usize / 10;
         #[cfg(target_os = "android")]
         let guard = guard * 2;
+        let (pcm,frames) = if raw.starts_with(b"OggS") {
+            super::effect_vorbis::decode(&raw, Some(guard))?
+        } else {
+            let pcm = wave_from(&raw, |data| raw.slice_ref(data))?;
+            let frames = pcm.len();
+            (pcm, frames)
+        };
+        let onset = pcm.onset();
         let end = frames.min(onset.saturating_add(guard));
         let head = match pcm {
             Pcm::Unsigned8(b) => Pcm::Unsigned8(Bytes::copy_from_slice(&b[..end])),
+            Pcm::Stereo16(b) => Pcm::Stereo16(b),
             Pcm::Signed16(b) => Pcm::Signed16(Bytes::copy_from_slice(&b[..end * 2])),
             Pcm::Unsigned8HalfRate(b) => {
                 // 奇数帧依赖后一采样，另留一个原始采样作为插值边界。
@@ -93,6 +99,9 @@ impl Sample {
             self.offset
         );
         let data = Bytes::from(data);
+        if data.starts_with(b"OggS") {
+            return super::effect_vorbis::decode(&data, None).map(|v|v.0);
+        }
         wave_from(&data, |pcm| data.slice_ref(pcm))
     }
 }
@@ -122,14 +131,19 @@ impl Cache {
             return Ok(pcm);
         }
         let pcm = sample.read()?;
-        if sample.bytes <= budget {
-            while self.bytes > budget - sample.bytes {
+        // 压缩样本按实际展开的双声道内存计费，不能占用 WAV 预算之外的空间。
+        let bytes = match &pcm {
+            Pcm::Stereo16(data) => data.len(),
+            _ => sample.bytes,
+        };
+        if bytes <= budget {
+            while self.bytes > budget - bytes {
                 let (_, size, _) = self.entries.pop_front().expect("缓存字节与条目对应");
                 self.bytes -= size;
             }
             self.entries
-                .push_back((sample.digest, sample.bytes, pcm.clone()));
-            self.bytes += sample.bytes;
+                .push_back((sample.digest, bytes, pcm.clone()));
+            self.bytes += bytes;
         }
         Ok(pcm)
     }

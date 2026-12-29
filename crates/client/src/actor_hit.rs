@@ -110,9 +110,13 @@ pub(crate) fn attempt_player_hit(
         clock,
     }: HitTiming<'_>,
 ) -> Result<Option<HitPacket>> {
+    // +24 附加回调已经在命中派发时提交指定受体；扫描场地不可再生成第二次直击。
+    if object.as_deref().is_some_and(PassiveObject::triggered_contact) {
+        return Ok(None);
+    }
     // 68E780的手动4FAF50已选定受体；两flags属于+308/STUCK，不得借用队伍参数或ANI判交。
     let native=if direct.is_none() && let Some(o)=object.as_deref_mut()
-        && (o.native_contact_only() || target.runtime.network_identity.is_some_and(|id|o.pending_single_contact(id))) {
+        && (o.native_contact_only() || target.runtime.network_identity.is_some_and(|id|o.pending_character_contact(id))) {
         // 6BF1CA 的指定接触只取一次，落雷仍可用原 ANI 接触周围的其他角色。
         let hit=target.runtime.network_identity
             .and_then(|id|o.take_native_contact_for(dnf_game::action::Key::Character(id)));
@@ -197,7 +201,8 @@ pub(crate) fn attempt_player_hit(
         let check_stuck=slash.is_none() && !environment.object.is_some_and(|o|o.gravity_direct());
         environment.dispatch_hit(1, target_id, contact, true, check_stuck)?;
         true
-    } else if let Some(area) = environment.object.filter(|o| o.target_controlled_area()) {
+    } else if let Some(area) = environment.object.filter(|o|
+        environment.target.runtime.network_identity.is_some_and(|id|o.target_controls_contact(id))) {
         if !environment.is_enemy(1, target_id)? {
             return Ok(None);
         }
@@ -213,14 +218,9 @@ pub(crate) fn attempt_player_hit(
         let Some(contact) = area.area_contact_for(id, target.position(), target.height, false) else {
             return Ok(None);
         };
-        histories
-            .objects
-            .get_mut(&1)
-            .unwrap()
-            .history
-            .objects
-            .insert(target_id);
-        environment.dispatch_hit(1, target_id, contact, true, true)?;
+        histories.objects.get_mut(&1).unwrap().history.objects.insert(target_id);
+        let [check_target, check_stuck] = area.area_contact_flags(id);
+        environment.dispatch_hit(1, target_id, contact, check_target, check_stuck)?;
         true
     } else if let Some(contact) = direct {
         environment.dispatch_hit(1, target_id, contact, checked, checked)?;
@@ -264,6 +264,19 @@ pub(crate) fn checked_object_hit(
     last_hit: Option<i32>,
     last_stuck: &mut i32,
 ) -> Result<Option<HitPacket>> {
+    dispatch_object_hit(source, target, object, contact, last_hit, last_stuck, [true, true])
+}
+
+/// 4FAF50 的直击保留原调用点的两个开关，按实际碰撞源取攻击资料、随机数和身份。
+pub(crate) fn dispatch_object_hit(
+    source: Option<&PlayerCharacter>,
+    target: &mut PlayerCharacter,
+    object: &PassiveObject,
+    contact: CollisionBox,
+    last_hit: Option<i32>,
+    last_stuck: &mut i32,
+    [require_target_control, check_stuck]: [bool; 2],
+) -> Result<Option<HitPacket>> {
     let actor = &source.unwrap_or(&*target).runtime;
     let shared = actor.damage.random.clone();
     let mut clock = actor.damage.clock;
@@ -288,8 +301,8 @@ pub(crate) fn checked_object_hit(
             attacker: Some(1),
             target: Some(2),
             contact,
-            require_target_control: true,
-            check_stuck: true,
+            require_target_control,
+            check_stuck,
         },
         &mut env,
     )?;

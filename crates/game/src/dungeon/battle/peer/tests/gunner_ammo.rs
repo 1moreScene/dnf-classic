@@ -8,17 +8,32 @@ use dnf_protocol::peer::{
 
 /// 同一发向下射击，控制端生成轨迹，另一席只接收轨迹和指定目标的接触。
 fn shooter(a: &Archive, point: [i32; 3], local: bool) -> Result<PlayerCharacter> {
-    let mut p = PlayerCharacter::load_job(a, 2, point.map(|v| v as f32), 0, 0, 60, 0)?;
+    elemental_shooter(a, point, local, 30, 2, 0)
+}
+
+/// 同一动作的冰冻弹和银弹按各自的 SKL 读施放时间及出手时间。
+fn elemental_shooter(a: &Archive, point: [i32; 3], local: bool, id: u8, job: u8, growth: u8) -> Result<PlayerCharacter> {
+    let mut p = PlayerCharacter::load_job(a, job, point.map(|v| v as f32), 0, 0, 60, growth)?;
     p.runtime.network_identity = Some([0x111, 11]);
     p.runtime.controlling = local;
     p.objects.install_scene([0x111, 11], !local, Arc::from([]));
-    p.install_skills(a, &[[30, 1]])?;
+    p.install_skills(a, &[[id, 1]])?;
+    if (job, growth, id) == (5, 1, 2) {
+        // 只改本轮两席的测试实例，强制触发 2 的冻结，第三列的单位是千分比。
+        let rows = &mut p.runtime.skills.skills.get_mut(&2).unwrap().data.level_info;
+        rows[1][0] = 53;
+        rows[2][0] = 1000;
+        rows[4][0] = 1349;
+    }
     p.update(0, &Default::default(), None)?;
     p.runtime.damage.clock = || 0;
+    let skill = &p.runtime.skills.skills[&i32::from(id)];
+    let cast = skill.casting_time(&mut p.skill_environment);
+    let release = skill.static_data(0, Some(&mut p.skill_environment));
     for (state, arguments) in [
         (
             CharacterState::Casting,
-            vec![0, 0, 30, 300, 0, 1, 4, 4, 1000, 1000],
+            vec![0, 0, i32::from(id), cast, release, 1, 4, 4, 1000, 1000],
         ),
         (CharacterState::Casting, vec![1]),
         (CharacterState::Standing, vec![]),
@@ -38,6 +53,23 @@ fn shooter(a: &Archive, point: [i32; 3], local: bool) -> Result<PlayerCharacter>
 /// 验证首个命中消耗与贯穿销毁不影响后继结算，控制端和副本都不遗留临时物件。
 #[test]
 fn gunner_ammo_room_contact() -> Result<()> {
+    room_contact(30, 42006, 2, 0)
+}
+
+/// 冰冻弹沿同一临时物件链执行，普通伤害和附加伤害各有一个 13，观察者不写受体 HP。
+#[test]
+fn gunner_spitfire_room_contact() -> Result<()> {
+    room_contact(2, 42003, 2, 4)
+}
+
+/// 女漫游偷学 2 的普通命中与冰冻弹追加伤害，独立核对两端子物件的身份和回收。
+#[test]
+fn at_ranger_ice_room_contact() -> Result<()> {
+    room_contact(2, 42003, 5, 1)
+}
+
+/// 以有位移差的两个真实战斗表验证 15、13、15、13、17 的控制权和顺序。
+fn room_contact(loaded: u8, expected: u16, job: u8, growth: u8) -> Result<()> {
     let (pvf, maps) = antberr_archive();
     let (room, mut host, group) = placement_with_maps(pvf, maps, 3, 0, 1)?;
     let mut guest = Battle::load(pvf, maps, &room, false, 0)?;
@@ -52,8 +84,8 @@ fn gunner_ammo_room_contact() -> Result<()> {
     let [x, y, _] = host.monsters[0].position();
     // 另一席在收到父弹 13 时受体已经前进，子弹 15 的 Y 仍取控制席的原位置。
     guest.monsters[0].position[1] += 7.;
-    let mut p = shooter(pvf, [x - 130, y, 0], true)?;
-    let mut mirror = shooter(pvf, [x - 130, y, 0], false)?;
+    let mut p = elemental_shooter(pvf, [x - 130, y, 0], true, loaded, job, growth)?;
+    let mut mirror = elemental_shooter(pvf, [x - 130, y, 0], false, loaded, job, growth)?;
     let mut observer =
         PlayerCharacter::load_job(pvf, 2, [(x - 200) as f32, y as f32, 0.], 0, 0, 60, 0)?;
     observer.runtime.network_identity = Some([0x111, 22]);
@@ -89,7 +121,9 @@ fn gunner_ammo_room_contact() -> Result<()> {
                 }
                 CREATE_PASSIVE_OBJECT => {
                     let packet = StationaryObjectPacket::<21>::decode_body(&msg.body)?;
-                    assert_eq!(packet.index, 42006);
+                    assert_eq!(packet.index, expected);
+                    assert_eq!(packet.owner,p.runtime.network_identity);
+                    assert_eq!(packet.identity[0],passive_network(0));
                     assert_ne!(
                         i32::from(packet.position[1]),
                         guest.monsters[0].position()[1] + 1
@@ -97,7 +131,7 @@ fn gunner_ammo_room_contact() -> Result<()> {
                     assert_eq!(
                         mirror
                             .objects
-                            .receive_silver(&packet, passive_network(0), now)?,
+                            .receive_bullet_contact(&packet, passive_network(0), now)?,
                         Some(true)
                     );
                     child = Some(packet.identity);
@@ -118,6 +152,26 @@ fn gunner_ammo_room_contact() -> Result<()> {
         }
     }
     assert_eq!(sequence, [1, 2, 3, 4, 5]);
+    if (job, growth, loaded) == (5, 1, 2) {
+        use crate::character::active_status::{ActiveStatus, ActiveStatusSource};
+        use dnf_protocol::peer::ActiveStatusPacket;
+        // 对照 dungeon/combat.rs 的怪物异常发送队列。错席不能装入冰层，观察席不再抽样。
+        assert_eq!(host.monsters[0].status_kinds(), [ActiveStatus::Freeze]);
+        assert!(guest.monsters[0].status_kinds().is_empty());
+        let states = host.monsters[0].statuses.as_mut().unwrap();
+        assert_eq!(states.outgoing.len(), 1);
+        let wire = states.outgoing.pop().unwrap().message()?;
+        let packet = ActiveStatusPacket::decode_body(&wire.body)?;
+        assert_eq!(packet.status, ActiveStatus::Freeze as u8);
+        assert_eq!(packet.parent, p.runtime.network_identity);
+        let mut source = ActiveStatusSource::character(&mirror.runtime)?;
+        source.parent = source.identity;
+        source.identity = packet.source;
+        assert!(!guest.receive_monster_status(pvf, 22, &packet, source, 1201)?);
+        assert!(guest.receive_monster_status(pvf, 11, &packet, source, 1201)?);
+        assert_eq!(guest.monsters[0].status_kinds(), [ActiveStatus::Freeze]);
+        assert!(guest.monsters[0].statuses.as_ref().unwrap().outgoing.is_empty());
+    }
     let reports = host.monsters[0].take_damage_reports();
     assert_eq!(reports.len(), 2);
     assert_eq!(Some(reports[1].attacker), child);
@@ -131,7 +185,7 @@ fn gunner_ammo_room_contact() -> Result<()> {
             !a.objects
                 .instances
                 .iter()
-                .any(|o| o.definition.index == 42006)
+                .any(|o| o.definition.index == u32::from(expected))
         );
     }
     Ok(())
@@ -209,7 +263,7 @@ fn gunner_ammo_durable_contact() -> Result<()> {
     assert_eq!(
         mirror
             .objects
-            .receive_silver(&child, passive_network(0), 500)?,
+            .receive_bullet_contact(&child, passive_network(0), 500)?,
         Some(true)
     );
     let mut wrong = light.clone();
@@ -290,7 +344,7 @@ fn gunner_ammo_duel_guard() -> Result<()> {
     assert_eq!(
         mirror
             .objects
-            .receive_silver(&child, passive_network(0), 800)?,
+            .receive_bullet_contact(&child, passive_network(0), 800)?,
         Some(true)
     );
     assert!(

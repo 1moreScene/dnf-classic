@@ -282,6 +282,13 @@ impl BasicJob {
                 CharacterState::for_job(gunner::GunnerState::NormalAttackSkill),&[1,gunner::LIFT_SHOT])? {
             return Ok(true);
         }
+        // 724EE9 两性共用状态 19 的成功命中窗口，三重控制先查瞬踢。
+        if self.gunner() && control.controlling && control.pause_kind != PauseKind::Full
+            && control.state.job::<gunner::GunnerState>() == Some(gunner::GunnerState::Windmill)
+            && request_skill(input, queue, gunner::at_ranger_sonic::ID,
+                CharacterState::for_job(gunner::GunnerState::AirRaid), &[])? {
+            return Ok(true);
+        }
         // 6DCCBE 为已学疾风追击的冲刺攻击和状态 55 打开职业强制表，具体仍查 23、47。
         let fighter_cancel = self == Self::Fighter
             && control.controlling && control.pause_kind != PauseKind::Full
@@ -356,17 +363,7 @@ impl BasicJob {
                     );
                 }
                 Self::Gunner | Self::AtGunner => {
-                    if request_skill(input,queue,gunner::HEAD_SHOT,
-                        CharacterState::for_job(gunner::GunnerState::NormalAttackSkill),&[1,gunner::HEAD_SHOT])? {
-                        return Ok(true);
-                    }
-                    return request_skill(
-                        input,
-                        queue,
-                        gunner::LIFT_SHOT,
-                        CharacterState::for_job(gunner::GunnerState::NormalAttackSkill),
-                        &[1, gunner::LIFT_SHOT],
-                    );
+                    return gunner::ranger::request(input,queue);
                 }
             }
         }
@@ -497,12 +494,22 @@ pub(super) fn decelerate(
     speed: i32,
     acceleration: i32,
 ) -> Result<()> {
+    decelerate_axis(r, axis, speed, speed, acceleration)
+}
+/// 4C9040 的直行和斜行速度分开传入。70CF3A、70D04D 的后坐只给直行速度。
+pub(super) fn decelerate_axis(
+    r: &mut CharacterRuntime,
+    axis: usize,
+    straight_speed: i32,
+    diagonal_speed: i32,
+    acceleration: i32,
+) -> Result<()> {
     r.movement.set_axis_parameters(
         axis,
         MovementAxisControl {
             parameters: MovementAxisParameters {
-                straight_speed: speed,
-                diagonal_speed: speed,
+                straight_speed,
+                diagonal_speed,
                 acceleration,
             },
             accept_direction_input: false,

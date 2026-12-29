@@ -1,0 +1,844 @@
+//! 601470…601A50。G 系实例共享物件时钟、附层、命中表和控制席的创建与动作通知。
+use super::*;
+use crate::interval_timer::IntervalTimer;
+use factory::Class;
+mod at_mechanic;
+
+/// 4FA3A0 的标识顺序是网络号在高位，序号在低位。
+pub(crate) fn packed([net, uid]: Identity) -> i32 {
+    (i32::from(net) << 16) | i32::from(uid)
+}
+
+pub(super) struct Resources {
+    clips: Vec<AttachedClip>,
+    extra: Option<AttackInfo>,
+    muzzle: Option<EffectClip>,
+    transform: Option<EffectClip>,
+}
+
+impl Resources {
+    /// 六个构造器共用同一个 ETC 表。独立特效没有攻击资料，也不成为新物件。
+    pub(super) fn load(
+        a: &Archive,
+        owner: &str,
+        d: &PassiveObjectDocument,
+        index: u32,
+    ) -> Result<Self> {
+        let clips = d
+            .motions
+            .iter()
+            .map(|p| AttachedClip::load(a, owner, p, 0, 1))
+            .collect::<Result<Vec<_>>>()?;
+        let extra = if let Some(p) = d.attacks.first() {
+            Some(
+                ResourceCheck::default()
+                    .attack(a, &relative(owner, p)?)?
+                    .context("missing G-series ATK")?,
+            )
+        } else {
+            None
+        };
+        let muzzle = (index == 22247)
+            .then(|| EffectClip::load(a, "passiveobject/character/gunner/animation/g1/attack2.ani"))
+            .transpose()?;
+        let transform = match index {
+            22247 => Some(EffectClip::load(
+                a,
+                "passiveobject/character/gunner/animation/g1/transformeffect.ani",
+            )?),
+            22250 => Some(EffectClip::load(
+                a,
+                "passiveobject/character/gunner/animation/g2/transformeffect.ani",
+            )?),
+            _ => None,
+        };
+        Ok(Self {
+            clips,
+            extra,
+            muzzle,
+            transform,
+        })
+    }
+}
+
+/// +374 读出的类型由对象号唯一决定。攻击加成写为有符号 WORD，可小于零。
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Parameters {
+    Corona {
+        start: u8,
+        count: u8,
+        interval: [i32; 2],
+        age: i32,
+    },
+    Bullet {
+        hit: i32,
+        react: bool,
+        size: i32,
+    },
+    Thunder {
+        start: u8,
+        charge: i32,
+        age: i32,
+    },
+    Rotor {
+        parent: i32,
+        period: i32,
+        radius: i32,
+        react: bool,
+        charged: bool,
+        bonus: [i32; 2],
+    },
+    Raptor {
+        start: u8,
+        radius: i32,
+        age: i32,
+        from: Option<[[i32; 3]; 3]>,
+    },
+    Drone {
+        parent: i32,
+        period: i32,
+        recovery: i32,
+        bonus: i32,
+        hp: i32,
+        reaction_interval: u8,
+    },
+}
+
+impl Parameters {
+    /// 66E750、66E3A0、66F530、670460、672060、6725E0。初次不追加累计时钟。
+    pub(crate) fn read(id: u32, r: &mut dnf_protocol::Reader<'_>) -> Result<Self> {
+        let age = |r: &mut dnf_protocol::Reader<'_>| -> Result<i32> {
+            Ok(if r.finish().is_ok() {
+                0
+            } else {
+                r.u32()?.try_into()?
+            })
+        };
+        let word = |r: &mut dnf_protocol::Reader<'_>| -> Result<i32> { Ok(i32::from(r.u16()?)) };
+        let signed =
+            |r: &mut dnf_protocol::Reader<'_>| -> Result<i32> { Ok(i32::from(r.u16()? as i16)) };
+        Ok(match id {
+            22247 => Self::Corona {
+                start: r.u8()?,
+                count: r.u8()?,
+                interval: [word(r)?, word(r)?],
+                age: age(r)?,
+            },
+            22248 => Self::Bullet {
+                hit: word(r)?,
+                react: r.u8()? != 0,
+                size: word(r)?,
+            },
+            22249 => Self::Thunder {
+                start: r.u8()?,
+                charge: word(r)?,
+                age: age(r)?,
+            },
+            22250 => Self::Rotor {
+                parent: r.u32()? as i32,
+                period: word(r)?,
+                radius: word(r)?,
+                react: r.u8()? != 0,
+                charged: r.u8()? != 0,
+                bonus: [signed(r)?, signed(r)?],
+            },
+            22251 => {
+                let start = r.u8()?;
+                let radius = word(r)?;
+                let age = age(r)?;
+                let mut from = None;
+                if start == 5 {
+                    let mut positions = [[0; 3]; 3];
+                    for p in positions.iter_mut().flatten() {
+                        *p = signed(r)?;
+                    }
+                    from = Some(positions);
+                }
+                Self::Raptor {
+                    start,
+                    radius,
+                    age,
+                    from,
+                }
+            }
+            22252 => Self::Drone {
+                parent: r.u32()? as i32,
+                period: word(r)?,
+                recovery: word(r)?,
+                bonus: signed(r)?,
+                hp: r.u32()?.try_into()?,
+                reaction_interval: r.u8()?,
+            },
+            _ => anyhow::bail!("unknown G-series OBJ"),
+        })
+    }
+}
+
+pub(super) struct Instance {
+    pub(super) parameters: Parameters,
+    pub(super) changed: i32,
+    pub(super) argument: Option<i32>,
+    target: Option<Key>,
+    aim: Option<[i32; 3]>,
+    charged: bool,
+    broken: Option<i32>,
+    start: [i32; 3],
+    endpoint: Option<[i32; 3]>,
+    timer: Option<IntervalTimer>, // 6704E1 和 6725E0 的周期分别取 G2 S3、G3 S1。
+    moving: bool,
+    pending_shot: bool,
+    g0_end: Option<[i32; 3]>,
+}
+
+impl Instance {
+    /// 创建时只缓存本次的附加区，不修改同一模板的其它实例。
+    pub(super) fn read(id: u32, r: &mut dnf_protocol::Reader<'_>) -> Result<Box<Self>> {
+        let parameters = Parameters::read(id, r)?;
+        Ok(Box::new(Self {
+            parameters,
+            changed: 0,
+            argument: None,
+            target: None,
+            aim: None,
+            charged: false,
+            broken: None,
+            start: [0; 3],
+            endpoint: None,
+            timer: None,
+            moving: false,
+            pending_shot: false,
+            g0_end: None,
+        }))
+    }
+}
+
+impl ObjectWorld {
+    /// 66F0AA 是 05 内的发射调用，先发布主对象的这条命令，再发布同帧的子弹。
+    pub(crate) fn publish_g_shot(&mut self, out: &mut Vec<PeerMessage>) {
+        let Some(id) = self
+            .instances
+            .iter()
+            .find(|o| o.definition.index == 22247 && !o.dead)
+            .and_then(|o| o.peer_id)
+        else {
+            return;
+        };
+        let fired = |m: &PeerMessage| {
+            m.opcode == SET_STATE
+                && SetStatePacket::decode_body(&m.body).is_ok_and(|p| {
+                    [p.network_id, p.object_id] == id && p.state == 3 && p.arguments == [0]
+                })
+        };
+        if let Some(i) = self.messages.iter().position(fired) {
+            out.push(self.messages.remove(i));
+        } else if let Some(o) = self.instances.iter_mut().find(|o| o.peer_id == Some(id))
+            && let Some(i) = o.messages.iter().position(fired)
+        {
+            out.push(o.messages.remove(i));
+        }
+    }
+
+    /// 发布前管理者已分配席位和 UID，重新写子件的首 DWORD。不能使用创建前的本地号发给观察席。
+    pub(crate) fn bind_g_manager(&mut self, i: usize) -> Result<()> {
+        let Some(StationaryCreation::Additional(_, data)) =
+            self.instances[i].stationary_creation.as_deref()
+        else {
+            return Ok(());
+        };
+        let parent = i32::from_le_bytes(data[..4].try_into()?);
+        let index = self.instances[i].definition.index;
+        let id = self.instances[..i]
+            .iter()
+            .find(|o| o.definition.index + 1 == index && packed([1, o.id as u16]) == parent)
+            .and_then(|o| o.peer_id)
+            .context("unpublished G-series manager")?;
+        if let Some(StationaryCreation::Additional(_, data)) =
+            self.instances[i].stationary_creation.as_deref_mut()
+        {
+            data[..4].copy_from_slice(&packed(id).to_le_bytes());
+        }
+        Ok(())
+    }
+}
+
+impl PassiveObject {
+    /// 66EEF0、670790、672200 用同一个时钟装配主动画和只参与显示的附层。
+    fn g_motion(&mut self, slots: &[usize], now: i32) -> Result<()> {
+        let def = self.definition.clone();
+        let Class::GSeries(res) = &def.class else {
+            anyhow::bail!("invalid G-series motion")
+        };
+        let Some((&i, layers)) = slots.split_first() else {
+            return Ok(());
+        };
+        let clip = res.clips.get(i).context("missing G-series motion")?;
+        self.install_motion(clip.path.clone(), Some(clip.clip.clone()), now)?;
+        for (order, &n) in layers.iter().enumerate() {
+            let mut layer = res
+                .clips
+                .get(n)
+                .context("missing G-series layer")?
+                .start(now, 0.)?;
+            layer.layer = order as i32 + 1;
+            self.attached.push(layer);
+        }
+        Ok(())
+    }
+
+    /// 66EDE0、670680 的改装动画脱离主体。主体的注销不销毁独立特效。
+    pub(crate) fn g_transform_effect(&mut self, now: i32) -> Result<()> {
+        if let Class::GSeries(res) = &self.definition.class
+            && let Some(clip) = &res.transform
+        {
+            self.scene_effects
+                .push(clip.independent(now, self.position(), self.motion.right)?);
+        }
+        Ok(())
+    }
+
+    /// 66E750…6725E0 安装 +374 参数。子件的 level 是序号，绝不能当作攻击力。
+    pub(super) fn begin_g(&mut self, inst: &mut Instance) -> Result<()> {
+        let now = self.motion.spawn.at;
+        self.vanish_on_collision = false;
+        self.attack_enabled = false;
+        inst.changed = now;
+        inst.start = self.position();
+        self.received_state = Some(match inst.parameters {
+            Parameters::Corona { start, .. } => {
+                self.g_motion(&[3], now)?;
+                start
+            }
+            Parameters::Thunder { start, .. } | Parameters::Raptor { start, .. } => start,
+            Parameters::Bullet { .. } => {
+                self.attack_enabled = true;
+                2
+            }
+            Parameters::Rotor {
+                charged, period, ..
+            } => {
+                inst.charged = charged;
+                inst.timer = Some(IntervalTimer::new(period, -1, false, false));
+                self.g_motion(&[0], now)?;
+                4
+            }
+            Parameters::Drone {
+                bonus, hp, period, ..
+            } => {
+                let attack = self.attack.as_mut().context("missing G3 ATK")?;
+                attack.damage_bonus = bonus;
+                inst.timer = Some(IntervalTimer::new(period, -1, false, false));
+                self.hp = Some(hp);
+                self.damage_box_enabled = true;
+                self.g_motion(&[(self.level & 1) as usize], now)?;
+                inst.moving = true;
+                4
+            }
+        });
+        Ok(())
+    }
+
+    /// 66DF20、66DF60 由控制席在落地、受阻或接触时请求相同的 05。
+    pub(super) fn g_bullet_contact(&mut self, now: i32) -> Result<()> {
+        if self.definition.index == 22248
+            && self.received_state == Some(2)
+            && self.native_controls()
+        {
+            self.request_action(ActionTarget::Custom(1), now)?;
+        }
+        Ok(())
+    }
+
+    /// 66E210 的飞行与爆炸是同一物件。接收方等待状态与注销消息。
+    pub(super) fn advance_g_bullet(&mut self, now: i32, finished: bool) -> Result<()> {
+        if self.received_state == Some(2) && self.position()[2] <= 0 {
+            self.g_bullet_contact(now)?;
+        } else if self.received_state == Some(3) && finished && self.native_controls() {
+            self.destroy()?;
+        }
+        Ok(())
+    }
+
+    /// 66E510 根据当前 Z 更换 ETC ANI 与 ETC ATK，解除 PTL 后才允许第二阶段命中。
+    pub(super) fn g_explode(&mut self, state: u8, now: i32) -> Result<()> {
+        ensure!(
+            self.received_state == Some(2) && state == 3,
+            "invalid G1 bullet transition"
+        );
+        let Parameters::Bullet { hit, react, size } = self.g_parameters()? else {
+            anyhow::bail!("missing G1 bullet data")
+        };
+        let Class::GSeries(res) = &self.definition.class else {
+            unreachable!()
+        };
+        let mut attack = res.extra.clone().context("missing G1Exp")?;
+        attack.damage_bonus = self.level;
+        attack.hit_scale = hit as f32 * 0.01;
+        if !react {
+            attack.damage_reaction = 0;
+        }
+        self.particle = None;
+        self.motion.velocity = [0.; 3];
+        self.g_motion(&[usize::from(self.position()[2] <= 0)], now)?;
+        let scale = size as f32 * 0.01;
+        self.additional.scale = Some(scale);
+        if let Some(clock) = &mut self.animation {
+            Arc::make_mut(&mut clock.clip).scale_boxes(scale);
+        }
+        self.attack = Some(attack);
+        self.attack_enabled = true;
+        self.received_state = Some(3);
+        self.history.reset_for_attack();
+        Ok(())
+    }
+
+    /// 三个主对象和两个子件的 05 不走 ACT 自定义状态表。
+    pub(crate) fn g_actor(&self) -> bool {
+        self.additional.gseries.is_some() && self.definition.index != 22248
+    }
+
+    /// 05 的参数个数由各发送点决定。2 的自然复位和旋雷者子件的 3 由主件本地传播。
+    pub(crate) fn accepts_g_state(&self, state: u8, args: &[i32]) -> bool {
+        match (self.definition.index, state, args) {
+            (22247, 3, [0]) => {
+                matches!(self.received_state, Some(2 | 4..=6)) && !self.g_shot_pending()
+            }
+            (22247, 7..=9, []) => matches!(self.received_state, Some(2..=6)),
+            (22248, 3, []) => self.received_state == Some(2),
+            (22249, 3, [elapsed]) => {
+                *elapsed >= 0 && matches!(self.received_state, Some(2 | 4 | 5))
+            }
+            (22249 | 22251, 6..=8, []) => matches!(self.received_state, Some(2..=5)),
+            (22252, 2, [] | [0..=359]) => matches!(self.received_state, Some(2..=5)),
+            (22252, 3, [id]) => {
+                matches!(self.received_state, Some(2..=5))
+                    && self
+                        .scene
+                        .iter()
+                        .any(|entry| entry.alive && entry.network.map(packed) == Some(*id))
+            }
+            (22252, 1, [_, remaining, _, _, _, net, uid]) => {
+                self.g_max_hp().is_some_and(|hp| *remaining <= hp)
+                    && u16::try_from(*net).is_ok()
+                    && u16::try_from(*uid).is_ok()
+            }
+            _ => false,
+        }
+    }
+
+    /// +374 与实际消费者之间只保留一份被解析过的参数。
+    pub(crate) fn g_parameters(&self) -> Result<Parameters> {
+        Ok(self
+            .additional
+            .gseries
+            .as_ref()
+            .context("missing G-series data")?
+            .parameters)
+    }
+
+    /// 向同一控制席的队列提交状态和参数，单机也经过相同的本机接收。
+    pub(crate) fn g_command(&mut self, state: u8, arguments: Vec<i32>, now: i32) -> Result<()> {
+        ensure!(!self.remote, "remote G-series command");
+        self.g_state(state, &arguments, now)?;
+        if let Some([network_id, object_id]) = self.peer_id {
+            self.messages.push(
+                dnf_protocol::peer::ObjectMessage::State(SetStatePacket {
+                    network_id,
+                    object_id,
+                    state,
+                    arguments,
+                })
+                .message()?,
+            );
+        }
+        Ok(())
+    }
+
+    /// 66EEF0、66F410、670CC0、672200。出手和改装由控制席同步，待机按本地动作结束恢复。
+    pub(crate) fn g_state(&mut self, state: u8, args: &[i32], now: i32) -> Result<()> {
+        let id = self.definition.index;
+        let pos = self.position();
+        let params = self.g_parameters()?;
+        let current = self.received_state;
+        match (id, state, args) {
+            (22247, 2, []) => self.g_motion(&[0, 1], now)?,
+            (22247, 3, [0]) if matches!(current, Some(2 | 4..=6)) => {
+                self.g_motion(&[2], now)?;
+                self.class_sound("G1_SHOT");
+                if let Class::GSeries(res) = &self.definition.class
+                    && let Some(clip) = &res.muzzle
+                {
+                    self.scene_effects
+                        .push(clip.independent(now, pos, self.motion.right)?);
+                }
+                self.additional.gseries.as_mut().unwrap().pending_shot = true;
+            }
+            (22247, 7 | 8, []) => self.g_motion(&[4], now)?,
+            (22249, 2, []) => self.play_motion_sound(10000, "G2_LOOP"),
+            (22249, 3, [_]) => self.class_sound("THUNDERC_LIGHTNING"),
+            (22251, 2, []) => self.play_motion_sound(10000, "G3_LOOP"),
+            (22249 | 22251, 6 | 7, []) => self.stop_motion_sound(),
+            (22250, 2, []) => {
+                let Parameters::Rotor { bonus, react, .. } = params else {
+                    unreachable!()
+                };
+                let mut atk = self.definition.attack.clone().context("missing G2Body")?;
+                atk.damage_bonus = bonus[0];
+                if !react {
+                    atk.damage_reaction = 0;
+                }
+                self.attack = Some(atk);
+                let s = self.additional.gseries.as_mut().unwrap();
+                s.timer.as_mut().unwrap().reset();
+                let charged = s.charged;
+                self.attack_enabled = charged;
+                self.g_motion(if charged { &[2, 3] } else { &[0, 1] }, now)?;
+            }
+            (22250, 3, []) => {
+                let Parameters::Rotor { bonus, .. } = params else {
+                    unreachable!()
+                };
+                let Class::GSeries(def) = &self.definition.class else {
+                    unreachable!()
+                };
+                let mut attack = def.extra.clone().context("missing G2Spark")?;
+                attack.damage_bonus = bonus[1];
+                self.attack = Some(attack);
+                self.additional.gseries.as_mut().unwrap().charged = false;
+                self.g_motion(&[4, 5, 9, 8], now)?;
+            }
+            (22250, 4 | 6, []) => {
+                self.attack_enabled = false;
+                self.g_motion(&[0], now)?;
+            }
+            (22250, 5 | 7, []) => {
+                self.attack_enabled = false;
+                self.g_motion(&[if state == 5 { 6 } else { 7 }], now)?;
+                self.g_transform_effect(now)?;
+            }
+            (22252, 2, [] | [0..=359]) | (22252, 3, [_]) | (22252, 6 | 7, []) => {
+                self.attack_enabled = false;
+                self.native_hits.clear();
+                self.g_motion(&[(self.level & 1) as usize], now)?;
+                self.additional.gseries.as_mut().unwrap().moving = true;
+                self.class_sound("G3_MOVE");
+            }
+            (22247, 9, []) | (22249..=22252, 8, []) => self.g0_motion(now)?,
+            _ => anyhow::bail!("invalid G-series state"),
+        }
+        self.received_state = Some(state);
+        self.history.reset_for_attack();
+        let s = self.additional.gseries.as_mut().unwrap();
+        s.argument = args.first().copied();
+        s.target = None;
+        s.aim = None;
+        s.changed = now;
+        s.start = pos;
+        s.endpoint = None;
+        Ok(())
+    }
+
+    /// 944F0D 组队收发只消费与当前出手对应的那一发。
+    pub(crate) fn g_shot_pending(&self) -> bool {
+        self.additional
+            .gseries
+            .as_ref()
+            .is_some_and(|s| s.pending_shot)
+    }
+
+    /// 发射成功才消费资格，非法的运动块不能吞掉正确的一发。
+    pub(crate) fn g_shot_delivered(&mut self) {
+        if let Some(s) = &mut self.additional.gseries {
+            s.pending_shot = false;
+        }
+    }
+
+    /// 主体的状态、状态参数和进入时间供同一所有者的子件读取。
+    pub(crate) fn g_phase(&self) -> (u8, Option<i32>, i32) {
+        let s = self.additional.gseries.as_ref().unwrap();
+        (self.received_state.unwrap(), s.argument, s.changed)
+    }
+
+    /// 66F7C0 只允许已经充能且在待机的旋雷者放电。
+    pub(crate) fn g_charged(&self) -> bool {
+        self.received_state == Some(2)
+            && self.additional.gseries.as_ref().is_some_and(|s| s.charged)
+    }
+
+    /// 66FFCE 经 5C37C0 对第 count-1 台发送 1A。首次预充不发，已充满时 66F8B0 直接返回。
+    pub(crate) fn g_charge(&mut self, now: i32) -> Result<()> {
+        if !self.remote
+            && let Some(identity) = self.network_identity()
+        {
+            self.messages.push(
+                dnf_protocol::peer::SkillEffectPacket {
+                    identity,
+                    skill: 2,
+                    data: [],
+                }
+                .message(),
+            );
+        }
+        if self.g_charged() {
+            return Ok(());
+        }
+        let s = self.additional.gseries.as_mut().unwrap();
+        s.charged = true;
+        s.timer.as_mut().unwrap().reset();
+        self.attack_enabled = true;
+        self.class_sound("G2_CHARGE");
+        self.g_motion(&[2, 3, 9], now)
+    }
+
+    /// 670352 仅对处于 2 且已充电的旋雷者重置命中记录。
+    pub(crate) fn g_rotor(&mut self, now: i32) {
+        if self.g_charged()
+            && self
+                .additional
+                .gseries
+                .as_mut()
+                .unwrap()
+                .timer
+                .as_mut()
+                .unwrap()
+                .check(now)
+        {
+            self.history.reset_for_attack();
+        }
+    }
+
+    /// 组装、解体和放电均等待实际主体动画结束。
+    pub(crate) fn g_finished(&self) -> bool {
+        self.animation.as_ref().is_some_and(|a| a.finished)
+    }
+
+    /// 671C30 的位置在动作更新前写入，使用与普通物件相同的世界坐标和方向。
+    pub(crate) fn g_follow(&mut self, pos: [i32; 3], right: bool, now: i32, travel: i32) {
+        let inst = self.additional.gseries.as_ref().unwrap();
+        let elapsed = now.wrapping_sub(inst.changed);
+        self.motion.position = std::array::from_fn(|i| {
+            if travel <= 0 || elapsed >= travel {
+                pos[i] as f32
+            } else {
+                let (a, b) = (inst.start[i] as f32, pos[i] as f32);
+                let x = if matches!(self.received_state, Some(4..=8)) {
+                    crate::random::interpolate_curve(a, b, elapsed.max(0), travel, false)
+                } else {
+                    crate::random::interpolate_range(a, b, elapsed.max(0), travel)
+                };
+                crate::numeric::truncate_i32(x) as f32
+            }
+        });
+        // 671D1E 对移动中的捕食者比较起终点 X，671EE7 绕行阶段固定朝右。
+        self.motion.right = if self.definition.index == 22252 {
+            (elapsed >= travel && !matches!(self.received_state, Some(6..=8)))
+                || inst.start[0] < pos[0]
+        } else {
+            right
+        };
+    }
+
+    /// 670AA6、670BA5、672424、672491 在进入状态时只取一次变形终点，后续帧不能重新跟随角色。
+    pub(crate) fn g_transform(&mut self, to: [i32; 3], now: i32, travel: i32) {
+        let s = self.additional.gseries.as_mut().unwrap();
+        let dest = *s.endpoint.get_or_insert(to);
+        let right = dest[0] >= s.start[0];
+        self.g_follow(dest, right, now, travel);
+    }
+
+    /// 671440 在移动段结束前阻止二次指令，原状态 2、3 共用相同的 SD 时长。
+    pub(crate) fn g_in_transit(&self) -> bool {
+        self.additional.gseries.as_ref().is_some_and(|s| s.moving)
+    }
+
+    /// 6725E0 根据 L1 为每个捕食者独立装配耐久。
+    pub(super) fn g_max_hp(&self) -> Option<i32> {
+        if let Parameters::Drone { hp, .. } = self.additional.gseries.as_ref()?.parameters {
+            Some(hp)
+        } else {
+            None
+        }
+    }
+
+    /// 05 指向哪个目标，随后 13 就只能由该受体消费。
+    pub(super) fn g_accepts(&self, key: Key) -> bool {
+        self.definition.index != 22252
+            || self
+                .additional
+                .gseries
+                .as_ref()
+                .is_some_and(|s| s.target == Some(key) && s.broken.is_none())
+    }
+
+    /// 6712C0…67134B 把 Broken 作为 ETC 6 附层，保留本体绕行帧。672E09 在追踪时另选声组。
+    fn g_damage_overlay(&mut self, now: i32, broken: bool, tracking: bool) -> Result<()> {
+        let Class::GSeries(res) = &self.definition.class else {
+            unreachable!()
+        };
+        let overlay = &res.clips[6];
+        if broken {
+            if !self.attached.iter().any(|layer| overlay.owns(&layer.clock)) {
+                self.attached.push(overlay.start(now, 0.)?);
+            }
+        } else {
+            self.attached.retain(|layer| !overlay.owns(&layer.clock));
+        }
+        let group = if tracking {
+            Some(if broken { 10001 } else { 10000 })
+        } else {
+            None
+        };
+        if self.motion_sound_group.map(|(id, _)| id) != group {
+            if let Some(id) = group {
+                self.play_motion_sound(
+                    id,
+                    if broken {
+                        "G3_DAMAGE_LOOP"
+                    } else {
+                        "G3_SHOT_LOOP"
+                    },
+                );
+            } else {
+                self.stop_motion_sound();
+            }
+        }
+        Ok(())
+    }
+
+    /// 672BE1…672DE2。损坏时保留实例，修复后重新进入绕行。到达受体才提交直接命中。
+    pub(crate) fn g_drone(
+        &mut self,
+        now: i32,
+        travel: i32,
+        [angle, period]: [i32; 2],
+        target: Option<(Key, [i32; 3])>,
+        can_hit: bool,
+        random: impl FnOnce() -> u32,
+    ) -> Result<()> {
+        let Parameters::Drone {
+            recovery,
+            hp,
+            reaction_interval,
+            ..
+        } = self.g_parameters()?
+        else {
+            unreachable!()
+        };
+        let s = self.additional.gseries.as_mut().unwrap();
+        let previous = s.broken.is_some();
+        if let Some(at) = s.broken {
+            if now.wrapping_sub(at) >= recovery {
+                s.broken = None;
+                self.hp = Some(hp);
+                self.damage_box_enabled = true;
+            }
+        } else if self.hp.is_some_and(|v| v <= 0) {
+            s.broken = Some(now);
+            self.damage_box_enabled = false;
+            self.attack_enabled = false;
+            self.native_hits.clear();
+        }
+        let broken = s.broken.is_some();
+        if now.wrapping_sub(s.changed) < travel {
+            if previous || broken {
+                self.g_damage_overlay(now, broken, false)?;
+            }
+            return Ok(());
+        }
+        let arrived = s.moving;
+        let enabled = target.is_some() && can_hit && !broken;
+        if enabled && !self.attack_enabled {
+            // 671250 每次重新开始攻击时都按当前时钟和随机偏移重启，包括耐久恢复。
+            let delay = (random() % 200) as i32;
+            s.timer.as_mut().unwrap().start(now.wrapping_add(delay));
+        }
+        if arrived {
+            s.moving = false;
+            if matches!(self.received_state, Some(4 | 5)) {
+                self.received_state = Some(2);
+            }
+            self.g_motion(&[2], now)?;
+        }
+        if enabled
+            && !self.attack_enabled
+            && let Class::GSeries(def) = &self.definition.class
+        {
+            // 671480 先按投影位置绘制光束和目标层，再调用 4A8550 绘制本体。
+            self.attached
+                .retain(|layer| !def.clips[3..=5].iter().any(|clip| clip.owns(&layer.clock)));
+            for i in [3, 5, 4] {
+                let mut layer = def.clips[i].start(now, 0.)?;
+                layer.clock.detach_on_finish = false;
+                layer.layer = -1;
+                self.attached.push(layer);
+            }
+        }
+        if arrived || broken || previous != broken {
+            self.g_damage_overlay(now, broken, target.is_some())?;
+        }
+        // 671E26 已在 ETC 2 时跳过定位。进入 Round 只定位一次，后续由公共 ANI 时钟推进。
+        if arrived
+            && let Some(clock) = &mut self.animation
+            && period > 0
+        {
+            let speed = clock.clip.duration_ms() as f32 * 100. / period as f32;
+            if speed > 0. && clock.speed_percent != speed {
+                // install_motion 已启动实例，按 671E88 的 ADE170 更改速度。
+                clock.change_speed(speed, now)?;
+            }
+            clock.seek_elapsed(clock.scaled_duration_ms().wrapping_mul(angle) / 360, now)?;
+            // Round 帧没有事件。立即定位受击框并避免后续重复分配过渡帧列表。
+            clock.advance_visual(now)?;
+        }
+        let s = self.additional.gseries.as_mut().unwrap();
+        s.target = target.map(|(key, _)| key);
+        s.aim = target.map(|(_, p)| p);
+        self.attack_enabled = enabled;
+        let timer = s.timer.as_mut().unwrap();
+        if self.attack_enabled
+            && timer.check(now)
+            && let Some((key, pos)) = target
+        {
+            // 672D60…672D78 的 S5 是反应周期，零保留原 G3.atk，非零按 +10 触发计数取余。
+            if reaction_interval != 0
+                && let Some(attack) = &mut self.attack
+            {
+                attack.damage_reaction =
+                    i32::from(timer.count() % i32::from(reaction_interval) == 0);
+            }
+            // 672BE1 每一轮攻击均有自己的命中历史，接收席只等 13，不重新排队。
+            self.history.reset_for_attack();
+            if !self.remote && self.native_hits.is_empty() {
+                self.native_hits.push(NativeHit {
+                    target: key,
+                    contact: crate::collision::CollisionBox {
+                        origin: pos.map(|v| v as f32),
+                        size: [0.; 3],
+                    },
+                    flags: [1, 1],
+                });
+            }
+        }
+        Ok(())
+    }
+
+    /// 6714DE…6716CB 匹配实例所用的 ETC 动画，返回本次绘制的目标与是否为光束。
+    /// 出手标记关闭后不再绘制命中层，后侧的机体只绘制光束。
+    pub fn g3_layer(&self, clock: &CNRDAnimation) -> Option<([i32; 3], bool, bool)> {
+        if self.definition.index != 22252 {
+            return None;
+        }
+        let Class::GSeries(res) = &self.definition.class else {
+            return None;
+        };
+        let beam = res.clips[3].owns(clock);
+        if !beam && !res.clips[4].owns(clock) && !res.clips[5].owns(clock) {
+            return None;
+        }
+        let aim = self.additional.gseries.as_ref()?.aim?;
+        Some((
+            aim,
+            beam,
+            self.attack_enabled && (beam || self.position()[1] >= aim[1]),
+        ))
+    }
+}

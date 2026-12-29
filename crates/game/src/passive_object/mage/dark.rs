@@ -425,7 +425,7 @@ impl ObjectWorld {
     pub fn has_black_hole_pull(&self) -> bool {
         self.instances
             .iter()
-            .any(|o| !o.dead && o.black_hole.is_some() && o.received_state == Some(3))
+            .any(|o| !o.dead && (o.extruder_pull() || o.black_hole.is_some() && o.received_state == Some(3)))
     }
 
     /// 689940、689BE0 与 5AC550 使用同一成员表、逐轴余数和地图通行检查。牵引中心是物件脚点。
@@ -436,6 +436,7 @@ impl ObjectWorld {
         out: &mut Vec<(Identity, [i32; 2])>,
     ) {
         for o in &mut self.instances {
+            if !o.dead && o.extruder_pull(){ o.collect_extruder_pulls(now,actors,out); continue; }
             if o.dead || o.received_state != Some(3) || o.black_hole.is_none() {
                 continue;
             }

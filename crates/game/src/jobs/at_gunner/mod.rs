@@ -1,4 +1,10 @@
 //! 女神枪手的构造参数、职业状态与初始技能。
+pub(crate) mod at_mechanic;
+pub(crate) mod at_mechanic_gseries;
+pub(super) mod at_spitfire;
+pub(in crate::jobs) mod at_ranger;
+pub(in crate::jobs) mod at_ranger_cut;
+pub(in crate::jobs) mod at_launcher;
 use super::gunner::GunnerState;
 use super::{
     JumpFrames,
@@ -31,20 +37,32 @@ pub(super) const TABLE: ActionTable = ActionTable {
 };
 super::gunner::gunner_job!(CNAtGunner, super::at_gunner::enable);
 
-/// 7029B3…702A01 空中投掷的允许表还要检查技能 82。剩余次数及库存由投掷入口核对。
+/// 7029B3…702A4B 空投只查 82 的实际等级，再按本跳余次和各自库存开启。
 fn enable(
     state: &crate::character::skill_availability::SkillAvailabilityState,
     access: &mut impl crate::character::skill_availability::SkillAvailabilityAccess,
 ) -> Result<()> {
     super::gunner::enable_common(state, access)?;
+    super::gunner::ranger_hawk::enable(state, access)?;
+    if state.state == at_mechanic::state() {
+        access.set_basic_enabled(crate::character::skill_availability::BasicCommand::Jump, true)?;
+    }
+    if matches!(state.state, CharacterState::Standing | CharacterState::Running) {
+        access.set_optional_skill_enabled(at_launcher::SKILL, true)?;
+        access.set_optional_skill_enabled(96, true)?;
+        access.set_optional_skill_enabled(at_spitfire::EMP, true)?;
+    }
     if matches!(
         state.state,
         CharacterState::Jump | CharacterState::JumpAttack
     ) && state.jump_phase == crate::character::state::JumpPhase::Airborne
         && access.skill_level(82)? > 0
     {
-        access.set_optional_skill_enabled(56, true)?;
+        for (id, available) in super::gunner::ordnance::GRENADE_SKILLS.into_iter().zip(state.air_grenades) {
+            access.set_optional_skill_enabled(id, available)?;
+        }
     }
+    access.set_optional_skill_enabled(100, matches!(state.state, CharacterState::Standing | CharacterState::Running))?;
     Ok(())
 }
 
@@ -55,3 +73,6 @@ pub(super) fn launch() -> Launch {
         ..super::gunner::launch()
     }
 }
+
+#[cfg(test)]
+mod at_spitfire_catalog;

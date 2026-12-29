@@ -14,10 +14,16 @@ pub struct SkillAvailabilityState {
     /// 原 +2C7F 的输入允许字节；来源由角色生命周期提供，不推断成已学习技能标志。
     pub skill_input_allowed: bool,
     pub state: CharacterState,
+    /// 只读取已经接收的 05 参数，不提前采样请求队列里的下一动作。
+    #[cfg_attr(feature = "probe", serde(default, skip_serializing_if = "Option::is_none"))]
+    pub first_state_argument: Option<i32>,
     pub damage_phase: DamagePhase,
     pub jump_phase: JumpPhase,
     pub jump_attack_count: i32,
     pub jump_attack_limit: i32,
+    /// 7029C1 的本跳余次和三种装填记录。仅女枪的职业允许表读取。
+    #[cfg_attr(feature = "probe", serde(default))]
+    pub air_grenades: [bool; 3],
     pub jump_mode: JumpMode,
     pub casting_phase: CastingPhase,
     pub casting_style: CastingStyle,

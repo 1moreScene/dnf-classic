@@ -63,6 +63,32 @@ impl Battle {
         let mut characters=players.chain(apcs).collect::<Vec<_>>();
         let seat = self.roster.members.iter().position(|a| *a == Some(self.roster.local)).map(|i| i as u8);
         super::summoner_support::deliver(&mut self.monsters,&mut characters,self.roster.local,seat,&mut self.summons.created)?;
+        // 7086E0…708863 只允许本人的直属机器人执行指令。观察端等 05、15h，不重抽僚机散布。
+        for i in 0..characters.len(){
+            let targets=std::mem::take(&mut characters[i].runtime.common_skills.camouflage_targets);
+            for (id,end) in targets{
+                if let Some(p)=characters.iter_mut().find(|p|p.runtime.network_identity==Some(id) && !p.runtime.hp.dead) {
+                    p.runtime.common_skills.camouflage_until=Some(end);
+                }
+            }
+            let r=&mut characters[i].runtime;
+            if let Some(mut order)=r.common_skills.detonation.take(){
+                let now=r.resources.now_ms;
+                for &id in &order.list.targets{
+                    let Some(m)=self.monsters.iter_mut().find(|m|m.identity()==id && m.source()==Some(order.list.identity)
+                        && !m.acknowledged && m.hp>0) else{continue};
+                    // 7CB4BE、7CF07E 和 7D1C03 的 4A8E70 查询机体。06 交接后施法者仍是直接来源。
+                    let controls_robot=m.master()==Some(self.roster.local);
+                    if m.rx78.is_some(){
+                        m.command_ground_robot(order.point,order.speed,now,controls_robot)?;
+                    }else if (60013..=60017).contains(&m.info.monster_index){
+                        m.command_drop(order.point,order.speed,now,controls_robot)?;
+                    }else if !order.point.contains(&65535) {
+                        m.command_air_unit(order.point,&mut order.sparrows,now,||r.damage.random_value(),controls_robot)?;
+                    }
+                }
+            }
+        }
         // 6E2AD7 → 5CD2E0。所有目标增加攻击时的 STUCK，只有 IRDMonster 追加异常抗性变化。
         use crate::jobs::fighter::brawler::Taunt;
         for i in 0..characters.len() {
@@ -199,7 +225,7 @@ impl Battle {
     /// 怪物附加同样需要 578320 成员表，不能依赖房间内是否有角色正在使用光环。
     pub fn has_monster_auras(&self) -> bool {
         self.monsters.iter().any(|m| !m.acknowledged && m.hp > 0
-            && (m.native_appendages.is_some() || m.contract_support.is_some() || m.has_bishop_aura() || m.hakudo_dog() || m.has_leader_aura() || m.has_beast_aura()))
+            && (m.robotics.is_some() || m.native_appendages.is_some() || m.contract_support.is_some() || m.fighting_spirit.is_some() || m.has_bishop_aura() || m.hakudo_dog() || m.has_leader_aura() || m.has_beast_aura()))
     }
 
     /// 复用范围成员表的最终选择，避免客户端再按施法距离或队伍猜测受益者。
@@ -222,6 +248,12 @@ impl Battle {
                 skills.character(id, &player.runtime);
             }
         }
+        // 6736E0 在拳头出门时比较同队机械改良，力量和智力必须来自同一名队友。
+        let robotics=participants.iter().filter_map(|(p,team)|{
+            let bonus=p.robotics(now)?;
+            let team=actors.iter().find(|a|Some(a.identity)==p.runtime.network_identity).map_or(*team,|a|a.team);
+            Some((team,bonus,p.ordnance.as_ref()?.mechanic.power.clone(),p.runtime.network_identity))
+        }).collect::<Vec<_>>();
         for (player, team) in participants {
             if !collected_types && player.needs_aura_target_kinds() {
                 skills.targets.extend(self.monsters.iter().filter(|m|m.active() && !m.acknowledged)
@@ -237,7 +269,14 @@ impl Battle {
             }
             let team = owner.map_or(team, |a| a.team);
             let world = &mut player.objects;
+            if player.mechanic_awakening.is_some() {
+                let bonus=robotics.iter().filter(|(t,..)|*t==team).map(|(_,b,..)|[b[1],b[2]]).max_by_key(|b|b[0]);
+                for o in &mut world.instances {o.gaebolg_robotics(bonus,world.owner_attack);}
+            }
             world.scan_object_auras(now, team, actors, skills);
+            {
+                for o in &world.instances{o.c4_changes(actors,&mut result,skills);}
+            }
             world.collect_rasa(&mut result, skills);
             for field in world.driver_auras() {
                 for &id in &field.members {
@@ -247,10 +286,24 @@ impl Battle {
             }
         }
         for monster in &mut self.monsters {
+            if !robotics.is_empty() && monster.active() && !monster.acknowledged && monster.hp>0
+                && crate::jobs::gunner::mechanic::is_robot(i32::from(monster.info.monster_index))
+                // 578195、5D41D0 同来源保留。5D4430 比较第一项，相等不挤掉原施法者。
+                && let Some((_,values @ [hp,strength,intelligence,speed],power,source))=robotics.iter()
+                    .rev().filter(|(team,..)|*team==monster.team()).max_by_key(|(_,v,_,source)| {
+                        (v[0],monster.robotics.as_ref().is_some_and(|r|r.source==*source))
+                    }) {
+                monster.set_robotics(*source,*values,power,now);
+                // 729040 的移动以千分比计，最大生命以百分比计，力量和智力为加算。
+                for (kind,value) in [(13,hp),(0,strength),(1,intelligence),(11,speed)] {
+                    result.push((monster.identity(),ChangeStatus{kind,value:*value as f32,percent:kind==13}));
+                }
+            } else {monster.robotics=None;}
             monster.advance_native_appendages(now, actors, &mut result);
             monster.collect_leader_aura(now, actors, &mut result);
             monster.collect_beast_aura(&mut result);
         }
+        mechanic_awakening::collect(&mut self.monsters,actors,skills,now);
         skills.append_to(&mut result);
         self.collect_contract_auras(now,actors,&mut result);
         result
@@ -279,9 +332,20 @@ impl Battle {
         };
         for m in &mut self.monsters {
             let values = changes(m.identity());
-            if values != m.aura_changes {
+            let added=m.robotics.as_mut().and_then(|v|std::mem::take(&mut v.added).then_some(v.value[0]));
+            if values != m.aura_changes || added.is_some() {
                 m.aura_changes = values;
-                m.hp = m.hp.min(m.max_hp());
+                // DD671C +8 的 5D43FB 只截断超出上限的生命。+4 的 5D44CA 读取撤旧后的上限，
+                // 5D45B7…5D4612 只补本次机械改良的增量，不把其他光环变更当成治疗或伤害。
+                if m.hp>0 && let Some(hp)=added
+                    && let Some(i)=m.aura_changes.iter().position(|v|v.kind==13 && v.percent && v.value==hp as f32) {
+                    m.aura_changes[i].value=0.;
+                    let before=m.max_hp();
+                    m.aura_changes[i].value=hp as f32;
+                    m.hp=m.hp.min(before).saturating_add(m.max_hp()-before);
+                }
+                let cap=m.max_hp();
+                m.hp = m.hp.min(cap);
                 m.mp.value = m.mp.value.min(m.max_mp());
             }
         }
@@ -737,6 +801,8 @@ impl Monster {
             "[physical defense]" => self.equipment_value(3, base),
             "[attack speed]" => self.equipment_value(10, base),
             "[move speed]" => self.equipment_value(11, base),
+            // 5B0932…5B097D 的第 27 项写入 +150/+1D8，4BD0F4 在每次命中重新读取。
+            "[stuck resistance]" => self.equipment_value(27, base),
             _ => base,
         };
         let v = AttributeValue {
@@ -821,6 +887,7 @@ impl Monster {
         let poison = self.resistance(ActiveStatus::Poison);
         let burn = self.resistance(ActiveStatus::Burn);
         let states = self.statuses.as_mut().unwrap();
+        states.expire_emp(now);
         states.wait_for_action(ActiveStatus::Sleep, self.state == State::Damage, now);
         states.wait_for_action(ActiveStatus::Stun, self.state == State::Held, now);
         let tick = states.advance_slots(

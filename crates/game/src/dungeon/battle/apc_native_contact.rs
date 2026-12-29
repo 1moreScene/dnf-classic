@@ -1,8 +1,47 @@
-//! APC末尾更新产生的4FAF50在同一帧交给地图怪物，不重新运行通常ANI碰撞。
+//! 玩家和 APC 更新产生的 4FAF50 在同一帧交给地图怪物，不重新运行通常 ANI 碰撞。
 use super::*;
 use crate::action::Key;
 
 impl Battle {
+    /// 7079C0 的逐项调用在通常 ANI 判交之前。按已选顺序消费，不能由地图怪物数组改变施放顺序。
+    pub(super) fn resolve_ordered_monster_contacts(
+        &mut self, player: &mut PlayerCharacter, others: &[&PlayerCharacter], seat: u8, now: i32,
+    ) -> Result<()> {
+        let queue = player.objects.instances.iter().enumerate()
+            .filter(|(_, o)| o.ordered_contacts())
+            .flat_map(|(source, o)| o.native_contact_targets().filter_map(move |key| match key {
+                Key::Monster(id) => Some((source, id)),
+                _ => None,
+            })).collect::<Vec<_>>();
+        for (source, id) in queue {
+            let team = player.runtime.pvp_group.unwrap_or(0);
+            let participating = player.runtime.regeneration_scene.pvp_elapsed_ms.is_none()
+                || player.runtime.pvp_group.is_some();
+            let Some(index) = self.monsters.iter().position(|m| m.identity() == id && m.active()
+                && m.hp > 0 && !m.acknowledged && !player.runtime.hp.dead && participating
+                && !m.lord_copy() && m.enemy_of_character(player, team))
+            else {
+                let o = &mut player.objects.instances[source];
+                o.take_native_contact_for(Key::Monster(id));
+                o.finish_native_contact_attempt()?;
+                continue;
+            };
+            let (before, rest) = self.monsters.split_at_mut(index);
+            let (m, after) = rest.split_first_mut().unwrap();
+            let mut party = PartyFrame {
+                map_targets: &self.map_targets,
+                controller: m.master() == Some(self.roster.local),
+                others, seat, winds: &mut self.winds, summons: &mut self.summons,
+                before, after, monster_hit: None,
+                player_object_count: player.objects.instances.len(), projectile_count: 0,
+                target_hit: &mut self.target_hit, equipment_hits: &mut self.equipment_hits,
+                hits: &mut self.hits, score: &mut self.score,
+            };
+            m.attacked_by(player, &self.rules, now, &mut self.effects, &mut party, Some(source))?;
+        }
+        Ok(())
+    }
+
     /// 68E780的同步调用不能等到下一帧；仅取真实排队的手动来源，保留原13、六回调和APC命中事件。
     pub(super) fn resolve_apc_native_monster_contacts(&mut self,player:&mut PlayerCharacter,
         others:&[&PlayerCharacter],now:i32)->Result<()> {

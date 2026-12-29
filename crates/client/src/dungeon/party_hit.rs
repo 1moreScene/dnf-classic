@@ -1007,17 +1007,24 @@ fn deliver(
                 );
                 None
             } else {
-                let object = objects
-                    .iter_mut()
-                    .find(|o| o.local_identity() == p.attacker && !o.dead && (o.attack_enabled || enemy && o.native_contact_only()))
-                    .context("missing allied attack object")?;
+                // 944683、9446B5 查两个 51CC50 身份，9446C7、9446CF 在对象已注销时直接返回。
+                let Some(object) = objects.iter_mut()
+                    .find(|o| o.local_identity() == p.attacker && !o.dead)
+                else {
+                    return Ok(CharacterHitResult::default());
+                };
+                ensure!(object.attack_enabled || enemy && object.native_contact_only(), "inactive allied attack object");
                 ensure!(
                     if object.gravity_direct() {
                         duel && enemy && target.player.runtime.network_identity==Some(p.target)
                             && object.accept_gravity_contact(p)
-                    } else if object.is_single_contact() {
-                        enemy && target.player.runtime.network_identity == Some(p.target)
-                            && object.accept_single_contact(p)
+                    } else if object.native_contact_only() || object.is_single_contact() {
+                        if !enemy || target.player.runtime.network_identity != Some(p.target)
+                            || !target.player.runtime.hit_enabled || !object.accept_character_contact(p)
+                        {
+                            return Ok(CharacterHitResult::default());
+                        }
+                        true
                     } else {
                         object.accept_append_hit(p) || (!duel && target.player.runtime.damage_box_enabled
                             && object.attack.as_ref().is_some_and(|a| enemy || a.attack_friend))

@@ -42,6 +42,39 @@ impl FireClips {
             ],
         }))
     }
+    /// 67BD8B…67BF1B 聚焦火焰与发光层均由 22204 持有。
+    pub(crate) fn focused(a: &Archive) -> Result<Arc<Self>> {
+        Ok(Arc::new(Self {
+            body: [
+                EffectClip::load(
+                    a,
+                    "character/gunner/effect/animation/subweapon/flamethrowerboost/fire_start.ani",
+                )?,
+                EffectClip::load(
+                    a,
+                    "character/gunner/effect/animation/subweapon/flamethrowerboost/fire_loop.ani",
+                )?,
+                EffectClip::load(
+                    a,
+                    "character/gunner/effect/animation/subweapon/flamethrowerboost/fire_end.ani",
+                )?,
+            ],
+            glow: [
+                EffectClip::load(
+                    a,
+                    "character/gunner/effect/animation/subweapon/flamethrowerboost/fire_glow_start.ani",
+                )?,
+                EffectClip::load(
+                    a,
+                    "character/gunner/effect/animation/subweapon/flamethrowerboost/fire_glow_loop.ani",
+                )?,
+                EffectClip::load(
+                    a,
+                    "character/gunner/effect/animation/subweapon/flamethrowerboost/fire_glow_end.ani",
+                )?,
+            ],
+        }))
+    }
     /// 67BEE6、67B969、67BA67，每次仅替换本实例的动画，附层横向偏移由绘制器随朝向展开。
     fn select(&self, object: &mut PassiveObject, phase: usize, now: i32) -> Result<()> {
         object.play_effect_motion(&self.body[phase], now)?;
@@ -49,7 +82,7 @@ impl FireClips {
         object.attached.push(AttachedAnimation {
             path: g.path.into(),
             clock: g.start(now)?,
-            offset: [150, 0],
+            offset: if object.definition.index==22201 {[150, 0]} else {[0,0]},
             layer: 1,
             scale: 1.,
             ground: false,
@@ -58,7 +91,10 @@ impl FireClips {
     }
 }
 
+pub(crate) use super::launcher::SteyrClips;
 pub(super) enum Bullet {
+    Steyr(super::launcher::Steyr),
+    Cannon(super::launcher_cannon::Ball),
     Flame {
         clips: Arc<FireClips>,
         phase: usize,
@@ -66,6 +102,7 @@ pub(super) enum Bullet {
         next: i32,
         limit: i32,
         firing: bool,
+        offset: Option<crate::physics::RelativePosition>,
     },
     Aerial {
         target: [u16; 2],
@@ -90,8 +127,16 @@ impl PassiveObject {
             next: interval,
             limit,
             firing: true,
+            offset: None,
         }));
         Ok(())
+    }
+    /// 7106EA、944FEC → 521B70 只为聚焦喷火器绑定施放者，普通喷火器固定在原地。
+    pub(crate) fn follow_flame(&mut self, parent: [i32; 3]) {
+        let point = self.position();
+        if let Some(Bullet::Flame { offset, .. }) = self.sub_weapon.as_deref_mut() {
+            *offset = Some(crate::physics::RelativePosition::bind(point, parent));
+        }
     }
     /// 67C210 的来源动作门只在退出时关闭，之后由火焰自身的末段负责注销。
     pub(crate) fn detach_flame(&mut self) {
@@ -126,13 +171,14 @@ impl PassiveObject {
         );
     }
     /// 67B630、67B866…67BAC9，发射者被打断时停发，起手结束才进末段，末段播完才清理。
-    pub(super) fn advance_sub_weapon(&mut self, now: i32, alive: bool) -> Result<()> {
+    pub(super) fn advance_sub_weapon(&mut self, now: i32, alive: bool, parent:[i32;3]) -> Result<()> {
         let age = now.wrapping_sub(self.motion.spawn.at);
         let controlling = self.native_controls();
         let Some(state) = self.sub_weapon.as_deref_mut() else {
             return Ok(());
         };
         match state {
+            Bullet::Steyr(_) | Bullet::Cannon(_) => {},
             Bullet::Aerial { target, delay } => {
                 if age >= *delay {
                     let target = *target;
@@ -152,7 +198,11 @@ impl PassiveObject {
                 next,
                 limit,
                 firing,
+                offset,
             } => {
+                if let Some(delta) = offset.as_ref() {
+                    self.motion.position = delta.resolve(parent);
+                }
                 if age >= *next {
                     self.history.reset_for_attack();
                     *next = next.wrapping_add(*interval);

@@ -210,6 +210,7 @@ impl PassiveObject {
 
     /// 原生构造写入耐久或自带受击回调的实例参与普通被动对象受击。
     pub(crate) fn native_damageable(&self) -> bool {
+        if self.definition.index==22252{return self.g_max_hp().is_some_and(|hp|hp>0)&&self.damage_box_enabled;}
         if self.disarms_on_hit() { return true; }
         if self.device_hp().is_some_and(|hp|hp>0){return true;}
         if self.plant_device() {return true;}

@@ -1,0 +1,801 @@
+{
+  "exe": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "original": "5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230",
+  "client": "a3c310fac8d741d1dea7a06ef6a33c356efc51901b0a4bb40ed2c7767ec54697",
+  "CharacterGrowthAndSkills": "5658bec232d2cfaa38e8a09d59cd97408ada0313b06f66e69615e556df248412",
+  "entries": {
+    "67": {
+      "path": "skill/gunner/gaebolgpunch.skl",
+      "growtype_3": 0,
+      "awakening_1": 20,
+      "kind": "active",
+      "group": 1
+    },
+    "68": {
+      "path": "skill/gunner/lastfightingspirit.skl",
+      "growtype_3": 0,
+      "awakening_1": 10,
+      "kind": "passive",
+      "group": 1
+    },
+    "183": {
+      "path": "skill/gunner/compoundmachine.skl",
+      "growtype_3": 5,
+      "awakening_1": null,
+      "kind": "passive",
+      "group": 4
+    }
+  },
+  "female": {
+    "183": "skill/atgunner/compoundmachine.skl"
+  },
+  "female_grant": [
+    95,
+    1
+  ],
+  "teachers": {
+    "npc/kiri.npc": [
+      67,
+      68
+    ]
+  },
+  "common": {
+    "npc/seria.npc": [
+      183
+    ],
+    "npc/seria_tutorial.npc": [
+      183
+    ]
+  },
+  "grants": {
+    "187": 1,
+    "183": 5,
+    "46": 1,
+    "7": 1,
+    "12": 1,
+    "27": 1,
+    "56": 1,
+    "91": 1
+  },
+  "awakening": [
+    68,
+    1
+  ],
+  "missing_npc": [
+    "npc/board_pub.npc"
+  ],
+  "gp": {
+    "gp gate x offset": "-80",
+    "gp punch show time": "1100",
+    "gp punch time": "2100",
+    "gp shake screen degree": "8",
+    "gp blow time": "400",
+    "gp stop time": "1200",
+    "gp hit time": "500",
+    "gp gather time": "600",
+    "gp size rate": "1.5"
+  },
+  "files": {
+    "character/gunner/gunner.chr": "4b8816eaa0b42f7155bf10ea3e791b241096c6adca197813eb4ba40d88c4b268",
+    "npc/seria.npc": "0dfadf686f47bc06ab6cbdb949dd167cade898428957fc3834d3250ad61f1293",
+    "npc/seria_tutorial.npc": "08c9fa4e2605ef24b288a54b0907428c162dcfdcbd0048444f217b8d8bcfda6e",
+    "skill/gunnerskill.lst": "324933d545a5dc1c13c895f87075dde35b2206bd53005d5006040926ecce4506",
+    "npc/npc.lst": "194c24236f095ec2520feb140870dcb350b6179930208da44041ac8388b5e4d6",
+    "skill/gunner/gaebolgpunch.skl": "e3f3276a677e72a6079a6999502b7ce9bfb3d0f8cd11257b55d4f37d66f02061",
+    "skill/gunner/lastfightingspirit.skl": "e16cf5f69a53b4f1aa1e6f32438b186e3f820e602fd3f0de06eb3af4343a15c2",
+    "skill/gunner/compoundmachine.skl": "a9a776764158340d2fdf7c17f7e366c1f72c5d4f304be60f42068446b057aac6",
+    "npc/kiri.npc": "442cc6948878d6b5d298022559421b39b39217ea7e0e10a8d60a4a51544397d0",
+    "monster/gunner/robot/fightingspirit.mob": "f44f601c2ce45eee67a09c636c27125f0d91081f0c79cd1ba6deb3102bc17028",
+    "monster/gunner/robot/particle/rx78_boom.ptl": "d9287d91d299821234089859005efbed85eb4cb4f5a07b39c81a50625f431c51",
+    "passiveobject/character/gunner/gaebolgpunch.obj": "ec5090fe889a8f148481a14081993ff205690a8d8133609cf94878c9d2ce56a7",
+    "data/skill/gunner.sd": "45166697993d87d64f4d4043cb53133ab62adda99b1b5f0d19784095ec32f10d",
+    "passiveobject/character/gunner/attackinfo/gaebolgpunch.atk": "03bba72cec67f9de857198678533e746c92c6b4830c25ff68feb50ad3031f388",
+    "character/gunner/animation/gaebolgpunch.ani": "4b3fdc69b768eed254f8d9e55ed8ec6cd844577ef2c64a412429f452c98b409b",
+    "character/gunner/effect/animation/gaebolgpunch.ani": "606786a59e3746388ce7da3a128b073d7538199d9fe03b0135b93e68263f55f3",
+    "character/gunner/effect/animation/gaebolgpunchclick.ani": "d038f61caa7188ef802cca8682e20f92462a5e8d1033a1afc0f19bf81a521251",
+    "passiveobject/character/gunner/animation/gaebolgpunch.ani": "cbe37f7c1f9934cc1cfc951badf93a01232c0b08bd14840aa2fcd33bb8af508f",
+    "passiveobject/character/gunner/animation/gaebolgpunchgate.ani": "c620a324523ce88f78c618dddbf2a47dcf422c71489f6b50f008b0f0cf0e5bab",
+    "passiveobject/character/gunner/animation/gaebolgpunchgatedodge.ani": "bb10cbd91ae6ef0470855f93c6e65345bec8cf3f7b7d6e3054568c55a8cb6d01",
+    "passiveobject/character/gunner/animation/gaebolgpunchhit.ani": "d5d42e5b1d93b6835edc4ff702e9f5fbbdb383267c8747da7992eacdc3c17395",
+    "passiveobject/character/gunner/animation/gaebolgpunchhiteffect.ani": "7c381b8236bedd0183b94d638e21b8305a9dcd31e426f3610f2088a6243002bd",
+    "passiveobject/character/gunner/animation/gaebolgpunchshoot.ani": "e18fa573af014064eae1d8181e6132c3c4b620d270c594c44a3a062e7122ae3f",
+    "passiveobject/character/gunner/animation/gaebolgpunchelectric.ani": "ab402fde44baf63f7494bc5ccfc94da60f2640f330e108c0c1b385db46e149e5",
+    "character/gunner/atgunner.chr": "b3f7c09b58f8e6abb88b672592f98b909cfa5bf664ecc5d6c3937d0f4d08390a",
+    "skill/atgunnerskill.lst": "54cb12ef038b924c87fc6af3555707123b8d78ae05c87e6a8f79f9782037d635",
+    "passiveobject/common/animation/earthquake.ani": "bb095beca32f2634779f1a112f55f4312ef94f0afd72d8d892fffaee6ed0e755",
+    "monster/gunner/robot/fightingspirit_ani/stay.ani": "82dfa7866ed9e9e43c6835572afb42e9befd2f5e660dda34f8ffe4f007a7d7eb",
+    "monster/gunner/robot/fightingspirit_ani/move.ani": "82dfa7866ed9e9e43c6835572afb42e9befd2f5e660dda34f8ffe4f007a7d7eb",
+    "monster/gunner/robot/fightingspirit_ani/damage1.ani": "250d23cc6cfd8f64226e718a1351939f5a4e77e513dd7947178bf44f84ce47fc",
+    "monster/gunner/robot/fightingspirit_ani/damage2.ani": "a59665ed7e4b0f591aeb64c8dbcd68d5313a0af6db920dad7ec09c16afe80233",
+    "monster/gunner/robot/fightingspirit_ani/effect.ani": "8016358f4330fccb1287789168cafb1ba6b59b60606196d39d2b7be3ba48e0f7"
+  },
+  "motions": {
+    "character/gunner/animation/gaebolgpunch.ani": {
+      "frame_count": 6,
+      "delays": [
+        90,
+        90,
+        70,
+        500,
+        70,
+        500
+      ],
+      "attack_boxes": [],
+      "flips": []
+    },
+    "character/gunner/effect/animation/gaebolgpunch.ani": {
+      "frame_count": 6,
+      "delays": [
+        90,
+        90,
+        70,
+        500,
+        70,
+        500
+      ],
+      "attack_boxes": [],
+      "flips": []
+    },
+    "character/gunner/effect/animation/gaebolgpunchclick.ani": {
+      "frame_count": 3,
+      "delays": [
+        70,
+        70,
+        70
+      ],
+      "attack_boxes": [],
+      "flips": []
+    },
+    "passiveobject/character/gunner/animation/gaebolgpunch.ani": {
+      "frame_count": 1,
+      "delays": [
+        80
+      ],
+      "attack_boxes": [],
+      "flips": []
+    },
+    "passiveobject/character/gunner/animation/gaebolgpunchgate.ani": {
+      "frame_count": 11,
+      "delays": [
+        80,
+        80,
+        480,
+        80,
+        80,
+        80,
+        80,
+        600000,
+        80,
+        80,
+        80
+      ],
+      "attack_boxes": [],
+      "flips": []
+    },
+    "passiveobject/character/gunner/animation/gaebolgpunchgatedodge.ani": {
+      "frame_count": 17,
+      "delays": [
+        880,
+        80,
+        80,
+        80,
+        80,
+        80,
+        80,
+        80,
+        80,
+        10000,
+        80,
+        80,
+        80,
+        80,
+        80,
+        80,
+        80
+      ],
+      "attack_boxes": [],
+      "flips": []
+    },
+    "passiveobject/character/gunner/animation/gaebolgpunchhit.ani": {
+      "frame_count": 1,
+      "delays": [
+        70
+      ],
+      "attack_boxes": [
+        [
+          0,
+          -100,
+          -35,
+          19,
+          100,
+          70,
+          136
+        ],
+        [
+          0,
+          -457,
+          -35,
+          8,
+          457,
+          70,
+          123
+        ]
+      ],
+      "flips": []
+    },
+    "passiveobject/character/gunner/animation/gaebolgpunchhiteffect.ani": {
+      "frame_count": 4,
+      "delays": [
+        80,
+        80,
+        80,
+        80
+      ],
+      "attack_boxes": [],
+      "flips": []
+    },
+    "passiveobject/character/gunner/animation/gaebolgpunchshoot.ani": {
+      "frame_count": 5,
+      "delays": [
+        100,
+        100,
+        100,
+        100,
+        100
+      ],
+      "attack_boxes": [],
+      "flips": []
+    },
+    "passiveobject/character/gunner/animation/gaebolgpunchelectric.ani": {
+      "frame_count": 5,
+      "delays": [
+        80,
+        80,
+        80,
+        80,
+        80
+      ],
+      "attack_boxes": [],
+      "flips": []
+    },
+    "passiveobject/common/animation/earthquake.ani": {
+      "frame_count": 11,
+      "delays": [
+        43,
+        43,
+        43,
+        43,
+        43,
+        43,
+        43,
+        43,
+        43,
+        150
+      ],
+      "attack_boxes": [
+        [
+          0,
+          -200,
+          -70,
+          0,
+          400,
+          140,
+          10
+        ],
+        [
+          1,
+          -200,
+          -70,
+          0,
+          400,
+          140,
+          10
+        ],
+        [
+          2,
+          -200,
+          -70,
+          0,
+          400,
+          140,
+          10
+        ],
+        [
+          3,
+          -200,
+          -70,
+          0,
+          400,
+          140,
+          10
+        ],
+        [
+          4,
+          -200,
+          -70,
+          0,
+          400,
+          140,
+          10
+        ],
+        [
+          5,
+          -200,
+          -70,
+          0,
+          400,
+          140,
+          10
+        ],
+        [
+          6,
+          -200,
+          -70,
+          0,
+          400,
+          140,
+          10
+        ]
+      ],
+      "flips": []
+    },
+    "monster/gunner/robot/fightingspirit_ani/stay.ani": {
+      "frame_count": 6,
+      "delays": [
+        100,
+        100,
+        100,
+        100,
+        100,
+        100
+      ],
+      "attack_boxes": [],
+      "flips": []
+    },
+    "monster/gunner/robot/fightingspirit_ani/move.ani": {
+      "frame_count": 6,
+      "delays": [
+        100,
+        100,
+        100,
+        100,
+        100,
+        100
+      ],
+      "attack_boxes": [],
+      "flips": []
+    },
+    "monster/gunner/robot/fightingspirit_ani/damage1.ani": {
+      "frame_count": 1,
+      "delays": [
+        100
+      ],
+      "attack_boxes": [],
+      "flips": []
+    },
+    "monster/gunner/robot/fightingspirit_ani/damage2.ani": {
+      "frame_count": 1,
+      "delays": [
+        100
+      ],
+      "attack_boxes": [],
+      "flips": []
+    },
+    "monster/gunner/robot/fightingspirit_ani/effect.ani": {
+      "frame_count": 7,
+      "delays": [
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120
+      ],
+      "attack_boxes": [],
+      "flips": []
+    }
+  },
+  "ranges": {
+    "006FD4A0..006FD4C6": "70c3cd16cb438c60d0c63575e058a81020da3bac8ea46c7e3917c1f24fe7302e",
+    "006FDC40..006FDE24": "9d72d1006fbe7cc6c6dafc54fcd85f1a5d5070dd0570024567c187f776b48d41",
+    "007112B5..007113B7": "6654b5ba9f51a8b2b44642682e806c94da18036e45e29a283c82a747c105b4cf",
+    "0071EDBA..0071EFC8": "63bf3b6a68694156c7977a58002bb11deefb32b9334e183c7767b9153f6f5ebd",
+    "00723E56..00723EE0": "dc1d3838b0cd5d13103701912a4db2c33c80807acb52340dda79539a49e4747c",
+    "006730E0..0067317D": "c34dc8adbd91fa9c8f39f0bb83b840cdacb88a66bd87788c949de32f679bc420",
+    "006731C0..00673650": "3bc0a31cbc64fd7534d9d2850ab07aa54fdad840e6806bfadc2f42a6e1cc1151",
+    "00673650..00673898": "6114623b6a181c6f3f158ac110bd5e3ae182c0a926c23bd9a1c3dacc6094c445",
+    "00673AC0..00673DE0": "7672500843ac36f7cc6e074639d22fefa68a6b88c96d6e01f1bb1390cc7645d2",
+    "00673DE0..00674310": "3121f982196b19c4f664654811ee6cae0c179a341657e1c57be4d98d2920e114",
+    "00674310..00674594": "206a5dfc4ca12e23241e0c642bf9bf3bcbe7512e946f7da05ab5140a6fa1407a",
+    "007CBFB0..007CC029": "a58cc92c07798f715b51ce51092029d85a8976bf1ca39dec5f7ef8acef21039a",
+    "007CC980..007CCB60": "bb703f9ce28a43cb8f07a1791f92dd2062625f4abbe671f84f072430b236eae8",
+    "007CCD20..007CCFF0": "1b2be5619c8d6dc211286919df280603490253aead18cf197bcf31de0870ee79",
+    "007CD930..007CDB90": "4a3974053b94c0fb768e59cc0391ae6dc6443f199cba22add792182ad19da479",
+    "007CDF40..007CE140": "f778fcf06b9fba5ac92b86b57bbeda46403a86cfc11e5c2e152ccc9e3e220513",
+    "00DD4D28..00DD4D54": "32dcacdc5135cf7129e69e36b3e29073d413dde98c7ec8249cbab6f62f8e7226",
+    "00501820..00501979": "dd05fe809e9728df4ae227120ec2b239a2f435d361c026293e75f44a91ee7af0",
+    "0050B180..0050B224": "55434c7f54f10283597438e04dcc92a84e21c9d513ebe7cca3715367eab529a9",
+    "005009D0..00500A28": "d208411dcd2f11d12a05c2effd6f768d4384cb4b8097dff14a713230fbce30da",
+    "00501C80..00501D15": "cd8e97ac1e07eb0546d8dc13916b8ad43909aa01e03521199d1d073fe58e92a6",
+    "005086C0..0050870D": "371f7b3f83572d2506e124ebe9372cdcd3d1576ddc1daf8927da2a908f2edb37",
+    "00508ADF..00508AFE": "81ecbbe94128166bff3dbc533fd11f355881f23a6e4bc44bde30719b428591db",
+    "00509714..00509788": "523042f2f9aa26f3088eb2cbe69db028736ed24e5e47a04415ab522af51bf32b",
+    "00508F05..00508F76": "42f465e03e3acf5845d25353674e4cc9af5d931f574c74e7cc43a955302ef19c",
+    "005065B0..00506662": "6ec48796ad1a68288d58c660c7ad2cef611bb1109ac5ddff1473fe2a0a161ca3",
+    "00E2D06C..00E2D728": "d000bdbe20eb41167e6ab0c99bb53d4444b2397c5a55a6732d42807d6704b7dc"
+  },
+  "isolated": {
+    "gaebolg_fields": [
+      [
+        120,
+        700,
+        8
+      ],
+      [
+        103,
+        489,
+        3
+      ],
+      [
+        65534,
+        32768,
+        215
+      ]
+    ],
+    "robots": [
+      60002,
+      60003,
+      60004,
+      60013,
+      60014,
+      60015,
+      60016,
+      60017,
+      60018,
+      60025,
+      60041
+    ],
+    "hp_gate": [
+      [
+        25,
+        249,
+        1000,
+        true
+      ],
+      [
+        25,
+        250,
+        1000,
+        true
+      ],
+      [
+        25,
+        251,
+        1000,
+        false
+      ],
+      [
+        40,
+        399,
+        1000,
+        true
+      ],
+      [
+        40,
+        400,
+        1000,
+        true
+      ],
+      [
+        40,
+        401,
+        1000,
+        false
+      ]
+    ],
+    "reactions": [
+      [
+        1,
+        1,
+        1,
+        0,
+        0,
+        1,
+        120,
+        700,
+        []
+      ],
+      [
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        120,
+        700,
+        []
+      ],
+      [
+        0,
+        1,
+        0,
+        0,
+        0,
+        1,
+        120,
+        700,
+        []
+      ],
+      [
+        0,
+        1,
+        1,
+        2,
+        0,
+        1,
+        120,
+        700,
+        []
+      ],
+      [
+        0,
+        1,
+        1,
+        3,
+        0,
+        1,
+        120,
+        700,
+        []
+      ],
+      [
+        0,
+        1,
+        1,
+        0,
+        3,
+        1,
+        120,
+        700,
+        [
+          1,
+          0,
+          0,
+          700,
+          117
+        ]
+      ],
+      [
+        0,
+        1,
+        1,
+        1,
+        76,
+        0,
+        103,
+        489,
+        [
+          0,
+          0,
+          0,
+          489,
+          30
+        ]
+      ],
+      [
+        0,
+        1,
+        1,
+        1,
+        73,
+        1,
+        103,
+        489,
+        [
+          1,
+          0,
+          0,
+          489,
+          30
+        ]
+      ]
+    ],
+    "cast_frames": [
+      [
+        0,
+        3,
+        0,
+        "0x720f07"
+      ],
+      [
+        0,
+        3,
+        1,
+        "0x720f07"
+      ],
+      [
+        0,
+        4,
+        0,
+        "0x71eece"
+      ],
+      [
+        0,
+        4,
+        1,
+        "0x71edea"
+      ],
+      [
+        0,
+        7,
+        0,
+        "0x71eece"
+      ],
+      [
+        0,
+        7,
+        1,
+        "0x71edea"
+      ],
+      [
+        1,
+        3,
+        0,
+        "0x720f07"
+      ],
+      [
+        1,
+        3,
+        1,
+        "0x720f07"
+      ],
+      [
+        1,
+        4,
+        0,
+        "0x720f07"
+      ],
+      [
+        1,
+        4,
+        1,
+        "0x720f07"
+      ],
+      [
+        1,
+        7,
+        0,
+        "0x720f07"
+      ],
+      [
+        1,
+        7,
+        1,
+        "0x720f07"
+      ]
+    ],
+    "spirit_launch": [
+      [
+        [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          25,
+          25,
+          40,
+          1,
+          3
+        ]
+      ],
+      [
+        [
+          49,
+          99,
+          1,
+          3,
+          119
+        ],
+        [
+          74,
+          74,
+          99,
+          0,
+          2
+        ]
+      ],
+      [
+        [
+          17,
+          68,
+          21,
+          90,
+          66
+        ],
+        [
+          42,
+          43,
+          46,
+          0,
+          3
+        ]
+      ]
+    ],
+    "spirit_mode": [
+      [
+        0,
+        24
+      ],
+      [
+        13,
+        13
+      ],
+      [
+        24,
+        24
+      ]
+    ]
+  },
+  "spirit_sight": 500,
+  "spirit_directions": [
+    {
+      "allocated": false,
+      "distance": 249,
+      "mode": 13,
+      "axes": [
+        4,
+        4
+      ]
+    },
+    {
+      "allocated": false,
+      "distance": 250,
+      "mode": 13,
+      "axes": [
+        4,
+        4
+      ]
+    },
+    {
+      "allocated": false,
+      "distance": 251,
+      "mode": 24,
+      "axes": [
+        4,
+        4
+      ]
+    },
+    {
+      "allocated": true,
+      "distance": 249,
+      "mode": 13,
+      "axes": [
+        4,
+        4
+      ]
+    },
+    {
+      "allocated": true,
+      "distance": 250,
+      "mode": 13,
+      "axes": [
+        4,
+        4
+      ]
+    },
+    {
+      "allocated": true,
+      "distance": 251,
+      "mode": 24,
+      "axes": [
+        4,
+        4
+      ]
+    }
+  ]
+}

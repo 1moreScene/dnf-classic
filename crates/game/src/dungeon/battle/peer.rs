@@ -109,7 +109,9 @@ impl Monster {
     /// 起手帧可能创建其他对象，先让接收席装入相应动作。鲁卡斯的分身也可独立施放。
     fn state_before_creation(&self) -> bool {
         // 首帧可以连续创建，必须先让接收席切到对应的攻击 ACT 再核对 33h 和 15h。
-        self.nugol.is_some() && self.hp>0 || (self.is_map_monster() && self.hp > 0 && matches!(self.state, State::Attack(_))
+        // 7CF2EA、7D0DD6、7D1193 的枪口取本帧机体坐标。首次 04 仍须等 16h 登记来源。
+        self.air_machine.is_some() && self.sync.motion.is_some()
+            || self.nugol.is_some() && self.hp>0 || (self.is_map_monster() && self.hp > 0 && matches!(self.state, State::Attack(_))
             && !self.attack_body().creations.is_empty())
             || (self.is_map_monster() && self.hp > 0 && self.data.native.as_ref().is_some_and(|n| !n.lasers.is_empty()))
             || ((self.casillas.is_some() || self.luis_departure_limit().is_some()) && self.state==State::Down)
@@ -118,6 +120,21 @@ impl Monster {
             || self.is_map_monster() && self.hp>0 && (self.hunter_command().is_some() || self.rolling_hunter() || self.throwing_eye())
             || (self.hakudo.is_some() || self.cold.is_some() || matches!(self.info.monster_index,1040..=1043)) && self.hp>0 && matches!(self.state,State::Attack(_))
             || (sky_dragon::lakius(self.info.monster_index) || self.lord.is_some() || self.data.statue.is_some()) && self.hp > 0
+    }
+
+    /// 7CD11F 移出场前按 5228A0 的运动基准更新爆炸来源。15h 核对枪口或落点时不能读取上一帧坐标。
+    pub(super) fn publish_robot_impact_motion(&mut self, party: &mut PartyFrame<'_>, now: i32) {
+        if party.others.is_empty() || !party.controller { return; }
+        let Some((last, _)) = self.sync.motion else { return; };
+        let packet = MotionPacket {
+            position: self.position,
+            direction: self.right.into(),
+            velocity: [0.; 3],
+            acceleration: [0; 3],
+            remaining: [0; 3],
+            ..last
+        };
+        packet.collect(&mut self.sync.motion, now, &mut party.summons.created);
     }
 
     /// 原 51F090 登记的身份与 51CC50 查找键。
@@ -131,6 +148,11 @@ impl Monster {
 
     /// 7AC4A0 先压入技能行号，再提交普通攻击状态。站立和步行共用状态零。
     pub(super) fn state_packet(&self) -> SetStatePacket {
+        if let Some(super::mechanic::GroundOrder::Leap{point,..})=self.rx78.as_ref().and_then(|r|r.order) {
+            let [network_id,object_id]=self.identity();
+            return SetStatePacket{network_id,object_id,state:18,arguments:point.to_vec()};
+        }
+        if let Some(packet)=self.air_state(){return packet}
         if let Some(packet)=self.casillas_packet(){return packet}
         if let Some(packet)=self.nen_flower_packet(){return packet}
         if self.eye_dying() {
@@ -229,6 +251,7 @@ impl Monster {
             State::Jump(phase) => (CharacterState::Jump, self.jump_arguments(phase)),
             // 525D09、5271E5、4CC665、4C96D7 与 5C5151、6E5BE8、720F8F、73C7A5、5D05E3 传空参数。
             // 5D8151、5D8160 另写两个零。
+            State::Held if self.held_by_desperado() => (CharacterState::Down, vec![0, 0, 1]),
             State::Held if self.held.is_some_and(|g| g.deferred_death.is_none())
                 || self.statuses.as_ref().is_some_and(|s| s.immobilized())
                 || self.reaction.runtime.brawler.held()
@@ -285,7 +308,7 @@ impl Monster {
         out: &mut Vec<PeerMessage>,
     ) -> Result<()> {
         // 7CBEA0 的场外坐标仅隐藏本体，不能作为地图内的 04 基准。
-        if self.rx78_detonated() || self.lantern_detonated() {return Ok(())}
+        if self.air_detonated() || self.rx78_detonated() || self.lantern_detonated() {return Ok(())}
         let last = self.sync.motion;
         let mut velocity = [0.; 3];
         if self.state == State::Moving || self.nugol.is_some() && self.state==State::Custom(7) || (self.info.monster_index==75 && self.state==State::Custom(0)) || (self.data.escape_time.is_some() && self.state == State::Custom(2)) {
@@ -309,7 +332,7 @@ impl Monster {
             remaining: axes.map_or([0; 3], |a| a.map(|v| v.acceleration_remaining_ms)),
             direction: self.right as u8,
         };
-        if let Some(axis)=self.lord.as_ref().and_then(|s|s.vertical) {
+        if let Some(axis)=self.lord.as_ref().and_then(|s|s.vertical).or_else(|| self.tempester_hover()) {
             motion.velocity[2]=axis.velocity;
             motion.acceleration[2]=axis.acceleration;
             motion.remaining[2]=axis.acceleration_remaining_ms;
@@ -318,6 +341,8 @@ impl Monster {
         // 7AD951 在各端独立推进，初始同步、换主和重连均不能把入场覆盖成站立。
         let send_state = !self.eye_dying() && self.state != State::ComeIn && !self.soldier_sleeping() && (self.state_changed || last.is_none());
         let state_first = self.chandelier_falling()
+            || last.is_some() && self.tempester_hover().is_some()
+            || self.countdown_height(self.position[2])
             // 8795F4 的消失层先读原点，之后再交付跨越目标的坐标。
             || self.hakudo.is_some() && matches!(self.state, State::Attack(i) if self.data.skills[i].index == 3)
             || self.reaction.axes.is_some()
@@ -438,6 +463,7 @@ impl Monster {
                         (0.0..(map.columns() * 16) as f32).contains(&x)
                         && (0.0..(map.rows() * 12) as f32).contains(&y)})
                         && (z == self.position[2]
+                            || self.air_motion_height(z) || self.countdown_height(z)
                             || ((dying || matches!(self.state, State::Damage | State::Held)
                                 || self.act_vertical.is_some()
                                 || self.attack_can_fly()?
@@ -472,6 +498,7 @@ impl Monster {
                         self.reaction.runtime.max_height.max(z as i32);
                 }
                 self.receive_flight(&p)?;
+                self.receive_tempester_hover(&p);
                 if let Some(s)=&mut self.lord && matches!(self.state,State::Custom(0)|State::Waiting|State::Moving) {
                     s.vertical=(p.acceleration[2]!=0).then_some(crate::physics::MotionAxis{
                         position:z,velocity:p.velocity[2],acceleration:p.acceleration[2],acceleration_remaining_ms:p.remaining[2],
@@ -494,6 +521,13 @@ impl Monster {
                 }
             }
             ObjectMessage::State(p) => {
+                if p.state==18 && self.info.monster_index==60003 {
+                    let &[x,y]=p.arguments.as_slice() else{return Ok(false)};
+                    if !(0..map.columns() as i32*16).contains(&x) || !(0..map.rows() as i32*12).contains(&y){return Ok(false)}
+                    return self.begin_countdown_jump([x,y],now,false)
+                }
+                if let Some(accepted)=self.receive_desperado(p.state,&p.arguments,now)? {return Ok(accepted);}
+                if p.state>=17 && let Some(accepted)=self.receive_air_state(&p,map,now)? {return Ok(accepted);}
                 if p.state==21 && let Some(accepted)=self.receive_sacrifice_state(p.clone()){return Ok(accepted);}
                 if self.casillas.is_some() && p.state>=17 {return self.receive_casillas(map,&p,now)}
                 if self.tree.is_some() && matches!(p.state,19|20) {
@@ -699,6 +733,7 @@ impl Monster {
                     (0..=self.data.hp).contains(&p.requested),
                     "monster HP outside template"
                 );
+                if self.held_by_desperado(){return Ok(p.requested==0);}
                 if p.requested == 0 {
                     if self.is_map_monster() && self.hp > 0 {
                         self.sync.pending_death = Some(self.hp);
@@ -730,6 +765,11 @@ impl Monster {
         if self.starfish.devoured && self.hp > 0 {
             return self.assign_act_hp(0, now);
         }
+        if self.held_by_desperado(){
+            self.sync.pending_death=None;
+            self.record_lethal_hit(self.control.attacker);
+            return Ok(());
+        }
         if let Some(hp) = self.sync.pending_death.take() {
             // 已提交 835146 的 5 [5] 和零 HP 后换主，不能复活牺牲者并丢失尚未触发的 +5F8。
             if self.starfish.devoured || self.native.sacrifice && self.death.as_ref().is_some_and(|d| d.action == 5) {
@@ -745,7 +785,7 @@ impl Monster {
     }
     /// 站立状态按同步后的平面速度选取走路或待机动画。
     fn walk_state(&self) -> State {
-        if self.moving_doll() {return State::Waiting;}
+        if self.moving_doll() || self.air_drop_falling() {return State::Waiting;}
         self.sync.motion.map_or(State::Waiting, |(p, _)| {
             State::ground([p.velocity[0], p.velocity[1]])
         })
@@ -1049,6 +1089,13 @@ impl Battle {
                     && m.active() && !m.acknowledged && m.hp == 0
             }));
         }
+        // 944B43 在 13 已命中的 64 弹体上保留归属。沿 0C 同样核对目标身份和控制席。
+        if before.is_none() && sender!=self.roster.local
+            && let Some(m)=self.monsters.iter_mut().find(|m|m.desperado.is_some()
+                && m.identity()==p.target && m.master()==Some(sender) && m.active() && !m.acknowledged)
+            && m.confirm_desperado(p.attacker,p.hp,m.last.unwrap_or(m.created))? {
+            return Ok(true);
+        }
         let applied = self.receive_object(
             sender,
             ObjectMessage::Hp(HpPacket {
@@ -1058,6 +1105,9 @@ impl Battle {
             }),
             map,
         )?;
+        if applied && before.is_some() && let Some(a) = self.remote_apc(sender, p.target) {
+            a.player.runtime.confirm_desperado_actor(p.attacker);
+        }
         // 944B43 先由目标控制端的结果写生命。仅实际下降的一次回执可以启动换装。
         if applied && p.hp == 0 && before.is_some()
             && let Some(a) = self.remote_apc(sender, p.target)
@@ -1274,11 +1324,13 @@ impl Battle {
             }
         }
         let division=m.info.monster_index==71 && matches!(&message,ObjectMessage::State(p) if p.state==18);
+        let spirit_removed = m.fighting_spirit.is_some() && matches!(&message, ObjectMessage::Destroy(_));
         let accepted = m.receive(map, message)?;
         if accepted && let Some((id, start)) = m.native.repair.take() {
             let team = m.team();
             self.start_repair(team, id, start);
         }
+        if accepted && spirit_removed { self.release_fighting_spirit(); }
         if accepted && division {self.install_dragon_copies()?;}
         Ok(accepted)
     }
@@ -1429,7 +1481,20 @@ mod tests {
     mod gent_outer;
     mod gent_east;
     mod gunner_ordnance;
+    mod launcher_satellite;
+    mod launcher_laser;
+    mod launcher_heavy;
+    mod at_mechanic_air;
+    mod at_mechanic_hit;
+    mod mechanic_awakening;
+    mod mechanic_ground;
+    mod mechanic_air;
+    mod at_launcher;
     mod gunner_ammo;
+    mod at_spitfire;
+    mod at_ranger_dance;
+    mod at_ranger_twin_party;
+    mod at_ranger_crisis;
     mod gent_south;
     mod gbl_laboratory;
     mod gbl_hatchery;
@@ -1488,6 +1553,9 @@ mod tests {
     mod reflect_guard;
     mod wave_area;
     mod fighter_suplex;
+    mod ranger_awakening;
+    mod ranger_rapid;
+    mod ranger_hawk;
     mod fighter_grappler;
     mod fighter_brawler_grab;
     mod fighter_brawler_buffs;

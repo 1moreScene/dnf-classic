@@ -13,6 +13,7 @@ use dnf_pvf::Archive;
 #[derive(Default)]
 pub(super) struct TargetCursor {
     clips: Vec<EffectClip>,
+    gunner: bool,
     current: Option<Mark>,
 }
 struct Mark {
@@ -94,6 +95,17 @@ impl CharacterRuntime {
         }
         Ok(())
     }
+    /// 4F6022…4F605A 仅替换 CNGunner 的基本动作，保留公共禁用和消失动画。
+    pub(crate) fn load_gunner_target_cursor(&mut self, a: &Archive) -> Result<()> {
+        self.load_target_cursor(a)?;
+        if !self.target_cursor.gunner {
+            self.target_cursor.clips[0] = EffectClip::load(
+                a, "common/commoneffect/animation/gunneraimpointmark.ani",
+            )?;
+            self.target_cursor.gunner = true;
+        }
+        Ok(())
+    }
     /// 4F0D40 的五项实参按原顺序，观战与接收端只显示实际生成的攻击。
     pub(crate) fn start_target_cursor(
         &mut self,
@@ -128,11 +140,15 @@ impl CharacterRuntime {
                 .context("aim mark not loaded")?,
             self.resources.now_ms,
         )?;
+        // 4F6050 向主动画实例写入水平展开，同时覆盖当前帧缓存。
+        if self.target_cursor.gunner {
+            mark.layers[0].animation.set_flip_type(1);
+        }
         self.target_cursor.current = Some(mark);
         Ok(())
     }
     /// 4E48A0 正在消失的标记不再参与选点。
-    pub(crate) fn cursor_position(&self) -> Option<[i32; 2]> {
+    pub fn cursor_position(&self) -> Option<[i32; 2]> {
         self.target_cursor
             .current
             .as_ref()
@@ -164,6 +180,9 @@ impl CharacterRuntime {
         let clips = &self.target_cursor.clips;
         mark.body(&clips[usize::from(!enabled)], now)?;
         if enabled {
+            if self.target_cursor.gunner {
+                mark.layers[0].animation.set_flip_type(1);
+            }
             // 882342、88236A、882392 三次传入同一个 ETC3 槽，实例只保留一个激活动画。
             mark.attach(&clips[4], now)?;
             self.resources.play("THUNDERC_TARGET");

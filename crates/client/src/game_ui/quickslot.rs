@@ -16,6 +16,9 @@ use dnf_pvf::ui::{TextStyle, parameters::SpriteRef};
 use serde::Serialize;
 
 #[cfg(test)]
+#[path = "at_launcher_overheat.rs"]
+mod at_launcher_overheat;
+#[cfg(test)]
 #[path = "battle_mage_slot_test.rs"]
 mod battle_mage_slot_test;
 #[cfg(test)]

@@ -51,7 +51,7 @@ pub struct CountedGauge {
 impl PlayerCharacter {
     /// 各职业按 +6AC 的调用顺序提交零至多个槽。角色持有装填和次数，界面只在本帧读取。
     pub fn counted_gauges(&self) -> impl Iterator<Item = CountedGauge> + '_ {
-        self.muscle_shift_gauge().into_iter().chain(self.candy_gauge()).chain(self.grenade_gauge())
+        self.muscle_shift_gauge().into_iter().chain(self.candy_gauge()).chain(self.grenade_gauge()).chain(self.c4_gauge()).chain(self.gseries_gauge())
     }
 }
 
@@ -167,6 +167,8 @@ pub(crate) struct DelayedHits {
 
 #[derive(Default)]
 pub struct CommonSkills {
+    /// 719E38 的冰冻等级、概率与时长，仅在冰冻弹仍有余量时使用。
+    pub(in crate::jobs) bullet_data: [i32; 3],
     /// 4F8E50 的次数同步，正文是本次消耗后的绝对余量。
     pub(crate) stock_notifications: Vec<dnf_protocol::peer::SkillEffectPacket<1>>,
     /// 756090 建立独立生命值，755FF0 拦截减少请求，解除时丢弃余量。
@@ -197,6 +199,11 @@ pub struct CommonSkills {
     /// 5DB6D0 受击回调给跟随中的召唤物指定实际攻击者，命中与掉血是两个时点。
     pub(crate) follow_contact: Option<(i32, crate::action::Key)>,
     close_follow: bool,
+    pub(crate) camouflage_until: Option<i32>,
+    pub(crate) camouflage_targets: Vec<([u16;2],i32)>,
+    pub(crate) detonation: Option<super::gunner::mechanic::commands::Detonation>,
+    pub(crate) detonation_packet: Option<(dnf_protocol::peer::SkillTargetPacket,[i32;2])>,
+    pub(crate) robotics: Option<[i32;4]>,
     pub(crate) area_packet: Option<dnf_protocol::peer::SkillTargetPacket>,
     active: Vec<TimedEffect>,
     /// 场景内自动生效的被动能力，刷新时和限时效果分别重建。
@@ -205,6 +212,8 @@ pub struct CommonSkills {
     pub(super) movement_bonus: Option<ChangeStatus>,
     pub(crate) status_scan: Option<(i32, usize)>,
     pub(crate) party_targets:Vec<([u16;2],[i32;3])>,
+    /// 4E7D64 在确定本次施法之后、分配方向之前查询职业。顺序和活动表相同。
+    pub(super) party_jobs: [Option<i32>; 4],
     pub(crate) cast_targets: [Option<[u16;2]>;4],
     pub(crate) party_effect:Option<PartyEffect>,
     pub(crate) recovery_visual: Option<Box<RecoveryVisual>>,
@@ -631,6 +640,9 @@ impl CommonSkills {
         self.dispel = None;
         self.sacrifice = None;
         self.area_packet = None;
+        self.camouflage_targets.clear();
+        self.detonation=None;
+        self.detonation_packet=None;
         self.area_changes.clear();
         self.awaiting_tiger=false;
         self.pending_taunt=None;
@@ -993,7 +1005,7 @@ impl CommonSkills {
     }
 
     /// 角色持有的施法效果由统一时钟移除，受击时只查询仍在生效的实例。
-    pub(crate) fn active(&self, skill: i32) -> bool {
+    pub fn active(&self, skill: i32) -> bool {
         self.active.iter().any(|effect| effect.bound && effect.skill == skill)
             || self.super_armor.active(skill)
             || self.sustain.as_ref().is_some_and(|s| s.skill == skill)
@@ -1301,6 +1313,7 @@ pub(super) fn enter(player: &mut PlayerCharacter, request: &StateRequest) -> Res
             res.play(voice);
         }
         if env.job==1 {super::fighter::buff::start(id,res);}
+        if env.job == 2 && id == 62 {super::gunner::launcher::buff_layers(&mut player.effects,now,Some(res.animation_percent))?;}
         if matches!(env.job, 2 | 5) {super::gunner::ammo::start(id, res, env.job == 5);}
     } else {
         c.hold = [
@@ -1358,6 +1371,8 @@ pub(super) fn exit(player: &mut PlayerCharacter, request: &StateRequest) -> Resu
     }
     c.attached = None;
     c.gauge_ms = None;
+    // 换房时准备技能号已先被清除。仅撤下已有槽，不依赖尚未完成的施放号。
+    if env.job == 2 {super::gunner::launcher::buff_layers(&mut player.effects,now,None)?;}
     let Some(id) = c.preparing.take() else {
         return Ok(());
     };
@@ -1433,7 +1448,15 @@ pub(super) fn exit(player: &mut PlayerCharacter, request: &StateRequest) -> Resu
         }
         _ if env.job == 0 => super::swordman::buff::finish(s, env, &mut effect, &mut r.resources)?,
         _ if env.job == 1 => super::fighter::buff::finish(s,env,&mut effect,&mut r.resources)?,
-        _ if matches!(env.job, 2 | 5) => super::gunner::ammo::finish(s,env,&mut effect)?,
+        _ if matches!(env.job, 2 | 5) => {
+            super::gunner::ammo::finish(s,env,&mut effect)?;
+            // 728836…728878 仅在读条完成后读取四项，接收端不从自己的技能重算同伴增益。
+            if id == 46 {
+                c.robotics = Some([1,2,3,4].map(|column|s.level_data(column,s.level,Some(env))));
+                r.resources.play("POWER_UP");
+            }
+            if s.index == super::gunner::ranger::DEATH_BY_REVOLVER {r.resources.play("DEATH_BUFF");}
+        }
         _ if env.job==3 => {
             if refresh_chain && let Some(previous)=c.active.iter_mut().find(|v|v.bound && v.skill==id) {
                 effect.changes=std::mem::take(&mut previous.changes);
@@ -1454,6 +1477,9 @@ pub(super) fn exit(player: &mut PlayerCharacter, request: &StateRequest) -> Resu
     if show_icon {
         c.icon(c.active.len() - 1, now, r.height, false)?;
         r.resources.play(ICON_SOUND);
+    }
+    if matches!(env.job, 2 | 5) && id == 62 {
+        super::gunner::launcher::attach_buff(r, env.job == 5)?;
     }
     if env.job==3 && !refresh_chain {player.finish_mage_buff(id)?;} else if env.job==1 {
         player.finish_fighter_buff(id)?;
@@ -1525,6 +1551,9 @@ pub(super) fn advance(player: &mut PlayerCharacter, held: &BTreeSet<i32>) -> Res
     }
     let now = r.resources.now_ms;
     r.common_skills.tick(now, r.height, r.hp.dead)?;
+    if matches!(player.skill_environment.job, 2 | 5) {
+        super::gunner::launcher::advance_buff(r, &mut player.effects)?;
+    }
     r.sync_weapon_effects();
     let c = &mut r.common_skills;
     // 5B84F0 仅跨越启动延迟时创建一次跟随光效，5B7D80 另在每次安装 ATK 时加属性。
@@ -1684,6 +1713,7 @@ pub struct PartyEffect {
 impl CharacterRuntime {
     /// 4DBD00 筛选未死亡的友方，按席位顺序登记，排除离场玩家。
     pub fn set_party_targets(&mut self,targets:impl IntoIterator<Item=([u16;2],[i32;3])>){
+        self.common_skills.party_jobs = [None; 4];
         let list=&mut self.common_skills.party_targets;
         list.clear();
         list.extend(targets.into_iter().take(4));

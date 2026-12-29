@@ -366,12 +366,14 @@ fn at_gunner_spriggan_silver_bowgun() -> Result<()> {
         let mut out = Vec::new();
         let n = p
             .objects
-            .shoot_silver_contact(index, TARGET, now, &mut out)?
+            .shoot_bullet_impact(index, TARGET, now, &mut out)?
             .unwrap();
         let child = &mut p.objects.instances[n];
         assert_eq!(child.definition.index, 42006);
         let packet = StationaryObjectPacket::<21>::decode_body(&out[0].body)?;
-        assert_eq!(packet.owner, Some(owner));
+        assert_eq!(packet.owner, p.runtime.network_identity);
+        assert_ne!(packet.owner, Some(owner));
+        assert_eq!(packet.identity[0], owner[0]);
         assert_eq!(packet.position, [230, 302, 16]);
         assert!(
             child

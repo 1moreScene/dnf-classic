@@ -6,6 +6,8 @@ use super::{
     state::CharacterState,
 };
 use anyhow::Result;
+mod moving;
+pub(crate) use moving::{HoldFoot,MovingHold};
 
 /// 5C5940 记录原点，5C5650 逐帧给出坐标、朝向。释放参数由建立拘束的一方经 5B9200 提供。
 #[derive(Clone, Copy, Debug)]

@@ -196,17 +196,17 @@ impl Pair<'_> {
             };
             o.hit_target = Some(self.target.candidate().key);
             o.complete_notified_hit(packet, self.stop, now)?;
-            if o.silver_bullet() && o.native_controls()
+            if o.gunner_contact_pending() && o.native_controls()
                 && let Origin::Player(player, Some(i)) = &mut self.origin
             {
-                Self::silver_hit(player, *i, self.target, self.rules, now)?;
+                Self::bullet_hit(player, *i, self.target, self.rules, now)?;
             }
         }
         Ok(hit)
     }
 
     /// 6769D0 → 6BE9D0 的受体也可以是耐久物件。仍用同一份 15 和 13，子弹首次尝试后回收。
-    fn silver_hit(
+    fn bullet_hit(
         player: &mut PlayerCharacter,
         parent: usize,
         target: &mut PassiveObject,
@@ -215,7 +215,8 @@ impl Pair<'_> {
     ) -> Result<()> {
         let id = target.local_identity();
         let mut messages = Vec::new();
-        let Some(child) = player.objects.shoot_silver_contact(parent, id, now, &mut messages)? else {
+        let Some(child) = player.objects.shoot_gunner_contact(parent, id, now, &mut messages)? else {
+            player.objects.contact_messages.extend(messages);
             return Ok(());
         };
         let o = &mut player.objects.instances[child];
@@ -374,6 +375,9 @@ impl HitReceiveEnvironment for Pair<'_> {
         contact: &mut CollisionBox,
         stuck: bool,
     ) -> Result<()> {
+        if callback == HitCallback::AttackerBefore && let Origin::Player(player, Some(i))=&mut self.origin {
+            player.objects.instances[*i].adjust_contact_distance(contact);
+        }
         if receiver == 1
             && let Origin::Player(player, None) = &mut self.origin
         {
@@ -409,7 +413,7 @@ impl HitReceiveEnvironment for Pair<'_> {
                     if player.objects.instances[i].gunner_bullet {
                         let r = &mut player.runtime;
                         let bullet = &mut player.objects.instances[i];
-                        let silver = !stuck && bullet.silver_bullet()
+                        let silver = !stuck && bullet.elemental_bullet()
                             && bullet.attack.as_ref().is_some_and(|a| self.target.native_defense_response(a).damage_percent > 0);
                         let categories = silver.then(|| self.target.definition.document.categories.iter()
                             .filter_map(|tag| Doc::CATEGORIES.iter().position(|name| *name == tag))
@@ -418,6 +422,9 @@ impl HitReceiveEnvironment for Pair<'_> {
                             self.target.local_identity(), self.target.position(), *contact,
                             categories.as_deref(), r.resources.now_ms, || r.damage.random_value(),
                         )?;
+                    }
+                    if !stuck {
+                        player.reinforce_object_hit(i, self.target.local_identity(), self.target.position(), *contact);
                     }
                     let tolerance = self
                         .target

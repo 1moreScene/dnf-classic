@@ -93,6 +93,25 @@ impl MovementControlState {
             .all(|direction| *direction != MovementDirection::Stopped);
         self.apply_axis(axis, self.directions[axis], diagonal, false, physics)
     }
+    /// 原站立、移动射击与聚焦喷火器按 4C9040 逐轴安装步行参数。方向和速度来源由各状态随后设置。
+    pub(crate) fn set_walking_axes(
+        &mut self,
+        modifiers: [f32; 2],
+        physics: &mut PhysicsControlState,
+    ) -> Result<()> {
+        for (axis, parameters) in super::movement::walking_parameters(modifiers)?.into_iter().enumerate() {
+            self.set_axis_parameters(
+                axis,
+                MovementAxisControl {
+                    parameters,
+                    accept_direction_input: true,
+                    stop_at_zero_velocity: false,
+                },
+                physics,
+            )?;
+        }
+        Ok(())
+    }
     /// 原 4C8DE0 的门和逐轴短路；同方向且加速度非零时不重启此轴的剩余减速时间。
     fn set_directions_base(
         &mut self,

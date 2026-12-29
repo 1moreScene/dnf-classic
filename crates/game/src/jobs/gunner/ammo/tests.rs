@@ -2,6 +2,8 @@
 use super::*;
 use crate::{character::StateRequest, input::BindingInputContext};
 mod arrow;
+mod spitfire;
+mod at_spitfire;
 
 /// 读取真实角色、技能槽和施放环境。
 fn player(a: &Archive) -> Result<PlayerCharacter> {
@@ -221,7 +223,7 @@ fn gunner_ammo_trails_and_weapon_columns() -> Result<()> {
                 .create(template.clone(), [350., 300., 100.], true, 800)?;
             let o = p.objects.instances.last_mut().unwrap();
             o.attack.as_mut().unwrap().elemental_properties.insert(4);
-            res.install(o, &mut p.runtime, None, mode)?;
+            res.install(o, &mut p.runtime, None, mode, &mut p.skill_environment.modifier)?;
             let attack = o.attack.as_ref().unwrap();
             assert!(
                 attack.elemental_properties.contains(&3)
@@ -466,7 +468,9 @@ fn gunner_ammo_last_silver_arrow() -> Result<()> {
     )?;
     let mut p = player(&a)?;
     let res = AmmoResources::load(&a, GunnerWeapon::Bowgun)?;
-    BulletBuff {
+    BulletBuff::Loaded {
+        skill: SILVER,
+        data: [0; 3],
         count: 1,
         bonus: [-64, 9],
     }
@@ -481,14 +485,14 @@ fn gunner_ammo_last_silver_arrow() -> Result<()> {
     let o = &mut p.objects.instances[0];
     o.gunner_bullet = true;
     o.gunner_rotation = Some(0.5);
-    res.install(o, &mut p.runtime, None, 0)?;
+    res.install(o, &mut p.runtime, None, 0, &mut p.skill_environment.modifier)?;
     assert_eq!(variation(&p.runtime), 4);
     let contact = CollisionBox::from_bounds([350, 300, 100, 10, 10, 10]);
     o.bullet_contact(target, [360, 300, 10], contact, Some(&[7]), 0, || 0)?;
     o.destroy()?;
     let i = p
         .objects
-        .shoot_silver_contact(0, target, 0, &mut vec![])?
+        .shoot_bullet_impact(0, target, 0, &mut vec![])?
         .unwrap();
     let child = &mut p.objects.instances[i];
     assert_eq!(child.attack.as_ref().unwrap().damage_bonus, 0);
@@ -582,7 +586,7 @@ fn gunner_ammo_temporary_contact() -> Result<()> {
         BulletBuff::read(&actor.runtime, &mut actor.skill_environment)
             .apply(&mut actor.runtime, 0)?;
         let o = &mut actor.objects.instances[0];
-        res.install(o, &mut actor.runtime, None, 0)?;
+        res.install(o, &mut actor.runtime, None, 0, &mut actor.skill_environment.modifier)?;
         if !remote {
             let mut rng = [0, 59].into_iter();
             o.bullet_contact(target, [100, 202, 0], contact, Some(&[7, 8]), 1, || {
@@ -593,7 +597,7 @@ fn gunner_ammo_temporary_contact() -> Result<()> {
     let mut out = Vec::new();
     let n = p
         .objects
-        .shoot_silver_contact(0, target, 1, &mut out)?
+        .shoot_bullet_impact(0, target, 1, &mut out)?
         .unwrap();
     let o = &mut p.objects.instances[n];
     assert_eq!(o.definition.index, 42006);
@@ -614,8 +618,10 @@ fn gunner_ammo_temporary_contact() -> Result<()> {
     assert!(o.dead);
     assert_eq!(out.len(), 1);
     let mut packet = StationaryObjectPacket::<21>::decode_body(&out[0].body)?;
-    assert_eq!(packet.owner, Some([net, 55]));
-    assert_eq!(peer.objects.receive_silver(&packet, net, 1)?, Some(false));
+    assert_eq!(packet.owner, Some([0x111, 10000]));
+    assert_eq!(packet.identity[0], net);
+    assert_eq!(o.candidate().master, Some(Key::Character([0x111, 10000])));
+    assert_eq!(peer.objects.receive_bullet_contact(&packet, net, 1)?, Some(false));
     // 观察席的受体已经移到 209，控制席在受体 Y=202 时发出 15。
     peer.objects.instances[0].bullet_contact(
         target,
@@ -626,24 +632,27 @@ fn gunner_ammo_temporary_contact() -> Result<()> {
         || 36,
     )?;
     let mut wrong = packet.clone();
+    wrong.owner = Some([net, 55]);
+    assert_eq!(peer.objects.receive_bullet_contact(&wrong, net, 1)?, Some(false));
+    let mut wrong = packet.clone();
     wrong.position[1] += 1;
-    assert_eq!(peer.objects.receive_silver(&wrong, net, 1)?, Some(false));
+    assert_eq!(peer.objects.receive_bullet_contact(&wrong, net, 1)?, Some(false));
     for (axis, offset) in [(0, 1), (2, -1)] {
         let mut wrong = packet.clone();
         wrong.position[axis] += offset;
         let start = 4 + 2 * axis;
         wrong.data[start..start + 2].copy_from_slice(&wrong.position[axis].to_le_bytes());
-        assert_eq!(peer.objects.receive_silver(&wrong, net, 1)?, Some(false));
+        assert_eq!(peer.objects.receive_bullet_contact(&wrong, net, 1)?, Some(false));
     }
     packet.data[19] ^= 1;
-    assert_eq!(peer.objects.receive_silver(&packet, net, 1)?, Some(false));
+    assert_eq!(peer.objects.receive_bullet_contact(&packet, net, 1)?, Some(false));
     packet.data[19] ^= 1;
     assert_eq!(
         peer.objects
-            .receive_silver(&packet, passive_network(2), 1)?,
+            .receive_bullet_contact(&packet, passive_network(2), 1)?,
         Some(false)
     );
-    assert_eq!(peer.objects.receive_silver(&packet, net, 1)?, Some(true));
+    assert_eq!(peer.objects.receive_bullet_contact(&packet, net, 1)?, Some(true));
     assert_eq!(
         peer.objects.instances[1]
             .attack
@@ -652,7 +661,7 @@ fn gunner_ammo_temporary_contact() -> Result<()> {
             .damage_bonus,
         -55
     );
-    assert_eq!(peer.objects.receive_silver(&packet, net, 1)?, Some(false));
+    assert_eq!(peer.objects.receive_bullet_contact(&packet, net, 1)?, Some(false));
     out.clear();
     p.objects.publish_removals(&mut out)?;
     assert_eq!(out.len(), 1);

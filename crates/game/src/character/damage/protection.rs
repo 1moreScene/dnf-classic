@@ -192,6 +192,10 @@ impl CharacterRuntime {
 
     /// 944A37、944BED。两端只消费 14h 的第二个整数，受击状态请求和 HP 同步不重复累计。
     pub fn record_damage_report(&mut self, packet: HpDamagePacket) -> Result<()> {
+        // 944B43 普通角色从同一 14 确认受体。地图 APC 的入口在 Battle::receive_damage。
+        if !self.controlling && self.network_identity == Some(packet.target) && self.desperado_victim.is_some() {
+            self.confirm_desperado_actor(packet.attacker);
+        }
         self.record_standing_damage(&packet)?;
         if self.action.gravity_damage_tracking {
             self.action.gravity_damage_total = if self.tracks_gravity_damage() {

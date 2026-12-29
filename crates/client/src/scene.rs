@@ -335,6 +335,8 @@ pub struct Scene {
     pub(crate) touch_counted_gauges: Vec<dnf_game::jobs::common::CountedGauge>,
     /// 当前画幅和角色触控方案下需要为摇杆、技能环和按钮留出的圆。
     pub(crate) touch_status_controls: Vec<[i32; 3]>,
+    /// 职业读条和库存的控件范围与静止时矩形，待本帧按键和物品栏定位后统一避让。
+    pub(crate) touch_skill_groups: Vec<(std::ops::Range<usize>, [i32; 4])>,
     /// 窄屏队伍条、怪物血量和决斗席位按实际占用向下推移状态栏和聊天页签。
     pub(crate) touch_status_top: i32,
     /// 决斗场血条的实际下沿，触控键与倒计时都不能进入已用席位。
@@ -680,6 +682,7 @@ impl Scene {
             touch_statuses: Default::default(),
             touch_counted_gauges: Default::default(),
             touch_status_controls: Default::default(),
+            touch_skill_groups: Default::default(),
             touch_status_top: 79,
             touch_pvp_bottom: 0,
             touch_pvp_counter: None,

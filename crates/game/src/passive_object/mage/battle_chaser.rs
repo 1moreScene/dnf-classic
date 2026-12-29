@@ -65,8 +65,7 @@ impl CNChaser {
     }
     /// BD2FA4 写入单精度三角表，BD2E60 与 BD2E80 均先按 360 取正余数。
     pub(crate) fn angle(degrees: i32) -> (f64, f64) {
-        let (s, c) = f64::from(degrees.rem_euclid(360)).to_radians().sin_cos();
-        (f64::from(s as f32), f64::from(c as f32))
+        crate::numeric::degree_sin_cos(degrees)
     }
     /// 4FA8F0 按角色朝向把相对偏移转为实际坐标。
     fn relative(&self, [x, y, z]: [i32; 3]) -> [i32; 3] {

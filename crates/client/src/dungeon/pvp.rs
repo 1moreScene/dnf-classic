@@ -2,7 +2,7 @@
 use super::*;
 mod protection;
 #[cfg(test)]
-mod team_render;
+pub(super) mod team_render;
 use dnf_game::animation::CNRDAnimation;
 use dnf_game::character::movement::MovementDirection;
 use dnf_protocol::{

@@ -59,6 +59,7 @@ impl CharacterRuntime {
     /// 抓取已在碰撞阶段解除后，处理没有附加对象继续维护的致死状态九（如眩晕）。
     pub fn release_dead_hold(&mut self) {
         if self.controlling
+            && !self.held_desperado_actor()
             && self.hp.dead
             && self.action.state == CharacterState::Down
             && self.queue.pending.is_none()

@@ -1,0 +1,1822 @@
+{
+  "exe_sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "original_pvf_sha256": "5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230",
+  "scripts": {
+    "skill/atgunner/laserrifle.skl": "49c8d5794ea1cb447aceb44115862521670444e447fc1cca33b849e7e1c0783c",
+    "skill/atgunner/gatling.skl": "a085e8d490d1bbae11c6bb7b9a563811ae2fff0fc26272a2bb715b8f1f694180",
+    "skill/atgunner/flamethrower.skl": "798ef75a5cee7b2cb559c9320a2779e5252cf24f48e02b4463e992b4025f1b3a",
+    "skill/atgunner/flamethrowerboost.skl": "9217f117c2313c0a95f0ab24560913ea2f761739e73bcd462ae68506bd5eaa66",
+    "skill/atgunner/aerialgatling.skl": "e4b0dc1e289f5a6d1a05cfdfe74c7439a55a4c638c149df9a0da9adb987bbad3",
+    "skill/atgunner/steyrheavyrifle.skl": "4053ac25ce0cd9fbf98de66c6fdabbc3d8e297f275041b617988f0d28be5e806",
+    "skill/atgunner/stinger.skl": "a01f38938c946e6f82fbafef9e41f309ffbb1ccf9dd571cdc055dc8c4a916cbd",
+    "skill/atgunner/hitonsubweapon.skl": "f597ff2c4ff936de522d049dd25b08a11a8d434d8021ce96b2c0585e129909d8",
+    "skill/atgunner/uraniumbomb.skl": "fa569da87d94f2fad304f65babc33ae9d64f5e6d988b6740b20dbef758f42b5b",
+    "skill/atgunner/extruder.skl": "fd8a7c645942b10b55093e48566a12e4796f361f0d8fa98e034d974985ce9657",
+    "skill/atgunner/overheat.skl": "847d8a47c2ded2e5b9772d76e95818413d62d610d1ac57c7746bcca7ae4ae21f",
+    "skill/atgunner/ancienttrigger.skl": "b762a94203ac9f277c67882d34d0eee77e8a4ab8060827aca174771e93b7fc81",
+    "character/gunner/effect/animation/extruder/ballready1.ani": "89841e05dec3731c3d137028a3eeda8f87006a59d8148253be11b93ad27ecc27",
+    "character/gunner/effect/animation/extruder/ballready2.ani": "67e8b9d05fe45a7c5238d779ae2afcfea11ceb289c60e1db05d1b849ae8c4b51",
+    "character/gunner/effect/animation/extruder/ballready3.ani": "42ecab3f225152a3f550994a3a79c5f0d31e79bfce5e3da19c86d878af528196",
+    "character/gunner/effect/animation/extruder/ballready4.ani": "6ca6c6f1f520666fa6d87e958fb3344b6fa2b3e04e8a10275d37e1da4cbab206",
+    "character/gunner/effect/animation/extruder/ballready5.ani": "8378f539a00aa7a1d678ffe39b4f153e4847c1528471aca565b8979f6cca6804",
+    "character/gunner/effect/animation/extruder/bodycharge.ani": "c8c9a825560f9086cda5ef376b340f44f1e04e1fcb5ad408bdc093b7a3ff4a9b",
+    "character/gunner/effect/animation/extruder/bodyfullcharge.ani": "96dc05abd563419013eb1acab184ab7f17967431c011caacc3a41c305e329d4d",
+    "character/gunner/effect/animation/extruder/bodyready1.ani": "3b855d777b7f5d0992971ab06baaabbfec05bfc25b06e15915c98d8b5f17a161",
+    "character/gunner/effect/animation/extruder/bodyready2.ani": "dad2286a30a92f3163b12855e9d2cf4b2b2f1d91196f9a5f0d237a8bc195d2fb",
+    "character/gunner/effect/animation/extruder/bodyshoot1.ani": "bfb1cffed4528f71aa3cb26d81871b0f1431ae53ff43e6db5356d924be3ac941",
+    "character/gunner/effect/animation/extruder/bodyshoot2.ani": "60e3801b7bb85add3e510baefafd3907039d56dca6859dcd1dc8418967e62321",
+    "character/gunner/effect/animation/extruder/glowcharge.ani": "8245875ad642815c5b4413c24bf388e3b2db73a03bfc9413c9e7af0cac3feeab",
+    "character/gunner/effect/animation/extruder/glowfullcharge.ani": "791d15a4d8cf78ad4295b5cb75d91500cb8028b0c8094623d0cce34deeb62d7c",
+    "character/gunner/effect/animation/extruder/glowready.ani": "5a6cc1aa5f3a1460ccf3ba923724b726e5491767b783915c93ba137aff3831b1",
+    "character/gunner/effect/animation/extruder/glowshoot1.ani": "644544c8116fcf11a3b462913def3578122da3a9fde117bf4736e6797c8bd24e",
+    "character/gunner/effect/animation/extruder/glowshoot2.ani": "0f4237e7083bbcb7587b50161f5bcca1633f6635dc3f5d983ef276ddc59e77dd",
+    "character/gunner/effect/animation/extruder/glowshoot3.ani": "424fffad7aa41624cba98f3ac0eef7bee1f1bf1a9616a9a79e6a431f780d44da",
+    "character/gunner/effect/animation/extruder/glowshoot4.ani": "828c5aa9ed91e5cc4c014f2564eeb0335cf3bb540920c8c303cd4873990a2011",
+    "character/gunner/effect/animation/extruder/glowshoot5.ani": "9d1dd9abf58471c42ce73c0047f640e0cb01b52ba8ce3d68af6082a71a244562",
+    "character/gunner/effect/animation/extruder/glowshoot6.ani": "91acb5b1b432dd252ed74701250bd72d19b6a958b7e84cf2c4abae3211d7f9dc",
+    "character/gunner/effect/animation/subweapon/laserrifleeffect/atcharge_part.ani": "f5b4fa692a1e18ddb3ba712a8b599ce5aa988ec4fcd785c586e09d652ae100c9",
+    "character/gunner/effect/animation/subweapon/laserrifleeffect/atchargefulleffect.ani": "8099fda7f9e4ef8a392167e8724407be8f870ad7150ced2e66adf48a91329df4",
+    "character/gunner/effect/animation/subweapon/laserrifleeffect/atchargingeffect.ani": "116990bffcf0f991a58e0b5a4eb1dab09ff2a5991281249206ab2467e1b16089",
+    "character/gunner/effect/animation/subweapon/laserrifleeffect/atfirechargeeffect.ani": "4ed194638ecc912f94a8af49920938269c1cfb826b076c730742c40192d01d1d",
+    "character/gunner/effect/animation/subweapon/laserrifleeffect/atfrontonce1a.ani": "23fef1765ad8cdd17eef6b57e2c68240f22f1a340d9a8982ee2ddc0916668dde",
+    "character/gunner/effect/animation/subweapon/laserrifleeffect/atfrontonce1b.ani": "6ca3f90c4482ea6862dc14519bfa1661ddb2bb859faaf19e8da5d64d6f6bb0f6",
+    "character/gunner/effect/animation/subweapon/laserrifleeffect/atfrontonce2a.ani": "f999b0579fee60ccc614145c7cef86a50c0c4a9a396e92c0698fb812d73b6410",
+    "character/gunner/effect/animation/subweapon/laserrifleeffect/atfrontonce2b.ani": "5f7e0323125642a5a5221cb7f84a0dca4435522a3b8035a8dfb0bce955e1fd7b",
+    "character/gunner/effect/animation/subweapon/laserrifleeffect/atfrontrapid1a.ani": "5ed043d3588e920b63413fef7658283387e266185de68ee408c95aef96cf869b",
+    "character/gunner/effect/animation/subweapon/laserrifleeffect/atfrontrapid1b.ani": "6514ae0ba08652fdf545b435d69266113030cd7ccedb5accd0f3b509568e6080",
+    "character/gunner/effect/animation/subweapon/laserrifleeffect/atfrontrapid2a.ani": "2aeb1e0093a76ee6d72a8deed4b386999cb19d560e5b15047b42ff7f6b8767b7",
+    "character/gunner/effect/animation/subweapon/laserrifleeffect/atfrontrapid2b.ani": "66da62dafedfd8fd76e8642fb698c415316f8ed054acd8243812fb22484d3ac6",
+    "character/gunner/effect/animation/subweapon/laserrifleeffect/atfullcharge_change.ani": "fdac4187e7d839f187bffedc9995847360a8eb095a4c3273ed586076c18e8249",
+    "character/gunner/effect/animation/subweapon/laserrifleeffect/atfullcharge_charge.ani": "8a120d10c45a7cb42ee8492add718c3ef0ad2f2ce5d9e4460c72a7207e037864",
+    "character/gunner/effect/animation/subweapon/laserrifleeffect/atuprapid1a.ani": "baa1b6c7924a6d17303d887e67379928ba16971ff9bb85f7fd92d8d1f9b1035f",
+    "character/gunner/effect/animation/subweapon/laserrifleeffect/atuprapid1b.ani": "ee92a63d3312784553de3c5a9d186e85f90fd1b200bcd69b45aba0e3b56c0772",
+    "character/gunner/effect/animation/subweapon/laserrifleeffect/atuprapid2a.ani": "8c3bfeff82b6088a8211ad2325651d4fef4f6d3992581de2da9671e4447cdc84",
+    "character/gunner/effect/animation/subweapon/laserrifleeffect/atuprapid2b.ani": "0127cf6034fc313762daf0e73d779caa580f20f6d163d1252ed7cde997e67cfe",
+    "character/gunner/effect/animation/subweapon/laserrifleeffect/charge_part.ani": "df3fd5cf1e051b152c4a67f820c99b3db07e01e7089fac78d86c7f214cfccc79",
+    "character/gunner/effect/animation/subweapon/laserrifleeffect/chargefulleffect.ani": "e075ebdc4113f92f3eed7be2c30bc2f4fad6ef93cc92dd6a2f7cf7bd50cb539e",
+    "character/gunner/effect/animation/subweapon/laserrifleeffect/chargingeffect.ani": "b1be718112769422389ef3860346dbeb35c18ce781766b1ad81cfffe6867e75c",
+    "character/gunner/effect/animation/subweapon/laserrifleeffect/firechargeeffect.ani": "bfb0fed1497f43aeba3d5365907bc720fee39b8a2acd7e112a341c7f7cb6a692",
+    "character/gunner/effect/animation/subweapon/laserrifleeffect/firechargespark.ani": "a04bbdf000fc20e81283007a8b31ec2776a835079d7d4e919ff53447c15afc45",
+    "character/gunner/effect/animation/subweapon/laserrifleeffect/fireonceeffect.ani": "78da92fc9fb74c4c9764b6809a982caebd7ad73ff63f09cb7746b1ce777f0737",
+    "character/gunner/effect/animation/subweapon/laserrifleeffect/fireoncespark.ani": "f6bdfb5c3629fb139e6eb0b4fdd228359777d4b6dae15e192ece124dea8b70f4",
+    "character/gunner/effect/animation/subweapon/laserrifleeffect/firering.ani": "9afaf1441c96fe43a529b13648d1e7de93a660f2b14095f7c788d82567541436",
+    "character/gunner/effect/animation/subweapon/laserrifleeffect/frontonce1a.ani": "64b0bc04d69aa2bc862ea9dff5d08412912540fb2bb10c59dba3381f352f5ca0",
+    "character/gunner/effect/animation/subweapon/laserrifleeffect/frontonce1b.ani": "c397322b020af8594f3a07cfa51648da0a32b6f7e72da07247eca21d350f6c06",
+    "character/gunner/effect/animation/subweapon/laserrifleeffect/frontonce2a.ani": "f999b0579fee60ccc614145c7cef86a50c0c4a9a396e92c0698fb812d73b6410",
+    "character/gunner/effect/animation/subweapon/laserrifleeffect/frontonce2b.ani": "7618a753edac74bc739df2f495fd33be18dbeabe58011586d8968615d1960efd",
+    "character/gunner/effect/animation/subweapon/laserrifleeffect/frontrapid1a.ani": "64b0bc04d69aa2bc862ea9dff5d08412912540fb2bb10c59dba3381f352f5ca0",
+    "character/gunner/effect/animation/subweapon/laserrifleeffect/frontrapid1b.ani": "c397322b020af8594f3a07cfa51648da0a32b6f7e72da07247eca21d350f6c06",
+    "character/gunner/effect/animation/subweapon/laserrifleeffect/frontrapid2a.ani": "c5b46bcbb349772e7f943b48d958746b93cb896b172159b4540fe152f1d730b5",
+    "character/gunner/effect/animation/subweapon/laserrifleeffect/frontrapid2b.ani": "6865901342ae8c9e57a65b656fe2044ef7ad0e2028936dab47a3dbc06bce9094",
+    "character/gunner/effect/animation/subweapon/laserrifleeffect/fullcharge_change.ani": "e09b2ba82002337026deeabbd604300bd407ee2dd158758d703335c4d4cd7a44",
+    "character/gunner/effect/animation/subweapon/laserrifleeffect/fullcharge_charge.ani": "89f4552d711e0b058d1cf17b87ad20dbeb3827a2625d9492ee0d04f52c96c8fd",
+    "character/gunner/effect/animation/subweapon/laserrifleeffect/laserriflefullcharge1.ani": "b9027dbf89bc293a8cb64a4cba0f28f3f3914246006193ed802f75d7cfb8600e",
+    "character/gunner/effect/animation/subweapon/laserrifleeffect/laserriflefullcharge2.ani": "5ff3c8092d1b24755f74c386655804ca9f7afbd5e2fac78773c33d31b3ed733b",
+    "character/gunner/effect/animation/subweapon/laserrifleeffect/uprapid1a.ani": "64b0bc04d69aa2bc862ea9dff5d08412912540fb2bb10c59dba3381f352f5ca0",
+    "character/gunner/effect/animation/subweapon/laserrifleeffect/uprapid1b.ani": "8abd7ed9e8af0a06c8ad0d24e902790fc217542b834ea80567798eff1f82084a",
+    "character/gunner/effect/animation/subweapon/laserrifleeffect/uprapid2a.ani": "c5b46bcbb349772e7f943b48d958746b93cb896b172159b4540fe152f1d730b5",
+    "character/gunner/effect/animation/subweapon/laserrifleeffect/uprapid2b.ani": "51a8464b3dfe05a59c2c67a4a796b4bce7753312a5872068e733dbb80d172c9b",
+    "passiveobject/character/gunner/animation/extruder/ball1.ani": "36372fbd78bca3382e4d46253604c1b51870a6772e2d55b1a79f2de13947ca50",
+    "passiveobject/character/gunner/animation/extruder/ball2.ani": "5a87fdd7b15d7ffcb28e1ea203b3e34fa48b2a72c8b146834a182402061f1fa4",
+    "passiveobject/character/gunner/animation/extruder/ball3.ani": "a3f4421958f06c848fc744f12c3516aeabb03f392d873ec7702d3a5d19d415b8",
+    "passiveobject/character/gunner/animation/extruder/ball4.ani": "85a068fffabf25226ed7b7d3d6d26898779d7575b3573337abcbd2046d85a99f",
+    "passiveobject/character/gunner/animation/extruder/ball5.ani": "09565d5177df7ff401b382f7c7b9353d4c327eea8257dd2a85b6dccc6a876949",
+    "passiveobject/character/gunner/animation/extruder/charge1.ani": "304f74be9ce458a46cb4261d2d89a9b048a16bce2f046e813724a9c52e04ae2b",
+    "passiveobject/character/gunner/animation/extruder/charge2.ani": "b966ef6ee3502138be8bf91430a0cce813a1dd9d78c30b43e7e2cae703d6cde3",
+    "passiveobject/character/gunner/animation/extruder/charge3.ani": "91a35b859abbe446bb6686abcdea761aae9e1b62f84a01c591c2dc2f0cb33996",
+    "passiveobject/character/gunner/animation/extruder/charge4.ani": "53d04bed8f23b9092605baae91cbc5a60aa9d993fcf53e0145e77a9f41bfec38",
+    "passiveobject/character/gunner/animation/extruder/charge5.ani": "a719aeaac303fa8b34f91c512da96ce50e9f039ec3e5864a0653c2dbc9f1ccde",
+    "passiveobject/character/gunner/animation/extruder/exp1.ani": "13b9bd55ce8fc7727e3489a03189593a95db0cd407f9888a25474a1f2cea1a7b",
+    "passiveobject/character/gunner/animation/extruder/exp2.ani": "d0bbeb30d8721ca1c4314567e3992f0a47749c0f686c2fa18fe2ccf91a282c91",
+    "passiveobject/character/gunner/animation/extruder/exp3.ani": "673c09ea5151963bb37b83eaec90e2631f94b2fa2ecc84bee39fd477f79b87dc",
+    "passiveobject/character/gunner/animation/extruder/exp4.ani": "5471c86b25bb36ee396a2b568620365464d1eb06bf74ab5d15935076cef9b30f",
+    "passiveobject/character/gunner/animation/extruder/exp5.ani": "e788596f1e9b3a209d29b5501ecc70ecb307db831d3036749478fac8d07021d2",
+    "passiveobject/character/gunner/animation/extruder/expready1.ani": "f6888b813995cc564f8c3b6d2ff3782410edaa4df71465619596e12e2a2c9a5d",
+    "passiveobject/character/gunner/animation/extruder/expready2.ani": "66027969419ac60ee0fb11e024a1a55872b7e796a5519d1aab1e71cdd6e6cb5b",
+    "passiveobject/character/gunner/animation/extruder/fullcharge1.ani": "c968c8dc656fdd3ff2fce10e26103fc629ca3196bb57696aca5745d5a61879a2",
+    "passiveobject/character/gunner/animation/extruder/fullcharge2.ani": "0a761385c1912b1a9626972f24a13722102b7a49ec59f17d73bc739b2f6b597d",
+    "passiveobject/character/gunner/animation/extruder/startcharge.ani": "5df54bf1850f09e8703fc2554b7058551bedc1d0c2a315650a051e24ff303f69",
+    "passiveobject/character/gunner/animation/extruder/startfullcharge.ani": "0a19258efa69eb3176ec7bfe4ca4fa2b93e3196e071291e79faa34ab1db1670f",
+    "passiveobject/character/gunner/animation/extruder/stone1.ani": "fefeef597284488251bebd25cbfba9a8baccf5405327761f7c9ae7d85ac6cf1c",
+    "passiveobject/character/gunner/animation/extruder/stone2.ani": "1768dbf23ebce26c1dddfe17d91cbb0b96a75938916215c093d76e3efcfadb7c",
+    "passiveobject/character/gunner/animation/extruder/stoneparticle1.ani": "bc07c3e9661b03471217f1b4cd96cd9d6ed3cefede90b6c7bb3d2e22321e2202",
+    "passiveobject/character/gunner/animation/extruder/stoneparticle2.ani": "ec9ea1b4293c2c6d5d86a907faa96dd505e82e26937dab68a8b858c98c9f043c",
+    "passiveobject/character/gunner/animation/extruder/stoneparticle3.ani": "5b1d182ba87a8964613f729fc2e7be33c6c2f0d862b5e4bd79d9b048591014ae",
+    "passiveobject/character/gunner/animation/extruder/stoneparticle4.ani": "edb3841f314e1e88a932734347330c6b42efe9623762a0d827dfe8ef82719ab4",
+    "passiveobject/character/gunner/animation/g0/laser1.ani": "4c00f2f78094f336ef81b598d329b11423c4903add394f4ef6e632735b470f71",
+    "passiveobject/character/gunner/animation/g0/laser2.ani": "33599c9f6cfd1828d20d38cd11bf41b4e3987f704a71a12e7afecf7a9e6527a3",
+    "passiveobject/character/gunner/animation/g0/laser3.ani": "d6dbba9b7bf41220f537aba65814b59ebcf5a14623e2b7eacb21b7163c5db41d",
+    "passiveobject/character/gunner/animation/g0/laser4.ani": "1f6700cd33cc3959b90d50c6be48c38108fae88b35a0c2031b7a64fd49b80b81",
+    "passiveobject/character/gunner/animation/g0/laser5.ani": "67ce78ff208d2e0a38475a6c46c1878c79a96b25a21f2b64938c4d86ed383831",
+    "passiveobject/character/gunner/animation/g0/laserchargebig1.ani": "d68dbc9f2e4a482c6e18b9ba71f79cc61da1925cfef2dd66060315e7c669609a",
+    "passiveobject/character/gunner/animation/g0/laserchargebig2.ani": "f721189c5b2343005efd09c998ea06250708359d37ddabe0816cf98295a68330",
+    "passiveobject/character/gunner/animation/g0/laserchargebig3.ani": "857f342c6d8f7d0ffa7cffb05fbcaa087c11908c825995e146bd86248c7e367f",
+    "passiveobject/character/gunner/animation/g0/laserchargeglow.ani": "5c0c2ed83a3e3e4c7d6d8c206e9df589ff3eacfdab3798aaf72e7574695042cf",
+    "passiveobject/character/gunner/animation/g0/laserchargesmall1.ani": "290a9acd10dbd3283e3c85e2e8e0ceebc7349fbfd4d7ff54e9b15b0f14c2aa82",
+    "passiveobject/character/gunner/animation/g0/laserchargesmall2.ani": "c4d3c95886996b401bca182edd6bff7680c1cb04fb341bdf2be78cd14b4430ae",
+    "passiveobject/character/gunner/animation/g0/laserexp1.ani": "6c4acbfb5db12a34e58560c4ccc557e6a3fac74918ea4a99c4c3f20653554425",
+    "passiveobject/character/gunner/animation/g0/laserexp2.ani": "584a6370607d479f38fc2dc227debb41ce95fb78bfb6b2b9e8f6a722103947e1",
+    "passiveobject/character/gunner/animation/g0/laserexp3.ani": "492b7b0f0dcd18b30370db0f4198f7fd85a5b3e37929f6a16343c2ae9384607d",
+    "passiveobject/character/gunner/animation/g0/laserexp4.ani": "086bcf019fb3593066cb9ecb93cd76b860ab950116277e7a0419a42382cb9d11",
+    "passiveobject/character/gunner/animation/g0/laserexp5.ani": "d4f4821c4eea7cbcfa7d6f87636ddaedac645d1766a127a35502e69631f129d4",
+    "passiveobject/character/gunner/animation/laserrifle/chargedlaserend.ani": "e14560766b1d40b31bb8b110908fcce8e68c952c71d0e41b973ce8b960aa51a7",
+    "passiveobject/character/gunner/animation/laserrifle/chargedlaserend1.ani": "559dc6f1d1ad7205bbdd1da32ff8b62e29edd02bee82c91b02174f28510b4b26",
+    "passiveobject/character/gunner/animation/laserrifle/chargedlaserend2.ani": "f233f3a3f04ce51b61627feac56eb60b940f9f5855415167744a5c0b478bbe6d",
+    "passiveobject/character/gunner/animation/laserrifle/chargedlaserend3.ani": "2bc11c8e9bffcf2b6f145fff3807a5dc26da15363becc5d405529196c8e00e9e",
+    "passiveobject/character/gunner/animation/laserrifle/chargedlaserfire.ani": "de6c3bb8bf8a637d12b5b3d84ddf4cbe4462e7c72b6086bb03a2673be917c29e",
+    "passiveobject/character/gunner/animation/laserrifle/chargedlaserfire1.ani": "515d15879e081856639cfd41414308780d41cdc0ee581b449088051d4d0162f1",
+    "passiveobject/character/gunner/animation/laserrifle/chargedlaserfire2.ani": "3753d496852ec419512bde7f30c4402b46e08be8ae8a107d5af2067a9403b468",
+    "passiveobject/character/gunner/animation/laserrifle/chargedlaserfire3.ani": "85e0ec65a001df90cfab86bebe8e95b7208d02349881c299f07e3f85c6077cae",
+    "passiveobject/character/gunner/animation/laserrifle/chargedlasertile.ani": "3454d24bd14415757e29c952bae17dcb1ce8d7c51e3c10900a1d556b75c3f170",
+    "passiveobject/character/gunner/animation/laserrifle/chargedlasertile1.ani": "881de967a6d32151fff87482e545117cec460076f9c44d0ace9b0b569dfa63f6",
+    "passiveobject/character/gunner/animation/laserrifle/chargedlasertile2.ani": "9ea5ec7133a271007ad3c1c68b91f84d3b76df88d2a020e88dc1f02aa40287c0",
+    "passiveobject/character/gunner/animation/laserrifle/chargedlasertile3.ani": "15b831074717485e3d18123f5c4ad6548a84ec6ec308f07f82c526cdefe45ef0",
+    "passiveobject/character/gunner/animation/laserrifle/laserend.ani": "cc85a59f40d08c9a33881d7ab4e57f87f611d0b1bb95e5ad972cbb0613632963",
+    "passiveobject/character/gunner/animation/laserrifle/laserfire.ani": "9cdb3fbb0b5a85807b05313911d28062521323760bfdd8b5633113e2468481fd",
+    "passiveobject/character/gunner/animation/laserrifle/lasertile.ani": "03cbaf450b45c1472cc6ae4df7693e84f3074e5951a27dbae70cfbc2d4d28d8c",
+    "passiveobject/character/gunner/animation/satelaser.ani": "bf1b2b8fcd7b245c5f9e758ae3c53bbf3396bbfc2a82ed01cf5b9d2d25f21dab",
+    "passiveobject/character/gunner/animation/satelaserburn.ani": "bc5b1e7c6b3f113ed858a76754ddac062ad3d350eb48137e6ecf7b949bb043a1",
+    "passiveobject/character/gunner/animation/satelaserburndodge.ani": "a1aef4b20f430d4583ae733ef37658683b222ae78d32e7b2ef429d7fdc1dce39",
+    "passiveobject/character/gunner/animation/satelasercrash.ani": "27e292a1ec200dbb9ff49acc222ba0bf4d7280ea03d057289d37c91c9a8bc3d3",
+    "passiveobject/character/gunner/animation/satelasercrashdust.ani": "de41ff53301b3c668577b533ab8d04e28f7aa844bd4f3abec917b9596f96840c",
+    "passiveobject/character/gunner/animation/satelasercrashfloor.ani": "bda053549f9df383e825ebb1a6cf71088aa7928f4495ed76dd5003823d2375df",
+    "passiveobject/character/gunner/animation/satelaserdisappeardust.ani": "37cb0b3b5f689be48467dba235cc15285888ad5c367204b0bd4e58bd8ed90e81",
+    "passiveobject/character/gunner/animation/satelaserfloor.ani": "d8364c2cef7e8d504abca6365889fff7025b7b0e17dffed757bc67247e0c0af8",
+    "passiveobject/character/gunner/animation/satelasermove.ani": "6a95803bfa06293154c419044b7a3f481af60a3f9a671e2e77698ed24b9c5916",
+    "passiveobject/character/gunner/animation/satelaserspark.ani": "13d301eb6a37487ada304effe7900d81f9475decae99f9e506b992d2affb5c88",
+    "passiveobject/character/gunner/animation/satelasertile.ani": "206fca0971623fabf98a4363a9aa3b9cd3d9ca0985ef5dd3e0ae67e0b551094a",
+    "passiveobject/character/gunner/animation/satelaserwarning.ani": "7f51a029250bebeedcff06bbf59ca09aafe28c2bc9702094015cdd2714ddb0d0",
+    "passiveobject/character/gunner/animation/satelaserwarningfloor.ani": "66a7986ab767879735c1a0a4d19cdc4d8391e388bf4ac657392dd0291558a7ab",
+    "passiveobject/character/gunner/attackinfo/extruderexp.atk": "0f1a4965026f5004cd17b3c5fc94937bde2a6cf9bf0412b2eb74839231d98158",
+    "passiveobject/character/gunner/attackinfo/extrudermove.atk": "b4ead2ec029d06d8c92272a5823eefd8b9eb7d0883bf8d7469f19ddd84c6b246",
+    "passiveobject/character/gunner/attackinfo/g0laser.atk": "926327b3488c737dd2ffced4ab43f7aba0e516ac82d0329d94d14dc09b7d2618",
+    "passiveobject/character/gunner/attackinfo/satelaser.atk": "a277ff49f6b6d72bd4e98a841fab87ceb3eaa0da72ef81f6049005dc82c4c8a6",
+    "passiveobject/character/gunner/attackinfo/subweaponbulletlaser.atk": "ccc2ca601c1a9bdcf663bffce3fbf71ca289a45177000c8e093858b597ec7664",
+    "passiveobject/character/gunner/extruder.obj": "dd2b2074b8bd872d18d84e0704baa1131b72b35d68b9b13eb10f3f80b1f72a20",
+    "passiveobject/character/gunner/g0laser.obj": "5b23ed28cfa4454afd021f8c001df07a23c43ce3e5c40fc1aa0b275c9ce7984a",
+    "passiveobject/character/gunner/particle/extruder.ptl": "b38c73d76fa2de7c5628e6e185dfee0b4124aea79cd27bd345288e33f374ddb5",
+    "passiveobject/character/gunner/particle/extruderstone.ptl": "401cf775f0c847e31e404afdd034933cff2dd47ee985ec8db5ca2c7bafcea0ac",
+    "passiveobject/character/gunner/particle/satelaser.ptl": "629976a3a24b1997464c2719d3b5d0bbcd634c5ba17240dfaf6b96ca4f2d89d1",
+    "passiveobject/character/gunner/particle/satelaserburn.ptl": "cf061d5016b8fd06c561bc65d9266a22d0df250fc2adbf4d494ef560aa8b3cdc",
+    "passiveobject/character/gunner/satelasermanager.obj": "fb8fcd4e920b2b954a003af0c4ff4610952e04bb7e87b300f682bfc0b71b45f7",
+    "passiveobject/character/gunner/subweaponbulletlaser.obj": "48c77ec247ca7b5ef7ad10e87c2d5d44f272a7edb17b16fd242de5520a9334ff",
+    "character/gunner/animation/extruderready.ani": "90c2221d8cdc2ef954e923a8e59ab863dc690c9cdb9a0c3b9889022b9f7a8c60",
+    "character/gunner/animation/extrudercharge.ani": "9d5916a8a0a44499824560c289565b2df5140a5bae88cef1c89600b22ee77319",
+    "character/gunner/animation/extrudershoot.ani": "84b1c29dc7a2fe8e104fa195b7ef25677a0dea569bc398885d1369b180760418",
+    "character/gunner/animation/subweaponfrontrapid1.ani": "718f7ac23cd3e3b23d378c6e8e4c6801164cb0f7c0b71ad5201f1d8da754a3cd",
+    "character/gunner/animation/subweaponfrontrapid2.ani": "bf74bb2a085f169ef1481c85906b13522de4b117cebab07bb832d508b9322ede",
+    "character/gunner/animation/subweaponfrontonce2.ani": "c99dd5ca435a53240a29e4f234538bdeb7c9acc8343600128038b2b199456a72",
+    "character/gunner/atanimation/extruderready.ani": "2c0cbdb94daf82a21ae8e9b92bf9d45288bd38d359936b2340e9a005972ec021",
+    "character/gunner/atanimation/extrudercharge.ani": "e5c0e6df28aeec605da6652e998aef555ab3d43bc86d95bfc81f73ad452cf924",
+    "character/gunner/atanimation/extrudershoot.ani": "4650bebc472af9805c01054a2561ac846d8832092342a49d127fc3204ae36658",
+    "character/gunner/atanimation/subweaponfrontrapid1.ani": "862f2be4de5b2e982f63875db7636d7b72ca0fb1df3bb960b07830f631592713",
+    "character/gunner/atanimation/subweaponfrontrapid2.ani": "dafa96b1993a796b97299a372df7408c987ab35ae944f3fa2996bd210128f9e0",
+    "character/gunner/atanimation/subweaponfrontonce2.ani": "c55e1924d6db43dce65b579e0c87d6c3a7e8e4c2e010d8f6e5de57214dd77795",
+    "character/gunner/atgunner.chr": "b3f7c09b58f8e6abb88b672592f98b909cfa5bf664ecc5d6c3937d0f4d08390a",
+    "character/gunner/gunner.chr": "4b8816eaa0b42f7155bf10ea3e791b241096c6adca197813eb4ba40d88c4b268",
+    "equipment/character/atgunner.lay": "e9205bc51356a0983b52f0aae0fba9d38401c50a49b663684b70a7a837a0fd66",
+    "equipment/character/gunner.lay": "39867bf8f8759a3c4499f0083233e147bcbfc3ddc16656e33c5ba720d5f24547",
+    "equipment/character/gunner/at_custom/skill_subweaponstuckdown/stay.ani": "600274d45c70f397a768dc73f28fa2c49cde2b4e2a67151a8382bb049af7daa8",
+    "equipment/character/gunner/custom/skill_subweaponstuckdown/stay.ani": "697d67522a259e789eea3f35b502357e694f2671e984816e11fd3138187dfe16",
+    "equipment/character/gunner/weapon/hcannon/cann_nickel.equ": "9c39ce8b2704746d260856f7592771f5d55521b83b1b51a0c71ed54fd4a63bd1",
+    "equipment/character/gunner/custom/subweaponstuckdown.equ": "f629654fb5caef233065765ee1388c1b9aa9523af43932fe5a4be4592ecbe8b8",
+    "equipment/character/gunner/at_custom/subweaponstuckdown.equ": "ad022fc74678f759d9398c2cd82d7bbf6da03ee0c305bc8b79b7f57c14beda11",
+    "skill/atgunner/laserriflecharge.skl": "b6deed5801fa4b62b692844e57226811fc079f7ba37a48aca94d429bdd30e7f1",
+    "skill/atgunner/subweaponstuckdown.skl": "e51f8ed527a9e3074f974a5c3b0bb1ab389a35d3d9a9caa15fb435d731b61599",
+    "skill/atgunner/cancellaserrifle.skl": "11b4bfbe3c54b8eebf71f1c6807afc93c5f706401c124420f1f079275ba4c150",
+    "skill/atgunnerskill.lst": "54cb12ef038b924c87fc6af3555707123b8d78ae05c87e6a8f79f9782037d635",
+    "etc/etcparameter.etc": "9c1270b9236f400a9484bb3a3a34bc671f448c93ef0341dc7b62806e9d9c3281"
+  },
+  "ranges": {
+    "71A878..71A8CD": "e5beda7e133a6271757860f1c4c138a3c4b97f9869e9416f9394c4b083fca5f4",
+    "DD4D54..DD4D70": "5efdc11782246f89d1c5d82146b03c1ab332d05c359a1d6acb05b43e591ed818",
+    "705590..705704": "d77cdb81f8db44aeb0abee12a20e8362bf325d5b89a1ba82c805d756f1f11327",
+    "7012D0..701408": "b84435464fd8de25fc908b8b32232c9b39fb277ade4542202bee21a3b1e38f24",
+    "71AB36..71ABC5": "1d030de983de00a5f371c93e2c8f2209de6c8b3d69da3485d90d552787926d0c",
+    "708C71..708CAE": "2fe19b6d80c603653478e17c3b161832bebcd4153dbc8a2505bfc1440e6c82cb",
+    "67B440..67B626": "781572e0568865247468ef3fb89baf480e4ef26bca3d324f67a9dd052b6b9ffa",
+    "4DEF70..4DF043": "0da7a1fbcb57bf816ea64780b7f5deeb31437668d81370db97294470503b848f",
+    "4E9D8F..4E9DD6": "81ba05990d4b21121eccc443e28975df922a54a2948128739f932317f9cf50cd",
+    "4F8E50..4F8EBB": "3361259ff7abbe1812b408d2b78cbd6e688b5949540660f8481b822303485e24",
+    "945CFC..945D91": "5fb75799ccc2b94deb13f9890904f377201872d43ed50899f94f032d875c36be",
+    "4974D0..497560": "ef3e600740bb8427fb47509ace221bf1c422449c16bf39e63d8ad371947b1ddc",
+    "4AE1F0..4AE262": "f41b89a193837dc23fde19b97287145aa40832efb125d8a86ded55fe45fb812e",
+    "71A058..71A1B4": "9124b4d38ea2458c7d3df75ed66bf0e1f861fcb4a6a425a94826f781adac12a0",
+    "70414C..70416A": "6f04d58ac59f30934ed2fa4018c14e10638732182b643d0f806879cd90536cf5",
+    "4BBD80..4BBDF8": "682000bed060f3f3694a4d16340087f8ddfc77fd392648356b63fc72b77835ef",
+    "4A8C30..4A8D61": "872ef4f8dcebbe6f211776e7ad6b0df5c0cdee43541dabe181e7fe9a10bcca9c",
+    "ADE670..ADE708": "a361a16c15dad39db9f770b84241f1385881c898f077c1d5d728f307ac643038",
+    "4C91BE..4C9251": "39b4f8f887eaf2fc2a045e5d1a8ad5445e576499835a0f6f756d555fdb8bf875",
+    "70902C..7091DD": "82ac1890d2eb61275dcb3b86eec58271f9bb1eeaca9c1db0cefe596fab3d8cdc",
+    "716832..716874": "20a830b105aa40b3a978c949c4076e3f3533cb625cb66d14d6496b4ee6f843da",
+    "71D570..71D5A7": "fc322c067d9cc245879bfc019c5647b7e41c77bc5424cecd6c221058a69170ce",
+    "70FA2A..70FA75": "a662f351b31269a435bf6489e003445871eb8995b407265e8be7c15db2c52f87",
+    "728948..728BF8": "5c765df513f558e80782a8c8679e8c0638a2d04ad555590aa7a14de02e2d1cd3",
+    "71AABB..71AB01": "77b219449029ab25b65883c7ccf0877e9fc52323762c873523502ce331153e38",
+    "70FC46..710031": "f0c09b08789cbe7305dc5fa66ba26016a33e5f998b2e039915ea75885b956f5c",
+    "71D1CE..71D51F": "8cf7a5de3c1021755471ca6bb17408e064c3d80e97bece629c8d5470b1897bc8",
+    "72266C..722A18": "1c89524b83e43fee82de8a0d806438355d288836396fec127b58bca2f459057a",
+    "67B020..67B410": "67fdac66a2096a5379f416e9dfa0531c72032c24683f27664282d03e64306453",
+    "70FA84..70FB77": "c84d8d4d9ed31b2e3b9fa40b939abcf6718a1993ecfc324324b73bc412230f97",
+    "70CE99..70D1F4": "b9e90e9e45d87587243a9a7be67e8de0cdfa0945352df9327cebb5cd437139a1",
+    "4A8980..4A8B7B": "a25425d43b7dc0cd74ea20b65a1945a0736808f3cfaa788f045790a8d671448f",
+    "4A69C0..4A6A01": "b480e74d2b7e382defe24fa5692ba3493791a84019d159e0437119a459e66d8c",
+    "D23814..D23830": "d8de66944614306b26733501b53db987123f905a58be59e28b173653fd0cc4e6",
+    "71ACD1..71ACF3": "d5c1a085ca783342cc7f16c65adbcd77f140c61d415b4079310f82b928ffe846",
+    "72868C..728738": "a3cab923426d19da1c62cc515cd9cf32cab9f0be5dc40d07a96d476376f523cd",
+    "71DB4F..71DB9D": "c5bac2cf492b818d6dd5a37b5d18a4f848829a7a868e87810ebde9da7ee985e5",
+    "4FC5B0..4FC6B7": "a203cd6559b2664122093c97df3e1a548cda18f81c6515df694080e995e242c5",
+    "4A8E70..4A8E8F": "f69d01b6e7ca2f782d7d3591ac1ef3c0e0a290be6662be8259e56ade42561433",
+    "4A8EB0..4A8F01": "e8fab24e95616acc170e0a2c939cab6e15facc0f54965ab461eb6828e606718d",
+    "43F720..43F749": "4fb8a9b3673798e0073489442f0b38cf64f0c9209ccfbe0dfd2b652364cef12c",
+    "BC7400..BC742A": "51ee24d4d921514fa069d9033dc67943d38be9131d97a5ae2da2ac4bccffdd8d",
+    "521A60..521AD0": "3142b3ac0f32be94c01553e6c2886136ba2478b80dde4fad38bbd9d7235122ee",
+    "522D60..522E19": "da85f47916bd434c5d98bce3d6705f9d91226213af1244f073a30d4014ac6df7",
+    "520B50..520F5B": "086fc4c50a3ac965ad2377bfe4904bfe04e37342201b56b8b3c5a0f0a06d1f07",
+    "4C9040..4C9100": "f14639398a628a050b374d5ee5437afd698d73c95f8c66de76129b66c814f9dc",
+    "67A280..67AC41": "e953abae24d4d5dd552e2df14e0c77303b8a466e435b3ea27a7e917a7aa4278e",
+    "7060B0..7063D3": "9f61629ebf401cb55102c702c1ceccdd59732005c51d0d8792565f879b4a1817",
+    "711CDA..7126DB": "7e19876b01648d17ef3839abbca15e4e7881320cf99be9c30b1d789b0bd81c10",
+    "71F121..71F410": "e2a80bdf43bb826883719ace3713e63ccaa05ca7224946dd939283c83058227e",
+    "7245A3..7248A0": "e7e8d580a32dbe99ff09518ecd0a0644f82bb891a7f1896465545f5d0c47bbd7"
+  },
+  "actors": {
+    "character/gunner/animation/extruderready.ani": [
+      {
+        "[DELAY]": 630,
+        "[DAMAGE TYPE]": 1
+      },
+      {
+        "[DELAY]": 700,
+        "[DAMAGE TYPE]": 1
+      }
+    ],
+    "character/gunner/animation/extrudercharge.ani": [
+      {
+        "[DELAY]": 700,
+        "[DAMAGE TYPE]": 1
+      }
+    ],
+    "character/gunner/animation/extrudershoot.ani": [
+      {
+        "[DELAY]": 70
+      },
+      {
+        "[DELAY]": 1290
+      },
+      {
+        "[DELAY]": 630
+      }
+    ],
+    "character/gunner/animation/subweaponfrontrapid1.ani": [
+      {
+        "[DELAY]": 100
+      },
+      {
+        "[DELAY]": 100
+      },
+      {
+        "[DELAY]": 100
+      },
+      {
+        "[DELAY]": 50
+      },
+      {
+        "[DELAY]": 50
+      }
+    ],
+    "character/gunner/animation/subweaponfrontrapid2.ani": [
+      {
+        "[DELAY]": 100
+      },
+      {
+        "[DELAY]": 100
+      }
+    ],
+    "character/gunner/animation/subweaponfrontonce2.ani": [
+      {
+        "[DELAY]": 100
+      },
+      {
+        "[DELAY]": 50
+      },
+      {
+        "[DELAY]": 250
+      }
+    ],
+    "character/gunner/atanimation/extruderready.ani": [
+      {
+        "[DELAY]": 630,
+        "[DAMAGE TYPE]": 1
+      },
+      {
+        "[DELAY]": 700,
+        "[DAMAGE TYPE]": 1
+      }
+    ],
+    "character/gunner/atanimation/extrudercharge.ani": [
+      {
+        "[DELAY]": 700,
+        "[DAMAGE TYPE]": 1
+      }
+    ],
+    "character/gunner/atanimation/extrudershoot.ani": [
+      {
+        "[DELAY]": 70
+      },
+      {
+        "[DELAY]": 1290
+      },
+      {
+        "[DELAY]": 630
+      }
+    ],
+    "character/gunner/atanimation/subweaponfrontrapid1.ani": [
+      {
+        "[DELAY]": 50
+      },
+      {
+        "[DELAY]": 50
+      },
+      {
+        "[DELAY]": 100
+      },
+      {
+        "[DELAY]": 100
+      },
+      {
+        "[DELAY]": 50
+      },
+      {
+        "[DELAY]": 50
+      }
+    ],
+    "character/gunner/atanimation/subweaponfrontrapid2.ani": [
+      {
+        "[DELAY]": 100
+      },
+      {
+        "[DELAY]": 100
+      }
+    ],
+    "character/gunner/atanimation/subweaponfrontonce2.ani": [
+      {
+        "[DELAY]": 100
+      },
+      {
+        "[DELAY]": 300
+      }
+    ]
+  },
+  "selections": [
+    {
+      "job": 2,
+      "names": [
+        "GN_LASER",
+        "R_GN_LASER_SHOT",
+        "Effect/Animation/SubWeapon/LaserRifleEffect/ChargingEffect.ani",
+        "Effect/Animation/SubWeapon/LaserRifleEffect/ChargeFullEffect.ani",
+        "Effect/Animation/SubWeapon/LaserRifleEffect/FullCharge_Change.ani",
+        "Effect/Animation/SubWeapon/LaserRifleEffect/charge_part.ani",
+        "Effect/Animation/SubWeapon/LaserRifleEffect/FullCharge_Charge.ani",
+        "Effect/Animation/SubWeapon/LaserRifleEffect/FireChargeEffect.ani",
+        "GN_MVISION",
+        "Character/Gunner/Custom/SubWeaponStuckDown.equ"
+      ],
+      "muzzle": [
+        303,
+        83
+      ],
+      "glow_frame": 3,
+      "glow_layer": 1000,
+      "offset": [
+        0,
+        0
+      ],
+      "extruder": -10
+    },
+    {
+      "job": 5,
+      "names": [
+        "R_FG_LSHOT",
+        "FG_LSHOT_SHOT",
+        "Effect/Animation/SubWeapon/LaserRifleEffect/ATChargingEffect.ani",
+        "Effect/Animation/SubWeapon/LaserRifleEffect/ATChargeFullEffect.ani",
+        "Effect/Animation/SubWeapon/LaserRifleEffect/ATFullCharge_Change.ani",
+        "Effect/Animation/SubWeapon/LaserRifleEffect/ATcharge_part.ani",
+        "Effect/Animation/SubWeapon/LaserRifleEffect/ATFullCharge_Charge.ani",
+        "Effect/Animation/SubWeapon/LaserRifleEffect/ATFireChargeEffect.ani",
+        "FG_MVISION",
+        "Character/Gunner/AT_Custom/SubWeaponStuckDown.equ"
+      ],
+      "muzzle": [
+        270,
+        72
+      ],
+      "glow_frame": 4,
+      "glow_layer": 3000,
+      "offset": [
+        -25,
+        13
+      ],
+      "extruder": 0
+    }
+  ],
+  "laser_cannon": [
+    [
+      0,
+      0,
+      0,
+      [],
+      []
+    ],
+    [
+      0,
+      0,
+      32232,
+      [],
+      []
+    ],
+    [
+      0,
+      0,
+      32239,
+      [],
+      []
+    ],
+    [
+      800,
+      799,
+      0,
+      [],
+      []
+    ],
+    [
+      800,
+      799,
+      32232,
+      [],
+      []
+    ],
+    [
+      800,
+      799,
+      32239,
+      [],
+      []
+    ],
+    [
+      800,
+      800,
+      0,
+      [
+        9
+      ],
+      []
+    ],
+    [
+      800,
+      800,
+      32232,
+      [
+        9,
+        9
+      ],
+      []
+    ],
+    [
+      800,
+      800,
+      32239,
+      [
+        9,
+        9
+      ],
+      [
+        1067030938
+      ]
+    ],
+    [
+      670,
+      670,
+      0,
+      [
+        9
+      ],
+      []
+    ],
+    [
+      670,
+      670,
+      32232,
+      [
+        9,
+        9
+      ],
+      []
+    ],
+    [
+      670,
+      670,
+      32239,
+      [
+        9,
+        9
+      ],
+      [
+        1067030938
+      ]
+    ]
+  ],
+  "recoil": {
+    "boundary": [
+      [
+        39,
+        -5.001,
+        0,
+        0,
+        0
+      ],
+      [
+        39,
+        -5.001,
+        1,
+        0,
+        0
+      ],
+      [
+        39,
+        -5,
+        0,
+        1,
+        0
+      ],
+      [
+        39,
+        -5,
+        1,
+        1,
+        1
+      ],
+      [
+        39,
+        -1e-06,
+        0,
+        1,
+        0
+      ],
+      [
+        39,
+        -1e-06,
+        1,
+        1,
+        1
+      ],
+      [
+        39,
+        0,
+        0,
+        1,
+        0
+      ],
+      [
+        39,
+        0,
+        1,
+        1,
+        1
+      ],
+      [
+        39,
+        1e-06,
+        0,
+        1,
+        0
+      ],
+      [
+        39,
+        1e-06,
+        1,
+        1,
+        1
+      ],
+      [
+        39,
+        5,
+        0,
+        1,
+        0
+      ],
+      [
+        39,
+        5,
+        1,
+        1,
+        1
+      ],
+      [
+        39,
+        5.001,
+        0,
+        0,
+        0
+      ],
+      [
+        39,
+        5.001,
+        1,
+        0,
+        0
+      ],
+      [
+        40,
+        -5.001,
+        0,
+        0,
+        0
+      ],
+      [
+        40,
+        -5.001,
+        1,
+        0,
+        0
+      ],
+      [
+        40,
+        -5,
+        0,
+        1,
+        0
+      ],
+      [
+        40,
+        -5,
+        1,
+        1,
+        1
+      ],
+      [
+        40,
+        -1e-06,
+        0,
+        1,
+        0
+      ],
+      [
+        40,
+        -1e-06,
+        1,
+        1,
+        1
+      ],
+      [
+        40,
+        0,
+        0,
+        1,
+        0
+      ],
+      [
+        40,
+        0,
+        1,
+        1,
+        1
+      ],
+      [
+        40,
+        1e-06,
+        0,
+        1,
+        0
+      ],
+      [
+        40,
+        1e-06,
+        1,
+        1,
+        1
+      ],
+      [
+        40,
+        5,
+        0,
+        1,
+        0
+      ],
+      [
+        40,
+        5,
+        1,
+        1,
+        1
+      ],
+      [
+        40,
+        5.001,
+        0,
+        0,
+        0
+      ],
+      [
+        40,
+        5.001,
+        1,
+        0,
+        0
+      ],
+      [
+        71,
+        -5.001,
+        0,
+        0,
+        0
+      ],
+      [
+        71,
+        -5.001,
+        1,
+        0,
+        0
+      ],
+      [
+        71,
+        -5,
+        0,
+        0,
+        0
+      ],
+      [
+        71,
+        -5,
+        1,
+        0,
+        0
+      ],
+      [
+        71,
+        -1e-06,
+        0,
+        0,
+        0
+      ],
+      [
+        71,
+        -1e-06,
+        1,
+        0,
+        0
+      ],
+      [
+        71,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        71,
+        0,
+        1,
+        0,
+        0
+      ],
+      [
+        71,
+        1e-06,
+        0,
+        0,
+        0
+      ],
+      [
+        71,
+        1e-06,
+        1,
+        0,
+        0
+      ],
+      [
+        71,
+        5,
+        0,
+        0,
+        0
+      ],
+      [
+        71,
+        5,
+        1,
+        0,
+        0
+      ],
+      [
+        71,
+        5.001,
+        0,
+        0,
+        0
+      ],
+      [
+        71,
+        5.001,
+        1,
+        0,
+        0
+      ]
+    ],
+    "gates": [
+      [
+        1,
+        0
+      ],
+      [
+        1,
+        0
+      ],
+      [
+        1,
+        0
+      ],
+      [
+        1,
+        1
+      ]
+    ],
+    "steps": [
+      [
+        39,
+        0,
+        0,
+        -400,
+        800,
+        10,
+        790,
+        -5.0
+      ],
+      [
+        39,
+        0,
+        0,
+        -400,
+        800,
+        16,
+        800,
+        8.568167686462402e-07
+      ],
+      [
+        39,
+        0,
+        0,
+        400,
+        800,
+        10,
+        790,
+        5.0
+      ],
+      [
+        39,
+        0,
+        0,
+        400,
+        800,
+        16,
+        800,
+        -8.568167686462402e-07
+      ],
+      [
+        39,
+        0,
+        670,
+        -100,
+        200,
+        10,
+        190,
+        -5.0
+      ],
+      [
+        39,
+        0,
+        670,
+        -100,
+        200,
+        16,
+        192,
+        -3.999999523162842
+      ],
+      [
+        39,
+        0,
+        670,
+        100,
+        200,
+        10,
+        190,
+        5.0
+      ],
+      [
+        39,
+        0,
+        670,
+        100,
+        200,
+        16,
+        192,
+        3.999999523162842
+      ],
+      [
+        39,
+        191,
+        670,
+        -185,
+        370,
+        10,
+        360,
+        -5.0
+      ],
+      [
+        39,
+        191,
+        670,
+        -185,
+        370,
+        16,
+        368,
+        -0.9999996423721313
+      ],
+      [
+        39,
+        191,
+        670,
+        185,
+        370,
+        10,
+        360,
+        5.0
+      ],
+      [
+        39,
+        191,
+        670,
+        185,
+        370,
+        16,
+        368,
+        0.9999996423721313
+      ],
+      [
+        39,
+        670,
+        670,
+        -400,
+        800,
+        10,
+        790,
+        -5.0
+      ],
+      [
+        39,
+        670,
+        670,
+        -400,
+        800,
+        16,
+        800,
+        8.568167686462402e-07
+      ],
+      [
+        39,
+        670,
+        670,
+        400,
+        800,
+        10,
+        790,
+        5.0
+      ],
+      [
+        39,
+        670,
+        670,
+        400,
+        800,
+        16,
+        800,
+        -8.568167686462402e-07
+      ],
+      [
+        40,
+        0,
+        0,
+        -250,
+        500,
+        10,
+        490,
+        -5.0
+      ],
+      [
+        40,
+        0,
+        0,
+        -250,
+        500,
+        16,
+        496,
+        -1.9999996423721313
+      ],
+      [
+        40,
+        0,
+        0,
+        250,
+        500,
+        10,
+        490,
+        5.0
+      ],
+      [
+        40,
+        0,
+        0,
+        250,
+        500,
+        16,
+        496,
+        1.9999996423721313
+      ]
+    ]
+  },
+  "layers": {
+    "cast": [
+      [
+        -1,
+        0,
+        1,
+        1
+      ],
+      [
+        1,
+        0,
+        1,
+        1
+      ],
+      [
+        2,
+        0,
+        1,
+        1
+      ]
+    ],
+    "flags": {
+      "70D019": [
+        0,
+        1
+      ],
+      "71D3C6": [
+        0,
+        1
+      ],
+      "71D3FE": [
+        0,
+        1
+      ],
+      "71D421": [
+        0,
+        1
+      ],
+      "71D4BD": [
+        1,
+        1
+      ],
+      "71D50A": [
+        0,
+        1
+      ],
+      "711F31": [
+        0,
+        1
+      ],
+      "711F65": [
+        1,
+        1
+      ],
+      "711F90": [
+        1,
+        1
+      ],
+      "71F198": [
+        0,
+        1
+      ],
+      "71F1CE": [
+        0,
+        1
+      ],
+      "71219E": [
+        0,
+        1
+      ],
+      "7121C9": [
+        0,
+        1
+      ],
+      "71F268": [
+        0,
+        1
+      ],
+      "71F293": [
+        0,
+        1
+      ],
+      "71F359": [
+        0,
+        1
+      ],
+      "71F384": [
+        0,
+        1
+      ],
+      "712370": [
+        1,
+        1
+      ],
+      "7123A8": [
+        1,
+        1
+      ],
+      "7123E0": [
+        1,
+        1
+      ],
+      "71240B": [
+        1,
+        1
+      ],
+      "712436": [
+        1,
+        1
+      ],
+      "712461": [
+        1,
+        1
+      ],
+      "71248C": [
+        1,
+        1
+      ],
+      "7124BF": [
+        1,
+        1
+      ],
+      "71684D": [
+        0,
+        1
+      ],
+      "71686E": [
+        0,
+        1
+      ],
+      "7090E6": [
+        1,
+        1
+      ],
+      "709168": [
+        1,
+        1
+      ],
+      "7091D7": [
+        0,
+        1
+      ],
+      "71D5A1": [
+        0,
+        1
+      ],
+      "70FA4B": [
+        1,
+        1
+      ],
+      "70FA6F": [
+        1,
+        1
+      ]
+    }
+  },
+  "calls": [
+    "67A967",
+    "67A9C2",
+    "67B0F2",
+    "67B111",
+    "67B55F",
+    "67B5B1",
+    "686697",
+    "7074AA",
+    "70FAC8",
+    "712544",
+    "715F06",
+    "715F43",
+    "715FD0",
+    "717E50",
+    "7191F9",
+    "71922A"
+  ],
+  "targets": [
+    39,
+    12,
+    13,
+    36,
+    14,
+    40,
+    75
+  ],
+  "samples": [
+    [
+      39,
+      0,
+      0,
+      0,
+      0.0,
+      1.0,
+      24
+    ],
+    [
+      39,
+      0,
+      1,
+      0,
+      0.0,
+      1.0399999991059303,
+      48
+    ],
+    [
+      39,
+      0,
+      5,
+      1,
+      0.25,
+      1.25,
+      24
+    ],
+    [
+      39,
+      0,
+      5,
+      0,
+      0.25,
+      1.369999997317791,
+      48
+    ],
+    [
+      39,
+      1,
+      5,
+      0,
+      0.0,
+      1.0599999986588955,
+      48
+    ],
+    [
+      12,
+      0,
+      0,
+      0,
+      0.0,
+      1.0,
+      12
+    ],
+    [
+      12,
+      0,
+      1,
+      0,
+      0.0,
+      1.0399999991059303,
+      24
+    ],
+    [
+      12,
+      0,
+      5,
+      1,
+      0.25,
+      1.25,
+      12
+    ],
+    [
+      12,
+      0,
+      5,
+      0,
+      0.25,
+      1.369999997317791,
+      24
+    ],
+    [
+      12,
+      1,
+      5,
+      0,
+      0.0,
+      1.0599999986588955,
+      24
+    ],
+    [
+      13,
+      0,
+      0,
+      0,
+      0.0,
+      1.0,
+      18
+    ],
+    [
+      13,
+      0,
+      1,
+      0,
+      0.0,
+      1.0399999991059303,
+      36
+    ],
+    [
+      13,
+      0,
+      5,
+      1,
+      0.25,
+      1.25,
+      18
+    ],
+    [
+      13,
+      0,
+      5,
+      0,
+      0.25,
+      1.369999997317791,
+      36
+    ],
+    [
+      13,
+      1,
+      5,
+      0,
+      0.0,
+      1.0599999986588955,
+      36
+    ],
+    [
+      36,
+      0,
+      0,
+      0,
+      0.0,
+      1.0,
+      42
+    ],
+    [
+      36,
+      0,
+      1,
+      0,
+      0.0,
+      1.0399999991059303,
+      84
+    ],
+    [
+      36,
+      0,
+      5,
+      1,
+      0.25,
+      1.25,
+      42
+    ],
+    [
+      36,
+      0,
+      5,
+      0,
+      0.25,
+      1.369999997317791,
+      84
+    ],
+    [
+      36,
+      1,
+      5,
+      0,
+      0.0,
+      1.0599999986588955,
+      84
+    ],
+    [
+      14,
+      0,
+      0,
+      0,
+      0.0,
+      1.0,
+      12
+    ],
+    [
+      14,
+      0,
+      1,
+      0,
+      0.0,
+      1.0399999991059303,
+      24
+    ],
+    [
+      14,
+      0,
+      5,
+      1,
+      0.25,
+      1.25,
+      12
+    ],
+    [
+      14,
+      0,
+      5,
+      0,
+      0.25,
+      1.369999997317791,
+      24
+    ],
+    [
+      14,
+      1,
+      5,
+      0,
+      0.0,
+      1.0599999986588955,
+      24
+    ],
+    [
+      40,
+      0,
+      0,
+      0,
+      0.0,
+      1.0,
+      18
+    ],
+    [
+      40,
+      0,
+      1,
+      0,
+      0.0,
+      1.0399999991059303,
+      36
+    ],
+    [
+      40,
+      0,
+      5,
+      1,
+      0.25,
+      1.25,
+      18
+    ],
+    [
+      40,
+      0,
+      5,
+      0,
+      0.25,
+      1.369999997317791,
+      36
+    ],
+    [
+      40,
+      1,
+      5,
+      0,
+      0.0,
+      1.0599999986588955,
+      36
+    ],
+    [
+      75,
+      0,
+      0,
+      0,
+      0.0,
+      1.0,
+      42
+    ],
+    [
+      75,
+      0,
+      1,
+      0,
+      0.0,
+      1.0399999991059303,
+      84
+    ],
+    [
+      75,
+      0,
+      5,
+      1,
+      0.25,
+      1.25,
+      42
+    ],
+    [
+      75,
+      0,
+      5,
+      0,
+      0.25,
+      1.369999997317791,
+      84
+    ],
+    [
+      75,
+      1,
+      5,
+      0,
+      0.0,
+      1.0599999986588955,
+      84
+    ],
+    [
+      45,
+      0,
+      0,
+      0,
+      0.0,
+      1.0,
+      42
+    ],
+    [
+      45,
+      0,
+      1,
+      0,
+      0.0,
+      1.0,
+      42
+    ],
+    [
+      45,
+      0,
+      5,
+      1,
+      0.25,
+      1.25,
+      42
+    ],
+    [
+      45,
+      0,
+      5,
+      0,
+      0.25,
+      1.25,
+      42
+    ],
+    [
+      45,
+      1,
+      5,
+      0,
+      0.0,
+      1.0,
+      42
+    ],
+    [
+      71,
+      0,
+      0,
+      0,
+      0.0,
+      1.0,
+      90
+    ],
+    [
+      71,
+      0,
+      1,
+      0,
+      0.0,
+      1.0,
+      90
+    ],
+    [
+      71,
+      0,
+      5,
+      1,
+      0.25,
+      1.25,
+      90
+    ],
+    [
+      71,
+      0,
+      5,
+      0,
+      0.25,
+      1.25,
+      90
+    ],
+    [
+      71,
+      1,
+      5,
+      0,
+      0.0,
+      1.0,
+      90
+    ],
+    [
+      97,
+      0,
+      0,
+      0,
+      0.0,
+      1.0,
+      240
+    ],
+    [
+      97,
+      0,
+      1,
+      0,
+      0.0,
+      1.0,
+      240
+    ],
+    [
+      97,
+      0,
+      5,
+      1,
+      0.25,
+      1.25,
+      240
+    ],
+    [
+      97,
+      0,
+      5,
+      0,
+      0.25,
+      1.25,
+      240
+    ],
+    [
+      97,
+      1,
+      5,
+      0,
+      0.0,
+      1.0,
+      240
+    ]
+  ],
+  "toggles": [
+    [
+      0,
+      0,
+      0,
+      0,
+      [],
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      1,
+      [],
+      0
+    ],
+    [
+      0,
+      0,
+      1,
+      0,
+      [],
+      1
+    ],
+    [
+      0,
+      0,
+      1,
+      1,
+      [],
+      1
+    ],
+    [
+      0,
+      1,
+      0,
+      0,
+      [],
+      0
+    ],
+    [
+      0,
+      1,
+      0,
+      1,
+      [],
+      0
+    ],
+    [
+      0,
+      1,
+      1,
+      0,
+      [],
+      1
+    ],
+    [
+      0,
+      1,
+      1,
+      1,
+      [],
+      1
+    ],
+    [
+      1,
+      0,
+      0,
+      0,
+      [],
+      0
+    ],
+    [
+      1,
+      0,
+      0,
+      1,
+      [],
+      0
+    ],
+    [
+      1,
+      0,
+      1,
+      0,
+      [],
+      1
+    ],
+    [
+      1,
+      0,
+      1,
+      1,
+      [],
+      1
+    ],
+    [
+      1,
+      1,
+      0,
+      0,
+      [],
+      0
+    ],
+    [
+      1,
+      1,
+      0,
+      1,
+      [
+        1
+      ],
+      1
+    ],
+    [
+      1,
+      1,
+      1,
+      0,
+      [
+        0
+      ],
+      0
+    ],
+    [
+      1,
+      1,
+      1,
+      1,
+      [],
+      1
+    ]
+  ],
+  "server": {
+    "Citris60-Server/src/Citris60.Server/Handlers/Items/EquipmentDurabilityHandlers.cs": "35c085bab43423994c04a2fef9ebd1665fce4bb29db2cc4c7b8b3a5f3218e6c2",
+    "Citris60-Server/src/Citris60.Server/Net/PeerRelayServer.cs": "d280e3275d82076e7deb4e568e22e6ff334ba4eadee6a97a8186c24389c35d13"
+  }
+}

@@ -1,0 +1,121 @@
+id	name	group	path	maximum	second	fit	awakening	steel	required	interval	cost	prereqs	sha256
+1	爆炎弹	其他转职或未开放	skill/atgunner/flamebullet.skl	0 0 0 0 20		4			30	2	30		191a4ff77fd84410b38e50d914550d3a878de1257e3bff10841ea38174e83684
+2	冰冻弹	偷学	skill/atgunner/freezebullet.skl	0 10 10 10 20		4		1 50 200 4	20	2	30		c60a241fb002f6e4fbff7c747665c5321fe7551bcf8e66be55805614d78b238b
+3	上旋踢	职业通用	skill/atgunner/windmill.skl	20 20 20 20 20		0 1 2 3 4			10	2	20		93ce2eafb4b7761a80553fbe3cd39df5713e9794814cfe92b1267498ae79ec13
+4	后撩踢	职业通用	skill/atgunner/aerialknee.skl	10 10 10 10 10		0 1 2 3 4			1	3	20		1a8de3f9f6530c31c216fca43668e43dd426d25839f18f099072351adebd2f7e
+5	爆头一击	其他转职或未开放	skill/atgunner/headshot.skl	0 20 0 0 0		1			25	2	30	47 5	5bdb2deca4c5f8c67bf8f3cb117a75b7492dafa28d4f8f31df2bfe57ddd335a4
+6	钉刺射	职业通用	skill/atgunner/punisher.skl	20 20 20 20 20		0 1 2 3 4			10	2	25		4a557ee7b25faf6f1ddbd145d03b5f36949c57bdd11a36f0b817052780d4dc1e
+7	刺踢	职业通用	skill/atgunner/fastknee.skl	20 20 20 20 20		0 1 2 3 4			15	2	25		928ec277a50f1622cf8b477cd1d34b648de1171aff7a27516972a7f1d2d98c61
+8	起身上旋踢	职业通用	skill/atgunner/risingwindmill.skl	1 1 1 1 1		0 1 2 3 4			25		50	3 5	79e9a53f2a7c25218225199ce8cc20444d69ce8a41d711c270bb22865d4785c1
+9	枪舞	其他转职或未开放	skill/atgunner/randomshoot.skl	0 20 0 0 0		1			40	2	35	11 5	d272fd61842742a75260dd6d833a1875921bd245892e0df31ee4a203b4b3408f
+10	远程格挡	其他转职或未开放	skill/atgunner/bulletguard.skl	0 10 0 0 0		1			20	3	20		ebae953b528fb893f99ceabff219cdcb6ccc2aa24fc6bc041659eabfbf223959
+11	快速拔枪	偷学	skill/atgunner/fastshoot.skl	0 10 5 5 5		1		1 50 200 4	20	3	20		eb00549407342327352653ba32790350a2b78bef6745a8f30e5dce74cfe179cd
+12	M-137格林机枪	职业通用	skill/atgunner/gatling.skl	20 20 20 20 20		0 1 2 3 4			5	2	20		a085e8d490d1bbae11c6bb7b9a563811ae2fff0fc26272a2bb715b8f1f694180
+13	M-3喷火器	职业通用	skill/atgunner/flamethrower.skl	20 20 20 20 20		0 1 2 3 4			15	2	25		798ef75a5cee7b2cb559c9320a2779e5252cf24f48e02b4463e992b4025f1b3a
+14	BBQ	职业通用	skill/atgunner/aerialgatling.skl	20 20 20 20 20		0 1 2 3 4			15	2	25	4 5 12 1	e4b0dc1e289f5a6d1a05cfdfe74c7439a55a4c638c149df9a0da9adb987bbad3
+15	移动射击	其他转职或未开放	skill/atgunner/walkshoot.skl	0 10 0 0 0		1			35	3	35		9461ed91ed37c0fff3a1da93642f95bb1eaac85dfd840280d14f5005ccc3ef0e
+16	强制 - 格林机枪	职业通用	skill/atgunner/cancelgatling.skl	1 1 1 1 1		0 1 2 3 4			15		50	12 5	491eebfd5754cdfd71aa83a6129ad92c773d5a83fb5b1e3ae67ae3e1a575a91a
+17	强制 - M-3喷火器	转职	skill/atgunner/cancelflamethrower.skl	0 0 1 0 0		2			25		50	13 5	32abfa1d550134d8885cc10c26e4b56551c4072a527057bd4c5df9fa2b3c0cd3
+18	强制 - 刺踢	职业通用	skill/atgunner/cancelfastknee.skl	1 1 1 1 1		0 1 2 3 4			25		50	7 5	a3a91b59e74542baf8ed48d4262715a1f53af734ace81d788ea376fb56460778
+19	强制 - 钉刺射	职业通用	skill/atgunner/canceltreadshoot.skl	1 1 1 1 1		0 1 2 3 4			20		50	6 5	d83e06a33ce14c3093867628435b5ebfd74e93fd2f7daa6190c49577ac9cf0a6
+20	回头一击	其他转职或未开放	skill/atgunner/turningshoot.skl	0 1 0 0 0		1			30	2	30	5 3	60a74c57e3ef7a08bf5b96fe62a429e2d69a5241860604c1d2055cbae061f492
+21	重火器精通	转职	skill/atgunner/subweaponmastery.skl	0 0 10 0 0		2			20	3	20		3ed8502e30d01d134b506dbbd7c01a040fc56b293b35a50fb6107076eaae3d1e
+22	左轮精通	其他转职或未开放	skill/atgunner/reducerevolverdelay.skl	0 10 0 0 0		1			18	3	20		dd2891bb922ce85fed5eb624e4f9c85e699fba7a12286fcbf914b3c87597c48d
+23	快速填装	其他转职或未开放	skill/atgunner/reducerevolverreload.skl	0 1 0 0 0		1			18		0		309c4e48f381091dcd3a1f721c4c5820203a9d5bd165641e302a986bdf7822f9
+24	强制 - 爆头一击	其他转职或未开放	skill/atgunner/cancelheadshot.skl	0 1 0 0 0		1			35		50	5 5	7f9f35fc1c15d4f406c2c1eb4f5320d5e32aaa5fc86227ba6b1eaae01c7a0f43
+25	强制 - BBQ	职业通用	skill/atgunner/cancelaerialgatling.skl	1 1 1 1 1		0 1 2 3 4			25		50	14 5	0c88cc5ba1ed9bf4c821ca9575df7967c013933c6174a8d7e5880451774cd6f5
+26	复仇反击	其他转职或未开放	skill/atgunner/countershoot.skl	0 20 0 0 0		1			25	2	25	6 1	85c35e94f78d31c79f976b06cac87cb76841181fb7a6c19b16abcdbfb1411991
+27	RX-78追击者	职业通用	skill/atgunner/robotrx78.skl	20 20 20 20 20		0 1 2 3 4			5	2	25		4a4eb58be82612ab5978c5b8b753a01be6eff68ca47531c1fb39e4b5f9f85d66
+28	Ez-8自爆者	其他转职或未开放	skill/atgunner/robotez8.skl	0 0 0 20 0		3			18	2	30	27 1	e79b7842e5b243c4019294bbff8fe06d1c74f84e9da95f2f613c667490ad7959
+29	Ex-S毒蛇炮	其他转职或未开放	skill/atgunner/robotexs.skl	0 0 0 20 0		3			30	2	30		8545f7a707334d06a4867fe69a55ff9c4545799ae72e746f0a5d5cabbb7d087e
+30	银弹	职业通用	skill/atgunner/silverbullet.skl	20 20 20 20 20		0 1 2 3 4			5	2	25		6e6e95076d6c916cdd291bf9644db786c302804f339c65c86f545644bdf745fc
+31	穿甲弹	其他转职或未开放	skill/atgunner/improvepiercing.skl	0 0 0 0 10		4			18	3	15		242fc3bc4f3971f7010c6def8b1a7ca260698fa4c39ef6b1695e8dd48c5caa8f
+32	三重控制	其他转职或未开放	skill/atgunner/tripleclutch.skl	0 1 0 0 0		1			25		50	3 5 7 5 47 5	db777bda9bd5c33532b392ac29d518a14c3f2ceed69a46e571923e81b5c99331
+33	空中射击	职业通用	skill/atgunner/stayonjumpshoot.skl	10 10 10 10 10		0 1 2 3 4			10	3	25		0991c04996dfb220bddc0c0a12ff12bb7756bc59491cde006c76785af4671d32
+34	重火器拔击	转职	skill/atgunner/hitonsubweapon.skl	0 0 10 0 0		2			20	3	10	12 1	f597ff2c4ff936de522d049dd25b08a11a8d434d8021ce96b2c0585e129909d8
+35	音速劫击	其他转职或未开放	skill/atgunner/airraid.skl	0 20 0 0 0		1			30	2	20	3 5	43c8d815b3783eae83db7823b685e7f5d3daafdc9a44cd41c5724cd62633f2d0
+36	聚焦喷火器	转职	skill/atgunner/flamethrowerboost.skl	0 0 20 0 0		2			30	2	30	13 5	9217f117c2313c0a95f0ab24560913ea2f761739e73bcd462ae68506bd5eaa66
+37	浮空铲	职业通用	skill/atgunner/highanglesliding.skl	10 10 10 10 10		0 1 2 3 4			10	3	25		0658159709c53da7708c7a92ea42b06ea0559e318ae6e5e6be7038054bd3b875
+38	硬直弹	其他转职或未开放	skill/atgunner/improvehitdelay.skl	0 0 0 0 10		4			18	3	15		a98a4c5f14af3dcdf36ae757375a5ac04db495e6cb70ec2c4be70266ccaeeaeb
+39	激光炮	转职	skill/atgunner/laserrifle.skl	0 0 20 0 0		2			25	2	30		49c8d5794ea1cb447aceb44115862521670444e447fc1cca33b849e7e1c0783c
+40	反坦克炮	转职	skill/atgunner/steyrheavyrifle.skl	0 10 20 10 10		2		1 50 200 4	20	2	30		4053ac25ce0cd9fbf98de66c6fdabbc3d8e297f275041b617988f0d28be5e806
+41	蓄电激光炮	转职	skill/atgunner/laserriflecharge.skl	0 0 1 0 0		2			35	2	30	39 5	b6deed5801fa4b62b692844e57226811fc079f7ba37a48aca94d429bdd30e7f1
+42	危机追击者	偷学	skill/atgunner/rx78ofcrisis.skl	0 5 5 10 5		3		1 50 200 4	20	3	15	27 5	3698ddb55c4646972c977afbdfe169869ac8c0cbe0e5ac6923b5e2fc9329eba4
+43	伪装	其他转职或未开放	skill/atgunner/camouflage.skl	0 0 0 10 0		3			30	3	30		70d524d7860dc8e6b558db544059bd4142886ee074f4987af18f8d95cbe3df4c
+44	重火器奥义	转职	skill/atgunner/subweaponpowerup.skl	0 0 1 0 0		2			18		0		11aee77b6b4f1ba5ae055a113a2fb7611ace9ade5cb201edf7ccdc48c35a56a7
+45	量子爆弹	转职	skill/atgunner/uraniumbomb.skl	0 0 20 0 0		2			40	2	35	39 5	fa569da87d94f2fad304f65babc33ae9d64f5e6d988b6740b20dbef758f42b5b
+46	机械改良	其他转职或未开放	skill/atgunner/robotics.skl	0 0 0 10 0		3			18	3	30		81f7f3c5e3a7e4d4f035080b773545b4b8711e6870df918d8db77299586dcb20
+47	浮空弹	职业通用	skill/atgunner/liftshot.skl	20 20 20 20 20		0 1 2 3 4			1	2	25		ac37d484a7cfda1a757e097c51597223287b1bf73a432f816fdede4527dd91c0
+48	散弹枪	其他转职或未开放	skill/atgunner/crossshoot.skl	0 0 0 0 20		4			25	2	30		96edc7b9c3da54c90af25b738a7559fbfcfa5dbaa1463d3086c6600e456c1a6e
+49	弹匣扩充	其他转职或未开放	skill/atgunner/increasebulletbuffcount.skl	0 0 0 0 5		4			25	5	30		430b402bdfa7e3a930b1cb89c8939bf3d378120d489bc3f78b19a3a49a2a48b7
+50	机械引爆	其他转职或未开放	skill/atgunner/robotsexplosion.skl	0 0 0 10 0		3			25	3	30	27 1	2a625e77132035bfd563207a78f189e7073312f641eb5908eb89ea5b0a32d60f
+51	双鹰回旋	其他转职或未开放	skill/atgunner/doublegunhawk.skl	0 20 0 0 0		1			45	2	35	20 1 72 5 9 3	40cfe42067cd31f9954a6aded5deef5571f4b00d384e32f238ad0375bcf882fb
+52	手炮精通	转职	skill/atgunner/handcannonmastery.skl	0 0 10 0 0		2			18	3	20		0445c433dfe4132fd23bcf5a340691304879b7a9f2725e87f66d62eb88dc7815
+53	光子爆弹	其他转职或未开放	skill/atgunner/napalmbomb.skl	0 0 0 0 20		4			40	2	35	57 5	c9b8ebc8df9c5026c078f4b25d79f543d1f4e147c1e552cfe203b128d4ff8f6e
+55	漫游枪手皮甲专精	其他转职或未开放	skill/atgunner/armormasteryleatherrg.skl	0 1 0 0 0		1			0		0		8e2fca7f61b238e59cacbefcd941bef1a5d0ddb89d054b56cc017d715f954096
+56	G-14手雷	职业通用	skill/atgunner/grenadenone.skl	20 20 20 20 20		0 1 2 3 4			15	2	25		3a981c3f834ac65bb83a93fe71e1e00324be8d9b69b57fe67aa38e33a7a7ea0f
+57	G-35L感电手雷	其他转职或未开放	skill/atgunner/grenadelight.skl	0 0 0 0 20		4			25	2	30	30 5 56 1	fb3b7da9161c80d8a593bdce1082324f895315c1d20cc2f935e13fc76c97b1e6
+58	G-18C冰冻手雷	其他转职或未开放	skill/atgunner/grenadewater.skl	0 0 0 0 20		4			35	2	30	2 5 56 1	a1adb902b6f64b6adae61f1c8421a043279bb06e11daff32339a6bab1863b694
+59	空投支援	其他转职或未开放	skill/atgunner/mechadrop.skl	0 0 0 20 0		3			40	2	35	27 10	3f383840463df242d41a943b6f750e66c5b0c0b84116147a618037438081bb5b
+60	死亡左轮	其他转职或未开放	skill/atgunner/revolvercriticaldamageup.skl	0 10 0 0 0		1			30	3	30		aab541d8375514957e82a09d1e3df7fd621eced3f3179238e878ce6742d5f8db
+61	弹药专家皮甲专精	其他转职或未开放	skill/atgunner/armormasteryleathersp.skl	0 0 0 0 1		4			0		0		4ab77686f5408a2d401edbc92d67e59124b6c1e9e390e07cf22d7b551a7d51d1
+62	潜能爆发	转职	skill/atgunner/subweaponstuckdown.skl	0 0 10 0 0		2			30	3	30		e51f8ed527a9e3074f974a5c3b0bb1ab389a35d3d9a9caa15fb435d731b61599
+63	空战机械 : 狂风	其他转职或未开放	skill/atgunner/robottempester.skl	0 0 0 20 0		3			35	2	35		edfc664326c5c43efb3a5def0ac89e6097c56f893e920602f83a1ff60ebd6f5e
+71	X-1压缩量子炮	转职	skill/atgunner/extruder.skl	0 0 20 0 0		2			45	2	35	73 5 41 1 45 3	fd8a7c645942b10b55093e48566a12e4796f361f0d8fa98e034d974985ce9657
+72	多重爆头	其他转职或未开放	skill/atgunner/multiheadshot.skl	0 20 0 0 0		1			35	2	35		902832cc041483ea6888532adbc8d5094141f9766acd7f74fe00ddfeacad1c35
+73	加农炮	转职	skill/atgunner/cannonball.skl	0 0 20 0 0		2			18	2	30		31685ddc5f9645f28bb0071a7e762ceb5dacba6960cf0e3f072858ad7c9d7f98
+74	强制 - 加农炮	转职	skill/atgunner/cancelcannonball.skl	0 0 1 0 0		2			30		50	73 5	7dfebafb83006debc22ce489e6773defafbe3b2e15f8cb0a50d0440141b73511
+75	FM-92 mk2榴弹	转职	skill/atgunner/stinger.skl	0 0 20 0 0		2			35	2	35	12 5 40 5	a01f38938c946e6f82fbafef9e41f309ffbb1ccf9dd571cdc055dc8c4a916cbd
+76	闪击地雷	其他转职或未开放	skill/atgunner/flashmine.skl	0 0 0 0 20		4			20	2	30	56 3	49e73af4f054cd1deb95940afe224cc0d7be84c7cbd7802b8cc2bf302cf56859
+77	C4远程炸弹	其他转职或未开放	skill/atgunner/c4remote.skl	0 0 0 0 20		4			35	2	35	56 5 1 3	67c712d73a3decc023ea3a4a4a31ebda4046266ff7dbcc4a0659e763a86531b4
+78	尼尔狙击	其他转职或未开放	skill/atgunner/nielsniping.skl	0 0 0 0 20		4			45	2	35	48 5 77 5	3f7e82c3c7c504a39693b12c3f6c5679aef6eef453578cd85f96dff2ac2f7821
+79	G-1科罗纳	其他转职或未开放	skill/atgunner/g1.skl	0 0 0 20 0		3			20	2	30		09cbd713c4fd1770a06b5ffd84d82bd15095574e5b7f72c7d7e82e88c3ed7e10
+80	改装 : G-2旋雷者	其他转职或未开放	skill/atgunner/g2.skl	0 0 0 20 0		3			25	2	30	79 3	21e7679cf716c08761e111b8eb6adec6dd0030214adc774871797df3d2d46fa3
+81	改装 : G-3捕食者	其他转职或未开放	skill/atgunner/g3.skl	0 0 0 20 0		3			35	2	30	80 5	e02b7a580381329d8a807391171bdf0e36649972a8774791800b4933860e78a5
+82	弹药支援	其他转职或未开放	skill/atgunner/chargingsupply.skl	0 0 0 0 1		4			18		0		a88721f22ef40a09965f12307ce7c9f8f883d85b5d7544f41a292794f18dbbdd
+83	拦截机工厂	其他转职或未开放	skill/atgunner/sparrowfactory.skl	0 0 0 20 0		3			45	2	35	81 5	0f85167806fe68b57981c66abaa68a8923f7c33629cef8d3aa54b7166b31372d
+84	强制 - 后撩踢	职业通用	skill/atgunner/cancelaerialknee.skl	1 1 1 1 1		0 1 2 3 4			1		50	4 1	f1eeb7ea5395f796623f04e95b91abf482b242f9239cdc440e25ba84160c2913
+85	强制 - 浮空弹	职业通用	skill/atgunner/cancelliftshot.skl	1 1 1 1 1		0 1 2 3 4			2		10	47 1	70ee49c5c9c24f9f8ba09701ad2c517a1dbce8c654557fa1b167d5794533f929
+86	强制 - 上旋踢	职业通用	skill/atgunner/cancelwindmill.skl	1 1 1 1 1		0 1 2 3 4			25		50	3 5	c98ebc8be73234cca7c2402baeab0ba39b7f4e549c2667607b98cb2d07835ec5
+87	强制 - 手雷	其他转职或未开放	skill/atgunner/cancelgrenade.skl	0 0 0 0 1		4			25		50	56 5	d856a83817b8a702d511fc7cac0105aca28ec24895570e4b320a6d87fab4422e
+88	强制 - 反坦克炮	转职	skill/atgunner/cancelsteyrheavyrifle.skl	0 0 1 0 0		2			30		50	40 5	bfbe5bdc09c1867b73b8c6492fbcdd5eadf03b49bb4774fe37bf5f4203ff7799
+89	强制 - 激光炮	转职	skill/atgunner/cancellaserrifle.skl	0 0 1 0 0		2			35		50	39 5	11b4bfbe3c54b8eebf71f1c6807afc93c5f706401c124420f1f079275ba4c150
+90	强制 - 散弹枪	其他转职或未开放	skill/atgunner/cancelcrossshot.skl	0 0 0 0 1		4			35		50	48 5	ab033b5cbcc3695a0435442c07a93f51990cfdbafdd917e82a297e09fa33cc4d
+91	机械师布甲专精	其他转职或未开放	skill/atgunner/armormasteryclothmn.skl	0 0 0 1 0		3			1		0		3d43924995af504e94946c9a68aa3b3abdf0cc15f1e54233918dff4e94a0894c
+92	枪炮师重甲专精	转职	skill/atgunner/armormasteryheavyru.skl	0 0 1 0 0		2			1		0		d2f0858072449af3bbcb2691905901fd64af728fe37f476d82f7c1d633d16326
+93	超温重火器	觉醒	skill/atgunner/overheat.skl	0 0 0 0 0	0 0 0 0 10 0 0 0 0 0		1		45	3	30		847d8a47c2ded2e5b9772d76e95818413d62d610d1ac57c7746bcca7ae4ae21f
+94	隐匿切割	其他转职或未开放	skill/atgunner/veiledcut.skl	0 0 0 0 0	0 0 10 0 0 0 0 0 0 0		1		45	3	30		9234e1557b30d63f8cfd3d71d0ae242e9a02d49bd55228762f6f7cab4698cf2c
+95	G系扩张	其他转职或未开放	skill/atgunner/gextension.skl	0 0 0 0 0	0 0 0 0 0 0 10 0 0 0		1		45	3	30		2bf2a4a79e1c9605b27fd0ab67bd83a2aad27d528e6a679af6de40df33f72a17
+96	改装 : G-0战争领主	其他转职或未开放	skill/atgunner/g0.skl	0 0 0 0 0	0 0 0 0 0 0 20 0 0 0		1		48	2	50	81 7	5caef3273b3c68fbebbd450f1cc6a3dcc365b73003856a934d8ea013e1394162
+97	远古粒子炮	觉醒	skill/atgunner/ancienttrigger.skl	0 0 0 0 0	0 0 0 0 20 0 0 0 0 0		1		48	2	50	39 5 75 5	b762a94203ac9f277c67882d34d0eee77e8a4ab8060827aca174771e93b7fc81
+98	EMP磁暴	其他转职或未开放	skill/atgunner/empstorm.skl	0 0 0 0 0	0 0 0 0 0 0 0 0 20 0		1		48	2	50	57 5	064409a27099d12d2047bf716a6d0de958a9c9c1c76b27097f5a7b0f6471a160
+99	弹药强化	其他转职或未开放	skill/atgunner/weaponreinforce.skl	0 0 0 0 0	0 0 0 0 0 0 0 0 10 0		1		45	3	30		68cca0bcc57c5173446edb7903d2b4f864e4a7250284495cfd908ba444182b34
+100	双枪极舞刃	其他转职或未开放	skill/atgunner/twingunblade.skl	0 0 0 0 0	0 0 20 0 0 0 0 0 0 0		1		48	2	50	6 5 32 1 35 5	4716fb76f7fb9d885179baa80a228a6de1dca3c7613f9d96ed97fe943f151bfc
+169	后跳	跨职业	skill/atgunner/backstep.skl	1 1 1 1 1		0 1 2 3 4			5		30		89f44fc048e52e04ce42fed9cf67e79f1d0cea03858087737535be9f0faaf6e3
+170	强制 - 后跳	跨职业	skill/atgunner/cancelbackstep.skl	1 1 1 1 1		0 1 2 3 4			10		70	169 1	861b23fb62b2a4251fc58a7cdf229bbfa313fb8c48d7f876f4c72388861d1f69
+171	强制 - 投掷	跨职业	skill/atgunner/cancelthrowitem.skl	1 1 1 1 1		0 1 2 3 4			20		50		5421825463b93a579babe409b4d4fcde1906dda6eb5e1356779980419d878297
+172	轻甲精通	其他转职或未开放	skill/atgunner/armormasterylight.skl	0 0 0 0 0		0 1 2 3 4			1		0		d5891f8c375782cfb69a2badd03c5c198a695eb4cd67344a05313cb81967c915
+173	重甲精通	转职	skill/atgunner/armormasteryheavy.skl	0 0 1 0 0		2			1		0		788a814b0a16d89ed129c170fe2f6413093b846fb6da99447aa821dbb3e82742
+174	板甲精通	其他转职或未开放	skill/atgunner/armormasteryplate.skl	0 0 0 0 0		0 1 2 3 4			1		0		f599d7d4b59f6052b6768f247bfa8626514f648dd3887bd12ac75f59b97e43af
+175	跃翔	跨职业	skill/atgunner/jumppowerup.skl	10 10 10 10 10		0 1 2 3 4			10	3	20		ff26eacb107c43c69a1566ba1c7ff22d552df722b87b7f2d74421860c597663c
+176	远古记忆	跨职业	skill/atgunner/magicalattackup.skl	10 10 10 10 10		0 1 2 3 4			15	3	25		1b54c0ac8161adc34f3fe6598ff78effef14d4ff8dcb83a529a66ab13dacc38a
+177	投掷精通	跨职业	skill/atgunner/throwmastery.skl	10 10 10 10 10		0 1 2 3 4			10	3	25		6303ac45e00c50e3379e31f860711a3f8aedc81ea2c26618403fd20ef71d8e84
+178	物理背击	跨职业	skill/atgunner/physicalbackattackcritical.skl	10 10 10 10 10		0 1 2 3 4			20	3	20		4d7ffc25dc694c0941e4173f847784781413d1765133ce3be630551c692d059a
+179	物品分解	跨职业	skill/atgunner/disjointitem.skl	10 10 10 10 10		0 1 2 3 4			1		10		aca3f4c690506896ac366e2dd184db54f4aba895653d6ab6c75467ed23ae76ec
+180	不屈意志	跨职业	skill/atgunner/superarmoroncast.skl	10 10 10 10 10		0 1 2 3 4			15	3	25		f9c6a4ce965c734bb2be52178c98f529f328b9a52e9407422b606678817ab178
+181	精工	跨职业	skill/atgunner/compoundcraft.skl	10 10 10 10 10		0 1 2 3 4			1		10		e73db5f653884043aa3089f70efa6591e2d7896c8fce2f79021ed42c6c1f8db2
+182	纺织	跨职业	skill/atgunner/compoundweaving.skl	10 10 10 10 10		0 1 2 3 4			1		10		d937298730cc40df71b74ce3767419a9889848ef8d09b73f16be14c010fff14d
+183	机械	其他转职或未开放	skill/atgunner/compoundmachine.skl	0 0 0 5 0		3			1		10		a9a776764158340d2fdf7c17f7e366c1f72c5d4f304be60f42068446b057aac6
+184	炼金	跨职业	skill/atgunner/compoundchemistry.skl	10 10 10 10 10		0 1 2 3 4			1		10		39416630cdbb3e2d2e5e92581e4939ccc6a1666d64b85dc5346bbb120081a292
+185	皮甲精通	跨职业	skill/atgunner/armormasteryleather.skl	1 1 1 1 1		0 1 2 3 4			1		0		a13dac970cf82fcf4fa81009ca38e17592df97aa01211c7c9a6682d694e6087e
+186	物理暴击	跨职业	skill/atgunner/physicalcriticalhitup.skl	10 10 10 10 10		0 1 2 3 4			20	3	20		562e6e67405d114a404c7ee93e117526711e4141b156552c77ea200da379165d
+187	布甲精通	其他转职或未开放	skill/atgunner/armormasterycloth.skl	0 0 0 1 0		3			1		0		0a86b87c5404f2820d95d8c7eba5117f1ef7805cc0e9e0ec44da45766f35f446
+188	魔法暴击	跨职业	skill/atgunner/magicalcriticalhitup.skl	10 10 10 10 10		0 1 2 3 4			20	3	20		07425ba6907465150f88e5240f3c89e480e8b1b2cb8e4df321afaa8726a5ad3e
+189	魔法背击	跨职业	skill/atgunner/magicalbackattackcritical.skl	10 10 10 10 10		0 1 2 3 4			20	3	20		ba3a0df190cd09b7de102685905252d444c53a3163310e50e5527ef20729832e
+190	受身蹲伏	跨职业	skill/atgunner/quickstanding.skl	1 1 1 1 1		0 1 2 3 4			1		10		4059652bb7028415bc96f5393ead8e875a22fa5b9db664ebbb88c6f64bb937d2
+200	公会 : 增加角色属性	跨职业	skill/atgunner/statusup.skl	8 8 8 8 8		0 1 2 3 4			2	2	0		2d5e397b9fe4caf30456697cb1d771b42620bcc94ad613f6ba085742ca401847
+201	公会 : 极速成长	跨职业	skill/atgunner/experienceup.skl	8 8 8 8 8		0 1 2 3 4			1	2	0		e58993e649170b96b6f74d0c4ba3622a7818af3b8de5fc87af67885894a03f6d
+191	附魔	跨职业	skill/atgunner/enchant.skl	10 10 10 10 10		0 1 2 3 4			60		0		19e3922ffa5ad05a51e17c0cd83725ac277584f446272febd252e6a753c1890c
+192	制作召唤人偶	跨职业	skill/atgunner/dollmaking.skl	10 10 10 10 10		0 1 2 3 4			60		0		92e4ef66b3cf4e0bd0712170700b2f33ff086643057d73a5c0038afb64578fe7
+193	炼金术	跨职业	skill/atgunner/alchemy.skl	10 10 10 10 10		0 1 2 3 4			60		0		10feae957e989952eee17c5d2946024b974c7ba68f85dca840cf1bdca25b70e7
+194	开启分解商店	跨职业	skill/atgunner/opendisjointshop.skl	10 10 10 10 10		0 1 2 3 4			60		0		40bbe39a66698658edb485a56b590eef031b536ef4300a309dab5b87cb2090b6

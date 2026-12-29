@@ -10,6 +10,10 @@ pub(crate) use editor::Settings;
 use editor::{Editor, Geometry};
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+pub(crate) use tests::spitfire::Fingers;
+#[cfg(test)]
+pub(crate) use tests::at_spitfire_support::Support;
 use crate::{font::Font, scene::Scene};
 use anyhow::Result;
 use dnf_game::{
@@ -170,7 +174,8 @@ impl Pad {
     /// 记录状态图标和说明需要避开的按键圆，含自定义位置和临时挪动的独立键。
     pub(crate) fn reserve_status_space(&mut self, scene: &mut Scene) {
         if scene.touch_controls
-            && (!scene.touch_statuses.is_empty() || !scene.touch_counted_gauges.is_empty())
+            && (!scene.touch_statuses.is_empty() || !scene.touch_counted_gauges.is_empty()
+                || !scene.touch_skill_groups.is_empty())
         {
             self.project_controls(scene);
             scene.touch_status_controls.extend(

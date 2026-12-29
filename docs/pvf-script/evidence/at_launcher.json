@@ -1,0 +1,1809 @@
+{
+  "exe": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "pvf": "5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230",
+  "relay": "d280e3275d82076e7deb4e568e22e6ff334ba4eadee6a97a8186c24389c35d13",
+  "files": {
+    "character/gunner/atanimation/ancienttriggerready.ani": "a77b70eba4f84df6a82f7b04ea68e090124ad3ddb485ab66cb7952527a35f53a",
+    "character/gunner/atanimation/ancienttriggerride.ani": "deeb198b47a1207b51aa5f7538cb5b6cdcddf9d534b251b19c363b105d6223c2",
+    "character/gunner/atgunner.chr": "b3f7c09b58f8e6abb88b672592f98b909cfa5bf664ecc5d6c3937d0f4d08390a",
+    "data/skill/gunner.sd": "45166697993d87d64f4d4043cb53133ab62adda99b1b5f0d19784095ec32f10d",
+    "passiveobject/character/gunner/ancienttrigger.obj": "62c5430bfb28eb252155874ccd2f9cb9a165348669fe9cb9f30e6d4cfe5c9356",
+    "passiveobject/character/gunner/animation/ancienttrigger/appearsmoke1.ani": "21c44b0ed8f86b1aa50f899a2237c234d1f6ba9c61c65fecc66c411bf25e4ccf",
+    "passiveobject/character/gunner/animation/ancienttrigger/appearsmoke2.ani": "7989d9dc2ea3af4f881c5df65a135bf93e41f7fdd00b021bb799ff5048cb9ebb",
+    "passiveobject/character/gunner/animation/ancienttrigger/appearsmoke3.ani": "71c333ea05f163f6b0916c6c203241ee4ce2f1dd1db96577d801fa05d67fbe6c",
+    "passiveobject/character/gunner/animation/ancienttrigger/appearsmoke4.ani": "ebf0bb6b696024e33f918a7109ca831f7025a668f652fe6ef37e6f6e9768b8e7",
+    "passiveobject/character/gunner/animation/ancienttrigger/body1.ani": "a20539bb1a557cc566f44663dce481bd22f1988bc9bb6573090c592f1f1f32fc",
+    "passiveobject/character/gunner/animation/ancienttrigger/body2.ani": "38e51015c9919f7f076cd276658e8c132187b95c040630487df746c42b3a9b27",
+    "passiveobject/character/gunner/animation/ancienttrigger/body3.ani": "6144a4034f0159e0bed8ef41325610d0c4d9dcdbb3e6d003be06fcfbf74a2802",
+    "passiveobject/character/gunner/animation/ancienttrigger/body4.ani": "9ef8f3535269cbb4b7a73abc2be644d38a16b3848b7eb84c5e87b797e895c4c7",
+    "passiveobject/character/gunner/animation/ancienttrigger/body5.ani": "c52c5dba1fc7d1ab22418c7c4350430112e5768d4f405e0639f639315a82c18a",
+    "passiveobject/character/gunner/animation/ancienttrigger/destroyparticle1.ani": "71506959ff4d46074f798a06214d8e2882b76dd17d24caaade1f8c6861698e84",
+    "passiveobject/character/gunner/animation/ancienttrigger/destroyparticle2.ani": "b9f53de6902949e75a5866d67f17a9fa61719cb8129b1e602ac1c07be80d5c4a",
+    "passiveobject/character/gunner/animation/ancienttrigger/destroyparticle3.ani": "146dcc9f5b54cb884f8cb377661311792cd33e7e2d6dd11e31c59d84abc2ee6f",
+    "passiveobject/character/gunner/animation/ancienttrigger/destroyparticle4.ani": "b1e80fabc8bc354fe75041100152ba17f60cd2aad7030d9a83636a1832f12443",
+    "passiveobject/character/gunner/animation/ancienttrigger/destroyparticle5.ani": "e9e14934939df87f0b39080378609364d0cb83a2081d600f428beb7a086a708e",
+    "passiveobject/character/gunner/animation/ancienttrigger/destroyparticle6.ani": "197da85f42259582fd362579c335d0755b134f35a2dd4a75a22741e35668dd8f",
+    "passiveobject/character/gunner/animation/ancienttrigger/destroyparticle7.ani": "9d68432ac4130f44a77f686b83789e0fa4767ebc904aa651848d6a21b7363100",
+    "passiveobject/character/gunner/animation/ancienttrigger/disappear1.ani": "3f2d696c401b1bf8e6fbeefc9bbf4625409ceca49d9f47a77bb1a9f0971bc0f3",
+    "passiveobject/character/gunner/animation/ancienttrigger/disappear2.ani": "c3d84580f692f18bc9f8281fb2c51d75670a1d13156ec28a74eff64b44fb9c65",
+    "passiveobject/character/gunner/animation/ancienttrigger/disappear3.ani": "3a8bbb7222136c0ccdf2f6f1ae7aa3f160947974d74905f4e78725b5ec9f06ed",
+    "passiveobject/character/gunner/animation/ancienttrigger/disappear4.ani": "932e155f836f56794b2d9264c5a6dd213cee0bc51d1514c1dc6adebef5d83e37",
+    "passiveobject/character/gunner/animation/ancienttrigger/fullbackground1.ani": "bc00cb981d331e2db274dea4e7f1d2dec106b9228e7c26b228aa97d7b0bc701a",
+    "passiveobject/character/gunner/animation/ancienttrigger/fullbackground2.ani": "0452797a9a445b635c695dbe335f2e0bba4ec8af8b693960d5ddaf9baf01be3a",
+    "passiveobject/character/gunner/animation/ancienttrigger/fullbodylight1.ani": "be6cc47a3ec06142237373d1469488a8dcd2572f8b2eae94aa9e0a36db6448ec",
+    "passiveobject/character/gunner/animation/ancienttrigger/fullbodylight2.ani": "6154c595cbcb4bfbb190a3d1a59e36204c983eef8a6b912cdd7f042422863a4c",
+    "passiveobject/character/gunner/animation/ancienttrigger/fullcircle.ani": "df7c70107e1a13d864a2d4b238d7ec513189292ba41b5f1675c91f2d73055f18",
+    "passiveobject/character/gunner/animation/ancienttrigger/fulldust1.ani": "1a7878cd1518292f5088c47f05e3d0586e5d531cbff9c4af45a7ff39cff9be9b",
+    "passiveobject/character/gunner/animation/ancienttrigger/fulldust2.ani": "ce911289f22dbc6ebb0fb3fe03e1f01159aaa999d16817188ad7c4b796acf358",
+    "passiveobject/character/gunner/animation/ancienttrigger/fullelectric1.ani": "4f59a981ba63941037fe9c0f8767e5c0ea3cd33a65d34e79971860633047fb4a",
+    "passiveobject/character/gunner/animation/ancienttrigger/fullelectric2.ani": "12ea58c6a80584070562362be3e18f1f9be3ffaf40a5be1e3930a7f35088906e",
+    "passiveobject/character/gunner/animation/ancienttrigger/fullelectric3.ani": "d285994952d5269385f085a468d2172c6476f6317490590f14a07ca8a19c33a5",
+    "passiveobject/character/gunner/animation/ancienttrigger/fullelectric4.ani": "a8709ea72b7bb468b705ae50194e2fa0d1da6dd494c439c7c1227803cebd4d45",
+    "passiveobject/character/gunner/animation/ancienttrigger/fullextendelectric1.ani": "b8dc4edd5ea777760787da0a8fe9671348fd0142483e39d8bb38a5330e5464a0",
+    "passiveobject/character/gunner/animation/ancienttrigger/fullextendelectric2.ani": "44cad853582f8e98c5f3036e49a478783b5a766bd21de5477f671acf0bde5878",
+    "passiveobject/character/gunner/animation/ancienttrigger/fullextendelectric3.ani": "9163e740ff521af1377bcce38358cd7f5867c1b8a83d193b4f8d5d8aad911904",
+    "passiveobject/character/gunner/animation/ancienttrigger/fullextendelectric4.ani": "c5f5af567ea509265d7380cbcc67f25043fb9a1c26bf9902cb3e6182402ffad0",
+    "passiveobject/character/gunner/animation/ancienttrigger/fullfrontlight.ani": "15158696e07e6cf9746f51093f7a5e53bf8bd724afb4598851f718097f569d8d",
+    "passiveobject/character/gunner/animation/ancienttrigger/fulllaserend1.ani": "3a61e0de5d9bb00707991f9ddef8dea54c5ab03015946c735e67d1a7f05e34b6",
+    "passiveobject/character/gunner/animation/ancienttrigger/fulllaserend2.ani": "5975846cec6e7baca7c6f85d7cd3bb1f14334a02f0133b97c619c33ef1b14317",
+    "passiveobject/character/gunner/animation/ancienttrigger/fulllaserenddisappear1.ani": "d18345a772bd164af687ee5f55844ea66e003250c754004a314f92f90c6438c7",
+    "passiveobject/character/gunner/animation/ancienttrigger/fulllaserenddisappear2.ani": "757fe695536ee5d63f2f41002cb57adb0ac88ba6a8f8c0397f2c6c2109cc562b",
+    "passiveobject/character/gunner/animation/ancienttrigger/fulllasertile1.ani": "de0c8f1daea80fa23a0669e2580de0fcabd782809ddd04594af66b4b5be716e2",
+    "passiveobject/character/gunner/animation/ancienttrigger/fulllasertile2.ani": "393968471dafe52caf22744c8a6985fc36d2b995aa727ebd667a81d0a104d1d8",
+    "passiveobject/character/gunner/animation/ancienttrigger/fulllasertiledisappear1.ani": "6b19cc0010a7957afab8c8a09a9492358ab5785b79f51bd0718fb978dee47aa2",
+    "passiveobject/character/gunner/animation/ancienttrigger/fulllasertiledisappear2.ani": "02380e4c19b3882fa7114499470eb8f95539dabec33e242cd318832f97a15402",
+    "passiveobject/character/gunner/animation/ancienttrigger/fullmuzzle1.ani": "f2ca42f9f4e9cc8c0883a672e193bcb2ec840dd2d7b96df3c5836bd396260437",
+    "passiveobject/character/gunner/animation/ancienttrigger/fullmuzzle2.ani": "22d637a183b13444f6bf1e27789ba5e234fbf49cc86370ec71276227b761e090",
+    "passiveobject/character/gunner/animation/ancienttrigger/fullshadow.ani": "66b0279427b3adc384aa06cdc88457a594cfed325772d066644c0476fc534c1f",
+    "passiveobject/character/gunner/animation/ancienttrigger/fullspark.ani": "b55c94370d0b5423443225efcd44ea85ec572562fbce18bb923c7e6a18228120",
+    "passiveobject/character/gunner/animation/ancienttrigger/gaugecharge1.ani": "2f04ae123387ca5b4fffcbcf0e30bbf8d9274b66546bcd1e81747c572fe4d796",
+    "passiveobject/character/gunner/animation/ancienttrigger/gaugecharge2.ani": "8d11f20e2d05d7cf87195473da85a0e61ca794286cfdc21fbcf8d11eb4154339",
+    "passiveobject/character/gunner/animation/ancienttrigger/gaugefull1.ani": "98f0ecdcc0b146638b823260c75270073aa51ebc96731cfaacd6889438ed8867",
+    "passiveobject/character/gunner/animation/ancienttrigger/gaugefull2.ani": "cc000dd26eea8affe66122522036276f1377d17fb32b8d844791fc4befdfa2ed",
+    "passiveobject/character/gunner/animation/ancienttrigger/gaugefullshot.ani": "2fbd30871d44df33537b62a419044211b69efde09030a6147962e8849e4b9ff4",
+    "passiveobject/character/gunner/animation/ancienttrigger/gaugeready.ani": "8e65cd00c535e89b84c5b3bf693d30c84695715eafd0bf26b5cbb19f6af1dddf",
+    "passiveobject/character/gunner/animation/ancienttrigger/gaugeshot.ani": "f258e8a9ef36ee9232f612a827f71391a679e632b393434c210359b967050915",
+    "passiveobject/character/gunner/animation/ancienttrigger/hitappear.ani": "d004b75e2e3c5db3a7a95872c2486337f75af0f115eff7ce54ed4b433dd054b7",
+    "passiveobject/character/gunner/animation/ancienttrigger/hitmain.ani": "af747492d56ca94cbb77a57d192865b36990560e7f9d73cded26fb7804d1f5fa",
+    "passiveobject/character/gunner/animation/ancienttrigger/hitsub.ani": "8d1d1af7e10c787b48239a80048371fe78296305ab31a7f63bf79cc62a08637b",
+    "passiveobject/character/gunner/animation/ancienttrigger/mainelectric.ani": "ea19695a5c3a93c3503d10515144c29639c96735d0972ba4c95b4e156cb107fd",
+    "passiveobject/character/gunner/animation/ancienttrigger/mainelectricdisappear.ani": "b29f7c0fa82ec6863ef7148201c6f811a75860bfb919cf660ca9a411802bb48f",
+    "passiveobject/character/gunner/animation/ancienttrigger/mainfire1.ani": "4cf0ba5998f768be675638b874e78e8bdc9ad33bbf020b7d066a5b233dfc6987",
+    "passiveobject/character/gunner/animation/ancienttrigger/mainfire2.ani": "2796160f7c5d1e3a7662a5cb8fbcd0580efd23960c81aafdec5795c7bc40fd04",
+    "passiveobject/character/gunner/animation/ancienttrigger/mainlaserend1.ani": "281f097f776d0de871023a1ce5efe27faaeeeb3e35a1de22cd31d44e587a17d7",
+    "passiveobject/character/gunner/animation/ancienttrigger/mainlaserend2.ani": "6765ec1f75298d9f3c5f83c527bbc608890426c9816aa1c2349302e183590ad1",
+    "passiveobject/character/gunner/animation/ancienttrigger/mainlaserenddisappear1.ani": "5aa9a04f2afdbac38877e2d374081fbb18a0b9051a1ea9bfde1e742b522a7675",
+    "passiveobject/character/gunner/animation/ancienttrigger/mainlaserenddisappear2.ani": "3e16e02881392dbf734370550f92f3019d2172c0f3e42522c078210f74a7f8f9",
+    "passiveobject/character/gunner/animation/ancienttrigger/mainlasertile1.ani": "72c13d595e54f86da63557447358c1d7cbebac516137431baa3643b19676ecf8",
+    "passiveobject/character/gunner/animation/ancienttrigger/mainlasertile2.ani": "02ed60da3dd678fcea8c2f2aadcfa7e53350be0056dfe5544788c27dde0d0d9a",
+    "passiveobject/character/gunner/animation/ancienttrigger/mainlasertiledisappear1.ani": "a05e1b1b3a65c6676c7058e7688fa68696832d73509e39c41cd9cb5ce6b622fd",
+    "passiveobject/character/gunner/animation/ancienttrigger/mainlasertiledisappear2.ani": "dc323f4b1ccda0d66e4318284c41a6c3d0cb39bf72122a2686f04a945ac00f5b",
+    "passiveobject/character/gunner/animation/ancienttrigger/mainlight.ani": "f5cedda4e506432c94e468872266137a064560088944d107e61dee034050c428",
+    "passiveobject/character/gunner/animation/ancienttrigger/mainmuzzle.ani": "26b03d0fd3af0a2c0fc4944ccce86a1b229c09f6148c713cb5ac07fb84f0b732",
+    "passiveobject/character/gunner/animation/ancienttrigger/mainmuzzledisappear.ani": "cb7b3f55b08cab9a38e12adc3fafef5d259d1bc65d1ccbd1edd666a9df2d036a",
+    "passiveobject/character/gunner/animation/ancienttrigger/mainshadow1.ani": "89790ce1bec28871136b179ef0a091704427be5069d1d11a3df7379d670d7e94",
+    "passiveobject/character/gunner/animation/ancienttrigger/mainshadow2.ani": "4ed988a2e9e0cc6d3f65b68543f9064346184da592d8c621ba043f83a3c3e879",
+    "passiveobject/character/gunner/animation/ancienttrigger/pole.ani": "c59ce629c93954716a35dd9c0dcfb67703445fc44ef1b6cbaac4f1a9fd66e2d4",
+    "passiveobject/character/gunner/animation/ancienttrigger/poledodge.ani": "da51a0ee829a3a9905352decf708dde5ce1db3f14f57453a32d5d9fc219b9074",
+    "passiveobject/character/gunner/animation/ancienttrigger/poleflash1.ani": "cd283995070d20c1a30c3626d97af9a09c6e8e585aeb15b403502cb3115d2fe0",
+    "passiveobject/character/gunner/animation/ancienttrigger/poleflash2.ani": "dca392e932bdc31cf5461061067c835f3831b11647845d3e40fe2b8b0d06d02f",
+    "passiveobject/character/gunner/animation/ancienttrigger/poleflash3.ani": "cb6709a76a442a4002ec44812ea9e6af98d1aaf3836c26c364e87482e398e94a",
+    "passiveobject/character/gunner/animation/ancienttrigger/polegauge.ani": "bda81a5a2ff3548158d08a28ee5be878531036212ecde0cfec3897652f25beac",
+    "passiveobject/character/gunner/animation/ancienttrigger/stone1.ani": "6bcd36cc6b4ad6467971ebb18b8d14dac0f15245a27986dd2961076a762e9f10",
+    "passiveobject/character/gunner/animation/ancienttrigger/stone1dodge.ani": "01989afd5afb574de1cd228d65733b2e08bba25bc729dcdfd5018ed4d8b7ece9",
+    "passiveobject/character/gunner/animation/ancienttrigger/stone2.ani": "582773d17a57cf99c5e21f172708c530cc2aca9fc2bfb6b6cdcbfebd0e1f23c2",
+    "passiveobject/character/gunner/animation/ancienttrigger/stone2dodge.ani": "882f1d043ce744c444558940d339dcea28ac686d7f7633de4ae67228683589b1",
+    "passiveobject/character/gunner/animation/ancienttrigger/stone3.ani": "8a6d08b64e65054ef761787054edc2af6d325b6270c543a13450980ff77c3a88",
+    "passiveobject/character/gunner/animation/ancienttrigger/stone3dodge.ani": "6c780effd29b43acc5795e6df5fa3a1720ca2ec57c125e5d5357011485336aec",
+    "passiveobject/character/gunner/animation/ancienttrigger/stone4.ani": "973ab2bd0ca820b92384bc3c374514ba5aab1d6af6a455ecba88c411b54ce318",
+    "passiveobject/character/gunner/animation/ancienttrigger/stone4dodge.ani": "5ae5f74c88ca08e7bb85787b011530f83ea08a38d32a8301a99fbfe2b1dc9120",
+    "passiveobject/character/gunner/animation/ancienttrigger/stone5.ani": "c464a191de90cacec5d7110538b4eb67cbd3ba609ae73502fcb85ab4a6c90e37",
+    "passiveobject/character/gunner/animation/ancienttrigger/stone5dodge.ani": "5e6936dad3e8fb70276f1157d826e27f95824b58c3cc8f1ab6e766aa2629923c",
+    "passiveobject/character/gunner/animation/ancienttrigger/stone6.ani": "3143563b4e6cc401594a177b731bff11b187afc6bd348bbd6597ee34062601bc",
+    "passiveobject/character/gunner/animation/ancienttrigger/stone6dodge.ani": "8a4576777d18b9cda51cf772baa0b526338b4e5633aad0b9660217dfbcb82ebc",
+    "passiveobject/character/gunner/animation/ancienttrigger/stone7.ani": "4ccce2f2693f118b33ca1d6c42c22dbc7218bc74d3ee8c3c5b82f588ba91e330",
+    "passiveobject/character/gunner/animation/ancienttrigger/stone7dodge.ani": "62fc19582bf4a5d46bea0914d7dbfde8cfc0a6617b746c5ee61264d72fd4113e",
+    "passiveobject/character/gunner/animation/ancienttrigger/stone8.ani": "0c759a4628efc9b9f2007b3964542bc52e9d9cd8a839bab20c721c081ebdaf55",
+    "passiveobject/character/gunner/animation/ancienttrigger/stone8dodge.ani": "b55e44142e46abbe51c9dd870b6a5826ed0c6428b6ec191a589bad677bfa8612",
+    "passiveobject/character/gunner/animation/ancienttrigger/stone9.ani": "b8c45f07f1aefd7bd283d6dc9480f080902012aba42dfa045f1bd7697ee52439",
+    "passiveobject/character/gunner/animation/ancienttrigger/stone9dodge.ani": "be527f1ee8495efd4f525b9a131767abba0ae785131e7dc6d1b38bc7e726b29f",
+    "passiveobject/character/gunner/animation/ancienttrigger/subbody.ani": "f8bc10bce2384a08a887a71b91b4178d6de384e6e137ede96e273adb8c1aaa64",
+    "passiveobject/character/gunner/animation/ancienttrigger/subbodydodge.ani": "8130c031c5f05174758ddc03ddb67476ebe4b2d05b50a8ee6a478196198c675b",
+    "passiveobject/character/gunner/animation/ancienttrigger/subbodyshotdodge.ani": "bba007ceef373da9ba7039bca5cad7b2d17f100c1cec22b5a1edc1c1bc948a0c",
+    "passiveobject/character/gunner/animation/ancienttrigger/subelectric.ani": "ce044699c395dfe07c11b48ed0c95d6209be2155a95c6a3245fec38d82b193b2",
+    "passiveobject/character/gunner/animation/ancienttrigger/subfire.ani": "e625d489600e1a84de9fa7f584b68b936f6350a87a3324611c244d072297b4c1",
+    "passiveobject/character/gunner/animation/ancienttrigger/sublaserend.ani": "e934cc2ba022607d4d1b8b9febb761b463b41c5735c262eac375fa1cfac1b866",
+    "passiveobject/character/gunner/animation/ancienttrigger/sublaserstart.ani": "4d010f5d48aa495d558245f8587ef498e24873d2ba9ef77cff6145f17a7a6f2c",
+    "passiveobject/character/gunner/animation/ancienttrigger/sublasertile.ani": "fff55439baaa17793e4e52d569f67d3191cb23585b7b1c2c7a20caa854c8ebb7",
+    "passiveobject/character/gunner/animation/ancienttrigger/subroll.ani": "b9e573f21018997c38f3094275eac8b09dd4607c69e07ee824b03f118856c851",
+    "passiveobject/character/gunner/attackinfo/ancienttriggerappear.atk": "379e98cc042c9920f8b09607099a316361971d7b8aa2109489a871cda6f56956",
+    "passiveobject/character/gunner/attackinfo/ancienttriggerfull.atk": "e664b836dca0bf9d47f2a66fe0ae2872091d942b8834e9ea7eec6e3bb36c27ee",
+    "passiveobject/character/gunner/attackinfo/ancienttriggermain.atk": "e664b836dca0bf9d47f2a66fe0ae2872091d942b8834e9ea7eec6e3bb36c27ee",
+    "passiveobject/character/gunner/attackinfo/ancienttriggersub.atk": "4c7e64ffaab5e3f0eceb3f4e0b217db1ad9a89960c574aee443b6e8b1abdd7c6",
+    "passiveobject/character/gunner/particle/ancienttriggerdestroy.ptl": "01033c942db57011f8e24d23be230f2989676f1dfd5eb532652185ab93fd1249",
+    "skill/atgunner/ancienttrigger.skl": "b762a94203ac9f277c67882d34d0eee77e8a4ab8060827aca174771e93b7fc81",
+    "skill/atgunnerskill.lst": "54cb12ef038b924c87fc6af3555707123b8d78ae05c87e6a8f79f9782037d635"
+  },
+  "ranges": {
+    "enable": [
+      "0x702c07",
+      "0x702c34",
+      "09e42fa008918d168f0acd5b40d046386c99e02515a29044213a2488385e9b31"
+    ],
+    "start": [
+      "0x72828b",
+      "0x728523",
+      "a2a05a9d56558a99e9ad59e90f711d1a063589fb25a194937c53a15c99838be0"
+    ],
+    "state": [
+      "0x715db7",
+      "0x7160d4",
+      "6bb954b977354f58506dc5459fd8d542992dc7e08c6aed916041e98755876e7b"
+    ],
+    "end": [
+      "0x70cdce",
+      "0x70ce6d",
+      "903274e3b21c035ff6927a64a93bf93d964953778fc2295f16c448e01b4219ac"
+    ],
+    "position": [
+      "0x4fa8f0",
+      "0x4faa32",
+      "a6595cf4283719fee171b4753b520b6f3c389e42ba3476c6fbdc4bf2e7b5a7e9"
+    ],
+    "factory": [
+      "0x603f70",
+      "0x603fff",
+      "8bb981576336dc24aa8af62ffb7788450c3b514fcd972fce138f80c226cf0e5f"
+    ],
+    "clock": [
+      "0xb2fa40",
+      "0xb2fb10",
+      "301e7815552fa74424978f1754d63d75fc0e9a1023ce3ab0be6a8ea8847ffc0c"
+    ],
+    "charge": [
+      "0x65b7d0",
+      "0x65b853",
+      "d25d0b37405ee8dd4dd713aed456988e51af9f589dbf1de46d7facdf66ed130e"
+    ],
+    "release": [
+      "0x4a6770",
+      "0x4a6821",
+      "db0134ba67940e30c987ea93a3d74dc590dbf8d14d9de71780e51f23236493d5"
+    ],
+    "view": [
+      "0x65baf0",
+      "0x65bbff",
+      "291d295e75efc6c6c08191ad085bef95862d9b2db15add3ca94761be229b2463"
+    ],
+    "commander": [
+      "0x6ff8a7",
+      "0x6ff90a",
+      "5223d3925dac3b70a7b633b61c3c5da3a7f6cc8c14a88674f0597c7b4d81f96c"
+    ],
+    "camera": [
+      "0x65b860",
+      "0x65b900",
+      "d3730c83844bde6157d6acd7ee63855df23da6eccf385d3717145224b7d17458"
+    ],
+    "render": [
+      "0x65bd10",
+      "0x65c194",
+      "66378820c97ebd2617ec7e8e6763e8cc5d92bb331aa5fac82a0ab93e2b1f68cf"
+    ],
+    "full": [
+      "0x65c3a0",
+      "0x65c906",
+      "ad697d3319a5c020343f9991341d062bb7c6476ca3c3aa3441770a61837935c6"
+    ],
+    "dragon_and_pull": [
+      "0x65c950",
+      "0x65cb2e",
+      "588975bc052a3444b8d42ee51f9047f8976783590d25cf62c8145ba56757ed10"
+    ],
+    "advance": [
+      "0x65cb30",
+      "0x65d3d4",
+      "3da49c09546389988e3fd75d23ff0d86b85d0749f0768e4d8fd56c065cc99bc6"
+    ],
+    "init": [
+      "0x65d3e0",
+      "0x65d6e0",
+      "b416cfbe0a04cb3d3abbc2529a6423dde824045f6424261774742b939cabfaf3"
+    ],
+    "transition": [
+      "0x65d6e0",
+      "0x65e0d8",
+      "274451e847bf7226b49a8b1299fc249b45b34062b12856d088509148f93f17d7"
+    ],
+    "packet": [
+      "0x65e0e0",
+      "0x65e4fc",
+      "d1efb9963461586abfbdd9e17fe28b6c7c47492814af7f05a926b44dfeda04b7"
+    ],
+    "notice": [
+      "0x65e500",
+      "0x65e9ea",
+      "5645f4bf4271682d0e77a334f275f77c2549a4fd24fcd440ae91993fa41bdfeb"
+    ],
+    "udp": [
+      "0x4f8e50",
+      "0x4f8ec0",
+      "0254ac9456485d868dee64ed972950ab6edb765c41259f9ec9b1fb9c95394df9"
+    ],
+    "sub_body": [
+      "0xdbe638",
+      "0xdbe6b8",
+      "ac21eb1784685732f0b4d2f117e689422fdcaaee3dd9392cc7a27524b5fde00d"
+    ],
+    "vtable": [
+      "0xd867b4",
+      "0xd86b2c",
+      "808a95db1ff7c41d32bf3030252bef191a72da76fbd74864afd054ead16f70d6"
+    ]
+  },
+  "body_offsets": [
+    3,
+    -50,
+    3,
+    -23,
+    -7,
+    3,
+    -7,
+    -77,
+    -49,
+    -67,
+    -49,
+    13,
+    -59,
+    -13,
+    -59,
+    -40,
+    53,
+    -20,
+    53,
+    20,
+    30,
+    50,
+    30,
+    -50,
+    -30,
+    -50,
+    -30,
+    50,
+    -53,
+    20,
+    -53,
+    -20
+  ],
+  "aic": {
+    "jobs": {
+      "0": 49,
+      "1": 40,
+      "2": 41,
+      "3": 29,
+      "4": 35,
+      "5": 8
+    },
+    "matches": [
+      [
+        25617,
+        "aicharacter/_weresist/gunner/gale/body.aic",
+        5,
+        3,
+        {
+          "quick skill": [
+            [
+              46,
+              10
+            ],
+            [
+              27,
+              20
+            ],
+            [
+              63,
+              18
+            ]
+          ],
+          "skill": [
+            [
+              84,
+              1
+            ],
+            [
+              47,
+              1
+            ],
+            [
+              7,
+              1
+            ],
+            [
+              42,
+              10
+            ],
+            [
+              56,
+              1
+            ],
+            [
+              12,
+              1
+            ]
+          ]
+        }
+      ],
+      [
+        25618,
+        "aicharacter/_weresist/gunner/corona/body.aic",
+        5,
+        3,
+        {
+          "quick skill": [
+            [
+              79,
+              8
+            ],
+            [
+              28,
+              9
+            ]
+          ],
+          "skill": [
+            [
+              84,
+              1
+            ],
+            [
+              47,
+              1
+            ],
+            [
+              4,
+              1
+            ],
+            [
+              7,
+              1
+            ],
+            [
+              27,
+              1
+            ],
+            [
+              81,
+              1
+            ],
+            [
+              80,
+              6
+            ],
+            [
+              46,
+              1
+            ],
+            [
+              56,
+              1
+            ],
+            [
+              181,
+              2
+            ],
+            [
+              184,
+              1
+            ],
+            [
+              185,
+              1
+            ],
+            [
+              179,
+              7
+            ],
+            [
+              170,
+              1
+            ],
+            [
+              187,
+              1
+            ],
+            [
+              183,
+              5
+            ],
+            [
+              169,
+              1
+            ]
+          ]
+        }
+      ],
+      [
+        25619,
+        "aicharacter/_weresist/gunner/lancer/body.aic",
+        5,
+        2,
+        {
+          "quick skill": [
+            [
+              75,
+              1
+            ],
+            [
+              7,
+              20
+            ]
+          ],
+          "skill": [
+            [
+              84,
+              1
+            ],
+            [
+              18,
+              1
+            ],
+            [
+              4,
+              1
+            ],
+            [
+              47,
+              1
+            ],
+            [
+              27,
+              1
+            ],
+            [
+              56,
+              1
+            ],
+            [
+              44,
+              1
+            ],
+            [
+              40,
+              5
+            ],
+            [
+              12,
+              5
+            ],
+            [
+              34,
+              10
+            ],
+            [
+              181,
+              2
+            ],
+            [
+              184,
+              3
+            ],
+            [
+              185,
+              1
+            ],
+            [
+              179,
+              7
+            ],
+            [
+              170,
+              1
+            ],
+            [
+              173,
+              1
+            ],
+            [
+              169,
+              1
+            ]
+          ]
+        }
+      ],
+      [
+        25620,
+        "aicharacter/_weresist/gunner/lancer_engineer/body.aic",
+        5,
+        2,
+        {
+          "quick skill": [
+            [
+              75,
+              1
+            ],
+            [
+              7,
+              20
+            ],
+            [
+              56,
+              20
+            ]
+          ],
+          "skill": [
+            [
+              84,
+              1
+            ],
+            [
+              18,
+              1
+            ],
+            [
+              4,
+              1
+            ],
+            [
+              47,
+              1
+            ],
+            [
+              27,
+              1
+            ],
+            [
+              44,
+              1
+            ],
+            [
+              40,
+              5
+            ],
+            [
+              12,
+              5
+            ],
+            [
+              34,
+              10
+            ],
+            [
+              181,
+              2
+            ],
+            [
+              184,
+              3
+            ],
+            [
+              185,
+              1
+            ],
+            [
+              179,
+              7
+            ],
+            [
+              170,
+              1
+            ],
+            [
+              173,
+              1
+            ],
+            [
+              169,
+              1
+            ]
+          ]
+        }
+      ],
+      [
+        25621,
+        "aicharacter/_weresist/gunner/lancer_leader/body.aic",
+        5,
+        2,
+        {
+          "quick skill": [
+            [
+              75,
+              1
+            ],
+            [
+              7,
+              20
+            ],
+            [
+              45,
+              1
+            ]
+          ],
+          "skill": [
+            [
+              84,
+              1
+            ],
+            [
+              18,
+              1
+            ],
+            [
+              4,
+              1
+            ],
+            [
+              47,
+              1
+            ],
+            [
+              27,
+              1
+            ],
+            [
+              56,
+              1
+            ],
+            [
+              44,
+              1
+            ],
+            [
+              40,
+              5
+            ],
+            [
+              12,
+              5
+            ],
+            [
+              34,
+              10
+            ],
+            [
+              181,
+              2
+            ],
+            [
+              184,
+              3
+            ],
+            [
+              185,
+              1
+            ],
+            [
+              179,
+              7
+            ],
+            [
+              170,
+              1
+            ],
+            [
+              173,
+              1
+            ],
+            [
+              169,
+              1
+            ]
+          ]
+        }
+      ],
+      [
+        25622,
+        "aicharacter/_weresist/gunner/sniper/body.aic",
+        5,
+        2,
+        {
+          "quick skill": [
+            [
+              33,
+              10
+            ],
+            [
+              6,
+              20
+            ],
+            [
+              169,
+              1
+            ],
+            [
+              40,
+              8
+            ]
+          ],
+          "skill": [
+            [
+              84,
+              1
+            ],
+            [
+              4,
+              1
+            ],
+            [
+              47,
+              1
+            ],
+            [
+              19,
+              1
+            ],
+            [
+              7,
+              1
+            ],
+            [
+              27,
+              1
+            ],
+            [
+              56,
+              1
+            ],
+            [
+              44,
+              1
+            ],
+            [
+              34,
+              10
+            ],
+            [
+              88,
+              1
+            ],
+            [
+              21,
+              1
+            ],
+            [
+              52,
+              10
+            ],
+            [
+              181,
+              2
+            ],
+            [
+              184,
+              3
+            ],
+            [
+              185,
+              1
+            ],
+            [
+              179,
+              7
+            ],
+            [
+              170,
+              1
+            ],
+            [
+              173,
+              1
+            ]
+          ]
+        }
+      ],
+      [
+        25623,
+        "aicharacter/_weresist/gunner/hariot/body.aic",
+        5,
+        1,
+        {
+          "quick skill": [
+            [
+              4,
+              10
+            ],
+            [
+              169,
+              1
+            ],
+            [
+              7,
+              20
+            ],
+            [
+              26,
+              18
+            ],
+            [
+              3,
+              20
+            ]
+          ],
+          "skill": [
+            [
+              84,
+              1
+            ],
+            [
+              22,
+              1
+            ],
+            [
+              23,
+              1
+            ],
+            [
+              86,
+              1
+            ],
+            [
+              8,
+              1
+            ],
+            [
+              18,
+              1
+            ],
+            [
+              6,
+              1
+            ],
+            [
+              47,
+              5
+            ],
+            [
+              32,
+              1
+            ],
+            [
+              35,
+              16
+            ],
+            [
+              27,
+              1
+            ],
+            [
+              56,
+              1
+            ],
+            [
+              181,
+              3
+            ],
+            [
+              184,
+              1
+            ],
+            [
+              185,
+              1
+            ],
+            [
+              179,
+              7
+            ],
+            [
+              170,
+              1
+            ],
+            [
+              55,
+              1
+            ]
+          ]
+        }
+      ],
+      [
+        25624,
+        "aicharacter/_weresist/gunner/nightqueen/body.aic",
+        5,
+        1,
+        {
+          "quick skill": [
+            [
+              4,
+              10
+            ],
+            [
+              169,
+              1
+            ],
+            [
+              175,
+              10
+            ],
+            [
+              15,
+              10
+            ]
+          ],
+          "skill": [
+            [
+              84,
+              1
+            ],
+            [
+              22,
+              10
+            ],
+            [
+              23,
+              1
+            ],
+            [
+              47,
+              1
+            ],
+            [
+              7,
+              1
+            ],
+            [
+              27,
+              1
+            ],
+            [
+              56,
+              1
+            ],
+            [
+              181,
+              3
+            ],
+            [
+              184,
+              1
+            ],
+            [
+              185,
+              1
+            ],
+            [
+              179,
+              7
+            ],
+            [
+              170,
+              1
+            ],
+            [
+              55,
+              1
+            ]
+          ]
+        }
+      ]
+    ],
+    "profile_sha256": "b12ef231357b77c4be76a297cca159c727d165b12a1294f9ebb87e422e66cddc"
+  },
+  "boxes": {
+    "appear": [
+      [
+        [
+          -60,
+          -50,
+          20,
+          300,
+          100,
+          140
+        ]
+      ],
+      []
+    ],
+    "sub": [
+      [
+        [
+          -120,
+          -70,
+          20,
+          990,
+          140,
+          210
+        ]
+      ]
+    ],
+    "main": [
+      [
+        [
+          220,
+          -50,
+          20,
+          710,
+          100,
+          170
+        ]
+      ]
+    ]
+  },
+  "samples": [
+    {
+      "inputs": [
+        4000,
+        16,
+        20
+      ],
+      "effects": [
+        [
+          7,
+          1,
+          0
+        ],
+        [
+          14,
+          2,
+          0
+        ],
+        [
+          20,
+          3,
+          0
+        ]
+      ],
+      "reset": [
+        650,
+        900,
+        1150,
+        1400,
+        1650,
+        1900,
+        2150,
+        2400,
+        2650,
+        2900,
+        3150,
+        3400,
+        3650,
+        3900,
+        4150
+      ],
+      "final": 4350
+    },
+    {
+      "inputs": [
+        1897,
+        7,
+        9
+      ],
+      "effects": [
+        [
+          3,
+          1,
+          0
+        ],
+        [
+          6,
+          2,
+          0
+        ],
+        [
+          9,
+          3,
+          0
+        ]
+      ],
+      "reset": [
+        680,
+        950,
+        1220,
+        1490,
+        1760,
+        2030
+      ],
+      "final": 2226
+    },
+    {
+      "inputs": [
+        1320,
+        1,
+        5
+      ],
+      "effects": [
+        [
+          2,
+          1,
+          0
+        ],
+        [
+          4,
+          2,
+          0
+        ],
+        [
+          5,
+          3,
+          0
+        ]
+      ],
+      "reset": [],
+      "final": 600
+    }
+  ],
+  "camera": [
+    [
+      0,
+      2,
+      0,
+      false,
+      -50
+    ],
+    [
+      0,
+      3,
+      0,
+      false,
+      -50
+    ],
+    [
+      0,
+      3,
+      150,
+      false,
+      -150
+    ],
+    [
+      0,
+      3,
+      310,
+      false,
+      -250
+    ],
+    [
+      0,
+      4,
+      0,
+      false,
+      -250
+    ],
+    [
+      0,
+      5,
+      0,
+      false,
+      -250
+    ],
+    [
+      0,
+      5,
+      1800,
+      true,
+      -400
+    ],
+    [
+      0,
+      6,
+      0,
+      true,
+      -400
+    ],
+    [
+      1,
+      2,
+      0,
+      false,
+      50
+    ],
+    [
+      1,
+      3,
+      0,
+      false,
+      50
+    ],
+    [
+      1,
+      3,
+      150,
+      false,
+      150
+    ],
+    [
+      1,
+      3,
+      310,
+      false,
+      250
+    ],
+    [
+      1,
+      4,
+      0,
+      false,
+      250
+    ],
+    [
+      1,
+      5,
+      0,
+      false,
+      250
+    ],
+    [
+      1,
+      5,
+      1800,
+      true,
+      400
+    ],
+    [
+      1,
+      6,
+      0,
+      true,
+      400
+    ]
+  ],
+  "arms": [
+    [
+      0,
+      7,
+      3,
+      -50
+    ],
+    [
+      0,
+      8,
+      29,
+      -60
+    ],
+    [
+      0,
+      9,
+      56,
+      -70
+    ],
+    [
+      0,
+      10,
+      56,
+      -70
+    ],
+    [
+      0,
+      11,
+      56,
+      -70
+    ],
+    [
+      0,
+      12,
+      56,
+      -70
+    ],
+    [
+      0,
+      13,
+      56,
+      -70
+    ],
+    [
+      0,
+      14,
+      3,
+      -50
+    ],
+    [
+      0,
+      15,
+      3,
+      -50
+    ],
+    [
+      1,
+      7,
+      3,
+      -23
+    ],
+    [
+      1,
+      8,
+      29,
+      -13
+    ],
+    [
+      1,
+      9,
+      56,
+      -3
+    ],
+    [
+      1,
+      10,
+      56,
+      -3
+    ],
+    [
+      1,
+      11,
+      56,
+      -3
+    ],
+    [
+      1,
+      12,
+      56,
+      -3
+    ],
+    [
+      1,
+      13,
+      56,
+      -3
+    ],
+    [
+      1,
+      14,
+      3,
+      -23
+    ],
+    [
+      1,
+      15,
+      3,
+      -23
+    ],
+    [
+      2,
+      7,
+      -7,
+      3
+    ],
+    [
+      2,
+      8,
+      8,
+      28
+    ],
+    [
+      2,
+      9,
+      23,
+      53
+    ],
+    [
+      2,
+      10,
+      23,
+      53
+    ],
+    [
+      2,
+      11,
+      23,
+      53
+    ],
+    [
+      2,
+      12,
+      23,
+      53
+    ],
+    [
+      2,
+      13,
+      23,
+      53
+    ],
+    [
+      2,
+      14,
+      -7,
+      3
+    ],
+    [
+      2,
+      15,
+      -7,
+      3
+    ],
+    [
+      3,
+      7,
+      -7,
+      -77
+    ],
+    [
+      3,
+      8,
+      8,
+      -102
+    ],
+    [
+      3,
+      9,
+      23,
+      -127
+    ],
+    [
+      3,
+      10,
+      23,
+      -127
+    ],
+    [
+      3,
+      11,
+      23,
+      -127
+    ],
+    [
+      3,
+      12,
+      23,
+      -127
+    ],
+    [
+      3,
+      13,
+      23,
+      -127
+    ],
+    [
+      3,
+      14,
+      -7,
+      -77
+    ],
+    [
+      3,
+      15,
+      -7,
+      -77
+    ],
+    [
+      4,
+      7,
+      -49,
+      -67
+    ],
+    [
+      4,
+      8,
+      -64,
+      -92
+    ],
+    [
+      4,
+      9,
+      -79,
+      -117
+    ],
+    [
+      4,
+      10,
+      -79,
+      -117
+    ],
+    [
+      4,
+      11,
+      -79,
+      -117
+    ],
+    [
+      4,
+      12,
+      -79,
+      -117
+    ],
+    [
+      4,
+      13,
+      -79,
+      -117
+    ],
+    [
+      4,
+      14,
+      -49,
+      -67
+    ],
+    [
+      4,
+      15,
+      -49,
+      -67
+    ],
+    [
+      5,
+      7,
+      -49,
+      13
+    ],
+    [
+      5,
+      8,
+      -64,
+      38
+    ],
+    [
+      5,
+      9,
+      -79,
+      63
+    ],
+    [
+      5,
+      10,
+      -79,
+      63
+    ],
+    [
+      5,
+      11,
+      -79,
+      63
+    ],
+    [
+      5,
+      12,
+      -79,
+      63
+    ],
+    [
+      5,
+      13,
+      -79,
+      63
+    ],
+    [
+      5,
+      14,
+      -49,
+      13
+    ],
+    [
+      5,
+      15,
+      -49,
+      13
+    ],
+    [
+      6,
+      7,
+      -59,
+      -13
+    ],
+    [
+      6,
+      8,
+      -85,
+      -3
+    ],
+    [
+      6,
+      9,
+      -112,
+      7
+    ],
+    [
+      6,
+      10,
+      -112,
+      7
+    ],
+    [
+      6,
+      11,
+      -112,
+      7
+    ],
+    [
+      6,
+      12,
+      -112,
+      7
+    ],
+    [
+      6,
+      13,
+      -112,
+      7
+    ],
+    [
+      6,
+      14,
+      -59,
+      -13
+    ],
+    [
+      6,
+      15,
+      -59,
+      -13
+    ],
+    [
+      7,
+      7,
+      -59,
+      -40
+    ],
+    [
+      7,
+      8,
+      -85,
+      -50
+    ],
+    [
+      7,
+      9,
+      -112,
+      -60
+    ],
+    [
+      7,
+      10,
+      -112,
+      -60
+    ],
+    [
+      7,
+      11,
+      -112,
+      -60
+    ],
+    [
+      7,
+      12,
+      -112,
+      -60
+    ],
+    [
+      7,
+      13,
+      -112,
+      -60
+    ],
+    [
+      7,
+      14,
+      -59,
+      -40
+    ],
+    [
+      7,
+      15,
+      -59,
+      -40
+    ]
+  ],
+  "dragon": [
+    [
+      3,
+      [],
+      []
+    ],
+    [
+      3,
+      [
+        10
+      ],
+      []
+    ],
+    [
+      3,
+      [
+        1,
+        10,
+        24
+      ],
+      []
+    ],
+    [
+      3,
+      [
+        1,
+        24
+      ],
+      []
+    ],
+    [
+      4,
+      [],
+      []
+    ],
+    [
+      4,
+      [
+        10
+      ],
+      []
+    ],
+    [
+      4,
+      [
+        1,
+        10,
+        24
+      ],
+      []
+    ],
+    [
+      4,
+      [
+        1,
+        24
+      ],
+      []
+    ],
+    [
+      5,
+      [],
+      []
+    ],
+    [
+      5,
+      [
+        10
+      ],
+      [
+        [
+          "0x4ae1f0",
+          "0x3f0",
+          "0x8ac"
+        ],
+        [
+          "0x5151a0",
+          "0x3f0",
+          "0x8ac"
+        ]
+      ]
+    ],
+    [
+      5,
+      [
+        1,
+        10,
+        24
+      ],
+      [
+        [
+          "0x4ae1f0",
+          "0x3f0",
+          "0x8ac"
+        ],
+        [
+          "0x5151a0",
+          "0x3f0",
+          "0x8ac"
+        ]
+      ]
+    ],
+    [
+      5,
+      [
+        1,
+        24
+      ],
+      []
+    ],
+    [
+      6,
+      [],
+      []
+    ],
+    [
+      6,
+      [
+        10
+      ],
+      []
+    ],
+    [
+      6,
+      [
+        1,
+        10,
+        24
+      ],
+      []
+    ],
+    [
+      6,
+      [
+        1,
+        24
+      ],
+      []
+    ]
+  ]
+}

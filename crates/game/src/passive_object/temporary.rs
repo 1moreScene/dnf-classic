@@ -121,7 +121,10 @@ impl PassiveObject {
     /// 6BE880 无论 STUCK 都销毁本机临时对象；6BE9D0 的可选尾部在这次接触结算完后才生效。
     pub(super) fn temporary_contact(&mut self)->Result<()> {
         if matches!(self.definition.class,factory::Class::TemporaryHit) {
-            if !self.remote||self.peer_id.is_none() {self.destroy()?;}
+            // 6BE880 也经 4A5DD0。处在 13h 回调中时先提交 17h，不能在本轮提前摘掉身份。
+            if (!self.remote || self.peer_id.is_none()) && !self.submit_stop() {
+                self.destroy()?;
+            }
         }
         Ok(())
     }

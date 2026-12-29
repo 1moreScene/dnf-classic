@@ -1,0 +1,1174 @@
+{
+  "exe": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "pvf": "5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230",
+  "installed": "a3c310fac8d741d1dea7a06ef6a33c356efc51901b0a4bb40ed2c7767ec54697",
+  "files": {
+    "Strings/character.txt": "15b3f98d1efe4eff3f495ea989f2dbcee866c9a60fd8a16c0c2405757d1d8256",
+    "Strings/skill.txt": "2664c824523b73f3993525619eb68f99934b09a5ea2a21413a0a36aeef7aefa6",
+    "character/gunner/gunner.chr": "4b8816eaa0b42f7155bf10ea3e791b241096c6adca197813eb4ba40d88c4b268",
+    "npc/npc.lst": "194c24236f095ec2520feb140870dcb350b6179930208da44041ac8388b5e4d6",
+    "npc/linus.npc": "ec375643c7e313a90b46a85f27e811936343d5f209078ae577ad2621da087ae1",
+    "npc/kiri.npc": "442cc6948878d6b5d298022559421b39b39217ea7e0e10a8d60a4a51544397d0",
+    "npc/albert.npc": "83ec84f46c716f77526421618d8e5421f5d888874c496b134b5e0b29f1e48e2f",
+    "skill/skilllist.lst": "2a0ab72dc32bda952177bdd9bbeaf97677c681c7d753f649fd5b9ae9a5d475d4",
+    "skill/gunnerskill.lst": "324933d545a5dc1c13c895f87075dde35b2206bd53005d5006040926ecce4506"
+  },
+  "ranges": {
+    "6FD550..6FD8C5": "71f932cafd6ae80b6faaf29555bdb9f0bbf55a5cae86a156ab47b153541b24f2",
+    "702420..702E88": "a45eef3514fdc681e57cc471f5a0f539974b9718d5dfc21d64b865c9fb5a4b92",
+    "98B55D..98B795": "a6548643dfccf467bcf3d2009ee540db22fb5e676bf32c98808afce59ab70b41",
+    "4E24F0..4E29B6": "0279c2c334c332dbeae52e93fa275bfd0d064938715434a72153db4b2ab450df",
+    "5BC2C0..5BE693": "7bd3521c921dfa8e7380d35b68736e61f737ac89ffbcb4e02f22311317227f40",
+    "70B370..70B516": "a7d83988372f74e6a49bcd18f24e2df6f63b6e4f83625b363d65417486adcce1",
+    "706CF0..707500": "9ba85a7fe8edb7588c6030908583f7bc736be16086e9688fb37ab38fab917615",
+    "71040B..71085C": "94bba7caed69527d25730a1c8245073e0989fb7965b6df19601375f431bb52a9",
+    "70F621..70F89E": "f86deb6f0b975191b6e90d1514ee047777f1936efa1b5b6216c91e77fc123472",
+    "67AF12..67B866": "4aae44d4d79c6884f8081880b99c38d9a41efba7578a311055bd26fea4d00f75",
+    "67BF50..67C210": "5ad3a3a03ebbeee6719a1b9723b87128812c9ef2454afccb0225bb2cdbf1f751",
+    "6FDF20..6FDF9C": "3dc6bd0cc7f9cb7ba09091c4ae95a9f0bcec2c2e83d21c23f0f55a2ddf94bd7c",
+    "724CEA..724F20": "7f22cb78974f03ccb9727bb839e321b95157ad25443a100192b98b5d861bfcd0",
+    "716644..71689A": "174b6488dbe6f72d78e4c3244af7a6d21c3d28a09072836505611e318332661b",
+    "71B539..71B992": "3be677aeb4049eaf64aa5aedf6ba6960cd246a89d0c9ed3a0679e11edb9c94a3",
+    "4496A0..449700": "e24716c985bc7f15cc884a1a6a8ae2884a24ea0eaeb4faad1f7c37719dcbddc4",
+    "93CFE0..93D24C": "514394ccc53847b02f97c89454a185b4af64c61cbd92a393fd40e2aa0759def5",
+    "70F68E..70F79D": "4b4486c573c45b9676d4c1bb4468ba4dfa406e0f74ad25fef87f7c6445c8fa1a",
+    "4F0E10..4F0F3A": "bac3f4ec1f8124180afa043834716311a65d8f3112eed7217ef3c5528313b701",
+    "4F5E90..4F5F03": "bfea663d2b29f56dde6882cd9e179c7f8ef06103e2188a3c4bdf4f85cf147144",
+    "72B3F0..72B48B": "c50d430a71ec4d94e34f4e352c509ecc5fd7a361495ca0f43922576417650bd5",
+    "70B8C0..70B930": "ff5178cfe6cabdadce81d6e833a3f29f3a2dee5e13ceb606443b04c4352eade5",
+    "705590..705641": "465812afa456d634aa8a6cda7496fa67b44e51d1b12fcab859baedb6cf421054",
+    "72894D..728BDB": "24ff70e4c024f45b555c6b2e19f4b83e89678e844f20964fefc9caa218965cd1",
+    "71A058..71A1B4": "9124b4d38ea2458c7d3df75ed66bf0e1f861fcb4a6a425a94826f781adac12a0",
+    "71AABB..71AB01": "77b219449029ab25b65883c7ccf0877e9fc52323762c873523502ce331153e38",
+    "708E9F..708F3A": "12c1eebfcb98ce474f5cae8b9ce804dc93cba3507a604e3f04d011e5fea1f0bd",
+    "709004..7091EC": "374b1312796ab3133de4e88c1731c2adad4bae18d82cdc8182fe19875f21de90",
+    "70BB1D..70BB89": "46ee4abd7923acd11d5bbcaad293c352fc7fbebbe34ce8492fb5615b3cdc82dc",
+    "71BEA5..71BF68": "dc3a05bc4eef8da58b05a6ed5ef0e60e63317fbf2a85d2db86ee6152319aaff3",
+    "6003B0..6006EC": "d88c56a4605ac2a8f15c06987d4bd851700c8bea51d5e83de1458dd5dea5bffb",
+    "4F8D60..4F8DE0": "278e84d2f356e637d2b1c03a922110ea63ae90aabaa3f7fbbbc81ae477d2b7dc",
+    "4E43F0..4E46B0": "71a24548ec2cf299dc850b9333150928d2a99ddaf802cbf717b4566fd8ff4754",
+    "4FA3A0..4FA8F0": "4f8b028c10d192ab8b27408b2a7022d805d0e29bd2c68719eddb7feaaef4ec12",
+    "944CEE..94508A": "45f4179d2c45b553a59d872fe93ba65f883d1f96c11b192e7aa5fe6f9c43821f",
+    "6BE920..6BE9D0": "0a4cebc8dedac52bb777283ba047e704fcbc8d8da14661a4100e2aad09056c21",
+    "6B8C7C..6B9104": "05c241416522de9fbee2ceb3fb981a799ed8a10a01dec81740f249f15ae62d26"
+  },
+  "server": {
+    "Rules/World/CharacterGrowthAndSkills.cs": "5658bec232d2cfaa38e8a09d59cd97408ada0313b06f66e69615e556df248412",
+    "Handlers/Items/SkillHandlers.cs": "1c95e8935230cdfc3835c1961709dbf9d63eabe50060ced6c78fbd921d506d39",
+    "Handlers/Dungeon/QuestsHandler.cs": "8010e638c226cd3a057ec62504d33313831f6e87c5c623cbcd956f901b5c53f9",
+    "Handlers/PartyPvp/PeerNetworkHandlers.cs": "bcd5f089864cf7e4e2eaeabe06280d85ce78084c760ccbbe545bfd57ede32b4a",
+    "Data/Character/CharacterStore.Skills.cs": "02cb44a358fc9b5bf636b2b50d5f02f2858c6f85640f0b32e1f8662459d5ef9c"
+  },
+  "names": [
+    "枪炮师",
+    "狂暴者"
+  ],
+  "initial": [
+    [
+      181,
+      2
+    ],
+    [
+      184,
+      1
+    ],
+    [
+      185,
+      1
+    ],
+    [
+      179,
+      7
+    ],
+    [
+      4,
+      1
+    ],
+    [
+      84,
+      1
+    ],
+    [
+      47,
+      1
+    ],
+    [
+      169,
+      1
+    ],
+    [
+      170,
+      1
+    ]
+  ],
+  "growth": [
+    [
+      184,
+      3
+    ],
+    [
+      173,
+      1
+    ],
+    [
+      44,
+      1
+    ],
+    [
+      7,
+      1
+    ],
+    [
+      12,
+      1
+    ],
+    [
+      27,
+      1
+    ],
+    [
+      56,
+      1
+    ],
+    [
+      92,
+      1
+    ]
+  ],
+  "awakening": [
+    [
+      65,
+      1
+    ]
+  ],
+  "teachers": {
+    "1": [
+      4,
+      6,
+      85,
+      12,
+      27,
+      30,
+      33,
+      47
+    ],
+    "17": [
+      4,
+      84,
+      47,
+      85,
+      12,
+      16,
+      27,
+      30,
+      3,
+      86,
+      8,
+      6,
+      19,
+      33,
+      37,
+      7,
+      18,
+      13,
+      17,
+      14,
+      25,
+      56,
+      87,
+      55,
+      22,
+      23,
+      10,
+      11,
+      5,
+      24,
+      20,
+      26,
+      32,
+      35,
+      60,
+      72,
+      15,
+      9,
+      51,
+      66,
+      64,
+      44,
+      52,
+      73,
+      74,
+      21,
+      34,
+      40,
+      88,
+      39,
+      89,
+      41,
+      36,
+      62,
+      75,
+      45,
+      71,
+      65,
+      54,
+      28,
+      46,
+      79,
+      42,
+      50,
+      80,
+      29,
+      43,
+      81,
+      63,
+      59,
+      83,
+      68,
+      67,
+      61,
+      82,
+      31,
+      38,
+      2,
+      76,
+      48,
+      90,
+      49,
+      57,
+      1,
+      77,
+      58,
+      53,
+      78,
+      69,
+      70
+    ],
+    "27": [
+      2,
+      11,
+      40,
+      42
+    ]
+  },
+  "availability": {
+    "2": {
+      "ground": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        20,
+        27,
+        28,
+        29,
+        30,
+        31,
+        33,
+        36,
+        37,
+        38,
+        39,
+        40,
+        43,
+        45,
+        46,
+        47,
+        48,
+        50,
+        51,
+        53,
+        54,
+        56,
+        57,
+        58,
+        59,
+        60,
+        62,
+        63,
+        64,
+        67,
+        70,
+        71,
+        72,
+        73,
+        75,
+        76,
+        77,
+        78,
+        79,
+        80,
+        81,
+        83
+      ],
+      "cancel": {
+        "16": [
+          12
+        ],
+        "17": [
+          13,
+          36
+        ],
+        "18": [
+          7
+        ],
+        "19": [
+          6
+        ],
+        "24": [
+          5,
+          20
+        ],
+        "25": [
+          14
+        ],
+        "74": [
+          73
+        ],
+        "84": [
+          4
+        ],
+        "85": [
+          47
+        ],
+        "86": [
+          3
+        ],
+        "87": [
+          56,
+          57,
+          58
+        ],
+        "88": [
+          40
+        ],
+        "89": [
+          39
+        ],
+        "90": [
+          48
+        ]
+      }
+    },
+    "5": {
+      "ground": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        20,
+        27,
+        28,
+        29,
+        30,
+        31,
+        33,
+        36,
+        37,
+        38,
+        39,
+        40,
+        43,
+        45,
+        46,
+        47,
+        48,
+        50,
+        51,
+        53,
+        56,
+        57,
+        58,
+        59,
+        60,
+        62,
+        63,
+        71,
+        72,
+        73,
+        75,
+        76,
+        77,
+        78,
+        79,
+        80,
+        81,
+        83,
+        96,
+        97,
+        98,
+        100
+      ],
+      "cancel": {
+        "16": [
+          12
+        ],
+        "17": [
+          13,
+          36
+        ],
+        "18": [
+          7
+        ],
+        "19": [
+          6
+        ],
+        "24": [
+          5,
+          20
+        ],
+        "25": [
+          14
+        ],
+        "74": [
+          73
+        ],
+        "84": [
+          4
+        ],
+        "85": [
+          47
+        ],
+        "86": [
+          3
+        ],
+        "87": [
+          56,
+          57,
+          58
+        ],
+        "88": [
+          40
+        ],
+        "89": [
+          39
+        ],
+        "90": [
+          48
+        ]
+      },
+      "state_44": [
+        [],
+        [
+          97
+        ],
+        []
+      ]
+    }
+  },
+  "geometry": {
+    "2": {
+      "frames": [
+        2,
+        3
+      ],
+      "draw": {
+        "12/1": [
+          35,
+          30,
+          0
+        ],
+        "12/2": [
+          105,
+          0,
+          1061752795
+        ],
+        "13/1": [
+          22,
+          0,
+          0
+        ],
+        "36/1": [
+          22,
+          0,
+          0
+        ],
+        "39/1": [
+          27,
+          -3,
+          0
+        ],
+        "40/1": [
+          23,
+          19,
+          0
+        ],
+        "75/2": [
+          70,
+          0,
+          1061752795
+        ]
+      },
+      "flame": [
+        22204,
+        176,
+        88
+      ],
+      "steyr": [
+        170,
+        65
+      ],
+      "flash": [
+        0,
+        0
+      ],
+      "explosion": 22218,
+      "cannon": [
+        [
+          148,
+          0,
+          104
+        ],
+        [
+          146,
+          0,
+          56
+        ]
+      ]
+    },
+    "5": {
+      "frames": [
+        3,
+        4
+      ],
+      "draw": {
+        "12/1": [
+          10,
+          40,
+          0
+        ],
+        "12/2": [
+          95,
+          15,
+          1061752795
+        ],
+        "13/1": [
+          16,
+          19,
+          0
+        ],
+        "36/1": [
+          16,
+          19,
+          0
+        ],
+        "39/1": [
+          -3,
+          5,
+          0
+        ],
+        "40/1": [
+          3,
+          22,
+          0
+        ],
+        "75/2": [
+          60,
+          6,
+          1061752795
+        ]
+      },
+      "flame": [
+        22204,
+        158,
+        60
+      ],
+      "steyr": [
+        146,
+        57
+      ],
+      "flash": [
+        -24,
+        8
+      ],
+      "explosion": 22262,
+      "cannon": [
+        [
+          164,
+          0,
+          89
+        ],
+        [
+          152,
+          0,
+          43
+        ]
+      ]
+    }
+  },
+  "draw_layers": {
+    "12/1": [
+      {
+        "path": "character/gunner/effect/animation/subweapon/gatling/frontrapid1a.ani",
+        "sha256": "64b0bc04d69aa2bc862ea9dff5d08412912540fb2bb10c59dba3381f352f5ca0",
+        "frames": [
+          [
+            null,
+            -248,
+            -375
+          ],
+          [
+            null,
+            -248,
+            -375
+          ]
+        ]
+      },
+      {
+        "path": "character/gunner/effect/animation/subweapon/gatling/frontrapid1b.ani",
+        "sha256": "e2cb562d192bcd81f0fe62f7b5ad00cb61b1446a04238a09f2a5db88d96ec70d",
+        "frames": [
+          [
+            2,
+            -248,
+            -375
+          ],
+          [
+            3,
+            -248,
+            -375
+          ]
+        ]
+      }
+    ],
+    "12/2": [
+      {
+        "path": "character/gunner/effect/animation/subweapon/gatling/uprapid1a.ani",
+        "sha256": "64b0bc04d69aa2bc862ea9dff5d08412912540fb2bb10c59dba3381f352f5ca0",
+        "frames": [
+          [
+            null,
+            -248,
+            -375
+          ],
+          [
+            null,
+            -248,
+            -375
+          ]
+        ]
+      },
+      {
+        "path": "character/gunner/effect/animation/subweapon/gatling/uprapid1b.ani",
+        "sha256": "f17a3b8c9ba28fc395526c3195aab7c12bc8953da29ac4831379d457f7839ba8",
+        "frames": [
+          [
+            2,
+            -248,
+            -375
+          ],
+          [
+            8,
+            -248,
+            -375
+          ]
+        ]
+      }
+    ],
+    "13/1": [
+      {
+        "path": "character/gunner/effect/animation/subweapon/flamethrower/frontrapid1a.ani",
+        "sha256": "39cd89d0f252e713b2f75820c1cd6ddaf3444f0eb5c74517f23f6ce4311c85ea",
+        "frames": [
+          [
+            null,
+            -150,
+            -374
+          ],
+          [
+            null,
+            -150,
+            -374
+          ]
+        ]
+      },
+      {
+        "path": "character/gunner/effect/animation/subweapon/flamethrower/frontrapid1b.ani",
+        "sha256": "26397c682186333e0c1ecd029168b020c6e29af577bafed7426fe2b37a332655",
+        "frames": [
+          [
+            2,
+            -150,
+            -374
+          ],
+          [
+            3,
+            -150,
+            -374
+          ]
+        ]
+      }
+    ],
+    "36/1": [
+      {
+        "path": "character/gunner/effect/animation/subweapon/flamethrowerboost/frontrapid1a.ani",
+        "sha256": "80caeab03b0b5b6b4ea12046a437b5e1c84bb5254c9c4e0edb9af7a8396c6d61",
+        "frames": [
+          [
+            2,
+            -150,
+            -374
+          ],
+          [
+            3,
+            -150,
+            -374
+          ]
+        ]
+      },
+      {
+        "path": "character/gunner/effect/animation/subweapon/flamethrowerboost/frontrapid1b.ani",
+        "sha256": "6b28640ed44843f94dad3c440988392936a5e38111e8760ccdb580e34427ec3b",
+        "frames": [
+          [
+            2,
+            -150,
+            -374
+          ],
+          [
+            3,
+            -150,
+            -374
+          ]
+        ]
+      }
+    ],
+    "39/1": [
+      {
+        "path": "character/gunner/effect/animation/subweapon/laserrifleeffect/frontrapid1a.ani",
+        "sha256": "64b0bc04d69aa2bc862ea9dff5d08412912540fb2bb10c59dba3381f352f5ca0",
+        "frames": [
+          [
+            null,
+            -248,
+            -375
+          ],
+          [
+            null,
+            -248,
+            -375
+          ]
+        ]
+      },
+      {
+        "path": "character/gunner/effect/animation/subweapon/laserrifleeffect/frontrapid1b.ani",
+        "sha256": "c397322b020af8594f3a07cfa51648da0a32b6f7e72da07247eca21d350f6c06",
+        "frames": [
+          [
+            2,
+            -248,
+            -375
+          ],
+          [
+            3,
+            -248,
+            -375
+          ]
+        ]
+      }
+    ],
+    "40/1": [
+      {
+        "path": "character/gunner/effect/animation/subweapon/steyrheavyrifle/frontonce1a.ani",
+        "sha256": "64b0bc04d69aa2bc862ea9dff5d08412912540fb2bb10c59dba3381f352f5ca0",
+        "frames": [
+          [
+            null,
+            -248,
+            -375
+          ],
+          [
+            null,
+            -248,
+            -375
+          ]
+        ]
+      },
+      {
+        "path": "character/gunner/effect/animation/subweapon/steyrheavyrifle/frontonce1b.ani",
+        "sha256": "30bfd92621b513b63f844c8a4af0c8b11af676b90e78b547ce3bd6e3a77e70b6",
+        "frames": [
+          [
+            2,
+            -248,
+            -375
+          ],
+          [
+            3,
+            -248,
+            -375
+          ]
+        ]
+      }
+    ],
+    "75/2": [
+      {
+        "path": "character/gunner/effect/animation/subweapon/stinger/uponce1a.ani",
+        "sha256": "64b0bc04d69aa2bc862ea9dff5d08412912540fb2bb10c59dba3381f352f5ca0",
+        "frames": [
+          [
+            null,
+            -248,
+            -375
+          ],
+          [
+            null,
+            -248,
+            -375
+          ]
+        ]
+      },
+      {
+        "path": "character/gunner/effect/animation/subweapon/stinger/uponce1b.ani",
+        "sha256": "655d5b889196b64b362ce81704db40b6a30bda9a7fa9d961370ff00205cc5cab",
+        "frames": [
+          [
+            2,
+            -248,
+            -375
+          ],
+          [
+            3,
+            -248,
+            -375
+          ]
+        ]
+      }
+    ]
+  },
+  "masteries": [
+    {
+      "initial": {
+        "21": 0,
+        "44": 0,
+        "12": 0,
+        "13": 7,
+        "36": 1,
+        "40": 30,
+        "73": 1,
+        "54": 1
+      },
+      "changed": false,
+      "after": {
+        "21": 0,
+        "44": 0,
+        "12": 0,
+        "13": 7,
+        "36": 1,
+        "40": 30,
+        "73": 1,
+        "54": 1
+      },
+      "mp_bits": {}
+    },
+    {
+      "initial": {
+        "21": 1,
+        "44": 1,
+        "12": 0,
+        "13": 7,
+        "36": 1,
+        "40": 30,
+        "73": 1,
+        "54": 1
+      },
+      "changed": false,
+      "after": {
+        "21": 1,
+        "44": 1,
+        "12": 0,
+        "13": 8,
+        "36": 2,
+        "40": 30,
+        "73": 1,
+        "54": 2
+      },
+      "mp_bits": {
+        "12": 1064849900,
+        "13": 1064849900,
+        "14": 1064849900,
+        "36": 1064849900,
+        "39": 1064849900,
+        "40": 1064849900,
+        "45": 1064849900,
+        "54": 1064849900,
+        "71": 1064849900,
+        "75": 1064849900
+      }
+    },
+    {
+      "initial": {
+        "21": 4,
+        "44": 1,
+        "12": 0,
+        "13": 7,
+        "36": 1,
+        "40": 30,
+        "73": 1,
+        "54": 1
+      },
+      "changed": false,
+      "after": {
+        "21": 4,
+        "44": 1,
+        "12": 0,
+        "13": 8,
+        "36": 2,
+        "40": 30,
+        "73": 1,
+        "54": 2
+      },
+      "mp_bits": {
+        "12": 1063339950,
+        "13": 1063339950,
+        "14": 1063339950,
+        "36": 1063339950,
+        "39": 1063339950,
+        "40": 1063339950,
+        "45": 1063339950,
+        "54": 1063339950,
+        "71": 1063339950,
+        "75": 1063339950
+      }
+    },
+    {
+      "initial": {
+        "21": 1,
+        "44": 1,
+        "12": 0,
+        "13": 7,
+        "36": 1,
+        "40": 30,
+        "73": 1,
+        "54": 1
+      },
+      "changed": true,
+      "after": {
+        "21": 1,
+        "44": 1,
+        "12": 0,
+        "13": 8,
+        "36": 1,
+        "40": 30,
+        "73": 2,
+        "54": 2
+      },
+      "mp_bits": {
+        "12": 1064849900,
+        "13": 1064849900,
+        "14": 1064849900,
+        "73": 1064849900,
+        "39": 1064849900,
+        "40": 1064849900,
+        "45": 1064849900,
+        "54": 1064849900,
+        "71": 1064849900,
+        "75": 1064849900
+      }
+    }
+  ],
+  "worn": [
+    [
+      3,
+      12,
+      2,
+      false
+    ],
+    [
+      3,
+      19,
+      3,
+      false
+    ],
+    [
+      3,
+      26,
+      4,
+      false
+    ],
+    [
+      3,
+      33,
+      5,
+      false
+    ],
+    [
+      3,
+      40,
+      6,
+      false
+    ]
+  ],
+  "armor": [
+    {
+      "learned": [],
+      "values": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        -1093874484,
+        0,
+        -1093874483,
+        -1093874483,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "learned": [
+        173
+      ],
+      "values": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        473,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "learned": [
+        92
+      ],
+      "values": [
+        0,
+        0,
+        43,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        -1073741824
+      ]
+    },
+    {
+      "learned": [
+        92,
+        173
+      ],
+      "values": [
+        0,
+        0,
+        43,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        -1073741824
+      ]
+    }
+  ],
+  "callbacks": {
+    "DF2844+2FC": "4F8D60",
+    "D7D4AC+194": "600430",
+    "D7D4AC+268": "600550",
+    "D7D4AC+288": "600580",
+    "D7D4AC+374": "6005B0"
+  },
+  "cannon_data": [
+    {
+      "full": 0,
+      "life": 251,
+      "normal": 107,
+      "explosion": 0,
+      "consumed": 7
+    },
+    {
+      "full": 0,
+      "life": 345,
+      "normal": 162,
+      "explosion": 0,
+      "consumed": 7
+    },
+    {
+      "full": 0,
+      "life": 777,
+      "normal": 212,
+      "explosion": 0,
+      "consumed": 7
+    },
+    {
+      "full": 1,
+      "life": 251,
+      "normal": 0,
+      "explosion": 107,
+      "consumed": 7
+    },
+    {
+      "full": 1,
+      "life": 345,
+      "normal": 0,
+      "explosion": 162,
+      "consumed": 7
+    },
+    {
+      "full": 1,
+      "life": 777,
+      "normal": 0,
+      "explosion": 212,
+      "consumed": 7
+    }
+  ],
+  "groups": {
+    "其他转职或未开放": 52,
+    "偷学": 3,
+    "职业通用": 21,
+    "转职": 19,
+    "觉醒": 2,
+    "跨职业": 23
+  }
+}

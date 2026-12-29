@@ -533,6 +533,8 @@ pub struct SkillCollection {
     pub skills: BTreeMap<i32, CNRDSkill>,
     // 只为首次创建时读取静态列的常驻附加对象分配，停用期间仍由同一角色保留。
     initial_passives: BTreeMap<i32, Box<[i32]>>,
+    // 70B4B5 读取每个目标的已有倍率再相乘。保留上一轮实际写入的项，避免撤掉改装的独立写入。
+    sub_weapon_mp: BTreeMap<i32, (f32, f32)>,
 }
 impl SkillCollection {
     /// 791B85 非空时跳过初始化，重新挂接不再执行 562570。
@@ -566,8 +568,9 @@ impl SkillCollection {
         }
         self.apply_level_adjustments(job, maximums, equipment);
         // 792700 的两段职业被动以静态表指定目标。装备等级快照保存这次结果，清临时等级时不丢失。
-        if job == 0 {
-            for source in [35, 27] {
+        // 70B370…70B43A：男女枪炮师各从本职业重火器奥义逐列提高已学习目标。
+        if matches!(job, 0 | 2 | 5) {
+            for &source in if job == 0 { &[35, 27][..] } else { &[44][..] } {
                 if let Some(skill) = self.skills.get(&source).filter(|s| s.level > 0) {
                     // 792767、792827 逐列传入施法者，允许同一装备或 AI 链修改目标编号。
                     for column in 0..skill.data.static_data.len() {
@@ -576,6 +579,25 @@ impl SkillCollection {
                             && s.level > 0 && s.level < s.data.maximum_level {
                             s.level += 1;
                         }
+                    }
+                }
+            }
+        }
+        // 70B43A…70B50F：清除旧倍率后，按本次穿戴后的精通等级重建指定技能的 MP 消耗。
+        if matches!(job, 2 | 5) {
+            for (target, (base, applied)) in std::mem::take(&mut self.sub_weapon_mp) {
+                if let Some(s) = self.skills.get_mut(&target) && s.mp_cost_rate == applied {
+                    s.mp_cost_rate = base;
+                }
+            }
+            if let Some(s) = self.skills.get(&21).filter(|s| s.level > 0) {
+                let rate = (1. - f64::from(s.level_data(0, s.level, Some(modifier))) * f64::from(0.01_f32)) as f32;
+                for col in 0..s.data.static_data.len() {
+                    let target = self.skills[&21].static_data(col as i32, Some(modifier));
+                    if let Some(s) = self.skills.get_mut(&target) {
+                        let base = s.mp_cost_rate;
+                        s.mp_cost_rate = (base * rate).max(0.);
+                        self.sub_weapon_mp.entry(target).or_insert((base, base)).1 = s.mp_cost_rate;
                     }
                 }
             }

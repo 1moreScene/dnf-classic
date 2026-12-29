@@ -97,6 +97,8 @@ pub struct CharacterRuntime {
     /// 7A7E00/7A7E10 对应原 +2C7E；当前已证实的 5BBA50 消费者在此位为一时禁止破碎粒子。
     pub(crate) native_2c7e: bool,
     suspension: Option<super::grab::Suspension>,
+    pub(crate) desperado_cast: Option<std::sync::Weak<crate::jobs::gunner::ranger_awakening::Targets>>,
+    pub(crate) desperado_victim: Option<Box<crate::jobs::gunner::ranger_awakening::ActorContact>>,
     pub attack_enabled: bool,
     character_path: String,
     clock_origin_ms: i32,
@@ -123,6 +125,8 @@ pub struct CharacterRuntime {
     pub idle_half_width: Option<i32>,
     pub damage: super::damage::DamageRuntime,
     pub defense: crate::combat::defense_response::CharacterDefense,
+    /// 439FF5 默认启用 +214。4F9368 和 4FB89D 仅用它约束碰撞申请的部分暂停。
+    pub hit_pause_enabled: bool,
     pub hit_pause: Option<super::damage::HitPause>,
     pub action: CommonActionState,
     pub character: CharacterActionState,
@@ -407,6 +411,8 @@ impl CharacterRuntime {
 
     /// 角色仍存活时不重置武器附魔、技能和附加属性的期限。
     pub fn leave_room_objects(&mut self, now: i32) -> Result<()> {
+        self.desperado_cast = None;
+        self.end_desperado_actor();
         self.drop_target_cursor();
         if self.resources.attributes.gravity.map_adjustment.is_some() {
             self.set_map_gravity(0)?;
@@ -485,6 +491,8 @@ impl CharacterRuntime {
             throw_hidden: false,
             native_2c7e: false,
             suspension: None,
+            desperado_cast: None,
+            desperado_victim: None,
             attack_enabled: true,
             character_path: definition.character_path.to_owned(),
             clock_origin_ms: now_ms,
@@ -508,9 +516,11 @@ impl CharacterRuntime {
                 definition.character_path,
                 definition.damage_frames,
             )?,
+            hit_pause_enabled: true,
             hit_pause: None,
             defense: crate::combat::defense_response::CharacterDefense::default(),
             action: CommonActionState {
+                first_state_argument: None,
                 state: CharacterState::Standing,
                 waiting: true,
                 jump_phase: JumpPhase::Preparing,
@@ -787,6 +797,9 @@ impl CharacterRuntime {
         if self.action.state == CharacterState::Dead && request.state == CharacterState::Standing && self.hp.dead {
             return Ok(false);
         }
+        if self.held_desperado_actor() && request.state != CharacterState::Down {
+            self.end_desperado_actor();
+        }
         if request.state == CharacterState::Down {
             super::grab::Grab::enter(self, request)?;
             return Ok(true);
@@ -943,6 +956,7 @@ impl CharacterRuntime {
     /// 公共刷新和职业入口后置取消门共用当前真实状态快照。
     pub fn availability_state(&self) -> SkillAvailabilityState {
         SkillAvailabilityState {
+            first_state_argument: self.action.first_state_argument,
             controlling: self.controlling,
             skill_input_allowed: true,
             state: self.action.state,
@@ -950,6 +964,7 @@ impl CharacterRuntime {
             jump_phase: self.action.jump_phase,
             jump_attack_count: self.action.jump_attack_count,
             jump_attack_limit: self.action.jump_attack_limit,
+            air_grenades: self.skill_effects.air_grenades(),
             jump_mode: self.action.jump_mode,
             casting_phase: self
                 .casting
@@ -973,7 +988,7 @@ impl CharacterRuntime {
     ) -> Result<()> {
         ensure!(elapsed_ms >= 0, "negative character runtime elapsed");
         // 5C57F1 写入的坐标由附加对象维持。移除后从同一坐标交给状态四的重力和速度。
-        if self.suspension.is_some() && self.action.state == CharacterState::Down {
+        if (self.suspension.is_some() || self.held_desperado_actor()) && self.action.state == CharacterState::Down {
             return Ok(());
         }
         for axis in 0..3 {
@@ -1024,6 +1039,7 @@ impl CharacterRuntime {
         self.resources.statuses.mode = mp_environment.modifier.mode;
         self.advance_hit_damage(mp, mp_environment)?;
         self.update_active_statuses()?;
+        self.advance_desperado_actor();
         self.update_death_request()?;
         self.advance_damage_gravity()?;
         self.update_regeneration(mp, mp_environment)?;

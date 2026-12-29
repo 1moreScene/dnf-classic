@@ -329,6 +329,39 @@ impl Monster {
         targets.into_iter().map(|(_,p,m)|(p,m)).collect()
     }
 
+    /// 682B40、682C58 用工厂的两种半径和 +240 当前 HP。追踪已选身份时不排序、不消耗随机数。
+    pub(super) fn sparrow_target(&self,player:&mut PlayerCharacter,party:&PartyFrame<'_>,apcs:&[Apc],
+        existing:Option<i32>,factory:[i32;3],radius:i32,weight:i32)->Option<(i32,[i32;3],i32)> {
+        let mut choices=Vec::new();
+        for candidate in Self::active_targets(player,party,apcs) {
+            let Some(key @ (Key::Character(id)|Key::Monster(id)))=candidate.key() else{continue};
+            let packed=crate::passive_object::mechanic_gseries::packed(id);
+            if existing.is_some_and(|v|v!=packed){continue;}
+            if !candidate.enemy_in_range(self,0x11,Some(i32::MAX),self.confused())
+                || object_distance(factory,candidate.position())>radius {continue;}
+            let height=match candidate{
+                Target::Actor(a,_)=>a.runtime.height,
+                Target::Monster(m) if m.info.monster_index!=60025 && m.object_candidate().is_some()=>m.hit_height(),
+                _=>continue,
+            };
+            let info=(packed,candidate.position(),height);
+            if existing.is_some(){return Some(info);}
+            choices.push((candidate.level_hp()[1],self.target_order.get(&key).copied(),info));
+        }
+        if choices.is_empty(){return None;}
+        // 同 HP 的新候选插到旧候选之前，682CE0 以 SD 首项到 100 线性插值并累加。
+        choices.sort_unstable_by_key(|&(hp,rank,_)|std::cmp::Reverse((hp,rank)));
+        let n=choices.len() as i32;
+        let mut total=0;
+        for (i,row) in choices.iter_mut().enumerate(){
+            total+=crate::numeric::truncate_i32(crate::random::interpolate_range(weight as f32,100.,i as i32,n-1));
+            row.0=total;
+        }
+        if total<=0{return None;}
+        let pick=(player.runtime.damage.random_value()%total as u32) as i32;
+        choices.into_iter().find(|r|r.0>pick).map(|v|v.2)
+    }
+
     /// 50EAE0 在控制端保留对象表顺序，极值同值取后项，分数同值取首项。
     pub(super) fn update_targeting(
         &mut self,
@@ -338,7 +371,7 @@ impl Monster {
         now: i32,
     ) -> Result<()> {
         if self.hp <= 0 || self.acknowledged || self.data.doll.is_some() || nonblocking_monster(self.info.monster_index) { return Ok(()); }
-        if self.tracking_prey(party,now)? {return Ok(());}
+        if self.air_healer() || self.info.monster_index==60025 || self.tracking_prey(party,now)? {return Ok(());}
         let actors = Self::active_targets(player, party, apcs);
         if let Some(key)=self.golem.as_ref().and_then(|g|g.focus) {
             if actors.clone().any(|t|t.key()==Some(key) && t.alive()) {

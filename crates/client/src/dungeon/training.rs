@@ -177,8 +177,9 @@ impl DungeonScene {
         if self.materials.take_request().is_some() {
             self.material_result(actor, pvf, true)?;
         }
-        actor.drain_notifications();
-        self.outgoing.clear();
+        let mut packets = actor.drain_notifications();
+        packets.append(&mut self.outgoing);
+        self.submit_frame(actor, &mut packets)?;
         self.commands.clear();
         // 训练没有自然换房，已结束死亡表现的地图怪物不能长期占用模板、动画和身份。
         self.combat.battle.retire_training_targets();

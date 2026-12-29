@@ -1,5 +1,6 @@
 //! 真 CHR、SKL、PTL、OBJ 和原协议回放。
 use super::*;
+mod spitfire;
 use crate::{character::StateRequest, input::BindingInputContext};
 use dnf_protocol::peer::{
     CREATE_PASSIVE_OBJECT, DESTROY_OBJECT, DestroyObjectPacket, SET_PARTICLE, SET_STATE,
@@ -48,13 +49,13 @@ fn gunner_ordnance_reload_room_exit() -> Result<()> {
         p.leave_room_objects(0)?;
         assert_eq!(p.runtime.action.state, CharacterState::Standing);
         let o = p.ordnance.as_ref().unwrap();
-        assert_eq!(o.count, 0);
-        assert!(o.loading.is_none() && o.expected.is_none() && o.next.is_none());
+        assert_eq!(p.runtime.skill_effects.grenades[0].0, 0);
+        assert!(o.loading.is_none() && o.expected.is_none() && p.runtime.skill_effects.grenades[0].1 == p.runtime.elapsed_ms() - 1000);
         assert!(
             !p.effects
                 .animations
                 .iter()
-                .any(|e| e.attached && e.path == o.reload.path)
+                .any(|e| e.attached && e.path == o.reload[0].path)
         );
         assert!(p.objects.instances.is_empty());
     }
@@ -175,7 +176,7 @@ fn weapons(job: u8) -> Result<()> {
         for t in (621..=3301).step_by(10) {
             frame(&mut p, t, t == 1601)?;
             if t == 1501 {
-                assert_eq!(p.ordnance.as_ref().unwrap().count, stock);
+                assert_eq!(p.runtime.skill_effects.grenades[0].0, stock);
             }
             let Some(o) = p.objects.instances.first() else {
                 continue;
@@ -204,7 +205,7 @@ fn weapons(job: u8) -> Result<()> {
             }
         }
         assert!(exploded && p.objects.instances.is_empty());
-        assert_eq!(p.ordnance.as_ref().unwrap().count, stock - 1);
+        assert_eq!(p.runtime.skill_effects.grenades[0].0, stock - 1);
         assert!(!p.runtime.skills.skills[&GRENADE].is_in_cool_time(3301));
         p.runtime.skill_input.entries[0] = Some(ROBOT);
         let before = p.usage.mp.value;
@@ -267,13 +268,13 @@ fn reload_and_throw(job: u8, reload: &str, stock: i32) -> Result<()> {
             p.runtime.controlling = false;
             assert!(p.counted_gauges().next().is_none());
             p.runtime.controlling = true;
-            assert_eq!(p.ordnance.as_ref().unwrap().count, stock);
+            assert_eq!(p.runtime.skill_effects.grenades[0].0, stock);
         }
         if now == 1601 {
             let gauge = p.counted_gauges().next().unwrap();
             assert_eq!(gauge.stock, stock - 1);
             assert!(gauge.highlight_ms < 0);
-            assert_eq!(p.ordnance.as_ref().unwrap().count, stock - 1);
+            assert_eq!(p.runtime.skill_effects.grenades[0].0, stock - 1);
             // 角色本身仍在按期恢复 MP，扣第二次技能消耗才会低于已付款余额。
             assert!(p.usage.mp.value >= paid);
             assert!(!p.runtime.skills.skills[&GRENADE].is_in_cool_time(now));
@@ -286,7 +287,7 @@ fn reload_and_throw(job: u8, reload: &str, stock: i32) -> Result<()> {
     }
     assert!(p.counted_gauges().next().is_none());
     assert_eq!(seen.len(), stock as usize);
-    assert_eq!(p.ordnance.as_ref().unwrap().count, 0);
+    assert_eq!(p.runtime.skill_effects.grenades[0].0, 0);
     assert!(p.runtime.skills.skills[&GRENADE].is_in_cool_time(end));
     assert!(p.objects.instances.is_empty());
     Ok(())
@@ -374,7 +375,7 @@ fn female_loaded(a: &Archive, supply: bool, peer: bool, arena: bool) -> Result<P
     );
     enter(&mut p, CharacterState::Standing, vec![])?;
     assert_eq!(
-        p.ordnance.as_ref().unwrap().count,
+        p.runtime.skill_effects.grenades[0].0,
         if arena { 4 } else { 6 }
     );
     assert!(
@@ -413,7 +414,7 @@ fn gunner_ordnance_female_before_transfer() -> Result<()> {
             )
             .is_err()
         );
-        assert_eq!(p.ordnance.as_ref().unwrap().count, 6);
+        assert_eq!(p.runtime.skill_effects.grenades[0].0, 6);
         assert!(p.objects.instances.is_empty());
         assert_eq!(sound_count(&p, "FG_GRENADE"), 0);
     }
@@ -442,7 +443,7 @@ fn gunner_ordnance_female_air() -> Result<()> {
                 CharacterState::Jump,
                 JumpPhase::Airborne.arguments(mode, 200),
             )?;
-            assert_eq!(actor.ordnance.as_ref().unwrap().air_remaining, quota);
+            assert_eq!(actor.runtime.skill_effects.grenade_air_remaining, quota);
             actor.runtime.resources.facing = Direction::Left;
         }
         let air = CharacterState::for_job(GunnerState::GrenadeAir);
@@ -451,10 +452,10 @@ fn gunner_ordnance_female_air() -> Result<()> {
         assert_eq!(p.runtime.resources.current_motion().unwrap().0.index, 61);
         assert_eq!(p.runtime.physics.axes[2].velocity, 0.);
         assert_eq!(sound_count(&p, "FG_GRENADE"), 1);
-        assert_eq!(p.ordnance.as_ref().unwrap().next, Some(501));
-        assert_eq!(p.ordnance.as_ref().unwrap().air_remaining, quota - 1);
+        assert_eq!(p.runtime.skill_effects.grenades[0].1, 501);
+        assert_eq!(p.runtime.skill_effects.grenade_air_remaining, quota - 1);
         assert_eq!(
-            p.ordnance.as_ref().unwrap().count,
+            p.runtime.skill_effects.grenades[0].0,
             if arena { 3 } else { 5 }
         );
         assert!(p.objects.instances.is_empty());
@@ -514,12 +515,12 @@ fn gunner_ordnance_female_air() -> Result<()> {
                 assert_eq!(p.runtime.action.jump_mode, JumpMode::Normal);
                 assert_eq!(p.runtime.action.jump_phase, JumpPhase::Airborne);
                 assert!(p.runtime.physics.axes[2].velocity > 0.);
-                assert_eq!(o.air_remaining, quota - 1);
+                assert_eq!(p.runtime.skill_effects.grenade_air_remaining, quota - 1);
                 jump = true;
             }
             if landed.is_none() && o.air_throw.is_none() {
                 assert_eq!(p.runtime.position()[2], 0);
-                assert_eq!(o.next, Some(now + if arena { 4000 } else { 1000 }));
+                assert_eq!(p.runtime.skill_effects.grenades[0].1, now + if arena { 4000 } else { 1000 });
                 landed = Some(now);
             }
         }
@@ -530,8 +531,8 @@ fn gunner_ordnance_female_air() -> Result<()> {
         peer.leave_room_objects(3001)?;
         peer.place_in_scene(0, 3001, [300, 300])?;
         let o = peer.ordnance.as_ref().unwrap();
-        assert!(o.expected.is_none() && o.air_throw.is_none() && o.next.is_none());
-        assert_eq!(o.air_remaining, 0);
+        assert!(o.expected.is_none() && o.air_throw.is_none() && peer.runtime.skill_effects.grenades[0].1 == peer.runtime.elapsed_ms()-1000);
+        assert_eq!(peer.runtime.skill_effects.grenade_air_remaining, 0);
         assert!(peer.objects.instances.is_empty());
         assert!(peer.particles.particles.is_empty() && peer.particles.generator_count() == 0);
     }

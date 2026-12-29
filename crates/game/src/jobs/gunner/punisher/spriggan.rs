@@ -86,7 +86,7 @@ impl Spriggan {
         basic::select_extra_motion(r, 13)?;
         r.movement.set_rates(
             [0, 0],
-            [1000, gun.rate(r, true)],
+            [1000, gun.draw_rate(r)],
             [1.; 2],
             &mut r.physics,
             &mut r.resources,

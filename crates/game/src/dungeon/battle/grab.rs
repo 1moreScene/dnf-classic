@@ -167,7 +167,7 @@ impl Monster {
         self.eligible_for_grab_with(GrabCheck::Standard)
     }
     /// 4BC295 的第二参数只决定是否检查 +1F58。+310 单独走受击框。
-    fn eligible_for_grab_with(&self, check: GrabCheck) -> bool {
+    pub(super) fn eligible_for_grab_with(&self, check: GrabCheck) -> bool {
         if self.hp <= 0 || self.acknowledged || self.held.is_some() {
             return false;
         }

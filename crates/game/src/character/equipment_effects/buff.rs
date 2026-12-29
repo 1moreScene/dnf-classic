@@ -105,7 +105,9 @@ impl EquipmentBuffs {
         player.flush_super_armor()?;
         player.advance_super_armor_at(now)?;
         // 6D8D50 与 472AE0 复用 +520。毒雾退出时不能清除仍有效的装备计时。
-        let mist=player.mist_hidden() && matches!(player.runtime.action.state,CharacterState::Standing|CharacterState::Jump|CharacterState::Running);
+        let c=&mut player.runtime.common_skills;
+        if player.runtime.hp.dead || c.camouflage_until.is_some_and(|end|now.wrapping_sub(end)>=0) {c.camouflage_until=None;}
+        let mist=(c.camouflage_until.is_some() || player.mist_hidden()) && matches!(player.runtime.action.state,CharacterState::Standing|CharacterState::Jump|CharacterState::Running);
         let r = &mut player.runtime;
         let path = self.advance_camouflage(now, r.action.state, r.throw_hidden||mist);
         r.defense.protected = self.protected();

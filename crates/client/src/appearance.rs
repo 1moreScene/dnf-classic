@@ -6,8 +6,10 @@ use crate::{
 use anyhow::{Context, Result, ensure};
 use dnf_protocol::Character;
 pub(crate) mod career;
+#[cfg(test)]
+mod at_launcher_tests;
 use dnf_pvf::{
-    appearance::{self, EquipmentAppearance, LayerDocument},
+    appearance::{EquipmentAppearance, LayerDocument},
     ui::{Control, Parameters},
 };
 
@@ -244,6 +246,8 @@ pub struct AppearanceMotion {
     priorities:Vec<i32>,
     pub(crate) body_layer: usize,
     weapon_attribute: u8,
+    /// 6B46A0(0) 取 EQU 声明顺序的首层，需在 ADE670 按绘制层号重排之前保存。
+    first_weapon_layer: Option<usize>,
     pub(crate) weapon_layers: Vec<usize>,
     pub(crate) weapon_priorities: Vec<i32>,
     pub(crate) spectra: Vec<SpectrumLayer>,
@@ -251,6 +255,38 @@ pub struct AppearanceMotion {
     // 保留不含皮肤变化参数的主体动作路径，换装时仍能找到同一个动作。
     timing_path: String,
 }
+
+/// 单次装配的 CHR 与 LAY 原声明。装配完即释放，不跨角色、PVF 或换装保存动画状态。
+pub(crate) struct AppearanceScripts {
+    chr: String,
+    declaration: dnf_pvf::character::Document,
+    layers: std::collections::BTreeMap<String, LayerDocument>,
+}
+
+impl AppearanceScripts {
+    /// 4C7E30 当前角色的全套动作共用同一个职业记录。
+    pub(crate) fn load(assets: &Assets, character: &Character) -> Result<Self> {
+        // 907CCA 将 [rest motion] 写入职业记录 +C10，4B3CA0 再装入预览对象 +1EC。
+        let (chr, declaration) = dnf_pvf::character::Document::for_job(&assets.pvf, character.job)?;
+        Ok(Self { chr, declaration, layers: Default::default() })
+    }
+
+    /// 以声明实际包含的路径为键，仍逐动作解析部位目录、标签和段号。
+    fn layer(&mut self, assets: &Assets, path: &str) -> Result<&LayerDocument> {
+        use std::collections::btree_map::Entry;
+        Ok(match self.layers.entry(path.to_owned()) {
+            Entry::Occupied(slot) => slot.into_mut(),
+            Entry::Vacant(slot) => slot.insert(LayerDocument::parse(&assets.pvf.read(path)?)?),
+        })
+    }
+
+    /// 4C7E30 的活动角色按全局隐藏层 ID 过滤；预览仍使用 4B43B0 的部位交集。
+    pub(crate) fn motion(&mut self, assets: &mut Assets, character: &Character,
+        tag: &str, index: Option<usize>) -> Result<AppearanceMotion> {
+        AppearanceMotion::load_combination(assets, character, tag, index, true, self)
+    }
+}
+
 impl AppearanceMotion {
     /// 7460DE 直接绑定的变身主体和发光层共用第一层的帧号，不叠加角色穿戴。
     pub(crate) fn independent(layers: &[String]) -> Self {
@@ -261,6 +297,7 @@ impl AppearanceMotion {
             priorities: (0..layers.len() as i32).collect(),
             body_layer: 0,
             weapon_attribute: 0,
+            first_weapon_layer: None,
             weapon_layers: Vec::new(),
             weapon_priorities: Vec::new(),
             spectra: Vec::new(),
@@ -455,22 +492,18 @@ impl AppearanceMotion {
         motion_tag: &str,
         index: Option<usize>,
     ) -> Result<Self> {
-        Self::load_combination(assets,character,motion_tag,index,false)
+        let mut source = AppearanceScripts::load(assets, character)?;
+        Self::load_combination(assets, character, motion_tag, index, false, &mut source)
     }
     /// 4C7E30 的活动角色按全局隐藏层 ID 过滤；预览仍使用 4B43B0 的部位交集。
+    #[cfg(test)]
     pub(crate) fn load_runtime_at(assets:&mut Assets,character:&Character,motion_tag:&str,index:Option<usize>)->Result<Self> {
-        Self::load_combination(assets,character,motion_tag,index,true)
+        AppearanceScripts::load(assets, character)?.motion(assets, character, motion_tag, index)
     }
     /// 公共 EQU/LAY 展开只区分已证实的两种隐藏消费者，其余选层、变化和时钟保持相同。
-    fn load_combination(assets:&mut Assets,character:&Character,motion_tag:&str,index:Option<usize>,runtime:bool)->Result<Self> {
-        let jobs = appearance::numbered_paths(&assets.pvf.read("character/character.lst")?)?;
-        let chr = format!(
-            "character/{}",
-            jobs.get(&u32::from(character.job))
-                .context("character job missing")?
-        );
-        // 907CCA 将 [rest motion] 写入职业记录 +C10，4B3CA0 再装入预览对象 +1EC。
-        let declaration = dnf_pvf::character::Document::parse(&assets.pvf.read(&chr)?)?;
+    fn load_combination(assets:&mut Assets,character:&Character,motion_tag:&str,index:Option<usize>,runtime:bool,source:&mut AppearanceScripts)->Result<Self> {
+        let chr = &source.chr;
+        let declaration = &source.declaration;
         let motion = declaration
             .motion(motion_tag, index)?
             .context("CHR motion missing")?;
@@ -528,12 +561,12 @@ impl AppearanceMotion {
         }
         // AD9230 在负层之后绘制主体，再遍历非负附加层；主体不添加层偏移。
         let timing_path =
-            dnf_pvf::character::resolve_path(&chr, motion)?.context("CHR rest motion empty")?;
+            dnf_pvf::character::resolve_path(chr, motion)?.context("CHR rest motion empty")?;
         // 4B41EE → AD61F0(frame 0, top, true)：姓名高度取主体首帧墨迹顶边，不写死职业身高。
         let rest_motion = declaration
             .motion("[rest motion]", None)?
             .context("CHR rest motion missing")?;
-        let rest_path = dnf_pvf::character::resolve_path(&chr, rest_motion)?
+        let rest_path = dnf_pvf::character::resolve_path(chr, rest_motion)?
             .context("CHR rest motion empty")?;
         let base_path = assets.varied_animation(&rest_path, skin_variation, &rest_path)?;
         let base = assets.animation(&base_path)?;
@@ -563,7 +596,7 @@ impl AppearanceMotion {
                 ensure!(!declared.is_empty(), "empty growtype avatar {path}");
                 let folder = path.rsplit_once('/').context("missing growtype directory")?.0;
                 for layer in declared {
-                    let lay = LayerDocument::parse(&assets.pvf.read(&layer.include)?)?;
+                    let lay = source.layer(assets, &layer.include)?;
                     let motion = lay.motion_at(motion_tag, &layer.folder, index)?;
                     // 转职 ANI 直接指定 IMG，无需普通时装的图号与调色板占位符。
                     layers.push((layer.priority, normalize(&format!("{folder}/{motion}")), [0; 2], 0x17));
@@ -646,7 +679,7 @@ impl AppearanceMotion {
         }
         for (slot, folder, variation, declared, is_avatar) in sources {
             for layer in declared {
-                let declaration = LayerDocument::parse(&assets.pvf.read(&layer.include)?)?;
+                let declaration = source.layer(assets, &layer.include)?;
                 let priority = if layer.priority == 0 {
                     declaration.layer
                 } else {
@@ -663,6 +696,7 @@ impl AppearanceMotion {
                 layers.push((priority, path, variation, slot));
             }
         }
+        let weapon_priority = layers.iter().find(|layer| layer.3 == 9).map(|layer|layer.0);
         layers.sort_by_key(|layer| layer.0);
         // 主体最先插入，稳定排序后位于所有负层之后、所有同优先级的装备之前。
         let body_layer = layers.partition_point(|layer| layer.0 < 0);
@@ -693,6 +727,7 @@ impl AppearanceMotion {
             caption_height: height,
             body_layer,
             weapon_attribute,
+            first_weapon_layer: weapon_priority.and_then(|p|weapon_layers.iter().copied().find(|&n|priorities[n]==p)),
             weapon_layers,
             weapon_priorities,
             title,
@@ -729,8 +764,16 @@ impl AppearanceMotion {
             if weapon {result.weapon_layers.push(index);result.weapon_priorities.push(priority);}
         }
         result.body_layer=remap[self.body_layer];
+        result.first_weapon_layer=self.first_weapon_layer.map(|n|remap[n]);
         for spectrum in &mut result.spectra {spectrum.index=remap[spectrum.index];}
         (result,remap.split_off(self.layers.len()))
+    }
+    /// 711232 → AD8030 只复制武器层的图像，保留目标 ANI 的锚点、延迟和其他图形参数。
+    pub(crate) fn weapon_frame(&self, assets:&mut Assets, frame:usize)->Result<Option<((String,i32),Option<u8>)>> {
+        let Some(i)=self.first_weapon_layer else {return Ok(None)};
+        let clip=assets.animation(&self.layers[i])?;
+        Ok(clip.frames.get(frame).and_then(|f|f.image.clone()).map(|image|
+            (image,(self.weapon_attribute >> 1 != 0).then_some(self.weapon_attribute))))
     }
     /// 以原负层、主体、非负层顺序建立独立实例；角色播放由游戏公共时间轴驱动。
     pub fn add(

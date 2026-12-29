@@ -119,10 +119,16 @@ impl ObjectWorld {
     /// 4FA8F0 的完整运动块保留 PTL 的变速段。技能附加数据在控制端与接收端交给同一派生类。
     pub(crate) fn skill_motion(&mut self, definition:Arc<ObjectDefinition>, doc:Arc<ParticleDocument>,
         packet:Packet, now:i32, peer:bool) -> Result<()> {
+        self.skill_motion_from(definition,doc,packet,now,peer,self.owner.map(Key::Character))
+    }
+
+    /// 661191 → 4B07E0 指定 PTL 的直接创建者。4AA360 按该实例继承攻击快照。
+    pub(super) fn skill_motion_from(&mut self, definition:Arc<ObjectDefinition>, doc:Arc<ParticleDocument>,
+        packet:Packet, now:i32, peer:bool, master:Option<Key>) -> Result<()> {
         ensure!(packet.index as u32==definition.index, "inconsistent object index");
         let params=super::additional::Parameters::parse(&definition,&packet.data)?;
         let id=self.spawn_registered(
-            ObjectSpawn{definition,level:packet.parameter,master:self.owner.map(Key::Character)},
+            ObjectSpawn{definition,level:packet.parameter,master},
             Some(doc),initial_motion(&packet.motion,now),false,peer.then_some((packet.identity[0],Some(packet.identity[1]))))?;
         let obj=self.instances.iter_mut().find(|o|o.id==id).context("missing skill particle")?;
         obj.install_parameters(params)?;

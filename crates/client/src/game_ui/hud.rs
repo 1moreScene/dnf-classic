@@ -496,7 +496,13 @@ impl CNRDBaseInterface {
             } else {
                 ITEM_STRIP
             };
+            let first = scene.states.len();
             scene.draw_touch_counted_gauges(assets, rect)?;
+            if !scene.touch_skill_groups.is_empty() {
+                // 在物品栏上方继续避开实际出现的次数槽，不为未装填的技能预留位置。
+                let bottom = scene.states[first..].iter().map(|s| s.position[1]).min().unwrap_or(rect[1]);
+                scene.place_touch_skill_groups(bottom);
+            }
             let base = scene.touch_panel(assets, "hud:background", rect)?;
             for (i, x) in [rect[0], rect[0] + rect[2]].into_iter().enumerate() {
                 scene.touch_image(

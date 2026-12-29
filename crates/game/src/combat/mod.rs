@@ -10,6 +10,7 @@ pub mod critical;
 pub mod damage;
 pub mod damage_number;
 pub mod damage_motion;
+pub mod direct;
 pub mod defense;
 pub mod defense_response;
 pub mod hit_attempt;

@@ -24,7 +24,7 @@ def dependencies(pvf):
                   'character/gunner/effect/animation/musketdust/musketdustsmall4.ani',
                   'character/gunner/effect/animation/musketdust/musketdustlarge.ani'))
     sources = ROOT / 'crates/game/src'
-    for folder, names in [('jobs/gunner', ('punisher', 'heavy', 'ammo', 'ordnance', 'shooting')),
+    for folder, names in [('jobs/gunner', ('punisher', 'heavy', 'ammo', 'ordnance', 'ordnance/spitfire', 'shooting')),
                           ('passive_object', ('heavy', 'silver', 'grenade'))]:
         for name in names:
             code = (sources / folder / (name + '.rs')).read_text('utf8')

@@ -124,6 +124,40 @@ impl Overlay {
     pub(crate) fn editing(&self) -> bool {
         self.editor.is_some()
     }
+    /// 临时名称和蓄力条先沿用上下布局，碰到其它触点时改用同一按钮的侧方。
+    pub(super) fn skill_label(&self, [cx, cy, d]: [i32; 3], width: i32) -> [i32; 2] {
+        let top = self.geo.label_top();
+        let left = self.geo.left + 4;
+        let right = (self.geo.right - width - 4).max(left);
+        let center = (cx - width / 2).clamp(left, right);
+        let above = cy - d / 2 - 44;
+        let below = cy + d / 2 + 4;
+        let [l, t, r, b] = editor::ITEM_BOUNDS;
+        let free = |&[x, y]: &[i32; 2]| {
+            y >= top && y + 30 <= editor::BOTTOM && x >= left && x <= right
+                && (x > r || y > b || x + width < l || y + 30 < t)
+                && self.geo.circles.iter()
+                    .chain(self.context.commands.iter().flatten().map(|(_, p)| p))
+                    .chain(self.context.recovery.iter().map(|p| &p.circle))
+                    .all(|&[u, v, size]| size <= 0 || !super::hit(
+                        [u.clamp(x, x + width), v.clamp(y, y + 30)], [u, v], size,
+                    ))
+        };
+        let side = [cx - d / 2 - 4 - width, cx + d / 2 + 4];
+        [[center, above], [center, below], [side[0], cy - 15], [side[1], cy - 15]]
+            .into_iter()
+            .chain(side.into_iter().flat_map(|x| [[x, above], [x, below]]))
+            .find(free)
+            .or_else(|| self.geo.circles.iter().filter(|p| p[2] > 0)
+                .flat_map(|&[x, _, size]| [
+                    [x - size / 2 - 4 - width, cy - 15],
+                    [x + size / 2 + 4, cy - 15],
+                ])
+                .filter(free)
+                .min_by_key(|[x, _]| (x - center).abs()))
+            .unwrap_or([center, if above < top { below } else { above }])
+    }
+
     /// 底盘与图标分别绘制。蓄气状态下的角度仍是按下时选定的技能。
     fn wheel(
         &self,
@@ -204,16 +238,7 @@ impl Overlay {
                 name.push_str(&format!("  {}%", (100. * g.progress).round() as i32))
             }
             let width = (f.width(&name)? + 26).clamp(124, 250);
-            let x = (cx - width / 2).clamp(
-                self.geo.left + 4,
-                (self.geo.right - width - 4).max(self.geo.left + 4),
-            );
-            let above = cy - d / 2 - 44;
-            let y = if above < self.geo.label_top() {
-                cy + d / 2 + 4
-            } else {
-                above
-            };
+            let [x, y] = self.skill_label([cx, cy, d], width);
             let charging = g.locked && slot.charge;
             panel(c, [x, y, width, 30], [160, 116, 55, 226], DARK);
             label(

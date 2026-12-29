@@ -30,6 +30,8 @@ const COUNT: usize = BUFF + 1;
 const BUFF_DEFAULT: [i32; 3] = [DEFAULT[2][0], 187, DEFAULT[3][2]];
 const TOP: i32 = 134;
 pub(super) const BOTTOM: i32 = 469;
+/// 物品栏占用范围。编辑碰撞和临时文字共用左右上下界。
+pub(super) const ITEM_BOUNDS: [i32; 4] = [172, 403, 468, BOTTOM];
 
 /// 旧版角色配置未写入第二技能键时，使用与第一技能键相同的尺寸和透明度。
 fn default_buff() -> [i32; 4] {
@@ -375,7 +377,8 @@ impl Geometry {
             return false;
         }
         let near = |u: i32, v: i32, r: i32| (x - u).pow(2) + (y - v).pow(2) < r * r;
-        near(x.clamp(172, 468), y.clamp(403, 469), d / 2 + 1)
+        let [left, top, right, bottom] = ITEM_BOUNDS;
+        near(x.clamp(left, right), y.clamp(top, bottom), d / 2 + 1)
             || self
                 .circles
                 .iter()

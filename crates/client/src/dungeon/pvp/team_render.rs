@@ -11,6 +11,8 @@ use dnf_pvf::ui::Parameters;
 mod battle_mage;
 #[path="battle_mage_grab.rs"]
 mod battle_mage_grab;
+mod at_spitfire_reinforcement;
+mod ranger;
 mod witch;
 
 /// 每个席位使用独立的真实职业对象和属性。
@@ -33,7 +35,7 @@ fn setup_map(
 }
 
 /// 复用同一套决斗场通知和角色安装入口，可从两个席位装入各自的战斗副本。
-fn setup_players(
+pub(in crate::dungeon) fn setup_players(
     assets: &mut Assets, roster: [(u16,u8);8], maps: &MapCatalog, map_id:u16,
     local:u16, skill_owner:Option<(u16,u8,u8,Vec<[u8;2]>)>,
 ) -> Result<(DungeonScene, ActiveCharacter, BTreeMap<u16, Character>)> {

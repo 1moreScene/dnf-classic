@@ -115,6 +115,8 @@ impl HitConditions {
             distance: Some(object_distance(from, to)),
             ..EventContext::from_attack(&input.attack)
         };
+        // 6FF1DF 先取 4BD4F0 的装备倍率，6FF221 再乘枪手倍率。同类装备仍按原顺序覆盖。
+        let skill_critical = input.attacker.critical_damage_multiplier;
         for c in &self.outgoing {
             if !c
                 .tests
@@ -132,7 +134,7 @@ impl HitConditions {
                         input.attacker.final_damage_addition = *n as f32
                     }
                     Effect::IncreaseCriticalDamage(unit, n) if unit == "%" => {
-                        input.attacker.critical_damage_multiplier =
+                        input.attacker.critical_damage_multiplier = skill_critical *
                             (1. + f64::from(*n) * f64::from(0.01_f32)) as f32
                     }
                     _ => {}

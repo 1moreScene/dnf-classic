@@ -78,7 +78,15 @@ pub struct Afterimage {
 impl Afterimage {
     /// 5BA1D3 以 +8 插值 RGB，5BA286 对高字节单独使用 +0 的寿命，880545 到期销毁。
     pub fn color(&self, now: i32) -> Option<[u8; 4]> {
-        let age = now.wrapping_sub(self.start);
+        FrameAfterimageParameters {
+            interval: 0, duration: self.duration, rgb_ms: self.rgb_ms, colors: self.colors,
+        }.color(now.wrapping_sub(self.start))
+    }
+}
+
+impl FrameAfterimageParameters {
+    /// 5BA150 的主体与被动对象快照共用同一组 RGB、透明度插值。
+    pub(crate) fn color(&self, age:i32) -> Option<[u8; 4]> {
         if age >= self.duration {
             return None;
         }
@@ -398,7 +406,7 @@ impl CNDrawTail {
     }
 
     /// 87E160 先将 Z 从 Y 减去，按投影后两点的距离取样。
-    fn distance(a: [i32; 3], b: [i32; 3]) -> i32 {
+    pub(crate) fn distance(a: [i32; 3], b: [i32; 3]) -> i32 {
         let dx = f64::from(a[0] - b[0]);
         let dy = f64::from((a[1] - a[2]) - (b[1] - b[2]));
         truncate_i32(dx.hypot(dy))

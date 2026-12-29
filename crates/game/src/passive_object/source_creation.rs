@@ -31,7 +31,7 @@ impl Creation {
 }
 impl PassiveObject {
     /// 原类声明实际可创建的后继，不从OBJ名称或编号组合推测创建者。
-    fn native_source_creation(&self)->Option<Creation> {self.halloween_creation()}
+    fn native_source_creation(&self)->Option<Creation> {self.halloween_creation().or_else(||self.napalm_creation())}
 }
 impl ObjectWorld {
     /// 4FA410/4FA680只检查当前直接创建者的APC表，不沿父对象递归读取原施法者的限制。

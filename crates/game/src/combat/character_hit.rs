@@ -52,6 +52,9 @@ pub trait HitCharacter {
     /// +264、+268 按本体攻击的实际受体修正本次停顿、攻击力并派发命中特效。
     fn body_hit_callback(&mut self, _stage: HitCallback, _target:[u16;2], _position:[i32;3],
         _bounds:CollisionBox, _stuck:bool, _controller:Option<u16>, _target_controls:bool)->Result<()> {Ok(())}
+    /// +26C 只允许本体在目标已确定倒地时重写状态参数，独立物件不继承发射者的覆写。
+    fn body_fall_arguments(&mut self, _direction:crate::character::movement::MovementDirection,
+        _previous:Option<crate::character::state::DamagePhase>)->Option<Vec<i32>> { None }
     /// 6DEFBB 按单名受体临时改写攻击副本，不能把状态倍率累加到下一名受体。
     fn adjust_contact_attack(&self, _attack:&mut crate::attack::AttackInfo, _statuses:Option<&crate::character::active_status::ActiveStatuses>) {}
     /// 739698 友方可切换独立 ATK，不清除当前攻击的命中历史。
@@ -123,6 +126,7 @@ pub(crate) fn finish_target_hit(target:&mut dyn HitCharacter,stuck:bool)->Result
 }
 
 /// 单次接收的实际结果；通知顺序可观察，伤害与当前 HP 分别由各自公共所有者完成。
+#[derive(Default)]
 pub struct CharacterHitResult {
     pub received: bool,
     /// 4F93E9..4F946E 的攻击资料与防御响应门，保留状态变化之前的浮空标记。
@@ -210,17 +214,10 @@ fn receive_character_hit(
             .is_some_and(|o| o.dead || !o.attack_enabled || o.attack.is_none() || o.excludes_target(packet.target)
                 || !o.accepts_temporary_hit(packet))
         || target.runtime().network_identity != Some(packet.target)
+        || target.runtime().held_desperado_actor()
+        || object.as_deref().is_some_and(|o| !o.consume_triggered_contact(packet.target))
     {
-        return Ok(CharacterHitResult {
-            received: false,
-            combo_airborne: None,
-            back_attack: false,
-            counter_attack: false,
-            report: None,
-            effect: None,
-            damage: None,
-            callbacks: Vec::new(),
-        });
+        return Ok(CharacterHitResult::default());
     }
     let mut pair = Pair {
         combo_airborne: None,
@@ -241,6 +238,11 @@ fn receive_character_hit(
         callbacks: Vec::new(),
     };
     let received = receive_hit(packet, &mut pair)?;
+    // 67657F 角色和 APC 用 +400 的实际死亡位。14 未到达时仅保留此次 13，不请求 HP。
+    if received && !packet.stuck && !pair.intercepted && pair.object.as_ref().is_some_and(|o|o.desperado)
+        && let Some(cast)=pair.attacker.as_deref().and_then(|a|a.runtime().desperado_cast.clone()) {
+        pair.target.runtime_mut().note_desperado_actor(cast, packet.attacker);
+    }
     if received && !pair.intercepted && !packet.stuck && let Some(a) = pair.attacker.as_deref_mut() {
         a.runtime_mut().kalla_contact(
             pair.object.as_deref(), packet.target, crate::combat::hit_receive::hit_contact(packet),
@@ -254,10 +256,15 @@ fn receive_character_hit(
             pair.target.runtime_mut().request_active_status(&status,source)?;
         }
         let t=pair.target.runtime();
+        object.launcher_contact(packet.target,t.position(),t.height,crate::combat::hit_receive::hit_contact(packet),t.resources.now_ms)?;
+        object.flash_contact(t.resources.now_ms)?;
+        if t.controlling{object.local_flash_contact();}
+        object.sniping_contact();
         object.frost_contact(t.position(),Some(packet.target),packet.stuck,t.resources.now_ms)?;
         if !packet.stuck {
             object.contact_effect(crate::combat::hit_receive::hit_contact(packet),crate::passive_object::ContactTarget{position:t.position(),height:t.height,identity:t.network_identity},t.resources.now_ms)?;
             object.record_hit(packet.target);
+            object.ancient_pull_hit(packet.target, false, t.skill_effects.ungrabbable, t.resources.now_ms);
             // 690E30 的 +310 只在非 STUCK 且接受抓取时挂状态九，不覆盖受体的位移。
             if object.definition.index==23054 && crate::character::grab::Grab::eligible(t) {
                 object.collider_hold(packet.target,t.resources.now_ms);
@@ -273,6 +280,13 @@ fn receive_character_hit(
                 if let Some(caster) = pair.attacker.as_deref_mut() {
                     object.bind_rasa(packet.target,crate::combat::target_kind::TargetKind::Normal,scales,t.height,t.resources.now_ms,&mut caster.skill_source())?;
                 }
+            }
+            // 67443E 角色和怪物都先检查是否可接受状态四，受体控制席才发动作。
+            if t.controlling && let Some(args)=object.gaebolg_launch(object.direction(t.position()[0]) as i32,t.position()[2])
+                && crate::character::grab::Grab::eligible(t)
+                && let Some(attack)=object.attack.as_ref()
+                && crate::character::grab::GrabCheck::Standard.accepts(pair.target.defense_against(1,attack)?,false) {
+                pair.target.runtime_mut().queue.request(crate::character::state::CharacterState::Damage,args,0,true,false);
             }
             object.bind_vine(pair.target.runtime_mut())?;
         }
@@ -402,7 +416,7 @@ impl Pair<'_, '_> {
         if object.gunner_bullet {
             // 679B63 在受体 +274 之前查询这发子弹的防御应答。弩箭即使 STUCK 也覆盖前一目标。
             let wall = self.target.runtime().common_skills.ice_wall;
-            let silver = !stuck && object.silver_bullet() && self.target
+            let silver = !stuck && object.elemental_bullet() && self.target
                 .defense_against(1, object.attack.as_ref().context("missing gunner attack")?)?
                 .with_ice_wall(wall, object.object_flags() & 0x11 == 0x11).damage_percent > 0;
             let r = actor.runtime_mut();
@@ -410,6 +424,10 @@ impl Pair<'_, '_> {
                 self.packet.target, self.target.runtime().position(), contact,
                 silver.then_some(&[]), r.resources.now_ms, || r.damage.random_value(),
             )?;
+        }
+        if !stuck && let Some(skill) = object.reinforcement(self.packet.target, actor.skill_source()) {
+            object.record_reinforcement(skill, self.packet.target, self.target.runtime().position(), contact,
+                || actor.runtime_mut().damage.random_value());
         }
         self.stop_object = passive_attacker_hit(actor.runtime_mut(), object, stuck, || {
             self.target
@@ -758,6 +776,7 @@ impl HitReceiveEnvironment for Pair<'_, '_> {
             object.contact_human_armor(self.target.runtime().queue.object_flags&0x111==0x111,callback==HitCallback::AttackerBefore);
         }
         if callback == HitCallback::AttackerBefore && let Some(object) = self.object.as_deref_mut() {
+            object.adjust_contact_distance(contact);
             object.before_contact(|| {
                 self.attacker.as_deref_mut().map_or_else(
                     || self.target.runtime_mut().damage.random_value(),
@@ -777,6 +796,18 @@ impl HitReceiveEnvironment for Pair<'_, '_> {
                 }
                 attacker.body_hit_callback(callback,self.packet.target,self.target.runtime().position(),*contact,stuck || blocked,Some(self.packet.target[1]),self.target.runtime().controlling)?;
                 attacker.hit_notification(callback, stuck)?;
+                if callback == HitCallback::AttackerAfter && !stuck {
+                    use crate::character::state::CharacterState;
+                    let target = self.target.runtime_mut();
+                    if target.controlling && target.queue.object_flags & 0x11 == 0x11
+                        && target.pending_request().is_some_and(|q| q.state == CharacterState::Damage) {
+                        let direction = attacker.runtime().hit_direction_to(target);
+                        let previous = (target.action.state == CharacterState::Damage).then_some(target.action.damage_phase);
+                        if let Some(args) = attacker.body_fall_arguments(direction, previous) {
+                            target.queue.request(CharacterState::Damage, args, 3, true, false);
+                        }
+                    }
+                }
                 if callback == HitCallback::Attacker {
                     attacker.attack_contact_point(*contact, self.target.runtime().position()[1])?;
                     attacker.body_status_contact(self.target,*contact,stuck)?;
@@ -795,6 +826,9 @@ impl HitReceiveEnvironment for Pair<'_, '_> {
             HitCallback::Attacker => {
                 if let Some(object)=self.object.as_deref_mut() {
                     // 657C2D 与怪物共用 +310，控制端只登记本次通过受击和防御检查的角色。
+                    object.release_extruder(self.packet.target);
+                    if object.collecting_extruder(self.packet.target,stuck)
+                        && crate::character::grab::GrabCheck::Hittable.contact(self.target,1)? {object.extruder_hit(self.packet.target);}
                     if object.collecting_typhoon(self.packet.target, stuck)
                         && crate::character::grab::GrabCheck::Hittable.contact(self.target, 1)? {
                         object.typhoon_hit(self.packet.target, false, false);
@@ -830,6 +864,14 @@ impl HitReceiveEnvironment for Pair<'_, '_> {
     fn target_hit_effects(
         &mut self, _target: u32, _attacker: u32, _contact: &mut CollisionBox, stuck: bool,
     ) -> Result<()> {
+        if !stuck && !self.intercepted && !self.target.runtime().hp.dead
+            && let Some(object) = self.object.as_deref() {
+            let t=self.target.runtime_mut();
+            let at=t.position();
+            let now=t.resources.now_ms;
+            t.resources.statuses.attach_emp(object,self.packet.target,now);
+            t.resources.statuses.object_hit_effects(self.packet,object.definition.index,now,at,t.height,t.controlling);
+        }
         if self.target.has_hit_appendages() {
             let attack = self.object.as_deref().and_then(|o| o.attack.as_ref())
                 .or_else(||if !self.enemy && self.object.is_none() {self.attacker.as_deref()?.friendly_attack()} else {None})

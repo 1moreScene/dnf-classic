@@ -1,0 +1,1134 @@
+{
+  "exe": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "pvf": "5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230",
+  "runtime_pvf": "a3c310fac8d741d1dea7a06ef6a33c356efc51901b0a4bb40ed2c7767ec54697",
+  "relay": "d280e3275d82076e7deb4e568e22e6ff334ba4eadee6a97a8186c24389c35d13",
+  "files": {
+    "character/gunner/atgunner.chr": "b3f7c09b58f8e6abb88b672592f98b909cfa5bf664ecc5d6c3937d0f4d08390a",
+    "passiveobject/character/gunner/animation/veiledcut/aerialgatling1.ani": "e59586f9448ca9ca93772437d65443e9e20f96af8b047d652cf250407473d49d",
+    "passiveobject/character/gunner/animation/veiledcut/aerialgatling2.ani": "856373cd66b037c1e1fb2b16e5cacc79512fc977d0ffcbe1fbfe9e41f466b23a",
+    "passiveobject/character/gunner/animation/veiledcut/aerialknee1.ani": "e59586f9448ca9ca93772437d65443e9e20f96af8b047d652cf250407473d49d",
+    "passiveobject/character/gunner/animation/veiledcut/aerialknee2.ani": "856373cd66b037c1e1fb2b16e5cacc79512fc977d0ffcbe1fbfe9e41f466b23a",
+    "passiveobject/character/gunner/animation/veiledcut/airraid1.ani": "2d3195a7d084e56c5fc80038f16e6553e0a27a4a7f2273797a6094b4236119ed",
+    "passiveobject/character/gunner/animation/veiledcut/airraid2.ani": "6a182d0c5c2ede6f5f7b5d8b4dad7dd895f2b797be6e6c42351b68f43a360c8b",
+    "passiveobject/character/gunner/animation/veiledcut/fastknee1.ani": "68072c79dcd1c4b339820a721979dd24a5808b16bf4e447d7dd8a12304c77e8b",
+    "passiveobject/character/gunner/animation/veiledcut/fastknee2.ani": "72208038f979c21d695c8f61fbfd25385c8b87df8a2d80917d93cf4e7b5aa0ea",
+    "passiveobject/character/gunner/animation/veiledcut/treadshoot1.ani": "7cc13c0e9e0ffd6d78e0c45a13487d81a5ad2d1d280efa659990ec5eda5c03e7",
+    "passiveobject/character/gunner/animation/veiledcut/treadshoot2.ani": "5bb026845078048d97bd1c4e7d69b9176c4facf719c1d88e9b14118d48394bf3",
+    "passiveobject/character/gunner/animation/veiledcut/windmill1.ani": "a76fd194825043f43f13fde08f315a217d1b312b2c35789a2ffde6c22e879e2b",
+    "passiveobject/character/gunner/animation/veiledcut/windmill2.ani": "4250cfa0b0b524b38306e436e8f480219ac208a149b408113270c52c09fa0815",
+    "passiveobject/character/gunner/attackinfo/veiledcutaerialgatling.atk": "bdde7526d7e73fbb13be4d9a9e093a72ef22eb2fdae7f9190c35f051212bd01f",
+    "passiveobject/character/gunner/attackinfo/veiledcutaerialknee.atk": "bdde7526d7e73fbb13be4d9a9e093a72ef22eb2fdae7f9190c35f051212bd01f",
+    "passiveobject/character/gunner/attackinfo/veiledcutairraid.atk": "6d5b33d9bbbf286bdf2310a6c9f0566fc546373eaf48de4c22d0140c05f67dc6",
+    "passiveobject/character/gunner/attackinfo/veiledcutfastknee.atk": "3a8494f83f580475b419db6bd711218076e9142396608e8107a081e55dcceb40",
+    "passiveobject/character/gunner/attackinfo/veiledcuttreadshoot.atk": "5a39bc114e3a262146f6084cf2ebbffe5bd22330db7e18e0c4138db016267a8e",
+    "passiveobject/character/gunner/attackinfo/veiledcutwindmill.atk": "3a8494f83f580475b419db6bd711218076e9142396608e8107a081e55dcceb40",
+    "passiveobject/character/gunner/veiledcutaerialgatling.obj": "275cfb3f538becf547a2fcea7f28017ccf7affc9dbaa288459cd603c88192b74",
+    "passiveobject/character/gunner/veiledcutaerialknee.obj": "04bb63cc4382f0021a52ce880c0f8d40c9c250e767a9607a45aa226d4be71436",
+    "passiveobject/character/gunner/veiledcutairraid.obj": "288a3947645a5d933e90d37f6eb0cb7a60c9e7a55262f15595c32addb4fed74d",
+    "passiveobject/character/gunner/veiledcutfastknee.obj": "0d1ede4d07eabba63856392d101f83e2840fa3f765d058a082a1bc552e07d5fc",
+    "passiveobject/character/gunner/veiledcuttreadshoot.obj": "c3dda93b463489e36ad70713bb8776436009f7662320efd38f650cfaad8b7c51",
+    "passiveobject/character/gunner/veiledcutwindmill.obj": "abf9a35ac5a10199186563f6340884e02f0b221f6363df2e662893c2be914f32",
+    "skill/atgunner/veiledcut.skl": "9234e1557b30d63f8cfd3d71d0ae242e9a02d49bd55228762f6f7cab4698cf2c",
+    "skill/atgunnerskill.lst": "54cb12ef038b924c87fc6af3555707123b8d78ae05c87e6a8f79f9782037d635"
+  },
+  "resources": [
+    {
+      "path": "sprite/character/gunner/effect/veiledcut/veiledcut.img",
+      "source": "ImagePacks2/sprite_character_gunner_effect_veiledcut.NPK",
+      "output": "ImagePacks2/at_ranger_sonic_57c1e08f31df7382f16260a27c46da81b48e60ebbbfc31245deb8acb8a5bf146.npk",
+      "sha256": "e093e25f03d2a47acb016501aeb247fd040489c5304398766cea02ce6d3cd0a0"
+    },
+    {
+      "path": "sounds/char/priest/weapon/scythe_master.wav",
+      "source": "SoundPacks/sounds_char_priest_weapon.npk",
+      "output": "SoundPacks/at_ranger_sonic_sounds_char_priest_weapon.npk",
+      "sha256": "6d74fcf69cd6db3c8ae9e5c6ee12af212d3112ef0b93837f2c612bac4891e002"
+    }
+  ],
+  "ranges": {
+    "70DB35..70DB8E": "3c18a7702da967ce87d1c6386cb1b3237d7359b0d6680720fb3ff8f78d8723d8",
+    "70D4EC..70D50E": "685be8dba6fd583deb79a12352f4a444007f32a0ea758d381949b613d2a043d0",
+    "70EA96..70EAB8": "b7fe0658c7e1da1ae8d22bff57f7e600af99352402378ca1a784f57d7432b2e0",
+    "70DDCA..70DDEE": "b8196699ed2d9f8af6250fb21563df822920bbcb6f57956b5654858b535c0cd6",
+    "71CD62..71CD7E": "95010ca2227d23284b07858786b7fcd033b86040513e16ae872c0bd6ec44e627",
+    "712CB3..712CD5": "1b7e6ba80477df7ce6a48c204a91e303c6f490e594558695eac32eb9501aeb6c",
+    "70D92C..70D975": "412f835efd6f73d4986c508b7dec096c24f22d5b07743968982d5e649b416cb9",
+    "7010A0..70127F": "6b6a47d5353378cc0f7985b6784d14a94e086328aa39078e4a4e2a080d6338cc",
+    "4FA8F0..4FAA3E": "596791d792f9a0e76961684170d699e64910737ac902b123236e321ad40d9d92",
+    "4FA3A0..4FA600": "9c14eab2331c467bccc122b633ae64de9f45949a4cf96ca503488eea49561a7f",
+    "603B00..603DA2": "f44c7024c7e99f8f4b7885abcdda55fc6afd7e69a835e6b4cc1907acbe7130da",
+    "5EBEF0..5EBF6E": "e79e3d5bdba5d1ca98df3f88716bb14a89873112c94a14832338e837f0095e51",
+    "944CEE..94504C": "cf85601d9c2b87f9d5d8f6f980eab82a5cf681efac5a1903b8e7665db22eb853",
+    "ADBF73..ADBFE2": "9ae887f124d2d16c97fadef2a64faa4ac19fb6f37248b51b48df31e60ffc7c3b"
+  },
+  "objects": [
+    {
+      "id": 22263,
+      "path": "passiveobject/character/gunner/veiledcutaerialknee.obj",
+      "line": 1939,
+      "basic motion": "passiveobject/character/gunner/animation/veiledcut/aerialknee1.ani",
+      "etc motion": "passiveobject/character/gunner/animation/veiledcut/aerialknee2.ani",
+      "attack info": "passiveobject/character/gunner/attackinfo/veiledcutaerialknee.atk"
+    },
+    {
+      "id": 22264,
+      "path": "passiveobject/character/gunner/veiledcutwindmill.obj",
+      "line": 1941,
+      "basic motion": "passiveobject/character/gunner/animation/veiledcut/windmill1.ani",
+      "etc motion": "passiveobject/character/gunner/animation/veiledcut/windmill2.ani",
+      "attack info": "passiveobject/character/gunner/attackinfo/veiledcutwindmill.atk"
+    },
+    {
+      "id": 22265,
+      "path": "passiveobject/character/gunner/veiledcutfastknee.obj",
+      "line": 1943,
+      "basic motion": "passiveobject/character/gunner/animation/veiledcut/fastknee1.ani",
+      "etc motion": "passiveobject/character/gunner/animation/veiledcut/fastknee2.ani",
+      "attack info": "passiveobject/character/gunner/attackinfo/veiledcutfastknee.atk"
+    },
+    {
+      "id": 22266,
+      "path": "passiveobject/character/gunner/veiledcuttreadshoot.obj",
+      "line": 1945,
+      "basic motion": "passiveobject/character/gunner/animation/veiledcut/treadshoot1.ani",
+      "etc motion": "passiveobject/character/gunner/animation/veiledcut/treadshoot2.ani",
+      "attack info": "passiveobject/character/gunner/attackinfo/veiledcuttreadshoot.atk"
+    },
+    {
+      "id": 22267,
+      "path": "passiveobject/character/gunner/veiledcutairraid.obj",
+      "line": 1947,
+      "basic motion": "passiveobject/character/gunner/animation/veiledcut/airraid1.ani",
+      "etc motion": "passiveobject/character/gunner/animation/veiledcut/airraid2.ani",
+      "attack info": "passiveobject/character/gunner/attackinfo/veiledcutairraid.atk"
+    },
+    {
+      "id": 22268,
+      "path": "passiveobject/character/gunner/veiledcutaerialgatling.obj",
+      "line": 1949,
+      "basic motion": "passiveobject/character/gunner/animation/veiledcut/aerialgatling1.ani",
+      "etc motion": "passiveobject/character/gunner/animation/veiledcut/aerialgatling2.ani",
+      "attack info": "passiveobject/character/gunner/attackinfo/veiledcutaerialgatling.atk"
+    }
+  ],
+  "samples": {
+    "cases": 192,
+    "create": [
+      {
+        "start": "70DB35",
+        "old": 8,
+        "rank": 1,
+        "object": 22263,
+        "bonus": -90,
+        "xyz": [
+          313,
+          213,
+          19
+        ],
+        "direction": 0,
+        "bytes": "0000a0412f00a00f0000a5000000",
+        "columns": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ]
+      },
+      {
+        "start": "70D4EC",
+        "old": 8,
+        "rank": 1,
+        "object": 22264,
+        "bonus": -70,
+        "xyz": [
+          313,
+          213,
+          19
+        ],
+        "direction": 0,
+        "bytes": "0000a0412f00a00f0000a5000000",
+        "columns": [
+          0,
+          1,
+          2,
+          3,
+          5
+        ]
+      },
+      {
+        "start": "70EA96",
+        "old": 8,
+        "rank": 1,
+        "object": 22265,
+        "bonus": -60,
+        "xyz": [
+          313,
+          213,
+          19
+        ],
+        "direction": 0,
+        "bytes": "0000a0412f00a00f0000a5000000",
+        "columns": [
+          0,
+          1,
+          2,
+          3,
+          6
+        ]
+      },
+      {
+        "start": "71CD62",
+        "old": 8,
+        "rank": 1,
+        "object": 22266,
+        "bonus": -50,
+        "xyz": [
+          313,
+          213,
+          19
+        ],
+        "direction": 0,
+        "bytes": "0000a0412f00a00f0000a5000000",
+        "columns": [
+          0,
+          1,
+          2,
+          3,
+          7
+        ]
+      },
+      {
+        "start": "712CB3",
+        "old": 8,
+        "rank": 1,
+        "object": 22267,
+        "bonus": -70,
+        "xyz": [
+          313,
+          213,
+          19
+        ],
+        "direction": 0,
+        "bytes": "0000a0412f00a00f0000a5000000",
+        "columns": [
+          0,
+          1,
+          2,
+          3,
+          8
+        ]
+      },
+      {
+        "start": "70DB74",
+        "old": 8,
+        "rank": 1,
+        "object": 22268,
+        "bonus": -30,
+        "xyz": [
+          313,
+          213,
+          19
+        ],
+        "direction": 0,
+        "bytes": "0000a0412f00a00f0000a5000000",
+        "columns": [
+          0,
+          1,
+          2,
+          3,
+          9
+        ]
+      },
+      {
+        "start": "70DB35",
+        "old": 8,
+        "rank": 1,
+        "object": 22263,
+        "bonus": -90,
+        "xyz": [
+          313,
+          213,
+          19
+        ],
+        "direction": 1,
+        "bytes": "0000a0412f00a00f0000a5000000",
+        "columns": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ]
+      },
+      {
+        "start": "70D4EC",
+        "old": 8,
+        "rank": 1,
+        "object": 22264,
+        "bonus": -70,
+        "xyz": [
+          313,
+          213,
+          19
+        ],
+        "direction": 1,
+        "bytes": "0000a0412f00a00f0000a5000000",
+        "columns": [
+          0,
+          1,
+          2,
+          3,
+          5
+        ]
+      },
+      {
+        "start": "70EA96",
+        "old": 8,
+        "rank": 1,
+        "object": 22265,
+        "bonus": -60,
+        "xyz": [
+          313,
+          213,
+          19
+        ],
+        "direction": 1,
+        "bytes": "0000a0412f00a00f0000a5000000",
+        "columns": [
+          0,
+          1,
+          2,
+          3,
+          6
+        ]
+      },
+      {
+        "start": "71CD62",
+        "old": 8,
+        "rank": 1,
+        "object": 22266,
+        "bonus": -50,
+        "xyz": [
+          313,
+          213,
+          19
+        ],
+        "direction": 1,
+        "bytes": "0000a0412f00a00f0000a5000000",
+        "columns": [
+          0,
+          1,
+          2,
+          3,
+          7
+        ]
+      },
+      {
+        "start": "712CB3",
+        "old": 8,
+        "rank": 1,
+        "object": 22267,
+        "bonus": -70,
+        "xyz": [
+          313,
+          213,
+          19
+        ],
+        "direction": 1,
+        "bytes": "0000a0412f00a00f0000a5000000",
+        "columns": [
+          0,
+          1,
+          2,
+          3,
+          8
+        ]
+      },
+      {
+        "start": "70DB74",
+        "old": 8,
+        "rank": 1,
+        "object": 22268,
+        "bonus": -30,
+        "xyz": [
+          313,
+          213,
+          19
+        ],
+        "direction": 1,
+        "bytes": "0000a0412f00a00f0000a5000000",
+        "columns": [
+          0,
+          1,
+          2,
+          3,
+          9
+        ]
+      },
+      {
+        "start": "70DB35",
+        "old": 8,
+        "rank": 6,
+        "object": 22263,
+        "bonus": -84,
+        "xyz": [
+          313,
+          213,
+          19
+        ],
+        "direction": 0,
+        "bytes": "cdccf8413f00a00f0000c1010000",
+        "columns": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ]
+      },
+      {
+        "start": "70D4EC",
+        "old": 8,
+        "rank": 6,
+        "object": 22264,
+        "bonus": -53,
+        "xyz": [
+          313,
+          213,
+          19
+        ],
+        "direction": 0,
+        "bytes": "cdccf8413f00a00f0000c1010000",
+        "columns": [
+          0,
+          1,
+          2,
+          3,
+          5
+        ]
+      },
+      {
+        "start": "70EA96",
+        "old": 8,
+        "rank": 6,
+        "object": 22265,
+        "bonus": -38,
+        "xyz": [
+          313,
+          213,
+          19
+        ],
+        "direction": 0,
+        "bytes": "cdccf8413f00a00f0000c1010000",
+        "columns": [
+          0,
+          1,
+          2,
+          3,
+          6
+        ]
+      },
+      {
+        "start": "71CD62",
+        "old": 8,
+        "rank": 6,
+        "object": 22266,
+        "bonus": -22,
+        "xyz": [
+          313,
+          213,
+          19
+        ],
+        "direction": 0,
+        "bytes": "cdccf8413f00a00f0000c1010000",
+        "columns": [
+          0,
+          1,
+          2,
+          3,
+          7
+        ]
+      },
+      {
+        "start": "712CB3",
+        "old": 8,
+        "rank": 6,
+        "object": 22267,
+        "bonus": -53,
+        "xyz": [
+          313,
+          213,
+          19
+        ],
+        "direction": 0,
+        "bytes": "cdccf8413f00a00f0000c1010000",
+        "columns": [
+          0,
+          1,
+          2,
+          3,
+          8
+        ]
+      },
+      {
+        "start": "70DB74",
+        "old": 8,
+        "rank": 6,
+        "object": 22268,
+        "bonus": 9,
+        "xyz": [
+          313,
+          213,
+          19
+        ],
+        "direction": 0,
+        "bytes": "cdccf8413f00a00f0000c1010000",
+        "columns": [
+          0,
+          1,
+          2,
+          3,
+          9
+        ]
+      },
+      {
+        "start": "70DB35",
+        "old": 8,
+        "rank": 6,
+        "object": 22263,
+        "bonus": -84,
+        "xyz": [
+          313,
+          213,
+          19
+        ],
+        "direction": 1,
+        "bytes": "cdccf8413f00a00f0000c1010000",
+        "columns": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ]
+      },
+      {
+        "start": "70D4EC",
+        "old": 8,
+        "rank": 6,
+        "object": 22264,
+        "bonus": -53,
+        "xyz": [
+          313,
+          213,
+          19
+        ],
+        "direction": 1,
+        "bytes": "cdccf8413f00a00f0000c1010000",
+        "columns": [
+          0,
+          1,
+          2,
+          3,
+          5
+        ]
+      },
+      {
+        "start": "70EA96",
+        "old": 8,
+        "rank": 6,
+        "object": 22265,
+        "bonus": -38,
+        "xyz": [
+          313,
+          213,
+          19
+        ],
+        "direction": 1,
+        "bytes": "cdccf8413f00a00f0000c1010000",
+        "columns": [
+          0,
+          1,
+          2,
+          3,
+          6
+        ]
+      },
+      {
+        "start": "71CD62",
+        "old": 8,
+        "rank": 6,
+        "object": 22266,
+        "bonus": -22,
+        "xyz": [
+          313,
+          213,
+          19
+        ],
+        "direction": 1,
+        "bytes": "cdccf8413f00a00f0000c1010000",
+        "columns": [
+          0,
+          1,
+          2,
+          3,
+          7
+        ]
+      },
+      {
+        "start": "712CB3",
+        "old": 8,
+        "rank": 6,
+        "object": 22267,
+        "bonus": -53,
+        "xyz": [
+          313,
+          213,
+          19
+        ],
+        "direction": 1,
+        "bytes": "cdccf8413f00a00f0000c1010000",
+        "columns": [
+          0,
+          1,
+          2,
+          3,
+          8
+        ]
+      },
+      {
+        "start": "70DB74",
+        "old": 8,
+        "rank": 6,
+        "object": 22268,
+        "bonus": 9,
+        "xyz": [
+          313,
+          213,
+          19
+        ],
+        "direction": 1,
+        "bytes": "cdccf8413f00a00f0000c1010000",
+        "columns": [
+          0,
+          1,
+          2,
+          3,
+          9
+        ]
+      },
+      {
+        "start": "70DB35",
+        "old": 19,
+        "rank": 1,
+        "object": 22263,
+        "bonus": -90,
+        "xyz": [
+          313,
+          213,
+          19
+        ],
+        "direction": 0,
+        "bytes": "0000a0412f00a00f0000a5000000",
+        "columns": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ]
+      },
+      {
+        "start": "70D4EC",
+        "old": 19,
+        "rank": 1,
+        "object": 22264,
+        "bonus": -70,
+        "xyz": [
+          313,
+          213,
+          19
+        ],
+        "direction": 0,
+        "bytes": "0000a0412f00a00f0000a5000000",
+        "columns": [
+          0,
+          1,
+          2,
+          3,
+          5
+        ]
+      },
+      {
+        "start": "70EA96",
+        "old": 19,
+        "rank": 1,
+        "object": 22265,
+        "bonus": -60,
+        "xyz": [
+          313,
+          213,
+          19
+        ],
+        "direction": 0,
+        "bytes": "0000a0412f00a00f0000a5000000",
+        "columns": [
+          0,
+          1,
+          2,
+          3,
+          6
+        ]
+      },
+      {
+        "start": "71CD62",
+        "old": 19,
+        "rank": 1,
+        "object": 22266,
+        "bonus": -50,
+        "xyz": [
+          313,
+          213,
+          19
+        ],
+        "direction": 0,
+        "bytes": "0000a0412f00a00f0000a5000000",
+        "columns": [
+          0,
+          1,
+          2,
+          3,
+          7
+        ]
+      },
+      {
+        "start": "712CB3",
+        "old": 19,
+        "rank": 1,
+        "object": 22267,
+        "bonus": -70,
+        "xyz": [
+          313,
+          213,
+          19
+        ],
+        "direction": 0,
+        "bytes": "0000a0412f00a00f0000a5000000",
+        "columns": [
+          0,
+          1,
+          2,
+          3,
+          8
+        ]
+      },
+      {
+        "start": "70DB74",
+        "old": 19,
+        "rank": 1,
+        "object": 22268,
+        "bonus": -30,
+        "xyz": [
+          313,
+          213,
+          19
+        ],
+        "direction": 0,
+        "bytes": "0000a0412f00a00f0000a5000000",
+        "columns": [
+          0,
+          1,
+          2,
+          3,
+          9
+        ]
+      },
+      {
+        "start": "70DB35",
+        "old": 19,
+        "rank": 1,
+        "object": 22263,
+        "bonus": -90,
+        "xyz": [
+          313,
+          213,
+          19
+        ],
+        "direction": 1,
+        "bytes": "0000a0412f00a00f0000a5000000",
+        "columns": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ]
+      },
+      {
+        "start": "70D4EC",
+        "old": 19,
+        "rank": 1,
+        "object": 22264,
+        "bonus": -70,
+        "xyz": [
+          313,
+          213,
+          19
+        ],
+        "direction": 1,
+        "bytes": "0000a0412f00a00f0000a5000000",
+        "columns": [
+          0,
+          1,
+          2,
+          3,
+          5
+        ]
+      },
+      {
+        "start": "70EA96",
+        "old": 19,
+        "rank": 1,
+        "object": 22265,
+        "bonus": -60,
+        "xyz": [
+          313,
+          213,
+          19
+        ],
+        "direction": 1,
+        "bytes": "0000a0412f00a00f0000a5000000",
+        "columns": [
+          0,
+          1,
+          2,
+          3,
+          6
+        ]
+      },
+      {
+        "start": "71CD62",
+        "old": 19,
+        "rank": 1,
+        "object": 22266,
+        "bonus": -50,
+        "xyz": [
+          313,
+          213,
+          19
+        ],
+        "direction": 1,
+        "bytes": "0000a0412f00a00f0000a5000000",
+        "columns": [
+          0,
+          1,
+          2,
+          3,
+          7
+        ]
+      },
+      {
+        "start": "712CB3",
+        "old": 19,
+        "rank": 1,
+        "object": 22267,
+        "bonus": -70,
+        "xyz": [
+          313,
+          213,
+          19
+        ],
+        "direction": 1,
+        "bytes": "0000a0412f00a00f0000a5000000",
+        "columns": [
+          0,
+          1,
+          2,
+          3,
+          8
+        ]
+      },
+      {
+        "start": "70DB74",
+        "old": 19,
+        "rank": 1,
+        "object": 22268,
+        "bonus": -30,
+        "xyz": [
+          313,
+          213,
+          19
+        ],
+        "direction": 1,
+        "bytes": "0000a0412f00a00f0000a5000000",
+        "columns": [
+          0,
+          1,
+          2,
+          3,
+          9
+        ]
+      },
+      {
+        "start": "70DB35",
+        "old": 19,
+        "rank": 6,
+        "object": 22263,
+        "bonus": -84,
+        "xyz": [
+          313,
+          213,
+          19
+        ],
+        "direction": 0,
+        "bytes": "cdccf8413f00a00f0000c1010000",
+        "columns": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ]
+      },
+      {
+        "start": "70D4EC",
+        "old": 19,
+        "rank": 6,
+        "object": 22264,
+        "bonus": -53,
+        "xyz": [
+          313,
+          213,
+          19
+        ],
+        "direction": 0,
+        "bytes": "cdccf8413f00a00f0000c1010000",
+        "columns": [
+          0,
+          1,
+          2,
+          3,
+          5
+        ]
+      },
+      {
+        "start": "70EA96",
+        "old": 19,
+        "rank": 6,
+        "object": 22265,
+        "bonus": -38,
+        "xyz": [
+          313,
+          213,
+          19
+        ],
+        "direction": 0,
+        "bytes": "cdccf8413f00a00f0000c1010000",
+        "columns": [
+          0,
+          1,
+          2,
+          3,
+          6
+        ]
+      },
+      {
+        "start": "71CD62",
+        "old": 19,
+        "rank": 6,
+        "object": 22266,
+        "bonus": -22,
+        "xyz": [
+          313,
+          213,
+          19
+        ],
+        "direction": 0,
+        "bytes": "cdccf8413f00a00f0000c1010000",
+        "columns": [
+          0,
+          1,
+          2,
+          3,
+          7
+        ]
+      },
+      {
+        "start": "712CB3",
+        "old": 19,
+        "rank": 6,
+        "object": 22267,
+        "bonus": -53,
+        "xyz": [
+          313,
+          213,
+          19
+        ],
+        "direction": 0,
+        "bytes": "cdccf8413f00a00f0000c1010000",
+        "columns": [
+          0,
+          1,
+          2,
+          3,
+          8
+        ]
+      },
+      {
+        "start": "70DB74",
+        "old": 19,
+        "rank": 6,
+        "object": 22268,
+        "bonus": 9,
+        "xyz": [
+          313,
+          213,
+          19
+        ],
+        "direction": 0,
+        "bytes": "cdccf8413f00a00f0000c1010000",
+        "columns": [
+          0,
+          1,
+          2,
+          3,
+          9
+        ]
+      },
+      {
+        "start": "70DB35",
+        "old": 19,
+        "rank": 6,
+        "object": 22263,
+        "bonus": -84,
+        "xyz": [
+          313,
+          213,
+          19
+        ],
+        "direction": 1,
+        "bytes": "cdccf8413f00a00f0000c1010000",
+        "columns": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ]
+      },
+      {
+        "start": "70D4EC",
+        "old": 19,
+        "rank": 6,
+        "object": 22264,
+        "bonus": -53,
+        "xyz": [
+          313,
+          213,
+          19
+        ],
+        "direction": 1,
+        "bytes": "cdccf8413f00a00f0000c1010000",
+        "columns": [
+          0,
+          1,
+          2,
+          3,
+          5
+        ]
+      },
+      {
+        "start": "70EA96",
+        "old": 19,
+        "rank": 6,
+        "object": 22265,
+        "bonus": -38,
+        "xyz": [
+          313,
+          213,
+          19
+        ],
+        "direction": 1,
+        "bytes": "cdccf8413f00a00f0000c1010000",
+        "columns": [
+          0,
+          1,
+          2,
+          3,
+          6
+        ]
+      },
+      {
+        "start": "71CD62",
+        "old": 19,
+        "rank": 6,
+        "object": 22266,
+        "bonus": -22,
+        "xyz": [
+          313,
+          213,
+          19
+        ],
+        "direction": 1,
+        "bytes": "cdccf8413f00a00f0000c1010000",
+        "columns": [
+          0,
+          1,
+          2,
+          3,
+          7
+        ]
+      },
+      {
+        "start": "712CB3",
+        "old": 19,
+        "rank": 6,
+        "object": 22267,
+        "bonus": -53,
+        "xyz": [
+          313,
+          213,
+          19
+        ],
+        "direction": 1,
+        "bytes": "cdccf8413f00a00f0000c1010000",
+        "columns": [
+          0,
+          1,
+          2,
+          3,
+          8
+        ]
+      },
+      {
+        "start": "70DB74",
+        "old": 19,
+        "rank": 6,
+        "object": 22268,
+        "bonus": 9,
+        "xyz": [
+          313,
+          213,
+          19
+        ],
+        "direction": 1,
+        "bytes": "cdccf8413f00a00f0000c1010000",
+        "columns": [
+          0,
+          1,
+          2,
+          3,
+          9
+        ]
+      }
+    ],
+    "slot": [
+      0,
+      1,
+      2,
+      null
+    ]
+  }
+}

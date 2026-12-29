@@ -1,0 +1,1496 @@
+{
+  "exe": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "source": "5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230",
+  "client": "a3c310fac8d741d1dea7a06ef6a33c356efc51901b0a4bb40ed2c7767ec54697",
+  "lst": "324933d545a5dc1c13c895f87075dde35b2206bd53005d5006040926ecce4506",
+  "ranges": {
+    "6FD550..6FD6C0": "656cc22dcc75964b91b56ed3a32d91c6a09def5a8a643dceb208f48aecf60d9f",
+    "6FDBD0..6FDC31": "d46ca601b24ddc716314478ce0021b6cfab81006a2aea9c45ae91feb86bc09de",
+    "6FF1D0..6FF233": "9671e7bc392c73b42b78bd5edfd2535176e01cf7bc6e10a3ecaa66c6badae00c",
+    "702420..702E88": "a45eef3514fdc681e57cc471f5a0f539974b9718d5dfc21d64b865c9fb5a4b92",
+    "702E90..703111": "2253e7567ba50314f54c5b41bb3a80699255dc713bc8a35f279828e1da16d558",
+    "70BA31..70BAAF": "c3c2eb8c45ac30867ac0e18589991434487ac8e9feaf22e27f3a1c5fb008a475",
+    "70CE6D..70CE95": "353f0c905f7c314c6f06e55a9a0ee7588e873370d27e4270ebf67c8ba54d83e0",
+    "71611D..716420": "3ca3a8b7babaa254f9265ff3e88ed4bc83b7ab18a5af6fe78edda29a43a4b89f",
+    "7165D5..716718": "904467d16bd10af72c811ca97dc72e85f6d18a554ed2eaea26268c8b41fcee23",
+    "716CB9..717254": "5ab4bc70bbb4ac19cddaeb551351d113a7ae1212f7e10a123be232fdfaa85444",
+    "719FD0..71A036": "9a3ea5730dd34f4820e698d611941658f2e9bdc441d973ebc06688ec3204d5a3",
+    "71AF05..71B067": "ec336720b824756629062505da28f04c66081df36e8476f34d899f37e11fdd02",
+    "71C147..71C32E": "f44fd7edb021afe7855c0969d1e6a8376b1d0d5788df1ca899ff2a2eb5460425",
+    "71DFA0..71E0C8": "c85210d1c5a8d21ef0cf5dcffed95461eee5786a2e3d0472350a9791478d1ff6",
+    "721D4B..7221F6": "e57d44097027fa1c30fafaf5f1d515408786234f2a2ac6ebf07634a99371e14c",
+    "7288E6..728AD2": "be8b77de66e6dcd36f58a0b4d887122b9f81407ccd57ba0fd534b551d279a1ea",
+    "677546..67768C": "810edf08b9d2cddea71fe1bccb469262fa3a7b18d7eb0d4a789d536673020d82",
+    "677794..677AC7": "b938ccde333f779a6c8845fafcbb7c2b74b381b73995a12ff79e5bec29bb4e10",
+    "67902B..679192": "24d92d596fe3a2a9e311ce899d1a8e03257c1fc77cd888130cdd9cee722ff6e6",
+    "67983B..679A2D": "c830cdccfc1e42b09cc3a14aace8854f2fb9cacac5bbcded66b5cd217a499751",
+    "679B30..679F13": "9081a4f3750cf1c14b20088c3e61ada983b8a2b83c8042afe7cf6858adea32f7",
+    "4AA6D0..4AA7AC": "99ea7129b5437898def6827eeb6165f0354320637462e84bb9c5c10ae8cbd938",
+    "4F97C0..4F9875": "39d7d9509acc848bc59502d2800afbf081f29b8e1c66ec18ff933b97ca035ea7",
+    "67A060..67A086": "99c95ef2bd1573221d3de958f878616b7f8ff52e75498acdbedbaeebfabab09a",
+    "7079C0..707D30": "f93a279216ea3b5224989360a11071de81976ab4696c7f1be7c5be5a330279d5",
+    "679B30..679C2C": "c323257f2dafa58f75b432cac2a56e3acbaa39582c6a41152fe4542cfc61d918",
+    "944608..944840": "243b4441f763aade52075e6d7cf2ac0b6aff9b77b615cb5f262e994449a9b8e7",
+    "550A40..550A75": "d5b025d60b7c907e26cb3eed75df15c33be029d959b91ff0ecd3c761d34b03b9",
+    "51F300..51F31A": "89196d6fe38369dc698c3b6ed2c105b2e9aeeda79c7cba3a5a81eb8e33ca7871",
+    "704D00..704D90": "4c9b780a35d6b94a3c982e2eee298cdd207e3f95ed8d387e7cf1dcf052fb2c58",
+    "4D3CE0..4D3D1C": "78862f50fc487eb094f73efdb91befdbd95b065c992757087703b1181441eb88",
+    "4E5C50..4E5D00": "665d65432250400c9212584f7676971e44cd520e59c09b94a3381d0fd61e9093",
+    "4BDB60..4BDD90": "9d6bb72e3991d602fe04b15912f2f68f1ed66041d7b332e47dfb80965c9a7e9e"
+  },
+  "skills": [
+    {
+      "id": 2,
+      "name": "冰冻弹",
+      "path": "skill/gunner/freezebullet.skl",
+      "maximum": [
+        0,
+        10,
+        10,
+        10,
+        20
+      ],
+      "second": [],
+      "fitness": [
+        4
+      ],
+      "second_fitness": [],
+      "steal": [
+        1,
+        50,
+        200,
+        4
+      ],
+      "sha256": "eb4bca876f3c66cb87241ef64ece26380df3aca1e1a812605ff4550be4dc5aa2"
+    },
+    {
+      "id": 3,
+      "name": "回旋踢",
+      "path": "skill/gunner/windmill.skl",
+      "maximum": [
+        20,
+        20,
+        20,
+        20,
+        20
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steal": [],
+      "sha256": "89fbcf80476cebd53b9d1bbee514dd8695e6ca50d73e27e976883f066d1e33eb"
+    },
+    {
+      "id": 4,
+      "name": "膝撞",
+      "path": "skill/gunner/aerialknee.skl",
+      "maximum": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steal": [],
+      "sha256": "9e3c0370c8f008f59569839e451590aa6dd5f5ac0ecbe2346080b4842c73f692"
+    },
+    {
+      "id": 5,
+      "name": "爆头一击",
+      "path": "skill/gunner/headshot.skl",
+      "maximum": [
+        0,
+        20,
+        0,
+        0,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        1
+      ],
+      "second_fitness": [],
+      "steal": [],
+      "sha256": "e1a7b4c6dbb4310bdedad8b9b192eed9ffce4ef95c6f12cc81f50077cbbafb4c"
+    },
+    {
+      "id": 6,
+      "name": "踏射",
+      "path": "skill/gunner/punisher.skl",
+      "maximum": [
+        20,
+        20,
+        20,
+        20,
+        20
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steal": [],
+      "sha256": "ffdbdd252c10fc6d844e6acca77dfee3c8ed1e1fb24a271db0e9a1efe500a585"
+    },
+    {
+      "id": 7,
+      "name": "瞬踢",
+      "path": "skill/gunner/fastknee.skl",
+      "maximum": [
+        20,
+        20,
+        20,
+        20,
+        20
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steal": [],
+      "sha256": "4cebdb7d893b3b220835a747e822a09e872defe56dcb6b29225f00881d22a824"
+    },
+    {
+      "id": 8,
+      "name": "起身回旋踢",
+      "path": "skill/gunner/risingwindmill.skl",
+      "maximum": [
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steal": [],
+      "sha256": "ec8de3795a0d4bffea4571b04aa50da9df2d9808e78899872696f9653b7beaca"
+    },
+    {
+      "id": 9,
+      "name": "乱射",
+      "path": "skill/gunner/randomshoot.skl",
+      "maximum": [
+        0,
+        20,
+        0,
+        0,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        1
+      ],
+      "second_fitness": [],
+      "steal": [],
+      "sha256": "0d2297a23c4cc38dad6c7f23e8f104c0bf1ea86a06c9b5b3cc75aac580b88d79"
+    },
+    {
+      "id": 10,
+      "name": "远程格挡",
+      "path": "skill/gunner/bulletguard.skl",
+      "maximum": [
+        0,
+        10,
+        0,
+        0,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        1
+      ],
+      "second_fitness": [],
+      "steal": [],
+      "sha256": "ebae953b528fb893f99ceabff219cdcb6ccc2aa24fc6bc041659eabfbf223959"
+    },
+    {
+      "id": 11,
+      "name": "快速拔枪",
+      "path": "skill/gunner/fastshoot.skl",
+      "maximum": [
+        0,
+        10,
+        5,
+        5,
+        5
+      ],
+      "second": [],
+      "fitness": [
+        1
+      ],
+      "second_fitness": [],
+      "steal": [
+        1,
+        50,
+        200,
+        4
+      ],
+      "sha256": "eb00549407342327352653ba32790350a2b78bef6745a8f30e5dce74cfe179cd"
+    },
+    {
+      "id": 12,
+      "name": "M-137格林机枪",
+      "path": "skill/gunner/gatling.skl",
+      "maximum": [
+        20,
+        20,
+        20,
+        20,
+        20
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steal": [],
+      "sha256": "b81513b2a50155c80cfdb9f3bf42a958941a64c29f6e15ce5658ff20153afc38"
+    },
+    {
+      "id": 13,
+      "name": "M-3喷火器",
+      "path": "skill/gunner/flamethrower.skl",
+      "maximum": [
+        20,
+        20,
+        20,
+        20,
+        20
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steal": [],
+      "sha256": "e5ba24eb92caefd7fecfb34ae58815c7ae1d117ca95003e0fabca5792b66cee4"
+    },
+    {
+      "id": 14,
+      "name": "BBQ",
+      "path": "skill/gunner/aerialgatling.skl",
+      "maximum": [
+        20,
+        20,
+        20,
+        20,
+        20
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steal": [],
+      "sha256": "e7976bc90e70078cae981222f79cb76bbc38d65b00bbce18dfd7d0630d1359ef"
+    },
+    {
+      "id": 15,
+      "name": "移动射击",
+      "path": "skill/gunner/walkshoot.skl",
+      "maximum": [
+        0,
+        10,
+        0,
+        0,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        1
+      ],
+      "second_fitness": [],
+      "steal": [],
+      "sha256": "9461ed91ed37c0fff3a1da93642f95bb1eaac85dfd840280d14f5005ccc3ef0e"
+    },
+    {
+      "id": 16,
+      "name": "强制 - 格林机枪",
+      "path": "skill/gunner/cancelgatling.skl",
+      "maximum": [
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steal": [],
+      "sha256": "491eebfd5754cdfd71aa83a6129ad92c773d5a83fb5b1e3ae67ae3e1a575a91a"
+    },
+    {
+      "id": 18,
+      "name": "强制 - 瞬踢",
+      "path": "skill/gunner/cancelfastknee.skl",
+      "maximum": [
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steal": [],
+      "sha256": "5e7bcb86e755a86f2b1a5b2208d61d6fce237ff03a80e67b08f40dfd2edbe849"
+    },
+    {
+      "id": 19,
+      "name": "强制 - 踏射",
+      "path": "skill/gunner/canceltreadshoot.skl",
+      "maximum": [
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steal": [],
+      "sha256": "e8791cbe981d87c63a733a97cc3d53a4d08f1e038a26699a90c0fbb0d2222a1a"
+    },
+    {
+      "id": 20,
+      "name": "回头一击",
+      "path": "skill/gunner/turningshoot.skl",
+      "maximum": [
+        0,
+        1,
+        0,
+        0,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        1
+      ],
+      "second_fitness": [],
+      "steal": [],
+      "sha256": "60a74c57e3ef7a08bf5b96fe62a429e2d69a5241860604c1d2055cbae061f492"
+    },
+    {
+      "id": 22,
+      "name": "左轮精通",
+      "path": "skill/gunner/reducerevolverdelay.skl",
+      "maximum": [
+        0,
+        10,
+        0,
+        0,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        1
+      ],
+      "second_fitness": [],
+      "steal": [],
+      "sha256": "dd2891bb922ce85fed5eb624e4f9c85e699fba7a12286fcbf914b3c87597c48d"
+    },
+    {
+      "id": 23,
+      "name": "快速填装",
+      "path": "skill/gunner/reducerevolverreload.skl",
+      "maximum": [
+        0,
+        1,
+        0,
+        0,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        1
+      ],
+      "second_fitness": [],
+      "steal": [],
+      "sha256": "309c4e48f381091dcd3a1f721c4c5820203a9d5bd165641e302a986bdf7822f9"
+    },
+    {
+      "id": 24,
+      "name": "强制 - 爆头一击",
+      "path": "skill/gunner/cancelheadshot.skl",
+      "maximum": [
+        0,
+        1,
+        0,
+        0,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        1
+      ],
+      "second_fitness": [],
+      "steal": [],
+      "sha256": "7f9f35fc1c15d4f406c2c1eb4f5320d5e32aaa5fc86227ba6b1eaae01c7a0f43"
+    },
+    {
+      "id": 25,
+      "name": "强制 - BBQ",
+      "path": "skill/gunner/cancelaerialgatling.skl",
+      "maximum": [
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steal": [],
+      "sha256": "0c88cc5ba1ed9bf4c821ca9575df7967c013933c6174a8d7e5880451774cd6f5"
+    },
+    {
+      "id": 26,
+      "name": "复仇反击",
+      "path": "skill/gunner/countershoot.skl",
+      "maximum": [
+        0,
+        20,
+        0,
+        0,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        1
+      ],
+      "second_fitness": [],
+      "steal": [],
+      "sha256": "85c35e94f78d31c79f976b06cac87cb76841181fb7a6c19b16abcdbfb1411991"
+    },
+    {
+      "id": 27,
+      "name": "RX-78追击者",
+      "path": "skill/gunner/robotrx78.skl",
+      "maximum": [
+        20,
+        20,
+        20,
+        20,
+        20
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steal": [],
+      "sha256": "6424acfabf64b37b56a4fe866d856d8529080cf8b06d4b2696242ab9cfd4d667"
+    },
+    {
+      "id": 30,
+      "name": "银弹",
+      "path": "skill/gunner/silverbullet.skl",
+      "maximum": [
+        20,
+        20,
+        20,
+        20,
+        20
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steal": [],
+      "sha256": "28e64c80e4af167f4ad3aa95d70e22beb5351fb4a5e5141d11c37295000693be"
+    },
+    {
+      "id": 32,
+      "name": "三重控制",
+      "path": "skill/gunner/tripleclutch.skl",
+      "maximum": [
+        0,
+        1,
+        0,
+        0,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        1
+      ],
+      "second_fitness": [],
+      "steal": [],
+      "sha256": "8d1baaad04ace58d3b011645204d3b4750a5e7ba88cd2b23dc391f5919f56807"
+    },
+    {
+      "id": 33,
+      "name": "空中射击",
+      "path": "skill/gunner/stayonjumpshoot.skl",
+      "maximum": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steal": [],
+      "sha256": "0991c04996dfb220bddc0c0a12ff12bb7756bc59491cde006c76785af4671d32"
+    },
+    {
+      "id": 35,
+      "name": "浮空劫击",
+      "path": "skill/gunner/airraid.skl",
+      "maximum": [
+        0,
+        20,
+        0,
+        0,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        1
+      ],
+      "second_fitness": [],
+      "steal": [],
+      "sha256": "50ad650cdc9d3bd931cf40956d74e2cfec237c11292c9041bde89e802cb95e91"
+    },
+    {
+      "id": 37,
+      "name": "浮空铲",
+      "path": "skill/gunner/highanglesliding.skl",
+      "maximum": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steal": [],
+      "sha256": "0658159709c53da7708c7a92ea42b06ea0559e318ae6e5e6be7038054bd3b875"
+    },
+    {
+      "id": 40,
+      "name": "反坦克炮",
+      "path": "skill/gunner/steyrheavyrifle.skl",
+      "maximum": [
+        0,
+        10,
+        20,
+        10,
+        10
+      ],
+      "second": [],
+      "fitness": [
+        2
+      ],
+      "second_fitness": [],
+      "steal": [
+        1,
+        50,
+        200,
+        4
+      ],
+      "sha256": "79a3c74183a059b5aadbc34293ef532612b5a658ec484d46cdb946a75e493f4f"
+    },
+    {
+      "id": 42,
+      "name": "嗜战追击者",
+      "path": "skill/gunner/rx78ofcrisis.skl",
+      "maximum": [
+        0,
+        5,
+        5,
+        10,
+        5
+      ],
+      "second": [],
+      "fitness": [
+        3
+      ],
+      "second_fitness": [],
+      "steal": [
+        1,
+        50,
+        200,
+        4
+      ],
+      "sha256": "d068265fb14ca8b58c5e76ad05a2f515e84c83593dc309e3705df33884c29f1f"
+    },
+    {
+      "id": 47,
+      "name": "浮空弹",
+      "path": "skill/gunner/liftshot.skl",
+      "maximum": [
+        20,
+        20,
+        20,
+        20,
+        20
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steal": [],
+      "sha256": "afd65370ee4969ad582b45fe0d8c14bec188c1e93396dbac0ffd2d3abc97c77f"
+    },
+    {
+      "id": 51,
+      "name": "双鹰回旋",
+      "path": "skill/gunner/doublegunhawk.skl",
+      "maximum": [
+        0,
+        20,
+        0,
+        0,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        1
+      ],
+      "second_fitness": [],
+      "steal": [],
+      "sha256": "40cfe42067cd31f9954a6aded5deef5571f4b00d384e32f238ad0375bcf882fb"
+    },
+    {
+      "id": 55,
+      "name": "漫游枪手皮甲专精",
+      "path": "skill/gunner/armormasteryleatherrg.skl",
+      "maximum": [
+        0,
+        1,
+        0,
+        0,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        1
+      ],
+      "second_fitness": [],
+      "steal": [],
+      "sha256": "8e2fca7f61b238e59cacbefcd941bef1a5d0ddb89d054b56cc017d715f954096"
+    },
+    {
+      "id": 56,
+      "name": "G-14手雷",
+      "path": "skill/gunner/grenadenone.skl",
+      "maximum": [
+        20,
+        20,
+        20,
+        20,
+        20
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steal": [],
+      "sha256": "32e20fc90b5c8218a9c81c80ca684c8acf84f11502d85b8bc789c648b677fade"
+    },
+    {
+      "id": 60,
+      "name": "死亡左轮",
+      "path": "skill/gunner/revolvercriticaldamageup.skl",
+      "maximum": [
+        0,
+        10,
+        0,
+        0,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        1
+      ],
+      "second_fitness": [],
+      "steal": [],
+      "sha256": "aab541d8375514957e82a09d1e3df7fd621eced3f3179238e878ce6742d5f8db"
+    },
+    {
+      "id": 64,
+      "name": "疯狂屠戮",
+      "path": "skill/gunner/desperado.skl",
+      "maximum": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "second": [
+        0,
+        0,
+        20,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "fitness": [],
+      "second_fitness": [
+        1
+      ],
+      "steal": [],
+      "sha256": "013d2c33162e8c2444ede1de9ca73659d122cefd3e42276a39e25c0f283300ec"
+    },
+    {
+      "id": 66,
+      "name": "致死",
+      "path": "skill/gunner/suddendeath.skl",
+      "maximum": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "second": [
+        0,
+        0,
+        10,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "fitness": [],
+      "second_fitness": [
+        1
+      ],
+      "steal": [],
+      "sha256": "6df8a31770a2543527ffdd67574a042c8a0a4d8f995142f8257e4f418235591e"
+    },
+    {
+      "id": 72,
+      "name": "多重爆头",
+      "path": "skill/gunner/multiheadshot.skl",
+      "maximum": [
+        0,
+        20,
+        0,
+        0,
+        0
+      ],
+      "second": [],
+      "fitness": [
+        1
+      ],
+      "second_fitness": [],
+      "steal": [],
+      "sha256": "16b96aea866756aa7a048495bddd1d7bbf762dac01155bb76bd0ec3336b03d25"
+    },
+    {
+      "id": 84,
+      "name": "强制 - 膝撞",
+      "path": "skill/gunner/cancelaerialknee.skl",
+      "maximum": [
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steal": [],
+      "sha256": "c69450f6d3ecb12975954a4d022f54a59afbf054cb32a39b699e3a3d13c3ac4a"
+    },
+    {
+      "id": 85,
+      "name": "强制 - 浮空弹",
+      "path": "skill/gunner/cancelliftshot.skl",
+      "maximum": [
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steal": [],
+      "sha256": "70ee49c5c9c24f9f8ba09701ad2c517a1dbce8c654557fa1b167d5794533f929"
+    },
+    {
+      "id": 86,
+      "name": "强制 - 回旋踢",
+      "path": "skill/gunner/cancelwindmill.skl",
+      "maximum": [
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steal": [],
+      "sha256": "0ba9908c7057ed5325a67d444e07ac11b51697022761bad5c2c83161a478efea"
+    },
+    {
+      "id": 169,
+      "name": "后跳",
+      "path": "skill/gunner/backstep.skl",
+      "maximum": [
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steal": [],
+      "sha256": "89f44fc048e52e04ce42fed9cf67e79f1d0cea03858087737535be9f0faaf6e3"
+    },
+    {
+      "id": 170,
+      "name": "强制 - 后跳",
+      "path": "skill/gunner/cancelbackstep.skl",
+      "maximum": [
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steal": [],
+      "sha256": "861b23fb62b2a4251fc58a7cdf229bbfa313fb8c48d7f876f4c72388861d1f69"
+    },
+    {
+      "id": 171,
+      "name": "强制 - 投掷",
+      "path": "skill/gunner/cancelthrowitem.skl",
+      "maximum": [
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steal": [],
+      "sha256": "5421825463b93a579babe409b4d4fcde1906dda6eb5e1356779980419d878297"
+    },
+    {
+      "id": 175,
+      "name": "跃翔",
+      "path": "skill/gunner/jumppowerup.skl",
+      "maximum": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steal": [],
+      "sha256": "ff26eacb107c43c69a1566ba1c7ff22d552df722b87b7f2d74421860c597663c"
+    },
+    {
+      "id": 176,
+      "name": "远古记忆",
+      "path": "skill/gunner/magicalattackup.skl",
+      "maximum": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steal": [],
+      "sha256": "1b54c0ac8161adc34f3fe6598ff78effef14d4ff8dcb83a529a66ab13dacc38a"
+    },
+    {
+      "id": 177,
+      "name": "投掷精通",
+      "path": "skill/gunner/throwmastery.skl",
+      "maximum": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steal": [],
+      "sha256": "6303ac45e00c50e3379e31f860711a3f8aedc81ea2c26618403fd20ef71d8e84"
+    },
+    {
+      "id": 178,
+      "name": "物理背击",
+      "path": "skill/gunner/physicalbackattackcritical.skl",
+      "maximum": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steal": [],
+      "sha256": "4d7ffc25dc694c0941e4173f847784781413d1765133ce3be630551c692d059a"
+    },
+    {
+      "id": 179,
+      "name": "物品分解",
+      "path": "skill/gunner/disjointitem.skl",
+      "maximum": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steal": [],
+      "sha256": "aca3f4c690506896ac366e2dd184db54f4aba895653d6ab6c75467ed23ae76ec"
+    },
+    {
+      "id": 180,
+      "name": "不屈意志",
+      "path": "skill/gunner/superarmoroncast.skl",
+      "maximum": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steal": [],
+      "sha256": "f9c6a4ce965c734bb2be52178c98f529f328b9a52e9407422b606678817ab178"
+    },
+    {
+      "id": 181,
+      "name": "精工",
+      "path": "skill/gunner/compoundcraft.skl",
+      "maximum": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steal": [],
+      "sha256": "e73db5f653884043aa3089f70efa6591e2d7896c8fce2f79021ed42c6c1f8db2"
+    },
+    {
+      "id": 182,
+      "name": "纺织",
+      "path": "skill/gunner/compoundweaving.skl",
+      "maximum": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steal": [],
+      "sha256": "d937298730cc40df71b74ce3767419a9889848ef8d09b73f16be14c010fff14d"
+    },
+    {
+      "id": 184,
+      "name": "炼金",
+      "path": "skill/gunner/compoundchemistry.skl",
+      "maximum": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steal": [],
+      "sha256": "39416630cdbb3e2d2e5e92581e4939ccc6a1666d64b85dc5346bbb120081a292"
+    },
+    {
+      "id": 185,
+      "name": "皮甲精通",
+      "path": "skill/gunner/armormasteryleather.skl",
+      "maximum": [
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steal": [],
+      "sha256": "a13dac970cf82fcf4fa81009ca38e17592df97aa01211c7c9a6682d694e6087e"
+    },
+    {
+      "id": 186,
+      "name": "物理暴击",
+      "path": "skill/gunner/physicalcriticalhitup.skl",
+      "maximum": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steal": [],
+      "sha256": "562e6e67405d114a404c7ee93e117526711e4141b156552c77ea200da379165d"
+    },
+    {
+      "id": 188,
+      "name": "魔法暴击",
+      "path": "skill/gunner/magicalcriticalhitup.skl",
+      "maximum": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steal": [],
+      "sha256": "07425ba6907465150f88e5240f3c89e480e8b1b2cb8e4df321afaa8726a5ad3e"
+    },
+    {
+      "id": 189,
+      "name": "魔法背击",
+      "path": "skill/gunner/magicalbackattackcritical.skl",
+      "maximum": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steal": [],
+      "sha256": "ba3a0df190cd09b7de102685905252d444c53a3163310e50e5527ef20729832e"
+    },
+    {
+      "id": 190,
+      "name": "受身蹲伏",
+      "path": "skill/gunner/quickstanding.skl",
+      "maximum": [
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steal": [],
+      "sha256": "4059652bb7028415bc96f5393ead8e875a22fa5b9db664ebbb88c6f64bb937d2"
+    },
+    {
+      "id": 200,
+      "name": "公会 : 增加角色属性",
+      "path": "skill/gunner/statusup.skl",
+      "maximum": [
+        8,
+        8,
+        8,
+        8,
+        8
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steal": [],
+      "sha256": "2d5e397b9fe4caf30456697cb1d771b42620bcc94ad613f6ba085742ca401847"
+    },
+    {
+      "id": 201,
+      "name": "公会 : 极速成长",
+      "path": "skill/gunner/experienceup.skl",
+      "maximum": [
+        8,
+        8,
+        8,
+        8,
+        8
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steal": [],
+      "sha256": "e58993e649170b96b6f74d0c4ba3622a7818af3b8de5fc87af67885894a03f6d"
+    },
+    {
+      "id": 191,
+      "name": "附魔",
+      "path": "skill/gunner/enchant.skl",
+      "maximum": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steal": [],
+      "sha256": "19e3922ffa5ad05a51e17c0cd83725ac277584f446272febd252e6a753c1890c"
+    },
+    {
+      "id": 192,
+      "name": "制作召唤人偶",
+      "path": "skill/gunner/dollmaking.skl",
+      "maximum": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steal": [],
+      "sha256": "92e4ef66b3cf4e0bd0712170700b2f33ff086643057d73a5c0038afb64578fe7"
+    },
+    {
+      "id": 193,
+      "name": "炼金术",
+      "path": "skill/gunner/alchemy.skl",
+      "maximum": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steal": [],
+      "sha256": "10feae957e989952eee17c5d2946024b974c7ba68f85dca840cf1bdca25b70e7"
+    },
+    {
+      "id": 194,
+      "name": "开启分解商店",
+      "path": "skill/gunner/opendisjointshop.skl",
+      "maximum": [
+        10,
+        10,
+        10,
+        10,
+        10
+      ],
+      "second": [],
+      "fitness": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "second_fitness": [],
+      "steal": [],
+      "sha256": "40bbe39a66698658edb485a56b590eef031b536ef4300a309dab5b87cb2090b6"
+    }
+  ]
+}

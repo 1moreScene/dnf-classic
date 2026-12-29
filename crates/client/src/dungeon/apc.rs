@@ -54,7 +54,16 @@ impl ActorView {
     }
 }
 
-/// 主体和已生成的独立攻击物件均由所属角色的控制端发起。接收包只匹配已有对象。
+/// 51D914 的一般接触看攻击者，指定由目标提交的场地则由受体控制者扫描。
+fn checks_contacts(source: &PlayerCharacter, target: &PlayerCharacter) -> bool {
+    source.runtime.controlling || target.runtime.controlling
+        && target.runtime.network_identity.is_some_and(|id| {
+            source.objects.instances.iter().any(|o| !o.dead && !o.triggered_contact()
+                && o.target_controls_contact(id))
+        })
+}
+
+/// 接收包只匹配已有对象。发起时不能因受体有场地判定权而扫描远端主体和普通子弹。
 pub(super) fn contacts(
     mut score: Option<&mut dnf_game::dungeon::score::Score>,
     source: &mut PlayerCharacter,
@@ -97,8 +106,7 @@ pub(super) fn contacts(
                 if let Some(o) = object.as_deref_mut() && o.native_contact_only() {
                     // 角色和 APC 共用 13 的单次消费，身份不符不得耗掉真正受体的命中。
                     if target.runtime.network_identity != Some(packet.target)
-                        || !o.accepts_native_contact(dnf_game::action::Key::Character(packet.target))
-                        || o.is_single_contact() && !o.accept_single_contact(packet)
+                        || !o.accept_character_contact(packet)
                     {
                         continue;
                     }
@@ -114,6 +122,11 @@ pub(super) fn contacts(
                 }
                 packet.clone()
             } else {
+                if !source.runtime.controlling && !object.as_deref().is_some_and(|o| {
+                    target.runtime.network_identity.is_some_and(|id| o.target_controls_contact(id))
+                }) {
+                    continue;
+                }
                 native=object.as_deref().is_some_and(|o|o.native_contact_only());
                 if native && target.runtime.network_identity.is_some_and(|id|
                     !object.as_deref().unwrap().accepts_native_contact(dnf_game::action::Key::Character(id))) {continue;}
@@ -143,6 +156,7 @@ pub(super) fn contacts(
                     score.attack(id[1], now, hit.scoring_hit(), p.stuck);
                 }
                 *last = Some(now);
+                target.runtime.damage.last_collision = Some(p.attacker);
                 effects.extend(hit.effect);
                 packets.push(p);
             }
@@ -158,20 +172,29 @@ pub(super) fn contacts(
     }
     if received.is_none() && let Ok(packets)=&result {
         for packet in packets.iter().filter(|p|!p.stuck && Some(p.attacker)!=source.runtime.network_identity) {
-            source.objects.queue_silver_contact(packet,now)?;
+            source.objects.queue_bullet_impact(packet,now)?;
         }
     }
     result
 }
 
 /// 本帧按组合身份推进抓取，收到 13 时只回放该包，不再次消费直击。
-enum Exchange<'a> {
+pub(super) enum Exchange<'a> {
     Frame(&'a dnf_game::world::CNRDMap, Option<&'a mut Vec<dnf_protocol::nudp::PeerMessage>>),
     Received(&'a HitPacket),
+    /// 发起席已经按受体及其控制者确认，物件仍属于实际的攻击者。
+    Target(&'a HitPacket),
+}
+
+/// 与抓取、直接通知共用 APC 敌我规则。
+pub(super) fn enemies(a: &Apc, actor: &PlayerCharacter) -> bool {
+    if actor.runtime.regeneration_scene.pvp_elapsed_ms.is_some() {
+        actor.runtime.pvp_group.is_some_and(|group| a.team != group)
+    } else { a.hostile() }
 }
 
 /// 只有角色控制端提交伤害。命中事件必须保留扣血前的数值。
-fn exchange(
+pub(super) fn exchange(
     score: Option<&mut dnf_game::dungeon::score::Score>,
     a: &mut Apc,
     actor: &mut PlayerCharacter,
@@ -182,10 +205,7 @@ fn exchange(
     now: i32,
     effects: &mut Vec<dnf_game::combat::hit_effect::HitEffect>,
 ) -> Result<Vec<HitPacket>> {
-    let enemy = if actor.runtime.regeneration_scene.pvp_elapsed_ms.is_some() {
-        actor.runtime.pvp_group.is_some_and(|group| a.team != group)
-    } else { a.hostile() };
-    if !enemy || a.acknowledged || a.unsummoning() {
+    if !enemies(a, actor) || a.acknowledged || a.unsummoning() {
         return Ok(vec![]);
     }
     // 5C5110 的跟随和解除也要在非施放端执行。致死或施放者中断时先解除状态九。
@@ -195,13 +215,13 @@ fn exchange(
             let to_actor = a.player.sync_apc_grab(actor, map, out)?;
             (to_apc, to_actor, None)
         }
-        Exchange::Received(packet) => (None, None, Some(packet)),
+        Exchange::Received(packet) | Exchange::Target(packet) => (None, None, Some(packet)),
     };
     if a.player.runtime.hp.dead {
         return Ok(vec![]);
     }
     let mut hits = vec![];
-    if received.map_or(actor.runtime.controlling, |p| p.target == a.identity()) {
+    if received.map_or_else(|| checks_contacts(actor, &a.player), |p| p.target == a.identity()) {
         let previous = a.player.runtime.hp.value;
         hits = contacts(
             score,
@@ -222,7 +242,7 @@ fn exchange(
         }
     }
     if !a.player.runtime.hp.dead
-        && received.map_or(a.player.runtime.controlling, |p| {
+        && received.map_or_else(|| checks_contacts(&a.player, actor), |p| {
             Some(p.target) == actor.runtime.network_identity
         })
     {
@@ -252,7 +272,7 @@ fn exchange(
 }
 
 /// 4FB700 的异队角色对走相同的 13 回调。发起权、扣血权和击杀编号分属攻击控制者、目标控制者和攻击者。
-fn apc_contacts(
+pub(super) fn apc_contacts(
     source: &mut Apc,
     target: &mut Apc,
     rules: &DamageRules,
@@ -266,11 +286,15 @@ fn apc_contacts(
         return Ok(Vec::new());
     }
     let (direct, received) = match exchange {
-        Exchange::Frame(map, out) => (target.sync_grab(&mut source.player, map, out.is_some())?, None),
-        Exchange::Received(packet) => (None, Some(packet)),
+        Exchange::Frame(map, out) => {
+            let direct = target.sync_grab(&mut source.player, map, out.is_some())?;
+            if !checks_contacts(&source.player, &target.player) { return Ok(Vec::new()); }
+            (direct, None)
+        }
+        Exchange::Received(_) if source.player.runtime.controlling => return Ok(Vec::new()),
+        Exchange::Target(packet) | Exchange::Received(packet) => (None, Some(packet)),
     };
     if source.player.runtime.hp.dead || target.player.runtime.hp.dead
-        || source.player.runtime.controlling == received.is_some()
     {
         return Ok(Vec::new());
     }

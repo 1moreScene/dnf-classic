@@ -79,20 +79,20 @@ impl crate::jobs::player::PlayerCharacter {
     /// 跨房间的玩家和 APC 重新绑定物件世界、地图种子和动作时钟。
     pub fn place_in_room(&mut self, room: &Room, now: i32, point: [i32; 2]) -> Result<()> {
         self.runtime.resources.surface = room.movement_surface();
-        self.place_in_scene(room.start.map_random_seed, now, point)
+        self.place_in_scene(room.start.map_random_seed, now, point)?;
+        self.objects.place_followers(&room.collision);
+        Ok(())
     }
 
     /// 战场和待机酒馆共用角色落点、控制权和物件世界初始化。
     pub fn place_in_scene(&mut self, seed: u32, now: i32, point: [i32; 2]) -> Result<()> {
         self.runtime.resources.statuses.room_seed = seed;
-        self.objects.reset_for_room();
+        let owner = self.runtime.network_identity.context("missing object owner")?;
+        self.objects.reset_with_followers(owner, point);
         self.particles.reset_for_room();
         self.refresh_object_source()?;
         self.objects.install_scene(
-            self
-                .runtime
-                .network_identity
-                .context("missing object owner")?,
+            owner,
             !self.runtime.controlling,
             std::sync::Arc::from([]),
         );

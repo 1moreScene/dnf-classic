@@ -88,6 +88,7 @@ pub(super) struct Drop {
     frame: i32,
 }
 pub(super) struct RoomCombat {
+    pub(super) application: super::dispatch::Application,
     pub(super) pending_damage: Vec<dnf_game::character::equipment_effects::EventContext>,
     pub(super) battle: Battle,
     pub(super) apc_views:Vec<crate::actor_view::ActorView>,
@@ -189,6 +190,21 @@ pub(super) const COMBAT_RESOURCES: &[&str] = &[
     "loot-feedback.json",
     "dungeon-monsters-resources.json",
     "gunner-skill-resources.json",
+    "gunner-spitfire-resources.json",
+    "gunner-ranger-shot-resources.json",
+    "gunner-ranger-awakening-resources.json",
+    "gunner_ranger_rapid-resources.json",
+    "at_spitfire-resources.json",
+    "gunner-mechanic-resources.json",
+    "at_mechanic-resources.json",
+    "gunner-ranger-hawk-resources.json",
+    "at_ranger_sonic-resources.json",
+    "at_ranger-resources.json",
+    "at_ranger_dance-resources.json",
+    "gunner-launcher-resources.json",
+    "at_launcher-resources.json",
+    // 男女枪的激光炮满蓄层使用鬼斩的 HardAttackFullCharge 图集。
+    "ghost-resources.json",
     "fighter-skill-resources.json",
     "nen-skill-resources.json",
     "striker-skill-resources.json",
@@ -276,6 +292,7 @@ impl RoomCombat {
         let mut battle=Battle::load_with_equipment(&assets.pvf,catalog,room,reuse,now,equipment.as_deref())?;
         let apc_views = battle.apcs.iter_mut().map(|a| prepare_apc(assets, a)).collect::<Result<_>>()?;
         Ok(Self {
+            application: Default::default(),
             pending_damage: vec![],
             overhead_names: Default::default(),
             monster_balloons:BTreeMap::new(),
@@ -407,7 +424,10 @@ impl RoomCombat {
                         return Ok(None);
                     }
                     let first = scene.states.len();
-                    let screen = world.screen_position(pos, Layer::Normal);
+                    // 4A71F3、4A74F0 只平移当前外观的屏幕原点，保留影子、碰撞与深度排序的世界位置。
+                    let [x,y] = world.screen_position(pos, Layer::Normal);
+                    let [dx,dy] = m.object_draw_offset();
+                    let screen = [x + dx, y + dy];
                     let contact=m.absorption_overlay().or_else(||scene.contact_overlay(m.identity()));
                     for (n, path) in layers.iter().enumerate() {
                         let path = if n == body {
@@ -580,6 +600,14 @@ impl RoomCombat {
                 }
                 // 公共头顶排版让气泡避开实际绘制的姓名和所有属性行。
                 let position = world.screen_position(m.position(), Layer::Normal);
+                // 7CAEA3…7CAF8B 每一位均取 Ez8_Num 的原始帧，站立及跳向光标时跟随同一世界锚点。
+                if let Some(digits)=m.ez8_display(local_team) {
+                    let [owner,uid]=m.identity();
+                    for (frame,dx) in digits.into_iter().zip([-31,-16,-1,6,18]) {
+                        crate::layout::image(scene,assets,&format!("ez8-{owner}-{uid}-{dx}"),
+                            "Monster/Gunner/Ez8/Ez8_Num.img",frame,[position[0]+dx,position[1]-63])?;
+                    }
+                }
                 let top = self.overhead_names.draw(scene, assets, font, m, position, local_team)?;
                 if let Some(balloon) = self.monster_balloons.get(&m.identity()) {
                     balloon.draw_object(scene, assets, font, m.identity(), [position[0], top])?;
@@ -1193,10 +1221,7 @@ impl DungeonScene {
         for &(p, position) in &reports {
             let own = c.battle.damage_owner(p.attacker, player);
             if training && p.damage>0 && c.battle.monsters.iter().any(|m|m.hostile && m.identity()==p.target) {
-                self.analysis.hits+=1;
-                self.analysis.critical+=u64::from(p.critical);
-                self.analysis.damage+=p.damage as u64;
-                self.analysis.peak=self.analysis.peak.max(p.damage);
+                self.analysis.record(p);
             }
             self.impacts.numbers.hit(
                 p,

@@ -295,23 +295,30 @@ fn grab_attack(skill: i32, start: i32, attack: i32, shots: usize) -> Result<()> 
 /// 下投实图接触，飞行 ATK 与空地爆炸的命中表不能互相占用。
 #[test]
 fn gunner_ordnance_grenade_attack() -> Result<()> {
-    grenade_attack(2, 50, 400, 55)?;
-    grenade_attack(5, 200, 500, 44)
+    for job in [2, 5] {
+        for skill in [56, 57, 58] {
+            grenade_attack(job, skill, if job == 2 { 55 } else { 44 })?;
+        }
+    }
+    Ok(())
 }
 
 /// 两套身体使用同一弹道起点与目标，按各自的前伸距离安置人物。
-fn grenade_attack(job: u8, prepare: i32, release: i32, dx: i32) -> Result<()> {
+fn grenade_attack(job: u8, skill: i32, dx: i32) -> Result<()> {
     let (pvf, maps) = antberr_archive();
     let (room, mut b, _) = placement_with_maps(pvf, maps, 3, 0, 1)?;
     b.install_control(11, None, 0);
     let [x, y, _] = b.monsters[0].position();
     let hp = b.monsters[0].hp;
     b.monsters[0].next_think = 10000;
-    let mut p = gunner_job(pvf, job, [x - 40 - dx, y, 0], &[[56, 1]], 56)?;
+    let mut p = gunner_job(pvf, job, [x - 40 - dx, y, 0], &[[skill as u8, 1]], skill)?;
+    let data = &p.runtime.skills.skills[&skill];
+    let prepare = data.static_data(1, None);
+    let release = data.static_data(2, None);
     for (state, arguments) in [
-        (32, vec![56]),
+        (32, vec![skill]),
         (0, vec![]),
-        (10, vec![0, 0, 56, prepare, release, 2, 4, 4]),
+        (10, vec![0, 0, skill, prepare, release, 2, 4, 4]),
         (10, vec![1]),
     ] {
         p.runtime.resources.input_directions[1] =

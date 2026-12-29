@@ -29,6 +29,10 @@ pub struct SceneAudio {
     #[serde(skip)]
     room_loops: BTreeMap<i32, &'static str>,
     #[serde(skip)]
+    pub(super) spirit_count: usize,
+    #[serde(skip)]
+    pub(super) spirit_rate: Option<f32>,
+    #[serde(skip)]
     town_steps: BTreeMap<u32, (&'static str, i32)>,
     #[serde(skip)]
     fighters: std::collections::BTreeSet<u32>,
@@ -59,9 +63,12 @@ impl SceneAudio {
         self.interface_loops = std::mem::take(&mut old.interface_loops);
         if self.map != old.map {
             // 重建发生在设备提交之前，不让旧地图最后一帧的脚步、物件循环在新图重新启动。
-            old.commands.retain(|command| !matches!(command, Command::Play { group, .. } if !group.is_interface()));
+            old.commands.retain(|command| !matches!(command, Command::MusicRate(_))
+                && !matches!(command, Command::Play { group, .. } if !group.is_interface()));
         } else {
             self.room_loops = std::mem::take(&mut old.room_loops);
+            self.spirit_count = old.spirit_count;
+            self.spirit_rate = old.spirit_rate;
             for (&owner, &(tag, _)) in &old.town_steps {
                 if !self.town_steps.get(&owner).is_some_and(|step| step.0 == tag) {
                     self.commands.push(Command::Stop(Group::Object(owner, TOWN_GROUP)));
@@ -139,6 +146,7 @@ impl SceneAudio {
     /// 同一张地图重建全部角色时停止旧对象的声音，保留界面和地图。
     pub(crate) fn stop_objects(&mut self) {
         self.room_loops.clear();
+        self.spirit_count = 0;
         self.commands.push(Command::StopObjects);
     }
 

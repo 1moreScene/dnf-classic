@@ -157,6 +157,13 @@ impl Battle {
         );
         if last {
             self.sweep(Sweep::Script)?;
+            // 435152 → 422D80 把当前房间全部领主死亡标志送到 6FF2D0 和 7076B9。
+            for m in &mut self.monsters {
+                m.boss_checked_desperado();
+            }
+            for a in &mut self.apcs {
+                a.player.runtime.close_desperado_actor();
+            }
         }
         Ok(())
     }
@@ -298,7 +305,7 @@ impl Monster {
 
     /// 50F61D 参数零跳过效果。状态 13 的主动注销独立于普通击杀。
     pub(super) fn death_ready(&self) -> bool {
-        self.death.as_ref().is_none_or(|d| d.finished)
+        !self.held_by_desperado() && self.death.as_ref().is_none_or(|d| d.finished)
     }
 
     /// 死亡不透明度只影响绘制，门和掉落仍等频道的 38。

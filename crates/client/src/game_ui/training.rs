@@ -726,6 +726,17 @@ pub(crate) struct Analysis {
     pub critical: u64,
 }
 
+impl Analysis {
+    /// 练习统计只累计已派发的正伤害报告，伤害数字和生命报告使用同一份正文。
+    pub(crate) fn record(&mut self, p: dnf_protocol::peer::HpDamagePacket) {
+        if p.damage <= 0 {return;}
+        self.hits += 1;
+        self.critical += u64::from(p.critical);
+        self.damage += p.damage as u64;
+        self.peak = self.peak.max(p.damage);
+    }
+}
+
 impl Training {
     /// 联动主窗和子窗的级别。选择的值只在下一次召唤时复制给怪物。
     pub fn event(&mut self, e: &crate::scene::UiEvent) -> Option<Action> {

@@ -96,6 +96,11 @@ impl CircleEffects {
         Ok(())
     }
 
+    /// 600F60 的场景闪屏已在创建时检查视口，离开来源物件后仍独立衰减。
+    pub(super) fn extend_flashes(&mut self, effects:impl Iterator<Item=FlashScreen>){
+        self.flashes.extend(effects);
+    }
+
     /// 6011F0 在屏幕层按原 ANI 时间取样。绘制和重绘都不重新启动粒子或声音。
     pub(super) fn draw_flashes(&self, scene: &mut Scene, now: i32) {
         for flash in &self.flashes {

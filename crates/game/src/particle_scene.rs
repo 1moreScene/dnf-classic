@@ -843,7 +843,8 @@ impl ParticleScene {
         world.resolve_directed(now)?;
         for obj in world.instances.iter_mut().filter(|obj|!obj.dead) {
             // 6B7910 在每个地火实例上推进粒子。MAP 创建物由控制席对象表持有，怪物表有自己的入口。
-            if obj.target_controlled_field() {
+            // 67DC81、67DFB5 属于施法者物件的区域粒子，不改变 4FAF50 的控制席。
+            if obj.target_controlled_field() || obj.napalm_aura().is_some() {
                 obj.native_particles(self,now)?;
             }
             obj.emit_nen_blast(self,&mut world.effects,now)?;

@@ -312,13 +312,26 @@ impl PassiveObject {
     }
     /// 6408DE 指定由目标控制端生成 13。普通攻击框不参与这次判定。
     pub fn target_controlled_area(&self) -> bool {
-        self.fluore_circle() || self.khazan
+        self.triggered_contact() || self.fluore_circle() || self.khazan
             .as_ref()
             .is_some_and(|field| field.attack.is_some())
     }
 
+    /// 667AE5 按指定目标的 +16C 选择通知方，球外的敌人仍接收相同爆炸的普通判交。
+    pub fn target_controls_contact(&self, id: Identity) -> bool {
+        self.target_controlled_area() || self.extruder_direct(id)
+    }
+
+    /// 64092C、5D7819 调用 4FAF50(1,1)，667BDA 指定的受体用 (1,0)。
+    /// 附加回调则沿用触发时入队的两个实参，不能借用其他场地的 STUCK 规则。
+    pub fn area_contact_flags(&self, id: Identity) -> [bool; 2] {
+        self.triggered_data(id).map_or_else(|| [true, !self.extruder_direct(id)], |(_, flags)| flags)
+    }
+
     /// 非触发帧不遍历目标列表。
     pub(crate) fn area_due(&self) -> bool {
+        if self.extruder_due() { return true; }
+        if self.triggered_contact() { return false; }
         if self.fluore_circle(){return !self.dead && self.fluore_due();}
         !self.dead
             && self
@@ -330,6 +343,8 @@ impl PassiveObject {
 
     /// 5D77B7 的绑定场地逐受体计时，其余场地沿用原有的范围判定及场地时钟。
     pub fn area_contact_for(&self,id:[u16;2],at:[i32;3],height:i32,received:bool)->Option<crate::collision::CollisionBox>{
+        if self.extruder_direct(id) { return self.shock_contact(id, at, height); }
+        if self.triggered_contact() { return self.triggered_data(id).map(|(bounds, _)| bounds); }
         if self.fluore_circle(){self.fluore_contact(id,at,height,received)}else{self.area_contact(at,received)}
     }
 

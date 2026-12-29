@@ -18,6 +18,9 @@ impl PassiveObject {
         if self.dead || !self.class_updates { return Ok(()); }
         // 6C9310 在原 4AAE90 前检查结束位，6C9290 的落地命中音不等待接收 17。
         match self.definition.class {
+            // 6617AA…6617CB 队员单独观察离场 ANI 的结束位。管理者可能已按 SD 期限先行注销。
+            Class::CNBlackRose(_) if self.received_state == Some(5)
+                && self.animation.as_ref().is_some_and(|a| a.finished) => return self.destroy_with_request(false),
             Class::CNBoneOnLand if self.animation.as_ref().is_some_and(|a| a.finished)
                 && self.native_controls() => return self.destroy(),
             Class::CNFallingBone(_) if self.position()[2] <= 0 && !self.class_emitted => {
@@ -25,6 +28,13 @@ impl PassiveObject {
                 self.class_sound("BONE_HIT_01");
             }
             _ => {}
+        }
+        if self.additional.tempester.is_some(){self.update_air_missile(self.last)?;}
+        if self.mechanic_air.is_some() {
+            let now=self.last;
+            let mut random=self.random;
+            self.update_air_field(now,&mut || crate::random::next_time_random(None,&mut random,&mut ||now as u32))?;
+            self.random=random;
         }
         self.before_generator()?;
         self.advance_fireball()?;
@@ -196,6 +206,14 @@ impl PassiveObject {
     }
 }
 pub(super) enum Class {
+    CNG0(Box<super::at_mechanic::Resources>),
+    CNExsViperBullet(AttachedClip),
+    CNTempesterGunBullet(AttachedClip),
+    CNTempesterMissile(Box<super::mechanic_air::missile::Resources>),
+    CNSparrowBullet(AttachedClip),
+    CNUraniumBomb(Box<super::launcher_bomb::Uranium>),
+    CNStinger(Box<super::launcher_bomb::Main>),
+    CNStingerSub(Box<super::launcher_bomb::Sub>),
     CNNenFlowerBlast(Box<super::nen_flower::Clips>),
     CNSuplexSub(Box<[EffectClip]>),
     CNPokeThrowSub,
@@ -206,7 +224,18 @@ pub(super) enum Class {
     CNGrabCannonSub,
     CNWildCannonSpikeSub,
     CNWildCannonSpikeExp(Box<super::grappler::Spike>),
+    CNDoubleGunhawk(Box<super::ranger_hawk::Clips>),
+    CNAncientTrigger(Box<super::at_launcher::Resources>),
     CNTreadShootSub,
+    CNVeiledCut,
+    TwinBullet(EffectClip),
+    TwinBlade(Box<super::at_ranger::Blade>),
+    CNCrossShoot,
+    CNBlackRoseManager(Box<super::spitfire_squad_rose::Manager>),
+    CNBlackRose(Box<super::spitfire_squad_rose::Member>),
+    CNBlackRoseBulletShotGun,
+    CNBlackRoseBulletRifle,
+    CNBlackRoseBulletGrenade(Box<super::spitfire_squad_rose::Grenade>),
     CNMantis(Box<super::mantis::Mantis>),
     WillDriver(Vec<AttachedClip>),
     KallaShadow(Box<[EffectClip; 2]>),
@@ -260,7 +289,19 @@ pub(super) enum Class {
     CNKagelBomb(AttachedClip, Arc<ObjectDefinition>),
     CNNugolNeedle(Vec<AttachedClip>),
     CNNugolBall(Box<super::nugol_ball::Resources>),
+    CNC4Remote(Box<super::spitfire_tactical::c4::Remote>),
+    CNNielSnipingScope(Box<super::spitfire_tactical::niel::Scope>),
+    CNNielSnipingHit(Box<super::spitfire_tactical::niel::Hit>),
+    CNFlashMine(Box<super::spitfire_tactical::FlashMine>),
+    CNEmp(Box<at_spitfire_emp::Resources>),
+    CNEmpLightningHit(EffectClip),
+    CNEmpBombSub(AttachedClip),
+    CNEmpBombExp(Box<at_spitfire_emp::Explosion>),
+    GSeries(Box<super::mechanic_gseries::Resources>),
+    CNNapalmBomb(Box<super::spitfire_napalm::Resources>),
+    CNNapalmBombExplosion(Box<AttachedClip>),
     CNGrenade(Box<super::grenade::Resources>),
+    CNGaebolgPunch(Box<super::mechanic_gaebolg::Resources>),
     TombStone(Box<crate::skill::CNRDSkill>),
     StandaloneWarning,
     CNKagelBombSub(Vec<Arc<crate::particle_scene::GraphicSource>>, std::ops::Range<usize>),
@@ -303,6 +344,8 @@ pub(super) enum Class {
     BlackHole(Arc<mage::BlackHoleDefinition>),
     ProvocationDollCreater(Arc<Vec<AttachedClip>>),
     CNTargetItBall,
+    CNGunnerLaser(Arc<[AttachedClip]>),
+    CNExtruder(Arc<super::launcher_extruder::Definition>),
     CNSingleIceWave(Vec<AttachedClip>, IceWaveParticles),
     Potion(Arc<mage::PotionDefinition>),
     Decoy(Box<crate::skill::CNRDSkill>),
@@ -481,7 +524,20 @@ impl Class {
             30545=>Self::CNNugolNeedle(d.motions.iter().map(|name|AttachedClip::load(pvf,owner,name,0,0)).collect::<Result<_>>()?),
             8663 | 30544 => Self::CNNugolBall(Box::new(super::nugol_ball::Resources::load(pvf,owner,d)?)),
             // 5F7950 → 6753E0，本次只安装已核对参数的无属性手雷。
-            22219 => Self::CNGrenade(Box::new(super::grenade::Resources::load(pvf,owner,d)?)),
+            22269 | 22271 | 22272 => Self::CNG0(super::at_mechanic::Resources::load(pvf, owner, d, index)?),
+            22228 => Self::CNGaebolgPunch(super::mechanic_gaebolg::Resources::load(pvf,owner,d)?),
+            22247..=22252 => Self::GSeries(Box::new(super::mechanic_gseries::Resources::load(pvf,owner,d,index)?)),
+            22209 | 22258 => Self::CNNapalmBomb(super::spitfire_napalm::Resources::load(pvf,owner,d,index==22258)?),
+            22210 | 22259 => Self::CNNapalmBombExplosion(Box::new(AttachedClip::load(pvf,owner,
+                d.motions.first().context("missing NapalmBombExplosion layer")?,0,-1)?)),
+            22219..=22221 => Self::CNGrenade(Box::new(super::grenade::Resources::load(pvf,owner,d)?)),
+            // 610710 分别选择 602630、602970、6027B0、602890。
+            22278 => Self::CNEmp(at_spitfire_emp::Resources::load(pvf,owner,d)?),
+            22279 => Self::CNEmpLightningHit(EffectClip::load(pvf,
+                "character/gunner/effect/animation/empstorm/effect_emp_lightning_hit.ani")?),
+            22280 => Self::CNEmpBombSub(AttachedClip::load(pvf,owner,
+                d.motions.first().context("missing CNEmpBombSub layer")?,0,1)?),
+            22281 => Self::CNEmpBombExp(at_spitfire_emp::Explosion::load(pvf,owner,d)?),
             30351 => Self::CNAuxoRoot,
             30516 => Self::CNSuccubusTrident(super::moving::load_motion(pvf,"passiveobject/monster/succubus/particle/trident.ptl")?),
             30520 => Self::CNMonsterFlowerSummoner(super::overgrowth::Resources::load(pvf,owner,d,super::overgrowth::Kind::CNMonsterFlowerSummoner)?),
@@ -497,7 +553,27 @@ impl Class {
             30513 => Self::CNBubbleBullet(super::vapor::Bubble::load(pvf,owner,d)?),
             30517 => Self::CNVehomosNenGuard(super::nen_guard::Guard::load(pvf, owner, d)?),
             30514 => Self::CNSteamChaser(super::vapor::Steam::load(pvf,owner,d)?),
+            22244 => Self::CNC4Remote(super::spitfire_tactical::c4::Remote::load(pvf,owner,d)?),
+            22245 => Self::CNNielSnipingScope(super::spitfire_tactical::niel::Scope::load(pvf,owner,d)?),
+            22246 => Self::CNNielSnipingHit(super::spitfire_tactical::niel::Hit::load(pvf,owner,d)?),
+            22242 => Self::CNFlashMine(super::spitfire_tactical::FlashMine::load(pvf,owner,d)?),
+            22206 => Self::CNUraniumBomb(super::launcher_bomb::Uranium::load(pvf,owner,d)?),
+            22240 | 22260 => Self::CNStinger(super::launcher_bomb::Main::load(pvf,owner,d)?),
+            22241 | 22261 => Self::CNStingerSub(super::launcher_bomb::Sub::load(pvf,owner,d,index == 22261)?),
+            22254 => Self::CNDoubleGunhawk(super::ranger_hawk::Clips::load(pvf)?),
+            22270 => Self::CNAncientTrigger(super::at_launcher::Resources::load(pvf, owner, d)?),
             22207 => Self::CNTreadShootSub,
+            // 610710 → 603B00，六个入口共用 CNVeiledCut。
+            22263..=22268 => Self::CNVeiledCut,
+            22273 | 22274 => Self::TwinBlade(super::at_ranger::Blade::load(pvf, index==22274)?),
+            22275..=22277 => Self::TwinBullet(EffectClip::load(pvf,
+                "passiveobject/character/gunner/animation/twingunblade/gunhit.ani")?),
+            22229 => Self::CNBlackRoseManager(super::spitfire_squad_rose::Manager::load(pvf)?),
+            22230..=22233 => Self::CNBlackRose(super::spitfire_squad_rose::Member::load(pvf,owner,d)?),
+            22234 => Self::CNBlackRoseBulletShotGun,
+            22235 => Self::CNBlackRoseBulletRifle,
+            22236 => Self::CNBlackRoseBulletGrenade(super::spitfire_squad_rose::Grenade::load(pvf,owner,d)?),
+            22253 => Self::CNCrossShoot,
             8172 | 22205 | 30423 => Self::CNDropBomb(super::drop_bomb::Resources::load(pvf,owner,index,d)?),
             30068 | 30069 | 48009 => Self::CNSunkenRock(super::sunken::Resources::load(pvf,owner,d)?),
             // 60FD60、6CCE00：同类两份 OBJ 共用原 PoisonBug.ptl，创建参数传给发射器方向。
@@ -731,6 +807,13 @@ impl Class {
             23015 => Self::SunBurst(mage::SunBurstDefinition::load(pvf,owner)?),
             23025 => Self::BlackHole(mage::BlackHoleDefinition::load(pvf,owner,d)?),
             23017 => Self::ProvocationDollCreater(Arc::new(d.motions.iter().map(|name|AttachedClip::load(pvf,owner,name,0,1)).collect::<Result<Vec<_>>>()?)),
+            // 610710 → 5F3AB0，CNGunnerLaser 的空主体在 67A280 首次更新时按蓄电状态选取。
+            22224 => Self::CNTempesterGunBullet(AttachedClip::load(pvf,owner,d.motions.first().context("missing Tempester gun ETC 0")?,0,1)?),
+            22225 => Self::CNTempesterMissile(super::mechanic_air::missile::Resources::load(pvf,owner,d)?),
+            22256 => Self::CNSparrowBullet(AttachedClip::load(pvf,owner,d.motions.first().context("missing Sparrow bullet")?,0,1)?),
+            22016 => Self::CNExsViperBullet(AttachedClip::load(pvf,owner,d.motions.first().context("missing Ex-S ETC motion")?,0,1)?),
+            22237 => Self::CNExtruder(super::launcher_extruder::Definition::load(pvf, owner, d)?),
+            22017 => Self::CNGunnerLaser(super::launcher_laser::motions(pvf, owner, d, 12)?),
             23018 => Self::CNTargetItBall,
             30552 => Self::CNSingleIceWave(
                 d.motions.iter().map(|name|AttachedClip::load(pvf,owner,name,0,1)).collect::<Result<Vec<_>>>()?,
@@ -987,11 +1070,20 @@ impl Class {
         check: &mut ResourceCheck,
     ) -> Result<()> {
         let clip = match self {
+            // 5EBF57 → 4A8C30。ETC 0 的二进制图形效果 6 在 ADBF73 失败，仅结束该层。
+            Self::TwinBlade(_) if !doc.motions.is_empty() => AttachedClip::load(
+                pvf, owner, &doc.motions[0], 0, 1,
+            )?,
+            Self::CNVeiledCut => {
+                let path = relative(owner, doc.motions.first().context("missing VeiledCut ETC")?)?;
+                let Some(clip) = check.animation(pvf, &path)? else { return Ok(()) };
+                AttachedClip { path, clip, frame: 0, layer: -1 }
+            }
             // 6D21C0、6D2250 和 6BAD6D 都把第一份 ETC 动作挂在主体前一层。
             Self::CNPokeThrowSub | Self::CNVenomExplosion |
             // 6C0740、6C0770 两枚幼龙投射物在基础图层上追加首个 ETC。
             Self::CNBabyDragonFireball | Self::CNBabyDragonNiddle |
-            Self::CNZombieEye | Self::CNZombieEyeExplode | Self::CNIceMissile(_) => AttachedClip::load(
+            Self::CNBlackRoseBulletRifle | Self::CNZombieEye | Self::CNZombieEyeExplode | Self::CNIceMissile(_) => AttachedClip::load(
                 pvf, owner, doc.motions.first().context("missing first ETC motion")?, 0, 1,
             )?,
             // 5EBC0A 将首个附层置于主体后方。实例在最低画质撤下此层。
@@ -1054,9 +1146,9 @@ impl Class {
                 return Ok(());
             }
             // 6C87E0、6C8830。附层和主体只占用一份物件及命中记录。
-            Self::EyeMissile | Self::ChargedLaser(_) => {
+            Self::EyeMissile | Self::CNCrossShoot | Self::ChargedLaser(_) => {
                 let layers: &[i32] = match self {
-                    Self::EyeMissile => &[1,-1],
+                    Self::EyeMissile | Self::CNCrossShoot => &[1,-1],
                     _ => &[0,0,0],
                 };
                 for (name,layer) in doc.motions.iter().zip(layers) {
@@ -1119,15 +1211,29 @@ impl PassiveObject {
     }
     /// 646610 非 STUCK 时在接触框的 X、Z 中点和目标 Y 上创建独立命中动画。
     pub(crate) fn contact_effect(&mut self,contact:crate::collision::CollisionBox,target:super::ContactTarget,now:i32)->Result<()>{
+        self.twin_impact(contact, &target, now)?;
+        self.gaebolg_contact(&target,now)?;
         if matches!(self.definition.class,Class::CNEnergyBall(_)) {
             self.energy_contact(contact,target.position[1],now)?;
         }
+        self.emp_contact_effect(&target,now)?;
         let [x, y, z]=target.position;
+        self.record_multiple_contact(target.identity);
+        // 679BFC…679C6F 对多段直接命中按每个目标单独确定角度、面向和两份图形的先后。
+        let mut before=true;
+        if self.multiple_contacts.is_some() {
+            let origin=self.position();
+            before=y<=origin[1];
+            let angle=super::projectile_direction(origin,target.position);
+            self.motion.right=!(90<angle && angle<270);
+            let angle=if self.motion.right{angle}else{180-angle};
+            self.gunner_rotation=Some(-f64::from(angle).to_radians() as f32);
+        }
         if let Some(clips)=&self.gunner_headshot {
             // 679440 的两份 ANI 独立登记在目标前后，位置读取目标原身高。
             let position=[x+if self.motion.right {15}else{-15},y,z+target.height-10];
             for (i,clip) in clips.iter().enumerate() {
-                let reference=target.identity.map(|id|super::GraphicReference{object:super::GraphicObject::Network(id),before:i==0});
+                let reference=target.identity.map(|id|super::GraphicReference{object:super::GraphicObject::Network(id),before:(i==0)==before});
                 let mut effect=clip.referenced(now,position,self.motion.right,reference)?;
                 effect.animation.rotation=self.gunner_rotation.unwrap_or_default();
                 self.contact_effects.push(effect);
@@ -1160,6 +1266,8 @@ impl PassiveObject {
         if matches!(self.definition.class, Class::CNSpiralNen(_)) {
             self.spiral_contact()?;
         }
+        if self.definition.index==22248 {self.g_bullet_contact(now)?;}
+        self.rose_grenade_contact(now)?;
         self.grenade_contact(now)?;
         // 6C92E3 先放命中音，再走 4AA6D0。
         if matches!(self.definition.class, Class::CNFallingBone(_)) {
@@ -1244,6 +1352,8 @@ impl PassiveObject {
     ) -> Result<()> {
         let point = self.position();
         if self.dead { return Ok(()); }
+        if self.additional.napalm.is_some(){self.napalm_particles(scene,now)?;}
+        self.flash_particles(scene,now)?;
         self.steam_particles(scene,now)?;
         match &self.definition.class {
             Class::CNDropBomb(r) => {
@@ -1294,7 +1404,12 @@ impl PassiveObject {
         self.start_bone();
         self.start_nugol_ball()?;
         self.start_nugol_needle()?;
+        self.start_c4()?;
+        self.start_sniping_hit()?;
+        self.start_flash_mine()?;
         self.start_grenade();
+        self.start_emp()?;
+        self.start_gaebolg()?;
         self.start_sunken()?;
         self.start_overgrowth()?;
         self.start_temporary();
@@ -1347,6 +1462,14 @@ impl PassiveObject {
             // 64E06C → 4BA080 仅在没有 ETC 时覆盖主体全部帧。两种对象各自只保留一套命中记录。
             Class::CNEarthBreak if self.definition.document.motions.is_empty() => {
                 self.animation.as_mut().context("missing earth break motion")?.set_flip_type(3);
+            }
+            // 5EBEF0 清 +214、写 +5EC，主动画和 ETC 均不额外翻转。
+            Class::TwinBullet(_) | Class::TwinBlade(_) => {
+                self.attack.as_mut().context("missing TwinGunblade ATK")?.damage = self.level as f32;
+            }
+            Class::CNVeiledCut => {
+                self.native_hit_pause = Some(false);
+                self.attack.as_mut().context("missing VeiledCut ATK")?.damage_bonus = self.level;
             }
             // 64D970 只把定点创建参数写入 +5DC，不覆盖动作翻转。
             Class::CNBlockBusterSub(..) => {
@@ -1769,6 +1892,7 @@ impl PassiveObject {
         effects: &mut Vec<WorldAnimation>,
         map:Option<&crate::world::CNRDMap>,
         bodies:&[MovementBody],
+        source: Option<&crate::skill::SkillSource<'_>>,
     ) -> Result<()> {
         let frame = self.animation.as_ref().and_then(|a| a.frame);
         let finished = self.animation.as_ref().is_some_and(|a| a.finished);
@@ -1779,6 +1903,8 @@ impl PassiveObject {
         if matches!(self.definition.class,Class::CNWildCannonSpikeExp(_)){
             return self.advance_spike(now,finished);
         }
+        if self.additional.twin.is_some() { return self.advance_twin(now); }
+        if self.additional.extruder.is_some() {return self.advance_extruder(now,finished,effects,map,source);}
         if matches!(self.definition.class,Class::CNTyphoonSub(_)) {
             return self.advance_typhoon(now,finished);
         }
@@ -1804,6 +1930,19 @@ impl PassiveObject {
             return self.destroy();
         }
         if self.advance_nugol_ball(now,finished)? {return Ok(());}
+        if self.advance_c4(now,finished)? {return Ok(());}
+        if self.advance_sniping(now,map)? {return Ok(());}
+        if self.advance_flash(now,finished)? {return Ok(());}
+        if matches!(self.definition.class, Class::CNCrossShoot) {self.advance_cross_shoot();}
+        if self.additional.g0.is_some() { return self.advance_g0(now); }
+        if matches!(self.definition.class, Class::CNGaebolgPunch(_)) { return self.advance_gaebolg(now); }
+        if matches!(self.definition.class, Class::CNEmp(_) | Class::CNEmpLightningHit(_) | Class::CNEmpBombSub(_) | Class::CNEmpBombExp(_)) && self.advance_emp(now,effects)? {return Ok(());}
+        if self.definition.index==22248 {return self.advance_g_bullet(now,finished);}
+        if self.advance_rose_grenade(now,finished)? {return Ok(());}
+        if matches!(self.definition.class,Class::CNNapalmBomb(_) | Class::CNNapalmBombExplosion(_)) {
+            self.advance_napalm(now,finished)?;
+            return Ok(());
+        }
         if self.advance_grenade(now,finished)? {return Ok(());}
         self.advance_sunken()?;
         // 663434…663453 仅在首次更新时调用 +118。
@@ -1994,6 +2133,7 @@ impl PassiveObject {
             // 6B7A60 → 4ABA40 → 4A5DD0(0) 只有控制端发送 17。副本不能按自己的随机寿命抢先回收。
             Class::EarthFire(_) if controls && now.wrapping_sub(self.last_class_reset) > 0 => self.destroy()?,
             // 6CBB90 只在第一次接触后重置命中历史，6CBBF7 由创建席等主体结束再发 17h。
+            Class::CNGunnerLaser(_) if finished && controls => self.destroy()?,
             Class::Laser(_) if finished && controls => self.destroy()?,
             Class::Laser(interval) if self.class_emitted && now.wrapping_sub(self.last_class_reset) > *interval => {
                 self.history.reset_for_attack();

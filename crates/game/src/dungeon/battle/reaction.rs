@@ -208,8 +208,18 @@ impl Monster {
     }
 
     /// 4BE410 先检查反应和霸体，再由 4C1E82 决定受击动作。只有目标控制端抽取受击序号。
+    #[cfg(test)]
     pub(super) fn react(
+        &mut self, attack: &AttackInfo, direction: MovementDirection,
+        rigidity: i32, counter: bool, character: bool, now: i32,
+    ) -> Result<()> {
+        self.react_with_body(None, attack, direction, rigidity, counter, character, now)
+    }
+
+    /// 708125…70827C 只有实际倒地才取角色本体覆写，不能改变死亡、霸体和硬直的处理。
+    pub(super) fn react_with_body(
         &mut self,
+        body: Option<&mut PlayerCharacter>,
         attack: &AttackInfo,
         direction: MovementDirection,
         rigidity: i32,
@@ -237,7 +247,8 @@ impl Monster {
         };
         let mode = self.training.map(|t| t.reaction).unwrap_or_default();
         let (next, args) = if (down || mode != super::TrainingReaction::Normal) && self.data.down.is_some() {
-            let mut args = DamageRuntime::fall_arguments(attack, direction, previous, counter);
+            let mut args = body.and_then(|p| crate::combat::character_hit::HitCharacter::body_fall_arguments(p, direction, previous))
+                .unwrap_or_else(|| DamageRuntime::fall_arguments(attack, direction, previous, counter));
             match mode {
                 super::TrainingReaction::Airborne => {
                     args[1] = DamagePhase::Impact.native_code().into();

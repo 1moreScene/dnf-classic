@@ -333,6 +333,44 @@ impl Scene {
         })
     }
 
+    /// 职业物件先于按键和 HUD 创建。仅登记显示层的范围，保留原版计时和碰撞坐标。
+    pub(crate) fn register_touch_skill_group(&mut self, first: usize, bounds: [i32; 4]) {
+        if self.touch_controls && first < self.states.len() {
+            self.touch_skill_groups.push((first..self.states.len(), bounds));
+        }
+    }
+
+    /// 依实际安全区与当前触点圆选取最近的空位。每组使用相同位移，入场轨迹和局部裁剪不变。
+    pub(super) fn place_touch_skill_groups(&mut self, bottom: i32) {
+        let view = self.screen_view();
+        let right = view.left + view.width - self.hud_right_reserve;
+        for (range, [x, y, w, h]) in std::mem::take(&mut self.touch_skill_groups) {
+            let clamp = |u: i32, v: i32| {
+                [u.clamp(view.left, (right - w).max(view.left)), v.clamp(0, (bottom - h).max(0))]
+            };
+            let clear = |[u, v]: [i32; 2]| self.touch_clear_of_controls([u, v, w, h]);
+            let origin = clamp(x, y);
+            let [u, v] = if clear(origin) {
+                origin
+            } else {
+                // 先尝试沿各按键的外缘平移，编辑布局改变后在本帧重新选位。
+                self.touch_status_controls.iter().flat_map(|&[cx, cy, d]| {
+                    let radius = d / 2 + 1;
+                    [
+                        clamp(cx - radius - w, y), clamp(cx + radius, y),
+                        clamp(x, cy - radius - h), clamp(x, cy + radius),
+                    ]
+                }).filter(|p| clear(*p))
+                    .min_by_key(|&[u, v]| (x - u).pow(2) + (y - v).pow(2))
+                    .unwrap_or(origin)
+            };
+            for state in &mut self.states[range] {
+                state.position[0] += u - x;
+                state.position[1] += v - y;
+            }
+        }
+    }
+
     /// 为已有按钮或图像登记随控件移动、裁剪和淡出的图层。
     pub(crate) fn touch_sprite(&mut self, id: ControlId, sprite: Sprite) {
         self.touch_sprites.insert(id.index(), sprite);

@@ -36,8 +36,16 @@ pub struct SkillEffects {
     party: Vec<(u8, Weak<()>)>,
     /// 703D3A 读取 +3414，拔枪和发射阶段共用同一个技能号。
     pub shooting: Option<i32>,
+    /// 71629E 以固定时钟登记的读条，跨越状态 28 的拔枪和普通攻击的下射动作。
+    pub(crate) shooting_cast: Option<(i32,i32)>,
+    /// 708C8A 的 +3D18，封印的对等副本与技能栏保存的 +338 分开。
+    pub(crate) overheat_sealed: bool,
+    /// 728B29 和 728B86 仅保存当前已挂接的潜能爆发临时装备，资源由动作缓存持有。
+    pub(crate) launcher_equipment: Option<&'static str>,
     /// 728FD0 的剩余数量和 551420 的下一次可用时刻，两者按技能 56 至 58 分别登记。
     pub grenades: [(i32, i32); 3],
+    /// 712D8A 按本次起跳方式读取的 +3CD4。三种手雷共享本跳次数，库存仍各自独立。
+    pub(crate) grenade_air_remaining: i32,
     /// 75C197 通过 9292F0 从圣职者 SD 获取前方偏移。
     pub(crate) baek_ho_x: Option<i32>,
     /// 7583E8 初值为一，75E0DF 切换。这里存储 75BE84 取反后的判定。
@@ -45,10 +53,15 @@ pub struct SkillEffects {
 }
 
 impl SkillEffects {
+    /// 7029C1…702A4B 先检查本跳额度，再逐个读取 +3918、+3920、+3928 的正库存。
+    pub(crate) fn air_grenades(&self) -> [bool; 3] {
+        self.grenades.map(|(stock, _)| self.grenade_air_remaining > 0 && stock > 0)
+    }
+
     /// 70376C 的数量为零时无需等待，703792 使用角色时钟并允许恰好到期。
-    fn grenade_ready(&self, id: i32, elapsed: i32) -> bool {
+    pub(crate) fn grenade_ready(&self, id: i32, elapsed: i32) -> bool {
         let (remaining, deadline) = self.grenades[(id - 56) as usize];
-        remaining == 0 || elapsed >= deadline
+        remaining == 0 || elapsed.wrapping_sub(deadline) >= 0
     }
     /// 换房撤销实例和职业状态，保留从 SD 装入的职业参数。
     pub(super) fn clear(&mut self) {

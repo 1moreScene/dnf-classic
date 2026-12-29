@@ -31,6 +31,11 @@ impl Instance {
         self.defence = position;
     }
 
+    /// 509027 的模式 25。控制权改变后仍要用最初的接令位置判断十像素停止门。
+    pub(super) fn destination_step(&self,here:[i32;2])->[i32;2] {
+        destination_axes(self.origin,self.destination,here)
+    }
+
     /// 509062…5090B4 根据接令起点和终点裁掉两轴时触发 +5FC。
     pub(super) fn destination_stopped(&self) -> bool {
         destination_axes(self.origin, self.destination, self.origin) == [0; 2]
@@ -347,7 +352,7 @@ impl Monster {
 
             25=>{
                 let here=self.position();
-                let axes=destination_axes(self.native_ai_mode.origin,self.native_ai_mode.destination,[here[0],here[1]]);
+                let axes=self.native_ai_mode.destination_step([here[0],here[1]]);
                 if axes==[0;2] {self.initialize_native_ai_mode(now)?;}
                 axes
             },

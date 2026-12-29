@@ -1,0 +1,196 @@
+{
+  "2": {
+    "address": "0xdd47b0",
+    "first": [
+      0,
+      4,
+      9,
+      14
+    ],
+    "last": [
+      3,
+      8,
+      13,
+      18
+    ],
+    "fire": [
+      {
+        "offset": [
+          74,
+          0,
+          120
+        ],
+        "reverse": false,
+        "angle_bits": 1043207291,
+        "before": false
+      },
+      {
+        "offset": [
+          80,
+          0,
+          108
+        ],
+        "reverse": false,
+        "angle_bits": 3190690939,
+        "before": false
+      },
+      {
+        "offset": [
+          105,
+          0,
+          109
+        ],
+        "reverse": false,
+        "angle_bits": 0,
+        "before": false
+      },
+      {
+        "offset": [
+          -89,
+          0,
+          107
+        ],
+        "reverse": true,
+        "angle_bits": 1043475726,
+        "before": false
+      },
+      {
+        "offset": [
+          15,
+          0,
+          116
+        ],
+        "reverse": false,
+        "angle_bits": 1071225242,
+        "before": true
+      },
+      {
+        "offset": [
+          18,
+          0,
+          108
+        ],
+        "reverse": true,
+        "angle_bits": 3206595740,
+        "before": false
+      },
+      {
+        "offset": [
+          63,
+          0,
+          80
+        ],
+        "reverse": false,
+        "angle_bits": 3202300772,
+        "before": false
+      },
+      {
+        "offset": [
+          -29,
+          0,
+          123
+        ],
+        "reverse": true,
+        "angle_bits": 1054817124,
+        "before": false
+      }
+    ]
+  },
+  "5": {
+    "address": "0xdd4ab8",
+    "first": [
+      0,
+      5,
+      10,
+      15
+    ],
+    "last": [
+      4,
+      9,
+      14,
+      19
+    ],
+    "fire": [
+      {
+        "offset": [
+          66,
+          0,
+          95
+        ],
+        "reverse": false,
+        "angle_bits": 1043207291,
+        "before": false
+      },
+      {
+        "offset": [
+          62,
+          0,
+          81
+        ],
+        "reverse": false,
+        "angle_bits": 3190690939,
+        "before": false
+      },
+      {
+        "offset": [
+          78,
+          0,
+          87
+        ],
+        "reverse": false,
+        "angle_bits": 0,
+        "before": false
+      },
+      {
+        "offset": [
+          -57,
+          0,
+          87
+        ],
+        "reverse": true,
+        "angle_bits": 0,
+        "before": false
+      },
+      {
+        "offset": [
+          35,
+          0,
+          68
+        ],
+        "reverse": false,
+        "angle_bits": 3206377636,
+        "before": false
+      },
+      {
+        "offset": [
+          -35,
+          0,
+          116
+        ],
+        "reverse": true,
+        "angle_bits": 1057434370,
+        "before": false
+      },
+      {
+        "offset": [
+          47,
+          0,
+          107
+        ],
+        "reverse": false,
+        "angle_bits": 1057803469,
+        "before": false
+      },
+      {
+        "offset": [
+          -33,
+          0,
+          53
+        ],
+        "reverse": true,
+        "angle_bits": 3205287117,
+        "before": false
+      }
+    ]
+  }
+}

@@ -22,9 +22,8 @@ pub(crate) struct AuraSource {
 
 struct InstalledGroup {
     source: AuraSource,
-    changes: [ChangeStatus; 2],
-    third: Option<ChangeStatus>,
-    fourth: Option<ChangeStatus>,
+    first: ChangeStatus,
+    rest: [Option<ChangeStatus>; 3],
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -83,6 +82,11 @@ impl AuraChanges {
         self.characters.insert(id, r.attributes.pvp);
     }
 
+    /// 7CBFB0 的角色判定与光环登记共用同一批角色和 APC，避免把普通召唤怪当成队员。
+    pub(crate) fn has_character(&self, id: Id) -> bool {
+        self.characters.contains_key(&id)
+    }
+
     /// 4FB722 以施法者而非脚下的被动对象查询混乱及当前场景。
     pub(crate) fn source(&mut self, r: &CharacterRuntime, mode: i32) {
         self.owner = r.network_identity;
@@ -138,34 +142,56 @@ impl AuraChanges {
         });
     }
 
+    /// 578030、5D4090 单项附加也保留旧来源。未扫描时只登记存活，不重新争夺同类附加。
+    pub(crate) fn maintain_single_field(
+        &mut self, source: AuraSource, kind: i32, members: &BTreeSet<Id>, scanned: bool,
+        change: ChangeStatus, keep: impl Fn(f32) -> bool,
+    ) {
+        self.live.push((source, kind));
+        if scanned {
+            for &target in members {
+                self.maintain(source, target, kind, &keep, |_| InstalledGroup {
+                    source, first: change.clone(), rest: [None, None, None],
+                });
+            }
+        }
+    }
+
     /// 5D9070 与 69CE70 共享来源替换、扫描周期和退出逻辑，四项增益始终同时生效。
     pub(crate) fn maintain_changes(
         &mut self, source:AuraSource, target:Id, kind:i32, keep:impl Fn(f32)->bool,
         make:impl FnOnce(&Self)->([ChangeStatus;2],Option<ChangeStatus>,Option<ChangeStatus>),
+    ) {
+        self.maintain(source, target, kind, keep, |scene| {
+            let ([first, second], third, fourth) = make(scene);
+            InstalledGroup { source, first, rest: [Some(second), third, fourth] }
+        });
+    }
+
+    /// 578195…5781E7 先查所有者，+18 比较第一项决定整组保留或替换。
+    fn maintain(
+        &mut self, source: AuraSource, target: Id, kind: i32, keep: impl Fn(f32) -> bool,
+        make: impl FnOnce(&Self) -> InstalledGroup,
     ) {
         let key = (target, kind);
         if let Some(old) = self.installed.get(&key) {
             if old.source == source {
                 return;
             }
-            if keep(old.changes[0].value) {
+            if keep(old.first.value) {
                 // 578030 比较只适用于仍存在的来源。它尚未轮到时也保留无旧来源的比较结果。
                 if !self.live.contains(&(old.source, kind))
                     && self
                         .alternatives
                         .get(&key)
-                        .is_none_or(|a| !keep(a.changes[0].value))
+                        .is_none_or(|a| !keep(a.first.value))
                 {
-                    let (changes,third,fourth) = make(self);
-                    self.alternatives
-                        .insert(key, InstalledGroup { source, changes,third,fourth });
+                    self.alternatives.insert(key, make(self));
                 }
                 return;
             }
         }
-        let (changes,third,fourth) = make(self);
-        self.installed
-            .insert(key, InstalledGroup { source, changes,third,fourth });
+        self.installed.insert(key, make(self));
     }
 
     /// 578260 离开范围时只撤销本来源。后续同帧扫描的其他来源可以立即接管。
@@ -268,9 +294,8 @@ impl AuraChanges {
                 *old = next;
             }
             let first = result.len();
-            result.extend(old.changes.clone().map(|change| (id, change)));
-            if let Some(change)=&old.third {result.push((id,change.clone()));}
-            if let Some(change)=&old.fourth {result.push((id,change.clone()));}
+            result.push((id, old.first.clone()));
+            result.extend(old.rest.iter().flatten().cloned().map(|change| (id, change)));
             // 640D0C → 641590 普戾蒙的 DBAA24+50 仅调用 578F40，不进入属性图标登记。
             if kind != 0x0e && self.characters.contains_key(&id) {
                 self.registered.extend(result[first..].iter().map(|(_, change)| (id, change.clone(), None)));
@@ -322,6 +347,12 @@ impl CNRDAuraModule {
                 entered(actor);
             }
         }
+    }
+
+    /// 578320 多个同类场地共用目标表，先判定本帧是否需要建表，此处不推进原计时器。
+    pub(crate) fn will_scan(&self, now: i32, interval: i32) -> bool {
+        let mut last = self.last_scan;
+        scan_due(&mut last, now, interval)
     }
 
     /// 578320 的进入、退出与同类比较共用一次扫描。间隔内只按房间身份集合清除退场对象。

@@ -308,7 +308,7 @@ impl Punisher {
             basic::begin_extra(r, 13, None)?;
             CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
             basic::directions(r, [MovementDirection::Stopped; 2])?;
-            let mut rate = gun.rate(r, true);
+            let mut rate = gun.draw_rate(r);
             let skill = &r.skills.skills[&ID];
             if args == [1] {
                 let base = skill.static_data(0, None);
@@ -428,7 +428,6 @@ impl Punisher {
         gun.install_shot(o, r, modifier, 3, Some(ID), false)?;
         o.animation = None;
         o.collision = None;
-        o.piercing_power = Some(1000);
         // 67662A…67665F 写入 +8A0，679DCB 由普通或银弹手弩箭尾读取。
         o.gunner_rotation = Some(if self.spriggan.is_some() {
             -0.785
@@ -561,6 +560,7 @@ impl Punisher {
         world: &mut ObjectWorld,
         map: Option<&CNRDMap>,
         gun: &Gunner,
+        cut: Option<&mut crate::jobs::at_gunner::at_ranger_cut::VeiledCut>,
     ) -> Result<()> {
         if r.movement.pause_kind == PauseKind::Full || !self.handles(r.action.state) {
             return Ok(());
@@ -580,6 +580,9 @@ impl Punisher {
                     return Ok(());
                 }
                 at.jump(r, gun)?;
+                if let Some(cut) = cut {
+                    cut.jump(r, modifier, world)?;
+                }
                 self.phase = Phase::Tread;
             }
         }

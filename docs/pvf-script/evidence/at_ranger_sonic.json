@@ -1,0 +1,642 @@
+{
+  "exe": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "pvf": "5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230",
+  "installed_pvf": "a3c310fac8d741d1dea7a06ef6a33c356efc51901b0a4bb40ed2c7767ec54697",
+  "relay": "Citris60-Server/src/Citris60.Server/Net/PeerRelayServer.cs",
+  "relay_sha256": "d280e3275d82076e7deb4e568e22e6ff334ba4eadee6a97a8186c24389c35d13",
+  "classes": {
+    "5": {
+      "skills": {
+        "3": {
+          "path": "skill/atgunner/windmill.skl",
+          "dungeon": {
+            "static data": [
+              140
+            ],
+            "cool time": [
+              4500,
+              4500
+            ],
+            "level info": {
+              "columns": 4,
+              "rows": 30,
+              "first": [
+                165,
+                2,
+                0,
+                100
+              ],
+              "last": [
+                1882,
+                2,
+                60,
+                253
+              ]
+            }
+          },
+          "pvp": {
+            "cool time": [
+              5500,
+              5500
+            ],
+            "level info": {
+              "columns": 4,
+              "rows": 30,
+              "first": [
+                83,
+                2,
+                0,
+                50
+              ],
+              "last": [
+                941,
+                2,
+                60,
+                126
+              ]
+            }
+          }
+        },
+        "10": {
+          "path": "skill/atgunner/bulletguard.skl",
+          "dungeon": {
+            "cool time": [
+              5000,
+              250
+            ],
+            "level info": {
+              "columns": 2,
+              "rows": 20,
+              "first": [
+                30,
+                20
+              ],
+              "last": [
+                100,
+                97
+              ]
+            }
+          },
+          "pvp": {}
+        },
+        "26": {
+          "path": "skill/atgunner/countershoot.skl",
+          "dungeon": {
+            "static data": [
+              1000
+            ],
+            "cool time": [
+              5000,
+              250
+            ],
+            "level info": {
+              "columns": 5,
+              "rows": 30,
+              "first": [
+                300,
+                100,
+                300,
+                26,
+                1000
+              ],
+              "last": [
+                758,
+                253,
+                758,
+                84,
+                2526
+              ]
+            }
+          },
+          "pvp": {
+            "static data": [
+              700
+            ],
+            "cool time": [
+              30000,
+              1500
+            ],
+            "level info": {
+              "columns": 5,
+              "rows": 30,
+              "first": [
+                150,
+                60,
+                150,
+                26,
+                1000
+              ],
+              "last": [
+                379,
+                152,
+                379,
+                84,
+                2526
+              ]
+            }
+          }
+        },
+        "35": {
+          "path": "skill/atgunner/airraid.skl",
+          "dungeon": {
+            "static data": [
+              3,
+              700,
+              220,
+              0,
+              30,
+              1000,
+              700
+            ],
+            "level info": {
+              "columns": 5,
+              "rows": 30,
+              "first": [
+                10,
+                5,
+                438,
+                150,
+                50
+              ],
+              "last": [
+                300,
+                150,
+                2865,
+                150,
+                50
+              ]
+            }
+          },
+          "pvp": {
+            "cool time": [
+              12000,
+              12000
+            ],
+            "level info": {
+              "columns": 5,
+              "rows": 30,
+              "first": [
+                10,
+                5,
+                110,
+                150,
+                50
+              ],
+              "last": [
+                300,
+                150,
+                716,
+                150,
+                50
+              ]
+            }
+          }
+        },
+        "51": {
+          "path": "skill/atgunner/doublegunhawk.skl",
+          "dungeon": {
+            "static data": [
+              450,
+              750,
+              100,
+              100,
+              20,
+              4,
+              6,
+              8,
+              700,
+              850,
+              1000,
+              200,
+              175,
+              150,
+              500,
+              600,
+              700,
+              50,
+              -100,
+              200
+            ],
+            "cool time": [
+              45000,
+              45000
+            ],
+            "level info": {
+              "columns": 3,
+              "rows": 30,
+              "first": [
+                120,
+                126,
+                132
+              ],
+              "last": [
+                303,
+                318,
+                333
+              ]
+            }
+          },
+          "pvp": {
+            "static data": [
+              450,
+              750,
+              100,
+              100,
+              20,
+              4,
+              6,
+              8,
+              700,
+              850,
+              1000,
+              400,
+              350,
+              300,
+              500,
+              600,
+              700,
+              50,
+              -100,
+              30
+            ],
+            "level info": {
+              "columns": 3,
+              "rows": 30,
+              "first": [
+                60,
+                63,
+                66
+              ],
+              "last": [
+                152,
+                159,
+                167
+              ]
+            }
+          }
+        }
+      },
+      "scripts": {
+        "character/gunner/atanimation/airraid.ani": "0ce65112fb047c283d79f8d54ec1f91d835b4e2d6f7e4b0b2153720d7ec6a01c",
+        "character/gunner/atanimation/bulletguard.ani": "2ef536a561ec1ee085b8e087bcafe984a90d78dddb7373ad67da2b875b9a3997",
+        "character/gunner/atanimation/countershootready.ani": "1865a5ebff1ca94c751df8f2dde3d1a4b058cc632f1a879d8b312682395f835b",
+        "character/gunner/atanimation/countershootshoot.ani": "8a3019e00be908686b790a6985d08915e49b4da5c3d85b48f0ca645fbf3ff224",
+        "character/gunner/atanimation/doublegunhawkcatch.ani": "188dca495c1b60896173649775193c21ecc6f7a62c07b927d20eeff06fce1175",
+        "character/gunner/atanimation/doublegunhawkthrow.ani": "fbc6b9a951df2ee7dcfd5845a5b09a75119f93f9db7270cb7e765b028ed8b192",
+        "character/gunner/atanimation/windmillroll.ani": "6dad4c041c8b0eeec1c061ee0454223029a56a2b4a522246295d40537465351f",
+        "character/gunner/atanimation/windmillstand.ani": "22ae7b39b242a5055f5775cdf2f78d420957c47e64657658792eb5c2afa1cbce",
+        "character/gunner/atattackinfo/airraid.atk": "c6422f70e5cfa0ee21e22da557275b60f04ecd5fad54746aa8c687b6a45e7541",
+        "character/gunner/atattackinfo/countershoot.atk": "9fdace656cb0ea2c118bce43a20c4c83ac83065dd59a222de009440d4c82d03c",
+        "character/gunner/atattackinfo/windmill.atk": "0e6420a557739b86cd84c9ee5c37d815e174383e5772f3b0b71d23867044b6de",
+        "character/gunner/atgunner.chr": "b3f7c09b58f8e6abb88b672592f98b909cfa5bf664ecc5d6c3937d0f4d08390a",
+        "skill/atgunner/airraid.skl": "43c8d815b3783eae83db7823b685e7f5d3daafdc9a44cd41c5724cd62633f2d0",
+        "skill/atgunner/bulletguard.skl": "ebae953b528fb893f99ceabff219cdcb6ccc2aa24fc6bc041659eabfbf223959",
+        "skill/atgunner/countershoot.skl": "85c35e94f78d31c79f976b06cac87cb76841181fb7a6c19b16abcdbfb1411991",
+        "skill/atgunner/doublegunhawk.skl": "40cfe42067cd31f9954a6aded5deef5571f4b00d384e32f238ad0375bcf882fb",
+        "skill/atgunner/windmill.skl": "93ce2eafb4b7761a80553fbe3cd39df5713e9794814cfe92b1267498ae79ec13",
+        "skill/atgunnerskill.lst": "54cb12ef038b924c87fc6af3555707123b8d78ae05c87e6a8f79f9782037d635"
+      }
+    },
+    "2": {
+      "skills": {
+        "3": {
+          "path": "skill/gunner/windmill.skl",
+          "dungeon": {
+            "static data": [
+              100
+            ],
+            "cool time": [
+              4000,
+              4000
+            ],
+            "level info": {
+              "columns": 4,
+              "rows": 30,
+              "first": [
+                165,
+                1,
+                0,
+                100
+              ],
+              "last": [
+                1882,
+                1,
+                60,
+                253
+              ]
+            }
+          },
+          "pvp": {
+            "cool time": [
+              5000,
+              5000
+            ],
+            "level info": {
+              "columns": 4,
+              "rows": 30,
+              "first": [
+                83,
+                1,
+                0,
+                50
+              ],
+              "last": [
+                941,
+                1,
+                60,
+                126
+              ]
+            }
+          }
+        },
+        "10": {
+          "path": "skill/gunner/bulletguard.skl",
+          "dungeon": {
+            "cool time": [
+              5000,
+              250
+            ],
+            "level info": {
+              "columns": 2,
+              "rows": 20,
+              "first": [
+                30,
+                20
+              ],
+              "last": [
+                100,
+                97
+              ]
+            }
+          },
+          "pvp": {}
+        },
+        "26": {
+          "path": "skill/gunner/countershoot.skl",
+          "dungeon": {
+            "static data": [
+              1000
+            ],
+            "cool time": [
+              5000,
+              250
+            ],
+            "level info": {
+              "columns": 5,
+              "rows": 30,
+              "first": [
+                300,
+                100,
+                300,
+                26,
+                1000
+              ],
+              "last": [
+                758,
+                253,
+                758,
+                84,
+                2526
+              ]
+            }
+          },
+          "pvp": {
+            "static data": [
+              700
+            ],
+            "cool time": [
+              30000,
+              1500
+            ],
+            "level info": {
+              "columns": 5,
+              "rows": 30,
+              "first": [
+                150,
+                60,
+                150,
+                26,
+                1000
+              ],
+              "last": [
+                379,
+                152,
+                379,
+                84,
+                2526
+              ]
+            }
+          }
+        },
+        "35": {
+          "path": "skill/gunner/airraid.skl",
+          "dungeon": {
+            "static data": [
+              2,
+              80,
+              400,
+              30,
+              200,
+              50,
+              50
+            ],
+            "level info": {
+              "columns": 5,
+              "rows": 30,
+              "first": [
+                10,
+                5,
+                584,
+                200,
+                100
+              ],
+              "last": [
+                300,
+                150,
+                3820,
+                200,
+                100
+              ]
+            }
+          },
+          "pvp": {
+            "cool time": [
+              12000,
+              12000
+            ],
+            "level info": {
+              "columns": 5,
+              "rows": 30,
+              "first": [
+                10,
+                5,
+                146,
+                180,
+                90
+              ],
+              "last": [
+                300,
+                150,
+                955,
+                180,
+                90
+              ]
+            }
+          }
+        },
+        "51": {
+          "path": "skill/gunner/doublegunhawk.skl",
+          "dungeon": {
+            "static data": [
+              450,
+              750,
+              100,
+              100,
+              20,
+              4,
+              6,
+              8,
+              700,
+              850,
+              1000,
+              200,
+              175,
+              150,
+              500,
+              600,
+              700,
+              50,
+              -100,
+              200
+            ],
+            "cool time": [
+              45000,
+              45000
+            ],
+            "level info": {
+              "columns": 3,
+              "rows": 30,
+              "first": [
+                120,
+                126,
+                132
+              ],
+              "last": [
+                303,
+                318,
+                333
+              ]
+            }
+          },
+          "pvp": {
+            "static data": [
+              450,
+              750,
+              100,
+              100,
+              20,
+              4,
+              6,
+              8,
+              700,
+              850,
+              1000,
+              400,
+              350,
+              300,
+              500,
+              600,
+              700,
+              50,
+              -100,
+              30
+            ],
+            "level info": {
+              "columns": 3,
+              "rows": 30,
+              "first": [
+                60,
+                63,
+                66
+              ],
+              "last": [
+                152,
+                159,
+                167
+              ]
+            }
+          }
+        }
+      },
+      "scripts": {
+        "character/gunner/animation/airraid.ani": "0e4800f34086813236549b2cc2dd0b4501673ab937c2722509eaee01e504b06a",
+        "character/gunner/animation/bulletguard.ani": "2946529c3f0ccf5c3f34a7840b87d42086adb0dbe3cf83623e75656e71f2e100",
+        "character/gunner/animation/countershootready.ani": "f34a587cf49e78279f8571e2085f9745d547b400808964e4fbfcb099d932fc5d",
+        "character/gunner/animation/countershootshoot.ani": "213089c5d1a1b2f7a82836d462b8caaa82ca4f8fff3cd818e08431c31090ac32",
+        "character/gunner/animation/doublegunhawkcatch.ani": "df20efc3eb85ca3b24fb0eb9ffc7ae3be77fc123c512b4c5edf43f40ad968802",
+        "character/gunner/animation/doublegunhawkthrow.ani": "549c21ed85d4767f2bbe2d589ffae5f6d7172ca0b0645b5e8b6277bba22b2474",
+        "character/gunner/animation/windmillroll.ani": "d12d52232eb34f17141db4d4bd5085d8d225045e02d4aed580fae6584563d851",
+        "character/gunner/animation/windmillstand.ani": "744a1f64ea50c9b0ef1d1f3c6510278523b2e74225e5dac5024ebbf306459991",
+        "character/gunner/attackinfo/airraid.atk": "2b5fe0d1e38947114903525e40215ed8a19cc87a4f9f4a79690f4ddeaad7bf32",
+        "character/gunner/attackinfo/countershoot.atk": "9fdace656cb0ea2c118bce43a20c4c83ac83065dd59a222de009440d4c82d03c",
+        "character/gunner/attackinfo/windmill.atk": "c5c5e240e4017890ef962c6178bd26d989064d01a22b8360b70d61fc607f8214",
+        "character/gunner/gunner.chr": "4b8816eaa0b42f7155bf10ea3e791b241096c6adca197813eb4ba40d88c4b268",
+        "skill/gunner/airraid.skl": "50ad650cdc9d3bd931cf40956d74e2cfec237c11292c9041bde89e802cb95e91",
+        "skill/gunner/bulletguard.skl": "ebae953b528fb893f99ceabff219cdcb6ccc2aa24fc6bc041659eabfbf223959",
+        "skill/gunner/countershoot.skl": "85c35e94f78d31c79f976b06cac87cb76841181fb7a6c19b16abcdbfb1411991",
+        "skill/gunner/doublegunhawk.skl": "40cfe42067cd31f9954a6aded5deef5571f4b00d384e32f238ad0375bcf882fb",
+        "skill/gunner/windmill.skl": "89fbcf80476cebd53b9d1bbee514dd8695e6ca50d73e27e976883f066d1e33eb",
+        "skill/gunnerskill.lst": "324933d545a5dc1c13c895f87075dde35b2206bd53005d5006040926ecce4506"
+      }
+    }
+  },
+  "addresses": {
+    "DD4A74": [
+      52,
+      -87,
+      -38,
+      -84,
+      78,
+      87,
+      -57,
+      87,
+      0.0,
+      0.0,
+      70,
+      10,
+      88,
+      7,
+      -70,
+      -25,
+      -93
+    ],
+    "DD476C": [
+      74,
+      -105,
+      -60,
+      -93,
+      100,
+      105,
+      -89,
+      107,
+      0.0,
+      0.17399999499320984,
+      80,
+      10,
+      110,
+      -13,
+      -108,
+      -37,
+      -119
+    ],
+    "DD877C": "Effect/Animation/ATAirRaid.ani",
+    "DD8740": "Effect/Animation/AirRaid.ani",
+    "DD86F8": "Effect/Animation/ATAirRaidDust.ani",
+    "DD86D0": "R_FG_SONIC_SPIKE",
+    "DDA080": "Effect/Animation/BulletGuardAT.ani",
+    "DDA038": "Effect/Animation/BulletGuard.ani",
+    "DD8568": "FG_DGUNHAWK_FIRST",
+    "DD8524": "FG_DGUNHAWK_SEC",
+    "DD84E0": "FG_DGUNHAWK_THIRD"
+  }
+}
