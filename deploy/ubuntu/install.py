@@ -185,6 +185,7 @@ def credentials(directory, gid, admin):
         if list(cur.fetchall()) != [(3,)]:
             raise ValueError('数据库版本不匹配，未修改存档')
         cur.execute('SELECT account_id FROM accounts LIMIT 0')
+    migrate_mysql.ensure_dimension_schema(admin, path)
 
 
 def certificates(directory, ip, *, dns_name=None):

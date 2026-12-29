@@ -92,6 +92,7 @@ struct Store {
     npc_recipes: Arc<std::collections::BTreeSet<u32>>,
     archive: Arc<dnf_pvf::Archive>,
     entry_consumables: Arc<BTreeSet<u32>>,
+    require_party_size: bool,
     equipment: Arc<dnf_pvf::equipment::Catalog>,
     equipment_rules: Arc<dnf_game::character::equipment::EquipmentRules>,
     equipment_types: Arc<std::collections::BTreeMap<u32, bool>>,
@@ -262,6 +263,11 @@ impl Store {
                 tx.execute("UPDATE characters SET pvp_exp=?1 WHERE pvp_grade=?2", params![lower, grade])?;
             }
         }
+        // CharacterStore.Core 的存量账号默认普通权限，保留已配置的账号标记。
+        if !tx.prepare("SELECT 1 FROM pragma_table_info('accounts') WHERE name='gm_enabled'")?.exists([])? {
+            tx.execute_batch("ALTER TABLE accounts ADD COLUMN gm_enabled INTEGER NOT NULL DEFAULT 0
+                              CHECK(gm_enabled IN (0,1))")?;
+        }
         tx.commit()?;
         db.pragma_update(None, "foreign_keys", true)?;
         #[cfg(all(debug_assertions, not(feature = "packaged")))]
@@ -323,6 +329,7 @@ impl Store {
             favor: Arc::new(dnf_pvf::npc::favor::NpcFavorCatalog::load(&archive)?),
             npc_recipes: Arc::new(dnf_pvf::recipe::CompoundRecipe::npc_recipes(&archive)?),
             entry_consumables: Arc::new(dnf_pvf::town::dungeon::DungeonScript::entry_consumables(&archive)?),
+            require_party_size: dungeon::require_party_size(path)?,
             equipment_rules: Arc::new(dnf_game::character::equipment::EquipmentRules::load(&archive)?),
             archive: Arc::new(archive),
             equipment_types: Arc::new(

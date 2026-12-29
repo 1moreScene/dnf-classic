@@ -56,11 +56,13 @@ fn main() -> Result<()> {
         return entries(&pvf, &maps);
     }
     let check = std::env::args().any(|v| v == "--battle");
+    // 仅供制作已有固定名基础包。异界资源由 dungeon-entry 按完整目录和全部任务另行收集。
+    let base_pack = std::env::args().any(|v| v == "--base-pack");
     // 仅供离线收集和验证，直接展开 WDM 全部任务行，不改变玩家的任务记录。
     let all_quests = std::env::args().any(|v| v == "--all-quests");
     let quests = std::env::args()
         .skip(2)
-        .filter(|arg| !matches!(arg.as_str(), "--battle" | "--all-quests"))
+        .filter(|arg| !matches!(arg.as_str(), "--battle" | "--all-quests" | "--base-pack"))
         .map(|arg| arg.parse::<i32>())
         .collect::<Result<BTreeSet<_>, _>>()?;
     let include_quest_rooms = all_quests || !quests.is_empty();
@@ -87,6 +89,9 @@ fn main() -> Result<()> {
             let level = u8::try_from(dungeon.minimum_required_level)?;
             let entry = DungeonEntry::select(&pvf, &world, level, request)?;
             let script = entry.script();
+            if base_pack && script.dimension_dungeon().is_some() {
+                continue;
+            }
             gates.extend(
                 script
                     .pathgate_object

@@ -4,6 +4,9 @@ use crate::{Archive, appearance::numbered_paths, character::TextValue, script::T
 use anyhow::{Context, Result, bail, ensure};
 use serde::Serialize;
 
+mod exorcism;
+pub use exorcism::Exorcism;
+
 impl Reader {
     /// 非标签参数才属于当前记录，不能从下一段借值。
     pub(super) fn has_field(&self) -> bool {
@@ -316,7 +319,22 @@ impl DungeonScript {
                 })
     }
 
-    /// 普通模式与远古地下城共用入场逻辑，门票由频道原子扣除。任务迷宫由各自的任务条件控制。
+    /// [dimension dungeon] 依次为次数分组和该组每日上限，角色详情按原三个分组编号读取。
+    pub fn dimension_dungeon(&self) -> Option<(u8, u8)> {
+        let (_, Parameter::Integers(row)) = self.parameters.iter().rev()
+            .find(|(key, _)| key == "[dimension dungeon]")? else { return None };
+        let &[group @ 1..=3, count] = row.as_slice() else { return None };
+        Some((group as u8, count.try_into().ok()?))
+    }
+
+    /// [necessary party] 与组队开关独立，实际人数和失败通知由频道按入场规则判定。
+    pub fn necessary_party(&self) -> Option<u8> {
+        let (_, Parameter::Integer(count)) = self.parameters.iter().rev()
+            .find(|(key, _)| key == "[necessary party]")? else { return None };
+        (*count).try_into().ok()
+    }
+
+    /// 普通、远古和异界经同一选图入口。门票、任务、人数和每日次数在频道重新核对。
     pub fn normal_entry(&self) -> bool {
         (self.required_item.is_none()
             || self.parameters.iter().any(|(key, value)| {
@@ -329,16 +347,9 @@ impl DungeonScript {
                 .mazes
                 .iter()
                 .any(|maze| maze.quest_connection.is_none())
-            && !self.parameters.iter().any(|(tag, _)| {
-                matches!(
-                    tag.as_str(),
-                    "[dungeon type]"
-                        | "[dimension dungeon]"
-                        | "[powerwar dungeon]"
-                        | "[necessary party]"
-                        | "[join cost gold]"
-                        | "[warroom map index]"
-                )
+            && !self.parameters.iter().any(|(tag, _)| match tag.as_str() {
+                "[dungeon type]" | "[powerwar dungeon]" | "[join cost gold]" | "[warroom map index]" => true,
+                _ => false,
             })
     }
 
@@ -346,9 +357,16 @@ impl DungeonScript {
     pub fn entry_consumables(archive: &Archive) -> Result<std::collections::BTreeSet<u32>> {
         let list = "dungeon/dungeon.lst";
         let mut items = std::collections::BTreeSet::new();
+        // GameServices.cs 1081..1098 在读取登记表时校验同组上限。0 组不占用角色份额。
+        let mut limits = [0; 3];
         for path in numbered_paths(&archive.read(list)?)?.values() {
             let path = resolve(list, path)?;
-            let script = Self::parse(&archive.read(&path)?).with_context(|| path)?;
+            let script = Self::parse(&archive.read(&path)?).with_context(|| path.clone())?;
+            if let Some((group, count)) = script.dimension_dungeon() {
+                let limit = &mut limits[usize::from(group - 1)];
+                ensure!(*limit == 0 || *limit == count, "conflicting dimension entry limits: {path}");
+                *limit = count;
+            }
             if let Some([id, count, 1]) = script.required_item
                 && id > 0 && count > 0 && script.normal_entry()
             {
@@ -509,7 +527,6 @@ impl Parameter {
             | "[event dungeon]"
             | "[blood dungeon]"
             | "[powerwar dungeon]"
-            | "[necessary party]"
             | "[dummy appear count]"
             | "[tower item drop]"
             | "[tower max clear item num]"
@@ -518,7 +535,18 @@ impl Parameter {
                 Self::Float(r.float()?)
             }
             "[dungeon type]" | "[revision table]" => Self::Text(r.string()?),
-            "[dimension dungeon]" => Self::Integers(r.integers::<2>()?.into()),
+            // DungeonAdmissionAndMonsters.cs 296、319 以及 GameServices.cs 的三组持久化范围。
+            "[necessary party]" => {
+                let count = r.integer()?;
+                ensure!((0..=4).contains(&count), "invalid party size");
+                Self::Integer(count)
+            }
+            "[dimension dungeon]" => {
+                let [group, count] = r.integers::<2>()?;
+                ensure!((0..=3).contains(&group) && (i32::from(group != 0)..=127).contains(&count),
+                    "invalid dimension entry rule");
+                Self::Integers(vec![group, count])
+            }
             "[monster type spawn prob]"
             | "[monster type spawn cost]"
             | "[evil]"

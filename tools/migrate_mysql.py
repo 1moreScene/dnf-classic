@@ -42,7 +42,7 @@ def check_source(db):
     if db.execute("SELECT version FROM schema_version").fetchall() != [(3,)]:
         raise ValueError("请先用旧版服务端升级存档到版本 3")
     names = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-    missing = set(TABLES) - names - {"gm_repeat_rewards"}
+    missing = set(TABLES) - names - {"gm_repeat_rewards", "character_entry_usage"}
     extra = names - set(TABLES) - {"sqlite_sequence"}
     if missing or extra:
         raise ValueError(f"缺少表 {missing} 或出现未知表 {extra}")
@@ -56,15 +56,20 @@ def transfer(source, cur, *, verify_only=False):
     for table in TABLES:
         cur.execute(f"SELECT * FROM {table} LIMIT 0")
         columns = [v[0] for v in cur.description]
+        ordinary_accounts = False
         if table in names:
             original = [v[1] for v in source.execute(f"PRAGMA table_info({table})")]
+            if table == "accounts" and "gm_enabled" not in original:
+                ordinary_accounts = True
+                original.append("gm_enabled")
             if set(original) != set(columns):
                 raise ValueError(f"{table} 字段不一致 {set(original) ^ set(columns)}")
         if table in ROW_IDS:
             columns.append("rowid")
         fields = ",".join(f"\x60{c}\x60" for c in columns)
         query = f"SELECT {fields} FROM {table}"
-        rows = source.execute(query).fetchall() if table in names else []
+        read = query.replace("`gm_enabled`", "0 AS `gm_enabled`") if ordinary_accounts else query
+        rows = source.execute(read).fetchall() if table in names else []
         if rows and not verify_only:
             values = ",".join(["%s"] * len(columns))
             cur.executemany(f"INSERT INTO {table} ({fields}) VALUES ({values})", rows)
@@ -74,6 +79,34 @@ def transfer(source, cur, *, verify_only=False):
         counts[table] = len(rows)
     print(json.dumps(counts), flush=True)
     print(f"Verified {len(counts)} tables, {sum(counts.values())} rows")
+
+
+def ensure_dimension_schema(admin, config):
+    """只给已登记的同一台版本 3 MySQL 补加异界表和默认普通权限，不重写历史记录。"""
+    with connect(config) as db, db.cursor() as cur:
+        cur.execute("SELECT @@server_uuid,DATABASE(),version FROM schema_version")
+        server, name, version = cur.fetchone()
+        if version != 3 or cur.fetchone() is not None:
+            raise ValueError("项目角色库版本不匹配")
+        cur.execute("SELECT table_name,column_name FROM information_schema.columns "
+                    "WHERE table_schema=DATABASE() AND table_name IN ('accounts','character_entry_usage')")
+        columns = set(cur.fetchall())
+    if ("accounts", "account_id") not in columns:
+        raise ValueError("缺少账号表，未修改存档")
+    account = ("accounts", "gm_enabled") not in columns
+    usage = ("character_entry_usage", "character_id") not in columns
+    if not account and not usage:
+        return
+    with connect(admin, database=name) as db, db.cursor() as cur:
+        cur.execute("SELECT @@server_uuid,DATABASE(),version FROM schema_version")
+        if cur.fetchall() != ((server, name, version),):
+            raise ValueError("管理连接与存档不匹配，未修改存档")
+        if account:
+            cur.execute("ALTER TABLE accounts ADD COLUMN gm_enabled BIGINT NOT NULL DEFAULT 0 "
+                        "CHECK(gm_enabled IN (0,1))")
+        if usage:
+            cur.execute(next(sql.strip() for sql in re.split(r"\n\n(?=CREATE )", DDL)
+                             if sql.startswith("CREATE TABLE character_entry_usage ")))
 
 
 @contextmanager

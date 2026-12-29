@@ -5,7 +5,8 @@ CREATE TABLE schema_version (
 CREATE TABLE accounts (
     account_id BIGINT PRIMARY KEY AUTO_INCREMENT,
     account_name VARCHAR(255) NOT NULL UNIQUE,
-    password TEXT NOT NULL
+    password TEXT NOT NULL,
+    gm_enabled BIGINT NOT NULL DEFAULT 0 CHECK(gm_enabled IN (0,1))
 ) ENGINE=InnoDB;
 
 CREATE TABLE account_currency (
@@ -47,6 +48,15 @@ CREATE TABLE dungeon_permissions (
     dungeon_id BIGINT NOT NULL,
     difficulty BIGINT NOT NULL,
     PRIMARY KEY(character_id,dungeon_id),
+    FOREIGN KEY (character_id) REFERENCES characters (character_id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE character_entry_usage (
+    character_id BIGINT NOT NULL,
+    entry_group BIGINT NOT NULL CHECK(entry_group>0),
+    game_day BIGINT NOT NULL,
+    used_count BIGINT NOT NULL CHECK(used_count>=0),
+    PRIMARY KEY(character_id,entry_group),
     FOREIGN KEY (character_id) REFERENCES characters (character_id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 

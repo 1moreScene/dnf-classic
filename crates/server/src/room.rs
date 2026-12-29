@@ -28,6 +28,7 @@ impl Store {
             npc_recipes: self.npc_recipes.clone(),
             archive: self.archive.clone(),
             entry_consumables: self.entry_consumables.clone(),
+            require_party_size: self.require_party_size,
             equipment: self.equipment.clone(),
             equipment_rules: self.equipment_rules.clone(),
             equipment_types: self.equipment_types.clone(),

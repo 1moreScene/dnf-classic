@@ -224,15 +224,25 @@ fn main() -> Result<()> {
         audio,
     };
     let mut records = Vec::new();
-    // 缺省保持普通地图清单。给出 WDM 任务号时，只检查这些任务开放的入口及其任务房间。
-    let quests = std::env::args().skip(1)
+    // 指定 WDM 时同时回放无条件和任务开放的入口，可单独验证同一扇门里的完整候选。
+    let mut args = std::env::args().skip(1).peekable();
+    let only_world = if args.peek().is_some_and(|v| v == "--world") {
+        args.next();
+        Some(args.next().context("missing world id")?.parse::<u32>()?)
+    } else {
+        None
+    };
+    let quests = args
         .map(|arg| arg.parse::<i32>())
         .collect::<Result<BTreeSet<_>, _>>()?;
     for world in numbered_paths(&probe.assets.pvf.read("worldmap/worldmap.lst")?)?.into_keys() {
+        if only_world.is_some_and(|id| id != world) {
+            continue;
+        }
         let mut selection =
             Selection::load(&probe.assets, world.try_into()?, u8::MAX, 0, |key| quests.contains(&key))?;
         for index in 0..selection.dungeons.len() {
-            if !quests.is_empty() && !selection.map.dungeons.iter().any(|&[d, key]| {
+            if only_world.is_none() && !quests.is_empty() && !selection.map.dungeons.iter().any(|&[d, key]| {
                 d == selection.dungeons[index].id && quests.contains(&key)
             }) {
                 continue;

@@ -60,7 +60,8 @@ class OrdinaryMaps(unittest.TestCase):
         self.assertEqual(self.catalog['worlds'], rows)
         unconditional = {d for entries in rows.values() for d, condition in entries if condition == -1}
         ordinary = {d for d in unconditional if not re.search(
-            r'\[(?:required item|dungeon type|necessary party|dimension dungeon|powerwar dungeon)\]', dungeons[d])}
+            r'\[(?:required item|dungeon type|powerwar dungeon)\]', dungeons[d])}
+        self.assertEqual({d for d in ordinary if '[dimension dungeon]' in dungeons[d]}, {62, 63})
         self.assertEqual(ordinary, set(map(int, self.catalog['dungeons'])))
         mazes, layouts, rooms, starts = set(), set(), set(), set()
         for d in ordinary:
@@ -113,7 +114,7 @@ class OrdinaryMaps(unittest.TestCase):
                              and min(numbers(maps[i], 'dungeon start area', 4)[2:]) > 0]
                     self.assertEqual(ids, valid)
                     starts.update(ids)
-        self.assertEqual((len(ordinary), len(mazes), len(layouts), len(rooms), len(starts)), (40, 43, 69, 821, 71))
+        self.assertEqual((len(ordinary), len(mazes), len(layouts), len(rooms), len(starts)), (42, 45, 71, 842, 73))
         self.assertEqual(sorted(rooms), self.catalog['maps'])
         self.assertEqual(sorted(starts), self.catalog['starts'])
         self.assertTrue(all('[monster]' in maps[i] and block(maps[i], 'monster').strip() for i in starts))
@@ -177,7 +178,7 @@ class OrdinaryMaps(unittest.TestCase):
                 counts[k] += len(ids)
                 for number in ids:
                     paths[str(number)] = files[number]
-        self.assertEqual(counts, [6551, 96])
+        self.assertEqual(counts, [6692, 96])
         self.assertEqual(rows['sources'], paths)
         for path in paths.values():
             self.assertTrue(self.pvf.read(path), path)
@@ -188,7 +189,7 @@ class OrdinaryMaps(unittest.TestCase):
         mobs = self.sources('monster', '.mob')
         ordinary = set(map(int, self.catalog['monsters']['sources']))
         self.assertTrue(ordinary.issubset(mobs))
-        for ids, expected in [(set(mobs), (430, 127, 83, 16, 29)), (ordinary, (155, 50, 22, 0, 28))]:
+        for ids, expected in [(set(mobs), (430, 127, 83, 16, 29)), (ordinary, (193, 52, 24, 0, 29))]:
             images = set()
             visible = disabled = missing = empty = 0
             for number in ids:
@@ -216,13 +217,36 @@ class OrdinaryMaps(unittest.TestCase):
         expected = [(int(d), v['info']['maze_index'], tuple(v['info']['boss_position']), tuple(cell['position']), i)
                     for d, entry in self.catalog['dungeons'].items() for v in entry['layouts']
                     for cell in v['rooms'] for i in cell['maps']]
-        self.assertEqual(len(expected), 2133)
+        self.assertEqual(len(expected), 2154)
         self.assertCountEqual(actual, expected)
         starts = [(int(d), v['info']['maze_index'], tuple(v['info']['boss_position']), tuple(pos), i)
                     for d, entry in self.catalog['dungeons'].items() for v in entry['layouts']
                     for pos, ids in v['starts'] for i in ids]
-        self.assertEqual(len(starts), 155)
+        self.assertEqual(len(starts), 157)
         self.assertCountEqual([k for k, r in zip(actual, rows) if r['first']], starts)
+
+    def test_dimension_gate(self):
+        """从阿法利亚的同一选图门逐格换房、回溯、离屏绘制，并实际解码每房的音轨。"""
+        scenes = PROBE.with_name('dungeon_maps_probe' + EXT)
+        self.assertEqual(self.catalog['worlds']['13'], [[62, -1], [63, -1], [64, 5155]])
+        catalog = PROBE.with_name('dungeon_catalog' + EXT)
+        base = json.loads(subprocess.check_output([catalog, PVF, '--base-pack', '116', '203'], timeout=90))
+        self.assertEqual((len(base['dungeons']), len(base['maps']), len(base['monsters']['sources'])), (42, 875, 236))
+        self.assertTrue({'62', '63', '64'}.isdisjoint(base['dungeons']))
+        rows = json.loads(subprocess.check_output([scenes, '--world', '13', '5155'], cwd=ROOT, timeout=180))
+        self.assertFalse([row for row in rows if row['error']])
+        expected = {62: range(16100, 16111), 63: range(16200, 16210), 64: range(16300, 16306)}
+        self.assertEqual({row['dungeon'] for row in rows}, expected.keys())
+        for dungeon, maps in expected.items():
+            rooms = sorted((row for row in rows if row['dungeon'] == dungeon), key=lambda row: row['position'])
+            self.assertEqual([row['map'] for row in rooms], list(maps))
+            self.assertEqual([row['map'] for row in rooms if row['first']], [maps[0]])
+            self.assertEqual(rooms[-1]['position'], rooms[-1]['boss'])
+        numbers = sorted(row['map'] for row in rows)
+        audio = json.loads(subprocess.check_output([scenes, '--audio'], input=json.dumps(numbers).encode()))
+        self.assertEqual(sorted(map(int, audio)), numbers)
+        for map_id, tag in [(16110, 'M_GBLKINGDOM_BOSS'), (16209, 'M_SKYCASTLE_BOSS'), (16305, 'M_SQUADWAR_BOSS')]:
+            self.assertIn(tag, audio[str(map_id)])
 
     def test_gran_floris(self):
         """仅开放 116 和 203，检查隐藏图全部普通房间及召唤师的两个救援位置。"""
@@ -241,6 +265,7 @@ class OrdinaryMaps(unittest.TestCase):
         self.assertEqual(set(expanded['dungeons']) - set(self.catalog['dungeons']), {'9', '1000'})
         self.assertTrue({r['map'] for r in rows} <= set(expanded['maps']))
         sources = json.loads((PVF.parent / 'dungeon-monsters-resources.json').read_bytes())['scripts']
+        sources.update(json.loads((PVF.parent / 'dungeon-entry-resources.json').read_bytes())['scripts'])
         self.assertFalse(set(expanded['monsters']['sources'].values()) - sources.keys())
         audio = json.loads((PVF.parent / 'dungeon-maps-audio.json').read_bytes())
         self.assertIn('M_DARK_SUNDERLAND', audio['tags'])

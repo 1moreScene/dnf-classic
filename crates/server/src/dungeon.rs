@@ -1,4 +1,6 @@
 //! 单人和队伍首次进图。只在当前连接持有选图资格时建立会话，不接受客户端指定的房间和落点。
+mod dimension;
+pub(crate) use dimension::require_party_size;
 mod maze;
 mod tickets;
 mod play;
@@ -268,6 +270,7 @@ impl Session {
         let reject = |code| SelectDungeonReply::Rejected { code, detail: None };
         let party = store.parties.find(self.actor_id);
         let tutorial = request == dnf_protocol::dungeon::TUTORIAL;
+        let mut dimension = None;
         let mut hell_world = None;
         let mut random_candidate = false;
         let mut entry = if tutorial {
@@ -303,20 +306,6 @@ impl Session {
                 return Ok(reject(0x13));
             }
             let world = WorldMap::load(&store.archive, world_id)?;
-            // B23FD4..B2401C 按 WDM 中同一地下城的任一条件解锁。
-            let mut visible = false;
-            for &[dungeon, key] in &world.dungeons {
-                if dungeon==i32::from(request.dungeon_index) && (key == -1 ||
-                    store.database.prepare_cached("SELECT 1 FROM character_quests WHERE character_id=?1 AND quest_id=?2
-                        UNION ALL SELECT 1 FROM character_completed_quests WHERE character_id=?1 AND quest_id=?2")?
-                        .exists(crate::db::params![row.id,key])?){
-                    visible=true;
-                    break;
-                }
-            }
-            if !visible {
-                return Ok(reject(0x15));
-            }
             if request.dungeon_difficulty > dnf_protocol::dungeon::MAX_DIFFICULTY || request.dungeon_difficulty > store.database.query_row(
                 "SELECT coalesce(max(difficulty),0) FROM dungeon_permissions JOIN characters USING(character_id)
                  WHERE account_id=?1 AND dungeon_id=?2",crate::db::params![self.account,request.dungeon_index], |r|r.get::<_,u8>(0))? {
@@ -330,6 +319,14 @@ impl Session {
                 // WDM 可以允许深渊，但单个 DGN 未必有封印格。不可用模式保留命令 16 的拒绝码。
                 return Ok(reject(if request.mode == 1 { 0x13 } else { 0x15 }));
             };
+            let requirements: Vec<_> = world.dungeons.iter()
+                .filter(|row| row[0] == i32::from(request.dungeon_index))
+                .map(|row| row[1]).collect();
+            if entry.script().dimension_dungeon().is_some() {
+                dimension = dimension::DimensionEntry::new(entry.script(), store.require_party_size, requirements);
+            } else if !dimension::quest_access(&store.database, row.id, &requirements)? {
+                return Ok(reject(0x15));
+            }
             random_candidate = request.mode == 0
                 && world.hell_dungeon == Some(1)
                 && entry.script().has_seal();
@@ -468,6 +465,13 @@ impl Session {
                 }
             }
             let tx = store.database.unchecked_transaction()?;
+            if let Some(dimension) = dimension
+                && let Some(refusal) = dimension.charge(
+                    &tx, &recipients, self.actor_id, crate::stamina::day(crate::avatar::now()?),
+                )?
+            {
+                return Ok(refusal);
+            }
             let mut tickets = Vec::new();
             let costs = match store.check_tickets(
                 &tx, seats, entry.script().required_item, hell_world.as_ref(), frames,

@@ -456,7 +456,7 @@ fn quest_catalog_audit() -> Result<()> {
     )?;
     store
         .database
-        .execute("INSERT INTO accounts VALUES(1,'audit','')", [])?;
+        .execute("INSERT INTO accounts(account_id,account_name,password) VALUES(1,'audit','')", [])?;
     store.leases.insert(1);
     let levels = ExperienceLevels::load(&store.archive)?;
     let mut output = BTreeMap::new();

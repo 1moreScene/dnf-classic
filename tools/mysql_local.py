@@ -138,10 +138,8 @@ def main():
         if not ADMIN.is_file() or not CONFIG.is_file():
             raise RuntimeError("本机项目实例未配置")
         start()
-        with connect(CONFIG) as db, db.cursor() as cur:
-            cur.execute("SELECT version FROM schema_version")
-            if cur.fetchall() != ((3,),):
-                raise RuntimeError("项目角色库版本不匹配")
+        from migrate_mysql import ensure_dimension_schema
+        ensure_dimension_schema(ADMIN, CONFIG)
     elif args.action == "start":
         start()
         print(f"MySQL 127.0.0.1:{PORT}")

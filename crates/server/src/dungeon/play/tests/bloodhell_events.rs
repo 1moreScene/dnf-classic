@@ -326,7 +326,7 @@ fn bloodhell_champions() -> Result<()> {
 /// 在内存库生成真实选角资料和频道成员，避免直接改写存活表或模拟死亡确认。
 pub(super) fn blast_session(store: &mut Store) -> Result<Session> {
     store.database.execute_batch(
-        "INSERT INTO accounts VALUES(1,'bloodhell','');
+        "INSERT INTO accounts(account_id,account_name,password) VALUES(1,'bloodhell','');
          INSERT INTO characters(character_id,account_id,slot_index,name,job,grow_type,pvp_grade,level)
          VALUES(1,1,0,'禁地频道测试',0,0,0,39);",
     )?;

@@ -75,10 +75,10 @@ def collect_minimaps(client, root, catalog):
 
 
 def resource_catalog(pvf):
-    """通过 WDM 的 116、203 展开冰霜幽暗密林、暗黑雷鸣废墟和各入口的指定任务房间。"""
+    """固定名基础包保留 116、203 和指定任务房间。异界随入口增量包完整收集。"""
     return json.loads(subprocess.check_output(
         ['cargo', 'run', '--locked', '--offline', '-q', '-p', 'dnf-game', '--example', 'dungeon_catalog',
-         '--', pvf, '116', '203'], cwd=ROOT))
+         '--', pvf, '--base-pack', '116', '203'], cwd=ROOT))
 
 
 def main():

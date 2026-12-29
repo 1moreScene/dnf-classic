@@ -22,6 +22,10 @@ pub fn schema(database: &crate::db::Connection) -> Result<()> {
         CREATE TABLE IF NOT EXISTS dungeon_permissions(
         character_id INTEGER NOT NULL REFERENCES characters(character_id) ON DELETE CASCADE,
         dungeon_id INTEGER NOT NULL,difficulty INTEGER NOT NULL,PRIMARY KEY(character_id,dungeon_id));
+        CREATE TABLE IF NOT EXISTS character_entry_usage(
+        character_id INTEGER NOT NULL REFERENCES characters(character_id) ON DELETE CASCADE,
+        entry_group INTEGER NOT NULL CHECK(entry_group>0),game_day INTEGER NOT NULL,
+        used_count INTEGER NOT NULL CHECK(used_count>=0),PRIMARY KEY(character_id,entry_group));
         CREATE TABLE IF NOT EXISTS account_currency(
         account_id INTEGER PRIMARY KEY REFERENCES accounts(account_id) ON DELETE CASCADE,cera INTEGER NOT NULL DEFAULT 0);
         CREATE TABLE IF NOT EXISTS character_items(

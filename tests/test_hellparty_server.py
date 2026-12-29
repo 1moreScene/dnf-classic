@@ -1,14 +1,27 @@
 """在临时频道重放西海岸选图、扣票、封印房折返、深渊波次和领主结算。"""
 from contextlib import closing
+from functools import cache
 import sqlite3
 import struct
 import unittest
 
 import test_characters as characters
 from test_career_dungeons import route, script
+from test_dungeon import Archive, PVF, block
 import test_party as party
 from test_town_presence import position
 from reference_dungeon_exe import DungeonMachine, loading_data
+
+
+@cache
+def dungeon_gate(path):
+    """读取当前宽屏 MAP 的地下城门中心，避免沿用旧版地图的横坐标。"""
+    source = Archive.open(PVF).read(path).decode('cp949', errors='replace')
+    values = map(int, block(source, 'town movable area').split())
+    for x, y, width, height, town, area in zip(*[values] * 6, strict=True):
+        if (town, area) == (-1, -1):
+            return position(x + width // 2, y + height // 2)
+    raise AssertionError(path)
 
 
 class HellPartyServer(unittest.TestCase):
@@ -65,7 +78,7 @@ class HellPartyServer(unittest.TestCase):
                 p.send(37, position(x, y))
                 self.command(p, 38, struct.pack('<BBHHB', 3, area, dx, dy, 5), bytes(2))
                 self.read(p, 24)
-            p.send(37, position(655, 230))
+            p.send(37, dungeon_gate('map/hendonmyre/d_westcoast.map'))
         self.command(users[0], 15)
         result = []
         for p in users:

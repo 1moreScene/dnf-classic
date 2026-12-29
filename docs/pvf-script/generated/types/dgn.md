@@ -63,15 +63,15 @@
 | [cutscene image] | 78 | 78 | dungeon/act1/lorien.dgn:3 | 词法识别；语义待验证 |
 | [death tower map indexes] | 3 | 3 | dungeon/towers/towerofillusion.dgn:28 | 词法识别；语义待验证 |
 | [destroy object] | 1 | 1 | dungeon/village/gbl/gbl_branchofarad.dgn:137 | 8ABDC2 将类型设为 0。两个整数为被动对象模板号和要求破坏的数量。4ABB47 逐行匹配模板，剩余数大于零才扣一次，控制端通过命令 42 上报。 |
-| [dimension dungeon] | 3 | 3 | dungeon/impossible/goblinkingdom.dgn:38 | 两个整数。Citris60-Server 依次读取异界分组和每日入场次数上限，分组非零免离图虚弱，本项不免疲劳。 |
+| [dimension dungeon] | 3 | 3 | dungeon/impossible/goblinkingdom.dgn:38 | 两个整数。异界次数分组和本组每日上限。分组 0 不计次，1～3 各自按角色在北京时间 06:00 换日，同组上限须一致。非零组免离图虚弱，仍扣疲劳。见[入场结算](../../../resources/dimension-dungeon.md)。 |
 | [dummy appear count] | 1 | 1 | dungeon/act6/villageoftemptation.dgn:89 | 词法识别；语义待验证 |
 | [dungeon type] | 4 | 4 | dungeon/towers/towerofillusion.dgn:10 | 字符串。Citris60-Server 中 tower of death 免疲劳和离图虚弱，power dungeon 未据此豁免。 |
 | [entering title] | 72 | 72 | dungeon/act1/lorien.dgn:1 | 词法识别；语义待验证 |
 | [escape hell] | 37 | 14 | dungeon/act4/magmacave.dgn:220 | 随机深渊筛选时非零排除此任务迷宫。 |
 | [event monster2] | 54 | 54 | dungeon/act1/lorien.dgn:75 | 8ACF69读取双整数头及五整数行；重复段覆盖头并追加行，次数非零要求累计行非空。触发源仍未证，不代套第一类开关，见noirpera-event2.md。 |
 | [event monster] | 54 | 54 | dungeon/act1/lorien.dgn:66 | 8AD0A8读取Attempts、Chance，再读Monster、Count、Weight、RandomDrops、SpecificDrops；重复段追加行，次数非零要求累计行非空。参考服活动36的生成链见noirpera.md，读取原执行见noirpera-event2.md。 |
-| [evil rate] | 3 | 3 | dungeon/impossible/goblinkingdom.dgn:48 | 词法识别；语义待验证 |
-| [evil] | 3 | 3 | dungeon/impossible/goblinkingdom.dgn:43 | 词法识别；语义待验证 |
+| [evil rate] | 3 | 3 | dungeon/impossible/goblinkingdom.dgn:48 | 8AD684 依次读[抗魔值](../../dgn.md#抗魔值)达成比例下界、属性倍率下限、达成比例上界、属性倍率上限，整数各乘单精度 0.01。 |
+| [evil] | 3 | 3 | dungeon/impossible/goblinkingdom.dgn:43 | 8AD641 读取四个难度的[抗魔值](../../dgn.md#抗魔值)要求，493670、493800 对当前要求为零的难度不作修正。 |
 | [experience increasing point] | 72 | 72 | dungeon/act6/astraythief.dgn:18 | 词法识别；语义待验证 |
 | [explain] | 75 | 75 | dungeon/act1/lorien.dgn:86 | 词法识别；语义待验证 |
 | [fatigue result] | 3 | 3 | dungeon/warroom/grenselos20-30.dgn:153 | 词法识别；语义待验证 |
@@ -96,7 +96,7 @@
 | [monster type spawn interval rate] | 3 | 3 | dungeon/warroom/grenselos20-30.dgn:106 | 词法识别；语义待验证 |
 | [monster type spawn prob] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:57 | 词法识别；语义待验证 |
 | [name] | 75 | 75 | dungeon/act1/lorien.dgn:84 | 词法识别；语义待验证 |
-| [necessary party] | 3 | 3 | dungeon/impossible/goblinkingdom.dgn:41 | 词法识别；语义待验证 |
+| [necessary party] | 3 | 3 | dungeon/impossible/goblinkingdom.dgn:41 | 一个整数 0～4。RequirePartySize 开启时按有效席位检查最低人数，0 无要求。三份异界 DGN 都写 4，原服配置默认关闭人数检查。见[入场结算](../../../resources/dimension-dungeon.md)。 |
 | [pathgate object] | 75 | 75 | dungeon/act1/lorien.dgn:23 | 词法识别；语义待验证 |
 | [player kc] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:147 | 词法识别；语义待验证 |
 | [powerwar dungeon] | 1 | 1 | dungeon/southerndale/grimseeker.dgn:117 | 词法识别；语义待验证 |

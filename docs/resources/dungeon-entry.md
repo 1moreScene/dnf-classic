@@ -93,7 +93,7 @@ python -m unittest discover -s tests -p test_dungeon.py -v
 
 运行 `python -m unittest discover -s tests -p test_dungeon_entry_all.py -v`。Python 独立读取 dungeon.lst 校验编号，dungeon_catalog --entries 按普通难度展开非任务连接迷宫的起点，在同一副本内按 MAP 去重。测试使用 60 级鬼剑士，装入真实首房、怪物和静态 APC，完成加载确认并检查 Ready，分别在 0、16 和 32 毫秒更新和离屏绘制。每次运行写入独立的 artifacts/dungeon-entry-all 子目录，保留逐项 JSON 和末帧 PNG。
 
-50325 版登记 64 个编号，共 98 组副本与首图组合，涉及 95 张 MAP。51 个走普通选图，10000 走教程。62、63、64、100 由测试装入特殊副本声明后重放迷宫和首房通知。2000 至 2002 的战场及 11000、11001 的塔首层没有普通迷宫，测试取 MAP 第一组出生矩形，分别更新陷阱、角色与战斗。3000 至 3002 未登记在 WDM，普通布局无法在 [0,0] 找到首领候选，只核对起始格和 MAP 4801。后两类不验证完整迷宫或专用入场流程。
+50325 版登记 64 个编号，共 98 组副本与首图组合，涉及 95 张 MAP。54 个走普通选图，含[异界 62、63、64](dimension-dungeon.md)。10000 走教程。100 由测试装入特殊副本声明后重放迷宫和首房通知。2000 至 2002 的战场及 11000、11001 的塔首层没有普通迷宫，测试取 MAP 第一组出生矩形，分别更新陷阱、角色与战斗。3000 至 3002 未登记在 WDM，普通布局无法在 [0,0] 找到首领候选，只核对起始格和 MAP 4801。后两类不验证完整迷宫或专用入场流程。
 
 测试不连接频道，不校验账号解锁、材料扣除或组队条件，不修改正式入场规则。未覆盖任务连接迷宫、后续过门、塔的后续楼层和通关结算。
 
@@ -107,7 +107,7 @@ python -m unittest discover -s tests -p test_dungeon.py -v
 
 MAP 7105 的 MOB 56803 引用的 `priest2_angry.act` 声明了 PVF 中不存在的 `../animation/priest2_Angry.ani`。MAP 11123 的 MOB 61708 在 `rocketman.mob` 的 `[attack info]` 中引用缺失的 `AttackInfo/LShoot1.atk`。普通和任务地图的战斗模板构造测试已通过，未用近似文件代替，未据此认定缺失动作能够完整播放。
 
-在已有基础资源上执行 `python tools/dungeon_entry_resources.py --check` 复查重建结果。按[地图验证命令](dungeon-maps.md)构建探针后，`test_dungeon_maps` 对比逐项传入 WDM 任务号和全部展开的结果，使用真实音频处理器混音，逐房构造普通和任务地图的怪物，另对任务条件开放的 11 个入口重放选图、过门与离屏绘制。共 146 张地图、294 种坐标组合，包含哈穆林的 19 张地图、80 种组合。特殊入口仅覆盖首房，不涵盖塔的更高楼层或任务连接迷宫。
+在已有基础资源上执行 `python tools/dungeon_entry_resources.py --check` 复查重建结果。按[地图验证命令](dungeon-maps.md)构建探针后，`test_dungeon_maps` 对比逐项传入 WDM 任务号和全部展开的结果，使用真实音频处理器混音，逐房构造普通和任务地图的怪物，另对任务条件开放的 12 个入口重放选图、过门与离屏绘制。按本版 `dungeon_catalog --all-quests` 的普通迷宫房间候选汇总，这 12 个入口共 151 张地图、298 种坐标组合，包含哈穆林的 19 张地图、80 种组合和兰蒂卢斯的鹰犬的 6 张地图、6 种组合。特殊入口仅覆盖首房，不涵盖塔的更高楼层或任务连接迷宫。
 
 ### 地图物件与怪物登记表的资源检查
 
