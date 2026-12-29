@@ -10,7 +10,9 @@
 
 * [穿戴申请与回执](../resources/item-drag.md)沿用命令 19。原客户端 `488D48` 发送，`4879E2..487B74` 更新穿戴角色。参考服 `WorldAndPvpPackets.cs` 的 `BuildCurrentCharacterInfo`、`BuildCharacterDetails`、`BuildCharacterInspection` 分别对应 USERINFO 0、1、3。未核实原服对战中换装的投递范围和包序。
 * 项目在事务提交后由 `PartyRegistry::refresh` 比较整套穿戴行和宠物等级。决斗场按当前房间的实际席位复用入座详情通知，公开身份变化时先发 USERINFO 0，再发 USERINFO 1。参战双方与观察席都能收到其他席位的变化。本人走原命令回执，通知 14 的私人背包不转发。其他房间和大厅不接收本房的穿戴详情。组队地下城沿用在场队员范围。
+* 大厅换装时，已在其他房间的玩家不会收到新的公开身份。项目在入座和开战时同步 USERINFO 1，频道名册里的 USERINFO 0 可能仍然是换装前的记录。酒馆与战场按 ActorId 配对身份和详情，`equipped_character` 用同一份穿戴行生成绘制外观，交给原有的部位筛选和空装备默认外观处理。强化字节沿用参考服 `BuildCurrentCharacterInfo` 的 `((ItemAttr & 31) << 1) | (EnhanceType != 0)`，不按武器子类型判断是否换装。组队地下城的远端角色也经过同一装入入口。
 * 战场按 ActorId 更新原活动角色的装备属性、技能、武器表和 ActorView，酒馆同步更新待机角色。已打开的他人信息窗口只刷新对应角色，保留窗口位置、页码和战绩。该路径不开放额外穿戴权限。
+* [双客户端回放](../../tests/test_pvp.py)的 `test_equipment_before_join` 让房主先入座，来客在大厅从强化 31 的光炎剑 - 烈日裁决（28284）换成未强化的双龙魔影剑（28255）。两把武器子类型均为 5。分别检查酒馆、开战、战中换回和再次切换时的物品编号及强化字节，并将战场对手收到的穿戴行与实际 ActorView 对照。
 * [回环测试](../../tests/test_pvp.py)的 `test_equipment_jobs` 用六职业双向换武器，合计覆盖部位 9 至 18，比较对端的穿戴行、绘制外观、武器子类型、攻防和四维。`test_equipment_waiting` 核对酒馆角色，`test_equipment_scope` 核对观察席、跨房隔离、同款不同耐久、失败请求、卸下、装扮及宠物。
 
 ## 入口和房间

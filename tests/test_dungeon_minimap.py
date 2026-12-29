@@ -242,6 +242,7 @@ class MinimapSession(unittest.TestCase):
         for name in ('hud', 'full', 'closed', 'mouse', 'chat'):
             state = states[name]
             controls = dict(zip(state['control_names'], state['ui']['states']))
+            self.assertEqual(controls['minimap-background']['position'], [546 + INSET, 34])
             self.assertEqual(controls['minimap-room-578-60']['position'], [578 + INSET, 60])
             self.assertEqual(controls['minimap-player']['position'], [580 + INSET, 63])
             self.assertEqual(controls['dungeon-map-toggle']['position'], [605 + INSET, 23])

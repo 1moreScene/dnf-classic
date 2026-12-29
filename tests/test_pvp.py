@@ -1131,6 +1131,63 @@ class Pvp(unittest.TestCase):
         self.play_clients(False, waiting=check, levels=(60,60),
                           items=[(3,9,27000,11,0),(0,3,27300,12,0),(0,4,10000,8,0)])
 
+    def test_equipment_before_join(self):
+        """房主已在酒馆，来客在大厅换同类光剑。进房、开战和战中换回都使用实际穿戴。"""
+        from test_skill_quickslot import key
+
+        def prepare(db):
+            """在登录前给来客设置剑圣成长和原先光剑的强化等级。"""
+            db.execute('UPDATE characters SET grow_type=17 WHERE slot_index=1')
+            db.execute('UPDATE character_items SET attribute=31 WHERE item_id=28284')
+
+        def sword(worn):
+            """同时核对武器类型、绘制模板和外观中的强化字节。"""
+            row = next(e for e in worn['appearance'] if e['slot'] == 9)
+            return worn['weapon'], row['item'], row['attribute']
+
+        def waiting(tick):
+            """开战前分别核对房主和来客看到的第一号席位。"""
+            for _ in range(90):
+                views = [tick(i, inspect_waiting=True)['town']['waiting'] for i in (0, 1)]
+                if all(len(v) == 2 for v in views):
+                    break
+                time.sleep(.025)
+            with self.subTest(phase='酒馆'):
+                for view in views:
+                    self.assertEqual(len(view), 2)
+                    guest = next(f for f in view.values() if f['seat'] == 1)
+                    self.assertEqual(sword(guest['worn']), (5, 28255, 0))
+
+        def received(remote):
+            """区分收包后的穿戴详情与实际绘制的武器。"""
+            return next(e['id'] for e in remote['equipment'] if e['slot'] == 9)
+
+        def fight(tick, host, guest):
+            """先核对开场快照，再等两端确认同一武器栏的来回切换。"""
+            for n, expected in enumerate([(5, 28255, 0), (5, 28284, 31 << 1), (5, 28255, 0)]):
+                if n:
+                    delay = guest['equipment_cool_times'].get('9', [0])[0]
+                    for i in (0, 1):
+                        tick(i, ms=delay)
+                    tick(1, keys={'Digit1': True})
+                    tick(1, keys={'Digit1': False})
+                    for _ in range(90):
+                        host, guest = tick(0), tick(1)
+                        remote = host['others'][0]
+                        if received(remote) == expected[1] and sword(guest['worn']) == sword(remote['worn']) == expected:
+                            break
+                        time.sleep(.025)
+                remote = host['others'][0]
+                with self.subTest(switches=n):
+                    self.assertEqual(received(remote), expected[1])
+                    self.assertEqual(sword(guest['worn']), expected)
+                    self.assertEqual(sword(remote['worn']), expected)
+
+        self.play_clients(False, 2, 0, skills=(33, 37), reverse=True, prepare=prepare,
+                          items=[(3,9,28284,27,1), (0,3,28255,35,1)],
+                          before_join=[key('Digit1', True), key('Digit1', False), dict(type='wait_server')],
+                          waiting=waiting, exercise=fight)
+
     def test_equipment_jobs(self):
         """六职业双向换武器，双方合计覆盖普通穿戴 9…18，比较活动角色而非只检查本机回执。"""
         weapons = [(27000,27300), (29300,29900), (31600,31900),
@@ -1195,7 +1252,7 @@ class Pvp(unittest.TestCase):
 
     def play_clients(self, survival, attacker=0, defender=0, *, skills=(), exercise=None, network=None,
                      guest_fixture=None, waiting=None, host_args=(), reverse=False, host_profile=None, levels=None, invite=False, map_choice=1,
-                     items=(), skill_rank=1, host_steps=()):
+                     items=(), skill_rank=1, host_steps=(), prepare=None, before_join=()):
         """两个独立客户端分别驱动控制端、受击端和战绩数据库。"""
         from test_options import click
         a = self.peer()
@@ -1216,6 +1273,9 @@ class Pvp(unittest.TestCase):
             with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
                 db.executemany("UPDATE characters SET level=? WHERE name=?",zip(levels,('比武甲','比武乙')))
         seed_items(self.root, items)
+        if prepare:
+            with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+                prepare(db)
         clients = []
         logs = []
 
@@ -1255,7 +1315,7 @@ class Pvp(unittest.TestCase):
                 if i and invite:
                     actions += [wait('pvp:join:1')]
                 elif i:
-                    actions += [wait('pvp:join:1'),click('pvp:join:1'),click('pvp:accept')]
+                    actions += [wait('pvp:join:1'), *before_join, click('pvp:join:1'), click('pvp:accept')]
                     if survival:
                         actions += [wait('pvp:password'),click('pvp:password'),dict(type='text',text='321'),click('pvp:confirm')]
                     actions += [wait('pvp:ready'),click('pvp:ready')]
@@ -1317,7 +1377,8 @@ class Pvp(unittest.TestCase):
                     self.fail('房主未收到来客身份')
             if waiting:
                 waiting(tick)
-                return
+                if not exercise:
+                    return
             if not exercise and not survival and attacker==defender==0:
                 # 房内两端都实际载入同一席位的职业角色后，再从远端核对跳跃高度。
                 for _ in range(55):

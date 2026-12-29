@@ -1,5 +1,7 @@
 # 天界 · 根特
 
+[可骑乘对象的版本核查和城镇 COS](disguise.md) 覆盖本区 75 张登记地图、对象注册表和动作脚本。
+
 ## 来源和范围
 
 以本机 Citris-60 的 `worldmap/antberr.wdm` 为入口。原始 Script.pvf 的 SHA-256 为 `5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230`。运行包 Script.pvf 为 `a3c310fac8d741d1dea7a06ef6a33c356efc51901b0a4bb40ed2c7767ec54697`。以下地址均为 `raw-exe/DNF.exe`，SHA-256 为 `93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a`。

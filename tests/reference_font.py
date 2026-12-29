@@ -21,7 +21,7 @@ def outline_cache(glyph):
 
 
 class BitmapFont:
-    """限定到登记素材使用的 SFNT、cmap4、EBLC1/3 和 EBDT1/2 格式。"""
+    """限定到登记素材使用的 SFNT、cmap4、EBLC1/2/3 和 EBDT1/2/5 格式。"""
 
     def __init__(self, path: Path, face=0, size=12):
         """解析集合中的字体目录和独立行高度量。"""
@@ -86,13 +86,19 @@ class BitmapFont:
                     continue
                 at = array + offset
                 index_format, image_format, image_offset = struct.unpack_from('>HHI', self.raw, at)
-                assert index_format in (1, 3) and image_format in (1, 2)
-                relative = (self.u32(at + 8 + (glyph - first) * 4) if index_format == 1
-                            else self.u16(at + 8 + (glyph - first) * 2))
-                at = data + image_offset + relative
-                height, width, left, top, advance = struct.unpack_from('>BBbbB', self.raw, at)
+                if (index_format, image_format) == (2, 5):
+                    # SimSun 的等宽汉字在索引表共享度量，字形正文只有定长点阵。
+                    height, width, left, top, advance = struct.unpack_from('>BBbbB', self.raw, at + 12)
+                    bitmap = data + image_offset + self.u32(at + 8) * (glyph - first)
+                else:
+                    assert index_format in (1, 3) and image_format in (1, 2), (char, index_format, image_format)
+                    relative = (self.u32(at + 8 + (glyph - first) * 4) if index_format == 1
+                                else self.u16(at + 8 + (glyph - first) * 2))
+                    at = data + image_offset + relative
+                    height, width, left, top, advance = struct.unpack_from('>BBbbB', self.raw, at)
+                    bitmap = at + 5
                 stride = ((width + 7) // 8) * 8 if image_format == 1 else width
-                mask = [[(self.raw[at + 5 + (y * stride + x) // 8] >> (7 - (y * stride + x) % 8)) & 1
+                mask = [[(self.raw[bitmap + (y * stride + x) // 8] >> (7 - (y * stride + x) % 8)) & 1
                          for x in range(width)] for y in range(height)]
                 ink = [x for row in mask for x, value in enumerate(row) if value]
                 return dict(width=width, height=height, top=top, left=left, advance=advance,

@@ -86,6 +86,27 @@
 
 `test_dungeon_battle.DungeonBattle.test_single_hit_recovery` 通过正常登录进入洛兰，首次受击后松键，连续采集同一 UID 的 60 帧。检查 HP 保持正值且不再变化、硬直内发生击退、随后重新行动，输出至 `artifacts/dungeon/monster-recovery.json`。游戏库的 `goblin_hit_recovery` 检查延迟边界与连击，`goblin_reaction_sync` 以两份真实房间实例和 NUDP 重复投递检查状态及参数。`goblin_takeover_during_hit` 在受击中重发基准并让原控制者离开，检查接管后仍按原来的截止时间恢复。四端 `test_party_combat.PartyCombat.test_monster_gauge` 核对同一 UID 的受击序号及后续行动，记录在 `artifacts/dungeon/monster-recovery-four.json`。
 
+### 受击同时附加眩晕
+
+本节使用本页同一份 `raw-exe/DNF.exe`，回放用的 `dnf-client/Script.pvf` 的 SHA-256 为 `a3c310fac8d741d1dea7a06ef6a33c356efc51901b0a4bb40ed2c7767ec54697`。眩晕是异常槽 3，硬直是动作 3，两者独立。
+
+1. `4C0150` 先处理攻击异常槽。`4BE65B` 对冰冻和石化限制受击反应，眩晕允许继续击退或浮空。`52988C…529980` 通过 `+23C`、`+2A8` 检查当前和待收动作。首次进入 9 前，动作 3、4、5 不被眩晕替换。计时的暂停与恢复见[异常状态](active-status.md)。
+2. 硬直计时到期后，`4CC643…4CC665` 查询 `+434(3)`。倒地按 `4CC670…4CCC34` 处理着地、反弹和恢复，随后 `4C9660 → +5B8 → 7A6B50` 检查能否起身。仍有眩晕时，两条路径均以优先级 3 请求状态 9，参数为空，不触发坐起或起身攻击。
+3. `4CB93A…4CBBBA` 选择受击主体，清除 X、Y 速度，停止两个方向，暂停主体并重置垂直初速。怪物复用 `State::Held`，控制端结束受击运动，观察端由 05 切换动作并接收 04 坐标。单独眩晕的空中目标继续下落。解除时 `5294C6…529500` 检查当前及待收的 9，恢复动作 0。仍有抓取等拘束时由对应来源继续控制。
+
+[原指令回放](../../tests/test_monster_reaction.py)的 `test_stun_reaction`、`test_stun_timer` 隔离计时器、控制权和对象查询，核对请求参数、两轴清零和再次受击计时。[游戏回归](../../crates/game/src/dungeon/battle/peer/tests/stun.rs)使用 `bombsub_stun.atk` 对照同一击附带和不附带眩晕的轨迹，检查动作 `4 → 4 → 4 → 9 → 0`，另测硬直、解除及血柱拘束。联机验证使用同进程的两个房间实例，未做跨设备实机对照。
+
+### 击退和倒地中的冰冻、石化与睡眠
+
+映像和 PVF 与上一节相同。角色和怪物共用异常槽的动作判定，怪物在本帧推进受击速度之前检查是否需要进入状态 9。未收到控制端的 05 时，观察端不自行切换动作。
+
+| 异常 | 本次命中或受击途中附加 | 解除 |
+|---|---|---|
+| 冰冻、石化 | `4BE65B…4BE683` 检查槽 1、7，阻止普通受击反应。`525CD3…525D09` 和 `5271AF…5271E5` 在当前和待收均非 9 时直接请求 9，参数为空。正在执行的 3、4 也会被打断，原水平运动停止，空中只保留下落 | `529431…529467`、`527C3D…527C6C` 检查状态 9 后请求站立。火属性命中先解除冰冻，仍有石化时继续固定。解除后不恢复之前的击退速度 |
+| 睡眠 | `528AEE…528C08` 在状态 4 内恢复计时，硬直期间等待。当前或待收有 3、4、5 时不另起倒地。原倒地的浮空、反弹正常推进，恢复阶段水平速度为零，`7A6B50` 阻止起身 | `52936C…5293EA` 在状态 4 内重放倒地恢复。命中唤醒沿用 `4C01BC` 和 `526D53` 的检查 |
+
+[原指令回放](../../tests/test_monster_reaction.py)的 `test_frozen_pose`、`test_sleep_wait` 检查动作请求和计时边界。[怪物双端回放](../../crates/game/src/dungeon/battle/peer/tests/status_reaction.rs)分别在同击、地面硬直、浮空、倒地恢复时附加三种异常，核对动作、水平坐标、落地和解除。[角色宽屏回放](../../tests/test_status_hit.py)的 `test_reactions` 用上挑分别在浮空和恢复时施加异常，逐帧检查停稳后的坐标。
+
 ### 各副本共用的倒地阶段
 
 本页版本的 `monster/monster.lst` 登记 656 个编号。[提取脚本](../../tools/monster_reaction_evidence.py)在隔离映像执行 `7C22C0` 的编号分派，替换分配与日志。从所选构造器静态追踪基类和初始化函数的直接调用，分段执行五个字段的连续写入，核对每项的两份结果。对多处初始化的模板要求各组结果一致。进入派生构造器后的整条调用链没有在原客户端内动态运行。运行 `python tools/monster_reaction_evidence.py --trace` 可复核调用点、函数入口、指令区间和数值。默认只核对，`--write` 重建[构造器分派表](../../crates/game/src/dungeon/battle/reaction/constructor.rs)。本版共 260 个编号、65 组派生初始化。游戏运行时只读 Rust 分派表与 PVF。

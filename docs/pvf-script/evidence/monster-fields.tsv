@@ -8,16 +8,16 @@
 [action list]	108	108	57	-	battle.rs
 [add gravity in aerial]	12	12	0	-	monster/additional.rs
 [ai pattern]	440	440	270	-	monster/ai.rs monster/ai/character/profile.rs monster/behavior.rs
-[ambient sound]	144	142	124	-	monster/additional.rs
-[appear sound]	207	203	157	-	monster/additional.rs
+[ambient sound]	144	142	124	-	battle/ai_sound.rs monster/additional.rs
+[appear sound]	207	203	157	-	battle/ai_sound.rs monster/additional.rs
 [atk super on scr]	69	34	34	40,77,10000,10001,10002,10003,50092,56034,56038,56105,56401,56404,56452,56701,56702,56707,56709,56710,56713,61001,61002,61106,61109,61112,61118,61140,61301,61348,61352,61405,61454,61705,61707,61709	battle/script_armor.rs monster/additional.rs
 [attack action]	332	332	212	-	battle.rs
 [attack delay]	441	440	408	-	battle.rs
 [attack info]	845	842	642	-	battle.rs
 [attack kind]	407	407	378	-	monster/behavior.rs
-[attack motion]	408	408	377	-	battle.rs battle/instance_motion.rs
-[attack sound]	143	140	102	-	monster/additional.rs
-[attack speed]	856	854	654	-	battle.rs battle/apc/items.rs battle/equipment.rs battle/health.rs battle/knights.rs battle/targeting.rs
+[attack motion]	408	408	377	-	battle.rs battle/instance_motion.rs battle/nugol.rs
+[attack sound]	143	140	102	-	battle/ai_sound.rs monster/additional.rs
+[attack speed]	856	854	654	-	battle.rs battle/apc/items.rs battle/equipment.rs battle/health.rs battle/targeting.rs
 [back vision]	6	6	6	61004,61305,61520,61811,61812,61813	monster/ai.rs monster/ai/character/profile.rs
 [basic action]	2	2	2	61004,61340	battle.rs battle/height.rs monster/additional.rs
 [bleeding resistance]	255	255	203	-	-
@@ -40,7 +40,7 @@
 [damage action 2]	358	358	210	-	-
 [damage motion 1]	453	453	417	-	battle.rs
 [damage motion 2]	441	441	405	-	battle.rs
-[damage sound]	334	324	230	-	monster/additional.rs
+[damage sound]	334	324	230	-	battle/reaction.rs monster/additional.rs
 [dark attack]	1	1	0	-	monster/additional.rs
 [dark resistance]	367	366	304	-	battle/targeting.rs
 [dash attack]	9	7	7	51,1017,1030,1081,1087,50086,55016	battle/apc/targeting.rs battle/attack_motion.rs monster/additional.rs
@@ -51,7 +51,7 @@
 [destroy count damage]	2	2	0	-	monster/additional.rs
 [destroy count]	2	2	0	-	monster/additional.rs
 [die effect]	749	749	573	-	monster.rs
-[die sound]	323	314	230	-	monster/additional.rs
+[die sound]	323	314	230	-	battle/ai_sound.rs monster/additional.rs
 [diving sight]	3	3	3	50092,50093,50506	monster/additional.rs
 [down action]	314	314	186	-	-
 [down motion]	373	373	340	-	battle.rs
@@ -60,9 +60,9 @@
 [equipment physical attack]	1	1	0	-	monster/additional.rs
 [equipment physical defense]	1	1	0	-	monster/additional.rs
 [equipment]	40	38	35	2,3,4,23,24,25,33,34,63,75,76,78,1006,1030,1050,1051,1052,1060,1061,1081,1087,1088,1094,1100,40001,41001,55001,55002,55015,55016,61123,61124,61425,61426,61427	monster/ai/character/profile.rs monster/behavior.rs
-[etc action]	44	44	25	56038,56106,56303,56709,61001,61002,61004,61104,61106,61108,61112,61113,61114,61135,61304,61325,61336,61340,61346,61349,61804,61809,61811,61812,61813	monster/additional.rs
-[etc attack info]	90	90	75	-	battle/attack_motion.rs battle/hold_warp.rs monster/additional.rs
-[etc motion]	343	343	317	-	battle.rs battle/ador.rs battle/attack_motion.rs battle/braze.rs battle/darksteel.rs battle/height.rs battle/hold_warp.rs battle/instance_motion.rs battle/magma.rs battle/native_appendages.rs battle/overgrowth.rs battle/provocation_doll.rs battle/vapor.rs monster/additional.rs
+[etc action]	44	44	25	56038,56106,56303,56709,61001,61002,61004,61104,61106,61108,61112,61113,61114,61135,61304,61325,61336,61340,61346,61349,61804,61809,61811,61812,61813	battle.rs monster/additional.rs
+[etc attack info]	90	90	75	-	battle/attack_motion.rs battle/attack_motion/bantu.rs battle/golem.rs battle/hold_warp.rs battle/knights.rs battle/summoner/casillas.rs monster/additional.rs
+[etc motion]	343	343	317	-	battle.rs battle/ador.rs battle/attack_motion.rs battle/braze.rs battle/darksteel.rs battle/doll_master.rs battle/fighter_illusion.rs battle/golem.rs battle/height.rs battle/hold_warp.rs battle/instance_motion.rs battle/lord_of_light.rs battle/lower_spirit.rs battle/magma.rs battle/native_appendages.rs battle/nen_flower.rs battle/nugol.rs battle/overgrowth.rs battle/provocation_doll.rs battle/ridge.rs battle/ridge/beast.rs battle/sky_dragon.rs battle/summoner/casillas.rs battle/vapor.rs monster/additional.rs
 [event super on scr]	24	24	15	33,34,75,76,78,3001,50008,56000,56502,56801,56802,56803,61123,61124,61708	battle/script_armor.rs monster/additional.rs
 [ex]	10	10	0	-	monster/additional.rs
 [expert]	420	420	253	-	monster.rs monster/ai/character/profile.rs monster/behavior.rs
@@ -79,7 +79,7 @@
 [hold resistance]	255	249	194	-	-
 [hp regen rate]	19	19	17	2,9,11,12,15,21,22,212,5002,5004,61128,61135,61154,61328,61335,61730,61809	monster/additional.rs
 [independent drop]	173	172	151	-	monster/ai/character/profile.rs monster/drops.rs
-[int data]	334	334	307	-	battle.rs battle/ador.rs battle/attack_motion.rs battle/braze.rs battle/city_hall.rs battle/come_in.rs battle/darksteel.rs battle/drake.rs battle/height.rs battle/knights.rs battle/magma.rs battle/monster_flower.rs battle/naias.rs battle/native_appendages.rs battle/overgrowth.rs battle/seal_stone.rs battle/succubus.rs battle/underfoot.rs battle/vapor.rs monster/additional.rs
+[int data]	334	334	307	-	battle.rs battle/ador.rs battle/attack_motion.rs battle/attack_motion/bantu.rs battle/attack_motion/ice_tiger.rs battle/braze.rs battle/character_statue.rs battle/city_hall.rs battle/cold_boy.rs battle/come_in.rs battle/contract_support.rs battle/darksteel.rs battle/dendroid.rs battle/doll_master.rs battle/drake.rs battle/golem.rs battle/hakudo.rs battle/height.rs battle/higher_spirit.rs battle/hodor.rs battle/hunter.rs battle/knights.rs battle/lord_of_light.rs battle/magma.rs battle/monster_flower.rs battle/motion_scale.rs battle/naias.rs battle/native_appendages.rs battle/nugol.rs battle/overgrowth.rs battle/rebirth_leader.rs battle/rebirth_zealot.rs battle/ridge.rs battle/ridge/beast.rs battle/seal_stone.rs battle/sky_dragon.rs battle/sorceress.rs battle/starfish/king.rs battle/succubus.rs battle/summoner.rs battle/summoner/casillas.rs battle/underfoot.rs battle/vapor.rs battle/vilmark.rs monster/additional.rs
 [intelligence]	204	200	130	-	monster/ai.rs monster/ai/character/profile.rs
 [is direction to move]	26	26	14	61004,61354,61416,61522,61523,61525,61526,61530,61708,61709,61810,61811,61812,61813	monster/additional.rs
 [is grabable]	4	4	1	61004	battle.rs monster/additional.rs
@@ -98,7 +98,7 @@
 [last action]	74	74	44	-	battle.rs monster/additional.rs
 [layer]	1	1	0	-	monster/additional.rs
 [level of difficulty]	10	10	0	-	monster/additional.rs
-[level]	856	856	656	-	battle/attack_motion.rs battle/hold_warp.rs battle/targeting/revenge.rs monster.rs
+[level]	856	856	656	-	battle.rs battle/attack_motion.rs battle/cold_boy.rs battle/doll_master.rs battle/hold_warp.rs battle/targeting/revenge.rs monster.rs
 [lie frame]	416	416	257	-	battle/reaction.rs
 [light attack]	1	1	0	-	monster/additional.rs
 [light resistance]	338	337	278	-	battle/targeting.rs
@@ -109,7 +109,7 @@
 [master]	430	420	253	-	monster.rs monster/ai/character/profile.rs monster/behavior.rs
 [monster title]	19	19	0	-	monster/additional.rs
 [move action]	385	385	221	-	-
-[move motion]	437	437	407	-	battle.rs
+[move motion]	437	437	407	-	battle.rs battle/golem.rs battle/hakudo.rs
 [move speed]	856	854	654	-	battle.rs battle/equipment.rs battle/health.rs
 [moveback action]	5	5	0	-	monster/additional.rs
 [name]	856	856	656	-	monster.rs
@@ -163,8 +163,8 @@
 [think term]	438	438	268	-	monster/ai.rs monster/ai/character/profile.rs
 [throw attack]	51	31	29	2,3,4,81,1006,1013,1030,1041,1042,1043,1071,1072,1077,1078,1082,1084,1085,1095,1096,1098,50078,50082,50091,50093,50502,55002,55010,55012,55013	monster/behavior.rs
 [vision]	394	393	239	-	monster/ai.rs monster/ai/character/profile.rs
-[waiting action]	399	399	231	-	battle/height.rs
-[waiting motion]	455	455	423	-	battle.rs battle/height.rs
+[waiting action]	399	399	231	-	battle.rs battle/height.rs
+[waiting motion]	455	455	423	-	battle.rs battle/hakudo.rs battle/height.rs battle/provocation_doll.rs
 [warlike]	732	724	579	-	battle/targeting.rs monster/ai.rs monster/ai/character/profile.rs
 [warp attack]	4	2	2	1072,55012	battle/hold_warp.rs monster/additional.rs
 [water attack]	1	1	0	-	monster/additional.rs

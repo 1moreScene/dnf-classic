@@ -1,0 +1,27 @@
+MOB	PVF	RTTI	构造	虚表	初始化	调用	来源	倍率
+11	monster/tau/tauarmy.mob	CNTauArmy	7B67E0	E07D34	83DA60	83DD61	D0 或 83DD91	0.8
+12	monster/tau/taubeast.mob	CNTauBeast	7B6910	E0843C	83EFF0	83F293	常量	1.55
+13	monster/tau/tauassaulter.mob	CNTauAssaulter	7B6A40	E08B44	83E6E0	83E9C7	常量	0.95
+14	monster/tau/tauguard.mob	CNTauGuard	7B6C00	E09954	8422D0	842684	常量	0.8
+16	monster/tau/taumini.mob	CNTauArmy	7B67E0	E07D34	83DA60	83DD61	D0 或 83DD91	0.4
+17	monster/tau/taumetacow.mob	CNTauMetaCow	7B7050	E0AE6C	844A70	844D2D	D13	1.55
+53	monster/flydragon/selion.mob	CNDrakeSelionTheFireBreather	7B8520	E1568C	8035D0	80365E	常量	1.5
+251	monster/starfish/starfishking.mob	CNStarFishKing	7B9710	E204FC	82E490	82E4A2	常量	1.5
+900	monster/goblin/goblinhodor.mob	CNGoblinHodor	7B4DA0	DFDC64	848FA0	849028	召唤 D3…D4	100%…130%
+901	monster/soldier/sandorexpeller.mob	CNSandorExpeller	814000	E716F4	80DA00	80DA88	召唤 D9…D10	100%…130%
+902	monster/soceress/luis.mob	CNLuis	7B4050	DF88E4	83B470	83B4F8	召唤 D10…D11	100%…130%
+903	monster/monsterflower/auxo.mob	CNMonsterFlower	7BC640	E38684	7D4010	7D4097	召唤 D1…D2	100%…130%
+904	monster/spikeking/spikeking.mob	CNSpikeKing	7BC6E0	E38D7C	7F3680	7F3708	召唤 D17…D18	120%…160%
+905	monster/monsterflower/overgrowthauxo.mob	CNMonsterFlower	7BC640	E38684	7D4010	7D4097	召唤 D1…D2	100%…100%
+908	monster/tau/transformtaubeast.mob	CNTauBeast	7B6910	E0843C	83EFF0	83F293	常量	1.55
+1030	monster/coldboy/coldboy.mob	CNColdBoy	7BE470	E47394	869270	86961C	常量	1.3
+1083	monster/nugol/babynugol.mob	CNBabyNugol	7C11C0	E5B9AC	7EB920	7EB984	D0，图像下限 D1	0.8
+1085	monster/nugol/kingnugol.mob	CNKingNugol	7C1400	E5C78C	7EE510	7EE571	D4	1.5
+3001	monster/new_golem/platany.mob	CNGolemPlatany	7B7680	E0DF5C	808080	8080AC	常量	1.5
+10001	monster/tau/tauassaulter_2.mob	CNTauAssaulter	7B6A40	E08B44	83E6E0	83E9C7	常量	0.95
+42001	monster/goblin/warroom_super_champion_elitegoblin.mob	CNEliteGoblin	7B5680	E0145C	84D0B0	84D21A	常量	1.1
+43002	monster/goblin/warroom_boss_kinggalok.mob	CNKingGalok	7B56D0	E01B5C	84CE40	84D048	常量	1.2
+50002	monster/tau/rock_moud.mob	CNRock_Moud	7B6B70	E0924C	83E6E0	83E9C7	常量	0.95
+50069	monster/spirit/souleter.mob	CNSoulEter	7BBC40	E3324C	82AA70	82ACB8	D0	1.2
+50507	monster/spirit/tower_souleter.mob	CNSoulEter	7BBC40	E3324C	82AA70	82ACB8	D0	1.2
+55025	monster/monsterflower/tower_auxo.mob	CNMonsterFlower	7BC640	E38684	7D4010	7D4097	召唤 D1…D2	100%…130%

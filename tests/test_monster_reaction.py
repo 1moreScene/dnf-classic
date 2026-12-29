@@ -5,8 +5,8 @@ import struct
 import unittest
 
 from unicorn import UC_HOOK_CODE
-from unicorn.x86_const import (UC_X86_REG_EAX, UC_X86_REG_EBP, UC_X86_REG_EBX, UC_X86_REG_EDI,
-                               UC_X86_REG_EIP, UC_X86_REG_ESI, UC_X86_REG_ESP)
+from unicorn.x86_const import (UC_X86_REG_EAX, UC_X86_REG_EBP, UC_X86_REG_EBX, UC_X86_REG_ECX,
+                               UC_X86_REG_EDI, UC_X86_REG_EIP, UC_X86_REG_ESI, UC_X86_REG_ESP)
 from test_dungeon import Archive, PVF
 from test_hit_reaction import OriginalHitReaction
 from town_area_resources import parse
@@ -64,14 +64,113 @@ class NativeMonsterReaction(unittest.TestCase):
             u.write(u.table + offset, u.table + address)
             u.cpu.mem_write(u.table + address, bytes.fromhex(code))
 
-    def execute(self, start, end):
+    def execute(self, start, end, esi=None):
         """保留原局部变量寻址，限制执行步数并检查停点。"""
         u = self.u
         for register, value in ((UC_X86_REG_EBP, u.stack), (UC_X86_REG_ESP, u.stack - 0x500),
-                                (UC_X86_REG_ESI, u.obj)):
+                                (UC_X86_REG_ESI, u.obj if esi is None else esi)):
             u.cpu.reg_write(register, value)
         u.cpu.emu_start(start, end, count=5000)
         self.assertEqual(u.cpu.reg_read(UC_X86_REG_EIP), end)
+
+    def test_stun_reaction(self):
+        """执行原硬直结束和倒地恢复分支，核对状态九请求、水平速度与方向参数。"""
+        u = self.u
+        self.assertEqual(u.read(u.table + 0x5b8), 0x7a6b50)
+        # 控制端、存活、仅有槽 3。保留 7A6B50 的实际状态查询和起身判定。
+        u.cpu.mem_write(0x4a8e70, bytes.fromhex('b801000000 c3'))
+        u.write(u.table + 0x400, u.table + 0x1400)
+        u.cpu.mem_write(u.table + 0x1400, bytes.fromhex('31c0 c3'))
+        u.cpu.mem_write(u.table + 0x1300, bytes.fromhex('837c240403 0f94c0 c20400'))
+        u.write(u.obj + 0x1f74, 375)
+        u.write(u.obj + 0x1e28, 374)
+        self.execute(0x4cc623, 0x4cd007)
+        u.write(u.obj + 0x1e28, 375)
+        for start, stop, args in (
+            (0x4cc623, 0x4cc665, [9, 0, 3, 0, 0]),
+            (0x4c9660, 0x4c96d7, [9, 0, 3, 0, 0]),
+            (0x4cba6e, 0x4cba7e, [0, 0, 0, 0, 0, 0]),
+            (0x4cba84, 0x4cba94, [1, 0, 0, 0, 0, 0]),
+            (0x4cbabc, 0x4cbac6, [4, 4, 0]),
+        ):
+            with self.subTest(branch=hex(start)):
+                u.cpu.reg_write(UC_X86_REG_ECX, u.obj)
+                self.execute(start, stop)
+                sp = u.cpu.reg_read(UC_X86_REG_ESP)
+                self.assertEqual([u.read(sp + i * 4) for i in range(len(args))], args)
+
+    def status_timer(self):
+        """给异常槽绑定怪物与一条实例，仅替换计时器读写与挣脱开关。"""
+        u = self.u
+        slot = u.arr + 0x100
+        u.write(slot + 0x30, u.obj)
+        u.write(slot + 0x38, u.arr, u.arr + 0xec)
+        u.cpu.mem_write(0xbc3b80, bytes.fromhex('8b01 c3'))
+        u.cpu.mem_write(0xbc3dc0, bytes.fromhex('c70101000000 c3'))
+        u.cpu.mem_write(0xbc3e40, bytes.fromhex('c70100000000 c3'))
+        u.write(u.table + 0x494, u.table + 0x1400)
+        u.cpu.mem_write(u.table + 0x1400, bytes.fromhex('c20400'))
+        return slot
+
+    def test_frozen_pose(self):
+        """冰冻和石化直接请求固定动作，已有或待收状态九则不重复请求。"""
+        u = self.u
+        slot = self.status_timer()
+        u.cpu.mem_write(u.table + 0x1300, bytes.fromhex('8b442404 8b448110 c20400'))
+        for kind, entry, call, skip, release, stand in (
+            (1, 0x525cd3, 0x525d09, 0x525d0f, 0x529431, 0x529467),
+            (7, 0x5271af, 0x5271e5, 0x5271eb, 0x527c3d, 0x527c6c),
+        ):
+            u.write(u.obj + 0x10 + 4 * kind, 1)
+            self.execute(0x4be65b, 0x4be709)
+            for current, pending in ((0, 0), (3, 0), (4, 0), (0, 3), (0, 4), (4, 9), (9, 0)):
+                u.write(u.obj + 0x1e20, current)
+                u.write(u.obj + 0x484, pending)
+                if 9 in (current, pending):
+                    self.execute(entry, skip, slot)
+                    u.cpu.reg_write(UC_X86_REG_EDI, 0)
+                    self.execute(release, stand, slot)
+                    expected = 0
+                else:
+                    self.execute(entry, call, slot)
+                    expected = 9
+                sp = u.cpu.reg_read(UC_X86_REG_ESP)
+                self.assertEqual([u.read(sp + i * 4) for i in range(5)], [expected, 0, 0, 0, 0])
+            u.write(u.obj + 0x10 + 4 * kind, 0)
+        self.execute(0x4be65b, 0x4be683)
+
+    def test_sleep_wait(self):
+        """睡眠在受击期间不覆盖当前或待收动作，只有进入倒地后才恢复计时。"""
+        u = self.u
+        slot = self.status_timer()
+        for current, pending, stop, paused in (
+            (3, 0, 0x528c16, 1), (0, 3, 0x528c16, 1), (0, 4, 0x528c16, 1),
+            (0, 0, 0x528b9a, 1), (4, 0, 0x528b21, 0), (4, 0, 0x528c18, 0),
+        ):
+            u.write(u.obj + 0x1e20, current)
+            u.write(u.obj + 0x484, pending)
+            self.execute(0x528aee, stop, slot)
+            self.assertEqual(u.read(u.arr), paused, (current, pending))
+
+    def test_stun_timer(self):
+        """观察当前和待收动作、首次恢复以及再受击。"""
+        u = self.u
+        slot = self.status_timer()
+        for current, pending, request, paused, resumed in (
+            (4, 0, 0, 1, 0), (3, 0, 0, 1, 0), (5, 0, 0, 1, 0),
+            (0, 3, 0, 1, 0), (0, 4, 0, 1, 0), (0, 5, 0, 1, 0),
+            (0, 9, 0, 1, 0), (0, 0, 9, 1, 0), (9, 0, 0, 0, 1),
+            (4, 0, 0, 0, 1), (3, 0, 0, 0, 1), (9, 0, 0, 0, 1),
+        ):
+            u.write(u.obj + 4, 0)
+            u.write(u.obj + 0x1e20, current)
+            u.write(u.obj + 0x484, pending)
+            self.execute(0x52988c, 0x529b5d, slot)
+            self.assertEqual((u.read(u.obj + 4), u.read(u.arr), u.read(slot + 0xa8) & 255),
+                             (request, paused, resumed), (current, pending))
+        u.cpu.reg_write(UC_X86_REG_EDI, 0)
+        self.execute(0x5294c6, 0x529500, slot)
+        self.assertEqual(u.cpu.mem_read(u.cpu.reg_read(UC_X86_REG_ESP), 20), bytes(20))
 
     def test_bounce_descent(self):
         """人偶师的两项反弹帧为 3、2，下降分支按前一项加一定位，同值则不定位。"""

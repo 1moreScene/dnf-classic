@@ -1,0 +1,167 @@
+"""在同版 x86 映像中检查追击位置、感电临时命中与场景反馈。"""
+import json
+import os
+import re
+import struct
+import subprocess
+import tempfile
+from pathlib import Path
+import unittest
+
+from unicorn import UC_HOOK_CODE
+from unicorn.x86_const import (UC_X86_REG_EAX, UC_X86_REG_EBP, UC_X86_REG_EBX,
+                               UC_X86_REG_EIP, UC_X86_REG_ESI, UC_X86_REG_ESP)
+
+from test_monster_height import NativeHeight, ROOT, CLIENT, Archive, body, assets
+
+
+class OriginalContact(NativeHeight):
+    """替代对象查询，执行原 63E47A 偏移登记、63D931 坐标分支和 AD61F0 图像测量。"""
+
+    def __init__(self):
+        """以隔离内存中的坐标、朝向、高度、主体指针和对象身份作为虚表返回值。"""
+        super().__init__()
+        self.table = self.manager + 0x2000
+        self.owner = self.manager + 0x1000
+        self.event = self.manager + 0x3000
+        for obj in (self.manager, self.owner, self.effect):
+            self.write(obj, self.table)
+        self.write(self.effect + 4, self.owner)
+        self.write(self.event, self.manager)
+        # +94 接受一个轴号，其余 getter 分别返回对象内的固定字段。
+        for slot, offset in [(0x198, 4), (0x98, 8), (0xa0, 16), (0xf0, 20),
+                             (0xcc, 24), (0x100, 28), (0x40, 32), (0x44, 36)]:
+            address = self.stop + 0x1000 + slot
+            self.write(self.table + slot, address)
+            self.cpu.mem_write(address, bytes([0x8b, 0x41, offset, 0xc3]))
+        self.write(self.table + 0x94, self.stop + 0x100)
+        self.cpu.mem_write(self.stop + 0x100, bytes.fromhex('8b442404 8b448108 c20400'))
+
+    def run_range(self, start, end):
+        """只允许在指定的共享出口停止。"""
+        self.cpu.reg_write(UC_X86_REG_ESP, self.stack - 0x800)
+        self.cpu.reg_write(UC_X86_REG_EBP, self.stack)
+        self.cpu.emu_start(start, end, count=5000)
+        assert self.cpu.reg_read(UC_X86_REG_EIP) == end
+
+    def contact(self, follow_owner, owner, right, height, image):
+        """登记后同时移动双方，在调用 46FF80 前读取原始的三个整数实参。"""
+        self.write(self.owner + 8, 300, 180, 0)
+        self.write(self.manager + 8, 340, 180, 0)
+        self.write(self.stack - 0x3c, int(follow_owner))
+        self.write(self.stack + 12, self.owner)
+        self.write(self.stack - 0x20c, self.manager)
+        self.cpu.mem_write(self.stack - 0x1c, struct.pack('<3H', 340, 185, 30))
+        self.run_range(0x63e47a, 0x63e4b2)
+        self.write(self.event + 0x1d0, int(follow_owner))
+        self.cpu.mem_write(self.event + 0x1d4, bytes(self.cpu.mem_read(self.stack - 0x38, 12)))
+        self.write(self.owner + 8, *owner)
+        self.write(self.manager + 8, 410, 210, 95, height, int(right), self.motion if image else 0)
+        if image:
+            # 原 +100 返回动画实例，当前帧缓存位于实例 +6C。
+            self.frame(self.motion + 0x6c - 0x200, **image)
+            self.write(self.motion + 0xf8, 0)
+        self.cpu.reg_write(UC_X86_REG_EBX, self.effect)
+        self.cpu.reg_write(UC_X86_REG_ESI, self.event)
+        self.write(self.stack - 0x14, self.effect)
+        self.run_range(0x63d931, 0x63dc27)
+        return list(struct.unpack('<3i', self.cpu.mem_read(self.cpu.reg_read(UC_X86_REG_ESP), 12)))
+
+    def lightning(self):
+        """只替换时钟随机值、浮点容器访问和对象查询，运行取余、量化及 6BE920 正文写入。"""
+        draws = iter([0, 90, 119])
+
+        def random_value(cpu, address, size, data):
+            """顺序提供三次 92B830 的返回值。"""
+            cpu.reg_write(UC_X86_REG_EAX, next(draws))
+
+        for address, code in [(0x92b830, 'c3'), (0x438b60, 'd901 c3'),
+                              (0x44ff40, '8b442404 8b00 8901 c20400'),
+                              (0x46f2f0, '8b442404 d900 d801 d919 c20400')]:
+            self.cpu.mem_write(address, bytes.fromhex(code))
+        self.cpu.hook_add(UC_HOOK_CODE, random_value, begin=0x92b830, end=0x92b830)
+        self.write(self.manager + 32, 0x211, 10000)
+        self.write(self.event + 0x30, self.manager)
+        self.write(self.stack + 12, self.particle)
+        self.write(self.stack - 0x18, 17)
+        for i, value in enumerate((120.5, 135., 85., 7., 9., 11.)):
+            self.cpu.mem_write(self.particle + 8 * i, struct.pack('<f', value))
+        self.write(self.table + 0x2b4, self.read(self.table + 0x198))
+        self.cpu.reg_write(UC_X86_REG_EBX, self.owner)
+        self.cpu.reg_write(UC_X86_REG_ESI, self.event)
+        self.run_range(0x527061, 0x527156)
+        stack = self.cpu.reg_read(UC_X86_REG_ESP)
+        packet = self.cpu.mem_read(0x10dd490, 18)
+        return struct.unpack('<5i', self.cpu.mem_read(stack + 4, 20)), struct.unpack('<2H6h2B', packet)
+
+
+class DelayedHit(unittest.TestCase):
+    """对照原分支和本机两席回放。"""
+
+    def test_original_lightning(self):
+        """创建 XYZ 保持原点，只有接触框副本加上三轴偏移，尺寸不变。"""
+        created, contact = OriginalContact().lightning()
+        self.assertEqual(created, (46002, 17, 120, 135, 85))
+        self.assertEqual(contact, (0x211, 10000, 90, 135, 114, 7, 9, 11, 0, 0))
+
+    def test_original_branches(self):
+        """跟随受体、缺失主体、空图、左右不对称和翻转均经过原指令。"""
+        native = OriginalContact()
+        image = dict(xy=(-27, -83), trim=(6, 11), size=(58, 92), scale=(1.25, 1.5))
+        owner = [80, 160, 0]
+        self.assertEqual(native.contact(False, owner, True, 80, image), [410, 215, 125])
+        self.assertEqual(native.contact(True, owner, True, 80, None), [120, 165, 30])
+        empty = dict(image, size=(0, 0))
+        self.assertEqual(native.contact(True, owner, True, 80, empty), [410, 165, 95])
+        for right in (True, False):
+            self.assertEqual(native.contact(True, owner, right, 80, image),
+                             [384 if right else 364, 165, 95])
+            self.assertEqual(native.contact(True, [600, 160, 300], right, 80, dict(image, flip=1)),
+                             [456, 165, 175])
+
+    def test_training(self):
+        """回放修炼道场的光剑猛龙，在原画布检查受击点、暴击附层和两次伤害数字。"""
+        with tempfile.TemporaryDirectory() as folder:
+            output = Path(folder)
+            if 'DNF_DAMAGE_OUTPUT' in os.environ:
+                parent = Path(os.environ['DNF_DAMAGE_OUTPUT']).resolve()
+                parent.mkdir(parents=True, exist_ok=True)
+                output = Path(tempfile.mkdtemp(prefix='rapid-', dir=parent))
+            result = subprocess.run(
+                ['cargo', 'test', '--offline', '--locked', '-p', 'dnf-client', '--lib',
+                 'delayed_contact_training', '--', '--test-threads=1'],
+                cwd=ROOT, env=dict(os.environ, DNF_DAMAGE_OUTPUT=str(output)), text=True,
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            self.assertEqual(result.returncode, 0, result.stdout)
+            self.assertIn('1 passed', result.stdout)
+            frames = list(output.glob('rapid-*.png'))
+            self.assertEqual({p.stem for p in frames}, {f'rapid-{t}' for t in (200, 300, 400, 700)})
+            for frame in frames:
+                with frame.open('rb') as stream:
+                    self.assertEqual(struct.unpack_from('>II', stream.read(24), 16), (854, 480))
+
+    def test_battle(self):
+        """洛兰真实动作的当前帧由独立 ANI、IMG 读取器提供给原代码，对比 Rust 在两席使用的坐标。"""
+        result = subprocess.run(
+            ['cargo', 'test', '--offline', '--locked', '-p', 'dnf-game', '--lib', '--',
+             'delayed_contact', 'mastery_actions_dual', 'mastery_actions_rapid', 'berserker_frenzy',
+             'witch_broom_spin', 'fighter_brawler_strikes_sting_and_back', 'fighter_nen_spiral_thunder_and_field_damage',
+             'fighter_suplex_thunder', 'soulbringer_slash_damage', 'status_projection_temporary_contact',
+             '--nocapture', '--test-threads=1'],
+            cwd=ROOT, env=dict(os.environ, DNF_DELAYED_COMPARE='1'), stdout=subprocess.PIPE,
+            text=True, stderr=subprocess.STDOUT)
+        self.assertEqual(result.returncode, 0, result.stdout)
+        rows = re.findall(r'delayed-hit (\[.*\])', result.stdout)
+        self.assertEqual(len(rows), 1, result.stdout)
+        path, height, samples = json.loads(rows[0])
+        native = OriginalContact()
+        pvf = Archive.open(CLIENT / 'Script.pvf')
+        image = body(pvf, assets(), path)
+        self.assertEqual(len(samples), 12)
+        for owner, right, scaled, actual in samples:
+            frame = dict(image, scale=(1.5, 1.5), flip=1) if scaled else image
+            self.assertEqual(actual, native.contact(True, owner, right, height, frame))
+
+
+if __name__ == '__main__':
+    unittest.main()
