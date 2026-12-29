@@ -1,5 +1,6 @@
 //! 客户端音频。按 AudioTagDatabase 分派，设备与离线验证共用播放、循环和混音逻辑。
 mod database;
+mod prefetch;
 mod device;
 mod interaction;
 mod bgm;
@@ -190,7 +191,6 @@ impl AsRef<[u8]> for MusicBytes {
 impl Music {
     /// 原音乐使用独立流，保留压缩数据并逐包解码，不把整首音乐扩展为常驻 PCM。
     fn new(tag: Arc<Tag>, data: Arc<database::Track>) -> Result<Self> {
-        #[cfg(mobile_install)]
         let data = Arc::new(data.open()?);
         let reader = OggStreamReader::new(Cursor::new(MusicBytes(data.clone())))?;
         let rate = reader.ident_hdr.audio_sample_rate;
@@ -277,6 +277,10 @@ struct Request {
 struct Voice {
     request: Request,
     pcm: database::Pcm,
+    tail: Option<prefetch::Tail>,
+    frames: usize,
+    // 极慢读取时仍按原样本时间轴推进，不在后续帧补播过期声音。
+    starved: bool,
     cursor: usize,
     x: Option<f32>,
     base: i32,
@@ -311,8 +315,10 @@ impl Voice {
 /// 同一实例跨界面重建存在，保留音乐流位置、各对象的组和延迟队列。
 pub struct AudioProcessor {
     tags: Database,
-    #[cfg(mobile_install)]
     samples: database::streaming::Cache,
+    readers: Option<prefetch::Readers>,
+    next_music: Option<prefetch::PendingMusic>,
+    pub(crate) late_samples: u64,
     undefined: HashSet<String>,
     stage: Vec<String>,
     music: Option<Music>,
@@ -330,8 +336,10 @@ impl AudioProcessor {
         let (tags, undefined) = database::load(root)?;
         Ok(Self {
             tags,
-            #[cfg(mobile_install)]
             samples: database::streaming::Cache::default(),
+            readers: None,
+            next_music: None,
+            late_samples: 0,
             undefined,
             stage: vec![],
             music: None,
@@ -342,6 +350,22 @@ impl AudioProcessor {
             volume: Volume::default(),
             random: AudioRandom(rand::random()),
         })
+    }
+
+    /// 实时设备开启后台读取。离线逐采样验证没有墙钟等待，使用同一索引同步取样。
+    fn realtime(&mut self) -> Result<()> {
+        self.readers = Some(prefetch::Readers::new()?);
+        Ok(())
+    }
+
+    /// 离开设备时只保留持续循环，避免恢复后补播上次战斗的打击、按键与延迟声。
+    fn discard_transients(&mut self) {
+        let continuous = |r: &Request| {
+            let looping = |t: &Tag| t.loop_delay >= 0 && t.loop_times == 0;
+            looping(&r.tag) || r.parent.as_ref().is_some_and(|(t,_)|looping(t))
+        };
+        self.voices.retain(|v| continuous(&v.request));
+        self.pending.retain(|(_,r)| continuous(r));
     }
 
     /// 停止指定组的全部短样本和待执行任务，背景音乐由场景切换独立管理。
@@ -376,6 +400,7 @@ impl AudioProcessor {
         self.listener = listener;
         self.retain_groups(Group::is_interface);
         if !in_map && tags.is_empty() {
+            self.next_music = None;
             self.music = None;
         }
         for (i, tag) in tags.iter().enumerate() {
@@ -460,9 +485,15 @@ impl AudioProcessor {
             Kind::Unavailable=>{},
             Kind::Music(data) => {
                 // BEBA60 重新分派 RANDOM 的子项，直到 BE9080 才用实际文件判断是否需要换流。
-                if !self.music.as_ref().is_some_and(
+                if self.music.as_ref().is_some_and(
                     |m| matches!(&m.tag.kind, Kind::Music(bytes) if Arc::ptr_eq(bytes, data)),
                 ) {
+                    self.next_music = None;
+                } else if let Some(readers) = &self.readers {
+                    if !self.next_music.as_ref().is_some_and(|m| Arc::ptr_eq(&m.track, data)) {
+                        self.next_music = Some(readers.track(r.tag.clone(), data.clone())?);
+                    }
+                } else {
                     self.music = Some(Music::new(r.tag.clone(), data.clone())?);
                 }
             }
@@ -521,18 +552,23 @@ impl AudioProcessor {
                     _ => None,
                 };
                 // 只有实际启动的叶子声音才从原包取样，设备回调不接触文件。
-                #[cfg(mobile_install)]
-                let pcm = self.samples.get(pcm)?;
-                #[cfg(not(mobile_install))]
-                let pcm = pcm.clone();
+                let frames = pcm.frames;
                 // 武器的单次音效从第一个有效采样开始，不改变 ITEM 定时、环境声及循环周期。
                 let cursor = if r.skip_silence && matches!(r.tag.kind, Kind::Effect(_)) {
-                    pcm.onset()
+                    pcm.onset
                 } else {
                     0
                 };
+                let (pcm, tail) = if let Some(readers) = &self.readers {
+                    (pcm.head.clone(), readers.effect(pcm)?)
+                } else {
+                    (self.samples.get(pcm)?, None)
+                };
                 let mut voice = Voice {
                     pcm,
+                    tail,
+                    frames,
+                    starved: false,
                     request: r,
                     cursor,
                     x,
@@ -593,6 +629,13 @@ impl AudioProcessor {
     /// 混音以最近的任务或样本结尾为分界，跨任意设备缓冲区都不会截断短声音。
     pub fn mix(&mut self, mut out: &mut [[f32; 2]]) -> Result<()> {
         out.fill([0.; 2]);
+        if let Some(result) = self.next_music.as_ref().and_then(prefetch::PendingMusic::take) {
+            self.next_music = None;
+            match result {
+                Ok(music) => self.music = Some(music),
+                Err(err) => eprintln!("音乐预读失败 {err:#}"),
+            }
+        }
         while !out.is_empty() {
             while let Some(i) = self.pending.iter().position(|(at, _)| *at <= self.frame) {
                 let (_, request) = self.pending.remove(i);
@@ -603,7 +646,7 @@ impl AudioProcessor {
                 n = n.min((*at - self.frame) as usize);
             }
             for v in &self.voices {
-                n = n.min(v.pcm.len() - v.cursor);
+                n = n.min(v.frames - v.cursor);
             }
             let (block, rest) = out.split_at_mut(n);
             if let Some(m) = &mut self.music {
@@ -617,8 +660,20 @@ impl AudioProcessor {
                 }
             }
             for v in &mut self.voices {
+                if let Some(result) = v.tail.as_ref().and_then(prefetch::Tail::ready) {
+                    match result {
+                        Ok(full) => v.pcm = full.clone(),
+                        Err(err) => eprintln!("音效预读失败 {err:#}"),
+                    }
+                    v.tail = None;
+                }
                 let [l, r] = v.gains(self.listener);
-                for (i, frame) in block.iter_mut().enumerate() {
+                let available = v.pcm.len().saturating_sub(v.cursor).min(n);
+                if available < n && !v.starved {
+                    self.late_samples += 1;
+                    v.starved = true;
+                }
+                for (i, frame) in block[..available].iter_mut().enumerate() {
                     let sample = v.pcm.sample(v.cursor + i);
                     frame[0] += l * sample;
                     frame[1] += r * sample;
@@ -631,7 +686,7 @@ impl AudioProcessor {
                 }
             }
             self.frame += n as u64;
-            while let Some(i) = self.voices.iter().position(|v| v.cursor == v.pcm.len()) {
+            while let Some(i) = self.voices.iter().position(|v| v.cursor == v.frames) {
                 let v = self.voices.remove(i);
                 self.finished(v.request);
             }

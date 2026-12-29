@@ -960,6 +960,10 @@ impl ApplicationHandler for App {
     }
     /// 在应用恢复时建立窗口，把平台错误交回主入口报告。
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        #[cfg(any(target_os = "ios", target_os = "android"))]
+        if let Some(audio) = &mut self.audio {
+            audio.set_active(true);
+        }
         if let Err(error) = self.create(event_loop) {
             self.error = Some(error);
             event_loop.exit();
@@ -986,6 +990,11 @@ impl ApplicationHandler for App {
                 WindowEvent::Moved(_) => self.remember_position(),
                 WindowEvent::ModifiersChanged(value) => self.modifiers = value.state(),
                 WindowEvent::Focused(value) => {
+                    // Android 切换应用或被系统覆盖时，失焦可能早于表面销毁，也可能保留表面。
+                    #[cfg(target_os = "android")]
+                    if let Some(audio) = &mut self.audio {
+                        audio.set_active(value);
+                    }
                     if !value {
                         self.reset_input();
                     }
@@ -1347,6 +1356,10 @@ impl ApplicationHandler for App {
 
     /// 释放暂停期间的平台表面和窗口，让恢复事件重新创建。
     fn suspended(&mut self, _: &ActiveEventLoop) {
+        #[cfg(any(target_os = "ios", target_os = "android"))]
+        if let Some(audio) = &mut self.audio {
+            audio.set_active(false);
+        }
         #[cfg(target_os = "android")]
         self.android_ime.close();
         #[cfg(target_os = "ios")]

@@ -1,4 +1,4 @@
-//! Android 只保存已校验的 WAV 条目索引，播放时由混音线程读取，设备回调只消费混音块。
+//! 首段 PCM 随索引登记。剩余采样和换曲由后台线程预读，设备回调只消费混音块。
 use super::{Pcm, wave_from};
 use crate::assets::checked_file;
 use anyhow::{Context, Result, ensure};
@@ -41,17 +41,41 @@ pub(crate) struct Sample {
     offset: u32,
     bytes: usize,
     digest: [u8; 32],
+    pub(crate) head: Pcm,
+    pub(crate) frames: usize,
+    pub(crate) onset: usize,
 }
 
 impl Sample {
     /// 整包摘要已通过，沿用原 WAV 格式检查，单独保存条目摘要以防再次打开时正文改变。
-    pub(crate) fn index(path: Arc<PathBuf>, offset: u32, raw: &[u8]) -> Result<Self> {
-        wave_from(raw, |_| Bytes::new())?;
+    pub(crate) fn index(path: Arc<PathBuf>, offset: u32, raw: Bytes) -> Result<Self> {
+        // 覆盖实测慢读的 79 ms，预留一个以上的 10 ms 混音块。属于缓存策略，不改变播放时间。
+        // 先查数字静音再截取，武器跳过静音与普通声音共享同一份前缀。
+        let pcm = wave_from(&raw, |data| raw.slice_ref(data))?;
+        let frames = pcm.len();
+        let onset = pcm.onset();
+        // Android 实测音频服务会成批取走约 91 ms，起音另覆盖这次突发，给文件线程留下完整时间。
+        let guard = super::super::RATE as usize / 10;
+        #[cfg(target_os = "android")]
+        let guard = guard * 2;
+        let end = frames.min(onset.saturating_add(guard));
+        let head = match pcm {
+            Pcm::Unsigned8(b) => Pcm::Unsigned8(Bytes::copy_from_slice(&b[..end])),
+            Pcm::Signed16(b) => Pcm::Signed16(Bytes::copy_from_slice(&b[..end * 2])),
+            Pcm::Unsigned8HalfRate(b) => {
+                // 奇数帧依赖后一采样，另留一个原始采样作为插值边界。
+                let n = (end.div_ceil(2) + 1).min(b.len());
+                Pcm::Unsigned8HalfRate(Bytes::copy_from_slice(&b[..n]))
+            }
+        };
         Ok(Self {
             path,
             offset,
             bytes: raw.len(),
             digest: Sha256::digest(raw).into(),
+            head,
+            frames,
+            onset,
         })
     }
 
@@ -133,8 +157,8 @@ mod tests {
             let path = Arc::new(root.join(record["path"].as_str().unwrap()));
             let mut pack = dnf_npk::Archive::open(path.as_ref())?;
             for i in 0..pack.entries().len() {
-                let raw = pack.read_entry(i)?;
-                let source = Sample::index(path.clone(), pack.entries()[i].offset, &raw)?;
+                let raw = Bytes::from(pack.read_entry(i)?);
+                let source = Sample::index(path.clone(), pack.entries()[i].offset, raw.clone())?;
                 let expected = wave(&raw)?;
                 let actual = cache.get(&source)?;
                 assert_eq!(actual.len(), expected.len());

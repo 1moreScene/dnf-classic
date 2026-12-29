@@ -146,7 +146,6 @@ fn fighter_nen_audio_availability() -> Result<()> {
 fn noirpera_audio_doll_duplicate_sample()->Result<()> {
     let mut audio=AudioProcessor::open(root())?;
     let Kind::Effect(pcm)=&audio.tags["SHU_DIE"].kind else {panic!("original EFFECT")};
-    #[cfg(mobile_install)]
     let pcm = pcm.read()?;
     let manifest:serde_json::Value=serde_json::from_slice(&std::fs::read(root().join("noirpera-apc-audio.json"))?)?;
     let path="sounds/char/wizard/effect/shu_die.wav";
@@ -547,6 +546,15 @@ fn samples(audio: &mut AudioProcessor, n: usize) -> Result<Vec<[f32; 2]>> {
     Ok(data)
 }
 
+/// 42B95D 的复活音效应能从独立增量包读出，并在角色组实际输出非静音样本。
+#[test]
+fn revival_coin_insert() -> Result<()> {
+    let mut audio = AudioProcessor::open(root())?;
+    audio.play("COIN_INSERT", Group::Object(0, -1), None)?;
+    assert!(samples(&mut audio, RATE as usize)?.iter().flatten().any(|sample| *sample != 0.));
+    Ok(())
+}
+
 /// 每个脚步标签都用实装 NPK 输出立体声，再验证停组能清空随机重播和延迟子音轨。
 #[test]
 fn review_movement_audio() -> Result<()> {
@@ -604,7 +612,7 @@ fn review_movement_owners() {
     kept.fighter(4);
     kept.inherit(&mut empty);
     let stopped = kept.drain();
-    for group in [1, 16, 7, 8, 14, 15, 24, 25] {
+    for group in [1, 16, 7, 8, 14, 15, 18, 19, 24, 25] {
         assert!(stopped.contains(&Command::Stop(Group::Object(3, group))));
     }
     assert!(stopped.iter().all(|cmd| matches!(cmd,
@@ -1156,7 +1164,6 @@ fn mounted_music_and_effects() -> Result<()> {
                 assert!(data.iter().flatten().any(|s| s.abs() > 0.00001), "{id}");
             }
             Kind::Effect(pcm) | Kind::Ambient(pcm, ..) => {
-                #[cfg(mobile_install)]
                 let pcm = &pcm.read()?;
                 // Citris-60 的 sounds/npc/coke_button.wav 原件为 128 个无符号静音样本。
                 // WAV SHA-256 f543d5d2f406b08b9fc91a620ac8c69b4b4b0be4c93625dcf89312d66847e9b4。
@@ -1553,7 +1560,6 @@ fn fallen_gbl_audio() -> Result<()> {
         let frames = match &tag.kind {
             Kind::Random(_) | Kind::Group(_) => continue,
             Kind::Effect(pcm) | Kind::Ambient(pcm, ..) => {
-                #[cfg(mobile_install)]
                 let pcm = pcm.read()?;
                 pcm.len()
             }
@@ -1763,5 +1769,196 @@ fn charnak_missing_audio() -> Result<()> {
             .flatten()
             .any(|v| v.abs() > 0.001)
     );
+    Ok(())
+}
+
+/// 用原始循环样本跨过首轮播放，核对角色停组、物件停组及同号物件所属玩家退出。
+#[test]
+fn fighter_grappler_loop_audio() -> Result<()> {
+    use dnf_game::{
+        action::Command as ObjectCommand, character::runtime_resources::ActionOutput,
+        jobs::player::PlayerCharacter,
+    };
+    let pvf = dnf_pvf::Archive::open(root().join("Script.pvf"), &dnf_pvf::KeyMaterial::default())?;
+    let mut p = PlayerCharacter::load_job(&pvf, 1, [180., 60., 0.], 0, 0, 60, 4)?;
+    let mut audio = AudioProcessor::open(root())?;
+    let mut scene = SceneAudio::default();
+    scene.listener = 180;
+    for storm in [false, true] {
+        let group = |owner| {
+            if storm {
+                Group::Passive(owner, 7, 10000)
+            } else {
+                Group::Object(owner, 19)
+            }
+        };
+        for owner in [11, 12] {
+            if storm {
+                p.objects.outputs.push((
+                    7,
+                    p.runtime.position(),
+                    true,
+                    ObjectCommand::MotionSound(10000, Some("GIGANTIC_TYPHOON_LOOP".into())),
+                ));
+            } else {
+                p.runtime
+                    .resources
+                    .outputs
+                    .push(ActionOutput::StatusLoop("SPIRE_SPIN_LOOP".into(), 19));
+            }
+            scene.actor(owner, &mut p);
+            for cmd in scene.drain() {
+                audio.apply(cmd)?;
+            }
+        }
+        let mixed = samples(&mut audio, RATE as usize * 5)?;
+        assert!(
+            mixed
+                .iter()
+                .rev()
+                .take(RATE as usize)
+                .flatten()
+                .any(|s| s.abs() > 0.001)
+        );
+        if storm {
+            p.objects.outputs.push((
+                7,
+                p.runtime.position(),
+                true,
+                ObjectCommand::MotionSound(10000, None),
+            ));
+        } else {
+            p.runtime
+                .resources
+                .outputs
+                .push(ActionOutput::StopSoundGroup(19));
+        }
+        scene.actor(11, &mut p);
+        for cmd in scene.drain() {
+            audio.apply(cmd)?;
+        }
+        let playing = |g| {
+            audio.voices.iter().any(|v| v.request.group == g)
+                || audio.pending.iter().any(|(_, r)| r.group == g)
+        };
+        assert!(!playing(group(11)) && playing(group(12)));
+        scene.stop_actor_loops(12);
+        for cmd in scene.drain() {
+            audio.apply(cmd)?;
+        }
+        assert!(audio.voices.is_empty() && audio.pending.is_empty());
+        assert!(
+            samples(&mut audio, RATE as usize)?
+                .iter()
+                .flatten()
+                .all(|s| *s == 0.)
+        );
+    }
+    Ok(())
+}
+
+/// 故意扣住预读结果，覆盖 8 位、半速插值和 16 位环境音，比较起音、接缝和结尾每个采样。
+#[test]
+fn realtime_wave_handoff() -> Result<()> {
+    use std::time::{Duration, Instant};
+    let mut expected = AudioProcessor::open(root())?;
+    let mut live = AudioProcessor::open(root())?;
+    live.realtime()?;
+    for tag in ["SHU_DIE", "DRAGONMAN_DIE", "ICEPALACE_AMB"] {
+        let group = Group::Object(17, 3);
+        for mixer in [&mut expected, &mut live] {
+            mixer.random = AudioRandom(0);
+            mixer.play(tag, group, None)?;
+        }
+        let tail = live.voices[0].tail.take().context("测试要求长音效")?;
+        let first = RATE as usize / 10;
+        let rest = live.voices[0].frames - live.voices[0].cursor - first;
+        assert_eq!(samples(&mut live, first)?, samples(&mut expected, first)?, "{tag}");
+        let start = Instant::now();
+        while tail.ready().is_none() {
+            ensure!(start.elapsed() < Duration::from_secs(5), "{tag}");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        live.voices[0].tail = Some(tail);
+        let actual = samples(&mut live, rest)?;
+        let reference = samples(&mut expected, rest)?;
+        assert_eq!(actual.iter().position(|v| v != &[0.; 2]), reference.iter().position(|v| v != &[0.; 2]));
+        assert!(actual == reference, "{tag}");
+        assert_eq!(live.late_samples, 0);
+        live.stop(group);
+        expected.stop(group);
+    }
+    Ok(())
+}
+
+/// 快速切图和退出不能让旧曲目的异步结果覆盖新场景，同曲继续播放，恢复时不补播短音。
+#[test]
+fn realtime_music_and_cancellation() -> Result<()> {
+    use std::time::{Duration, Instant};
+    let mut audio = AudioProcessor::open(root())?;
+    audio.realtime()?;
+    let select = ["M_CHARACTER_SELECT".to_owned()];
+    let other = ["M_HELLMONSTER".to_owned()];
+    audio.set_scene(&other, 0)?;
+    audio.set_scene(&select, 0)?;
+    audio.set_scene(&[], 0)?;
+    assert!(audio.next_music.is_none() && audio.music.is_none());
+    audio.set_scene(&other, 0)?;
+    audio.set_scene(&select, 0)?;
+    let start = Instant::now();
+    while audio.next_music.is_some() {
+        audio.mix(&mut [[0.; 2]; 64])?;
+        ensure!(start.elapsed() < Duration::from_secs(5), "预读超时");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let tag = &audio.tags[&select[0]];
+    assert!(Arc::ptr_eq(&audio.music.as_ref().context("换曲失败")?.tag, tag));
+    let index = audio.music.as_ref().unwrap().index;
+    audio.set_scene(&other, 0)?;
+    audio.set_scene(&select, 0)?;
+    assert!(audio.next_music.is_none());
+    assert_eq!(audio.music.as_ref().unwrap().index, index);
+    audio.play("DRAGONMAN_DIE", Group::Interface, None)?;
+    audio.play("FIRESOUL_01_LOOP", Group::Object(1, 16), None)?;
+    audio.discard_transients();
+    assert!(audio.voices.len() + audio.pending.len() > 0);
+    audio.stop(Group::Object(1, 16));
+    assert!(audio.voices.is_empty() && audio.pending.is_empty());
+    Ok(())
+}
+
+/// 本机设备反复挂起与重建，重复通知保持幂等，挂起时的单次声音不能留到恢复后才响。
+#[cfg(not(target_env = "ohos"))]
+#[test]
+#[ignore]
+fn silent_device_reconnect() -> Result<()> {
+    use std::{sync::atomic::Ordering, thread::sleep, time::{Duration, Instant}};
+    let _guard = DEVICE_TEST.lock().unwrap();
+    let mut assets = Assets::open(root())?;
+    let mut scene = Scene::from_document(
+        "audio",
+        Document { encoding: "utf-8-bom", controls: vec![] },
+        &mut assets,
+    )?;
+    let mut output = Output::open(root())?;
+    for _ in 0..3 {
+        output.set_active(false);
+        output.set_active(false);
+        device::SIGNAL.store(false, Ordering::Relaxed);
+        scene.audio.play("DRAGONMAN_DIE");
+        output.submit(&mut scene);
+        assert!(scene.audio.drain().is_empty());
+        output.set_active(true);
+        output.set_active(true);
+        sleep(Duration::from_millis(150));
+        assert!(!device::SIGNAL.load(Ordering::Relaxed));
+        scene.audio.play("CLICK_BUTTON2");
+        output.submit(&mut scene);
+        let start = Instant::now();
+        while !device::SIGNAL.load(Ordering::Relaxed) {
+            ensure!(start.elapsed() < Duration::from_secs(2), "重建设备后没有信号");
+            sleep(Duration::from_millis(1));
+        }
+    }
     Ok(())
 }

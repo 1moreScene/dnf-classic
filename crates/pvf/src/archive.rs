@@ -128,6 +128,8 @@ enum FileStorage {
     Static(&'static [u8]),
     #[cfg(any(target_os = "android", target_env = "ohos", all(target_os = "ios", not(target_abi = "sim"))))]
     Bundle(memmap2::Mmap),
+    #[cfg(target_os = "macos")]
+    Snapshot(memmap2::Mmap),
     #[cfg(windows)]
     Mapped {
         mapping: memmap2::Mmap,
@@ -189,8 +191,44 @@ impl FileBytes {
         }
     }
 
+    /// macOS 允许资源工具原地写入和截断 PVF。映射仅指向私有副本，不能直接映射源文件。
+    #[cfg(target_os = "macos")]
+    fn pvf_snapshot(path: &Path) -> Result<Self> {
+        use std::os::unix::fs::{DirBuilderExt, MetadataExt};
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "dnf-pvf-{}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_nanos(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        // 只操作本次独占创建的目录，失败时不碰同名目录和其中的文件。
+        fs::DirBuilder::new().mode(0o700).create(&dir)?;
+        let copy = dir.join("snapshot");
+        // Apple 平台的 std::fs::copy 优先使用 fclonefileat。同卷 APFS 可共享尚未改写的块。
+        let opened = fs::copy(path, &copy).and_then(|_| fs::File::open(&copy));
+        let removed = fs::remove_file(&copy);
+        let _ = fs::remove_dir(&dir);
+        let file = opened?;
+        removed?;
+        let metadata = file.metadata()?;
+        ensure!(metadata.nlink() == 0 && metadata.is_file(), "PVF 快照未隔离");
+        // SAFETY: 副本在私有目录中独立创建，复制端已关闭，目录项已解除，唯一保留的句柄只读。
+        // 原文件的覆盖、替换、截断均无法改变该映射，最后一个映射释放时系统回收文件。
+        let mapping = unsafe { memmap2::Mmap::map(&file)? };
+        Ok(Self { storage: FileStorage::Snapshot(mapping) })
+    }
+
     /// 只映射具有不可变保障的文件，其余路径继续保留独立快照。
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
+        #[cfg(target_os = "macos")]
+        if path.as_ref().extension().is_some_and(|ext| ext.eq_ignore_ascii_case("pvf")) {
+            // 临时卷不可写或无法映射时，仍走原有独立内存快照，不降低文件保护条件。
+            if let Ok(snapshot) = Self::pvf_snapshot(path.as_ref()) {
+                return Ok(snapshot);
+            }
+        }
         #[cfg(any(target_os = "android", target_env = "ohos"))]
         if let Some(mapped) = Self::mobile_mapping(path.as_ref())? {
             return Ok(mapped);
@@ -278,6 +316,8 @@ impl std::ops::Deref for FileBytes {
         match &self.storage {
             FileStorage::Owned(bytes) => bytes,
             FileStorage::Static(bytes) => bytes,
+            #[cfg(target_os = "macos")]
+            FileStorage::Snapshot(mapping) => mapping,
             #[cfg(any(target_os = "android", target_env = "ohos", all(target_os = "ios", not(target_abi = "sim"))))]
             FileStorage::Bundle(mapping) => mapping,
             #[cfg(windows)]
@@ -733,6 +773,31 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_file(&self.0);
         }
+    }
+
+    /// 首次访问前截断源文件并原子替换，跨页读取仍应取得原始副本。第二次打开读取新内容。
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_pvf_survives_truncation_and_replacement() -> Result<()> {
+        let name = format!(
+            "dnf-pvf-test-{}-{}.PVF",
+            std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_nanos()
+        );
+        let fixture = Fixture(std::env::temp_dir().join(name));
+        let replacement = Fixture(fixture.0.with_extension("new"));
+        let original = vec![17; 1024 * 1024];
+        fs::write(&fixture.0, &original)?;
+        let bytes = FileBytes::open(&fixture.0)?;
+        assert!(matches!(&bytes.storage, FileStorage::Snapshot(_)));
+        fs::write(&fixture.0, b"x")?;
+        fs::write(&replacement.0, b"replacement")?;
+        fs::rename(&replacement.0, &fixture.0)?;
+        assert_eq!(&*bytes, original);
+        assert_eq!(&*FileBytes::open(&fixture.0)?, b"replacement");
+        fs::remove_file(&fixture.0)?;
+        assert_eq!(bytes.read_range(1024..4096)?, original[1024..4096]);
+        Ok(())
     }
 
     /// Windows 映射期必须拒绝写入和删除；其它平台的独立快照必须不受外部写入影响。

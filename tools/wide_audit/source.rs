@@ -11,9 +11,9 @@ impl Assets {
             }
             #[cfg(windows)]
             let mut archive = Archive::open(file.path())?;
-            // 非 Windows 的素材缓存持有字节快照，复查也用同一份快照计算摘要并延迟读取。
+            // 复查时先从同一份原包快照读取目录和条目并计算摘要。
             #[cfg(not(windows))]
-            let mut archive = PackageArchive::new(
+            let mut archive = Archive::new(
                 std::io::Cursor::new(dnf_pvf::FileBytes::open(file.path())?),
                 &dnf_npk::FILENAME_KEY,
                 Default::default(),
@@ -36,6 +36,9 @@ impl Assets {
                     conflicts.insert(path);
                 }
             }
+            // macOS 和正式素材挂载共用条目索引，延迟读取时再按摘要验证。
+            #[cfg(target_os = "macos")]
+            let archive = image_io::Index::new(archive.entries());
             self.packages.insert(file.path(), archive);
         }
         extra.retain(|k, _| !conflicts.contains(k));

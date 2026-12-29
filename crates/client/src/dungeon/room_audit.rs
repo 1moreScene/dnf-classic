@@ -400,7 +400,7 @@ fn capture() -> Result<()> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
     let mut assets = Assets::open(&root)?;
     if let Some(path) = std::env::var_os("ROOM_PVF") {
-        assets.pvf = dnf_pvf::Archive::open(path, &Default::default())?;
+        assets.pvf = dnf_pvf::Archive::open(path, &Default::default())?.into();
     }
     for name in std::fs::read_to_string(out.join("packs.txt"))?.lines() {
         assets.mount(&format!("{name}-resources.json"))?;

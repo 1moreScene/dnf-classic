@@ -5532,7 +5532,10 @@ pub fn run_cli(args: &[String]) -> Result<()> {
         .transpose()?;
     let mut flow = CharacterFlow::new(&mut assets, &mut font, target)?;
     #[cfg(mobile_install)]
-    assets.pvf.release_scanned_pages();
+    // 回收映射页需要独占访问；若后台加载已持有归档，则让系统自行回收只读页。
+    if let Some(pvf) = std::sync::Arc::get_mut(&mut assets.pvf) {
+        pvf.release_scanned_pages();
+    }
     // 仅在真机部署时显式开启。使用随包证书和当前 PVF，不阻塞 UIKit 本地网络授权。
     #[cfg(target_os = "ios")]
     if std::env::var_os("DNF_CHECK_CHANNEL").is_some()

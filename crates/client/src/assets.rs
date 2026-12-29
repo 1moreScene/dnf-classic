@@ -13,7 +13,12 @@ use std::{
 
 #[cfg(windows)]
 type PackageArchive = Archive<fs::File>;
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+mod image_io;
+#[cfg(target_os = "macos")]
+type PackageArchive = image_io::Index;
+const IMAGE_BUDGET: usize = 8 * 1024 * 1024;
+#[cfg(not(any(windows, target_os = "macos")))]
 type PackageArchive = Archive<std::io::Cursor<dnf_pvf::FileBytes>>;
 
 // 独立内嵌以免与同名原帧相互覆盖，桌面和移动客户端共用。
@@ -303,6 +308,72 @@ struct WideCutscene {
     picture: Option<Sprite>,
 }
 
+/// 后台校验的资源快照，登记 IMG 前不持有活动场景或图形设备的引用。
+pub(crate) struct PreparedManifest {
+    name: String,
+    mounted: MountedManifest,
+    additions: BTreeMap<String, ImageLocation>,
+    packages: BTreeMap<PathBuf, PackageArchive>,
+    missing_ani_images: Vec<String>,
+    missing_item_icons: Vec<u32>,
+}
+
+impl PreparedManifest {
+    /// 后台读取清单，沿用同步挂载使用的摘要和 NPK 检查。
+    pub(crate) fn read(root: &Path, name: &str) -> Result<Self> {
+        let raw = fs::read(local_path(root, name)?)?;
+        let manifest: Value = serde_json::from_slice(&raw)?;
+        let mounted = MountedManifest::read(Sha256::digest(&raw).into(), &manifest)?;
+        Self::parse(root, name, manifest, mounted)
+    }
+
+    /// 资源文件、逐包条目和原档缺失记录只解析一次。
+    fn parse(root: &Path, name: &str, manifest: Value, mounted: MountedManifest) -> Result<Self> {
+        ensure!(
+            manifest["schema_version"] == 1,
+            "unsupported resource manifest"
+        );
+        let mut additions = BTreeMap::new();
+        let mut packages = BTreeMap::new();
+        let mut missing_ani_images = Vec::new();
+        let mut missing_item_icons = Vec::new();
+        for pack in manifest["packages"]
+            .as_array()
+            .context("packages missing")?
+        {
+            let (file, archive, entries) = package_images(root, pack)?;
+            for (name, location) in entries {
+                ensure!(
+                    !additions.contains_key(&name),
+                    "ambiguous mounted IMG {name}"
+                );
+                additions.insert(name, location);
+            }
+            packages.insert(file, archive);
+        }
+        for file in manifest["files"].as_array().context("files missing")? {
+            checked(root, file, "path")?;
+        }
+        if let Some(missing) = manifest.get("missing_ani_images") {
+            let paths = serde_json::from_value::<Vec<String>>(missing.clone())?;
+            missing_ani_images.extend(paths);
+        }
+        if let Some(missing) = manifest["scripts"]["missing_icons"].as_object() {
+            for ids in missing.values() {
+                missing_item_icons.extend(serde_json::from_value::<Vec<u32>>(ids.clone())?);
+            }
+        }
+        Ok(Self {
+            name: name.into(),
+            mounted,
+            additions,
+            packages,
+            missing_ani_images,
+            missing_item_icons,
+        })
+    }
+}
+
 pub struct Assets {
     /// 由移动入口或显式离屏触控回放设置。场景生成期间也必须知道所用的界面布局。
     pub(crate) touch_controls: bool,
@@ -311,6 +382,8 @@ pub struct Assets {
     dialog_fonts: Option<crate::font::DialogFonts>,
     images: BTreeMap<String, CachedImage>,
     image_sources: BTreeMap<String, ImageLocation>,
+    #[cfg(target_os = "macos")]
+    image_reads: image_io::Prefetch,
     packages: BTreeMap<PathBuf, PackageArchive>,
     sprites: BTreeMap<(String, usize), CachedSprite>,
     sprite_frame: u64,
@@ -338,7 +411,7 @@ pub struct Assets {
     /// 同一套 PVF 的转职与觉醒名称不会随帧改变，战场轮换显示时避免反复解析 CHR。
     job_titles: std::cell::RefCell<BTreeMap<(u8, u8, u8), String>>,
     mounted_manifests: BTreeMap<String, MountedManifest>,
-    pub pvf: dnf_pvf::Archive,
+    pub pvf: Arc<dnf_pvf::Archive>,
     pub(crate) experience_levels: dnf_game::character::experience::ExperienceLevels,
     pub(crate) pvp_rules: Arc<dnf_pvf::pvp::Rules>,
     pub strings: crate::strings::CStringManager,
@@ -519,6 +592,8 @@ fn package_images(
         archive.storage_mut().release_scanned_pages();
         archive
     };
+    #[cfg(target_os = "macos")]
+    let archive = image_io::Index::new(archive.entries());
     Ok((path, archive, images))
 }
 
@@ -619,7 +694,11 @@ impl Assets {
     /// 仅供诊断输出实际缓冲区容量及条目数，不把估算容器开销混入进程内存指标。
     pub fn cache_memory(&self) -> Value {
         let tables = self.localized_tables.borrow();
-        serde_json::json!({"img_bytes":self.images.values().map(|v|v.raw.capacity()).sum::<usize>(),
+        #[cfg(target_os = "macos")]
+        let prefetch = [self.image_reads.hits, self.image_reads.misses];
+        #[cfg(not(target_os = "macos"))]
+        let prefetch = [0usize;2];
+        serde_json::json!({"img_prefetch_hits":prefetch[0],"img_demand_reads":prefetch[1],"img_bytes":self.images.values().map(|v|v.raw.capacity()).sum::<usize>(),
             "img_count":self.images.len(),"decoded_sprite_bytes":self.sprites.values().map(|v|v.sprite.cached_bytes()).sum::<usize>(),
             "decoded_sprite_count":self.sprites.len(),"localized_table_count":tables.len(),
             "localized_string_count":tables.values().map(|v|v.len()).sum::<usize>(),
@@ -660,7 +739,8 @@ impl Assets {
             }
         }
         // 压缩正文与解码帧采用独立预算；条目位置和摘要始终保留，可安全再次读取。
-        const IMAGE_BUDGET: usize = 8 * 1024 * 1024;
+        #[cfg(target_os = "macos")]
+        self.image_reads.clear();
         let mut bytes: usize = self.images.values().map(|v| v.raw.capacity()).sum();
         if bytes > IMAGE_BUDGET {
             let mut old: Vec<_> = self
@@ -1026,6 +1106,10 @@ impl Assets {
         }
         let source = dnf_pvf::ani::Animation::parse_for_playback(&self.pvf.read(&key)?)?;
         let clip = Arc::new(dnf_game::animation::AnimationClip::from_animation(&source)?);
+        #[cfg(target_os = "macos")]
+        for image in source.image_paths.iter().filter_map(|item| item.text.as_deref()) {
+            self.prefetch_image(image);
+        }
         self.game_animations.insert(key, clip.clone());
         Ok(clip)
     }
@@ -1079,7 +1163,11 @@ impl Assets {
     pub fn mount(&mut self, manifest_name: &str) -> Result<()> {
         let raw = fs::read(local_path(&self.root, manifest_name)?)?;
         let digest: [u8; 32] = Sha256::digest(&raw).into();
-        if self.mounted_manifests.get(manifest_name).is_some_and(|m| m.raw == digest) {
+        if self
+            .mounted_manifests
+            .get(manifest_name)
+            .is_some_and(|m| m.raw == digest)
+        {
             return Ok(());
         }
         let manifest: Value = serde_json::from_slice(&raw)?;
@@ -1092,50 +1180,55 @@ impl Assets {
             *previous = mounted;
             return Ok(());
         }
-        ensure!(
-            manifest["schema_version"] == 1,
-            "unsupported resource manifest"
-        );
-        let mut additions = BTreeMap::new();
-        let mut packages = BTreeMap::new();
-        for pack in manifest["packages"]
-            .as_array()
-            .context("packages missing")?
-        {
-            let (file, archive, entries) = package_images(&self.root, pack)?;
-            for (name, location) in entries {
-                let compatible = self.image_sources.get(&name).map_or_else(
-                    || {
-                        !self.images.contains_key(&name)
-                            && !self.loaded_avatar_images.contains(&name)
-                    },
-                    |existing| existing.sha256 == location.sha256,
-                );
-                ensure!(
-                    compatible && !additions.contains_key(&name),
-                    "ambiguous mounted IMG {name}"
-                );
-                additions.insert(name, location);
-            }
-            packages.insert(file, archive);
-        }
-        for file in manifest["files"].as_array().context("files missing")? {
-            checked(&self.root, file, "path")?;
-        }
-        if let Some(missing) = manifest.get("missing_ani_images") {
-            let paths = serde_json::from_value::<Vec<String>>(missing.clone())?;
-            self.missing_ani_images.extend(paths);
-        }
-        if let Some(missing) = manifest["scripts"]["missing_icons"].as_object() {
-            for ids in missing.values() {
-                self.missing_item_icons
-                    .extend(serde_json::from_value::<Vec<u32>>(ids.clone())?);
+        self.install_manifest(PreparedManifest::parse(
+            &self.root,
+            manifest_name,
+            manifest,
+            mounted,
+        )?)
+    }
+
+    /// 预备工作不接触场景、渲染器和图像缓存，只验证尚未挂载的清单。
+    pub(crate) fn missing_manifests(&self, groups: &[&[&'static str]]) -> Vec<&'static str> {
+        let mut names = Vec::new();
+        for &name in groups.iter().flat_map(|group| group.iter()) {
+            if !self.mounted_manifests.contains_key(name) && !names.contains(&name) {
+                names.push(name);
             }
         }
+        names
+    }
+
+    /// 在主线程对照当前已挂载的虚拟路径，整份检查成功才发布新资源。
+    pub(crate) fn install_manifest(&mut self, prepared: PreparedManifest) -> Result<()> {
+        let PreparedManifest {
+            name: manifest_name,
+            mounted,
+            mut additions,
+            packages,
+            missing_ani_images,
+            missing_item_icons,
+        } = prepared;
+        if let Some(existing) = self.mounted_manifests.get(&manifest_name) {
+            ensure!(
+                existing.resources == mounted.resources,
+                "mounted resource manifest changed: {manifest_name}"
+            );
+            return Ok(());
+        }
+        for (name, location) in &additions {
+            let compatible = self.image_sources.get(name).map_or_else(
+                || !self.images.contains_key(name) && !self.loaded_avatar_images.contains(name),
+                |existing| existing.sha256 == location.sha256,
+            );
+            ensure!(compatible, "ambiguous mounted IMG {name}");
+        }
+        self.missing_ani_images.extend(missing_ani_images);
+        self.missing_item_icons.extend(missing_item_icons);
         additions.retain(|name, _| !self.image_sources.contains_key(name));
         self.image_sources.extend(additions);
         self.packages.extend(packages);
-        self.mounted_manifests.insert(manifest_name.into(), mounted);
+        self.mounted_manifests.insert(manifest_name, mounted);
         Ok(())
     }
 
@@ -1172,6 +1265,16 @@ impl Assets {
             return Ok(clip.clone());
         }
         let clip = Arc::new(crate::animation::Clip::parse(&self.pvf.read(&path)?)?);
+        #[cfg(target_os = "macos")]
+        {
+            let mut last = None;
+            for (image, _) in clip.frames.iter().filter_map(|frame| frame.image.as_ref()) {
+                if last != Some(image) {
+                    self.prefetch_image(image);
+                    last = Some(image);
+                }
+            }
+        }
         self.animations.insert(path, clip.clone());
         Ok(clip)
     }
@@ -1225,6 +1328,8 @@ impl Assets {
             dialog_fonts: None,
             images: BTreeMap::new(),
             image_sources,
+            #[cfg(target_os = "macos")]
+            image_reads: Default::default(),
             packages,
             sprites: BTreeMap::new(),
             sprite_frame: 0,
@@ -1257,7 +1362,7 @@ impl Assets {
             pvp_rules: Arc::new(dnf_pvf::pvp::Rules::load(&pvf)?),
             light_servers: dnf_pvf::channel::light_servers(&pvf)?,
             age_type: Default::default(),
-            pvf,
+            pvf: Arc::new(pvf),
             strings,
             options: Default::default(),
             effect_monitor: dnf_game::particle_quality::EffectMonitor::new(effect_tick()),
@@ -1403,19 +1508,35 @@ impl Assets {
         Ok(self.sprite_image(Self::sprite_path(path))?.frames().len().try_into()?)
     }
 
+    /// 预读是可取消的提示，未挂载、装扮变化和缺图仍由正常路径处理。
+    #[cfg(target_os = "macos")]
+    fn prefetch_image(&mut self, image: &str) {
+        let name = Self::sprite_path(image);
+        if self.images.contains_key(&name) { return; }
+        if let Some(location) = self.image_sources.get(&name)
+            && let Some(archive) = self.packages.get(&location.package)
+            && let Ok(entry) = archive.entry(location)
+        {
+            self.image_reads.enqueue(name, entry);
+        }
+    }
+
     /// 按规范化后的路径装入 IMG。
     fn sprite_image(&mut self, path: String) -> Result<Image<'_>> {
         if !self.images.contains_key(&path) {
             if let Some(location) = self.image_sources.get(&path) {
-                let raw = self
-                    .packages
-                    .get_mut(&location.package)
-                    .context("mounted NPK missing")?
-                    .read_entry(location.entry)?;
-                ensure!(
-                    <[u8; 32]>::from(Sha256::digest(&raw)) == location.sha256,
-                    "IMG SHA256 mismatch: {path}"
-                );
+                let archive = self.packages.get_mut(&location.package).context("mounted NPK missing")?;
+                #[cfg(target_os = "macos")]
+                let raw = self.image_reads.read(&path, archive.entry(location)?)?;
+                #[cfg(not(target_os = "macos"))]
+                let raw = {
+                    let raw = archive.read_entry(location.entry)?;
+                    ensure!(
+                        <[u8; 32]>::from(Sha256::digest(&raw)) == location.sha256,
+                        "IMG SHA256 mismatch: {path}"
+                    );
+                    raw
+                };
                 self.images.insert(
                     path.clone(),
                     CachedImage {

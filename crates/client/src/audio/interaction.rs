@@ -142,10 +142,10 @@ impl SceneAudio {
         self.commands.push(Command::StopObjects);
     }
 
-    /// 退席时停止移动、杀意范围、刻印、阵法和血气吸附的循环声，未到期的延迟播放也属于原对象。
+    /// 退席时停止移动、螺旋彗星落等角色声组，未到期的延迟播放也属于原对象。
     pub(crate) fn stop_actor_loops(&mut self, owner: u32) {
         self.commands.push(Command::StopPassive(owner));
-        for group in [WALK_GROUP, RUN_GROUP, 7, 8, 14, 15, 24, 0x19].into_iter().chain(
+        for group in [WALK_GROUP, RUN_GROUP, 7, 8, 14, 15, 18, 19, 24, 0x19].into_iter().chain(
             dnf_game::character::active_status::ActiveStatus::ALL
                 .into_iter()
                 .filter_map(|s| s.sound_group().map(|(_, g)| g)),

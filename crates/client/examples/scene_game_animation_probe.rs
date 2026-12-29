@@ -52,7 +52,7 @@ fn main() -> Result<()> {
         let mut assets = Assets::open(Path::new("dnf-client"))?;
         let mut font = Font::new(assets.font()?)?;
         if let Some(path) = case.pvf_path {
-            assets.pvf = dnf_pvf::Archive::open(path, &Default::default())?;
+            assets.pvf = dnf_pvf::Archive::open(path, &Default::default())?.into();
         }
         let clip = assets.game_animation(&case.path)?;
         let baseline = Arc::strong_count(&clip);

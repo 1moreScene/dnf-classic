@@ -69,6 +69,24 @@ fn with_activity(
     })
 }
 
+/// 查询 CPAL 的首选双声道浮点格式，系统返回最小缓冲字节数，失败时沿用完整的设备协商。
+pub(crate) fn stereo_float_buffer(rate: u32) -> Option<u32> {
+    let mut bytes = 0;
+    with_activity(|env, _| {
+        let format = env.find_class("android/media/AudioFormat")?;
+        let stereo = env.get_static_field(&format, "CHANNEL_OUT_STEREO", "I")?.i()?;
+        let float = env.get_static_field(&format, "ENCODING_PCM_FLOAT", "I")?.i()?;
+        bytes = env.call_static_method(
+            "android/media/AudioTrack",
+            "getMinBufferSize",
+            "(III)I",
+            &[JValue::Int(rate as i32), JValue::Int(stereo), JValue::Int(float)],
+        )?.i()?;
+        Ok(())
+    }).ok()?;
+    (bytes > 0).then_some(bytes as u32)
+}
+
 /// 保留原触感接口，设备不支持振动时不影响游戏输入。
 pub(crate) fn touch_feedback(full: bool) {
     let _ = with_activity(|env, activity| {
