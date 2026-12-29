@@ -48,7 +48,7 @@
 | STK [quest receive] | 18 | 1 | 1 | 1 | 任务相关可使用物品，任务接取链待证 |
 | STK [avatar jewel] | 19 | 511 | 507 | 507 | 装扮徽章，以 A/B/C/D/S 孔位掩码匹配 |
 | STK [unlimited etc] | 20 | 2 | 2 | 2 | 独立类型，使用次数/期限/结算待证 |
-| STK [disguise] | 21 | 18 | 18 | 18 | 变身相关物品，动作替换/生命周期待证 |
+| STK [disguise] | 21 | 18 | 18 | 18 | 城镇 COS。NPC 移动时解除，怪物分待机和移动，期限取整数表第二项（秒） |
 | STK [global effect] | 22 | 3 | 3 | 3 | 独立全局效果类型，范围/组队结算待证 |
 | STK [expert town potion] | 23 | 4 | 4 | 4 | 独立副职业城镇药剂类型，模式限制/效果执行待证 |
 | STK [contract] | 24 | 0 | 0 | 0 | EXE 有独立编号，当前注册 PVF 未发现该类型正文 |

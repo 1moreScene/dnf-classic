@@ -1,0 +1,275 @@
+{
+  "version": 50325,
+  "exe_sha256": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "file_sha256": {
+    "equipment/equipment.lst": "32303bfa816c9586fd6e037f963fa8d424f7eb60fd45e973550264cbffaa4520",
+    "equipment/character/swordman/weapon/hsword/n_sswd_soldros.equ": "a9ed020e576b62e33aaa86f0d73c67acea800e85afa2939da836eeb3415c67cb",
+    "skill/swordman/fastequip.skl": "b7d26cd118d1672d4c7914323236d17286d5f24f288fef5a650fe14b25f4a018"
+  },
+  "ranges": {
+    "game_mode": [
+      "441A70",
+      "441AB6",
+      "a51ad76bb873b809e1e511e6df2fe10c5e83bcc1a79e782b84491d34bd71b2ee"
+    ],
+    "ranged_defense": [
+      "59FB20",
+      "59FB80",
+      "3cc9cf9addbd73c4219d7889559a38ee4fa46d0896ae923051000ac1b1de8ecc"
+    ],
+    "destroy_heart": [
+      "5A7C10",
+      "5A7CDD",
+      "ab0e494d2e9cca25521ba125a1467bf1f1ee660957f60a7e8b1251474be4b135"
+    ],
+    "request_hp": [
+      "4BE060",
+      "4BE200",
+      "49f11658013eb0e483cc4a2ac9ee115e56d8b3a55afc5620e62af25b37073d9e"
+    ],
+    "character_hp": [
+      "4EF530",
+      "4EF6E2",
+      "7cede8f61b0143278570d7c0c4032012d4f9cf7c45ad9592a245488e8769533a"
+    ],
+    "monster_hp": [
+      "507180",
+      "5072A0",
+      "802c57f0c923fcf8b61362684b31d0f6f8af2d1bb15a54ca4b82311fc654b7e9"
+    ],
+    "gravity_acceleration": [
+      "58D770",
+      "58D875",
+      "f10a1ccd08d6fb2d24f929615999f54a4da5f5ed7a6c769e9ca2b6841b4760c6"
+    ],
+    "dragon_ball": [
+      "5A6ED0",
+      "5A7980",
+      "46dc42d3c4e7ee1143a253058538916105fbab4eb5b53da67cf07c0c93cab125"
+    ],
+    "undead_aura": [
+      "5A68E0",
+      "5A6B63",
+      "b6b91ad2454a64cb7da72dffb4454335dcea7c1af3acd7e6aecb50f9292f25cb"
+    ],
+    "mage_equipment": [
+      "5A1130",
+      "5A2140",
+      "04bbcb0e68cb702d0aeee143dbb6d740ff99581ef7787d0d9fdd4e3531851007"
+    ],
+    "fortune_coin": [
+      "5A2B30",
+      "5A2EF0",
+      "2def5cb90200bc602cb0f8154c8cbdf6ca9fdac694c90494f0f593aa62e8a6ba"
+    ],
+    "combo": [
+      "5A6410",
+      "5A6860",
+      "b51e5710a9e6006a0f5f9e10741a5cf0521ffcae879953ca77d3af1f0fcf1577"
+    ],
+    "status_equipment_walk": [
+      "52ABB1",
+      "52ABEA",
+      "202d3d763d0f874a3a0e9f5538475aa1d2a4da1fcf058327cfa5703b3bf2dcc3"
+    ],
+    "snake_armlet": [
+      "59FE60",
+      "59FEAF",
+      "ce7c03822fb32465a9354e56a28729662e3e94963897dd94bb81ba4a2432564b"
+    ],
+    "registration": [
+      "58DF90",
+      "58F280",
+      "b41455db182b3e340405fb4658cf129a8d9bc37f6612dbca91b0509d2d462ab5"
+    ],
+    "timed_status": [
+      "5910A0",
+      "5921C0",
+      "10928eda9711ca05993ed65739b062f4f70a3f1ca55c0066f9eae1c756759de1"
+    ],
+    "bone": [
+      "59F8D0",
+      "59FAA7",
+      "b9c5a6bee2cea22d57f7f879c5a9e3552a3b814708471d62d34b7486d815b1b1"
+    ],
+    "lala": [
+      "5A0850",
+      "5A09C0",
+      "c6374e3ded23589e1ade3685674b71c22864c6a9e7d1a437e7eac522ed30b85b"
+    ],
+    "growth": [
+      "5A38A0",
+      "5A3EB0",
+      "d7a871f73d0bd574b4d1a50f65ddf33eee381195418487e9df35a351b40fbe26"
+    ],
+    "status_and_short_swords": [
+      "5A4880",
+      "5A5500",
+      "e91df04220888cf8e3bbe19e608a7c800be9a16c4f8b4a397890a5e0a4b93264"
+    ],
+    "jammer_and_heart": [
+      "5A7B40",
+      "5A7D00",
+      "c2ba917d8a8808b0f11e057f08c9648ea56b357d520c390a2d2609f79bf5c93a"
+    ],
+    "factory": [
+      "597059",
+      "59E000",
+      "80ed14df899bc4982fee5b8cfcf7f0c9e57cddb52f4d8022eb1c5ad079fb6309"
+    ],
+    "constructor_and_update": [
+      "5A3240",
+      "5A34C0",
+      "5eae9bea5aeca6bb5115142432c2df11a2ac9ae00f9b2acfd9c8d2d885287097"
+    ],
+    "wear_and_remove": [
+      "5A5210",
+      "5A5283",
+      "b9e776a75700dbdc5839bdbb66feccf74dbfb24cce9c8ef5a2088c7877366735"
+    ],
+    "deadline": [
+      "459DF0",
+      "459E3F",
+      "4284bd5eb32c1d8e0c915f544a40b369f6c26ea75723492de97aec4670aca401"
+    ],
+    "wear_weapon": [
+      "4DEB40",
+      "4DEBB0",
+      "8ba95db6f63e4c80253cbd9ce9a6e3f693cc03d95bfdce54412ee84a7dbba259"
+    ],
+    "physical_attack": [
+      "5B0AE7",
+      "5B0B2A",
+      "54d170c061ad4b08a2067e310c2d75e53c6271f8aa09c838bd3ad1298f0d78a9"
+    ],
+    "skill_modifier": [
+      "562450",
+      "562690",
+      "d3d425b0676ebdc75d205d8cbde12ff5c976138ef1b925e7b8c6a18135ea3dec"
+    ],
+    "equipment_time": [
+      "77D3C0",
+      "77D490",
+      "4f697f3503c4344a1226487e33ed15781dc0d86163e83e5c2d99709c3ff8db05"
+    ]
+  },
+  "registered": 24332,
+  "common_598590": 24113,
+  "specific": 219,
+  "sites": 148,
+  "classes": 83,
+  "event_registrations": 44,
+  "status": {
+    "旧版排除": 75,
+    "第二批接入": 71,
+    "本次接入": 46,
+    "已有接入": 25,
+    "脚本复核": 2
+  },
+  "equipment_txt_sha256": "34a9f35ae7f32a38632767f305490ca82af5ac51df51eb636f21d7a5a583bfeb",
+  "description_sha256": "348d6eb883d7eec46a85e132838024afb84522871a4039549dfc77895b9a70e9",
+  "mode_rules": {
+    "checked": 22873,
+    "excluded": 1459,
+    "[then][reduce probability at pvp module]": 5,
+    "[then][reduce duration at pvp module]": 38,
+    "[then][reduce duration to human armor at pvp module]": 63,
+    "[set ability][then][reduce probability to human armor at pvp module]": 9,
+    "[if][module]": 47,
+    "[set ability][then][reduce duration at pvp module]": 7,
+    "[set ability][then][reduce duration to human armor at pvp module]": 3,
+    "[then][reduce probability to human armor at pvp module]": 20,
+    "[set ability][then][reduce probability at pvp module]": 2,
+    "[if][disable pvp]": 3,
+    "missing_explanations": 1,
+    "with_rules": 161,
+    "descriptions": 36,
+    "unresolved": [
+      [
+        29701,
+        "<3::detail_explain_29701>"
+      ]
+    ],
+    "script_materials": {
+      "14897": [
+        [
+          "杰诺的诅咒头盔",
+          3033,
+          10
+        ]
+      ],
+      "20125": [
+        [
+          "塔拉库沓的证明",
+          3037,
+          1
+        ]
+      ],
+      "22120": [
+        [
+          "莫纳亨之誓言",
+          3037,
+          2
+        ]
+      ],
+      "28282": [
+        [
+          "无轩之散魄",
+          3037,
+          5
+        ]
+      ],
+      "29716": [
+        [
+          "无轩之斩魄",
+          3037,
+          5
+        ]
+      ],
+      "31710": [
+        [
+          "无轩之湮魄",
+          3037,
+          5
+        ]
+      ],
+      "32290": [
+        [
+          "吞日者",
+          3037,
+          1
+        ]
+      ],
+      "33385": [
+        [
+          "无轩之幻魄",
+          3037,
+          5
+        ]
+      ],
+      "33678": [
+        [
+          "安格雷赫的召鼠笛",
+          3037,
+          2
+        ]
+      ],
+      "35076": [
+        [
+          "无轩之净魄",
+          3037,
+          5
+        ]
+      ],
+      "36273": [
+        [
+          "狮王之心",
+          3037,
+          10
+        ]
+      ]
+    }
+  },
+  "mode_sha256": "b458051748325ab519789293ef12ac9a86691e90b4f32c0cfb63746046409a45",
+  "tsv_sha256": "e106cffbc3b86942948af935dd779c0ddb17219bbe8cd3506ed87be89908f1d0"
+}

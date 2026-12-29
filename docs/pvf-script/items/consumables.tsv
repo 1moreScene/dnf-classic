@@ -2,9 +2,9 @@
 0	金币	其他消耗品	Gold	[waste] 0	1				stackable/gold.stk	f9250d5ec820ce9eca54e2593f45748cac0480afac9c2d991a5eda88bd83ee3f
 8	雷米的援助	派生恢复	Remy's Touch	[waste] 0	1	10000	2	[npc gift disallowance] 1	stackable/cash/hands_remy.stk	11d4fe67d674b593dd15d679f527690f420affcc0fb689c199223af2b9a15969
 10	猫头鹰	其他消耗品	1x Owl Coupon	[waste] 0	1	10000		[npc gift disallowance] 1	stackable/cash/owl.stk	286072597f130f4aa029606ad43f9666592866bca03341434fad90fc6e7ac3dc
-36	服务器喇叭	其他消耗品	Echo Megaphone	[waste] 0	1			[cash] 700 [npc gift disallowance] 1	stackable/cash/megaphone_heartbeat.stk	e28a5d405a1202ab10f4e7a660034ddf5d7dc364c158046521b1d0e8746bfbc4
-37	频道喇叭	其他消耗品	Megaphone	[waste] 0	1			[cash] 300 [npc gift disallowance] 1	stackable/cash/megaphone_echo.stk	1c74744fbb022370c81d306391e3d049d069adeed18ef8fd47f54d3d84ebe1ce
-42	复活币	其他消耗品	Life Token	[waste] 0	1			[npc gift disallowance] 1	stackable/cash/coin_general.stk	5d1f441e640b8115f3336aae3f463d13651b10a2f484ef846c2579f8913bf5eb
+36	服务器喇叭	喇叭	Echo Megaphone	[waste] 0	1			[cash] 700 [npc gift disallowance] 1	stackable/cash/megaphone_heartbeat.stk	e28a5d405a1202ab10f4e7a660034ddf5d7dc364c158046521b1d0e8746bfbc4
+37	频道喇叭	喇叭	Megaphone	[waste] 0	1			[cash] 300 [npc gift disallowance] 1	stackable/cash/megaphone_echo.stk	1c74744fbb022370c81d306391e3d049d069adeed18ef8fd47f54d3d84ebe1ce
+42	复活币	复活币	Life Token	[waste] 0	1			[npc gift disallowance] 1	stackable/cash/coin_general.stk	5d1f441e640b8115f3336aae3f463d13651b10a2f484ef846c2579f8913bf5eb
 51	无限猫头鹰	其他消耗品	Carrier Owl	[unlimited waste] 0	1	300000		[npc gift disallowance] 1	stackable/cash/owl_unlimited.stk	5c6070969a8d13895fcfc24fdbcae961d838636629e15aea1821b30a007da8ae
 133	5000点购物券	账号点券	5K NX Gift Certificate	[waste] 0	1			[npc gift disallowance] 1	stackable/cash/ticket_5000cera.stk	2d5d6177a935bb5c4039a0885c41f815c1f9f0cb61f863835653bd95bce92aa9
 134	10000点购物券	账号点券	10K NX Gift Certificate	[waste] 0	1			[npc gift disallowance] 1	stackable/cash/ticket_10000cera.stk	382bed3b3c9dc23431b3789f892b70f84440113efb414c8567ceecf38dad6592
@@ -47,7 +47,7 @@
 1030	魔力之语药水	属性变化	Mana Whisper Flask	[waste] 4	18	10000	10	[stat change] + 15 magical attack [stat change duration] 60000 party	stackable/flask_whispermana.stk	d074b0b9908d0dfd15c10cc229e2d7d5151bdaee4dcf6207e7b8e09f88e34930
 1032	索西雅特制的精灵啤酒	恢复	Siusha's Elven Beer	[waste] 1	1	10000	2	[hp recovery] + 80 1000 myself [mp recovery] + 80 1000 myself	stackable/susia_beer.stk	549f678dded0c6a140275eb3df1a3f7e764940cb1beae3933a19d9a1fd9f201b
 1033	索西雅特制的精灵葡萄酒	恢复	Siusha's Elven Wine	[waste] 1	1	10000	2	[hp recovery] + 120 1000 myself [mp recovery] + 120 1000 myself	stackable/susia_wine.stk	d02436271a65c843e95b104e82b7132c253fdf6d5223ba2d874550db2001a10f
-1047	命运硬币	其他消耗品	Fortune HP Coin	[waste] 1	1	10000	10		stackable/ftcoin.stk	cebb9e6234b61e65c8fe0b206af3818a2c469576f63c2077400909ca457bd828
+1047	命运硬币	命运硬币	Fortune HP Coin	[waste] 1	1	10000	10		stackable/ftcoin.stk	cebb9e6234b61e65c8fe0b206af3818a2c469576f63c2077400909ca457bd828
 1048	天空之城泉水	恢复	Sky Tower Mineral Water	[waste] 4	15	10000	0	[hp recovery] + 260 1000 myself	stackable/ptn_scwater.stk	02873771cd33d00ab7566a67e196256fcd94a4d6e1a9870554fbeb8da7f0be82
 1049	天空之城露水	恢复	Sky Tower Dew	[waste] 4	15	10000	1	[mp recovery] + 130 1000 myself	stackable/ptn_scdew.stk	c0be5baaae6687c7d86d9fcae785ada0471da07de3bc60ee59f6db8748975301
 1050	眩晕恢复剂	恢复	Stun Recovery Potion	[waste] 4	1	10000	10	[active status recovery] stun 55 myself	stackable/ptn_stun.stk	c5b1d993a524bdc82723d79b3a3edc7d743bfc9fee37e042d9ed23be0a629592
@@ -124,7 +124,7 @@
 1138	团结角笛	召唤怪物	Horn of Solidarity	[waste] 0	1	120000	11	[monster summons] 600 41 45 120000 2	stackable/horn_solidarity.stk	89f449db32bf8b0869e72b031540dae7117832b872e45c338763fdd451a272b4
 1139	咆哮角笛	召唤怪物	Roaring Horn	[waste] 0	1	120000	11	[monster summons] 1016 46 50 120000 2	stackable/horn_roar.stk	543ec44237478d494cde8d87c9714075bf7844abb2236a17b65746b2afb062cd
 1140	班图角笛	召唤怪物	Bantu Horn	[waste] 0	1	120000	11	[monster summons] 1012 53 57 120000 2	stackable/horn_bantus.stk	ca1aa85c593bbe2d982148d0e38a9e76d5cbd6e5af6ad9dab55028f0abccfabb
-1142	霸体药剂	其他消耗品	Super Armor Potion (Mon)	[waste] 0	3	10000	10	[buff] superarmor 600000 myself	stackable/potion_superarmormon.stk	7f9be530015c1317fd398634166f78b9c645834e47347db91c8ef5016fa4bccb
+1142	霸体药剂	霸体	Super Armor Potion (Mon)	[waste] 0	3	10000	10	[buff] superarmor 600000 myself	stackable/potion_superarmormon.stk	7f9be530015c1317fd398634166f78b9c645834e47347db91c8ef5016fa4bccb
 1143	混沌王牌 : 麦瑟·莫纳亨	召唤怪物	Summon: Michelle the Telekinetic	[unlimited waste] 0	1	86400000	101	[cooltime maintenance] 1 1 1 [consume item] 3037 1 3034 1 [monster summons] 61335 49 49 60000 1	stackable/chaotictrump_michelle.stk	ef203b3b4933eb9069daad0a89203a7d0436f3c59504a5313000fffc55733862
 1144	混沌王牌 : 漫游枪手麦吉	召唤怪物	Summon: Ranger McGee	[unlimited waste] 0	1	86400000	101	[cooltime maintenance] 1 1 1 [consume item] 3036 1 [monster summons] 61334 45 45 60000 1	stackable/chaotictrump_mcgyver.stk	e4b8c1380c0a72a101d4e9ff6f08e34e3b94afd6fdc473b9b64fd652a9de2bbb
 1145	混沌王牌 : 狄鲁伊德	召唤 APC	Summon: Druid Mia	[unlimited waste] 0	1	86400000	101	[cooltime maintenance] 1 1 1 [consume item] 3035 1 [summon apc] 5603 47 47 60000 1	stackable/chaotictrump_mia.stk	105827ec2f5b62b8a5f8c709a5d1695bd3c0f6fd1466cd313c64cbd8cc9aa340
@@ -156,12 +156,12 @@
 1171	新手疾病解除药剂	待支持 [except status recovery]	Beginner Disease Recovery Potion	[waste] 0	1	10000	10	[except status recovery] disease 20 myself	stackable/ptn_nbdiseaserecovery.stk	7d0f06fb4e9e3e8bf96818cd2f1949ae9cdd099eb6093c335120e1a4767cf2ae
 1172	普通疾病解除药剂	待支持 [except status recovery]	General Disease Recovery Potion	[waste] 0	15	10000	10	[except status recovery] disease 40 myself	stackable/ptn_cmdiseaserecovery.stk	b85047c2b4c7bd2151f019899a7be3de40eebd904b1b90dc89bdf3bde16336b2
 1173	专家疾病解除药剂	待支持 [except status recovery]	Expert Disease Recovery Potion	[waste] 0	35	10000	10	[except status recovery] disease 60 myself	stackable/ptn_pfdiseaserecovery.stk	aae26299afe45a1bb58ed8687825e40ede7ef35839a388b57c444cc2f4bf0e7f
-1174	新手精神支配解除药剂	待支持 [except status recovery]	Beginner Brainwash Recovery Potion	[waste] 0	1	10000	10	[except status recovery] mindcontrol 20 myself	stackable/ptn_nbmindcontrolrecovery.stk	d5d0446db3c5c591ddb28f2b844ad001740df737088e27918a31948af6628f62
-1175	普通精神支配解除药剂	待支持 [except status recovery]	General Brainwash Recovery Potion	[waste] 0	15	10000	10	[except status recovery] mindcontrol 40 myself	stackable/ptn_cmmindcontrolrecovery.stk	8e1d46faae46629c2029ce112d085dba90f2e229e1dacba18e40625c43edc578
-1176	专家精神支配解除药剂	待支持 [except status recovery]	Expert Brainwash Recovery Potion	[waste] 0	35	10000	10	[except status recovery] mindcontrol 60 myself	stackable/ptn_pfmindcontrolrecovery.stk	8301a2de6f9899280a5dff56a09eb42c4a51c4b01864bfa5e8a0062b5d6dbeea
-1177	新手沉默解除药剂	待支持 [except status recovery]	Beginner Silence Recovery Potion	[waste] 0	1	10000	10	[except status recovery] silence 20 myself	stackable/ptn_nbsilencerecovery.stk	0df9b079ea820ec7df01be85c39f1932a42f81ae8d36e2224d169abc9dc1fff3
-1178	普通沉默解除药剂	待支持 [except status recovery]	General Silence Recovery Potion	[waste] 0	15	10000	10	[except status recovery] silence 40 myself	stackable/ptn_cmsilencerecovery.stk	2c25a9eec18e273d9039535788be53d830b6fb2475167124726552e814169ca1
-1179	专家沉默解除药剂	待支持 [except status recovery]	Expert Silence Recovery Potion	[waste] 0	35	10000	10	[except status recovery] silence 60 myself	stackable/ptn_pfsilencerecovery.stk	dd510acb4811c4894fb7e5742e4af497ab99c4c40f0e50bb7dd7d15c63fa4210
+1174	新手精神支配解除药剂	特殊状态解除	Beginner Brainwash Recovery Potion	[waste] 0	1	10000	10	[except status recovery] mindcontrol 20 myself	stackable/ptn_nbmindcontrolrecovery.stk	d5d0446db3c5c591ddb28f2b844ad001740df737088e27918a31948af6628f62
+1175	普通精神支配解除药剂	特殊状态解除	General Brainwash Recovery Potion	[waste] 0	15	10000	10	[except status recovery] mindcontrol 40 myself	stackable/ptn_cmmindcontrolrecovery.stk	8e1d46faae46629c2029ce112d085dba90f2e229e1dacba18e40625c43edc578
+1176	专家精神支配解除药剂	特殊状态解除	Expert Brainwash Recovery Potion	[waste] 0	35	10000	10	[except status recovery] mindcontrol 60 myself	stackable/ptn_pfmindcontrolrecovery.stk	8301a2de6f9899280a5dff56a09eb42c4a51c4b01864bfa5e8a0062b5d6dbeea
+1177	新手沉默解除药剂	特殊状态解除	Beginner Silence Recovery Potion	[waste] 0	1	10000	10	[except status recovery] silence 20 myself	stackable/ptn_nbsilencerecovery.stk	0df9b079ea820ec7df01be85c39f1932a42f81ae8d36e2224d169abc9dc1fff3
+1178	普通沉默解除药剂	特殊状态解除	General Silence Recovery Potion	[waste] 0	15	10000	10	[except status recovery] silence 40 myself	stackable/ptn_cmsilencerecovery.stk	2c25a9eec18e273d9039535788be53d830b6fb2475167124726552e814169ca1
+1179	专家沉默解除药剂	特殊状态解除	Expert Silence Recovery Potion	[waste] 0	35	10000	10	[except status recovery] silence 60 myself	stackable/ptn_pfsilencerecovery.stk	dd510acb4811c4894fb7e5742e4af497ab99c4c40f0e50bb7dd7d15c63fa4210
 1180	新手灼伤解除药剂	恢复	Beginner Burn Recovery Potion	[waste] 0	1	10000	10	[active status recovery] burn 20 myself	stackable/ptn_nbburnrecovery.stk	4873e103a38d2e6972da311a41b8c8b0f6ecf3c8ddb01d5887751b71fdad6fd2
 1181	普通灼伤解除药剂	恢复	General Burn Recovery Potion	[waste] 0	15	10000	10	[active status recovery] burn 40 myself	stackable/ptn_cmburnrecovery.stk	18c53ddffa6fffc587398e00db86e8dae93af934a103d94bc6344d5b46680521
 1182	专家灼伤解除药剂	恢复	Expert Burn Recovery Potion	[waste] 0	35	10000	10	[active status recovery] burn 60 myself	stackable/ptn_pfburnrecovery.stk	9d32e8f5640e5e6dca17a6f923ffa238e906a5a0fa27e9f13847a594eb6a382e
@@ -207,10 +207,10 @@
 7159	卡妮娜的葡萄酱	派生恢复及属性变化	Canna's Homemade Grape Jam	[waste] 1		10000			stackable/event/jam/jam_kannagrape.stk	9dce76d72803935a1abaff6d7eb063dec13c1d242d7cb798951386ac282c7897
 7163	雷米迪亚蛋糕	恢复及属性变化	Lemidia Cake	[waste] 1		10000		[hp recovery] % 20 1000 myself [stat change] % 20 physical attack % 20 physical defense % 20 magical attack % 20 magical defense [stat change duration] 20000 myself	stackable/event/christmas/cake_lemidia.stk	d9f6bdc877a297b6a48cb87b378787ff4cd46f04bb45a499f2b73453faac69cc
 7164	St.M鸡尾酒	恢复及属性变化	St.M Cocktail	[waste] 1		10000		[mp recovery] % 20 1000 myself [stat change] + 150 move speed + 150 attack speed [stat change duration] 20000 myself	stackable/event/christmas/cocktail.stm.stk	4f1cab570a34fdeae6f0d2a34d70855215c7cff02341d930af6cc21ade48a4ea
-7175	生命豆	其他消耗品	Bean of Vitality	[waste] 1					stackable/event/happybean/bean_vitality.stk	7e782612f7e4618c528c1e37b991c63d711b0779e227e82eb2a1ebabbedd55da
-7176	魔力豆	其他消耗品	Bean of Intelligence	[waste] 1					stackable/event/happybean/bean_intellect.stk	da14ca60e6a7bc0a7c41e341416ebfedb8ffb9e7a120317c37219af5d851e08d
-7180	贺年币	其他消耗品	Lunar New Year Token	[waste] 1					stackable/event/newyear/coin_newyear.stk	c8287fe3013b9f97de519d293b44ba8350ce0ac0affd65e1d8c90c029094060b
-7181	硬币册	其他消耗品	Token Book	[waste] 1					stackable/event/newyear/coin_book.stk	8cb93dcf9d715a5667fb34e1231ac85eea65201a95c0a70398c984898a77cecc
+7175	生命豆	派生恢复	Bean of Vitality	[waste] 1					stackable/event/happybean/bean_vitality.stk	7e782612f7e4618c528c1e37b991c63d711b0779e227e82eb2a1ebabbedd55da
+7176	魔力豆	派生恢复	Bean of Intelligence	[waste] 1					stackable/event/happybean/bean_intellect.stk	da14ca60e6a7bc0a7c41e341416ebfedb8ffb9e7a120317c37219af5d851e08d
+7180	贺年币	复活币	Lunar New Year Token	[waste] 1					stackable/event/newyear/coin_newyear.stk	c8287fe3013b9f97de519d293b44ba8350ce0ac0affd65e1d8c90c029094060b
+7181	硬币册	复活币	Token Book	[waste] 1					stackable/event/newyear/coin_book.stk	8cb93dcf9d715a5667fb34e1231ac85eea65201a95c0a70398c984898a77cecc
 7185	幸运糖果	派生恢复	Lucky Candy	[waste] 1		10000			stackable/event/whiteday/candy_lucky.stk	a269a65fd6e8f8eeb9b78b0b3ab8a2d4000b001d4ede2db57a6f95912ab35418
 7186	祝福糖果	派生属性变化	Enchanted Candy	[waste] 1		10000			stackable/event/whiteday/candy_blessing.stk	125a71b8c72771a9b20553c2a30038635377834f30c5a6cdb722afebf3c281f8
 7194	汝智之踢脚	恢复	Yeoji's Kick	[waste] 1		10000		[hp recovery] % 30 1000 myself [mp recovery] % 30 1000 myself [my status] stun 5 2000 25	stackable/event/dnfradio/kick_yeoji.stk	1ba75e2de5567358876110f98fc4ce50b9afaa21ae24a507c0c4cc0e9eaaaca2
@@ -305,7 +305,7 @@
 7570	少女们的手势	待支持 [use item emoticon index]	Gesture of Girls	[waste] 0	1	1000		[hp recovery] % 20 5000 myself [use item emoticon index] 41	stackable/event/girls/girls_hands.stk	ca7b4cda5053b5fd4e4c84da62ee9b267eb451aae8ed969f59a083c7eac4c736
 7571	女孩儿们的脚动作	待支持 [use item emoticon index]	Footstep of Girls	[waste] 0	1	1000		[mp recovery] % 20 5000 myself [use item emoticon index] 40	stackable/event/girls/girls_footstep.stk	8d421cfb51297b025dd6cc7b354a88e5a5c7276d991a350070785c66777f6da2
 7573	神奇的红酱	恢复	Mysterious Jam	[waste] 0	1			[hp recovery] % 10 1000 myself [mp recovery] % 10 1000 myself	stackable/event/common/jam_wonderfulred.stk	e01cef11bab9f866fdb84b2b0ab6611e6fbec0100c4f940dae02e74eea72adc9
-7575	吉祥心币	其他消耗品	Lucky Heart Coin	[waste] 0	1	10000		[int data] 70 0 40 10 100	stackable/event/childrenday/coin_luckyheart.stk	4321aca5a3ae4b8c56935ba27198940c0a2866a1492468d65ebf59ffa2b90f20
+7575	吉祥心币	命运硬币	Lucky Heart Coin	[waste] 0	1	10000		[int data] 70 0 40 10 100	stackable/event/childrenday/coin_luckyheart.stk	4321aca5a3ae4b8c56935ba27198940c0a2866a1492468d65ebf59ffa2b90f20
 7582	爱情婚礼手机	其他消耗品	Lovely Wedding Phone	[waste] 0	1				stackable/event/childrenday/phone_lovelywedding.stk	94dbbf4c80d312661738a383aa1f9b2d2c37fcbd2c34fc6b807d29b8d42f2d17
 7583	远古精灵的秘药	经验加成	Growth Potion	[waste] 0	1	1800000	99	[effect maintenance] 1 1 1 0 [cooltime maintenance] 1 1 1 [exp bonus rate] 1 [usable period] 3 [stat change duration] 1800000 myself	stackable/event/burning/item_burningq1.stk	0be74cc8847c13c4468b019319571015879901f2412f35c94578878126069eeb
 7584	远古精灵的秘药	经验加成	Growth Potion	[waste] 0	1	1800000	99	[effect maintenance] 1 1 1 0 [cooltime maintenance] 1 1 1 [exp bonus rate] 1 [usable period] 3 [stat change duration] 1800000 myself	stackable/event/burning/item_burningq2.stk	419f1c6fdfe309cc22711093cad8f1f972eb8b91347ebf7ddb2115370a0a1a73
@@ -335,7 +335,7 @@
 2600007	中级智力灵药	属性变化	Medium Grade Intelligence Potion	[waste] 0	46	10000		[effect maintenance] 0 1 1 0 [stat change] + 45 magical attack [stat change duration] 1800000 myself	stackable/professional/potion/nostrum_interintelligence.stk	db79d49e27c7c4df0657cec52cd5054f5942586311a1298b1402ffbdd454824a
 2600008	诺顿的大师HP药剂	恢复	Loton's Great Master HP Potion	[waste] 0	55	10000	0	[hp recovery] + 1000 3000 myself	stackable/professional/potion/ptn_greatmasterhp.stk	4c5e86a7210a3e50e59bf8a063df454894f799d7a75b70343e96028c637548c3
 2600009	罗莉安的大师MP药剂	恢复	Lorien's Master MP Potion	[waste] 0	55	10000	1	[mp recovery] + 800 3000 myself	stackable/professional/potion/ptn_greatmastermp.stk	d9d0360c19f365dce393aa87195fc17405d5aaacdff8264c58ca0f7c7f573040
-2600011	强化的命运硬币	其他消耗品	Premium Fortune HP Coin	[waste] 0	1	10000		[int data] 50 0 30 25 100	stackable/professional/potion/coin_strengthenfortune.stk	20886077ef17ef27d82f59d739e04ccf99b7cb3739144d92acaf0c44904e2b8b
+2600011	强化的命运硬币	命运硬币	Premium Fortune HP Coin	[waste] 0	1	10000		[int data] 50 0 30 25 100	stackable/professional/potion/coin_strengthenfortune.stk	20886077ef17ef27d82f59d739e04ccf99b7cb3739144d92acaf0c44904e2b8b
 2600012	上级生命灵药	属性变化	High Grade Vital Potion	[waste] 0	55	10000		[effect maintenance] 0 1 1 0 [stat change] + 1200 hp max [stat change duration] 1800000 myself	stackable/professional/potion/nostrum_uppervital.stk	1cf328c4928df7dec47a3f0b53c42e5c322c8703d810bbd1acf0fe8f7ee4b02f
 2600013	上级魔力灵药	属性变化	High Grade Mana Nostrum	[waste] 0	55	10000		[effect maintenance] 0 1 1 0 [stat change] + 900 mp max [stat change duration] 1800000 myself	stackable/professional/potion/nostrum_uppermana.stk	f40a527d19bbdc34b7a461dd10201167b6169e56fcd9a51ef48f10f6546da072
 2600015	上级力量灵药	属性变化	High Grade Strength Potion	[waste] 0	55	10000		[effect maintenance] 0 1 1 0 [stat change] + 60 physical attack [stat change duration] 1800000 myself	stackable/professional/potion/nostrum_upperstrength.stk	5eb486da971b1132ee5a8cd1939e55525c63987cf04c54337c01e624e14200c9
@@ -343,12 +343,12 @@
 2600017	抗魔药剂	其他消耗品	Exorcism Potion	[waste] 0	55	10000		[effect maintenance] 0 1 1 0 [stat change duration] 3600000 myself	stackable/professional/potion/nostrum_antidevil.stk	4497c3d4f229f839c5cdb4567f231bb41438e3b418b17933650da88b81c7b22a
 2600018	财宝猎人的药水	其他消耗品	Treasure Hunter's Secret Potion	[waste] 0	1	10000			stackable/professional/potion/ptn_treasurehuntersecret.stk	4d82a548ced77822db0561c5e72579096fa4020530c5693fa0feb00428c311bb
 2600019	鹰眼药水	属性变化	Eagle Eye Potion	[waste] 0	1	60000		[effect maintenance] 0 1 1 0 [stat change] + 50 physical critical hit [stat change duration] 60000 myself	stackable/professional/potion/ptn_eagleeye.stk	d5368a221dee2846a48f47546e680e3b2b80c91015bde510f5524701b7fd1aee
-2600020	神圣祝福药水	其他消耗品	Sacred Blessing	[waste] 0	1	1200000			stackable/professional/potion/blessing_sacred.stk	4c7e09447adbca0e7e5132d8b7446175300e4ce3bd15e687f267f67394c0172c
-2600021	精神刺激灵药	其他消耗品	Mind Stimulant Potion	[waste] 0	1	1800000			stackable/professional/potion/nostrum_mentalstimulus.stk	7bc2148ae7f14d533f99b7d2b89ec50732c538b241a411db08900e6839362f5a
-2600022	霸体护甲药水	其他消耗品	Super Armor Potion	[waste] 0	1	60000		[buff] superarmor 60000 myself	stackable/professional/potion/ptn_superarmor.stk	de5c4aa815b09ccc80c6b2c8acdf5e1828c3b747c5e2ed22f519f73de6bf08ba
+2600020	神圣祝福药水	自动复活	Sacred Blessing	[waste] 0	1	1200000			stackable/professional/potion/blessing_sacred.stk	4c7e09447adbca0e7e5132d8b7446175300e4ce3bd15e687f267f67394c0172c
+2600021	精神刺激灵药	派生属性变化	Mind Stimulant Potion	[waste] 0	1	1800000			stackable/professional/potion/nostrum_mentalstimulus.stk	7bc2148ae7f14d533f99b7d2b89ec50732c538b241a411db08900e6839362f5a
+2600022	霸体护甲药水	霸体	Super Armor Potion	[waste] 0	1	60000		[buff] superarmor 60000 myself	stackable/professional/potion/ptn_superarmor.stk	de5c4aa815b09ccc80c6b2c8acdf5e1828c3b747c5e2ed22f519f73de6bf08ba
 2600023	天堂的HP药剂	恢复	HP Potion of Heaven	[waste] 0	55	10000	0	[hp recovery] % 100 3000 myself	stackable/professional/potion/ptn_heavenshp.stk	ca8226bff427076b54d4393e5692eefd04c300d2fe7aefd19e91f8f6e29eab67
 2600024	天堂的MP药剂	恢复	MP Potion of Heaven	[waste] 0	55	10000	1	[mp recovery] % 100 3000 myself	stackable/professional/potion/ptn_heavensmp.stk	b81b0a7046a63eb1521312e085f8649b27e8a86666149ce4038fdbdcd8807762
-2600027	神灵的庇佑	其他消耗品	Immortality Formula	[waste] 0	1	1800000			stackable/professional/potion/protection_god.stk	754f79abd3acb9eb90d7e11849f51d69451fb99a29ec25474b76c4a56a144856
+2600027	神灵的庇佑	透明及保护	Immortality Formula	[waste] 0	1	1800000			stackable/professional/potion/protection_god.stk	754f79abd3acb9eb90d7e11849f51d69451fb99a29ec25474b76c4a56a144856
 2600028	天堂的痊愈药剂	恢复	Divine Revival Formula	[waste] 0	55	10000	0	[hp recovery] % 100 3000 myself [mp recovery] % 100 3000 myself	stackable/professional/potion/ptn_perfectcureheavens.stk	8b04d828493a7cae1d14e6d61ba0b821db74911e2d811536dd103d7b8391ec1a
 2600029	阿拉德初阶格斗家	召唤 APC	Average Fighter	[waste] 0	25	900000	100	[sub type] 2 [summon apc] 5405 25 25 900000 1	stackable/professional/puppet/fighter_commonarad.stk	ecfa53c05b97be194bd9e91108ba48355372597ff5ba3c2db0b39b6d2a29d1a6
 2600030	奥斯巴·格林尼达	召唤 APC	Grenadier Ashiba	[waste] 0	25	900000	100	[sub type] 2 [summon apc] 10407 25 25 900000 1	stackable/professional/puppet/grenader.stk	5f6b1b2e0b831a1126f76a4214eec211627bdd2871f4ccc64fe9a0da3f33e2d9

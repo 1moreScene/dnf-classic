@@ -1,0 +1,310 @@
+编号	原中文名或原文	STK 类型	状态	用途	待补功能或限制原因	注册路径	正文 SHA-256
+4	普通金库	[etc]	原版路径待证	旧金库档位	对应旧档位及其升级路径待证，已有金库升级物品另行结算	stackable/cash/store_basic.stk	31070cd50e7c1e6a0cf627338c8daa8209be89bba2a91f7f45b23016dcf95a66
+5	铜质金库升级工具	[etc]	原版路径待证	旧金库档位	对应旧档位及其升级路径待证，已有金库升级物品另行结算	stackable/cash/store_copper.stk	72b5db30dd12c490276f77fe3c7a51deb1058af8716e5b8711960eb642b10342
+6	银质金库升级工具	[etc]	原版路径待证	旧金库档位	对应旧档位及其升级路径待证，已有金库升级物品另行结算	stackable/cash/store_silver.stk	edb55894462036ecb92aed10a4d627d88afc03338381c0a99e5f6f8c5edf204c
+7	黄金金库升级工具	[etc]	原版路径待证	旧金库档位	对应旧档位及其升级路径待证，已有金库升级物品另行结算	stackable/cash/store_gold.stk	fbc945d1af94ff6c5301ab1bfbd8f1978dac67b8245da0907e918f1c9c9dd723
+9	冒险家礼包 1	[etc]	前置功能	冒险家礼包	冒险家资格、有效期与原权益发放	stackable/cash/package_adventurer.stk	dbb2693b850040824966b943c0261addece80762880a68c96acd72c9e7a0d585
+10	猫头鹰	[waste]	前置功能	猫头鹰	副本内金库会话、金库下落物件、按金库等级结算冲击波及组队同步	stackable/cash/owl.stk	286072597f130f4aa029606ad43f9666592866bca03341434fad90fc6e7ac3dc
+11	冒险家礼包 2	[etc]	前置功能	冒险家礼包	冒险家资格、有效期与原权益发放	stackable/cash/package_vacation.stk	96adb7b5bf8c416fac7668765c0a5776d1eda2ca6d4aa6c337885f403518bb3b
+14	黄金蜜蜡	[etc]	前置功能	黄金蜜蜡	装备再封装次数跨交易和仓库持久化、可封装校验及耗蜡规则	stackable/cash/candle_goldwax.stk	00130c79bf9e3e563bad690a75dc27e94b0e433a5c6cbf06777b11fc6e711f3f
+16	阿拉德大陆商贸许可证	[etc]	前置功能	商贸许可证	城镇个人商店的授权、到期及交易结算	stackable/cash/shop_private.stk	b4ee4ac05b6b60e27d615a09bd40dc3c09dac96ee97f62108ed89e1f66bf9a91
+18	勇猛之契约	[etc]	前置功能	契约	对应三类契约权益和到期回收，当前已支持的契约中无此登记	stackable/cash/atk_fighter.stk	abc72102890f5f95f979a95656520e47fe06b1d1bc4d6d07c5dbf00d31023616
+19	守护之契约	[etc]	前置功能	契约	对应三类契约权益和到期回收，当前已支持的契约中无此登记	stackable/cash/def_fighter.stk	ad8cdc2ee9a3532a6e2023ec0771e3f9f1055986bb9f509275b14229cd04e56b
+20	祝福之契约	[etc]	前置功能	契约	对应三类契约权益和到期回收，当前已支持的契约中无此登记	stackable/cash/magicdef_fighter.stk	42d97892c614948ee1f9fcb27a35c4df94526f03d220d167b889df0af52744e7
+21	装扮合成器	[etc]	前置功能	装扮合成器	同部位装扮组合校验、随机合成表、适用期限与原子发放	stackable/cash/cube_bind.stk	2dbf8271d800c61490dcb514a416a8cc825bfcd372a85b94e77ca49b6bcf77d5
+22	成员店礼品	[etc]	活动依赖	成员店和挑战者礼品	原购买渠道及对应的疲劳值权益	stackable/cash/memshop_premium1.stk	6b113fa4b74096331b458213f4d06faf0b5d5bcffc5fc4b72a8f3045ccf77825
+23	成员店礼品	[etc]	活动依赖	成员店和挑战者礼品	原购买渠道及对应的疲劳值权益	stackable/cash/memshop_premium2.stk	c264aa5f2d67820f11f0a4f11844ea1268926692a8073c4f358134b31afb47db
+24	크리쳐 먹이	[feed]	前置功能	宠物喂食	饱食度、宠物状态变化与背包扣料	stackable/cash/creature/creature_food.stk	2ba6cf42b518e8d2ecd0d287c5283893f1a0ad893150cb38d84136e893e5af73
+25	리네임 카드	[creature]	前置功能	宠物改名	已装备宠物名称校验、保存及显示同步	stackable/cash/creature/rename_card.stk	3d7fd899e86bdf486e8a324b679be39909a6e6096c75885b549a72451486dce5
+26	크리쳐 유지 권한서	[creature]	前置功能	宠物转永久	体验期限校验、实例转永久及到期回收	stackable/cash/creature/creature_mainauthor.stk	ca59180c9a40866e3c1a24483d9d969a2b496be7d217c51c4ea3b4f616fa0303
+29	挑战者礼品	[etc]	活动依赖	成员店和挑战者礼品	原购买渠道及对应的疲劳值权益	stackable/cash/premium_challenger.stk	000cec64e10599d38fb2dbd06af238db490b91e0f6b06d142f6b704fe22324c5
+38	鬼剑士福包	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/cash/luckybag_swordman.stk	9e68b1d79df6a4d40b88f84bf6d4a59f6e2742eec91d4805f7144c02b37d0aef
+39	格斗家福包	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/cash/luckybag_fighter.stk	e8ed0db7e592f3e98199a089418da43ee633ac25a96c35f6b16f5bc6875337ca
+40	神枪手福包	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/cash/luckybag_gunner.stk	ea31b1700911aeb47cca967f66a7a1057703057d4650bca0c82dce6627e5d493
+41	魔法师福包	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/cash/luckybag_mage.stk	d05b7e194704bb6c51ed3250fa53d8e5f2cdbdaa6b284ffcd1b52dac17874c67
+48	优惠卡	[etc]	前置功能	优惠卡	商城按账号优惠期计价与扣款	stackable/cash/insurance_safediscount.stk	13af93a81c955c279ccff8c6f1a9cda0bfb69508728016cb5709408c19ce51a0
+51	无限猫头鹰	[unlimited waste]	前置功能	猫头鹰	副本内金库会话、金库下落物件、按金库等级结算冲击波及组队同步	stackable/cash/owl_unlimited.stk	5c6070969a8d13895fcfc24fdbcae961d838636629e15aea1821b30a007da8ae
+52	野生力量套装 (熊)	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/cash/wildavatar_bear.stk	2ae11ccf5f6e5d59086d276677646e1e8addafc293a25aec39961b4a39f716ba
+53	野生力量套装 (狐狸)	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/cash/wildavatar_fox.stk	0081f69b8c0f9833b009f0df6b29e333f6a8a938afb4c848d13be224a91abba6
+54	野生力量套装 (麒麟)	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/cash/wildavatar_giraffe.stk	5bba8646f6969270d8f900e7149b4bb690f850de8e928f9f2f9cfecb720bf3de
+55	野生力量套装 (猫)	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/cash/wildavatar_cat.stk	a759111cd353685e85c537d906be1fbf356514b65aad2115271ef1c8d0d671e0
+56	野生力量套装 (狮子)	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/cash/wildavatar_lion.stk	7328e1e79fd9c67a37e550585dbd96ead75cbd9551b3f7c171676272d49866e6
+63	海之勇者礼包 1 (鬼剑士)	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/cash/seahero_sm.stk	674f19eb43f7888b7d6920f71f37deafaa642cf1d55f7348944810aeb5f859d9
+64	海之勇者礼包 1 (格斗家)	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/cash/seahero_ft.stk	3c65d25f6230d70fc7930ecefa6137f88e723982e2bd4ab8cda002542e66192b
+65	海之勇者礼包 1 (神枪手)	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/cash/seahero_gn.stk	638f4900e21eb16463c07715733741d857fadd59451574677144ec6aed9cb595
+66	海之勇者礼包 1 (魔法师)	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/cash/seahero_mg.stk	3e2e62d8806e7efd7a9f31db88f0b27ac0d6198699162898666cc3aec928fd5f
+67	海之勇者礼包 1 (圣职者)	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/cash/seahero_pr.stk	19a08f5dd0451a5b2a8244746195abe8fd226697d9e16e7a764810cb8e3027b6
+69	海之勇者礼包 2 (鬼剑士)	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/cash/seahero_sm2.stk	90f8e8ada0fb70617abfb893dbe3e1378f7346825ca197bab1d382f3f2f91caf
+70	海之勇者礼包 2 (格斗家)	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/cash/seahero_ft2.stk	344fc4b059457d030c2dd3169877cbe82c0f8c59c7ec7b3fcfd946859ed6eb05
+71	海之勇者礼包 2 (神枪手)	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/cash/seahero_gn2.stk	a11abd497375bfca96f326375224f83961562d135049ac9adf45cf83e8596ea3
+72	海之勇者礼包 2 (魔法师)	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/cash/seahero_mg2.stk	f36e1f95d3f57cb5d686ae1052d4768e5e2ee3e2ad4204dcae99cb000762a62f
+73	海之勇者礼包 2 (圣职者)	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/cash/seahero_pr2.stk	a669afa467ca0ce5a5712755dbdb84fdc4fcfd450420138c91c83a3ab758d55f
+86	活动用，不使用	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/cash/christmas_inboostersm.stk	bfb9e203ad196cd72a07e215f2e3dc0167288843d453b55ae24592c60bd443bb
+89	活动用，不使用	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/cash/christmas_inboosterft.stk	71a82afd1d36ef55851a4953f10a5dd79990f493b8cd5c4af4c91618d5e87347
+92	活动用，不使用	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/cash/christmas_inboostergn.stk	eea3f0d9b4f30629cdbdf06e0d36fe7ae8656e428dde8dc255180f01d74509ff
+95	活动用，不使用	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/cash/christmas_inboostermg.stk	b747c9b8af5b32926c526d11e44e135845f8c5d387282db067eeeea3ed6241f6
+98	活动用，不使用	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/cash/christmas_inboosterpr.stk	398ee6bd9c981ed08d353ca7dbe49a57ec334090d2e85eef62add9c55f51b6c0
+114	活动用，不使用	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/cash/booster_inpuppet.stk	457f749956a429ed2d4f0da9a9b6a016dff86889d25781af076b8f69b6109635
+137	拍卖行优惠券 (功能)	[etc]	前置功能	拍卖行优惠	上架额度及手续费权益和到期恢复	stackable/cash/ticket_premiumauction.stk	fd5ec855f56fdd72cd3c0c65923a1416aeaf73be29a48fb1ad8bfe94fecdd211
+153	挑战者礼包 2008 ：鬼剑士	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/cash/package_challenger2008sm.stk	c822fc06ce3abd41f1969eb9871387063db3ebc54eb19bd46aace167b63eb43c
+154	挑战者礼包 2008 ：格斗家	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/cash/package_challenger2008ft.stk	6680226b8e6b3a1a6620cfb83d127d14912e2623c9b80d078f584e2aafe5894a
+155	挑战者礼包 2008 ：神枪手	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/cash/package_challenger2008gn.stk	d5f1c171f20bea3747c7b9171f0bb1545b47265882b333f3649910b7fea701b0
+156	挑战者礼包 2008 ：魔法师	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/cash/package_challenger2008mg.stk	d968487452906b33f481158c47acc3560a764f17bd547ffbb2bc8135d29e0019
+157	挑战者礼包 2008 ：圣职者	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/cash/package_challenger2008pr.stk	8a2da8d5f0163d48e5d1996c9ea21dae6014a3dbe7c1d12844e998002483fc56
+158	大地之哥布林礼包	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/cash/package_earthgoblin.stk	15ededaeb688a467ad529cf22aebd9b4d5e607302893415eb07ecea2b2e31dc9
+159	精灵之哥布林礼包	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/cash/package_spiritgoblin.stk	675ac8b986171447c970678cc4adfbaea6134000aa2044db7acac49e87d0501a
+160	随机扭蛋	[booster]	前置功能	背包开包	宠物实例 63006 的有效实例或账号权益发放及回滚	stackable/cash/package_randomcreature.stk	e2af532bfd70f6149f0a497cc0ef8e931f9a3490e2fdaa5ab45e402f78af316b
+161	无限制遗忘河水滴	[unlimited etc]	脚本限制	已过期	原脚本已禁用或限定日期已过，不能据此判定解除限制后功能齐全	stackable/cash/bell_letheunlimited.stk	ff7960d27b78fbaeb56bff9a3a298df7f62264ffb8de24450825f90af6895f8d
+162	无限制遗忘河水滴	[unlimited etc]	脚本限制	已过期	原脚本已禁用或限定日期已过，不能据此判定解除限制后功能齐全	stackable/cash/bell_letheunlimited2.stk	c9a0f262b5ff457fc7b6712251967019b187e8afb83b96743ebd5d35cc2a4b4e
+187	梦幻战士助威称号（血）	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/cash/booster_dreamfighterblood.stk	5ceaf217db5e5564241c288536432471a1f00354586fe2a120bbc5f66ec00398
+188	梦幻战士助威称号（魂）	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/cash/booster_dreamfightersoul.stk	d80b42089419c441478ca36d7d150eb7af663606781d74dc6e44d95d517e4312
+193	拍卖行优惠券	[etc]	前置功能	拍卖行优惠	上架额度及手续费权益和到期恢复	stackable/cash/ticket_premiumauction2.stk	0bbb3e1359c4e94688be29b56e9a5dc8748aeaa32f8b1e89f4c91045b96bce26
+718	新年祝福盒	[booster]	脚本限制	已过期	原脚本已禁用或限定日期已过，不能据此判定解除限制后功能齐全	stackable/cash/box_08sealed.stk	ba9bee97bee66417725c8e314fc03daaa93703a840e661c78c0c18fcd43b6eea
+719	09年DNF福袋	[booster random]	脚本限制	已过期	原脚本已禁用或限定日期已过，不能据此判定解除限制后功能齐全	stackable/cash/luckybag_09.stk	4adcd15186b1fbad0a72077fd6925738013febc1a74833ebb508462ee7fac437
+733	冒险家助威者（鬼剑士）	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/cash/booster_adventurersm.stk	fa001b369bdb00dd098846c700d3ac01a0c1a979498a6390284c5b9c486b4b30
+734	冒险家助威者（格斗家）	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/cash/booster_adventurerft.stk	e4a771428f6d71f6178669c89c41b00524b6142d4c589bcc8b000e4bff56ee1b
+735	冒险家助威者（枪手）	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/cash/booster_adventurergn.stk	641104740aad579cc09136679ccf5dbe2026fb5e2159adfed4dac00959900c02
+736	冒险家助威者（魔法师）	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/cash/booster_adventurermg.stk	08eb17aaf239956c20936b9f6640aea17137d5de6e2a173afb604f69201dd3b1
+737	冒险家助威者（圣职者）	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/cash/booster_adventurerpr.stk	deca655a16421b04c43be437a36340e442986f8aa2ef05dc9385fcaa227d854f
+738	冒险家助威者（女枪手）	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/cash/booster_adventureratgn.stk	08fa0f5394e0a3304d7e56decc31a14f75431cfaf056429d8e846834ec546c67
+745	公会名称变更许可证	[waste]	前置功能	公会改名	会长权限、名称唯一性、持久改名及在线成员与频道的名称刷新	stackable/cash/acknowlegment_guildnamechange.stk	20fec07483976c9a3efbe2581d7a653fed0bb92fc87fb66976be02000807e28e
+760	罗莉安精心准备的礼物	[booster]	前置功能	背包开包	账号权益 193 的有效实例或账号权益发放及回滚	stackable/cash/thoughtfulgift_lorian.stk	833288de664c649f8eaec12e4c0fb5d2c63b8b2c93f8b5bd315dd94b51ffa1b3
+792	宠物限定礼包	[booster]	前置功能	背包开包	宠物实例 63006 的有效实例或账号权益发放及回滚	stackable/cash/limit/limitpackage_creature1.stk	9999acab3603f4eae18ae888fa543185e5d2e3024c659af19c3a5e9f2f9aaa6b
+1093	召唤足球	[waste]	活动依赖	召唤足球	洛兰活动的足球对象、命中计数及排行榜服务	stackable/event/worldcup/summon_soccerball.stk	7cd5e4c96c96014847849dc1d28939c5281b503ccf49f0b0ce0047b65e8558f0
+1120	服务器喇叭 (GM)	[unlimited waste]	前置功能	GM 喇叭	原服 GM 授权及类型 15 广播，不能按普通账号的 13 或 14 放行	stackable/megaphone_heartbeatgm.stk	a69e13a646cc1515ba587717ac2ad99b20a3fb73ccf29d421ee597d584c8e8c6
+1121	增加决斗经验值的书 1	[etc]	前置功能	决斗经验书	决斗经验、段位重算与同步，不可写到角色打怪经验	stackable/pvp_point1.stk	a6c63ce5ae4cf16ebf12af95bb69645ab1d7b28740175136f50bcc2319b026d1
+1122	增加决斗经验值的书 2	[etc]	前置功能	决斗经验书	决斗经验、段位重算与同步，不可写到角色打怪经验	stackable/pvp_point2.stk	8041051caa9b63d4bd5297140cbcd6216f87942bfe82abe1082bce11ebf52135
+1123	增加决斗经验值的书 3	[etc]	前置功能	决斗经验书	决斗经验、段位重算与同步，不可写到角色打怪经验	stackable/pvp_point3.stk	01c299a27abcd227f4b1a0d3ec03e0e86de265749b8ba994d8ebb7818a114eae
+1124	圣光万灵药	[waste]	前置功能	圣光万灵药	希洛克诅咒状态及冤魂对象的持有、解除和同步	stackable/elixir_light.stk	08619f53b5f37d1a3683e2ec02d3d2e9d03d106c545580202d044815b56bcc6f
+1126	大地之神的愤怒	[unlimited waste]	前置功能	大地之神的愤怒	宇宙之眼扣料与浮空目标筛选、火焰爆炸的原始对象和伤害链	stackable/fury_groundgod.stk	cb789eb96da784e0083dd4901a5c487385b7d3ca1e8277f0ecb90253ad968a2e
+1127	子弹霸体	[unlimited waste]	前置功能	子弹霸体	宇宙之眼扣料及仅针对子弹的受击判定，普通霸体会错误覆盖近身攻击	stackable/man_bullet.stk	17dc5278e33f281771c84cc51c21006ba92c82ffe4ab74762e4ac757ae85d91c
+1141	古代书籍	[quest receive]	原资料限制	物品接任务	任务 3826 缺少 quest.lst 注册及目标定义	stackable/book_ancientst.stk	b2315db7e203945b23b6d94413ccebe1b342a2b5c478b40eccedf32add472396
+1171	新手疾病解除药剂	[waste]	原版路径待证	疾病解除	8D0F80 映射类型 3，但 47F115 跳过该类型，未见解除对象的原版消费者	stackable/ptn_nbdiseaserecovery.stk	7d0f06fb4e9e3e8bf96818cd2f1949ae9cdd099eb6093c335120e1a4767cf2ae
+1172	普通疾病解除药剂	[waste]	原版路径待证	疾病解除	8D0F80 映射类型 3，但 47F115 跳过该类型，未见解除对象的原版消费者	stackable/ptn_cmdiseaserecovery.stk	b85047c2b4c7bd2151f019899a7be3de40eebd904b1b90dc89bdf3bde16336b2
+1173	专家疾病解除药剂	[waste]	原版路径待证	疾病解除	8D0F80 映射类型 3，但 47F115 跳过该类型，未见解除对象的原版消费者	stackable/ptn_pfdiseaserecovery.stk	aae26299afe45a1bb58ed8687825e40ede7ef35839a388b57c444cc2f4bf0e7f
+1200	增加公会经验值的书	[etc]	前置功能	公会经验和点数	物品权限、对应公会经验或点数的事务与成员通知	stackable/book_expguild1.stk	e2e301a5673a82d7a2b37d9799412c3c82fe8bfa085e8e3626ff7fd94239e00c
+3204	圣托里尼的印章	[etc]	前置功能	公会经验和点数	物品权限、对应公会经验或点数的事务与成员通知	stackable/seal_santorini.stk	f1de9d839633c98c22f90fd63a2afee12a6325437bb11c561f9402260519507a
+5358	幽灵魔杖  设计图	[recipe]	原资料限制	设计图	材料数量为零	stackable/recipe/nrcp_rod_phandisaster.stk	93bc5d6957a97a2a8c6e9518e027f16df11dc2c2eb117d3aada88b713fef666e
+5367	混沌法杖  设计图	[recipe]	原资料限制	设计图	材料数量为零	stackable/recipe/nrcp_qstaff_chaos.stk	57c47b499a6e2f5d6360d5621d8f73862793039e4c7f46e58f8137e45e2e8699
+5376	汲魂棍  设计图	[recipe]	原资料限制	设计图	材料数量为零	stackable/recipe/nrcp_stick_soultaker.stk	469a682d2eba302db80717519549d07fbcb18488694f67817b339882bc00142f
+5385	落日穿云矛  设计图	[recipe]	原资料限制	设计图	材料数量为零	stackable/recipe/nrcp_voidpierce.stk	859880ff333fd67fc791e9aca3ac4599877894eda7a51822b31f7523f5774e7f
+5536	春之精灵的助威  设计图	[waste]	活动依赖	活动设计图	含制作材料和产物，但类型不是 [recipe]，未证实该活动的制作入口及资格	stackable/recipe/rcp_blackday.stk	d3fc6235840c9bbf31049a66b86600ca6a8e7933a08b67bb497c72b70c46ce70
+5537	彩虹色希望  设计图	[waste]	活动已结束	活动设计图	中文版明确标明彩虹色希望活动已结束	stackable/recipe/rcp_rainbow_hope.stk	67dc786effc3bb24ccb0f3a295f58aaf783d7bbeab6c17285f447a13d47a43a4
+5800	附魔(武器)卷轴 : 光属性	[recipe]	原资料限制	附魔配方	无对应 EXJ 登记，can_learn 不通过	stackable/recipe/enchant_sieghart.stk	85073a4ee83570168dbb8d8849fc390b775d6572685aa312f44df10c5e026266
+5801	附魔(上衣)卷轴 : 力量 +9	[recipe]	原资料限制	附魔配方	无对应 EXJ 登记，can_learn 不通过	stackable/recipe/enchant_lotus.stk	f6b79b4cf5544b7016f2e14a7739875cf1544a0858537129b55ad7bf8150dc69
+5802	附魔(头肩)卷轴 : 魔法暴击 +3%	[recipe]	原资料限制	附魔配方	无对应 EXJ 登记，can_learn 不通过	stackable/recipe/enchant_spirrazzi.stk	0efc750d9435b9766b86a5a3dd8bff8a4940066c084deb128f08a00c2b8401b6
+5803	附魔(上衣)卷轴 : 智力 +9	[recipe]	原资料限制	附魔配方	无对应 EXJ 登记，can_learn 不通过	stackable/recipe/enchant_peter.stk	c07550ba5da1778cde2978cdf581595d7e60e842ce6ad775da25952a517cf6ed
+5804	附魔(武器)卷轴 : 火属性	[recipe]	原资料限制	附魔配方	无对应 EXJ 登记，can_learn 不通过	stackable/recipe/enchant_vinoshu.stk	6d3b2323fbb57c24c1d1b25fdbce07becf42b020297d32308b58c2fbe9b97f99
+5805	附魔(下装)卷轴 : 所有属性抗性 +5	[recipe]	原资料限制	附魔配方	无对应 EXJ 登记，can_learn 不通过	stackable/recipe/enchant_platany.stk	b249578e1690d627f8ba649670e4247fdfcef70aed220a919073d17629be0315
+5806	附魔(腰带)卷轴 : HP MAX +90	[recipe]	原资料限制	附魔配方	无对应 EXJ 登记，can_learn 不通过	stackable/recipe/enchant_rodinglo.stk	e58fb3e2981a0bf77ba77ceae87f7cb0c37917db0c36560ec40a9a6dd537f753
+5807	附魔(手镯)卷轴 : HP每分钟恢复6	[recipe]	原资料限制	附魔配方	无对应 EXJ 登记，can_learn 不通过	stackable/recipe/enchant_morgan.stk	05a236932531b50377dfa9c08d95b90434e587a3c4d9ea5ba3d0e5759373c569
+5808	附魔(武器)卷轴 : 攻击速度 +0.9%	[recipe]	原资料限制	附魔配方	无对应 EXJ 登记，can_learn 不通过	stackable/recipe/enchant_shavante.stk	4e33877bf4800e7eb333b718e5262c1e7127e1b6f8825c3e247d7a07eeb5421d
+5809	附魔(鞋)卷轴 : 移动速度 +0.9%	[recipe]	原资料限制	附魔配方	无对应 EXJ 登记，can_learn 不通过	stackable/recipe/enchant_hakudo.stk	78dfa8eeb19783daa9286d6aa8dcef4f1a917166fc6d14b7c727f7fd967daf1d
+5810	附魔(武器)卷轴 : 施放速度 +1%	[recipe]	原资料限制	附魔配方	无对应 EXJ 登记，can_learn 不通过	stackable/recipe/enchant_taskmaster.stk	bd2e82149fa1da4fa3d16a083a5c8b9765616001594b28d3ae73f5e192592f1f
+5811	附魔(腰带)卷轴 : HP MAX +60	[recipe]	原资料限制	附魔配方	无对应 EXJ 登记，can_learn 不通过	stackable/recipe/enchant_taubeast.stk	de5ab04ac395af228568acd01880162496802408a2b75294ab988763aab68b35
+5812	附魔(项链)卷轴 : 石化抗性 +8	[recipe]	原资料限制	附魔配方	无对应 EXJ 登记，can_learn 不通过	stackable/recipe/enchant_stonemaster.stk	15debe1c4d3d8d2414716351360903566f5f659287d4d68f884f79cf8ad36eac
+5813	附魔(下装)卷轴 : 暗属性抗性 +4	[recipe]	原资料限制	附魔配方	无对应 EXJ 登记，can_learn 不通过	stackable/recipe/enchant_nightvision.stk	47805e9ce2fdbe2a037f7443b6e9f47477d05d01f8f53b854669bd26b962efd3
+5814	附魔(腰带)卷轴 : MP MAX +60	[recipe]	原资料限制	附魔配方	无对应 EXJ 登记，can_learn 不通过	stackable/recipe/enchant_gbloracle.stk	3ccd0c6624d8d535395e4aa1e5f6054c3a84d1ec5dad4023753360597a6467ce
+5815	附魔(下装)卷轴 : 火属性抗性 +4	[recipe]	原资料限制	附魔配方	无对应 EXJ 登记，can_learn 不通过	stackable/recipe/enchant_flamecatapult.stk	95acdbdc01acede5549327486a359e91074793e0be6986678ba3b4d15adf0626
+5816	附魔(戒指)卷轴 : MP每分钟恢复3	[recipe]	原资料限制	附魔配方	无对应 EXJ 登记，can_learn 不通过	stackable/recipe/enchant_souleater.stk	48accf6ac8a232fa39ae8d27049195cc2183f1124bb6ea33e878d04d8135e7e2
+5817	附魔(鞋)卷轴 : 回避率 +0.6%	[recipe]	原资料限制	附魔配方	无对应 EXJ 登记，can_learn 不通过	stackable/recipe/enchant_bantuamazones.stk	bb734a4d51a1558c4b0f965a59b9b6bbb927f1e94cf856c78e69bc9163777e17
+5818	附魔(头肩)卷轴 : 物理暴击 +2%	[recipe]	原资料限制	附魔配方	无对应 EXJ 登记，can_learn 不通过	stackable/recipe/enchant_madmadness.stk	a5a78e5a88dff1f5fe6155b9a30a69602c0a0307063ddc76398634a9e0738d37
+5819	附魔(鞋)卷轴 : 回避率 +0.3%	[recipe]	原资料限制	附魔配方	无对应 EXJ 登记，can_learn 不通过	stackable/recipe/enchant_seagab.stk	c85db925688ed205f3d579aab8dfdae27fb728fa4684297e46cd0110933741e5
+5820	附魔(鞋)卷轴 : 跳跃力 +5	[recipe]	原资料限制	附魔配方	无对应 EXJ 登记，can_learn 不通过	stackable/recipe/enchant_lugaru.stk	534ad15355cb00470fec80695485f8c4a9d531581bf239bc4e99524f66c5bfe4
+5821	附魔(腰带)卷轴 : HP MAX +30	[recipe]	原资料限制	附魔配方	无对应 EXJ 登记，can_learn 不通过	stackable/recipe/enchant_tauguard.stk	a41f454f94f1b9333ae5e91b1c581cf33e35ae2dd59b7142381c29c9fb21b9c4
+5822	附魔(手镯)卷轴 : 光属性抗性 +2	[recipe]	原资料限制	附魔配方	无对应 EXJ 登记，can_learn 不通过	stackable/recipe/enchant_mirkius.stk	a09bbccd793f585b3c4ff83b74a44875b955aa92dfb3d7fa45910d0a70e8b825
+5823	附魔(头肩)卷轴 : 施放速度 +0.4%	[recipe]	原资料限制	附魔配方	无对应 EXJ 登记，can_learn 不通过	stackable/recipe/enchant_bombkagel.stk	5c5358a964a6e15f964f7fbc68158c699dadd551d95517a1349990cac28b8b4b
+5824	附魔(武器)卷轴 : 攻击速度 +0.3%	[recipe]	原资料限制	附魔配方	无对应 EXJ 登记，can_learn 不通过	stackable/recipe/enchant_axeexpeller.stk	9fe2f5a0cb957a82597537ad028c7b76fb71bdbe8664f1c6f306002653eb26bd
+5825	附魔(上衣)卷轴 : 力量 +2	[recipe]	原资料限制	附魔配方	无对应 EXJ 登记，can_learn 不通过	stackable/recipe/enchant_hunter.stk	5a83079771edac9b1305298fafb7be6b22de01d74490632dd4e29fb9a36cc443
+5826	附魔(上衣)卷轴 : 智力 +2	[recipe]	原资料限制	附魔配方	无对应 EXJ 登记，can_learn 不通过	stackable/recipe/enchant_gblbeliever.stk	c7a4b94621920977fb43628a7934162c32a26e5f4eaae9b8aaa99fa54490b495
+5827	附魔(项链)卷轴 : 束缚抗性 +5	[recipe]	原资料限制	附魔配方	无对应 EXJ 登记，can_learn 不通过	stackable/recipe/enchant_tentacle.stk	2212c0b829d3224d57e519af55be8c64d9e28447cce6249ddc371d360d7cb047
+5828	附魔(戒指)卷轴 : 减速抗性 +5	[recipe]	原资料限制	附魔配方	无对应 EXJ 登记，can_learn 不通过	stackable/recipe/enchant_marpisa.stk	246afba8e68063d0b1f7bcda3b79f4e23d58fb0b3d18d53612b2e01bf5c9abfd
+5829	附魔(武器)卷轴 : 命中率 +0.3%	[recipe]	原资料限制	附魔配方	无对应 EXJ 登记，can_learn 不通过	stackable/recipe/enchant_darkelfguard.stk	70006ff58b314322996997248eec5e02d9978d2609bc76b57fecbca03dc25c77
+5830	附魔(下装)卷轴 : 移动速度 +0.3%	[recipe]	原资料限制	附魔配方	无对应 EXJ 登记，can_learn 不通过	stackable/recipe/enchant_myojindog.stk	282831f9550bfc076ade51c0fc45795452fd7cd54e4842d892bfda1c492c4c38
+5831	附魔(鞋)卷轴 : 力量 +2， 移动速度 +0.2%	[recipe]	原资料限制	附魔配方	无对应 EXJ 登记，can_learn 不通过	stackable/recipe/enchant_mightymouse.stk	5c1a429bfaba3441f39799c7c4e004d6abbad56eb0a4ab340eceaee379ace16d
+5832	附魔(鞋)卷轴 : 智力 +2， 移动速度 +0.2%	[recipe]	原资料限制	附魔配方	无对应 EXJ 登记，can_learn 不通过	stackable/recipe/enchant_smartmouse.stk	38a7dd3cbe4a91f1f5e1eddc0b04812350af4af190cf313d5b091de57806e643
+5833	附魔(项链)卷轴 : 火属性抗性 +3	[recipe]	原资料限制	附魔配方	无对应 EXJ 登记，can_learn 不通过	stackable/recipe/enchant_holloweye.stk	b5bf1514118c70d339a6e718dfa8e8b05806ffd32cec428beaeca9412691b08e
+5834	附魔(头肩)卷轴 : 物理暴击 +1%， 魔法暴击 +0.5%	[recipe]	原资料限制	附魔配方	无对应 EXJ 登记，can_learn 不通过	stackable/recipe/enchant_serimalion.stk	af1441e18da1dccbda89474a79ac559bb6e4d1a55ef77ff95356f243e3829f8d
+5835	附魔(下装)卷轴 : 硬直 +15	[recipe]	原资料限制	附魔配方	无对应 EXJ 登记，can_learn 不通过	stackable/recipe/enchant_stalker.stk	6fbffbc1ca21a5d84b998409920c626f9eeb1796d2c06fd38a04c6a3e9cecfa0
+5836	附魔(腰带)卷轴 : HP MAX +40， MP MAX +40	[recipe]	原资料限制	附魔配方	无对应 EXJ 登记，can_learn 不通过	stackable/recipe/enchant_skullthrower.stk	4bc46bcf58ad0f131b261f22c43e38d073114cd82615b36c4e86d93cb2fb79fe
+5837	附魔(武器)卷轴 : 攻击速度 +0.6%， 施放速度 +1.2%	[recipe]	原资料限制	附魔配方	无对应 EXJ 登记，can_learn 不通过	stackable/recipe/enchant_wederos.stk	0c62e51716938644f0738a1135fdda5effe6a6ceb50417a7b0f485b69e5aab9f
+6049	假投掷道具	[throw]	原资料限制	假投掷道具	原始对象为 0，无物件可创建	stackable/throw/dummy_throwing.stk	1b2887eea1023704f42629304e59334c3d0509433dbe1657c321d6b6f2b271eb
+6500	生命药剂	[waste]	场景依赖	塔内临时物品	死亡之塔和迷妄之塔的玩家临时库存、跨层、掉落和离塔清理	stackable/fp/compptn_health.stk	247ca66955f18f220f1e1f0a238c82087abd34ab822cd5eff0a60a1c99733bed
+6501	魔力药剂	[waste]	场景依赖	塔内临时物品	死亡之塔和迷妄之塔的玩家临时库存、跨层、掉落和离塔清理	stackable/fp/compptn_mana.stk	bca4790e21a4dd3ff3dd6540222c620cd7d012cf1ad2c3a0a3eb8dc09adb1df9
+6502	迅捷药剂	[waste]	场景依赖	塔内临时物品	死亡之塔和迷妄之塔的玩家临时库存、跨层、掉落和离塔清理	stackable/fp/compptn_haste.stk	3d24636389a4ad74c15690b859cd6defcd0d85f773e93e9075f762d7435176a8
+6503	圣护药剂	[waste]	场景依赖	塔内临时物品	死亡之塔和迷妄之塔的玩家临时库存、跨层、掉落和离塔清理	stackable/fp/compptn_sacred.stk	f108bd099b8f4787930210393a88b928b675e32c88963e93b52fed2f095fffd5
+6504	守护圣经	[waste]	场景依赖	塔内临时物品	死亡之塔和迷妄之塔的玩家临时库存、跨层、掉落和离塔清理	stackable/fp/compbible_blue.stk	1aa61105e812da6e1235fa9cb52bdce9018ec9dff0549f84e982d25a9b9ad044
+6505	七彩符咒	[waste]	场景依赖	塔内临时物品	死亡之塔和迷妄之塔的玩家临时库存、跨层、掉落和离塔清理	stackable/fp/compcharm_middleocean.stk	aa295b2c2ed6b87b4509c09adf669cfe6b6cf21518baa4a2180ef84d8bcf0ee8
+6506	暴龙的咆哮	[waste]	场景依赖	塔内临时物品	死亡之塔和迷妄之塔的玩家临时库存、跨层、掉落和离塔清理	stackable/fp/compcrying_hismar.stk	233f9d245211fb951ea6d565fefaa96a6709d9e6195ee755f0e653cb114dde23
+6507	食人魔药水	[waste]	场景依赖	塔内临时物品	死亡之塔和迷妄之塔的玩家临时库存、跨层、掉落和离塔清理	stackable/fp/compflask_ogrepower.stk	b5ee8068c37cb1d2af0426555873edc481fb5931a7283969ca640535211a2060
+6508	锐眼药水	[waste]	场景依赖	塔内临时物品	死亡之塔和迷妄之塔的玩家临时库存、跨层、掉落和离塔清理	stackable/fp/compflask_seye.stk	222d9c99bda7caf5c3a2fe7550eb20745f4902320bb5e5931fde738baa4fca18
+6509	圣杯	[waste]	场景依赖	塔内临时物品	死亡之塔和迷妄之塔的玩家临时库存、跨层、掉落和离塔清理	stackable/fp/compgrail_blue.stk	0d491586df045b8e37299c31d146741f0c2c533d79b8f29d7581704d0a798196
+6510	食人魔药剂	[waste]	场景依赖	塔内临时物品	死亡之塔和迷妄之塔的玩家临时库存、跨层、掉落和离塔清理	stackable/fp/comppotion_ogrepower.stk	152bbcd51b6c89f3fc1f9b6cb4387eaffac8a76b369c7b58abc84b22879b356b
+6511	鹰眼药剂	[waste]	场景依赖	塔内临时物品	死亡之塔和迷妄之塔的玩家临时库存、跨层、掉落和离塔清理	stackable/fp/comppotion_sharpeye.stk	5a58dde74f247db14bd5467b168d7d9c65831cef75426f2e8a2cecd8ef8e9a22
+6512	万能恢复箱	[waste]	场景依赖	塔内临时物品	死亡之塔和迷妄之塔的玩家临时库存、跨层、掉落和离塔清理	stackable/fp/compsmall_toy.stk	dd9180a0c7c304a2c1c4effd20f941c4a4304ba76a24bd21561c42cb5a28c4c6
+6513	恶毒药剂	[waste]	场景依赖	塔内临时物品	死亡之塔和迷妄之塔的玩家临时库存、跨层、掉落和离塔清理	stackable/fp/compwater_wicked.stk	13852c7d2b41a7de844474e8c0021cd96464c095a15545a5ffef15ce6677ac76
+6514	贤人秘方	[waste]	场景依赖	塔内临时物品	死亡之塔和迷妄之塔的玩家临时库存、跨层、掉落和离塔清理	stackable/fp/scmedicine_wisdom.stk	9b51e25674ba47c51142911785bf729c00dbc49fccd0660b6fa52b645a20599a
+6516	(塔) 特级生命药剂	[waste]	场景依赖	塔内临时物品	死亡之塔和迷妄之塔的玩家临时库存、跨层、掉落和离塔清理	stackable/fp/towercompptn_health.stk	8be9e30b3340f71039ae65ed19127dbde91b6a82d27e2bf1c4381b1c94325042
+6517	(塔) 特级魔力药剂	[waste]	场景依赖	塔内临时物品	死亡之塔和迷妄之塔的玩家临时库存、跨层、掉落和离塔清理	stackable/fp/towercompptn_mana.stk	fa5e212f8b2fb351192517ae4be51729df1fb9cb8c9fb696ec99a142a22d2173
+6518	(塔) 迅捷药剂	[waste]	场景依赖	塔内临时物品	死亡之塔和迷妄之塔的玩家临时库存、跨层、掉落和离塔清理	stackable/fp/towercompptn_haste.stk	37ba49f4cc3467709a172a099cb2692257f849ffbbfd4d776c79033cf4af6323
+6519	(塔) 圣护药剂	[waste]	场景依赖	塔内临时物品	死亡之塔和迷妄之塔的玩家临时库存、跨层、掉落和离塔清理	stackable/fp/towercompptn_sacred.stk	055b3dc39960f1fb48bc430441b326c2ec756cd95463f57dbcc85dcb6bd42cd5
+6520	(塔) 上级生命药剂	[waste]	场景依赖	塔内临时物品	死亡之塔和迷妄之塔的玩家临时库存、跨层、掉落和离塔清理	stackable/fp/towercompptn_health_upper.stk	73e8fcd4d557d781d089281b9a9d4923c5f76ab4c76be57ede64079a48e664e9
+6521	(塔) 中级生命药剂	[waste]	场景依赖	塔内临时物品	死亡之塔和迷妄之塔的玩家临时库存、跨层、掉落和离塔清理	stackable/fp/towercompptn_health_itmediate.stk	5bad005bbd27bb7012ca19e343d04946ce3f65f41c85b60c40e8092080438042
+6522	(塔) 下级生命药剂	[waste]	场景依赖	塔内临时物品	死亡之塔和迷妄之塔的玩家临时库存、跨层、掉落和离塔清理	stackable/fp/towercompptn_health_low.stk	ca111e48b80560437022d15819a2d855d1a5078d5f11b0e05bbb06b8a3d7d3dd
+6523	(塔) 上级魔力药剂	[waste]	场景依赖	塔内临时物品	死亡之塔和迷妄之塔的玩家临时库存、跨层、掉落和离塔清理	stackable/fp/towercompptn_mana_upper.stk	1e48bab5a27f939f6202e4a13ff15432737c86a794751c4006f0262be42515d6
+6524	(塔) 中级魔力药剂	[waste]	场景依赖	塔内临时物品	死亡之塔和迷妄之塔的玩家临时库存、跨层、掉落和离塔清理	stackable/fp/towercompptn_mana_itmediate.stk	e8ba02032a72d32a987b73ac857c8aa74017130e4f139fc1489c325e406c7653
+6525	(塔) 下级魔力药剂	[waste]	场景依赖	塔内临时物品	死亡之塔和迷妄之塔的玩家临时库存、跨层、掉落和离塔清理	stackable/fp/towercompptn_mana_low.stk	01b8ad3872b9b0b256b2e8431b9fb6512af7e5f6ff735510259e5b3bc33e0a7c
+7038	스카디 여왕의 하사품	[legacy]	原资料限制	奖池权重	累计权重 171105 超过 100000，整表拒绝	stackable/ect/royalgift_skady.stk	c13453372cd4e5fc436569f92ef4985b823a79fc01718d7edfbab04388ed7f9e
+7070	31 ~ 40레벨 격투가 무기 레가시	[legacy]	原资料限制	奖池权重	累计权重 117480 超过 100000，整表拒绝	stackable/ect/nlegacy_ftw04.stk	ac0c226c8020c9d34a6ddcf8a6b60c215dfd1ab909a32a366da6c1c0b0b5125a
+7101	可乐金牌	[etc]	活动依赖	可乐活动	未在永久道具表找到对应的活动充值规则，不能按说明补发 8 枚	stackable/event/coke/coke_goldchip.stk	5f9021279945e1ff9b23c80388a4354ab9e7d877c45e2560ecb2b0f6c6878411
+7105	可乐庇护	[etc]	前置功能	公会经验和点数	物品权限、对应公会经验或点数的事务与成员通知	stackable/event/coke/coke_aegis.stk	4e4cf11bc8569dc476b2a3ac62a390d45fc2ce837088619caf4e938659d3b772
+7106	可乐魔法币	[stackable legacy]	原版路径待证	活动魔法币	类型 7 不在 47D840 和 58A490 的两类开罐入口内，独立玩法待证	stackable/event/coke/coke_magiccoin.stk	62c1a32e51e84d94038a425f7cd3172fdc6ef57d38f2ff2fbe39832ab30d5b2e
+7107	코크 레가시	[stackable legacy]	原版路径待证	活动魔法币	类型 7 不在 47D840 和 58A490 的两类开罐入口内，独立玩法待证	stackable/event/coke/coke_legacy.stk	c01639be176bf8a535d4c1afddb6a8a24c3343263524ad0d9caf03507f8ef02f
+7150	木罐的袖珍罐 (神枪手武器)	[upgradable legacy]	部分奖项受限	装备数量异常	奖励 47074、1600040 数量 2400，47181、1600048 数量 100，非堆叠装备要求数量 1。抽到这些分支回滚	stackable/ect/uplegacy_gnw03.stk	b7d133b299595da2170198a7adc7cf831545f7aeef7c3ec1e6c0727ab797e61c
+7173	圣诞称号设计图	[etc]	活动依赖	活动设计图	含制作材料和产物，但类型不是 [recipe]，未证实该活动的制作入口及资格	stackable/event/christmas/rcp_christmas.stk	0afd7a75e06b317f22121dc13c446a2e484c528e4c0fe328a1acd6ee12c723c0
+7179	活动用，不使用	[etc]	停用条目	活动占位	原名称标为活动用、不使用	stackable/event/happybean/rcp_happybean.stk	8aa22458e32fdf84a880db001e4d120c0f8cd5fff43187104701d24cc16f4cb5
+7235	木罐的袖珍罐 (神枪手武器)	[upgradable legacy]	部分奖项受限	装备数量异常	奖励 47074、1600040 数量 2400，47181、1600048 数量 100，非堆叠装备要求数量 1。抽到这些分支回滚	stackable/ect/event_uplegacy_gnw03.stk	5105396a06a2f622280ccaf99d8fa9ff0b9dfe66f603150316807129487b6ee7
+7254	天空之海的神秘罐	[upgradable legacy]	部分奖项受限	宠物实例	63006、63007、63013～63018、63022、63024、63028、63031 尚不能发放，抽到这些分支回滚	stackable/event/seahero/uplegacy_mystery.stk	8b50c7c3f3e5d20fde56d76931655b4cc7a9c61e9de0ce147944b2c537751af8
+7278	DNF?福豆设计图	[etc]	活动依赖	活动设计图	含制作材料和产物，但类型不是 [recipe]，未证实该活动的制作入口及资格	stackable/event/happybean/rcp_happybean2.stk	c4a5b21ea6e1227dc7d4eee255afe9f6f27146ad80a2f5a07150271bb8b148e6
+7297	活动用，不使用	[stackable legacy]	原版路径待证	活动魔法币	类型 7 不在 47D840 和 58A490 的两类开罐入口内，独立玩法待证	stackable/event/cupnoodle/coupon_cupnoodlevending.stk	e3449601a8c3744e43809852dcb8dc0b0e31a5192a45cb72a1e3706f425dfc65
+7298	活动用，不使用	[etc]	停用条目	活动占位	原名称标为活动用、不使用	stackable/event/cupnoodle/coin_spicy.stk	959329c54e7ea835e7d8c6cb6ac79613994cf8fcfe7f018c64bcefa644bcbe19
+7327	活动用，不使用	[etc]	停用条目	活动占位	原名称标为活动用、不使用	stackable/event/unlimited/rcp_unlimitedbombing.stk	64f7597cb69635ac28455c42f9eb69b3eef7b1865ee1b68ecae183d6e7c19062
+7339	活动用，不使用	[booster]	前置功能	背包开包	宠物实例 63007 的有效实例或账号权益发放及回滚	stackable/event/pandorabox/pandorabox_witch.stk	7f81f2c5d3e7499ae018c2c7380370e2fc141e1014d140cc1745bf58ed5cf6ad
+7356	夏洛克的眼泪	[waste]	原版路径待证	夏洛克的眼泪	5969E1 走通用分支，参考服未登记 32 洗点效果，购买后三天期限及操作入口均待核	stackable/event/goblinpad/tear_shylock.stk	120a62d54d2b5301a8f78cb07d0571d9403a08d64412c1c6e6504f3366ed8d17
+7357	第二季优质草莓	[waste]	脚本限制	已过期	原脚本已禁用或限定日期已过，不能据此判定解除限制后功能齐全	stackable/event/season2/s2_premiumstrawberry.stk	10789ac2c237a3abf1c3664600c3439e2cbe4d15b0abf27fb2525138fcc8a286
+7358	第二季优质葡萄	[waste]	脚本限制	已过期	原脚本已禁用或限定日期已过，不能据此判定解除限制后功能齐全	stackable/event/season2/s2_premiumgrape.stk	dc8be0a46f508c37bfb3c8318e8f45ffcc0c2231848e1b124fe54f4e0e35a33e
+7359	第二季优质草莓果酱	[waste]	脚本限制	已过期	原脚本已禁用或限定日期已过，不能据此判定解除限制后功能齐全	stackable/event/season2/s2_premiumstrawberryjam.stk	78cbd44ec0e6a28d1f18b091517ba2151cead608166310be58d54cad803aed32
+7360	第二季优质葡萄果酱	[waste]	脚本限制	已过期	原脚本已禁用或限定日期已过，不能据此判定解除限制后功能齐全	stackable/event/season2/s2_premiumgrapejam.stk	56c1785d7d07a3e71317b125fcfb5d4e50e6c56b6c9e67bf1b1ebadab2b0d8fe
+7376	大象的潘多拉盒	[booster]	脚本限制	已过期	原脚本已禁用或限定日期已过，不能据此判定解除限制后功能齐全	stackable/event/pandorabox/pandorabox_greatmerchant.stk	f6d71a60c83b819920fa97af0aa28c434ebfd728d975ebcfba58b15e05994ec2
+7377	远古精灵的秘药	[waste]	脚本限制	已过期且禁用	原脚本已禁用或限定日期已过，不能据此判定解除限制后功能齐全	stackable/event/burning/item_burning.stk	484d1cf7b778d5e8131ccd32a44029fff48c546d8c21fdf1aabf50aa3688b24d
+7378	哥布林压缩胶囊 (限量版)	[waste]	脚本限制	已过期	原脚本已禁用或限定日期已过，不能据此判定解除限制后功能齐全	stackable/event/common/capsule_limitgoblin.stk	ed5279dc900b13eea9c43f5f6913af8668fb307b191d7222c8b4771153705f5e
+7379	Tauarmy压缩胶囊 (限量版)	[waste]	脚本限制	已过期	原脚本已禁用或限定日期已过，不能据此判定解除限制后功能齐全	stackable/event/common/capsule_limittauarmy.stk	302b9079b9278e8e9f6e720ba13725c4c2ad61869d6a02b847054283fd308d7b
+7380	Serimalion压缩胶囊 (限量版)	[waste]	脚本限制	已过期	原脚本已禁用或限定日期已过，不能据此判定解除限制后功能齐全	stackable/event/common/capsule_limitserimalion.stk	221c6bac5d910165975fbbf5e8065d6c3975eb00db156d3e5965022c1f990e6d
+7381	Devourer压缩胶囊 (限量版)	[waste]	脚本限制	已过期	原脚本已禁用或限定日期已过，不能据此判定解除限制后功能齐全	stackable/event/common/capsule_limitdevourer.stk	9676723a1a76ba44aa45e41892869ac1d3c3b32a69e6c2dbe29539ae7ad28f25
+7382	寒冰虎压缩胶囊 (限量版)	[waste]	脚本限制	已过期	原脚本已禁用或限定日期已过，不能据此判定解除限制后功能齐全	stackable/event/common/capsule_limiticetiger.stk	af0cd01d9d94f2cf2a0fea1ce78c4b0d7694c3bd992d772414b78255b9236acb
+7383	毒蜘蛛压缩胶囊 (限量版)	[waste]	脚本限制	已过期	原脚本已禁用或限定日期已过，不能据此判定解除限制后功能齐全	stackable/event/common/capsule_limitpoisonmarpisa.stk	81dd11779cec848acf67e6b71afaa7f033babd03f0ea33a1c8b2687325c6f216
+7384	摩震的猎犬压缩胶囊 (限量版)	[waste]	脚本限制	已过期	原脚本已禁用或限定日期已过，不能据此判定解除限制后功能齐全	stackable/event/common/capsule_limithungtingdog.stk	265e21f1e8a8a004bedae9e1743a125618e12f2dfae73702295aa81567b499db
+7406	加油,看	[waste]	脚本限制	已过期	原脚本已禁用或限定日期已过，不能据此判定解除限制后功能齐全	stackable/event/birth/summon_soccerball.stk	18ef12f71db5e3310a78758d5327ce6d8ed4befc1898d32c8c640d9993dbc3c2
+7429	远古精灵的秘药 (灰)	[waste]	脚本限制	禁用	原脚本已禁用或限定日期已过，不能据此判定解除限制后功能齐全	stackable/event/burning/item_burning2.stk	102b4b58e3d7c30fcfffda316006b3f179c716069e22ed3510be2e0a4f416757
+7432	COS变装玩具 (凯丽)	[disguise]	已接入	城镇变身	仅限城镇，持续 300 秒，不能叠加或带入地下城。见 disguise.md	stackable/event/halloween/costumetoy_halloweenkiri.stk	0c6400ab20feee1931279cec2f32ae5214a0e04736c5266acc73717bc64a4e30
+7433	COS变装玩具 (莎兰)	[disguise]	已接入	城镇变身	仅限城镇，持续 300 秒，不能叠加或带入地下城。见 disguise.md	stackable/event/halloween/costumetoy_halloweensharan.stk	1826a44b6af07de4d18ed5cf79d06771d44b7229f41b4a75224889349d359a2e
+7434	COS变装玩具 (风振)	[disguise]	已接入	城镇变身	仅限城镇，持续 300 秒，不能叠加或带入地下城。见 disguise.md	stackable/event/halloween/costumetoy_halloweenpoongjin.stk	788178529d95dde4ac21c53dfdcaa65179b55bc79de999284cfc72a5b5ebacb1
+7435	COS变装玩具 (G.S.D)	[disguise]	已接入	城镇变身	仅限城镇，持续 300 秒，不能叠加或带入地下城。见 disguise.md	stackable/event/halloween/costumetoy_halloweengsd.stk	da58d9242abf6c4794eabef481af6df3e9a7f31db95b004534cf20beccb9243a
+7436	COS变装玩具 (歌兰蒂斯)	[disguise]	已接入	城镇变身	仅限城镇，持续 300 秒，不能叠加或带入地下城。见 disguise.md	stackable/event/halloween/costumetoy_halloweengrandis.stk	265a85c71e99af466adf285946c5a5c5aa4a54a02dae6454f58aebd50f770394
+7440	远古精灵的秘药	[waste]	脚本限制	禁用	原脚本已禁用或限定日期已过，不能据此判定解除限制后功能齐全	stackable/event/burning/item_burning3.stk	b45561e44f23b0bdc9d58a845a68de6b4e3f089c147f8305d1daa4a7e0e46741
+7443	哥布林的援手	[waste]	脚本限制	已过期	原脚本已禁用或限定日期已过，不能据此判定解除限制后功能齐全	stackable/event/tenmillionuser/hands_goblin.stk	b6662a5ec7f58656bcafac78162518daf78234c48783188032bbd53cf45f01ef
+7444	哥布林的援足	[waste]	脚本限制	已过期	原脚本已禁用或限定日期已过，不能据此判定解除限制后功能齐全	stackable/event/tenmillionuser/footstep_goblin.stk	a3e74ccbbd68dce24b663b5f643c03c734daf12099acf3dc56905f503e09ba37
+7445	达芙妮的《红色魔法书》	[waste]	脚本限制	已过期	原脚本已禁用或限定日期已过，不能据此判定解除限制后功能齐全	stackable/event/emblem/daphne_magicalbookred.stk	6dc9bfd3ac450acd9c52c4a9256e4ad7ac20c0b19e6e65f6f0521ad96a6657b7
+7446	达芙妮的《黄色魔法书》	[waste]	脚本限制	已过期	原脚本已禁用或限定日期已过，不能据此判定解除限制后功能齐全	stackable/event/emblem/daphne_magicalbookyellow.stk	7941963043e9709770ace69db6c5d8998e1e1a5db4de2e6661c4568af4da1d32
+7447	达芙妮的《绿色魔法书》	[waste]	脚本限制	已过期	原脚本已禁用或限定日期已过，不能据此判定解除限制后功能齐全	stackable/event/emblem/daphne_magicalbookgreen.stk	b402a654224c9a62d1aa2396d207b2f133233c6a0eecdb869c06c736fd42d15a
+7448	达芙妮的《蓝色魔法书》	[waste]	脚本限制	已过期	原脚本已禁用或限定日期已过，不能据此判定解除限制后功能齐全	stackable/event/emblem/daphne_magicalbookblue.stk	c127755c66b7518af9abb5f872f4561981fe7970fa405f1f942bb8a118e643c9
+7449	全新化身包	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/event/reform/package_priestnew.stk	1c746abebc7280d110ae68227d37a2a0bee43f1772b4bd7bfe7930a4986ee11f
+7450	基本头像包	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/event/reform/package_priestbasic.stk	d336022e0a288259a7aae6a3fe60d65182426b799fff2eaac06760be682851e8
+7451	成长之幸运光环	[global effect]	前置功能	频道光环	取得时登记频道范围的状态、时限、叠加及经验、掉率或强化结算	stackable/event/vendingmachine/fortuneaura_growth.stk	c2566a9aada1ef97c0562e137fe5d151f43110ea3e36f117776109583a9f6506
+7452	财富之幸运光环	[global effect]	前置功能	频道光环	取得时登记频道范围的状态、时限、叠加及经验、掉率或强化结算	stackable/event/vendingmachine/fortuneaura_wealth.stk	8123af51c4f9a1c258c914df6c14f8fe119748825edf1793bb8cfa261d71f539
+7453	成功之幸运光环	[global effect]	前置功能	频道光环	取得时登记频道范围的状态、时限、叠加及经验、掉率或强化结算	stackable/event/vendingmachine/fortuneaura_success.stk	e73a28e0a55ad6eecbbcb866e80900f92884159de5922dadb81ff598344d034e
+7457	哥布林COS装扮	[disguise]	已接入	城镇变身	仅限城镇，持续 300 秒，不能叠加或带入地下城。见 disguise.md	stackable/event/vendingmachine/costume_goblin.stk	196821c5662a8505137f4395a45e0e5704c0fdc30117c49e413b89e6c81b3bca
+7458	十夫长COS装扮	[disguise]	已接入	城镇变身	仅限城镇，持续 300 秒，不能叠加或带入地下城。见 disguise.md	stackable/event/vendingmachine/costume_goblintaskmaster.stk	7b817d2fdadf6b4a2b39fe416c44981836fc06446f87405e40e0017895d30bec
+7459	冰霜哥布林COS装扮	[disguise]	已接入	城镇变身	仅限城镇，持续 300 秒，不能叠加或带入地下城。见 disguise.md	stackable/event/vendingmachine/costume_goblinflagseagab.stk	5ad509e1bf34e49c4760877f6d82abeee2c40ed985047217b01a3b342eac8efc
+7460	烈焰哥布林COS装扮	[disguise]	已接入	城镇变身	仅限城镇，持续 300 秒，不能叠加或带入地下城。见 disguise.md	stackable/event/vendingmachine/costume_goblinflaghillgab.stk	59c72fee062a450e3c1f73384d901513c81646d6e1777f5240f0f0604d9aa0da
+7461	落雷凯诺COS装扮	[disguise]	已接入	城镇变身	仅限城镇，持续 300 秒，不能叠加或带入地下城。见 disguise.md	stackable/event/vendingmachine/costume_goblinkinol.stk	6cb75136d00a770af8df3d1893f46351746fde81a1c4ad5ab5b4468ea3dc14b3
+7462	胆小哥布林COS装扮	[disguise]	已接入	城镇变身	仅限城镇，持续 300 秒，不能叠加或带入地下城。见 disguise.md	stackable/event/vendingmachine/costume_goblincoward.stk	3754f697b59eede46a9b6c9776788d92dc67ccba7e9907e0f8310b13584f2e1b
+7468	奥兹玛礼包 ：鬼剑士	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/event/unlimited/package_ozmasm.stk	9c943d88f9933c9605d042eeb884d193165853ad6103e560d7febc87522cc301
+7469	奥兹玛礼包 ：格斗家	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/event/unlimited/package_ozmaft.stk	75f58b6bd041b1598de41fc91f9af45f8dbf3cf57c00987c2f65848e76c48982
+7470	奥兹玛礼包 ：神枪手	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/event/unlimited/package_ozmagn.stk	2dd83b854e39b5c503d24f3eed0d80cf04c5b229b26b027ae3daf447a80b3884
+7471	奥兹玛礼包 ：魔法师	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/event/unlimited/package_ozmamg.stk	ac35e02549fa2ec1e9ff8d994def24051c2fbe4de26e09436e36b03124839273
+7472	奥兹玛礼包 ：圣职者	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/event/unlimited/package_ozmapr.stk	83062fabff80db5f7fb7c314cb03039d044e8774f38551e72835d1f519dfbfea
+7473	奥兹玛礼包 ：多格你	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/event/unlimited/package_ozmaatgn.stk	696f52e31f81c8d5fc1eb4980b5e459db358f4d7edf7b205f221c4e304f6a48f
+7474	Lv10 奥兹玛礼包 ：鬼剑士	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/event/unlimited/package_ozma10sm.stk	5955bd7d842fcad930b3c7c562db998b1ec4266af63b4184fe4d28a66b8670c0
+7475	Lv10 奥兹玛礼包 ：格斗家	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/event/unlimited/package_ozma10ft.stk	ac7764e162aed9e37faca9f2d2f0cc0266fb0ae4ee6f71fb6dc0f328622b0401
+7476	Lv10 奥兹玛礼包 ：神枪手	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/event/unlimited/package_ozma10gn.stk	6030f92e1e479d8a1f260afcbd5adcdb5efedd8751649d5c1b561a2940799bf8
+7477	Lv10 奥兹玛礼包 ：魔法师	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/event/unlimited/package_ozma10mg.stk	065d0b312a728798cfccb5fd54c253928d52a6943cbbccf31e69baef751038e4
+7478	Lv10 奥兹玛礼包 ：圣职者	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/event/unlimited/package_ozma10pr.stk	46a203a5521c500f944e841d57c9520283da81d1e5a0ebb7164fff4bc11c064f
+7479	Lv10 奥兹玛礼包 ：多格你	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/event/unlimited/package_ozma10atgn.stk	28af75ed3d7d8489032985281954dcea8a7ab072c1329ae0dfa90133eeae4253
+7480	Lv20 奥兹玛礼包 ：鬼剑士	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/event/unlimited/package_ozma20sm.stk	c8bed30ff40cc272290c84123f794c4b71e47e416c6cd999b02893c0f3ca785b
+7481	Lv20 奥兹玛礼包 ：格斗家	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/event/unlimited/package_ozma20ft.stk	dbbbbad00a858380f11d873ccd95b87a47daee6365ed16ce70be35306ff82a9d
+7482	Lv20 奥兹玛礼包 ：神枪手	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/event/unlimited/package_ozma20gn.stk	8160d9b8eca06620a0bf30ec70064f8a05264cb330306ab4220ae692ab33a8d9
+7483	Lv20 奥兹玛礼包 ：魔法师	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/event/unlimited/package_ozma20mg.stk	0e3f6f9f71a3e2260254cb223f7fdc9b257aa6d3c783d3119ab2be3cb000aef1
+7484	Lv20 奥兹玛礼包 ：圣职者	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/event/unlimited/package_ozma20pr.stk	99dafa59ad2f97374a268dac837fa36ee63d300f58965c52801afb8b0f2239ca
+7485	Lv20 奥兹玛礼包 ：多格你	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/event/unlimited/package_ozma20atgn.stk	a4d1e28c48c45fc99de85feedc71dc0f6d109c953219dabcfc893b64b17349bf
+7494	圣诞哥布林COSPLAY	[disguise]	已接入	城镇变身	仅限城镇，持续 300 秒，不能叠加或带入地下城。见 disguise.md	stackable/event/christmas/costume_santagoblin.stk	960a1ffb66fa2e9f78d9c3c69a84bb96599af857ac3affd1abf32cf64c9546bc
+7495	鲁道夫哥布林COSPLAY	[disguise]	已接入	城镇变身	仅限城镇，持续 300 秒，不能叠加或带入地下城。见 disguise.md	stackable/event/christmas/costume_rudolphgoblin.stk	8667e5eb42f4b688f9c8f3f6d272cd80840a4bfc84c6e006d2f448aedd0e7a1e
+7496	雪人哥布林COSPLAY	[disguise]	已接入	城镇变身	仅限城镇，持续 300 秒，不能叠加或带入地下城。见 disguise.md	stackable/event/christmas/costume_snowmangoblin.stk	f3b245ff1c392e79a6bfb566fbd113f72e273a037e84875d0e32914af4af728b
+7511	牛头肖塔服装	[disguise]	已接入	城镇变身	仅限城镇，持续 300 秒，不能叠加或带入地下城。见 disguise.md	stackable/event/newyear/costume_taukingshauta.stk	b7ee387570d004302fe07bbed61d6c95963d0ecfd6419ffeb8da2e7c39fa8713
+7513	牛皮钢笔	[etc]	活动依赖	新年信息	活动入口及消息发送	stackable/event/newyear/fountainpen_tauskin.stk	8e12f05f69d038239ffb52d720646df1ad5af99a2786fb65d7a7254a756b1285
+7519	罗莉安特制巧克力	[waste]	脚本限制	已过期	原脚本已禁用或限定日期已过，不能据此判定解除限制后功能齐全	stackable/event/valentine/choco_lorianspecial.stk	10bf93077f12df1bd3ba48adfea1acd4f8e7cf7748dea64612ea8f23563e7daa
+7521	收音机两周年盒	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/event/dnfradio/box_radio2ndaniiversary.stk	4374244a9909b57a9afebcb8c30a71876e949f80a9be43d31739a8460bd3341e
+7523	回头客礼盒	[booster]	前置功能	背包开包	宠物实例 63006 的有效实例或账号权益发放及回滚	stackable/event/comeback/box_returneepresent.stk	f73ac5372d6c79c68cfc7c43d363482e66d004e3ff6bec9d6ad8de95326b6c8e
+7526	指南盒	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/event/comeback/box_guide.stk	00fe65532b2e2dc76147f06ce59fb19c6ff512040e84fe3f4abd3be422425dc3
+7527	重要的指南盒	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/event/comeback/box_substantial.stk	e34452ac68bea21646f66d14da462162ab13777d7f0b1a15602f6942d89ab338
+7528	TCG随机魔盒	[booster random]	前置功能	背包开包	宠物实例 63006 的有效实例或账号权益发放及回滚	stackable/event/tcg/box_randomtcg.stk	00106a9ed2cd89ef1953aad32f986463feacb6600e755d91dea17efdd30719fd
+7529	新手启程礼包 ：鬼剑士	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/event/unlimited/package_unlimitedstartsm.stk	73c911530a52fd55cdbd6d75f9c2346ebdbd1470de4fa9825905569849a7cee4
+7530	新手启程礼包 ：格斗家	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/event/unlimited/package_unlimitedstartft.stk	0b8fe0d4caf5041bbc5d7c6fa966ae18c890817e300c983528fdf626dce3c6cc
+7531	新手启程礼包 ：魔法师	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/event/unlimited/package_unlimitedstartmg.stk	9c6dd5cf384084e21a7881b92867472f58e73d9be271539ec14a828bffbba767
+7532	新手启程礼包 ：女神枪手	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/event/unlimited/package_unlimitedstartatgn.stk	5738da1f6aa85100c602ab4079c6f5227c2ce76e63a3944e66689a033413700a
+7533	新手启程礼包 ：神枪手	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/event/unlimited/package_unlimitedstartgn.stk	1af3787b81a693218928d7d971fcbf83cfb8b99e0ae446b68ade2ad2f4b43d0b
+7534	新手启程礼包 ：圣职者	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/event/unlimited/package_unlimitedstartpr.stk	c74179d06d55c85dcb0cc418b8bb974ac4a0e93cc32e287698f521d7db057a04
+7535	新手助威礼包 ：鬼剑士	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/event/unlimited/package_unlimitedboostersm.stk	3bcf9d0553be37a874ca67be5f574d52672648595eeef9d88684c586321098fe
+7536	新手助威礼包 ：格斗家	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/event/unlimited/package_unlimitedboosterft.stk	25b619808c49c26a4b3821b81f1a80c52d657aaabbe5899b7ad44c33314c4606
+7537	新手助威礼包 ：魔法师	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/event/unlimited/package_unlimitedboostermg.stk	0e71311a6e1fab6f22096d36908bcc793ed886086ec2eaa1cfa933a041a8c6d5
+7538	新手助威礼包 ：女神枪手	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/event/unlimited/package_unlimitedboosteratgn.stk	2fb8d571a96b49e6d9628856117a62afc2372d101715c98a5846ebeae51fed99
+7539	新手助威礼包 ：神枪手	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/event/unlimited/package_unlimitedboostergn.stk	fcd2a553c50308646f1e0f31286c0402e57665a47dc1e510ccd75b02714a3860
+7540	新手助威礼包 ：圣职者	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/event/unlimited/package_unlimitedboosterpr.stk	3d91aef1554c304d7ac80640f7b307737f51a8e1fbda58f3baf612fd5fec17cd
+7542	流动包	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/event/unlimited/bundle_potion.stk	acaabdc89527b2da34424051537edef0cdbb01455acb3dcebc07fb66a15a6225
+7544	远古精灵的秘药 (小)	[waste]	脚本限制	已过期	原脚本已禁用或限定日期已过，不能据此判定解除限制后功能齐全	stackable/event/burning/item_burningsmall.stk	f47b7525d69cfbbdbb547c6cee07420fab20caa0be82f015fb01f76369244f3b
+7552	助威牛头怪COSPLAY	[disguise]	已接入	城镇变身	仅限城镇，持续 300 秒，不能叠加或带入地下城。见 disguise.md	stackable/event/npcrelation/costume_andretau.stk	f7820473729b2c26ce7b5d97352cdc5d31870a832d47f9ac6a656f74901dc988
+7570	少女们的手势	[waste]	前置功能	恢复及表情	需要角色表情索引 41、40 的播放、持续、同步与清理，保留整件未开放	stackable/event/girls/girls_hands.stk	ca7b4cda5053b5fd4e4c84da62ee9b267eb451aae8ed969f59a083c7eac4c736
+7571	女孩儿们的脚动作	[waste]	前置功能	恢复及表情	需要角色表情索引 41、40 的播放、持续、同步与清理，保留整件未开放	stackable/event/girls/girls_footstep.stk	8d421cfb51297b025dd6cc7b354a88e5a5c7276d991a350070785c66777f6da2
+7576	五彩烟火	[etc]	前置功能	城镇烟火或花瓣	原版城镇物件与可见区域广播、播放及清理	stackable/event/childrenday/firecracker_fivecolored.stk	79688e5832aebd80ff0e60dbb7c7e2bc5f4b62c5fc693bffc8e77ec0739196cc
+7577	粉色花瓣	[etc]	前置功能	城镇烟火或花瓣	原版城镇物件与可见区域广播、播放及清理	stackable/event/childrenday/petal_pink.stk	4551af0f0be3117789da40bd34763eaad98d6df39c768f274892c019a2b88352
+7578	婚纱哥布林COSPLAY	[disguise]	已接入	城镇变身	仅限城镇，持续 300 秒，不能叠加或带入地下城。见 disguise.md	stackable/event/childrenday/costume_weddinggoblin.stk	fe7c09dee944b1c596e1d6950f504a953dbe66196335e3d99db613b3ba0d65be
+7579	婚纱路易丝COSPLAY	[disguise]	已接入	城镇变身	仅限城镇，持续 300 秒，不能叠加或带入地下城。见 disguise.md	stackable/event/childrenday/costume_weddingluis.stk	4683aa7f6a2ad29707990c75b2f57f33afb48f58fa320791d1e0e8e7f06e833b
+7581	幸福的羽毛笔	[etc]	脚本限制	已过期	原脚本已禁用或限定日期已过，不能据此判定解除限制后功能齐全	stackable/event/childrenday/quillpen_happy.stk	935ba6cc63a23b631b6235a2b14a427acfbccb213ff5ecc1f71713dbbe318265
+7582	爱情婚礼手机	[waste]	活动依赖	爱情婚礼手机	聊天气泡心形表现、活动状态及收发	stackable/event/childrenday/phone_lovelywedding.stk	94dbbf4c80d312661738a383aa1f9b2d2c37fcbd2c34fc6b807d29b8d42f2d17
+7601	韩中日200万礼包 ：圣职者	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/event/common/package_200million_pt.stk	c36e37a0a1af8d6e1adbb5e83cf6b57bc074fc35ec11a9f485ecb5c6c80f1012
+7602	韩中日200万礼包 ：神枪手	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/event/common/package_200million_gn.stk	3bce6f4a47059c2b8354622218f54e757fce163ac4c083efc95240576126ffdb
+7603	韩中日200万礼包 ：格斗家	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/event/common/package_200million_ft.stk	912beb1a6ab19de375e1cb097210e9fe7a9fb358f23393c28eb7cd181cf49eef
+7604	韩中日200万礼包 ：魔法师	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/event/common/package_200million_mg.stk	eb3cfe9e67a8cab7fe63f053167c33a694063fac995d613b65e9174802106d57
+7605	韩中日200万礼包 ：鬼剑士	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/event/common/package_200million_sm.stk	f6d2f6f8b28bb4b225af627010b198a7f97f833c179833f0ef9f0e15ac2f7273
+7606	韩中日200万礼包 ：女神枪手	[cera booster]	商城来源待证	商城抽取	缺少直接商城货号引用，需先确认原购买或嵌套发放入口，不走背包 170	stackable/event/common/package_200million_gg.stk	31e033b0e0ef3d07f7213ce6270720f395b764cc698565c747e0ac8f6902c875
+7607	艾丽丝制作的快乐莓子	[waste]	脚本限制	已过期	原脚本已禁用或限定日期已过，不能据此判定解除限制后功能齐全	stackable/event/common/happyberry_iris2.stk	603e52510fd32848a58e5c1b52d7dc9adb63abc285178fe8c0925575a8c2e4e3
+80003	SP+5技能书	[etc]	原版路径待证	SP 书	未在原服永久道具表登记，正式 SP 书为 1031	stackable/extention/test_book_skill1.stk	c53ae8710d861ce521970a9d8c73347c1f500c268def87aec465e03d65a015cb
+2600010	和平的呐喊	[expert town potion]	前置功能	和平的呐喊	怪物攻城幽灵状态及清除通知	stackable/professional/potion/shouting_peace.stk	911f5f4e948405d70075fc9216925e4f071516d30fbc870587096e1f3d03d0b7
+2600014	瞬间移动药剂	[expert town potion]	前置功能	瞬间移动药剂	目的地区域选择、可达性、跨区传送以及组队与冷却校验	stackable/professional/potion/ptn_instantmovement.stk	5b9c92c9890a74fbe16fb60ac3e5f39b231a950eea365f67edca6896553d1b2f
+2600017	抗魔药剂	[waste]	原版路径待证	抗魔药剂	已能显示装备抗魔值，药剂缺少已核验的抗魔限时修正、异界判定和失效路径	stackable/professional/potion/nostrum_antidevil.stk	4497c3d4f229f839c5cdb4567f231bb41438e3b418b17933650da88b81c7b22a
+2600018	财宝猎人的药水	[waste]	前置功能	财宝猎人的药水	角色任务关联的怪物掉落率、归属和队伍发放，现有普通掉落倍率不符合说明	stackable/professional/potion/ptn_treasurehuntersecret.stk	4d82a548ced77822db0561c5e72579096fa4020530c5693fa0feb00428c311bb
+2600108	营养蘑菇 制作图	[recipe]	原资料限制	设计图	未列入副职业 EXJ，尾标记 2 不被普通生产接受	stackable/professional/recipe/rcp_mushroom_nourish.stk	ab19778be3f4a29191da03e78fc323f9b47640385d2b9d00a34fadaf99606e52
+2600109	蜂蜜 制作图	[recipe]	原资料限制	设计图	未列入副职业 EXJ，尾标记 2 不被普通生产接受	stackable/professional/recipe/rcp_honey_sweet.stk	dbea9002e55686d905b47629b803105dc83143038d7b422ab349c0360a21a363
+2600110	天然奶酪 制作图	[recipe]	原资料限制	设计图	未列入副职业 EXJ，尾标记 2 不被普通生产接受	stackable/professional/recipe/rcp_cheese_natural.stk	ed1bf9857a48b18a9ceeea149ed8bce638e4dfffada4ba1263cdbbc8ae7d18d8
+2600111	亮丽的郁金香 制作图	[recipe]	原资料限制	设计图	未列入副职业 EXJ，尾标记 2 不被普通生产接受	stackable/professional/recipe/rcp_tulip_bright.stk	c329de4260cade339be5b49072bd10059049ae55c6002e7a5112e86033042271
+2600112	香霉菌 制作图	[recipe]	原资料限制	设计图	未列入副职业 EXJ，尾标记 2 不被普通生产接受	stackable/professional/recipe/rcp_mold_incense.stk	35a61f1d3acce6a6e0dedbcc92b488fc243612210206b10ae056867208571275
+2600113	璀璨玫瑰 制作图	[recipe]	原资料限制	设计图	未列入副职业 EXJ，尾标记 2 不被普通生产接受	stackable/professional/recipe/rcp_rose_shining.stk	4e8f3f86262ab626fafa546a7430315926ca22efd1af742c3b06189ad1aec73c
+2600114	魔法珍珠 制作图	[recipe]	原资料限制	设计图	未列入副职业 EXJ，尾标记 2 不被普通生产接受	stackable/professional/recipe/rcp_pearl_magical.stk	42428b7a107396b191ddede1d6016dd5ff05e2c55bf650295dd325943447410d
+2600115	粗蒜 制作图	[recipe]	原资料限制	设计图	未列入副职业 EXJ，尾标记 2 不被普通生产接受	stackable/professional/recipe/rcp_garlic_thick.stk	e5587c46631feb9eb97f0b9ef7eafdd8263eaee55dd052bc1efda261f20b92ee
+2600116	猛兽的利齿 制作图	[recipe]	原资料限制	设计图	未列入副职业 EXJ，尾标记 2 不被普通生产接受	stackable/professional/recipe/rcp_dogtooth_fierceanimal.stk	745d79c0199c753c678e8a40a500c0c4b1448be65cbe589040ac59807a6e7bbe
+2600117	辣椒 制作图	[recipe]	原资料限制	设计图	未列入副职业 EXJ，尾标记 2 不被普通生产接受	stackable/professional/recipe/rcp_pepper_hotred.stk	163731484e5df6f70eb05e154625de62bd019c1be517498d00a38b3b6fb0c017
+2600118	野山参 制作图	[recipe]	原资料限制	设计图	未列入副职业 EXJ，尾标记 2 不被普通生产接受	stackable/professional/recipe/rcp_ginseng_wild.stk	51194980c1b8737d209facdbcf388c2b79fad69a2be5c2417464847d2d8faa45
+2600119	干燥的水仙花 制作图	[recipe]	原资料限制	设计图	未列入副职业 EXJ，尾标记 2 不被普通生产接受	stackable/professional/recipe/rcp_narcissus_dried.stk	0390ea85a75f3a4e4b1be5561d39e2ebaddc8cadc9420407c978ad0db490d55a
+2600120	厚实的肉块 制作图	[recipe]	原资料限制	设计图	未列入副职业 EXJ，尾标记 2 不被普通生产接受	stackable/professional/recipe/rcp_meat_ratherthick.stk	b49619e3038393793b90e1f3532f49fc05d285ba9d7c032eafc98934782f55f9
+2600121	木瓜 制作图	[recipe]	原资料限制	设计图	未列入副职业 EXJ，尾标记 2 不被普通生产接受	stackable/professional/recipe/rcp_papaya.stk	3313a90549ff7bf7c29ff7adc0aabf9ec21f212f0db0213c68f1ff0a2b8fbdf1
+2600122	五彩珊瑚碎片 制作图	[recipe]	原资料限制	设计图	未列入副职业 EXJ，尾标记 2 不被普通生产接受	stackable/professional/recipe/rcp_coral_fivecolored.stk	3f6d70759b636a5d1abcb62101b74a7d285e63492b4bb3b37efa9a05a5c2082b
+2600123	怪兽的角 制作图	[recipe]	原资料限制	设计图	未列入副职业 EXJ，尾标记 2 不被普通生产接受	stackable/professional/recipe/rcp_horn_monster.stk	81bb2cabcff73f6ed8e00158c10107ca0d1e31989f4e43e64a6604d63093481c
+2600124	黑橡果 制作图	[recipe]	原资料限制	设计图	未列入副职业 EXJ，尾标记 2 不被普通生产接受	stackable/professional/recipe/rcp_acorn_black.stk	50ee29ccdb2ea2e66ddc0a6ec3048774cabf6387a029a8c44a20051474c7bf07
+2600125	鲸须 制作图	[recipe]	原资料限制	设计图	未列入副职业 EXJ，尾标记 2 不被普通生产接受	stackable/professional/recipe/rcp_whalebone.stk	94a7df0c6ab40a22976da75ca404940ac55a517149f77fbb99c4c0a9a9e04946
+2600126	怪异的蛋 制作图	[recipe]	原资料限制	设计图	未列入副职业 EXJ，尾标记 2 不被普通生产接受	stackable/professional/recipe/rcp_egg_strange.stk	c49da8f92d84abf9ef62bbf2c8034dd1fbe1837c7c97cfc000b3c7ced79b00e2
+2600127	白萝卜 制作图	[recipe]	原资料限制	设计图	未列入副职业 EXJ，尾标记 2 不被普通生产接受	stackable/professional/recipe/rcp_carrot_white.stk	95aa2064ccd731554f8d25cf44c65dbb57d0d24028154ea6c28360dea39a112e
+2600128	蜘蛛蘑菇 制作图	[recipe]	原资料限制	设计图	未列入副职业 EXJ，尾标记 2 不被普通生产接受	stackable/professional/recipe/rcp_mushroom_spider.stk	a036a06a214d2ecdb112be98a05e6a53e68ea3ac72b54de06a0a2bc9c8e27abb
+2600129	鹳的翅膀 制作图	[recipe]	原资料限制	设计图	未列入副职业 EXJ，尾标记 2 不被普通生产接受	stackable/professional/recipe/rcp_wing_stork.stk	79d9f6cbfae1158ac57c270fcf6d6938f01b65b76079b1766f19a186559678f3
+2600130	香瓜 制作图	[recipe]	原资料限制	设计图	未列入副职业 EXJ，尾标记 2 不被普通生产接受	stackable/professional/recipe/rcp_melon_fragrant.stk	41655f184dc55524943706e9c3573b4eaba2a43377484dec74ea7d37064e47bb
+2600131	生命之息 制作图	[recipe]	原资料限制	设计图	未列入副职业 EXJ，尾标记 2 不被普通生产接受	stackable/professional/recipe/rcp_breathing_vital.stk	85ac17f6be10332af8bb867c5cd2b5f71daaebae215849b7e50eab78b9b99cd7
+2600132	龙之心 制作图	[recipe]	原资料限制	设计图	未列入副职业 EXJ，尾标记 2 不被普通生产接受	stackable/professional/recipe/rcp_heart_dragon.stk	52b7fe1dd045301dc247c62de3ae7d679db8df01dfa5b5725195910187ab1179
+2600133	百年野参 制作图	[recipe]	原资料限制	设计图	未列入副职业 EXJ，尾标记 2 不被普通生产接受	stackable/professional/recipe/rcp_wildginseng_100yesrsold.stk	cfa6787967dbdff11302273366a623bb3e8d5c0f15c76f0b7e0d96088ec551c4
+2600134	黄金粉末 制作图	[recipe]	原资料限制	设计图	未列入副职业 EXJ，尾标记 2 不被普通生产接受	stackable/professional/recipe/rcp_powder_golden.stk	8198c6903d01790d7da88a46245e3933fe47e43ed9748c4bbb59e3038503df5e
+2600135	海龟壳 制作图	[recipe]	原资料限制	设计图	未列入副职业 EXJ，尾标记 2 不被普通生产接受	stackable/professional/recipe/rcp_skin_turtle.stk	5880676b33e9b52060c9ae785a2e56ba34a69290fc6dfd9bb03b298499447dd9
+2600136	神之印章 制作图	[recipe]	原资料限制	设计图	未列入副职业 EXJ，尾标记 2 不被普通生产接受	stackable/professional/recipe/rcp_seal_god.stk	26e3e0e55d493916895eee79bdf119799fe76689d093e6823726500aacc3310c
+2600153	小世界仪 制作图	[recipe]	原资料限制	设计图	未列入副职业 EXJ，尾标记 2 不被普通生产接受	stackable/professional/recipe/rcp_small_toy.stk	6463131ae7f2a25cb61019637cafc44f17ce02e12c1bf64b7461574a9eb4408b
+10305018	[EVENT] 8비트 가면 상자	[cera package]	原资料限制	商城礼包	[package data] 为空	stackable/10305001/10305018.stk	5f893686e7fc6a4f2835b52a9d225d6577a2aeadc6bb027f4fd0507004101a9d
+10314572	[EVENT]2차 각성 8비트 가면 상자	[cera package]	原资料限制	商城礼包	[package data] 为空	stackable/10314001/10314572.stk	d1f0223be159b5c0c015c62ecf8b65e4254b90a696152a0f28a20e5cba80dff3
+40001000	Ancient bind cube	[etc]	前置功能	装扮合成器	同部位装扮组合校验、随机合成表、适用期限与原子发放	stackable/cash/cube_bind_gold.stk	b673b09da858c0b269bf5896984c92105acc6193a2054d1f8aab67d0c46304c6
+100000003	随机宠物礼盒	[booster]	前置功能	背包开包	宠物实例 63035 的有效实例或账号权益发放及回滚	stackable/cash/booster_creature.stk	5d4148f40ab290aad980f14d3d78a014fbe30f3248781aa4fc04fc4172efa578
+100000033	The awakened avatar set [Blaster]	[booster]	前置功能	背包开包	装扮发放 200000206 的有效实例或账号权益发放及回滚	stackable/event/common/avatar_mruncher.stk	5ab7497a5e2669397ea4db9c94531ece2354163a59a4dd1f8a240d5e190a5ae2

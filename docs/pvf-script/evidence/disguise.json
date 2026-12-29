@@ -1,0 +1,249 @@
+[
+  {
+    "item": 7432,
+    "name": "COS变装玩具 (凯丽)",
+    "path": "stackable/event/halloween/costumetoy_halloweenkiri.stk",
+    "kind": "npc",
+    "target": 17,
+    "seconds": 300,
+    "cooldown": 10000,
+    "owner": "npc/kiri.npc",
+    "motions": [
+      "npc/animation/npc_kr.ani"
+    ]
+  },
+  {
+    "item": 7433,
+    "name": "COS变装玩具 (莎兰)",
+    "path": "stackable/event/halloween/costumetoy_halloweensharan.stk",
+    "kind": "npc",
+    "target": 12,
+    "seconds": 300,
+    "cooldown": 10000,
+    "owner": "npc/sharan.npc",
+    "motions": [
+      "npc/animation/npc_sr.ani"
+    ]
+  },
+  {
+    "item": 7434,
+    "name": "COS变装玩具 (风振)",
+    "path": "stackable/event/halloween/costumetoy_halloweenpoongjin.stk",
+    "kind": "npc",
+    "target": 6,
+    "seconds": 300,
+    "cooldown": 10000,
+    "owner": "npc/poongjin.npc",
+    "motions": [
+      "npc/animation/npc_pj.ani"
+    ]
+  },
+  {
+    "item": 7435,
+    "name": "COS变装玩具 (G.S.D)",
+    "path": "stackable/event/halloween/costumetoy_halloweengsd.stk",
+    "kind": "npc",
+    "target": 7,
+    "seconds": 300,
+    "cooldown": 10000,
+    "owner": "npc/gsd.npc",
+    "motions": [
+      "npc/animation/npc_gsd.ani"
+    ]
+  },
+  {
+    "item": 7436,
+    "name": "COS变装玩具 (歌兰蒂斯)",
+    "path": "stackable/event/halloween/costumetoy_halloweengrandis.stk",
+    "kind": "npc",
+    "target": 45,
+    "seconds": 300,
+    "cooldown": 10000,
+    "owner": "npc/grandis.npc",
+    "motions": [
+      "npc/animation/npc_gd.ani"
+    ]
+  },
+  {
+    "item": 7457,
+    "name": "哥布林COS装扮",
+    "path": "stackable/event/vendingmachine/costume_goblin.stk",
+    "kind": "monster",
+    "target": 1,
+    "seconds": 300,
+    "cooldown": 10000,
+    "owner": "monster/goblin/goblin.mob",
+    "motions": [
+      "monster/goblin/animation_goblin2/stay.ani",
+      "monster/goblin/animation_goblin2/move.ani"
+    ]
+  },
+  {
+    "item": 7458,
+    "name": "十夫长COS装扮",
+    "path": "stackable/event/vendingmachine/costume_goblintaskmaster.stk",
+    "kind": "monster",
+    "target": 5,
+    "seconds": 300,
+    "cooldown": 10000,
+    "owner": "monster/goblin/goblintaskmaster.mob",
+    "motions": [
+      "monster/goblin/animation_kinol2/stay.ani",
+      "monster/goblin/animation_kinol2/move.ani"
+    ]
+  },
+  {
+    "item": 7459,
+    "name": "冰霜哥布林COS装扮",
+    "path": "stackable/event/vendingmachine/costume_goblinflagseagab.stk",
+    "kind": "monster",
+    "target": 8,
+    "seconds": 300,
+    "cooldown": 10000,
+    "owner": "monster/goblin/flagseagab.mob",
+    "motions": [
+      "monster/goblin/animation_islandgoblin2/stay.ani",
+      "monster/goblin/animation_islandgoblin2/move.ani"
+    ]
+  },
+  {
+    "item": 7460,
+    "name": "烈焰哥布林COS装扮",
+    "path": "stackable/event/vendingmachine/costume_goblinflaghillgab.stk",
+    "kind": "monster",
+    "target": 7,
+    "seconds": 300,
+    "cooldown": 10000,
+    "owner": "monster/goblin/flaghillgab.mob",
+    "motions": [
+      "monster/goblin/animation_mountaingoblin2/stay.ani",
+      "monster/goblin/animation_mountaingoblin2/move.ani"
+    ]
+  },
+  {
+    "item": 7461,
+    "name": "落雷凯诺COS装扮",
+    "path": "stackable/event/vendingmachine/costume_goblinkinol.stk",
+    "kind": "monster",
+    "target": 9,
+    "seconds": 300,
+    "cooldown": 10000,
+    "owner": "monster/goblin/kinol.mob",
+    "motions": [
+      "monster/goblin/animation_lightningkinol2/stay.ani",
+      "monster/goblin/animation_lightningkinol2/move.ani"
+    ]
+  },
+  {
+    "item": 7462,
+    "name": "胆小哥布林COS装扮",
+    "path": "stackable/event/vendingmachine/costume_goblincoward.stk",
+    "kind": "monster",
+    "target": 10,
+    "seconds": 300,
+    "cooldown": 10000,
+    "owner": "monster/goblin/cowardgoblin.mob",
+    "motions": [
+      "monster/goblin/animation_cowardgoblin2/stay.ani",
+      "monster/goblin/animation_cowardgoblin2/move.ani"
+    ]
+  },
+  {
+    "item": 7494,
+    "name": "圣诞哥布林COSPLAY",
+    "path": "stackable/event/christmas/costume_santagoblin.stk",
+    "kind": "monster",
+    "target": 23,
+    "seconds": 300,
+    "cooldown": 10000,
+    "owner": "monster/goblin/santagoblin.mob",
+    "motions": [
+      "monster/goblin/animation_santa/stay.ani",
+      "monster/goblin/animation_santa/move.ani"
+    ]
+  },
+  {
+    "item": 7495,
+    "name": "鲁道夫哥布林COSPLAY",
+    "path": "stackable/event/christmas/costume_rudolphgoblin.stk",
+    "kind": "monster",
+    "target": 24,
+    "seconds": 300,
+    "cooldown": 10000,
+    "owner": "monster/goblin/rudolfgoblin.mob",
+    "motions": [
+      "monster/goblin/animation_rudolf/stay.ani",
+      "monster/goblin/animation_rudolf/move.ani"
+    ]
+  },
+  {
+    "item": 7496,
+    "name": "雪人哥布林COSPLAY",
+    "path": "stackable/event/christmas/costume_snowmangoblin.stk",
+    "kind": "monster",
+    "target": 25,
+    "seconds": 300,
+    "cooldown": 10000,
+    "owner": "monster/goblin/snowmangoblin.mob",
+    "motions": [
+      "monster/goblin/animation_snowman/stay.ani",
+      "monster/goblin/animation_snowman/move.ani"
+    ]
+  },
+  {
+    "item": 7511,
+    "name": "牛头肖塔服装",
+    "path": "stackable/event/newyear/costume_taukingshauta.stk",
+    "kind": "monster",
+    "target": 15,
+    "seconds": 300,
+    "cooldown": 10000,
+    "owner": "monster/tau/shauta.mob",
+    "motions": [
+      "monster/tau/tangasanimation/stay.ani",
+      "monster/tau/tangasanimation/move.ani"
+    ]
+  },
+  {
+    "item": 7552,
+    "name": "助威牛头怪COSPLAY",
+    "path": "stackable/event/npcrelation/costume_andretau.stk",
+    "kind": "monster",
+    "target": 56039,
+    "seconds": 300,
+    "cooldown": 10000,
+    "owner": "monster/newmonsters/tau/event_cow/event_cow.mob",
+    "motions": [
+      "monster/newmonsters/tau/event_cow/animation/stay.ani",
+      "monster/newmonsters/tau/event_cow/animation/move.ani"
+    ]
+  },
+  {
+    "item": 7578,
+    "name": "婚纱哥布林COSPLAY",
+    "path": "stackable/event/childrenday/costume_weddinggoblin.stk",
+    "kind": "monster",
+    "target": 61731,
+    "seconds": 300,
+    "cooldown": 0,
+    "owner": "monster/newmonsters/goblin/event_goblin/wedding_goblin/wedding_goblin.mob",
+    "motions": [
+      "monster/newmonsters/goblin/event_goblin/wedding_goblin/animation/stay.ani",
+      "monster/newmonsters/goblin/event_goblin/wedding_goblin/animation/move.ani"
+    ]
+  },
+  {
+    "item": 7579,
+    "name": "婚纱路易丝COSPLAY",
+    "path": "stackable/event/childrenday/costume_weddingluis.stk",
+    "kind": "monster",
+    "target": 61732,
+    "seconds": 300,
+    "cooldown": 0,
+    "owner": "monster/newmonsters/event/wedding_sister/wedding_sister.mob",
+    "motions": [
+      "monster/newmonsters/event/wedding_sister/animation/stay.ani",
+      "monster/newmonsters/event/wedding_sister/animation/move.ani"
+    ]
+  }
+]

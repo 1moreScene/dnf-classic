@@ -13,6 +13,25 @@ RECOVERY = ("[hp recovery]", "[mp recovery]", "[active status recovery]", "[exce
 OTHER = ("[stat change]", "[monster summons]", "[consume item]", "[use item emoticon index]", RECOVERY[-1])
 DESCRIPTIVE = set(re.findall(r'\[.*?\]', '[name][name2][grade][rarity][weight][attach type][usable job][/usable job][icon][icon mark][field image][price][value][medal][flavor text][explain][item group name][stack limit][move wav][minimum level][cool time][cooltime group][stackable type]'))
 RANGES = {
+    "coin_factory": (0x5924A0, 0x5926FB), "coin_callback": (0x5927C0, 0x592BA5),
+    "coin_script": (0x593580, 0x5938B5), "coin_script_callback": (0x593900, 0x593EE4),
+    "coin_timer": (0x578EA0, 0x578F36), "coin_duration": (0xAD8630, 0xAD8756),
+    "special_cure": (0x47F080, 0x47F1E1), "special_kind": (0x8D0F80, 0x8D1030),
+    "skill_cooldown_change": (0x5B15F0, 0x5B163C), "skill_cooldown_sum": (0x46F318, 0x46F338),
+    "item_skill_reset": (0x489890, 0x4898EC), "item_cure_level": (0x47EF4E, 0x47F080),
+    "megaphone_channel": (0x58B7B0, 0x58BA1C), "coin_delay": (0x5926C0, 0x5926FB),
+    "skill_cooldown_item": (0x5922C0, 0x592340), "skill_cooldown_factor": (0x56356C, 0x56359A),
+    "protection": (0x5AB500, 0x5AB5D0), "protection_switch": (0xB48B70, 0xB48BE0),
+    "protection_end": (0x4BE267, 0x4BE2D9), "holy_blessing": (0x5AAC50, 0x5AAC89),
+    "holy_blessing_constructor": (0x595640, 0x5956A0), "revival_timeout": (0x437F7D, 0x437F99),
+    "change_charac_live": (0x42B42E, 0x42B97D), "mp_protection": (0x4BF220, 0x4BF320),
+    "icon_remove": (0xA56740, 0xA56990), "icon_clear": (0xA56990, 0xA56A20),
+    "status_icon": (0x5B5FC0, 0x5B61AD), "status_icon_kind": (0xA42BD0, 0xA42DA0),
+    "permanent_use": (0x5AACC0, 0x5AAD50), "inventory_use": (0x47D840, 0x47D9C0),
+    "megaphone": (0x58BA1C, 0x58BAD5), "megaphone_mode": (0xA67AAA, 0xA67ACB),
+    "megaphone_receive": (0x433222, 0x433396), "lottery_open": (0x58A490, 0x58A580),
+    "lottery_timer": (0x9F9B80, 0x9F9DB0), "upgradable_timer": (0xA05260, 0xA058C1),
+    "lottery_receive": (0x41547E, 0x4155D0), "lottery_notice": (0x432F3B, 0x433000),
     "premium_groups": (0x8B6401,0x8B6430), "premium_skills": (0x8B6C61,0x8B6C7D),
     "premium_parts": (0x8B6D14,0x8B6D86), "monarch": (0x4841F0,0x484286),
     "expert": (0x56208C,0x562108), "lethe_buttons": (0x98C5BE,0x98C721),
@@ -20,7 +39,7 @@ RANGES = {
     "premium_notify": (0x430A1A,0x430CCD), "premium_time": (0x441890,0x4419B0),
     "premium_format": (0x47D6F0,0x47D79D),
     "factory": (0x5956A0, 0x595A39), "factory_jump": (0x596D2C, 0x596D5C),
-    "factory_recovery": (0x595A39, 0x596CF0), "factory_tables": (0x596CF0, 0x596F14),
+    "factory_recovery": (0x595A39, 0x596CF0), "factory_tables": (0x596CF0, 0x597004),
     "remy": (0x592BF0, 0x592D81), "potion": (0x592DD0, 0x593120),
     "tower_cure": (0x5AAEF0, 0x5AB03E), "event_restore": (0x594350, 0x5948C9),
     "event_attach": (0x589B10, 0x589C93), "event_zero": (0x5AA900, 0x5AAB5F),
@@ -96,13 +115,16 @@ def references(raw, offset):
             end += 2
             assert end < len(raw)
         data[hex(va)] = raw[start:end].decode('utf-16le')
-    for va in (0xD15FF4, 0xD2AE74, 0xD20138, 0xD0A520, 0xD372E8, 0xD2AE78):
+    for va in (0xD25614, 0xD2B214, 0xD15FF4, 0xD2AE74, 0xD20138, 0xD0A520, 0xD372E8, 0xD2AE78):
         data[hex(va)] = struct.unpack_from('<f', raw, offset(va))[0]
     for va in (0xD11A50, 0xD1CC10, 0xD1CC14, 0xD1CC6C, 0xD1CC7C, 0x946AF4+4*0x39,
-               0x438438+4*188, 0xD20D94, 0xD366E4+0xC0, 0xD367B4+0xC0, 0xD36C64+0xC0):
+               0x438438+4*188, 0xD20D94, 0xD366E4+0xC0, 0xD367B4+0xC0, 0xD36C64+0xC0,
+               0x438438+4*32, 0x438438+4*241, 0x596FE4, 0x596FE4+4, 0x596FE4+28,
+               0xD37F24+0xC0, 0xD37D84+0xC0):
         data[hex(va)] = hex(struct.unpack_from('<I',raw,offset(va))[0])
-    data['0x9e8cb8+0x5d-1'] = hex(struct.unpack_from('<I',raw,offset(
-        0x9e8bfc+4*raw[offset(0x9e8cb8+0x5d-1)]))[0])
+    for frame in (0x5d, 0x5f, 0x60, 0x61):
+        data[f'0x9e8cb8+{frame:#x}-1'] = hex(struct.unpack_from('<I',raw,offset(
+            0x9e8bfc+4*raw[offset(0x9e8cb8+frame-1)]))[0])
     return data
 
 
@@ -242,9 +264,9 @@ def research(server_root=None):
         tags.update(d.keys())
         blocked = [t for t in OTHER if t in d]
         scope = '其他消耗品'
-        if i in (8, 1085, 6500, 6501, 7102, 7185):
+        if i in (8, 1085, 6500, 6501, 7102, 7175, 7176, 7185):
             assert not set(RECOVERY).intersection(d)
-            scope = '派生恢复' if i in (8, 1085, 7102, 7185) else '派生恢复 死亡之塔'
+            scope = '派生恢复' if i in (8, 1085, 7102, 7175, 7176, 7185) else '派生恢复 死亡之塔'
         if i in vouchers:
             assert not set(RECOVERY).intersection(d) and not d.get('[int data]')
             scope = '账号点券'
@@ -256,6 +278,22 @@ def research(server_root=None):
             scope = '恢复及属性变化' if set(RECOVERY).intersection(d) else '属性变化'
             if '[expiration date]' in d:
                 scope += ' 已过期'
+        elif d.get('[except status recovery]', [''])[0] in ('silence', 'mindcontrol'):
+            scope = '特殊状态解除'
+        elif i in (1047, 7575, 2600011):
+            scope = '命运硬币'
+        elif i in (36, 37):
+            scope = '喇叭'
+        elif i == 2600027:
+            scope = '透明及保护'
+        elif i == 2600020:
+            scope = '自动复活'
+        elif i == 2600021:
+            scope = '派生属性变化'
+        elif '[buff]' in d:
+            scope = '霸体'
+        elif i in (42, 7180, 7181):
+            scope = '复活币'
         elif i in (7109, 7158, 7159):
             scope = '派生恢复及属性变化'
         elif i in (7099, 7100, 7104, 7186):
@@ -300,11 +338,15 @@ def research(server_root=None):
             assert body == project.read(path)
             unregistered[path] = dict(sha256=digest(body), type=fields['[stackable type]'],
                                       recovery={k: fields[k] for k in RECOVERY if k in fields})
-    files = ['Data/Inventory/CharacterStore.Trade.cs', 'Data/Inventory/CharacterStore.ItemLocksAndTimed.cs','Session/Town/ServerSession.CofTimedAndPremium.cs',
+    files = ['Handlers/Core/SocialAndMegaphoneHandlers.cs', 'Handlers/Items/LotteryHandlers.cs',
+             'Handlers/Items/PermanentItemHandlers.cs', 'Rules/Items/LotteryVendingAndSecretShopRules.cs',
+             'Rules/Items/ItemRewardAndSpecialGrants.cs', 'Rules/Items/EquipmentAndConsumableRules.cs',
+             'Handlers/Items/UpgradeHandlers.cs', 'Data/Inventory/CharacterStore.Trade.cs', 'Data/Inventory/CharacterStore.ItemLocksAndTimed.cs','Session/Town/ServerSession.CofTimedAndPremium.cs',
              'Rules/World/ExperienceAndFatigueRules.cs','Handlers/Dungeon/SettlementHandler.cs',
              'Rules/Dungeon/DropAndLootRules.cs', 'Rules/Dungeon/DungeonAdmissionAndMonsters.cs',
              'Handlers/Items/InventoryHandlers.cs', 'Handlers/Dungeon/TowerHandler.cs', 'Handlers/Dungeon/CombatHandler.cs',
-             'Handlers/Dungeon/TowerSettlementHandler.cs', 'Data/Inventory/CharacterStore.Inventory.cs',
+             'Handlers/Dungeon/TowerSettlementHandler.cs', 'Handlers/Dungeon/RevivalHandler.cs',
+             'Data/Inventory/CharacterStore.Inventory.cs',
              'Handlers/Dungeon/DungeonEntryHandler.cs', 'Handlers/Core/CharacterHandlers.cs',
              'Handlers/Core/TownAndTutorialHandlers.cs', 'Handlers/Items/CargoHandlers.cs',
              'Pvf/PvfScriptHelpers.cs', 'Services/GameServices.cs', 'Rules/World/QuestRules.cs',

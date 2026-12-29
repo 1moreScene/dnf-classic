@@ -276,6 +276,70 @@ class ItemMoveSession(unittest.TestCase):
             for name in ('menu', 'closed'):
                 self.assertEqual(region(images[name], rect), region(images['before'], rect), (name, x))
 
+    def test_item_cooldown_pixels(self):
+        """实际换武器和使用草莓，核对快捷栏、同组面包、背包武器及穿戴格的同帧读秒。"""
+        self.check_item_cooldown(False)
+
+    def test_touch_item_cooldown_pixels(self):
+        """触屏六格使用独立布局，同组消耗品和换装沿用桌面读秒。"""
+        self.check_item_cooldown(True)
+
+    def check_item_cooldown(self, touch):
+        """从结束闪光后的原图叠加遮罩、字形和键帽，分别对照使用与到期前后的画面。"""
+        from reference_characters import region
+        from reference_skill_quickslot import QuickSlotMachine
+        from test_dungeon_session import gate_events
+        from test_mobile_touch import LORIEN, play, save, tick
+        from test_town import TownReference
+        from test_ui_runtime import png
+        self.seed([(0, 3, 1000, 3, 0, b'', 0), (0, 4, 1001, 2, 0, b'', 0),
+                   (0, 5, 27000, 123, 25, b'', 0), (3, 9, 27000, 456, 12, b'', 0),
+                   (0, 9, 27000, 789, 25, b'', 0), (0, 41, 1001, 2, 0, b'', 0),
+                   (0, 42, 1002, 2, 0, b'', 0)]).close()
+        events = gate_events() + LORIEN
+        for button in ('Digit1', 'Digit3'):
+            events += [key(button, True), key(button, False), dict(type='wait_server')]
+        pages = (0,) if touch else (0, 1)
+        if not touch:
+            events.append(dict(type='key', key='I'))
+        for name, elapsed in [('used', 0), ('tenths', 9401), ('end', 599), ('ready', 450)]:
+            if elapsed:
+                events.append(tick(elapsed))
+            for page in pages:
+                if not touch:
+                    events += [dict(type='click', control=f'inventory:page:{page}'), dict(type='pointer_leave')]
+                events.append(save(f'{name}-{page}', self.root))
+        points = play(self.root, events, self.address) if touch else self.ui(events, 'item-clocks')[0]['checkpoints']
+        used = points['used-0']
+        self.assertEqual(used['game_ui']['data']['inventory']['spaces']['0']['3']['additional'], 2)
+        self.assertEqual(used['dungeon']['equipment_cool_times']['9'][0], 10000)
+        native, ref = QuickSlotMachine(), TownReference()
+        slots = ([(201 + i*42, 421, None) for i in range(3)] if touch else
+                 [(84, 441, 46), (114, 441, 47), (144, 441, 48), (334, 206, None), (509, 118, None)])
+        for page in pages:
+            ready = b''.join(png(self.root/f'ready-{page}.png')[2])
+            for name, left, text in [('used', 10000, '10'), ('tenths', 599, '0.6'), ('end', 0, '')]:
+                path = self.root/f'{name}-{page}.png'
+                actual = b''.join(png(path)[2])
+                ref.canvas = bytearray(ready)
+                mask, alpha, flash = native.cooldown(10000, left)
+                for x, y, cap in slots:
+                    if mask is not None:
+                        ref.sprite('interface/base.img', 84, (x, y), alpha=alpha, clip=(x, y, x+28, y+mask))
+                    if flash is not None:
+                        ref.sprite('common/etc/cooltimeend.img', flash, (x, y), effect=2)
+                    if text:
+                        height = max(font.height for font in ref.fonts)
+                        ref.outlined_text(text, (x+14-ref.text_width(text)//2, y+14-height//2))
+                    if cap is not None:
+                        ref.sprite('interface/option/shortcut.img', cap, (x, y))
+                    rect = (x, y, 28, 28)
+                    self.assertEqual(region(actual, rect), region(ref.canvas, rect), (name, page, rect))
+                if page == 1:
+                    # 朗姆酒与草莓分组不同，图标始终不应出现数字或遮罩。
+                    rect = (364, 206, 28, 28)
+                    self.assertEqual(region(actual, rect), region(ready, rect), name)
+
     def test_dungeon_equipment(self):
         """城镇上栏后带入首房，换装、移回背包、右键脱下并检查频道持久化。"""
         from reference_characters import region
@@ -311,17 +375,22 @@ class ItemMoveSession(unittest.TestCase):
         reference.canvas = bytearray(b''.join(png(self.root/'entry.png')[2]))
         height, alpha, _ = QuickSlotMachine().cooldown(10000,10000)
         reference.sprite('interface/base.img',84,(234,441),alpha=alpha,clip=(234,441,262,441+height))
+        height = max(font.height for font in reference.fonts)
+        reference.outlined_text('10', (248-reference.text_width('10')//2, 455-height//2))
         reference.sprite('interface/option/shortcut.img',51,(234,441))
         actual = b''.join(png(self.root/'wear.png')[2])
         rect = (234,441,28,28)
         self.assertEqual(region(actual,rect),region(reference.canvas,rect))
-        # 菜单左下角盖住第六格右上角，逐像素核对其余可见区域的冷却遮罩。
+        # 菜单在宽屏下可能完全高于第六格，只排除实际遮挡的部分。
         menu = points['menu']
         panel = menu['ui']['states'][menu['control_names'].index('system:panel-2-0')]
         left, top = panel['position']
         bottom = top + panel['size'][1]
         opened = b''.join(png(self.root/'menu.png')[2])
-        for visible in [(234, 441, left - 234, bottom - 441), (234, bottom, 28, 469 - bottom)]:
+        bottom = min(469, max(441, bottom))
+        for visible in [(234, 441, min(28, max(0, left - 234)), bottom - 441), (234, bottom, 28, 469 - bottom)]:
+            if not visible[2] or not visible[3]:
+                continue
             self.assertEqual(region(opened, visible), region(reference.canvas, visible))
         self.assertEqual(points['cooling']['game_ui']['data']['details'][0]['equipment'][0]['additional'],123)
         self.assertFalse(off['game_ui']['data']['details'][0]['equipment'])

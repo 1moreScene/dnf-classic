@@ -12,3 +12,5 @@
 /docs/pvf-script/evidence/*-exe.txt whitespace=-blank-at-eol
 /docs/resources/evidence/*-exe.txt whitespace=-blank-at-eol
 /docs/pvf-script/items/samples.md whitespace=-blank-at-eol
+# 旧版装备的「表现来源」和「对战规则」留空，保留生成表的 25 列及其 SHA-256。
+/docs/pvf-script/evidence/equipment-factory.tsv whitespace=-blank-at-eol

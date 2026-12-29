@@ -1,5 +1,12 @@
 {
   "server": {
+    "Handlers/Core/SocialAndMegaphoneHandlers.cs": "e04fb61286b75a2594ab5b00852bf74ae7e9055424b2132bf2ac910fcf5ceb97",
+    "Handlers/Items/LotteryHandlers.cs": "bbbf2efa9a0984a7cd4bc312a86c6594e8cd0aa332fbdb62a78ca724d3c86a75",
+    "Handlers/Items/PermanentItemHandlers.cs": "891ec23574f96b3a737bbdefde7b5b0daa05faefc31b54d7a2a4ac8e68aae2f2",
+    "Rules/Items/LotteryVendingAndSecretShopRules.cs": "581efb3fd3a883291f03a07088e0a7180feb3d77c1b2eabc63516fdf62b94962",
+    "Rules/Items/ItemRewardAndSpecialGrants.cs": "240f69eafb9fccd6e608ce0d8924f624238ef1efa24afe84f282a57fcea5c856",
+    "Rules/Items/EquipmentAndConsumableRules.cs": "6883b5443f5de146a737b9cee47cf55d4422df2f28f2fb7f1164cc4d4e695cfc",
+    "Handlers/Items/UpgradeHandlers.cs": "bcc1b7819c442d0d89ffa24ad181478822eb1a10d99c7bbb95980c762cada266",
     "Data/Inventory/CharacterStore.Trade.cs": "75a6c9dbe5ffa0425687d3226114b123a6e2dd9a96c40aae81ef7c08e897d62d",
     "Data/Inventory/CharacterStore.ItemLocksAndTimed.cs": "4a54e21b1a13b160c154380b06b8d07e7a3ab004af6735790c0f679e2a91646d",
     "Session/Town/ServerSession.CofTimedAndPremium.cs": "cb2909fbcf4c216ce7884fd2d733f51c55038859f573720ca326a0635c4feaa1",
@@ -11,6 +18,7 @@
     "Handlers/Dungeon/TowerHandler.cs": "6b590472d7fdc1f13cfcdcc53c8d1da41dd72c979d711395d8d070a20f62eef3",
     "Handlers/Dungeon/CombatHandler.cs": "6882bb99b602a27f74a5520c4b8cc529909ee621038ddd41d16738cf1266130c",
     "Handlers/Dungeon/TowerSettlementHandler.cs": "52182de0e023796363cb75831561ddc9c52956bcaa4ab5db7535c71eb2f8bda1",
+    "Handlers/Dungeon/RevivalHandler.cs": "cd7a161e72eaa1829999667e70e72c54ccce91eedf887d366ff8ade5de1654ba",
     "Data/Inventory/CharacterStore.Inventory.cs": "0fa3baefd5fd119fa3d8dbfa51fb604132bf70fa0e724be5f7346f0627ed73de",
     "Handlers/Dungeon/DungeonEntryHandler.cs": "9a334aaa79ce4914bae4d1b27e2dad1b7902d67a38ff9ac6f2c55e4141b51636",
     "Handlers/Core/CharacterHandlers.cs": "9043c7cac26e3cce2dcbfe2516ccd949729f98e5e2037964d0af0e5e3047f3a7",
@@ -39,7 +47,7 @@
   "exe": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
   "base": "0x400000",
   "original": "5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230",
-  "project": "5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230",
+  "project": "a3c310fac8d741d1dea7a06ef6a33c356efc51901b0a4bb40ed2c7767ec54697",
   "strings": "9bc4d7fc6e156e5970fd717d5f61251ed016635887a83a02a92935d20bfbe37b",
   "version": [
     50325,
@@ -143,6 +151,8 @@
     "0xe8d128": "[tower limit of stackable item]",
     "0xe8d104": "[tower recovery]",
     "0xe8cf70": "[tower item drop]",
+    "0xd25614": 1.2000000476837158,
+    "0xd2b214": 0.8999999761581421,
     "0xd15ff4": 0.009999999776482582,
     "0xd2ae74": 0.6000000238418579,
     "0xd20138": 0.30000001192092896,
@@ -160,7 +170,17 @@
     "0xd367a4": "0x592c10",
     "0xd36874": "0x592e10",
     "0xd36d24": "0x5aafe0",
-    "0x9e8cb8+0x5d-1": "0x9e89a0"
+    "0x4384b8": "0x42b42e",
+    "0x4387fc": "0x437f7d",
+    "0x596fe4": "0x596cab",
+    "0x596fe8": "0x596c35",
+    "0x597000": "0x596bfe",
+    "0xd37fe4": "0x5aac50",
+    "0xd37e44": "0x5ab500",
+    "0x9e8cb8+0x5d-1": "0x9e89a0",
+    "0x9e8cb8+0x5f-1": "0x9e8af1",
+    "0x9e8cb8+0x60-1": "0x9e8b01",
+    "0x9e8cb8+0x61-1": "0x9e8adf"
   },
   "unregistered": {
     "sample/stackablesample.stk": {
@@ -374,20 +394,25 @@
     }
   },
   "scope": {
-    "其他消耗品": 47,
-    "派生恢复": 4,
+    "其他消耗品": 32,
+    "派生恢复": 6,
+    "喇叭": 2,
+    "复活币": 3,
     "账号点券": 8,
     "恢复": 118,
     "属性变化": 59,
     "召唤怪物": 16,
     "武器属性": 4,
     "冲击波": 1,
+    "命运硬币": 3,
     "恢复及属性变化": 26,
+    "霸体": 2,
     "召唤 APC": 30,
-    "待支持 [except status recovery]": 9,
+    "待支持 [except status recovery]": 3,
+    "特殊状态解除": 6,
     "派生恢复 死亡之塔": 2,
     "待支持 死亡之塔": 8,
-    "派生属性变化": 4,
+    "派生属性变化": 5,
     "派生恢复及属性变化": 3,
     "恢复及属性变化 已过期": 5,
     "经验加成 禁用 已过期": 1,
@@ -398,9 +423,201 @@
     "经验加成": 12,
     "待支持 [use item emoticon index]": 2,
     "召唤 APC 已过期": 1,
+    "自动复活": 1,
+    "透明及保护": 1,
     "召唤 NPC": 1
   },
   "ranges": {
+    "coin_factory": [
+      "0x5924a0",
+      "0x5926fb",
+      "5ba59d135b57765ca69d886ac1180dff9b5fb5cd42780a3c6a976c9314a3a8c5"
+    ],
+    "coin_callback": [
+      "0x5927c0",
+      "0x592ba5",
+      "28cab0927948a9339b3541edc7e401b5f61027f1c091c1f73e73880f1ee90791"
+    ],
+    "coin_script": [
+      "0x593580",
+      "0x5938b5",
+      "32d6820d564a2e189ab976b9f472e0c77f3633c497f8bb325bd91e8920e2d4bf"
+    ],
+    "coin_script_callback": [
+      "0x593900",
+      "0x593ee4",
+      "5081593b28c2f8d26f781577c842201c9443817ef1e5d2b56410f9506e69a915"
+    ],
+    "coin_timer": [
+      "0x578ea0",
+      "0x578f36",
+      "d27f7a253f275d8d3c60d42bfeabb145c31f4a242f1eb4a95fc4749696c97d57"
+    ],
+    "coin_duration": [
+      "0xad8630",
+      "0xad8756",
+      "60bbcc1ba5c706532544f3db3337d47f51f5d5e0074f38b34e1d07d0500a910f"
+    ],
+    "special_cure": [
+      "0x47f080",
+      "0x47f1e1",
+      "a3b591f7e81d20e5e354f6b2e8c5dba5dcab58081ec330734553ff3a4bf93760"
+    ],
+    "special_kind": [
+      "0x8d0f80",
+      "0x8d1030",
+      "4b0e32823dd6b5d18ebb336856558ca7fce5900a8a41118a93a5a265598ad012"
+    ],
+    "skill_cooldown_change": [
+      "0x5b15f0",
+      "0x5b163c",
+      "de6dd015643d0f8ef3b07d2bd73ea3bb18d8ede7c3caf9089795c5ecebaa89a6"
+    ],
+    "skill_cooldown_sum": [
+      "0x46f318",
+      "0x46f338",
+      "67a179f10491eb535ef0609dcdd2b6e6cf10b0211f0791804d53fcef2ec55124"
+    ],
+    "item_skill_reset": [
+      "0x489890",
+      "0x4898ec",
+      "e58e7511326e711466181e6ff77b48eee2a1c98bb43131dfb800d76fa8c4b021"
+    ],
+    "item_cure_level": [
+      "0x47ef4e",
+      "0x47f080",
+      "913475d0d92dfcab2875a80811fc783b8e67377fbd38d1125c395595333ef169"
+    ],
+    "megaphone_channel": [
+      "0x58b7b0",
+      "0x58ba1c",
+      "756382b8303af073aa884ee1e9c934ceae278395f3de8b37df7f1643c98318b6"
+    ],
+    "coin_delay": [
+      "0x5926c0",
+      "0x5926fb",
+      "2f24e271d0a2c5716bb51f3a47169b2f0ca912b430f8f79cb9c2e415e22c4577"
+    ],
+    "skill_cooldown_item": [
+      "0x5922c0",
+      "0x592340",
+      "1f2c9efa0b5d06331f40d94f13adb0e04938c56760ae2efea4df7dd9cc75f933"
+    ],
+    "skill_cooldown_factor": [
+      "0x56356c",
+      "0x56359a",
+      "dce49f273ff77a6d298acd28e3db9fb7a76e0419fe7afe3b85d20e25dc52335c"
+    ],
+    "protection": [
+      "0x5ab500",
+      "0x5ab5d0",
+      "254125b4db180a9dc5bbd1cb5920d31bce1738b13b865f174e7547476a2ae8c1"
+    ],
+    "protection_switch": [
+      "0xb48b70",
+      "0xb48be0",
+      "644390015bb20ead8197a6dc307b0317ca50597796083bfb10ee4f57c448c479"
+    ],
+    "protection_end": [
+      "0x4be267",
+      "0x4be2d9",
+      "01a40da3ac7f8d41d2225dac00523629932541378e0788cd4c3f0664d3793b26"
+    ],
+    "holy_blessing": [
+      "0x5aac50",
+      "0x5aac89",
+      "e5229574ea89ea9f97106e68180da3737704efb49b257518ea1339093d4be604"
+    ],
+    "holy_blessing_constructor": [
+      "0x595640",
+      "0x5956a0",
+      "000fc3cb615a270bd32893880a3bcd3c04995458a69a11b27d3d12748916f807"
+    ],
+    "revival_timeout": [
+      "0x437f7d",
+      "0x437f99",
+      "2f7bc544f254bb585093e396ff61a2926f5d2e2bb6ec0451359b8c024c8d249f"
+    ],
+    "change_charac_live": [
+      "0x42b42e",
+      "0x42b97d",
+      "a462a550465c4ae5f2ebad13af69f88aad0d81dc95c0a9602b5a6935d7b9b834"
+    ],
+    "mp_protection": [
+      "0x4bf220",
+      "0x4bf320",
+      "7a2ba55ae7dffbfa589a019455a666c36bb1588c2b79be95b718873eabba1e6d"
+    ],
+    "icon_remove": [
+      "0xa56740",
+      "0xa56990",
+      "1af3eb6baaa71881b99fa34b72aca2dfaa285c7f2acd96014da817bbc35329ed"
+    ],
+    "icon_clear": [
+      "0xa56990",
+      "0xa56a20",
+      "5af5a6dde34550a471a14d37b5121be776ebdea562ece2eeadd7052714588f5a"
+    ],
+    "status_icon": [
+      "0x5b5fc0",
+      "0x5b61ad",
+      "e34e858e5c1f856909c2deaf1fa13c43bee1353e5b27c3651253eebb9fcf96d9"
+    ],
+    "status_icon_kind": [
+      "0xa42bd0",
+      "0xa42da0",
+      "1e1b549d6ed8c7e517c9f710efd6040545bc42bb9df16feb8e5086cd119a9104"
+    ],
+    "permanent_use": [
+      "0x5aacc0",
+      "0x5aad50",
+      "23c1cb0af7a9394df56b99f03eeb5bf8676a331affe0054b67599a59386dad7f"
+    ],
+    "inventory_use": [
+      "0x47d840",
+      "0x47d9c0",
+      "3e58bf25bc55ba24c1b94ee6dbffa3f36002fe90d34257f15c795c15764f8af8"
+    ],
+    "megaphone": [
+      "0x58ba1c",
+      "0x58bad5",
+      "66dfa93cc4a03a150aeb3fdc05df8ed740495c052df98b0db9c428d79b957113"
+    ],
+    "megaphone_mode": [
+      "0xa67aaa",
+      "0xa67acb",
+      "d311f2ebd8218731d6deeb8b227b1d7f6b7eeabec4e61ced4eee8aa7bce717af"
+    ],
+    "megaphone_receive": [
+      "0x433222",
+      "0x433396",
+      "c356e1bd1756cfb8ccf3d6b380ea53d2d48d9b8d6337fc6b9d8946de86f2b69d"
+    ],
+    "lottery_open": [
+      "0x58a490",
+      "0x58a580",
+      "636ea68da188d2b907555d5f9916bc7ece32555a0727a2f4a7f10f8562cfdb59"
+    ],
+    "lottery_timer": [
+      "0x9f9b80",
+      "0x9f9db0",
+      "e736a299e3489a7a4cf9eb4317b8e3b2d40ec822277c405ea02637d5f8d091d6"
+    ],
+    "upgradable_timer": [
+      "0xa05260",
+      "0xa058c1",
+      "702b26e013245b7ce3318f0fa3fd9cd8ec48607c793f67d6337538f920c730fa"
+    ],
+    "lottery_receive": [
+      "0x41547e",
+      "0x4155d0",
+      "8102bd72c37154f33319bf5e00c7e6168a71756312e09abd36c51b3c689f8664"
+    ],
+    "lottery_notice": [
+      "0x432f3b",
+      "0x433000",
+      "12c79d40f45d73644cc2bdb02ce254dea00e50479aa459a87cf51a3d4ef72294"
+    ],
     "premium_groups": [
       "0x8b6401",
       "0x8b6430",
@@ -473,8 +690,8 @@
     ],
     "factory_tables": [
       "0x596cf0",
-      "0x596f14",
-      "6862964285cf62ddda7c0fe841f38bc8e948aa3f1718b9f5c1ac34eeb0b2033b"
+      "0x597004",
+      "333702f52dc65956431093ab3a6af8e3c7effa8bd3f1c46bc6077688fc691a78"
     ],
     "remy": [
       "0x592bf0",

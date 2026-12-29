@@ -1,0 +1,162 @@
+编号	名称	脚本	原模式与修正声明
+10069	冰凌长袍	equipment/character/common/jacket/cloth/n_tunic_iseal.equ	[then][reduce probability at pvp module] 100
+10074	牛头怪鬃毛背心	equipment/character/common/jacket/cloth/n_vest_taumane.equ	[then][reduce duration at pvp module] 75
+10077	幻影落凰长袍	equipment/character/common/jacket/cloth/n_tuxedo_phantom.equ	[then][reduce duration to human armor at pvp module] 50 | [then][reduce probability at pvp module] 100
+10098	寂魂祈日长袍	equipment/character/common/jacket/cloth/robe_silent_freyja.equ	[set ability][then][reduce probability to human armor at pvp module] 70
+10142	戮蛊的皮残片	equipment/character/common/jacket/cloth/coat_nugolskin.equ	[if][module] [dungeon] [dead tower] [warroom]
+10143	银月少女T恤衫	equipment/character/common/jacket/cloth/sht_spanglegirl.equ	[set ability][then][reduce duration at pvp module] 75
+10144	希曼的影舞衬衫	equipment/character/common/jacket/cloth/sht_himanstella.equ	[then][reduce duration at pvp module] 50
+10146	天翎逐月长袍	equipment/character/common/jacket/cloth/sht_araclotho.equ	[set ability][then][reduce duration to human armor at pvp module] 75 | [set ability][then][reduce probability to human armor at pvp module] 73
+10442	哥布林皮衣	equipment/character/common/jacket/leather/coat_goblin.equ	[set ability][then][reduce duration at pvp module] 75
+10843	艾尔文胸甲	equipment/character/common/jacket/larmor/brplate_elven.equ	[set ability][then][reduce probability to human armor at pvp module] 76
+10850	血灵暗咒胸甲	equipment/character/common/jacket/larmor/n_coat_bfluch.equ	[set ability][then][reduce probability to human armor at pvp module] 76
+10856	玄武岩胸甲	equipment/character/common/jacket/larmor/n_coat_bmart.equ	[set ability][then][reduce probability to human armor at pvp module] 76
+10874	龙脊胸甲	equipment/character/common/jacket/larmor/coat_alexi_spine.equ	[set ability][then][reduce probability to human armor at pvp module] 70
+10918	邪龙的脊骨胸甲	equipment/character/common/jacket/larmor/coat_spirrazzibone.equ	[then][reduce probability to human armor at pvp module] 70
+11256	闪灵兜甲	equipment/character/common/jacket/harmor/n_coat_slorica.equ	[set ability][then][reduce probability to human armor at pvp module] 73
+11279	传承 : 大地女神的赤铜锁甲	equipment/character/common/jacket/harmor/lgcy_babbst_siro.equ	[set ability][then][reduce duration to human armor at pvp module] 75 | [set ability][then][reduce probability at pvp module] 100
+11317	狂龙赫斯的龙骨胸甲	equipment/character/common/jacket/harmor/amr_maddragon.equ	[then][reduce probability to human armor at pvp module] 76 | [set ability][then][reduce duration to human armor at pvp module] 50
+11631	蓝色日冕胸甲	equipment/character/common/jacket/plate/n_coat_bprominent.equ	[set ability][then][reduce probability at pvp module] 100
+11659	卡露亚的希望 - 圣日胸甲	equipment/character/common/jacket/plate/n_amr_gorawill.equ	[set ability][then][reduce probability to human armor at pvp module] 73
+11672	幽冥玄铁胸甲	equipment/character/common/jacket/plate/brplate_darksteel.equ	[set ability][then][reduce probability to human armor at pvp module] 73
+11673	波罗丁的天祈胸甲	equipment/character/common/jacket/plate/brplate_borodinemperor.equ	[set ability][then][reduce duration at pvp module] 75 | [set ability][then][reduce duration at pvp module] 75
+13670	幽冥玄铁胫甲	equipment/character/common/pants/plate/gat_darksteel.equ	[then][reduce duration to human armor at pvp module] 50 | [then][reduce probability to human armor at pvp module] 73
+14064	荣耀者肩甲	equipment/character/common/shoulder/cloth/n_amc_glorious.equ	[then][reduce probability to human armor at pvp module] 78
+14079	影魔护肩	equipment/character/common/shoulder/cloth/n_shd_shaten.equ	[then][reduce probability to human armor at pvp module] 78
+20060	哥布林冥骨项坠	equipment/character/common/amulet/n_neck_gbnbone.equ	[then][reduce duration at pvp module] 75
+20105	查理的石晶项链	equipment/character/common/amulet/neck_charlie.equ	[then][reduce duration at pvp module] 75
+20129	守护者之魂	equipment/character/common/amulet/neck_protectsoul.equ	[if][module] [dungeon] [dead tower] [warroom]
+20130	闪耀者之魂	equipment/character/common/amulet/neck_shinesoul.equ	[if][module] [dungeon] [dead tower] [warroom]
+20140	GBL教圣祭项坠	equipment/character/common/amulet/neck_gblritual.equ	[set ability][then][reduce duration at pvp module] 75
+20142	史苏克的四滴眼泪	equipment/character/common/amulet/neck_shusketear.equ	[set ability][then][reduce duration at pvp module] 75
+20144	疯狂伊凡的召唤	equipment/character/common/amulet/neck_crazyivan.equ	[then][reduce duration at pvp module] 75
+20145	罗特斯之心	equipment/character/common/amulet/neck_apostlelotus.equ	[set ability][then][reduce duration at pvp module] 75
+24135	疯狂伊凡的炸药包	equipment/character/common/ring/ring_ivanbag.equ	[if][module] [dungeon] [dead tower] [warroom]
+24142	火精灵之戒	equipment/character/common/ring/ring_fireelemental.equ	[then][reduce duration at pvp module] 75
+24143	冰精灵之戒	equipment/character/common/ring/ring_waterelemental.equ	[then][reduce duration at pvp module] 75
+24144	光精灵之戒	equipment/character/common/ring/ring_lightelemental.equ	[then][reduce duration at pvp module] 75
+24145	暗精灵之戒	equipment/character/common/ring/ring_darkelemental.equ	[then][reduce duration at pvp module] 75
+24148	史苏克的一滴眼泪	equipment/character/common/ring/ring_shusketear.equ	[then][reduce probability to human armor at pvp module] 60
+26116	死神的邀请 (血)	equipment/character/common/title/invitation_drapyusblood.equ	[if][disable pvp] 1
+26117	死神的邀请 (魂)	equipment/character/common/title/invitation_drapyussoul.equ	[if][disable pvp] 1
+26132	怪兽猎杀者	equipment/character/common/title/beast_slayer.equ	[if][disable pvp] 1
+26187	祝2009年好运（鬼剑士 - 辉光）	equipment/character/common/title/prayer_greatsuccess2009sm1.equ	[then][reduce duration at pvp module] 70
+26188	祝2009年好运（鬼剑士 - 蔚蓝）	equipment/character/common/title/prayer_greatsuccess2009sm2.equ	[then][reduce duration at pvp module] 70
+26189	祝2009年好运（格斗家 - 辉光）	equipment/character/common/title/prayer_greatsuccess2009ft1.equ	[then][reduce duration at pvp module] 70
+26190	祝2009年好运（格斗家 - 蔚蓝）	equipment/character/common/title/prayer_greatsuccess2009ft2.equ	[then][reduce duration at pvp module] 70
+26191	祝2009年好运（神枪手 - 辉光）	equipment/character/common/title/prayer_greatsuccess2009gn1.equ	[then][reduce duration at pvp module] 70
+26192	祝2009年好运（神枪手 - 蔚蓝）	equipment/character/common/title/prayer_greatsuccess2009gn2.equ	[then][reduce duration at pvp module] 70
+26193	祝2009年好运（魔法师 - 辉光）	equipment/character/common/title/prayer_greatsuccess2009mg1.equ	[then][reduce duration at pvp module] 70
+26194	祝2009年好运（魔法师 - 蔚蓝）	equipment/character/common/title/prayer_greatsuccess2009mg2.equ	[then][reduce duration at pvp module] 70
+26195	祝2009年好运（圣职者 - 辉光）	equipment/character/common/title/prayer_greatsuccess2009pr1.equ	[then][reduce duration at pvp module] 70
+26196	祝2009年好运（圣职者 - 蔚蓝）	equipment/character/common/title/prayer_greatsuccess2009pr2.equ	[then][reduce duration at pvp module] 70
+26208	学校斗殴家	equipment/character/common/title/fireeater_school.equ	[if][module] [pvp] | [if][module] [pvp]
+26209	学校面包仔	equipment/character/common/title/defender_school.equ	[if][module] [pvp] | [if][module] [pvp]
+26210	会打架的学生	equipment/character/common/title/student_combativespirit.equ	[if][module] [pvp] | [if][module] [pvp]
+26211	易挨打的学生	equipment/character/common/title/student_defender.equ	[if][module] [pvp] | [if][module] [pvp]
+26225	五月的伴郎 [卡妮娜]	equipment/character/common/title/bridesmaid_maykanna.equ	[if][module] [dead tower] [dungeon] [warroom]
+26226	五月的伴郎 [卡妮娜] 白金版	equipment/character/common/title/bridesmaid_maykannapl.equ	[if][module] [dead tower] [dungeon] [warroom]
+26231	五月的伴郎 [土罐]	equipment/character/common/title/bestman_maydanjin.equ	[if][module] [dead tower] [dungeon] [warroom] | [if][module] [dead tower] [dungeon] [warroom] | [if][module] [dead tower] [dungeon] [warroom]
+26232	五月的伴郎 [土罐] 白金版	equipment/character/common/title/bestman_maydanjinpl.equ	[if][module] [dead tower] [dungeon] [warroom] | [if][module] [dead tower] [dungeon] [warroom] | [if][module] [dead tower] [dungeon] [warroom]
+26233	五月的伴郎 [夏洛克]	equipment/character/common/title/bestman_mayshylock.equ	[if][module] [dead tower] [dungeon] [warroom] | [if][module] [dead tower] [dungeon] [warroom]
+26234	五月的伴郎 [夏洛克] 白金版	equipment/character/common/title/bestman_mayshylockpl.equ	[if][module] [dead tower] [dungeon] [warroom] | [if][module] [dead tower] [dungeon] [warroom]
+27055	春阳融雪剑	equipment/character/swordman/weapon/ssword/n_sswd_springfever.equ	[then][reduce duration to human armor at pvp module] 75
+27075	圣鹰之剑	equipment/character/swordman/weapon/ssword/sswd_steagle.equ	[then][reduce duration to human armor at pvp module] 50
+27088	传承 : 迷踪天使之波刃骨剑	equipment/character/swordman/weapon/ssword/lgcy_bonekris_aladis.equ	[then][reduce duration to human armor at pvp module] 75
+27089	传承 : 复魂天使之钛剑	equipment/character/swordman/weapon/ssword/lgcy_titanium_lauvi.equ	[then][reduce duration to human armor at pvp module] 75
+27513	芷云双影剑	equipment/character/swordman/weapon/hsword/n_lswd_nopg.equ	[then][reduce duration to human armor at pvp module] 50
+27529	含光斩岩剑	equipment/character/swordman/weapon/hsword/lswd_cuttingstone.equ	[then][reduce duration to human armor at pvp module] 75
+27543	传承 : 飓风精灵之骑士长剑	equipment/character/swordman/weapon/hsword/lgcy_crusader_meivan.equ	[then][reduce duration to human armor at pvp module] 50
+27560	凡尔赛的幻剑	equipment/character/swordman/weapon/hsword/merveilleuse.equ	[then][reduce duration to human armor at pvp module] 50
+27661	神悦	equipment/character/swordman/weapon/katana/n_kat_kagura.equ	[then][reduce probability to human armor at pvp module] 78
+27662	斩龙刀	equipment/character/swordman/weapon/katana/n_kat_lakius.equ	[then][reduce probability to human armor at pvp module] 78
+27687	传承 : 复魂天使之月华刀	equipment/character/swordman/weapon/katana/lgcy_kaede_lauvi.equ	[then][reduce duration to human armor at pvp module] 75
+27705	闪刀 - 斩影刃	equipment/character/swordman/weapon/katana/sha_cutting_swd.equ	[then][reduce duration to human armor at pvp module] 50
+27986	传承 : 飓风精灵之紫杉棒	equipment/character/swordman/weapon/club/lgcy_warbash_meivan.equ	[then][reduce duration to human armor at pvp module] 50
+27987	传承 : 迷踪天使之碎骨棒	equipment/character/swordman/weapon/club/lgcy_bonesms_aladis.equ	[then][reduce duration to human armor at pvp module] 75
+27994	恶鬼噬魂槌	equipment/character/swordman/weapon/club/n_club_aguiyamara.equ	[then][reduce duration at pvp module] 75
+28011	地狱邪目	equipment/character/swordman/weapon/club/club_veriesthell.equ	[then][reduce duration to human armor at pvp module] 50
+28013	幽灵幻影槌	equipment/character/swordman/weapon/club/club_shadowstaff.equ	[then][reduce duration to human armor at pvp module] 50
+28014	破骨霸天棒	equipment/character/swordman/weapon/club/club_bonedust.equ	[then][reduce duration at pvp module] 75
+28239	碧影凝光剑	equipment/character/swordman/weapon/beamsword/n_beamswd_fsteiner.equ	[then][reduce duration to human armor at pvp module] 75
+28240	玄光圣剑	equipment/character/swordman/weapon/beamsword/n_beamswd_santaluce.equ	[then][reduce duration to human armor at pvp module] 76
+28247	邪芒夺目剑	equipment/character/swordman/weapon/beamsword/beamswd_hyperuillumi.equ	[then][reduce duration to human armor at pvp module] 50
+29053	十夫长的手套	equipment/character/fighter/weapon/knuckle/n_knuc_chiefsign.equ	[then][reduce duration at pvp module] 75
+29068	天璇手套	equipment/character/fighter/weapon/knuckle/n_knuc_dbsuplex.equ	[then][reduce duration to human armor at pvp module] 50
+29089	传承 : 复魂天使之锁甲手套	equipment/character/fighter/weapon/knuckle/lgcy_lockfist_lauvi.equ	[then][reduce duration to human armor at pvp module] 75
+39361	天界机械臂铠	equipment/character/fighter/weapon/gauntlet/n_arm_madeinheaven.equ	[then][reduce probability to human armor at pvp module] 78
+39365	圣光斗士臂铠	equipment/character/fighter/weapon/gauntlet/n_gunt_vtfighter.equ	[then][reduce probability to human armor at pvp module] 78
+29654	汲血爪	equipment/character/fighter/weapon/claw/n_claw_blutlache.equ	[then][reduce probability to human armor at pvp module] 79
+29657	沙暴之影	equipment/character/fighter/weapon/claw/n_claw_sandwind.equ	[then][reduce duration to human armor at pvp module] 50
+29665	血玫瑰之刺	equipment/character/fighter/weapon/claw/n_claw_rosyer.equ	[then][reduce duration to human armor at pvp module] 75
+29674	缚咒之爪	equipment/character/fighter/weapon/claw/cursed_binding.equ	[then][reduce duration to human armor at pvp module] 75
+29687	传承 : 迷踪天使之猎人爪	equipment/character/fighter/weapon/claw/lgcy_bagnow_aladis.equ	[then][reduce duration to human armor at pvp module] 75
+29716	无轩之斩魄	equipment/character/fighter/weapon/claw/claw_thornuyo.equ	[then][reduce duration at pvp module] 50
+29967	炎狱凤翼棍	equipment/character/fighter/weapon/tonfa/n_tonfa_hellfirepheonix.equ	[then][reduce duration to human armor at pvp module] 50
+29969	苍天残影棍	equipment/character/fighter/weapon/tonfa/n_tonfa_tracebsky.equ	[then][reduce duration to human armor at pvp module] 50
+29987	传承 : 迷踪天使之耐热东方棍	equipment/character/fighter/weapon/tonfa/lgcy_upheater_aladis.equ	[then][reduce duration to human armor at pvp module] 75
+30004	罪孽破坏者	equipment/character/fighter/weapon/tonfa/guilty_breakerequ.equ	[then][reduce duration to human armor at pvp module] 75
+30008	撒旦的堕落之尘	equipment/character/fighter/weapon/tonfa/tonfa_dustdevil.equ	[then][reduce duration to human armor at pvp module] 50
+30009	飞龙幻影棍	equipment/character/fighter/weapon/tonfa/tonfa_wyvernchisel.equ	[then][reduce duration at pvp module] 75
+30238	狂沙侵袭拳套	equipment/character/fighter/weapon/boxglove/n_bglove_sandgrap.equ	[then][reduce duration to human armor at pvp module] 50
+30241	落日鹰眼	equipment/character/fighter/weapon/boxglove/n_bglove_hwakeye.equ	[then][reduce probability to human armor at pvp module] 83
+31079	银光左轮枪	equipment/character/gunner/weapon/revolver/rev_quicksilver.equ	[then][reduce duration to human armor at pvp module] 75
+31080	狩猎之王	equipment/character/gunner/weapon/revolver/hound_cracker.equ	[then][reduce duration to human armor at pvp module] 75
+31368	格洛克 - G17	equipment/character/gunner/weapon/automatic/n_auto_glock17.equ	[then][reduce duration to human armor at pvp module] 75
+31377	银光手枪	equipment/character/gunner/weapon/automatic/auto_quicksilver.equ	[then][reduce duration to human armor at pvp module] 75
+31674	银光弩	equipment/character/gunner/weapon/bowgun/bowg_quicksilver.equ	[then][reduce duration to human armor at pvp module] 75
+31693	邪龙的死神之弩	equipment/character/gunner/weapon/bowgun/n_bowg_spirrazzi.equ	[then][reduce duration at pvp module] 75
+31707	血之审判者	equipment/character/gunner/weapon/bowgun/bowg_bloodjudge.equ	[then][reduce duration to human armor at pvp module] 50
+31961	烟雾突击步枪	equipment/character/gunner/weapon/musket/n_musk_gunsmoke.equ	[then][reduce duration to human armor at pvp module] 50
+31975	银光步枪	equipment/character/gunner/weapon/musket/musk_quicksilver.equ	[then][reduce duration to human armor at pvp module] 75
+31977	独眼狂蟒	equipment/character/gunner/weapon/musket/lunatic_shot.equ	[then][reduce duration to human armor at pvp module] 50
+31986	传承 : 飓风精灵之老式猎枪	equipment/character/gunner/weapon/musket/lgcy_explorer_meivan.equ	[then][reduce duration to human armor at pvp module] 50
+31987	传承 : 复魂天使之狙击步枪	equipment/character/gunner/weapon/musket/lgcy_varders_lauvi.equ	[then][reduce duration to human armor at pvp module] 75
+32273	梦魇汲魂手炮	equipment/character/gunner/weapon/hcannon/dream_caster.equ	[then][reduce duration to human armor at pvp module] 75
+32285	传承 : 极光天使之巨型手炮	equipment/character/gunner/weapon/hcannon/lgcy_megalo_helix.equ	[then][reduce duration to human armor at pvp module] 50
+33079	焰纹封魔戟	equipment/character/mage/weapon/spear/n_spr_goliathfist.equ	[then][reduce duration at pvp module] 75
+33330	伏魔棍	equipment/character/mage/weapon/pole/dendi_marrow.equ	[then][reduce duration to human armor at pvp module] 75
+33342	玉龙奔雷棍	equipment/character/mage/weapon/pole/stick_skylight.equ	[then][reduce probability to human armor at pvp module] 60
+33351	传承 : 飓风精灵之黄金长棍	equipment/character/mage/weapon/pole/lgcy_goldstick_meivan.equ	[then][reduce duration to human armor at pvp module] 50
+33367	绝灭之手	equipment/character/mage/weapon/pole/stick_extinction.equ	[then][reduce duration to human armor at pvp module] 50 | [then][reduce probability to human armor at pvp module] 70
+33382	缠龙圆舞棍	equipment/character/mage/weapon/pole/n_stick_tanglewalker.equ	[then][reduce duration to human armor at pvp module] 75
+33385	无轩之幻魄	equipment/character/mage/weapon/pole/n_stick_columnuyo.equ	[then][reduce duration at pvp module] 50
+33651	传承 : 极光天使之黄金魔杖	equipment/character/mage/weapon/rod/lgcy_goldrod_helix.equ	[then][reduce duration to human armor at pvp module] 50 | [then][reduce probability at pvp module] 100
+33652	传承 : 守护天使之白金魔杖	equipment/character/mage/weapon/rod/lgcy_platinumrod_elemia.equ	[then][reduce probability to human armor at pvp module] 70
+33676	鲁乌格的伏虎魔杖	equipment/character/mage/weapon/rod/n_rod_lugertiger.equ	[then][reduce duration at pvp module] 75
+33678	安格雷赫的召鼠笛	equipment/character/mage/weapon/rod/n_rod_augeiohu.equ	[then][reduce duration to human armor at pvp module] 50 | [then][reduce duration at pvp module] 75
+33926	唤灵法杖	equipment/character/mage/weapon/staff/spirit_call.equ	[then][reduce duration at pvp module] 75
+33932	魔斗士法杖	equipment/character/mage/weapon/staff/quattro_mephist.equ	[then][reduce duration at pvp module] 75
+33942	混沌法杖	equipment/character/mage/weapon/staff/qstaff_chaos.equ	[then][reduce duration to human armor at pvp module] 50
+33952	传承 : 复魂天使之黄金法杖	equipment/character/mage/weapon/staff/lgcy_goldstaff_lauvi.equ	[then][reduce duration to human armor at pvp module] 75 | [then][reduce probability at pvp module] 100
+33953	传承 : 劫风精灵之白金法杖	equipment/character/mage/weapon/staff/lgcy_platinumstaff_hiedi.equ	[then][reduce probability at pvp module] 100
+33978	威利的戒言法杖	equipment/character/mage/weapon/staff/n_staff_blabberwary.equ	[then][reduce duration at pvp module] 50 | [then][reduce duration at pvp module] 50 | [then][reduce duration at pvp module] 50
+34218	伟大的蓝色扫把	equipment/character/mage/weapon/broom/broom_greatblue.equ	[then][reduce probability to human armor at pvp module] 60
+34220	罗丁的触须	equipment/character/mage/weapon/broom/hand_rodinglo.equ	[then][reduce duration to human armor at pvp module] 75
+34230	伟大的蓝色真理扫把	equipment/character/mage/weapon/broom/broom_greatazurine.equ	[then][reduce probability to human armor at pvp module] 60
+35033	永恒的圣灵十字架	equipment/character/priest/weapon/cross/cross_blessimmo.equ	[then][reduce probability to human armor at pvp module] 60
+35050	传承 : 复魂天使之十字架	equipment/character/priest/weapon/cross/lgcy_cross_lauvi.equ	[then][reduce duration to human armor at pvp module] 75
+35062	荣誉之审判	equipment/character/priest/weapon/cross/cross_lusterjudge.equ	[then][reduce duration to human armor at pvp module] 50 | [then][reduce probability to human armor at pvp module] 70
+35076	无轩之净魄	equipment/character/priest/weapon/cross/n_cross_uyo.equ	[then][reduce duration at pvp module] 50
+35347	传承 : 迷踪天使之念珠	equipment/character/priest/weapon/rosary/lgcy_rosary_aladis.equ	[then][reduce duration to human armor at pvp module] 75
+35348	传承 : 复魂天使之念珠	equipment/character/priest/weapon/rosary/lgcy_rosary_lauvi.equ	[then][reduce duration to human armor at pvp module] 75
+35633	混沌天神图腾	equipment/character/priest/weapon/totem/ttpole_chaoseternity.equ	[then][reduce duration to human armor at pvp module] 50
+35647	传承 : 飓风精灵之图腾	equipment/character/priest/weapon/totem/lgcy_totem_meivan.equ	[then][reduce duration to human armor at pvp module] 50
+35648	传承 : 迷踪天使之图腾	equipment/character/priest/weapon/totem/lgcy_totem_aladis.equ	[then][reduce duration to human armor at pvp module] 75
+35671	罗特斯的触须	equipment/character/priest/weapon/totem/n_ttpole_tentacleoflotus.equ	[then][reduce duration to human armor at pvp module] 50 | [then][reduce duration to human armor at pvp module] 75
+35927	异灵钩镰	equipment/character/priest/weapon/scythe/scythe_soulfist.equ	[then][reduce duration at pvp module] 75
+35964	圣光战镰	equipment/character/priest/weapon/scythe/scythe_roytuth.equ	[then][reduce probability to human armor at pvp module] 60
+36248	传承 : 飓风精灵之战斧	equipment/character/priest/weapon/axe/lgcy_axe_meivan.equ	[then][reduce duration to human armor at pvp module] 50
+36268	萨巫塔的战斧	equipment/character/priest/weapon/axe/n_axe_shauta.equ	[then][reduce duration at pvp module] 75 | [then][reduce duration at pvp module] 75
+45608	Crab Fist [Type A]	equipment/character/fighter/avatar/belt/abelt_45608.equ	[if][module] [dungeon] | [if][module] [dungeon]
+45609	Crab Fist [Type B]	equipment/character/fighter/avatar/belt/abelt_45609.equ	[if][module] [dungeon] | [if][module] [dungeon]
+1660095	Hunting Dolphin Canon	equipment/character/gunner/at_avatar/belt/abelt_1660095.equ	[if][module] [dungeon] | [if][module] [dungeon]
+1660096	Vacation Dolphin Canon	equipment/character/gunner/at_avatar/belt/abelt_1660096.equ	[if][module] [dungeon] | [if][module] [dungeon]
+49605	Shark Cannon [Type A]	equipment/character/gunner/avatar/belt/abelt_49605.equ	[if][module] [dungeon] | [if][module] [dungeon]
+49606	Shark Cannon [Type B]	equipment/character/gunner/avatar/belt/abelt_49606.equ	[if][module] [dungeon] | [if][module] [dungeon]
+53606	Hunting bait fishing gear	equipment/character/mage/avatar/belt/abelt_53606.equ	[if][module] [dungeon] | [if][module] [dungeon]
+53607	High-end bait fishing gear for vacations	equipment/character/mage/avatar/belt/abelt_53607.equ	[if][module] [dungeon] | [if][module] [dungeon]
+57559	Hunting bluefin tuna	equipment/character/priest/avatar/belt/abelt_57559.equ	[if][module] [dungeon] | [if][module] [dungeon]
+57560	Vacation bluefin tuna	equipment/character/priest/avatar/belt/abelt_57560.equ	[if][module] [dungeon] | [if][module] [dungeon]
+41611	Hunting worm bait fishing rod	equipment/character/swordman/avatar/belt/abelt_41611.equ	[if][module] [dungeon] | [if][module] [dungeon]
+41612	Hunting worm bait fishing rod	equipment/character/swordman/avatar/belt/abelt_41612.equ	[if][module] [dungeon]

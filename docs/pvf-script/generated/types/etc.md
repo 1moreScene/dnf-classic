@@ -128,7 +128,7 @@
 | [/monster image index pair] | 1 | 1 | etc/dialogwindowimageindex.etc:181 | 结束 怪物登记段。 |
 | [/neck avatar] | 13 | 13 | etc/compoundavatar_swordman.etc:766 | 词法识别；语义待验证 |
 | [/not stackable buy] | 1 | 1 | etc/newcashshop.etc:163491 | newcashshop.etc 中结束对应段。 |
-| [/notice legacy with type] | 1 | 1 | etc/serverparameter.etc:229 | 词法识别；语义待验证 |
+| [/notice legacy with type] | 1 | 1 | etc/serverparameter.etc:229 | 结束袖珍罐公告的装扮类型列表。 |
 | [/npc image index pair] | 1 | 1 | etc/dialogwindowimageindex.etc:105 | 结束 NPC登记段。 |
 | [/one byte range] | 1 | 1 | etc/invalidname.etc:4 | 词法识别；语义待验证 |
 | [/one byte skip char] | 1 | 1 | etc/slangname.etc:165 | 词法识别；语义待验证 |
@@ -485,9 +485,9 @@
 | [neck avatar] | 13 | 13 | etc/compoundavatar_swordman.etc:588 | 词法识别；语义待验证 |
 | [no] | 25 | 1 | etc/tutorialtip.etc:1 | 词法识别；语义待验证 |
 | [not stackable buy] | 1 | 1 | etc/newcashshop.etc:163482 | newcashshop.etc 中禁止叠加购买的货号。 |
-| [notice legacy with rarity] | 1 | 1 | etc/serverparameter.etc:218 | 词法识别；语义待验证 |
-| [notice legacy with type] | 1 | 1 | etc/serverparameter.etc:220 | 词法识别；语义待验证 |
-| [notice legacy with upgrade] | 1 | 1 | etc/serverparameter.etc:230 | 词法识别；语义待验证 |
+| [notice legacy with rarity] | 1 | 1 | etc/serverparameter.etc:218 | 可强化罐触发频道公告的最低稀有度。与强化等级、装扮部位条件独立。 |
+| [notice legacy with type] | 1 | 1 | etc/serverparameter.etc:220 | 可强化罐触发频道公告的装扮部位类型列表，按 [equipment type] 首项匹配。 |
+| [notice legacy with upgrade] | 1 | 1 | etc/serverparameter.etc:230 | 可强化罐触发频道公告的最低强化等级，含该等级。 |
 | [notice] | 2 | 2 | etc/amplifyupgrade.etc:2553 | 频道强化和增幅公告下限。成功比较新等级，失败比较惩罚前等级，达到下限时发通知 86 的子类 1。 |
 | [npc image index pair] | 1 | 1 | etc/dialogwindowimageindex.etc:1 | NPC对白图集路径及编号与帧号的整数对。索引值 −2 保留发言者名称并改用 NPC 图集第 48 帧。 |
 | [npc info] | 3 | 3 | etc/ori_newcashshop.etc:1 | newcashshop.etc 中七组头像路径和图片帧号。 |
@@ -638,7 +638,7 @@
 | [upgrade effect] | 2 | 2 | etc/etcparameter.etc:2789 | 普通强化的等级行数和逐级光晕。每行含文本、层数、半周期及每层八个整数，见[武器光晕](../../upgrade.md#武器光晕)。 |
 | [upgrade failed bonus weight by rarity] | 2 | 2 | etc/amplifyupgrade.etc:2809 | 额外奖励数量按稀有度取倍率。 |
 | [upgrade with compound] | 1 | 1 | etc/serverparameter.etc:92 | 词法识别；语义待验证 |
-| [upgrade with legacy] | 1 | 1 | etc/serverparameter.etc:208 | 词法识别；语义待验证 |
+| [upgrade with legacy] | 1 | 1 | etc/serverparameter.etc:208 | 可强化袖珍罐的强化档位。按每档的权重与等级区间在万分位抽取，再在闭区间内抽强化等级，称号除外。 |
 | [upper grade] | 12 | 12 | etc/compoundavatar_swordman.etc:23 | 词法识别；语义待验证 |
 | [upper rare rate] | 12 | 12 | etc/compoundavatar_swordman.etc:25 | 词法识别；语义待验证 |
 | [version] | 1 | 1 | etc/serverparameter.etc:3 | 词法识别；语义待验证 |

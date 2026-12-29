@@ -160,6 +160,33 @@ class Potions(unittest.TestCase):
             self.assertEqual(db.execute('SELECT count(*) FROM character_items').fetchone(), (2,))
             self.assertEqual(db.execute('SELECT used_fatigue FROM characters').fetchone(), (1,))
 
+    def test_long_cooldown(self):
+        """灵药使用后同编号第二格同步显示 86400 秒，完整数字局限在本格内。"""
+        from reference_characters import region
+        from test_mobile_touch import save
+        from test_skill_quickslot import ENTER
+        from test_town import TownReference, resolve
+        from test_ui_runtime import png
+        self.prepare([(3, 2600026, 2), (4, 2600026, 2)], 60).close()
+        events = ENTER + [save('before', self.root)] + press('Digit1') + [dict(type='wait_server')]
+        report, output = self.ui(events, 'fatigue-clock')
+        self.assertEqual(report['game_ui']['data']['fatigue']['used'], 30)
+        ref = TownReference()
+        ref.canvas = bytearray(b''.join(png(self.root/'before.png')[2]))
+        ref.sprite('interface/base.img', 84, (114, 441), alpha=128)
+        path = 'interface/skillbuywindow.img'
+        frames = [61 + int(c) for c in '86400']
+        dimensions = [resolve(ref.images['sprite/'+path][1], i)[1] for i in frames]
+        widths = [d['canvas_width']-1 for d in dimensions]
+        x = 128 - sum(widths)//2
+        for frame, width in zip(frames, widths):
+            ref.sprite(path, frame, (x, 455 - dimensions[0]['canvas_height']//2))
+            x += width
+        ref.sprite('interface/option/shortcut.img', 47, (114, 441))
+        actual = b''.join(png(output)[2])
+        rect = (113, 441, 30, 28)
+        self.assertEqual(region(actual, rect), region(ref.canvas, rect))
+
     def test_entry_after_recovery(self):
         """耗尽后喝灵药再进首房，校验背包余量、进图扣点和累计值。"""
         self.prepare([(3, 2600026, 2)], 156).close()

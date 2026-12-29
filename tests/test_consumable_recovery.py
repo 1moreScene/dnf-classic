@@ -382,14 +382,14 @@ class RecoveryRules(unittest.TestCase):
             rows = list(csv.DictReader(f, delimiter='\t'))
         self.assertEqual(len(rows), 377)
         self.assertEqual(sum(row['范围']=='恢复' for row in rows), 118)
-        self.assertEqual({int(r['编号']) for r in rows if r['范围']=='派生恢复'}, {8, 1085, 7102, 7185})
+        self.assertEqual({int(r['编号']) for r in rows if r['范围']=='派生恢复'}, {8, 1085, 7102, 7175, 7176, 7185})
         self.assertEqual({int(r['编号']) for r in rows if r['范围']=='派生恢复 死亡之塔'}, {6500, 6501})
         result = subprocess.run(['cargo', '--config', 'profile.dev.package.dnf-game.opt-level=0',
                                  '--config', 'profile.dev.package.dnf-client.opt-level=0',
                                  'test', '--offline', '-p', 'dnf-client', '--lib',
-                                 '--', 'consumable_recovery', 'consumable_weapon_pixels', 'consumable_item_stats', '--ignored', '--nocapture'],
+                                 '--', 'consumable_recovery', 'consumable_weapon_pixels', 'consumable_item_stats', 'consumable_fortune', '--ignored', '--nocapture'],
                                 cwd=ROOT, stdout=subprocess.PIPE, text=True, encoding='utf-8')
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertIn('dungeon::recovery_test::consumable_recovery ... ok', result.stdout)
-        for name in ('consumable_weapon_pixels', 'consumable_item_stats'):
+        for name in ('consumable_weapon_pixels', 'consumable_item_stats', 'consumable_fortune'):
             self.assertIn(f'dungeon::item_test::{name} ... ok', result.stdout)
