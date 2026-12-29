@@ -2,7 +2,7 @@
 from contextlib import closing
 import os
 import time
-import sqlite3
+import mysql_database
 import struct
 import unittest
 from test_options import ENTER, point, pointer, save, tap
@@ -23,7 +23,7 @@ class PvpExperience(unittest.TestCase):
         for p in self.users[1:]:
             self.assertEqual(request(p, 101, bytes(1)), bytes([1]))
         self.assertEqual(request(a, 57, bytes([mode])), bytes([1]))
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             self.before = db.execute('SELECT experience,skill_points,win_points FROM character_progress ORDER BY character_id').fetchall()
 
     def battle(self, losers, expected):
@@ -44,7 +44,7 @@ class PvpExperience(unittest.TestCase):
             for n, other in enumerate(self.users):
                 self.assertEqual(struct.unpack_from('<HIBIII', result, 11+27*n),
                                  (other.actor, 0, *expected[n][2:6]))
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             self.assertEqual(db.execute('SELECT wins,losses,pvp_grade,pvp_exp FROM characters JOIN pvp_record USING(character_id) ORDER BY slot_index').fetchall(),
                              [r[:4] for r in expected])
             self.assertEqual(db.execute('SELECT experience,skill_points,win_points FROM character_progress ORDER BY character_id').fetchall(), self.before)
@@ -62,7 +62,7 @@ class PvpExperience(unittest.TestCase):
             (30,9999999,0,0,'决斗经验值 : 0/MAX\n达人往后的决斗经验值\n每天减少7000点'),
         ]:
             with self.subTest(grade=grade):
-                with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+                with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
                     db.execute('UPDATE characters SET pvp_grade=?, pvp_exp=?', (grade,xp))
                 events = ENTER + [save('start'), *point(59,470), save('outside'),
                                   pointer(62,471), dict(type='mouse',down=True), save('pressed'),
@@ -166,24 +166,23 @@ class PvpExperience(unittest.TestCase):
             self.assertEqual(request(p,60),bytes([1]))
         self.assertEqual(until(a,0,42)[2:4],bytes([1,0]))
 
-    def test_old_database(self):
-        """旧库保留原级位与胜负，第一次升级补下限，以后重启不覆盖累计值。"""
+    def test_pvp_restart(self):
+        """重启保留级位下限和胜负，后续重启不覆盖新增的累计经验。"""
         user = self.peer()
         user.roster()
         self.assertEqual(user.create('旧决斗者')[0], bytes([1]))
         self.stop()
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
-            db.execute('ALTER TABLE characters DROP COLUMN pvp_exp')
-            db.execute('UPDATE characters SET pvp_grade=10')
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
+            db.execute('UPDATE characters SET pvp_grade=10,pvp_exp=275000')
             db.execute('INSERT INTO pvp_record SELECT character_id,25,12 FROM characters')
         self.start()
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
             self.assertEqual(db.execute('SELECT pvp_grade,pvp_exp,wins,losses FROM characters JOIN pvp_record USING(character_id)').fetchone(),
                              (10,275000,25,12))
             db.execute('UPDATE characters SET pvp_exp=275456')
         self.stop()
         self.start()
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             self.assertEqual(db.execute('SELECT pvp_exp FROM characters').fetchone(), (275456,))
 
 

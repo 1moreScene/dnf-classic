@@ -1,6 +1,6 @@
 """使用独立账号和正式离屏事件验证底部导航、互斥菜单与窗口。"""
 import os
-import sqlite3
+import mysql_database
 from contextlib import closing
 import unittest
 from pathlib import Path
@@ -81,7 +81,7 @@ class Navigation(unittest.TestCase):
 
     def test_manual(self):
         """还原首章第二项，使用屏幕坐标核对两个方向的详情、独立追踪和放弃确认。"""
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
             db.execute("INSERT INTO character_completed_quests SELECT character_id,101 FROM characters")
             db.execute("INSERT INTO character_quests SELECT character_id,102,1 FROM characters")
         events = ENTER + [menu(0), click('myinfo:quests'), shot('book')]
@@ -112,12 +112,12 @@ class Navigation(unittest.TestCase):
         self.assertNotIn('game-window:active:row:102', cp['abandoned']['control_names'])
         self.assertIn('game-window:guide:row:102', cp['cancelled']['control_names'])
         self.assertNotIn('game-window:guide:title', cp['abandoned']['control_names'])
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             self.assertFalse(db.execute('SELECT * FROM character_quests').fetchall())
 
     def test_quest_hud_and_preview(self):
         """点击完成图标、反复移入移出追踪框，核对两行奖励预览与交付声音。"""
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
             db.execute("INSERT INTO character_completed_quests SELECT character_id,101 FROM characters")
             db.executemany("INSERT INTO character_quests SELECT character_id,?,? FROM characters",
                            [(102, 0), (103, 9)])
@@ -154,7 +154,7 @@ class Navigation(unittest.TestCase):
 
     def ready_with_choices(self):
         """准备可交付的任务 103，进入含五项选择的 107 号奖励页。"""
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
             db.executemany("INSERT INTO character_completed_quests SELECT character_id,? FROM characters",
                            [(101,), (102,)])
             db.execute("INSERT INTO character_quests SELECT character_id,103,0 FROM characters")
@@ -173,7 +173,7 @@ class Navigation(unittest.TestCase):
         self.assertEqual(states['npc-dialog:choice:selected']['position'], [305, 385])
         self.assertNotIn('quest:choice:selected', states)
         self.assertIn('quest-result:accept', cp['awarded']['control_names'])
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             self.assertEqual(db.execute('SELECT item_id FROM character_items WHERE item_id IN (27001,31301)').fetchall(),
                              [(31301,)])
 
@@ -204,13 +204,13 @@ class Navigation(unittest.TestCase):
                 self.assertEqual(states[layer]['position'], [x, 349])
         self.assertEqual(cp['neighbor']['ui']['item_info']['id'], 29901)
         self.assertIn('quest-result:accept', cp['received']['control_names'])
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             self.assertEqual(db.execute('SELECT item_id FROM character_items WHERE item_id IN (27001,29901)').fetchall(),
                              [(29901,)])
 
     def test_quest_and_mail(self):
         """重登恢复两个达成目标和未读信件，交付其一后保留单个任务提示。"""
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
             db.execute("INSERT INTO character_completed_quests SELECT character_id,101 FROM characters")
             db.executemany("INSERT INTO character_quests SELECT character_id,?,0 FROM characters", [(102,), (103,)])
             db.execute("INSERT INTO character_mail(character_id,sender,body,gold,item_id,additional,"
@@ -228,7 +228,7 @@ class Navigation(unittest.TestCase):
 
     def test_complete_from_guide(self):
         """完成任务从追踪窗打开交付，按取消跳过对白后可在详情提交。"""
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
             db.execute("INSERT INTO character_completed_quests SELECT character_id,101 FROM characters")
             db.execute("INSERT INTO character_quests SELECT character_id,102,0 FROM characters")
         events = ENTER + [menu(0), click('myinfo:active'), click('game-window:active:track:102'),
@@ -243,7 +243,7 @@ class Navigation(unittest.TestCase):
         # 交付后仍是 1 级，103 不在通知 21 的可接主线中。
         self.assertNotIn('npc-dialog:body', cp['low-level']['control_names'])
         self.assertNotIn('game-window:quest-info:accept', cp['low-level']['control_names'])
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             self.assertEqual(db.execute('SELECT quest_id FROM character_completed_quests ORDER BY quest_id').fetchall(),
                              [(101,), (102,)])
 
@@ -258,7 +258,7 @@ class Navigation(unittest.TestCase):
         self.assertEqual(quest_sounds(cp['talk']), [])
         self.assertEqual(quest_sounds(cp['accepted']), ['QUEST_ACCEPT'])
         self.assertIn('game-window:quest-info:giveup', cp['accepted']['control_names'])
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             self.assertEqual(db.execute('SELECT quest_id FROM character_quests').fetchall(), [(101,)])
 
     def test_quest_sound_keys(self):
@@ -307,7 +307,7 @@ class Navigation(unittest.TestCase):
 
     def fill_quest_list(self):
         """准备十条已接任务，保留可从赛丽亚接取的 101。"""
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
             db.executemany("INSERT INTO character_quests SELECT character_id,?,1 FROM characters",
                            [(q,) for q in (91, 38, 407, 355, 354, 37, 406, 3917, 4106, 3700)])
 
@@ -341,7 +341,7 @@ class Navigation(unittest.TestCase):
 
     def test_tracking_disabled(self):
         """hon1 的 searching information 为零，保留任务行但没有追踪热区。"""
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
             db.execute("INSERT INTO character_quests SELECT character_id,170,2 FROM characters")
         result, _ = self.ui(ENTER + [menu(0), click('myinfo:active'), shot('hidden-track')])
         names = result['checkpoints']['hidden-track']['control_names']
@@ -350,7 +350,7 @@ class Navigation(unittest.TestCase):
 
     def test_tracking(self):
         """校验第 4 项被拒绝、按角色恢复、从提示进入详情、逐项取消与剩余量。"""
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
             db.executemany("INSERT INTO character_quests SELECT character_id,?,? FROM characters",
                            [(101, 1), (102, 1), (103, 9), (104, 1)])
         events = ENTER + [menu(0), click('myinfo:active')]
@@ -376,12 +376,12 @@ class Navigation(unittest.TestCase):
         self.assertIn('game-window:quest-info:giveup', cp['guide-detail']['control_names'])
         self.assertIn('game-window:guide:row:102', cp['single']['control_names'])
         self.assertNotIn('game-window:guide:title', cp['none']['control_names'])
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             self.assertEqual(db.execute('SELECT count(*) FROM character_quests').fetchone(), (4,))
 
     def test_episodes(self):
         """全部完成才列出事件，后五个任务可以翻页回看。"""
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
             db.executemany("INSERT INTO character_completed_quests SELECT character_id,? FROM characters",
                            [(q,) for q in (101, 102, 103, 4301, 104, 105, 106, 107, 108, 4302)])
         events = ENTER + [menu(0), click('myinfo:quests'), click('game-window:quests:tab:1'),
@@ -395,7 +395,7 @@ class Navigation(unittest.TestCase):
 
     def test_map_cover(self):
         """城镇地图阻断背包物品说明，收起后同一格恢复悬停。"""
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
             db.execute('INSERT INTO character_items(character_id,space,slot,item_id,additional,durability,avatar_sockets,expires_at) '
                        'SELECT character_id,0,9,27000,123,25,?,0 FROM characters', (b'',))
         hover = dict(type='pointer', x=348, y=220)
@@ -409,7 +409,7 @@ class Navigation(unittest.TestCase):
 
     def test_favor(self):
         """20 级角色从服务器获取 NPC 关系，翻页只更换首名下方的名单。"""
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
             db.execute("UPDATE characters SET level=20")
         events = ENTER + [menu(0), click('myinfo:favor'), shot('relations'),
                           dict(type='pointer', x=154, y=268), dict(type='wheel', lines=-2),
@@ -436,7 +436,7 @@ class Navigation(unittest.TestCase):
 
     def test_guild(self):
         """已入会角色从菜单和社区页签进入同一成员窗口，每次都读取实际成员。"""
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
             db.execute("INSERT INTO guilds VALUES(1,'Citris','citris')")
             db.execute('INSERT INTO guild_state(guild_id,master) SELECT 1,character_id FROM characters')
             db.execute('INSERT INTO guild_members SELECT character_id,1,1 FROM characters')
@@ -483,7 +483,7 @@ class Navigation(unittest.TestCase):
 
     def test_enchanter(self):
         """附魔师走附魔列表与背包，未选卡无确认请求。"""
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
             db.execute('INSERT INTO character_expert_recipes SELECT character_id,2600157 FROM characters')
             db.execute('INSERT INTO character_items(character_id,space,slot,item_id,additional,durability,avatar_sockets,expires_at) '
                        'SELECT character_id,0,137,3639,1,0,?,0 FROM characters', (b'',))
@@ -499,7 +499,7 @@ class Navigation(unittest.TestCase):
 
     def test_disjoint(self):
         """分解师进入摆摊设置，关闭时不提交开店。"""
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
             db.execute('UPDATE characters SET level=60')
             db.execute('INSERT INTO character_expert_jobs SELECT character_id,3,0 FROM characters')
             db.execute('INSERT INTO character_disjoint_machines SELECT character_id,1,299 FROM characters')
@@ -522,7 +522,7 @@ class Navigation(unittest.TestCase):
 
     def check_expert(self, job):
         """从正式选角消息装入副职业。"""
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
             db.execute('UPDATE characters SET level=60')
             db.execute('INSERT INTO character_expert_jobs SELECT character_id,?,0 FROM characters', (job,))
         name = f'expert-{job}'

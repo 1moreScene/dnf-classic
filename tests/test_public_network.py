@@ -6,15 +6,18 @@ from pathlib import Path
 import select
 import socket
 import struct
+import sys
 import subprocess
 import tempfile
 import unittest
+import mysql_database
 
 import test_characters as game
 from test_channels import directory
 from test_peer_services import exact, packet, relay_endpoint
 
-INSIDE = '127.0.0.2'
+# macOS 默认只绑定一个回环地址，仍为内外两侧分配独立的 TCP、UDP 端口。
+INSIDE = '127.0.0.1' if sys.platform == 'darwin' else '127.0.0.2'
 OUTSIDE = '127.0.0.1'
 EXAMPLES = game.ROOT / 'deploy/ubuntu'
 
@@ -55,7 +58,7 @@ class PublicNetwork(unittest.TestCase):
         self.addCleanup(self.stack.close)
         root = Path(self.stack.enter_context(tempfile.TemporaryDirectory()))
         self.config = root/'network.json'
-        self.db = root/'game.sqlite'
+        self.db = root/'game.json'
         self.cmd = [game.SERVER, '--network', self.config, '--database', self.db]
 
     def check(self, config, *args):
@@ -115,6 +118,7 @@ class PublicNetwork(unittest.TestCase):
 
     def configure(self):
         """独立分配内外端口，倒序写入以排除按行号选择频道的实现。"""
+        self.stack.enter_context(mysql_database.database(self.db))
         tcp, udp = socket.SOCK_STREAM, socket.SOCK_DGRAM
         self.front = {}
         self.back = []

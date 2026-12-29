@@ -1,6 +1,6 @@
 """深渊选图、切换、拒绝和支付使用实际频道与离屏客户端，临时库只负责准备存档。"""
 from contextlib import closing
-import sqlite3
+import mysql_database
 import unittest
 
 import test_characters as characters
@@ -27,7 +27,7 @@ class HellSelection(unittest.TestCase):
 
     def unlock(self, completed=True, ticket=True):
         """在临时数据库为各个独立存档设置相同入场条件。"""
-        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db, db:
             db.execute('UPDATE characters SET level=60')
             db.execute('INSERT INTO character_completed_quests SELECT character_id,428 FROM characters')
             if completed:
@@ -42,7 +42,7 @@ class HellSelection(unittest.TestCase):
 
     def remaining(self):
         """从已提交的临时存档确认资格检查和扣票没有分开提交。"""
-        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db:
             return db.execute('SELECT item_id,additional FROM character_items '
                               'WHERE item_id IN (3209,4158) ORDER BY item_id').fetchall()
 

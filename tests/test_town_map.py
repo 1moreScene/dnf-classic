@@ -2,7 +2,7 @@
 from viewport import INSET
 from contextlib import closing
 from pathlib import Path
-import sqlite3
+import mysql_database
 import unittest
 
 import test_options as opts
@@ -43,7 +43,7 @@ class MapTests(unittest.TestCase):
 
     def seed(self, progress):
         """第一章第二项的目标为地下城 1，不写入任务追踪配置。"""
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
             db.execute('INSERT INTO character_completed_quests SELECT character_id,101 FROM characters')
             db.execute('INSERT INTO character_quests SELECT character_id,102,? FROM characters', (progress,))
 
@@ -78,7 +78,7 @@ class MapTests(unittest.TestCase):
     def test_held_key_and_worldmap(self):
         """按住方向键开图不打断行走，过地下城门后由选图接管输入。"""
         from test_dungeon_session import gate_events
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
             db.execute('INSERT INTO character_quests SELECT character_id,101,1 FROM characters')
         events = gate_events()
         first = next(i for i,e in enumerate(events) if e['type']=='key_state')
@@ -91,8 +91,8 @@ class MapTests(unittest.TestCase):
     def test_heaven(self):
         """从天界的存档选角，使用本区投影和据点，阿拉德任务不能落在天界地图上。"""
         self.seed(1)
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
-            db.execute('INSERT OR REPLACE INTO character_area SELECT character_id,6,0,100,200,4 FROM characters')
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
+            db.execute('REPLACE INTO character_area SELECT character_id,6,0,100,200,4 FROM characters')
         cp = self.ui(ENTER + [tap('n'), shot('heaven')])[0]['checkpoints']['heaven']
         self.assertEqual(position(cp), [226,165])
         self.assertEqual(names(cp, 'world:'), ['town-map:world:12'])

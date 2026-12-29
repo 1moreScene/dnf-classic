@@ -5,7 +5,7 @@ from contextlib import closing, ExitStack
 import json
 import math
 import os
-import sqlite3
+import mysql_database
 import subprocess
 import tempfile
 import time
@@ -134,8 +134,8 @@ class ShadowMazeParty(unittest.TestCase):
     def play(self, handover):
         """只准备角色存档，迷宫、怪物、归属和奖励全部来自正常游戏流程。"""
         accounts = [self.player(n, False) for n in ('迷宫队长', '迷宫队员')]
-        database = self.root / 'characters.sqlite'
-        with closing(sqlite3.connect(database)) as db, db:
+        database = self.root / 'characters.json'
+        with closing(mysql_database.Session(database)) as db, db:
             # 独立 setUp 不安装 CharacterTests 的教学完成触发器，需还原相同进城前提。
             db.execute('UPDATE characters SET level=60,tutorial_completed=1')
             db.execute('INSERT INTO dungeon_permissions SELECT character_id,26,1 FROM characters')
@@ -147,7 +147,7 @@ class ShadowMazeParty(unittest.TestCase):
         with ExitStack() as stack:
             clients = [Client(stack, self, a, i == 0) for i, a in enumerate(accounts)]
             proof = self.fight(clients, handover)
-        with closing(sqlite3.connect(database)) as db:
+        with closing(mysql_database.Session(database)) as db:
             rows = db.execute('SELECT name,difficulty,gold FROM characters '
                               'JOIN dungeon_permissions USING(character_id) '
                               'JOIN character_progress USING(character_id) '
@@ -362,7 +362,7 @@ class ShadowMazeParty(unittest.TestCase):
                     print('换主后', a, flush=True)
             if b['clear'] and 'before_reward' not in proof:
                 self.assertFalse(any(v['battle']['claimed'] for v in states))
-                with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db:
+                with closing(mysql_database.Session(self.root / 'characters.json')) as db:
                     proof['before_reward'] = dict(db.execute(
                         'SELECT name,gold FROM characters JOIN character_progress USING(character_id)'))
             if all(v['battle']['claimed'] for v in states):

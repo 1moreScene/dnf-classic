@@ -2,7 +2,7 @@
 from contextlib import closing
 import json
 import os
-import sqlite3
+import mysql_database
 import struct
 import subprocess
 import unittest
@@ -22,7 +22,7 @@ class Channel(unittest.TestCase):
         """同一局由快捷键实际使用怪物、人偶、德利拉和经验药，核对客户端与频道。"""
         self.create()
         rows=[(3,1015,1),(4,1145,1),(5,2600154,1),(6,7559,1),(73,3035,1)]
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
             db.execute('UPDATE characters SET level=50')
             db.executemany('INSERT INTO character_items(character_id,space,slot,item_id,additional) '
                            'SELECT character_id,0,?,?,? FROM characters',rows)
@@ -46,7 +46,7 @@ class Channel(unittest.TestCase):
         self.assertEqual(room['experience_percent'],100)
         self.assertTrue(all(v['network'] for v in room['summons']))
         self.assertEqual([v['index'] for v in room['apcs']],[5603])
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             self.assertEqual(db.execute('SELECT item_id FROM character_timed_items WHERE kind=1').fetchall(),[(7559,)])
 
     def test_apc_room_credit(self):
@@ -98,14 +98,14 @@ class Channel(unittest.TestCase):
                    dict(type='wait_server'),dict(type='tick',milliseconds=300),
                    dict(type='checkpoint',name='entered')]
         for left,percent in [(600,100),(0,None)]:
-            with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
-                db.execute('INSERT OR REPLACE INTO character_timed_items(character_id,item_id,kind,group_id,expires_at) '
-                           'SELECT character_id,7559,1,?,unixepoch()+? FROM characters',((1<<32)|99,left))
+            with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
+                db.execute('REPLACE INTO character_timed_items(character_id,item_id,kind,group_id,expires_at) '
+                           'SELECT character_id,7559,1,?,UNIX_TIMESTAMP()+? FROM characters',((1<<32)|99,left))
             entered=self.ui(events,'resume'+str(left))[0]['checkpoints']['entered']
             self.assertEqual(entered['dungeon']['experience_percent'],percent)
             self.stop()
             self.start()
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             self.assertEqual(db.execute('SELECT count(*) FROM character_timed_items').fetchone(),(0,))
 
     def test_potion(self):
@@ -123,7 +123,7 @@ class Channel(unittest.TestCase):
         peer.send(47,struct.pack('<HBI',3,0,check))
         self.assertEqual(peer.receive(),(1,47,bytes([1,3,0,0])))
         self.assertEqual(peer.receive()[:2],(0,14))
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             self.assertEqual(db.execute('SELECT slot,item_id,additional FROM character_items WHERE space=0 AND slot>=3').fetchall(),rows[:1])
 
     def test_expiration(self):
@@ -131,15 +131,15 @@ class Channel(unittest.TestCase):
         peer=self.peer()
         peer.roster()
         peer.create('到期验证')
-        path=self.root/'characters.sqlite'
-        with closing(sqlite3.connect(path)) as db, db:
+        path=self.root/'characters.json'
+        with closing(mysql_database.Session(path)) as db, db:
             db.executemany('INSERT INTO character_items(character_id,space,slot,item_id,additional,acquired_at) '
-                           'SELECT character_id,0,?,?,1,unixepoch()-? FROM characters',
+                           'SELECT character_id,0,?,?,1,UNIX_TIMESTAMP()-? FROM characters',
                            [(3,7583,3*86400),(4,7584,1),(5,7378,0),(6,7607,0)])
         peer.send(4,bytes(1))
         self.assertEqual(peer.receive()[:2],(1,4))
         peer.read_player_sync()
-        with closing(sqlite3.connect(path)) as db:
+        with closing(mysql_database.Session(path)) as db:
             self.assertEqual(db.execute('SELECT slot,item_id FROM character_items WHERE space=0 AND slot>=3').fetchall(),[(4,7584)])
 
     def test_costs(self):
@@ -150,11 +150,11 @@ class Channel(unittest.TestCase):
         p.send(40,values)
         self.assertEqual(p.receive(),(0,30,b''))
         currency,_ = loading_data(self.root,'加载校验')
-        db_path=self.root/'characters.sqlite'
+        db_path=self.root/'characters.json'
 
         def use(slot):
             """每次使用之前从数据库快照重新计算库存校验。"""
-            with closing(sqlite3.connect(db_path)) as db:
+            with closing(mysql_database.Session(db_path)) as db:
                 bag=db.execute('SELECT slot,item_id,additional,NULL,0 FROM character_items WHERE space=0 AND slot>=3 ORDER BY slot').fetchall()
             check=DungeonMachine().inventory(currency,[],bag,0x5566)
             p.send(47,struct.pack('<HBI',slot,0,check))
@@ -170,9 +170,9 @@ class Channel(unittest.TestCase):
         self.assertEqual(use(6),(1,47,bytes([1,6,0,0])))
         self.assertEqual(p.receive()[:2],(0,14))
         self.assertEqual(use(6),denied)
-        with closing(sqlite3.connect(db_path)) as db:
+        with closing(mysql_database.Session(db_path)) as db:
             self.assertEqual(db.execute('SELECT slot,item_id,additional FROM character_items WHERE space=0 AND slot>=3 ORDER BY slot').fetchall(),rows[:3]+[(6,7559,1),rows[4],rows[-1]])
-            self.assertEqual(db.execute('SELECT kind FROM character_timed_items WHERE item_id=7559 AND expires_at>unixepoch() ORDER BY kind').fetchall(),[(0,),(1,)])
+            self.assertEqual(db.execute('SELECT kind FROM character_timed_items WHERE item_id=7559 AND expires_at>UNIX_TIMESTAMP() ORDER BY kind').fetchall(),[(0,),(1,)])
         p.close()
         self.stop()
         self.start()

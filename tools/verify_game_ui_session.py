@@ -33,7 +33,7 @@ def main():
         ('build',['cargo','build','-p','dnf-client','-p','dnf-server','-p','dnf-tools',
                   '--all-targets','--locked','--target-dir','target/game-ui']),
         ('tests',[sys.executable,'-X','utf8','-m','unittest','-v',*modules])]
-    report=dict(success=False,scope='Real Rust TCP/SQLite session and CharacterFlow offline rendering/input; native attribute/window instruction comparisons. No complete HUD/inventory operation parity or original desktop-client acceptance claim.',stages=[],sources={})
+    report=dict(success=False,scope='Real Rust TCP/MySQL session and CharacterFlow offline rendering/input; native attribute/window instruction comparisons. No complete HUD/inventory operation parity or original desktop-client acceptance claim.',stages=[],sources={})
     for name in ['raw-exe/DNF.exe','dnf-client/Script.pvf','crates/client/src/characters.rs',
                  'crates/client/src/game_ui/mod.rs','crates/client/src/game_ui/status.rs',
                  'crates/client/src/cursor.rs','crates/client/src/appearance.rs',

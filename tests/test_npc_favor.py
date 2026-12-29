@@ -1,6 +1,6 @@
 """隔离频道验证赠送、回礼、次数与心情。"""
 from contextlib import closing
-import sqlite3
+import mysql_database
 import struct
 import unittest
 
@@ -15,9 +15,9 @@ class Gifts(unittest.TestCase):
 
     def prepare(self,level=20,count=150):
         """以林纳斯喜爱的矿物材料作为来源。"""
-        self.db=self.root/'characters.sqlite'
+        self.db=self.root/'characters.json'
         p=self.seed([(0,73,3171,count,0,b'',0)])
-        with closing(sqlite3.connect(self.db)) as db, db:
+        with closing(mysql_database.Session(self.db)) as db, db:
             db.execute('UPDATE characters SET level=?',(level,))
             db.execute('UPDATE character_progress SET sp_awarded_level=?',(level,))
         return p
@@ -49,13 +49,13 @@ class Gifts(unittest.TestCase):
             if key:
                 rewards[key]=rewards.get(key,0)+n
         self.assertEqual(send(5)[19:23],struct.pack('<BBH',0,2,2032))
-        with closing(sqlite3.connect(self.db)) as db, db:
+        with closing(mysql_database.Session(self.db)) as db, db:
             self.assertEqual(db.execute('SELECT gift_count,favor,version FROM character_npc_favor').fetchone(),(20,2032,20))
             self.assertEqual(dict(db.execute('SELECT item_id,SUM(additional) FROM character_items WHERE slot>=9 GROUP BY item_id')),{3171:54,**rewards})
             db.execute('UPDATE character_npc_favor SET gift_day=gift_day-1,favor=1600')
-            db.execute('UPDATE npc_mood SET deadline=unixepoch()-1')
+            db.execute('UPDATE npc_mood SET deadline=UNIX_TIMESTAMP()-1')
         self.assertEqual(send(5)[5:6],bytes([0]))
-        with closing(sqlite3.connect(self.db)) as db:
+        with closing(mysql_database.Session(self.db)) as db:
             self.assertEqual(db.execute('SELECT gift_count,favor FROM character_npc_favor').fetchone(),(1,1624))
 
         p.close()
@@ -95,13 +95,13 @@ class Gifts(unittest.TestCase):
         self.assertIn("gift:accept",points["confirm"]["control_names"])
         self.assertIn("npc-dialog:gift",points["result"]["control_names"])
         self.assertIn("npc-dialog:progress",points["result"]["control_names"])
-        with closing(sqlite3.connect(self.db)) as db:
+        with closing(mysql_database.Session(self.db)) as db:
             self.assertEqual(db.execute('SELECT gift_count,favor FROM character_npc_favor').fetchone(),(1,1636))
             self.assertIsNone(db.execute('SELECT slot FROM character_items WHERE item_id=3171').fetchone())
 
     def tokens(self, count):
         """赫顿玛尔的地图实例使用 7454 号材料。"""
-        self.db=self.root/'characters.sqlite'
+        self.db=self.root/'characters.json'
         return self.seed([(0,73,7454,count,0,b'',0)])
 
     def test_vending(self):
@@ -133,14 +133,14 @@ class Gifts(unittest.TestCase):
             self.assertGreater(size,0)
             awards[key]=awards.get(key,0)+n
         self.assertEqual(send(),bytes([0,17]))
-        with closing(sqlite3.connect(self.db)) as db:
+        with closing(mysql_database.Session(self.db)) as db:
             self.assertEqual(db.execute('SELECT revival_coins FROM character_progress').fetchone(),(awards.pop(1,0),))
             self.assertEqual(dict(db.execute('SELECT item_id,SUM(additional) FROM character_items GROUP BY item_id')),awards)
 
     def test_mood_and_limit(self):
         """关键物品只改变心情，已有三个信赖关系时第四人止于第三级上界。"""
         p=self.prepare()
-        with closing(sqlite3.connect(self.db)) as db,db:
+        with closing(mysql_database.Session(self.db)) as db,db:
             db.execute('INSERT INTO character_items(character_id,space,slot,item_id,additional) SELECT character_id,0,74,3052,1 FROM characters')
             db.executemany('INSERT INTO character_npc_favor(character_id,npc_id,favor) SELECT character_id,?,? FROM characters',[(1,2999),(2,3001),(3,3001),(4,3001)])
             db.execute('INSERT INTO character_items(character_id,space,slot,item_id,additional) SELECT character_id,0,75,3012,10 FROM characters')
@@ -148,20 +148,20 @@ class Gifts(unittest.TestCase):
         p.send(236,struct.pack('<HBHII',8,0,74,3052,1))
         self.assertEqual(p.receive(),(1,236,struct.pack('<BBHBBBHII4BH',1,0,8,0,0,0,74,3052,0,1,0,0,0,p.npc_favor[8])))
         self.assertEqual(p.receive()[:2],(0,14))
-        with closing(sqlite3.connect(self.db)) as db:
+        with closing(mysql_database.Session(self.db)) as db:
             self.assertEqual(db.execute('SELECT cycle_index FROM npc_mood WHERE npc_id=8').fetchone(),(1,))
             self.assertEqual(db.execute('SELECT count(*) FROM character_items WHERE slot=74').fetchone(),(0,))
         p.send(236,struct.pack('<HBHII',1,0,75,3012,5))
         k,op,b=p.receive()
         self.assertEqual((k,op,b[:23]),(1,236,struct.pack('<BBHBBBHII4BH',1,0,1,0,2,0,75,3012,5,0,0,1,0,3000)))
         self.assertEqual(p.receive()[:2],(0,14))
-        with closing(sqlite3.connect(self.db)) as db:
+        with closing(mysql_database.Session(self.db)) as db:
             self.assertEqual(db.execute('SELECT COUNT(*) FROM character_npc_favor WHERE favor>3000').fetchone(),(3,))
 
     def test_machine_window(self):
         """从赫顿玛尔街道找到 80 号机器，取消一次后投币并停止显示结果。"""
         self.tokens(3).close()
-        with closing(sqlite3.connect(self.db)) as db,db:
+        with closing(mysql_database.Session(self.db)) as db,db:
             db.execute("INSERT INTO dungeon_permissions SELECT character_id,2,1 FROM characters")
             db.execute("UPDATE characters SET level=20")
             db.execute("INSERT INTO character_area SELECT character_id,2,0,906,245,5 FROM characters")
@@ -181,5 +181,5 @@ class Gifts(unittest.TestCase):
         self.assertIn('vending:reward',pts['reward']['control_names'])
         self.assertIn('vending:item:2',pts['reward']['control_names'])
         self.assertNotIn('vending:background',pts['closed']['control_names'])
-        with closing(sqlite3.connect(self.db)) as db:
+        with closing(mysql_database.Session(self.db)) as db:
             self.assertEqual(db.execute('SELECT additional FROM character_items WHERE item_id=7454').fetchone(),(2,))

@@ -1,7 +1,7 @@
 """在临时频道重放西海岸选图、扣票、封印房折返、深渊波次和领主结算。"""
 from contextlib import closing
 from functools import cache
-import sqlite3
+import mysql_database
 import struct
 import unittest
 
@@ -36,7 +36,7 @@ class HellPartyServer(unittest.TestCase):
     def join(self, name, *, done=True, tickets=0, level=60):
         """建角后在测试库写入天空之城的解锁任务和破魔石，再通过正式选角加载。"""
         account = self.player(name, False)
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
             db.execute('UPDATE characters SET level=? WHERE name=?', (level, name))
             db.execute('INSERT INTO character_area SELECT character_id,3,2,474,234,5 FROM characters WHERE name=?', (name,))
             if done:
@@ -90,7 +90,7 @@ class HellPartyServer(unittest.TestCase):
 
     def stock(self):
         """借助独立连接检查疲劳和实际持有量，避免只验证通知。"""
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             return db.execute('SELECT used_fatigue,coalesce(additional,0) FROM characters '
                               'LEFT JOIN character_items ON characters.character_id=character_items.character_id AND item_id=4151 '
                               'ORDER BY characters.character_id').fetchall()

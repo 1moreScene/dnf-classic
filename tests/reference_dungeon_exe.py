@@ -1,6 +1,6 @@
 """在 Unicorn 的私有映像中复查进图读写和通道方向，不运行客户端进程。"""
 from contextlib import closing
-import sqlite3
+import mysql_database
 import struct
 
 from unicorn import UC_HOOK_CODE
@@ -11,7 +11,7 @@ from reference_physics_exe import OriginalPhysics
 
 def loading_data(root, name):
     """仅查询指定角色的货币和技能槽，避免将不同队员的数据合并。"""
-    with closing(sqlite3.connect(root / 'characters.sqlite')) as db:
+    with closing(mysql_database.Session(root / 'characters.json')) as db:
         character, *currency = db.execute(
             'SELECT character_id,gold,revival_coins,win_points FROM character_progress '
             'JOIN characters USING(character_id) WHERE name=?', (name,)).fetchone()

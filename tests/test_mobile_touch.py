@@ -4,7 +4,7 @@ import json
 import math
 import os
 from pathlib import Path
-import sqlite3
+import mysql_database
 import struct
 import subprocess
 import tempfile
@@ -172,7 +172,7 @@ class MobileMenu(unittest.TestCase):
 
 
 class MobileWorld(unittest.TestCase):
-    """测试服务只使用临时端口、证书、角色和 SQLite 库。"""
+    """测试服务只使用临时端口、证书、角色和 MySQL 库。"""
     setUp = chars.CharacterTests.setUp
     start = chars.CharacterTests.start
     stop = chars.CharacterTests.stop
@@ -381,7 +381,7 @@ class MobileWorld(unittest.TestCase):
     def test_buff_command(self):
         """跃翔只放技能页。用摇杆上、技能指令 2 发动，检查两键各自捕获和原 Z 技能。"""
         self.create()
-        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db, db:
             db.execute('UPDATE characters SET level=10')
             db.execute('INSERT INTO character_skills SELECT character_id,175,1 FROM characters')
             db.execute('INSERT INTO character_skill_slots SELECT character_id,175,194 FROM characters')

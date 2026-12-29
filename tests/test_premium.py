@@ -1,6 +1,6 @@
 """三种账号契约的临时频道、真实领取、角色切换、技能与装备结算。"""
 from contextlib import closing
-import sqlite3
+import mysql_database
 import struct
 import unittest
 
@@ -30,15 +30,18 @@ class Contracts(unittest.TestCase):
         return dict(frames)[19]
 
     def expire(self, db, p, *kinds):
-        """在临时库缩短期限，检查空闲连接也会收到 66 清除通知。"""
+        """重新选角加载缩短后的 MySQL 期限，等待空闲连接自然收到 66 清除通知。"""
+        p.send(7)
+        self.assertEqual(p.receive(), (1, 7, b'\1\0'))
         with db:
-            db.executemany('UPDATE account_premiums SET expires_at=unixepoch()-1 WHERE service_id=?', [(i,) for i in kinds])
+            db.executemany('UPDATE account_premiums SET expires_at=UNIX_TIMESTAMP()+3 WHERE service_id=?', [(i,) for i in kinds])
+        self.select(p, 0)
 
 
     def test_booster_and_overlap(self):
         """达人学习后再洗点，两种契约同秒失效时恢复原树并按实际花费退款。"""
         p = self.prepare()
-        with closing(sqlite3.connect(self.db)) as db:
+        with closing(mysql_database.Session(self.db)) as db:
             with db:
                 db.execute('DELETE FROM character_skills WHERE character_id=1')
                 db.execute('UPDATE character_progress SET skill_points=100 WHERE character_id=1')
@@ -86,7 +89,7 @@ class Contracts(unittest.TestCase):
         self.select(p, 0)
         self.buy(p, 100167, error=1)
         self.assertEqual(self.buy(p, 100166)[:2], [(66, struct.pack('<HBI', 2, 33, 86400)), (194, b'\2')])
-        with closing(sqlite3.connect(self.db)) as db:
+        with closing(mysql_database.Session(self.db)) as db:
             old, = db.execute('SELECT expires_at FROM account_premiums WHERE service_id=33').fetchone()
             self.reset(p)
             self.assertEqual([op for op, _ in self.buy(p, 100166)], [66, 53])
@@ -108,7 +111,7 @@ class Contracts(unittest.TestCase):
         p = self.prepare()
         self.select(p, 0)
         self.buy(p, 100039, '乙方')
-        with closing(sqlite3.connect(self.db)) as db:
+        with closing(mysql_database.Session(self.db)) as db:
             self.assertFalse(db.execute('SELECT * FROM account_premiums').fetchall())
             key = struct.pack('<I', db.execute('SELECT id FROM character_mail WHERE character_id=2').fetchone()[0])
         p.send(7)
@@ -124,7 +127,7 @@ class Contracts(unittest.TestCase):
         """称号无处可放时保留 7390 和原期限，腾出一格后再开只能叠加一次。"""
         import test_chat_gm
         p = self.prepare()
-        with closing(sqlite3.connect(self.db)) as db:
+        with closing(mysql_database.Session(self.db)) as db:
             with db:
                 db.executemany('INSERT INTO character_items(character_id,space,slot,item_id) VALUES(1,0,?,26152)',
                                [(slot,) for slot in range(9, 41)])
@@ -154,15 +157,14 @@ class Contracts(unittest.TestCase):
     def test_monarch_return(self):
         """满包到期先卸下锁定装备，再把原实例和锁放进第一个空格。"""
         p = self.prepare()
-        with closing(sqlite3.connect(self.db)) as db:
+        with closing(mysql_database.Session(self.db)) as db:
             with db:
-                db.execute('INSERT INTO account_premiums SELECT account_id,22,unixepoch()+3600 FROM accounts')
+                db.execute('INSERT INTO account_premiums SELECT account_id,22,UNIX_TIMESTAMP()+3 FROM accounts')
                 db.execute('INSERT INTO character_items(character_id,space,slot,item_id,additional,attribute,durability) VALUES(1,3,9,27044,123,3,23)')
                 db.executemany('INSERT INTO character_items(character_id,space,slot,item_id) VALUES(1,0,?,27000)', [(i,) for i in range(9, 41)])
             self.select(p, 0)
             with db:
                 db.execute('INSERT INTO character_item_locks VALUES(1,3,9,0)')
-            self.expire(db, p, 22)
             self.assertEqual(p.receive()[:2], (0, 2))
             self.assertEqual(p.receive()[:2], (0, 2))
             self.assertEqual(p.receive(), (0, 66, struct.pack('<HBI', 2, 22, 0)))
@@ -170,8 +172,12 @@ class Contracts(unittest.TestCase):
             self.assertFalse(db.execute('SELECT * FROM character_items WHERE space=3').fetchall())
             with db:
                 db.execute('DELETE FROM character_items WHERE slot=11')
+            # 实际物品变更会触发频道重试暂存退回，独立 SQL 提交不会唤醒在线角色。
+            from test_chat_gm import ChatGM
+            ChatGM().send_gm(p, '//item 1039 1')
             for _ in range(5):
-                if p.receive()[:2] == (0, 14):
+                kind, op, body = p.receive()
+                if (kind, op) == (0, 14) and struct.pack('<I', 27044) in body:
                     break
             self.assertEqual(db.execute('SELECT space,slot,additional,attribute,durability FROM character_items WHERE item_id=27044').fetchall(), [(0, 11, 123, 3, 23)])
             self.assertEqual(db.execute('SELECT * FROM character_item_locks').fetchall(), [(1, 0, 11, 0)])
@@ -181,9 +187,9 @@ class Contracts(unittest.TestCase):
         """离屏客户端通过选角期限穿戴五级剑、取消再确认洗点，并转到固定券页面。"""
         p = self.prepare()
         p.close()
-        with closing(sqlite3.connect(self.db)) as db, db:
+        with closing(mysql_database.Session(self.db)) as db, db:
             db.execute('INSERT INTO character_items(character_id,space,slot,item_id,additional,durability) VALUES(1,0,9,27044,123,25)')
-            db.executemany('INSERT INTO account_premiums SELECT account_id,?,unixepoch()+3600 FROM accounts', [(22,), (33,)])
+            db.executemany('INSERT INTO account_premiums SELECT account_id,?,UNIX_TIMESTAMP()+3600 FROM accounts', [(22,), (33,)])
             db.execute('UPDATE character_progress SET skill_points=77 WHERE character_id=1')
         events = ENTER + [dict(type='key', key='I')] + right_click(348, 220)
         events += [dict(type='key', key='I'), dict(type='key', key='K')]
@@ -194,7 +200,7 @@ class Contracts(unittest.TestCase):
         frames = self.ui(events, 'contract')[0]['checkpoints']
         self.assertIn('cash:slots', frames['shop']['control_names'])
         self.assertIn('dialog-ok', frames['reset']['control_names'])
-        with closing(sqlite3.connect(self.db)) as db:
+        with closing(mysql_database.Session(self.db)) as db:
             self.assertEqual(db.execute('SELECT space,slot FROM character_items WHERE item_id=27044').fetchone(), (3, 9))
             self.assertEqual(db.execute('SELECT sp FROM character_lethe').fetchall(), [(77,)])
 
@@ -223,7 +229,7 @@ class Contracts(unittest.TestCase):
             self.assertIn('dialog-ok', frames[name]['control_names'])
             self.assertNotIn('cash:confirm', frames[name]['control_names'])
         self.assertIn('cash:confirm', frames['cancel']['control_names'])
-        with closing(sqlite3.connect(self.db)) as db:
+        with closing(mysql_database.Session(self.db)) as db:
             self.assertEqual(db.execute('SELECT cera FROM account_currency').fetchone(), (37500,))
             self.assertFalse(db.execute('SELECT * FROM character_lethe').fetchall())
             self.assertEqual(db.execute('SELECT expires_at FROM account_premiums WHERE service_id=33').fetchone(), (0,))
@@ -237,7 +243,7 @@ class Contracts(unittest.TestCase):
         with (ROOT/'docs/pvf-script/items/account-consumables.tsv').open(encoding='utf8') as stream:
             rows = list(csv.DictReader(stream, delimiter='\t'))
         expected = {}
-        with closing(sqlite3.connect(self.db)) as db:
+        with closing(mysql_database.Session(self.db)) as db:
             for row in rows:
                 if row['状态'] != '账号生效':
                     continue
@@ -248,7 +254,7 @@ class Contracts(unittest.TestCase):
                 self.assertEqual(p.receive(), (1, 65533, b'\1'), item)
                 k, op, data = p.receive()
                 self.assertEqual((k, op, data[:3]), (0, 66, struct.pack('<HB', 2, service)))
-                end, now = db.execute('SELECT expires_at,unixepoch() FROM account_premiums WHERE service_id=?', (service,)).fetchone()
+                end, now = db.execute('SELECT expires_at,UNIX_TIMESTAMP() FROM account_premiums WHERE service_id=?', (service,)).fetchone()
                 if service in expected:
                     self.assertEqual(end, expected[service] + days*86400, item)
                 else:
@@ -271,12 +277,12 @@ class Contracts(unittest.TestCase):
         """自助领取纯契约箱直接开出原表中的全部期限，重复领取按数量累加。"""
         p = self.prepare()
         self.select(p, 0)
-        with closing(sqlite3.connect(self.db)) as db:
+        with closing(mysql_database.Session(self.db)) as db:
             for item, rewards in [(100000015, {22: 15}), (100000016, {27: 15}),
                                   (100000009, {22: 7}), (100000010, {33: 15}),
                                   (7558, {22: 2, 27: 2, 33: 10})]:
                 before = dict(db.execute('SELECT service_id,expires_at FROM account_premiums'))
-                now, = db.execute('SELECT unixepoch()').fetchone()
+                now, = db.execute('SELECT UNIX_TIMESTAMP()').fetchone()
                 p.send(65533, struct.pack('<IHI', item, 65535, 2))
                 notices = []
                 while True:
@@ -298,7 +304,7 @@ class Contracts(unittest.TestCase):
     def test_claim_and_learn(self):
         """领取新手礼包后可用技能书余额越级学习，活动契约的赠品和续期同时到账。"""
         p = self.prepare()
-        with closing(sqlite3.connect(self.db)) as db:
+        with closing(mysql_database.Session(self.db)) as db:
             with db:
                 db.execute('DELETE FROM character_skills WHERE character_id=1')
                 db.executemany('INSERT INTO character_items(character_id,space,slot,item_id,additional) VALUES(1,0,?,?,2)',
@@ -327,7 +333,7 @@ class Contracts(unittest.TestCase):
     def test_permanent_sp(self):
         """遗忘之前和期间各读一本，重复初始化与恢复原树都只计一次。"""
         p = self.prepare()
-        with closing(sqlite3.connect(self.db)) as db:
+        with closing(mysql_database.Session(self.db)) as db:
             with db:
                 db.executemany('INSERT INTO character_items(character_id,space,slot,item_id,additional) VALUES(1,0,?,?,1)',
                                [(41, 1031), (42, 1038)])
@@ -348,7 +354,7 @@ class Contracts(unittest.TestCase):
         """离线到期后按实际授予的整级 SP 补差，保留原技能、槽位和已达标的达人等级。"""
         import test_chat_gm
         p = self.prepare()
-        with closing(sqlite3.connect(self.db)) as db:
+        with closing(mysql_database.Session(self.db)) as db:
             with db:
                 db.execute('DELETE FROM character_skills WHERE character_id=1')
                 db.execute('UPDATE character_progress SET skill_points=100 WHERE character_id=1')
@@ -365,7 +371,7 @@ class Contracts(unittest.TestCase):
             p.send(7)
             self.assertEqual(p.receive(), (1, 7, b'\1\0'))
             with db:
-                db.execute('UPDATE account_premiums SET expires_at=unixepoch()-5')
+                db.execute('UPDATE account_premiums SET expires_at=UNIX_TIMESTAMP()-5')
             p.send(4, bytes(1))
             self.assertEqual(p.receive()[:2], (1, 4))
             self.assertEqual(p.read_player_sync()[-1], (19, struct.pack('<H5B', 111, 1, 0, 5, 2, 0)))
@@ -377,8 +383,8 @@ class Contracts(unittest.TestCase):
         from test_chatting import lines
         from test_skill_info import checkpoint
         self.seed([]).close()
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
-            db.executemany('INSERT INTO account_premiums SELECT account_id,?,unixepoch()+? FROM accounts',
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
+            db.executemany('INSERT INTO account_premiums SELECT account_id,?,UNIX_TIMESTAMP()+? FROM accounts',
                            [(22, 200000), (27, 8000), (33, 1500)])
         events = ENTER + [checkpoint('start')]
         for delta, name in [(500, 'half'), (500, 'full'), (2200, 'fade'), (800, 'end')]:
@@ -406,8 +412,8 @@ class Contracts(unittest.TestCase):
         """契约横幅淡入时出赛丽亚房间，过场不绘制横幅，进街后沿用选角计时。"""
         from test_skill_info import checkpoint
         self.seed([]).close()
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
-            db.executemany('INSERT INTO account_premiums SELECT account_id,?,unixepoch()+3600 FROM accounts',
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
+            db.executemany('INSERT INTO account_premiums SELECT account_id,?,UNIX_TIMESTAMP()+3600 FROM accounts',
                            [(22,), (27,), (33,)])
         walk_ms = 630
         events = ENTER + [checkpoint('room')] + test_town_presence.walk('Down', walk_ms)
@@ -447,7 +453,7 @@ class Contracts(unittest.TestCase):
             for code in ('22', '27'):
                 self.assertEqual('premium:'+code+':0' in frame['control_names'], mark != 'gone')
                 self.assertLessEqual(abs(frame['game_ui']['data']['premiums'][code]-days*86400), 10)
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             self.assertEqual(db.execute('SELECT space,slot FROM character_items WHERE item_id=27044').fetchone(), (3, 9))
             self.assertFalse(db.execute('SELECT * FROM character_items WHERE item_id=7522').fetchall())
 
@@ -465,7 +471,7 @@ class Contracts(unittest.TestCase):
         for service, days in [(22, 17), (27, 17), (33, 10)]:
             self.assertLessEqual(abs(report['game_ui']['data']['premiums'][str(service)] - days*86400), 10)
             self.assertIn(f'premium:{service}:0', report['control_names'])
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             self.assertFalse(db.execute('SELECT * FROM character_items').fetchall())
 
     def test_claim_window(self):
@@ -483,13 +489,12 @@ class Contracts(unittest.TestCase):
         """25 级穿戴 30 级帽子，到期后按原装扮栏和原孔位返还。"""
         p = self.prepare()
         holes = struct.pack('<HIHI', 1, 0, 1, 0).ljust(30, b'\0')
-        with closing(sqlite3.connect(self.db)) as db:
+        with closing(mysql_database.Session(self.db)) as db:
             with db:
                 db.execute('UPDATE characters SET level=25 WHERE character_id=1')
-                db.execute('INSERT INTO account_premiums SELECT account_id,22,unixepoch()+3600 FROM accounts')
+                db.execute('INSERT INTO account_premiums SELECT account_id,22,UNIX_TIMESTAMP()+3600 FROM accounts')
                 db.execute('INSERT INTO character_items(character_id,space,slot,item_id,avatar_sockets) VALUES(1,3,0,39028,?)', (holes,))
             self.select(p, 0)
-            self.expire(db, p, 22)
             kind, code, body = p.receive()
             self.assertEqual((kind, code, body[:9]), (0, 14, struct.pack('<BHHI', 1, 1, 0, 39028)))
             self.assertEqual(db.execute('SELECT space,slot,avatar_sockets FROM character_items').fetchall(), [(1, 0, holes)])

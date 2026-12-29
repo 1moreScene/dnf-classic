@@ -1,6 +1,6 @@
 """在同一临时频道夹具下回放桌面物理键和触屏技能环，不替换角色状态机或注入技能请求。"""
 from contextlib import closing
-import sqlite3
+import mysql_database
 import unittest
 
 import test_characters as characters
@@ -25,7 +25,7 @@ def group(state, i=0):
 
 
 class SkillRing(unittest.TestCase):
-    """复用移动端测试的临时 SQLite、账号和正式建角流程。"""
+    """复用移动端测试的临时 MySQL、账号和正式建角流程。"""
 
     setUp = mobile.MobileWorld.setUp
     start = mobile.MobileWorld.start
@@ -42,22 +42,22 @@ class SkillRing(unittest.TestCase):
     def asura(self):
         """仅在本用例独占数据库预置一级邪光斩、修罗邪光斩与波动刻印。"""
         self.create()
-        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db, db:
             db.execute('UPDATE characters SET level=60,grow_type=4')
             for skill, slot in [(50, 218), (51, 95), (47, 94)]:
-                db.execute('INSERT OR REPLACE INTO character_skills SELECT character_id,?,1 FROM characters',
+                db.execute('REPLACE INTO character_skills SELECT character_id,?,1 FROM characters',
                            (skill,))
-                db.execute('INSERT OR REPLACE INTO character_skill_slots SELECT character_id,?,? FROM characters',
+                db.execute('REPLACE INTO character_skill_slots SELECT character_id,?,? FROM characters',
                            (skill, slot))
 
     def sword_combo(self, skill, growth=1):
         """仅在临时数据库设置第一快捷槽，猛龙只带一次用量的无色小晶块。"""
         self.create()
-        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db, db:
             db.execute('UPDATE characters SET level=60,grow_type=?', (growth,))
             db.execute('DELETE FROM character_skill_slots')
             for index, slot in [(skill, 0)] + ([(80, 94)] if skill == 77 else []):
-                db.execute('INSERT OR REPLACE INTO character_skills SELECT character_id,?,1 FROM characters',
+                db.execute('REPLACE INTO character_skills SELECT character_id,?,1 FROM characters',
                            (index,))
                 db.execute('INSERT INTO character_skill_slots SELECT character_id,?,? FROM characters',
                            (index, slot))

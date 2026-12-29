@@ -1,7 +1,7 @@
 """按固定映像、原 PVF 和回环会话核对虚弱图标及金币恢复。"""
 from contextlib import closing
 from pathlib import Path
-import sqlite3
+import mysql_database
 import struct
 import unittest
 from unicorn.x86_const import UC_X86_REG_ECX, UC_X86_REG_EIP, UC_X86_REG_ESP
@@ -58,11 +58,11 @@ class RecoverySession(unittest.TestCase):
 
     def prepare(self, gold, stamina=19):
         """建立未满体力的十八级角色，时钟在本次选角时开始。"""
-        self.path = self.root/'characters.sqlite'
+        self.path = self.root/'characters.json'
         p = self.peer()
         p.roster()
         p.create('虚弱测试')
-        with closing(sqlite3.connect(self.path)) as db, db:
+        with closing(mysql_database.Session(self.path)) as db, db:
             db.execute('UPDATE characters SET level=18')
             db.execute('UPDATE character_progress SET gold=?,stamina=?',
                        (gold,stamina))
@@ -70,13 +70,13 @@ class RecoverySession(unittest.TestCase):
 
     def stored(self):
         """读取数据库提交后的金币、体力。"""
-        with closing(sqlite3.connect(self.path)) as db:
+        with closing(mysql_database.Session(self.path)) as db:
             return db.execute('SELECT gold,stamina FROM character_progress').fetchone()
 
     def test_notice_layout(self):
         """三项并存时点击虚弱，恢复后其余按钮保持相对顺序并补位。"""
         self.prepare(20000).close()
-        with closing(sqlite3.connect(self.path)) as db, db:
+        with closing(mysql_database.Session(self.path)) as db, db:
             db.execute("INSERT INTO character_completed_quests SELECT character_id,101 FROM characters")
             db.execute("INSERT INTO character_quests SELECT character_id,102,0 FROM characters")
             db.execute("INSERT INTO character_mail(character_id,sender,body,gold,item_id,additional,"
@@ -141,8 +141,8 @@ class RecoverySession(unittest.TestCase):
         p.send(9, b'')
         self.assertEqual(p.receive(),(1,9,bytes([0,22])))
         self.assertEqual(self.stored(),(10387,19))
-        with closing(sqlite3.connect(self.path)) as db, db:
-            db.execute('UPDATE character_progress SET stamina_updated_at=unixepoch()-60')
+        with closing(mysql_database.Session(self.path)) as db, db:
+            db.execute('UPDATE character_progress SET stamina_updated_at=UNIX_TIMESTAMP()-60')
         p.send(9,b'')
         balance = 10387-11543*72//90
         self.assertEqual(p.receive(),(1,9,struct.pack('<BI',1,balance)))

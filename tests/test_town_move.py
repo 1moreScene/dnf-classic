@@ -1,7 +1,7 @@
 """在隔离 x86 中执行城镇右键落点链，并用真实客户端、服务端及独立数据库核对移动。"""
 from contextlib import closing
 import json
-import sqlite3
+import mysql_database
 import struct
 import subprocess
 import unittest
@@ -84,7 +84,7 @@ def sounds(state):
 
 
 class TownMove(unittest.TestCase):
-    """独立测试账号和临时 SQLite，使用正式的城镇输入、移动及位置提交链。"""
+    """独立测试账号和临时 MySQL，使用正式的城镇输入、移动及位置提交链。"""
     setUp = characters.CharacterTests.setUp
     start = characters.CharacterTests.start
     stop = characters.CharacterTests.stop
@@ -132,7 +132,7 @@ class TownMove(unittest.TestCase):
             self.assertEqual(town['player']['previous_position'], expected['target'])
             self.assertEqual([a['velocity'] for a in town['player']['axes']], [0, 0])
             self.assertFalse(town['motion']['moving'])
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             self.assertEqual(db.execute('SELECT x,y,direction FROM character_area').fetchone(),
                              (*expected['target'], 5))
 

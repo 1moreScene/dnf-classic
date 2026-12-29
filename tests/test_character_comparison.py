@@ -9,6 +9,7 @@ import subprocess
 import tempfile
 import time
 import unittest
+import mysql_database
 from test_characters import FIXTURE_PASSWORD, CLIENT,SERVER,ROOT,Peer,register_fixture
 from test_character_notice import diagnostic_png
 from test_ui_runtime import png
@@ -86,7 +87,8 @@ class CharacterComparisonTests(unittest.TestCase):
 
     def test_selection_rest_animation_and_character_text(self):
         """从服务端创建默认鬼剑士，核对 Rest 九层及两行居中描边 COLORREF 文案。"""
-        process=subprocess.Popen([str(SERVER),'--listen','127.0.0.1:0','--database',str(self.folder/'characters.sqlite')],cwd=ROOT,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,encoding='utf-8')
+        self.enterContext(mysql_database.database(self.folder/'characters.json'))
+        process=subprocess.Popen([str(SERVER),'--listen','127.0.0.1:0','--database',str(self.folder/'characters.json')],cwd=ROOT,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,encoding='utf-8')
         peer=None
         try:
             address=json.loads(process.stdout.readline())['listening']

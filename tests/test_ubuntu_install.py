@@ -12,6 +12,7 @@ import sys
 import tempfile
 import time
 import unittest
+import mysql_database
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -162,7 +163,8 @@ class Installer(unittest.TestCase):
                        DNF_SERVER_LOG_DIR=tmp, DNF_CONFIG_DIR=tmp)
             client_env = {key: value for key, value in os.environ.items() if not key.startswith('DNF_')}
             client_env.update(LOCALAPPDATA=tmp, HOME=tmp, DNF_CONFIG_DIR=tmp)
-            with subprocess.Popen([game.SERVER, '--listen', '127.0.0.1:0', '--database', folder/'game.sqlite'],
+            with mysql_database.database(folder/'game.json'), \
+                    subprocess.Popen([game.SERVER, '--listen', '127.0.0.1:0', '--database', folder/'game.json'],
                                   env=env, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
                 try:
                     line = proc.stdout.readline()

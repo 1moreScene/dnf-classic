@@ -1,5 +1,5 @@
 """使用真实的永久装扮脚本和原版 215 命令验证达芙妮装扮转换。"""
-import sqlite3
+import mysql_database
 import struct
 import unittest
 from contextlib import closing
@@ -18,7 +18,7 @@ class AvatarConvert(unittest.TestCase):
     def test_windows(self):
         """西海岸点击达芙妮，取消后再次选同一件装扮，确认后显示实际徽章。"""
         self.seed([(1,0,39000,1,1,bytes(30),0)]).close()
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db,db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db,db:
             db.execute("INSERT INTO character_area SELECT character_id,3,2,474,234,5 FROM characters")
             db.execute("UPDATE characters SET level=20")
             db.execute("INSERT INTO dungeon_permissions SELECT character_id,2,1 FROM characters")
@@ -58,5 +58,5 @@ class AvatarConvert(unittest.TestCase):
                 results[pos]=(key,n)
             p.send(215,cmd)
             self.assertEqual(p.receive(),(1,215,bytes([0,17])))
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             self.assertEqual([(s,key,n) for s,key,n in db.execute('SELECT slot,item_id,additional FROM character_items ORDER BY slot')],[(s,*results[s]) for s in sorted(results)])

@@ -1,6 +1,6 @@
 """移动端物品栏与 157/158 号窗口回放。使用临时账号、数据库和正式客户端事件分派。"""
 from contextlib import closing
-import sqlite3
+import mysql_database
 import struct
 import unittest
 
@@ -54,7 +54,7 @@ class TouchInventory(unittest.TestCase):
         peer.roster()
         peer.create('触控物品')
         peer.close()
-        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db, db:
             db.executemany('INSERT INTO character_items(character_id,space,slot,item_id,additional,durability,avatar_sockets) '
                            'SELECT character_id,?,?,?,?,?,? FROM characters', rows)
 
@@ -144,7 +144,7 @@ class TouchInventory(unittest.TestCase):
     def test_window_lists(self):
         """手势只滚动起点所在的任务或学习列表，学习行第一次轻点只显示详情。"""
         self.seed([])
-        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db, db:
             db.execute('UPDATE characters SET level=2')
             db.execute('UPDATE character_progress SET skill_points=30,sp_awarded_level=2')
             db.executemany('INSERT INTO character_quests SELECT character_id,?,1 FROM characters',
@@ -181,7 +181,7 @@ class TouchInventory(unittest.TestCase):
     def test_skill_help(self):
         """三段斩说明跨越多行，拖动仅滚动说明本身，反向拖回开头。"""
         self.seed([])
-        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db, db:
             db.execute('UPDATE characters SET level=2')
             db.executemany('INSERT INTO character_tutorial_modules SELECT character_id,? FROM characters',
                            [(45,), (46,)])
@@ -217,7 +217,7 @@ class TouchInventory(unittest.TestCase):
     def test_drill(self):
         """无孔装扮不展示镶嵌。生成器不接受误双击，显式使用仍需选择与确认。"""
         self.seed([(1, 0, 40681, 0, 0, b''), (0, 41, 7421, 2, 0, b'')])
-        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db, db:
             db.execute('UPDATE characters SET level=30')
         events = OPEN + tap(AVATAR) + [save('no-holes')]
         events += tap((17, 125)) + tap(FIRST) * 2 + [save('generator')]

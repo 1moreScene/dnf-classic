@@ -1,6 +1,6 @@
 """隔离频道、临时公会与真实材料表，核对博肯和两方势力的处理。"""
 from contextlib import closing
-import sqlite3
+import mysql_database
 import struct
 import unittest
 
@@ -17,9 +17,9 @@ class GuildServices(unittest.TestCase):
 
     def prepare(self):
         """发送登记命令，获得会长身份和分为两堆的势力战券。"""
-        self.db=self.root/'characters.sqlite'
+        self.db=self.root/'characters.json'
         p=self.seed([(0,73,3261,2000,0,b'',0),(0,74,3261,1500,0,b'',0)])
-        with closing(sqlite3.connect(self.db)) as db,db:
+        with closing(mysql_database.Session(self.db)) as db,db:
             db.execute("UPDATE character_progress SET gold=3000000 WHERE character_id=1")
         test_town_presence.TownPresence.select(self,p,0)
         for op in [241,242]:
@@ -42,7 +42,7 @@ class GuildServices(unittest.TestCase):
             """命令回复先于库存和公会资料。"""
             p.send(op,raw)
             self.assertEqual(p.receive(),(1,op,bytes([1] if code is None else [0,code])))
-        with closing(sqlite3.connect(self.db)) as db:
+        with closing(mysql_database.Session(self.db)) as db:
             call(241,1,b'\x01')
             call(241,181)
             with db:
@@ -89,13 +89,11 @@ class GuildServices(unittest.TestCase):
         b,c=self.peer(),self.peer()
         b.roster()
         c.roster()
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db,db:
-            db.executescript("""
-                INSERT INTO guilds VALUES(1,'One','guildone'),(2,'Two','guildtwo');
-                INSERT INTO guild_state(guild_id,master,level) VALUES(1,1,5),(2,2,5);
-                INSERT INTO guild_members VALUES(1,1,1),(2,2,1),(3,1,4);
-                INSERT INTO guild_agit VALUES(1,1),(2,1);
-            """)
+        with closing(mysql_database.Session(self.root/'characters.json')) as db,db:
+            db.execute("INSERT INTO guilds VALUES(1,'One','guildone'),(2,'Two','guildtwo')")
+            db.execute("INSERT INTO guild_state(guild_id,master,level) VALUES(1,1,5),(2,2,5)")
+            db.execute("INSERT INTO guild_members VALUES(1,1,1),(2,2,1),(3,1,4)")
+            db.execute("INSERT INTO guild_agit VALUES(1,1),(2,1)")
         def row(peer):
             """两个公会的地图、区域、位置完全相同。"""
             return struct.pack('<HBBHHBB',peer.actor,8,0,45,249,5,3)
@@ -149,7 +147,7 @@ class GuildServices(unittest.TestCase):
             if ok:
                 self.assertEqual(p.receive(),(0,23,row))
                 self.assertEqual(p.receive(),(0,24,test_town_presence.users(row)))
-        with closing(sqlite3.connect(self.db)) as db:
+        with closing(mysql_database.Session(self.db)) as db:
             travel((872,226),8,0,45,249,False)
             with db:
                 db.execute("INSERT INTO guild_agit VALUES(1,1)")
@@ -163,17 +161,15 @@ class GuildServices(unittest.TestCase):
 
     def setup_master(self, base=False):
         """离屏客户端走原始按键路线，账号内只预置公会和通行资格。"""
-        self.db=self.root/'characters.sqlite'
+        self.db=self.root/'characters.json'
         self.seed([(0,73,3261,3500,0,b'',0)]).close()
-        with closing(sqlite3.connect(self.db)) as db,db:
-            db.executescript("""
-                INSERT INTO guilds VALUES(1,'Citris','citris60');
-                INSERT INTO guild_state(guild_id,master,level) VALUES(1,1,5);
-                INSERT INTO guild_members VALUES(1,1,1);
-                INSERT INTO guild_power(guild_id,points) VALUES(1,6001);
-                UPDATE character_progress SET gold=3000000 WHERE character_id=1;
-                INSERT OR IGNORE INTO character_completed_quests(character_id,quest_id) VALUES(1,101);
-            """)
+        with closing(mysql_database.Session(self.db)) as db,db:
+            db.execute("INSERT INTO guilds VALUES(1,'Citris','citris60')")
+            db.execute("INSERT INTO guild_state(guild_id,master,level) VALUES(1,1,5)")
+            db.execute("INSERT INTO guild_members VALUES(1,1,1)")
+            db.execute("INSERT INTO guild_power(guild_id,points) VALUES(1,6001)")
+            db.execute("UPDATE character_progress SET gold=3000000 WHERE character_id=1")
+            db.execute("INSERT IGNORE INTO character_completed_quests(character_id,quest_id) VALUES(1,101)")
             if base:
                 db.execute("INSERT INTO guild_agit VALUES(1,1)")
             else:
@@ -209,7 +205,7 @@ class GuildServices(unittest.TestCase):
         report=self.ui(events,'birken')[0]
         self.assertIn('npc:delete-agit',report['checkpoints']['created']['control_names'])
         self.assertIn('npc:create-agit',report['control_names'])
-        with closing(sqlite3.connect(self.db)) as db:
+        with closing(mysql_database.Session(self.db)) as db:
             self.assertEqual(db.execute("SELECT points FROM guild_power").fetchone(),(1,))
             self.assertEqual(db.execute("SELECT gold FROM character_progress").fetchone(),(1000000,))
             self.assertFalse(db.execute("SELECT 1 FROM guild_agit").fetchall())
@@ -233,7 +229,7 @@ class GuildServices(unittest.TestCase):
         for key,word in [('confirm','确认'),('cancel','取消')]:
             self.assertEqual(labels[f'service:{key} button']['text'],word)
         self.assertIn('npc:power-war',points['joined']['control_names'])
-        with closing(sqlite3.connect(self.db)) as db:
+        with closing(mysql_database.Session(self.db)) as db:
             self.assertEqual(db.execute("SELECT power,seceded_at IS NOT NULL FROM guild_power").fetchone(),(0,1))
 
     def test_power(self):
@@ -245,12 +241,12 @@ class GuildServices(unittest.TestCase):
             self.assertEqual(p.receive(),(1,187,bytes([int(code in (3,4)),code])))
         join(3,1)
         join(1,34)
-        with closing(sqlite3.connect(self.db)) as db:
+        with closing(mysql_database.Session(self.db)) as db:
             with db:
                 db.execute("UPDATE guild_state SET level=1")
             join(1,1)
             with db:
-                db.execute("INSERT OR IGNORE INTO character_completed_quests(character_id,quest_id) VALUES(1,101)")
+                db.execute("INSERT IGNORE INTO character_completed_quests(character_id,quest_id) VALUES(1,101)")
             join(1,3)
             self.assertEqual(p.receive()[2][-6],3)
             join(2,129)

@@ -6,7 +6,6 @@ import json
 import math
 import os
 from pathlib import Path
-import sqlite3
 import statistics
 import subprocess
 import sys
@@ -14,6 +13,7 @@ import time
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tests'))
+import mysql_database
 import test_characters as characters
 from test_career_dungeons import route, script
 from test_chat_input import key, text
@@ -26,7 +26,7 @@ from viewport import check_frame
 def prepare(session):
     """西海岸出发，测试库只调整等级、所在城镇和难度权限。两条路线在领主之前均走七次出口。"""
     session.create()
-    with closing(sqlite3.connect(session.root / 'characters.sqlite')) as db, db:
+    with closing(mysql_database.Session(session.root / 'characters.json')) as db, db:
         db.execute('UPDATE characters SET level=60')
         db.execute('INSERT INTO character_area SELECT character_id,3,2,474,234,5 FROM characters')
         db.execute('INSERT INTO dungeon_permissions SELECT character_id,13,3 FROM characters')

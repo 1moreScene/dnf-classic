@@ -6,7 +6,7 @@ import json
 import os
 import re
 import socket
-import sqlite3
+import mysql_database
 import struct
 import subprocess
 import unittest
@@ -55,12 +55,12 @@ class PartyTests(unittest.TestCase):
         p.roster()
         self.assertEqual(p.create(name, job)[0], b'\1')
         if title is not None:
-            with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+            with closing(mysql_database.Session(self.root / 'characters.json')) as db, db:
                 db.execute('UPDATE characters SET level=55 WHERE name=?', (name,))
                 db.execute('INSERT INTO character_items(character_id,space,slot,item_id) '
                            'SELECT character_id,3,10,? FROM characters WHERE name=?', (title, name))
         if avatar:
-            with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+            with closing(mysql_database.Session(self.root / 'characters.json')) as db, db:
                 db.execute('INSERT INTO character_items(character_id,space,slot,item_id) '
                            'SELECT character_id,3,0,39000 FROM characters WHERE name=?', (name,))
         if not enter:
@@ -314,7 +314,7 @@ class PartyTests(unittest.TestCase):
         self.assertEqual(host.create('虚弱队长')[0], b'\1')
         # 只改临时库。取不能整除 100 的百分比，检查截断方向和座位顺序。
         stamina = 37
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as database, database:
+        with closing(mysql_database.Session(self.root/'characters.json')) as database, database:
             database.execute('UPDATE character_progress SET stamina=? WHERE character_id IN ('
                              'SELECT character_id FROM characters WHERE name=?)', (stamina, '虚弱队长'))
         self.select(host, 0)
@@ -352,7 +352,7 @@ class PartyTests(unittest.TestCase):
     def test_dungeon_member_level(self):
         """队长能选洛兰深处，队员等级不足时点名提示，关闭后两人仍能进入洛兰。"""
         accounts = [self.player(n, False) for n in ('选图队长', '见习队员')]
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
             db.execute("UPDATE characters SET level=2 WHERE name='选图队长'")
         gate = gate_events()
         start = gate[:-6] + [dict(type='wait_status', town_players=1)]
@@ -393,7 +393,7 @@ class PartyTests(unittest.TestCase):
         """复用两名真实角色的邀请、组队、首房装载和网络路由。"""
         accounts = [self.player('城镇队长', False, host_job), self.player('城镇队员', False)]
         if awakened:
-            with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+            with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
                 db.executemany('UPDATE characters SET level=50,grow_type=? WHERE name=?',
                                [(17, '城镇队长'), (19, '城镇队员')])
                 db.execute("INSERT INTO character_items(character_id,space,slot,item_id,durability) "

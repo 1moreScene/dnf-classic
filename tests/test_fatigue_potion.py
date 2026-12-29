@@ -1,6 +1,6 @@
 """按原程序的工厂、物品使用分派和库存校验验证疲劳药。只写临时角色库。"""
 from contextlib import closing
-import sqlite3
+import mysql_database
 import struct
 import unittest
 
@@ -38,7 +38,7 @@ class NativePotion(unittest.TestCase):
 
 
 class Potions(unittest.TestCase):
-    """临时频道、SQLite、原指令构造的校验值及离屏输入。"""
+    """临时频道、MySQL、原指令构造的校验值及离屏输入。"""
     for method in ('setUp', 'start', 'stop', 'peer', 'ui', 'seed'):
         locals()[method] = getattr(test_booster.BoosterSession, method)
 
@@ -51,9 +51,9 @@ class Potions(unittest.TestCase):
     def prepare(self, rows, used):
         """设置同一游戏日的已用量，累计消耗和增益使用可区分的值。"""
         peer = self.seed([(0, slot, item, count, 0, b'', 0) for slot, item, count in rows])
-        self.db = sqlite3.connect(self.root / 'characters.sqlite')
+        self.db = mysql_database.Session(self.root / 'characters.json')
         with self.db:
-            self.db.execute('UPDATE characters SET fatigue_day=(unixepoch()+7200)/86400,'
+            self.db.execute('UPDATE characters SET fatigue_day=(UNIX_TIMESTAMP()+7200) DIV 86400,'
                             'used_fatigue=?,cumulative_fatigue=97,fatigue_buff=2', (used,))
         return peer
 
@@ -136,10 +136,10 @@ class Potions(unittest.TestCase):
         self.status(peer, 3)
         with self.db:
             self.db.execute('DELETE FROM character_item_locks')
-            self.db.execute('UPDATE character_items SET acquired_at=unixepoch()-3*86400')
+            self.db.execute('UPDATE character_items SET acquired_at=UNIX_TIMESTAMP()-3*86400')
         self.status(peer, 3)
         with self.db:
-            self.db.execute('UPDATE character_items SET acquired_at=unixepoch(), additional=2')
+            self.db.execute('UPDATE character_items SET acquired_at=UNIX_TIMESTAMP(), additional=2')
         self.status(peer, 3)
         self.assertEqual(self.db.execute('SELECT used_fatigue,additional FROM characters '
                                          'JOIN character_items USING(character_id)').fetchone(), (50, 2))
@@ -156,7 +156,7 @@ class Potions(unittest.TestCase):
             self.status(peer, 3)
             peer.send(47, struct.pack('<HB', 4, 0) + loading[:4])
             self.assertEqual(peer.receive(), (1, 47, b'\0\x13\0'))
-        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db:
             self.assertEqual(db.execute('SELECT count(*) FROM character_items').fetchone(), (2,))
             self.assertEqual(db.execute('SELECT used_fatigue FROM characters').fetchone(), (1,))
 

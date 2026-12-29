@@ -163,7 +163,7 @@ class Security(unittest.TestCase):
                                             (right, key, right, True)]:
             with self.subTest(accepted=accepted, ca=ca, cert=cert):
                 self.process = subprocess.Popen([str(characters.SERVER), '--listen', '127.0.0.1:0',
-                    '--database', str(self.root/'characters.sqlite')], cwd=characters.ROOT,
+                    '--database', str(self.root/'characters.json')], cwd=characters.ROOT,
                     env=dict(os.environ, DNF_TLS_CERT=cert, DNF_TLS_KEY=private),
                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
                 endpoint = json.loads(self.process.stdout.readline())['listening']

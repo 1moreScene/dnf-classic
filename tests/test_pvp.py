@@ -4,7 +4,7 @@ import json
 import os
 import subprocess
 import time
-import sqlite3
+import mysql_database
 import struct
 import unittest
 from contextlib import closing, ExitStack
@@ -55,7 +55,7 @@ def hold_button(x, y, label):
 def seed_items(root, items):
     """选角前只往本次回环测试的角色库写入初始穿戴和背包。"""
     if items:
-        with closing(sqlite3.connect(root/'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(root/'characters.json')) as db, db:
             db.executemany('INSERT INTO character_items(character_id,space,slot,item_id,durability) '
                            'SELECT character_id,?,?,?,? FROM characters WHERE slot_index=?', items)
 
@@ -153,12 +153,12 @@ class Pvp(unittest.TestCase):
             self.assertEqual(owner.create('决斗' + name)[0], b'\1')
         seed_items(self.root, items)
         if progress is not None:
-            with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+            with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
                 db.executemany('UPDATE characters SET pvp_grade=?,pvp_exp=? WHERE slot_index=?',
                                [(grade, exp, i) for i, (grade, exp) in enumerate(progress)])
         if stamina is not None:
-            with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
-                db.execute('UPDATE character_progress SET stamina=?,stamina_updated_at=unixepoch()', (stamina,))
+            with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
+                db.execute('UPDATE character_progress SET stamina=?,stamina_updated_at=UNIX_TIMESTAMP()', (stamina,))
         result = []
         for index in range(n):
             if index<5:
@@ -454,7 +454,7 @@ class Pvp(unittest.TestCase):
         other.roster()
         other.create('候场乙')
         other.close()
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
             db.execute('INSERT INTO character_area SELECT character_id,2,1,846,271,5 FROM characters WHERE slot_index=1')
         sync = dict(type='wait_server')
         wait = lambda name: dict(type='wait_status', control=name)
@@ -523,11 +523,11 @@ class Pvp(unittest.TestCase):
         a.roster()
         a.create('酒馆甲')
         a.close()
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
             db.execute('UPDATE characters SET level=60,grow_type=17')
             for slot, skill in [(2, 72), (90, 64)]:
                 db.execute("INSERT INTO character_skills SELECT character_id,?,1 FROM characters", (skill,))
-                db.execute("INSERT OR REPLACE INTO character_skill_slots SELECT character_id,?,? FROM characters",
+                db.execute("REPLACE INTO character_skill_slots SELECT character_id,?,? FROM characters",
                            (skill, slot))
             # 由首次选角初始化恢复起点，客户端载入超过六秒也不会先增加一点离线体力。
             db.execute('UPDATE character_progress SET stamina=19,stamina_updated_at=0')
@@ -586,30 +586,30 @@ class Pvp(unittest.TestCase):
         p.roster()
         p.create('体力甲')
         home = p.channel_info[20+struct.unpack_from('<I',p.channel_info,16)[0]+9]
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             with db:
                 db.execute('UPDATE characters SET level=18')
-                db.execute('UPDATE character_progress SET stamina=19,gold=20000,stamina_updated_at=unixepoch()')
+                db.execute('UPDATE character_progress SET stamina=19,gold=20000,stamina_updated_at=UNIX_TIMESTAMP()')
             self.select(p,0)
             for initial, expected in [(19,28),(94,100)]:
                 with db:
-                    db.execute('UPDATE character_progress SET stamina=?,stamina_updated_at=unixepoch()-22',(initial,))
+                    db.execute('UPDATE character_progress SET stamina=?,stamina_updated_at=UNIX_TIMESTAMP()-22',(initial,))
                 self.assertEqual(request(p,7),bytes([1,0]))
                 p.change_channel(51)
                 p.roster()
                 self.select(p,0)
                 until(p,0,48)
                 self.assertEqual(request(p,9),bytes([0,19]))
-                value,age=db.execute('SELECT stamina,unixepoch()-stamina_updated_at FROM character_progress').fetchone()
+                value,age=db.execute('SELECT stamina,UNIX_TIMESTAMP()-stamina_updated_at FROM character_progress').fetchone()
                 self.assertEqual(value,initial)
                 self.assertGreaterEqual(age,22)
                 with db:
-                    db.execute('UPDATE character_progress SET stamina_updated_at=unixepoch()-82')
+                    db.execute('UPDATE character_progress SET stamina_updated_at=UNIX_TIMESTAMP()-82')
                 self.assertEqual(request(p,7),bytes([1,0]))
                 p.change_channel(home)
                 p.roster()
                 self.select(p,0)
-                value,age,gold=db.execute('SELECT stamina,unixepoch()-stamina_updated_at,gold FROM character_progress').fetchone()
+                value,age,gold=db.execute('SELECT stamina,UNIX_TIMESTAMP()-stamina_updated_at,gold FROM character_progress').fetchone()
                 self.assertEqual((value,gold),(expected,20000))
                 if expected < 100:
                     self.assertGreaterEqual(age,22)
@@ -1264,17 +1264,17 @@ class Pvp(unittest.TestCase):
         victim = 0 if reverse else 1
         fighter = '比武乙' if reverse else '比武甲'
         if skills:
-            with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+            with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
                 db.execute('UPDATE characters SET level=60')
                 for slot, skill in enumerate(skills):
-                    db.execute("INSERT OR REPLACE INTO character_skills SELECT character_id,?,? FROM characters WHERE name=?", (skill, skill_rank, fighter))
-                    db.execute("INSERT OR REPLACE INTO character_skill_slots SELECT character_id,?,? FROM characters WHERE name=?", (skill, slot, fighter))
+                    db.execute("REPLACE INTO character_skills SELECT character_id,?,? FROM characters WHERE name=?", (skill, skill_rank, fighter))
+                    db.execute("REPLACE INTO character_skill_slots SELECT character_id,?,? FROM characters WHERE name=?", (skill, slot, fighter))
         if levels is not None:
-            with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+            with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
                 db.executemany("UPDATE characters SET level=? WHERE name=?",zip(levels,('比武甲','比武乙')))
         seed_items(self.root, items)
         if prepare:
-            with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+            with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
                 prepare(db)
         clients = []
         logs = []
@@ -1619,7 +1619,7 @@ class Pvp(unittest.TestCase):
             self.assertEqual(states['personal:duel-rate']['text'], '(100.00%)')
             self.assertIn('inventory:kind:1',report['control_names'])
             self.assertIn('pvp:map',report['control_names'])
-            with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+            with closing(mysql_database.Session(self.root/'characters.json')) as db:
                 self.assertEqual(db.execute('SELECT sum(wins),sum(losses) FROM pvp_record').fetchone(),(1,1))
 
     def close_clients(self, clients, logs, attacker, defender):
@@ -1825,7 +1825,7 @@ class Pvp(unittest.TestCase):
         self.assertEqual(request(c,60)[0],0)
         self.assertEqual(request(a,55,b'\0\xfe'),b'\1')
         self.assertEqual(request(b,57,b'\0'),b'\1')
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             self.assertEqual(db.execute('SELECT sum(wins),sum(losses) FROM pvp_record').fetchone(),(1,1))
 
     def test_relay(self):
@@ -1941,7 +1941,7 @@ class Pvp(unittest.TestCase):
                         break
             if step==6:
                 # 两人在战斗中均已完成一轮在线恢复，实际虚弱进度不通过通知覆盖比赛属性。
-                with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+                with closing(mysql_database.Session(self.root/'characters.json')) as db:
                     self.assertEqual(db.execute('SELECT stamina FROM character_progress').fetchall(),[(28,),(28,)])
         self.assertEqual(request(b,59,values)[0],0)
         self.assertEqual(request(a,59,values),bytes([1]))
@@ -2053,7 +2053,7 @@ class Pvp(unittest.TestCase):
         move((7,0,63003),(19,0),check,pet)
         move((7,0,0),(19,63003),check,[(0,39000,0)])
         # 同模板的两件宠物只有等级不同，该字段在技能表后面。
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
             db.execute('UPDATE character_creatures SET level=15,experience=171')
         move((7,1,63003),(19,0),check,pet)
         move((7,0,63003),(19,63003),check,pet,creature_level=15)

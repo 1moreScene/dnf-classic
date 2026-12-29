@@ -1,11 +1,11 @@
-"""以真实 Rust TCP 会话、SQLite 及公共 CharacterFlow 验证城镇 HUD 和 I/M 窗口。"""
+"""以真实 Rust TCP 会话、MySQL 及公共 CharacterFlow 验证城镇 HUD 和 I/M 窗口。"""
 from viewport import INSET, WIDTH
 from contextlib import closing,contextmanager
 import json
 from pathlib import Path
 import select
 import socket
-import sqlite3
+import mysql_database
 import struct
 import threading
 import unittest
@@ -68,7 +68,7 @@ class GameUiSession(unittest.TestCase):
     def prepare(self):
         """创建两个真实角色，仅向测试所有的数据库写入明确库存与进度夹具。"""
         peer=self.peer();peer.roster();peer.create("窗口甲");peer.create("窗口乙");peer.close()
-        with closing(sqlite3.connect(self.root/"characters.sqlite")) as database:
+        with closing(mysql_database.Session(self.root/"characters.json")) as database:
             with database:
                 ids=[row[0] for row in database.execute("SELECT character_id FROM characters ORDER BY slot_index")]
                 database.execute("INSERT INTO account_currency(account_id,cera) SELECT account_id,987654 FROM characters WHERE character_id=?",(ids[0],))
@@ -324,7 +324,7 @@ class GameUiSession(unittest.TestCase):
                 self.assertEqual(before[:3]+before[5:],after[:3]+after[5:])
             else:
                 self.assertEqual(before,after)
-        with closing(sqlite3.connect(self.root/"characters.sqlite")) as database:
+        with closing(mysql_database.Session(self.root/"characters.json")) as database:
             self.assertEqual(database.execute("SELECT gold FROM character_progress WHERE character_id=?",(identities[0],)).fetchone(),(1234567,))
 
     def test_missing_details_disconnects_without_exiting_client(self):

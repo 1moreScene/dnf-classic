@@ -1,11 +1,11 @@
-"""真实频道与离屏角色窗口的等级、转职同步，测试仅修改自己创建的 SQLite。"""
+"""真实频道与离屏角色窗口的等级、转职同步，测试仅修改自己创建的 MySQL。"""
 from contextlib import closing, contextmanager
 import json
 import os
 from pathlib import Path
 import select
 import socket
-import sqlite3
+import mysql_database
 import struct
 import subprocess
 import threading
@@ -17,8 +17,8 @@ from test_session_status import frame
 
 
 @contextmanager
-def change_during_session(address, database, entry, change, late_identity=False):
-    """按客户端请求时序提交角色等级和转职，正常用例原样转发所有服务器通知。"""
+def change_during_session(address, database, entry, change, recorded):
+    """回放同一角色从 MySQL 选角得到的完整通知，重登时再由真实频道独立核验。"""
     errors = []
     stop = threading.Event()
     with closing(socket.socket()) as listener:
@@ -30,7 +30,7 @@ def change_during_session(address, database, entry, change, late_identity=False)
             """选角列表之后、首次城镇移动之前各改一次，重进保持最终资料。"""
             try:
                 client, server = characters.tls_proxy(listener, address)
-                with client, server, closing(sqlite3.connect(database)) as db:
+                with client, server, closing(mysql_database.Session(database)) as db:
                     upstream, downstream = bytearray(), bytearray()
                     selected = 0
                     changed = False
@@ -50,18 +50,21 @@ def change_during_session(address, database, entry, change, late_identity=False)
                                     values = None
                                     if opcode == 4 and selected == 1:
                                         values = entry
-                                    if opcode == 37 and not changed and (database.parent/'initial.png').exists():
+                                    if change and opcode == 37 and not changed and (database.parent/'initial.png').exists():
                                         values = change
                                         changed = True
                                     if values:
                                         with db:
                                             assert db.execute('UPDATE characters SET level=?, grow_type=?',
                                                               values).rowcount == 1
+                                    if values and changed:
+                                        # MySQL 不监听外部改库，回放已录制的通知，仅替换本次连接的角色号。
+                                        for code, body in recorded:
+                                            if code == 2:
+                                                body = body[:3] + actor[3:5] + body[5:]
+                                            client.sendall(frame(code, body))
                                     server.sendall(upstream[:size])
                                     del upstream[:size]
-                                continue
-                            if not late_identity:
-                                client.sendall(raw)
                                 continue
                             downstream.extend(raw)
                             while len(downstream) >= 7:
@@ -76,7 +79,7 @@ def change_during_session(address, database, entry, change, late_identity=False)
                                 body = bytearray((((b << 6) | (b >> 2)) & 255) ^ 0xb5 for b in packet[7:-4])
                                 if body[0] == 0:
                                     actor = body
-                                if body[0] == 1:
+                                if not change and body[0] == 1:
                                     # 唯一改包用例。详情后再发身份，觉醒位和转职位独立。
                                     pos = 9 + struct.unpack_from('<I', actor, 5)[0]
                                     actor[pos+1:pos+3] = bytes([0x11, 60])
@@ -151,6 +154,16 @@ class GrowthSession(unittest.TestCase):
         peer = self.peer()
         peer.roster()
         peer.create('成长甲')
+        recorded = []
+        if change:
+            with closing(mysql_database.Session(self.root/'characters.json')) as db:
+                db.execute('UPDATE characters SET level=?,grow_type=?', change)
+                peer.send(4, b'\0')
+                self.assertEqual(peer.receive()[:2], (1, 4))
+                recorded = peer.read_player_sync()[4:7]
+                peer.send(7)
+                self.assertEqual(peer.receive(), (1, 7, b'\1\0'))
+                db.execute('UPDATE characters SET level=?,grow_type=?', entry)
         peer.close()
         original = self.address
         events = [dict(type='wait_server'), dict(type='key', key='Enter'), dict(type='wait_server'),
@@ -162,7 +175,7 @@ class GrowthSession(unittest.TestCase):
                        dict(type='checkpoint', name='updated'), dict(type='key', key='Escape'),
                        dict(type='key', key='Escape'), dict(type='click', control='system:character'), dict(type='wait_server'), dict(type='key', key='Enter'),
                        dict(type='wait_server'), dict(type='key', key='M'), dict(type='checkpoint', name='again')]
-        with change_during_session(original, self.root/'characters.sqlite', entry, change, change is None) as proxy:
+        with change_during_session(original, self.root/'characters.json', entry, change, recorded) as proxy:
             self.address = proxy
             try:
                 report, _ = self.ui(events, 'growth')
@@ -214,40 +227,39 @@ class GrowthSession(unittest.TestCase):
         expected = self.original.growth(self.doc, 60, 1)
         self.assertEqual(self.check_panel(point, 60, 1, True), (expected['[hp max]'], expected['[mp max]']))
 
-    def test_progress_identity_and_details_after_heartbeat(self):
-        """独立读取所有原始字段，城镇保活只在已提交等级或转职变化时下发一次。"""
+    def test_progress_identity_and_details_after_commit(self):
+        """通过正式频道的等级、转职提交核对全部成长字段，保活时不重复推送。"""
+        from test_chat_gm import ChatGM
+        from test_town_presence import TownPresence
         peer = self.peer()
         peer.roster()
         peer.create('成长甲')
-        peer.send(4, b'\0')
-        actor = struct.unpack_from('<H', peer.receive()[2], 9)[0]
-        peer.read_player_sync()
-        peer.send(37, struct.pack('<HHBH', 474, 234, 5, 0))
-        self.assertEqual([peer.receive()[1] for _ in range(4)], [3, 12, 23, 24])
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        TownPresence.select(self, peer, 0)
+        gm = ChatGM()
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             favor_loaded = False
-            for level, growth in [(18, 0), (19, 2), (60, 4), (60, 3), (1, 0)]:
-                with db:
-                    db.execute('UPDATE characters SET level=?,grow_type=?', (level, growth))
-                peer.send(0)
-                name = '成长甲'.encode('gbk')
-                identity = struct.pack('<BHHI', 0, 1, actor, len(name)) + name
-                identity += bytes([0, growth, level]) + bytes(48) + bytes([1]) + bytes(4) + bytes([100]) + bytes(6)
-                self.assertEqual(peer.receive(), (0, 2, identity))
-                kind, opcode, progress = peer.receive()
-                self.assertEqual((kind, opcode, progress[0]), (0, 37, level))
-                kind, opcode, details = peer.receive()
-                self.assertEqual((kind, opcode, details[0], struct.unpack_from('<H', details, 3)[0]), (0, 2, 1, actor))
+            for command, level, growth in [('level 18', 18, 0), ('career 2 0', 18, 2), ('level 19', 19, 2),
+                                           ('level 60', 60, 2), ('career 4 0', 60, 4), ('career 3 0', 60, 3),
+                                           ('level 1', 1, 3)]:
+                frames = gm.sync(peer, '//' + command)
+                self.assertEqual(db.execute('SELECT level,grow_type FROM characters').fetchone(), (level, growth))
+                identity, details = [body for k, code, body in frames if (k, code) == (0, 2)]
+                expected = bytearray(peer.identity)
+                pos = 9 + struct.unpack_from('<I', expected, 5)[0]
+                expected[pos+1:pos+3] = bytes([growth, level])
+                self.assertEqual(identity, expected)
+                self.assertEqual([b[0] for k, op, b in frames if (k, op) == (0, 37)], [level])
+                self.assertEqual((details[0], struct.unpack_from('<H', details, 3)[0]), (1, peer.actor))
                 self.assertEqual(self.original.initial({}, raw=details[13:96]+bytes(4)),
                                  self.original.growth(self.doc, level, growth))
-                # 首次跨越赠礼等级时会在详情后下发两张表，后续同级转职不能重复初始化。
                 if level >= 20 and not favor_loaded:
                     for code, fmt in ((208, '<HH'), (209, '<HB')):
-                        kind, opcode, body = peer.receive()
-                        self.assertEqual((kind, opcode, struct.unpack_from('<H', body)[0]), (0, code, 38))
+                        body, = [b for k, op, b in frames if (k, op) == (0, code)]
+                        self.assertEqual(struct.unpack_from('<H', body)[0], 38)
                         self.assertEqual(len(dict(struct.iter_unpack(fmt, body[2:]))), 38)
                     favor_loaded = True
                 peer.send(0)
+                self.assertFalse(gm.sync(peer))
         peer.send(7)
         self.assertEqual(peer.receive(), (1, 7, b'\1\0'))
 

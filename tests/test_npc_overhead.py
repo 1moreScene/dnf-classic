@@ -2,7 +2,7 @@
 from contextlib import closing
 import hashlib
 import json
-import sqlite3
+import mysql_database
 import unittest
 
 from unicorn import UC_HOOK_CODE
@@ -232,13 +232,13 @@ class OverheadSession(unittest.TestCase):
         self.assertEqual(marks(cp['done'],1)['face'][0],25)
         self.assertIn('你还不熟悉艾尔文防线', cp['next']['game_ui']['npc_dialog']['message'])
         self.assertEqual(completion_sounds(cp['next']), completion_sounds(cp['done']))
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             self.assertEqual(db.execute('SELECT quest_id FROM character_completed_quests').fetchall(),[(101,)])
             self.assertFalse(db.execute('SELECT * FROM character_quests').fetchall())
 
     def test_completed_targets(self):
         """选角顺序优先于编号。身体菜单和头顶直达都显示正确的完成对白。"""
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db,db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db,db:
             db.executemany('INSERT INTO character_quests SELECT character_id,?,0 FROM characters',[(103,),(102,)])
         events = ENTER + enter_street() + point(30,235) + [save('menu'),click('npc:quest'),
                  click('quest:row:102'),save('clear'),tap('Escape'),tap('Escape'),tap('Escape')]
@@ -252,7 +252,7 @@ class OverheadSession(unittest.TestCase):
 
     def test_seeking(self):
         """任务 7 在进城后按材料自动报告进度，头顶打开完成窗口。"""
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db,db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db,db:
             db.execute('UPDATE characters SET level=12')
             db.execute('INSERT INTO character_quests SELECT character_id,7,1 FROM characters')
             db.execute('INSERT INTO character_items(character_id,space,slot,item_id,additional,durability) '
@@ -263,12 +263,12 @@ class OverheadSession(unittest.TestCase):
         self.assertIn('hud:quest-complete', cp['ready']['control_names'])
         self.assertIn('game-window:quest-info:finish',cp['dialog']['control_names'])
         self.assertIn('npc-dialog:body',cp['dialog']['control_names'])
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             self.assertEqual(db.execute('SELECT progress FROM character_quests').fetchone(),(0,))
 
     def test_insufficient(self):
         """收集物已不足时撤销完成标志，不能遗留可交付的零剩余量。"""
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
             db.execute('UPDATE characters SET level=12')
             db.execute('INSERT INTO character_quests SELECT character_id,7,0 FROM characters')
         ready = self.ui(ENTER + [dict(type='wait_server'), save('checked')])[0]['checkpoints']['checked']
@@ -276,12 +276,12 @@ class OverheadSession(unittest.TestCase):
         self.assertEqual(completion_sounds(ready), [])
         self.assertNotIn('hud:quest-complete', ready['control_names'])
         self.assertIsNone(ready['game_ui']['npc_dialog'])
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             self.assertEqual(db.execute('SELECT progress FROM character_quests').fetchone(), (1,))
 
     def test_teacher(self):
         """教学 17 优先于可交付标志，确认跳过后重新显示交付标志。"""
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
             db.execute('UPDATE characters SET level=3')
             db.execute('INSERT INTO character_tutorial_modules SELECT character_id,16 FROM characters')
             db.execute('INSERT INTO character_quests SELECT character_id,101,0 FROM characters')
@@ -293,6 +293,6 @@ class OverheadSession(unittest.TestCase):
         self.assertNotIn('COMMAND_SHOW', [c['Play']['tag'] for c in cp['teacher']['audio']['commands'] if 'Play' in c])
         self.assertIn(17, cp['after']['game_ui']['completed_modules'])
         self.assertEqual(marks(cp['after'], 1)['face'][0], 9)
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             self.assertEqual(db.execute('SELECT module FROM character_tutorial_modules ORDER BY module').fetchall(),
                              [(16,), (17,)])

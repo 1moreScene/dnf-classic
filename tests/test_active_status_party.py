@@ -3,7 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 import json
 import os
-import sqlite3
+import mysql_database
 import subprocess
 import unittest
 import test_characters as characters
@@ -90,7 +90,7 @@ class ActiveStatusParty(unittest.TestCase):
         """只有队长持有药水。队员就绪后队长用快捷键，两端各取本人的现场。"""
         from test_skill_quickslot import key
         accounts = [self.player(name, False) for name in ('城镇队长', '城镇队员')]
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
             db.execute('UPDATE characters SET level=50')
             db.execute('INSERT INTO character_items(character_id,space,slot,item_id,additional) '
                        "SELECT character_id,0,3,?,1 FROM characters WHERE name='城镇队长'", (item,))
@@ -128,7 +128,7 @@ class ActiveStatusParty(unittest.TestCase):
     def test_equipment_apc_sync(self):
         """只向穿戴 26116 的队长提供受击事件。队员必须从 2D、2E 恢复同一角色。"""
         accounts = [self.player('城镇队长', False, title=26116), self.player('城镇队员', False)]
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
             db.execute('UPDATE characters SET level=55')
         _, host, guest, wait, shot, status, sync = self.room()
         tick = dict(type='tick', milliseconds=16)
@@ -155,7 +155,7 @@ class ActiveStatusParty(unittest.TestCase):
     def test_equipment_scripted_summons(self):
         """26233 的两条独立概率召唤都必须通过 15 和 16 到达另一端。"""
         accounts = [self.player('城镇队长', False, title=26233), self.player('城镇队员', False)]
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
             db.execute('UPDATE characters SET level=45')
         _, host, guest, wait, shot, status, sync = self.room()
         tick = dict(type='tick', milliseconds=16)
@@ -182,7 +182,7 @@ class ActiveStatusParty(unittest.TestCase):
     def test_summon_sync(self):
         """仅队长装备 14897。队员必须收到正式召唤阵和怪物对象号，不能靠本地时钟自行生成。"""
         accounts=[self.player(name,False) for name in ['城镇队长','城镇队员']]
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db,db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db,db:
             db.execute('UPDATE characters SET level=45')
             db.executemany(
                 'INSERT INTO character_items(character_id,space,slot,item_id,additional,durability) '
@@ -232,17 +232,17 @@ class ActiveStatusParty(unittest.TestCase):
                          dict(type='tick', milliseconds=1000), sync, dict(type='tick', milliseconds=2400),
                          wait(durability=2), dict(type='fixture_weapon_wear'),
                          dict(type='tick', milliseconds=16), wait(durability=1), shot('worn')]
-        path = self.root / 'characters.sqlite'
+        path = self.root / 'characters.json'
         for index, item in enumerate(items):
             with self.subTest(item=item):
                 name = '磨损' + '甲乙'[index]
                 account = self.player(name, False, job)
-                with closing(sqlite3.connect(path)) as db, db:
+                with closing(mysql_database.Session(path)) as db, db:
                     db.execute('UPDATE characters SET level=60 WHERE name=?', (name,))
                     db.execute('INSERT INTO character_items(character_id,space,slot,item_id,durability) '
                                'SELECT character_id,3,9,?,2 FROM characters WHERE name=?', (item, name))
                 self.run_actor(self.program, account, events)
-                with closing(sqlite3.connect(path)) as db:
+                with closing(mysql_database.Session(path)) as db:
                     self.assertEqual(db.execute('SELECT durability FROM character_items WHERE '
                                                 'space=3 AND slot=9 AND item_id=?', (item,)).fetchall(), [(1,)])
 
@@ -277,8 +277,8 @@ class ActiveStatusParty(unittest.TestCase):
     def test_sync(self):
         """自控状态、远端显示、可靠耐久同步、数据库扣一次与重新登录。"""
         accounts=[self.player(name,False) for name in ['城镇队长','城镇队员']]
-        dbpath=self.root/'characters.sqlite'
-        with closing(sqlite3.connect(dbpath)) as db,db:
+        dbpath=self.root/'characters.json'
+        with closing(mysql_database.Session(dbpath)) as db,db:
             db.execute('INSERT INTO character_items(character_id,space,slot,item_id,durability) '
                        'SELECT character_id,3,9,27000,2 FROM characters')
             db.executemany('INSERT INTO character_items(character_id,space,slot,item_id,durability) '
@@ -326,7 +326,7 @@ class ActiveStatusParty(unittest.TestCase):
         stone=b['stone']['dungeon']['others'][0]
         self.assertEqual(stone['status_object'],48011)
         self.assertEqual(stone['damage_report']['hp'],a['stone']['dungeon']['hp'])
-        with closing(sqlite3.connect(dbpath)) as db:
+        with closing(mysql_database.Session(dbpath)) as db:
             rows=db.execute('SELECT name,durability FROM character_items JOIN characters USING(character_id) '
                             'WHERE space=3 AND slot=9').fetchall()
             armor = dict(db.execute('SELECT slot, durability FROM character_items '

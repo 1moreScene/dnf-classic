@@ -3,7 +3,7 @@ from contextlib import closing, contextmanager, nullcontext
 import json
 import math
 import os
-import sqlite3
+import mysql_database
 import struct
 import subprocess
 import unittest
@@ -116,7 +116,7 @@ class PartyCombat(unittest.TestCase):
 
     def progress(self):
         """只从本次测试的持久化表读取，不将游戏内显示作为入账证据。"""
-        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db:
             return db.execute('SELECT experience,gold FROM character_progress ORDER BY character_id').fetchall()
 
     def test_transition_during_intro(self):
@@ -568,16 +568,18 @@ class PartyCombat(unittest.TestCase):
         self.ready(users, masks)
         leader, guest = users
         uid = struct.unpack_from('<H', self.first_map[1], 14)[0]
-        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db:
-            db.execute("""CREATE TRIGGER reject_second BEFORE UPDATE OF experience ON character_progress
-                         WHEN OLD.character_id=(SELECT MAX(character_id) FROM characters)
-                         BEGIN SELECT RAISE(ABORT,'test rollback'); END""")
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db:
+            mysql_database.ddl(self.root/'characters.json',
+                               "CREATE TRIGGER reject_second BEFORE UPDATE ON character_progress FOR EACH ROW "
+                               "BEGIN IF OLD.character_id=(SELECT MAX(character_id) FROM characters) "
+                               "AND NEW.experience<>OLD.experience THEN SIGNAL SQLSTATE '45000' "
+                               "SET MESSAGE_TEXT='test rollback'; END IF; END")
             db.commit()
             leader.send(42, struct.pack('<HH25x', uid, leader.actor))
             self.update([guest], 2, party.seats(1, None, guest))
             self.assertEqual(self.read(guest, 26), bytes([1]))
             self.assertEqual([p[0] for p in self.progress()], [0, 0])
-            db.execute('DROP TRIGGER reject_second')
+            mysql_database.ddl(self.root/'characters.json', 'DROP TRIGGER reject_second')
             db.commit()
         guest.send(42, struct.pack('<HH25x', uid, guest.actor))
         self.assertEqual(self.read(guest, 38)[:2], struct.pack('<H', uid))
@@ -691,7 +693,7 @@ class PartyCombat(unittest.TestCase):
     def test_mixed_level_result(self):
         """满级队长没有经验加成，队员保留个人经验。两人从发牌到 EPLP 同步。"""
         accounts, host, guest = self.clients_at_gate()
-        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db, db:
             db.execute("UPDATE characters SET level=60 WHERE name='折返甲'")
         with self.streams(accounts, host, guest) as clients:
             transitions = [[], []]
@@ -810,7 +812,7 @@ class PartyCombat(unittest.TestCase):
             self.assertEqual(len(amounts),4)
             self.assertEqual(len({e for e,_ in amounts}),1)
             self.assertGreater(amounts[0][0],last[0]['battle']['reward'][0])
-            with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db:
+            with closing(mysql_database.Session(self.root / 'characters.json')) as db:
                 self.assertEqual(db.execute('SELECT count(*) FROM dungeon_permissions WHERE dungeon_id=1').fetchone()[0],4)
 
     def test_master_loss(self):
@@ -844,10 +846,7 @@ class PartyCombat(unittest.TestCase):
         """复用同一条组队入场、战斗和通关路径，区分本体与被动对象命中。"""
         accounts, host, guest = self.clients_at_gate(2 if ranged else 0)
         # 等初始技能按正常选角路径装入。第二席在第一次获得经验后升级。
-        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db:
-            db.execute("""CREATE TRIGGER prepare_level AFTER INSERT ON character_progress
-                          WHEN NEW.character_id=(SELECT MAX(character_id) FROM characters)
-                          BEGIN UPDATE character_progress SET experience=999 WHERE character_id=NEW.character_id; END""")
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db:
             db.execute('UPDATE character_progress SET experience=999 WHERE character_id=(SELECT MAX(character_id) FROM characters)')
             db.commit()
         with (loss.connect(self) if loss else nullcontext()), self.streams(accounts, host, guest) as clients:
@@ -1054,7 +1053,7 @@ class PartyCombat(unittest.TestCase):
                 output,_ = client.communicate(timeout=20)
                 self.assertEqual(client.returncode,0)
                 self.assertTrue(json.loads(output)['dungeon']['battle']['claimed'])
-            with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db:
+            with closing(mysql_database.Session(self.root / 'characters.json')) as db:
                 self.assertEqual(db.execute('SELECT count(*) FROM dungeon_permissions WHERE dungeon_id=1').fetchone()[0],2)
             amounts=self.progress()
             self.assertEqual([row[0] for row in original], [0, 999])

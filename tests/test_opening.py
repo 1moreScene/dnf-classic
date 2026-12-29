@@ -1,6 +1,6 @@
 """通过正式频道验证开场房、教学状态与返回。"""
 from contextlib import closing
-import sqlite3
+import mysql_database
 import struct
 import unittest
 
@@ -57,7 +57,7 @@ class Opening(unittest.TestCase):
         self.assertEqual(p.create('旧版角色')[0], b'\1')
         p.close()
         self.stop()
-        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db, db:
             db.execute('UPDATE schema_version SET version=2')
         self.start()
         p = self.peer()
@@ -150,7 +150,7 @@ class Opening(unittest.TestCase):
                     self.assertEqual(body[:2], b'\1\1')
                 seen.append(op)
             self.assertIn(24, seen)
-            with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db:
+            with closing(mysql_database.Session(self.root / 'characters.json')) as db:
                 self.assertEqual(db.execute('SELECT tutorial_completed,used_fatigue,cumulative_fatigue,stamina FROM characters JOIN character_progress USING(character_id) WHERE name=?', (name,)).fetchone(), (1, 0, 0, 100))
                 self.assertEqual(db.execute('SELECT module FROM characters JOIN character_tutorial_modules USING(character_id) WHERE name=? ORDER BY module', (name,)).fetchall(), [(30,), (31,)])
             p.close()

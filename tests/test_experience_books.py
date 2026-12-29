@@ -1,7 +1,7 @@
 """角色经验书的原指令、真实频道事务和离屏输入回归。"""
 from bisect import bisect_right
 from contextlib import closing
-import sqlite3
+import mysql_database
 import struct
 import unittest
 
@@ -135,7 +135,7 @@ class Books(unittest.TestCase):
             for _ in range(1 + int(item == 1039)):
                 p.send(32, struct.pack('<H', slot))
                 self.assertEqual(p.receive(), (1, 32, struct.pack('<BHBIH', 1, slot, effect, amount, 0)), item)
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             self.assertEqual(db.execute('SELECT skill_points,experience FROM character_progress').fetchone(), (25, 0))
             self.assertFalse(db.execute('SELECT * FROM character_items').fetchall())
             self.assertEqual(db.execute('SELECT item_id,effect,amount,used_count FROM character_permanent_items ORDER BY 1').fetchall(),
@@ -156,7 +156,7 @@ class Books(unittest.TestCase):
     def test_growth_rollback(self):
         """余额不足以容纳一本 SP 书时，不得扣书或登记永久增长。"""
         p = self.seed([(0, 41, 1038, 1, 0, b'', 0)])
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             with db:
                 db.execute('UPDATE character_progress SET skill_points=65520')
             test_town_presence.TownPresence.select(self, p, 0)
@@ -194,7 +194,7 @@ class Books(unittest.TestCase):
         self.use(p, 42, 1000, 1200)
         self.use(p, 43, 10000, 11200)
         self.use(p, 72, 100000, 111200)
-        with closing(sqlite3.connect(self.path)) as db:
+        with closing(mysql_database.Session(self.path)) as db:
             self.assertEqual(db.execute('SELECT slot,item_id,additional FROM character_items').fetchall(), [(41, 1034, 1)])
         p.send(7)
         self.assertEqual(p.receive(), (1, 7, b'\1\0'))
@@ -209,18 +209,18 @@ class Books(unittest.TestCase):
                      *(struct.pack('<H', i) for i in (0, 40, 41, 42, 43, 44, 45, 65535))]:
             p.send(32, body)
             self.assertEqual(p.receive(), (1, 32, b'\0\x13'))
-        with closing(sqlite3.connect(self.path)) as db, db:
+        with closing(mysql_database.Session(self.path)) as db, db:
             db.execute('UPDATE character_items SET additional=1 WHERE slot=3')
         p.send(32, b'\3\0')
         self.assertEqual(p.receive(), (1, 32, b'\0\x13'))
-        with closing(sqlite3.connect(self.path)) as db:
+        with closing(mysql_database.Session(self.path)) as db:
             self.assertEqual(db.execute('SELECT experience,skill_points FROM character_progress').fetchone(), (0, 0))
             self.assertEqual(db.execute('SELECT count(*) FROM character_items').fetchone(), (5,))
 
     def test_rollback(self):
         """SP 溢出时回滚已扣的最后一本，同一连接修复余额后可继续升级。"""
         p = self.enter([(41, 1035, 1)])
-        with closing(sqlite3.connect(self.path)) as db:
+        with closing(mysql_database.Session(self.path)) as db:
             with db:
                 db.execute('UPDATE character_progress SET skill_points=65535')
             p.send(32, struct.pack('<H', 41))
@@ -237,7 +237,7 @@ class Books(unittest.TestCase):
         p = self.enter([(8, 1037, 2)])
         p.send(7)
         self.assertEqual(p.receive(), (1, 7, b'\1\0'))
-        with closing(sqlite3.connect(self.path)) as db, db:
+        with closing(mysql_database.Session(self.path)) as db, db:
             self.assertEqual(db.execute('UPDATE character_progress SET experience=211790100').rowcount, 1)
         p.roster()
         test_town_presence.TownPresence.select(self, p, 0)
@@ -255,7 +255,7 @@ class Books(unittest.TestCase):
                 self.assertEqual(p.receive(), (0, 30, b''))
             p.send(32, struct.pack('<H', 3))
             self.assertEqual(p.receive(), (1, 32, bytes([0, 19])))
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             self.assertEqual(db.execute('SELECT experience,additional FROM character_progress '
                                         'JOIN character_items USING(character_id)').fetchone(), (0, 2))
 

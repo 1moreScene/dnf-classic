@@ -1,7 +1,7 @@
 """以真实物品实例、原始脚本和离屏像素检查 42、119 号说明及公共格子命中。"""
 from viewport import INSET, WIDTH
 import json
-import sqlite3
+import mysql_database
 from contextlib import closing
 import struct
 import subprocess
@@ -40,7 +40,7 @@ class ItemHover(unittest.TestCase):
         native = OriginalEquipment(Archive.open(ROOT / 'dnf-client/Script.pvf'))
         self.seed([(0, 9, 27040, 0, 17, b'', 0), (0, 10, 27040, 0, 17, b'', 0),
                    (3, 9, 27040, 0, 17, b'', 0)]).close()
-        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db, db:
             db.execute('UPDATE characters SET level=60')
             db.execute('UPDATE character_items SET attribute=32 WHERE space=0 AND slot=9')
             db.execute('UPDATE character_items SET attribute=44 WHERE space=0 AND slot=10')
@@ -74,7 +74,7 @@ class ItemHover(unittest.TestCase):
         native = OriginalEquipment(Archive.open(ROOT / 'dnf-client/Script.pvf'))
         self.seed([(0, 9, 12912, 0, 32, b'', 0), (0, 10, 12912, 0, 32, b'', 0),
                    (3, 13, 12912, 0, 32, b'', 0), (3, 17, 22065, 0, 0, b'', 0)]).close()
-        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db, db:
             db.execute('UPDATE characters SET level=60')
             db.executemany('UPDATE character_items SET attribute=? WHERE space=0 AND slot=?', [(32, 9), (33, 10)])
             db.execute('UPDATE character_items SET attribute=31 WHERE space=3')
@@ -269,7 +269,7 @@ class ItemHover(unittest.TestCase):
 
         sockets = struct.pack('<HIHI', 1, 2050, 1, 0) + bytes(18)
         self.seed([(3, 9, 27044, 123, 23, b'', 0), (3, 0, 39000, 0, 1, sockets, 0)]).close()
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
             db.execute('UPDATE characters SET level=5')
         screen = self.root/'personal.png'
         empty = self.root/'personal-empty.png'
@@ -336,7 +336,7 @@ class ItemHover(unittest.TestCase):
         self.seed([(3, slot, item, 0, int(slot < 16), b'', 0) for slot, item in worn] +
                   [(0, 9, 10073, 0, 1, b'', 0), (0, 10, 10134, 0, 1, b'', 0)]).close()
         # 防具要求 30 或 35 级，使用符合穿戴条件的临时角色通过登录校验。
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
             db.execute('UPDATE characters SET level=35')
         report, _ = self.ui(OPEN + [
             pointer(371, 86), checkpoint('master'),

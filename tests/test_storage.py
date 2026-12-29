@@ -1,6 +1,6 @@
-"""个人金库的离屏输入、真实回环频道、库存快照及 SQLite 事务。"""
+"""个人金库的离屏输入、真实回环频道、库存快照及 MySQL 事务。"""
 from contextlib import closing
-import sqlite3
+import mysql_database
 import struct
 import unittest
 import test_equipment as equipment
@@ -79,7 +79,7 @@ class StorageSession(unittest.TestCase):
                              [('73', count)])
             self.assertEqual(spaces['0']['80']['id'], 3017)
             self.assertEqual(sum(v['additional'] for v in spaces['2'].values()), 22-count)
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             self.assertEqual(db.execute('SELECT space,slot,additional FROM character_items WHERE item_id=3037')
                              .fetchall(), [(0,73,22)])
 
@@ -112,7 +112,7 @@ class StorageSession(unittest.TestCase):
         spaces = point['game_ui']['data']['inventory']['spaces']
         self.assertEqual(spaces['0']['41']['additional'], 1000)
         self.assertEqual(spaces['2']['0']['additional'], 8)
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             self.assertEqual(db.execute('SELECT space,slot,additional FROM character_items ORDER BY space')
                              .fetchall(), [(0, 41, 1000), (2, 0, 8)])
 
@@ -234,7 +234,7 @@ class StorageSession(unittest.TestCase):
         self.assertIn('storage:slot:39', points['open']['control_names'])
         self.assertNotIn('storage:slot:40', points['open']['control_names'])
         self.assertNotIn('41', points['open']['game_ui']['data']['inventory']['spaces']['0'])
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             self.assertEqual(db.execute('SELECT cargo_capacity,revival_coins FROM character_progress').fetchone(),
                              (40,before+40))
             self.assertEqual(db.execute('SELECT COUNT(*) FROM character_items WHERE space=1').fetchone(), (8,))
@@ -244,7 +244,7 @@ class StorageSession(unittest.TestCase):
         rows = [(1, n, 39573, 0, 0, b'', 0) for n in range(102)]
         peer = self.seed(rows + [(0, 41, 7331, 1, 0, b'', 0)])
         test_town_presence.TownPresence.select(self, peer, 0)
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             def state():
                 """比较事务前后的物品行和角色进度。"""
                 return (db.execute('SELECT * FROM character_items ORDER BY space,slot').fetchall(),
@@ -279,7 +279,7 @@ class StorageSession(unittest.TestCase):
     def test_locked_and_expired(self):
         """锁随存取、整理移动，已到期物品不能占格。最后关闭窗体检查 NPC 光标。"""
         self.seed([(0, 9, 27000, 123, 25, b'', 0), (2, 0, 1110, 9, 0, b'', 1)]).close()
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
             db.execute('INSERT INTO character_item_locks SELECT character_id,0,9,0 FROM characters')
         events = open_storage() + drag((348,220),(130,302)) + [snapshot('put')]
         events += [dict(type='click', control='storage:sort'),dict(type='wait_server'),snapshot('sort')]
@@ -293,14 +293,14 @@ class StorageSession(unittest.TestCase):
         self.assertEqual(points['back']['game_ui']['data']['inventory']['spaces']['0']['9']['additional'],123)
         self.assertNotIn('storage:slot:0', points['npc']['control_names'])
         self.assertIn(points['npc']['ui']['cursor']['frame'], range(120,124))
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             self.assertEqual(db.execute('SELECT item_space,slot_index,unlock_at FROM character_item_locks').fetchall(),
                              [(0,9,0)])
 
     def test_scroll(self):
         """末档滚动到第十五行，落点使用真实编号，Esc 关闭两窗。"""
         self.seed([(2, 119, 27000, 321, 25, b'', 0)]).close()
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
             db.execute('UPDATE character_progress SET cargo_capacity=120')
         events = open_storage() + [pointer(120, 150), dict(type='wheel', lines=-7), snapshot('last')]
         events += right_click(276, 304) + [snapshot('back'), dict(type='key', key='Escape'), snapshot('closed')]
@@ -345,7 +345,7 @@ class StorageSession(unittest.TestCase):
         self.assertEqual(inv['cargo_capacity'], 8)
         self.assertEqual(inv['spaces']['2']['1']['additional'], 12)
         self.assertEqual(inv['spaces']['0']['41']['additional'], 23)
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             self.assertEqual(db.execute('SELECT space,slot,additional FROM character_items ORDER BY space').fetchall(),
                              [(0, 41, 23), (2, 1, 12)])
 

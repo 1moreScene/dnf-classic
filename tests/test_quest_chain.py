@@ -1,7 +1,7 @@
 """核对原版奖励窗口关闭回调和临时频道的主线交付、续接与声音。"""
 from contextlib import closing
 import re
-import sqlite3
+import mysql_database
 import unittest
 
 from unicorn import UC_HOOK_CODE
@@ -121,7 +121,7 @@ class ChainSession(unittest.TestCase):
 
     def prepare(self, old, level):
         """在选角前准备一条可交付的第一章主线和此前的完成记录。"""
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
             db.execute("UPDATE characters SET level=?", (level,))
             db.executemany("INSERT INTO character_completed_quests SELECT character_id,? FROM characters",
                            [(i,) for i in range(101, old)])
@@ -129,7 +129,7 @@ class ChainSession(unittest.TestCase):
 
     def active(self):
         """只读取服务器最终在途记录。"""
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             return db.execute("SELECT quest_id FROM character_quests").fetchall()
 
     def test_accept_stage(self):

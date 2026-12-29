@@ -2,7 +2,7 @@
 from viewport import INSET, SIZE
 from contextlib import closing
 import os
-import sqlite3
+import mysql_database
 import struct
 import unittest
 from unittest.mock import patch
@@ -162,10 +162,10 @@ class Options(unittest.TestCase):
 
     def test_hud_status_scaled(self):
         """让经验药和虚弱同时生效，核对增益、疲劳和虚弱按钮的实际悬停与点击。"""
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
             db.execute('UPDATE character_progress SET stamina=19')
             db.execute('INSERT INTO character_timed_items(character_id,item_id,kind,group_id,expires_at) '
-                       'SELECT character_id,7559,1,?,unixepoch()+600 FROM characters', ((1 << 32) | 99,))
+                       'SELECT character_id,7559,1,?,UNIX_TIMESTAMP()+600 FROM characters', ((1 << 32) | 99,))
         events = ENTER.copy()
         for scale in (50, 100, 125):
             events += [tap('KeyO')] + point(272 + scale - 50, 428) + [click('option:save')]

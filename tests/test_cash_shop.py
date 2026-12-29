@@ -1,7 +1,7 @@
 """用隔离账号验证赛丽亚商城逐件扣款、发放和跨角色领取。"""
 from contextlib import closing
 import json
-import sqlite3
+import mysql_database
 import struct
 import unittest
 import test_npc
@@ -57,11 +57,11 @@ class CashShop(unittest.TestCase):
 
     def prepare(self):
         """仅对本次建角的临时账号注入测试余额。"""
-        self.db=self.root/'characters.sqlite'
+        self.db=self.root/'characters.json'
         p=self.seed([])
         self.assertEqual(p.create("乙方")[0],b'\1')
-        with closing(sqlite3.connect(self.db)) as db,db:
-            db.execute("INSERT OR REPLACE INTO account_currency(account_id,cera) SELECT account_id,50000 FROM characters")
+        with closing(mysql_database.Session(self.db)) as db,db:
+            db.execute("REPLACE INTO account_currency(account_id,cera) SELECT account_id,50000 FROM characters")
         return p
 
     def buy(self,p,goods,recipient='',option=255,period=255,error=None):
@@ -98,7 +98,7 @@ class CashShop(unittest.TestCase):
         self.buy(p,100063,error=1)
         self.buy(p,120000,option=255,period=1,error=1)
         self.buy(p,120000,option=0,period=1)
-        with closing(sqlite3.connect(self.db)) as db,db:
+        with closing(mysql_database.Session(self.db)) as db,db:
             self.assertEqual(db.execute('SELECT revival_coins,cargo_capacity FROM character_progress WHERE character_id=1').fetchone(),(10,24))
             self.assertEqual(db.execute('SELECT item_id,durability,(expires_at-acquired_at+5)/86400 FROM character_items WHERE space=1').fetchone(),(39000,0,7))
             db.execute('UPDATE account_currency SET cera=0')
@@ -114,7 +114,7 @@ class CashShop(unittest.TestCase):
         self.buy(p,100063,'乙方',error=1)
         self.buy(p,100001,'乙方')
         p.close()
-        with closing(sqlite3.connect(self.db)) as db:
+        with closing(mysql_database.Session(self.db)) as db:
             self.assertEqual(db.execute('SELECT cera FROM account_currency').fetchone(),(48600,))
             key=struct.pack('<I',db.execute('SELECT id FROM character_mail WHERE character_id=2').fetchone()[0])
         p=self.peer()
@@ -125,7 +125,7 @@ class CashShop(unittest.TestCase):
         self.assertEqual(p.receive(),(1,98,b'\1'+key))
         p.send(98,key)
         self.assertEqual(p.receive(),(1,98,b'\0\x11'))
-        with closing(sqlite3.connect(self.db)) as db:
+        with closing(mysql_database.Session(self.db)) as db:
             self.assertEqual(db.execute('SELECT revival_coins FROM character_progress WHERE character_id=2').fetchone(),(10,))
         p.close()
 
@@ -141,7 +141,7 @@ class CashShop(unittest.TestCase):
         self.assertEqual(notes[-1], (53, struct.pack('<BI', 1, 46920)))
         self.assertEqual(self.buy(p, 120000, option=1, period=1)[0][1][-30:], bytes(30))
         p.close()
-        with closing(sqlite3.connect(self.db)) as db, db:
+        with closing(mysql_database.Session(self.db)) as db, db:
             self.assertEqual(db.execute('SELECT avatar_sockets,expires_at FROM character_items WHERE space=1 AND slot=0').fetchone(), (holes, 0))
             db.execute('INSERT INTO character_items(character_id,space,slot,item_id,additional,durability,avatar_sockets,expires_at) VALUES(1,0,169,2050,2,0,?,0)', (b'',))
         p = self.peer()
@@ -152,7 +152,7 @@ class CashShop(unittest.TestCase):
         final = struct.pack('<HIHI', 1, 0, 1, 2050).ljust(30, b'\0')
         self.assertEqual(p.receive()[2][-30:], final)
         p.close()
-        with closing(sqlite3.connect(self.db)) as db:
+        with closing(mysql_database.Session(self.db)) as db:
             self.assertEqual(db.execute('SELECT avatar_sockets FROM character_items WHERE space=1 AND slot=0').fetchone(), (final,))
 
     def test_socket_gift(self):
@@ -172,14 +172,14 @@ class CashShop(unittest.TestCase):
         p.send(98, key)
         self.assertEqual(p.receive()[2][-30:], holes)
         self.assertEqual(p.receive(), (1, 98, b'\1'+key))
-        with closing(sqlite3.connect(self.db)) as db:
+        with closing(mysql_database.Session(self.db)) as db:
             self.assertEqual(db.execute('SELECT durability,avatar_sockets,expires_at FROM character_items WHERE character_id=2 AND space=1').fetchone(), (1, holes, 0))
         p.close()
 
     def test_new_avatar_instances(self):
         """不带商城货号的普通取得也应生成本件孔位，不能顺带改写背包中的旧物品。"""
         p = self.prepare()
-        with closing(sqlite3.connect(self.db)) as db, db:
+        with closing(mysql_database.Session(self.db)) as db, db:
             db.execute('INSERT INTO character_items(character_id,space,slot,item_id,additional,durability,avatar_sockets,expires_at) VALUES(1,1,0,39000,0,0,?,0)', (bytes(30),))
         test_town_presence.TownPresence.select(self, p, 0)
         for i, (item, masks) in enumerate([(39000, (1, 1)), (40681, (16, 4, 4))], 1):
@@ -189,7 +189,7 @@ class CashShop(unittest.TestCase):
             self.assertEqual((kind, op), (0, 14))
             self.assertEqual(struct.unpack_from('<BHHI', data), (1, 1, i, item))
             self.assertEqual(data[-30:], b''.join(struct.pack('<HI', m, 0) for m in masks).ljust(30, b'\0'))
-        with closing(sqlite3.connect(self.db)) as db:
+        with closing(mysql_database.Session(self.db)) as db:
             self.assertEqual(db.execute('SELECT avatar_sockets FROM character_items WHERE space=1 AND slot=0').fetchone(), (bytes(30),))
         p.close()
 
@@ -200,7 +200,7 @@ class CashShop(unittest.TestCase):
         for i in range(2):
             self.buy(p,120000,'乙方',option=i,period=1)
         p.close()
-        with closing(sqlite3.connect(self.db)) as db,db:
+        with closing(mysql_database.Session(self.db)) as db,db:
             db.execute('UPDATE cash_gifts SET expires_at=1 WHERE mail_id=1')
             db.execute('UPDATE cash_gifts SET expires_at=expires_at-86400 WHERE mail_id=2')
             deadline=db.execute('SELECT expires_at FROM cash_gifts WHERE mail_id=2').fetchone()[0]
@@ -217,14 +217,14 @@ class CashShop(unittest.TestCase):
         p.send(98,struct.pack('<I',2))
         self.assertEqual(p.receive()[:2],(0,14))
         self.assertEqual(p.receive(),(1,98,struct.pack('<BI',1,2)))
-        with closing(sqlite3.connect(self.db)) as db:
+        with closing(mysql_database.Session(self.db)) as db:
             self.assertEqual(db.execute("SELECT item_id,durability,expires_at FROM character_items WHERE character_id=2 AND space=1").fetchall(),[(39000,1,deadline)])
         p.close()
 
     def test_basket(self):
         """商品逐条应答，第一件成功，第二件余额不足时不撤销第一件。"""
         p=self.prepare()
-        with closing(sqlite3.connect(self.db)) as db,db:
+        with closing(mysql_database.Session(self.db)) as db,db:
             db.execute('UPDATE account_currency SET cera=1400')
         test_town_presence.TownPresence.select(self,p,0)
         p.send(67,b'\0\2'+struct.pack('<BBBIBB',0,255,255,100001,0,0)*2)
@@ -237,16 +237,16 @@ class CashShop(unittest.TestCase):
     def test_package_full(self):
         """为九件装扮预留八个空位，验证第九件装不下时整包回滚。"""
         p=self.prepare()
-        with closing(sqlite3.connect(self.db)) as db,db:
+        with closing(mysql_database.Session(self.db)) as db,db:
             db.executemany('INSERT INTO character_items(character_id,space,slot,item_id,additional,durability,avatar_sockets,expires_at) VALUES(1,1,?,39000,0,0,?,0)',[(i,b'') for i in range(97)])
         test_town_presence.TownPresence.select(self,p,0)
         self.buy(p,80001031,error=4)
-        with closing(sqlite3.connect(self.db)) as db,db:
+        with closing(mysql_database.Session(self.db)) as db,db:
             self.assertEqual(db.execute('SELECT cera FROM account_currency').fetchone(),(50000,))
             self.assertEqual(db.execute('SELECT count(*) FROM character_items').fetchone(),(97,))
             db.execute('DELETE FROM character_items WHERE slot=96')
         self.buy(p,80001031)
-        with closing(sqlite3.connect(self.db)) as db:
+        with closing(mysql_database.Session(self.db)) as db:
             self.assertEqual(db.execute('SELECT cera FROM account_currency').fetchone(),(30200,))
             self.assertEqual(db.execute('SELECT count(*) FROM character_items WHERE space=1').fetchone(),(105,))
         p.close()
@@ -299,7 +299,7 @@ class CashShop(unittest.TestCase):
     def test_gunner_catalog(self):
         """男神枪手使用真实分类、PVF 货号和 DLL 原词条，验证套装和单件选择窗。"""
         self.prepare().close()
-        with closing(sqlite3.connect(self.db)) as db, db:
+        with closing(mysql_database.Session(self.db)) as db, db:
             db.execute("UPDATE characters SET job=2")
         click, pointer = test_npc.click, test_npc.pointer
 
@@ -349,14 +349,14 @@ class CashShop(unittest.TestCase):
         self.assertEqual(state('selected')['cash:period:0']['selection'], 1)
         self.assertEqual(state('selected')['cash:value:23072']['text'], '3000 点券')
         self.assertEqual(state('paid')['cash:cera']['text'], '47000点券')
-        with closing(sqlite3.connect(self.db)) as db:
+        with closing(mysql_database.Session(self.db)) as db:
             self.assertEqual(db.execute("SELECT item_id,durability FROM character_items WHERE space=1").fetchall(),
                              [(48842, 1)])
 
     def test_wardrobe(self):
         """男枪手忍者 B 款九件逐槽核对。重登看腰甲、空格、换页、试穿及模态遮挡。"""
         p = self.prepare()
-        with closing(sqlite3.connect(self.db)) as db, db:
+        with closing(mysql_database.Session(self.db)) as db, db:
             db.execute('UPDATE characters SET job=2')
         test_town_presence.TownPresence.select(self, p, 0)
         p.send(67, b'\0\1' + struct.pack('<BBBIBIBB', 0, 255, 255, 80001544, 1, 104530963, 0, 0))
@@ -365,7 +365,7 @@ class CashShop(unittest.TestCase):
         self.assertEqual(p.receive()[:2], (0, 53))
         self.assertEqual(p.receive()[:2], (1, 67))
         p.close()
-        with closing(sqlite3.connect(self.db)) as db, db:
+        with closing(mysql_database.Session(self.db)) as db, db:
             rows = db.execute('SELECT avatar_sockets FROM character_items WHERE space=1 ORDER BY slot')
             expected = [struct.pack('<HIHI', m, 0, m, 0).ljust(30, b'\0') for m in (1, 1, 2, 4, 4, 8, 0, 2, 8)]
             self.assertEqual([s for s, in rows], expected)
@@ -412,14 +412,14 @@ class CashShop(unittest.TestCase):
         for key in ('empty', 'blocked'):
             self.assertNotIn('item_info', pts[key]['ui'])
         self.assertEqual(pts['coat']['ui']['item_info']['id'], 48842)
-        with closing(sqlite3.connect(self.db)) as db:
+        with closing(mysql_database.Session(self.db)) as db:
             self.assertEqual(db.execute('SELECT cera FROM account_currency').fetchone(), (8600,))
             self.assertEqual(db.execute('SELECT avatar_sockets FROM character_items WHERE space=1 AND slot=0').fetchone(), (expected[3],))
 
     def test_fitting(self):
         """实测角标、自动动作、六职业背面定帧、角色预设写入与重启读取。"""
         self.prepare().close()
-        with closing(sqlite3.connect(self.db)) as db, db:
+        with closing(mysql_database.Session(self.db)) as db, db:
             db.execute("UPDATE characters SET job=2")
         click = test_npc.click
 
@@ -481,7 +481,7 @@ class CashShop(unittest.TestCase):
     def test_package_options(self):
         """实际结算三页九部件，核对属性编号随各部件入库且只扣一次。"""
         self.prepare().close()
-        with closing(sqlite3.connect(self.db)) as db, db:
+        with closing(mysql_database.Session(self.db)) as db, db:
             db.execute("UPDATE characters SET job=2")
         click = test_npc.click
         events = test_npc.ENTER + click(370, 206) + [dict(type='click', control='npc:cash')]
@@ -497,7 +497,7 @@ class CashShop(unittest.TestCase):
         self.assertIn('cash:part:4', result['checkpoints']['browse']['control_names'])
         self.assertIn('cash:part:0', result['checkpoints']['incomplete']['control_names'])
         self.assertIn('cash:bill', result['checkpoints']['ready']['control_names'])
-        with closing(sqlite3.connect(self.db)) as db:
+        with closing(mysql_database.Session(self.db)) as db:
             self.assertEqual(db.execute('SELECT cera FROM account_currency').fetchone(), (15100,))
             rows = db.execute("SELECT durability FROM character_items WHERE space=1 ORDER BY slot")
             self.assertEqual([n for n, in rows], [i % 2 for i in range(9)])

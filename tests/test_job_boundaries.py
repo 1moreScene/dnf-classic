@@ -1,8 +1,7 @@
 """只检查本次审阅发现的跨模块边界；原指令读取同一份本地 EXE。"""
 import json
-import os
 import re
-import sqlite3
+import mysql_database
 import struct
 import subprocess
 import tempfile
@@ -196,36 +195,28 @@ class JobBoundaries(unittest.TestCase):
             self.assertEqual([r['trace'][0]['animation']['frame'] for r in result], [1, 1])
 
     def test_reordered_schema(self):
-        """在临时旧库中交换等级、转职的声明顺序，空表也保留已删除编号。"""
-        server = Path(os.environ.get('DNF_TEST_SERVER', CLIENT.with_name('dnf-server' + CLIENT.suffix)))
+        """交换 MySQL 等级和转职的列顺序，空表也不能重用已删除的编号。"""
+        from test_characters import SERVER as server
         for empty in (False, True):
-            with self.subTest(empty=empty), tempfile.TemporaryDirectory() as root:
-                dbfile = Path(root)/'characters.sqlite'
-                with closing(sqlite3.connect(dbfile)) as db:
-                    db.executescript("""
-                        CREATE TABLE schema_version(version INTEGER NOT NULL);
-                        INSERT INTO schema_version VALUES(1);
-                        CREATE TABLE accounts(account_id INTEGER PRIMARY KEY,
-                            account_name TEXT NOT NULL UNIQUE, password TEXT NOT NULL);
-                        INSERT INTO accounts VALUES(1,'test','test');
-                        CREATE TABLE characters(character_id INTEGER PRIMARY KEY AUTOINCREMENT,
-                            account_id INTEGER REFERENCES accounts(account_id),slot_index INTEGER,
-                            name TEXT,job INTEGER CHECK(job=0),grow_type INTEGER,level INTEGER,
-                            pvp_grade INTEGER,tutorial_completed INTEGER,created_at INTEGER);
-                        INSERT INTO characters VALUES(72,1,0,'old',0,2,35,4,1,1234);
-                    """)
+            with self.subTest(empty=empty), tempfile.TemporaryDirectory() as root, \
+                    mysql_database.database(Path(root)/'characters.json') as dbfile:
+                mysql_database.ddl(dbfile, 'ALTER TABLE characters MODIFY grow_type BIGINT NOT NULL DEFAULT 0 AFTER job')
+                with closing(mysql_database.Session(dbfile)) as db, db:
+                    db.execute("INSERT INTO accounts(account_id,account_name,password) VALUES(1,'test','test')")
+                    db.execute("INSERT INTO characters(character_id,account_id,slot_index,name,job,grow_type,level) "
+                               "VALUES(72,1,0,'old',0,2,35)")
                     if empty:
                         db.execute('DELETE FROM characters')
-                    db.commit()
                 with subprocess.Popen([server, '--listen', '127.0.0.1:0', '--database', dbfile],
                                       cwd=ROOT, stdout=subprocess.PIPE) as proc:
                     try:
                         self.assertIn('listening', json.loads(proc.stdout.readline()))
-                        with closing(sqlite3.connect(dbfile)) as db:
+                        with closing(mysql_database.Session(dbfile)) as db:
                             rows = db.execute('SELECT level,grow_type FROM characters').fetchall()
                             self.assertEqual(rows, [] if empty else [(35, 2)])
-                            seq = db.execute("SELECT seq FROM sqlite_sequence WHERE name='characters'")
-                            self.assertEqual(seq.fetchone(), (72,))
+                            added = db.execute("INSERT INTO characters(account_id,slot_index,name,job) "
+                                               "VALUES(1,1,'new',5)")
+                            self.assertEqual(added.lastrowid, 73)
                     finally:
                         proc.terminate()
                         proc.wait(timeout=10)

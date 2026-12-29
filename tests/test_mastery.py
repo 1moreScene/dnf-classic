@@ -1,6 +1,6 @@
 """按职业和装备类型逐项比较本地 Script.pvf、Rust 和隔离执行的同版 EXE。"""
 from contextlib import closing
-import sqlite3
+import mysql_database
 import json
 import os
 from pathlib import Path
@@ -78,7 +78,7 @@ class MasterySession(unittest.TestCase):
                             + equipment.right_click(348, 220) + [checkpoint('worn')], 'mastery')
         before, worn = [report['checkpoints'][key]['active_character']['status']['attributes']
                         for key in ('before', 'worn')]
-        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db, db:
             self.assertEqual(db.execute('SELECT space,slot FROM character_items WHERE item_id=13200').fetchone(),
                              (3, 13))
             self.assertEqual(db.execute('DELETE FROM character_skills WHERE skill_id=173').rowcount, 1)

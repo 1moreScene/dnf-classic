@@ -1,10 +1,10 @@
-"""双重投掷。用独立原指令计算选槽与主背包校验，真实频道和临时 SQLite 检查每次确认。"""
+"""双重投掷。用独立原指令计算选槽与主背包校验，真实频道和临时 MySQL 检查每次确认。"""
 from contextlib import closing
 from collections import Counter
 import json
 import os
 import re
-import sqlite3
+import mysql_database
 import struct
 import time
 import unittest
@@ -154,7 +154,7 @@ class DoubleThrowChannel(unittest.TestCase):
             def create(self, name, job=1):
                 """由频道创建格斗家，随后在临时库设置转职及真实已学技能。"""
                 result = super().create(name, job)
-                with closing(sqlite3.connect(case.root / 'characters.sqlite')) as db, db:
+                with closing(mysql_database.Session(case.root / 'characters.json')) as db, db:
                     db.execute('UPDATE characters SET grow_type=3 WHERE name=?', (name,))
                     if case.learned:
                         db.execute('INSERT INTO character_skills SELECT character_id,43,1 FROM characters WHERE name=?',
@@ -166,8 +166,8 @@ class DoubleThrowChannel(unittest.TestCase):
         self.events = []
 
     def bag(self):
-        """用独立 SQLite 连接读取已提交行，也检查物品是否落错空间。"""
-        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db:
+        """用独立 MySQL 连接读取已提交行，也检查物品是否落错空间。"""
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db:
             return db.execute('SELECT slot,item_id,additional FROM character_items '
                               'WHERE space=0 AND slot>=3 ORDER BY slot').fetchall()
 
@@ -227,13 +227,11 @@ class DoubleThrowChannel(unittest.TestCase):
         old = self.use(6001, True)
         self.use(6001, False, slot=3)
         self.use(6001, False, stale=old)
-        # 独立触发器令实际 UPDATE 影响零行，必须回滚并允许原物品重新发起一次确认。
-        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
-            db.execute('CREATE TRIGGER reject_second BEFORE UPDATE OF additional ON character_items '
-                       'WHEN OLD.item_id=6001 AND OLD.additional=2 BEGIN SELECT RAISE(IGNORE); END')
-        self.use(6001, False)
-        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
-            db.execute('DROP TRIGGER reject_second')
+        # 用独立连接修改堆叠，拒绝时不可扣除剩余的双重投掷次数。
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db:
+            db.execute('UPDATE character_items SET additional=3 WHERE slot=41 AND item_id=6001')
+            self.use(6001, False)
+            db.execute('UPDATE character_items SET additional=2 WHERE slot=41 AND item_id=6001')
         self.use(6001, True)
         self.report()
         self.use(6001, False)

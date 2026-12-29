@@ -1,9 +1,10 @@
 """在独立频道重放转职时的隐藏地图、通关与难度权限。"""
 from collections import deque
 from contextlib import closing
+from functools import cache
 import os
 import re
-import sqlite3
+import mysql_database
 import struct
 import unittest
 
@@ -45,6 +46,21 @@ def route(index, start, boss):
     raise AssertionError((index, start, boss))
 
 
+@cache
+def gran_gates():
+    """从当前宽屏 MAP 分别取出发门和反向门的中心，避免沿用旧入口的坐标。"""
+    from test_town_areas import entries
+    pvf = source()[0]
+    route = [(5, 'gate_hendon'), (2, 'hendon_auction'), (0, 'hendon'), (6, 'd_hendon')]
+    centers = {}
+    for area, name in route:
+        text = pvf.read(f'map/hendonmyre/{name}.map').decode('cp949')
+        for x, y, width, height, town, other in entries(text, 'town movable area', 6):
+            if town in (2, -1):
+                centers[area, other] = x + width // 2, y + height // 2
+    return centers
+
+
 class CareerDungeons(unittest.TestCase):
     """只在临时数据库还原截图中的等级、已接任务和洛兰记录。"""
     setUp = characters.CharacterTests.setUp
@@ -64,14 +80,14 @@ class CareerDungeons(unittest.TestCase):
         with closing(self.peer()) as p:
             p.roster()
             self.assertEqual(p.create('解锁回归', job)[0], b'\1')
-        self.db = sqlite3.connect(self.root/'characters.sqlite')
+        self.db = mysql_database.Session(self.root/'characters.json')
         with self.db as db:
             db.execute('UPDATE characters SET level=34')
             db.execute('UPDATE character_progress SET experience=?,sp_awarded_level=34', (source()[-1][32],))
             db.executemany('INSERT INTO dungeon_permissions SELECT character_id,?,1 FROM characters', [(1,), (2,)])
             db.execute('INSERT INTO character_area SELECT character_id,2,2,846,271,5 FROM characters')
             db.executemany('INSERT INTO character_quests SELECT character_id,?,? FROM characters', active)
-            db.executemany('INSERT OR IGNORE INTO character_completed_quests SELECT character_id,? FROM characters',
+            db.executemany('INSERT IGNORE INTO character_completed_quests SELECT character_id,? FROM characters',
                            [(key,) for key in done])
 
     def login(self, p=None):
@@ -120,12 +136,15 @@ class CareerDungeons(unittest.TestCase):
 
     def gate(self, p):
         """经过拍卖场、赫顿玛尔和格兰之森入口，等到通知 27。"""
-        for x, y, area, dx, dy in [(474, 330, 2, 867, 186), (575, 359, 0, 338, 171), (12, 240, 6, 665, 235)]:
+        centers = gran_gates()
+        for origin, area in [(5, 2), (2, 0), (0, 6)]:
+            x, y = centers[origin, area]
+            dx, dy = centers[area, origin]
             p.send(37, position(x, y))
             p.send(38, struct.pack('<BBHHB', 2, area, dx, dy, 5))
             self.assertEqual(p.receive(), (1, 38, bytes(2)))
             self.until(p, 24, (23,))
-        p.send(37, position(12, 230))
+        p.send(37, position(*centers[6, -1]))
         p.send(15)
         self.assertEqual(p.receive(), (1, 15, b'\1'))
         self.until(p, 27)
@@ -270,9 +289,9 @@ class CareerDungeons(unittest.TestCase):
         """从赫顿玛尔的赛利亚房间步行到格兰之森选图界面。"""
         events = ENTER + enter_street()
         for direction, ms in [('Down', 550), ('Left', 1300), ('Down', 640), ('Down', 650),
-                              ('Left', 3000), ('Left', 4000)]:
+                              ('Left', 3000), ('Left', 6500)]:
             events += walk(direction, ms)
-            if ms in (640, 3000, 4000):
+            if ms in (640, 3000, 6500):
                 events.extend([dict(type='wait_server'), dict(type='tick', milliseconds=6000)])
         return events
 

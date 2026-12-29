@@ -3,7 +3,7 @@ from collections import Counter
 from contextlib import closing
 import json
 from pathlib import Path
-import sqlite3
+import mysql_database
 import time
 import unittest
 
@@ -12,16 +12,16 @@ import test_party_combat
 
 def prepare_fighter(root, skills):
     """只给临时频道中的格斗家设置技能、快捷键和无色小晶块。"""
-    with closing(sqlite3.connect(root / 'characters.sqlite')) as db, db:
+    with closing(mysql_database.Session(root / 'characters.json')) as db, db:
         uid, = db.execute('SELECT character_id FROM characters WHERE job=1').fetchone()
         db.execute('UPDATE characters SET level=60,grow_type=17 WHERE character_id=?', (uid,))
         db.execute('DELETE FROM character_skill_slots WHERE character_id=?', (uid,))
         levels = [(8, 4), (12, 5), (42, 5), (40, 1), (69, 1), (67, 1), (16, 16 if 67 in skills else 1),
                   (90, 1), (78, 1), (79, 1), (30, 1)]
         if 67 in skills:
-            db.execute('INSERT OR REPLACE INTO character_items(character_id,space,slot,item_id,additional,durability) '
+            db.execute('REPLACE INTO character_items(character_id,space,slot,item_id,additional,durability) '
                        'VALUES(?,3,9,29115,0,1)', (uid,))
-        db.executemany('INSERT OR REPLACE INTO character_skills VALUES(?,?,?)',
+        db.executemany('REPLACE INTO character_skills VALUES(?,?,?)',
                        [(uid, i, n) for i, n in levels])
         db.executemany('INSERT INTO character_skill_slots VALUES(?,?,?)',
                        [(uid, skill, 216 + i) for i, skill in enumerate(skills)])

@@ -1,6 +1,6 @@
-"""隔离原指令、真实频道、SQLite 与离屏客户端验证镶孔生成器。"""
+"""隔离原指令、真实频道、MySQL 与离屏客户端验证镶孔生成器。"""
 from contextlib import closing
-import sqlite3
+import mysql_database
 import struct
 import unittest
 
@@ -125,7 +125,7 @@ class DrillSession(unittest.TestCase):
         self.seed([(1, 0, 40681, 0, 0, b'', 0), (1, 1, 39000, 0, 0, b'', 0),
                    (3, 0, 39028, 0, 0, b'', 0),
                    (0, 41, DRILL, 2, 0, b'', 1244473200), (0, 169, 2056, 1, 0, b'', 0)]).close()
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
             db.execute('UPDATE characters SET level=30')
         events = ENTER + USE + [pointer(80, 80), checkpoint('select')]
         for step in range(10):
@@ -176,7 +176,7 @@ class DrillSession(unittest.TestCase):
             self.assertEqual(bag['0']['41']['additional'], 1)
             self.assertNotIn('169', bag['0'])
             self.assertEqual(bytes(bag['1']['0']['avatar_sockets']), sockets((16, 0), (4, 2056), (4, 0)))
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             self.assertEqual(db.execute('SELECT expires_at FROM character_items WHERE item_id=7421').fetchone(), (0,))
 
     def test_clone(self):
@@ -222,7 +222,7 @@ class DrillSession(unittest.TestCase):
             p.send(219, struct.pack('<HIH', slot, avatar, tool))
             return p.receive()
 
-        with closing(sqlite3.connect(self.root/'characters.sqlite', isolation_level=None)) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             def rows():
                 """同时比对媒介数量、过期日和装扮实例。"""
                 return db.execute('SELECT item_id,additional,expires_at,avatar_sockets FROM character_items '
@@ -240,11 +240,12 @@ class DrillSession(unittest.TestCase):
                 db.execute('INSERT INTO character_item_locks SELECT character_id,?,?,0 FROM characters', (space, slot))
                 self.assertEqual(send(), (1, 219, bytes([0, 17])))
                 db.execute('DELETE FROM character_item_locks')
-            db.execute('CREATE TRIGGER refuse BEFORE UPDATE OF additional ON character_items '
-                       'WHEN OLD.slot=41 BEGIN SELECT RAISE(IGNORE); END')
+            mysql_database.ddl(self.root/'characters.json',
+                               "CREATE TRIGGER refuse BEFORE UPDATE ON character_items FOR EACH ROW "
+                               "BEGIN IF OLD.slot=41 THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='test rollback'; END IF; END")
             self.assertEqual(send(), (1, 219, bytes([0, 17])))
             self.assertEqual(rows(), old)
-            db.execute('DROP TRIGGER refuse')
+            mysql_database.ddl(self.root/'characters.json', 'DROP TRIGGER refuse')
             kind, op, data = send()
             self.assertEqual((kind, op, data[0], data[-30:]), (0, 14, 1, CAP))
             self.assertEqual(p.receive(), (1, 219, struct.pack('<BHH', 1, 0, 41)))

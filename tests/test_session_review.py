@@ -3,7 +3,7 @@ from contextlib import closing, contextmanager
 import json
 import select
 import socket
-import sqlite3
+import mysql_database
 import struct
 import subprocess
 import threading
@@ -187,7 +187,7 @@ class EntryReview(unittest.TestCase):
             register = struct.pack('<HHII', 0, 12, account, account)
             receiver.sendall(register)
             # 使用第二个真实账号，避免中继单账号注册覆盖。
-            with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db:
+            with closing(mysql_database.Session(self.root / 'characters.json')) as db:
                 with db:
                     db.execute("INSERT INTO accounts(account_name,password) SELECT 'review',password FROM accounts WHERE account_name='test'")
             source = self.peer(login=False)

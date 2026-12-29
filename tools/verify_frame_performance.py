@@ -12,13 +12,13 @@ import os
 from pathlib import Path
 import platform
 import statistics
-import sqlite3
 import subprocess
 import sys
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tests"))
+import mysql_database
 import test_characters as characters
 from test_ui_runtime import png
 from viewport import INSET, SIZE
@@ -190,7 +190,7 @@ def main():
         peer.close()
         if args.scenario == 'item-hover':
             # 仅修改本次隔离数据库，使用已有说明回归验证过的真实装备及有效耐久。
-            with closing(sqlite3.connect(fixture.root / 'characters.sqlite')) as database:
+            with closing(mysql_database.Session(fixture.root / 'characters.json')) as database:
                 with database:
                     database.execute('INSERT INTO character_items(character_id,space,slot,item_id,durability) '
                         'SELECT character_id,0,9,11307,40 FROM characters')

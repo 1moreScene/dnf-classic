@@ -2,7 +2,7 @@
 from viewport import HEIGHT, INSET, WIDTH
 from contextlib import closing
 import json
-import sqlite3
+import mysql_database
 import struct
 import unittest
 from reference_item_move_exe import OriginalItemMove
@@ -106,7 +106,7 @@ class ItemMoveResources(unittest.TestCase):
 
 
 class ItemMoveSession(unittest.TestCase):
-    """每例拥有独立测试账号、回环端口和 SQLite 文件。"""
+    """每例拥有独立测试账号、回环端口和 MySQL 文件。"""
     setUp = characters.CharacterTests.setUp
     tearDown = characters.CharacterTests.tearDown
     start = characters.CharacterTests.start
@@ -174,7 +174,7 @@ class ItemMoveSession(unittest.TestCase):
         move(0,6,41,False)
         move(0,7,105)
         move(0,6,169)
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             actual=db.execute('SELECT space,slot,item_id,additional,durability FROM character_items ORDER BY space,slot').fetchall()
         # 限时装扮的 wire additional 是期限投影，本例永久装扮在数据库仍保持原实例值。
         self.assertEqual(actual,[(space,slot,*item) for (space,slot),item in sorted(current.items())])
@@ -247,7 +247,7 @@ class ItemMoveSession(unittest.TestCase):
         from test_dungeon_session import gate_events
         from test_ui_runtime import png
         self.seed([(0, 3, 27044, 123, 25, b'', 0), (0, 4, 27044, 456, 25, b'', 0)]).close()
-        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db, db:
             db.execute('UPDATE character_items SET sealed=1 WHERE slot=3')
 
         def shot(name):
@@ -394,7 +394,7 @@ class ItemMoveSession(unittest.TestCase):
             self.assertEqual(region(opened, visible), region(reference.canvas, visible))
         self.assertEqual(points['cooling']['game_ui']['data']['details'][0]['equipment'][0]['additional'],123)
         self.assertFalse(off['game_ui']['data']['details'][0]['equipment'])
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             self.assertEqual(db.execute('SELECT space,slot,additional,durability FROM character_items ORDER BY slot').fetchall(),
                              [(0,9,456,12),(0,10,123,25)])
 
@@ -403,7 +403,7 @@ class ItemMoveSession(unittest.TestCase):
         from test_dungeon_session import gate_events
         self.seed([(0,3,27044,123,25,b'',0),(3,9,27000,456,12,b'',0),
                    (0,4,22000,789,10,b'',0)]).close()
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
             db.execute('UPDATE characters SET level=5')
             db.execute('INSERT INTO character_skills SELECT character_id,37,1 FROM characters')
         sync = dict(type='wait_server')
@@ -427,7 +427,7 @@ class ItemMoveSession(unittest.TestCase):
         """两台正式离屏客户端先后穿入，队友收到实际穿戴耐久，彼此背包不会相互覆盖。"""
         import test_party as party
         accounts = [party.PartyTests.player(self,name,False) for name in ('换装甲','换装乙')]
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
             db.executemany('INSERT INTO character_items(character_id,space,slot,item_id,durability) '
                            'SELECT character_id,0,3,27000,? FROM characters WHERE name=?',
                            [(17,'换装甲'),(22,'换装乙')])
@@ -479,7 +479,7 @@ class ItemMoveSession(unittest.TestCase):
         self.assertNotIn(3, items('quick-swap'))
         self.assertEqual(items('back')[43]['id'], 1)
         self.assertEqual(items('back'), items('cancel'))
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             self.assertEqual(db.execute('SELECT space,slot,item_id,additional,durability FROM character_items ORDER BY slot').fetchall(),
                              [(0,10,27000,123,25),(0,42,2,3,0),(0,43,1,7,0)])
 
@@ -500,7 +500,7 @@ class ItemMoveSession(unittest.TestCase):
                              ((0,9,27000),(3,10,0),1)]:
             peer.send(19, struct.pack('<BHIIBHII', *a, count, *b, check))
             self.assertEqual(peer.receive(), (1,19,bytes([0,21,a[0],b[0]])))
-            with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+            with closing(mysql_database.Session(self.root/'characters.json')) as db:
                 self.assertEqual(db.execute('SELECT space,slot,item_id FROM character_items ORDER BY slot').fetchall(),
                                  [(0,9,27000),(0,42,1)])
         # 合法上栏之后，伪造穿戴请求也不能把 STK 穿到武器位，失败后连接仍可继续换位。
@@ -522,7 +522,7 @@ class ItemMoveSession(unittest.TestCase):
         from test_ui_runtime import png
         peer = self.seed([(0,9,27044,123,25,b'',0)])
         peer.close()
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
             db.execute('UPDATE characters SET level=5')
             db.execute('UPDATE character_items SET sealed=1')
         events = ENTER + [dict(type='key',key='I'), dict(type='pointer_leave'),
@@ -538,7 +538,7 @@ class ItemMoveSession(unittest.TestCase):
             self.assertEqual(points[name]['game_ui']['data']['inventory']['spaces']['0']['9']['sealed'],1)
         self.assertIn('seal:accept', points['question']['control_names'])
         self.assertNotIn('seal:accept', points['cancel']['control_names'])
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             self.assertEqual(db.execute('SELECT space,slot,item_id,sealed FROM character_items').fetchall(),[(0,9,27044,0)])
         reference = TownReference()
         key = filename_key(characters.ROOT/'raw-exe/DNF.exe')

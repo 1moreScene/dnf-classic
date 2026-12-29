@@ -1,4 +1,4 @@
-"""在隔离的 SQLite 和随机端口上验证注册、登录、注销及角色归属。"""
+"""在隔离的 MySQL 和随机端口上验证注册、登录、注销及角色归属。"""
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 import base64
@@ -6,7 +6,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import sqlite3
+import mysql_database
 import struct
 import subprocess
 import tempfile
@@ -60,11 +60,16 @@ class AccountTests(unittest.TestCase):
         self.root = Path(self.temp.name)
         self.process = None
         self.peers = []
-        self.start()
+        try:
+            mysql_database.setup(self)
+            self.start()
+        except BaseException:
+            self.tearDown()
+            raise
 
     def accounts(self):
         """只读本用例的库，核对持久化账号和哈希。"""
-        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db:
             return dict(db.execute('SELECT account_name,password FROM accounts'))
 
     def request(self, opcode, name, password):
@@ -235,7 +240,7 @@ class AccountTests(unittest.TestCase):
         digest = hashlib.pbkdf2_hmac('sha256', b'old', salt, 600000)
         encoded = '$pbkdf2-sha256$i=600000,l=32$' + '$'.join(
             base64.b64encode(part).decode().rstrip('=') for part in (salt, digest))
-        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db, db:
             db.execute('INSERT INTO accounts(account_name,password) VALUES(?,?)', ('Legacy', encoded))
         result = self.replay([text('Legacy'), TAB, text('old'), ENTER, WAIT, ENTER, WAIT])
         self.assertEqual(result['flow']['page'], 'select')

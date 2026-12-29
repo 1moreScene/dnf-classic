@@ -8,7 +8,7 @@ from pathlib import Path
 import re
 import struct
 import subprocess
-import sqlite3
+import mysql_database
 import tempfile
 import unittest
 from contextlib import closing
@@ -391,7 +391,7 @@ class TownNetwork(unittest.TestCase):
     def test_select_enter_return_and_reenter(self):
         """真实页面创建后进入房间，返回角色列表再进入，验证租约和动画生命周期。"""
         peer=self.peer();peer.roster();self.assertEqual(peer.create('列表首位')[0],b'\1');self.assertEqual(peer.create('房间测试')[0],b'\1');peer.close()
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             with db:db.execute('UPDATE characters SET level=5 WHERE name=?',('房间测试',))
         reference=TownReference();times=reference.rest_times()
         events=[dict(type='wait_server'),dict(type='key',key='ArrowRight'),dict(type='tick',milliseconds=times[1]),dict(type='key',key='Enter'),dict(type='wait_server'),dict(type='checkpoint',name='entered'),dict(type='tick',milliseconds=times[2]),dict(type='key',key='Escape'), dict(type='click', control='system:character'),dict(type='wait_server'),dict(type='checkpoint',name='returned'),dict(type='key',key='Enter'),dict(type='wait_server')]
@@ -487,9 +487,9 @@ class TownNetwork(unittest.TestCase):
         self.assertEqual(bad.receive(),(0,24,bytes([1,1,1,0])+body[:2]+body[4:]))
 
     def test_movement_persists_without_reentry_or_other_private_room_broadcast(self):
-        """真实 TCP 连续移动与返回形成处理屏障，并独立核对 SQLite 及私人房间隔离。"""
+        """真实 TCP 连续移动与返回形成处理屏障，并独立核对 MySQL 及私人房间隔离。"""
         import socket
-        import sqlite3
+        import mysql_database
         first=self.peer();first.roster();first.create('移动甲');first.create('移动乙')
         second=self.peer();second.roster()
         ids=[]
@@ -507,7 +507,7 @@ class TownNetwork(unittest.TestCase):
             first.send(37,struct.pack('<HHBH',x,250,direction,speed))
         first.send(7)
         self.assertEqual(first.receive(),(1,7,b'\1\0'))
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             self.assertEqual(db.execute('SELECT town,area,x,y,direction FROM character_area WHERE character_id=?', (ids[0][0],)).fetchone(),(1,1,478,250,5))
         second.sock.settimeout(0.2)
         with self.assertRaises(socket.timeout):second.receive()

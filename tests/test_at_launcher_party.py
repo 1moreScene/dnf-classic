@@ -5,7 +5,7 @@ import json
 import mmap
 import os
 import select
-import sqlite3
+import mysql_database
 import sys
 import time
 import unittest
@@ -30,20 +30,20 @@ def static_columns():
 
 def fixture(root, skills):
     """只修改本次创建的女枪手。快捷栏 Q、W、E、R、T、Y 读真实绑定，材料由角色消耗。"""
-    database = (root / 'characters.sqlite').resolve(strict=True)
+    database = (root / 'characters.json').resolve(strict=True)
     if not database.is_relative_to((characters.ROOT / 'artifacts/characters').resolve()):
         raise ValueError(database)
-    with closing(sqlite3.connect(database)) as db, db:
+    with closing(mysql_database.Session(database)) as db, db:
         [(uid,)] = db.execute('SELECT character_id FROM characters WHERE job=5').fetchall()
         db.execute('UPDATE characters SET level=60, grow_type=18 WHERE character_id=?', (uid,))
         db.execute('DELETE FROM character_skill_slots WHERE character_id=?', (uid,))
         ranks = [(12, 5), (13, 5), (21, 5), (34, 1), (36, 5), (39, 5), (40, 5),
                  (41, 1), (44, 1), (52, 5), (73, 5), (75, 5), (92, 1), (93, 1), (97, 1)]
-        db.executemany('INSERT OR REPLACE INTO character_skills VALUES(?,?,?)',
+        db.executemany('REPLACE INTO character_skills VALUES(?,?,?)',
                        [(uid, i, n) for i, n in ranks])
         db.executemany('INSERT INTO character_skill_slots VALUES(?,?,?)',
                        [(uid, s, 216 + i) for i, s in enumerate(skills)])
-        db.executemany('INSERT OR REPLACE INTO character_items'
+        db.executemany('REPLACE INTO character_items'
                        '(character_id,space,slot,item_id,additional,durability) VALUES(?,?,?,?,?,?)',
                        [(uid, 0, 74, 3037, 30, 0), (uid, 3, 9, 32232, 0, 28)])
 

@@ -1,6 +1,6 @@
 """临时频道中走到阿法利亚选图，分别核对缺票、发放及入场结算。"""
 from contextlib import closing
-import sqlite3
+import mysql_database
 import unittest
 
 import test_characters as characters
@@ -28,8 +28,8 @@ class AncientEntry(unittest.TestCase):
         peer.roster()
         peer.create('入场测试')
         peer.close()
-        path = self.root / 'characters.sqlite'
-        with closing(sqlite3.connect(path)) as db, db:
+        path = self.root / 'characters.json'
+        with closing(mysql_database.Session(path)) as db, db:
             db.execute('UPDATE characters SET level=60')
             db.execute('INSERT INTO character_area SELECT character_id,4,0,474,234,5 FROM characters')
             db.execute('INSERT INTO dungeon_permissions SELECT character_id,26,1 FROM characters')
@@ -46,7 +46,7 @@ class AncientEntry(unittest.TestCase):
                   click('worldmap-dungeon-3'), click('worldmap-start'), wait,
                   dict(type='tick', milliseconds=1000), wait, dict(type='tick', milliseconds=2400)]
         data, _ = self.ui(events)
-        with closing(sqlite3.connect(path)) as db:
+        with closing(mysql_database.Session(path)) as db:
             self.assertEqual(db.execute('SELECT used_fatigue FROM characters').fetchone(), (int(claim),))
             self.assertEqual(db.execute('SELECT slot,additional FROM character_items WHERE item_id=4343').fetchall(),
                              [(105, 1)] if claim else [])

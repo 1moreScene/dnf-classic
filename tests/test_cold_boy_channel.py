@@ -1,6 +1,6 @@
 """在隔离频道验证友方保护对象和正常领主通关，覆盖 29、42、38、127 和 31。"""
 from contextlib import closing
-import sqlite3
+import mysql_database
 import struct
 import unittest
 
@@ -24,7 +24,7 @@ class ColdBoyChannel(unittest.TestCase):
         """从斯顿雪域城镇入口移动至 WDM 6，沿原 DGN 向左清掉第一图再进入领主房。"""
         name = '冰心回归'
         account = self.player(name, False)
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
             db.execute('UPDATE characters SET level=60')
             db.execute('INSERT INTO character_area SELECT character_id,5,1,474,234,5 FROM characters')
         p = self.login(account)

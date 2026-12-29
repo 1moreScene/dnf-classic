@@ -1,7 +1,7 @@
 """使用临时频道、洛兰的实际战斗角色和触点回放验证移动端随动作变化的技能键。"""
 from contextlib import closing
 import os
-import sqlite3
+import mysql_database
 import unittest
 
 import test_mobile_touch as mobile
@@ -22,7 +22,7 @@ class TouchContext(unittest.TestCase):
     def prepare(self, *skills):
         """只在独占的临时库中移除默认后跳和强制后跳，指定技能仅放在技能页。"""
         self.create()
-        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db, db:
             db.execute('UPDATE characters SET level=60')
             db.execute('DELETE FROM character_skill_slots WHERE skill_id IN (16,169,170)')
             db.execute('DELETE FROM character_skills WHERE skill_id IN (16,169,170)')
@@ -50,12 +50,12 @@ class TouchContext(unittest.TestCase):
         peer.roster()
         self.assertEqual(peer.create('变身验证', 3)[0], b'\x01')
         peer.close()
-        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db, db:
             db.execute('UPDATE characters SET level=60,grow_type=19')
             db.execute('DELETE FROM character_skill_slots')
             for skill, level, slot in [(40, 10, 0), (83, 1, 1), (5, 4, 40), (12, 5, 2),
                                        (13, 5, 3), (84, 1, 42), (39, 1, 216), (37, 1, 217)]:
-                db.execute('INSERT OR REPLACE INTO character_skills SELECT character_id,?,? FROM characters',
+                db.execute('REPLACE INTO character_skills SELECT character_id,?,? FROM characters',
                            (skill, level))
                 db.execute('INSERT INTO character_skill_slots SELECT character_id,?,? FROM characters',
                            (skill, slot))
@@ -144,12 +144,12 @@ class TouchContext(unittest.TestCase):
         peer.roster()
         self.assertEqual(peer.create('空中施法', 3)[0], b'\x01')
         peer.close()
-        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db, db:
             db.execute('UPDATE characters SET level=60,grow_type=1')
             for skill, level, slot in [(15, 5, 40), (42, 1, 41)]:
-                db.execute('INSERT OR REPLACE INTO character_skills SELECT character_id,?,? FROM characters',
+                db.execute('REPLACE INTO character_skills SELECT character_id,?,? FROM characters',
                            (skill, level))
-                db.execute('INSERT OR REPLACE INTO character_skill_slots SELECT character_id,?,? FROM characters',
+                db.execute('REPLACE INTO character_skill_slots SELECT character_id,?,? FROM characters',
                            (skill, slot))
         steps = [
             mobile.touch(1, 'start', mobile.JUMP), *mobile.advance(224),

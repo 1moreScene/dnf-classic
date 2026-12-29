@@ -3,7 +3,7 @@ from contextlib import closing
 import json
 import os
 from pathlib import Path
-import sqlite3
+import mysql_database
 import subprocess
 import unittest
 from unittest.mock import patch
@@ -85,7 +85,7 @@ class TrainingSession(unittest.TestCase):
     def prepare_dojo(self, capture_loading=False):
         """预置角色位置和副本权限，走到风振前通过二级菜单入场。"""
         self.prepare(10000).close()
-        with closing(sqlite3.connect(self.db)) as db, db:
+        with closing(mysql_database.Session(self.db)) as db, db:
             db.execute('UPDATE characters SET level=60')
             db.execute('INSERT INTO character_area SELECT character_id,2,0,776,260,5 FROM characters')
             db.execute('INSERT INTO dungeon_permissions SELECT character_id,2,1 FROM characters')
@@ -122,7 +122,7 @@ class TrainingSession(unittest.TestCase):
             events += [test_npc.pointer(338, 130), dict(type='wheel', lines=lines)]
             events += test_npc.click(338, 108 + 16 * row) + button('summon') + mark(name)
             events += button('clear')
-        with closing(sqlite3.connect(self.db)) as db, db:
+        with closing(mysql_database.Session(self.db)) as db, db:
             db.execute('UPDATE character_items SET durability=12 WHERE space=0 AND slot=9')
         events += select(605, 105, 4) + select(605, 130, 4) + select(605, 155, 5)
         events += press('KeyI') + mark('bag') + right_click(348, 220) + mark('worn')
@@ -171,14 +171,14 @@ class TrainingSession(unittest.TestCase):
             self.assertEqual(attrs['elemental_damage'][0]['base'] - normal['elemental_damage'][0]['base'], 100)
             self.assertAlmostEqual(attrs['values']['[cast speed]']['multiplier']
                                    - normal['values']['[cast speed]']['multiplier'], 1.0)
-        with closing(sqlite3.connect(self.db)) as db:
+        with closing(mysql_database.Session(self.db)) as db:
             rows = db.execute('SELECT space,item_id,durability FROM character_items WHERE slot=9 ORDER BY space')
             self.assertEqual(rows.fetchall(), [(0, 27000, 1), (3, 27004, 12)])
 
     def prepare_swordmaster(self):
         """给测试角色装入需要无色小晶块的技能。"""
         events = self.prepare_dojo()
-        with closing(sqlite3.connect(self.db)) as db, db:
+        with closing(mysql_database.Session(self.db)) as db, db:
             db.execute('UPDATE characters SET grow_type=17')
             db.execute('INSERT INTO character_skills SELECT character_id,86,1 FROM characters')
             db.execute('INSERT INTO character_skill_slots SELECT character_id,86,216 FROM characters')
@@ -187,7 +187,7 @@ class TrainingSession(unittest.TestCase):
     def test_training_no_cubes(self):
         """没有晶块仍可发动觉醒，一枚飞盘实际生成投掷物后仍在原格。"""
         events = self.prepare_swordmaster()
-        with closing(sqlite3.connect(self.db)) as db, db:
+        with closing(mysql_database.Session(self.db)) as db, db:
             db.execute('INSERT INTO character_items(character_id,space,slot,item_id,additional,durability) '
                        'SELECT character_id,0,4,6001,1,0 FROM characters')
         before = test_npc.NpcSession.state(self)
@@ -211,7 +211,7 @@ class TrainingSession(unittest.TestCase):
     def test_training_costs(self):
         """用最后一瓶药恢复生命，连续发动极鬼剑术暴风式，核对本机库存与频道存档。"""
         events = self.prepare_swordmaster()
-        with closing(sqlite3.connect(self.db)) as db, db:
+        with closing(mysql_database.Session(self.db)) as db, db:
             db.executemany('INSERT INTO character_items(character_id,space,slot,item_id,additional,durability) '
                            'SELECT character_id,0,?,?,?,0 FROM characters', [(4, 1000, 1), (74, 3037, 5)])
         before = test_npc.NpcSession.state(self)
@@ -242,7 +242,7 @@ class TrainingSession(unittest.TestCase):
             self.assertEqual(bag['4']['additional'], 1)
             self.assertEqual(bag['74']['additional'], 5)
         self.assertEqual(test_npc.NpcSession.state(self), before)
-        with closing(sqlite3.connect(self.db)) as db:
+        with closing(mysql_database.Session(self.db)) as db:
             self.assertEqual(db.execute('SELECT used_fatigue,cumulative_fatigue FROM characters').fetchone(), (0, 0))
 
     def test_training_session(self):

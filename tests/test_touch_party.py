@@ -3,7 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 import json
 import os
-import sqlite3
+import mysql_database
 import subprocess
 import unittest
 
@@ -130,7 +130,7 @@ class TouchParty(unittest.TestCase):
         """以满四席长名组队，城镇和副本中实际点击第四席，进图后触摸技能消耗蓝量。"""
         names = ['同房'+ch+'准备走向洛兰地下城' for ch in '甲乙丙丁']
         accounts = [self.player(name, False) for name in names]
-        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db, db:
             db.execute('UPDATE character_progress SET stamina=37 WHERE character_id IN ('
                        'SELECT character_id FROM characters WHERE name=?)', (names[-1],))
 

@@ -2,7 +2,7 @@
 from collections import deque
 from contextlib import closing
 import re
-import sqlite3
+import mysql_database
 import struct
 import unittest
 
@@ -69,7 +69,7 @@ class AntberrChannel(unittest.TestCase):
         """从城镇选图，按服务器实际生成的房间和对象号提交死亡及领主校验。"""
         name = '天界回归'
         account = self.player(name, False)
-        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db, db:
             db.execute('UPDATE characters SET level=60')
             db.execute('INSERT INTO character_area SELECT character_id,6,4,474,234,5 FROM characters')
             db.executemany('INSERT INTO character_completed_quests SELECT character_id,? FROM characters',

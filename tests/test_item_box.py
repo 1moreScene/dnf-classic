@@ -1,7 +1,8 @@
 """临时数据库、回环协议和实际离屏客户端验证装备锁与调级。"""
 from contextlib import closing
 import json
-import sqlite3
+import mysql_database
+import pymysql
 import struct
 import subprocess
 import sys
@@ -92,8 +93,8 @@ class ItemBox(unittest.TestCase):
         """同编号的两把短剑一把满耐久，一把损坏。"""
         self.seed([(0, 9, 27000, 123, 35, b'', 0), (0, 10, 27000, 0, 34, b'', 0),
                    (0, 41, 15, 2, 0, b'', 0), (0, 42, 1, 3, 0, b'', 0)]).close()
-        self.path = self.root/'characters.sqlite'
-        with closing(sqlite3.connect(self.path)) as db, db:
+        self.path = self.root/'characters.json'
+        with closing(mysql_database.Session(self.path)) as db, db:
             db.execute('UPDATE character_items SET attribute=5,enchant=3600,sealed=1 WHERE slot=9')
 
     def enter(self):
@@ -111,9 +112,9 @@ class ItemBox(unittest.TestCase):
                   [(9, 27001, 41), (9, 27000, 42), (10, 27000, 41), (9, 27000, 9)])):
             p.send(84, b)
             self.assertEqual(p.receive(), (1, 84, bytes([0, 19])))
-        with closing(sqlite3.connect(self.path)) as db:
+        with closing(mysql_database.Session(self.path)) as db:
             with db:
-                db.execute('UPDATE character_items SET expires_at=unixepoch()+3600 WHERE slot=9')
+                db.execute('UPDATE character_items SET expires_at=UNIX_TIMESTAMP()+3600 WHERE slot=9')
             p.send(84, BOX)
             self.assertEqual(p.receive(), (1, 84, bytes([0, 19])))
             with db:
@@ -148,12 +149,12 @@ class ItemBox(unittest.TestCase):
             if extra:
                 p.send(287, SLOT)
                 self.assertEqual(p.receive(), (1, 287, bytes([0, 19])+bytes(4)))
-        with closing(sqlite3.connect(self.path)) as db, db:
-            with self.assertRaises(sqlite3.IntegrityError):
+        with closing(mysql_database.Session(self.path)) as db, db:
+            with self.assertRaises(pymysql.MySQLError):
                 db.execute('DELETE FROM character_items WHERE slot=9')
-            with self.assertRaises(sqlite3.IntegrityError):
+            with self.assertRaises(pymysql.MySQLError):
                 db.execute('UPDATE character_items SET additional=1 WHERE slot=9')
-            db.execute('UPDATE character_item_locks SET unlock_at=unixepoch()')
+            db.execute('UPDATE character_item_locks SET unlock_at=UNIX_TIMESTAMP()')
         for _ in range(3):
             if p.receive() == (0, 270, b'\1\0'+SLOT+b'\0'):
                 break
@@ -165,7 +166,7 @@ class ItemBox(unittest.TestCase):
     def test_rollback(self):
         """材料被并发改动后，已经执行的装备写入也必须回滚。"""
         p = self.enter()
-        with closing(sqlite3.connect(self.path)) as db:
+        with closing(mysql_database.Session(self.path)) as db:
             with db:
                 db.execute('UPDATE character_items SET additional=1 WHERE slot=41')
             p.send(84, BOX)
@@ -192,7 +193,7 @@ class ItemBox(unittest.TestCase):
         self.assertEqual(bags['after']['41']['additional'], 1)
         self.assertNotIn('41', bags['end'])
         self.assertEqual(snapshots['after']['ui']['item_info']['id'], 27000)
-        with closing(sqlite3.connect(self.path)) as db:
+        with closing(mysql_database.Session(self.path)) as db:
             self.assertEqual(db.execute('SELECT additional FROM character_items WHERE slot=9').fetchone(),
                              (bags['end']['9']['additional'],))
 
@@ -238,7 +239,7 @@ class ItemBox(unittest.TestCase):
         pts = result['checkpoints']
         self.assertEqual(pts['blocked']['game_ui']['data']['inventory']['spaces']['0']['9']['additional'], 123)
         self.assertNotIn('9', pts['worn']['game_ui']['data']['inventory']['spaces']['0'])
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             self.assertEqual(db.execute('SELECT item_space,slot_index,unlock_at FROM character_item_locks').fetchall(),
                              [(3, 9, 0)])
 

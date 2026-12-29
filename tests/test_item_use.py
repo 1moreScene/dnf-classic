@@ -264,13 +264,13 @@ class Town(unittest.TestCase):
 
     def test_lottery_full(self):
         """装备栏满时不扣罐和覆盖装备。"""
-        import sqlite3
+        import mysql_database
         peer = self.seed([(0, 41, 7110, 1, 0, b'', 0)] +
                          [(0, slot, 20001, 1, 1, b'', 0) for slot in range(9, 41)])
         town.test_town_presence.TownPresence.select(self, peer, 0)
         peer.send(29, struct.pack('<H', 41))
         self.assertEqual(peer.receive(), (1, 29, bytes([0, 4])))
-        self.db = sqlite3.connect(self.root / 'characters.sqlite')
+        self.db = mysql_database.Session(self.root / 'characters.json')
         self.assertEqual(self.db.execute('SELECT item_id,count(*) FROM character_items WHERE slot>=9 '
                                         'GROUP BY item_id ORDER BY item_id').fetchall(), [(7110, 1), (20001, 32)])
 

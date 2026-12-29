@@ -1,4 +1,4 @@
-"""检查迁移配置和快照，仅在显式启用后连接本机隔离测试库。"""
+"""检查迁移配置和旧文件快照，游戏存档始终使用隔离 MySQL。"""
 from contextlib import closing
 from datetime import datetime
 from pathlib import Path
@@ -81,28 +81,41 @@ class Migration(unittest.TestCase):
             driver.assert_not_called()
             path.rename(path.with_suffix('.old'))
 
-    @unittest.skipUnless(os.getenv('DNF_MYSQL_TEST') == '1', '需显式选择专用 MySQL 测试')
     def test_migration_and_verify(self):
-        """用开发版服务端创建临时旧库，迁入隔离库后再单独核对一次停服快照。"""
+        """用 MySQL 角色导出旧格式输入文件，再迁入第二个隔离 MySQL 库逐表核验。"""
         import test_characters as characters
-        server = characters.ROOT / 'target/debug' / ('dnf-server.exe' if os.name == 'nt' else 'dnf-server')
-        if not server.is_file():
-            self.skipTest('需要开发版服务端生成 SQLite 存档')
+        import mysql_database
         fixture = characters.CharacterTests()
-        with patch.object(characters, 'SERVER', server):
-            fixture.setUp()
+        fixture.setUp()
         self.addCleanup(fixture.tearDown)
         player = fixture.peer()
         player.roster()
         self.assertEqual(player.create('迁移甲')[0], b'\1')
         fixture.stop()
+        # SQLite 仅是转换器的输入文件格式，不让频道以它作为后端。
+        with closing(mysql_database.Session(fixture.root/'characters.json')) as source, \
+                closing(sqlite3.connect(fixture.root/'characters.sqlite')) as old, old:
+            for table in migrate_mysql.TABLES:
+                if table in {'character_entry_usage', 'gm_repeat_rewards'}:
+                    continue
+                fields = [v[0] for v in source.execute(f'SELECT * FROM {table} LIMIT 0').description
+                          if v[0] != 'gm_enabled']
+                names = [f'`{field}`' for field in fields]
+                if table in ('accounts', 'characters'):
+                    names[0] += ' INTEGER PRIMARY KEY AUTOINCREMENT'
+                old.execute(f"CREATE TABLE {table} ({','.join(names)})")
+                rows = source.execute(f"SELECT {','.join(f'`{c}`' for c in fields)} FROM {table}").fetchall()
+                old.executemany(f"INSERT INTO {table} VALUES({','.join(['?']*len(fields))})", rows)
+            old.execute("UPDATE sqlite_sequence SET seq=20 WHERE name='characters'")
         with patch.object(migrate_mysql, 'ROOT', fixture.root), \
                 migrate_mysql.isolated_database(fixture.root / 'characters.sqlite') as (config, name):
             backup, = (fixture.root / 'runtime/backups').glob('before-mysql-*.sqlite')
             migrate_mysql.migrate(mysql_local.ADMIN, name, backup, verify_only=True)
             with mysql_local.connect(config) as db, db.cursor() as cur:
-                cur.execute('SELECT name FROM characters')
-                self.assertEqual(cur.fetchall(), (('迁移甲',),))
+                cur.execute('SELECT name,gm_enabled FROM characters JOIN accounts USING(account_id)')
+                self.assertEqual(cur.fetchall(), (('迁移甲', 0),))
+                cur.execute("INSERT INTO characters(account_id,slot_index,name,job) SELECT account_id,1,'新角色',5 FROM accounts LIMIT 1")
+                self.assertEqual(cur.lastrowid, 21)
 
     def test_snapshot(self):
         """同一时刻发起的两次备份各自保留当时已提交的行，不覆盖第一份。"""

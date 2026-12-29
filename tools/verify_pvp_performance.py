@@ -1,11 +1,9 @@
 """用隔离频道与隐藏窗口测量决斗场不同阶段的更新、绘制和真实提交。"""
 import argparse
-from contextlib import closing
 import hashlib
 import json
 import os
 from pathlib import Path
-import sqlite3
 import statistics
 import subprocess
 import sys
@@ -13,6 +11,7 @@ import time
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tests"))
+import mysql_database
 from test_options import click
 from test_pvp import Pvp, request, until, chars
 from viewport import SIZE
@@ -32,10 +31,9 @@ def summarize(rows):
 
 def profile(case, folder, stage, frames):
     """房主由 Python 控制，另一名客户端在指定阶段由回放切换到实时窗口。"""
-    with closing(sqlite3.connect(case.root / "characters.sqlite")) as db, db:
-        db.execute("""CREATE TRIGGER duel_levels AFTER INSERT ON characters BEGIN
-                      UPDATE characters SET level=60,grow_type=CASE slot_index WHEN 0 THEN 19 ELSE 17 END
-                      WHERE character_id=NEW.character_id; END""")
+    mysql_database.ddl(case.root / "characters.json",
+                       "CREATE TRIGGER duel_levels BEFORE INSERT ON characters FOR EACH ROW "
+                       "SET NEW.level=60, NEW.grow_type=CASE NEW.slot_index WHEN 0 THEN 19 ELSE 17 END")
     host, = case.players(1)
     owner = case.peer()
     owner.roster()

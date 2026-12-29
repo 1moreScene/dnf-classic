@@ -1,6 +1,6 @@
 """两条独立频道连接复核脊椎首图、委派和击杀结算，数据库仅使用临时角色。"""
 from contextlib import closing
-import sqlite3
+import mysql_database
 import struct
 import unittest
 from unittest.mock import patch
@@ -42,9 +42,9 @@ class SpineParty(unittest.TestCase):
 
     def select(self, p, slot):
         """只为两名夹具角色设置等级和西海岸存档，实际选图和加载仍由频道处理。"""
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
             db.execute('UPDATE characters SET level=37')
-            db.execute('INSERT OR IGNORE INTO character_area SELECT character_id,3,2,474,234,5 FROM characters')
+            db.execute('INSERT IGNORE INTO character_area SELECT character_id,3,2,474,234,5 FROM characters')
         p.send(4, bytes([slot]))
         kind, opcode, body = p.receive()
         self.assertEqual((kind, opcode, body[0]), (1, 4, 1))

@@ -34,7 +34,7 @@ class SystemMessages(unittest.TestCase):
         """启动回环频道，以管道独占该实例的控制台。"""
         self.process = subprocess.Popen(
             [str(characters.SERVER), '--console', '--listen', '127.0.0.1:0',
-             '--database', str(self.root/'characters.sqlite')],
+             '--database', str(self.root/'characters.json')],
             cwd=characters.ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL, text=True, encoding='utf-8')
         self.responses = queue.Queue()

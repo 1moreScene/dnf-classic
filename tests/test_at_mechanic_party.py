@@ -4,7 +4,7 @@ from contextlib import closing
 import json
 from pathlib import Path
 import select
-import sqlite3
+import mysql_database
 import time
 import unittest
 from unittest.mock import patch
@@ -32,12 +32,12 @@ def prepare(room):
 
     with patch.object(room, 'player', female):
         scripts = room.clients_at_gate(5)
-    with closing(sqlite3.connect(room.root / 'characters.sqlite')) as db, db:
+    with closing(mysql_database.Session(room.root / 'characters.json')) as db, db:
         rows = db.execute('SELECT character_id FROM characters WHERE job=5 ORDER BY character_id').fetchall()
         for (uid,), rank in zip(rows, (1, 7), strict=True):
             db.execute('UPDATE characters SET level=60,grow_type=19 WHERE character_id=?', (uid,))
             db.execute('DELETE FROM character_skill_slots WHERE character_id=?', (uid,))
-            db.executemany('INSERT OR REPLACE INTO character_skills VALUES(?,?,?)',
+            db.executemany('REPLACE INTO character_skills VALUES(?,?,?)',
                            [(uid, skill, level) for skill, level in
                             [(27, 5), (28, 1), (50, 1), (79, 7), (80, 7), (81, 7), (95, 1), (96, rank)]])
             db.executemany('INSERT INTO character_skill_slots VALUES(?,?,?)',

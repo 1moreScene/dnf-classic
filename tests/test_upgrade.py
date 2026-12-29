@@ -1,7 +1,7 @@
-"""真实临时频道验证 83、217 和 218，直接核对原字段顺序和 SQLite 装备实例。"""
+"""真实临时频道验证 83、217 和 218，直接核对原字段顺序和 MySQL 装备实例。"""
 from viewport import INSET
 from contextlib import closing
-import sqlite3
+import mysql_database
 import struct
 import unittest
 
@@ -17,32 +17,32 @@ class UpgradeSession(unittest.TestCase):
 
     def prepare(self, gold=900000):
         """三个独立目标分别用于净化、赋予和强化。"""
-        self.db = self.root/'characters.sqlite'
+        self.db = self.root/'characters.json'
         rows = [(0, n, 27106, 717+n, 35, b'', 0) for n in (9,10,11)]
         rows += [(0, n, k, 3, 0, b'', 0) for n,k in [(41,1183),(42,1184),(43,1190),(44,7273),(73,3171),(74,3242)]]
         p = self.seed(rows)
-        with closing(sqlite3.connect(self.db)) as db, db:
+        with closing(mysql_database.Session(self.db)) as db, db:
             db.execute('UPDATE character_progress SET gold=?',(gold,))
             db.execute('UPDATE character_items SET enhance_type=128 WHERE slot=9')
         return p
 
     def state(self):
         """同时查询主背包数量、强化等级和异次元选项。"""
-        with closing(sqlite3.connect(self.db)) as db:
+        with closing(mysql_database.Session(self.db)) as db:
             return db.execute('SELECT gold FROM character_progress').fetchone()[0], {
                 n:(qty,a,t,v) for n,qty,a,t,v in db.execute(
                     'SELECT slot,additional,attribute,enhance_type,enhance_value FROM character_items WHERE space=0')}
 
     def test_all_options(self):
         """四类属性依次赋予、换成下一类并增幅，检查品质种子和高位标志始终保留。"""
-        self.db=self.root/'characters.sqlite'
+        self.db=self.root/'characters.json'
         kinds=[(1186,1190,300),(1187,1191,300),(1184,1188,5),(1185,1189,5)]
         rows=[(0,9+i,27106,711+i,35,b'',0) for i in range(4)]
         for i,(invest,change,_) in enumerate(kinds):
             rows.extend([(0,41+i,invest,1,0,b'',0),(0,45+i,change,1,0,b'',0)])
         rows.append((0,73,3242,4,0,b'',0))
         p=self.seed(rows)
-        with closing(sqlite3.connect(self.db)) as db,db:
+        with closing(mysql_database.Session(self.db)) as db,db:
             db.execute('UPDATE character_progress SET gold=900000 WHERE character_id=1')
             db.execute('UPDATE character_items SET attribute=32 WHERE item_id=27106')
         test_town_presence.TownPresence.select(self,p,0)
@@ -64,7 +64,7 @@ class UpgradeSession(unittest.TestCase):
     def test_purify_ineligible(self):
         """低等级装备即使带有未净化标记也不能扣除净化书。"""
         p = self.prepare()
-        with closing(sqlite3.connect(self.db)) as db, db:
+        with closing(mysql_database.Session(self.db)) as db, db:
             db.execute('UPDATE character_items SET item_id=27000 WHERE slot=9 AND space=0')
         test_town_presence.TownPresence.select(self,p,0)
         before = self.state()
@@ -136,9 +136,9 @@ class UpgradeSession(unittest.TestCase):
     def test_purify_amplify_wear(self):
         """同一把短剑从未净化拒绝穿戴，到净化、增幅、穿戴并保存原实例。"""
         from reference_dungeon_exe import DungeonMachine, loading_data
-        self.db=self.root/'characters.sqlite'
+        self.db=self.root/'characters.json'
         peer=self.seed([(0,9,27106,711,35,b'',0),(0,41,1183,1,0,b'',0),(0,73,3242,1,0,b'',0)])
-        with closing(sqlite3.connect(self.db)) as db,db:
+        with closing(mysql_database.Session(self.db)) as db,db:
             db.execute("UPDATE characters SET level=55")
             db.execute("UPDATE character_progress SET gold=200000,sp_awarded_level=55")
             db.execute("UPDATE character_items SET enhance_type=128 WHERE slot=9")
@@ -163,17 +163,17 @@ class UpgradeSession(unittest.TestCase):
         k,op,body=equip(1,[])
         self.assertEqual((k,op,body[0]),(1,19,1),body)
         self.assertEqual(peer.receive()[:2],(0,14))
-        with closing(sqlite3.connect(self.db)) as db:
+        with closing(mysql_database.Session(self.db)) as db:
             self.assertEqual(db.execute('SELECT space,slot,item_id,additional,attribute,durability,enhance_type,enhance_value FROM character_items').fetchall(),
                              [(3,9,27106,711,1,35,opt,base)])
 
     def test_mail_to_equipped_amplification(self):
         """同一件邮件附件经领取、净化、扭转、增幅后，在正式客户端穿戴和重登。"""
         from test_npc import ENTER
-        self.db=self.root/'characters.sqlite'
+        self.db=self.root/'characters.json'
         peer=self.seed([(0,41,1183,1,0,b'',0),(0,42,1190,1,0,b'',0),
                         (0,43,1191,1,0,b'',0),(0,73,3242,1,0,b'',0)])
-        with closing(sqlite3.connect(self.db)) as db,db:
+        with closing(mysql_database.Session(self.db)) as db,db:
             db.execute("UPDATE characters SET level=55")
             db.execute("UPDATE character_progress SET gold=200000,sp_awarded_level=55 WHERE character_id=1")
             db.execute("INSERT INTO character_mail(character_id,sender,body,gold,item_id,additional,"
@@ -210,7 +210,7 @@ class UpgradeSession(unittest.TestCase):
         self.assertGreaterEqual(base(report)-base(report['checkpoints']['before']),300)
         again=self.ui(ENTER,'mailagain')[0]
         self.assertEqual(base(again),base(report))
-        with closing(sqlite3.connect(self.db)) as db:
+        with closing(mysql_database.Session(self.db)) as db:
             self.assertEqual(db.execute("SELECT space,slot,additional,attribute,enhance_type,enhance_value "
                                         "FROM character_items WHERE item_id=27106").fetchall(),[(3,9,711,1,kind,300)])
             self.assertEqual(db.execute("SELECT claimed FROM character_mail WHERE item_id=27106").fetchall(),[(1,)])
@@ -243,14 +243,14 @@ class UpgradeSession(unittest.TestCase):
 
     def test_expired_amp_stack(self):
         """增幅选择指定首堆，跨堆时跳过刚到期的中间材料，过期首堆拒绝且不扣款。"""
-        self.db=self.root/'characters.sqlite'
+        self.db=self.root/'characters.json'
         p=self.seed([(0,9,27106,123,35,b'',0),(0,73,3242,1,0,b'',0),
                      (0,74,3242,16,0,b'',0),(0,75,3242,16,0,b'',0),(0,41,10014791,1,0,b'',0)])
-        with closing(sqlite3.connect(self.db)) as db,db:
+        with closing(mysql_database.Session(self.db)) as db,db:
             db.execute('UPDATE character_progress SET gold=200000 WHERE character_id=1')
             db.execute('UPDATE character_items SET attribute=16,enhance_type=1,enhance_value=300 WHERE slot=9')
         test_town_presence.TownPresence.select(self,p,0)
-        with closing(sqlite3.connect(self.db)) as db,db:
+        with closing(mysql_database.Session(self.db)) as db,db:
             db.execute('UPDATE character_items SET expires_at=1 WHERE slot=74')
         old=self.state()
         p.send(83,struct.pack('<BHIH',1,9,27106,74))
@@ -276,10 +276,10 @@ class UpgradeSession(unittest.TestCase):
 
     def high_grade(self,mode,material,ticket,price,count):
         """两个模式在同一品级上独立验证每次请求的响应与实际入库结果。"""
-        self.db=self.root/'characters.sqlite'
+        self.db=self.root/'characters.json'
         p=self.seed([(0,i,27106,123,35,b'',0) for i in range(9,17)]+[
             (0,73,material,1,0,b'',0),(0,74,material,300,0,b'',0),(0,41,ticket,1,0,b'',0)])
-        with closing(sqlite3.connect(self.db)) as db, db:
+        with closing(mysql_database.Session(self.db)) as db, db:
             db.execute('UPDATE character_progress SET gold=2000000')
             db.execute('UPDATE character_items SET attribute=16,enhance_type=?,enhance_value=? WHERE slot BETWEEN 9 AND 16',(mode,300*mode))
         test_town_presence.TownPresence.select(self,p,0)
@@ -325,7 +325,7 @@ class UpgradeSession(unittest.TestCase):
         from test_npc import ENTER, click
         from test_town_presence import enter_street
         self.prepare().close()
-        with closing(sqlite3.connect(self.db)) as db, db:
+        with closing(mysql_database.Session(self.db)) as db, db:
             db.execute('INSERT INTO character_area SELECT character_id,?,0,474,234,5 FROM characters',(town,))
             db.executemany("INSERT INTO dungeon_permissions SELECT character_id,?,1 FROM characters",[(2,),(26,)])
             db.execute("UPDATE character_items SET enhance_type=1,enhance_value=300 WHERE slot=10")
@@ -450,7 +450,7 @@ class UpgradeSession(unittest.TestCase):
         """从赫顿玛尔入口走到市政厅街道，点击 MAP 上的诺顿及他的分解菜单。"""
         from test_npc import ENTER, click
         from test_town_presence import enter_street, walk
-        with closing(sqlite3.connect(self.db)) as db, db:
+        with closing(mysql_database.Session(self.db)) as db, db:
             db.execute('UPDATE characters SET level=60')
             db.execute('INSERT INTO character_area SELECT character_id,2,0,906,245,5 FROM characters')
             db.execute('INSERT INTO dungeon_permissions SELECT character_id,2,1 FROM characters')
@@ -466,7 +466,7 @@ class UpgradeSession(unittest.TestCase):
         from test_npc import click
         from test_skill_quickslot import drag, pointer
         from test_ui_runtime import png
-        self.db = self.root / 'characters.sqlite'
+        self.db = self.root / 'characters.json'
         self.seed([(0, 9, 27001, 221, 35, b'', 0), (0, 10, 27106, 220, 35, b'', 0),
                    (0, 73, 3037, 13, 0, b'', 0)]).close()
 
@@ -529,7 +529,7 @@ class UpgradeSession(unittest.TestCase):
         from test_item_hover import checkpoint, click as press
         from test_npc import click
         from test_skill_quickslot import drag, pointer
-        self.db = self.root / 'characters.sqlite'
+        self.db = self.root / 'characters.json'
         ids = [27001, 27021, 27098, 27106, 27001]
         self.seed([(0, 9+i, item, 220+i, 35, b'', 0) for i, item in enumerate(ids)] +
                   [(0, 73, 3037, 13, 0, b'', 0)]).close()
@@ -595,7 +595,7 @@ class UpgradeSession(unittest.TestCase):
         from test_item_hover import checkpoint, click as press
         from test_npc import click
         self.recipe_fixture(True).close()
-        with closing(sqlite3.connect(self.db)) as db, db:
+        with closing(mysql_database.Session(self.db)) as db, db:
             # 用旧有的无色小晶块堆替换 3166，保证稀有装备的额外产物没有可合并的堆。
             db.execute('UPDATE character_items SET item_id=3037 WHERE item_id=3166 AND space=0')
             db.execute('UPDATE character_items SET enhance_type=0 WHERE slot=9')
@@ -624,7 +624,7 @@ class UpgradeSession(unittest.TestCase):
         from test_inventory_discard import bag
         from test_skill_quickslot import drag
         self.recipe_fixture(True).close()
-        with closing(sqlite3.connect(self.db)) as db, db:
+        with closing(mysql_database.Session(self.db)) as db, db:
             # [grade] 分别为 57 和 3。分解技能降到 1 级后只有后一把能进入确认。
             db.execute('UPDATE character_skills SET level=1 WHERE skill_id=179')
             db.execute('UPDATE character_items SET enhance_type=0 WHERE slot=9')
@@ -659,7 +659,7 @@ class UpgradeSession(unittest.TestCase):
 
     def recipe_fixture(self, full=False):
         """按 5092 七项材料建临时角色，额外准备罗杰第一张配方所需的材料。"""
-        self.db=self.root/'characters.sqlite'
+        self.db=self.root/'characters.json'
         materials=[(3245,10),(3042,3),(3166,140),(3040,3),(3041,3),(3038,3),(3039,3),(3030,1)]
         rows=[(0,9,27106,720,35,b'',0),(0,10,27001,221,35,b'',0)]
         rows.extend((0,73+n,k,v,0,b'',0) for n,(k,v) in enumerate(materials))
@@ -667,7 +667,7 @@ class UpgradeSession(unittest.TestCase):
             rows.extend((0,n,3175,1,0,b'',0) for n in range(81,105))
             rows.extend((0,n,1183,1,0,b'',0) for n in range(41,73))
         peer=self.seed(rows)
-        with closing(sqlite3.connect(self.db)) as db,db:
+        with closing(mysql_database.Session(self.db)) as db,db:
             db.execute('UPDATE character_progress SET gold=200000')
             db.execute('UPDATE character_items SET enhance_type=128 WHERE slot=9')
         return peer
@@ -708,7 +708,7 @@ class UpgradeSession(unittest.TestCase):
 
     def roger_bag(self):
         """填满材料栏，放入三份破旧的皮革和一堆可继续叠加的轻薄的皮革。"""
-        self.db = self.root / 'characters.sqlite'
+        self.db = self.root / 'characters.json'
         items = {76: (3028, 3), 77: (3138, 1)}
         return self.seed([(0, slot, *items.get(slot, (3030, 1)), 0, b'', 0)
                           for slot in range(73, 105)])
@@ -720,7 +720,7 @@ class UpgradeSession(unittest.TestCase):
         from test_town_presence import enter_street, walk
 
         self.roger_bag().close()
-        with closing(sqlite3.connect(self.db)) as db, db:
+        with closing(mysql_database.Session(self.db)) as db, db:
             db.execute('UPDATE character_progress SET gold=300')
             db.execute('UPDATE characters SET level=60')
             db.execute('INSERT INTO character_area SELECT character_id,3,0,474,234,5 FROM characters')
@@ -743,7 +743,7 @@ class UpgradeSession(unittest.TestCase):
     def test_roger_material_capacity(self):
         """罗杰满栏制作先检验失败回滚，再检验补堆和最后一份材料腾出的槽。"""
         peer = self.roger_bag()
-        with closing(sqlite3.connect(self.db)) as db, db:
+        with closing(mysql_database.Session(self.db)) as db, db:
             db.execute('UPDATE character_progress SET gold=450')
         test_town_presence.TownPresence.select(self, peer, 0)
 
@@ -767,7 +767,7 @@ class UpgradeSession(unittest.TestCase):
         self.assertEqual(self.state()[0], 0)
         produce(5057, 1, 10)
         produce(5062, 1, 17)
-        with closing(sqlite3.connect(self.db)) as db:
+        with closing(mysql_database.Session(self.db)) as db:
             self.assertEqual(db.execute(
                 'SELECT slot,item_id,additional FROM character_items WHERE space=0 AND slot IN (76,77) ORDER BY slot'
             ).fetchall(), [(76, 3139, 2), (77, 3138, 2)])
@@ -789,10 +789,10 @@ class UpgradeSession(unittest.TestCase):
             rows.append((0,slot,key,1,0,b'',0))
             costs.update(dict(zip(data[1:15:2],data[2:15:2])))
         rows.extend((0,n,k,v,0,b'',0) for n,(k,v) in enumerate(costs.items(),73))
-        self.db=self.root/'characters.sqlite'
+        self.db=self.root/'characters.json'
         rows.extend((0,slot,27106,700+slot,35,b'',0) for slot in range(9,14))
         peer=self.seed(rows)
-        with closing(sqlite3.connect(self.db)) as db,db:
+        with closing(mysql_database.Session(self.db)) as db,db:
             db.execute('UPDATE character_items SET enhance_type=128 WHERE space=0 AND slot=9')
         test_town_presence.TownPresence.select(self,peer,0)
         for slot in range(41,50):
@@ -801,7 +801,7 @@ class UpgradeSession(unittest.TestCase):
             self.assertEqual((k,op,row[:2]),(1,27,b'\x01\x08'),row)
             self.assertEqual(struct.unpack_from('<BHI',row,2+8*7),(1,slot,1183+slot-41))
             self.assertEqual(peer.receive()[:2],(0,14))
-        with closing(sqlite3.connect(self.db)) as db:
+        with closing(mysql_database.Session(self.db)) as db:
             self.assertEqual(db.execute('SELECT slot,item_id,additional FROM character_items WHERE space=0 AND slot>=41 ORDER BY slot').fetchall(),
                              [(slot,1183+slot-41,1) for slot in range(41,50)])
         # 沿用本次制作的全部九件道具。四个目标轮转一位，确保没有同属性扭转。
@@ -836,7 +836,7 @@ class UpgradeSession(unittest.TestCase):
         from test_npc import ENTER,click
         from test_town_presence import enter_street,walk
         self.recipe_fixture().close()
-        with closing(sqlite3.connect(self.db)) as db,db:
+        with closing(mysql_database.Session(self.db)) as db,db:
             db.execute('INSERT INTO character_area SELECT character_id,4,0,474,234,5 FROM characters')
             db.executemany('INSERT INTO dungeon_permissions SELECT character_id,?,1 FROM characters',[(2,),(26,)])
         def button(k):

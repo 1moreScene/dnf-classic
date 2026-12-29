@@ -16,6 +16,7 @@ import sys
 import tempfile
 import time
 import unittest
+import mysql_database
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -178,7 +179,7 @@ class VscodeLaunchTests(unittest.TestCase):
 
     def run_pair(self, folder, listen):
         """直接执行调试面板调用的同一脚本，使用隔离监听地址与带空格的数据库路径。"""
-        return subprocess.run([*LAUNCH, '--listen', listen, '--database', str(folder/'角色 data.sqlite'), '--window-smoke'], cwd=ROOT, capture_output=True, timeout=45)
+        return subprocess.run([*LAUNCH, '--listen', listen, '--database', str(folder/'角色 data.json'), '--window-smoke'], cwd=ROOT, capture_output=True, timeout=45)
 
     @unittest.skipUnless(os.name=='nt', 'Windows 可执行文件占用')
     def test_running_clients_do_not_lock_build_output(self):
@@ -223,8 +224,9 @@ class VscodeLaunchTests(unittest.TestCase):
         """通过 Windows PowerShell 执行 F5 的同一命令，不更改任何执行策略。"""
         profiles = json.loads((ROOT/'.vscode/launch.json').read_text('utf-8'))['configurations']
         profile = next(item for item in profiles if item['name'] == 'DNF：客户端 + 服务端')
-        with tempfile.TemporaryDirectory(prefix='dnf terminal ') as temporary:
-            database = str(Path(temporary) / '角色 data.sqlite').replace("'", "''")
+        with tempfile.TemporaryDirectory(prefix='dnf terminal ') as temporary, \
+                mysql_database.database(Path(temporary) / '角色 data.json'):
+            database = str(Path(temporary) / '角色 data.json').replace("'", "''")
             command = profile['command'].replace('${workspaceFolder}', ROOT.as_posix())
             command += f" --listen 127.0.0.1:0 --database '{database}' --window-smoke"
             result = subprocess.run(['powershell.exe', '-NoLogo', '-NoProfile', '-Command', command],
@@ -236,9 +238,10 @@ class VscodeLaunchTests(unittest.TestCase):
     @unittest.skipUnless(os.name=='nt', 'Windows 启动脚本')
     def test_restart_server_then_pair(self):
         """用独占随机端口依次执行独立启动和联合启动，验证两次都能替换旧实例。"""
-        with tempfile.TemporaryDirectory(prefix='dnf restart ') as temporary:
+        with tempfile.TemporaryDirectory(prefix='dnf restart ') as temporary, \
+                mysql_database.database(Path(temporary) / '角色 data.json'):
             folder = Path(temporary)
-            db = folder / '角色 data.sqlite'
+            db = folder / '角色 data.json'
             with subprocess.Popen([str(SERVER), '--listen', '127.0.0.1:0', '--database', str(db)],
                                   cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as original:
                 try:
@@ -295,11 +298,12 @@ class VscodeLaunchTests(unittest.TestCase):
     @unittest.skipUnless(os.name=='nt', 'Windows 启动脚本')
     def test_same_name_outside_workspace_is_not_stopped(self):
         """其他目录的同名服务即使协议相同，也不能被当前工作区结束。"""
-        with tempfile.TemporaryDirectory(prefix='dnf other ') as temporary:
+        with tempfile.TemporaryDirectory(prefix='dnf other ') as temporary, \
+                mysql_database.database(Path(temporary) / 'other.json'):
             folder = Path(temporary)
             other = folder / SERVER.name
             shutil.copyfile(SERVER, other)
-            with subprocess.Popen([str(other), '--listen', '127.0.0.1:0', '--database', str(folder/'other.sqlite')],
+            with subprocess.Popen([str(other), '--listen', '127.0.0.1:0', '--database', str(folder/'other.json')],
                                   cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as process:
                 try:
                     address = json.loads(process.stdout.readline())['listening']
@@ -307,14 +311,15 @@ class VscodeLaunchTests(unittest.TestCase):
                     self.assertNotEqual(result.returncode, 0)
                     self.assertIn(f'PID {process.pid}'.encode(), result.stderr)
                     self.assertIsNone(process.poll())
-                    self.assertFalse((folder/'角色 data.sqlite').exists())
+                    self.assertFalse((folder/'角色 data.json').exists())
                 finally:
                     process.terminate()
 
     @unittest.skipUnless(os.name=='nt', 'Windows 启动脚本')
     def test_pair_waits_for_own_server_and_cleans_up_on_client_exit(self):
         """真实服务端监听成功后才创建客户端；客户端实际呈现一帧后两端都退出。"""
-        with tempfile.TemporaryDirectory(prefix='dnf launch ') as temporary:
+        with tempfile.TemporaryDirectory(prefix='dnf launch ') as temporary, \
+                mysql_database.database(Path(temporary) / '角色 data.json'):
             result = self.run_pair(Path(temporary), '127.0.0.1:0')
             self.assertEqual(result.returncode, 0, result.stderr.decode('utf-8', errors='replace'))
             records = [json.loads(line) for line in result.stdout.decode('utf-8').splitlines() if line.startswith('{')]
@@ -336,7 +341,7 @@ class VscodeLaunchTests(unittest.TestCase):
                         ctypes.windll.kernel32.CloseHandle(process)
             self.assertIn(b'controls drawn', result.stderr)
             # 通过与 F5 相同的入口启动新库，首帧不应创建任何开发账号。
-            with closing(sqlite3.connect(Path(temporary) / '角色 data.sqlite')) as database:
+            with closing(mysql_database.Session(Path(temporary) / '角色 data.json')) as database:
                 self.assertEqual(database.execute('SELECT COUNT(*) FROM accounts').fetchone(), (0,))
 
     @unittest.skipUnless(os.name=='nt', 'Windows 启动脚本')

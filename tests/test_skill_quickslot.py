@@ -3,7 +3,7 @@ from viewport import HEIGHT, INSET, WIDTH
 from contextlib import closing
 import json
 import os
-import sqlite3
+import mysql_database
 import unittest
 from unittest.mock import patch
 
@@ -294,7 +294,7 @@ class SkillSlots(unittest.TestCase):
             self.assertEqual(peer.receive(), (1, 7, b'\1\0'))
         peer.close()
         self.stop()
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             # 模拟只有技能等级而尚无槽号的旧角色，不改第一人的布局。
             db.execute('DELETE FROM character_skill_slots WHERE character_id IN '
                        '(SELECT character_id FROM characters WHERE slot_index=3)')
@@ -496,7 +496,7 @@ class SkillSlots(unittest.TestCase):
         peer.roster()
         peer.create('灰显条件')
         peer.close()
-        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db, db:
             db.execute('UPDATE characters SET level=60,grow_type=1')
             for skill, slot in [(72, 216), (73, 217)]:
                 db.execute('INSERT INTO character_skills SELECT character_id,?,1 FROM characters', (skill,))

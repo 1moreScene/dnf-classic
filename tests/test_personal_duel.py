@@ -1,6 +1,6 @@
 """从临时存档进普通频道，核对 M 窗口的战绩、胜率与换角清理。"""
 from contextlib import closing
-import sqlite3
+import mysql_database
 import struct
 import unittest
 
@@ -62,7 +62,7 @@ class PersonalDuel(unittest.TestCase):
                 actions += [tap('M')] + RETURN + [tap('ArrowRight'), tap('Enter'), dict(type='wait_server')]
             actions += [tap('M'), save(suffix)]
         owner.close()
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
             for suffix, wins, losses, grade, _ in rows:
                 db.execute('UPDATE characters SET pvp_grade=? WHERE name=?', (grade, '战绩'+suffix))
                 if wins or losses:

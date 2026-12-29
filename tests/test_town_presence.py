@@ -5,7 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
-import sqlite3
+import mysql_database
 import struct
 import time
 import unittest
@@ -66,7 +66,9 @@ class TownPresence(unittest.TestCase):
         kind, opcode, selection = peer.receive()
         self.assertEqual((kind, opcode, selection[0]), (1, 4, 1))
         peer.actor = struct.unpack_from('<H', selection, 9)[0]
-        peer.identity = peer.read_player_sync()[4][1]
+        packets = peer.read_player_sync()
+        peer.identity = packets[4][1]
+        peer.details = packets[6][1]
         peer.activity = struct.pack('<BHB', 1, peer.actor, 0)
         peer.send(37, position(474, 234, speed=0))
         room = area(peer.actor, 1, 474, 234)
@@ -158,15 +160,15 @@ class TownPresence(unittest.TestCase):
         self.assertEqual(b.actor, old_actor)
         self.assertNotEqual(b.identity, old_identity)
         self.cross(b, street, 0, 785, 158, [(a, aa)])
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
-            db.execute('UPDATE characters SET level=19 WHERE name=?', ('换角丁',))
-        b.send(0)
-        updated = b.receive()
-        self.assertEqual(updated[:2], (0, 2))
+        # MySQL 离线改库不推送，使用频道的真实升级提交同步街道观察者。
+        from test_chat_gm import ChatGM
+        ChatGM().send_gm(b, '//level 19')
+        frames = [b.receive() for _ in range(3)]
+        updated, = [f for f in frames if f[:2] == (0, 2) and f[2][0] == 0]
         self.assertNotEqual(updated[2], old_identity)
         self.assertEqual(a.receive(), updated)
         self.assertEqual(a.receive(), (0, 3, b.activity))
-        self.assertEqual([b.receive()[1] for _ in range(2)], [37, 2])
+        self.assertEqual([op for k, op, _ in frames if op in (2, 37)], [37, 2, 2])
         b.close()
         self.assertEqual(a.receive(), (0, 6, struct.pack('<H', old_actor)))
 
@@ -227,7 +229,7 @@ class TownPresence(unittest.TestCase):
         self.assertEqual(creator.create('街道甲', 0)[0], b'\1')
         self.assertEqual(creator.create('街道乙', 1)[0], b'\1')
         creator.close()
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
             db.execute('UPDATE characters SET level=19 WHERE name=?', ('街道乙',))
         ready = self.root/'ready.png'
         together = self.root/'together.png'

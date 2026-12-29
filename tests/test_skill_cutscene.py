@@ -5,7 +5,7 @@ import json
 import os
 from pathlib import Path
 import shutil
-import sqlite3
+import mysql_database
 import subprocess
 import tempfile
 import unittest
@@ -39,7 +39,7 @@ class SkillCutSceneSession(unittest.TestCase):
         peer.roster()
         self.assertEqual(peer.create("插图验证")[0], b"\1")
         peer.close()
-        with closing(sqlite3.connect(self.root / "characters.sqlite")) as db, db:
+        with closing(mysql_database.Session(self.root / "characters.json")) as db, db:
             db.execute("UPDATE characters SET level=60,grow_type=17")
             db.execute("INSERT INTO character_skills SELECT character_id,86,1 FROM characters")
             db.execute("INSERT INTO character_skill_slots SELECT character_id,86,216 FROM characters")

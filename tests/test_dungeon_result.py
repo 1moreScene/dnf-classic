@@ -2,7 +2,7 @@
 from viewport import INSET, check_frame
 import json
 import os
-import sqlite3
+import mysql_database
 import subprocess
 import time
 import unittest
@@ -40,8 +40,8 @@ class Result(unittest.TestCase):
             p.send(4, bytes(1))
             self.assertEqual(p.receive()[:2], (1, 4))
             p.read_player_sync()
-        db_path = self.root / 'characters.sqlite'
-        with closing(sqlite3.connect(db_path)) as db, db:
+        db_path = self.root / 'characters.json'
+        with closing(mysql_database.Session(db_path)) as db, db:
             db.execute("UPDATE character_progress SET gold=100000")
             if action == 2:
                 db.execute("INSERT INTO character_items(character_id,space,slot,item_id,additional,durability) "
@@ -102,7 +102,7 @@ class Result(unittest.TestCase):
 
         def gold():
             """只读角色当前实际余额。"""
-            with closing(sqlite3.connect(db_path)) as db:
+            with closing(mysql_database.Session(db_path)) as db:
                 return db.execute('SELECT gold FROM character_progress').fetchone()[0]
 
         with self.assertRaises(Cleared):
@@ -192,7 +192,7 @@ class Result(unittest.TestCase):
             (target / 'result-menu-cards.png').write_bytes((folder / 'result-cards.png').read_bytes())
         if action == 2:
             self.assertEqual(gold(), before-96)
-            with closing(sqlite3.connect(db_path)) as db:
+            with closing(mysql_database.Session(db_path)) as db:
                 row = db.execute('SELECT additional,durability FROM character_items WHERE space=0 AND slot=3').fetchone()
                 self.assertEqual(row, (911, 35))
         frame(dict(ms=32, click=[485, 86+30*action]))

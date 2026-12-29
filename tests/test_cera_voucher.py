@@ -1,7 +1,7 @@
-"""以临时频道及 SQLite 核对购物券扣减、账号点券和通知顺序。"""
+"""以临时频道及 MySQL 核对购物券扣减、账号点券和通知顺序。"""
 from contextlib import closing
 import csv
-import sqlite3
+import mysql_database
 import struct
 import unittest
 
@@ -34,7 +34,7 @@ class CeraVoucher(unittest.TestCase):
         self.assertEqual(sum(r['状态'] == '待支持' and bool(r['权益编号']) for r in rows), 2)
         self.assertEqual(sum(r['状态']=='账号生效' for r in rows),21)
         peer = self.enter([(41+i, key, 1) for i, (key, _) in enumerate(vouchers)])
-        with closing(sqlite3.connect(self.path)) as db:
+        with closing(mysql_database.Session(self.path)) as db:
             balance, = db.execute('SELECT cera FROM account_currency').fetchone()
             gold = db.execute('SELECT gold FROM character_progress').fetchall()
             for slot, (_, amount) in enumerate(vouchers, 41):
@@ -51,16 +51,18 @@ class CeraVoucher(unittest.TestCase):
     def test_rollback_and_cap(self):
         """验证上锁、陈旧快照、过期、余额行缺失回滚及参考服二十亿封顶。"""
         peer = self.enter([(3, 740, 2)])
-        with closing(sqlite3.connect(self.path)) as db:
+        with closing(mysql_database.Session(self.path)) as db:
             for sql in ('INSERT INTO character_item_locks SELECT character_id,0,3,0 FROM characters',
                         'DELETE FROM character_item_locks; UPDATE character_items SET additional=3',
                         'UPDATE character_items SET additional=2,expires_at=1',
                         'UPDATE character_items SET expires_at=0; DELETE FROM account_currency'):
-                db.executescript(sql)
+                with db:
+                    for statement in sql.split(';'):
+                        db.execute(statement)
                 peer.send(32, b'\3\0')
                 self.assertEqual(peer.receive(), (1, 32, b'\0\x13'))
             self.assertEqual(db.execute('SELECT additional FROM character_items').fetchone(), (2,))
-            db.executescript('INSERT INTO account_currency SELECT account_id,1999999999 FROM characters')
+            db.execute('INSERT INTO account_currency SELECT account_id,1999999999 FROM characters')
             peer.send(32, b'\3\0')
             self.assertEqual(peer.receive()[2][0], 1)
             self.notice(peer, 3, 2000000000, 740)
@@ -97,12 +99,12 @@ class CeraVoucher(unittest.TestCase):
         self.assertEqual(peer.receive(), (0, 30, b''))
         peer.send(47, struct.pack('<HBI', 3, 0, check ^ 1))
         self.assertEqual(peer.receive(), (1, 47, b'\0\x13\0'))
-        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db:
-            db.executescript('DELETE FROM account_currency')
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db:
+            db.execute('DELETE FROM account_currency')
             peer.send(47, body)
             self.assertEqual(peer.receive(), (1, 47, b'\0\x13\0'))
             self.assertEqual(db.execute('SELECT additional FROM character_items WHERE item_id=133').fetchone(), (1,))
-            db.executescript('INSERT INTO account_currency SELECT account_id,0 FROM characters')
+            db.execute('INSERT INTO account_currency SELECT account_id,0 FROM characters')
         peer.send(47, body)
         self.assertEqual(peer.receive(), (1, 47, b'\1\3\0\0'))
         self.notice(peer, 3, 5000)

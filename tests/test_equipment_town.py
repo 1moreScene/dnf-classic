@@ -2,7 +2,7 @@
 from collections import Counter
 from contextlib import closing
 from hashlib import sha256
-import sqlite3
+import mysql_database
 import struct
 import sys
 import unittest
@@ -102,7 +102,7 @@ class TownEquipment(unittest.TestCase):
     def equip(self, items, stamina=100):
         """仅在临时数据库装入穿戴实例，属性和效果由生产代码从 PVF 取得。"""
         self.create()
-        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db, db:
             db.execute('UPDATE characters SET level=60')
             db.execute('UPDATE character_progress SET stamina=?', (stamina,))
             db.executemany('INSERT INTO character_items(character_id,space,slot,item_id,durability) '

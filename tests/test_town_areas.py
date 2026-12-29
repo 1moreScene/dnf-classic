@@ -5,7 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
-import sqlite3
+import mysql_database
 import struct
 import subprocess
 import tempfile
@@ -206,7 +206,7 @@ class TownAreas(unittest.TestCase):
 
 
 class Travel(unittest.TestCase):
-    """沿用临时账号、随机端口与独立 SQLite 夹具。"""
+    """沿用临时账号、随机端口与独立 MySQL 夹具。"""
     setUp = characters.CharacterTests.setUp
     start = characters.CharacterTests.start
     stop = characters.CharacterTests.stop
@@ -238,7 +238,7 @@ class Travel(unittest.TestCase):
         peer.roster()
         for name in ('跨城测试', '留在防线'):
             self.assertEqual(peer.create(name)[0], b'\1')
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             with db:
                 db.execute('INSERT INTO dungeon_permissions SELECT character_id,2,1 FROM characters WHERE slot_index=0')
             self.select_gate(peer, 0, 1, 1, 1, True)
@@ -278,11 +278,11 @@ class Travel(unittest.TestCase):
         peer = self.peer()
         peer.roster()
         self.assertEqual(peer.create('城镇入口')[0], b'\1')
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             for saved, town, area in [(3, 3, 2), (4, 4, 1), (5, 5, 1), (6, 6, 4), (7, 2, 5), (8, 2, 5)]:
                 with self.subTest(saved=saved):
                     with db:
-                        db.execute('INSERT OR REPLACE INTO character_area '
+                        db.execute('REPLACE INTO character_area '
                                    'SELECT character_id,?,0,100,200,4 FROM characters', (saved,))
                     self.select_gate(peer, 0, saved, town, area)
                     peer.send(7)
@@ -376,7 +376,7 @@ class Travel(unittest.TestCase):
         peer.roster()
         peer.create('往返测试')
         peer.close()
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             db.execute('UPDATE characters SET level=2')
             db.commit()
         events = [dict(type='wait_server'), dict(type='key', key='Enter'), dict(type='wait_server')]
@@ -434,7 +434,7 @@ class Travel(unittest.TestCase):
         self.assertIn('npc-dialog:body', states['restricted']['control_names'])
         self.assertNotIn('message-title', states['restricted']['control_names'])
         self.assertEqual(states['restricted']['town']['entry']['town'], 1)
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             self.assertEqual(db.execute('SELECT town,area FROM character_area').fetchone(), (1,0))
 
     def test_locked_and_escape(self):

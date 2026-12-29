@@ -1,7 +1,7 @@
 """隔离原指令、真实回环频道、离屏输入和临时库存检查。"""
 from contextlib import closing
 import csv
-import sqlite3
+import mysql_database
 import struct
 import subprocess
 import sys
@@ -102,7 +102,7 @@ class BoosterSession(unittest.TestCase):
 
     def enter(self, rows):
         """以初始库存完成选角和进城，保留对应数据库供事务断言。"""
-        self.path = self.root / 'characters.sqlite'
+        self.path = self.root / 'characters.json'
         peer = self.seed([(0, slot, item, amount, 0, b'', 0) for slot, item, amount in rows])
         test_town_presence.TownPresence.select(self, peer, 0)
         return peer
@@ -128,7 +128,7 @@ class BoosterSession(unittest.TestCase):
             batch.append(entry)
             draws += size
         for batch in batches+[batch]:
-            with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+            with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
                 db.execute('DELETE FROM character_items')
                 db.executemany('INSERT INTO character_items(character_id,space,slot,item_id,additional) '
                                'SELECT character_id,0,?,?,1 FROM characters',
@@ -186,7 +186,7 @@ class BoosterSession(unittest.TestCase):
             kind, code, body = p.receive()
             self.assertEqual((kind, code), (0, 14))
             self.assertIn(struct.pack('<HII', 49, 15, 2-left), body)
-        with closing(sqlite3.connect(self.path)) as db:
+        with closing(mysql_database.Session(self.path)) as db:
             self.assertEqual(db.execute('SELECT slot FROM character_items WHERE item_id=100000000').fetchall(), [])
             self.assertEqual(db.execute('SELECT count(*) FROM character_items WHERE slot between 42 and 48').fetchone(), (7,))
 
@@ -205,7 +205,7 @@ class BoosterSession(unittest.TestCase):
             kind, op, body = peer.receive()
             self.assertEqual((kind, op, struct.unpack_from('<BH', body)), (0, 14, (1, count)))
             self.assertEqual(peer.receive()[:2], (0, 14))
-            with closing(sqlite3.connect(self.path)) as db:
+            with closing(mysql_database.Session(self.path)) as db:
                 items = db.execute('SELECT item_id,expires_at-acquired_at,durability,avatar_sockets '
                                    'FROM character_items WHERE space=1 ORDER BY slot DESC LIMIT ?', (count,)).fetchall()
             self.assertCountEqual([row[0] for row in items], awards)
@@ -220,7 +220,7 @@ class BoosterSession(unittest.TestCase):
         test_town_presence.TownPresence.select(self, peer, 0)
         peer.send(170, struct.pack('<H', 41))
         self.assertEqual(peer.receive(), (1, 170, b'\0\4'))
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             self.assertEqual(db.execute('SELECT item_id,count(*) FROM character_items '
                                         'GROUP BY item_id ORDER BY item_id').fetchall(), [(7388, 1), (39000, 104)])
 
@@ -241,7 +241,7 @@ class BoosterSession(unittest.TestCase):
         p = self.enter([(41, 7268, 1)] + [(i, 15, 1) for i in range(42, 73)])
         p.send(170, b')\0')
         self.assertEqual(p.receive(), (1, 170, b'\0\4'))
-        with closing(sqlite3.connect(self.path)) as db:
+        with closing(mysql_database.Session(self.path)) as db:
             self.assertEqual(db.execute('SELECT item_id,additional FROM character_items WHERE slot=41').fetchone(), (7268, 1))
             self.assertEqual(db.execute('SELECT count(*) FROM character_items WHERE item_id=15').fetchone(), (31,))
 
@@ -268,7 +268,7 @@ class BoosterSession(unittest.TestCase):
         kind, code, body = p.receive()
         self.assertEqual((kind, code, body[:9], len(body)), (1, 170, struct.pack('<BHIH', 1, 43, 0, 3), 33))
         self.assertEqual(p.receive()[:2], (0, 14))
-        with closing(sqlite3.connect(self.path)) as db:
+        with closing(mysql_database.Session(self.path)) as db:
             self.assertEqual(db.execute('SELECT item_id,additional FROM character_items WHERE space=7 ORDER BY slot').fetchall(),
                              [(24, 200), (25, 2)])
             item, seed = db.execute('SELECT item_id,additional FROM character_items WHERE space=0 AND slot=9').fetchone()
@@ -278,7 +278,7 @@ class BoosterSession(unittest.TestCase):
     def test_coins(self):
         """复活币发到余额，不生成普通复活币物品。"""
         p = self.enter([(41, 761, 1)])
-        with closing(sqlite3.connect(self.path)) as db:
+        with closing(mysql_database.Session(self.path)) as db:
             before, = db.execute('SELECT revival_coins FROM character_progress').fetchone()
             p.send(170, b')\0')
             self.assertEqual(p.receive(), (1, 170, struct.pack('<BHIHIIII', 1, 41, 0, 2, 1, 30, 8, 150)))

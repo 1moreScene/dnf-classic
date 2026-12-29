@@ -4,7 +4,7 @@ from contextlib import closing
 import json
 from pathlib import Path
 import re
-import sqlite3
+import mysql_database
 import struct
 import subprocess
 import tempfile
@@ -136,7 +136,7 @@ class EquipmentScripts(unittest.TestCase):
                 data[self.archive.body + self.archive.by_path[name]['offset']] ^= 1
                 path.write_bytes(data)
                 del data
-                db = Path(root)/(Path(name).stem+'.sqlite')
+                db = Path(root)/(Path(name).stem+'.json')
                 args = [characters.SERVER, '--pvf', path, '--database', db, '--listen', '127.0.0.1:0']
                 result = subprocess.run([*args, '--verify-pvf'], capture_output=True, timeout=60)
                 self.assertNotEqual(result.returncode, 0)
@@ -148,7 +148,7 @@ class EquipmentScripts(unittest.TestCase):
                     self.assertIn(name.encode(), result.stderr.lower())
                     self.assertFalse(db.exists())
                 else:
-                    with subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
+                    with mysql_database.database(db), subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
                         try:
                             self.assertIn('listening', json.loads(proc.stdout.readline()))
                         finally:
@@ -213,7 +213,7 @@ class EquipmentSession(unittest.TestCase):
 
     def insert(self, slot, item, look=0, sockets=b'', space=3):
         """用测试库设置一条穿戴或库存记录。"""
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
             db.execute('DELETE FROM character_items')
             db.execute('INSERT INTO character_items(character_id,space,slot,item_id,look,avatar_sockets) '
                        'SELECT character_id,?,?,?,?,? FROM characters', (space,slot,item,look,sockets))
@@ -237,7 +237,7 @@ class EquipmentSession(unittest.TestCase):
         p=self.peer()
         p.roster()
         p.create("装扮甲")
-        with closing(sqlite3.connect(self.root/"characters.sqlite")) as db, db:
+        with closing(mysql_database.Session(self.root/"characters.json")) as db, db:
             db.executemany("INSERT INTO character_items(character_id,space,slot,item_id,additional,durability,avatar_sockets,expires_at) "
                            "SELECT character_id,?,?,?,?,?,?,? FROM characters", rows)
         return p
@@ -268,14 +268,14 @@ class EquipmentSession(unittest.TestCase):
             for kind in [0,1]:
                 packet=p.receive()
                 self.assertEqual((packet[0],packet[1],packet[2][0]),(0,2,kind))
-        with closing(sqlite3.connect(self.root/"characters.sqlite")) as db:
+        with closing(mysql_database.Session(self.root/"characters.json")) as db:
             self.assertEqual(db.execute("SELECT space,slot,item_id,durability,avatar_sockets FROM character_items").fetchall(),[(1,4,39000,1,filled)])
 
     def test_public_equipment(self):
         """另一客户端只收 USERINFO0，透明帽换位使用刚换下装扮的外观。"""
         from test_town_presence import TownPresence,position
         a=self.seed([(1,4,42600,1,0,b"",0),(3,0,39000,1,0,b"",0)])
-        with closing(sqlite3.connect(self.root/"characters.sqlite")) as db,db:
+        with closing(mysql_database.Session(self.root/"characters.json")) as db,db:
             db.execute("UPDATE characters SET level=30")
         a.create("旁观乙",1)
         b=self.peer()
@@ -297,7 +297,7 @@ class EquipmentSession(unittest.TestCase):
         # 以有应答的命令作为队列边界，额外身份不能留给下一条业务通知。
         b.send(0xfffe, b'\x0a')
         self.assertEqual(b.receive(), (1, 0xfffe, bytes([0, 19])))
-        with closing(sqlite3.connect(self.root/"characters.sqlite")) as db:
+        with closing(mysql_database.Session(self.root/"characters.json")) as db:
             self.assertEqual(db.execute("SELECT space,item_id,look FROM character_items ORDER BY space").fetchall(),
                              [(1,39000,0),(3,42600,39000)])
 
@@ -305,15 +305,15 @@ class EquipmentSession(unittest.TestCase):
         """绝对过期、限时到期与在线卸下，保持永久装扮。"""
         from test_town_presence import TownPresence
         p=self.seed([(3,0,39000,1,0,b"",0),(1,5,39167,1,0,b"",0),(1,6,39072,1,0,b"",0)])
-        with closing(sqlite3.connect(self.root/"characters.sqlite")) as db,db:
-            db.execute("UPDATE character_items SET expires_at=unixepoch()+3 WHERE space=3")
+        with closing(mysql_database.Session(self.root/"characters.json")) as db,db:
+            db.execute("UPDATE character_items SET expires_at=UNIX_TIMESTAMP()+3 WHERE space=3")
         p.sock.settimeout(12)
         TownPresence.select(self,p,0)
         self.assertIn(struct.pack("<I",39000),p.identity)
         for subtype in [0,1]:
             kind,op,body=p.receive()
             self.assertEqual((kind,op,body[0]),(0,2,subtype))
-        with closing(sqlite3.connect(self.root/"characters.sqlite")) as db:
+        with closing(mysql_database.Session(self.root/"characters.json")) as db:
             self.assertEqual(db.execute("SELECT item_id FROM character_items").fetchall(),[(39072,)])
 
     def test_dev_seed(self):
@@ -322,17 +322,18 @@ class EquipmentSession(unittest.TestCase):
         self.seed([]).close()
         self.stop()
         self.start('--dev-seed-items')
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             self.assertEqual(db.execute('SELECT count(*) FROM character_items').fetchone(), (0,))
             # 强制首堆徽章写入失败，前面的装扮和角色必须一起回滚。
-            db.execute("CREATE TRIGGER fail_seed BEFORE INSERT ON character_items WHEN NEW.space=0 "
-                       "BEGIN SELECT RAISE(ABORT,'test rollback'); END")
+            mysql_database.ddl(self.root/'characters.json',
+                               "CREATE TRIGGER fail_seed BEFORE INSERT ON character_items FOR EACH ROW "
+                               "BEGIN IF NEW.space=0 THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='test rollback'; END IF; END")
             p = self.peer()
             p.roster()
             with self.assertRaises((EOFError, ConnectionError)):
                 p.create('回滚甲')
             p.close()
-            db.execute('DROP TRIGGER fail_seed')
+            mysql_database.ddl(self.root/'characters.json', 'DROP TRIGGER fail_seed')
             self.assertEqual(db.execute('SELECT count(*) FROM characters').fetchone(), (1,))
             self.assertEqual(db.execute('SELECT count(*) FROM character_items').fetchone(), (0,))
             p = self.peer()
@@ -366,7 +367,7 @@ class EquipmentSession(unittest.TestCase):
             # 模拟已消耗一堆徽章，重登时不能补发。
             with db:
                 db.execute('DELETE FROM character_items WHERE slot=169')
-            before = db.execute('SELECT * FROM character_items ORDER BY rowid').fetchall()
+            before = db.execute('SELECT * FROM character_items ORDER BY character_id,space,slot').fetchall()
             p = self.peer()
             p.roster()
             TownPresence.select(self, p, 1)
@@ -376,7 +377,7 @@ class EquipmentSession(unittest.TestCase):
             p = self.peer()
             p.roster()
             self.assertEqual(p.create('关闭甲')[0], bytes([1]))
-            self.assertEqual(db.execute('SELECT * FROM character_items ORDER BY rowid').fetchall(), before)
+            self.assertEqual(db.execute('SELECT * FROM character_items ORDER BY character_id,space,slot').fetchall(), before)
 
     def test_avatar_skill_level(self):
         """真实穿脱上衣 40601 的第二项，核对上挑等级、说明、数字像素和持久化学习表。"""
@@ -413,7 +414,7 @@ class EquipmentSession(unittest.TestCase):
             for y in range(441, 450):
                 start = (WIDTH*y + INSET + 417)*3
                 self.assertEqual(actual[start:start+54], ref.canvas[start:start+54], (name, y))
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             self.assertEqual(db.execute('SELECT level FROM character_skills WHERE skill_id=46').fetchall(), [(1,)])
 
     def test_worn_skill_dungeon(self):
@@ -424,7 +425,7 @@ class EquipmentSession(unittest.TestCase):
         TownPresence.select(self, peer, 0)
         peer.close()
         # 只在隔离库内构造临近 SKL 绝对上限的学习记录。
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
             self.assertEqual(db.execute("UPDATE character_skills SET level=19 WHERE skill_id=46").rowcount, 1)
         events = gate_events()
         events[3:3] = drag((420, 452), (389, 416))
@@ -523,7 +524,7 @@ class EquipmentSession(unittest.TestCase):
         move(1,(5,0),(4,39000),first)
         move(1,(5,0),(4,39000),value(231)^1)
         move(1,(5,0),(4,39000),value(231),True)
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             self.assertEqual(db.execute('SELECT slot,item_id,additional FROM character_items ORDER BY slot').fetchall(),
                              [(3,27000,43),(5,39000,1),(170,2051,1),(231,2050,3)])
 
@@ -595,7 +596,7 @@ class EquipmentSession(unittest.TestCase):
         """同部位替换和卸到占用格，确认两件装扮各自的镶嵌数据和来源不混淆。"""
         filled = struct.pack('<HIHI',1,2050,1,0) + bytes(18)
         self.seed([(3,0,39000,1,1,filled,0),(1,0,42600,1,0,b'',0)]).close()
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
             db.execute('UPDATE characters SET level=30')
         events = [dict(type='wait_server'), dict(type='key',key='Enter'),dict(type='wait_server'),
                   dict(type='key',key='I'),dict(type='click',control='inventory:kind:1')]
@@ -724,7 +725,7 @@ class EquipmentSession(unittest.TestCase):
         p = self.seed([])
         p.create('重名乙', 1)
         p.close()
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
             db.execute('UPDATE characters SET level=30')
             db.executemany('INSERT INTO character_items(character_id,space,slot,item_id) '
                            'SELECT character_id,3,?,? FROM characters WHERE job=?',
@@ -741,7 +742,7 @@ class EquipmentSession(unittest.TestCase):
         self.seed([(3,slot,item,1,0,b"",0) for slot,item in zip([0,1,2,7],[39020,39452,39816,41525])]).close()
         for remove,delta in [([7,2],5),([0],15)]:
             if delta==15:
-                with closing(sqlite3.connect(self.root/"characters.sqlite")) as db,db:
+                with closing(mysql_database.Session(self.root/"characters.json")) as db,db:
                     db.execute("DELETE FROM character_items")
                     db.executemany("INSERT INTO character_items(character_id,space,slot,item_id) SELECT character_id,3,?,? FROM characters",
                                    enumerate([39081,39520,39865,40730,41129,41905,40261,41464]))
@@ -765,7 +766,7 @@ class EquipmentSession(unittest.TestCase):
         self.seed([(3, 9, 27000, 0, 17, b'', 0)]).close()
         rect = (56, 54, 129, 147)
         for level, option in [(0, 0), (1, 0), (12, 0), (12, 4), (15, 0), (21, 4)]:
-            with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+            with closing(mysql_database.Session(self.root / 'characters.json')) as db, db:
                 db.execute('UPDATE characters SET level=60')
                 db.execute('UPDATE character_items SET attribute=?, enhance_type=?, enhance_value=?',
                            (level, option, 17 if option else 0))
@@ -787,7 +788,7 @@ class EquipmentSession(unittest.TestCase):
         """城镇中原地换同编号的增幅、强化与普通武器，武器层随换装应答刷新。"""
         from test_item_hover import OPEN, checkpoint
         self.seed([(space, slot, 27000, 0, 17, b'', 0) for space, slot in [(0,9),(0,10),(3,9)]]).close()
-        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db, db:
             db.execute('UPDATE characters SET level=60')
             db.execute('UPDATE character_items SET attribute=12,enhance_type=3,enhance_value=17 WHERE space=3')
             db.execute('UPDATE character_items SET attribute=44 WHERE space=0 AND slot=9')
@@ -801,9 +802,9 @@ class EquipmentSession(unittest.TestCase):
             self.assertEqual([s['weapon_attribute'] for s in states if 'weapon_attribute' in s], expected, name)
 
     def test_upgrade_appearance(self):
-        """实例经 SQLite 和 USERINFO1 到面板，验证独立追加及智力未重复结算。"""
+        """实例经 MySQL 和 USERINFO1 到面板，验证独立追加及智力未重复结算。"""
         self.seed([(3,9,27000,0,17,b'',0)]).close()
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
             db.execute('UPDATE characters SET level=30')
             db.execute('UPDATE character_items SET attribute=12, enhance_type=4, enhance_value=17')
         report, _ = self.ui([dict(type='wait_server'), dict(type='key', key='Enter'),

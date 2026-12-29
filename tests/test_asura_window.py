@@ -2,7 +2,7 @@
 from contextlib import closing
 import json
 import os
-import sqlite3
+import mysql_database
 from statistics import median, mean, quantiles
 import subprocess
 import unittest
@@ -70,10 +70,10 @@ class AsuraWindow(unittest.TestCase):
         peer.roster()
         self.assertEqual(peer.create('波动测试')[0], b'\1')
         peer.close()
-        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db, db:
             db.execute('UPDATE characters SET level=60,grow_type=4')
-            db.execute('INSERT OR REPLACE INTO character_skills SELECT character_id,52,10 FROM characters')
-            db.execute('INSERT OR REPLACE INTO character_skill_slots SELECT character_id,52,216 FROM characters')
+            db.execute('REPLACE INTO character_skills SELECT character_id,52,10 FROM characters')
+            db.execute('REPLACE INTO character_skill_slots SELECT character_id,52,216 FROM characters')
         idle = self.sample(False)
         active = self.sample(True)
         self.assertGreater(median(r['controls'] for r in active), median(r['controls'] for r in idle))

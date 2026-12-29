@@ -1,6 +1,6 @@
 """用真实频道与移动端触点入口回放 HUD，不依赖系统窗口或在线角色。"""
 from contextlib import closing
-import sqlite3
+import mysql_database
 import unittest
 
 import test_mobile_touch as touch
@@ -41,8 +41,8 @@ class TouchHud(unittest.TestCase):
     def test_empty_fatigue(self):
         """疲劳耗尽后图标仍完整，等级区和说明区各自独立，点图标不会使用道具。"""
         self.create()
-        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
-            db.execute('UPDATE characters SET level=60, fatigue_day=(unixepoch()+7200)/86400, used_fatigue=156')
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db, db:
+            db.execute('UPDATE characters SET level=60, fatigue_day=(UNIX_TIMESTAMP()+7200) DIV 86400, used_fatigue=156')
             db.execute('INSERT INTO character_items(character_id,space,slot,item_id,additional,durability) '
                        'SELECT character_id,0,3,7518,1,0 FROM characters')
         icon = (LEFT + 180, 61)
@@ -60,16 +60,16 @@ class TouchHud(unittest.TestCase):
         self.assertEqual(controls['hud:fatigue-value']['text'], '0/156')
         self.assertIsNone(controls['hud:fatigue'].get('clip'))
         self.assertEqual(controls['hud:fatigue']['size'], [16, 16])
-        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db:
             self.assertEqual(db.execute('SELECT additional FROM character_items WHERE item_id=7518').fetchone(), (1,))
 
     def test_status_and_notice(self):
         """经验药和虚弱同时出现，轻点图标显示来源与时长，通知仍能打开原恢复弹窗。"""
         self.create()
-        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db, db:
             db.execute('UPDATE character_progress SET stamina=19')
             db.execute('INSERT INTO character_timed_items(character_id,item_id,kind,group_id,expires_at) '
-                       'SELECT character_id,7559,1,?,unixepoch()+600 FROM characters', ((1 << 32) | 99,))
+                       'SELECT character_id,7559,1,?,UNIX_TIMESTAMP()+600 FROM characters', ((1 << 32) | 99,))
         buff, stamina = (LEFT + 35, 94), (LEFT + 266, 35)
         events = [
             *touch.ENTER, touch.save('hud-buff', self.root),

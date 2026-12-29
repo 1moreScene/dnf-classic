@@ -2,7 +2,7 @@
 from viewport import INSET, WIDTH
 from contextlib import closing
 from reference_attributes_exe import OriginalAttributes
-import sqlite3
+import mysql_database
 import struct
 import time
 import unittest
@@ -72,7 +72,7 @@ class ReturnTown(unittest.TestCase):
 
     def db(self):
         """每次断言都读取已提交的数据。"""
-        return sqlite3.connect(self.root / 'characters.sqlite')
+        return mysql_database.Session(self.root / 'characters.json')
 
     def enter(self, level, diamond=0, stamina=100):
         """从选角进入洛兰首房，返回原连接。"""
@@ -131,7 +131,7 @@ class ReturnTown(unittest.TestCase):
         self.back(p, 13, 188)
         self.start_room(p)
         with closing(self.db()) as db, db:
-            db.execute('UPDATE account_premiums SET expires_at=unixepoch()')
+            db.execute('UPDATE account_premiums SET expires_at=UNIX_TIMESTAMP()')
         self.back_expired(p)
 
     def back_expired(self, p):
@@ -147,7 +147,7 @@ class ReturnTown(unittest.TestCase):
         self.command(p, 7, expect=bytes([1, 0]))
         with closing(self.db()) as db, db:
             self.assertEqual(db.execute('SELECT stamina FROM character_progress').fetchone(), (10,))
-            db.execute('UPDATE character_progress SET stamina_updated_at=unixepoch()-18')
+            db.execute('UPDATE character_progress SET stamina_updated_at=UNIX_TIMESTAMP()-18')
         self.select(p, 0)
         with closing(self.db()) as db:
             self.assertEqual(db.execute('SELECT stamina FROM character_progress').fetchone(), (13,))
@@ -207,9 +207,9 @@ class ReturnTown(unittest.TestCase):
             with self.subTest(remaining=remaining, maximum=maximum):
                 with closing(self.db()) as db, db:
                     if maximum == 188:
-                        db.execute('INSERT INTO account_premiums SELECT account_id,256,unixepoch()+3600 FROM characters')
+                        db.execute('INSERT INTO account_premiums SELECT account_id,256,UNIX_TIMESTAMP()+3600 FROM characters')
                         db.execute('UPDATE character_premium_effects SET active=1 WHERE service_id=256')
-                    db.execute('UPDATE characters SET fatigue_day=(unixepoch()+7200)/86400,used_fatigue=?,max_fatigue=?',
+                    db.execute('UPDATE characters SET fatigue_day=(UNIX_TIMESTAMP()+7200) DIV 86400,used_fatigue=?,max_fatigue=?',
                                (maximum - remaining, maximum))
                 events = session.gate_events()[:3]
                 for key, x, y in [('left', 280, 437), ('right', 361, 443), ('outside', 362, 441),

@@ -2,7 +2,7 @@
 from contextlib import closing
 import hashlib
 import re
-import sqlite3
+import mysql_database
 import struct
 import subprocess
 import unittest
@@ -126,14 +126,14 @@ class QuestSession(unittest.TestCase):
     def loading_peer(self,**kwargs):
         """从已接取 102 的记录进入洛兰，附带只在另一地下城计数的任务。"""
         peer,values=test_dungeon_battle.DungeonBattle.loading_peer(self,**kwargs)
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db,db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db,db:
             db.executemany("INSERT INTO character_quests SELECT character_id,?,? FROM characters WHERE name=?",[(102,1,'加载校验'),(103,12,'加载校验')])
         return peer,values
 
     def test_clear(self):
         """复用完整过门、击杀、领主确认、重复结算回放，核对真实频道进度。"""
         test_dungeon_battle.DungeonBattle.settlement(self,None,10)
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             self.assertEqual(db.execute('SELECT quest_id,progress FROM character_quests ORDER BY quest_id').fetchall(),[(102,0),(103,12)])
 
     def test_coin(self):
@@ -146,11 +146,11 @@ class QuestSession(unittest.TestCase):
         self.assertEqual(p.receive(),(1,44,bytes([0,19])))
         p.send(43,bytes(4))
         self.assertEqual(p.receive(),(0,32,target+b'\0'))
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db,db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db,db:
             db.execute('UPDATE character_progress SET revival_coins=0')
         p.send(44,target)
         self.assertEqual(p.receive(),(1,44,bytes([0,19])))
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db,db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db,db:
             db.execute('UPDATE character_progress SET revival_coins=2')
         p.send(44,target)
         self.assertEqual(p.receive(),(0,32,target+b'\1'))
@@ -158,14 +158,14 @@ class QuestSession(unittest.TestCase):
         self.assertEqual(p.receive()[:2],(0,14))
         p.send(44,target)
         self.assertEqual(p.receive(),(1,44,bytes([0,19])))
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             self.assertEqual(db.execute('SELECT revival_coins FROM character_progress').fetchone(),(1,))
 
     def test_letters(self):
         """同一任务二次交付不重复寄信，检查原始附件记录与正文。"""
         self.seed([]).close()
-        path=self.root/'characters.sqlite'
-        with closing(sqlite3.connect(path)) as db,db:
+        path=self.root/'characters.json'
+        with closing(mysql_database.Session(path)) as db,db:
             db.execute('UPDATE characters SET level=60')
             db.executemany('INSERT INTO character_quests SELECT character_id,?,0 FROM characters',[(3917,),(4106,)])
         p=self.peer()
@@ -183,7 +183,7 @@ class QuestSession(unittest.TestCase):
                     else:
                         self.fail('缺少通知 21')
                     self.assertEqual(p.receive(),(0,99,struct.pack('<h',1)))
-        with closing(sqlite3.connect(path)) as db:
+        with closing(mysql_database.Session(path)) as db:
             letters=db.execute('SELECT quest_id,attachment,amount,sender,title,body FROM quest_letters JOIN character_mail ON mail_id=id ORDER BY quest_id').fetchall()
         strings=dict(line.split('>',1) for line in (ROOT/'dnf-client/Strings/quest.txt').read_text(encoding='gbk').splitlines() if '>' in line)
         self.assertEqual(letters,[(q,item,n,*(strings[f'mail_{field}_{group}'] for field in ['sender','title','contents'])) for q,item,n,group in [(3917,4395,1,4),(4106,0,0,5)]])
@@ -192,7 +192,7 @@ class QuestSession(unittest.TestCase):
         """从宠物背包穿脱同种宠物，确认实例与绑定任务不会随装备槽转移。"""
         p=self.seed([(7,0,63003,1,0,b'',0),(7,1,63003,1,0,b'',0),(0,105,4105,10,0,b'',0)])
         test_town_presence.TownPresence.select(self,p,0)
-        path=self.root/'characters.sqlite'
+        path=self.root/'characters.json'
         from reference_dungeon_exe import DungeonMachine, loading_data
         currency,_=loading_data(self.root,'装扮甲')
         check=DungeonMachine().inventory(currency,[],[(105,4105,10,None,0)],0x2345)
@@ -202,17 +202,17 @@ class QuestSession(unittest.TestCase):
             self.assertEqual(p.receive(),(1,19,struct.pack('<BBHIBH',1,7,slot,1,3,19)))
             for op in (14,2,2,21):
                 self.assertEqual(p.receive()[:2],(0,op))
-            with closing(sqlite3.connect(path)) as db:
+            with closing(mysql_database.Session(path)) as db:
                 return db.execute('SELECT creature_uid FROM character_items WHERE space=3 AND slot=19').fetchone()[0]
         first=equip(0,0)
-        with closing(sqlite3.connect(path)) as db,db:
+        with closing(mysql_database.Session(path)) as db,db:
             db.execute('UPDATE character_creatures SET level=15,experience=171')
         key=struct.pack('<H',2105)
         p.send(33,key)
         self.assertEqual(p.receive()[2][:3],b'\1'+key)
         second=equip(1,63003)
         self.assertNotEqual(first,second)
-        with closing(sqlite3.connect(path)) as db,db:
+        with closing(mysql_database.Session(path)) as db,db:
             db.execute('UPDATE character_creatures SET level=15,experience=171')
             self.assertEqual(db.execute('SELECT creature_uid FROM creature_quests').fetchall(),[(first,)])
         p.send(35,key+b'\0')
@@ -225,14 +225,14 @@ class QuestSession(unittest.TestCase):
     def test_evolution(self):
         """验证未达等级、实例绑定、交付回包和进化材料的原子扣除。"""
         self.seed([(3,19,63003,1,0,b'',0),(0,105,4105,10,0,b'',0)]).close()
-        path=self.root/'characters.sqlite'
+        path=self.root/'characters.json'
         p=self.peer()
         p.roster()
         test_town_presence.TownPresence.select(self,p,0)
         key=struct.pack('<H',2105)
         p.send(33,key)
         self.assertEqual(p.receive()[:2],(1,33))
-        with closing(sqlite3.connect(path)) as db,db:
+        with closing(mysql_database.Session(path)) as db,db:
             self.assertEqual(db.execute('SELECT item_key,level FROM character_creatures').fetchone(),(63003,1))
             self.assertEqual(db.execute('SELECT count(*) FROM character_quests').fetchone(),(0,))
             db.execute('UPDATE character_creatures SET level=15,experience=171')
@@ -240,17 +240,17 @@ class QuestSession(unittest.TestCase):
         self.assertEqual(p.receive()[2][:3],b'\1'+key)
         p.send(35,key+b'\0')
         self.assertEqual(p.receive(),(1,35,b'\1'+key+bytes(4)))
-        with closing(sqlite3.connect(path)) as db,db:
+        with closing(mysql_database.Session(path)) as db,db:
             db.execute('UPDATE character_creatures SET level=14')
         p.send(36,key+struct.pack('<HH',0,1))
         self.assertEqual(p.receive(),(1,36,bytes([0,22])))
-        with closing(sqlite3.connect(path)) as db,db:
+        with closing(mysql_database.Session(path)) as db,db:
             self.assertEqual(db.execute('SELECT additional FROM character_items WHERE item_id=4105').fetchone(),(10,))
             db.execute('UPDATE character_creatures SET level=15')
         p.send(36,key+struct.pack('<HH',0,1))
         kind,op,body=p.receive()
         self.assertEqual((kind,op,body[:3],body[-1]),(1,36,b'\1'+key,10))
-        with closing(sqlite3.connect(path)) as db:
+        with closing(mysql_database.Session(path)) as db:
             self.assertEqual(db.execute('SELECT item_key,level,item_id FROM character_creatures JOIN character_items USING(creature_uid)').fetchall(),[(63004,15,63004)])
             self.assertFalse(db.execute('SELECT * FROM creature_quests').fetchall())
             self.assertFalse(db.execute('SELECT * FROM character_items WHERE item_id=4105').fetchall())
@@ -258,15 +258,15 @@ class QuestSession(unittest.TestCase):
     def test_daily(self):
         """前一游戏日的日常完成位应清除，非日常和已接的剩余数量应保留。"""
         self.seed([]).close()
-        path=self.root/'characters.sqlite'
-        with closing(sqlite3.connect(path)) as db,db:
+        path=self.root/'characters.json'
+        with closing(mysql_database.Session(path)) as db,db:
             db.execute('INSERT INTO character_daily_refresh SELECT character_id,0 FROM characters')
             db.executemany('INSERT INTO character_completed_quests SELECT character_id,? FROM characters',[(3700,),(101,)])
             db.execute('INSERT INTO character_quests SELECT character_id,103,9 FROM characters')
         p=self.peer()
         p.roster()
         test_town_presence.TownPresence.select(self,p,0)
-        with closing(sqlite3.connect(path)) as db:
+        with closing(mysql_database.Session(path)) as db:
             self.assertEqual(db.execute('SELECT quest_id FROM character_completed_quests').fetchall(),[(101,)])
             self.assertEqual(db.execute('SELECT quest_id,progress FROM character_quests').fetchall(),[(103,9)])
             self.assertGreater(db.execute('SELECT quest_day FROM character_daily_refresh').fetchone()[0],0)
@@ -274,8 +274,8 @@ class QuestSession(unittest.TestCase):
     def test_hell_challenge(self):
         """资格横幅走普通物品格式，显示经验为零，实际经验和完成位经事务写入。"""
         self.seed([]).close()
-        path=self.root/'characters.sqlite'
-        with closing(sqlite3.connect(path)) as db,db:
+        path=self.root/'characters.json'
+        with closing(mysql_database.Session(path)) as db,db:
             db.execute('UPDATE characters SET level=27')
             db.execute('INSERT INTO character_quests SELECT character_id,2601,0 FROM characters')
         p=self.peer()
@@ -296,7 +296,7 @@ class QuestSession(unittest.TestCase):
         else:
             self.fail('缺少可接任务通知')
         self.assertGreater(progress,0)
-        with closing(sqlite3.connect(path)) as db:
+        with closing(mysql_database.Session(path)) as db:
             self.assertEqual(db.execute('SELECT experience FROM character_progress').fetchone(),(progress,))
             self.assertEqual(db.execute('SELECT quest_id FROM character_completed_quests').fetchall(),[(2601,)])
         p.send(33,struct.pack('<H',2604))
@@ -307,13 +307,13 @@ class QuestSession(unittest.TestCase):
     def test_career(self):
         """转职只重置已达到等级的 SP，觉醒保留原槽并追加被动。"""
         self.seed([]).close()
-        path=self.root/'characters.sqlite'
+        path=self.root/'characters.json'
         archive=Archive((ROOT/'dnf-client/Script.pvf').read_bytes())
         thresholds=list(map(int,archive.read('character/exptable.tbl').split()))
         points=dict(tuple(map(int,line.split())) for line in (ROOT/'config/sp_table.etc').read_text('utf8').splitlines() if line[:1].isdigit())
-        with closing(sqlite3.connect(path)) as db,db:
+        with closing(mysql_database.Session(path)) as db,db:
             db.execute('UPDATE characters SET level=48')
-            db.execute('INSERT OR IGNORE INTO character_progress(character_id) SELECT character_id FROM characters')
+            db.execute('INSERT IGNORE INTO character_progress(character_id) SELECT character_id FROM characters')
             # 48 级经验过半，确保转职重置不会提前发放 49 级的部分 SP。
             initial=(thresholds[46]+thresholds[47])//2
             self.assertEqual(db.execute('UPDATE character_progress SET experience=?,skill_points=3,sp_awarded_level=48',(initial,)).rowcount,1)
@@ -337,7 +337,7 @@ class QuestSession(unittest.TestCase):
                 if code==21:
                     break
             self.assertTrue({2,19,21,37}<=set(codes),codes)
-            with closing(sqlite3.connect(path)) as db:
+            with closing(mysql_database.Session(path)) as db:
                 self.assertEqual(db.execute('SELECT grow_type FROM characters').fetchone(),(growth,))
                 total,sp=db.execute('SELECT experience,skill_points FROM character_progress').fetchone()
                 self.assertGreaterEqual(total,initial)
@@ -360,8 +360,8 @@ class QuestSession(unittest.TestCase):
     def test_supplies_choices_and_repeats(self):
         """重接补差、可选物品越界回滚、多次提交扣料和进度校验。"""
         self.seed([(0,73,3183,20,0,b'',0),(0,74,3015,30,0,b'',0)]).close()
-        path=self.root/'characters.sqlite'
-        with closing(sqlite3.connect(path)) as db,db:
+        path=self.root/'characters.json'
+        with closing(mysql_database.Session(path)) as db,db:
             db.execute('UPDATE characters SET level=60')
             db.executemany('INSERT INTO character_completed_quests SELECT character_id,? FROM characters',[(37,),(354,),(406,),(102,)])
         p=self.peer()
@@ -402,13 +402,13 @@ class QuestSession(unittest.TestCase):
             send(33,1228)
             send(35,1228,b'\x00')
             send(36,1228,struct.pack('<HH',choice,count))
-            with closing(sqlite3.connect(path)) as db:
+            with closing(mysql_database.Session(path)) as db:
                 items=dict(db.execute('SELECT item_id,SUM(additional) FROM character_items WHERE item_id IN(3015,3037,3035,3034) GROUP BY item_id'))
                 self.assertEqual(items,{3015:10,3037:20,3034:14} if count==2 else {3037:30,3034:14,3035:7})
         self.assertEqual(send(33,103)[3:7],struct.pack('<I',12))
         send(35,103,b'\x00',False)
         send(35,103,b'\x01',False)
-        with closing(sqlite3.connect(path)) as db:
+        with closing(mysql_database.Session(path)) as db:
             self.assertEqual(db.execute('SELECT quest_id,progress FROM character_quests').fetchall(),[(103,12)])
             self.assertEqual(db.execute('SELECT quest_id FROM character_completed_quests WHERE quest_id IN(38,355,407) ORDER BY quest_id').fetchall(),[(38,),(355,)])
             self.assertEqual(db.execute('SELECT item_id FROM character_items WHERE item_id IN(3183,4069,7586,14071,14459) ORDER BY item_id').fetchall(),[(7586,),(14459,)])
@@ -418,8 +418,8 @@ class QuestSession(unittest.TestCase):
         """锁定装备不能上交，解锁后按件移除，宠物装备通过通知 14 写入空间 7。"""
         self.seed([(0, 9, 22005, 0, 0, b'', 0), (0, 73, 3015, 5, 0, b'', 0),
                    (0, 74, 3012, 5, 0, b'', 0)]).close()
-        path = self.root / 'characters.sqlite'
-        with closing(sqlite3.connect(path)) as db, db:
+        path = self.root / 'characters.json'
+        with closing(mysql_database.Session(path)) as db, db:
             db.execute('UPDATE characters SET level=10')
             db.execute('INSERT INTO character_completed_quests SELECT character_id,211 FROM characters')
         p = self.peer()
@@ -430,11 +430,11 @@ class QuestSession(unittest.TestCase):
             p.send(33, index)
             self.assertEqual(p.receive()[2][:3], b'\1' + index)
             if key == 212:
-                with closing(sqlite3.connect(path)) as db, db:
+                with closing(mysql_database.Session(path)) as db, db:
                     db.execute('INSERT INTO character_item_locks SELECT character_id,0,9,0 FROM characters')
                 p.send(35, index + b'\0')
                 self.assertEqual(p.receive(), (1, 35, b'\0\x16'))
-                with closing(sqlite3.connect(path)) as db, db:
+                with closing(mysql_database.Session(path)) as db, db:
                     db.execute('DELETE FROM character_item_locks WHERE item_space=0 AND slot_index=9')
             p.send(35, index + b'\0')
             self.assertEqual(p.receive(), (1, 35, b'\1' + index + bytes(4)))
@@ -457,14 +457,14 @@ class QuestSession(unittest.TestCase):
             self.assertIn(0, spaces)
             if key == 2352:
                 self.assertIn(7, spaces)
-        with closing(sqlite3.connect(path)) as db:
+        with closing(mysql_database.Session(path)) as db:
             self.assertEqual(db.execute('SELECT space,slot,item_id FROM character_items').fetchall(),
                              [(7, 140, 63520)])
 
     def test_unmapped_login(self):
         """真实选角时未映射的勇者任务仍须开放两个分支，且不可再接前置。"""
         self.seed([]).close()
-        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db, db:
             db.execute('UPDATE characters SET level=60,job=4,grow_type=1')
             db.executemany('INSERT INTO character_completed_quests SELECT character_id,? FROM characters',
                            [(5197,), (5271,)])
@@ -481,8 +481,8 @@ class QuestSession(unittest.TestCase):
     def test_meet_item(self):
         """任务 91 的等级下限、拜访、发放两组固定物品和重复结算检查。"""
         self.seed([]).close()
-        path = self.root/'characters.sqlite'
-        with closing(sqlite3.connect(path)) as db,db:
+        path = self.root/'characters.json'
+        with closing(mysql_database.Session(path)) as db,db:
             db.execute('UPDATE characters SET level=5')
         p=self.peer()
         p.roster()
@@ -505,6 +505,6 @@ class QuestSession(unittest.TestCase):
             self.fail('缺少通知 21')
         p.send(36,struct.pack('<HHH',91,0,1))
         self.assertEqual(p.receive(),(1,36,bytes([0,0x16])))
-        with closing(sqlite3.connect(path)) as db:
+        with closing(mysql_database.Session(path)) as db:
             self.assertEqual(db.execute('SELECT quest_id FROM character_completed_quests').fetchall(),[(91,)])
             self.assertEqual(db.execute('SELECT item_id,additional FROM character_items WHERE item_id IN(1001,1065) ORDER BY item_id').fetchall(),[(1001,3),(1065,3)])

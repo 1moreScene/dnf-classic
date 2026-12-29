@@ -39,7 +39,7 @@ python -X utf8 tools/start_dnf.py --server-only --console
 
 ## 部署到公网主机
 
-- 使用 Release 或 packaged 构建。开发调试版可显式指定 `--database 文件.sqlite` 做独立旧库回归。Release 和 packaged 只接受 MySQL JSON 配置，连接失败直接退出。
+- 使用 Release 或 packaged 构建。开发调试版仍可显式打开旧文件供历史存档升级。Release 和 packaged 只接受 MySQL JSON 配置，连接失败直接退出。
 - 自管 MySQL 可用 `tools/migrate_mysql.py --admin 管理配置.json --database 库名 --empty` 建库。管理员配置使用 PyMySQL 的连接参数。仅显式回环 IP 可省略 CA 文件。其他地址须提供 `ssl_ca` 或 `ca`，迁移和复查均强制启用 TLS 并验证服务器证书和主机名。迁移完成后，游戏进程单独使用只有目标库 `SELECT, INSERT, UPDATE, DELETE` 的账号。调试版还需要创建临时表的权限。
 - 游戏配置字段为 `host`、`port`、`database`、`user`、`password` 和可选 `ca`。`port` 为数字。可用 `--database 绝对路径.json` 显式指定。Windows 安装版默认从服务端 EXE 同级 `runtime/mysql/server.json` 读取，macOS 安装版从 `$HOME/Library/Application Support/dnf-classic/runtime/mysql/server.json` 读取。
 - 同机优先使用回环 IP。跨主机使用内网地址，配置 `ca` 指向可信的 MySQL CA 文件，服务器证书须匹配 `host`。不要在公网开放 MySQL 端口。实际服务器按需单独设置实例管理、数据库备份、并发配额和防火墙。
@@ -47,6 +47,18 @@ python -X utf8 tools/start_dnf.py --server-only --console
 - 每个服务端进程维护本地在线角色和队伍状态。只让一个游戏服务端进程负责这份角色库。离线改库后重新选角，直接在运行中修改 MySQL 不会自动推送到已选角色。
 
 ## 回归与复测
+
+游戏存档测试统一使用本项目的 MySQL。先启动本机 3308 实例，在项目虚拟环境安装已有测试依赖（含 PyMySQL）。[Python 夹具](../../tests/mysql_database.py)和 [Rust 夹具](../../crates/server/src/db/fixture.rs)通过 `tools/migrate_mysql.py` 的 `isolated_database` 按正式 `mysql.sql` 建库。每个用例独占一个随机库，重启同一用例的频道时沿用原库。频道使用受限账号，建触发器和调整表结构使用该临时库的管理连接。Rust 默认使用项目 `.venv`，可用 `DNF_TEST_PYTHON` 指定其他已安装依赖的解释器。缺少本机专用实例时测试会报告错误，不会自动改用其他数据库。
+
+```sh
+cargo build --locked --offline -p dnf-server -p dnf-client
+cargo test --locked --offline -p dnf-server --bin dnf-server -- --test-threads=4
+cargo test --locked --offline -p dnf-protocol --lib
+PYTHONPATH=tests .venv/bin/python -m unittest -v test_quest_growth test_class_change test_career_chains test_quest_catalog test_quest_chain test_career_dungeons
+.venv/bin/python tools/quest_audit.py
+```
+
+旧文件转换测试仍需要 SQLite 输入样本。原版 C# 对照程序和 VS Code 状态文件沿用各自格式。以上均不参与 Rust 频道的存档结算。
 
 同账号的角色可以同时在不同频道开通契约。续期先按账号和服务号插入或锁定记录，再通过 `SELECT ... FOR UPDATE` 读取最新截止时间。这样即使礼包、邮件事务先前已建立读取快照，也能累加已提交的续期。遗忘之契约洗点先锁同一记录再核验有效期，防止技能固定后重建备份。通知只记入本次提交的期限，其他频道的变化由契约版本触发复查。[契约并发回归](../../tests/test_mysql.py)检查同时开包、固定期间洗点、提取商城赠礼期间开通另一项契约。
 

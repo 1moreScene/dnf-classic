@@ -1,7 +1,7 @@
 """城镇 NPC 拾取、商店及本地 EXE 报价与频道持久化的独立验证。"""
 from viewport import INSET
 from contextlib import closing
-import sqlite3
+import mysql_database
 import struct
 import unittest
 
@@ -271,23 +271,23 @@ class NpcSession(unittest.TestCase):
 
     def prepare(self, gold):
         """穿戴、快捷格和背包各放一把有不同品质种子的短剑。"""
-        self.db = self.root / 'characters.sqlite'
+        self.db = self.root / 'characters.json'
         peer = self.seed([(3, 9, 27000, 789, 1, b'', 0), (0, 3, 27001, 911, 10, b'', 0),
                           (0, 9, 27004, 123, 0, b'', 0)])
-        with closing(sqlite3.connect(self.db)) as db, db:
+        with closing(mysql_database.Session(self.db)) as db, db:
             db.execute('UPDATE character_progress SET gold=?', (gold,))
         return peer
 
     def state(self):
         """读取提交结果，检查余额、种子及耐久。"""
-        with closing(sqlite3.connect(self.db)) as db:
+        with closing(mysql_database.Session(self.db)) as db:
             return (db.execute('SELECT gold FROM character_progress').fetchone()[0],
                     db.execute('SELECT additional,durability FROM character_items ORDER BY space,slot').fetchall())
 
     def student(self,level=1):
         """从空技能栏、已给定 SP 的角色开始，排除 CHR 初始技能的影响。"""
         peer=self.prepare(10000)
-        with closing(sqlite3.connect(self.db)) as db, db:
+        with closing(mysql_database.Session(self.db)) as db, db:
             # 这里只操作本用例的临时数据库。清掉建角时随 CHR 发放的鬼斩等技能。
             db.execute("DELETE FROM character_skill_slots")
             db.execute("DELETE FROM character_skills")
@@ -308,7 +308,7 @@ class NpcSession(unittest.TestCase):
         self.assertEqual(learn(5),(1,31,bytes([0,0x12])))
         self.assertEqual(learn(28),(1,31,bytes([1,0,0,132,28,1])))
         self.assertEqual(learn(28),(1,31,bytes([0,0x12])))
-        with closing(sqlite3.connect(self.db)) as db:
+        with closing(mysql_database.Session(self.db)) as db:
             self.assertEqual(db.execute("SELECT skill_points FROM character_progress").fetchone(),(0,))
             self.assertEqual(db.execute("SELECT skill_id,slot_index FROM character_skill_slots ORDER BY skill_id").fetchall(),[(5,0),(28,132)])
 
@@ -326,7 +326,7 @@ class NpcSession(unittest.TestCase):
     def test_swordman_steal(self):
         """在临时频道检查任务门槛、技能名单、卡赞前置和实际扣点，重登核对技能栏。"""
         p = self.student(60)
-        with closing(sqlite3.connect(self.db)) as db, db:
+        with closing(mysql_database.Session(self.db)) as db, db:
             db.execute("UPDATE characters SET grow_type=17")
             db.execute("UPDATE character_progress SET skill_points=200")
             db.execute("INSERT INTO character_skills SELECT character_id,25,5 FROM characters")
@@ -341,7 +341,7 @@ class NpcSession(unittest.TestCase):
             return body
 
         self.assertEqual(learn(31), bytes([0, 0x15]))
-        with closing(sqlite3.connect(self.db)) as db, db:
+        with closing(mysql_database.Session(self.db)) as db, db:
             db.execute("INSERT INTO character_completed_quests SELECT character_id,355 FROM characters")
         self.assertEqual(learn(32), bytes([0, 0x15]))
         for slot, skill, sp in [(1, 31, 141), (2, 41, 82), (3, 50, 33)]:
@@ -370,13 +370,13 @@ class NpcSession(unittest.TestCase):
             peer.send(30, bytes([source, target]))
             reply = bytes([1, target, source]) if ok else bytes([0, 0x15])
             self.assertEqual(peer.receive(), (1, 30, reply))
-        with closing(sqlite3.connect(self.db)) as db:
+        with closing(mysql_database.Session(self.db)) as db:
             self.assertEqual(db.execute("SELECT skill_id,slot_index FROM character_skill_slots ORDER BY skill_id").fetchall(),[(5,216),(28,132)])
 
     def test_swordman_level_five(self):
         """剑魂和通用鬼剑士技能的五级前置，按学习顺序逐项通过实际频道补齐。"""
         peer = self.student(60)
-        with closing(sqlite3.connect(self.db)) as db, db:
+        with closing(mysql_database.Session(self.db)) as db, db:
             db.execute("UPDATE characters SET grow_type=17")
             db.execute("UPDATE character_progress SET skill_points=2000")
             for skill, level in [(1, 4), (8, 4), (17, 1), (38, 4), (46, 4),
@@ -408,7 +408,7 @@ class NpcSession(unittest.TestCase):
         """在 G.S.D 窗口核对破军的学习预览、五级前置及猛龙与异页快捷技能的换位。"""
         from test_skill_quickslot import bar, drag
         self.student(60).close()
-        with closing(sqlite3.connect(self.db)) as db, db:
+        with closing(mysql_database.Session(self.db)) as db, db:
             db.execute("UPDATE characters SET grow_type=17")
             db.execute("UPDATE character_progress SET skill_points=1200")
             db.execute("INSERT INTO dungeon_permissions SELECT character_id,2,1 FROM characters")
@@ -454,7 +454,7 @@ class NpcSession(unittest.TestCase):
             self.assertEqual((bar(state)[2], bar(state)[218]), (lower, upper))
             self.assertIsNone(state['game_ui']['skill_inventory'][vacated]['icon'])
             self.assertIn(returned, state['game_ui']['data']['skill_info']['skills'])
-        with closing(sqlite3.connect(self.db)) as db:
+        with closing(mysql_database.Session(self.db)) as db:
             self.assertEqual(db.execute("SELECT level FROM character_skills WHERE skill_id=68").fetchone(), (5,))
             self.assertEqual(db.execute("SELECT skill_id,slot_index FROM character_skill_slots "
                                         "WHERE skill_id IN (20,72,73) ORDER BY skill_id").fetchall(),
@@ -464,7 +464,7 @@ class NpcSession(unittest.TestCase):
         """十字斩替换 D 上的猛龙，猛龙回剑术首个空位，再从上排拖进异页。"""
         from test_skill_quickslot import bar, drag
         self.student(60).close()
-        with closing(sqlite3.connect(self.db)) as db, db:
+        with closing(mysql_database.Session(self.db)) as db, db:
             db.execute("UPDATE characters SET grow_type=17")
             for slot, skill in [(90, 64), (2, 72), (48, 68)]:
                 db.execute("INSERT INTO character_skills SELECT character_id,?,1 FROM characters", (skill,))
@@ -507,20 +507,20 @@ class NpcSession(unittest.TestCase):
         self.assertIsNone(panel('same')[0]['icon'])
         self.assertEqual(panel('blank')[0]['icon']['id'], 72)
         self.assertEqual(bar(states['blank']), {})
-        with closing(sqlite3.connect(self.db)) as db:
+        with closing(mysql_database.Session(self.db)) as db:
             self.assertEqual(db.execute("SELECT skill_id,slot_index FROM character_skill_slots "
                                         "ORDER BY skill_id").fetchall(), [(64, 90), (68, 56), (72, 48)])
 
     def test_repair_misplaced_skill(self):
         """旧版 D 已换成十字斩，选角时给血气页的猛龙找剑术空位，保留其他位置。"""
         peer = self.student(60)
-        with closing(sqlite3.connect(self.db)) as db, db:
+        with closing(mysql_database.Session(self.db)) as db, db:
             db.execute("UPDATE characters SET grow_type=17")
             for slot, skill in [(2, 64), (90, 72), (48, 68), (60, 9)]:
                 db.execute("INSERT INTO character_skills SELECT character_id,?,1 FROM characters", (skill,))
                 db.execute("INSERT INTO character_skill_slots SELECT character_id,?,? FROM characters", (skill, slot))
         test_town_presence.TownPresence.select(self, peer, 0)
-        with closing(sqlite3.connect(self.db)) as db:
+        with closing(mysql_database.Session(self.db)) as db:
             self.assertEqual(db.execute("SELECT skill_id,slot_index FROM character_skill_slots "
                                         "ORDER BY skill_id").fetchall(), [(9, 60), (64, 2), (68, 48), (72, 49)])
         for source, target, reply in [(49, 2, [0, 0x15]), (49, 218, [1, 218, 49])]:
@@ -570,7 +570,7 @@ class NpcSession(unittest.TestCase):
     def test_skill_tab_direction(self):
         """在林纳斯处核对单向切页、重复点击右页和学满地裂·波动剑后的自动选页。"""
         self.student(60).close()
-        with closing(sqlite3.connect(self.db)) as db, db:
+        with closing(mysql_database.Session(self.db)) as db, db:
             db.execute("INSERT INTO character_skills SELECT character_id,20,19 FROM characters")
             db.execute("INSERT INTO character_skill_slots SELECT character_id,20,6 FROM characters")
             for module in (45, 46):
@@ -650,7 +650,7 @@ class NpcSession(unittest.TestCase):
         self.assertNotIn(0,bar(states['moved']))
         self.assertEqual(states['moved']['game_ui']['skill_inventory'][0]['icon']['id'],5)
         self.assertFalse(states['closed']['game_ui']['skill_inventory'])
-        with closing(sqlite3.connect(self.db)) as db:
+        with closing(mysql_database.Session(self.db)) as db:
             self.assertEqual(db.execute('SELECT module FROM character_tutorial_modules ORDER BY module').fetchall(), [(45,), (46,)])
             self.assertEqual(db.execute('SELECT skill_id,slot_index FROM character_skill_slots').fetchall(),[(5,132)])
 
@@ -674,7 +674,7 @@ class NpcSession(unittest.TestCase):
             self.assertTrue(selection.endswith(bytes([len(modules), *modules, 0, 0, 0, 0])))
             peer.read_player_sync()
             peer.close()
-        with closing(sqlite3.connect(self.db)) as db:
+        with closing(mysql_database.Session(self.db)) as db:
             self.assertEqual(db.execute('SELECT module FROM character_tutorial_modules').fetchall(), [(45,)])
 
     def test_skill_tutorial_relogin(self):
@@ -726,7 +726,7 @@ class NpcSession(unittest.TestCase):
         """等级不足覆盖图标和名称；仅 SP 不足时，受身蹲伏仍用彩色图标和白字。"""
         from test_ui_runtime import png
         self.student(2).close()
-        with closing(sqlite3.connect(self.db)) as db, db:
+        with closing(mysql_database.Session(self.db)) as db, db:
             db.execute('UPDATE character_progress SET skill_points=0')
         events = ENTER + click(373, 202) + [
             dict(type='click', control='npc:learn'), dict(type='checkpoint', name='open'),
@@ -763,8 +763,8 @@ class NpcSession(unittest.TestCase):
         peer.create('通用技能')
         test_town_presence.TownPresence.select(self, peer, 0)
         peer.close()
-        path = self.root / 'characters.sqlite'
-        with closing(sqlite3.connect(path)) as db, db:
+        path = self.root / 'characters.json'
+        with closing(mysql_database.Session(path)) as db, db:
             db.execute('UPDATE characters SET level=2')
             db.execute('UPDATE character_progress SET skill_points=30,sp_awarded_level=2')
 
@@ -802,7 +802,7 @@ class NpcSession(unittest.TestCase):
         learned = result['game_ui']['data']['skill_info']
         self.assertEqual(learned['sp'], 20)
         self.assertIn([3, 190, 1], learned['skills'])
-        with closing(sqlite3.connect(path)) as db:
+        with closing(mysql_database.Session(path)) as db:
             self.assertEqual(db.execute('SELECT skill_points FROM character_progress').fetchone(), (20,))
             self.assertEqual(db.execute('SELECT level FROM character_skills WHERE skill_id=190').fetchone(), (1,))
 
@@ -811,7 +811,7 @@ class NpcSession(unittest.TestCase):
         from test_skill_info import checkpoint, press, texts
         from test_skill_quickslot import drag, key
         self.student().close()
-        with closing(sqlite3.connect(self.db)) as db, db:
+        with closing(mysql_database.Session(self.db)) as db, db:
             db.execute("INSERT INTO character_skills SELECT character_id,46,1 FROM characters")
             db.execute("INSERT INTO character_skill_slots SELECT character_id,46,48 FROM characters")
         events = ENTER + enter_street() + click(30, 235)
@@ -867,14 +867,14 @@ class NpcSession(unittest.TestCase):
         self.assertNotIn('learn:skill:5:prerequisite',result['control_names'])
         self.assertNotIn('learn:skill:28:prerequisite',result['control_names'])
         self.assertIn('learn:skill:28:need',result['control_names'])
-        with closing(sqlite3.connect(self.db)) as db:
+        with closing(mysql_database.Session(self.db)) as db:
             self.assertEqual(db.execute("SELECT skill_points FROM character_progress").fetchone(),(10,))
             self.assertEqual(db.execute("SELECT skill_id,slot_index FROM character_skill_slots").fetchall(),[(5,0)])
 
     def ship(self,unlocked):
         """把临时角色的登录城镇设置为根特，任务状态由选角响应同步。"""
         p=self.prepare(10000)
-        with closing(sqlite3.connect(self.db)) as db,db:
+        with closing(mysql_database.Session(self.db)) as db,db:
             db.execute("INSERT INTO character_area SELECT character_id,6,4,474,234,5 FROM characters")
             if unlocked:
                 db.execute("INSERT INTO character_completed_quests SELECT character_id,4414 FROM characters")
@@ -962,7 +962,7 @@ class NpcSession(unittest.TestCase):
         self.assertEqual(trade(21,struct.pack('<III',27001,1,2),True),197826)
         self.assertEqual(trade(21,struct.pack('<III',5092,1,35),True),47826)
         trade(21,struct.pack('<III',5092,1,35),False)
-        with closing(sqlite3.connect(self.db)) as db:
+        with closing(mysql_database.Session(self.db)) as db:
             self.assertEqual(db.execute('SELECT slot,item_id,additional FROM character_items WHERE slot>10 ORDER BY slot').fetchall(),
                              [(41,5092,1),(73,3175,5)])
             self.assertEqual(db.execute('SELECT durability FROM character_items WHERE slot=10').fetchone(),(35,))
@@ -971,7 +971,7 @@ class NpcSession(unittest.TestCase):
         """出售模式只开一次，先卖堆叠中的一件，再点剩下的一件，确认后右键退出。"""
         from test_item_hover import checkpoint, click as press
         self.seed([(0, 73, 3175, 2, 0, b'', 0)]).close()
-        self.db = self.root / 'characters.sqlite'
+        self.db = self.root / 'characters.json'
         before = self.state()[0]
         events = ENTER + enter_street() + click(30, 235) + [
             press('npc:shop'), press('inventory:page:2'), press('shop:sell')]
@@ -995,7 +995,7 @@ class NpcSession(unittest.TestCase):
         from test_inventory_discard import state
         from test_item_hover import checkpoint, click as press
         self.seed([(0, 73, 3175, 8, 0, b'', 0)]).close()
-        self.db = self.root / 'characters.sqlite'
+        self.db = self.root / 'characters.json'
         before = self.state()[0]
         choose = [press('shop:sell')] + click(348, 220)
         drop = click(348, 220)[:2] + [pointer(93, 214), dict(type='mouse', down=False)]
@@ -1034,8 +1034,8 @@ class NpcSession(unittest.TestCase):
         """频道因余额溢出拒绝出售时保持物品、余额且不播放金币声音。"""
         from test_item_hover import click as press
         self.seed([(0, 73, 3175, 2, 0, b'', 0)]).close()
-        self.db = self.root / 'characters.sqlite'
-        with closing(sqlite3.connect(self.db)) as db, db:
+        self.db = self.root / 'characters.json'
+        with closing(mysql_database.Session(self.db)) as db, db:
             db.execute('UPDATE character_progress SET gold=2147483647')
         before = self.state()
         events = ENTER + enter_street() + click(30, 235) + [
@@ -1110,7 +1110,7 @@ class NpcSession(unittest.TestCase):
         from test_town_presence import walk
 
         self.seed([]).close()
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
             db.execute('UPDATE characters SET level=60')
             db.execute('INSERT INTO character_area SELECT character_id,3,2,474,234,5 FROM characters')
             db.execute('INSERT INTO dungeon_permissions SELECT character_id,2,1 FROM characters')
@@ -1212,7 +1212,7 @@ class NpcSession(unittest.TestCase):
         p.send(25, bytes([0, 255, 255]))
         self.assertEqual(p.receive(), (1, 25, bytes([0, 10])))
         self.assertEqual(self.state(), before)
-        with closing(sqlite3.connect(self.db)) as db, db:
+        with closing(mysql_database.Session(self.db)) as db, db:
             db.execute('UPDATE character_progress SET gold=1000')
             db.execute('UPDATE character_items SET expires_at=1 WHERE space=0 AND slot=3')
         before = self.state()

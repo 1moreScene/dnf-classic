@@ -1,9 +1,9 @@
-"""以同版原指令、真实鼠标沿、TCP 与临时 SQLite 核对徽章的完整提交边界。"""
+"""以同版原指令、真实鼠标沿、TCP 与临时 MySQL 核对徽章的完整提交边界。"""
 from viewport import INSET, WIDTH
 from contextlib import closing
 import hashlib
 import json
-import sqlite3
+import mysql_database
 import struct
 import subprocess
 import unittest
@@ -257,7 +257,7 @@ class EmblemSession(unittest.TestCase):
         self.seed([(1, 0, 39000, 0, 0, sockets(*empty), 0),
                    (1, 1, 39000, 0, 0, sockets(*half), 0),
                    (3, 3, 40681, 0, 0, sockets(*worn), 0)]).close()
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
             db.execute('UPDATE characters SET level=30')
         report, path = self.ui(OPEN + [pointer(310, 200)], 'icon-slots')
         rows = equipment.png(path)[2]
@@ -322,7 +322,7 @@ class EmblemSession(unittest.TestCase):
         """白金居中、左右绿孔共用一堆；装扮在背包时无技能加级，穿脱后加级和属性均可还原。"""
         self.seed([(1, 0, 40681, 1, 0, sockets((16, 0), (4, 0), (4, 0)), 0),
                    (0, 169, 2054, 1, 0, b'', 0), (0, 170, 2056, 2, 0, b'', 0)]).close()
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
             db.execute('UPDATE characters SET level=30')
         events = OPEN + [checkpoint('base')] + equipment.right_click(358, 285) + [checkpoint('coat')]
         events += equipment.right_click(520, 158) + open_window()
@@ -382,9 +382,9 @@ class EmblemSession(unittest.TestCase):
         """频道返回 17 时保留原孔和来源，关闭错误提示后可以按原数量重试。"""
         original = sockets((1, 0), (1, 0))
         self.seed([(1, 0, 39000, 1, 0, original, 0), (0, 169, 2050, 1, 0, b'', 0)]).close()
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
-            db.execute('CREATE TRIGGER refuse BEFORE DELETE ON character_items '
-                       'WHEN OLD.slot=169 BEGIN SELECT RAISE(IGNORE); END')
+        mysql_database.ddl(self.root/'characters.json',
+                           "CREATE TRIGGER refuse BEFORE DELETE ON character_items FOR EACH ROW "
+                           "BEGIN IF OLD.slot=169 THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='test rollback'; END IF; END")
         events = OPEN + open_window() + drag((358, 285), FIRST)
         events += [click('jewel:accept'), WAIT, checkpoint('refused'), click('dialog-ok'),
                    click('inventory:avatar-page:0')] + open_window() + drag((358, 285), SECOND)
@@ -406,7 +406,7 @@ class EmblemSession(unittest.TestCase):
         with self.assertRaises((EOFError, ConnectionError)):
             p.receive()
         p.close()
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
             db.execute('UPDATE character_items SET additional=1000000 WHERE space=0 AND slot=169')
         p = self.peer()
         p.roster()
@@ -430,7 +430,7 @@ class EmblemSession(unittest.TestCase):
             return p.receive()
 
         first = (169, 2050, 0)
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             def rows():
                 """在独立连接上观察已提交的记录。"""
                 return db.execute('SELECT * FROM character_items ORDER BY space,slot').fetchall()
@@ -440,11 +440,12 @@ class EmblemSession(unittest.TestCase):
                 self.assertEqual(send(first, pair), (1, 214, bytes([0, 17])))
                 self.assertEqual(rows(), old)
             self.assertEqual(send((170, 2055, 0)), (1, 214, bytes([0, 17])))
-            db.execute('CREATE TRIGGER refuse BEFORE UPDATE OF additional ON character_items '
-                       'WHEN OLD.slot=170 BEGIN SELECT RAISE(IGNORE); END')
+            mysql_database.ddl(self.root/'characters.json',
+                               "CREATE TRIGGER refuse BEFORE UPDATE ON character_items FOR EACH ROW "
+                               "BEGIN IF OLD.slot=170 THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='test rollback'; END IF; END")
             self.assertEqual(send(first, (170, 2055, 1)), (1, 214, bytes([0, 17])))
             self.assertEqual(rows(), old)
-            db.execute('DROP TRIGGER refuse')
+            mysql_database.ddl(self.root/'characters.json', 'DROP TRIGGER refuse')
             self.assertEqual(send(first, (170, 2055, 1)), (1, 214, struct.pack('<BBHIHI', 1, 2, 169, 0, 170, 1)))
             notice = p.receive()
             self.assertEqual((notice[0], notice[1], notice[2][0]), (0, 14, 1))

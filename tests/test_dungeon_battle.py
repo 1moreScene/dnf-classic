@@ -6,7 +6,7 @@ import re
 import json
 import math
 import os
-import sqlite3
+import mysql_database
 import struct
 import subprocess
 import time
@@ -129,7 +129,7 @@ class DungeonBattle(unittest.TestCase):
         self.assertEqual(peer.receive()[:2], (0, 14))
         peer.send(0x33, bytes([9]))
         self.assertEqual(peer.receive(), (1, 0x33, bytes([1, 9])))
-        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db:
             self.assertEqual(db.execute('SELECT used_fatigue,cumulative_fatigue FROM characters').fetchone(), (2, 2))
             self.assertEqual(db.execute('SELECT durability FROM character_items WHERE space=3 AND slot=9').fetchone(), (16,))
             self.assertIsNone(db.execute('SELECT 1 FROM character_items WHERE space=0 AND slot=73').fetchone())
@@ -181,7 +181,7 @@ class DungeonBattle(unittest.TestCase):
         items = Counter()
         currency, _ = session.loading_data(self.root, '加载校验')
         original_gold = currency[0]
-        db_path = self.root / 'characters.sqlite'
+        db_path = self.root / 'characters.json'
         p.send(40, values)
         self.assertEqual(receive(), (0, 30, b''))
         if potion:
@@ -206,7 +206,7 @@ class DungeonBattle(unittest.TestCase):
                 key = row[3:6]
                 compare = guild and not checked and normal_kills.get(key, 0) >= 5
                 if compare:
-                    with closing(sqlite3.connect(db_path)) as db, db:
+                    with closing(mysql_database.Session(db_path)) as db, db:
                         db.execute("INSERT INTO guilds VALUES(1,'Citris','citris')")
                         db.execute("INSERT INTO guild_state(guild_id,master) SELECT 1,character_id FROM characters")
                         db.execute("INSERT INTO guild_members SELECT character_id,1,1 FROM characters")
@@ -223,8 +223,7 @@ class DungeonBattle(unittest.TestCase):
                         if compare:
                             base = normal_kills[key]
                             self.assertEqual(current - previous_kill, base + base * 20 // 100)
-                            with closing(sqlite3.connect(db_path)) as db, db:
-                                db.execute("PRAGMA foreign_keys=ON")
+                            with closing(mysql_database.Session(db_path)) as db, db:
                                 db.execute("DELETE FROM guilds WHERE guild_id=1")
                             checked = True
                         normal_kills[key] = current - previous_kill
@@ -249,7 +248,7 @@ class DungeonBattle(unittest.TestCase):
             self.assertEqual((kind, opcode, tuple(body[:2])), (0, 29, dest))
             rows = list(struct.iter_unpack('<HBHHBBBB', body[11:11+11*body[10]]))
             pos = dest
-            with closing(sqlite3.connect(db_path)) as db:
+            with closing(mysql_database.Session(db_path)) as db:
                 # 46B3E9、45B0EB 以装备数量一、属性和耐久计算，材料采用堆数和有效天数。
                 main = db.execute('SELECT slot,item_id,additional,attribute,durability,enchant '
                                   'FROM character_items WHERE space=0 ORDER BY slot')
@@ -288,7 +287,7 @@ class DungeonBattle(unittest.TestCase):
             self.assertEqual([p.receive()[:2] for _ in range(3)], [(0, 23), (0, 24), (0, 3)])
             # 最后一点允许完成整场，已用量封顶，累计量仍按进入的格子增加。
             self.assertEqual(p.receive(), (0, 36, struct.pack('<4H', 156, 156, rooms, 0)))
-            with closing(sqlite3.connect(db_path)) as db:
+            with closing(mysql_database.Session(db_path)) as db:
                 self.assertEqual(db.execute('SELECT level,stamina FROM character_progress JOIN characters USING(character_id)').fetchone(), (18, 100))
             return
         if boss_first:
@@ -296,11 +295,11 @@ class DungeonBattle(unittest.TestCase):
             for obj in remaining:
                 p.send(42, struct.pack('<HH25x', obj, self.dungeon_actor))
         p.send(127, check)
-        with closing(sqlite3.connect(db_path)) as db:
+        with closing(mysql_database.Session(db_path)) as db:
             previous = db.execute('SELECT experience FROM character_progress').fetchone()[0]
         if guild:
             self.assertTrue(checked)
-            with closing(sqlite3.connect(db_path)) as db, db:
+            with closing(mysql_database.Session(db_path)) as db, db:
                 db.execute("INSERT INTO guilds VALUES(1,'Citris','citris')")
                 db.execute("INSERT INTO guild_state(guild_id,master) SELECT 1,character_id FROM characters")
                 db.execute("INSERT INTO guild_members SELECT character_id,1,1 FROM characters")
@@ -324,7 +323,7 @@ class DungeonBattle(unittest.TestCase):
         self.assertEqual(struct.unpack_from('<I', reward, 22)[0], item_gain)
         total = previous + base + channel_gain + avatar_gain + item_gain + (base*10//100 if guild else 0)
         self.assertEqual(struct.unpack_from('<I', progress[2], 1)[0], total)
-        with closing(sqlite3.connect(db_path)) as db:
+        with closing(mysql_database.Session(db_path)) as db:
             self.assertEqual(db.execute('SELECT experience FROM character_progress').fetchone()[0], total)
         # 通知 35 第一项金币，第二项可选装备，校验装备品级种子原样入库。
         count, item, gold = struct.unpack_from('<BII', reward, 47)
@@ -361,7 +360,7 @@ class DungeonBattle(unittest.TestCase):
         self.assertEqual(p.receive(), card)
         p.send(46, bytes(16))
         self.assertEqual(p.receive(), (1, 46, b'\0\x15'))
-        with closing(sqlite3.connect(db_path)) as db:
+        with closing(mysql_database.Session(db_path)) as db:
             self.assertEqual(db.execute('SELECT gold FROM character_progress').fetchone()[0],
                              original_gold + items.pop(0, 0) + gold)
             self.assertEqual(dict(db.execute('SELECT item_id,sum(additional) FROM character_items WHERE space=0 GROUP BY item_id')), items)
@@ -458,10 +457,10 @@ class DungeonBattle(unittest.TestCase):
         self.assertEqual(spawn, [gx - 106, gy - 25, 0])
         resolved = [spawn[0] - 12, spawn[1], spawn[2]]
         self.create()
-        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db, db:
             db.execute('UPDATE characters SET level=60')
-            db.execute('INSERT OR REPLACE INTO character_area SELECT character_id,5,0,100,200,4 FROM characters')
-            db.execute('INSERT OR REPLACE INTO character_items(character_id,space,slot,item_id,durability) '
+            db.execute('REPLACE INTO character_area SELECT character_id,5,0,100,200,4 FROM characters')
+            db.execute('REPLACE INTO character_items(character_id,space,slot,item_id,durability) '
                        'SELECT character_id,3,9,27098,35 FROM characters')
         actions = [dict(type='wait_server'), dict(type='key', key='Enter'), dict(type='wait_server'),
                    *town.enter_street()]
@@ -567,10 +566,10 @@ class DungeonBattle(unittest.TestCase):
     def play(self, index, recovery_only=False, walk_only=False):
         """按实际怪物、角色位置和门区驱动回放，检查角色死亡、领主检查、奖励及重新登录。"""
         self.create()
-        db_path = self.root / 'characters.sqlite'
+        db_path = self.root / 'characters.json'
         actions = session.gate_events()
         if index == 2:
-            with closing(sqlite3.connect(db_path)) as db, db:
+            with closing(mysql_database.Session(db_path)) as db, db:
                 db.execute('UPDATE characters SET level=2')
             actions.append(dict(type='click', control='worldmap-dungeon-1'))
         actions += [dict(type='click', control='worldmap-start'), dict(type='wait_server'),
@@ -618,7 +617,7 @@ class DungeonBattle(unittest.TestCase):
                 client.kill()
                 client.wait(timeout=10)
                 raise
-        with closing(sqlite3.connect(db_path)) as db:
+        with closing(mysql_database.Session(db_path)) as db:
             exp, gold = db.execute('SELECT experience,gold FROM character_progress').fetchone()
             self.assertGreaterEqual(gold, self.reward[2])
             self.assertGreater(exp, self.reward[0])

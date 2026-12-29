@@ -2,7 +2,7 @@
 from contextlib import closing
 import json
 import select
-import sqlite3
+import mysql_database
 import time
 import unittest
 from unittest.mock import patch
@@ -30,16 +30,16 @@ def prepare(room):
 
     with patch.object(room, 'player', gunner):
         scripts = room.clients_at_gate(5)
-    database = (room.root / 'characters.sqlite').resolve(strict=True)
+    database = (room.root / 'characters.json').resolve(strict=True)
     if not database.is_relative_to((characters.ROOT / 'artifacts/characters').resolve()):
         raise ValueError(database)
-    with closing(sqlite3.connect(database)) as db, db:
+    with closing(mysql_database.Session(database)) as db, db:
         ids = db.execute('SELECT character_id FROM characters WHERE job=5 ORDER BY character_id').fetchall()
         for (uid,), rank in zip(ids, (1, 5), strict=True):
             db.execute('UPDATE characters SET level=60,grow_type=? WHERE character_id=?', (0x11, uid))
             db.execute('DELETE FROM character_skill_slots WHERE character_id=?', (uid,))
             learned = [(3, 5), (6, 5), (7, 5), (18, 1), (32, 1), (35, 5), (94, rank), (100, rank)]
-            db.executemany('INSERT OR REPLACE INTO character_skills VALUES(?,?,?)',
+            db.executemany('REPLACE INTO character_skills VALUES(?,?,?)',
                            [(uid, i, level) for i, level in learned])
             db.executemany('INSERT INTO character_skill_slots VALUES(?,?,?)',
                            [(uid, i, 216 + n) for n, i in enumerate((100, 7, 6, 3))])

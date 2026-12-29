@@ -1,7 +1,7 @@
 """从屏幕齿轮进入触控设置，回放拖放、角色存档、技能环与独立技能键的混用。"""
 import json
 from contextlib import closing
-import sqlite3
+import mysql_database
 import unittest
 
 import test_mobile_touch as mobile
@@ -45,17 +45,17 @@ class TouchSettings(unittest.TestCase):
         peer.roster()
         peer.create('阿修罗')
         peer.close()
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
             role, = db.execute('SELECT character_id FROM characters WHERE name=?', ('阿修罗',)).fetchone()
             db.execute('UPDATE characters SET level=60,grow_type=4 WHERE character_id=?', (role,))
             db.execute('DELETE FROM character_skill_slots WHERE character_id=?', (role,))
             for slot, skill in enumerate([50, 22, 20, 21, 46, 58, 5, 65, 52, 64, 16, 25]):
-                db.execute('INSERT OR REPLACE INTO character_skills VALUES(?,?,1)',
+                db.execute('REPLACE INTO character_skills VALUES(?,?,1)',
                            (role, skill))
                 db.execute('INSERT INTO character_skill_slots VALUES(?,?,?)',
                            (role, skill, slot if slot < 6 else slot + 210))
             for skill in (47, 51):
-                db.execute('INSERT OR REPLACE INTO character_skills VALUES(?,?,1)',
+                db.execute('REPLACE INTO character_skills VALUES(?,?,1)',
                            (role, skill))
             for i, item in enumerate([1000, 1001, 1002, 1003, 1004, 1005]):
                 db.execute('INSERT INTO character_items(character_id,space,slot,item_id,additional,durability) '

@@ -6,7 +6,7 @@ import json
 import os
 from pathlib import Path
 import select
-import sqlite3
+import mysql_database
 import struct
 import subprocess
 import time
@@ -50,12 +50,12 @@ def prepare(room):
     if not MAZE:
         return scripts
     import test_shadow_maze_party as maze
-    with closing(sqlite3.connect(room.root / 'characters.sqlite')) as db, db:
+    with closing(mysql_database.Session(room.root / 'characters.json')) as db, db:
         db.execute('INSERT INTO dungeon_permissions SELECT character_id,26,1 FROM characters')
         if SILVER:
             for uid, in db.execute('SELECT character_id FROM characters WHERE job=5').fetchall():
-                db.execute('INSERT OR REPLACE INTO character_skills VALUES(?,?,?)', (uid, 30, 1))
-                db.execute('INSERT OR REPLACE INTO character_skill_slots VALUES(?,?,?)', (uid, 30, 217))
+                db.execute('REPLACE INTO character_skills VALUES(?,?,?)', (uid, 30, 1))
+                db.execute('REPLACE INTO character_skill_slots VALUES(?,?,?)', (uid, 30, 217))
     host, guest = maze.entry(True), maze.entry(False)
     return (scripts[0], host[:host.index(dict(type='click', control='worldmap-start'))],
             guest[:guest.index(dict(type='wait_status', room=True))])

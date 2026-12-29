@@ -9,11 +9,11 @@ import os
 from pathlib import Path
 import re
 import select
-import sqlite3
 import subprocess
 import time
 
 from benchmark_macos_tutorial import ROOT, characters, summarize
+import mysql_database
 from test_chat_input import key, text
 from test_dungeon_battle import route, walk
 from test_dungeon_session import DungeonSession, gate_events
@@ -22,7 +22,7 @@ from test_dungeon_session import DungeonSession, gate_events
 def prepare(session, natural):
     """只在测试库开放王者级和入场任务。前四图通过频道指令清场，第五图不干预击杀。"""
     session.create()
-    with closing(sqlite3.connect(session.root / 'characters.sqlite')) as db, db:
+    with closing(mysql_database.Session(session.root / 'characters.json')) as db, db:
         db.execute('UPDATE characters SET level=60')
         for quest in (4340, 428):
             db.execute('INSERT INTO character_completed_quests SELECT character_id,? FROM characters', (quest,))

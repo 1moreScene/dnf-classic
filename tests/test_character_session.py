@@ -1,9 +1,9 @@
-"""真实 TCP/UDP/中继及活动对象，使用隔离账号和 SQLite，不操作桌面或正式角色。"""
+"""真实 TCP/UDP/中继及活动对象，使用隔离账号和 MySQL，不操作桌面或正式角色。"""
 from contextlib import closing
 import json
 import os
 from pathlib import Path
-import sqlite3
+import mysql_database
 import subprocess
 import unittest
 import test_characters as characters
@@ -23,7 +23,7 @@ class CharacterSession(unittest.TestCase):
     def prepare(self):
         """只在测试拥有的数据库中添加第二账号，不改用户数据库或运行服务。"""
         peer=self.peer();peer.roster();peer.create('网络甲');peer.close()
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as database:
+        with closing(mysql_database.Session(self.root/'characters.json')) as database:
             with database:
                 database.execute("INSERT INTO accounts(account_name,password) SELECT 'peer-test',password FROM accounts WHERE account_name='test'")
         second=characters.Peer(self.address,login=False);self.peers.append(second)

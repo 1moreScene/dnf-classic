@@ -3,7 +3,7 @@ from contextlib import closing
 import itertools
 import json
 import os
-import sqlite3
+import mysql_database
 import struct
 import subprocess
 import sys
@@ -128,7 +128,7 @@ class WearSession(unittest.TestCase):
         """角色等级满足光剑要求，手持普通短剑，背包放封装光剑和异职业装备。"""
         peer = self.seed([(0, 9, 28203, 123, 35, b'', 0), (0, 10, 30226, 123, 39, b'', 0),
                           (0, 11, 34214, 123, 35, b'', 0), (3, 9, 27000, 789, 25, b'', 0)])
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
             db.execute('UPDATE characters SET level=20')
             db.execute('UPDATE character_items SET sealed=1 WHERE space=0')
             if learned:
@@ -137,13 +137,13 @@ class WearSession(unittest.TestCase):
 
     def rows(self):
         """核对原槽、种子、耐久和封装位，拒绝请求不得提交任何部分结果。"""
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             return db.execute('SELECT space,slot,item_id,additional,durability,sealed FROM character_items '
                               'ORDER BY space,slot').fetchall()
 
     def option(self, value):
         """只改临时库背包从九号格穿入的增幅类型，保留封装标志。"""
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
             db.execute('UPDATE character_items SET enhance_type=? WHERE space=0 AND slot=9', (value,))
 
     def check_requirement(self, point, key, expected):
@@ -190,7 +190,7 @@ class WearSession(unittest.TestCase):
         from test_ui_runtime import png
         self.seed([(3, 9, 27000, 111, 0, b'', 0), (0, 3, 27000, 222, 0, b'', 0),
                    (0, 9, 27000, 333, 0, b'', 0)]).close()
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
             db.execute('UPDATE character_progress SET gold=10000')
         events = ENTER + presence.enter_street() + point(30, 235) + [click('npc:shop')]
         for name in ('broken', 'fixed'):
@@ -221,7 +221,7 @@ class WearSession(unittest.TestCase):
     def test_full_seal_and_no_maximum(self):
         """满耐久封装光剑提示解封，取消后仍保留封装，无耐久上限的称号正常穿入。"""
         self.setup_items(learned=True).close()
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
             db.execute('INSERT INTO character_items(character_id,space,slot,item_id,durability) '
                        'VALUES(1,0,12,26001,0)')
         events = ENTER + [dict(type='key', key='I')] + right_click(348, 220)
@@ -234,7 +234,7 @@ class WearSession(unittest.TestCase):
     def test_broken_transaction(self):
         """已解封的光剑耗尽耐久后，直接请求重新穿入也不能换位或破坏已穿戴行。"""
         peer = self.setup_items(learned=True)
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
             db.execute('UPDATE character_items SET sealed=0,durability=0 WHERE space=0 AND slot=9')
         presence.TownPresence.select(self, peer, 0)
         before = self.rows()
@@ -297,7 +297,7 @@ class WearSession(unittest.TestCase):
         cases = [dict(id=27040, slot=9, attribute=level, enhance_type=opt, enhance_value=100+opt)
                  for opt, level in zip(options, [0, 0, 5, 9, 12, 0], strict=True)]
         self.seed([(0, 9+i, c['id'], 123, 17, b'', 0) for i, c in enumerate(cases)]).close()
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
             db.executemany('UPDATE character_items SET attribute=?,enhance_type=?,enhance_value=? '
                            'WHERE space=0 AND slot=?',
                            [(c['attribute'], c['enhance_type'], c['enhance_value'], 9+i)
@@ -333,7 +333,7 @@ class WearSession(unittest.TestCase):
     def test_old_worn_can_be_removed(self):
         """已穿戴的旧记录缺少所需技能仍可进城和卸下，回到背包后重新穿入受限。"""
         self.seed([(3, 9, 28203, 123, 35, b'', 0)]).close()
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
             db.execute('UPDATE characters SET level=20')
         events = ENTER + [dict(type='key', key='I'), pointer(523, 132), checkpoint('old')]
         events += right_click(523, 132) + [checkpoint('off')]
@@ -349,7 +349,7 @@ class WearSession(unittest.TestCase):
         """绕过本机按钮直接发合法格式的命令，其他角色已学或本角色零级都不能交换。"""
         peer = self.setup_items()
         peer.create('装扮乙')
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
             db.execute('INSERT INTO character_skills SELECT character_id,33,1 FROM characters WHERE slot_index=1')
         presence.TownPresence.select(self, peer, 0)
         before = self.rows()
@@ -360,8 +360,8 @@ class WearSession(unittest.TestCase):
         for level, option in [(None, 0), (0, 0), (1, 128), (1, 0)]:
             self.option(option)
             if level is not None:
-                with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
-                    db.execute('INSERT OR REPLACE INTO character_skills SELECT character_id,33,? '
+                with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
+                    db.execute('REPLACE INTO character_skills SELECT character_id,33,? '
                                'FROM characters WHERE slot_index=0', (level,))
             peer.send(19, body)
             if not level or option == 128:

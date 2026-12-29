@@ -12,6 +12,7 @@ import time
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'tests'))
+import mysql_database
 from test_characters import FIXTURE_PASSWORD, SERVER, CLIENT, register_fixture
 from viewport import check_frame
 
@@ -37,10 +38,10 @@ def capture(folder):
     render('create',[],['--offline','--character-page','create'])
     render('name',[dict(type='click',control='confirm-job')],['--offline','--character-page','create'])
     render('notice',[dict(type='click',control='create-character'),dict(type='click',control='confirm-job'),dict(type='text',text='通知测试'),dict(type='key',key='Enter')],['--offline'])
-    with tempfile.TemporaryDirectory(prefix='server-',dir=folder) as temporary:
+    with tempfile.TemporaryDirectory(prefix='server-',dir=folder) as temporary, mysql_database.database(Path(temporary)/'characters.json'):
         path=Path(temporary).resolve()
         assert path.is_relative_to(folder.resolve())
-        server=subprocess.Popen([str(SERVER),'--listen','127.0.0.1:0','--database',str(path/'characters.sqlite')],cwd=ROOT,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,encoding='utf-8')
+        server=subprocess.Popen([str(SERVER),'--listen','127.0.0.1:0','--database',str(path/'characters.json')],cwd=ROOT,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,encoding='utf-8')
         try:
             ready=json.loads(server.stdout.readline())
             host,port=ready['listening'].rsplit(':',1)
@@ -84,7 +85,7 @@ def main():
             run('Fixed EXE evidence',[sys.executable,'-X','utf8','tools/character_evidence.py','--check'])
             run('Message window and language evidence',[sys.executable,'-X','utf8','tools/notice_evidence.py','--check'])
             run('Original Chinese numbered language',[sys.executable,'-X','utf8','tools/client_language.py','--check'])
-            run('Character TCP, SQLite and independent pixels',[sys.executable,'-X','utf8','-m','unittest','discover','-s','tests','-p','test_character*.py','-v'])
+            run('Character TCP, MySQL and independent pixels',[sys.executable,'-X','utf8','-m','unittest','discover','-s','tests','-p','test_character*.py','-v'])
             run('Hidden role window',[str(CLIENT),'--characters','--offline','--window-smoke'])
         report['screenshots']=capture(folder)
         report['passed']=True

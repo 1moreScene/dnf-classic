@@ -4,7 +4,7 @@ from contextlib import closing
 from functools import cache
 import json
 import select
-import sqlite3
+import mysql_database
 import struct
 import sys
 import time
@@ -36,7 +36,7 @@ def original():
 
 
 def configure(room, roles):
-    """在临时频道新建两个男枪角色。技能、前置和材料只写本次临时 SQLite 库。"""
+    """在临时频道新建两个男枪角色。技能、前置和材料只写本次临时 MySQL 库。"""
     register = room.player
 
     def gunner(name, enter, job):
@@ -46,9 +46,9 @@ def configure(room, roles):
     with patch.object(room, 'player', gunner):
         scripts = room.clients_at_gate(2)
     skills, _ = original()
-    path = (room.root / 'characters.sqlite').resolve()
+    path = (room.root / 'characters.json').resolve()
     assert path.is_relative_to((ROOT / 'artifacts/characters').resolve())
-    with closing(sqlite3.connect(path)) as db, db:
+    with closing(mysql_database.Session(path)) as db, db:
         users = db.execute('SELECT character_id FROM characters WHERE job=2 ORDER BY character_id')
         for (uid,), (branch, skill) in zip(users.fetchall(), roles, strict=True):
             db.execute('UPDATE characters SET level=60,grow_type=? WHERE character_id=?', (0x10 + branch, uid))
@@ -65,7 +65,7 @@ def configure(room, roles):
                     add(child, rank)
 
             add(skill, 1)
-            db.executemany('INSERT OR REPLACE INTO character_skills VALUES(?,?,?)',
+            db.executemany('REPLACE INTO character_skills VALUES(?,?,?)',
                            [(uid, sid, level) for sid, level in learned.items()])
             db.execute('INSERT INTO character_skill_slots VALUES(?,?,?)', (uid, skill, 216))
             db.execute('INSERT INTO character_items(character_id,space,slot,item_id,additional,durability) '

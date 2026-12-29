@@ -3,7 +3,7 @@ from contextlib import closing
 import hashlib
 import json
 import re
-import sqlite3
+import mysql_database
 import struct
 import unittest
 
@@ -148,7 +148,7 @@ class ProductionSession(unittest.TestCase):
     def enter(self, job, skill, items, notice):
         '''准备职业、技能和个人分解机，检查选角时的完整职业消息。'''
         self.seed(items).close()
-        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db, db:
             db.execute('UPDATE character_progress SET gold=150000')
             db.execute('INSERT INTO character_expert_jobs SELECT character_id,?,? FROM characters',
                        (job, {2: 224, 3: 225}.get(job, 0)))
@@ -178,7 +178,7 @@ class ProductionSession(unittest.TestCase):
     def test_guild(self):
         """按原线序建会，模拟已完成的疲劳累积，验证升级、技能槽和余额。"""
         p = self.seed([])
-        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db, db:
             db.execute('UPDATE character_progress SET gold=700000')
         test_town_presence.TownPresence.select(self, p, 0)
         p.send(168, b'')
@@ -195,7 +195,7 @@ class ProductionSession(unittest.TestCase):
         self.assertEqual(p.receive(), (1, 31, bytes([0, 0x5c])))
         p.send(76, b'')
         self.assertEqual(p.receive(), (1, 76, bytes([0, 84])))
-        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db, db:
             db.execute('UPDATE guild_state SET experience=1350')
         p.send(76, b'')
         self.assertEqual(p.receive(), (1, 76, bytes([1])))
@@ -208,7 +208,7 @@ class ProductionSession(unittest.TestCase):
         self.assertEqual(p.receive()[:2], (0, 70))
         p.send(31, bytes([201]))
         self.assertEqual(p.receive(), (1, 31, bytes([0, 0x16])))
-        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db:
             self.assertEqual(db.execute('SELECT gold FROM character_progress').fetchone(), (0,))
             self.assertEqual(db.execute('SELECT skill_id,skill_level FROM guild_skills').fetchall(), [(200, 1)])
             self.assertEqual(db.execute('SELECT level,skill_points FROM guild_state').fetchone(), (1, 0))
@@ -216,8 +216,8 @@ class ProductionSession(unittest.TestCase):
     def profession_chain(self, first, job, skill, materials):
         '''从空职业开始，检查提前交付、放弃重接、重复结算和跨职业互斥。'''
         p = self.seed([(0, (137 if key in (3629, 3630) else 73)+i, key, n, 0, b'', 0) for i, (key, n) in enumerate(materials)])
-        path = self.root / 'characters.sqlite'
-        with closing(sqlite3.connect(path)) as db, db:
+        path = self.root / 'characters.json'
+        with closing(mysql_database.Session(path)) as db, db:
             db.execute('UPDATE characters SET level=60')
         p.close()
         p = self.peer()
@@ -271,7 +271,7 @@ class ProductionSession(unittest.TestCase):
                 self.assertIn(bytes([skill,1]), messages[19])
             request(36, key, order, False)
         request(33, 2707 if job != 2 else 2709, success=False)
-        with closing(sqlite3.connect(path)) as db:
+        with closing(mysql_database.Session(path)) as db:
             self.assertEqual(db.execute('SELECT job,experience FROM character_expert_jobs').fetchall(), [(job,0)])
             self.assertEqual(db.execute('SELECT quest_id FROM character_completed_quests ORDER BY quest_id').fetchall(), [(first,), (first+1,)])
             self.assertEqual(db.execute('SELECT count(*) FROM character_quests').fetchone(), (0,))
@@ -304,7 +304,7 @@ class ProductionSession(unittest.TestCase):
         a.create('成员乙')
         b=self.peer()
         b.roster()
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db,db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db,db:
             db.execute('UPDATE character_progress SET gold=700000')
         for i,peer in enumerate([a,b]):
             test_town_presence.TownPresence.select(self,peer,i)
@@ -347,7 +347,7 @@ class ProductionSession(unittest.TestCase):
         snapshot(a,1)
         snapshot(b,2)
         # 真实购买 201。副会长操作，会长付款，两人同步技能，个人 SP 保持不变。
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db,db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db,db:
             db.execute('UPDATE guild_state SET experience=1350')
         send(a,76,b'')
         self.assertEqual([a.receive()[:2] for _ in range(2)],[(0,14),(0,70)])
@@ -361,7 +361,7 @@ class ProductionSession(unittest.TestCase):
         master=snapshot(a,1)
         for info in (member,master):
             self.assertIn(struct.pack('<IB',201,1),info)
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             self.assertEqual(db.execute('SELECT gold FROM character_progress ORDER BY character_id').fetchall(),[(0,),(700000,)])
         a.send(150,b'')
         kind,op,body=a.receive()
@@ -377,7 +377,7 @@ class ProductionSession(unittest.TestCase):
         snapshot(b,1)
         send(b,163,text(''),bytes([1,1])+title+text('成员乙'))
         self.assertEqual(b.receive(),(0,139,bytes([5])))
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             self.assertEqual(db.execute('SELECT count(*) FROM guilds').fetchone(),(0,))
 
     def test_disjoint_store(self):
@@ -388,7 +388,7 @@ class ProductionSession(unittest.TestCase):
         a.create('客人')
         b=self.peer()
         b.roster()
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db,db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db,db:
             db.execute('UPDATE character_progress SET gold=5000')
             db.execute("INSERT INTO character_expert_jobs SELECT character_id,3,0 FROM characters WHERE name='店主'")
             db.execute("INSERT INTO character_skills SELECT character_id,194,1 FROM characters WHERE name='店主'")
@@ -438,7 +438,7 @@ class ProductionSession(unittest.TestCase):
             self.assertEqual(p.receive(),(0,230,owner))
         b.send(255,owner)
         self.assertEqual(b.receive()[2][0],0)
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             self.assertEqual(db.execute('SELECT gold FROM character_progress ORDER BY character_id').fetchall(),[(5500,),(4500,)])
             self.assertEqual(db.execute('SELECT item_id FROM character_items').fetchall(),[(3037,)])
             self.assertEqual(db.execute('SELECT endurance FROM character_disjoint_machines').fetchone(),(left,))
@@ -460,7 +460,7 @@ class ProductionSession(unittest.TestCase):
         self.assertEqual(p.receive(), (0, 219, bytes([1, 0])))
         self.assertEqual(p.receive()[:2], (0, 19))
         self.assertEqual(p.receive()[:2], (0, 14))
-        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db:
             for table in ['expert_jobs', 'disjoint_machines', 'completed_quests', 'skills WHERE skill_id=194']:
                 self.assertEqual(db.execute('SELECT * FROM character_' + table).fetchall(), [])
             self.assertEqual(db.execute('SELECT gold FROM character_progress').fetchone(), (19966,))
@@ -482,7 +482,7 @@ class ProductionSession(unittest.TestCase):
         self.assertEqual((kind, op, result[:2]), (1,252,bytes([1,1])))
         self.assertEqual(struct.unpack_from('<II',result,10),(3,0))
         self.assertEqual([p.receive()[:2] for _ in range(4)],[(0,14),(0,2),(0,219),(0,19)])
-        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db:
             self.assertEqual(db.execute('SELECT item_id,additional FROM character_items WHERE space=0 AND slot>=41').fetchall(),[(1110,3)])
 
     def test_compound(self):
@@ -506,7 +506,7 @@ class ProductionSession(unittest.TestCase):
         self.assertEqual(p.receive()[:2], (0, 19))
         p.send(252, order)
         self.assertEqual(p.receive()[2][0], 0)
-        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db:
             self.assertEqual(db.execute('SELECT item_id,additional FROM character_items WHERE space=0 AND slot>=41').fetchall(), [(1110, 1)])
             self.assertIn(db.execute('SELECT experience FROM character_expert_jobs').fetchone()[0], (225, 226))
             self.assertEqual(db.execute('SELECT level FROM character_skills WHERE skill_id=193').fetchone(), (2,))

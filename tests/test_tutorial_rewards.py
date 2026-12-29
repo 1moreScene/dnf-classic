@@ -1,6 +1,6 @@
 """教学命令 153、已读持久化、奖励事务和 179 号窗口的隔离频道回放。"""
 from contextlib import closing
-import sqlite3
+import mysql_database
 import struct
 import unittest
 
@@ -97,27 +97,27 @@ class TutorialRewards(unittest.TestCase):
         peer.send(153, struct.pack('<IB', 51, 0))
         self.assertEqual(read(51), [])
         self.assertEqual(read(46), [])
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             self.assertEqual(db.execute('SELECT gold FROM character_progress').fetchone(), (80,))
             self.assertEqual(db.execute('SELECT COUNT(*) FROM character_items WHERE item_id=1016').fetchone(), (0,))
             self.assertEqual(db.execute('SELECT COUNT(*) FROM character_tutorial_modules').fetchone(), (6,))
 
     def test_full(self):
         """只剩一格时第二件放不下，第一件和已读位一起回滚。"""
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
             db.executemany('INSERT INTO character_items(character_id,space,slot,item_id,additional) '
                            'SELECT character_id,0,?,1016,1 FROM characters', [(i,) for i in range(41,72)])
         peer = self.selected()
         peer.send(153, struct.pack('<IB', 57, 1))
         with self.assertRaises((EOFError, ConnectionError)):
             peer.receive()
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             self.assertEqual(db.execute('SELECT COUNT(*) FROM character_items WHERE item_id IN (1106,1112)').fetchone(), (0,))
             self.assertEqual(db.execute('SELECT COUNT(*) FROM character_tutorial_modules').fetchone(), (0,))
 
     def test_delilah(self):
         """进入洛兰，用原物品召唤德利拉，经坐标点击和正常阅读领取 51 的奖励，重登核对。"""
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
             db.execute('UPDATE characters SET level=50')
             db.execute('INSERT INTO character_quests SELECT character_id,105,1 FROM characters')
             db.execute('INSERT INTO character_items(character_id,space,slot,item_id,additional) '
@@ -155,6 +155,6 @@ class TutorialRewards(unittest.TestCase):
         self.assertIn(51, after['completed_modules'])
         self.assertEqual(after['tutorial_rewards'], [])
         self.assertEqual(after['data']['inventory']['spaces']['0']['41']['id'],1016)
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             self.assertEqual(db.execute('SELECT additional FROM character_items WHERE item_id=1016').fetchall(), [(1,)])
             self.assertEqual(db.execute('SELECT module FROM character_tutorial_modules').fetchall(), [(51,)])

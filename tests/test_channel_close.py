@@ -4,6 +4,7 @@ import subprocess
 import tempfile
 import time
 import unittest
+import mysql_database
 from contextlib import closing
 from pathlib import Path
 
@@ -21,9 +22,10 @@ class ChannelClose(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.root = Path(folder.name)
         self.log = self.root / 'server.log'
+        self.enterContext(mysql_database.database(self.root / 'characters.json'))
         with self.log.open('wb') as output:
             self.server = subprocess.Popen(
-                [characters.SERVER, '--listen', '127.0.0.1:0', '--database', self.root / 'characters.sqlite'],
+                [characters.SERVER, '--listen', '127.0.0.1:0', '--database', self.root / 'characters.json'],
                 cwd=characters.ROOT, stdout=subprocess.PIPE, stderr=output)
         self.addCleanup(self.stop)
         host, port = json.loads(self.server.stdout.readline())['listening'].rsplit(':', 1)

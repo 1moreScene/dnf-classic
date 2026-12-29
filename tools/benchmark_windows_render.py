@@ -163,7 +163,7 @@ def multiplayer(profile, mode, pvp, n, warmup, session=None, party_map=None):
     from test_options import click
     from test_party_combat import PartyCombat
     import test_characters as chars
-    import sqlite3
+    import mysql_database
 
     case = session or PartyCombat()
     if session is None:
@@ -187,7 +187,7 @@ def multiplayer(profile, mode, pvp, n, warmup, session=None, party_map=None):
     try:
         if pvp:
             accounts = [case.player('演武'+name,False) for name in '甲乙丙丁']
-            with closing(sqlite3.connect(case.root/'characters.sqlite')) as db, db:
+            with closing(mysql_database.Session(case.root/'characters.json')) as db, db:
                 db.execute('UPDATE characters SET level=60')
             actions = [sync,dict(type='key',key='Enter'),sync,click('hud:navigation:2'),
                        click('contents:pvp'),wait('game-window:pvp:channel:51'),

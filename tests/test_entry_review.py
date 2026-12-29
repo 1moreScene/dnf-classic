@@ -1,6 +1,6 @@
 """跨快捷栏、组队和地下城加载的边界。只使用临时服务和私有 EXE 映像。"""
 from contextlib import closing
-import sqlite3
+import mysql_database
 import struct
 import unittest
 
@@ -67,7 +67,7 @@ class EntryReview(unittest.TestCase):
     def test_party_level_gate(self):
         """二级队长不能携带一级队员进入洛兰深处，拒绝后全队仍可改选同区域的洛兰。"""
         host = self.player('等级甲')
-        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db, db:
             db.execute('UPDATE characters SET level=2')
         host.send(0)
         self.assertEqual([host.receive()[:2] for _ in range(3)], [(0, 2), (0, 37), (0, 2)])
@@ -89,7 +89,7 @@ class EntryReview(unittest.TestCase):
     def test_second_dungeon_party(self):
         """两个二级角色从街道结队进入洛兰深处，检查两端实际加载的首图和开场。"""
         accounts, host, guest = self.clients_at_gate()
-        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db, db:
             db.execute('UPDATE characters SET level=2')
         sync = dict(type='wait_server')
         loading = [dict(type='wait_status', room=True), dict(type='tick', milliseconds=1000),
@@ -158,7 +158,7 @@ class EntryReview(unittest.TestCase):
         """已换位角色成长时，等级变动触发技能表刷新，单独升角色等级不重复发送槽表。"""
         p = self.player('移位甲')
         self.command(p, 30, bytes([1, 216]), bytes([1, 216, 1]))
-        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db:
             for level in (2, 3):
                 with db:
                     db.execute('UPDATE characters SET level=?', (level,))

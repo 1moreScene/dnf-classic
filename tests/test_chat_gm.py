@@ -1,6 +1,6 @@
 """在隔离的本机频道验证聊天 GM，不使用玩家数据库。"""
 from contextlib import closing
-import sqlite3
+import mysql_database
 import struct
 import time
 import unittest
@@ -20,7 +20,7 @@ class ChatGM(unittest.TestCase):
 
     def query(self, sql):
         """通过独立连接校验已提交结果。"""
-        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db:
             return db.execute(sql).fetchone()
 
     def send_gm(self, peer, *messages):
@@ -157,7 +157,7 @@ class ChatGM(unittest.TestCase):
     def test_guild_expert_kick(self):
         """角色与公会使用不同主键，踢出只作用于同频道另一名角色。"""
         a,b=self.player('公会甲'),self.player('公会乙')
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
             db.execute("INSERT INTO guilds VALUES(99,'试验','guildtest')")
             db.execute("INSERT INTO guild_state(guild_id,master) SELECT 99,character_id FROM characters WHERE name='公会甲'")
             db.execute("INSERT INTO guild_members SELECT character_id,99,0 FROM characters WHERE name='公会甲'")
@@ -198,7 +198,7 @@ class ChatGM(unittest.TestCase):
         p = self.player('试穿')
         self.sync(p, '//level 60', '//career 1 1', '//avatar 39000 0 7', '//item 3037 5', '//premium blackdiamond 1', '//pl 30')
         self.assertEqual(self.query('SELECT grow_type,max_fatigue,used_fatigue FROM characters'), (17,188,158))
-        self.assertEqual(self.query('SELECT space,expires_at>unixepoch() FROM character_items WHERE item_id=39000'), (1,1))
+        self.assertEqual(self.query('SELECT space,expires_at>UNIX_TIMESTAMP() FROM character_items WHERE item_id=39000'), (1,1))
         self.assertEqual(self.query('SELECT additional FROM character_items WHERE item_id=3037'), (5,))
         self.sync(p,'//reset','//skill 5 99','//fatigue')
         self.assertEqual(self.query('SELECT grow_type,used_fatigue FROM characters'), (17,0))
@@ -209,7 +209,7 @@ class ChatGM(unittest.TestCase):
     def test_title_pet_and_move(self):
         """全空间去重，已装备宠物升级后仍使用原实例。"""
         p=self.player('宠物')
-        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db, db:
             db.execute('INSERT INTO character_items(character_id,space,slot,item_id) SELECT character_id,3,19,63003 FROM characters')
         frames=self.sync(p,'//hirokun','//hirokun','//creature exp 1','//creature fill 50','//move area 1 0')
         self.assertEqual(self.query('SELECT count(*),min(sealed) FROM character_items WHERE item_id=26058'),(1,0))
@@ -221,7 +221,7 @@ class ChatGM(unittest.TestCase):
     def test_upgrade(self):
         """错误槽不消耗强制失败，真正提交时扣料，效果仅用一次。"""
         p=self.player('强化',False)
-        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db, db:
             db.execute('UPDATE character_progress SET gold=900000')
             db.executemany('INSERT INTO character_items(character_id,space,slot,item_id,additional,durability) SELECT character_id,0,?,?,?,? FROM characters',[(11,27106,728,35),(73,3171,3,0)])
         peer=self.peer(False)
@@ -245,14 +245,14 @@ class ChatGM(unittest.TestCase):
         """聊天发放拒绝过期材料，超出携带上限时整笔拒绝，仍可补到上限。"""
         peer = self.player('材料发放')
         self.sync(peer, '//item 7441 1', '//item 7454 99', '//item 7454 3', '//item 7454 1')
-        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db:
             rows = db.execute('SELECT slot,item_id,additional FROM character_items ORDER BY slot')
             self.assertEqual(rows.fetchall(), [(73, 7454, 100)])
 
     def test_materials(self):
         """任务 407 补齐 3183，重复准备不能重复发放，普通交付仍然需要消耗。"""
         peer = self.player('收集')
-        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db, db:
             db.execute('INSERT INTO character_quests SELECT character_id,407,1 FROM characters')
         self.sync(peer,'//mscp','//mscp')
         self.assertEqual(self.query('SELECT sum(additional) FROM character_items WHERE item_id=3183'),(10,))
@@ -263,7 +263,7 @@ class ChatGM(unittest.TestCase):
     def test_quest(self):
         """活动任务归零，强制交付未经接取的任务也只发一次奖励。"""
         p = self.player('交付')
-        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db, db:
             db.execute('INSERT INTO character_quests(character_id,quest_id,progress) SELECT character_id,103,9 FROM characters')
         frames = self.sync(p,'//mscp','//quest 101','//questclear 101')
         self.assertEqual(self.query('SELECT progress FROM character_quests WHERE quest_id=103'),(0,))
@@ -285,7 +285,7 @@ class ChatGM(unittest.TestCase):
             hell.update(map(int, world.get('hell quest', [])))
         self.assertEqual((len(quests), len(repeat), len(maps)), (982, 59, 57))
         peer = self.player('全任务甲')
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             with db:
                 db.execute('INSERT INTO character_completed_quests SELECT character_id,102 FROM characters')
                 db.executemany('INSERT INTO character_quests SELECT character_id,?,1 FROM characters',
@@ -321,7 +321,7 @@ class ChatGM(unittest.TestCase):
                 """完整比对物品数量、品质、邮件、成长和任务记录。"""
                 tables = ('character_progress','character_items','character_mail','character_completed_quests',
                           'gm_repeat_rewards','dungeon_permissions','character_skills')
-                return [db.execute('SELECT * FROM '+table+' ORDER BY rowid').fetchall() for table in tables]
+                return [sorted(db.execute('SELECT * FROM '+table).fetchall()) for table in tables]
 
             initial = snapshot()
             self.sync(peer, '/gm questclear all')
@@ -337,12 +337,13 @@ class ChatGM(unittest.TestCase):
         """最后写入副本权限失败时整批回滚。重试只补所选分支并实际觉醒，保留已有技能。"""
         peer = self.player('全任务乙')
         self.sync(peer, '//career 2 0')
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             skills = dict(db.execute('SELECT skill_id,slot_index FROM character_skill_slots'))
             with db:
                 db.execute('INSERT INTO character_quests SELECT character_id,802,1 FROM characters')
-                db.execute("""CREATE TRIGGER block_permissions BEFORE INSERT ON dungeon_permissions
-                              BEGIN SELECT RAISE(ABORT,'rollback'); END""")
+                mysql_database.ddl(self.root/'characters.json',
+                                   "CREATE TRIGGER block_permissions BEFORE INSERT ON dungeon_permissions "
+                                   "FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='rollback'")
             before = db.execute('SELECT * FROM character_progress').fetchone()
             frames = self.sync(peer, '//quest all')
             self.assertFalse(any((k, op) in ((0, 5), (1, 4), (0, 14), (0, 37)) for k, op, _ in frames))
@@ -352,7 +353,7 @@ class ChatGM(unittest.TestCase):
             for table in ('character_mail','character_completed_quests','gm_repeat_rewards','character_items'):
                 self.assertFalse(db.execute('SELECT * FROM '+table).fetchall())
             with db:
-                db.execute('DROP TRIGGER block_permissions')
+                mysql_database.ddl(self.root/'characters.json', 'DROP TRIGGER block_permissions')
             self.sync(peer, '!gm quest all')
             self.assertEqual(db.execute('SELECT level,grow_type FROM characters').fetchone(), (60, 18))
             delivered = {i for i, in db.execute('SELECT quest_id FROM character_completed_quests')}
@@ -366,7 +367,7 @@ class ChatGM(unittest.TestCase):
         """已觉醒角色保留转职、副职业和技能，出战宠物实际进化，已互斥的旧任务不补发。"""
         peer = self.player('全任务丙')
         self.sync(peer, '//level 60', '//career 1 1', '//quest 2702', '//expert exp 12', '//quest 50')
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             with db:
                 db.execute('INSERT INTO character_items(character_id,space,slot,item_id) '
                            'SELECT character_id,3,19,63003 FROM characters')
@@ -390,7 +391,7 @@ class ChatGM(unittest.TestCase):
     def test_quest_all_client(self):
         """实际输入后即刻刷新选角任务位、难度和等级，重登核对同一份记录。"""
         self.create()
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
             db.execute('INSERT INTO character_quests SELECT character_id,103,9 FROM characters')
         events = ENTER + [key(), text('//quest all'), key(), key(), text('全部完成'), key(), wait_echo('全部完成')]
         live, _ = self.ui(events, 'gm-quest-all')
@@ -401,7 +402,7 @@ class ChatGM(unittest.TestCase):
             self.assertEqual(bytes(report['flow']['character_session'][22:82]), (b'\xff'*4 + bytes(2))*10)
         self.assertEqual(live['flow']['character_session'][82:], login['flow']['character_session'][82:])
         # 临时库腾出一个装备槽，重新选角后从实际邮件中取回装备，品质和耐久都不能丢。
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
             mail_id, item, seed, durability = db.execute(
                 'SELECT id,item_id,additional,durability FROM character_mail WHERE durability>0 AND body="" LIMIT 1'
             ).fetchone()

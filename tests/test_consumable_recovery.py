@@ -1,7 +1,7 @@
 """本地原档、独立频道、临时数据库和离屏道具输入联合验证。"""
 from contextlib import closing
 import csv
-import sqlite3
+import mysql_database
 import struct
 import subprocess
 import unittest
@@ -80,7 +80,7 @@ class RecoveryChannel(unittest.TestCase):
                 rows[-1] = (49, 1085, left)
             else:
                 rows.pop()
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             self.assertEqual(db.execute('SELECT slot,item_id,additional FROM character_items WHERE space=0 AND slot>=3 ORDER BY slot').fetchall(), rows)
 
     def test_input(self):
@@ -108,7 +108,7 @@ class RecoveryChannel(unittest.TestCase):
     def test_stat_restore(self):
         """计时属性与恢复共用一次库存更新，属性期限保存到临时数据库。"""
         self.check_input((1020, 1149, 1021), (0, 1))
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             self.assertEqual(db.execute('SELECT item_id FROM character_timed_items WHERE kind=1').fetchall(), [(1149,)])
 
     def test_stat_login(self):
@@ -123,9 +123,9 @@ class RecoveryChannel(unittest.TestCase):
                    dict(type='checkpoint', name='entered')]
         samples = []
         for left in (600, 0):
-            with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
-                db.execute('INSERT OR REPLACE INTO character_timed_items(character_id,item_id,kind,group_id,expires_at) '
-                           'SELECT character_id,1149,1,?,unixepoch()+? FROM characters', ((1<<32)|30, left))
+            with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
+                db.execute('REPLACE INTO character_timed_items(character_id,item_id,kind,group_id,expires_at) '
+                           'SELECT character_id,1149,1,?,UNIX_TIMESTAMP()+? FROM characters', ((1<<32)|30, left))
             checkpoints = self.ui(events, 'restore-stats'+str(left))[0]['checkpoints']
             self.assertIsNone(checkpoints['entered']['dungeon']['experience_percent'])
             samples.append([checkpoints[page]['game_ui']['status']['attributes']['values']['[magical attack]']['base']
@@ -137,7 +137,7 @@ class RecoveryChannel(unittest.TestCase):
     def check_input(self, ids, sounds):
         """按相同操作比较 STK 声明及物品工厂派生的恢复效果。"""
         self.create()
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
             db.executemany('INSERT INTO character_items(character_id,space,slot,item_id,additional) '
                            'SELECT character_id,0,?,?,? FROM characters', [(3,ids[0],2), (4,ids[1],1), (5,ids[2],2)])
         first = [key('Digit1', True), key('Digit1', False), dict(type='wait_server')]

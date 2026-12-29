@@ -4,7 +4,7 @@ import json
 import os
 import re
 import shutil
-import sqlite3
+import mysql_database
 import struct
 import subprocess
 import unittest
@@ -52,7 +52,7 @@ class Review(unittest.TestCase):
         peer.roster()
         peer.create('音效边界')
         peer.close()
-        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db:
             db.execute('UPDATE characters SET level=?', (level,))
             db.commit()
         wait = dict(type='wait_server')
@@ -71,7 +71,7 @@ class Review(unittest.TestCase):
         peer.roster()
         peer.create('城镇脚步')
         peer.close()
-        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db, db:
             db.execute('UPDATE characters SET level=2')
         wait = dict(type='wait_server')
         events = [wait, dict(type='key', key='Enter'), wait] + enter_street()
@@ -94,9 +94,9 @@ class Review(unittest.TestCase):
         peer.roster()
         peer.create('雪域脚步', 3)
         peer.close()
-        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db, db:
             db.execute('UPDATE characters SET level=50')
-            db.execute('INSERT OR REPLACE INTO character_area SELECT character_id,5,0,100,200,4 FROM characters')
+            db.execute('REPLACE INTO character_area SELECT character_id,5,0,100,200,4 FROM characters')
         wait = dict(type='wait_server')
         down = dict(type='key_state', key='ArrowDown', down=True)
         events = [wait, dict(type='key', key='Enter'), wait, down, tick(40), tick(40), checkpoint('gate'),

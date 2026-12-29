@@ -3,7 +3,7 @@ import io
 import json
 import re
 import shutil
-import sqlite3
+import mysql_database
 import struct
 import subprocess
 import sys
@@ -384,7 +384,7 @@ class SessionAudioTests(unittest.TestCase):
         peer.roster()
         peer.create('选图声音')
         peer.close()
-        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db:
             db.execute('UPDATE characters SET level=2')
             db.commit()
         wait = dict(type='wait_server')

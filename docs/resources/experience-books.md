@@ -33,6 +33,12 @@
 - 参考服 Data/Inventory/CharacterStore.ItemLocksAndTimed.cs 第 367～456 行保存实际消耗次数，Handlers/Items/PermanentItemHandlers.cs 对这两类只发命令回复。项目同事务扣物品、登记角色、面值、效果和次数，溢出则回滚。每次组装 USERINFO1 都从 CHR 的等级属性叠加石头，避免重复应用。
 - Data/Character/CharacterStore.Skills.cs 第 389 行及 Data/Inventory/CharacterStore.Premium.cs 第 556、807 行给出重置和恢复时的永久 SP 处理。转职和遗忘初始化保留累计书值。恢复时在快照余额及期间整级 SP 上仅追加快照之后的书值。角色升级的 SP 门槛不变。
 
+## 历史用石与属性上限
+
+参考服 `CharacterStore.Progression.cs` 的 `ApplyLevelGrowthLocked` 在越界时拒绝成长。本项目按确认的例外规则，允许已有高属性角色转职、觉醒和升级。每次生成 USERINFO1，从当前职业和等级的 CHR 基础值出发，按效果汇总 `character_permanent_items.amount × used_count`。力量、体力、智力、精神和四项抗性各自以有符号 16 位最大值 32767 封顶，HP、MP 上限沿用无符号 32 位，移动速度沿用 65535。只限制本次还原出的数值，保留完整消耗记录。以后职业或等级改变时仍从原始记录重算。新石头必须能完整生效，四抗中任一项无法容纳整次增长就拒绝，物品和记录均不变。SP 技能书和升级发点规则不变。
+
+[回归样例](../../tests/test_quest_growth.py)中，34 级鬼剑士已使用 632 颗力量之石，原始力量为 70 + 33 × 33 + 632 × 50 = 32759。转剑魂后增加 32，原先写入 32791 会在交付事务中触发整数转换错误。现按 32767 写入属性段，重登时仍保留 632 颗的记录。该数量用于重现边界，不能据此推断玩家存档。
+
 ## 客户端证据
 
 本地 Citris-60，PVF 版本 50325，项目 Script.pvf SHA-256 为 `5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230`。raw-exe/DNF.exe SHA-256 为 `93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a`。下列为 PE32 静态地址，基址 00400000，按十六进制记录。
@@ -69,4 +75,4 @@ Handle_INCREASE_STATUS 和 ConsumePermanentItem 从空间 0 的 3 至 8 或 41 �
 
 ## 验证边界
 
-[Python 回归](../../tests/test_experience_books.py)在隔离映像中检查工厂表、虚表、模式分派、命令写入和回复入口，模式读取由测试提供。另以临时数据库、回环频道及正式 Rust 离屏客户端验证。未启动原客户端进行联机对照。
+[Python 回归](../../tests/test_experience_books.py)在隔离映像中检查工厂表、虚表、模式分派、命令写入和回复入口，模式读取由测试提供。另以隔离 MySQL 库、回环频道及正式 Rust 离屏客户端验证。未启动原客户端进行联机对照。

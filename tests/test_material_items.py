@@ -2,7 +2,7 @@
 from contextlib import closing
 import csv
 import json
-import sqlite3
+import mysql_database
 import subprocess
 import unittest
 from unittest.mock import patch
@@ -84,7 +84,7 @@ class MaterialSession(unittest.TestCase):
         for slot, item, count in [(73, 3227, 1), (137, 3072, 1), (105, 3015, 1),
                                   (105, 3072, 0), (73, 7454, 101), (3, 3227, 1_000_001)]:
             with self.subTest(slot=slot, item=item, count=count):
-                with closing(sqlite3.connect(self.root / "characters.sqlite")) as db, db:
+                with closing(mysql_database.Session(self.root / "characters.json")) as db, db:
                     db.execute("DELETE FROM character_items")
                     db.execute("INSERT INTO character_items(character_id,space,slot,item_id,additional) "
                                "SELECT character_id,0,?,?,? FROM characters", (slot, item, count))
@@ -126,7 +126,7 @@ class MaterialSession(unittest.TestCase):
             top, bottom = (x, y, 28, 12), (x, y + 14, 28, 14)
             self.assertNotEqual(region(pixels, top), region(other, top))
             self.assertEqual(region(pixels, bottom), region(other, bottom))
-        with closing(sqlite3.connect(self.root / "characters.sqlite")) as db:
+        with closing(mysql_database.Session(self.root / "characters.json")) as db:
             current = db.execute("SELECT slot,item_id,additional FROM character_items WHERE space=0 ORDER BY slot")
             self.assertEqual(current.fetchall(), sorted(row for row in items if row[1] != 7441))
 

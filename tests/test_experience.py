@@ -1,9 +1,9 @@
-"""以独立协议、隔离 SQLite 和正式离屏客户端验证升级、SP、经验条和频道推送。"""
+"""以独立协议、隔离 MySQL 和正式离屏客户端验证升级、SP、经验条和频道推送。"""
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 import json
 import os
-import sqlite3
+import mysql_database
 import struct
 import subprocess
 import time
@@ -129,7 +129,7 @@ class Experience(unittest.TestCase):
         peer = self.player('校正甲')
         peer.send(7)
         self.assertEqual(peer.receive(), (1, 7, b'\1\0'))
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             with db:
                 db.execute('UPDATE character_progress SET experience=2653,skill_points=9')
             peer.roster()
@@ -154,7 +154,7 @@ class Experience(unittest.TestCase):
         self.progress(peer, 3, 2653, 61, True)
         peer.send(7)
         self.assertEqual(peer.receive(), (1, 7, b'\1\0'))
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             with db:
                 db.execute('UPDATE characters SET level=1')
                 db.execute('UPDATE character_progress SET skill_points=7')
@@ -164,16 +164,15 @@ class Experience(unittest.TestCase):
         self.grant('恢复甲', 2890, 5543, 4, 39, 2890, 32)
         self.progress(peer, 4, 5543, 39, True)
 
-    def test_migration(self):
-        """老库保留已有 SP，迁移以原等级为起点，不追发已达等级的奖励。"""
+    def test_sp_restart(self):
+        """重启后保留已消费 SP 和发放等级，不追发已达等级的奖励。"""
         peer = self.player('旧库甲')
         self.grant('旧库甲', 1000, 1000, 2, 30, 1000, 30)
         self.progress(peer, 2, 1000, 30, True)
         peer.close()
         self.stop()
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             with db:
-                db.execute('ALTER TABLE character_progress DROP COLUMN sp_awarded_level')
                 db.execute('UPDATE character_progress SET skill_points=6')
             self.start()
             self.assertEqual(db.execute('SELECT sp_awarded_level,skill_points FROM character_progress').fetchone(), (2, 6))
@@ -284,7 +283,7 @@ class Experience(unittest.TestCase):
             future = pool.submit(self.ui, events, 'hover')
             self.wait_screen(ready, future)
             # 在离屏角色已上线后模拟体力不足，走真实通知 4 和后续两份 USERINFO。
-            with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+            with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
                 db.execute('UPDATE character_progress SET stamina=10')
             self.grant('123', 10000, 10000, 4, 93, 10000, 93)
             report, _ = future.result()

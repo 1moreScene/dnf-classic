@@ -1,6 +1,6 @@
 """整理、手动丢弃、数量窗和地面实例的真实频道验证。"""
 from contextlib import closing
-import sqlite3
+import mysql_database
 import struct
 import time
 import unittest
@@ -123,7 +123,7 @@ class InventorySession(unittest.TestCase):
         rows=[(0,41,1110,7,0,b'',0),(0,42,1,3,0,b'',0),(0,43,1110,5,0,b'',0)]
         peer=self.seed(rows)
         storage.test_town_presence.TownPresence.select(self,peer,0)
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
             db.execute('INSERT INTO character_item_locks SELECT character_id,0,43,0 FROM characters')
         currency,_=storage.loading_data(self.root,'装扮甲')
         main=[(slot,item,n,None,0) for _,slot,item,n,*_ in rows]
@@ -133,7 +133,7 @@ class InventorySession(unittest.TestCase):
         for slot,item,n in ((41,1110,8),(41,1110,0),(41,1,1),(42,1,1),(43,1110,1)):
             peer.send(18,struct.pack('<BBHHIII',0,1,1,slot,item,n,check))
             self.assertEqual(peer.receive(),(1,18,bytes([0,23,0])))
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             self.assertEqual(db.execute('SELECT slot,item_id,additional FROM character_items ORDER BY slot').fetchall(),
                              [r[1:4] for r in rows])
 
@@ -162,7 +162,7 @@ class InventorySession(unittest.TestCase):
         """首房释放装备，核验通知坐标、品质、耐久与落地。"""
         self.seed([(0,9,27000,123,25,b'',0),(0,10,27044,34,12,b'',0),
                    (0,11,27044,56,14,b'',0),(0,41,1110,7,0,b'',0)]).close()
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
             db.execute('UPDATE character_items SET sealed=1 WHERE slot=11')
         events=gate_events()+[click('worldmap-dungeon-0'),dict(type='wait_server'),
                 dict(type='tick',milliseconds=1000),dict(type='wait_server'),
@@ -209,8 +209,8 @@ class PickupSession(unittest.TestCase):
 
         def select_with_stack(peer, slot):
             """两个角色的背包都留有空格，第二席只在快捷栏放置同编号物品。"""
-            with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
-                db.executemany("INSERT OR IGNORE INTO character_items(character_id,space,slot,item_id,additional) "
+            with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
+                db.executemany("INSERT IGNORE INTO character_items(character_id,space,slot,item_id,additional) "
                                "SELECT character_id,0,?,?,? FROM characters WHERE name=?",
                                [(first + offset, item, amount, name) for name, first, amount in stacks
                                 for offset, item in enumerate(items)])
@@ -242,7 +242,7 @@ class PickupSession(unittest.TestCase):
             self.assertEqual(picked, self.read(b, 39))
             self.assertEqual((picked[5], struct.unpack_from('<H', picked, 8)[0]), (0, a.actor))
             self.read(a, 14)
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             self.assertEqual(db.execute("SELECT slot,item_id,additional FROM character_items ORDER BY slot").fetchall(),
                              [(3, 1005, 999), (4, 1025, 999), (41, 1005, 2), (42, 1025, 2)])
 
@@ -250,7 +250,7 @@ class PickupSession(unittest.TestCase):
         """第一席物品栏已满，快捷栏有一件封装装备，背包内有同模板的已解封实例。"""
         if not hasattr(self,'expires'):
             self.expires=int(time.time())+12
-            with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+            with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
                 db.executemany('INSERT INTO character_items(character_id,space,slot,item_id,additional,durability) '
                                'SELECT character_id,0,?,27044,11,12 FROM characters',[(n,) for n in range(9,41)])
                 db.execute('INSERT INTO character_items(character_id,space,slot,item_id,additional,attribute,durability,'
@@ -282,7 +282,7 @@ class PickupSession(unittest.TestCase):
         self.assertEqual(struct.unpack_from('<HHB',picked,8),(b.actor,9,0))
         self.read(b,14)
         self.command(b,46,source,bytes([0,21]))
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             self.assertEqual(db.execute('SELECT name,slot,item_id,additional,attribute,durability,sealed,enhance_type,'
                        'enhance_value,acquired_at,expires_at FROM character_items JOIN characters USING(character_id) '
                        'WHERE sealed=1').fetchall(),[('同图乙',9,27044,132,4,19,1,1,7,self.expires-3600,self.expires)])

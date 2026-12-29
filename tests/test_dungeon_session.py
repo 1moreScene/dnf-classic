@@ -6,7 +6,7 @@ import hashlib
 import subprocess
 import json
 import re
-import sqlite3
+import mysql_database
 import struct
 import unittest
 
@@ -72,7 +72,7 @@ def gate_events():
 
 
 class DungeonSession(unittest.TestCase):
-    """使用临时端口、SQLite 和正式频道，保持用户已有服务器不变。"""
+    """使用临时端口、MySQL 和正式频道，保持用户已有服务器不变。"""
     setUp = characters.CharacterTests.setUp
     start = characters.CharacterTests.start
     stop = characters.CharacterTests.stop
@@ -105,7 +105,7 @@ class DungeonSession(unittest.TestCase):
                    dict(type='window_focus', value=True)]
         if reselect:
             # 仅调整临时库中测试角色的等级，使两张图都能被点选。
-            with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db:
+            with closing(mysql_database.Session(self.root / 'characters.json')) as db:
                 db.execute('UPDATE characters SET level=2')
                 db.commit()
             events += [dict(type='click', control='worldmap-dungeon-1'),
@@ -137,7 +137,7 @@ class DungeonSession(unittest.TestCase):
         """林纳斯处学习强制鬼斩后不重登，首房确认应使用刚学到的非零槽技能。"""
         from test_npc import click
         self.create()
-        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db, db:
             db.execute('UPDATE characters SET level=2')
             db.execute('UPDATE character_progress SET skill_points=10, sp_awarded_level=2')
             db.execute('INSERT INTO character_tutorial_modules SELECT character_id,45 FROM characters')
@@ -195,7 +195,7 @@ class DungeonSession(unittest.TestCase):
     def test_second_dungeon(self):
         """临时角色达到洛兰深处最低等级，正式选图和频道共同确认该副本的首图。"""
         self.create()
-        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db, db:
             db.execute('UPDATE characters SET level=2')
         events = gate_events() + [dict(type='click', control='worldmap-dungeon-1'),
                                   dict(type='click', control='worldmap-start'), dict(type='wait_server'),
@@ -221,7 +221,7 @@ class DungeonSession(unittest.TestCase):
     def test_difficulty_mask(self):
         """通过左右按钮切换洛兰难度，用原图独立合成选中图、难度遮罩和公共标题。"""
         self.create()
-        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db, db:
             db.execute('INSERT INTO dungeon_permissions SELECT character_id,1,3 FROM characters')
         events = gate_events()
         levels = [0, 1, 2, 3, 2, 1, 0]
@@ -470,7 +470,7 @@ class DungeonSession(unittest.TestCase):
         self.assertGreater(report['jump']['position'][2], 0)
         self.assertEqual(data['flow']['page'], 'select')
         self.assertIsNone(data['dungeon'])
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             self.assertEqual(db.execute('SELECT town,area FROM character_area').fetchone(), (1,2))
 
     def loading_peer(self, inventory=False, channel=None, avatar=False, materials=(), level=None, last_point=False,
@@ -482,27 +482,27 @@ class DungeonSession(unittest.TestCase):
         p.roster()
         p.create('加载校验')
         if level is not None:
-            with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+            with closing(mysql_database.Session(self.root / 'characters.json')) as db, db:
                 db.execute('UPDATE characters SET level=? WHERE name=?', (level, '加载校验'))
         if avatar:
-            with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+            with closing(mysql_database.Session(self.root / 'characters.json')) as db, db:
                 db.execute('INSERT INTO character_items(character_id,space,slot,item_id) '
                            'SELECT character_id,3,0,39000 FROM characters WHERE name=?', ('加载校验',))
         if inventory:
             # 末格使用足以使乘十结果跨过有符号边界的正天数，检查截断和高字算术右移。
             # 两件 27000 用已登记的武器卡片，沿用 test_enchant.py 的非零附魔样本。
-            with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+            with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
                 db.executemany(
                     'INSERT INTO character_items(character_id,space,slot,item_id,additional,attribute,durability,enchant) '
                     'SELECT character_id,?,?,?,?,?,?,? FROM characters WHERE name="加载校验"',
                     [(3,9,27000,876,229,17,3639), (0,3,27000,554,66,13,3600), (0,231,2050,3,0,0,1000000),
                      (0,169,2051,1,0,0,0), (1,1,39000,1,0,0,0), (0,232,27000,1,1,1,0)])
         if belt:
-            with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+            with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
                 db.execute('INSERT INTO character_items(character_id,space,slot,item_id,durability) '
                            'SELECT character_id,3,15,16000,2 FROM characters WHERE name=?', ('加载校验',))
         if materials:
-            with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+            with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
                 db.executemany(
                     'INSERT INTO character_items(character_id,space,slot,item_id,additional) '
                     'SELECT character_id,0,?,?,? FROM characters WHERE name="加载校验"', materials)
@@ -524,7 +524,7 @@ class DungeonSession(unittest.TestCase):
         p.send(15)
         self.assertEqual([p.receive()[1] for _ in range(2)], [15, 27])
         if last_point:
-            with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+            with closing(mysql_database.Session(self.root / 'characters.json')) as db, db:
                 db.execute('UPDATE characters SET used_fatigue=max_fatigue-1 WHERE name=?', ('加载校验',))
         refused = [(1, 1, 0, 8), (1, 0, 1, 0x13)]
         if level is None:
@@ -571,7 +571,7 @@ class DungeonSession(unittest.TestCase):
     def test_equipment_summon(self):
         """14897 的站立召唤和 20125 的定时属性经正式角色、背包确认与场景绘制，各扣一次。"""
         self.create()
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
             db.execute('UPDATE characters SET level=45')
             db.executemany(
                 'INSERT INTO character_items(character_id,space,slot,item_id,additional,durability) '
@@ -615,7 +615,7 @@ class DungeonSession(unittest.TestCase):
         bag = checks['expired']['game_ui']['data']['inventory']['spaces']['0']
         self.assertEqual(bag['73']['additional'], 10)
         self.assertNotIn('74', bag)
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             self.assertEqual(db.execute('SELECT slot,additional FROM character_items WHERE space=0 AND slot IN (73,74)').fetchall(), [(73,10)])
 
     def test_equipment_consumption(self):
@@ -641,7 +641,7 @@ class DungeonSession(unittest.TestCase):
         # 4EF0DC 的技能报告不应额外回复或再次扣除同一份材料。下一次回应仍应为旧快照拒绝。
         peer.send(0x29,struct.pack('<BHH',0,0xffff,0x7fff))
         self.assertEqual(consume([rows[1]]),denied)
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             self.assertEqual(db.execute('SELECT slot,additional FROM character_items WHERE space=0 AND slot IN (73,74)').fetchall(),[(74,3)])
 
     def test_equipment_confirmation(self):
@@ -671,7 +671,7 @@ class DungeonSession(unittest.TestCase):
         for _ in range(17):
             wear(9, True)
         wear(9, False)
-        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db:
             self.assertEqual(db.execute('SELECT durability FROM character_items WHERE space=3 AND slot=15')
                              .fetchone(), (0,))
             rows = db.execute('SELECT space, slot, durability FROM character_items '

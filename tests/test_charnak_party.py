@@ -1,6 +1,6 @@
 """经雪域街道组队进入七个普通迷宫。用原指令决定回放时间，检查 0E、15、13、14 两端的结果。"""
 from contextlib import closing
-import sqlite3
+import mysql_database
 import unittest
 
 import test_active_status_party as party
@@ -33,7 +33,7 @@ class CharnakParty(unittest.TestCase):
     def check_room(self, selection, positions, maps, monsters):
         """两端使用实际城镇和入场流程，到期前一毫秒与到期时各取一次控制席的 HP。"""
         accounts = [self.player(name, False) for name in ('雪域甲', '雪域乙')]
-        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db, db:
             db.execute('UPDATE characters SET level=60')
             db.execute('INSERT INTO character_area SELECT character_id,5,1,474,234,5 FROM characters')
 

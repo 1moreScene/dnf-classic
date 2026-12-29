@@ -3,7 +3,6 @@ from pathlib import Path
 import json
 import os
 import shutil
-import sqlite3
 import subprocess
 import tempfile
 import unittest
@@ -66,6 +65,9 @@ class CheckThrows {
         Take(41,2);
         Thread.Sleep((int)r.CoolTime);
         Take(41,2);
+        using var timed = db.CreateCommand();
+        timed.CommandText = "SELECT count(*) FROM character_timed_items";
+        if (Convert.ToInt64(timed.ExecuteScalar()) != 0) throw new Exception("不应登记限时道具");
         File.WriteAllText("rows.json",JsonSerializer.Serialize(rows));
     }
 }
@@ -100,9 +102,6 @@ class ReferenceServer(unittest.TestCase):
             rows = json.loads((work / 'rows.json').read_text('utf8'))
             self.assertEqual([(r['ok'], r['bag']) for r in rows], [
                 (False, [[3, 1], [41, 2]]), (True, [[41, 2]]), (False, [[41, 2]]), (True, [[41, 1]])])
-            with sqlite3.connect(work / 'test.sqlite') as db:
-                self.assertEqual(db.execute('SELECT count(*) FROM character_timed_items').fetchone(), (0,))
-            db.close()
             OUT.mkdir(parents=True, exist_ok=True)
             (OUT / 'reference-server.json').write_text(json.dumps(dict(sha256=SHA, rows=rows), indent=2), encoding='utf8')
 

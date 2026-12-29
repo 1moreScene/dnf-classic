@@ -1,6 +1,6 @@
 """用固定 EXE、真实 PVF、临时数据库和离屏客户端验证个人附魔及孔位触发。"""
 from contextlib import closing
-import sqlite3
+import mysql_database
 import struct
 import subprocess
 import sys
@@ -85,7 +85,7 @@ class EnchantSession(unittest.TestCase):
         self.seed([(0, 9, 27000, 123, 25, b'', 0), (0, 41, 2600157, 2, 0, b'', 0),
                    (0, 73, 3166, 10 if enough else 9, 0, b'', 0), (0, 137, 3639, 1, 0, b'', 0),
                    (0, 138, 3227, 2, 0, b'', 0), (0, 139, 3227, 4, 0, b'', 0)]).close()
-        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db, db:
             if job:
                 db.execute('INSERT INTO character_expert_jobs SELECT character_id,1,225 FROM characters')
                 db.execute('INSERT INTO character_skills SELECT character_id,191,1 FROM characters')
@@ -93,7 +93,7 @@ class EnchantSession(unittest.TestCase):
 
     def bag(self):
         """通过独立连接复核实际提交的全部物品。"""
-        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db:
             return db.execute('SELECT slot,item_id,additional,enchant FROM character_items ORDER BY slot').fetchall()
 
     def enter(self, expert=True):
@@ -151,13 +151,13 @@ class EnchantSession(unittest.TestCase):
         self.assertEqual(peer.receive()[:2], (0, 14))
         peer.send(47, self.learn_body())
         self.assertEqual(peer.receive(), (1, 47, bytes([0, 17, 0])))
-        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db, db:
             db.execute('UPDATE character_items SET additional=9 WHERE slot=73')
         before = self.bag()
         peer.send(179, body)
         self.assertEqual(peer.receive(), (1, 179, bytes([0, 17])))
         self.assertEqual(self.bag(), before)
-        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db:
             self.assertEqual(db.execute('SELECT experience FROM character_expert_jobs').fetchone(), (225,))
 
     def test_personal(self):
@@ -195,7 +195,7 @@ class EnchantSession(unittest.TestCase):
         """同名武器分别检查背包、穿戴、无附魔及独立卡片，避免改到共用颜色。"""
         self.seed([(0, 9, 27000, 123, 25, b'', 0), (0, 10, 27000, 123, 25, b'', 0),
                    (3, 9, 27000, 123, 25, b'', 0), (0, 137, 3639, 1, 0, b'', 0)]).close()
-        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db, db:
             db.execute('UPDATE character_items SET enchant=CASE space WHEN 0 THEN 3639 ELSE 3600 END WHERE slot=9')
         report, _ = self.ui(ENTER + [dict(type='key', key='I'),
             pointer(334, 206), checkpoint('bag'), pointer(364, 206), checkpoint('plain'),
@@ -226,12 +226,12 @@ class EnchantConsole(unittest.TestCase):
         peer.create('附魔甲')
         peer.close()
         self.console('enchanter 附魔甲', '60')
-        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db, db:
             db.execute('UPDATE characters SET level=60')
         print('enchanter 附魔甲', file=self.process.stdin, flush=True)
         self.assertEqual(self.responses.get(timeout=10), 'enchanter=附魔甲')
         self.console('enchanter 附魔甲', '已有副职业')
-        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db:
             self.assertEqual(db.execute('SELECT job,experience FROM character_expert_jobs').fetchall(), [(1, 0)])
             self.assertEqual(db.execute('SELECT level FROM character_skills WHERE skill_id=191').fetchall(), [(1,)])
         self.enter()

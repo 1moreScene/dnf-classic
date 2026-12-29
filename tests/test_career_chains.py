@@ -5,7 +5,7 @@ from functools import cache
 import re
 import json
 import os
-import sqlite3
+import mysql_database
 import struct
 import sys
 import unittest
@@ -251,7 +251,7 @@ class CareerChains(unittest.TestCase):
         self.watcher = party.PartyTests.player(self, '旁观者')
         self.gate = presence.position(474, 326, 2)
         self.street = self.cross(self.watcher, self.gate, 0, 785, 158)
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             cases = []
             for growth in range(1, 5):
                 if (job, growth) not in routes:
@@ -291,8 +291,8 @@ class CareerChains(unittest.TestCase):
         p.roster()
         self.assertEqual(p.create('导师核对')[0], b'\1')
         p.close()
-        path = self.root/'characters.sqlite'
-        with closing(sqlite3.connect(path)) as db, db:
+        path = self.root/'characters.json'
+        with closing(mysql_database.Session(path)) as db, db:
             db.execute('UPDATE characters SET level=34')
             db.execute('INSERT INTO dungeon_permissions SELECT character_id,2,1 FROM characters')
             db.execute('INSERT INTO character_area SELECT character_id,2,2,846,271,5 FROM characters')
@@ -321,7 +321,7 @@ class CareerChains(unittest.TestCase):
         check(first, False)
         self.assertIn('SHOW ALL QUEST=0', config.read_text('utf-16').split('[ID test]')[1])
         # 清除临时目录内本账号的本地设置，复查通知 187 能独立恢复勾选值。
-        with closing(sqlite3.connect(path)) as db:
+        with closing(mysql_database.Session(path)) as db:
             before = db.execute('SELECT settings FROM game_options WHERE settings IS NOT NULL').fetchone()[0]
             self.assertEqual(struct.unpack_from('<I', before, 68)[0], 0)
         config.write_text('[ID other]\nSHOW ALL QUEST=0\n', encoding='utf-16')
@@ -329,7 +329,7 @@ class CareerChains(unittest.TestCase):
         check(second['checkpoints']['restored'], False)
         check(second, True)
         self.assertIn('[ID other]\nSHOW ALL QUEST=0', config.read_text('utf-16'))
-        with closing(sqlite3.connect(path)) as db:
+        with closing(mysql_database.Session(path)) as db:
             after = db.execute('SELECT settings FROM game_options WHERE settings IS NOT NULL').fetchone()[0]
             self.assertEqual(after, before[:68] + struct.pack('<I', 1) + before[72:])
         events = menu + [dict(type='checkpoint', name='offers', screenshot=str(self.root/'offers.png')),
@@ -338,7 +338,7 @@ class CareerChains(unittest.TestCase):
         result, picture = self.ui(events, 'mentor-accepted')
         check(result['checkpoints']['offers'], True)
         self.assertIn('game-window:active:row:804', result['control_names'])
-        with closing(sqlite3.connect(path)) as db:
+        with closing(mysql_database.Session(path)) as db:
             self.assertEqual({k for k, in db.execute('SELECT quest_id FROM character_quests')}, {501, 804})
         if os.environ.get('DNF_CAREER_REPORT'):
             folder = characters.ROOT/'artifacts/career'
@@ -351,7 +351,7 @@ class CareerChains(unittest.TestCase):
         p = self.peer()
         p.roster()
         self.assertEqual(p.create('胜点核对', 2)[0], b'\1')
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             with db:
                 db.execute('UPDATE characters SET level=48,grow_type=1')
                 db.execute('UPDATE character_progress SET win_points=699')

@@ -1,6 +1,6 @@
 """在临时频道走完斯顿雪域的七个副本，包含双人通关和仅限单人进入的任务迷宫。"""
 from contextlib import closing
-import sqlite3
+import mysql_database
 import struct
 import unittest
 
@@ -39,7 +39,7 @@ class CharnakChannel(unittest.TestCase):
     def party_member(self, name, quest, difficulty):
         """以新角色从雪域赛丽亚房间出发，在测试库预置进行中任务与所需难度资格。"""
         account = self.player(name, False)
-        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root / 'characters.json')) as db, db:
             db.execute('UPDATE characters SET level=60 WHERE name=?', (name,))
             db.execute('INSERT INTO character_area SELECT character_id,5,1,474,234,5 FROM characters WHERE name=?',
                        (name,))

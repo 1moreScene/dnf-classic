@@ -1,7 +1,7 @@
 """队长与队员分别为对方装填，受援者用普通射击检验弹种。只在临时频道运行。"""
 import json
 import select
-import sqlite3
+import mysql_database
 import struct
 import threading
 import time
@@ -47,10 +47,10 @@ class SplitDestroy(emp.EmpNetwork):
 def prepare(room):
     """两个女枪角色使用不同等级的爆炎弹。只给临时角色设置 82 与实际快捷键。"""
     scripts = emp.prepare(room)
-    with closing(sqlite3.connect(room.root / 'characters.sqlite')) as db, db:
+    with closing(mysql_database.Session(room.root / 'characters.json')) as db, db:
         rows = db.execute('SELECT character_id FROM characters WHERE job=5 ORDER BY character_id')
         for (uid,), rank in zip(rows.fetchall(), emp.RANKS, strict=True):
-            db.executemany('INSERT OR REPLACE INTO character_skills VALUES(?,?,?)',
+            db.executemany('REPLACE INTO character_skills VALUES(?,?,?)',
                            [(uid, 1, rank), (uid, 82, 1), (uid, 49, 1)])
             db.execute('DELETE FROM character_skill_slots WHERE character_id=?', (uid,))
             db.execute('INSERT INTO character_skill_slots VALUES(?,?,?)', (uid, 1, 216))

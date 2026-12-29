@@ -1,6 +1,6 @@
 """对照本机原始指令、可靠组队命中和正式频道的快捷栏提交。"""
 from contextlib import closing
-import sqlite3
+import mysql_database
 import struct
 import subprocess
 import unittest
@@ -143,7 +143,7 @@ class Soldoros(unittest.TestCase):
         self.addCleanup(session.tearDown)
         session.seed([(0, 3, 27095, 123, 25, b'', 0), (0, 9, 27000, 456, 12, b'', 0),
                       (0, 10, 27300, 456, 12, b'', 0)]).close()
-        with closing(sqlite3.connect(session.root/'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(session.root/'characters.json')) as db, db:
             db.execute('UPDATE characters SET level=55,grow_type=1')
             db.execute('DELETE FROM character_skills WHERE skill_id=37')
             db.execute('INSERT INTO character_skills SELECT character_id,37,1 FROM characters')

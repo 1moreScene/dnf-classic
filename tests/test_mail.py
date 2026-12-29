@@ -1,7 +1,7 @@
 """用两个临时角色互寄，直接核对频道的附件段、信件段和物品实例。"""
 from viewport import INSET
 from contextlib import closing
-import sqlite3
+import mysql_database
 import struct
 import unittest
 
@@ -28,10 +28,10 @@ class Mailbox(unittest.TestCase):
 
     def prepare(self):
         """预置稀有封装装备和材料。"""
-        self.db = self.root / "characters.sqlite"
+        self.db = self.root / "characters.json"
         p = self.seed([(0,9,27106,711,31,b"",0), (0,73,3171,20,0,b"",0)])
         self.assertEqual(p.create("乙方")[0], bytes([1]))
-        with closing(sqlite3.connect(self.db)) as db, db:
+        with closing(mysql_database.Session(self.db)) as db, db:
             db.execute("UPDATE character_items SET sealed=1,enhance_type=128 WHERE slot=9")
             db.execute("UPDATE character_progress SET gold=10000")
         return p
@@ -83,7 +83,7 @@ class Mailbox(unittest.TestCase):
             msg=first+struct.pack("<H",action)
             p.send(144,msg)
             self.assertEqual(p.receive(),(1,144,b"\1"+msg))
-        with closing(sqlite3.connect(self.db)) as db:
+        with closing(mysql_database.Session(self.db)) as db:
             self.assertEqual(db.execute("SELECT gold FROM character_progress ORDER BY character_id").fetchall(),[(7475,),(10500,)])
             self.assertEqual(db.execute("SELECT character_id,item_id,additional,durability,sealed,enhance_type FROM character_items ORDER BY character_id,slot").fetchall(),
                              [(1,3171,16,0,0,0),(2,27106,711,31,1,128),(2,3171,4,0,0,0)])
@@ -91,8 +91,8 @@ class Mailbox(unittest.TestCase):
     def test_carry_limit(self):
         """已持有的不同期限物品占用携带额度，超限时附件与金币都留在邮件中。"""
         p = self.seed([(0, 41, 1025, 7, 0, b"", 4102444800)])
-        path = self.root / "characters.sqlite"
-        with closing(sqlite3.connect(path)) as db, db:
+        path = self.root / "characters.json"
+        with closing(mysql_database.Session(path)) as db, db:
             db.executemany(
                 "INSERT INTO character_mail(character_id,sender,body,gold,item_id,additional,attribute,"
                 "durability,sealed,enchant,enhance_type,enhance_value,avatar_sockets) "
@@ -109,7 +109,7 @@ class Mailbox(unittest.TestCase):
         for _ in range(2):
             self.assertEqual(p.receive()[:2], (0, 14))
         self.assertEqual(p.receive(), (1, 98, b"\1" + key))
-        with closing(sqlite3.connect(path)) as db:
+        with closing(mysql_database.Session(path)) as db:
             self.assertEqual(db.execute("SELECT claimed FROM character_mail ORDER BY id").fetchall(), [(0,), (1,)])
             self.assertEqual(db.execute("SELECT gold FROM character_progress").fetchone(), (before + 1,))
             self.assertEqual(db.execute("SELECT additional FROM character_items ORDER BY slot").fetchall(),
@@ -136,9 +136,9 @@ class Mailbox(unittest.TestCase):
     def test_paging(self):
         """20 封一页。打开第二页、过期和未领取的邮件分开计算。"""
         p=self.prepare()
-        with closing(sqlite3.connect(self.db)) as db,db:
+        with closing(mysql_database.Session(self.db)) as db,db:
             db.executemany("INSERT INTO character_mail(character_id,sender,body,gold,item_id,additional,attribute,durability,sealed,enchant,enhance_type,enhance_value,avatar_sockets) VALUES(1,'Dungeon',?,0,0,0,0,0,0,0,0,0,X'')",[(str(n),) for n in range(22)])
-            db.execute("UPDATE character_mail SET created_at=unixepoch()-1296000 WHERE id=1")
+            db.execute("UPDATE character_mail SET created_at=UNIX_TIMESTAMP()-1296000 WHERE id=1")
         test_town_presence.TownPresence.select(self,p,0)
         self.assertEqual(p.mail_count,21)
         for n,left in [(20,1),(1,0),(0,0)]:
@@ -149,10 +149,10 @@ class Mailbox(unittest.TestCase):
 
     def test_destroy_full(self):
         """材料栏占满时仍扣除增幅费用，粉碎产物全部转寄，满包提取不丢附件。"""
-        self.db=self.root/'characters.sqlite'
+        self.db=self.root/'characters.json'
         p=self.seed([(0,i,27106,123,35,b'',0) for i in range(9,17)]+
                     [(0,i,3242,300,0,b'',0) for i in range(73,105)])
-        with closing(sqlite3.connect(self.db)) as db,db:
+        with closing(mysql_database.Session(self.db)) as db,db:
             db.execute('UPDATE character_progress SET gold=2000000')
             db.execute('UPDATE character_items SET attribute=16,enhance_type=1,enhance_value=300 WHERE slot BETWEEN 9 AND 16')
         test_town_presence.TownPresence.select(self,p,0)
@@ -165,7 +165,7 @@ class Mailbox(unittest.TestCase):
             if data[10]==0:
                 continue
             self.assertEqual((data[10],data[14]),(3,0))
-            with closing(sqlite3.connect(self.db)) as db:
+            with closing(mysql_database.Session(self.db)) as db:
                 self.assertEqual(db.execute('SELECT gold FROM character_progress').fetchone(),(2000000-(slot-8)*99900,))
                 self.assertEqual(db.execute('SELECT additional FROM character_items WHERE slot=73').fetchone(),(300-(slot-8)*17,))
                 self.assertIsNone(db.execute('SELECT 1 FROM character_items WHERE slot=?',(slot,)).fetchone())
@@ -198,7 +198,7 @@ class Mailbox(unittest.TestCase):
     def test_windows(self):
         """在城镇点击邮箱，提取未净化装备后回信，取消一次，再实际发送。"""
         self.prepare().close()
-        with closing(sqlite3.connect(self.db)) as db,db:
+        with closing(mysql_database.Session(self.db)) as db,db:
             db.execute("INSERT INTO character_mail(character_id,sender,body,gold,item_id,additional,attribute,durability,sealed,enchant,enhance_type,enhance_value,avatar_sockets) VALUES(1,'乙方','短剑',500,27106,911,0,22,1,0,128,0,X'')")
         def press(k):
             """回放控件点击。"""
@@ -238,7 +238,7 @@ class Mailbox(unittest.TestCase):
         saved = bytes.fromhex(line.split("=")[1])
         self.assertEqual(saved[:-1],"乙方".encode("utf-16-le")+bytes(636))
         self.assertEqual(saved[-1],sum(saved[:-1])%256)
-        with closing(sqlite3.connect(self.db)) as db:
+        with closing(mysql_database.Session(self.db)) as db:
             self.assertEqual(db.execute("SELECT gold FROM character_progress WHERE character_id=1").fetchone(),(8975,))
             self.assertEqual(db.execute("SELECT additional,durability,enhance_type FROM character_items WHERE character_id=1 AND item_id=27106").fetchall(),[(911,22,128)])
             self.assertEqual(db.execute("SELECT body,gold,item_id,additional,durability,enhance_type FROM character_mail WHERE character_id=2").fetchall(),[("邮件已收到",500,27106,711,31,128)])
@@ -317,14 +317,14 @@ class Mailbox(unittest.TestCase):
         self.assertIn('stack-number:panel',pts['quantity']['control_names'])
         self.assertEqual(state('placed','mail:fee')['text'],'1,000')
         self.assertEqual(state('placed','mail:balance')['text'],'9,000')
-        with closing(sqlite3.connect(self.db)) as db:
+        with closing(mysql_database.Session(self.db)) as db:
             self.assertEqual(db.execute('SELECT item_id,additional,body FROM character_mail WHERE character_id=2').fetchone(),(3171,4,'甲'*127+'a'))
             self.assertEqual(db.execute('SELECT additional FROM character_items WHERE slot=73').fetchone(),(16,))
 
     def test_inbox_layout(self):
         """对照 9FDD94、9FDDAD 的五行和 9FD350 的层次，收件和保存页都用右侧滚动条。"""
         self.prepare().close()
-        with closing(sqlite3.connect(self.db)) as db,db:
+        with closing(mysql_database.Session(self.db)) as db,db:
             db.executemany("INSERT INTO character_mail(character_id,sender,body,gold,item_id,additional,attribute,durability,sealed,enchant,enhance_type,enhance_value,avatar_sockets,kept) VALUES(1,'乙方',?,?,?,1,0,0,0,0,0,0,X'',?)",
                            [('信件',0,0,0)]*4+[('',300,0,0),('',0,3171,0),('保存',0,0,1)])
         wait=dict(type='wait_server')

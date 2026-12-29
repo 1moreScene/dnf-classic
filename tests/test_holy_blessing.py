@@ -1,5 +1,5 @@
 """神圣祝福药水的原程序分支和真实频道单次复活。"""
-import sqlite3
+import mysql_database
 import struct
 import unittest
 from contextlib import closing
@@ -71,7 +71,7 @@ class Channel(unittest.TestCase):
 
     def select(self, peer, index):
         """仅给组队测试中的第二名角色配置一件药水，然后走正式选角和库存加载。"""
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db, db:
             db.execute('INSERT INTO character_items(character_id,space,slot,item_id,additional) '
                        'SELECT character_id,0,41,2600020,1 FROM characters WHERE name=?', ('同图乙',))
         party.PartyTests.select(self, peer, index)
@@ -104,7 +104,7 @@ class Channel(unittest.TestCase):
         currency, _ = loading_data(self.root, '加载校验')
         peer.send(40, loading)
         self.assertEqual(peer.receive(), (0, 30, b''))
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             sql = 'SELECT revival_coins FROM character_progress'
             before = db.execute(sql).fetchall()
             for count in (2, 1):

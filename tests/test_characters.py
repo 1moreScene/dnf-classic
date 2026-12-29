@@ -1,4 +1,4 @@
-"""用独立 Python 协议、SQLite 及像素读取器验证角色页面与真实 Rust 服务端。"""
+"""用独立 Python 协议、MySQL 及像素读取器验证角色页面与真实 Rust 服务端。"""
 from __future__ import annotations
 from functools import cache
 import hashlib
@@ -9,7 +9,8 @@ from pathlib import Path
 import secrets
 import socket
 import ssl
-import sqlite3
+import mysql_database
+import pymysql
 import struct
 import subprocess
 import tempfile
@@ -266,14 +267,8 @@ class CharacterTests(unittest.TestCase):
         self.process=None
         # setUp 抛错时 unittest 不会调用 tearDown，必须先释放服务端持有的数据库。
         try:
+            mysql_database.setup(self, tutorial_completed=not getattr(self, 'opening', False))
             self.start()
-            # 控制台和普通频道使用相同的城镇前置条件，开场用例保留正式建角默认值。
-            if not getattr(self, 'opening', False):
-                with closing(sqlite3.connect(self.root/'characters.sqlite')) as db, db:
-                    db.execute("""CREATE TRIGGER IF NOT EXISTS fixture_completed_tutorial
-                        AFTER INSERT ON characters BEGIN
-                        UPDATE characters SET tutorial_completed=1 WHERE character_id=NEW.character_id;
-                        END""")
             register_fixture(self.address)
         except BaseException:
             CharacterTests.tearDown(self)
@@ -281,7 +276,7 @@ class CharacterTests(unittest.TestCase):
 
     def start(self, *server_options):
         """监听随机空闲端口，避免接触用户已有游戏服务。"""
-        self.process=subprocess.Popen([str(SERVER),'--listen','127.0.0.1:0','--database',str(self.root/'characters.sqlite'),*server_options],cwd=ROOT,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,encoding='utf-8')
+        self.process=subprocess.Popen([str(SERVER),'--listen','127.0.0.1:0','--database',str(self.root/'characters.json'),*server_options],cwd=ROOT,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,encoding='utf-8')
         ready=json.loads(self.process.stdout.readline())
         host,port=ready['listening'].rsplit(':',1)
         self.address=host,int(port)
@@ -298,8 +293,13 @@ class CharacterTests(unittest.TestCase):
         """关闭测试连接后回收实例与已检查边界的独占目录。"""
         for peer in self.peers:
             peer.close()
-        self.stop()
-        self.temp.cleanup()
+        try:
+            self.stop()
+        finally:
+            if getattr(self, 'mysql', None) is not None:
+                self.mysql.close()
+                self.mysql = None
+            self.temp.cleanup()
 
     def peer(self,login=True):
         """登记连接所有权，保证失败路径也会清理。"""
@@ -346,7 +346,7 @@ class CharacterTests(unittest.TestCase):
         recovered.send(6,b'\0'+wire_string('阿拉德鬼剑士'))
         self.assertEqual(recovered.receive(),(1,6,b'\1'))
         self.assertEqual(recovered.read_roster(),[])
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             self.assertEqual(db.execute('SELECT count(*) FROM characters').fetchone()[0],0)
             self.assertTrue(db.execute('SELECT password FROM accounts').fetchone()[0].startswith('$pbkdf2-sha256$'))
 
@@ -355,7 +355,7 @@ class CharacterTests(unittest.TestCase):
         peer = self.peer()
         peer.roster()
         self.assertEqual(peer.create('新建角色')[0], b'\1')
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             self.assertEqual(db.execute('SELECT win_points FROM character_progress').fetchall(), [(10000,)])
             skills = dict(db.execute('SELECT skill_id,level FROM character_skills'))
             self.assertTrue(skills)
@@ -428,38 +428,39 @@ class CharacterTests(unittest.TestCase):
                 check_frame(ROOT / command['screenshot'])
         return json.loads(result.stdout),output
 
-    def test_job_database_upgrade(self):
-        """模拟只开放鬼剑士的旧库，确认主键、位置外键及删除过的编号均保留。"""
+    def test_job_mysql_restart(self):
+        """确认 MySQL 重启后保留主键、位置外键、锁定触发器和删除过的编号。"""
         self.stop()
-        path=self.root/'characters.sqlite'
-        with closing(sqlite3.connect(path)) as db:
-            sql=db.execute("SELECT sql FROM sqlite_master WHERE name='characters'").fetchone()[0]
-            db.execute('DROP TABLE characters')
-            db.execute(sql.replace('job BETWEEN 0 AND 5','job=0'))
-            db.execute('UPDATE schema_version SET version=1')
+        path=self.root/'characters.json'
+        with closing(mysql_database.Session(path)) as db:
             db.execute("INSERT INTO characters(character_id,account_id,slot_index,name,job,level,grow_type,pvp_grade,tutorial_completed,created_at) SELECT 10,account_id,0,'old',0,1,0,0,0,1 FROM accounts LIMIT 1")
             db.execute('INSERT INTO character_area VALUES(10,1,2,3,4,0)')
             db.execute('INSERT INTO character_completed_quests VALUES(10,4414)')
             db.execute('INSERT INTO character_items(character_id,space,slot,item_id,additional,durability) VALUES(10,0,9,27000,721,35)')
             db.execute('INSERT INTO character_item_locks VALUES(10,0,9,0)')
-            db.execute("UPDATE sqlite_sequence SET seq=20 WHERE name='characters'")
+            db.execute("INSERT INTO characters(character_id,account_id,slot_index,name,job) SELECT 20,account_id,1,'deleted',0 FROM accounts LIMIT 1")
+            db.execute('DELETE FROM characters WHERE character_id=20')
             db.commit()
         self.start()
-        with closing(sqlite3.connect(path)) as db:
+        with closing(mysql_database.Session(path)) as db:
             self.assertEqual(db.execute('SELECT version FROM schema_version').fetchone(),(3,))
             self.assertEqual(db.execute('SELECT name,x,y FROM characters JOIN character_area USING(character_id)').fetchall(),[('old',3,4)])
-            self.assertFalse(db.execute('PRAGMA foreign_key_check').fetchall())
+            with self.assertRaises(pymysql.IntegrityError):
+                db.execute('INSERT INTO character_area VALUES(20,1,2,3,4,0)')
             self.assertEqual(db.execute('SELECT * FROM character_completed_quests').fetchall(),[(10,4414)])
-            self.assertEqual(db.execute("SELECT count(*) FROM sqlite_master WHERE type='trigger' AND name IN "
-                                        "('protect_locked_item_delete','protect_locked_item_update')").fetchone(),(2,))
-            with self.assertRaisesRegex(sqlite3.IntegrityError, 'item is locked'):
+            with mysql_database.admin(path) as admin, admin.cursor() as cur:
+                cur.execute("SELECT COUNT(*) FROM information_schema.triggers WHERE trigger_schema=DATABASE() "
+                            "AND trigger_name IN ('protect_locked_item_delete','protect_locked_item_update')")
+                self.assertEqual(cur.fetchone(), (2,))
+            with self.assertRaisesRegex(pymysql.MySQLError, 'item is locked'):
                 db.execute('DELETE FROM character_items WHERE character_id=10 AND space=0 AND slot=9')
-            with self.assertRaisesRegex(sqlite3.IntegrityError, 'item is locked'):
+            with self.assertRaisesRegex(pymysql.MySQLError, 'item is locked'):
                 db.execute('UPDATE character_items SET enhance_type=128 WHERE character_id=10 AND space=0 AND slot=9')
             db.execute("INSERT INTO characters(account_id,slot_index,name,job) SELECT account_id,1,'new',5 FROM accounts LIMIT 1")
             self.assertEqual(db.execute("SELECT character_id FROM characters WHERE name='new'").fetchone(),(21,))
-            with self.assertRaises(sqlite3.IntegrityError):
+            with self.assertRaises(pymysql.MySQLError) as err:
                 db.execute("INSERT INTO characters(account_id,slot_index,name,job) SELECT account_id,2,'invalid',6 FROM accounts LIMIT 1")
+            self.assertEqual(err.exception.args[0], 3819)
 
     def test_all_jobs_create_and_enter(self):
         """点击各职业建立角色，重连后按对应槽位进入私人房间。"""
@@ -547,7 +548,7 @@ class CharacterTests(unittest.TestCase):
         self.assertEqual(editor['pixel_limit'],124)
         self.assertEqual(editor['text'],'')
         self.assertEqual([row['name'] for row in report['flow']['characters']],['保留角色'])
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             self.assertEqual(db.execute('SELECT name FROM characters').fetchall(),[('保留角色',)])
 
     def test_delete_in_use_keeps_roster_and_shows_native_notice(self):
@@ -562,7 +563,7 @@ class CharacterTests(unittest.TestCase):
         self.assertFalse(report['flow']['pending'])
         self.assertEqual([row['name'] for row in report['flow']['characters']],['使用中的角色'])
         self.assertEqual(report['flow']['modal'],dict(type='notice',message='无法删除正在使用中的角色'))
-        with closing(sqlite3.connect(self.root/'characters.sqlite')) as db:
+        with closing(mysql_database.Session(self.root/'characters.json')) as db:
             self.assertEqual(db.execute('SELECT name FROM characters').fetchall(),[('使用中的角色',)])
 
 

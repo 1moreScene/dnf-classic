@@ -1,7 +1,7 @@
 """在临时频道和数据库中验证自助领取，不操作用户窗口或账号。"""
 from viewport import INSET
 from contextlib import closing
-import sqlite3
+import mysql_database
 import struct
 import unittest
 
@@ -57,7 +57,7 @@ class ItemClaimTests(unittest.TestCase):
         self.command(peer, 15)
         self.read(peer, 27)
         self.command(peer, opcode, struct.pack("<I", 1110), b"\0")
-        with closing(sqlite3.connect(self.root / "characters.sqlite")) as db:
+        with closing(mysql_database.Session(self.root / "characters.json")) as db:
             self.assertEqual(db.execute(
                 "SELECT name,item_id,count(*) FROM character_items JOIN characters USING(character_id) "
                 "GROUP BY name,item_id").fetchall(), [("领取乙", 27900, 32)])
@@ -67,7 +67,7 @@ class ItemClaimTests(unittest.TestCase):
         peer = self.peer()
         peer.roster()
         peer.create("携带测试")
-        with closing(sqlite3.connect(self.root / "characters.sqlite")) as db, db:
+        with closing(mysql_database.Session(self.root / "characters.json")) as db, db:
             db.executemany(
                 "INSERT INTO character_items(character_id,space,slot,item_id,additional,expires_at) "
                 "SELECT character_id,?,?,?,?,? FROM characters",
@@ -75,7 +75,7 @@ class ItemClaimTests(unittest.TestCase):
                  (2, 0, 7454, 100, 0), (0, 42, 1110, 1000, 0), (0, 43, 1110, 7, 0)])
         self.select(peer, 0)
         # 在选角后模拟已有锁，确保入包时按事务内的真实状态判断。
-        with closing(sqlite3.connect(self.root / "characters.sqlite")) as db, db:
+        with closing(mysql_database.Session(self.root / "characters.json")) as db, db:
             db.execute("INSERT INTO character_item_locks SELECT character_id,0,3,0 FROM characters")
 
         def claim(item, amount, accepted):
@@ -95,7 +95,7 @@ class ItemClaimTests(unittest.TestCase):
         claim(7454, 5, True)
         claim(2500005, 1, True)
         claim(2500005, 1, False)
-        with closing(sqlite3.connect(self.root / "characters.sqlite")) as db:
+        with closing(mysql_database.Session(self.root / "characters.json")) as db:
             self.assertEqual(db.execute(
                 "SELECT space,slot,item_id,additional FROM character_items ORDER BY space,slot").fetchall(),
                 [(0, 3, 7454, 55), (0, 41, 1025, 1000), (0, 42, 1110, 1000), (0, 43, 1110, 7),
@@ -148,7 +148,7 @@ class ItemClaimTests(unittest.TestCase):
             bag = points[name]["game_ui"]["data"]["inventory"]["spaces"]["0"]
             self.assertEqual([(i["id"], i["additional"]) for i in bag.values() if i["id"] == 1025],
                              [(1025, 1000)])
-        with closing(sqlite3.connect(self.root / "characters.sqlite")) as db:
+        with closing(mysql_database.Session(self.root / "characters.json")) as db:
             self.assertEqual(db.execute("SELECT slot,additional FROM character_items ORDER BY slot").fetchall(),
                              [(41, 1000), (42, 1000)])
         bag = points["stepped"]["game_ui"]["data"]["inventory"]["spaces"]["0"]
@@ -364,7 +364,7 @@ class ItemClaimTests(unittest.TestCase):
         self.assertEqual(spaces["0"]["41"]["additional"], 2)
         self.assertEqual(spaces["0"]["73"]["additional"], 23)
         self.assertEqual(spaces["1"]["0"]["durability"], 3)
-        with closing(sqlite3.connect(self.root / "characters.sqlite")) as db:
+        with closing(mysql_database.Session(self.root / "characters.json")) as db:
             self.assertEqual(db.execute(
                 "SELECT name,count(*) FROM character_items JOIN characters USING(character_id) "
                 "GROUP BY name").fetchall(), [("测试自助甲", 5)])
@@ -468,7 +468,7 @@ class ItemClaimTests(unittest.TestCase):
         self.assertIn("claim:list", report["control_names"])
         bag = report["game_ui"]["data"]["inventory"]["spaces"]["1"]
         self.assertEqual(bag["1"]["durability"], 10)
-        with closing(sqlite3.connect(self.root / "characters.sqlite")) as db:
+        with closing(mysql_database.Session(self.root / "characters.json")) as db:
             self.assertEqual(db.execute(
                 "SELECT item_id,durability FROM character_items WHERE space=1 ORDER BY slot"
             ).fetchall(), [(39064, 0), (40601, 10)])
