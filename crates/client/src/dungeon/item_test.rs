@@ -11,7 +11,7 @@ fn consumable_summons() -> Result<()> {
     let mut assets = Assets::open(&root)?;
     let (mut scene, mut actor) = meteor_test::setup(&mut assets, 0)?;
     let mut font = crate::font::Font::new(assets.font()?)?;
-    let mut canvas = crate::canvas::Canvas::mobile()?;
+    let mut canvas = crate::canvas::Canvas::desktop()?;
     let pvf = &assets.pvf;
     scene.await_finish()?;
     scene.confirm(
@@ -26,15 +26,14 @@ fn consumable_summons() -> Result<()> {
         let Some(c) = stk.consumable.as_ref() else {
             continue;
         };
-        if c.stats.is_some() || c.enchant.is_some() {
-            continue;
-        }
         let kind = if c.npc.is_some() {
             2
         } else if c.experience.is_some() {
             3
+        } else if let Some(summon) = c.summon {
+            usize::from(summon.apc)
         } else {
-            usize::from(c.summon.unwrap().apc)
+            continue;
         };
         counts[kind] += 1;
         if stk.usable_in_dungeon(id, 60, dnf_game::inventory::unix_seconds()) {
@@ -318,7 +317,7 @@ fn consumable_summons_rooms() -> Result<()> {
                 1 + 69 * value / r.attributes.integer(key)?
             );
         }
-        let mut canvas = crate::canvas::Canvas::mobile()?;
+        let mut canvas = crate::canvas::Canvas::desktop()?;
         draw.render(&mut assets, &mut font, &mut canvas)?;
         if let Some(path) = std::env::var_os("DNF_APC_OUTPUT") {
             canvas.save(&std::path::Path::new(&path).join(format!("apc-{now}.png")))?;
@@ -382,7 +381,7 @@ fn consumable_weapon_pixels() -> Result<()> {
         .integer("[dark resistance]")?;
     let mut render =
         |scene: &DungeonScene, actor: &ActiveCharacter, assets: &mut Assets| -> Result<_> {
-            let mut canvas = crate::canvas::Canvas::mobile()?;
+            let mut canvas = crate::canvas::Canvas::desktop()?;
             scene
                 .scene(assets, &mut font, actor)?
                 .render(assets, &mut font, &mut canvas)?;
@@ -453,6 +452,7 @@ fn consumable_weapon_pixels() -> Result<()> {
 #[test]
 #[ignore]
 fn consumable_item_stats() -> Result<()> {
+    use dnf_game::character::equipment_effects::StatusIconSource;
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
     let mut assets = Assets::open(&root)?;
     let (mut scene, mut actor) = meteor_test::setup(&mut assets, 0)?;
@@ -497,6 +497,7 @@ fn consumable_item_stats() -> Result<()> {
     scene.used_stackable(&mut actor, pvf, 7099, 100000, &mut times)?;
     assert_eq!(value(&actor, "[physical attack]")?, base + 50);
     assert_eq!(value(&actor, "[physical defense]")?, defense + 10);
+    assert_eq!(actor.projection.status_icons(0).count(), 2);
     scene.used_stackable(&mut actor, pvf, 7159, 110000, &mut times)?;
     scene.update_auras(&mut actor, pvf, 300000)?;
     assert_eq!(value(&actor, "[physical attack]")?, base);
@@ -515,7 +516,96 @@ fn consumable_item_stats() -> Result<()> {
     scene.update_auras(&mut actor, pvf, 1000)?;
     assert_eq!(value(&actor, "[hp max]")?, hp);
     assert_eq!(value(&actor, "[physical attack]")?, base + 30);
+    assert_eq!(actor.projection.status_icons(1000).next().unwrap().1, 2000);
     scene.update_auras(&mut actor, pvf, 3000)?;
     assert_eq!(value(&actor, "[physical attack]")?, base);
+    assert_eq!(actor.projection.status_icons(3000).count(), 0);
+    actor.player.runtime.resources.now_ms = 0;
+    scene.used_stackable(&mut actor, pvf, 2600027, 3001, &mut times)?;
+    for now in [0, 29999, 30000] {
+        actor.effects.buffs.sync(&mut actor.player, pvf, now)?;
+        assert_eq!(actor.player.runtime.protected(), now < 30000);
+        assert_eq!(actor.effects.buffs.alpha(now, true), (now < 30000).then_some(100));
+        assert_eq!(actor.projection.status_icons(now).next(),
+            (now < 30000).then_some((StatusIconSource::Frame(0x5f), 30000 - now)));
+    }
+    let doc = dnf_pvf::skill::SkillDocument::parse(&pvf.read("skill/swordman/upperslash.skl")?)?;
+    let table = dnf_game::skill::SkillDataTables::from_document(&doc, 0, 0)?;
+    let mut skill = dnf_game::skill::CNRDSkill::new(46, table);
+    skill.set_learned_level(1);
+    let cooldown = |a: &mut ActiveCharacter| {
+        skill.cool_time(-1, Some(&mut a.player.skill_environment.owner()))
+    };
+    let ordinary = cooldown(&mut actor)?;
+    scene.used_stackable(&mut actor, pvf, 2600021, 3001, &mut times)?;
+    for now in [0, 599999, 600000] {
+        scene.update_auras(&mut actor, pvf, now)?;
+        // 5B161E 先写回单精度的增量，再与原倍率相加。
+        let rate = if now < 600000 { 1.0_f32 + (-30.0_f32 * 0.01_f32) } else { 1. };
+        assert_eq!(actor.player.skill_environment.cool_time_multiplier, rate);
+        assert_eq!(cooldown(&mut actor)?, (f64::from(ordinary) * f64::from(rate)) as i32);
+    }
+    Ok(())
+}
+
+/// 神圣祝福的资格、图标和冷却分别计时，通知 32 只在已死亡的角色身上结算一次。
+#[test]
+#[ignore]
+fn consumable_holy_blessing() -> Result<()> {
+    use dnf_game::character::equipment_effects::StatusIconSource;
+    use dnf_protocol::dungeon::{CHANGE_CHARAC_LIVE, REVIVAL_CHARAC_TIMEOUT};
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    let (mut scene, mut actor) = meteor_test::setup(&mut assets, 0)?;
+    scene.await_finish()?;
+    scene.confirm(
+        &assets, &MapCatalog::load(&assets.pvf)?, &Notification::FinishLoading.frame()?, 0,
+    )?;
+    let mut times = StackableCoolTimes::default();
+    let id = 2600020;
+    let rule = actor.catalog.1.stackables[&id].cool_time;
+    let now = actor.player.runtime.resources.now_ms;
+    let hp = actor.player.runtime.attributes.integer("[hp max]")?;
+    let mp = actor.player.skill_environment.maximum_mp;
+    scene.used_stackable(&mut actor, &assets.pvf, id, 0, &mut times)?;
+    actor.effects.change_room(42, now + 100);
+    for elapsed in [100, 1_199_999, 1_200_000] {
+        let active = elapsed < 1_200_000;
+        assert_eq!(actor.effects.status_icons(now + elapsed).next(),
+            active.then_some((StatusIconSource::Frame(0x60), 1_200_000 - elapsed)));
+        assert_eq!(times.cooling(id, rule, elapsed), active);
+    }
+    let expired = Frame { kind: 0, opcode: REVIVAL_CHARAC_TIMEOUT, body: vec![] };
+    scene.battle_frame(&mut assets, &expired, 0, &mut actor)?;
+    assert!(actor.effects.status_icons(now).next().is_none());
+    scene.used_stackable(&mut actor, &assets.pvf, id, 1_200_000, &mut times)?;
+    let [lo, hi] = actor.actor_id.to_le_bytes();
+    let live = |state| Frame { kind: 0, opcode: CHANGE_CHARAC_LIVE, body: vec![lo, hi, state] };
+    scene.battle_frame(&mut assets, &live(0), 0, &mut actor)?;
+    assert!(actor.player.runtime.hp.dead && scene.death_sent);
+    for _ in 0..2 {
+        scene.battle_frame(&mut assets, &live(2), 0, &mut actor)?;
+        let p = &actor.player;
+        assert!(!p.runtime.hp.dead && !scene.death_sent);
+        assert_eq!((p.runtime.hp.value, p.usage.mp.value), (hp / 3, mp / 3));
+        assert_eq!(p.objects.instances.iter().filter(|o| o.definition.index == 48001).count(), 1);
+        assert!(p.runtime.common_skills.visuals().any(|v| v.icon == Some(37)));
+        assert_eq!(scene.revivals, 0);
+        assert!(actor.effects.status_icons(now).next().is_none());
+        assert!(actor.projection.status_icons(now).next().is_none());
+        assert!(times.cooling(id, rule, 1_200_001));
+    }
+    for elapsed in [0, 2499, 2500] {
+        let p = &mut actor.player;
+        actor.effects.buffs.sync(p, &assets.pvf, now + elapsed)?;
+        p.skill_environment.now_ms = now + elapsed;
+        assert_eq!(p.revival_protected(now + elapsed), elapsed < 2500);
+        assert_eq!(p.usage.mp.assign(0, true, &mut p.skill_environment), elapsed == 2500);
+    }
+    for state in [0, 1, 1] {
+        scene.battle_frame(&mut assets, &live(state), 0, &mut actor)?;
+    }
+    assert_eq!(scene.revivals, 1);
+    assert_eq!((actor.player.runtime.hp.value, actor.player.usage.mp.value), (hp, mp));
     Ok(())
 }

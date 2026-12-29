@@ -225,6 +225,9 @@ fn summoner_all_casts_and_blocked_costs() -> Result<()> {
         }
         let hp = p.runtime.hp.value;
         let mp = p.usage.mp.value;
+        assert_eq!(p.shortcut_status(id, 0).reason.is_none(), row["args"].is_array(), "召唤预览 {row}");
+        assert!(p.skill_environment.inventory.take_request().is_none());
+        assert_eq!((p.runtime.hp.value, p.usage.mp.value), (hp, mp));
         press(&mut p, id).with_context(|| format!("input {row}"))?;
         let q = p
             .runtime
@@ -729,6 +732,8 @@ fn summoner_casillas_command() -> Result<()> {
             .set_cool_time(180000, 0);
         p.skill_environment.summoner.casillas = Some((true, -1));
         let resources = (p.runtime.hp.value, p.usage.mp.value);
+        let status = p.shortcut_status(82, 0);
+        assert_eq!((status.reason, status.mp), (None, 0));
         press(&mut p, 82)?;
         let q = p
             .runtime

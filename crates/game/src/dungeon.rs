@@ -268,25 +268,40 @@ pub struct DungeonEntry {
 }
 
 impl DungeonEntry {
-    /// 决斗场从通知 45 直接安装 MAP，跳过地下城的迷宫、通道、怪物表和加载应答。
-    pub fn pvp(
+    /// 决斗场没有地下城的怪物等级和血条基准。
+    pub fn pvp(map_index:u16, collision:CNRDMap, start_area:[i32;4], room_id:u16,
+        shadow_type:crate::character::character_entry::ShadowType)->Self {
+        Self::arena(map_index,collision,start_area,room_id,shadow_type,battle::MonsterDifficulty::without_dungeon())
+    }
+
+    /// 练习场没有固定的 DGN 等级，按进入者等级读取血条基准及召唤成长表。
+    pub fn training(map_index:u16, collision:CNRDMap, start_area:[i32;4], level:u8,
+        shadow_type:crate::character::character_entry::ShadowType)->Self {
+        let mut difficulty=battle::MonsterDifficulty::without_dungeon();
+        difficulty.basis=i32::from(level);
+        Self::arena(map_index,collision,start_area,0,shadow_type,difficulty)
+    }
+
+    /// 决斗场和单人修炼道场直接安装 MAP，跳过地下城的迷宫、通道、怪物表和加载应答。
+    fn arena(
         map_index: u16,
         collision: CNRDMap,
         start_area: [i32; 4],
         room_id: u16,
         shadow_type: crate::character::character_entry::ShadowType,
+        monster_difficulty:battle::MonsterDifficulty,
     ) -> Self {
         let room=Room{
             shadow_type,
             map_index, collision, start_area:Some(start_area), gates:Vec::new(),
-            monster_difficulty:battle::MonsterDifficulty::without_dungeon(),
+            monster_difficulty,
             start:StartMap{position:room_id.to_le_bytes(),map_random_seed:u32::from(map_index),
                 dungeon_flags:0,info:MapInfo::Reuse},
         };
         Self{dungeon:None,destroy_remaining:Vec::new(),phase:EntryPhase::Ready,layout:None,room:Some(room),visited:BTreeMap::new()}
     }
     /// 无 DGN 的房间不进入通关、疲劳和迷宫分支。
-    pub fn is_pvp(&self)->bool{self.dungeon.is_none()}
+    pub fn is_arena(&self)->bool{self.dungeon.is_none()}
 
     /// 仅向本次迷宫开放已通过通知 28 验证的候选和领主坐标。
     pub fn layout(&self) -> Option<&DungeonLayout> {

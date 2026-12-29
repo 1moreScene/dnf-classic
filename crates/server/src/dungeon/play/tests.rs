@@ -25,6 +25,45 @@ fn archive() -> Result<Archive> {
     )
 }
 
+/// 两名队员的神圣祝福独立计时。首个复活不动币数，同一时刻过期的另一项恢复普通死亡。
+#[test]
+fn holy_blessing_team() -> Result<()> {
+    let pvf = archive()?;
+    let world = WorldMap::load(&pvf, 5)?;
+    let entry = DungeonEntry::select(&pvf, &world, 60, SelectDungeon {
+        dungeon_index: 1502, dungeon_difficulty: 0, mode: 0,
+    })?;
+    let seats = [Some(11), Some(12), None, None];
+    let mut combat = Combat::default();
+    let now = Instant::now();
+    let end = now + std::time::Duration::from_millis(1);
+    combat.holy_blessings = [(11, end), (12, end)].into();
+    let mut frames = vec![];
+    for (actor, at) in [(11, now), (12, end), (11, end)] {
+        assert!(combat.dead.insert(actor));
+        combat.resolve_death(&entry, seats, actor, at, &mut frames);
+        assert_eq!(combat.dead.contains(&actor), at == end);
+        assert_eq!(combat.revival_deadline.is_some(), combat.dead.len() == 2);
+    }
+    assert!(combat.holy_blessings.is_empty() && combat.coins_by_actor.is_empty());
+    assert_eq!(combat.revivals, 0);
+    assert!(frames.iter().all(|f| f.kind == 0 && f.opcode == CHANGE_CHARAC_LIVE));
+    assert_eq!(frames.iter().map(|f| &f.body[..]).collect::<Vec<_>>(),
+        [[11, 0, 0], [11, 0, 2], [12, 0, 0], [11, 0, 0]]);
+    let outbox = crate::town_presence::Outbox::default();
+    let until = Instant::now();
+    outbox.schedule_revival_timeout(until);
+    assert_eq!(outbox.due_revival_timeout(), Some(until));
+    assert_eq!(outbox.due_revival_timeout(), None);
+    combat.holy_blessings.insert(12, until);
+    assert!(combat.expire_holy_blessing(11, until).is_none());
+    assert!(combat.expire_holy_blessing(12, now).is_none());
+    let timeout = combat.expire_holy_blessing(12, until).unwrap();
+    assert_eq!((timeout.kind, timeout.opcode, timeout.body.len()), (0, 241, 0));
+    assert!(combat.expire_holy_blessing(12, until).is_none());
+    Ok(())
+}
+
 /// 使用诺伊佩拉原 DGN 验证公共事件分配、活动开关、追加身份和客户端普通行加载。
 #[test]
 fn noirpera_event_monsters() -> Result<()> {

@@ -557,6 +557,11 @@ impl PartyRegistry {
         Delivery::send(self.by_channel.get(&channel).into_iter().flatten().map(|id|&self.online[id]),frame)
     }
 
+    /// BroadcastOnline 的全服范围只含已选角色。频道喇叭仍走 by_channel。
+    pub(super) fn broadcast_online(&self, frame: &Frame) -> Delivery {
+        Delivery::send(self.online.values(), frame)
+    }
+
     /// 只从当前频道已选角色查找精确姓名，账号名和其它角色的 UID 不参与匹配。
     fn named(&self, name: &str) -> Result<&Member> {
         self.online
@@ -1016,6 +1021,17 @@ impl PartyRegistry {
                     .expected
                     .context("missing party loading values")?,
             );
+        }
+        // 全队首房已经通过入场校验。逐席清除待确认与生效中的城镇变身，回城不恢复。
+        for actor in party.actors() {
+            let member = self.online.get_mut(&actor).context("missing party member")?;
+            if let Some(costume) = member.row.costume.take() {
+                member.growth_pending = true;
+                if costume.confirmed {
+                    member.identity = member.row.costume_identity(actor, &member.identity)?;
+                    member.out.queue(&member.identity);
+                }
+            }
         }
         self.runs.insert(
             party.id,

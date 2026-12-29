@@ -50,8 +50,8 @@ impl GameUi {
                         .1
                         .stackables
                         .get(&id)
-                        .and_then(|s| s.consumable.as_ref())
-                        .and_then(|s| s.persistent_duration())
+                        .and_then(|s| dnf_game::inventory::upgrade_potion(id, s)
+                            .or_else(|| s.consumable.as_ref()?.persistent_duration()))
                         .is_some()
                 {
                     self.item_effects

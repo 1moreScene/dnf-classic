@@ -79,7 +79,7 @@ impl UseItemPacket {
 pub const HIT: u16 = 0x13;
 pub const CREATE_PASSIVE_OBJECT: u16 = 0x15;
 mod equipment;
-pub use equipment::{EQUIPMENT_EFFECT, EquipmentEffectPacket, TIMED_EQUIPMENT, TimedEquipmentPacket};
+pub use equipment::{EQUIPMENT_EFFECT, EquipmentEffectPacket, EQUIPMENT_STATUS, EquipmentState, EquipmentStatusPacket};
 mod passive;
 pub use passive::{ParticleMovement, PassiveObjectPacket, StraightParticle};
 mod master;

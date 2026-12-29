@@ -21,7 +21,7 @@ pub(super) struct GoreCross {
 }
 impl GoreCross {
     /// 只有学过 63 才消耗 HP。78EA2A 在模式 4 取 44AB70 的类别 2，其他场景走 44ABC0。
-    fn cost(v: &mut Values<'_>, scale: f64) -> i32 {
+    pub(super) fn cost(v: &mut Values<'_>, scale: f64) -> i32 {
         if v.rank(63) > 0 {
             truncate_i32(f64::from(v.level(SKILL, 6)) * scale)
         } else {

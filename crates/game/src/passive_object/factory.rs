@@ -258,6 +258,7 @@ pub(super) enum Class {
     EyeFloor(AttachedClip, Arc<ObjectDefinition>),
     CNBronzeGolemBullets(AttachedClip, Arc<ObjectDefinition>),
     CNKagelBomb(AttachedClip, Arc<ObjectDefinition>),
+    CNNugolNeedle(Vec<AttachedClip>),
     CNNugolBall(Box<super::nugol_ball::Resources>),
     CNGrenade(Box<super::grenade::Resources>),
     TombStone(Box<crate::skill::CNRDSkill>),
@@ -477,6 +478,7 @@ impl Class {
                     .collect::<Result<_>>()?,
             ),
             30499 => Self::CNDarkSteelShockWave,
+            30545=>Self::CNNugolNeedle(d.motions.iter().map(|name|AttachedClip::load(pvf,owner,name,0,0)).collect::<Result<_>>()?),
             8663 | 30544 => Self::CNNugolBall(Box::new(super::nugol_ball::Resources::load(pvf,owner,d)?)),
             // 5F7950 → 6753E0，本次只安装已核对参数的无属性手雷。
             22219 => Self::CNGrenade(Box::new(super::grenade::Resources::load(pvf,owner,d)?)),
@@ -671,7 +673,8 @@ impl Class {
                     Self::EyeFloor(motion, ObjectDefinition::load(pvf, child.try_into()?)?.into())
                 }
             }
-            30301 | 30304 => Self::ChargedLaser(*d.int_data.first().context("missing laser interval")?),
+            // 30301、30546 同经 6C8C90 → 6C8650 铺设横向两层，30304 按 6C8950 纵向铺设。
+            30301 | 30304 | 30546 => Self::ChargedLaser(*d.int_data.first().context("missing laser interval")?),
             30302 => Self::EyeMissile,
             30305 => Self::EyeQuake,
             30034 => Self::OnLand(ObjectDefinition::load(pvf, 30035)?.into(), 0),
@@ -1290,6 +1293,7 @@ impl PassiveObject {
     pub(super) fn start_class(&mut self) -> Result<()> {
         self.start_bone();
         self.start_nugol_ball()?;
+        self.start_nugol_needle()?;
         self.start_grenade();
         self.start_sunken()?;
         self.start_overgrowth()?;

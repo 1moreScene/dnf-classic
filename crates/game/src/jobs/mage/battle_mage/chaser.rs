@@ -242,6 +242,10 @@ impl Chasers {
             return Ok(());
         };
         let before = w.instances.len();
+        // 5A1130 改本次等级。普通 15 保留原 WORD，触发时由 Additional 附带一级增量。
+        let boosted=!self.bellatrix && r.resources.equipment_damage.specific.chaser() && r.damage.random_value()%100<2;
+        let [lo,hi]=u16::try_from(size)?.to_le_bytes();
+        let data=[lo,hi,1];
         Spells::stationary(
             t,
             r,
@@ -249,7 +253,7 @@ impl Chasers {
             param,
             r.position(),
             ObjectDirection::Right,
-            &u16::try_from(size)?.to_le_bytes(),
+            &data[..if boosted {3}else{2}],
             m,
             None,
         )?;
@@ -288,11 +292,13 @@ impl Chasers {
         self.create(r, m, w, group, large, 100)
     }
     /// 734060、730100 按同一元素的类别替换增益，属性附加结束时同时释放 PTL。
-    fn apply(&self, r: &mut CharacterRuntime, m: &mut SkillModifierChain, g: usize) {
+    fn apply(&self, r: &mut CharacterRuntime, m: &mut SkillModifierChain, g: usize, boosted:bool) {
         let id = CNChaser::SKILLS[g];
         let Some(s) = r.skills.skills.get(&id).filter(|s| s.level > 0) else {
             return;
         };
+        let mut stronger;
+        let s=if boosted {stronger=s.clone();stronger.level+=1;&stronger}else{s};
         let k = [4, 7, 4, 4, 2][g];
         let value = if g < 2 {
             let category = if m.mode == 4 { 13 } else { [3, 1][g] };
@@ -306,13 +312,19 @@ impl Chasers {
             value,
         };
         let duration = s.level_data(k + 1, s.level, Some(m));
-        let order = r.common_skills.replace_foreign(
-            24 + g as i32,
+        let category = 24 + g as i32;
+        let effect = r.common_skills.replace_foreign(
+            category,
             id,
             r.resources.now_ms,
             duration,
             vec![change],
         );
+        // 7341DB、7341DC 的目标和来源均为炫纹所属角色。
+        effect.register_skill(category);
+        // 7341D9 的 +52 为零，不能被驱散。
+        effect.dispellable = false;
+        let order = effect.order;
         if let Some(aura) = self.aura.get(&g) {
             r.common_skills.attach_foreign_particle(order, aura.clone());
         }
@@ -495,7 +507,8 @@ impl Chasers {
                 return Ok(false);
             }
         } else {
-            if N != 2 || p.direction != ObjectDirection::Right || p.parameter < 0 {
+            let extra=N==3 && p.data.get(2)==Some(&1) && index!=23037 && r.resources.equipment_damage.specific.chaser();
+            if (N != 2 && !extra) || p.direction != ObjectDirection::Right || p.parameter < 0 {
                 return Ok(false);
             }
             let n = waiting(w).count() as i32;
@@ -508,7 +521,7 @@ impl Chasers {
             {
                 return Ok(false);
             }
-            let scale = i32::from(u16::from_le_bytes(p.data[..].try_into()?));
+            let scale = i32::from(u16::from_le_bytes(p.data[..2].try_into()?));
             if index == 23037 {
                 if !self.bellatrix || p.parameter != n || scale != 100 {
                     return Ok(false);
@@ -692,7 +705,7 @@ impl PlayerCharacter {
                 continue;
             };
             if std::mem::take(&mut ch.buff) {
-                c.apply(r, &mut env.modifier, ch.group);
+                c.apply(r, &mut env.modifier, ch.group, ch.boosted);
             }
             if o.dead || ch.phase != 4 || ch.bomb {
                 continue;

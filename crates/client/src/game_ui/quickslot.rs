@@ -2,17 +2,17 @@
 use crate::{
     assets::Assets,
     canvas::{Canvas, SpriteStyle},
+    font::Font,
     layout,
     scene::{Action, EventKind, Scene},
 };
 use anyhow::{Context, Result};
 use dnf_game::{
-    character::skill_use::SkillUseEnvironment,
-    jobs::player::PlayerCharacter,
+    jobs::player::{ContextCommand, PlayerCharacter},
     skill::{SkillLevels, SkillType},
 };
 use dnf_protocol::skill::QUICK_SLOTS;
-use dnf_pvf::ui::parameters::SpriteRef;
+use dnf_pvf::ui::{TextStyle, parameters::SpriteRef};
 use serde::Serialize;
 
 #[cfg(test)]
@@ -21,8 +21,15 @@ mod battle_mage_slot_test;
 #[cfg(test)]
 #[path = "battle_mage_teana_slot_test.rs"]
 mod battle_mage_teana_slot_test;
+#[cfg(test)]
+#[path = "quickslot_test.rs"]
+mod quickslot_test;
 
 const EXTENDED: &str = "interface/exskillquickslot.img";
+const DESKTOP_SKILL_X: i32 = 378;
+const DESKTOP_SKILL_STEP: i32 = 30;
+const NORMAL_TOP: i32 = 441;
+const EXTENDED_TOP: i32 = 405;
 pub(super) const SIZE: i32 = 28;
 
 #[derive(Serialize)]
@@ -35,25 +42,51 @@ pub(crate) struct SkillSlot {
 /// 72DEF0 在公共底栏之后画变身派生图标。两项由指令历史驱动，均没有快捷槽和鼠标命中。
 pub(crate) struct BellatrixCommands {
     pub(crate) before: usize,
-    y: i32,
-    icons: Option<[[i32; 3]; 2]>,
+    slot_top: Option<i32>,
+    icons: Option<[ContextCommand; 2]>,
 }
 
 impl BellatrixCommands {
-    /// 95490E 切换界面显示时，[108C6F0]+4 非零在 72DF2D 取 445，否则取 389。
-    pub(super) fn new(before: usize, hidden: bool) -> Self {
-        Self { before, y: if hidden { 445 } else { 389 }, icons: None }
+    /// 记录可见技能槽的上边界。隐藏底栏时不使用任何一排的坐标。
+    pub(super) fn new(scene: &Scene, hidden: bool) -> Self {
+        let top = scene
+            .hud_layout
+            .skill_edge
+            .map_or(NORMAL_TOP, |edge| edge[1]);
+        Self {
+            before: scene.states.len(),
+            slot_top: (!hidden).then_some(top),
+            icons: None,
+        }
     }
 
     /// 72DF32…72DFC2 画底板和两项独立冷却，复用 483A20 的高度截断与冷却结束帧。
-    pub(crate) fn draw(&self, assets: &mut Assets, canvas: &mut Canvas) -> Result<()> {
-        let Some(icons) = self.icons else { return Ok(()) };
-        canvas.sprite(&assets.sprite("character/mage/effect/bellatrix/ui.img", 0)?, 404, self.y);
-        for (i, [frame, duration, remaining]) in icons.into_iter().enumerate() {
-            let point = [412 + i as i32 * 31, self.y + 5];
-            let image = assets.sprite("character/mage/effect/skillicon.img", frame)?;
+    pub(crate) fn draw(
+        &self,
+        assets: &mut Assets,
+        font: &mut Font,
+        canvas: &mut Canvas,
+    ) -> Result<()> {
+        let Some(icons) = self.icons else {
+            return Ok(());
+        };
+        let plate = assets.sprite("character/mage/effect/bellatrix/ui.img", 0)?;
+        // 72DF26、72DF2D 只区分底栏显示与隐藏。项目仅在重叠时将底板下沿贴齐最上排。
+        let y = self
+            .slot_top
+            .map_or(445, |top| 389.min(top - plate.canvas[1]));
+        canvas.sprite(&plate, 404, y);
+        for (i, command) in icons.into_iter().enumerate() {
+            let point = [412 + i as i32 * 31, y + 5];
+            let image = assets.sprite(command.path, command.frame)?;
             canvas.sprite(&image, point[0], point[1]);
-            draw_cool_time(assets, canvas, point, [duration, remaining])?;
+            draw_icon_cool_time(
+                assets,
+                font,
+                canvas,
+                point,
+                [command.duration_ms, command.remaining_ms],
+            )?;
         }
         Ok(())
     }
@@ -81,7 +114,13 @@ pub(super) struct SkillIcon {
 
 impl SkillIcon {
     /// 561AB0 绘制图标、等级和指令封印，冷却遮罩在等级之后，键帽之前。
-    fn draw(&self, assets: &mut Assets, canvas: &mut Canvas, [x, y]: [i32; 2]) -> Result<()> {
+    fn draw(
+        &self,
+        assets: &mut Assets,
+        font: &mut Font,
+        canvas: &mut Canvas,
+        [x, y]: [i32; 2],
+    ) -> Result<()> {
         let icon = self.disabled.as_ref().unwrap_or(&self.normal);
         canvas.sprite(&assets.sprite(&icon.path, icon.frame)?, x, y);
         super::skill_level::draw(
@@ -99,13 +138,82 @@ impl SkillIcon {
         if let Some(sealed) = self.function_seal {
             canvas.sprite(&assets.sprite("interface/passive_sealing.img", i32::from(sealed))?, x, y);
         }
-        draw_cool_time(
+        draw_icon_cool_time(
             assets,
+            font,
             canvas,
             [x, y],
             [self.duration_ms, self.remaining_ms],
         )
     }
+}
+
+/// 正剩余时间按整秒向上取整，先减再加避免长时间物品冷却溢出。
+fn seconds_left(remaining_ms: i32) -> i32 {
+    1 + (remaining_ms - 1) / 1000
+}
+
+/// 读秒沿用技能环的整秒向上取整。最后一秒显示 0.9 至 0.1，直到实际到期才消失。
+fn countdown(remaining_ms: i32) -> Option<String> {
+    match remaining_ms {
+        ..=0 => None,
+        1..=999 => Some(format!("0.{}", ((remaining_ms + 99) / 100).min(9))),
+        _ => Some(seconds_left(remaining_ms).to_string()),
+    }
+}
+
+/// 快捷栏与触屏使用同一字形居中规则，描边覆盖图标和冷却遮罩，透明度跟随所在控件。
+pub(crate) fn draw_countdown(
+    assets: &mut Assets,
+    canvas: &mut Canvas,
+    font: &mut Font,
+    [cx, cy]: [i32; 2],
+    remaining_ms: i32,
+    alpha: u8,
+) -> Result<()> {
+    let Some(text) = countdown(remaining_ms) else {
+        return Ok(());
+    };
+    // 疲劳药等长冷却的整秒连同左右描边放不下时，改用原图标的小号数字组。
+    if remaining_ms >= 1000 && font.width(&text)? + 2 > SIZE {
+        let seconds = seconds_left(remaining_ms);
+        let mut numbers = super::skill_level::level_numbers(SkillType::Active, seconds);
+        numbers.digits = text.len() as u32;
+        numbers.alignment = 1;
+        let height = assets.sprite(&numbers.path, numbers.first_frame + 1)?.canvas[1];
+        Scene::draw_numbers(assets, canvas, &numbers, seconds, [cx, cy - height / 2], alpha)?;
+        return Ok(());
+    }
+    font.draw(
+        canvas,
+        &text,
+        cx,
+        cy - font.height / 2,
+        TextStyle {
+            string_id: 0,
+            width: u16::MAX,
+            alignment: 1,
+            bold: false,
+            outline: true,
+            line_limit: 1,
+            rgba: [255, 255, 255, alpha],
+        },
+    )
+}
+
+/// 技能、消耗品和换装共用遮罩与居中读秒。结束闪光和无限冷却不显示秒数。
+pub(super) fn draw_icon_cool_time(
+    assets: &mut Assets,
+    font: &mut Font,
+    canvas: &mut Canvas,
+    [x, y]: [i32; 2],
+    time: [i32; 2],
+) -> Result<()> {
+    draw_cool_time(assets, canvas, [x, y], time)?;
+    if time[0] > 0 {
+        draw_countdown(assets, canvas, font, [x + SIZE / 2, y + SIZE / 2], time[1], 255)?;
+    }
+    Ok(())
 }
 
 /// 483D1A、561DC6 共用 483A20 的截断高度和结束动画，负差值每 50 毫秒换一帧。
@@ -270,6 +378,11 @@ impl Scene {
 
     /// A4BD90 构造六个普通槽和六个扩展槽。键位取与输入同源的设置表，空位也保留键帽。
     pub(crate) fn build_skill_slots(&mut self, assets: &mut Assets, extended: bool) -> Result<()> {
+        self.hud_layout.skill_edge = (extended && !self.touch_controls).then_some([
+            DESKTOP_SKILL_X,
+            EXTENDED_TOP,
+            DESKTOP_SKILL_X + 5 * DESKTOP_SKILL_STEP + SIZE,
+        ]);
         for (column, slot) in QUICK_SLOTS.into_iter().enumerate() {
             let upper = column >= 6;
             if upper && !extended {
@@ -281,7 +394,10 @@ impl Scene {
                 self.touch_tile(assets, &format!("hud:skill-frame:{slot}"), [x, y, 38, 38], false)?;
                 [x + 5, y + 5]
             } else {
-                [378 + 30 * (column % 6) as i32, if upper { 405 } else { 441 }]
+                [
+                    DESKTOP_SKILL_X + DESKTOP_SKILL_STEP * (column % 6) as i32,
+                    if upper { EXTENDED_TOP } else { NORMAL_TOP },
+                ]
             };
             let (id, key) =
                 self.shortcut_key(assets, &format!("hud:skill:{slot}"), 20 + column, position)?;
@@ -307,13 +423,13 @@ impl Scene {
                 .borrow_mut()
                 .bind(&player.skill_environment, &player.usage.use_counts);
         }
-        let runtime = &player.runtime;
-        self.items.bind_actor(runtime);
+        self.items.bind_actor(&player.runtime);
         if let Some(c) = &mut self.bellatrix_commands {
             c.icons = player.bellatrix_commands();
         }
         for slot in self.skill_slots.values_mut() {
-            let Some(id) = runtime
+            let Some(id) = player
+                .runtime
                 .skill_input
                 .entries
                 .get(usize::from(slot.slot))
@@ -323,6 +439,11 @@ impl Scene {
                 slot.icon = None;
                 continue;
             };
+            let unavailable = QUICK_SLOTS
+                .iter()
+                .position(|&n| n == slot.slot)
+                .is_some_and(|index| player.shortcut_status(id, index).reason.is_some());
+            let runtime = &player.runtime;
             let skill = runtime
                 .skills
                 .skills
@@ -332,8 +453,6 @@ impl Scene {
                 slot.icon = None;
                 continue;
             };
-            let insufficient = QUICK_SLOTS.contains(&slot.slot)
-                && player.usage.mp.value < player.skill_environment.mp_cost(skill)?;
             let sprite = |(path, frame): &(String, i32)| SpriteRef {
                 path: path.clone(),
                 frame: *frame,
@@ -345,7 +464,7 @@ impl Scene {
                 page: dnf_game::skill::slots::panel_class(u8::try_from(id)?, &skill.data),
                 has_command: !skill.command_bindings.commands.is_empty(),
                 normal: sprite(normal),
-                disabled: insufficient.then(|| sprite(disabled)),
+                disabled: unavailable.then(|| sprite(disabled)),
                 command_blocked: skill.command_blocked,
                 function_seal: (skill.data.seal_enable == Some(true)).then_some(skill.sealed),
                 duration_ms: skill.cool_time_duration_ms,
@@ -382,6 +501,7 @@ impl Scene {
         &mut self,
         index: usize,
         assets: &mut Assets,
+        font: &mut Font,
         canvas: &mut Canvas,
     ) -> Result<()> {
         let slot = &self.skill_slots[&index];
@@ -393,7 +513,7 @@ impl Scene {
         if let Some(icon) = &slot.icon
             && (self.cursor_action.command().is_some() || self.pressed != Some((index, 0)))
         {
-            icon.draw(assets, canvas, position)?;
+            icon.draw(assets, font, canvas, position)?;
         }
         let rect = if self.touch_controls && QUICK_SLOTS.contains(&slot.slot) {
             [x - 5, y - 5, SIZE + 10, SIZE + 10]

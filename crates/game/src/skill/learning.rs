@@ -9,12 +9,17 @@ use dnf_pvf::{Archive, appearance::numbered_paths, skill::SkillDocument};
 
 /// 只读取当前职业的技能注册表，公会技能由独立机制使用。
 pub fn load(pvf: &Archive, job: u8, id: u8) -> Result<SkillDataTables> {
+    load_for_mode(pvf, job, id, 0)
+}
+
+/// 通过装备等非学习来源读取时，同样按场景选择 SKL 的模式表。
+pub(crate) fn load_for_mode(pvf: &Archive, job: u8, id: u8, mode: usize) -> Result<SkillDataTables> {
     let lists = numbered_paths(&pvf.read("skill/skilllist.lst")?)?;
     let list = lists.get(&u32::from(job)).context("unknown job")?;
     let skills = numbered_paths(&pvf.read(&format!("skill/{list}"))?)?;
     let path = skills.get(&u32::from(id)).context("unknown skill")?;
     let doc = SkillDocument::parse(&pvf.read(&format!("skill/{path}"))?)?;
-    SkillDataTables::from_document(&doc, usize::from(job), 0)
+    SkillDataTables::from_document(&doc, usize::from(job), mode)
 }
 
 /// 98B55D..98B794 按适用转职选择上限。普通转职不匹配时才查觉醒表。

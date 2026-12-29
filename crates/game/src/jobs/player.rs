@@ -3,7 +3,8 @@ mod context;
 mod fighter_projectiles;
 mod fighter_strikes;
 mod nen_aura;
-pub use context::ContextSkills;
+mod revival;
+pub use context::{ContextCommand, ContextSkills, ShortcutStatus};
 
 use crate::combat::target_kind::TargetKind;
 use super::basic::{BasicJob, LaunchPhase};
@@ -326,6 +327,7 @@ pub struct PlayerCharacter {
     camera_return: Option<super::camera::Return>,
     /// 上一份完整属性的最终上限。成长通知的临时数值不覆盖它。
     session_maxima: Option<(i32, i32)>,
+    pub(crate) equipment_skills: crate::character::equipment_effects::specific::EquipmentSkills,
     pvp_table: Option<std::sync::Arc<dnf_pvf::parameter::PvpEqualization>>,
     pub avatar_effect: crate::character::avatar_effect::AvatarEffect,
     pub runtime: CharacterRuntime,
@@ -609,7 +611,7 @@ impl crate::combat::character_hit::HitCharacter for PlayerCharacter {
                         mage.battle.attach_spear(key, target.runtime_mut());
                     }
                 } else if t.can_receive_checked_hit() {
-                    self.grab_resisted(id,t.position(),t.resources.facing,false);
+                    self.grab_resisted(id,t.position(),t.resources.facing,false,bounds)?;
                     self.observe_grab_body(id,t.position(),t.height);
                 }
             }
@@ -642,6 +644,13 @@ impl crate::combat::character_hit::HitCharacter for PlayerCharacter {
         callback: crate::combat::hit_receive::HitCallback,
         stuck: bool,
     ) -> Result<()> {
+        // 5A67D5 读取本次 13 的 STUCK，无碰撞时没有这次回调。
+        if callback==crate::combat::hit_receive::HitCallback::Attacker && stuck && self.runtime.controlling
+            && self.runtime.has_weapon_effect(33061) && !self.runtime.hp.dead
+            && self.runtime.action.state.job::<super::mage::MageState>()==Some(super::mage::MageState::Swing)
+            && self.runtime.damage.random_value()%100<5 {
+            self.runtime.request_hp(0,true)?;
+        }
         if callback==crate::combat::hit_receive::HitCallback::Attacker
             && let Some(melee)=&mut self.melee {
             melee.hit(&mut self.runtime,&mut self.skill_environment.modifier)?;
@@ -755,28 +764,47 @@ impl PlayerCharacter {
             return SkillShortcut::Disabled;
         }
         // 56B360 已记录发动键。蓄力中重新按住只补回该键的物理状态，B47150 仍核对原绑定组。
+        if hold.is_some_and(|h| h.active) {
+            return SkillShortcut::InputOnly;
+        }
+        // 凡是再次走 56B360 的输入都服从同一允许位，快捷栏不能绕过角色的接续帧。
+        if !skill.enabled_for_state {
+            return SkillShortcut::Disabled;
+        }
         if id == 12 && self.heavy.as_ref().is_some_and(|h| h.firing_gatling())
-            || hold.is_some_and(|h| h.active)
             || r.personal_cast().is_some_and(|cast| cast.skill == id)
         {
             return SkillShortcut::InputOnly;
         }
         if let (Profession::Swordman(s), WeaponSubType::Swordman(kind)) = (&self.profession, self.weapon)
-            && let Some(action) = s.techniques.follow_up(
+            && let Some(action) = s.techniques.shortcut_usage(
                 r, id, s.attack_state, kind, &mut self.skill_environment.modifier,
             )
         {
             return action;
         }
-        if !skill.enabled_for_state {
-            return SkillShortcut::Disabled;
-        }
         if id == 71 && self.charging_strongest() || self.repeating_random_kick(id) {
             return SkillShortcut::InputOnly;
         }
-        if self.mage.as_ref().is_some_and(|m| m.devices.accepts(id)) {return SkillShortcut::InputOnly;}
-        if id == 66 && self.mage.as_ref().is_some_and(|m| m.pierce.accepting_presses()) {
-            return SkillShortcut::InputOnly;
+        if let Some(mage) = &self.mage {
+            use super::mage::{battle_mage::teana, summoner};
+            if mage.devices.accepts(id) || id == 66 && mage.pierce.accepting_presses() {
+                return SkillShortcut::InputOnly;
+            }
+            if id == 37 && r.common_skills.active(id) {
+                return SkillShortcut::Use(SkillUseOptions::NO_COST);
+            }
+            if id == 10 && !mage.chaser.can_press()
+                || id == teana::TEANA && !matches!(
+                    teana::missing_chasers(skill, &mut self.skill_environment.modifier, &mage.chaser),
+                    Ok(0)
+                )
+            {
+                return SkillShortcut::Disabled;
+            }
+            if let Some(action) = summoner::shortcut(skill, r, &self.skill_environment) {
+                return action;
+            }
         }
         SkillShortcut::Use(SkillUseOptions::STANDARD)
     }
@@ -910,7 +938,11 @@ impl PlayerCharacter {
             runtime.reset_pvp_protection()?;
         }
         runtime.assign_hp(runtime.attributes.integer("[hp max]")? / divisor, true);
-        self.usage.mp.value = self.skill_environment.maximum_mp / divisor;
+        self.skill_environment.dead = false;
+        self.skill_environment.mp_protection_start = None;
+        self.usage.mp.assign(
+            self.skill_environment.maximum_mp / divisor, true, &mut self.skill_environment,
+        );
         runtime.enter_common_action(
             crate::character::action_entry::ActionEntryRequest {
                 state: crate::character::state::CharacterState::Standing,
@@ -940,6 +972,8 @@ impl PlayerCharacter {
             loaded.push((index, SkillDataTables::from_document(&doc, job, 4)?));
         }
         self.skill_environment.modifier.mode = 4;
+        // 首个动作更新前也可能收到 13 或 2D，先安装 441A70 的同一模式。
+        self.runtime.resources.statuses.mode = 4;
         // 78EA2A、79F568、79F5BF 的技能生命消耗和恢复上限取基准行，4BCAEE 在场景 4 跳过自然恢复倍率。
         self.runtime.regeneration_scene.hp_scale = f64::from(table.row(table.reference_level)[2]);
         self.pvp_table = Some(table.clone());
@@ -1272,7 +1306,7 @@ impl PlayerCharacter {
         }
         device!(0,23053|23067);
         device!(2,23047|23050|23051|23055|23057|23059|23060|23061|23063|23065);
-        device!(3,23059|23060);
+        device!(3,23059|23060|23002..=23006);
         device!(21,23058);
         device!(23,23058);
         device!(8,23052|23056);
@@ -1997,6 +2031,7 @@ impl PlayerCharacter {
             now_ms,
             actor_elapsed_ms: 0,
             limit_control_start: None,
+            mp_protection_start: None,
             network_identity: None,
             maximum_mp,
             job: id.into(),
@@ -2083,6 +2118,7 @@ impl PlayerCharacter {
             gunner_hold: None,
             held_impact: None,
             session_maxima: None,
+            equipment_skills: Default::default(),
             pvp_table: None,
             avatar_effect: Default::default(),
             missile,
@@ -2192,6 +2228,7 @@ impl PlayerCharacter {
         self.runtime.refresh_base_attributes()?;
         self.refresh_object_source()?;
         self.skill_environment.maximum_mp = self.runtime.attributes.integer("[mp max]")?;
+        self.skill_environment.cool_time_multiplier = self.runtime.attributes.cool_time_multiplier;
         self.skill_environment.dead = self.runtime.hp.dead;
         if self.usage.mp.value > self.skill_environment.maximum_mp {
             self.usage
@@ -2397,6 +2434,7 @@ impl PlayerCharacter {
         self.effects.skill_cutscenes.clear();
         self.advance_fire_bomb(now_ms)?;
         self.skill_environment.maximum_mp = self.runtime.attributes.integer("[mp max]")?;
+        self.skill_environment.cool_time_multiplier = self.runtime.attributes.cool_time_multiplier;
         self.skill_environment.dead = self.runtime.hp.dead;
         self.skill_environment.failure_motion.update(now_ms)?;
         let previous_now = self.runtime.resources.now_ms;
@@ -2436,6 +2474,9 @@ impl PlayerCharacter {
                 .copied(),
         };
         self.skill_environment.now_ms = now_ms;
+        self.skill_environment.mp_protection_start.take_if(|start| {
+            now_ms.wrapping_sub(*start) >= self.usage.mp.decrease_block_limit_ms
+        });
         self.skill_environment.controlling = self.runtime.controlling;
         self.runtime.advance_common_frame(
             now_ms,
@@ -2459,6 +2500,9 @@ impl PlayerCharacter {
             fighter.strongest.prepare(&mut self.runtime)?;
             fighter.prepare_shift(&mut self.runtime)?;
             fighter.venom.prepare(&mut self.runtime, &self.objects)?;
+        }
+        if let Some(heavy) = &self.heavy {
+            heavy.prepare_commands(&mut self.runtime)?;
         }
         let control = self.runtime.process_common_commands(
             held,
@@ -2889,7 +2933,7 @@ impl PlayerCharacter {
         self.effects.screen_animations.clear();
         if let Some(f) = &mut self.fighter {
             f.strongest.reset(&mut self.runtime,&mut self.effects)?;
-            f.suplex.reset(&mut self.runtime)?; f.grappler.locks.clear(); f.aura.reset(); f.projectiles.nen.reset_room();
+            f.suplex.reset(&mut self.runtime,&mut self.effects)?; f.grappler.locks.clear(); f.aura.reset(); f.projectiles.nen.reset_room();
             f.status.reset(&mut self.effects);
             self.fighter_illusions.clear();
             self.reset_nen_flower();
@@ -2939,7 +2983,7 @@ impl PlayerCharacter {
             self.reset_nen_flower();
             if let Some(f) = &mut self.fighter {
                 f.suplex.holds.throw_cooldown(&mut self.runtime,&mut self.skill_environment,CharacterState::Standing)?;
-                f.suplex.reset(&mut self.runtime)?;
+                f.suplex.reset(&mut self.runtime,&mut self.effects)?;
                 f.grappler.locks.clear();
                 f.aura.reset();
             }
@@ -3109,7 +3153,10 @@ impl PlayerCharacter {
                 target, damage, count, position, facing, offset);
         }
         if let Some(f)=&mut self.fighter && f.suplex.holds.trying() {
-            if f.suplex.holds.admit(&mut self.runtime,&mut self.objects,target,position,true,false){return Ok(());}
+            use super::fighter::throw::holds::GrabKind;
+            if f.suplex.holds.admit(&mut self.runtime, &mut self.objects, target, position, GrabKind::Grabbable, bounds)? {
+                return Ok(());
+            }
             f.suplex.holds.contact(&mut self.runtime,target,damage,facing,true,false);
             return Ok(());
         }
@@ -3711,7 +3758,7 @@ impl PlayerCharacter {
                     && let Some(fighter)=&mut self.fighter
                 {
                     fighter.combo.bind_target(&entry, &self.objects);
-                    fighter.enter(&mut self.runtime,entry,&mut self.skill_environment.modifier,&mut self.effects,self.particles.quality)?;
+                    fighter.enter(&mut self.runtime,entry,&mut self.skill_environment.modifier,&mut self.effects,&mut self.objects,self.particles.quality)?;
                 } else if *job==BasicJob::Mage && state==CharacterState::Casting && self.mage.is_some() {
                     let mage=self.mage.as_mut().unwrap();
                     let (cast,fraction)=mage.caster.enter(&mut self.runtime,entry,
@@ -4158,3 +4205,71 @@ impl crate::passive_object::PassiveObject {
 #[cfg(test)]
 #[path="fighter/cycles_tests.rs"]
 mod fighter_cycles_tests;
+
+impl PlayerCharacter {
+    /// 5A6410、5A6510 和 5A6630 各自读取所属职业的动作和段号。
+    pub fn equipment_combo(&self) -> Option<crate::character::equipment_effects::attack::Combo> {
+        use crate::character::equipment_effects::attack::Combo;
+        use crate::jobs::fighter::FighterState;
+        let r = &self.runtime;
+        match &self.profession {
+            Profession::Swordman(s)
+                if r.action.state.job::<SwordmanState>() == Some(SwordmanState::TripleSlash)
+                    && s.techniques.phase == 2 =>
+            {
+                Some(Combo::TripleSlash)
+            }
+            Profession::Basic(BasicJob::Fighter)
+                if matches!(
+                    r.action.state.job::<FighterState>(),
+                    Some(FighterState::Suplex | FighterState::JumpSuplex | FighterState::Mount)
+                ) =>
+            {
+                Some(Combo::EarthQuake)
+            }
+            Profession::Basic(BasicJob::Priest)
+                if r.action.state == CharacterState::NormalAttack && r.action.attack_index >= 3 =>
+            {
+                Some(Combo::PriestFinish)
+            }
+            _ => None,
+        }
+    }
+}
+
+impl PlayerCharacter {
+    /// 5A1E60、5A1F90 的赠送技能只取指定等级，不消耗学习等级、MP 和技能冷却。
+    pub fn equipment_spell(&mut self, pvf: &dnf_pvf::Archive, item: u32) -> Result<()> {
+        let r = &mut self.runtime;
+        match item {
+            10092 | 33630 => {
+                if let Some(mage) = &mut self.mage {
+                    let m = &mut self.skill_environment.modifier;
+                    let skill = self.equipment_skills.lookup(pvf, m.mode, 3, 41)?;
+                    mage.buffs.equipment_book(
+                        pvf,
+                        r,
+                        m,
+                        skill,
+                        if item == 10092 { 6 } else { 2 },
+                    )?;
+                }
+            }
+            10094 => {
+                let s = self.equipment_skills.lookup(
+                    pvf,
+                    self.skill_environment.modifier.mode,
+                    1,
+                    30,
+                )?;
+                super::fighter::nen_buff::Personal::Light {
+                    power: s.level_data(0, 5, None) - 100,
+                    duration: s.level_data(1, 5, None),
+                }
+                .apply(r, r.resources.now_ms, false)?;
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+}

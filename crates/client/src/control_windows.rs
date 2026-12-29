@@ -22,6 +22,12 @@ pub struct ControlWindow {
 }
 
 impl Scene {
+    /// 常驻面板可以与状态提示共存，弹出窗口存在时不自动打开新的提示。
+    pub(crate) fn has_floating_window(&self) -> bool {
+        self.control_windows.iter().any(|window| !window.fixed_panel)
+    }
+
+
     /// 将连续注册的控件收归同一窗口；本体范围和标题拖动范围来自调用方原窗口几何。
     pub fn register_window(
         &mut self,

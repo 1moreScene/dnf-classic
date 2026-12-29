@@ -21,8 +21,8 @@ pub(super) struct Master {
     pub(super) attacker: Option<u16>,
     pub(super) changed: bool,
     pub(super) check_position: bool,
-    // 领主检查到达时可能尚未分配控制者，标记只跟随当时命中的对象。
-    pub(super) pending_sweep: bool,
+    // 清场通知到达时可能尚未分配控制者，标记只跟随当时命中的对象。
+    pub(super) pending_sweep: Option<death::Sweep>,
     pub(super) path: path::Path,
     pub(super) heading: Option<walking::Heading>,
 }

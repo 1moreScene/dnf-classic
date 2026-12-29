@@ -661,6 +661,7 @@ mod tests {
         let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client"));
         let mut assets = Assets::open(root)?;
         GameUi::mount(&mut assets)?;
+        let mut font = Font::new(assets.font()?)?;
         let catalog = assets.equipment()?;
         let mut scene = Scene::from_document(
             "test",
@@ -677,40 +678,40 @@ mod tests {
         let item = Item { id: 1004, slot: 3, additional: 123, ..Default::default() };
         scene.item_slot(owner, [0, 0], 0, 0, 3, Some(&item));
         scene.item_route(owner, 0, None, &catalog);
-        let mut normal = Canvas::new(28, 28)?;
+        let mut normal = Canvas::desktop()?;
         normal.clear(0xffffff);
-        scene.draw_item_decorations(owner.0, &mut assets, &mut normal)?;
+        scene.draw_item_decorations(owner.0, &mut assets, &mut font, &mut normal)?;
         let mut player = dnf_game::jobs::player::PlayerCharacter::load_job(
             &assets.pvf, 0, [0.; 3], 0, 0, 1, 0,
         )?;
         scene.items.viewer = Some(Viewer::default());
         scene.disable_item_input();
-        let mut actual = Canvas::new(28, 28)?;
+        let mut actual = Canvas::desktop()?;
         for pause in [PauseKind::Partial, PauseKind::Full, PauseKind::None] {
             player.runtime.movement.pause_kind = pause;
             scene.items.bind_actor(&player.runtime);
             actual.clear(0xffffff);
-            scene.draw_item_decorations(owner.0, &mut assets, &mut actual)?;
+            scene.draw_item_decorations(owner.0, &mut assets, &mut font, &mut actual)?;
             if pause == PauseKind::Full {
-                let mut expected = Canvas::new(28, 28)?;
+                let mut expected = Canvas::desktop()?;
                 expected.pixels.copy_from_slice(&normal.pixels);
                 expected.sprite_styled(
                     &assets.sprite("interface/iteminventorywindow.img", 4)?,
                     [0, 0],
                     SpriteStyle { rgba: [255, 255, 255, 77], ..Default::default() },
                 );
-                assert_ne!(expected.pixels, normal.pixels);
-                assert_eq!(actual.pixels, expected.pixels);
+                assert!(expected.pixels != normal.pixels);
+                assert!(actual.pixels == expected.pixels);
                 scene.items.slots[0].cool_time = Some([10000, 3000]);
                 actual.clear(0xffffff);
-                scene.draw_item_decorations(owner.0, &mut assets, &mut actual)?;
-                super::super::quickslot::draw_cool_time(
-                    &mut assets, &mut expected, [0, 0], [10000, 3000],
+                scene.draw_item_decorations(owner.0, &mut assets, &mut font, &mut actual)?;
+                super::super::quickslot::draw_icon_cool_time(
+                    &mut assets, &mut font, &mut expected, [0, 0], [10000, 3000],
                 )?;
-                assert_eq!(actual.pixels, expected.pixels);
+                assert!(actual.pixels == expected.pixels);
                 scene.items.slots[0].cool_time = None;
             } else {
-                assert_eq!(actual.pixels, normal.pixels);
+                assert!(actual.pixels == normal.pixels);
             }
         }
         let allowed = |id, job, level, pet, skill| {

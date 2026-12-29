@@ -1063,3 +1063,219 @@ fn battle_bars_by_mode() -> Result<()> {
     assert!(scene.find("party-bar-2-dead").is_err());
     Ok(())
 }
+
+/// 真实 45 装图和两端穿戴。冻结、队友冰附魔、反伤和绝对追加分别走原有 2D、15、13、14。
+#[test]
+#[cfg(debug_assertions)]
+fn equipment_duel_replay() -> Result<()> {
+    use dnf_game::character::active_status::StatusAttack;
+    use dnf_game::character::equipment_effects::{
+        EquipmentEvent, EventContext, toggle_item_effect_test,
+    };
+    use dnf_protocol::peer::{
+        CREATE_PASSIVE_OBJECT, EQUIPMENT_EFFECT, HIT, HP_DAMAGE, StatusObjectPacket,
+    };
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    let maps = MapCatalog::load(&assets.pvf)?;
+    let mut roster = [(EMPTY, OPEN); 8];
+    roster[0] = (21, 2);
+    roster[1] = (11, 1);
+    roster[2] = (12, 1);
+    for (id, job, event, expected) in [
+        (29119, 1, EquipmentEvent::AttackSuccess, None),
+        (27547, 0, EquipmentEvent::AttackSuccess, None),
+        (
+            20117,
+            0,
+            EquipmentEvent::AttackSuccess,
+            Some((StatusAttack::ABSOLUTE, 100)),
+        ),
+        (
+            30253,
+            1,
+            EquipmentEvent::AttackSuccess,
+            Some((StatusAttack::ABSOLUTE, 300)),
+        ),
+        // 46E4D7…46E4E1 的 0.01 为单精度，1000 × 20 × 0.01f 在转整数前略小于 200。
+        (
+            35038,
+            4,
+            EquipmentEvent::Hit,
+            Some((StatusAttack::THORN[4], 199)),
+        ),
+    ] {
+        let owner = Some((11, job, 0, vec![]));
+        let gear = Some(dnf_protocol::player::EquippedItem {
+            slot: assets.equipment()?.get(id)?.slot,
+            id,
+            durability: 10,
+            attribute: 0,
+            look: 0,
+            additional: 0,
+            enchant: 0,
+            enhance_type: 0,
+            enhance_value: 0,
+            avatar_sockets: vec![],
+        });
+        let (mut host, mut actor, _) = equipped_players(
+            &mut assets,
+            roster,
+            &maps,
+            50025,
+            11,
+            owner.clone(),
+            gear.clone(),
+        )?;
+        let (mut peer, mut victim, _) =
+            equipped_players(&mut assets, roster, &maps, 50025, 21, owner, gear)?;
+        for (room, local) in [(&mut host, &mut actor), (&mut peer, &mut victim)] {
+            room.pvp.as_mut().unwrap().opening.age = START_MS;
+            for m in std::iter::once(local).chain(room.others.iter_mut().map(|m| &mut m.active)) {
+                let r = &mut m.player.runtime;
+                r.set_pvp_standing_protection(false);
+                r.damage.clock = || 0;
+                for (axis, v) in r.physics.axes.iter_mut().zip([300., 300., 0.]) {
+                    axis.position = v;
+                    axis.velocity = 0.;
+                }
+                m.player.update(100, &Default::default(), None)?;
+                assert_eq!(m.player.skill_environment.modifier.mode, 4);
+            }
+            room.outgoing.clear();
+        }
+        if id == 29119 {
+            assert_eq!(actor.player.skill_environment.job, 1);
+            actor.player.registered_object(
+                &assets.pvf,
+                20011,
+                5,
+                [300, 300, 0],
+                true,
+                100,
+                None,
+            )?;
+            assert!(
+                actor
+                    .player
+                    .objects
+                    .instances
+                    .iter()
+                    .any(|o| o.definition.index == 20011)
+            );
+        }
+        let ctx = EventContext {
+            target: victim.player.runtime.network_identity,
+            distance: Some(100),
+            damage: 1000,
+            damage_known: true,
+            magical: Some(false),
+            ..Default::default()
+        };
+        if id == 20117 {
+            // 对手的 14 抵达后才提交中毒目标的 10% 追加，重复 14 不再派发。
+            use dnf_game::character::active_status::ActiveStatus;
+            assert!(actor.effects.requires_damage_report);
+            host.combat.pending_damage.push(EventContext {
+                target: ctx.target,
+                target_statuses: vec![ActiveStatus::Poison],
+                contact: Some([300, 300, 30, 1, 1, 1]),
+                ..Default::default()
+            });
+            let hp = victim.player.runtime.hp.value - 1000;
+            victim.player.runtime.assign_hp(hp, true);
+            let report = dnf_protocol::peer::HpDamagePacket {
+                attacker: [0x111, 11],
+                target: [0x111, 21],
+                contact_x_bits: 300f32.to_bits(),
+                contact_remaining: [300, 30, 1, 1, 1],
+                damage: 1000,
+                applied: 1000,
+                hp,
+                critical: false,
+                additional: 0,
+                response: 0,
+            };
+            for _ in 0..2 {
+                assert!(host.receive(21, report.message(), &mut actor, &assets.pvf)?);
+            }
+            assert!(host.combat.pending_damage.is_empty());
+        } else {
+            toggle_item_effect_test();
+            let result = host.event(&mut actor, &assets.pvf, event, ctx, 100);
+            toggle_item_effect_test();
+            result?;
+        }
+        let mut hits = 0;
+        let mut created = None;
+        for m in std::mem::take(&mut host.outgoing) {
+            if !matches!(m.opcode, EQUIPMENT_EFFECT | CREATE_PASSIVE_OBJECT | HIT) {
+                continue;
+            }
+            if m.opcode == CREATE_PASSIVE_OBJECT {
+                let (p, _) = StatusObjectPacket::decode_directed(&m.body)?;
+                assert_eq!(p.target, [0x111, 21]);
+                created = Some((p.index, p.parameter));
+            }
+            if m.opcode == HIT {
+                hits += 1;
+            }
+            let opcode = m.opcode;
+            assert!(
+                peer.receive(11, m, &mut victim, &assets.pvf)?,
+                "{id} {opcode:X}"
+            );
+        }
+        assert_eq!(created, expected, "{id}");
+        assert_eq!(hits, usize::from(expected.is_some()));
+        if id == 27547 {
+            let request = victim
+                .player
+                .runtime
+                .pending_request()
+                .context("missing equipment knockback")?;
+            assert_eq!(
+                request.state,
+                dnf_game::character::state::CharacterState::Knockback
+            );
+            assert_eq!(request.arguments.get(5), Some(&1));
+        } else if expected.is_some() {
+            let mut delivered = 0;
+            for m in std::mem::take(&mut peer.outgoing)
+                .into_iter()
+                .filter(|m| m.opcode == HP_DAMAGE)
+            {
+                assert!(host.receive(21, m, &mut actor, &assets.pvf)?);
+                delivered += 1;
+            }
+            assert_eq!(delivered, 1, "{id}");
+            let remote = &host
+                .others
+                .iter()
+                .find(|m| m.active.actor_id == 21)
+                .unwrap()
+                .active;
+            assert_eq!(
+                remote.player.runtime.hp.value,
+                victim.player.runtime.hp.value
+            );
+        } else {
+            for (room, local) in [(&host, &actor), (&peer, &victim)] {
+                for m in std::iter::once(local).chain(room.others.iter().map(|m| &m.active)) {
+                    let effects = &m.player.runtime.resources.enchantments;
+                    assert_eq!(
+                        effects.len(),
+                        usize::from(m.actor_id != 21),
+                        "{}",
+                        m.actor_id
+                    );
+                    if let Some(e) = effects.first() {
+                        assert!(e.active(59999));
+                        assert!(!e.active(60101));
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}

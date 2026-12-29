@@ -10,6 +10,11 @@ use crate::{
 };
 use dnf_pvf::equipment::ChangeStatus;
 
+/// 78CB01 血气分流按当前生命上限取整，预览、发动检查和实际扣血共用。
+pub(super) fn cost(v: &mut Values<'_>, max_hp: i32) -> i32 {
+    max_hp * v.fixed(23, 0) / 100
+}
+
 /// 78CC85 以范围的一半作为距离，第八、九下标分别为准备与出手的速度倍率。
 pub(super) fn args(v: &mut Values<'_>) -> [i32; 11] {
     let time = v.skills.skills[&23].casting_time(v.modifier);
@@ -47,7 +52,7 @@ impl Techniques {
         );
         let expected = args(&mut v);
         let start = req.arguments.as_slice() == expected;
-        let cost = r.attributes.integer("[hp max]")? * v.fixed(23, 0) / 100;
+        let cost = cost(&mut v, r.attributes.integer("[hp max]")?);
         let target = match req.arguments.as_slice() {
             _ if start => None,
             [2] => None,
@@ -123,14 +128,13 @@ impl Techniques {
                     changes,
                     restore: (!own).then(|| Restore::new(true, false, restore, 0, 500, now)),
                     sound: "SACRIFICE_CURED",
-                    excludes: Some(40),
                 };
                 if own {
                     if target.is_some() {
-                        r.apply_party_effect(effect, now);
+                        r.apply_personal_effect(effect, now, true);
                     } else {
                         r.common_skills
-                            .timed_changes(23, now, duration, effect.changes);
+                            .personal_changes(0x36, 23, now, duration, effect.changes, true);
                     }
                 } else {
                     r.common_skills.party_effect = Some(effect);

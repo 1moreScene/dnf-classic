@@ -167,7 +167,8 @@ impl Techniques {
         fx: &mut PlayerEffects,
         w: &mut ObjectWorld,
     ) -> Result<()> {
-        if r.common_skills.active(18) && !r.hp.dead {
+        // 5C4C40 属于附加注销 +20，死亡仍可在原期限内恢复使用同一份鬼影步。
+        if r.common_skills.active(18) {
             return Ok(());
         }
         if let Some((_, stage)) = self.ghost.attached.remove(&18) {

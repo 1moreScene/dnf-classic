@@ -106,6 +106,31 @@ fn battle_mage_chaser_groups() -> Result<()> {
     }
     Ok(())
 }
+
+/// 7341DD 按五种类别各保留当前一层，+52 为零，普通驱散不提前删除。
+#[test]
+fn skill_status_chasers() -> Result<()> {
+    let a = archive()?;
+    let mut p = actor(&a, 0, false)?;
+    for group in [0, 1, 2, 3, 4, 0] {
+        p.mage.as_ref().unwrap().chaser.apply(
+            &mut p.runtime,
+            &mut p.skill_environment.modifier,
+            group,
+            false,
+        );
+    }
+    p.runtime.common_skills.disenchant();
+    let rows = p.runtime.common_skills.status_changes(0)
+        .map(|(change, remaining, skill)| {
+            assert!(remaining.is_some_and(|ms| ms > 0));
+            (change.kind, skill.unwrap())
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(rows, [(5, 7), (15, 8), (10, 9), (11, 5), (0, 6)]);
+    Ok(())
+}
+
 /// 正式 28 动作从准备、汇聚、下砸到空中收招，实际提交的强压主体验证伤害。
 #[test]
 fn battle_mage_chaser_press() -> Result<()> {
@@ -354,6 +379,7 @@ fn battle_mage_chaser_press_replay() -> Result<()> {
     let a = archive()?;
     let mut p = actor(&a, 0, false)?;
     let mut q = actor(&a, 0, true)?;
+    assert_eq!(p.shortcut_status(10, 0).reason, Some("state"));
     normal(&mut p)?;
     state(&mut p, CharacterState::Standing, vec![])?;
     p.mage.as_mut().unwrap().chaser.create(
@@ -376,6 +402,7 @@ fn battle_mage_chaser_press_replay() -> Result<()> {
         assert!(q.receive_mage_stationary_body(&msg.body, 1, 0)?);
     }
     p.runtime.skill_input.entries[0] = Some(10);
+    assert_eq!(p.shortcut_status(10, 0).reason, Some("materials"));
     p.skill_environment
         .inventory
         .observe(&dnf_protocol::inventory::Item {
@@ -384,6 +411,7 @@ fn battle_mage_chaser_press_replay() -> Result<()> {
             additional: 10,
             ..Default::default()
         });
+    assert_eq!(p.shortcut_status(10, 0).reason, None);
     let mut device = crate::input::BindingInputContext::default();
     let mut phases = Vec::new();
     let mut attributes = Vec::new();
@@ -528,5 +556,62 @@ fn battle_mage_chaser_sources() -> Result<()> {
         }
         state(&mut p, CharacterState::Standing, vec![])?;
     }
+    Ok(())
+}
+
+/// 赤星的一级增量跟随一个 15，未穿齐、重复或错席的包都不能挪给下一枚炫纹。
+#[test]
+fn equipment_chaser_level() -> Result<()> {
+    use crate::character::{
+        equipment_effects::specific::Specific, equipment_sets::SetAbilitySelection,
+    };
+    let a = archive()?;
+    let mut p = actor(&a, 0, false)?;
+    let mut peer = actor(&a, 0, true)?;
+    let mut worn = [0; 23];
+    worn[11] = 10472;
+    let set = SetAbilitySelection {
+        item: 10472,
+        slot: 11,
+        part_set: None,
+        count: 0,
+    };
+    let bonus = Specific::new(&worn, &[set], 0, 0, 3);
+    p.runtime.resources.equipment_damage.specific = bonus;
+    p.runtime.damage.clock = || 0;
+    p.runtime.damage.random.borrow_mut().seed = (0..200000)
+        .find(|&seed| {
+            let mut rng = crate::random::SeededRandom { seed };
+            rng.next_value() % 100 < 2
+        })
+        .unwrap();
+    p.mage.as_mut().unwrap().chaser.create(
+        &mut p.runtime,
+        &mut p.skill_environment.modifier,
+        &mut p.objects,
+        0,
+        false,
+        100,
+    )?;
+    assert!(p.objects.instances[0].mage_chaser.as_ref().unwrap().boosted);
+    let mut messages = vec![];
+    p.objects.publish_creations(1, &mut messages)?;
+    let body = &messages
+        .iter()
+        .find(|m| m.opcode == CREATE_PASSIVE_OBJECT)
+        .unwrap()
+        .body;
+    assert!(!peer.receive_mage_stationary_body(body, 1, 0)?);
+    peer.runtime.resources.equipment_damage.specific = bonus;
+    assert!(!peer.receive_mage_stationary_body(body, 0, 0)?);
+    assert!(peer.receive_mage_stationary_body(body, 1, 0)?);
+    assert!(!peer.receive_mage_stationary_body(body, 1, 0)?);
+    assert_eq!(
+        p.objects.instances[0].attack.as_ref().unwrap().damage,
+        peer.objects.instances[0].attack.as_ref().unwrap().damage
+    );
+    assert_eq!(p.runtime.skills.skills[&CNChaser::SKILLS[0]].level, 1);
+    p.equipment_spell(&a, 10092)?;
+    assert!(p.runtime.common_skills.changes().any(|v| v.kind == 1));
     Ok(())
 }

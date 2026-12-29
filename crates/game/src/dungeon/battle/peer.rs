@@ -109,14 +109,14 @@ impl Monster {
     /// 起手帧可能创建其他对象，先让接收席装入相应动作。鲁卡斯的分身也可独立施放。
     fn state_before_creation(&self) -> bool {
         // 首帧可以连续创建，必须先让接收席切到对应的攻击 ACT 再核对 33h 和 15h。
-        (self.is_map_monster() && self.hp > 0 && matches!(self.state, State::Attack(_))
+        self.nugol.is_some() && self.hp>0 || (self.is_map_monster() && self.hp > 0 && matches!(self.state, State::Attack(_))
             && !self.attack_body().creations.is_empty())
             || (self.is_map_monster() && self.hp > 0 && self.data.native.as_ref().is_some_and(|n| !n.lasers.is_empty()))
             || ((self.casillas.is_some() || self.luis_departure_limit().is_some()) && self.state==State::Down)
             || (self.data.summon_skill.is_some() && matches!(self.state,State::Attack(_)))
             || (self.is_map_monster() && (self.drake.is_some() || self.golem.is_some() && self.hp > 0))
             || self.is_map_monster() && self.hp>0 && (self.hunter_command().is_some() || self.rolling_hunter() || self.throwing_eye())
-            || (self.cold.is_some() || matches!(self.info.monster_index,1040..=1043)) && self.hp>0 && matches!(self.state,State::Attack(_))
+            || (self.hakudo.is_some() || self.cold.is_some() || matches!(self.info.monster_index,1040..=1043)) && self.hp>0 && matches!(self.state,State::Attack(_))
             || (sky_dragon::lakius(self.info.monster_index) || self.lord.is_some() || self.data.statue.is_some()) && self.hp > 0
     }
 
@@ -227,8 +227,10 @@ impl Monster {
             // 81D6E8 的原槽一在 +238 内直接转入跳跃；两端都须经过攻击的冷却与附加。
             State::Jump(_) if self.hunter_attack_jump() => (CharacterState::NormalAttack, vec![1]),
             State::Jump(phase) => (CharacterState::Jump, self.jump_arguments(phase)),
-            // 5C5151、6E5BE8、720F8F、73C7A5 和 5D05E3 传空参数；5D8151、5D8160 另写两个零。
+            // 525D09、5271E5、4CC665、4C96D7 与 5C5151、6E5BE8、720F8F、73C7A5、5D05E3 传空参数。
+            // 5D8151、5D8160 另写两个零。
             State::Held if self.held.is_some_and(|g| g.deferred_death.is_none())
+                || self.statuses.as_ref().is_some_and(|s| s.immobilized())
                 || self.reaction.runtime.brawler.held()
                 || self.white.as_ref().is_some_and(|w|w.resting()) => (CharacterState::Down, vec![]),
             State::Held => (CharacterState::Down, vec![0, 0]),
@@ -286,7 +288,7 @@ impl Monster {
         if self.rx78_detonated() || self.lantern_detonated() {return Ok(())}
         let last = self.sync.motion;
         let mut velocity = [0.; 3];
-        if self.state == State::Moving || (self.info.monster_index==75 && self.state==State::Custom(0)) || (self.data.escape_time.is_some() && self.state == State::Custom(2)) {
+        if self.state == State::Moving || self.nugol.is_some() && self.state==State::Custom(7) || (self.info.monster_index==75 && self.state==State::Custom(0)) || (self.data.escape_time.is_some() && self.state == State::Custom(2)) {
             velocity[..2].copy_from_slice(&self.walking_velocity);
         } else if let Some(exec) = &self.act_movement {
             velocity = exec.velocity;
@@ -315,7 +317,10 @@ impl Monster {
         // 先安装受击状态，再以 04 校正控制端实际抽出的速度和当前位置，交接时同样适用。
         // 7AD951 在各端独立推进，初始同步、换主和重连均不能把入场覆盖成站立。
         let send_state = !self.eye_dying() && self.state != State::ComeIn && !self.soldier_sleeping() && (self.state_changed || last.is_none());
-        let state_first = self.chandelier_falling() || self.reaction.axes.is_some()
+        let state_first = self.chandelier_falling()
+            // 8795F4 的消失层先读原点，之后再交付跨越目标的坐标。
+            || self.hakudo.is_some() && matches!(self.state, State::Attack(i) if self.data.skills[i].index == 3)
+            || self.reaction.axes.is_some()
             || self.casillas.is_some() && matches!(self.state, State::Custom(_))
             // 空中动作初次同步先登记 05 的 ACT。若先发 04，地面旧状态会拒绝脚本授权的高度。
             || (last.is_none() && self.position[2] > 0.
@@ -1366,6 +1371,7 @@ mod tests {
     use dnf_protocol::dungeon::{MapCreateInfo, StartMap};
     mod champion_combat;
     mod status_projection;
+    mod will_driver;
     mod charnak;
     mod charnak_slots;
     mod jungle_lugaru;
@@ -1384,6 +1390,8 @@ mod tests {
     mod ghost_step;
     mod blache;
     mod ghost_drive;
+    mod stun;
+    mod status_reaction;
     mod stand_alone_wave_tests;
     mod object_pass_list;
     mod vilmark;
@@ -1395,6 +1403,8 @@ mod tests {
     mod ice_palace;
     mod drake;
     mod native_behavior;
+    mod monster_scale;
+    mod hakudo;
     mod monster_audit;
     mod spine_lotus;
     mod fortress_ai;
@@ -2618,7 +2628,7 @@ mod tests {
         let clip = AttachedClip::for_motion(&pvf, owner, &view.sub[0])?.context("missing attachment")?;
         let m = &mut battle.monsters[0];
         let idle = &mut Arc::get_mut(&mut m.data).unwrap().idle;
-        idle.attached.push((clip, view.sub[0].offset));
+        idle.attached.push(motion_scale::Layer::action(clip, view.sub[0].offset));
         idle.sounds = view.into_sounds();
         let mut rng = crate::random::SeededRandom { seed: 0 };
         assert_eq!(idle.sounds.as_ref().unwrap().choose(0, &mut rng), Some("MASA_SKILL_01"));
@@ -4605,7 +4615,7 @@ mod tests {
         peer.install_control(22, Some(group), 0);
         let mut equipped = AttackInstances::default();
         equipped.install(&catalog, &[EquippedItem {
-            slot: 0, id: 20132, additional: 0, attribute: 0, durability: 1,
+            slot: 16, id: 20132, additional: 0, attribute: 0, durability: 1,
             look: 0, enchant: 0, enhance_type: 0, enhance_value: 0, avatar_sockets: vec![],
         }], 0)?;
         let mut pending = Summons::default();
@@ -5001,6 +5011,20 @@ mod tests {
                             assert_eq!(effect.data,[u8::from(hold)]);
                             assert!(peer.apcs[0].player.receive_skill_effect(effect)?);
                             assert!(!peer.apcs[0].player.receive_skill_effect(effect)?);
+                            for side in [&battle, &peer] {
+                                let runtime = &side.apcs[0].player.runtime;
+                                let colors = &runtime.resources.weapon_colors;
+                                assert_eq!(colors.len(), usize::from(hold));
+                                if let Some(fade) = colors.last() {
+                                    assert_eq!(fade.start, now);
+                                    for (dt, alpha) in [(0,Some(0)),(250,Some(127)),(499,Some(254)),(500,None)] {
+                                        assert_eq!(fade.alpha(now+dt, 0), alpha);
+                                        assert_eq!(fade.render(now+dt, 0), None);
+                                    }
+                                    assert_eq!(runtime.common_skills.status_changes(now)
+                                        .filter(|(_,_,skill)| *skill == Some(13)).count(), 0);
+                                }
+                            }
                             effects+=1;
                         }
                         CREATE_PASSIVE_OBJECT=>{
@@ -6624,7 +6648,7 @@ mod tests {
     fn goblin_equipment_status_catalog() -> Result<()> {
         use crate::character::{
             StateRequest,
-            active_status::ActiveStatusSource,
+            active_status::{ActiveStatus::{Sleep, Stun}, ActiveStatusSource},
             equipment_effects::{EquipmentEffects, status_request},
         };
         use dnf_pvf::equipment::{Catalog, EquipmentEffect as Effect, EquipmentTest};
@@ -6700,18 +6724,27 @@ mod tests {
                                     "{id}"
                                 );
                                 let duration = applied.duration;
-                                let sleep = kind == crate::character::active_status::ActiveStatus::Sleep;
-                                if sleep {
-                                    // 睡眠在状态四开始计时。补齐正常战斗的倒地动作，下一条装备独立从待机开始。
+                                if matches!(kind, Sleep | Stun) {
+                                    // 补齐战斗更新的动作切换。睡眠进入四，眩晕进入九后才开始计时。
                                     m.advance_equipment(0, true)?;
-                                    m.advance_sleep(0)?;
-                                    assert_eq!(m.state, State::Damage);
+                                    if kind == Sleep {
+                                        m.advance_sleep(0)?;
+                                        assert_eq!(m.state, State::Damage);
+                                    } else {
+                                        m.sync_hold(0, true)?;
+                                        assert_eq!(m.state, State::Held);
+                                    }
                                     m.advance_equipment(0, false)?;
+                                    m.advance_equipment(duration - 1, false)?;
+                                    assert!(m.status_kinds().contains(&kind), "{id} {kind:?}");
                                 }
                                 m.advance_equipment(duration, false)?;
                                 assert!(m.status_kinds().is_empty(), "{id} {kind:?}");
-                                if sleep {
+                                if kind == Sleep {
                                     m.switch(State::Waiting, duration)?;
+                                } else if kind == Stun {
+                                    m.sync_hold(duration, true)?;
+                                    assert_eq!(m.state, State::Waiting);
                                 }
                             }
                             _ => {}
@@ -6837,8 +6870,8 @@ mod tests {
                     {
                         input.attack.attack_type = 1;
                     }
-                    rules.attack(&mut input, [0; 3], [150, 0, 0]);
-                    rules.defend(&mut input, 19, || Ok(100))?;
+                    rules.attack(&mut input, [0; 3], [150, 0, 0], 3);
+                    rules.defend(&mut input, 19, 3, || Ok(100))?;
                     match e {
                         Effect::IncreaseDamage(_, n) => {
                             totals[0] += 1;
@@ -6869,7 +6902,7 @@ mod tests {
                             unchanged.event.back_attack = false;
                             unchanged.event.counter_attack = false;
                             if c.tests.len() > 1 {
-                                rules.defend(&mut unchanged, 20, || Ok(100))?;
+                                rules.defend(&mut unchanged, 20, 3, || Ok(100))?;
                                 assert_eq!(
                                     unchanged.defender.flat_reduction, base.defender.flat_reduction,
                                     "{item}"
@@ -6941,7 +6974,7 @@ mod tests {
         HitConditions::collect(&[source(20133), source(32007)], 0).attack(
             &mut input,
             [0; 3],
-            [20, 0, 0],
+            [20, 0, 0], 3,
         );
         assert_eq!(input.attacker.final_damage_bonus_percent, 8.);
         assert_eq!(input.attacker.critical_damage_multiplier, 1.4);
@@ -6949,7 +6982,7 @@ mod tests {
         assert_eq!(initial.calculate(&mut InitialEnvironment)?, baseline);
         let defense = HitConditions::collect(&[source(10492), source(10889)], 0);
         let original = initial.defender.flat_reduction;
-        defense.defend(&mut initial, 100, || Ok(100))?;
+        defense.defend(&mut initial, 100, 3, || Ok(100))?;
         assert_eq!(initial.defender.flat_reduction, original.map(|v| v + 40.));
         let reduced = initial.calculate(&mut InitialEnvironment)?;
         assert!(reduced.critical && reduced.damage < baseline.damage);
@@ -7170,7 +7203,7 @@ mod tests {
             assert_eq!(messages.len(), 1);
             let decoded = EquipmentEffectPacket::decode_body(&messages[0].body)?;
             assert_eq!(decoded, activated[0].packet);
-            let remote = receiver.receive(decoded)?.unwrap();
+            let remote = receiver.receive(decoded, 3)?.unwrap();
             for activation in [&activated[0], &remote] {
                 assert!(activation.timed_effects().any(
                     |(e, duration)| matches!(e, EquipmentEffect::ElementalWeapon(n) if n == name)

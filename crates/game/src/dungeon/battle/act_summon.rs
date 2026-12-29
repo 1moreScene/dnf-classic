@@ -213,10 +213,10 @@ impl Battle {
         let Some(source) = m.object_candidate() else {
             return Ok(false);
         };
-        let rebirth = m.rebirth_child(data.index, self.summon_basis)
+        let native_circle = m.circle_child(data.index, self.summon_basis)
             && !m.acknowledged && sender != self.local_actor()
             && i32::from(data.level)==self.summon_basis && data.options.duration==0 && p.position[2]==0;
-        let declared = rebirth || m
+        let declared = native_circle || m
             .data
             .skills
             .iter()
@@ -232,7 +232,7 @@ impl Battle {
         if !declared {
             return Ok(false);
         }
-        if rebirth && m.info.monster_index==1042 {
+        if native_circle && m.info.monster_index==1042 {
             self.monsters.iter_mut().find(|m|Some(m.identity())==p.owner).unwrap().install_bishop_aura();
         }
         self.summons.circles.push(MonsterCircle {
@@ -387,7 +387,7 @@ impl Battle {
                 if let Some(source) = self.monsters.iter().find(|m| m.identity() == p.source)
                     && (source.native_circle_child(self.summon_basis).is_some()
                         || source.info.monster_index==1030
-                        || source.rebirth_child(p.monsters[0].index,self.summon_basis))
+                        || source.circle_child(p.monsters[0].index,self.summon_basis))
                 {
                     p.inherited = source.inheritance();
                 }

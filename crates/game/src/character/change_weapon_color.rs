@@ -30,12 +30,23 @@ pub struct CNChangeWeaponColor {
     pub start:i32,
     pub duration:i32,
     pub weapon_types:Vec<i32>,
+    /// DE4A84 的 +98 只用 AD79D0 写入透明度，DDD05C 另绘覆盖层。
+    pub alpha_only:bool,
     pub first:WeaponColorPhase,
     pub second:WeaponColorPhase,
     pub change_at:i32,
 }
 impl CNChangeWeaponColor {
-    /// 578EA0 先处理持续期限；5B6790 仅对白名单中的当前武器子类型产生覆盖。
+    /// 761464 传入纯白两端与同一段时长，5B6790 仍按四个通道采样。
+    pub fn fade_in(skill:i32,start:i32,duration:i32)->Self {
+        let phase=WeaponColorPhase {
+            effect:0,blend:true,colors:[0x00ffffff,u32::MAX],duration,triangle:true,
+        };
+        Self {skill,start,duration,weapon_types:Vec::new(),alpha_only:true,
+            first:phase,second:phase,change_at:-1}
+    }
+
+    /// 578EA0 先处理持续期限，再按 5B6790 复查当前武器子类型。
     pub fn active(&self,now:i32)->bool {let elapsed=now.wrapping_sub(self.start);elapsed>=0 && (self.duration==0 || elapsed<self.duration)}
     /// 5B6640 每次按当前主体和当前第九槽重建武器层集合；这里只返回该层集合的颜色。
     pub fn color(&self,now:i32,weapon:i32)->Option<(i16,[u8;4])> {
@@ -43,6 +54,16 @@ impl CNChangeWeaponColor {
     }
     /// 5B65F0 将原 +74/+90 单色开关交给 AD5DA0；关闭时保留纹理明暗并调制 ARGB。
     pub fn render(&self,now:i32,weapon:i32)->Option<(i16,[u8;4],bool)> {
+        if self.alpha_only {return None;}
+        self.sample(now,weapon)
+    }
+    /// 77BF70 的掩码为 FF000000，保留武器每层的原色与图形效果。
+    pub fn alpha(&self,now:i32,weapon:i32)->Option<u8> {
+        if !self.alpha_only {return None;}
+        self.sample(now,weapon).map(|(_,color,_)|color[3])
+    }
+    /// 5B680B 共用的阶段选择与按武器类型筛选。
+    fn sample(&self,now:i32,weapon:i32)->Option<(i16,[u8;4],bool)> {
         if !self.active(now) || !self.weapon_types.is_empty() && !self.weapon_types.contains(&weapon) {return None;}
         let elapsed=now.wrapping_sub(self.start);
         let (phase,time)=if self.change_at==-1 || elapsed<self.change_at {(self.first,elapsed)}else{(self.second,elapsed.wrapping_sub(self.change_at))};

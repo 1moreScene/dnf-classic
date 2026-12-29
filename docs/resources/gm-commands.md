@@ -138,7 +138,11 @@ A6283B 调用 A5D530。未确认这组和下组在当前发行版能从 A63B6C �
 
 ## 当前 Rust 项目
 
-[输入和权限、用法、例子及未接入项](../gm-commands-guide.md)单独维护。语法在 [chat/gm.rs](../../crates/protocol/src/chat/gm.rs)，入口在 [chat_gm.rs](../../crates/server/src/chat_gm.rs)。当前授权仅限开发版回环监听及回环连接，不使用参考服的账号标志。
+[输入和权限、用法、例子及未接入项](../gm-commands-guide.md)单独维护。语法在 [chat/gm.rs](../../crates/protocol/src/chat/gm.rs)，入口在 [chat_gm.rs](../../crates/server/src/chat_gm.rs)。开发频道从 TCP 对端核对本机权限，不使用参考服的账号标志。macOS 项目启动器为本次局域网服务端进程设置 `DNF_DEV_LOCAL_GM`，须与私网监听地址及来源地址相同，且没有配置端口映射。
+
+参考服 `PvpAndGmRules.cs:621–644` 的 `GmRoomKillTargets` 排除未激活的条件怪并将领主排在最后，`GmHandlers.cs:748–799` 在清房后返回 `Current room monsters cleared.`。本项目开发服将该系统回执按击杀通知顺序发给本房各席位，用于补齐频道无法从入场名单区分的在场敌人。这是开发服的处理方式，未据此推定原版 EXE 支持同一回执。
+
+沿用本机 `raw-exe/DNF.exe`（SHA-256 `93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a`）已有证据。[箱内怪物](../pvf-script/box-monsters.md)经 `493D30 → 61EC90` 释放后才进入战斗列表。复用 `4350A6 → 51D230` 的逐对象清场及 `51D2C7 → 51D46B` 的阵营和控制权检查，按[组队战斗](party-combat.md)的 06 分配控制权。地图登记怪物由控制端提交 42，等待频道 38。动态召唤物沿用 17h 移除，不创建地图掉落。GM 强制死亡与正常领主清场分开处理，后者保留脚本 HP 拦截。
 
 [服务端控制台](../../crates/server/src/console.rs) 的 `exp` 发经验，`enchanter`、`expert` 给离线角色设置副职业，`player`、`party`、`party-of`、`channel`、`channel-id` 按范围发送系统消息，`help` 列出用法。
 

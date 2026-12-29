@@ -39,6 +39,11 @@ impl OutRage {
     }
 }
 
+/// 790711 崩山裂地斩的起手与快捷栏使用同一份修正后等级列。
+pub(super) fn cost(v: &mut Values<'_>) -> i32 {
+    v.level(81, 3)
+}
+
 impl Techniques {
     /// 790711 消耗只发生在准备动作。第二段沿用既有施放，即使中途血之狂暴耗尽也不重复扣费。
     pub(super) fn enter_outrage(
@@ -59,7 +64,7 @@ impl Techniques {
             self.loaded.contains(&81) && v.rank(81) > 0 && !r.hp.dead,
             "unavailable outrage"
         );
-        let cost = v.level(81, 3);
+        let cost = cost(&mut v);
         let bonus = v.percent(81, 0) - 100;
         if phase == 0 {
             ensure!(r.common_skills.active(76), "outrage requires frenzy");

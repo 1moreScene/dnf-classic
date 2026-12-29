@@ -148,7 +148,7 @@ impl CharacterRuntime {
     }
 
     /// 4BE68C、4C95F2。+210 对玩家读 +1F0，存在正高度约束时不能单凭 Z 判定浮空。
-    pub(super) fn airborne_for_hit(&self) -> bool {
+    pub(in crate::character) fn airborne_for_hit(&self) -> bool {
         self.floating_height <= 0 && self.position()[2] > 0
     }
 

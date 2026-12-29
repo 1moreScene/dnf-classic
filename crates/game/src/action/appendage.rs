@@ -153,6 +153,12 @@ struct Modifier {
     start: i32,
     duration: i32,
 }
+/// 477160、4770B0 创建的常驻对象由来源负责撤销，+5C 分类决定是否向本机界面登记。
+struct NativeModifier {
+    source: Key,
+    category: i32,
+    changes: Vec<ChangeStatus>,
+}
 struct Pull {
     source: Key,
     anchor: [i32; 3],
@@ -194,7 +200,7 @@ pub struct Appendages {
     pub(crate) revenge: revenge::CNCosmoFiendRevengeAppendage,
     mind: Vec<MindControl>,
     modifiers: Vec<Modifier>,
-    native_changes: Vec<(Key, Vec<ChangeStatus>)>,
+    native_changes: Vec<NativeModifier>,
     element_tolerances: Vec<ChangeStatus>,
     pub(crate) elemental_weak: elemental_weak::Targets,
     draw_changes: Vec<(u32, Key, crate::action::DrawGate, Vec<ChangeStatus>)>,
@@ -228,12 +234,18 @@ impl Appendages {
     }
     /// 477160 的 CNChangeStatus 由附加实例持有，多份相同能力不按 ACT 的数值去重。
     pub(crate) fn set_native_change(&mut self, source: Key, changes: Vec<ChangeStatus>) {
+        self.set_classified_change(source, 0, changes);
+    }
+
+    /// 5D8AC7 指定的 +5C 在来源移除前保持有效，不能仅按受体或属性编号覆盖。
+    pub(crate) fn set_classified_change(&mut self, source: Key, category: i32, changes: Vec<ChangeStatus>) {
+        let matches = |entry: &NativeModifier| entry.source == source && entry.category == category;
         if changes.is_empty() {
-            self.native_changes.retain(|entry| entry.0 != source);
-        } else if let Some(entry) = self.native_changes.iter_mut().find(|entry| entry.0 == source) {
-            entry.1 = changes;
+            self.native_changes.retain(|entry| !matches(entry));
+        } else if let Some(entry) = self.native_changes.iter_mut().find(|entry| matches(entry)) {
+            entry.changes = changes;
         } else {
-            self.native_changes.push((source, changes));
+            self.native_changes.push(NativeModifier { source, category, changes });
         }
     }
 
@@ -358,6 +370,13 @@ impl Appendages {
         !self.mind.is_empty()
     }
 
+    /// 47F16B..47F1D0 移除类别 AC 的附加对象，结束与换房共用声组清理。
+    pub(crate) fn end_mind_control(&mut self) -> bool {
+        let active = self.has_mind_control();
+        self.mind.clear();
+        active
+    }
+
     /// 5BF140 只在前层绘制，受体屏幕坐标已减去当前 Z。
     pub fn layers(&self) -> impl Iterator<Item = &crate::character::active_status::StatusLayer> {
         self.mind
@@ -376,7 +395,7 @@ impl Appendages {
     /// 与装备光环一起投影，每次都从稳定的基础属性重算。
     pub fn changes(&self) -> impl Iterator<Item = &ChangeStatus> {
         self.modifiers.iter().map(|m| &m.change)
-            .chain(self.native_changes.iter().flat_map(|entry| &entry.1))
+            .chain(self.native_changes.iter().flat_map(|entry| &entry.changes))
             .chain(self.draw_changes.iter().filter(|entry|entry.2.active()).flat_map(|entry|&entry.3))
     }
     /// 5B6054 检查期限。普通 ACT 附加属性没有额外的 +5C 分类。
@@ -389,6 +408,13 @@ impl Appendages {
             let remaining = m.duration.saturating_sub(now.wrapping_sub(m.start));
             (m.duration > 0 && remaining > 0).then_some((&m.change, remaining))
         })
+    }
+
+    /// 5B6054..5B6061 非零期限或非零分类都能登记。常驻项随实际来源退出，不产生倒计时。
+    pub fn status_changes(&self, now: i32) -> impl Iterator<Item = (&ChangeStatus, Option<i32>)> {
+        self.timed_statuses(now).map(|(row, time)| (row, Some(time)))
+            .chain(self.native_changes.iter().filter(|entry| entry.category != 0)
+                .flat_map(|entry| entry.changes.iter().map(|row| (row, None))))
     }
     /// 过门只保留自身计时的能力变化，旧地图的牵引、传染和控制关系解除。
     pub(crate) fn change_room(&mut self, now: i32) {

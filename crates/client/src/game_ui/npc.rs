@@ -196,6 +196,8 @@ impl Menu {
             self.manage[1].then_some(("npc:upgrade-machine", 141)),
             // A70D8A..A70DBB 的 +158h 按钮从 145 开始，前一帧是礼物横幅。
             self.giveup.map(|_| ("npc:giveup", 145)),
+            // 项目扩展只在风振的原有命令末尾追加一项，保留原菜单顺序。
+            (self.index == super::training::MASTER).then_some(("npc:training", 128)),
         ]
         .into_iter()
         .flatten()
@@ -221,6 +223,16 @@ impl Menu {
             [255; 4],
         )?;
         for (i, (name, start)) in rows.enumerate() {
+            if name == "npc:training" {
+                // 沿用学习技能行的图标、透明背景、悬停及按下帧。标题由原字体绘制。
+                let button = Button { path: path.into(), frames: [start, start+1, start+2, start] };
+                let id = scene.add_control(Control::new(name, [x,y+21*(i as i32+1)],
+                    Parameters::TextButton { button, string_id: 0 })?, assets)?;
+                scene.states[id.index()].command_caption = true;
+                scene.set_text(id,super::training::TITLE,font)?;
+                scene.set_button_audio(id, "COMMAND_SELECT", None)?;
+                continue;
+            }
             let button=if matches!(name,"npc:power"|"npc:power-war") {
                 super::power::menu_button(assets, name=="npc:power-war",self.power_state)?
             }else{
@@ -386,8 +398,17 @@ impl Menu {
 }
 
 impl GameUi {
+    /// 只接受来自当前风振菜单的命令，已失效的控件和其他 NPC 不可代发。
+    pub(crate) fn training_selected(&self, events: &[UiEvent]) -> bool {
+        self.selected_npc() == Some(super::training::MASTER)
+            && events.iter().any(|event| {
+                event.name == "npc:training" && matches!(event.kind, EventKind::Clicked)
+                    && event.window_generation == Some(super::training::MASTER.into())
+            })
+    }
+
     /// 554E5D 读取当前弹出菜单的场地对象，关闭后不再接受迟到的对白。
-    pub(super) fn selected_npc(&self) -> Option<u32> {
+    pub(crate) fn selected_npc(&self) -> Option<u32> {
         self.npc.menu.as_ref().map(|m|m.index)
     }
 

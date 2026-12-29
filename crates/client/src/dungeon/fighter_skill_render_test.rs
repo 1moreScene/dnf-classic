@@ -13,6 +13,7 @@ mod striker;
 mod striker_combo;
 mod striker_status;
 mod strongest;
+mod status_icons;
 
 /// 格斗家技能共用同一个离屏资源入口，挂载与副本一致的角色和技能清单。
 fn fighter_resources(root: &Path) -> Result<Assets> {

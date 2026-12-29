@@ -263,6 +263,40 @@ fn last_actions_catapult_peer() -> Result<()> {
     p.monsters[0].identity[1] ^= 1;
     assert!(!peer.receive_map_summon(&pvf, map, &local, &mut replica, p, 111)?);
     assert_eq!(peer.monsters.len(), 2);
+    #[cfg(debug_assertions)]
+    {
+        // 投石车已通过 16 生成敌人，清房回执先于 06。仅接管方发一次 17，不上报地图击杀。
+        let mut other = actor(&pvf, 22, [430, 290, 0])?;
+        let id = host.monsters[1].identity();
+        for battle in [&mut host, &mut peer] {
+            battle.monsters[0].confirm_death()?;
+            assert!(!battle.open());
+            assert_eq!(battle.monsters[1].master(), None);
+            battle.gm_clear_enemies()?;
+            assert!(battle.monsters[1].hp > 0);
+        }
+        host.monsters[1].set_master(Some(22), 110);
+        assert!(peer.receive_master(11, id, 22));
+        let mut removed = 0;
+        for now in [111, 411, 511] {
+            assert!(peer.update(&mut other, map, now, &[&local])?.is_empty());
+            let mut out = vec![];
+            peer.collect_peer([0x111, 22], [0; 2], now, &mut out)?;
+            for msg in transfer(1, out)? {
+                if let Some(obj) =
+                    ObjectMessage::decode(&msg, [0; 2], [0x111, 22], |id| host.motion(id))?
+                    && obj.identity() == id
+                {
+                    removed += usize::from(matches!(obj, ObjectMessage::Destroy(_)));
+                    assert!(host.receive_object(22, obj, map)?);
+                }
+            }
+            assert!(host.update(&mut local, map, now, &[&other])?.is_empty());
+        }
+        assert_eq!(removed, 1);
+        assert!(!host.has_object(id) && !peer.has_object(id));
+        assert!(host.open() && peer.open());
+    }
     Ok(())
 }
 
@@ -407,6 +441,34 @@ fn last_actions_boss_box() -> Result<()> {
             .update(&mut local, &room.collision, 310, &[])?
             .is_empty()
     );
+    Ok(())
+}
+
+/// 清房只处理在场敌人。已释放的箱内怪只交一次 42，仍要等 38，角色的召唤物不受影响。
+#[cfg(debug_assertions)]
+#[test]
+fn gm_released_box() -> Result<()> {
+    let (pvf, room, mut battle, _) = fixture()?;
+    battle.install_control(11, None, 0);
+    let mut local = actor(&pvf, 11, [500, 180, 0])?;
+    let mut row = battle.monsters[0].info.clone();
+    let pos = battle.monsters[0].position();
+    row.is_box_monster = 1;
+    row.monster_unique_id += 1;
+    battle.monsters[0].confirm_death()?;
+    battle.gm_clear_enemies()?;
+    battle.release_box_monster(&pvf, &room, row.clone(), pos, 1)?;
+    assert!(battle.monsters[1].hp > 0 && !battle.open());
+    battle.summon(&pvf, &room.collision, &mut local, native_summon()?, 2)?;
+    battle.gm_clear_enemies()?;
+    battle.gm_clear_enemies()?;
+    let deaths = battle.update(&mut local, &room.collision, 300, &[])?;
+    assert_eq!(deaths, [(row, 11)]);
+    assert!(!battle.open());
+    assert!(battle.update(&mut local, &room.collision, 310, &[])?.is_empty());
+    battle.monsters[1].confirm_death()?;
+    assert!(battle.open());
+    assert!(!battle.monsters[2].hostile && battle.monsters[2].hp > 0);
     Ok(())
 }
 

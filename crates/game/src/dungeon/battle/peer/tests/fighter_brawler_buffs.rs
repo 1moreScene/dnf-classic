@@ -15,7 +15,7 @@ fn fighter_brawler_provocation_monster_peer() -> Result<()> {
     host.install_control(11, Some(group.clone()), 0);
     guest.install_control(22, Some(group), 0);
     let source = [0x111, 11];
-    let mut wire = None;
+    let mut wire = std::collections::VecDeque::new();
     for (b, local) in [(&mut host, true), (&mut guest, false)] {
         let monster = &mut b.monsters[0];
         monster.set_master(Some(22), 0);
@@ -38,49 +38,53 @@ fn fighter_brawler_provocation_monster_peer() -> Result<()> {
         p.objects
             .install_scene(source, !local, [caster, victim].into());
         p.update(0, &Default::default(), None)?;
-        for (state, arguments) in [
-            (CharacterState::Buff, vec![44]),
-            (CharacterState::Standing, vec![]),
-        ] {
-            p.receive_state(&StateRequest {
-                state,
-                arguments,
-                priority: 1,
-                sent: true,
-            })?;
-        }
-        let mut out = vec![];
-        p.apply_state_notification(Some(&mut out))?;
-        if local {
-            let packet = out
-                .iter()
-                .find(|m| m.opcode == CHANGE_SKILL_EFFECT)
-                .context("missing 1A")?;
-            let packet = SkillTargetPacket::decode_body(&packet.body)?;
-            assert_eq!(packet.targets, [monster.identity()]);
-            wire = Some(packet);
-        } else {
-            assert!(out.iter().all(|m| m.opcode != CHANGE_SKILL_EFFECT));
-            assert!(p.receive_skill_targets(wire.take().unwrap())?);
-        }
         let base = monster.resistance(ActiveStatus::Poison);
         let miss = monster.attack_stuck_penalty();
-        b.deliver_area_changes(std::iter::once(&mut p))?;
-        b.deliver_area_changes(std::iter::once(&mut p))?;
+        let identity = monster.identity();
+        // 两次 05 完成后分别交付 1A。第二次应替换第一次的失误率、抗性子项和时限。
+        for now in [0, 500] {
+            p.runtime.resources.now_ms = now;
+            for (state, arguments) in [
+                (CharacterState::Buff, vec![44]),
+                (CharacterState::Standing, vec![]),
+            ] {
+                p.receive_state(&StateRequest {
+                    state,
+                    arguments,
+                    priority: 1,
+                    sent: true,
+                })?;
+            }
+            let mut out = vec![];
+            p.apply_state_notification(Some(&mut out))?;
+            if local {
+                let packet = out
+                    .iter()
+                    .find(|m| m.opcode == CHANGE_SKILL_EFFECT)
+                    .context("missing 1A")?;
+                let packet = SkillTargetPacket::decode_body(&packet.body)?;
+                assert_eq!(packet.targets, [identity]);
+                wire.push_back(packet);
+            } else {
+                assert!(out.iter().all(|m| m.opcode != CHANGE_SKILL_EFFECT));
+                assert!(p.receive_skill_targets(wire.pop_front().unwrap())?);
+            }
+            b.deliver_area_changes(std::iter::once(&mut p))?;
+        }
         let monster = &mut b.monsters[0];
         assert_eq!(monster.attack_stuck_penalty() - miss, 30.);
         assert_eq!(monster.resistance(ActiveStatus::Poison), base - 3);
         assert_eq!(monster.native_ai_mode.mode, 9);
         assert!(monster.sight.is_none());
         if local {
-            monster.advance_equipment(9999, false)?;
+            monster.advance_equipment(10499, false)?;
             assert_eq!(monster.resistance(ActiveStatus::Poison), base - 3);
-            monster.advance_equipment(10000, false)?;
+            monster.advance_equipment(10500, false)?;
         } else {
             assert!(monster.remove_one_dispellable());
             assert!(!monster.remove_one_dispellable());
         }
-        monster.advance_doll_layers(if local { 10000 } else { 1 })?;
+        monster.advance_doll_layers(if local { 10500 } else { 501 })?;
         assert_eq!(monster.sight, Some(1));
         assert_eq!(monster.resistance(ActiveStatus::Poison), base);
         assert_eq!(monster.attack_stuck_penalty(), miss);

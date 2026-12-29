@@ -9,8 +9,8 @@ use dnf_pvf::equipment::ChangeStatus;
 
 pub(super) struct Parameters {
     values: Vec<i32>,
-    basis: i32,
-    children: Vec<(u16, usize)>,
+    pub(super) basis: i32,
+    pub(super) children: Vec<(u16, usize)>,
     attempts: i32,
     interval: i32,
     chance: i32,
@@ -85,7 +85,7 @@ pub(super) struct Instance {
     boost: bool,
     pub(super) ignite: bool,
     exploded: bool,
-    weakened: bool,
+    pub(super) weakened: bool,
     emission: Option<crate::particle::Emitter>,
     aura: Option<CNAuraChangeStatusMaster>,
 }
@@ -106,14 +106,6 @@ impl Monster {
     pub(super) fn sister_ready(&self, now: i32) -> bool {
         now.wrapping_sub(self.rebirth.as_ref().unwrap().released)
             >= self.data.rebirth.as_ref().unwrap().values[1]
-    }
-    /// 822B60 和 822CA0 在首次失去召唤来源时缩小本体和装备，独立的准备层不受影响。
-    pub(super) fn instance_scale(&self) -> f32 {
-        if self.rebirth.as_ref().is_some_and(|s| s.weakened) {
-            1. - 0.1
-        } else {
-            self.knight_scale()
-        }
     }
     /// 8229E0 离开动作零才扣次数，受击打断也扣。切入时只提交语音和台词，召唤由控制者执行。
     pub(super) fn enter_rebirth(&mut self, previous: State, now: i32) -> Result<()> {
@@ -198,76 +190,6 @@ impl Monster {
             }
         }
         Some(count)
-    }
-
-    /// 7B17D1 传入非空七字节块，三个标志和持续时间均为零，沿用完整法阵和 16h。
-    fn rebirth_summon(
-        &self,
-        index: u16,
-        position: [i32; 3],
-        right: bool,
-    ) -> crate::action::SpawnSummon {
-        crate::action::SpawnSummon {
-            index: index.into(),
-            level: self.data.rebirth.as_ref().unwrap().basis,
-            kind: dnf_pvf::summon::Kind::Monster,
-            team: self.team().into(),
-            duration: 0,
-            circle: true,
-            jump: None,
-            position,
-            right,
-        }
-    }
-
-    /// 除共享声明外，按同一七字节扩展、朝向和继承资料重建接收的单行 16h。
-    pub(super) fn permits_rebirth_summon(
-        &self,
-        p: &dnf_protocol::peer::SummonPacket,
-        basis: i32,
-    ) -> bool {
-        let [row] = p.monsters.as_slice() else {
-            return false;
-        };
-        if self.acknowledged || !self.rebirth_child(row.index, basis) || row.position[2] != 0 {
-            return false;
-        }
-        let child = self.rebirth_summon(row.index, row.position.map(i32::from), row.direction != 0);
-        let Ok(mut expected) = last_action::packet(self.identity(), &child) else {
-            return false;
-        };
-        expected.inherited = self.inheritance();
-        expected.monsters[0].identity = row.identity;
-        *p == expected
-    }
-
-    /// 7B1730 的随机偏移开关为零。7B179B 与 7B17B7 在原点各尝试一次 4A6830，失败只终止本组。
-    fn summon_rebirth_children(&mut self, map: &CNRDMap) -> Result<bool> {
-        let p = self.data.rebirth.clone().unwrap();
-        let [x, y, _] = self.position();
-        let mut queued = false;
-        for &(index, count) in &p.children {
-            for _ in 0..count {
-                let Some(point) = self
-                    .summon_position(map, [x, y])
-                    .or_else(|| self.summon_position(map, [x, y]))
-                else {
-                    break;
-                };
-                self.act_summons
-                    .push(self.rebirth_summon(index, point, self.right));
-                queued = true;
-            }
-        }
-        Ok(queued)
-    }
-
-    /// 7B1808…7B1816 沿用队伍、地下城基准等级和方式二。15h 可对应任一组，不能只承认首组。
-    pub(super) fn rebirth_child(&self, id: u16, basis: i32) -> bool {
-        self.data
-            .rebirth
-            .as_ref()
-            .is_some_and(|p| p.basis == basis && p.children.iter().any(|&(i, n)| i == id && n > 0))
     }
 
     /// 823730 只在第一次成功召出时安装。5E4A70 的派生筛选只允许来源本身。
@@ -566,12 +488,14 @@ impl Battle {
         now: i32,
     ) -> Result<()> {
         let local = self.local_actor();
-        for m in &mut self.monsters {
+        for index in 0..self.monsters.len() {
+            let m = &mut self.monsters[index];
             if let Some(s) = m.rebirth.as_mut()
                 && std::mem::take(&mut s.pending)
                 && m.master() == Some(local)
                 && !m.acknowledged
-                && m.summon_rebirth_children(map)?
+                && let Some(p) = m.data.rebirth.clone()
+                && m.summon_circle_children(map, p.basis, &p.children, m.position(), m.right)
                 && m.info.monster_index == 1042
             {
                 m.install_bishop_aura();
@@ -590,36 +514,9 @@ impl Battle {
             let old_level = m.info.monster_level;
             let adjusted = i32::from(old_level) - p.values[col];
             let level = u8::try_from(if adjusted < 0 { 1 } else { adjusted })?;
-            let previous = m.max_hp();
-            let s = m.summon.as_ref().unwrap();
-            let growth = summon::Growth {
-                inherited: s.inherited,
-                rates: self.summons.growth_rates,
-                level: s.row.parameters.map_or(0, |v| v.skill_level),
-            };
             let mob = Doc::parse(&pvf.read("monster/zealotrebirth/rebirthgbl.mob")?)?;
-            let mut info = m.info.clone();
-            info.monster_level = level;
-            let mut data = Template::load_with_abilities(
-                pvf,
-                &self.monster_resources.paths,
-                &info,
-                &self.tables,
-                &self.monster_resources,
-                Origin::Summon(growth, self.monster_difficulty),
-                Some(&mob),
-            )?;
-            data.attacker.final_damage_multiplier = m.data.attacker.final_damage_multiplier;
-            m.data = Arc::new(data);
-            m.info = info;
-            let new_max = m.max_hp();
-            m.hp = (m.hp
-                + if level < old_level {
-                    0
-                } else {
-                    new_max - previous
-                })
-            .min(new_max);
+            self.reload_monster_level(pvf, index, level, Some(&mob))?;
+            let m = &mut self.monsters[index];
             let s = m.rebirth.as_mut().unwrap();
             s.weakened = true;
             s.emission = Some(player.particles.emitter(now));

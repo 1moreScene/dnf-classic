@@ -1,9 +1,13 @@
 //! 4BBD4B、4BEB34 的装备虚函数先处理派生类，再由 58E3F0 分派普通条件。
+pub(crate) mod native;
+mod quick_slots;
 use super::*;
 use crate::character::movement::MovementDirection;
 use crate::jobs::player::PlayerCharacter;
 use dnf_protocol::peer::WarningData;
 use dnf_protocol::peer::{SummonCircleData, SummonOptions};
+pub use native::{Activation, Combo};
+use native::Native;
 
 /// 72BAC0 在 DDBD48..DDBD84 逐项比较技能号，不能用技能名判断。
 pub(crate) const SUMMON_SKILLS: [i32; 15] =
@@ -18,6 +22,9 @@ enum Class {
     CoreOfMadness,
     HoleOfMecaTaus,
     SoulChaser,
+    SelectionOfSoldoros,
+    KingOfSwords,
+    Native(Native),
 }
 impl Class {
     /// 5997B6 跳转表、59D446 构造分支分别安装 D41F1C 和 D4291C 的 +D0。
@@ -25,6 +32,8 @@ impl Class {
         match index {
             // 59A30D → 59A32B → 5A9670，D4251C 的 +D8。
             27111 => Some(Self::TauCaptainHorn),
+            // 59A30D → 59A450 → 5A3240，D3D384 的 +1E4。
+            27095 => Some(Self::SelectionOfSoldoros),
             27564 => Some(Self::ApophisSword),
             22125 => Some(Self::TrackingIceWave),
             36266 => Some(Self::ThunderBolt),
@@ -32,7 +41,8 @@ impl Class {
             20132 => Some(Self::HoleOfMecaTaus),
             // 599544 → 59926E → 5A3EC0，虚表 D3DF74。
             20143 => Some(Self::SoulChaser),
-            _ => None,
+            27115 => Some(Self::KingOfSwords),
+            _ => Native::factory(index).map(Self::Native),
         }
     }
 
@@ -109,9 +119,24 @@ struct Instance {
     data: Vec<i32>,
     cooltime: i32,
     last: i32,
+    additional: u32,
+    minimum_level: i32,
+    level_delta: i32,
+    lala_trigger: Option<i32>,
 }
 #[derive(Debug, Default)]
-pub struct AttackInstances(Vec<Instance>);
+pub struct AttackInstances {
+    instances: Vec<Instance>,
+    quick_slots: Option<quick_slots::QuickSlots>,
+    has_timers: bool,
+    has_growth: bool,
+    has_registrations: bool,
+    has_material: bool,
+    guard: Option<usize>,
+    /// 拒付后等下一次库存或穿戴通知，避免每个渲染帧重发。
+    guard_rejected: bool,
+    conditional: bool,
+}
 #[derive(Debug, Clone, Copy)]
 pub struct AttackWarning {
     pub header: WarningData,
@@ -172,7 +197,20 @@ impl AttackInstances {
     }
     /// 重复快照保留 +898，新建实例时 465628 将其初始化为 -1。
     pub fn install(&mut self, catalog: &Catalog, worn: &[EquippedItem], now: i32) -> Result<()> {
+        let sets = super::super::equipment_sets::collect(catalog, worn)?;
+        self.install_selected(catalog, worn, &sets, now)
+    }
+
+    /// 58E330、58E3F0 通过 +148 检查主件。复用实际穿戴已选中的整套，拆套立即撤销。
+    pub fn install_selected(
+        &mut self,
+        catalog: &Catalog,
+        worn: &[EquippedItem],
+        sets: &[SetAbilitySelection],
+        now: i32,
+    ) -> Result<()> {
         let mut next = Vec::new();
+        let mut quick = None;
         let mut ordered = worn.iter().collect::<Vec<_>>();
         ordered.sort_by_key(|item| item.slot);
         for item in ordered {
@@ -182,14 +220,33 @@ impl AttackInstances {
             let Some(p) = &catalog.get(item.id)?.parameters else {
                 continue;
             };
-            let previous = self
-                .0
-                .iter()
-                .find(|o| o.class == class && o.slot == item.slot);
+            if Self::uses_quick_slots(item.id) {
+                quick = Some(item);
+                continue;
+            }
+            if matches!(class, Class::Native(_))
+                && (!catalog.get(item.id)?.usable(item.durability)
+                    || super::specific::requires_set(item.id)
+                        && !sets.iter().any(|set| {
+                            set.slot == item.slot && set.item == item.id && set.count == 0
+                        }))
+            {
+                continue;
+            }
+            let previous = self.instances.iter().find(|o| {
+                o.class == class
+                    && o.slot == item.slot
+                    && o.item == item.id
+                    && o.additional == item.additional
+            });
             next.push(Instance {
                 class,
                 item: item.id,
                 slot: item.slot,
+                additional: item.additional,
+                minimum_level: catalog.get(item.id)?.minimum_level.unwrap_or_default() as i32,
+                level_delta: previous.map_or(0, |o| o.level_delta),
+                lala_trigger: previous.and_then(|o| o.lala_trigger),
                 last: previous.map_or(-1, |o| o.last),
                 clock: previous.map_or(
                     StatusClock {
@@ -203,7 +260,24 @@ impl AttackInstances {
                 cooltime: p.hardcoding_cooltime.unwrap_or(-1),
             });
         }
-        self.0 = next;
+        self.quick_slots =
+            quick.map(|item| quick_slots::QuickSlots::install(self.quick_slots.take(), item, now));
+        // 穿戴变化时一次确定要监听的事件，纯成长同套五件也不参与逐击抽取。
+        self.has_timers = next.iter().any(|i| i.timed_status().is_some());
+        self.has_material = next.iter().any(|i| i.class == Class::SoulChaser);
+        self.has_growth = next
+            .iter()
+            .any(|i| matches!(i.class, Class::Native(Native::Growth(_))));
+        self.has_registrations = next.iter().any(|i| {
+            matches!(
+                i.class,
+                Class::Native(Native::Event(_) | Native::Lala | Native::ElementPair)
+            )
+        });
+        self.guard_rejected = false;
+        self.guard = next.iter().position(|i| i.item == 20115);
+        self.conditional = next.iter().any(|i| matches!(i.class, Class::Native(Native::Conditional)));
+        self.instances = next;
         Ok(())
     }
 
@@ -214,13 +288,17 @@ impl AttackInstances {
         party: bool,
         mut reserve: impl FnMut(u32, u32, i32) -> Result<bool>,
     ) -> Result<bool> {
+        if !self.has_material {
+            return Ok(false);
+        }
         let mut changed = false;
-        for item in &mut self.0 {
-            let Some(status) = item.class.timed_status() else {
+        for item in &mut self.instances {
+            let Some(status) = item.timed_status() else {
                 continue;
             };
             let clock = &mut item.clock;
-            if clock.started.is_none()
+            if item.class == Class::SoulChaser && status.material != 0
+                && clock.started.is_none()
                 && clock.pending.is_none()
                 && reserve(status.material, status.amount, status.duration)?
             {
@@ -238,14 +316,23 @@ impl AttackInstances {
 
     /// 4EE737 → 459DF0 按穿戴者时钟轮询，5A3F80 到期只关闭属性，不自行续费。
     pub fn advance_status(&mut self, now: i32) -> bool {
+        if !self.has_timers {
+            return false;
+        }
         let mut changed = false;
-        for item in &mut self.0 {
-            let Some(status) = item.class.timed_status() else {
+        for item in &mut self.instances {
+            let Some(status) = item.timed_status() else {
                 continue;
             };
             let clock = &mut item.clock;
             if now.wrapping_sub(clock.checked) >= status.interval {
                 clock.checked = now;
+                if let Some(start) = item.lala_trigger.take()
+                    && now.wrapping_sub(start) < status.duration
+                {
+                    clock.started = Some(start);
+                    changed = true;
+                }
                 if clock
                     .started
                     .is_some_and(|start| now.wrapping_sub(start) >= status.duration)
@@ -261,10 +348,13 @@ impl AttackInstances {
     /// 频道串行确认同一批耗材。拒绝时撤销预挂接，卸下再穿的实例不继承旧回执。
     pub fn settle_status(&mut self, ok: bool, now: i32) -> bool {
         let mut changed = false;
-        for item in &mut self.0 {
+        for item in &mut self.instances {
             match (item.clock.pending.take(), ok) {
                 (Some(Payment::Provisional), false) => {
                     changed |= item.clock.started.take().is_some();
+                }
+                (Some(Payment::AwaitingConfirmation), false) if item.class == Class::Native(Native::Guard) => {
+                    self.guard_rejected = true;
                 }
                 (Some(Payment::AwaitingConfirmation), true) => {
                     item.clock.started = Some(now);
@@ -278,8 +368,8 @@ impl AttackInstances {
 
     /// 路由恢复和换房时重发当前剩余量，不把已消耗的时间重新赠给副本。
     pub fn timed_states(&self, now: i32) -> impl Iterator<Item = (u8, u32, u32)> + '_ {
-        self.0.iter().filter_map(move |item| {
-            let status = item.class.timed_status()?;
+        self.instances.iter().filter_map(move |item| {
+            let status = item.timed_status()?;
             let remaining = item.clock.started.map_or(0, |start| {
                 (status.duration - now.wrapping_sub(start).max(0)).max(0) as u32
             });
@@ -289,10 +379,16 @@ impl AttackInstances {
 
     /// 接收端只恢复现有装备的时钟。重复快照可以缩短剩余时间，不能叠加或延长。
     pub fn receive_status(&mut self, slot: u8, id: u32, remaining: u32, now: i32) -> bool {
-        let Some(item) = self.0.iter_mut().find(|i| i.slot == slot && i.item == id) else {
+        let Some(item) = self
+            .instances
+            .iter_mut()
+            .find(|i| i.slot == slot && i.item == id)
+        else {
             return false;
         };
-        let Some(status) = item.class.timed_status() else { return false };
+        let Some(status) = item.timed_status() else {
+            return false;
+        };
         if remaining > status.duration as u32 || item.clock.pending.is_some() {
             return false;
         }
@@ -300,7 +396,12 @@ impl AttackInstances {
             return item.clock.started.take().is_some();
         }
         let elapsed = status.duration - remaining as i32;
-        if item.clock.started.is_some_and(|old| now.wrapping_sub(old) >= elapsed) {
+        if item.class != Class::Native(Native::Lala)
+            && item
+                .clock
+                .started
+                .is_some_and(|old| now.wrapping_sub(old) >= elapsed)
+        {
             return false;
         }
         item.clock.started = Some(now.wrapping_sub(elapsed));
@@ -308,17 +409,19 @@ impl AttackInstances {
     }
 
     /// 只在穿脱、启动或失效时收集，交给角色共用的属性投影。
-    pub fn status_changes(&self) -> Vec<ChangeStatus> {
-        self.0
-            .iter()
-            .filter(|item| item.clock.started.is_some())
-            .filter_map(|item| item.class.timed_status())
-            .flat_map(|status| status.changes.iter().cloned())
-            .collect()
+    pub fn status_changes(&self, weapon_physical: i32) -> Vec<ChangeStatus> {
+        let mut changes = Vec::new();
+        for item in &self.instances {
+            item.collect_changes(&mut changes);
+        }
+        if let Some(v) = &self.quick_slots {
+            v.changes(weapon_physical, &mut changes);
+        }
+        changes
     }
     /// 5A89B0 查询 571010 的实际人数，再由 5A8B90 分别安装施放和攻击速度。
     pub fn party_changes(&self, count: usize, changes: &mut Vec<ChangeStatus>) {
-        for instance in &self.0 {
+        for instance in &self.instances {
             if let (Class::CoreOfMadness, [operation, base, step, ..]) =
                 (instance.class, instance.data.as_slice())
             {
@@ -337,7 +440,7 @@ impl AttackInstances {
     }
     /// 5A9A90 先抽取，5A9B20 再经 CNMage 的 72BAC0 检查 DDBD48 表。
     pub fn summon_skill(&self, job: u8, skill: i32, mut draw: impl FnMut() -> u32) -> bool {
-        self.0.iter().any(|o| {
+        self.instances.iter().any(|o| {
             o.class == Class::HoleOfMecaTaus
                 && o.data
                     .first()
@@ -354,7 +457,7 @@ impl AttackInstances {
     ) -> Option<(summon::SummonRequest, SummonOptions)> {
         if player.skill_environment.job != 3
             || !self
-                .0
+                .instances
                 .iter()
                 .any(|i| i.class == Class::HoleOfMecaTaus && !i.data.is_empty())
         {
@@ -423,7 +526,7 @@ impl AttackInstances {
     }
     /// 无派生攻击时免去遍历地图对象的成本。
     pub fn has_attack(&self) -> bool {
-        self.0
+        self.instances
             .iter()
             .any(|v| matches!(v.class, Class::TrackingIceWave | Class::ThunderBolt))
     }
@@ -437,7 +540,7 @@ impl AttackInstances {
         damage_type: i16,
         mut random: impl FnMut() -> u32,
     ) -> Vec<AttackWarning> {
-        self.0
+        self.instances
             .iter_mut()
             .filter_map(|o| {
                 // 5A9948 先读 +49E 覆盖，缺省时调用 4A6C80 查询帧的 DAMAGE TYPE。
@@ -464,7 +567,7 @@ impl AttackInstances {
         } else {
             [0; 2]
         };
-        self.0
+        self.instances
             .iter()
             .filter_map(|o| o.warning(target, point, point))
             .find(|w| {

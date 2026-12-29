@@ -16,6 +16,7 @@ use std::collections::BTreeMap;
 struct Opened {
     owner: i64,
     reply: Vec<u8>,
+    notice: Option<Vec<u8>>,
     updates: Vec<Frame>,
 }
 
@@ -26,11 +27,16 @@ impl Session {
         store: &mut Store,
         body: &[u8],
         updates: &mut Vec<Frame>,
+        lottery: bool,
     ) -> Result<Vec<u8>> {
-        match self.open_booster(store, body) {
+        match self.open_booster(store, body, lottery) {
             Ok(Some(opened)) => {
                 self.install_grant(store, opened.owner, &opened.updates)?;
                 updates.extend(opened.updates);
+                if let Some(body) = opened.notice {
+                    store.parties.broadcast_channel(self.channel, &crate::town_presence::notification(
+                        dnf_protocol::upgrade::ITEM_NOTICE, body));
+                }
                 Ok(opened.reply)
             }
             Ok(None) => Ok(vec![0, booster::FULL]),
@@ -42,7 +48,7 @@ impl Session {
     }
 
     /// 检查当前角色、负重、模板和槽快照。消耗后才排入奖励，允许末件所占格被再次使用。
-    fn open_booster(&self, store: &Store, body: &[u8]) -> Result<Option<Opened>> {
+    fn open_booster(&self, store: &Store, body: &[u8], lottery: bool) -> Result<Option<Opened>> {
         let slot = booster::slot(body)?;
         let owner = self.item_owner(store).context("not in town")?;
         let row = self.selected.as_ref().context("no character")?;
@@ -52,8 +58,21 @@ impl Session {
         let c = &row.character;
         let catalog = &store.equipment;
         let now = avatar::now()?;
-        let info = inventory::booster_info(catalog, &store.archive, id, now)?;
-        let stk = &catalog.1.stackables[&id];
+        let stk = catalog.1.stackables.get(&id).context("not a stackable")?;
+        let mut rng = rand::rng();
+        let mut prize = None;
+        let info = if lottery {
+            let rule = dnf_pvf::equipment::LotteryRule::read(catalog, &store.archive, id)?;
+            if i32::from(c.level) < stk.minimum_level {
+                return Ok(Some(Opened { owner, reply: vec![0, 14], updates: vec![], notice: None }));
+            }
+            ensure!(data.inventory.first_stack(id).is_some_and(|s| s.slot == slot)
+                && stk.expiration_date.is_none_or(|t| t <= 0 || i64::from(t) > now), "invalid lottery source");
+            prize = Some((rule.select(rng.random_range(0..=100_000)), rule.upgrade));
+            None
+        } else {
+            Some(inventory::booster_info(catalog, &store.archive, id, now)?)
+        };
         ensure!(
             inventory::stackable_destination(stk)?.accepts(0, slot)
                 && stk.meets_level_and_enabled(c.level.into())
@@ -86,7 +105,6 @@ impl Session {
                 && crate::dungeon::consume_stacks(&tx, owner, data, &costs)?,
             "stale booster"
         );
-        let mut rng = rand::rng();
         let mut rewards = Vec::new();
         let mut coins = 0u32;
         let mut cargo_target = 0;
@@ -96,7 +114,41 @@ impl Session {
         }
         let mut grants = 0;
         let mut contracts = Vec::new();
-        for group in &info.groups {
+        let mut notice = None;
+        let mut lottery_reply = None;
+        if let Some((choice, upgrade)) = prize {
+            // MakeItemRewardGrant 只接受单件装备。抽中无效项时原事务撤销，不二次抽取。
+            let item = choice.item;
+            let dest = inventory::destination(catalog, &store.archive, item)?;
+            ensure!(dest.stackable || choice.count == 1, "invalid lottery equipment count");
+            let seed = if dest.stackable { 0 } else { crate::item_attr::new_equipment_quality_seed(&mut rng) };
+            let (_, mut template) = inventory::template(catalog, &store.archive, item, seed, 0)?;
+            if upgrade {
+                let parameters = dnf_pvf::equipment::LotteryParameters::load(&store.archive)?;
+                let fields = catalog.item_info(&store.archive, item)?;
+                if !dest.stackable && fields.value("[equipment type]") != "[title name]" {
+                    let band = parameters.band(rng.random_range(0..10000)).context("empty upgrade band")?;
+                    template.attribute = rng.random_range(band);
+                }
+                if parameters.announce(&fields, template.attribute) {
+                    let body = dnf_protocol::upgrade::UpgradeNotice {
+                        lottery: true,
+                        success: true, actor: self.actor_id, item, level: template.attribute,
+                    }.body();
+                    notice = Some(body);
+                }
+            }
+            let Some(frame) = store.store_template_until(&tx, row, template, choice.count, 0)? else {
+                return Ok(None);
+            };
+            let list = ItemList::parse(&frame.body, false)?;
+            let first = list.items.first().context("empty lottery grant")?;
+            lottery_reply = Some(booster::lottery_success(slot, first));
+            for i in list.items {
+                changes.entry(list.space).or_default().insert(i.slot, i);
+            }
+        }
+        for group in info.into_iter().flat_map(|b| &b.groups) {
             for _ in 0..group.draws {
                 let choice = group
                     .choose(rng.random_range(0..group.total))
@@ -152,17 +204,8 @@ impl Session {
         }
         if coins > 0 {
             let old = data.inventory.currency(1).context("no revival balance")?;
-            let additional = old.checked_add(coins).context("revival balance overflow")?;
-            ensure!(tx.execute("UPDATE character_progress SET revival_coins=?1 WHERE character_id=?2 AND revival_coins=?3",crate::db::params![additional,owner,old])?==1,"stale revival balance");
-            changes.entry(0).or_default().insert(
-                1,
-                Item {
-                    slot: 1,
-                    id: 1,
-                    additional,
-                    ..Default::default()
-                },
-            );
+            let coin = crate::experience::grant_coins(&tx, owner, old, coins)?;
+            changes.entry(0).or_default().insert(1, coin);
         }
         // 主背包通知最后发送，网络线程收到来源槽时所有其他空间已同步。
         let mut preview = data.inventory.clone();
@@ -175,10 +218,14 @@ impl Session {
             preview.apply(&frame.body, false)?;
             updates.push(frame);
         }
-        let reply = booster::success(slot, source.additional - 1, &rewards)?;
+        let reply = match lottery_reply {
+            Some(body) => body,
+            None => booster::success(slot, source.additional - 1, &rewards)?,
+        };
         tx.commit()?;
         Ok(Some(Opened {
             owner,
+            notice,
             reply,
             updates,
         }))

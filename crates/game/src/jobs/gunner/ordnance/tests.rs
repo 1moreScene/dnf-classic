@@ -230,6 +230,7 @@ fn reload_and_throw(job: u8, reload: &str, stock: i32) -> Result<()> {
     let mut p = player(&a, job, false)?;
     p.runtime.skill_input.entries[0] = Some(GRENADE);
     let mp = p.usage.mp.value;
+    assert!(p.counted_gauges().next().is_none());
     frame(&mut p, 1, true)?;
     assert_eq!(
         p.runtime.action.state.job::<GunnerState>(),
@@ -260,9 +261,18 @@ fn reload_and_throw(job: u8, reload: &str, stock: i32) -> Result<()> {
                     .any(|e| e.attached && e.path == reload)
             );
             p.leave_room_objects(now)?;
+            let gauge = p.counted_gauges().next().unwrap();
+            assert_eq!((gauge.slot, gauge.icon, gauge.stock), (0, 0, stock));
+            assert_eq!((gauge.duration, gauge.elapsed, gauge.highlight_ms), (0, 0, 1000));
+            p.runtime.controlling = false;
+            assert!(p.counted_gauges().next().is_none());
+            p.runtime.controlling = true;
             assert_eq!(p.ordnance.as_ref().unwrap().count, stock);
         }
         if now == 1601 {
+            let gauge = p.counted_gauges().next().unwrap();
+            assert_eq!(gauge.stock, stock - 1);
+            assert!(gauge.highlight_ms < 0);
             assert_eq!(p.ordnance.as_ref().unwrap().count, stock - 1);
             // 角色本身仍在按期恢复 MP，扣第二次技能消耗才会低于已付款余额。
             assert!(p.usage.mp.value >= paid);
@@ -274,6 +284,7 @@ fn reload_and_throw(job: u8, reload: &str, stock: i32) -> Result<()> {
             }
         }
     }
+    assert!(p.counted_gauges().next().is_none());
     assert_eq!(seen.len(), stock as usize);
     assert_eq!(p.ordnance.as_ref().unwrap().count, 0);
     assert!(p.runtime.skills.skills[&GRENADE].is_in_cool_time(end));

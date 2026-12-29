@@ -386,7 +386,9 @@ fn epidemic_rasa_warning_and_binding() -> Result<()> {
             Some([630, 100, 0])
         );
         let mut changes = Vec::new();
-        w.collect_rasa(&mut changes);
+        let mut fields = crate::character::equipment_effects::AuraChanges::default();
+        w.collect_rasa(&mut changes, &mut fields);
+        assert!(fields.status_changes(Some(target), 9040).next().is_none());
         assert_eq!(changes.len(), 9);
         for c in changes.chunks_exact(3) {
             assert_eq!(

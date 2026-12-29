@@ -15,6 +15,110 @@ mod soulbringer;
 #[path = "ghost_action_render_test.rs"]
 mod ghost_actions;
 
+/// 76140F → 77BF70 收回意念驱动时仅第九槽附层改写 alpha，原身体、衣着和图形效果不变。
+#[test]
+fn status_icon_priest_weapon_return() -> Result<()> {
+    use crate::appearance::AppearanceMotion;
+    use dnf_game::{input::BindingInputContext, jobs::player::PlayerCharacter};
+
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    for package in ["equipment-apc", "career", "character-effects", "common-skill"] {
+        assets.mount(&format!("{package}-resources.json"))?;
+    }
+    let mut font = Font::new(assets.font()?)?;
+    for facing in [MovementDirection::Right, MovementDirection::Left] {
+        let (mut room, mut active) = benchmark_room::setup_monsters(
+            &mut assets, 0, 0, benchmark_room::LORIEN,
+        )?;
+        let [x, y] = room.world.ground_position([420, 340]);
+        room.world.follow_world([x, y]);
+        let mut ch = room.view.character.clone();
+        ch.job = 4;
+        ch.growth = 2;
+        ch.level = 60;
+        ch.appearance = dnf_protocol::default_appearance(ch.job)?;
+        let mut p = PlayerCharacter::load_job(
+            &assets.pvf, ch.job, [x as f32, y as f32, 0.], 0, 0, ch.level.try_into()?, ch.growth,
+        )?;
+        let owner = [0x111, active.actor_id];
+        p.runtime.network_identity = Some(owner);
+        p.runtime.controlling = true;
+        p.runtime.physics.locally_controlled = true;
+        p.runtime.resources.facing = facing;
+        p.install_skills(&assets.pvf, &[[13, 1]])?;
+        p.runtime.skill_input.entries[0] = Some(13);
+        p.objects.install_scene(owner, false, [].into());
+        room.view = ActorView::prepare(&mut assets, &mut p, ch.clone())?;
+        active.player = p;
+        let layers = AppearanceMotion::load_runtime_at(&mut assets, &ch, "[waiting motion]", None)?;
+        assert!(!layers.weapon_layers.is_empty());
+        let name = |n| format!("appearance-{}-{}-{n}", ch.slot, ch.name);
+        let mut keys = BindingInputContext::default();
+        let step = |p: &mut PlayerCharacter, keys: &mut BindingInputContext, now, down| -> Result<()> {
+            let bindings = &mut p.skill_environment.bindings;
+            keys.primary.set_key(bindings.shortcuts[0], down);
+            let held = bindings.sample(keys, &mut p.runtime, true);
+            p.update(now, &held, None)?;
+            p.apply_local_notifications()
+        };
+        // 第一次按键把武器交给 24002。第二次按住到第三帧，走实际收回及回站立路径。
+        for now in (0..=1200).step_by(10) {
+            step(&mut active.player, &mut keys, now, now == 20)?;
+        }
+        assert!(active.player.runtime.skill_effects.priest_13);
+        let hidden = room.scene(&mut assets, &mut font, &active)?;
+        for &n in &layers.weapon_layers {
+            assert!(!hidden.state(hidden.find(&name(n))?)?.visible);
+        }
+        let mut start = None;
+        for now in (12000..=12900).step_by(10) {
+            step(&mut active.player, &mut keys, now, true)?;
+            if !active.player.runtime.skill_effects.priest_13 {
+                start = Some(now);
+                break;
+            }
+        }
+        let start = start.context("意念驱动未收回武器")?;
+        let mut retained = Canvas::desktop()?;
+        assert_eq!([retained.width, retained.height], [854, 480]);
+        for (elapsed, alpha) in [(0, Some(0)), (250, Some(127)), (499, Some(254)), (500, None)] {
+            if elapsed != 0 {
+                step(&mut active.player, &mut keys, start + elapsed, false)?;
+            }
+            let mut scene = room.scene(&mut assets, &mut font, &active)?;
+            let mut weapon = Vec::new();
+            for n in 0..layers.layers.len() {
+                let id = scene.find(&name(n))?;
+                let state = scene.state(id)?;
+                if layers.weapon_layers.contains(&n) {
+                    assert!(state.visible);
+                    assert_eq!(state.animation_alpha, alpha, "{facing:?} {elapsed} {n}");
+                    assert!(state.animation_overlay.is_none());
+                    assert_eq!(scene.mirrored_animations.contains(&id.index()), facing == MovementDirection::Left);
+                    weapon.push(id);
+                } else {
+                    assert_eq!(state.animation_alpha, None, "{facing:?} {elapsed} {n}");
+                }
+            }
+            retained.begin_frame();
+            scene.render_frame(&mut assets, &mut font, &mut retained)?;
+            retained.finish_frame();
+            let mut full = Canvas::desktop()?;
+            scene.render(&mut assets, &mut font, &mut full)?;
+            assert!(retained.pixels == full.pixels, "{facing:?} {elapsed}");
+            // 在同一帧只移除武器附层的透明度覆盖，比较可见像素，避免把动作切换计为淡入。
+            for id in weapon {
+                scene.states[id.index()].animation_alpha = None;
+            }
+            let mut normal = Canvas::desktop()?;
+            scene.render(&mut assets, &mut font, &mut normal)?;
+            assert_eq!(full.pixels != normal.pixels, alpha.is_some(), "{facing:?} {elapsed}");
+        }
+    }
+    Ok(())
+}
+
 /// 逐阵与四阵同时存在时分别记录场景提交和增量绘制时间，并跨帧检查遮挡、裁剪和消失。
 #[test]
 fn ghost_field_performance() -> Result<()> {

@@ -29,6 +29,8 @@ pub struct Stackable {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cera_voucher: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub disguise: Option<DisguiseItem>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub material: Option<Box<MaterialItem>>,
     pub cool_time: StackableCoolTime,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -37,6 +39,33 @@ pub struct Stackable {
     pub consumable: Option<Box<Consumable>>,
     #[serde(skip)]
     pub projectile: Option<Box<ThrowItem>>,
+}
+
+/// CNDisguiseStackable 的目标来自 npc.lst 或 monster.lst，时长单位为秒。
+#[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]
+pub struct DisguiseItem {
+    pub npc: bool,
+    pub target: u16,
+    pub seconds: u32,
+}
+
+impl DisguiseItem {
+    /// 58A242…58A326 分别从整数表取目标、有效时间，从字符串表取对象类型。
+    fn read(fields: &ItemFields) -> Result<Option<Self>> {
+        if fields.value("[stackable type]") != "[disguise]" {
+            return Ok(None);
+        }
+        let npc = match fields.args("[string data]") {
+            [kind] if kind == "npc" => true,
+            [kind] if kind == "monster" => false,
+            _ => bail!("invalid disguise target type"),
+        };
+        let mut data = fields.field("[int data]").context("missing disguise data")?.reader();
+        let target = u16::try_from(data.integer()?)?;
+        let seconds = u32::try_from(data.integer()?)?;
+        ensure!(target > 0 && seconds > 0 && !data.more(), "invalid disguise data");
+        Ok(Some(Self { npc, target, seconds }))
+    }
 }
 
 /// 58B66A 和 4E231B 使用的投掷与放置参数。
@@ -142,7 +171,7 @@ impl Stackable {
                 "[cooltime maintenance]" => {
                     cool_time.maintenance = r.integers::<3>()?.map(|v| v != 0)
                 }
-                "[hp recovery]" | "[mp recovery]" | "[active status recovery]" => {
+                "[hp recovery]" | "[mp recovery]" | "[active status recovery]" | "[except status recovery]" => {
                     recovery = true;
                     continue;
                 }
@@ -181,6 +210,7 @@ impl Stackable {
             expiration_date,
             period_days: fields.number("[usable period]"),
             cera_voucher: None,
+            disguise: DisguiseItem::read(fields)?,
             material,
             cool_time,
             consumable: Consumable::read(fields)?,

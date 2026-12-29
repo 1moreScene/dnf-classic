@@ -188,7 +188,12 @@ impl Monster {
         }
     }
     /// 7B2220 只在距离严格增加时更换候选，7B2EA0 按身份找使用无色技能的人。
-    fn warp_target(&self, style: i32, players: &[&PlayerCharacter]) -> Option<([i32; 3], bool)> {
+    pub(super) fn warp_target<'a>(
+        &self,
+        origin: [i32; 3],
+        style: i32,
+        players: impl Iterator<Item = &'a PlayerCharacter>,
+    ) -> Option<([i32; 3], bool)> {
         let caster = self.hold_warp.as_ref()?.caster;
         let mut far = 0;
         let mut selected = None;
@@ -204,7 +209,7 @@ impl Monster {
                     return Some(target);
                 }
             } else {
-                let distance = object_distance(self.position(), point);
+                let distance = object_distance(origin, point);
                 if distance > far {
                     far = distance;
                     selected = Some(target);
@@ -252,22 +257,12 @@ impl Monster {
         let from = s.origin.take();
         let previous = from.unwrap_or_else(|| self.position());
         if controller {
-            let mut players = vec![&*player];
-            players.extend_from_slice(others);
-            let Some(([x, y, _], right)) = self.warp_target(w.style, &players) else {
+            let players = std::iter::once(&*player).chain(others.iter().copied());
+            let Some(([x, y, _], right)) = self.warp_target(previous, w.style, players) else {
                 return Ok(true);
             };
-            let foot = self.footprint();
             let behind = x + if right { -w.offset } else { w.offset };
-            if let Some([a, b]) = CNRDMap::find_position_step([behind, y], 100, 5, |x, y| {
-                let mut at = foot.clone();
-                at.position[0] = x;
-                at.position[1] = y;
-                map.can_place_instance(&at, self.data.floating_height, &[], &self.passage)
-            }) {
-                self.right = right;
-                self.set_attack_position([a, b, previous[2]]);
-            }
+            self.place_warp(map, [behind, y, previous[2]], right);
         }
         if let Some(effect) = &p.effect {
             for point in [previous, self.position()] {
@@ -275,6 +270,19 @@ impl Monster {
             }
         }
         Ok(true)
+    }
+    /// 7B2B46 和 7B2BD0 共用 +BC，找不到通路时不改位置与朝向。
+    pub(super) fn place_warp(&mut self, map: &CNRDMap, [x, y, z]: [i32; 3], right: bool) {
+        let foot = self.footprint();
+        if let Some([a, b]) = CNRDMap::find_position_step([x, y], 100, 5, |x, y| {
+            let mut at = foot.clone();
+            at.position[0] = x;
+            at.position[1] = y;
+            map.can_place_instance(&at, self.data.floating_height, &[], &self.passage)
+        }) {
+            self.right = right;
+            self.set_attack_position([a, b, z]);
+        }
     }
     /// 记录观察端 04 到来前的位置，供原地消失层使用。
     pub(super) fn warp_motion(&mut self) {

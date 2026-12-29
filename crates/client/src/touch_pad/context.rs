@@ -1,6 +1,6 @@
 //! 触控提示跟随角色当前可用动作，落指时固定用途，状态改变不能把旧触点转给新技能。
 use super::{Geometry, Input, Mode, Pad, Scene, TouchPhase, hit, ring};
-use dnf_game::jobs::player::{ContextSkills, PlayerCharacter};
+use dnf_game::jobs::player::{ContextCommand, ContextSkills, PlayerCharacter};
 use serde_json::json;
 use std::rc::Rc;
 
@@ -12,11 +12,17 @@ pub(super) struct Prompt {
     pub since: u64,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Target {
+    Skill(i32),
+    Command(usize),
+}
+
 #[derive(Clone, Copy)]
 struct Press {
     finger: u64,
     start: [i32; 2],
-    skill: i32,
+    target: Target,
     fresh: bool,
     released: bool,
 }
@@ -34,6 +40,7 @@ pub(super) struct Context {
     pub recovery: Option<Prompt>,
     pub airborne: Option<Prompt>,
     pub back_step: Option<Prompt>,
+    pub commands: Option<[(ContextCommand, [i32; 3]); 2]>,
     pub now: u64,
     press: Option<Press>,
     attack: Option<Attack>,
@@ -72,7 +79,7 @@ fn update(
 
 impl Geometry {
     /// 角色昵称和段位上方留出空隙。贴近屏幕边缘或按钮时优先横向找空位。
-    fn above_head(&self, [x, y]: [i32; 2]) -> [i32; 3] {
+    fn above_head(&self, [x, y]: [i32; 2], context: &Context) -> [i32; 3] {
         let d = self.size(2).min(self.size(1)) * 4 / 5;
         let radius = d / 2 + 4;
         let left = self.left + radius;
@@ -96,6 +103,7 @@ impl Geometry {
                     if self
                         .circles
                         .iter()
+                        .chain(context.commands.iter().flatten().map(|(_, circle)| circle))
                         .any(|&[u, v, w]| w > 0 && hit([cx, cy], [u, v], d + w + 8))
                     {
                         continue;
@@ -157,6 +165,17 @@ impl Pad {
 }
 
 impl Context {
+    /// 视口或编辑布局变化时丢弃旧圆心，旧触点不能转交给重新排布的按钮。
+    pub(super) fn reset_commands(&mut self) {
+        self.commands = None;
+        if self
+            .press
+            .is_some_and(|p| matches!(p.target, Target::Command(_)))
+        {
+            self.press = None;
+        }
+    }
+
     /// 只有状态机实际接受的技能才有提示，已进入受身蹲伏的手指可继续保持原键。
     pub(super) fn sync(
         &mut self,
@@ -167,8 +186,15 @@ impl Context {
         now: u64,
     ) {
         self.now = now;
+        self.commands = skills.commands.and_then(|commands| {
+            let circles = self
+                .commands
+                .map(|pair| pair.map(|(_, circle)| circle))
+                .or_else(|| geo.command_circles())?;
+            Some(std::array::from_fn(|i| (commands[i], circles[i])))
+        });
         let recovery = if skills.recovery.is_some() {
-            geo.above_head(head)
+            geo.above_head(head, self)
         } else {
             [0; 3]
         };
@@ -187,8 +213,11 @@ impl Context {
             player,
             now,
         );
-        if self.press.is_some_and(|p| {
-            ![skills.recovery, skills.airborne, skills.back_step].contains(&Some(p.skill))
+        if self.press.is_some_and(|p| match p.target {
+            Target::Skill(id) => {
+                ![skills.recovery, skills.airborne, skills.back_step].contains(&Some(id))
+            }
+            Target::Command(i) => self.commands.is_none_or(|pair| !pair[i].0.enabled),
         }) {
             self.press = None;
         }
@@ -220,13 +249,24 @@ impl Context {
         let (TouchPhase::Started, Some(start)) = (phase, point) else {
             return false;
         };
-        for prompt in [&self.recovery, &self.airborne].into_iter().flatten() {
-            let [x, y, d] = prompt.circle;
+        let skills = [&self.recovery, &self.airborne]
+            .into_iter()
+            .flatten()
+            .map(|p| (p.circle, Some(Target::Skill(p.id))));
+        let commands = self
+            .commands
+            .iter()
+            .flatten()
+            .enumerate()
+            .map(|(i, (cmd, circle))| (*circle, cmd.enabled.then_some(Target::Command(i))));
+        for ([x, y, d], target) in skills.chain(commands) {
             if hit(start, [x, y], d) {
+                // 灰显图标仍占住自己的区域，不得把点按传给后面的房间或在冷却结束后补发。
+                let Some(target) = target else { return true };
                 self.press.get_or_insert(Press {
                     finger: id,
                     start,
-                    skill: prompt.id,
+                    target,
                     fresh: true,
                     released: false,
                 });
@@ -273,7 +313,7 @@ impl Context {
                 self.press = Some(Press {
                     finger: id,
                     start,
-                    skill: prompt.id,
+                    target: Target::Skill(prompt.id),
                     fresh: true,
                     released: true,
                 });
@@ -288,7 +328,7 @@ impl Context {
     }
 
     /// 保留原有技能优先顺序。后跳和普攻互斥，取消后不把滑动变成普通点按。
-    pub(super) fn sample(&mut self, attack: &mut bool) -> (Option<i32>, bool) {
+    pub(super) fn sample(&mut self, input: &mut Input) {
         // 首次移动可能晚于数次采样。沿用技能环的选择时间，轻点则在抬手时立即确认。
         if let Some(Attack::Choosing { start }) = self.attack
             && self.now.saturating_sub(start) >= ring::HOLD_MS as u64
@@ -296,22 +336,32 @@ impl Context {
             self.attack = Some(Attack::Normal);
         }
         if matches!(self.attack, Some(Attack::Choosing { .. } | Attack::Swiped)) {
-            *attack = false;
+            input.buttons[0] = false;
         }
         let Some(p) = self.press.as_mut() else {
-            return (None, false);
+            return;
         };
-        let result = (Some(p.skill), std::mem::take(&mut p.fresh));
+        let fresh = std::mem::take(&mut p.fresh);
+        match p.target {
+            Target::Skill(id) => input.context = (Some(id), fresh),
+            Target::Command(i) if fresh => input.command = self.commands.map(|pair| pair[i].0),
+            Target::Command(_) => {}
+        }
         if p.released {
             self.press = None;
         }
-        result
     }
 
     /// 使用实际捕获的技能来切换按下图，不从跳跃键是否还被按住推断。
     pub(super) fn pressed(&self, prompt: &Prompt) -> bool {
         self.press
-            .is_some_and(|p| p.skill == prompt.id && !p.released)
+            .is_some_and(|p| p.target == Target::Skill(prompt.id) && !p.released)
+    }
+
+    /// 派生指令按图标索引区分按压，不把技能编号当成指令句柄。
+    pub(super) fn command_pressed(&self, i: usize) -> bool {
+        self.press
+            .is_some_and(|p| p.target == Target::Command(i) && !p.released)
     }
 
     /// 离屏回放只记录当前提示与实际投影，不输出系统触点编号。
@@ -323,7 +373,15 @@ impl Context {
                 })
             })
         };
-        json!({"recovery":button(&self.recovery),"airborne":button(&self.airborne),"back_step":button(&self.back_step)})
+        let commands = self.commands.map(|pair| {
+            std::array::from_fn::<_, 2, _>(|i| {
+                let (cmd, circle) = pair[i];
+                json!({"frame":cmd.frame, "enabled":cmd.enabled, "geometry":circle,
+                "pressed":self.command_pressed(i), "remaining_ms":cmd.remaining_ms})
+            })
+        });
+        json!({"recovery":button(&self.recovery),"airborne":button(&self.airborne),
+            "back_step":button(&self.back_step),"commands":commands})
     }
 }
 
@@ -333,5 +391,8 @@ impl Input {
         let (held, pressed) = &mut self.context;
         let fresh = std::mem::take(pressed);
         player.context_input(if enabled { *held } else { None }, enabled && fresh);
+        if let Some(command) = self.command.take().filter(|_| enabled) {
+            player.context_command(command);
+        }
     }
 }

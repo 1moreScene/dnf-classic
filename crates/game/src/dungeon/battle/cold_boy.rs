@@ -1191,8 +1191,8 @@ impl Battle {
                 && m.hp > 0
                 && m.master() == Some(local)
             {
-                m.control.pending_sweep = true;
-                m.finish_boss_sweep()?;
+                m.control.pending_sweep = Some(death::Sweep::Script);
+                m.finish_sweep()?;
             }
         }
         Ok(())

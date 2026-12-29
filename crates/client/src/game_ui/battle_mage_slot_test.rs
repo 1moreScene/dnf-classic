@@ -54,7 +54,7 @@ fn battle_mage_chaser_seal_frames() -> Result<()> {
         }
         previous = Some(full.pixels);
         let mut actual = Canvas::desktop()?;
-        scene.draw_skill_slot(index, &mut assets, &mut actual)?;
+        scene.draw_skill_slot(index, &mut assets, &mut font, &mut actual)?;
         assert_eq!(
             scene
                 .skill_slots
@@ -68,7 +68,7 @@ fn battle_mage_chaser_seal_frames() -> Result<()> {
             Some(sealed)
         );
         let mut expected = Canvas::desktop()?;
-        scene.draw_skill_slot(index, &mut assets, &mut expected)?;
+        scene.draw_skill_slot(index, &mut assets, &mut font, &mut expected)?;
         let marker = assets.sprite("interface/passive_sealing.img", i32::from(sealed))?;
         expected.sprite(&marker, point[0], point[1]);
         assert!(actual.pixels == expected.pixels);

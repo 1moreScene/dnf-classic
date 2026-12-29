@@ -348,11 +348,11 @@ impl DungeonScene {
         }
         let local = active.actor_id;
         let index = info.seat(local).context("not seated")?;
-        let mut character = characters
+        let identity = characters
             .get(&local)
-            .context("missing local identity")?
-            .clone();
-        character.slot = local;
+            .context("missing local identity")?;
+        let details = data.local_details().context("missing PVP details")?;
+        let character = crate::characters::equipped_character(identity, details)?;
         let registered = catalog.maps.get(&map_id).context("unknown PVP map")?;
         let map = &registered.map;
         let area = Battle::area(&info, map, local)?;
@@ -417,7 +417,7 @@ impl DungeonScene {
             duration,
             timeout_sent: false,
         };
-        active.install_pvp(&assets.pvf, &character, data.local_details().context("missing PVP details")?, data.stats_outdated)?;
+        active.install_pvp(&assets.pvf, &character, details, data.stats_outdated)?;
         active.player.enter_pvp(&assets.pvf)?;
         active.player.runtime.set_pvp_standing_protection(true);
         let mut scene = Self::load_battle(
@@ -428,7 +428,7 @@ impl DungeonScene {
             character,
             now,
             0,
-            Some((battle, world)),
+            Some((Some(battle), world)),
         )?;
         scene.local_seat = Some(index.try_into()?);
         scene.pvp.as_ref().unwrap().face(active);

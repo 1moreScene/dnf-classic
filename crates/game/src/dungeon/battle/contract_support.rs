@@ -309,7 +309,14 @@ impl Battle {
                 }),
                 |_| {},
             );
+            let first = out.len();
             a.module.collect(out);
+            // 5E58E5 → 5E51F5 → 477160 将第四个参数传给受体的 CNChangeStatus，离开范围同步移除。
+            if a.duration > 0 {
+                for (target, change) in &out[first..] {
+                    self.aura_changes.register(*target, change, Some(a.start.wrapping_add(a.duration)));
+                }
+            }
         }
     }
     /// 5E5EE0 按 4FB700 的非敌对关系选取活动对象。0x12 的位一排除本人，更新间隔 500 毫秒。

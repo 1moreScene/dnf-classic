@@ -60,6 +60,70 @@ fn execute(
     b.resolve_act_targets(p, &room.collision, 1)
 }
 
+/// 16303 的第 4 行是 Jeff。第 9 槽第 5 帧创建六个预警，坐标抽取后各取一次有符号速度。
+#[test]
+fn status_icon_dimension_warning() -> Result<()> {
+    use dnf_protocol::peer::WarningData;
+    let (pvf, room, mut host, group) = placement_fixture(16303, 4, 60)?;
+    let (_, _, mut peer, _) = placement_fixture(16303, 4, 60)?;
+    let mut player = actor(&pvf, 11, host.monsters[0].position())?;
+    let other = actor(&pvf, 22, host.monsters[0].position())?;
+    host.install_control(11, Some(group), 0);
+    peer.install_control(22, Some(group), 0);
+    for b in [&mut host, &mut peer] {
+        let m = &mut b.monsters[0];
+        assert_eq!(m.info.monster_index, 61813);
+        m.set_master(Some(11), 0);
+        // 此处只回放 15h，双方的朝向取第 1 帧 SET DIRECTION 已同步后的 LEFT。
+        m.right = false;
+        m.switch(State::Attack(m.data.attack_slot(9).unwrap()), 0)?;
+    }
+    execute(&mut host, &room, &mut player, 9, 5, 0)?;
+    // 每组顺序为标识、横坐标、速度。同一随机流覆盖 -95、104、零和普通正负值。
+    player.runtime.damage.random.borrow_mut().seed = 52018;
+    let mut frame = PartyFrame {
+        map_targets: &[], controller: true, others: &[&other], before: &[], after: &[], seat: 0,
+        winds: &mut host.winds, summons: &mut host.summons, monster_hit: None,
+        player_object_count: 0, projectile_count: 0, target_hit: &mut host.target_hit,
+        equipment_hits: &mut host.equipment_hits, hits: &mut host.hits, score: &mut host.score,
+    };
+    host.monsters[0].act_creations(&mut player, &mut frame, 1)?;
+    let owner = host.monsters[0].identity();
+    let mut speeds = vec![];
+    for msg in std::mem::take(&mut host.summons.created) {
+        if msg.opcode == DO_BEHAVIOR {
+            let packet = BehaviorPacket::decode_body(&msg.body)?;
+            assert!(peer.receive_monster_behavior(11, &packet, 1)?);
+            continue;
+        }
+        assert_eq!(msg.opcode, CREATE_PASSIVE_OBJECT);
+        let mut packet = StationaryObjectPacket::<24>::decode_body(&msg.body)?;
+        let header = WarningData::act_header(&packet.data)?;
+        assert_eq!((packet.index, packet.parameter, header.index), (48012, 1, 8247));
+        assert_eq!(packet.position, header.position);
+        speeds.push(header.speed);
+        assert_eq!(WarningData::header(&packet.data).is_ok(), header.speed >= 0);
+        for speed in [-96, 105] {
+            packet.data = WarningData { speed, ..header }.encode();
+            assert!(!peer.receive_monster_creation(11, owner, packet.identity, &packet.message(), 1, &other.objects)?);
+        }
+        assert!(peer.receive_monster_creation(11, owner, packet.identity, &msg, 1, &other.objects)?);
+        assert!(!peer.receive_monster_creation(11, owner, packet.identity, &msg, 1, &other.objects)?);
+    }
+    assert_eq!(speeds, [-95, 0, -45, 66, 9, 104]);
+    for b in [&mut host, &mut peer] {
+        let objects = &mut b.monsters[0].objects.instances;
+        assert_eq!(objects.len(), speeds.len());
+        for (marker, &speed) in objects.iter_mut().zip(&speeds) {
+            let clock = marker.animation.as_mut().unwrap();
+            assert_eq!(clock.speed_percent, if speed == 0 { 1. } else { f32::from(speed) });
+            assert_eq!(clock.finished, speed < 0);
+            assert!(clock.advance(0).is_err());
+        }
+    }
+    Ok(())
+}
+
 /// 受击和移除触发的独立创建不能依赖当前攻击或空主体的虚构 Tick。33h 在前，15h 只登记一次。
 #[test]
 fn monster_act_proc_creation() -> Result<()> {

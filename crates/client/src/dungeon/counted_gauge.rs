@@ -3,6 +3,10 @@ use super::{Assets, Result, Scene};
 use crate::{canvas::SpriteStyle, layout::image};
 use dnf_game::{jobs::common::CountedGauge, random::interpolate_range};
 
+// 4DB8E0 使用的每行槽数、列距和行距。触屏也保留槽号和每槽图层的原始偏移。
+const COLUMNS: i32 = 5;
+const STEP: [i32; 2] = [58, 33];
+
 /// 4DBA39 使用 BC7400 将已过时间映射到六十格，四段依次扣除各十五格。
 fn frames(elapsed: i32, duration: i32) -> [i32; 4] {
     if duration == 0 {
@@ -34,16 +38,55 @@ pub(super) fn draw(
     assets: &mut Assets,
     gauges: impl IntoIterator<Item = CountedGauge>,
 ) -> Result<()> {
-    for g in gauges {
-        draw_slot(scene, assets, g)?;
+    if scene.touch_controls {
+        scene.touch_counted_gauges.extend(gauges);
+    } else {
+        for g in gauges {
+            let x = 75 + (g.slot % COLUMNS) * STEP[0];
+            let y = 380 - (g.slot / COLUMNS) * STEP[1];
+            draw_slot(scene, assets, g, [x, y])?;
+        }
     }
     Ok(())
 }
 
+impl Scene {
+    /// 从当帧物品栏上缘开始向上排，保留没有提交的槽位。自定义按键占用的区域不参加排版。
+    pub(crate) fn draw_touch_counted_gauges(
+        &mut self,
+        assets: &mut Assets,
+        [left, top, width, _]: [i32; 4],
+    ) -> Result<()> {
+        if self.touch_counted_gauges.is_empty() {
+            return Ok(());
+        }
+        let [w, h] = assets
+            .sprite("character/common/customui/frame.img", 0)?
+            .canvas;
+        let start = left + (width - (COLUMNS - 1) * STEP[0] - w) / 2;
+        let rows = (top - crate::town::mobile::HEIGHT / 2) / STEP[1];
+        let slots = (1..=rows)
+            .flat_map(|row| {
+                (0..COLUMNS).map(move |col| [start + col * STEP[0], top - row * STEP[1]])
+            })
+            .filter(|&[x, y]| self.touch_clear_of_controls([x, y, w, h]))
+            .collect::<Vec<_>>();
+        for gauge in std::mem::take(&mut self.touch_counted_gauges) {
+            if let Some(&origin) = slots.get(gauge.slot as usize) {
+                draw_slot(self, assets, gauge, origin)?;
+            }
+        }
+        Ok(())
+    }
+}
+
 /// 4DB8E0 先绘制底框和四段表盘，再叠图标、可选数字及高亮。
-fn draw_slot(scene: &mut Scene, assets: &mut Assets, g: CountedGauge) -> Result<()> {
-    let x = 75 + (g.slot % 5) * 58;
-    let y = 380 - (g.slot / 5) * 33;
+fn draw_slot(
+    scene: &mut Scene,
+    assets: &mut Assets,
+    g: CountedGauge,
+    [x, y]: [i32; 2],
+) -> Result<()> {
     let numbered = g.stock != -1;
     let dim = g.highlight_ms < 0;
     for frame in [0, 3].into_iter().take(1 + usize::from(numbered)) {
@@ -240,5 +283,51 @@ fn fighter_striker_gauge_slots() -> Result<()> {
     assert_eq!(highlight(250, false)?, 255);
     assert_eq!(highlight(375, false)?, 127);
     assert_eq!(highlight(500, false)?, 0);
+    // 同样三槽在两种触屏宽度和两种底栏高度下延迟排版。附加触点占用第一槽时整组顺延。
+    for (width, top) in [(854, 409), (crate::town::mobile::WIDTH, 370)] {
+        crate::town::mobile::configure(width as u32, 480);
+        let mut canvas = Canvas::mobile()?;
+        let mut pad = crate::touch_pad::Pad::default();
+        for occupied in [false, true] {
+            let mut scene = Scene::from_document(
+                "counted-gauge",
+                Document {
+                    encoding: "utf-8-bom",
+                    controls: vec![],
+                },
+                &mut assets,
+            )?;
+            scene.enable_wide_preview();
+            scene.touch_controls = true;
+            draw(&mut scene, &mut assets, slots)?;
+            assert!(scene.states.is_empty());
+            pad.reserve_status_space(&mut scene);
+            if occupied {
+                scene.touch_status_controls.push([204, top - 18, 54]);
+            }
+            scene.draw_touch_counted_gauges(&mut assets, [180, top, 280, 461 - top])?;
+            assert!(scene.touch_counted_gauges.is_empty());
+            assert_eq!(scene.specs.len(), 29);
+            let first = scene.find("counted-frame-1-0")?;
+            assert_eq!(
+                scene.states[first.index()].position,
+                [177 + 58 * (1 + i32::from(occupied)), top - 33]
+            );
+            for g in slots {
+                let frame = scene.find(&format!("counted-frame-{}-0", g.slot))?;
+                let [x, y] = scene.states[frame.index()].position;
+                assert!(y >= 240 && y + 30 < top);
+                assert!(scene.touch_clear_of_controls([x, y, 55, 30]));
+                let icon = scene.find(&format!("counted-icon-{}", g.slot))?;
+                assert_eq!(scene.states[icon.index()].position, [x, y]);
+                if g.stock >= 0 {
+                    let digit = scene.find(&format!("counted-digit-{}-2", g.slot))?;
+                    assert_eq!(scene.states[digit.index()].position, [x + 40, y + 16]);
+                }
+            }
+            scene.render(&mut assets, &mut font, &mut canvas)?;
+            assert!(scene.hits.is_empty());
+        }
+    }
     Ok(())
 }

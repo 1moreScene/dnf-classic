@@ -143,7 +143,7 @@ impl Holds {
         if id == THROW {
             base = base.wrapping_mul(skill.static_data(13, Some(m))) / 100;
         }
-        if id == SPIRE && r.resources.worn_ids[11] == 0x2a7c {
+        if id == SPIRE && r.resources.equipment_damage.specific.spire() {
             base = crate::numeric::truncate_i32(f64::from(base) * f64::from(1.15_f32));
         }
         let damage = grappler::power(r, m, base, true, true, t.back);
@@ -274,9 +274,16 @@ impl Holds {
             for (n, value) in damage.iter_mut().zip(v.data.chunks_exact(4)) {
                 *n = f32::from_le_bytes(value.try_into().unwrap());
             }
+            // 6E18D0 → 6FCB60 将两份图形列表转给自身创建的爆炸物件，首击 21034 不接管。
+            let trail = if v.index == 21038 {
+                std::mem::take(&mut self.run.trail)
+            } else {
+                SpikeTrail::default()
+            };
             o.install_spike(
                 damage,
                 self.run.victims.keys().copied().map(identity).collect(),
+                trail,
             );
         }
         if v.index == 21017 {
@@ -515,7 +522,10 @@ impl Holds {
         }
         if self.run.skill != TYPHOON || r.hp.dead {
             self.storm = None;
-            return o.destroy();
+            o.destroy()?;
+            // 角色跟踪在物件推进之后执行，本帧就要交付停声命令。
+            w.collect_outputs();
+            return Ok(());
         }
         o.motion.position = r.position().map(|n| n as f32);
         o.motion.right = r.resources.facing == MovementDirection::Right;

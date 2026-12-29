@@ -4,6 +4,30 @@ use dnf_pvf::town::dungeon::Parameter;
 use crate::db::OptionalExtension;
 
 impl Combat {
+    /// 旧局的到期事件、已消费的药效和新一轮用药都不能误发 241。
+    pub(super) fn expire_holy_blessing(&mut self, actor: u16, until: Instant) -> Option<Frame> {
+        if self.holy_blessings.get(&actor) != Some(&until) {
+            return None;
+        }
+        self.holy_blessings.remove(&actor);
+        Some(notification(REVIVAL_CHARAC_TIMEOUT, vec![]))
+    }
+
+    /// 42B4FA 对 0 和 2 分别执行死亡和自动复活。按同一房间顺序提交，期间不能插入命令 44。
+    pub(super) fn resolve_death(
+        &mut self, entry: &DungeonEntry, seats: [Option<u16>; 4], actor: u16,
+        now: Instant, frames: &mut Vec<Frame>,
+    ) {
+        let [lo, hi] = actor.to_le_bytes();
+        frames.push(notification(CHANGE_CHARAC_LIVE, vec![lo, hi, 0]));
+        if self.holy_blessings.remove(&actor).is_some_and(|end| now < end) {
+            self.restore_life(actor);
+            frames.push(notification(CHANGE_CHARAC_LIVE, vec![lo, hi, 2]));
+        } else {
+            self.death_timeout(entry, seats);
+        }
+    }
+
     /// 仍有活跃队员时不启动团灭倒计时。
     pub(super) fn death_timeout(&mut self, entry: &DungeonEntry, seats: [Option<u16>; 4]) {
         let tower = entry.script().parameters.iter().any(|(tag, value)| {
@@ -49,10 +73,30 @@ impl Combat {
         *n = n.saturating_add(1);
     }
 
-    /// 复活币和 GM 复活共用死亡记录与团灭倒计时清理。
+    /// 复活币、神圣祝福药水和 GM 复活共用死亡记录与团灭倒计时清理。
     pub(super) fn restore_life(&mut self, target: u16) {
         self.dead.remove(&target);
         self.revival_deadline = None;
+    }
+}
+
+impl Session {
+    /// 437F7D 不读角色号，只向使用者发通知。已复活、换局或重用后的旧期限不能移除新效果。
+    pub(crate) fn tick_revival_timeout(&mut self, shared: &crate::Shared, until: Instant) -> Result<()> {
+        let actor = self.actor_id;
+        let mut store = shared.actor_store(self.channel, actor)?;
+        let state = if let Some(party) = store.parties.find(actor) {
+            store.parties.battle(party).map(|(_, combat)| combat)
+        } else {
+            self.dungeon.as_mut().map(|run| &mut run.combat)
+        };
+        if let Some(state) = state
+            && let Some(outbox) = &self.outbox
+            && let Some(frame) = state.expire_holy_blessing(actor, until)
+        {
+            ensure!(outbox.queue(&frame), "revival timeout queue full");
+        }
+        Ok(())
     }
 }
 

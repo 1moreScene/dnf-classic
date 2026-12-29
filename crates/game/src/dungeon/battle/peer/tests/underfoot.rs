@@ -669,6 +669,8 @@ fn underfoot_light_and_hammer_casts() -> Result<()> {
         m.hp = m.max_hp() / 2;
         m.switch(State::Attack(m.data.attack_slot(slot).unwrap()), now)?;
         assert!(!m.knight_grabbable());
+        let (cast,offset)=m.attached.iter().find(|(a,_)|a.layer==1).context("missing knight cast")?;
+        assert_eq!((cast.scale,*offset),(m.motion_scale(),[0,-m.hit_height()]));
         let mut quakes = 0;
         let mut flash = 0;
         let mut effects = 0;

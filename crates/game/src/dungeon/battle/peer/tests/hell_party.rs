@@ -232,6 +232,15 @@ fn replay_waves(
                 assert_eq!(battle.monsters.len(), 4)
             }
             assert!(!battle.update_map_summons(pvf, map, &mut local, w, now + 1)?);
+            #[cfg(debug_assertions)]
+            if step.is_some() {
+                // 清房不能提前释放下一波。只有活跃深渊 APC 的控制端改写生命并等待频道确认。
+                battle.gm_clear_enemies()?;
+                for a in battle.apcs.iter().filter(|a| a.hostile() && !a.acknowledged) {
+                    assert_eq!(a.player.runtime.hp.dead, a.player.runtime.controlling);
+                }
+                assert!(!battle.open());
+            }
             // 独立模拟 17 和频道 38，最后一名确认以前不能释放下一波。
             for m in &mut battle.monsters {
                 m.acknowledged = true;

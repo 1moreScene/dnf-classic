@@ -25,7 +25,10 @@ pub enum IncreaseEffect {
     Spirit = 7,
     MoveSpeed = 8,
     AllResistance = 9,
+    SkillReset = 10,
     Fatigue = 11,
+    EventCoin = 13,
+    RevivalCoin = 21,
     CeraVoucher = 255,
 }
 
@@ -46,7 +49,10 @@ impl TryFrom<u8> for IncreaseEffect {
             7 => Spirit,
             8 => MoveSpeed,
             9 => AllResistance,
+            10 => SkillReset,
             11 => Fatigue,
+            13 => EventCoin,
+            21 => RevivalCoin,
             255 => CeraVoucher,
             _ => anyhow::bail!("unexpected effect"),
         })
@@ -149,7 +155,8 @@ impl IncreaseStatus {
                     progress.skill_points = info.sp;
                 }
             }
-            IncreaseEffect::Experience | IncreaseEffect::CeraVoucher | IncreaseEffect::Fatigue => {
+            IncreaseEffect::SkillReset | IncreaseEffect::RevivalCoin | IncreaseEffect::EventCoin
+            | IncreaseEffect::Experience | IncreaseEffect::CeraVoucher | IncreaseEffect::Fatigue => {
                 ()
             }
             effect => {
@@ -186,6 +193,19 @@ impl IncreaseStatus {
 }
 
 impl crate::Client {
+    /// 强化之灵药在 47 回包后依次收到余量、冷却和效果，不触发第二次扣料。
+    pub fn use_upgrade_potion(&mut self, source: Cell, mask: u16) -> Result<()> {
+        let cost = Material { slot: source.slot, id: source.id, amount: 1 };
+        if self.use_stackable(source.slot, source.id, &[cost], mask)? {
+            for op in [COOLTIME_ITEM_INFO, EFFECT_ITEM_INFO] {
+                self.wait_matching(0, op, |frame| {
+                    Ok(cooltime_item_info(&frame.body)?.iter().any(|(id, _)| *id == source.id))
+                })?;
+            }
+        }
+        Ok(())
+    }
+
     /// 类型 23 先请求 47，频道已结算疲劳并保留原槽，随后与类型 11 共用命令 32。
     pub fn increase_status(&mut self, source: Cell, town_potion_mask: Option<u16>) -> Result<()> {
         if self
@@ -214,6 +234,15 @@ impl crate::Client {
         result.install_growth(&mut self.player_data)?;
         self.notifications.push_back(frame);
         match result.effect {
+            IncreaseEffect::SkillReset => {
+                self.wait(0, crate::skill::SKILL_INFO)?;
+            }
+            IncreaseEffect::RevivalCoin | IncreaseEffect::EventCoin => {
+                self.wait_matching(0, UPDATE_ITEM_LIST, |f| {
+                    let list = ItemList::parse(&f.body, false)?;
+                    Ok(list.space == 0 && list.items.iter().any(|v| v.slot == 1 && v.id == 1))
+                })?;
+            }
             IncreaseEffect::Experience => {
                 self.wait(0, PROGRESS)?;
                 self.wait(0, crate::quest::ACCEPTABLE_QUEST_LIST)?;

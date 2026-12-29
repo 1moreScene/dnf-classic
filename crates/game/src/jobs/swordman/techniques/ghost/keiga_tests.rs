@@ -4,6 +4,50 @@ use crate::character::runtime_resources::ActionOutput;
 use crate::combat::{character_hit::receive_initial_character_hit, damage::DamageRules};
 use dnf_protocol::peer::HitPacket;
 
+/// 79F04A 仅凯贾响应驱散，原鬼影步的移速和时钟保留。驱散不能播放受击耗尽声。
+#[test]
+fn swordman_dispel_keiga() -> Result<()> {
+    let a = Archive::open(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
+        &KeyMaterial::default(),
+    )?;
+    let mut p = soul(&a, &[84, 18])?;
+    let mut dev = crate::input::BindingInputContext::default();
+    let map = plain();
+    for now in (10..=4100).step_by(10) {
+        let b = &mut p.skill_environment.bindings;
+        dev.primary.set_key(b.shortcuts[0], now == 10);
+        dev.primary.set_key(b.shortcuts[1], now == 2100);
+        let held = b.sample(&mut dev, &mut p.runtime, true);
+        p.update(now, &held, Some(&map))?;
+        p.apply_local_notifications()?;
+    }
+    let c = &p.runtime.common_skills;
+    assert!(c.active(84) && c.active(18) && c.has_dispellable());
+    assert!(c.barrier.is_some());
+    assert_eq!(c.status_changes(4100).count(), 0);
+    p.runtime.hp.dead = true;
+    p.update(4101, &Default::default(), Some(&map))?;
+    p.revive(1)?;
+    p.update(4102, &Default::default(), Some(&map))?;
+    for path in ["/keiga/loop", "/ghoststep/stay"] {
+        assert!(p.effects.animations.iter().any(|fx| fx.attached && fx.path.contains(path)), "{path}");
+    }
+    assert!(p.runtime.common_skills.barrier.is_some());
+    p.disenchant()?;
+    let c = &p.runtime.common_skills;
+    assert!(c.active(18) && !c.active(84) && !c.has_dispellable());
+    assert!(c.barrier.is_none());
+    assert!(!c.changes().any(|v| v.kind == 27));
+    assert!(c.changes().any(|v| v.kind == 11));
+    p.update(4110, &Default::default(), Some(&map))?;
+    assert_eq!(p.objects.effects.iter().filter(|e| e.path.contains("/keiga/disappear")).count(), 4);
+    assert!(!p.runtime.resources.outputs.iter().any(|e| matches!(
+        e, ActionOutput::SoundResource(tag) if tag == "TOMBSTONE_DROP"
+    )));
+    Ok(())
+}
+
 /// 两端接同一组状态，控制端等待正常结束，另一端接收 STUCK 与零实际扣血的攻击。
 #[test]
 fn soulbringer_keiga_lifetime() -> Result<()> {

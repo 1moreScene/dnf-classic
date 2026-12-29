@@ -286,8 +286,12 @@ impl Battle {
             // 48001 模式二还由角色和 APC 的狂龙之吼使用。
             return Ok(if p.index == 48001 { None } else { Some(false) });
         };
-        // 806377 的 30022 由铁锤武器第五帧创建，继续交给原攻击槽验收。
-        if p.index==30022 && matches!(m.info.monster_index,76|78) {return Ok(None);}
+        // 806377 和 83ECCF 的 30022 来自攻击槽，交给原槽核对方向、位置和次数。
+        if p.index == 30022 && m.data.attack_motion.stationary.contains_key(&p.index)
+            && (m.data.get_up.is_none() || matches!(m.state, State::Attack(_)))
+        {
+            return Ok(None);
+        }
         // 战斗动作也能创建同号波。不得把 ACT 的方向、连续落点及重复检查降为起身资格检查。
         if m.changed_motion.as_deref().unwrap_or_else(|| m.attack_motion.body(&m.data, m.state))
             .creations.iter().any(|c| c.stationary_index(p.index))

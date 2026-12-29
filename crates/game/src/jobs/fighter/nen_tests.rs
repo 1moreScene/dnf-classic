@@ -217,6 +217,17 @@ fn fighter_nen_weapon_enchantment_and_passives() -> Result<()> {
     );
     assert!(r.resources.enchantments.is_empty());
     assert!(!r.common_skills.changes().any(|c| c.kind == 4));
+    // 30 的武器附魔和 36 附在光抗上的魔防均随全量驱散在同一帧退出。
+    personal(&mut p, 30, None)?;
+    personal(&mut p, 36, None)?;
+    let rows = p.runtime.status_changes(0)
+        .map(|(c, left, source)| (c.kind, left, source))
+        .collect::<Vec<_>>();
+    assert_eq!(rows, [(32, Some(60000), Some(36))]);
+    p.disenchant()?;
+    assert!(p.runtime.resources.enchantments.is_empty());
+    assert_eq!(p.runtime.status_changes(0).count(), 0);
+    assert!(p.runtime.common_skills.changes().all(|c| !matches!(c.kind, 4 | 23 | 32)));
     Ok(())
 }
 
@@ -253,6 +264,13 @@ fn fighter_nen_party_personal_selection_and_expiry() -> Result<()> {
         .cloned()
         .collect::<Vec<_>>();
     assert_eq!(changes.len(), 6);
+    // 6F759C 的魔防和 6F7763 的三行可以登记。光抗与武器附魔有自己的虚表。
+    assert_eq!(
+        target.runtime.common_skills.status_changes(0)
+            .map(|(row, _, source)| (row.kind, source))
+            .collect::<Vec<_>>(),
+        [(32, None), (10, None), (30, None), (12, None)]
+    );
     StatusProjection::default().sync(&mut stats, changes)?;
     assert_eq!(
         stats.integer("[light resistance]")? - base.integer("[light resistance]")?,
@@ -281,6 +299,7 @@ fn fighter_nen_party_personal_selection_and_expiry() -> Result<()> {
     target.update(60001, &Default::default(), None)?;
     assert_eq!(target.runtime.resources.enchantments.len(), 1);
     assert_eq!(target.runtime.common_skills.changes().count(), 4);
+    assert_eq!(target.runtime.common_skills.status_changes(60001).count(), 3);
     target.update(120001, &Default::default(), None)?;
     assert_eq!(target.runtime.common_skills.changes().count(), 0);
     assert!(target.runtime.resources.enchantments.is_empty());
@@ -350,6 +369,8 @@ fn fighter_nen_dungeon_and_arena_tables() -> Result<()> {
                 .any(|(id, d, _)| id == 31 && d == duration)
         );
         assert!(c.timed_statuses(0).any(|(id, d, _)| id == 79 && d == tiger));
+        let registered = c.status_changes(0).map(|(_, _, skill)| skill).collect::<Vec<_>>();
+        assert_eq!(registered, [Some(31); 3]);
         assert_eq!(
             p.runtime.skills.skills[&69].level_data(0, 1, None),
             explosion

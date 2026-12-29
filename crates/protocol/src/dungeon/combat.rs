@@ -16,6 +16,8 @@ pub const DIE_MONSTER: u16 = 42;
 pub const DIE_CHARACTER: u16 = 43;
 pub const USE_COIN: u16 = 44;
 pub const CHANGE_CHARAC_LIVE: u16 = 32;
+/// 4387FC → 437F7D。只通知持有药效的连接，无正文。
+pub const REVIVAL_CHARAC_TIMEOUT: u16 = 241;
 pub const MONSTER_DIED: u16 = 38;
 pub const BOSS_CHECK: u16 = 127;
 pub const DUNGEON_CLEAR: u16 = 31;

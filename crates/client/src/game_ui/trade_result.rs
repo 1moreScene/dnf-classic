@@ -147,3 +147,29 @@ impl GameUi {
         )
     }
 }
+
+impl GameUi {
+    /// 9F992F、A0479E 显示开启词条，41547E 返回后使用真实实例的强化等级和名称。
+    pub(crate) fn lottery_window(
+        &self,
+        scene: &mut Scene,
+        assets: &mut Assets,
+        font: &mut Font,
+        window: u16,
+        id: u32,
+        result: Option<u8>,
+    ) -> Result<()> {
+        let title = assets.strings.getStr(if result.is_some() {1119} else {1118})?.to_owned();
+        let [x, y, w, h] = dialog::frame(scene, assets, font, "", [19, 9], "dialog-close")?;
+        dialog::centered(scene, assets, font, "lottery:title", &title, [x, y + 6, w, 13])?;
+        let catalog = assets.equipped_catalog()?;
+        let fields = catalog.item_info(&assets.pvf, id)?;
+        let part = catalog.0.get(&id).map(|e| e.slot);
+        let name = item_info::instance_name(assets, &fields, part, result.unwrap_or_default())?;
+        item_icon(scene, assets, "lottery:icon", id, [x + (w - 28) / 2, y + 28])?;
+        dialog::centered(scene, assets, font, "lottery:name", &name, [x, y + 63, w, 13])?;
+        let (key, button) = if result.is_some() {("dialog-ok", 21400)} else {("dialog-cancel", 21401)};
+        layout::numbered_button(scene, assets, font, key, button, [x + (w - 57 + 1) / 2, y + h - 23], 12)?;
+        scene.register_window(scene.id(scene.modal_start)?, u64::from(window), [x, y, w, h], [0; 4], true)
+    }
+}

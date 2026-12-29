@@ -281,7 +281,7 @@ def verify(root, *, windows=False):
         if old != digest:
             errors.append(f'{path} 摘要冲突 {previous} / {owner}')
 
-    required = {'ui-font.json', 'monster-hit-audio.json', 'dungeon-entry-audio.json', 'dungeon-entry-resources.json',
+    required = {'town-disguise-resources.json', 'town-disguise-audio.json', 'ui-font.json', 'monster-hit-audio.json', 'dungeon-entry-audio.json', 'dungeon-entry-resources.json',
                 'Script.pvf', 'ChannelScript.pvf', 'native/ui-numbered-override.str'}
     required.update(f'{name}-resources.json' for name in DUNGEON_IMAGES)
     required.update(f'{name}-resources.json' for name in EXTRA_IMAGES)

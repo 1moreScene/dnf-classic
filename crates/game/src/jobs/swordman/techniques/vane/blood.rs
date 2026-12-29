@@ -164,15 +164,18 @@ impl Techniques {
                 ));
             }
         }
-        r.common_skills.timed_change(
+        // 78AF39 以第九类挂接，允许驱散。
+        r.common_skills.personal_changes(
+            9,
             ID,
             now,
             v.level(ID, if bleeding { 5 } else { 2 }),
-            dnf_pvf::equipment::ChangeStatus {
+            vec![dnf_pvf::equipment::ChangeStatus {
                 kind: 0,
                 percent: false,
                 value: v.level(ID, 3) as f32,
-            },
+            }],
+            true,
         );
         self.grab.release = Some(now);
         r.resources.play("BLOODR_FIRE");

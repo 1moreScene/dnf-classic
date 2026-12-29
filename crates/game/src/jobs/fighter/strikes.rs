@@ -212,33 +212,16 @@ impl Strikes {
             )?;
         }
         let first = r.action.state == CharacterState::DashAttack;
-        if !(first || r.action.state.job::<State>() == Some(State::DashAfterDash))
-            || !r.skills.skills.get(&DASH).is_some_and(|s| s.level > 0)
-        {
-            return Ok(());
-        }
-        if !r.controlling {
-            return Ok(());
-        }
-        let frame = r
-            .resources
-            .motions
-            .motion_snapshot()
-            .map_or(-1, |m| m.frame);
-        let enabled = if first {
-            frame >= 2
+        let start = if first {
+            Some(2)
+        } else if r.action.state.job::<State>() == Some(State::DashAfterDash) {
+            [2, 3, 3].get(self.dash_index).copied().filter(|_| {
+                self.dash_index == 0 || r.skills.skills.get(&FOLLOW).is_some_and(|s| s.level > 0)
+            })
         } else {
-            [2, 3, 3]
-                .get(self.dash_index)
-                .is_some_and(|&from| frame >= from)
-                && (self.dash_index == 0
-                    || r.skills.skills.get(&FOLLOW).is_some_and(|s| s.level > 0))
+            return Ok(());
         };
-        r.skills
-            .skills
-            .get_mut(&DASH)
-            .unwrap()
-            .set_enabled_for_state(enabled, &mut r.checker)
+        r.set_follow_up_frame(DASH, start)
     }
 
     /// 6DCCBE 和 6EB645 通过 +798 复用普通强制表。跳跃指令命中后到下一次入场前均关闭。

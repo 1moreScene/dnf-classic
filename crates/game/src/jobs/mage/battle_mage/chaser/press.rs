@@ -93,13 +93,18 @@ impl Press {
     }
 }
 impl Chasers {
+    /// 741817 炫纹强压至少需要一枚待机炫纹。
+    pub(in crate::jobs) fn can_press(&self) -> bool {
+        self.press.is_some() && self.count() > 0
+    }
+
     /// 741817 在扣除资源之前验证待机队列。
     pub(in crate::jobs) fn process(
         &self,
         input: &mut PlayerSkillControl<'_, PlayerSkillEnvironment>,
         queue: &mut StateRequestQueue,
     ) -> Result<bool> {
-        if self.press.is_none() || self.count() == 0 {
+        if !self.can_press() {
             return Ok(false);
         }
         basic::request_skill(
@@ -242,7 +247,7 @@ impl Chasers {
             a.scale = p.size;
             w.effects.push(a);
         }
-        self.apply(r, m, usize::from(data[9]));
+        self.apply(r, m, usize::from(data[9]), false);
         Ok(true)
     }
     /// 73C960…73CAC5 主体实际时钟驱动升降和下砸，1A 到达不依赖渲染帧数。

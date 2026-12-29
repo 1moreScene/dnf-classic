@@ -28,6 +28,39 @@ fn field(p: &mut PlayerCharacter, id: i32, finish: bool) -> Result<()> {
     enter(p, Action::Standing, &[])
 }
 
+/// 鬼斩冷却早于卡赞追击加成结束。第二次出手另挂两项能力，不更新第一次的起点。
+#[test]
+fn ghost_drive_khazan_repeat() -> Result<()> {
+    let a = Archive::open(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
+        &dnf_pvf::KeyMaterial::default(),
+    )?;
+    let mut p = PlayerCharacter::load_job(&a, 0, [500., 200., 0.], 0, 0, 60, 2)?;
+    p.runtime.network_identity = Some(OWNER);
+    p.install_skills(&a, &[[5, 8], [6, 6]])?;
+    let hard = Action::for_job(State::HardAttack);
+    for now in [0, 7000] {
+        p.update(now, &Default::default(), None)?;
+        enter(&mut p, hard, &[1, 0])?;
+        enter(&mut p, hard, &[2, 500])?;
+        enter(&mut p, hard, &[3, 0])?;
+        enter(&mut p, Action::Standing, &[])?;
+    }
+    p.disenchant()?;
+    for (now, expected) in [(7000, vec![3000, 10000]), (10000, vec![7000]), (17000, vec![])] {
+        p.update(now, &Default::default(), None)?;
+        for kind in [0, 1] {
+            let c = &p.runtime.common_skills;
+            let clocks = c.status_changes(now)
+                .filter(|(v, _, source)| v.kind == kind && *source == Some(6))
+                .map(|(_, left, _)| left.unwrap()).collect::<Vec<_>>();
+            assert_eq!(clocks, expected);
+            assert_eq!(c.changes().filter(|v| v.kind == kind && v.value == 30.).count(), expected.len());
+        }
+    }
+    Ok(())
+}
+
 /// 用 6 级噬灵鬼斩验证三个鬼神的数据列、双端创建和独立计时。
 #[test]
 fn ghost_drive() -> Result<()> {

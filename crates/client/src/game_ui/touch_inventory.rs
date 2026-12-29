@@ -249,7 +249,9 @@ impl GameUi {
         if equipment.is_some() && allowed {
             actions.push(("inventory:touch-use",if address.space==3 {"脱下"} else {"穿戴"}));
         } else if address.space==0 && catalog.1.stackables.get(&item.id).is_some_and(|s| {
-            s.recovery.is_some() || s.consumable.is_some() || s.projectile.is_some() || s.booster.is_some()
+            s.recovery.is_some() || s.consumable.is_some() || s.projectile.is_some() || s.booster.is_some() || s.lottery_window().is_some()
+                || dnf_protocol::chat::Megaphone::from_item(item.id, item.slot).is_some()
+                || (town && self.disguise_source(item.id, address.slot, s).is_some())
                 || s.cera_voucher.is_some() || s.kind=="[recipe]" || dnf_game::inventory::permanent_item(item.id,s)
                 || item.id==dnf_protocol::avatar::AVATAR_DRILL || dnf_game::inventory::is_kaleido(catalog,item.id)
         }) {

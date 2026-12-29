@@ -179,6 +179,8 @@ mod common_tests;
 mod weapon_tests;
 #[cfg(test)]
 mod nen_tests;
+#[cfg(test)]
+mod status_tests;
 pub(super) mod buff;
 pub(super) use actions::Fighter;
 

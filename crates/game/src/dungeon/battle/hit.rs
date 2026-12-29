@@ -54,6 +54,7 @@ impl Monster {
         modifier: f32,
         now: i32,
     ) -> f32 {
+        if self.training.is_some_and(|t| t.accurate) { return 0.; }
         let back = HitDirectionContext::back_attack(attack, direction, facing(self.right));
         // 833FC0 与 833E80 改同一个 +150，试图命中时仍走通常的 STUCK 公式。
         let base = self.data.stuck_resistance
@@ -261,7 +262,7 @@ impl Monster {
 
     /// 普通怪物的攻击动作对应状态八。评分、破招提示和受击参数使用同一判定。
     pub(super) fn counter_attack(&self, attack: &AttackInfo) -> bool {
-        attack.can_counter_attack() && matches!(self.state, State::Attack(_))
+        attack.can_counter_attack() && (self.training.is_some_and(|t| t.counter) || matches!(self.state, State::Attack(_)))
     }
 
     /// 4F941E、4F946E、4F9880、4F98F0 都取受击前的实际目标和攻击资料。
@@ -419,6 +420,7 @@ impl HitReceiveEnvironment for Collision<'_> {
             self.monster.vehicle_hit(&mut self.player.particles, now)?;
             self.monster.soldier_hit(self.player, stuck, now);
             self.monster.target_hit_sound();
+            self.monster.hit_hakudo(self.player, self.controller, now)?;
             if self.object.is_none() && self.immediate.is_none() {
                 let r=&mut self.player.runtime;
                 self.monster.naias_counter(r.resources.facing==MovementDirection::Right,self.controller,||r.damage.random_value());
@@ -660,6 +662,7 @@ impl HitReceiveEnvironment for Collision<'_> {
                     // 4DC770 → 4BEAC0 在目标 +274 改写朝向、动作和 HP 之前通知角色装备。
                     if !stuck && owner_equipment && r.controlling {
                         let mut ctx = EventContext {
+                            contact: Some(contact.temporary_contact()),
                             categories: self.monster.display().categories.clone(),
                             target_statuses: self.monster.status_kinds(),
                             target: Some(self.monster.identity()),
@@ -1005,24 +1008,54 @@ impl Battle {
         }
         let Some(o) = player.objects.instances.iter_mut()
             .find(|o| !o.dead && o.dual_hits.is_some()) else { return Ok(()) };
-        let mut selected = None;
-        let event = o.next_dual(now, player.runtime.position(), |id| {
-            let m = self.monsters.iter_mut().find(|m| m.identity() == id && m.hostile && m.hp > 0 && !m.acknowledged)?;
-            let pos = m.position();
-            selected = Some(m);
-            Some(pos)
-        });
-        let (Some(m), Some((target, contact))) = (selected, event) else { return Ok(()) };
-        let attack = o.dual_attack().context("missing delayed attack")?;
         let attacker = o.local_identity();
         let registered = o.peer_id.is_some();
-        let hero = player.runtime.network_identity.context("missing delayed attacker")?;
+        let attacker_x = o.position()[0];
+        let attacker_facing = facing(o.motion.right);
+        let Some((m, event)) = o.next_dual(now, |id| {
+            self.monsters
+                .iter_mut()
+                .find(|m| m.identity() == id && m.hostile && m.hp > 0 && !m.acknowledged)
+        }) else {
+            return Ok(());
+        };
+        let target = m.identity();
+        let contact = event.contact(
+            player.runtime.position(),
+            m.position(),
+            m.right,
+            m.hit_height(),
+            || {
+                m.attack_body().body_images.current(
+                    &self.monster_resources.frames,
+                    &m.animation,
+                    m.motion_scale(),
+                )
+            },
+        )?;
+        let attack = &event.attack;
+        let hero = player
+            .runtime
+            .network_identity
+            .context("missing delayed attacker")?;
         let direction = crate::combat::hit_direction::HitDirectionContext {
-            hit_direction: attack.hit_direction, attacker_flags: 0,
-            attacker_x: o.position()[0], target_x: m.position()[0],
-            attacker_facing: facing(o.motion.right), attacker_horizontal_motion: 0,
-        }.direction();
-        let rate = m.stuck_chance(attack, direction, 0, hero, false, player.runtime.attributes.stuck_on_attack, now);
+            hit_direction: attack.hit_direction,
+            attacker_flags: 0,
+            attacker_x,
+            target_x: m.position()[0],
+            attacker_facing,
+            attacker_horizontal_motion: 0,
+        }
+        .direction();
+        let rate = m.stuck_chance(
+            attack,
+            direction,
+            0,
+            hero,
+            false,
+            player.runtime.attributes.stuck_on_attack,
+            now,
+        );
         let stuck = StuckAttackValues::roll(rate, || player.runtime.damage.random_value());
         let packet = contact_packet(player, attacker, target, contact, stuck);
         let before = m.hp;
@@ -1564,6 +1597,7 @@ impl HitReceiveEnvironment for MonsterCollision<'_> {
             self.target.vehicle_hit(&mut self.player.particles, self.now)?;
             self.target.soldier_hit(self.player, stuck, self.now);
             self.target.target_hit_sound();
+            self.target.hit_hakudo(self.player, self.controller, self.now)?;
             if let CollisionOrigin::Actor(source)=&self.origin && self.projectile.is_none() {
                 self.target.naias_counter(source.right,self.controller,||self.player.runtime.damage.random_value());
             }
@@ -1916,7 +1950,11 @@ impl MonsterCollision<'_> {
             if target.hp > 0
                 && let Some(states) = &mut target.statuses
             {
-                states.lightning_hit(self.owner.map_or(self.source, |id| [0x111, id]), *contact);
+                states.lightning_hit(
+                    self.owner.map_or(self.source, |id| [0x111, id]),
+                    *contact,
+                    || self.player.runtime.damage.random_value(),
+                );
             }
             target
                 .sync

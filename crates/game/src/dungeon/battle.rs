@@ -13,6 +13,8 @@ mod ai_sound;
 mod szak;
 mod script_armor;
 mod hold_warp;
+mod hakudo;
+mod circle_summon;
 mod counter;
 mod reflection;
 mod chandelier;
@@ -41,6 +43,7 @@ mod revival_actors;
 mod vehicle;
 mod salvo;
 mod burrow;
+mod nugol;
 mod fallen_guardian;
 mod lotus;
 pub use zealot::Ritual;
@@ -57,12 +60,15 @@ pub mod death;
 mod dendroid;
 mod equipment;
 mod monster_equipment;
+mod motion_scale;
 #[cfg(test)]
 mod monster_equipment_test;
 mod field;
 mod brawler_venom;
 mod health;
 mod champion;
+mod training;
+pub use training::{TrainingReaction, TrainingTarget};
 mod champion_status;
 mod void_status;
 mod height;
@@ -216,6 +222,7 @@ struct Motion {
     layer_priorities: Vec<i32>,
     equipment_slots: Vec<Option<usize>>,
     body_clip: Arc<AnimationClip>,
+    body_images: crate::animation::bounds::BodyMotion,
     independent_layers: Vec<(usize, Arc<AnimationClip>)>,
     equipment_boxes: Vec<(usize, Vec<Vec<[i32;6]>>)>,
     command_only:bool,
@@ -224,7 +231,9 @@ struct Motion {
     movement: Option<Box<crate::action::Program>>,
     colors: BTreeMap<usize, crate::action::ColorChange>,
     destroy: Option<usize>,
-    attached: Vec<(crate::passive_object::AttachedClip, [i32; 2])>,
+    /// +388 动作表中这份动画已经得到的倍率，换挂点时随动画传递。
+    motion_scale: f32,
+    attached: Vec<motion_scale::Layer>,
     sounds: Option<Box<crate::action::FrameWeights>>,
     speech: Option<Arc<crate::action::FrameWeights>>,
     messages: Option<Box<crate::action::Program>>,
@@ -245,18 +254,18 @@ impl Motion {
     fn attach_frames(&self, layers: &mut AttachedLayers, next: &mut usize, frames: &[usize], now: i32, rotation: f32) -> Result<()> {
         let before = layers.len();
         for &frame in frames {
-            while let Some((clip, offset)) = self.attached.get(*next)
-                && clip.frame <= frame as i32
+            while let Some(layer) = self.attached.get(*next)
+                && layer.clip.frame <= frame as i32
             {
-                let mut sub = clip.start(now, rotation)?;
+                let mut sub = layer.start(now, rotation)?;
                 // 首帧挂入、覆盖完整循环的静态层保持姿态，随 ACT 一起撤下。
                 // 只锁定本实例，避免改写共享 ANI 或重复首帧音效。
-                if self.clip.looping && clip.frame == 0 && sub.clock.clip.frames.len() == 1
+                if self.clip.looping && layer.clip.frame == 0 && sub.clock.clip.frames.len() == 1
                     && sub.clock.clip.duration_ms() >= self.clip.duration_ms()
                 {
                     sub.clock.phase_end = Some(0);
                 }
-                layers.push((sub, *offset));
+                layers.push((sub, layer.offset));
                 *next += 1;
             }
         }
@@ -271,7 +280,7 @@ impl Motion {
         for (sub, _) in layers.iter_mut() {
             sub.clock.advance(now)?;
         }
-        layers.retain(|(sub, _)| !sub.clock.finished);
+        layers.retain(|(sub, _)| !sub.clock.finished || !sub.clock.detach_on_finish);
         Ok(())
     }
 }
@@ -428,6 +437,7 @@ struct Template {
     summon_skill: Option<Box<summoner::SkillData>>,
     casillas: Option<Box<summoner::Casillas>>,
     cold: Option<Arc<cold_boy::Parameters>>,
+    hakudo: Option<Arc<hakudo::Parameters>>,
     rebirth: Option<Arc<rebirth_zealot::Parameters>>,
     leader: Option<Box<rebirth_leader::Parameters>>,
     attack_armor: Option<i32>,
@@ -469,6 +479,8 @@ struct Template {
     naias: Option<Box<naias::Parameters>>,
     higher_spirit: Option<Box<higher_spirit::Parameters>>,
     lower_spirit: Option<Arc<lower_spirit::Parameters>>,
+    spirit_death: Option<Box<lower_spirit::Death>>,
+    minimum_image_rate: Option<f32>,
     doll: Option<Arc<provocation_doll::Parameters>>,
     motion_scale: f32,
     seal: Option<seal_stone::Parameters>,
@@ -476,6 +488,7 @@ struct Template {
     act_resources: act_effects::Resources,
     proc_action: Option<Arc<proc_action::Definition>>,
     come_in: Option<Box<come_in::Entry>>,
+    nugol: Option<Box<nugol::Parameters>>,
     custom:BTreeMap<usize, Motion>,
     speech: speech::Lines,
     ai_sound: Option<Box<ai_sound::Sounds>>,
@@ -532,16 +545,19 @@ struct Template {
     die_effect: Option<[i32; 3]>,
 }
 pub struct Monster {
+    training: Option<TrainingTarget>,
     casillas: Option<Box<summoner::Slash>>,
     summoner_support: Option<Box<summoner_support::Orders>>,
     cold: Option<Box<cold_boy::Instance>>,
     palm_flight: Option<Box<body_hit::PalmFlight>>,
     throw_rebound:Option<(i32,[i32;2])>,
     throw_wall:bool,
+    hakudo: Option<Box<hakudo::Instance>>,
     rebirth: Option<Box<rebirth_zealot::Instance>>,
     leader: Option<Box<rebirth_leader::Instance>>,
     nen_guard: bool,
     ice_wall: bool,
+    nugol: Option<Box<nugol::Instance>>,
     starfish: starfish::Instance,
     white: Option<Box<lugaru::White>>,
     healing_particle: Option<Arc<crate::particle_scene::GraphicSource>>,
@@ -798,10 +814,11 @@ impl Throw {
                     continue;
                 }
                 let object = Projectile::load(pvf, row.object, &source)?;
-                if let Some(life) = object.lifetime() {
+                if let Some(life) = object.lifetime().or_else(|| object.ends_on_landing_animation().then_some(-1)) {
                     result.push(Self {
+                        // 509D6A 的球体走方向 4，15h 也必须与创建者的 04 一致。
+                        reverse: object.ends_on_landing_animation().then_some(false),
                         object,
-                        reverse: None,
                         after_frame: row.frame,
                         yaw:0,
                         life,
@@ -907,20 +924,7 @@ impl Template {
             element,
             properties,
         };
-        // CNTauArmy 83DCC8..83DDB8 以首列百分比缩放主体和装配的 EQU，零值走默认分支。
-        let motion_scale = match info.monster_index {
-            // 848FA0…849054 以召唤技能等级插值，主体和各装备层同步缩放。
-            id @ 900..=904 if summon_level>0 => summoner::scale(&mob,id,summon_level)?,
-            // 80809F、808105 分别通过 470DA0、45E4C0 缩放普拉塔尼主体和灯光装备。
-            3001 => 1.5,
-            // 844D04..844D3E 用第十三号参数同步缩放机械牛、斧和灯光。
-            17 => mob.field("[int data]")?.integer(13)? as f32 * 0.01,
-            11 | 16 => match mob.last("[int data]").map(|r| r.integer(0)).transpose()?.unwrap_or(0) {
-                0 => 0.8,
-                percent => percent as f32 * 0.01,
-            },
-            _ => 1.,
-        };
+        let motion_scale = motion_scale::initial(&mob, info.monster_index, summon_level)?;
         // 905F12 先收集 MOB 声明，派生构造通过 +43C → 4C83C0 替换相同部位。
         let mut equipment = BTreeMap::new();
         let declared = mob.equipment()?.into_iter().map(|path| (path, None));
@@ -998,10 +1002,10 @@ impl Template {
                     .with_context(|| owner.clone())?;
                 for sub in &presentation.sub {
                     if let Some(clip) = crate::passive_object::AttachedClip::for_motion(pvf, &owner, sub)? {
-                        attached.push((clip, sub.offset));
+                        attached.push(motion_scale::Layer::action(clip, sub.offset));
                     }
                 }
-                attached.sort_by_key(|(clip, _)| clip.frame);
+                attached.sort_by_key(|layer| layer.clip.frame);
                 speech = presentation.take_speech();
                 sounds = presentation.into_sounds();
                 triggers =
@@ -1051,17 +1055,17 @@ impl Template {
             if !source.ends_with(".ani") {
                 return Ok(None);
             }
-            let mut clip = if matches!(tag, "[sit motion]" | "[attack motion]") && pvf.find(&source).is_err() {
+            let (mut clip, body_images) = if matches!(tag, "[sit motion]" | "[attack motion]") && pvf.find(&source).is_err() {
                 // 51255D 保存坐起 ACT。AE82B1 即使未装入帧也有主体，4C968C 仍会请求状态 1。
                 if !sit_action {
                     return Ok(None);
                 }
-                AnimationClip { frames: Vec::new(), looping: false }
+                (AnimationClip { frames: Vec::new(), looping: false }, Default::default())
             } else {
-                let Some(clip) = crate::passive_object::ResourceCheck::default().animation(pvf, &source)? else {
+                let Some(ani) = crate::passive_object::ResourceCheck::default().animation_source(pvf, &source)? else {
                     return Ok(None);
                 };
-                Arc::unwrap_or_clone(clip)
+                (AnimationClip::from_animation(&ani)?, crate::animation::bounds::BodyMotion::read(&ani))
             };
             clip.scale_boxes(motion_scale);
             let mut kinds = kinds.borrow_mut();
@@ -1118,13 +1122,14 @@ impl Template {
             Ok(Some(Motion {
                 declaration: (tag.to_owned(), index),
                 layer_priorities,
-                equipment_slots, body_clip, equipment_boxes, independent_layers,
+                equipment_slots, body_clip, body_images, equipment_boxes, independent_layers,
                 command_only,
                 queries_passive,
                 creations,
                 movement,
                 colors: changes.colors,
                 destroy: changes.destroy,
+                motion_scale,
                 attached,
                 sounds,
                 speech,
@@ -1201,7 +1206,9 @@ impl Template {
         };
         if let Some(row) = mob.last("[attack motion]").or(attack_action) {
             for i in 0..row.values.len() {
-                let Some(mut motion) = motion("[attack motion]", i)? else {
+                // 7EC904、7EDD57 的空攻击槽转到同一份 SpineOut，不丢失原选招行号。
+                let source = if id==1085 && matches!(i,1|2) {motion("[etc motion]",5)?}else{motion("[attack motion]", i)?};
+                let Some(mut motion) = source else {
                     continue;
                 };
                 attack_motion::attack_layers(pvf, &mob, &path, id, i, &mut motion)?;
@@ -1244,7 +1251,7 @@ impl Template {
                     cooltime: cooltimes.get(i).copied().unwrap_or_default(),
                     motion,
                     attack,
-                    particle_packet: throws.len() > before_native || matches!(id,1041..=1043)
+                    particle_packet: throws.len() > before_native || throws.iter().any(|t| t.object.ends_on_landing_animation()) || matches!(id,1041..=1043)
                         || native_rtti::hollow_eye(id) && i == 2,
                     throws,
                 });
@@ -1313,6 +1320,7 @@ impl Template {
         }
         // 514B66、50F845。只展开当前攻击实际引用的附加 ACT，按原下标去重，允许自环。
         let mut custom=BTreeMap::new();
+        let nugol=nugol::Parameters::load(pvf,id,&mob,motion,&mut custom)?;
         let casillas = summoner::Casillas::load(pvf, id, &mob, &path, level.into(), motion, &mut custom)?;
         if id==1033 {custom.insert(0,motion("[etc motion]",0)?.context("missing ExpensiveToy Casting")?);}
         if id == 1038 {
@@ -1383,6 +1391,7 @@ impl Template {
             let value=load_motion(tag,index,Some(&file))?.with_context(||format!("missing motion {file}"))?;
             action_files.insert((slot,file),Arc::new(value));
         }
+        let hakudo = hakudo::Parameters::load(pvf,id,basis,&mob,load_motion)?;
         let mut layer_motions = BTreeMap::new();
         if !layer_slots.borrow().is_empty() {
             let count = mob.last("[etc motion]").map_or(0, |row| row.values.len());
@@ -1404,6 +1413,7 @@ impl Template {
             .flatten();
         Ok(Self {
             cold: cold_boy::Parameters::load(pvf,id,basis,level.into(),&mob)?,
+            hakudo,
             rebirth: rebirth_zealot::Parameters::load(pvf, id, basis, &mob)?,
             leader: rebirth_leader::Parameters::load(pvf, id, &mob)?,
             attack_armor: mob.attack_super_armor()?,
@@ -1453,6 +1463,8 @@ impl Template {
             illusion,
             nen_flower,
             lower_spirit: lower_spirit::Parameters::load(pvf,id,summoned,motion)?,
+            spirit_death: lower_spirit::Death::load(pvf, id)?,
+            minimum_image_rate: motion_scale::minimum_image_rate(&mob, id)?,
             doll: provocation_doll::Parameters::load(pvf,id,load_motion)?,
             native_appendages: native_appendages::Parameters::load(pvf,id, &mob, motion)?,
             motion_scale,
@@ -1464,6 +1476,7 @@ impl Template {
             proc_action,
             seal,
             come_in,
+            nugol,
             custom,
             szak_guard,
             escape_time,
@@ -1539,7 +1552,7 @@ impl Template {
             State::ComeIn => self.come_in.as_ref().map(|entry| &entry.motion),
             State::Moving => self.walk.as_ref(),
             State::Knockback(i) => self.damage[i].as_ref(),
-            State::Held => self.damage[0].as_ref(),
+            State::Held => self.damage[0].as_ref().or(self.damage[1].as_ref()),
             State::Damage | State::Down => self.down.as_ref(),
             State::Sitting => self.sitting.as_ref(),
             State::Jump(_) => self.jump_motion.as_deref(),
@@ -1963,8 +1976,8 @@ impl Battle {
             if controller {
                 m.take_control(now)?;
                 if m.info.monster_index==904 {m.measure_spirits(&party);}
-                if m.control.pending_sweep {
-                    m.finish_boss_sweep()?;
+                if m.control.pending_sweep.is_some() {
+                    m.finish_sweep()?;
                 }
                 m.check_lifetime(now)?;
             }
@@ -2086,6 +2099,7 @@ impl Battle {
             if let Some((target, x)) = legion_order {
                 self.order_legion(target, x, now)?;
             }
+            if self.monsters[i].nugol.is_some(){self.resolve_nugol(i,now,controller)?;}
             if self.monsters[i].starfish_actor() { self.resolve_starfish(i, player, now, controller)?; }
             if self.monsters[i].white.is_some() { self.resolve_white_healing(i, now)?; }
             if self.monsters[i].info.monster_index==1033 {self.expensive_toy_buff(i);}
@@ -2240,16 +2254,19 @@ impl Monster {
         let state = if data.come_in.is_some() { State::ComeIn } else { State::Waiting };
         let animation = CNRDAnimation::new(data.motion(state).clip.clone(), now)?;
         let mut monster = Self {
+            training: None,
             tree: data.dendroid.as_deref().map(dendroid::Instance::new),
             garden: Default::default(),
             cold: data.cold.as_ref().map(|_|Box::default()),
             palm_flight:None,
             throw_rebound:None,
             throw_wall:false,
+            hakudo: data.hakudo.as_ref().map(|_|Box::default()),
             rebirth: rebirth_zealot::Instance::new(&data, now),
             leader: data.leader.as_ref().map(|_| Box::new(rebirth_leader::Instance::new(now))),
             nen_guard: false,
             ice_wall: false,
+            nugol: data.nugol.as_ref().map(|_|Box::default()),
             starfish: Default::default(),
             white: data.white_levels.map(|_| Box::new(lugaru::White::new())),
             healing_particle: None,
@@ -2418,6 +2435,7 @@ impl Monster {
         }
         monster.init_vilmark(now)?;
         monster.objects.install_native_monster(monster.identity(),monster.info.monster_index.into(),monster.info.monster_type,true);
+        if monster.nugol.is_some() { monster.init_nugol(now)?; }
         monster.init_starfish(now)?;
         monster.init_native_appendages(now)?;
         monster.init_cosmofiend_feedback();
@@ -2425,6 +2443,7 @@ impl Monster {
         monster.init_lower_spirit();
         // 7BF970→872C30 的父类反馈在两种派生构造均调用，控制副本也播放原出生声。
         monster.install_ice_tiger();
+        if monster.hakudo.is_some() {monster.native.first_target_sound=Some("HAKUDO_MEET");}
         if monster.data.amazones_voice.is_some() { monster.native.first_target_sound=Some("R_AMAZONES"); }
         if monster.doll_master.is_some(){monster.native.sound_groups.push((0x4d5c,Some("DOLL_FLOAT_LOOP")));}
         if monster.data.succubus.is_some() {monster.native.sounds.push("SUCCUBUS_01");}
@@ -2566,11 +2585,12 @@ impl Monster {
     /// 半霸体只改变自身的保护条件，不影响其他来源。
     fn other_armor(&self) -> bool {
         // 828860 创建 CNSuperArmor，8288B7 挂接，8289A7 在退出状态八时解除。
-        self.attack_armor().is_some()
+        self.training.is_some_and(|t| t.armor) || self.attack_armor().is_some()
             || self.info.monster_index == 50083
             || self.info.monster_index == 1030 && (self.cold_protected() || matches!(self.state,State::Attack(i) if self.data.skills[i].index==3))
             || self.shouting() || self.bones.is_some() && matches!(self.state, State::Attack(i) if self.data.skills[i].index==3)
             || self.grab_pose().is_some()
+            || self.hakudo.as_ref().is_some_and(|s| s.armor)
             || self.hunter_armor()
             || self.knight_attack_armor()
             || (native_rtti::soul_eter(self.info.monster_index)
@@ -2644,7 +2664,7 @@ impl Monster {
         let motion = self.changed_motion.as_deref()
             .unwrap_or_else(|| self.attack_motion.body(&self.data, self.state));
         for (sub, _) in &mut self.attached {
-            if motion.attached.iter().any(|(clip, _)| clip.owns(&sub.clock)) {
+            if motion.attached.iter().any(|layer| layer.action_owns(&sub.clock)) {
                 sub.clock.set_action_size(size);
             }
         }
@@ -2724,6 +2744,7 @@ impl Monster {
     }
     /// 05 接收仍应用同一套动作和触发帧。原入口检查 4A8E70 的附加不能由接收端另建一次。
     fn switch_from(&mut self, state: State, now: i32, seek: Option<i32>, received:bool) -> Result<()> {
+        let state=if self.nugol.is_some(){self.nugol_state(state)}else{state};
         let state=if !received && self.info.monster_index==904 {self.king_state(state)} else {state};
         // 81FFCD…81FFEA 在 +238 入口拒绝计时未满的精神攻击，05 和本地选招都走此门。
         if self.lotus.is_some() && matches!(state,State::Attack(i) if self.data.skills[i].index==16)
@@ -2744,6 +2765,9 @@ impl Monster {
         {
             if !matches!(state, State::Knockback(_) | State::Damage) {
                 self.reaction.clear();
+            }
+            if state == State::Held && let Some(summon) = &mut self.summon {
+                summon.launch = None;
             }
             if state==State::Down {self.goblin_death_alert();}
             self.death = (state == State::Down && !self.summon.as_ref().is_some_and(|s| s.exiting))
@@ -2767,6 +2791,7 @@ impl Monster {
             self.start_attack_motion(now);
             self.attack_motion.emerging = emerging;
             self.changed_motion = self.action_files.get(&self.action_slot(state)).cloned();
+            if let Some(motion) = self.dog_motion(state) { self.changed_motion=Some(motion); }
             if state==State::Moving && self.rider.as_ref().is_some_and(|s|s.phase>0){
                 self.changed_motion=Some(self.data.horse.as_ref().unwrap().dash.clone());
             }
@@ -2785,6 +2810,7 @@ impl Monster {
                 self.animation.set_speed(speed)?;
             }
             let previous = std::mem::replace(&mut self.state, state);
+            if self.nugol.is_some(){self.enter_nugol(previous, now)?;}
             self.enter_ice_tiger(previous);
             if self.starfish_actor() {
                 self.enter_starfish(previous, now)?;
@@ -2807,7 +2833,15 @@ impl Monster {
             if self.doll_master.is_some() {self.enter_doll_master(previous,now)?;}
             self.enter_script_armor(now);
             self.enter_ready_layers(now)?;
+            // 83EB6E…83EB99 在状态 8 重置 +300C，原槽二另播咆哮。
+            if let State::Attack(i) = state && native_rtti::tau_beast(self.info.monster_index) {
+                self.native.fired = false;
+                if self.data.skills[i].index == 2 {
+                    self.native.sounds.push("R_TAU_TALK");
+                }
+            }
             if self.cold.is_some() { self.enter_cold(previous, now)?; }
+            if self.hakudo.is_some() { self.enter_hakudo(previous, now); }
             if self.rebirth.is_some() { self.enter_rebirth(previous, now)?; }
             if self.leader.is_some() { self.enter_leader(now); }
             self.enter_rider(previous,now);
@@ -2829,6 +2863,7 @@ impl Monster {
             self.enter_overgrowth(previous,now)?;
             if self.tree.is_some() {self.enter_tree(previous,now)?;}
             self.refresh_instance_clip();
+            self.update_health_image_rate();
             if state != State::Moving {
                 self.walking_velocity = [0.; 2];
             }
@@ -3050,7 +3085,9 @@ impl Monster {
         }
         let walk = walk.into();
         let rate = self.movement_rate();
-        let parameters = walking_parameters([1.; 2])?;
+        let parameters = if self.state==State::Custom(7) && let Some(p)=&self.data.nugol {
+            p.speed.map(|speed| crate::character::movement::MovementAxisParameters{straight_speed:speed,diagonal_speed:speed,acceleration:0})
+        } else {walking_parameters([1.; 2])?};
         let mut footprint = self.footprint();
         let mut remaining = dt;
         // 只细分匀速位移。按游戏时钟的整毫秒交错推进两轴，拐角和斜转直不会等到下次绘制。
@@ -3457,13 +3494,33 @@ impl Monster {
         let owner = source.filter(|id| id[0] == 0x111).map(|id| id[1]);
         if controller && !display_only && !preview && !self.absorbs_light(&attack) {
             if damaging { self.record_active_attacker(source); }
+            if object.is_none() && immediate.is_none() && Some(attacker)==r.network_identity {
+                use crate::character::equipment_effects::damage::{target_request,TargetRequest};
+                match target_request(r.resources.worn_ids[9],r.action.current_attack_skill,self.hp,||r.damage.random_value()) {
+                    Some(TargetRequest::Hp(hp))=>self.hp=self.requested_hp(hp,now)?,
+                    Some(TargetRequest::Status(kind, level, duration)) => {
+                        use crate::character::active_status::ActiveStatusSource;
+                        let target = self.identity();
+                        let source = ActiveStatusSource::character(r)?;
+                        let resistance = self.resistance(kind);
+                        let states = self.monster_statuses(&r.resources.statuses);
+                        if let Some(slot) = states.registered_status(
+                            kind, level, Some(duration), u32::from(target[0]), resistance,
+                            || r.damage.random_value(),
+                        ) && states.set_monster(kind, &slot, source, now)? {
+                            states.outgoing.push(source.packet(target, &slot));
+                        }
+                    }
+                    None=>{}
+                }
+            }
             self.attack_statuses(r, &attack, attacker, None, now)?;
         }
         let mut event = DamageEvent::initial_character(
             seed,
             100,
             HitDirectionContext::back_attack(&attack, hit.direction, facing(self.right)),
-            matches!(self.state, State::Attack(_)),
+            self.training.is_some_and(|t| t.counter) || matches!(self.state, State::Attack(_)),
         );
         event.target_rate_categories = self.data.armor_rates;
         event.hp_damage_addition = attack.weakness_damage(
@@ -3494,6 +3551,16 @@ impl Monster {
         if Some(attacker) == r.network_identity {
             r.apply_equipment_hit(&mut input, self.position());
         }
+        if Some(attacker) == r.network_identity || object.is_some_and(|i| player.objects.instances[i].gunner_bullet || (r.action.current_attack_skill >= 0 && input.attack.weapon_damage_apply)) {
+            r.resources.equipment_damage.specific.attack(
+                r, &mut input, self.position()[2],
+                Some((self.info.monster_index, &self.display().categories, self.data.weight)),
+            );
+        }
+        // 道场设置作用于这次攻击的副本。本体和独立物件仍由公共暴击公式计算倍率与随机序列。
+        if self.training.is_some_and(|t| t.critical) {
+            input.attack.critical_hit = 100. + input.defender.critical_resistance.max(0.);
+        }
         // 80A090 的防御响应 2 抑制普通命中特效，仍按其非零比例扣血。
         if self.absorbs_light(&attack) {
             let mut value=input.calculate(&mut InitialEnvironment)?;
@@ -3518,7 +3585,9 @@ impl Monster {
         if controller && self.knight.is_some() { self.knight_reflect(&attack,value.damage,r,hit.bounds,now); }
         self.lakius_critical(&mut value);
         if preview {return Ok(Some(value));}
-        if controller {self.native_damage_contact(value.damage);self.shavante_damage(value.damage, now);}
+        if controller {self.native_damage_contact(value.damage);self.shavante_damage(value.damage, now);
+            if let Some(s)=&mut self.nugol {s.damage=s.damage.wrapping_add(value.damage);}
+        }
         let percent = response.damage_percent;
         if percent==0 {value.damage=0;}else if damaging && percent!=100 {
             input.event.damage_percent=percent;
@@ -3573,7 +3642,7 @@ impl Monster {
                     Some(crate::character::active_status::StatusAttack::LIGHTNING)
                 )
             {
-                states.lightning_hit(owner, hit.bounds);
+                states.lightning_hit(owner, hit.bounds, || player.runtime.damage.random_value());
             }
         }
         Ok(Some(value))
@@ -3805,9 +3874,10 @@ impl Monster {
                 event,
                 rules: rules.clone(),
             };
+            r.resources.equipment_damage.specific.defend(r, &mut input, attacker_flags & 0x11 != 0x11, false);
             r.resources
                 .equipment_damage
-                .defend(&mut input, r.hp.value, || r.attributes.integer("[hp max]"))?;
+                .defend(&mut input, r.hp.value, r.resources.statuses.mode, || r.attributes.integer("[hp max]"))?;
             let mut result = crate::combat::character_hit::calculate_defended(player,&mut input,&mut InitialEnvironment)?;
             let r=&mut player.runtime;
             let before = r.hp.value;
@@ -3837,6 +3907,7 @@ impl Monster {
                 .iter()
                 .any(|s| s.status != crate::attack::AttackActiveStatus::default().status)
         {
+            context.contact=Some(hit.bounds.temporary_contact());
             events.extend(context.hit_events(
                 before_hit,
                 r.hp.value,
@@ -3871,6 +3942,7 @@ impl Monster {
             .max(0);
         self.enchantments.retain(|e| !e.expired(now));
         self.sync_action_size(now);
+        self.update_health_image_rate();
         if self.death.is_some() && self.data.last_action.is_some() {
             self.advance_last_action(party.controller, party.before.iter().chain(party.after))?;
         }
@@ -3930,6 +4002,9 @@ impl Monster {
             self.check_captor(party);
             self.advance_brawler_target(now,map);
             self.sync_hold(now, party.controller)?;
+            if !paused && self.state == State::Held && self.act_vertical.is_some() {
+                self.advance_act_height(dt, party.controller)?;
+            }
             let held = held || self.state == State::Held;
             let paused=paused || held;
             if !paused && self.knight.is_some() { self.advance_knight(player, party, apcs, map, dt, now)?; }
@@ -3943,6 +4018,9 @@ impl Monster {
             if !paused && self.knight.is_some() && self.hp > 0 {
                 self.knight_attack_frame(now, party.controller, &mut entered)?;
                 self.advance_legion(party.controller, player, now)?;
+            }
+            if !paused && self.hakudo.is_some() && self.hp>0 {
+                self.advance_hakudo(player,party.others,map,party.controller,now,&mut entered)?;
             }
             if !paused && self.tree.is_some() { self.advance_tree(player,party,apcs,now)?; }
             if !paused {self.advance_fallen_guardian(player,party,apcs,now)?; self.advance_naias(player,party,now)?;}
@@ -3993,7 +4071,10 @@ impl Monster {
                     self.lugaru_mode(player, party, apcs, now)?;
                     if self.state != previous { entered.clear(); }
                 }
-                if self.zombie.is_some() && self.native_ai_mode_due(now) { self.zombie_mode(now)?; }
+                if self.zombie.is_some() && self.native_ai_mode_due(now) {
+                    self.zombie_mode(now)?;
+                    self.check_growth(player, party.others);
+                }
                 if self.hunter.is_some() && self.native_ai_mode_due(now) {
                     self.hunter_mode(self.live_target(player,party,apcs).map(|(_, p)|p),now)?;
                 }
@@ -4066,6 +4147,12 @@ impl Monster {
                 self.advance_hunter(player,party,apcs,now)?;
             }
             self.advance_layers(&entered, now)?;
+            if !paused && self.nugol.is_some() && self.hp>0 {
+                let previous=self.state;
+                let target=self.live_target(player,party,apcs).map(|(_,p)|p);
+                self.advance_nugol(player,party,map,now,dt,&entered,target)?;
+                if previous!=self.state{entered.clear();}
+            }
             if !paused && self.info.monster_index==904 {self.king_attack_layers(now,party.controller)?;}
             if !paused && self.data.escape_time.is_some() {self.advance_buffalo_layers(player,now,&mut entered)?;}
             if !paused && self.drake.is_some() {
@@ -4349,7 +4436,10 @@ impl Monster {
             let sleeping = states.has(ActiveStatus::Sleep);
             if states.immobilized() || sleeping {
                 self.walking_velocity = [0.; 2];
-                if sleeping && party.controller && !states.immobilized() {
+                // 眩晕只阻止自主行动。状态 3、4 仍须结算硬直、落地和反弹。
+                if party.controller && states.has(ActiveStatus::Stun) {
+                    self.finish_reaction(now)?;
+                } else if sleeping && party.controller && !states.immobilized() {
                     self.advance_sleep(now)?;
                 }
                 return Ok(());
@@ -4523,6 +4613,8 @@ impl Monster {
         let contact_slot = match contact_state {
             State::Attack(i) => Some(i),
             State::Jump(_) => self.data.attack_slot(1),
+            State::Custom(0|3|7) if self.nugol.is_some()=>self.installed_attack,
+            State::Moving | State::Waiting if self.hakudo_dog() => self.installed_attack,
             _ => self.wing_bite_slot(),
         };
         if contact_slot.is_some() || special_contact {
@@ -4539,7 +4631,8 @@ impl Monster {
                 .map(|f| (f, true))
                 .chain(active.map(|f| (f, false)))
             {
-                if entering && self.act_movement.as_ref().filter(|e|e.evaluated)
+                let reset_spine = entering && self.reset_nugol_contact(f);
+                if reset_spine || entering && self.act_movement.as_ref().filter(|e|e.evaluated)
                     .map_or_else(||motion.resets.contains(&f),|e|e.resets.contains(&f)) {
                     self.consumed = false;
                     self.champion_contacts.clear();
@@ -4688,6 +4781,7 @@ impl Monster {
         if !party.controller {
             return Ok(());
         }
+        if self.nugol_busy() && matches!(self.state, State::Waiting | State::Custom(_)) {return Ok(())}
         if self.tree_busy(now)? || self.shouting() { return Ok(()); }
         if self.casillas.is_some() && self.next_slash(now)? {return Ok(())}
         if self.info.monster_index == 1034 || self.cold_protected() {
@@ -4940,7 +5034,7 @@ impl Monster {
             else {self.tracking_walk(map, target, now, draw)};
         if choose_jump && self.try_warrior_jump(map,walk,now,draw)? {return Ok(())}
         // 冷却中的动作不参与抽取，避免随机通过范围检查时把同一条移动命令反复切回待机。
-        if check_attack(self) || (!periodic && now.wrapping_sub(self.next_attack) >= 0) {
+        if !self.hakudo_dog() && (check_attack(self) || (!periodic && now.wrapping_sub(self.next_attack) >= 0)) {
             // 500550、500562 在 501967 前已提交速度。沿用实际可通行方向检查前后攻击范围。
             self.walk_velocity(map, walk, 0)?;
             let mut candidates = Vec::new();
@@ -5109,6 +5203,17 @@ impl Monster {
     }
 }
 
+/// MAP 常规行和条件行的怪物类型。练习场与普通房间使用相同的编号。
+fn map_monster_type(kind: &str) -> Result<u8> {
+    match kind {
+        "[normal]" => Ok(0),
+        "[champion]" => Ok(1),
+        "[super champion]" => Ok(2),
+        "[boss]" => Ok(3),
+        other => anyhow::bail!("unknown monster type {other}"),
+    }
+}
+
 impl MapCatalog {
     /// DungeonLoader 读取八个整数和复制、类型两组声明。返回本房所有行及下一可用实例编号。
     pub fn monster_rows(
@@ -5164,13 +5269,7 @@ impl MapCatalog {
                 row.level
             };
             ensure!((1..=255).contains(&level), "invalid monster level {level}");
-            let kind = match row.monster_type.kind.as_str() {
-                "[normal]" => 0,
-                "[champion]" => 1,
-                "[super champion]" => 2,
-                "[boss]" => 3,
-                other => anyhow::bail!("unknown monster type {other}"),
-            };
+            let kind = map_monster_type(&row.monster_type.kind)?;
             for _ in 0..copies {
                 let monster = MapMonster {
                     prefix: 0,

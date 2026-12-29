@@ -281,6 +281,21 @@ impl CharacterRuntime {
         }
         Ok(())
     }
+    /// 46E6A6…46E882 只在目标控制端申请状态 3。其他席位沿 05 重放，不再随机受击动作。
+    pub fn equipment_knockback(&mut self, owner_knockback: bool) {
+        if !self.controlling || self.hp.dead { return; }
+        let index = if owner_knockback {
+            1 - self.damage.knockback_motion
+        } else {
+            (self.damage.random_value() & 1) as i32
+        };
+        let args = DamageRuntime::equipment_knockback_arguments(
+            self.resources.motions.attack.clone(), self.resources.facing,
+            index, self.attributes.hit_stun.integer(),
+        );
+        self.queue.request(CharacterState::Knockback, args, 3, true, false);
+    }
+
     /// 返回本击实际选中的反应。远端只识别反应，状态仍由受击控制端的 05h 提交。
     pub fn request_living_hit(
         &mut self,
@@ -802,4 +817,15 @@ pub(crate) struct Fall {
     pub distance: i32,
     pub landed: bool,
     pub frame: Option<i32>,
+}
+
+impl DamageRuntime {
+    /// 46E7B5 与 46E85C 只改本次击退的类型和第六项，不改变目标下一次攻击。
+    pub(crate) fn equipment_knockback_arguments(
+        mut attack: AttackInfo, direction: MovementDirection, index: i32, rigidity: i32,
+    ) -> Vec<i32> {
+        if attack.hit_attack_type == 2 { attack.hit_attack_type = 3; }
+        attack.knuck_back = 1;
+        Self::knockback_arguments(&attack, direction, index, rigidity)
+    }
 }

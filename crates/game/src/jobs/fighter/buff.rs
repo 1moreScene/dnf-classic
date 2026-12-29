@@ -91,6 +91,7 @@ pub(in crate::jobs) fn finish(
                 value: (f64::from(value) * sign * f64::from(0.1_f32)) as f32,
             });
         }
+        effect.register_skill(7);
         resources.play("BUFF_FATAL_POINT");
         return Ok(());
     }
@@ -114,6 +115,8 @@ pub(in crate::jobs) fn finish(
         // 6F9DA2 的 34h 是 4F5920 的构造参数，+50 挂接时没有传入图标。
         effect.ending = true;
         effect.clear_on_death = false;
+        // 6F9F77 → 6F9F85 的第三实参为零。6E2A60 另挂的范围减伤才允许驱散。
+        effect.dispellable = false;
         effect.duration = skill.level_data(7,skill.level,Some(env));
         resources.play("FT_NEN_TIGER");
         return Ok(());
@@ -147,6 +150,7 @@ pub(in crate::jobs) fn finish(
             value: (f64::from(speed) * f64::from(-0.001_f32)) as f32,
         },
     ];
+    effect.register_skill(5);
     resources.class_hit_scale =
         (f64::from(skill.static_data(1, Some(env)) as f32) * f64::from(0.01_f32)) as f32;
     resources.play("BUFF_POWERFIST");

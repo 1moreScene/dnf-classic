@@ -1,4 +1,6 @@
 //! 用洛兰实景和原始穿戴快照验证派生装备、库存、聊天和攻击属性。
+mod soldoros;
+mod native;
 use super::*;
 use crate::{font::Font, game_ui::GameUi};
 use dnf_game::character::action_entry::ActionEntryEnvironment;
@@ -7,7 +9,7 @@ use dnf_game::combat::damage::AttackerDamageProperties;
 use dnf_protocol::{
     inventory::Item,
     nudp::{FLUSH_MS, NUDPCore, PeerMessage},
-    peer::{HitPacket, ObjectMessage, TIMED_EQUIPMENT},
+    peer::{HitPacket, ObjectMessage, EQUIPMENT_STATUS},
     player::{CharacterDetails, CharacterStats, EquippedItem},
 };
 
@@ -163,31 +165,31 @@ fn soul_chaser_party() -> Result<()> {
     let active = attack_values(&owner)?;
     assert_ne!(active, baseline);
     assert_eq!(attack_values(&peer.others[0].active)?, baseline);
-    let packet = TimedEquipmentPacket::decode_body(&source.outgoing[0].body)?;
-    assert_eq!(packet.remaining_ms, 60_000);
+    let packet = EquipmentStatusPacket::decode_body(&source.outgoing[0].body)?;
+    assert_eq!(packet.state, EquipmentState::Timed(60_000));
     for bad in [
-        TimedEquipmentPacket {
+        EquipmentStatusPacket {
             owner: [0x111, 10],
             ..packet
         },
-        TimedEquipmentPacket {
+        EquipmentStatusPacket {
             seed: packet.seed ^ 1,
             ..packet
         },
-        TimedEquipmentPacket { slot: 9, ..packet },
-        TimedEquipmentPacket {
+        EquipmentStatusPacket { slot: 9, ..packet },
+        EquipmentStatusPacket {
             item: 20110,
             ..packet
         },
-        TimedEquipmentPacket {
-            remaining_ms: 60_001,
+        EquipmentStatusPacket {
+            state: EquipmentState::Timed(60_001),
             ..packet
         },
     ] {
         assert!(!peer.receive(9, bad.message(), &mut other, pvf)?);
     }
     assert!(!peer.receive(10, packet.message(), &mut other, pvf)?);
-    assert!(TimedEquipmentPacket::decode_body(&packet.message().body[..18]).is_err());
+    assert!(EquipmentStatusPacket::decode_body(&packet.message().body[..18]).is_err());
     assert_eq!(attack_values(&peer.others[0].active)?, baseline);
     source
         .outgoing
@@ -250,20 +252,20 @@ fn soul_chaser_party() -> Result<()> {
     let snapshot = source
         .outgoing
         .drain(..)
-        .find(|m| m.opcode == TIMED_EQUIPMENT)
+        .find(|m| m.opcode == EQUIPMENT_STATUS)
         .unwrap();
     assert_eq!(
-        TimedEquipmentPacket::decode_body(&snapshot.body)?.remaining_ms,
-        40_000
+        EquipmentStatusPacket::decode_body(&snapshot.body)?.state,
+        EquipmentState::Timed(40_000)
     );
     // 另一名接收者在离线后重建基准，不再收到撤销，也必须按剩余量自行到期。
     other.player.runtime.resources.now_ms = 20_100;
     assert!(
         source.receive(
             10,
-            TimedEquipmentPacket {
+            EquipmentStatusPacket {
                 owner: other.player.runtime.network_identity.unwrap(),
-                ..TimedEquipmentPacket::decode_body(&snapshot.body)?
+                ..EquipmentStatusPacket::decode_body(&snapshot.body)?
             }
             .message(),
             &mut owner,
@@ -276,7 +278,7 @@ fn soul_chaser_party() -> Result<()> {
     let stop = source
         .outgoing
         .drain(..)
-        .find(|m| m.opcode == TIMED_EQUIPMENT)
+        .find(|m| m.opcode == EQUIPMENT_STATUS)
         .unwrap();
     assert!(peer.receive(9, stop, &mut other, pvf)?);
     assert_eq!(attack_values(&peer.others[0].active)?, baseline);

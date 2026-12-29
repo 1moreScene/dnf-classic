@@ -51,7 +51,7 @@ impl Monster {
             .common_skills
             .remove_one_dispellable(&mut runtime.resources.enchantments);
         if buff {
-            target.flush_super_armor()?;
+            target.flush_dispel()?;
         }
         let status = POSITIVE
             .into_iter()

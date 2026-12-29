@@ -32,6 +32,9 @@ pub struct AttackerDamageProperties {
     pub critical_damage_multiplier: f32,
     pub attribute_damage_multiplier: f32,
     pub final_damage_multiplier: f32,
+    /// 4FE6F2 读取属性来源的抗魔倍率，和攻击对象的 +17E 相互独立。
+    #[cfg_attr(feature = "probe", serde(default, skip_serializing_if = "Option::is_none"))]
+    pub exorcism_multiplier: Option<f32>,
     pub final_damage_bonus_percent: f32,
     pub final_damage_addition: f32,
 }
@@ -533,7 +536,7 @@ impl DamageCalculationInput {
         if let Some(addition) = self.event.hp_damage_addition {
             value += f64::from(addition);
         }
-        if let Some(multiplier) = self.event.stage_damage_multiplier
+        if let Some(multiplier) = self.event.stage_damage_multiplier.or(self.attacker.exorcism_multiplier)
             && self.attacker.attribute_source_flags & 0x111 == 0x111
         {
             value *= f64::from(multiplier);

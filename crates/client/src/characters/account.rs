@@ -269,6 +269,8 @@ impl CharacterFlow {
         self.town = None;
         self.party = Default::default();
         self.worldmap = None;
+        self.practice = None;
+        self.training_load.cancel();
         self.dungeon = None;
         self.comic = None;
         self.game_ui = Default::default();

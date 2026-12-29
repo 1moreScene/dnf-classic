@@ -343,3 +343,37 @@ fn soulbringer_fields_distance() {
         }
     }
 }
+
+/// 用同一受益人核查 640C1A 与 640D0C 的属性和状态栏入口，包含非扫描帧、离开、场地清理。
+#[test]
+fn status_icon_khazan_recipient() -> Result<()> {
+    let (a, mut owner) = setup()?;
+    let (_, target) = setup()?;
+    for (index, team) in [(20011, 0), (20013, 1)] {
+        let mut at = point(2, team);
+        let mut fields = AuraChanges::default();
+        owner.objects.instances.clear();
+        owner.objects.create(Arc::new(ObjectDefinition::load(&a, index)?), [0.; 3], true, 0)?;
+        owner.objects.instances[0].install_khazan(250, 3, 7, 20000, &owner.runtime.attributes, 3)?;
+        for now in [0, 1, 250, 500] {
+            at.position[0] = if now == 250 { 500 } else { 0 };
+            fields.begin(&[at]);
+            fields.character(at.identity, &target.runtime);
+            fields.source(&owner.runtime, 3);
+            owner.objects.scan_object_auras(now, 0, &[at], &mut fields);
+            let applied = project(&mut fields);
+            assert_eq!(applied.len(), if now == 250 { 0 } else { 2 });
+            let registered = fields.status_changes(Some(at.identity), now).map(|(c, ms)| (c.kind, ms)).collect::<Vec<_>>();
+            if index == 20011 && now != 250 {
+                assert_eq!(registered, [(0, 0), (1, 0)]);
+            } else {
+                assert!(registered.is_empty());
+            }
+            assert!(fields.status_changes(owner.runtime.network_identity, now).next().is_none());
+            assert!(fields.status_changes(None, now).next().is_none());
+        }
+        fields.clear_installed();
+        assert!(fields.status_changes(Some(at.identity), 500).next().is_none());
+    }
+    Ok(())
+}

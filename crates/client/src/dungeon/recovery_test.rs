@@ -92,7 +92,7 @@ fn check_all_items(assets: &mut Assets, tsv: &str) -> Result<()> {
         actor.player.usage.mp.value = 1;
         actor
             .effects
-            .use_recovery(&mut actor.player, item, &assets.pvf, 0)?;
+            .use_recovery(&mut actor.player, item, None, &assets.pvf, 0)?;
         if let Some(kind) = status {
             // 47EDBD 是带符号比较。all -1 与指定异常的 -1 判定不同。
             let retained = item.cure.is_some_and(|r| r.status.is_none() && r.level < 1);
@@ -181,10 +181,12 @@ fn check_food(assets: &mut Assets) -> Result<dnf_protocol::peer::ActiveStatusPac
         a.player.runtime.resources.statuses.outgoing.clear();
         room.used_stackable(&mut a, &assets.pvf, 1061, 100, &mut Default::default())?;
         assert_eq!(a.player.runtime.has_active_status(Sleep), level == 44);
-        assert_eq!(
-            a.player.runtime.resources.statuses.outgoing.len(),
-            usize::from(level == 44)
-        );
+        // 4BF9E0 在 +42C 返回后仍发送 0E，时长归零时对端接收的是等级零的解除。
+        let packets = &a.player.runtime.resources.statuses.outgoing;
+        assert_eq!(packets.len(), 1);
+        assert_eq!(packets[0].status, Sleep as u8);
+        assert_eq!(packets[0].level, if level == 44 {25} else {0});
+        assert_eq!(packets[0].duration > 0, level == 44);
     }
     for frozen in [true, false] {
         if frozen {
@@ -238,6 +240,29 @@ fn check_factory_recovery(assets: &mut Assets) -> Result<()> {
             assert_eq!(a.player.usage.mp.value, 1 + mana * now / 1000);
         }
     }
+    // 两份恢复实例从同一时刻开始，一秒后短效结束，长效继续按累计量结算。
+    for id in [7175, 7176] {
+        a.player.runtime.assign_hp(1, true);
+        a.player.usage.mp.value = 1;
+        room.used_stackable(&mut a, &assets.pvf, id, 100, &mut times)?;
+        for now in [500, 1000, 150000, 300000, 300001] {
+            a.effects.advance_restores(&mut a.player, now)?;
+            let total = |max: i32| {
+                let burst = (max as f32 * 0.2) as i32;
+                (1 + burst * now.min(1000) / 1000 + now.min(300000) * 600 / 300000).min(max)
+            };
+            assert_eq!(a.player.runtime.hp.value, if id == 7175 {total(hp)} else {1});
+            assert_eq!(a.player.usage.mp.value, if id == 7176 {total(1000)} else {1});
+        }
+    }
+    for (id, duration) in [(1142, 600000), (2600022, 60000)] {
+        let (mut room, mut actor) = meteor_test::setup(assets, 0)?;
+        room.used_stackable(&mut actor, &assets.pvf, id, 0, &mut times)?;
+        for now in [0, duration - 1, duration] {
+            actor.effects.buffs.sync(&mut actor.player, &assets.pvf, now)?;
+            assert_eq!(actor.player.runtime.resources.motions.damage_type() == 1, now < duration);
+        }
+    }
     let group = a.catalog.1.stackables[&1032].cool_time;
     assert!(times.cooling(1032, group, 10099));
     assert!(!times.cooling(1032, group, 10100));
@@ -277,7 +302,7 @@ fn consumable_recovery() -> Result<()> {
             let mut fields = row.split('\t');
             let id = fields.next()?.parse().ok()?;
             let scope = fields.nth(1)?;
-            (matches!(scope, "恢复" | "派生恢复" | "派生恢复及属性变化")
+            (matches!(scope, "特殊状态解除" | "恢复" | "派生恢复" | "派生恢复及属性变化")
                 || scope.starts_with("恢复及属性变化"))
             .then_some(id)
         })
@@ -297,6 +322,20 @@ fn consumable_recovery() -> Result<()> {
     assert_eq!(actual, expected);
     check_all_items(&mut assets, &tsv)?;
     check_factory_recovery(&mut assets)?;
+    let source = room.combat.battle.monsters[0].object_candidate().context("missing monster")?;
+    for (id, level) in [(1174, 20), (1175, 40), (1176, 60), (1177, 20), (1178, 40), (1179, 60)] {
+        let rule = *a.catalog.1.stackables[&id].recovery.as_deref().unwrap();
+        a.player.limit_control(&assets.pvf, 1000, 0)?;
+        a.player.runtime.attach_object_appendage(&assets.pvf, source,
+            dnf_game::action::Appendage::MindControl([60, 500, 1]), 0)?;
+        for basis in [None, Some(0), Some(level + 1), Some(level)] {
+            a.effects.use_recovery(&mut a.player, rule, basis, &assets.pvf, 0)?;
+            let armed = basis != Some(level);
+            assert_eq!(a.player.skill_environment.limit_control_start.is_some(), armed || id < 1177);
+            assert_eq!(a.player.runtime.appendages.layers().next().is_some(), armed || id >= 1177);
+        }
+        a.player.runtime.leave_room_objects(0)?;
+    }
     let mut sleep = check_food(&mut assets)?;
     let mut times = StackableCoolTimes::default();
     let pvf = &assets.pvf;
@@ -587,5 +626,80 @@ fn consumable_recovery() -> Result<()> {
             .iter()
             .all(|s| s.owner == identity && !s.in_battle)
     );
+    // 两个不同物品的成功和失败由 18h 时间决定。远端仅重放一次，不能本地扣血或加血。
+    let now = a.player.runtime.resources.now_ms;
+    for (item, time, good) in [(7575, 150070, true), (2600011, 160051, false)] {
+        let coin = UseItemPacket { identity, item, time };
+        assert!(room.receive(11, coin.message(), &mut a, pvf)?);
+        assert!(!room.receive(11, coin.message(), &mut a, pvf)?);
+        let member = &mut room.others[0].active;
+        let before = member.player.effects.recovery.len();
+        let hp = member.player.runtime.hp.value;
+        let tick = now + 2000;
+        member.effects.advance_fortune_coins(&mut member.player, pvf, tick)?;
+        member.effects.advance_restores(&mut member.player, tick + 100)?;
+        assert_eq!(member.player.effects.recovery.len(), before + usize::from(good));
+        assert_eq!(member.player.runtime.hp.value, hp);
+    }
+    // 18h 只给使用者登记，接收席不能自行复活、主动创建冲击波或重放迟到的致死 HP。
+    let blessing = UseItemPacket { identity, item: 2600020, time: 170_100 };
+    assert!(room.receive(11, blessing.message(), &mut a, pvf)?);
+    assert!(!room.receive(11, blessing.message(), &mut a, pvf)?);
+    assert_eq!(a.effects.holy_blessing_remaining(now), None);
+    assert_eq!(room.others[0].active.effects.holy_blessing_remaining(now), Some(1_200_000));
+    for state in [0, 2, 2] {
+        let frame = Frame {
+            kind: 0, opcode: dnf_protocol::dungeon::CHANGE_CHARAC_LIVE, body: vec![11, 0, state],
+        };
+        room.battle_frame(&mut assets, &frame, 0, &mut a)?;
+        assert_eq!(room.others[0].active.player.runtime.hp.dead, state == 0);
+    }
+    let late = dnf_protocol::peer::HpPacket { identity, requested: 0, decrease: 1 };
+    assert!(!room.receive(11, late.message(), &mut a, &assets.pvf)?);
+    let member = &room.others[0].active;
+    assert_eq!(member.effects.holy_blessing_remaining(now), None);
+    let p = &member.player;
+    assert_eq!(p.runtime.hp.value, p.runtime.attributes.integer("[hp max]")? / 3);
+    assert_eq!(p.usage.mp.value, p.skill_environment.maximum_mp / 3);
+    assert!(!p.objects.instances.iter().any(|o| o.definition.index == 48001));
+    assert_eq!(room.revivals, 0);
+    Ok(())
+}
+
+/// 5924D0 与 593650 在阈值、动画末毫秒、第一次回调和再次推进时均不能重复结算。
+#[test]
+#[ignore]
+fn consumable_fortune() -> Result<()> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    for (id, time, good, rate) in [
+        (1047, 1, true, f64::from(0.2_f32)),
+        (1047, 2, false, f64::from(0.15_f32)),
+        (7575, 70, true, 40. * f64::from(0.01_f32)),
+        (7575, 71, false, 10. * f64::from(0.01_f32)),
+        (2600011, 50, true, 30. * f64::from(0.01_f32)),
+        (2600011, 51, false, 25. * f64::from(0.01_f32)),
+    ] {
+        let (mut room, mut a) = meteor_test::setup(&mut assets, 0)?;
+        assets.sprite("Common/Etc/FortuneCoin.img", 0)?;
+        assets.sprite("Common/CommonEffect/ThunderBolt1.img", 0)?;
+        let max = a.player.runtime.attributes.integer("[hp max]")?;
+        let begin = max / 2;
+        a.player.runtime.assign_hp(begin, true);
+        let now = a.player.runtime.resources.now_ms;
+        let path = if good { "common/etc/animation/fortunecoingood.ani" }
+                   else { "common/etc/animation/fortunecoinbad.ani" };
+        let end = now + assets.game_animation(path)?.duration_ms();
+        let mut times = StackableCoolTimes::default();
+        room.used_stackable(&mut a, &assets.pvf, id, time, &mut times)?;
+        let amount = (f64::from(max) * rate) as i32;
+        for tick in [end, end + 1, end + 101, end + 2200] {
+            a.effects.advance_fortune_coins(&mut a.player, &assets.pvf, tick)?;
+            a.effects.advance_restores(&mut a.player, tick)?;
+            let expected = if tick == end || (good && tick == end + 1) { begin }
+                else if good { begin + amount } else { begin - amount };
+            assert_eq!(a.player.runtime.hp.value, expected, "item {id} time {time} tick {tick}");
+        }
+    }
     Ok(())
 }

@@ -42,20 +42,32 @@ fn noirpera_mage_doll_aura_lifecycle()->Result<()> {
         battle.monsters.push(m);
     }
     let original=battle.monsters[1].defense_values().defense[1];let source=Key::Monster(battle.monsters[0].identity());
+    // 5D8AC7 先挂 0Fh 类别再检查怪物域，玩家同样收到魔防属性，但没有单独期限。
+    player.runtime.physics.axes[0].position=440.;
+    player.runtime.physics.axes[1].position=230.;
+    let status = |p:&PlayerCharacter,now| p.runtime.appendages.status_changes(now)
+        .map(|(v,left)|(v.kind,v.value,left)).collect::<Vec<_>>();
     battle.install_native_targets(&mut player,&[&other])?;battle.advance_doll_auras(&mut player,&[&other],&room.collision,0)?;
     assert_eq!(battle.monsters[1].defense_values().defense[1],original-384);
+    assert_eq!(status(&player,0),[(32,-384.,None)]);
     assert_eq!(battle.monsters[1].control.target,Some(source));assert_eq!(battle.monsters[1].sight,None);
     assert_eq!(battle.monsters[1].native_ai_mode.mode,9);
     let old_position=battle.monsters[1].position();battle.monsters[1].position[0]+=1000.;
+    player.runtime.physics.axes[0].position+=1000.;
     battle.install_native_targets(&mut player,&[&other])?;battle.advance_doll_auras(&mut player,&[&other],&room.collision,249)?;
     assert_eq!(battle.monsters[1].defense_values().defense[1],original-384);
+    assert_eq!(status(&player,249),[(32,-384.,None)]);
     battle.advance_doll_auras(&mut player,&[&other],&room.collision,250)?;
+    assert!(status(&player,250).is_empty());
     assert_eq!(battle.monsters[1].defense_values().defense[1],original);assert_eq!(battle.monsters[1].sight,Some(1));
     assert_eq!(battle.monsters[1].control.target,Some(source));
     battle.monsters[1].position=old_position.map(|v|v as f32);
+    player.runtime.physics.axes[0].position=440.;
     battle.install_native_targets(&mut player,&[&other])?;battle.advance_doll_auras(&mut player,&[&other],&room.collision,500)?;
     assert_eq!(battle.monsters[1].defense_values().defense[1],original-384);
+    assert_eq!(status(&player,500),[(32,-384.,None)]);
     battle.monsters[0].hp=0;battle.advance_doll_auras(&mut player,&[&other],&room.collision,501)?;
+    assert!(status(&player,501).is_empty());
     assert_eq!(battle.monsters[1].defense_values().defense[1],original);assert_eq!(battle.monsters[1].sight,Some(1));
     Ok(())
 }

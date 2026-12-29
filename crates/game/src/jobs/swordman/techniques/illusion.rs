@@ -133,7 +133,7 @@ impl Techniques {
             return Ok(true);
         }
         let now = res.now_ms;
-        if attack || Self::matched(input, SKILL, true)?.is_some() {
+        if attack || input.match_skill(SKILL)?.is_some() {
             self.illusion.presses.push_back(now);
         }
         if c.animation_frame < 3 {

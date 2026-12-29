@@ -193,6 +193,18 @@ pub(crate) fn vinoshu(index: u16) -> bool {
     matches!(index, 22 | 3013 | 50023)
 }
 
+/// 83F293 缩放主体，83EBB0 在砸地和咆哮时各触发一次反馈。
+#[rustfmt::skip]
+pub(crate) fn tau_beast(index: u16) -> bool {
+    matches!(index, 12 | 908)
+}
+
+/// 879450 反击瞬移、变犬，879AA0 受击解除。
+#[rustfmt::skip]
+pub(crate) fn hakudo(index: u16) -> bool {
+    matches!(index, 50084 | 50505)
+}
+
 /// 8398F0、839A10 的冰针预警沿用同一攻击原槽。
 #[rustfmt::skip]
 pub(crate) fn keraha(index: u16) -> bool {

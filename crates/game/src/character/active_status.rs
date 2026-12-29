@@ -77,6 +77,9 @@ impl StatusInstance {
 
 #[derive(Default, Debug, Serialize)]
 pub struct CNRDActiveStatus {
+    /// 只有练习场创建的首条状态循环生效。技能叠加的同类记录仍独立到期。
+    #[serde(skip)]
+    persistent: bool,
     #[serde(skip)]
     next_number: i32,
     #[serde(skip)]
@@ -171,6 +174,10 @@ impl CNRDActiveStatus {
         if self.instances.is_empty() {
             self.next_number = entry.started.wrapping_add(500);
             self.pending_number = 0;
+            // 52988C 的首次等待从附加时算起，怪物和角色都可能先进入受击动作。
+            if kind == Stun {
+                self.waiting_at = Some(entry.started);
+            }
         }
         match kind {
             Slow | Haste | Curse | Bless | Blind | WeaponBreak | ArmorBreak
@@ -198,6 +205,8 @@ pub struct ActiveStatuses {
     pub numbers: Vec<(i32, Vec<(Option<[u16; 2]>, i32)>)>,
     pub table: ActiveStatusTable,
     slots: [CNRDActiveStatus; 18],
+    /// 刚由空槽进入的异常。在现有战斗更新内消费，避免为装备另开全图查询。
+    entered: u32,
     pub(crate) mode: i32,
     pub outgoing: Vec<ActiveStatusPacket>,
     pub attacks: Vec<StatusAttack>,
@@ -264,6 +273,7 @@ impl ActiveStatuses {
             durability_requests: vec![],
             table,
             slots: Default::default(),
+            entered: 0,
             outgoing: Vec::new(),
             attacks: Vec::new(),
             visuals: Default::default(),
@@ -278,6 +288,31 @@ impl ActiveStatuses {
             damage_constants,
         }
     }
+    /// 在本地新对象的空槽中固定首条异常，保留原始时长供出血、中毒、灼伤和感电计算。
+    pub(crate) fn install_persistent_status(&mut self, kind:ActiveStatus, slot:&AttackActiveStatus,
+        source:ActiveStatusSource, now:i32)->Result<()> {
+        ensure!(!self.has(kind) && slot.duration>0,"invalid persistent status {kind:?}");
+        let blocked=std::mem::take(&mut self.reject_install);
+        let changed=self.set_monster(kind,slot,source,now);
+        self.reject_install=blocked;
+        ensure!(changed?, "unable to initialize status {kind:?}");
+        self.slots[kind as usize].persistent=true;
+        Ok(())
+    }
+    /// 只在状态实际建立时登记，取施加者或其直接归属。0E 的接收者也走同一处。
+    pub fn take_inflicted_by(&mut self, owner:[u16;2])->Vec<ActiveStatus> {
+        let mut mask=std::mem::take(&mut self.entered);
+        let mut kinds=Vec::new();
+        while mask!=0 {
+            let slot=&self.slots[mask.trailing_zeros() as usize];
+            if slot.instances.first().is_some_and(|entry|entry.source.parent.or(entry.source.identity)==Some(owner)) {
+                if let Ok(kind)=ActiveStatus::from_id(mask.trailing_zeros() as i32) {kinds.push(kind);}
+            }
+            mask&=mask-1;
+        }
+        kinds
+    }
+
     /// 4C4000 的活动槽更新，怪物不持有角色的动作队列或穿戴耐久。
     pub(crate) fn set_monster(
         &mut self,
@@ -290,7 +325,7 @@ impl ActiveStatuses {
         if self.reject_install {return Ok(false);}
         let first = !self.has(kind);
         if slot.level <= 0 || slot.duration <= 0 {
-            if first {
+            if first || self.get(kind).persistent {
                 return Ok(false);
             }
             let old = std::mem::take(&mut self.slots[kind as usize]);
@@ -307,10 +342,33 @@ impl ActiveStatuses {
         let entry = StatusInstance::new(kind, slot.level, slot.duration, source, now, &slot.parameters);
         let changed = self.slots[kind as usize].start(kind, entry);
         if changed {
+            if first {self.entered|=1<<(kind as u8);}
             self.visuals.start(kind, now, first);
         }
         Ok(changed)
     }
+    /// 58EB4E、58EB6B 先查同槽，再以基础概率 100 检查抗性。58EBEA 直接调 +42C。
+    pub(crate) fn registered_status(
+        &self,
+        kind: ActiveStatus,
+        level: i32,
+        duration: Option<i32>,
+        flags: u32,
+        resistance: i32,
+        mut draw: impl FnMut() -> u32,
+    ) -> Option<AttackActiveStatus> {
+        if self.has(kind)
+            || ActiveStatus::after_resistance(100., resistance) * 100. <= f64::from(draw() % 10000)
+        {
+            return None;
+        }
+        let mut slot = kind.parameters(&self.table, level, flags);
+        if let Some(ms) = duration {
+            slot.duration = ms;
+        }
+        Some(slot)
+    }
+
     /// 4BF9E0 的控制端每次请求均生成 0E；槽已为空也通知解除，接收端只执行 set_monster。
     pub(crate) fn request_monster_status(
         &mut self,
@@ -484,6 +542,31 @@ impl CharacterRuntime {
         self.resources.statuses.has(kind)
     }
 
+    /// 58EBAC 取参数后直接安装。控制端只同步成功建立的装备异常，接收端沿用 0E。
+    pub fn apply_registered_status(
+        &mut self,
+        kind: ActiveStatus,
+        level: i32,
+        duration: Option<i32>,
+        source: ActiveStatusSource,
+    ) -> Result<bool> {
+        if !self.controlling || self.hp.dead {
+            return Ok(false);
+        }
+        let Some(slot) = self.resources.statuses.registered_status(
+            kind, level, duration, self.queue.object_flags, kind.resistance(&self.attributes)?,
+            || self.damage.random_value(),
+        ) else {
+            return Ok(false);
+        };
+        let target = self.network_identity.context("missing equipment status target")?;
+        if !self.set_active_status(kind, slot.level, slot.duration, &slot.parameters, source)? {
+            return Ok(false);
+        }
+        self.resources.statuses.outgoing.push(source.packet(target, &slot));
+        Ok(true)
+    }
+
     /// +424 命中尝试，只有控制端计算概率和等级差。
     pub fn try_active_status(
         &mut self,
@@ -625,17 +708,24 @@ impl CharacterRuntime {
             if (kind == Stun && states.has(Sleep)) || (kind == Sleep && states.has(Stun)) {
                 return Ok(false);
             }
+            // D40B84 +17C → 5A7B40。0E 保留原时长，在本机和副本入槽时各自折算一次。
+            let duration = if self.resources.worn_ids[17] == 22053 && matches!(kind, Stun | Sleep | Confuse) {
+                truncate_i32(f64::from(duration)*f64::from(0.85_f32))
+            } else if self.resources.worn_ids[17] == 22076 && kind == Poison {
+                duration / 2
+            } else { duration };
             let entry = StatusInstance::new(kind, level, duration, source, now, parameters);
             let first = !states.has(kind);
             let added = states.slots[kind as usize].start(kind, entry);
             if added {
+                if first {states.entered|=1<<(kind as u8);}
                 states.visuals.start(kind, now, first);
             }
             if first && added {
                 if matches!(kind, Freeze | Stone | Stun) {
                     states.shake_inputs = 0;
                 }
-                if matches!(kind, Stun | Sleep) {
+                if kind == Sleep {
                     states.slots[kind as usize].waiting_at = Some(now);
                 }
                 if let Some(tag) = kind.sound() {

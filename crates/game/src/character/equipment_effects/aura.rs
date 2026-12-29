@@ -50,6 +50,8 @@ pub(crate) struct AuraChanges {
     /// 同一帧所有场地共用目标的怪物类别和 12h 标签，普通角色无需重复登记。
     pub(crate) targets:
         std::collections::BTreeMap<[u16; 2], (crate::combat::target_kind::TargetKind, bool)>,
+    /// 只投影已通过同类比较的角色附加，范围和计时仍由来源维护。
+    registered: Vec<(Id, ChangeStatus, Option<i32>)>,
     singles: std::collections::BTreeMap<([u16; 2], i32), ChangeStatus>,
     groups: std::collections::BTreeMap<([u16; 2], i32), [ChangeStatus; 2]>,
     installed: std::collections::BTreeMap<(Id, i32), InstalledGroup>,
@@ -66,6 +68,7 @@ pub(crate) struct AuraChanges {
 impl AuraChanges {
     /// 每个房间保留上轮仍有效的附加。身份集合在同一帧的全部范围对象之间复用。
     pub(crate) fn begin(&mut self, actors: &[AuraActor]) {
+        self.registered.clear();
         self.targets.clear();
         self.characters.clear();
         let active = self.active.get_or_insert_with(Default::default);
@@ -179,6 +182,7 @@ impl AuraChanges {
 
     /// 当前场景已无范围物件时撤销旧来源，避免随后复用相同席位。
     pub(crate) fn clear_installed(&mut self) {
+        self.registered.clear();
         self.installed.clear();
     }
 
@@ -218,15 +222,35 @@ impl AuraChanges {
         }
     }
 
+    /// 6B3EA6 意念驱动、63FE33 罗刹与 5E522D 契约光环共用受体检查，期限取实际附加。
+    pub(crate) fn register(&mut self, id: Id, change: &ChangeStatus, expires: Option<i32>) {
+        if self.characters.contains_key(&id) {
+            self.registered.push((id, change.clone(), expires));
+        }
+    }
+
+    /// 只读本次实际结算的行。没有身份时不能回退到施法者或同队其他人。
+    pub(crate) fn status_changes(&self, actor: Option<Id>, now: i32) -> impl Iterator<Item = (&ChangeStatus, i32)> {
+        self.registered.iter().filter_map(move |(id, change, expires)| {
+            if Some(*id) != actor {
+                return None;
+            }
+            let left = expires.map(|end| end.wrapping_sub(now));
+            left.is_none_or(|ms| ms > 0).then_some((change, left.unwrap_or_default()))
+        })
+    }
+
     /// 只向普通属性投影交付当前仍在范围内的最终变化。
     pub(crate) fn append_to(&mut self, result: &mut Vec<([u16; 2], ChangeStatus)>) {
-        result.extend(
-            std::mem::take(&mut self.singles)
-                .into_iter()
-                .map(|((target, _), change)| (target, change)),
-        );
+        let first = result.len();
+        for ((id, _), change) in std::mem::take(&mut self.singles) {
+            result.push((id, change));
+        }
         for ((id, _), pair) in std::mem::take(&mut self.groups) {
             result.extend(pair.map(|change| (id, change)));
+        }
+        for (id, change) in &result[first..] {
+            self.register(*id, change, None);
         }
         // 非扫描帧只在投影时检查一次身份，多个同类重叠阵无需逐阵遍历成员。
         self.installed.retain(|&(id, kind), old| {
@@ -243,9 +267,14 @@ impl AuraChanges {
                 };
                 *old = next;
             }
+            let first = result.len();
             result.extend(old.changes.clone().map(|change| (id, change)));
             if let Some(change)=&old.third {result.push((id,change.clone()));}
             if let Some(change)=&old.fourth {result.push((id,change.clone()));}
+            // 640D0C → 641590 普戾蒙的 DBAA24+50 仅调用 578F40，不进入属性图标登记。
+            if kind != 0x0e && self.characters.contains_key(&id) {
+                self.registered.extend(result[first..].iter().map(|(_, change)| (id, change.clone(), None)));
+            }
             true
         });
     }
@@ -426,7 +455,44 @@ fn distance_squared(from: [i32; 3], to: [i32; 3], planar:bool) -> i32 {
     x.wrapping_mul(x).wrapping_add(y.wrapping_mul(y))
 }
 
+/// 5B5FC0 按能力选择图标，A562F0 的物品分支直接传入帧号。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum StatusIconSource<'a> {
+    Change(&'a ChangeStatus),
+    Frame(i32),
+}
+
 impl EquipmentEffects {
+    /// 5AAC50 在成功使用后登记复活资格，不提前改变 HP、MP 或扣减复活币。
+    pub fn start_holy_blessing(&mut self, now: i32, duration: i32) {
+        self.holy_blessing_end = Some(now.wrapping_add(duration));
+    }
+
+    /// 42B4F5 和 437F8F 分别在生死通知和等待超时时移除，冷却不受影响。
+    pub fn clear_holy_blessing(&mut self) {
+        self.holy_blessing_end = None;
+    }
+
+    /// 发送复活币请求和显示 60h 使用同一截止时刻，频道的通知 32 决定最终生死。
+    pub fn holy_blessing_remaining(&self, now: i32) -> Option<i32> {
+        self.holy_blessing_end
+            .map(|end| end.wrapping_sub(now))
+            .filter(|&ms| ms > 0)
+    }
+
+    /// 46D800 和 637870…638580 均给受体登记有期限的 CNChangeStatus。
+    /// 普通光环由成员列表控制，未给受体登记期限或分类，不能把光环自身寿命当作受体期限。
+    pub fn status_icons(&self, now: i32) -> impl Iterator<Item = (StatusIconSource<'_>, i32)> {
+        self.changes
+            .iter()
+            .chain(&self.fairy_changes)
+            .filter_map(move |(change, end)| {
+                let remaining = end.wrapping_sub(now);
+                (remaining > 0).then_some((StatusIconSource::Change(change), remaining))
+            })
+            .chain(self.holy_blessing_remaining(now).map(|ms| (StatusIconSource::Frame(0x60), ms)))
+    }
+
     /// 5B1820 仅合并同一来源、同样能力和运算值的范围变化。其他穿戴者独立进入。
     pub fn append_changes(&self, id: [u16; 2], changes: &mut Vec<ChangeStatus>) {
         let start = changes.len();
@@ -441,6 +507,9 @@ impl EquipmentEffects {
 /// 记录穿戴和等级结算后的原值，避免浮点乘数反复撤销留下误差。
 #[derive(Default)]
 pub struct StatusProjection {
+    /// 场景持有当前难度。攻击与状态栏按现有穿戴取值，HP/MP 上限只在 4E8010 更新。
+    dungeon: Option<(dnf_pvf::town::dungeon::Exorcism, u8, f32)>,
+    training: [i32; 3],
     baseline: Option<CharacterAttributes>,
     installed: Vec<ChangeStatus>,
     timed: Vec<ChangeStatus>,
@@ -448,6 +517,73 @@ pub struct StatusProjection {
 }
 
 impl StatusProjection {
+    /// 445397、42B89B 各调一次 4E8010。换房不重复按体力补血，换装由 rebase 重新求攻击倍率。
+    pub fn enter_dungeon(
+        &mut self,
+        player: &mut crate::jobs::player::PlayerCharacter,
+        entry: &crate::dungeon::DungeonEntry,
+    ) -> Result<()> {
+        let rule = (!entry.is_arena()).then(|| entry.script().exorcism()).flatten();
+        self.set_exorcism(player, rule, entry.difficulty())
+    }
+
+    /// 493670 以该难度的非零门槛启用倍率。普通地下城和决斗场直接保留当前数值。
+    fn set_exorcism(
+        &mut self,
+        player: &mut crate::jobs::player::PlayerCharacter,
+        rule: Option<dnf_pvf::town::dungeon::Exorcism>,
+        difficulty: u8,
+    ) -> Result<()> {
+        let attributes = &mut player.runtime.attributes;
+        let active = rule.filter(|rule| rule.required(difficulty) != 0);
+        if self.dungeon.is_none() && active.is_none() {
+            return Ok(());
+        }
+        self.dungeon = active.map(|rule| (rule, difficulty, rule.multiplier(difficulty, attributes.exorcism)));
+        self.rebuild(attributes)?;
+        player.on_attributes_changed(true, false)?;
+        if self.dungeon.is_some() {
+            player.apply_stamina(true, true)?;
+        }
+        Ok(())
+    }
+
+    /// 仅取 578FFE 替换后仍在受体身上的药效。5AB558 的保护图标独立于装备、精灵的同名状态。
+    pub fn status_icons(&self, now: i32) -> impl Iterator<Item = (StatusIconSource<'_>, i32)> {
+        self.items.iter()
+            .filter_map(move |(_, stats, end)| {
+                let remaining = end.wrapping_sub(now);
+                (remaining > 0).then_some((stats, remaining))
+            })
+            .flat_map(|(stats, remaining)| {
+                let special = stats.buff.as_ref()
+                    .filter(|(key, _)| key == "unbreakable")
+                    .map(|_| (StatusIconSource::Frame(0x5f), remaining));
+                stats.changes.iter()
+                    .map(move |change| (StatusIconSource::Change(change), remaining))
+                    .chain(special)
+            })
+    }
+
+    /// 练习档位跟随当前角色的属性重算，换装、光环和药效到期都从同一份基础属性重新叠加。
+    pub fn sync_training(&mut self, attributes: &mut CharacterAttributes, values: [i32; 3]) -> Result<bool> {
+        if self.training == values {
+            return Ok(false);
+        }
+        self.training = values;
+        self.rebuild(attributes)
+    }
+
+    /// 返回当前实际参与计算的四维、所有属性强化和三速档位。
+    pub fn training_bonuses(&self) -> [i32; 3] {
+        self.training
+    }
+
+    /// 无变化来源时无需保留换装前的属性副本。
+    fn empty(&self) -> bool {
+        self.dungeon.is_none() && self.training == [0; 3] && self.installed.is_empty() && self.timed.is_empty() && self.items.is_empty()
+    }
+
     /// 47E6A0 同一物品重新计时。始终从原值叠加，换装不会永久写入临时能力。
     pub fn use_stats(
         &mut self,
@@ -523,7 +659,13 @@ impl StatusProjection {
 
     /// 能力表和异常抗性表各走原来的下标，光环离开时保持当前道具效果。
     fn apply(&self, a: &mut CharacterAttributes) -> Result<()> {
-        for change in self.installed.iter().chain(&self.timed) {
+        if let Some((rule, difficulty, maxima)) = self.dungeon {
+            // 4E8086、4E80B1 分别写入属性组 3 的 +10、+20。保留装备加数，避免反复乘上次结果。
+            a.set_multiplier("[hp max]", maxima)?;
+            a.set_multiplier("[mp max]", maxima)?;
+            a.exorcism_multiplier = Some(rule.multiplier(difficulty, a.exorcism));
+        }
+        for change in self.installed.iter().chain(self.timed.iter().filter(|c|c.kind!=15)) {
             apply_status(a, change)?;
         }
         for (_, stats, _) in &self.items {
@@ -534,12 +676,27 @@ impl StatusProjection {
                 a.add_base(ATTRIBUTE_TAGS[19 + index], value)?;
             }
         }
+        // 5B0470 同一套能力编号。四维、四种属强加固定值，攻击、移动、施放速度加百分比。
+        if self.training != [0; 3] {
+            let [base, element, speed] = self.training;
+            for (kinds, value, percent) in [(0..=3, base, false), (42..=45, element, false), (10..=12, speed, true)] {
+                if value != 0 {
+                    for kind in kinds {
+                        apply_status(a, &ChangeStatus { kind, percent, value: value as f32 })?;
+                    }
+                }
+            }
+        }
+        // 29952 的限时登记为“变为”，普通装备、药品和光环的暴击率加法不变。
+        if let Some(c)=self.timed.iter().find(|c|c.kind==15) {
+            a.critical_hit[0]=c.value;
+        }
         Ok(())
     }
 
     /// 换装或成长替换基础资料时先重放仍生效的变化，避免临时裸值提前钳制当前 HP、MP。
     pub fn rebase(&mut self, attributes: &mut CharacterAttributes) -> Result<()> {
-        if self.installed.is_empty() && self.timed.is_empty() && self.items.is_empty() {
+        if self.empty() {
             return Ok(());
         }
         let mut next = attributes.clone();
@@ -580,12 +737,14 @@ impl StatusProjection {
             .baseline
             .get_or_insert_with(|| attributes.clone())
             .clone();
+        // 重力装备随库存通知增减无视防御攻击，重建 CNChangeStatus 时不能退回旧重量。
+        next.armor_ignore_attack = attributes.armor_ignore_attack;
         next.status_modifiers = attributes.status_modifiers.clone();
         next.element_tolerances = attributes.element_tolerances.clone();
         next.elemental_weak.clone_from(&attributes.elemental_weak);
         self.apply(&mut next)?;
         *attributes = next;
-        if self.installed.is_empty() && self.timed.is_empty() && self.items.is_empty() {
+        if self.empty() {
             self.baseline = None;
         }
         Ok(true)
@@ -668,7 +827,77 @@ fn apply_status(a: &mut CharacterAttributes, c: &ChangeStatus) -> Result<()> {
         41 => field(&mut a.hit_stun),
         42..=45 => field(&mut a.elemental_damage[(c.kind - 42) as usize]),
         48 => tag(a, "[mp max]")?,
+        // 5B15F0..5B1650 分别累加浮点百分比和截断后的整点，46F318 写回单精度。
+        49 => a.cool_time_multiplier += if c.percent { c.value * 0.01 } else { n as f32 },
         _ => {}
     }
+    Ok(())
+}
+
+/// 异界使用入场上限和本击实际装备两份读数。普通地下城不改变现有 HP/MP。
+#[test]
+fn status_icon_exorcism_combat() -> Result<()> {
+    use crate::{
+        attack::AttackInfo,
+        combat::{
+            character_hit::InitialEnvironment,
+            damage::{
+                AttackerDamageProperties, DamageCalculationInput, DamageEvent, DamageRules,
+                DefenderDamageProperties,
+            },
+        },
+        jobs::player::PlayerCharacter,
+    };
+    use dnf_pvf::{Archive, town::dungeon::DungeonScript};
+    let pvf = Archive::open(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
+        &Default::default(),
+    )?;
+    let mut player = PlayerCharacter::load_job(&pvf, 0, [0.; 3], 0, 0, 60, 0)?;
+    let base = player.runtime.attributes.clone();
+    let rule = DungeonScript::load(&pvf, 62)?.exorcism();
+    let mut projection = StatusProjection::default();
+    let hp = base.get("[hp max]")?.base;
+    let mp = base.get("[mp max]")?.base;
+    player.runtime.attributes.exorcism = 40;
+    projection.set_exorcism(&mut player, rule, 0)?;
+    assert_eq!(player.runtime.attributes.integer("[hp max]")?, hp / 2);
+    assert_eq!(player.skill_environment.maximum_mp, mp / 2);
+    assert_eq!(player.runtime.hp.value, base.stamina_value(hp / 2));
+    assert_eq!(player.usage.mp.value, base.stamina_value(mp / 2));
+    let rules = DamageRules::load(&pvf)?;
+    for total in [40, 80, 120, 160, 0] {
+        let mut gear = base.clone();
+        gear.exorcism = total;
+        projection.rebase(&mut gear)?;
+        player.runtime.attributes = gear;
+        let r = &player.runtime;
+        let expected = rule.unwrap().multiplier(0, total);
+        assert_eq!(r.attributes.integer("[hp max]")?, hp / 2);
+        let mut input = DamageCalculationInput {
+            attack: AttackInfo { damage: 5000., ..Default::default() },
+            attacker: AttackerDamageProperties::from_attack_source(r, None)?,
+            defender: DefenderDamageProperties::initial_character(&base, 0x111, 60)?,
+            event: DamageEvent::initial_character(0, 100, false, false),
+            rules: rules.clone(),
+        };
+        assert_eq!(input.attacker.exorcism_multiplier, Some(expected));
+        let hit = input.calculate(&mut InitialEnvironment)?;
+        input.attacker.exorcism_multiplier = None;
+        let normal = input.calculate(&mut InitialEnvironment)?;
+        assert!(normal.damage > 0);
+        if expected != 1. {
+            assert_ne!(hit.damage, normal.damage);
+        }
+        input.event.stage_damage_multiplier = Some(expected);
+        assert_eq!(input.calculate(&mut InitialEnvironment)?, hit);
+    }
+    projection.set_exorcism(&mut player, rule, 0)?;
+    assert_eq!(player.runtime.attributes.get("[hp max]")?.multiplier, rule.unwrap().multiplier(0, 0));
+    player.runtime.hp.value = 1;
+    projection.set_exorcism(&mut player, None, 0)?;
+    assert_eq!(player.runtime.hp.value, 1);
+    assert_eq!(player.runtime.attributes.exorcism_multiplier, None);
+    assert_eq!(player.runtime.attributes.integer("[hp max]")?, base.integer("[hp max]")?);
     Ok(())
 }

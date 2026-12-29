@@ -189,15 +189,16 @@ impl Techniques {
                 ..Default::default()
             };
             // 79712D 的类别 5 在 7935C3 退出时撤销。直接使用动作总长作上界会提前结束停顿中的效果。
-            r.common_skills.timed_change(
+            // 79707F、797132 的原期限和分类均为零，内部时间上界不能充当界面期限。
+            r.common_skills.timed_projection(
                 SKILL,
                 r.resources.now_ms,
                 i32::MAX,
-                ChangeStatus {
+                vec![ChangeStatus {
                     kind: 5,
                     percent: false,
                     value: v.level(SKILL, 3) as f32,
-                },
+                }],
             );
             (20, None, [0; 2])
         } else {

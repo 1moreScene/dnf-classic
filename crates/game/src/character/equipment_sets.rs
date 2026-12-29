@@ -253,7 +253,7 @@ fn gravity_set_damage() -> Result<()> {
                 let before = hit.calculate(&mut InitialEnvironment)?.damage;
                 r.resources
                     .equipment_damage
-                    .defend(&mut hit, 100, || Ok(100))?;
+                    .defend(&mut hit, 100, 3, || Ok(100))?;
                 assert_eq!(
                     hit.defender.flat_reduction,
                     [if count == 5 { 10. } else { 0. }; 2]

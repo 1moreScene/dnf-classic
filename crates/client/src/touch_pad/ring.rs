@@ -24,7 +24,7 @@ pub(crate) struct Slot {
     pub index: u8,
     pub id: i32,
     pub name: Option<Rc<TextValue>>,
-    pub icon: Rc<(String, i32)>,
+    pub icons: Rc<[(String, i32); 2]>,
     pub mp: i32,
     pub duration_ms: i32,
     pub remaining_ms: i32,
@@ -133,12 +133,11 @@ fn refresh(
     id: Option<i32>,
 ) -> bool {
     let Some(id) = id else { return slot.take().is_some() };
-    let (action, hold) = player.skill_shortcut(id);
-    let (reason, mp) = player.shortcut_reason(id, action);
+    let status = player.shortcut_status(id, usize::from(index));
     let Some(skill) = player.runtime.skills.skills.get(&id) else {
         return slot.take().is_some();
     };
-    let Some([icon, _]) = &skill.data.icons else {
+    let Some(icons) = &skill.data.icons else {
         return slot.take().is_some();
     };
     let id = skill.index;
@@ -150,7 +149,7 @@ fn refresh(
         index,
         id,
         name: skill.data.description.name.clone().map(Rc::new),
-        icon: Rc::new(icon.clone()),
+        icons: Rc::new(icons.clone()),
         mp: 0,
         duration_ms: 0,
         remaining_ms: 0,
@@ -159,18 +158,13 @@ fn refresh(
         active: false,
         progress: 0.,
     });
-    let key = player.skill_environment.bindings.shortcuts[index as usize];
     value.duration_ms = skill.cool_time_duration_ms;
     value.remaining_ms = skill.remaining_cool_time(player.runtime.resources.now_ms).max(0);
-    value.mp = mp;
-    value.reason = if KEYBOARD_SCAN_CODES.get(key as usize).is_none() {
-        Some("unbound")
-    } else {
-        reason
-    };
-    value.charge = hold.is_some();
-    value.active = hold.is_some_and(|h| h.active);
-    value.progress = hold.map_or(0., |h| h.progress);
+    value.mp = status.mp;
+    value.reason = status.reason;
+    value.charge = status.hold.is_some();
+    value.active = status.hold.is_some_and(|h| h.active);
+    value.progress = status.hold.map_or(0., |h| h.progress);
     changed
 }
 
@@ -453,7 +447,7 @@ mod tests {
                     index: (4 * i + d) as u8,
                     id: (4 * i + d) as i32,
                     name: None,
-                    icon: Default::default(),
+                    icons: Default::default(),
                     mp: 0,
                     duration_ms: 0,
                     remaining_ms: 0,

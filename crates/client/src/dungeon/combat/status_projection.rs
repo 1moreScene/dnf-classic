@@ -169,3 +169,168 @@ fn monster_status_projection() -> Result<()> {
     }
     Ok(())
 }
+
+/// 月光酒馆的领主哥布林与光剑剑魂。固定暴击、命中及感电概率，保留冲刺、判交和浮空。
+#[test]
+fn delayed_contact_training() -> Result<()> {
+    use crate::dungeon::benchmark_room;
+    use crate::game_ui::{GameUi, training::Training};
+    use dnf_game::{
+        character::{StateRequest, active_status::StatusAttack, state::CharacterState},
+        jobs::swordman::state::SwordmanState,
+    };
+    use dnf_pvf::town::Layer;
+
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    assets.load_chinese_numbered_strings()?;
+    assets.mount_swordman()?;
+    GameUi::mount(&mut assets)?;
+    let mut canvas = Canvas::desktop()?;
+    let mut font = Font::new(assets.font()?)?;
+    let (base, _) =
+        benchmark_room::setup_level(&mut assets, 0, 0, benchmark_room::LORIEN, 27675, 60)?;
+    let mut character = base.view.character.clone();
+    character.growth = 1;
+    character.appearance[0].item = 28205;
+    let mut details = benchmark_room::swordman_details(&assets, 9, 60)?;
+    details.equipment[0].id = character.appearance[0].item;
+    details.skills = vec![[27, 1], [4, 10], [72, 1]];
+    let mut actor =
+        ActiveCharacter::enter(assets.equipment()?, &assets.pvf, &character, &details, 0)?;
+    actor.player.runtime.controlling = true;
+    actor.player.runtime.damage.clock = || 0;
+    let maps = MapCatalog::load(&assets.pvf)?;
+    let mut settings = Training::load(&mut assets, &maps, character.level)?;
+    settings.rank = 2;
+    settings.health = 4;
+    settings.reaction = 1;
+    settings.accuracy = true;
+    settings.critical = true;
+    let mut room = DungeonScene::load_training(
+        &mut assets,
+        &maps,
+        &mut actor,
+        character,
+        settings.map_id(),
+        0,
+    )?;
+    room.summon_target(&assets, &actor, &mut settings, 1, 0)?;
+    let [x, y, _] = room.combat.battle.monsters[0].position();
+    room.world.follow_world([x, y]);
+    let state = CharacterState::for_job(SwordmanState::RapidMoveSlash);
+    for arguments in [vec![0, 1], vec![1, 4]] {
+        actor.player.receive_state(&StateRequest {
+            state,
+            arguments,
+            priority: 1,
+            sent: true,
+        })?;
+    }
+    let attack = &mut actor.player.runtime.resources.motions.attack;
+    attack
+        .active_status
+        .iter_mut()
+        .find(|s| s.status == Lightning as i32)
+        .unwrap()
+        .probability = 100.;
+    let mut times = Vec::new();
+    for now in (0..=700).step_by(10) {
+        actor
+            .player
+            .update(now, &Default::default(), Some(room.world.collision_map()))?;
+        actor.player.apply_local_notifications()?;
+        let target = &room.combat.battle.monsters[0];
+        let [tx, _, tz] = target.position();
+        let height = target.hit_height();
+        let body = assets.animation(&target.layers()[target.body_layer()])?;
+        let edges = body.frames[target.animation.frame.unwrap_or(0)]
+            .bounds(&mut assets, target.motion_scale())?;
+        let (left, right) = if target.right {
+            (edges.left, edges.right)
+        } else {
+            (edges.right, edges.left)
+        };
+        room.advance_battle(&mut actor, now, &mut assets)?;
+        let m = &room.combat.battle.monsters[0];
+        let position = m.position();
+        let lightning = m.statuses.as_ref().and_then(|s| {
+            s.attacks.iter().find_map(|a| {
+                if let StatusAttack::Lightning {
+                    position, contact, ..
+                } = a
+                {
+                    Some((position.map(i32::from), contact.map(i32::from)))
+                } else {
+                    None
+                }
+            })
+        });
+        room.monster_status_hits(&mut actor, &assets.pvf)?;
+        room.impacts.advance(&mut assets, now)?;
+        if let Some((point, sub)) = lightning {
+            times.push(now);
+            if times.len() > 1 {
+                let player = actor.player.runtime.position();
+                assert!(
+                    (tx - left..=tx + right).contains(&point[0]),
+                    "{point:?} 目标 {tx} 主体 {edges:?}"
+                );
+                assert!(
+                    tz > 0 && (tz..=tz + height).contains(&point[2]),
+                    "受体 Z {tz} 身高 {height} 接触 {point:?}"
+                );
+                assert!(
+                    player[0] > tx + right && point[0] == tx + right,
+                    "未穿过目标 {player:?}"
+                );
+                let mut scene = room.scene(&mut assets, &mut font, &actor)?;
+                // 首击与首轮感电分别占用 0、1。两次新暴击各自以对应接触框为中心。
+                let mut labels = vec![];
+                for (i, [x, _, z]) in [(2, point), (3, [sub[0], sub[1], sub[2]])] {
+                    let center = room
+                        .world
+                        .screen_position([x, position[1], z], Layer::Normal);
+                    let id = scene.find(&format!("critical-{i}"))?;
+                    let critical = scene.state(id)?.position;
+                    assert!(
+                        (-10..10).contains(&(critical[0] - center[0])),
+                        "{critical:?} {center:?}"
+                    );
+                    assert!(
+                        (60..80).contains(&(center[1] - critical[1])),
+                        "{critical:?} {center:?}"
+                    );
+                    let digit = scene.state(scene.find(&format!("hit-{i}-0"))?)?.position;
+                    assert_eq!(digit[1], critical[1] + 20);
+                    labels.push(id.index());
+                }
+                scene.render_frame(&mut assets, &mut font, &mut canvas)?;
+                if let Some(dir) = std::env::var_os("DNF_DAMAGE_OUTPUT") {
+                    eprintln!(
+                        "追击 {now}ms 角色 {player:?} 目标 {position:?} 主体横界 {:?} 接触 {point:?} 感电 {sub:?}",
+                        [tx - left, tx + right]
+                    );
+                    canvas.save(&std::path::Path::new(&dir).join(format!("rapid-{now}.png")))?;
+                }
+                for id in labels {
+                    scene.states[id].visible = false;
+                }
+                let mut removed = Canvas::desktop()?;
+                scene.render_frame(&mut assets, &mut font, &mut removed)?;
+                assert!(canvas.pixels != removed.pixels, "暴击附层未产生像素");
+            }
+        } else if matches!(now, 300 | 400 | 700) {
+            let mut scene = room.scene(&mut assets, &mut font, &actor)?;
+            if now == 700 {
+                assert!(scene.find("hit-0-0").is_err() && scene.find("critical-0").is_err());
+            }
+            scene.render_frame(&mut assets, &mut font, &mut canvas)?;
+            if let Some(dir) = std::env::var_os("DNF_DAMAGE_OUTPUT") {
+                canvas.save(&std::path::Path::new(&dir).join(format!("rapid-{now}.png")))?;
+            }
+        }
+    }
+    assert_eq!(times, [0, 200]);
+    Ok(())
+}

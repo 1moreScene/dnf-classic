@@ -28,10 +28,12 @@ pub(super) fn destination(from:[i32;2],directions:[MovementDirection;2],facing:M
 
 struct Resources {cloud:EffectClip,decoy:Arc<ObjectDefinition>}
 #[derive(Default)]
-pub(in crate::jobs) struct Warp {resources:Option<Resources>,target:Option<[i32;2]>,expected:Option<(i32,bool)>,duration:Option<i32>}
+pub(in crate::jobs) struct Warp {checked:Option<u64>,automatic:bool,resources:Option<Resources>,target:Option<[i32;2]>,expected:Option<(i32,bool)>,duration:Option<i32>}
 impl Warp {
     /// 状态 21 留下的等待标记和落点只对应原场景的 15h 创建，不能在新房间重用。
     pub(in crate::jobs) fn leave_room(&mut self) {
+        self.checked=None;
+        self.automatic=false;
         self.target = None;
         self.expected = None;
         self.duration = None;
@@ -46,6 +48,11 @@ impl Warp {
     pub fn prepare_input(&mut self,r:&mut CharacterRuntime,map:Option<&CNRDMap>,objects:&[PassiveObjectCollision],modifier:&mut SkillModifierChain)->Result<()> {
         let allowed=matches!(r.action.state,CharacterState::Damage|CharacterState::Knockback) && !r.hp.dead
             && ![ActiveStatus::Sleep,ActiveStatus::Hold,ActiveStatus::Freeze,ActiveStatus::Stun].into_iter().any(|s|r.has_active_status(s));
+        // 5A1D70 在受击状态入口抽取一次。734690 仍检查技能、费用和有效落点。
+        if self.checked!=Some(r.resources.equipment_state_entries) {
+            self.checked=Some(r.resources.equipment_state_entries);
+            self.automatic=allowed && r.controlling && r.has_weapon_effect(33636) && r.damage.random_value()%100<3;
+        }
         let distance=r.skills.skills.get(&3).filter(|s|s.level>0).map(|s|s.static_data(1,Some(modifier)));
         self.target=distance.filter(|_|allowed).map(|distance| {
             let from=r.position();let foot=r.collision_footprint();
@@ -56,11 +63,13 @@ impl Warp {
         Ok(())
     }
     /// 原外层与734690各调用一次+78C；两次真实4EE9E0在19本机队列回放前完成，第二次失败保留首次费用。
-    pub fn process(&self,c:&CommonActionControl,input:&mut PlayerSkillControl<'_,PlayerSkillEnvironment>,queue:&mut StateRequestQueue)->Result<bool> {
+    pub fn process(&mut self,c:&CommonActionControl,input:&mut PlayerSkillControl<'_,PlayerSkillEnvironment>,queue:&mut StateRequestQueue)->Result<bool> {
         let Some([x,y])=self.target else{return Ok(false)};
-        if !c.controlling || c.pause_kind==PauseKind::Full || input.match_skill(3)?.is_none() {return Ok(false)}
-        let options=SkillUseOptions{show_alerts:true,consume_mp:true,consume_items:true};
-        if !input.use_skill(3,options)? || !input.use_skill(3,options)? {return Ok(false)}
+        if !c.controlling || c.pause_kind==PauseKind::Full {return Ok(false)}
+        let auto=std::mem::take(&mut self.automatic);
+        if !auto && input.match_skill(3)?.is_none() {return Ok(false)}
+        let options=SkillUseOptions{show_alerts:!auto,consume_mp:true,consume_items:true};
+        if (!auto && !input.use_skill(3,options)?) || !input.use_skill(3,options)? {return Ok(false)}
         let s=input.skills.skills.get(&3).context("missing WarpOnDamage skill")?;
         let modifier=&mut input.environment.modifier;
         let args=vec![3,x,y,s.static_data(0,Some(modifier)),s.level_data(0,s.level,Some(modifier)),s.level];

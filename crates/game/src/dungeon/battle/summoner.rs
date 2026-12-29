@@ -13,26 +13,6 @@ pub(super) fn mage_monster(index: u16) -> bool {
     matches!(index, 900..=904 | 60006..=60009 | 60020..=60024 | 60030)
 }
 
-/// 848FA0、80DA00、83B470、7D4010、7F3680 先截断插值百分比再乘 D15FF4。
-pub(super) fn scale(mob: &Doc, index: u16, level: u8) -> Result<f32> {
-    let first = match index {
-        900 => 3,
-        901 => 9,
-        902 => 10,
-        903 => 1,
-        904 => 17,
-        _ => anyhow::bail!("unexpected monster scale {index}"),
-    };
-    let ints = mob.field("[int data]")?;
-    let percent = crate::random::interpolate_range(
-        ints.integer(first)? as f32,
-        ints.integer(first + 1)? as f32,
-        level.into(),
-        30,
-    );
-    Ok(crate::numeric::truncate_i32(percent) as f32 * 0.01)
-}
-
 pub(super) struct SkillData {
     pub(super) meteor: Option<Box<braze::Meteor>>,
     departure_limit: [usize; 2],

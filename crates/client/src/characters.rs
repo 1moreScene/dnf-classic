@@ -12,6 +12,7 @@ mod pvp;
 #[cfg(debug_assertions)]
 pub(crate) mod pvp_delay;
 mod navigation;
+mod training;
 #[cfg(test)]
 mod status_test;
 use crate::dungeon::DungeonScene;
@@ -43,12 +44,13 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// 选角名册到进城之间也可能到期，进城与在线换装统一从本机详情更新外观。
-pub(crate) fn apply_equipment(
-    character: &mut Character,
+/// 同一频道的公开身份可能早于换装。场景角色用 USERINFO 1 的穿戴行同时确定外观和属性。
+pub(crate) fn equipped_character(
+    character: &Character,
     details: &dnf_protocol::player::CharacterDetails,
-) -> Result<bool> {
+) -> Result<Character> {
     let mut visual = character.clone();
+    visual.slot = details.actor_id;
     visual.appearance = details
         .equipment
         .iter()
@@ -61,6 +63,15 @@ pub(crate) fn apply_equipment(
         })
         .collect();
     crate::town::presence::town_appearance(&mut visual)?;
+    Ok(visual)
+}
+
+/// 进城与在线换装只替换外观，保留选角栏位或已有角色的网络身份。
+pub(crate) fn apply_equipment(
+    character: &mut Character,
+    details: &dnf_protocol::player::CharacterDetails,
+) -> Result<bool> {
+    let visual = equipped_character(character, details)?;
     if character.appearance == visual.appearance {
         return Ok(false);
     }
@@ -87,6 +98,9 @@ pub enum Page {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Modal {
     Lethe,
+    LetheItem { slot: u16, item: u32 },
+    Lottery { window: u16, slot: u16, item: u32, deadline: u64, sent: bool },
+    LotteryResult { window: u16, item: u32, attribute: u8 },
     Name,
     Delete {
         index: usize,
@@ -104,6 +118,8 @@ enum Request {
     Select(u8),
     EnterTown(dnf_protocol::town::AreaState),
     MoveTown(dnf_protocol::town::PositionUpdate),
+    Disguise(dnf_protocol::avatar::Cell, dnf_pvf::equipment::DisguiseItem),
+    CancelDisguise,
     Chat(Vec<u8>),
     Wear(u8),
     Lethe,
@@ -126,6 +142,7 @@ enum Request {
     UseStackable(dnf_protocol::avatar::Cell, Vec<dnf_protocol::inventory::Material>, Option<i32>),
     ClaimItem(dnf_protocol::inventory::ClaimItem),
     Booster(dnf_protocol::avatar::Cell),
+    Lottery(dnf_protocol::avatar::Cell),
     IncreaseStatus(dnf_protocol::avatar::Cell, bool),
     SaveOptions(u16, Vec<u8>),
     ChangeSkillSlot(Vec<[u8; 2]>),
@@ -183,6 +200,7 @@ enum Response {
     Enchanted(dnf_protocol::enchant::Reply, Vec<Frame>),
     Claimed(dnf_protocol::inventory::ClaimResult, Vec<Frame>),
     Booster(Vec<dnf_protocol::booster::PackageReward>, Vec<Frame>),
+    Lottery(Option<dnf_protocol::inventory::Item>, Vec<Frame>),
     Worn(u8, bool, Vec<Frame>),
     Lethe(Result<(),u8>,Vec<Frame>),
     SkillBought(Result<dnf_protocol::skill::Learned,u8>,Vec<Frame>),
@@ -208,6 +226,7 @@ enum Response {
     ),
     Discarded(Vec<Frame>),
     IncreasedStatus(Vec<Frame>),
+    Disguise(Option<u32>, Vec<Frame>),
     Consumed(bool, Vec<Frame>),
     UsedStackable(dnf_protocol::avatar::Cell, bool, Vec<Frame>, Option<i32>),
     SkillSlotChanged(usize, Vec<Frame>),
@@ -269,6 +288,8 @@ pub struct CharacterFlow {
     eplp_action: Option<u8>,
     retry: Option<SelectDungeon>,
     dungeon: Option<DungeonScene>,
+    practice: Option<training::Session>,
+    training_load: training::Preparation,
     comic: Option<opening::Comic>,
     maps: Option<MapCatalog>,
     session_elapsed: u64,
@@ -443,10 +464,19 @@ impl Network {
                     Err(mpsc::RecvTimeoutError::Disconnected) => break,
                 };
                 let result = match request {
-                    Request::IncreaseStatus(cell, town_potion) => client.increase_status(cell, town_potion.then_some(loading_mask)).map(|()| {
+                    Request::IncreaseStatus(cell, town_potion) => if town_potion && cell.id == dnf_game::inventory::UPGRADE_POTION {
+                        client.use_upgrade_potion(cell, loading_mask)
+                    } else {
+                        client.increase_status(cell, town_potion.then_some(loading_mask))
+                    }.map(|()| {
                         let frames = client.take_notifications();
                         Self::update_peers(&mut peers, &frames);
                         Response::IncreasedStatus(frames)
+                    }),
+                    Request::Lottery(cell) => client.lottery(cell).map(|item| {
+                        let frames = client.take_notifications();
+                        Self::update_peers(&mut peers, &frames);
+                        Response::Lottery(item, frames)
                     }),
                     Request::Booster(cell) => client.use_booster_item(cell).map(|rewards| {
                         let frames = client.take_notifications();
@@ -712,6 +742,26 @@ impl Network {
                     Request::Chat(body) => {
                         if let Err(error) = client.send(dnf_protocol::chat::CHAT_COMMAND, &body) {
                             eprintln!("聊天发送失败：{error:#}");
+                            let _ = sender.send(Response::Disconnected(147));
+                            break;
+                        }
+                        continue;
+                    }
+                    Request::Disguise(cell, item) => {
+                        let cost = dnf_protocol::inventory::Material { slot: cell.slot, id: cell.id, amount: 1 };
+                        client.use_stackable(cell.slot, cell.id, &[cost], loading_mask).and_then(|ok| {
+                            if ok {
+                                // 58A326 在 47 成功后才发送，E0 的结果由普通身份通知交付。
+                                let target = dnf_game::inventory::disguise_target(item);
+                                client.send(dnf_protocol::town::DISGUISE_REQUEST, &target.body())?;
+                            }
+                            let frames = client.take_notifications();
+                            Self::update_peers(&mut peers, &frames);
+                            Ok(Response::Disguise(ok.then_some(item.seconds), frames))
+                        })
+                    }
+                    Request::CancelDisguise => {
+                        if client.send(dnf_protocol::town::DISGUISE_CANCEL, &[]).is_err() {
                             let _ = sender.send(Response::Disconnected(147));
                             break;
                         }
@@ -1054,6 +1104,8 @@ impl CharacterFlow {
             eplp_action:None,
             retry:None,
             dungeon: None,
+            practice: None,
+            training_load: Default::default(),
             comic: None,
             maps: None,
             session_elapsed: 0,
@@ -1495,7 +1547,13 @@ impl CharacterFlow {
             scene.set_disabled(cancel, self.state.pending)?;
             return Ok(());
         }
-        if matches!(modal, Modal::Lethe) {
+        if let Modal::Lottery { window, item, .. } = modal {
+            return self.game_ui.lottery_window(scene, assets, font, *window, *item, None);
+        }
+        if let Modal::LotteryResult { window, item, attribute } = modal {
+            return self.game_ui.lottery_window(scene, assets, font, *window, *item, Some(*attribute));
+        }
+        if matches!(modal, Modal::Lethe | Modal::LetheItem { .. }) {
             let text = assets.strings.getStr(42101)?.to_owned();
             return crate::dialog::lethe_question(scene, assets, font, &text);
         }
@@ -1551,6 +1609,7 @@ impl CharacterFlow {
         let mut scene = if self.state.page == Page::Dungeon {
             if let Some(room) = &mut self.dungeon {
                 room.status_hud.experience = experience;
+                room.status_hud.hidden = self.game_ui.options.hidden;
             }
             self.dungeon
                 .as_ref()
@@ -1582,8 +1641,8 @@ impl CharacterFlow {
                 .context("selected town character missing")?;
             let mut scene = town.scene_with_inventory(assets, font, character, self.game_ui.data.inventory.cargo_capacity)?;
             if !self.pvp.waiting() && self.worldmap.is_none() && !self.game_ui.options.hidden{self.game_ui.draw_shops(&mut scene,assets,font,town)?;}
-            if let Some(percent) = experience && self.worldmap.is_none() && !self.game_ui.options.hidden {
-                crate::game_ui::ActiveStatusHud::town_experience(&mut scene, assets, percent)?;
+            if self.worldmap.is_none() && !self.game_ui.options.hidden {
+                crate::game_ui::ActiveStatusHud::town(&mut scene, assets, self.active.as_ref(), experience)?;
             }
             if self.worldmap.is_none() {
                 town.install_entering_title(&mut scene, assets)?;
@@ -1668,10 +1727,15 @@ impl CharacterFlow {
                     self.game_ui.guild_window.server_group = self.state.channel.as_ref().map_or(0, |c| c.group);
                     self.game_ui.guild_window.update_presence(&character.name, self.party.characters.values());
                 }
+                self.pad.reserve_status_space(&mut scene);
                 self.game_ui.build_with_dungeon(
                     &mut scene, assets, font, character, status.as_ref(), self.dungeon.as_ref(),
                     |scene, assets, font| {
                         // 比赛时钟、出战提示和房间列表都在常驻层，不能压到物品栏或导航弹窗上。
+                        if let Some(session)=&self.practice && let Some(room)=&self.dungeon {
+                            session.ui.draw(scene,assets,font)?;
+                            session.ui.draw_results(scene,assets,font,room.analysis,session.elapsed)?;
+                        }
                         if (self.pvp.showing_panel() || self.pvp.in_battle()) && !self.pvp.blocked() {
                             self.draw_pvp(scene, assets, font)?;
                         }
@@ -1790,6 +1854,18 @@ impl CharacterFlow {
         if self.state.pending || scene.is_composing() {
             return Ok(());
         }
+        if matches!(self.state.modal, Some(Modal::LotteryResult { .. })) {
+            self.state.modal = None;
+            self.dirty = true;
+            return Ok(());
+        }
+        if matches!(self.state.modal, Some(Modal::Lottery { .. })) {
+            return Ok(());
+        }
+        if let Some(Modal::LetheItem { slot, item }) = self.state.modal {
+            self.state.modal = None;
+            return self.send(Request::IncreaseStatus(dnf_protocol::avatar::Cell { slot, id: item }, false));
+        }
         if matches!(self.state.modal, Some(Modal::Lethe)) {
             self.state.modal = None;
             return self.send(Request::Lethe);
@@ -1844,7 +1920,8 @@ impl CharacterFlow {
     }
     /// 488080 使用角色释放时的位置，切图、死亡或待回执期间不发送副本落地。
     fn send_discard(&mut self, item: dnf_protocol::inventory::Material, kind: dnf_game::inventory::DiscardKind) -> Result<()> {
-        if self.state.pending { return Ok(()) }
+        // 练习没有频道房间，拖出背包不能生成地面物品或删除实际库存。
+        if self.state.pending || self.practice.is_some() { return Ok(()) }
         let ground = if kind == dnf_game::inventory::DiscardKind::Drop {
             let Some(active) = &self.active else {return Ok(())};
             if active.player.runtime.hp.dead || !self.dungeon.as_ref().is_some_and(DungeonScene::ready) {
@@ -2159,17 +2236,18 @@ impl CharacterFlow {
             if code == 0x16 {
                 return Ok(());
             }
+            // 412344、412513、412593 都按原席位查角色。未组队时席位零就是当前选角。
+            let member = match (self.party.own, detail) {
+                (None, Some(0)) => self.state.selected.and_then(|i| self.state.characters.get(i)),
+                (Some(_), Some(seat)) => self.party.actor_at(seat)
+                    .and_then(|actor| self.party.characters.get(&actor)),
+                _ => None,
+            };
             // 412344..41244D 从拒绝席位、当前 DGN 和入场 STK 组成 2100 号系统消息。
             if code == 0x11 {
-                let name = match (self.party.own, detail) {
-                    (None, Some(0)) => self.state.selected.and_then(|i| self.state.characters.get(i)),
-                    (Some(_), Some(seat)) => self.party.actor_at(seat)
-                        .and_then(|actor| self.party.characters.get(&actor)),
-                    _ => None,
-                };
                 let script = entry.script();
                 if let (Some(who), Some([item, count, _]), Some(dungeon)) =
-                    (name, script.required_item, &script.name)
+                    (member, script.required_item, &script.name)
                 {
                     let key = dnf_pvf::town::Dungeon::entry_item_name(&assets.pvf, item)?;
                     let material = assets.script_text(&key)?;
@@ -2191,14 +2269,21 @@ impl CharacterFlow {
                     return Ok(());
                 }
             }
-            // 412513..412552 用失败席位的角色名格式化 27006。名册已变时沿用 412242 的通用提示。
-            if code == 0xab {
-                let member = detail
-                    .and_then(|seat| self.party.actor_at(seat))
-                    .and_then(|actor| self.party.characters.get(&actor));
+            // 4124A5 只写 31 号系统消息，412513、412593 按失败席位打开提示窗口。
+            if code == 0xaa {
+                let message = assets.strings.getStr(27005)?.to_owned();
+                self.game_ui.chatting.system_notice(31, message.clone());
+                if let Some(selection) = &mut self.worldmap {
+                    selection.entry_notices = vec![message];
+                }
+                return Ok(());
+            }
+            if matches!(code, 0xab | 0xac) {
+                let label = if code == 0xab { 27006 } else { 27007 };
                 let message = match member {
-                    Some(who) => assets.strings.getStr(27006)?.replacen("%s", &who.name, 1),
-                    None => assets.strings.getStr(6505)?.to_owned(),
+                    Some(who) => assets.strings.getStr(label)?.replacen("%s", &who.name, 1),
+                    None if code == 0xab => assets.strings.getStr(6505)?.to_owned(),
+                    None => return Ok(()),
                 };
                 self.state.modal = Some(Modal::Notice { message });
                 return Ok(());
@@ -2395,6 +2480,35 @@ impl CharacterFlow {
         Ok(true)
     }
 
+    /// 投掷物只在出手时结算。练习使用临时角色，普通副本仍等待频道确认。
+    fn use_dungeon_item(&mut self, assets: &Assets, cell: dnf_protocol::avatar::Cell, now: i32) -> Result<()> {
+        let Some(active) = &mut self.active else { return Ok(()) };
+        let stk = &active.catalog.1.stackables[&cell.id];
+        if let Some(item) = stk.projectile.as_deref().filter(|p| p.style != 0) {
+            if active.player.prepare_throw(&assets.pvf, cell, item)? {
+                self.game_ui.stackable_cool_times.start(cell.id, stk.cool_time, now, true, false);
+            }
+        } else if self.practice.is_some() {
+            if stk.recovery.is_some() || stk.projectile.is_some() || stk.consumable.is_some() {
+                self.apply_dungeon_item(assets, cell.id, now)?;
+            }
+        } else if let Some(costs) = dnf_game::inventory::use_costs(&self.game_ui.data.inventory, cell.slot, stk) {
+            self.send(Request::UseStackable(cell, costs, None))?;
+        }
+        Ok(())
+    }
+
+    /// 使用成功后共用同一个药效、冷却和投掷物生成入口。
+    fn apply_dungeon_item(&mut self, assets: &Assets, id: u32, now: i32) -> Result<()> {
+        if let (Some(room), Some(active)) = (&mut self.dungeon, &mut self.active) {
+            room.used_stackable(active, &assets.pvf, id, now, &mut self.game_ui.stackable_cool_times)?;
+            if let Some(duration) = active.catalog.1.stackables[&id].consumable.as_ref().and_then(|c| c.persistent_duration()) {
+                self.game_ui.item_effects.insert(id, now.wrapping_add(duration));
+            }
+        }
+        Ok(())
+    }
+
     /// 在离屏与窗口模式共用的输入事件处理器中推进页面状态。
     fn events(
         &mut self,
@@ -2410,6 +2524,9 @@ impl CharacterFlow {
                     break;
                 }
             }
+            return Ok(());
+        }
+        if self.training_events(assets, scene, &events)? {
             return Ok(());
         }
         if self.state.modal.is_none() && self.pvp_events(&events, scene, assets)? {
@@ -2775,17 +2892,30 @@ impl CharacterFlow {
                         InventoryCommand::Move(cmd) if town || cmd.main_inventory() => self.send(Request::Avatar(cmd))?,
                         InventoryCommand::Discard(item, kind) => self.send_discard(item, kind)?,
                         InventoryCommand::IncreaseStatus(cell, town_potion) if town => self.send(Request::IncreaseStatus(cell, town_potion))?,
+                        InventoryCommand::Megaphone(command) => {
+                            if let Some(key) = self.channels.megaphone_restriction(self.state.channel.as_ref()) {
+                                self.game_ui.chatting.system_notice(23, assets.strings.getStr(key)?.to_owned());
+                            } else {
+                                self.game_ui.chatting.start_megaphone(command);
+                            }
+                            self.dirty = true;
+                        }
+                        InventoryCommand::Lottery(cell, window) if town => {
+                            // 9F9D4B、A05762 分别设置 4000、5000 毫秒。到期前关闭不发送命令。
+                            let delay = if window == 51 { 4000 } else { 5000 };
+                            self.state.modal = Some(Modal::Lottery {
+                                window, slot: cell.slot, item: cell.id, sent: false,
+                                deadline: self.session_elapsed + scene.elapsed_ms + delay,
+                            });
+                            self.dirty = true;
+                        }
+                        InventoryCommand::Disguise(cell, item) if town && !self.pvp.waiting()
+                            && self.town.as_ref().is_some_and(|scene| !scene.disguised()) => {
+                            self.send(Request::Disguise(cell, item))?;
+                        }
                         InventoryCommand::Booster(cell) if town => self.send(Request::Booster(cell))?,
                         InventoryCommand::Use(cell) if !town => {
-                            let stk = &active.catalog.1.stackables[&cell.id];
-                            if let Some(item)=stk.projectile.as_deref().filter(|p| p.style != 0) {
-                                if active.player.prepare_throw(&assets.pvf,cell,item)? {
-                                    let now=self.session_elapsed.wrapping_add(scene.elapsed_ms) as i32;
-                                    self.game_ui.stackable_cool_times.start(cell.id,stk.cool_time,now,true,false);
-                                }
-                            } else if let Some(costs) = dnf_game::inventory::use_costs(&self.game_ui.data.inventory, cell.slot, stk) {
-                                self.send(Request::UseStackable(cell, costs, None))?;
-                            }
+                            self.use_dungeon_item(assets, cell, self.session_elapsed.wrapping_add(scene.elapsed_ms) as i32)?;
                         }
                         _ => {}
                     }
@@ -2995,6 +3125,7 @@ impl CharacterFlow {
     ) -> Result<()> {
         let deadline = Instant::now() + Duration::from_secs(12);
         while self.state.pending
+            || self.training_load.entering
             || self.game_ui.hud.pending_skill_change.is_some()
             || self.dungeon.as_ref().is_some_and(|d| d.materials.pending())
         {
@@ -3035,7 +3166,7 @@ impl CharacterFlow {
             .zip(self.active.as_ref())
             .map(|(d, a)| d.inspect(a));
         Ok(
-            serde_json::json!({"flow":self.state,"touch_pad":self.pad.inspect(),"comic":self.comic,"party":self.party,"invitation":self.party.invitation(),"screen_fade":scene.screen_fade,"dungeon":dungeon,"town":self.town,"worldmap":self.worldmap,"active_character":active,"game_ui":ui,"control_names":scene.document().controls.iter().map(|c|c.name.clone()).collect::<Vec<_>>(),"ui":scene.render(assets,font,canvas)?,"audio":scene.audio}),
+            serde_json::json!({"flow":self.state,"touch_pad":self.pad.inspect(),"comic":self.comic,"party":self.party,"invitation":self.party.invitation(),"screen_fade":scene.screen_fade,"dungeon":dungeon,"town":self.town,"town_disguise":self.town.as_ref().map(crate::town::TownScene::disguise),"worldmap":self.worldmap,"active_character":active,"game_ui":ui,"control_names":scene.document().controls.iter().map(|c|c.name.clone()).collect::<Vec<_>>(),"ui":scene.render(assets,font,canvas)?,"audio":scene.audio}),
         )
     }
     /// 自动化只等待真实网络资料达到指定数值，不通过测试事件修改活动角色。
@@ -3114,6 +3245,9 @@ impl CharacterFlow {
                     && expected["party_size"].as_u64().is_none_or(|v| {
                         v == self.party.own.map_or(0, |p| p.actors().count() as u64)
                     })
+                    && (expected["town_disguise"].is_null() || self.town.as_ref().is_some_and(|town| {
+                        serde_json::to_value(town.disguise()).is_ok_and(|value| value == expected["town_disguise"])
+                    }))
                     && expected["worldmap"]
                         .as_bool()
                         .is_none_or(|v| v == self.worldmap.is_some())
@@ -3183,19 +3317,25 @@ impl CharacterFlow {
 
     /// 4272C9、A62850 在收到通知时查找当前角色。历史按过滤表入队，气泡独立于当前页签。
     fn receive_chat(&mut self, assets: &Assets, frame: &dnf_protocol::Frame, local: u16) -> Result<()> {
-        // citris_clean.c 只从频道系统通知读取本局分数，普通聊天不能触发。
+        // 只接受频道系统通知。本房清理和本局分数都不能由玩家聊天触发或写入聊天历史。
         #[cfg(all(debug_assertions, not(feature = "packaged")))]
         if frame.kind==0 && frame.opcode==dnf_protocol::chat::CHAT
             && let Some(room)=&mut self.dungeon
             && room.pvp_room().is_none()
             && let Ok(chat)=dnf_protocol::chat::Chat::parse(&frame.body)
             && chat.kind==0 && chat.actor_id==0
-            && let Some((metric,n))=chat.text.strip_suffix(" (this dungeon)").and_then(|s|s.split_once(": "))
-            && matches!(metric,"style"|"tech")
-            && let Ok(value @ 0..=70)=n.parse::<u8>()
         {
-            room.lock_score(metric=="style",value);
-            return Ok(());
+            if chat.text == dnf_protocol::chat::gm::ROOM_CLEARED {
+                room.gm_clear_enemies()?;
+                return Ok(());
+            }
+            if let Some((metric,n))=chat.text.strip_suffix(" (this dungeon)").and_then(|s|s.split_once(": "))
+                && matches!(metric,"style"|"tech")
+                && let Ok(value @ 0..=70)=n.parse::<u8>()
+            {
+                room.lock_score(metric=="style",value);
+                return Ok(());
+            }
         }
         // 入城同步与后续异步通知都要消费 4342E7 的新邮件提示。
         if frame.kind == 0 && frame.opcode == dnf_protocol::mail::MAILBOX_UNLOADED {
@@ -3432,7 +3572,7 @@ impl CharacterFlow {
             (
                 dnf_protocol::inventory::ITEM_LIST | dnf_protocol::inventory::UPDATE_ITEM_LIST,
                 Some(0 | 2),
-            ) => active.sync_gravity(data)?,
+            ) => active.sync_inventory(data)?,
             (
                 dnf_protocol::town::CITRIS_NOTIFICATION_33
                 | dnf_protocol::town::CITRIS_NOTIFICATION_4,
@@ -3467,7 +3607,7 @@ impl CharacterFlow {
                     details,
                     self.state.page == Page::Dungeon,
                 )?;
-                active.sync_gravity(data)?;
+                active.sync_inventory(data)?;
                 if let Some(room) = &mut self.dungeon {
                     room.refresh_appearance(assets, active, character)?;
                 }
@@ -3636,6 +3776,12 @@ impl Controller for CharacterFlow {
         if down && key == "Space" && self.dungeon.as_ref().is_some_and(DungeonScene::pvp_waiting) {
             return false;
         }
+        // 练习只拦截已启用的召唤、清除按键，其余交给副本共用的物品、技能和窗口。
+        if (!down || self.item_keyboard() && !self.state.pending)
+            && self.practice.as_mut().is_some_and(|s| s.shortcut(key, down))
+        {
+            return true;
+        }
         if down && self.item_keyboard() && self.game_ui.item_key(key, true) {
             return true;
         }
@@ -3657,7 +3803,7 @@ impl Controller for CharacterFlow {
                 return false;
             }
             return self.active.as_ref().is_some_and(|active| {
-                (down && dungeon.coin_key(active, key))
+                (down && self.practice.is_none() && dungeon.coin_key(active, key))
                     || dungeon.key_state(&active.player.skill_environment.bindings, key, down)
             });
         }
@@ -3688,6 +3834,7 @@ impl Controller for CharacterFlow {
     }
     /// 失焦立即解除当前方向快照，恢复后等待实际键盘按下。
     fn window_focus(&mut self, focused: bool) {
+        if !focused && let Some(session)=&mut self.practice {session.reset_keys();}
         if !focused {
             self.pad.layout(None);
             self.pad.discard();
@@ -3948,6 +4095,25 @@ impl Controller for CharacterFlow {
             self.game_ui.options.current.game.0[12] ^= 1;
             self.dirty = true;
             return Ok(true);
+        }
+        // 组合框和叠在练习面板上的普通窗口优先处理 Esc，收起后仍可打开系统菜单。
+        if self.item_keyboard() && !scene.is_editing() && !self.game_ui.options.hidden
+            && let Some(session) = &mut self.practice
+        {
+            if key == "Escape" && scene.open_combo.take().is_some() {
+                return Ok(true);
+            }
+            if key == "Escape" && !self.game_ui.manager.visible().any(|w|
+                    w.kind != crate::game_ui::WindowKind::Popup(0))
+                && session.escape()
+            {
+                self.dirty = true;
+                return Ok(true);
+            }
+            if session.shortcut(key, true) {
+                session.shortcut(key, false);
+                return Ok(true);
+            }
         }
         // 离屏单次命名键与平台按下、松开走同一设置与使用入口。
         if self.item_keyboard() && !scene.is_editing() && self.game_ui.item_key(key, true) {
@@ -4233,7 +4399,7 @@ impl CharacterFlow {
                         if matches!(command, Command::Inlay { .. } | Command::AddAvatarSocket { .. })
                             && let Some(active) = &mut self.active
                         {
-                            active.sync_gravity(&self.game_ui.data)?;
+                            active.sync_inventory(&self.game_ui.data)?;
                         }
                         // 487849 先应用穿戴详情，再按新装备与当前生效技能计算冷却。卸下不启动。
                         if let Command::Equip { bag, equipped } = &command
@@ -4269,6 +4435,24 @@ impl CharacterFlow {
                             scene.audio.play(&tag);
                         }
                     }
+                }
+                Response::Lottery(row, frames) => {
+                    self.channel_frames(assets, scene, frames)?;
+                    if let Some(Modal::Lottery { window, .. }) = self.state.modal {
+                        if let Some(reward) = &row {
+                            // 9F9D77、A0588C 均以实得物品的稀有度分派结果音。
+                            let fields = assets.equipped_catalog()?.item_info(&assets.pvf, reward.id)?;
+                            scene.audio.play(if fields.number("[rarity]").unwrap_or_default() >= 2 {
+                                "GAMBLE_RESULT_GOOD"
+                            } else {
+                                "GAMBLE_RESULT_COMMON"
+                            });
+                        }
+                        self.state.modal = row.map(|item| Modal::LotteryResult {
+                            window, item: item.id, attribute: item.attribute,
+                        });
+                    }
+                    self.dirty = true;
                 }
                 Response::Booster(rewards, frames) => {
                     self.channel_frames(assets, scene, frames)?;
@@ -4318,12 +4502,16 @@ impl CharacterFlow {
                         Some(at) => self.active.as_mut().is_some_and(|a| a.player.finish_throw(cell, at, ok)),
                         None => ok,
                     };
-                    if accepted && let (Some(room), Some(active)) = (&mut self.dungeon, &mut self.active) {
+                    if accepted {
                         let now = thrown.unwrap_or_else(|| self.session_elapsed.wrapping_add(scene.elapsed_ms) as i32);
-                        room.used_stackable(active, &assets.pvf, cell.id, now, &mut self.game_ui.stackable_cool_times)?;
-                        if let Some(duration) = active.catalog.1.stackables[&cell.id].consumable.as_ref().and_then(|c| c.persistent_duration()) {
-                            self.game_ui.item_effects.insert(cell.id, now.wrapping_add(duration));
-                        }
+                        self.apply_dungeon_item(assets, cell.id, now)?;
+                    }
+                    self.dirty = true;
+                }
+                Response::Disguise(seconds, frames) => {
+                    self.channel_frames(assets, scene, frames)?;
+                    if let (Some(seconds), Some(town)) = (seconds, &mut self.town) {
+                        town.start_disguise_timer(self.session_elapsed + scene.elapsed_ms, seconds);
                     }
                     self.dirty = true;
                 }
@@ -4549,7 +4737,7 @@ impl CharacterFlow {
                                     details,
                                     self.state.page == Page::Dungeon,
                                 )?;
-                                active.sync_gravity(&self.game_ui.data)?;
+                                active.sync_inventory(&self.game_ui.data)?;
                             }
                             scene.audio.play("ITEM_REPAIR");
                         }
@@ -4590,7 +4778,7 @@ impl CharacterFlow {
                                 details,
                                 self.state.page == Page::Dungeon,
                             )?;
-                            active.sync_gravity(&self.game_ui.data)?;
+                            active.sync_inventory(&self.game_ui.data)?;
                             active.player.runtime.resources.play("ITEM_BREAK");
                         }
                         if let Some(room) = &mut self.dungeon {
@@ -4668,6 +4856,8 @@ impl CharacterFlow {
                     self.pvp = Default::default();
                     self.repeat_keys.clear();
                     self.worldmap = None;
+                    self.practice = None;
+                    self.training_load.cancel();
                     self.dungeon = None;
                     self.comic = None;
                     self.game_ui = Default::default();
@@ -4992,6 +5182,20 @@ impl CharacterFlow {
             }
             return Ok(false);
         }
+        // 9F9B80、A05260 到期后按原编号重新检查首堆，旧格被替换时不打开别的罐子。
+        if !self.state.pending && self.state.page == Page::Town
+            && let Some(Modal::Lottery { slot, item, deadline, sent, .. }) = &mut self.state.modal
+            && !*sent && self.session_elapsed + scene.elapsed_ms >= *deadline
+        {
+            let cell = dnf_protocol::avatar::Cell { slot: *slot, id: *item };
+            *sent = true;
+            if self.game_ui.data.inventory.first_stack(cell.id).is_some_and(|v| v.slot == cell.slot) {
+                self.send(Request::Lottery(cell))?;
+            } else {
+                self.state.modal = None;
+                self.dirty = true;
+            }
+        }
         // 556590 只在城镇可处理物品变更时提交，交付请求本身不能代发进度。
         if self.state.page == Page::Town && self.network.is_some() && !self.state.pending
             && self.worldmap.is_none() && self.active.is_some()
@@ -5021,6 +5225,9 @@ impl CharacterFlow {
                 );
             }
             let wall = self.session_elapsed.wrapping_add(scene.elapsed_ms) as i32;
+            if let Some(session) = &self.practice {
+                dungeon.training_character(&assets.pvf, active, &session.ui, wall)?;
+            }
             dungeon.update(
                 assets,
                 active,
@@ -5049,24 +5256,44 @@ impl CharacterFlow {
             let now = self.session_elapsed.wrapping_add(scene.elapsed_ms) as i32;
             self.game_ui.stackable_cool_times.start(id, active.catalog.1.stackables[&id].cool_time, now, true, false);
         }
-        if self.state.page==Page::Dungeon && !self.state.pending
-            && let Some(network)=&self.network
+        if self.state.page == Page::Dungeon && !self.state.pending
+            && (self.practice.is_some() || self.network.is_some())
             && let Some(active)=&mut self.active
             && let Some(cell)=active.player.release_throw()
             && self.game_ui.data.inventory.item(0,cell.slot).is_some_and(|m|m.id==cell.id)
-            && let Some(costs)=dnf_game::inventory::use_costs(&self.game_ui.data.inventory,cell.slot,&active.catalog.1.stackables[&cell.id]){
-            // 4E8D69 允许状态十内再次出手。频道工作线程仍依次应用 14，再按更新后的快照计算下一笔校验。
+        {
             let at = self.session_elapsed.wrapping_add(scene.elapsed_ms) as i32;
-            network.requests.send(Request::UseStackable(cell, costs, Some(at)))
-                .context("network worker stopped")?;
-            active.player.sent_throw(cell, at);
+            if self.practice.is_some() {
+                active.player.sent_throw(cell, at);
+                if active.player.finish_throw(cell, at, true) {
+                    self.apply_dungeon_item(assets, cell.id, at)?;
+                }
+            } else if let Some(network) = &self.network
+                && let Some(costs) = dnf_game::inventory::use_costs(&self.game_ui.data.inventory, cell.slot, &active.catalog.1.stackables[&cell.id])
+            {
+                // 4E8D69 允许状态十内再次出手。频道工作线程仍依次应用 14，再按更新后的快照计算下一笔校验。
+                network.requests.send(Request::UseStackable(cell, costs, Some(at)))
+                    .context("network worker stopped")?;
+                active.player.sent_throw(cell, at);
+            }
         }
+        // 9F9D64、A057C7 以无对象组 4、8 登记。取消、提交和离开城镇都撤销，重绘时不重播。
+        let opening = match self.state.modal {
+            Some(Modal::Lottery { window, sent: false, .. }) if self.state.page == Page::Town => Some(window),
+            _ => None,
+        };
+        scene.audio.interface_loop(4, (opening == Some(51)).then_some("GAMBLE_OPEN_LOOP"));
+        scene.audio.interface_loop(8, (opening == Some(106)).then_some("DANJIN_GAMBLE_JAR"));
         let rolling = self.state.page == Page::Dungeon
             && self.dungeon.as_ref().is_some_and(|d| d.rolling_score());
         scene
             .audio
             .interface_loop(0x821f, rolling.then_some("RESULT_SCORE_UP_LOOP"));
-        if let Some(active) = &mut self.active {
+        if self.practice.is_some() {
+            if let (Some(room), Some(actor)) = (&mut self.dungeon, &mut self.active) {
+                room.finish_training_frame(actor, &assets.pvf)?;
+            }
+        } else if let Some(active) = &mut self.active {
             let mut packets = active.drain_notifications();
             if let Some(dungeon) = &mut self.dungeon {
                 packets.append(&mut dungeon.outgoing);
@@ -5151,7 +5378,7 @@ impl CharacterFlow {
             let data = &self.game_ui.data;
             self.active.as_mut().context("missing waiting character")?.install_pvp(
                 &assets.pvf, local, data.local_details().context("missing waiting details")?, data.stats_outdated)?;
-            town.prepare_pvp(assets, room, local, &self.party.characters)?;
+            town.prepare_pvp(assets, room, local, &self.party.characters, data)?;
             town.reserve_waiting_panel(assets, panel_width)?;
             let age = if scene.path == town.map_path { scene.elapsed_ms } else { 0 };
             town.prepare_waiting(assets, room, local, &self.game_ui.data, self.session_elapsed.wrapping_add(age) as i32, normalized)?;
@@ -5229,6 +5456,14 @@ impl CharacterFlow {
             } else if scene.path == town.map_path {
                 self.dirty |= town.motion.moving;
                 town.pause(scene.elapsed_ms);
+            }
+            if scene.path == town.map_path && let Some(network) = &self.network
+                && town.cancel_disguise(
+                    assets, scene.elapsed_ms, self.session_elapsed + scene.elapsed_ms,
+                )?
+            {
+                network.requests.send(Request::CancelDisguise).context("town network worker stopped")?;
+                self.dirty = true;
             }
             if !self.state.pending
                 && self.worldmap.is_none()

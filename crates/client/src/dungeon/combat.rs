@@ -26,6 +26,23 @@ mod bloodhell_gate;
 #[cfg(test)]
 mod jungle_device;
 
+impl ActiveCharacter {
+    /// 42B5E8…42B962 在站立后创建冲击波，并对同一受体启动两种独立的保护。
+    pub(super) fn revive_in_dungeon(&mut self, pvf: &dnf_pvf::Archive, seat: u8, divisor: i32) -> Result<()> {
+        let now = self.player.runtime.resources.now_ms;
+        self.effects.clear_holy_blessing();
+        self.player.revive(divisor)?;
+        self.player.revival_blast(pvf, seat, now)?;
+        // 42B931 的消息 1 与神灵的庇佑共用保护位，+10 为零，不登记 5Fh。
+        const PROTECTION_MS: i32 = 0x9c4;
+        self.effects.buffs.apply("unbreakable", now, PROTECTION_MS);
+        self.effects.buffs.sync(&mut self.player, pvf, now)?;
+        self.player.protect_mp(PROTECTION_MS)?;
+        self.player.runtime.resources.play("COIN_INSERT");
+        Ok(())
+    }
+}
+
 /// 掉落使用已注册物品的落地图像。未声明时沿用图标，避免每次落地重新遍历两张 LST。
 fn item_image(assets: &Assets, item: GroundItem) -> Result<(String, i32)> {
     let index = item.index;
@@ -167,6 +184,39 @@ impl Drop {
     }
 }
 
+pub(super) const COMBAT_RESOURCES: &[&str] = &[
+    "dungeon-loot.json",
+    "loot-feedback.json",
+    "dungeon-monsters-resources.json",
+    "gunner-skill-resources.json",
+    "fighter-skill-resources.json",
+    "nen-skill-resources.json",
+    "striker-skill-resources.json",
+    "brawler-skill-resources.json",
+    "grappler-resources.json",
+    "grappler-storm-resources.json",
+    // 怪物 ACT 的附层引用武器精通、幻影剑舞和暴风式的图集，其他职业进图也需要挂载。
+    "mastery-resources.json",
+    "illusion-resources.json",
+    "hundredsword-resources.json",
+    "reflectguard-resources.json",
+    "dungeon-monster-actions-resources.json",
+    "dungeon-bloodhell-resources.json",
+    "dungeon-monster-objects-resources.json",
+    "dungeon-monster-equipment-resources.json",
+    "dungeon-monster-height-resources.json",
+    "dungeon-monster-attacks-resources.json",
+    "dungeon-zealot-resources.json",
+    "dungeon-jungle-resources.json",
+    "dungeon-monster-hud.json",
+    "dungeon-summons-resources.json",
+    "equipment-apc-resources.json",
+    "apc-gauge-resources.json",
+    "dungeon-deaths-resources.json",
+    "dungeon-cityhall-resources.json",
+    "dungeon-finale-resources.json",
+];
+
 impl RoomCombat {
     /// 6206C9 使用已分配的实际物品实例。拾取确认和怪物掉落共用 ground。
     fn place_drop(
@@ -216,36 +266,9 @@ impl RoomCombat {
         reuse: bool,
         now: i32,
     ) -> Result<Self> {
-        assets.mount("dungeon-loot.json")?;
-        assets.mount("loot-feedback.json")?;
-        assets.mount("dungeon-monsters-resources.json")?;
-        assets.mount("gunner-skill-resources.json")?;
-        assets.mount("fighter-skill-resources.json")?;
-        assets.mount("nen-skill-resources.json")?;
-        assets.mount("striker-skill-resources.json")?;
-        assets.mount("brawler-skill-resources.json")?;
-        assets.mount("grappler-resources.json")?;
-        assets.mount("grappler-storm-resources.json")?;
-        // 怪物 ACT 的附层引用武器精通、幻影剑舞和暴风式的图集，其他职业进图也需要挂载。
-        assets.mount("mastery-resources.json")?;
-        assets.mount("illusion-resources.json")?;
-        assets.mount("hundredsword-resources.json")?;
-        assets.mount("reflectguard-resources.json")?;
-        assets.mount("dungeon-monster-actions-resources.json")?;
-        assets.mount("dungeon-bloodhell-resources.json")?;
-        assets.mount("dungeon-monster-objects-resources.json")?;
-        assets.mount("dungeon-monster-equipment-resources.json")?;
-        assets.mount("dungeon-monster-height-resources.json")?;
-        assets.mount("dungeon-monster-attacks-resources.json")?;
-        assets.mount("dungeon-zealot-resources.json")?;
-        assets.mount("dungeon-jungle-resources.json")?;
-        assets.mount("dungeon-monster-hud.json")?;
-        assets.mount("dungeon-summons-resources.json")?;
-        assets.mount("equipment-apc-resources.json")?;
-        assets.mount("apc-gauge-resources.json")?;
-        assets.mount("dungeon-deaths-resources.json")?;
-        assets.mount("dungeon-cityhall-resources.json")?;
-        assets.mount("dungeon-finale-resources.json")?;
+        for &name in COMBAT_RESOURCES {
+            assets.mount(name)?;
+        }
         let catalog_items = assets.equipment()?;
         let equipment=if !reuse && matches!(&room.start.info,MapInfo::Create(data)|MapInfo::Recreate(data) if data.monsters.iter().any(MapMonster::is_apc)){
             Some(catalog_items)
@@ -440,6 +463,15 @@ impl RoomCombat {
                     }
                     Ok(())
                 };
+                // 7EB042、7EB0A6 的末参恒为 1。两遍直接绘制在 5052D0 外侧，独立于主体朝向。
+                let stones = |scene: &mut Scene, assets: &mut Assets, back| -> Result<()> {
+                    if let Some(sub) = m.nugol_stone(back) {
+                        draw_scaled(scene, assets, format!("mob-stones-{owner}-{uid}-{back}"),
+                            &sub.path, m.position(), false, &sub.clock, 255, sub.scale)?;
+                    }
+                    Ok(())
+                };
+                stones(scene, assets, true)?;
                 ivan(scene, assets, false)?;
                 for back in [true, false] {
                     if !back {
@@ -490,6 +522,7 @@ impl RoomCombat {
                     scene.sync_game_animation(id,clock,!m.right,scale)?;
                 }
                 ivan(scene, assets, true)?;
+                stones(scene, assets, false)?;
                 // 861310 在 5052D0 之后再走 AD8760，只按历史坐标重画当前动作。
                 for (n, (position, alpha)) in m.elite_traces().into_iter().enumerate() {
                     appearance(scene, assets, &format!("mob-trace-{uid}-{n}"), position, alpha, None)?;
@@ -572,7 +605,7 @@ impl RoomCombat {
                             ),
                             o.animation_path(),
                             o.position(),
-                            o.motion.right,
+                            o.animation_right(),
                             clock,
                             o.motion.opacity(), o.body_scale())?;
                     }
@@ -663,6 +696,7 @@ impl RoomCombat {
                 "master":m.master(),"ai_condition":m.ai_condition(),"index":m.info.monster_index,"kind":m.info.monster_type,
                 "position":m.position(),"hp":m.hp,"max_hp":m.max_hp(),"level":m.info.monster_level,
                 "state":format!("{:?}",m.state),"frame":m.animation.frame,"hostile":m.hostile,
+                "statuses":m.statuses.iter().flat_map(|s|s.active().map(|(kind,_)|kind)).collect::<Vec<_>>(),
                 "confirmed":m.acknowledged,"visible":m.visible(),"alpha":m.alpha(),
                 "projectiles":m.objects.instances.len(),"object_rows":objects
             })
@@ -973,6 +1007,7 @@ impl DungeonScene {
         assets: &mut Assets,
     ) -> Result<()> {
         self.attack_apcs(active,now)?;
+        let training=self.training();
         let c = &mut self.combat;
         let id = active.actor_id;
         if c.battle.hell_waves.take_start() {
@@ -996,6 +1031,7 @@ impl DungeonScene {
         for object in self.world.objects.iter_mut().filter(|o| matches!(o.id, 1066..=1068)) {
             if object.siroco_scream(now, c.battle.open()) {
                 player.runtime.resources.play("R_SIROCO_SCREAM");
+                c.battle.siroco_scream(now)?;
             }
         }
         c.battle.include_static_objects(self.world.objects.iter()
@@ -1112,7 +1148,9 @@ impl DungeonScene {
             }
         }
         let mut statuses = Vec::new();
+        let mut inflicted=Vec::new();
         for m in &mut c.battle.monsters {
+            let target=m.identity();
             let position = m.position();
             for p in m.take_damage_reports() {
                 reports.push((p, position));
@@ -1131,6 +1169,9 @@ impl DungeonScene {
             if let Some(states) = &mut m.statuses {
                 if let Some((path, scale)) = freeze_body {
                     crate::actor_view::status::install_freeze_frame(assets, states, &path, scale)?;
+                }
+                if m.hostile {
+                    for kind in states.take_inflicted_by(local) {inflicted.push((target,position,kind));}
                 }
                 for packet in states.outgoing.drain(..) {
                     if !targets.is_empty() {
@@ -1151,6 +1192,12 @@ impl DungeonScene {
         }
         for &(p, position) in &reports {
             let own = c.battle.damage_owner(p.attacker, player);
+            if training && p.damage>0 && c.battle.monsters.iter().any(|m|m.hostile && m.identity()==p.target) {
+                self.analysis.hits+=1;
+                self.analysis.critical+=u64::from(p.critical);
+                self.analysis.damage+=p.damage as u64;
+                self.analysis.peak=self.analysis.peak.max(p.damage);
+            }
             self.impacts.numbers.hit(
                 p,
                 position,
@@ -1162,11 +1209,11 @@ impl DungeonScene {
             );
         }
         if self.pvp.is_none() {
-            c.advance_finale(now);
+            if !training {c.advance_finale(now);}
             c.update_gauge(assets, now)?;
         }
         for m in &c.battle.monsters {
-            if m.needs_boss_check() && c.boss_checks.insert(m.info.monster_unique_id) {
+            if !training && m.needs_boss_check() && c.boss_checks.insert(m.info.monster_unique_id) {
                 Self::report_boss(&mut self.commands, id, m.info.monster_unique_id);
             }
         }
@@ -1196,7 +1243,14 @@ impl DungeonScene {
             c.battle.finish_solo_frame()?;
         }
         // 频道的击杀、评分、死亡及通关均为地下城流程。决斗场 46、47 由对战逻辑提交。
-        if self.pvp.is_some() {
+        if training {
+            for (row,_) in &deaths {
+                if let Some(m)=c.battle.monsters.iter_mut().find(|m|m.info.monster_unique_id==row.monster_unique_id && m.is_map_monster()) {
+                    m.confirm_death()?;
+                }
+            }
+        }
+        if self.entry.is_arena() {
             c.battle.score.pending.clear();
             c.impacts.advance(c.battle.effects.drain(..), assets, now)?;
             return Ok(());
@@ -1243,6 +1297,16 @@ impl DungeonScene {
         if let Some(cmd) = c.gate_request(&room.gates, positions, [x, y], now) {
             self.commands.push((MOVE_MAP, cmd.body()));
         }
+        for r in c.battle.apcs.iter_mut().map(|a|&mut a.player.runtime) {
+            if let Some(target)=r.network_identity {
+                for kind in r.resources.statuses.take_inflicted_by(local) {
+                    inflicted.push((target,r.position(),kind));
+                }
+            }
+        }
+        for (target,position,kind) in inflicted {
+            self.inflicted_status(active,&assets.pvf,target,position,now,kind)?;
+        }
         Ok(())
     }
     /// 通知 38 包含物品数及领主坐标，通知 31 后提交普通评分，35 后启动通关窗口。
@@ -1258,30 +1322,44 @@ impl DungeonScene {
         let c = &mut self.combat;
         let mut r = Reader::new(&frame.body);
         match frame.opcode {
+            REVIVAL_CHARAC_TIMEOUT => {
+                // 437F7D 不读角色号，只有持有者接收通知并移除本机的 60h。
+                r.finish()?;
+                local.effects.clear_holy_blessing();
+            }
             CHANGE_CHARAC_LIVE => {
                 let actor = r.u16()?;
                 let alive = r.u8()?;
                 r.finish()?;
-                let target = if actor == local.actor_id {
-                    self.death_sent = alive == 0;
-                    &mut local.player
+                ensure!(alive <= 2, "invalid character life state");
+                let own = actor == local.actor_id;
+                let target = if own {
+                    local
                 } else if let Some(m) = self.others.iter_mut().find(|m| m.active.actor_id == actor)
                 {
-                    &mut m.active.player
+                    &mut m.active
                 } else {
                     return Ok(None);
                 };
-                let runtime = &mut target.runtime;
+                let runtime = &mut target.player.runtime;
+                // 重复的复活通知不能清掉后来才登记的状态，也不应重复创建冲击波。
+                if alive != 0 && !runtime.hp.dead {
+                    return Ok(None);
+                }
+                if own {
+                    self.death_sent = alive == 0;
+                    self.status_hud.reset_life();
+                }
                 if alive == 0 {
+                    target.effects.clear_holy_blessing();
                     runtime.assign_hp(0, true);
                 } else {
                     // 42B5E8..42B651 的 2 为三分之一恢复，币复活为 1。
-                    ensure!(alive <= 2, "invalid character life state");
                     if alive == 1 {
                         self.revivals = self.revivals.saturating_add(1);
                     }
-                    let divisor = if alive == 2 { 3 } else { 1 };
-                    target.revive(divisor)?;
+                    target.revive_in_dungeon(&assets.pvf, seat, if alive == 2 { 3 } else { 1 })?;
+                    target.projection.enter_dungeon(&mut target.player, &self.entry)?;
                 }
             }
             USE_COIN if frame.kind == 1 => {

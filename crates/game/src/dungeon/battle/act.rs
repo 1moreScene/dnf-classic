@@ -721,16 +721,16 @@ impl Monster {
             let elapsed = self.animation.frame_time_ms(frame);
             let mut layers = Vec::new();
             let mut next = 0;
-            for (clip, offset) in motion.attached.iter().take_while(|(c, _)| c.frame <= frame) {
+            for layer in motion.attached.iter().take_while(|l| l.clip.frame <= frame) {
                 next += 1;
-                let mut sub = clip.start(now, self.animation.rotation)?;
+                let mut sub = layer.start(now, self.animation.rotation)?;
                 sub.clock.change_speed(self.animation.speed_percent, now)?;
-                let age = elapsed - self.animation.frame_time_ms(clip.frame);
+                let age = elapsed - self.animation.frame_time_ms(layer.clip.frame);
                 if age >= 0 {
                     sub.clock.seek_elapsed(age, now)?;
                     sub.clock.advance(now)?;
                     if !sub.clock.finished {
-                        layers.push((sub, *offset));
+                        layers.push((sub, layer.offset));
                     }
                 }
             }
@@ -758,6 +758,14 @@ pub(super) struct Creation {
     data: Create,
     definition: Arc<ObjectDefinition>,
     particle: Option<Arc<ParticleDocument>>,
+}
+
+/// 15h 中被创建物件的参数。带预警时，坐标和有符号速度从附加区的子对象头读取。
+#[derive(Clone, Copy)]
+struct ReceivedCreation {
+    index: u32,
+    position: [i32; 3],
+    speed: Option<i16>,
 }
 
 impl Creation {
@@ -864,23 +872,27 @@ impl Creation {
     }
 
     /// 4FAA40 写入 24 字节预警头，只有实际携带 PTL 才附加 103 字节。坐标和索引须读取子对象。
-    fn received_creation(&self, packet: &PeerMessage) -> Option<(u32, [i32; 3])> {
+    fn received_creation(&self, packet: &PeerMessage) -> Option<ReceivedCreation> {
         if self.warning.is_some() {
             use dnf_protocol::peer::WarningData;
             let header = if self.particle.is_some() {
                 let p = StationaryObjectPacket::<127>::decode_body(&packet.body).ok()?;
-                WarningData::header(&p.data).ok()?
+                WarningData::act_header(&p.data).ok()?
             } else {
                 let p = StationaryObjectPacket::<24>::decode_body(&packet.body).ok()?;
-                WarningData::header(&p.data).ok()?
+                WarningData::act_header(&p.data).ok()?
             };
-            Some((header.index.into(), header.position.map(i32::from)))
+            Some(ReceivedCreation {
+                index: header.index.into(),
+                position: header.position.map(i32::from),
+                speed: Some(header.speed),
+            })
         } else if self.particle.is_some() {
             let p = PassiveObjectPacket::<ParticleMovement>::decode_particle(&packet.body).ok()?;
-            Some((p.index.into(), p.motion.position))
+            Some(ReceivedCreation { index: p.index.into(), position: p.motion.position, speed: None })
         } else {
             let p = StationaryObjectPacket::<0>::decode_body(&packet.body).ok()?;
-            Some((p.index.into(), p.position.map(i32::from)))
+            Some(ReceivedCreation { index: p.index.into(), position: p.position.map(i32::from), speed: None })
         }
     }
 
@@ -905,8 +917,8 @@ impl Creation {
         } else if let Some(rng) = random.as_deref_mut() {
             self.alternatives[rng.next_value() as usize % self.alternatives.len()].clone()
         } else {
-            let Some((index, _)) = from_peer else { return Ok(None) };
-            let Some(found) = self.alternatives.iter().find(|a| a.index == index)
+            let Some(peer) = from_peer else { return Ok(None) };
+            let Some(found) = self.alternatives.iter().find(|a| a.index == peer.index)
             else {
                 return Ok(None);
             };
@@ -915,18 +927,32 @@ impl Creation {
         data.index = definition.index;
         data.choices.clear();
         if let Some(coords) = data.coordinates.take() {
-            if let Some(random) = random {
+            if let Some(random) = random.as_deref_mut() {
                 data.position = coords.map(|n| n.draw(random));
             } else {
-                let Some((_, pos)) = from_peer else { return Ok(None) };
-                let Some(delta) = data.received_offset(&coords, me, target, pos) else {
+                let Some(peer) = from_peer else { return Ok(None) };
+                let Some(delta) = data.received_offset(&coords, me, target, peer.position) else {
                     return Ok(None);
                 };
                 data.position = delta;
             }
         }
         if let Some(warning) = &self.warning {
-            data.warning = Some(warning.params);
+            // AEB8FC → AE34A0 在坐标之后读取速度。接收席不重抽，仍由 install 逐字节核对整包。
+            let mut params = warning.params;
+            let speed = &data.warning_parameters.as_ref().context("missing ACT warning")?[2];
+            params[2] = if let Some(rng) = random {
+                speed.draw(rng)
+            } else {
+                let Some(value) = from_peer.and_then(|peer| peer.speed).map(i32::from) else {
+                    return Ok(None);
+                };
+                if !speed.contains(value) {
+                    return Ok(None);
+                }
+                value
+            };
+            data.warning = Some(params);
             data.place(me, target, me);
             return warning.install(
                 world,

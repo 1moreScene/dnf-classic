@@ -112,12 +112,17 @@ pub(crate) fn finish(
     let mut value = |column| skill.level_data(column, skill.level, Some(env));
     match skill.index {
         AUTO_GUARD => {
+            // 4725C2 的 D1FDAC +40 为空，7924CB 挂接也未设置死亡注销位 +6C。
+            effect.clear_on_death = false;
             effect.duration = value(1);
             effect.icon = 48;
             resources.play("AUTO_GUARD");
         }
         // 792347、5C8AE0、5C8A10。装备防御按百分数减少，速度由公共投影按千分值处理。
         RECKLESS => {
+            // 79235B 与血气分流共用 36h 分类，DEA50C +40 为空。
+            effect.category = 0x36;
+            effect.clear_on_death = false;
             effect.duration = value(0);
             effect.icon = 12;
             for (kind, percent, amount) in [
@@ -144,6 +149,7 @@ pub(crate) fn finish(
                 },
             ];
             effect.icon = 7;
+            effect.register_skill(0);
             effect.weapon_wear_percent = Some(value(1));
             resources.play("BUFF_OVERDRIVE");
         }

@@ -44,6 +44,7 @@ pub(crate) enum NativeTargetAction {
     },
     NativeChange {
         source: Key,
+        category: i32,
         changes: Vec<dnf_pvf::equipment::ChangeStatus>,
     },
     Position {
@@ -405,6 +406,7 @@ impl PassiveObject {
                     target: key,
                     action: NativeTargetAction::NativeChange {
                         source,
+                        category: 0,
                         changes: vec![change],
                     },
                 });
@@ -413,6 +415,7 @@ impl PassiveObject {
                     target: key,
                     action: NativeTargetAction::NativeChange {
                         source,
+                        category: 0,
                         changes: Vec::new(),
                     },
                 });
@@ -658,6 +661,7 @@ impl PassiveObject {
                     target,
                     action: NativeTargetAction::NativeChange {
                         source,
+                        category: 0,
                         changes: Vec::new(),
                     },
                 });

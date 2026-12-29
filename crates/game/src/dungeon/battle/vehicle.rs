@@ -753,13 +753,14 @@ impl Battle {
         }
         let Some(m) = self.monsters.iter_mut().find(|m| {
             m.identity() == p.owner
-                && (matches!(m.state,State::Attack(i) if m.uses_particle_packet(i)) || m.doll_master.is_some() || m.dragon.is_some())
+                && (matches!(m.state,State::Attack(i) if m.uses_particle_packet(i)) || m.doll_master.is_some() || m.dragon.is_some() || m.nugol_spinning())
                 && m.master() == Some(sender)
                 && m.hp > 0
                 && !m.acknowledged
         }) else {
             return Ok(false);
         };
+        if m.nugol_spinning(){return m.receive_needle(p,now);}
         if m.dragon.is_some(){return m.receive_dragon_shot(p,map,now);}
         if m.doll_master.is_some(){return m.receive_doll_bubble(p,now);}
         let State::Attack(i) = m.state else {
@@ -953,6 +954,8 @@ impl Battle {
             let [x, y, z] = m.position();
             let right = p.direction.initial_right();
             let (limit, level) = match (m.info.monster_index, m.data.skills[i].index, p.index) {
+                (id, 0, 30022) if native_rtti::tau_beast(id) && right == m.right
+                    && pos == salvo::tau_impact(m.position(), right) => (1, 0),
                 (id, 2, 48043) if native_rtti::titan(id) && pos == [x, y, z] => (1, 0),
                 (id, _, 30320) if native_rtti::hela(id) && p.direction==m.right.into() => (1,0),
                 (3002, 15, 1025)

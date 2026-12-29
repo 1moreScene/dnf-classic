@@ -14,7 +14,7 @@ impl CharacterFlow {
         menu: Menu,
         event: &UiEvent,
         scene: &mut Scene,
-        assets: &Assets,
+        assets: &mut Assets,
     ) -> Result<()> {
         let name = event.name.as_str();
         let dungeon = self.state.page == Page::Dungeon;
@@ -37,7 +37,7 @@ impl CharacterFlow {
         &mut self,
         name: &str,
         scene: &mut Scene,
-        assets: &Assets,
+        assets: &mut Assets,
     ) -> Result<()> {
         self.dirty = true;
         if name != "myinfo:map" && let Some(town) = &mut self.town {
@@ -47,6 +47,7 @@ impl CharacterFlow {
             "contents:pvp" => self.send_pvp(dnf_protocol::pvp::Command::Channels)?,
             "system:town" if self.pvp.in_battle() => self.pvp_action("close")?,
             "myinfo:map" if self.pvp.in_battle() => {}
+            "system:town" if self.practice.is_some() => self.leave_training(assets, scene)?,
             "system:town" => self.send(Request::GiveupGame)?,
             "system:character" => self.send(Request::Return)?,
             "system:channel" => {

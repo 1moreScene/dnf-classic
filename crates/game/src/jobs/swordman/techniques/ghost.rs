@@ -48,7 +48,7 @@ pub(super) struct Ghosts {
     shower: Option<Shower>,
     center_offset: i32,
     shake: [i32; 3],
-    enough: bool,
+    pub(super) enough: bool,
     swamp: Option<objects::Swamp>,
     body: Option<(u32, u8)>,
     blache: Option<crate::passive_object::blache::Blache>,
@@ -356,7 +356,9 @@ impl Techniques {
                         r.resources.play("KALA_SUMMON");
                     }
                 }
-                r.common_skills.timed_changes(id, now, duration, changes);
+                // 鬼影步与凯贾各自的 +0C 投影不经过 CNChangeStatus 的 +50。
+                // 79EC14、79F04A、79F9C6 的 +52 只有凯贾可驱散。
+                r.common_skills.timed_projection(id, now, duration, changes).dispellable = id == 84;
                 if id == 18 {
                     r.common_skills.show_timed_icon(id, 20, now, r.height)?;
                 }

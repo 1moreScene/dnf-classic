@@ -13,6 +13,7 @@ pub struct PublicProfile {
     pub expert_experience: u32,
     pub blacklist_points: u32,
     pub cof: u32,
+    pub disguise: crate::town::Disguise,
 }
 
 /// USERINFO0 中的本机身份。成长字节保留原位模式，交给 Character 分离转职和觉醒。
@@ -45,6 +46,14 @@ impl CurrentCharacterInfo {
         actor_id: u16, character: &crate::Character, appearance: &[crate::Appearance],
         stamina: u8, server_group: u8, expert: (u8, u32),
     ) -> Result<Vec<u8>> {
+        Self::town_body(actor_id, character, appearance, stamina, server_group, expert, Default::default())
+    }
+
+    /// 变身只覆盖公开身份的专用字段，保持等级、职业和真实穿戴不变。
+    pub fn town_body(
+        actor_id: u16, character: &crate::Character, appearance: &[crate::Appearance],
+        stamina: u8, server_group: u8, expert: (u8, u32), disguise: crate::town::Disguise,
+    ) -> Result<Vec<u8>> {
         let mut out = vec![0, 1, 0];
         out.extend(actor_id.to_le_bytes());
         crate::put_string(&mut out, &crate::name_bytes(&character.name)?);
@@ -64,7 +73,7 @@ impl CurrentCharacterInfo {
         out.extend([0; 7]);
         out.push(expert.0);
         out.extend(expert.1.to_le_bytes());
-        out.extend([0; 3]);
+        out.extend(disguise.body());
         out.extend([1, 0, 0, 0, 0]);
         out.extend([stamina, 0, 0, server_group, 0, 0, 0]);
         Ok(out)
@@ -109,7 +118,8 @@ impl CurrentCharacterInfo {
             reader.take(7)?;
             let expert_job = reader.u8()?;
             let expert_experience = reader.u32()?;
-            reader.take(3 + 1)?;
+            let disguise = crate::town::Disguise::read(&mut reader)?;
+            reader.u8()?;
             let cof = reader.u32()?;
             let stamina = reader.u8()?;
             reader.take(6)?;
@@ -136,6 +146,7 @@ impl CurrentCharacterInfo {
                 expert_experience,
                 blacklist_points,
                 cof,
+                disguise,
             });
         }
         reader.finish()?;
@@ -594,7 +605,15 @@ impl PlayerData {
                 self.guild=Some(guild);
             }
             crate::skill::SKILL_INFO => {
-                self.skill_info = Some(crate::skill::SkillInfo::parse(body)?)
+                // 单次遗忘道具只回 19。同步本人的技能与余额，避免沿用洗点前的角色详情。
+                let info = crate::skill::SkillInfo::parse(body)?;
+                if let Some(progress) = &mut self.progress {
+                    progress.skill_points = info.sp;
+                }
+                if let Some(local) = self.details.iter_mut().find(|row| Some(row.actor_id) == self.actor_id) {
+                    local.skills = info.skills.iter().map(|&[_, id, level]| [id, level]).collect();
+                }
+                self.skill_info = Some(info);
             }
             crate::cash_shop::CERA => {
                 let mut r = Reader::new(body);

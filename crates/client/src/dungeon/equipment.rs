@@ -10,12 +10,13 @@ use dnf_game::{
 };
 use dnf_protocol::{
     inventory::{CNRDInventory, Material},
-    peer::{EquipmentEffectPacket, TimedEquipmentPacket},
+    peer::{EquipmentEffectPacket, EquipmentState, EquipmentStatusPacket},
 };
 use dnf_pvf::equipment::EquipmentEffect as Effect;
 use std::collections::BTreeMap;
 #[cfg(test)]
 pub(super) mod tests;
+mod native;
 
 #[derive(Default)]
 pub(crate) struct Materials {
@@ -183,23 +184,41 @@ impl DungeonScene {
         }
         let owner = local.player.runtime.network_identity.context("missing equipment owner")?;
         for (slot, item, remaining_ms) in local.attack_instances.timed_states(now) {
-            self.outgoing.push(TimedEquipmentPacket {
+            self.outgoing.push(EquipmentStatusPacket {
                 owner,
                 position: self.combat.position,
                 seed: local.player.runtime.resources.statuses.room_seed,
                 slot,
                 item,
-                remaining_ms,
+                state: EquipmentState::Timed(remaining_ms),
+            }.message());
+        }
+        Ok(())
+    }
+
+    /// 复用可靠装备状态通道。只有档位改变或重发房间基准时才同步，不向队友公开库存。
+    pub(super) fn publish_quick_slots(&mut self, local: &ActiveCharacter) -> Result<()> {
+        if self.others.is_empty() || !local.player.runtime.controlling {
+            return Ok(());
+        }
+        if let Some((slot, item, additional, count)) = local.attack_instances.quick_slot_state() {
+            self.outgoing.push(EquipmentStatusPacket {
+                owner: local.player.runtime.network_identity.context("missing equipment owner")?,
+                position: self.combat.position,
+                seed: local.player.runtime.resources.statuses.room_seed,
+                slot,
+                item,
+                state: EquipmentState::QuickSlots { additional, count },
             }.message());
         }
         Ok(())
     }
 
     /// 只修改本房间发送者的穿戴副本。这里不重走本机触发、库存或缺料消息。
-    pub(super) fn receive_timed_equipment(
+    pub(super) fn receive_equipment_status(
         &mut self,
         sender: u16,
-        packet: TimedEquipmentPacket,
+        packet: EquipmentStatusPacket,
         local: &ActiveCharacter,
     ) -> Result<bool> {
         let r = &local.player.runtime;
@@ -214,10 +233,18 @@ impl DungeonScene {
         let actor = &mut member.active;
         if actor.player.runtime.controlling
             || actor.player.runtime.network_identity != Some(packet.owner)
-            || !actor.attack_instances.receive_status(
-                packet.slot, packet.item, packet.remaining_ms, r.resources.now_ms,
-            )
         {
+            return Ok(false);
+        }
+        let changed = match packet.state {
+            EquipmentState::Timed(ms) => actor.attack_instances.receive_status(
+                packet.slot, packet.item, ms, r.resources.now_ms,
+            ),
+            EquipmentState::QuickSlots { additional, count } => actor.attack_instances.receive_quick_slots(
+                packet.slot, packet.item, additional, count,
+            ),
+        };
+        if !changed {
             return Ok(false);
         }
         actor.sync_attack_status()?;
@@ -232,15 +259,40 @@ impl DungeonScene {
         now: i32,
     ) -> Result<()> {
         use dnf_game::action::{Candidate, Key, Kind};
-        if local.attack_instances.advance_status(now) {
-            local.sync_attack_status()?;
-            self.publish_timed_equipment(local, now)?;
+        let timed = local.attack_instances.advance_status(now);
+        if local.player.runtime.controlling && !local.player.runtime.hp.dead {
+            local.attack_instances.reserve_guard(|id,amount,duration|self.materials.reserve_status(id,amount,now,duration))?;
         }
+        let quick = local.attack_instances.apply_quick_slots(&local.catalog, now);
+        let growth = local.attack_instances.advance_growth(now, local.player.runtime.attributes.level);
+        if timed || quick || growth {
+            local.sync_attack_status()?;
+            if timed {
+                self.publish_timed_equipment(local, now)?;
+            }
+            if quick {
+                self.publish_quick_slots(local)?;
+            }
+        }
+        let mut inflicted=Vec::new();
         // 撤销包即使因离线丢失，副本也会按本地时钟到期。
         for member in &mut self.others {
-            if member.active.attack_instances.advance_status(now) {
-                member.active.sync_attack_status()?;
+            let active = &mut member.active;
+            let growth = active.attack_instances.advance_growth(now, active.player.runtime.attributes.level);
+            if active.attack_instances.advance_status(now) || growth {
+                active.sync_attack_status()?;
             }
+            if let Some(pvp)=&self.pvp && let Some(owner)=local.player.runtime.network_identity {
+                let r=&mut active.player.runtime;
+                let count=r.resources.statuses.take_inflicted_by(owner);
+                if !count.is_empty() && pvp.team(local.actor_id)?!=pvp.team(active.actor_id)?
+                    && let Some(target)=r.network_identity {
+                    for kind in count {inflicted.push((target,r.position(),kind));}
+                }
+            }
+        }
+        for (target,position,kind) in inflicted {
+            self.inflicted_status(local,pvf,target,position,now,kind)?;
         }
         let seats = std::iter::once(self.local_seat.unwrap_or_default())
             .chain(self.others.iter().map(|m| m.seat))
@@ -584,10 +636,15 @@ impl DungeonScene {
             a.player.objects.install_bodies(bodies.clone());
             a.effects.advance(now, point, &actors);
             a.player.objects.hold_targets=hold_targets.clone();
+            a.effects.advance_fortune_coins(&mut a.player, pvf, now)?;
             a.effects.advance_restores(&mut a.player, now)?;
         }
         // 原+308、原生状态目标与AI技能使用同一份活动表，不以技能57/74/88学习门限制原生物件。
-        self.combat.battle.install_player_native_targets(&mut members.iter_mut().map(|m|&mut m.player).collect::<Vec<_>>())?;
+        {
+            let mut players=members.iter_mut().map(|m|&mut m.player).collect::<Vec<_>>();
+            self.combat.battle.install_player_native_targets(&mut players)?;
+            self.combat.battle.install_player_plant_targets(&mut players);
+        }
         let triggers = dnf_game::passive_object::ObjectWorld::room_triggers(
             members
                 .iter()
@@ -621,6 +678,9 @@ impl DungeonScene {
                 &mut field_changes,
                 now,
             )?;
+        }
+        for (member,actor) in members.iter().zip(&actors) {
+            self.combat.battle.equipped_monster_fields(&member.player.runtime,*actor,&mut field_changes);
         }
         self.combat.battle.sync_equipment_auras(members.iter().map(|m| &m.effects), &field_changes)?;
         // 4E7CC0 依据席位排列，接收端和控制端使用同一套在场成员，排除召唤物和 APC。
@@ -663,8 +723,11 @@ impl DungeonScene {
             changes[i].extend(m.player.runtime.common_skills.changes().cloned());
             changes[i].extend(m.effects.changes.iter().chain(&m.effects.fairy_changes).map(|(c, _)| c.clone()));
             changes[i].extend(field_changes.iter().filter(|(id,_)| *id==actors[i].identity).map(|(_,v)|v.clone()));
-            m.attack_instances
-                .party_changes(members.len(), &mut changes[i]);
+            let party_size=if self.pvp.is_none() {members.len()}else{
+                actors[..members.len()].iter().filter(|a|a.team==actors[i].team && !a.excluded).count().max(1)
+            };
+            m.attack_instances.party_changes(party_size, &mut changes[i]);
+            m.attack_instances.conditional_changes(&m.player.runtime,m.bonuses.weapon(),party_size,&mut changes[i])?;
             for (a, out) in actors.iter().zip(&mut changes) {
                 m.effects.append_changes(a.identity, out);
             }
@@ -837,6 +900,17 @@ impl DungeonScene {
             return Ok(());
         }
         let owner = r.network_identity.context("equipment owner missing")?;
+        if matches!(event,EquipmentEvent::AttackSuccess|EquipmentEvent::Hit|EquipmentEvent::EventUseSkill{..}) {
+            ctx.combo=local.player.equipment_combo();
+            if ctx.distance.is_none() && let Some(id)=ctx.target {
+                ctx.distance=self.others.iter().find(|m|m.active.player.runtime.network_identity==Some(id))
+                    .map(|m|object_distance(r.position(),m.active.player.runtime.position()));
+            }
+            let activations=local.attack_instances.activate(event,&ctx,now,||local.player.runtime.damage.random_value());
+            for activation in activations {
+                self.apply_registration(local,pvf,event,&ctx,activation,now)?;
+            }
+        }
         // 4BEB34 → 5A3FE0 只检查持有者和耗材，不依赖目标的坐标或预警对象。
         if matches!(event, EquipmentEvent::AttackSuccess)
             && local.attack_instances.start_status(now, !self.others.is_empty(), |id, amount, duration| {
@@ -1075,7 +1149,7 @@ impl DungeonScene {
             Some(p.owner) == m.active.player.runtime.network_identity,
             "equipment owner mismatch"
         );
-        let Some(activation) = m.active.effects.receive(p)? else {
+        let Some(activation) = m.active.effects.receive(p, m.active.player.skill_environment.modifier.mode)? else {
             return Ok(false);
         };
         m.expected_damage.clear();
@@ -1117,6 +1191,16 @@ impl DungeonScene {
         if send && !self.others.is_empty() {
             self.outgoing.push(packet.message()?);
         }
+        let owner_team=self.pvp.as_ref().map(|p|p.team(packet.owner[1])).transpose()?.unwrap_or(0);
+        let native=a.native_item();
+        if let Some(item @ (10092|10094|33630|26033))=native
+            && let Some(m)=std::iter::once(&mut *local).chain(self.others.iter_mut().map(|m|&mut m.active))
+                .find(|m|m.player.runtime.network_identity==Some(packet.owner)) {
+            if item==26033 && packet.condition>=3 {
+                let coin=m.catalog.1.stackables.get(&1047).and_then(|s|s.consumable.as_ref()?.coin).context("missing fortune coin")?;
+                m.effects.start_fortune_coin(&mut m.player,pvf,coin,u32::from(packet.condition==4),now)?;
+            }else if item!=26033 {m.player.equipment_spell(pvf,item)?;}
+        }
         let mut timing = EffectDuration::default();
         for (effect, duration) in a.timed_effects() {
             match effect {
@@ -1127,19 +1211,33 @@ impl DungeonScene {
                         targets = self
                             .combat
                             .battle
-                            .equipment_targets(origin, 0, kind, *radius);
+                            .equipment_targets(origin, owner_team, kind, *radius);
                     }
                     for m in std::iter::once(&*local).chain(self.others.iter().map(|m| &m.active)) {
-                        if let Some(id) = m.player.runtime.network_identity
-                            && match kind.as_str() {
-                                "myself" => id == packet.owner,
-                                "enemy" => Some(id) == packet.target && id != packet.owner,
-                                "party" => true,
-                                _ => false,
+                        let Some(id)=m.player.runtime.network_identity else {continue};
+                        let same=self.pvp.as_ref().map(|p|p.team(m.actor_id)).transpose()?.unwrap_or(0)==owner_team;
+                        let position=m.player.runtime.position();
+                        let alive=!m.player.runtime.hp.dead && self.pvp.as_ref().is_none_or(|p|p.live(m.actor_id));
+                        let chosen=match kind.as_str() {
+                            "myself"=>id==packet.owner,
+                            "enemy"=>Some(id)==packet.target && !same && self.pvp.as_ref().is_some_and(|p|
+                                p.info.enemies(packet.owner[1],m.actor_id) && p.hittable(m.actor_id,now)),
+                            "party"=>same && alive,
+                            "all enemy"|"enemy near"|"enemy far"|"enemy hp min"|"enemy hp max" if !same && alive && self.pvp.as_ref().is_some_and(|p|p.hittable(m.actor_id,now))=>{
+                                let distance=object_distance(origin,position);
+                                let limit=radius.unwrap_or_default();
+                                if distance>=limit && (limit>0 || kind!="all enemy") {continue;}
+                                if kind!="all enemy" && let Some((_,old))=targets.first() {
+                                    let previous=object_distance(origin,*old);
+                                    if !matches!((kind.as_str(),distance.cmp(&previous)),
+                                        ("enemy near",std::cmp::Ordering::Less)|("enemy far",std::cmp::Ordering::Greater)) {continue;}
+                                    targets.clear();
+                                }
+                                true
                             }
-                        {
-                            targets.push((id, m.player.runtime.position()));
-                        }
+                            _=>false,
+                        };
+                        if chosen {targets.push((id,position));}
                     }
                     // 指定敌方的被动对象与召唤需要命中目标的位置。怪物与队员共用网络标识。
                     if kind == "enemy"
@@ -1149,7 +1247,7 @@ impl DungeonScene {
                             .battle
                             .monsters
                             .iter()
-                            .find(|m| m.identity() == id)
+                            .find(|m| m.identity() == id && m.team()!=owner_team)
                     {
                         targets.push((id, m.position()));
                     }
@@ -1196,27 +1294,9 @@ impl DungeonScene {
                         &packet.arguments,
                         *percent,
                     );
-                    for &(target, [x, y, z]) in &targets {
+                    for &(target, _) in &targets {
                         for &(index, value) in &hits {
-                            let Some(m) = self
-                                .combat
-                                .battle
-                                .monsters
-                                .iter()
-                                .find(|m| m.identity() == target && m.hp > 0)
-                            else {
-                                continue;
-                            };
-                            if send {
-                                let mut p = m.immediate_packet(index, value, Some(packet.owner));
-                                p.position = [x as i16, y as i16, z.wrapping_add(60) as i16];
-                                p.contact[..3].copy_from_slice(&p.position);
-                                self.immediate_attack(local, pvf, p)?;
-                            } else if let Some(member) = self.others.iter_mut().find(|m| {
-                                m.active.player.runtime.network_identity == Some(packet.owner)
-                            }) {
-                                member.expected_damage.push((target, index, value));
-                            }
+                            self.equipment_damage_object(local,pvf,packet.owner,target,index,value,send)?;
                         }
                     }
                 }
@@ -1227,34 +1307,21 @@ impl DungeonScene {
                     };
                     // 主击可能已经扣到零。保留同次命中的目标，追加段由目标控制端决定是否只显示。
                     for &(target, _) in &targets {
-                        let Some(m) = self
-                            .combat
-                            .battle
-                            .monsters
-                            .iter()
-                            .find(|m| m.identity() == target && !m.acknowledged)
-                        else {
-                            continue;
-                        };
-                        if send {
-                            let p = m.immediate_packet(
-                                dnf_game::character::active_status::StatusAttack::ABSOLUTE,
-                                value,
-                                Some(packet.owner),
-                            );
-                            self.immediate_attack(local, pvf, p)?;
-                        } else if let Some(member) = self.others.iter_mut().find(|m| {
-                            m.active.player.runtime.network_identity == Some(packet.owner)
-                        }) {
-                            member.expected_damage.push((
-                                target,
-                                dnf_game::character::active_status::StatusAttack::ABSOLUTE,
-                                value,
-                            ));
-                        }
+                        self.equipment_damage_object(local,pvf,packet.owner,target,
+                            dnf_game::character::active_status::StatusAttack::ABSOLUTE,value,send)?;
                     }
                 }
                 Effect::Knockback(_) | Effect::Disenchant(_) => {
+                    for t in std::iter::once(&mut *local).chain(self.others.iter_mut().map(|m|&mut m.active)) {
+                        if !targets.iter().any(|(id,_)|Some(*id)==t.player.runtime.network_identity) {
+                            continue;
+                        }
+                        if matches!(effect, Effect::Disenchant(_)) {
+                            t.player.disenchant()?;
+                        } else {
+                            t.player.runtime.equipment_knockback(owner_knockback);
+                        }
+                    }
                     let controller = self.combat.battle.local_actor();
                     for m in &mut self.combat.battle.monsters {
                         if !targets.iter().any(|(id, _)| *id == m.identity()) {
@@ -1277,13 +1344,15 @@ impl DungeonScene {
                 }
                 // 46EA12、46EA1D 两次均取装备拥有者，独立于当前目标集合。
                 Effect::ElementalWeapon(name) => {
-                    if let Some(owner) = std::iter::once(&mut *local)
+                    for owner in std::iter::once(&mut *local)
                         .chain(self.others.iter_mut().map(|m| &mut m.active))
-                        .find(|m| m.player.runtime.network_identity == Some(packet.owner))
                     {
+                        if native==Some(29119) {
+                            if !targets.iter().any(|(id,_)|Some(*id)==owner.player.runtime.network_identity) {continue;}
+                        }else if owner.player.runtime.network_identity!=Some(packet.owner) {continue;}
                         owner.player.runtime.enchant_weapon(
                             dnf_pvf::equipment::condition_element(name),
-                            duration,
+                            timing.resolve(duration,true),
                             now,
                         );
                     }

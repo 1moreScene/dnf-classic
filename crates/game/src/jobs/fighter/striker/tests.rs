@@ -596,7 +596,7 @@ fn fighter_striker_air_cancel() -> Result<()> {
         p.install_skills(&pvf, &[[17, 1], [83, 1], [91, 1]])?;
         p.runtime
             .common_skills
-            .counted_effect(91, 1, [0; 2], 49, 0, 0)?;
+            .counted_effect(91, 1, [0; 2], 49, true, 0, 0)?;
         let rising = CharacterState::for_job(State::RisingUpper);
         enter(&mut p, rising, &[0])?;
         enter(&mut p, rising, &[1])?;

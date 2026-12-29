@@ -215,8 +215,33 @@ impl Geometry {
 
     /// 从当前按键附近选最近的完整空位，避开物品栏、其他键以及决斗场计时区域。
     fn free_center(&self, i: usize) -> Option<[i32; 2]> {
-        let [ox, oy, d] = self.circles[i];
-        let mut candidate = *self;
+        self.nearest(self.circles[i], |circle| !self.overlaps(circle, Some(i)))
+    }
+
+    /// 变身时从技能指令键的左上侧找一对空位。优先并排，空间狭窄时沿纵向排列。
+    pub(super) fn command_circles(&self) -> Option<[[i32; 3]; 2]> {
+        let [sx, sy, size] = self.circles[3];
+        let diameter = size.min(self.size(2)) * 4 / 5;
+        for d in [diameter, diameter * 70 / 100] {
+            let r = d / 2 + 4;
+            for [dx, dy] in [[2 * r, 0], [0, 2 * r]] {
+                let first = |x, y| [x - dx, y - dy, d];
+                let point = self.nearest([sx - 2 * r, sy - 2 * r, d], |[x, y, _]| {
+                    x - dx >= (self.left + self.right) / 2 + r
+                        && y - dy >= self.label_top() + r
+                        && !self.overlaps([x, y, d], None)
+                        && !self.overlaps(first(x, y), None)
+                });
+                if let Some([x, y]) = point {
+                    return Some([first(x, y), [x, y, d]]);
+                }
+            }
+        }
+        None
+    }
+
+    /// 固定步长只在布局变化时搜索。单个独立键和成对指令键共用安全区及距离规则。
+    fn nearest(&self, [ox, oy, d]: [i32; 3], accept: impl Fn([i32; 3]) -> bool) -> Option<[i32; 2]> {
         let r = d / 2 + 4;
         // 两个技能键和十二个独立技能同时摆放时，要能找到相邻控制圆之间的空隙。
         let step = (r / 3).max(1) as usize;
@@ -232,8 +257,7 @@ impl Geometry {
                 {
                     continue;
                 }
-                candidate.circles[i] = [x, y, d];
-                if !candidate.invalid(i) {
+                if accept([x, y, d]) {
                     best = Some([x, y]);
                     distance = delta;
                 }
@@ -342,7 +366,11 @@ impl Geometry {
     }
     /// 每组按钮均预留编辑空间，尚未学到的技能不会在后续升级时盖住其他控件。
     pub fn invalid(&self, i: usize) -> bool {
-        let [x, y, d] = self.circles[i];
+        self.overlaps(self.circles[i], Some(i))
+    }
+
+    /// 临时按钮没有编辑器编号，必须避开所有已保存的触点和物品栏。
+    fn overlaps(&self, [x, y, d]: [i32; 3], skip: Option<usize>) -> bool {
         if d == 0 {
             return false;
         }
@@ -352,7 +380,7 @@ impl Geometry {
                 .circles
                 .iter()
                 .enumerate()
-                .any(|(j, &[u, v, w])| j != i && w > 0 && near(u, v, (w + d) / 2 + 3))
+                .any(|(j, &[u, v, w])| Some(j) != skip && w > 0 && near(u, v, (w + d) / 2 + 3))
     }
     /// 角色更换设备导致原布局冲突时，暂时使用默认布局，保留磁盘原配置。
     pub fn conflicts(&self) -> bool {
@@ -964,6 +992,35 @@ mod tests {
             }
         );
     }
+    /// 默认和手动拆出技能的布局都应能加两个临时键，避开技能环、药品与决斗场时钟。
+    #[test]
+    fn battle_mage_teana_layout() {
+        let mut pad = Pad::default();
+        pad.open_editor();
+        let e = pad.editor.as_mut().unwrap();
+        for count in 0..=12 {
+            for width in [854, 936, 1043] {
+                let left = -(width - 640) / 2;
+                let mut g = e.draft.place(left, left + width, 149, Some([209, 149, 222, 37]));
+                g.fit();
+                let [a, b] = g.command_circles()
+                    .unwrap_or_else(|| panic!("缺少派生键 {count} {width} {:?}", g.circles));
+                for [x, y, d] in [a, b] {
+                    assert!(x - d / 2 >= 320 && x + d / 2 <= g.right);
+                    assert!(y - d / 2 >= g.label_top() && y + d / 2 <= BOTTOM);
+                    assert!(!g.overlaps([x, y, d], None));
+                }
+                assert!(!hit([a[0], a[1]], [b[0], b[1]], a[2] + b[2]));
+                if count == 0 {
+                    assert!(a[0] < b[0] && a[1] == b[1]);
+                }
+            }
+            if count < 12 {
+                e.toggle(count, e.draft.positions(-107, 747));
+            }
+        }
+    }
+
     /// 全部十二格可独立摆放，恢复原方向不会改变快捷栏，较窄决斗场仍保留完整十二键。
     #[test]
     fn twelve_buttons_and_legacy_settings() {

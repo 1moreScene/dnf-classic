@@ -27,6 +27,7 @@ mod touch_inventory;
 mod avatar_ability;
 mod item_claim;
 mod npc;
+pub(crate) mod training;
 mod learning;
 mod expert;
 pub(crate) mod quest;
@@ -268,7 +269,7 @@ impl GameUi {
         }
         if self.options.hidden {
             if character.job == 3 && !scene.touch_controls {
-                scene.bellatrix_commands = Some(quickslot::BellatrixCommands::new(scene.states.len(), true));
+                scene.bellatrix_commands = Some(quickslot::BellatrixCommands::new(scene, true));
             }
             self.clear_info_input();
             return Ok(());
@@ -294,6 +295,9 @@ impl GameUi {
         let configure_skills = self.data.skill_info.is_some()
             && self.manager.find(WindowKind::Resident(5)).is_some() && !result;
         self.hud.build(scene, assets, font, &self.data, status, configure_skills)?;
+        if scene.touch_controls && CNRDBaseInterface::show_personal_status(scene) {
+            scene.touch_portrait(assets, font, character)?;
+        }
         if scene.touch_controls || result || self.options.menu.is_none() {
             navigation::Menu::buttons(scene, assets, !result)?;
         }
@@ -308,7 +312,7 @@ impl GameUi {
         // 桌面以此结束底栏缩放，移动端在这里画触控，之后的面板和弹窗保持在上层。
         scene.hud_layout.end = scene.states.len();
         if character.job == 3 && !scene.touch_controls {
-            scene.bellatrix_commands = Some(quickslot::BellatrixCommands::new(scene.hud_layout.end, false));
+            scene.bellatrix_commands = Some(quickslot::BellatrixCommands::new(scene, false));
         }
         if result {
             self.clear_info_input();
@@ -606,20 +610,13 @@ impl GameUi {
         }
         for event in events {
             if scene.touch_controls && matches!(event.kind, EventKind::Clicked) {
-                if let Some(frame) = event.name.strip_prefix("hud:status-select:") {
-                    let frame = frame.parse::<i32>()?;
-                    self.hud.status_detail = (self.hud.status_detail != Some(frame)).then_some(frame);
+                if self.hud.touch_status_click(&event.name)? {
                     changed = true;
                     continue;
                 }
                 changed |= self.hud.status_detail.take().is_some();
                 if event.name == "hud:inventory" {
                     self.open_navigation("myinfo:inventory", assets, scene.npc_job)?;
-                    changed = true;
-                    continue;
-                }
-                if event.name == "hud:status-more" {
-                    self.hud.statuses_open = !self.hud.statuses_open;
                     changed = true;
                     continue;
                 }

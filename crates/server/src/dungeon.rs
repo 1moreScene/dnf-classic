@@ -557,6 +557,7 @@ impl Session {
             }
             return Ok(SelectDungeonReply::Accepted);
         }
+        self.set_disguise(store, dnf_protocol::town::Disguise::None, frames)?;
         self.flush_area(store)?;
         self.area = None;
         self.selecting_dungeon = None;

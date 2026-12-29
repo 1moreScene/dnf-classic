@@ -29,6 +29,7 @@ struct Pending {
     kicked: bool,
     pickup_expiry: Option<i64>,
     boss_clear: Option<Instant>,
+    revival_timeout: Option<Instant>,
     pvp_deadline: Option<Instant>,
     settlement: Option<Instant>,
     experience: Option<crate::experience::Request>,
@@ -120,6 +121,9 @@ impl Outbox {
         if let Some(at) = pending.boss_clear {
             out.schedule_boss_clear(at);
         }
+        if let Some(at) = pending.revival_timeout {
+            out.schedule_revival_timeout(at);
+        }
         if pending.overflow
             && let Ok(mut p) = out.0.lock()
         {
@@ -182,6 +186,18 @@ impl Outbox {
     pub(super) fn due_boss_clear(&self) -> Option<Instant> {
         let mut pending = self.0.lock().ok()?;
         pending.boss_clear.take_if(|at| Instant::now() >= *at)
+    }
+
+    /// 复活药效只唤醒本人的会话，团灭、结算和决斗场使用各自的时钟。
+    pub(super) fn schedule_revival_timeout(&self, until: Instant) {
+        if let Ok(mut pending) = self.0.lock() {
+            pending.revival_timeout = Some(until);
+        }
+    }
+
+    /// 到期后取走一次，持有战斗锁时再核对资格是否仍有效。
+    pub(super) fn due_revival_timeout(&self) -> Option<Instant> {
+        self.0.lock().ok()?.revival_timeout.take_if(|at| Instant::now() >= *at)
     }
 
     /// 本地请求与当前连接队列同寿命。退回选角后旧队列销毁，等待者收到断开。

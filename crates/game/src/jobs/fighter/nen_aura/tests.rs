@@ -417,6 +417,36 @@ fn fighter_nen_spiral_peer_orbit_and_recycling() -> Result<()> {
     Ok(())
 }
 
+/// 6F9F85 的变身不可驱散。6E2A60 的 1A 范围效果可驱散，两端都不能留下移速子项。
+#[test]
+fn fighter_status_white_tiger_dispel() -> Result<()> {
+    let pvf = pvf()?;
+    let (mut caster, mut peer) = (actor(&pvf, false)?, actor(&pvf, true)?);
+    for p in [&mut caster, &mut peer] {
+        enter(p, CharacterState::Buff, &[WHITE_TIGER])?;
+        enter(p, CharacterState::Standing, &[])?;
+        assert!(white_tiger(&p.runtime));
+    }
+    let packet = caster.runtime.common_skills.area_packet.take().unwrap();
+    assert!(!peer.runtime.common_skills.has_dispellable());
+    assert!(peer.receive_skill_targets(packet)?);
+    for p in [&mut caster, &mut peer] {
+        assert!(p.runtime.common_skills.has_dispellable());
+        assert_eq!(p.runtime.common_skills.adjust_damage(100), 90);
+        assert_eq!(p.runtime.status_changes(0).count(), 0);
+        p.disenchant()?;
+        let c = &p.runtime.common_skills;
+        assert!(!c.has_dispellable());
+        assert_eq!(c.adjust_damage(100), 100);
+        assert!(c.changes().all(|v| v.kind != 11));
+        assert!(white_tiger(&p.runtime));
+        assert_eq!(c.effect_clock(WHITE_TIGER, 0), Some((0, 30000)));
+        p.update(30000, &Default::default(), None)?;
+        assert!(!white_tiger(&p.runtime));
+    }
+    Ok(())
+}
+
 /// 从 X 的真实设备键逐次进入五段，检查 6DA280 的第四个开放帧最终进入第五段。
 #[test]
 fn fighter_nen_white_tiger_input_chain() -> Result<()> {

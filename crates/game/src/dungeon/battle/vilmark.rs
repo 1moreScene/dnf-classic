@@ -232,14 +232,14 @@ impl Monster {
             let p = self.position();
             v.layers
                 .iter()
-                .map(move |(a, _)| (a.path.as_str(), &a.clock, p, 1.))
+                .map(move |(a, _)| (a.path.as_str(), &a.clock, p, a.scale))
                 .chain(v.shield.iter().map(move |clock| {
                     let cow = self.data.vilmark.as_ref().unwrap().cow.as_ref().unwrap();
                     (
                         cow.shield.path,
                         clock,
                         [p[0], p[1] - 20, p[2]],
-                        self.motion_scale(),
+                        1.,
                     )
                 }))
         })
@@ -745,7 +745,10 @@ impl Monster {
         let v = self.vilmark.as_mut().unwrap();
         if has_robot {
             if v.shield.is_none() {
-                v.shield = Some(cow.shield.start(now)?);
+                // 8448BF 的 AD7B20 直接指定两轴倍率，8448EB 的节点纵偏移固定为 -20。
+                let mut shield = cow.shield.start(now)?;
+                shield.image_rate = Some([self.data.motion_scale; 2]);
+                v.shield = Some(shield);
             }
             v.shield.as_mut().unwrap().advance(now)?;
         } else {

@@ -194,10 +194,10 @@ impl DungeonScene {
                         None,
                     )?;
                     if hit.received {
-                        self.outgoing.push(ObjectMessage::Hit(packet).message()?);
+                        self.outgoing.push(ObjectMessage::Hit(packet.clone()).message()?);
                         self.impacts.pending.extend(hit.effect);
                         member.last_hit = Some(now);
-                        attacks.push((id, hit.counter_attack, hit.back_attack));
+                        if !packet.stuck {attacks.push((id, hit.counter_attack, hit.back_attack, packet));}
                     }
                 }
             }
@@ -344,8 +344,8 @@ impl DungeonScene {
                 self.event(local, pvf, event, ctx, now)?;
             }
         }
-        for (id, counter, back) in attacks {
-            self.body_attack_events(local, pvf, id, counter, back)?;
+        for (id, counter, back, packet) in attacks {
+            self.body_attack_events(local, pvf, id, counter, back, &packet)?;
         }
         Ok(())
     }
@@ -465,8 +465,8 @@ impl DungeonScene {
         if let Some(trace) = trace {
             trace.report(actor, packet);
         }
-        if body && actor.runtime.controlling && !packet.stuck {
-            self.body_attack_events(local, pvf, id, hit.counter_attack, hit.back_attack)?;
+        if enemy && body && actor.runtime.controlling && !packet.stuck {
+            self.body_attack_events(local, pvf, id, hit.counter_attack, hit.back_attack, packet)?;
         }
         Ok(true)
     }
@@ -479,6 +479,7 @@ impl DungeonScene {
         id: u16,
         counter: bool,
         back: bool,
+        packet: &HitPacket,
     ) -> Result<()> {
         let target = &self
             .others
@@ -494,6 +495,11 @@ impl DungeonScene {
         );
         ctx.counter = counter;
         ctx.back_attack = back;
+        let [y,z,w,d,h]=packet.contact_remaining;
+        ctx.contact=Some([f32::from_bits(packet.contact_x_bits) as i16,y,z,w,d,h]);
+        let attack=&r.resources.motions.attack;
+        let wait=local.effects.requires_damage_report
+            && (attack.weapon_damage_apply || attack.damage>0. || attack.absolute_damage>0);
         let now = r.resources.now_ms;
         self.event(
             local,
@@ -502,6 +508,10 @@ impl DungeonScene {
             ctx.clone(),
             now,
         )?;
+        if wait {
+            self.combat.pending_damage.push(ctx);
+            return Ok(());
+        }
         self.event(local, pvf, EquipmentEvent::AttackSuccess, ctx, now)
     }
 }

@@ -1,4 +1,4 @@
-//! Citris60-Server InventoryHandlers 的疲劳药剂和购物券。命令 47 已提交的消耗不会在 32 重做。
+//! Citris60-Server InventoryHandlers 的城镇药剂、购物券和变身道具。命令 47 已提交的消耗不会在 32 重做。
 use crate::{Session, Store, avatar, dungeon, item_attr, stamina, timed_items, town_presence};
 use anyhow::{Context, Result, ensure};
 use dnf_game::inventory::{fatigue_recovery, permanent_item_source};
@@ -12,7 +12,7 @@ use dnf_protocol::{
 use crate::db::params;
 
 impl Session {
-    /// 城镇命令 32 和 47 按实际库存分派疲劳药、购物券，其余交给经验书或附魔卷轴。
+    /// 城镇命令 32 和 47 按实际库存分派药剂、购物券和变身道具，其余交给经验书或附魔卷轴。
     pub(super) fn fatigue_potion(
         &mut self,
         store: &mut Store,
@@ -59,7 +59,9 @@ impl Session {
             return Ok(None);
         };
         let fatigue = fatigue_recovery(id, stk);
-        if fatigue.is_none() && stk.cera_voucher.is_none() {
+        let upgrade = dnf_game::inventory::upgrade_potion(id, stk).is_some();
+        let disguise = stk.disguise;
+        if !upgrade && disguise.is_none() && fatigue.is_none() && stk.cera_voucher.is_none() {
             return Ok(None);
         }
         let denied = Some(if request.is_some() {
@@ -70,7 +72,9 @@ impl Session {
         let Some(owner) = self.item_owner(store) else {
             return Ok(denied);
         };
-        if (fatigue.is_some() && request.is_some() != (stk.kind == "[expert town potion]"))
+        if (disguise.is_some() && (request.is_none() || self.selected.as_ref().is_some_and(|row| row.costume.is_some())))
+            || (upgrade && request.is_none())
+            || (fatigue.is_some() && request.is_some() != (stk.kind == "[expert town potion]"))
             || store.parties.pvp_room(self.actor_id).is_some()
         {
             return Ok(denied);
@@ -113,6 +117,13 @@ impl Session {
                 dungeon::consume_stacks(&tx, owner, data, std::slice::from_ref(&cost))?,
                 "stale potion"
             );
+            if upgrade || disguise.is_some() {
+                let list = Material::remaining(&[cost], &data.inventory)?;
+                let mut frames = vec![avatar::changed(0, list.items)?];
+                timed_items::restore(&tx, owner, &mut frames)?;
+                tx.commit()?;
+                return Ok((None, frames));
+            }
             if let Some(amount) = stk.cera_voucher {
                 // InventoryHandlers:744、884。两种命令均先回槽余量，再通知账号余额。
                 let list = Material::remaining(&[cost], &data.inventory)?;
@@ -137,6 +148,9 @@ impl Session {
             return Ok(denied);
         };
         let Some((value, gained)) = fatigue else {
+            if let Some(item) = disguise {
+                self.selected.as_mut().context("missing disguise owner")?.costume = Some(crate::disguise::Costume::used(item));
+            }
             self.install_updates(store, &frames)?;
             self.loading_mask = mask;
             updates.extend(frames);

@@ -69,8 +69,8 @@ fn actor_command(
         NativeTargetAction::Hp { value, damage, .. } if r.controlling => {
             r.request_hp(hp_request(r.hp.value, value, damage), false)?;
         }
-        NativeTargetAction::NativeChange { source, changes } => {
-            r.appendages.set_native_change(source, changes)
+        NativeTargetAction::NativeChange { source, category, changes } => {
+            r.appendages.set_classified_change(source, category, changes)
         }
         NativeTargetAction::Position { position, forced } => {
             let foot = crate::world::CollisionFootprint {
@@ -458,10 +458,10 @@ impl Battle {
                     NativeTargetAction::Hp { value, damage, .. } if m.master() == Some(local) => {
                         m.assign_act_hp(hp_request(m.hp, value, damage), now)?
                     }
-                    NativeTargetAction::NativeChange { source, changes } => m
+                    NativeTargetAction::NativeChange { source, category, changes } => m
                         .act_attributes
                         .get_or_insert_with(Default::default)
-                        .set_native_change(source, changes),
+                        .set_classified_change(source, category, changes),
                     NativeTargetAction::Position { position, forced } => {
                         let foot = crate::world::CollisionFootprint {
                             position,

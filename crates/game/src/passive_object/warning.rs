@@ -470,7 +470,7 @@ impl ObjectWorld {
         {
             return Ok(false);
         }
-        let data = WarningData::header(&p.data)?;
+        let data = WarningData::act_header(&p.data)?;
         for (i, (parent, c)) in self.expected_children.iter().enumerate() {
             let Some(params) = &c.warning_parameters else {
                 continue;
@@ -1002,13 +1002,13 @@ pub(crate) struct MonsterWarning {
     pub params: [i32;4],
 }
 impl MonsterWarning {
-    /// 当前地图怪物的标记均为常量，抽取坐标仍由每次创建决定。
+    /// AEB8D9、AEB8ED、AEB910 读取定值偏移和模式。速度保留 AEB749 的初值，AEB8FC 到创建时再求值。
     pub(crate) fn load(pvf:&Archive,params:&[crate::action::Number;4])->Result<Self>{
-        let mut values=[0;4];
-        for (out,n) in values.iter_mut().zip(params) {
-            let crate::action::Number::Fixed(value)=n else {anyhow::bail!("variable monster warning")};
-            *out=*value;
-        }
+        use crate::action::Number::Fixed;
+        let [Fixed(dx), Fixed(dy), speed, Fixed(mode)] = params else {
+            anyhow::bail!("variable warning offset or mode")
+        };
+        let values = [*dx, *dy, if let Fixed(n) = speed { *n } else { 100 }, *mode];
         let marker=Arc::new(ObjectDefinition::load(pvf,MAGIC_TARGET_WARNING)?);
         let slot=warning_motion(values[3])?;
         let name=marker.document.motions.get(slot).context("missing monster warning animation")?;
@@ -1048,7 +1048,7 @@ impl MonsterWarning {
     /// 标记坐标和子弹坐标分开校验，127 字节保存的是尚未移动的 PTL 模板。
     pub(crate) fn install(&self,world:&mut ObjectWorld,me:Candidate,id:Identity,definition:Arc<ObjectDefinition>,
         particle:Option<Arc<ParticleDocument>>,c:crate::action::Create,now:i32,received:Option<&PeerMessage>)->Result<Option<PeerMessage>>{
-        let [dx,dy,speed,mode]=self.params;
+        let [dx,dy,speed,mode]=c.warning.context("missing ACT warning")?;
         let direction=c.direction.context("missing warning direction")?;
         let owner=me.network.context("missing warning owner")?;
         let target=[c.position[0].wrapping_add(if direction.offset_right(){dx.wrapping_neg()}else{dx}),c.position[1].wrapping_sub(dy)];

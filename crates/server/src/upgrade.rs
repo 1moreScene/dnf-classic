@@ -147,7 +147,7 @@ impl Session {
         let mut reply = if let Operation::Upgrade(amp) = q.operation {
             // UpgradeHandlers 只将仍生效的强化秘药计入普通材料强化。
             if !amp && q.ticket.is_none() && tx.query_row(
-                "SELECT EXISTS(SELECT 1 FROM character_timed_items WHERE character_id=?1 AND kind=1 AND item_id=2600025 AND expires_at>unixepoch())", [id], |row| row.get::<_,bool>(0)
+                "SELECT EXISTS(SELECT 1 FROM character_timed_items WHERE character_id=?1 AND kind=1 AND item_id=?2 AND expires_at>unixepoch())", params![id, dnf_game::inventory::UPGRADE_POTION], |row| row.get::<_,bool>(0)
             )? {
                 q.failure = (f64::from(q.failure)*0.95 - 5000.).max(0.) as u32;
             }
@@ -312,6 +312,7 @@ impl Session {
             let level = if success { after } else { before };
             if level >= rules.notice {
                 let notice = dnf_protocol::upgrade::UpgradeNotice {
+                    lottery: false,
                     success,
                     actor: self.actor_id,
                     item: req.item,

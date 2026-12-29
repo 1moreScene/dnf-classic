@@ -66,6 +66,8 @@ pub(crate) struct Combat {
     revivals: u32,
     coins_by_actor: BTreeMap<u16, u32>,
     revival_deadline: Option<Instant>,
+    /// 神圣祝福药水按使用者登记，换房保留，挑战结束随战斗实例释放。
+    holy_blessings: BTreeMap<u16, Instant>,
     dead: std::collections::BTreeSet<u16>,
     /// 每次挑战按使用者独立保存。换房、换格或其他成员使用同组道具不重置。
     recovery: BTreeMap<u16, (Instant, dnf_game::character::item_cool_time::StackableCoolTimes)>,
@@ -145,6 +147,7 @@ impl Combat {
     pub(crate) fn release_master(&mut self, actor: u16) {
         self.masters.retain(|_, owner| *owner != actor);
         self.item_apcs.remove(&actor);
+        self.holy_blessings.remove(&actor);
         self.summoned_apcs.retain(|_, owner| *owner != actor);
     }
 
@@ -830,6 +833,14 @@ impl Session {
         tx.commit()?;
         data.inventory = inventory;
         times.confirm_use(id, stk.cool_time, now, repeat);
+        if let Some(ms) = stk.consumable.as_ref().and_then(|c| c.holy_blessing_ms) {
+            // 扣除事务已提交。只对使用者保留一次自动复活，18h 不授予频道资格。
+            let until = accepted_at + std::time::Duration::from_millis(ms as u64);
+            combat.holy_blessings.insert(actor, until);
+            if let Some(outbox) = &self.outbox {
+                outbox.schedule_revival_timeout(until);
+            }
+        }
         if let Some(summon) = stk.consumable.as_ref().and_then(|v|v.summon).filter(|v|v.apc) {
             combat.item_apcs.entry(actor).or_default().push(summon);
         }
@@ -1245,10 +1256,7 @@ impl Session {
                     if let Some((_, times)) = state.recovery.get_mut(&actor) {
                         times.cancel_repeat();
                     }
-                    let mut body = actor.to_le_bytes().to_vec();
-                    state.death_timeout(entry, seats);
-                    body.push(0);
-                    frames.push(notification(CHANGE_CHARAC_LIVE, body));
+                    state.resolve_death(entry, seats, actor, Instant::now(), &mut frames);
                 }
             }
             USE_COIN => {

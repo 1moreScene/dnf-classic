@@ -149,6 +149,12 @@ impl ItemStats {
             );
             stats.maintenance = flags.map(|v| v == 1);
         }
+        stats.read_buff(fields)?;
+        Ok(stats)
+    }
+
+    /// 47F700 的霸体独立于属性变化，二者同时存在时只登记一次。
+    fn read_buff(&mut self, fields: &ItemFields) -> Result<()> {
         if let Some(f) = fields.field("[buff]") {
             let mut r = f.reader();
             let key = r.string()?;
@@ -157,14 +163,64 @@ impl ItemStats {
                 key == "superarmor" && ms > 0 && r.string()? == "myself" && !r.more(),
                 "invalid stat buff"
             );
-            stats.buff = Some((key, ms));
+            self.buff = Some((key, ms));
+            if self.duration_ms == 0 {
+                self.duration_ms = ms;
+            }
         }
-        Ok(stats)
+        Ok(())
+    }
+}
+
+/// 5924D0 取有符号奇偶；593650 的脚本型硬币按五个整数确定界限、资源和数值。
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct FortuneCoin {
+    threshold: Option<i32>,
+    pub recovery: RecoveryAmount,
+    pub loss: f64,
+}
+
+impl FortuneCoin {
+    /// 592804、5928BF 直接使用单精度常数。593580 分支的百分数另乘 D15FF4。
+    pub(super) fn read(id: u32, fields: &ItemFields) -> Result<Option<Self>> {
+        let coin = match id {
+            1047 => Self {
+                threshold: None,
+                recovery: RecoveryAmount { value: RecoveryValue::Ratio(0.2), duration_ms: 100 },
+                loss: f64::from(0.15_f32),
+            },
+            7575 | 2600011 => {
+                let values = fields.args("[int data]").iter().map(|s| s.parse::<i32>())
+                    .collect::<std::result::Result<Vec<_>, _>>()?;
+                let &[limit, 0, gain, loss, duration_ms] = values.as_slice() else {
+                    bail!("invalid HP fortune coin {id}");
+                };
+                Self {
+                    threshold: Some(limit),
+                    recovery: RecoveryAmount { value: RecoveryValue::Percent(gain), duration_ms },
+                    loss: f64::from(loss as f32) * f64::from(0.01_f32),
+                }
+            }
+            _ => return Ok(None),
+        };
+        Ok(Some(coin))
+    }
+
+    /// 593681..5936BF 用 18h 中同一个时刻做有符号除法，界限为零时不进入成功分支。
+    pub fn good(self, time: u32) -> bool {
+        match self.threshold {
+            None => time as i32 % 2 == 1,
+            Some(limit) => limit != 0 && time as i32 % 100 <= limit,
+        }
     }
 }
 
 #[derive(Debug, Default, Serialize)]
 pub struct Consumable {
+    pub coin: Option<FortuneCoin>,
+    /// CNHolyBlessing 的有效期。原说明的 20 分钟与 STK 的冷却时长相同，生效和消耗分别计时。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub holy_blessing_ms: Option<i32>,
     pub stats: Option<ItemStats>,
     pub enchant: Option<WeaponPotion>,
     pub summon: Option<ItemSummon>,
@@ -200,6 +256,7 @@ impl Consumable {
                 "[summon npc]",
                 "[exp bonus rate]",
                 "[stat change]",
+                "[buff]",
             ]
             .iter()
             .any(|t| fields.field(t).is_some())
@@ -281,6 +338,11 @@ impl Consumable {
             }
             ensure!(!r.more(), "trailing arguments in {}", f.tag);
         }
+        if item.stats.is_none() && fields.field("[buff]").is_some() {
+            let mut stats = ItemStats::default();
+            stats.read_buff(fields)?;
+            item.stats = Some(stats);
+        }
         ensure!(
             usize::from(item.summon.is_some())
                 + usize::from(item.npc.is_some())
@@ -323,6 +385,28 @@ impl Stackable {
             return;
         }
         match id {
+            // 596BB1 → 596CAB → 595640，D37F24+C0 指向 5AAC50。成功使用仅登记本人的复活资格。
+            2600020 => {
+                self.consumable.get_or_insert_with(Default::default).holy_blessing_ms =
+                    Some(self.cool_time.duration_ms);
+            }
+            // 596BFE → 595580 → 5AB500，立即分派对象消息 1，再延时 30000 毫秒清除。
+            2600027 => {
+                self.consumable.get_or_insert_with(Default::default).stats = Some(ItemStats {
+                    buff: Some(("unbreakable".to_owned(), 30_000)),
+                    duration_ms: 30_000,
+                    ..Default::default()
+                });
+            }
+            // 596C35 → 4770B0、5922C0。FD63D8 的 180 类最多保留一份。
+            2600021 => {
+                self.consumable.get_or_insert_with(Default::default).stats = Some(ItemStats {
+                    category: Some(180),
+                    changes: vec![ChangeStatus { kind: 49, percent: true, value: -30. }],
+                    duration_ms: 600_000,
+                    ..Default::default()
+                });
+            }
             // 595904、595978 → 594FA0，原封传递 12 字节创建资料。
             1017 | 1018 => {
                 self.consumable.get_or_insert_with(Default::default).enchant =

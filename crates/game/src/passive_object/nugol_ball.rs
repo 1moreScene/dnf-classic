@@ -85,3 +85,48 @@ impl PassiveObject {
         Ok(true)
     }
 }
+
+impl PassiveObject {
+    /// 608560、6CC7A0。八种固定轨迹按 PTL 的两个角度选择针的 ANI，不镜像粒子的物理速度。
+    pub(super) fn start_nugol_needle(&mut self) -> Result<()> {
+        let factory::Class::CNNugolNeedle(motions) = &self.definition.class else {
+            return Ok(());
+        };
+        let [a, b, _] = self
+            .motion
+            .spawn
+            .rotation
+            .map(|v| (v as i32).rem_euclid(360));
+        let index = match (a, b) {
+            (0, 0 | 180) => None,
+            (45, 0) => Some(3),
+            (45, 180) => Some(2),
+            (90, _) => Some(1),
+            (270, _) => Some(0),
+            (315, 0) => Some(2),
+            (315, 180) => Some(3),
+            _ => return Ok(()),
+        };
+        if let Some(index) = index {
+            let m = motions.get(index).context("CNNugolNeedle ETC")?;
+            self.install_motion(m.path.clone(), Some(m.clip.clone()), self.last)?;
+        }
+
+        Ok(())
+    }
+}
+
+impl PassiveObject {
+    /// 6CC801、6CC82D、6CC85F 只修改对象朝向，不能翻转 PTL 的世界运动轴。
+    pub fn animation_right(&self) -> bool {
+        if matches!(self.definition.class, factory::Class::CNNugolNeedle(_)) {
+            let [yaw, pitch, _] = self
+                .motion
+                .spawn
+                .rotation
+                .map(|v| (v as i32).rem_euclid(360));
+            return !matches!((yaw, pitch), (0, 180) | (45, _));
+        }
+        self.motion.right
+    }
+}

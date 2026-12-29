@@ -331,7 +331,7 @@ fn fighter_striker_status_gates() -> Result<()> {
         p.runtime.action.state = CharacterState::from_native(code);
         p.runtime
             .common_skills
-            .counted_effect(SHIFT, 1, [0; 2], 49, 0, 0)?;
+            .counted_effect(SHIFT, 1, [0; 2], 49, true, 0, 0)?;
         if gate["count"] == 0 {
             p.runtime.common_skills.consume(SHIFT, 0);
         }
@@ -361,7 +361,7 @@ fn fighter_striker_status_uses() -> Result<()> {
         r.resources.now_ms = num("elapsed");
         if num("count") > 1 {
             r.common_skills
-                .counted_effect(SHIFT, num("count"), [0; 2], 49, 0, 0)?;
+                .counted_effect(SHIFT, num("count"), [0; 2], 49, true, 0, 0)?;
         }
         r.skills.skills.get_mut(&47).unwrap().level = num("learned");
         let status = &mut p.fighter.as_mut().unwrap().status;

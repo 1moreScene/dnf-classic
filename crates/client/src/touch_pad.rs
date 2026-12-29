@@ -142,17 +142,7 @@ impl Pad {
         if mode.is_none() || blocked || self.path != scene.path {
             self.editor = None;
         }
-        let profile = self.profile();
-        self.geo = profile.project(scene);
-        if !self.editing() {
-            if let Some((_, after)) = self.fitted.as_ref().filter(|(before, _)| *before == self.geo) {
-                self.geo = *after;
-            } else {
-                let before = self.geo;
-                self.geo.fit();
-                self.fitted = Some((before, self.geo));
-            }
-        }
+        self.project_controls(scene);
         let next = mode.map(|m| {
             Layout::placed(
                 if self.editing() { Mode::Battle(job) } else { m },
@@ -160,6 +150,42 @@ impl Pad {
             )
         });
         self.sync(scene, next, blocked || self.editing());
+    }
+
+    /// HUD 早于触点捕获构建。两处共用当帧画幅和编辑布局，不移动正在使用的摇杆。
+    fn project_controls(&mut self, scene: &Scene) {
+        self.geo = self.profile().project(scene);
+        if !self.editing() {
+            if let Some((_, after)) = self.fitted.as_ref().filter(|(before, _)| *before == self.geo) {
+                self.geo = *after;
+            } else {
+                let before = self.geo;
+                self.geo.fit();
+                self.context.reset_commands();
+                self.fitted = Some((before, self.geo));
+            }
+        }
+    }
+
+    /// 记录状态图标和说明需要避开的按键圆，含自定义位置和临时挪动的独立键。
+    pub(crate) fn reserve_status_space(&mut self, scene: &mut Scene) {
+        if scene.touch_controls
+            && (!scene.touch_statuses.is_empty() || !scene.touch_counted_gauges.is_empty())
+        {
+            self.project_controls(scene);
+            scene.touch_status_controls.extend(
+                self.geo.circles.into_iter().filter(|c| c[2] > 0),
+            );
+            if self.path == scene.path && !self.editing() {
+                // 变身时显示的两个指令键和受身提示也能捕获触点。
+                scene.touch_status_controls.extend(
+                    self.context.commands.iter().flatten().map(|(_, circle)| *circle),
+                );
+                if let Some(prompt) = &self.context.recovery {
+                    scene.touch_status_controls.push(prompt.circle);
+                }
+            }
+        }
     }
 
     /// 角色技能数据与绘制共享的位置和槽位映射。
@@ -362,17 +388,17 @@ impl Pad {
         }
         let pending = std::mem::take(&mut self.taps);
         let (shortcuts, pressed_shortcuts) = self.rings.sample();
-        let mut buttons = std::array::from_fn(|i| self.buttons[i].is_some() || pending[i]);
-        let context = self.context.sample(&mut buttons[0]);
-        Input {
-            context,
+        let mut input = Input {
             shortcuts,
             pressed_shortcuts,
             stick: self
                 .motion
                 .map(|(index, run, _)| StickDirection::new(index, run)),
-            buttons,
-        }
+            buttons: std::array::from_fn(|i| self.buttons[i].is_some() || pending[i]),
+            ..Default::default()
+        };
+        self.context.sample(&mut input);
+        input
     }
 
     /// 页面每帧只复制按键快照，图像只在首次显示时解码。
@@ -434,6 +460,7 @@ pub(crate) struct Overlay {
 #[derive(Default)]
 pub(crate) struct Input {
     context: (Option<i32>, bool),
+    command: Option<dnf_game::jobs::player::ContextCommand>,
     pub stick: Option<StickDirection>,
     pub(crate) shortcuts: u16,
     // 同一份快照可以持续提供按住状态，首次绑定才交付新触点的按下沿。

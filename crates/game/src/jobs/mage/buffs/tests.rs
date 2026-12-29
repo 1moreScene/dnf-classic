@@ -50,6 +50,64 @@ fn evidence() -> Result<Value> {
         "/../../docs/pvf-script/evidence/mage-exe.json"
     ))?)?)
 }
+/// 4E933C、4CD559 均保留护盾与自动炫纹。死亡不改倒计时，解除仍由驱散或时限触发。
+#[test]
+fn mage_buff_audit_shield_and_chaser() -> Result<()> {
+    let a = archive()?;
+    let mut p = player(&a, &[[37, 1], [40, 1]])?;
+    buff(&mut p, 37)?;
+    buff(&mut p, 40)?;
+    p.runtime.hp.dead = true;
+    for now in [1, 29999, 30000] {
+        p.runtime.resources.now_ms = now;
+        crate::jobs::common::advance(&mut p, &Default::default())?;
+        assert!(p.runtime.common_skills.active(37));
+        assert_eq!(p.runtime.common_skills.active(40), now < 30000);
+        assert_eq!(p.runtime.status_changes(now).count(), 0);
+    }
+    p.runtime.hp.dead = false;
+    buff(&mut p, 40)?;
+    assert!(p.runtime.common_skills.active(40));
+    p.disenchant()?;
+    assert!(!p.runtime.common_skills.active(37));
+    assert!(!p.runtime.common_skills.active(40));
+    Ok(())
+}
+
+/// 两种粉末共用 +3450。由 05h 附加后，换粉、逐项驱散或全部驱散都立即改变下一击。
+#[test]
+fn mage_buff_audit_powder() -> Result<()> {
+    use crate::character::weapon::{MageWeapon, WeaponSubType};
+    let a = archive()?;
+    let mut p = player(&a, &[[89, 1], [90, 1]])?;
+    let broom = WeaponSubType::Mage(MageWeapon::Broom);
+    for (id, other) in [(89, 90), (90, 89)] {
+        buff(&mut p, id)?;
+        assert!(p.runtime.common_skills.active(id));
+        assert!(!p.runtime.common_skills.active(other));
+        assert_eq!(super::super::powder::kind(&p.runtime, broom), Some(id));
+        assert_eq!(p.runtime.resources.weapon_colors.len(), 1);
+        assert_eq!(p.runtime.status_changes(0).count(), 0);
+    }
+    let r = &mut p.runtime;
+    assert!(r.common_skills.remove_one_dispellable(&mut r.resources.enchantments));
+    p.flush_dispel()?;
+    assert_eq!(super::super::powder::kind(&p.runtime, broom), None);
+    assert!(p.runtime.resources.weapon_colors.is_empty());
+    buff(&mut p, 89)?;
+    p.disenchant()?;
+    assert!(p.runtime.resources.weapon_colors.is_empty());
+    buff(&mut p, 90)?;
+    p.runtime.hp.dead = true;
+    for now in [22499, 22500] {
+        p.runtime.resources.now_ms = now;
+        crate::jobs::common::advance(&mut p, &Default::default())?;
+        assert_eq!(p.runtime.common_skills.active(90), now < 22500);
+        assert_eq!(p.runtime.resources.weapon_colors.len(), usize::from(now < 22500));
+    }
+    Ok(())
+}
+
 /// 等级、剩余 MP 和舍入边界逐行核对。再次使用只关闭并启动冷却。
 #[test]
 fn mage_shield_native() -> Result<()> {
@@ -134,6 +192,8 @@ fn mage_elemental_chain() -> Result<()> {
         (15, 75),
     ] {
         used(&mut p, id)?;
+        // 72BC84 改写智力发生在挂接之后，不能多登记一份常驻图标。
+        assert_eq!(p.runtime.common_skills.status_changes(0).count(), 0);
         assert_eq!(
             p.runtime
                 .common_skills
@@ -158,6 +218,23 @@ fn mage_elemental_chain() -> Result<()> {
     );
     Ok(())
 }
+/// 7375BF 复用激活对象时才登记已有的行，72BC84 后写的属性不改登记副本。
+#[test]
+fn skill_status_chain_refresh() -> Result<()> {
+    let a = archive()?;
+    let mut p = player(&a, &[[29, 1], [15, 1], [16, 1], [18, 1]])?;
+    buff(&mut p, 29)?;
+    used(&mut p, 15)?;
+    used(&mut p, 16)?;
+    assert_eq!(p.runtime.common_skills.status_changes(0).count(), 0);
+    buff(&mut p, 29)?;
+    used(&mut p, 18)?;
+    let c = &p.runtime.common_skills;
+    assert_eq!(c.changes().find(|c| c.kind == 1).unwrap().value, 30.);
+    assert_eq!(c.status_changes(0).next().map(|(c, _, id)| (c.value, id)), Some((15., Some(29))));
+    Ok(())
+}
+
 /// 魔法秀时间、打断、冷却与粒子终止。重复安装技能不能重复登记相同附层。
 #[test]
 fn mage_showtime_recycle() -> Result<()> {
@@ -188,6 +265,10 @@ fn mage_showtime_recycle() -> Result<()> {
             assert!(p.particles.particles.is_empty());
             assert!(p.objects.effects.is_empty() && p.objects.instances.is_empty());
             assert!(p.runtime.common_skills.active(2));
+            let rows: Vec<_> = p.runtime.status_changes(now)
+                .map(|(change, left, skill)| (change.kind, left, skill))
+                .collect();
+            assert_eq!(rows, [(12, Some(18000), Some(2))]);
         }
         p.update(now, &Default::default(), None)?;
         p.advance_particles(&a)?;
@@ -197,6 +278,7 @@ fn mage_showtime_recycle() -> Result<()> {
     assert!(before > 0 && after > 0);
     assert!(p.particles.particles.is_empty());
     assert!(!p.runtime.common_skills.active(2));
+    assert_eq!(p.runtime.status_changes(23000).count(), 0);
     Ok(())
 }
 
@@ -290,6 +372,8 @@ fn mage_book_personal_cast() -> Result<()> {
     assert!(p.runtime.damage.delayed.is_empty());
     assert!(p.runtime.common_skills.recovery_visual.is_none());
     assert!(other.runtime.apply_party_effect(effect, 0));
+    assert_eq!(p.runtime.common_skills.status_changes(0).next().unwrap().2, Some(41));
+    assert_eq!(other.runtime.common_skills.status_changes(0).next().unwrap().2, None);
     for target in [&p, &other] {
         assert!(
             target

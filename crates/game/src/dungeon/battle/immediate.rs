@@ -351,6 +351,9 @@ impl Battle {
         }
         ensure!(
             (StatusAttack::THORN.contains(&p.index)
+                || (p.owner == player.runtime.network_identity && p.keep_damage_reaction
+                    && crate::character::equipment_effects::attack::native::permits_element(
+                        player.runtime.resources.worn_ids[9],p.index,p.parameter))
                 || matches!(
                     p.index,
                     StatusAttack::ABSOLUTE

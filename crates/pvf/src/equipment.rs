@@ -12,6 +12,8 @@ pub use effects::*;
 mod info;
 mod material;
 pub use material::MaterialItem;
+mod lottery;
+pub use lottery::*;
 mod booster;
 pub use booster::*;
 mod consumable;

@@ -5,10 +5,11 @@ use crate::character::{
     actions::CommonCommandMatches,
     charge::{ChargeInput, ChargeTime},
     player_skill_environment::PlayerSkillEnvironment,
-    runtime_resources::CharacterResources,
+    runtime_resources::{ActionOutput, CharacterResources},
     skill_control::PlayerSkillControl,
     state::JumpPhase,
 };
+use crate::passive_object::{EffectClip, SpikeClips, SpikeTrail};
 use FighterState::*;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -24,6 +25,15 @@ const SPIRE: i32 = 18;
 const TYPHOON: i32 = 63;
 const CYCLONE: i32 = 89;
 const SPIKE: i32 = 88;
+
+/// 6DFC14…6DFC46 发送到 1A 的受体类别。
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub(in crate::jobs) enum GrabKind {
+    Grabbable = 0,
+    Hittable = 1,
+    Fixture = 2,
+}
 
 #[derive(Default)]
 struct Run {
@@ -42,6 +52,9 @@ struct Run {
     count: i32,
     category: u8,
     lift: bool,
+    spire_scale: f32,
+    spinning: bool,
+    trail: SpikeTrail,
     victim: Option<([i32; 3], i32)>,
     direction: i32,
     victims: BTreeMap<u32, ([i32; 3], u8)>,
@@ -51,6 +64,9 @@ struct Run {
 
 pub(in crate::jobs) struct Holds {
     layers: usize,
+    roll: std::ops::Range<usize>,
+    spire_hit: EffectClip,
+    spike: Box<SpikeClips>,
     attacks: BTreeMap<usize, u32>,
     objects: BTreeMap<u16, Arc<ObjectDefinition>>,
     impacts: Arc<crate::passive_object::ThrowClips>,
@@ -142,10 +158,28 @@ impl Holds {
         for i in [8, 10] {
             e[first + layers + i].layer = 2;
         }
+        // 6EEC77、6EECBD 创建两份循环 ANI，6E6478、6E6499 分别挂到主体前后。
+        let under = super::super::strikes::layers(
+            a,
+            e,
+            &[
+                "character/fighter/effect/animation/jumpsuplex/rollunder.ani",
+                "character/fighter/effect/animation/jumpsuplex/rollover.ani",
+            ],
+            now,
+            first,
+        )?;
+        e[first + under].layer = -1;
         let body = &objects[&48028];
         let impacts = Arc::new(crate::passive_object::ThrowClips::load(a, body)?);
         Ok(Self {
             layers,
+            roll: under..under + 2,
+            spire_hit: EffectClip::load(
+                a,
+                "character/fighter/effect/animation/jumpsuplex/hit.ani",
+            )?,
+            spike: SpikeClips::load(a)?,
             attacks,
             objects,
             impacts,
@@ -416,6 +450,7 @@ impl Holds {
         e: ActionEntryRequest,
         m: &mut SkillModifierChain,
         fx: &mut PlayerEffects,
+        w: &mut ObjectWorld,
     ) -> Result<()> {
         let state = e.state.job::<FighterState>().context("fighter grab")?;
         let a = e.arguments.as_slice();
@@ -482,6 +517,18 @@ impl Holds {
                 ..Default::default()
             };
             self.release = None;
+        }
+        if state == JumpSuplex {
+            self.run.spire_scale = self.spire_scale(w);
+        }
+        if state == TyphoonFinish
+            && let Some(id) = self.storm
+            && let Some(object) = w
+                .instances
+                .iter_mut()
+                .find(|o| o.id == id && !o.dead && o.definition.index == 21017)
+        {
+            object.typhoon_rise(&mut w.outputs);
         }
         let t = &mut self.run;
         t.phase = phase;
@@ -690,6 +737,11 @@ impl Holds {
             }
         }
         basic::finish_motion(r, e)?;
+        match (id, phase) {
+            (SPIKE, 1) => t.trail.begin(&self.spike, r, w)?,
+            (SPIKE, 2) => t.trail.slide(r),
+            _ => (),
+        }
         if !layer.is_empty() {
             fx.attach_melee_range(
                 r,
@@ -751,14 +803,22 @@ impl Holds {
     }
 
     /// 试探的回避、蓝色霸体和空中重力必须随阶段撤销。
-    pub(super) fn leave(&mut self, r: &mut CharacterRuntime, next: CharacterState) -> Result<()> {
+    pub(super) fn leave(
+        &mut self,
+        r: &mut CharacterRuntime,
+        next: CharacterState,
+        fx: &mut PlayerEffects,
+    ) -> Result<()> {
         if self.run.phase == TRY {
             grappler::end_try(r, self.run.armor)?;
             self.run.armor = false;
         }
         if !self.continues(next) {
-            if self.run.skill == SPIRE {
-                r.resources.stop_sound_group(19);
+            // 6EDA34 只有退出状态 58 才清空列表，已转交给 21038 的图形由物件收尾。
+            self.run.trail.release(r.resources.now_ms, 0);
+            if self.run.spinning {
+                // 6ED1D3 仅在滚动仍在场时撤销两个声组，正常落地后不再重复停止。
+                self.stop_roll(r, fx, true)?;
             }
             if matches!(self.run.skill, LEG | TYPHOON | SPIKE | CYCLONE) {
                 r.action.set_gravity(
@@ -780,9 +840,9 @@ impl Holds {
     }
 
     /// 换房时连未落地的投掷目标一并注销。
-    pub(super) fn reset(&mut self, r: &mut CharacterRuntime) -> Result<()> {
+    pub(super) fn reset(&mut self, r: &mut CharacterRuntime, fx: &mut PlayerEffects) -> Result<()> {
         if self.active() {
-            self.leave(r, CharacterState::Standing)?;
+            self.leave(r, CharacterState::Standing, fx)?;
         }
         self.release = None;
         self.thrown = None;
@@ -977,7 +1037,29 @@ impl Holds {
                 &mut r.physics,
             )?;
         }
-        r.resources.play("SPIRE_UP");
+        r.resources
+            .outputs
+            .push(ActionOutput::StatusLoop("SPIRE_UP".into(), 18));
+        Ok(())
+    }
+
+    /// 6E663D、6ED1DD 在触地或提前离开时只摘除这一对缓存，不撤销其他技能的附层。
+    fn stop_roll(
+        &mut self,
+        r: &mut CharacterRuntime,
+        fx: &mut PlayerEffects,
+        interrupted: bool,
+    ) -> Result<()> {
+        for index in self.roll.clone() {
+            fx.melee_layer_mut(index)
+                .context("JumpSuplex roll layer")?
+                .attached = false;
+        }
+        if interrupted {
+            r.resources.stop_sound_group(18);
+        }
+        r.resources.stop_sound_group(19);
+        self.run.spinning = false;
         Ok(())
     }
 
@@ -1019,6 +1101,9 @@ impl Holds {
         let mut shock = None;
         let frame = body.frame;
         let grounded = r.position()[2] <= 0;
+        if id == SPIKE && matches!(phase, 1 | 2) {
+            self.run.trail.advance(&self.spike, r, w)?;
+        }
         // 6E4CC9、6E56BA 在直击后解绑。判交在当前更新之后消费，下一次更新前不能再拉动受体。
         if matches!((id, phase), (ELBOW, 2) | (CYCLONE, 2)) && self.run.impact {
             self.run.target = None;
@@ -1221,10 +1306,24 @@ impl Holds {
                         }
                         if r.physics.axes[2].velocity <= 0. {
                             r.resources.motions.seek_frame(3, r.resources.now_ms)?;
-                            r.resources.play("SPIRE_SPIN_LOOP");
+                            fx.attach_melee_range(
+                                r,
+                                self.run.spire_scale,
+                                [0; 2],
+                                self.roll.clone(),
+                            )?;
+                            r.resources.stop_sound_group(18);
+                            r.resources
+                                .outputs
+                                .push(ActionOutput::StatusLoop("SPIRE_SPIN_LOOP".into(), 19));
+                            self.run.spinning = true;
                         }
                     } else if frame == 6 && r.position()[2] >= 100 {
-                        r.resources.motions.seek_frame(4, r.resources.now_ms)?;
+                        // 6E64E6…6E650E 保留跨入第六帧的余时，不重启独立的旋转附层。
+                        let (_, clock) =
+                            r.resources.motions.current().context("JumpSuplex motion")?;
+                        let time = clock.frame_time_ms(4) + clock.frame_elapsed_ms();
+                        r.resources.motions.seek_elapsed(time, r.resources.now_ms)?;
                     }
                     if grounded && r.physics.axes[2].velocity <= 0. {
                         self.run.duration = elapsed + 100;
@@ -1235,7 +1334,7 @@ impl Holds {
                             r.resources.facing == MovementDirection::Right,
                             crate::action::Command::Shake([10, 200]),
                         ));
-                        r.resources.stop_sound_group(19);
+                        self.stop_roll(r, fx, false)?;
                         r.resources.play("SPIRE_CRASH");
                     }
                 } else if self.run.impact && self.run.count == 1 && elapsed >= self.run.duration {

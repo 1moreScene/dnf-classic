@@ -1,5 +1,7 @@
 //! 655E90 按 CNSuplexSub 构造种类选择独立图形。主体只有一份攻击框和命中历史。
 use super::*;
+mod spike;
+pub(crate) use spike::{SpikeClips, SpikeTrail};
 
 /// 655BB0 的两个强化图形由四种落地波共用。
 pub(super) fn clips(a: &Archive, index: u32) -> Result<Box<[EffectClip]>> {
@@ -201,9 +203,18 @@ impl PassiveObject {
                 layer: 1,
             });
         }
-        self.class_sound("GIGANTIC_TYPHOON_UP");
-        self.class_sound("GIGANTIC_TYPHOON_LOOP");
+        // 657ACE 的状态 2 用物件自己的 10000 组，离场走 658A46 的同组停止。
+        self.play_motion_sound(10000, "GIGANTIC_TYPHOON_LOOP");
         Ok(())
+    }
+
+    /// 6F19F8 → 657A1D。角色进入收尾时立即停止风声，状态 4 的伤害仍等待物件确认。
+    pub(crate) fn typhoon_rise(&mut self, outputs: &mut Vec<ObjectOutput>) {
+        if self.motion_sound_group.is_some() && !self.typhoon_finished() {
+            self.stop_motion_sound();
+            self.class_sound("GIGANTIC_TYPHOON_UP");
+            outputs.append(&mut self.outputs);
+        }
     }
 
     /// 65A7CB 第四附层只在画质大于一时附加，保留实际三个前置层和主体的攻击记录。
@@ -561,6 +572,7 @@ pub(super) struct Blast {
     targets: Vec<Identity>,
     final_hit: bool,
     particle: bool,
+    trail: SpikeTrail,
 }
 
 pub(super) struct Spike {
@@ -586,13 +598,26 @@ impl Spike {
 
 impl PassiveObject {
     /// 配置本次爆炸，不修改归档中的 ATK 共用模板。
-    pub(crate) fn install_spike(&mut self, damage: [f32; 4], targets: Vec<Identity>) {
+    pub(crate) fn install_spike(
+        &mut self,
+        damage: [f32; 4],
+        targets: Vec<Identity>,
+        trail: SpikeTrail,
+    ) {
         self.additional.spike = Some(Box::new(Blast {
             damage,
             targets,
             final_hit: false,
             particle: false,
+            trail,
         }));
+    }
+
+    /// 65B3D8 物件提前注销时也要让仍由它持有的地面和岩石进入消失动作。
+    pub(super) fn release_spike_trail(&mut self) {
+        if let Some(b) = self.additional.spike.as_mut() {
+            b.trail.release(self.last, 0);
+        }
     }
 
     /// 依据同一技能的目标表选择直接或周围伤害。
@@ -623,6 +648,13 @@ impl PassiveObject {
             atk.damage = b.damage[3];
             self.attack = Some(atk);
             self.history.reset_for_attack();
+        }
+        // 65B17F…65B1F6 在第十三帧按主体剩余帧时间安排破碎，跨帧时负余时立即生效。
+        if frame >= 13 && !b.trail.is_empty() {
+            let clock = self.animation.as_ref().context("WildCannonSpikeExp")?;
+            let remaining =
+                clock.frame_time_ms(14) - clock.frame_start_ms - clock.frame_elapsed_ms();
+            b.trail.release(now, remaining.max(0));
         }
         if frame >= 14 && !b.particle {
             b.particle = true;

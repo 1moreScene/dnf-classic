@@ -52,6 +52,67 @@ fn contact(
     Ok(receive_initial_character_hit(&packet, p, t, rules)?.received)
 }
 
+/// 单独撤下指定阶段的图形，滑行时保留落地点的九块岩石。其余物件、主体和粒子原样绘制。
+fn effect_pixels(
+    room: &DungeonScene,
+    actor: &mut ActiveCharacter,
+    assets: &mut Assets,
+    font: &mut Font,
+    canvas: &Canvas,
+    id: u8,
+    phase: usize,
+) -> Result<usize> {
+    let p = &mut actor.player;
+    let mut selected: Vec<_> = p
+        .objects
+        .effects
+        .iter()
+        .enumerate()
+        .filter_map(|(n, fx)| {
+            let path = fx.path;
+            let hide = match (id, phase) {
+                (18, 5) => path.ends_with("/jumpsuplex/hit.ani"),
+                (18, 8) => path.contains("/jumpsuplex/crash"),
+                (88, 5 | 6) => {
+                    path.contains("/wildcannonspike/stone") && !path.contains("stoneexp")
+                }
+                (88, 8) => path.contains("/wildcannonspike/stoneexp"),
+                _ => false,
+            };
+            hide.then_some(n)
+        })
+        .skip(if id == 88 && phase == 6 { 9 } else { 0 })
+        .collect();
+    let mut removed = vec![];
+    while let Some(n) = selected.pop() {
+        removed.push((n, p.objects.effects.remove(n)));
+    }
+    let mut hidden = vec![];
+    if id == 18 && phase == 6 {
+        for (n, a) in p.effects.animations.iter_mut().enumerate() {
+            if a.attached && a.path.contains("/jumpsuplex/roll") {
+                a.attached = false;
+                hidden.push(n);
+            }
+        }
+    }
+    let mut base = Canvas::desktop()?;
+    room.scene(assets, font, actor)?
+        .render(assets, font, &mut base)?;
+    for (n, fx) in removed.into_iter().rev() {
+        actor.player.objects.effects.insert(n, fx);
+    }
+    for n in hidden {
+        actor.player.effects.animations[n].attached = true;
+    }
+    Ok(canvas
+        .pixels
+        .iter()
+        .zip(&base.pixels)
+        .filter(|(a, b)| a != b)
+        .count())
+}
+
 /// 两个朝向和三档画质经整帧与局部重绘校验。图片和实际释放时刻保留在职业目录。
 #[test]
 fn fighter_grappler_frames() -> Result<()> {
@@ -63,21 +124,30 @@ fn fighter_grappler_frames() -> Result<()> {
     let mut font = Font::new(assets.font()?)?;
     let mut rows = vec![];
     for (id, times) in [
-        (9u8, [20, 180, 440, 3500]),
+        (18u8, [20, 760, 1100, 5000]),
+        (88, [20, 200, 440, 4500]),
+        (9, [20, 180, 440, 3500]),
         (54, [20, 240, 840, 3500]),
         (81, [20, 80, 180, 2400]),
         (87, [20, 240, 420, 3500]),
         (89, [20, 400, 920, 5800]),
         (63, [20, 900, 5300, 10400]),
-        (88, [20, 200, 440, 4500]),
-        (18, [20, 760, 1100, 5000]),
         (49, [20, 480, 1240, 6500]),
         (62, [20, 120, 320, 5000]),
     ] {
         for right in [false, true] {
             for quality in 0..=if matches!(id, 9 | 63 | 88) { 2 } else { 0 } {
-                let (room, mut actor) = setup_job(&mut assets, id, right, 4)?;
+                let (mut room, mut actor) = setup_job(&mut assets, id, right, 4)?;
                 let p = &mut actor.player;
+                if id == 88 {
+                    // 向右从房间左侧起跳，给落地后的滑行留足距离。最低画质向左仍覆盖边缘裁剪。
+                    if right || quality != 0 {
+                        let [x, _] = room
+                            .world
+                            .ground_position([if right { 120 } else { 520 }, 340]);
+                        p.runtime.physics.axes[0].position = x as f32;
+                    }
+                }
                 p.particles.quality = quality;
                 p.install_skills(&assets.pvf, &[[id, 1], [10, 1], [22, 1]])?;
                 p.runtime.skill_input.entries.fill(None);
@@ -120,6 +190,7 @@ fn fighter_grappler_frames() -> Result<()> {
                 let mut spike_saved = false;
                 let mut cyclone_saved = false;
                 let mut spike_final = false;
+                let mut samples = [false; 3];
                 for now in (0..=times[3]).step_by(20) {
                     let p = &mut actor.player;
                     if now == 20 && matches!(id, 62 | 88) {
@@ -141,7 +212,7 @@ fn fighter_grappler_frames() -> Result<()> {
                             .sample(&mut input, &mut p.runtime, true);
                     p.update(now, &held, Some(room.world.collision_map()))?;
                     p.apply_local_notifications()?;
-                    if !touched && matches!(id, 9 | 18 | 49 | 62 | 63 | 87 | 89) {
+                    if !touched && matches!(id, 9 | 18 | 49 | 62 | 63 | 87 | 88 | 89) {
                         touched = contact(p, &mut target, &rules, right)?;
                     }
                     if touched && id == 49 {
@@ -159,6 +230,10 @@ fn fighter_grappler_frames() -> Result<()> {
                         target.apply_local_notifications()?;
                     }
                     p.advance_particles(&assets.pvf)?;
+                    if id == 88 {
+                        let [x, y, _] = p.camera_position();
+                        room.world.follow_world([x, y]);
+                    }
                     for o in p
                         .objects
                         .instances
@@ -195,6 +270,40 @@ fn fighter_grappler_frames() -> Result<()> {
                         }
                         spike_attachments = Some(next);
                     }
+                    let mut rocks = 0;
+                    let mut floors = 0;
+                    let mut breaking = 0;
+                    let mut hit = false;
+                    let mut crash = false;
+                    for effect in &p.objects.effects {
+                        if effect.path.contains("/wildcannonspike/stoneexp") {
+                            breaking += 1;
+                        } else if effect.path.contains("/wildcannonspike/stone") {
+                            rocks += 1;
+                            ensure!((0.8..=1.2).contains(&effect.scale));
+                        } else if effect.path.ends_with("/wildcannonspike/floor.ani") {
+                            floors += 1;
+                            ensure!(effect.ground);
+                        }
+                        hit |= effect.path.ends_with("/jumpsuplex/hit.ani");
+                        crash |= effect.path.ends_with("/jumpsuplex/crashover.ani");
+                    }
+                    let rolls: Vec<_> = p
+                        .effects
+                        .animations
+                        .iter()
+                        .filter(|a| a.attached && a.path.contains("/jumpsuplex/roll"))
+                        .map(|a| (a.layer, a.scale))
+                        .collect();
+                    let capture = match id {
+                        18 => [hit, rolls.len() == 2, crash && rolls.is_empty()],
+                        88 => [
+                            rocks == 9 && floors == 1,
+                            rocks > 9 && floors >= 2,
+                            breaking > 0,
+                        ],
+                        _ => [false; 3],
+                    };
                     let counts = [
                         p.objects.instances.len(),
                         p.particles.particles.len(),
@@ -220,6 +329,8 @@ fn fighter_grappler_frames() -> Result<()> {
                         5
                     } else if let Some(i) = times.iter().position(|&time| time == now) {
                         i
+                    } else if let Some(n) = (0..3).find(|&n| capture[n] && !samples[n]) {
+                        [5, 6, 8][n]
                     } else if id == 88 && !spike_saved && spike_attachments.is_some() {
                         spike_saved = true;
                         7
@@ -282,9 +393,29 @@ fn fighter_grappler_frames() -> Result<()> {
                         &out.join(&file),
                         false,
                     )?;
+                    let mut changed = 0;
+                    if matches!(id, 18 | 88) && matches!(i, 5 | 6 | 8) {
+                        changed = effect_pixels(
+                            &room,
+                            &mut actor,
+                            &mut assets,
+                            &mut font,
+                            &canvas,
+                            id,
+                            i,
+                        )?;
+                        if changed == 0 {
+                            continue;
+                        }
+                        samples[match i {
+                            5 => 0,
+                            6 => 1,
+                            _ => 2,
+                        }] = true;
+                    }
                     rows.push(serde_json::json!({"file":file,"skill":id,"quality":quality,"time":now,"right":right,
                         "state":format!("{state:?}"),"touched":touched,"counts":counts,"peak":peak,"pixels":pixels,
-                        "spike_layers":layer_slots}));
+                        "spike_layers":layer_slots,"trail":[rocks,floors,breaking],"rolls":rolls,"changed":changed}));
                     if i == 3 {
                         std::fs::write(out.join("report.json"), serde_json::to_vec_pretty(&rows)?)?;
                         ensure!(
@@ -292,7 +423,7 @@ fn fighter_grappler_frames() -> Result<()> {
                             "{file} 残留 {state:?} {counts:?} {pixels}"
                         );
                     }
-                    if i == 8 && pixels > 0 {
+                    if id == 89 && i == 8 && pixels > 0 {
                         cyclone_saved = true;
                     }
                     if i == 9 {
@@ -304,6 +435,12 @@ fn fighter_grappler_frames() -> Result<()> {
                     active && visible > 0,
                     "技能 {id} 没有可见图形，发动 {active} 命中 {touched} 对象 {peak}"
                 );
+                if matches!(id, 18 | 88) {
+                    ensure!(
+                        samples == [true; 3],
+                        "技能 {id} 朝右 {right} 缺少可见阶段 {samples:?} 碰撞 {touched}"
+                    );
+                }
                 if id == 88 {
                     ensure!(
                         spike_attachments.is_some() && spike_saved && spike_final,
@@ -313,7 +450,7 @@ fn fighter_grappler_frames() -> Result<()> {
                 if id == 89 {
                     ensure!(cyclone_saved, "地狱摇篮终结波没有可见帧");
                 }
-                if matches!(id, 9 | 18 | 49 | 62 | 63 | 87 | 89) {
+                if matches!(id, 9 | 18 | 49 | 62 | 63 | 87 | 88 | 89) {
                     ensure!(touched && peak > 0, "技能 {id} 没有真实碰撞或物件");
                 }
             }

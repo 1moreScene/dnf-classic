@@ -278,7 +278,7 @@ fn swordman_overdrive() -> Result<()> {
     Ok(())
 }
 
-/// 中断不产生效果，死亡和计时结束均恢复原有属性。
+/// 中断不产生效果。死亡时两份附加继续计时，到期或驱散才撤销。
 #[test]
 fn swordman_buff_lifetime() -> Result<()> {
     let a = Archive::open(
@@ -305,9 +305,18 @@ fn swordman_buff_lifetime() -> Result<()> {
         p.receive_state(&state(State::Standing, vec![]))?;
         assert_eq!(p.runtime.common_skills.changes().count(), 2);
     }
+    p.receive_state(&state(State::Buff, vec![AUTO_GUARD]))?;
+    p.receive_state(&state(State::Standing, vec![]))?;
     p.runtime.hp.dead = true;
     p.update(20001, &BTreeSet::new(), None)?;
-    assert!(!p.runtime.common_skills.active(OVERDRIVE));
+    let skills = &p.runtime.common_skills;
+    assert!(skills.active(OVERDRIVE) && skills.active(AUTO_GUARD));
+    assert_eq!(skills.status_changes(20001).count(), 2);
+    p.disenchant()?;
+    let skills = &p.runtime.common_skills;
+    assert!(!skills.active(OVERDRIVE) && !skills.active(AUTO_GUARD));
+    assert_eq!(skills.status_changes(20001).count(), 0);
+    assert_eq!(skills.weapon_wear_percent(), None);
     Ok(())
 }
 

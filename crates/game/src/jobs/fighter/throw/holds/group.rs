@@ -1,9 +1,29 @@
 //! 6DFC46、6E1778 的目标列表。1A 保存组合身份与抓取类别，移动沿用状态九消费者。
 use super::*;
 use crate::character::grab::Suspension;
+use crate::passive_object::{GraphicObject, GraphicReference};
 use dnf_protocol::peer::SkillEffectPacket;
 
 impl Holds {
+    /// 6EEBC0 排除不能抓住的受体，6EED10…6EED89 只在进入状态 24 时按最高受体计算两层的绝对倍率。
+    pub(super) fn spire_scale(&self, w: &ObjectWorld) -> f32 {
+        let height = w
+            .hold_targets
+            .iter()
+            .filter_map(|body| {
+                let (crate::action::Key::Character(id) | crate::action::Key::Monster(id)) =
+                    body.key
+                else {
+                    return None;
+                };
+                let (_, kind) = self.run.victims.get(&key(id))?;
+                (*kind == 0).then_some(body.height)
+            })
+            .max()
+            .unwrap_or(0);
+        crate::random::interpolate_range(1.5, 2.5, height - 100, 150) as f32
+    }
+
     /// 6DFC14 保留可抓取与可受击的区分。裂石破天的末字节来自接触时小段。
     pub(in crate::jobs) fn admit(
         &mut self,
@@ -11,22 +31,36 @@ impl Holds {
         w: &mut ObjectWorld,
         id: [u16; 2],
         pos: [i32; 3],
-        grab: bool,
-        fixture: bool,
-    ) -> bool {
+        kind: GrabKind,
+        bounds: CollisionBox,
+    ) -> Result<bool> {
         let t = &mut self.run;
         if !matches!((t.skill, t.phase), (SPIRE, TRY) | (SPIKE, TRY | 1 | 2)) {
-            return false;
+            return Ok(false);
         }
-        if !r.controlling || fixture && t.skill == SPIKE || t.victims.contains_key(&key(id)) {
-            return true;
+        // 6DFCA1…6DFD91 使用本次 13 的相交框和目标脚底，1A 只登记身份，不重放图形。
+        if t.skill == SPIRE && kind != GrabKind::Fixture {
+            let [x, _, z] = bounds.center();
+            w.effects.push(self.spire_hit.referenced(
+                r.resources.now_ms,
+                [x, pos[1], z],
+                r.hit_direction_at(pos[0]).opposite() == MovementDirection::Right,
+                Some(GraphicReference {
+                    object: GraphicObject::Network(id),
+                    before: false,
+                }),
+            )?);
+        }
+        if !r.controlling
+            || kind == GrabKind::Fixture && t.skill == SPIKE
+            || t.victims.contains_key(&key(id))
+        {
+            return Ok(true);
         }
         let kind = if t.skill == SPIKE {
             u8::from(t.phase <= 1)
-        } else if fixture {
-            2
         } else {
-            u8::from(!grab)
+            kind as u8
         };
         if t.skill == SPIKE {
             t.displacement.insert(key(id), Self::spike_offset(r));
@@ -44,7 +78,7 @@ impl Holds {
                 .message(),
             );
         }
-        true
+        Ok(true)
     }
 
     /// 5D07F7 在绑定时采样两次，跟随中不再抽取新的横纵偏移。
@@ -177,9 +211,10 @@ impl PlayerCharacter {
         pos: [i32; 3],
         face: MovementDirection,
         fixture: bool,
-    ) {
+        bounds: CollisionBox,
+    ) -> Result<()> {
         let Some(f) = &mut self.fighter else {
-            return;
+            return Ok(());
         };
         if self.runtime.action.state.job::<FighterState>() == Some(TryGrab)
             && f.suplex.trying()
@@ -191,21 +226,26 @@ impl PlayerCharacter {
                 key(id),
                 pos,
             );
-            return;
+            return Ok(());
         }
         if f.suplex.holds.admit(
             &mut self.runtime,
             &mut self.objects,
             id,
             pos,
-            false,
-            fixture,
-        ) {
-            return;
+            if fixture {
+                GrabKind::Fixture
+            } else {
+                GrabKind::Hittable
+            },
+            bounds,
+        )? {
+            return Ok(());
         }
         f.suplex
             .holds
             .contact(&mut self.runtime, id, false, face, false, fixture);
+        Ok(())
     }
 
     /// 945CFC 使用两份 WORD 查场景和阵营，拒绝重放及伪造目标。

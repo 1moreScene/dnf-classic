@@ -658,6 +658,10 @@ fn vilmark_robot() -> Result<()> {
             b.update(&mut player, &room.collision, now + 1, &[&other])?;
             assert!(b.monsters[0].damage_protected());
             assert_eq!(b.monsters[0].vilmark_layers().count(), 1);
+            let boss=&b.monsters[0];
+            let (_,clock,position,scale)=boss.vilmark_layers().next().unwrap();
+            let [x,y,z]=boss.position();
+            assert_eq!((position,clock.image_rate,scale),([x,y-20,z],Some([boss.motion_scale();2]),1.));
             break;
         }
     }

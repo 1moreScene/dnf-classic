@@ -91,7 +91,27 @@ fn mage_dispel_receive_and_limit() -> Result<()> {
             .count(),
         2
     );
-    assert!(battle.monsters[0].remove_one_dispellable());
+    // 第二次命中仍能驱散另一份。第三次无物可驱散，不应刷新或替换前两次奖励。
+    for now in [500, 1000] {
+        host.runtime.resources.now_ms = now;
+        for (state, arguments) in [
+            (CharacterState::Standing, vec![]),
+            (CharacterState::Casting, vec![0, 0, 28, 1000, 500, 2, 4, 4]),
+            (CharacterState::Casting, vec![1]),
+        ] {
+            host.receive_state(&StateRequest { state, arguments, priority: 1, sent: true })?;
+        }
+        let msg = host.runtime.common_skills.area_packet.take().unwrap().message()?;
+        assert_eq!(SkillTargetPacket::decode_body(&msg.body)?.targets, vec![battle.monsters[0].identity()]);
+        battle.deliver_area_changes(std::iter::once(&mut host))?;
+    }
     assert!(!battle.monsters[0].has_dispellable());
+    host.disenchant()?;
+    for (now, rows) in [(1000, 4), (20000, 2), (20500, 0)] {
+        let registered = host.runtime.status_changes(now)
+            .filter(|(v, _, skill)| *skill == Some(28) && v.kind <= 1 && v.value == 11.)
+            .count();
+        assert_eq!(registered, rows);
+    }
     Ok(())
 }

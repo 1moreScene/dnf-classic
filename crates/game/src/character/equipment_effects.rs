@@ -1,6 +1,7 @@
 //! 46C030、463B20、46C270 的装备事件与 5E5770 的范围属性。计时属于实例，不写回 PVF。
 mod aura;
 pub mod attack;
+pub mod specific;
 pub mod buff;
 pub(crate) mod damage;
 pub mod summon;
@@ -54,16 +55,20 @@ impl EffectSource {
         let mut sources = vec![];
         for item in ordered {
             let equ = catalog.get(item.id)?;
-            let mut add = |a: &Ability, set: Option<SetAbilitySelection>, enchant| {
+            let mut add = |a: &Ability, set: Option<SetAbilitySelection>, enchant: Option<EnchantSource>| {
                 let aura = a.item_aura.clone().filter(|a| a.change.kind != 50);
-                if aura.is_some() || !a.conditions.is_empty() {
+                let mut conditions=a.conditions.clone();
+                if enchant.is_none() && equ.usable(item.durability) {
+                    specific::complete_conditions(item.id,set.as_ref(),&mut conditions);
+                }
+                if aura.is_some() || !conditions.is_empty() {
                     sources.push(Self {
                         item: item.id,
                         slot: item.slot,
                         set,
                         enchant,
                         aura,
-                        conditions: a.conditions.clone(),
+                        conditions,
                     });
                 }
             };
@@ -173,6 +178,9 @@ pub struct EventContext {
     pub status_probability: [i32; 18],
     pub mode: i32,
     pub target: Option<[u16; 2]>,
+    /// 58ED00 在原判交点创建，队友回传伤害时目标可能已经位移。
+    pub contact: Option<[i16; 6]>,
+    pub combo: Option<attack::Combo>,
     pub target_died: bool,
     pub critical: bool,
     pub counter: bool,
@@ -240,6 +248,22 @@ impl EventContext {
         }
     }
 
+    /// 本机触发与 2D 接收均按当前场景判定，接收不回放其他事件条件。
+    fn permits_mode(test: &Test, mode: i32) -> bool {
+        match test {
+            Test::DisablePvp(n) => *n == 0 || !matches!(mode, 4 | 6 | 7 | 9 | 10),
+            Test::Module(m) => m.iter().any(|t| match t.as_str() {
+                "[dungeon]" => matches!(mode, 0 | 3),
+                "[pvp]" => mode == 4,
+                "[dead tower]" => mode == 10,
+                "[war room]" => mode == 6,
+                "[assault]" => mode == 9,
+                _ => false,
+            }),
+            _ => true,
+        }
+    }
+
     /// 461CDC 和 46299B 对非零攻击成功或被击参数返回真。未提供的事件数据不得视为已命中。
     fn matches(&self, test: &Test, event: EquipmentEvent) -> bool {
         let skill = |job: u8, id: i32, name: &str, index: i32| {
@@ -251,16 +275,8 @@ impl EventContext {
         };
         match test {
             Test::Cooltime(_) => true,
-            Test::DisablePvp(n) => *n == 0 || !matches!(self.mode, 4 | 6 | 7 | 9 | 10),
+            Test::Module(_) | Test::DisablePvp(_) => Self::permits_mode(test, self.mode),
             Test::Time(..) => matches!(event, EquipmentEvent::Timer),
-            Test::Module(m) => m.iter().any(|t| match t.as_str() {
-                "[dungeon]" => matches!(self.mode, 0 | 3),
-                "[pvp]" => self.mode == 4,
-                "[dead tower]" => self.mode == 10,
-                "[war room]" => self.mode == 6,
-                "[assault]" => self.mode == 9,
-                _ => false,
-            }),
             Test::AttackSuccess(n) => matches!(event, EquipmentEvent::AttackSuccess) && *n != 0,
             Test::Hit(n) => matches!(event, EquipmentEvent::Hit) && *n != 0,
             // 461139..461184 的比较是严格大于，461450、4625CB 的近距离不含 150。
@@ -370,6 +386,8 @@ struct SourceState {
 #[derive(Default, Debug)]
 pub struct EquipmentEffects {
     sources: Vec<SourceState>,
+    /// 仅在需要原始伤害或暴击结果时等待受击端的 14。
+    pub requires_damage_report: bool,
     random_index: u32,
     room_seed: u32,
     now: i32,
@@ -377,8 +395,11 @@ pub struct EquipmentEffects {
     pub changes: Vec<(ChangeStatus, i32)>,
     /// 生存战的 +5C 分类有独立的叠加上限。
     pub fairy_changes: Vec<(ChangeStatus, i32)>,
+    /// CNHolyBlessing 只保留本次挑战的截止时刻，计时与实际的角色生死通知相互独立。
+    holy_blessing_end: Option<i32>,
     pub buffs: buff::EquipmentBuffs,
     restores: Vec<Restore>,
+    pub(super) fortune_coins: Vec<super::fortune::PendingCoin>,
 }
 
 #[derive(Debug, Clone)]
@@ -391,6 +412,9 @@ pub struct Activation {
 }
 
 impl Activation {
+    /// 不将本地装备编号放入 2D，收包时始终按有效的穿戴来源还原。
+    pub fn native_item(&self)->Option<u32> { self.enchant.is_none().then_some(self.item) }
+
     /// 46D386..46D4BD 先做有符号乘除，再按 48081 输入的单精度临时变量向零取整。
     pub fn absolute_damage(&self, unit: &str, amount: i32) -> Option<i32> {
         let raw = match unit {
@@ -701,6 +725,12 @@ impl EquipmentEffects {
 
     /// 同一物品和套装档位收到重复通知时保留计时，撤换来源仅移除其持有的常驻光环。
     pub fn install(&mut self, sources: &[EffectSource]) {
+        self.requires_damage_report = sources.iter().flat_map(|s| &s.conditions).any(|c| {
+            matches_event(c, 0) && (c.tests.iter().any(|t| {
+                matches!(t, Test::Overkill(_) | Test::TargetDeath(_))
+                    || matches!(t, Test::AttackCondition(s) if s == "critical")
+            }) || c.effects.iter().any(|e| matches!(e, Effect::AddAbsoluteDamage(_, unit, _) if unit == "%")))
+        });
         let mut previous = std::mem::take(&mut self.sources);
         self.auras.retain(|a| {
             a.owner.is_none()
@@ -750,6 +780,8 @@ impl EquipmentEffects {
         for state in &mut self.sources {
             let source = &state.source;
             for (index, condition) in source.conditions.iter().enumerate() {
+                let jar=source.item==26033 && source.enchant.is_none() && source.set.is_none();
+                if jar && index!=0 {continue;}
                 let cooldown = &mut state.deadlines[index];
                 if cooldown.is_some_and(|t| t > now as u32) {
                     continue;
@@ -758,7 +790,11 @@ impl EquipmentEffects {
                 let draw = probability_draw(self.room_seed, self.random_index);
                 self.random_index = self.random_index.wrapping_add(1);
                 if !matches_event(condition, event.code())
-                    || !condition.tests.iter().all(|t| ctx.matches(t, event))
+                    || !condition.tests.iter().all(|t| match t {
+                        Test::CheckDamage(unit,n) if source.item==10142 && unit=="%" =>
+                            ctx.hp_mp[0].1>0 && i64::from(ctx.damage)*100>=i64::from(ctx.hp_mp[0].1)*i64::from(*n),
+                        _=>ctx.matches(t,event)
+                    })
                 {
                     continue;
                 }
@@ -855,6 +891,12 @@ impl EquipmentEffects {
                         arguments.push(ctx.attack_type);
                     }
                 }
+                let index=if jar {
+                    let roll=probability_draw(self.room_seed,self.random_index);
+                    self.random_index=self.random_index.wrapping_add(1);
+                    match roll%8 {6=>3,7=>4,n=>(n/2) as usize}
+                }else{index};
+                let condition=&source.conditions[index];
                 results.push(Activation {
                     item: source.item,
                     set: source.set.clone(),
@@ -886,7 +928,7 @@ impl EquipmentEffects {
     }
 
     /// 946492 按原穿戴部位查找本机目录，接收端不重抽概率、不重扣物品。
-    pub fn receive(&self, packet: EquipmentEffectPacket) -> Result<Option<Activation>> {
+    pub fn receive(&self, packet: EquipmentEffectPacket, mode: i32) -> Result<Option<Activation>> {
         ensure!(packet.valid_arguments(), "invalid equipment event");
         let Some((source, condition)) = self
             .sources
@@ -901,7 +943,8 @@ impl EquipmentEffects {
         else {
             return Ok(None);
         };
-        if !matches_event(condition, packet.event) {
+        // 重放只复查本场模式，命中时的概率、材料和冷却已由穿戴者结算。
+        if !matches_event(condition, packet.event) || !condition.tests.iter().all(|t| EventContext::permits_mode(t, mode)) {
             return Ok(None);
         }
         Ok(Some(Activation {
@@ -928,6 +971,7 @@ impl EquipmentEffects {
 
     /// 逐帧扫描与切房共用原截止时刻，过门不会重建限时属性或临时光环。
     fn expire_changes(&mut self, now: i32) {
+        self.holy_blessing_end.take_if(|end| now.wrapping_sub(*end) >= 0);
         self.auras
             .retain(|a| a.expires.is_none_or(|end| now.wrapping_sub(end) < 0));
         self.changes.retain(|(_, end)| now.wrapping_sub(*end) < 0);

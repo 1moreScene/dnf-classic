@@ -129,11 +129,16 @@ fn summoner_contract_aura_and_provocation() -> Result<()> {
         position: [321, 230, 0],
         excluded: false,
     });
-    let mut out = vec![];
     trigger(&p, &mut b.monsters[1], 6, 10001, 4)?;
     trigger(&p, &mut b.monsters[2], 4, 10001, 3)?;
     trigger(&p, &mut b.monsters[3], 3, 10001, 0)?;
-    b.collect_contract_auras(10001, &actors, &mut out);
+    let out = b.object_aura_changes(10001, &actors, std::iter::once(&mut p));
+    let actor = p.runtime.network_identity;
+    let icons = b.aura_status_changes(actor, 10001).map(|(c, ms)| (c.kind, ms)).collect::<Vec<_>>();
+    assert_eq!(icons.iter().map(|row| row.0).collect::<Vec<_>>(), [5, 1]);
+    assert!(icons.iter().all(|row| row.1 > 0));
+    assert!(b.aura_status_changes(Some(actors[4].identity), 10001).next().is_none());
+    assert_eq!(b.aura_status_changes(actor, 10002).next().unwrap().1, icons[0].1 - 1);
     assert!(out.iter().all(|(id, _)| *id != actors[0].identity));
     for i in [1, 2, 3, 4, 5] {
         let values = out
@@ -159,8 +164,8 @@ fn summoner_contract_aura_and_provocation() -> Result<()> {
     }
     assert_eq!(b.monsters[3].contract_layers().count(), 1);
     trigger(&p, &mut b.monsters[2], 5, 11001, 3)?;
-    out.clear();
-    b.collect_contract_auras(11001, &actors, &mut out);
+    let out = b.object_aura_changes(11001, &actors, std::iter::once(&mut p));
+    assert_eq!(b.aura_status_changes(actor, 11001).map(|(c, _)| c.kind).collect::<Vec<_>>(), [5, 29]);
     assert!(out.iter().all(|(_, c)| c.kind != 1));
     assert_eq!(
         out.iter()
@@ -168,8 +173,8 @@ fn summoner_contract_aura_and_provocation() -> Result<()> {
             .count(),
         5
     );
-    out.clear();
-    b.collect_contract_auras(40001, &actors, &mut out);
+    let out = b.object_aura_changes(40001, &actors, std::iter::once(&mut p));
+    assert!(b.aura_status_changes(actor, 40001).next().is_none());
     assert!(out.is_empty());
     assert_eq!(b.monsters[3].contract_layers().count(), 0);
     Ok(())

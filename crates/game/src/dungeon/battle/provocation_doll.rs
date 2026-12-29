@@ -301,16 +301,17 @@ impl Battle {
                     changes:vec![defense_change(defense,scaling.map_or(1.,|s|s[1]))],provocation:normal.contains(&target.key),scanned});
             }
         }
+        // 5D8ABA..5D8AC7 在检查怪物域之前挂接 0Fh 类别，角色和 APC 同样保留该分类。
         for delta in self.doll_aura_groups.reconcile(groups) {
             let g=delta.group;let changes=if delta.enter {g.changes}else{Vec::new()};
             if let Some(m)=self.monsters.iter_mut().find(|m|Key::Monster(m.identity())==g.target) {
-                m.act_attributes.get_or_insert_with(Default::default).set_native_change(g.source,changes);
+                m.act_attributes.get_or_insert_with(Default::default).set_classified_change(g.source,g.category,changes);
             } else {
-                if player.runtime.network_identity.map(Key::Character)==Some(g.target) {player.runtime.appendages.set_native_change(g.source,changes.clone());}
-                else if let Some(a)=self.apcs.iter_mut().find(|a|Key::Character(a.identity())==g.target) {a.player.runtime.appendages.set_native_change(g.source,changes.clone());}
+                if player.runtime.network_identity.map(Key::Character)==Some(g.target) {player.runtime.appendages.set_classified_change(g.source,g.category,changes.clone());}
+                else if let Some(a)=self.apcs.iter_mut().find(|a|Key::Character(a.identity())==g.target) {a.player.runtime.appendages.set_classified_change(g.source,g.category,changes.clone());}
                 else if let Some(source)=self.monsters.iter().find(|m|Key::Monster(m.identity())==g.source) {
                     self.summons.native_targets.push((source.instance_candidate(),crate::passive_object::NativeTargetCommand{target:g.target,
-                        action:crate::passive_object::NativeTargetAction::NativeChange{source:g.source,changes}}));
+                        action:crate::passive_object::NativeTargetAction::NativeChange{source:g.source,category:g.category,changes}}));
                 }
             }
             if g.provocation {

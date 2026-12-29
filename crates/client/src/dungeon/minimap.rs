@@ -21,6 +21,12 @@ const UI: &str = "interface/minimap.img";
 const WINDOW: WindowKind = WindowKind::Popup(92);
 const STEP: i32 = 18;
 const VIEW: [i32; 4] = [546, 34, 74, 74];
+const MAP_TOGGLE: [i32; 2] = [605, 23];
+
+/// A4AFC0 在房间图块之后、名称之前绘制地下城标题横幅。
+fn title_banner(scene: &mut Scene, assets: &mut Assets) -> Result<ControlId> {
+    layout::image(scene, assets, "dungeon-title", UI, 2, [438, 0])
+}
 
 /// A41D30 和 9F66EF 都用 MAP 编号乘以迷宫坐标。零图形使用独立的未知房间帧。
 fn room_frame(shape: u8, map: u16, [x, y]: [u8; 2], lit: bool) -> i32 {
@@ -128,6 +134,14 @@ impl DungeonScene {
         value: u32,
     ) -> Result<()> {
         let Some((maze, path)) = self.minimap_data() else {
+            if self.training() {
+                // 第 2 帧把标题和圆形外框合在一起。只保留地图开关上方的横幅。
+                let first = scene.states.len();
+                let title = title_banner(scene, assets)?;
+                let width = assets.sprite(UI, 2)?.canvas[0];
+                scene.set_image_clip(title, Some([0, 0, width, MAP_TOGGLE[1]]))?;
+                scene.align_right_from(first);
+            }
             return Ok(());
         };
         let room = self.entry.room().context("missing current dungeon room")?;
@@ -143,17 +157,20 @@ impl DungeonScene {
         let now = (active.player.runtime.damage.clock)();
         let alpha = self.minimap_alpha(value);
         let first = scene.states.len();
-        layout::image(scene, assets, "minimap-background", UI, 1, [546, 34])?;
-        if alpha != 0 {
-            let id = layout::image(
-                scene,
-                assets,
-                "minimap-background-overlay",
-                UI,
-                167,
-                [546, 34],
-            )?;
-            scene.set_alpha(id, alpha)?;
+        // 触屏圆框内透出场景。第 1、167 帧都是全幅底色，房间底衬和加色光效仍独立绘制。
+        if !scene.touch_controls {
+            layout::image(scene, assets, "minimap-background", UI, 1, [546, 34])?;
+            if alpha != 0 {
+                let id = layout::image(
+                    scene,
+                    assets,
+                    "minimap-background-overlay",
+                    UI,
+                    167,
+                    [546, 34],
+                )?;
+                scene.set_alpha(id, alpha)?;
+            }
         }
         let mut cells = Vec::with_capacity(25);
         for dx in -2..=2 {
@@ -204,7 +221,7 @@ impl DungeonScene {
             };
             scene.set_alpha(id, intensity)?;
         }
-        layout::image(scene, assets, "dungeon-title", UI, 2, [438, 0])?;
+        title_banner(scene, assets)?;
         layout::image(scene, assets, "minimap-player", UI, 3, [580, 63])?;
         // 8EE720 → 491106 → A4B846。属性次序为火、水、暗、光。
         if let Some(element) = self.world.map.dungeon.elemental_property.as_deref()
@@ -235,7 +252,7 @@ impl DungeonScene {
             "dungeon-map-toggle",
             UI,
             [24, 24, 26, 24],
-            [605, 23],
+            MAP_TOGGLE,
         )?;
         // 裁剪框相对于图块，移动整组时保持相对值，避免切掉最外一圈房间。
         scene.align_right_from(first);

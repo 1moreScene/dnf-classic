@@ -604,6 +604,18 @@ fn fighter_nen_flower_shield() -> Result<()> {
             .collect::<Vec<_>>(),
         [(1, 10.), (12, 1.), (11, 1.)]
     );
+    // 6E21F8 的第三实参为零。1A 只重放破裂，属性登记来自本机的受击回调。
+    p.disenchant()?;
+    let rows = p.runtime.status_changes(2)
+        .map(|(c, left, id)| (c.kind, c.percent, left, id))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        rows,
+        [(1, false), (12, true), (11, true)]
+            .map(|(kind, percent)| (kind, percent, Some(19999), Some(72)))
+    );
+    assert_eq!(peer.runtime.status_changes(2).count(), 0);
+    assert_eq!(p.runtime.status_changes(20001).count(), 0);
     for actor in [&mut p, &mut peer] {
         actor.runtime.resources.now_ms = 359901;
         actor.advance_nen_flower()?;

@@ -85,9 +85,14 @@ pub struct CharacterAttributes {
     /// 原属性 +358，7A3330 初值一；4DECC0 用二减此值修正正数 ATK 命中停顿。
     /// 字段名仅说明已证实的消费者职责，不代表已恢复原符号名称。
     pub attack_hit_pause_attribute: f32,
+    /// 56357D 读取角色能力 +390，在武器、指令和技能修正后乘到最终冷却。
+    pub cool_time_multiplier: f32,
     pub elemental_damage: [AttributeValue; 4],
     pub hit_stun: AttributeValue,
     pub exorcism: i32,
+    /// 493800 每次按实际装备求值。4FE6FB 按属性来源读取，4E8010 只在入场和复活重设上限。
+    #[serde(skip)]
+    pub exorcism_multiplier: Option<f32>,
 }
 impl CharacterAttributes {
     /// B1BB24 登记本人等级，4DE3C0 用满体力重算，4BDF40 在装备和附加状态之前修正四维。
@@ -257,9 +262,11 @@ impl CharacterAttributes {
             counter_stuck: 0,
             equipment_stuck: 0.,
             attack_hit_pause_attribute: 1.,
+            cool_time_multiplier: 1.,
             elemental_damage: Default::default(),
             hit_stun: Default::default(),
             exorcism: 0,
+            exorcism_multiplier: None,
         })
     }
     /// 4DE6BC 和 4DE746 以最终上限乘当前体力，再按有符号整数除百。
@@ -457,6 +464,7 @@ impl CharacterAttributes {
         self.elemental_damage = Default::default();
         self.hit_stun = Default::default();
         self.exorcism = 0;
+        self.exorcism_multiplier = None;
         for value in self.values.values_mut() {
             *value = AttributeValue {
                 base: 0,

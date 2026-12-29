@@ -467,6 +467,14 @@ fn summoner_support_orders_and_sacrifice() -> Result<()> {
     }
     follow(&mut a, true)?;
     world.advance_summoner_support(&mut a, &[], 0)?;
+    let rows: Vec<_> = a.runtime.status_changes(0)
+        .map(|(v, left, skill)| (v.kind, v.value, left, skill))
+        .collect();
+    assert_eq!(rows, [
+        (5, 120., Some(20000), Some(30)),
+        (32, 120., Some(20000), Some(30)),
+        (3, 3., Some(20000), Some(30)),
+    ]);
     assert_eq!(
         world.monsters[base].summoner_follow(0),
         a.runtime.network_identity
@@ -493,6 +501,8 @@ fn summoner_support_orders_and_sacrifice() -> Result<()> {
     let before = world.monsters[base].hp;
     world.advance_summoner_support(&mut a, &[], 3)?;
     assert_eq!(world.monsters[base].equipment_value(0, 0), 100);
+    // 关闭跟随后只剩狂化作用于本人召唤物，角色自己没有能力行。
+    assert_eq!(a.runtime.status_changes(3).count(), 0);
     world.advance_summoner_support(&mut a, &[], 30001)?;
     assert_eq!(
         world.monsters[base].hp,

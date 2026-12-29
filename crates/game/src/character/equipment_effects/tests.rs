@@ -111,7 +111,7 @@ fn equipment_modes() -> Result<()> {
         state.enter(1, 0, std::slice::from_ref(&source));
         let list = state.trigger([0x111, 1], event, &ctx, 0, &mut BTreeMap::new())?;
         assert_eq!(list[0].packet.arguments[0], i32::from(mode == 4));
-        assert!(state.receive(list[0].packet.clone())?.is_some());
+        assert!(state.receive(list[0].packet.clone(), mode)?.is_some());
     }
     source.conditions[0].effects = vec![Effect::ReduceProbability(
         "[reduce probability at pvp module]".into(),
@@ -411,7 +411,7 @@ fn equipment_catalog_conditions() -> Result<()> {
                 let rows = state.trigger([0x111, 1], event, &ctx, 120000, &mut inventory)?;
                 assert_eq!(rows.len(), 1, "{id} {c:?}");
                 let packet = EquipmentEffectPacket::decode_body(&rows[0].packet.message()?.body)?;
-                let restored = state.receive(packet)?.unwrap();
+                let restored = state.receive(packet, ctx.mode)?.unwrap();
                 let mut enemy = false;
                 for (e, duration) in restored.timed_effects() {
                     match e {
@@ -510,5 +510,109 @@ fn equipment_catalog_conditions() -> Result<()> {
         }
     }
     assert_eq!(totals, [11696, 1282, 467, 279, 154, 58, 38, 12]);
+    Ok(())
+}
+
+/// 同一次碰撞逐项比较 441A70 下的远程减伤、骨戒对人型护甲和裂创的直接生命请求。
+#[test]
+fn equipment_pvp_damage() -> Result<()> {
+    use super::{
+        damage::{TargetRequest, target_request},
+        specific::Specific,
+    };
+    use crate::combat::damage::*;
+    use crate::jobs::player::PlayerCharacter;
+    let pvf = dnf_pvf::Archive::open(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
+        &Default::default(),
+    )?;
+    let mut player = PlayerCharacter::load_job(&pvf, 0, [0.; 3], 0, 0, 60, 0)?;
+    let r = &mut player.runtime;
+    let a = &r.attributes;
+    let hit = DamageCalculationInput {
+        attack: crate::attack::AttackInfo {
+            damage: 1000.,
+            damage_reaction: 1,
+            ..Default::default()
+        },
+        attacker: AttackerDamageProperties::initial_character(a, 0x111, a.level)?,
+        defender: DefenderDamageProperties::initial_character(a, 0x111, a.level)?,
+        event: DamageEvent::initial_character(0, 100, false, false),
+        rules: DamageRules::load(&pvf)?,
+    };
+    let mut worn = [0; 23];
+    worn[12] = 14059;
+    worn[9] = 27063;
+    let selected = Specific::new(&worn, &[], 0, 0, 0);
+    r.resources.equipment_damage.counter_weapon = Some([100, 40]);
+    for (mode, human, ratio, extra) in [
+        (3, true, 0.7, 50),
+        (4, true, 0.9, 25),
+        (4, false, 0.9, 50),
+        (10, true, 0.7, 50),
+    ] {
+        r.resources.statuses.mode = mode;
+        let mut h = hit.clone();
+        h.event.counter_attack = true;
+        h.event.target_rate_categories[0] = human;
+        selected.defend(r, &mut h, false, false);
+        assert_eq!(h.attacker.damage_multiplier, hit.attacker.damage_multiplier);
+        selected.defend(r, &mut h, true, false);
+        assert_eq!(
+            h.attacker.damage_multiplier,
+            hit.attacker.damage_multiplier * ratio
+        );
+        r.apply_equipment_hit(&mut h, [0; 3]);
+        let mut value = r.attributes.weapon_attack[0];
+        value.add_base(extra);
+        assert_eq!(h.attacker.weapon_attack[0], value.integer() as f32);
+        assert!(matches!(
+            target_request(27651, 0, 1234, || 1),
+            Some(TargetRequest::Hp(987))
+        ));
+        assert!(target_request(27651, 0, 1234, || 2).is_none());
+        selected.attack(r, &mut h, 0, Some((1, &[7], 0)));
+        assert_eq!(
+            h.attacker.damage_multiplier,
+            hit.attacker.damage_multiplier * ratio * 2.5
+        );
+    }
+    Ok(())
+}
+
+/// 大地之灵项链只在本机跳跃空中响应登记键，显式重力不叠乘。
+#[test]
+fn equipment_jump_gravity() -> Result<()> {
+    use crate::character::{
+        input::LogicalKey,
+        state::{CharacterState, GravityMode, JumpPhase},
+    };
+    let pvf = dnf_pvf::Archive::open(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
+        &Default::default(),
+    )?;
+    let mut p =
+        crate::jobs::player::PlayerCharacter::load_job(&pvf, 0, [120., 180., 100.], 0, 0, 60, 0)?;
+    let r = &mut p.runtime;
+    r.controlling = true;
+    r.physics.owner_attached = true;
+    r.physics.locally_controlled = true;
+    r.action.state = CharacterState::Jump;
+    r.action.jump_phase = JumpPhase::Airborne;
+    r.action.jump_attack_limit = 1;
+    r.refresh_availability(&crate::jobs::swordman::CNSwordman::new())?;
+    r.action.gravity_mode = GravityMode::WeightAdjusted;
+    r.set_map_gravity(0)?;
+    let g = r.resources.attributes.gravity.acceleration(false)?;
+    r.resources.worn_ids[16] = 20138;
+    r.physics.synchronization_needed = 0;
+    let keys = std::collections::BTreeSet::from([LogicalKey::Buff as i32]);
+    for now in [10, 20] {
+        r.resources.now_ms = now;
+        r.process_common_commands(&keys, None, false, false)?;
+        assert_eq!(r.action.gravity_mode, GravityMode::Explicit);
+        assert_eq!(r.physics.axes[2].acceleration, g * 3);
+        assert_ne!(r.physics.synchronization_needed, 0);
+    }
     Ok(())
 }

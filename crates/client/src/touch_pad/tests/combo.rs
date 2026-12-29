@@ -20,6 +20,15 @@ impl Battle {
     fn new(a: &Archive, weapon: SwordmanWeapon, skills: &[[u8; 2]], direct: bool) -> Result<Self> {
         let mut player = PlayerCharacter::load_job(a, 0, [0.; 3], weapon.index(), 0, 60, 1)?;
         player.install_skills(a, skills)?;
+        player
+            .skill_environment
+            .inventory
+            .observe(&dnf_protocol::inventory::Item {
+                slot: 169,
+                id: 3037,
+                additional: 1,
+                ..Default::default()
+            });
         player.runtime.network_identity = Some([0x111, 23]);
         let entries = &mut player.runtime.skill_input.entries;
         let slot = entries
@@ -104,47 +113,87 @@ impl Battle {
     }
 }
 
-/// 连按须逐段消费，持续按住或在开放帧之前点按不能自动续段，最后一段不能越界。
+/// 触点只能在角色已开放指令的帧续接。普通栏和扩展栏均测试武器追加段及末段关闭。
 #[test]
-fn triple_slash_touch() -> Result<()> {
+fn slash_touch_windows() -> Result<()> {
     use SwordmanWeapon::{Katana, ShortSword};
     let a = Archive::open(
         concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
         &KeyMaterial::default(),
     )?;
     for direct in [true, false] {
-        for (kind, count) in [(ShortSword, 3), (Katana, 5)] {
-            let mut b = Battle::new(&a, kind, &[[8, 1], [27, 1], [13, 7]], direct)?;
+        for (id, kind, mastery, count) in [
+            (8, ShortSword, 12, 3),
+            (8, Katana, 13, 5),
+            (72, Katana, 13, 4),
+            (72, ShortSword, 12, 5),
+        ] {
+            let mut b = Battle::new(&a, kind, &[[id, 1], [27, 1], [mastery, 7]], direct)?;
+            // 只停自然恢复的时钟，避免同帧回蓝抵消部分消耗。动作和冷却按原时钟推进。
+            b.player.runtime.regeneration_clock.set_pause(
+                dnf_game::character::state::PauseKind::Full,
+                b.player.runtime.resources.now_ms,
+            )?;
             let mut phases = vec![];
-            let mut last = 0;
+            let mut used = 0;
+            let mut cubes = 0;
             for now in (10_000..16_000).step_by(16) {
-                let open = b
-                    .player
-                    .runtime
-                    .resources
-                    .current_motion()
-                    .is_some_and(|(_, m)| m.frame.is_some_and(|frame| frame >= 3));
-                if phases.is_empty() || (open && phases.len() < count && now - last > 16) {
-                    if !phases.is_empty() {
-                        assert!(!b.player.runtime.skills.skills[&8].enabled_for_state);
-                        assert_eq!(b.slot().reason, None);
-                    }
+                let skill = &b.player.runtime.skills.skills[&i32::from(id)];
+                let open = skill.enabled_for_state;
+                assert_eq!(b.slot().reason.is_none(), open, "{id} {now} {phases:?}");
+                for &handle in &skill.command_bindings.commands {
+                    assert_eq!(b.player.runtime.checker.commands[handle].enabled, open);
+                }
+                if open {
                     b.press();
                     b.release(false);
-                    last = now;
                 }
+                let mp = b.player.usage.mp.value;
+                let cost = b.slot().mp;
                 if let Some(args) = b.step(now)? {
                     phases.push(args[0]);
+                    if id == 8 || args[0] == 0 {
+                        assert!(open && cost > 0);
+                        assert_eq!(mp - b.player.usage.mp.value, cost);
+                        used += 1;
+                    }
                     assert_eq!(b.slot().remaining_ms, 0);
+                    assert_eq!(b.slot().reason, Some("state"));
+                }
+                if let Some(items) = b.player.skill_environment.inventory.take_request() {
+                    assert_eq!(items[0].id, 3037);
+                    cubes += 1;
+                    b.player.skill_environment.inventory.refresh(false);
+                    b.sync();
                 }
                 if b.player.runtime.action.state == CharacterState::Standing {
                     break;
                 }
             }
-            assert_eq!(phases, (0..count as i32).collect::<Vec<_>>());
+            let expected = if id == 8 {
+                (0..count).collect::<Vec<_>>()
+            } else {
+                [0, 1].repeat(count as usize)
+            };
+            assert_eq!(phases, expected, "{id} {direct}");
+            assert_eq!(used, count);
+            assert_eq!(cubes, i32::from(id == 72));
             assert_eq!(b.slot().reason, Some("cooldown"));
-            assert_eq!(b.player.usage.counted_skill_uses, count as i32);
+            assert_eq!(b.player.usage.counted_skill_uses, count);
         }
+    }
+    Ok(())
+}
+
+/// 持续按住或在开放帧之前点按不能自动续段，取消触点也不能补按。
+#[test]
+fn triple_slash_touch() -> Result<()> {
+    use SwordmanWeapon::ShortSword;
+    let a = Archive::open(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
+        &KeyMaterial::default(),
+    )?;
+    for direct in [true, false] {
         let mut b = Battle::new(&a, ShortSword, &[[8, 1]], direct)?;
         b.press();
         if !direct {

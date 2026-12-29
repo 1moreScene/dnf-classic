@@ -14,6 +14,8 @@ pub(crate) struct HudLayout {
     /// 状态图标在场景阶段先生成，与主底栏之间还隔着队伍、怪物、评分等独立控件。
     pub(crate) status: [usize; 2],
     pub(crate) status_right: i32,
+    /// 扩展栏与上方图标的公共边，按原坐标记录左端、行号和右端，不含右端。
+    pub(crate) skill_edge: Option<[i32; 3]>,
     /// 导航展开时，五个按钮和弹出的菜单一起在模态层顶端合成。
     pub(crate) menu: [usize; 2],
     pub(crate) first: usize,
@@ -28,6 +30,7 @@ impl Default for HudLayout {
         Self {
             status: [0; 2],
             status_right: 0,
+            skill_edge: None,
             menu: [0; 2],
             first: 0,
             end: 0,
@@ -142,7 +145,15 @@ mod desktop {
         }
 
         /// 只对最终精灵应用一次半透明，重叠的键帽、图标、文字和底板不会反复叠加。
-        pub(crate) fn present_hud(&mut self, mut layer: Box<Layer>, layout: HudLayout, menu: bool) {
+        pub(crate) fn present_hud(
+            &mut self,
+            mut layer: Box<Layer>,
+            mut layout: HudLayout,
+            menu: bool,
+        ) {
+            if menu {
+                layout.skill_edge = None;
+            }
             layer.update(layout);
             if let Some(sprite) = &layer.cached {
                 let mut style = SpriteStyle::default();
@@ -175,8 +186,13 @@ mod desktop {
                     let [l, t, w, h] = layout.rect([0, y, VIEW_WIDTH, HEIGHT - y]);
                     self.at = [l, t];
                     if w > 0 && h > 0 {
-                        let pixels =
-                            sample(&self.black, &canvas.pixels[start..], w as usize, h as usize);
+                        let pixels = sample(
+                            &self.black,
+                            &canvas.pixels[start..],
+                            w as usize,
+                            h as usize,
+                            layout,
+                        );
                         self.cached = Some(Sprite {
                             width: w as usize,
                             height: h as usize,
@@ -206,21 +222,35 @@ mod desktop {
     }
 
     /// 在预乘颜色上做双线性采样，避免小尺寸快捷栏的汉字细笔画和透明外沿变黑。
-    fn sample(black: &[u32], white: &[u32], w: usize, h: usize) -> Vec<[u8; 4]> {
+    fn sample(black: &[u32], white: &[u32], w: usize, h: usize, layout: HudLayout) -> Vec<[u8; 4]> {
         let width = VIEW_WIDTH as usize;
         let height = black.len() / width;
         let mut pixels = Vec::with_capacity(w * h);
         let texel = |i| premultiplied(black[i], white[i]);
-        let axis = |p: usize, dest: usize, src: usize| {
+        let axis = |p: usize, dest: usize, src: usize, len: usize| {
             let v = (((2 * p + 1) * src * 128) / dest)
                 .saturating_sub(128)
-                .min((src - 1) * 256);
-            (v / 256, (v / 256 + 1).min(src - 1), (v % 256) as u32)
+                .min((len - 1) * 256);
+            (v / 256, (v / 256 + 1).min(len - 1), (v % 256) as u32)
         };
-        let columns: Vec<_> = (0..w).map(|x| axis(x, w, width)).collect();
+        let columns: Vec<_> = (0..w).map(|x| axis(x, w, width, width)).collect();
         for y in 0..h {
-            let (i, j, dy) = axis(y, h, height);
+            // 与 HudLayout::point 一样从底边按设置比例取样。派生栏改变裁剪高度时，
+            // 不能把取整后的目标高度反算为缩放率，否则下方整行图标也会移动。
+            let (i, j, dy) = axis(h - 1 - y, usize::from(layout.percent), 100, height);
+            let (i, j) = (height - 1 - i, height - 1 - j);
+            // 取样跨越贴合的上下两行时，只在各自的行内插值。其余列仍做双线性采样。
+            let edge = layout
+                .skill_edge
+                .filter(|&[_, top, _]| i != j && HEIGHT - (height - i) as i32 == top);
             for &(l, r, dx) in &columns {
+                let dy =
+                    match edge {
+                        Some([left, _, right]) if (left..right).contains(&(l as i32)) => {
+                            if dy >= 128 { 256 } else { 0 }
+                        }
+                        _ => dy,
+                    };
                 let mut color = texel(i * width + l);
                 if dx | dy != 0 {
                     let b = texel(i * width + r);

@@ -185,6 +185,18 @@ fn last_actions_boss_devices() -> Result<()> {
 /// 清掉地图怪后，龙蛋孵化或复仇骑士复活。门的附件和过门请求必须同时关闭、同时恢复。
 #[test]
 fn last_actions_pathgates() -> Result<()> {
+    replay_pathgates(false)
+}
+
+/// 已在场的幼龙和复活骑士都由清房回执触发退场，门的动画和通行判定共同恢复。
+#[cfg(all(debug_assertions, not(feature = "packaged")))]
+#[test]
+fn gm_summon_pathgates() -> Result<()> {
+    replay_pathgates(true)
+}
+
+/// 在同一组真实地图上分别验证普通死亡与 GM 清房。
+fn replay_pathgates(gm: bool) -> Result<()> {
     use dnf_game::dungeon::path_gates;
     use dnf_pvf::town::dungeon::DungeonScript;
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
@@ -269,6 +281,20 @@ fn last_actions_pathgates() -> Result<()> {
         }
         assert!(!scene.combat.battle.open());
         assert!(scene.combat.walk_to_gate(&gates, at).is_none());
+        #[cfg(all(debug_assertions, not(feature = "packaged")))]
+        if gm {
+            scene.gm_clear_enemies()?;
+            let now = trigger + 200;
+            active.player.runtime.resources.now_ms = now;
+            scene.advance_battle(&mut active, now, &mut assets)?;
+            assert!(scene.combat.gates_open && scene.combat.battle.open());
+            assert_eq!(attachments(&scene), open);
+            assert_eq!(scene.combat.walk_to_gate(&gates, at).unwrap().position,
+                       gate.destination.unwrap().map(|v| v as u8));
+            assert!(!scene.commands.iter().any(|(op, _)| *op == DIE_MONSTER));
+            continue;
+        }
+        assert!(!gm);
         // 保留最后一只敌人时门仍关闭。普通召唤物生命耗尽后没有频道 38。
         for (delay, keep) in [(200, 1), (300, 0)] {
             let mut alive = 0;
@@ -1346,3 +1372,7 @@ fn charnak_empty_sit_pixels() -> Result<()> {
     }
     Ok(())
 }
+
+mod tau_beast;
+mod monster_scale;
+mod hakudo;

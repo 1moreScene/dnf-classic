@@ -153,8 +153,19 @@ impl TownScene {
         now_ms: u64,
     ) -> Result<bool> {
         let mut changed = false;
-        for (id, mut character) in CurrentCharacterInfo::characters(body)? {
+        let mut costumes = std::collections::BTreeMap::new();
+        let users = CurrentCharacterInfo::read_users(body, |id, profile| {
+            costumes.insert(id, profile.disguise);
+        })?;
+        for (id, (mut character, _)) in users {
+            let target = costumes[&id];
             if id == self.entry.actor_id {
+                if self.effects.set_disguise(assets, target, now_ms)? {
+                    changed = true;
+                    if target == town::Disguise::None {
+                        self.disguise_until = None;
+                    }
+                }
                 // 37 已经改变 HUD 数值。这里只比较两次身份，选角校正和重复身份不会重播。
                 changed |=
                     self.effects
@@ -186,10 +197,11 @@ impl TownScene {
                     existing.appearances = load_motions(assets, &character)?;
                     existing.career = crate::appearance::career::Effects::load(assets, existing.appearances[0].career)?;
                 }
+                changed |= existing.effects.set_disguise(assets, target, now_ms)?;
                 changed |= existing.character != character;
                 existing.character = character;
             } else {
-                self.identities.insert(id, character);
+                self.identities.insert(id, (character, target));
             }
         }
         Ok(changed)
@@ -201,6 +213,7 @@ impl TownScene {
         assets: &mut Assets,
         row: AreaState,
         snapshot: bool,
+        now_ms: u64,
     ) -> Result<bool> {
         let id = row.actor_id;
         if id == self.entry.actor_id {
@@ -226,7 +239,9 @@ impl TownScene {
         if let Some(existing) = self.players.get_mut(&id) {
             existing.player = player;
             existing.motion = motion;
-        } else if let Some(character) = self.identities.remove(&id) {
+        } else if let Some((character, target)) = self.identities.remove(&id) {
+            let mut effects = super::effects::AttachedAnimations::default();
+            effects.set_disguise(assets, target, now_ms)?;
             let appearances = load_motions(assets, &character)?;
             let career = crate::appearance::career::Effects::load(assets, appearances[0].career)?;
             self.players.insert(
@@ -238,7 +253,7 @@ impl TownScene {
                     appearances,
                     career,
                     balloon: Default::default(),
-                    effects: Default::default(),
+                    effects,
                     activity: 0,
                 },
             );
@@ -276,12 +291,12 @@ impl TownScene {
                     if let Some(user) = old.remove(&row.actor_id) {
                         self.players.insert(row.actor_id, user);
                     }
-                    changed |= self.install_user(assets, row, true)?;
+                    changed |= self.install_user(assets, row, true, now_ms)?;
                 }
                 self.identities.clear();
                 Ok(changed)
             }
-            town::USER_AREA => self.install_user(assets, AreaState::parse(&frame.body)?, false),
+            town::USER_AREA => self.install_user(assets, AreaState::parse(&frame.body)?, false, now_ms),
             town::USER_MOVE => {
                 let movement = town::MoveNotification::parse(&frame.body)?;
                 if let Some(user) = self.players.get_mut(&movement.actor_id) {
@@ -393,6 +408,7 @@ impl TownScene {
         room: &dnf_protocol::pvp::PvpRoomInfo,
         local: &Character,
         characters: &std::collections::BTreeMap<u16, Character>,
+        data: &dnf_protocol::player::PlayerData,
     ) -> Result<()> {
         self.load_waiting_map(assets, true)?;
         let seat = room.seat(self.entry.actor_id).ok_or_else(||anyhow::anyhow!("missing local PVP seat"))?;
@@ -415,9 +431,11 @@ impl TownScene {
             let Some(who) = characters.get(&id) else {
                 continue;
             };
-            let mut character = who.clone();
-            character.slot = id;
-            town_appearance(&mut character)?;
+            // 跨房间换装不广播给已入座的玩家。等同一席位的穿戴详情到齐再装入酒馆。
+            let Some(details) = data.details.iter().find(|v| v.actor_id == id) else {
+                continue;
+            };
+            let character = crate::characters::equipped_character(who, details)?;
             self.pvp_seats[slot] = Some(id);
             if previous[slot] == Some(id)
                 && self

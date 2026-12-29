@@ -139,6 +139,10 @@ def hit_wav_tags(archive, attacks):
 def native_monster_tags():
     """收集原生怪物与物件直接使用的音效标签，供打包和安装校验共同使用。"""
     requested = set()
+    # 7EE537、7EC8C9、7ECF10、7ED16D 的入场、攻击与吞食。
+    requested.update('R_B_IMAGO IMAGO_STONE R_B_IMAGO_ATK R_B_IMAGO_EAT R_B_IMAGO_OVEREAT'.split())
+    # 878ED0、879390、879450 的遇敌、攻击、反击、变身和死亡声。
+    requested.update("HAKUDO_MEET HAKUDO_DIE R_HAKUDO_HIT R_THIEF_KNIFE_HIT R_THIEF_KNIFE_ATK HAKUDO_LAUGH HAKUDO_SKILL WAVE_CREATE SQUARESWDC_01".split())
     # 5E3E55、833572、833599 的光环和护盾。
     requested.update(('AURA_POWER_SET','SHIELD_ICE','WINDSHIELD_LOOP'))
     # 82ACD0、82AFA0 登记的精灵出生、待机、攻击及受击声音。
@@ -169,6 +173,8 @@ def native_monster_tags():
     requested.add('HUNT_JUMP')
     # 837B6D 拔眼和 6D20BA 爆炸分别发声，保留原版 EXPLOTION 的拼写。
     requested.update(('ZOMBIE_EYEPULL', 'ZOMBIE_EYEEXPLOTION', 'ZOMBIE_BITE', 'TAU_EQUAKE'))
+    # 8389B1 和 8389C6 在卡尔扎克成长时依次请求。
+    requested.update(("KALKAZAK_01", "ENLARGE"))
     # 838BAB…838C20 设置发现、受击、死亡和攻击声。
     requested.update(('ZOMBIE_FIND', 'ZOMBIE_DMG', 'ZOMBIE_DIE', 'ZOMBIE_ATK'))
     # 树精丛林原生状态、受击、移动循环及机关。仍按 XML 声组解析随机子项。

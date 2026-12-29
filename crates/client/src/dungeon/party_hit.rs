@@ -175,25 +175,8 @@ impl DungeonScene {
                 let list = std::mem::take(&mut states.attacks);
                 for attack in list {
                     match attack {
-                        StatusAttack::Lightning {
-                            damage,
-                            attacker,
-                            contact,
-                        } => {
-                            let mut p =
-                                m.immediate_packet(StatusAttack::LIGHTNING, damage, Some(attacker));
-                            for (dest, v) in p
-                                .contact
-                                .iter_mut()
-                                .zip(contact.origin.into_iter().chain(contact.size))
-                            {
-                                *dest = v as i32 as i16;
-                            }
-                            p.position.copy_from_slice(&p.contact[..3]);
-                            pending.push(p);
-                        }
-                        StatusAttack::Stone { damage, owner } => {
-                            pending.push(m.immediate_packet(StatusAttack::STONE, damage, owner))
+                        StatusAttack::Lightning { .. } | StatusAttack::Stone { .. } => {
+                            pending.push(attack.packet_for(m.identity(), m.position(), m.hit_height()));
                         }
                         StatusAttack::Burn {
                             damage,
@@ -245,18 +228,18 @@ impl DungeonScene {
             }
         }
         for (id, pos, team, damage, filter) in burns {
+            let attack = StatusAttack::Burn {
+                damage,
+                filter_team: filter,
+            };
             pending.extend(
                 self.combat
                     .battle
                     .monsters
                     .iter()
                     .filter(|m| m.burn_target(id, pos, team, filter))
-                    .map(|m| m.immediate_packet(StatusAttack::BURN, damage, None)),
+                    .map(|m| attack.packet_for(m.identity(), m.position(), m.hit_height())),
             );
-            let attack = StatusAttack::Burn {
-                damage,
-                filter_team: filter,
-            };
             for target in &mut self.combat.battle.apcs {
                 let r = &target.player.runtime;
                 if !target.acknowledged
@@ -481,8 +464,7 @@ impl DungeonScene {
         let mut events = vec![];
         for attack in std::mem::take(&mut local.player.runtime.resources.statuses.attacks) {
             if let dnf_game::character::active_status::StatusAttack::Burn {
-                damage,
-                filter_team,
+                filter_team, ..
             } = attack
             {
                 let r = &local.player.runtime;
@@ -493,13 +475,7 @@ impl DungeonScene {
                     .monsters
                     .iter()
                     .filter(|m| m.burn_target(owner, r.position(), 0, filter_team))
-                    .map(|m| {
-                        m.immediate_packet(
-                            dnf_game::character::active_status::StatusAttack::BURN,
-                            damage,
-                            None,
-                        )
-                    })
+                    .map(|m| attack.packet_for(m.identity(), m.position(), m.hit_height()))
                     .collect::<Vec<_>>();
                 for p in pending {
                     self.immediate_attack(local, pvf, p)?;
@@ -807,7 +783,8 @@ impl DungeonScene {
                 .iter_mut()
                 .find(|a| a.identity() == p.target && !a.acknowledged)
             {
-                if p.index != dnf_game::character::active_status::StatusAttack::BURN
+                if !actor.attack_instances.allows(dnf_game::character::equipment_effects::attack::Activation::Element(p.index,p.parameter))
+                    && p.index != dnf_game::character::active_status::StatusAttack::BURN
                     && a.master != Some(sender)
                 {
                     return Ok(false);
@@ -882,7 +859,12 @@ impl DungeonScene {
                     filter_team: false,
                 };
                 ensure!(
-                    burn.affects(&actor.player.runtime, &target.runtime, true)?,
+                    actor.attack_instances.allows(dnf_game::character::equipment_effects::attack::Activation::Element(p.index,p.parameter))
+                        // pending_attack 只在 15 已消费相同来源、目标、模板和数值的 2D 后有效。
+                        || (p.owner==actor.player.runtime.network_identity &&
+                            dnf_game::character::active_status::StatusAttack::equipment(p.index))
+                        || (p.index==dnf_game::character::active_status::StatusAttack::BURN
+                            && burn.affects(&actor.player.runtime, &target.runtime, true)?),
                     "burn target outside radius"
                 );
                 (Some(&mut actor.player), target)
@@ -982,6 +964,7 @@ impl DungeonScene {
         if controlled && result.received && !packet.stuck && let Some(p) = &mut self.pvp {
             p.last_attacker = if enemy { sender } else { dnf_protocol::pvp::EMPTY };
         }
+        ctx.contact=Some([f32::from_bits(packet.contact_x_bits) as i16, packet.contact_remaining[0],packet.contact_remaining[1],packet.contact_remaining[2],packet.contact_remaining[3],packet.contact_remaining[4]]);
         ctx.counter = result.counter_attack;
         ctx.back_attack = result.back_attack;
         self.impacts.pending.extend(result.effect);

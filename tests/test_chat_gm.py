@@ -8,6 +8,9 @@ import unittest
 import test_chat_input as chat
 from test_chat_input import ENTER, key, text, wait_echo, lines
 
+CLEARED = 'Current room monsters cleared.'
+RECEIPT = (0, 12, bytes(3) + chat.characters.wire_string(CLEARED))
+
 
 class ChatGM(unittest.TestCase):
     """共享聊天回放使用的真实频道与临时数据库。"""
@@ -52,6 +55,71 @@ class ChatGM(unittest.TestCase):
         self.assertFalse(any('//gold' in s or '//level' in s for s in lines(report)))
         self.assertEqual(self.query('SELECT level FROM characters'), (10,))
         self.assertGreaterEqual(self.query('SELECT gold FROM character_progress')[0], 4321)
+
+    def test_all_jobs(self):
+        """同一账号逐槽选取六个职业，用实际聊天框升级、发金币，再到洛兰清房。"""
+        from test_dungeon_session import gate_events
+        peer = self.peer()
+        peer.roster()
+        names = ['清房' + suffix for suffix in '甲乙丙丁戊己']
+        for job, name in enumerate(names):
+            self.assertEqual(peer.create(name, job)[0], b'\1')
+        peer.close()
+        for job, name in enumerate(names):
+            with self.subTest(job=job):
+                if job == 3:
+                    # 与选角回归相同，分批登录以避开测试账号短时登录配额。
+                    self.stop()
+                    self.start()
+                events = gate_events()
+                events[1:2] = [dict(type='click', control=f'character-{job}'),
+                               dict(type='click', control='enter-game')]
+                events[4:4] = [key(), text('//level 10'), key(), key(), text('//gold 4321'), key(),
+                               key(), text('出发'), key(), dict(type='wait_status', chat_last=name+' : 出发', chat_ready=True)]
+                events += [dict(type='click', control='worldmap-start'), dict(type='wait_server'),
+                           dict(type='pointer_leave'), dict(type='tick', milliseconds=1000),
+                           dict(type='wait_server'), dict(type='tick', milliseconds=2400),
+                           key(), text('//killall'), key(), key(), text('完成'), key(),
+                           dict(type='wait_status', chat_last=name+' : 完成', chat_ready=True)]
+                report, _ = self.ui(events, f'gm-job-{job}')
+                self.assertEqual(report['flow']['selected'], job)
+                self.assertEqual(self.query('SELECT job,level,gold FROM characters JOIN character_progress '
+                                            f'USING(character_id) WHERE slot_index={job}'), (job, 10, 4321))
+                battle = report['dungeon']['battle']
+                enemies = [m for m in battle['monsters'] if m['hostile']]
+                self.assertTrue(enemies and all(m['confirmed'] for m in enemies))
+                self.assertTrue(battle['open'])
+                self.assertFalse(any(CLEARED in line for line in lines(report)))
+
+    def test_boss_waiting_for_check(self):
+        """逐房清理洛兰。领主已发 38 但尚未检查时，GM 只补 127，不二次发掉落。"""
+        from test_dungeon_session import DungeonSession
+        peer, values = DungeonSession.loading_peer(self)
+        peer.actor = self.dungeon_actor
+        _, rows, pos, boss = self.first_room
+        steps = ([(0, 0)] if pos[0] else []) + [(0, 1), (0, 2)] + ([boss] if boss[0] else [])
+        for dest in [*steps, None]:
+            peer.send(40, values)
+            self.assertEqual(peer.receive(), (0, 30, b''))
+            if dest is None:
+                uid, = [m[2] for m in rows if m[5] == 3]
+                peer.send(42, struct.pack('<HH25x', uid, peer.actor))
+                self.assertEqual(struct.unpack_from('<H', self.read(peer, 38))[0], uid)
+                rows = [m for m in rows if m[2] != uid]
+            frames = self.sync(peer, '//killall')
+            deaths = [struct.unpack_from('<H', b)[0] for k, op, b in frames if (k, op) == (0, 38)]
+            self.assertCountEqual(deaths, [m[2] for m in rows if not m[6]])
+            self.assertEqual(frames.count(RECEIPT), 1)
+            if dest is None:
+                self.assertEqual([op for k, op, _ in frames if op in (127, 31)], [127, 31])
+                break
+            # 洛兰 4 的左门、3 和 8 的下门，以及 11 的右门。
+            xy = (48, 233) if dest[0] < pos[0] else (1300, 216) if dest[0] > pos[0] else (560, 348)
+            peer.send(48, struct.pack('<BBII28x', *dest, *xy))
+            body = self.read(peer, 29)
+            self.assertEqual(tuple(body[:2]), dest)
+            rows = list(struct.iter_unpack('<HBHHBBBB', body[11:11+11*body[10]]))
+            pos = dest
 
     def test_local_dungeon(self):
         """用正式输入在单人地图锁分、清怪和脱困，检查角色与战斗快照。"""
@@ -381,4 +449,10 @@ class ChatGM(unittest.TestCase):
         deaths=lambda frames:[body for k,op,body in frames if (k,op)==(0,38)]
         self.assertTrue(deaths(first),[(k,op) for k,op,_ in first])
         self.assertEqual(deaths(first),deaths(second))
-        self.assertFalse(deaths(self.sync(a,'//allkill')))
+        for frames in (first, second):
+            self.assertEqual(frames.count(RECEIPT), 1)
+            self.assertFalse(deaths(frames[frames.index(RECEIPT):]))
+        # 频道常驻行已空时，仍须让每席处理其控制的机关召唤物。
+        for frames in (self.sync(b, '//allkill'), self.sync(a)):
+            self.assertFalse(deaths(frames))
+            self.assertEqual(frames.count(RECEIPT), 1)

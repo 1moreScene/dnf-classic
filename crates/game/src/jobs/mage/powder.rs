@@ -48,9 +48,13 @@ pub(in crate::jobs) fn finish_buff(r:&mut CharacterRuntime,skill:i32,modifier:&m
     let friendly=if skill==89 {87}else{85};
     if let Some(s)=r.skills.skills.get(&friendly).filter(|s|s.level>0) {duration+=s.level_data(3,s.level,Some(modifier));}
     let (effect,color,end)=if skill==89 {(2,0xffff0000,0x00ff0000)}else{(0,0xaabc197d,0x32bc197d)};
+    // 737EF9 两种粉末复用 +3450，73813B 不传头顶图，73813D 允许驱散。
+    // DDD05C 的 +50 直达 578F40，武器着色和攻击修正共用寿命，没有 CNChangeStatus 行。
+    r.common_skills.remove_effect(if skill == 89 { 90 } else { 89 });
+    r.common_skills.timed_projection(skill, r.resources.now_ms, duration, vec![]).dispellable = true;
     r.resources.weapon_colors.retain(|c|!matches!(c.skill,89|90));
     r.resources.weapon_colors.push(CNChangeWeaponColor {skill,start:r.resources.now_ms,duration,
-        weapon_types:vec![4],change_at:duration-4500,
+        weapon_types:vec![4],alpha_only:false,change_at:duration-4500,
         first:WeaponColorPhase {effect,blend:true,colors:[color,u32::MAX],duration:0,triangle:true},
         second:WeaponColorPhase {effect,blend:true,colors:[color,end],duration:500,triangle:true}});
     Ok(())

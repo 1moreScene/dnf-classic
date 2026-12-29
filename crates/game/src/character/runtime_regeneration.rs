@@ -56,6 +56,10 @@ struct RuntimeRegeneration<'a> {
     elapsed_ms: i32,
 }
 impl RegenerationEnvironment for RuntimeRegeneration<'_> {
+    /// 圣愈光剑的两项说明均为每分钟二十点，仍通过公共余额和控制权请求恢复。
+    fn per_minute(&self)->[i32;2] {
+        if self.runtime.resources.worn_ids[9]==28251 {[20,20]}else{[0,0]}
+    }
     /// 当前真实场景有比赛时钟才进入 PVP 限制。
     fn is_pvp(&mut self) -> bool {
         self.runtime.regeneration_scene.pvp_elapsed_ms.is_some()

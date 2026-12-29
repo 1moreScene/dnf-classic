@@ -2,6 +2,14 @@
 use super::*;
 use crate::random::{SeededRandom, interpolate_range};
 
+/// 原版领主和脚本清场走 HP 请求，开发频道的 GM 强制死亡与通知 38 共用倒地入口。
+#[derive(Clone, Copy)]
+pub(super) enum Sweep {
+    Script,
+    #[cfg(debug_assertions)]
+    Gm,
+}
+
 /// 51AE50 的创建参数，拆离怪物后仍能完成整段显示，不再参与碰撞或选敌。
 pub struct DeathEffect {
     pub identity: [u16; 2],
@@ -148,23 +156,43 @@ impl Battle {
             "unknown boss check"
         );
         if last {
-            for a in &mut self.apcs{
-                if a.hostile()&&!crate::combat::is_boss(a.info.monster_type)&&a.player.runtime.controlling&&!a.acknowledged&&!a.player.runtime.hp.dead{
-                    a.player.runtime.assign_hp(0,true);
-                    a.killer=Some(u16::MAX);
-                }
+            self.sweep(Sweep::Script)?;
+        }
+        Ok(())
+    }
+
+    /// 已释放的条件怪才在场景中。保留未打开的容器、后续深渊波次和友方召唤。
+    #[cfg(debug_assertions)]
+    pub fn gm_clear_enemies(&mut self) -> Result<()> {
+        self.sweep(Sweep::Gm)
+    }
+
+    /// 51D2C7 按队伍筛选，510BE8 创建的敌方召唤物也有 211h 类型位。
+    fn sweep(&mut self, cause: Sweep) -> Result<()> {
+        let local = self.roster.local;
+        for a in &mut self.apcs {
+            if !a.hostile() || !a.player.runtime.controlling || a.acknowledged || a.player.runtime.hp.dead {
+                continue;
             }
-            for m in &mut self.monsters {
-                // 51D2C7 按队伍筛选，510BE8 创建的敌方召唤物也有 211h 类型位。
-                if m.team() == 100
-                    && !m.map_boss()
-                    && m.hp > 0
-                    && !m.acknowledged
-                {
-                    m.control.pending_sweep = true;
-                    if m.master() == Some(self.roster.local) {
-                        m.finish_boss_sweep()?;
-                    }
+            let killer = match cause {
+                Sweep::Script if !crate::combat::is_boss(a.info.monster_type) => u16::MAX,
+                #[cfg(debug_assertions)]
+                Sweep::Gm if a.summoned.is_some() || a.info.is_box_monster != 0 => local,
+                _ => continue,
+            };
+            a.player.runtime.assign_hp(0, true);
+            a.killer = Some(killer);
+        }
+        for m in &mut self.monsters {
+            let target = match cause {
+                Sweep::Script => m.team() == 100 && !m.map_boss(),
+                #[cfg(debug_assertions)]
+                Sweep::Gm => m.hostile && (!m.is_map_monster() || m.info.is_box_monster != 0),
+            };
+            if target && m.hp > 0 && !m.acknowledged {
+                m.control.pending_sweep = Some(cause);
+                if m.master() == Some(local) {
+                    m.finish_sweep()?;
                 }
             }
         }
@@ -190,17 +218,29 @@ impl Monster {
     }
 
     /// 51D2E8 先标记，51D46B 再查控制权。交接期间收到的清场在首次接管时执行。
-    pub(super) fn finish_boss_sweep(&mut self) -> Result<()> {
-        if self.control.pending_sweep && self.hp > 0 && !self.acknowledged {
-            let hp = self.requested_hp(0, self.last.unwrap_or(self.created))?;
-            if hp > 0 {self.hp=hp; self.control.pending_sweep=false; return Ok(())}
+    pub(super) fn finish_sweep(&mut self) -> Result<()> {
+        if let Some(cause) = self.control.pending_sweep.take()
+            && self.hp > 0 && !self.acknowledged
+        {
+            let killer = match cause {
+                Sweep::Script => {
+                    let hp = self.requested_hp(0, self.last.unwrap_or(self.created))?;
+                    if hp > 0 {
+                        self.hp = hp;
+                        return Ok(());
+                    }
+                    u16::MAX
+                }
+                // 条件怪仍须由控制席提交 42。频道按本房的成员、归属和存活表核验。
+                #[cfg(debug_assertions)]
+                Sweep::Gm => self.master().context("missing GM sweep controller")?,
+            };
             self.die()?;
             // 只有地图登记对象上报频道 42，召唤物仍由 finish_summons 发 17。
             if self.is_map_monster() {
-                self.killer = Some(u16::MAX);
+                self.killer = Some(killer);
             }
         }
-        self.control.pending_sweep = false;
         Ok(())
     }
 
@@ -264,7 +304,7 @@ impl Monster {
     /// 死亡不透明度只影响绘制，门和掉落仍等频道的 38。
     pub fn alpha(&self) -> u8 {
         // 82B270 进入状态 5 后将主体置空，另交给场景播放独立死亡动画。
-        if self.data.lower_spirit.is_some() && self.state==State::Down {return 0;}
+        if self.state == State::Down && (self.data.lower_spirit.is_some() || self.data.spirit_death.is_some()) {return 0;}
         match &self.death {
             Some(d) if d.finished => 0,
             Some(d) => d.alpha(self.last.unwrap_or(d.at)),

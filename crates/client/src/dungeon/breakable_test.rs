@@ -323,6 +323,12 @@ fn breakable_room() -> Result<()> {
         .advance_traps(&assets.pvf, 0, std::sync::Arc::from([]), false, None)?;
     let before = scene.world.collision_map().passive_objects.len();
     let count = scene.combat.battle.monsters.len();
+    #[cfg(all(debug_assertions, not(feature = "packaged")))]
+    {
+        scene.combat.battle.install_control(active.actor_id, None, 0);
+        scene.gm_clear_enemies()?;
+        assert_eq!(scene.combat.battle.monsters.len(), count);
+    }
     assert!(
         scene.combat.inspect()["ground"]
             .as_array()
@@ -360,8 +366,34 @@ fn breakable_room() -> Result<()> {
     scene.scene(&mut assets, &mut font, &mut active)?.render(
         &mut assets,
         &mut font,
-        &mut Canvas::mobile()?,
+        &mut Canvas::desktop()?,
     )?;
+    #[cfg(all(debug_assertions, not(feature = "packaged")))]
+    {
+        use dnf_protocol::dungeon::{DIE_MONSTER, DieMonster, MONSTER_DIED, MonsterDied};
+        // 容器打开后才能处理预留的 UID。核对实际战斗命令、死亡确认和门状态。
+        let confirm = |uid| -> Result<Frame> {
+            Ok(Frame {
+                kind: 0,
+                opcode: MONSTER_DIED,
+                body: MonsterDied { uid, drops: vec![], marks: 0, boss: None }.body()?,
+            })
+        };
+        scene.battle_frame(&mut assets, &confirm(10000)?, 0, &mut active)?;
+        assert!(scene.combat.battle.monsters[count].hp > 0);
+        scene.gm_clear_enemies()?;
+        for now in [310, 410] {
+            active.player.runtime.resources.now_ms = now;
+            scene.advance_battle(&mut active, now, &mut assets)?;
+        }
+        let reports = scene.commands.iter().filter(|(op, _)| *op == DIE_MONSTER)
+            .map(|(_, body)| DieMonster::parse(body)).collect::<Result<Vec<_>>>()?;
+        assert_eq!(reports.len(), 1);
+        assert_eq!((reports[0].uid, reports[0].killer), (10001, active.actor_id));
+        assert!(!scene.combat.battle.open());
+        scene.battle_frame(&mut assets, &confirm(10001)?, 0, &mut active)?;
+        assert!(scene.combat.battle.open());
+    }
     Ok(())
 }
 

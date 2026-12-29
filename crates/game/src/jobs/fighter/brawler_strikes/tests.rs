@@ -669,6 +669,9 @@ fn fighter_brawler_strikes_sting_and_back() -> Result<()> {
             .any(|e| e.attached && e.layer == 2 && e.path.ends_with("hiddenstingdrop.ani"))
     );
     assert_eq!(t.runtime.damage.brawler.recovery_bonus(), -2.5);
+    assert!(a.runtime.status_changes(0).all(|(change, ..)| change.kind != 34));
+    let sting = t.runtime.status_changes(0).find(|(change, ..)| change.kind == 34).unwrap();
+    assert_eq!((sting.0.percent, sting.0.value, sting.2), (true, -250., None));
     for (kind, end) in [
         (TargetKind::Normal, 7000),
         (TargetKind::Boss, 3500),
@@ -694,13 +697,20 @@ fn fighter_brawler_strikes_sting_and_back() -> Result<()> {
             .brawler
             .advance(end - 1, [0; 3], true, false, false, false);
         assert_eq!(target.brawler.recovery_bonus(), -2.5);
+        assert_eq!(target.brawler.status_changes(end - 1)
+            .map(|(change, left)| (change.kind, left)).collect::<Vec<_>>(), [(34, 1)]);
+        assert_eq!(target.brawler.status_changes(end).count(), 0);
         target
             .brawler
             .advance(end, [0; 3], true, false, false, false);
         assert_eq!(target.brawler.recovery_bonus(), 0.);
     }
     t.runtime.damage.brawler.attach_sting(-250, 7000, 0);
+    t.runtime.damage.brawler.attach_sting(-250, 7000, 1000);
+    assert_eq!(t.runtime.damage.brawler.status_changes(1000).count(), 2);
+    assert_eq!(t.runtime.damage.brawler.status_changes(7000).count(), 1);
     t.runtime.damage.brawler.fall();
+    assert_eq!(t.runtime.damage.brawler.status_changes(1100).count(), 0);
     assert_eq!(t.runtime.damage.brawler.recovery_bonus(), 0.);
     a.leave_room_objects(1)?;
     assert!(!a.effects.animations.iter().any(|e| e.attached));

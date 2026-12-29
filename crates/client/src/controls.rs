@@ -123,8 +123,21 @@ impl Scene {
             });
         }
         if frame >= 0 && !self.dragging_icon(index) {
+            let mut image = assets.sprite(&button.path, frame)?;
+            if self.states[index].command_caption {
+                // Popup 的原字与底图在同一帧。按列取字上方的同色背景，保留图标、左右边框及按下偏移。
+                anyhow::ensure!((image.width, image.height) == (100, 21), "invalid command row");
+                let pixels = std::sync::Arc::make_mut(&mut image.pixels);
+                let text_left = 32;
+                let background = 2 * image.width + text_left..3 * image.width - 4;
+                for y in 3..19 {
+                    pixels.copy_within(background.clone(), y * image.width + text_left);
+                }
+                image.raster = Default::default();
+                image.additive = Default::default();
+            }
             canvas.sprite_styled(
-                &assets.sprite(&button.path, frame)?,
+                &image,
                 position,
                 SpriteStyle {
                     rgba: [255, 255, 255, self.states[index].alpha],
@@ -393,7 +406,7 @@ impl Scene {
         let state = &self.states[index];
         let count = state.items.len();
         let rows = self.visible_rows(index);
-        let width = state.size.map_or(config.width, |s| s[0]).clamp(0, 4096);
+        let width = state.expanded_list_width.unwrap_or_else(|| state.size.map_or(config.width, |s| s[0])).clamp(0, 4096);
         let height = if matches!(self.specs[index], Parameters::BasicComboBox(_)) {
             (rows as i32 * 16 + 3).min(4096)
         } else {
@@ -712,7 +725,7 @@ impl Scene {
             if let Some(c) = &self.bellatrix_commands && c.before == index {
                 #[cfg(not(mobile_platform))]
                 let canvas = hud.as_mut().map_or(&mut *canvas, |layer| &mut layer.canvas);
-                c.draw(assets, canvas)?;
+                c.draw(assets, font, canvas)?;
             }
             #[cfg(not(mobile_platform))]
             {
@@ -848,7 +861,7 @@ impl Scene {
             });
             // 技能槽登记命中时要可变借用场景，其余图片与动画只借用声明。
             if matches!(self.specs[index], Parameters::Image(_)) && self.skill_slots.contains_key(&index) {
-                self.draw_skill_slot(index, assets, canvas)?;
+                self.draw_skill_slot(index, assets, font, canvas)?;
             }
             match &self.specs[index] {
                 Parameters::Text(style) => {
@@ -989,7 +1002,17 @@ impl Scene {
                         .as_ref()
                         .or_else(|| assets.strings.get(&string_id))
                         .context("text button string missing")?;
-                    font.button_label(canvas, text, rect, self.button_state(index, 0, rect))?;
+                    let state = self.button_state(index, 0, rect);
+                    if self.states[index].command_caption {
+                        // 原 Popup 四字命令中线在 x+60，文字使用与图中相同的米色和黑色描边。
+                        let offset = i32::from(state == 2);
+                        font.draw(canvas, text, x+20+offset, y+5+offset, TextStyle {
+                            string_id:0, width:80, alignment:1, bold:false, outline:true,
+                            line_limit:1, rgba:[189,159,126,255],
+                        })?;
+                    } else {
+                        font.button_label(canvas, text, rect, state)?;
+                    }
                 }
                 Parameters::BasicButton { string_id } => {
                     let text = self.states[index]
@@ -1317,6 +1340,7 @@ impl Scene {
                         }
                     } else {
                         Self::combo_border(assets, canvas, rect)?;
+                        let grey = self.states[index].grey_disabled_combo && self.states[index].disabled;
                         let text = self.states[index]
                             .items
                             .get(self.states[index].selection as usize)
@@ -1339,7 +1363,7 @@ impl Scene {
                                 bold: false,
                                 outline: false,
                                 line_limit: 1,
-                                rgba: [230, 230, 230, 255],
+                                rgba: if grey { [140, 140, 140, 255] } else { [230, 230, 230, 255] },
                             },
                         )?;
                         self.add_hit(index, 0, rect, Action::Combo);
@@ -1351,7 +1375,7 @@ impl Scene {
                             (index, usize::MAX),
                             &Button {
                                 path: COMMON.into(),
-                                frames: [59, 60, 61, 61],
+                                frames: [59, 60, 61, if grey { 62 } else { 61 }],
                             },
                             [
                                 x.saturating_add(width).saturating_sub(arrow.canvas[0]),
@@ -1365,7 +1389,7 @@ impl Scene {
             if let Some(trail) = self.spectra.get(&index) {
                 trail.draw(self, assets, canvas)?;
             }
-            self.draw_item_decorations(index, assets, canvas)?;
+            self.draw_item_decorations(index, assets, font, canvas)?;
             self.item_slot_hits(index);
             if let Some(hit) = &item_hover
                 && hit.highlight_after(index)

@@ -584,6 +584,21 @@ impl Font {
         Ok(width)
     }
 
+    /// 与描边文字共用基线和上下各一像素的边缘，供同行图标按实际字形对齐。
+    pub(crate) fn outlined_glyph_span(&mut self, ch: char) -> Result<[i32; 2]> {
+        let baseline = if self.cell_scale.is_some() {
+            0
+        } else {
+            self.baseline
+        };
+        let glyph = self.glyph(ch)?;
+        let image = glyph.image.as_ref().context("missing glyph image")?;
+        Ok([
+            baseline - image.placement.top - 1,
+            image.placement.height as i32 + 2,
+        ])
+    }
+
     /// 编辑输入逐字验证当前字体，控制字符、缺字和不可绘制字形静默视为无效输入。
     pub fn accepts_input(&mut self, ch: char) -> bool {
         !ch.is_control() && self.glyph(ch).is_ok()

@@ -115,6 +115,13 @@ fn berserker_buffs() -> Result<()> {
         .map(|c| (c.kind, c.value))
         .collect::<Vec<_>>();
     assert!(stats.contains(&(0, 50.)) && stats.contains(&(1, -20.)) && stats.contains(&(26, 5.)));
+    let rows = p.runtime.common_skills.status_changes(8050)
+        .map(|(v, _, source)| (v.kind, source)).collect::<Vec<_>>();
+    assert_eq!(rows, [(5, Some(34)), (34, Some(34))]);
+    p.disenchant()?;
+    let c = &p.runtime.common_skills;
+    assert!(c.active(34) && !c.active(40));
+    assert_eq!(c.status_changes(8050).count(), 2);
     Ok(())
 }
 
@@ -129,6 +136,9 @@ fn berserker_frenzy() -> Result<()> {
     let hp = p.runtime.hp.value;
     press(&mut p, 76, 10, 1500)?;
     assert!(p.runtime.common_skills.active(76));
+    p.disenchant()?;
+    assert!(p.runtime.common_skills.active(76));
+    assert!(!p.runtime.common_skills.status_changes(1500).any(|(_, _, skill)| skill == Some(76)));
     assert!(p.runtime.hp.value <= hp - 10);
     assert!(
         p.effects
@@ -625,7 +635,10 @@ fn berserker_sacrifice() -> Result<()> {
         .take_party_effect()
         .context("missing party effect")?;
     assert!(ally.runtime.apply_party_effect(effect, 1240));
-    assert!(ally.runtime.common_skills.active(23));
+    // 受益者确实获得 36h 的力量，但不占用本职业 23 号技能的附加指针。
+    assert!(!ally.runtime.common_skills.active(23));
+    assert!(ally.runtime.common_skills.status_changes(1240)
+        .any(|(change, _, origin)| change.kind == 0 && change.value > 0. && origin.is_none()));
     assert!(!p.runtime.common_skills.active(23));
     assert!(p.runtime.hp.value < cap);
     for t in (1250..2200).step_by(10) {
@@ -636,10 +649,12 @@ fn berserker_sacrifice() -> Result<()> {
     solo.runtime.hp.value = cap;
     press(&mut solo, 23, 10, 1600)?;
     assert!(solo.runtime.common_skills.active(23));
+    assert_eq!(solo.runtime.common_skills.status_changes(1600).next().unwrap().2, Some(23));
     assert!(solo.runtime.hp.value < cap);
     press(&mut solo, 40, 1800, 3600)?;
     assert!(solo.runtime.common_skills.active(40));
     assert!(!solo.runtime.common_skills.active(23));
+    assert_eq!(solo.runtime.common_skills.status_changes(3600).count(), 0);
     Ok(())
 }
 
@@ -800,6 +815,49 @@ fn berserker_rave_charge() -> Result<()> {
     Ok(())
 }
 
+/// 只变更当前生命，逐一验证扣血边界与血之狂暴的开启、等待和关闭条件。
+#[test]
+fn berserker_shortcut_hp() -> Result<()> {
+    let a = Archive::open(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
+        &KeyMaterial::default(),
+    )?;
+    let mut p = actor(&a)?;
+    let max = p.runtime.attributes.integer("[hp max]")?;
+    let skills = &p.runtime.skills.skills;
+    let sacrifice = max * skills[&23].static_data(0, None) / 100;
+    let frenzy = skills[&76].level_data(0, 1, None) + 1;
+    let delay = skills[&76].static_data(1, None);
+    let outrage = skills[&81].level_data(3, 1, None);
+    let mp = p.usage.mp.value;
+    for (id, threshold) in [(23, sacrifice), (76, frenzy)] {
+        p.runtime.hp.value = threshold;
+        assert!(p.shortcut_status(id, 0).reason.is_some());
+        p.runtime.hp.value += 1;
+        assert_eq!(p.shortcut_status(id, 0).reason, None);
+    }
+    p.runtime.hp.value = max;
+    for id in [79, 81] {
+        assert!(p.shortcut_status(id, 0).reason.is_some());
+    }
+    p.runtime.common_skills.sustain(76, 0, 0., vec![]);
+    for (id, threshold) in [(79, 1), (81, outrage)] {
+        p.runtime.hp.value = threshold;
+        assert!(p.shortcut_status(id, 0).reason.is_some());
+        p.runtime.hp.value += 1;
+        assert_eq!(p.shortcut_status(id, 0).reason, None);
+    }
+    assert_eq!(p.usage.mp.value, mp);
+    assert!(p.skill_environment.inventory.take_request().is_none());
+    p.runtime.hp.value = 1;
+    p.usage.mp.value = 0;
+    p.runtime.resources.now_ms = delay - 1;
+    assert!(p.shortcut_status(76, 0).reason.is_some());
+    p.runtime.resources.now_ms = delay;
+    assert_eq!(p.shortcut_status(76, 0).reason, None);
+    Ok(())
+}
+
 /// 四个强制技能分别解锁对应普通攻击取消，不改变其余三项。
 #[test]
 fn berserker_cancels() -> Result<()> {
@@ -816,7 +874,23 @@ fn berserker_cancels() -> Result<()> {
         }
         p.install_skills(&a, &skills)?;
         enter(&mut p, Action::NormalAttack, &[0])?;
+        if learned == Some(70) {
+            // 学会强制怒气爆发也不能绕开无色小晶块消耗。
+            assert_eq!(p.shortcut_status(24, 0).reason, Some("materials"));
+            p.skill_environment.inventory.observe(&dnf_protocol::inventory::Item {
+                slot: 169,
+                id: 3037,
+                additional: 1,
+                ..Default::default()
+            });
+        }
         for (id, cancel) in pairs {
+            let status = p.shortcut_status(id.into(), 0);
+            assert_eq!(
+                status.reason.is_none(),
+                learned == Some(cancel),
+                "{id} {learned:?} {:?}", status.reason
+            );
             assert_eq!(
                 p.runtime.skills.skills[&i32::from(id)].enabled_for_state,
                 learned == Some(cancel),

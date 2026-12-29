@@ -110,6 +110,19 @@ pub(super) fn can_recover(r: &CharacterRuntime, modifier: &mut SkillModifierChai
         .is_some())
 }
 
+/// 79167F 开启血之狂暴后必须剩余多于一点生命，关闭时只检查已持续时间。
+pub(super) fn frenzy_allowed(v: &mut Values<'_>, hp: i32, age: Option<i32>) -> bool {
+    match age {
+        Some(ms) => ms >= v.fixed(76, 1),
+        None => hp > v.level(76, 0) + 1,
+    }
+}
+
+/// 78F370 吸附阶段持续扣血。快捷键和实际起手都要求血之狂暴生效且生命多于一点。
+pub(super) fn rave_allowed(common: &crate::jobs::common::CommonSkills, hp: i32) -> bool {
+    common.active(76) && hp > 1
+}
+
 /// 78DA10 和 791711 用不同的动作对，均使用原施法速度类别四。
 fn blood_args(id: i32, v: &mut Values<'_>) -> [i32; 8] {
     if id == 85 {
@@ -153,7 +166,7 @@ pub(crate) fn cool_time(
 }
 
 impl Techniques {
-    /// 79167F 必须在扣除等级列零后仍有多于一点生命。再次使用不消耗 MP 和材料。
+    /// 79167F 再次使用血之狂暴不消耗 MP 和材料。
     pub(super) fn request_blood_cast(
         &self,
         id: i32,
@@ -171,14 +184,12 @@ impl Techniques {
             modifier: &mut input.environment.modifier,
         };
         if id == 76 {
-            if let Some(age) = common.sustained_for(id, now) {
-                if age < v.fixed(id, 1) {
-                    return Ok(false);
-                }
-                return input.use_skill(id, SkillUseOptions::NO_COST);
-            }
-            if hp <= v.level(id, 0) + 1 {
+            let age = common.sustained_for(id, now);
+            if !frenzy_allowed(&mut v, hp, age) {
                 return Ok(false);
+            }
+            if age.is_some() {
+                return input.use_skill(id, SkillUseOptions::NO_COST);
             }
         }
         let args = blood_args(id, &mut v);

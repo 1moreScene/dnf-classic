@@ -86,3 +86,56 @@ impl Client {
         Ok(rewards)
     }
 }
+
+/// 96EB2F、9F9BDE、A052BE 均只提交主背包槽，奖励由频道选择。
+pub const LOTTERY: u16 = 29;
+
+/// 41547E 的应答含实际落位后的整堆余量或装备品质，不能按开包数量解释。
+pub fn lottery_success(slot: u16, row: &crate::inventory::Item) -> Vec<u8> {
+    let mut body = vec![1];
+    body.extend(slot.to_le_bytes());
+    body.extend(row.slot.to_le_bytes());
+    body.extend(row.id.to_le_bytes());
+    body.extend(row.additional.to_le_bytes());
+    body.extend(row.durability.to_le_bytes());
+    body.push(row.attribute);
+    body.push(row.enhance_type);
+    body.extend(row.enhance_value.to_le_bytes());
+    body
+}
+
+impl Client {
+    /// 验证来源余量和实际奖励。通知 14 可能将末件直接替换为新物品。
+    pub fn lottery(&mut self, cell: crate::avatar::Cell) -> Result<Option<crate::inventory::Item>> {
+        let Some(src) = self.player_data.inventory.first_stack(cell.id)
+            .filter(|i| i.slot == cell.slot && i.additional > 0)
+        else { return Ok(None) };
+        let left = src.additional - 1;
+        self.send(LOTTERY, &cell.slot.to_le_bytes())?;
+        let frame = self.wait(1, LOTTERY)?;
+        if matches!(frame.body.as_slice(), [0, _]) {
+            return Ok(None);
+        }
+        let mut r = Reader::new(&frame.body);
+        ensure!(r.u8()? == 1 && r.u16()? == cell.slot, "invalid lottery source");
+        let slot = r.u16()?;
+        let id = r.u32()?;
+        ensure!(frame.body.len() == 19 && id != 0, "invalid lottery reward");
+        self.wait_matching(0, UPDATE_ITEM_LIST, |f| {
+            let list = ItemList::parse(&f.body, false)?;
+            if list.space != 0 { return Ok(false) }
+            let Some(row) = list.items.iter().find(|i| i.slot == cell.slot) else {return Ok(false)};
+            ensure!(if left == 0 {
+                row.id == u32::MAX || (row.id == id && row.slot == slot)
+            } else {
+                row.id == cell.id && row.additional == left
+            }, "unexpected lottery remainder");
+            Ok(true)
+        })?;
+        let reward = [0, 1, 7].into_iter()
+            .filter_map(|space| self.player_data.inventory.item(space, slot))
+            .find(|i| i.id == id && lottery_success(cell.slot, i) == frame.body)
+            .ok_or_else(|| anyhow::anyhow!("missing lottery reward"))?;
+        Ok(Some(reward.clone()))
+    }
+}

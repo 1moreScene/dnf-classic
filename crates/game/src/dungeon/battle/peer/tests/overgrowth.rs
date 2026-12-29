@@ -135,6 +135,7 @@ fn noirpera_native_change_sources() {
     let first=Key::Passive(Some([0x211,10]),1);let second=Key::Passive(Some([0x211,10]),2);
     a.set_native_change(first,vec![change.clone()]);a.set_native_change(second,vec![change.clone()]);
     assert_eq!(a.changes().count(),2);
+    assert_eq!(a.status_changes(0).count(),0);
     a.set_native_change(first,Vec::new());assert_eq!(a.changes().count(),1);
     a.change_room(100);assert_eq!(a.changes().count(),0);
 }

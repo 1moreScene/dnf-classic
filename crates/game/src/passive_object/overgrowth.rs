@@ -257,7 +257,7 @@ impl PassiveObject {
                 let s=self.overgrowth.as_mut().unwrap();s.phase=1;s.target=Some(key);s.changed=now;s.offset=[x,1,z];
                 self.particle=None;self.motion.velocity=[0.;3];
                 self.native_target_commands.push(NativeTargetCommand {target:key,action:NativeTargetAction::NativeChange {
-                    source:self.candidate().key,changes:[31,4].into_iter().map(|kind|dnf_pvf::equipment::ChangeStatus {
+                    source:self.candidate().key,category:0,changes:[31,4].into_iter().map(|kind|dnf_pvf::equipment::ChangeStatus {
                         kind,percent:true,value:-100.}).collect()}});
             }
             _=>{}
@@ -272,7 +272,7 @@ impl PassiveObject {
         match self.definition.class.overgrowth().map(|r|r.kind) {
             Some(Kind::CNOvergrowthEntangle) if !self.remote||self.peer_id.is_none()=>self.release_entangle_target(target),
             Some(Kind::CNOvergrowthBug)=>self.native_target_commands.push(NativeTargetCommand {target,
-                action:NativeTargetAction::NativeChange {source:self.candidate().key,changes:Vec::new()}}),
+                action:NativeTargetAction::NativeChange {source:self.candidate().key,category:0,changes:Vec::new()}}),
             _=>{}
         }
     }

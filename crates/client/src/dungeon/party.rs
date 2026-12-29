@@ -125,17 +125,15 @@ impl DungeonScene {
     pub(super) fn install_remote(&mut self,assets:&mut Assets,id:u16,seat:u8,
         characters:&BTreeMap<u16,Character>,data:&PlayerData,now:i32)->Result<()>{
             let room = self.entry.room().context("missing room")?;
-            let mut character = characters
+            let identity = characters
                 .get(&id)
-                .context("missing USERINFO0 for party member")?
-                .clone();
-            character.slot = id;
-            crate::town::presence::town_appearance(&mut character)?;
+                .context("missing USERINFO0 for party member")?;
             let details = data
                 .details
                 .iter()
                 .find(|v| v.actor_id == id)
                 .context("missing USERINFO1 for party member")?;
+            let character = crate::characters::equipped_character(identity, details)?;
             let mut active = ActiveCharacter::from_assets(assets, &character, details, false, now)?;
             active.player.runtime.controlling = false;
             active.player.runtime.physics.locally_controlled = false;
@@ -143,7 +141,10 @@ impl DungeonScene {
             if let Some(p)=&self.pvp{
                 active.install_pvp(&assets.pvf, &character, details, false)?;
                 p.prepare(assets,&mut active,room,&self.world.map,now)?;
-            }else{spawn(room, &mut active, now)?;}
+            } else {
+                spawn(room, &mut active, now)?;
+                active.projection.enter_dungeon(&mut active.player, &self.entry)?;
+            }
             let name = character.name.clone();
             let view = ActorView::prepare(assets, &mut active.player, character)?;
             self.others.push(Member {
@@ -326,6 +327,7 @@ impl DungeonScene {
             return Ok(());
         }
         self.publish_timed_equipment(active, active.player.runtime.resources.now_ms)?;
+        self.publish_quick_slots(active)?;
         let player = &active.player;
         let identity = player
             .runtime
@@ -891,10 +893,10 @@ impl DungeonScene {
             }
             return self.receive_hit(sender, &message.body, local, pvf);
         }
-        if (message.kind, message.opcode) == (2, TIMED_EQUIPMENT) {
-            return self.receive_timed_equipment(
+        if (message.kind, message.opcode) == (2, EQUIPMENT_STATUS) {
+            return self.receive_equipment_status(
                 sender,
-                TimedEquipmentPacket::decode_body(&message.body)?,
+                EquipmentStatusPacket::decode_body(&message.body)?,
                 local,
             );
         }
@@ -1454,8 +1456,8 @@ impl DungeonScene {
                         && packet.hp <= maximum,
                     "invalid damage target or HP"
                 );
-                if let Some(p) = &self.pvp
-                    && ((player.runtime.hp.dead && packet.hp > 0)
+                if (packet.hp == 0 && player.revival_protected(now))
+                    || self.pvp.as_ref().is_some_and(|p| (player.runtime.hp.dead && packet.hp > 0)
                         || (packet.hp == 0 && p.reviving(sender, now)))
                 {
                     return Ok(false);
@@ -1467,6 +1469,18 @@ impl DungeonScene {
                 player.runtime.damage.labels.received_damage(now, &packet, maximum);
                 member.damage_report = Some(packet);
                 player.runtime.record_damage_report(packet)?;
+                // 同一次本体命中的 13 与 14 逐一配对，按受击端实际伤害计算百分比追加。
+                if self.pvp.is_some() && Some(packet.attacker)==local.player.runtime.network_identity {
+                    let [y,z,w,d,h]=packet.contact_remaining;
+                    let contact=[f32::from_bits(packet.contact_x_bits) as i16,y,z,w,d,h];
+                    if let Some(i)=self.combat.pending_damage.iter().position(|c| {
+                        c.target==Some(identity) && c.contact==Some(contact)
+                    }) {
+                        let mut ctx=self.combat.pending_damage.remove(i);
+                        ctx.record_attack(packet.hp.saturating_add(packet.applied),maximum,packet.damage,packet.critical);
+                        self.event(local,pvf,dnf_game::character::equipment_effects::EquipmentEvent::AttackSuccess,ctx,now)?;
+                    }
+                }
             }
             (2, DECREASE_DURABILITY) => {
                 let packet = DurabilityPacket::decode_body(&message.body)?;
@@ -1558,6 +1572,14 @@ impl DungeonScene {
             }
             (2, CREATE_PASSIVE_OBJECT) if StatusObjectPacket::stationary(&message.body) => {
                 let header = PassiveObjectHeader::decode(&message.body)?;
+                // 58ECC0 的装备鬼神与职业施放共用 OBJ，但由装备登记指定等级。
+                if header.owner==Some(identity) && member.active.attack_instances.allows(
+                    dnf_game::character::equipment_effects::attack::Activation::Object(header.index,header.parameter))
+                    && let Ok(p)=StationaryObjectPacket::<0>::decode_body(&message.body) {
+                    if p.identity[0]!=passive_network(member.seat) || p.identity[1]==u16::MAX || !p.direction.horizontal(){return Ok(false);}
+                    player.registered_object(pvf,p.index,p.parameter,p.position.map(i32::from),p.direction.initial_right(),now,Some((p.identity[0],Some(p.identity[1]))))?;
+                    return Ok(true);
+                }
                 if header.index==42006 && let Ok(p)=StationaryObjectPacket::<21>::decode_body(&message.body) {
                     let network=passive_network(member.seat);
                     if let Some(ok)=player.objects.receive_silver(&p,network,now)? {return Ok(ok);}
@@ -1879,6 +1901,10 @@ impl DungeonScene {
                     if let Some(result) = self.combat.battle.receive_jungle_object(sender,&p,now)? { return Ok(result); }
                     if let Some(result) = self.combat.battle.receive_overgrowth_object(sender, &p, now)? { return Ok(result); }
                     if let Some(result) = self.combat.battle.receive_flower_gas(sender, &p, now)? { return Ok(result); }
+                    // 角色与光之城主分身共用 48001 模式一。先按发送席的角色身份分流。
+                    if let Some(result) = player.receive_revival_blast(pvf, &p, member.seat, now)? {
+                        return Ok(result);
+                    }
                     if let Some(result) = self.combat.battle.receive_lord_blast(sender, &p, now)? { return Ok(result); }
                     if let Some(result) = self.combat.battle.receive_resurrection(sender, &p, now)? { return Ok(result); }
                     if let Some(result) = self.combat.battle.receive_get_up(sender, &p, now)? { return Ok(result); }
@@ -1965,6 +1991,23 @@ impl DungeonScene {
                 }
                 ensure!(direction.initial_right() || self.combat.battle.timed_fire_contact(&p), "invalid status direction");
                 use dnf_game::character::active_status::StatusAttack;
+                // 2D 反伤、追加与原生元素对象都不得跨席指定观察者或队友。
+                if p.target[0]==0x111 && p.owner==Some(identity) && p.target!=identity
+                    && let Some(duel)=&self.pvp
+                    && (StatusAttack::equipment(p.index)
+                        || member.active.attack_instances.allows(dnf_game::character::equipment_effects::attack::Activation::Element(p.index,p.parameter)))
+                    && (!duel.info.enemies(sender,p.target[1]) || !duel.hittable(p.target[1],now)) {
+                    return Ok(false);
+                }
+                // 58E0B0 使用相同的 6BE920 包体。登记表、来源、网络号及接触坐标都必须一致。
+                if p.owner==Some(identity) && member.active.attack_instances.allows(
+                    dnf_game::character::equipment_effects::attack::Activation::Element(p.index,p.parameter)) {
+                    if p.identity[0]!=passive_network(member.seat) || p.identity[1]==u16::MAX
+                        || member.pending_attack.is_some() || p.target==identity || !p.keep_damage_reaction
+                        || p.position!=p.contact[..3] {return Ok(false);}
+                    member.pending_attack=Some(p);
+                    return Ok(true);
+                }
                 // 527FDF 的 48011 仍由受体控制席报告，继续检查席位、反应位及目标身份。
                 if StatusAttack::native(p.index) && !StatusAttack::stone_expiration(&p) {
                     if p.identity[0]!=passive_network(member.seat) || self.combat.battle.native_contact_source(sender,&p).is_none(){return Ok(false);}
@@ -1982,7 +2025,7 @@ impl DungeonScene {
                     StatusAttack::REVENGE=>{
                         if member.pending_attack.is_some() || !self.combat.battle.accept_revenge(sender,player,&p){return Ok(false)}
                     }
-                    id if id == StatusAttack::ABSOLUTE || StatusAttack::THORN.contains(&id) => {
+                    id if StatusAttack::equipment(id) => {
                         let Some(index) = member
                             .expected_damage
                             .iter()
@@ -1990,7 +2033,7 @@ impl DungeonScene {
                         else {
                             return Ok(false);
                         };
-                        if p.owner != Some(identity)
+                        if p.owner != Some(identity) || member.pending_attack.is_some()
                             || (if id == StatusAttack::ABSOLUTE {
                                 p.position != [0; 3]
                             } else {
@@ -2175,6 +2218,13 @@ impl DungeonScene {
                         }
                         Ok(applied)
                     }
+                    // 频道 32 可能先于上一轮 0C 和死亡动作抵达，保护期内只屏蔽滞后的死亡同步。
+                    ObjectMessage::State(p) if [p.network_id, p.object_id] == owner
+                        && player.revival_protected(now)
+                        && dnf_game::character::state::CharacterState::from_native(p.state.into())
+                            == dnf_game::character::state::CharacterState::Dead => Ok(false),
+                    ObjectMessage::Hp(p) if p.identity == owner && p.requested <= 0
+                        && player.revival_protected(now) => Ok(false),
                     ObjectMessage::State(p) if [p.network_id, p.object_id] == owner && self.pvp.is_some() => {
                         use dnf_game::character::state::CharacterState::{self, Damage, Dead};
                         let state = CharacterState::from_native(p.state.into());

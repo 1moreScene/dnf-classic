@@ -21,6 +21,7 @@ pub(super) struct ChatInput {
     menu: bool,
     hover: Option<i32>,
     draft: String,
+    megaphone: Option<dnf_protocol::chat::Megaphone>,
     rate: ChatRate,
     #[cfg(all(debug_assertions, not(feature = "packaged")))]
     rescue_items: Option<bool>,
@@ -69,6 +70,7 @@ impl ChatInput {
     fn close(&mut self) {
         self.open = false;
         self.draft.clear();
+        self.megaphone = None;
         self.hover = None;
         self.menu = false;
     }
@@ -80,7 +82,7 @@ impl ChatInput {
 
     /// A671A0、A681BA 切换菜单和已接入的发言范围。
     pub(super) fn event(&mut self, event: &UiEvent, in_party: bool) -> bool {
-        if !self.open || !matches!(event.kind, EventKind::Clicked) {
+        if !self.open || self.megaphone.is_some() || !matches!(event.kind, EventKind::Clicked) {
             return false;
         }
         match event.name.as_str() {
@@ -120,7 +122,13 @@ impl ChatInput {
             top = top.min(y - h);
         }
         CNRDChatting::button(scene, assets, "input:bar", [left, top], [54; 4])?;
-        let first = if self.party { 57 } else { 55 };
+        // A67AAA..A67AC8 喇叭输入模式 4 和 5 分别选取 87 和 89。
+        let first = match self.megaphone {
+            Some(m) if m.kind == 13 => 87,
+            Some(_) => 89,
+            None if self.party => 57,
+            None => 55,
+        };
         let button = CNRDChatting::button(
             scene,
             assets,
@@ -171,6 +179,13 @@ impl ChatInput {
 }
 
 impl CNRDChatting {
+    /// 58BA76、58BAAA 先进入编辑态，再切换发言类型。提交前不扣减库存。
+    pub(crate) fn start_megaphone(&mut self, command: dnf_protocol::chat::Megaphone) {
+        self.input.close();
+        self.input.open = true;
+        self.input.megaphone = Some(command);
+    }
+
     /// 交回当前角色所在场景立即执行，不能把脱困请求带入下一张地图。
     #[cfg(all(debug_assertions, not(feature = "packaged")))]
     pub(crate) fn take_rescue(&mut self) -> Option<bool> {
@@ -217,7 +232,7 @@ impl CNRDChatting {
         if let Some(editor) = &scene.state(id)?.editor {
             input.draft.clone_from(&editor.text);
         }
-        if !scene.is_composing()
+        if input.megaphone.is_none() && !scene.is_composing()
             && let Some((command, text)) = input.draft.split_once(' ')
             // 粘贴多重前缀时保留原草稿，避免在后续刷新或提交时再次改换收件范围。
             && !ChatInput::has_channel_prefix(text)
@@ -250,7 +265,7 @@ impl CNRDChatting {
         self.sync_input(scene, font, true)?;
         let input = &mut self.input;
         match key {
-            "Tab" => {
+            "Tab" if input.megaphone.is_none() => {
                 if self.party_enabled {
                     input.party = !input.party;
                 }
@@ -261,6 +276,13 @@ impl CNRDChatting {
                 let text = input.draft.replace('%', " ");
                 if text.trim().is_empty() {
                     input.close();
+                    return Ok(None);
+                }
+                if let Some(command) = input.megaphone {
+                    if let Ok(body) = command.command(&text) && input.rate.permit(&text, Instant::now()) {
+                        input.close();
+                        return Ok(Some(body));
+                    }
                     return Ok(None);
                 }
                 // A63B6C 在发言和计时前分派。未支持或输入错误的命令留在编辑框，不能广播。

@@ -973,6 +973,9 @@ impl ActorView {
         scene.shadows.register(first..scene.states.len(), appearance.body_layer, screen, actor.runtime.position());
         // 5B7F80、5B78C0 仅对当前武器附加层写入首个有效覆盖，不替换已有动作着色。
         let resources = &actor.runtime.resources;
+        // 77BF70 调 AD79D0 时只写透明度，与 5B65F0 的覆盖图层分别取值。
+        let weapon_alpha = resources.weapon_colors.iter().rev()
+            .find_map(|e| e.alpha(resources.now_ms, actor.weapon_sub_type()));
         let weapon_color = resources
             .enchantments
             .iter()
@@ -1020,6 +1023,9 @@ impl ActorView {
                 .or_else(||(number==appearance.body_layer).then_some(bellatrix_warning).flatten())
                 .or_else(||(number==appearance.body_layer).then(||actor.white_tiger_overlay()).flatten())
                 .or_else(||(number==appearance.body_layer).then(||actor.fire_bomb.as_ref().and_then(|b|b.body_overlay())).flatten());
+            if let Some(alpha) = weapon_alpha && appearance.weapon_layers.contains(&number) {
+                scene.states[id.index()].animation_alpha = Some(alpha);
+            }
             if number!=appearance.body_layer && let Some(alpha)=luminous {
                 scene.states[id.index()].animation_alpha=Some(alpha);
             } else if let Some(alpha) = actor.effects.equipment_alpha {

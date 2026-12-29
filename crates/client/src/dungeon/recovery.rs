@@ -102,6 +102,8 @@ impl DungeonScene {
     ) -> Result<()> {
         let stk = &local.catalog.1.stackables[&packet.item];
         let rule = stk.recovery.as_deref().copied();
+        let coin = stk.consumable.as_ref().and_then(|c| c.coin);
+        let holy_blessing = stk.consumable.as_ref().and_then(|c| c.holy_blessing_ms);
         let projectile = stk.projectile.clone();
         let summon = stk.consumable.as_ref().and_then(|c| c.summon);
         let npc = stk.consumable.as_ref().and_then(|c| c.npc);
@@ -120,6 +122,13 @@ impl DungeonScene {
         };
         if let Some(sound) = &sound {
             source.player.runtime.resources.play(sound);
+        }
+        if let Some(duration) = holy_blessing {
+            // 5AAC69 只有本机使用者入栏。观察席只为复活币选择保留来源的期限。
+            source.effects.start_holy_blessing(now, duration);
+        }
+        if let Some(coin) = coin {
+            return source.effects.start_fortune_coin(&mut source.player, pvf, coin, packet.time, now);
         }
         if let Some(projectile) = &projectile {
             source
@@ -165,7 +174,8 @@ impl DungeonScene {
         if let Some(rule) = rule {
             source
                 .effects
-                .use_recovery(&mut source.player, rule, pvf, now)?;
+                .use_recovery(&mut source.player, rule,
+                    if self.entry.is_arena() { None } else { self.entry.script().basis_level }, pvf, now)?;
         }
         if let Some(WeaponPotion::Direct {
             element,

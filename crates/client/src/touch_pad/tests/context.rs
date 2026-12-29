@@ -6,6 +6,115 @@ use dnf_game::{
 };
 use dnf_pvf::{Archive, KeyMaterial};
 
+/// 用已变身的真实角色验证落指、同帧抬起、取消、窗口遮挡和两种指令。触控不得伪造摇杆记录。
+#[test]
+fn battle_mage_teana_touch() -> Result<()> {
+    use dnf_game::jobs::mage::MageState;
+    let archive = Archive::open(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
+        &KeyMaterial::default(),
+    )?;
+    for (i, state) in [MageState::BellatrixUpper, MageState::BellatrixSwing]
+        .into_iter()
+        .enumerate()
+    {
+        let mut p = PlayerCharacter::load_job(&archive, 3, [300., 230., 0.], 0, 0, 60, 3)?;
+        p.install_skills(&archive, &[[5, 1], [12, 5], [13, 5], [83, 1], [84, 1]])?;
+        p.runtime.network_identity = Some([0x111, 23]);
+        let entries = p.runtime.skill_input.entries.clone();
+        let mut pad = Pad::default();
+        pad.layout(Some(Layout::placed(Mode::Battle(3), &pad.geo)));
+        let sync = |pad: &mut Pad, p: &mut PlayerCharacter| {
+            let skills = p.context_skills(true);
+            pad.context.sync(p, skills, &pad.geo, [310, 260], 0);
+        };
+        let receive = |p: &mut PlayerCharacter, state, arguments| {
+            p.receive_state(&StateRequest {
+                state,
+                arguments,
+                priority: 0,
+                sent: true,
+            })
+        };
+        sync(&mut pad, &mut p);
+        assert!(pad.context.commands.is_none());
+        for stage in 0..=2 {
+            receive(
+                &mut p,
+                CharacterState::for_job(MageState::ChangeBellatrix),
+                vec![stage],
+            )?;
+            sync(&mut pad, &mut p);
+            assert_eq!(pad.context.commands.is_some(), stage == 2);
+        }
+        let [x, y, _] = pad.context.commands.unwrap()[i].1;
+        let point = Some([x, y]);
+        assert!(pad.event(1, Started, point));
+        receive(&mut p, CharacterState::Standing, vec![])?;
+        sync(&mut pad, &mut p);
+        assert!(pad.sample().command.is_none());
+        assert!(pad.event(2, Started, point));
+        assert!(pad.event(2, Cancelled, None));
+        assert!(pad.sample().command.is_none());
+        assert!(pad.event(3, Started, point));
+        pad.restrict(false, |at| at == [x, y]);
+        assert!(pad.sample().command.is_none());
+        assert!(pad.event(4, Started, point));
+        assert!(pad.event(4, Ended, point));
+        pad.restrict(true, |_| false);
+        assert!(pad.sample().command.is_none());
+        pad.restrict(false, |_| false);
+        sync(&mut pad, &mut p);
+        // 第二个动作在普攻中发动，保留真实朝向与键盘、技能栏。
+        if i == 1 {
+            receive(&mut p, CharacterState::NormalAttack, vec![0])?;
+            sync(&mut pad, &mut p);
+        }
+        let facing = p.runtime.resources.facing;
+        let mp = p.usage.mp.value;
+        assert!(pad.event(5, Started, point));
+        if i == 0 {
+            assert!(pad.event(5, Ended, point));
+        }
+        let mut input = pad.sample();
+        assert!(input.command.is_some() && pad.sample().command.is_none());
+        let mut devices = BindingInputContext::default();
+        input.bind(&mut devices, &p.skill_environment.bindings);
+        let keys = p
+            .skill_environment
+            .bindings
+            .sample(&mut devices, &mut p.runtime, true);
+        input.apply_context(&mut p, true);
+        p.update(16, &keys, None)?;
+        assert!(p.runtime.checker.history.is_empty());
+        p.apply_local_notifications()?;
+        sync(&mut pad, &mut p);
+        assert_eq!(p.runtime.action.state.job::<MageState>(), Some(state));
+        assert_eq!(p.runtime.resources.facing, facing);
+        assert_eq!(p.usage.mp.value, mp);
+        let pair = pad.context.commands.unwrap();
+        assert_eq!(pair[i].0.remaining_ms, [2000, 7000][i]);
+        assert!(pair[1 - i].0.remaining_ms <= 0);
+        receive(&mut p, CharacterState::Standing, vec![])?;
+        sync(&mut pad, &mut p);
+        assert!(pad.event(6, Started, point));
+        assert!(pad.sample().command.is_none());
+        assert!(pad.context.commands.unwrap()[1 - i].0.enabled);
+        for stage in 0..=1 {
+            receive(
+                &mut p,
+                CharacterState::for_job(MageState::ReturnBellatrix),
+                vec![stage],
+            )?;
+            sync(&mut pad, &mut p);
+        }
+        assert!(pad.context.commands.is_none());
+        assert!(!pad.event(7, Started, point));
+        assert_eq!(p.runtime.skill_input.entries, entries);
+    }
+    Ok(())
+}
+
 /// 受击浮空不出按钮，倒地后轻点触发，持续按住超过最短时间仍可保持，松手后恢复站立。
 #[test]
 fn recovery_touch() -> Result<()> {

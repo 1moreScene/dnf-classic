@@ -1590,10 +1590,11 @@ impl Monster {
 
     /// 4FAB79 不以 HP 阻断已发生的回调；实例须尚未离场，派生类另查其声明和阶段。
     fn permits_monster_summon(&self, packet: &SummonPacket,basis:i32) -> bool {
+        if self.nugol.is_some(){return self.permits_larva(packet);}
         if self.bones.is_some() {return self.permits_tiger(packet,basis);}
         if self.cold.is_some() {return self.permits_toy(packet,basis);}
-        if self.rebirth.is_some() {
-            return self.permits_rebirth_summon(packet,basis);
+        if self.rebirth.is_some() || self.hakudo.is_some() {
+            return self.permits_circle_summon(packet,basis);
         }
         if zealot::believer(self.info.monster_index) {return self.permits_zealot_summon(packet);}
         if self.info.monster_index == 252 { return self.permits_rukuku(packet,basis); }
@@ -1671,6 +1672,7 @@ impl Battle {
         self.resolve_fighter_illusions(pvf, map, player, now)?;
         self.resolve_nen_flowers(pvf,map,player,now)?;
         self.resolve_rebirth_summons(pvf, map, player, now)?;
+        self.resolve_growth(pvf, now)?;
         self.resolve_act_summons(pvf, map, player, now)?;
         self.advance_revival_actors(now)?;
         self.resolve_last_actions(pvf, map, player, now)?;

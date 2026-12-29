@@ -2,6 +2,7 @@
 use crate::{
     assets::Assets,
     canvas::{Canvas, SpriteStyle},
+    font::Font,
     scene::Scene,
 };
 use anyhow::{Context, Result};
@@ -157,6 +158,7 @@ impl Scene {
         &self,
         index: usize,
         assets: &mut Assets,
+        font: &mut Font,
         canvas: &mut Canvas,
     ) -> Result<()> {
         if self.dragging_icon(index) {
@@ -268,7 +270,7 @@ impl Scene {
                 )?;
             }
             if let Some(time) = slot.cool_time {
-                crate::game_ui::quickslot::draw_cool_time(assets, canvas, position, time)?;
+                crate::game_ui::quickslot::draw_icon_cool_time(assets, font, canvas, position, time)?;
             }
         }
         Ok(())

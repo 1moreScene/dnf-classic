@@ -1172,6 +1172,14 @@ impl CharacterRuntime {
                 }
             }
         }
+        // 58D770 用 4E8439 注册的 +23B8。显式重力由公共物理控制器同步，离开跳跃时随状态恢复。
+        if self.controlling && self.resources.worn_ids[16]==20138
+            && self.action.state==CharacterState::Jump && self.action.jump_phase==JumpPhase::Airborne
+            && self.action.gravity_mode!=GravityMode::Explicit
+            && self.checker.commands.get(self.bindings.buff).is_some_and(|command|command.matched()) {
+            let gravity=self.resources.gravity_acceleration(false)?.saturating_mul(3);
+            self.action.set_gravity(GravityMode::Explicit,gravity,&mut self.physics,&mut self.resources)?;
+        }
         let mut control = self.command_context(combo_accept_frame);
         let mut commands = CommonCommandMatches::from_checker(&self.checker, &self.bindings);
         if self.stick.is_some() {

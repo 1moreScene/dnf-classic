@@ -264,6 +264,7 @@ impl EquipmentEffects {
         &mut self,
         player: &mut PlayerCharacter,
         item: RecoveryItem,
+        basis_level: Option<i32>,
         pvf: &Archive,
         now: i32,
     ) -> Result<()> {
@@ -272,6 +273,23 @@ impl EquipmentEffects {
             .amounts()
         {
             self.recover(player, hp, amount, pvf, now)?;
+        }
+        // 47F080 只在地下城模式取 DGN +B8，药剂等级与基准等级比较，不取角色等级。
+        if let Some((kind, level)) = item.except
+            && player.runtime.controlling
+            && (level == -1 || basis_level.is_some_and(|basis| basis != 0 && basis <= level))
+        {
+            use dnf_pvf::equipment::ExceptStatus;
+            use super::action_entry::ActionEntryEnvironment;
+            match kind {
+                ExceptStatus::Silence => player.end_limit_control(),
+                ExceptStatus::MindControl => {
+                    if player.runtime.appendages.end_mind_control() {
+                        player.runtime.resources.stop_sound_group(0);
+                    }
+                }
+                ExceptStatus::Disease => {}
+            }
         }
         if let Some(rule) = item.cure {
             cure(player, rule, pvf, now)?;

@@ -142,6 +142,20 @@ impl SkillAvailabilityState {
     }
 }
 
+impl super::runtime::CharacterRuntime {
+    /// 在本帧公共指令仲裁前，通过 5619D0 同步技能和所有方向的指令。
+    /// 职业提供本段的起始帧，不能接续时传 None。封印、按住锁存及优先级仍由公共检查器处理。
+    pub(crate) fn set_follow_up_frame(&mut self, index: i32, start: Option<i32>) -> Result<()> {
+        if self.controlling && let Some(skill) = self.skills.skills.get_mut(&index) {
+            let open = skill.level > 0 && start.is_some_and(|frame| {
+                self.resources.motions.motion_snapshot().is_some_and(|m| m.frame >= frame)
+            });
+            skill.set_enabled_for_state(open, &mut self.checker)?;
+        }
+        Ok(())
+    }
+}
+
 /// 对已有技能集合与公共检查器的实际写入适配；延迟资源装入必须在调用前由对象层完成。
 pub struct SkillAvailabilityContext<'a> {
     pub skills: &'a mut SkillCollection,

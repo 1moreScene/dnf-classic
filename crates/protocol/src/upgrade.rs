@@ -11,6 +11,7 @@ pub const ITEM_NOTICE: u16 = 86;
 /// 432D93 的子类 1。失败正文保留惩罚前等级，显示时才加一。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct UpgradeNotice {
+    pub lottery: bool,
     pub success: bool,
     pub actor: u16,
     pub item: u32,
@@ -20,22 +21,24 @@ pub struct UpgradeNotice {
 impl UpgradeNotice {
     /// UpgradeHandlers.cs 446..464 的九字节频道公告。
     pub fn body(self) -> Vec<u8> {
-        let mut raw = vec![1, self.success.into()];
+        let mut raw = vec![if self.lottery {2} else {1}, self.success.into()];
         raw.extend(self.actor.to_le_bytes());
         raw.extend(self.item.to_le_bytes());
         raw.push(self.level);
         raw
     }
 
-    /// 433094 只消费强化公告，其他子类保留给各自的处理器。
+    /// 433094 和 432F3B 使用相同的字段，词条和频道颜色分别处理。
     pub fn read(raw: &[u8]) -> Result<Option<Self>> {
         let mut r = Reader::new(raw);
-        if r.u8()? != 1 {
+        let kind = r.u8()?;
+        if !matches!(kind, 1 | 2) {
             return Ok(None);
         }
         let success = r.u8()?;
         ensure!(success <= 1, "invalid upgrade notice result");
         let value = Self {
+            lottery: kind == 2,
             success: success == 1,
             actor: r.u16()?,
             item: r.u32()?,

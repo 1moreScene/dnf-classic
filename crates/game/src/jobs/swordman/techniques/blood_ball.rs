@@ -363,7 +363,8 @@ impl Techniques {
                             };
                             // 783D08 和 578F40 的图像参数为零，回收仅叠加能力和独立期限。
                             r.common_skills
-                                .append_timed_changes(87, now, duration, vec![change]);
+                                .append_projection(87, now, duration, vec![change])
+                                .register_skill(0);
                         }
                     } else if let Some(m) = r.common_skills.meter.as_mut() {
                         let mut v = Values {

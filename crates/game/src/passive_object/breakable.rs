@@ -66,7 +66,8 @@ pub fn breakable(index: u32) -> Option<Breakable> {
     use Breakable::*;
     Some(match index {
         30507 | 30518 | 30519 | 30528 => SealedGateOfHellDungeon,
-        261 => MineTrap,
+        // 610710 的两个入口都经 609DB0 创建 CNMineTrap。
+        261 | 48063 => MineTrap,
         340 => MinePressure,
         1023 => EntangleVineTrigger,
         268 => Chandelier,

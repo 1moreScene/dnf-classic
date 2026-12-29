@@ -233,6 +233,12 @@ fn interruption_and_mind_flash() -> Result<()> {
         }
     }
     assert_eq!(p.runtime.common_skills.mind_flash_count(), 3);
+    assert_eq!(
+        p.runtime.common_skills.status_changes(10)
+            .filter(|(change, _, skill)| change.kind == 1 && *skill == Some(53))
+            .count(),
+        3
+    );
     assert!(
         p.effects
             .following
@@ -260,6 +266,8 @@ fn interruption_and_mind_flash() -> Result<()> {
     step(&mut p, &mut device, 10 + duration, None)?;
     assert!(p.effects.status_layers.is_empty());
     assert_eq!(p.runtime.common_skills.mind_flash_count(), 0);
+    assert!(p.runtime.common_skills.status_changes(10 + duration)
+        .all(|(change, _, _)| change.kind != 1));
     Ok(())
 }
 
@@ -408,6 +416,73 @@ fn maintain_and_room_change() -> Result<()> {
         assert!(!p.runtime.common_skills.active(52));
         assert_eq!(p.runtime.common_skills.wave_mark_count(), 1);
         assert!(p.runtime.skills.skills[&52].is_in_cool_time(3500));
+    }
+    Ok(())
+}
+
+/// 792633 可驱散的范围父对象只占一份。原有刻印和生成器按各自时钟维持。
+#[test]
+fn swordman_dispel_wave() -> Result<()> {
+    use crate::character::runtime_resources::ActionOutput;
+    let a = Archive::open(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
+        &KeyMaterial::default(),
+    )?;
+    for case in ["single", "all", "death"] {
+        let mut p = actor(&a)?;
+        let mut device = Default::default();
+        for now in (10..=2500).step_by(10) {
+            let key = match now {
+                10 => Some(0),
+                1500 => Some(1),
+                _ => None,
+            };
+            step(&mut p, &mut device, now, key)?;
+        }
+        let me = AuraActor {identity:[0x111, 22], position:[600, 200, 0], team:1, excluded:false};
+        let mut changes = AuraChanges::default();
+        let mut rows = vec![];
+        changes.begin(&[me]);
+        p.advance_skill_auras(2500, me, &[me], &mut changes);
+        changes.append_to(&mut rows);
+        assert_eq!(rows.len(), 2);
+        let r = &mut p.runtime;
+        assert!(r.common_skills.has_dispellable());
+        assert!(r.common_skills.active(52) && r.common_skills.active(47));
+        r.resources.outputs.clear();
+        if case == "single" {
+            assert!(r.common_skills.remove_one_dispellable(&mut r.resources.enchantments));
+            assert!(!r.common_skills.remove_one_dispellable(&mut r.resources.enchantments));
+            p.flush_dispel()?;
+        } else if case == "death" {
+            let before = p.usage.mp.value;
+            p.runtime.hp.dead = true;
+            p.update(2501, &Default::default(), None)?;
+            assert_eq!(p.usage.mp.value, before);
+            assert!(!p.runtime.common_skills.active(52));
+            assert!(p.runtime.common_skills.active(47));
+            assert_eq!(p.runtime.common_skills.wave_mark_count(), 1);
+            p.revive(1)?;
+        } else {
+            p.disenchant()?;
+        }
+        p.disenchant()?;
+        let r = &p.runtime;
+        assert!(r.common_skills.active(47));
+        assert_eq!(r.common_skills.wave_mark_count(), 1);
+        assert!(!r.common_skills.has_dispellable());
+        assert!(!r.common_skills.active(52));
+        assert!(r.skills.skills[&52].is_in_cool_time(2501));
+        for group in [7, 8] {
+            assert_eq!(r.resources.outputs.iter().filter(|e| matches!(
+                e, ActionOutput::StopSoundGroup(id) if *id == group
+            )).count(), 1);
+        }
+        rows.clear();
+        changes.begin(&[me]);
+        p.advance_skill_auras(2501, me, &[me], &mut changes);
+        changes.append_to(&mut rows);
+        assert!(rows.is_empty());
     }
     Ok(())
 }

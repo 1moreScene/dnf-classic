@@ -154,7 +154,7 @@ impl CharacterRuntime {
         {
             return Ok(());
         }
-        self.resources.statuses.lightning_hit(attacker, contact);
+        self.resources.statuses.lightning_hit(attacker, contact, || self.damage.random_value());
         Ok(())
     }
 }
@@ -164,6 +164,7 @@ impl ActiveStatuses {
         &mut self,
         attacker: [u16; 2],
         contact: crate::collision::CollisionBox,
+        random: impl FnMut() -> u32,
     ) {
         let states = self;
         let mut damage = 0i32;
@@ -179,11 +180,7 @@ impl ActiveStatuses {
             }
         }
         if damage > 0 {
-            states.attacks.push(StatusAttack::Lightning {
-                damage,
-                attacker,
-                contact,
-            });
+            states.attacks.push(StatusAttack::lightning(damage, attacker, contact, random));
         }
     }
 }
@@ -265,7 +262,8 @@ impl ActiveStatuses {
             }
             let before = slot.instances.len();
             let mut contributions = Vec::new();
-            for v in &mut slot.instances {
+            for (index,v) in slot.instances.iter_mut().enumerate() {
+                let persistent = slot.persistent && index == 0;
                 let elapsed = now.wrapping_sub(v.started).max(0).saturating_add(v.shake);
                 v.elapsed = elapsed.max(v.elapsed);
                 let previous_damage = damage;
@@ -328,7 +326,7 @@ impl ActiveStatuses {
                             immediate = true;
                         }
                     }
-                    Stone if controlling && v.elapsed >= v.duration => {
+                    Stone if controlling && !persistent && v.elapsed >= v.duration => {
                         states.attacks.push(StatusAttack::Stone {
                             damage: v.parameters[0],
                             owner: v.source.parent.or(v.source.identity),
@@ -356,6 +354,12 @@ impl ActiveStatuses {
                 }
                 slot.pending_number = 0;
                 slot.next_number = now.wrapping_add(500);
+            }
+            // 练习异常按原周期续接同一槽，不中断动画，不把持续伤害稀释到一个极大时长。
+            if slot.persistent && let Some(first)=slot.instances.first() && first.remaining()==0 {
+                let duration=first.duration;
+                slot.set_duration(0,duration,now);
+                slot.instances[0].hits=0;
             }
             if slot.instances.iter().all(|v| v.remaining() == 0) {
                 states.visuals.end(kind, now, slot.instances.first());

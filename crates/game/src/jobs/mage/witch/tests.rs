@@ -282,6 +282,8 @@ fn witch_candy_and_peer() -> Result<()> {
     assert!(p.runtime.skills.skills[&97].is_in_cool_time(1700));
     assert!(q.candy_gauge().is_none());
     assert_eq!(q.runtime.common_skills.remaining_stock(97, 0), 1);
+    assert_eq!(p.runtime.status_changes(1700).count(), 0);
+    assert_eq!(q.runtime.status_changes(1700).count(), 0);
     for actor in [&mut p, &mut q] {
         enter(actor, vec![0, 0, 100, 400, 600, 0, 4, 4])?;
         enter(actor, vec![1])?;

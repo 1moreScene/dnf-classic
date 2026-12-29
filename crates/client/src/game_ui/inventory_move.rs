@@ -20,11 +20,30 @@ pub(crate) enum InventoryCommand {
     Move(Command),
     Use(Cell),
     Booster(Cell),
+    Disguise(Cell, dnf_pvf::equipment::DisguiseItem),
+    Lottery(Cell, u16),
+    Megaphone(dnf_protocol::chat::Megaphone),
     IncreaseStatus(Cell, bool),
     Discard(dnf_protocol::inventory::Material, inventory::DiscardKind),
 }
 
 impl GameUi {
+    /// 58A1F2 读取本人公开身份。触屏操作区和桌面发包前都检查同一份变身与首堆。
+    pub(super) fn disguise_source(
+        &self,
+        id: u32,
+        slot: u16,
+        item: &dnf_pvf::equipment::Stackable,
+    ) -> Option<Cell> {
+        if item.disguise.is_none()
+            || self.personal.profile.disguise != dnf_protocol::town::Disguise::None
+            || self.data.item_lock(0, slot).is_some()
+        {
+            return None;
+        }
+        inventory::permanent_item_source(&self.data, id, item)
+    }
+
     /// 44F593、A51010 按账户设置 32～37 取按下沿，同帧只处理首格。
     pub(crate) fn item_key(&mut self, key: &str, down: bool) -> bool {
         let Some(action) = super::options::index(key)
@@ -94,6 +113,25 @@ impl GameUi {
         if let Some(InventoryCommand::Use(cell)) = &command {
             let catalog = assets.equipped_catalog()?;
             if let Some(stk) = catalog.1.stackables.get(&cell.id)
+                && let Some(item) = stk.disguise
+            {
+                if dungeon.is_some() || player.runtime.hp.dead {
+                    return Ok(None);
+                }
+                return Ok(self.disguise_source(cell.id, cell.slot, stk)
+                    .map(|source| InventoryCommand::Disguise(source, item)));
+            }
+            if let Some(mut command) = dnf_protocol::chat::Megaphone::from_item(cell.id, cell.slot) {
+                if !player.runtime.hp.dead
+                    && let Some(stk) = catalog.1.stackables.get(&cell.id)
+                    && let Some(source) = inventory::permanent_item_source(&self.data, cell.id, stk)
+                {
+                    command.slot = source.slot;
+                    return Ok(Some(InventoryCommand::Megaphone(command)));
+                }
+                return Ok(None);
+            }
+            if let Some(stk) = catalog.1.stackables.get(&cell.id)
                 && (inventory::permanent_item(cell.id, stk)
                     || (dungeon.is_none() && stk.cera_voucher.is_some()))
             {
@@ -113,6 +151,11 @@ impl GameUi {
                     scene.audio.play("RECIPE_NOTICE");
                     return Ok(None);
                 }
+                if matches!(inventory::permanent_growth(cell.id, stk),
+                    Some((dnf_protocol::inventory::IncreaseEffect::SkillReset, _))) {
+                    *modal = Some(Modal::LetheItem { slot: source.slot, item: source.id });
+                    return Ok(None);
+                }
                 // 5AAC90 先调 47F700 播放使用音，再以首堆槽号发送命令。
                 if let Some(tag) = &stk.use_wav {
                     scene.audio.play(tag);
@@ -120,13 +163,24 @@ impl GameUi {
                 return Ok(Some(InventoryCommand::IncreaseStatus(source, town_potion)));
             }
             if let Some(stk) = catalog.1.stackables.get(&cell.id)
-                && stk.booster.is_some()
+                && (stk.booster.is_some() || stk.lottery_window().is_some())
             {
                 let Some(character) = self.data.current.as_ref() else {return Ok(None)};
+                let lottery = stk.lottery_window();
+                if dungeon.is_some() && lottery.is_some() {
+                    self.chatting.system_notice(20, assets.strings.getStr(1202)?.to_owned());
+                    scene.audio.play("RECIPE_NOTICE");
+                    return Ok(None);
+                }
                 if dungeon.is_some() || player.runtime.hp.dead
                     || !stk.meets_level_and_enabled(player.runtime.level.into())
                     || stk.usable_jobs.get(character.job as usize) != Some(&true)
-                    || inventory::booster_info(catalog, &assets.pvf, cell.id, inventory::unix_seconds()).is_err()
+                    || if lottery.is_some() {
+                        dnf_pvf::equipment::LotteryRule::read(catalog, &assets.pvf, cell.id).is_err()
+                            || stk.expiration_date.is_some_and(|t| t > 0 && i64::from(t) <= inventory::unix_seconds())
+                    } else {
+                        inventory::booster_info(catalog, &assets.pvf, cell.id, inventory::unix_seconds()).is_err()
+                    }
                 {
                     return Ok(None);
                 }
@@ -138,6 +192,9 @@ impl GameUi {
                 // 58A574 以编号重查主背包首格，快捷栏与右键走同一条路径。
                 let first = self.data.inventory.first_stack(cell.id);
                 if let Some(item) = first && self.data.item_lock(0, item.slot).is_none() {
+                    if let Some(window) = lottery {
+                        return Ok(Some(InventoryCommand::Lottery(Cell { slot: item.slot, id: item.id }, window)));
+                    }
                     scene.audio.play("GIFT_OPEN");
                     return Ok(Some(InventoryCommand::Booster(Cell {slot:item.slot,id:item.id})));
                 }
@@ -673,7 +730,8 @@ impl GameUi {
                 self.chatting
                     .system_notice(23, assets.strings.getStr(0x1a0)?.to_owned());
                 scene.audio.play("ALERT_1");
-            } else if (stk.cera_voucher.is_some() || stk.projectile.is_some() || stk.recovery.is_some() || stk.consumable.is_some() || stk.booster.is_some()
+            } else if (stk.disguise.is_some() || stk.cera_voucher.is_some() || stk.projectile.is_some() || stk.recovery.is_some() || stk.consumable.is_some() || stk.booster.is_some() || stk.lottery_window().is_some()
+                || dnf_protocol::chat::Megaphone::from_item(cell.id, cell.slot).is_some()
                 || inventory::permanent_item(cell.id, stk)
                 || cell.id == dnf_protocol::avatar::AVATAR_DRILL
                 || inventory::is_kaleido(assets.equipped_catalog()?, cell.id))

@@ -307,6 +307,14 @@ impl GameUi {
         notice: dnf_protocol::upgrade::UpgradeNotice,
     ) -> Result<()> {
         let item = Self::item_definition_name(assets, notice.item)?;
+        if notice.lottery {
+            let text = assets.strings.getStr(if notice.level == 0 {4171} else {4170})?
+                .replacen("%s", actor, 1)
+                .replacen("%d", &notice.level.to_string(), 1)
+                .replacen("%s", &item, 1);
+            self.chatting.system_notice(20, text);
+            return Ok(());
+        }
         let level = u16::from(notice.level) + u16::from(!notice.success);
         let text = assets
             .strings

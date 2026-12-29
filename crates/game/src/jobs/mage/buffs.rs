@@ -99,10 +99,13 @@ pub(in crate::jobs) fn finish(
                 percent: false,
                 value: level(2) as f32,
             });
+            e.register_skill(0);
         }
         29 => {
             e.icon = 28;
             e.duration = level(0);
+            // 7377CC 首次挂接为空表，再次挂接时取 7375BF 保留的当前表。
+            e.register_skill(0);
         }
         30 => {
             // 737B00…737BEB，施法者和召唤物使用不同三列。
@@ -115,13 +118,18 @@ pub(in crate::jobs) fn finish(
                     value: level(column) as f32,
                 });
             }
+            e.register_skill(0);
         }
         37 => {
             e.icon = 32;
+            // DDCA8C 的 +40 为空，4E933C 查询的 +6C 也未置位。护盾由关闭或驱散结束。
+            e.clear_on_death = false;
             e.parameters = [level(0), level(1)];
         }
         40 => {
             e.icon = 33;
+            // 737E02 使用 D1FDAC，死亡不注销，实际生成另查存活状态。
+            e.clear_on_death = false;
             e.duration = level(0);
         }
         _ => anyhow::bail!("invalid mage buff"),
@@ -244,10 +252,7 @@ impl Buffs {
             }
         }
         if learned(41) && self.book_clips.is_none() {
-            self.book_clips = Some([
-                EffectClip::load(a, "character/mage/effect/animation/mpregenrateupstart.ani")?,
-                EffectClip::load(a, "character/mage/effect/animation/mpregenrateuploop.ani")?,
-            ]);
+            self.load_book(a)?;
         }
         if learned(2) && self.particles.is_empty() {
             for n in 1..=2 {
@@ -451,7 +456,7 @@ impl Buffs {
         }
         self.advance(r, env, fx)
     }
-    /// 72BBD0 只在有效标记数变化时替换智力行。护盾正常关闭、被驱散或死亡共用结束回调。
+    /// 72BBD0 只在有效标记数变化时替换智力行。护盾正常关闭或被驱散后执行 5D5240 的结束回调。
     pub fn advance(
         &mut self,
         r: &mut CharacterRuntime,

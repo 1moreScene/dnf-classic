@@ -72,12 +72,24 @@ impl ItemActiveStatus {
     }
 }
 
+/// 8D0F80 的特殊解除和 8D1040 的活动异常编号不是同一张表。
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[repr(u8)]
+pub enum ExceptStatus {
+    Silence = 1,
+    MindControl = 2,
+    Disease = 3,
+}
+
 #[derive(Debug, Clone, Copy, Serialize)]
 pub struct RecoveryItem {
     pub minimum_level: Option<i32>,
     pub hp: Option<RecoveryAmount>,
     pub mp: Option<RecoveryAmount>,
+    /// 594500、594660 在同一时点另挂一份恢复，不能合并两种持续时间。
+    pub additional: Option<(bool, RecoveryAmount)>,
     pub cure: Option<StatusRecovery>,
+    pub except: Option<(ExceptStatus, i32)>,
     pub my_status: Option<ItemActiveStatus>,
     /// 5947FF 余数超过此值才选 HP，否则选 MP。未设置时两者独立生效。
     pub hp_above: Option<u32>,
@@ -123,6 +135,7 @@ impl RecoveryItem {
         [(true, self.hp), (false, self.mp)]
             .into_iter()
             .filter_map(|(hp, amount)| Some((hp, amount?)))
+            .chain(self.additional)
     }
 
     /// 5956A0 按注册编号构造派生类。仍校验 STK，防止遗漏未支持的复合效果。
@@ -171,6 +184,14 @@ impl RecoveryItem {
                 None,
                 None,
             ),
+            // 59453A、59469A 取 D0A520 的单精度系数，各自读取使用时的上限。
+            7175 | 7176 => {
+                let amount = RecoveryAmount {
+                    value: RecoveryValue::Ratio(0.2),
+                    duration_ms: 1000,
+                };
+                ((id == 7175).then_some(amount), (id == 7176).then_some(amount), None)
+            }
             // 59695E → 5947C0，先二选一，再乘 D372E8 的单精度比例。
             7185 => {
                 let amount = RecoveryAmount {
@@ -191,6 +212,12 @@ impl RecoveryItem {
         rule.hp = hp;
         rule.mp = mp;
         rule.hp_above = hp_above;
+        if matches!(id, 7175 | 7176) {
+            rule.additional = Some((id == 7175, RecoveryAmount {
+                value: RecoveryValue::Fixed(600),
+                duration_ms: 300_000,
+            }));
+        }
         Ok(Some(rule))
     }
 
@@ -243,6 +270,7 @@ impl RecoveryItem {
                             | "[hp recovery]"
                             | "[mp recovery]"
                             | "[active status recovery]"
+                            | "[except status recovery]"
                             | "[my status]"
                     )
             })
@@ -254,6 +282,21 @@ impl RecoveryItem {
                 .field(tag)
                 .map(|f| RecoveryAmount::read(&f.values))
                 .transpose()
+        };
+        let except = if let Some(field) = fields.field("[except status recovery]") {
+            let [kind, level, target] = field.values.as_slice() else {
+                bail!("特殊解除参数数量错误")
+            };
+            ensure!(target == "myself", "未知特殊解除目标");
+            let status = match kind.as_str() {
+                "silence" => ExceptStatus::Silence,
+                "mindcontrol" => ExceptStatus::MindControl,
+                "disease" => ExceptStatus::Disease,
+                _ => bail!("未知特殊解除类型"),
+            };
+            Some((status, crate::script::integer_value(level)?))
+        } else {
+            None
         };
         let cure = if let Some(field) = fields.field("[active status recovery]") {
             let [name, level, target] = field.values.as_slice() else {
@@ -284,15 +327,19 @@ impl RecoveryItem {
             hp: amount("[hp recovery]")?,
             mp: amount("[mp recovery]")?,
             cure,
+            except,
             my_status: fields
                 .field("[my status]")
                 .map(|f| ItemActiveStatus::read(&f.values))
                 .transpose()?,
             hp_above: None,
+            additional: None,
         }))
     }
     /// 483BE0 和 IsTowerTemporaryItem 的塔内物品只保留脚本，普通地下城不能使用。
     pub fn allowed_in_normal_dungeon(self, id: u32, level: i32) -> bool {
-        !is_tower_temporary_item(id) && self.minimum_level.is_none_or(|v| level >= v)
+        // 47F115 的非 2 分支直接结束，不能把 3 号映射成中毒或强删疾病宿主。
+        !matches!(self.except, Some((ExceptStatus::Disease, _)))
+            && !is_tower_temporary_item(id) && self.minimum_level.is_none_or(|v| level >= v)
     }
 }

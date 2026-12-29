@@ -114,10 +114,21 @@ impl Monster {
         let hold = hold || self.reaction.runtime.brawler.held();
         let release = self.reaction.runtime.brawler.take_release_request();
         if controller && self.hp > 0 && !self.acknowledged && self.state != State::Down {
-            if hold && self.state != State::Held {
+            // 在受击轴积分前处理状态九。冰冻和石化要立刻中止原有击退，眩晕等受击结束。
+            let reacting = matches!(self.state, State::Knockback(_) | State::Damage);
+            let fixed = self.statuses.as_ref().is_some_and(|s| s.requires_fixed_pose(reacting));
+            if (hold || fixed) && self.state != State::Held {
                 self.switch(State::Held, now)?;
-            } else if (!hold || release) && self.state == State::Held {
+            } else if !fixed && (!hold || release) && self.state == State::Held {
                 self.switch(State::Waiting, now)?;
+            }
+            // 4CBB86 清初速后保留重力。抓取由施放者定位，仅受异常固定的目标自由下落。
+            if self.state == State::Held {
+                if hold {
+                    self.act_vertical = None;
+                } else if fixed && self.position[2] > 0. {
+                    self.act_vertical.get_or_insert(0.);
+                }
             }
         }
         let pose = self.grab_pose();
@@ -202,7 +213,7 @@ impl Monster {
                 self.held = Some(Held::bind(self, player, owner));
             }
         } else if self.eligible_for_grab_with(GrabCheck::Hittable) {
-            player.grab_resisted(self.identity(), self.position(), facing(self.right), fixture);
+            player.grab_resisted(self.identity(), self.position(), facing(self.right), fixture, contact)?;
         }
         Ok(())
     }

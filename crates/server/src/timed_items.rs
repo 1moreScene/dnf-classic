@@ -22,14 +22,18 @@ pub(crate) fn activate(
     if db.query_row("SELECT EXISTS(SELECT 1 FROM character_timed_items WHERE character_id=?1 AND kind=0 AND group_id=?2 AND expires_at>?3)",params![character,group,now],|r|r.get::<_,bool>(0))? {
         return Ok(false)
     }
+    let upgrade = dnf_game::inventory::upgrade_potion(id, item);
     let effect = item
         .consumable
         .as_ref()
-        .and_then(|r| r.persistent_duration());
+        .and_then(|r| r.persistent_duration()).or(upgrade);
     for (kind, duration) in [
         (
             0,
-            if cool.maintenance[2] || dnf_game::inventory::fatigue_recovery(id, item).is_some() {
+            // InventoryHandlers.cs 1103…1122，未写 [cool time] 的 COS 仍按十秒计。
+            if item.disguise.is_some() && cool.duration_ms == 0 {
+                10_000
+            } else if item.disguise.is_some() || cool.maintenance[2] || upgrade.is_some() || dnf_game::inventory::fatigue_recovery(id, item).is_some() {
                 cool.duration_ms
             } else {
                 0

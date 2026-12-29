@@ -131,6 +131,7 @@ pub(in crate::jobs) fn enchant(
         start,
         duration,
         weapon_types: vec![],
+        alpha_only: false,
         first: phase,
         second: phase,
         change_at: -1,
@@ -173,6 +174,34 @@ pub(crate) struct Taunt {
     pub resistance: ChangeStatus,
     pub resistance_duration: i32,
     pub marker: Arc<EffectClip>,
+}
+
+impl Taunt {
+    // 6E2B53…6E2B78 → D468BC +50 → 578F40，FD63D8[8] 限制同类附加为一份。
+    pub(crate) const CATEGORY: i32 = 8;
+    pub(crate) const ICON: i32 = 0x17;
+
+    /// 5CD190 直接投影角色的失误率，挑衅图形和 +54 图标独立。5CD585 只作用于怪物。
+    pub(crate) fn apply_character(&self, p: &mut PlayerCharacter) -> Result<()> {
+        let r = &mut p.runtime;
+        r.common_skills.replace_foreign(
+            Self::CATEGORY,
+            TAUNT,
+            self.start,
+            self.duration,
+            vec![self.penalty.clone()],
+        );
+        r.common_skills
+            .show_timed_icon(TAUNT, Self::ICON, self.start, r.height)?;
+        r.resources.play(crate::jobs::common::ICON_SOUND);
+        p.objects.effects.push(self.marker.following(
+            self.start,
+            r.position(),
+            [0, 0, r.height + 30],
+            true,
+        )?);
+        Ok(())
+    }
 }
 
 /// 6F9057..6F9202 只有控制者按半径选敌，双方均按施放时的直径播放独立图形。

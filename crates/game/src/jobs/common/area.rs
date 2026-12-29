@@ -27,18 +27,26 @@ pub(crate) fn reduce_damage(damage:i32,percent:i32)->i32 {
 }
 
 impl AreaChange {
-    /// 578F40 将属性和开始图标附给收到效果的活动角色，本人和场景中其他角色走同一入口。
+    /// 4EA520 向其他身份投递时，接收者的同号技能属于独立实例。
     pub(crate) fn apply(self, target: &mut CharacterRuntime) -> Result<()> {
+        self.apply_to(target, false)
+    }
+
+    /// 578F40 将属性和开始图标附给收到效果的活动角色，本人和场景中其他角色走同一入口。
+    pub(in crate::jobs) fn apply_to(self, target: &mut CharacterRuntime, own: bool) -> Result<()> {
         if target.hp.dead || self.duration <= 0 {
             return Ok(());
         }
         let c = &mut target.common_skills;
         if let Some(reduction)=self.reduction {
-            c.replace_foreign(self.kind,self.skill,self.start,self.duration,vec![self.change]);
-            c.active.last_mut().unwrap().reduction=Some(reduction);
+            // 6E2A60 的 A1h 属于减伤父对象，6E2AB0、6E2ACF 的移速子项期限和分类都为零。
+            c.replace_foreign(self.kind,self.skill,self.start,self.duration,vec![self.change])
+                .reduction=Some(reduction);
             return Ok(());
         }
-        c.timed_change(self.skill, self.start, self.duration, self.change);
+        // 7867F8、786818 经 D2028C +50 以第 6 类互斥且可驱散，不占受体本职同号技能。
+        c.replace_foreign(self.kind, self.skill, self.start, self.duration, vec![self.change])
+            .bound = own;
         c.show_timed_icon(self.skill, self.icon, self.start, target.height)?;
         target.resources.play(ICON_SOUND);
         target.resources.play(self.sound);
@@ -72,11 +80,17 @@ pub(super) fn icon_layers(
 pub(crate) struct TimedIcon {
     clips: Arc<[EffectClip]>,
     pub visuals: Vec<Visual>,
+    slot: i32,
     icon: i32,
     ending: bool,
 }
 
 impl TimedIcon {
+    /// 5790D0 通过 +7C 查询仍在播放的附加图标。入场与离场之间不占位置。
+    pub(super) fn slot(&self) -> Option<i32> {
+        (!self.visuals.is_empty()).then_some(self.slot)
+    }
+
     /// 5790D0 按仍在播放的图标数设置怪物头顶层次，只共享施法者已经装载的 ANI。
     pub(crate) fn new(
         source: &CommonSkills,
@@ -91,6 +105,7 @@ impl TimedIcon {
         let mut value = Self {
             clips: source.clips.clone(),
             visuals: vec![],
+            slot,
             icon,
             ending: false,
         };
@@ -111,6 +126,7 @@ impl TimedIcon {
         }
         self.visuals.retain(|v| !v.animation.finished);
         if !self.ending && (1..=1200).contains(&end.wrapping_sub(now)) {
+            self.slot = slot;
             icon_layers(
                 &self.clips,
                 &mut self.visuals,

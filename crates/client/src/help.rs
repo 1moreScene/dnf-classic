@@ -17,7 +17,7 @@ pub(crate) enum HelpAnchor {
     Above([i32; 2]),
     AboveRight([i32; 2]),
     AbovePointer([i32; 2]),
-    ActiveStatus,
+    ActiveStatus { automatic: bool },
 }
 
 #[derive(Clone)]
@@ -105,33 +105,46 @@ impl Scene {
         cursor_visible: bool,
         window: Option<(usize, usize)>,
     ) -> Result<Option<HelpReport>> {
-        let Some(pointer) = self
-            .pointer
-            .filter(|_| self.window_focused && cursor_visible)
-        else {
+        if !self.window_focused {
             return Ok(None);
-        };
-        let help = self.help_texts.iter().rev().find(|help| {
-            let index = help.owner.index();
-            let state = &self.states[index];
-            let [x, y] = state.position;
-            !help.text.is_empty()
-                && window.map_or_else(
-                    || self.control_window(index).is_none(),
-                    |(first, end)| (first..end).contains(&index),
-                )
-                && index >= self.modal_start
-                && state.alive
-                && state.visible
-                && !state.disabled
-                && self.window_allows_hover(index, pointer)
-                && contains(
-                    self.hud_rect(
-                        index,
-                        [x + help.rect[0], y + help.rect[1], help.rect[2], help.rect[3]],
-                    ),
-                    pointer,
-                )
+        }
+        let pointer = self.pointer.filter(|_| cursor_visible);
+        let hovered = pointer.and_then(|pointer| {
+            self.help_texts.iter().rev().find(|help| {
+                let index = help.owner.index();
+                let state = &self.states[index];
+                let [x, y] = state.position;
+                !help.text.is_empty()
+                    && window.map_or_else(
+                        || self.control_window(index).is_none(),
+                        |(first, end)| (first..end).contains(&index),
+                    )
+                    && index >= self.modal_start
+                    && state.alive
+                    && state.visible
+                    && !state.disabled
+                    && self.window_allows_hover(index, pointer)
+                    && contains(
+                        self.hud_rect(
+                            index,
+                            [x + help.rect[0], y + help.rect[1], help.rect[2], help.rect[3]],
+                        ),
+                        pointer,
+                    )
+            })
+        });
+        // A4FAA7..A4FB09 仅在没有其他说明窗时按登记顺序显示 80h。悬停和模态窗口优先。
+        let help = hovered.or_else(|| {
+            if window.is_some() || self.has_floating_window() || self.modal_start != 0 {
+                return None;
+            }
+            self.help_texts.iter().find(|help| {
+                if !matches!(help.anchor, HelpAnchor::ActiveStatus { automatic: true }) {
+                    return false;
+                }
+                let state = &self.states[help.owner.index()];
+                state.alive && state.visible && !state.disabled && !help.text.is_empty()
+            })
         });
         let Some(help) = help else { return Ok(None) };
         let index = help.owner.index();
@@ -144,7 +157,7 @@ impl Scene {
             (left - offset, bottom)
         };
         let (left, bottom) = match help.anchor {
-            HelpAnchor::ActiveStatus => {
+            HelpAnchor::ActiveStatus { .. } => {
                 let clip = canvas.clip(None);
                 let rect = crate::game_ui::draw_active_status_popup(
                     assets,
@@ -164,6 +177,7 @@ impl Scene {
             HelpAnchor::Above(at) => above(at, box_width / 2),
             HelpAnchor::AboveRight(at) => above(at, box_width),
             HelpAnchor::AbovePointer([dx, dy]) => {
+                let Some(pointer) = pointer else { return Ok(None) };
                 (pointer[0] + dx - box_width / 2, pointer[1] + dy)
             }
         };

@@ -277,6 +277,9 @@ impl AvatarRules {
             let mut stackable = Stackable::read(path.clone(), &fields)
                 .with_context(|| format!("stackable {id}: {path}"))?;
             stackable.install_use_factory(id);
+            if stackable.kind == "[waste]" && let Some(coin) = FortuneCoin::read(id, &fields)? {
+                stackable.consumable.get_or_insert_with(Default::default).coin = Some(coin);
+            }
             stackable.cera_voucher = super::consumable::cera_voucher(id, &fields);
             // 客户端、频道与 APC 共用物品工厂的恢复参数，保留原始 STK 标签。
             if let Some(rule) = RecoveryItem::from_factory(id, &fields)? {

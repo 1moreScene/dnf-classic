@@ -7,6 +7,7 @@ mod cutscene;
 #[cfg(test)]
 mod background_test;
 mod effects;
+mod disguise;
 mod waiting;
 mod draw_order;
 pub(crate) use draw_order::Key as DrawKey;
@@ -161,7 +162,9 @@ pub struct TownScene {
     pub(crate) balloon: crate::game_ui::MessageBalloon,
     pub party: Option<dnf_protocol::party::Party>,
     #[serde(skip)]
-    identities: BTreeMap<u16, dnf_protocol::Character>,
+    identities: BTreeMap<u16, (dnf_protocol::Character, dnf_protocol::town::Disguise)>,
+    #[serde(skip)]
+    disguise_until: Option<u64>,
     #[serde(skip)]
     private: bool,
     #[serde(skip)]
@@ -425,6 +428,7 @@ impl TownScene {
             balloon: Default::default(),
             party: None,
             identities: BTreeMap::new(),
+            disguise_until: None,
             private: area.is_gate(),
             // 按键历史属于角色会话。保留相反方向的按下顺序，不能在新地图按键号重新排序。
             checker: match previous {
@@ -467,6 +471,8 @@ impl TownScene {
         new.local_level = self.local_level;
         new.local_growth = self.local_growth;
         new.appearances = self.appearances.take();
+        new.effects.costume = self.effects.costume.take();
+        new.disguise_until = self.disguise_until;
         if let Some(motions) = &new.appearances {
             new.career = crate::appearance::career::Effects::load(assets, motions[0].career)?;
         }
@@ -731,6 +737,7 @@ impl MapScene {
         if !fx.path.is_empty() {
             let id=scene.add_control(Control::new(name.to_owned(),screen,Parameters::Animation{path:fx.path.to_owned()})?,assets)?;
             scene.sync_game_animation(id,&fx.animation,!fx.right,fx.scale)?;scene.states[id.index()].animation_alpha=fx.alpha;
+            scene.states[id.index()].animation_overlay=fx.motion_overlay();
             scene.states[id.index()].draw_gate=fx.draw_gate.clone();
         }
         for (index,layer) in layers.iter().enumerate().filter(|(_,a)|a.layer>=0) {
@@ -827,6 +834,9 @@ impl TownScene {
         {
             let [x, y] = player.position();
             changed |= attached.emit_change(particles, now, [x, y, 0])?;
+            if attached.costume.is_some() {
+                continue;
+            }
             changed |= effect.advance(
                 particles,
                 now as i32,
@@ -1605,8 +1615,11 @@ impl TownScene {
             return balloon.draw(scene, assets, font, actor, head);
         }
         let career = other.map_or(&self.career, |user| &user.career);
+        let appearances = effects.costume.as_ref().map(|c| &c.motions).or(appearances);
         let left = motion.facing == MovementDirection::Left;
-        career.draw(scene, assets, &prefix, position, left, true)?;
+        if effects.costume.is_none() {
+            career.draw(scene, assets, &prefix, position, left, true)?;
+        }
         let height = if let Some(appearances) = appearances {
             let appearance = &appearances[usize::from(motion.moving)];
             let start = scene.document().controls.len();
@@ -1641,7 +1654,9 @@ impl TownScene {
             scene.shadows.register(start..scene.states.len(), rest.body_layer, position, [x, y, 0]);
             height
         };
-        career.draw(scene, assets, &prefix, position, left, false)?;
+        if effects.costume.is_none() {
+            career.draw(scene, assets, &prefix, position, left, false)?;
+        }
         effects.draw(scene, assets, &prefix, position, false)?;
         crate::appearance::draw_player_name(
             scene,

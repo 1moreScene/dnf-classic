@@ -104,6 +104,7 @@ impl AttackerDamageProperties {
             [saved.strength, saved.intelligence],
             saved.weapon_attack,
         );
+        result.exorcism_multiplier = attributes.exorcism_multiplier;
         result.critical_hit = attributes.critical_hit;
         result.back_critical_hit = attributes.back_critical_hit;
         result.attack_bonus_percent = saved.attack_bonus_percent.map(|v| v as f32);
@@ -134,6 +135,7 @@ impl AttackerDamageProperties {
             critical_damage_multiplier: 1.,
             attribute_damage_multiplier: 1.,
             final_damage_multiplier: 1.,
+            exorcism_multiplier: None,
             final_damage_bonus_percent: 0.,
             final_damage_addition: 0.,
         }

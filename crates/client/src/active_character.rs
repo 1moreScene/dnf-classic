@@ -19,7 +19,7 @@ pub struct ActiveCharacter {
     pub(crate) rules: DamageRules,
     pub(crate) catalog: Arc<dnf_pvf::equipment::Catalog>,
     pub(crate) equipment_rules: Arc<EquipmentRules>,
-    bonuses: dnf_game::character::equipment::EquipmentBonuses,
+    pub(crate) bonuses: dnf_game::character::equipment::EquipmentBonuses,
     pub(crate) effects: dnf_game::character::equipment_effects::EquipmentEffects,
     pub attack_instances: dnf_game::character::equipment_effects::attack::AttackInstances,
     pub(crate) projection: dnf_game::character::equipment_effects::StatusProjection,
@@ -48,6 +48,7 @@ impl ActiveCharacter {
         self.bonuses.refresh_mastery(&mut self.player)?;
         self.bonuses
             .install_attacks(&mut self.player.runtime.resources);
+        self.player.runtime.sync_bullet_guard(self.attack_instances.guarding());
         let (_, doc) = dnf_pvf::character::Document::for_job(archive, character.job)?;
         let mut attributes = self.base_attributes(&doc, character, details, outdated)?;
         self.bonuses.apply(&mut attributes)?;
@@ -133,7 +134,7 @@ impl ActiveCharacter {
             .context("local character details missing on town entry")?;
         let mut active =
             Self::from_assets(assets, character, details, data.stats_outdated, now_ms)?;
-        active.sync_gravity(data)?;
+        active.sync_inventory(data)?;
         let info = data.skill_info.as_ref().context("missing SKILL_INFO")?;
         if details.skills.len() == info.skills.len()
             && info
@@ -171,6 +172,7 @@ impl ActiveCharacter {
             let mut attributes = self.base_attributes(&doc, character, details, data.stats_outdated)?;
             self.bonuses.apply(&mut attributes)?;
             self.bonuses.install_attacks(&mut self.player.runtime.resources);
+            self.player.runtime.sync_bullet_guard(self.attack_instances.guarding());
             self.projection.rebase(&mut attributes)?;
             self.player.runtime.attributes = attributes;
             self.player.on_attributes_changed(in_dungeon, false)?;
@@ -251,7 +253,6 @@ impl ActiveCharacter {
         let (_, doc) = dnf_pvf::character::Document::for_job(archive, character.job)?;
         result.player.runtime.attributes =
             CharacterAttributes::from_session(&doc, character, details, stats_outdated)?;
-        result.install_effect(archive, details, &doc)?;
         result
             .bonuses
             .install_modifiers(&mut result.player.skill_environment.modifier);
@@ -268,6 +269,8 @@ impl ActiveCharacter {
         result
             .bonuses
             .apply(&mut result.player.runtime.attributes)?;
+        // 投影的基准须包括装备本身，后续光环刷新不得冲掉武器和防具属性。
+        result.install_effect(archive, details, &doc)?;
         result.player.on_attributes_changed(false, false)?;
         // 原 51F090 安装对象类型与 UID；4DF48B..4DF4A2 使用 0x111，频道角色 UID 沿用详细通知身份。
         result.player.runtime.network_identity = Some([0x111, details.actor_id]);
@@ -309,8 +312,10 @@ impl ActiveCharacter {
         self.player.on_attributes_changed(false, false)
     }
 
-    /// 同步本人两个物品空间，其他角色没有金库快照，不能套用本人的仓库重量。
-    pub(crate) fn sync_gravity(&mut self, data: &PlayerData) -> Result<()> {
+    /// 由频道确认的库存和穿戴变更同步技能材料、快捷栏和重力装备。重量另计本人金库。
+    pub(crate) fn sync_inventory(&mut self, data: &PlayerData) -> Result<()> {
+        self.player.skill_environment.inventory.sync_items(&data.inventory);
+        self.attack_instances.inventory_changed(&data.inventory);
         let delta = self.bonuses.refresh_gravity(&self.catalog, data)?;
         self.player.runtime.attributes.armor_ignore_attack[0] += delta;
         Ok(())
@@ -318,9 +323,10 @@ impl ActiveCharacter {
 
     /// 派生装备的挂接和撤销立即更新角色攻击资料，避免重复推进同帧的光环与召唤物。
     pub(crate) fn sync_attack_status(&mut self) -> Result<()> {
+        self.player.runtime.sync_bullet_guard(self.attack_instances.guarding());
         if self.projection.sync_timed(
             &mut self.player.runtime.attributes,
-            self.attack_instances.status_changes(),
+            self.attack_instances.status_changes(self.bonuses.weapon_physical),
         )? {
             self.player.on_attributes_changed(true, false)?;
         }
@@ -336,11 +342,11 @@ impl ActiveCharacter {
     ) -> Result<()> {
         let mut source = None;
         self.attack_instances
-            .install(&self.catalog, &details.equipment, self.player.runtime.resources.now_ms)?;
+            .install_selected(&self.catalog, &details.equipment, &self.bonuses.sets, self.player.runtime.resources.now_ms)?;
         // 4C86EC 卸下立即撤销。调用方稍后重建属性并统一通知角色。
         self.projection.sync_timed(
             &mut self.player.runtime.attributes,
-            self.attack_instances.status_changes(),
+            self.attack_instances.status_changes(self.bonuses.weapon_physical),
         )?;
         let mut best = 0;
         for item in &details.equipment {
@@ -398,12 +404,13 @@ impl ActiveCharacter {
         bonuses.apply(&mut attributes)?;
         self.player
             .change_weapon(archive, &document, bonuses.weapon_index()?)?;
-        self.install_effect(archive, details, &document)?;
-        bonuses.install_attacks(&mut self.player.runtime.resources);
-        bonuses.install_wear(&mut self.player.runtime, &document)?;
-        self.projection.rebase(&mut attributes)?;
-        self.effects.install(&bonuses.effects);
         self.bonuses = bonuses;
+        self.install_effect(archive, details, &document)?;
+        self.bonuses.install_attacks(&mut self.player.runtime.resources);
+        self.player.runtime.sync_bullet_guard(self.attack_instances.guarding());
+        self.bonuses.install_wear(&mut self.player.runtime, &document)?;
+        self.projection.rebase(&mut attributes)?;
+        self.effects.install(&self.bonuses.effects);
         self.player.update_level(attributes.level);
         self.player.runtime.attributes = attributes;
         let level_up = self.pending_level_up == Some(character.level);

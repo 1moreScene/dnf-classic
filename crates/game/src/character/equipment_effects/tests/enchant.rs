@@ -180,7 +180,7 @@ fn equipment_enchant_jewels() -> Result<()> {
         assert_eq!((packet.source, packet.slot, packet.condition), (3, 3, 0));
         let mut peer = EquipmentEffects::default();
         peer.enter(seed, 0, &sources);
-        let restored = peer.receive(packet.clone())?.unwrap();
+        let restored = peer.receive(packet.clone(), 3)?.unwrap();
         assert_eq!(peer.random_index, 0);
         let mut delivered = 0;
         for (effect, duration) in restored.timed_effects() {
@@ -251,7 +251,7 @@ fn equipment_enchant_jewels() -> Result<()> {
         assert_eq!(state.random_index, index + 1);
         let mut wrong = packet.clone();
         wrong.source = 4;
-        assert!(peer.receive(wrong)?.is_none());
+        assert!(peer.receive(wrong, 3)?.is_none());
         let mut replacement = sources.clone();
         let replacement_id = if id == 2540096 { 2540098 } else { 2540096 };
         let marker = replacement
@@ -266,7 +266,7 @@ fn equipment_enchant_jewels() -> Result<()> {
         peer.install(&replacement);
         assert!(!peer.still_equipped(&list[0]));
         peer.install(&[]);
-        assert!(peer.receive(packet)?.is_none());
+        assert!(peer.receive(packet, 3)?.is_none());
         assert!(!peer.still_equipped(&list[0]));
     }
     assert_eq!(count, 6);

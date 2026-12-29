@@ -169,7 +169,7 @@ fn use_feedback() -> Result<()> {
             ..Default::default()
         },
     );
-    // 483D1A：用 HUD 实际登记方法绘制图标装饰。剩 3 秒时仅覆盖 28 × 3 / 10 行。
+    // 483D1A 的遮罩和项目增加的读秒共用通知恢复的截止时间。
     GameUi::mount(&mut assets)?;
     let icon = catalog.icon(1004)?;
     let owner = crate::layout::image(
@@ -182,19 +182,26 @@ fn use_feedback() -> Result<()> {
     )?;
     scene.item_slot(owner, [0, 0], 0, 0, 3, ui.data.inventory.item(0, 3));
     scene.item_route(owner, 0, None, &catalog);
-    let mut canvas = crate::canvas::Canvas::new(28, 28)?;
-    let mut frames = Vec::new();
-    for now in [7000, 10450] {
+    let mut canvas = crate::canvas::Canvas::desktop()?;
+    let mut expected = crate::canvas::Canvas::desktop()?;
+    expected.clear(0);
+    scene.draw_item_decorations(owner.0, &mut assets, &mut font, &mut expected)?;
+    let base = expected.pixels.clone();
+    for now in [7000, 9001, 9999, 10000, 10450] {
         scene
             .items
             .bind_item_cool_times(None, &ui.stackable_cool_times, now);
-        canvas.clear(0xffffff);
-        scene.draw_item_decorations(owner.0, &mut assets, &mut canvas)?;
-        frames.push(canvas.pixels.clone());
+        canvas.clear(0);
+        scene.draw_item_decorations(owner.0, &mut assets, &mut font, &mut canvas)?;
+        expected.pixels.copy_from_slice(&base);
+        crate::game_ui::quickslot::draw_icon_cool_time(
+            &mut assets, &mut font, &mut expected, [0, 0], [rule.duration_ms, 10000 - now],
+        )?;
+        assert!(canvas.pixels == expected.pixels, "冷却恢复 {now}");
+        if now != 10000 {
+            assert_eq!(canvas.pixels == base, now == 10450);
+        }
     }
-    let covered = 28 * (28 * 3000 / rule.duration_ms) as usize;
-    assert_ne!(frames[0][..covered], frames[1][..covered]);
-    assert_eq!(frames[0][covered..], frames[1][covered..]);
     for now in [9999, 10000] {
         assert!(
             ui.inventory_events(

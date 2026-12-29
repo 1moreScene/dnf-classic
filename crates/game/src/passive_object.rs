@@ -13,7 +13,8 @@ mod ghoul_skull;
 mod decoy;
 mod broom_spin;
 mod grappler;
-pub(crate) use grappler::ThrowClips;
+pub(crate) use grappler::{SpikeClips, SpikeTrail, ThrowClips};
+mod graphic_motion;
 mod darksteel;
 mod lotus;
 mod cage;
@@ -142,6 +143,13 @@ pub struct AttachedAnimation {
     pub layer: i32,
 }
 impl AttachedClip {
+    /// 470F5B 对附加动作表的帧也执行 ADDAC0，只修改本次装配持有的剪辑。
+    pub(crate) fn scale_boxes(&mut self, rate: f32) {
+        if rate != 1. {
+            Arc::make_mut(&mut self.clip).scale_boxes(rate);
+        }
+    }
+
     /// AE3770 只遍历动作声明的附层，按未缩放的原剪辑匹配。
     pub(crate) fn owns(&self, clock: &CNRDAnimation) -> bool {
         Arc::ptr_eq(&self.clip, clock.source_clip())
@@ -197,12 +205,18 @@ impl ResourceCheck {
     }
     /// ADE024 将失败的动画标为结束。越过文件边界时也停止该动画，绝不读取缓冲尾部。
     pub(crate) fn animation(&mut self, archive: &Archive, path: &str) -> Result<Option<Arc<AnimationClip>>> {
+        self.animation_source(archive, path)?
+            .map(|ani| AnimationClip::from_animation(&ani).map(Arc::new))
+            .transpose()
+    }
+    /// 主体帧的图像和碰撞资料使用同一次解析，二者对缺失或截断的 ANI 保持相同处理。
+    pub(crate) fn animation_source(&mut self, archive: &Archive, path: &str) -> Result<Option<Animation>> {
         if path.is_empty() || self.missing(archive, path) {
             return Ok(None);
         }
         let bytes = archive.read(path)?;
         match Animation::parse_for_playback(&bytes) {
-            Ok(ani) => Ok(Some(Arc::new(AnimationClip::from_animation(&ani)?))),
+            Ok(ani) => Ok(Some(ani)),
             Err(e) if !self.strict && e.is::<dnf_pvf::ani::BinaryReadError>() => {
                 self.issues.push(format!("{path}: {e:#}"));
                 Ok(None)
@@ -751,6 +765,8 @@ fn graphic_registration()->u64 {
 }
 /// 4BA680 创建的独立 ANI，原对象销毁后仍由场景推进。
 pub struct WorldAnimation {
+    /// 659FF0、65A040 可由创建者和后继物件先后缩短同一独立图形的期限。
+    next_motion: Option<Box<graphic_motion::NextMotion>>,
     /// 698AD0 的延时声音绑定独立图形，主体提前退出时仍能按图形时钟播放。
     delayed_sound:Option<(i32,&'static str)>,
     /// 6C1DE0 前层绘制成功后才允许属性生效；通常的独立图形没有提交回调。
@@ -858,6 +874,7 @@ impl EffectClip {
     /// 按创建瞬间的方向、坐标放置动画，默认随所属对象的绘制批次提交。
     pub fn place(&self, now: i32, position: [i32; 3], right: bool) -> Result<WorldAnimation> {
         Ok(WorldAnimation {
+            next_motion: None,
             delayed_sound:None,
             draw_gate:None,
             registration:graphic_registration(),
@@ -1015,6 +1032,11 @@ impl Projectile {
         doc.particle.axes[0].first = [speed; 2];
         doc
     }
+    /// 509D6A 经 +2CC 传完整 PTL。6CC644、6CC686 由落地和爆炸末帧回收，无需 PTL 寿命。
+    pub(crate) fn ends_on_landing_animation(&self) -> bool {
+        matches!(self.definition.class, factory::Class::CNNugolBall(_))
+    }
+
     /// 怪物投掷物使用 PTL 自身的存活时间。
     pub(crate) fn lifetime(&self) -> Option<i32> {
         self.particle.life
@@ -1421,8 +1443,10 @@ impl PassiveObject {
         };
         let dx = if self.motion.right { 100 } else { -100 };
         let stride = if self.definition.index == 30304 {[0,30]} else {[dx,0]};
-        self.attached.iter().skip(skip).flat_map(move |a| {
-            (0..count).map(move |i| (stride.map(|v|i*v),a))
+        // 6C86A5、6C86CC 先挂同一坐标的两张，再递增段偏移。图像共享时钟，不复制命中。
+        (0..count).flat_map(move |i| {
+            let offset = stride.map(|v| i * v);
+            self.attached.iter().skip(skip).map(move |a| (offset, a))
         })
     }
     /// 控制者仍由发射席位决定，怪物换主不迁移飞行中的物件。
@@ -1842,6 +1866,7 @@ impl PassiveObject {
         }
         self.dead = true;
         self.stop_motion_sound();
+        self.release_spike_trail();
         self.finish_arrow(self.last)?;
         self.frost_disappear()?;
         self.remove_eraser(self.last)?;
@@ -3070,6 +3095,8 @@ pub struct ObjectWorld {
     /// 4ADB1E 的短末动作可能在 16 到达前结束，保留该房已移除来源的原声明与坐标。
     pub(crate) last_sources: Vec<(Candidate, Arc<ObjectDefinition>, ActionTarget)>,
     expected_children: Vec<(Identity, crate::action::Create)>,
+    /// 通知 32 只授权当前房间该角色的一次复活冲击波，切换房间随对象表一起释放。
+    pub(crate) awaiting_revival_blast: bool,
     expected_removals: Vec<lifecycle::RemovalChild>,
     /// 6B7000 销毁产生后继的对象号，发 15 之前必须先让接收端登记对应的 17。
     pub(crate) removal_parents: Vec<Identity>,
@@ -3807,6 +3834,9 @@ impl ObjectWorld {
                     None=>Some(parent),
                 };
                 effect.advance_follow(base);
+            }
+            if effect.next_motion.is_some() {
+                effect.advance_motion(now, &mut self.outputs)?;
             }
             effect.advance(now)?;
             // 698B0E → 4D9A80 查无图主体的已过时长，暂停期间不应按墙上时钟播出尾音。

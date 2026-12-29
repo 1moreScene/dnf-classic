@@ -125,10 +125,9 @@ pub(in crate::jobs) fn enter(
                 duration: 0,
                 restore: None,
                 sound: "",
-                excludes: None,
             });
         } else {
-            buff.apply(r, r.resources.now_ms)?;
+            buff.apply(r, r.resources.now_ms, true)?;
         }
     }
     Ok(())
@@ -153,7 +152,7 @@ pub(in crate::jobs) enum Personal {
 
 impl Personal {
     /// 578F40 依据附加类别替换旧对象，保留目标职业中编号相同的技能。
-    pub(in crate::jobs) fn apply(self, r: &mut CharacterRuntime, now: i32) -> Result<()> {
+    pub(in crate::jobs) fn apply(self, r: &mut CharacterRuntime, now: i32, own: bool) -> Result<()> {
         let flat = |kind, value: f32| ChangeStatus {
             kind,
             percent: false,
@@ -201,11 +200,20 @@ impl Personal {
                 Some("BUFF_SUNCURTAIN"),
             ),
         };
-        let order = r
+        let effect = r
             .common_skills
             .replace_foreign(category, id, now, duration, changes);
-        if id == 30 {
-            r.enchant_light(duration, now, order);
+        let source = own.then_some(id);
+        match self {
+            // 6F7639 只创建 CNEnchantWeapon，5B7D50 将增幅作用于武器。
+            Self::Light { .. } => {
+                let order = effect.order;
+                r.enchant_light(duration, now, order);
+            }
+            // 6F7763、6F780C 将三行一并挂接给目标。
+            Self::Breath { .. } => effect.register_status(category, source, 0),
+            // 6F74ED 的光抗走 D2028C，仅 6F759C 的魔防另走分类零的 CNChangeStatus。
+            Self::Sun { .. } => effect.register_status(0, source, 1),
         }
         r.common_skills.show_timed_icon(id, icon, now, r.height)?;
         r.resources.play(ICON_SOUND);

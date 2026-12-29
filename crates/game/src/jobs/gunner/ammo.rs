@@ -258,8 +258,9 @@ impl BulletBuff {
     }
     /// 719D1F 重装时替换原有附加对象，不把已射出的子弹重新绑定到新等级。
     pub(in crate::jobs) fn apply(self, r: &mut CharacterRuntime, now: i32) -> Result<()> {
+        // 719E01 → DD5824+50 → 57909B 将 +52 置零，支援给队友的银弹沿用同一参数。
         r.common_skills
-            .counted_effect(SILVER, self.count, self.bonus, 15, now, r.height)?;
+            .counted_effect(SILVER, self.count, self.bonus, 15, false, now, r.height)?;
         r.resources.play(crate::jobs::common::ICON_SOUND);
         Ok(())
     }
@@ -322,7 +323,6 @@ pub(in crate::jobs) fn cast(
                     duration: 0,
                     restore: None,
                     sound: "BUFF_SILVERSHOT",
-                    excludes: None,
                 });
             } else {
                 ammo.apply(r, r.resources.now_ms)?;

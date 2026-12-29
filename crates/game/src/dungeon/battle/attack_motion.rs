@@ -52,10 +52,10 @@ pub(super) fn attack_layers(
             offset: if (id,index)==(904,5) {[30,-85]} else {[0; 2]},
         };
         if let Some(clip) = crate::passive_object::AttachedClip::for_motion(pvf, path, &sub)? {
-            motion.attached.push((clip, sub.offset));
+            motion.attached.push(motion_scale::Layer::extra(clip, sub.offset, motion.motion_scale));
         }
     }
-    motion.attached.sort_by_key(|(clip, _)| clip.frame);
+    motion.attached.sort_by_key(|layer| layer.clip.frame);
     Ok(())
 }
 
@@ -228,6 +228,7 @@ impl Parameters {
     ) -> Result<Self> {
         let id = info.monster_index;
         let slots: &[usize] = match id {
+            1085=>&[8,9,10,11,12,13],
             904=>&[0,1,2,6],
             500 | 502 => &[0,1,2,3,4,5,6,7],
             501 => &[0,1,2,3,4,5,6,7,8],
@@ -510,7 +511,14 @@ impl Monster {
         let State::Attack(i)=self.state else{return Ok(())};
         let slot=self.data.skills[i].index;
         if let Some(layers)=self.data.attack_motion.ready.get(&slot){
-            for clip in layers {self.attached.push((clip.start(now,0.)?,[0;2]));}
+            // 504DB4…504DDA 的 +104 末参为一，4BBDBF 按当前动作速度调速。
+            // 第七参为零，保留末帧到 50EFDC 或 50F945 显式摘除。
+            for clip in layers {
+                let mut sub = clip.start(now, 0.)?;
+                sub.clock.change_speed(self.animation.speed_percent, now)?;
+                sub.clock.detach_on_finish = false;
+                self.attached.push((sub, [0; 2]));
+            }
             self.attached.sort_by_key(|(a,_)|a.layer);
         }
         Ok(())
@@ -1136,7 +1144,6 @@ impl Monster {
         }
         let stop = match (id, index) {
             (281, 0 | 1) => self.attack_motion.shots > 20,
-            (50084 | 50505, 4) => true,           // 879785 召唤分支返回站立
             _ => false,
         };
         if stop && controller {

@@ -62,8 +62,33 @@ pub(super) struct Parameters {
     pub(super) feedback: crate::object_feedback::CommandFeedback,
     pub(super) eat: Motion,
     flash: Option<Motion>,
-    death: Option<EffectClip>,
+}
+
+pub(super) struct Death {
+    body: EffectClip,
     glow: Option<EffectClip>,
+}
+
+impl Death {
+    /// 82B270 和 82BAD0 均清空主体并独立登记死亡图形。后者另对动画按 D0 调用 ADDAC0。
+    pub(super) fn load(pvf: &Archive, id: u16) -> Result<Option<Box<Self>>> {
+        let path = match id {
+            60006 => "monster/spirit/magewateranimation/die.ani",
+            _ if native_rtti::naias(id.into()) => "monster/spirit/wateranimation/die.ani",
+            602 => "monster/spirit/darkanimation/die.ani",
+            603 => "monster/spirit/lightanimation/die.ani",
+            60008 => "monster/spirit/magedarkanimation/die.ani",
+            60009 => "monster/spirit/magelightanimation/die.ani",
+            _ if native_rtti::soul_eter(id) => "monster/spirit/souleteranimation/die.ani",
+            _ => return Ok(None),
+        };
+        Ok(Some(Box::new(Self {
+            body: EffectClip::load(pvf, path)?,
+            glow: (id == 603)
+                .then(|| EffectClip::load(pvf, "monster/spirit/lightanimation/dieglow.ani"))
+                .transpose()?,
+        })))
+    }
 }
 
 impl Parameters {
@@ -89,16 +114,6 @@ impl Parameters {
             let key = equipment.cache(pvf, path, 0)?;
             equipment.activate(&key, true)?;
         }
-        let death = match id {
-            // 82B41A 先检查 CNNaias 的 RTTI，再比较模板 60006。
-            60006 => Some("monster/spirit/magewateranimation/die.ani"),
-            _ if class == Class::Naias => Some("monster/spirit/wateranimation/die.ani"),
-            602 => Some("monster/spirit/darkanimation/die.ani"),
-            603 => Some("monster/spirit/lightanimation/die.ani"),
-            60008 => Some("monster/spirit/magedarkanimation/die.ani"),
-            60009 => Some("monster/spirit/magelightanimation/die.ani"),
-            _ => None,
-        };
         Ok(Some(Arc::new(Self {
             class,
             equipment,
@@ -109,10 +124,6 @@ impl Parameters {
             } else {
                 None
             },
-            death: death.map(|path| EffectClip::load(pvf, path)).transpose()?,
-            glow: (id == 603)
-                .then(|| EffectClip::load(pvf, "monster/spirit/lightanimation/dieglow.ani"))
-                .transpose()?,
         })))
     }
 
@@ -205,6 +216,21 @@ impl Monster {
 
     /// 82B270 统一处理攻击、吞食和死亡。82BCA0 为光精灵的第二槽另挂 ETC3。
     pub(super) fn enter_lower_spirit(&mut self, now: i32) -> Result<()> {
+        if self.state == State::Down && let Some(death) = &self.data.spirit_death {
+            let mut effect = death.body.independent(now, self.position(), self.right)?;
+            effect.scale = self.data.motion_scale;
+            if let Some(glow) = &death.glow {
+                effect.attached.push(AttachedAnimation {
+                    offset: [0; 2],
+                    scale: 1.,
+                    ground: false,
+                    path: glow.path.to_owned(),
+                    clock: glow.start(now)?,
+                    layer: 100,
+                });
+            }
+            self.objects.effects.push(effect);
+        }
         let Some(p) = self.data.lower_spirit.clone() else {
             return Ok(());
         };
@@ -237,20 +263,6 @@ impl Monster {
                     Class::Wisp => "LIGHTSOUL_DMG",
                 };
                 self.native.sound_groups.push((-1, Some(tag)));
-                if let Some(clip) = &p.death {
-                    let mut effect = clip.independent(now, self.position(), self.right)?;
-                    if let Some(glow) = &p.glow {
-                        effect.attached.push(AttachedAnimation {
-                            offset: [0; 2],
-                            scale: 1.,
-                            ground: false,
-                            path: glow.path.to_owned(),
-                            clock: glow.start(now)?,
-                            layer: 100,
-                        });
-                    }
-                    self.objects.effects.push(effect);
-                }
             }
             _ => {}
         }

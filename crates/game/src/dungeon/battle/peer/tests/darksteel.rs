@@ -56,6 +56,7 @@ fn noirpera_darksteel_weight_lifetime()->Result<()> {
     let gate=battle.draw_change_graphics().find_map(|g|g.draw_gate.clone()).context("missing frame two draw gate")?;
     assert_eq!(p.runtime.appendages.changes().count(),0);gate.commit();gate.commit();
     let changes=p.runtime.appendages.changes().collect::<Vec<_>>();assert_eq!(changes.iter().map(|c|c.kind).collect::<Vec<_>>(),[11,8]);assert!(changes.iter().all(|c|c.percent && c.value==-70.));
+    assert_eq!(p.runtime.appendages.status_changes(2000).count(),0);
     battle.advance_darksteel_weight(&mut p,&[],2000)?;let loops=battle.draw_change_graphics().collect::<Vec<_>>();assert_eq!(loops.len(),2);assert!(loops.iter().all(|g|g.path!=start));
     battle.advance_darksteel_weight(&mut p,&[],10000)?;assert!(battle.draw_change_graphics().next().is_none());assert_eq!(p.runtime.appendages.changes().count(),0);
     battle.monsters[0].darksteel.weight_target=Some((target,10000));battle.advance_darksteel_weight(&mut p,&[],10000)?;battle.clear_darksteel_weight(&mut p);assert!(battle.draw_change_graphics().next().is_none());

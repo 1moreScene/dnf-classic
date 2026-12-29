@@ -728,6 +728,26 @@ impl Ordnance {
 }
 
 impl PlayerCharacter {
+    /// 704FC0..70509C 与 728FD0 按已学技能和实际余弹绘制。71822C 记录下一次投掷时刻。
+    pub(in crate::jobs) fn grenade_gauge(&self) -> Option<crate::jobs::common::CountedGauge> {
+        let r = &self.runtime;
+        let loaded = self.ordnance.as_ref()?;
+        if !r.controlling || loaded.count <= 0 || r.skills.skills.get(&GRENADE)?.level <= 0 {
+            return None;
+        }
+        Some(crate::jobs::common::CountedGauge {
+            slot: 0,
+            icon: 0,
+            elapsed: 0,
+            duration: 0,
+            stock: loaded.count,
+            // 7013D8 的初始可投掷时刻在当前时间之前一秒。
+            highlight_ms: loaded.next.map_or(1000, |next| r.resources.now_ms.wrapping_sub(next)),
+            fade: true,
+            red: false,
+        })
+    }
+
     /// 944F0D 用出手资格逐项重算原 PTL、两字附加数据和伤害，错误包不消费正确的一发。
     pub fn receive_grenade_moving(
         &mut self,

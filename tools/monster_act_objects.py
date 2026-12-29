@@ -53,9 +53,20 @@ def dependencies(pvf, sources=()):
                                       30068, 30070, 30100, 30200, 30391, 30401, 30402, 40002, 48043, 8541))
     # 7B2C6B、7B2DD5、7B2F66、7B30D0 在换位前后创建同一原版动画。
     todo.append("monster/thief/commonani/changeeffect.ani")
+    # 878FB0、879643 在变犬、移动和还原时直接装入。
+    todo.extend(("monster/thief/hakudoanimation/warpcloud.ani", "monster/thief/hakudoanimation/dogmove.ani"))
+    # 82BB4F 的吞灵者死亡动画独立于 MOB 动作表。
+    todo.append('monster/spirit/souleteranimation/die.ani')
     # 514941…514A51 为脚本霸体创建五份独立动画，IMG 仍通过 ANI 追踪。
     todo.extend('common/commoneffect/animation/newsuperarmor' + suffix + '.ani'
                 for suffix in ('large', 'small', 'smalleff', 'smallback', 'smalleffback'))
+    # 7EE5B9…7EE754 六组跟随粒子。7ED603 排除中心方向，7ED674 创建 30545。
+    # 509C30 的投掷声明另指向球体和定点激光，后者和 30301 共用 ETC 光束。
+    todo.extend(objects[n] for n in (30544, 30545, 30546))
+    todo.extend('monster/nugol/particle/' + name + '.ptl' for name in (
+        'bug-move-kemuri', 'bug-move-stone1', 'bug-move-stone2',
+        'bug-twist-kaze11', 'bug-twist-kaze12', 'bug-twist-kaze13'))
+    todo.extend(f'monster/nugol/particle/needle{i}.ptl' for i in range(1, 10) if i != 5)
     # CNNugolBall 的 6CC71B 在派生构造中安装飞行粒子。
     todo.append('passiveobject/monster/nugol/animation/bug-growl-ball1.ptl')
     # CNDrake 在 7E2CDD、7E313C、7E4819、7E3472 创建。30511 落地另读 30548。

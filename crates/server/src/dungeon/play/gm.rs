@@ -1,6 +1,9 @@
 //! 已鉴权的房间操作。网络客户端不能指定强制死亡来源或免费复活目标。
 use super::*;
-use dnf_protocol::chat::{CHAT, Chat, gm::Command};
+use dnf_protocol::chat::{
+    CHAT, Chat,
+    gm::{Command, ROOM_CLEARED},
+};
 
 impl Session {
     /// 只取已加载房间内激活的敌人。箱子与地图友军不参与清场。
@@ -40,25 +43,41 @@ impl Session {
                 }
             }
             Command::Kill => {
-                let mut targets = state
+                // 登记领主时只包含常驻敌人，先按 UID 结算普通行，再逐个检查领主。
+                let targets = state
                     .alive
-                    .values()
-                    .filter(|m| {
-                        m.is_box_monster == 0 && !state.companions.contains(&m.monster_unique_id)
+                    .iter()
+                    .filter(|&(uid, m)| {
+                        m.is_box_monster == 0
+                            && !state.companions.contains(uid)
+                            && !state.bosses.contains_key(uid)
                     })
-                    .map(|m| {
-                        (
-                            state.bosses.get(&m.monster_unique_id).copied(),
-                            m.monster_unique_id,
-                        )
-                    })
+                    .map(|(&uid, _)| uid)
                     .collect::<Vec<_>>();
-                targets.sort_unstable_by_key(|(boss, _)| boss.is_some());
-                for (boss, uid) in targets {
-                    if boss == Some(false) {
+                let bosses = state
+                    .bosses
+                    .iter()
+                    .map(|(&uid, &checked)| (uid, checked, state.alive.contains_key(&uid)))
+                    .collect::<Vec<_>>();
+                for uid in targets {
+                    self.play_event(store, PlayEvent::BossClear(uid), out)?;
+                }
+                for (uid, checked, alive) in bosses {
+                    // 42 和 127 可分开到达。已结算的领主仅补校验，不重复发放击杀奖励。
+                    if !checked {
                         self.play_event(store, PlayEvent::GmBoss(uid), out)?;
                     }
-                    self.play_event(store, PlayEvent::BossClear(uid), out)?;
+                    if alive {
+                        self.play_event(store, PlayEvent::BossClear(uid), out)?;
+                    }
+                }
+                // 29 只预留条件怪的 UID，频道看不到物件实际释放和席位域召唤。
+                // 即使普通行已清空，也要按 38 的顺序通知本房各控制席核对在场敌人。
+                let receipt = notification(CHAT, Chat::system_body(ROOM_CLEARED)?);
+                if let Some(p) = party {
+                    store.parties.broadcast(p, &receipt);
+                } else {
+                    out.push(receipt);
                 }
             }
             Command::Score { style, value } => {

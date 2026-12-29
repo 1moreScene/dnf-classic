@@ -51,8 +51,10 @@ impl Dispel {
                 percent: false,
             })
             .collect();
+        // 739AC5 每次成功都新建附加，739BCA 的类别为 0，FD63D8[0] 不限制份数。
         r.common_skills
-            .timed_changes(28, r.resources.now_ms, self.boost[2], changes);
+            .append_projection(28, r.resources.now_ms, self.boost[2], changes)
+            .register_skill(0);
     }
 }
 impl Buffs {
@@ -62,6 +64,21 @@ impl Buffs {
         for (_, timer) in &mut self.particles {
             *timer = None;
         }
+    }
+    /// 普通技能和装备触发共用恢复的起始、持续动画。
+    pub(super) fn load_book(&mut self,a:&dnf_pvf::Archive)->Result<()> {
+        if self.book_clips.is_none() {
+            self.book_clips=Some([
+                EffectClip::load(a,"character/mage/effect/animation/mpregenrateupstart.ani")?,
+                EffectClip::load(a,"character/mage/effect/animation/mpregenrateuploop.ani")?,
+            ]);
+        }
+        Ok(())
+    }
+    /// 5A1E60 固定施法者本人。不向未学技能表中写入临时等级。
+    pub(in crate::jobs) fn equipment_book(&mut self,pvf:&dnf_pvf::Archive,r:&mut CharacterRuntime,m:&mut SkillModifierChain,s:&crate::skill::CNRDSkill,level:i32)->Result<()> {
+        self.load_book(pvf)?;
+        self.book_values(r,r.network_identity,[0,1,2,3].map(|i|s.level_data(i,level,Some(m))))
     }
     /// 75209D 第一份恢复指向所选目标。智力增益始终有施法者一份，选中队友再给队友一份。
     fn book(
@@ -88,10 +105,13 @@ impl Buffs {
         } else {
             r.network_identity
         };
-        let now = r.resources.now_ms;
         let s = &r.skills.skills[&41];
-        let [time, mp, duration, intelligence] =
-            [0, 1, 2, 3].map(|i| s.level_data(i, s.level, Some(m)));
+        let values=[0,1,2,3].map(|i|s.level_data(i,s.level,Some(m)));
+        self.book_values(r,target,values)
+    }
+    /// 75209D 后半段统一挂接智力、恢复和图标。
+    fn book_values(&self,r:&mut CharacterRuntime,target:Option<[u16;2]>,[time,mp,duration,intelligence]:[i32;4])->Result<()> {
+        let now=r.resources.now_ms;
         let changes = vec![ChangeStatus {
             kind: 1,
             value: intelligence as f32,
@@ -116,7 +136,8 @@ impl Buffs {
             layers: None,
         });
         r.common_skills
-            .timed_changes(41, now, duration, changes.clone());
+            .personal_changes(0xb1, 41, now, duration, changes.clone(), true)
+            .dispellable = false;
         if let Some(target) = target.filter(|id| Some(*id) != r.network_identity) {
             r.common_skills.party_effect = Some(PartyEffect {
                 nen: None,
@@ -126,7 +147,6 @@ impl Buffs {
                 duration,
                 restore: Some(restore),
                 sound: "",
-                excludes: None,
                 bullets: None,
                 recovery_visual: Some(recovery_visual),
             });

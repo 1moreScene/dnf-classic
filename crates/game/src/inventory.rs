@@ -17,18 +17,37 @@ pub fn fatigue_recovery(id: u32, item: &Stackable) -> Option<u16> {
     }
 }
 
-/// 596BC7 构造的已支持物品都要以背包第一堆发送 INCREASE_STATUS。
+/// InventoryHandlers 对应的强化秘药编号。
+pub const UPGRADE_POTION: u32 = 2600025;
+
+/// InventoryHandlers 的城镇强化药只发送命令 47，效果时长由原服按秒指定。
+pub fn upgrade_potion(id: u32, item: &Stackable) -> Option<i32> {
+    (item.kind == "[expert town potion]" && id == UPGRADE_POTION).then_some(1_800_000)
+}
+
+/// 城镇使用时先查背包第一堆，永久道具使用 32，专业药剂从 47 开始。
 pub fn permanent_item(id: u32, item: &Stackable) -> bool {
     permanent_growth(id, item).is_some() || fatigue_recovery(id, item).is_some()
+        || upgrade_potion(id, item).is_some()
 }
 
 /// PermanentItemRules.Entries 的原始增量。SP、经验取整点，属性石保留紧凑记录的十分位。
 pub fn permanent_growth(id: u32, item: &Stackable) -> Option<(dnf_protocol::inventory::IncreaseEffect, u32)> {
     use dnf_protocol::inventory::IncreaseEffect::*;
+    if item.kind == "[waste]" {
+        return match id {
+            42 => Some((RevivalCoin, 1)),
+            7180 => Some((EventCoin, 1)),
+            7181 => Some((EventCoin, 5)),
+            _ => None,
+        };
+    }
     if item.kind != "[etc]" {
         return None;
     }
     Some(match id {
+        // 5958A5 与 596BC7 汇合，PermanentItemRules.Entries 的效果 10。
+        3 | 28 | 109 => (SkillReset, 0),
         1031 => (SkillPoints, 5),
         1034 => (Experience, 100),
         1035 => (Experience, 1_000),
@@ -45,6 +64,12 @@ pub fn permanent_growth(id: u32, item: &Stackable) -> Option<(dnf_protocol::inve
         1046 => (AllResistance, 10),
         _ => return None,
     })
+}
+
+/// 58A2E2、58A311 的两种城镇外观由频道和本机按同一 STK 转换。
+pub fn disguise_target(item: dnf_pvf::equipment::DisguiseItem) -> dnf_protocol::town::Disguise {
+    use dnf_protocol::town::Disguise;
+    if item.npc { Disguise::Npc(item.target) } else { Disguise::Monster(item.target) }
 }
 
 /// 4C73F0 的公共限制和 486370 的主背包首堆查找。锁定首堆时不能跳到后一堆。

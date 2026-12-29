@@ -222,13 +222,7 @@ impl Player {
             )
         })?;
         // 先验证外部帧，失败时保留原播放状态和时间轴所有者。
-        let scaled_span = clock.frame_end_ms.wrapping_sub(clock.frame_start_ms);
-        let within = if scaled_span > 0 {
-            ((f64::from(clock.frame_elapsed_ms()) / f64::from(scaled_span))
-                * visual_frame.delay as f64) as u64
-        } else {
-            0
-        };
+        let within = clock.visual_elapsed_ms(visual_frame.delay);
         self.started = true;
         self.shadow_override = Some(clock.shadow_override.unwrap_or(self.clip.global_shadow));
         self.image_rate = clock.image_rate;
@@ -442,15 +436,15 @@ impl Player {
             return current;
         };
         let t = (self.within as f64 / current.delay as f64).clamp(0.0, 1.0) as f32;
-        for i in 0..2 {
-            current.position[i] = (current.position[i] as f64
-                + ((next.position[i]+self.image_position_offset[i]) as f64 - current.position[i] as f64) * f64::from(t))
-                as i32;
-            // AD7B20 也覆盖插值目标帧，不能向原脚本的比例回弹。
-            if self.image_rate.is_none() {
-                current.scale[i] += (next.scale[i] - current.scale[i]) * t;
-            }
-        }
+        dnf_game::animation::bounds::interpolate_image(
+            &mut current.position,
+            &mut current.scale,
+            next.position,
+            next.scale,
+            self.image_position_offset,
+            self.image_rate,
+            t,
+        );
         current.rotation += (next.rotation + self.rotation - current.rotation) * t;
         let channels = if self.alpha_override.is_some() { 3 } else { 4 };
         for i in 0..channels {

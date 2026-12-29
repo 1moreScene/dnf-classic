@@ -3,6 +3,51 @@ use crate::Reader;
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 
+/// CitrisCompat 将参考服的 229、230 映射为客户端的 E0、E1。
+pub const DISGUISE_REQUEST: u16 = 224;
+pub const DISGUISE_CANCEL: u16 = 225;
+
+/// 424D61、424D6D 的 USERINFO0 外观，零值表示显示原角色。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+pub enum Disguise {
+    #[default]
+    None,
+    Npc(u16),
+    Monster(u16),
+}
+
+impl Disguise {
+    /// 58A342、58A356 以一字节类型和小端目标编号发送。
+    pub fn body(self) -> [u8; 3] {
+        let (kind, target) = match self {
+            Self::None => (0, 0),
+            Self::Npc(id) => (1, id),
+            Self::Monster(id) => (2, id),
+        };
+        let [lo, hi] = target.to_le_bytes();
+        [kind, lo, hi]
+    }
+
+    /// 同一城镇身份可携带多行，读取时只消费当前行的三个字节。
+    pub(crate) fn read(reader: &mut Reader<'_>) -> Result<Self> {
+        Ok(match (reader.u8()?, reader.u16()?) {
+            (0, 0) => Self::None,
+            (1, id) if id != 0 => Self::Npc(id),
+            (2, id) if id != 0 => Self::Monster(id),
+            _ => anyhow::bail!("invalid disguise"),
+        })
+    }
+
+    /// 取消另走 E1，E0 不接受空目标或额外正文。
+    pub fn request(body: &[u8]) -> Result<Self> {
+        let mut reader = Reader::new(body);
+        let target = Self::read(&mut reader)?;
+        ensure!(target != Self::None, "empty disguise request");
+        reader.padding()?;
+        Ok(target)
+    }
+}
+
 pub const CITRIS_COMMAND_142: u16 = 142;
 pub const RECOVER_STAMINA: u16 = 9;
 pub const START_GAME: u16 = 15;

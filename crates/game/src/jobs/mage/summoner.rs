@@ -14,11 +14,11 @@ use crate::{
         skill_control::{
             CastingSkillValues, PlayerSkillControl, PlayerSkillInput, PlayerSkillValues,
         },
-        skill_use::SkillUseOptions,
+        skill_use::{SkillShortcut, SkillUseOptions},
         state::{CastingPhase, CharacterState},
     },
     passive_object::{EffectClip, ObjectWorld},
-    skill::{SkillCollection, SkillModifierChain},
+    skill::{CNRDSkill, SkillCollection, SkillModifierChain},
 };
 use anyhow::{Context, Result, ensure};
 use dnf_protocol::peer::SummonOptions;
@@ -52,14 +52,24 @@ pub(crate) fn count(env: &PlayerSkillEnvironment, index: i32) -> i32 {
 pub(crate) fn costs(
     env: &PlayerSkillEnvironment,
     index: i32,
-    [lower, higher]: [i32; 2],
+    requirements: [i32; 2],
 ) -> Option<Vec<[u16; 2]>> {
     let mut result = Vec::new();
+    has_spirits(env, index, requirements, |id| result.push(id)).then_some(result)
+}
+
+/// 施放预览只核对数量，不逐帧分配对象列表。实际交付沿相同顺序收集身份。
+fn has_spirits(
+    env: &PlayerSkillEnvironment,
+    index: i32,
+    [lower, higher]: [i32; 2],
+    mut accept: impl FnMut([u16; 2]),
+) -> bool {
     for (quantity, upper) in [(lower, false), (higher, true)] {
         if quantity <= 0 {
             continue;
         }
-        let before = result.len();
+        let mut remaining = quantity;
         for &(id, mob) in &env.summoner.spirits {
             let matches = if upper {
                 HIGHER.contains(&mob)
@@ -70,17 +80,18 @@ pub(crate) fn costs(
                     .is_some_and(|i| LOWER[i] == mob)
             };
             if matches {
-                result.push(id);
-            }
-            if result.len() - before == quantity as usize {
-                break;
+                accept(id);
+                remaining -= 1;
+                if remaining == 0 {
+                    break;
+                }
             }
         }
-        if result.len() - before < quantity as usize {
-            return None;
+        if remaining > 0 {
+            return false;
         }
     }
-    Some(result)
+    true
 }
 
 /// 741548、73852F 在读取施法时间和持续时间后分别读取灵魂支配 L0 和 L1。
@@ -90,6 +101,74 @@ fn mastery(skills: &SkillCollection, modifier: &mut SkillModifierChain, column: 
         .get(&75)
         .filter(|s| s.level > 0)
         .map_or(0, |s| s.level_data(column, s.level, Some(modifier)))
+}
+
+/// 741270 追加指令优先于召唤条件，不再消耗资源。
+fn casillas_sword(id: i32, env: &PlayerSkillEnvironment) -> bool {
+    id == 82 && env.summoner.casillas == Some((true, -1))
+}
+
+/// 741270…7417A2 先查总数和介质，再算卡西利亚斯的剩余生命。失败返回原提示编号。
+fn check(
+    s: &CNRDSkill,
+    env: &PlayerSkillEnvironment,
+    [hp, max]: [i32; 2],
+) -> Result<Option<i32>, i32> {
+    let mut modifier = &env.modifier;
+    let index = s.static_data(2, Some(&mut modifier));
+    let limit = s.level_data(2, s.level, Some(&mut modifier));
+    let requirements = [
+        s.static_data(7, Some(&mut modifier)),
+        s.static_data(8, Some(&mut modifier)),
+    ];
+    if count(env, index) >= limit {
+        return Err(if LOWER.contains(&index) || index == 904 {
+            0x837
+        } else {
+            1
+        });
+    }
+    if !has_spirits(env, index, requirements, |_| {}) {
+        return Err(if requirements[0] > 0 { 0x838 } else { 0x1de2 });
+    }
+    if s.index != 82 {
+        return Ok(None);
+    }
+    let spent = s
+        .level_data(4, s.level, Some(&mut modifier))
+        .wrapping_mul(max)
+        / 100;
+    if hp <= spent {
+        return Err(0xe0f);
+    }
+    Ok(Some(hp.wrapping_sub(spent)))
+}
+
+/// 快捷键使用绘制时的当前生命值，不能沿用上一帧输入前的扣血快照。
+pub(in crate::jobs) fn shortcut(
+    s: &CNRDSkill,
+    r: &CharacterRuntime,
+    env: &PlayerSkillEnvironment,
+) -> Option<SkillShortcut> {
+    if !SKILLS.contains(&s.index) {
+        return None;
+    }
+    if !matches!(
+        r.action.state,
+        CharacterState::Standing | CharacterState::Running
+    ) {
+        return Some(SkillShortcut::Disabled);
+    }
+    if casillas_sword(s.index, env) {
+        return Some(SkillShortcut::InputOnly);
+    }
+    let Ok(max) = r.attributes.integer("[hp max]") else {
+        return Some(SkillShortcut::Disabled);
+    };
+    Some(match check(s, env, [r.hp.value, max]) {
+        Ok(_) => SkillShortcut::Use(SkillUseOptions::STANDARD),
+        Err(_) => SkillShortcut::Disabled,
+    })
 }
 
 /// 741270…7417A2。觉醒追加指令不经过 +78C，也不重复扣除材料和生命。
@@ -103,7 +182,7 @@ pub(super) fn process(
         return Ok(false);
     }
     let env = &mut *input.environment;
-    if id == 82 && env.summoner.casillas == Some((true, -1)) {
+    if casillas_sword(id, env) {
         queue.request(
             CharacterState::for_job(MageState::CasillasSword),
             vec![i32::from(env.facing == MovementDirection::Right)],
@@ -116,41 +195,17 @@ pub(super) fn process(
     let Some(s) = input.skills.skills.get(&id).filter(|s| s.level > 0) else {
         return Ok(false);
     };
-    let index = s.static_data(2, Some(env));
-    let limit = s.level_data(2, s.level, Some(env));
-    let requirements = [s.static_data(7, Some(env)), s.static_data(8, Some(env))];
-    let mut pay = None;
-    let failure = if count(env, index) >= limit {
-        Some(if LOWER.contains(&index) || index == 904 {
-            0x837
-        } else {
-            1
-        })
-    } else if costs(env, index, requirements).is_none() {
-        Some(if requirements[0] > 0 { 0x838 } else { 0x1de2 })
-    } else if id == 82 {
-        let [hp, max] = env.summoner.hp;
-        let spent = s.level_data(4, s.level, Some(env)).wrapping_mul(max) / 100;
-        pay = Some(hp.wrapping_sub(spent));
-        (hp <= spent).then_some(0xe0f)
-    } else {
-        None
+    let pay = match check(s, env, env.summoner.hp) {
+        Ok(remaining_hp) => remaining_hp,
+        Err(key) => {
+            env.outputs.push(PlayerSkillOutput::SummonNotice(key));
+            return Ok(false);
+        }
     };
-    if let Some(key) = failure {
-        env.outputs.push(PlayerSkillOutput::SummonNotice(key));
-        return Ok(false);
-    }
     let time = input.casting_time(id)?;
     let prepare =
         time.wrapping_mul(100 - mastery(input.skills, &mut input.environment.modifier, 0)) / 100;
-    if !input.use_skill(
-        id,
-        SkillUseOptions {
-            show_alerts: true,
-            consume_mp: true,
-            consume_items: true,
-        },
-    )? {
+    if !input.use_skill(id, SkillUseOptions::STANDARD)? {
         return Ok(false);
     }
     input.environment.summoner.pay = pay;

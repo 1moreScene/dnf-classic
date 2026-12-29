@@ -583,17 +583,28 @@ impl FieldContact {
         }
     }
 
+    /// 631850 给角色同一份 CNSlowAndLowJump，6319E4 以 6Fh 挂接，离池时随接触记录撤销。
+    pub fn status_changes(&self) -> &'static [dnf_pvf::equipment::ChangeStatus] {
+        use dnf_pvf::equipment::ChangeStatus;
+        if self.swamp.is_none() {
+            return &[];
+        }
+        &[
+            ChangeStatus { kind: 11, percent: true, value: -40. },
+            ChangeStatus { kind: 8, percent: true, value: -40. },
+        ]
+    }
+
     /// 631850 先写移动与跳跃两项百分比，只有 211 类型再各乘 0.5。
     pub(crate) fn swamp_changes(
         &self,
         monster: bool,
     ) -> impl Iterator<Item = dnf_pvf::equipment::ChangeStatus> {
-        self.swamp.into_iter().flat_map(move |_| {
-            [11, 8].map(|kind| dnf_pvf::equipment::ChangeStatus {
-                kind,
-                percent: true,
-                value: if monster { -40. * 0.5 } else { -40. },
-            })
+        self.status_changes().iter().cloned().map(move |mut change| {
+            if monster {
+                change.value *= 0.5;
+            }
+            change
         })
     }
 

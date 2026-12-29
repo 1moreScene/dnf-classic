@@ -216,7 +216,7 @@ pub(super) fn stationary(pvf: &Archive, id: u16) -> Result<BTreeMap<u16, Arc<Obj
         _ if native_rtti::titan(id) => &[48043u16][..],
         _ if native_rtti::hela(id) => &[30320u16][..],
         50004 => &[30043u16][..],
-        76 | 78 => &[30022u16][..],
+        id if matches!(id, 76 | 78) || native_rtti::tau_beast(id) => &[30022u16][..],
         77 | 61140 => &[30055u16][..],
         3001 => &[30068u16][..],
         3000 => &[48029,46003][..],
@@ -231,6 +231,11 @@ pub(super) fn stationary(pvf: &Archive, id: u16) -> Result<BTreeMap<u16, Arc<Obj
         result.insert(index, ObjectDefinition::load(pvf, index.into())?.into());
     }
     Ok(result)
+}
+
+/// 83EC74…83ECCF 只对 X 使用当前朝向，Y 取脚下，Z 传零。收发共用落点。
+pub(super) fn tau_impact([x, y, _]: [i32; 3], right: bool) -> [i32; 3] {
+    [x + if right { 110 } else { -110 }, y, 0]
 }
 
 /// 7FF841、7FFBAD 和 7FFB48 的创建位置。收发两端共用同一份图宽和方向计算。
@@ -556,6 +561,8 @@ impl Monster {
             _ => (),
         }
         let (index, level, count) = match (id, slot) {
+            // 83EC8F 的控制权检查只包围 4FA3A0，震屏与声音各端独立执行。
+            (_, 0) if native_rtti::tau_beast(id) && n == 0 && frame == 4 => (30022, 0, 1),
             (_, 2) if native_rtti::titan(self.info.monster_index) && n == 0 && frame == 11 => (48043, 0, 1),
             (50004, 4) if n == 0 && self.animation.finished => (30043, 0, 1),
             (3001, 2) if n < 4 && frame == 2 + n => (30068, 10, n + 1),
@@ -567,6 +574,7 @@ impl Monster {
         let def = self.data.attack_motion.stationary[&index].clone();
         for j in n..count {
             let pos = match (id, slot) {
+                (_, 0) if index == 30022 => tau_impact([x, y, z], self.right),
                 (50004, 4) => [x + dir * 30, y, z],
                 (3001, 2) => [tx + dir * (j as i32 - 2) * 40, ty, 0],
                 (3001, 3) => [
@@ -636,6 +644,20 @@ impl Monster {
             return Ok(());
         };
         let slot = self.data.skills[i].index;
+        // 83EBDF…83ED04 的 +300C 独立于 15h 创建计数，观察端先收到冲击波也要震屏。
+        if native_rtti::tau_beast(self.info.monster_index) && !self.native.fired {
+            let shake = match (slot, frame) {
+                (0, 4) => {
+                    self.native.sounds.push("TAU_GROUND_HIT");
+                    [2, 500]
+                }
+                (2, 1) => [5, self.animation.scaled_duration_ms()],
+                _ => return Ok(()),
+            };
+            self.native.fired = true;
+            self.objects.outputs.push((0, self.position(), self.right, crate::action::Command::Shake(shake)));
+            return Ok(());
+        }
         let effects = &self.data.attack_motion.effects;
         if effects.is_empty() {
             return Ok(());

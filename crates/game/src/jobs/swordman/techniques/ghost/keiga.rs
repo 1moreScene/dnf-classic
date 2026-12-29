@@ -44,7 +44,8 @@ impl Techniques {
         };
         let now = r.resources.now_ms;
         let slots = &self.ghost.stages[&84][stage];
-        if r.common_skills.active(84) && !r.hp.dead {
+        // 5C80C0 的四层消失属于 +20，不能在死亡但仍有效时提前销毁。
+        if r.common_skills.active(84) {
             if stage == 0 {
                 let first = &mut fx.animations[slots[0]].animation;
                 first.advance(now)?;

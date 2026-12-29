@@ -82,6 +82,9 @@ pub struct EquipmentBonuses {
     /// 46B7D0 属性计算使用的武器及其子类型。动作和技能请调用 weapon。
     pub weapon_kind: usize,
     pub weapon_id: u32,
+    /// 实际第九槽 +FC 的 +90，只含本件品质，不含附魔、强化、套装及其他属性来源。
+    pub weapon_physical: i32,
+    weapon_strength: i32,
     wear_slots: u32,
     worn_ids: [u32; 23],
     /// 4DC350 从实际穿戴部位的 +FC 取值，与损坏后的攻防替身分开。
@@ -259,6 +262,19 @@ impl EquipmentRules {
             self.variation
                 .apply(&mut fields, id, slot, instance.map_or(0, |i| i.additional))?;
             let ability = Ability::from_fields(&fields)?;
+            if slot == 9 && let Some(actual) = item {
+                if instance.is_some() {
+                    result.weapon_strength=ability.values.get("[physical attack]").copied().unwrap_or_default();
+                    result.weapon_physical = ability.equipment_physical_attack.map_or(0, |row| row[0]);
+                } else if super::equipment_effects::attack::AttackInstances::uses_quick_slots(actual.id)
+                    || worn.iter().any(|v| v.slot==18 && v.id==24081) {
+                    // 4DEB40 只过滤默认实例。46B821 的破损替身不改写 +1DB0 所指的原件。
+                    let mut original = catalog.item_info(archive, actual.id)?;
+                    self.variation.apply(&mut original, actual.id, slot, actual.additional)?;
+                    result.weapon_strength=original.number("[physical attack]").unwrap_or_default();
+                    result.weapon_physical = original.number("[equipment physical attack]").unwrap_or_default();
+                }
+            }
             let mut attack = EquipmentAttackAbility::from_ability(slot, &ability);
             if let Some(p) = &equ.parameters {
                 result.hp_changes.extend_from_slice(&p.hp_changes);
@@ -566,6 +582,13 @@ impl EquipmentBonuses {
         let mut damage =
             super::equipment_effects::damage::HitConditions::collect(&self.effects, self.job);
         damage.skill_damage = self.skill_damage;
+        damage.specific = super::equipment_effects::specific::Specific::new(
+            &self.worn_ids, &self.sets, self.weapon_physical, self.weapon_strength, self.job,
+        );
+        if self.worn_ids[18]==24081 {
+            damage.counter_weapon=Some([self.weapon_physical,self.weapon_strength]);
+        }
+        damage.specific.bullet_guard=self.worn_ids[16]==20115 && resources.equipment_damage.specific.bullet_guard;
         resources.equipment_damage = damage;
     }
 

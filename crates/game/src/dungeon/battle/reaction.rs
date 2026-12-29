@@ -75,6 +75,7 @@ impl Rules {
                 80..=84 => Some("AMOR_HIT".into()),
                 // 814DE0 → 81001D 为 CNSoldier 写入 +1F7C。
                 id if knights::expeller_start(id).is_some() => Some("AMOR_HIT".into()),
+                id if native_rtti::hakudo(id)=>Some("R_HAKUDO_HIT".into()), // 878F25
                 3000 => Some("R_ZIEG_DMG".into()),
                 3002 => Some("LOTUS_DMG".into()), // 820AAA…820AB5
                 1043 => Some("R_B_RELIGION_DMG".into()),
@@ -184,17 +185,13 @@ impl Monster {
             _ if owner_knockback => usize::from(self.state == State::Knockback(0)),
             _ => (self.reaction.runtime.random_value() & 1) as usize,
         };
-        let mut attack = match self.state {
+        let attack = match self.state {
             State::Attack(i) => self.data.skills[i].attack.clone(),
             _ => None,
         }
         .unwrap_or_default();
-        if attack.hit_attack_type == 2 {
-            attack.hit_attack_type = 3;
-        }
-        attack.knuck_back = 1;
-        let args = DamageRuntime::knockback_arguments(
-            &attack,
+        let args = DamageRuntime::equipment_knockback_arguments(
+            attack,
             facing(self.right),
             index as i32,
             self.data.reaction.rigidity,
@@ -238,11 +235,26 @@ impl Monster {
         else {
             return Ok(());
         };
-        let (next, args) = if down && self.data.down.is_some() {
-            (
-                State::Damage,
-                DamageRuntime::fall_arguments(attack, direction, previous, counter),
-            )
+        let mode = self.training.map(|t| t.reaction).unwrap_or_default();
+        let (next, args) = if (down || mode != super::TrainingReaction::Normal) && self.data.down.is_some() {
+            let mut args = DamageRuntime::fall_arguments(attack, direction, previous, counter);
+            match mode {
+                super::TrainingReaction::Airborne => {
+                    args[1] = DamagePhase::Impact.native_code().into();
+                    // ATK 没有上挑力或要求先向下反弹时，改用原距离型入参，按目标自身身高浮空。
+                    if args[4] <= 0 || attack.bounce != 0 {
+                        args[2] = 0;
+                        args[4] = self.hit_height();
+                    }
+                }
+                super::TrainingReaction::Down => {
+                    args[1] = DamagePhase::Recovery.native_code().into();
+                    args[2] = 0;
+                    args[4] = 0;
+                }
+                super::TrainingReaction::Normal => {}
+            }
+            (State::Damage, args)
         } else {
             let index = match &self.data.damage {
                 [None, None] => return Ok(()),
@@ -540,6 +552,11 @@ impl Monster {
         Ok(entered)
     }
 
+    /// 4CC643 与 4C96BD 在受击结束时查询同一个眩晕槽。
+    pub(super) fn stunned(&self) -> bool {
+        self.statuses.as_ref().is_some_and(|s| s.has(ActiveStatus::Stun))
+    }
+
     /// 4CC623 的状态 3 看硬直时钟，4CC670 的状态 4 看落地与恢复帧。只有控制端请求新状态。
     pub(super) fn finish_reaction(&mut self, now: i32) -> Result<bool> {
         let Some(axes) = self.reaction.axes else {
@@ -553,13 +570,15 @@ impl Monster {
             if now.wrapping_sub(self.reaction.started) < hit.knockback_duration_ms {
                 return Ok(true);
             }
-            self.switch(State::Waiting, now)?;
+            self.switch(if self.stunned() { State::Held } else { State::Waiting }, now)?;
             return Ok(true);
         }
         let phase = self.reaction.phase;
         if phase == DamagePhase::Recovery {
             // 4CCC34 → 4C9660 → 7A6B50 只禁止起身。此前的落地、反弹仍须执行。
-            if self.animation.finished && !self.statuses.as_ref().is_some_and(|s| s.has(ActiveStatus::Sleep)) {
+            if self.animation.finished && self.stunned() {
+                self.switch(State::Held, now)?;
+            } else if self.animation.finished && !self.statuses.as_ref().is_some_and(|s| s.has(ActiveStatus::Sleep)) {
                 if self.dragon_rise(now)? {return Ok(true)}
                 self.switch(
                     if self.data.sitting.is_some() {

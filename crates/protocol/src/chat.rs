@@ -251,3 +251,69 @@ mod tests {
         assert!(!rate.permit("123", start + Duration::from_millis(999)));
     }
 }
+
+/// 4331CF 的独立通知，名字随正文发送，跨频道无需查找街道上的对象。
+pub const MEGAPHONE: u16 = 130;
+
+#[derive(Clone, Copy, Debug)]
+pub struct Megaphone {
+    pub kind: u8,
+    pub slot: u16,
+}
+
+impl Megaphone {
+    /// 58BA1C..58BAD4 的两种消耗型喇叭。类型 15 还需要账号 GM 权限。
+    pub fn from_item(id: u32, slot: u16) -> Option<Self> {
+        Some(Self { kind: match id {36 => 13, 37 => 14, _ => return None}, slot })
+    }
+
+    /// 命令 17 的两个前导整数在喊话模式下改为主背包空间和槽号。
+    pub fn command(self, text: &str) -> Result<Vec<u8>> {
+        ensure!(!is_command(text), "invalid megaphone text");
+        let mut body = vec![self.kind];
+        body.extend(0u16.to_le_bytes());
+        body.extend(u32::from(self.slot).to_le_bytes());
+        put_string(&mut body, &encode(text)?);
+        Ok(body)
+    }
+
+    /// sendMegaphone 保留客户端正文原字节，不接受类型 15、截断的槽号或非零填充。
+    pub fn parse(body: &[u8]) -> Result<(Self, &[u8])> {
+        let mut r = Reader::new(body);
+        let kind = r.u8()?;
+        ensure!(matches!(kind, 13 | 14) && r.u16()? == 0, "invalid megaphone");
+        let slot = r.u32()?.try_into()?;
+        let len = r.u32()? as usize;
+        ensure!((1..=MAX_TEXT_BYTES).contains(&len), "invalid megaphone length");
+        let bytes = r.take(len)?;
+        r.padding()?;
+        let text = decode(bytes)?;
+        ensure!(!text.trim().is_empty() && !text.chars().any(char::is_control) && !is_command(&text),
+            "invalid megaphone text");
+        Ok((Self {kind, slot}, bytes))
+    }
+
+    /// SocialAndMegaphoneHandlers 的 130 正文。角色名和频道均取自连接。
+    pub fn notification(self, channel: u8, actor: u16, name: &str, raw: &[u8]) -> Result<Vec<u8>> {
+        let mut body = vec![self.kind, channel];
+        body.extend(actor.to_le_bytes());
+        put_string(&mut body, &crate::name_bytes(name)?);
+        put_string(&mut body, raw);
+        Ok(body)
+    }
+
+    /// 433222..433264 按原顺序读频道、UID、名字和正文。
+    pub fn receive(body: &[u8]) -> Result<(u8, String, Chat)> {
+        let mut r = Reader::new(body);
+        let kind = r.u8()?;
+        ensure!(matches!(kind, 13..=15), "invalid megaphone notification");
+        let channel = r.u8()?;
+        let actor_id = r.u16()?;
+        let name = r.string(30)?;
+        let len = r.u32()? as usize;
+        ensure!((1..=MAX_TEXT_BYTES).contains(&len), "invalid megaphone length");
+        let text = decode(r.take(len)?)?.into_owned();
+        r.finish()?;
+        Ok((channel, name, Chat { kind, actor_id, text }))
+    }
+}

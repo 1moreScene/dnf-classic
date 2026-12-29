@@ -141,6 +141,11 @@ impl SuperArmorAppendages {
         }
     }
 
+    /// 8388E9 按实例计数，同一角色可以同时持有多份可解除霸体。
+    pub(crate) fn dispellable_count(&self) -> usize {
+        self.active.iter().filter(|a| a.dispellable).count()
+    }
+
     /// 827DB0 选招查询与驱散共用实例的可解除位。
     pub(crate) fn first_dispellable(&self) -> Option<u64> {
         self.active.iter().find(|a| a.dispellable).map(|a| a.order)
@@ -224,9 +229,9 @@ impl SuperArmorAppendages {
 
 impl PlayerCharacter {
     /// 827FD1/6C6CBC 的公共驱散在同一调用中执行附加解除，后续同帧命中立即看见已清的覆盖。
-    pub(crate) fn disenchant(&mut self) -> Result<()> {
+    pub fn disenchant(&mut self) -> Result<()> {
         self.runtime.common_skills.disenchant();
-        self.flush_super_armor()
+        self.flush_dispel()
     }
 
     /// 原附加回调立即播放每个实例的 SUPERARMOR；解除仍按实例执行描边及破碎粒子。

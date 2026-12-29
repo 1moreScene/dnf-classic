@@ -175,6 +175,47 @@ fn gunner_heavy_peer_effects() -> Result<()> {
     assert_eq!(o.attached.len(), 1);
     Ok(())
 }
+/// 拔枪时输入方向，射击的第一帧按攻击完成原指令，不能漏掉这次连按或重复扣费。
+#[test]
+fn gunner_heavy_first_firing_command() -> Result<()> {
+    use crate::character::input::LogicalKey;
+    let a = Archive::open(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
+        &dnf_pvf::KeyMaterial::default(),
+    )?;
+    for job in [2, 5] {
+        let mut p = player_for(&a, job)?;
+        let entries = &mut p.runtime.skill_input.entries;
+        let pos = entries.iter().position(|s| *s == Some(GATLING)).unwrap();
+        entries.swap(0, pos);
+        frame(&mut p, 1, true)?;
+        let mut device = BindingInputContext::default();
+        let b = &p.skill_environment.bindings;
+        let [down,right,attack] = [LogicalKey::Down, LogicalKey::Right, LogicalKey::Attack]
+            .map(|k| b.keys[&(k as i32)].key);
+        let mp = p.usage.mp.value;
+        let mut fired = false;
+        for now in (11..501).step_by(10) {
+            device.primary.set_key(down, now == 11);
+            device.primary.set_key(right, now == 31);
+            device.primary.set_key(attack, fired);
+            let held = p.skill_environment.bindings.sample(&mut device, &mut p.runtime, true);
+            p.update(now, &held, None)?;
+            if fired {
+                let r = &p.runtime;
+                let cmd = r.skills.skills[&GATLING].command_bindings.commands[0];
+                assert!(r.checker.commands[cmd].matched(), "job={job} t={now}");
+                assert_eq!(p.usage.mp.value, mp);
+                break;
+            }
+            fired = p.runtime.pending_request().is_some_and(|q| q.arguments == [GATLING, 1]);
+            p.apply_local_notifications()?;
+        }
+        assert!(fired);
+    }
+    Ok(())
+}
+
 /// 普通与方向分支共用经 PTL 取样的 15，不因换向或重新进入站立而立刻删除子弹。
 #[test]
 fn gunner_heavy_gatling() -> Result<()> {

@@ -1,14 +1,14 @@
 //! 63E080 的对象专用数据、63DFE0 的延迟队列。角色和攻击副本各有独立寿命。
 use super::*;
-use crate::collision::CollisionBox;
+use crate::{collision::CollisionBox, passive_object::visibility::FrameBounds};
 use dnf_protocol::peer::DualSwordHitPacket;
 use std::collections::VecDeque;
 
-struct Pending {
+pub(crate) struct Pending {
     packet: DualSwordHitPacket,
     due: i32,
     offset: [i32; 3],
-    attack: AttackInfo,
+    pub(crate) attack: AttackInfo,
     notify: bool,
 }
 
@@ -18,12 +18,12 @@ pub(crate) struct DualHits {
 }
 
 impl PassiveObject {
-    /// 63E101 在接收时复制主人的攻击。63E47A 默认相对目标保存接触中心。
+    /// 63E101 在接收时复制主人的攻击。63E47A 相对本次指定的主人或目标保存接触中心。
     pub(crate) fn schedule_dual(
         &mut self,
         packet: DualSwordHitPacket,
         mut attack: AttackInfo,
-        target: [i32; 3],
+        reference: [i32; 3],
         now: i32,
         notify: bool,
     ) {
@@ -44,7 +44,7 @@ impl PassiveObject {
         let index=q.partition_point(|v|v.due.wrapping_sub(due)<=0);
         q.insert(index,Pending {
                 due,
-                offset: std::array::from_fn(|i| i32::from(packet.center[i]) - target[i]),
+                offset: std::array::from_fn(|i| i32::from(packet.center[i]).wrapping_sub(reference[i])),
                 packet,
                 attack,
                 notify,
@@ -63,31 +63,22 @@ impl PassiveObject {
         }
     }
 
-    /// 63D8D0 使用目标当下坐标，46FF80 构造零尺寸接触。失去目标时只移除该记录。
-    pub(crate) fn next_dual(
+    /// 63DFE0 每帧只查询到期队首。目标已离场时丢弃该条，命中时交由 13 消费。
+    pub(crate) fn next_dual<T>(
         &mut self,
         now: i32,
-        owner:[i32;3],
-        position: impl FnOnce(Identity) -> Option<[i32; 3]>,
-    ) -> Option<(Identity, CollisionBox)> {
-        let q = &mut self.dual_hits.as_mut()?.pending;
-        if now.wrapping_sub(q.front()?.due) < 0 {
+        find: impl FnOnce(Identity) -> Option<T>,
+    ) -> Option<(T, &Pending)> {
+        let queue = &mut self.dual_hits.as_mut()?.pending;
+        let event = queue.front()?;
+        if now.wrapping_sub(event.due) < 0 {
             return None;
         }
-        let target = q.front()?.packet.target;
-        let Some(point) = position(target) else {
-            q.pop_front();
+        let Some(target) = find(event.packet.target) else {
+            queue.pop_front();
             return None;
         };
-        let point=if q.front()?.packet.follow_owner {owner}else{point};
-        let offset = q.front()?.offset;
-        Some((
-            target,
-            CollisionBox {
-                origin: std::array::from_fn(|i| (point[i] + offset[i]) as f32),
-                size: [0.; 3],
-            },
-        ))
+        Some((target, queue.front()?))
     }
 
     /// 63DEE0 → +1A4 安装独立 ATK，只有已经排入的目标才可接受一次 13。
@@ -112,9 +103,42 @@ impl PassiveObject {
         self.history = Default::default();
         true
     }
+}
 
-    /// 发起命中之前使用同一份 ATK 计算 STUCK，直到实际回调才移出队首。
-    pub(crate) fn dual_attack(&self) -> Option<&AttackInfo> {
-        Some(&self.dual_hits.as_ref()?.pending.front()?.attack)
+impl Pending {
+    /// 63D94A…63DCAB。以主人为参照的追击才按当前受体主体裁定 X 和 Z，Y 仍取原偏移。
+    /// 以受体为参照的追击和无主体动画的分支直接进入 46FF80。
+    pub(crate) fn contact(
+        &self,
+        owner: [i32; 3],
+        target: [i32; 3],
+        right: bool,
+        height: i32,
+        bounds: impl FnOnce() -> Result<Option<FrameBounds>>,
+    ) -> Result<CollisionBox> {
+        let base = if self.packet.follow_owner {
+            owner
+        } else {
+            target
+        };
+        let mut point: [i32; 3] = std::array::from_fn(|i| base[i].wrapping_add(self.offset[i]));
+        if self.packet.follow_owner
+            && let Some(frame) = bounds()?
+        {
+            let (left, right) = if right {
+                (frame.left, frame.right)
+            } else {
+                (frame.right, frame.left)
+            };
+            let [x, _, z] = target;
+            point[0] = point[0]
+                .min(x.wrapping_add(right))
+                .max(x.wrapping_sub(left));
+            point[2] = point[2].min(z.wrapping_add(height)).max(z);
+        }
+        Ok(CollisionBox {
+            origin: point.map(|v| v as f32),
+            size: [0.; 3],
+        })
     }
 }

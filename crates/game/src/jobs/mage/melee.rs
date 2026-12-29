@@ -972,6 +972,11 @@ mod tests {
                 p.friendly_contact(&mut target.runtime);
             }
             if now == 1000 {
+                // DDC94C 的死亡回调不解除鞭挞，受体仍保持原来的两份独立期限。
+                target.runtime.hp.dead = true;
+                crate::jobs::common::advance(&mut target, &Default::default())?;
+                target.runtime.hp.dead = false;
+                assert_eq!(target.runtime.status_changes(now).count(), 0);
                 let common = &mut target.runtime.common_skills;
                 assert_eq!(common.timed_statuses(now).filter(|t| t.0 == 20).count(), 2);
                 assert!(!common.active(20));

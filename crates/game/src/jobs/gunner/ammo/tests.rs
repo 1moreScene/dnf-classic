@@ -171,6 +171,9 @@ fn gunner_ammo_party_and_interrupt() -> Result<()> {
     assert!(!p.runtime.common_skills.active(SILVER));
     let gift = p.runtime.take_party_effect().context("missing gift")?;
     assert!(other.runtime.apply_party_effect(gift, 0));
+    assert!(!other.runtime.common_skills.has_dispellable());
+    other.runtime.common_skills.disenchant();
+    assert!(other.runtime.common_skills.active(SILVER));
     for t in 0..22 {
         assert_eq!(
             other.runtime.common_skills.consume(SILVER, t),
@@ -657,5 +660,39 @@ fn gunner_ammo_temporary_contact() -> Result<()> {
     peer.objects.receive_destroy(packet.identity)?;
     peer.objects.advance(2, peer.runtime.position(), true)?;
     assert_eq!(peer.objects.instances.len(), 1);
+    Ok(())
+}
+
+/// 719E01 与 728A35 的挂接参数相反。查实际施放、驱散、余量和公共 HUD，男女职业各走自己的表。
+#[test]
+fn status_audit_gunner_dispel() -> Result<()> {
+    let archive = Archive::open(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
+        &Default::default(),
+    )?;
+    for job in [2, 5] {
+        let mut p = player_for(&archive, job)?;
+        for (slot, skill) in [SILVER, AIR, SLIDE].into_iter().enumerate() {
+            let start = slot as i32 * 1500 + 1;
+            p.runtime.skill_input.entries[0] = Some(skill);
+            frame(&mut p, start, true)?;
+            assert!(!p.runtime.common_skills.active(skill));
+            for now in (start + 10..=start + 1490).step_by(10) {
+                frame(&mut p, now, false)?;
+            }
+            assert!(p.runtime.common_skills.active(skill));
+            assert_eq!(p.runtime.common_skills.has_dispellable(), skill != SILVER);
+            assert_eq!(p.runtime.status_changes(start + 1490).count(), 0);
+        }
+        p.leave_room_objects(4500)?;
+        let c = &mut p.runtime.common_skills;
+        assert!(c.remove_one_dispellable(&mut vec![]));
+        assert!(c.active(SILVER) && !c.active(AIR) && c.active(SLIDE));
+        c.disenchant();
+        assert!(!c.has_dispellable() && !c.active(SLIDE));
+        assert_eq!(c.consume(SILVER, 4501), Some([-64, 9]));
+        // 两张 SilverBullet.skl 的一级第零列分别为 20 和 21。
+        assert_eq!(c.remaining_stock(SILVER, 4501), if job == 2 { 19 } else { 20 });
+    }
     Ok(())
 }

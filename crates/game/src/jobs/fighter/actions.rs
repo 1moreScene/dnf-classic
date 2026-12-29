@@ -301,6 +301,7 @@ impl Fighter {
         request: ActionEntryRequest,
         modifier: &mut SkillModifierChain,
         effects: &mut PlayerEffects,
+        world: &mut crate::passive_object::ObjectWorld,
         quality: usize,
     ) -> Result<()> {
         if request.state.job::<FighterState>() == Some(FighterState::NenFlower) {
@@ -331,7 +332,7 @@ impl Fighter {
             return self.grappler.enter(r, request, modifier, effects);
         }
         if super::throw::Suplex::handles(request.state) {
-            return self.suplex.enter(r, request, modifier, effects, quality);
+            return self.suplex.enter(r, request, modifier, effects, world, quality);
         }
         if super::whirl::WhirlwindKick::handles(request.state) {
             return self.whirl.enter(r,request,modifier,effects);
@@ -486,7 +487,7 @@ impl Fighter {
             if r.action.state.job::<FighterState>() == Some(FighterState::TryGrab)
                 && let Some(images) = &mut effects.frame_afterimages { images.stop(); }
             self.suplex.holds.throw_cooldown(r,env,state)?;
-            self.suplex.leave(r,state)?;
+            self.suplex.leave(r,state,effects)?;
         }
         if super::grappler::strikes::Strikes::handles(r.action.state) { self.grappler.leave(r,state,effects)?; }
         self.strikes.leave(r, state, env)?;

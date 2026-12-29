@@ -12,6 +12,7 @@ struct Impact {
 
 #[derive(Default)]
 pub(super) struct Instance {
+    pub(super) growth: motion_scale::Growth,
     last: Option<crate::action::Key>,
     found: bool,
     bleeding: bool,

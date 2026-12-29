@@ -43,6 +43,16 @@ pub(super) fn install_stones(db: &crate::db::Connection, id: i64, stats: &mut dn
     Ok(())
 }
 
+/// 礼包和永久物品共用余额的条件更新，失败时由调用者撤销整笔扣料。
+pub(super) fn grant_coins(tx: &Transaction<'_>, owner: i64, old: u32, amount: u32) -> Result<dnf_protocol::inventory::Item> {
+    let additional = old.checked_add(amount).context("revival balance overflow")?;
+    ensure!(tx.execute(
+        "UPDATE character_progress SET revival_coins=?1 WHERE character_id=?2 AND revival_coins=?3",
+        params![additional, owner, old],
+    )? == 1, "stale revival balance");
+    Ok(dnf_protocol::inventory::Item { slot: 1, id: 1, additional, ..Default::default() })
+}
+
 /// ConsumePermanentItem 校验角色余额和表中面值，任一字段超界都撤销整笔消耗。
 fn record_permanent(tx: &Transaction<'_>, id: i64, result: IncreaseStatus, data: &dnf_protocol::player::PlayerData) -> Result<()> {
     if result.effect == IncreaseEffect::SkillPoints {
@@ -275,6 +285,20 @@ impl Session {
             frames.push(crate::quest::available(store, &tx, owner, row.character.level)?);
             result.gained = award.gained;
             frames
+        } else if effect == IncreaseEffect::SkillReset {
+            ensure!(!Store::read_growth(&tx, &mut row)?, "stale character level");
+            let (_, mut frames) = store.reset_lethe_tree(&tx, &mut row, self.actor_id)?
+                .context("cannot reset skills")?;
+            // ResetCharacterSkillsLocked 在单次道具成功时一并清除旧快照，不改变契约期限。
+            tx.execute("DELETE FROM character_lethe WHERE character_id=?1", [owner])?;
+            frames.retain(|f| f.opcode == dnf_protocol::skill::SKILL_INFO);
+            ensure!(frames.len() == 1, "missing reset skill list");
+            frames
+        } else if matches!(effect, IncreaseEffect::EventCoin | IncreaseEffect::RevivalCoin) {
+            let old = data.inventory.currency(1).context("no revival balance")?;
+            let coin = grant_coins(&tx, owner, old, amount)?;
+            ensure!(coin.additional <= i32::MAX as u32, "revival coin limit");
+            vec![crate::avatar::changed(0, vec![coin])?]
         } else {
             ensure!(!Store::read_growth(&tx, &mut row)?, "stale character level");
             record_permanent(&tx, owner, result, data)?;

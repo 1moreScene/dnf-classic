@@ -901,14 +901,14 @@ fn equipment_title_spectrum() -> Result<()> {
         a.caption_height,
         Some(100),
     )?;
-    let mut canvas = Canvas::mobile()?;
+    let mut canvas = Canvas::desktop()?;
     scene.render(&mut assets, &mut font, &mut canvas)?;
     scene.spectra.insert(
         a.layers.len() - 1,
         Spectrum::new(&a, 0, [320, 320, 0], Some(1)).unwrap(),
     );
     let mut sample = |at| -> Result<_> {
-        let mut canvas = Canvas::mobile()?;
+        let mut canvas = Canvas::desktop()?;
         scene.elapsed_ms = at;
         scene
             .spectra
@@ -963,7 +963,7 @@ fn enchant_weapon_layers() -> Result<()> {
         for &index in &appearance.weapon_layers {
             scene.states[index].animation_overlay = overlay;
         }
-        let mut canvas = Canvas::mobile()?;
+        let mut canvas = Canvas::desktop()?;
         scene.render(&mut assets, &mut font, &mut canvas)?;
         Ok(canvas.pixels)
     };
@@ -999,7 +999,7 @@ fn upgrade_weapon_layers() -> Result<()> {
     };
     let motion = AppearanceMotion::load(&mut assets, &actor, "[waiting motion]")?;
     assert!(!motion.weapon_layers.is_empty());
-    let mut retained = Canvas::mobile()?;
+    let mut retained = Canvas::desktop()?;
     for left in [false, true] {
         let mut scene = Scene::from_document(
             "equipment",
@@ -1017,7 +1017,7 @@ fn upgrade_weapon_layers() -> Result<()> {
             retained.begin_frame();
             scene.render_frame(&mut assets, &mut font, &mut retained)?;
             retained.finish_frame();
-            let mut direct = Canvas::mobile()?;
+            let mut direct = Canvas::desktop()?;
             scene.render_frame(&mut assets, &mut font, &mut direct)?;
             assert!(direct.pixels == retained.pixels);
             Ok(direct.pixels)

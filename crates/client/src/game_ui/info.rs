@@ -160,7 +160,7 @@ impl InfoPage {
     }
 }
 
-/// CNRDActiveStatusPopupWindow 的 9E8BC3 分配十列一行，9E84F0 从左上各七像素开始绘制。
+/// CNRDActiveStatusPopupWindow 的 9E8BC3 按行数分配十列，9E84F0 从左上各七像素开始绘制。
 pub(crate) fn draw_active_status_popup(
     assets: &mut Assets,
     font: &mut Font,
@@ -169,9 +169,22 @@ pub(crate) fn draw_active_status_popup(
     text: &str,
 ) -> Result<[i32; 4]> {
     let mut page = InfoPage::default();
-    page.line(text, u32::MAX);
-    let width = 10 * 12;
-    page.rect = [x + 10, y - 10, width + 2 * BORDER, ROW + 2 * BORDER];
+    let mut width = 10 * 12;
+    for line in text.lines() {
+        width = width.max(font.width(line)?);
+        // 9E83D5..9E8469 先画有色数值，再覆盖相同行首的白色标签。
+        if let Some((label, value)) = line.rsplit_once(" : ")
+            && value.starts_with(['+', '-'])
+            && let Ok(amount) = value.trim_end_matches('%').parse::<i32>()
+        {
+            page.add(line, if amount < 0 { 0xff0000ff } else { 0xff00ff00 }, 0);
+            page.line(&format!("{label} : "), u32::MAX);
+        } else {
+            page.line(line, u32::MAX);
+        }
+    }
+    // 9E8BC3..9E8BE6 每增加一行向上移十像素。
+    page.rect = [x + 10, y - 10 * page.rows, width + 2 * BORDER, ROW * page.rows + 2 * BORDER];
     page.draw_page(assets, font, canvas, width, false)?;
     Ok(page.rect)
 }

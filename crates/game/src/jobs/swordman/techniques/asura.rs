@@ -19,7 +19,12 @@ const WAVE_MARK: i32 = 47;
 const MIND_FLASH: i32 = 53;
 use super::super::buff::DOT_AREA;
 
-/// 每个印、每层挫折按获得时刻单独计时，后续触发不改旧层的数值。
+/// 78D2FF、790DD8 已经生效时，波动刻印还要达到关闭等待时间，杀意波动可直接关闭。
+pub(super) fn can_stop(v: &mut Values<'_>, id: i32, age: i32) -> bool {
+    id != WAVE_MARK || age >= v.fixed(id, 3)
+}
+
+/// 每个印按获得时刻单独计时，后续触发不改旧层的数值。
 struct Stack {
     start: i32,
     duration: i32,
@@ -36,12 +41,12 @@ pub(crate) struct WaveEffects {
     first: usize,
     remove: Vec<(usize, [i32; 2], i32)>,
     add: Option<(i32, bool)>,
-    mind: VecDeque<Stack>,
-    regen: VecDeque<Stack>,
     dot: Option<DotArea>,
 }
 
 struct DotArea {
+    /// 792633 敌方伤害父对象的附加次序。清空后等待受体统一结束维持和冷却。
+    order: Option<u64>,
     friendly: CNRDAuraModule,
     enemy: CNRDAuraModule,
     critical: [ChangeStatus; 2],
@@ -53,6 +58,23 @@ struct DotArea {
 }
 
 impl WaveEffects {
+    /// 7926DC 的友方对象不能单独驱散，两个范围共用伤害父对象的驱散顺序。
+    pub(crate) fn dispellable_order(&self) -> Option<u64> {
+        self.dot.as_ref()?.order
+    }
+
+    /// 7FD610 每次只撤销一份，下一次查找应当跳过已经失效的杀意波动。
+    pub(crate) fn disenchant(&mut self) {
+        if let Some(area) = &mut self.dot {
+            area.order = None;
+        }
+    }
+
+    /// 5C2AC0 从父对象失效进入注销，仍需保留本次退出的声音和冷却结算。
+    pub(crate) fn dispelled(&self) -> bool {
+        self.dot.as_ref().is_some_and(|area| area.order.is_none())
+    }
+
     /// 5CB604 结束模式 4，已转为珠子的印不播放自然到期动画。
     fn finish_pull(&mut self) {
         self.marks.clear();
@@ -62,13 +84,9 @@ impl WaveEffects {
         self.first = 0;
     }
 
-    /// 5CB090、786433 的智力、施放速度和 MP 恢复都交给统一属性重算。
+    /// 5CB090 直接投影刻印的智力和施放速度，不经过 5B5FC0。
     pub(crate) fn changes(&self) -> impl Iterator<Item = &ChangeStatus> {
-        self.marks
-            .iter()
-            .chain(&self.mind)
-            .chain(&self.regen)
-            .flat_map(|s| &s.changes)
+        self.marks.iter().flat_map(|s| &s.changes)
     }
 
     /// 5CA470 以两秒一圈的整数角度布置印，投影使用原场景纵轴比例。
@@ -144,7 +162,7 @@ impl CommonSkills {
 
     /// 7819B0 只数类别 10h 的智力层，MP 恢复层不计入无双波门槛。
     pub(crate) fn mind_flash_count(&self) -> i32 {
-        self.waves.mind.len() as i32
+        self.category_clocks(0x10).count() as i32
     }
 }
 
@@ -186,7 +204,7 @@ fn add_mark(
         skills: &r.skills,
         modifier,
     };
-    if r.hp.dead || marks_locked(r) || v.rank(WAVE_MARK) <= 0 {
+    if marks_locked(r) || v.rank(WAVE_MARK) <= 0 {
         return Ok(false);
     }
     if r.common_skills.wave_mark_count() >= v.fixed(WAVE_MARK, 2) {
@@ -239,6 +257,7 @@ pub(crate) fn start_dot_area(
         )
     };
     r.common_skills.waves.dot = Some(DotArea {
+        order: Some(crate::character::appendage_order()),
         friendly: field(),
         enemy: field(),
         critical,
@@ -344,7 +363,8 @@ impl Techniques {
             }
             let skill = &input.skills.skills[&id];
             if let Some(age) = common.sustained_for(id, now) {
-                if id == WAVE_MARK && age < skill.static_data(3, Some(input.environment)) {
+                let mut v = Values { skills: input.skills, modifier: &mut input.environment.modifier };
+                if !can_stop(&mut v, id, age) {
                     return Ok(false);
                 }
                 return input.use_skill(id, SkillUseOptions::NO_COST);
@@ -466,20 +486,19 @@ impl WaveResources {
             skills: &r.skills,
             modifier,
         };
-        let w = &mut r.common_skills.waves;
-        for (queue, column, kind) in [(&mut w.mind, 0, 1), (&mut w.regen, 2, 29)] {
+        for (category, column, kind) in [(0x10, 0, 1), (0xa0, 2, 29)] {
             let limit = v.fixed(MIND_FLASH, column / 2);
             if limit <= 0 {
                 continue;
             }
-            while queue.len() >= limit as usize {
-                queue.pop_front();
-            }
-            queue.push_back(Stack {
-                start: now,
-                duration: v.level(MIND_FLASH, column + 1),
-                changes: vec![change(kind, v.level(MIND_FLASH, column) as f32)],
-            });
+            r.common_skills.capped_skill_change(
+                category,
+                limit as usize,
+                MIND_FLASH,
+                now,
+                v.level(MIND_FLASH, column + 1),
+                change(kind, v.level(MIND_FLASH, column) as f32),
+            );
         }
         let mut animation = CNRDAnimation::new(self.clips["mindflashhead"].clone(), now)?;
         animation.advance(now)?;
@@ -497,15 +516,16 @@ impl WaveResources {
     /// 781B10、77DFDD 各层共用已叠加次数对应的播放速度，最后五百毫秒淡出。
     fn draw_mind(&self, r: &CharacterRuntime, fx: &mut PlayerEffects) -> Result<()> {
         let now = r.resources.now_ms;
-        let mind = &r.common_skills.waves.mind;
-        let Some(last) = mind.back() else {
+        let mut mind = r.common_skills.category_clocks(0x10);
+        let Some((start, duration)) = mind.next_back() else {
             return Ok(());
         };
-        let left = last.duration - now.wrapping_sub(last.start);
+        let count = mind.count() + 1;
+        let left = if duration == 0 { i32::MAX } else { duration - now.wrapping_sub(start) };
         let alpha = (left.clamp(0, 500) * 255 / 500) as u8;
         for (name, back) in [("mindflashunder", true), ("mindflashover", false)] {
             let layer = self.layer(fx, name, now, back, [0, -r.height / 2])?;
-            layer.animation.change_speed(mind.len() as f32 * 50., now)?;
+            layer.animation.change_speed(count as f32 * 50., now)?;
             if layer.animation.finished {
                 layer.animation.seek_to_frame(2, now)?;
                 layer.animation.advance(now)?;
@@ -754,13 +774,7 @@ impl Techniques {
             return Ok(());
         }
         let now = r.resources.now_ms;
-        if r.hp.dead {
-            mark_loop(r, false);
-            stop(r, DOT_AREA);
-            r.common_skills.waves = Default::default();
-            fx.status_layers.clear();
-            return Ok(());
-        }
+        // 5CADA0、5CB620 分开推进生成器与每枚刻印的时钟，死亡本身不触发 +20。
         // 5C25A0、5CA5F0 进入新地图后音频设备已停止原对象组，重启仍有效的附加对象。
         if std::mem::take(&mut r.common_skills.waves.replay_loops) {
             if r.common_skills.waves.dot.is_some() {
@@ -770,9 +784,6 @@ impl Techniques {
         }
         let locked = marks_locked(r);
         let w = &mut r.common_skills.waves;
-        for queue in [&mut w.mind, &mut w.regen] {
-            queue.retain(|s| now.wrapping_sub(s.start) < s.duration);
-        }
         if !locked {
             let expired = w
                 .marks

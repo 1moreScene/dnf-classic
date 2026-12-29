@@ -3,6 +3,7 @@ use super::PriestState;
 use crate::{
     character::{
         StateRequestQueue,
+        change_weapon_color::CNChangeWeaponColor,
         weapon::PriestWeapon,
         action_entry::{ActionEntryRequest, CommonActionState},
         actions::CommonActionControl,
@@ -249,6 +250,10 @@ impl WillDriver {
         if remove {
             self.emitted = true;
             r.skill_effects.priest_13 = false;
+            // 76140F → 77BF50 使用普通附加 +50，只有武器层的 +98 消费，不登记属性行。
+            let fade = CNChangeWeaponColor::fade_in(SKILL, now, 500);
+            r.common_skills.append_projection(SKILL, now, fade.duration, Vec::new());
+            r.resources.weapon_colors.push(fade);
             r.resources.play("PR_RETAKE");
             r.resources.play("WD_WEAPON");
         } else {

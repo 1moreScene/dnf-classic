@@ -200,7 +200,7 @@ pub(crate) struct Techniques {
     rapid_hits: i32,
     ashen: ashen::Ashen,
     pub(crate) landing: landing::Landing,
-    phase: i32,
+    pub(in crate::jobs) phase: i32,
     limit: i32,
     airborne: Option<i32>,
     katana: bool,
@@ -228,8 +228,8 @@ impl Techniques {
         self.phase == 0 || self.phase == 1 && skills.skills.get(&80).is_some_and(|s| s.level > 0)
     }
 
-    /// 只判断动作是否还会读取这个快捷键。输入采样先于动画推进，实际开放帧由 process 判断。
-    pub(crate) fn follow_up(
+    /// 仅为已经开放的技能区分使用、追加按键和消耗，不能在预览时单独开放指令。
+    pub(crate) fn shortcut_usage(
         &self,
         r: &CharacterRuntime,
         id: i32,
@@ -241,14 +241,8 @@ impl Techniques {
         let state = r.action.state;
         let common = &r.common_skills;
         let mut v = Values { skills: &r.skills, modifier };
-        // matched 只在相应动作里临时打开技能查询。不能永久改写 782170 的指令允许表。
         match (state.job::<State>(), id) {
-            (Some(State::TripleSlash), 8) => return Some(if self.can_continue_triple() {
-                Use(SkillUseOptions::STANDARD)
-            } else { Disabled }),
-            (Some(State::RapidMoveSlash), 72) => return Some(if self.can_continue_rapid() {
-                Use(SkillUseOptions::MP_ONLY)
-            } else { Disabled }),
+            (Some(State::RapidMoveSlash), 72) => return Some(Use(SkillUseOptions::MP_ONLY)),
             (Some(State::MoonlightSlash), 77) => return Some(if self.can_continue_moonlight(&r.skills) {
                 InputOnly
             } else { Disabled }),
@@ -263,20 +257,37 @@ impl Techniques {
             _ => {}
         }
         if state == Action::NormalAttack && attack == SwordmanAttackState::UpperSlash && id == 46 {
-            return Some(if v.unlocked(kind, &[(ShortSword, 2)]) { InputOnly } else { Disabled });
+            return Some(InputOnly);
         }
         if state == Action::Casting && id == 74 && self.wave_area.spinning() {
             return Some(InputOnly);
         }
-        if !r.skills.skills.get(&id)?.enabled_for_state {
-            return None;
-        }
-        // 终结技只查询按键，主动关闭与波动眼替代技仍走使用入口，保留冷却和次数判定。
+        // 追加操作在上面已经返回。普通起手先核对职业入口的生命、持续状态和场上对象条件。
+        let hp = r.hp.value;
         match id {
+            2 | 74 if common.wave_mark_count() == 0 => Some(Disabled),
+            23 => {
+                let max = r.attributes.integer("[hp max]");
+                (!max.is_ok_and(|max| hp > sacrifice::cost(&mut v, max))).then_some(Disabled)
+            }
+            64 if hp <= gore::GoreCross::cost(&mut v, r.regeneration_scene.hp_scale) => Some(Disabled),
+            76 => {
+                let age = common.sustained_for(id, r.resources.now_ms);
+                if !berserker::frenzy_allowed(&mut v, hp, age) {
+                    Some(Disabled)
+                } else {
+                    age.map(|_| Use(SkillUseOptions::NO_COST))
+                }
+            }
+            79 if !berserker::rave_allowed(common, hp) => Some(Disabled),
+            81 if !common.active(76) || hp <= outrage::cost(&mut v) => Some(Disabled),
+            87 if !self.ghost.enough => Some(Disabled),
+            // 终结技只查询按键，主动关闭与波动眼替代技仍走使用入口，保留冷却和次数判定。
             82 | 88 if common.active(id) => Some(InputOnly),
             85 if common.meter.as_ref().is_some_and(|m| m.skill == id) => Some(InputOnly),
-            47 | 52 | 76 if common.sustained_for(id, r.resources.now_ms).is_some() =>
-                Some(Use(SkillUseOptions::NO_COST)),
+            47 | 52 => common.sustained_for(id, r.resources.now_ms).map(|age| {
+                if asura::can_stop(&mut v, id, age) { Use(SkillUseOptions::NO_COST) } else { Disabled }
+            }),
             20..=22 if common.active(88) => Some(Use(SkillUseOptions::NO_COST)),
             _ => None,
         }
@@ -1827,65 +1838,38 @@ impl Techniques {
                 skill.set_enabled_for_state(available, &mut r.checker)?;
             }
         }
-        // 上挑首段已关闭普通取消表。必须在指令仲裁前重新开放 46 的末键，
-        // 仅临时改技能允许位会导致快捷键可用而第二次 Z 无法命中。
-        if r.controlling && r.action.state == Action::NormalAttack
-            && attack == SwordmanAttackState::UpperSlash
-        {
-            let mut v = Values { skills: &r.skills, modifier };
-            let open = v.rank(46) > 0
-                && r.resources.motions.motion_snapshot().is_some_and(|m| m.frame >= self.upper_frame)
-                && v.unlocked(kind, &[(ShortSword, 2)]);
-            if let Some(skill) = r.skills.skills.get_mut(&46) {
-                skill.set_enabled_for_state(open, &mut r.checker)?;
+        // 78C6E9 读取 DE9FB4，四个可接续段均从帧 3 开始。78EEC1 只检查猛龙移动段。
+        match r.action.state.job::<State>() {
+            Some(State::TripleSlash) => {
+                r.set_follow_up_frame(8, self.can_continue_triple().then_some(3))?;
             }
+            Some(State::RapidMoveSlash) => {
+                r.set_follow_up_frame(72, self.can_continue_rapid().then_some(2))?;
+            }
+            _ => {}
         }
-        if r.controlling && r.action.state == Action::NormalAttack
-            && let Some(skill) = r.skills.skills.get_mut(&67)
-        {
-            let open = r.common_skills.cancel_requested
-                && r.movement.pause_kind == PauseKind::None
-                && combo_accept_frame.is_some_and(|start| {
-                    r.resources.motions.motion_snapshot().is_some_and(|m| m.frame >= start)
-                });
-            skill.set_enabled_for_state(open, &mut r.checker)?;
+        if r.controlling && r.action.state == Action::NormalAttack {
+            if attack == SwordmanAttackState::UpperSlash {
+                let mut v = Values { skills: &r.skills, modifier };
+                let allowed = v.rank(46) > 0 && v.unlocked(kind, &[(ShortSword, 2)]);
+                r.set_follow_up_frame(46, allowed.then_some(self.upper_frame))?;
+            }
+            let cancel = r.common_skills.cancel_requested && r.movement.pause_kind == PauseKind::None;
+            r.set_follow_up_frame(67, combo_accept_frame.filter(|_| cancel))?;
         }
-        if r.controlling && r.action.state == Action::DashAttack
-            && self.loaded.contains(&11)
-            && let Some(skill) = r.skills.skills.get_mut(&11)
-        {
-            let open = skill.level > 0 && r.resources.motions.motion_snapshot()
-                .is_some_and(|motion| motion.frame >= self.dash_frame);
-            skill.set_enabled_for_state(open, &mut r.checker)?;
+        if r.action.state == Action::DashAttack && self.loaded.contains(&11) {
+            r.set_follow_up_frame(11, Some(self.dash_frame))?;
         }
         Ok(())
     }
 
-    /// 已有连段仅临时允许管理器查询，不改变公共检查器的指令注册状态。
-    fn matched(
-        input: &mut PlayerSkillControl<'_, PlayerSkillEnvironment>,
-        id: i32,
-        enable: bool,
-    ) -> Result<Option<Direction>> {
-        let Some(s) = input.skills.skills.get_mut(&id) else {
-            return Ok(None);
-        };
-        if s.level <= 0 {
-            return Ok(None);
-        }
-        let old = s.enabled_for_state;
-        s.enabled_for_state |= enable;
-        let matched = input.match_skill(id);
-        input.skills.skills.get_mut(&id).unwrap().enabled_for_state = old;
-        matched
-    }
     /// 78C62A 和 78C712 的三段斩每段独立使用技能，并传递本次输入方向。
     fn triple(
         input: &mut PlayerSkillControl<'_, PlayerSkillEnvironment>,
         queue: &mut StateRequestQueue,
         n: i32,
     ) -> Result<bool> {
-        if let Some(dir) = Self::matched(input, 8, n > 0)?
+        if let Some(dir) = input.match_skill(8)?
             && input.use_skill(8, SkillUseOptions::STANDARD)?
         {
             return Ok(queue.request(
@@ -2049,7 +2033,7 @@ impl Techniques {
                     return Ok(true);
                 }
                 State::StandAloneWave if self.phase == 0 => {
-                    if finished || ((Self::matched(input, 62, true)?.is_some() || attack_pressed)
+                    if finished || ((input.match_skill(62)?.is_some() || attack_pressed)
                         && ChargeTime::elapsed(res) >= self.stand_alone.minimum)
                     {
                         queue.request(state, vec![1, self.stand_alone.weight], 0, true, false);
@@ -2082,7 +2066,7 @@ impl Techniques {
                 State::VaneSlash if self.grab.upper() => return Ok(true),
                 State::MoonlightSlash => {
                     if self.can_continue_moonlight(input.skills)
-                        && (Self::matched(input, 77, true)?.is_some() || attack_pressed)
+                        && (input.match_skill(77)?.is_some() || attack_pressed)
                         && c.animation_frame >= 3
                     {
                         queue.request(state, vec![self.phase + 1], 1, true, false);
@@ -2104,7 +2088,7 @@ impl Techniques {
                     }
                     return Ok(true);
                 }
-                State::TripleSlash if self.can_continue_triple() && c.animation_frame >= 3 => {
+                State::TripleSlash => {
                     if Self::triple(input, queue, self.phase + 1)? {
                         return Ok(true);
                     }
@@ -2115,7 +2099,7 @@ impl Techniques {
                         modifier: &mut input.environment.modifier,
                     };
                     if v.unlocked(kind, &[(Katana, 2), (LightSword, 3)])
-                        && (Self::matched(input, 9, true)?.is_some() || attack_pressed)
+                        && (input.match_skill(9)?.is_some() || attack_pressed)
                     {
                         queue.request(state, vec![1], 1, true, false);
                         return Ok(true);
@@ -2266,7 +2250,7 @@ impl Techniques {
             if self.loaded.contains(&23) && input.match_skill(23)?.is_some(){
                 let mut v=Values{skills:input.skills,modifier:&mut input.environment.modifier};
                 let args=sacrifice::args(&mut v);
-                if hp>max_hp*v.fixed(23,0)/100 && basic::request_matched_skill(input,queue,23,Action::Casting,&args)? {return Ok(true);}
+                if hp > sacrifice::cost(&mut v, max_hp) && basic::request_matched_skill(input,queue,23,Action::Casting,&args)? {return Ok(true);}
             }
             for id in [34,76] {
                 if self.loaded.contains(&id) && self.request_blood_cast(id,input,queue,common,res.now_ms,hp)? {
@@ -2351,12 +2335,12 @@ impl Techniques {
                 return Ok(true);
             }
         }
-        if can_buff && common.active(76) && hp>1 && self.loaded.contains(&79)
+        if can_buff && berserker::rave_allowed(common, hp) && self.loaded.contains(&79)
             && self.charge_input.matched(input,79)?
             && basic::request_matched_skill(input,queue,79,Action::for_job(State::BloodyRave),&[0])? {return Ok(true);}
         if can_buff && common.active(76) && self.loaded.contains(&81) && input.match_skill(81)?.is_some() {
             let mut v=Values{skills:input.skills,modifier:&mut input.environment.modifier};
-            if hp>v.level(81,3) && basic::request_matched_skill(input,queue,81,Action::for_job(State::OutRageBreak),&[0])? {return Ok(true);}
+            if hp > outrage::cost(&mut v) && basic::request_matched_skill(input,queue,81,Action::for_job(State::OutRageBreak),&[0])? {return Ok(true);}
         }
         if can_buff && self.loaded.contains(&85) {
             if let Some(m)=common.meter.as_ref().filter(|m|m.skill==85) {

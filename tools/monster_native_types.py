@@ -99,6 +99,8 @@ def source(report):
         ('morgan', 'CNGhoulMorgan', (0x6F4, 0x7E58E0), '7E58E0 在公共两层上附加第三层。'),
         ('lightning_kinol', 'CNLightningKinol', (0x194, 0x852260), '852830、852950 的两组落雷和 852D00 状态参数。'),
         ('vinoshu', 'CNVinoshu', (0x194, 0x83CB50), '83C7D0、83CDF0 按原类读取施法动作和召唤槽。'),
+        ('tau_beast', 'CNTauBeast', (0x194, 0x83EBB0), '83F293 缩放主体，83EBB0 在砸地和咆哮时各触发一次反馈。'),
+        ('hakudo', 'CNThiefHakudo', (0x194, 0x8790C0), '879450 反击瞬移、变犬，879AA0 受击解除。'),
         ('keraha', 'CNKeraha', (0x194, 0x839C10), '8398F0、839A10 的冰针预警沿用同一攻击原槽。'),
         ('dingo', 'CNDingo', (0x194, 0x7E1DD0), '7E1DD0 检查援军与防御，7E26A0 读取各自的恢复量。'),
         ('expeller', 'CNExpeller', (0x194, 0x80AB60), '8149B0 的驱逐者含装备召唤登记，同走 80AB60。'),

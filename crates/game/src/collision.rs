@@ -13,6 +13,12 @@ impl CollisionBox {
             f64::from(self.origin[i]) + f64::from(self.size[i] * 0.5)
         ))
     }
+    /// 6BE920 将即时命中的六个浮点分量向零截断，再各取低十六位。
+    pub(crate) fn temporary_contact(self) -> [i16; 6] {
+        let [x, y, z] = self.origin;
+        let [w, d, h] = self.size;
+        [x, y, z, w, d, h].map(|v| crate::numeric::truncate_i32(f64::from(v)) as i16)
+    }
     /// ANI 六整数依次为起点三轴、尺寸三轴；转为原浮点存储精度。
     pub fn from_bounds(bounds: [i32; 6]) -> Self {
         Self {

@@ -7,15 +7,20 @@ use crate::{
 use dnf_protocol::peer::InputShakePacket;
 
 impl super::ActiveStatuses {
-    /// 528AD0、52988C 只在所需动作内消耗时间。角色和怪物持有同一类异常槽。
+    /// 525CD0、527190 的冰冻和石化立即请求状态九，52988C 的眩晕要等受击结束。
+    pub(crate) fn requires_fixed_pose(&self, reacting: bool) -> bool {
+        if reacting { self.frozen() } else { self.immobilized() }
+    }
+
+    /// 528AD0 等待倒地，5298C9 在首次进入状态九后置 +A8，眩晕中再次受击不重新暂停。
     pub(crate) fn wait_for_action(&mut self, kind: ActiveStatus, ready: bool, now: i32) {
         let slot = &mut self.slots[kind as usize];
         if !slot.is_active() || slot.is_paused() {
             return;
         }
-        if !ready {
+        if !ready && kind == Sleep {
             slot.waiting_at.get_or_insert(now);
-        } else if let Some(at) = slot.waiting_at.take() {
+        } else if ready && let Some(at) = slot.waiting_at.take() {
             for v in &mut slot.instances {
                 v.started = v.started.wrapping_add(now.wrapping_sub(at));
             }
@@ -65,12 +70,12 @@ impl CharacterRuntime {
             states.wait_for_action(kind, state == needed, now);
         }
         let reacting = |s| matches!(s, Knockback | Damage | Dead);
-        let free = !reacting(state) && !pending.is_some_and(reacting);
-        if states.frozen() || (states.has(Stun) && free) {
+        let busy = reacting(state) || pending.is_some_and(reacting);
+        if states.requires_fixed_pose(busy) {
             if state != Down && pending != Some(Down) {
                 self.queue.request(Down, vec![], 0, self.controlling, false);
             }
-        } else if states.has(Sleep) && free {
+        } else if states.has(Sleep) && !busy {
             self.queue
                 .request(Damage, super::ActiveStatuses::sleep_arguments(), 3, self.controlling, false);
         }

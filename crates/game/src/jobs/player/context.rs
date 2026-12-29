@@ -1,11 +1,12 @@
-//! 触屏只为原本可输入的技能提供临时发动键。冷却、消耗、状态与通知仍由角色处理。
-use super::{PlayerCharacter, Profession};
+//! 桌面快捷栏、技能环和临时发动键共用角色的施放条件。预览不触发消耗和通知。
+use super::{PlayerCharacter, Profession, SkillHold};
 use crate::{
     character::{
         player_skill_environment::PlayerSkillEnvironment,
         skill_use::{SkillShortcut, SkillUseEnvironment, SkillUseState},
         state::{CharacterState, DamagePhase, JumpMode, JumpPhase},
     },
+    input::KEYBOARD_SCAN_CODES,
     jobs::common::QUICK,
     skill::CNRDSkill,
 };
@@ -16,6 +17,25 @@ pub struct ContextSkills {
     pub recovery: Option<i32>,
     pub airborne: Option<i32>,
     pub back_step: Option<i32>,
+    pub commands: Option<[ContextCommand; 2]>,
+}
+
+/// 由现有指令派生的动作只持有本角色的指令句柄，桌面和触控共用图标、可用状态和冷却。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ContextCommand {
+    pub(in crate::jobs) handle: usize,
+    pub path: &'static str,
+    pub frame: i32,
+    pub enabled: bool,
+    pub duration_ms: i32,
+    pub remaining_ms: i32,
+}
+
+/// 一次快捷键查询同时提供图标状态、当次 MP 需求和持续按住的进度。
+pub struct ShortcutStatus {
+    pub reason: Option<&'static str>,
+    pub mp: i32,
+    pub hold: Option<SkillHold>,
 }
 
 /// 预览只读取实际库存的首个匹配堆、需求和物品间隔，不提交扣料或触发失败提示。
@@ -38,9 +58,10 @@ fn materials(
                 continue;
             }
             let item = env.resolve_item(item)?;
-            if env
-                .find_item(item)
-                .is_none_or(|stack| stack.quantity < count as u32)
+            if !env.inventory.can_submit()
+                || env
+                    .find_item(item)
+                    .is_none_or(|stack| stack.quantity < count as u32)
             {
                 return Ok(false);
             }
@@ -50,6 +71,21 @@ fn materials(
 }
 
 impl PlayerCharacter {
+    /// 普通栏和扩展栏按绑定表顺序取键，触屏换位不会改变技能的发动键。
+    pub fn shortcut_status(&mut self, id: i32, index: usize) -> ShortcutStatus {
+        let (action, hold) = self.skill_shortcut(id);
+        let (mut reason, mp) = self.shortcut_reason(id, action);
+        let keys = &self.skill_environment.bindings.shortcuts;
+        if keys
+            .get(index)
+            .and_then(|&key| KEYBOARD_SCAN_CODES.get(key as usize))
+            .is_none()
+        {
+            reason = Some("unbound");
+        }
+        ShortcutStatus { reason, mp, hold }
+    }
+
     /// 普通快捷格与上下文按钮共用使用条件。是否绑定设备键由快捷格另查，续按不重复扣费。
     pub fn shortcut_reason(
         &mut self,
@@ -148,6 +184,9 @@ impl PlayerCharacter {
     /// 候选必须能被 56B360 在现有管理器记录中找到，不移动槽位，也不要求已经上栏。
     pub fn context_skills(&mut self, extended: bool) -> ContextSkills {
         let mut skills = ContextSkills::default();
+        if self.runtime.controlling {
+            skills.commands = self.bellatrix_commands();
+        }
         let a = &self.runtime.action;
         match a.state {
             CharacterState::Damage | CharacterState::QuickStanding => {
@@ -174,14 +213,27 @@ impl PlayerCharacter {
         skills
     }
 
+    /// 临时技能和派生指令均让已登记的快捷键优先。
+    fn shortcut_occupied(&self) -> bool {
+        let input = &self.runtime.skill_input;
+        input.pending_skill.is_some()
+            || input.shortcuts_pressed.contains(&true)
+            || input.extended_shortcuts_pressed.contains(&true)
+    }
+
+    /// 点按只提交仍然允许的指令，实际状态、冷却和通知继续走职业输入入口。
+    pub fn context_command(&mut self, command: ContextCommand) {
+        if command.enabled && self.runtime.controlling && !self.shortcut_occupied()
+            && self.runtime.checker.commands.get(command.handle).is_some_and(|c| c.enabled)
+        {
+            self.skill_environment.bindings.press_context_command(command.handle);
+        }
+    }
+
     /// 公共设备采样后写入本帧触点。按下时复核角色状态并让已有快捷键优先，持续帧只提供
     /// 发动键的按住状态，不产生额外按下沿；传入空值即松开。
     pub fn context_input(&mut self, held: Option<i32>, pressed: bool) {
-        let input = &self.runtime.skill_input;
-        let occupied = input.pending_skill.is_some()
-            || input.shortcuts_pressed.contains(&true)
-            || input.extended_shortcuts_pressed.contains(&true);
-        let held = held.filter(|&id| !pressed || !occupied && self.context_allowed(id));
+        let held = held.filter(|&id| !pressed || !self.shortcut_occupied() && self.context_allowed(id));
         self.skill_environment
             .bindings
             .set_context_input(held, pressed);

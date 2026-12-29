@@ -1,5 +1,9 @@
 //! Citris60-Server 的 NormalizeGmCommandText、ParseGmCommand 和玩家快捷命令。
 //! 聊天两端按同一文法校验。账号、角色、地图和可用技能由频道独立核对。
+
+/// GmHandlers.cs 的清房回执。仅频道发出的零类型、零 UID 系统通知可触发控制端清理。
+pub const ROOM_CLEARED: &str = "Current room monsters cleared.";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Command<'a> {
     Level(u8),

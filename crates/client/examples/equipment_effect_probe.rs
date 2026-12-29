@@ -394,8 +394,10 @@ fn main() -> Result<()> {
     }
     let mut hp = EquipmentEffects::default();
     hp.enter(0, 0, &source(10142)?);
-    for damage in [99, 100, 101] {
+    // 戮蛊的皮残片按单次伤害达到 HP 上限的 10% 触发，决斗场禁用。
+    for (mode, damage, expected) in [(4, 101, 0), (3, 99, 0), (3, 100, 1), (3, 101, 1)] {
         let ctx = EventContext {
+            mode,
             damage,
             hp_mp: [(50, 1000), (0, 0)],
             ..Default::default()
@@ -408,8 +410,8 @@ fn main() -> Result<()> {
             &mut BTreeMap::new(),
         )?;
         ensure!(
-            results.len() == usize::from(damage > 100),
-            "wrong damage boundary"
+            results.len() == expected,
+            "wrong damage boundary for 10142: mode={mode}, damage={damage}"
         );
     }
     let sources = source(10914)?;
@@ -435,12 +437,15 @@ fn main() -> Result<()> {
     let message = activated.packet.message()?;
     let packet = EquipmentEffectPacket::decode_body(&message.body)?;
     ensure!(
-        packet == activated.packet && runtime.receive(packet.clone())?.is_some(),
+        packet == activated.packet && runtime.receive(packet.clone(), ctx.mode)?.is_some(),
         "packet mismatch"
     );
     let mut invalid = packet.clone();
     invalid.event = 1;
-    ensure!(runtime.receive(invalid)?.is_none(), "wrong event accepted");
+    ensure!(
+        runtime.receive(invalid, ctx.mode)?.is_none(),
+        "wrong event accepted"
+    );
     for n in 0..message.body.len() {
         ensure!(
             EquipmentEffectPacket::decode_body(&message.body[..n]).is_err(),

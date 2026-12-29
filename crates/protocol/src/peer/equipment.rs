@@ -4,22 +4,29 @@ use super::{Reader, Result, decode_state_arguments, encode_state_arguments};
 pub const EQUIPMENT_EFFECT: u16 = 0x2d;
 
 /// 项目可靠对等扩展。独立编号，不修改原 13、14、2D 的正文或事件含义。
-pub const TIMED_EQUIPMENT: u16 = u16::MAX;
+pub const EQUIPMENT_STATUS: u16 = u16::MAX;
+
+/// 原项目的 19 字节限时状态保持不变。快捷栏状态用穿戴品质校验同编号换装，末字节只传种类数。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EquipmentState {
+    Timed(u32),
+    QuickSlots { additional: u32, count: u8 },
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct TimedEquipmentPacket {
+pub struct EquipmentStatusPacket {
     pub owner: [u16; 2],
     pub position: [u8; 2],
     pub seed: u32,
     pub slot: u8,
     pub item: u32,
-    pub remaining_ms: u32,
+    pub state: EquipmentState,
 }
 
-impl TimedEquipmentPacket {
-    /// 只发送穿戴来源与剩余时间，属性、倍率和最大时长由接收端自行查询。
+impl EquipmentStatusPacket {
+    /// 只发送触发状态，属性、倍率和最大时长由接收端自行查询。
     pub fn message(self) -> crate::nudp::PeerMessage {
-        let mut body = Vec::with_capacity(19);
+        let mut body = Vec::with_capacity(20);
         for id in self.owner {
             body.extend(id.to_le_bytes());
         }
@@ -27,11 +34,17 @@ impl TimedEquipmentPacket {
         body.extend(self.seed.to_le_bytes());
         body.push(self.slot);
         body.extend(self.item.to_le_bytes());
-        body.extend(self.remaining_ms.to_le_bytes());
-        crate::nudp::PeerMessage { kind: 2, opcode: TIMED_EQUIPMENT, body }
+        match self.state {
+            EquipmentState::Timed(ms) => body.extend(ms.to_le_bytes()),
+            EquipmentState::QuickSlots { additional, count } => {
+                body.extend(additional.to_le_bytes());
+                body.push(count);
+            }
+        }
+        crate::nudp::PeerMessage { kind: 2, opcode: EQUIPMENT_STATUS, body }
     }
 
-    /// 严格消费固定长度正文，零剩余时间表示撤销。
+    /// 两种状态分别严格消费固定长度，接收者再按已穿戴实例核对类型。
     pub fn decode_body(body: &[u8]) -> Result<Self> {
         let mut r = Reader::new(body);
         let packet = Self {
@@ -40,7 +53,11 @@ impl TimedEquipmentPacket {
             seed: r.u32()?,
             slot: r.u8()?,
             item: r.u32()?,
-            remaining_ms: r.u32()?,
+            state: if body.len() == 20 {
+                EquipmentState::QuickSlots { additional: r.u32()?, count: r.u8()? }
+            } else {
+                EquipmentState::Timed(r.u32()?)
+            },
         };
         r.finish()?;
         Ok(packet)

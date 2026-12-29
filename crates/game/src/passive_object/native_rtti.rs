@@ -47,7 +47,7 @@ pub(crate) use factory::{
     skeleton_jump, base_facing, alert_before_hit, golem_alert, dogri_alert,
     dark_elf_guard, spirit_mode, higher_spirit_mode, skeleton_mode, stone_skeleton, szak_skeleton,
     hide_monster_name, lotus_name, spectress, rolling_spider, araclotho, pope_thunder, light_thunder, ghoul, ghoul_rise, morgan,
-    lightning_kinol, vinoshu, keraha, dingo, expeller, guard_block, sacrifice_of_drake, starfish, devourer,
+    lightning_kinol, vinoshu, tau_beast, hakudo, keraha, dingo, expeller, guard_block, sacrifice_of_drake, starfish, devourer,
     abom, alex, atlas, attached_contact, evil_eye, gero, island_gab, sharedo, goblin_goblin, goliath, hela, hollow_eye, krazy_ivan, naias,
     naias_counter, naias_shisuke, soul_eter, spirit, titan, zombie,
 };

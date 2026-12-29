@@ -256,7 +256,10 @@ fn dark_moon_targets() -> Result<()> {
         );
         for actor in [&mut p, &mut remote, &mut ally] {
             actor.update(now + dt, &Default::default(), None)?;
-            assert_eq!(actor.runtime.common_skills.active(30), dt < 10000);
+            let c = &actor.runtime.common_skills;
+            assert_eq!(c.active(30), actor.runtime.network_identity == Some(OWNER) && dt < 10000);
+            assert_eq!(c.changes().any(|v| v.kind == 22 && v.value == 9.), dt < 10000);
+            assert!(!c.status_changes(now + dt).any(|(v, _, _)| v.kind == 22));
         }
     }
     Ok(())
@@ -313,5 +316,8 @@ fn dark_moon_delayed_targets() -> Result<()> {
     assert_eq!(Some(changes[0].target), enemy.network);
     assert_eq!(changes[0].start, 1500);
     assert_eq!(changes[0].change.value, -15.);
+    remote.disenchant()?;
+    assert!(!remote.runtime.common_skills.active(30));
+    assert!(!remote.runtime.common_skills.changes().any(|v| v.kind == 22 && v.value == 9.));
     Ok(())
 }

@@ -114,6 +114,11 @@ impl CNRDChatting {
         actors: &BTreeMap<u16, Character>,
         local: u16,
     ) -> Option<&Chat> {
+        if frame.kind == 0 && frame.opcode == dnf_protocol::chat::MEGAPHONE {
+            let (_, name, chat) = dnf_protocol::chat::Megaphone::receive(&frame.body).ok()?;
+            self.enqueue(chat, Some(name), Some(0xff00f2ffu32.to_le_bytes()));
+            return self.pending.back().map(|(chat, _, _)| chat);
+        }
         if frame.kind != 0 || frame.opcode != CHAT {
             return None;
         }

@@ -86,6 +86,12 @@ impl Battle {
             world.plant_targets = self.plant_targets(players);
         }
     }
+    /// 609DB0 动态创建的悲鸣草与地图机关共用场景和脚印。无植物的角色不构造候选表。
+    pub fn install_player_plant_targets(&self,members:&mut [&mut PlayerCharacter]) {
+        if !members.iter().any(|p|p.objects.instances.iter().any(PassiveObject::plant_device)) {return;}
+        let targets=self.plant_targets(members.iter().map(|p|&**p));
+        for p in members {p.objects.plant_targets=targets.clone();}
+    }
     /// 944CEE 用来源标识定位 MAP 机关或动态植物，席位和新对象身份仍按 4FA519 检查。
     pub fn receive_device_creation<const N: usize>(
         &mut self,

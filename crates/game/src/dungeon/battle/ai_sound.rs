@@ -17,6 +17,7 @@ impl Sounds {
     pub(super) fn load(doc: &Doc, id: u16) -> Option<Box<Self>> {
         // 86C595、8614D1 在 MOB 之后写入 +1FF4 和 +20E4。4CB7EE 在读取攻击编号前播放。
         let native = match id {
+            id if native_rtti::hakudo(id) => Some(("R_THIEF_KNIFE_HIT", "HAKUDO_DIE")),
             1013 | 55010 => Some(("R_AMAZONES_ATK", "AMAZONES_DIE")),
             id if attack_motion::ice_tiger::family(id) => Some(("R_ICETIGER_ATK", "ICETIGER_DIE")),
             _ => None,

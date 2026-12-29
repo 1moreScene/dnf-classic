@@ -29,6 +29,14 @@ pub struct SkillInventory {
 }
 
 impl SkillInventory {
+    /// 入城和背包通知时同步主背包，保留地下城在途标记和已经提交的请求。
+    pub fn sync_items(&mut self, bag: &dnf_protocol::inventory::CNRDInventory) {
+        self.slots.clear();
+        for item in bag.spaces.get(&0).into_iter().flat_map(|main| main.values()) {
+            self.observe(item);
+        }
+    }
+
     /// 与装备材料检查共用本次遍历，在途期间仍能区分缺料与提交失败。
     pub fn refresh(&mut self, blocked: bool) {
         self.slots.clear();
@@ -50,9 +58,14 @@ impl SkillInventory {
             .min_by_key(|s| s.slot).map(|s| (dnf_protocol::avatar::Cell { slot: s.slot, id }, s.amount))
     }
 
+    /// 有材料需求时，快捷栏预览和实际提交都要等待上一笔背包事务结束。
+    pub(crate) fn can_submit(&self) -> bool {
+        !self.blocked && self.request.is_none()
+    }
+
     /// 487D50 在提交前再次校验整批槽位，重号行不能构造频道拒绝的重复槽。
     fn consume(&mut self, stacks: &[(i32, u32)]) -> bool {
-        if self.blocked || self.request.is_some() || stacks.is_empty() {
+        if !self.can_submit() || stacks.is_empty() {
             return false;
         }
         let mut rows = Vec::with_capacity(stacks.len());
@@ -128,6 +141,8 @@ pub struct PlayerSkillEnvironment {
     pub now_ms: i32,
     pub actor_elapsed_ms: i32,
     pub limit_control_start: Option<i32>,
+    /// 4BF220 的 +21A0 与沉默计时无关，只用于 MP 请求和实际写入。
+    pub(crate) mp_protection_start: Option<i32>,
     /// 场景注册的两段原对象标识，未注册时不能发送 MP 通知。
     pub network_identity: Option<[u16; 2]>,
     pub maximum_mp: i32,
@@ -193,13 +208,13 @@ impl MpEnvironment for PlayerSkillEnvironment {
     fn maximum_mp(&mut self) -> i32 {
         self.maximum_mp
     }
-    /// 无 MP 减少保护效果的基础玩家上下文。
+    /// BC3B60 检查受体的 MP 减少保护是否已启动。
     fn decrease_timer_active(&mut self) -> bool {
-        false
+        self.mp_protection_start.is_some()
     }
-    /// 保护计时器未激活时不会读取此值。
+    /// BC3B90 读取角色时钟经过量，4BF320 再与 +21C8 比较。
     fn decrease_timer_elapsed_ms(&mut self) -> i32 {
-        0
+        self.mp_protection_start.map_or(0, |start| self.now_ms.wrapping_sub(start))
     }
     /// 保存真实对象毫秒时钟。
     fn actor_elapsed_ms(&mut self) -> i32 {

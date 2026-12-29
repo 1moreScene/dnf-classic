@@ -98,86 +98,105 @@ const LABELS: &[(i32, i32)] = &[
     (33, 0x1000),
     (27, 0xfef),
     (41, 0x537e),
+    (49, 0xac73),
 ];
 
 #[derive(Default)]
 pub(super) struct Changes {
     pub frames: Vec<i32>,
+    exorcism: Option<i32>,
     totals: Vec<(i32, i32, f32)>,
     /// 每个图标可由多个实际来源叠加。只保留有效的结束时间。
     times: Vec<(i32, i32, Option<i32>)>,
 }
 
 impl Changes {
-    /// 5B6005 只收本机操控角色，5B6054 排除期限与分类均为零的变化。
+    /// 5B6005 只接收本机角色的已登记属性。定时附加、场地附加和物品共用一次选帧。
     pub fn collect<'a>(
         actor: &'a CharacterRuntime,
-        effects: impl Iterator<Item = (&'a ChangeStatus, i32)>,
+        effects: impl Iterator<Item = (StatusIconSource<'a>, i32)>,
         touch: bool,
+        dungeon: bool,
     ) -> Result<Self> {
         let mut out = Self::default();
-        let effects = effects.map(|(change, remaining)| {
-            if touch {
-                Self::remember(&mut out.times, change, remaining, None);
-            }
-            change
-        });
-        for c in actor
-            .appendages
-            .timed_changes()
-            .chain(actor.common_skills.changes())
-            .chain(effects)
-        {
-            let raw = truncate_i32(f64::from(c.value));
-            let Some(id) = frame(c.kind, raw) else {
-                continue;
-            };
-            if !out.frames.contains(&id) {
-                out.frames.push(id);
-            }
-            let n = value(&actor.attributes, c, raw)? as f32;
-            if let Some(row) = out.totals.iter_mut().find(|r| (r.0, r.1) == (id, c.kind)) {
-                row.2 += n;
-            } else {
-                out.totals.push((id, c.kind, n));
-            }
-        }
-        if touch {
-            let now = actor.resources.now_ms;
-            for (change, remaining) in actor.appendages.timed_statuses(now) {
-                Self::remember(&mut out.times, change, remaining, None);
-            }
-            for (id, remaining, changes) in actor.common_skills.timed_statuses(now) {
-                for change in changes {
-                    Self::remember(&mut out.times, change, remaining, Some(id));
+        let now = actor.resources.now_ms;
+        if dungeon {
+            // 4E7E6E..4E7EBE。两个临界常量均按原单精度比较，9E8A3B 再以扩展精度算百分比。
+            if let Some(rate) = actor.attributes.exorcism_multiplier
+                && !(0.99_f32..=1.01_f32).contains(&rate)
+            {
+                let kind = if rate > 1. { 39 } else { 40 };
+                if let Some(id) = frame(kind, 0) {
+                    out.remember(id, None, None);
+                    out.exorcism = Some(truncate_i32((f64::from(rate) - 1.) * 100.));
                 }
             }
-            for (kind, active) in actor.resources.statuses.active() {
-                if let Some(frame) = icon(kind) {
-                    for instance in active
-                        .instances
-                        .iter()
-                        .filter(|instance| instance.level > 0)
-                    {
-                        out.times.push((frame, instance.remaining(), None));
+            for (change, remaining, skill) in actor.status_changes(now) {
+                out.add(actor, change, touch.then_some(remaining).flatten(), skill)?;
+            }
+            if touch {
+                for (kind, active) in actor.resources.statuses.active() {
+                    if let Some(frame) = icon(kind) {
+                        for instance in active
+                            .instances
+                            .iter()
+                            .filter(|instance| instance.level > 0)
+                        {
+                            out.remember(frame, Some(instance.remaining()), None);
+                        }
                     }
                 }
+            }
+        }
+        for (source, remaining) in effects {
+            let duration = (touch && remaining > 0).then_some(remaining);
+            match source {
+                StatusIconSource::Change(c) => out.add(actor, c, duration, None)?,
+                StatusIconSource::Frame(id) => out.remember(id, duration, None),
             }
         }
         Ok(out)
     }
 
-    /// 同一效果可能同时增加多个共用图标的属性，避免把同一倒计时写入多次。
-    fn remember(
-        times: &mut Vec<(i32, i32, Option<i32>)>,
-        change: &ChangeStatus,
-        remaining: i32,
+    /// A4DF90 按能力累计，命中率忽略分组符号，暴击与装备攻击等共用图标但各占一行。
+    fn add(
+        &mut self,
+        actor: &CharacterRuntime,
+        c: &ChangeStatus,
+        remaining: Option<i32>,
         skill: Option<i32>,
-    ) {
-        if let Some(id) = frame(change.kind, truncate_i32(f64::from(change.value))) {
-            let record = (id, remaining, skill);
-            if !times.contains(&record) {
-                times.push(record);
+    ) -> Result<()> {
+        let raw = truncate_i32(f64::from(c.value));
+        let Some(id) = frame(c.kind, raw) else {
+            return Ok(());
+        };
+        self.remember(id, remaining, skill);
+        // 9E881D 固定查询正向的 13，9E8ADF 固定查询负向的 49。
+        if matches!((c.kind, raw), (13, ..0) | (49, 0..)) {
+            return Ok(());
+        }
+        let n = value(&actor.attributes, c, raw)? as f32;
+        if let Some(row) = self
+            .totals
+            .iter_mut()
+            .find(|r| r.1 == c.kind && (c.kind == 33 || r.0 == id))
+        {
+            row.2 += n;
+        } else {
+            self.totals.push((id, c.kind, n));
+        }
+        Ok(())
+    }
+
+    /// 没有倒计时的场地附加只登记图标。多项变化共用同一图标和期限时只显示一次。
+    fn remember(&mut self, id: i32, remaining: Option<i32>, skill: Option<i32>) {
+        if !self.frames.contains(&id) {
+            self.frames.push(id);
+        }
+        if let Some(ms) = remaining {
+            let record = (id, ms, skill);
+            if !self.times.contains(&record) {
+                self.times.push(record);
             }
         }
     }
@@ -222,8 +241,17 @@ impl Changes {
     /// 9E8370 对回复量换算单位，命中率反号，零值不生成明细。
     pub fn help(&self, id: i32, assets: &Assets) -> Result<String> {
         let mut lines = Vec::new();
+        if matches!(id, 0x5b | 0x5c)
+            && let Some(percent) = self.exorcism.filter(|&value| value != 0)
+        {
+            return Ok(format!("{} : {percent:+}%", assets.strings.getStr(0x9c64)?));
+        }
         for &(kind, label) in LABELS {
-            let Some(row) = self.totals.iter().find(|r| (r.0, r.1) == (id, kind)) else {
+            let Some(row) = self
+                .totals
+                .iter()
+                .find(|r| r.1 == kind && (r.0 == id || (kind == 33 && matches!(id, 0x6e | 0x6f))))
+            else {
                 continue;
             };
             let n = truncate_i32(f64::from(row.2));
@@ -240,4 +268,37 @@ impl Changes {
         }
         Ok(lines.join("\n"))
     }
+}
+
+/// 实际 DGN 的正负、相等和略高于要求的四种情况。提示按 x87 单精度回读，不能四舍五入。
+#[test]
+fn status_icon_exorcism_popup() -> Result<()> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let assets = Assets::open(&root)?;
+    let mut player =
+        dnf_game::jobs::player::PlayerCharacter::load_job(&assets.pvf, 0, [0.; 3], 0, 0, 60, 0)?;
+    let rule = dnf_pvf::town::dungeon::DungeonScript::load(&assets.pvf, 62)?
+        .exorcism()
+        .unwrap();
+    for (total, expected) in [
+        (40, Some((0x5c, -50))),
+        (80, None),
+        (81, None),
+        (120, Some((0x5b, 9))),
+        (160, Some((0x5b, 19))),
+    ] {
+        let r = &mut player.runtime;
+        r.attributes.exorcism_multiplier = Some(rule.multiplier(0, total));
+        let entries = Changes::collect(r, std::iter::empty(), true, true)?;
+        if let Some((frame, percent)) = expected {
+            assert_eq!(entries.frames, [frame]);
+            assert_eq!(
+                entries.help(frame, &assets)?,
+                format!("{} : {percent:+}%", assets.strings.getStr(0x9c64)?)
+            );
+        } else {
+            assert!(entries.frames.is_empty());
+        }
+    }
+    Ok(())
 }

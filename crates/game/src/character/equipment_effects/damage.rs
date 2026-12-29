@@ -4,7 +4,9 @@ use crate::combat::damage::DamageCalculationInput;
 
 #[derive(Default, Debug, Clone)]
 pub(crate) struct HitConditions {
+    pub(crate) specific: super::specific::Specific,
     pub(crate) skill_damage: Option<(i32, f32)>,
+    pub(crate) counter_weapon: Option<[i32; 2]>,
     job: u8,
     check_critical: bool,
     check_hp: bool,
@@ -21,7 +23,27 @@ impl crate::character::runtime::CharacterRuntime {
         {
             input.attack.damage_rate_percent = rate;
         }
-        conditions.attack(input, self.position(), to);
+        // 59F8D0 → 590C17 只重建本次破招的武器物攻和力量，保留两项原有的独立倍率。
+        if let Some([physical, strength]) = conditions.counter_weapon
+            && input.event.counter_attack
+            && input.attack.can_counter_attack()
+        {
+            let divisor = if input.event.target_rate_categories[0]
+                && self.resources.statuses.uses_human_rate()
+            {
+                4
+            } else {
+                2
+            };
+            let mut weapon = self.attributes.weapon_attack[0];
+            weapon.add_base(physical / divisor);
+            input.attacker.weapon_attack[0] = weapon.integer().max(-1500) as f32;
+            if let Ok(mut stat) = self.attributes.get("[physical attack]") {
+                stat.add_base(strength / divisor);
+                input.attacker.strength = stat.integer().max(-1500) as f32;
+            }
+        }
+        conditions.attack(input, self.position(), to, self.resources.statuses.mode);
     }
 }
 
@@ -75,11 +97,18 @@ impl HitConditions {
         result
     }
     /// 46EB2C、46EB3D、46EBAE 写入拥有者，多个来源按穿戴顺序覆盖同一字段。
-    pub(crate) fn attack(&self, input: &mut DamageCalculationInput, from: [i32; 3], to: [i32; 3]) {
+    pub(crate) fn attack(
+        &self,
+        input: &mut DamageCalculationInput,
+        from: [i32; 3],
+        to: [i32; 3],
+        mode: i32,
+    ) {
         if self.outgoing.is_empty() {
             return;
         }
         let ctx = EventContext {
+            mode,
             counter: input.event.counter_attack,
             back_attack: input.event.back_attack,
             attacker: Some(("character", i32::from(self.job))),
@@ -116,12 +145,14 @@ impl HitConditions {
         &self,
         input: &mut DamageCalculationInput,
         hp: i32,
+        mode: i32,
         maximum: impl FnOnce() -> Result<i32>,
     ) -> Result<()> {
         if self.incoming.is_empty() {
             return Ok(());
         }
         let ctx = EventContext {
+            mode,
             counter: input.event.counter_attack,
             back_attack: input.event.back_attack,
             critical: self.check_critical && input.critical_for_equipment(),
@@ -149,5 +180,36 @@ impl HitConditions {
             }
         }
         Ok(())
+    }
+}
+
+/// 5A7C10 与 58F0F0 的目标请求只由受击者控制端抽取，不交给伤害预览或转发副本。
+pub(crate) enum TargetRequest {
+    Hp(i32),
+    Status(crate::character::active_status::ActiveStatus, i32, i32),
+}
+
+/// 在命中回调处读取当前武器和本击技能，不从上一击的伤害值推算。
+pub(crate) fn target_request(
+    weapon: u32,
+    skill: i32,
+    hp: i32,
+    mut draw: impl FnMut() -> u32,
+) -> Option<TargetRequest> {
+    if hp <= 0 {
+        return None;
+    }
+    match weapon {
+        33061 if skill == 13 && draw() % 100 < 5 => Some(TargetRequest::Hp(0)),
+        27651 if draw() % 100 < 2 => Some(TargetRequest::Hp(crate::numeric::truncate_i32(
+            f64::from(hp) * f64::from(0.8_f32),
+        ))),
+        // 59C840 登记眩晕等级 12，龙牙的 5 秒取自本件 EQU 说明。
+        33335 if skill == 4 && draw() % 100 < 5 => Some(TargetRequest::Status(
+            crate::character::active_status::ActiveStatus::Stun,
+            12,
+            5000,
+        )),
+        _ => None,
     }
 }

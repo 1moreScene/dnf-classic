@@ -1,18 +1,26 @@
 //! 移动 HUD 的底板、横向计量槽和入口。控件仍共用原来的层次、命中、状态和事件。
 use crate::{
+    appearance::AppearanceMotion,
     assets::{Assets, Sprite},
+    canvas::Canvas,
     font::Font,
     layout,
     scene::{ControlId, Scene},
 };
 use anyhow::{Result, ensure};
 use dnf_pvf::ui::{Control, Parameters, TextStyle, parameters::Button};
-use std::{cell::RefCell, collections::HashMap};
+use std::{
+    cell::RefCell,
+    collections::HashMap,
+    sync::{Arc, Weak},
+};
 
 pub(super) const GOLD: [u8; 4] = [255, 218, 145, 255];
 pub(super) const BAR_WIDTH: i32 = 160;
 pub(super) const BAR_HEIGHT: i32 = 14;
 pub(super) const ITEM_STRIP: [i32; 4] = [180, 409, 280, 52];
+/// 血蓝槽下方，SP 提示止于横坐标 121，等级与段位共用下一格，右侧留给疲劳值。
+pub(super) const LEVEL_CELL: [i32; 3] = [122, 55, 39];
 /// 触屏导航三个图章的中心间隔，设置和背包从菜单向左排列。
 pub(super) const EMBLEM_STEP: i32 = 46;
 /// 常规导航以菜单中心距右缘 132 为基准，与左侧通知对称。
@@ -28,8 +36,6 @@ pub(super) enum Skin {
     Poison,
     Mana,
     Flash,
-    Fatigue,
-    Exhausted,
     Experience,
     Duel,
     Ticks,
@@ -51,6 +57,8 @@ thread_local! {
     /// 重建场景只复制 Arc，避免物品格、图标和血条每次重新光栅化。
     static SKINS: RefCell<HashMap<(Skin, i32, i32), Sprite>> = RefCell::new(HashMap::new());
     static EMBLEMS: RefCell<HashMap<Emblem, Sprite>> = RefCell::new(HashMap::new());
+    // 只缓存本机当前穿戴的合成头像，沿用 Assets 的职业、转职和穿戴判定。
+    static PORTRAIT: RefCell<Option<(Weak<AppearanceMotion>, Sprite)>> = const { RefCell::new(None) };
 }
 
 impl Emblem {
@@ -173,7 +181,7 @@ impl Skin {
             _ => {}
         }
         let (light, body, dark) = match self {
-            Health | Exhausted => ([255, 155, 116, 255], [227, 46, 22, 255], [113, 12, 5, 255]),
+            Health => ([255, 155, 116, 255], [227, 46, 22, 255], [113, 12, 5, 255]),
             Poison => (
                 [245, 160, 255, 255],
                 [179, 53, 213, 255],
@@ -202,6 +210,129 @@ impl Skin {
 }
 
 impl Scene {
+    /// 使用队伍头像相同的 Waiting 首帧和职业偏移，只在圆框内部合成当前穿戴。
+    pub(super) fn touch_portrait(
+        &mut self,
+        assets: &mut Assets,
+        font: &mut Font,
+        character: &dnf_protocol::Character,
+    ) -> Result<()> {
+        let mut who = character.clone();
+        crate::town::presence::town_appearance(&mut who)?;
+        let motion = assets.portrait_motion(&who)?;
+        let key = Arc::downgrade(&motion);
+        let sprite = PORTRAIT.with(|cache| -> Result<Sprite> {
+            if let Some((previous, image)) = &*cache.borrow()
+                && previous.ptr_eq(&key)
+            {
+                return Ok(image.clone());
+            }
+            let mut badge = Emblem::Medal.sprite()?;
+            let mut tile = Canvas::new(badge.width, badge.height)?;
+            let mut preview = Scene::from_document(
+                "hud:portrait",
+                dnf_pvf::ui::Document {
+                    encoding: "utf-8-bom",
+                    controls: vec![],
+                },
+                assets,
+            )?;
+            preview.touch_controls = true;
+            let [w, h] = badge.canvas;
+            preview.touch_emblem(assets, "frame", [w / 2, h / 2], Emblem::Medal)?;
+            // hud-medal.png 的内圈横向占第 10 至 57 列，圆心在 (34,36)，上方保留菱形饰件。
+            let [cx, cy, radius] = [34, 36, 24];
+            // A41F20 队伍头像取 24×24。按整数倍铺入 48×48 内圈，保持发丝与脸部的像素边界。
+            let side = 24;
+            let rect = [cx - side / 2, cy - side / 2, side, side];
+            AppearanceMotion::add_preview_rect(&mut preview, assets, &who, "face", rect)?;
+            preview.draw_controls(assets, font, &mut tile, false)?;
+            let pixels = Arc::make_mut(&mut badge.pixels);
+            for y in cy - radius..cy + radius {
+                for x in cx - radius..cx + radius {
+                    let dx = 2 * (x - cx) + 1;
+                    let dy = 2 * (y - cy) + 1;
+                    if dx * dx + dy * dy >= 4 * radius * radius || y <= 16 - (x - cx).abs() {
+                        continue;
+                    }
+                    let sx = rect[0] + (x - cx + radius) * side / (2 * radius);
+                    let sy = rect[1] + (y - cy + radius) * side / (2 * radius);
+                    let [b, g, r, _] =
+                        tile.pixels[sy as usize * tile.width + sx as usize].to_le_bytes();
+                    pixels[y as usize * badge.width + x as usize] = [r, g, b, 255];
+                }
+            }
+            badge.raster = Default::default();
+            badge.additive = Default::default();
+            *cache.borrow_mut() = Some((key, badge.clone()));
+            Ok(badge)
+        })?;
+        let [w, h] = sprite.canvas;
+        let left = self.screen_view().left + 44 - w / 2;
+        let id = self.touch_button(assets, "hud:level-toggle", [left, 39 - h / 2, w, h])?;
+        self.touch_sprite(id, sprite);
+        Ok(())
+    }
+
+    /// 从疲劳恢复剂的 STK 读取物品图标，按状态行高度缩放，瓶身与数字垂直居中。
+    pub(super) fn touch_fatigue(
+        &mut self,
+        assets: &mut Assets,
+        font: &mut Font,
+        text: &str,
+        help: String,
+    ) -> Result<()> {
+        let [x, y, width] = LEVEL_CELL;
+        let left = self.screen_view().left + x + width;
+        let room = 232 - x - width;
+        let catalog = assets.equipment()?;
+        let icon = catalog.icon(7518)?;
+        let [w, h] = assets.sprite(&icon.path, icon.frame)?.canvas;
+        // 说明区高 18 像素，图标上下各留一个像素，避免碰到蓝条和面板边缘。
+        let row_height = 18;
+        let height = row_height - 2;
+        let [digit_top, digit_height] = font.outlined_glyph_span('0')?;
+        let top = digit_top + (digit_height - height) / 2;
+        let scale = height as f32 / h as f32;
+        let size = (w as f32 * scale).round() as i32;
+        let digits = font.width(text)?;
+        let gap = font.width(" ")?.min((room - digits - size).max(0));
+        let start = (room - size - gap - digits).max(0) / 2;
+        let id = layout::image(
+            self,
+            assets,
+            "hud:fatigue",
+            &icon.path,
+            icon.frame,
+            [left + start, y + top],
+        )?;
+        self.set_image_scale(id, [0; 2], [scale; 2])?;
+        self.set_size(id, [size, height])?;
+        self.touch_label(
+            assets,
+            font,
+            "hud:fatigue-value",
+            text,
+            [left + start + size + gap, y, digits],
+            GOLD,
+        )?;
+        self.register_help_text(
+            id,
+            [-start, -1, room, row_height],
+            [room / 2 - start, 63 - top],
+            help,
+        )
+    }
+
+    /// 对矩形上离圆心最近的一点做检测。图标、说明与余次框均避让按键的完整触控区。
+    pub(crate) fn touch_clear_of_controls(&self, [x, y, w, h]: [i32; 4]) -> bool {
+        self.touch_status_controls.iter().all(|&[u, v, size]| {
+            let dx = u - u.clamp(x, x + w);
+            let dy = v - v.clamp(y, y + h);
+            4 * (dx * dx + dy * dy) > size * size
+        })
+    }
+
     /// 为已有按钮或图像登记随控件移动、裁剪和淡出的图层。
     pub(crate) fn touch_sprite(&mut self, id: ControlId, sprite: Sprite) {
         self.touch_sprites.insert(id.index(), sprite);

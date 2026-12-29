@@ -540,6 +540,19 @@ impl Pair<'_, '_> {
                 owner.parent = owner.identity;
                 owner.identity = Some(object.local_identity());
             }
+            if self.object.is_none() && self.attacker.is_some() && self.target.runtime().controlling {
+                use crate::character::equipment_effects::damage::{target_request,TargetRequest};
+                let weapon=self.source().resources.worn_ids[9];
+                let skill=self.source().action.current_attack_skill;
+                let target=self.target.runtime_mut();
+                match target_request(weapon,skill,target.hp.value,||target.damage.random_value()) {
+                    Some(TargetRequest::Hp(hp))=>{target.request_hp(hp,false)?;}
+                    Some(TargetRequest::Status(kind, level, duration)) => {
+                        target.apply_registered_status(kind, level, Some(duration), owner)?;
+                    }
+                    None=>{}
+                }
+            }
             self.target
                 .runtime_mut()
                 .apply_attack_statuses(&attack, owner)?;
@@ -583,10 +596,18 @@ impl Pair<'_, '_> {
                 input.defender.critical_resistance-=target.damage.physical_vulnerability(attack.attack_type);
                 input.event.hp_damage_addition =
                     attack.weakness_damage(target.resources.statuses.room_seed, target.hp.value, None);
+                let bullet = self.object.as_deref().is_some_and(|o| o.gunner_bullet);
+                target.resources.equipment_damage.specific.defend(target, &mut input, self.object.is_some(), bullet);
+                if !field && (self.object.is_none() || bullet ||
+                    (source.action.current_attack_skill >= 0 && input.attack.weapon_damage_apply)) {
+                    source.resources.equipment_damage.specific.attack(
+                        source, &mut input, target.position()[2], None,
+                    );
+                }
                 target
                     .resources
                     .equipment_damage
-                    .defend(&mut input, target.hp.value, || {
+                    .defend(&mut input, target.hp.value, target.resources.statuses.mode, || {
                         target.attributes.integer("[hp max]")
                     })?;
                 if self.object.is_none() {

@@ -155,9 +155,7 @@ impl Techniques {
                     false,
                 );
             }
-        } else if self.can_continue_rapid()
-            && c.animation_frame >= 2
-            && let Some(dir) = Self::matched(input, 72, true)?
+        } else if let Some(dir) = input.match_skill(72)?
             && input.use_skill(72, SkillUseOptions::MP_ONLY)?
         {
             queue.request(c.state, vec![0, dir as i32], 1, true, false);

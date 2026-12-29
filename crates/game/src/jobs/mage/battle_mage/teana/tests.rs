@@ -97,6 +97,7 @@ fn battle_mage_teana_input_and_interrupt() -> Result<()> {
             .position(|v| *v == Some(83))
             .context("missing Bellatrix shortcut")?;
         entries.swap(slot, 0);
+        assert_eq!(p.shortcut_status(83, 0).reason.is_none(), n >= 4);
         let bindings = &p.skill_environment.bindings;
         let [up, down, skill] = [LogicalKey::Up, LogicalKey::Down, LogicalKey::Skill]
             .map(|k| bindings.keys[&(k as i32)].key);
@@ -168,8 +169,8 @@ fn battle_mage_teana_input_and_interrupt() -> Result<()> {
         assert_eq!(p.runtime.action.state.job::<MageState>(), Some(expected));
         let commands = p.bellatrix_commands().unwrap();
         let active = usize::from(expected == MageState::BellatrixSwing);
-        assert_eq!(commands[active][2], [2000, 7000][active]);
-        assert!(commands[1 - active][2] <= 0);
+        assert_eq!(commands[active].remaining_ms, [2000, 7000][active]);
+        assert!(commands[1 - active].remaining_ms <= 0);
     }
     for through in 0..=1 {
         let mut p = actor(&a, 0, false)?;

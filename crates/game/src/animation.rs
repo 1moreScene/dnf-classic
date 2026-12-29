@@ -285,34 +285,26 @@ impl CNRDAnimation {
             phase_end: None,
         })
     }
-    /// 设置新实例的初始速度，零改为 1；运行中的速度变化使用 change_speed 保持原时钟与重复数。
+    /// 6CC058 按有符号短整数传速，ADE176…ADE192 只将零改为 1。负延迟不能用于无限循环。
+    fn checked_speed(&self, speed: f32) -> Result<f32> {
+        ensure!(
+            speed.is_finite() && (speed >= 0. || !self.clip.looping),
+            "invalid animation speed"
+        );
+        Ok(if speed == 0. { 1. } else { speed })
+    }
+    /// 设置新实例的初始速度。运行中的速度变化使用 change_speed 保持原时钟与重复数。
     pub fn set_speed(&mut self, speed_percent: f32) -> Result<()> {
         ensure!(
             self.frame.is_none() && self.last_ms == self.start_ms,
             "initial animation speed requires an unstarted timeline"
         );
-        ensure!(
-            speed_percent.is_finite() && speed_percent >= 0.0,
-            "invalid animation speed"
-        );
-        self.speed_percent = if speed_percent == 0.0 {
-            1.0
-        } else {
-            speed_percent
-        };
+        self.speed_percent = self.checked_speed(speed_percent)?;
         Ok(())
     }
     /// 原 ADE170：差值超过相对容差才改变速度，按旧速/新速换算已缓存时间后重新选择帧。
     pub fn change_speed(&mut self, speed_percent: f32, now_ms: i32) -> Result<Vec<usize>> {
-        ensure!(
-            speed_percent.is_finite() && speed_percent >= 0.0,
-            "invalid animation speed"
-        );
-        let speed_percent = if speed_percent == 0.0 {
-            1.0
-        } else {
-            speed_percent
-        };
+        let speed_percent = self.checked_speed(speed_percent)?;
         let new = f64::from(speed_percent);
         if (new - f64::from(self.speed_percent)).abs() <= new.abs() * f64::from(f32::EPSILON) {
             return Ok(Vec::new());
@@ -392,6 +384,13 @@ impl CNRDAnimation {
         self.enter_frame(index);
         Ok(())
     }
+    /// AD8720 按实例速度折算整段时长，负数或溢出时返回最大正整数。
+    pub(crate) fn scaled_duration_ms(&self) -> i32 {
+        let duration = truncate_i32(
+            f64::from(self.clip.duration_ms()) / f64::from(self.speed_percent) * 100.0,
+        );
+        if duration < 0 { i32::MAX } else { duration }
+    }
     /// 原 AD6F00：累计目标帧之前的原延迟，先把乘 100 的结果截断，再除播放速度并再次截断。
     pub fn frame_time_ms(&self, index: i32) -> i32 {
         let count = usize::try_from(index)
@@ -468,14 +467,7 @@ impl CNRDAnimation {
         if elapsed < self.frame_end_ms {
             return Ok(());
         }
-        let scaled_duration = truncate_i32(
-            f64::from(self.clip.duration_ms()) / f64::from(self.speed_percent) * 100.0,
-        );
-        let scaled_duration = if scaled_duration < 0 {
-            i32::MAX
-        } else {
-            scaled_duration
-        };
+        let scaled_duration = self.scaled_duration_ms();
         let since_end = elapsed.wrapping_sub(self.frame_end_ms);
         if self.phase_end.is_none() && scaled_duration > 0 && since_end > scaled_duration {
             if !self.clip.looping && self.loop_remaining == -1 {
@@ -558,6 +550,15 @@ impl CNRDAnimation {
     /// 当前帧的逻辑信息由动作、命中与绘制共同读取。
     pub fn current_frame(&self) -> Option<&AnimationFrame> {
         self.frame.map(|index| &self.clip.frames[index])
+    }
+    /// 将实例帧内时间换回原 ANI 的毫秒数，绘制与 AD61F0 测量使用相同的攻速和暂停时钟。
+    pub fn visual_elapsed_ms(&self, delay: u64) -> u64 {
+        let span = self.frame_end_ms.wrapping_sub(self.frame_start_ms);
+        if span > 0 {
+            (f64::from(self.frame_elapsed_ms()) / f64::from(span) * delay as f64) as u64
+        } else {
+            0
+        }
     }
     /// 返回当前帧的实际经过时间，供同一原时间轴上的图像插值使用。
     pub fn frame_elapsed_ms(&self) -> i32 {

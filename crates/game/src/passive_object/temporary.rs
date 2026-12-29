@@ -18,8 +18,7 @@ impl CNTemporaryHitData {
     pub(crate) fn encode(&self)->[u8;18] {
         let mut data=[0;18];
         for (at,v) in self.target.into_iter().enumerate() {data[at*2..at*2+2].copy_from_slice(&v.to_le_bytes());}
-        for (at,v) in self.contact.origin.into_iter().chain(self.contact.size).enumerate() {
-            let value=crate::numeric::truncate_i32(f64::from(v)) as i16;
+        for (at,value) in self.contact.temporary_contact().into_iter().enumerate() {
             data[4+at*2..6+at*2].copy_from_slice(&value.to_le_bytes());
         }
         data[16]=u8::from(self.reaction);data

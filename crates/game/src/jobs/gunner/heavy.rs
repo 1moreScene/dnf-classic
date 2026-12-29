@@ -271,6 +271,14 @@ impl Heavy {
     pub(in crate::jobs) fn firing_gatling(&self) -> bool {
         self.skill == GATLING && self.stage == Stage::Firing
     }
+    /// 722749 在射击阶段复查 12，首个射击帧也须在按键仲裁前启用指令。
+    pub(in crate::jobs) fn prepare_commands(&self, r: &mut CharacterRuntime) -> Result<()> {
+        if self.firing_gatling() && r.movement.pause_kind != PauseKind::Full {
+            r.set_follow_up_frame(GATLING, Some(0))?;
+        }
+        Ok(())
+    }
+
     /// 72297D 只对火焰保留发动键组，格林机枪是重复按键。
     pub(in crate::jobs) fn skill_hold(&self, r: &CharacterRuntime, id: i32) -> Option<SkillHold> {
         (id == FLAME).then(|| {
@@ -874,11 +882,6 @@ impl Heavy {
         }
         self.commands = CommonCommandMatches::from_checker(&r.checker, &r.bindings);
         let age = self.elapsed(r);
-        if self.firing_gatling()
-            && let Some(skill) = r.skills.skills.get_mut(&GATLING)
-        {
-            skill.set_enabled_for_state(true, &mut r.checker)?;
-        }
         if r.controlling
             && self.skill == GATLING
             && matches!(self.stage, Stage::Draw | Stage::Firing)

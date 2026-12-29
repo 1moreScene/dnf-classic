@@ -13,7 +13,7 @@ use crate::{
         player_skill_environment::PlayerSkillEnvironment,
         runtime::CharacterRuntime,
         runtime_resources::CharacterResources,
-        skill_control::{PlayerSkillControl, PlayerSkillInput, PlayerSkillValues},
+        skill_control::{PlayerSkillControl, PlayerSkillInput},
         skill_use::{SkillUseEnvironment, SkillUseFailure, SkillUseOptions},
         state::{CharacterState, GravityMode, PauseKind},
     },
@@ -21,7 +21,7 @@ use crate::{
     interval_timer::IntervalTimer,
     jobs::{
         JumpFrames, basic,
-        player::{PlayerCharacter, PlayerEffects},
+        player::{ContextCommand, PlayerCharacter, PlayerEffects},
     },
     numeric::truncate_i32,
     particle_scene::{GraphicSource, ParticleScene},
@@ -39,8 +39,18 @@ mod combat;
 mod tests;
 use combat::Swing;
 
-const TEANA: i32 = 83;
+pub(in crate::jobs) const TEANA: i32 = 83;
 const GROOVE: i32 = 84;
+
+/// 74006E 按当前静态列零计算缺少的待机炫纹，只有真正输入技能时才发出提示。
+pub(in crate::jobs) fn missing_chasers(
+    skill: &crate::skill::CNRDSkill,
+    modifier: &mut SkillModifierChain,
+    chaser: &Chasers,
+) -> Result<usize> {
+    let required = usize::try_from(skill.static_data(0, Some(modifier)))?;
+    Ok(required.saturating_sub(chaser.count()))
+}
 
 struct Resources {
     bodies: Vec<BodyMotion>,
@@ -107,8 +117,8 @@ fn protect(r: &mut CharacterRuntime, m: &mut SkillModifierChain) -> Result<()> {
 }
 
 impl PlayerCharacter {
-    /// 72DF52…72DFC2 的四个原始帧号按派生指令允许状态选择，冷却和普通技能共用 483A20。
-    pub fn bellatrix_commands(&self) -> Option<[[i32; 3]; 2]> {
+    /// 沿用 72DF52…72DFC2 的两组图标，项目额外按派生指令的实际冷却禁用图标。
+    pub fn bellatrix_commands(&self) -> Option<[ContextCommand; 2]> {
         let r = &self.runtime;
         if !active(r) {
             return None;
@@ -116,12 +126,16 @@ impl PlayerCharacter {
         let t = &self.mage.as_ref()?.teana;
         let commands = t.loaded.as_ref()?.commands;
         Some(std::array::from_fn(|i| {
-            let enabled = r.checker.commands[commands[i]].enabled;
-            [
-                222 + i as i32 * 2 + i32::from(!enabled),
-                t.cooldown[i],
-                t.ready[i].wrapping_sub(r.resources.now_ms),
-            ]
+            let remaining = t.ready[i].wrapping_sub(r.resources.now_ms);
+            let enabled = r.checker.commands[commands[i]].enabled && remaining <= 0;
+            ContextCommand {
+                handle: commands[i],
+                path: "character/mage/effect/skillicon.img",
+                frame: 222 + i as i32 * 2 + i32::from(!enabled),
+                enabled,
+                duration_ms: t.cooldown[i],
+                remaining_ms: remaining,
+            }
         }))
     }
 
@@ -393,14 +407,12 @@ impl Teana {
             {
                 return Ok(false);
             }
-            let required = usize::try_from(input.static_skill_data(TEANA, 0)?)?;
-            if chaser.count() < required {
+            let missing = missing_chasers(&input.skills.skills[&TEANA], &mut input.environment.modifier, chaser)?;
+            if missing > 0 {
                 if !input.environment.is_ai() {
                     input
                         .environment
-                        .show_failure_message(SkillUseFailure::MissingChasers(
-                            (required - chaser.count()) as i32,
-                        ));
+                        .show_failure_message(SkillUseFailure::MissingChasers(missing as i32));
                 }
                 return Ok(true);
             }
@@ -418,14 +430,15 @@ impl Teana {
         if !basic::ground_skill_allowed(c) {
             return Ok(false);
         }
-        let matched = |index: usize| input.checker.commands[resources.commands[index]].matched();
-        let selected = if matched(0) {
-            0
-        } else if matched(1) || matched(2) {
-            1
-        } else {
+        // 实际键序列优先。两种横扫指令共用第二个按钮，点按不改变人物朝向。
+        let handles = resources.commands;
+        let tap = input.environment.bindings.take_context_command();
+        let Some(index) = handles.iter().position(|&h| input.checker.commands[h].matched())
+            .or_else(|| handles.iter().position(|&h| Some(h) == tap && input.checker.commands[h].enabled))
+        else {
             return Ok(false);
         };
+        let selected = usize::from(index != 0);
         if res.now_ms.wrapping_sub(self.ready[selected]) < 0 {
             if !input.environment.is_ai() {
                 input

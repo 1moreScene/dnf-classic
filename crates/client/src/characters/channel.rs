@@ -552,3 +552,15 @@ impl CharacterFlow {
         Ok(true)
     }
 }
+
+impl Selection {
+    /// 58B7EA..58B87B 查当前频道脚本的类型，提示和普通喊话共用原版编号表。
+    pub(super) fn megaphone_restriction(&self, info: Option<&ChannelInfo>) -> Option<i32> {
+        let info = info?;
+        match self.script.channel(info.group, info.number).ok()?.kind {
+            8..=10 => Some(23025),
+            2 => Some(23026),
+            _ => None,
+        }
+    }
+}

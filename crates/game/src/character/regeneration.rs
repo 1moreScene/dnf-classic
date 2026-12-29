@@ -21,6 +21,8 @@ pub trait RegenerationEnvironment {
     fn match_elapsed_ms(&mut self) -> i32;
     /// 原对象 +80 的已用时间；一次更新先后读取两次。
     fn recovery_elapsed_ms(&mut self) -> i32;
+    /// 明确写作每分钟固定恢复的装备量，不把 HP 与 MP 的不同倍率当成相同单位。
+    fn per_minute(&self) -> [i32;2] { [0;2] }
     /// 原属性 +208/+210 的整数 getter。
     fn hp_regeneration(&mut self) -> Result<i32>;
     /// 原 GameInfo +18 的模式，模式四跳过 HP 场景缩放。
@@ -62,6 +64,12 @@ impl RegenerationState {
         } else {
             None
         };
+        let [hp,mp]=environment.per_minute();
+        if hp!=0 || mp!=0 {
+            let minutes=f64::from(elapsed)/60000.;
+            self.hp_fraction+=(f64::from(hp)*minutes*scale.unwrap_or(1.)) as f32;
+            self.mp_fraction+=(f64::from(mp)*minutes) as f32;
+        }
         if let Some(integer) = self.accumulate_hp(rate, elapsed, scale) {
             let requested = environment.hp().wrapping_add(integer);
             environment.request_hp(requested)?;

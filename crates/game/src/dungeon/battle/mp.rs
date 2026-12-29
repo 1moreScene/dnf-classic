@@ -87,6 +87,7 @@ impl Monster {
     /// 500E20 → 502C20。目标不变也会刷新。失明只改变本次写回值，不改两项缓存。
     pub(super) fn refresh_target_regeneration(&mut self) {
         use crate::character::active_status::ActiveStatus;
+        if self.nugol_busy() {return;}
         // CNCosmoFiend 的 +670=86F1C0 不检查角色种类、不读取 MOB 自定义倍率，也不按失明除四。
         if super::cosmofiend::Kind::from_index(self.info.monster_index).is_some() {
             let pair = match self.target_regeneration {

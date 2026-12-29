@@ -1,5 +1,6 @@
 //! 5D02C0 至 5D0750 的增伤、牵引和结束拘束分别计时。每次投网只共享来源动作时钟。
 use super::{ActiveStatus, BrawlerStrikes, Cell, CharacterRuntime, CharacterState, Rc};
+use dnf_pvf::equipment::ChangeStatus;
 use crate::{
     animation::CNRDAnimation,
     character::StateRequestQueue,
@@ -115,7 +116,7 @@ struct Binding {
 pub(crate) struct Target {
     // 578FA4 读 FD63D8[0]=0。57A020 仅去掉同一指针，独立创建的同类附加按序保留。
     web: Vec<Binding>,
-    sting: Vec<(i32, i32)>,
+    sting: Vec<(ChangeStatus, i32)>,
     // 当前状态九是否由网维持，独立于未到期、等待再次进入状态九的附加实例。
     web_held: bool,
     release_requested: bool,
@@ -147,7 +148,15 @@ impl Target {
     }
     /// 6FC440 安装 34 号百分比变化，不回写角色装备或怪物模板。
     pub(super) fn attach_sting(&mut self, change: i32, duration: i32, now: i32) {
-        self.sting.push((change, now.wrapping_add(duration)));
+        let row = ChangeStatus { kind: 34, percent: true, value: change as f32 };
+        self.sting.push((row, now.wrapping_add(duration)));
+    }
+    /// 6E1290 经 DCFEFC 的 +50 调 5B5FC0。每针独立，来源是攻击者，不借受体的技能名。
+    pub(crate) fn status_changes(&self, now: i32) -> impl Iterator<Item = (&ChangeStatus, i32)> {
+        self.sting.iter().filter_map(move |(change, end)| {
+            let left = end.wrapping_sub(now);
+            (left > 0).then_some((change, left))
+        })
     }
     /// 6FC4B0 在进入状态四时移除。
     pub(crate) fn fall(&mut self) {
@@ -157,7 +166,7 @@ impl Target {
     pub(crate) fn recovery_bonus(&self) -> f32 {
         self.sting
             .iter()
-            .fold(0., |v, &(change, _)| v + change as f32 * 0.01)
+            .fold(0., |v, (change, _)| v + change.value * 0.01)
     }
     /// 5D0310 按 32 位有符号乘法、除法计算增量。同一击未激活的增伤不反作用于自身。
     #[cfg(test)]

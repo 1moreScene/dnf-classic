@@ -48,10 +48,14 @@ fn vehemos_swamp() -> Result<()> {
             .map(|c| (c.kind, c.value)).collect::<Vec<_>>();
         if now == 50 {
             assert!(changes(false).is_empty());
+            assert!(contact.status_changes().is_empty());
         } else {
             assert_eq!(changes(false), [(11, -40.), (8, -40.)]);
             assert_eq!(changes(true), [(11, -20.), (8, -20.)]);
+            assert_eq!(contact.status_changes().iter().map(|v| (v.kind, v.percent, v.value))
+                .collect::<Vec<_>>(), [(11, true, -40.), (8, true, -40.)]);
         }
+        assert!(other.status_changes().is_empty());
         assert!(contact.swamp_request(false, true, 0, now).is_none());
         for (i, pool) in pools.instances.iter().enumerate() {
             assert!(pool.device_attack() && pool.attacks_field_target(0));
@@ -158,7 +162,7 @@ fn breakable_starfish_egg() -> Result<()> {
         for now in [902, 10901, 10902, 10951] {
             w.advance(now, [0; 3], true)?;
             contact.scan_swamp(w, foot, true, now);
-            assert_eq!(contact.swamp_changes(false).count(), if now < 10951 {2} else {0});
+            assert_eq!(contact.status_changes().len(), if now < 10951 {2} else {0});
             assert!(contact.swamp_request(false, true, 0, now).is_none());
         }
         assert_eq!(w.instances[0].width, Some([0, 0]));

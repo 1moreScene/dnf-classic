@@ -170,8 +170,11 @@ impl Monster {
     /// 50E5BF…50E685 的计时器供事件、周期思考共用。
     fn refresh_cooltimes(&mut self, now: i32) {
         let reduction=self.summoner_cooldown(now);
+        // 5A7812 读取未修正的技能间隔乘 0.8。保留计时起点，离开范围立即恢复。
+        let flit=self.info.monster_index==60030 && self.aura_changes.iter().any(|v|v.kind==30 && v.percent && v.value==20.);
         for (timer, skill) in self.attack_timers.iter_mut().zip(&self.data.skills) {
-            timer.ready(super::summoner_support::cooltime(skill.cooltime,reduction), now);
+            let base=if flit {(f64::from(skill.cooltime)*0.8) as i32}else{skill.cooltime};
+            timer.ready(super::summoner_support::cooltime(base,reduction), now);
         }
         for i in 0..self.data.skills.len() {
             if let Some(enabled)=self.knight_attack_enabled(self.data.skills[i].index,now){

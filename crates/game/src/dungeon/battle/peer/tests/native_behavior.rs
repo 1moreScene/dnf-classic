@@ -2,7 +2,7 @@
 use super::*;
 
 /// 只替换 MAP 登记编号，仍经正式模板、装备、原槽与出生流程。
-fn native_monster(
+pub(super) fn native_monster(
     pvf: &Archive,
     maps: &MapCatalog,
     room: &Room,
@@ -1445,5 +1445,141 @@ fn chandelier_monster_hit() -> Result<()> {
     replica.receive_object_state(&state, 2)?;
     assert_eq!(replica.instances[0].hp, lights.instances[0].hp);
     assert!(replica.take_messages().is_empty());
+    Ok(())
+}
+
+/// 83EB50 由原槽重置触发位。两种登记均检查动作被打断、重入、准备层时钟与咆哮。
+#[test]
+fn tau_beast_ready_and_roar() -> Result<()> {
+    let (pvf, room, battle, _) = placement_fixture(1246, 7, 14)?;
+    let maps = MapCatalog::load(&pvf)?;
+    let mut player = actor(&pvf, 11, [400, 180, 0])?;
+    for id in [12, 908] {
+        let mut m = native_monster(&pvf, &maps, &room, &battle.monsters[0].info, id)?;
+        assert_eq!(m.motion_scale(), f32::from_bits(0x3fc66666));
+        let slam = State::Attack(m.data.attack_slot(0).unwrap());
+        m.switch(slam, 0)?;
+        assert_eq!(m.attached.len(), 4);
+        assert!(m.attached.iter().all(|(a, offset)| a.layer == 100
+            && *offset == [0; 2]
+            && a.clock.speed_percent == m.animation.speed_percent));
+        assert_eq!(m.attached[2].0.path, m.attached[3].0.path);
+        let t = m.attached[0].0.clock.frame_time_ms(1);
+        m.advance_layers(&[], t - 1)?;
+        assert!(m.attached.iter().all(|(a, _)| a.clock.frame == Some(0)));
+        m.advance_layers(&[], t)?;
+        assert!(m.attached.iter().all(|(a, _)| a.clock.frame == Some(1)));
+        m.switch(State::Waiting, t)?;
+        assert!(m.attached.is_empty());
+        m.switch(slam, t)?;
+        m.switch(slam, t)?;
+        assert_eq!(m.attached.len(), 4);
+        for slot in [1, 2, 2] {
+            m.switch(State::Attack(m.data.attack_slot(slot).unwrap()), t)?;
+            assert!(m.attached.is_empty());
+            m.animation.set_frame(1)?;
+            for _ in 0..2 {
+                m.derived_effects(&mut player, t)?;
+            }
+            assert_eq!(m.objects.outputs.len(), usize::from(slot == 2));
+            if slot == 2 {
+                assert_eq!(m.native.sounds.pop(), Some("R_TAU_TALK"));
+                let duration = (52000. / m.animation.speed_percent) as i32;
+                assert!(matches!(m.objects.outputs.pop().unwrap().3,
+                    crate::action::Command::Shake([5, ms]) if ms == duration));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// 原图双席按 05 进入砸地，15h 早于观察端动作帧到达时只创建一份波，保留各端震屏。
+#[test]
+fn tau_beast_impact_peer() -> Result<()> {
+    for right in [false, true] {
+        let (pvf, room, mut host, group) = placement_fixture(1246, 7, 14)?;
+        let (_, _, mut peer, _) = placement_fixture(1246, 7, 14)?;
+        // 领主也有同号起身波，攻击中仍须交给原槽验收。
+        if right {
+            let maps = MapCatalog::load(&pvf)?;
+            for b in [&mut host, &mut peer] {
+                let mut info = b.monsters[0].info.clone();
+                info.monster_type = 3;
+                b.monsters[0] = native_monster(&pvf, &maps, &room, &info, 12)?;
+                assert!(b.monsters[0].data.get_up.is_some());
+            }
+        }
+        host.install_control(11, Some(group), 0);
+        peer.install_control(22, Some(group), 0);
+        let [x, y, _] = host.monsters[0].position();
+        let mut local = actor(&pvf, 11, [x, y + 60, 0])?;
+        let mut remote = actor(&pvf, 22, [x, y + 80, 0])?;
+        for m in [&mut host.monsters[0], &mut peer.monsters[0]] {
+            assert_eq!(m.info.monster_index, 12);
+            m.set_master(Some(11), 0);
+            m.right = right;
+        }
+        let h = &mut host.monsters[0];
+        h.switch(State::Attack(h.data.attack_slot(0).unwrap()), 0)?;
+        assert!(peer.receive_object(
+            11,
+            ObjectMessage::State(h.state_packet()),
+            &room.collision
+        )?);
+        let mut count = 0;
+        for now in (0..=6000).step_by(20) {
+            local.runtime.resources.now_ms = now;
+            remote.runtime.resources.now_ms = now;
+            host.update(&mut local, &room.collision, now, &[&remote])?;
+            for msg in std::mem::take(&mut host.summons.created) {
+                if msg.opcode != CREATE_PASSIVE_OBJECT {
+                    continue;
+                }
+                let mut p = StationaryObjectPacket::<0>::decode_body(&msg.body)?;
+                assert_eq!(host.monsters[0].animation.frame, Some(4));
+                assert_eq!((p.index, p.parameter), (30022, 0));
+                assert_eq!(
+                    p.position.map(i32::from),
+                    [x + if right { 110 } else { -110 }, y, 0]
+                );
+                assert_eq!(peer.receive_get_up(11, &p, now)?, None);
+                p.parameter += 1;
+                assert!(!peer.receive_laser(11, &p, &room.collision, now)?);
+                p.parameter -= 1;
+                p.position[0] += 1;
+                assert!(!peer.receive_laser(11, &p, &room.collision, now)?);
+                p.position[0] -= 1;
+                p.direction = (!right).into();
+                assert!(!peer.receive_laser(11, &p, &room.collision, now)?);
+                p.direction = right.into();
+                assert!(peer.receive_laser(11, &p, &room.collision, now)?);
+                p.identity[1] += 1;
+                assert!(!peer.receive_laser(11, &p, &room.collision, now)?);
+                count += 1;
+            }
+            peer.update(&mut remote, &room.collision, now, &[&local])?;
+            assert!(peer.summons.created.is_empty());
+            if host.monsters[0].animation.frame == Some(6) {
+                break;
+            }
+        }
+        assert_eq!(count, 1);
+        for m in [&host.monsters[0], &peer.monsters[0]] {
+            assert_eq!(
+                m.objects
+                    .outputs
+                    .iter()
+                    .filter(|o| matches!(o.3, crate::action::Command::Shake([2, 500])))
+                    .count(),
+                1
+            );
+            assert!(
+                !m.objects
+                    .instances
+                    .iter()
+                    .any(|o| o.definition.index == 30022 && !o.dead)
+            );
+        }
+    }
     Ok(())
 }

@@ -40,6 +40,7 @@ pub mod hp;
 pub mod input;
 pub mod item_cool_time;
 pub mod recovery;
+mod fortune;
 pub mod lifecycle;
 pub mod motion_player;
 pub mod movement;

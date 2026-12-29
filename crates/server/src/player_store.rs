@@ -648,13 +648,14 @@ impl Store {
         frames.push(Frame {
             kind: 0,
             opcode: wire::USERINFO,
-            body: CurrentCharacterInfo::body_with_expert(
+            body: CurrentCharacterInfo::town_body(
                 actor_id,
                 &stored.character,
                 &appearance,
                 stamina,
                 crate::SERVER_GROUP,
                 crate::enchant::expert(transaction, stored.id)?,
+                stored.public_disguise(),
             )?,
         });
         let progress = Progress::new(stored.character.level, experience, skill_points, win_points);

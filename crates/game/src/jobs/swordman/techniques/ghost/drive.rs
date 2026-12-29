@@ -74,7 +74,8 @@ impl Techniques {
         obj.install_drive(strike, now)?;
         if strike.spirit == Spirit::Khazan {
             let [strength, intelligence, duration] = strike.values;
-            common.timed_changes(
+            // 640E94 每次新分配，640F4C 分类 0 不设上限。57A043 只排除同一个指针。
+            common.append_projection(
                 6,
                 now,
                 duration.into(),
@@ -90,7 +91,7 @@ impl Techniques {
                         value: intelligence.into(),
                     },
                 ],
-            );
+            ).register_skill(0);
         }
         Ok(())
     }

@@ -49,3 +49,48 @@ fn noirpera_mage_warp_input_cost()->Result<()> {
         p.update(560,&Default::default(),None)?;p.apply_local_notifications()?;assert_eq!(p.runtime.action.state,CharacterState::Standing);
     }Ok(())
 }
+
+/// 5A1D70 触发替身草人不消耗手动输入的第一笔费用，也不因同次受击重复检查。
+#[test]
+fn equipment_warp_on_hit() -> Result<()> {
+    use crate::character::player_skill_environment::PlayerSkillOutput;
+    let a = Archive::open(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
+        &dnf_pvf::KeyMaterial::default(),
+    )?;
+    let mut p = PlayerCharacter::load_job(&a, 3, [300., 230., 50.], 4, 0, 60, 1)?;
+    p.install_skills(&a, &[[3, 10]])?;
+    p.runtime.network_identity = Some([0x111, 7]);
+    p.usage.mp.value = 1000;
+    p.runtime.resources.worn_ids[9] = 33636;
+    p.receive_state(&StateRequest {
+        state: CharacterState::Knockback,
+        arguments: vec![4, 100, 0, 0, 1000],
+        priority: 3,
+        sent: true,
+    })?;
+    p.runtime.damage.clock = || 0;
+    p.runtime.damage.random.borrow_mut().seed = (0..200000)
+        .find(|&seed| {
+            let mut rng = crate::random::SeededRandom { seed };
+            rng.next_value() % 100 < 3
+        })
+        .unwrap();
+    p.update(10, &Default::default(), None)?;
+    assert_eq!(
+        p.skill_environment
+            .outputs
+            .iter()
+            .filter(|o| matches!(o, PlayerSkillOutput::Used(_)))
+            .count(),
+        1
+    );
+    assert_eq!(p.usage.mp.value, 966);
+    p.apply_local_notifications()?;
+    assert_eq!(
+        p.runtime.action.state,
+        CharacterState::for_job(super::MageState::WarpOnDamage)
+    );
+    assert_eq!(p.objects.instances[0].definition.index, 23001);
+    Ok(())
+}

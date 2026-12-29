@@ -395,6 +395,9 @@ fn summoner_monsters_king_laser_replay() -> Result<()> {
             let m = &mut b.monsters[0];
             m.right = right;
             m.switch(State::Attack(m.data.attack_slot(5).unwrap()), 0)?;
+            let (charge,offset)=m.attached.iter().find(|(_,offset)|*offset==[30,-85]).context("SpiritKing ETC7")?;
+            assert_eq!((*offset,charge.scale),([30,-85],m.motion_scale()));
+            assert!(charge.scale>1.);
         }
         let mut seen = 0;
         if swap {
@@ -691,6 +694,9 @@ fn summoner_monsters_king_absorb_replay() -> Result<()> {
         }
         if now == 2 {
             assert_eq!(ordered, [king, spirit]);
+            let source=&host.monsters[1];
+            let attached=host.monsters[0].attached.iter().find(|(a,_)|a.path==source.data.extra_motion(2).unwrap().body).unwrap();
+            assert_eq!(attached.0.scale,source.motion_scale());
             assert_eq!(host.monsters[1].changes.len(), 1);
             assert_eq!(host.monsters[1].equipment_value(0, 1000), 1500);
             assert_eq!(host.monsters[1].sync.delayed.len(), 1);

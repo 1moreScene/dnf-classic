@@ -1,5 +1,7 @@
 //! 沿已装入真实资料的角色入口驱动职业状态，测试输入和收包共同结果。
 use super::*;
+#[path="continuation_tests.rs"]
+mod continuation_tests;
 
 #[path="berserker_tests.rs"]
 mod berserker_tests;
@@ -239,6 +241,7 @@ fn swordman_gore() -> Result<()> {
             .position(|s| *s == Some(64))
             .context("missing gore cross")?;
         entries.swap(slot, 0);
+        assert_eq!(p.shortcut_status(64, 0).reason.is_none(), !passive || hp > 17);
         let mut devices = crate::input::BindingInputContext::default();
         devices
             .primary
@@ -1647,8 +1650,11 @@ fn mastery_actions_dual() -> Result<()> {
         assert!(!peer.receive_dual_hit(packet));
         for actor in [&mut p, &mut peer] {
             let o = &mut actor.objects.instances[0];
-            assert!(o.next_dual(49, [0; 3], |_| Some([20, 20, 10])).is_none());
-            let (id, point) = o.next_dual(50, [0; 3], |_| Some([20, 20, 10])).unwrap();
+            assert!(o.next_dual(49, Some).is_none());
+            let (id, event) = o.next_dual(50, Some).unwrap();
+            let point = event.contact([500, 0, 0], [20, 20, 10], false, 10, || {
+                panic!("跟随受体的追击不应读取当前帧边界")
+            })?;
             assert_eq!(target, id);
             assert_eq!(point.origin, [25., 26., 48.]);
             assert!(!o.install_dual([0x222, 13]));

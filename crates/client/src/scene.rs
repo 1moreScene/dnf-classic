@@ -109,6 +109,15 @@ pub struct State {
     pub edit_skin: Option<EditSkin>,
     #[serde(skip)]
     pub(crate) combo_skin: Option<std::sync::Arc<ComboSkin>>,
+    /// 可选用邮件和决斗场的灰色箭头，保留普通组合框原有四态。
+    #[serde(skip)]
+    pub(crate) grey_disabled_combo: bool,
+    /// 长名称的组合框可单独指定展开宽度，折叠时仍按原控件宽度绘制。
+    #[serde(skip)]
+    pub(crate) expanded_list_width: Option<i32>,
+    /// 带新文字的 NPC 命令沿用 Popup 的图标和三态行背景。
+    #[serde(skip)]
+    pub(crate) command_caption: bool,
     pub animation: Option<Playback>,
     pub time: [i32; 3],
 }
@@ -322,6 +331,10 @@ pub struct Scene {
     pub(crate) touch_sprites: std::collections::BTreeMap<usize, crate::assets::Sprite>,
     /// 人物状态先于 HUD 生成，触屏模式在主界面按优先级和展开状态统一排版。
     pub(crate) touch_statuses: Vec<crate::game_ui::TouchStatus>,
+    /// 余次、弹药等 CustomUI 数据只在当前帧等待触屏物品栏确定上沿。
+    pub(crate) touch_counted_gauges: Vec<dnf_game::jobs::common::CountedGauge>,
+    /// 当前画幅和角色触控方案下需要为摇杆、技能环和按钮留出的圆。
+    pub(crate) touch_status_controls: Vec<[i32; 3]>,
     /// 窄屏队伍条、怪物血量和决斗席位按实际占用向下推移状态栏和聊天页签。
     pub(crate) touch_status_top: i32,
     /// 决斗场血条的实际下沿，触控键与倒计时都不能进入已用席位。
@@ -665,6 +678,8 @@ impl Scene {
             sprite_styles: Default::default(),
             touch_sprites: Default::default(),
             touch_statuses: Default::default(),
+            touch_counted_gauges: Default::default(),
+            touch_status_controls: Default::default(),
             touch_status_top: 79,
             touch_pvp_bottom: 0,
             touch_pvp_counter: None,
@@ -748,6 +763,9 @@ impl Scene {
             editor: None,
             edit_skin: None,
             combo_skin: None,
+            grey_disabled_combo: false,
+            expanded_list_width: None,
+            command_caption: false,
             animation: None,
             time: [0; 3],
         };

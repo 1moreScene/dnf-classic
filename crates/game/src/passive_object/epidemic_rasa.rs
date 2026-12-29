@@ -72,7 +72,8 @@ fn epidemic_rasa_live_skill() -> Result<()> {
     let child = &mut actor.objects.instances[0];
     let r = child.rasa.as_deref().unwrap();
     assert_eq!((r.expires, r.interval), (lifetime, interval));
-    child.bind_rasa([0x211,2], TargetKind::Normal, [1.;2], 90, 1000, &mut SkillSource { skills, modifier })?;
+    let recipient = [0x111, 2];
+    child.bind_rasa(recipient, TargetKind::Normal, [1.;2], 90, 1000, &mut SkillSource { skills, modifier })?;
     let skill = &skills.skills[&75];
     let duration = skill.level_data(19, 2, None) + 123;
     let defense = -(skill.level_data(3, 2, None) + 97) as f32;
@@ -92,6 +93,15 @@ fn epidemic_rasa_live_skill() -> Result<()> {
         assert_eq!(r.bound.as_ref().unwrap().effects[1].value, defense);
         assert_eq!(r.interval, interval);
     }
+    let mut fields = crate::character::equipment_effects::AuraChanges::default();
+    fields.character(recipient, &actor.runtime);
+    actor.objects.collect_rasa(&mut Vec::new(), &mut fields);
+    let rows = fields.status_changes(Some(recipient), 1300).collect::<Vec<_>>();
+    assert_eq!(rows.iter().map(|(change, _)| change.kind).collect::<Vec<_>>(), [10, 5, 34]);
+    assert_eq!(rows[1].0.value, defense);
+    assert!(rows.iter().all(|(_, ms)| *ms == duration - 300));
+    assert_eq!(fields.status_changes(Some(recipient), 1000 + duration).count(), 0);
+    assert_eq!(fields.status_changes(Some([0x111, 1]), 1300).count(), 0);
     Ok(())
 }
 
@@ -260,12 +270,21 @@ impl ObjectWorld {
         self.rasa_occupancy().get(&id).copied().unwrap_or_default()
     }
     /// 63FE33 附身后的三个变化跟随目标，不依赖阵的距离和存续时间。
-    pub(crate) fn collect_rasa(&self, changes: &mut Vec<(Identity, ChangeStatus)>) {
+    pub(crate) fn collect_rasa(
+        &self,
+        changes: &mut Vec<(Identity, ChangeStatus)>,
+        fields: &mut crate::character::equipment_effects::AuraChanges,
+    ) {
         for o in &self.instances {
             if !o.dead
-                && let Some(b) = o.rasa.as_ref().and_then(|r| r.bound.as_ref())
+                && let Some(r) = &o.rasa
+                && let Some(b) = &r.bound
             {
-                changes.extend(b.effects.iter().cloned().map(|v| (b.target, v)));
+                // 63FDDC 经 +58 取 this+4，63FDF4 再加 3Ch，先写期限再经 +50 挂接。
+                for change in &b.effects {
+                    fields.register(b.target, change, Some(r.expires));
+                    changes.push((b.target, change.clone()));
+                }
             }
         }
     }

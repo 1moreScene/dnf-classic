@@ -247,14 +247,9 @@ impl Monster {
         offset: [i32; 2],
         now: i32,
     ) -> Result<()> {
-        if let Some(m) = self
-            .data
-            .native
-            .as_ref()
-            .and_then(|n| n.extra.get(&slot))
-            .or_else(|| self.data.attack_motion.extra.get(&slot))
-        {
-            Self::attach_layer(&mut self.attached, m, layer, offset, now)?;
+        if let Some(m) = self.data.extra_motion(slot) {
+            let rate = self.instance_scale();
+            Self::attach_scaled_layer(&mut self.attached, m, layer, offset, now, 100., rate)?;
         }
         Ok(())
     }
@@ -279,13 +274,26 @@ impl Monster {
         now: i32,
         speed: f32,
     ) -> Result<()> {
+        Self::attach_scaled_layer(layers, m, layer, offset, now, speed, 1.)
+    }
+
+    /// +3B0 返回的是来源怪物动作表里的动画。即使 +104 挂到另一受体也不改用受体体型。
+    fn attach_scaled_layer(
+        layers: &mut AttachedLayers,
+        m: &Motion,
+        layer: i32,
+        offset: [i32; 2],
+        now: i32,
+        speed: f32,
+        instance_scale: f32,
+    ) -> Result<()> {
         let mut clock = CNRDAnimation::new(m.clip.clone(), now)?;
         clock.set_speed(speed)?;
         clock.advance(now)?;
         layers.push((
             crate::passive_object::AttachedAnimation {
                 offset: [0; 2],
-                scale: 1.,
+                scale: m.motion_scale * instance_scale,
                 ground: false,
                 path: m.body.clone(),
                 clock,

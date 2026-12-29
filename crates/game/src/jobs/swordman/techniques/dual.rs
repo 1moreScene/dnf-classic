@@ -52,11 +52,7 @@ impl Techniques {
                 50
             },
             follow_owner: r.action.current_attack_skill == 72,
-            center: std::array::from_fn(|i| {
-                crate::numeric::truncate_i32(
-                    f64::from(contact.origin[i]) + f64::from(contact.size[i]) * 0.5,
-                ) as u16
-            }),
+            center: contact.center().map(|v| v as u16),
         };
         let point = if packet.follow_owner {
             r.position()

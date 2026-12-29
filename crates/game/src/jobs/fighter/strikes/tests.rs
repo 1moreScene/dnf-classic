@@ -281,6 +281,40 @@ fn fighter_stomp_contacts_and_cooldown() -> Result<()> {
     Ok(())
 }
 
+/// 从前冲攻击开始反复按普通攻击键，指令表须按实际段号和疾风连击等级逐段重开。
+#[test]
+fn fighter_dash_command() -> Result<()> {
+    use crate::character::input::LogicalKey;
+    let (pvf, _) = resources()?;
+    for extra in [false, true] {
+        let mut p = fighter(&pvf, 1, false)?;
+        if extra {
+            p.install_skills(&pvf, &[[84, 1], [85, 1]])?;
+        }
+        enter(&mut p, CharacterState::DashAttack, &[])?;
+        let key = p.skill_environment.bindings.keys[&(LogicalKey::Attack as i32)].key;
+        let mut keys = crate::input::BindingInputContext::default();
+        let mut stages = vec![];
+        for t in (10..5000).step_by(10) {
+            keys.primary.set_key(key, t % 40 == 10);
+            let held = p.skill_environment.bindings.sample(&mut keys, &mut p.runtime, true);
+            p.update(t, &held, None)?;
+            if let Some(q) = p.runtime.pending_request()
+                && q.state.job::<State>() == Some(State::DashAfterDash)
+            {
+                stages.push(q.arguments[0]);
+            }
+            p.apply_local_notifications()?;
+            if p.runtime.action.state == CharacterState::Standing {
+                break;
+            }
+        }
+        assert_eq!(stages, if extra { vec![0, 1, 2, 3] } else { vec![0, 1] });
+        assert_eq!(p.runtime.action.state, CharacterState::Standing);
+    }
+    Ok(())
+}
+
 /// 疾风追击二段后需要被动技能。首击无 LS，后续段跳过 STUCK 并独立播放一次。
 #[test]
 fn fighter_dash_chain() -> Result<()> {

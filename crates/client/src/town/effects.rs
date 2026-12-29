@@ -23,6 +23,8 @@ struct AttachedAnimation {
 #[derive(Default)]
 pub(super) struct AttachedAnimations {
     animations: Vec<AttachedAnimation>,
+    pub(super) costume: Option<super::disguise::Costume>,
+    costume_sound: bool,
     change: Option<ClassChange>,
 }
 
@@ -43,6 +45,24 @@ impl super::TownScene {
 }
 
 impl AttachedAnimations {
+    /// 4B2FBC、4B3205、4B3300 仅在外观切换时重启 WarpCloud 和 HWANSU_OUT。
+    pub(super) fn set_disguise(&mut self, assets: &mut Assets, target: dnf_protocol::town::Disguise, now: u64) -> Result<bool> {
+        const CLOUD: &str = "Character/Mage/Effect/Animation/WarpCloud.ani";
+        if self.costume.as_ref().map_or(Default::default(), |c| c.target) == target {
+            return Ok(false);
+        }
+        let next = super::disguise::Costume::load(assets, target)?;
+        let mut clock = CNRDAnimation::new(assets.game_animation(CLOUD)?, now as i32)?;
+        clock.advance(now as i32)?;
+        self.animations.retain(|a| a.path != CLOUD);
+        self.animations.push(AttachedAnimation {
+            path: CLOUD, behind: false, clock, control: Cell::new(None),
+        });
+        self.costume = next;
+        self.costume_sound = true;
+        Ok(true)
+    }
+
     /// 4B78D0 比较已有对象的成长字段，排除首次载入和重复身份通知。
     pub(super) fn change(
         &mut self,
@@ -128,6 +148,9 @@ impl AttachedAnimations {
 
     /// 原对象独立计时。直接同步已有控件的帧内插值，只有对象结束才需要重排场景。
     pub(super) fn advance(&mut self, scene: &mut Scene) -> Result<bool> {
+        if std::mem::take(&mut self.costume_sound) {
+            scene.audio.play("HWANSU_OUT");
+        }
         let mut ended = false;
         if let Some(change) = &mut self.change
             && std::mem::take(&mut change.sound)

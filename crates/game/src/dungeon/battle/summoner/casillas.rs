@@ -99,7 +99,7 @@ fn attach(
         offset,
     };
     if let Some(clip) = crate::passive_object::AttachedClip::for_motion(pvf, owner, &sub)? {
-        body.attached.push((clip, offset));
+        body.attached.push(motion_scale::Layer::action(clip, offset));
     }
     Ok(())
 }

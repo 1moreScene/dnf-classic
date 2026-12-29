@@ -312,6 +312,7 @@ impl Suplex {
         entry: ActionEntryRequest,
         modifier: &mut SkillModifierChain,
         effects: &mut PlayerEffects,
+        world: &mut ObjectWorld,
         quality: usize,
     ) -> Result<()> {
         if !self.holds.active() {
@@ -337,7 +338,7 @@ impl Suplex {
         }
         self.brawler.released();
         if Holds::handles_entry(entry.state, &entry.arguments) {
-            return self.holds.enter(r, entry, modifier, effects);
+            return self.holds.enter(r, entry, modifier, effects, world);
         }
         let grabbing = entry.state.job::<FighterState>() == Some(FighterState::Suplex);
         let i = usize::from(grabbing);
@@ -406,12 +407,12 @@ impl Suplex {
     }
 
     /// 6ED180 只在离开已确认的背摔时通过公共消息关闭受击框，试探超时没有保护。
-    pub(super) fn leave(&mut self, r: &mut CharacterRuntime, next: CharacterState) -> Result<()> {
+    pub(super) fn leave(&mut self, r: &mut CharacterRuntime, next: CharacterState, fx: &mut PlayerEffects) -> Result<()> {
         if self.holds.active() {
             if !self.holds.continues(next) {
                 self.guard = None;
             }
-            return self.holds.leave(r, next);
+            return self.holds.leave(r, next, fx);
         }
         if BrawlerGrab::handles(r.action.state) {
             if !self.brawler.continues(next) {
@@ -431,11 +432,11 @@ impl Suplex {
     }
 
     /// 清除旧房间尚待释放的受体引用，不让复用的网络号继承直击。
-    pub(in crate::jobs) fn reset(&mut self, r: &mut CharacterRuntime) -> Result<()> {
+    pub(in crate::jobs) fn reset(&mut self, r: &mut CharacterRuntime, fx: &mut PlayerEffects) -> Result<()> {
         if let Phase::Try { armor, .. } = self.phase {
             grappler::end_try(r, armor)?;
         }
-        self.holds.reset(r)?;
+        self.holds.reset(r, fx)?;
         self.brawler.leave_room(r);
         self.phase = Phase::Idle;
         self.held = None;

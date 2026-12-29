@@ -229,15 +229,25 @@ impl WarningData {
     }
     /// 6CBFE7 先读固定头。运动模板由游戏端与 PVF 的完整 103 字节逐项核对。
     pub fn header<const N: usize>(data: &[u8; N]) -> Result<Self> {
+        let header = Self::act_header(data)?;
+        ensure!(header.speed >= 0, "invalid warning speed");
+        Ok(header)
+    }
+    /// 6CC058 用 movsx 取 +0Eh 的速度。ACT 接收端还须用原 WARNING MARK 声明逐项核对。
+    pub fn act_header<const N: usize>(data: &[u8; N]) -> Result<Self> {
         ensure!(N == 24 || N == 127, "invalid warning size");
         let mut head = [0; 24];
         head.copy_from_slice(&data[..24]);
         ensure!(head[12] == u8::from(N == 127), "wrong warning motion flag");
         head[12] = 0;
-        Self::decode(&head)
+        Self::read_header(&head)
     }
     /// 拒绝把携带运动块、额外字节或未知缩放的包当成当前定长分支。
     pub fn decode(data: &[u8; 24]) -> Result<Self> {
+        Self::header(data)
+    }
+    /// 保留有符号速度，方向、附加字节长度和比例仍按公共固定头校验。
+    fn read_header(data: &[u8; 24]) -> Result<Self> {
         let mut r = Reader::new(data);
         let index = r.u16()?;
         let level = r.u32()? as i32;
@@ -247,7 +257,6 @@ impl WarningData {
         let speed = r.u16()? as i16;
         ensure!(
             matches!(direction, 0 | 1 | 4 | 5)
-                && speed >= 0
                 && r.u32()? == 0
                 && r.u32()? == 1f32.to_bits(),
             "invalid warning data"

@@ -1639,6 +1639,15 @@ impl CharacterFlow {
                         // 购物券成功时增量为零，账号点券由随后的通知 53 更新。
                         continue;
                     }
+                    if result.effect == dnf_protocol::inventory::IncreaseEffect::SkillReset {
+                        // 由通知 19 安装整棵新技能树及未用 SP，不能在回复时追加 SP。
+                        continue;
+                    }
+                    if matches!(result.effect, dnf_protocol::inventory::IncreaseEffect::EventCoin
+                        | dnf_protocol::inventory::IncreaseEffect::RevivalCoin) {
+                        // 余额由随后通知 14 的主背包槽 1 更新，不写入永久属性。
+                        continue;
+                    }
                     if result.effect == dnf_protocol::inventory::IncreaseEffect::Fatigue {
                         // 4162D9 的成功音。0xBDA 是公会分数，疲劳条只由通知 36 校准。
                         scene.audio.play("GET_ITEM");
@@ -1819,6 +1828,7 @@ impl CharacterFlow {
                     self.dirty = true;
                 }
                 dungeon::CHANGE_CHARAC_LIVE
+                | dungeon::REVIVAL_CHARAC_TIMEOUT
                 | dungeon::MONSTER_DIED
                 | dungeon::BOSS_CHECK
                 | dungeon::DUNGEON_CLEAR

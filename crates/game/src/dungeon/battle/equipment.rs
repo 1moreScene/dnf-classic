@@ -35,6 +35,27 @@ impl TimedChange {
 }
 
 impl Battle {
+    /// 5A6B18 的七项属性和 5A7390、5A7600 的同队弗利特。没有佩戴者时不扫描房间。
+    pub fn equipped_monster_fields(&self,r:&crate::character::runtime::CharacterRuntime,owner:AuraActor,
+        out:&mut Vec<([u16;2],ChangeStatus)>) {
+        use crate::character::equipment_effects::object_in_range;
+        let worn=&r.resources.worn_ids;
+        let undead=worn[12]==14897;
+        let movement=worn[17]==22110;
+        let frequency=worn[18]==24119;
+        if owner.excluded || !(undead||movement||frequency) {return;}
+        for m in self.monsters.iter().filter(|m|m.hp>0 && m.active() && m.team()==owner.team) {
+            let mut push=|kind,value|out.push((m.identity(),ChangeStatus{kind,percent:true,value}));
+            if undead && m.display().categories.contains(&7) && object_in_range(owner.position,m.position(),500) {
+                for kind in [0,3,1,2,10,11,30] {push(kind,10.);}
+            }
+            if m.info.monster_index==60030 && object_in_range(owner.position,m.position(),300) {
+                if movement {push(11,20.);}
+                if frequency {push(30,20.);}
+            }
+        }
+    }
+
     /// 4EA520 解出完整身份后才交给对应活动对象。定时效果在目标身上保存，离开半径也不消失。
     pub fn deliver_area_changes<'a>(&'a mut self, players:impl Iterator<Item=&'a mut PlayerCharacter>)->Result<()> {
         let mut updates = Vec::new();
@@ -43,14 +64,15 @@ impl Battle {
         let seat = self.roster.members.iter().position(|a| *a == Some(self.roster.local)).map(|i| i as u8);
         super::summoner_support::deliver(&mut self.monsters,&mut characters,self.roster.local,seat,&mut self.summons.created)?;
         // 6E2AD7 → 5CD2E0。所有目标增加攻击时的 STUCK，只有 IRDMonster 追加异常抗性变化。
+        use crate::jobs::fighter::brawler::Taunt;
         for i in 0..characters.len() {
             let Some(effect)=characters[i].runtime.common_skills.taunt.take() else {continue};
             if effect.duration<=0 {continue;}
             for &id in &effect.targets {
                 if let Some(m)=self.monsters.iter_mut().find(|m| m.identity()==id && m.active() && !m.acknowledged && m.hp>0) {
-                    let slot=m.changes.iter().filter(|v| v.icon.is_some()).count() as i32;
-                    let icon=TimedIcon::start(&characters[i].runtime.common_skills,0x17,effect.start,m.hit_height(),slot)?;
-                    m.attach_stat(&effect.penalty,effect.duration,effect.start,true);
+                    m.attach_stat_group(vec![effect.penalty.clone()],effect.duration,effect.start,true,Some((Taunt::CATEGORY,1)));
+                    let slot=m.changes.iter().filter_map(|v|v.icon.as_ref()).filter(|i|!i.visuals.is_empty()).count() as i32;
+                    let icon=TimedIcon::start(&characters[i].runtime.common_skills,Taunt::ICON,effect.start,m.hit_height(),slot)?;
                     let parent=m.changes.last_mut().context("missing CNProvocationed")?;
                     parent.icon=Some(Box::new(icon));
                     let order=parent.order;
@@ -62,12 +84,7 @@ impl Battle {
                     }
                     m.native.sounds.push(ICON_SOUND);
                 } else if let Some(p)=characters.iter_mut().find(|p|p.runtime.network_identity==Some(id) && !p.runtime.hp.dead) {
-                    let r=&mut p.runtime;
-                    let skill=crate::jobs::fighter::brawler::TAUNT;
-                    r.common_skills.dispellable_foreign_changes(skill,effect.start,effect.duration,vec![effect.penalty.clone()]);
-                    r.common_skills.show_timed_icon(skill,0x17,effect.start,r.height)?;
-                    r.resources.play(ICON_SOUND);
-                    p.objects.effects.push(effect.marker.following(effect.start,r.position(),[0,0,r.height+30],true)?);
+                    effect.apply_character(p)?;
                 }
             }
         }
@@ -90,7 +107,7 @@ impl Battle {
                         if !r.common_skills.remove_one_dispellable(&mut r.resources.enchantments){break}
                         count+=1;
                     }
-                    p.flush_super_armor()?;
+                    p.flush_dispel()?;
                 }
             }
             dispel.finish(&mut characters[i].runtime,count);
@@ -182,7 +199,12 @@ impl Battle {
     /// 怪物附加同样需要 578320 成员表，不能依赖房间内是否有角色正在使用光环。
     pub fn has_monster_auras(&self) -> bool {
         self.monsters.iter().any(|m| !m.acknowledged && m.hp > 0
-            && (m.native_appendages.is_some() || m.contract_support.is_some() || m.has_bishop_aura() || m.has_leader_aura() || m.has_beast_aura()))
+            && (m.native_appendages.is_some() || m.contract_support.is_some() || m.has_bishop_aura() || m.hakudo_dog() || m.has_leader_aura() || m.has_beast_aura()))
+    }
+
+    /// 复用范围成员表的最终选择，避免客户端再按施法距离或队伍猜测受益者。
+    pub fn aura_status_changes(&self, actor: Option<[u16; 2]>, now: i32) -> impl Iterator<Item = (&ChangeStatus, i32)> {
+        self.aura_changes.status_changes(actor, now)
     }
 
     /// 先扫描角色和 APC 各自拥有的范围物件，再按实际在场成员收集变化。
@@ -216,9 +238,12 @@ impl Battle {
             let team = owner.map_or(team, |a| a.team);
             let world = &mut player.objects;
             world.scan_object_auras(now, team, actors, skills);
-            world.collect_rasa(&mut result);
+            world.collect_rasa(&mut result, skills);
             for field in world.driver_auras() {
-                result.extend(field.members.iter().map(|&id|(id,field.aura.change.clone())));
+                for &id in &field.members {
+                    skills.register(id, &field.aura.change, None);
+                    result.push((id, field.aura.change.clone()));
+                }
             }
         }
         for monster in &mut self.monsters {
@@ -500,8 +525,12 @@ impl Monster {
         changes.retain(|c|c.kind!=50);
         if self.hp > 0 && !changes.is_empty() {
             if let Some((kind,limit))=category {
-                let mut same=self.changes.iter().enumerate().filter(|(_,v)|v.appendage_kind==Some(kind));
-                if limit!=0 && let Some((first,_))=same.next() && same.count()+1>=limit {self.changes.remove(first);}
+                let mut same=self.changes.iter().filter(|v|v.appendage_kind==Some(kind));
+                if limit!=0 && let Some(first)=same.next() && same.count()+1>=limit {
+                    // 57902C 淘汰最早的一份，5CD251 要求同时注销它持有的抗性子附加。
+                    let order=first.order;
+                    self.changes.retain(|v|v.order!=order);
+                }
             }
             let change=changes.remove(0);
             self.changes.push(TimedChange {
@@ -793,6 +822,7 @@ impl Monster {
         let burn = self.resistance(ActiveStatus::Burn);
         let states = self.statuses.as_mut().unwrap();
         states.wait_for_action(ActiveStatus::Sleep, self.state == State::Damage, now);
+        states.wait_for_action(ActiveStatus::Stun, self.state == State::Held, now);
         let tick = states.advance_slots(
             now,
             self.walking_velocity != [0.; 2],

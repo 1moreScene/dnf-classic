@@ -388,8 +388,8 @@ fn fighter_brawler_poison_hit_and_dispel() -> Result<()> {
                 .all(|v| v.source.identity == Some(ME) && v.parameters == [53])
         );
     }
-    r.common_skills.disenchant();
-    p.update(1, &Default::default(), None)?;
+    // 驱散后若同帧收到下一次攻击的 05，也不能继续给新安装的攻击副本附毒。
+    p.disenchant()?;
     assert!(p.runtime.resources.status_enchantment.is_none());
     assert!(
         p.runtime
@@ -864,6 +864,17 @@ fn fighter_brawler_provocation_targets() -> Result<()> {
         ),
         (33, 30., 26, -3., 10000)
     );
+    // 6E2B57 分类八只允许一份，5CD190 本身不向 5B5FC0 登记属性。
+    let mut target = actor(&a, false)?;
+    target.runtime.network_identity = Some([ME[0], 8]);
+    t.apply_character(&mut target)?;
+    t.apply_character(&mut target)?;
+    let r = &mut target.runtime;
+    assert_eq!(r.common_skills.changes().filter(|c| c.kind == 33).count(), 1);
+    assert_eq!(r.status_changes(0).count(), 0);
+    assert!(r.common_skills.remove_one_dispellable(&mut r.resources.enchantments));
+    assert!(!r.common_skills.has_dispellable());
+    assert!(r.common_skills.changes().all(|c| c.kind != 33));
     Ok(())
 }
 

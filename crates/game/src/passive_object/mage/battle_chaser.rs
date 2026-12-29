@@ -20,6 +20,7 @@ pub(in crate::passive_object) struct ChaserDefinition {
 pub(crate) struct CNChaser {
     pub(crate) phase: u8,
     pub(crate) group: usize,
+    pub(crate) boosted: bool,
     pub(crate) ordinal: i32,
     pub(crate) bellatrix: bool,
     pub(crate) scale: f32,
@@ -196,8 +197,11 @@ impl PassiveObject {
             .skills
             .get(&skill)
             .context("missing CNChaser skill")?;
+        let boosted=data.len()==3 && data[2]==1 && !bellatrix && r.resources.equipment_damage.specific.chaser();
+        ensure!(data.len()==2 || boosted,"invalid chaser skill level");
+        let rank=s.level+i32::from(boosted);
         let large = self.level >= 10000;
-        let ratio = f32::from(u16::from_le_bytes(data.try_into()?)) * 0.01;
+        let ratio = f32::from(u16::from_le_bytes(data[..2].try_into()?)) * 0.01;
         let scale = ratio
             * if bellatrix {
                 d.bellatrix_size
@@ -209,13 +213,13 @@ impl PassiveObject {
         let life = if bellatrix {
             s.static_data(4, Some(m))
         } else {
-            s.level_data(0, s.level, Some(m))
+            s.level_data(0, rank, Some(m))
         };
         let a = self.attack.as_mut().context("missing CNChaser ATK")?;
-        a.damage = s.fixed_damage(if bellatrix { 11 } else { 1 }, Some(m)) as f32
+        a.damage = s.damage_data(if bellatrix { 11 } else { 1 },rank,true,Some(m)) as f32
             * if large { 2. } else { 1. }
             * ratio;
-        let mut lv = |i| s.level_data(i, s.level, Some(m));
+        let mut lv = |i| s.level_data(i, rank, Some(m));
         match group {
             0 | 2 | 3 => {
                 a.push_aside = lv(2);
@@ -238,6 +242,7 @@ impl PassiveObject {
             phase: 2,
             group,
             ordinal: self.level % 10000,
+            boosted,
             bellatrix,
             scale,
             bomb: false,

@@ -45,6 +45,7 @@ mod noirpera_ador_decoy_test;
 #[cfg(test)]
 mod noirpera_fallen_test;
 mod combat;
+mod training;
 mod equipment;
 mod finale;
 mod gauge;
@@ -120,6 +121,7 @@ pub(crate) struct DungeonScene {
     rescued: [bool; 2],
     skill_cutscene: skill_cutscene::CNRDSkillCutScene,
     entry: DungeonEntry,
+    pub(crate) analysis: crate::game_ui::training::Analysis,
     pvp: Option<pvp::Battle>,
     combat: combat::RoomCombat,
     saved_objects: std::collections::BTreeMap<[u8;2],crate::map_objects::MapTraps>,
@@ -281,48 +283,78 @@ pub(crate) fn pathgate_object(
     })
 }
 
+const MAP_RESOURCES: &[&str] = &[
+    "dungeon-resources.json",
+    "minimap-resources.json",
+    "dungeon-minimap-resources.json",
+    "dungeon-maps-resources.json",
+    "dungeon-room-edges-resources.json",
+    // MAP 的静态物件与怪物动作共用图集，建场景早于 RoomCombat 装载。
+    "dungeon-monster-objects-resources.json",
+    "dungeon-entry-resources.json",
+    "counted-gauge-resources.json",
+    "dungeon-event-resources.json",
+    "dungeon-noirpera-apc-resources.json",
+    "mage-resources.json",
+    "elementalist-resources.json",
+    "witch-resources.json",
+    "battle-mage-resources.json",
+    "summoner-resources.json",
+    // 水属性献祭的 6BC673 使用鬼剑士冰刃的三个公共 PTL，直接复用其 IMG。
+    "asurawave-resources.json",
+    "dungeon-breakable-resources.json",
+    "dungeon-death-actions-resources.json",
+    "dungeon-mechanism-resources.json",
+    "dungeon-monster-sources-resources.json",
+    "dungeon-starfish-resources.json",
+    "dungeon-devices-resources.json",
+    "dungeon-screaming-cave-resources.json",
+    "dungeon-underfoot-resources.json",
+    "dungeon-fortress-resources.json",
+    "dungeon-charnak-resources.json",
+    "dungeon-antberr-resources.json",
+    "dungeon-gbl-resources.json",
+    "dungeon-sealed-resources.json",
+    "dungeon-special-rooms-resources.json",
+    "dungeon-vehicle-resources.json",
+    "dungeon-tombstone-resources.json",
+    "dungeon-fairy-text.json",
+];
+
+const BATTLE_RESOURCES: &[&str] = &[
+    "active-status-resources.json",
+    "appendage-resources.json",
+    "active-status-hud-resources.json",
+    "equipment-effect-resources.json",
+    "recovery-resources.json",
+    "fortune-resources.json",
+    // 狂龙之吼的 48001 与升级共用 Blast1、Blast2，首房也需要挂载。
+    "town-level-up-resources.json",
+    "item-summon-resources.json",
+    "npc-resources.json",
+    "equipment-warning-resources.json",
+    "equipment-attack-resources.json",
+    "equipment-buff-resources.json",
+    "equipment-object-resources.json",
+    "character-action-resources.json",
+];
+
 impl MapScene {
+    /// 地下城及独立练习地图共用战斗场景的资源清单。
+    fn mount_dungeon(assets: &mut Assets) -> Result<()> {
+        for &name in MAP_RESOURCES {
+            assets.mount(name)?;
+        }
+        Ok(())
+    }
+
     /// 以实际 MAP 和通道生成地下城场景，离屏逐图检查也走此入口。
     pub fn load_dungeon(
         assets: &mut Assets,
         catalog: &MapCatalog,
         room: &mut Room,
     ) -> Result<Self> {
-        assets.mount("dungeon-resources.json")?;
-        assets.mount("minimap-resources.json")?;
-        assets.mount("dungeon-minimap-resources.json")?;
-        assets.mount("dungeon-maps-resources.json")?;
-        assets.mount("dungeon-room-edges-resources.json")?;
-        // MAP 的静态物件与怪物动作共用图集，建场景早于 RoomCombat 装载。
-        assets.mount("dungeon-monster-objects-resources.json")?;
-        assets.mount("dungeon-entry-resources.json")?;
-        assets.mount("counted-gauge-resources.json")?;
-        assets.mount("dungeon-event-resources.json")?;
-        assets.mount("dungeon-noirpera-apc-resources.json")?;
-        assets.mount("mage-resources.json")?;
-        assets.mount("elementalist-resources.json")?;
-        assets.mount("witch-resources.json")?;
-        assets.mount("battle-mage-resources.json")?;
-        assets.mount("summoner-resources.json")?;
-        // 水属性献祭的 6BC673 使用鬼剑士冰刃的三个公共 PTL，直接复用其 IMG。
-        assets.mount("asurawave-resources.json")?;
-        assets.mount("dungeon-breakable-resources.json")?;
-        assets.mount("dungeon-death-actions-resources.json")?;
-        assets.mount("dungeon-mechanism-resources.json")?;
-        assets.mount("dungeon-monster-sources-resources.json")?;
-        assets.mount("dungeon-starfish-resources.json")?;
-        assets.mount("dungeon-devices-resources.json")?;
-        assets.mount("dungeon-screaming-cave-resources.json")?;
-        assets.mount("dungeon-underfoot-resources.json")?;
-        assets.mount("dungeon-fortress-resources.json")?;
-        assets.mount("dungeon-charnak-resources.json")?;
-        assets.mount("dungeon-antberr-resources.json")?;
-        assets.mount("dungeon-gbl-resources.json")?;
-        assets.mount("dungeon-sealed-resources.json")?;
-        assets.mount("dungeon-special-rooms-resources.json")?;
-        assets.mount("dungeon-vehicle-resources.json")?;
-        assets.mount("dungeon-tombstone-resources.json")?;
-        assets.mount("dungeon-fairy-text.json")?;
+        Self::mount_dungeon(assets)?;
         let registered = catalog
             .maps
             .get(&room.map_index)
@@ -465,6 +497,12 @@ impl DungeonScene {
         eprintln!("probe_attack={index},{slot},{count},{now}");
         Ok(())
     }
+    /// 频道已处理常驻行，剩余敌人须由当前房间的实际控制者确认死亡。
+    #[cfg(all(debug_assertions, not(feature = "packaged")))]
+    pub(crate) fn gm_clear_enemies(&mut self) -> Result<()> {
+        self.combat.battle.gm_clear_enemies()
+    }
+
     /// 当前地下城的任务和评价共用同一份分数。
     #[cfg(all(debug_assertions, not(feature = "packaged")))]
     pub(crate) fn lock_score(&mut self, style: bool, value: u8) {
@@ -473,7 +511,7 @@ impl DungeonScene {
 
     /// 42A451..42A464 → 56D750。普通新房本地推进显示，回城通知 36 再覆盖快照。
     pub(crate) fn consume_room_fatigue(&self, data: &mut dnf_protocol::player::PlayerData) {
-        if !self.entry.is_pvp() && !self.entry.is_tutorial() && self.entry.script().uses_fatigue()
+        if !self.entry.is_arena() && !self.entry.is_tutorial() && self.entry.script().uses_fatigue()
             && let Some(fatigue) = &mut data.fatigue
         {
             fatigue.used = fatigue.used.saturating_add(1).min(fatigue.maximum);
@@ -482,7 +520,10 @@ impl DungeonScene {
 
     /// A4B5AF 从本次进入的 DGN 取得标题。换房后保留地下城名称。
     pub(crate) fn title(&self, assets: &Assets) -> Result<String> {
-        if self.entry.is_pvp(){
+        if self.training() {
+            return Ok(crate::game_ui::training::TITLE.to_owned());
+        }
+        if self.entry.is_arena(){
             return Ok(assets.strings.getStr(42021)?.to_owned());
         }
         let name = assets.script_text(
@@ -509,24 +550,13 @@ impl DungeonScene {
     }
     /// 两类地图共用战斗对象和角色动作，只有地下城创建迷宫通道。
     fn load_battle(assets:&mut Assets,mut entry:DungeonEntry,catalog:&MapCatalog,active:&mut ActiveCharacter,
-        character:Character,now:i32,loaded_at:u64,arena:Option<(pvp::Battle,MapScene)>)->Result<Self>{
-        assets.mount("active-status-resources.json")?;
-        assets.mount("appendage-resources.json")?;
-        assets.mount("active-status-hud-resources.json")?;
-        assets.mount("equipment-effect-resources.json")?;
-        assets.mount("recovery-resources.json")?;
-        // 狂龙之吼的 48001 与升级共用 Blast1、Blast2，首房也需要挂载。
-        assets.mount("town-level-up-resources.json")?;
-        assets.mount("item-summon-resources.json")?;
-        assets.mount("npc-resources.json")?;
-        assets.mount("equipment-warning-resources.json")?;
-        assets.mount("equipment-attack-resources.json")?;
-        assets.mount("equipment-buff-resources.json")?;
-        assets.mount("equipment-object-resources.json")?;
-        assets.mount("character-action-resources.json")?;
+        character:Character,now:i32,loaded_at:u64,arena:Option<(Option<pvp::Battle>,MapScene)>)->Result<Self>{
+        for &name in BATTLE_RESOURCES {
+            assets.mount(name)?;
+        }
         let skill_cutscene = skill_cutscene::CNRDSkillCutScene::load(assets)?;
         let (pvp,mut world)=if let Some((battle,world))=arena{
-            (Some(battle),world)
+            (battle,world)
         }else{
             (None,MapScene::load_dungeon(assets,catalog,entry.loading_room()?)?)
         };
@@ -539,6 +569,7 @@ impl DungeonScene {
             combat.battle.install_pvp_control(&p.info)?;
         }
         let map_start = party::spawn(room, active, now)?;
+        active.projection.enter_dungeon(&mut active.player, &entry)?;
         world.follow_world(map_start);
         let view = ActorView::prepare(assets, &mut active.player, character)?;
         // 教学场地的 [NPC] 使用地图原坐标，无需等待首领结算安排位置。
@@ -558,6 +589,7 @@ impl DungeonScene {
             rescued: [false; 2],
             skill_cutscene,
             entry,
+            analysis: Default::default(),
             pvp,
             combat,
             commands: Vec::new(),
@@ -781,7 +813,7 @@ impl DungeonScene {
         let Some(index) = dnf_game::input::keyboard_setting(key).map(i32::from) else {
             return false;
         };
-        let actor = if self.death_sent
+        let target = if self.death_sent
             && active
                 .player
                 .skill_environment
@@ -790,16 +822,20 @@ impl DungeonScene {
                 .get(&5)
                 .is_some_and(|k| k.kind == 0 && k.key == index)
         {
-            active.actor_id
+            active
         } else if let Some(m) = self
             .others
             .iter()
             .find(|m| index == 0x59 + i32::from(m.seat) && m.active.player.runtime.hp.dead)
         {
-            m.active.actor_id
+            &m.active
         } else {
             return false;
         };
+        if target.effects.holy_blessing_remaining(target.player.runtime.resources.now_ms).is_some() {
+            return true;
+        }
+        let actor = target.actor_id;
         if self.ready() && !self.combat.cleared && !self.coin_pending {
             self.commands.push((
                 dnf_protocol::dungeon::USE_COIN,
@@ -928,7 +964,7 @@ impl DungeonScene {
             traps.particles.configure(frame, random);
         }
         self.combat.deaths.scene.configure(frame, random);
-        if self.pvp.is_none(){self.bind_map_contents(active)?;}
+        if !self.entry.is_arena(){self.bind_map_contents(active)?;}
         self.update_auras(active, &assets.pvf, now)?;
         if let Some(traps) = &mut self.world.traps {
             for o in &mut traps.world.instances {
@@ -1455,9 +1491,18 @@ impl DungeonScene {
             state.position[0] = state.position[0].wrapping_add(dx);
             state.position[1] = state.position[1].wrapping_add(dy);
         }
-        let changes = active.effects.changes.iter()
-            .filter(|(_, end)| actor.runtime.resources.now_ms.wrapping_sub(*end) < 0)
-            .map(|(change, end)| (change, end.wrapping_sub(actor.runtime.resources.now_ms)));
+        let now = actor.runtime.resources.now_ms;
+        use dnf_game::character::equipment_effects::StatusIconSource;
+        let fields = self.combat.battle.aura_status_changes(actor.runtime.network_identity, now);
+        // 632080 使用受体上次扫描的池子。决斗场按席位，地下城地图和海星残液按角色取同一份接触记录。
+        let swamp = self.world.traps.iter().flat_map(|traps| {
+            self.pvp.as_ref().filter(|_| traps.field_movement)
+                .and_then(|p| p.field.get(usize::from(self.local_seat.unwrap_or_default())))
+                .into_iter().chain(traps.egg_fields.get(&active.actor_id))
+        }).flat_map(|contact| contact.status_changes()).map(|change| (change, 0));
+        let changes = active.effects.status_icons(now)
+            .chain(active.projection.status_icons(now))
+            .chain(fields.chain(swamp).map(|(change, left)| (StatusIconSource::Change(change), left)));
         scene.camera_zoom=self.world.camera_zoom.map(|zoom|(scene.states.len(),zoom));
         self.status_hud.draw(&mut scene, assets, &self.world, &actor.runtime, changes)?;
         // 两次失明投影附着于地面与角色，随地图震动。固定屏幕层和状态栏不受影响。
@@ -1468,7 +1513,9 @@ impl DungeonScene {
             }
         }
         self.draw_personal_cast(&mut scene,assets,active)?;
-        counted_gauge::draw(&mut scene, assets, actor.counted_gauges())?;
+        if !self.status_hud.hidden {
+            counted_gauge::draw(&mut scene, assets, actor.counted_gauges())?;
+        }
         #[cfg(not(mobile_platform))]
         {
             // 只在迷宫有去向的下门附近改变桌面底栏的合成，不修改房间与相机。
@@ -1516,6 +1563,10 @@ impl DungeonScene {
           "jump_mode":r.action.jump_mode.native_code(),
           "frame":r.resources.motions.motion_snapshot().map(|s|s.frame),"facing":r.resources.facing,
           "velocity":r.physics.axes.map(|a|a.velocity),"attack_boxes":r.resources.motions.current_attack_boxes()});
+        if self.training() {
+            snapshot["training"]=serde_json::json!(self.analysis);
+            snapshot["training"]["bonuses"]=serde_json::json!(active.projection.training_bonuses());
+        }
         // 离屏检查直接读取角色采样使用的设备快照和快捷栏，不以连发计时器代替实际输入。
         snapshot["keyboard"] = serde_json::json!({
             "scan_codes": self.devices.primary.current_scan_codes,

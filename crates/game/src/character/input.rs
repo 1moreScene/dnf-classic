@@ -26,9 +26,22 @@ struct ContextInput {
     enabled: bool,
     held: Option<i32>,
     pressed: bool,
+    command: Option<usize>,
 }
 
 impl CharacterInputBindings {
+    /// 没有独立 SKL 的临时按键只提交已登记的指令句柄，不向摇杆和按键历史写入虚拟方向。
+    pub(crate) fn press_context_command(&mut self, handle: usize) {
+        if self.context.enabled && self.context.held.is_none() {
+            self.context.command.get_or_insert(handle);
+        }
+    }
+
+    /// 仅在本次设备采样内消费一次。未命中的按下沿随下一帧快照一起清除。
+    pub(crate) fn take_context_command(&mut self) -> Option<usize> {
+        self.context.command.take()
+    }
+
     /// 由本帧设备采样结果统一处理窗口失焦、禁止输入、睡眠与挣脱。
     pub(crate) fn set_context_input(&mut self, held: Option<i32>, pressed: bool) {
         if self.context.enabled {
