@@ -44,6 +44,64 @@ class TouchContext(unittest.TestCase):
         self.assertNotIn(skill, [slot['id'] for group in pad['rings'] + pad['singles']
                                  for slot in group['slots'] if slot is not None])
 
+    def test_battle_mage_teana(self):
+        """自动炫纹攒够四颗后从技能环变身，点按苍天击和天地碎霸，等到自动还原。"""
+        peer = self.peer()
+        peer.roster()
+        self.assertEqual(peer.create('变身验证', 3)[0], b'\x01')
+        peer.close()
+        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+            db.execute('UPDATE characters SET level=60,grow_type=19')
+            db.execute('DELETE FROM character_skill_slots')
+            for skill, level, slot in [(40, 10, 0), (83, 1, 1), (5, 4, 40), (12, 5, 2),
+                                       (13, 5, 3), (84, 1, 42), (39, 1, 216), (37, 1, 217)]:
+                db.execute('INSERT OR REPLACE INTO character_skills SELECT character_id,?,? FROM characters',
+                           (skill, level))
+                db.execute('INSERT INTO character_skill_slots SELECT character_id,?,? FROM characters',
+                           (skill, slot))
+            db.execute('INSERT INTO character_items(character_id,space,slot,item_id,additional,durability) '
+                       'SELECT character_id,0,74,3037,7,0 FROM characters')
+
+        def swipe(offset):
+            """从第一环上划自动炫纹，右划变身。"""
+            return [ring.finger('start', ring.FIRST), ring.finger('move', ring.FIRST, offset),
+                    ring.finger('end', ring.FIRST, offset)]
+
+        def tap(point):
+            """独立点按，不发送任何摇杆或键盘输入。"""
+            return [mobile.touch(41, 'start', point), mobile.touch(41, 'end', point), mobile.tick(32)]
+
+        # 854×480 默认布局的逻辑坐标。测试不从被测按钮回读点击位置。
+        upper, swing = (387, 366), (455, 366)
+        states = self.play([
+            *swipe((0, -40)), *mobile.advance(1440), *[mobile.tick(1000) for _ in range(23)],
+            mobile.save('chasers'), *swipe((40, 0)), *mobile.advance(96), mobile.save('casting'),
+            *mobile.advance(4800), self.frame('teana'), *tap(upper), self.frame('upper'),
+            *mobile.advance(830), mobile.save('cool'), *tap(swing), self.frame('swing'),
+            *mobile.advance(1230), self.frame('both'),
+            *tap(mobile.SKILL), mobile.save('gold'),
+            *[mobile.tick(1000) for _ in range(6)], *mobile.advance(320),
+            mobile.stick('start', 16, 38), mobile.tick(64), mobile.stick('move', 0, 38),
+            mobile.tick(64), *tap(mobile.SKILL), mobile.save('directions'), mobile.stick('end'),
+            *[mobile.tick(1000) for _ in range(36)], *mobile.advance(2200), self.frame('back'),
+        ])
+        for name in ('ready', 'chasers', 'casting', 'context-back'):
+            self.assertIsNone(states[name]['touch_pad']['context']['commands'], name)
+        for name in ('context-teana', 'context-upper', 'cool', 'context-swing', 'context-both'):
+            pad = states[name]['touch_pad']
+            self.assertEqual(pad['skill'], list(mobile.SKILL))
+            self.assertEqual(pad['buff'], list(mobile.BUFF))
+            self.assertEqual(pad['settings'], states['ready']['touch_pad']['settings'])
+            self.assertEqual([c['geometry'][:2] for c in pad['context']['commands']],
+                             [list(upper), list(swing)])
+        self.assertEqual(states['chasers']['dungeon']['passive_objects'].count(23002), 4)
+        for name in ('context-upper', 'gold'):
+            self.assertEqual(states[name]['dungeon']['state'], 'JobSpecific(33)', name)
+        for name in ('context-swing', 'directions'):
+            self.assertEqual(states[name]['dungeon']['state'], 'JobSpecific(34)', name)
+        self.assertEqual([c['frame'] for c in states['cool']['touch_pad']['context']['commands']], [223, 224])
+        self.assertEqual([c['frame'] for c in states['context-both']['touch_pad']['context']['commands']], [222, 225])
+
     def test_airborne_skill(self):
         """起跳手指留在原位时只显示银光落刃，重新点击才会施放，落地后原位能再次起跳。"""
         self.prepare(16)

@@ -5,12 +5,14 @@ import math
 import os
 from pathlib import Path
 import sqlite3
+import struct
 import subprocess
 import tempfile
 import unittest
 
 import test_characters as chars
 import test_dungeon_session as session
+from reference_npk import decode_pixels, filename_key, parse_img, read_index
 from test_ui_runtime import png
 from viewport import INSET, SIZE, WIDTH, check_frame
 
@@ -69,6 +71,36 @@ def checked_screenshots(events):
     for path in paths:
         check_frame(path)
     return paths
+
+
+def check_jump_icon(folder):
+    """独立读取 status_icon.img 帧 38h，核对施放前后和查看详情时的实际宽屏 RGB。"""
+    root = chars.ROOT / 'dnf-client'
+    manifest = json.loads((root / 'active-status-hud-resources.json').read_bytes())
+    package, = [p for p in manifest['packages'] if any(
+        e['path'] == 'sprite/interface/status_icon.img' for e in p['entries'])]
+    path = root / package['output']
+    with path.open('rb') as stream:
+        entries = read_index(stream, path.stat().st_size, filename_key(chars.ROOT / 'raw-exe/DNF.exe'))
+        entry, = [e for e in entries if e['path'] == 'sprite/interface/status_icon.img']
+        stream.seek(entry['offset'])
+        data = stream.read(entry['bytes'])
+    image = parse_img(data)
+    frame = image['frames'][0x38]
+    assert frame['color'] == 14
+    source = decode_pixels(data, image, 0x38)[1]
+    words = [value for value, in struct.iter_unpack('<H', source)]
+    assert all(value & 0x8000 for value in words)
+    rgb = bytes(((value >> shift & 31) << 3) | ((value >> shift & 31) >> 2)
+                for value in words for shift in (10, 5, 0))
+    # 逻辑视口首列 20、79 开始的 30 像素方格。这里直接使用截图坐标。
+    x = 20 + (30 - frame['canvas_width']) // 2 + frame['trim_x']
+    y = 79 + (30 - frame['canvas_height']) // 2 + frame['trim_y']
+    for name in ('cast', 'active', 'buff-detail'):
+        width, height, rows = png(folder / (name + '.png'))
+        assert (width, height) == SIZE
+        actual = b''.join(row[x*3:(x+frame['width'])*3] for row in rows[y:y+frame['height']])
+        assert (actual == rgb) == (name != 'cast'), name
 
 
 def play(folder, events, address=None):
@@ -234,6 +266,13 @@ class MobileWorld(unittest.TestCase):
             touch(5, 'start', ATTACK), *advance(HELD_ATTACK_MS), save('new-attack'), touch(5, 'end', ATTACK),
         ]
         states = play(self.root, events, self.address)
+        # 触屏只去掉圆框内的全幅底色。展开、收起均保留外框、房间和玩家。
+        for name in ['before-map', 'expanded', 'closed']:
+            controls = states[name]['control_names']
+            self.assertNotIn('minimap-background', controls)
+            self.assertNotIn('minimap-background-overlay', controls)
+            self.assertTrue({'dungeon-title', 'minimap-room-578-60', 'minimap-player',
+                             'dungeon-map-toggle'}.issubset(controls), name)
         for name in ['expanded', 'map-walk', 'map-hit']:
             self.assertIn('dungeon-map-player', states[name]['control_names'])
         self.assertNotIn('dungeon-map-player', states['closed']['control_names'])
@@ -257,7 +296,7 @@ class MobileWorld(unittest.TestCase):
         self.assertGreater(sum(self.attack_pixels('map-hit')), sum(self.attack_pixels('expanded')))
 
     def test_job_controls(self):
-        """同一账号按槽位轮换六个职业，检查普攻图标、实际攻击和跳跃。"""
+        """同一账号按槽位轮换六个职业，检查头像、普攻图标、实际攻击和跳跃。"""
         peer = self.peer()
         peer.roster()
         for job in range(6):
@@ -276,6 +315,7 @@ class MobileWorld(unittest.TestCase):
             ]
         states = play(self.root, events, self.address)
         icons = []
+        portraits = set()
         for job in range(6):
             with self.subTest(job=job):
                 self.assertEqual(states[f'job-{job}']['touch_pad']['job'], job)
@@ -284,6 +324,11 @@ class MobileWorld(unittest.TestCase):
                 self.assertEqual(jump['state'], 'Jump')
                 self.assertGreater(jump['position'][2], 0)
                 icon = self.attack_pixels(f'job-{job}')
+                # 只取圆框内不透明的脸部区域，检查切换职业后没有沿用上一角色的合成缓存。
+                rows = png(self.root / f'job-{job}.png')[2]
+                face = b''.join(row[30*3:58*3] for row in rows[27:55])
+                self.assertNotIn(face, portraits)
+                portraits.add(face)
                 # 至少一处由深色底板变成金色图案，排除背景动画引起的微小色差。
                 for previous in icons:
                     self.assertGreater(max(abs(a-b) for a, b in zip(icon, previous)), 127)
@@ -347,7 +392,13 @@ class MobileWorld(unittest.TestCase):
             stick('start'), stick('move', 24, 40), tick(32), save('up'), stick('end'), tick(32),
             touch(2, 'start', BUFF), tick(32), save('cast', self.root),
             touch(3, 'start', SKILL), save('both'), touch(2, 'end', BUFF), save('z-only'),
-            touch(3, 'cancel', SKILL), *advance(800), save('active'),
+            touch(3, 'cancel', SKILL), *advance(800), save('active', self.root),
+            # 松手后以第二个触点查看图标；原摇杆仍捕获第一指。
+            stick('start'), stick('move', 0, 40),
+            touch(2, 'start', (35 - INSET, 94)), touch(2, 'end', (35 - INSET, 94)),
+            tick(32), save('buff-detail', self.root),
+            touch(2, 'start', (35 - INSET, 94)), touch(2, 'end', (35 - INSET, 94)),
+            stick('end'), tick(32), save('buff-closed'),
             touch(4, 'start', SKILL), *advance(70), save('z'), touch(4, 'end', SKILL),
         ]
         states = play(self.root, events, self.address)
@@ -368,7 +419,13 @@ class MobileWorld(unittest.TestCase):
         self.assertLess(cast['mp'], states['up']['dungeon']['mp'])
         # 跳跃力增加在施放完成后才进入状态栏，对应 status_icon.img 的 0x38 帧。
         self.assertNotIn('hud:status-select:56', states['ready']['control_names'])
+        self.assertNotIn('hud:status-select:56', states['cast']['control_names'])
         self.assertIn('hud:status-select:56', states['active']['control_names'])
+        self.assertIn('hud:status-detail:1', states['buff-detail']['control_names'])
+        self.assertEqual(states['buff-detail']['touch_pad']['mode'], 'walk')
+        self.assertNotIn('hud:status-detail', states['buff-closed']['control_names'])
+        self.assertIn('hud:status-select:56', states['buff-closed']['control_names'])
+        check_jump_icon(self.root)
         self.assertFalse(states['active']['dungeon']['z_cooling'])
         self.assertTrue(states['z']['dungeon']['z_cooling'])
 

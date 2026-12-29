@@ -1,0 +1,110 @@
+职业	编号	原版名称	项目玩家入口	原版能力前景（十六进制）	触发与受体	脚本	分项记录
+鬼剑士	3	自动格挡	职业	无	完成施放，格挡概率附加	skill/swordman/autoguard.skl	status-audit-swordman.md
+鬼剑士	18	鬼影步	职业	无	鬼影步专用附加	skill/swordman/ghoststep.skl	status-audit-swordman.md
+鬼剑士	23	血气分流	职业	01、37、36、07、08	选中受体，首帧对应力量，学会 63 后另取四项	skill/swordman/sacrifice.skl	status-audit-swordman.md
+鬼剑士	25	刀魂之卡赞	职业	01、02	同队实际入阵，力量和智力	skill/swordman/khazan.skl	status-audit-swordman.md
+鬼剑士	30	暗月降临	职业	无	暗属性抗性专用附加	skill/swordman/darktoleranceup.skl	status-audit-swordman.md
+鬼剑士	34	死亡抗拒	职业	03、39	低血条件成立并出手，物防和硬直	skill/swordman/diehard.skl	status-audit-swordman.md
+鬼剑士	36	冰霜之萨亚	职业	无	阵本身无属性行，实际冰冻另走异常 1	skill/swordman/saya.skl	status-audit-swordman.md
+鬼剑士	38	破极兵刃	职业	01	完成施放，武器物攻和物理暴击合并	skill/swordman/overdrive.skl	status-audit-swordman.md
+鬼剑士	40	暴走	职业	无	暴走专用附加，与 23 互斥	skill/swordman/reckless.skl	status-audit-swordman.md
+鬼剑士	41	侵蚀之普戾蒙	职业	无	敌方入阵，专用附加投影抗性与魔防	skill/swordman/bremen.skl	status-audit-swordman.md
+鬼剑士	47	波动刻印	职业	无	刻印数量和专用投影	skill/swordman/wavemark.skl	status-audit-swordman.md
+鬼剑士	52	杀意波动	职业	01、02	开启后同队受益者，两类暴击，敌方掉血另计	skill/swordman/dotarea.skl	status-audit-swordman.md
+鬼剑士	75	瘟疫之罗刹	职业	3C、07、3E	敌方被罗刹附身，逐只计时，异常另计	skill/swordman/epidemicrasa.skl	status-audit-swordman.md
+鬼剑士	76	血之狂暴	职业	无	血之狂暴开关和专用投影	skill/swordman/frenzy.skl	status-audit-swordman.md
+鬼剑士	84	残影之凯贾	职业	无	残影附加，受击消耗	skill/swordman/keiga.skl	status-audit-swordman.md
+鬼剑士	175	跃翔	通用	38	完成施放，跳跃力	skill/swordman/jumppowerup.skl	status-audit-swordman.md
+鬼剑士	176	远古记忆	通用	02	完成施放，智力	skill/swordman/magicalattackup.skl	status-audit-swordman.md
+鬼剑士	180	不屈意志	通用	无	完成施放，施法中按概率判定霸体，独立头顶图像	skill/swordman/superarmoroncast.skl	status-audit-swordman.md
+格斗家	8	分身	职业	无	分身物件	skill/fighter/kensin.skl	status-audit-fighter.md
+格斗家	20	霸体护甲	职业	无	完成施放，专用霸体附加	skill/fighter/superarmor.skl	status-audit-fighter.md
+格斗家	30	光之兵刃	职业	无	选中受体，光属性附魔	skill/fighter/lightenchantweapon.skl	status-audit-fighter.md
+格斗家	31	风之气息	职业	37、42	选中受体，攻速和施放速度，命中停顿跳过	skill/fighter/attackspeedup.skl	status-audit-fighter.md
+格斗家	36	烈日光辉	职业	04	选中受体，装备魔防，光抗另计	skill/fighter/lighttoleranceup.skl	status-audit-fighter.md
+格斗家	37	强拳	职业	3C、01	完成施放，减攻速和加力量，命中停顿跳过	skill/fighter/slowdownpowerup.skl	status-audit-fighter.md
+格斗家	38	涂毒	职业	无	涂毒附加，命中的异常另计	skill/fighter/enchantpoison.skl	status-audit-fighter.md
+格斗家	39	弱点感知	职业	01、6E	完成施放，物理暴击和命中率	skill/fighter/aimvitalpoint.skl	status-audit-fighter.md
+格斗家	40	念气环绕	职业	无	按球结算，物防行无期限且类别为零	skill/fighter/spiralnen.skl	status-audit-fighter.md
+格斗家	42	念气罩	职业	无	念气罩范围保护	skill/fighter/nenguard.skl	status-audit-fighter.md
+格斗家	43	双重投掷	职业	无	双重投掷附加	skill/fighter/doublethrow.skl	status-audit-fighter.md
+格斗家	44	挑衅	职业	无	挑衅目标，专用失误率和怪物抗性	skill/fighter/provocation.skl	status-audit-fighter.md
+格斗家	50	暴力抓取	职业	无	暴力抓取附加	skill/fighter/definitegrab.skl	status-audit-fighter.md
+格斗家	69	幻影爆碎	职业	无	分身及爆炸物件	skill/fighter/illusionbomb.skl	status-audit-fighter.md
+格斗家	79	念兽 : 龙虎啸	职业	无	本体空表，队员移速子项无期限且类别为零	skill/fighter/nenmonsterwhitetiger.skl	status-audit-fighter.md
+格斗家	91	柔化肌肉	职业	无	柔化次数表盘	skill/fighter/muscleshift.skl	status-audit-fighter.md
+格斗家	175	跃翔	通用	38	完成施放，跳跃力	skill/fighter/jumppowerup.skl	status-audit-swordman.md
+格斗家	176	远古记忆	通用	02	完成施放，智力	skill/fighter/magicalattackup.skl	status-audit-swordman.md
+格斗家	180	不屈意志	通用	无	完成施放，施法中按概率判定霸体，独立头顶图像	skill/fighter/superarmoroncast.skl	status-audit-swordman.md
+男神枪手	1	爆炎弹	未实装	无	装填，受体头顶 13，攻击命中另计	skill/gunner/flamebullet.skl	status-original-gunner.md
+男神枪手	2	冰冻弹	未实装	无	装填，受体头顶 14，攻击命中另计	skill/gunner/freezebullet.skl	status-original-gunner.md
+男神枪手	30	银弹	职业	无	装填到本人或支援对象，消耗发数，头顶图像 15	skill/gunner/silverbullet.skl	status-audit-gunner-priest.md
+男神枪手	31	穿甲弹	未实装	无	本人或所选枪手的限时贯穿附加，头顶 51	skill/gunner/improvepiercing.skl	status-original-gunner.md
+男神枪手	33	空中射击	职业	无	完成施放，跳射次数，头顶图像 17	skill/gunner/stayonjumpshoot.skl	status-audit-gunner-priest.md
+男神枪手	37	浮空铲	职业	无	完成施放，滑铲命中，头顶图像 18	skill/gunner/highanglesliding.skl	status-audit-gunner-priest.md
+男神枪手	38	硬直弹	未实装	无	本人或所选枪手的限时硬直附加，头顶 50	skill/gunner/improvehitdelay.skl	status-original-gunner.md
+男神枪手	43	伪装	未实装	无	范围内角色获得伪装附加	skill/gunner/camouflage.skl	status-original-gunner.md
+男神枪手	46	机械改良	未实装	无	本人头顶 19，光环能力仅给限定机器人	skill/gunner/robotics.skl	status-original-gunner.md
+男神枪手	50	机械引爆	未实装	无	向本人所属机器人下达引爆指令	skill/gunner/robotsexplosion.skl	status-original-gunner.md
+男神枪手	60	死亡左轮	未实装	无	完成施放，本人头顶 35	skill/gunner/revolvercriticaldamageup.skl	status-original-gunner.md
+男神枪手	62	潜能爆发	未实装	无	完成施放，本人头顶 36	skill/gunner/subweaponstuckdown.skl	status-original-gunner.md
+男神枪手	175	跃翔	通用	38	完成施放，跳跃力	skill/gunner/jumppowerup.skl	status-audit-swordman.md
+男神枪手	176	远古记忆	通用	02	完成施放，智力	skill/gunner/magicalattackup.skl	status-audit-swordman.md
+男神枪手	180	不屈意志	通用	无	完成施放，施法中按概率判定霸体，独立头顶图像	skill/gunner/superarmoroncast.skl	status-audit-swordman.md
+魔法师	2	魔法秀	职业	42	完成施放，施放速度	skill/mage/magicaltempoup.skl	status-audit-mage.md
+魔法师	28	驱散魔法	职业	3C、3B、43、01、02	敌方名单三种减速，后两帧仅成功驱散后给施法者	skill/mage/disenchant.skl	status-audit-mage.md
+魔法师	29	元素点燃	职业	02	已有智力行且附加仍有效时重施，点亮本身不登记	skill/mage/elementalchain.skl	status-audit-mage.md
+魔法师	30	召唤兽跟随	职业	03、04	开启时本人，物防、装备魔防和体力，关闭移除	skill/mage/followme.skl	status-audit-mage.md
+魔法师	37	魔法护盾	职业	无	护盾专用附加	skill/mage/aurashield.skl	status-audit-mage.md
+魔法师	40	自动炫纹	职业	无	自动生成炫纹，命中增益另计	skill/mage/chaserautocreate.skl	status-audit-mage.md
+魔法师	41	远古魔法书	职业	02	本人及选中的队员分别获智力	skill/mage/mpregenrateup.skl	status-audit-mage.md
+魔法师	43	挑衅人偶 : 舒露露	职业	08、04	舒露露范围内的敌对受体减装备魔防，截断为零取 04	skill/mage/provocationdoll.skl	status-audit-mage.md
+魔法师	44	契约召唤 : 桑德尔	职业	04、03	桑德尔挑衅的敌对受体零值魔防，同队光环加物防	skill/mage/summonsandor.skl	status-audit-mage.md
+魔法师	45	契约召唤 : 袄索	职业	无	契约召唤，未见给角色登记行	skill/mage/summonauxo.skl	status-audit-mage.md
+魔法师	46	契约召唤 : 路易丝	职业	02、41	路易丝同队光环按所选动作给智力或 MP 恢复	skill/mage/summonluis.skl	status-audit-mage.md
+魔法师	47	精灵召唤 : 伊伽贝拉	职业	无	光环限同队精灵	skill/mage/summonecheverra.skl	status-audit-mage.md
+魔法师	81	召唤兽狂化	职业	无	狂化投给召唤兽	skill/mage/summonmonsterreckless.skl	status-audit-mage.md
+魔法师	89	寒冰粉	职业	无	寒冰粉武器效果，命中异常另计	skill/mage/chillingpowder.skl	status-audit-mage.md
+魔法师	90	猛毒粉	职业	无	猛毒粉武器效果，命中异常另计	skill/mage/deathpowder.skl	status-audit-mage.md
+魔法师	97	幸运棒棒糖	职业	无	幸运棒棒糖次数	skill/mage/sweetcandybar.skl	status-audit-mage.md
+魔法师	175	跃翔	通用	38	完成施放，跳跃力	skill/mage/jumppowerup.skl	status-audit-swordman.md
+魔法师	176	远古记忆	通用	02	完成施放，智力	skill/mage/magicalattackup.skl	status-audit-swordman.md
+魔法师	180	不屈意志	通用	无	完成施放，施法中按概率判定霸体，独立头顶图像	skill/mage/superarmoroncast.skl	status-audit-swordman.md
+圣职者	7	武器祝福	未实装	01	选中者的武器物攻，头顶 41	skill/priest/striking.skl	status-original-priest-bless.md
+圣职者	13	意念驱动	职业	01、37、36、6E	状态 3 同队入圈，十字架和念珠共用 01，图腾、镰刀、战斧各取一帧	skill/priest/willdriver.skl	status-audit-gunner-priest.md
+圣职者	19	天籁之音	未实装	无	选中者的生命与法力上限附加，头顶 43	skill/priest/hpmaxuppersonal.skl	status-original-priest-bless.md
+圣职者	20	守护徽章	未实装	无	选中者的守护徽章附加，头顶 42	skill/priest/emblemofsafeguard.skl	status-original-priest-bless.md
+圣职者	21	生命源泉	未实装	37、36、39	头顶 40，持有者与范围内同队受体的攻速、移速和硬直	skill/priest/fountainoflife.skl	status-original-priest-bless.md
+圣职者	22	圣光守护	未实装	无	选中者的圣光守护附加，头顶 44	skill/priest/divinelight.skl	status-original-priest-bless.md
+圣职者	23	光之复仇	未实装	无	选中者的光之复仇附加，头顶 39	skill/priest/revengeoflight.skl	status-original-priest-bless.md
+圣职者	26	圣愈之风	未实装	无	范围名单内回复与保护	skill/priest/healwind.skl	status-original-priest-bless.md
+圣职者	35	幻影化身	未实装	无	本人幻影化身附加，图像单独提供	skill/priest/shadowboxer.skl	status-original-priest-field.md
+圣职者	39	压制符	未实装	3B、3D、6F	压制符内敌对受体，移速、跳跃和命中率下降	skill/priest/oppressiontalisman.skl	status-original-priest-field.md
+圣职者	40	落雷符	未实装	无	落雷符的物件分支跳过压制符范围属性	skill/priest/thunderbolttalisman.skl	status-original-priest-field.md
+圣职者	45	荣誉祝福	未实装	01、02	同队范围名单，力量和智力	skill/priest/gloriousbless.skl	status-original-priest-bless.md
+圣职者	47	脉轮 : 烈焰	未实装	01、6E	本人力量和命中率，能力 35 无帧	skill/priest/chakraofpassion.skl	status-original-priest-field.md
+圣职者	48	脉轮 : 寒冰	未实装	02、42	本人智力和施放速度	skill/priest/chakraofcalmness.skl	status-original-priest-field.md
+圣职者	51	缓慢愈合	未实装	无	选中一人，生命恢复	skill/priest/slowheal.skl	status-original-priest-field.md
+圣职者	52	净化	未实装	无	按同队名单解除异常	skill/priest/cure.skl	status-original-priest-field.md
+圣职者	53	天使祝福	未实装	02、03、04	选中者的武器魔攻、智力、体力、精神，一级后两行零值	skill/priest/bless.skl	status-original-priest-bless.md
+圣职者	55	快速愈合	未实装	无	选中一人，生命恢复	skill/priest/fastheal.skl	status-original-priest-field.md
+圣职者	69	式神 : 玄武	未实装	41	玄武范围内队友的 MP 恢复，抓取另计	skill/priest/hyunmoo.skl	status-original-priest-field.md
+圣职者	70	式神 : 白虎	未实装	38、36	单只白虎范围内队友的跳跃力和移速，光属性另计	skill/priest/baekho.skl	status-original-priest-field.md
+圣职者	175	跃翔	通用	38	完成施放，跳跃力	skill/priest/jumppowerup.skl	status-audit-swordman.md
+圣职者	176	远古记忆	通用	02	完成施放，智力	skill/priest/magicalattackup.skl	status-audit-swordman.md
+圣职者	180	不屈意志	通用	无	完成施放，施法中按概率判定霸体，独立头顶图像	skill/priest/superarmoroncast.skl	status-audit-swordman.md
+女神枪手	1	爆炎弹	未实装	无	装填，受体头顶 13，攻击命中另计	skill/atgunner/flamebullet.skl	status-original-gunner.md
+女神枪手	2	冰冻弹	未实装	无	装填，受体头顶 14，攻击命中另计	skill/atgunner/freezebullet.skl	status-original-gunner.md
+女神枪手	30	银弹	职业	无	装填到本人或支援对象，消耗发数，头顶图像 15	skill/atgunner/silverbullet.skl	status-audit-gunner-priest.md
+女神枪手	31	穿甲弹	未实装	无	本人或所选枪手的限时贯穿附加，头顶 51	skill/atgunner/improvepiercing.skl	status-original-gunner.md
+女神枪手	33	空中射击	职业	无	完成施放，跳射次数，头顶图像 17	skill/atgunner/stayonjumpshoot.skl	status-audit-gunner-priest.md
+女神枪手	37	浮空铲	职业	无	完成施放，滑铲命中，头顶图像 18	skill/atgunner/highanglesliding.skl	status-audit-gunner-priest.md
+女神枪手	38	硬直弹	未实装	无	本人或所选枪手的限时硬直附加，头顶 50	skill/atgunner/improvehitdelay.skl	status-original-gunner.md
+女神枪手	43	伪装	未实装	无	范围内角色获得伪装附加	skill/atgunner/camouflage.skl	status-original-gunner.md
+女神枪手	46	机械改良	未实装	无	本人头顶 19，光环能力仅给限定机器人	skill/atgunner/robotics.skl	status-original-gunner.md
+女神枪手	50	机械引爆	未实装	无	向本人所属机器人下达引爆指令	skill/atgunner/robotsexplosion.skl	status-original-gunner.md
+女神枪手	60	死亡左轮	未实装	无	完成施放，本人头顶 35	skill/atgunner/revolvercriticaldamageup.skl	status-original-gunner.md
+女神枪手	62	潜能爆发	未实装	无	完成施放，本人头顶 36	skill/atgunner/subweaponstuckdown.skl	status-original-gunner.md
+女神枪手	175	跃翔	通用	38	完成施放，跳跃力	skill/atgunner/jumppowerup.skl	status-audit-swordman.md
+女神枪手	176	远古记忆	通用	02	完成施放，智力	skill/atgunner/magicalattackup.skl	status-audit-swordman.md
+女神枪手	180	不屈意志	通用	无	完成施放，施法中按概率判定霸体，独立头顶图像	skill/atgunner/superarmoroncast.skl	status-audit-swordman.md

@@ -1,10 +1,12 @@
-"""使用临时频道和正式客户端的触摸事件验证技能环，不替换角色状态机或注入技能请求。"""
+"""在同一临时频道夹具下回放桌面物理键和触屏技能环，不替换角色状态机或注入技能请求。"""
 from contextlib import closing
 import sqlite3
 import unittest
 
+import test_characters as characters
 import test_mobile_touch as mobile
 import test_dungeon_session as session
+from test_skill_quickslot import key
 
 
 # 按移动端 16:9 默认布局独立取样，不从被测技能环回读命中结果。
@@ -62,6 +64,34 @@ class SkillRing(unittest.TestCase):
             if skill == 72:
                 db.execute('INSERT INTO character_items(character_id,space,slot,item_id,additional,durability) '
                            'SELECT character_id,0,74,3037,1,0 FROM characters')
+
+    def test_keyboard_triple(self):
+        """桌面只按住右方向并按三次 Z，不按快捷栏键。"""
+        self.sword_combo(8)
+        events = session.gate_events() + mobile.LORIEN + [key('ArrowRight', True), mobile.tick(16)]
+        for i in range(1, 4):
+            events.extend([key('KeyZ', True), mobile.tick(16), key('KeyZ', False),
+                           mobile.save(str(i)), *mobile.advance(240)])
+        result, _ = characters.CharacterTests.ui(self, events)
+        for i in range(1, 4):
+            motion = result['checkpoints'][str(i)]['dungeon']['motion']
+            self.assertTrue(motion.endswith(f'/tripleslash{i}.ani'), motion)
+
+    def test_keyboard_rapid(self):
+        """只带一份晶块，四次完整键盘指令交替左右，检查每次移动及末段动作。"""
+        self.sword_combo(72)
+        events = session.gate_events() + mobile.LORIEN
+        sides = ['Right', 'Left', 'Right', 'Left']
+        for i, side in enumerate(sides):
+            for name in ['ArrowUp', 'Arrow' + side, 'Arrow' + side, 'KeyZ']:
+                events.extend([key(name, True), mobile.tick(12), key(name, False), mobile.tick(12)])
+            events.extend([*mobile.advance(192), mobile.save(str(i)), *mobile.advance(192)])
+        result, _ = characters.CharacterTests.ui(self, events)
+        for i, side in enumerate(sides):
+            state = result['checkpoints'][str(i)]['dungeon']
+            suffix = 2 if i == len(sides) - 1 else 1
+            self.assertTrue(state['motion'].endswith(f'/rapidmoveslashmove{suffix}.ani'), state['motion'])
+            self.assertEqual(state['facing'], side)
 
     def test_rapid_move_followup(self):
         """猛龙移动段重新滑动，第二次准备只扣 MP，不因首段已用掉晶块而阻断。"""

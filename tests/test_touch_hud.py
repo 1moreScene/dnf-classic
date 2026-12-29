@@ -38,6 +38,31 @@ class TouchHud(unittest.TestCase):
     peer = touch.MobileWorld.peer
     create = touch.MobileWorld.create
 
+    def test_empty_fatigue(self):
+        """疲劳耗尽后图标仍完整，等级区和说明区各自独立，点图标不会使用道具。"""
+        self.create()
+        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+            db.execute('UPDATE characters SET level=60, fatigue_day=(unixepoch()+7200)/86400, used_fatigue=156')
+            db.execute('INSERT INTO character_items(character_id,space,slot,item_id,additional,durability) '
+                       'SELECT character_id,0,3,7518,1,0 FROM characters')
+        icon = (LEFT + 180, 61)
+        level = (LEFT + 141, 61)
+        states = touch.play(self.root, [
+            *touch.ENTER, touch.save('exhausted', self.root),
+            touch.touch(1, 'start', icon), touch.tick(600), touch.save('fatigue-help'),
+            touch.touch(1, 'end', icon), *tap(level), touch.save('level-stays'),
+        ], self.address)
+        point = states['fatigue-help']
+        self.assertEqual(point['ui']['help']['control'], point['control_names'].index('hud:fatigue'))
+        point = states['level-stays']
+        controls = dict(zip(point['control_names'], point['ui']['states']))
+        self.assertEqual(controls['hud:level']['text'], 'Lv.60')
+        self.assertEqual(controls['hud:fatigue-value']['text'], '0/156')
+        self.assertIsNone(controls['hud:fatigue'].get('clip'))
+        self.assertEqual(controls['hud:fatigue']['size'], [16, 16])
+        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db:
+            self.assertEqual(db.execute('SELECT additional FROM character_items WHERE item_id=7518').fetchone(), (1,))
+
     def test_status_and_notice(self):
         """经验药和虚弱同时出现，轻点图标显示来源与时长，通知仍能打开原恢复弹窗。"""
         self.create()
@@ -66,10 +91,10 @@ class TouchHud(unittest.TestCase):
         self.create()
         menu = (RIGHT - 132, 40)
         bag = (RIGHT - 178, 40)
-        level = (LEFT + 44, 39)
+        portrait = (LEFT + 44, 39)
         events = [
             *touch.ENTER, touch.save('hud-home', self.root),
-            *tap(level), touch.save('hud-rank', self.root), *tap(level),
+            *tap(portrait), touch.save('hud-rank', self.root), *tap(portrait),
             *tap(menu), touch.save('hud-personal', self.root),
             *tap((MENU_X + 128, 94)), touch.save('hud-community'),
             *tap((MENU_X + 208, 94)), touch.save('hud-contents'),
@@ -89,6 +114,25 @@ class TouchHud(unittest.TestCase):
                          'hud:touch-settings'}.issubset(home))
         self.assertIn('hud:rank', states['hud-rank']['control_names'])
         self.assertNotIn('hud:level', states['hud-rank']['control_names'])
+        self.assertNotIn('hud:fatigue-track', home)
+        controls = dict(zip(home, states['hud-home']['ui']['states']))
+        images = dict(zip(home, states['hud-home']['ui']['parameters']))
+        potion = images['hud:fatigue']['parameters']['sprite']
+        self.assertEqual((potion['path'].lower(), potion['frame']), ('item/stackable/consumption.img', 355))
+        icon = controls['hud:fatigue']
+        level = controls['hud:level']
+        value = controls['hud:fatigue-value']
+        self.assertEqual(level['text'], 'Lv.1')
+        self.assertEqual(level['position'][1], value['position'][1])
+        self.assertLess(controls['hud:sp']['position'][0], level['position'][0])
+        self.assertLess(level['position'][0] + images['hud:level']['parameters']['width'], icon['position'][0])
+        self.assertLess(icon['position'][0] + icon['size'][0], value['position'][0])
+        self.assertEqual(icon['size'], [16, 16])
+        # 放大后仍落在蓝条底框与状态面板下缘之间。
+        track = controls['hud:mp:track']
+        panel = controls['hud:status-panel']
+        self.assertGreaterEqual(icon['position'][1], track['position'][1] + track['size'][1])
+        self.assertLess(icon['position'][1] + icon['size'][1], panel['position'][1] + panel['size'][1])
         for key, group, count in [('personal', 'myinfo', 8), ('community', 'community', 9),
                                   ('contents', 'contents', 3), ('service', 'service', 3),
                                   ('system', 'system', 6)]:
@@ -113,6 +157,10 @@ class TouchHud(unittest.TestCase):
         self.assertIn('game-window:inventory:close', states['hud-bag']['control_names'])
         w, h, rows = png(self.root / 'hud-home.png')
         self.assertEqual((w, h), touch.SIZE)
+        # 点头像只切换右侧等级和段位，内圈像素不变。
+        rank = png(self.root / 'hud-rank.png')[2]
+        self.assertEqual([r[30*3:58*3] for r in rows[27:55]], [r[30*3:58*3] for r in rank[27:55]])
+        self.assertNotEqual([r[122*3:161*3] for r in rows[54:70]], [r[122*3:161*3] for r in rank[54:70]])
         # 只取条带左侧的实色部分，避开随角色和字体变化的数字及右侧空槽。
         red, _, blue = rows[23][84 * 3:85 * 3]
         self.assertGreater(red, blue * 2)

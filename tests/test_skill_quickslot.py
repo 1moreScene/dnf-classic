@@ -350,7 +350,7 @@ class SkillSlots(unittest.TestCase):
                              [55 + ord(c) - ord('A') for c in 'ASDFGHQWERTY'])
 
     def test_dungeon_cooldown_pixels(self):
-        """移动至 Q 施放上挑，冷却中互换至 A。用原 483A20 的参数逐像素核对冷却和结束帧。"""
+        """冷却中从 Q 互换至 A，逐像素核对灰图、居中读秒、原遮罩和到期闪光。"""
         peer = self.peer()
         peer.roster()
         peer.create('快捷验证')
@@ -373,8 +373,14 @@ class SkillSlots(unittest.TestCase):
                    key('F1', True), key('F1', False), check('empty'),
                    key('KeyQ', True), dict(type='tick', milliseconds=598), check('used')]
         events += drag((389, 416), (390, 451))
-        events += [check('swapped'), key('KeyQ', False), key('KeyA', True), check('retry'),
-                   dict(type='tick', milliseconds=remaining_at_swap), check('flash'),
+        events += [check('swapped'), key('KeyQ', False), key('KeyA', True), check('retry')]
+        samples = [('over', 1001, '2'), ('second', 1000, '1'), ('below', 999, '0.9'),
+                   ('tenths', 599, '0.6'), ('tenth', 100, '0.1'), ('final', 1, '0.1')]
+        previous = remaining_at_swap
+        for name, remaining, _ in samples:
+            events += [dict(type='tick', milliseconds=previous - remaining), check(name)]
+            previous = remaining
+        events += [dict(type='tick', milliseconds=previous), check('flash'),
                    dict(type='tick', milliseconds=449), check('last'),
                    dict(type='tick', milliseconds=1), check('ready'), key('KeyA', False),
                    key('KeyA', True), check('again')]
@@ -411,11 +417,13 @@ class SkillSlots(unittest.TestCase):
         native = QuickSlotMachine()
         destination = ROOT/'artifacts/quickslot'
         destination.mkdir(parents=True, exist_ok=True)
-        for name, remaining in [('used', remaining_at_swap), ('swapped', remaining_at_swap), ('retry', remaining_at_swap),
-                                ('flash', 0), ('last', -449), ('ready', -450), ('again', duration)]:
+        for name, remaining, text in [('used', remaining_at_swap, '2'), ('swapped', remaining_at_swap, '2'),
+                                      ('retry', remaining_at_swap, '2'), *samples, ('flash', 0, ''),
+                                      ('last', -449, ''), ('ready', -450, ''), ('again', duration, '3')]:
             slot = states[name]['game_ui']['hud']['skill_slots'][6 if name == 'used' else 0]
             icon = slot['icon']
             self.assertEqual((icon['duration_ms'], icon['remaining_ms']), (duration, remaining), name)
+            self.assertEqual(icon['disabled'] is not None, remaining > 0, name)
             mask, alpha, flash = native.cooldown(duration, remaining)
             x, y = (378, 405) if name == 'used' else (378, 441)
 
@@ -424,14 +432,18 @@ class SkillSlots(unittest.TestCase):
                 ref.canvas = bytearray([background])*(WIDTH*HEIGHT*3)
                 if y == 405:
                     ref.sprite('interface/exskillquickslot.img', 0, (x, y))
-                ref.sprite('character/swordman/effect/skillicon.img', 94, (x, y))
-                ref.sprite('interface/skillbuywindow.img', 60, (x+9, y))
-                ref.sprite('interface/skillbuywindow.img', 62, (x+24, y))
+                ref.sprite('character/swordman/effect/skillicon.img', 95 if text else 94, (x, y))
+                level = 83 if text else 60
+                ref.sprite('interface/skillbuywindow.img', level, (x+9, y))
+                ref.sprite('interface/skillbuywindow.img', level+2, (x+24, y))
                 ref.sprite('interface/base.img', 0x9c, (x, y))
                 if mask is not None:
                     ref.sprite('interface/base.img', 84, (x, y), alpha=alpha, clip=(x, y, x+28, y+mask))
                 if flash is not None:
                     ref.sprite('common/etc/cooltimeend.img', flash, (x, y), effect=2)
+                if text:
+                    height = max(font.height for font in ref.fonts)
+                    ref.outlined_text(text, (x + 14 - ref.text_width(text)//2, y + 14 - height//2))
                 ref.sprite('interface/option/shortcut.img', slot['key'], (x, y))
                 return ref.canvas
 
@@ -448,6 +460,64 @@ class SkillSlots(unittest.TestCase):
                         self.assertEqual(actual[pixel], black[pixel], (name, row, col))
                         checked += 1
             self.assertGreaterEqual(checked, 28*28-4)
+
+    def test_touch_cooldown_pixels(self):
+        """核对技能环上挑的普通帧、禁用帧与居中数字，四个透明角点露出底盘。"""
+        from test_mobile_touch import LORIEN, play as touch_play, save, tick
+        peer = self.peer()
+        peer.roster()
+        peer.create('技能环读秒')
+        peer.close()
+        events = gate_events() + LORIEN + [
+            save('touch-ready', self.root), key('KeyS', True), tick(599), key('KeyS', False),
+            save('touch-used', self.root), tick(910), save('touch-tenths', self.root),
+            tick(590), save('touch-end', self.root),
+        ]
+        touch_play(self.root, events, self.address)
+        ref = TownReference()
+        cx, cy = WIDTH - INSET - 214 + 124*26//100, 308
+        for name, text in [('touch-ready', ''), ('touch-used', '2'), ('touch-tenths', '0.6'), ('touch-end', '')]:
+            ref.canvas = bytearray(WIDTH*HEIGHT*3)
+            ref.sprite('character/swordman/effect/skillicon.img', 95 if text else 94, (cx-14, cy-14))
+            if text:
+                height = max(font.height for font in ref.fonts)
+                ref.outlined_text(text, (cx - ref.text_width(text)//2, cy - height//2))
+            actual = b''.join(png(self.root/(name+'.png'))[2])
+            for y in range(cy-14, cy+14):
+                width = 13 if y in (cy-14, cy+13) else 14
+                start = (y*WIDTH + INSET + cx - width)*3
+                row = slice(start, start + width*6)
+                self.assertEqual(actual[row], ref.canvas[row], (name, y))
+
+    def test_materials_and_attack_cancel(self):
+        """一枚无色只够猛龙。普攻中强制上挑仍可用，未学强制鬼斩时鬼斩变灰。"""
+        from test_mobile_touch import LORIEN, save, tick
+        peer = self.peer()
+        peer.roster()
+        peer.create('灰显条件')
+        peer.close()
+        with closing(sqlite3.connect(self.root / 'characters.sqlite')) as db, db:
+            db.execute('UPDATE characters SET level=60,grow_type=1')
+            for skill, slot in [(72, 216), (73, 217)]:
+                db.execute('INSERT INTO character_skills SELECT character_id,?,1 FROM characters', (skill,))
+                db.execute('INSERT INTO character_skill_slots SELECT character_id,?,? FROM characters',
+                           (skill, slot))
+            db.execute('INSERT INTO character_items(character_id,space,slot,item_id,additional,durability) '
+                       'SELECT character_id,0,74,3037,1,0 FROM characters')
+        events = gate_events()
+        events[3:3] = [save('town')]
+        events += LORIEN + [save('ready'), key('KeyX', True), tick(30), save('swing'),
+                            key('KeyX', False), tick(1600), save('after')]
+        states = self.ui(events)[0]['checkpoints']
+        self.assertEqual(states['swing']['dungeon']['state'], 'NormalAttack')
+        for name in ('town', 'ready', 'swing', 'after'):
+            state = states[name]
+            icons = {s['icon']['id']: s['icon'] for s in state['game_ui']['hud']['skill_slots'] if s['icon']}
+            self.assertEqual(set(icons), {5, 46, 169, 72, 73})
+            grey = {i for i, icon in icons.items() if icon['disabled']}
+            self.assertEqual(grey, {5, 72, 73} if name == 'swing' else {73}, name)
+            self.assertTrue(all(icon['remaining_ms'] <= 0 for icon in icons.values()))
+            self.assertEqual(state['game_ui']['data']['inventory']['spaces']['0']['74']['additional'], 1)
 
 
 class ShortcutKeys(unittest.TestCase):

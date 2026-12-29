@@ -62,6 +62,74 @@ def pvp_rows(archive, skill_path):
     return dict(damages=damages, defenses=defenses)
 
 
+def native_hud():
+    """执行扩展栏创建、角色虚表与图像分派，记录送入绘图和公共冷却函数的原坐标。"""
+    m = OriginalGameWindows()
+    cpu = m.cpu
+    manager, actor, form, surface, hud, parent = [m.manager + i for i in
+        (0, 0x1000, 0x6000, 0x7000, 0x8000, 0xa000)]
+    m.write(0x108C6F0, manager)
+    m.write(0x10DC134, actor)
+    m.write(0x116A524, surface)
+    m.write(surface + 8, 7)
+    m.write(actor, 0xDF304C)
+    m.write(actor + 0xD4, manager)
+    m.write(actor + 0x3608, form)
+    m.write(form, form + 0x100)
+    m.write(form + 0x168, m.stop + 0x68)
+    cpu.mem_write(m.stop + 0x68, bytes.fromhex('b801000000c3'))
+    m.write(form + 0xB8, 1)
+    m.write(form + 0xE4, 1)
+    # 保留 BCBAF0 和 B96E80 的原虚表，跳过设备提交、游戏时钟与状态整数访问器。
+    images = [m.manager + 0xb000 + 0x100*i for i in range(5)]
+    m.write(actor + 0x36D8, *images)
+    for image in images:
+        m.write(image, 0xEE460C)
+    for address, code in [(0x402180, '8b01c3'), (0xBC3B90, '31c0c3'), (0xB96EF0, 'c23000'),
+                          (0x401E80, 'c3')]:
+        cpu.mem_write(address, bytes.fromhex(code))
+    cpu.hook_add(UC_HOOK_CODE, m.allocate, begin=0x401E80, end=0x401E80)
+
+    def capture(cpu, address, size, user):
+        """在图像虚函数和冷却入口取前两个实参。"""
+        xy = list(struct.unpack('<2i', cpu.mem_read(cpu.reg_read(UC_X86_REG_ESP) + 4, 8)))
+        if address == 0xB96EF0:
+            index = images.index(cpu.reg_read(UC_X86_REG_ECX))
+            assert index == (0, 1, 3)[len(draw)]
+            draw.append(xy)
+        else:
+            cooldown.append(xy)
+
+    def run(start, end):
+        """限定原片段的栈和返回点，避免截断执行被误记成空结果。"""
+        cpu.reg_write(UC_X86_REG_ESP, m.stack - 0x800)
+        cpu.reg_write(UC_X86_REG_EBP, m.stack)
+        cpu.emu_start(start, end, count=20000)
+        assert cpu.reg_read(UC_X86_REG_EIP) == end
+
+    for address in (0xB96EF0, 0x483A20):
+        cpu.hook_add(UC_HOOK_CODE, capture, begin=address, end=address)
+    m.control(parent, (0, 416, 640, 64))
+    m.write(hud + 8, parent)
+    cpu.reg_write(UC_X86_REG_ESI, hud)
+    cpu.reg_write(UC_X86_REG_EBX, 0)
+    m.write(0x108D7B8, 1)
+    run(0xA4BFDB, 0xA4C061)
+    slots = m.children(parent)
+    upper = [list(struct.unpack('<4i', cpu.mem_read(slot + 0x14, 16))) for slot in slots]
+    rows = []
+    for mode, extended in ((0, 0), (0, 1), (1, 1), (2, 1)):
+        draw, cooldown = [], []
+        m.write(manager + 4, mode)
+        m.write(0x108D7B8, extended)
+        m.call(0xA42F20, hud, extended)
+        assert all(cpu.mem_read(slot + 0x10, 1)[0] == extended for slot in slots)
+        run(0xA54C8B, 0xA54CAC)
+        assert cooldown == draw[1:]
+        rows.append([mode, extended, *draw])
+    return dict(upper=upper, commands=rows)
+
+
 def native_rows():
     """取同版技能原列。仅代替技能值、场景、时钟、状态队列和资源查询。"""
     path = ROOT / 'dnf-client/Script.pvf'
@@ -248,6 +316,27 @@ def native_rows():
 
 class BattleMageTeana(unittest.TestCase):
     """核对原始边界和可复核快照，避免把一次抄录当成执行结果。"""
+
+    def test_native_hud(self):
+        """原入口只由底栏模式决定纵坐标，扩展槽可见性不会改变变身图标。"""
+        from reference_npk import parse_img
+        data = native_hud()
+        self.assertEqual(data['upper'], [[378 + 30*i, 405, 28, 28] for i in range(6)])
+        for mode, extended, plate, upper, swing in data['commands']:
+            y = 445 if mode else 389
+            self.assertEqual([plate, upper, swing], [[404, y], [412, y+5], [443, y+5]],
+                             (mode, extended))
+        root = ROOT / 'dnf-client'
+        manifest = json.loads((root / 'battle-mage-resources.json').read_text(encoding='utf8'))
+        package, entry = next((p, e) for p in manifest['packages'] for e in p['entries']
+                              if e['path'].lower() == 'sprite/character/mage/effect/bellatrix/ui.img')
+        with (root / package['output']).open('rb') as archive:
+            archive.seek(entry['offset'])
+            image = archive.read(entry['bytes'])
+        self.assertEqual(hashlib.sha256(image).hexdigest(), entry['sha256'])
+        frame = parse_img(image)['frames'][0]
+        self.assertEqual([frame[k] for k in ('trim_x', 'trim_y', 'width', 'height')], [0, 0, 75, 35])
+        self.assertEqual(data['commands'][1][2][1] + frame['height'] - data['upper'][0][1], 19)
 
     def test_native(self):
         """核对门槛、状态出口、独立 HP、连击阶级、双层状态和爆炸附加数据。"""

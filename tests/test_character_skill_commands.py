@@ -1,6 +1,7 @@
 """执行原安装分支和两个完整技能指令函数，不用 Rust 的预期数据反向决定原分支。"""
 from __future__ import annotations
 import copy
+from functools import cache
 import json
 import os
 from pathlib import Path
@@ -25,6 +26,17 @@ def run(cases):
     result=subprocess.run([str(PROBE)],input=json.dumps(cases).encode(),capture_output=True,timeout=30)
     if result.returncode:raise RuntimeError(result.stderr.decode())
     return json.loads(result.stdout)
+
+
+@cache
+def source_commands():
+    """从同一份归档取键编号和全部技能指令，复用已解析的方向记录。"""
+    archive = Archive.open(ROOT / 'dnf-client/Script.pvf')
+    paths = sorted(path for path in archive.by_path if path.endswith('.skl'))
+    keys = dict(UP=0, DOWN=1, LEFT=2, RIGHT=3, SKILL=4, ATTACK=5, JUMP=6, CREATURE=7, BUFF=8)
+    rows = run([dict(kind='document', raw=list(archive.read(path)), mode=0, key_indexes=keys)
+                for path in paths])
+    return archive.read('skill/rdarkeyindex.dat').decode('cp949'), dict(zip(paths, rows, strict=True))
 
 
 class SkillCommandTests(unittest.TestCase):
@@ -68,15 +80,46 @@ class SkillCommandTests(unittest.TestCase):
 
     def test_all_valid_source_commands_register_and_upper_slash_is_one_skill_command(self):
         """来源脚本装载烟测独立列出；该项不声称运行原完整文件词法读取器。"""
-        archive=Archive.open(ROOT/'dnf-client/Script.pvf');cases=[];paths=[]
-        keys=dict(UP=0,DOWN=1,LEFT=2,RIGHT=3,SKILL=4,ATTACK=5,JUMP=6,CREATURE=7,BUFF=8)
-        for path in sorted(archive.by_path):
-            if not path.endswith('.skl'):continue
-            raw=archive.read(path)
-            cases.append(dict(kind='document',raw=list(raw),mode=0,key_indexes=keys));paths.append(path)
-        actual=run(cases);self.assertEqual(len(actual),len(paths))
-        result=actual[paths.index('skill/swordman/upperslash.skl')]
-        self.assertEqual(result,dict(commands=[command([[4]])],directional=False))
+        _, records = source_commands()
+        self.assertEqual(records['skill/swordman/upperslash.skl'],
+                         dict(commands=[command([[4]])], directional=False))
+
+    def test_repeated_profession_commands(self):
+        """逐条回放职业指令及镜像，验证重按、按住锁存和允许位变更。技能动作另做角色回放。"""
+        from test_character_commands import query
+        key_index, records = source_commands()
+        variants = [(path, row['commands'], i) for path, row in records.items()
+                    if path.startswith('skill/') for i in range(len(row['commands']))]
+        self.assertTrue(variants)
+        replays = []
+        for path, commands, i in variants:
+            spec = commands[i]
+            held = spec['required_held_keys']
+            self.assertEqual(spec['trigger'], 'DOWN_ONCE', path)
+            sequence = [held]
+            for unit in spec['units']:
+                self.assertEqual(unit['hold_ms'], 0, path)
+                sequence.extend([held + unit['keys'], held])
+            # 最后一键多保持一帧再松开，随后在同一检查器内完整重按。
+            sequence[-1] = sequence[-2]
+            sequence.append([])
+            frames = [dict(now_ms=10 * (t + 1), pressed=keys)
+                      for t, keys in enumerate(sequence * 2)]
+            replays.append(dict(kind='replay', key_index=key_index, commands=commands, frames=frames))
+        checks = []
+        data = skill_case()['data']
+        for (path, commands, i), trace in zip(variants, query(replays), strict=True):
+            for end in (len(trace) // 2, len(trace)):
+                self.assertEqual([row['states'][i] for row in trace[end-3:end]], [1, 2, 0], path)
+            matched = [dict(c, state=state) for c, state in zip(commands, trace[-3]['states'])]
+            checks.append(dict(kind='skill', data=data, commands=matched, enabled=True, blocked=False,
+                               advantage=False, operations=[
+                                   dict(kind='enable', value=False), dict(kind='match'),
+                                   dict(kind='enable', value=True), dict(kind='match'),
+                                   dict(kind='block', value=True), dict(kind='match')]))
+        for (path, commands, i), trace in zip(variants, run(checks), strict=True):
+            direction = 'Stopped' if len(commands) == 1 else ('Right', 'Left')[i]
+            self.assertEqual([step['matched'] for step in trace[1::2]], [None, direction, None], path)
 
     def test_original_command_block_toggle_empty_table_and_stale_enabled_flags(self):
         """原封印声音路径之前的完整分支；空指令技能不写封印值，重复设置不刷新标记。"""

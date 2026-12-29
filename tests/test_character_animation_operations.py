@@ -83,6 +83,26 @@ class CharacterAnimationOperationTests(unittest.TestCase):
         self.compare([operations_case([20, 30, 40, 50], operations, speed=100, looping=looping, loops=loops)
                       for looping in (False, True) for loops in (None, {2: (1, 2)})])
 
+    def test_dimension_warning_speed(self):
+        """按 Jeff 的 WARNING MARK 速度范围逐值对照 48012 模式一原 ANI 的切帧和结束时钟。"""
+        from reference_ani import parse
+        from reference_pvf import Archive
+        pvf = Archive.open(ROOT / 'dnf-client/Script.pvf')
+        clip = parse(pvf.read('passiveobject/common/animation/magictargetwarning.ani'))
+        delays = [p['value']['value'] for frame in clip['frames']
+                  for p in frame['parameters'] if p['tag'] == '[DELAY]']
+        self.assertEqual(len(delays), len(clip['frames']))
+        self.compare([operations_case(delays, [
+            dict(kind='change_speed', now_ms=0, speed=speed),
+            dict(kind='advance', now_ms=1),
+            dict(kind='advance', now_ms=1000),
+        ]) for speed in range(-95, 105)])
+        # 无限循环的负延迟永远无法追上经过时间。只向 Rust 提交错误输入，不在原映像中执行死循环。
+        invalid = operations_case(delays, [dict(kind='change_speed', now_ms=0, speed=-1)], looping=True)
+        result = subprocess.run([str(PROBE)], input=json.dumps([invalid]).encode(), capture_output=True, timeout=5)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(b'invalid animation speed', result.stderr)
+
     def test_randomized_operations_with_original_timer(self):
         """改变定位目标、暂停和局部循环，不在 Python 中计算任何预期动画时钟。"""
         rng = random.Random(0xadb2a0)

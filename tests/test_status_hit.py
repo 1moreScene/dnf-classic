@@ -127,6 +127,10 @@ class StatusHit(unittest.TestCase):
                 r.checkpoint(name)
                 r.tick(2100-when)
                 r.checkpoint(name+'after')
+                if kind in (1, 3, 7, 8):
+                    for frame in range(20):
+                        r.tick(16)
+                        r.checkpoint(f'{name}-rest-{frame}')
         states = play(0, r, True, 1)
         for when in (390, 1640):
             for kind in (0, 1, 3, 7, 8, 16):
@@ -140,7 +144,16 @@ class StatusHit(unittest.TestCase):
                     if kind == 3:
                         self.assertEqual(now['statuses']['[stun]'][0]['elapsed'], 0)
                         self.assertGreater(after['statuses']['[stun]'][0]['elapsed'], 0)
-                    if kind in (1, 3):
+                    if kind in (1, 7):
+                        self.assertEqual(now['position'][:2], after['position'][:2])
+                    if kind in (1, 3, 7, 8):
+                        # 冰冻、石化直接停止水平运动。眩晕、睡眠走完受击，落地后同样不能滑移。
+                        for frame in range(20):
+                            held = states[f'{name}-rest-{frame}']['target']
+                            self.assertEqual(held['state'], 4 if kind == 8 else 9)
+                            self.assertEqual(held['position'][:2], after['position'][:2])
+                            self.assertLess(abs(held['position'][2]), 0.5)
+                    if kind in (1, 3, 7):
                         self.assertEqual(after['state'], 9)
                         self.assertLess(abs(after['position'][2]), 1.)
                     if kind == 8:

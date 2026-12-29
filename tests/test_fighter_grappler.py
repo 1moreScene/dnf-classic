@@ -126,6 +126,41 @@ def samples():
 class Grappler(unittest.TestCase):
     """资源、输入数据和原生分派分开核验。"""
 
+    def test_effect_arguments(self):
+        """在原映像上执行传参指令，核对播放、停声、首批岩石和两段行进间隔。"""
+        from reference_game_windows_exe import OriginalGameWindows
+        from unicorn.x86_const import UC_X86_REG_EBP, UC_X86_REG_ESP, UC_X86_REG_ECX
+        import struct
+
+        m = OriginalGameWindows()
+        xml = (FOLDER / 'audio.xml').read_bytes()
+        for start, end, group, tag in (
+            (0x6e63a6, 0x6e63ad, 18, 'SPIRE_UP'),
+            (0x6e64b1, 0x6e64b8, 19, 'SPIRE_SPIN_LOOP'),
+            (0x657ad4, 0x657ade, 10000, 'GIGANTIC_TYPHOON_LOOP'),
+        ):
+            m.cpu.reg_write(UC_X86_REG_ESP, m.stack)
+            m.cpu.emu_start(start, end)
+            address = m.read(m.stack - 8)
+            self.assertEqual(m.read(m.stack - 4), group)
+            self.assertEqual(m.cpu.mem_read(address, 2 * len(tag) + 2), tag.encode('utf-16le') + bytes(2))
+            line = next(line for line in xml.splitlines() if f'ID="{tag}"'.encode() in line)
+            self.assertEqual(b'LOOP_DELAY="0"' in line, group != 18)
+        for start, group in ((0x6e64a1, 18), (0x6e665d, 19), (0x6ed1fd, 18), (0x6ed209, 19),
+                             (0x657a1f, 10000), (0x658a3f, 10000)):
+            m.cpu.reg_write(UC_X86_REG_ESP, m.stack)
+            m.cpu.emu_start(start, start + (5 if group == 10000 else 2))
+            self.assertEqual(m.read(m.stack - 4), group)
+        m.cpu.reg_write(UC_X86_REG_EBP, m.stack)
+        m.cpu.emu_start(0x6f4857, 0x6f490b)
+        points = list(struct.iter_unpack('<ii', m.cpu.mem_read(m.stack - 0xc8, 9 * 8)))
+        self.assertEqual(points, [(-54, -17), (-34, -33), (-2, -38), (41, -27), (67, -20),
+                                  (-63, 26), (-26, 40), (12, 30), (48, 34)])
+        for start, end, step in ((0x6e4e5e, 0x6e4e61, 25), (0x6e4ea8, 0x6e4eae, 130)):
+            m.cpu.reg_write(UC_X86_REG_ECX, 0)
+            m.cpu.emu_start(start, end)
+            self.assertEqual(m.cpu.reg_read(UC_X86_REG_ECX), step)
+
     def test_original_and_skills(self):
         """直接核对原指令输出和成长列，不能把其他职业的上限当成可学项。"""
         data = samples()
@@ -163,7 +198,19 @@ class Grappler(unittest.TestCase):
             phases = {int(row['file'][-5]): row for row in rows}
             self.assertTrue({0, 1, 2, 3}.issubset(phases))
             self.assertTrue(any(row['pixels'] for row in rows))
+            if skill in (18, 88):
+                for phase in (5, 6, 8):
+                    self.assertGreater(phases[phase]['changed'], 0)
+                self.assertEqual((phases[3]['rolls'], phases[3]['trail']), ([], [0, 0, 0]))
+            if skill == 18:
+                self.assertEqual(phases[6]['rolls'], [[-1, 1.5], [1, 1.5]])
+                self.assertFalse(phases[8]['rolls'])
             if skill == 88:
+                self.assertEqual(phases[5]['trail'], [9, 1, 0])
+                rocks, floors, _ = phases[6]['trail']
+                self.assertGreater(rocks, 9)
+                self.assertGreaterEqual(floors, 2)
+                self.assertGreater(phases[8]['trail'][2], 0)
                 self.assertGreater(phases[9]['pixels'], 0)
                 slots = phases[7]['spike_layers']
                 self.assertEqual([s[0] for s in slots], list(range(1, 5 if quality > 1 else 4)))
@@ -174,7 +221,7 @@ class Grappler(unittest.TestCase):
                 self.assertGreater(phases[8]['pixels'], 0)
             end = phases[3]
             self.assertEqual((end['state'], end['pixels'], end['counts']), ('Standing', 0, [0, 0, 0]))
-            if skill in (9, 18, 49, 62, 63, 87, 89):
+            if skill in (9, 18, 49, 62, 63, 87, 88, 89):
                 self.assertTrue(end['touched'] and end['peak'] > 0)
         (folder / 'sha256.json').write_text(json.dumps(hashes, sort_keys=True, indent=2), 'utf8')
         render_index(folder, groups)

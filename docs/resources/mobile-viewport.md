@@ -96,7 +96,13 @@ winit 0.30.13 的 iOS 后端通过 `locationInView(None)` 取得 UIWindow 坐标
 
 主触点按落指位置捕获，轻点沿用摇杆下方城镇目标的抖动范围，拖出后持续跟随当前触点。触摸时保留物品拖动图标，隐藏桌面指针。业务层消费释放位置后清除悬停。iPhone 的账号表单固定在上半屏，轻点输入框才打开键盘。系统回车字符沿用原 Enter 处理。回归检查见 `tests/test_mobile_touch.py` 和 `town::mobile::tests::mobile_pages`。
 
-Mac 上可在本地的 `runtime/lan/` 放置 `connection.json`、`ca.der`、`server.der` 和 `server.key.der`。客户端只分发 `connection.json`，其地址必须与服务证书中的局域网 IP 匹配，公开信任根必须与 `ca.der` 一致。私钥保存在 Mac。未配置此目录时默认仍使用回环地址。
+### Mac 与 iPhone 局域网联机
+
+Mac 上的 `runtime/lan/` 保存局域网 `connection.json`、`ca.der`、`server.der` 和 `server.key.der`。固定 IP 配置要求地址与服务证书匹配。Mac 不再持有该 IP 时，启动器会提示并按未配置局域网的方式启动，默认仅限本机连接。
+
+有原局域网 CA 私钥 `ca.key.der` 时，可在项目虚拟环境安装 `requirements-dev.txt` 后运行一次 `.venv/bin/python tools/lan_bonjour.py --enable`。该命令将局域网入口改为 Mac 的 Bonjour 主机名和原端口，并签发同时包含主机名和当前地址的服务证书。只把新的 `connection.json` 放进支持 Bonjour 的 iPhone 包内 `dnf-client/native/`。私钥只保存在 Mac，公网包仍使用原有的 IPv4 配置。
+
+换网后退出旧服务，Mac 和 iPhone 接入同一可信局域网，再启动服务和游戏。启动器按系统顺序选择 en 接口的私有 IPv4，跳过 VPN 隧道和回环。没有合适地址时仅本机可用。地址变更时沿用原 CA 和私钥更新服务证书。每次登录或注册时，客户端通过系统解析 `.local` 名称，选择私有 IPv4，频道和中继均校验原主机名及随包 CA。手机需允许本地网络访问，网络需允许 Bonjour 和设备间通信。更改 Mac 本地主机名、端口或 CA 后要重新配置手机。
 
 - 只启动服务端可运行 `python3 -X utf8 tools/start_dnf.py --server-only --console`。关闭终端前先退出手机游戏。
 - `python3 -X utf8 tools/start_dnf.py --console` 联合启动两端。如果本工作区已启动局域网服务，会复用它，只启动桌面客户端，无法从新终端接管旧进程的控制台。联合启动新服务时，关闭桌面客户端会结束该服务。

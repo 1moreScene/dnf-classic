@@ -10,6 +10,7 @@ from unicorn import UC_HOOK_CODE
 from unicorn.x86_const import (UC_X86_REG_EAX, UC_X86_REG_EBP, UC_X86_REG_ECX, UC_X86_REG_EDI,
                                UC_X86_REG_EIP, UC_X86_REG_ESI, UC_X86_REG_ESP)
 from reference_physics_exe import OriginalPhysics
+from reference_pvf import scene_revisions
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
@@ -28,6 +29,31 @@ def native_column(machine, stage, count):
     machine.write_i(base-0x18, -1)
     machine.cpu.emu_start(0x7950e6, 0x795138, count=30)
     return machine.read_i(base-0x18)
+
+
+def native_follow_up(machine, skill, stage, limit, frame):
+    """隔离执行段号与帧门槛，到达 5619D0 前的技能查找或收招检查就停下。"""
+    cpu = machine.cpu
+    cpu.reg_write(UC_X86_REG_ESI, machine.obj)
+    cpu.reg_write(UC_X86_REG_ESP, machine.vector)
+    machine.write_i(machine.obj + 0xd8, machine.owner)
+    machine.write_i(machine.owner + 0xf8, frame)
+    if skill == 8:
+        machine.write_i(machine.obj + 0x37b0, stage)
+        machine.write_i(machine.obj + 0x37b4, limit)
+        start, allow, skip = 0x78c6c8, 0x78c6f6, 0x78c7ab
+    else:
+        # 只测试移动段。402180 的两个外部取值在夹具内直接读取。
+        cpu.mem_write(0x402180, bytes.fromhex('8b01 c3'))
+        machine.write_i(machine.obj + 0x3578, stage)
+        machine.write_i(machine.obj + 0x3580, limit)
+        start, allow, skip = 0x78ee9a, 0x78eece, 0x78ef71
+    cpu.mem_write(skip, b'\xf4')
+    cpu.emu_start(start, allow, count=30)
+    pc = cpu.reg_read(UC_X86_REG_EIP)
+    if pc not in (allow, skip + 1):
+        raise AssertionError(hex(pc))
+    return pc == allow
 
 
 def native_alternate(machine, sequence):
@@ -188,7 +214,10 @@ class MasteryActions(unittest.TestCase):
     def test_actions(self):
         """五种武器逐段执行，包含阈值两侧和重用同一主体的段。"""
         report = build()
-        self.assertEqual(json.loads(OUT.read_bytes()), report)
+        # 宽屏只改场景。保留原映像、所有 SKL、SD、OBJ 及指令区间的逐项校验。
+        expected = json.loads(OUT.read_bytes())
+        self.assertIn(report['pvf_sha256'], scene_revisions(expected['pvf_sha256']))
+        self.assertEqual(dict(expected, pvf_sha256=report['pvf_sha256']), report)
         machine = OriginalPhysics()
         result = subprocess.run(
             ['cargo', 'test', '--offline', '--locked', '-p', 'dnf-game', '--lib',
@@ -197,7 +226,15 @@ class MasteryActions(unittest.TestCase):
             stdout=subprocess.PIPE, text=True, encoding='utf8', check=True)
         actual = [json.loads(x) for x in re.findall(r'combo (\[.*?\])', result.stdout)]
         alternating = [json.loads(x) for x in re.findall(r'alternate (\[.*?\])', result.stdout)]
-        for name in ('mastery_actions_alternate', 'mastery_actions_upper_input',
+        windows = {tuple(json.loads(x)) for x in re.findall(r'follow_frame (\[.*?\])', result.stdout)}
+        self.assertEqual({(skill, limit) for skill, _, limit, _, _ in windows},
+                         {(8, 3), (8, 5), (72, 4), (72, 5)})
+        follow = OriginalPhysics()
+        for skill, stage, limit, frame, enabled in windows:
+            self.assertEqual(native_follow_up(follow, skill, stage, limit, frame), bool(enabled),
+                             (skill, stage, limit, frame))
+        for name in ('mastery_actions_triple_command', 'mastery_actions_rapid_command',
+                     'mastery_actions_alternate', 'mastery_actions_upper_input',
                      'mastery_actions_upper_gate', 'mastery_actions_great_sword_draw',
                      'mastery_actions_ashen', 'mastery_actions_jump_light', 'mastery_actions_landing',
                      'mastery_actions_blunt_battle'):
