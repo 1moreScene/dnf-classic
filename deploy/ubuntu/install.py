@@ -187,7 +187,7 @@ def credentials(directory, gid, admin):
         cur.execute('SELECT account_id FROM accounts LIMIT 0')
 
 
-def certificates(directory, ip):
+def certificates(directory, ip, *, dns_name=None):
     """首次创建专用 CA，后续更换 IP 或证书即将过期时只重签服务证书。"""
     from cryptography import x509
     from cryptography.hazmat.primitives import hashes, serialization as ser
@@ -219,6 +219,9 @@ def certificates(directory, ip):
     names = ('ca.der', 'ca.key.der', 'server.der', 'server.key.der')
     saved = {n: (directory/n).read_bytes() for n in names if (directory/n).exists()}
     addr = ipaddress.IPv4Address(ip)
+    identities = [x509.IPAddress(addr)]
+    if dns_name:
+        identities.append(x509.DNSName(dns_name))
     if saved:
         if len(saved) != len(names):
             raise ValueError('TLS 材料不完整，请恢复原证书和私钥，未覆盖现有文件')
@@ -233,7 +236,7 @@ def certificates(directory, ip):
         if expires(ca) < now+timedelta(days=60):
             raise ValueError('原 CA 即将到期，请先安排客户端发行配置更新')
         san = leaf.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
-        if addr in san.get_values_for_type(x509.IPAddress) and expires(leaf) > now+timedelta(days=30):
+        if all(identity in san for identity in identities) and expires(leaf) > now+timedelta(days=30):
             return saved
     else:
         ca_key = ec.generate_private_key(ec.SECP256R1())
@@ -246,7 +249,7 @@ def certificates(directory, ip):
     leaf = (builder(name(ip), ca.subject, key, min(expires(ca), now+timedelta(days=365)))
             .add_extension(x509.BasicConstraints(ca=False, path_length=None), True)
             .add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(ca_key.public_key()), False)
-            .add_extension(x509.SubjectAlternativeName([x509.IPAddress(addr)]), False)
+            .add_extension(x509.SubjectAlternativeName(identities), False)
             .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH]), False)
             .sign(ca_key, hashes.SHA256()))
     return {'ca.der': ca.public_bytes(ser.Encoding.DER), 'ca.key.der': key_bytes(ca_key),

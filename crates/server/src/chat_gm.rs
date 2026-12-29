@@ -4,23 +4,48 @@ use crate::town_presence::notification;
 use dnf_protocol::chat::gm::{Command, Effect};
 use dnf_pvf::quest::RewardType;
 use crate::db::Transaction;
+use std::net::IpAddr;
 
-/// 监听所有网卡时，即使连接来自本机也不能启动聊天 GM。
-pub(super) fn permitted(listener: std::net::IpAddr, peer: std::net::IpAddr) -> bool {
-    listener.is_loopback() && peer.is_loopback()
+/// 局域网启动器仅为本次绑定的私网地址启用同机调试。部署映射和通配监听均不接受该授权。
+pub(super) fn listener(
+    host: IpAddr,
+    advertised: Option<IpAddr>,
+    development: Option<&str>,
+) -> Option<IpAddr> {
+    let local = host.is_loopback() && advertised.is_none_or(|ip| ip.is_loopback());
+    let lan = advertised.is_none()
+        && matches!(host, IpAddr::V4(v4) if v4.is_private())
+        && development.and_then(|s| s.parse().ok()) == Some(host);
+    (local || lan).then_some(host)
 }
 
-/// 单独核对 IPv4、IPv6 和通配监听，测试不实际开放外部端口。
+/// 只认 TLS 连接的 TCP 对端，不用客户端上报的 IP 或角色编号授权。
+pub(super) fn permitted(listener: Option<IpAddr>, peer: IpAddr) -> bool {
+    listener.is_some_and(|host| host == peer || (host.is_loopback() && peer.is_loopback()))
+}
+
+/// 回环、同机私网、其他设备和部署监听分别核验，测试不实际开放外部端口。
 #[test]
-fn gm_loopback_only() {
-    use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+fn gm_local_only() {
+    use std::net::{Ipv4Addr, Ipv6Addr};
     let local = IpAddr::V4(Ipv4Addr::LOCALHOST);
     let remote = IpAddr::V4(Ipv4Addr::new(192, 0, 2, 1));
     let v6 = IpAddr::V6(Ipv6Addr::LOCALHOST);
-    assert!(permitted(local, local) && permitted(v6, v6));
-    assert!(!permitted(Ipv4Addr::UNSPECIFIED.into(), local));
-    assert!(!permitted(Ipv6Addr::UNSPECIFIED.into(), v6));
-    assert!(!permitted(remote, local) && !permitted(local, remote));
+    assert!(permitted(listener(local, None, None), local));
+    assert!(permitted(listener(v6, None, None), v6));
+    assert!(!permitted(listener(local, None, None), remote));
+    assert!(!permitted(listener(local, Some(remote), None), local));
+    let lan = IpAddr::V4(Ipv4Addr::new(192, 168, 1, 2));
+    let other = IpAddr::V4(Ipv4Addr::new(192, 168, 1, 3));
+    let enabled = |ip: IpAddr, mapped| listener(ip, mapped, Some(&ip.to_string()));
+    assert!(permitted(enabled(lan, None), lan));
+    assert!(!permitted(enabled(lan, None), other));
+    assert!(!permitted(enabled(lan, Some(remote)), lan));
+    assert!(!permitted(listener(lan, None, None), lan));
+    assert!(!permitted(listener(lan, None, Some(&other.to_string())), lan));
+    for ip in [remote, Ipv4Addr::UNSPECIFIED.into(), Ipv6Addr::UNSPECIFIED.into()] {
+        assert!(enabled(ip, None).is_none());
+    }
 }
 
 impl Session {

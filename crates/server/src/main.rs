@@ -150,7 +150,7 @@ struct Shared {
     pvf_check: wire::tls::PvfCheck,
     favor_begin: u8,
     #[cfg(all(debug_assertions, not(feature = "packaged")))]
-    gm_listener: std::net::IpAddr,
+    gm_listener: Option<std::net::IpAddr>,
     lanes: std::collections::BTreeMap<u8,world::Lane>,
     world: Arc<world::World>,
     lobby: Mutex<channel::Channels>,
@@ -1717,12 +1717,13 @@ fn run() -> Result<()> {
         format!("无法监听 {address}，请检查是否已有服务实例，或使用 --listen 指定独立地址")
     })?;
     let host = listener.local_addr()?.ip();
-    let local = host.is_loopback() && network.as_ref().is_none_or(|n| n.endpoint().ip().is_loopback());
+    let advertised = network.as_ref().map(|n| std::net::IpAddr::V4(*n.endpoint().ip()));
+    let local = host.is_loopback() && advertised.is_none_or(|ip| ip.is_loopback());
     let (channel_tls, relay_tls) = tls::configs(local)?;
     let shared = Arc::new(Shared {
         pvf_check,
         #[cfg(all(debug_assertions, not(feature = "packaged")))]
-        gm_listener: if local { host } else { std::net::Ipv4Addr::UNSPECIFIED.into() },
+        gm_listener: chat_gm::listener(host, advertised, env::var("DNF_DEV_LOCAL_GM").ok().as_deref()),
         channel_tls,
         limits: Default::default(),
         world:store.world.clone(),

@@ -1,7 +1,10 @@
 """验证调试面板使用的实际内置启动类型，以及两端启动、拒绝和退出清理。"""
 from __future__ import annotations
-from contextlib import closing
+from argparse import Namespace
+from contextlib import closing, redirect_stderr
 import ctypes
+import errno
+import io
 import json
 import os
 from pathlib import Path
@@ -13,10 +16,11 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'tools'))
-from start_dnf import client_copy, is_workspace_server
+from start_dnf import client_copy, configure_lan, is_workspace_server
 
 SERVER = ROOT / 'target/debug/dnf-server.exe'
 CLIENT = SERVER.with_name('dnf-client.exe')
@@ -25,6 +29,84 @@ LAUNCH = [sys.executable, '-X', 'utf8', str(ROOT/'tools/start_dnf.py'), '--resta
 
 class VscodeLaunchTests(unittest.TestCase):
     """通过命令和真实进程自动验证，不操作用户的 VS Code 窗口。"""
+    def test_bonjour_launcher(self):
+        """无网时使用默认入口，有网后桌面连接解析出的地址，显式参数优先。"""
+        with tempfile.TemporaryDirectory() as folder, patch('start_dnf.ROOT', Path(folder)), \
+                patch('start_dnf.sys.platform', 'darwin'), patch('start_dnf.socket.socket') as sock, \
+                patch('start_dnf.subprocess.run') as run, patch.dict(os.environ, clear=True), \
+                redirect_stderr(io.StringIO()):
+            directory = Path(folder)/'runtime/lan'
+            directory.mkdir(parents=True)
+            (directory/'ca.der').write_bytes(b'\x01')
+            profile = {'address': 'Mac.local:18002', 'ca_der': [1]}
+            (directory/'connection.json').write_text(json.dumps(profile), encoding='utf8')
+            args = Namespace(listen='127.0.0.1:0', database=None, client_arguments=[], restart_server=False,
+                             client_only=False, server_only=False)
+            configure_lan(args)
+            run.assert_not_called()
+            args.listen = None
+            args.client_only = True
+            run.return_value.stdout = '\n'
+            configure_lan(args)
+            self.assertIsNone(args.listen)
+            self.assertNotIn('DNF_TLS_CA', os.environ)
+            run.return_value.stdout = '10.1.2.3:18002\n'
+            configure_lan(args)
+            sock.return_value.__enter__.return_value.bind.assert_called_once_with(('10.1.2.3', 0))
+            self.assertEqual(args.client_arguments, ['--characters', '--server', '10.1.2.3:18002'])
+            self.assertEqual(os.environ['DNF_TLS_CA'], str(directory/'ca.der'))
+
+    def test_lan_gm_server(self):
+        """同机 GM 只随开发服子进程传入，只授权实际绑定地址，不写入客户端环境。"""
+        from start_dnf import run_server
+        with tempfile.TemporaryDirectory() as folder, patch('start_dnf.subprocess.Popen') as spawn, \
+                patch.dict(os.environ, clear=True):
+            root = Path(folder)
+            args = Namespace(listen='10.1.2.3:18002', database=None, restart_server=False,
+                             server_only=True, console=True, dev_seed_items=False, lan_tls=root)
+            spawn.return_value.wait.return_value = 0
+            server = root / 'dnf-server'
+            self.assertEqual(run_server(args, server, server, root / 'dnf-client'), 0)
+            self.assertEqual(spawn.call_args.kwargs['env']['DNF_DEV_LOCAL_GM'], '10.1.2.3')
+            self.assertNotIn('DNF_DEV_LOCAL_GM', os.environ)
+            del args.lan_tls
+            self.assertEqual(run_server(args, server, server, root / 'dnf-client'), 0)
+            self.assertNotIn('env', spawn.call_args.kwargs)
+
+    def test_lan_address_change(self):
+        """切换网络只跳过失效地址，恢复原地址后仍须校验证书。"""
+        with tempfile.TemporaryDirectory() as folder, patch('start_dnf.ROOT', Path(folder)), \
+                patch('start_dnf.sys.platform', 'darwin'), patch('start_dnf.socket.socket') as sock, \
+                patch.dict(os.environ, clear=True):
+            directory = Path(folder)/'runtime/lan'
+            directory.mkdir(parents=True)
+            profile = {'address': '192.168.2.102:18002', 'ca_der': [1]}
+            (directory/'connection.json').write_text(json.dumps(profile), encoding='utf8')
+            bind = sock.return_value.__enter__.return_value.bind
+            bind.side_effect = OSError(errno.EADDRNOTAVAIL, 'address unavailable')
+            for client_only, server_only in [(False, False), (True, False), (False, True)]:
+                args = Namespace(listen=None, database=None, client_arguments=[], restart_server=False,
+                                 client_only=client_only, server_only=server_only)
+                original = vars(args).copy()
+                with redirect_stderr(io.StringIO()) as log:
+                    configure_lan(args)
+                self.assertIn('192.168.2.102', log.getvalue())
+                self.assertEqual(vars(args), original)
+                self.assertNotIn('DNF_TLS_CA', os.environ)
+            bind.side_effect = PermissionError(errno.EACCES, 'permission denied')
+            with self.assertRaises(PermissionError):
+                configure_lan(args)
+            bind.side_effect = None
+            ca = directory/'ca.der'
+            ca.write_bytes(b'\x02')
+            with self.assertRaisesRegex(ValueError, '证书'):
+                configure_lan(args)
+            ca.write_bytes(b'\x01')
+            args.client_only, args.server_only = True, False
+            configure_lan(args)
+            self.assertEqual(args.client_arguments, ['--characters', '--server', profile['address']])
+            self.assertEqual(os.environ['DNF_TLS_CA'], str(ca))
+
     def test_pvp_delay_terminal(self):
         """经 F5 的客户端启动器读写同一份标准输入，离屏检查连续调节和错误恢复。"""
         command = [sys.executable, '-X', 'utf8', str(ROOT/'tools/start_dnf.py'), '--client-only',

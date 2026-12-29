@@ -150,7 +150,8 @@ class Installer(unittest.TestCase):
                     if path.is_file() and path.suffix.lower() not in {'.cfg', '.lock', '.keyset'} \
                             and path.name != 'connection.json':
                         os.link(path, assets/path.relative_to(source))
-            exe = player/game.CLIENT.name
+            # macOS 的无扩展名程序与 dnf-client 资源目录同名，须另存为独立文件。
+            exe = player/('player' + game.CLIENT.suffix)
             shutil.copy2(game.CLIENT, exe)
             tls = install.certificates(folder, '127.0.0.1')
             wrong = install.certificates(folder, '127.0.0.1')
@@ -184,7 +185,8 @@ class Installer(unittest.TestCase):
                         result = subprocess.run([exe, '--characters', '--events', events, '--inspect'],
                             env=client_env, cwd=player, timeout=75, capture_output=True)
                         self.assertEqual(result.returncode, 0, result.stderr)
-                        self.assertEqual(json.loads(result.stdout)['flow']['modal'] is None, accepted)
+                        modal = json.loads(result.stdout)['flow']['modal']
+                        self.assertEqual(modal is None, accepted, (modal, result.stderr.decode('utf8', 'replace')))
                         self.assertFalse(any(player.rglob('*.der')))
                     self.assertIn('注册请求通过', (folder/'server.log').read_text(encoding='utf8'))
                     events.write_text(json.dumps([account.text('TestCert'), account.TAB,

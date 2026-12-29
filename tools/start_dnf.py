@@ -5,6 +5,7 @@ import argparse
 from contextlib import contextmanager
 import ctypes
 from ctypes import wintypes
+import errno
 import ipaddress
 import json
 import os
@@ -184,6 +185,12 @@ def client_options(args: argparse.Namespace) -> list[str]:
     return options
 
 
+def project_python() -> str:
+    """局域网签发和 MySQL 检查共用已安装项目依赖的解释器。"""
+    python = ROOT / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    return str(python) if python.is_file() else sys.executable
+
+
 def configure_lan(args: argparse.Namespace) -> None:
     """本机明确配置了局域网时，默认启动使用与手机同一入口，独立测试参数仍优先。"""
     directory = ROOT / "runtime/lan"
@@ -193,17 +200,35 @@ def configure_lan(args: argparse.Namespace) -> None:
         return
     data = json.loads(profile.read_bytes())
     host, port = data["address"].rsplit(":", 1)
+    if host.endswith(".local"):
+        result = subprocess.run([project_python(), "-X", "utf8", str(ROOT / "tools/lan_bonjour.py")],
+                                cwd=ROOT, stdout=subprocess.PIPE, text=True, check=True, timeout=30)
+        endpoint = result.stdout.strip()
+        if not endpoint:
+            print("未找到局域网 IPv4 地址，本次使用默认本机配置，手机无法连接此服务。",
+                  file=sys.stderr, flush=True)
+            return
+        print(f"局域网入口 {data['address']} → {endpoint}", file=sys.stderr, flush=True)
+        host, port = endpoint.rsplit(":", 1)
     ip = ipaddress.IPv4Address(host)
     if (not ip.is_private or ip.is_loopback or ip.is_unspecified or ip.is_link_local
             or not 0 < int(port) <= 65535):
         raise ValueError("局域网入口需要本机的私有 IPv4 地址和有效端口")
     with socket.socket() as local:
-        local.bind((host, 0))
+        try:
+            local.bind((host, 0))
+        except OSError as error:
+            if error.errno != errno.EADDRNOTAVAIL:
+                raise
+            # 切换网络后旧证书不能用于新 IP，沿用未配置局域网时的启动流程。
+            print(f"本机当前没有局域网地址 {host}，本次使用默认本机配置，手机无法连接此服务。",
+                  file=sys.stderr, flush=True)
+            return
     ca = directory / "ca.der"
     if list(ca.read_bytes()) != data["ca_der"]:
         raise ValueError("局域网证书与手机配置不匹配")
     os.environ["DNF_TLS_CA"] = str(ca)
-    args.listen = data["address"]
+    args.listen = f"{host}:{port}"
     if not args.client_only:
         # 只复用本工作区登记的监听进程。客户端仍需独立验证 TLS 证书与 PVF。
         result = subprocess.run(["/usr/sbin/lsof", "-nP", "-a", "-iTCP@" + args.listen,
@@ -256,8 +281,7 @@ def launch_pair(args: argparse.Namespace, server: Path, client: Path) -> int:
     """先准备运行副本，重启检查仍以工作区的原构建路径为准。"""
     if not args.database and (ROOT / "runtime/mysql/admin.json").is_file():
         # 只拉起已有的项目实例。确认角色库可用后再关闭正在运行的频道。
-        python = ROOT / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
-        subprocess.run([str(python) if python.is_file() else sys.executable,
+        subprocess.run([project_python(),
                         "-X", "utf8", str(ROOT / "tools/mysql_local.py"), "check"],
                        cwd=ROOT, check=True, timeout=45)
     with launch_copy(server, "server") as executable:
@@ -289,8 +313,10 @@ def run_server(args: argparse.Namespace, executable: Path, server: Path, client:
     try:
         options = {}
         if directory := getattr(args, "lan_tls", None):
+            # 仅本次开发服可接受同机客户端的 GM，手机和其他电脑仍按普通连接处理。
             options["env"] = dict(os.environ, DNF_TLS_CERT=str(directory / "server.der"),
-                                  DNF_TLS_KEY=str(directory / "server.key.der"))
+                                  DNF_TLS_KEY=str(directory / "server.key.der"),
+                                  DNF_DEV_LOCAL_GM=args.listen.rsplit(":", 1)[0])
         if not args.server_only:
             options.update(stdout=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
             # 联合启动时保留集成终端的标准输入，供服务端读取本地管理命令。

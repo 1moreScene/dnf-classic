@@ -4,7 +4,7 @@ use rustls::{ClientConfig, ClientConnection, RootCertStore, StreamOwned, pki_typ
 use std::{
     env, fs,
     io::{Read, Write},
-    net::{SocketAddr, SocketAddrV4, TcpStream},
+    net::{SocketAddr, SocketAddrV4, TcpStream, ToSocketAddrs},
     path::{Path, PathBuf},
     sync::Arc,
     time::Duration,
@@ -114,10 +114,28 @@ pub struct ChannelTarget {
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct PublishedChannel {
-    address: SocketAddrV4,
+    address: String,
     ca_der: Vec<u8>,
     #[cfg(target_os = "android")]
     emulator_host: Option<std::net::Ipv4Addr>,
+}
+
+/// 随包入口只接受原有 IPv4 格式或单个 Bonjour 主机名，禁止任意 DNS 域名。
+fn published_address(value: &str) -> Result<String> {
+    if let Ok(addr) = value.parse::<SocketAddrV4>() {
+        ensure!(addr.port() != 0 && !addr.ip().is_unspecified(), "客户端频道入口无效");
+        return Ok(addr.to_string());
+    }
+    let (host, port) = value.rsplit_once(':').context("缺少频道端口")?;
+    let label = host.strip_suffix(".local").context("需要 IPv4 或 Bonjour 主机名")?;
+    ensure!(
+        (1..=63).contains(&label.len())
+            && !label.starts_with('-') && !label.ends_with('-')
+            && label.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+            && port.bytes().all(|b| b.is_ascii_digit()) && port.parse::<u16>()? != 0,
+        "客户端局域网入口无效"
+    );
+    Ok(value.to_owned())
 }
 
 impl ChannelTarget {
@@ -146,13 +164,10 @@ impl ChannelTarget {
         };
         let config: PublishedChannel =
             serde_json::from_slice(&bytes).with_context(|| format!("解析 {}", file.display()))?;
-        ensure!(
-            config.address.port() != 0 && !config.address.ip().is_unspecified(),
-            "客户端频道入口无效"
-        );
+        let address = published_address(&config.address)?;
         #[cfg(target_os = "android")]
         if let Some(host) = config.emulator_host {
-            ensure!(config.address.ip().is_loopback() && host.is_private(),
+            ensure!(address.parse::<SocketAddrV4>()?.ip().is_loopback() && host.is_private(),
                 "模拟器映射只允许回环服务和私有宿主地址");
         }
         let mut roots = RootCertStore::empty();
@@ -160,11 +175,20 @@ impl ChannelTarget {
             .add(config.ca_der.into())
             .context("客户端频道信任根无效")?;
         Ok(Self {
-            address: config.address.to_string(),
+            address,
             roots: Some(roots),
             #[cfg(target_os = "android")]
             emulator_host: config.emulator_host,
         })
+    }
+
+    /// 每次登录和注册都重新解析，跳过本机的回环和 IPv6 记录，TLS 仍校验原主机名。
+    pub(crate) fn resolve(&self) -> Result<SocketAddr> {
+        let lan = self.roots.is_some() && self.address.contains(".local:");
+        crate::channel_endpoint(&self.address)
+            .to_socket_addrs()?
+            .find(|addr| !lan || matches!(addr, SocketAddr::V4(v4) if v4.ip().is_private()))
+            .context("找不到可用的频道地址")
     }
 
     /// 模拟器到宿主的回环别名只改变传输目的地，证书仍校验原地址，各服务保留公告端口。
@@ -266,5 +290,24 @@ impl RelayAccess {
         stream.flush()?;
         stream.sock.set_nonblocking(true)?;
         Ok(stream)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    /// 固定 IPv4 与单标签 Bonjour 入口可用，其他域名和非法端口不能成为随包入口。
+    fn published_channel_addresses() {
+        for value in ["127.0.0.1:18002", "192.168.1.5:18002", "Mac-Air.local:18002"] {
+            assert_eq!(published_address(value).unwrap(), value);
+        }
+        for value in [
+            "0.0.0.0:18002", "example.org:18002", ".local:1", "-mac.local:1",
+            "a.b.local:1", "mac.local:0", "mac.local:65536", "mac.local:+1",
+        ] {
+            assert!(published_address(value).is_err(), "{value}");
+        }
     }
 }

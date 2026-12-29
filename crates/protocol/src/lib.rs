@@ -38,7 +38,6 @@ pub mod tls;
 pub mod town;
 use std::{
     io::{Read, Write},
-    net::ToSocketAddrs,
     time::Duration,
 };
 
@@ -533,10 +532,7 @@ impl Client {
 
     /// 注册和登录共享连接、频道通知与初始命令序号。
     fn handshake(target: &tls::ChannelTarget, pvf: &tls::PvfCheck) -> Result<(Self, Frame, tls::RelayAccess)> {
-        let socket = channel_endpoint(&target.address)
-            .to_socket_addrs()?
-            .next()
-            .context("server address missing")?;
+        let socket = target.resolve()?;
         #[cfg(target_os = "android")]
         let socket = target.route(socket);
         let (stream, access) = tls::channel(target, socket, pvf)?;
