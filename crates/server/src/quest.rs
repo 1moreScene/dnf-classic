@@ -396,7 +396,53 @@ impl Session {
             .as_ref()
             .context("missing quest inventory")?;
         let tx = store.database.unchecked_transaction()?;
-        refresh_daily(store, &tx, id)?;
+        let mut frames = Vec::new();
+        let result = self.prepare_quest(store, &tx, &mut row, request, &mut frames, deny.clone(), gm)
+            .and_then(|body| {
+                if body.first() == Some(&1) && !frames.is_empty() {
+                    let mut preview = data.clone();
+                    for f in &frames {
+                        preview.receive(f.opcode, &f.body)?;
+                    }
+                }
+                Ok(body)
+            });
+        let body = match result {
+            Ok(body) if body.first() == Some(&1) => body,
+            Ok(rejected) => return Ok(rejected),
+            Err(error) => {
+                // 只对明确回滚的请求回复任务失败。提交结果不明或提交后同步失败不能伪报拒绝。
+                tx.rollback()?;
+                server_error!("任务事务回滚 角色 {id} 请求 {request:?}：{error:#}");
+                return Ok(deny);
+            }
+        };
+        tx.commit().with_context(|| format!("提交任务 {key} 失败"))?;
+        self.selected = Some(row);
+        self.install_updates(store, &frames)?;
+        // 接取任务的补给已随命令回复下发，只在服务端同步背包。
+        if !matches!(request, Request::Accept(_)) {
+            updates.extend(frames);
+        }
+        Ok(body)
+    }
+
+    /// 在一次事务内准备应答和通知，成功提交前不替换在线角色或发送任何奖励。
+    fn prepare_quest(
+        &self,
+        store: &Store,
+        tx: &crate::db::Transaction<'_>,
+        row: &mut crate::Stored,
+        request: Request,
+        frames: &mut Vec<Frame>,
+        deny: Vec<u8>,
+        gm: bool,
+    ) -> Result<Vec<u8>> {
+        let key = request.id();
+        let q = &store.quests[&key];
+        let id = row.id;
+        let data = self.loading_data.as_ref().context("missing quest inventory")?;
+        refresh_daily(store, tx, id)?;
         let progress = tx
             .query_row(
                 "SELECT progress FROM character_quests WHERE character_id=?1 AND quest_id=?2",
@@ -406,9 +452,8 @@ impl Session {
             .optional()?;
         let mut body = vec![1];
         body.extend(key.to_le_bytes());
-        let mut frames = Vec::new();
-        let (actor, active) = context(store, &tx, id, row.character.level)?;
-        let done = completed(&tx, id)?;
+        let (actor, active) = context(store, tx, id, row.character.level)?;
+        let done = completed(tx, id)?;
         if matches!(request, Request::GiveUp(_)) {
             if q.definition.cant_giveup == Some(true) || progress == Some(0) {
                 return Ok(deny);
@@ -420,7 +465,7 @@ impl Session {
             {
                 return Ok(deny);
             }
-            frames.push(available(store, &tx, id, row.character.level)?);
+            frames.push(available(store, tx, id, row.character.level)?);
         } else {
             if matches!(request, Request::Accept(_)) {
                 if !q.available(actor, &done, |k| active.contains(&k)) {
@@ -438,7 +483,7 @@ impl Session {
                     params![id, key, initial],
                 )?;
                 if q.definition.creature_kind.is_some() {
-                    let Some(pet) = store.creature(&tx, id)? else {
+                    let Some(pet) = store.creature(tx, id)? else {
                         return Ok(deny);
                     };
                     tx.execute(
@@ -469,7 +514,7 @@ impl Session {
                         return Ok(deny);
                     }
                     let Some(frame) =
-                        store.store_item(&tx, &row, item, missing.try_into()?, 0, 0)?
+                        store.store_item(tx, row, item, missing.try_into()?, 0, 0)?
                     else {
                         return Ok(deny);
                     };
@@ -484,12 +529,6 @@ impl Session {
                     body.extend(m.id.to_le_bytes());
                     body.extend(m.additional.to_le_bytes());
                 }
-                let mut preview = data.clone();
-                for f in &frames {
-                    preview.receive(f.opcode, &f.body)?;
-                }
-                tx.commit()?;
-                self.install_updates(store, &frames)?;
                 return Ok(body);
             }
             if gm && done.contains(&key) { return Ok(deny); }
@@ -497,10 +536,10 @@ impl Session {
                 return Ok(deny);
             };
             let creature = if q.definition.creature_kind.is_some() {
-                let Some(pet) = store.creature(&tx, id)? else {
+                let Some(pet) = store.creature(tx, id)? else {
                     return Ok(deny);
                 };
-                if !q.creature_matches(actor.creature) || !pet.bound(&tx, id, key)? {
+                if !q.creature_matches(actor.creature) || !pet.bound(tx, id, key)? {
                     return Ok(deny);
                 }
                 Some(pet)
@@ -564,7 +603,7 @@ impl Session {
                         let route = dnf_game::inventory::destination(&store.equipment, &store.archive, item)?;
                         let mut left = count;
                         for m in bag.values().filter(|m| m.id == item && route.accepts(0, m.slot)) {
-                            if crate::item_attr::locked(&tx, id, 0, m.slot)? {
+                            if crate::item_attr::locked(tx, id, 0, m.slot)? {
                                 continue;
                             }
                             equipment_costs.push(m);
@@ -574,7 +613,7 @@ impl Session {
                             }
                         }
                         ready &= left == 0;
-                    } else if let Some(rows) = store.material_costs(&tx, id, item, count, bag.values())? {
+                    } else if let Some(rows) = store.material_costs(tx, id, item, count, bag.values())? {
                         costs.extend(rows);
                     } else {
                         ready = false;
@@ -605,7 +644,6 @@ impl Session {
                     params![id, key, next],
                 )?;
                 body.extend(next.to_le_bytes());
-                tx.commit()?;
                 return Ok(body);
             }
             if (!gm && (!ready || progress != 0)) || (q.definition.job_change == Some(20) && actor.expert != 0)
@@ -625,12 +663,12 @@ impl Session {
                 };
                 *count = total;
             }
-            if !crate::dungeon::consume_stacks(&tx, id, data, &costs)? {
+            if !crate::dungeon::consume_stacks(tx, id, data, &costs)? {
                 return Ok(deny);
             }
             let mut changed = Material::remaining(&costs, &data.inventory)?.items;
             for m in equipment_costs {
-                if !crate::item_attr::remove_equipment(&tx, id, 0, m)? {
+                if !crate::item_attr::remove_equipment(tx, id, 0, m)? {
                     return Ok(deny);
                 }
                 costs.push(Material { slot: m.slot, id: m.id, amount: 1 });
@@ -666,7 +704,7 @@ impl Session {
                 costs.extend(currency_costs);
             }
             let (award, mut progress_frames) =
-                store.stage_experience(&tx, &mut row, self.actor_id, experience, 0, None)?;
+                store.stage_experience(tx, row, self.actor_id, experience, 0, None)?;
             let seeking = matches!(q.objective, Objective::Seeking(_));
             body.push(q.definition.kind.context("missing quest type")? as u8);
             // 416EDA、A222D3 和 QuestRules.BuildItemQuestReward，地狱挑战横幅占用经验行。
@@ -689,8 +727,8 @@ impl Session {
                 RewardType::GrowType | RewardType::AwakeningType
             ) {
                 let Some((payload, updates)) = store.change_career(
-                    &tx,
-                    &mut row,
+                    tx,
+                    row,
                     self.actor_id,
                     q.definition.reward_type,
                     q.definition.reward_data[0].try_into()?,
@@ -704,18 +742,18 @@ impl Session {
                 progress_frames.extend(updates);
             } else if q.definition.reward_type == RewardType::CreatureEvolution {
                 let Some(pet) = creature else { return Ok(deny) };
-                if !store.evolve(&tx, id, pet, q.definition.reward_data[0])? {
+                if !store.evolve(tx, id, pet, q.definition.reward_data[0])? {
                     return Ok(deny);
                 }
                 body.push(10);
-                progress_frames.extend(store.worn_frames(&tx, &row, self.actor_id)?);
+                progress_frames.extend(store.worn_frames(tx, row, self.actor_id)?);
             } else if let Some(job) = q.profession {
-                store.assign_expert(&tx, &row, job)?;
+                store.assign_expert(tx, row, job)?;
                 let doc = store
                     .character_documents
                     .get(&row.character.job)
                     .context("missing CHR")?;
-                let info = store.skill_info(&tx, &row, doc)?;
+                let info = store.skill_info(tx, row, doc)?;
                 let table = store.equipment.1.expert_job(job).context("missing EXJ")?;
                 body.extend([20, job, table.skills.len().try_into()?]);
                 for &(skill, _) in &table.skills {
@@ -729,7 +767,7 @@ impl Session {
                 body.push(0);
                 frames.extend(
                     store
-                        .character_frames(&tx, &row, self.actor_id, doc, false)?
+                        .character_frames(tx, row, self.actor_id, doc, false)?
                         .into_iter()
                         .filter(|f| {
                             f.opcode == dnf_protocol::USERINFO && f.body.first() == Some(&0)
@@ -741,9 +779,9 @@ impl Session {
                     body: info.body()?,
                 });
                 frames.push(if job == 3 {
-                    crate::production::machine_info(&tx, id)?
+                    crate::production::machine_info(tx, id)?
                 } else {
-                    crate::enchant::recipes(&tx, id)?
+                    crate::enchant::recipes(tx, id)?
                 });
             } else {
                 // 扣料后使用事务内的实际槽位分配奖励，包括被消耗腾出的栏位。
@@ -766,7 +804,7 @@ impl Session {
                     } else {
                         crate::item_attr::new_equipment_quality_seed(&mut rand::rng())
                     };
-                    let Some(update) = store.store_item(&tx, &row, key, count, seed, 0)? else {
+                    let Some(update) = store.store_item(tx, row, key, count, seed, 0)? else {
                         return Ok(deny);
                     };
                     let list = ItemList::parse(&update.body, false)?;
@@ -789,21 +827,13 @@ impl Session {
                     body.extend(item.enhance_value.to_le_bytes());
                 }
             }
-            record_completion(store, &tx, id, q)?;
+            record_completion(store, tx, id, q)?;
             if !changed.is_empty() {
                 frames.push(crate::avatar::changed(0, changed)?);
             }
             frames.extend(progress_frames);
-            frames.push(available(store, &tx, id, row.character.level)?);
+            frames.push(available(store, tx, id, row.character.level)?);
         }
-        let mut preview = data.clone();
-        for f in &frames {
-            preview.receive(f.opcode, &f.body)?;
-        }
-        tx.commit()?;
-        self.selected = Some(row);
-        self.install_updates(store, &frames)?;
-        updates.extend(frames);
         Ok(body)
     }
 }

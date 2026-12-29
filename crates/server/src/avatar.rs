@@ -550,12 +550,18 @@ impl Session {
                 if crate::item_attr::locked(&tx, row.id, 1, avatar.slot)? {
                     return Ok(failure);
                 }
-                if let Err(code) = store.change_sockets(&tx, row, *avatar, &cmd, &items, &mut remaining)? {
-                    return Ok(if matches!(cmd, Command::AddAvatarSocket { .. }) {
-                        vec![0, code]
-                    } else {
-                        failure
-                    });
+                match store.change_sockets(&tx, row, *avatar, &cmd, &items, &mut remaining) {
+                    Ok(Ok(())) => {}
+                    Ok(Err(code)) if matches!(cmd, Command::AddAvatarSocket { .. }) => {
+                        return Ok(vec![0, code]);
+                    }
+                    Ok(Err(_)) => return Ok(failure),
+                    Err(error) => {
+                        // MySQL 可能在已写入孔位后拒绝扣料。回滚成功才允许原连接重试。
+                        tx.rollback()?;
+                        server_error!("装扮孔位事务回滚 角色 {}：{error:#}", row.id);
+                        return Ok(failure);
+                    }
                 }
                 (1, vec![avatar.slot])
             }

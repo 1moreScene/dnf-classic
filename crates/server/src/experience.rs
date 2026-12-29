@@ -38,7 +38,7 @@ pub(super) fn install_stones(db: &crate::db::Connection, id: i64, stats: &mut dn
         WHERE character_id=?1 AND effect BETWEEN 2 AND 9 GROUP BY effect")?;
     let mut rows = stmt.query([id])?;
     while let Some(row) = rows.next()? {
-        IncreaseEffect::try_from(row.get::<_,u8>(0)?)?.add_to_stats(stats, row.get(1)?)?;
+        IncreaseEffect::try_from(row.get::<_,u8>(0)?)?.restore_stones(stats, row.get(1)?)?;
     }
     Ok(())
 }

@@ -1,5 +1,6 @@
 //! 489890 / 415DFD。永久增长道具在成功回复扣减，城镇药剂另由通知 14 校准。
 use super::*;
+use anyhow::Context;
 use crate::avatar::Cell;
 pub const INCREASE_STATUS: u16 = 32;
 
@@ -66,21 +67,35 @@ impl IncreaseEffect {
         stats: &mut crate::player::CharacterStats,
         amount: u32,
     ) -> Result<()> {
-        use IncreaseEffect::*;
         let mut next = stats.clone();
+        ensure!(
+            self.restore_stones(&mut next, u64::from(amount))?,
+            "permanent attribute overflow"
+        );
+        *stats = next;
+        Ok(())
+    }
+
+    /// 从 CHR 重建属性时保留已消费记录，按各字段上限写回。返回值表示能否完整容纳增量。
+    /// 新消费由 add_to_stats 在副本上核验，任一抗性超限都不能扣除道具或部分生效。
+    pub fn restore_stones(
+        self,
+        stats: &mut crate::player::CharacterStats,
+        amount: u64,
+    ) -> Result<bool> {
+        use IncreaseEffect::*;
         match self {
             MaxHp | MaxMp | MoveSpeed => {
                 let (offset, limit) = match self {
                     MaxHp => (0, u32::MAX),
                     MaxMp => (4, u32::MAX),
-                    _ => (0x42, u16::MAX as u32),
+                    _ => (0x42, u32::from(u16::MAX)),
                 };
-                let value = next
-                    .u32(offset)?
-                    .checked_add(amount)
-                    .filter(|&n| n <= limit)
-                    .ok_or_else(|| anyhow::anyhow!("permanent attribute overflow"))?;
-                next.raw[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+                let current = stats.u32(offset)?;
+                let room = limit.checked_sub(current).context("invalid base attribute")?;
+                let gained = amount.min(u64::from(room)) as u32;
+                stats.raw[offset..offset + 4].copy_from_slice(&(current + gained).to_le_bytes());
+                Ok(u64::from(gained) == amount)
             }
             Strength | Vitality | Intelligence | Spirit | AllResistance => {
                 let offsets: &[usize] = match self {
@@ -90,15 +105,19 @@ impl IncreaseEffect {
                     Spirit => &[14],
                     _ => &[16, 18, 20, 22],
                 };
+                let mut fits = true;
                 for &offset in offsets {
-                    let value = i16::try_from(i64::from(next.i16(offset)?) + i64::from(amount))?;
-                    next.raw[offset..offset + 2].copy_from_slice(&value.to_le_bytes());
+                    let current = stats.i16(offset)?;
+                    let room = u64::from(i16::MAX.abs_diff(current));
+                    let gained = amount.min(room);
+                    fits &= gained == amount;
+                    let value = current.saturating_add_unsigned(gained as u16);
+                    stats.raw[offset..offset + 2].copy_from_slice(&value.to_le_bytes());
                 }
+                Ok(fits)
             }
             _ => anyhow::bail!("not a permanent attribute"),
         }
-        *stats = next;
-        Ok(())
     }
 }
 
@@ -260,6 +279,54 @@ impl crate::Client {
                 }
             }
             _ => {}
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::player::CharacterStats;
+
+    /// 四抗逐栏封顶，跨负数时保留有效增量。新石必须四栏全部可用才生效。
+    #[test]
+    fn stone_resistance_bounds() -> Result<()> {
+        let mut stats = CharacterStats::new(vec![0; 83])?;
+        stats.raw[16..18].copy_from_slice(&i16::MIN.to_le_bytes());
+        stats.raw[18..20].copy_from_slice(&(i16::MAX - 1).to_le_bytes());
+        let before = stats.clone();
+        let effect = IncreaseEffect::AllResistance;
+        assert!(effect.add_to_stats(&mut stats, 2).is_err());
+        assert_eq!(stats, before);
+        effect.add_to_stats(&mut stats, 1)?;
+        assert_eq!(stats.i16(18)?, i16::MAX);
+        assert!(!effect.restore_stones(&mut stats, 32768)?);
+        assert_eq!(stats.i16(16)?, 1);
+        for offset in [18, 20, 22] {
+            assert_eq!(stats.i16(offset)?, i16::MAX);
+        }
+        Ok(())
+    }
+
+    /// 从数据库恢复的合计值可能比单件增量宽，不能提前缩窄或溢出回绕。
+    #[test]
+    fn stone_scalar_bounds() -> Result<()> {
+        use IncreaseEffect::*;
+        let mut stats = CharacterStats::new(vec![0; 83])?;
+        for (effect, offset, limit) in [
+            (MaxHp, 0, u32::MAX),
+            (MaxMp, 4, u32::MAX),
+            (MoveSpeed, 0x42, u32::from(u16::MAX)),
+        ] {
+            assert!(!effect.restore_stones(&mut stats, u64::MAX)?);
+            assert_eq!(stats.u32(offset)?, limit);
+            assert!(effect.add_to_stats(&mut stats, 1).is_err());
+        }
+        for (effect, offset) in [(Strength, 8), (Vitality, 10), (Intelligence, 12), (Spirit, 14)] {
+            assert!(!effect.restore_stones(&mut stats, u64::MAX)?);
+            assert_eq!(stats.i16(offset)?, i16::MAX);
+            assert!(effect.add_to_stats(&mut stats, 1).is_err());
         }
         Ok(())
     }
