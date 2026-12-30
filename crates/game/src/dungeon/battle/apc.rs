@@ -10,6 +10,8 @@ mod targeting;
 mod skills;
 mod objects;
 #[cfg(test)]
+mod audit;
+#[cfg(test)]
 mod noirpera;
 #[cfg(test)]
 mod fortress;
