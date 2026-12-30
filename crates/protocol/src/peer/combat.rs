@@ -159,6 +159,31 @@ pub struct SkillTargetPacket {
 }
 
 impl SkillTargetPacket {
+    /// 771C0A、764D98、76A3A5。圣愈之风在名单前加阶段字节和 728C60 的内部长度，结束仅写阶段。
+    pub fn heal_wind_message(&self, phase:u8) -> Result<PeerMessage> {
+        ensure!(self.skill==26 && phase<=2 && (phase!=2 || self.targets.is_empty()), "invalid HealWind phase");
+        let mut data = vec![phase];
+        if phase < 2 {
+            data.extend((2 + 4*u32::from(u16::try_from(self.targets.len())?)).to_le_bytes());
+            write_skill_targets(&mut data, &self.targets)?;
+        }
+        Ok(SkillEffectPacket {identity:self.identity, skill:self.skill, data:[]}.message_with_data(&data))
+    }
+
+    /// 7603ED → 6FD400 → 4EA520。先校验整个分段，任何长度或目标对不完整都不能交付。
+    pub fn decode_heal_wind(body:&[u8])->Result<(Self,u8)> {
+        let (header,data)=SkillEffectPacket::<0>::decode_data(body)?;
+        let mut r=Reader::new(data);
+        let phase=r.u8()?;
+        ensure!(header.skill==26 && phase<=2,"invalid HealWind effect");
+        let targets=if phase<2 {
+            let length=r.u32()? as usize;
+            read_skill_targets(r.take(length)?)?
+        }else{Vec::new()};
+        r.finish()?;
+        Ok((Self{identity:header.identity,skill:header.skill,targets},phase))
+    }
+
     /// 717FCF…718018 先由 728C60 写目标区字节数及内容，随后 5C42C0 追加两个有符号世界坐标。
     pub fn detonation_message(&self, point: [i32;2]) -> Result<PeerMessage> {
         ensure!(self.skill==50,"invalid detonation skill");
@@ -747,6 +772,11 @@ impl<const N: usize> StationaryObjectPacket<N> {
             1 => ObjectDirection::Right,
             // 67DB90 的地狱烈炎、光子爆弹与 7D4710 人偶爆炸、6874E0 落雷一样以方向四携带一个 WORD。
             4 if N == 2 && matches!(index, 22210 | 22259 | 23038 | 23039 | 23042) => ObjectDirection::Neutral,
+            // 5E0C2F…5E0ECA 的 24007 由 4FA3A0 以方向四直接创建，逐击附加 DWORD 和 WORD。
+            4 if index == 24007 && parameter > 0 && N >= 13 && (N - 13) % 6 == 0
+                && (N - 13) / 6 == parameter as usize => ObjectDirection::Neutral,
+            // 763E80、761E93、76242E 的冲击波使用方向四。附加区分别携眩晕与半径、仅半径。
+            4 if matches!((index,N),(24015,12)|(24016|24018,2)) => ObjectDirection::Neutral,
             // 695890、696510、696FD0 炉体与抛出的石块按绝对位置、方向四声明三种附加数据。
             4 if matches!((index,N),(23057|23061,2)|(23058,21|23)|(23059|23060,3)) => ObjectDirection::Neutral,
             // 736CCA 以方向 4 创建 23029，736C82 决定是否附加最后两个墙壁伤害字节。
