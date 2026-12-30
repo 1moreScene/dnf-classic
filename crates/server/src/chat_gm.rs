@@ -146,6 +146,11 @@ impl Session {
             }
             Reset | Career(..) => {
                 let (grow, awakening) = if let Career(g, a) = action {
+                    // 与补任务共用转职奖励口径。回到未转职角色不要求存在对应任务。
+                    ensure!(
+                        g == 0 || store.quests.values().any(|q| q.grants_growth(row.character.job, g)),
+                        "missing career"
+                    );
                     (g, a)
                 } else {
                     (row.character.grow_type(), row.character.awakening_type())

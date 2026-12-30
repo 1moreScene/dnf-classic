@@ -288,6 +288,13 @@ impl Quest {
             && matches(q.job, q.grow.unwrap_or(-1), q.awakening.unwrap_or(-1));
         legacy || q.targets.iter().any(|t| matches(t.job, t.grow, t.awakening))
     }
+    /// 对照转职任务的目标职业和实际奖励。CHR 里保留的成长列本身不能证明开放。
+    pub fn grants_growth(&self, job: u8, growth: u8) -> bool {
+        growth != 0
+            && self.definition.reward_type == RewardType::GrowType
+            && self.definition.reward_data.first() == Some(&i32::from(growth))
+            && self.matches_character(QuestCharacter { job, ..Default::default() })
+    }
     /// 前置组内全部满足，组间任选。普通接取只传入已完成记录的查询。
     pub fn prerequisites_met(&self, satisfied: impl Fn(u16) -> bool) -> bool {
         let groups = &self.definition.prerequisites;

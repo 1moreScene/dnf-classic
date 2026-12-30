@@ -12,11 +12,7 @@ fn chosen_branches(store: &Store, actor: QuestCharacter) -> BTreeSet<u16> {
     for q in store.quests.values() {
         let d = &q.definition;
         let selected = match d.reward_type {
-            RewardType::GrowType => {
-                growth != 0
-                    && d.reward_data[0] == i32::from(growth)
-                    && q.matches_character(QuestCharacter { growth: 0, ..actor })
-            }
+            RewardType::GrowType => q.grants_growth(actor.job, growth),
             RewardType::ExpertJob => actor.expert != 0 && q.profession == Some(actor.expert),
             _ => false,
         };

@@ -229,6 +229,12 @@ pub struct CharacterDetails {
     pub extensions: [u8; 3],
 }
 impl CharacterDetails {
+    /// 428C15 由本人的技能表提供学习等级。详情与技能通知可先后抵达，槽号只归技能栏持有。
+    fn install_skill_info(&mut self, info: &crate::skill::SkillInfo) {
+        self.skills.clear();
+        self.skills.extend(info.skills.iter().map(|&[_, id, level]| [id, level]));
+    }
+
     /// USERINFO 1 和 3 的宠物等级位于穿戴行之外，同模板不同等级仍会改变装备说明。
     pub fn same_equipment(&self, other: &Self) -> bool {
         self.equipment == other.equipment && self.creature_level == other.creature_level
@@ -611,7 +617,7 @@ impl PlayerData {
                     progress.skill_points = info.sp;
                 }
                 if let Some(local) = self.details.iter_mut().find(|row| Some(row.actor_id) == self.actor_id) {
-                    local.skills = info.skills.iter().map(|&[_, id, level]| [id, level]).collect();
+                    local.install_skill_info(&info);
                 }
                 self.skill_info = Some(info);
             }
@@ -680,8 +686,14 @@ impl PlayerData {
             crate::USERINFO if body.first() == Some(&1) => {
                 let details = CharacterDetails::parse(body)?;
                 let mut local = false;
-                for incoming in details {
-                    local |= Some(incoming.actor_id) == self.actor_id;
+                for mut incoming in details {
+                    if Some(incoming.actor_id) == self.actor_id {
+                        local = true;
+                        // 4242C1、42435C、424387 对本人跳过技能写入。详情仍须完整解码和校验。
+                        if let Some(info) = &self.skill_info {
+                            incoming.install_skill_info(info);
+                        }
+                    }
                     if let Some(old) = self
                         .details
                         .iter_mut()
