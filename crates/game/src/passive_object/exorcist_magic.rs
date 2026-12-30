@@ -1330,6 +1330,8 @@ impl ObjectWorld {
     }
 }
 
+#[cfg(test)]
+mod tests;
 
 impl PassiveObject {
     /// 6A7EF0 到 6A7F50 的倍率仅作用于本次受体。多个分类命中仍只乘一次。

@@ -13,6 +13,7 @@ mod battle_mage;
 mod battle_mage_grab;
 mod at_spitfire_reinforcement;
 mod ranger;
+mod exorcist;
 mod witch;
 
 /// 每个席位使用独立的真实职业对象和属性。

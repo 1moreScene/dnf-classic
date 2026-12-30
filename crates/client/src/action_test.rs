@@ -20,6 +20,8 @@ pub(crate) use crate::actor_view::ActorView as TestAppearance;
 #[cfg(test)]
 mod at_ranger_cut;
 #[cfg(test)]
+mod priest_physical;
+#[cfg(test)]
 mod at_ranger_touch;
 #[cfg(test)]
 mod gunner_launcher_laser_touch;

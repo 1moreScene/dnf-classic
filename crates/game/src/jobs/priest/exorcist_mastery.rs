@@ -583,3 +583,6 @@ impl PlayerCharacter {
         attack.damage_rate_percent *= rate;
     }
 }
+
+#[cfg(test)]
+mod tests;

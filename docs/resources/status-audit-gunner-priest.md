@@ -21,7 +21,7 @@
 
 ## 圣职者 13 意念驱动
 
-130 条记录中有 20 条职业 BUFF 命令。当前 [PriestState](../../crates/game/src/jobs/priest/mod.rs) 对应的这一项为 WillDriver。其余 19 条原版行为分列在[祝福与队伍技能](status-original-priest-bless.md)和[场地、脉轮及恢复](status-original-priest-field.md)。
+130 条记录中有 20 条职业 BUFF 命令。[PriestState](../../crates/game/src/jobs/priest/mod.rs) 中意念驱动对应 WillDriver。武器归还与 7 的着色通道见[受体绘制](../pvf-script/priest-blessing.md)。其余 19 条原版行为分列在[祝福与队伍技能](status-original-priest-bless.md)和[场地、脉轮及恢复](status-original-priest-field.md)。
 
 ↑↓ BUFF。767B50 → 56B360 检查技能，状态 27 走 76E4AB。首段第 3 帧 7627EB → 757D80 创建 24002。15h 传入 S3 和 6 字节的阶段、武器种类、对应等级列、S4。6B4480 → 6B37D6 从状态 2 进 3。6B4323 → 5E41C0 以 S3/2 即 400 为范围，每 250 毫秒复查。6B3270 比较队伍，6B3D80 创建 CNChangeStatus，6B3E50 按武器追加一行，6B3EA6 以零期限、非零类别、不可驱散挂接。FD63D8 表中这五类上限均为零。打击范围另取 S4/2，地下城 150，决斗场为零。
 

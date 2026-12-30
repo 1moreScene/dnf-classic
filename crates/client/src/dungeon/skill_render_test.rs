@@ -5,6 +5,12 @@ use dnf_game::character::{StateRequest, movement::MovementDirection, state::Char
 
 #[path = "stand_alone_wave_render_test.rs"]
 mod stand_alone_wave;
+#[path = "monk_driver_render_test.rs"]
+mod monk_driver;
+#[path = "monk_apparition_render_test.rs"]
+pub(super) mod monk_apparition;
+#[path = "monk_awakening_render_test.rs"]
+mod monk_awakening;
 #[path = "asura_runtime_render_test.rs"]
 mod asura_runtime;
 #[path = "wave_eye_render_test.rs"]
@@ -14,6 +20,16 @@ mod wave_eye;
 mod soulbringer;
 #[path = "ghost_action_render_test.rs"]
 mod ghost_actions;
+#[path = "priest_awakening_render_test.rs"]
+mod priest_awakening;
+#[path = "priest_blessing_render_test.rs"]
+mod priest_blessing;
+#[path = "priest_crusader_render_test.rs"]
+mod priest_crusader;
+#[path = "priest_crusader_attack_render_test.rs"]
+mod priest_crusader_attacks;
+#[path = "priest_protection_render_test.rs"]
+mod priest_protection;
 
 /// 76140F → 77BF70 收回意念驱动时仅第九槽附层改写 alpha，原身体、衣着和图形效果不变。
 #[test]

@@ -706,3 +706,6 @@ impl Physical {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests;

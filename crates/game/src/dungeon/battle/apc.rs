@@ -14,6 +14,8 @@ mod audit;
 #[cfg(test)]
 mod noirpera;
 #[cfg(test)]
+mod priest_area;
+#[cfg(test)]
 mod fortress;
 #[cfg(test)]
 mod antberr;

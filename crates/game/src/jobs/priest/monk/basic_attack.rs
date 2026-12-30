@@ -282,3 +282,6 @@ impl BasicAttack {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

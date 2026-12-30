@@ -1,6 +1,15 @@
 //! 用洛兰实景和原始穿戴快照验证派生装备、库存、聊天和攻击属性。
 mod soldoros;
 mod at_spitfire_support;
+mod priest_common;
+mod monk_apparition;
+mod monk_awakening;
+mod monk_driver;
+mod priest_crusader;
+mod priest_crusader_attack;
+mod priest_awakening;
+mod exorcist;
+mod priest_area;
 mod native;
 use super::*;
 use crate::{font::Font, game_ui::GameUi};
@@ -672,6 +681,59 @@ fn equipment_warning_party_delivery() -> Result<()> {
             remote.instances[0].position(),
             source.instances[0].position()
         );
+    }
+    Ok(())
+}
+
+/// 魔法记忆在角色装入、首房和再次进场时均取实际 L0，施放时钟与面板应共享投影。
+#[test]
+fn elementalist_memory_entry() -> Result<()> {
+    let mut a = monk_apparition::assets()?;
+    let mage = |a: &Assets, id, lv| -> Result<_> {
+        let (mut c, mut d) = loadout(a, id)?;
+        c.job = 3;
+        c.growth = 1;
+        c.appearance.clear();
+        d.equipment.clear();
+        let (_, doc) = dnf_pvf::character::Document::for_job(&a.pvf, c.job)?;
+        d.stats = CharacterStats::new(AttributeRecord::for_level(&doc, 60, 1)?.wire(100))?;
+        d.skills = if lv == 0 { vec![] } else { vec![[19, lv]] };
+        Ok((c, d))
+    };
+    for lv in [0, 1, 10] {
+        let (c, d) = mage(&a, 9, lv)?;
+        let mut actor = ActiveCharacter::from_assets(&mut a, &c, &d, false, 0)?;
+        let runtime = &actor.player.runtime;
+        let bonus = runtime
+            .skills
+            .skills
+            .get(&19)
+            .filter(|s| s.level > 0)
+            .map_or(0, |s| s.level_data(0, s.level, None));
+        let cast = runtime.resources.attributes.cast_speed;
+        let panel = actor.status().personal_number(13)?;
+        assert!((panel - f64::from(bonus) / 10.).abs() < 0.0001);
+        for time in [200, 500] {
+            actor.enter_equipment(43, time)?;
+            let runtime = &actor.player.runtime;
+            assert_eq!(
+                runtime
+                    .common_skills
+                    .changes()
+                    .filter(|v| v.kind == 12)
+                    .count(),
+                usize::from(lv != 0)
+            );
+            assert_eq!(actor.status().personal_number(13)?, panel);
+            assert_eq!(runtime.resources.attributes.cast_speed, cast);
+        }
+        if lv == 10 {
+            let (room, owner) = party_with_loadout(&mut a, 9, 1, |a, id| mage(a, id, lv))?;
+            for member in [&owner, &room.others[0].active] {
+                assert_eq!(member.status().personal_number(13)?, panel);
+                assert_eq!(member.player.runtime.resources.attributes.cast_speed, cast);
+            }
+        }
     }
     Ok(())
 }

@@ -537,3 +537,6 @@ impl BigBangPunch {
         self.visual.enter(r, fx, w, phase)
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -1,0 +1,1027 @@
+{
+  "exe": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "pvf": "5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230",
+  "local": "a3c310fac8d741d1dea7a06ef6a33c356efc51901b0a4bb40ed2c7767ec54697",
+  "order": {
+    "skill/priest/technicalmastery.skl": "fe127bff4f673a7b80c47de10b8790a418d86b8d095f8b4c90a5a8a194b818ca",
+    "equipment/character/priest/avatar/coat/asht_rdopen.equ": "886992d981a5e76b0713326b6fd0495bd5e1b64b21a19ab776998792220bb70a",
+    "passiveobject/monster/drake/slower.obj": "0b0096fad6d6ff05c975539091c30da7770287f06c96568a46b11c3142d0acae"
+  },
+  "ranges": {
+    "756E50..756EB5": "a03061abfe28daaf0c243b02bda51a035a2fb8f915f4d179036d5d5704590f78",
+    "77D4A0..77D505": "a03061abfe28daaf0c243b02bda51a035a2fb8f915f4d179036d5d5704590f78",
+    "5ABE00..5ABE7D": "5642036e9b321cdde5620240f590b4050e7c6a0f39631c101cb32deace8a9eb0",
+    "5AC180..5AC3C5": "5668686eafa048361e50b688e9694148e01712a03e1b7e1b755d297aab7a11ae",
+    "5AC9A0..5ACA99": "8f101f88f699fcd5f71ef32fe76a1d7a29f7036a3c2a27ca82ba547f331cf548",
+    "4BAB70..4BACBC": "5b18c41b0ae3374c6abf83d0e373c9ca5a9a657e4e1a9aa083013c726b6c6c85",
+    "5F9050..5F9150": "f72db77a22b2282d3bfd4e8cbe9d96f3a7157b1b8857d400a634a99c090bd33c",
+    "602F50..603010": "df90bbc424d0abc99d3852778f040ff46b51427784c16d5a52cf55664f7f92e7",
+    "757410..7574B0": "b636dffcbdb4d5a5d79a05f4f8f5398923392671f801cffc42c3cec747033d98",
+    "75B440..75B5AD": "dc865bedcc6e2c5ae9708c40fffddefe0b4577a54c4b6ba1aac152f9333fd755",
+    "75BAD0..75BDD0": "11adffbf571deae9921b16ab526929d1fea31f9b233d0ab1a9b5b6b3a64244e5",
+    "75EA40..75EED0": "decb472737bd837430495b340fb396a280ae8aa0df74e9411c42f6f99243e941",
+    "75F740..75FABC": "10b55edd88b69067e401518ff70d324084217959a006bad3e8cdcfd53ecb7232",
+    "7614C8..7615FA": "38d2f3c821f0ca8e022b62709d628921a21a6df6a5c936335812e7960eb5e12d",
+    "76BF30..76BF8F": "5edd5cf1271e89ffbf28a7a6b4538d2c2e909a88daa0bfb36efa2dfa1d15e27c",
+    "77977F..7799D2": "34c6237417ce53e46825da1a7c269013a550aa0de740a88166093ec8905d2e23",
+    "8803D0..880545": "cee1e01a71b1d4e247604f28bc5eeff61f55683ed898b3c60779bd3e695f6d40",
+    "B2FA40..B2FB10": "301e7815552fa74424978f1754d63d75fc0e9a1023ce3ab0be6a8ea8847ffc0c",
+    "756CE0..756E4A": "bed7a33153ca3e50af0494193f189fe1b014e4dd7fce075686cedc938696bd94",
+    "756F20..756F66": "dd8ba53517aeac2a6f9e5e72f5f9d03608704dec0aab39c4971fa8c876338fe2",
+    "75A6A6..75A763": "cfa159e790a712e88da0b4b52bc79ffd4847f02ca354da3e5c4bd0dbd7b041d1",
+    "75AA30..75B190": "8e78b7fa859b29b13f0ad24e1d8fd588e7d37c53539b81d3ee0df96b3b68e6fd",
+    "75C370..75CCCD": "2a01cc419ca09ca1609b608c0e8ef2853d08c6b689d0a70b72fcf4757369fc3d",
+    "75DA40..75DB50": "5f0dfd51b12c081de79216cbbffb14aa5cdec2050b5e8a601b1ff4e0ef57a01b",
+    "75EED0..75F220": "c4de421f885a8a6a342c02d23a1001c5098b53839e31e10db882cbade4b09766",
+    "761950..761AC0": "aaa9b0af7314ad98fe29a6f859fa2d1585cee7f8efbefe4fd5de33409558e1a6",
+    "762830..762DA2": "d80e5bd337168ced8d4162f02cfad26656ef1077d1388de173746b87177b4544",
+    "763077..763379": "642c8b4781400184b6dd6ef5227f8abf6f1a7bbfdd04b47699576ac7847163d7",
+    "763BA6..763C74": "b98db3fe2bba57a5c476e25c58ea6efc424fb5c0323b8336ac79857e1cb393fd",
+    "764845..764B98": "7fbba238fbcca160e9742688db687c9ece1861235d67cbf8cc472ee21dee32d2",
+    "767D50..767F49": "96825998f9febaf43d1a5daa44f2a8b26d1d667a51161d27680f80ab2fc667c3",
+    "768540..768CD0": "9aaab385f6685e5c6b259ab6a4086328e9f4c1501613bff8ee360b3b0e16657b",
+    "769B84..76A1FE": "7b91f0d728d95bd234cc5159e3926d255e2418149f4cd55a5b3710791b9ab70d",
+    "76CA65..76CEBB": "7fc6e6697e491c5652d3e0b1c785a6e1d082e363d61f4dc0e9e845faa7450476",
+    "76E802..76EE52": "712ec626031c55281a69d219b1eaf98619f700488f63d7d4149c4015369c674b",
+    "76F842..76FEC3": "de73f04d1ed6907654bd968c827bc80d4d15ace00b73e62e3f3e9281c3811ff2",
+    "770D8C..771506": "e5c675d3574d401414923a13b818ca09089d631ecec7bdfa4c5a5bfdbefdaec1",
+    "772471..7729F3": "d694e384296ffb10b944fcabebbf013bb09e851c8bff318ffd482a565b829df7",
+    "77946C..77952C": "dd81f234f1d69b907fdfd77bc963b4ebb59f10db163a9a448362d3e3dff61137",
+    "7799D2..779CA5": "682cd10d6459c574baab505d2f9306bf750a95947373a19817575fdd18f5278f",
+    "77B770..77B7D3": "e1b2303166a50f69660bdffae11d61f44ba7961586a32a7da250e08d9a134020",
+    "4E8584..4E8594": "ac44d0593cb7fd6798b00d4ab7221292f80d59b60c0a27ccf714e3bcb833b6b3",
+    "4E87A5..4E87B5": "d4566941cd27857314da699989376ffcf4594a94b968f295ca5ac53d68c35825",
+    "756CC0..756CC5": "dd25a2983b00b118b6c0d6aae9baa147e7c588fd0e7deabcdf04cc0634dc6a7d",
+    "4F0E10..4F15A7": "7bf1a4bbe98df0fd27557d9def8950fc7dba90a8e7d178f1c9ae26beeb8e6f99",
+    "46EAC0..46EACF": "2dfc3a2bca983764e38cbc89e66f285c712d360a3179b9662f84b5cc4c2d1af6",
+    "4E7980..4E7A80": "222f1f69b8e65f8f5e264a5a6c41fed2e5c2b2e32403a2c0743ba657655d6ae7",
+    "4E9A1C..4E9A5C": "9c3f1999c623a424a8240520ed6e5d377a6b65f1d2750e8703b3cf764b8bd4da",
+    "4E2F70..4E3148": "6b36f27a1c09f4afd0e8fff212a7c0ba5b2137e62195b030bc5f4987ee5ae966",
+    "4E3E10..4E3E6D": "ecbc325d960468f0f030875b37cd56003b92cbcb1c4ae8590187ebe81ec2f2ea",
+    "779560..77959A": "b248937b704337274ec7c7a8724730e7270d5e44b8f9b7d1d4729da5651a25f6",
+    "77A16F..77A17A": "c647f90143fe057cfbc1836720884d4b812180cffad1069b0dbd7516aa10a2d0",
+    "759E2A..759E51": "0d37c10c92b45e1a2f05ac487b4d0e45de0a71a9055d9b49202eb445a649ade6",
+    "D20194..D201E8": "89bc118e2af2ab989ff0891ec6f805d4d163ee17712cf81c482c6f1e80625ec5",
+    "473900..47393E": "f631735c3fe271a3e13cad372735c2e3c8d05afb36a451721cf5678208f13738",
+    "5B0470..5B04E3": "9dc92da1ddcba4d3175f98cfd3d1ba829060399a229b8dac54e31a1a8cc2c222",
+    "5B1668..5B169C": "cfef146b9d3e3e9f98d04be312d1a626084f7581f2f2fb61470b91e6585e5a20",
+    "5B0D33..5B0E4D": "c9c579057b077a30e88067e5f44167b8f3e4ef830ba6a3ea57cd513c395c9c32",
+    "5B1649..5B1666": "14886badda7262142224e5713e9d8bf528b0b36ffd05b36b2b6249dc6a48e462",
+    "46F2F0..46F362": "2bf0a729320417afeb9fa7fc32060fda8d51b43e1400846c01d0ebac28b03972",
+    "4C8EB0..4C8F20": "98129207d29c9227cb6be3e2a37694f13f5762bb72ed1f2b6ef28af1993380fc",
+    "4C94B0..4C9516": "56cca90a6a8aac620aec01b29a9bf12dad670e2b599bdac57add37485103280f",
+    "D161C0..D161C4": "0835a5c87ba00a93f8d84fb3bdf20866024a13fc710fc1225e3d67073543bba0",
+    "D15FF4..D15FF8": "0d66bd808e9247acb560fe33efaa62ad6f11ee6f85cc4f61bd17673263de04ee",
+    "415BA9..415D36": "825a7ea45daef4c6cf7a28079700c56d39be38d7d0fee60fc234f2264124bb59",
+    "4242C1..42439D": "7ec0b52e380b6adfd63531acd125a481213f612e4559a9c937e5a36b88aa4bd0",
+    "428A3C..428C54": "77509101aaf1352b92a1e2fc289ca770477b5c5866c32d1e3391ba8b442d4e33",
+    "4E4669..4E469B": "185f8aecade7d18459638d6bffb7c63077b25ce7238021b057cf8a97114d9881",
+    "DF3C04..DF3C0C": "34fc32ba3b855c3077efb97cf34402f9c8ea47b2d5f190960ec9cdc0ec8a0224",
+    "DF3C84..DF3C88": "6a4378c2b9557c6099b8a57e435edc3e432cefa1ee138ea80b318b4730d44f7a",
+    "DF3F0C..DF3F40": "055f8673bef713b568217e0d87b0ae0c077cd22c53b6fe7a84160f081da7baf5",
+    "DF4020..DF4024": "8adde85a0e904459c517118b6c54463b6c5e6f0ccb17c95cc2fc70d3b9dd3211",
+    "4DE8E0..4DE94B": "71809a18f74bb2a3424d1754903c24e2e80f3879ad8fc351f83216e48a9b4b99",
+    "4F26A0..4F27BA": "efb070ca91ab8f8a1514c8afce34efc1f0ffb758f38819e51a1ca2adb891118f",
+    "7A6880..7A68D4": "1eca3784c5abba4c6dcf3147194ba78e897cec763ffeec3c210fbddd09503027",
+    "7A69A0..7A69A7": "7fef6d28d55ecf27dc22a2db140ccba1d5db41bd338692096ec775fd68f7fa0a",
+    "6C7E20..6C7E9B": "5f5fba830b4db874a58667db522cbeb213f85ff991fe5fc4e43563ccdc6ad454",
+    "6C7F90..6C804F": "cfced0af9b81d25993b64145429b483c9d53fa8d580d9b0187a3eec193b4e578",
+    "4770B0..4770C5": "86adeeca19dab87367f4f2d0fd71fd1229bcd3e0f9848544eccc22ce67df1a0c",
+    "D20144..D20194": "b4e2c54696e4fe79a495bb64de4f55bcdbd39af38961cdf88a9a6a7a4f3b703d",
+    "5B5FC0..5B600B": "a45ff4c86588da4381310b42bdfa60a963c790323b12dc78d4423b7a48d7d3f8",
+    "578F40..5790C9": "9d4b28ee023c191502a705e5d3e64a39eea83591ddcd709644dd1eec50d202ab",
+    "57A020..57A090": "413bffe0dcf7faeb2373087f0454f313946daa1a904f022985eb96052affd49c",
+    "57A640..57A690": "393abd2e9daa73add1c3e88969e38a8e8222526895c166f0f39af996c15ef7c9",
+    "579D00..579E3A": "cc4814018b0e817036a82437b5ba26854428ecddf6d6302d8a57eb9d4aa3d1b4",
+    "579E40..579EEC": "746d88dbf6c03c3c3d71fe6b119a949032309d69bbe87e0f561dff03580009ec",
+    "FD63D8..FD63DC": "df3f619804a92fdb4057192dc43dd748ea778adc52bc498ce80524c014b81119",
+    "471280..4712B5": "b7f1f4c1b53d16ed79a9974b8f43298f83d0f41144265a4be9ce64c93c976e98",
+    "4CF6D0..4CF6FA": "abec8d8ae05c96625b23d6033703bbb001b90e93c361507badf09abbd802d4f9",
+    "4BFF90..4BFFAE": "482b5e4d614ef2b96ee8c49d3fb4a4d48b7defafd1e1c4b4a354cbc906adab05",
+    "4BDF40..4BE05D": "8cdcb92ac19805b2be4a41ebcab9cd800090c6a0427170a39da9d857346996c1",
+    "4BFD60..4BFF8B": "d7c90aae7aca9186b90df25ae47c92675b123f06ca8ac098470549e2f4844ed3",
+    "4C4AA0..4C5AD0": "320309e0bcba040f072917a9a88ca8f797649d7d721d624a445094fe603e5638",
+    "4C5C50..4C5CC1": "a0de3d27dbe92a18bfebd9c6079eb15f17fadaa5ea3b970da5d499b801b77fb4",
+    "A0A775..A0A796": "c6b9493c8e3a6ea77e827ab0a095824665d1f7a6329ab6ba7bc7c7c65ea3f3d0",
+    "A087F3..A08853": "bc7f9c574b62bc9454269403fae0e1ff89ef83cc782f99c3f5eb7250c92f2758",
+    "4B7056..4B709D": "23d86e51e1ad455f52c2287864fb26f290a3c7e609dc4e857051a05d1d658c4a",
+    "D16E78..D16E7C": "e00e5eb9444182f352323374ef4e08ebcb784725fdd4fd612d7730540b3e0c8c",
+    "D1F8E0..D1F8E4": "2238f30df488055daf5e8f362cf904e370011a172d20df193c1b7ae8e5db8e01"
+  },
+  "skills": [
+    {
+      "id": 2,
+      "name": "俯冲",
+      "path": "skill/priest/ducking.skl",
+      "columns": {
+        "growtype maximum level": [
+          0,
+          0,
+          1,
+          0,
+          0
+        ],
+        "skill fitness growtype": [
+          2
+        ],
+        "pre required skill": [
+          13,
+          1
+        ]
+      }
+    },
+    {
+      "id": 3,
+      "name": "摆动",
+      "path": "skill/priest/sway.skl",
+      "columns": {
+        "growtype maximum level": [
+          0,
+          0,
+          1,
+          0,
+          0
+        ],
+        "skill fitness growtype": [
+          2
+        ],
+        "pre required skill": [
+          13,
+          1
+        ]
+      }
+    },
+    {
+      "id": 4,
+      "name": "极速飓风拳",
+      "path": "skill/priest/hurricaneroll.skl",
+      "columns": {
+        "growtype maximum level": [
+          0,
+          0,
+          20,
+          0,
+          0
+        ],
+        "skill fitness growtype": [
+          2
+        ],
+        "pre required skill": [
+          13,
+          1,
+          31,
+          5
+        ]
+      }
+    },
+    {
+      "id": 13,
+      "name": "意念驱动",
+      "path": "skill/priest/willdriver.skl",
+      "columns": {
+        "growtype maximum level": [
+          0,
+          0,
+          1,
+          0,
+          0
+        ],
+        "skill fitness growtype": [
+          2
+        ]
+      }
+    },
+    {
+      "id": 14,
+      "name": "技巧精通",
+      "path": "skill/priest/technicalmastery.skl",
+      "columns": {
+        "growtype maximum level": [
+          0,
+          0,
+          10,
+          0,
+          0
+        ],
+        "skill fitness growtype": [
+          2
+        ],
+        "pre required skill": []
+      }
+    },
+    {
+      "id": 15,
+      "name": "战环精通",
+      "path": "skill/priest/battleauramastery.skl",
+      "columns": {
+        "growtype maximum level": [
+          0,
+          0,
+          10,
+          0,
+          0
+        ],
+        "skill fitness growtype": [
+          2
+        ],
+        "pre required skill": []
+      }
+    },
+    {
+      "id": 16,
+      "name": "追击精通",
+      "path": "skill/priest/corkscrewmastery.skl",
+      "columns": {
+        "growtype maximum level": [
+          0,
+          0,
+          10,
+          0,
+          0
+        ],
+        "skill fitness growtype": [
+          2
+        ],
+        "pre required skill": []
+      }
+    },
+    {
+      "id": 17,
+      "name": "组合精通",
+      "path": "skill/priest/combinationmastery.skl",
+      "columns": {
+        "growtype maximum level": [
+          0,
+          0,
+          10,
+          0,
+          0
+        ],
+        "skill fitness growtype": [
+          2
+        ],
+        "pre required skill": []
+      }
+    },
+    {
+      "id": 18,
+      "name": "硬拳精通",
+      "path": "skill/priest/hardpunchmastery.skl",
+      "columns": {
+        "growtype maximum level": [
+          0,
+          0,
+          10,
+          0,
+          0
+        ],
+        "skill fitness growtype": [
+          2
+        ],
+        "pre required skill": []
+      }
+    },
+    {
+      "id": 29,
+      "name": "拳气",
+      "path": "skill/priest/extendedpunch.skl",
+      "columns": {
+        "growtype maximum level": [
+          0,
+          0,
+          1,
+          0,
+          0
+        ],
+        "skill fitness growtype": [
+          2
+        ],
+        "pre required skill": []
+      }
+    },
+    {
+      "id": 30,
+      "name": "神圣反击",
+      "path": "skill/priest/holycounter.skl",
+      "columns": {
+        "growtype maximum level": [
+          0,
+          0,
+          10,
+          0,
+          0
+        ],
+        "skill fitness growtype": [
+          2
+        ]
+      }
+    },
+    {
+      "id": 31,
+      "name": "圣拳连击",
+      "path": "skill/priest/gorgeouscombination.skl",
+      "columns": {
+        "growtype maximum level": [
+          0,
+          0,
+          20,
+          0,
+          0
+        ],
+        "skill fitness growtype": [
+          2
+        ],
+        "pre required skill": [
+          2,
+          1,
+          61,
+          5
+        ]
+      }
+    },
+    {
+      "id": 32,
+      "name": "强制 - 圣拳连击",
+      "path": "skill/priest/cancelgorgeouscombination.skl",
+      "columns": {
+        "growtype maximum level": [
+          0,
+          0,
+          1,
+          0,
+          0
+        ],
+        "skill fitness growtype": [
+          2
+        ],
+        "pre required skill": [
+          31,
+          5
+        ]
+      }
+    },
+    {
+      "id": 33,
+      "name": "破碎之锤",
+      "path": "skill/priest/choppinghammer.skl",
+      "columns": {
+        "growtype maximum level": [
+          0,
+          0,
+          20,
+          0,
+          0
+        ],
+        "skill fitness growtype": [
+          2
+        ],
+        "pre required skill": [
+          3,
+          1
+        ]
+      }
+    },
+    {
+      "id": 35,
+      "name": "幻影化身",
+      "path": "skill/priest/shadowboxer.skl",
+      "columns": {
+        "growtype maximum level": [
+          0,
+          0,
+          20,
+          0,
+          0
+        ],
+        "skill fitness growtype": [
+          2
+        ],
+        "pre required skill": [
+          2,
+          1,
+          3,
+          1,
+          78,
+          1
+        ]
+      }
+    },
+    {
+      "id": 36,
+      "name": "双重幻影",
+      "path": "skill/priest/doubleshadowboxer.skl",
+      "columns": {
+        "growtype maximum level": [
+          0,
+          0,
+          1,
+          0,
+          0
+        ],
+        "skill fitness growtype": [
+          2
+        ],
+        "pre required skill": [
+          35,
+          5
+        ]
+      }
+    },
+    {
+      "id": 37,
+      "name": "天谴飓风",
+      "path": "skill/priest/hurricaneofjudgement.skl",
+      "columns": {
+        "growtype maximum level": [
+          0,
+          0,
+          20,
+          0,
+          0
+        ],
+        "skill fitness growtype": [
+          2
+        ],
+        "pre required skill": [
+          58,
+          1,
+          63,
+          1
+        ]
+      }
+    },
+    {
+      "id": 42,
+      "name": "急速闪避",
+      "path": "skill/priest/quickparry.skl",
+      "columns": {
+        "growtype maximum level": [
+          0,
+          0,
+          10,
+          0,
+          0
+        ],
+        "skill fitness growtype": [
+          2
+        ],
+        "pre required skill": []
+      }
+    },
+    {
+      "id": 46,
+      "name": "强制 - 极速飓风拳",
+      "path": "skill/priest/cancelhurricaneroll.skl",
+      "columns": {
+        "growtype maximum level": [
+          0,
+          0,
+          1,
+          0,
+          0
+        ],
+        "skill fitness growtype": [
+          2
+        ],
+        "pre required skill": [
+          4,
+          5
+        ]
+      }
+    },
+    {
+      "id": 56,
+      "name": "俯冲直拳",
+      "path": "skill/priest/duckingstraight.skl",
+      "columns": {
+        "growtype maximum level": [
+          0,
+          0,
+          20,
+          0,
+          0
+        ],
+        "skill fitness growtype": [
+          2
+        ]
+      }
+    },
+    {
+      "id": 57,
+      "name": "俯冲腹拳",
+      "path": "skill/priest/duckingbodyblow.skl",
+      "columns": {
+        "growtype maximum level": [
+          0,
+          0,
+          20,
+          0,
+          0
+        ],
+        "skill fitness growtype": [
+          2
+        ]
+      }
+    },
+    {
+      "id": 58,
+      "name": "俯冲翔拳",
+      "path": "skill/priest/duckingupper.skl",
+      "columns": {
+        "growtype maximum level": [
+          0,
+          0,
+          20,
+          0,
+          0
+        ],
+        "skill fitness growtype": [
+          2
+        ]
+      }
+    },
+    {
+      "id": 59,
+      "name": "强制 - 俯冲",
+      "path": "skill/priest/cancelducking.skl",
+      "columns": {
+        "growtype maximum level": [
+          0,
+          0,
+          1,
+          0,
+          0
+        ],
+        "skill fitness growtype": [
+          2
+        ],
+        "pre required skill": [
+          2,
+          1
+        ]
+      }
+    },
+    {
+      "id": 60,
+      "name": "强制 - 摆动",
+      "path": "skill/priest/cancelsway.skl",
+      "columns": {
+        "growtype maximum level": [
+          0,
+          0,
+          1,
+          0,
+          0
+        ],
+        "skill fitness growtype": [
+          2
+        ],
+        "pre required skill": [
+          3,
+          1
+        ]
+      }
+    },
+    {
+      "id": 75,
+      "name": "神圣组合拳",
+      "path": "skill/priest/heavenlycombination.skl",
+      "columns": {
+        "growtype maximum level": [
+          0,
+          0,
+          20,
+          0,
+          0
+        ],
+        "skill fitness growtype": [
+          2
+        ],
+        "pre required skill": [
+          31,
+          5
+        ]
+      }
+    },
+    {
+      "id": 76,
+      "name": "圣拳锤击",
+      "path": "skill/priest/divinecrush.skl",
+      "columns": {
+        "growtype maximum level": [
+          0,
+          0,
+          20,
+          0,
+          0
+        ],
+        "skill fitness growtype": [
+          2
+        ],
+        "pre required skill": []
+      }
+    },
+    {
+      "id": 77,
+      "name": "瞬拳",
+      "path": "skill/priest/sidewind.skl",
+      "columns": {
+        "growtype maximum level": [
+          0,
+          0,
+          20,
+          0,
+          0
+        ],
+        "skill fitness growtype": [
+          2
+        ],
+        "pre required skill": [
+          8,
+          5
+        ]
+      }
+    },
+    {
+      "id": 78,
+      "name": "刺拳猛击",
+      "path": "skill/priest/machinegunjab.skl",
+      "columns": {
+        "growtype maximum level": [
+          0,
+          0,
+          20,
+          0,
+          0
+        ],
+        "skill fitness growtype": [
+          2
+        ],
+        "pre required skill": [
+          77,
+          5
+        ]
+      }
+    },
+    {
+      "id": 79,
+      "name": "强制 - 瞬拳",
+      "path": "skill/priest/cancelsidewind.skl",
+      "columns": {
+        "growtype maximum level": [
+          0,
+          0,
+          1,
+          0,
+          0
+        ],
+        "skill fitness growtype": [
+          2
+        ],
+        "pre required skill": [
+          77,
+          5
+        ]
+      }
+    },
+    {
+      "id": 80,
+      "name": "强制 - 刺拳猛击",
+      "path": "skill/priest/cancelmachinegunjab.skl",
+      "columns": {
+        "growtype maximum level": [
+          0,
+          0,
+          1,
+          0,
+          0
+        ],
+        "skill fitness growtype": [
+          2
+        ],
+        "pre required skill": [
+          78,
+          5
+        ]
+      }
+    },
+    {
+      "id": 87,
+      "name": "干涸之泉",
+      "path": "skill/priest/dryout.skl",
+      "columns": {
+        "growtype maximum level": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "second growtype maximum level": [
+          0,
+          0,
+          0,
+          0,
+          10,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "skill fitness growtype": [],
+        "skill fitness second growtype": [
+          1
+        ],
+        "pre required skill": []
+      }
+    },
+    {
+      "id": 90,
+      "name": "泯灭神击",
+      "path": "skill/priest/bigbangpunch.skl",
+      "columns": {
+        "growtype maximum level": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "second growtype maximum level": [
+          0,
+          0,
+          0,
+          0,
+          20,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "skill fitness growtype": [],
+        "skill fitness second growtype": [
+          1
+        ],
+        "pre required skill": [
+          33,
+          5,
+          75,
+          5
+        ]
+      }
+    },
+    {
+      "id": 91,
+      "name": "蓝拳圣使轻甲专精",
+      "path": "skill/priest/armormasterylightif.skl",
+      "columns": {
+        "growtype maximum level": [
+          0,
+          0,
+          1,
+          0,
+          0
+        ],
+        "skill fitness growtype": [
+          2
+        ]
+      }
+    }
+  ],
+  "objects": [
+    24002,
+    24006,
+    24007,
+    24008,
+    24024,
+    24025
+  ],
+  "motions": [
+    0,
+    2,
+    3,
+    10,
+    12,
+    13,
+    15,
+    17,
+    18,
+    19,
+    20,
+    21,
+    22,
+    27,
+    28,
+    39,
+    40,
+    41,
+    42,
+    43,
+    44,
+    48,
+    49,
+    50,
+    51,
+    52,
+    59,
+    60,
+    61,
+    62,
+    63
+  ],
+  "attacks": [
+    0,
+    1,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    24,
+    25,
+    30,
+    31,
+    32,
+    33,
+    34,
+    35,
+    36,
+    37,
+    38,
+    42,
+    43,
+    44,
+    45,
+    46,
+    53,
+    54,
+    55,
+    56,
+    57
+  ],
+  "images": [
+    "sprite/character/fighter/effect/typhoon/turn03_down_d.img",
+    "sprite/character/fighter/effect/typhoon/twist.img",
+    "sprite/character/mage/effect/blackhole/bottom.img",
+    "sprite/character/priest/effect/battleauramastery/left_right.img",
+    "sprite/character/priest/effect/battleauramastery/up_down.img",
+    "sprite/character/priest/effect/bigbangpunch/explode-1.img",
+    "sprite/character/priest/effect/bigbangpunch/explode.img",
+    "sprite/character/priest/effect/bigbangpunch/light.img",
+    "sprite/character/priest/effect/bigbangpunch/line.img",
+    "sprite/character/priest/effect/bigbangpunch/line2.img",
+    "sprite/character/priest/effect/bigbangpunch/middle-1.img",
+    "sprite/character/priest/effect/bigbangpunch/middle.img",
+    "sprite/character/priest/effect/bigbangpunch/stone-1.img",
+    "sprite/character/priest/effect/bigbangpunch/stone-2.img",
+    "sprite/character/priest/effect/bigbangpunch/stone-3.img",
+    "sprite/character/priest/effect/choppinghammer/bottom.img",
+    "sprite/character/priest/effect/choppinghammer/cho-back.img",
+    "sprite/character/priest/effect/choppinghammer/cho-front.img",
+    "sprite/character/priest/effect/choppinghammer/punch.img",
+    "sprite/character/priest/effect/choppinghammer/subback.img",
+    "sprite/character/priest/effect/choppinghammer/subfront.img",
+    "sprite/character/priest/effect/corkscrewmastery/cok.img",
+    "sprite/character/priest/effect/divinecrush/crush.img",
+    "sprite/character/priest/effect/ducking.img",
+    "sprite/character/priest/effect/duckingbodyblow.img",
+    "sprite/character/priest/effect/duckingstraight.img",
+    "sprite/character/priest/effect/duckingupper.img",
+    "sprite/character/priest/effect/gorgeouscombination/01_02.img",
+    "sprite/character/priest/effect/gorgeouscombination/end.img",
+    "sprite/character/priest/effect/heavenlycombination/01.img",
+    "sprite/character/priest/effect/heavenlycombination/04.img",
+    "sprite/character/priest/effect/heavenlycombination/end-1.img",
+    "sprite/character/priest/effect/heavenlycombination/end-2.img",
+    "sprite/character/priest/effect/heavenlycombination/end-3.img",
+    "sprite/character/priest/effect/holycounter.img",
+    "sprite/character/priest/effect/hurricaneofjudgement.img",
+    "sprite/character/priest/effect/hurricaneofjudgementdustdown.img",
+    "sprite/character/priest/effect/hurricaneofjudgementdustup.img",
+    "sprite/character/priest/effect/hurricaneroll/demp_down.img",
+    "sprite/character/priest/effect/hurricaneroll/demp_up.img",
+    "sprite/character/priest/effect/hurricaneroll/explode.img",
+    "sprite/character/priest/effect/hurricaneroll/impact.img",
+    "sprite/character/priest/effect/hurricaneroll/twister-back.img",
+    "sprite/character/priest/effect/hurricaneroll/twister-front.img",
+    "sprite/character/priest/effect/infighter.img",
+    "sprite/character/priest/effect/judgement/circle_inner.img",
+    "sprite/character/priest/effect/machinegunjab/finish-dodge.img",
+    "sprite/character/priest/effect/machinegunjab/finish-normal.img",
+    "sprite/character/priest/effect/machinegunjab/finish-ready.img",
+    "sprite/character/priest/effect/machinegunjab/jab-dodge.img",
+    "sprite/character/priest/effect/machinegunjab/upper-dodge.img",
+    "sprite/character/priest/effect/machinegunjab/upper-normal.img",
+    "sprite/character/priest/effect/shadowboxer/01.img",
+    "sprite/character/priest/effect/shadowboxer/02.img",
+    "sprite/character/priest/effect/shadowboxer/03.img",
+    "sprite/character/priest/effect/shadowboxer/body.img",
+    "sprite/character/priest/effect/shadowboxer/end.img",
+    "sprite/character/priest/effect/sidewind/01.img",
+    "sprite/character/priest/effect/sidewind/02.img",
+    "sprite/character/priest/effect/sidewind/03.img",
+    "sprite/character/priest/effect/sway.img",
+    "sprite/character/priest/effect/willdriver/buff.img",
+    "sprite/character/priest/effect/willdriver/edge.img",
+    "sprite/character/priest/effect/willdriver/floor_a.img",
+    "sprite/character/priest/effect/willdriver/floor_b.img",
+    "sprite/character/priest/effect/willdriver/floor_c.img",
+    "sprite/character/priest/effect/willdriver/floor_d.img",
+    "sprite/character/priest/effect/willdriver/floor_e.img",
+    "sprite/character/priest/effect/willdriver/remove.img",
+    "sprite/character/priest/effect/willdriver/start_a.img",
+    "sprite/character/priest/effect/willdriver/start_b.img",
+    "sprite/common/commoneffect/new_dust.img",
+    "sprite/common/commoneffect/snowdust.img",
+    "sprite/common/commoneffect/teen_monster_die_particle.img",
+    "sprite/map/act2/seagrassbubble.img",
+    "sprite/monster/arad/grim_crazy_b03_01.img",
+    "sprite/monster/arad/grim_crazy_b03_03.img",
+    "sprite/monster/arad/grim_crazy_b03_04.img",
+    "sprite/monster/arad/grim_crazy_b03_05.img",
+    "sprite/monster/nugol/bug-twist-kaze01.img",
+    "sprite/monster/nugol/bug-twist-kaze02.img",
+    "sprite/monster/scasa/scasa_shout2.img"
+  ],
+  "sounds": [
+    "BIGPUNCH3_HIT",
+    "BIGPUNCH_12SWING",
+    "BIGPUNCH_3SWING",
+    "BIGPUNCH_3SWING_CRASH",
+    "BIGPUNCH_4SWING",
+    "BIGPUNCH_4SWING_GREAT",
+    "BIGPUNCH_4SWING_READY",
+    "BIGPUNCH_READY",
+    "BIGPUNCH_SEFFECT",
+    "BIGPUNCH_SWING_BACK",
+    "C_HAMMER",
+    "DBBLOW",
+    "DBBLOW_HIT",
+    "DCRASH_CRASH",
+    "DDASH",
+    "DSTRAIGHT",
+    "DSTRAIGHT_HIT",
+    "DUPPER",
+    "DUPPER_HIT",
+    "FG_HIT_01",
+    "GC_012",
+    "GC_03",
+    "HCOMBI_EXP",
+    "HCOMBI_STRAIGHT",
+    "HOJ_HIT",
+    "HOJ_LOOP",
+    "HR_HURRICANE_LOOP",
+    "HR_LAST_ATK",
+    "H_COUNTER",
+    "PR_BIGPUNCH_01",
+    "PR_BIGPUNCH_02",
+    "PR_BIGPUNCH_DOWN",
+    "PR_BIGPUNCH_FIN",
+    "PR_BIGPUNCH_GET",
+    "PR_COMB",
+    "PR_DBODY",
+    "PR_DCRASH",
+    "PR_DRIVER",
+    "PR_DSTRAIGHT",
+    "PR_DUPPER",
+    "PR_HAMMER",
+    "PR_HCOMBI_FIN",
+    "PR_HCOMBI_LEFT",
+    "PR_HCOMBI_RIGHT",
+    "PR_HC_ATK",
+    "PR_HC_PRAY",
+    "PR_HURRICANE",
+    "PR_JATK_02",
+    "PR_MJAP",
+    "PR_MJAP_DOWN",
+    "PR_MJAP_UP",
+    "PR_RETAKE",
+    "PR_SBOXER",
+    "PR_SWIND_PULL",
+    "PUNCH3_HIT",
+    "PUNCH4_HIT",
+    "PUNCH5",
+    "R_GC_HIT",
+    "R_GOURD_HIT",
+    "R_HCOMBI",
+    "R_HR_ATK",
+    "R_MJAP",
+    "R_PR_DDASH",
+    "R_PR_SWIND",
+    "R_PUNCH12_HIT",
+    "R_SHOCKWAVE_HIT",
+    "SUPPER_HIT_02",
+    "SWAY",
+    "SWIND_01",
+    "SWIND_02",
+    "S_BOXER_LOOP",
+    "UPPER_HIT",
+    "WD_WEAPON"
+  ]
+}

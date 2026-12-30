@@ -1486,7 +1486,10 @@ mod tests {
     use dnf_protocol::dungeon::{MapCreateInfo, StartMap};
     mod champion_combat;
     mod status_projection;
+    mod priest_awakening;
     mod will_driver;
+    mod exorcist_field;
+    mod exorcist_magic;
     mod charnak;
     mod charnak_slots;
     mod jungle_lugaru;
@@ -1541,6 +1544,7 @@ mod tests {
     mod gent_east;
     mod gunner_ordnance;
     mod launcher_satellite;
+    mod priest_area;
     mod launcher_laser;
     mod launcher_heavy;
     mod at_mechanic_air;
@@ -1612,6 +1616,10 @@ mod tests {
     mod reflect_guard;
     mod wave_area;
     mod fighter_suplex;
+    mod priest_physical;
+    mod exorcist;
+    mod monk_apparition;
+    mod exorcist_mastery;
     mod ranger_awakening;
     mod ranger_rapid;
     mod ranger_hawk;

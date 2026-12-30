@@ -1,6 +1,6 @@
 # 原版圣职者的化身、符咒、脉轮、治疗与式神
 
-这十项在当前项目中尚无对应的玩家施放链。本页记录原版实际挂接和选帧，供接入时核对。证据为 Citris-60 的 `raw-exe/DNF.exe`，PE32，SHA-256 `93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a`，以及 `dnf-client/Script.pvf`，版本 50325，SHA-256 `a3c310fac8d741d1dea7a06ef6a33c356efc51901b0a4bb40ed2c7767ec54697`。技能从 `skill/priestskill.lst` 取 `skill/priest/*.skl`，物件从 `passiveobject/passiveobject.lst` 取 `passiveobject/character/priest/*.obj`。技能号、物件号、头顶帧与数值为十进制，地址、字段偏移、能力号、类别和下栏帧为十六进制。S 和 L 分别表示从 0 起的静态列和等级列，示例采用地下城一级。
+本页记录原版实际挂接和选帧。51、52、55 的受体实现与回归见[圣职者的祝福、愈合与净化](../pvf-script/priest-blessing.md)。证据为 Citris-60 的 `raw-exe/DNF.exe`，PE32，SHA-256 `93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a`，以及 `dnf-client/Script.pvf`，版本 50325，SHA-256 `a3c310fac8d741d1dea7a06ef6a33c356efc51901b0a4bb40ed2c7767ec54697`。技能从 `skill/priestskill.lst` 取 `skill/priest/*.skl`，物件从 `passiveobject/passiveobject.lst` 取 `passiveobject/character/priest/*.obj`。技能号、物件号、头顶帧与数值为十进制，地址、字段偏移、能力号、类别和下栏帧为十六进制。S 和 L 分别表示从 0 起的静态列和等级列，示例采用地下城一级。
 
 ## 挂接与显示
 

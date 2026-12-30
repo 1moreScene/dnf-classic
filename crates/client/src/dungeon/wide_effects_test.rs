@@ -7,6 +7,53 @@ use dnf_game::character::{
 };
 use dnf_pvf::ui::Document;
 
+/// 从场景最终提交的动画抽出当前帧，避开角色、其他发光层和屏幕边缘对四象限的遮挡。
+pub(crate) fn check_flip_frames(
+    scene: &Scene,
+    assets: &mut Assets,
+    suffix: &str,
+    expanded: std::ops::Range<usize>,
+    seen: &mut std::collections::BTreeSet<usize>,
+) -> Result<()> {
+    for (i, control) in scene.document().controls.iter().enumerate() {
+        if !control
+            .strings
+            .first()
+            .is_some_and(|path| path.ends_with(suffix))
+        {
+            continue;
+        }
+        let player = scene.players[i].as_ref().unwrap();
+        let n = player.state.frame;
+        let (frame, image) = player.drawing_frame(scene.mirrored_animations.contains(&i));
+        let both = expanded.contains(&n);
+        assert_eq!(frame.flip, if both { 3 } else { 0 }, "{suffix} 帧 {n}");
+        if !seen.insert(n) || !both || frame.rgba[3] == 0 {
+            continue;
+        }
+        let (path, index) = image.context("缺少双轴展开帧")?;
+        let sprite = assets.sprite(path, *index)?;
+        let mut isolated = Canvas::mobile()?;
+        let center = [isolated.width / 2, isolated.height / 2];
+        let point = center.map(|v| v as i32);
+        isolated.pixels.fill(0x808080);
+        isolated.sprite_anchored(&sprite, point, frame.position, frame.sprite_style(255, 0));
+        let mut quadrants = [0; 4];
+        for (j, &pixel) in isolated.pixels.iter().enumerate() {
+            if pixel != 0x808080 {
+                let right = j % isolated.width >= center[0];
+                let below = j / isolated.width >= center[1];
+                quadrants[usize::from(right) + 2 * usize::from(below)] += 1;
+            }
+        }
+        assert!(
+            quadrants[0] > 0 && quadrants == [quadrants[0]; 4],
+            "{suffix} 帧 {n} {quadrants:?}"
+        );
+    }
+    Ok(())
+}
+
 /// 复用同一宽度的绘制缓存；按地图验收开关选择软件回放或 GPU 离屏读回。
 pub(super) fn renderer(
     canvas: &Canvas,

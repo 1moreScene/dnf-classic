@@ -30,6 +30,8 @@ use std::sync::Arc;
 
 mod visual;
 pub(crate) use visual::Recipient;
+#[cfg(test)]
+mod tests;
 
 const SKILL: i32 = 84;
 const FAITH: i32 = 86;

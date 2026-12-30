@@ -974,3 +974,6 @@ impl PlayerCharacter {
         (alpha != 0).then_some((0, [255, 255, 255, alpha]))
     }
 }
+
+#[cfg(test)]
+mod tests;

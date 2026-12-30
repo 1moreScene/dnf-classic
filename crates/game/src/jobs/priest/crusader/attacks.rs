@@ -31,6 +31,8 @@ use std::{
 };
 mod contact;
 mod creation;
+#[cfg(test)]
+mod tests;
 
 const CASTS: [i32; 2] = [81, 28];
 const ACTIVE: [i32; 6] = [81, 28, 27, 43, 73, 74];

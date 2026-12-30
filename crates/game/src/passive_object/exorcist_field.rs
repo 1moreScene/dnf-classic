@@ -21,6 +21,8 @@ pub(super) use baekho::Orb;
 use hyunmoo::HyunMoo;
 pub(crate) use hyunmoo::HyunMooTargets;
 
+#[cfg(test)]
+mod tests;
 
 const OPPRESSION: u16 = 24010;
 const THUNDER: u16 = 24011;

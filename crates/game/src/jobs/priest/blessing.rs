@@ -19,6 +19,8 @@ mod visual;
 pub(crate) use visual::load;
 pub(in crate::jobs) use visual::{Layers, Templates};
 
+#[cfg(test)]
+mod tests;
 
 /// 4E1900 将 1 + 四维值 / 分母先写回单精度。分母为零时跳过四维读取。
 pub(super) fn rate(r: &CharacterRuntime, kind: i32, divisor: i32) -> Result<f32> {

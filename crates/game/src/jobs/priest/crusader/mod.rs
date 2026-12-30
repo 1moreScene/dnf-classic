@@ -4,6 +4,8 @@ pub(crate) mod awakening;
 mod party;
 pub(crate) mod protection;
 pub(crate) use party::{Gift, deliver};
+#[cfg(test)]
+mod tests;
 mod visual;
 mod wind;
 

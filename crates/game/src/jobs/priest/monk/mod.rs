@@ -324,3 +324,6 @@ impl Monk {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests;

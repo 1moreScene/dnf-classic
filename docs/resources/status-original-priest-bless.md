@@ -1,6 +1,6 @@
 # 原版圣职者的九项祝福、保护与恢复
 
-本页记录原版调用链。九项在项目中尚无对应的玩家施放入口，本轮未新增技能、模拟触发或在界面中补图。证据来自 Citris-60 的 `raw-exe/DNF.exe`，PE32，SHA-256 `93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a`，及 `dnf-client/Script.pvf`，50325，SHA-256 `a3c310fac8d741d1dea7a06ef6a33c356efc51901b0a4bb40ed2c7767ec54697`。地址为 VA。职业 4 的 `skill/skilllist.lst` 及下级表导向 `skill/priest/`。S、L 为从零起算的静态及等级列，示例为地下城一级基础行。下栏指快捷栏上方，类别及下栏帧为十六进制，头顶帧为十进制。
+本页记录原版调用链。7、53 后续的施放、属性和武器受体实现见[圣职者的祝福、愈合与净化](../pvf-script/priest-blessing.md)。证据来自 Citris-60 的 `raw-exe/DNF.exe`，PE32，SHA-256 `93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a`，及 `dnf-client/Script.pvf`，50325，SHA-256 `a3c310fac8d741d1dea7a06ef6a33c356efc51901b0a4bb40ed2c7767ec54697`。地址为 VA。职业 4 的 `skill/skilllist.lst` 及下级表导向 `skill/priest/`。S、L 为从零起算的静态及等级列，示例为地下城一级基础行。下栏指快捷栏上方，类别及下栏帧为十六进制，头顶帧为十进制。
 
 ## 受体和登记条件
 
@@ -26,4 +26,4 @@
 
 ## 复核边界
 
-`.venv/bin/python tests/test_status_original_priest_bless.py` 核对 9 项 `(BUFF)` 指令及完整一级行、虚表、原始选帧、5 项个人附加的 +50 参数，并用隔离 CPU 执行 `5DE060`。资源查询以帧号代替图像指针，+1D0 与 +400 使用可控返回值。未执行原客户端整场副本、全部角色组合、联机时序或实际绘制。原始 1Ah 转发方式另见 `references/Citris60-Server/src/Citris60.Server/Net/PeerRelayServer.cs`。这些检查不表示当前项目已支持施放这九个技能。
+`.venv/bin/python tests/test_status_original_priest_bless.py` 核对 9 项 `(BUFF)` 指令及完整一级行、虚表、原始选帧、5 项个人附加的 +50 参数，并用隔离 CPU 执行 `5DE060`。资源查询以帧号代替图像指针，+1D0 与 +400 使用可控返回值。未执行原客户端整场副本、全部角色组合、联机时序或实际绘制。原始 1Ah 转发方式另见 `references/Citris60-Server/src/Citris60.Server/Net/PeerRelayServer.cs`。本页的隔离指令检查不代替各技能的施放回归。

@@ -240,3 +240,6 @@ pub(in crate::jobs) fn enter(
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;

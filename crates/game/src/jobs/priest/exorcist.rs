@@ -536,3 +536,6 @@ const TALISMAN: &[(&str, i32)] = &[
         2,
     ),
 ];
+
+#[cfg(test)]
+mod tests;

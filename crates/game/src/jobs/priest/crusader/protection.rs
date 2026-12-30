@@ -1,6 +1,8 @@
 //! 578F40 的个人保护附加，受体按同类上限替换，技能参数只由施放者释放时读取。
 mod lightning;
 mod peer;
+#[cfg(test)]
+mod tests;
 mod visual;
 
 use crate::{

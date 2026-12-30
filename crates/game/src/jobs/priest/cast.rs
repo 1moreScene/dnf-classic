@@ -507,3 +507,6 @@ fn convert(r: &mut CharacterRuntime, env: &mut PlayerSkillEnvironment) -> Result
     ));
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;
